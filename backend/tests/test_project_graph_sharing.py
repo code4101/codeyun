@@ -1,7 +1,3 @@
-import base64
-import io
-import zipfile
-
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -12,13 +8,7 @@ from backend.core.access.auth import get_current_active_user
 from backend.db import get_session
 from backend.models import AppSetting, GraphResource, ResourceAccessGrant, ResourceIdentity, User
 from backend.core.collaboration.objects import ObjectHead, ObjectValue, ObjectCommit
-
-
-def prg(value=b'example'):
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, 'w') as z:
-        z.writestr('stage.msgpack', value)
-    return base64.b64encode(out.getvalue()).decode()
+from backend.tests.test_project_graph_files import prg
 
 
 @pytest.fixture

@@ -11,6 +11,7 @@ import os
 import subprocess
 import tempfile
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from uuid import uuid4
 
@@ -20,6 +21,18 @@ from backend.core.services.launcher import popen_service
 from backend.core.temp_paths import codeyun_temp_root
 
 APPLICATIONS = ('claude', 'codex', 'opencode')
+
+
+def native_error_code(value) -> str:
+    """Classify provider diagnostics without exposing credentials/raw stderr."""
+    message = json.dumps(value, ensure_ascii=False).lower()
+    if any(x in message for x in ['api key has expired', 'unauthorized', 'authentication failed', 'not logged in', 'invalid api key']):
+        return 'authentication_error'
+    if any(x in message for x in ['permission denied', 'permission request rejected', 'permission_denials']):
+        return 'permission_denied'
+    if any(x in message for x in ['error loading config', 'unknown variant', 'modelnotfound', 'providermodelnotfound']):
+        return 'configuration_error'
+    return 'api_error'
 
 
 def native_command(application: str, *, session_id: str, resume: bool, prompt_path: Path,
@@ -32,8 +45,10 @@ def native_command(application: str, *, session_id: str, resume: bool, prompt_pa
                 '--allowedTools', 'Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebFetch', 'WebSearch',
                 '--disallowedTools', 'Task', 'CronCreate', 'CronDelete', 'ScheduleWakeup']
     elif application == 'codex':
+        from backend.core.codex.escalation import resolve_codex_executable
         env.pop('CODEX_THREAD_ID', None)
         args = ['exec', '--json'] + (['resume', session_id] if resume else []) + ['-']
+        return [resolve_codex_executable(prefer_desktop=True), *args], env
     elif application == 'opencode':
         args = ['run', 'Read the attached task and return the requested final JSON.',
                 '--format', 'json', '--dir', str(directory)]
@@ -47,7 +62,7 @@ def native_command(application: str, *, session_id: str, resume: bool, prompt_pa
 
 def run_native_agent(application: str, prompt: str, *, directory: str | Path,
                      session_id: str = '', resume: bool = False, timeout: int = 3600,
-                     on_event=None) -> dict:
+                     on_event=None, log_directory: Path | None = None) -> dict:
     """Stream session/progress/child ownership and return one bounded turn.
 
     A live child is always terminated before returning a timeout/error. A final
@@ -59,8 +74,11 @@ def run_native_agent(application: str, prompt: str, *, directory: str | Path,
     if application == 'claude' and not session_id:
         session_id = str(uuid4())
         emit({'type': 'session', 'session_id': session_id})
-    final, failure, completed, process = '', '', False, None
-    with tempfile.TemporaryDirectory(dir=codeyun_temp_root('native-agents')) as temporary:
+    final, failure, completed, process, confirmed, message_id = '', '', False, None, False, ''
+    if log_directory:
+        log_directory.mkdir(parents=True, exist_ok=True)
+    context = nullcontext(str(log_directory)) if log_directory else tempfile.TemporaryDirectory(dir=codeyun_temp_root('native-agents'))
+    with context as temporary:
         root = Path(temporary)
         prompt_path = root / 'task.md'
         prompt_path.write_text(prompt, encoding='utf-8')
@@ -73,7 +91,7 @@ def run_native_agent(application: str, prompt: str, *, directory: str | Path,
                 emit({'type': 'process', 'identity': process_identity(process.pid)})
                 deadline = time.monotonic() + timeout
                 with (root / 'out.jsonl').open('rb') as reader:
-                    pending = b''
+                    pending, exited = b'', False
                     while True:
                         pending += reader.read()
                         while b'\n' in pending:
@@ -91,11 +109,12 @@ def run_native_agent(application: str, prompt: str, *, directory: str | Path,
                             if not isinstance(part, dict):
                                 part = {}
                             sid = sid or part.get('sessionID')
-                            if sid and sid != session_id:
-                                if resume and session_id:
+                            if sid and (sid != session_id or not confirmed):
+                                if resume and session_id and sid != session_id:
                                     failure = 'session_identity_mismatch'
                                 session_id = str(sid)
-                                emit({'type': 'session', 'session_id': session_id})
+                                confirmed = True
+                                emit({'type': 'session', 'session_id': session_id, 'confirmed': True})
                             if application == 'claude':
                                 if event.get('type') == 'assistant':
                                     chunks = (event.get('message') or {}).get('content', [])
@@ -108,7 +127,7 @@ def run_native_agent(application: str, prompt: str, *, directory: str | Path,
                                     if event.get('permission_denials'):
                                         failure = 'permission_denied'
                                     elif event.get('is_error'):
-                                        failure = 'api_error'
+                                        failure = native_error_code(event.get('errors') or event.get('result') or '')
                             elif application == 'codex':
                                 item = event.get('item') or {}
                                 if event.get('type') == 'item.completed' and item.get('type') == 'agent_message':
@@ -117,16 +136,31 @@ def run_native_agent(application: str, prompt: str, *, directory: str | Path,
                                 if event.get('type') == 'turn.completed':
                                     completed = True
                                 if event.get('type') == 'turn.failed':
-                                    failure = 'api_error'
+                                    failure = native_error_code(event.get('error') or event)
+                                if event.get('type') == 'error' and not str(event.get('message', '')).startswith('Reconnecting'):
+                                    failure = native_error_code(event.get('message') or event)
                             else:
                                 if part.get('type') == 'text' and part.get('text'):
+                                    current_message = part.get('messageID', '')
+                                    if current_message and message_id and current_message != message_id:
+                                        final = ''
+                                    message_id = current_message or message_id
                                     final += str(part['text']) + '\n'
                                     emit({'type': 'progress', 'text': final[-8000:]})
                                 if event.get('type') == 'error':
-                                    failure = 'api_error'
+                                    failure = native_error_code(event.get('error') or event)
                                 completed = bool(final)
                         if process.poll() is not None:
-                            break
+                            if exited:
+                                break
+                            # The child can write between read() and poll().
+                            # Drain once more after exit, including a final line
+                            # without a trailing newline.
+                            exited = True
+                            pending += reader.read()
+                            if pending and not pending.endswith(b'\n'):
+                                pending += b'\n'
+                            continue
                         if time.monotonic() >= deadline:
                             failure = 'timeout'
                             break
@@ -140,11 +174,20 @@ def run_native_agent(application: str, prompt: str, *, directory: str | Path,
                     process.wait(timeout=10)
                 if process.returncode and not failure:
                     failure = 'api_error'
+                diagnostic = (root / 'err.log').read_text(encoding='utf-8', errors='replace').lower()
+                if failure and any(word in diagnostic for word in ['error loading config', 'unknown variant', 'modelnotfound', 'provider not found']):
+                    failure = 'configuration_error'
+                elif failure and any(word in diagnostic for word in ['unauthorized', 'authentication failed', 'not logged in']):
+                    failure = 'authentication_error'
         except FileNotFoundError:
             failure = 'missing_cli'
         finally:
             if process and process.poll() is None:
-                process.kill()
+                if os.name == 'nt':
+                    subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True,
+                                   timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+                else:
+                    process.terminate()
                 process.wait(timeout=10)
             emit({'type': 'process', 'identity': {}})
     return {'ok': completed and bool(final.strip()) and not failure, 'text': final.strip(),

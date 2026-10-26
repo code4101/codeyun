@@ -10,6 +10,7 @@ import GalleryTool from './GalleryTool.vue'
 import type { GallerySnapshot, GalleryCommand, GalleryCanvasDrag, GalleryDrop } from './gallery'
 import NodeDetailsTool from './NodeDetailsTool.vue'
 import GraphShareDialog from './GraphShareDialog.vue'
+import GraphAgentPanel from './GraphAgentPanel.vue'
 import ProjectGraphEditor from './ProjectGraphEditor.vue'
 import { graphBaseName, graphFileName } from './fileName'
 import { createGraphLibrary, type GraphDocument, type GraphFolder, type GraphNodeDetails } from './storage'
@@ -47,7 +48,11 @@ const emptyMenus: WorkspaceMenuItem[] = [{ id: 'file', label: '文件', children
 const menus = ref<WorkspaceMenuItem[]>(emptyMenus)
 const menuReady = ref(false)
 const workspaceMenus = computed<WorkspaceMenuItem[]>(() => {
-  const items = mounted.value ? menus.value : emptyMenus
+  const agentItem: WorkspaceMenuItem = { id: 'graph-ai-agent', label: 'AI Agent', disabled: !current.value || current.value.role !== 'manager' }
+  const source = mounted.value ? menus.value : emptyMenus
+  const aiMenu = source.find(item => item.id === 'ai' || item.label === 'AI')
+  const items = aiMenu ? source.map(item => item === aiMenu ? { ...item, children: [agentItem, ...(item.children ?? [])] } : item)
+    : [...source, { id: 'graph-ai', label: 'AI', children: [agentItem] }]
   const windowItems = [...dockWindowMenuItems(dock), { id: 'open-standalone', label: '单独打开本页' }]
   const windowMenu = items.find(item => item.id === 'window')
   return windowMenu
@@ -56,6 +61,7 @@ const workspaceMenus = computed<WorkspaceMenuItem[]>(() => {
 })
 function receiveMenu(items: WorkspaceMenuItem[]) { menus.value = items; menuReady.value = true }
 function selectMenu(id: string) {
+  if (id === 'graph-ai-agent') { agentPanelOpen.value = true; return }
   if (executeDockWindowCommand(dock, id)) return
   if (id === 'open-standalone') {
     const target = buildStandaloneRouteLocation(route)
@@ -139,6 +145,10 @@ function contextKeys(event: KeyboardEvent) {
   items[next]?.focus()
 }
 const current = computed(() => documents.value.find(item => item.id === documentId.value))
+const agentPanelOpen = ref(false)
+async function reloadAgentReply() {
+  await run(async () => { await flush(); await mountDocument(documentId.value, title.value); await refreshList(); agentPanelOpen.value = false })
+}
 const shareDocument = ref<GraphDocument>()
 const currentTabId = documentId
 function ensureDocumentTab(id: string) { if (id && !opened.value.includes(id)) opened.value.push(id) }
@@ -449,6 +459,7 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
   <main class="graph-workspace library-reader-theme-dialog" :class="`is-reader-theme-${theme}`" :aria-busy="busy">
     <Teleport to="body"><div v-if="canvasGalleryDrag" class="gallery-drag-preview" :class="{ accepted: canvasGalleryDrag.destination }" :style="{ left: `${canvasGalleryDrag.x + 16}px`, top: `${canvasGalleryDrag.y + 16}px` }"><strong>{{ canvasGalleryDrag.title }}</strong><small>{{ canvasGalleryDrag.destination ? `移入 ${canvasGalleryDrag.destination}` : '拖入图库分组' }}</small></div></Teleport>
     <WorkspaceMenu v-show="showWorkbench" :items="workspaceMenus" :disabled="busy || (mounted && !menuReady)" @refresh="activeEditor?.refreshMenu()" @select="selectMenu" />
+    <GraphAgentPanel v-if="agentPanelOpen && current?.role === 'manager'" :key="documentId" :document-id="documentId" :request="library.agentRequest" @close="agentPanelOpen = false" @reload="reloadAgentReply" />
     <DockWorkspace :dock="dock" :content-only="!showWorkbench">
       <template #files>
         <div class="graph-files" v-context-menu.prevent="($event: MouseEvent) => showContext($event)">

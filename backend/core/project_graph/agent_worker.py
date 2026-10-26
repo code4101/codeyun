@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import sys
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
-from pathlib import Path
+from uuid import uuid4
 
 from filelock import FileLock
 from backend.core.agents.cli import bootstrap
@@ -48,8 +48,12 @@ def materialize_body(value, task_id: str) -> dict:
                     header, encoded = url.split(',', 1)
                     extension = header.split('/')[1].split(';')[0]
                     if extension in {'png', 'jpeg', 'webp', 'gif'} and len(encoded) < 15_000_000:
-                        path = codeyun_temp_root('pgraph-agent', task_id) / f'context-{len(images)}.{extension}'
-                        path.write_bytes(base64.b64decode(encoded, validate=True))
+                        try:
+                            content = base64.b64decode(encoded, validate=True)
+                        except ValueError as exc:
+                            raise ValueError('invalid_context_image') from exc
+                        path = codeyun_temp_root('pgraph-agent', task_id) / f'context-{hashlib.sha256(content).hexdigest()[:24]}.{extension}'
+                        path.write_bytes(content)
                         images.append(str(path))
                 elif url.startswith(('https://', 'http://')):
                     images.append(url)
@@ -79,7 +83,7 @@ def build_prompt(task: dict) -> str:
 检查实际效果并截图；将确认过的截图绝对路径放 images，工程会持久保存进正文。
 普通截图、探针放系统临时目录。不要打印密钥或账号密码。
 完成任务后最后仅返回一个 JSON 对象，禁止把计划或中断当作完成：
-{{"outcome":"completed|blocked|incomplete","summary":"简短回答或处理报告",\
+{{"outcome":"completed|blocked|incomplete","summary":"80字以内的简短回答或处理报告，长内容放 details",\
 "details":"可选详细说明，多行文本，工程将放入折叠块",\
 "images":[{{"path":"可选截图绝对路径","caption":"说明"}}]}}
 '''
@@ -89,6 +93,9 @@ def build_prompt(task: dict) -> str:
                    + '\n先核对已发生的效果，再继续未完成部分，避免重复副作用。不要仅因旧会话存在就认为任务已完成。')
     if task.get('error'):
         prompt += '\n上次失败：' + task['error']
+    marker_text = plain_text(task.get('blocks', [])[-1:])
+    if '请回答' in marker_text and '处理' not in marker_text:
+        prompt += '\n本次标记明确为“请回答”：给出回答或方案，不实施代码、配置或业务数据修改。'
     return prompt
 
 
@@ -105,6 +112,9 @@ def apply_saved_reply(task: dict) -> bool:
                 return False
         except (OSError, TimeoutError):
             pass
+        except ValueError:
+            tasks.update_task(task['docId'], task['id'], state='blocked', error='authentication_error')
+            return False
         time.sleep(2)
     # Keep the verified report; explicit retry or restart retries writeback only.
     tasks.update_task(task['docId'], task['id'], state='applying', error='后端暂不可用，等待恢复后回写')
@@ -126,28 +136,48 @@ def run_task(doc_id: int, task_id: str) -> None:
             if task.get('retryAt', 0) > time.time():
                 time.sleep(min(5, task['retryAt'] - time.time()))
                 continue
+            # Revoked authority/deleted or changed questions cannot start another
+            # application turn. Backend downtime is engineering wait, not paid
+            # model retry or a new session generation.
+            try:
+                task_api(task, 'context')
+            except urllib.error.HTTPError as exc:
+                if exc.code in {401, 403, 404, 409}:
+                    tasks.update_task(doc_id, task_id, state='conflict' if exc.code == 409 else 'blocked',
+                                      error='原提问已改变' if exc.code == 409 else '任务权限或图已失效')
+                    return
+                tasks.update_task(doc_id, task_id, state='retry_wait', retryAt=time.time() + 5, error='等待后端恢复')
+                continue
+            except ValueError:
+                tasks.update_task(doc_id, task_id, state='blocked', error='authentication_error')
+                return
+            except (OSError, TimeoutError):
+                tasks.update_task(doc_id, task_id, state='retry_wait', retryAt=time.time() + 5, error='等待后端恢复')
+                continue
             tasks.update_task(doc_id, task_id, state='running', error=task.get('error', ''))
             def event(item):
                 if item['type'] == 'session':
-                    tasks.update_task(doc_id, task_id, sessionId=item['session_id'])
+                    tasks.update_task(doc_id, task_id, sessionId=item['session_id'], sessionConfirmed=item.get('confirmed', False))
                 elif item['type'] == 'progress':
                     tasks.update_task(doc_id, task_id, progress=item['text'])
                 elif item['type'] == 'process':
                     tasks.update_task(doc_id, task_id, child=item['identity'])
             try:
+                log_directory = codeyun_temp_root('pgraph-agent', task_id, 'attempt-' + uuid4().hex[:8])
+                tasks.update_task(doc_id, task_id, logDirectory=str(log_directory))
                 result = run_native_agent(task['application'], build_prompt(task), directory=ROOT_DIR,
                     session_id=task.get('sessionId', ''), resume=bool(task.get('sessionId')),
-                    on_event=event)
+                    on_event=event, log_directory=log_directory)
                 reply = parse_reply(result['text']) if result['ok'] else None
                 error = result['error'] if not result['ok'] else ('' if reply['outcome'] == 'completed' else 'blocked')
                 if not error:
                     blocks = reply_blocks(task_id, reply)
                     task = tasks.update_task(doc_id, task_id, state='applying', replyBlocks=blocks,
-                                              summary=reply['summary'], sessionId=result['session_id'])
+                                              summary=plain_text(blocks[0]).removeprefix('+、'), sessionId=result['session_id'])
                     apply_saved_reply(task)
                     return
-            except (ValueError, KeyError, TypeError):
-                error = 'invalid_reply'
+            except (ValueError, KeyError, TypeError) as exc:
+                error = 'invalid_source' if str(exc) == 'invalid_context_image' else 'invalid_reply'
             except FileNotFoundError:
                 error = 'missing_cli'
             except Exception as exc:

@@ -165,5 +165,6 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
     const result = await request('/operations', 'POST', { action, ids: ids.map(Number), parentId: Number(parentId) })
     return { entries: result.entries.map((row: any) => document({ ...row, content: '' })), ids: result.ids.map(String) }
   }
-  return { ownerId, storage, list, create, change, operate, migrateBrowser, getAccess, setAccess, setCollaborative }
+  const agentRequest = (id: string, path = '', method = 'GET', body?: unknown) => request(`/${id}/ai-agent${path}`, method, body)
+  return { ownerId, storage, list, create, change, operate, migrateBrowser, getAccess, setAccess, setCollaborative, agentRequest }
 }

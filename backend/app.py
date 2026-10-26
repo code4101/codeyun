@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import asyncio
 import logging
 import os
 
@@ -103,7 +104,17 @@ async def lifespan(app: FastAPI):
     if not settings.is_test:
         start_outline_sync()
         start_book_ocr_worker()
-    yield
+    from backend.api.project_graph_agents import scheduler_loop
+    graph_agent_scheduler = asyncio.create_task(scheduler_loop()) if not settings.is_test else None
+    try:
+        yield
+    finally:
+        if graph_agent_scheduler:
+            graph_agent_scheduler.cancel()
+            try:
+                await graph_agent_scheduler
+            except asyncio.CancelledError:
+                pass
     stop_outline_sync()
     stop_book_ocr_worker()
     if not settings.is_test:

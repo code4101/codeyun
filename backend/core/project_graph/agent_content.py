@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 
 MENTION = re.compile(r'(?<![\w@/])@(claude|codex|opencode)\b', re.I)
+NAME = re.compile(r'(?<![\w@/])@?(claude|codex|opencode)\b', re.I)
 SKIP = {'a', 'link', 'code_block', 'code_line', 'code', 'pre'}
 
 
@@ -63,7 +64,8 @@ def find_mentions(node: dict) -> list[dict]:
         text = eligible_text(block)
         matches = list(MENTION.finditer(text))
         group.append(block)
-        for occurrence, match in enumerate(matches):
+        for match in matches:
+            occurrence = sum(1 for name in NAME.finditer(text) if name.start() < match.start())
             anchor = block.get('id') or digest(source_value(block))
             found.append({'application': match.group(1).lower(), 'anchor': anchor,
                           'occurrence': occurrence, 'marker': match.group(0),
@@ -113,7 +115,25 @@ def parse_reply(text: str) -> dict:
     text = text.strip()
     if text.startswith('```'):
         text = '\n'.join(text.splitlines()[1:-1])
-    reply = json.loads(text)
+    try:
+        reply = json.loads(text)
+    except ValueError:
+        # A native application can emit a short progress preface followed by
+        # its final JSON. Accept only a complete final object at the end.
+        reply = None
+        decoder = json.JSONDecoder()
+        for start, character in enumerate(text):
+            if character != '{':
+                continue
+            try:
+                candidate, end = decoder.raw_decode(text[start:])
+            except ValueError:
+                continue
+            if not text[start + end:].strip() and isinstance(candidate, dict) and 'outcome' in candidate:
+                reply = candidate
+                break
+        if reply is None:
+            raise ValueError('Missing final JSON report')
     if not isinstance(reply, dict) or reply.get('outcome') not in {'completed', 'blocked', 'incomplete'}:
         raise ValueError('Agent must return a structured outcome')
     if not isinstance(reply.get('summary'), str) or not reply['summary'].strip():
@@ -126,11 +146,18 @@ def parse_reply(text: str) -> dict:
 def reply_blocks(task_id: str, reply: dict) -> list[dict]:
     def paragraph(text):
         return {'type': 'p', 'children': [{'text': text}], 'aiTaskId': task_id}
-    blocks = [paragraph('+、' + reply['summary'].strip())]
-    if reply.get('details', '').strip():
+    summary = reply['summary'].strip()
+    details = reply.get('details', '').strip()
+    if len(summary) > 180:
+        first = re.split(r'(?<=[。！？.!?])\s*', summary, maxsplit=1)[0]
+        brief = first if len(first) <= 160 else summary[:160] + '…'
+        details = summary + ('\n\n' + details if details else '')
+        summary = brief
+    blocks = [paragraph('+、' + summary)]
+    if details:
         blocks.append({'type': 'codeyun-collapse', 'title': 'AI 处理详情', 'collapsed': True,
                        'aiTaskId': task_id,
-                       'children': [paragraph(x) for x in reply['details'].splitlines() if x.strip()]})
+                       'children': [paragraph(x) for x in details.splitlines() if x.strip()]})
     for item in reply.get('images', []):
         if not isinstance(item, dict):
             raise ValueError('Invalid image')
@@ -163,7 +190,8 @@ def apply_reply(node: dict, task: dict, blocks: list[dict]) -> dict:
         if anchor != mention['anchor']:
             continue
         # Walk eligible leaves, including split formatting runs, deleting one @.
-        offset = list(MENTION.finditer(eligible_text(block)))[mention['occurrence']].start()
+        offset = next(m.start() for m in NAME.finditer(eligible_text(block))
+                      if sum(1 for n in NAME.finditer(eligible_text(block)) if n.start() < m.start()) == mention['occurrence'])
         def consume(value):
             nonlocal offset
             if value.get('type') in SKIP or value.get('code'):

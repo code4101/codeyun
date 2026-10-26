@@ -422,3 +422,5 @@ def delete_entry(resource_id: int, session: Session = Depends(get_session), user
 
 from backend.api.project_graph_collaboration import router as collaboration_router
 router.include_router(collaboration_router)
+from backend.api.project_graph_agents import router as agents_router
+router.include_router(agents_router)
