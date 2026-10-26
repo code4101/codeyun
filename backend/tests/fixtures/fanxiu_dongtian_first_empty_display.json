@@ -226,6 +226,10 @@
     "evidence": {
       "pid": 2689,
       "process_start_ticks": 6779
-    }
-  }
+    },
+    "own_mine": true,
+    "team_full": false,
+    "has_self_master": false
+  },
+  "native_flag_evidence": "incident-950b/current-ownership.json: same open mine28 panel; no selection submitted"
 }

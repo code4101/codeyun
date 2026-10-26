@@ -56,6 +56,7 @@ def plan_dongtian_next_team(
     snapshot: Mapping[str, Any],
     *,
     defender_scores: Mapping[str, int] | None = None,
+    supported_actions: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """Return the next read-only decision, never a GUI click instruction.
 
@@ -73,7 +74,11 @@ def plan_dongtian_next_team(
     empty/neutral, without a fragile fixed divisor. Occupied players retain
     their real score; viability always compares unmapped combat scores.
     Missing neutral/player scores require a detail scan when they could
-    change the minimum.
+    change the minimum. An executor may narrow candidates to its verified
+    action capabilities. That never grants an action or changes spend limits;
+    preferences still order the remaining feasible routes. Friendly swapping
+    then requires an actually executable empty staging seat, not an unbuilt
+    neutral battle route which would strand the displaced ally.
     """
 
     if snapshot.get("available") is not True or snapshot.get("seating_summary_complete") is not True:
@@ -132,6 +137,8 @@ def plan_dongtian_next_team(
                 continue
             if (mine.get("cross_union_id") == own_union_id) is not friendly:
                 continue
+            if not friendly and supported_actions is not None and 'conquer_enemy_fudi' not in supported_actions:
+                continue
             if mine.get("seats_complete") is not True:
                 return {"status": "runtime_incomplete", "reason": "mine_seats_incomplete", "mine_id": mine_id}
             candidates = []
@@ -145,6 +152,24 @@ def plan_dongtian_next_team(
                     return {"status": "runtime_incomplete", "reason": "seat_identity_missing", "mine_id": mine_id}
                 if quality not in qualities:
                     continue
+                if supported_actions is not None:
+                    if seat.get('complete') is not True or type(seat.get('empty')) is not bool:
+                        return {'status': 'runtime_incomplete', 'reason': 'seat_incomplete', 'mine_id': mine_id}
+                    if seat.get('empty') is True:
+                        if 'occupy_empty' not in supported_actions:
+                            continue
+                    elif seat.get('guarder_type') == 2 and seat.get('guarder_cross_union_id') == own_union_id:
+                        if 'stage_friendly_swap' not in supported_actions:
+                            continue
+                        friend_role = _integer(seat.get('guarder_role_id'))
+                        staging = plan_dongtian_friend_staging(
+                            snapshot, friend_role_id=friend_role, team_id=team_id,
+                            defender_scores=scores,
+                        ) if friend_role else {}
+                        if staging.get('status') != 'ready' or staging.get('seat_kind') != 'empty':
+                            continue
+                    elif 'challenge_seat' not in supported_actions:
+                        continue
                 score, kind = _seat_score(seat, scores, mine_id)
                 if kind == "needs_detail":
                     missing.append(f"{mine_id}:{quality}:{seat_id}")

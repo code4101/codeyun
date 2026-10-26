@@ -823,7 +823,11 @@ def execute_dongtian_seating_runtime_job(
         # scores whose seat no longer holds the bound defender.
         defender_scores = retain_dongtian_defender_scores(snapshot, defender_scores, defender_identities)
         defender_identities = {key: defender_identities[key] for key in defender_scores}
-        decision = plan_dongtian_next_team(snapshot, defender_scores=defender_scores)
+        # This executor has real empty-seat and staged-friendly-swap routes.
+        # Neutral/conquest battles remain research capabilities, not reasons
+        # to strand idle teams when a lower-preference verified vacancy exists.
+        decision = plan_dongtian_next_team(snapshot, defender_scores=defender_scores,
+            supported_actions=frozenset({'occupy_empty', 'stage_friendly_swap'}))
         if decision.get("status") == "needs_defender_scores":
             mine_id = int(decision["mine_id"])
             mine = next(m for m in snapshot["mines"] if m["id"] == mine_id)

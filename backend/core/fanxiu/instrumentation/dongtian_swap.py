@@ -70,7 +70,7 @@ def read_dongtian_empty_picker_snapshot() -> dict:
         cfg = read_runtime_config_rows(ctx.reader, [field('V_SiteCfg')],
             state_address=ctx.binding.state_address,
             environment_address=ctx.binding.environment_address,
-            group_name='XianLvMines', table_name='MinesSite', fields=('type', 'index'))[0]
+            group_name='XianLvMines', table_name='Miner', fields=('type', 'index'))[0]
         mine, team, quality, seat = (as_int(field('V_MineId')), as_int(field('V_HotIndex')),
                                     as_int(cfg['type']), as_int(cfg['index']))
         return {'complete': bool(mine and seat and quality in (1, 2) and team in (1, 2, 3)),
@@ -85,6 +85,8 @@ def validate_dongtian_empty_master_display(snapshot, target, display):
     """Bind the native button's first-empty rule, without assuming seat order."""
     if (snapshot.get('seating_summary_complete') is not True or target.get('quality') != 1
             or display.get('complete') is not True or display.get('mine_id') != target['mine_id']
+            or display.get('own_mine') is not True or display.get('team_full') is not False
+            or display.get('has_self_master') is not False
             or not snapshot.get('own_role_id')
             or any(not snapshot.get('evidence', {}).get(k)
                    or snapshot['evidence'][k] != display.get('evidence', {}).get(k)
@@ -160,6 +162,9 @@ def read_dongtian_master_list_snapshot(expected_mine_id: int) -> dict:
         for index, row in enumerate(rows):
             row['materialized'] = index in materialized
         return {'complete': True, 'read_only': True, 'mine_id': mine_id, 'rows': rows,
+                'own_mine': read_ui_object_field(ctx, panel, 'V_IsMyCrossUnion'),
+                'team_full': read_ui_object_field(ctx, panel, 'V_TeamFull'),
+                'has_self_master': table_ref(read_ui_object_field(ctx, panel, 'V_SelfData')) is not None,
                 'source': 'activeXianLvMinesHightLevelPointListView.V_ShowList+V_Index/V_Data.id',
                 'evidence': {'pid': ctx.binding.pid, 'process_start_ticks': ctx.binding.process_start_ticks}}
 
