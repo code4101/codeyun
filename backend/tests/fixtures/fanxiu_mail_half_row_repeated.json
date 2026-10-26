@@ -1,0 +1,193 @@
+{
+  "mappings": [
+    {
+      "slot_index": 0,
+      "runtime_index": 14,
+      "mail_id": "7102859f32ab42fda23c3179547ee788",
+      "title": "灵脉收益",
+      "observed_title": "灵脉收益",
+      "create_time_text": "2026年10月26日18:44"
+    },
+    {
+      "slot_index": 1,
+      "runtime_index": 15,
+      "mail_id": "874a0e53f62c452392c1e5c305846ce2",
+      "title": "道资秘术奖励",
+      "observed_title": "道资秘术奖励",
+      "create_time_text": "2026年10月26日15:33"
+    },
+    {
+      "slot_index": 2,
+      "runtime_index": 16,
+      "mail_id": "39a855b2722c4892823a96a7fffa51e8",
+      "title": "香车馈赠",
+      "observed_title": "已阅",
+      "create_time_text": "2026年10月26日13:25"
+    },
+    {
+      "slot_index": 3,
+      "runtime_index": 17,
+      "mail_id": "887b2c4992d3406db976ea7b42021847",
+      "title": "香车馈赠",
+      "observed_title": "香车馈赠",
+      "create_time_text": "2026年10月26日13:25"
+    }
+  ],
+  "fragments": [
+    {
+      "line_id": "line-0",
+      "order": 0,
+      "text": "邮件是",
+      "x": 99.0,
+      "y": 225.0,
+      "w": 177.0,
+      "h": 99.0,
+      "score": 0.5624503493309021,
+      "source": "paddle"
+    },
+    {
+      "line_id": "line-1",
+      "order": 1,
+      "text": "2026年10月26日20:25",
+      "x": 257.0,
+      "y": 335.0,
+      "w": 263.0,
+      "h": 17.0,
+      "score": 0.9443110823631287,
+      "source": "paddle"
+    },
+    {
+      "line_id": "line-2",
+      "order": 2,
+      "text": "灵脉收益",
+      "x": 248.0,
+      "y": 444.0,
+      "w": 152.0,
+      "h": 42.0,
+      "score": 0.9995900988578796,
+      "source": "paddle"
+    },
+    {
+      "line_id": "line-3",
+      "order": 3,
+      "text": "2026年10月26日18:44",
+      "x": 255.0,
+      "y": 519.0,
+      "w": 266.0,
+      "h": 23.0,
+      "score": 0.9772692918777466,
+      "source": "paddle"
+    },
+    {
+      "line_id": "line-4",
+      "order": 4,
+      "text": "道资秘术奖励",
+      "x": 249.0,
+      "y": 638.0,
+      "w": 227.0,
+      "h": 38.0,
+      "score": 0.994376003742218,
+      "source": "paddle"
+    },
+    {
+      "line_id": "line-5",
+      "order": 5,
+      "text": "已阅",
+      "x": 673.0,
+      "y": 684.0,
+      "w": 69.0,
+      "h": 29.0,
+      "score": 0.9901261329650879,
+      "source": "paddle"
+    },
+    {
+      "line_id": "line-6",
+      "order": 6,
+      "text": "2026年10月26日15：33",
+      "x": 256.0,
+      "y": 712.0,
+      "w": 265.0,
+      "h": 23.0,
+      "score": 0.9704455137252808,
+      "source": "paddle"
+    },
+    {
+      "line_id": "line-7",
+      "order": 7,
+      "text": "香车馈赠",
+      "x": 249.0,
+      "y": 828.0,
+      "w": 152.0,
+      "h": 43.0,
+      "score": 0.995514988899231,
+      "source": "paddle"
+    },
+    {
+      "line_id": "line-8",
+      "order": 8,
+      "text": "已阅",
+      "x": 673.0,
+      "y": 876.0,
+      "w": 69.0,
+      "h": 29.0,
+      "score": 0.9900081157684326,
+      "source": "paddle"
+    },
+    {
+      "line_id": "line-9",
+      "order": 9,
+      "text": "2026年10月26日13:25",
+      "x": 256.0,
+      "y": 904.0,
+      "w": 264.0,
+      "h": 23.0,
+      "score": 0.9729812145233154,
+      "source": "paddle"
+    },
+    {
+      "line_id": "line-10",
+      "order": 10,
+      "text": "香车馈赠",
+      "x": 249.0,
+      "y": 1020.0,
+      "w": 152.0,
+      "h": 43.0,
+      "score": 0.9979487657546997,
+      "source": "paddle"
+    },
+    {
+      "line_id": "line-11",
+      "order": 11,
+      "text": "2026年10月26日13:25",
+      "x": 255.0,
+      "y": 1096.0,
+      "w": 266.0,
+      "h": 23.0,
+      "score": 0.9726935625076294,
+      "source": "paddle"
+    },
+    {
+      "line_id": "line-13",
+      "order": 13,
+      "text": "键删除",
+      "x": 215.0,
+      "y": 1288.0,
+      "w": 121.0,
+      "h": 39.0,
+      "score": 0.9609805941581726,
+      "source": "paddle"
+    }
+  ],
+  "geometry": {
+    "frame_width": 900,
+    "frame_height": 1600,
+    "first_center_y": 409.16666666666663,
+    "second_center_y": 599.1666666666667,
+    "row_pitch": 190.0000000000001,
+    "row_half_height": 65.83333333333331,
+    "title_center_offset": -35.000000000000114,
+    "time_center_offset": 32.500000000000114,
+    "list_top": 538.3333333333333,
+    "list_bottom": 1195.0
+  }
+}

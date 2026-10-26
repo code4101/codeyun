@@ -502,52 +502,9 @@ class XianyuanDuelTaskMixin:
         context: BehaviorTreeContext,
         payload: dict[str, Any],
     ):
-        max_attempts = max(1, int(payload.get("remaining_ocr_attempts") or 6))
-        padding = max(0, int(payload.get("remaining_ocr_padding") or 8))
-        retry_seconds = max(0.2, float(payload.get("remaining_ocr_retry_seconds") or 1.0))
-        max_remaining = max(0, int(payload.get("max_runs") or 7))
-        last_text = ""
-        for attempt in range(max_attempts):
-            numbers, last_text = context.ocr_numbers_in_shapes(308, ("次数",), padding=padding, max_attempts=1)
-            if not numbers:
-                crop_numbers, crop_text = context.ocr_numbers_in_shapes(
-                    308,
-                    ("次数",),
-                    padding=padding,
-                    crop=True,
-                    max_attempts=1,
-                )
-                if crop_numbers:
-                    numbers, last_text = crop_numbers, crop_text
-            if numbers and int(numbers[0]) >= 0:
-                remaining = int(numbers[0])
-                if remaining > max_remaining:
-                    compact = re.sub(r"\s+", "", str(last_text or ""))
-                    duplicated_digit = re.search(
-                        r"剩余挑战次数[:：]?([0-9])\1\+?$",
-                        compact,
-                    )
-                    if duplicated_digit and int(duplicated_digit.group(1)) <= max_remaining:
-                        corrected = int(duplicated_digit.group(1))
-                        self._log(
-                            "warning",
-                            "仙缘斗法：#308[次数] OCR 将加号误读成重复数字，"
-                            f"{remaining}→{corrected}，OCR={last_text[:80]}",
-                        )
-                        remaining = corrected
-                    else:
-                        if attempt + 1 < max_attempts:
-                            yield from context.wait_action_settle(0.8)
-                            continue
-                        raise RuntimeError(
-                            "仙缘斗法：#308[次数] OCR 超出单周期安全上限，"
-                            f"识别={remaining}、上限={max_remaining}、OCR={last_text[:120]}"
-                        )
-                self._log("detail", f"仙缘斗法：#308[次数] 剩余 {remaining}，OCR={last_text[:80]}")
-                return remaining
-            if attempt + 1 < max_attempts:
-                yield from context.wait_action_settle(retry_seconds)
-        raise RuntimeError(f"仙缘斗法：无法从 #308[次数] 识别剩余次数，最后 OCR={last_text[:120]}")
+        from .xianyuan_duel import read_xianyuan_duel_remaining
+
+        return (yield from read_xianyuan_duel_remaining(context, payload))
 
     def _open_daily_xianyuan_duel_purchase(
         self,

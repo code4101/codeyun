@@ -165,6 +165,68 @@ def mail_time_paired_title_point(
     return paired[0][1], paired[0][2]
 
 
+def mail_window_shifted_title_points(
+    mappings: list[dict[str, Any]], fragments: list[dict[str, Any]], geometry: Any,
+) -> dict[int, tuple[float, float]]:
+    """Refine an aligned window using two independent title/minute anchors.
+
+    Inertial scrolling can stop halfway between asset rows. Repeated identical
+    mails cannot establish that translation themselves: use at least two
+    distinct, uniquely located title/time pairs, then bind each target to its
+    own time line near the translated slot. No target identity is selected here.
+    """
+    pitch = float(geometry.row_pitch)
+    if pitch <= 0:
+        return {}
+    rows = [(str(f.get('text') or ''), float(f.get('x') or 0) + float(f.get('w') or 0) / 2,
+             float(f.get('y') or 0) + float(f.get('h') or 0) / 2)
+            for f in fragments if float(f.get('w') or 0) > 0 and float(f.get('h') or 0) > 0]
+
+    def candidates(mapping):
+        title = ''.join(c for c in _sanitize_ocr_text(mapping.get('title')) if c.isalnum())
+        minute = mail_time_identity(mapping.get('create_time_text'))
+        if not title or minute is None or title.startswith('未知邮件类型'):
+            return []
+        points = []
+        for text, x, y in rows:
+            key = ''.join(c for c in _sanitize_ocr_text(text) if c.isalnum())
+            if key != title:
+                continue
+            times = sorted((ty-y, mail_time_identity(t)) for t, _x, ty in rows
+                           if 0 < ty-y < pitch * .5 and mail_time_identity(t) is not None)
+            if times and times[0][1] == minute:
+                points.append((x, y))
+        return points
+
+    anchors = {}
+    for mapping in mappings:
+        points = candidates(mapping)
+        if len(points) != 1:
+            continue
+        expected = geometry.row_center_y(mapping['slot_index']) + geometry.title_center_offset
+        delta = points[0][1] - expected
+        if abs(delta) <= pitch * .8:
+            anchors[(mapping.get('title'), mapping.get('create_time_text'))] = delta
+    shifts = sorted(anchors.values())
+    if len(shifts) < 2 or shifts[-1] - shifts[0] > pitch * .12:
+        return {}
+    shift = sum(shifts) / len(shifts)
+    result = {}
+    for mapping in mappings:
+        expected = geometry.row_center_y(mapping['slot_index']) + geometry.title_center_offset + shift
+        points = [p for p in candidates(mapping) if abs(p[1] - expected) <= pitch * .2]
+        if len(points) != 1:
+            continue
+        point = points[0]
+        center = point[1] - geometry.title_center_offset
+        if (geometry.list_bottom > geometry.list_top
+                and (center - geometry.row_half_height < geometry.list_top
+                     or center + geometry.row_half_height > geometry.list_bottom)):
+            continue
+        result[int(mapping['slot_index'])] = point
+    return result
+
+
 class MailTaskMixin:
     """邮件业务入口、列表就绪与离场、选信策略及领取结果确认。
 
@@ -634,7 +696,9 @@ class MailTaskMixin:
                     geometry_title = (
                         observed_title if title.startswith("未知邮件类型") and observed_title else title
                     )
-                    observed_point = self._precise_mail_observed_title_point(
+                    observed_point = mail_window_shifted_title_points(
+                        mappings, fragments, geometry,
+                    ).get(slot_index) or self._precise_mail_observed_title_point(
                         fragments,
                         title=geometry_title,
                         observed_title=observed_title,

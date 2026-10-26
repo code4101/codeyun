@@ -16,6 +16,16 @@ WEEKLY_GIFT_CODE_WEEKDAY = 1  # Python weekday: Tuesday; allow time for codes to
 WEEKLY_GIFT_CODE_TRIGGER_TIME = dt_time(0, 5)
 
 
+def gift_code_field_is_empty(field_text: str) -> bool:
+    """Only the exact field placeholder proves emptiness; OCR absence does not.
+
+    The real #78 empty field renders this placeholder even while the Android
+    editor is focused. Avoid forty MuMuManager deletions for that proven-empty
+    field. Any existing text, mixed OCR or missing observation keeps clearing.
+    """
+    return ''.join(str(field_text or '').split()) == '点击输入兑换码'
+
+
 def _now() -> datetime:
     return datetime.now()
 
@@ -354,15 +364,67 @@ class GiftCodeTaskMixin:
         return self._gift_page_text_ready(text)
 
 
-    def _clear_and_type(self, ctx: dict[str, Any], code: str, stop_event: threading.Event) -> None:
+    def prepare_gift_code_input(self, ctx: dict[str, Any], code: str, stop_event: threading.Event) -> dict[str, Any]:
+        """Fill and visually verify the current #78 editor, without redeeming.
+
+        The caller must own the Kernel and already be on the gift page. Input
+        timeout preserves the field for fresh observation; this entry never
+        clicks 兑换 and never records a redemption or weekly completion.
+        """
         image = self._image(ctx, "gift")
         shape = self._find_shape(image, "输入兑换码")
         if not image or not shape:
             raise RuntimeError("#78 缺少「输入兑换码」标注")
+        self._clear_tick_frame(ctx)
+        frame = self._screencap(ctx)
+        width, height = self._frame_size(image)
+        # A failed prior input may leave Android's editor open. Commit its
+        # current local text first (not 兑换), so the Unity field is the fresh
+        # authority for emptiness. Clicking Unity while that editor is open
+        # merely dismisses it and leaves subsequent input without a focus.
+        try:
+            editor_point = self._gift_input_confirm_point(
+                self._ocr_fragments_in_shapes(frame, image, ['输入确定'], padding=8, ctx=ctx),
+                frame_width=width, frame_height=height,
+            )
+        except RuntimeError as exc:
+            if '匹配到 0 项' not in str(exc):
+                raise
+            editor_point = None
+        if editor_point is not None:
+            self._click_frame_point(ctx, image, *editor_point)
+            time.sleep(0.5)
+            self._clear_tick_frame(ctx)
+            frame = self._screencap(ctx)
+        if not self._is_gift_page_ready(ctx, frame):
+            raise RuntimeError('礼包码输入：当前尚未确认 #78，保留现场')
+        field_text = self._ocr_text(self._ocr_fragments_in_shapes(
+            frame, image, ['输入兑换码'], ctx=ctx,
+        ))
+        empty = gift_code_field_is_empty(field_text)
         self._click_shape(ctx, image, shape)
-        time.sleep(0.25)
-        self._keyevents(ctx, ["KEYCODE_MOVE_END", *["KEYCODE_DEL" for _ in range(40)]])
-        time.sleep(0.25)
+        # The input tap is acknowledged before Android paints/focuses its
+        # editor. Do not type into that transition or tap Unity a second time.
+        focus_deadline = time.monotonic() + 5.0
+        while True:
+            self._clear_tick_frame(ctx)
+            focus_frame = self._screencap(ctx)
+            try:
+                self._gift_input_confirm_point(
+                    self._ocr_fragments_in_shapes(focus_frame, image, ['输入确定'], padding=8, ctx=ctx),
+                    frame_width=width, frame_height=height,
+                )
+                break
+            except RuntimeError as exc:
+                if '匹配到 0 项' not in str(exc) or time.monotonic() >= focus_deadline:
+                    raise RuntimeError('礼包码输入：编辑层未就绪，尚未输入或提交') from exc
+            self._raise_if_stopped(stop_event)
+            time.sleep(0.2)
+        if empty:
+            self._log('info', '礼包码输入：字段精确占位文案证明为空，跳过中文清空')
+        else:
+            self._keyevents(ctx, ["KEYCODE_MOVE_END", *["KEYCODE_DEL" for _ in range(40)]])
+            time.sleep(0.25)
         self._raise_if_stopped(stop_event)
         self._text(ctx, code)
         time.sleep(0.35)
@@ -417,6 +479,8 @@ class GiftCodeTaskMixin:
             frame = self._screencap(ctx)
         self._click_frame_point(ctx, image, confirm_x, confirm_y)
         time.sleep(0.5)
+        return {'prepared': True, 'clear_skipped': empty, 'normalized_open_editor': editor_point is not None, 'code': code,
+                'input_readback': observed_text, 'submitted': False}
 
 
     def _submit_code(self, ctx: dict[str, Any], code: str) -> None:
@@ -526,7 +590,7 @@ class GiftCodeTaskMixin:
             self._open_gift(ctx, stop_event)
         with self._lock:
             self._set_status_locked("running", f"输入礼包码：{code}", phase="type_code", current_scene=78)
-        self._clear_and_type(ctx, code, stop_event)
+        self.prepare_gift_code_input(ctx, code, stop_event)
         with self._lock:
             self._set_status_locked("running", f"提交礼包码：{code}", phase="submit_code")
         self._submit_code(ctx, code)

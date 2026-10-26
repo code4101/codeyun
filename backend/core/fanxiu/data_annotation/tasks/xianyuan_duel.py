@@ -1,12 +1,70 @@
 from __future__ import annotations
 
 import itertools
+import re
 from typing import Any, Iterable
 
 from backend.core.fanxiu.runtime_gui import (
     normalize_ocr_name,
     ocr_name_similarity,
 )
+
+
+def parse_xianyuan_duel_remaining(text: Any, *, maximum: int = 7) -> int | None:
+    """Parse one count label; never guess away an extra OCR digit.
+
+    The adjacent purchase '+' can contaminate a whole-frame OCR token (4+ ->
+    41/44). Only a separately observed, bounded count is usable. A genuine
+    multi-digit/out-of-budget reading remains rejected rather than truncated.
+    """
+    if type(maximum) is not int or maximum < 0:
+        raise ValueError('次数上限必须为非负整数')
+    compact = re.sub(r'\s+', '', str(text or ''))
+    match = re.fullmatch(r'(?:(?:剩余挑战次数|挑战次数|剩余次数|次数)[:：]?)?(0|[1-9][0-9]*)\+?', compact)
+    if match is None:
+        return None
+    value = int(match[1])
+    if value > maximum:
+        raise ValueError(f'次数{value}超出上限{maximum}')
+    return value
+
+
+def read_xianyuan_duel_remaining(context, payload=None):
+    """Observe the annotated count crop first, without clicking or purchasing.
+
+    Whole-frame OCR may join the nearby purchase control into the count. A
+    recognized but invalid crop is retried as-is, never replaced by a guessed
+    digit or an unrelated whole-frame token. Empty crops retain the bounded
+    whole-frame fallback; both sources use the same strict parser and budget.
+    """
+    payload = payload or {}
+    attempts = max(1, int(payload.get('remaining_ocr_attempts') or 6))
+    padding = max(0, int(payload.get('remaining_ocr_padding') or 8))
+    delay = max(0.2, float(payload.get('remaining_ocr_retry_seconds') or 1.0))
+    maximum = max(0, int(payload.get('max_runs') or 7))
+    last_text = ''
+    rejected = None
+    for attempt in range(attempts):
+        numbers, last_text = context.ocr_numbers_in_shapes(308, ('次数',),
+            padding=padding, crop=True, max_attempts=1)
+        if not numbers:
+            numbers, last_text = context.ocr_numbers_in_shapes(308, ('次数',),
+                padding=padding, max_attempts=1)
+        try:
+            value = parse_xianyuan_duel_remaining(last_text, maximum=maximum)
+        except ValueError:
+            rejected = (numbers[0] if numbers else None, last_text)
+        else:
+            if value is not None:
+                context.runner._log('detail', f'仙缘斗法：#308[次数] 剩余 {value}，OCR={last_text[:80]}')
+                return value
+        if attempt + 1 < attempts:
+            yield from context.wait_action_settle(delay)
+    if rejected is not None:
+        value, text = rejected
+        raise RuntimeError('仙缘斗法：#308[次数] OCR 超出单周期安全上限，'
+            f'识别={value}、上限={maximum}、OCR={text[:120]}')
+    raise RuntimeError(f'仙缘斗法：无法从 #308[次数] 识别剩余次数，最后 OCR={last_text[:120]}')
 
 
 def normalize_xianyuan_duel_name(value: Any) -> str:
