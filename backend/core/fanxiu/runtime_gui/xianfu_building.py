@@ -11,9 +11,29 @@ from datetime import datetime
 from ..instrumentation.xianfu_building_upgrade import read_xianfu_building_upgrade_panel
 from ..instrumentation.item_config import read_item_metadata_runtime
 from ..instrumentation.item_resources import read_item_available_counts
+from ..instrumentation.runtime_memory import FanxiuRuntimeMemoryError
 from backend.core.temp_paths import codeyun_temp_root
 
 BUILDING_SCENE = 931
+
+
+def wait_selected_building(context, *, buildings):
+    """Observe a selection after its one click; never replay that click.
+
+    Window membership can be absent during the client's selection transition.
+    Only that explicit pending observation is retried, with a fresh exact #931
+    scene guard. Duplicate windows, wrong tabs and identity/cost faults remain
+    errors. The caller still verifies the selected ID and level before spending.
+    """
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            return read_xianfu_building_upgrade_panel(buildings=buildings)['selected']
+        except FanxiuRuntimeMemoryError as exc:
+            if exc.code != 'ui_snapshot_pending' or time.monotonic() >= deadline:
+                raise
+            yield from context.wait_scene_exact([BUILDING_SCENE], timeout=3)
+            yield from context.wait_action_settle(.3)
 
 
 def _visible_buildings(context, buildings):
@@ -109,7 +129,7 @@ def upgrade_xianfu_building_list(context):
             raise RuntimeError(f"仙府建筑图标未完整露出：{building['name']}")
         context.click_frame_point(BUILDING_SCENE, target['x'], click_y)
         yield from context.wait_action_settle(.4)
-        current = read_xianfu_building_upgrade_panel(buildings=buildings)['selected']
+        current = yield from wait_selected_building(context, buildings=buildings)
         if (current['id'], current['name'], current['level'], current['maximum']) != (
                 building['id'], building['name'], target['level'], target['maximum']):
             raise RuntimeError(f"仙府建筑详情与真实列表不符：{building['name']}")

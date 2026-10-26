@@ -885,6 +885,17 @@ class NoteSheetAttendanceCompletionResponse(BaseModel):
     row_index: int
 
 
+class NoteSheetAttendanceReopenRequest(BaseModel):
+    base_version: int = Field(ge=1)
+    row_index: int = Field(ge=0)
+    expected_online_sheet: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+
+
+class NoteSheetAttendanceReopenResponse(NoteSheetAttendanceCompletionResponse):
+    previous_completion: str
+
+
 class NoteSheetAttendanceVideoRevisionCell(BaseModel):
     row_index: int = Field(ge=0)
     column_index: int = Field(ge=0)
@@ -12153,6 +12164,42 @@ def _set_attendance_summary_row_completed(
     row_index: int,
     completion_date: date,
 ) -> tuple[dict[str, Any], int]:
+    return _place_attendance_summary_row(
+        document_json,
+        row_index=row_index,
+        completion_value=_format_attendance_date_serial(completion_date),
+    )
+
+
+def _reopen_attendance_summary_row(
+    document_json: dict[str, Any],
+    *,
+    row_index: int,
+) -> tuple[dict[str, Any], int]:
+    """Inverse of completion: clear the node and move the row back to the active block.
+
+    Formula references, cell styles and row_ids travel with the row; the active
+    block then takes its canonical order. Archived rows keep their relative order.
+    """
+    next_document, next_row_index = _place_attendance_summary_row(
+        document_json, row_index=row_index, completion_value="",
+    )
+    row_ids = list(next_document.get("row_ids") or [])
+    row_id = row_ids[next_row_index] if next_row_index < len(row_ids) else None
+    next_document = _order_active_attendance_summary_rows(next_document)
+    ordered_ids = list(next_document.get("row_ids") or [])
+    if row_id is not None and row_id in ordered_ids:
+        next_row_index = ordered_ids.index(row_id)
+    next_document = realign_summary_entity_rows(next_document)
+    return next_document, next_row_index
+
+
+def _place_attendance_summary_row(
+    document_json: dict[str, Any],
+    *,
+    row_index: int,
+    completion_value: str,
+) -> tuple[dict[str, Any], int]:
     normalized = _normalize_document_json(document_json)
     columns = _normalize_document_columns(normalized)
     rows = _extract_document_rows(normalized)
@@ -12166,7 +12213,7 @@ def _set_attendance_summary_row_completed(
         rows[row_index],
         columns,
         completed_index,
-        _format_attendance_date_serial(completion_date),
+        completion_value,
     )
     remaining_rows = [
         (source_index, row)
@@ -20971,6 +21018,79 @@ def set_attendance_summary_row_completed(
             current_user=current_user,
         ),
         row_index=next_row_index,
+    )
+
+
+@router.post(
+    "/sheets/{sheet_id}/attendance-summary/reopen-completed",
+    response_model=NoteSheetAttendanceReopenResponse,
+)
+def reopen_attendance_summary_row(
+    sheet_id: int,
+    payload: NoteSheetAttendanceReopenRequest,
+    workbook_id: int | None = Query(default=None, ge=1),
+    session: Session = Depends(get_session),
+    current_user: User | None = Depends(get_optional_current_user_from_token),
+):
+    """Reopen one prematurely completed course for its final collection and report.
+
+    Requires the current version, the exact row and the course's online-sheet
+    name, so a concurrent edit or a different course cannot be reopened. The
+    previous completion node is returned for the audit trail. Idempotent
+    retries fail with 409 once the row is active again.
+    """
+    document, access, _workbook = _get_note_sheet_or_404(
+        session,
+        current_user,
+        sheet_id,
+        required_role="editor",
+        workbook_id=workbook_id,
+    )
+    independent_attendance = _bind_independent_attendance_document(
+        document,
+        sheet_id=sheet_id,
+        workbook_id=workbook_id,
+    )
+    if current_user is None:
+        raise HTTPException(status_code=403, detail="没有该资源权限")
+    if not _is_attendance_summary_document(session, document):
+        raise HTTPException(status_code=404, detail="当前工作表没有这个定制功能")
+    _check_sheet_base_version(document, payload.base_version)
+
+    current_document = _normalize_document_json(dict(document.document_json or {}))
+    columns = _normalize_document_columns(current_document)
+    rows = _extract_document_rows(current_document)
+    completed_index = _find_attendance_column_index(columns, "completed_date")
+    online_index = _find_column_index(columns, "在线考勤表")
+    if completed_index is None or online_index is None or payload.row_index >= len(rows):
+        raise HTTPException(status_code=400, detail="课程行不存在")
+    row = _normalize_sheet_row(rows[payload.row_index], len(columns))
+    if _normalize_sheet_text(row[online_index]) != payload.expected_online_sheet.strip():
+        raise HTTPException(status_code=409, detail="课程行身份已变化，请重新读取")
+    previous_completion = _normalize_sheet_text(row[completed_index])
+    if not previous_completion:
+        raise HTTPException(status_code=409, detail="该课程尚未完结，无需撤销")
+
+    next_document, next_row_index = _reopen_attendance_summary_row(current_document, row_index=payload.row_index)
+    next_document = _persist_attendance_summary_mutation(
+        session,
+        document,
+        independent_attendance,
+        next_document,
+        sheet_id=sheet_id,
+        workbook_id=workbook_id,
+        current_user=current_user,
+    )
+    return NoteSheetAttendanceReopenResponse(
+        sheet=_build_attendance_template_detail_response(
+            session,
+            document,
+            next_document,
+            access=access,
+            current_user=current_user,
+        ),
+        row_index=next_row_index,
+        previous_completion=previous_completion,
     )
 
 

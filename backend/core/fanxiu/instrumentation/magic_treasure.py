@@ -675,6 +675,40 @@ def _build_projection(
     )
 
 
+def resolve_talisman_refinement_names(
+    candidates: list[dict[str, Any]], localization: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Resolve action identities from the same client's loaded language table.
+
+    Live generated-config text IDs cannot be joined to an exported language
+    table from another client version. Missing current text fails closed.
+    Candidate IDs, eligibility and material permissions remain unchanged.
+    """
+    if (localization.get('complete') is not True
+            or localization.get('source') != 'LuaLocalization.LangTable'):
+        raise FanxiuRuntimeMemoryError('法宝神炼当前 Runtime 名称表不完整或来源不符')
+    texts = localization.get('texts_by_id') or {}
+    result = []
+    for candidate in candidates:
+        raw = candidate.get('name')
+        key = as_int(raw) if not isinstance(raw, bool) else None
+        if key is not None and key > 0:
+            name = texts.get(key)
+            source = localization['source']
+        elif isinstance(raw, str) and raw.strip() and key is None:
+            name = raw
+            source = 'runtime_string'
+        else:
+            name = None
+            source = ''
+        if not isinstance(name, str) or not _plain_text(name).strip():
+            raise FanxiuRuntimeMemoryError(
+                f"法宝神炼 {candidate.get('talisman_id')} 缺少当前 Runtime 名称：{key}")
+        result.append({**candidate, 'name': _plain_text(name).strip(),
+                       'name_key': key, 'name_source': source})
+    return result
+
+
 def read_talisman_refinement_candidates() -> dict[str, Any]:
     """只读已加载模型的神炼候选，不展开图鉴、属性、升阶表或所有等级。
 
@@ -743,16 +777,15 @@ def read_talisman_refinement_candidates() -> dict[str, Any]:
             counts = _inventory_counts_from_root(reader, bag_root, material_ids)
         candidates = [{**r, 'available': counts.get(r['material_id'], 0)} for r in observations
             if r['cost'] == 0 or counts.get(r['material_id'], 0) >= r['cost']]
-        if candidates:
-            lang_path = _find_default_lang_path()
-            if lang_path is None:
-                raise FanxiuRuntimeMemoryError('未找到法宝神炼名称语言表')
-            lang_map = load_fanxiu_lang_map(lang_path)
-            for candidate in candidates:
-                candidate['name'] = _row_text(candidate, 'name', reader=reader, lang_map=lang_map)
-                if not candidate['name']:
-                    raise FanxiuRuntimeMemoryError(f"神炼候选名称未解析：{candidate['talisman_id']}")
+        from .item_config import read_loaded_item_text
+        localization = read_loaded_item_text(
+            [key for c in candidates if (key := as_int(c.get('name'))) is not None and key > 0],
+            reader=reader, state_address=state, environment_address=environment,
+        )
+        candidates = resolve_talisman_refinement_names(candidates, localization)
         return {'complete': True, 'candidates': candidates, 'root_cache_hit': cache_hit,
+            'evidence': {'pid': memory.pid, 'process_start_ticks': memory.process_start_ticks,
+                         'localization_source': localization['source']},
             'elapsed_seconds': time.perf_counter()-started}
     except Exception as exc:
         return {'complete': False, 'candidates': [], 'reason': str(exc),

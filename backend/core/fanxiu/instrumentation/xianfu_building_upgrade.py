@@ -43,6 +43,12 @@ def read_xianfu_building_upgrade_panel(*, buildings: list[dict] | None = None):
             return values
 
         hosts = read_active_ui_window_panels(c, 'BuildingHelperMainView')
+        if not hosts:
+            # A selection can briefly replace registry membership while the
+            # visible helper stays open. This is an observation, not permission
+            # to click again; the GUI adapter must prove the scene and wait.
+            raise FanxiuRuntimeMemoryError(
+                '仙府建筑升级窗口尚未就绪', code='ui_snapshot_pending')
         if len(hosts) != 1:
             fail('仙府建筑升级窗口未打开或不唯一')
         selected_tab = read_ui_selected_tab_panel(c, hosts[0].address)

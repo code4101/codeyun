@@ -37,6 +37,19 @@ def immutable(directory: Path, value: dict, suffix: str) -> tuple[Path, str]:
     return path, sha
 
 
+def acceptance_registry_lock(state: Path):
+    """Serialize evidence/publication, waiting for another acceptor to finish.
+
+    Full SHA verification can legitimately hold this lock for hours. Async
+    acceptors retain their original operation and wait; contention is not a
+    payload failure. OS lock ownership is released when its process exits.
+    This lock never grants account, GUI, or native submission ownership.
+    """
+    from filelock import FileLock
+
+    return FileLock(str(state / "package-acceptance.lock"), timeout=-1)
+
+
 def accept(job: dict, state: Path, *, wait_seconds: float = 0) -> dict:
     from backend.core.baidu_netdisk.automation import NetdiskAutomation
     from backend.core.baidu_netdisk.automation_config import load_automation_config
@@ -45,7 +58,6 @@ def accept(job: dict, state: Path, *, wait_seconds: float = 0) -> dict:
     from backend.core.skilldep_materials.codehub import CodeHubSkillDep
     from backend.core.skilldep_materials.local_sync import publish_local
     from backend.core.skilldep_materials.payload_evidence import SCHEMA
-    from filelock import FileLock
 
     if not 0 <= wait_seconds <= 90:
         raise ValueError("acceptance observation budget must be between 0 and 90 seconds")
@@ -79,7 +91,7 @@ def accept(job: dict, state: Path, *, wait_seconds: float = 0) -> dict:
     relative = target.relative_to(service.config.local_root).as_posix()
     completed_path = state / "completed-packages.json"
     # This lock protects our registry and evidence publication, not the account.
-    with FileLock(str(state / "package-acceptance.lock"), timeout=0):
+    with acceptance_registry_lock(state):
         completed = json.loads(completed_path.read_bytes()) if completed_path.exists() else {
             "schema": "completed-material-packages/v1", "items": {}}
         prior = completed["items"].get(mid)

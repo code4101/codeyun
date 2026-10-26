@@ -350,6 +350,15 @@ def _refresh_summary_stats_from_attendance_sheet(
     )
 
 
+def _final_report_receipt(attendance_sheet_id: int) -> dict[str, Any] | None:
+    from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
+
+    ensure_attendance_engine_importable()
+    from xlsln.kq5034.engine.client import LocalAttendanceSheetClient
+
+    return LocalAttendanceSheetClient().get_final_report_receipt(attendance_sheet_id=attendance_sheet_id)
+
+
 def _archive_due_summary_rows(
     session: Session,
     document: dict[str, Any],
@@ -396,6 +405,21 @@ def _archive_due_summary_rows(
                     "course_name": course_name,
                     "course_end_date": end_date.isoformat(),
                     "reason": "在线考勤表不是本地工作簿链接",
+                }
+            )
+            continue
+        # 只有资源结束后的末次采集、最终统计与结课日报都已成功（以结课日报回执为准）才可完结；
+        # 结束日期已过、统计非空或步骤状态都不能代替该回执。
+        receipt = _final_report_receipt(attendance_sheet_id)
+        if not receipt or receipt.get("outcome") != "sent":
+            skipped.append(
+                {
+                    "row_index": row_index,
+                    "course_type": course_type,
+                    "course_name": course_name,
+                    "course_end_date": end_date.isoformat(),
+                    "reason": "结课日报尚无成功回执"
+                    + ("（上次发送待核实）" if receipt and receipt.get("outcome") == "sending" else ""),
                 }
             )
             continue

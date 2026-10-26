@@ -65,33 +65,6 @@ export function chapterOutlineHeadings<T extends { title: string; level: number 
   return first.level === 1 || normalized(first.title) === normalized(chapterTitle) ? headings.slice(1) : headings
 }
 
-interface ChapterHeading { id: string; title: string; level: number }
-
-/** The first heading level inside a chapter (below its own title), e.g. the #### sections under a ### chapter. */
-export function chapterSectionHeadings<T extends ChapterHeading>(headings: T[], chapterTitle: string): T[] {
-  const inner = chapterOutlineHeadings(headings, chapterTitle)
-  if (!inner.length) return []
-  const level = Math.min(...inner.map(item => item.level))
-  return inner.filter(item => item.level === level)
-}
-
-/** Put each chapter's sections directly beneath it as `heading:<id>` catalog leaves. */
-export function appendChapterSections(items: ReaderTreeItem[], sections: Record<string, ChapterHeading[]>): ReaderTreeItem[] {
-  return items.flatMap(item => [item, ...(sections[item.id] ?? []).map(section => ({
-    id: `heading:${section.id}`, title: section.title, parentId: item.id,
-  }))])
-}
-
-/** The section containing the active heading: the last listed section at or before it in reading order. */
-export function activeSectionId(headings: { id: string }[], sectionIds: ReadonlySet<string>, activeHeading: string): string {
-  let current = ''
-  for (const heading of headings) {
-    if (sectionIds.has(heading.id)) current = heading.id
-    if (heading.id === activeHeading) return current
-  }
-  return ''
-}
-
 /** Attach the loaded document's headings beneath its catalog node using the same tree contract. */
 export function appendReaderHeadings(items: ReaderTreeItem[], chapter: string, headings: { id: string; title: string; level: number }[]) {
   const stack: { id: string; level: number }[] = []

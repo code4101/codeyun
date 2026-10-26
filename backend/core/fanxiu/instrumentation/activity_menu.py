@@ -64,6 +64,8 @@ class ActivityMenuItem:
     is_custom: bool | None = None
     icon: str = ""
     atlas: str = ""
+    # Exported labels are hints, not current-client identity evidence.
+    name_source: str = ""
 
 
 @dataclass(frozen=True)
@@ -390,11 +392,14 @@ def _decode_activity_row(
     item_type = as_int(_field(ctx, row, "type"))
     sort = as_int(_field(ctx, row, "sort"))
     name = _text(_field(ctx, row, "name"))
+    name_source = "runtime" if name else ""
     activity_config = table_ref(_field(ctx, row, "activitylo"))
     if not name and activity_config is not None:
         name = _text(_field(ctx, activity_config, "name"))
+        name_source = "runtime" if name else ""
     if not name:
         name = _configured_activity_name(activity_id, activity_type, base_id)
+        name_source = "exported_config" if name else ""
     if activity_id is None and group_type is None and not name:
         return None
     if activity_id is not None and activity_id > 0:
@@ -414,6 +419,7 @@ def _decode_activity_row(
         index=index,
         key=key,
         name=name or fallback,
+        name_source=name_source or "fallback",
         activity_id=activity_id,
         group_type=group_type,
         base_id=base_id,

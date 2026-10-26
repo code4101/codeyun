@@ -156,14 +156,20 @@ class _Reader:
     """Seeded page reader inside the own tab; every navigation/read is paced."""
 
     def __init__(self, tab, listener: _Listener, pace: Callable[[], None], page_size: int,
-                 max_pages: int, seed_timeout: float):
+                 max_pages: int, seed_timeout: float, seed_navigation_mode: str = "normal"):
         self.tab, self.listener, self.pace = tab, listener, pace
         self.page_size, self.max_pages, self.seed_timeout = page_size, max_pages, seed_timeout
         self.seed: str | None = None
+        self.seed_navigation_mode = seed_navigation_mode
 
     def capture_seed(self, nav_path: str) -> None:
         self.listener.start()
         self.pace()
+        if self.seed_navigation_mode == "none":
+            # Only our disposable tab changes mode. Let the real API request,
+            # rather than completion of unrelated page assets, govern readiness.
+            # DP's normal navigation timeout can otherwise stop pending requests.
+            self.tab.set.load_mode.none()
         self.tab.get(web_directories.route(nav_path))
         packet = self.tab.listen.wait(timeout=self.seed_timeout, raise_err=False)
         self.listener.stop_once()
@@ -210,22 +216,26 @@ def _check_args(path: str, page_size: int, max_pages: int) -> str | None:
 
 def list_directory(path: str, expected_id: str | None = None, page_size: int = 100,
                    max_pages: int = 100, context: Callable[[], object] | None = None,
-                   pace: Callable[[], None] | None = None, *, seed_timeout: float = SEED_TIMEOUT) -> dict:
+                   pace: Callable[[], None] | None = None, *, seed_timeout: float = SEED_TIMEOUT,
+                   seed_navigation_mode: str = "normal") -> dict:
     """``{status: listed, path, count, entries[id,name,path,is_dir,size,version], complete,
     complete_basis, snapshot_sha256, observed_at, cleanup}`` plus ``is_root``/``id``.
 
     Non-root: parent complete listing proves the folder row (``expected_id`` must
     match when given), the folder is scanned twice, then the parent is re-listed
-    and must still show the same id/path/type."""
+    and must still show the same id/path/type. ``seed_navigation_mode='none'``
+    opts this call's own tab out of waiting for page-load completion; the real
+    captured API seed and all complete-listing/identity checks remain required."""
     clean = _check_args(path, page_size, max_pages)
-    if clean is None:
+    if clean is None or seed_navigation_mode not in ("normal", "none"):
         return {"status": "invalid", "reason": "invalid_arguments", "path": path}
     if clean == "/" and expected_id is not None:
         return {"status": "invalid", "reason": "root_has_no_id", "path": "/"}
     base = {"path": clean}
 
     def body(tab, listener) -> dict:
-        reader = _Reader(tab, listener, pace or _default_pace, page_size, max_pages, seed_timeout)
+        reader = _Reader(tab, listener, pace or _default_pace, page_size, max_pages, seed_timeout,
+                         seed_navigation_mode)
         reader.capture_seed(clean)
         if clean == "/":
             return {**reader.stable("/"), "is_root": True, "id": None}
@@ -252,13 +262,13 @@ def list_directory(path: str, expected_id: str | None = None, page_size: int = 1
 def resolve_remote(path: str, expected_id: str | None = None, want_dir: bool | None = None,
                    page_size: int = 100, max_pages: int = 100,
                    context: Callable[[], object] | None = None, pace: Callable[[], None] | None = None,
-                   *, seed_timeout: float = SEED_TIMEOUT) -> dict:
+                   *, seed_timeout: float = SEED_TIMEOUT, seed_navigation_mode: str = "normal") -> dict:
     """Exact object at ``path`` via stable (two-scan) parent listings segment by segment.
 
     ``{status: resolved, path, is_root, id, name, is_dir, size, version, chain[{path,id}]}``;
     the root is ``is_root: true, id: null`` without any account access."""
     clean = _check_args(path, page_size, max_pages)
-    if clean is None:
+    if clean is None or seed_navigation_mode not in ("normal", "none"):
         return {"status": "invalid", "reason": "invalid_arguments", "path": path}
     if clean == "/":
         if expected_id is not None or want_dir is False:
@@ -266,7 +276,8 @@ def resolve_remote(path: str, expected_id: str | None = None, want_dir: bool | N
         return {"status": "resolved", "path": "/", "is_root": True, "id": None, "is_dir": True, "chain": []}
 
     def body(tab, listener) -> dict:
-        reader = _Reader(tab, listener, pace or _default_pace, page_size, max_pages, seed_timeout)
+        reader = _Reader(tab, listener, pace or _default_pace, page_size, max_pages, seed_timeout,
+                         seed_navigation_mode)
         reader.capture_seed("/")
         parts = clean.strip("/").split("/")
         chain, current, entry = [], "/", None

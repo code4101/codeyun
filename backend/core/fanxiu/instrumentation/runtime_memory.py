@@ -27,6 +27,9 @@ _LUA_POINTER_MASK = (1 << 47) - 1
 _LUA_MAIN_THREAD_ENV_OFFSET = 72
 _LUA_STATE_GLOBAL_OFFSET = 16
 _MAX_LUA_TABLE_HASH_MASK = 32767
+# Array storage includes Lua key 0. Keep its logical entry budget aligned
+# with the bounded hash decoder; a valid 4096-key CList has asize=4097.
+_MAX_LUA_TABLE_ARRAY_SIZE = _MAX_LUA_TABLE_HASH_MASK + 2
 _ROOT_CACHE_LOCK = threading.Lock()
 _PROCESS_CACHE_LOCK = threading.Lock()
 _PROCESS_CACHE_TTL_SECONDS = 300.0
@@ -1012,9 +1015,10 @@ class LuaJitReader:
         metatable_address = struct.unpack_from("<Q", header, 32)[0]
         node_address = struct.unpack_from("<Q", header, 40)[0]
         array_size, hash_mask = struct.unpack_from("<II", header, 48)
-        if array_size > 4096 or hash_mask > _MAX_LUA_TABLE_HASH_MASK:
+        if array_size > _MAX_LUA_TABLE_ARRAY_SIZE or hash_mask > _MAX_LUA_TABLE_HASH_MASK:
             raise FanxiuRuntimeMemoryError(
-                f"Lua table 结构越界：0x{address:x}"
+                f"Lua table 结构越界：0x{address:x} "
+                f"array_size={array_size}, hash_mask={hash_mask}"
             )
         array: list[Any] = []
         if array_size:

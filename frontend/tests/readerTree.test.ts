@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { activeSectionId, appendChapterSections, appendReaderHeadings, chapterSectionHeadings, chapterOutlineHeadings, firstTocArticle, withTocGroups, splitReaderTree, readerTreeAncestors, readerTreeRows } from '../src/standard/pdf/library/readerTree.ts'
+import { appendReaderHeadings, chapterOutlineHeadings, firstTocArticle, withTocGroups, splitReaderTree, readerTreeAncestors, readerTreeRows } from '../src/standard/pdf/library/readerTree.ts'
 
 test('split level hides deep TOC nodes and scopes the outline to the active branch without page numbers', () => {
   const tree = [
@@ -74,20 +74,4 @@ test('catalog-only groups precede their first chapter and open it when selected'
   assert.equal(firstTocArticle('article-2', articles, source), 'article-2')
   const flat = [{ anchor: 'article-1' }, { anchor: 'article-2' }]
   assert.equal(withTocGroups(flat, flat), flat)
-})
-
-test('layered catalog lists each chapter top section level and tracks the section being read', () => {
-  const headings = [
-    { id: 'article-1', title: '01. 甲', level: 3 },
-    { id: 'h1', title: '一节', level: 4 }, { id: 'h2', title: '小节', level: 5 }, { id: 'h3', title: '二节', level: 4 },
-  ]
-  const sections = chapterSectionHeadings(headings, '01. 甲')
-  assert.deepEqual(sections.map(x => x.id), ['h1', 'h3'])
-  assert.deepEqual(chapterSectionHeadings([{ id: 'article-2', title: '02. 乙', level: 3 }], '02. 乙'), [])
-  const tree = appendChapterSections([{ id: 'part-1', title: '部' }, { id: 'article-1', title: '01. 甲', parentId: 'part-1' }], { 'article-1': sections })
-  assert.deepEqual(tree.map(x => [x.id, x.parentId ?? null]), [['part-1', null], ['article-1', 'part-1'], ['heading:h1', 'article-1'], ['heading:h3', 'article-1']])
-  const ids = new Set(sections.map(x => x.id))
-  assert.equal(activeSectionId(headings, ids, 'h2'), 'h1')
-  assert.equal(activeSectionId(headings, ids, 'h3'), 'h3')
-  assert.equal(activeSectionId(headings, ids, 'article-1'), '')
 })

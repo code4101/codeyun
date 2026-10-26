@@ -95,9 +95,14 @@ def build_revenue_activity_observation_snapshot(
             and menu_name
             and menu_name != menu_fallback
             and revenue_name != menu_name
+            # The exported catalog can predate the running client. Exact
+            # activityId/templateId still gate the join; only live names (or
+            # legacy callers without provenance) can contradict each other.
+            and menu_item.name_source not in {"exported_config", "fallback"}
         ):
             raise FanxiuRuntimeMemoryError(
-                f"活动 {activity_id} 的 Revenue 名称与菜单名称不一致"
+                f"活动 {activity_id} 的 Revenue 名称与菜单名称不一致："
+                f"Revenue={revenue_name!r}, menu={menu_name!r}"
             )
         observations.append(
             {
@@ -106,6 +111,7 @@ def build_revenue_activity_observation_snapshot(
                 "template_id": template_id,
                 "base_id": menu_base_id or template_id,
                 "name": revenue_name or menu_name,
+                "name_source": "RevenueMgr" if revenue_name else menu_item.name_source,
                 "menu_index": int(menu_item.index),
                 "menu_key": str(menu_item.key),
                 "display": as_int(revenue.get("display")),
