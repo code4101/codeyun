@@ -68,7 +68,7 @@ def _all_selected(context):
 
 
 def claim_npc_return_gifts(context, spec=XIANYUAN_GIFT, *, completion_reader=None,
-                           recipient_reader=None):
+                           recipient_reader=None, individual_claim=None):
     """Claim once; optionally prove completion from the caller's native facts.
 
     The bag shell loads before the reward list: wait for its action, never
@@ -87,6 +87,15 @@ def claim_npc_return_gifts(context, spec=XIANYUAN_GIFT, *, completion_reader=Non
         button = _text(context, 762, "一键领取")
         if "前往送礼" in button or button in ('重置礼物', '重置回礼'):
             if completion_reader is not None and not completion_reader():
+                # The client exposes OneGetBtn only above its configured
+                # reward-count threshold. GiftBtn is independent navigation;
+                # a small remainder must use native-verified item controls.
+                if individual_claim is not None and not claimed:
+                    require_recipient()
+                    yield from individual_claim()
+                    claimed = True
+                    if completion_reader():
+                        return {'claimed': True, 'verified': True, 'native_verified': True}
                 raise RuntimeError('仙缘回礼按钮与原生领取状态不一致')
             return {"claimed": claimed, "verified": True,
                     "reset_available": button in ('重置礼物', '重置回礼')}

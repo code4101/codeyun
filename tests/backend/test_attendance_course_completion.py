@@ -118,6 +118,10 @@ def test_attendance_course_completion_archives_due_rows(session, monkeypatch):
     )
     session.commit()
     monkeypatch.setattr(
+        "backend.core.attendance.course_completion._final_report_receipt",
+        lambda _sheet_id: {"outcome": "sent", "report_date": "2026-06-27"},
+    )
+    monkeypatch.setattr(
         "backend.core.attendance.nianzhu_course_sheets.compact_nianzhu_course_sheet_step2",
         lambda *args, **kwargs: {"changed": False},
     )
@@ -250,6 +254,10 @@ def test_attendance_course_completion_archives_due_fanbei_course(session, monkey
         return {"updated_rows": 0, "updated_cells": 0, "video_refund_total": 40}
 
     monkeypatch.setattr(
+        "backend.core.attendance.course_completion._final_report_receipt",
+        lambda _sheet_id: {"outcome": "sent", "report_date": "2026-06-25"},
+    )
+    monkeypatch.setattr(
         "backend.core.attendance.fanbei_course_sheets.rebuild_fanbei_attendance_from_course_sheets",
         fake_rebuild_fanbei,
     )
@@ -280,3 +288,41 @@ def test_attendance_course_completion_archives_due_fanbei_course(session, monkey
     assert next_rows[1][10] == "1"
     assert next_rows[1][11] == ""
     assert next_rows[1][13] == "40"
+
+
+def test_attendance_course_completion_waits_for_final_report_receipt(monkeypatch) -> None:
+    """2026-10-26：结束日已过、统计齐全也不能完结；须有结课日报成功回执。"""
+    from backend.core.attendance import course_completion
+
+    columns = ["课程类型", "在线考勤表", "课程开始日期", "课程结束日期", "考勤实际完成结点",
+               "报名人数", "实际总报名费", "已返款", "剩余促学金", "返款率"]
+    document = {
+        "columns": columns,
+        "rows": [["觉观", {"value": "第99届觉观", "link": {"url": "/workbook/99?sheet=9901"}},
+                  "46296", "46320", "", "20", "9980", "100", "9880", "1%"]],
+        "row_ids": ["row-99"],
+    }
+    receipts = {}
+    monkeypatch.setattr(course_completion, "_final_report_receipt", lambda sheet_id: receipts.get(sheet_id))
+    refreshed = []
+    monkeypatch.setattr(
+        course_completion, "_refresh_summary_stats_from_attendance_sheet",
+        lambda _session, doc, **kw: refreshed.append(kw["attendance_sheet_id"]) or (doc, {}),
+    )
+    session = SimpleNamespace(begin_nested=lambda: __import__("contextlib").nullcontext())
+    today = dt.date(2026, 10, 26)
+
+    _doc, archived, skipped = course_completion._archive_due_summary_rows(session, document, today=today)
+    assert archived == [] and skipped[0]["reason"] == "结课日报尚无成功回执" and refreshed == []
+
+    receipts[9901] = {"outcome": "sending"}
+    _doc, archived, skipped = course_completion._archive_due_summary_rows(session, document, today=today)
+    assert archived == [] and skipped[0]["reason"] == "结课日报尚无成功回执（上次发送待核实）"
+
+    receipts[9901] = {"outcome": "sent"}
+    monkeypatch.setattr(
+        "backend.api.note_sheets._set_attendance_summary_row_completed",
+        lambda doc, row_index, completion_date: (doc, row_index),
+    )
+    _doc, archived, skipped = course_completion._archive_due_summary_rows(session, document, today=today)
+    assert [item["completed_date"] for item in archived] == ["2026-10-26"] and skipped == []

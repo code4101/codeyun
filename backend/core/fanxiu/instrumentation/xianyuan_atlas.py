@@ -645,7 +645,6 @@ def _data_root(memory: MumuProcessMemory) -> tuple[int, bool]:
 
 def _name_index(reader: LuaJitReader, npc_data: dict[Any, Any], *,
                 npc_ids: set[int] | None = None) -> dict[int, dict[str, Any]]:
-    names = _lang_index()
     result: dict[int, dict[str, Any]] = {}
     for raw_id, raw_config in reader.fields(npc_data.get("npcBaseDataTable")).items():
         npc_id = reader.long(raw_id)
@@ -656,9 +655,30 @@ def _name_index(reader: LuaJitReader, npc_data: dict[Any, Any], *,
         array = reader.table(raw_config.address).get("array") or []
         lang_id = as_int(array[2]) if len(array) > 2 else None
         result[npc_id] = {
-            "name": str(names.get(lang_id or 0) or f"仙缘 {npc_id}"),
             "name_lang_id": lang_id,
         }
+    return result
+
+
+def resolve_xianyuan_names(identities, localization):
+    """Join live NPC text keys only to the current client's language table.
+
+    Names are navigation identities. Exported language offsets from a different
+    client version can resolve to unrelated valid text; never fall back to them.
+    This projection changes no NPC, gift eligibility or consumption fields.
+    """
+    if (localization.get('complete') is not True
+            or localization.get('source') != 'LuaLocalization.LangTable'):
+        raise FanxiuRuntimeMemoryError('仙缘当前客户端名称表不完整或来源不符')
+    texts = localization.get('texts_by_id') or {}
+    result = {}
+    for npc_id, identity in identities.items():
+        key = identity.get('name_lang_id')
+        name = texts.get(key) if type(key) is int and key > 0 else None
+        if not isinstance(name, str) or not name.strip():
+            raise FanxiuRuntimeMemoryError(f'仙缘 {npc_id} 缺少当前客户端名称：{key}')
+        result[npc_id] = {**identity, 'name': name.strip(),
+                          'name_source': localization['source']}
     return result
 
 
@@ -768,6 +788,16 @@ def _read_xianyuan_atlas_runtime_once(
     data = reader.fields(LuaRef("table", address))
     record_stage("data_fields")
     names = _name_index(reader, data, npc_ids=requested)
+    if not names:
+        raise FanxiuRuntimeMemoryError('仙缘人物名称配置尚未加载')
+    from .item_config import read_item_text_runtime
+    localization = read_item_text_runtime(
+        sorted({row['name_lang_id'] for row in names.values()
+                if type(row['name_lang_id']) is int and row['name_lang_id'] > 0}))
+    if (localization['pid'], localization['process_start_ticks']) != (
+            memory.pid, memory.process_start_ticks):
+        raise FanxiuRuntimeMemoryError('仙缘名称与人物来自不同进程代际', code='identity_mismatch')
+    names = resolve_xianyuan_names(names, localization)
     record_stage("name_index")
     raw_npcs, runtime_object_count = reader.list_items(data.get("_NpcInfoList"))
     record_stage("npc_list")
@@ -864,7 +894,7 @@ def _read_xianyuan_atlas_runtime_once(
             "npc_identity_cache_hit": identity_cache_hit,
             "elapsed_seconds": time.perf_counter() - started,
             "stage_timings_seconds": stage_timings,
-            "name_source": "npcBaseDataTable[2] -> Chinese lang map",
+            "name_source": "npcBaseDataTable[2] -> LuaLocalization.LangTable (same process)",
             "storage_source": "NpcInfoVo.giftRewardList + favorUpgradeMap",
             "gift_option_source": "Npc.hobby -> NpcHobby.items -> NpcFavorability",
         },

@@ -103,6 +103,20 @@ def leave_selected_npc_without_gifting(context):
     raise RuntimeError('仙缘非消费离场超过已验证页面边界')
 
 
+def selected_npc_detail_name_visible(context, name, frame):
+    """Match the exact current name inside the annotated title on full OCR.
+
+    A previous page's recognized-scene OCR scope must not mask the new title.
+    The accepted asset owns the region; no fallback name or fuzzy identity is
+    allowed, and the consuming gift page independently binds the native ID.
+    """
+    from backend.core.fanxiu.data_annotation.ocr_spatial import find_text_matches
+    box = context.shape(198, '人物名称').box()
+    return any(box['x'] <= match.x+match.w/2 <= box['x']+box['w']
+               and box['y'] <= match.y+match.h/2 <= box['y']+box['h']
+               for match in find_text_matches(context.full_frame_ocr_tokens(frame), name))
+
+
 def open_selected_npc_detail(context, *, name, task_id=STANDARD_JOB_ID):
     """Navigate to the visible exact NPC name, without gifting or resetting."""
     require_xianyuan_navigation_budget(task_id=task_id)
@@ -111,9 +125,7 @@ def open_selected_npc_detail(context, *, name, task_id=STANDARD_JOB_ID):
     current = yield from context.wait_scene([20, 34, 661, 69, 85, 86, 185, 197, 198,
         199, 304, 630, 678, 759, 760, 761, 762, 768, 920, 951], wait=15)
     if int(current) == 198:
-        title = context.ocr_text_in_shapes(198, ['人物名称'],
-            frame_data_url=current.frame_data_url)
-        if name in ''.join(title.split()):
+        if selected_npc_detail_name_visible(context, name, current.frame_data_url):
             return
     yield from leave_selected_npc_without_gifting(context)
     # The generic graph also contains seasonal banquet routes.  Gifting uses
@@ -150,9 +162,7 @@ def open_selected_npc_detail(context, *, name, task_id=STANDARD_JOB_ID):
     # correct name was observed after the former single-frame rejection.
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
-        title = context.ocr_text_in_shapes(198, ['人物名称'],
-            frame_data_url=context.cur_frame(update=True))
-        if name in ''.join(title.split()):
+        if selected_npc_detail_name_visible(context, name, context.cur_frame(update=True)):
             return
         yield from context.wait_action_settle(1)
     raise RuntimeError('仙缘详情人物与计划不符')
@@ -297,6 +307,67 @@ def selected_npc_reward_completion_reader(before, observed):
     return read
 
 
+def verify_single_npc_reward_delta(prior, current):
+    """Accept only one 1→2 acknowledgement, or unchanged pending state."""
+    if prior == current:
+        return False
+    changed = {key for key in prior if current.get(key) != prior[key]}
+    if (set(current) != set(prior) or len(changed) != 1
+            or any(prior[key] != 1 or current[key] != 2 for key in changed)):
+        raise RuntimeError('逐项回礼未取得唯一领取状态变化')
+    return True
+
+
+def claim_individual_selected_npc_rewards(context, before):
+    """Claim visible small remainders; acknowledge each exact native key delta.
+
+    NpcBagsPanel hides OneGetBtn below CHANGE_GIFT_RECEIVE (four on the
+    observed client). ItemObj.canGet instead claims its own reward key.
+    Never interpret GiftBtn's navigation text as reward completion, and never
+    replay an item click whose native acknowledgement is missing.
+    """
+    from backend.core.fanxiu.data_annotation.ocr_spatial import find_text_matches, select_text_match
+    npc_id = before['people'][0]['npc_id']
+    def observe():
+        current = read_xianyuan_atlas_runtime(npc_ids=[npc_id])
+        if (not current.get('runtime_complete') or len(current.get('people', [])) != 1
+                or current['people'][0]['npc_id'] != npc_id
+                or any(current['runtime_debug'].get(k) != before['runtime_debug'].get(k)
+                       for k in ('pid', 'process_start_ticks'))):
+            raise RuntimeError('逐项回礼人物或原生进程变化')
+        return {r['reward_key']: r['state'] for r in current['people'][0]['rewards']}
+    for _ in range(3):
+        prior = observe()
+        pending = {key for key, state in prior.items() if state == 1}
+        if not pending:
+            return
+        if len(pending) > 3:
+            raise RuntimeError('逐项回礼超出已验证的小余量边界')
+        yield from context.wait_scene_exact([762], timeout=10)
+        if selected_npc_bag_recipient_reader(before)() is not True:
+            raise RuntimeError('逐项领取前人物储物袋身份不符')
+        frame = context.cur_frame(update=True)
+        # The real full-frame OCR reads the decorative first glyph as 呵;
+        # 领取 is the stable action suffix and excludes every 已获取 cell.
+        # Scene recognition's scoped OCR cache omits the reward grid. Request
+        # full-frame tokens explicitly, retaining their actual click geometry.
+        match = select_text_match(find_text_matches(context.full_frame_ocr_tokens(frame),
+            '领取'), '领取', occurrence=0)
+        if match is None:
+            raise RuntimeError('逐项回礼未在当前完整画面找到领取控件')
+        context.click_frame_point(762, *match.point())
+        deadline = time.monotonic() + 15
+        while True:
+            current = observe()
+            if verify_single_npc_reward_delta(prior, current):
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError('逐项回礼未获原生确认，禁止重复点击')
+            yield from context.wait_action_settle(.5)
+    if any(state == 1 for state in observe().values()):
+        raise RuntimeError('逐项回礼仍有未领取条目')
+
+
 def claim_selected_npc_rewards(context, *, target, before, task_id=STANDARD_JOB_ID):
     """Recover a previous gift's return rewards before planning another batch."""
     from .theme_npc_gift import ThemeNpcGiftSpec, claim_npc_return_gifts
@@ -321,7 +392,8 @@ def claim_selected_npc_rewards(context, *, target, before, task_id=STANDARD_JOB_
     observed = {}
     yield from claim_npc_return_gifts(context, spec,
         completion_reader=selected_npc_reward_completion_reader(before, observed),
-        recipient_reader=selected_npc_bag_recipient_reader(before))
+        recipient_reader=selected_npc_bag_recipient_reader(before),
+        individual_claim=lambda: claim_individual_selected_npc_rewards(context, before))
     after = observed['after']
     if not after.get('runtime_complete') or len(after.get('people', [])) != 1:
         raise RuntimeError('回礼恢复后人物事实不完整')
@@ -447,7 +519,10 @@ def reset_selected_npc_rewards(context, *, target, before, task_id=STANDARD_JOB_
     # Accepting it immediately races the modal; observe the explicit prompt
     # first. A saved native preference can still take the direct reset path,
     # whose clearing receipt is verified below after this bounded wait.
-    modal = yield from context.wait_scene([47], wait=8, required=False)
+    # The real reset prompt has no 提示 title. Broad scene recognition can
+    # miss #47, and waiting for the bag then lets the generic blank guard
+    # cancel it. Preserve the delivery and observe its exact meaning below.
+    modal = None
     frame_after = context.cur_frame(update=True)
     (evidence_dir / 'after.png').write_bytes(base64.b64decode(frame_after.split(',', 1)[1]))
     delivery = {'npc_id': target['npc_id'], 'before': before, 'free_reset_bag': bag,
@@ -504,6 +579,25 @@ def reconcile_selected_npc_reset_delivery(delivery_key):
     return receipt
 
 
+def npc_reset_confirmation_from_tokens(tokens):
+    """Locate only the real reset confirmation, including its two controls."""
+    import re
+    from backend.core.fanxiu.data_annotation.ocr_spatial import find_text_matches, select_text_match
+    text = re.sub(r'\W', '', ''.join(t['text'] for t in tokens))
+    if ('是否重置已获取的礼物' not in text
+            or '重置后可重新获得这些礼物' not in text):
+        return None
+    confirm = select_text_match(find_text_matches(tokens, '确认'), '确认')
+    cancel = select_text_match(find_text_matches(tokens, '取消'), '取消')
+    if confirm is None or cancel is None:
+        return None
+    cx, cy = confirm.point()
+    nx, ny = cancel.point()
+    if cx <= nx or abs(cy-ny) > max(confirm.h, cancel.h):
+        raise RuntimeError('回礼重置确认控件布局不符')
+    return {'confirm_point': (cx, cy), 'cancel_point': (nx, ny)}
+
+
 def complete_selected_npc_reset(context, *, target, before, modal, task_id=STANDARD_JOB_ID):
     """Validate a current free reset confirmation and its native clearing receipt.
 
@@ -516,21 +610,28 @@ def complete_selected_npc_reset(context, *, target, before, modal, task_id=STAND
     )
     from backend.core.fanxiu.data_annotation.kernel_scheduler_control import record_world_discovery
     person = before['people'][0]
-    if modal is not None and int(modal) == 47:
-        modal = yield from context.wait_scene([47], wait=5)
-        text = context.ocr_text_in_shapes(47, ['提示正文'], frame_data_url=modal.frame_data_url)
-        if '重置' not in text:
-            raise RuntimeError('人物回礼确认窗口未证明重置语义')
-        confirms = [label for label in ('确定', '确认') if context.find_ocr_text(
-            47, label, in_shapes=['确认区域'], frame_data_url=modal.frame_data_url, match_mode='exact') is not None]
-        if len(confirms) != 1:
-            raise RuntimeError('人物回礼重置确认按钮未唯一识别')
+    deadline = time.monotonic()+25
+    while True:
+        frame = context.cur_frame(update=True)
+        prompt = npc_reset_confirmation_from_tokens(context.full_frame_ocr_tokens(frame))
+        if prompt is None:
+            observed = read_xianyuan_atlas_runtime(npc_ids=[target['npc_id']])
+            try:
+                verify_selected_npc_reset_effect(before, observed, npc_id=person['npc_id'])
+            except RuntimeError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError('重置交付未获确认弹窗或原生清零，保留现场不重发')
+                yield from context.wait_action_settle(.5)
+                continue
+            break
         fresh = read_xianyuan_gift_bag_snapshot()
         require_free_single_step_npc_reset(fresh, person, expected_process=before['runtime_debug'])
         require_xianyuan_navigation_budget(batch_seconds=120, task_id=task_id)
-        context.click_ocr_text(47, confirms[0], in_shapes=['确认区域'],
-            frame_data_url=context.cur_frame(update=True), match_mode='exact')
-    yield from context.wait_scene([762], wait=15)
+        # This sole click acknowledges the current exact free-reset prompt.
+        # No #47 blank guard is run while the prompt is pending.
+        context.click_frame_point(47, *prompt['confirm_point'])
+        break
+    yield from context.wait_scene_exact([762], timeout=15)
     after = read_xianyuan_atlas_runtime(npc_ids=[target['npc_id']])
     if not after.get('runtime_complete') or len(after.get('people', [])) != 1:
         raise RuntimeError('人物回礼重置后事实不完整')
@@ -738,7 +839,8 @@ def run_xianyuan_selected_gift_adapter(runner, ctx, payload, stop_event, plan, *
         observed = {}
         yield from claim_npc_return_gifts(context, spec,
             completion_reader=selected_npc_reward_completion_reader(after, observed),
-            recipient_reader=selected_npc_bag_recipient_reader(after))
+            recipient_reader=selected_npc_bag_recipient_reader(after),
+            individual_claim=lambda: claim_individual_selected_npc_rewards(context, after))
         claimed = observed['after']
         if not claimed.get('runtime_complete') or len(claimed.get('people', [])) != 1:
             raise RuntimeError('回礼后指定人物事实未完整加载')

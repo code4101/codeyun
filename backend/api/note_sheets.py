@@ -8494,6 +8494,14 @@ def _normalize_attendance_current_refund_config_note(
     return next_document, 1
 
 
+def _attendance_incentive_policy_disabled(document_json: dict[str, Any]) -> bool:
+    """与考勤重算一致：source_meta.incentive_policy 关闭表示免费课程，无促学金。"""
+    source_meta = document_json.get("source_meta")
+    if not isinstance(source_meta, dict):
+        return False
+    return str(source_meta.get("incentive_policy") or "").strip().lower() in {"disabled", "disabled_hidden", "none"}
+
+
 def _normalize_attendance_dual_clockin_refund_formulas(
     document_json: dict[str, Any],
     *,
@@ -8509,6 +8517,8 @@ def _normalize_attendance_dual_clockin_refund_formulas(
         refund_index >= 0
         and _get_column_index(columns, "共学打卡") >= 0
         and _get_column_index(columns, "共修打卡") >= 0
+        # 免费课程返款恒为 =0，不能被兼容规范化改回收费公式；收费课程保持原算法。
+        and not _attendance_incentive_policy_disabled(normalized)
     )
     config_row_changed_count = 0
     if has_dual_clockin_refund:

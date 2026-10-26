@@ -1,0 +1,102 @@
+[
+  {
+    "text": "炎",
+    "x": 714.0,
+    "y": 284.0,
+    "w": 39.0,
+    "h": 39.0,
+    "parent_line_id": "line-2",
+    "line_order": 3,
+    "order": 0
+  },
+  {
+    "text": "帝",
+    "x": 714.0,
+    "y": 323.0,
+    "w": 39.0,
+    "h": 45.0,
+    "parent_line_id": "line-2",
+    "line_order": 3,
+    "order": 1
+  },
+  {
+    "text": "萧",
+    "x": 714.0,
+    "y": 362.0,
+    "w": 39.0,
+    "h": 45.0,
+    "parent_line_id": "line-2",
+    "line_order": 3,
+    "order": 2
+  },
+  {
+    "text": "炎",
+    "x": 714.0,
+    "y": 407.0,
+    "w": 39.0,
+    "h": 43.0,
+    "parent_line_id": "line-2",
+    "line_order": 3,
+    "order": 3
+  },
+  {
+    "text": "实",
+    "x": 769.0,
+    "y": 340.0,
+    "w": 32.0,
+    "h": 29.0,
+    "parent_line_id": "line-3",
+    "line_order": 4,
+    "order": 0
+  },
+  {
+    "text": "力",
+    "x": 769.0,
+    "y": 368.0,
+    "w": 32.0,
+    "h": 33.0,
+    "parent_line_id": "line-3",
+    "line_order": 4,
+    "order": 1
+  },
+  {
+    "text": "深",
+    "x": 769.0,
+    "y": 400.0,
+    "w": 32.0,
+    "h": 33.0,
+    "parent_line_id": "line-3",
+    "line_order": 4,
+    "order": 2
+  },
+  {
+    "text": "不",
+    "x": 769.0,
+    "y": 431.0,
+    "w": 32.0,
+    "h": 33.0,
+    "parent_line_id": "line-3",
+    "line_order": 4,
+    "order": 3
+  },
+  {
+    "text": "可",
+    "x": 769.0,
+    "y": 463.0,
+    "w": 32.0,
+    "h": 33.0,
+    "parent_line_id": "line-3",
+    "line_order": 4,
+    "order": 4
+  },
+  {
+    "text": "测",
+    "x": 769.0,
+    "y": 495.0,
+    "w": 32.0,
+    "h": 33.0,
+    "parent_line_id": "line-3",
+    "line_order": 4,
+    "order": 5
+  }
+]

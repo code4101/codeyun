@@ -115,3 +115,32 @@ def test_completing_a_summary_row_moves_its_identity_with_it():
     assert [row[6] for row in result["rows"]] == ["=E3*F3", "=E4*F4", "=E5*F5"]
     assert [row["id"] for row in result["entity_rows"]] == ["h0", "h1", "r_new", "r_old", "r_done"]
     assert result["entity_cells"] == {"r_old": {"c": {"style": {"text_color": "#FF0000"}}}}
+
+
+def test_reopening_a_completed_row_returns_it_to_the_active_block_with_identity():
+    from backend.api.note_sheets import _reopen_attendance_summary_row
+
+    columns = ["课程类型", "课程名称", "在线考勤表", "考勤实际完成结点", "报名费", "报名人数", "总报名费"]
+    rows = [
+        ["觉观", "第52届觉观", "第52届觉观", "", 499, 1, "=E3*F3"],
+        ["7期5阶", "修道班7期5阶", "修道班7期5阶", "", 900, 2, "=E4*F4"],
+        ["觉观", "第51届觉观", "第51届觉观", 46321, 499, 3, "=E5*F5"],
+        ["觉观", "第50届觉观", "第50届觉观", 46291, 499, 4, "=E6*F6"],
+    ]
+    document = {
+        "columns": columns, "rows": rows, "grid_rows": [columns, [""] * 7, *rows],
+        "row_ids": ["r52", "r7", "r51", "r50"], "data_start_row": 2, "field_row_index": 0,
+        "formula_reference_origin": "sheet_v2",
+        "entity_rows": [{"id": "h0"}, {"id": "h1"}, {"id": "r52"}, {"id": "r7"}, {"id": "r51"}, {"id": "r50"}],
+        "entity_cells": {"r51": {"c": {"style": {"text_color": "#FF0000"}}}},
+    }
+
+    result, moved_to = _reopen_attendance_summary_row(document, row_index=2)
+
+    # 觉观 回到 A 类分区（与 52 届同桶、保持原相对顺序），修道班仍在其后；归档区不变。
+    assert [row[2] for row in result["rows"]] == ["第52届觉观", "第51届觉观", "修道班7期5阶", "第50届觉观"]
+    assert moved_to == 1 and result["rows"][1][3] == ""
+    assert result["row_ids"] == ["r52", "r51", "r7", "r50"]
+    assert [row[6] for row in result["rows"]] == ["=E3*F3", "=E4*F4", "=E5*F5", "=E6*F6"]
+    assert [row["id"] for row in result["entity_rows"]] == ["h0", "h1", "r52", "r51", "r7", "r50"]
+    assert result["entity_cells"] == document["entity_cells"]

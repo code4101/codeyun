@@ -1,0 +1,164 @@
+{
+  "seating_summary_complete": true,
+  "own_union_id": 24077380502945993,
+  "mines": [
+    {
+      "id": 1,
+      "config_id": 1,
+      "name": "白玉京",
+      "config_name": "白玉京",
+      "config_group": 1,
+      "config_pos_y": -326,
+      "config_people": 0,
+      "cross_union_id": 24077380502945993,
+      "cross_union_name": "玉清道宗",
+      "seats": [
+        {
+          "quality": 1,
+          "display_order": 0,
+          "primary_master": true,
+          "id": 1,
+          "empty": false,
+          "guarder_present": true,
+          "guarder_type": 2,
+          "guarder_cross_union_id": 24077380502945993,
+          "guarder_role_id": 24082878061087586,
+          "complete": true
+        },
+        {
+          "quality": 1,
+          "display_order": 1,
+          "primary_master": false,
+          "id": 2,
+          "empty": false,
+          "guarder_present": true,
+          "guarder_type": 2,
+          "guarder_cross_union_id": 24077380502945993,
+          "guarder_role_id": 24083427816898572,
+          "complete": true
+        },
+        {
+          "quality": 1,
+          "display_order": 2,
+          "primary_master": false,
+          "id": 3,
+          "empty": false,
+          "guarder_present": true,
+          "guarder_type": 2,
+          "guarder_cross_union_id": 24077380502945993,
+          "guarder_role_id": 24083427816899367,
+          "complete": true
+        },
+        {
+          "quality": 2,
+          "display_order": 0,
+          "primary_master": false,
+          "id": 4,
+          "empty": false,
+          "guarder_present": true,
+          "guarder_type": 1,
+          "guarder_cross_union_id": 0,
+          "guarder_role_id": 5002,
+          "complete": true
+        },
+        {
+          "quality": 2,
+          "display_order": 1,
+          "primary_master": false,
+          "id": 5,
+          "empty": false,
+          "guarder_present": true,
+          "guarder_type": 1,
+          "guarder_cross_union_id": 0,
+          "guarder_role_id": 5002,
+          "complete": true
+        },
+        {
+          "quality": 2,
+          "display_order": 2,
+          "primary_master": false,
+          "id": 6,
+          "empty": false,
+          "guarder_present": true,
+          "guarder_type": 2,
+          "guarder_cross_union_id": 24077380502945993,
+          "guarder_role_id": 24082053427364417,
+          "complete": true
+        },
+        {
+          "quality": 2,
+          "display_order": 3,
+          "primary_master": false,
+          "id": 7,
+          "empty": false,
+          "guarder_present": true,
+          "guarder_type": 2,
+          "guarder_cross_union_id": 24077380502945993,
+          "guarder_role_id": 24083427816899546,
+          "complete": true
+        },
+        {
+          "quality": 2,
+          "display_order": 4,
+          "primary_master": false,
+          "id": 8,
+          "empty": false,
+          "guarder_present": true,
+          "guarder_type": 1,
+          "guarder_cross_union_id": 0,
+          "guarder_role_id": 5002,
+          "complete": true
+        },
+        {
+          "quality": 2,
+          "display_order": 5,
+          "primary_master": false,
+          "id": 9,
+          "empty": false,
+          "guarder_present": true,
+          "guarder_type": 2,
+          "guarder_cross_union_id": 24077380502945993,
+          "guarder_role_id": 24082053427366396,
+          "complete": true
+        },
+        {
+          "quality": 2,
+          "display_order": 6,
+          "primary_master": false,
+          "id": 10,
+          "empty": false,
+          "guarder_present": true,
+          "guarder_type": 1,
+          "guarder_cross_union_id": 0,
+          "guarder_role_id": 5002,
+          "complete": true
+        },
+        {
+          "quality": 2,
+          "display_order": 7,
+          "primary_master": false,
+          "id": 11,
+          "empty": false,
+          "guarder_present": true,
+          "guarder_type": 1,
+          "guarder_cross_union_id": 0,
+          "guarder_role_id": 5002,
+          "complete": true
+        },
+        {
+          "quality": 2,
+          "display_order": 8,
+          "primary_master": false,
+          "id": 12,
+          "empty": false,
+          "guarder_present": true,
+          "guarder_type": 1,
+          "guarder_cross_union_id": 0,
+          "guarder_role_id": 5002,
+          "complete": true
+        }
+      ],
+      "seats_complete": true
+    }
+  ]
+}

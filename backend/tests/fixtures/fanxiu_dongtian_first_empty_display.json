@@ -1,0 +1,231 @@
+{
+  "snapshot": {
+    "seating_summary_complete": true,
+    "own_union_id": 24077380502945993,
+    "own_role_id": 24082878061086206,
+    "evidence": {
+      "pid": 2689,
+      "process_start_ticks": 6779,
+      "mines_root_address": "0x76256b6721f0",
+      "mines_root_kind": "lua_global:XianLvMinesMgr",
+      "club_root_address": "0x76256fe66940",
+      "club_root_kind": "lua_global:ClubMgr",
+      "role_root_address": "0x762572a8cf18",
+      "role_root_kind": "lua_global:RoleMgr",
+      "mines_root_cache_hit": true,
+      "club_root_cache_hit": true,
+      "role_root_cache_hit": true,
+      "phase_timings_seconds": {
+        "process_discovery": 7.00005330145359e-07,
+        "lua_state": 0.09153999999398366,
+        "mines_root": 0.6167947999783792,
+        "club_root": 0.6110867000534199,
+        "role_root": 0.7407089999760501,
+        "decode": 3.244653499976266
+      },
+      "decode_attempt_count": 1
+    },
+    "mines": [
+      {
+        "id": 28,
+        "config_id": 28,
+        "name": "[福地]太素窟",
+        "config_name": "[福地]太素窟",
+        "config_group": 4,
+        "config_pos_y": -3254,
+        "config_people": 0,
+        "cross_union_id": null,
+        "cross_union_name": "",
+        "seats": [
+          {
+            "quality": 1,
+            "display_order": 0,
+            "primary_master": true,
+            "id": 1,
+            "empty": false,
+            "guarder_present": true,
+            "guarder_type": 1,
+            "guarder_cross_union_id": 0,
+            "guarder_role_id": 5007,
+            "complete": true
+          },
+          {
+            "quality": 1,
+            "display_order": 1,
+            "primary_master": false,
+            "id": 2,
+            "empty": false,
+            "guarder_present": true,
+            "guarder_type": 1,
+            "guarder_cross_union_id": 0,
+            "guarder_role_id": 5007,
+            "complete": true
+          },
+          {
+            "quality": 1,
+            "display_order": 2,
+            "primary_master": false,
+            "id": 3,
+            "empty": false,
+            "guarder_present": true,
+            "guarder_type": 1,
+            "guarder_cross_union_id": 0,
+            "guarder_role_id": 5007,
+            "complete": true
+          },
+          {
+            "quality": 2,
+            "display_order": 0,
+            "primary_master": false,
+            "id": 4,
+            "empty": false,
+            "guarder_present": true,
+            "guarder_type": 1,
+            "guarder_cross_union_id": 0,
+            "guarder_role_id": 5008,
+            "complete": true
+          },
+          {
+            "quality": 2,
+            "display_order": 1,
+            "primary_master": false,
+            "id": 5,
+            "empty": false,
+            "guarder_present": true,
+            "guarder_type": 1,
+            "guarder_cross_union_id": 0,
+            "guarder_role_id": 5008,
+            "complete": true
+          },
+          {
+            "quality": 2,
+            "display_order": 2,
+            "primary_master": false,
+            "id": 6,
+            "empty": false,
+            "guarder_present": true,
+            "guarder_type": 1,
+            "guarder_cross_union_id": 0,
+            "guarder_role_id": 5008,
+            "complete": true
+          },
+          {
+            "quality": 2,
+            "display_order": 3,
+            "primary_master": false,
+            "id": 7,
+            "empty": false,
+            "guarder_present": true,
+            "guarder_type": 1,
+            "guarder_cross_union_id": 0,
+            "guarder_role_id": 5008,
+            "complete": true
+          },
+          {
+            "quality": 2,
+            "display_order": 4,
+            "primary_master": false,
+            "id": 8,
+            "empty": false,
+            "guarder_present": true,
+            "guarder_type": 1,
+            "guarder_cross_union_id": 0,
+            "guarder_role_id": 5008,
+            "complete": true
+          },
+          {
+            "quality": 2,
+            "display_order": 5,
+            "primary_master": false,
+            "id": 9,
+            "empty": false,
+            "guarder_present": true,
+            "guarder_type": 1,
+            "guarder_cross_union_id": 0,
+            "guarder_role_id": 5008,
+            "complete": true
+          },
+          {
+            "quality": 2,
+            "display_order": 6,
+            "primary_master": false,
+            "id": 10,
+            "empty": false,
+            "guarder_present": true,
+            "guarder_type": 1,
+            "guarder_cross_union_id": 0,
+            "guarder_role_id": 5008,
+            "complete": true
+          },
+          {
+            "quality": 2,
+            "display_order": 7,
+            "primary_master": false,
+            "id": 11,
+            "empty": false,
+            "guarder_present": true,
+            "guarder_type": 1,
+            "guarder_cross_union_id": 0,
+            "guarder_role_id": 5008,
+            "complete": true
+          },
+          {
+            "quality": 2,
+            "display_order": 8,
+            "primary_master": false,
+            "id": 12,
+            "empty": false,
+            "guarder_present": true,
+            "guarder_type": 1,
+            "guarder_cross_union_id": 0,
+            "guarder_role_id": 5008,
+            "complete": true
+          }
+        ],
+        "seats_complete": true
+      }
+    ]
+  },
+  "display": {
+    "complete": true,
+    "read_only": true,
+    "mine_id": 28,
+    "rows": [
+      {
+        "display_position": 1,
+        "native_seat_id": 3,
+        "fight_score": 1608546931450721,
+        "guarder_name": "战、景天",
+        "guarder_role_id": 24082053427364417,
+        "guarder_type": 2,
+        "occupied": true,
+        "materialized": true
+      },
+      {
+        "display_position": 2,
+        "native_seat_id": 1,
+        "fight_score": 0,
+        "guarder_name": null,
+        "guarder_role_id": null,
+        "guarder_type": null,
+        "occupied": false,
+        "materialized": true
+      },
+      {
+        "display_position": 3,
+        "native_seat_id": 2,
+        "fight_score": 0,
+        "guarder_name": null,
+        "guarder_role_id": null,
+        "guarder_type": null,
+        "occupied": false,
+        "materialized": true
+      }
+    ],
+    "source": "activeXianLvMinesHightLevelPointListView.V_ShowList+V_Index/V_Data.id",
+    "evidence": {
+      "pid": 2689,
+      "process_start_ticks": 6779
+    }
+  }
+}

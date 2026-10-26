@@ -25,6 +25,12 @@ links/navigation, so catalog, login, error and link-listing shells are not
 upgraded to content.  Choosing which files are substantive stays with the caller;
 a hash inventory alone is not a deliverable.
 
+Shell directories are not content: when ``data/`` (or ``originals/seller-ad-backup/``) holds only
+one directory and no file -- a store item name, "您拍的资料在这里", a share name -- that layer is
+peeled off, repeatedly, so the first level with several children or a file sits directly under the
+root.  This is the default for ``write_package``/``rewrite_package``; ``strip_package_shells`` applies
+it to an existing package by renaming.  ``provenance.json`` records each removed prefix.
+
 Writes are atomic and never overwrite: files go to a sibling ``.tmp-<id>``
 directory which is renamed into place.  An existing package with the same
 content fingerprint is reported ``unchanged``; a different one is ``conflict``
@@ -53,6 +59,8 @@ _GENERATED_KEYS = ('schema', 'material_id', 'status', 'finalized_at', 'content_f
                    'records_total', 'files', 'pending', 'manifest_revision', 'previous_manifest_sha256',
                    'revision_reason', 'revised_at')
 NATIVE_KINDS = ('pdf', 'excel', 'word', 'presentation', 'image', 'html', 'text', 'data')
+# roots whose single-child wrapper dirs are peeled off; containers/ and nested-containers/ are unpack traces, not shells
+SHELL_ROOTS = ('data/', 'originals/seller-ad-backup/', 'originals/advertisements/', 'originals/seller-advertisement/')
 HTML_MIN_TEXT = 200  # visible characters outside links/navigation for an HTML page to count as content
 _OLE = b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1'
 _OOXML = {'excel': b'xl/', 'word': b'word/', 'presentation': b'ppt/'}
@@ -207,18 +215,108 @@ def _new_manifest(material_id: str, files: dict[str, bytes], *, records: dict[st
     return manifest
 
 
+def shell_layers(paths: Iterable[str], root: str) -> list[str]:
+    """Names of the single-child wrapper directories directly under ``root`` (e.g. ``data/``).
+
+    A layer is a shell while every path below it shares the same first directory and no file
+    sits at that level (store item names, "您拍的资料在这里", share names...); peeling stops at
+    the first level with several children or a file.  ``root`` itself is never a layer."""
+    under = [p[len(root):] for p in paths if p.startswith(root)]
+    layers: list[str] = []
+    while under and all('/' in p for p in under) and len({p.split('/', 1)[0] for p in under}) == 1:
+        layers.append(under[0].split('/', 1)[0])
+        under = [p.split('/', 1)[1] for p in under]
+    return layers
+
+
+def shell_renames(paths: Iterable[str], roots: Iterable[str] = SHELL_ROOTS) -> tuple[dict[str, str], list[dict]]:
+    """``({old: new}, stripped)`` peeling ``shell_layers`` off every root; paths outside the roots stay.
+
+    ``stripped`` lists ``{root, removed_prefix, layers}`` per root that had shells.  Raises
+    ``ValueError`` when a new path would clash with another package path."""
+    paths = list(paths)
+    renames: dict[str, str] = {}
+    stripped = []
+    for root in roots:
+        layers = shell_layers(paths, root)
+        if not layers:
+            continue
+        prefix = root + ''.join(f'{name}/' for name in layers)
+        renames.update({p: root + p[len(prefix):] for p in paths if p.startswith(prefix)})
+        stripped.append({'root': root, 'removed_prefix': prefix, 'layers': layers})
+    final = [renames.get(p, p) for p in paths]
+    if len(set(final)) != len(final):
+        raise ValueError('stripping shell directories would make package paths clash')
+    return renames, stripped
+
+
+def _rewrite_shell_refs(value: Any, stripped: list[dict]) -> Any:
+    if isinstance(value, dict):
+        return {k: _rewrite_shell_refs(v, stripped) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_rewrite_shell_refs(v, stripped) for v in value]
+    if isinstance(value, str):
+        for s in stripped:  # package-relative ("data/A/B/x") or root-relative ("A/B/x") references
+            if value.startswith(s['removed_prefix']):
+                return s['root'] + value[len(s['removed_prefix']):]
+            inner = s['removed_prefix'][len(s['root']):]
+            if s['root'] == 'data/' and value.startswith(inner):
+                return value[len(inner):]
+    return value
+
+
+def record_shell_strip(provenance: bytes, stripped: list[dict]) -> bytes:
+    """``provenance.json`` bytes noting the stripped shell layers; path references inside are remapped."""
+    prov = json.loads(provenance)
+    if not isinstance(prov, dict):
+        raise ValueError('provenance.json must be a JSON object to record shell stripping')
+    prov = _rewrite_shell_refs(prov, stripped)
+    note = 'shell directories stripped (bytes, inner hierarchy and file names unchanged): ' + '; '.join(
+        f'{s["removed_prefix"]} -> {s["root"]}' for s in stripped)
+    old = prov.get('transformations')
+    if isinstance(old, list):
+        prov['transformations'] = [*old, note]
+    elif old and old != 'none':  # earlier text described the pre-strip layout; keep it labelled as such
+        prov['transformations'] = f'{note} (before stripping: {old})'
+    else:
+        prov['transformations'] = note
+    prov['shell_dirs_stripped'] = [*prov.get('shell_dirs_stripped', []), *stripped]
+    return (json.dumps(prov, ensure_ascii=False, indent=1) + '\n').encode()
+
+
+def _strip_shell_files(files: dict[str, bytes], records: dict[str, int], native: dict[str, str] | None,
+                       ) -> tuple[dict[str, bytes], dict[str, int], dict[str, str] | None, dict[str, str]]:
+    for rel in files:
+        package_path(rel)  # before peeling, so "data/../x" cannot become a valid "data/x"
+    renames, stripped = shell_renames(files)
+    if not stripped:
+        return files, records, native, {}
+    if 'provenance.json' not in files:
+        raise ValueError('missing provenance.json')
+    files = {renames.get(p, p): b for p, b in files.items()}
+    files['provenance.json'] = record_shell_strip(files['provenance.json'], stripped)
+    records = {renames.get(p, p): n for p, n in records.items()}
+    native = {renames.get(p, p): k for p, k in native.items()} if native else native
+    return files, records, native, renames
+
+
 def write_package(target: Path, material_id: str, files: dict[str, bytes], *,
                   records: dict[str, int], scope: dict[str, Any], status: str,
                   source: dict[str, Any], pending: list[str] | None = None,
-                  extra: dict[str, Any] | None = None, native: dict[str, str] | None = None) -> dict[str, Any]:
+                  extra: dict[str, Any] | None = None, native: dict[str, str] | None = None,
+                  strip_shells: bool = True) -> dict[str, Any]:
     """Atomically create ``target`` with ``files`` (+ generated manifest.json).
 
     ``files`` maps package-relative POSIX paths to bytes and must include
     ``provenance.json`` (plus ``schema.json`` when ``records`` is non-empty).
     ``native`` maps unchanged source files to a ``NATIVE_KINDS`` kind; ``records``
     maps derived table paths to real record counts and may be ``{}``.  ``extra``
-    adds non-generated top-level manifest keys (e.g. ``data_quality``).
+    adds non-generated top-level manifest keys (e.g. ``data_quality``).  By default
+    single-child shell directories under ``SHELL_ROOTS`` are peeled off (``shell_renames``)
+    and recorded in ``provenance.json``.
     Returns ``{status, path, manifest_sha256, fingerprint}``."""
+    if strip_shells:
+        files, records, native, _ = _strip_shell_files(files, records, native)
     manifest = _new_manifest(material_id, files, records=records, scope=scope, status=status, source=source,
                              pending=pending, extra=extra, native=native)
     fingerprint = manifest['content_fingerprint']
@@ -314,7 +412,8 @@ def _prune_empty_dirs(target: Path, rels: Iterable[str]) -> list[str]:
 def rewrite_package(target: Path, files: dict[str, bytes], *, records: dict[str, int], scope: dict[str, Any],
                     status: str, source: dict[str, Any], reason: str, backup_dir: Path,
                     pending: list[str] | None = None, extra: dict[str, Any] | None = None,
-                    preserve: Iterable[str] = (), native: dict[str, str] | None = None) -> dict[str, Any]:
+                    preserve: Iterable[str] = (), native: dict[str, str] | None = None,
+                    strip_shells: bool = True) -> dict[str, Any]:
     """Replace the file set of an existing, verified package in place (stable path and ID).
 
     Every old file that changes or leaves the package, plus the old manifest, is first copied to
@@ -324,7 +423,11 @@ def rewrite_package(target: Path, files: dict[str, bytes], *, records: dict[str,
     under ``data/`` emptied by the drop are removed (``pruned``).  Any error restores the old package
     from the backup and removes directories emptied by undoing new files.  ``preserve`` lists paths whose bytes must stay identical; ``native`` as in
     ``write_package`` (re-declaring kept originals as native does not touch their bytes).  Same fingerprint ->
-    ``unchanged`` (re-run is a no-op).  Returns ``{status, kept, written, removed, backup, ...}``."""
+    ``unchanged`` (re-run is a no-op); ``strip_shells`` as in ``write_package`` (``preserve`` names
+    pre-strip paths).  Returns ``{status, kept, written, removed, backup, ...}``."""
+    renames: dict[str, str] = {}
+    if strip_shells:
+        files, records, native, renames = _strip_shell_files(files, records, native)
     target = Path(target)
     check = verify_package(target)
     if check['status'] != 'verified':
@@ -336,7 +439,8 @@ def rewrite_package(target: Path, files: dict[str, bytes], *, records: dict[str,
     old_entries = {e['path']: e for e in old['files']}
     new_entries = {e['path']: e for e in new['files']}
     for rel in preserve:
-        if rel not in old_entries or old_entries[rel]['sha256'] != new_entries.get(rel, {}).get('sha256'):
+        new_sha = new_entries.get(renames.get(rel, rel), {}).get('sha256')
+        if rel not in old_entries or old_entries[rel]['sha256'] != new_sha:
             raise ValueError(f'preserved file would change: {rel}')
     unlisted = _unlisted(target, old['files'])
     if new['content_fingerprint'] == old['content_fingerprint']:
@@ -411,6 +515,107 @@ def rewrite_package(target: Path, files: dict[str, bytes], *, records: dict[str,
             'pruned': pruned, 'backup': backup.as_posix(), 'history': hist.as_posix()}
 
 
+def strip_package_shells(target: Path, *, reason: str, roots: Iterable[str] = SHELL_ROOTS) -> dict[str, Any]:
+    """Peel shell directories off an existing, verified package in place by renaming (no byte copies).
+
+    The innermost layer's children are moved up to their root, the emptied shell directories are
+    removed, ``provenance.json`` records the removed prefixes (``record_shell_strip``) and manifest
+    revision N+1 lists the new paths; the old manifest and provenance are kept under
+    ``manifest-history/``.  Refuses (``ValueError``) on unlisted files, extra entries inside a shell
+    layer or clashing names; any error during the moves undoes them.  Re-run is ``unchanged``."""
+    target = Path(target)
+    check = verify_package(target)
+    if check['status'] != 'verified':
+        raise ValueError(f'package not verified: {check["bad"] or check["reason"]}')
+    old_bytes = (target / 'manifest.json').read_bytes()
+    old = json.loads(old_bytes)
+    if unlisted := _unlisted(target, old['files']):
+        raise ValueError(f'unlisted files in package: {unlisted[:5]}')
+    renames, stripped = shell_renames([e['path'] for e in old['files']], roots)
+    if not stripped:
+        return {'status': 'unchanged', 'path': str(target), 'stripped': []}
+    for s in stripped:
+        d = target / s['root']
+        for name in s['layers']:
+            entries = os.listdir(d)
+            if entries != [name] or (d / name).is_symlink() or (d / name).is_junction():
+                raise ValueError(f'shell layer {d} is not a plain single-child directory: {entries[:5]}')
+            d = d / name
+    if 'provenance.json' not in {e['path'] for e in old['files']}:
+        raise ValueError('missing provenance.json')
+    old_prov = (target / 'provenance.json').read_bytes()
+    new_prov = record_shell_strip(old_prov, stripped)
+    entries = []
+    for e in old['files']:
+        e = {**e, 'path': renames.get(e['path'], e['path'])}
+        if e['path'] == 'provenance.json':
+            e.update(bytes=len(new_prov), sha256=sha256_bytes(new_prov))
+        entries.append(e)
+    entries.sort(key=lambda e: e['path'])
+    rev = int(old.get('manifest_revision', 1))
+    old_sha = sha256_bytes(old_bytes)
+    new = {**old, 'files': entries, 'content_fingerprint': _fingerprint(entries), 'manifest_revision': rev + 1,
+           'previous_manifest_sha256': old_sha, 'revision_reason': reason,
+           'revised_at': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+    mbytes = (json.dumps(new, ensure_ascii=False, indent=1) + '\n').encode()
+    hist = target / 'manifest-history' / f'r{rev}-{old_sha}.json'
+    prov_hist = target / 'manifest-history' / f'r{rev}-provenance-{sha256_bytes(old_prov)}.json'
+    created = [h for h in (hist, prov_hist) if not h.exists()]
+    for h, data in ((hist, old_bytes), (prov_hist, old_prov)):
+        if h not in created and h.read_bytes() != data:
+            raise ValueError(f'history conflict {h}')
+    moves: list[tuple[Path, Path]] = []  # done renames, undone in reverse on error
+    removed_dirs: list[Path] = []
+    try:
+        for h, data in ((hist, old_bytes), (prov_hist, old_prov)):
+            if h in created:
+                h.parent.mkdir(exist_ok=True)
+                h.write_bytes(data)
+        for s in stripped:
+            root = target / s['root']
+            parked = root / f'.shell-strip-{old["material_id"]}'
+            if parked.exists():
+                raise ValueError(f'leftover {parked}')
+            os.rename(root / s['layers'][0], parked)
+            moves.append((root / s['layers'][0], parked))
+            inner = parked.joinpath(*s['layers'][1:])
+            for child in sorted(os.listdir(inner)):
+                if (root / child).exists():
+                    raise ValueError(f'name clash after stripping: {root / child}')
+                os.rename(inner / child, root / child)
+                moves.append((inner / child, root / child))
+            for d in [inner, *inner.parents]:
+                if d == root:
+                    break
+                os.rmdir(d)
+                removed_dirs.append(d)
+        tmp = target / '.provenance.json.tmp'
+        tmp.write_bytes(new_prov)
+        os.replace(tmp, target / 'provenance.json')
+        tmp = target / '.manifest.json.tmp'
+        tmp.write_bytes(mbytes)
+        os.replace(tmp, target / 'manifest.json')
+        after = verify_package(target)
+        if after['status'] != 'verified' or _unlisted(target, entries):
+            raise ValueError(f'stripped package does not verify: {after}')
+    except BaseException:
+        for d in reversed(removed_dirs):
+            d.mkdir(exist_ok=True)
+        for src, dst in reversed(moves):
+            os.rename(dst, src)
+        for name, data in (('provenance.json', old_prov), ('manifest.json', old_bytes)):
+            (target / f'.{name}.tmp').unlink(missing_ok=True)
+            if (target / name).read_bytes() != data:
+                (target / name).write_bytes(data)
+        for h in created:
+            h.unlink(missing_ok=True)
+        raise
+    return {'status': 'stripped', 'path': str(target), 'revision': rev + 1, 'stripped': stripped,
+            'files': len(entries), 'fingerprint': new['content_fingerprint'],
+            'previous_fingerprint': old['content_fingerprint'], 'manifest_sha256': sha256_bytes(mbytes),
+            'previous_manifest_sha256': old_sha, 'history': hist.as_posix()}
+
+
 def verify_package(target: Path) -> dict[str, Any]:
     """Re-read a package from disk (read-only).
 
@@ -455,6 +660,6 @@ def copy_original(src: Path | str, expected_sha256: str) -> bytes:
     return data
 
 
-__all__ = ['NATIVE_KINDS', 'copy_original', 'csv_bytes', 'jsonl_bytes', 'native_problem', 'sha256_bytes',
-           'sha256_file', 'layout_source', 'package_path', 'revise_manifest', 'rewrite_package', 'verify_package',
-           'write_package']
+__all__ = ['NATIVE_KINDS', 'SHELL_ROOTS', 'copy_original', 'csv_bytes', 'jsonl_bytes', 'native_problem', 'sha256_bytes',
+           'sha256_file', 'layout_source', 'package_path', 'record_shell_strip', 'revise_manifest', 'rewrite_package',
+           'shell_layers', 'shell_renames', 'strip_package_shells', 'verify_package', 'write_package']

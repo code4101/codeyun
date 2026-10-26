@@ -363,11 +363,13 @@ def test_rewrite_prune_never_removes_data_root_or_follows_links(tmp_path):
         _winapi.CreateJunction(str(outside), str(link))
     only = {k: v for k, v in files.items() if not k.startswith('data/old/')}
     res = finalize.rewrite_package(target, only, records={p: 1 for p in only if p.startswith('data/')}, scope={},
-                                   status='finalized', source={}, reason='drop', backup_dir=tmp_path / 'backup')
+                                   status='finalized', source={}, reason='drop', backup_dir=tmp_path / 'backup',
+                                   strip_shells=False)
     assert res['pruned'] == ['data/old/deep'] and (link.is_symlink() or link.is_junction()) and outside.is_dir()
     meta = {k: v for k, v in only.items() if not k.startswith('data/')}
     res = finalize.rewrite_package(target, meta, records={}, scope={}, status='partial', source={}, reason='no data',
-                                   backup_dir=tmp_path / 'backup2', pending=['awaiting source'])
+                                   backup_dir=tmp_path / 'backup2', pending=['awaiting source'],
+                                   strip_shells=False)
     assert res['pruned'] == ['data/keep', 'data/keep/sub'] and (target / 'data').is_dir()
     assert (link.is_symlink() or link.is_junction()) and outside.is_dir()
 
@@ -390,3 +392,61 @@ def test_rewrite_rollback_removes_new_dirs_and_restores_old(tmp_path, monkeypatc
     assert {k: v for k, v in after.items() if k.startswith('data')} == {k: v for k, v in before.items()
                                                                          if k.startswith('data')}
     assert set(after) - set(before) <= {'manifest-history'} and finalize.verify_package(target)['status'] == 'verified'
+
+
+def test_shell_layers_peel_single_child_dirs_until_files_or_siblings():
+    paths = ['data/店铺Y737【skon】/→【您拍的资料在这里】包/【01】/a.pptx', 'data/店铺Y737【skon】/→【您拍的资料在这里】包/【02】/b.docx',
+             'originals/seller-ad-backup/店铺Y737【skon】/ad.png', 'originals/seller-ad-backup/店铺Y737【skon】/x/ad.png',
+             'provenance.json']
+    renames, stripped = finalize.shell_renames(paths)
+    assert renames == {paths[0]: 'data/【01】/a.pptx', paths[1]: 'data/【02】/b.docx',
+                       paths[2]: 'originals/seller-ad-backup/ad.png', paths[3]: 'originals/seller-ad-backup/x/ad.png'}
+    assert [s['layers'] for s in stripped] == [['店铺Y737【skon】', '→【您拍的资料在这里】包'], ['店铺Y737【skon】']]
+    assert finalize.shell_layers(['data/a.csv', 'data/sub/b.csv'], 'data/') == []
+    assert finalize.shell_layers(['data/a/b.csv', 'data/c/d.csv'], 'data/') == []
+
+
+def test_write_package_strips_shells_and_records_them_in_provenance(tmp_path):
+    prov = {'transformations': 'none', 'gaps': ['店铺/资料/sub/b.txt']}
+    files = {'data/店铺/资料/a.txt': b'a', 'data/店铺/资料/sub/b.txt': b'b',
+             'provenance.json': json.dumps(prov).encode()}
+    res = finalize.write_package(tmp_path / 'p', 'sd-0123456789ab', files, records={}, scope={}, status='finalized',
+                                 source={}, native={'data/店铺/资料/a.txt': 'text', 'data/店铺/资料/sub/b.txt': 'text'})
+    assert res['status'] == 'verified'
+    manifest = json.loads((tmp_path / 'p' / 'manifest.json').read_text(encoding='utf-8'))
+    assert [e['path'] for e in manifest['files']] == ['data/a.txt', 'data/sub/b.txt', 'provenance.json']
+    out = json.loads((tmp_path / 'p' / 'provenance.json').read_text(encoding='utf-8'))
+    assert out['shell_dirs_stripped'] == [{'root': 'data/', 'removed_prefix': 'data/店铺/资料/', 'layers': ['店铺', '资料']}]
+    assert 'data/店铺/资料/ -> data/' in out['transformations'] and out['gaps'] == ['sub/b.txt']
+    assert finalize.write_package(tmp_path / 'p', 'sd-0123456789ab', files, records={}, scope={}, status='finalized',
+                                  source={}, native={'data/店铺/资料/a.txt': 'text',
+                                                     'data/店铺/资料/sub/b.txt': 'text'})['status'] == 'unchanged'
+
+
+def test_strip_package_shells_in_place_by_rename_and_rolls_back(tmp_path, monkeypatch):
+    files = {'data/S/S/a.txt': b'a', 'data/S/S/S/b.txt': b'b', 'originals/seller-ad-backup/S/ad.png': b'\x89PNG\r\n\x1a\nx',
+             'provenance.json': b'{"transformations": "none"}'}
+    target = tmp_path / 'p'
+    finalize.write_package(target, 'sd-0123456789ab', files, records={}, scope={}, status='finalized', source={},
+                           native={'data/S/S/a.txt': 'text'}, strip_shells=False)
+    before = sorted((e['bytes'], e['sha256']) for e in json.loads((target / 'manifest.json').read_bytes())['files']
+                    if e['path'] != 'provenance.json')
+
+    real_rmdir = finalize.os.rmdir
+    monkeypatch.setattr(finalize.os, 'rmdir', lambda d: (_ for _ in ()).throw(OSError('boom')))
+    with pytest.raises(OSError):
+        finalize.strip_package_shells(target, reason='test')
+    assert (target / 'data/S/S/S/b.txt').read_bytes() == b'b' and not list(target.glob('manifest-history/*'))
+    assert finalize.verify_package(target)['status'] == 'verified'
+    monkeypatch.setattr(finalize.os, 'rmdir', real_rmdir)
+
+    res = finalize.strip_package_shells(target, reason='test')
+    assert res['status'] == 'stripped' and [s['removed_prefix'] for s in res['stripped']] == [
+        'data/S/S/', 'originals/seller-ad-backup/S/']
+    assert sorted(p.relative_to(target).as_posix() for p in target.rglob('*') if p.is_file()
+                  and 'manifest-history' not in p.parts) == [
+        'data/S/b.txt', 'data/a.txt', 'manifest.json', 'originals/seller-ad-backup/ad.png', 'provenance.json']
+    manifest = json.loads((target / 'manifest.json').read_bytes())
+    assert manifest['manifest_revision'] == 2 and finalize.verify_package(target)['status'] == 'verified'
+    assert sorted((e['bytes'], e['sha256']) for e in manifest['files'] if e['path'] != 'provenance.json') == before
+    assert finalize.strip_package_shells(target, reason='again')['status'] == 'unchanged'

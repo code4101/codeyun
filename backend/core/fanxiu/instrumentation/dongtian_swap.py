@@ -57,6 +57,58 @@ def read_dongtian_swap_picker_snapshot() -> dict:
     return read_ui_runtime_snapshot((), read, fast=True)
 
 
+def read_dongtian_empty_picker_snapshot() -> dict:
+    """Read #886's actual empty target and selected team; authorize no action."""
+    from .resource_auto_use import read_runtime_config_rows
+    def read(ctx):
+        panels = [obj for obj in active_ui_component_objects(ctx)
+                  if has_ui_object_fields(ctx, obj.address,
+                      {'V_MineId', 'V_SiteCfg', 'V_SiteNotDef', 'V_HotIndex'})]
+        if len(panels) != 1:
+            return {'complete': False, 'reason': '空席选队页未唯一打开'}
+        field = lambda key: read_ui_object_field(ctx, panels[0].address, key)
+        cfg = read_runtime_config_rows(ctx.reader, [field('V_SiteCfg')],
+            state_address=ctx.binding.state_address,
+            environment_address=ctx.binding.environment_address,
+            group_name='XianLvMines', table_name='MinesSite', fields=('type', 'index'))[0]
+        mine, team, quality, seat = (as_int(field('V_MineId')), as_int(field('V_HotIndex')),
+                                    as_int(cfg['type']), as_int(cfg['index']))
+        return {'complete': bool(mine and seat and quality in (1, 2) and team in (1, 2, 3)),
+                'read_only': True, 'source': 'active_XianLvMinesSiteInfoView',
+                'mine_id': mine, 'quality': quality, 'seat_id': seat, 'team_id': team,
+                'empty': field('V_SiteNotDef'), 'own_mine': field('V_PointIsMyCorssUnit'),
+                'evidence': {'pid': ctx.binding.pid, 'process_start_ticks': ctx.binding.process_start_ticks}}
+    return read_ui_runtime_snapshot((), read, fast=True)
+
+
+def validate_dongtian_empty_master_display(snapshot, target, display):
+    """Bind the native button's first-empty rule, without assuming seat order."""
+    if (snapshot.get('seating_summary_complete') is not True or target.get('quality') != 1
+            or display.get('complete') is not True or display.get('mine_id') != target['mine_id']
+            or not snapshot.get('own_role_id')
+            or any(not snapshot.get('evidence', {}).get(k)
+                   or snapshot['evidence'][k] != display.get('evidence', {}).get(k)
+                   for k in ('pid', 'process_start_ticks'))):
+        return False
+    mines = [m for m in snapshot.get('mines', []) if m.get('id') == target['mine_id']]
+    if (len(mines) != 1 or mines[0].get('seats_complete') is not True
+            or not snapshot.get('own_union_id')
+            or mines[0].get('cross_union_id') != snapshot['own_union_id']):
+        return False
+    seats = {s['id']: s for s in mines[0].get('seats', []) if s.get('quality') == 1}
+    rows = display.get('rows') or []
+    if (len(rows) != len(seats) or len({r.get('native_seat_id') for r in rows}) != len(rows)
+            or any(r.get('materialized') is not True or r.get('native_seat_id') not in seats
+                   or seats[r['native_seat_id']].get('complete') is not True
+                   or type(seats[r['native_seat_id']].get('empty')) is not bool
+                   or type(r.get('occupied')) is not bool
+                   or r['occupied'] == seats[r['native_seat_id']].get('empty')
+                   or r.get('guarder_role_id') == snapshot['own_role_id'] for r in rows)):
+        return False
+    empty = [r for r in rows if r['occupied'] is False]
+    return bool(empty and empty[0]['native_seat_id'] == target['seat_id'])
+
+
 def read_dongtian_master_list_snapshot(expected_mine_id: int) -> dict:
     """Bind #342's physical row order to native master IDs without selecting.
 

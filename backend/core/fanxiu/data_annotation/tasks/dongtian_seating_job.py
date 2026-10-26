@@ -38,6 +38,57 @@ class DongtianFriendSwapUnavailable(RuntimeError):
     """The staged team is safe, but the intended ally swap is no longer authorized."""
 
 
+class DongtianEmptySeatChanged(RuntimeError):
+    """Fresh complete facts invalidated an unsubmitted vacancy intention."""
+    def __init__(self, snapshot, decision):
+        super().__init__(f'洞天空席目标已变化，未选择：{decision}')
+        self.snapshot = snapshot
+        self.decision = decision
+
+
+def classify_dongtian_empty_master_target(snapshot, target):
+    """Separate an occupied stale target from missing or ambiguous evidence."""
+    if snapshot.get('seating_summary_complete') is not True:
+        return {'status': 'incomplete', 'reason': 'summary_incomplete'}
+    mines = [m for m in snapshot.get('mines', []) if m.get('id') == target['mine_id']]
+    if len(mines) != 1 or mines[0].get('seats_complete') is not True:
+        return {'status': 'incomplete', 'reason': 'mine_incomplete'}
+    mine = mines[0]
+    if not snapshot.get('own_union_id') or not mine.get('cross_union_id'):
+        return {'status': 'incomplete', 'reason': 'union_identity_missing'}
+    if mine['cross_union_id'] != snapshot['own_union_id']:
+        return {'status': 'changed', 'reason': 'mine_owner_changed'}
+    seats = [s for s in mine.get('seats', []) if s.get('quality') == 1]
+    selected = [s for s in seats if s.get('id') == target['seat_id']]
+    if (not seats or any(s.get('complete') is not True for s in seats)
+            or len(selected) != 1):
+        return {'status': 'incomplete', 'reason': 'master_identity_incomplete'}
+    empty_ids = [s['id'] for s in seats if s.get('empty') is True]
+    if selected[0].get('empty') is False:
+        return {'status': 'changed', 'reason': 'target_occupied', 'empty_ids': empty_ids}
+    if selected[0].get('empty') is not True:
+        return {'status': 'incomplete', 'reason': 'vacancy_unknown'}
+    return {'status': 'ready' if empty_ids == [target['seat_id']] else 'ambiguous',
+            'empty_ids': empty_ids}
+
+
+def prepare_dongtian_empty_master_picker(context, target):
+    """Revalidate the visible master list before opening its empty picker."""
+    yield from context.wait_scene_exact([342], timeout=15)
+    current = read_dongtian_snapshot()
+    decision = classify_dongtian_empty_master_target(current, target)
+    if decision['status'] == 'changed':
+        raise DongtianEmptySeatChanged(current, decision)
+    from backend.core.fanxiu.instrumentation.dongtian_swap import (
+        read_dongtian_master_list_snapshot, validate_dongtian_empty_master_display,
+    )
+    display = read_dongtian_master_list_snapshot(int(target['mine_id']))
+    if (decision['status'] not in {'ready', 'ambiguous'}
+            or not validate_dongtian_empty_master_display(current, target, display)):
+        raise RuntimeError(f'洞天空尊主：列表未证明唯一目标空席，未选择：{decision}')
+    yield from context.wait_click_then_scene(342, '占领', 886, max_clicks=1, retry_if_source_remains=False)
+
+
 def resolve_dongtian_friend_swap_route(
     *, quality: int, seat_id: int, master_display_position: int | None = None,
 ) -> dict[str, Any]:
@@ -132,6 +183,15 @@ def inspect_dongtian_place_defenders(context: Any, mine_id: int, *, group: int, 
             result = session.cached_seat_detail(mine_id=mine_id, quality=1, seat_id=seat_id)
             detail = result.get("detail") or {}
             if not result.get("complete") or not detail.get("complete"):
+                # Opening the list refreshes live membership. A defender can
+                # leave during navigation; absence of a cached team is not a
+                # zero score. Skip it only when a fresh complete model proves
+                # this exact seat empty, then let the outer planner reread.
+                vacancy = classify_dongtian_empty_master_target(read_dongtian_snapshot(),
+                    {'mine_id': mine_id, 'seat_id': seat_id})
+                if vacancy['status'] in {'ready', 'ambiguous'}:
+                    context.runner._log('skip', f'洞天守军：{mine_id}:1:{seat_id} 已由完整当前事实证明空席，不记录战力')
+                    continue
                 raise RuntimeError(f"洞天尊主详情未就绪：{result}")
             scores[f"{mine_id}:1:{seat_id}"] = int(detail["fight_score"])
             master_role_ids[f"{mine_id}:1:{seat_id}"] = detail.get("guarder_role_id")
@@ -156,9 +216,13 @@ def inspect_dongtian_place_defenders(context: Any, mine_id: int, *, group: int, 
             raise RuntimeError(f"洞天侍从详情身份不符：{result}")
         scores[f"{mine_id}:2:{seat_id}"] = int(detail["fight_score"])
         context.runner._log("detail", f"洞天守军：{mine_id}:2:{seat_id} 战力={detail['fight_score']}")
-        if landed.scene_id != 607:
-            raise RuntimeError("洞天守军检查：当前非友军详情，尚缺经验证的安全返回")
-        yield from context.wait_click_then_scene(607, "返回", 341)
+        if landed.scene_id == 607:
+            yield from context.wait_click_then_scene(607, "返回", 341)
+        else:
+            # #343's left backdrop was verified on the real unsubmitted
+            # defender panel: closes to #341, no power/team changes. The
+            # asset owns its geometry; never use 占领 as an exit.
+            yield from context.wait_click_then_scene(343, "关闭", 341, max_clicks=1)
     return scores, master_role_ids
 
 
@@ -205,6 +269,14 @@ def occupy_dongtian_empty_seat(context: Any, target: Mapping[str, Any]):
         if observation == 4:
             raise RuntimeError(f"洞天空席：未确认所选队伍战力，未占领：{text}")
         yield from context.wait_action_settle(1.0)
+    from backend.core.fanxiu.instrumentation.dongtian_swap import read_dongtian_empty_picker_snapshot
+    picker = read_dongtian_empty_picker_snapshot()
+    if (picker.get('complete') is not True or picker.get('empty') is not True
+            or picker.get('own_mine') is not True
+            or any(picker.get(k) != target.get(k) for k in ('mine_id', 'quality', 'seat_id', 'team_id'))
+            or any(picker.get('evidence', {}).get(k) != snapshot.get('evidence', {}).get(k)
+                   for k in ('pid', 'process_start_ticks'))):
+        raise RuntimeError(f'洞天空席：占领前原生选队目标未与计划绑定，未提交：{picker}')
     yield from context.wait_click_then_scene(886, "占领", 341, max_clicks=1, retry_if_source_remains=False)
     after = read_dongtian_snapshot()
     checked = evaluate_dongtian_seating_postcondition(after, target)
@@ -339,13 +411,7 @@ def open_dongtian_empty_seat(context: Any, target: Mapping[str, Any]):
     geometry = resolve_dongtian_fixed_seat(int(target["quality"]), int(target["seat_id"]), group=int(target.get("config_group") or 4))
     context.click_frame_point(341, *geometry.point)
     if target["quality"] == 1:
-        yield from context.wait_scene_exact([342], timeout=15)
-        current = read_dongtian_snapshot()
-        mine = next(m for m in current.get("mines") or [] if m["id"] == target["mine_id"])
-        empty_ids = [s["id"] for s in mine["seats"] if s["quality"] == 1 and s.get("empty") is True]
-        if not current.get("seating_summary_complete") or empty_ids != [target["seat_id"]]:
-            raise RuntimeError(f"洞天空尊主：列表未证明唯一目标空席，未选择：{empty_ids}")
-        yield from context.wait_click_then_scene(342, "占领", 886, max_clicks=1, retry_if_source_remains=False)
+        yield from prepare_dongtian_empty_master_picker(context, target)
     return (yield from context.wait_scene_exact([886], timeout=15))
 
 
@@ -725,6 +791,7 @@ def execute_dongtian_seating_runtime_job(
     defender_scores: dict[str, int] = {}
     defender_identities: dict[str, tuple[Any, Any]] = {}
     unbound_rescanned = False
+    vacancy_replans = 0
     while True:
         # The initial read or the previous placement's full postcondition
         # supplies fresh places and teams; do not repeat that expensive read.
@@ -778,13 +845,26 @@ def execute_dongtian_seating_runtime_job(
             defender_scores.update(bound)
             defender_identities.update(identities)
             continue
-        if decision.get("status") == "needs_friend_swap_research":
-            snapshot = yield from seat_dongtian_team_by_friendly_swap(context, snapshot, decision, defender_scores)
-        elif decision.get("status") == "ready" and decision.get("action") == "occupy_empty":
-            yield from open_dongtian_empty_seat(context, decision)
-            snapshot = yield from occupy_dongtian_empty_seat(context, decision)
-        else:
-            raise RuntimeError(f"洞天_上座：当前计划尚缺真实执行分支：{decision}")
+        try:
+            if decision.get("status") == "needs_friend_swap_research":
+                snapshot = yield from seat_dongtian_team_by_friendly_swap(context, snapshot, decision, defender_scores)
+            elif decision.get("status") == "ready" and decision.get("action") == "occupy_empty":
+                yield from open_dongtian_empty_seat(context, decision)
+                snapshot = yield from occupy_dongtian_empty_seat(context, decision)
+            else:
+                raise RuntimeError(f"洞天_上座：当前计划尚缺真实执行分支：{decision}")
+        except DongtianEmptySeatChanged as exc:
+            # No picker/occupy was submitted. Monday competitors can fill a
+            # vacancy while navigation loads its list; retain their seats and
+            # discard only this intention. Unknown/ambiguous data never enters
+            # this branch and remains a protected error.
+            vacancy_replans += 1
+            if vacancy_replans > 3:
+                raise RuntimeError('洞天空席连续变化超过三次，保留现场') from exc
+            yield from context.wait_click_then_scene(342, '关闭', 341, max_clicks=1)
+            snapshot = dict(exc.snapshot)
+            runner._log('warning', f'洞天空席失效，未选择或占领，按当前完整事实重规划：{exc.decision}')
+            continue
         placements += 1
 
 
