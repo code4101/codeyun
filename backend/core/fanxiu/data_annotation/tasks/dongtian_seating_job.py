@@ -32,6 +32,7 @@ from backend.core.fanxiu.instrumentation.dongtian import (
 
 DONGTIAN_SEATING_TASK_ID = "dongtian-seating"
 DONGTIAN_TEAM_COUNT = 3
+DONGTIAN_VERIFIED_SEATING_ACTIONS = frozenset({'occupy_empty', 'stage_friendly_swap'})
 
 
 class DongtianFriendSwapUnavailable(RuntimeError):
@@ -658,6 +659,40 @@ def classify_dongtian_team_seating(snapshot: Mapping[str, Any]) -> dict[str, Any
     }
 
 
+def build_dongtian_unseated_deferral(snapshot, *, defender_scores=None, now=None):
+    """Describe exhausted verified routes without asserting all teams seated.
+
+    ``no_safe_target`` is scoped to this executor's capabilities, not proof
+    that no enemy could be beaten. Keep that distinction in the committed
+    business receipt. Unknown facts, missing defender scores, or a currently
+    executable target remain nonterminal and cannot be hidden by a deferral.
+    This pure function writes no completion facts or Scheduler state.
+    """
+    from backend.core.fanxiu.data_annotation.dongtian_seating_plan import plan_dongtian_next_team
+
+    state = classify_dongtian_team_seating(snapshot)
+    if (not state['ok'] or state['status'] != 'reseat_required'
+            or snapshot.get('teams_complete') is not True
+            or snapshot.get('mines_seating_complete') is not True
+            or not snapshot.get('own_role_id') or not snapshot.get('own_union_id')):
+        return None
+    decision = plan_dongtian_next_team(snapshot,
+        defender_scores=defender_scores,
+        supported_actions=DONGTIAN_VERIFIED_SEATING_ACTIONS)
+    if decision.get('status') != 'no_safe_target':
+        return None
+    return {
+        'result': 'partial', 'status': 'unseated_deferred', 'completed': False,
+        'reason': 'no_verified_friendly_seating_route',
+        'seated_team_ids': state['seated_team_ids'],
+        'remaining_team_ids': state['idle_team_ids'],
+        'planning_scope': sorted(DONGTIAN_VERIFIED_SEATING_ACTIONS),
+        'unsupported_routes': ['challenge_seat', 'conquer_enemy_fudi'],
+        'unsupported_routes_pending': True,
+        'next_time': next_dongtian_seating_at(now).strftime('%Y-%m-%d %H:%M:%S'),
+    }
+
+
 def execute_dongtian_seating_job(
     runner: Any,
     payload: Mapping[str, Any] | None = None,
@@ -827,7 +862,17 @@ def execute_dongtian_seating_runtime_job(
         # Neutral/conquest battles remain research capabilities, not reasons
         # to strand idle teams when a lower-preference verified vacancy exists.
         decision = plan_dongtian_next_team(snapshot, defender_scores=defender_scores,
-            supported_actions=frozenset({'occupy_empty', 'stage_friendly_swap'}))
+            supported_actions=DONGTIAN_VERIFIED_SEATING_ACTIONS)
+        if decision.get('status') == 'no_safe_target':
+            deferred = build_dongtian_unseated_deferral(snapshot, defender_scores=defender_scores)
+            if deferred is None:
+                raise RuntimeError('洞天_上座：无目标状态未获完整当前事实确认，保留现场')
+            runner._persist_scheduler_task_next_time(task_id, deferred['next_time'])
+            runner._log('warning',
+                f"洞天_上座：已在座{deferred['seated_team_ids']}，待入座{deferred['remaining_team_ids']}；"
+                '当前已验证本方路线无可执行目标，未开放挑战或征服，未提交动作、未写三队完成；'
+                f"合法部分完成，下次固定检查{deferred['next_time']}")
+            return deferred
         if decision.get("status") == "needs_defender_scores":
             mine_id = int(decision["mine_id"])
             mine = next(m for m in snapshot["mines"] if m["id"] == mine_id)

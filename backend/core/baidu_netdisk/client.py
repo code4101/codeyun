@@ -329,6 +329,45 @@ def same_path(got: list[str] | None, parts: list[str]) -> bool:
     return got is not None and [_name_key(g) for g in got] == [_name_key(p) for p in parts]
 
 
+def similar_folder_row(screen: 'Screen', name: str) -> dict | None:
+    """OCR candidate: unique material tag (or visibly clipped prefix), otherwise text winner.
+
+    Folder cells only. A clipped tag needs five exact hex digits and a matching
+    title; short labels and conflicting material IDs are never fuzzy.
+    Navigation still verifies the opened native full path before proceeding.
+    """
+    from difflib import SequenceMatcher
+    rows = [r for r in list_rows(screen) if r['kind'] == 'dir']
+    target = _list_key(name).lower()
+    tag = re.search(r'sd-([0-9a-f]{5,12})', target)
+    if tag:
+        matches = []
+        for row in rows:
+            value = _list_key(row['name']).lower()
+            candidate = re.search(r'sd-([0-9a-f]{5,12})', value)
+            if candidate is None:
+                continue
+            wanted, seen = tag.group(1), candidate.group(1)
+            if len(wanted) == len(seen) == 12:
+                if wanted == seen:
+                    matches.append(row)
+                continue
+            clipped = re.search(r'(?:\.{2,}|…)$', value) or re.search(r'(?:\.{2,}|…)$', target)
+            if (clipped and (wanted.startswith(seen) or seen.startswith(wanted))
+                    and SequenceMatcher(None,target[:tag.start()],value[:candidate.start()]).ratio() >= .80):
+                matches.append(row)
+        return matches[0]['line'] if len(matches) == 1 else None
+    if len(target) < 4:
+        return None
+    ranked = sorted(((SequenceMatcher(None, target, _list_key(r['name']).lower()).ratio(), i, r)
+                     for i, r in enumerate(rows)), reverse=True)
+    if not ranked or ranked[0][0] < .80:
+        return None
+    if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < .15:
+        return None
+    return ranked[0][2]['line']
+
+
 def _cy(box: dict) -> float:
     return box["y"] + box["h"] / 2
 
@@ -429,8 +468,10 @@ def selection_count(screen: Screen) -> int | None:
     header = list_header(screen)
     if header is None:
         return None
-    found = [int(m.group(1)) for line in screen.same_row(header)
-             if line is not header and (m := SELECTION_RE.match(_norm(line.get("text"))))]
+    texts = [_norm(line.get('text')) for line in screen.same_row(header) if line is not header]
+    if header.get('merged'):
+        texts.append(header['merged'])
+    found = [int(m.group(1)) for text in texts if (m := SELECTION_RE.match(text))]
     return found[0] if len(found) == 1 else None
 
 
@@ -452,7 +493,7 @@ def selection_evidence(screen: Screen) -> list[dict]:
     header = list_header(screen)
     if header is None:
         raise StepFailed("file_list_header_not_found", texts=screen.texts()[:60])
-    return toolbar_download(screen) + [
+    return toolbar_download(screen) + ([header] if header.get('merged', '').startswith('已选中') else []) + [
         line for line in screen.same_row(header) if line is not header and _norm(line.get("text")).startswith("已选中")]
 
 
@@ -1145,7 +1186,8 @@ class NetdiskClient:
     def __init__(self, *, ledger: TransferLedger, lease_check: Callable[[], object],
                  driver: ProjectionDriver | None = None, settle: float = 1.0,
                  sleep: Callable[[float], None] = time.sleep, max_scrolls: int = 8, poll_attempts: int = 10,
-                 canonical_listing: Callable[[str], dict] | None = None):
+                 canonical_listing: Callable[[str], dict] | None = None, ocr_similarity: bool = False):
+        self.ocr_similarity = ocr_similarity
         self.canonical_listing = canonical_listing
         self.ledger = ledger
         self.lease_check = lease_check
@@ -1349,6 +1391,10 @@ class NetdiskClient:
                 raise StepFailed("list_row_ambiguous", name=name, matches=[_brief(f) for f in found])
             if found:
                 return screen, found[0]
+            if self.ocr_similarity:
+                candidate = similar_folder_row(screen, name)
+                if candidate is not None:
+                    return screen, candidate
             if attempt == self.max_scrolls:
                 break
             before = screen.texts()
@@ -1940,6 +1986,10 @@ class NetdiskClient:
             header = self._header(screen)
             rows = screen.find(_literal(row.get("text")), below=header["y"] + header["h"], right_of=header["x"] - 60,
                                literal=True)
+            if not rows and self.ocr_similarity:
+                candidate = similar_folder_row(screen, _literal(row.get('text')))
+                if candidate is not None:
+                    rows = [candidate]
             if len(rows) != 1:
                 raise StepFailed("row_lost_after_clear", row=_brief(row), matches=[_brief(r) for r in rows])
             row = rows[0]
@@ -1947,7 +1997,26 @@ class NetdiskClient:
         if anchor is None:
             raise StepFailed("row_mtime_cell_not_found", row=_brief(row), texts=screen.texts()[:60])
         before = screen
-        screen = self.click_box(screen, main, anchor, button="right")
+        folder_toolbar = self.ocr_similarity and expected_size is None
+        screen = self.click_box(screen, main, anchor, button="left" if folder_toolbar else "right")
+        if folder_toolbar:
+            # Whole-root manual queueing uses the visible toolbar, not a transient
+            # context-menu frame. One left click selects the folder without
+            # opening a menu or a preview; no blank-area dismissal clears it.
+            if selection_count(screen) != 1:
+                observed = self._poll(main, lambda fresh: selection_count(fresh) == 1)
+                if observed is not None:
+                    screen = observed
+            if selection_count(screen) != 1:
+                raise StepFailed('selection_count_unverified', count=selection_count(screen))
+            header = self._header(screen)
+            upload = screen.unique('上传', 'toolbar_not_found', above=header['y'])
+            buttons = [line for line in screen.same_row(upload)
+                       if re.fullmatch(r'[↓⇩↧]?下载', _norm(line.get('text')))
+                       or DOWNLOAD_SIZE_RE.match(_norm(line.get('text')))]
+            if len(buttons) != 1:
+                raise StepFailed('download_toolbar_not_unique', count=len(buttons))
+            return buttons[0], screen
         if expected_size is not None:
             tops = toolbar_download(screen)
             if len(tops) != 1:
@@ -2279,7 +2348,8 @@ class NetdiskClient:
 
     def download_dir(self, remote_dir: str, local_dir: str | os.PathLike, *,
                      client_download_dir: str | os.PathLike, expected_manifest: dict | None = None,
-                     defer_inventory: bool = False) -> TransferResult:
+                     defer_inventory: bool = False, redownload_authorization: str | None = None,
+                     submit_only: bool = False) -> TransferResult:
         """Download a remote folder (one official 下载 on the folder row) into ``local_dir/<name>``.
 
         Before submit: the caller's complete, previously verified manifest is
@@ -2288,16 +2358,19 @@ class NetdiskClient:
         the ledger.  After: :meth:`collect_dir` (filesystem only, also used by
         :meth:`resume_download_dir`) checks file count, names and sizes and
         moves the tree without overwriting.  A recorded transfer is never
-        resubmitted; a rerun resumes collecting.
+        resubmitted by a normal rerun, which resumes collecting. Explicit user
+        redownload_authorization claims one additional whole-folder submission;
+        submit_only returns immediately after that click without collection.
         """
         remote = validate_remote_dir(remote_dir)
         name = PurePosixPath(remote).name
         validate_file_name(name)
         local = os.fspath(Path(local_dir).resolve())
+        fast_repeat = redownload_authorization is not None and submit_only
         supplied_tree = None
         if type(defer_inventory) is not bool or (defer_inventory and expected_manifest is not None):
             raise ValueError("deferred inventory requires an explicit unknown manifest")
-        if expected_manifest is not None:
+        if expected_manifest is not None and not fast_repeat:
             # The automation service proves the root's exact ID/path/type before
             # calling us. Reuse its full inventory rather than doing an OCR walk
             # of every nested folder during the five-minute native lease. The
@@ -2314,16 +2387,25 @@ class NetdiskClient:
         record, created = self.ledger.begin("download_dir", remote_path=remote, local_dir=local)
         key = record["key"]
         if not created:
-            return self.resume_download_dir(key)
+            if redownload_authorization is None:
+                return self.resume_download_dir(key)
+            if not self.ledger.claim_folder_redownload(key, redownload_authorization):
+                return TransferResult('already_resubmitted','observe_original_operation',key)
+        elif redownload_authorization is not None:
+            raise ValueError('redownload requires an existing folder transfer')
         manifest = self.ledger.path.parent / f"download_dir-{key}.before.json"
+        if redownload_authorization:
+            suffix = hashlib.sha256(redownload_authorization.encode()).hexdigest()[:16]
+            manifest = self.ledger.path.parent / f"download_dir-{key}.redownload-{suffix}.before.json"
         try:
-            tree = None if defer_inventory else (supplied_tree if supplied_tree is not None else self.remote_tree(remote))
+            tree = None if defer_inventory or fast_repeat else (supplied_tree if supplied_tree is not None else self.remote_tree(remote))
             if tree is not None and not tree["complete"]:
                 raise StepFailed("remote_listing_incomplete", remote_path=remote)
             if tree is not None and not tree["files"]:
                 raise StepFailed("remote_dir_has_no_files", remote_path=remote)
-            before = snapshot_dir(client_download_dir)
-            write_manifest(manifest, client_download_dir, before)
+            if not fast_repeat:
+                before = snapshot_dir(client_download_dir, expected_dir=name) if redownload_authorization else snapshot_dir(client_download_dir)
+                write_manifest(manifest, client_download_dir, before)
             main, screen = self.open_remote_dir(str(PurePosixPath(remote).parent))
             seen: list[Screen] = []
             screen, row = self._find_in_list(main, screen, name, seen)
@@ -2334,6 +2416,8 @@ class NetdiskClient:
             if row is None:
                 raise StepFailed("remote_dir_not_found", remote_path=remote)
             kinds = [r["kind"] for r in list_rows(screen) if _list_key(r["name"]) == _list_key(name)]
+            if self.ocr_similarity and not kinds:
+                kinds = [r['kind'] for r in list_rows(screen) if r['line'] == row]
             # The canonical fallback already proves a unique native folder row
             # in this exact parent against the complete provider listing. Its
             # OCR alias may differ from the requested spelling (spaces/_).
@@ -2341,17 +2425,31 @@ class NetdiskClient:
                 raise StepFailed("remote_row_not_a_folder", remote_path=remote, kinds=kinds)
             button, screen = self._select_for_download(main, screen, row, None)
         except Exception as exc:
+            if redownload_authorization:
+                prior = self.ledger.get(key)
+                self.ledger.update(key, prior['state'], redownload_error=getattr(exc,'code',type(exc).__name__),
+                                   redownload_authorization=redownload_authorization)
+                return TransferResult('needs_review','inspect_original_operation',key,
+                                      {'reason':getattr(exc,'code',type(exc).__name__)})
             return self._not_submitted(key, exc)
-        self.ledger.update(key, "submitted", via="official_client_gui", manifest=os.fspath(manifest), name=name,
-                           expected_files=None if tree is None else tree["files"],
-                           expected_dirs=None if tree is None else tree["dirs"],
-                           inventory_deferred=defer_inventory, local_dir=local)
+        if fast_repeat:
+            # Queueing a user-requested repeat needs no local tree scan. Keep
+            # the original manifest/expectations for any later collection.
+            self.ledger.update(key, 'submitted', via='official_client_gui', name=name,
+                               redownload_authorization=redownload_authorization)
+        else:
+            self.ledger.update(key, "submitted", via="official_client_gui", manifest=os.fspath(manifest), name=name,
+                               expected_files=None if tree is None else tree["files"],
+                               expected_dirs=None if tree is None else tree["dirs"],
+                               inventory_deferred=defer_inventory, local_dir=local)
         try:
             x, y = _center(screen, button)
             self.lease_check()
             self.driver.input(screen.frame, action="click", x=x, y=y, button="left")
         except Exception as exc:
             return TransferResult("state_unknown", "resume_download_dir_do_not_resubmit", key, {"error": str(exc)})
+        if submit_only:
+            return TransferResult('submitted','observe_original_operation',key)
         if tree is None:
             return TransferResult("submitted", "bind_complete_manifest_before_collecting", key)
         return self.collect_dir(key, client_download_dir, before, name, tree["files"], local)

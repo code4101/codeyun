@@ -489,6 +489,54 @@ class NetdiskAutomation:
             return self.operations.bind_download_manifest(operation_id, manifest, remote_path=remote_path,
                 resource_id=resource_id, resource_version=resource_version)
 
+    def redownload_dir(self, operation_id: str, *, authorization_id: str,
+                       owner: str = DEFAULT_OWNER, identity_check: str = 'provider') -> dict:
+        """Explicit user-requested retry of an unfinished whole root, original identity retained.
+
+        Never called by ordinary enqueue/reconcile/recover. One durable authorization
+        claims at most one GUI submission. It returns after submission, without waiting
+        for transfer or walking the remote tree. Existing files are retained.
+        ``native_path`` is for an explicit manual repeat of the original folder:
+        retained resource provenance plus the native client's exact parent/path,
+        unique folder name and directory type decide; no new web preflight.
+        """
+        if not isinstance(authorization_id, str) or not authorization_id.strip():
+            raise ValueError('explicit redownload authorization required')
+        if identity_check not in {'provider', 'native_path'}:
+            raise ValueError('invalid folder identity check')
+        self.inspect(operation_id)  # validate the public operation ID before forming a lock path
+        with FileLock(str(self.config.paths.operations_dir / f'redownload-{operation_id}.lock'), timeout=0):
+            op = self.inspect(operation_id)
+            if not op or op['request']['kind'] != 'download_dir' or not op.get('ledger_key'):
+                raise ValueError('existing whole-folder operation required')
+            request = op['request']
+            record = self.ledger.get(op['ledger_key'])
+            if not record or record['state'] in {'verified','failed','abandoned'}:
+                raise ValueError('only unfinished submitted folder operations may be redownloaded')
+            if provenance_problem(request, record.get('facts', {}), own=True):
+                raise ValueError('original folder provenance not proven')
+            if authorization_id in record.get('redownload_authorizations', []):
+                return {'operation_id':operation_id,'status':'already_resubmitted','key':op['ledger_key']}
+            with self.native(owner, account_wait_seconds=30, ocr_similarity=identity_check == 'native_path',
+                             action_gap=.25 if identity_check == 'native_path' else None) as ctx:
+                ctx.client.restore_profile_size()
+                account = ctx.client.account
+                remote = listing.resolve_remote(request['remote_path'], str(request['resource_id']), True,
+                                                context=account.browser_context, pace=account.pace,
+                                                seed_navigation_mode='none') if identity_check == 'provider' else None
+                problem = _preflight_problem(remote, request) if remote is not None else None
+                if problem:
+                    raise ValueError('redownload root identity not proven: '+problem+
+                                     '; status='+str(remote.get('status'))+
+                                     '; reason='+str(remote.get('reason')))
+                outcome = ctx.client.download_dir(request['remote_path'], request['local_dir'],
+                    client_download_dir=self.config.client_download_dir,
+                    expected_manifest=request['expected_manifest'],
+                    defer_inventory=request['expected_manifest'] is None,
+                    redownload_authorization=authorization_id, submit_only=True)
+            with self._guard('redownload_dir_record'):
+                return self._settle_download(operation_id, request, outcome)
+
     def pause_download_operations(self, operation_ids: list[str], *, owner: str = DEFAULT_OWNER) -> dict:
         """Emergency disk guard: pause only submitted, identity-bound folder operations."""
         with self._guard("pause_download_operations"):
@@ -687,7 +735,8 @@ class NetdiskAutomation:
 
     @contextmanager
     def native(self, owner: str = DEFAULT_OWNER, *, lease_token: str | None = None,
-               account_wait_seconds: float = 0) -> Iterator["NativeContext"]:
+               account_wait_seconds: float = 0, ocr_similarity: bool = False,
+               action_gap: float | None = None) -> Iterator["NativeContext"]:
         """Own the account browser and GUI lease; optionally wait at most 30s.
 
         Waiting uses the existing account lock, never interrupts its owner, and
@@ -701,11 +750,14 @@ class NetdiskAutomation:
         try:
             with self._guard("native_open"):
                 wait_options = {'lock_timeout': account_wait_seconds} if account_wait_seconds else {}
+                if action_gap is not None:
+                    wait_options['action_gap'] = action_gap
                 account = stack.enter_context(NativeAccountSession(owner, lease_token=lease_token, with_browser=True, **wait_options))
                 client = AssetNetdiskClient(
                     ledger=self.ledger, store=self.assets, profile=self.config.profile,
                     scene_ids=self.config.scene_ids, account=account,
-                    canonical_listing=lambda path: listing.list_directory(
+                    ocr_similarity=ocr_similarity,
+                    canonical_listing=None if ocr_similarity else lambda path: listing.list_directory(
                         path, context=account.browser_context, pace=account.pace))
             yield NativeContext(self, client)
         finally:

@@ -72,3 +72,25 @@ class TransferLedger:
             record["history"].append({"state": state, "at": time.time(), **({"facts": facts} if facts else {})})
             self._write(data)
             return record
+
+    def claim_folder_redownload(self, key: str, authorization_id: str) -> bool:
+        """One explicit user-authorized folder replay, preserving the original key/history.
+
+        A repeated authorization never clicks again, including after an unknown
+        outcome. Ordinary begin/resume semantics are unchanged.
+        """
+        if not isinstance(authorization_id, str) or not authorization_id.strip():
+            raise ValueError('explicit redownload authorization required')
+        with self._lock:
+            data = self._read()
+            record = data[key]
+            if record['operation'] != 'download_dir' or record['state'] in TERMINAL_STATES:
+                raise ValueError('only an unfinished folder can be explicitly redownloaded')
+            claims = record.setdefault('redownload_authorizations', [])
+            if authorization_id in claims:
+                return False
+            claims.append(authorization_id)
+            record['history'].append({'state':record['state'],'at':time.time(),
+                                      'facts':{'redownload_authorization':authorization_id,'phase':'claimed'}})
+            self._write(data)
+            return True

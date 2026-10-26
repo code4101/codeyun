@@ -143,6 +143,29 @@ class AssetProjectionDriver(ProjectionDriver):
         from backend.core.devices.window_projection import fit_projection_window
         return fit_projection_window(window_id)
 
+    def restore_client_size(self, window_id: str, width: int, height: int) -> dict:
+        """Explicit profile-size restoration of one generation-fenced client window."""
+        import win32con
+        import win32gui
+        hwnd, _ = self._resolve(window_id)
+        before = self.window_geometry(window_id)
+        if before['minimized'] or not before['visible']:
+            raise StepFailed('profile_restore_window_not_visible')
+        left, top, right, bottom = before['outer_screen_rect']
+        wl, wt, wr, wb = before['workarea_rect']
+        outer_w = width + right - left - before['width']
+        outer_h = height + bottom - top - before['height']
+        if outer_w > wr - wl or outer_h > wb - wt:
+            raise StepFailed('profile_restore_exceeds_workarea')
+        win32gui.SetWindowPos(hwnd, 0, min(max(left, wl), wr-outer_w),
+                             min(max(top, wt), wb-outer_h), outer_w, outer_h,
+                             win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE)
+        self._resolve(window_id)
+        after = self.window_geometry(window_id)
+        if (after['width'], after['height']) != (width, height):
+            raise StepFailed('profile_restore_size_not_proven')
+        return {'before': before, 'after': after}
+
     def native_controls(self, window_id: str, *, bounds_xywh: Iterable[float],
                         control_types: Iterable[str] = ("EditControl", "TextControl")) -> dict:
         """Read-only UIA values of controls inside client-pixel bounds (see ``projection_window_controls``)."""
@@ -251,6 +274,34 @@ class AssetNetdiskClient(NetdiskClient):
 
     def main_window(self) -> str:
         return self.role_window("main")
+
+    def restore_profile_size(self) -> dict:
+        """Restore configured main size; exact app/title/version/DPI and unique window remain required.
+
+        This explicit layout action does not weaken the normal input gate. Afterwards
+        the original full profile must match before any navigation/download input.
+        """
+        specs = [s for s in self._specs() if s['role']=='main' and s['facts']]
+        sizes = {(s['facts']['width'], s['facts']['height']) for s in specs}
+        if len(sizes) != 1:
+            raise StepFailed('profile_restore_size_not_unique')
+        rows = [w for w in self.client_windows() if w.get('title') == MAIN_TITLE]
+        if len(rows) != 1:
+            raise StepFailed('profile_restore_window_not_unique')
+        window = rows[0]['id']
+        facts = self._window_facts(window)
+        if not any(all(facts[k]==s['facts'][k] for k in ('client_version','dpi')) for s in specs):
+            raise StepFailed('profile_restore_identity_mismatch')
+        self._refuse_interference('main', window)
+        width, height = next(iter(sizes))
+        if (facts['width'], facts['height']) == (width, height):
+            return {'status':'already_matching','window_id':self.main_window()}
+        self.account.pace()
+        try:
+            result = self.driver.inner.restore_client_size(window, width, height)
+        finally:
+            self.account.record_activity()
+        return {'status':'restored','window_id':self.main_window(), **result}
 
     def _refuse_interference(self, role: str, window_id: str, **evidence: object) -> None:
         """Main-role input only while no other visible non-minimized client window (declared, same-title

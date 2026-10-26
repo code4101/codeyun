@@ -2,11 +2,23 @@
 
 A package is ``storage_layout.local_dir(...)`` holding::
 
-    data/...            the deliverable: native source files and/or derived tables
-    originals/...       optional extra verbatim source files
+    data/...            the deliverable itself: documents for direct use, named by title (no 原件/结构化 subdirs)
+    originals/...       raw source forms that are not deliverables (crawled HTML, API JSON, zips), kept outside data/
+    evidence/...        processing evidence (e.g. word-conversion.json)
     schema.json         field definitions, required only when structured records are declared
     provenance.json     source URL, staging manifest path/SHA, notes, gaps (always required)
     manifest.json       per-file SHA-256/bytes, ``kind`` or record count, scope + status
+    manifest-history/   the package's own earlier manifests
+    README.md / 说明.md  optional data notes for downstream users
+    LICENSE / licenses/ optional license texts
+
+Nothing else belongs at the top level (``DELIVERABLE_TOP``); ``write_package`` rejects it.
+Storage rule (2026-10-26, replaces "originals stay in staging as backup"): each material is stored
+once on mf, as this package.  The staging area ``F:/CodeYun/materials/m2610skilldependency`` is only
+a temporary landing spot for downloads/unpacking, not a backup of originals: content is moved (not
+copied) into ``data/``, seller ads and other non-material files are deleted, and once the package is
+registered the material's staging directory is emptied and removed.  Packages of accepted materials
+(``plan/accepted``) stay locked.
 
 Native files are first-class deliverables.  A substantive, readable PDF, image,
 Word, Excel, HTML, text or data file is packaged byte-for-byte and declared in
@@ -25,7 +37,7 @@ links/navigation, so catalog, login, error and link-listing shells are not
 upgraded to content.  Choosing which files are substantive stays with the caller;
 a hash inventory alone is not a deliverable.
 
-Shell directories are not content: when ``data/`` (or ``originals/seller-ad-backup/``) holds only
+Shell directories are not content: when ``data/`` (or a legacy ``originals/seller-ad-backup/``) holds only
 one directory and no file -- a store item name, "您拍的资料在这里", a share name -- that layer is
 peeled off, repeatedly, so the first level with several children or a file sits directly under the
 root.  This is the default for ``write_package``/``rewrite_package``; ``strip_package_shells`` applies
@@ -55,6 +67,10 @@ from typing import Any, Iterable
 MANIFEST_SCHEMA = 'codeyun.skilldep_final_package/v1'
 MANIFEST_KEYS = ('schema', 'material_id', 'status', 'content_fingerprint', 'records_total', 'files')
 _RESERVED_TOP = ('manifest.json', 'manifest-history')
+DELIVERABLE_DIRS = ('data', 'originals', 'evidence', 'licenses')  # plus the generated manifest.json / manifest-history/
+DELIVERABLE_FILES = ('schema.json', 'provenance.json', 'README.md', '说明.md', 'LICENSE', 'LICENSE.md', 'LICENSE.txt')
+DELIVERABLE_TOP = DELIVERABLE_DIRS + DELIVERABLE_FILES + _RESERVED_TOP
+SLIM_REASON = 'data/ 只放交付文件，原件放 originals/、处理证据放 evidence/：素材剪切进包只存一份，非素材文件删除，中转目录登记后删除'
 _GENERATED_KEYS = ('schema', 'material_id', 'status', 'finalized_at', 'content_fingerprint', 'scope', 'source',
                    'records_total', 'files', 'pending', 'manifest_revision', 'previous_manifest_sha256',
                    'revision_reason', 'revised_at')
@@ -128,6 +144,56 @@ def package_path(rel: str) -> str:
     if parts[0] in _RESERVED_TOP:
         raise ValueError(f'reserved package path {rel!r}')
     return rel
+
+
+def is_deliverable(rel: str) -> bool:
+    """Whether package path ``rel`` may sit in a delivered package (``DELIVERABLE_DIRS``/``DELIVERABLE_FILES``)."""
+    head, _, rest = package_path(rel).partition('/')
+    return head in DELIVERABLE_DIRS if rest else head in DELIVERABLE_FILES
+
+
+class AcceptedPackageLocked(PermissionError):
+    """Refusal to touch the package of an accepted material (or when acceptance cannot be checked)."""
+
+
+def fetch_accepted_ids() -> set[str]:
+    """Accepted material IDs from CodeHub ``plan/accepted``; any failure raises ``AcceptedPackageLocked``."""
+    from backend.core.skilldep_materials.codehub import CodeHubSkillDep
+
+    try:
+        return set(CodeHubSkillDep(timeout=15, retries=2).accepted())
+    except Exception as exc:  # unknown acceptance -> refuse rather than risk an accepted package
+        raise AcceptedPackageLocked(f'无法从 CodeHub 读取合格素材列表（{type(exc).__name__}: {str(exc)[:200]}），'
+                                    '无法确认素材是否已合格锁定，拒绝改动成品包') from exc
+
+
+accepted_ids_source = fetch_accepted_ids  # replaceable in tests
+
+
+def package_material_ids(target: Path, material_id: str | None = None) -> set[str]:
+    """Material IDs a package path may belong to: ``material_id``, the ``<名称>_<id>`` dir suffix, manifest id."""
+    target = Path(target)
+    ids = {material_id} if material_id else set()
+    if '_' in target.name:
+        ids.add(target.name.rpartition('_')[2])
+    try:
+        ids.add(json.loads((target / 'manifest.json').read_bytes())['material_id'])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return {i for i in ids if isinstance(i, str) and i}
+
+
+def ensure_not_accepted(target: Path, material_id: str | None = None) -> None:
+    """Raise ``AcceptedPackageLocked`` unless ``target`` provably belongs to no accepted material.
+
+    Accepted ("合格") packages are locked: no write, revision, rewrite, move or delete.  Must run
+    before any disk change; an unreachable CodeHub or an unidentifiable package also refuses."""
+    ids = package_material_ids(target, material_id)
+    if not ids:
+        raise AcceptedPackageLocked(f'无法确定成品包 {target} 所属素材 id，无法核对合格锁定，拒绝改动')
+    if locked := sorted(ids & set(accepted_ids_source())):
+        raise AcceptedPackageLocked(f'素材 {", ".join(locked)} 已合格（CodeHub plan/accepted），'
+                                    f'成品包已锁定，不允许写入/修改/删除/移动：{target}')
 
 
 def _inside(base: Path, rel: str) -> Path:
@@ -313,10 +379,14 @@ def write_package(target: Path, material_id: str, files: dict[str, bytes], *,
     maps derived table paths to real record counts and may be ``{}``.  ``extra``
     adds non-generated top-level manifest keys (e.g. ``data_quality``).  By default
     single-child shell directories under ``SHELL_ROOTS`` are peeled off (``shell_renames``)
-    and recorded in ``provenance.json``.
+    and recorded in ``provenance.json``.  Only ``is_deliverable`` paths are accepted: ``originals/``
+    and other process directories raise ``ValueError``.
     Returns ``{status, path, manifest_sha256, fingerprint}``."""
+    ensure_not_accepted(target, material_id)
     if strip_shells:
         files, records, native, _ = _strip_shell_files(files, records, native)
+    if extras := sorted(r for r in files if not is_deliverable(r)):
+        raise ValueError(f'not deliverable package paths (move material content into data/, delete non-material files): {extras[:5]}')
     manifest = _new_manifest(material_id, files, records=records, scope=scope, status=status, source=source,
                              pending=pending, extra=extra, native=native)
     fingerprint = manifest['content_fingerprint']
@@ -348,6 +418,7 @@ def revise_manifest(target: Path, updates: dict[str, Any], *, reason: str) -> di
     The previous manifest is kept verbatim as ``manifest-history/r<N>-<sha>.json``
     (never overwritten); ``files``/``content_fingerprint`` cannot be changed here.
     Returns ``{status, revision, manifest_sha256, previous_manifest_sha256}``."""
+    ensure_not_accepted(target)
     target = Path(target)
     check = verify_package(target)
     if check['status'] != 'verified':
@@ -425,6 +496,7 @@ def rewrite_package(target: Path, files: dict[str, bytes], *, records: dict[str,
     ``write_package`` (re-declaring kept originals as native does not touch their bytes).  Same fingerprint ->
     ``unchanged`` (re-run is a no-op); ``strip_shells`` as in ``write_package`` (``preserve`` names
     pre-strip paths).  Returns ``{status, kept, written, removed, backup, ...}``."""
+    ensure_not_accepted(target)
     renames: dict[str, str] = {}
     if strip_shells:
         files, records, native, renames = _strip_shell_files(files, records, native)
@@ -523,6 +595,7 @@ def strip_package_shells(target: Path, *, reason: str, roots: Iterable[str] = SH
     revision N+1 lists the new paths; the old manifest and provenance are kept under
     ``manifest-history/``.  Refuses (``ValueError``) on unlisted files, extra entries inside a shell
     layer or clashing names; any error during the moves undoes them.  Re-run is ``unchanged``."""
+    ensure_not_accepted(target)
     target = Path(target)
     check = verify_package(target)
     if check['status'] != 'verified':

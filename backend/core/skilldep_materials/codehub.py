@@ -24,6 +24,7 @@ STORAGE_LAYOUT_PATH = '/data-platform/skill-dependency/plan/storage-layout'
 FINALIZATIONS_PATH = '/data-platform/skill-dependency/plan/finalizations'
 FIRST_BATCH_PATH = '/data-platform/skill-dependency/plan/first-batch'
 SITE_BLOCKS_PATH = '/data-platform/skill-dependency/plan/site-blocks'
+ACCEPTED_PATH = '/data-platform/skill-dependency/plan/accepted'
 FINALIZATION_ROOTS = ('cloud', 'local')
 RELOCATE_FIELDS = {'cloud_path', 'expected_resource_version', 'listing_verified', 'observed_at', 'note'}
 RETRIES = 3
@@ -116,6 +117,14 @@ class CodeHubSkillDep:
     def first_batch(self) -> dict[str, Any]:
         """The first-release selection: chosen third-level points and the materials each one uses."""
         return self._request('GET', FIRST_BATCH_PATH)
+
+    def accepted(self) -> list[str]:
+        """IDs of accepted materials; their packages are locked (no write/revise/move/delete anywhere)."""
+        data = self._request('GET', ACCEPTED_PATH)
+        items = data.get('items') if isinstance(data, dict) else data
+        if not isinstance(items, list) or not all(isinstance(x, str) and x for x in items):
+            raise CodeHubError(f'GET {ACCEPTED_PATH} 返回格式不是素材 id 字符串列表')
+        return items
 
     def site_blocks(self) -> dict[str, dict[str, Any]]:
         """Site circuit breakers by short site name; ``active=true`` sites are off limits to every device."""

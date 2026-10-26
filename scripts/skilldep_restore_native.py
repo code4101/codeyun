@@ -26,12 +26,13 @@ sys.path[:0] = [str(ROOT), str(ROOT.parent / 'xlproject' / 'src')]
 import xlproject.loadenv  # noqa: E402,F401
 from backend.core.skilldep_materials.codehub import CodeHubSkillDep  # noqa: E402
 from backend.core.skilldep_materials.finalize import (  # noqa: E402
-    rewrite_package, sha256_bytes, sha256_file, verify_package,
+    ensure_not_accepted, rewrite_package, sha256_bytes, sha256_file, verify_package,
 )
 
 
 def restore(mapping: dict, receipt_path: Path, *, publish_only=False) -> dict:
     target = Path(mapping['target']).resolve(strict=True)
+    ensure_not_accepted(target, mapping['material_id'])  # accepted packages are locked; refuses if unknown
     receipt_path.parent.mkdir(parents=True, exist_ok=True)
     def save(value):
         receipt_path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf-8')

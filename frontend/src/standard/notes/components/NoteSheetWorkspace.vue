@@ -73,6 +73,7 @@ import {
 import { useUserStore } from '@/store/userStore'
 import { useSheetExportAccess } from '@/utils/useSheetExportAccess'
 import { markBootPerf, markBootPerfAsync } from '@/utils/bootPerf'
+import { attendanceFeedbackCorrectionExample } from '@/utils/attendanceFeedbackExamples'
 
 markBootPerf('note-sheet-workspace.module')
 
@@ -2926,6 +2927,9 @@ const studentLookupFeedbackCourseName = computed(() => {
 
   return normalizeStudentLookupFeedbackCourseName(sheetTitle.value)
 })
+const studentLookupFeedbackCorrectionExample = computed(() => (
+  attendanceFeedbackCorrectionExample(studentLookupFeedbackCourseName.value)
+))
 const studentLookupFeedbackStudentId = computed(() => (
   normalizeCellValue(selectedStudentLookupOption.value?.studentNumber).trim()
 ))
@@ -29491,7 +29495,7 @@ defineExpose({
         <label class="sheet-student-feedback-field">
           <span class="sheet-student-feedback-label">
             <span>修正需求</span>
-            <span class="sheet-student-feedback-help">例如“共学打卡已满 21 次”或“第 18 课有完成当堂学习”</span>
+            <span class="sheet-student-feedback-help">{{ studentLookupFeedbackCorrectionExample }}</span>
           </span>
           <el-input
             v-model="studentLookupFeedbackCorrectionRequest"

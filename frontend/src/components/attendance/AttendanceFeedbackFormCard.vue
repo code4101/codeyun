@@ -12,6 +12,7 @@ import {
   type AttendanceFeedbackFormMeta,
   type AttendanceWjxDataItem,
 } from '@/api/attendance'
+import { attendanceFeedbackCorrectionExample } from '@/utils/attendanceFeedbackExamples'
 
 type FeedbackFormMode = 'public'
 
@@ -67,6 +68,7 @@ const courseOptions = computed(() => {
 })
 const displayCourseOptions = computed(() => courseOptions.value)
 const validCourseOptions = computed(() => new Set(displayCourseOptions.value.map((course) => course.name)))
+const correctionExample = computed(() => attendanceFeedbackCorrectionExample(form.course))
 const currentNormalizedDraftKey = computed(() => buildFeedbackDraftKey())
 const hasSubmittedCurrentDraft = computed(() => (
   lastSubmittedDraftKey.value !== null
@@ -559,7 +561,7 @@ watch(
         <div class="question-title">
           <span class="required-star">*</span>
           <span>4. 修正需求</span>
-          <span class="question-help">例如“共学打卡已满 21 次”或“第 18 课有完成当堂学习”</span>
+          <span class="question-help">{{ correctionExample }}</span>
         </div>
         <el-input
           v-model="form.correctionRequest"

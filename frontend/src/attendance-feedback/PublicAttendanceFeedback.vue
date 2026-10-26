@@ -9,6 +9,7 @@ import {
   type PublicAttendanceFeedbackFormMeta,
   type PublicAttendanceWjxDataItem,
 } from '@/api/publicAttendanceFeedback'
+import { attendanceFeedbackCorrectionExample } from '@/utils/attendanceFeedbackExamples'
 
 type FeedbackDraft = {
   course: string
@@ -53,6 +54,7 @@ const courseOptions = computed(() => {
   return (formMeta.value?.course_names ?? []).map((name) => ({ name, attendance_sheet_url: '' }))
 })
 const validCourseOptions = computed(() => new Set(courseOptions.value.map((course) => course.name)))
+const correctionExample = computed(() => attendanceFeedbackCorrectionExample(form.course))
 const currentNormalizedDraftKey = computed(() => buildFeedbackDraftKey())
 const hasSubmittedCurrentDraft = computed(() => (
   lastSubmittedDraftKey.value !== null
@@ -606,7 +608,7 @@ watch(
           <label class="question-title" for="correction-request">
             <span class="required-star">*</span>
             <span>4. 修正需求</span>
-            <span class="question-help">例如“共学打卡已满 21 次”或“第 18 课有完成当堂学习”</span>
+            <span class="question-help">{{ correctionExample }}</span>
           </label>
           <textarea
             id="correction-request"

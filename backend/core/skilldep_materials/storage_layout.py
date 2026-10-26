@@ -1,9 +1,12 @@
 """Single source of truth for where finished SkillDep materials live.
 
-Staging (raw crawls, checkpoints, queues, immutable evidence) stays under
-``acquire.DEFAULT_ROOT`` = ``F:/CodeYun/materials/m2610skilldependency``.
-Finished deliverables (native source files and any derived tables, see
-:mod:`.finalize`) live in the final tree, mirrored in the own netdisk::
+Staging ``acquire.DEFAULT_ROOT`` = ``F:/CodeYun/materials/m2610skilldependency``
+is only a temporary landing spot (netdisk downloads, unpacking, crawl checkpoints,
+queues); it is not a backup of originals.  Each material is stored once, as its
+finished package (``data/`` + manifest.json + provenance.json + manifest-history/,
+see :mod:`.finalize`): content is moved, not copied, into ``data/``, non-material
+files (seller ads) are deleted, and after the package is registered the material's
+staging directory is emptied and removed.  The final tree, mirrored in the own netdisk::
 
     F:/data/m2610skilldep/<中文领域>/<中文子领域>/<素材名>_<sd-id>/
     /data/m2610skilldep/<中文领域>/<中文子领域>/<素材名>_<sd-id>/
