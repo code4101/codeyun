@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { WorkspaceMenuItem } from '@/components/editor-workspace/workspaceMenu'
 import type { GraphStorage, GraphNodeDetails } from './storage'
 import { graphFileName } from './fileName'
+import { createDocumentSync } from './documentSync'
 import { getGraphClipboard, setGraphClipboard } from './graphClipboard'
 import type { GallerySnapshot, GalleryCommand, GalleryCanvasDrag, GalleryDrop } from './gallery'
 
@@ -30,8 +31,6 @@ let themeObserver: MutationObserver | undefined
 function syncTheme() {
   frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'theme', payload: hostTheme() }, location.origin)
 }
-let revision = 0
-let baseBytes: Uint8Array | undefined
 let readOnly = false
 let ready = false
 let initializing = false
@@ -39,6 +38,8 @@ let booted = false
 let closed = false
 let failed = false
 let presentTimer: ReturnType<typeof setTimeout> | undefined
+// Saves, remote probes and accepts are serialized on the host's revision/base.
+const sync = createDocumentSync(props.storage, props.documentId, () => props.title)
 // Start the file download while the editor bundle boots instead of after it.
 // It is single-use and short-lived so a reopened/stale read is never reused.
 let preload: { at: number; result: Promise<Awaited<ReturnType<GraphStorage['read']>>> } | undefined
@@ -96,14 +97,13 @@ async function onMessage(event: MessageEvent) {
       const document = await (early && Date.now() - early.at < PRELOAD_MAX_AGE ? early.result : props.storage.read(props.documentId))
       const collaboration = document?.collaborative ? await props.storage.collaborationCredentials?.(props.documentId) : null
       if (closed) return
-      revision = document?.revision ?? 0
-      baseBytes = document?.bytes
-      readOnly = document?.role === 'viewer'
+      sync.open(document)
+      readOnly = sync.readOnly
       ready = true
       // Ready was answered; the frame must now present the canvas in bounded time.
       presentTimer = setTimeout(() => failLoad('编辑器加载超时，请重新打开。'), 60000)
       respond({ title: graphFileName(document?.title ?? props.title), bytes: document?.bytes.length ? document.bytes : null, createdAt: document?.createdAt, readOnly,
-        collaboration, theme: hostTheme(), detailsActive: !!props.detailsActive, detailsTarget: props.detailsTarget || undefined, sharedToolbar: !!props.sharedToolbar, viewStateKey: props.viewStateKey })
+        collaboration, sync: !!props.storage.head, theme: hostTheme(), detailsActive: !!props.detailsActive, detailsTarget: props.detailsTarget || undefined, sharedToolbar: !!props.sharedToolbar, viewStateKey: props.viewStateKey })
     } else if (message.type === 'clipboard-write' && ready) {
       setGraphClipboard(props.storage.clipboardScope ?? location.origin, message.payload)
       respond({ stored: true })
@@ -114,11 +114,19 @@ async function onMessage(event: MessageEvent) {
     } else if (message.type === 'write' && ready) {
       if (readOnly) throw new Error('此文件为只读')
       if (!(message.payload?.bytes instanceof Uint8Array)) throw new Error('编辑器文档格式错误')
-      const document = await props.storage.write(props.documentId, props.title, message.payload.bytes, revision, baseBytes)
-      revision = document.revision
-      baseBytes = document.bytes
-      respond({ revision, mergedBytes: document.merged ? document.bytes : undefined })
+      const document = await sync.write(message.payload.bytes)
+      // The component (documentId key) is gone: never report into a newer document.
+      if (closed) return
+      respond({ revision: document.revision, mergedBytes: document.merged ? document.bytes : undefined })
       emit('saved')
+    } else if (message.type === 'remote-pull' && ready && props.storage.head) {
+      const result = await sync.pull(Number(message.payload?.known) || 0)
+      if (closed) return
+      respond(result)
+    } else if (message.type === 'remote-accept' && ready) {
+      const revision = await sync.accept(Number(message.payload?.revision))
+      if (closed) return
+      respond({ revision })
     } else if (message.type === 'gallery-state') { emit('gallery', message.payload)
     } else if (message.type === 'gallery-drag' && frame.value) {
       const value = message.payload as GalleryCanvasDrag, rect = frame.value.getBoundingClientRect()
@@ -169,14 +177,14 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('blur', detectFocus)
   themeObserver?.disconnect()
-  closed = true; preload = undefined; clearTimeout(timer); clearTimeout(presentTimer); window.removeEventListener('message', onMessage)
+  closed = true; sync.close(); preload = undefined; clearTimeout(timer); clearTimeout(presentTimer); window.removeEventListener('message', onMessage)
   for (const pending of flushes.values()) { clearTimeout(pending.timer); pending.reject(new Error('编辑器已关闭')) }
   flushes.clear()
 })
 watch(() => props.galleryActive, active => send('gallery-visible', { active: !!active }))
 watch(() => props.sharedToolbar, active => send('shared-toolbar', { active: !!active }))
 watch(() => props.detailsActive, active => send('details-visible', { active: !!active }))
-defineExpose({ resetView, previewGalleryItem: (value: { documentId: string; itemId: string } | null) => send('gallery-item-drag', value), changeGallery, requestMode: () => send('canvas-mode-request'), setMode: (mode: string, color?: number[]) => send('canvas-mode-set', { mode, color }), focusAuxiliary: (id: string) => send('aux-focus', { id }), closeAuxiliary: (id: string) => send('aux-close', { id }), refreshMenu: () => { if (booted) send('menu-request') }, executeMenu: (id: string) => { frame.value?.contentWindow?.focus(); send('menu-execute', { id }) }, updateDetails: (id: string, value: unknown[]) => send('details-change', { id, value }), flush, save: () => send('save'), exportDocument: () => send('export') })
+defineExpose({ resetView, previewGalleryItem: (value: { documentId: string; itemId: string } | null) => send('gallery-item-drag', value), changeGallery, requestMode: () => send('canvas-mode-request'), setMode: (mode: string, color?: number[]) => send('canvas-mode-set', { mode, color }), focusAuxiliary: (id: string) => send('aux-focus', { id }), closeAuxiliary: (id: string) => send('aux-close', { id }), refreshMenu: () => { if (booted) send('menu-request') }, executeMenu: (id: string) => { frame.value?.contentWindow?.focus(); send('menu-execute', { id }) }, updateDetails: (id: string, value: unknown[]) => send('details-change', { id, value }), setReference: (id: string, value: unknown[]) => send('details-reference', { id, value }), flush, save: () => send('save'), exportDocument: () => send('export') })
 </script>
 
 <template>

@@ -329,6 +329,21 @@ async def read_entry(resource_id: int, session: Session = Depends(get_session), 
                 'content': base64.b64encode(content).decode('ascii')}
 
 
+@router.get('/{resource_id}/head')
+def head_entry(resource_id: int, session: Session = Depends(get_session), user: User = Depends(get_current_active_user)):
+    """Cheap change probe for open editors: revision and access, never the PRG blob."""
+    entry = session.exec(select(GraphResource).where(GraphResource.id == resource_id).options(load_only(
+        GraphResource.id, GraphResource.owner_id, GraphResource.kind, GraphResource.deleted,
+        GraphResource.revision, GraphResource.updated_at))).first()
+    if not entry or entry.deleted or entry.kind != 'document':
+        raise HTTPException(404, '文件不存在')
+    role = role_of(session, entry, user)
+    if ROLE_RANK[role] < ROLE_RANK['viewer']:
+        raise HTTPException(404, '文件不存在')
+    return {'id': entry.id, 'revision': entry.revision, 'updatedAt': int(entry.updated_at * 1000), 'role': role,
+            'collaborative': session.get(ObjectHead, resource_id) is not None}
+
+
 @router.get('/{resource_id}/original')
 def original_entry(resource_id: int, session: Session = Depends(get_session), user: User = Depends(get_current_active_user)):
     """Owner-only backup of the originally uploaded bytes.

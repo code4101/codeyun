@@ -26,6 +26,11 @@ export function documentRefOf(value: unknown): string | null {
   return /^[1-9]\d{0,17}$/.test(id) ? id : null
 }
 
+/** Node details referencing `documentId`, as `ref_details` writes them. */
+export function referenceDetails(documentId: string): unknown[] {
+  return [{ type: DOCUMENT_REF_TYPE, resource: 'note', id: documentId, children: [{ text: '' }] }]
+}
+
 export function nodeBodyState(value: unknown, hasInlineContent: boolean): NodeBodyState {
   const documentId = documentRefOf(value)
   if (documentId) return { kind: 'linked', documentId }

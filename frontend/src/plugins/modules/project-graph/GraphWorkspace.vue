@@ -14,7 +14,7 @@ import GraphAgentTool from './GraphAgentTool.vue'
 import ProjectGraphEditor from './ProjectGraphEditor.vue'
 import { graphBaseName, graphFileName } from './fileName'
 import { createGraphLibrary, type GraphDocument, type GraphFolder, type GraphNodeDetails } from './storage'
-import type { NodeDocumentAction } from './documentRefs'
+import { referenceDetails, type NodeDocumentAction } from './documentRefs'
 
 import DockWorkspace from '@/components/docking/DockWorkspace.vue'
 import { useDockLayout } from '@/components/docking/useDockLayout'
@@ -102,11 +102,11 @@ const detailsTarget = ref('')
 const detailsTool = ref<InstanceType<typeof NodeDetailsTool>>()
 function editDetails(id: string, value: unknown[]) { editor.value?.updateDetails(id, value) }
 /** Reference changes are server-side graph edits (atomic with any new document).
- * Collaborative editors receive the commit live. An ordinary editor first saves
- * canvas edits made while the request ran (the server merges them into the new
- * revision), then reopens it on the same body target and view. Reopening is the
- * explicit undo boundary: graph undo cannot restore an inline body beside the
- * independent document. */
+ * Collaborative editors receive the commit live. An ordinary editor applies the
+ * same reference in place and saves: the server's three-way merge folds that
+ * identical change into the committed revision, so the canvas never reloads.
+ * Adopting the merge clears graph undo, which keeps the explicit undo boundary:
+ * undo cannot restore an inline body beside the independent document. */
 const referenceBusy = ref(false)
 async function nodeDocument(nodeId: string, action: NodeDocumentAction, docId?: string) {
   // The whole workspace (canvas and body frames) is inert while the reference
@@ -115,12 +115,10 @@ async function nodeDocument(nodeId: string, action: NodeDocumentAction, docId?: 
   try {
     await run(async () => {
       await flush()
-      await library.nodeDocument(documentId.value, nodeId, action, docId)
-      if (!current.value?.collaborative) {
-        await editor.value?.flush()
-        await mountDocument(documentId.value, title.value, nodeId)
-      }
-      await refreshList()
+      const result = await library.nodeDocument(documentId.value, nodeId, action, docId)
+      if (current.value?.collaborative) { await refreshList(); return }
+      editor.value?.setReference(nodeId, result.documentId && action !== 'detach' ? referenceDetails(result.documentId) : [])
+      await editor.value?.flush()
     })
   } finally { referenceBusy.value = false }
 }

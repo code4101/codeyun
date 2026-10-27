@@ -22,13 +22,22 @@ function createCollapse(children: TElement[] = [paragraph()]): CollapseElement {
 function documentParent(editor: PlateEditor, a: Path, b: Path): Path {
   for (let depth = Math.min(a.length, b.length) - 1; depth > 0; depth--) {
     const path = a.slice(0, depth);
-    if (PathApi.equals(path, b.slice(0, depth)) && editor.api.node(path)?.[0].type === COLLAPSE) return path;
+    if (PathApi.equals(path, b.slice(0, depth)) && [COLLAPSE, 'codeyun-conversation-question',
+      'codeyun-conversation-answer', 'codeyun-conversation-draft'].includes(String(editor.api.node(path)?.[0].type))) return path;
   }
   return [];
 }
 
 export function insertCollapse(editor: PlateEditor) {
   const selection = editor.selection;
+  if (selection) {
+    const [start, end] = RangeApi.edges(selection);
+    const parent = documentParent(editor, start.path, end.path);
+    // Conversation rounds have their own document semantics. A cross-topic
+    // selection must not hide them inside an ordinary collapse container.
+    if (!parent.length && editor.children.slice(start.path[0], end.path[0] + 1)
+      .some(node => node.type === 'codeyun-conversation')) return;
+  }
   let insertedPath: Path = [];
   editor.tf.withNewBatch(() => editor.tf.withoutNormalizing(() => {
     if (!selection) {

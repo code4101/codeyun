@@ -11,7 +11,7 @@
       <el-empty :description="props.emptyText || '未选择内容'" />
     </div>
     <div v-else class="panel-content" :class="`is-${effectiveEditorLayout}`">
-      <div class="editor-header">
+      <div v-if="!props.compact" class="editor-header">
         <div class="header-row primary-row">
           <el-input
             v-if="!readonlyPresentationActive"
@@ -499,7 +499,7 @@ const props = defineProps<{
   lockNodeType?: boolean;
   lockNoteForm?: boolean;
   readonlyPresentation?: boolean;
-  /** Embedded presentation (e.g. a pgraph body panel): title and body only;
+  /** Embedded presentation (e.g. a pgraph body panel): body only, the host owns the title;
    * metadata, custom fields and history stay on the standalone document page. */
   compact?: boolean;
   editorLayout?: 'fill' | 'flow';

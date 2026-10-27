@@ -36,6 +36,11 @@ def _scan(blocks, path=(), *, whole=False, **scope):
         if block.get('aiTaskId') or block.get('type') == model.CONVERSATION:
             group, start = [], index + 1
             continue
+        if not whole and block.get('type') in HEADINGS and not MENTION.search(_text(block)):
+            # Dates/chapters remain document structure, outside the new topic.
+            legacy.append(block)
+            group, start = [], index + 1
+            continue
         if not whole and (block.get('type') in HEADINGS or _entry(block)):
             group, start = [], index
         group.append(block)

@@ -287,6 +287,17 @@ class DailyXianmengTaskMixin:
                 yield from context.wait_action_settle(float(payload.get("attack_click_settle_seconds") or 0.25))
                 departed = yield from self._wait_daily_xianmeng_attack_departure(context, payload)
                 if not departed:
+                    recovered, next_scene = yield from self.reselect_depleted_xianmeng_target(context, payload)
+                    if recovered:
+                        if next_scene is None:
+                            return "skipped"
+                        scene_id = next_scene
+                        swallowed_clicks = 0
+                        attack_options_initialized = False
+                        remaining_attack_count = None
+                        reward_score_checked = False
+                        reward_score_probe_failures = 0
+                        continue
                     swallowed_clicks += 1
                     if swallowed_clicks >= 3:
                         # This is an exceptional checkpoint, not part of the hot
@@ -331,6 +342,28 @@ class DailyXianmengTaskMixin:
                 continue
 
             scene_id = yield from self._wait_daily_xianmeng_fast_attack_scene(context, payload)
+
+    def reselect_depleted_xianmeng_target(self, context: Any, payload: dict[str, Any]):
+        """Replan from a proven exhausted target after an attack made no progress.
+
+        Entry filtering alone cannot protect a long sweep: our own attacks or
+        other players may empty the selected pillar. Read fresh facts only on
+        this exceptional boundary; never infer depletion from a missed click.
+        Return (handled, new_scene); None is the existing no-target terminal.
+        """
+        snapshot = self.read_xianmeng_attackable_targets()
+        focus_id = int(snapshot.get("focus_camp_id") or 0)
+        focused = [row for row in snapshot.get("camps", [])
+                   if int(row.get("id") or 0) == focus_id]
+        if (len(focused) != 1 or focused[0].get("pillar_cur_hp") != 0
+                or not isinstance(focused[0].get("pillar_max_hp"), (int, float))
+                or focused[0]["pillar_max_hp"] <= 0):
+            return False, None
+        yield from self._wait_daily_xianmeng_exact_view(context, 293, timeout=5.0)
+        self._log("action", f"日常_仙盟：当前目标 {focused[0]['name']} 阵柱积分已耗尽，返回战场地图重新选敌")
+        context.click_shape_center(293, "返回")
+        yield from self._wait_daily_xianmeng_exact_view(context, 475, timeout=15.0)
+        return True, (yield from self._enter_daily_xianmeng_attack_view(context, payload))
 
     def _wait_daily_xianmeng_attack_departure(self, context: Any, payload: dict[str, Any]):
         """Confirm an attack from the attack control disappearing, not a guessed next popup."""

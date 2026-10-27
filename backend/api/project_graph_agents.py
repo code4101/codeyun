@@ -15,15 +15,15 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from backend.core.access.auth import get_current_active_user
-from backend.core.collaboration.objects import ObjectHead, Peer, rooms
-from backend.core.project_graph.collaboration import GraphRoom, graph_role
-from backend.core.project_graph.codec import import_prg, export_prg
+from backend.core.collaboration.objects import rooms
+from backend.core.project_graph.collaboration import graph_role
+from backend.core.project_graph.codec import import_prg
 from backend.core.project_graph.agent_content import find_mentions, claim_key, connected_context, apply_reply, parse_reply, reply_blocks
 from backend.core.project_graph.conversation_content import prepare_conversations, same_source, history_for
 from backend.core.project_graph import agent_tasks as tasks
 from backend.core.project_graph import agent_readiness as readiness
 from backend.core.project_graph.agent_sources import (
-    resolve_source, require_task_source, task_subject, write_document_reply, transform_source,
+    resolve_source, require_task_source, task_subject, transform_source,
 )
 from backend.db import get_session
 from backend.models import User, GraphResource, ResourceAccessGrant
@@ -353,68 +353,18 @@ async def finish_task(doc_id: int, task_id: str, body: FinishReply,
     # cannot manufacture completion or replace a task's saved report.
     if task['state'] != 'applying' or task.get('replyBlocks') != body.blocks:
         raise HTTPException(409, '尚无已确认完成的 Agent 报告')
-    from backend.api.project_graph_files import write_content, WriteContent
-    import base64
     try:
         with tasks.document_lock(doc_id):
-            # CAS retries only merge/write; never replay agent tools.
-            for attempt in range(4):
-                entry, objects = await read_objects_public(doc_id, session, user)
-                if task['nodeId'] not in objects:
-                    raise HTTPException(409, '原节点已删除')
-                before = objects[task['nodeId']]
-                try:
-                    # The node must still have the task's source (the same
-                    # document, or still inline); a reply never lands elsewhere.
-                    source = require_task_source(session, user, task, before)
-                except HTTPException as exc:
+            try:
+                await transform_source(doc_id, task['nodeId'], session, user,
+                    lambda value: apply_reply({'details': value}, task, body.blocks)['details'],
+                    'ai-' + task_id, task.get('documentId'))
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            except HTTPException as exc:
+                if exc.status_code in {403, 404}:
                     tasks.update_task(doc_id, task_id, state='blocked', error='回写已阻止：' + str(exc.detail))
-                    raise
-                if source['documentId']:
-                    # The reply belongs in the referenced document; the graph
-                    # keeps only its reference and is not written.
-                    def merge(value):
-                        return apply_reply({**before, 'details': value}, task, body.blocks)['details']
-                    try:
-                        await asyncio.to_thread(write_document_reply, session, user, source['documentId'],
-                                                merge, 'ai-' + task_id)
-                    except ValueError as exc:
-                        raise HTTPException(409, str(exc)) from exc
-                    except HTTPException as exc:
-                        if exc.status_code in {403, 404}:
-                            tasks.update_task(doc_id, task_id, state='blocked', error='回写已阻止：' + str(exc.detail))
-                        raise
-                    break
-                try:
-                    after = apply_reply(before, task, body.blocks)
-                except ValueError as exc:
-                    raise HTTPException(409, str(exc)) from exc
-                if after == before:
-                    break
-                after['updatedAt'] = max(int(time.time() * 1000), before.get('updatedAt', 0))
-                try:
-                    if session.get(ObjectHead, doc_id):
-                        room = rooms.setdefault(doc_id, GraphRoom(doc_id))
-                        async with room.guard:
-                            peer = Peer(socket=None, user_id=user.id, name='AI Agent', role='manager')
-                            tokens = room.acquire(peer, [task['nodeId']])
-                            try:
-                                message = room.commit(session, peer, {'mutationId': 'ai-' + task_id,
-                                    'changes': [{'id': task['nodeId'], 'before': before, 'after': after}], 'tokens': tokens})
-                                room.broadcast(message)
-                            finally:
-                                room.release(peer)
-                    else:
-                        objects[task['nodeId']] = after
-                        data = export_prg(base64.b64decode(entry['content']), objects)
-                        write_content(doc_id, WriteContent(content=base64.b64encode(data).decode(),
-                                      expectedRevision=entry['revision']), session, user)
-                    break
-                except HTTPException as exc:
-                    session.rollback()
-                    session.expire_all()
-                    if exc.status_code != 409 or attempt == 3:
-                        raise
+                raise
             tasks.update_task(doc_id, task_id, state='completed', completedAt=time.time(), error='')
             return {'completed': True}
     except Timeout as exc:

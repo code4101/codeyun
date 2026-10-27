@@ -1,4 +1,5 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
+import { publishDocumentAgentStatus } from '../../../components/rich-text/documentAgentStatus'
 
 export type AgentRequest = (id: string, path?: string, method?: string, body?: unknown) => Promise<any>
 
@@ -14,6 +15,7 @@ export function useGraphAgentState(props: { documentId: string; request: AgentRe
       const result = await props.request(id)
       if (disposed || id !== props.documentId || requestGeneration !== generation) return
       state.value = result
+      publishDocumentAgentStatus(id, result.tasks ?? [])
       if (!hydrated) { onHydrate?.(result); hydrated = true }
       error.value = ''
     } catch (e) { if (!disposed && requestGeneration === generation) error.value = String(e) }

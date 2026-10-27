@@ -22,6 +22,9 @@ function progressText(value: string) {
   try { const reply = JSON.parse(value); if (reply.outcome && reply.summary) return [reply.summary, reply.details].filter(Boolean).join('\n') } catch { /* Native progress may be ordinary text. */ }
   return value
 }
+function taskMeta(task: any) {
+  return `${time(task.updatedAt)}${task.retryCount || task.generation ? ` · 重试 ${task.retryCount}/3 · 接力 ${task.generation}/1` : ''}`
+}
 async function save() {
   await action('', 'PUT', { enabled: enabled.value, intervalMinutes: interval.value, nodeIds: state.value?.nodeIds ?? [] })
 }
@@ -29,11 +32,8 @@ defineExpose({ busy, enabled: computed(() => !!state.value?.enabled), scan: () =
 </script>
 <template>
   <div class="agent-tool">
-    <div class="organization-action"><button type="button" :disabled="!canOrganize || organizing" @click="organizeDocument">{{ organizing ? '正在整理…' : '整理当前文档' }}</button><span>按编号收拢详情，可撤销</span></div>
-    <p v-if="organizationMessage" role="status">{{ organizationMessage }}</p>
-    <p v-else-if="!canOrganize" class="muted">选中文档并切换到编辑模式后可整理。</p>
-    <div class="agent-status"><span :class="{ on: state?.enabled }">{{ state?.enabled ? `运行中 · 每 ${state.intervalMinutes} 分钟` : '未开启' }}</span><span>下次 {{ time(state?.nextScanAt) }}</span></div>
-    <div class="agent-tabs" role="tablist"><button role="tab" :aria-selected="view === 'tasks'" @click="view = 'tasks'">任务{{ activeCount ? ` ${activeCount}` : '' }}</button><button role="tab" :aria-selected="view === 'settings'" @click="view = 'settings'">配置</button></div>
+    <div class="organization-action"><button type="button" :disabled="!canOrganize || organizing" @click="organizeDocument">{{ organizing ? '正在整理…' : '整理当前文档' }}</button><span v-if="organizationMessage" role="status">{{ organizationMessage }}</span><span v-else class="muted">{{ canOrganize ? '按编号收拢详情，可撤销' : '需选中文档并进入编辑模式' }}</span></div>
+    <div class="agent-tabs" role="tablist"><button role="tab" :aria-selected="view === 'tasks'" @click="view = 'tasks'">任务{{ activeCount ? ` ${activeCount}` : '' }}</button><button role="tab" :aria-selected="view === 'settings'" @click="view = 'settings'">配置</button><span class="agent-status" :class="{ on: state?.enabled }" :title="`下次巡检 ${time(state?.nextScanAt)}`">{{ state?.enabled ? `运行中 · 每 ${state.intervalMinutes} 分钟` : '未开启' }}</span></div>
     <p v-if="error || state?.lastError" role="alert">{{ error || state.lastError }}</p>
     <div v-if="view === 'tasks'" class="agent-body" role="tabpanel">
       <p v-if="state?.waitingSources" class="muted">{{ state.waitingSources }} 处正文等待稳定 {{ state.settleSeconds ?? 60 }} 秒，继续编辑会重新计时。</p>
@@ -43,9 +43,9 @@ defineExpose({ busy, enabled: computed(() => !!state.value?.enabled), scan: () =
         <p v-if="task.summary">{{ task.summary }}</p>
         <p v-if="task.resolution" class="muted">{{ task.resolution }}</p>
         <p v-if="task.recoveryScheduled && task.recoverAt" class="muted">下次恢复 {{ time(task.recoverAt) }}</p>
-        <p class="muted">{{ time(task.updatedAt) }}<template v-if="task.retryCount || task.generation"> · 重试 {{ task.retryCount }}/3 · 接力 {{ task.generation }}/1</template></p>
         <p v-if="task.error" role="alert">{{ errors[task.error] ?? task.error }}</p>
-        <details v-if="task.sessionId || (task.state !== 'completed' && task.progress) || task.sessions?.length"><summary>会话与进度</summary><p v-if="task.sessionId">会话 <code>{{ task.sessionId }}</code></p><pre v-if="task.state !== 'completed' && task.progress">{{ progressText(task.progress) }}</pre><ul v-if="task.sessions?.length"><li v-for="(attempt, index) in task.sessions" :key="index">{{ time(attempt.at) }} · {{ attempt.sessionId || '未创建会话' }} · {{ errors[attempt.error] ?? attempt.error }}</li></ul></details>
+        <details v-if="task.sessionId || (task.state !== 'completed' && task.progress) || task.sessions?.length"><summary class="muted">{{ taskMeta(task) }} · 会话与进度</summary><p v-if="task.sessionId">会话 <code>{{ task.sessionId }}</code></p><pre v-if="task.state !== 'completed' && task.progress">{{ progressText(task.progress) }}</pre><ul v-if="task.sessions?.length"><li v-for="(attempt, index) in task.sessions" :key="index">{{ time(attempt.at) }} · {{ attempt.sessionId || '未创建会话' }} · {{ errors[attempt.error] ?? attempt.error }}</li></ul></details>
+        <p v-else class="muted">{{ taskMeta(task) }}</p>
         <button v-if="task.state === 'blocked' && !task.recoveryScheduled" :disabled="busy || !state?.enabled" @click="action(`/tasks/${task.id}/retry`)">修复原因后重试</button>
       </article>
     </div>
@@ -65,14 +65,14 @@ defineExpose({ busy, enabled: computed(() => !!state.value?.enabled), scan: () =
 </template>
 <style scoped>
 .agent-tool{display:flex;flex-direction:column;min-height:0;height:100%;font-size:12px;color:var(--reader-text)}
-.organization-action{display:flex;align-items:center;gap:8px;padding:8px 10px}.organization-action button{font:inherit;background:var(--reader-panel);color:inherit;border:1px solid var(--reader-border);border-radius:4px;padding:3px 8px;cursor:pointer}.organization-action button:disabled{opacity:.5;cursor:default}.organization-action span{color:var(--reader-muted)}
-.agent-status{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;color:var(--reader-muted)}.agent-status .on{color:#7fbf8a}
+.organization-action{display:flex;align-items:center;gap:8px;padding:6px 10px}.organization-action button{font:inherit;background:var(--reader-panel);color:inherit;border:1px solid var(--reader-border);border-radius:4px;padding:3px 8px;cursor:pointer;flex:none;white-space:nowrap}.organization-action button:disabled{opacity:.5;cursor:default}.organization-action span{min-width:0;overflow-wrap:anywhere}
+.agent-status{margin-left:auto;align-self:center;min-width:0;padding:0 4px;color:var(--reader-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.agent-status.on{color:#7fbf8a}
 .agent-tabs{display:flex;border-bottom:1px solid var(--reader-border);padding:0 6px}.agent-tabs button{flex:none;background:none;border:0;border-bottom:2px solid transparent;color:var(--reader-muted);padding:5px 10px;cursor:pointer;font:inherit}.agent-tabs button[aria-selected=true]{color:var(--reader-text);border-bottom-color:currentColor}
 .agent-body{flex:1;min-height:0;overflow:auto;padding:4px 10px 10px}
-.agent-tool p{line-height:1.55;overflow-wrap:anywhere;margin:6px 0}.agent-tool .muted{color:var(--reader-muted)}.agent-tool [role=alert]{color:#df917e;padding:0 10px}.agent-body [role=alert]{padding:0}
-.agent-tool article{border-bottom:1px solid var(--reader-border);padding:8px 0}.agent-tool article>div{display:flex;justify-content:space-between;gap:8px;align-items:baseline}.agent-tool article>div span{flex:none;color:var(--reader-muted)}.agent-tool .state-blocked,.agent-tool .state-conflict{color:#df917e}.agent-tool .state-running,.agent-tool .state-applying{color:#7fa8d8}
+.agent-tool p{line-height:1.45;overflow-wrap:anywhere;margin:2px 0}.agent-tool .muted{color:var(--reader-muted)}.agent-tool [role=alert]{color:#df917e;padding:0 10px;margin:4px 0}.agent-body [role=alert]{padding:0}
+.agent-tool article{border-bottom:1px solid var(--reader-border);padding:6px 0}.agent-tool article>div{display:flex;justify-content:space-between;gap:8px;align-items:baseline}.agent-tool article>div span{flex:none;color:var(--reader-muted)}.agent-tool .state-blocked,.agent-tool .state-conflict{color:#df917e}.agent-tool .state-running,.agent-tool .state-applying{color:#7fa8d8}
 .agent-tool form{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin:8px 0}.agent-tool label{display:flex;align-items:center;gap:6px}.agent-tool input[type=number]{width:60px}
 .agent-body button,.agent-tool input{font:inherit;background:var(--reader-panel);color:inherit;border:1px solid var(--reader-border);padding:3px 8px;border-radius:4px}.agent-body button{cursor:pointer}.agent-body button:disabled{opacity:.5;cursor:default}
 .agent-tool dl{margin:8px 0}.agent-tool dl>div{display:flex;gap:12px}.agent-tool dt{color:var(--reader-muted)}.agent-tool dd{margin:0}
-.agent-tool code{user-select:all;overflow-wrap:anywhere}.agent-tool pre{white-space:pre-wrap;max-height:180px;overflow:auto;margin:4px 0}.agent-tool ul{margin:4px 0;padding-left:16px}
+.agent-tool code{user-select:all;overflow-wrap:anywhere}.agent-tool pre{white-space:pre-wrap;max-height:180px;overflow:auto;margin:2px 0}.agent-tool details{margin-top:2px}.agent-tool summary{cursor:pointer;line-height:1.45}.agent-tool ul{margin:4px 0;padding-left:16px}
 </style>

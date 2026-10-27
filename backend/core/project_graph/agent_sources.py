@@ -15,7 +15,9 @@ from __future__ import annotations
 
 from typing import Callable
 import base64
+import asyncio
 import time
+import anyio
 
 from fastapi import HTTPException
 from sqlmodel import Session
@@ -41,7 +43,7 @@ async def transform_source(doc_id: int, node_id: str, session: Session, owner: U
     from backend.core.project_graph.collaboration import GraphRoom
     for attempt in range(ATTEMPTS):
         entry = await read_entry(doc_id, session, owner)
-        objects = import_prg(base64.b64decode(entry['content']))
+        objects = await asyncio.to_thread(import_prg, base64.b64decode(entry['content']))
         before = objects.get(node_id)
         if before is None:
             raise HTTPException(409, '原节点已删除')
@@ -51,7 +53,11 @@ async def transform_source(doc_id: int, node_id: str, session: Session, owner: U
         if source['documentId'] != expected_document_id:
             raise HTTPException(403, '节点引用的正文已改变')
         if source['documentId']:
-            return write_document_reply(session, owner, source['documentId'], transform, mutation_id)
+            # note-docs broadcasts from an AnyIO worker back into this event
+            # loop. A plain asyncio thread has no AnyIO portal and would lose
+            # the live document update even though the write succeeded.
+            return await anyio.to_thread.run_sync(
+                lambda: write_document_reply(session, owner, source['documentId'], transform, mutation_id))
         details = transform(source['details'])
         if details == source['details']:
             return False
@@ -70,7 +76,7 @@ async def transform_source(doc_id: int, node_id: str, session: Session, owner: U
                         room.release(peer)
             else:
                 objects[node_id] = after
-                data = export_prg(base64.b64decode(entry['content']), objects)
+                data = await asyncio.to_thread(export_prg, base64.b64decode(entry['content']), objects)
                 write_content(doc_id, WriteContent(content=base64.b64encode(data).decode(),
                     expectedRevision=entry['revision']), session, owner)
             return True

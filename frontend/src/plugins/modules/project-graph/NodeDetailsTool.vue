@@ -115,9 +115,9 @@ defineExpose({ flush, organize, canOrganize, organizing, toggleMode, canEdit, ed
     <p v-if="node?.lockedBy && body.kind !== 'linked'">{{ node.lockedBy }} 正在编辑此对象</p>
     <LinkedDocumentPanel ref="linked" :document-id="node ? documentId : null" :reading="!editing" :can-change-reference="canEditGraph" @detach="request('detach')" @loaded="documentLoaded" />
     <div v-if="node && body.kind === 'none'" class="document-start">
-      <p>此对象还没有正文。正文是独立文档，可单独打开、分享，并被多个节点引用。</p>
-      <div v-if="canEditGraph" class="document-actions">
-        <button type="button" class="primary" @click="createDocument">新建正文文档</button>
+      <p v-if="!canEditGraph">暂无正文</p>
+      <div v-else class="document-actions">
+        <button type="button" class="primary" @click="createDocument">新建正文</button>
         <button type="button" @click="linkExisting">关联已有文档</button>
       </div>
     </div>

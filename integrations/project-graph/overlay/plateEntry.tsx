@@ -6,6 +6,7 @@ import { initReactI18next } from 'react-i18next';
 import type { Value } from 'platejs';
 import { store } from '@/state';
 import PlateDocumentEditor from './PlateDocumentEditor';
+import { publishConversationStatuses } from './plateConversationKit';
 import '@/css/index.css';
 
 const channel = 'codeyun.plate';
@@ -48,6 +49,10 @@ async function boot() {
         primary: theme.text, 'primary-foreground': theme.background, ring: theme.text, brand: theme.text,
         card: theme.panel, 'card-foreground': theme.text, popover: theme.panel, 'popover-foreground': theme.text,
         muted: theme.panel, accent: theme.panel, 'accent-foreground': theme.text, border: theme.border, input: theme.border })) document.documentElement.style.setProperty(`--${name}`, String(color));
+      return;
+    }
+    if (message.type === 'gai-status') {
+      publishConversationStatuses(Array.isArray(message.payload) ? message.payload : []);
       return;
     }
     if (message.type === 'organize') {

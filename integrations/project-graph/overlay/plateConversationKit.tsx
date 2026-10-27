@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, CornerDownRight } from 'lucide-react';
-import { ElementApi, NodeApi, PathApi, type TElement } from 'platejs';
+import { ElementApi, NodeApi, PathApi, RangeApi, type TElement } from 'platejs';
 import { createPlatePlugin, PlateElement, type PlateElementProps, type PlateEditor, useEditorRef, useEditorReadOnly } from 'platejs/react';
 import './plateConversation.css';
 
@@ -10,18 +10,40 @@ const ANSWER = 'codeyun-conversation-answer', DRAFT = 'codeyun-conversation-draf
 type ConversationElement = TElement & { conversationId: string; title: string; collapsed?: boolean };
 const ActiveRound = createContext('');
 const TurnAnswered = createContext(false);
+type AgentStatus = { conversationId: string; roundId: string; state: string; recoveryScheduled?: boolean };
+let agentStatuses: AgentStatus[] = [];
+const statusListeners = new Set<() => void>();
+export function publishConversationStatuses(value: AgentStatus[]) {
+  agentStatuses = value;
+  for (const listener of statusListeners) listener();
+}
 const mention = /(?<![\p{L}\p{N}_@/])@(cc|cx|claude|codex|opencode)(?![\p{L}\p{N}_])/iu;
 const paragraph = () => ({ type: 'p', children: [{ text: '' }] });
 function rounds(element: TElement) { return element.children.filter(child => child.type === TURN) as TElement[]; }
 function question(turn: TElement) { return turn.children.find(child => child.type === QUESTION) as TElement | undefined; }
-function pending(turn: TElement) { return mention.test(NodeApi.string(question(turn) ?? paragraph())); }
+function executableText(value: any): string {
+  if (!value || value.aiTaskId || value.code || ['a', 'link', 'code_block', 'code_line', 'code', 'pre'].includes(value.type)) return '';
+  if (typeof value.text === 'string') return value.text;
+  return (value.children ?? []).map(executableText).join('');
+}
+function pending(turn: TElement) { return mention.test(executableText(question(turn))); }
+function roundStatus(conversationId: string, turn: TElement) {
+  if (!pending(turn)) return '';
+  const tasks = agentStatuses.filter(task => task.conversationId === conversationId && task.roundId === turn.roundId);
+  const rank = ['blocked', 'conflict', 'running', 'applying', 'retry_wait', 'queued'];
+  const active = tasks.filter(task => rank.includes(task.state)).sort((a, b) => rank.indexOf(a.state) - rank.indexOf(b.state))[0];
+  if (active?.recoveryScheduled) return '等待恢复';
+  const labels: Record<string, string> = { blocked: '执行受阻', conflict: '等待正文确认', running: '处理中', applying: '正在回写', retry_wait: '等待恢复', queued: '待执行' };
+  return active ? labels[active.state] : pending(turn) ? '待回复' : '';
+}
 function remember(key: string, value: object) { try { sessionStorage.setItem(key, JSON.stringify(value)); } catch { /* View state is optional. */ } }
 function exitConversation(editor: PlateEditor, element: TElement) {
   const at = editor.api.findPath(element);
   if (!at) return;
   const next = PathApi.next(at);
   editor.tf.withNewBatch(() => {
-    if (!editor.api.hasPath(next)) editor.tf.insertNodes(paragraph(), { at: next });
+    const following = editor.api.node(next)?.[0];
+    if (!following || following.type !== 'p' || NodeApi.string(following) !== '') editor.tf.insertNodes(paragraph(), { at: next });
     editor.tf.select(editor.api.start(next)!);
   });
   editor.tf.focus();
@@ -42,6 +64,12 @@ function ConversationBlock(props: PlateElementProps<ConversationElement>) {
     return latest;
   });
   const [readingClosed, setReadingClosed] = useState<boolean | null>(null);
+  const [, refreshStatus] = useState(0);
+  useEffect(() => {
+    const refresh = () => refreshStatus(value => value + 1);
+    statusListeners.add(refresh);
+    return () => { statusListeners.delete(refresh); };
+  }, []);
   const closed = readOnly && readingClosed !== null ? readingClosed : !!props.element.collapsed;
   const active = items.some(turn => turn.roundId === selected) ? selected : latest;
   useEffect(() => { remember(key, { selected: active, latest, count: items.length }); }, [key, active, latest, items.length]);
@@ -78,7 +106,7 @@ function ConversationBlock(props: PlateElementProps<ConversationElement>) {
                 requestAnimationFrame(() => document.getElementById('tab-' + items[target].roundId)?.focus());
               }}>
               <span>{String(index + 1).padStart(2, '0')}　{index ? '追问' : '初问'}</span>
-              <small>{pending(turn) ? '待回复' : text.slice(0, 24) || '本轮对话'}</small>
+              <small>{roundStatus(props.element.conversationId, turn) || text.slice(0, 24) || '本轮对话'}</small>
             </button>;
           })}
         </nav>
@@ -104,7 +132,7 @@ function QuestionBlock(props: PlateElementProps) {
 }
 function AnswerBlock(props: PlateElementProps) {
   const names: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
-  return <PlateElement {...props} className="codeyun-conversation-answer">
+  return <PlateElement {...props} className="codeyun-conversation-answer" attributes={{ ...props.attributes, contentEditable: false }}>
     <div className="codeyun-conversation-label" contentEditable={false}>{names[String(props.element.application)] || 'AI'} · 已完成</div>{props.children}
   </PlateElement>;
 }
@@ -119,9 +147,17 @@ const components = [[CONVERSATION, ConversationBlock], [TURN, TurnBlock], [QUEST
 export const ConversationKit = components.map(([key, component]) => createPlatePlugin({
   key, node: { isElement: true, component },
   handlers: key === CONVERSATION ? { onKeyDown: ({ editor, event }) => {
-    if (!(event.ctrlKey || event.metaKey) || event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-    const entry = editor.api.above({ match: node => node.type === CONVERSATION });
-    if (entry) { event.preventDefault(); exitConversation(editor, entry[0] as TElement); return true; }
+    if (event.nativeEvent.isComposing) return;
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      const entry = editor.api.above({ match: node => node.type === CONVERSATION });
+      if (entry) { event.preventDefault(); exitConversation(editor, entry[0] as TElement); return true; }
+    }
+    if (!editor.selection || !RangeApi.isCollapsed(editor.selection)) return;
+    const container = editor.api.above({ match: node => [QUESTION, ANSWER, DRAFT].includes(String(node.type)) });
+    if (container && ((event.key === 'Backspace' && editor.api.isStart(editor.selection.anchor, container[1]))
+      || (event.key === 'Delete' && editor.api.isEnd(editor.selection.anchor, container[1])))) {
+      event.preventDefault(); return true;
+    }
   } } : undefined,
 }).overrideEditor(({ editor, tf: { normalizeNode } }) => ({
   transforms: { normalizeNode(entry) {

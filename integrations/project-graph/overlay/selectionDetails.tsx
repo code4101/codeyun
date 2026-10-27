@@ -85,6 +85,19 @@ export function updateNodeDetails(project: Project, id: string, value: Value) {
   project.historyManager.recordStep();
 }
 
+/** Apply a reference change the server already committed (create/link/detach)
+ * in place, instead of reopening the file. The next save carries the same
+ * change and the server's three-way merge folds it into the committed revision.
+ * The selection snapshot is republished so the host body tool follows. */
+export function setNodeReference(project: Project, id: string, value: Value) {
+  const entity = project.stageManager.getEntities().find(item => item.uuid === id);
+  if (!entity || !Array.isArray(value) || JSON.stringify(entity.details) === JSON.stringify(value)) return;
+  entity.details = value;
+  project.syncAssociationManager.syncFrom(entity, 'details');
+  project.projectState = ProjectState.Unsaved;
+  project.historyManager.recordStep();
+}
+
 /** Details are exclusively controlled by the host activity bar. */
 export class FollowingControllerUtils extends ControllerUtils {
   static id = 'controllerUtils';

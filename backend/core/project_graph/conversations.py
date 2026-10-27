@@ -168,7 +168,8 @@ def append_answer(
 def history_blocks(conversation: Block, before_round_id: str | None = None) -> list[Block]:
     """Return copied QUESTION/ANSWER elements of turns preceding ``before_round_id``.
 
-    If ``before_round_id`` is ``None`` or not present, all turns are history.
+    If ``before_round_id`` is ``None``, all turns are history. An unknown
+    explicit round raises ``ValueError`` rather than exposing later turns.
     """
     history: list[Block] = []
     if before_round_id is not None and not any(turn.get("roundId") == before_round_id for turn in turns(conversation)):

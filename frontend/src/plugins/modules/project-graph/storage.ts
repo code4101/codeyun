@@ -10,7 +10,10 @@ export interface GraphStorage {
   read(id: string): Promise<GraphDocument | undefined>
   write(id: string, title: string, bytes: Uint8Array, expectedRevision: number, baseBytes?: Uint8Array): Promise<GraphDocument>
   collaborationCredentials?(id: string): Promise<{ url: string; token: string }>
+  /** Cheap change probe (no content); enables live pull of remote saves. */
+  head?(id: string): Promise<GraphHead>
 }
+export interface GraphHead { revision: number; role: GraphRole; collaborative: boolean; updatedAt: number }
 const encode = (bytes: Uint8Array) => {
   let binary = ''
   for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
@@ -91,6 +94,10 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
       return { url: url.href, token: user.token! }
     },
     async read(id) { return document(await request(`/${id}`)) },
+    async head(id) {
+      const row = await request(`/${id}/head`)
+      return { revision: row.revision, role: row.role, collaborative: row.collaborative === true, updatedAt: row.updatedAt }
+    },
     async write(id, _title, bytes, expectedRevision, baseBytes) {
       const row = await request(`/${id}/content`, 'PUT', { content: encode(bytes), expectedRevision,
         baseContent: baseBytes ? encode(baseBytes) : undefined })

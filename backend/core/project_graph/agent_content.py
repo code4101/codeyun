@@ -6,7 +6,6 @@ reports. Stable paragraph IDs keep claims stable when other blocks move.
 from __future__ import annotations
 
 import base64
-import copy
 import hashlib
 import json
 import mimetypes
@@ -55,35 +54,12 @@ def source_value(block):
     if isinstance(block, list):
         return [source_value(x) for x in block]
     if isinstance(block, dict):
-        return {k: source_value(v) for k, v in block.items() if k not in {'id', 'collapsed'}}
+        return {k: source_value(v) for k, v in block.items() if k not in {'id', '_id', 'collapsed'}}
     if isinstance(block, str):
         return MENTION.sub(lambda m: m.group(1), block)
     return block
 
 
-def legacy_find_mentions(node: dict) -> list[dict]:
-    """Return claims for numbered, +/− and ordinary question groups.
-
-    A marker concludes the preceding group. No numbering is removed or
-    rewritten; a group can contain arbitrary rich text and images.
-    """
-    found, group = [], []
-    for block in node.get('details') or []:
-        if not isinstance(block, dict) or block.get('aiTaskId'):
-            continue
-        text = eligible_text(block)
-        matches = list(MENTION.finditer(text))
-        group.append(block)
-        for match in matches:
-            occurrence = sum(1 for name in NAME.finditer(text) if name.start() < match.start())
-            anchor = block.get('id') or digest(source_value(block))
-            found.append({'application': MENTION_APPLICATIONS[match.group(1).lower()], 'anchor': anchor,
-                          'occurrence': occurrence, 'marker': match.group(0),
-                          'sourceHash': digest(source_value(group)),
-                          'question': plain_text(group), 'blocks': copy.deepcopy(group)})
-        if matches:
-            group = []
-    return found
 
 
 def find_mentions(node: dict) -> list[dict]:
@@ -196,42 +172,6 @@ def reply_blocks(task_id: str, reply: dict) -> list[dict]:
     return blocks
 
 
-def legacy_apply_reply(node: dict, task: dict, blocks: list[dict]) -> dict:
-    """Idempotent surgical merge. Changed questions fail; unrelated edits survive."""
-    task_id = task['id']
-    if any(block.get('aiTaskId') == task_id for block in node.get('details', []) if isinstance(block, dict)):
-        return node
-    # Linked-document tasks are claimed by document identity (agent_sources.py).
-    subject = task.get('claimSubject') or task['nodeId']
-    matching = [m for m in find_mentions(node) if claim_key(subject, m) == task['claimKey']]
-    if len(matching) != 1 or matching[0]['sourceHash'] != task['sourceHash']:
-        raise ValueError('原提问或标记已改变；保留报告，等待人工合并')
-    mention = matching[0]
-    result = copy.deepcopy(node)
-    for index, block in enumerate(result['details']):
-        anchor = block.get('id') or digest(source_value(block))
-        if anchor != mention['anchor']:
-            continue
-        # Walk eligible leaves, including split formatting runs, deleting one @.
-        offset = next(m.start() for m in NAME.finditer(eligible_text(block))
-                      if sum(1 for n in NAME.finditer(eligible_text(block)) if n.start() < m.start()) == mention['occurrence'])
-        def consume(value):
-            nonlocal offset
-            if value.get('type') in SKIP or value.get('code'):
-                return
-            if isinstance(value.get('text'), str):
-                if 0 <= offset < len(value['text']):
-                    value['text'] = value['text'][:offset] + value['text'][offset + 1:]
-                    offset = -1
-                elif offset >= 0:
-                    offset -= len(value['text'])
-            else:
-                for child in value.get('children', []):
-                    consume(child)
-        consume(block)
-        result['details'][index + 1:index + 1] = copy.deepcopy(blocks)
-        return result
-    raise ValueError('找不到原标记')
 
 
 def apply_reply(node: dict, task: dict, blocks: list[dict]) -> dict:

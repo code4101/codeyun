@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { readPlateContent, writePlateContent } from './rich-text/plateDocument'
+import { subscribeDocumentAgentStatus, type DocumentAgentStatus } from './rich-text/documentAgentStatus'
 /** Editor-only bridge. The caller owns identity, permissions, drafts and persistence. */
 const props = defineProps<{ modelValue: string; readOnly?: boolean; contentKey?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; change: [value: string]; 'scoped-change': [key: string, value: string] }>()
@@ -10,6 +11,12 @@ const src = `/plugins/project-graph/plate.html?session=${session}`
 const organizations = new Map<string, { resolve: (result: { changed: boolean; organized: number; skipped: number }) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; contentKey: string; loadId: number }>()
 const flushes = new Map<string, { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
 let themeObserver: MutationObserver | undefined
+let stopAgentStatus: (() => void) | undefined
+let agentStatuses: DocumentAgentStatus[] = []
+function syncAgentStatus() {
+  if (ready) frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'gai-status', payload: agentStatuses }, location.origin)
+}
+onBeforeUnmount(() => stopAgentStatus?.())
 function syncTheme() {
   const style = getComputedStyle(frame.value ?? document.documentElement)
   const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback
@@ -68,7 +75,7 @@ function load(content = props.modelValue) {
 function onMessage(event: MessageEvent) {
   const message = event.data
   if (event.source !== frame.value?.contentWindow || event.origin !== location.origin || message?.channel !== channel || message.version !== 1 || message.session !== session) return
-  if (message.type === 'ready') { clearTimeout(timer); ready = true; syncTheme(); load() }
+  if (message.type === 'ready') { clearTimeout(timer); ready = true; syncTheme(); syncAgentStatus(); load() }
   else if (message.type === 'presented') presented.value = true
   else if (message.type === 'flushed') {
     const pending = flushes.get(message.id)
@@ -106,6 +113,7 @@ watch([() => props.contentKey, () => props.modelValue, () => props.readOnly], (v
   else if (value[2] !== old[2]) load(lastContent || props.modelValue)
 })
 onMounted(() => {
+  stopAgentStatus = subscribeDocumentAgentStatus(tasks => { agentStatuses = tasks; syncAgentStatus() })
   window.addEventListener('message', onMessage)
   // Capture phase: runs before bubbling page-hide handlers (useAutoSave), so
   // the final keystroke is part of the draft they persist.

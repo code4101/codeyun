@@ -28,6 +28,17 @@ def test_prepare_preserves_claim_and_question_and_untouched_neighbors():
     assert prepare_conversations(prepared, 'n') == prepared
 
 
+def test_date_heading_stays_outside_the_claimed_conversation():
+    heading = {'type': 'h2', 'id': 'date', 'children': [{'text': '日期章节'}]}
+    blocks = [heading, p('普通问题 @cc', 'q')]
+    before = find_mentions({'details': blocks})[0]
+    prepared = prepare_conversations(blocks, 'n')
+    assert prepared[0] == heading
+    assert prepared[1]['type'] == model.CONVERSATION
+    assert model.question_of(model.turns(prepared[1])[0])['children'] == blocks[1:]
+    assert find_mentions({'details': prepared})[0]['sourceHash'] == before['sourceHash']
+
+
 def test_multi_agent_reply_and_followup_are_separate_rounds_with_stable_claims():
     original = {'details': [p('1、问题 @cc 和 @cx', 'q')]}
     first, second = [task(m, c * 32) for m, c in zip(find_mentions(original), ['a', 'b'])]

@@ -38,7 +38,7 @@ import { EdgeCollisionBoxGetter } from '@/core/stage/stageObject/association/Edg
 import { store, tabsAtom, activeTabAtom } from '@/state';
 import { setSubWindowOpenMode } from '@/core/subWindowOpen';
 import { openBrowserSettings } from './browserSettings';
-import { FollowingControllerUtils, SelectionDetailsService, configureDetails, configureDetailsAccess, retainDetailsTarget, updateNodeDetails } from './selectionDetails';
+import { FollowingControllerUtils, SelectionDetailsService, configureDetails, configureDetailsAccess, retainDetailsTarget, setNodeReference, updateNodeDetails } from './selectionDetails';
 import { ObjectCollaboration } from './collaboration';
 import { BodyPreviewRenderer } from './bodyPreviewRenderer';
 import { subscribeBodyPreview } from './bodyPreviewSettings';
@@ -49,7 +49,8 @@ import { installGalleryCanvasDrag } from './galleryCanvasDrag';
 import { installGalleryCanvasDrop } from './galleryCanvasDrop';
 import { capture, captureStage, applyObjects } from './graphDocument';
 import { readSaveObjects } from './saveArchive';
-import { reconcileSaved } from './saveMerge';
+import { createHostRequests } from './hostRequests';
+import { createRemoteSync, mergeRemote } from './remoteSync';
 import { changeGallery, gallerySnapshot, type GalleryCommand } from '../../../frontend/src/plugins/modules/project-graph/gallery.ts';
 import '@/css/index.css';
 import './embed.css';
@@ -59,21 +60,15 @@ const channel = 'codeyun.project-graph';
 // reselect their unsupported native codec after the capability probe.
 if (!supportsNativeZipStreams()) configureZip({ useCompressionStream: false, useWebWorkers: false });
 const session = new URLSearchParams(location.search).get('session');
-const pending = new Map<string, { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 function send(type: string, payload: unknown = {}, id?: string) {
   parent.postMessage({ channel, version: 1, session, type, payload, id }, location.origin);
 }
 // Cover the host's whole bounded read budget (4 attempts x 30s + backoff, see
 // project-graph/storage.ts); other host requests are quick and keep 15s.
 const READY_TIMEOUT_MS = 135000;
-function request(type: string, payload: unknown = {}, timeoutMs = 15000): Promise<any> {
-  const id = crypto.randomUUID();
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error('宿主响应超时，请重试或导出备份')); }, timeoutMs);
-    pending.set(id, { resolve, reject, timer });
-    send(type, payload, id);
-  });
-}
+const hostRequests = createHostRequests((type, payload, id) => send(type, payload, id));
+const request = hostRequests.request;
+window.addEventListener('pagehide', () => hostRequests.dispose(), { once: true });
 let project: Project;
 // Refresh even an idle frame when another graph or its configuration changes.
 subscribeBodyPreview(() => { project?.renderer.tick(); });
@@ -215,8 +210,14 @@ let lastSaved = '';
 let saving: Promise<void> | null = null;
 let failure = false;
 let reconciliationError: Error | undefined;
+let remoteSync: ReturnType<typeof createRemoteSync> | undefined;
 function fingerprint() {
   return JSON.stringify(captureNodes(project)) + JSON.stringify([galleryGeneration(project), project.tags, project.references, project.readme, [...project.attachments].map(([id, blob]) => [id, blob.size])]);
+}
+/** Native node/body editors hold uncommitted text in the DOM until they commit. */
+function textEditing() {
+  const active = document.activeElement as HTMLElement | null;
+  return !!active && (active.isContentEditable || ['INPUT', 'TEXTAREA'].includes(active.tagName));
 }
 function report(error: unknown) { const message = String(error); toast.error(message); send('error', { message }); }
 
@@ -225,13 +226,18 @@ class HostFiles {
   async exists() { return initialBytes !== null; }
   async read() { if (!initialBytes) throw new Error('文档不存在'); return initialBytes; }
   async write(_uri: URI, bytes: Uint8Array) {
-    const result = await request('write', { bytes });
+    // The host storage deliberately has no write timeout: the server may still
+    // commit, so a local deadline would turn an unknown/late success into a
+    // failure and let a retry overlap it. Wait for the host's answer.
+    const result = await request('write', { bytes }, null);
     if (result?.mergedBytes) {
       try {
         const [submitted, saved] = await Promise.all([readSaveObjects(bytes), readSaveObjects(new Uint8Array(result.mergedBytes))]);
         await adoptArchiveExtras(project, new Uint8Array(result.mergedBytes));
         const current = await capture(project);
-        const next = reconcileSaved(submitted, current, saved);
+        // Graph-aware: a node added while this save was in flight and a remote
+        // node merged by the server are both appended to @order; keep both.
+        const next = mergeRemote(submitted, current, saved);
         applyObjects(project, current, next);
         // Whole-snapshot undo must not erase imported changes from another tab.
         project.historyManager.clearHistory();
@@ -254,6 +260,8 @@ async function save() {
   if (reconciliationError) throw reconciliationError;
   if (saving) return saving;
   saving = (async () => {
+    // A save never overlaps a remote pull: both use the host's revision/base.
+    await remoteSync?.running;
     const before = fingerprint();
     if (before === lastSaved) return;
     send('status', { state: 'saving' });
@@ -273,8 +281,7 @@ window.addEventListener('message', async event => {
   const message = event.data;
   if (event.source !== parent || event.origin !== location.origin || message?.channel !== channel || message.version !== 1 || message.session !== session) return;
   if (message.type === 'response') {
-    const item = pending.get(message.id);
-    if (item) { clearTimeout(item.timer); pending.delete(message.id); message.error ? item.reject(new Error(message.error)) : item.resolve(message.payload); }
+    hostRequests.settle(message.id, message.payload, message.error);
     return;
   }
   try {
@@ -313,6 +320,7 @@ window.addEventListener('message', async event => {
       const edit = () => updateNodeDetails(project, message.payload.id, message.payload.value);
       if (collaboration) await collaboration.editDetails(message.payload.id, edit); else edit();
     }
+    if (message.type === 'details-reference' && project && !readOnly && !collaboration) setNodeReference(project, message.payload.id, message.payload.value);
     if (message.type === 'export' && project) send('exported', { bytes: await project.getFileContent({ includeThumbnail: false }) });
   } catch (error) { if (message.type !== 'save') report(error); }
 });
@@ -503,6 +511,37 @@ async function boot() {
   // A browser integration boundary: observe the public document fingerprint, including details.
   // This also catches upstream undo/redo and edits which don't emit a distinct dirty event.
   setInterval(() => { if (!collaboration && !readOnly && !failure && fingerprint() !== lastSaved) void save().catch(() => {}); }, 1000);
+  // Ordinary mode: pull other devices' saves while visible (hosts without `sync` keep save-time merge only).
+  if (!collaboration && result.sync === true) {
+    remoteSync = createRemoteSync({
+      request: (type, payload) => request(type, payload, READY_TIMEOUT_MS),
+      read: readSaveObjects,
+      local: () => capture(project),
+      version: fingerprint,
+      dirty: () => !readOnly && fingerprint() !== lastSaved,
+      busy: textEditing,
+      apply: (current, next, clean) => {
+        applyObjects(project, current, next);
+        // Tradeoff: whole-snapshot undo would otherwise revert the remote edit,
+        // so local undo history ends at an applied remote change.
+        if (JSON.stringify(current) !== JSON.stringify(next)) project.historyManager.clearHistory();
+        if (clean || readOnly) { lastSaved = fingerprint(); project.projectState = ProjectState.Saved; send('status', { state: 'saved' }); }
+        publishGallery(true);
+      },
+      afterApply: bytes => adoptArchiveExtras(project, bytes),
+      report,
+      reopen: message => { toast.error(message); send('error', { message }); },
+    });
+    const pull = () => { if (document.visibilityState === 'visible' && !saving && !galleryBusy && !reconciliationError && !textEditing()) void remoteSync!.pull(); };
+    const pullTick = setInterval(pull, 4000);
+    window.addEventListener('focus', pull);
+    window.addEventListener('online', pull);
+    document.addEventListener('visibilitychange', pull);
+    window.addEventListener('pagehide', () => {
+      remoteSync?.stop(); clearInterval(pullTick);
+      window.removeEventListener('focus', pull); window.removeEventListener('online', pull); document.removeEventListener('visibilitychange', pull);
+    }, { once: true });
+  }
   window.addEventListener('beforeunload', event => { if (collaboration ? collaboration.hasUnsaved : !readOnly && (fingerprint() !== lastSaved || saving)) { event.preventDefault(); event.returnValue = ''; } });
   window.addEventListener('keydown', event => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); event.stopImmediatePropagation(); void save().catch(() => {}); }
