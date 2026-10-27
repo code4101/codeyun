@@ -13,10 +13,31 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
+from sqlalchemy.exc import OperationalError
 
 from backend.core.services.launcher import background_popen_kwargs
 from backend.core.temp_paths import codeyun_temp_root
 from backend.maintenance.storage_paths import relocate_storage_references, rewrite_storage_paths
+
+
+class _MigrationContext:
+    """A temporarily locked status database must not terminate a file copy.
+
+    Cancellation and non-lock errors still propagate. The next heartbeat retries
+    the normal public status write; a local fallback preserves current progress.
+    """
+    def __init__(self, context):
+        self.context = context
+        self.run_id = context.run_id
+
+    def heartbeat(self, **progress):
+        try:
+            self.context.heartbeat(**progress)
+        except OperationalError as exc:
+            if 'database is locked' not in str(exc).lower():
+                raise
+            path = codeyun_temp_root('data-relocation', self.run_id) / 'heartbeat-fallback.json'
+            path.write_text(json.dumps({'at': time.time(), **progress}, ensure_ascii=False), encoding='utf-8')
 
 
 def validate_storage_group(group: dict) -> tuple[list[Path], Path]:
@@ -101,6 +122,7 @@ def run_storage_migration(context, payload: dict) -> dict:
     survives chat/backend restarts. Copy is restartable by submitting the same
     payload again; identity rebinding is idempotent.
     """
+    context = _MigrationContext(context)
     from backend.db import engine
     reports = []
     evidence = codeyun_temp_root('data-relocation', context.run_id)

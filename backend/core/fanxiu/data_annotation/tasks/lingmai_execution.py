@@ -101,7 +101,9 @@ def settled_lingmai_defeat_retry_at(receipt, status, *, task_id, now):
     """A settled loss cooldown belongs to one task, role and live process.
 
     It never suppresses a pending battle, a current seat or a later session.
-    The original retry deadline is reused; immediate re-entry cannot extend it.
+    A loss is a known terminal, not an unconfirmed seat. Recheck no sooner
+    than 30 minutes after its settlement, including older receipts that used
+    the seat-confirmation 60-second deadline. Re-entry cannot slide that time.
     """
     if not isinstance(receipt, Mapping) or receipt.get("outcome") != "settled_loss":
         return None
@@ -125,9 +127,10 @@ def settled_lingmai_defeat_retry_at(receipt, status, *, task_id, now):
         retry_at = datetime.fromisoformat(receipt["next_time"])
     except (ValueError, TypeError, KeyError):
         return None
+    retry_at = max(retry_at, observed + timedelta(minutes=30))
     if not (observed <= now < retry_at and observed.date() == now.date()):
         return None
-    return receipt["next_time"]
+    return retry_at.strftime("%Y-%m-%d %H:%M:%S")
 
 
 class LingmaiTaskMixin:
@@ -2849,6 +2852,12 @@ class LingmaiTaskMixin:
             if not final.get("complete") or replay.get("pending") is not False:
                 raise RuntimeError(f"{task_label}：败局尾部尚未结算，保留现场")
             if result == "skipped" and payload.get("__lingmai_terminal_next_time"):
+                # A confirmed loss cannot become a win by waiting for the
+                # seat projection. Do not reuse its short confirmation retry
+                # to challenge the same unchanged opponent every few minutes.
+                self._schedule_daily_lingmai_next_check(
+                    payload, message="本次败局已结算，30 分钟后复查座位机会", seconds=1800,
+                )
                 from ..kernel_scheduler_control import record_world_discovery
                 task_id = str(payload.get("__scheduler_task_id") or "daily-lingmai-seat")
                 evidence = loss_status.get("evidence") or {}

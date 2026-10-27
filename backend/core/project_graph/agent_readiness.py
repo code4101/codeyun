@@ -10,8 +10,10 @@ SETTLE_SECONDS = 60
 
 
 def source_fingerprint(source: dict) -> str:
-    return digest([source.get('revision'), source_value([block for block in source['details']
-                                if not isinstance(block, dict) or not block.get('aiTaskId')])])
+    from .conversation_content import canonical_source
+    # A body revision can change because of GAI itself. Only user input counts
+    # as typing; wrapping the same paragraphs must not postpone a claimed turn.
+    return digest(source_value(canonical_source(source['details'])))
 
 
 def observe(previous: dict, source: dict, now: float, *, editing=False) -> dict:

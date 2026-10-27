@@ -29,6 +29,12 @@ def plain_text(value) -> str:
         return ''
     if isinstance(value.get('text'), str):
         return value['text']
+    kind = value.get('type')
+    if kind in {'codeyun-conversation-question', 'codeyun-conversation-answer'}:
+        label = '历史提问' if kind.endswith('question') else '历史回复 · ' + str(value.get('application', 'AI'))
+        return label + '：\n' + plain_text(value.get('children', []))
+    if kind == 'codeyun-collapse' and value.get('title'):
+        return value['title'] + '\n' + plain_text(value.get('children', []))
     return ''.join(plain_text(x) for x in value.get('children', []))
 
 
@@ -55,7 +61,7 @@ def source_value(block):
     return block
 
 
-def find_mentions(node: dict) -> list[dict]:
+def legacy_find_mentions(node: dict) -> list[dict]:
     """Return claims for numbered, +/− and ordinary question groups.
 
     A marker concludes the preceding group. No numbering is removed or
@@ -78,6 +84,11 @@ def find_mentions(node: dict) -> list[dict]:
         if matches:
             group = []
     return found
+
+
+def find_mentions(node: dict) -> list[dict]:
+    from .conversation_content import find_mentions as find
+    return find(node)
 
 
 def claim_key(node_id: str, mention: dict) -> str:
@@ -185,7 +196,7 @@ def reply_blocks(task_id: str, reply: dict) -> list[dict]:
     return blocks
 
 
-def apply_reply(node: dict, task: dict, blocks: list[dict]) -> dict:
+def legacy_apply_reply(node: dict, task: dict, blocks: list[dict]) -> dict:
     """Idempotent surgical merge. Changed questions fail; unrelated edits survive."""
     task_id = task['id']
     if any(block.get('aiTaskId') == task_id for block in node.get('details', []) if isinstance(block, dict)):
@@ -221,3 +232,8 @@ def apply_reply(node: dict, task: dict, blocks: list[dict]) -> dict:
         result['details'][index + 1:index + 1] = copy.deepcopy(blocks)
         return result
     raise ValueError('找不到原标记')
+
+
+def apply_reply(node: dict, task: dict, blocks: list[dict]) -> dict:
+    from .conversation_content import apply_reply as apply
+    return apply(node, task, blocks)

@@ -64,3 +64,27 @@ def test_source_reclamation_retains_working_junction(tmp_path):
     assert source.resolve() == target.resolve()
     assert (source / 'content.txt').read_text() == 'verified'
     assert not list(source.parent.glob('*.migrated-*'))
+
+
+def test_migration_status_lock_does_not_abort_copy(tmp_path, monkeypatch):
+    import json
+    from sqlalchemy.exc import OperationalError
+    from backend.maintenance import storage_migration as module
+
+    class Context:
+        run_id = 'lock-test'
+        locked = True
+
+        def heartbeat(self, **progress):
+            if self.locked:
+                raise OperationalError('UPDATE status', {}, Exception('database is locked'))
+            self.progress = progress
+
+    monkeypatch.setattr(module, 'codeyun_temp_root', lambda *args: tmp_path)
+    original = Context()
+    context = module._MigrationContext(original)
+    context.heartbeat(stage='copy')
+    assert json.loads((tmp_path / 'heartbeat-fallback.json').read_text())['stage'] == 'copy'
+    original.locked = False
+    context.heartbeat(stage='verify')
+    assert original.progress == {'stage': 'verify'}

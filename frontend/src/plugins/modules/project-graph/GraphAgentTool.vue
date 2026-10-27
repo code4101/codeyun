@@ -1,9 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { agentTime as time, useGraphAgentState, type AgentRequest } from './graphAgentState'
-const props = defineProps<{ documentId: string; request: AgentRequest }>()
+const props = defineProps<{ documentId: string; request: AgentRequest; canOrganize?: boolean; organizing?: boolean; organize?: () => Promise<{ changed: boolean; organized: number; skipped: number }> }>()
 const emit = defineEmits<{ reload: [] }>()
 const view = ref<'tasks' | 'settings'>('tasks')
+const organizationMessage = ref('')
+async function organizeDocument() {
+  if (!props.canOrganize || props.organizing || !props.organize) return
+  organizationMessage.value = ''
+  try {
+    const result = await props.organize()
+    organizationMessage.value = `${result.changed ? `已整理 ${result.organized} 条` : '文档已整齐，无需修改'}${result.skipped ? `；保留 ${result.skipped} 条待执行 AI 任务` : ''}`
+  } catch (reason) { organizationMessage.value = reason instanceof Error ? reason.message : String(reason) }
+}
 const enabled = ref(false), interval = ref(1)
 const { state, error, busy, action } = useGraphAgentState(props, result => { enabled.value = result.enabled; interval.value = result.intervalMinutes })
 const activeCount = computed(() => (state.value?.tasks ?? []).filter((task: any) => !['completed', 'superseded'].includes(task.state)).length)
@@ -20,6 +29,9 @@ defineExpose({ busy, enabled: computed(() => !!state.value?.enabled), scan: () =
 </script>
 <template>
   <div class="agent-tool">
+    <div class="organization-action"><button type="button" :disabled="!canOrganize || organizing" @click="organizeDocument">{{ organizing ? '正在整理…' : '整理当前文档' }}</button><span>按编号收拢详情，可撤销</span></div>
+    <p v-if="organizationMessage" role="status">{{ organizationMessage }}</p>
+    <p v-else-if="!canOrganize" class="muted">选中文档并切换到编辑模式后可整理。</p>
     <div class="agent-status"><span :class="{ on: state?.enabled }">{{ state?.enabled ? `运行中 · 每 ${state.intervalMinutes} 分钟` : '未开启' }}</span><span>下次 {{ time(state?.nextScanAt) }}</span></div>
     <div class="agent-tabs" role="tablist"><button role="tab" :aria-selected="view === 'tasks'" @click="view = 'tasks'">任务{{ activeCount ? ` ${activeCount}` : '' }}</button><button role="tab" :aria-selected="view === 'settings'" @click="view = 'settings'">配置</button></div>
     <p v-if="error || state?.lastError" role="alert">{{ error || state.lastError }}</p>
@@ -53,6 +65,7 @@ defineExpose({ busy, enabled: computed(() => !!state.value?.enabled), scan: () =
 </template>
 <style scoped>
 .agent-tool{display:flex;flex-direction:column;min-height:0;height:100%;font-size:12px;color:var(--reader-text)}
+.organization-action{display:flex;align-items:center;gap:8px;padding:8px 10px}.organization-action button{font:inherit;background:var(--reader-panel);color:inherit;border:1px solid var(--reader-border);border-radius:4px;padding:3px 8px;cursor:pointer}.organization-action button:disabled{opacity:.5;cursor:default}.organization-action span{color:var(--reader-muted)}
 .agent-status{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;color:var(--reader-muted)}.agent-status .on{color:#7fbf8a}
 .agent-tabs{display:flex;border-bottom:1px solid var(--reader-border);padding:0 6px}.agent-tabs button{flex:none;background:none;border:0;border-bottom:2px solid transparent;color:var(--reader-muted);padding:5px 10px;cursor:pointer;font:inherit}.agent-tabs button[aria-selected=true]{color:var(--reader-text);border-bottom-color:currentColor}
 .agent-body{flex:1;min-height:0;overflow:auto;padding:4px 10px 10px}

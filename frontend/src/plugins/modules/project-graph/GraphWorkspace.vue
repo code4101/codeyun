@@ -516,7 +516,7 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
         <button v-if="agentTool" class="gallery-header-action" title="立即检测 @ 任务" aria-label="立即检测" :disabled="agentTool.busy || !agentTool.enabled" @click="agentTool.scan()"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
       </template>
       <template #agent>
-        <GraphAgentTool v-if="current?.role === 'manager'" :key="documentId" ref="agentTool" :document-id="documentId" :request="library.agentRequest" @reload="reloadAgentReply" />
+        <GraphAgentTool v-if="current?.role === 'manager'" :key="documentId" ref="agentTool" :document-id="documentId" :request="library.agentRequest" :can-organize="detailsTool?.canOrganize" :organizing="detailsTool?.organizing" :organize="detailsTool?.organize" @reload="reloadAgentReply" />
         <p v-else class="agent-unavailable">{{ current ? '仅图管理员可配置 GAI。' : '打开一张图后使用 GAI。' }}</p>
       </template>
       <template #details>

@@ -58,7 +58,7 @@ watch(() => props.documentRef, (next, previous) => {
 // The read/edit switch is presentation only; leaving edit mode first saves.
 watch(() => props.reading, (reading, wasReading) => { if (reading && !wasReading) void flush() })
 onBeforeUnmount(() => session.disconnect())
-defineExpose({ flush, note, state, canEdit, canManage, reload: () => load(props.documentRef) })
+defineExpose({ flush, organize: () => editor.value?.organize(), note, state, canEdit, canManage, reload: () => load(props.documentRef) })
 </script>
 <template>
   <div class="note-document-editor">

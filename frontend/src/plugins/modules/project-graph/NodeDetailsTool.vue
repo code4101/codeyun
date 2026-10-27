@@ -29,6 +29,8 @@ const editor = ref<InstanceType<typeof PlateEditor>>()
 // Reading is a presentation choice, separate from permission to edit.
 // Each newly selected object starts in reading mode; queued edits retain their ID.
 const editing = ref(false), switching = ref(false), switchError = ref('')
+const organizing = ref(false)
+const canOrganize = computed(() => canEdit.value && editing.value && (body.value.kind === 'inline' || (body.value.kind === 'linked' && linkedNote.value?.format_type === 'plate')))
 const canEditGraph = computed(() => !!props.node && !props.readOnly && !props.node.readOnly)
 const canEdit = computed(() => {
   if (body.value.kind === 'linked') return !!linked.value?.canEdit
@@ -61,6 +63,15 @@ async function toggleMode() {
   finally { switching.value = false }
 }
 async function flush() { await linked.value?.flush(); await editor.value?.flush() }
+async function organize() {
+  if (!canOrganize.value || organizing.value) throw new Error('请先选中文档并切换到编辑模式')
+  organizing.value = true
+  try {
+    const result = await (documentId.value ? linked.value?.organize() : editor.value?.organize())
+    if (!result) throw new Error('正文编辑器尚未就绪')
+    return result
+  } finally { organizing.value = false }
+}
 /** The normal first edit of a blank node: create its document, then edit it. */
 function createDocument() { if (props.node) { editAfterCreate = props.node.id; request('create') } }
 function request(action: NodeDocumentAction, id?: string) { if (props.node) emit('document', props.node.id, action, id) }
@@ -96,7 +107,7 @@ function timeTitle(value?: number | null) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '补齐中'
 }
 // The header owns the mode switch and timestamps; see GraphWorkspace #details-actions.
-defineExpose({ flush, toggleMode, canEdit, editing, switching, times, timeLabel, timeTitle })
+defineExpose({ flush, organize, canOrganize, organizing, toggleMode, canEdit, editing, switching, times, timeLabel, timeTitle })
 </script>
 <template>
   <div class="node-details">

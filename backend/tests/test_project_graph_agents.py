@@ -11,6 +11,7 @@ from backend.core.project_graph import agent_tasks as tasks
 from backend.core.project_graph.agent_content import (
     find_mentions, claim_key, apply_reply, reply_blocks, connected_context, parse_reply,
 )
+from backend.core.project_graph import conversations as model
 from backend.core.project_graph.codec import import_prg
 ORIGINAL_LAUNCH = tasks.launch_task
 
@@ -22,6 +23,24 @@ def paragraph(text, identity=''):
 def node(details):
     return {'_': 'TextNode', 'uuid': 'fixture', 'text': 'Question', 'details': details,
             'createdAt': 1000, 'updatedAt': 1000}
+
+
+def conversations_of(value):
+    return [b for b in value['details'] if b.get('type') == model.CONVERSATION]
+
+
+def only_turn(value):
+    [conversation] = conversations_of(value)
+    [turn] = model.turns(conversation)
+    return turn
+
+
+def answers_of(turn):
+    return [child for child in turn['children'] if child['type'] == model.ANSWER]
+
+
+def texts(blocks):
+    return [b['children'][0]['text'] for b in blocks]
 
 
 def archive(value):
@@ -49,11 +68,16 @@ def test_question_forms_and_only_consumed_at_is_removed(prefix, marker, applicat
     blocks = reply_blocks(task['id'], {'summary': 'answer', 'details': 'details'})
     result = apply_reply(value, task, blocks)
     assert value['details'][1]['children'][0]['text'] == marker + ' 请回答'
-    assert result['details'][0] == value['details'][0]
-    assert result['details'][1]['children'][0]['text'] == marker[1:] + ' 请回答'
-    assert result['details'][2]['children'][0]['text'] == '+、answer'
-    assert result['details'][3]['type'] == 'codeyun-collapse'
-    assert result['details'][3]['collapsed'] is True
+    [conversation] = result['details']
+    turn = only_turn(result)
+    question = model.question_of(turn)
+    assert question['children'][0] == value['details'][0]
+    assert [b['id'] for b in question['children']] == ['q', 'mark']
+    assert question['children'][1]['children'][0]['text'] == marker[1:] + ' 请回答'
+    [answer] = answers_of(turn)
+    assert (answer['aiTaskId'], answer['application']) == (task['id'], application)
+    assert texts(answer['children']) == ['answer', 'details']
+    assert conversation['children'][-1]['type'] == model.DRAFT
     assert apply_reply(result, task, blocks) == result
     assert find_mentions(result) == []
 
@@ -68,7 +92,11 @@ def test_mentions_across_format_runs_ignore_code_links_email_and_previous_report
     found = find_mentions(value)
     assert [m['application'] for m in found] == ['claude']
     result = apply_reply(value, task_for(value), reply_blocks('a' * 32, {'summary': 'ok'}))
-    assert result['details'][0]['children'][0]['text'] == 'cl'
+    turn = only_turn(result)
+    question = model.question_of(turn)['children']
+    assert question[0]['children'] == [{'text': 'cl', 'bold': True}, {'text': 'aude answer'}]
+    assert result['details'][1:] == value['details'][1:]
+    assert texts(answers_of(turn)[0]['children']) == ['ok']
 
 
 def test_conflicting_question_is_not_overwritten_unrelated_edits_survive():
@@ -155,6 +183,9 @@ def test_finished_report_merges_once_and_preserves_other_edits(agent_library):
     client.put(f'/files/{doc}/ai-agent', json={'enabled': True})
     task_id = client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created'][0]
     body = client.get(f'/files/{doc}').json()
+    # The scan persisted the prepared conversation; the user edits that body, not the stale raw value.
+    value = import_prg(base64.b64decode(body['content']))['fixture']
+    assert texts(model.question_of(only_turn(value))['children']) == ['1、say hello', '@claude answer']
     value['details'].append(paragraph('new user text', 'later'))
     assert client.put(f'/files/{doc}/content', json={'content': archive(value), 'expectedRevision': body['revision']}).status_code == 200
     blocks = reply_blocks(task_id, {'summary': 'hello', 'details': 'folded report'})
@@ -164,9 +195,12 @@ def test_finished_report_merges_once_and_preserves_other_edits(agent_library):
     for _ in range(2):
         assert client.post(f'/files/{doc}/ai-agent/tasks/{task_id}/finish', json={'blocks': blocks}).status_code == 200
     result = import_prg(base64.b64decode(client.get(f'/files/{doc}').json()['content']))['fixture']
-    assert result['details'][1]['children'][0]['text'] == 'claude answer'
+    turn = only_turn(result)
+    assert texts(model.question_of(turn)['children']) == ['1、say hello', 'claude answer']
     assert result['details'][-1]['children'][0]['text'] == 'new user text'
-    assert sum(b.get('aiTaskId') == task_id and b['type'] == 'p' for b in result['details']) == 1
+    [answer] = answers_of(turn)
+    assert answer['aiTaskId'] == task_id and texts(answer['children']) == ['hello', 'folded report']
+    assert len(client.get(f'/files/{doc}/ai-agent').json()['tasks']) == 1
     assert client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created'] == []
 
 
@@ -204,7 +238,10 @@ def test_two_mentions_in_one_paragraph_keep_stable_claims_after_first_reply(firs
     second['id'] = 'b' * 32
     result = apply_reply(result, second, reply_blocks(second['id'], {'summary': 'second'}))
     assert not find_mentions(result)
-    assert result['details'][0]['children'][0]['text'] == f'1、hello {first_name} answer; {second_name} answer'
+    turn = only_turn(result)
+    assert texts(model.question_of(turn)['children']) == [f'1、hello {first_name} answer; {second_name} answer']
+    assert [(a['aiTaskId'], texts(a['children'])) for a in answers_of(turn)] == [
+        (first['id'], ['first']), (second['id'], ['second'])]
 
 
 def test_worker_persists_early_session_and_retries_same_session_before_fresh_handoff(agent_library, monkeypatch):

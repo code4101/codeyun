@@ -68,3 +68,9 @@ def test_settled_loss_cooldown_is_bound_and_does_not_slide():
     assert check(s={**facts,"battle_replay":{"available":True,"pending":True}}) is None
     assert check(s={**facts,"complete":False}) is None
     assert check(r={**receipt,"next_time":"invalid"}) is None
+    # Existing live receipts from the old seat-confirmation branch expire
+    # after 60s. A settled loss still needs the fixed 30-minute recheck window.
+    short_receipt = {**receipt, "next_time": "2026-10-25 17:56:00"}
+    assert check(r=short_receipt) == "2026-10-25 18:25:00"
+    assert check(r=short_receipt, at=datetime(2026,10,25,18,24)) == "2026-10-25 18:25:00"
+    assert check(r=short_receipt, at=datetime(2026,10,25,18,25)) is None

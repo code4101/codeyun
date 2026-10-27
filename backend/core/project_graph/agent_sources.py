@@ -14,6 +14,8 @@ Authority is re-verified at scan, at context read (worker launch) and at finish.
 from __future__ import annotations
 
 from typing import Callable
+import base64
+import time
 
 from fastapi import HTTPException
 from sqlmodel import Session
@@ -23,6 +25,61 @@ from backend.core.project_graph.document_refs import document_ref
 from backend.models import User
 
 ATTEMPTS = 4
+
+
+async def transform_source(doc_id: int, node_id: str, session: Session, owner: User,
+                           transform: Callable[[list], list], mutation_id: str,
+                           expected_document_id: str | None) -> bool:
+    """CAS-transform one authorized body through its actual graph/note provider.
+
+    Preparation and reply use the same operation. Retries re-read and re-merge;
+    a changed reference never redirects a task into a different document.
+    """
+    from backend.api.project_graph_files import read_entry, write_content, WriteContent
+    from backend.core.project_graph.codec import import_prg, export_prg
+    from backend.core.collaboration.objects import ObjectHead, Peer, rooms
+    from backend.core.project_graph.collaboration import GraphRoom
+    for attempt in range(ATTEMPTS):
+        entry = await read_entry(doc_id, session, owner)
+        objects = import_prg(base64.b64decode(entry['content']))
+        before = objects.get(node_id)
+        if before is None:
+            raise HTTPException(409, '原节点已删除')
+        source = resolve_source(session, owner, node_id, before)
+        if not source['executable']:
+            raise HTTPException(403, source['reason'])
+        if source['documentId'] != expected_document_id:
+            raise HTTPException(403, '节点引用的正文已改变')
+        if source['documentId']:
+            return write_document_reply(session, owner, source['documentId'], transform, mutation_id)
+        details = transform(source['details'])
+        if details == source['details']:
+            return False
+        after = {**before, 'details': details, 'updatedAt': max(int(time.time() * 1000), before.get('updatedAt', 0))}
+        try:
+            if session.get(ObjectHead, doc_id):
+                room = rooms.setdefault(doc_id, GraphRoom(doc_id))
+                async with room.guard:
+                    peer = Peer(socket=None, user_id=owner.id, name='GAI', role='manager')
+                    tokens = room.acquire(peer, [node_id])
+                    try:
+                        message = room.commit(session, peer, {'mutationId': mutation_id,
+                            'changes': [{'id': node_id, 'before': before, 'after': after}], 'tokens': tokens})
+                        room.broadcast(message)
+                    finally:
+                        room.release(peer)
+            else:
+                objects[node_id] = after
+                data = export_prg(base64.b64decode(entry['content']), objects)
+                write_content(doc_id, WriteContent(content=base64.b64encode(data).decode(),
+                    expectedRevision=entry['revision']), session, owner)
+            return True
+        except HTTPException as exc:
+            session.rollback()
+            session.expire_all()
+            if exc.status_code != 409 or attempt == ATTEMPTS - 1:
+                raise
+    return False
 
 
 def claim_subject(node_id: str, document_id: str | None) -> str:

@@ -8,6 +8,7 @@ import { FixedToolbar } from '@/components/ui/fixed-toolbar';
 import { FixedToolbarButtons } from '@/components/ui/fixed-toolbar-buttons';
 import { ToolbarButton } from '@/components/ui/toolbar';
 import { CollapseButton } from './plateCollapseKit';
+import { OrganizeButton } from './plateOrganization';
 
 // Keep images in the Plate value as data URLs. PG persists that value in PRG;
 // the shared notes editor persists it through its own document API.
@@ -50,7 +51,7 @@ export const BodyImageKit = [ImagePlugin.withComponent(BodyImage)];
 function BodyToolbar() {
   const readOnly = useEditorReadOnly();
   if (readOnly) return null;
-  return <FixedToolbar><ImageButton /><CollapseButton /><FixedToolbarButtons /></FixedToolbar>;
+  return <FixedToolbar><ImageButton /><CollapseButton /><OrganizeButton /><FixedToolbarButtons /></FixedToolbar>;
 }
 export const BodyToolbarKit = [createPlatePlugin({
   key: 'fixed-toolbar',

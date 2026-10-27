@@ -7,6 +7,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: string]; change: [value:
 const frame = ref<HTMLIFrameElement>(), error = ref(''), presented = ref(false)
 const session = crypto.randomUUID(), channel = 'codeyun.plate'
 const src = `/plugins/project-graph/plate.html?session=${session}`
+const organizations = new Map<string, { resolve: (result: { changed: boolean; organized: number; skipped: number }) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; contentKey: string; loadId: number }>()
 const flushes = new Map<string, { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
 let themeObserver: MutationObserver | undefined
 function syncTheme() {
@@ -41,7 +42,17 @@ async function flush() {
     frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'flush', id }, location.origin)
   })
 }
-defineExpose({ flush })
+/** Apply inside the live Plate editor so normal history, drafts and saves own it. */
+async function organize() {
+  if (!ready || props.readOnly) throw new Error('请先打开可编辑的 Plate 正文')
+  const id = crypto.randomUUID()
+  return new Promise<{ changed: boolean; organized: number; skipped: number }>((resolve, reject) => {
+    const timer = setTimeout(() => { organizations.delete(id); reject(new Error('文档整理确认超时')) }, 10000)
+    organizations.set(id, { resolve, reject, timer, contentKey: props.contentKey ?? '', loadId })
+    frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'organize', id, payload: { contentKey: props.contentKey ?? '', loadId } }, location.origin)
+  })
+}
+defineExpose({ flush, organize })
 let ready = false, lastContent = '', loadId = 0, timer: ReturnType<typeof setTimeout>
 const latestLoads = new Map<string, number>()
 function load(content = props.modelValue) {
@@ -62,6 +73,14 @@ function onMessage(event: MessageEvent) {
   else if (message.type === 'flushed') {
     const pending = flushes.get(message.id)
     if (pending) { clearTimeout(pending.timer); flushes.delete(message.id); pending.resolve() }
+  }
+  else if (message.type === 'organized') {
+    const pending = organizations.get(message.id)
+    if (!pending) return
+    clearTimeout(pending.timer); organizations.delete(message.id)
+    if (pending.contentKey !== (props.contentKey ?? '') || pending.loadId !== loadId) pending.reject(new Error('正文已切换，请重新整理'))
+    else if (message.payload?.error) pending.reject(new Error(message.payload.error))
+    else { pullSnapshot(); pending.resolve(message.payload) }
   }
   else if (message.type === 'error') error.value = String(message.payload?.message)
   else if (message.type === 'change') acceptChange(message.payload)
@@ -97,7 +116,7 @@ onMounted(() => {
   for (let element: HTMLElement | null = frame.value ?? null; element; element = element.parentElement) themeObserver.observe(element, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] })
   timer = setTimeout(() => { error.value = 'Plate 编辑器尚未就绪，请刷新重试' }, 45000)
 })
-onBeforeUnmount(() => { themeObserver?.disconnect(); for (const pending of flushes.values()) { clearTimeout(pending.timer); pending.reject(new Error('正文编辑器已关闭')) } flushes.clear(); clearTimeout(timer); window.removeEventListener('message', onMessage); window.removeEventListener('pagehide', pullSnapshot, true); window.removeEventListener('beforeunload', pullSnapshot, true); document.removeEventListener('visibilitychange', captureOnHide, true) })
+onBeforeUnmount(() => { for (const pending of organizations.values()) { clearTimeout(pending.timer); pending.reject(new Error('正文编辑器已关闭')) } organizations.clear(); themeObserver?.disconnect(); for (const pending of flushes.values()) { clearTimeout(pending.timer); pending.reject(new Error('正文编辑器已关闭')) } flushes.clear(); clearTimeout(timer); window.removeEventListener('message', onMessage); window.removeEventListener('pagehide', pullSnapshot, true); window.removeEventListener('beforeunload', pullSnapshot, true); document.removeEventListener('visibilitychange', captureOnHide, true) })
 </script>
 <template>
   <div class="plate-body-editor">

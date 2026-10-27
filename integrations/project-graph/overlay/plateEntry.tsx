@@ -14,6 +14,7 @@ const send = (type: string, payload?: unknown) => parent.postMessage({ channel, 
 const root = createRoot(document.getElementById('root')!);
 let generation = 0;
 let flushValue: (() => void) | undefined;
+let organizeValue: ((identity: { contentKey?: string; loadId?: number }) => { changed: boolean; organized: number; skipped: number }) | undefined;
 let readSnapshot: (() => PlateSnapshot | null) | undefined;
 /** Synchronous same-origin snapshot contract for the host (PlateEditor.vue).
  * Unload handlers cannot wait for postMessage, so the host calls
@@ -49,6 +50,17 @@ async function boot() {
         muted: theme.panel, accent: theme.panel, 'accent-foreground': theme.text, border: theme.border, input: theme.border })) document.documentElement.style.setProperty(`--${name}`, String(color));
       return;
     }
+    if (message.type === 'organize') {
+      try {
+        if (!organizeValue) throw new Error('正文编辑器尚未就绪');
+        const result = organizeValue(message.payload || {});
+        flushValue?.();
+        parent.postMessage({ channel, version: 1, session, type: 'organized', id: message.id, payload: result }, location.origin);
+      } catch (error) {
+        parent.postMessage({ channel, version: 1, session, type: 'organized', id: message.id, payload: { error: String(error) } }, location.origin);
+      }
+      return;
+    }
     if (message.type === 'flush') {
       // Slate callbacks can lag the final keystroke. Send its current public
       // value before acknowledging a mode switch or document save.
@@ -64,6 +76,7 @@ async function boot() {
       let lastValue = JSON.stringify(value);
       const currentGeneration = ++generation;
       flushValue = undefined;
+      organizeValue = undefined;
       readSnapshot = undefined;
       const emitValue = (next: Value) => {
         if (currentGeneration !== generation) return;
@@ -73,7 +86,11 @@ async function boot() {
         send('change', { value: next, contentKey, loadId });
       };
       root.render(<Provider store={store}><Presented key={currentGeneration}><PlateDocumentEditor value={value as Value} readOnly={readonly}
-        onReady={getValue => {
+        onReady={(getValue, organize) => {
+          organizeValue = identity => {
+            if (currentGeneration !== generation || readonly || identity.contentKey !== contentKey || identity.loadId !== loadId) throw new Error('正文已切换或不可编辑');
+            return organize();
+          };
           flushValue = () => emitValue(getValue());
           readSnapshot = () => currentGeneration !== generation || readonly ? null
             : { value: JSON.parse(JSON.stringify(getValue())), contentKey, loadId };

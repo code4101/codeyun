@@ -1651,7 +1651,7 @@ onMounted(() => {
   window.addEventListener('click', hideSourceImageMenu);
 });
 
-const plateEditorRef = ref<{ flush: () => Promise<void> } | null>(null);
+const plateEditorRef = ref<{ flush: () => Promise<void>; organize: () => Promise<{ changed: boolean; organized: number; skipped: number }> } | null>(null);
 /** Persist everything typed so far: pull the Plate frame's final keystroke,
  * then save through the regular autosave (drafts and conflicts included).
  * Hosts call this before switching documents or leaving edit mode. */
@@ -1661,7 +1661,13 @@ async function flush(): Promise<boolean> {
   return autoSave.hasUnsavedChanges.value ? autoSave.flush() : true;
 }
 
-defineExpose({ flush, hasUnsavedChanges: autoSave.hasUnsavedChanges });
+async function organize() {
+  if (effectiveReadonly.value || currentNote.value?.format_type !== 'plate' || !plateEditorRef.value) throw new Error('请先切换到 Plate 正文编辑模式');
+  const result = await plateEditorRef.value.organize();
+  if (!await flush()) throw new Error('整理已保留为本地草稿，尚未保存，请重试保存');
+  return result;
+}
+defineExpose({ flush, organize, hasUnsavedChanges: autoSave.hasUnsavedChanges });
 
 onUnmounted(() => {
   stopCustomFieldKeyResize();

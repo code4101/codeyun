@@ -7,6 +7,7 @@ from sqlmodel import Session
 
 from backend.core.project_graph.agent_content import reply_blocks
 from backend.core.project_graph.agent_sources import resolve_source
+from backend.core.project_graph import conversations as model
 from backend.core.project_graph import document_refs as refs
 from backend.models import User
 from backend.tests.test_project_graph_documents import A, B, api, graph, text_node, doc_value, objects_of  # noqa: F401
@@ -42,6 +43,15 @@ def linked_graph(client, title='图', nodes=(A,)):
         assert client.post(f'/files/{rid}/nodes/{node}/document', json={'action': 'link', 'documentId': doc_id}).status_code == 200
     client.put(f'/files/{rid}/ai-agent', json={'enabled': True})
     return rid, doc_id
+
+
+def texts(blocks):
+    return [block['children'][0]['text'] for block in blocks]
+
+
+def prepared_turns(value):
+    [conversation] = [b for b in value if b.get('type') == model.CONVERSATION]
+    return conversation, model.turns(conversation)
 
 
 def all_tasks(client, *graphs):
@@ -93,6 +103,9 @@ def test_reference_change_or_lost_authority_blocks_context_and_finish(agents):
     rid, doc_id = linked_graph(client)
     task_id = client.post(f'/files/{rid}/ai-agent/scan', json={}).json()['created'][0]
     assert client.get(f'/files/{rid}/ai-agent/tasks/{task_id}/context').status_code == 200
+    prepared = doc_value(client, doc_id)
+    _, [turn] = prepared_turns(prepared)
+    assert model.question_of(turn)['children'] == QUESTION
     blocks = reply_blocks(task_id, {'summary': '回答'})
     tasks.update_task(rid, task_id, state='applying', replyBlocks=blocks)
     # The node now references a different document with an identical question.
@@ -103,7 +116,8 @@ def test_reference_change_or_lost_authority_blocks_context_and_finish(agents):
     response = client.post(f'/files/{rid}/ai-agent/tasks/{task_id}/finish', json={'blocks': blocks})
     assert response.status_code == 403
     assert tasks.get_task(rid, task_id)['state'] == 'blocked'
-    assert doc_value(client, doc_id) == QUESTION and doc_value(client, str(replacement['numeric_id'])) == QUESTION
+    # The rejected reply leaves the prepared source untouched and never writes into the fresh raw document.
+    assert doc_value(client, doc_id) == prepared and doc_value(client, str(replacement['numeric_id'])) == QUESTION
     # Sharing the source document for editing also stops a queued task at context read.
     rid2, doc2 = linked_graph(client, '图2')
     task2 = client.post(f'/files/{rid2}/ai-agent/scan', json={}).json()['created'][0]
@@ -116,7 +130,8 @@ def test_own_document_reply_merges_once_with_concurrent_user_text(agents):
     rid, doc_id = linked_graph(client, '图', (A, B))
     [task_id] = client.post(f'/files/{rid}/ai-agent/scan', json={}).json()['created']
     doc = client.get(f'/note-docs/{doc_id}').json()
-    edited = QUESTION + [{'type': 'p', 'id': 'later', 'children': [{'text': '用户后续编辑'}]}]
+    # Edit the persisted prepared body; saving the stale raw QUESTION would invalidate the round.
+    edited = doc_value(client, doc_id) + [{'type': 'p', 'id': 'later', 'children': [{'text': '用户后续编辑'}]}]
     client.put(f'/note-docs/{doc_id}', json={'content': json.dumps({'schema': 'codeyun.plate', 'version': 1, 'value': edited}),
                                             'base_version': doc['version'], 'expected_fields': {'content': doc['content']}})
     graph_before = client.get(f'/files/{rid}').json()
@@ -125,9 +140,14 @@ def test_own_document_reply_merges_once_with_concurrent_user_text(agents):
     for _ in range(2):
         assert client.post(f'/files/{rid}/ai-agent/tasks/{task_id}/finish', json={'blocks': blocks}).status_code == 200
     value = doc_value(client, doc_id)
-    assert sum(block.get('aiTaskId') == task_id for block in value) == 1
-    assert [b['children'][0]['text'] for b in value if b.get('id') == 'later'] == ['用户后续编辑']
-    assert value[1]['children'][0]['text'] == 'claude 请回答'
+    conversation, [turn] = prepared_turns(value)
+    question, *answers = turn['children']
+    assert [b['id'] for b in question['children']] == ['q', 'm']
+    assert texts(question['children']) == ['1、问题', 'claude 请回答']
+    assert [(a['aiTaskId'], texts(a['children'])) for a in answers] == [(task_id, ['回答'])]
+    assert value[-1] == {'type': 'p', 'id': 'later', 'children': [{'text': '用户后续编辑'}]}
+    assert conversation['children'][-1]['type'] == model.DRAFT
+    assert len(all_tasks(client, rid)) == 1
     assert client.get(f'/files/{rid}').json()['revision'] == graph_before['revision']
     assert refs.document_ref(objects_of(client, rid)[A]) == doc_id
     # The consumed mention no longer creates tasks from either referencing node.
@@ -211,3 +231,44 @@ def test_claim_is_reserved_before_the_task_is_published(agents, monkeypatch):
     with pytest.raises(OSError):
         client.post(f'/files/{other}/ai-agent/scan', json={})
     assert all_tasks(client, other) == []
+
+
+def save_doc(client, doc_id, value):
+    doc = client.get(f'/note-docs/{doc_id}').json()
+    response = client.put(f'/note-docs/{doc_id}', json={
+        'content': json.dumps({'schema': 'codeyun.plate', 'version': 1, 'value': value}),
+        'base_version': doc['version'], 'expected_fields': {'content': doc['content']}})
+    assert response.status_code == 200, response.text
+
+
+def finish_doc_task(client, tasks, rid, task_id, summary):
+    blocks = reply_blocks(task_id, {'summary': summary})
+    tasks.update_task(rid, task_id, state='applying', replyBlocks=blocks)
+    response = client.post(f'/files/{rid}/ai-agent/tasks/{task_id}/finish', json={'blocks': blocks})
+    assert response.status_code == 200, response.text
+
+
+def test_linked_document_two_rounds_share_conversation_and_history(agents):
+    client, _, _, tasks, _ = agents
+    rid, doc_id = linked_graph(client, '图', (A, B))
+    [first] = client.post(f'/files/{rid}/ai-agent/scan', json={}).json()['created']
+    finish_doc_task(client, tasks, rid, first, '首轮回答')
+    value = doc_value(client, doc_id)
+    conversation, _ = prepared_turns(value)
+    conversation['children'][-1]['children'] = [{'type': 'p', 'id': 'next', 'children': [{'text': '继续 @cx'}]}]
+    save_doc(client, doc_id, value)
+    [second] = client.post(f'/files/{rid}/ai-agent/scan', json={}).json()['created']
+    first_task, second_task = tasks.get_task(rid, first), tasks.get_task(rid, second)
+    assert second_task['conversationId'] == first_task['conversationId']
+    assert second_task['roundId'] != first_task['roundId']
+    context = client.get(f'/files/{rid}/ai-agent/tasks/{second}/context')
+    assert context.status_code == 200, context.text
+    assert '首轮回答' in str(context.json()['history']) and '继续' not in str(context.json()['history'])
+    finish_doc_task(client, tasks, rid, second, '第二轮回答')
+    conversation, turns = prepared_turns(doc_value(client, doc_id))
+    assert [texts(model.question_of(t)['children']) for t in turns] == [['1、问题', 'claude 请回答'], ['继续 cx']]
+    assert [[a['aiTaskId'] for a in t['children'][1:]] for t in turns] == [[first], [second]]
+    assert [c['type'] for c in conversation['children']].count(model.DRAFT) == 1
+    assert conversation['children'][-1]['type'] == model.DRAFT
+    assert client.post(f'/files/{rid}/ai-agent/scan', json={}).json()['created'] == []
+    assert len(all_tasks(client, rid)) == 2

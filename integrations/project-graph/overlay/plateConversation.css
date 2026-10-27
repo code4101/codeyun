@@ -1,0 +1,22 @@
+.codeyun-conversation{margin:.5em 0;border:1px solid var(--border);border-radius:6px;min-width:0;background:var(--background)}
+.codeyun-conversation-heading{display:flex;align-items:center;gap:8px;padding:6px;background:var(--muted)}
+.codeyun-conversation-heading button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;cursor:pointer!important;border-radius:4px}
+.codeyun-conversation-heading button:hover{background:var(--background)}
+.codeyun-conversation-title{flex:1;min-width:0;font-weight:500;overflow-wrap:anywhere}
+.codeyun-conversation-count,.codeyun-conversation-label{font-size:12px;opacity:.7}
+.codeyun-conversation-body{display:grid;grid-template-columns:minmax(105px,155px) minmax(0,1fr)}
+.codeyun-conversation-rounds{grid-column:1;grid-row:1;display:flex;flex-direction:column;gap:4px;padding:7px;border-right:1px solid var(--border);max-height:350px;overflow:auto}
+.codeyun-conversation-rounds button{text-align:left;padding:7px 9px;border-radius:4px;cursor:pointer!important;white-space:normal;overflow-wrap:anywhere;flex:none}
+.codeyun-conversation-rounds button[aria-selected=true]{background:var(--accent);color:var(--accent-foreground)}
+.codeyun-conversation-rounds small{display:block;font-size:12px;opacity:.7;margin-top:2px}
+.codeyun-conversation-blocks{display:contents}
+.codeyun-conversation-turn{grid-column:2;grid-row:1;padding:12px 16px;min-width:0}
+.codeyun-conversation-question{margin-bottom:14px}
+.codeyun-conversation-label{margin-bottom:5px;user-select:none}
+.codeyun-conversation-answer+.codeyun-conversation-answer{margin-top:16px;padding-top:10px;border-top:1px solid var(--border)}
+.codeyun-conversation-draft{grid-column:1/-1;grid-row:2;padding:10px 14px;border-top:1px solid var(--border);min-width:0}
+.codeyun-conversation-draft-content{min-height:44px}
+.codeyun-conversation-question.source-collapse>.codeyun-collapse{border:0;margin:0}
+.codeyun-conversation-question.source-collapse>.codeyun-collapse>.codeyun-collapse-heading{display:none}
+.codeyun-conversation-question.source-collapse>.codeyun-collapse>.codeyun-collapse-content{display:block!important;padding:0}
+@media(max-width:420px){.codeyun-conversation-body{grid-template-columns:105px minmax(0,1fr)}.codeyun-conversation-turn{padding:9px}.codeyun-conversation-rounds{padding:4px}.codeyun-conversation-rounds button{padding:7px 5px}}

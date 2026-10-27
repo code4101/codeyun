@@ -15,6 +15,8 @@ import { getLinkAttributes } from '@platejs/link';
 import { MarkdownKit } from '@/components/editor/plugins/markdown-kit';
 import { insertImageFromFiles } from '@platejs/media';
 import { CollapseKit } from './plateCollapseKit';
+import { ConversationKit } from './plateConversationKit';
+import { organizeEditor } from './plateOrganization';
 import { SuggestionPlugin } from '@platejs/suggestion/react';
 import { useLayoutEffect } from 'react';
 
@@ -48,7 +50,7 @@ const BodyLinkKit = LinkKit.map(plugin => plugin.configure({
  * Reuses upstream plugin kits; verify this small composition when upgrading PG. */
 export default function PlateDocumentEditor({ value, onChange, readOnly = false, onReady }: {
   value: Value; onChange: (value: Value) => void; readOnly?: boolean;
-  onReady?: (getValue: () => Value) => void;
+  onReady?: (getValue: () => Value, organize: () => { changed: boolean; organized: number; skipped: number }) => void;
 }) {
   const editor = usePlateEditor({
     plugins: [
@@ -56,6 +58,7 @@ export default function PlateDocumentEditor({ value, onChange, readOnly = false,
       ...BodyToolbarKit,
       ...BodyImageKit,
       ...CollapseKit,
+      ...ConversationKit,
       // Upstream insert/convert toolbar transforms call withoutSuggestions,
       // even when suggestion mode is off. Supply that public API dependency.
       SuggestionPlugin,
@@ -71,7 +74,7 @@ export default function PlateDocumentEditor({ value, onChange, readOnly = false,
     ],
     value,
   });
-  useLayoutEffect(() => { onReady?.(() => editor.children); }, [editor, onReady]);
+  useLayoutEffect(() => { onReady?.(() => editor.children, () => { if (readOnly) throw new Error('当前正文为只读'); return organizeEditor(editor); }); }, [editor, onReady, readOnly]);
   return <Plate editor={editor} readOnly={readOnly} onValueChange={({ value }) => { if (!readOnly) onChange(value); }}>
     {/* The iframe viewport bounds the container, so it scrolls and the sticky toolbar stays pinned. */}
     <EditorContainer className="h-dvh"><Editor variant="nodeDetails" onPaste={event => {

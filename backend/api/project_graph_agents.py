@@ -19,10 +19,11 @@ from backend.core.collaboration.objects import ObjectHead, Peer, rooms
 from backend.core.project_graph.collaboration import GraphRoom, graph_role
 from backend.core.project_graph.codec import import_prg, export_prg
 from backend.core.project_graph.agent_content import find_mentions, claim_key, connected_context, apply_reply, parse_reply, reply_blocks
+from backend.core.project_graph.conversation_content import prepare_conversations, same_source, history_for
 from backend.core.project_graph import agent_tasks as tasks
 from backend.core.project_graph import agent_readiness as readiness
 from backend.core.project_graph.agent_sources import (
-    resolve_source, require_task_source, task_subject, write_document_reply,
+    resolve_source, require_task_source, task_subject, write_document_reply, transform_source,
 )
 from backend.db import get_session
 from backend.models import User, GraphResource, ResourceAccessGrant
@@ -114,7 +115,7 @@ def reconcile_source_tasks(doc_id, existing, current, *, now):
         if mention is None:
             tasks.update_task(doc_id, task['id'], state='superseded', error='',
                               resolution='原标记已移除或已由后续任务完成', resolvedAt=now)
-        elif source['ready'] and mention['sourceHash'] != task['sourceHash']:
+        elif source['ready'] and not same_source(mention, task):
             saved = tasks.get_task(doc_id, task['id'])
             tasks.update_task(doc_id, task['id'], **mention, state='queued', retryCount=0, generation=0,
                               error='', summary='', replyBlocks=None, retryAt=0,
@@ -202,6 +203,30 @@ async def scan_document(doc_id: int, session: Session, user: User, *, node_ids=(
                     previous.get(subject, {}), source, now,
                     editing=source['kind'] == 'inline' and node_id in locks))
                 ready = readiness.is_ready(observation, now)
+                if ready and source['executable']:
+                    live = {t['claimKey'] for t in existing if t['nodeId'] == node_id
+                            and (tasks.process_alive(t.get('worker', {})) or tasks.process_alive(t.get('child', {})))}
+                    promote = {claim_key(subject, m) for m in mentions
+                               if m.get('scopeKind') != 'question' and claim_key(subject, m) not in live}
+                    if promote:
+                        mutation = 'gai-prepare-' + readiness.digest([subject, sorted(promote), observation['fingerprint']])[:32]
+                        await transform_source(doc_id, node_id, session, user,
+                            lambda value: prepare_conversations(value, subject, only_claims=promote),
+                            mutation, source['documentId'])
+                        # A linked body changed independently; reload through its
+                        # provider rather than retaining a stale ORM snapshot.
+                        session.expire_all()
+                        _, refreshed = await read_objects_public(doc_id, session, user)
+                        node = refreshed[node_id]
+                        source = resolve_source(session, user, node_id, node)
+                        mentions = find_mentions({**node, 'details': source['details']})
+                        for old in existing:
+                            if old['nodeId'] != node_id or old['claimKey'] in live or old['state'] in {'completed', 'superseded'}:
+                                continue
+                            current_mention = next((m for m in mentions if claim_key(subject, m) == old['claimKey']), None)
+                            if current_mention and same_source(current_mention, old):
+                                tasks.update_task(doc_id, old['id'], **current_mention)
+                                old.update(current_mention)
                 current[node_id] = {**source, 'mentions': mentions, 'ready': ready}
                 if mentions and not ready:
                     waiting.add(subject)
@@ -252,8 +277,10 @@ async def read_context(doc_id: int, task_id: str, nodeId: str | None = None,
         source = require_task_source(session, user, task, objects.get(task['nodeId']))
         current = [m for m in find_mentions({'details': source['details']})
                    if claim_key(task_subject(task), m) == task['claimKey']]
-        if len(current) != 1 or current[0]['sourceHash'] != task['sourceHash']:
+        if len(current) != 1 or not same_source(current[0], task):
             raise HTTPException(409, '原提问已改变，请重新确认任务')
+        if task.get('conversationId') and (current[0].get('conversationId'), current[0].get('roundId')) != (task['conversationId'], task.get('roundId')):
+            raise HTTPException(409, '原对话轮次已改变')
         # Workers may wait in a global queue while the author continues typing.
         # The source must still be quiet at the actual paid-turn boundary.
         room = rooms.get(doc_id)
@@ -273,7 +300,8 @@ async def read_context(doc_id: int, task_id: str, nodeId: str | None = None,
         if not readiness.is_ready(observation, time.time()):
             raise HTTPException(423, '正文仍在编辑或等待稳定，稍后自动执行')
     if nodeId is None:
-        return {'task': tasks.public_task(task), 'question': task['question'], 'index': context}
+        return {'task': tasks.public_task(task), 'question': task['question'], 'index': context,
+                'history': history_for(body_of(session, user, task['nodeId'], objects.get(task['nodeId'])), task)}
     if nodeId not in {n['id'] for n in context['nodes']}:
         raise HTTPException(404, '节点不在任务的连通上下文中')
     node = body_of(session, user, nodeId, objects[nodeId])

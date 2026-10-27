@@ -1,10 +1,18 @@
+import base64
 import copy
 from types import SimpleNamespace
 
 from backend.tests.test_project_graph_agents import agent_library, create_question, archive, paragraph  # noqa: F401
 from backend.tests.test_project_graph_files import library  # noqa: F401
 from backend.core.project_graph import agent_tasks as tasks, agent_readiness as readiness
-from backend.core.project_graph.agent_content import parse_reply
+from backend.core.project_graph.agent_content import parse_reply, reply_blocks
+from backend.core.project_graph.codec import import_prg
+from backend.core.project_graph.conversation_content import apply_reply, find_mentions, prepare_conversations
+from backend.core.project_graph.agent_content import claim_key
+
+
+def persisted(client, doc):
+    return import_prg(base64.b64decode(client.get(f'/files/{doc}').json()['content']))['fixture']
 
 
 def test_final_fenced_report_after_progress_is_accepted():
@@ -23,8 +31,33 @@ def test_observation_resets_on_body_edits_and_editor_lease():
     held = readiness.observe(second, changed, 209, editing=True)
     assert not readiness.is_ready(held, 210)
     assert readiness.is_ready(held, 269)
+    # Metadata-only revision bumps are not typing; changed user text is.
     changed['revision'] = 2
+    assert readiness.is_ready(readiness.observe(held, changed, 300), 300)
+    changed['details'][-1]['children'][0]['text'] += '!'
     assert not readiness.is_ready(readiness.observe(held, changed, 300), 300)
+
+
+def test_grouping_and_answer_arrival_do_not_reset_but_pending_question_edits_do():
+    source = {'uuid': 'n', 'details': [paragraph('1、q', 'q'), paragraph('@cc @cx go', 'm')]}
+    ready = readiness.observe({}, source, 100)
+    first, second = find_mentions(source)
+    wrapped = {**source, 'details': prepare_conversations(source['details'], 'n')}
+    task = {**first, 'id': 'a' * 32, 'nodeId': 'n', 'claimKey': claim_key('n', first)}
+    answered = apply_reply(wrapped, task, reply_blocks(task['id'], {'summary': 'ok'}))
+    # Wrapping, consuming the first marker and the answer arriving are GAI writes, not typing.
+    for value in (wrapped, answered):
+        assert readiness.is_ready(readiness.observe(ready, value, 160), 160)
+    [pending] = find_mentions(answered)
+    assert claim_key('n', pending) == claim_key('n', second)
+    [conversation] = answered['details']
+    question = conversation['children'][0]['children'][0]
+    assert question['type'] == 'codeyun-conversation-question'
+    typed_draft = copy.deepcopy(answered)
+    typed_draft['details'][0]['children'][-1]['children'] = [paragraph('next @cx', 'd')]
+    assert not readiness.is_ready(readiness.observe(ready, typed_draft, 160), 160)
+    question['children'][1]['children'][0]['text'] += ' more'
+    assert not readiness.is_ready(readiness.observe(ready, answered, 160), 160)
 
 
 def test_automatic_scan_waits_and_rechecks_queue_before_execution(agent_library, monkeypatch):
@@ -46,6 +79,10 @@ def test_automatic_scan_waits_and_rechecks_queue_before_execution(agent_library,
     clock[0] += 60
     [identity] = scan()
     assert client.get(f'/files/{doc}/ai-agent/tasks/{identity}/context').status_code == 200
+    # Keep typing in the current prepared body; the claimed round stays wrapped and identified.
+    value = persisted(client, doc)
+    assert value['details'][0]['type'] == 'codeyun-conversation'
+    assert value['details'][-1]['id'] == 'later'
     value['details'][-1]['children'][0]['text'] = 'more unsent draft'
     revision = client.get(f'/files/{doc}').json()['revision']
     client.put(f'/files/{doc}/content', json={'content': archive(value), 'expectedRevision': revision})

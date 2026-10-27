@@ -20,6 +20,7 @@ const href = computed(() => props.documentId ? router.resolve(`/doc/${encodeURIC
 const note = computed(() => editor.value?.note ?? null)
 defineExpose({
   flush: () => editor.value?.flush() ?? Promise.resolve(true),
+  organize: () => editor.value?.organize(),
   canEdit: computed(() => !!editor.value?.canEdit),
   note,
 })
