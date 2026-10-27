@@ -25,6 +25,7 @@ from backend.api.task_manager import (
     stop_task_manager_services,
 )
 from backend.api.upload import router as upload_router
+from backend.api.agent_tasks import router as agent_tasks_router
 from backend.api.fanxiu_game_sharing import router as fanxiu_game_sharing_router
 from backend.core.bootstrap import ensure_bootstrap_admin
 from backend.core.access.auth import verify_api_token
@@ -105,16 +106,25 @@ async def lifespan(app: FastAPI):
         start_outline_sync()
         start_book_ocr_worker()
     from backend.api.project_graph_agents import scheduler_loop
+    from backend.core.task_pool.store import ensure_schema as ensure_task_pool_schema
+    ensure_task_pool_schema(engine)
+    # Legacy loop only recovers/finishes already-created GAI work; new work
+    # comes from explicit submissions handled by the task-pool supervisor.
     graph_agent_scheduler = asyncio.create_task(scheduler_loop()) if not settings.is_test else None
+    task_pool_supervisor = None
+    if not settings.is_test:
+        from backend.core.task_pool.supervisor import supervisor_loop
+        task_pool_supervisor = asyncio.create_task(supervisor_loop())
     try:
         yield
     finally:
-        if graph_agent_scheduler:
-            graph_agent_scheduler.cancel()
-            try:
-                await graph_agent_scheduler
-            except asyncio.CancelledError:
-                pass
+        for background in (task_pool_supervisor, graph_agent_scheduler):
+            if background:
+                background.cancel()
+                try:
+                    await background
+                except asyncio.CancelledError:
+                    pass
     stop_outline_sync()
     stop_book_ocr_worker()
     if not settings.is_test:
@@ -164,6 +174,7 @@ app.include_router(filesystem_router, prefix="/api/fs", tags=["filesystem"], dep
 app.include_router(proxy_traffic_audit_router, prefix="/api/proxy-traffic-audit", tags=["proxy-traffic-audit"])
 app.include_router(pokemon_tcg_router, prefix="/api/pokemon-tcg", tags=["pokemon-tcg"])
 app.include_router(upload_router, prefix="/api/upload", tags=["upload"])
+app.include_router(agent_tasks_router, prefix="/api/agent-tasks", tags=["agent-tasks"])
 app.include_router(fanxiu_game_sharing_router)
 app.include_router(
     admin_feature_access_router,

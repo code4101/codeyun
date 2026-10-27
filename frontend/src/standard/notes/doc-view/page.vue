@@ -9,6 +9,7 @@
             :show-private-toggle="true"
             readonly-presentation
             editor-layout="fill"
+            :agent-document-id="getDocRouteRef(currentNote)"
             :on-save="docSession.save"
             :on-save-keepalive="docSession.saveKeepalive"
             @change="handleEditorChange"
@@ -54,6 +55,9 @@
                   AI分类
                 </el-button>
               </el-tooltip>
+              <el-tooltip content="查看本机 Agent 任务队列与规划设置" placement="top">
+                <el-button size="small" @click="showAgentQueue = true">任务队列</el-button>
+              </el-tooltip>
               <el-tooltip content="全景图：展示该节点所在的完整关联网络" placement="top">
                 <el-button
                   size="small"
@@ -94,6 +98,10 @@
       </aside>
     </main>
 
+    <el-drawer v-model="showAgentQueue" title="AI 任务队列" size="420px" destroy-on-close class="doc-agent-queue">
+      <AgentTaskQueue v-if="showAgentQueue" :document-id="currentNote ? getDocRouteRef(currentNote) : null" />
+    </el-drawer>
+
     <NoteCopyDialog
       v-if="currentNote"
       v-model="showCopyDialog"
@@ -112,7 +120,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MagicStick } from '@element-plus/icons-vue'
@@ -155,6 +163,9 @@ const outlineItems = ref<DocOutlineItem[]>([])
 const activeOutlineKey = ref('')
 const outlineNumbering = ref(readLocalBoolean(OUTLINE_NUMBERING_KEY, false))
 const showCopyDialog = ref(false)
+// Same generic queue as the pgraph dock; loaded only when opened.
+const AgentTaskQueue = defineAsyncComponent(() => import('@/components/agent-tasks/AgentTaskQueue.vue'))
+const showAgentQueue = ref(false)
 const showAccessDialog = ref(false)
 const aiCategorizing = ref(false)
 

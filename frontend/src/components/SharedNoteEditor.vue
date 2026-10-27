@@ -380,6 +380,8 @@
         :model-value="currentNote.content ?? ''"
         @update:model-value="currentNote.content = $event"
         :read-only="effectiveReadonly"
+        :submit-draft="agentDocumentActive ? submitPlateDraft : undefined"
+        :agent-capability="agentDocumentActive ? agentCapability : undefined"
         @change="handleContentChange"
       />
       <MarkdownEditor
@@ -433,7 +435,7 @@ import NoteTypeSelector from './NoteTypeSelector.vue';
 import SortableOrderHandle from './SortableOrderHandle.vue';
 import SmartTimeInput from './SmartTimeInput.vue';
 import MarkdownEditor from './MarkdownEditor.vue';
-import { platePlainText } from './rich-text/plateDocument';
+import { platePlainText, readPlateContent, writePlateContent } from './rich-text/plateDocument';
 import { formatNoteDateTimeDetailed } from '@/utils/noteDate';
 import {
   applyEditableNoteSnapshot,
@@ -472,6 +474,9 @@ import {
 } from '@/utils/noteProgress';
 import { NOTE_WEIGHT_DEFAULT, NOTE_WEIGHT_MIN, normalizeNoteWeight } from '@/utils/noteWeight';
 import { useAutoSave, type AutoSaveDraftCandidate } from '@/utils/useAutoSave';
+import { submitConversationDraft } from '@/api/agentTasks';
+import { adoptSubmittedConversation, requestErrorText, type PlateDraftSubmission } from './agent-tasks/agentTaskModel';
+import { useDocumentAgentTasks } from './agent-tasks/documentAgentTasks';
 import { getSaveClientInstanceId } from '@/utils/saveMutationIdentity';
 import { derivePrimaryNodeType, getNodeStatusConfig, getNodeTypeConfig, normalizeNoteTypeAssignments } from '@/utils/nodeConfig';
 import { useSortableList } from '@/utils/useSortableList';
@@ -505,6 +510,9 @@ const props = defineProps<{
   editorLayout?: 'fill' | 'flow';
   editorMinHeight?: number;
   draftStorageKey?: string | null;
+  /** Independent document identity (/api/note-docs ref) for explicit
+   * conversation submission. Hosts without it never offer local agent runs. */
+  agentDocumentId?: string | null;
   onSave?: (note: NoteNode, patch?: EditableNotePatch, expectedFields?: EditableNoteExpectedFields) => Promise<EditableNoteSaveResult>;
   onSaveKeepalive?: (note: NoteNode, patch?: EditableNotePatch, expectedFields?: EditableNoteExpectedFields) => void;
 }>();
@@ -1668,6 +1676,56 @@ async function organize() {
   return result;
 }
 defineExpose({ flush, organize, hasUnsavedChanges: autoSave.hasUnsavedChanges });
+
+// Conversation submit: the server verifies the stored draft, so save first,
+// then adopt the returned document in place (only this body reloads).
+let agentTasks: ReturnType<typeof useDocumentAgentTasks> | null = null;
+watch(() => props.agentDocumentId || '', id => {
+  agentTasks?.release();
+  agentTasks = id ? useDocumentAgentTasks(id) : null;
+}, { immediate: true });
+onUnmounted(() => { agentTasks?.release(); agentTasks = null; });
+const agentDocumentActive = computed(() => !!props.agentDocumentId && !effectiveReadonly.value);
+const agentCapability = () => agentTasks?.capability() ?? Promise.resolve(false);
+async function submitPlateDraft(submission: PlateDraftSubmission): Promise<{ notice?: string }> {
+  const documentId = props.agentDocumentId;
+  const noteId = currentNote.value?.id;
+  if (!documentId || effectiveReadonly.value || !agentTasks) throw new Error('当前文档不可提交');
+  if (!await flush()) throw new Error('正文尚未保存，草稿已保留；请稍后再提交');
+  let result;
+  try {
+    result = await submitConversationDraft({ documentId, ...submission, submissionKey: submission.draftId });
+  } catch (error) { throw new Error(requestErrorText(error, '提交失败，草稿已保留', { submit: true })); }
+  if (props.agentDocumentId !== documentId || currentNote.value?.id !== noteId) return {};
+  if (result.task) agentTasks?.submitted(result.task);
+  // An idempotent replay may find the document unreadable; the task still exists.
+  if (!result.document) return { notice: '任务已存在，但文档暂时无法读取；草稿保留，刷新后可查看新一轮' };
+  adoptSubmittedNote(result.document, submission.conversationId);
+  return {};
+}
+function adoptSubmittedNote(document: NoteNode, conversationId: string) {
+  const note = normalizeIncomingNote(document);
+  const serverSnapshot = createEditableNoteSnapshot(note);
+  if (!serverSnapshot || !currentNote.value || String(note.id) !== String(currentNote.value.id)) return;
+  if (autoSave.hasUnsavedChanges.value) {
+    // Edits elsewhere during the request: rebase them onto the submitted
+    // version. Only the submitted conversation comes from the server (its
+    // draft was frozen), so the old draft can never be saved back.
+    const live = buildCurrentSnapshot();
+    let merged: unknown[] | null = null;
+    try { if (live) merged = adoptSubmittedConversation(readPlateContent(live.content), readPlateContent(serverSnapshot.content), conversationId); } catch { merged = null; }
+    if (!live || !merged) { ElMessage.warning('已提交；提交期间的编辑与新版本无法自动合并，保存时请确认'); return; }
+    autoSave.loadSnapshot(serverSnapshot, { draftStrategy: 'discard' });
+    syncCurrentNoteFromSnapshot({ ...live, content: writePlateContent(merged) }, note);
+    emit('change', currentNote.value!);
+    queueAutoSave();
+    return;
+  }
+  const { snapshot } = autoSave.loadSnapshot(serverSnapshot, { draftStrategy: 'discard' });
+  syncCurrentNoteFromSnapshot(snapshot ?? serverSnapshot, note);
+  saveStatus.value = autoSave.saveStatus.value;
+  emit('change', currentNote.value!);
+}
 
 onUnmounted(() => {
   stopCustomFieldKeyResize();

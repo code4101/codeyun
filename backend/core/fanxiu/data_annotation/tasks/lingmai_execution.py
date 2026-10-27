@@ -133,6 +133,33 @@ def settled_lingmai_defeat_retry_at(receipt, status, *, task_id, now):
     return retry_at.strftime("%Y-%m-%d %H:%M:%S")
 
 
+def finish_lingmai_exploration_result(
+    context: Any, *, click_timeout: float = 2.0, finish_timeout: float = 15.0,
+):
+    """消费 #315 结果层；自动消失到 #313/#285 时只确认落点，不重发探索。
+
+    仅在本轮 #314 确认已落到 #315 后调用。点击守护仍必须验证源场景；
+    SceneClickMismatch 证明输入未发送，只接受该结果层已知的两个自动落点。
+    返回新的场景观测，不写调度状态，供正式 Task 和现场组件验收共用。
+    """
+    try:
+        return (yield from context.wait_click_then_scene(
+            315, "继续", [313, 285], settle_seconds=0.2,
+            timeout=click_timeout,
+            label="灵脉探索：点击结果层继续后等待 #313/#285",
+        ))
+    except SceneClickMismatch as exc:
+        if exc.expected_scene_id != 315 or exc.actual_scene_id not in {313, 285}:
+            raise
+    except TimeoutError:
+        # 超时不授权重发；只等待结果层自然消失后的直接合法落点。
+        pass
+    return (yield from context.wait_scene(
+        [313, 285], wait=finish_timeout,
+        label="灵脉探索：确认结果层自动消失后的 #313/#285",
+    ))
+
+
 class LingmaiTaskMixin:
     def finish_pending_lingmai_before_navigation(self, context, payload=None):
         """Drain an accepted Lingmai transaction before a preempting Job.
@@ -953,40 +980,14 @@ class LingmaiTaskMixin:
         *,
         task_label: str,
     ):
-        """尽快消费有时效性的 #315；错过它时仍以回到 #285 为完成。"""
+        """消费本轮 #315 或确认其自动消失，保持单轮完成语义。"""
         self._log("action", f"{task_label}：检测到有时效性的 #315，尝试点击「继续」")
-        try:
-            landing = yield from context.wait_click_then_scene(
-                315,
-                "继续",
-                [313, 285],
-                settle_seconds=0.2,
-                timeout=float(payload.get("lingmai_transient_click_timeout_seconds") or 2.0),
-                label=f"{task_label}：点击 #315 继续后等待 #313/#285",
-            )
-            if int(getattr(landing, "id", landing) or 0) == 313:
-                self._log("success", f"{task_label}：已完成固定一轮探索并回到 #313，剩余体力不再继续处理")
-                return self._complete_daily_clear_task(
-                    payload,
-                    task_id="legacy-daily-lingmai-clear",
-                    label=task_label,
-                )
-        except TimeoutError:
-            self._log("detail", f"{task_label}：#315 可能已自动消失，确认回到 #313 或 #285")
-            landing = yield from context.wait_scene(
-                [313,
-                285],
-                wait=float(payload.get("lingmai_finish_timeout_seconds") or 15.0),
-                label=f"{task_label}：等待有时效性的 #315 自动消失并回到 #313/#285",
-            )
-            if int(getattr(landing, "id", landing) or 0) == 313:
-                self._log("success", f"{task_label}：已完成固定一轮探索并回到 #313，剩余体力不再继续处理")
-                return self._complete_daily_clear_task(
-                    payload,
-                    task_id="legacy-daily-lingmai-clear",
-                    label=task_label,
-                )
-        self._log("success", f"{task_label}：体力已清理并回到 #285 造化灵脉")
+        landing = yield from finish_lingmai_exploration_result(
+            context,
+            click_timeout=float(payload.get("lingmai_transient_click_timeout_seconds") or 2.0),
+            finish_timeout=float(payload.get("lingmai_finish_timeout_seconds") or 15.0),
+        )
+        self._log("success", f"{task_label}：已完成固定一轮探索并回到 #{landing.scene_id}，剩余体力不再继续处理")
         return self._complete_daily_clear_task(
             payload,
             task_id="legacy-daily-lingmai-clear",

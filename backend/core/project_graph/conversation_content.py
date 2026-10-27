@@ -98,6 +98,15 @@ def same_source(mention, task):
     return task['sourceHash'] in {mention['sourceHash'], mention.get('legacySourceHash')}
 
 
+# Entry markers only split questions while organizing; folded titles drop them.
+ENTRY_MARKERS = re.compile(r'^\s*(?:(?:\d+|\+)、\s*)+')
+
+
+def display_title(title):
+    """Conversation header title without @ mentions or ``1、`` / ``+、`` markers."""
+    return ENTRY_MARKERS.sub('', MENTION.sub('', title or '')).strip() or '对话'
+
+
 def prepare_conversations(blocks, subject, *, only_claims=None):
     """Pure, idempotent claim-time promotion, preserving all original block IDs."""
     from .agent_content import claim_key
@@ -122,7 +131,7 @@ def prepare_conversations(blocks, subject, *, only_claims=None):
         seed = subject + ':question:' + str(first.get('id') or digest(source_value(first)))
         title = first.get('title') if first.get('type') == 'codeyun-collapse' else None
         conversation = model.make_conversation(question, seed, title=title)
-        conversation['title'] = MENTION.sub('', conversation['title']).strip()
+        conversation['title'] = display_title(conversation['title'])
         stored = model.question_of(model.turns(conversation)[0])
         stored.update(initialSourceHash=mention['sourceHash'], legacySourceHash=mention['legacySourceHash'])
         result[start:end] = [conversation]

@@ -56,6 +56,13 @@ async function flush() {
     frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'flush', id }, location.origin)
   })
 }
+/** Leave (close/switch/route) contract: the canvas is hidden until `presented`, so a loading or
+ * failed-startup editor holds no authored content and closes without waiting
+ * for boot. A presented editor must flush; a real save failure rejects. */
+async function flushBeforeLeave() {
+  if (!presented.value) return
+  await flush()
+}
 async function changeGallery(command: GalleryCommand) {
   if (!booted) throw new Error('编辑器尚未就绪')
   // Vue selection arrays are reactive proxies, which postMessage cannot clone.
@@ -184,7 +191,7 @@ onBeforeUnmount(() => {
 watch(() => props.galleryActive, active => send('gallery-visible', { active: !!active }))
 watch(() => props.sharedToolbar, active => send('shared-toolbar', { active: !!active }))
 watch(() => props.detailsActive, active => send('details-visible', { active: !!active }))
-defineExpose({ resetView, previewGalleryItem: (value: { documentId: string; itemId: string } | null) => send('gallery-item-drag', value), changeGallery, requestMode: () => send('canvas-mode-request'), setMode: (mode: string, color?: number[]) => send('canvas-mode-set', { mode, color }), focusAuxiliary: (id: string) => send('aux-focus', { id }), closeAuxiliary: (id: string) => send('aux-close', { id }), refreshMenu: () => { if (booted) send('menu-request') }, executeMenu: (id: string) => { frame.value?.contentWindow?.focus(); send('menu-execute', { id }) }, updateDetails: (id: string, value: unknown[]) => send('details-change', { id, value }), setReference: (id: string, value: unknown[]) => send('details-reference', { id, value }), flush, save: () => send('save'), exportDocument: () => send('export') })
+defineExpose({ resetView, previewGalleryItem: (value: { documentId: string; itemId: string } | null) => send('gallery-item-drag', value), changeGallery, requestMode: () => send('canvas-mode-request'), setMode: (mode: string, color?: number[]) => send('canvas-mode-set', { mode, color }), focusAuxiliary: (id: string) => send('aux-focus', { id }), closeAuxiliary: (id: string) => send('aux-close', { id }), refreshMenu: () => { if (booted) send('menu-request') }, executeMenu: (id: string) => { frame.value?.contentWindow?.focus(); send('menu-execute', { id }) }, updateDetails: (id: string, value: unknown[]) => send('details-change', { id, value }), setReference: (id: string, value: unknown[]) => send('details-reference', { id, value }), flush, flushBeforeLeave, save: () => send('save'), exportDocument: () => send('export') })
 </script>
 
 <template>

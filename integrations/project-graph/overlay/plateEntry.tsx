@@ -6,7 +6,7 @@ import { initReactI18next } from 'react-i18next';
 import type { Value } from 'platejs';
 import { store } from '@/state';
 import PlateDocumentEditor from './PlateDocumentEditor';
-import { publishConversationStatuses } from './plateConversationKit';
+import { connectConversationHost, publishAgentCapability, publishConversationStatuses } from './plateConversationKit';
 import '@/css/index.css';
 
 const channel = 'codeyun.plate';
@@ -17,6 +17,23 @@ let generation = 0;
 let flushValue: (() => void) | undefined;
 let organizeValue: ((identity: { contentKey?: string; loadId?: number }) => { changed: boolean; organized: number; skipped: number }) | undefined;
 let readSnapshot: (() => PlateSnapshot | null) | undefined;
+let identity: { contentKey: string; loadId: number; readonly: boolean } | undefined;
+/** Explicit draft submissions awaiting the host's correlated 'submit-result'. */
+const submissions = new Map<string, { resolve: (result: { notice?: string }) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+connectConversationHost({
+  requestCapability: () => send('agent-capability-request'),
+  submit: draft => new Promise<{ notice?: string }>((resolve, reject) => {
+    if (!identity || identity.readonly) { reject(new Error('当前正文为只读')); return; }
+    // Publish the value first so the host saves exactly what is submitted.
+    flushValue?.();
+    const id = crypto.randomUUID();
+    // Not a failure verdict: the server may still finish; resubmitting reuses the draft id key.
+    const timer = setTimeout(() => { submissions.delete(id); reject(new Error('提交结果未知；草稿已保留，可再次提交（不会重复创建）')); }, 90000);
+    submissions.set(id, { resolve, reject, timer });
+    parent.postMessage({ channel, version: 1, session, type: 'submit-draft', id,
+      payload: { ...draft, contentKey: identity.contentKey, loadId: identity.loadId } }, location.origin);
+  }),
+});
 /** Synchronous same-origin snapshot contract for the host (PlateEditor.vue).
  * Unload handlers cannot wait for postMessage, so the host calls
  * `window.codeyunPlateSnapshot(session)` and gets the full current Plate tree
@@ -55,6 +72,20 @@ async function boot() {
       publishConversationStatuses(Array.isArray(message.payload) ? message.payload : []);
       return;
     }
+    if (message.type === 'agent-capability') {
+      // null: the host could not determine it (offer retry); otherwise a server answer.
+      const value = message.payload?.canSubmit;
+      publishAgentCapability(value === null || value === undefined ? null : Boolean(value));
+      return;
+    }
+    if (message.type === 'submit-result') {
+      const pending = submissions.get(message.id);
+      if (!pending) return;
+      clearTimeout(pending.timer); submissions.delete(message.id);
+      if (message.payload?.error) pending.reject(new Error(String(message.payload.error)));
+      else pending.resolve({ notice: message.payload?.notice ? String(message.payload.notice) : undefined });
+      return;
+    }
     if (message.type === 'organize') {
       try {
         if (!organizeValue) throw new Error('正文编辑器尚未就绪');
@@ -83,6 +114,7 @@ async function boot() {
       flushValue = undefined;
       organizeValue = undefined;
       readSnapshot = undefined;
+      identity = { contentKey, loadId, readonly };
       const emitValue = (next: Value) => {
         if (currentGeneration !== generation) return;
         const serialized = JSON.stringify(next);

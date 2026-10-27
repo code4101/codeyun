@@ -7,7 +7,7 @@ import pytest
 from backend.core.agents import native
 from backend.core.project_graph import agent_tasks as tasks
 from backend.tests.test_project_graph_files import library  # noqa: F401 (fixture)
-from backend.tests.test_project_graph_agents import agent_library, create_question  # noqa: F401
+from backend.tests.test_project_graph_agents import agent_library, create_question, seed_legacy_task  # noqa: F401
 
 COMPLETED = '{"outcome":"completed","summary":"done"}'
 
@@ -135,9 +135,9 @@ def test_native_failed_turn_with_denials_stays_permission_denied(tmp_path, monke
 def worker_task(agent_library, monkeypatch):
     from backend.core.project_graph import agent_worker as worker
     (client, _, _), _ = agent_library
-    doc, _ = create_question(client)
+    doc, value = create_question(client)
     client.put(f'/files/{doc}/ai-agent', json={'enabled': True})
-    task_id = client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created'][0]
+    task_id = seed_legacy_task(doc, value)
     clock = [1000.]
     monkeypatch.setattr(worker, 'time', SimpleNamespace(time=lambda: clock[0], sleep=lambda d: clock.__setitem__(0, clock[0] + d)))
     monkeypatch.setattr(worker, 'task_api', lambda *args, **kwargs: {})

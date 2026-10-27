@@ -478,3 +478,19 @@ def test_finalize_in_place_refuses_stray_files(tmp_path):
     with pytest.raises(ValueError, match='outside deliverable'):
         finalize.finalize_in_place(pkg, 'sd-x2', write={'provenance.json': b'{}', 'data/a.txt': b'hello'},
                                    native={'data/a.txt': 'text'}, scope={}, status='finalized', source={})
+
+
+def test_finalize_in_place_trusts_download_manifest_hashes_but_checks_size(tmp_path):
+    pkg = tmp_path / 'n_sd-x3'
+    (pkg / 'data').mkdir(parents=True)
+    body = b'%PDF-1.4 known'
+    (pkg / 'data' / 'a.pdf').write_bytes(body)
+    sha = finalize.sha256_bytes(body)
+    with pytest.raises(ValueError, match='download manifest says'):
+        finalize.finalize_in_place(pkg, 'sd-x3', write={'provenance.json': b'{}'}, native={'data/a.pdf': 'pdf'},
+                                   known={'data/a.pdf': (sha, len(body) + 1)}, scope={}, status='finalized', source={})
+    (pkg / 'manifest.json').unlink(missing_ok=True)
+    res = finalize.finalize_in_place(pkg, 'sd-x3', native={'data/a.pdf': 'pdf'}, known={'data/a.pdf': (sha, len(body))},
+                                     scope={}, status='finalized', source={})
+    assert res['status'] == 'verified' and res['hashed'] == 1  # only provenance.json was hashed
+    assert finalize.verify_package(pkg)['status'] == 'verified'

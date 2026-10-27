@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useUiPresentation } from '@/router/useUiPresentation'
 const { showWorkbench } = useUiPresentation()
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { buildStandaloneRouteLocation } from '@/router/standalone'
 import ReaderSettingsPanel from '@/standard/pdf/library/ReaderSettingsPanel.vue'
@@ -10,7 +10,6 @@ import GalleryTool from './GalleryTool.vue'
 import type { GallerySnapshot, GalleryCommand, GalleryCanvasDrag, GalleryDrop } from './gallery'
 import NodeDetailsTool from './NodeDetailsTool.vue'
 import GraphShareDialog from './GraphShareDialog.vue'
-import GraphAgentTool from './GraphAgentTool.vue'
 import ProjectGraphEditor from './ProjectGraphEditor.vue'
 import { graphBaseName, graphFileName } from './fileName'
 import { createGraphLibrary, type GraphDocument, type GraphFolder, type GraphNodeDetails } from './storage'
@@ -26,6 +25,8 @@ import type { ResourceNode } from '@/components/resource-explorer/resourceTree'
 import { graphResourceTree } from './resourceTree'
 import { canManageResource, canMoveResource, resourceDestination } from './resourceOperations'
 
+// Generic owner-global queue, shared with the standalone document page; loaded only when the pane opens.
+const AgentTaskQueue = defineAsyncComponent(() => import('@/components/agent-tasks/AgentTaskQueue.vue'))
 const library = createGraphLibrary()
 const editorKey = ref('')
 const graphStorage = library.storage
@@ -39,9 +40,11 @@ const dock = useDockLayout(`codeyun.project-graph.dock:${library.ownerId}`, [
   { id: 'files', title: '资源管理器', icon: 'library', position: 'left', open: true },
   { id: 'gallery', title: '图库', icon: 'library', position: 'right' },
   { id: 'details', title: '正文', icon: 'document', position: 'right' },
-  { id: 'agent', title: 'GAI · Graph AI', icon: 'agent', position: 'right' },
+  { id: 'agent', title: 'AI 任务队列', icon: 'agent', position: 'right' },
 ])
 const opened = ref<string[]>([])
+// The user closed every tab: reopen empty rather than falling back to the first file.
+const closedAll = (() => { try { return localStorage.getItem(tabsKey) === '[]' } catch { return false } })()
 try { const saved = JSON.parse(localStorage.getItem(tabsKey) || '[]'); if (Array.isArray(saved)) opened.value = saved.filter((id): id is string => typeof id === 'string') } catch { /* Empty workspace. */ }
 watch(opened, ids => { try { localStorage.setItem(tabsKey, JSON.stringify(ids)) } catch { /* Session remains usable. */ } }, { deep: true })
 const expanded = ref(new Set<string>())
@@ -50,8 +53,8 @@ const emptyMenus: WorkspaceMenuItem[] = [{ id: 'file', label: '文件', children
 const menus = ref<WorkspaceMenuItem[]>(emptyMenus)
 const menuReady = ref(false)
 const workspaceMenus = computed<WorkspaceMenuItem[]>(() => {
-  // GAI（Graph AI）是停靠工具视图；菜单只负责唤起，配置与任务记录都在视图内切换。
-  const agentItem: WorkspaceMenuItem = { id: 'graph-ai-agent', label: 'GAI' }
+  // AI 任务队列是停靠工具视图；菜单只负责唤起，队列与规划设置都在视图内切换。
+  const agentItem: WorkspaceMenuItem = { id: 'graph-ai-agent', label: 'AI 任务队列' }
   const source = mounted.value ? menus.value : emptyMenus
   const aiMenu = source.find(item => item.id === 'ai' || item.label === 'AI')
   const items = aiMenu ? source.map(item => item === aiMenu ? { ...item, children: [agentItem, ...(item.children ?? [])] } : item)
@@ -179,9 +182,16 @@ function contextKeys(event: KeyboardEvent) {
   items[next]?.focus()
 }
 const current = computed(() => documents.value.find(item => item.id === documentId.value))
-const agentTool = ref<InstanceType<typeof GraphAgentTool>>()
-async function reloadAgentReply() {
-  await run(async () => { await flush(); await mountDocument(documentId.value, title.value); await refreshList() })
+const agentQueue = ref<{ reload: () => Promise<void> }>()
+const organizationMessage = ref('')
+async function organizeDocument() {
+  const tool = detailsTool.value
+  if (!tool?.canOrganize || tool.organizing) return
+  organizationMessage.value = ''
+  try {
+    const result = await tool.organize()
+    organizationMessage.value = result.changed ? `已整理 ${result.organized} 条${result.skipped ? `，跳过 ${result.skipped} 条` : ''}` : '文档已整齐，无需修改'
+  } catch (reason) { organizationMessage.value = reason instanceof Error ? reason.message : String(reason) }
 }
 const shareDocument = ref<GraphDocument>()
 const currentTabId = documentId
@@ -289,19 +299,33 @@ function moveTab(id: string, before: string) {
   if (!opened.value.includes(id) || index < 0) return
   remaining.splice(index, 0, id); opened.value = remaining
 }
+const closing = ref<string[]>([])
+function dropTab(id: string) { opened.value = opened.value.filter(item => item !== id) }
+/** Close intent is frozen to `id` and the editor showing it. An inactive tab has
+ * no mounted editor and closes at once; the active one waits for other work,
+ * then flushes only what can hold authored content (details draft + a presented
+ * canvas). A failed save keeps the tab and its draft. */
 async function closeTab(id: string) {
   if (id === 'view:settings') { settingsActive.value = false; return }
   if (id.startsWith('aux:')) { activeEditor.value?.closeAuxiliary(id.slice(4)); return }
-  await run(async () => {
-    const active = id === currentTabId.value
-    if (active) { await flush(); id = currentTabId.value }
-    const index = opened.value.indexOf(id)
-    opened.value = opened.value.filter(item => item !== id)
-    if (active) {
+  if (id !== currentTabId.value) { dropTab(id); return }
+  if (closing.value.includes(id)) return
+  closing.value = [...closing.value, id]
+  try {
+    while (busy.value) await new Promise<void>(resolve => { const stop = watch(busy, value => { if (!value) { stop(); resolve() } }) })
+    // Another action switched documents meanwhile; that switch already flushed it.
+    if (id !== currentTabId.value) { dropTab(id); return }
+    const target = editor.value
+    await run(async () => {
+      await flushForLeave(mounted.value ? target : undefined)
+      if (!opened.value.includes(id)) return
+      const index = opened.value.indexOf(id)
+      dropTab(id)
+      if (id !== currentTabId.value || editor.value !== target) return
       const nextId = opened.value[Math.max(0, Math.min(index, opened.value.length - 1))]
       const next = documents.value.find(doc => doc.id === nextId); await mountDocument(next?.id ?? '', next?.title ?? '')
-    }
-  })
+    })
+  } finally { closing.value = closing.value.filter(item => item !== id) }
 }
 const folderRows = computed(() => {
   const result: (GraphFolder & { depth: number })[] = []
@@ -326,6 +350,13 @@ async function run(action: () => Promise<void>) {
   finally { busy.value = false }
 }
 async function flush() { await detailsTool.value?.flush(); if (mounted.value) await editor.value?.flush() }
+/** Leaving the current canvas (close/switch/route leave): a loading or
+ * failed-startup editor holds no authored content and must not block for its
+ * boot; a presented one saves, and a real failure keeps the user here. */
+async function flushForLeave(target = mounted.value ? editor.value : undefined) {
+  await detailsTool.value?.flush()
+  await target?.flushBeforeLeave()
+}
 /** `detailsTarget` keeps the body panel on that object after reopening. */
 async function mountDocument(id: string, fileTitle: string, target = '') {
   detailsTarget.value = target
@@ -344,7 +375,7 @@ async function mountDocument(id: string, fileTitle: string, target = '') {
 }
 async function open(doc: GraphDocument) {
   if (doc.id === documentId.value) { activeEditor.value?.focusAuxiliary(''); return }
-  await run(async () => { await flush(); await mountDocument(doc.id, doc.title) })
+  await run(async () => { await flushForLeave(); await mountDocument(doc.id, doc.title) })
 }
 function ask(kind: string) {
   contextMenu.value = null; dialog.value = kind
@@ -374,7 +405,7 @@ async function fileAction(kind: string) {
   }
   if (doc.id === documentId.value) { ask(kind); return }
   await run(async () => {
-    await flush()
+    await flushForLeave()
     await mountDocument(doc.id, doc.title)
     ask(kind)
   })
@@ -437,7 +468,7 @@ async function importDocument(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
   if (!file) return
   await run(async () => {
-    await flush()
+    await flushForLeave()
     const doc = await library.create(graphBaseName(file.name), new Uint8Array(await file.arrayBuffer()), folderId.value, true)
     await refreshList(); await mountDocument(doc.id, doc.title)
   })
@@ -473,7 +504,7 @@ onMounted(() => run(async () => {
   const savedDocument = typeof restoredSelection.document === 'string' && opened.value.includes(restoredSelection.document) ? restoredSelection.document : ''
   const initialDocument = documentId.value || savedDocument || opened.value[0]
   selectionReady = true
-  const doc = documents.value.find(item => item.id === (migrated[initialDocument ?? ''] ?? initialDocument)) ?? documents.value.find(item => item.id === opened.value[0]) ?? documents.value[0]
+  const doc = documents.value.find(item => item.id === (migrated[initialDocument ?? ''] ?? initialDocument)) ?? documents.value.find(item => item.id === opened.value[0]) ?? (closedAll ? undefined : documents.value[0])
   if (doc) {
     folderId.value = doc.folderId ?? ''
     let parent = folderId.value
@@ -483,7 +514,7 @@ onMounted(() => run(async () => {
   if (!explicitDocument && restoredSelection.active === 'view:settings') openSettings()
 }))
 onBeforeRouteLeave(async () => {
-  try { await flush(); return true } catch (reason) { error.value = String(reason); return false }
+  try { await flushForLeave(); return true } catch (reason) { error.value = String(reason); return false }
 })
 const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新建文件夹', rename: '重命名', 'rename-folder': '重命名文件夹', 'delete-folder': '删除文件夹', move: '移动到', copy: '另存为副本', delete: '删除图文件', 'explorer-rename': '重命名', 'explorer-delete': '删除所选资源', 'explorer-move': '移动到' }
 </script>
@@ -511,11 +542,13 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
         <span v-else-if="details" class="details-times">只读</span>
       </template>
       <template #agent-actions>
-        <button v-if="agentTool" class="gallery-header-action" title="立即检测 @ 任务" aria-label="立即检测" :disabled="agentTool.busy || !agentTool.enabled" @click="agentTool.scan()"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
+        <button v-if="agentQueue" class="gallery-header-action" title="刷新任务队列" aria-label="刷新任务队列" @click="agentQueue.reload()"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
       </template>
       <template #agent>
-        <GraphAgentTool v-if="current?.role === 'manager'" :key="documentId" ref="agentTool" :document-id="documentId" :request="library.agentRequest" :can-organize="detailsTool?.canOrganize" :organizing="detailsTool?.organizing" :organize="detailsTool?.organize" @reload="reloadAgentReply" />
-        <p v-else class="agent-unavailable">{{ current ? '仅图管理员可配置 GAI。' : '打开一张图后使用 GAI。' }}</p>
+        <div class="agent-pane">
+          <div class="organization-action"><button type="button" :disabled="!detailsTool?.canOrganize || detailsTool?.organizing" @click="organizeDocument">{{ detailsTool?.organizing ? '正在整理…' : '整理当前文档' }}</button><span v-if="organizationMessage" role="status">{{ organizationMessage }}</span><span v-else class="muted">{{ detailsTool?.canOrganize ? '按编号收拢详情，可撤销' : '需选中文档并进入编辑模式' }}</span></div>
+          <AgentTaskQueue ref="agentQueue" :document-id="detailsTool?.documentId ?? null" />
+        </div>
       </template>
       <template #details>
         <NodeDetailsTool :key="documentId" ref="detailsTool" :node="details" :read-only="current?.role === 'viewer'" @change="editDetails" @document="nodeDocument" />
@@ -599,6 +632,7 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
 <style scoped>
 .graph-workspace{flex-direction:column}.graph-workspace > :deep(.dock-workspace){flex:1;min-height:0;width:100%}
 .graph-files{display:flex;flex-direction:column}.graph-files :deep(.resource-tree){flex:1}
-.agent-unavailable{padding:10px;color:var(--reader-muted);font-size:12px}
+.agent-pane{display:flex;flex-direction:column;min-height:0;height:100%}.agent-pane>:last-child{flex:1;min-height:0}
+.organization-action{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:12px;color:var(--reader-text)}.organization-action button{font:inherit;background:var(--reader-panel);color:inherit;border:1px solid var(--reader-border);border-radius:4px;padding:3px 8px;cursor:pointer;flex:none;white-space:nowrap}.organization-action button:disabled{opacity:.5;cursor:default}.organization-action span{min-width:0;overflow-wrap:anywhere}.organization-action .muted{color:var(--reader-muted)}
 .menu-items small{float:right;color:var(--reader-muted);font-size:10px;line-height:20px}
 </style>

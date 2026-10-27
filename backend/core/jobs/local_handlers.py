@@ -876,3 +876,37 @@ register_local_job(
         user_submittable=False,
     )
 )
+
+
+def run_task_pool_attempt(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from backend.core.task_pool.execution import run_attempt_job
+
+    return run_attempt_job(context, payload)
+
+
+register_local_job(
+    LocalJobSpec(
+        job_type="task-pool.attempt",
+        title="任务池执行尝试",
+        handler=run_task_pool_attempt,
+        resource_key=lambda payload: f"resource:task-pool:{payload.get('taskId') or 'unknown'}:{payload.get('attempt') or 0}",
+        user_submittable=False,
+    )
+)
+
+
+def run_task_pool_plan(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from backend.core.task_pool.planning_job import run_plan_job
+
+    return run_plan_job(context, payload)
+
+
+register_local_job(
+    LocalJobSpec(
+        job_type="task-pool.plan",
+        title="任务池规划",
+        handler=run_task_pool_plan,
+        resource_key=lambda payload: f"resource:task-pool-plan:{payload.get('ownerId') or 0}:{payload.get('planRunId') or 'unknown'}",
+        user_submittable=False,
+    )
+)

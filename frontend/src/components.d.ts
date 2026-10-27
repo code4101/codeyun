@@ -12,6 +12,7 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AccountUserSelect: typeof import('./components/AccountUserSelect.vue')['default']
+    AgentTaskQueue: typeof import('./components/agent-tasks/AgentTaskQueue.vue')['default']
     AppDirectoryMenuNode: typeof import('./components/layout/AppDirectoryMenuNode.vue')['default']
     AttendanceFeedbackFormCard: typeof import('./components/attendance/AttendanceFeedbackFormCard.vue')['default']
     AttendanceFeedbackHistoryList: typeof import('./components/attendance/AttendanceFeedbackHistoryList.vue')['default']

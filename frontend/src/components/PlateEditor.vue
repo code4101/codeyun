@@ -2,8 +2,14 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { readPlateContent, writePlateContent } from './rich-text/plateDocument'
 import { subscribeDocumentAgentStatus, type DocumentAgentStatus } from './rich-text/documentAgentStatus'
-/** Editor-only bridge. The caller owns identity, permissions, drafts and persistence. */
-const props = defineProps<{ modelValue: string; readOnly?: boolean; contentKey?: string }>()
+import type { PlateDraftSubmission } from './agent-tasks/agentTaskModel'
+/** Editor-only bridge. The caller owns identity, permissions, drafts and persistence.
+ * Conversation drafts are submitted only through the host's `submitDraft`
+ * (explicit user action, correlated by request id); `agentCapability` says
+ * whether this editor may invoke local agents at all. Without both the frame
+ * shows conversations but offers no submit. */
+const props = defineProps<{ modelValue: string; readOnly?: boolean; contentKey?: string
+  submitDraft?: (submission: PlateDraftSubmission) => Promise<{ notice?: string } | void>; agentCapability?: () => Promise<boolean | null> }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; change: [value: string]; 'scoped-change': [key: string, value: string] }>()
 const frame = ref<HTMLIFrameElement>(), error = ref(''), presented = ref(false)
 const session = crypto.randomUUID(), channel = 'codeyun.plate'
@@ -89,8 +95,35 @@ function onMessage(event: MessageEvent) {
     else if (message.payload?.error) pending.reject(new Error(message.payload.error))
     else { pullSnapshot(); pending.resolve(message.payload) }
   }
+  else if (message.type === 'agent-capability-request') void replyCapability()
+  else if (message.type === 'submit-draft') void submitFromFrame(message.id, message.payload)
   else if (message.type === 'error') error.value = String(message.payload?.message)
   else if (message.type === 'change') acceptChange(message.payload)
+}
+const post = (type: string, payload?: unknown, id?: string) => frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type, id, payload }, location.origin)
+/** null = could not be determined (network/backend restart); the frame then
+ * offers a retry instead of treating it as a permission denial. */
+async function replyCapability() {
+  let canSubmit: boolean | null = false
+  if (!props.readOnly && props.submitDraft && props.agentCapability) {
+    try { canSubmit = await props.agentCapability() } catch { canSubmit = null }
+  }
+  post('agent-capability', { canSubmit: props.readOnly ? false : canSubmit })
+}
+/** The frame flushed its value before asking; pull it synchronously so the
+ * host's save sees the exact draft blocks the server will verify. */
+async function submitFromFrame(id: string, payload: (PlateDraftSubmission & { contentKey?: string; loadId?: number }) | undefined) {
+  try {
+    if (props.readOnly || !props.submitDraft) throw new Error('当前正文不可提交')
+    if (!payload?.conversationId || !payload.draftId || !Array.isArray(payload.blocks)) throw new Error('草稿格式无效')
+    if ((payload.contentKey ?? '') !== (props.contentKey ?? '') || payload.loadId !== loadId) throw new Error('正文已切换，请重新提交')
+    if (payload.executor !== 'cc' && payload.executor !== 'codex') throw new Error('请选择执行者')
+    pullSnapshot()
+    const result = await props.submitDraft({ conversationId: payload.conversationId, draftId: payload.draftId, executor: payload.executor, blocks: payload.blocks })
+    post('submit-result', result?.notice ? { ok: true, notice: result.notice } : { ok: true }, id)
+  } catch (reason) {
+    post('submit-result', { error: reason instanceof Error ? reason.message : String(reason) }, id)
+  }
 }
 function acceptChange(payload: { value?: unknown; contentKey?: string; loadId?: number } | undefined) {
   if (error.value || !Array.isArray(payload?.value)) return
@@ -111,6 +144,7 @@ watch([() => props.contentKey, () => props.modelValue, () => props.readOnly], (v
   // PG intentionally does not echo its own edits back as modelValue. A mode
   // switch must retain the latest bridge value, rather than reload that stale prop.
   else if (value[2] !== old[2]) load(lastContent || props.modelValue)
+  if (value[2] !== old[2] && ready) void replyCapability()
 })
 onMounted(() => {
   stopAgentStatus = subscribeDocumentAgentStatus(tasks => { agentStatuses = tasks; syncAgentStatus() })

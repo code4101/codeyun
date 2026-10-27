@@ -324,10 +324,12 @@ def refresh_lianti_faxiang_rank_page(
 
     from backend.core.fanxiu.activity.lianti_faxiang import (
         LIANTI_FAXIANG_ACTIVITY_TYPE,
-        LIANTI_FAXIANG_OFFICIAL_NAME,
     )
-    from backend.core.fanxiu.data_annotation.schedule_navigation import (
-        select_schedule_activity,
+    from backend.core.fanxiu.activity.runtime_schedule import (
+        read_fanxiu_activity_runtime_schedule,
+    )
+    from backend.core.fanxiu.data_annotation.schedule_cards import (
+        enter_schedule_occurrence_panel,
     )
 
     if str(occurrence.activity_type) != LIANTI_FAXIANG_ACTIVITY_TYPE:
@@ -347,18 +349,21 @@ def refresh_lianti_faxiang_rank_page(
 
     yield from context.go_scene(WORLD_SCENE_ID)
     yield from context.go_scene(SCHEDULE_SCENE_ID)
-    selected = yield from select_schedule_activity(
+    # A settled board remains readable until closePanelTime. Calendar date
+    # selection also checks the gameplay window and shifts the clock by whole
+    # days; after midnight that can even land before yesterday's startTime.
+    # Use the shared exact-instance panel contract, with the real business
+    # clock, rather than authorizing rank reads as gameplay participation.
+    selected = yield from enter_schedule_occurrence_panel(
         context,
-        LIANTI_FAXIANG_OFFICIAL_NAME,
-        day_offset=day_offset,
-        enter=True,
-        require_runtime_alignment=True,
-        expected_activity_id=int(occurrence.activity_id),
-        expected_runtime_id=str(occurrence.runtime_id),
-        expected_cross_count=int(occurrence.cross_count),
+        read_fanxiu_activity_runtime_schedule(),
+        activity_id=int(occurrence.activity_id),
+        runtime_id=str(occurrence.runtime_id),
         now=current,
     )
-    if not str(getattr(selected, "runtime_key", "") or ""):
+    if str((selected.get("task") or {}).get("key") or "") != (
+        f"{int(occurrence.activity_id)}:{occurrence.runtime_id}"
+    ):
         raise RuntimeError("炼体法相榜单刷新：#66 未回读精确 Runtime 实例标识")
 
     yield from _open_lianti_rank_scene(context)

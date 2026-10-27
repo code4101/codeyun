@@ -331,13 +331,20 @@ def agents(api, tmp_path, monkeypatch):
 
 def test_agent_reads_and_replies_inside_linked_document_without_graph_write(agents):
     from backend.core.project_graph.agent_content import reply_blocks
-    client, _, _, tasks = agents
+    from backend.core.project_graph.agent_sources import resolve_source
+    from backend.core.project_graph.conversation_content import find_mentions
+    client, _, engine, tasks = agents
     question = [{'type': 'p', 'id': 'q', 'children': [{'text': '1、问题'}]},
                 {'type': 'p', 'id': 'm', 'children': [{'text': '@claude 请回答'}]}]
     rid = graph(client, [text_node(A, copy.deepcopy(question))])
     doc_id = client.post(f'/files/{rid}/nodes/{A}/document', json={'action': 'promote'}).json()['documentId']
     client.put(f'/files/{rid}/ai-agent', json={'enabled': True})
-    task_id = client.post(f'/files/{rid}/ai-agent/scan', json={}).json()['created'][0]
+    # A legacy task already on disk (scanning no longer creates any).
+    with Session(engine) as db:
+        owner, node = db.get(User, 1), objects_of(client, rid)[A]
+        source = resolve_source(db, owner, A, node)
+        mention = find_mentions({**node, 'details': source['details']})[0]
+        task_id = tasks.create_task(rid, node, mention, {}, owner, 'http://127.0.0.1:1', source=source)['id']
     context = client.get(f'/files/{rid}/ai-agent/tasks/{task_id}/context', params={'nodeId': A}).json()
     assert context['documentId'] == doc_id and context['details'] == question
     # A concurrent user edit in the document must survive the reply merge.
@@ -352,8 +359,11 @@ def test_agent_reads_and_replies_inside_linked_document_without_graph_write(agen
         response = client.post(f'/files/{rid}/ai-agent/tasks/{task_id}/finish', json={'blocks': blocks})
         assert response.status_code == 200, response.text
     value = doc_value(client, doc_id)
-    assert value[1]['children'][0]['text'] == 'claude 请回答'
-    assert sum(block.get('aiTaskId') == task_id for block in value) == 1
+    from backend.core.project_graph import conversations as model
+    [conversation] = [block for block in value if block.get('type') == model.CONVERSATION]
+    [turn] = model.turns(conversation)
+    assert [block['id'] for block in model.question_of(turn)['children']] == ['q', 'm']
+    assert [a['aiTaskId'] for a in turn['children'] if a['type'] == model.ANSWER] == [task_id]
     assert value[-1]['children'][0]['text'] == '用户后续编辑'
     graph_after = client.get(f'/files/{rid}').json()
     assert graph_after['revision'] == graph_before['revision'] and graph_after['content'] == graph_before['content']

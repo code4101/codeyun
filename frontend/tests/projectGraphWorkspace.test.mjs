@@ -22,21 +22,24 @@ const mocks = {
   share: `export default {render:()=>null};`,
   // The independent-document editor has its own tests; the workspace only needs its public surface.
   linked: `export default {setup(_p,{expose}){expose({flush:async()=>true,canEdit:false});return()=>null}};`,
+  // The generic task queue has its own tests; opening a graph must not load it.
+  queue: `export const queueMounts={count:0}; export default {props:['documentId'],setup(_p,{expose}){queueMounts.count++;expose({reload:async()=>{}});return()=>null}};`,
   router: `import {reactive} from 'vue'; export const route=reactive({name:'ProjectGraph',params:{},query:{doc:'a'},hash:'#canvas',matched:[],meta:{supportsContentOnly:true}}); export const useRoute=()=>route; export const useRouter=()=>({replace:async value=>{route.query=value.query},resolve:target=>({href:'/'+target.name+'?doc='+target.query.doc+(target.query.ui?'&ui='+target.query.ui:'')+target.hash})}); export const onBeforeRouteLeave=()=>{};`,
   menu: `import {h} from 'vue'; export default {props:['items'],emits:['select'],setup(p,{emit}){
     const render=items=>items.map(item=>item.children?h('section',{'data-menu':item.id},render(item.children)):h('button',{'data-command':item.id,onClick:()=>emit('select',item.id)},item.label));
     return()=>h('header',{class:'workspace-menu'},render(p.items))}}`,
   storage: `export const docs=[{id:'a',title:'Alpha',folderId:'nested',bytes:new Uint8Array(),revision:1},{id:'b',title:'Beta',bytes:new Uint8Array(),revision:1}]; export const browserGraphStorage={}; export const listBrowserGraphDocuments=async()=>docs; export const listGraphFolders=async()=>[{id:'parent',title:'Parent',parentId:''},{id:'nested',title:'Nested',parentId:'parent'},{id:'empty',title:'Empty',parentId:''}]; export const changeGraphLibrary=async action=>{Object.assign(docs.find(doc=>doc.id===action.id),action)}; export const portableCalls={count:0}; export const createGraphLibrary=()=>({ownerId:1,portable:async()=>{portableCalls.count++;return {bytes:new Uint8Array([1]),unavailable:0}},storage:browserGraphStorage,change:changeGraphLibrary,migrateBrowser:async()=>{},list:async()=>({documents:docs.map(doc=>({...doc})),folders:await listGraphFolders()})});`,
-  editor: `import {h} from 'vue'; export const control={fail:false,flushes:0,downloads:0,command:null}; export default {props:['documentId','storage','title'],setup(p,{expose,emit}){control.command=value=>emit('command',value);control.persist=()=>p.storage.write(p.documentId,p.title,new Uint8Array([1]),0);expose({refreshMenu(){},executeMenu(){},focusAuxiliary(){},closeAuxiliary(){},flush:async()=>{control.flushes++; if(control.fail)throw new Error('save failed')},exportDocument(){control.downloads++}});return()=>h('div',{'data-editor':p.documentId},'canvas')}};`,
+  editor: `import {h} from 'vue'; export const control={fail:false,flushes:0,downloads:0,command:null,presented:true,hold:null}; export default {props:['documentId','storage','title'],setup(p,{expose,emit}){control.command=value=>emit('command',value);control.persist=()=>p.storage.write(p.documentId,p.title,new Uint8Array([1]),0);expose({refreshMenu(){},executeMenu(){},focusAuxiliary(){},closeAuxiliary(){},flush:async()=>{control.flushes++; if(control.hold)await control.hold; if(control.fail)throw new Error('save failed')},flushBeforeLeave:async()=>{if(!control.presented)return; control.flushes++; if(control.hold)await control.hold; if(control.fail)throw new Error('save failed')},exportDocument(){control.downloads++}});return()=>h('div',{'data-editor':p.documentId},'canvas')}};`,
 }
 const compiled = await build({
- stdin:{contents:`export {default as Page} from './src/plugins/modules/project-graph/GraphWorkspace.vue'; export {control} from 'editor-mock'; export {route} from 'vue-router'; export {portableCalls} from './storage';`,resolveDir:frontend},bundle:true,write:false,format:'esm',platform:'node',
+ stdin:{contents:`export {default as Page} from './src/plugins/modules/project-graph/GraphWorkspace.vue'; export {control} from 'editor-mock'; export {route} from 'vue-router'; export {portableCalls,docs} from './storage';`,resolveDir:frontend},bundle:true,write:false,format:'esm',platform:'node',
  plugins:[{name:'graph-test',setup(builder){
   builder.onResolve({filter:/\/WorkspaceMenu\.vue$/},()=>({namespace:'mock',path:'menu'}))
   builder.onResolve({filter:/^(vue|pinia)$/},args=>({path:pathToFileURL(path.join(frontend,args.path==='vue'?'node_modules/vue/index.mjs':'node_modules/pinia/dist/pinia.mjs')).href,external:true}))
   builder.onResolve({filter:/^(vue-router|editor-mock)$/},args=>({namespace:'mock',path:args.path==='vue-router'?'router':'editor'}))
   builder.onResolve({filter:/GraphShareDialog\.vue$/},()=>({namespace:'mock',path:'share'}))
   builder.onResolve({filter:/LinkedDocumentPanel\.vue$/},()=>({namespace:'mock',path:'linked'}))
+  builder.onResolve({filter:/AgentTaskQueue\.vue$/},()=>({namespace:'mock',path:'queue'}))
   builder.onResolve({filter:/ProjectGraphEditor\.vue$/},()=>({namespace:'mock',path:'editor'}))
   builder.onResolve({filter:/^\.\/storage$/},()=>({namespace:'mock',path:'storage'}))
   builder.onResolve({filter:/^@\//},args=>({path:path.join(frontend,'src',args.path.slice(2))+(path.extname(args.path)?'':'.ts')}))
@@ -47,7 +50,7 @@ const compiled = await build({
  }}]
 })
 globalThis.URL.createObjectURL=()=>'blob:test'; globalThis.URL.revokeObjectURL=()=>{}
-const {Page,control,route,portableCalls}=await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
+const {Page,control,route,portableCalls,docs}=await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
 const settle=async()=>{await nextTick();await new Promise(resolve=>setTimeout(resolve,0));await nextTick()}
 
 test('PG restores the last active tab, including settings, while explicit links take priority', async () => {
@@ -127,4 +130,66 @@ const downloads=portableCalls.count
  assert.equal(document.querySelector('[aria-label="每日记录"]'),null)
  assert.equal(document.querySelector('.journal-navigation'),null)
  app.unmount()
+})
+
+test('PG closes loading/failed tabs promptly, never waits on another save, and keeps failed-save drafts', async () => {
+ localStorage.clear(); Object.assign(control,{fail:false,presented:false,hold:new Promise(()=>{})})
+ docs.push({id:'c',title:'Gamma',bytes:new Uint8Array(),revision:1})
+ localStorage.setItem('codeyun.project-graph.tabs:1', JSON.stringify(['a','b','c']))
+ route.query={doc:'b'}
+ const tabTitles=()=>[...document.querySelectorAll('[role="tab"]')].map(el=>el.textContent.trim())
+ const close=name=>document.querySelector(`[aria-label="关闭 ${name}"]`).click()
+ let app=createApp(Page); app.directive('context-menu',{}); app.mount('#app'); await settle(); await settle()
+ assert.ok(document.querySelector('[data-editor="b"]'))
+ // Unpresented (loading or failed startup) canvas: no boot wait, no frame flush, closes now.
+ const flushes=control.flushes
+ close('Beta.prg'); await settle(); await settle()
+ assert.equal(control.flushes,flushes,'an unpresented canvas is not flushed')
+ assert.equal(tabTitles().length,2); assert.ok(document.querySelector('[data-editor="c"]'),'middle active tab selects its right neighbour')
+ // A presented canvas with a pending save: an inactive tab still closes immediately.
+ control.presented=true; let release; control.hold=new Promise(resolve=>{release=resolve})
+ control.command('save'); await settle()
+ assert.ok(document.querySelector('.busy'))
+ close('Alpha.prg'); await settle()
+ assert.deepEqual(tabTitles().map(t=>t.includes('Gamma')),[true],'inactive close does not wait for the save')
+ // The active close is queued (not dropped) behind the save, then flushes and closes.
+ close('Gamma.prg'); close('Gamma.prg'); await settle()
+ assert.equal(tabTitles().length,1)
+ control.hold=null; release(); await settle(); await settle(); await settle()
+ assert.equal(tabTitles().length,0); assert.equal(document.querySelector('[data-editor]'),null)
+ assert.deepEqual(JSON.parse(localStorage.getItem('codeyun.project-graph.tabs:1')),[])
+ app.unmount(); route.query={}
+ app=createApp(Page); app.directive('context-menu',{}); app.mount('#app'); await settle(); await settle()
+ assert.equal(tabTitles().length,0,'closing the last tab is not undone on reload')
+ app.unmount()
+ // Real dirty save failure keeps the tab, editor and error.
+ localStorage.setItem('codeyun.project-graph.tabs:1', JSON.stringify(['a','b'])); route.query={doc:'a'}; control.fail=true
+ app=createApp(Page); app.directive('context-menu',{}); app.mount('#app'); await settle(); await settle()
+ close('Alpha.prg'); await settle(); await settle()
+ assert.equal(tabTitles().length,2); assert.ok(document.querySelector('[data-editor="a"]'))
+ assert.ok(document.body.textContent.includes('save failed'))
+ // A close queued behind other work is frozen to its id: a route change meanwhile never closes the new tab.
+ control.fail=false; control.hold=new Promise(resolve=>{release=resolve})
+ control.command('save'); await settle()
+ close('Alpha.prg'); await settle()
+ route.query={doc:'b'}; control.hold=null; release(); await settle(); await settle(); await settle()
+ assert.equal(tabTitles().length,1); assert.ok(tabTitles()[0].includes('Beta'),'only the requested tab closed')
+ app.unmount(); docs.pop(); route.query={doc:'a'}; localStorage.clear()
+})
+
+test('PG switches away from a loading canvas promptly, but a presented save failure keeps the user there', async () => {
+ localStorage.clear(); Object.assign(control,{fail:false,presented:false,hold:new Promise(()=>{})})
+ localStorage.setItem('codeyun.project-graph.tabs:1', JSON.stringify(['a','b'])); route.query={doc:'a'}
+ const tab=name=>[...document.querySelectorAll('[role="tab"]')].find(el=>el.textContent.includes(name))
+ const app=createApp(Page); app.directive('context-menu',{}); app.mount('#app'); await settle(); await settle()
+ assert.ok(document.querySelector('[data-editor="a"]'))
+ const flushes=control.flushes
+ tab('Beta').click(); await settle(); await settle()
+ assert.ok(document.querySelector('[data-editor="b"]'),'unresolved boot/flush never blocks the switch')
+ assert.equal(control.flushes,flushes)
+ Object.assign(control,{presented:true,hold:null,fail:true})
+ tab('Alpha').click(); await settle(); await settle()
+ assert.ok(document.querySelector('[data-editor="b"]'),'dirty save failure blocks navigation')
+ assert.equal(route.query.doc,'b'); assert.ok(document.body.textContent.includes('save failed'))
+ control.fail=false; app.unmount(); route.query={doc:'a'}; localStorage.clear()
 })

@@ -2,7 +2,9 @@ import base64
 import copy
 from types import SimpleNamespace
 
-from backend.tests.test_project_graph_agents import agent_library, create_question, archive, paragraph  # noqa: F401
+import pytest
+
+from backend.tests.test_project_graph_agents import agent_library, create_question, archive, paragraph, seed_legacy_task  # noqa: F401
 from backend.tests.test_project_graph_files import library  # noqa: F401
 from backend.core.project_graph import agent_tasks as tasks, agent_readiness as readiness
 from backend.core.project_graph.agent_content import parse_reply, reply_blocks
@@ -60,98 +62,44 @@ def test_grouping_and_answer_arrival_do_not_reset_but_pending_question_edits_do(
     assert not readiness.is_ready(readiness.observe(ready, answered, 160), 160)
 
 
-def test_automatic_scan_waits_and_rechecks_queue_before_execution(agent_library, monkeypatch):
+def test_scan_never_claims_settled_mentions(agent_library, monkeypatch):
     import backend.api.project_graph_agents as api
     (client, _, _), launched = agent_library
-    monkeypatch.setattr(readiness, 'SETTLE_SECONDS', 60)
     clock = [1000.]
     monkeypatch.setattr(api, 'time', SimpleNamespace(time=lambda: clock[0]))
     doc, value = create_question(client)
     client.put(f'/files/{doc}/ai-agent', json={'enabled': True})
-    scan = lambda: client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created']
-    assert scan() == [] and launched == []
-    clock[0] += 59
-    assert scan() == []
-    value['details'].append(paragraph('editing below @', 'later'))
-    revision = client.get(f'/files/{doc}').json()['revision']
-    client.put(f'/files/{doc}/content', json={'content': archive(value), 'expectedRevision': revision})
-    assert scan() == []
-    clock[0] += 60
-    [identity] = scan()
-    assert client.get(f'/files/{doc}/ai-agent/tasks/{identity}/context').status_code == 200
-    # Keep typing in the current prepared body; the claimed round stays wrapped and identified.
-    value = persisted(client, doc)
-    assert value['details'][0]['type'] == 'codeyun-conversation'
-    assert value['details'][-1]['id'] == 'later'
-    value['details'][-1]['children'][0]['text'] = 'more unsent draft'
-    revision = client.get(f'/files/{doc}').json()['revision']
-    client.put(f'/files/{doc}/content', json={'content': archive(value), 'expectedRevision': revision})
-    assert client.get(f'/files/{doc}/ai-agent/tasks/{identity}/context').status_code == 423
-    assert scan() == []
-    clock[0] += 60
-    assert scan() == []
-    assert client.get(f'/files/{doc}/ai-agent/tasks/{identity}/context').status_code == 200
+    for _ in range(3):
+        clock[0] += 600
+        assert client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created'] == []
+    # The raw question is never promoted into a conversation by a background path.
+    assert persisted(client, doc)['details'] == value['details']
+    assert launched == [] and tasks.list_tasks(doc) == []
 
 
-def test_changed_question_refreshes_after_settling_and_consumed_task_is_retired(agent_library, monkeypatch):
-    import backend.api.project_graph_agents as api
+def test_legacy_interruption_resumes_automatically_without_manual_retry(agent_library, monkeypatch):
     (client, _, _), _ = agent_library
-    monkeypatch.setattr(readiness, 'SETTLE_SECONDS', 60)
-    clock = [1000.]
-    monkeypatch.setattr(api, 'time', SimpleNamespace(time=lambda: clock[0]))
+    import asyncio
+    import backend.db
+    from sqlmodel import Session
+    from backend.api.project_graph_agents import scheduler_loop
+    from backend.models import User
+    (client, _, engine), launched = agent_library
     doc, value = create_question(client)
     client.put(f'/files/{doc}/ai-agent', json={'enabled': True})
-    scan = lambda: client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created']
-    scan()
-    clock[0] += 60
-    [identity] = scan()
-    tasks.update_task(doc, identity, state='conflict', replyBlocks=[paragraph('obsolete report')])
-    value['details'][0]['children'][0]['text'] = 'new complete question'
-    def save():
-        revision = client.get(f'/files/{doc}').json()['revision']
-        client.put(f'/files/{doc}/content', json={'content': archive(value), 'expectedRevision': revision})
-    save()
-    scan()
-    assert tasks.get_task(doc, identity)['state'] == 'conflict'
-    clock[0] += 60
-    scan()
-    refreshed = tasks.get_task(doc, identity)
-    assert refreshed['state'] == 'queued' and refreshed['replyBlocks'] is None
-    assert 'new complete question' in refreshed['question']
-    assert len(refreshed['previousReports']) == 1
-    tasks.update_task(doc, identity, state='blocked', error='invalid_reply')
-    value['details'][1]['children'][0]['text'] = 'claude answer'
-    save()
-    scan()
-    assert tasks.get_task(doc, identity)['state'] == 'superseded'
-
-
-def test_saved_fenced_receipt_is_reused_and_replaced_source_is_archived(agent_library):
-    (client, _, _), _ = agent_library
-    doc, _ = create_question(client)
-    client.put(f'/files/{doc}/ai-agent', json={'enabled': True})
-    scan = lambda: client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created']
-    [identity] = scan()
-    tasks.update_task(doc, identity, state='blocked', error='invalid_reply',
-                      progress='Already checked.\n```json\n{"outcome":"completed","summary":"saved result"}\n```')
-    assert scan() == []
-    repaired = tasks.get_task(doc, identity)
-    assert repaired['state'] == 'applying'
-    assert repaired['replyBlocks'][0]['children'][0]['text'] == '+、saved result'
-    assert len(tasks.list_tasks(doc)) == 1
-    tasks.update_task(doc, identity, state='blocked', error='permission_denied', documentId='obsolete-source')
-    scan()
-    assert tasks.get_task(doc, identity)['state'] == 'superseded'
-
-
-def test_legacy_interruption_resumes_automatically_without_manual_retry(agent_library):
-    (client, _, _), _ = agent_library
-    doc, _ = create_question(client)
-    client.put(f'/files/{doc}/ai-agent', json={'enabled': True})
-    [identity] = client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created']
+    identity = seed_legacy_task(doc, value)
     tasks.update_task(doc, identity, state='blocked', error='invalid_reply', sessionId='original-session', progress='work saved')
     tasks.update_task(doc, identity, recoverAt=0.01)
-    client.post(f'/files/{doc}/ai-agent/scan', json={})
+    with Session(engine) as session:
+        session.add(User(id=1, username='test', hashed_password='', is_superuser=True))
+        session.commit()
+    monkeypatch.setattr(backend.db, 'engine', engine)
+
+    async def stop_after_iteration(_):
+        raise asyncio.CancelledError
+    monkeypatch.setattr(asyncio, 'sleep', stop_after_iteration)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(scheduler_loop())
     task = tasks.get_task(doc, identity)
     assert task['state'] == 'queued' and task['sessionId'] == 'original-session'
     assert task['cooldownCount'] == 1
@@ -173,9 +121,9 @@ def test_recovery_cooldown_releases_worker_and_does_not_bypass_permissions():
 def test_restart_reuses_legacy_fenced_receipt_without_model(agent_library, monkeypatch):
     from backend.core.project_graph import agent_worker as worker
     (client, _, _), _ = agent_library
-    doc, _ = create_question(client)
+    doc, value = create_question(client)
     client.put(f'/files/{doc}/ai-agent', json={'enabled': True})
-    [identity] = client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created']
+    identity = seed_legacy_task(doc, value)
     tasks.update_task(doc, identity, error='invalid_reply', progress='Checked.\n```json\n{"outcome":"completed","summary":"saved"}\n```')
     applied = []
     monkeypatch.setattr(worker, 'apply_saved_reply', lambda task: applied.append(task['replyBlocks']))

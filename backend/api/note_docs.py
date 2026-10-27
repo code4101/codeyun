@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import time
 import anyio
-from typing import Any, Literal, Optional
+from typing import Any, Callable, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
@@ -609,8 +609,15 @@ def apply_note_doc_update(
     current_user: User,
     *,
     source_kind: str = "user",
+    stage: Callable[[Session], None] | None = None,
 ) -> NoteNode:
     """Field-level optimistic save with an atomic version compare-and-set; commits.
+
+    ``stage`` lets a caller persist other rows atomically with this body change
+    (e.g. a task-pool submission): it runs after the version claim, right
+    before the single commit, on every attempt, because a lost version race
+    rolls back everything staged so far. An exception from ``stage`` or from
+    the commit rolls back the body change as well.
 
     The single write path for document bodies (HTTP, graph AI replies, ...).
     A stale ``base_version`` alone is not a conflict; only requested fields whose
@@ -669,7 +676,15 @@ def apply_note_doc_update(
             note.version = max(read_version, 1) + 1
         note.updated_at = time.time()
         session.add(note)
-        session.commit()
+        if stage is not None:
+            try:
+                stage(session)
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        else:
+            session.commit()
         session.refresh(note)
         break
     else:

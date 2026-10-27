@@ -107,7 +107,7 @@ function timeTitle(value?: number | null) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '补齐中'
 }
 // The header owns the mode switch and timestamps; see GraphWorkspace #details-actions.
-defineExpose({ flush, organize, canOrganize, organizing, toggleMode, canEdit, editing, switching, times, timeLabel, timeTitle })
+defineExpose({ flush, organize, canOrganize, organizing, toggleMode, canEdit, editing, switching, times, timeLabel, timeTitle, documentId })
 </script>
 <template>
   <div class="node-details">

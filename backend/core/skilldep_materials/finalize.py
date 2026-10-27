@@ -730,8 +730,13 @@ def verify_package(target: Path) -> dict[str, Any]:
 def finalize_in_place(target: Path, material_id: str, *, write: dict[str, bytes] | None = None,
                       move: dict[str, Path | str] | None = None, records: dict[str, int] | None = None,
                       scope: dict[str, Any], status: str, source: dict[str, Any], pending: list[str] | None = None,
-                      extra: dict[str, Any] | None = None, native: dict[str, str] | None = None) -> dict[str, Any]:
+                      extra: dict[str, Any] | None = None, native: dict[str, str] | None = None,
+                      known: dict[str, tuple[str, int]] | None = None) -> dict[str, Any]:
     """Finalize a package whose raw files already sit in (or are moved into) ``target`` -- no byte copies.
+
+    ``known`` maps package paths to ``(sha256, bytes)`` already verified by the download manifest; those
+    files are only size-checked instead of re-hashed (big packages on slow disks).  The returned
+    status comes from this single pass: the manifest is not re-read file by file afterwards.
 
     Downloads land directly in the package (``originals/``, the in-package landing area), so big
     materials are never read and rewritten: ``move`` renames files into place (instant on the same
@@ -766,6 +771,7 @@ def finalize_in_place(target: Path, material_id: str, *, write: dict[str, bytes]
         raise ValueError(f'files outside deliverable paths remain in {target}: {stray[:5]}')
     if set(records) - set(on_disk) or set(native) - set(on_disk):
         raise ValueError('records/native name files that are not in the package')
+    known = known or {}
     entries = []
     for rel in on_disk:
         path = target / rel
@@ -774,7 +780,14 @@ def finalize_in_place(target: Path, material_id: str, *, write: dict[str, bytes]
                 data = f.read() if native[rel] == 'html' else f.read(1 << 20)
             if why := native_problem(native[rel], data):
                 raise ValueError(f'not a usable native {native[rel]}: {rel}: {why}')
-        entries.append({'path': rel, 'bytes': path.stat().st_size, 'sha256': sha256_file(path),
+        size = path.stat().st_size
+        if rel in known:
+            digest, expected = known[rel]
+            if size != expected:
+                raise ValueError(f'{rel}: {size} bytes on disk, download manifest says {expected}')
+        else:
+            digest = sha256_file(path)
+        entries.append({'path': rel, 'bytes': size, 'sha256': digest,
                         'records': records.get(rel)} | ({'kind': native[rel]} if rel in native else {}))
     if status == 'finalized' and not native and not any(r.startswith('data/') and n > 0 for r, n in records.items()):
         raise ValueError('finalized package needs a native deliverable or a data/ file with records')
@@ -790,7 +803,9 @@ def finalize_in_place(target: Path, material_id: str, *, write: dict[str, bytes]
     tmp = target / 'manifest.json.tmp-write'
     tmp.write_bytes(mbytes)
     os.replace(tmp, target / 'manifest.json')
-    return verify_package(target) | {'manifest_sha256': sha256_bytes(mbytes)}
+    return {'status': 'verified', 'path': str(target), 'bad': [], 'reason': None, 'package_status': status,
+            'records_total': manifest['records_total'], 'fingerprint': manifest['content_fingerprint'],
+            'manifest_sha256': sha256_bytes(mbytes), 'hashed': len(on_disk) - len(set(known) & set(on_disk))}
 
 
 def copy_original(src: Path | str, expected_sha256: str) -> bytes:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -21,6 +22,11 @@ from backend.core.services.launcher import popen_service
 from backend.core.temp_paths import codeyun_temp_root
 
 APPLICATIONS = ('claude', 'codex', 'opencode')
+TOOL_PROFILES = ('default', 'read_only')
+# Read-only planners: the only built-in tools CC exposes; codex uses its own sandbox.
+READ_ONLY_CLAUDE_TOOLS = ('Read', 'Glob', 'Grep')
+MUTATING_CLAUDE_TOOLS = ('Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch',
+                         'Task', 'CronCreate', 'CronDelete', 'ScheduleWakeup')
 
 
 def native_error_code(value) -> str:
@@ -35,11 +41,72 @@ def native_error_code(value) -> str:
     return 'api_error'
 
 
-def native_command(application: str, *, session_id: str, resume: bool, prompt_path: Path,
-                   directory: Path) -> tuple[list[str], dict]:
-    """Native CLI argv; opencode intentionally does not use the DS resource route."""
-    env = os.environ.copy()
+CODEX_TOOL_ITEMS = {'command_execution', 'mcp_tool_call', 'file_change', 'web_search'}
+_RETRY = re.compile(r'(\d+)\s*/\s*\d+')
+
+
+def _status(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def activity_events(application: str, event: dict) -> list[dict]:
+    """Sanitized liveness events: tool name/id/error flag and provider retry count/status only.
+
+    Never includes tool inputs, results, commands or provider messages, so a
+    supervisor can tell a long live tool or an API retry loop from no progress.
+    """
+    out = []
     if application == 'claude':
+        if event.get('type') == 'system' and event.get('subtype') == 'api_retry':
+            out.append({'type': 'provider_retry', 'attempt': _status(event.get('attempt')),
+                        'status': _status(event.get('error_status'))})
+        if event.get('type') in {'assistant', 'user'}:
+            content = (event.get('message') or {}).get('content') if isinstance(event.get('message'), dict) else None
+            for item in content if isinstance(content, list) else []:
+                if not isinstance(item, dict):
+                    continue
+                if item.get('type') == 'tool_use':
+                    out.append({'type': 'activity', 'phase': 'tool-start', 'tool': str(item.get('name', ''))[:80],
+                                'id': str(item.get('id', ''))[:120]})
+                elif item.get('type') == 'tool_result':
+                    out.append({'type': 'activity', 'phase': 'tool-finish', 'id': str(item.get('tool_use_id', ''))[:120],
+                                'error': bool(item.get('is_error'))})
+    elif application == 'codex':
+        item = event.get('item') if isinstance(event.get('item'), dict) else {}
+        if event.get('type') in {'item.started', 'item.completed'} and item.get('type') in CODEX_TOOL_ITEMS:
+            out.append({'type': 'activity', 'phase': 'tool-start' if event['type'] == 'item.started' else 'tool-finish',
+                        'tool': item['type'], 'id': str(item.get('id', ''))[:120]})
+        if event.get('type') == 'error' and str(event.get('message', '')).startswith('Reconnecting'):
+            match = _RETRY.search(str(event.get('message')))
+            out.append({'type': 'provider_retry', 'attempt': int(match.group(1)) if match else None, 'status': None})
+    return out
+
+
+def native_command(application: str, *, session_id: str, resume: bool, prompt_path: Path,
+                   directory: Path, tool_profile: str = 'default',
+                   read_dirs: tuple = ()) -> tuple[list[str], dict]:
+    """Native CLI argv; opencode intentionally does not use the DS resource route.
+
+    ``tool_profile='read_only'`` limits CC to Read/Glob/Grep (``--tools`` removes
+    every other built-in tool) and runs codex in its ``read-only`` sandbox.
+    opencode has no read-only profile and is refused rather than guessed.
+    ``read_dirs`` (read-only CC only) are extra directories CC may read via
+    ``--add-dir``; codex's read-only sandbox already reads outside its cwd.
+    """
+    if tool_profile not in TOOL_PROFILES:
+        raise ValueError('Unknown tool profile')
+    env = os.environ.copy()
+    read_only = tool_profile == 'read_only'
+    if read_dirs and not read_only:
+        raise ValueError('read_dirs requires the read_only tool profile')
+    if application == 'claude' and read_only:
+        args = ['-p', '--output-format', 'stream-json', '--verbose',
+                '--resume' if resume else '--session-id', session_id,
+                *(['--add-dir', *map(str, read_dirs)] if read_dirs else []),
+                '--tools', ','.join(READ_ONLY_CLAUDE_TOOLS),
+                '--allowedTools', *READ_ONLY_CLAUDE_TOOLS,
+                '--disallowedTools', *MUTATING_CLAUDE_TOOLS]
+    elif application == 'claude':
         args = ['-p', '--output-format', 'stream-json', '--verbose',
                 '--resume' if resume else '--session-id', session_id,
                 '--allowedTools', 'Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebFetch', 'WebSearch',
@@ -47,9 +114,12 @@ def native_command(application: str, *, session_id: str, resume: bool, prompt_pa
     elif application == 'codex':
         from backend.core.codex.escalation import resolve_codex_executable
         env.pop('CODEX_THREAD_ID', None)
-        args = ['exec', '--json'] + (['resume', session_id] if resume else []) + ['-']
+        sandbox = ['-c', 'sandbox_mode="read-only"'] if read_only else []
+        args = ['exec', '--json'] + (['resume', session_id] if resume else []) + sandbox + ['-']
         return [resolve_codex_executable(prefer_desktop=True), *args], env
     elif application == 'opencode':
+        if read_only:
+            raise ValueError('opencode has no read-only tool profile')
         args = ['run', 'Read the attached task and return the requested final JSON.',
                 '--format', 'json', '--dir', str(directory)]
         if resume:
@@ -62,13 +132,20 @@ def native_command(application: str, *, session_id: str, resume: bool, prompt_pa
 
 def run_native_agent(application: str, prompt: str, *, directory: str | Path,
                      session_id: str = '', resume: bool = False, timeout: int = 3600,
-                     on_event=None, log_directory: Path | None = None) -> dict:
+                     on_event=None, log_directory: Path | None = None, tool_profile: str = 'default',
+                     read_dirs: tuple = ()) -> dict:
     """Stream session/progress/child ownership and return one bounded turn.
 
     A live child is always terminated before returning a timeout/error. A final
     text alone cannot turn a failed transport into completion.
     ``permission_denials`` lists denied tool names even on an ok turn; callers
     must not treat it as success unless the structured report says completed.
+    A resumed turn reporting another session stops at once (whole child tree)
+    with ``session_identity_mismatch``; the wrong session never keeps working.
+    Events: ``session``, ``process`` (identity, ``{}`` once stopped),
+    ``progress`` (text tail), ``session_mismatch`` and the sanitized
+    ``activity``/``provider_retry`` of ``activity_events``. An exception raised
+    by ``on_event`` stops the whole child tree before propagating.
     """
     if application not in APPLICATIONS:
         raise ValueError('Unknown native application')
@@ -86,7 +163,8 @@ def run_native_agent(application: str, prompt: str, *, directory: str | Path,
         prompt_path = root / 'task.md'
         prompt_path.write_text(prompt, encoding='utf-8')
         command, env = native_command(application, session_id=session_id, resume=resume,
-                                      prompt_path=prompt_path, directory=Path(directory))
+                                      prompt_path=prompt_path, directory=Path(directory),
+                                      tool_profile=tool_profile, read_dirs=tuple(read_dirs))
         try:
             with prompt_path.open('rb') as incoming, (root / 'out.jsonl').open('wb') as out, (root / 'err.log').open('wb') as err:
                 process = popen_service(command, cwd=str(directory), env=env, stdin=incoming,
@@ -95,7 +173,7 @@ def run_native_agent(application: str, prompt: str, *, directory: str | Path,
                 deadline = time.monotonic() + timeout
                 with (root / 'out.jsonl').open('rb') as reader:
                     pending, exited = b'', False
-                    while True:
+                    while failure != 'session_identity_mismatch':
                         pending += reader.read()
                         while b'\n' in pending:
                             line, pending = pending.split(b'\n', 1)
@@ -115,9 +193,13 @@ def run_native_agent(application: str, prompt: str, *, directory: str | Path,
                             if sid and (sid != session_id or not confirmed):
                                 if resume and session_id and sid != session_id:
                                     failure = 'session_identity_mismatch'
+                                    emit({'type': 'session_mismatch', 'expected': session_id, 'observed': str(sid)})
+                                    break
                                 session_id = str(sid)
                                 confirmed = True
                                 emit({'type': 'session', 'session_id': session_id, 'confirmed': True})
+                            for item in activity_events(application, event):
+                                emit(item)
                             if application == 'claude':
                                 if event.get('type') == 'assistant':
                                     chunks = (event.get('message') or {}).get('content', [])

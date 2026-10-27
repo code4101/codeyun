@@ -78,3 +78,10 @@ def test_preparation_and_answer_do_not_restart_the_quiet_gate():
     pending = task(find_mentions({'details': prepared})[0])
     after = apply_reply({'details': prepared}, pending, reply_blocks(pending['id'], {'summary': '回答'}))
     assert source_fingerprint({'details': after['details'], 'revision': 3}) == before
+
+
+def test_conversation_title_drops_entry_markers_but_question_keeps_source():
+    blocks = [p('1、  +、标题问题 @cc', 'q')]
+    prepared = prepare_conversations(blocks, 'n')
+    assert prepared[0]['title'] == '标题问题'
+    assert model.question_of(model.turns(prepared[0])[0])['children'] == blocks

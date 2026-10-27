@@ -297,7 +297,9 @@ window.addEventListener('message', async event => {
       try {
         if (!project) throw new Error('编辑器尚未就绪');
         if (collaboration) await collaboration.flush();
-        else if (!readOnly) do { await save(); } while (fingerprint() !== lastSaved);
+        // Same dirty predicate as beforeunload: a clean canvas acknowledges at
+        // once, never waiting on a background remote pull; an in-flight save is awaited.
+        else if (!readOnly && (saving || fingerprint() !== lastSaved)) do { await save(); } while (fingerprint() !== lastSaved);
         send('flushed', { id: message.id });
       } catch (error) { send('flushed', { id: message.id, error: String(error) }); }
     }

@@ -161,29 +161,44 @@ def create_question(client):
     return row['id'], value
 
 
-def test_default_off_owner_settings_and_repeated_scans_claim_only_once(agent_library):
+def seed_legacy_task(doc, value, owner_id=1):
+    """A legacy GAI task already on disk; scanning no longer creates any."""
+    from backend.models import User
+    mention = find_mentions(value)[0]
+    task = tasks.create_task(doc, value, mention, {}, User(id=owner_id, username='test', hashed_password=''),
+                             'http://127.0.0.1:1', source={'subject': value['uuid']})
+    return task['id']
+
+
+def seed_promoted_legacy_task(client, doc, value, owner_id=1):
+    """A legacy task created (before retirement) after promoting its question into a conversation."""
+    from backend.core.project_graph.conversation_content import prepare_conversations
+    promoted = {**value, 'details': prepare_conversations(value['details'], value['uuid'])}
+    revision = client.get(f'/files/{doc}').json()['revision']
+    assert client.put(f'/files/{doc}/content', json={'content': archive(promoted), 'expectedRevision': revision}).status_code == 200
+    return seed_legacy_task(doc, promoted, owner_id)
+
+
+def test_scan_is_disabled_and_never_creates_tasks_from_text(agent_library):
     (client, owner, _), launched = agent_library
     doc, _ = create_question(client)
     assert client.get(f'/files/{doc}/ai-agent').json()['enabled'] is False
-    assert client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['disabled']
-    assert launched == []
     assert client.put(f'/files/{doc}/ai-agent', json={'enabled': True}).status_code == 200
-    first = client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created']
-    assert len(first) == 1
-    for _ in range(4):
-        assert client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created'] == []
-    assert len(client.get(f'/files/{doc}/ai-agent').json()['tasks']) == 1
+    for _ in range(3):
+        result = client.post(f'/files/{doc}/ai-agent/scan', json={}).json()
+        assert result['created'] == [] and result['disabled'] is True
+    assert launched == [] and client.get(f'/files/{doc}/ai-agent').json()['tasks'] == []
     owner['id'] = 2
-    assert client.get(f'/files/{doc}/ai-agent').status_code == 404
+    assert client.post(f'/files/{doc}/ai-agent/scan', json={}).status_code == 404
 
 
 def test_finished_report_merges_once_and_preserves_other_edits(agent_library):
     (client, _, _), _ = agent_library
     doc, value = create_question(client)
     client.put(f'/files/{doc}/ai-agent', json={'enabled': True})
-    task_id = client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created'][0]
+    task_id = seed_promoted_legacy_task(client, doc, value)
     body = client.get(f'/files/{doc}').json()
-    # The scan persisted the prepared conversation; the user edits that body, not the stale raw value.
+    # The legacy task's conversation is persisted; the user edits that body, not the stale raw value.
     value = import_prg(base64.b64decode(body['content']))['fixture']
     assert texts(model.question_of(only_turn(value))['children']) == ['1、say hello', '@claude answer']
     value['details'].append(paragraph('new user text', 'later'))
@@ -206,11 +221,11 @@ def test_finished_report_merges_once_and_preserves_other_edits(agent_library):
 
 def test_collaborative_reply_uses_normal_commit_log(agent_library):
     (client, _, _), _ = agent_library
-    doc, _ = create_question(client)
+    doc, value = create_question(client)
     revision = client.get(f'/files/{doc}').json()['revision']
     assert client.post(f'/files/{doc}/collaboration', json={'expectedRevision': revision}).status_code == 200
     client.put(f'/files/{doc}/ai-agent', json={'enabled': True})
-    task_id = client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created'][0]
+    task_id = seed_legacy_task(doc, value)
     blocks = reply_blocks(task_id, {'summary': 'hello'})
     tasks.update_task(doc, task_id, state='applying', replyBlocks=blocks)
     response = client.post(f'/files/{doc}/ai-agent/tasks/{task_id}/finish', json={'blocks': blocks})
@@ -248,9 +263,9 @@ def test_worker_persists_early_session_and_retries_same_session_before_fresh_han
     from types import SimpleNamespace
     from backend.core.project_graph import agent_worker as worker
     (client, _, _), _ = agent_library
-    doc, _ = create_question(client)
+    doc, value = create_question(client)
     client.put(f'/files/{doc}/ai-agent', json={'enabled': True})
-    task_id = client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created'][0]
+    task_id = seed_legacy_task(doc, value)
     calls, clock = [], [1000.]
     monkeypatch.setattr(worker, 'time', SimpleNamespace(time=lambda: clock[0], sleep=lambda delay: clock.__setitem__(0, clock[0] + delay)))
     def run(application, prompt, **kwargs):
@@ -280,9 +295,9 @@ def test_worker_persists_early_session_and_retries_same_session_before_fresh_han
 def test_restart_after_verified_output_only_retries_writeback(agent_library, monkeypatch):
     from backend.core.project_graph import agent_worker as worker
     (client, _, _), _ = agent_library
-    doc, _ = create_question(client)
+    doc, value = create_question(client)
     client.put(f'/files/{doc}/ai-agent', json={'enabled': True})
-    task_id = client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created'][0]
+    task_id = seed_legacy_task(doc, value)
     tasks.update_task(doc, task_id, state='applying', replyBlocks=reply_blocks(task_id, {'summary': 'saved'}))
     def forbidden(*args, **kwargs):
         raise AssertionError('Must not replay model work')
@@ -295,9 +310,9 @@ def test_restart_after_verified_output_only_retries_writeback(agent_library, mon
 
 def test_alive_process_owner_prevents_duplicate_worker_launch(agent_library, monkeypatch):
     (client, _, _), _ = agent_library
-    doc, _ = create_question(client)
+    doc, value = create_question(client)
     client.put(f'/files/{doc}/ai-agent', json={'enabled': True})
-    task_id = client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created'][0]
+    task_id = seed_legacy_task(doc, value)
     tasks.update_task(doc, task_id, worker={'pid': 42, 'created': 1})
     monkeypatch.setattr(tasks, 'process_alive', lambda identity: identity.get('pid') == 42)
     def forbidden(*args, **kwargs):
@@ -350,7 +365,7 @@ def test_conflict_retry_refreshes_question_and_does_not_reapply_stale_report(age
     (client, _, _), _ = agent_library
     doc, value = create_question(client)
     client.put(f'/files/{doc}/ai-agent', json={'enabled': True})
-    task_id = client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created'][0]
+    task_id = seed_legacy_task(doc, value)
     tasks.update_task(doc, task_id, state='conflict', replyBlocks=reply_blocks(task_id, {'summary': 'old answer'}))
     value['details'][0]['children'][0]['text'] = '1、new question'
     revision = client.get(f'/files/{doc}').json()['revision']
@@ -369,9 +384,9 @@ def test_backend_restart_recovers_existing_task_even_after_feature_is_disabled(a
     from backend.models import User
     from sqlmodel import Session
     (client, _, engine), launched = agent_library
-    doc, _ = create_question(client)
+    doc, value = create_question(client)
     client.put(f'/files/{doc}/ai-agent', json={'enabled': True})
-    task_id = client.post(f'/files/{doc}/ai-agent/scan', json={}).json()['created'][0]
+    task_id = seed_legacy_task(doc, value)
     client.put(f'/files/{doc}/ai-agent', json={'enabled': False})
     with Session(engine) as session:
         session.add(User(id=1, username='test', hashed_password='', is_superuser=True))

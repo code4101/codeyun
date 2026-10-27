@@ -71,6 +71,7 @@ defineExpose({ flush, organize: () => editor.value?.organize(), note, state, can
       :readonly="reading || !canEdit"
       readonly-presentation
       :compact="compact"
+      :agent-document-id="documentRef"
       editor-layout="fill"
       :on-save="session.save"
       :on-save-keepalive="session.saveKeepalive"
