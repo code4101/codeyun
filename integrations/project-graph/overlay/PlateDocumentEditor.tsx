@@ -73,7 +73,8 @@ export default function PlateDocumentEditor({ value, onChange, readOnly = false,
   });
   useLayoutEffect(() => { onReady?.(() => editor.children); }, [editor, onReady]);
   return <Plate editor={editor} readOnly={readOnly} onValueChange={({ value }) => { if (!readOnly) onChange(value); }}>
-    <EditorContainer><Editor variant="nodeDetails" onPaste={event => {
+    {/* The iframe viewport bounds the container, so it scrolls and the sticky toolbar stays pinned. */}
+    <EditorContainer className="h-dvh"><Editor variant="nodeDetails" onPaste={event => {
       const files = event.clipboardData.files;
       if (!readOnly && Array.from(files).some(file => file.type.startsWith('image/'))) {
         // Handle binary clipboard images before text/Markdown deserializers.

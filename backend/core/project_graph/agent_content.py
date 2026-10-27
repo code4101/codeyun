@@ -13,8 +13,12 @@ import mimetypes
 import re
 from pathlib import Path
 
-MENTION = re.compile(r'(?<![\w@/])@(claude|codex|opencode)\b', re.I)
-NAME = re.compile(r'(?<![\w@/])@?(claude|codex|opencode)\b', re.I)
+# Public spellings map to native applications; legacy spellings remain valid.
+MENTION_APPLICATIONS = {'cc': 'claude', 'cx': 'codex', 'claude': 'claude',
+                        'codex': 'codex', 'opencode': 'opencode'}
+_NAMES = '|'.join(re.escape(name) for name in MENTION_APPLICATIONS)
+MENTION = re.compile(r'(?<![\w@/])@(' + _NAMES + r')\b', re.I)
+NAME = re.compile(r'(?<![\w@/])@?(' + _NAMES + r')\b', re.I)
 SKIP = {'a', 'link', 'code_block', 'code_line', 'code', 'pre'}
 
 
@@ -67,7 +71,7 @@ def find_mentions(node: dict) -> list[dict]:
         for match in matches:
             occurrence = sum(1 for name in NAME.finditer(text) if name.start() < match.start())
             anchor = block.get('id') or digest(source_value(block))
-            found.append({'application': match.group(1).lower(), 'anchor': anchor,
+            found.append({'application': MENTION_APPLICATIONS[match.group(1).lower()], 'anchor': anchor,
                           'occurrence': occurrence, 'marker': match.group(0),
                           'sourceHash': digest(source_value(group)),
                           'question': plain_text(group), 'blocks': copy.deepcopy(group)})

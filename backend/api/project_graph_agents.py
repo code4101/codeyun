@@ -1,4 +1,9 @@
-"""Owner-authorized engineering scans, selective context and atomic reply merge."""
+"""Owner-authorized engineering scans, selective context and atomic reply merge.
+
+A node body may be a reference to an independent document. Scans, context and
+replies then use that document through the note-docs provider (real ACL and
+field-level version checks); the graph's reference is never rewritten.
+"""
 import asyncio
 import logging
 import time
@@ -14,6 +19,7 @@ from backend.core.project_graph.collaboration import GraphRoom, graph_role
 from backend.core.project_graph.codec import import_prg, export_prg
 from backend.core.project_graph.agent_content import find_mentions, claim_key, connected_context, apply_reply
 from backend.core.project_graph import agent_tasks as tasks
+from backend.core.project_graph.document_refs import document_ref
 from backend.db import get_session
 from backend.models import User, GraphResource, ResourceAccessGrant
 
@@ -39,7 +45,7 @@ class FinishReply(BaseModel):
 def require_owner(session, doc_id, user):
     graph_role(session, doc_id, user)
     if session.get(GraphResource, doc_id).owner_id != user.id:
-        raise HTTPException(403, '只有图所有者可以管理 AI Agent')
+        raise HTTPException(403, '只有图所有者可以管理 Agent 值守')
 
 
 def require_execution_authority(session, doc_id, user):
@@ -50,7 +56,7 @@ def require_execution_authority(session, doc_id, user):
     """
     require_owner(session, doc_id, user)
     if not user.is_superuser:
-        raise HTTPException(403, '仅本机管理员可开启本机 AI Agent')
+        raise HTTPException(403, '仅本机管理员可开启 Agent 值守')
     grants = session.exec(select(ResourceAccessGrant).where(
         ResourceAccessGrant.resource_type == 'project_graph', ResourceAccessGrant.resource_id == str(doc_id),
         ResourceAccessGrant.role.in_(['editor', 'manager']), ResourceAccessGrant.subject_key != f'user:{user.id}')).first()
@@ -64,6 +70,12 @@ async def read_objects_public(doc_id, session, user):
     entry = await read_entry(doc_id, session, user)
     objects = await asyncio.to_thread(lambda: import_prg(base64.b64decode(entry['content'])))
     return entry, objects
+
+
+def body_of(session, user, node: dict) -> dict:
+    """The node with its effective body: linked document content or inline details."""
+    from backend.api.project_graph_documents import effective_body
+    return effective_body(session, user, node) if node else node
 
 
 def task_or_404(doc_id, task_id):
@@ -114,11 +126,12 @@ async def scan_document(doc_id: int, session: Session, user: User, *, node_ids=(
             for node_id, node in objects.items():
                 if node_id.startswith('@') or (scope and node_id not in scope):
                     continue
-                for mention in find_mentions(node):
+                body = body_of(session, user, node)
+                for mention in find_mentions(body):
                     key = claim_key(node_id, mention)
                     if key in claims:
                         continue
-                    task = tasks.create_task(doc_id, node, mention, connected_context(objects, node_id), user, base_url)
+                    task = tasks.create_task(doc_id, body, mention, connected_context(objects, node_id), user, base_url)
                     claims.add(key)
                     created.append(task['id'])
             config.update(lastScanAt=now, nextScanAt=tasks.next_boundary(now, config['intervalMinutes']), lastError='')
@@ -145,7 +158,7 @@ async def read_context(doc_id: int, task_id: str, nodeId: str | None = None,
     _, objects = await read_objects_public(doc_id, session, user)
     context = connected_context(objects, task['nodeId'])
     if task['state'] in {'queued', 'running', 'retry_wait'}:
-        current = [m for m in find_mentions(objects.get(task['nodeId'], {}))
+        current = [m for m in find_mentions(body_of(session, user, objects.get(task['nodeId'], {})))
                    if claim_key(task['nodeId'], m) == task['claimKey']]
         if len(current) != 1 or current[0]['sourceHash'] != task['sourceHash']:
             raise HTTPException(409, '原提问已改变，请重新确认任务')
@@ -153,8 +166,11 @@ async def read_context(doc_id: int, task_id: str, nodeId: str | None = None,
         return {'task': tasks.public_task(task), 'question': task['question'], 'index': context}
     if nodeId not in {n['id'] for n in context['nodes']}:
         raise HTTPException(404, '节点不在任务的连通上下文中')
-    node = objects[nodeId]
-    return {'id': nodeId, 'title': node.get('text', ''), 'details': node.get('details', [])}
+    node = body_of(session, user, objects[nodeId])
+    result = {'id': nodeId, 'title': node.get('text', ''), 'details': node.get('details', [])}
+    if 'documentId' in node:
+        result.update(documentId=node['documentId'], documentAvailable=node['documentAvailable'])
+    return result
 
 
 @router.post('/{doc_id}/ai-agent/tasks/{task_id}/retry')
@@ -164,12 +180,12 @@ async def retry_task(doc_id: int, task_id: str, session: Session = Depends(get_s
     if task['state'] in tasks.ACTIVE or task['state'] == 'completed':
         raise HTTPException(409, '任务仍在运行或已完成')
     if not tasks.get_config(doc_id)['enabled']:
-        raise HTTPException(409, '请先开启 AI Agent')
+        raise HTTPException(409, '请先开启 Agent 值守')
     require_execution_authority(session, doc_id, user)
     changes = {}
     if task['state'] == 'conflict':
         _, objects = await read_objects_public(doc_id, session, user)
-        node = objects.get(task['nodeId'], {})
+        node = body_of(session, user, objects.get(task['nodeId'], {}))
         matching = [m for m in find_mentions(node) if claim_key(task['nodeId'], m) == task['claimKey']]
         if len(matching) != 1:
             raise HTTPException(409, '原标记已移除或替换；请为新问题添加新的 @ 标记')
@@ -201,6 +217,18 @@ async def finish_task(doc_id: int, task_id: str, body: FinishReply,
                 if task['nodeId'] not in objects:
                     raise HTTPException(409, '原节点已删除')
                 before = objects[task['nodeId']]
+                linked = document_ref(before)
+                if linked:
+                    # The reply belongs in the referenced document; the graph
+                    # keeps only its reference and is not written.
+                    from backend.api.project_graph_documents import update_document_body
+                    def merge(value):
+                        return apply_reply({**before, 'details': value}, task, body.blocks)['details']
+                    try:
+                        await asyncio.to_thread(update_document_body, session, user, linked, merge, 'ai-' + task_id)
+                    except ValueError as exc:
+                        raise HTTPException(409, str(exc)) from exc
+                    break
                 try:
                     after = apply_reply(before, task, body.blocks)
                 except ValueError as exc:

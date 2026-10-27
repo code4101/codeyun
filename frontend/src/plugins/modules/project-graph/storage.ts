@@ -1,4 +1,5 @@
 import { useUserStore } from '@/store/userStore'
+import type { NodeDocumentAction } from './documentRefs'
 export type GraphRole = 'viewer' | 'editor' | 'manager'
 export interface GraphNodeDetails { id: string; title: string; value: unknown[]; createdAt?: number | null; updatedAt?: number | null; readOnly?: boolean; lockedBy?: string }
 export interface GraphAccess { owner: { id: number; username: string; nickname: string | null }; grants: { userId: number; username: string; nickname: string | null; role: 'viewer' | 'editor' | 'deny' }[] }
@@ -167,5 +168,20 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
     return { entries: result.entries.map((row: any) => document({ ...row, content: '' })), ids: result.ids.map(String) }
   }
   const agentRequest = (id: string, path = '', method = 'GET', body?: unknown) => request(`/${id}/ai-agent${path}`, method, body)
-  return { ownerId, storage, list, create, change, operate, migrateBrowser, getAccess, setAccess, setCollaborative, agentRequest }
+  /** Reference changes are durable graph edits on the server (lease or revision
+   * CAS); a created/promoted document commits atomically with its reference. */
+  function nodeDocument(id: string, nodeId: string, action: NodeDocumentAction, documentId?: string): Promise<{ documentId: string | null; created?: boolean }> {
+    const path = `/${id}/nodes/${encodeURIComponent(nodeId)}/document`
+    return action === 'detach' ? request(path, 'DELETE') : request(path, 'POST', { action, documentId })
+  }
+  /** Explicit portable download: the saved PRG plus readable document snapshots. */
+  async function portable(id: string): Promise<{ bytes: Uint8Array; unavailable: number }> {
+    check()
+    let response = await fetch(`/api/project-graph/files/${id}/portable`, { headers: { Authorization: `Bearer ${user.token}` } })
+    if (response.status === 401 && await user.refreshAccessToken()) response = await fetch(`/api/project-graph/files/${id}/portable`, { headers: { Authorization: `Bearer ${user.token}` } })
+    check()
+    if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail ?? `下载失败（${response.status}）`)
+    return { bytes: new Uint8Array(await response.arrayBuffer()), unavailable: Number(response.headers.get('X-CodeYun-Unavailable-Documents') || 0) }
+  }
+  return { ownerId, storage, list, create, change, operate, migrateBrowser, getAccess, setAccess, setCollaborative, agentRequest, nodeDocument, portable }
 }

@@ -2,6 +2,8 @@
 
 Import is idempotent by parent/name; it never overwrites an existing file. This API
 also serves the local import CLI, so ownership and numbering have one authority.
+Node bodies may be references to independent documents (project_graph_documents.py);
+ordinary reads/saves/copies carry references only, never document bodies.
 """
 from __future__ import annotations
 
@@ -159,6 +161,8 @@ def create_entry(body: CreateEntry, session: Session = Depends(get_session), use
     title, name_key = normalized_name(body.title, body.kind)
     data = decode_content(body.content)
     original = decode_content(body.original) if body.original is not None else data
+    # Snapshots become owned documents; never keep them readable via /original.
+    original = strip_portable_member(original)
     if body.kind == 'folder' and data:
         raise HTTPException(422, '文件夹不能包含文件内容')
     # Retry the whole allocation transaction on collision, including allocations
@@ -172,10 +176,13 @@ def create_entry(body: CreateEntry, session: Session = Depends(get_session), use
                 if body.skipExisting and existing.kind == body.kind:
                     return {**metadata(existing, 'manager'), 'skipped': True}
                 raise HTTPException(409, '同名文件或文件夹已存在')
+            # A portable PRG restores its document snapshots as new documents
+            # owned by the importer, in this same transaction.
+            content = restore_portable_documents(session, user, data)
             rid = allocate_resource_id(session, RESOURCE_TYPE_GRAPH, uuid.uuid4().hex)
             entry = GraphResource(id=rid, owner_id=user.id, kind=body.kind, title=title,
-                name_key=name_key, parent_id=body.parentId, content=data, original=original,
-                revision=1 if data else 0)
+                name_key=name_key, parent_id=body.parentId, content=content, original=original,
+                revision=1 if content else 0)
             session.add(entry)
             session.commit()
             return {**metadata(entry, 'manager'), 'skipped': False}
@@ -380,6 +387,7 @@ def write_content(resource_id: int, body: WriteContent, session: Session = Depen
     data = decode_content(body.content)
     if not data:
         raise HTTPException(422, '不能用空内容覆盖文件')
+    reject_portable_save(data)
     base = decode_content(body.baseContent) if body.baseContent is not None else None
     not_collaborative = ~select(ObjectHead).where(ObjectHead.resource_id == resource_id).exists()
     collaborative_conflict = HTTPException(409, '此文件已启用协作，请通过协作编辑保存，普通保存已拒绝')
@@ -466,3 +474,6 @@ from backend.api.project_graph_collaboration import router as collaboration_rout
 router.include_router(collaboration_router)
 from backend.api.project_graph_agents import router as agents_router
 router.include_router(agents_router)
+from backend.api.project_graph_documents import (router as documents_router,
+    restore_portable_documents, reject_portable_save, strip_portable_member)
+router.include_router(documents_router)

@@ -8295,6 +8295,19 @@ def create_note(
     """
     Create a new note.
     """
+    db_note = build_note_node(note, current_user.id, session)
+    session.add(db_note)
+    session.commit()
+    session.refresh(db_note)
+    return _serialize_note_read(db_note, current_user)
+
+
+def build_note_node(note: NoteCreate, owner_id: int, session: Session) -> NoteNode:
+    """Validate and build a new note with a freshly allocated identity, uncommitted.
+
+    Public for providers (e.g. note documents) that must create a note inside a
+    larger transaction; the caller adds, commits or rolls back the session.
+    """
     try:
         validate_note_body(note.format_type, note.content)
     except ValueError as exc:
@@ -8373,7 +8386,7 @@ def create_note(
         id=note_identity.primary_id,
         numeric_id=note_identity.numeric_id,
         legacy_id=note_identity.legacy_id,
-        user_id=current_user.id,
+        user_id=owner_id,
         title=note.title,
         content=note.content,
         format_type=note.format_type,
@@ -8397,11 +8410,7 @@ def create_note(
         start_at=note.start_at if note.start_at is not None else current_time,
         history=[]
     )
-    
-    session.add(db_note)
-    session.commit()
-    session.refresh(db_note)
-    return _serialize_note_read(db_note, current_user)
+    return db_note
 
 @router.post("/merge", response_model=NoteRead)
 def consolidate_notes(

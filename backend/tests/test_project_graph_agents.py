@@ -36,15 +36,21 @@ def task_for(value, mention=None):
     return {**mention, 'id': 'a' * 32, 'nodeId': value['uuid'], 'claimKey': claim_key(value['uuid'], mention)}
 
 
+@pytest.mark.parametrize('marker,application', [('@cc', 'claude'), ('@cx', 'codex'),
+                                              ('@CC', 'claude'), ('@CX', 'codex'),
+                                              ('@claude', 'claude'), ('@codex', 'codex'),
+                                              ('@opencode', 'opencode')])
 @pytest.mark.parametrize('prefix', ['1、', '+、', '-、', ''])
-def test_question_forms_and_only_consumed_at_is_removed(prefix):
-    value = node([paragraph(prefix + 'question', 'q'), paragraph('@claude 请回答', 'mark')])
+def test_question_forms_and_only_consumed_at_is_removed(prefix, marker, application):
+    value = node([paragraph(prefix + 'question', 'q'), paragraph(marker + ' 请回答', 'mark')])
     task = task_for(value)
+    assert task['application'] == application
+    assert task['marker'] == marker
     blocks = reply_blocks(task['id'], {'summary': 'answer', 'details': 'details'})
     result = apply_reply(value, task, blocks)
-    assert value['details'][1]['children'][0]['text'] == '@claude 请回答'
+    assert value['details'][1]['children'][0]['text'] == marker + ' 请回答'
     assert result['details'][0] == value['details'][0]
-    assert result['details'][1]['children'][0]['text'] == 'claude 请回答'
+    assert result['details'][1]['children'][0]['text'] == marker[1:] + ' 请回答'
     assert result['details'][2]['children'][0]['text'] == '+、answer'
     assert result['details'][3]['type'] == 'codeyun-collapse'
     assert result['details'][3]['collapsed'] is True
@@ -186,15 +192,17 @@ def test_incomplete_and_invalid_receipts_cannot_be_completed():
         parse_reply('{"summary":"done"}')
 
 
-def test_two_mentions_in_one_paragraph_keep_stable_claims_after_first_reply():
-    value = node([paragraph('1、hello @claude answer; @codex answer', 'both')])
+@pytest.mark.parametrize('first_name,second_name', [('claude', 'codex'), ('cc', 'cx'),
+                                                  ('cc', 'codex'), ('claude', 'cx')])
+def test_two_mentions_in_one_paragraph_keep_stable_claims_after_first_reply(first_name, second_name):
+    value = node([paragraph(f'1、hello @{first_name} answer; @{second_name} answer', 'both')])
     mentions = find_mentions(value)
     first, second = task_for(value, mentions[0]), task_for(value, mentions[1])
     result = apply_reply(value, first, reply_blocks(first['id'], {'summary': 'first'}))
     second['id'] = 'b' * 32
     result = apply_reply(result, second, reply_blocks(second['id'], {'summary': 'second'}))
     assert not find_mentions(result)
-    assert result['details'][0]['children'][0]['text'] == '1、hello claude answer; codex answer'
+    assert result['details'][0]['children'][0]['text'] == f'1、hello {first_name} answer; {second_name} answer'
 
 
 def test_worker_persists_early_session_and_retries_same_session_before_fresh_handoff(agent_library, monkeypatch):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 import anyio
 from typing import Any, Literal, Optional
@@ -495,28 +496,94 @@ def _save_resource_access_grants(
         session.add(grant)
 
 
-@router.get("/{note_ref}", response_model=NoteDocDetail)
-async def read_note_doc(
-    note_ref: str,
-    current_user: User | None = Depends(get_optional_current_user_from_token),
-    session: Session = Depends(get_session),
-):
-    note = _get_note_by_ref_or_404(session, note_ref)
-    access = _resolve_doc_resource_access(session, note, current_user)
-    _require_resource_access(access, "viewer")
-    return _serialize_doc_note_detail(session, note, current_user=current_user, access=access)
+# ---------------------------------------------------------------------------
+# Public document provider API.
+#
+# Other features (e.g. pgraph nodes) only hold a document's public numeric ID
+# and go through these functions, so identity, ACL, field-level conflicts,
+# history and change broadcast have exactly one implementation. A reference
+# never grants access: every call resolves the caller's own role on the note.
+# ---------------------------------------------------------------------------
+
+PLATE_SCHEMA = "codeyun.plate"
 
 
-@router.put("/{note_ref}", response_model=NoteDocDetail)
-def update_note_doc(
+class NoteDocCreateRequest(BaseModel):
+    title: str = Field(default="未命名文档", max_length=255)
+    # Plate envelope; empty means a new document with one empty paragraph.
+    content: Optional[str] = None
+
+
+def plate_envelope(value: list[Any]) -> str:
+    """Serialize Plate blocks to the versioned body format used by notes."""
+    return json.dumps({"schema": PLATE_SCHEMA, "version": 1, "value": value}, ensure_ascii=False)
+
+
+def plate_value(note: NoteNode) -> list[Any] | None:
+    """Plate blocks of a document, or None when its body is not Plate."""
+    if note.format_type != "plate":
+        return None
+    try:
+        body = json.loads(note.content or "")
+    except ValueError:
+        return None
+    value = body.get("value") if isinstance(body, dict) and body.get("schema") == PLATE_SCHEMA else None
+    return value if isinstance(value, list) else None
+
+
+def public_note_doc_id(note: NoteNode) -> str:
+    return str(_require_note_public_id(note))
+
+
+def get_note_doc(session: Session, note_ref: str) -> NoteNode:
+    """Active document by public numeric ID; 404 otherwise (never by legacy ID)."""
+    return _get_note_by_ref_or_404(session, str(note_ref))
+
+
+def note_doc_access(session: Session, note: NoteNode, user: User | None) -> NoteDocResourceAccess:
+    return _resolve_doc_resource_access(session, note, user)
+
+
+def require_note_doc(
+    session: Session,
     note_ref: str,
+    user: User | None,
+    role: Literal["viewer", "editor", "manager"] = "viewer",
+) -> tuple[NoteNode, NoteDocResourceAccess]:
+    note = get_note_doc(session, note_ref)
+    access = note_doc_access(session, note, user)
+    _require_resource_access(access, role)
+    return note, access
+
+
+def build_plate_note_doc(session: Session, owner: User, *, title: str, content: str | None = None) -> NoteNode:
+    """New independent Plate document owned by `owner`; added but not committed.
+
+    Callers that must create the document atomically with another change (e.g.
+    a graph node reference) commit both in one transaction.
+    """
+    from backend.api.notes import build_note_node
+    from backend.schemas import NoteCreate
+
+    text = str(title or "").strip()[:255] or "未命名文档"
+    body = content if content is not None else plate_envelope([{"type": "p", "children": [{"text": ""}]}])
+    note = build_note_node(NoteCreate(title=text, content=body, format_type="plate"), owner.id, session)
+    session.add(note)
+    return note
+
+
+def apply_note_doc_update(
+    session: Session,
+    note: NoteNode,
     note_in: NoteDocUpdateRequest,
-    current_user: User = Depends(get_current_active_user),
-    session: Session = Depends(get_session),
-):
-    note = _get_note_by_ref_or_404(session, note_ref)
-    access = _resolve_doc_resource_access(session, note, current_user)
-    _require_resource_access(access, "editor")
+    current_user: User,
+    *,
+    source_kind: str = "user",
+) -> NoteNode:
+    """Field-level optimistic update with history and broadcast; commits.
+
+    The caller must already have verified editor access on `note`.
+    """
     raw_request = note_in.model_dump(exclude_unset=True)
     requested_updates = changed_fields_from_request(raw_request)
     should_validate_expected_fields = (
@@ -559,8 +626,51 @@ def update_note_doc(
         updated_by_user_id=current_user.id,
         mutation_id=note_in.mutation_id,
         client_instance_id=note_in.client_instance_id,
-        source_kind="user",
+        source_kind=source_kind,
     )
+    return note
+
+
+def serialize_note_doc(session: Session, note: NoteNode, user: User | None) -> dict[str, Any]:
+    return _serialize_doc_note_detail(session, note, current_user=user, access=note_doc_access(session, note, user))
+
+
+@router.post("/", response_model=NoteDocDetail)
+def create_note_doc(
+    body: NoteDocCreateRequest,
+    current_user: User = Depends(get_current_active_user),
+    session: Session = Depends(get_session),
+):
+    """Create an independent Plate document, owned by and private to the caller."""
+    note = build_plate_note_doc(session, current_user, title=body.title, content=body.content)
+    session.commit()
+    session.refresh(note)
+    return serialize_note_doc(session, note, current_user)
+
+
+@router.get("/{note_ref}", response_model=NoteDocDetail)
+async def read_note_doc(
+    note_ref: str,
+    current_user: User | None = Depends(get_optional_current_user_from_token),
+    session: Session = Depends(get_session),
+):
+    note = _get_note_by_ref_or_404(session, note_ref)
+    access = _resolve_doc_resource_access(session, note, current_user)
+    _require_resource_access(access, "viewer")
+    return _serialize_doc_note_detail(session, note, current_user=current_user, access=access)
+
+
+@router.put("/{note_ref}", response_model=NoteDocDetail)
+def update_note_doc(
+    note_ref: str,
+    note_in: NoteDocUpdateRequest,
+    current_user: User = Depends(get_current_active_user),
+    session: Session = Depends(get_session),
+):
+    note = _get_note_by_ref_or_404(session, note_ref)
+    access = _resolve_doc_resource_access(session, note, current_user)
+    _require_resource_access(access, "editor")
+    note = apply_note_doc_update(session, note, note_in, current_user)
 
     next_access = _resolve_doc_resource_access(session, note, current_user)
     return _serialize_doc_note_detail(session, note, current_user=current_user, access=next_access)

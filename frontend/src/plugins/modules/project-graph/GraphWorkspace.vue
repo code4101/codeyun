@@ -10,10 +10,11 @@ import GalleryTool from './GalleryTool.vue'
 import type { GallerySnapshot, GalleryCommand, GalleryCanvasDrag, GalleryDrop } from './gallery'
 import NodeDetailsTool from './NodeDetailsTool.vue'
 import GraphShareDialog from './GraphShareDialog.vue'
-import GraphAgentPanel from './GraphAgentPanel.vue'
+import GraphAgentTool from './GraphAgentTool.vue'
 import ProjectGraphEditor from './ProjectGraphEditor.vue'
 import { graphBaseName, graphFileName } from './fileName'
 import { createGraphLibrary, type GraphDocument, type GraphFolder, type GraphNodeDetails } from './storage'
+import type { NodeDocumentAction } from './documentRefs'
 
 import DockWorkspace from '@/components/docking/DockWorkspace.vue'
 import { useDockLayout } from '@/components/docking/useDockLayout'
@@ -38,6 +39,7 @@ const dock = useDockLayout(`codeyun.project-graph.dock:${library.ownerId}`, [
   { id: 'files', title: '资源管理器', icon: 'library', position: 'left', open: true },
   { id: 'gallery', title: '图库', icon: 'library', position: 'right' },
   { id: 'details', title: '正文', icon: 'document', position: 'right' },
+  { id: 'agent', title: 'Agent 值守', icon: 'agent', position: 'right' },
 ])
 const opened = ref<string[]>([])
 try { const saved = JSON.parse(localStorage.getItem(tabsKey) || '[]'); if (Array.isArray(saved)) opened.value = saved.filter((id): id is string => typeof id === 'string') } catch { /* Empty workspace. */ }
@@ -48,7 +50,8 @@ const emptyMenus: WorkspaceMenuItem[] = [{ id: 'file', label: '文件', children
 const menus = ref<WorkspaceMenuItem[]>(emptyMenus)
 const menuReady = ref(false)
 const workspaceMenus = computed<WorkspaceMenuItem[]>(() => {
-  const agentItem: WorkspaceMenuItem = { id: 'graph-ai-agent', label: 'AI Agent', disabled: !current.value || current.value.role !== 'manager' }
+  // Agent 值守是停靠工具视图；菜单只负责唤起，配置与任务记录都在视图内切换。
+  const agentItem: WorkspaceMenuItem = { id: 'graph-ai-agent', label: 'Agent 值守' }
   const source = mounted.value ? menus.value : emptyMenus
   const aiMenu = source.find(item => item.id === 'ai' || item.label === 'AI')
   const items = aiMenu ? source.map(item => item === aiMenu ? { ...item, children: [agentItem, ...(item.children ?? [])] } : item)
@@ -61,7 +64,7 @@ const workspaceMenus = computed<WorkspaceMenuItem[]>(() => {
 })
 function receiveMenu(items: WorkspaceMenuItem[]) { menus.value = items; menuReady.value = true }
 function selectMenu(id: string) {
-  if (id === 'graph-ai-agent') { agentPanelOpen.value = true; return }
+  if (id === 'graph-ai-agent') { dock.open('agent'); return }
   if (executeDockWindowCommand(dock, id)) return
   if (id === 'open-standalone') {
     const target = buildStandaloneRouteLocation(route)
@@ -97,6 +100,26 @@ const auxiliary = ref<{ tabs: { id: string; title: string }[]; active: string }>
 const details = ref<GraphNodeDetails | null>(null)
 const detailsTool = ref<InstanceType<typeof NodeDetailsTool>>()
 function editDetails(id: string, value: unknown[]) { editor.value?.updateDetails(id, value) }
+/** Reference changes are server-side graph edits (atomic with any new document).
+ * Collaborative editors receive the commit; an ordinary editor reopens the saved
+ * revision so it never autosaves over the new reference. */
+async function nodeDocument(nodeId: string, action: NodeDocumentAction, docId?: string) {
+  await run(async () => {
+    await flush()
+    await library.nodeDocument(documentId.value, nodeId, action, docId)
+    if (!current.value?.collaborative) await mountDocument(documentId.value, title.value)
+    await refreshList()
+  })
+}
+/** Downloads are portable: the saved PRG plus snapshots of readable linked documents. */
+async function downloadPortable(id: string, fileTitle: string) {
+  const { bytes, unavailable } = await library.portable(id)
+  const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/vnd.project-graph' }))
+  const anchor = document.createElement('a')
+  anchor.href = url; anchor.download = graphFileName(fileTitle).replace(/[\\/:*?"<>|]/g, '_'); anchor.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  if (unavailable) error.value = `已下载；${unavailable} 个关联文档没有读取权限，未包含其正文`
+}
 const documentId = computed(() => typeof route.query.doc === 'string' ? route.query.doc : '')
 const title = ref(''), documents = ref<GraphDocument[]>([]), folders = ref<GraphFolder[]>([])
 const loadFailed = ref(false), folderId = ref(''), error = ref(''), busy = ref(false), mounted = ref(false)
@@ -145,9 +168,9 @@ function contextKeys(event: KeyboardEvent) {
   items[next]?.focus()
 }
 const current = computed(() => documents.value.find(item => item.id === documentId.value))
-const agentPanelOpen = ref(false)
+const agentTool = ref<InstanceType<typeof GraphAgentTool>>()
 async function reloadAgentReply() {
-  await run(async () => { await flush(); await mountDocument(documentId.value, title.value); await refreshList(); agentPanelOpen.value = false })
+  await run(async () => { await flush(); await mountDocument(documentId.value, title.value); await refreshList() })
 }
 const shareDocument = ref<GraphDocument>()
 const currentTabId = documentId
@@ -332,16 +355,15 @@ async function fileAction(kind: string) {
     })
     return
   }
-  if (doc.id === documentId.value) {
-    if (kind === 'download') activeEditor.value?.exportDocument()
-    else ask(kind)
+  if (kind === 'download') {
+    await run(async () => { if (doc.id === documentId.value) await flush(); await downloadPortable(doc.id, doc.title) })
     return
   }
+  if (doc.id === documentId.value) { ask(kind); return }
   await run(async () => {
     await flush()
     await mountDocument(doc.id, doc.title)
-    if (kind === 'download') { await flush(); activeEditor.value?.exportDocument() }
-    else ask(kind)
+    ask(kind)
   })
 }
 async function submit() {
@@ -418,7 +440,7 @@ function menuCommand(command: string) {
   else if (['new', 'copy'].includes(command)) ask(command)
   else if (command === 'import') input.value?.click()
   else if (command === 'save') void run(flush)
-  else if (command === 'download') void run(async () => { await flush(); activeEditor.value?.exportDocument() })
+  else if (command === 'download') void run(async () => { await flush(); await downloadPortable(documentId.value, title.value) })
   else if (command === 'fullscreen') void run(async () => {
     if (document.fullscreenElement) await document.exitFullscreen()
     else await document.documentElement.requestFullscreen()
@@ -459,7 +481,6 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
   <main class="graph-workspace library-reader-theme-dialog" :class="`is-reader-theme-${theme}`" :aria-busy="busy">
     <Teleport to="body"><div v-if="canvasGalleryDrag" class="gallery-drag-preview" :class="{ accepted: canvasGalleryDrag.destination }" :style="{ left: `${canvasGalleryDrag.x + 16}px`, top: `${canvasGalleryDrag.y + 16}px` }"><strong>{{ canvasGalleryDrag.title }}</strong><small>{{ canvasGalleryDrag.destination ? `移入 ${canvasGalleryDrag.destination}` : '拖入图库分组' }}</small></div></Teleport>
     <WorkspaceMenu v-show="showWorkbench" :items="workspaceMenus" :disabled="busy || (mounted && !menuReady)" @refresh="activeEditor?.refreshMenu()" @select="selectMenu" />
-    <GraphAgentPanel v-if="agentPanelOpen && current?.role === 'manager'" :key="documentId" :document-id="documentId" :request="library.agentRequest" @close="agentPanelOpen = false" @reload="reloadAgentReply" />
     <DockWorkspace :dock="dock" :content-only="!showWorkbench">
       <template #files>
         <div class="graph-files" v-context-menu.prevent="($event: MouseEvent) => showContext($event)">
@@ -478,8 +499,15 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
         <button v-if="details && detailsTool?.canEdit" type="button" class="details-mode" :aria-pressed="detailsTool.editing" :disabled="detailsTool.switching" :title="detailsTool.editing ? '点击切换到阅读模式' : '点击切换到编辑模式'" @click="detailsTool.toggleMode()">{{ detailsTool.editing ? '编辑模式' : '阅读模式' }}</button>
         <span v-else-if="details" class="details-times">只读</span>
       </template>
+      <template #agent-actions>
+        <button v-if="agentTool" class="gallery-header-action" title="立即检测 @ 任务" aria-label="立即检测" :disabled="agentTool.busy || !agentTool.enabled" @click="agentTool.scan()"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
+      </template>
+      <template #agent>
+        <GraphAgentTool v-if="current?.role === 'manager'" :key="documentId" ref="agentTool" :document-id="documentId" :request="library.agentRequest" @reload="reloadAgentReply" />
+        <p v-else class="agent-unavailable">{{ current ? '仅图管理员可配置 Agent 值守。' : '打开一张图后使用 Agent 值守。' }}</p>
+      </template>
       <template #details>
-        <NodeDetailsTool :key="documentId" ref="detailsTool" :node="details" :read-only="current?.role === 'viewer'" @change="editDetails" />
+        <NodeDetailsTool :key="documentId" ref="detailsTool" :node="details" :read-only="current?.role === 'viewer'" @change="editDetails" @document="nodeDocument" />
       </template>
       <EditorTabs v-show="showWorkbench" :tabs="tabs" :evict="closeTab" :eviction-paused="busy" :active="settingsActive ? 'view:settings' : auxiliary.active ? `aux:${auxiliary.active}` : currentTabId" @activate="activateTab" @close="closeTab" @move="moveTab" @contextmenu="tabContext" />
       <div v-if="error" class="error" role="alert">{{ error }} <button v-if="mounted && loadFailed" @click="run(() => mountDocument(documentId, title))">重新打开</button><button v-if="mounted && !loadFailed" @click="run(flush)">重试保存</button><button v-if="mounted && !loadFailed" @click="activeEditor?.exportDocument()">下载文件</button></div>
@@ -560,5 +588,6 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
 <style scoped>
 .graph-workspace{flex-direction:column}.graph-workspace > :deep(.dock-workspace){flex:1;min-height:0;width:100%}
 .graph-files{display:flex;flex-direction:column}.graph-files :deep(.resource-tree){flex:1}
+.agent-unavailable{padding:10px;color:var(--reader-muted);font-size:12px}
 .menu-items small{float:right;color:var(--reader-muted);font-size:10px;line-height:20px}
 </style>

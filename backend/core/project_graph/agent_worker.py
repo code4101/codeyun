@@ -66,7 +66,9 @@ def build_prompt(task: dict) -> str:
     target = materialize_body(task.get('blocks', []), task['id'])
     context_command = (f'uv run python -m backend.core.project_graph.agent_cli context '
                        f"{task['docId']} {task['id']} --node NODE_ID")
-    prompt = f'''你是 pgraph 图中 @{task['application']} 指定的本机 Agent。执行本任务，沿用应用默认模型配置。
+    marker = task.get('marker') or '@' + task['application']
+    prompt = f'''你是 pgraph 图中 {marker} 指定的本机 Agent（{task['application']}）。执行本任务，沿用应用默认模型配置。
+标记兼容：@cc 与 @claude 均调用 Claude Code；@cx 与 @codex 均调用 Codex；@opencode 调用 OpenCode。
 仓库：{ROOT_DIR}。遵循适用 AGENTS.md；不要委派其他 Agent，也不要执行其他节点的 @ 任务。
 本任务 ID：{task['id']}；节点：{task['nodeTitle']} ({task['nodeId']})。
 

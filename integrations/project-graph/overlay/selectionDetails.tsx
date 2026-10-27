@@ -63,6 +63,10 @@ export class SelectionDetailsService {
 export function updateNodeDetails(project: Project, id: string, value: Value) {
   const entity = project.stageManager.getEntities().find(item => item.uuid === id);
   if (!entity || !Array.isArray(value)) return;
+  // A referencing node's body lives in its independent document (see
+  // document_refs.py); a late inline edit must never replace the reference.
+  const details = entity.details as unknown[];
+  if (details.length === 1 && (details[0] as { type?: unknown })?.type === 'codeyun-document-ref') return;
   const content = storedPlateValue(value);
   if (JSON.stringify(entity.details) === JSON.stringify(content)) return;
   entity.details = content;
