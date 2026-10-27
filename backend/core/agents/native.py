@@ -66,7 +66,9 @@ def run_native_agent(application: str, prompt: str, *, directory: str | Path,
     """Stream session/progress/child ownership and return one bounded turn.
 
     A live child is always terminated before returning a timeout/error. A final
-    text alone cannot turn a failed transport or denied tool into completion.
+    text alone cannot turn a failed transport into completion.
+    ``permission_denials`` lists denied tool names even on an ok turn; callers
+    must not treat it as success unless the structured report says completed.
     """
     if application not in APPLICATIONS:
         raise ValueError('Unknown native application')
@@ -75,6 +77,7 @@ def run_native_agent(application: str, prompt: str, *, directory: str | Path,
         session_id = str(uuid4())
         emit({'type': 'session', 'session_id': session_id})
     final, failure, completed, process, confirmed, message_id = '', '', False, None, False, ''
+    denied: list[str] = []
     if log_directory:
         log_directory.mkdir(parents=True, exist_ok=True)
     context = nullcontext(str(log_directory)) if log_directory else tempfile.TemporaryDirectory(dir=codeyun_temp_root('native-agents'))
@@ -124,7 +127,14 @@ def run_native_agent(application: str, prompt: str, *, directory: str | Path,
                                 if event.get('type') == 'result':
                                     final = str(event.get('result') or '')
                                     completed = not event.get('is_error')
-                                    if event.get('permission_denials'):
+                                    # A successful turn may list earlier denied
+                                    # calls it worked around. Report them (tool
+                                    # names only); the caller decides with the
+                                    # structured outcome. Failed turns stay denied.
+                                    denials = event.get('permission_denials') or []
+                                    denied = sorted({str(x.get('tool_name', '')) if isinstance(x, dict) else ''
+                                                     for x in denials} - {''}) or (['unknown'] if denials else [])
+                                    if denials and (event.get('is_error') or not final.strip()):
                                         failure = 'permission_denied'
                                     elif event.get('is_error'):
                                         failure = native_error_code(event.get('errors') or event.get('result') or '')
@@ -191,4 +201,5 @@ def run_native_agent(application: str, prompt: str, *, directory: str | Path,
                 process.wait(timeout=10)
             emit({'type': 'process', 'identity': {}})
     return {'ok': completed and bool(final.strip()) and not failure, 'text': final.strip(),
-            'session_id': session_id, 'error': failure or ('' if completed else 'missing_final')}
+            'session_id': session_id, 'error': failure or ('' if completed and final.strip() else 'missing_final'),
+            'permission_denials': denied}

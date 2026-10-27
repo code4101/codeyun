@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlmodel import Session, delete, select, func, or_
 from sqlalchemy import text, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import load_only
 from sqlalchemy.orm.attributes import flag_modified
 from backend.db import get_session
@@ -8675,6 +8676,31 @@ excluded: they require a converter for their tree/schema and collaboration state
     return _serialize_note_read(note, current_user)
 
 
+NOTE_SAVE_ATTEMPTS = 4
+
+
+def claim_note_version(session: Session, note: NoteNode, read_version: int) -> bool:
+    """Atomically advance an active note from `read_version`; False if it moved.
+
+    Public mutation primitive shared by every note-body save surface. Call it
+    after field checks and before any ORM change or side record; on False the
+    caller rolls back, re-reads and rechecks. A lock timeout counts as a miss.
+    """
+    try:
+        return session.execute(
+            update(NoteNode)
+            .where(
+                NoteNode.id == note.id,
+                _active_note_condition(),
+                func.coalesce(NoteNode.version, 1) == read_version,
+            )
+            .values(version=max(read_version, 1) + 1)
+            .execution_options(synchronize_session=False)
+        ).rowcount == 1
+    except OperationalError:
+        return False
+
+
 @router.put("/{note_id}", response_model=NoteRead)
 def update_note(
     note_id: str,
@@ -8684,34 +8710,46 @@ def update_note(
 ):
     """
     Update a note.
-    """
-    db_note = _get_accessible_note(note_id, current_user, session)
-    if not db_note:
-        raise HTTPException(status_code=404, detail="Note not found")
 
+    Same field-level optimistic rules as /api/note-docs, with the same atomic
+    version claim (claim_note_version), so saves from either surface cannot
+    overwrite each other. A lost claim discards the attempt and rechecks fields.
+    """
     raw_request = note_in.model_dump(exclude_unset=True)
     requested_updates = changed_fields_from_request(raw_request)
-    should_validate_expected_fields = (
-        note_in.expected_fields is not None
-        or (
-            note_in.base_version is not None
-            and int(db_note.version or 1) != int(note_in.base_version)
-        )
-    )
-    if should_validate_expected_fields:
-        conflicts = stale_field_conflicts(db_note, requested_updates, note_in.expected_fields)
-        if conflicts:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "message": "文档中本次编辑的字段已发生变化，请合并后重试",
-                    "conflicting_fields": conflicts,
-                    "current_version": int(db_note.version or 1),
-                },
+    for _attempt in range(NOTE_SAVE_ATTEMPTS):
+        db_note = _get_accessible_note(note_id, current_user, session)
+        if not db_note:
+            raise HTTPException(status_code=404, detail="Note not found")
+        read_version = int(db_note.version or 1)
+        should_validate_expected_fields = (
+            note_in.expected_fields is not None
+            or (
+                note_in.base_version is not None
+                and read_version != int(note_in.base_version)
             )
+        )
+        if should_validate_expected_fields:
+            conflicts = stale_field_conflicts(db_note, requested_updates, note_in.expected_fields)
+            if conflicts:
+                session.rollback()
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "message": "文档中本次编辑的字段已发生变化，请合并后重试",
+                        "conflicting_fields": conflicts,
+                        "current_version": read_version,
+                    },
+                )
 
-    previous_primary_category = str(db_note.primary_category or NOTE_CATEGORY_DEFAULT)
-    note_data = _prepare_note_update_data(db_note, requested_updates)
+        previous_primary_category = str(db_note.primary_category or NOTE_CATEGORY_DEFAULT)
+        note_data = _prepare_note_update_data(db_note, requested_updates)
+        if not note_data or claim_note_version(session, db_note, read_version):
+            break
+        session.rollback()
+        session.expire_all()
+    else:
+        raise HTTPException(status_code=409, detail="文档更新频繁，请稍后重试")
     _append_note_history(db_note, note_data, int(time.time()))
     _record_note_metadata_feedback_safely(
         session,
@@ -8724,7 +8762,7 @@ def update_note(
         setattr(db_note, key, value)
 
     if note_data:
-        db_note.version = max(int(db_note.version or 1), 1) + 1
+        db_note.version = max(read_version, 1) + 1
     db_note.updated_at = time.time()
     session.add(db_note)
     response_note = db_note

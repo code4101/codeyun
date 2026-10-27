@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createDockLayout, dockSides, isDockToolVisible, locateTool, moveDockTool, openDockTool, selectDockTool, restoreDockLayout, type DockTool } from '../src/components/docking/dockLayout.ts'
+import { dockGeometry, dockPanelLimit } from '../src/components/docking/dockGeometry.ts'
 const tools: DockTool[] = [
   { id: 'toc', title: '目录', icon: 'document', position: 'left', open: true },
   { id: 'search', title: '搜索', icon: 'search', position: 'left' },
@@ -86,7 +87,17 @@ test('corrupt storage filters duplicates and stale IDs and adds newly registered
   } })
   assert.deepEqual(Object.values(layout.regions).flatMap(r => r.tools).sort(), tools.map(t => t.id).sort())
   assert.equal(layout.regions.left.size, 160)
-  assert.equal(layout.regions.right.size, 900)
+  assert.equal(layout.regions.right.size, 8192)
   assert.equal(layout.regions.left.weights.search, 1)
   assert.deepEqual(layout.regions.right.active, [])
+})
+test('panel width is limited by the window, not a fixed cap', () => {
+  const layout = createDockLayout(tools)
+  layout.regions.left.active = []
+  const limit = dockPanelLimit(layout, 'right', 2400, 1000)
+  assert.equal(limit, 2400 - 38 - 38 - 180)
+  layout.regions.right.size = limit
+  assert.equal(dockGeometry(layout, 2400, 1000).gridTemplateColumns, `38px minmax(0, 1fr) ${38 + limit}px`)
+  layout.regions.left.active = ['toc']
+  assert.equal(dockPanelLimit(layout, 'right', 2400, 1000), limit - layout.regions.left.size)
 })

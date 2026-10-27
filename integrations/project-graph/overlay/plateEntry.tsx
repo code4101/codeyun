@@ -14,6 +14,15 @@ const send = (type: string, payload?: unknown) => parent.postMessage({ channel, 
 const root = createRoot(document.getElementById('root')!);
 let generation = 0;
 let flushValue: (() => void) | undefined;
+let readSnapshot: (() => PlateSnapshot | null) | undefined;
+/** Synchronous same-origin snapshot contract for the host (PlateEditor.vue).
+ * Unload handlers cannot wait for postMessage, so the host calls
+ * `window.codeyunPlateSnapshot(session)` and gets the full current Plate tree
+ * with the load identity it belongs to; a wrong session or a read-only load
+ * yields null. The value is a JSON copy, never a live editor object. */
+interface PlateSnapshot { value: unknown[]; contentKey: string; loadId: number }
+(window as unknown as { codeyunPlateSnapshot: (requestSession: string) => PlateSnapshot | null }).codeyunPlateSnapshot =
+  requestSession => (requestSession && requestSession === session ? readSnapshot?.() ?? null : null);
 // A ready bridge is not a painted editor. Reveal only after the themed content
 // commits, so a freshly mounted iframe cannot expose its default light surface.
 function Presented({ children }: { children: ReactNode }) {
@@ -55,6 +64,7 @@ async function boot() {
       let lastValue = JSON.stringify(value);
       const currentGeneration = ++generation;
       flushValue = undefined;
+      readSnapshot = undefined;
       const emitValue = (next: Value) => {
         if (currentGeneration !== generation) return;
         const serialized = JSON.stringify(next);
@@ -63,9 +73,25 @@ async function boot() {
         send('change', { value: next, contentKey, loadId });
       };
       root.render(<Provider store={store}><Presented key={currentGeneration}><PlateDocumentEditor value={value as Value} readOnly={readonly}
-        onReady={getValue => { flushValue = () => emitValue(getValue()); }} onChange={emitValue} /></Presented></Provider>);
+        onReady={getValue => {
+          flushValue = () => emitValue(getValue());
+          readSnapshot = () => currentGeneration !== generation || readonly ? null
+            : { value: JSON.parse(JSON.stringify(getValue())), contentKey, loadId };
+        }} onChange={emitValue} /></Presented></Provider>);
     } catch (error) { send('error', { message: String(error) }); }
   });
+  // Plate's value callback can lag native text input until the next editor
+  // event. Publish shortly after input (deduplicated by emitValue) so normal
+  // autosave sees it; timers, not animation frames, because hidden or
+  // background frames may never paint. Unloads use the synchronous snapshot.
+  let inputTimer: ReturnType<typeof setTimeout> | undefined;
+  const publishInput = () => {
+    clearTimeout(inputTimer);
+    inputTimer = setTimeout(() => flushValue?.(), 30);
+  };
+  // Slate handles most edits in beforeinput (preventing the native input event).
+  for (const type of ['beforeinput', 'input', 'keyup', 'compositionend', 'paste', 'cut', 'drop']) document.addEventListener(type, publishInput, true);
+  window.addEventListener('pagehide', () => flushValue?.());
   send('ready');
 }
 boot().catch(error => send('error', { message: String(error) }));

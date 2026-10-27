@@ -22,8 +22,13 @@ the shipped editor to upgrade local PRG copies, preserving the originals.
 plate.html is an editor-only entry for Notes' format_type="plate". It shares
 PlateDocumentEditor with PG node details but starts no graph/file services. Notes
 persists a versioned codeyun.plate JSON envelope through its existing content API.
-HTML remains a separate, unchanged body format. This does not turn notes into PRG
-files or automatically link a PG node to an external note document.
+HTML remains a separate, unchanged body format. Notes never become PRG files.
+A node body is either legacy inline Plate or a reference to an independent note
+document (backend/core/project_graph/document_refs.py): one codeyun-document-ref
+block in the native details field, so the pinned serializer, undo/redo, clipboard
+and collaboration carry it unchanged. The host edits referenced bodies through
+/api/note-docs; promotion/linking are explicit server-side graph edits, and
+downloads use the portable export with readable document snapshots.
 Protocol v1 is same-origin, frame/session scoped. It carries native PRG bytes and
 status, not upstream private objects. Desktop file/account/extension workflows are
 outside this browser entry. Ordinary files use revision-checked autosave. Explicit

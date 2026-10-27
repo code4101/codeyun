@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { dockSideLabels, type DockSide } from './dockLayout'
+import { dockSideLabels, maximumDockSize, type DockSide } from './dockLayout'
 import type { DockController } from './useDockLayout'
 import DockIcon from './DockIcon.vue'
 const props = defineProps<{ dock: DockController; side: DockSide; workspaceId: string; dragging: string | null }>()
@@ -59,7 +59,7 @@ function drop(event: DragEvent, before?: string) {
         @keydown.home.prevent="dock.split(side, boundary.id, boundary.next, .5)" @dblclick="dock.split(side, boundary.id, boundary.next, .5)" />
     </div>
     <div v-if="dock.regionOpen(side)" class="dock-edge" :class="side" role="separator" tabindex="0" :aria-label="`调整${dockSideLabels[side]}区域大小`"
-      :aria-orientation="side === 'bottom' ? 'horizontal' : 'vertical'" :aria-valuenow="region.size" :aria-valuemin="side === 'bottom' ? 96 : 160" :aria-valuemax="900"
+      :aria-orientation="side === 'bottom' ? 'horizontal' : 'vertical'" :aria-valuenow="region.size" :aria-valuemin="side === 'bottom' ? 96 : 160" :aria-valuemax="maximumDockSize"
       @pointerdown="emit('resize', $event, side)" @keydown.right.prevent="dock.resize(side, region.size + (side === 'right' ? -20 : 20))"
       @keydown.left.prevent="dock.resize(side, region.size + (side === 'right' ? 20 : -20))"
       @keydown.up.prevent="dock.resize(side, region.size + 20)" @keydown.down.prevent="dock.resize(side, region.size - 20)" />

@@ -66,8 +66,12 @@ def document_info(session: Session, user: User, document_id: str) -> dict:
 
 def node_info(session: Session, user: User, node_id: str, node: dict) -> dict:
     ref = refs.document_ref(node)
-    return {'nodeId': node_id, 'state': refs.node_state(node),
-            'document': document_info(session, user, ref) if ref else None}
+    result = {'nodeId': node_id, 'state': refs.node_state(node),
+              'document': document_info(session, user, ref) if ref else None}
+    origin = refs.unresolved_origin(node)
+    if origin is not None:
+        result['originId'] = origin or None  # Foreign ID; informational, never resolved locally.
+    return result
 
 
 def readable_document(session: Session, user: User, document_id: str) -> NoteNode:
@@ -124,7 +128,7 @@ async def commit_node(session: Session, user: User, resource_id: int, node_id: s
                     peer = Peer(socket=None, user_id=user.id, name=label, role='editor')
                     tokens = room.acquire(peer, [node_id])
                     try:
-                        message = room.commit(session, peer, {'mutationId': 'doc-ref-' + uuid.uuid4().hex,
+                        message = room.commit(session, peer, {'mutationId': refs.REFERENCE_MUTATION_PREFIX + uuid.uuid4().hex,
                             'changes': [{'id': node_id, 'before': before, 'after': after}], 'tokens': tokens})
                         room.broadcast(message)
                     finally:
@@ -174,8 +178,10 @@ async def change_node_document(resource_id: int, node_id: str, body: NodeDocumen
             target = refs.normalize_document_id(body.documentId)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        if readable_document(session, user, target).format_type != 'plate':
-            raise HTTPException(422, '节点只能关联 Plate 文档')
+        # Any independent document format (Plate, HTML, Markdown) can be linked;
+        # its body stays in its own format and editor.
+        if readable_document(session, user, target).format_type not in note_docs.DOCUMENT_FORMATS:
+            raise HTTPException(422, '不支持的文档格式')
 
     def transform(node: dict):
         current = refs.document_ref(node)
@@ -226,6 +232,8 @@ def effective_body(session: Session, user: User, node: dict) -> dict:
     are returned unchanged.
     """
     ref = refs.document_ref(node)
+    if refs.unresolved_origin(node) is not None:
+        return {**node, 'details': [], 'documentId': None, 'documentAvailable': False}
     if ref is None:
         return node
     try:
@@ -268,9 +276,9 @@ def snapshot_reader(session: Session, user: User):
             note, _ = note_docs.require_note_doc(session, document_id, user, 'viewer')
         except HTTPException:
             return None
-        if note.format_type != 'plate':
+        if note.format_type not in refs.SNAPSHOT_FORMATS:
             return None
-        return {'title': note.title, 'format_type': 'plate', 'content': note.content,
+        return {'title': note.title, 'format_type': note.format_type, 'content': note.content,
                 'version': int(note.version or 1), 'updated_at': float(note.updated_at or 0)}
     return read
 
@@ -294,35 +302,64 @@ async def portable_export(resource_id: int, session: Session = Depends(get_sessi
 
 
 def restore_portable_documents(session: Session, owner: User, content: bytes) -> bytes:
-    """Import step for a portable PRG, inside the caller's transaction.
+    """Import step for a new graph file, inside the caller's transaction.
 
-    Each snapshot becomes a NEW document owned by `owner`; references to it are
-    rewritten. References without a snapshot stay as plain IDs (no access is
-    implied). The snapshot member is removed from the stored graph.
+    Portable PRG (has the snapshot member): each referenced snapshot becomes a
+    NEW document owned by `owner` (one per snapshot, shared by all nodes that
+    referenced it) and references are rewritten. Every other reference becomes
+    an unresolved reference: a foreign ID never binds a local document.
+
+    Plain PRG (uploaded bytes): every reference becomes unresolved. Raw bytes
+    carry no verifiable origin, so a matching local ID (even one `owner` can
+    read) is never trusted; same-instance copies use the server copy
+    (CreateEntry.sourceId). Mixed or malformed markers are rejected (422).
     """
-    if not content or not refs.has_portable_member(content):
+    if not content:
         return content
+    portable = refs.has_portable_member(content)
     try:
-        manifest = refs.read_portable_manifest(content)
+        manifest = refs.read_portable_manifest(content) if portable else None
         objects = import_prg(content)
+        refs.validate_refs(objects)
     except ValueError as exc:
-        raise HTTPException(422, f'无效便携 PRG：{exc}') from exc
+        raise HTTPException(422, f'无效 PRG 文档引用：{exc}') from exc
     present = set(refs.graph_refs(objects).values())
     mapping = {}
-    for old_id, snapshot in manifest['documents'].items():
-        old_id = refs.normalize_document_id(old_id)
+    for old_id, snapshot in (manifest or {}).get('documents', {}).items():
         if old_id not in present:
             continue
         try:
-            validate_note_body('plate', snapshot['content'])
+            validate_note_body(snapshot['format_type'], snapshot['content'])
         except ValueError as exc:
             raise HTTPException(422, f'文档快照 {old_id} 无效：{exc}') from exc
-        note = note_docs.build_plate_note_doc(session, owner, title=snapshot.get('title') or '未命名文档',
-                                              content=snapshot['content'])
+        # Restored verbatim in its own format as a new document owned by the importer.
+        note = note_docs.build_note_doc(session, owner, title=snapshot.get('title') or '未命名文档',
+                                        format_type=snapshot['format_type'], content=snapshot['content'])
         session.flush()
         mapping[old_id] = note_docs.public_note_doc_id(note)
-    stripped = refs.replace_members(content, {refs.PORTABLE_MEMBER: None})
-    return export_prg(stripped, refs.rewrite_refs(objects, mapping)) if mapping else stripped
+    rewritten = refs.rewrite_refs(objects, mapping, keep=lambda ref: False)
+    stripped = refs.replace_members(content, {refs.PORTABLE_MEMBER: None}) if portable else content
+    return export_prg(stripped, rewritten) if rewritten != objects else stripped
+
+
+def guard_graph_save(previous: bytes | None, data: bytes) -> None:
+    """Reference invariants for an ordinary save of `data` over `previous`.
+
+    422 for mixed/malformed reference markers; 409 when a node that is a
+    document reference in `previous` would become an inline body again (stale
+    tab or undo past a promotion). The client keeps its draft; the server keeps
+    the reference.
+    """
+    try:
+        objects = import_prg(data)
+        refs.validate_refs(objects)
+    except ValueError as exc:
+        raise HTTPException(422, f'无效文档引用：{exc}') from exc
+    if previous:
+        paths = refs.reinlined_nodes(import_prg(previous), objects)
+        if paths:
+            raise HTTPException(409, {'message': '节点正文已转为独立文档，不能用旧的内联正文覆盖；本地修改已保留',
+                                      'nodes': paths[:20]})
 
 
 def strip_portable_member(content: bytes) -> bytes:

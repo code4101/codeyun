@@ -15,6 +15,7 @@ import msgpack
 from fastapi import HTTPException
 from backend.core.project_graph.gallery import member_key, key_member, validate_gallery, ITEM
 from backend.core.project_graph.node_timestamps import validate_node_timestamps
+from backend.core.project_graph.document_refs import validate_refs
 
 MEMBERS = {'@tags': 'tags.msgpack', '@references': 'reference.msgpack', '@metadata': 'metadata.msgpack'}
 
@@ -127,6 +128,7 @@ def export_prg(template: bytes, objects: dict[str, dict]) -> bytes:
     try:
         validate_gallery(objects)
         validate_node_timestamps(objects)
+        validate_refs(objects)  # A mixed/malformed document reference never persists.
         replacements = {'stage.msgpack': msgpack.packb(objects_to_stage(objects), use_bin_type=True)}
         for key, member in MEMBERS.items():
             if key in objects:

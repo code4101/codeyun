@@ -44,6 +44,10 @@ class CreateEntry(BaseModel):
     content: str = ''
     original: str | None = None
     skipExisting: bool = False
+    # Trusted same-instance copy ("save as"): the server reads the source graph's
+    # current state (collaborative objects included) and keeps its document
+    # references unchanged. Mutually exclusive with content/original.
+    sourceId: int | None = Field(default=None, ge=1)
 
 
 class ChangeEntry(BaseModel):
@@ -158,11 +162,22 @@ def list_entries(session: Session = Depends(get_session), user: User = Depends(g
 
 @router.post('')
 def create_entry(body: CreateEntry, session: Session = Depends(get_session), user: User = Depends(get_current_active_user)):
+    """Create a folder or graph file from uploaded bytes, or copy a graph (`sourceId`).
+
+    Uploaded bytes are untrusted: document references without a portable
+    snapshot become unresolved (see restore_portable_documents). Only the
+    server copy keeps references, because it reads this instance's own graph.
+    """
     title, name_key = normalized_name(body.title, body.kind)
-    data = decode_content(body.content)
-    original = decode_content(body.original) if body.original is not None else data
-    # Snapshots become owned documents; never keep them readable via /original.
-    original = strip_portable_member(original)
+    if body.sourceId is not None:
+        if body.kind != 'document' or body.content or body.original is not None or body.skipExisting:
+            raise HTTPException(422, '复制图文件时不能同时上传内容')
+        data, original = copy_source(session, user, body.sourceId)
+    else:
+        data = decode_content(body.content)
+        original = decode_content(body.original) if body.original is not None else data
+        # Snapshots become owned documents; never keep them readable via /original.
+        original = strip_portable_member(original)
     if body.kind == 'folder' and data:
         raise HTTPException(422, '文件夹不能包含文件内容')
     # Retry the whole allocation transaction on collision, including allocations
@@ -178,7 +193,7 @@ def create_entry(body: CreateEntry, session: Session = Depends(get_session), use
                 raise HTTPException(409, '同名文件或文件夹已存在')
             # A portable PRG restores its document snapshots as new documents
             # owned by the importer, in this same transaction.
-            content = restore_portable_documents(session, user, data)
+            content = data if body.sourceId is not None else restore_portable_documents(session, user, data)
             rid = allocate_resource_id(session, RESOURCE_TYPE_GRAPH, uuid.uuid4().hex)
             entry = GraphResource(id=rid, owner_id=user.id, kind=body.kind, title=title,
                 name_key=name_key, parent_id=body.parentId, content=content, original=original,
@@ -191,6 +206,21 @@ def create_entry(body: CreateEntry, session: Session = Depends(get_session), use
             if attempt == 5:
                 raise HTTPException(409, '资源正在更新，请重试')
             time.sleep(.03 * (attempt + 1))
+
+
+def copy_source(session: Session, user: User, source_id: int) -> tuple[bytes, bytes]:
+    """Current canonical bytes of a readable graph and the backup the copier may keep.
+
+    Requires viewer on the source; reads no documents and grants nothing.
+    Same original-backup policy as explorer copy: only the source owner keeps it.
+    """
+    source = owned(session, user, source_id, 'viewer')
+    if source.kind != 'document':
+        raise HTTPException(422, '只能复制图文件')
+    content = source.content
+    if content and session.get(ObjectHead, source.id) is not None:
+        content = export_prg(content, read_objects(session, source.id))
+    return content, source.original if source.owner_id == user.id else content
 
 
 @router.post('/operations')
@@ -254,7 +284,10 @@ async def operate_resources(body: ResourceOperation, session: Session = Depends(
                         content = export_prg(content, read_objects(session, source.id))
                     copied = GraphResource(id=allocate_resource_id(session, RESOURCE_TYPE_GRAPH, uuid.uuid4().hex),
                         owner_id=user.id, kind=source.kind, title=title, name_key=key,
-                        parent_id=parent_id, content=content, original=source.original, revision=1 if content else 0)
+                        parent_id=parent_id, content=content, revision=1 if content else 0,
+                        # The source's pre-edit original (e.g. bodies since promoted into
+                        # access-controlled documents) is the owner's backup only.
+                        original=source.original if source.owner_id == user.id else content)
                     session.add(copied)
                     for child in children.get(source.id, []):
                         copy_entry(child, copied.id)
@@ -298,7 +331,12 @@ async def read_entry(resource_id: int, session: Session = Depends(get_session), 
 
 @router.get('/{resource_id}/original')
 def original_entry(resource_id: int, session: Session = Depends(get_session), user: User = Depends(get_current_active_user)):
-    return Response(owned(session, user, resource_id, 'viewer').original, media_type='application/vnd.project-graph')
+    """Owner-only backup of the originally uploaded bytes.
+
+    It can predate promotions of inline bodies into independent documents, so
+    graph grantees (who may lack access to those documents) cannot read it.
+    """
+    return Response(owned(session, user, resource_id, 'manager').original, media_type='application/vnd.project-graph')
 
 
 def access_payload(session: Session, entry: GraphResource) -> dict:
@@ -388,6 +426,9 @@ def write_content(resource_id: int, body: WriteContent, session: Session = Depen
     if not data:
         raise HTTPException(422, '不能用空内容覆盖文件')
     reject_portable_save(data)
+    # The stored bytes are the save's base only when its revision is the expected one;
+    # otherwise the CAS below fails and the merge path enforces the same invariants.
+    guard_graph_save(entry.content if entry.revision == body.expectedRevision else None, data)
     base = decode_content(body.baseContent) if body.baseContent is not None else None
     not_collaborative = ~select(ObjectHead).where(ObjectHead.resource_id == resource_id).exists()
     collaborative_conflict = HTTPException(409, '此文件已启用协作，请通过协作编辑保存，普通保存已拒绝')
@@ -475,5 +516,5 @@ router.include_router(collaboration_router)
 from backend.api.project_graph_agents import router as agents_router
 router.include_router(agents_router)
 from backend.api.project_graph_documents import (router as documents_router,
-    restore_portable_documents, reject_portable_save, strip_portable_member)
+    restore_portable_documents, reject_portable_save, strip_portable_member, guard_graph_save)
 router.include_router(documents_router)

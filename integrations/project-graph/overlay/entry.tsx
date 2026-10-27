@@ -38,7 +38,7 @@ import { EdgeCollisionBoxGetter } from '@/core/stage/stageObject/association/Edg
 import { store, tabsAtom, activeTabAtom } from '@/state';
 import { setSubWindowOpenMode } from '@/core/subWindowOpen';
 import { openBrowserSettings } from './browserSettings';
-import { FollowingControllerUtils, SelectionDetailsService, configureDetails, configureDetailsAccess, updateNodeDetails } from './selectionDetails';
+import { FollowingControllerUtils, SelectionDetailsService, configureDetails, configureDetailsAccess, retainDetailsTarget, updateNodeDetails } from './selectionDetails';
 import { ObjectCollaboration } from './collaboration';
 import { BodyPreviewRenderer } from './bodyPreviewRenderer';
 import { subscribeBodyPreview } from './bodyPreviewSettings';
@@ -329,6 +329,7 @@ async function boot() {
   document.documentElement.classList.toggle('codeyun-readonly', readOnly);
   if (result.theme) hostTheme = result.theme;
   configureDetails(Boolean(result.detailsActive), payload => send('selection-details', payload));
+  retainDetailsTarget(typeof result.detailsTarget === 'string' ? result.detailsTarget : null);
   initialBytes = result.bytes ? new Uint8Array(result.bytes) : null;
   await i18next.use(initReactI18next).init({ lng: 'zh_CN', defaultNS: '', resources: { zh_CN: (await import('@/locales/zh_CN.yml')).default } });
   Settings.autoSave = false;

@@ -9,11 +9,12 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, WebSocket
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, update
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from backend.core.access.auth import get_current_active_user
 from backend.core.project_graph.codec import import_prg, export_prg
 from backend.core.project_graph.node_timestamps import complete_node_timestamps
+from backend.core.project_graph.document_refs import REFERENCE_MUTATION_PREFIX
 from backend.core.project_graph.collaboration import (
     GraphRoom, graph_role, validate_objects,
 )
@@ -23,6 +24,19 @@ from backend.db import get_session
 from backend.models import GraphResource, ResourceIdentity, User
 
 router = APIRouter()
+
+
+def reference_history_floor(session: Session, resource_id: int) -> int:
+    """Revision of the latest server document-reference commit (0 if none).
+
+    Non-owners never receive operations at or before it, so a body promoted
+    into an independent document stays out of reach of graph grantees through
+    replayed `before`/`after` values. Owners keep the full log; durable
+    commits and mutation receipts are not rewritten.
+    """
+    return session.exec(select(func.max(ObjectCommit.revision)).where(
+        ObjectCommit.resource_id == resource_id,
+        ObjectCommit.mutation_id.startswith(REFERENCE_MUTATION_PREFIX))).one() or 0
 
 
 class EnableCollaboration(BaseModel):
@@ -42,6 +56,10 @@ async def read_collaboration(resource_id: int, after: int | None = None,
         head = session.get(ObjectHead, resource_id)
         if not head or after < 0 or after > head.revision:
             raise HTTPException(409, '协作版本无效，请重新读取完整快照')
+        if role != 'manager' and after < reference_history_floor(session, resource_id):
+            # Operations before a document-reference change can hold bodies now
+            # governed by document ACL; others resync from the current snapshot.
+            raise HTTPException(409, '协作历史需要重新读取完整快照')
         rows = session.exec(select(ObjectCommit).where(ObjectCommit.resource_id == resource_id,
             ObjectCommit.revision > after).order_by(ObjectCommit.revision).limit(500)).all()
         return dict(revision=head.revision, nextRevision=rows[-1].revision if rows else after,

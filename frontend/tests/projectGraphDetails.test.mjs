@@ -19,7 +19,7 @@ const compiled = await build({
     }))
   }}],
 })
-const { Entity, SelectionDetailsService, configureDetails, updateNodeDetails } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
+const { Entity, SelectionDetailsService, configureDetails, retainDetailsTarget, updateNodeDetails } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
 
 test('selection snapshots avoid idle body traversal and own-edit echoes; external replacement still publishes', () => {
   const entity = new Entity()
@@ -45,11 +45,34 @@ test('selection snapshots avoid idle body traversal and own-edit echoes; externa
   assert.equal(published.length, 2)
   entity.text = 'Renamed'; tick()
   assert.equal(published.at(-1).title, 'Renamed')
+  // The body target is sticky: deselecting keeps it; deleting the object clears it.
+  const count = published.length
   entity.isSelected = false; tick()
+  assert.equal(published.length, count)
+  assert.equal(published.at(-1).id, 'a')
+  objects.length = 0; tick()
   assert.equal(published.at(-1), null)
-  entity.isSelected = true; tick()
+  objects.push(entity); entity.isSelected = true; tick()
   assert.equal(published.at(-1).id, 'a')
   configureDetails(false); entity.text = 'Hidden'; tick()
   assert.equal(published.at(-1).title, 'Renamed')
+  service.dispose()
+})
+
+test('a host-retained target survives an editor reopen; inline edits never replace a document reference', () => {
+  const ref = [{ type: 'codeyun-document-ref', resource: 'note', id: '7', children: [{ text: '' }] }]
+  const entity = new Entity()
+  Object.assign(entity, { uuid: 'b', text: 'B', isSelected: false, details: ref })
+  const published = [], objects = [entity]
+  const project = { stageManager: { getStageObjects: () => objects, getEntities: () => objects },
+    syncAssociationManager: { syncFrom() {} }, historyManager: { recordStep() {} } }
+  configureDetails(true, value => published.push(value))
+  const service = new SelectionDetailsService(project)
+  const tick = () => { service.nextCheck = 0; service.tick() }
+  retainDetailsTarget('b'); tick()
+  assert.equal(published.at(-1).id, 'b')
+  assert.deepEqual(published.at(-1).value, ref)
+  updateNodeDetails(project, 'b', [{ type: 'p', children: [{ text: 'late inline edit' }] }])
+  assert.equal(entity.details, ref)
   service.dispose()
 })

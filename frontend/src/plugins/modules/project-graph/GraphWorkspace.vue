@@ -39,7 +39,7 @@ const dock = useDockLayout(`codeyun.project-graph.dock:${library.ownerId}`, [
   { id: 'files', title: '资源管理器', icon: 'library', position: 'left', open: true },
   { id: 'gallery', title: '图库', icon: 'library', position: 'right' },
   { id: 'details', title: '正文', icon: 'document', position: 'right' },
-  { id: 'agent', title: 'Agent 值守', icon: 'agent', position: 'right' },
+  { id: 'agent', title: 'GAI · Graph AI', icon: 'agent', position: 'right' },
 ])
 const opened = ref<string[]>([])
 try { const saved = JSON.parse(localStorage.getItem(tabsKey) || '[]'); if (Array.isArray(saved)) opened.value = saved.filter((id): id is string => typeof id === 'string') } catch { /* Empty workspace. */ }
@@ -50,8 +50,8 @@ const emptyMenus: WorkspaceMenuItem[] = [{ id: 'file', label: '文件', children
 const menus = ref<WorkspaceMenuItem[]>(emptyMenus)
 const menuReady = ref(false)
 const workspaceMenus = computed<WorkspaceMenuItem[]>(() => {
-  // Agent 值守是停靠工具视图；菜单只负责唤起，配置与任务记录都在视图内切换。
-  const agentItem: WorkspaceMenuItem = { id: 'graph-ai-agent', label: 'Agent 值守' }
+  // GAI（Graph AI）是停靠工具视图；菜单只负责唤起，配置与任务记录都在视图内切换。
+  const agentItem: WorkspaceMenuItem = { id: 'graph-ai-agent', label: 'GAI' }
   const source = mounted.value ? menus.value : emptyMenus
   const aiMenu = source.find(item => item.id === 'ai' || item.label === 'AI')
   const items = aiMenu ? source.map(item => item === aiMenu ? { ...item, children: [agentItem, ...(item.children ?? [])] } : item)
@@ -98,18 +98,31 @@ function galleryDrop(value: GalleryDrop) {
 }
 const auxiliary = ref<{ tabs: { id: string; title: string }[]; active: string }>({ tabs: [], active: '' })
 const details = ref<GraphNodeDetails | null>(null)
+const detailsTarget = ref('')
 const detailsTool = ref<InstanceType<typeof NodeDetailsTool>>()
 function editDetails(id: string, value: unknown[]) { editor.value?.updateDetails(id, value) }
 /** Reference changes are server-side graph edits (atomic with any new document).
- * Collaborative editors receive the commit; an ordinary editor reopens the saved
- * revision so it never autosaves over the new reference. */
+ * Collaborative editors receive the commit live. An ordinary editor first saves
+ * canvas edits made while the request ran (the server merges them into the new
+ * revision), then reopens it on the same body target and view. Reopening is the
+ * explicit undo boundary: graph undo cannot restore an inline body beside the
+ * independent document. */
+const referenceBusy = ref(false)
 async function nodeDocument(nodeId: string, action: NodeDocumentAction, docId?: string) {
-  await run(async () => {
-    await flush()
-    await library.nodeDocument(documentId.value, nodeId, action, docId)
-    if (!current.value?.collaborative) await mountDocument(documentId.value, title.value)
-    await refreshList()
-  })
+  // The whole workspace (canvas and body frames) is inert while the reference
+  // changes, so no typing can race the conversion; edits made before are flushed.
+  referenceBusy.value = true
+  try {
+    await run(async () => {
+      await flush()
+      await library.nodeDocument(documentId.value, nodeId, action, docId)
+      if (!current.value?.collaborative) {
+        await editor.value?.flush()
+        await mountDocument(documentId.value, title.value, nodeId)
+      }
+      await refreshList()
+    })
+  } finally { referenceBusy.value = false }
 }
 /** Downloads are portable: the saved PRG plus snapshots of readable linked documents. */
 async function downloadPortable(id: string, fileTitle: string) {
@@ -315,7 +328,9 @@ async function run(action: () => Promise<void>) {
   finally { busy.value = false }
 }
 async function flush() { await detailsTool.value?.flush(); if (mounted.value) await editor.value?.flush() }
-async function mountDocument(id: string, fileTitle: string) {
+/** `detailsTarget` keeps the body panel on that object after reopening. */
+async function mountDocument(id: string, fileTitle: string, target = '') {
+  detailsTarget.value = target
   activeGallery.value = null
   canvasGalleryDrag.value = null
   auxiliary.value = { tabs: [], active: '' }
@@ -399,9 +414,7 @@ async function submit() {
     } else {
       await flush()
       if (kind === 'new' || kind === 'copy') {
-        const source = kind === 'copy' ? await graphStorage.read(documentId.value) : undefined
-        if (kind === 'copy' && !source) throw new Error('原文件不存在')
-        const doc = await library.create(text, source?.bytes, folderId.value)
+        const doc = kind === 'copy' ? await library.copy(documentId.value, text, folderId.value) : await library.create(text, undefined, folderId.value)
         await mountDocument(doc.id, doc.title); await flush()
       } else if (kind === 'rename') {
         await changeGraphLibrary({ type: 'document', id: documentId.value, title: text })
@@ -481,7 +494,7 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
   <main class="graph-workspace library-reader-theme-dialog" :class="`is-reader-theme-${theme}`" :aria-busy="busy">
     <Teleport to="body"><div v-if="canvasGalleryDrag" class="gallery-drag-preview" :class="{ accepted: canvasGalleryDrag.destination }" :style="{ left: `${canvasGalleryDrag.x + 16}px`, top: `${canvasGalleryDrag.y + 16}px` }"><strong>{{ canvasGalleryDrag.title }}</strong><small>{{ canvasGalleryDrag.destination ? `移入 ${canvasGalleryDrag.destination}` : '拖入图库分组' }}</small></div></Teleport>
     <WorkspaceMenu v-show="showWorkbench" :items="workspaceMenus" :disabled="busy || (mounted && !menuReady)" @refresh="activeEditor?.refreshMenu()" @select="selectMenu" />
-    <DockWorkspace :dock="dock" :content-only="!showWorkbench">
+    <DockWorkspace :inert="referenceBusy || undefined" :dock="dock" :content-only="!showWorkbench">
       <template #files>
         <div class="graph-files" v-context-menu.prevent="($event: MouseEvent) => showContext($event)">
           <ResourceExplorer :nodes="tree" :selected-id="`file:${documentId}`" multi-select :cut-ids="cutIds" :can-drag="canDragFile" :can-drop="canDropFile" @selection="selectResources" @command="explorerCommand" @move="moveFile" @open="openNode" @toggle="toggleFolders" @contextmenu="treeContext" />
@@ -495,7 +508,7 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
         <GalleryTool ref="galleryTool" :state="activeGallery" :scope="galleryScope" :disabled="busy || !mounted || !!auxiliary.active" @command="galleryAction" @item-drag="value => activeEditor?.previewGalleryItem(value)" />
       </template>
       <template #details-actions>
-        <span v-if="details && detailsTool?.editing" class="details-times"><time :title="`创建时间 ${detailsTool.timeTitle(details.createdAt)}`">创建 {{ detailsTool.timeLabel(details.createdAt) }}</time><time :title="`编辑时间 ${detailsTool.timeTitle(details.updatedAt)}`">编辑 {{ detailsTool.timeLabel(details.updatedAt) }}</time></span>
+        <span v-if="details && detailsTool?.editing" class="details-times"><time :title="`创建时间 ${detailsTool.timeTitle(detailsTool.times.createdAt)}`">创建 {{ detailsTool.timeLabel(detailsTool.times.createdAt) }}</time><time :title="`编辑时间 ${detailsTool.timeTitle(detailsTool.times.updatedAt)}`">编辑 {{ detailsTool.timeLabel(detailsTool.times.updatedAt) }}</time></span>
         <button v-if="details && detailsTool?.canEdit" type="button" class="details-mode" :aria-pressed="detailsTool.editing" :disabled="detailsTool.switching" :title="detailsTool.editing ? '点击切换到阅读模式' : '点击切换到编辑模式'" @click="detailsTool.toggleMode()">{{ detailsTool.editing ? '编辑模式' : '阅读模式' }}</button>
         <span v-else-if="details" class="details-times">只读</span>
       </template>
@@ -504,15 +517,15 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
       </template>
       <template #agent>
         <GraphAgentTool v-if="current?.role === 'manager'" :key="documentId" ref="agentTool" :document-id="documentId" :request="library.agentRequest" @reload="reloadAgentReply" />
-        <p v-else class="agent-unavailable">{{ current ? '仅图管理员可配置 Agent 值守。' : '打开一张图后使用 Agent 值守。' }}</p>
+        <p v-else class="agent-unavailable">{{ current ? '仅图管理员可配置 GAI。' : '打开一张图后使用 GAI。' }}</p>
       </template>
       <template #details>
         <NodeDetailsTool :key="documentId" ref="detailsTool" :node="details" :read-only="current?.role === 'viewer'" @change="editDetails" @document="nodeDocument" />
       </template>
       <EditorTabs v-show="showWorkbench" :tabs="tabs" :evict="closeTab" :eviction-paused="busy" :active="settingsActive ? 'view:settings' : auxiliary.active ? `aux:${auxiliary.active}` : currentTabId" @activate="activateTab" @close="closeTab" @move="moveTab" @contextmenu="tabContext" />
-      <div v-if="error" class="error" role="alert">{{ error }} <button v-if="mounted && loadFailed" @click="run(() => mountDocument(documentId, title))">重新打开</button><button v-if="mounted && !loadFailed" @click="run(flush)">重试保存</button><button v-if="mounted && !loadFailed" @click="activeEditor?.exportDocument()">下载文件</button></div>
+      <div v-if="error" class="error" role="alert">{{ error }} <button v-if="mounted && loadFailed" @click="run(() => mountDocument(documentId, title))">重新打开</button><button v-if="mounted && !loadFailed" @click="run(flush)">重试保存</button><button v-if="mounted && !loadFailed" title="本地未保存草稿；关联文档只保留引用，不含其正文（文档正文由文档自身保存）" @click="activeEditor?.exportDocument()">下载本地草稿（仅含文档引用）</button><button v-if="mounted && !loadFailed" title="最后保存的版本，含可读关联文档的快照" @click="run(() => downloadPortable(documentId, title))">下载已保存版本（含文档）</button></div>
       <div v-show="!settingsActive" class="canvas">
-        <ProjectGraphEditor v-if="mounted" :key="editorKey" ref="editor" :document-id="documentId" :title="title" :storage="graphStorage" :view-state-key="viewStateKey(documentId)" :gallery-active="dock.visible('gallery')" @gallery="receiveGallery" @gallery-drag="galleryDrag" @gallery-drop="galleryDrop" :details-active="dock.visible('details')" @auxiliary="auxiliary = $event" @menu="receiveMenu" @command="menuCommand" @details="details = $event" @status="onStatus" @error="error = $event" @load-failed="loadFailed = true" @saved="refreshList" />
+        <ProjectGraphEditor v-if="mounted" :key="editorKey" ref="editor" :document-id="documentId" :title="title" :storage="graphStorage" :view-state-key="viewStateKey(documentId)" :gallery-active="dock.visible('gallery')" @gallery="receiveGallery" @gallery-drag="galleryDrag" @gallery-drop="galleryDrop" :details-active="dock.visible('details')" :details-target="detailsTarget" @auxiliary="auxiliary = $event" @menu="receiveMenu" @command="menuCommand" @details="details = $event" @status="onStatus" @error="error = $event" @load-failed="loadFailed = true" @saved="refreshList" />
         <div v-else class="welcome"><div class="welcome-icon">◇</div><h2>从一张图开始</h2><p>把想法连接起来，给每个节点写下正文。</p><button class="primary" :disabled="busy" @click="ask('new')">新建.prg</button><button :disabled="busy" @click="input?.click()">导入 .prg</button></div>
         <div v-if="busy" class="busy">正在处理…</div>
       </div>

@@ -17,7 +17,22 @@ function syncTheme() {
     text: read('--reader-text', read('--el-text-color-primary', '#303133')), border: read('--reader-border', read('--el-border-color', '#dcdfe6')), dark: !!frame.value?.closest('.is-reader-theme-dark, .dark')
   } }, location.origin)
 }
+/** Pull the frame's current value synchronously (same-origin contract in
+ * plateEntry.tsx) and handle it like a change message. Unload handlers and
+ * flushes cannot wait for postMessage; this runs in the same task, so the
+ * caller's draft/autosave engine records the final keystroke immediately. */
+function pullSnapshot() {
+  if (!ready || props.readOnly) return
+  let snapshot: { value?: unknown; contentKey?: string; loadId?: number } | null = null
+  try {
+    const read = (frame.value?.contentWindow as (Window & { codeyunPlateSnapshot?: (session: string) => typeof snapshot }) | null)?.codeyunPlateSnapshot
+    snapshot = read ? read(session) : null
+  } catch { return } // Cross-origin or torn-down frame: the async path still applies.
+  if (snapshot) acceptChange(snapshot)
+}
+function captureOnHide() { if (document.visibilityState !== 'visible') pullSnapshot() }
 async function flush() {
+  pullSnapshot()
   if (!ready) return
   return new Promise<void>((resolve, reject) => {
     const id = crypto.randomUUID()
@@ -49,20 +64,21 @@ function onMessage(event: MessageEvent) {
     if (pending) { clearTimeout(pending.timer); flushes.delete(message.id); pending.resolve() }
   }
   else if (message.type === 'error') error.value = String(message.payload?.message)
-  else if (message.type === 'change' && !error.value) {
-    if (!Array.isArray(message.payload?.value)) return
-    const key = message.payload.contentKey ?? ''
-    if (latestLoads.get(key) !== message.payload.loadId) return
-    const content = writePlateContent(message.payload.value)
-    // A queued edit belongs to the object that produced it, even after selection
-    // changed. Never let it become the new object's model value.
-    if (key !== (props.contentKey ?? '')) { emit('scoped-change', key, content); return }
-    if (props.readOnly || message.payload.loadId !== loadId) return
-    lastContent = content
-    emit('scoped-change', key, content)
-    emit('update:modelValue', lastContent)
-    emit('change', lastContent)
-  }
+  else if (message.type === 'change') acceptChange(message.payload)
+}
+function acceptChange(payload: { value?: unknown; contentKey?: string; loadId?: number } | undefined) {
+  if (error.value || !Array.isArray(payload?.value)) return
+  const key = payload.contentKey ?? ''
+  if (latestLoads.get(key) !== payload.loadId) return
+  const content = writePlateContent(payload.value)
+  // A queued edit belongs to the object that produced it, even after selection
+  // changed. Never let it become the new object's model value.
+  if (key !== (props.contentKey ?? '')) { emit('scoped-change', key, content); return }
+  if (props.readOnly || payload.loadId !== loadId || content === lastContent) return
+  lastContent = content
+  emit('scoped-change', key, content)
+  emit('update:modelValue', lastContent)
+  emit('change', lastContent)
 }
 watch([() => props.contentKey, () => props.modelValue, () => props.readOnly], (value, old) => {
   if (value[0] !== old[0] || (value[1] !== old[1] && value[1] !== lastContent)) load()
@@ -72,11 +88,16 @@ watch([() => props.contentKey, () => props.modelValue, () => props.readOnly], (v
 })
 onMounted(() => {
   window.addEventListener('message', onMessage)
+  // Capture phase: runs before bubbling page-hide handlers (useAutoSave), so
+  // the final keystroke is part of the draft they persist.
+  window.addEventListener('pagehide', pullSnapshot, true)
+  window.addEventListener('beforeunload', pullSnapshot, true)
+  document.addEventListener('visibilitychange', captureOnHide, true)
   themeObserver = new MutationObserver(syncTheme)
   for (let element: HTMLElement | null = frame.value ?? null; element; element = element.parentElement) themeObserver.observe(element, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] })
   timer = setTimeout(() => { error.value = 'Plate 编辑器尚未就绪，请刷新重试' }, 45000)
 })
-onBeforeUnmount(() => { themeObserver?.disconnect(); for (const pending of flushes.values()) { clearTimeout(pending.timer); pending.reject(new Error('正文编辑器已关闭')) } flushes.clear(); clearTimeout(timer); window.removeEventListener('message', onMessage) })
+onBeforeUnmount(() => { themeObserver?.disconnect(); for (const pending of flushes.values()) { clearTimeout(pending.timer); pending.reject(new Error('正文编辑器已关闭')) } flushes.clear(); clearTimeout(timer); window.removeEventListener('message', onMessage); window.removeEventListener('pagehide', pullSnapshot, true); window.removeEventListener('beforeunload', pullSnapshot, true); document.removeEventListener('visibilitychange', captureOnHide, true) })
 </script>
 <template>
   <div class="plate-body-editor">

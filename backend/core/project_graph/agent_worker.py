@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 from uuid import uuid4
 
-from filelock import FileLock
+from filelock import FileLock, Timeout
 from backend.core.agents.cli import bootstrap
 from backend.core.agents.policy import load_config
 
@@ -95,6 +95,15 @@ def build_prompt(task: dict) -> str:
                    + '\n先核对已发生的效果，再继续未完成部分，避免重复副作用。不要仅因旧会话存在就认为任务已完成。')
     if task.get('error'):
         prompt += '\n上次失败：' + task['error']
+    kind = tasks.error_kind(task.get('error', ''))
+    if task.get('recoveryMode') == 'report' or kind in tasks.REPORT_ERRORS:
+        prompt += ('\n工程自动恢复：上一轮未返回有效的最终 JSON 完成报告。不要重做已完成的工作；'
+                   '先核对工作区与图中已发生的效果，据实补齐最终 JSON 报告，确有未完成部分才继续。')
+    elif kind == 'incomplete':
+        prompt += '\n工程自动恢复：上一轮报告 incomplete。先核对已发生的效果，再继续未完成部分。'
+    if task.get('lastReport') or task.get('lastText'):
+        prompt += ('\n上一轮最终输出（可能无效或未完成）：'
+                   + json.dumps(task.get('lastReport') or task['lastText'], ensure_ascii=False)[-8000:])
     marker_text = plain_text(task.get('blocks', [])[-1:])
     if '请回答' in marker_text and '处理' not in marker_text:
         prompt += '\n本次标记明确为“请回答”：给出回答或方案，不实施代码、配置或业务数据修改。'
@@ -123,12 +132,45 @@ def apply_saved_reply(task: dict) -> bool:
     return False
 
 
+def assess_result(result: dict) -> tuple[str, dict | None, list[str]]:
+    """``(error, reply, denied_tools)`` for one native turn; ``error == ''`` is completion.
+
+    ``blocked`` (the application's own real obstacle) and ``incomplete``
+    (resumable) stay distinct. Permission denials only pass when the turn
+    succeeded and the structured report says completed; otherwise they are a
+    real ``permission_denied`` obstacle, never retried.
+    """
+    denials = list(result.get('permission_denials') or [])
+    if not result['ok']:
+        error, reply = result['error'], None
+    else:
+        try:
+            reply = parse_reply(result['text'])
+        except (ValueError, TypeError):
+            reply = None
+        error = 'invalid_reply' if reply is None else (
+            '' if reply['outcome'] == 'completed' else reply['outcome'])
+    if denials and error:
+        error = 'permission_denied'
+    return error, reply, denials
+
+
 def run_task(doc_id: int, task_id: str) -> None:
     path = tasks.task_path(doc_id, task_id)
     with FileLock(str(path.with_suffix('.worker.lock')), timeout=0):
         task = tasks.get_task(doc_id, task_id)
         if task['state'] not in tasks.ACTIVE:
             return
+        if not task.get('replyBlocks') and task.get('error') == 'invalid_reply' and not task.get('permissionDenials'):
+            # A parser upgrade can repair a legacy receipt at restart without
+            # another model turn. Finish still verifies source/hash and CAS.
+            try:
+                saved = parse_reply(task.get('lastText') or task.get('progress', ''))
+                if saved['outcome'] == 'completed':
+                    task = tasks.update_task(doc_id, task_id, state='applying', error='',
+                        replyBlocks=reply_blocks(task_id, saved), summary=saved['summary'])
+            except (ValueError, KeyError, TypeError, OSError):
+                pass
         if task.get('replyBlocks'):
             tasks.update_task(doc_id, task_id, state='applying')
             apply_saved_reply(task)
@@ -170,8 +212,17 @@ def run_task(doc_id: int, task_id: str) -> None:
                 result = run_native_agent(task['application'], build_prompt(task), directory=ROOT_DIR,
                     session_id=task.get('sessionId', ''), resume=bool(task.get('sessionId')),
                     on_event=event, log_directory=log_directory)
-                reply = parse_reply(result['text']) if result['ok'] else None
-                error = result['error'] if not result['ok'] else ('' if reply['outcome'] == 'completed' else 'blocked')
+                error, reply, denials = assess_result(result)
+                checkpoint = {'permissionDenials': denials, 'recoveryMode': ''}
+                if result.get('text'):
+                    # Never lose a final output, even an invalid one: recovery
+                    # resumes from it instead of redoing the work.
+                    checkpoint['lastText'] = result['text'][-8000:]
+                if reply:
+                    checkpoint['lastReport'] = {key: reply.get(key, '') for key in ('outcome', 'summary', 'details')}
+                if result.get('session_id'):
+                    checkpoint['sessionId'] = result['session_id']
+                tasks.update_task(doc_id, task_id, **checkpoint)
                 if not error:
                     blocks = reply_blocks(task_id, reply)
                     task = tasks.update_task(doc_id, task_id, state='applying', replyBlocks=blocks,
@@ -189,7 +240,8 @@ def run_task(doc_id: int, task_id: str) -> None:
                                            'retry': task['retryCount'], 'error': error, 'at': time.time()}]
             action = tasks.recovery_action(task, error)
             if action == 'block':
-                tasks.update_task(doc_id, task_id, state='blocked', error=error, sessions=history)
+                tasks.update_task(doc_id, task_id, state='blocked', error=error, sessions=history,
+                                  **tasks.cooldown_changes(task, error, time.time()))
                 return
             if action == 'resume':
                 count = task['retryCount'] + 1
@@ -200,10 +252,23 @@ def run_task(doc_id: int, task_id: str) -> None:
                                   retryCount=0, generation=task['generation'] + 1, sessionId='', retryAt=time.time() + 2)
 
 
+def record_worker_fault(doc_id: int, task_id: str, error: str) -> dict:
+    """Durably record a worker crash via ``tasks.worker_fault_changes``."""
+    task = tasks.get_task(doc_id, task_id, include_payload=False)
+    changes = tasks.worker_fault_changes(task, error, time.time())
+    if not changes:
+        return task
+    history = task.get('sessions', []) + [{'sessionId': task.get('sessionId'), 'generation': task.get('generation', 0),
+                                           'retry': task.get('retryCount', 0), 'error': error, 'at': time.time()}]
+    return tasks.update_task(doc_id, task_id, sessions=history, **changes)
+
 if __name__ == '__main__':
     try:
         run_task(int(sys.argv[1]), sys.argv[2])
+    except Timeout:
+        pass  # Another live worker owns this task; it is not a failure.
     except Exception as exc:
-        # Report durable failure without leaking raw exceptions/credentials.
-        tasks.update_task(int(sys.argv[1]), sys.argv[2], state='blocked', error='worker_error:' + type(exc).__name__)
+        # Report durable failure without leaking raw exceptions/credentials;
+        # transient crashes return to bounded engineering recovery.
+        record_worker_fault(int(sys.argv[1]), sys.argv[2], 'worker_error:' + type(exc).__name__)
         raise

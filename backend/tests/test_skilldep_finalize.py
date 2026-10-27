@@ -450,3 +450,31 @@ def test_strip_package_shells_in_place_by_rename_and_rolls_back(tmp_path, monkey
     assert manifest['manifest_revision'] == 2 and finalize.verify_package(target)['status'] == 'verified'
     assert sorted((e['bytes'], e['sha256']) for e in manifest['files'] if e['path'] != 'provenance.json') == before
     assert finalize.strip_package_shells(target, reason='again')['status'] == 'unchanged'
+
+
+def test_finalize_in_place_moves_landed_downloads_without_copying(tmp_path):
+    pkg = tmp_path / '名称_sd-x1'
+    landed = pkg / 'originals' / 'sd-x1' / 'files'
+    landed.mkdir(parents=True)
+    pdf = b'%PDF-1.4 body'
+    (landed / 'a.pdf').write_bytes(pdf)
+    (landed / 'page.html').write_bytes(b'<html><body>x</body></html>')
+    ino = (landed / 'a.pdf').stat().st_ino
+    res = finalize.finalize_in_place(
+        pkg, 'sd-x1', move={'data/标准.pdf': landed / 'a.pdf'}, write={'provenance.json': b'{}'},
+        native={'data/标准.pdf': 'pdf'}, scope={}, status='finalized', source={})
+    assert res['status'] == 'verified'
+    assert (pkg / 'data/标准.pdf').stat().st_ino == ino  # renamed, not rewritten
+    paths = [e['path'] for e in json.loads((pkg / 'manifest.json').read_text(encoding='utf-8'))['files']]
+    assert paths == ['data/标准.pdf', 'originals/sd-x1/files/page.html', 'provenance.json']
+    with pytest.raises(ValueError, match='already has a manifest'):
+        finalize.finalize_in_place(pkg, 'sd-x1', scope={}, status='finalized', source={})
+
+
+def test_finalize_in_place_refuses_stray_files(tmp_path):
+    pkg = tmp_path / 'n_sd-x2'
+    (pkg / 'tmp').mkdir(parents=True)
+    (pkg / 'tmp' / 'junk.txt').write_bytes(b'x')
+    with pytest.raises(ValueError, match='outside deliverable'):
+        finalize.finalize_in_place(pkg, 'sd-x2', write={'provenance.json': b'{}', 'data/a.txt': b'hello'},
+                                   native={'data/a.txt': 'text'}, scope={}, status='finalized', source={})

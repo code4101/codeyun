@@ -2,7 +2,8 @@
 
 A node body may be a reference to an independent document. Scans, context and
 replies then use that document through the note-docs provider (real ACL and
-field-level version checks); the graph's reference is never rewritten.
+field-level version checks); the graph's reference is never rewritten. Source
+authority and document-scoped claims: backend/core/project_graph/agent_sources.py.
 """
 import asyncio
 import logging
@@ -17,9 +18,12 @@ from backend.core.access.auth import get_current_active_user
 from backend.core.collaboration.objects import ObjectHead, Peer, rooms
 from backend.core.project_graph.collaboration import GraphRoom, graph_role
 from backend.core.project_graph.codec import import_prg, export_prg
-from backend.core.project_graph.agent_content import find_mentions, claim_key, connected_context, apply_reply
+from backend.core.project_graph.agent_content import find_mentions, claim_key, connected_context, apply_reply, parse_reply, reply_blocks
 from backend.core.project_graph import agent_tasks as tasks
-from backend.core.project_graph.document_refs import document_ref
+from backend.core.project_graph import agent_readiness as readiness
+from backend.core.project_graph.agent_sources import (
+    resolve_source, require_task_source, task_subject, write_document_reply,
+)
 from backend.db import get_session
 from backend.models import User, GraphResource, ResourceAccessGrant
 
@@ -45,7 +49,7 @@ class FinishReply(BaseModel):
 def require_owner(session, doc_id, user):
     graph_role(session, doc_id, user)
     if session.get(GraphResource, doc_id).owner_id != user.id:
-        raise HTTPException(403, '只有图所有者可以管理 Agent 值守')
+        raise HTTPException(403, '只有图所有者可以管理 GAI')
 
 
 def require_execution_authority(session, doc_id, user):
@@ -56,7 +60,7 @@ def require_execution_authority(session, doc_id, user):
     """
     require_owner(session, doc_id, user)
     if not user.is_superuser:
-        raise HTTPException(403, '仅本机管理员可开启 Agent 值守')
+        raise HTTPException(403, '仅本机管理员可开启 GAI')
     grants = session.exec(select(ResourceAccessGrant).where(
         ResourceAccessGrant.resource_type == 'project_graph', ResourceAccessGrant.resource_id == str(doc_id),
         ResourceAccessGrant.role.in_(['editor', 'manager']), ResourceAccessGrant.subject_key != f'user:{user.id}')).first()
@@ -72,10 +76,12 @@ async def read_objects_public(doc_id, session, user):
     return entry, objects
 
 
-def body_of(session, user, node: dict) -> dict:
+def body_of(session, user, node_id: str, node: dict | None) -> dict:
     """The node with its effective body: linked document content or inline details."""
-    from backend.api.project_graph_documents import effective_body
-    return effective_body(session, user, node) if node else node
+    if not node:
+        return {}
+    source = resolve_source(session, user, node_id, node)
+    return {**node, 'details': source['details'], 'documentId': source['documentId']}
 
 
 def task_or_404(doc_id, task_id):
@@ -85,10 +91,65 @@ def task_or_404(doc_id, task_id):
         raise HTTPException(404, str(exc)) from exc
 
 
+def reconcile_source_tasks(doc_id, existing, current, *, now):
+    """Retire consumed marks; refresh edited questions only after their quiet period.
+
+    Live writers own their snapshots. Their reports are preserved on conflict;
+    an obsolete report is never applied to the changed question.
+    """
+    for task in existing:
+        if task['state'] in {'completed', 'superseded'}:
+            continue
+        if tasks.process_alive(task.get('worker', {})) or tasks.process_alive(task.get('child', {})):
+            continue
+        source = current.get(task['nodeId'])
+        if not source or not source['executable']:
+            continue
+        if source['documentId'] != task.get('documentId'):
+            tasks.update_task(doc_id, task['id'], state='superseded', error='',
+                              resolution='原正文来源已更换，旧任务已归档', resolvedAt=now)
+            continue
+        mentions = source['mentions']
+        mention = next((m for m in mentions if claim_key(source['subject'], m) == task['claimKey']), None)
+        if mention is None:
+            tasks.update_task(doc_id, task['id'], state='superseded', error='',
+                              resolution='原标记已移除或已由后续任务完成', resolvedAt=now)
+        elif source['ready'] and mention['sourceHash'] != task['sourceHash']:
+            saved = tasks.get_task(doc_id, task['id'])
+            tasks.update_task(doc_id, task['id'], **mention, state='queued', retryCount=0, generation=0,
+                              error='', summary='', replyBlocks=None, retryAt=0,
+                              previousReports=saved.get('previousReports', []) + [{
+                                  'summary': task.get('summary', ''), 'sessionId': task.get('sessionId', ''),
+                                  'sourceHash': task['sourceHash'], 'blocks': saved.get('replyBlocks'),
+                                  'report': saved.get('lastReport'), 'progress': task.get('progress', ''), 'at': now}])
+        elif source['ready'] and task['state'] == 'blocked' and task.get('error') == 'invalid_reply':
+            # Legacy parser failures may already have a complete verified
+            # native result in progress. Repair the receipt before paying for
+            # another application turn. A denied/failed transport is excluded.
+            try:
+                report = parse_reply(task.get('progress', ''))
+                if report['outcome'] == 'completed':
+                    blocks = reply_blocks(task['id'], report)
+                    tasks.update_task(doc_id, task['id'], state='applying', error='', replyBlocks=blocks,
+                                      summary=report['summary'])
+            except (ValueError, KeyError, OSError, TypeError):
+                pass  # No usable receipt: the recovery policy owns continuation.
+        if source['ready'] and mention is not None:
+            tasks.requeue_blocked_task(doc_id, task['id'], now=now, question_current=True)
+
+
 @router.get('/{doc_id}/ai-agent')
 def read_settings(doc_id: int, session: Session = Depends(get_session), user: User = Depends(get_current_active_user)):
     require_owner(session, doc_id, user)
-    return {**tasks.get_config(doc_id), 'tasks': [tasks.public_task(t) for t in tasks.list_tasks(doc_id)[:100]]}
+    config = tasks.get_config(doc_id)
+    now = time.time()
+    rows = []
+    for task in tasks.list_tasks(doc_id)[:100]:
+        plan = tasks.blocked_task_recovery(task, now=now)
+        rows.append({**tasks.public_task(task), 'recoveryScheduled': plan['recoverable'],
+                     'recoverAt': plan['at']})
+    return {**config, 'settleSeconds': readiness.SETTLE_SECONDS,
+            'tasks': rows}
 
 
 @router.put('/{doc_id}/ai-agent')
@@ -120,24 +181,54 @@ async def scan_document(doc_id: int, session: Session, user: User, *, node_ids=(
                 return {'created': []}
             entry, objects = await read_objects_public(doc_id, session, user)
             existing = await asyncio.to_thread(tasks.list_tasks, doc_id)
-            claims = {t['claimKey'] for t in existing if t['state'] != 'completed'}
+            claims = {t['claimKey'] for t in existing if t['state'] not in {'completed', 'superseded'}}
             scope = set(node_ids or config.get('nodeIds') or [])
             created = []
+            observations, previous = {}, config.get('sourceObservations', {})
+            current = {}
+            waiting = set()
+            room = rooms.get(doc_id)
+            locks = room.presence()['locks'] if room else {}
             for node_id, node in objects.items():
                 if node_id.startswith('@') or (scope and node_id not in scope):
                     continue
-                body = body_of(session, user, node)
-                for mention in find_mentions(body):
-                    key = claim_key(node_id, mention)
+                source = resolve_source(session, user, node_id, node)
+                mentions = find_mentions({**node, 'details': source['details']})
+                subject = source['subject']
+                if not mentions:
+                    current[node_id] = {**source, 'mentions': [], 'ready': False}
+                    continue
+                observation = observations.setdefault(subject, readiness.observe(
+                    previous.get(subject, {}), source, now,
+                    editing=source['kind'] == 'inline' and node_id in locks))
+                ready = readiness.is_ready(observation, now)
+                current[node_id] = {**source, 'mentions': mentions, 'ready': ready}
+                if mentions and not ready:
+                    waiting.add(subject)
+                for mention in mentions:
+                    key = claim_key(source['subject'], mention)
                     if key in claims:
                         continue
-                    task = tasks.create_task(doc_id, body, mention, connected_context(objects, node_id), user, base_url)
+                    if source['executable'] and not ready:
+                        continue
                     claims.add(key)
-                    created.append(task['id'])
-            config.update(lastScanAt=now, nextScanAt=tasks.next_boundary(now, config['intervalMinutes']), lastError='')
+                    # Mentions in a document without execution authority are
+                    # recorded as blocked (context only), never launched.
+                    task = tasks.create_task(doc_id, node, mention, connected_context(objects, node_id), user, base_url,
+                                             source=source, state='queued' if source['executable'] else 'blocked',
+                                             error=source['reason'])
+                    if task is not None and task['state'] == 'queued':
+                        created.append(task['id'])
+            for task in existing:
+                if task['nodeId'] not in objects:
+                    current[task['nodeId']] = {'subject': task_subject(task), 'documentId': task.get('documentId'),
+                                                'executable': True, 'mentions': [], 'ready': False}
+            reconcile_source_tasks(doc_id, existing, current, now=now)
+            config.update(lastScanAt=now, nextScanAt=tasks.next_boundary(now, config['intervalMinutes']), lastError='',
+                          sourceObservations=observations, waitingSources=len(waiting))
             tasks.write_json(tasks.document_root(doc_id) / 'config.json', config)
             # Existing queued workers may have exited during a backend reload.
-            launch = created + [t['id'] for t in existing if t['state'] in tasks.ACTIVE]
+            launch = created + [t['id'] for t in tasks.list_tasks(doc_id) if t['id'] not in created and t['state'] in tasks.ACTIVE]
             for task_id in launch:
                 await asyncio.to_thread(tasks.launch_task, doc_id, task_id)
             return {'created': created, 'nextScanAt': config['nextScanAt']}
@@ -158,18 +249,37 @@ async def read_context(doc_id: int, task_id: str, nodeId: str | None = None,
     _, objects = await read_objects_public(doc_id, session, user)
     context = connected_context(objects, task['nodeId'])
     if task['state'] in {'queued', 'running', 'retry_wait'}:
-        current = [m for m in find_mentions(body_of(session, user, objects.get(task['nodeId'], {})))
-                   if claim_key(task['nodeId'], m) == task['claimKey']]
+        source = require_task_source(session, user, task, objects.get(task['nodeId']))
+        current = [m for m in find_mentions({'details': source['details']})
+                   if claim_key(task_subject(task), m) == task['claimKey']]
         if len(current) != 1 or current[0]['sourceHash'] != task['sourceHash']:
             raise HTTPException(409, '原提问已改变，请重新确认任务')
+        # Workers may wait in a global queue while the author continues typing.
+        # The source must still be quiet at the actual paid-turn boundary.
+        room = rooms.get(doc_id)
+        editing = source['kind'] == 'inline' and room and task['nodeId'] in room.presence()['locks']
+        try:
+            with tasks.document_lock(doc_id):
+                config = tasks.get_config(doc_id)
+                observations = config.get('sourceObservations', {})
+                previous = observations.get(source['subject'], {})
+                observation = readiness.observe(previous, source, time.time(), editing=editing)
+                if observation != previous:
+                    observations[source['subject']] = observation
+                    config['sourceObservations'] = observations
+                    tasks.write_json(tasks.document_root(doc_id) / 'config.json', config)
+        except Timeout as exc:
+            raise HTTPException(423, '巡检正在更新，稍后自动执行') from exc
+        if not readiness.is_ready(observation, time.time()):
+            raise HTTPException(423, '正文仍在编辑或等待稳定，稍后自动执行')
     if nodeId is None:
         return {'task': tasks.public_task(task), 'question': task['question'], 'index': context}
     if nodeId not in {n['id'] for n in context['nodes']}:
         raise HTTPException(404, '节点不在任务的连通上下文中')
-    node = body_of(session, user, objects[nodeId])
+    node = body_of(session, user, nodeId, objects[nodeId])
     result = {'id': nodeId, 'title': node.get('text', ''), 'details': node.get('details', [])}
-    if 'documentId' in node:
-        result.update(documentId=node['documentId'], documentAvailable=node['documentAvailable'])
+    if node.get('documentId'):
+        result['documentId'] = node['documentId']
     return result
 
 
@@ -177,21 +287,29 @@ async def read_context(doc_id: int, task_id: str, nodeId: str | None = None,
 async def retry_task(doc_id: int, task_id: str, session: Session = Depends(get_session), user: User = Depends(get_current_active_user)):
     require_owner(session, doc_id, user)
     task = task_or_404(doc_id, task_id)
-    if task['state'] in tasks.ACTIVE or task['state'] == 'completed':
-        raise HTTPException(409, '任务仍在运行或已完成')
+    if task['state'] in tasks.ACTIVE or task['state'] in {'completed', 'superseded'}:
+        raise HTTPException(409, '任务仍在运行、已完成或已归档')
     if not tasks.get_config(doc_id)['enabled']:
-        raise HTTPException(409, '请先开启 Agent 值守')
+        raise HTTPException(409, '请先开启 GAI')
     require_execution_authority(session, doc_id, user)
     changes = {}
     if task['state'] == 'conflict':
         _, objects = await read_objects_public(doc_id, session, user)
-        node = body_of(session, user, objects.get(task['nodeId'], {}))
-        matching = [m for m in find_mentions(node) if claim_key(task['nodeId'], m) == task['claimKey']]
+        node = body_of(session, user, task['nodeId'], objects.get(task['nodeId']))
+        matching = [m for m in find_mentions(node) if claim_key(task_subject(task), m) == task['claimKey']]
         if len(matching) != 1:
             raise HTTPException(409, '原标记已移除或替换；请为新问题添加新的 @ 标记')
         changes = {**matching[0], 'context': connected_context(objects, task['nodeId']),
                    'replyBlocks': None, 'previousReports': task.get('previousReports', []) + [
                        {'summary': task.get('summary', ''), 'sessionId': task.get('sessionId', ''), 'at': time.time()}]}
+    if task.get('documentId'):
+        # A document task runs only with current authority over the same source
+        # and its global execution claim; a context-only observation acquires
+        # the claim here, unless the mention already runs elsewhere.
+        _, objects = await read_objects_public(doc_id, session, user)
+        require_task_source(session, user, task, objects.get(task['nodeId']))
+        if not await asyncio.to_thread(tasks.claim_document_task, doc_id, task_id):
+            raise HTTPException(409, '此文档中的同一提问已由另一个任务处理')
     tasks.update_task(doc_id, task_id, state='queued', retryCount=0, error='', **changes)
     return tasks.public_task(tasks.launch_task(doc_id, task_id))
 
@@ -217,17 +335,27 @@ async def finish_task(doc_id: int, task_id: str, body: FinishReply,
                 if task['nodeId'] not in objects:
                     raise HTTPException(409, '原节点已删除')
                 before = objects[task['nodeId']]
-                linked = document_ref(before)
-                if linked:
+                try:
+                    # The node must still have the task's source (the same
+                    # document, or still inline); a reply never lands elsewhere.
+                    source = require_task_source(session, user, task, before)
+                except HTTPException as exc:
+                    tasks.update_task(doc_id, task_id, state='blocked', error='回写已阻止：' + str(exc.detail))
+                    raise
+                if source['documentId']:
                     # The reply belongs in the referenced document; the graph
                     # keeps only its reference and is not written.
-                    from backend.api.project_graph_documents import update_document_body
                     def merge(value):
                         return apply_reply({**before, 'details': value}, task, body.blocks)['details']
                     try:
-                        await asyncio.to_thread(update_document_body, session, user, linked, merge, 'ai-' + task_id)
+                        await asyncio.to_thread(write_document_reply, session, user, source['documentId'],
+                                                merge, 'ai-' + task_id)
                     except ValueError as exc:
                         raise HTTPException(409, str(exc)) from exc
+                    except HTTPException as exc:
+                        if exc.status_code in {403, 404}:
+                            tasks.update_task(doc_id, task_id, state='blocked', error='回写已阻止：' + str(exc.detail))
+                        raise
                     break
                 try:
                     after = apply_reply(before, task, body.blocks)
@@ -284,19 +412,30 @@ async def scheduler_loop():
                     # instead of rereading every historical task every second.
                     if not recover and not due:
                         continue
-                    active = [t for t in reversed(await asyncio.to_thread(tasks.list_tasks, doc_id)) if t['state'] in tasks.ACTIVE]
-                    if not active and not due:
+                    records = list(reversed(await asyncio.to_thread(tasks.list_tasks, doc_id)))
+                    active = [t for t in records if t['state'] in tasks.ACTIVE]
+                    recoverable = any(tasks.blocked_task_recovery(t)['due'] for t in records)
+                    if not active and not due and not recoverable:
                         continue
                     with Session(engine) as session:
                         user = session.get(User, config['ownerId'])
                         if not user or not user.is_active:
                             raise HTTPException(403, '任务所有者已停用或删除')
-                        if active or (config.get('enabled') and (config.get('nextScanAt') or 0) <= time.time()):
+                        if active or due or recoverable:
                             require_execution_authority(session, doc_id, user)
+                            # Scan/repair existing receipts before scheduling a
+                            # paid continuation. Recovery cadence is independent
+                            # of the configured new-task discovery interval.
+                            if due:
+                                await scan_document(doc_id, session, user, due=True)
+                            records = list(reversed(await asyncio.to_thread(tasks.list_tasks, doc_id)))
+                            for task in records:
+                                if tasks.blocked_task_recovery(task)['due'] and not (
+                                    tasks.process_alive(task.get('worker', {})) or tasks.process_alive(task.get('child', {}))):
+                                    await asyncio.to_thread(tasks.requeue_blocked_task, doc_id, task['id'])
+                            active = [t for t in await asyncio.to_thread(tasks.list_tasks, doc_id) if t['state'] in tasks.ACTIVE]
                             for task in active:
                                 await asyncio.to_thread(tasks.launch_task, doc_id, task['id'])
-                            if config.get('enabled'):
-                                await scan_document(doc_id, session, user, due=True)
                 except HTTPException as exc:
                     if exc.status_code in {403, 404}:
                         config.update(enabled=False, nextScanAt=None, lastError=str(exc.detail))

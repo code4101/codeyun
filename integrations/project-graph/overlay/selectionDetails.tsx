@@ -11,7 +11,11 @@ let previous: { entity: Entity | null; title: string; value: Value | undefined }
 let access: (id: string) => { readOnly: boolean; lockedBy?: string } = () => ({ readOnly: false });
 let previousAccess = '';
 let previousTimes = '';
+let pendingTarget: string | null = null;
 export function configureDetailsAccess(callback: typeof access) { access = callback; previous = undefined; }
+/** Host-chosen body target, e.g. the same object after the host reopened the
+ * file for a document reference change. Applied once the object exists. */
+export function retainDetailsTarget(id: string | null | undefined) { pendingTarget = id || null; previous = undefined; }
 export function configureDetails(active: boolean, callback?: typeof publish) {
   enabled = active;
   if (callback) publish = callback;
@@ -28,7 +32,10 @@ export class SelectionDetailsService {
     if (!enabled || performance.now() < this.nextCheck) return;
     this.nextCheck = performance.now() + 50;
     const selected = this.project.stageManager.getStageObjects().filter(item => item.isSelected);
-    if (selected.length === 1 && selected[0] instanceof Entity) this.currentId = selected[0].uuid;
+    if (selected.length === 1 && selected[0] instanceof Entity) { this.currentId = selected[0].uuid; pendingTarget = null; }
+    else if (pendingTarget && this.project.stageManager.getEntities().some(item => item.uuid === pendingTarget)) {
+      this.currentId = pendingTarget; pendingTarget = null;
+    }
     // The body tool follows the last individually selected object, not the
     // transient canvas selection. Resolve by ID so deletion and undo/redo cannot
     // leave an editable stale object; each project owns its own retained target.

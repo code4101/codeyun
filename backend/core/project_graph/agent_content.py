@@ -117,6 +117,12 @@ def connected_context(objects: dict, node_id: str) -> dict:
 
 def parse_reply(text: str) -> dict:
     text = text.strip()
+    # Native applications sometimes prepend a progress sentence to a fenced
+    # final receipt. Only unwrap a complete trailing fence, never arbitrary
+    # JSON quoted in the middle of a response.
+    fenced = re.search(r'(?:^|\n)```(?:json)?[ \t]*\r?\n(.*?)\r?\n```\s*$', text, re.S | re.I)
+    if fenced:
+        text = fenced.group(1).strip()
     if text.startswith('```'):
         text = '\n'.join(text.splitlines()[1:-1])
     try:
@@ -184,7 +190,9 @@ def apply_reply(node: dict, task: dict, blocks: list[dict]) -> dict:
     task_id = task['id']
     if any(block.get('aiTaskId') == task_id for block in node.get('details', []) if isinstance(block, dict)):
         return node
-    matching = [m for m in find_mentions(node) if claim_key(task['nodeId'], m) == task['claimKey']]
+    # Linked-document tasks are claimed by document identity (agent_sources.py).
+    subject = task.get('claimSubject') or task['nodeId']
+    matching = [m for m in find_mentions(node) if claim_key(subject, m) == task['claimKey']]
     if len(matching) != 1 or matching[0]['sourceHash'] != task['sourceHash']:
         raise ValueError('原提问或标记已改变；保留报告，等待人工合并')
     mention = matching[0]

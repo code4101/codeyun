@@ -27,7 +27,7 @@
           <slot name="actions" :note="currentNote" :readonly="effectiveReadonly" />
         </div>
 
-        <div v-if="!readonlyPresentationActive" class="header-row secondary-row">
+        <div v-if="detailedHeaderActive" class="header-row secondary-row">
           <div class="meta-group">
             <span class="time-tag">
               <el-icon><Calendar /></el-icon> 起始:
@@ -61,7 +61,7 @@
           </div>
         </div>
 
-        <div v-if="!readonlyPresentationActive" class="header-row tertiary-row">
+        <div v-if="detailedHeaderActive" class="header-row tertiary-row">
           <div class="inline-control weight-control">
             <span class="label">权重:</span>
             <el-input-number
@@ -149,7 +149,7 @@
 
         </div>
 
-        <div v-if="!readonlyPresentationActive" class="custom-fields-row" :class="{ 'is-collapsed': customFieldsCollapsed }">
+        <div v-if="detailedHeaderActive" class="custom-fields-row" :class="{ 'is-collapsed': customFieldsCollapsed }">
           <div class="custom-fields-label">
             <div class="custom-fields-main">
               <button
@@ -347,7 +347,7 @@
           </div>
         </div>
 
-        <div v-if="!readonlyPresentationActive && showHistory" class="history-panel">
+        <div v-if="detailedHeaderActive && showHistory" class="history-panel">
           <div v-if="!currentNote.history || currentNote.history.length === 0" class="state-line">暂无操作记录</div>
           <div v-else class="history-list">
             <div v-for="(entry, index) in sortedHistory" :key="index" class="history-item">
@@ -375,6 +375,7 @@
       ></div>
       <PlateEditor
         v-else-if="currentNote.format_type === 'plate'"
+        ref="plateEditorRef"
         :key="currentNote.id"
         :model-value="currentNote.content ?? ''"
         @update:model-value="currentNote.content = $event"
@@ -498,6 +499,9 @@ const props = defineProps<{
   lockNodeType?: boolean;
   lockNoteForm?: boolean;
   readonlyPresentation?: boolean;
+  /** Embedded presentation (e.g. a pgraph body panel): title and body only;
+   * metadata, custom fields and history stay on the standalone document page. */
+  compact?: boolean;
   editorLayout?: 'fill' | 'flow';
   editorMinHeight?: number;
   draftStorageKey?: string | null;
@@ -556,6 +560,7 @@ const nodeTypeReadonly = computed(() => effectiveReadonly.value || Boolean(props
 const formReadonly = computed(() => effectiveReadonly.value || Boolean(props.lockNoteForm));
 const resolvedShowPrivateToggle = computed(() => Boolean(props.showPrivateToggle));
 const readonlyPresentationActive = computed(() => Boolean(props.readonlyPresentation) && effectiveReadonly.value);
+const detailedHeaderActive = computed(() => !readonlyPresentationActive.value && !props.compact);
 const isReady = computed(() => !!currentNote.value && currentNote.value.content !== undefined);
 const currentPrimaryType = computed(() => derivePrimaryNodeType(
   currentNote.value?.note_categories,
@@ -1645,6 +1650,18 @@ onMounted(() => {
   window.addEventListener(CUSTOM_FIELDS_COLLAPSED_EVENT, handleCustomFieldsCollapsedEvent);
   window.addEventListener('click', hideSourceImageMenu);
 });
+
+const plateEditorRef = ref<{ flush: () => Promise<void> } | null>(null);
+/** Persist everything typed so far: pull the Plate frame's final keystroke,
+ * then save through the regular autosave (drafts and conflicts included).
+ * Hosts call this before switching documents or leaving edit mode. */
+async function flush(): Promise<boolean> {
+  await plateEditorRef.value?.flush();
+  // False: still unsaved (retrying); the local draft keeps the edits.
+  return autoSave.hasUnsavedChanges.value ? autoSave.flush() : true;
+}
+
+defineExpose({ flush, hasUnsavedChanges: autoSave.hasUnsavedChanges });
 
 onUnmounted(() => {
   stopCustomFieldKeyResize();

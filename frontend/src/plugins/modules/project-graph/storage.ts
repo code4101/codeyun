@@ -100,6 +100,10 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
   async function create(title: string, bytes: Uint8Array = new Uint8Array(), parentId = '', skipExisting = false) {
     return document(await request('', 'POST', { title, content: encode(bytes), parentId: Number(parentId), skipExisting }))
   }
+  /** Server-side "save as": copies the graph's current state and keeps its document references. */
+  async function copy(sourceId: string, title: string, parentId = '') {
+    return document(await request('', 'POST', { title, sourceId: Number(sourceId), parentId: Number(parentId) }))
+  }
   async function list() {
     const result = await request()
     return { documents: result.entries.filter((r: any) => r.kind === 'document').map(document) as GraphDocument[],
@@ -183,5 +187,5 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
     if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail ?? `下载失败（${response.status}）`)
     return { bytes: new Uint8Array(await response.arrayBuffer()), unavailable: Number(response.headers.get('X-CodeYun-Unavailable-Documents') || 0) }
   }
-  return { ownerId, storage, list, create, change, operate, migrateBrowser, getAccess, setAccess, setCollaborative, agentRequest, nodeDocument, portable }
+  return { ownerId, storage, list, create, copy, change, operate, migrateBrowser, getAccess, setAccess, setCollaborative, agentRequest, nodeDocument, portable }
 }

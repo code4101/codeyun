@@ -502,9 +502,15 @@ export const normalizeNote = (raw: any): NoteNode => ({
   })()
 });
 
+// Document bodies include pasted images and can approach the site's 50 MiB
+// limit. The ordinary API's 10 s budget is too short over the public tunnel.
+const NOTE_DOC_REQUEST_TIMEOUT_MS = 120_000;
+
 export async function fetchNoteDoc(noteRef: string): Promise<NoteNode | null> {
   try {
-    const response = await api.get(`/note-docs/${encodeURIComponent(noteRef)}`);
+    const response = await api.get(`/note-docs/${encodeURIComponent(noteRef)}`, {
+      timeout: NOTE_DOC_REQUEST_TIMEOUT_MS,
+    });
     return normalizeNote(response.data);
   } catch (error: any) {
     const status = error?.response?.status;
@@ -553,7 +559,9 @@ export async function updateNoteDoc(
   if (typeof updateData.expected_fields?.start_at === 'number' && updateData.expected_fields.start_at > 10000000000) {
     updateData.expected_fields = { ...updateData.expected_fields, start_at: updateData.expected_fields.start_at / 1000 };
   }
-  const response = await api.put(`/note-docs/${encodeURIComponent(noteRef)}`, updateData);
+  const response = await api.put(`/note-docs/${encodeURIComponent(noteRef)}`, updateData, {
+    timeout: NOTE_DOC_REQUEST_TIMEOUT_MS,
+  });
   return normalizeNote(response.data);
 }
 
@@ -2174,7 +2182,7 @@ export const useNoteStore = defineStore('notes', () => {
     }
   };
 
-  const fetchNoteDocDetail = async (noteRef: string) => {
+  const fetchNoteDocDetail = async (noteRef: string, options: { throwOnError?: boolean } = {}) => {
     bumpPending(1);
     try {
       const detail = await fetchNoteDoc(noteRef);
@@ -2182,6 +2190,7 @@ export const useNoteStore = defineStore('notes', () => {
       return mergeNoteDetailAndPrune(detail);
     } catch (error) {
       console.error('Failed to fetch note doc detail:', error);
+      if (options.throwOnError) throw error;
       ElMessage.error('获取文档失败');
       return null;
     } finally {

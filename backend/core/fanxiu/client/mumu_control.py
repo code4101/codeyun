@@ -16,6 +16,7 @@ import ctypes
 import uuid
 from ctypes import wintypes
 from dataclasses import asdict, dataclass
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -1529,6 +1530,39 @@ def restart_fanxiu_game_after_ui_failure(
         return {"launched": True, "login_scheduler": intent, "frame_ready": frame}
 
 
+@contextmanager
+def mumu_device_recovery_boundary(*, timeout_s: float = 0.0):
+    """Serialize VM recovery and Scheduler interrupts across processes.
+
+    A recovery publishes its durable login intent before shutdown. That intent
+    must not preempt the very Cell completing recovery. The Scheduler takes
+    this same boundary around its interrupt; a busy boundary means defer, not
+    interrupt. OS file locks disappear when their owner exits.
+    """
+    path = _mumu_device_recovery_state_path().with_suffix('.boundary.lock')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = FileLock(str(path))
+    try:
+        lock.acquire(timeout=timeout_s)
+    except FileLockTimeout:
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        lock.release()
+
+
+def read_mumu_android_logcat(*, lines: int = 600, expected_serial: str | None = None) -> dict[str, Any]:
+    """Read a bounded existing Android log buffer; never clear it or restart apps."""
+    count = max(1, min(3000, int(lines)))
+    data, meta = _runtime_readonly_bytes(
+        f"logcat -d -t {count}", expected_serial=expected_serial, timeout_s=15,
+        process_file_cli_fallback=True,
+    )
+    return {"read_only": True, "output": data.decode('utf-8', errors='replace'), "adb": meta}
+
+
 def recover_mumu_device(*, vmindex: str = "1", reason: str = "device_health", force_restart: bool = False) -> dict[str, Any]:
     if remote_device_active():
         return call_remote_device("recover", {"reason": reason, "force_restart": force_restart}, timeout_s=35)
@@ -1544,7 +1578,10 @@ def recover_mumu_device(*, vmindex: str = "1", reason: str = "device_health", fo
         )
         return state
 
-    with _MUMU_ADB_RECOVERY_LOCK:
+    with mumu_device_recovery_boundary(timeout_s=240) as acquired, _MUMU_ADB_RECOVERY_LOCK:
+        if not acquired:
+            return {"status": "recovering", "recovered": False,
+                    "recovery_deferred": "recovery_boundary_busy"}
         login_scheduler_intent: dict[str, Any] | None = None
         now = time.time()
         _close_mumu_adb_session()
@@ -1648,13 +1685,9 @@ def recover_mumu_device(*, vmindex: str = "1", reason: str = "device_health", fo
             except Exception as exc:
                 app_result = {"errcode": -1, "errmsg": str(exc)}
             frame_ready = wait_mumu_recovery_frame_ready(timeout_s=45.0)
-            # Apply the Fanxiu desktop profile after the game surface exists.
-            # Android readiness alone does not mean Qt has finished restoring
-            # its remembered window geometry. Never report recovery success
-            # when the final physical xywh remains different from the profile.
-            window_size_result = normalize_mumu_desktop_window_size(apply=True, timeout_s=20.0)
-            if not window_size_result.get("ok"):
-                raise RuntimeError(window_size_result.get("error") or "凡修窗口未对齐默认 xywh")
+            # Automation uses ADB exclusively. Desktop window presence/geometry
+            # is independent of Android, root, resolution and usable frame
+            # readiness; explicit desktop setup belongs to configure_mumu_display.
             # The pre-shutdown trigger is the durable recovery intent, but the
             # external Scheduler may consume it while Android is still showing
             # black startup frames. Re-assert the same idempotent intent after
@@ -1669,7 +1702,6 @@ def recover_mumu_device(*, vmindex: str = "1", reason: str = "device_health", fo
                 _mumu_device_health_state["adb_root"] = adb_root
                 _mumu_device_health_state["resolution"] = resolution_result
                 _mumu_device_health_state["native_display"] = native_display_result
-                _mumu_device_health_state["window_size"] = window_size_result
                 _mumu_device_health_state["frame_ready"] = frame_ready
                 _mumu_device_health_state["startup_grace_active"] = True
                 _write_mumu_device_recovery_state(_mumu_device_health_state)
@@ -1679,7 +1711,6 @@ def recover_mumu_device(*, vmindex: str = "1", reason: str = "device_health", fo
             final_state["adb_root"] = adb_root
             final_state["resolution"] = resolution_result
             final_state["native_display"] = native_display_result
-            final_state["window_size"] = window_size_result
             final_state["frame_ready"] = frame_ready
             final_state["terminated_orphaned_process_ids"] = orphaned_process_ids
             final_state["recovered"] = True

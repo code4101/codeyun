@@ -98,6 +98,7 @@ declare module 'vue' {
     NoteCreateButton: typeof import('./components/NoteCreateButton.vue')['default']
     NoteDetailPanel: typeof import('./components/NoteDetailPanel.vue')['default']
     NoteDocAccessDialog: typeof import('./components/NoteDocAccessDialog.vue')['default']
+    NoteDocumentEditor: typeof import('./components/NoteDocumentEditor.vue')['default']
     NoteEditor: typeof import('./components/NoteEditor.vue')['default']
     NoteFormBadge: typeof import('./components/NoteFormBadge.vue')['default']
     NoteProgramBar: typeof import('./components/NoteProgramBar.vue')['default']

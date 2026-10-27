@@ -1722,7 +1722,12 @@ def test_scheduler_excluded_higher_level_task_does_not_preempt_live_attempt(monk
 
 
 def test_engineering_due_preemption_is_isolated_from_ai_manual_attempt(monkeypatch, tmp_path):
-    def run_case(*, job_group_enabled: bool):
+    from contextlib import nullcontext
+    from backend.core.fanxiu.client import mumu_control as mumu
+
+    monkeypatch.setattr(mumu, '_mumu_device_recovery_state_path', lambda: tmp_path / 'recovery.json')
+
+    def run_case(*, job_group_enabled: bool, recovery_active: bool = False):
         state_lock = threading.Lock()
         state = [
             {
@@ -1758,9 +1763,12 @@ def test_engineering_due_preemption_is_isolated_from_ai_manual_attempt(monkeypat
                 state[:] = deepcopy(tasks)
 
         def submit_cell(**_kwargs):
-            with state_lock:
-                next(task for task in state if task["id"] == "manual-low")["next_time"] = "2026-08-15 09:30:00"
-            assert cell_released.wait(timeout=3.0)
+            boundary = mumu.mumu_device_recovery_boundary() if recovery_active else nullcontext(True)
+            with boundary as acquired:
+                assert acquired
+                with state_lock:
+                    next(task for task in state if task["id"] == "manual-low")["next_time"] = "2026-08-15 09:30:00"
+                assert cell_released.wait(timeout=3.0)
             if interrupted.is_set():
                 return {"status": "error", "message": "Cell interrupted"}
             return {"status": "success", "message": "manual Cell completed"}
@@ -1845,6 +1853,13 @@ def test_engineering_due_preemption_is_isolated_from_ai_manual_attempt(monkeypat
     assert engineering_incidents[-1]["incident"]["preemption"]["detected_at"]
     assert engineering_incidents[-1]["incident"]["preemption"]["interrupt_attempts"] == 1
     assert engineering_incidents[-1]["incident"]["preemption"]["last_error"] == ""
+
+    recovery_result, recovery_task, _, recovery_interrupted, _ = run_case(
+        job_group_enabled=True, recovery_active=True,
+    )
+    assert recovery_interrupted is False
+    assert recovery_result['status'] == 'success'
+    assert recovery_task['last_result'] == 'success'
 
 
 def test_scheduler_keeps_running_when_submit_ready_timeout_matches_live_execution(monkeypatch):

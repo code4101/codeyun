@@ -11,6 +11,7 @@ from sqlmodel import Session, func, or_, select
 
 from backend.api.notes import (
     _append_note_history,
+    claim_note_version,
     _prepare_note_update_data,
     _record_note_metadata_feedback_safely,
     _serialize_note_read,
@@ -506,12 +507,14 @@ def _save_resource_access_grants(
 # ---------------------------------------------------------------------------
 
 PLATE_SCHEMA = "codeyun.plate"
+NOTE_DOC_SAVE_ATTEMPTS = 4
 
 
 class NoteDocCreateRequest(BaseModel):
     title: str = Field(default="未命名文档", max_length=255)
-    # Plate envelope; empty means a new document with one empty paragraph.
+    # Body in `format_type`; empty means a new empty document (one Plate paragraph).
     content: Optional[str] = None
+    format_type: Literal["plate", "html", "markdown"] = "plate"
 
 
 def plate_envelope(value: list[Any]) -> str:
@@ -544,6 +547,11 @@ def note_doc_access(session: Session, note: NoteNode, user: User | None) -> Note
     return _resolve_doc_resource_access(session, note, user)
 
 
+def note_doc_grants(session: Session, note: NoteNode) -> dict[str, str]:
+    """Explicit sharing rules of a document: subject key → role."""
+    return {grant.subject_key: str(grant.role) for grant in _fetch_resource_grants(session, note)}
+
+
 def require_note_doc(
     session: Session,
     note_ref: str,
@@ -556,20 +564,42 @@ def require_note_doc(
     return note, access
 
 
-def build_plate_note_doc(session: Session, owner: User, *, title: str, content: str | None = None) -> NoteNode:
-    """New independent Plate document owned by `owner`; added but not committed.
+DOCUMENT_FORMATS = ("plate", "html", "markdown")
 
-    Callers that must create the document atomically with another change (e.g.
-    a graph node reference) commit both in one transaction.
+
+def build_note_doc(
+    session: Session,
+    owner: User,
+    *,
+    title: str,
+    format_type: str = "plate",
+    content: str | None = None,
+) -> NoteNode:
+    """New independent document owned by `owner`; added but not committed.
+
+    Format-neutral: `content` is stored verbatim in `format_type` (validated by
+    notes.document_formats, never converted). Callers that must create the
+    document atomically with another change (e.g. a graph node reference)
+    commit both in one transaction.
     """
     from backend.api.notes import build_note_node
     from backend.schemas import NoteCreate
 
+    if format_type not in DOCUMENT_FORMATS:
+        raise HTTPException(status_code=422, detail="不支持的文档格式")
     text = str(title or "").strip()[:255] or "未命名文档"
-    body = content if content is not None else plate_envelope([{"type": "p", "children": [{"text": ""}]}])
-    note = build_note_node(NoteCreate(title=text, content=body, format_type="plate"), owner.id, session)
+    if content is None:
+        content = plate_envelope([{"type": "p", "children": [{"text": ""}]}]) if format_type == "plate" else ""
+    # Independent documents are classified as documents, not quick notes.
+    note = build_note_node(NoteCreate(title=text, content=content, format_type=format_type, note_form="document"),
+                           owner.id, session)
     session.add(note)
     return note
+
+
+def build_plate_note_doc(session: Session, owner: User, *, title: str, content: str | None = None) -> NoteNode:
+    """Plate convenience for build_note_doc (new pgraph bodies and promotions)."""
+    return build_note_doc(session, owner, title=title, format_type="plate", content=content)
 
 
 def apply_note_doc_update(
@@ -580,47 +610,70 @@ def apply_note_doc_update(
     *,
     source_kind: str = "user",
 ) -> NoteNode:
-    """Field-level optimistic update with history and broadcast; commits.
+    """Field-level optimistic save with an atomic version compare-and-set; commits.
 
-    The caller must already have verified editor access on `note`.
+    The single write path for document bodies (HTTP, graph AI replies, ...).
+    A stale ``base_version`` alone is not a conflict; only requested fields whose
+    value changed since ``expected_fields`` are (409). The write first claims the
+    version just read (notes.claim_note_version, shared with /api/notes), so two
+    saves can never both apply on one version. On a claim miss the attempt
+    (history, metadata feedback) is discarded, the note re-read, editor access
+    re-verified and the field checks rerun against the latest row.
     """
     raw_request = note_in.model_dump(exclude_unset=True)
     requested_updates = changed_fields_from_request(raw_request)
-    should_validate_expected_fields = (
-        note_in.expected_fields is not None
-        or (
-            note_in.base_version is not None
-            and int(note.version or 1) != int(note_in.base_version)
-        )
-    )
-    if should_validate_expected_fields:
-        conflicts = stale_field_conflicts(note, requested_updates, note_in.expected_fields)
-        if conflicts:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "message": "文档中本次编辑的字段已发生变化，请合并后重试",
-                    "conflicting_fields": conflicts,
-                    "current_version": int(note.version or 1),
-                },
+    note_ref = public_note_doc_id(note)
+    for attempt in range(NOTE_DOC_SAVE_ATTEMPTS):
+        # The provider owns the permission invariant: editor access is checked
+        # on every attempt (including the first) against the row being written.
+        if attempt:
+            note = _get_note_by_ref_or_404(session, note_ref)
+        _require_resource_access(_resolve_doc_resource_access(session, note, current_user), "editor")
+        read_version = int(note.version or 1)
+        should_validate_expected_fields = (
+            note_in.expected_fields is not None
+            or (
+                note_in.base_version is not None
+                and read_version != int(note_in.base_version)
             )
+        )
+        if should_validate_expected_fields:
+            conflicts = stale_field_conflicts(note, requested_updates, note_in.expected_fields)
+            if conflicts:
+                session.rollback()
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "message": "文档中本次编辑的字段已发生变化，请合并后重试",
+                        "conflicting_fields": conflicts,
+                        "current_version": read_version,
+                    },
+                )
 
-    note_data = _prepare_note_update_data(note, requested_updates)
-    _append_note_history(note, note_data, int(time.time()))
-    _record_note_metadata_feedback_safely(
-        session,
-        note=note,
-        updates=note_data,
-        source_kind="doc_resource_update",
-    )
-    for key, value in note_data.items():
-        setattr(note, key, value)
-    if note_data:
-        note.version = max(int(note.version or 1), 1) + 1
-    note.updated_at = time.time()
-    session.add(note)
-    session.commit()
-    session.refresh(note)
+        note_data = _prepare_note_update_data(note, requested_updates)
+        if note_data and not claim_note_version(session, note, read_version):
+            # Lost the version race: discard this attempt and recheck fields.
+            session.rollback()
+            session.expire_all()
+            continue
+        _append_note_history(note, note_data, int(time.time()))
+        _record_note_metadata_feedback_safely(
+            session,
+            note=note,
+            updates=note_data,
+            source_kind="doc_resource_update",
+        )
+        for key, value in note_data.items():
+            setattr(note, key, value)
+        if note_data:
+            note.version = max(read_version, 1) + 1
+        note.updated_at = time.time()
+        session.add(note)
+        session.commit()
+        session.refresh(note)
+        break
+    else:
+        raise HTTPException(status_code=409, detail="文档更新频繁，请稍后重试")
     _broadcast_note_resource_update(
         note,
         updated_by_user_id=current_user.id,
@@ -641,8 +694,8 @@ def create_note_doc(
     current_user: User = Depends(get_current_active_user),
     session: Session = Depends(get_session),
 ):
-    """Create an independent Plate document, owned by and private to the caller."""
-    note = build_plate_note_doc(session, current_user, title=body.title, content=body.content)
+    """Create an independent document (Plate by default), owned by and private to the caller."""
+    note = build_note_doc(session, current_user, title=body.title, format_type=body.format_type, content=body.content)
     session.commit()
     session.refresh(note)
     return serialize_note_doc(session, note, current_user)

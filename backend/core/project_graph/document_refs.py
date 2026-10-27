@@ -11,6 +11,18 @@ undo/redo, copy/paste, collaboration leases, CAS saves and three-way merges
 carry it without any upstream serializer patch. Anything else in ``details`` is
 legacy inline body (still readable, promotable on demand).
 
+An unresolved reference (document unknown here, e.g. portable import without
+a snapshot) has no ``id`` and never binds a local document::
+
+    {"type": "codeyun-document-ref", "resource": "note", "unresolved": true,
+     "originId": "<foreign id, optional>", "children": [{"text": ""}]}
+
+The marker type is reserved: it is valid only as the single canonical block of
+a node (``details_kind``). Mixed or malformed markers are rejected on every
+write path, and a node that is a reference cannot be turned back into an
+inline body by a save or collaboration commit (``reinlined_nodes``): that is a
+stale edit or undo past a promotion and is a 409 conflict.
+
 Documents live and are authorized in the notes provider: deleting a node or a
 graph never deletes the document, many nodes/graphs may reference one
 document, and a reference never grants access to it.
@@ -35,6 +47,10 @@ RESOURCE = 'note'
 PORTABLE_MEMBER = 'codeyun/documents.json'
 PORTABLE_SCHEMA = 'codeyun.pgraph.documents'
 MAX_PORTABLE_BYTES = 200_000_000
+# Snapshots keep the document's own body format; nothing is converted.
+SNAPSHOT_FORMATS = ('plate', 'html', 'markdown')
+# Collaboration mutation IDs of server reference edits (create/promote/link/detach).
+REFERENCE_MUTATION_PREFIX = 'doc-ref-'
 
 
 def normalize_document_id(value: Any) -> str:
@@ -49,32 +65,101 @@ def ref_details(document_id: Any) -> list[dict]:
              'children': [{'text': ''}]}]
 
 
-def document_ref(node: Any) -> str | None:
-    """Referenced document ID of a node object, or None."""
-    details = node.get('details') if isinstance(node, dict) else None
-    if not isinstance(details, list) or len(details) != 1:
+def unresolved_details(origin_id: Any = None) -> list[dict]:
+    """Reference whose document is unknown on this instance (e.g. a portable
+    import without a snapshot). It has no ``id``, so it never binds a local
+    document; ``originId`` is informational only."""
+    block = {'type': REF_TYPE, 'resource': RESOURCE, 'unresolved': True, 'children': [{'text': ''}]}
+    if origin_id is not None:
+        block['originId'] = normalize_document_id(origin_id)
+    return [block]
+
+
+def _canonical_ref_block(block: Any) -> str | None:
+    """'linked' / 'unresolved' for an exact reference block; None otherwise."""
+    if not isinstance(block, dict) or block.get('type') != REF_TYPE:
         return None
-    block = details[0]
-    if not isinstance(block, dict) or block.get('type') != REF_TYPE or block.get('resource') != RESOURCE:
+    if block.get('resource') != RESOURCE or block.get('children') != [{'text': ''}]:
         return None
+    if block.get('unresolved') is True:
+        if set(block) - {'type', 'resource', 'unresolved', 'originId', 'children'}:
+            return None
+        origin = block.get('originId')
+        if origin is not None and (not isinstance(origin, str) or _canonical(origin) != origin):
+            return None
+        return 'unresolved'
+    if set(block) != {'type', 'resource', 'id', 'children'}:
+        return None
+    ref = block.get('id')
+    return 'linked' if isinstance(ref, str) and _canonical(ref) == ref else None
+
+
+def _canonical(value: str) -> str | None:
     try:
-        return normalize_document_id(block.get('id'))
+        return normalize_document_id(value)
     except ValueError:
         return None
 
 
-def inline_details(node: Any) -> list | None:
-    """Legacy inline body (non-empty, not a reference), or None."""
-    details = node.get('details') if isinstance(node, dict) else None
-    if not isinstance(details, list) or not details or document_ref(node) is not None:
+def _contains_ref_marker(value: Any) -> bool:
+    if isinstance(value, list):
+        return any(_contains_ref_marker(item) for item in value)
+    if isinstance(value, dict):
+        return value.get('type') == REF_TYPE or any(_contains_ref_marker(item) for item in value.values())
+    return False
+
+
+def details_kind(details: Any) -> str:
+    """Classify a node ``details`` value: 'none' | 'inline' | 'linked' | 'unresolved'.
+
+    The reference marker type is reserved: it is only valid as the single
+    canonical block of a node. Any other occurrence (mixed with body blocks,
+    nested, non-canonical ID, extra keys) raises ValueError, so it can never be
+    persisted and silently lose the reference identity.
+    """
+    if not details:
+        return 'none'
+    if not isinstance(details, list):
+        return 'inline'  # Not a Plate list; legacy/unknown values are left to their owners.
+    if len(details) == 1 and isinstance(details[0], dict) and details[0].get('type') == REF_TYPE:
+        kind = _canonical_ref_block(details[0])
+        if kind is None:
+            raise ValueError('无效文档引用块')
+        return kind
+    if _contains_ref_marker(details):
+        raise ValueError('文档引用块不能与正文混合')
+    return 'inline'
+
+
+def _details_of(node: Any):
+    return node.get('details') if isinstance(node, dict) else None
+
+
+def _kind(node: Any) -> str | None:
+    try:
+        return details_kind(_details_of(node))
+    except ValueError:
         return None
-    return details
+
+
+def document_ref(node: Any) -> str | None:
+    """Referenced document ID of a node object, or None (also for unresolved/malformed)."""
+    return _details_of(node)[0]['id'] if _kind(node) == 'linked' else None
+
+
+def unresolved_origin(node: Any) -> str | None:
+    """``originId`` of an unresolved reference ('' when absent), or None if not unresolved."""
+    return _details_of(node)[0].get('originId', '') if _kind(node) == 'unresolved' else None
+
+
+def inline_details(node: Any) -> list | None:
+    """Legacy inline body (non-empty, not any reference form), or None."""
+    return _details_of(node) if _kind(node) == 'inline' else None
 
 
 def node_state(node: Any) -> str:
-    if document_ref(node) is not None:
-        return 'linked'
-    return 'inline' if inline_details(node) is not None else 'none'
+    """'none' | 'inline' | 'linked' | 'unresolved' | 'invalid'."""
+    return _kind(node) or 'invalid'
 
 
 def is_node(key: str, value: Any) -> bool:
@@ -89,19 +174,56 @@ def graph_refs(objects: dict[str, dict]) -> dict[str, str]:
 
     Stage nodes use their UUID; gallery nodes use ``<item key>/<node UUID>``.
     """
-    result = {key: ref for key, value in objects.items() if is_node(key, value) and (ref := document_ref(value))}
+    return {path: ref for path, node in graph_nodes(objects).items() if (ref := document_ref(node))}
+
+
+def graph_nodes(objects: dict[str, dict]) -> dict[str, dict]:
+    """object path → node for stage nodes and gallery-item nodes (same paths as graph_refs)."""
+    result = {key: value for key, value in objects.items() if is_node(key, value)}
     for key, value in objects.items():
         if key.startswith(GALLERY_ITEM) and isinstance(value, dict) and isinstance(value.get('objects'), dict):
-            result.update({f'{key}/{node_id}': ref for node_id, node in value['objects'].items()
-                           if is_node(node_id, node) and (ref := document_ref(node))})
+            result.update({f'{key}/{node_id}': node for node_id, node in value['objects'].items()
+                           if is_node(node_id, node)})
     return result
 
 
-def rewrite_refs(objects: dict[str, dict], mapping: dict[str, str]) -> dict[str, dict]:
-    """Copy with references remapped (old document ID → new); others unchanged."""
+def validate_refs(objects: dict[str, dict]) -> None:
+    """Raise ValueError if any node carries a mixed or malformed reserved reference."""
+    for path, node in graph_nodes(objects).items():
+        try:
+            details_kind(_details_of(node))
+        except ValueError as exc:
+            raise ValueError(f'节点 {path}：{exc}') from exc
+
+
+def reinlined_nodes(before: dict[str, dict], after: dict[str, dict]) -> list[str]:
+    """Paths of nodes that were a reference (linked/unresolved) in `before` and
+    hold an inline body in `after`.
+
+    Such a transition is a stale edit or an undo past a promotion: the body now
+    lives in the independent document, so writing it back inline would fork it.
+    Detaching (→ none), re-linking, and deleting a node remain allowed.
+    """
+    old = graph_nodes(before)
+    return sorted(path for path, node in graph_nodes(after).items()
+                  if _kind(old.get(path)) in {'linked', 'unresolved'} and _kind(node) == 'inline')
+
+
+def rewrite_refs(objects: dict[str, dict], mapping: dict[str, str],
+                 keep: Callable[[str], bool] | None = None) -> dict[str, dict]:
+    """Copy with references remapped (old document ID → new).
+
+    Without `keep`, unmapped references stay unchanged. With `keep`, an
+    unmapped reference survives only if ``keep(id)``; otherwise it becomes an
+    unresolved reference (no ID), so a foreign ID can never bind a local document.
+    """
     def remap(node):
         ref = document_ref(node)
-        return {**copy.deepcopy(node), 'details': ref_details(mapping[ref])} if ref in mapping else node
+        if ref in mapping:
+            return {**copy.deepcopy(node), 'details': ref_details(mapping[ref])}
+        if ref is not None and keep is not None and not keep(ref):
+            return {**copy.deepcopy(node), 'details': unresolved_details(ref)}
+        return node
     result = {}
     for key, value in objects.items():
         if is_node(key, value):
@@ -139,9 +261,10 @@ def read_portable_manifest(content: bytes) -> dict | None:
     if not isinstance(documents, dict):
         raise ValueError('无效文档快照')
     for key, snapshot in documents.items():
-        normalize_document_id(key)
+        if not isinstance(key, str) or _canonical(key) != key:
+            raise ValueError('文档快照 ID 必须为规范数字')  # Aliases like "01"/"1" would duplicate documents.
         if not isinstance(snapshot, dict) or not isinstance(snapshot.get('content'), str) \
-                or snapshot.get('format_type') != 'plate' or not isinstance(snapshot.get('title', ''), str):
+                or snapshot.get('format_type') not in SNAPSHOT_FORMATS or not isinstance(snapshot.get('title', ''), str):
             raise ValueError('无效文档快照')
     return manifest
 

@@ -8,7 +8,7 @@ import type { GallerySnapshot, GalleryCommand, GalleryCanvasDrag, GalleryDrop } 
 
 /** Reusable host. Mount a fresh instance (key=documentId) when switching documents.
  * The caller supplies storage and owns navigation; the editor owns document semantics. */
-const props = defineProps<{ documentId: string; title: string; storage: GraphStorage; detailsActive?: boolean; galleryActive?: boolean; sharedToolbar?: boolean; viewStateKey?: string }>()
+const props = defineProps<{ documentId: string; title: string; storage: GraphStorage; detailsActive?: boolean; detailsTarget?: string; galleryActive?: boolean; sharedToolbar?: boolean; viewStateKey?: string }>()
 const emit = defineEmits<{ gallery: [value: GallerySnapshot]; galleryDrag: [value: GalleryCanvasDrag]; galleryDrop: [value: GalleryDrop]; status: [state: string]; error: [message: string]; loadFailed: []; saved: []; focus: []; hints: [value: { keys: string[]; items: { displayKey: string; title: string }[]; page: string }]; mode: [value: { mode: string; readOnly: boolean; color: number[] }]; auxiliary: [value: { tabs: { id: string; title: string }[]; active: string }]; menu: [items: WorkspaceMenuItem[]]; command: [command: string]; details: [value: GraphNodeDetails | null] }>()
 const frame = ref<HTMLIFrameElement>(), presented = ref(false)
 const session = crypto.randomUUID()
@@ -103,7 +103,7 @@ async function onMessage(event: MessageEvent) {
       // Ready was answered; the frame must now present the canvas in bounded time.
       presentTimer = setTimeout(() => failLoad('编辑器加载超时，请重新打开。'), 60000)
       respond({ title: graphFileName(document?.title ?? props.title), bytes: document?.bytes.length ? document.bytes : null, createdAt: document?.createdAt, readOnly,
-        collaboration, theme: hostTheme(), detailsActive: !!props.detailsActive, sharedToolbar: !!props.sharedToolbar, viewStateKey: props.viewStateKey })
+        collaboration, theme: hostTheme(), detailsActive: !!props.detailsActive, detailsTarget: props.detailsTarget || undefined, sharedToolbar: !!props.sharedToolbar, viewStateKey: props.viewStateKey })
     } else if (message.type === 'clipboard-write' && ready) {
       setGraphClipboard(props.storage.clipboardScope ?? location.origin, message.payload)
       respond({ stored: true })

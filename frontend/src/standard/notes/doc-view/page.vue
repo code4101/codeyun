@@ -9,8 +9,8 @@
             :show-private-toggle="true"
             readonly-presentation
             editor-layout="fill"
-            :on-save="handleDocSave"
-            :on-save-keepalive="handleDocSaveKeepalive"
+            :on-save="docSession.save"
+            :on-save-keepalive="docSession.saveKeepalive"
             @change="handleEditorChange"
             @dirty-change="handleEditorDirtyChange"
           >
@@ -124,14 +124,11 @@ import NoteTitleActions from '@/components/NoteTitleActions.vue'
 import SharedNoteEditor from '@/components/SharedNoteEditor.vue'
 import {
   type NoteDocResourceAccess,
-  type NoteDocUpdatePayload,
   type NoteNode,
   noteKey,
   useNoteStore,
 } from '@/api/notes'
-import type { EditableNoteExpectedFields, EditableNoteFieldName, EditableNotePatch } from '@/utils/noteAutoSave'
-import { putJsonKeepalive } from '@/utils/keepaliveRequest'
-import { createSaveMutationId, getSaveClientInstanceId } from '@/utils/saveMutationIdentity'
+import { useNoteDocSession } from './noteDocSession'
 import DocOutline from './DocOutline.vue'
 import TurndownService from 'turndown'
 
@@ -167,12 +164,15 @@ let initialOutlineRefreshTimers: ReturnType<typeof setTimeout>[] = []
 let outlineMutationObserver: MutationObserver | null = null
 let currentScrollElement: HTMLElement | null = null
 let headingElementMap = new Map<string, HTMLElement>()
-let docResourceSocket: WebSocket | null = null
-let docResourceReconnectTimer: ReturnType<typeof setTimeout> | null = null
-let docResourceReconnectAttempt = 0
-let docResourceSocketCloseRequested = false
-let docSaveInFlight = false
-let docLocalDirty = false
+
+const docSession = useNoteDocSession({
+  current: () => currentNote.value,
+  reload: (ref) => loadNote(ref, { reconnectSocket: false }),
+  saved: (updatedNote) => {
+    currentNote.value = { ...(currentNote.value ?? updatedNote), ...updatedNote }
+    scheduleOutlineRefresh()
+  },
+})
 
 const noteId = computed(() => {
   const raw = Array.isArray(route.params.noteId) ? route.params.noteId[0] : route.params.noteId
@@ -228,87 +228,6 @@ function writeLocalBoolean(key: string, value: boolean) {
   }
 }
 
-function clearDocResourceReconnectTimer() {
-  if (!docResourceReconnectTimer) return
-  clearTimeout(docResourceReconnectTimer)
-  docResourceReconnectTimer = null
-}
-
-function closeDocResourceSocket() {
-  docResourceSocketCloseRequested = true
-  clearDocResourceReconnectTimer()
-  if (!docResourceSocket) return
-  docResourceSocket.onopen = null
-  docResourceSocket.onmessage = null
-  docResourceSocket.onerror = null
-  docResourceSocket.onclose = null
-  docResourceSocket.close()
-  docResourceSocket = null
-}
-
-function scheduleDocResourceReconnect(noteRef: string) {
-  if (typeof window === 'undefined' || docResourceReconnectTimer || noteId.value !== noteRef) return
-  const delay = Math.min(30_000, 1000 * (2 ** Math.min(docResourceReconnectAttempt, 5)))
-  docResourceReconnectAttempt += 1
-  docResourceReconnectTimer = window.setTimeout(() => {
-    docResourceReconnectTimer = null
-    if (noteId.value === noteRef) {
-      connectDocResourceSocket(noteRef, { reconnect: true })
-    }
-  }, delay)
-}
-
-function getDocResourceSocketUrl(noteRef: string) {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${protocol}//${window.location.host}/api/note-docs/ws/resources/note/${encodeURIComponent(noteRef)}`
-}
-
-function connectDocResourceSocket(noteRef: string, options: { reconnect?: boolean } = {}) {
-  closeDocResourceSocket()
-  if (typeof window === 'undefined' || !noteRef) return
-  const socketNoteRef = noteRef
-  docResourceSocketCloseRequested = false
-  clearDocResourceReconnectTimer()
-  const socket = new WebSocket(getDocResourceSocketUrl(socketNoteRef))
-  docResourceSocket = socket
-  socket.onopen = () => {
-    if (docResourceSocket !== socket || noteId.value !== socketNoteRef) return
-    docResourceReconnectAttempt = 0
-    if (!options.reconnect || docSaveInFlight || docLocalDirty) return
-    void loadNote(socketNoteRef, { reconnectSocket: false })
-  }
-  socket.onmessage = (event) => {
-    if (docResourceSocket !== socket || noteId.value !== socketNoteRef) return
-    let message: Record<string, unknown>
-    try {
-      message = JSON.parse(String(event.data || '{}'))
-    } catch {
-      return
-    }
-    if (message.type !== 'resource-updated' || message.resource_type !== 'note') return
-    const remoteVersion = Number(message.version || 0)
-    if (!Number.isFinite(remoteVersion) || remoteVersion <= Number(currentNote.value?.version || 1)) return
-    if (docSaveInFlight) return
-    if (message.client_instance_id === getSaveClientInstanceId()) return
-    if (docLocalDirty) {
-      ElMessage.info('文档数据有新版本，本次编辑将在保存时自动合并')
-      return
-    }
-    void loadNote(socketNoteRef)
-  }
-  socket.onerror = () => {
-    socket.close()
-  }
-  socket.onclose = () => {
-    if (docResourceSocket === socket) {
-      docResourceSocket = null
-    }
-    if (!docResourceSocketCloseRequested && noteId.value === socketNoteRef) {
-      scheduleDocResourceReconnect(socketNoteRef)
-    }
-  }
-}
-
 const getDocRouteRef = (note: Pick<NoteNode, 'id' | 'numeric_id'>) => (
   note.numeric_id && note.numeric_id > 0 ? String(note.numeric_id) : noteKey(note.id)
 )
@@ -317,19 +236,11 @@ const resolveDocHref = (note: Pick<NoteNode, 'id' | 'numeric_id'>) => (
   router.resolve(`/doc/${encodeURIComponent(getDocRouteRef(note))}`).href
 )
 
-const toDocApiPatch = (patch: NoteDocUpdatePayload): NoteDocUpdatePayload => {
-  const outgoing = { ...patch }
-  if (typeof outgoing.start_at === 'number' && outgoing.start_at > 10000000000) {
-    outgoing.start_at /= 1000
-  }
-  return outgoing
-}
-
 async function loadNote(id: string, options: { force?: boolean; reconnectSocket?: boolean } = {}) {
   const requestToken = ++loadToken
 
   if (!id) {
-    closeDocResourceSocket()
+    docSession.disconnect()
     currentNote.value = null
     errorText.value = '文档地址无效'
     return
@@ -342,7 +253,7 @@ async function loadNote(id: string, options: { force?: boolean; reconnectSocket?
   }
 
   try {
-    const detail = await noteStore.fetchNoteDocDetail(id)
+    const detail = await noteStore.fetchNoteDocDetail(id, { throwOnError: true })
     if (requestToken !== loadToken || noteId.value !== id) return
     if (!detail) {
       currentNote.value = null
@@ -351,7 +262,7 @@ async function loadNote(id: string, options: { force?: boolean; reconnectSocket?
     }
 
     currentNote.value = detail
-    docLocalDirty = false
+    docSession.setDirty(false)
     outlineItems.value = buildOutlineItemsFromHtml(detail.content || '')
     document.title = pageTitle.value
     const canonicalRouteRef = getDocRouteRef(detail)
@@ -360,14 +271,16 @@ async function loadNote(id: string, options: { force?: boolean; reconnectSocket?
       document.title = pageTitle.value
     }
     if (options.reconnectSocket !== false) {
-      connectDocResourceSocket(canonicalRouteRef)
+      docSession.connect(canonicalRouteRef)
     }
     void nextTick().then(scheduleInitialOutlineRefresh)
   } catch (error) {
     console.error('Failed to load doc resource:', error)
     if (requestToken !== loadToken || noteId.value !== id) return
     currentNote.value = null
-    errorText.value = '文档加载失败'
+    errorText.value = axios.isAxiosError(error) && (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT')
+      ? '文档加载超时，请检查网络后重试'
+      : '文档加载失败，请稍后重试'
   } finally {
     if (requestToken === loadToken) {
       loading.value = false
@@ -389,61 +302,7 @@ function handleEditorChange(note: NoteNode) {
 }
 
 function handleEditorDirtyChange(dirty: boolean) {
-  docLocalDirty = dirty
-}
-
-async function handleDocSave(
-  note: NoteNode,
-  patch: EditableNotePatch = {},
-  expectedFields: EditableNoteExpectedFields = {},
-) {
-  const payload = {
-    ...((Object.keys(patch).length ? patch : note) as NoteDocUpdatePayload),
-    base_version: Number(note.version || currentNote.value?.version || 1),
-    expected_fields: expectedFields,
-    mutation_id: createSaveMutationId(),
-    client_instance_id: getSaveClientInstanceId(),
-  }
-  docSaveInFlight = true
-  try {
-    const updatedNote = await noteStore.updateNoteDocDetail(note.id, payload)
-    if (!updatedNote) throw new Error('保存文档失败')
-    currentNote.value = {
-      ...(currentNote.value ?? updatedNote),
-      ...updatedNote,
-    }
-    scheduleOutlineRefresh()
-    return updatedNote
-  } catch (error) {
-    if (axios.isAxiosError(error) && error.response?.status === 409) {
-      const latestNote = await noteStore.fetchNoteDocDetail(note.id)
-      if (latestNote) {
-        return {
-          kind: 'conflict' as const,
-          latestNote,
-          conflictingFields: (error.response.data?.detail?.conflicting_fields || []) as EditableNoteFieldName[],
-        }
-      }
-    }
-    throw error
-  } finally {
-    docSaveInFlight = false
-  }
-}
-
-function handleDocSaveKeepalive(
-  note: NoteNode,
-  patch: EditableNotePatch = {},
-  expectedFields: EditableNoteExpectedFields = {},
-) {
-  const payload = {
-    ...((Object.keys(patch).length ? patch : note) as NoteDocUpdatePayload),
-    base_version: Number(note.version || currentNote.value?.version || 1),
-    expected_fields: expectedFields,
-    mutation_id: createSaveMutationId(),
-    client_instance_id: getSaveClientInstanceId(),
-  }
-  putJsonKeepalive(`/api/note-docs/${encodeURIComponent(noteKey(note.id))}`, toDocApiPatch(payload))
+  docSession.setDirty(dirty)
 }
 
 function openGraph(mode: 'planetary' | 'satellite') {
@@ -685,8 +544,8 @@ function convertToMarkdown() {
 }
 
 watch(noteId, (id) => {
-  closeDocResourceSocket()
-  docLocalDirty = false
+  docSession.disconnect()
+  docSession.setDirty(false)
   void loadNote(id)
 }, { immediate: true })
 
@@ -699,7 +558,7 @@ watch(outlineNumbering, (enabled) => {
 })
 
 onBeforeUnmount(() => {
-  closeDocResourceSocket()
+  docSession.disconnect()
   if (outlineRefreshTimer) {
     clearTimeout(outlineRefreshTimer)
   }

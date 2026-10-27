@@ -13,6 +13,7 @@ from sqlmodel import Session
 from backend.models import GraphResource, ResourceIdentity, User
 from backend.core.resources.catalog import resource_role, ROLE_RANK
 from backend.core.project_graph.gallery import validate_gallery
+from backend.core.project_graph.document_refs import reinlined_nodes, validate_refs
 from backend.core.project_graph.node_timestamps import validate_node_times, validate_node_timestamps, complete_node_timestamps
 from backend.core.collaboration.objects import (
     ObjectRoom, ObjectHead, Peer, read_objects, rooms, object_size, MAX_OBJECTS, MAX_BYTES, MAX_BATCH,
@@ -48,6 +49,10 @@ def validate_value(key: str, value: dict, objects: dict) -> None:
         validate_node_times(value)
     if not key.startswith('@gallery:') and references(value) - objects.keys():
         raise HTTPException(409, '操作会留下悬空连线或分组引用，请连同关联对象一起修改')
+    try:
+        validate_refs({key: value})
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 def validate_order(objects: dict) -> None:
@@ -73,6 +78,11 @@ class GraphProvider:
         for change in changes:
             if change['after'] is not None:
                 validate_value(change['id'], change['after'], objects)
+                # `before` already matched the durable value, so this is the
+                # authoritative linked → inline check (stale edit / undo past promotion).
+                if isinstance(change['before'], dict) and reinlined_nodes(
+                        {change['id']: change['before']}, {change['id']: change['after']}):
+                    raise HTTPException(409, '节点正文已转为独立文档，不能用旧的内联正文覆盖；本地修改已保留')
         # Deletion may invalidate references in otherwise unchanged objects.
         if any(change['after'] is None for change in changes):
             for key, value in objects.items():

@@ -17,6 +17,17 @@ from fastapi import HTTPException
 from backend.core.project_graph.codec import MEMBERS, export_prg, import_prg
 from backend.core.project_graph.gallery import member_key
 from backend.core.project_graph.text_merge import merge_sequence
+from backend.core.project_graph.document_refs import details_kind, reinlined_nodes
+
+
+def is_reference_value(details) -> bool:
+    """Whether a details value is (or tries to be) a document reference."""
+    if details is MISSING:
+        return False
+    try:
+        return details_kind(details) in {'linked', 'unresolved'}
+    except ValueError:
+        return True
 
 MISSING = object()
 TIMES = {'createdAt': min, 'updatedAt': max}
@@ -88,6 +99,10 @@ def merge_value(base, mine, theirs, path, conflicts, key=''):
         return mine
     if key in TIMES and type(mine) is int and type(theirs) is int:
         return TIMES[key](mine, theirs)
+    if key == 'details' and any(is_reference_value(v) for v in (base, mine, theirs)):
+        # A reference is an identity, not text: never splice body blocks into it.
+        conflicts.append(path + ' 正文已转为独立文档引用，旧正文编辑未合并')
+        return theirs
     if key == '@order' and all(isinstance(v, dict) and set(v) == {'value'} for v in (mine, theirs)) \
             and (base is MISSING or isinstance(base, dict) and set(base) == {'value'}):
         old = [] if base is MISSING else base['value']
@@ -141,6 +156,9 @@ def merge_prg(base: bytes, mine: bytes, theirs: bytes) -> bytes | None:
     objects = merge_value(base_objects, mine_objects, theirs_objects, '', conflicts)
     theirs_members = unknown_members(theirs)
     members = merge_members(unknown_members(base), unknown_members(mine), theirs_members, conflicts)
+    if not conflicts and isinstance(objects, dict):
+        conflicts += [f'/{path}/details 正文已转为独立文档引用，不能写回内联正文'
+                      for path in reinlined_nodes(theirs_objects, objects)]
     if conflicts:
         def describe(path):
             identity = path.split('/')[1] if path.startswith('/') else ''

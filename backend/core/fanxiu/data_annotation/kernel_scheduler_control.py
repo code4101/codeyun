@@ -3349,7 +3349,16 @@ def _run_scheduler_task_cell_and_record_terminal_owned(
 
                 preemption_interrupt_attempts += 1
                 try:
-                    interrupt_result = send_fanxiu_kernel_manager_command("interrupt", timeout_seconds=5.0)
+                    from backend.core.fanxiu.client.mumu_control import mumu_device_recovery_boundary
+
+                    # Login's durable recovery intent may already be due while
+                    # this Cell is shutting down/relaunching Android. Drain that
+                    # infrastructure transaction before preempting its owner.
+                    with mumu_device_recovery_boundary() as may_interrupt:
+                        if not may_interrupt:
+                            preemption_interrupt_attempts -= 1
+                            continue
+                        interrupt_result = send_fanxiu_kernel_manager_command("interrupt", timeout_seconds=5.0)
                 except (OSError, EOFError, TimeoutError) as exc:
                     preemption_last_error = f"{type(exc).__name__}: {exc}"
                     continue

@@ -82,6 +82,9 @@ def _registered_prepared_probe(
 
 @pytest.fixture(autouse=True)
 def _patch_mumu_device_health_logs(monkeypatch, tmp_path):
+    # Includes the cross-process recovery/interrupt boundary; never wait on or
+    # overwrite the real device's active recovery transaction during unit tests.
+    monkeypatch.setattr(mumu, "_mumu_device_recovery_state_path", lambda: tmp_path / "recovery_state.json")
     # Recovery lifecycle contracts must not change host emulator settings.
     monkeypatch.setattr(mumu, "configure_mumu_display", lambda **kwargs: {"changed": False, "restarted": False})
     # Recovery tests must never enumerate/terminate a real host VM. The
@@ -826,26 +829,23 @@ def test_text_mumu_adb_uses_manager_unicode_input_for_chinese(monkeypatch):
     assert result["text_length"] == 4
 
 
-def test_keyevents_mumu_adb_uses_manager_for_unicode_text_clear(monkeypatch):
+def test_keyevents_mumu_adb_preserves_separate_unicode_delete_commands(monkeypatch):
     calls = []
-    monkeypatch.setattr(mumu, "_mumu_adb_serial_candidates", lambda: ["127.0.0.1:7555"])
     monkeypatch.setattr(
         mumu,
         "_run_mumu_manager_input",
-        lambda command, **kwargs: calls.append((command, kwargs))
-        or {"input": "mumu-manager-sh", "adb_serial": kwargs["serial"], "vmindex": "1"},
+        lambda *args, **kwargs: pytest.fail("Unicode deletion uses bounded ADB commands"),
     )
     monkeypatch.setattr(
         mumu,
         "_run_mumu_adb_input",
-        lambda _command: pytest.fail("中文清空不得走批量 Android keyevent"),
+        lambda command, **kwargs: calls.append((command, kwargs)) or {"input": "adb-cli"},
     )
 
     result = mumu.keyevents_mumu_adb(["KEYCODE_MOVE_END", "KEYCODE_DEL", "KEYCODE_DEL"])
 
     assert calls == [
-        ("key_delete", {"serial": "127.0.0.1:7555", "timeout_s": 5}),
-        ("key_delete", {"serial": "127.0.0.1:7555", "timeout_s": 5}),
+        ("input keyevent KEYCODE_MOVE_END; input keyevent KEYCODE_DEL; input keyevent KEYCODE_DEL", {"timeout_s": 5.0}),
     ]
     assert result["unicode_delete"] is True
     assert result["delete_count"] == 2
@@ -1974,7 +1974,7 @@ def test_recover_mumu_device_records_resolution_check(monkeypatch, tmp_path):
     monkeypatch.setattr(
         mumu,
         "normalize_mumu_desktop_window_size",
-        lambda **_kwargs: {"ok": True, "already_target": False, "applied": True},
+        lambda **_kwargs: pytest.fail("ADB recovery must not manipulate desktop windows"),
     )
     monkeypatch.setattr(mumu.time, "sleep", lambda *_args, **_kwargs: None)
 
@@ -1982,10 +1982,10 @@ def test_recover_mumu_device_records_resolution_check(monkeypatch, tmp_path):
 
     assert result["recovered"] is True
     assert result["resolution"]["ok"] is True
-    assert result["window_size"]["applied"] is True
+    assert "window_size" not in result
     with mumu._MUMU_DEVICE_HEALTH_LOCK:
         assert mumu._mumu_device_health_state["resolution"]["ok"] is True
-    assert mumu._mumu_device_health_state["window_size"]["ok"] is True
+    assert "window_size" not in mumu._mumu_device_health_state
 
 
 @pytest.mark.parametrize("previous_recovery", [False, True])

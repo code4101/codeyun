@@ -116,6 +116,8 @@ def agent_library(library, tmp_path, monkeypatch):
     root = tmp_path / 'agents'
     root.mkdir()
     monkeypatch.setattr(tasks, 'agent_root', lambda: root)
+    from backend.core.project_graph import agent_readiness
+    monkeypatch.setattr(agent_readiness, 'SETTLE_SECONDS', 0)  # These tests isolate execution/merge, not quiet-period timing.
     launched = []
     monkeypatch.setattr(tasks, 'launch_task', lambda doc, task: launched.append((doc, task)) or tasks.get_task(doc, task))
     from backend.core.access.auth import get_current_active_user

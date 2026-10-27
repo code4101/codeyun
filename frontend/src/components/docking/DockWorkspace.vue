@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } fro
 import { dockSides, type DockSide } from './dockLayout'
 import type { DockController } from './useDockLayout'
 import WorkbenchPane from '../layout/WorkbenchPane.vue'
-import { dockGeometry, BOTTOM_DOCK_RAIL_SIZE } from './dockGeometry'
+import { dockGeometry, dockPanelLimit, BOTTOM_DOCK_RAIL_SIZE } from './dockGeometry'
 import DockRegion from './DockRegion.vue'
 import DockToolMenu from './DockToolMenu.vue'
 import DockIcon from './DockIcon.vue'
@@ -82,7 +82,7 @@ function resize(event: PointerEvent, side: DockSide, pair?: [string, string]) {
     if (!(e.buttons & 1)) { finish(e); return }
     const delta = e[axis] - origin
     if (pair) props.dock.split(side, pair[0], pair[1], initial + delta / Math.max(1, length))
-    else props.dock.resize(side, initial + delta * (side === 'left' ? 1 : -1))
+    else props.dock.resize(side, initial + delta * (side === 'left' ? 1 : -1), dockPanelLimit(props.dock.state.value, side, width.value, height.value))
   }
   function finish(e?: PointerEvent) {
     if (e && e.pointerId !== event.pointerId) return

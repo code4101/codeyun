@@ -3,7 +3,9 @@
 A package is ``storage_layout.local_dir(...)`` holding::
 
     data/...            the deliverable itself: documents for direct use, named by title (no 原件/结构化 subdirs)
-    originals/...       raw source forms that are not deliverables (crawled HTML, API JSON, zips), kept outside data/
+    originals/...       raw source forms that are not deliverables (crawled HTML, API JSON, zips), kept outside data/;
+                        also the in-package landing area: downloads go straight here, no separate staging
+                        (``finalize_in_place`` then moves/indexes them without copying bytes)
     evidence/...        processing evidence (e.g. word-conversion.json)
     schema.json         field definitions, required only when structured records are declared
     provenance.json     source URL, staging manifest path/SHA, notes, gaps (always required)
@@ -725,6 +727,72 @@ def verify_package(target: Path) -> dict[str, Any]:
             'fingerprint': manifest['content_fingerprint']}
 
 
+def finalize_in_place(target: Path, material_id: str, *, write: dict[str, bytes] | None = None,
+                      move: dict[str, Path | str] | None = None, records: dict[str, int] | None = None,
+                      scope: dict[str, Any], status: str, source: dict[str, Any], pending: list[str] | None = None,
+                      extra: dict[str, Any] | None = None, native: dict[str, str] | None = None) -> dict[str, Any]:
+    """Finalize a package whose raw files already sit in (or are moved into) ``target`` -- no byte copies.
+
+    Downloads land directly in the package (``originals/``, the in-package landing area), so big
+    materials are never read and rewritten: ``move`` renames files into place (instant on the same
+    volume), ``write`` adds small generated files (``provenance.json``, converted docx...).  Afterwards
+    every file under ``target`` must be a listed ``is_deliverable`` path; the manifest is built by
+    hashing the files on disk.  A target that already has a ``manifest.json`` is refused (use
+    ``rewrite_package``).  Returns ``verify_package`` + ``manifest_sha256``."""
+    target = Path(target)
+    ensure_not_accepted(target, material_id)
+    if (target / 'manifest.json').exists():
+        raise ValueError(f'{target} already has a manifest; use rewrite_package')
+    write, move, records, native = write or {}, move or {}, records or {}, native or {}
+    if bad := sorted(r for r in [*write, *move] if not is_deliverable(r)):
+        raise ValueError(f'not deliverable package paths: {bad[:5]}')
+    if 'provenance.json' not in write and not (target / 'provenance.json').is_file():
+        raise ValueError('missing provenance.json')
+    if status not in ('finalized', 'partial'):
+        raise ValueError(status)
+    for rel, src in move.items():
+        dst = _inside(target, rel)
+        if Path(src).resolve() != dst:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+    for rel, data in write.items():
+        dst = _inside(target, rel)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_name(dst.name + '.tmp-write')
+        tmp.write_bytes(data)
+        os.replace(tmp, dst)
+    on_disk = sorted(p.relative_to(target).as_posix() for p in target.rglob('*') if p.is_file())
+    if stray := [r for r in on_disk if not is_deliverable(r)]:
+        raise ValueError(f'files outside deliverable paths remain in {target}: {stray[:5]}')
+    if set(records) - set(on_disk) or set(native) - set(on_disk):
+        raise ValueError('records/native name files that are not in the package')
+    entries = []
+    for rel in on_disk:
+        path = target / rel
+        if rel in native:
+            with open(path, 'rb') as f:
+                data = f.read() if native[rel] == 'html' else f.read(1 << 20)
+            if why := native_problem(native[rel], data):
+                raise ValueError(f'not a usable native {native[rel]}: {rel}: {why}')
+        entries.append({'path': rel, 'bytes': path.stat().st_size, 'sha256': sha256_file(path),
+                        'records': records.get(rel)} | ({'kind': native[rel]} if rel in native else {}))
+    if status == 'finalized' and not native and not any(r.startswith('data/') and n > 0 for r, n in records.items()):
+        raise ValueError('finalized package needs a native deliverable or a data/ file with records')
+    manifest = {'schema': MANIFEST_SCHEMA, 'material_id': material_id, 'status': status,
+                'finalized_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                'content_fingerprint': _fingerprint(entries), 'scope': scope, 'source': source,
+                'records_total': sum(records.values()), 'files': entries, 'pending': pending or []}
+    if extra:
+        if set(extra) & set(_GENERATED_KEYS):
+            raise ValueError(f'extra manifest keys clash {sorted(set(extra) & set(_GENERATED_KEYS))}')
+        manifest.update(extra)
+    mbytes = (json.dumps(manifest, ensure_ascii=False, indent=1) + '\n').encode()
+    tmp = target / 'manifest.json.tmp-write'
+    tmp.write_bytes(mbytes)
+    os.replace(tmp, target / 'manifest.json')
+    return verify_package(target) | {'manifest_sha256': sha256_bytes(mbytes)}
+
+
 def copy_original(src: Path | str, expected_sha256: str) -> bytes:
     """Bytes of a staging file after checking its recorded SHA-256 (staging untouched)."""
     data = Path(src).read_bytes()
@@ -733,6 +801,6 @@ def copy_original(src: Path | str, expected_sha256: str) -> bytes:
     return data
 
 
-__all__ = ['NATIVE_KINDS', 'SHELL_ROOTS', 'copy_original', 'csv_bytes', 'jsonl_bytes', 'native_problem', 'sha256_bytes',
+__all__ = ['NATIVE_KINDS', 'SHELL_ROOTS', 'copy_original', 'csv_bytes', 'finalize_in_place', 'jsonl_bytes', 'native_problem', 'sha256_bytes',
            'sha256_file', 'layout_source', 'package_path', 'record_shell_strip', 'revise_manifest', 'rewrite_package',
            'shell_layers', 'shell_renames', 'strip_package_shells', 'verify_package', 'write_package']

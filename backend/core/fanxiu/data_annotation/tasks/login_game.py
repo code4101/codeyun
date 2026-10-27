@@ -25,8 +25,8 @@ from backend.core.fanxiu.data_annotation.login_recovery import (
 
 
 class LoginGameTaskMixin:
-    login_game_scene_ids = (14, 15, 16, 17, 18, 19, 20, 21, 22, 34, 49, 415, 611, 661, 678, 694, 695)
-    login_action_scene_ids = frozenset({14, 15, 16, 17, 18, 415, 694, 695})
+    login_game_scene_ids = (14, 15, 16, 17, 18, 19, 20, 21, 22, 34, 49, 415, 611, 661, 678, 694, 695, 976)
+    login_action_scene_ids = frozenset({14, 15, 16, 17, 18, 415, 694, 695, 976})
     # A healthy device and an arbitrary recognized game page do not prove that
     # login completed.  Keep this list explicit so newly recognized startup
     # overlays cannot silently turn a long unknown wait into false success.
@@ -341,7 +341,7 @@ class LoginGameTaskMixin:
                     current_scene=scene_id,
                 )
 
-            automated_action_scenes = {14, 17, 18, 694}
+            automated_action_scenes = {14, 17, 18, 694, 976}
             if scene_id in automated_action_scenes:
                 previous_phase = progress.phase
                 elapsed = progress.observe(f"scene_{scene_id}", time.monotonic())
@@ -385,8 +385,10 @@ class LoginGameTaskMixin:
                 raise RuntimeError("登录游戏：进入 #15 账号登录；凭据与登录确认只能由用户手动操作")
             if scene_id == 16:
                 raise RuntimeError("登录游戏：进入 #16 挑选账号；为避免误登，请人工选择账号后重新运行")
-            if scene_id == 17:
-                context.click_shape_center(17, "同意")
+            if scene_id in {17, 976}:
+                # SDK privacy-update sheet has its own title+button identity;
+                # it is not the game's centered service-agreement dialog.
+                context.click_shape_center(scene_id, "同意")
                 yield from context.wait_action_settle(float(payload.get("loading_poll_seconds") or 2.0))
                 continue
             if scene_id == 694:
