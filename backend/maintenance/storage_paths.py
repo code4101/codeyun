@@ -11,6 +11,7 @@ import re
 from functools import lru_cache
 from pathlib import Path, PureWindowsPath
 from typing import Any
+from urllib.parse import quote
 
 from sqlalchemy import JSON, String, Text, cast, inspect, or_, select, update
 from sqlmodel import SQLModel
@@ -20,12 +21,14 @@ from sqlmodel.sql.sqltypes import AutoString
 @lru_cache(maxsize=16)
 def _replacement_rules(mappings: tuple[tuple[str, str], ...]):
     rules = []
-    for source, target in mappings:
+    for source, target in sorted(mappings, key=lambda pair: len(pair[0]), reverse=True):
         for separator in ('\\\\', '\\', '/'):
             old = str(PureWindowsPath(source)).replace('\\', separator).rstrip(separator)
             new = str(PureWindowsPath(target)).replace('\\', separator).rstrip(separator)
             pattern = re.compile(re.escape(old) + r'(?=$|[\\/\s\x22\x27<>?#])', re.IGNORECASE)
             rules.append((pattern, new))
+        old, new = quote(str(PureWindowsPath(source)), safe=''), quote(str(PureWindowsPath(target)), safe='')
+        rules.append((re.compile(re.escape(old) + r'(?=$|%5[cC]|%2[fF]|[&\x22\x27])', re.IGNORECASE), new))
     return rules
 
 
@@ -36,8 +39,13 @@ def rewrite_storage_paths(value: Any, mappings: dict[str, str]) -> Any:
     never matched. Dictionary keys are included because UI state uses path keys.
     """
     if isinstance(value, dict):
-        return {rewrite_storage_paths(k, mappings): rewrite_storage_paths(v, mappings)
-                for k, v in value.items()}
+        result = {}
+        for key, item in value.items():
+            key, item = rewrite_storage_paths(key, mappings), rewrite_storage_paths(item, mappings)
+            if key in result and result[key] != item:
+                raise ValueError('Path-keyed settings conflict after relocation')
+            result[key] = item
+        return result
     if isinstance(value, list):
         return [rewrite_storage_paths(v, mappings) for v in value]
     if not isinstance(value, str):
@@ -74,7 +82,7 @@ def relocate_storage_references(engine, mappings: dict[str, str], *,
         if journal_path is None:
             raise ValueError('Apply requires an undo journal')
         for target in mappings.values():
-            if not Path(target).is_dir():
+            if not Path(target).exists():
                 raise ValueError(f'Destination is missing: {target}')
     changes = []
     counts = {}
@@ -82,13 +90,20 @@ def relocate_storage_references(engine, mappings: dict[str, str], *,
     conflicts = []
     existing = set(inspect(engine).get_table_names())
     with engine.begin() as connection:
+        if apply and engine.dialect.name == 'sqlite':
+            connection.exec_driver_sql('BEGIN IMMEDIATE')
         for table in SQLModel.metadata.sorted_tables:
             if table.name not in allowed or table.name not in existing:
                 continue
             fields = [c for c in table.columns if isinstance(c.type, (String, Text, JSON, AutoString))
                       and not c.primary_key]
+            query_roots = [root for root in mappings if not any(
+                PureWindowsPath(root) != PureWindowsPath(parent)
+                and PureWindowsPath(root).is_relative_to(PureWindowsPath(parent)) for parent in mappings)]
+            names = {name for root in query_roots for name in
+                     (PureWindowsPath(root).name, quote(PureWindowsPath(root).name, safe=''))}
             predicates = [cast(c, Text).contains(name, autoescape=True)
-                          for c in fields for name in {PureWindowsPath(root).name for root in mappings}]
+                          for c in fields for name in names]
             if not predicates:
                 continue
             for row in connection.execute(select(table).where(or_(*predicates))).mappings():

@@ -39,6 +39,23 @@ async function open(storage) {
 }
 const doc = (extra = {}) => ({ id: '7', title: 'T', revision: 4, bytes: new Uint8Array([1, 2]), ...extra })
 
+test('each editor retains its own baseline and forwards a canonical merge to its iframe', async () => {
+  const calls = []
+  const storage = { read: async () => doc(), write: async (...args) => {
+    calls.push(args)
+    return doc({ revision: 8, bytes: new Uint8Array([8, 9]), merged: true })
+  } }
+  const { app, replies, say } = await open(storage)
+  say('ready', {}, 'r'); await tick(10)
+  say('write', { bytes: new Uint8Array([3]) }, 'w1'); await tick(10)
+  assert.deepEqual([...calls[0][4]], [1, 2])
+  assert.deepEqual([...replies.find(m => m.id === 'w1').payload.mergedBytes], [8, 9])
+  say('write', { bytes: new Uint8Array([4]) }, 'w2'); await tick(10)
+  assert.equal(calls[1][3], 8)
+  assert.deepEqual([...calls[1][4]], [8, 9])
+  app.unmount()
+})
+
 test('file download starts at mount, in parallel with editor boot, and is reused once', async () => {
   let reads = 0, release
   const storage = { read: () => (reads++, new Promise(resolve => { release = () => resolve(doc()) })), write: async () => doc() }

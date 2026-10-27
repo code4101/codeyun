@@ -25,5 +25,21 @@ export function reconcileSaved(base: any, local: any, saved: any, path = ''): an
   if (Array.isArray(base) && Array.isArray(local) && Array.isArray(saved)
     && base.length === local.length && base.length === saved.length)
     return base.map((item, i) => reconcileSaved(item, local[i], saved[i], `${path}/${i}`));
+  if ((typeof base === 'string' && typeof local === 'string' && typeof saved === 'string')
+    || (Array.isArray(base) && Array.isArray(local) && Array.isArray(saved))) {
+    const span = (value: any) => {
+      let start = 0, suffix = 0;
+      while (start < base.length && start < value.length && equal(base[start], value[start])) start++;
+      while (suffix < base.length - start && suffix < value.length - start && equal(base[base.length - 1 - suffix], value[value.length - 1 - suffix])) suffix++;
+      return { start, end: base.length - suffix, value: value.slice(start, value.length - suffix) };
+    };
+    const a = span(local), b = span(saved);
+    // Conservative contiguous spans; ambiguous edits stay in the live draft.
+    if ((a.end <= b.start || b.end <= a.start) && !(a.start === a.end && a.start === b.start && b.start === b.end)) {
+      const edits = [a, b].sort((x, y) => x.start - y.start || x.end - y.end);
+      const pieces = [base.slice(0, edits[0].start), edits[0].value, base.slice(edits[0].end, edits[1].start), edits[1].value, base.slice(edits[1].end)];
+      return typeof base === 'string' ? pieces.join('') : pieces.flat();
+    }
+  }
   throw new Error(`保存期间的修改与合并结果冲突（${path}），当前草稿已保留，请下载文件后处理`);
 }

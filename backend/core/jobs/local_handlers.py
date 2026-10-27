@@ -13,6 +13,17 @@ from backend.core.jobs.local_runtime import (
 from backend.core.jobs.resource_keys import device_media_list_resource_key
 
 
+def run_storage_relocation(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from backend.maintenance.storage_migration import run_storage_migration
+    return run_storage_migration(context, payload)
+
+
+register_local_job(LocalJobSpec(
+    job_type='storage.relocate', title='数据目录迁移', handler=run_storage_relocation,
+    resource_key='resource:storage-relocation', user_submittable=False,
+))
+
+
 def run_system_health_check(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
     """Prove that a whitelisted job can execute without a running web process."""
 

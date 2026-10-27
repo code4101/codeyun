@@ -192,7 +192,8 @@ class DailyXianmengTaskMixin:
                 elif (
                     (triple_attack_enabled and not self._daily_xianmeng_triple_window_open(payload))
                     or (not triple_attack_enabled
-                        and self._daily_xianmeng_triple_window_open(payload)
+                        and (self._daily_xianmeng_triple_window_open(payload)
+                             or not getattr(self, "_daily_xianmeng_last_option_snapshot", {}).get("skip_checked"))
                         and single_attacks_since_option_probe >= next_triple_probe_after)
                 ):
                     # Runtime is authoritative, but reading it after every
@@ -383,6 +384,15 @@ class DailyXianmengTaskMixin:
         """Recognize the attack loop using only the mapped scene image ROIs."""
 
         timeout = float(payload.get("fast_attack_scene_timeout_seconds") or 20.0)
+        if accept_results and not accept_attack:
+            # Below the native skip-score threshold the verified option is off:
+            # a real #374 battle plays out before #295. Its duration exceeds
+            # the short skipped-battle budget. Never treat #374 or a consumed
+            # stamina point as a result, and never resend the pending attack.
+            options = getattr(self, "_daily_xianmeng_last_option_snapshot", {})
+            if not options.get("skip_checked"):
+                timeout = max(timeout, float(payload.get("battle_result_timeout_seconds") or 300.0))
+                self._log("wait", f"日常_仙盟：跳过未启用，等待完整战斗结果，预算 {timeout:g} 秒")
         threshold = float(payload.get("fast_attack_shape_threshold") or self.overlay_threshold)
         start = time.monotonic()
         layered_probe_done = False
@@ -1224,12 +1234,14 @@ class DailyXianmengTaskMixin:
         *,
         average_score: float | None,
     ) -> int:
-        """Estimate a bounded single-attack interval before the next Runtime probe."""
+        """Probe near the next option unlock, first skip, then triple attack."""
 
         if bool(snapshot.get("triple_checked")):
             return 1
         score = max(0, int(snapshot.get("score") or 0))
         threshold = max(1, int(snapshot.get("triple_score_threshold") or 15_000))
+        if not snapshot.get("skip_checked"):
+            threshold = min(threshold, max(1, int(snapshot.get("skip_score_threshold") or 1_000)))
         gap = max(0, threshold - score)
         if gap <= 0:
             return 1
@@ -1339,7 +1351,7 @@ class DailyXianmengTaskMixin:
         self._daily_xianmeng_last_option_snapshot = dict(verified)
 
         cycle_key = self._daily_xianmeng_option_cycle_key(verified)
-        if desired_triple or not triple_window_open:
+        if desired_skip and (desired_triple or not triple_window_open):
             self._daily_xianmeng_option_verification_cache = {
                 "day": cycle_key[:10],
                 "cycle_key": cycle_key,

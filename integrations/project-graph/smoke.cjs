@@ -126,21 +126,22 @@ async function main() {
     await ready(page);
     assert.deepEqual(await exportStage(page, 'after-import'), first, 'PRG import/export must retain structured details');
 
-    // Same-origin two-tab conflict: the stale tab must keep its edits and be exportable.
+    // Stale ordinary saves merge independent nodes and adopt the canonical graph.
     const second = await context.newPage();
     await second.goto(page.url());
     await ready(second);
     await createNode(page, 950, 560, '第一页新增');
     await createNode(second, 1000, 600, '第二页冲突保留');
-    await second.getByRole('alert').filter({ hasText: '另一页面已更新' }).waitFor();
+    await ready(second);
     const conflict = await exportStage(second, 'conflict-backup');
     assert.ok(JSON.stringify(conflict).includes('第二页冲突保留'));
+    assert.ok(JSON.stringify(conflict).includes('第一页新增'));
     const canonical = await context.newPage();
     await canonical.goto(page.url());
     await ready(canonical);
     const persisted = JSON.stringify(await exportStage(canonical, 'conflict-canonical'));
     assert.ok(persisted.includes('第一页新增'));
-    assert.ok(!persisted.includes('第二页冲突保留'));
+    assert.ok(persisted.includes('第二页冲突保留'));
     const canonicalFrame = () => canonical.frames().find(frame => frame.url().includes('embed.html'));
     await canonicalFrame().getByLabel('正文位置').selectOption('bottom');
     await canonical.reload();

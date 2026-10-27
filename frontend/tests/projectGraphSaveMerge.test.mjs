@@ -32,3 +32,8 @@ test('remote additions and derived timestamps do not lose local changes', () => 
   const saved = { a: { title: 'old', updatedAt: 2 }, b: { title: 'remote' } }
   assert.deepEqual(reconcileSaved(base, local, saved), { a: { title: 'typing', updatedAt: 3 }, b: saved.b })
 })
+
+test('typing in a different span of the same text leaf survives the merge response', () => {
+  assert.equal(reconcileSaved('今天学习，明天复习', '今天认真学习，明天复习', '今天学习，明天及时复习'), '今天认真学习，明天及时复习')
+  assert.throws(() => reconcileSaved('正文', '本地正文', '远端正文'), /草稿已保留/)
+})

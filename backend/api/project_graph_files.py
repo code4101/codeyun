@@ -29,6 +29,7 @@ from backend.models import AppSetting, GraphResource, ResourceIdentity, Resource
 from backend.core.collaboration.objects import ObjectHead, read_objects, rooms
 from backend.core.project_graph.collaboration import GraphRoom
 from backend.core.project_graph.codec import export_prg, import_prg
+from backend.core.project_graph.merge import MergeConflict, merge_prg
 from backend.core.project_graph.node_timestamps import complete_node_timestamps
 
 router = APIRouter()
@@ -57,6 +58,12 @@ class ResourceOperation(BaseModel):
 class WriteContent(BaseModel):
     content: str
     expectedRevision: int = Field(ge=0)
+    # Content the client last loaded/saved at expectedRevision; enables a stale save
+    # to three-way merge into the latest revision instead of failing outright.
+    baseContent: str | None = None
+
+
+MERGE_ATTEMPTS = 4
 
 
 class AccessUpdate(BaseModel):
@@ -361,6 +368,11 @@ def update_access(resource_id: int, body: AccessUpdate, session: Session = Depen
 
 @router.put('/{resource_id}/content')
 def write_content(resource_id: int, body: WriteContent, session: Session = Depends(get_session), user: User = Depends(get_current_active_user)):
+    """CAS write. A stale save carrying baseContent merges into the latest revision.
+
+    Only a merged response contains `content` (with `merged: true`): the canonical
+    bytes now stored, which the client should adopt as its new base.
+    """
     entry = owned(session, user, resource_id, 'editor')
     if entry.kind != 'document':
         raise HTTPException(422, '目标不是文件')
@@ -368,16 +380,46 @@ def write_content(resource_id: int, body: WriteContent, session: Session = Depen
     data = decode_content(body.content)
     if not data:
         raise HTTPException(422, '不能用空内容覆盖文件')
+    base = decode_content(body.baseContent) if body.baseContent is not None else None
+    not_collaborative = ~select(ObjectHead).where(ObjectHead.resource_id == resource_id).exists()
+    collaborative_conflict = HTTPException(409, '此文件已启用协作，请通过协作编辑保存，普通保存已拒绝')
+    if session.get(ObjectHead, resource_id) is not None:
+        raise collaborative_conflict
     result = session.execute(update(GraphResource).where(GraphResource.id == resource_id,
-        GraphResource.deleted == False,
-        ~select(ObjectHead).where(ObjectHead.resource_id == resource_id).exists(),
+        GraphResource.deleted == False, not_collaborative,
         GraphResource.revision == body.expectedRevision).values(content=data,
         revision=body.expectedRevision + 1, updated_at=time.time()))
-    if result.rowcount != 1:
+    if result.rowcount == 1:
+        session.commit()
+        return metadata(owned(session, user, resource_id, 'editor'), role)
+    session.rollback()
+    stale = HTTPException(409, '另一页面已更新此文件，请重新加载后编辑')
+    if base is None:
+        raise stale
+    for _ in range(MERGE_ATTEMPTS):
+        session.expire_all()
+        latest = owned(session, user, resource_id, 'editor')
+        if session.get(ObjectHead, resource_id) is not None:
+            raise collaborative_conflict
+        if latest.revision <= body.expectedRevision:
+            raise stale  # The claimed base is not an ancestor of the stored revision.
+        try:
+            merged = merge_prg(base, data, latest.content)
+        except MergeConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        if merged is None:  # Submitted edits are already contained in the latest revision.
+            return {**metadata(latest, role), 'merged': True,
+                    'content': base64.b64encode(latest.content).decode('ascii')}
+        result = session.execute(update(GraphResource).where(GraphResource.id == resource_id,
+            GraphResource.deleted == False, not_collaborative,
+            GraphResource.revision == latest.revision).values(content=merged,
+            revision=latest.revision + 1, updated_at=time.time()))
+        if result.rowcount == 1:
+            session.commit()
+            return {**metadata(owned(session, user, resource_id, 'editor'), role), 'merged': True,
+                    'content': base64.b64encode(merged).decode('ascii')}
         session.rollback()
-        raise HTTPException(409, '另一页面已更新此文件，请重新加载后编辑')
-    session.commit()
-    return metadata(owned(session, user, resource_id, 'editor'), role)
+    raise HTTPException(409, '文件更新频繁，自动合并未完成，请稍后重试')
 
 
 @router.patch('/{resource_id}')
