@@ -22,7 +22,7 @@ from .guide_video_download_state import (
 )
 
 
-DEFAULT_VIDEO_ROOT = Path(r"E:\data\m2510mn")
+DEFAULT_VIDEO_ROOT = Path(r"D:\data\m2510mn")
 DEFAULT_POLL_SECONDS = 300.0
 DEFAULT_MIN_FREE_GB = 0.0
 

@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 import hashlib
 import json
 import re
+import time
 from decimal import Decimal
 from datetime import datetime
 from types import GeneratorType
@@ -561,7 +562,14 @@ class StorageBagSpiritStoneGuiAdapter:
         # itself is correctly recognized (VIP 150, 2026-10-09). Re-observe the
         # same bound detail without clicking; never weaken the identity/count
         # gate or infer the missing digits from the Runtime request.
-        for observation in range(8):
+        # Broadcasts can remain over the icon for longer than the old eight
+        # observations (~20s). Bound elapsed time instead of OCR sample count;
+        # every observation must still prove the complete title/count pair.
+        detail_started = time.monotonic()
+        detail_deadline = detail_started + 60.0
+        detail_observations = 0
+        while True:
+            detail_observations += 1
             detail_frame = self.context.cur_frame(update=True)
             detail_title_tokens = self._ocr(DIRECT_ITEM_DETAIL_SCENE, "物品标题", detail_frame)
             detail_held_tokens = self._ocr(DIRECT_ITEM_DETAIL_SCENE, "持有数量", detail_frame)
@@ -575,8 +583,15 @@ class StorageBagSpiritStoneGuiAdapter:
             )
             if detail.confirmed and detail_held_matches:
                 break
-            if observation < 7:
-                yield from self.context.wait_action_settle(1.0)
+            if time.monotonic() >= detail_deadline:
+                break
+            yield from self.context.wait_action_settle(1.0)
+        if detail_observations > 1:
+            self.context.report_progress(
+                f"{request.name}详情核验：observations={detail_observations} "
+                f"elapsed={time.monotonic() - detail_started:.2f}s "
+                f"title_confirmed={detail.confirmed} held_matches={detail_held_matches}"
+            )
         if not detail.confirmed or not detail_held_matches:
             from backend.core.temp_paths import codeyun_temp_root
             import base64
@@ -588,7 +603,7 @@ class StorageBagSpiritStoneGuiAdapter:
                 "held_matches": detail_held_matches, "expected_quantity": request.quantity,
             }, ensure_ascii=False))
             raise StorageBagDirectUseBlocked(
-                "#610 物品标题或持有数量与 Runtime 灵石实例不一致"
+                f"#610 物品标题或持有数量与 Runtime {request.name}实例不一致"
             )
 
         yield from self.context.wait_click(
@@ -623,7 +638,7 @@ class StorageBagSpiritStoneGuiAdapter:
             or current_quantity != request.quantity
         ):
             raise StorageBagDirectUseBlocked(
-                "#584 物品标题、持有数量或当前数量与 Runtime 灵石实例不一致"
+                f"#584 物品标题、持有数量或当前数量与 Runtime {request.name}实例不一致"
             )
 
         yield from self.context.wait_click(

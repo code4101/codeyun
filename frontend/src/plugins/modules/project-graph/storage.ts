@@ -2,12 +2,12 @@ import { useUserStore } from '@/store/userStore'
 export type GraphRole = 'viewer' | 'editor' | 'manager'
 export interface GraphNodeDetails { id: string; title: string; value: unknown[]; createdAt?: number | null; updatedAt?: number | null; readOnly?: boolean; lockedBy?: string }
 export interface GraphAccess { owner: { id: number; username: string; nickname: string | null }; grants: { userId: number; username: string; nickname: string | null; role: 'viewer' | 'editor' | 'deny' }[] }
-export interface GraphDocument { id: string; title: string; revision: number; bytes: Uint8Array; createdAt?: number; updatedAt: number; folderId?: string; role?: GraphRole; ownerId?: number; shared?: boolean; collaborative?: boolean }
+export interface GraphDocument { id: string; title: string; revision: number; bytes: Uint8Array; merged?: boolean; createdAt?: number; updatedAt: number; folderId?: string; role?: GraphRole; ownerId?: number; shared?: boolean; collaborative?: boolean }
 export interface GraphFolder { id: string; title: string; parentId: string }
 export interface GraphStorage {
   clipboardScope?: string
   read(id: string): Promise<GraphDocument | undefined>
-  write(id: string, title: string, bytes: Uint8Array, expectedRevision: number): Promise<GraphDocument>
+  write(id: string, title: string, bytes: Uint8Array, expectedRevision: number, baseBytes?: Uint8Array): Promise<GraphDocument>
   collaborationCredentials?(id: string): Promise<{ url: string; token: string }>
 }
 const encode = (bytes: Uint8Array) => {
@@ -90,9 +90,10 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
       return { url: url.href, token: user.token! }
     },
     async read(id) { return document(await request(`/${id}`)) },
-    async write(id, _title, bytes, expectedRevision) {
-      const row = await request(`/${id}/content`, 'PUT', { content: encode(bytes), expectedRevision })
-      return { ...document(row), bytes }
+    async write(id, _title, bytes, expectedRevision, baseBytes) {
+      const row = await request(`/${id}/content`, 'PUT', { content: encode(bytes), expectedRevision,
+        baseContent: baseBytes ? encode(baseBytes) : undefined })
+      return { ...document(row), bytes: row.merged ? document(row).bytes : bytes, merged: row.merged === true }
     },
   }
   async function create(title: string, bytes: Uint8Array = new Uint8Array(), parentId = '', skipExisting = false) {

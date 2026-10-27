@@ -26,6 +26,16 @@ def gift_code_field_is_empty(field_text: str) -> bool:
     return ''.join(str(field_text or '').split()) == '点击输入兑换码'
 
 
+def gift_code_receipt_confirmed(receipt: Any, role_id: str, code: str) -> bool:
+    """A different role/code or an unproved receipt never suppresses redemption."""
+    if not isinstance(receipt, dict) or not isinstance(receipt.get('result'), dict):
+        return False
+    return (receipt.get('confirmed') is True
+            and str(receipt.get('role_id')) == str(role_id)
+            and receipt.get('code') == code
+            and receipt['result'].get('proof') in {'native_success_close', 'already_received', 'reward'})
+
+
 def _now() -> datetime:
     return datetime.now()
 
@@ -190,7 +200,13 @@ class GiftCodeTaskMixin:
         context = self._behavior_tree_context(ctx, asset_tree_path, stop_event=stop_event)
         with self._lock:
             self._set_status_locked("running", "对齐 #49 设置页", phase="align_settings")
-        yield from self._open_settings_page(context)
+        # #78 is already a stable business boundary. Keep its native input
+        # facts rather than navigate away merely to open the same modal again.
+        self._clear_tick_frame(ctx)
+        if self._is_gift_page_ready(ctx, self._screencap(ctx)):
+            self._log('info', '复用当前 #78 礼包窗口及原输入事实')
+        else:
+            yield from self._open_settings_page(context)
         return (
             yield from self._redeem_gift_codes_from_settings(
                 ctx,
@@ -212,7 +228,18 @@ class GiftCodeTaskMixin:
     ) -> dict[str, Any]:
         """从已确认的 #49 兑换一批礼包码，再尽力安全回到 #34。"""
 
+        from backend.core.fanxiu.instrumentation.role_progression import read_role_progression_snapshot
+        from backend.core.fanxiu.data_annotation.kernel_scheduler_control import read_world_facts, record_world_discovery
+        identity = read_role_progression_snapshot()
+        if identity.get('complete') is not True or not identity.get('role_id'):
+            raise RuntimeError('礼包码：角色身份未确认，拒绝读取领取凭证或提交')
+        role_id = str(identity['role_id'])
         for index, code in enumerate(codes):
+            receipt_key = f'gift_code_receipt:{role_id}:{code}'
+            receipt = read_world_facts().get('discoveries', {}).get(receipt_key, {})
+            if gift_code_receipt_confirmed(receipt, role_id, code):
+                self._log('info', f'{code}：复用本角色已确认兑换凭证，不重复提交')
+                continue
             self._raise_if_stopped(stop_event)
             with self._lock:
                 self._set_status_locked(
@@ -223,7 +250,11 @@ class GiftCodeTaskMixin:
                     phase="process_code",
                 )
                 self._log_locked("action", f"开始兑换：{code}")
-            self._process_code(ctx, code, index == len(codes) - 1, stop_event)
+            result = self._process_code(ctx, code, index == len(codes) - 1, stop_event)
+            record_world_discovery(receipt_key, {
+                'confirmed': True, 'role_id': role_id, 'code': code,
+                'result': result, 'observed_at': datetime.now().isoformat(),
+            })
 
         # From this point onward every code has already been submitted. Persist
         # the next business trigger before the unrelated departure side effect,
@@ -312,6 +343,7 @@ class GiftCodeTaskMixin:
 
 
     def _open_gift(self, ctx: dict[str, Any], stop_event: threading.Event) -> None:
+        self._clear_tick_frame(ctx)
         frame = self._screencap(ctx)
         if self._is_gift_page_ready(ctx, frame):
             return
@@ -361,7 +393,18 @@ class GiftCodeTaskMixin:
         text = self._ocr_text(self._ocr_fragments_in_shapes(
             frame, image, ["请输入兑换码的标识", "兑换"], ctx=ctx,
         ))
-        return self._gift_page_text_ready(text)
+        if self._gift_page_text_ready(text):
+            return True
+        # The large settings sheet is still visible behind #78. Its whole-
+        # frame OCR can miss the modal's guide after the placeholder is gone.
+        # Re-read only the existing modal ROI before accepting that background.
+        cropped = self._ocr_text(self._ocr_fragments_in_shapes(
+            frame, image, ['请输入兑换码的标识', '兑换'],
+        ))
+        ready = self._gift_page_text_ready(cropped)
+        if ready:
+            self._log('detail', f'礼包窗口局部回读确认：whole={text} crop={cropped}')
+        return ready
 
 
     def prepare_gift_code_input(self, ctx: dict[str, Any], code: str, stop_event: threading.Event) -> dict[str, Any]:
@@ -384,7 +427,7 @@ class GiftCodeTaskMixin:
         # merely dismisses it and leaves subsequent input without a focus.
         try:
             editor_point = self._gift_input_confirm_point(
-                self._ocr_fragments_in_shapes(frame, image, ['输入确定'], padding=8, ctx=ctx),
+                self._ocr_fragments_in_shapes(frame, image, ['输入确定'], padding=8),
                 frame_width=width, frame_height=height,
             )
         except RuntimeError as exc:
@@ -399,8 +442,25 @@ class GiftCodeTaskMixin:
         if not self._is_gift_page_ready(ctx, frame):
             raise RuntimeError('礼包码输入：当前尚未确认 #78，保留现场')
         field_text = self._ocr_text(self._ocr_fragments_in_shapes(
-            frame, image, ['输入兑换码'], ctx=ctx,
+            frame, image, ['输入兑换码'],
         ))
+        # A timed-out input may already be present. Reuse exact committed
+        # field contents rather than clear/type that action again.
+        if ''.join(field_text.split()) == ''.join(code.split()):
+            for _ in range(2):
+                self._clear_tick_frame(ctx)
+                verified_frame = self._screencap(ctx)
+                fragments = self._ocr_fragments_in_shapes(verified_frame, image, ['输入确定'], padding=8)
+                try:
+                    self._gift_input_confirm_point(fragments, frame_width=width, frame_height=height)
+                except RuntimeError as exc:
+                    if '匹配到 0 项' not in str(exc):
+                        raise
+                else:
+                    raise RuntimeError('礼包码既有原码仍在编辑层，保留现场')
+                time.sleep(0.2)
+            return {'prepared': True, 'reused_exact_input': True, 'code': code,
+                    'input_readback': field_text, 'submitted': False}
         empty = gift_code_field_is_empty(field_text)
         self._click_shape(ctx, image, shape)
         # The input tap is acknowledged before Android paints/focuses its
@@ -411,7 +471,7 @@ class GiftCodeTaskMixin:
             focus_frame = self._screencap(ctx)
             try:
                 self._gift_input_confirm_point(
-                    self._ocr_fragments_in_shapes(focus_frame, image, ['输入确定'], padding=8, ctx=ctx),
+                    self._ocr_fragments_in_shapes(focus_frame, image, ['输入确定'], padding=8),
                     frame_width=width, frame_height=height,
                 )
                 break
@@ -426,7 +486,15 @@ class GiftCodeTaskMixin:
             self._keyevents(ctx, ["KEYCODE_MOVE_END", *["KEYCODE_DEL" for _ in range(40)]])
             time.sleep(0.25)
         self._raise_if_stopped(stop_event)
-        self._text(ctx, code)
+        input_error = None
+        try:
+            self._text(ctx, code)
+        except Exception as exc:
+            if 'timed out' not in str(exc):
+                raise
+            # The same native input may have applied before Manager timed out.
+            # Do not send it again. Only the exact live field can reconcile it.
+            input_error = exc
         time.sleep(0.35)
         # Input transport success is not business evidence.  Android's stock
         # ``input text`` can return zero while silently dropping Chinese, so
@@ -447,9 +515,13 @@ class GiftCodeTaskMixin:
             self._clear_tick_frame(ctx)
             time.sleep(0.25)
         else:
+            if input_error is not None:
+                raise input_error
             raise RuntimeError(
                 f"礼包码输入后未回读到原码，拒绝提交：expected={code} OCR={observed_text[:120]}"
             )
+        if input_error is not None:
+            self._log('info', f'{code}：同次输入虽超时，但原码已真实回读，不重放输入')
         # 输入覆盖层仍处于编辑态；按本帧 OCR 的唯一“确定”实框完成输入，
         # 否则随后点击“兑换”只会收起覆盖层。
         width, height = self._frame_size(image)
@@ -465,7 +537,6 @@ class GiftCodeTaskMixin:
                         image,
                         ["输入确定"],
                         padding=8,
-                        ctx=ctx,
                     ),
                     frame_width=width,
                     frame_height=height,
@@ -478,7 +549,32 @@ class GiftCodeTaskMixin:
             time.sleep(0.25)
             frame = self._screencap(ctx)
         self._click_frame_point(ctx, image, confirm_x, confirm_y)
-        time.sleep(0.5)
+        closed_deadline = time.monotonic() + 10.0
+        closed_reads = 0
+        while True:
+            time.sleep(0.3)
+            self._clear_tick_frame(ctx)
+            frame = self._screencap(ctx)
+            try:
+                still_open = self._gift_input_confirm_point(
+                    self._ocr_fragments_in_shapes(frame, image, ['输入确定'], padding=8),
+                    frame_width=width, frame_height=height,
+                )
+            except RuntimeError as exc:
+                if '匹配到 0 项' not in str(exc):
+                    raise
+                closed_reads += 1
+                if closed_reads >= 2:
+                    break
+                if time.monotonic() >= closed_deadline:
+                    raise RuntimeError('礼包码输入：编辑层关闭尚未稳定确认') from exc
+                continue
+            closed_reads = 0
+            if time.monotonic() >= closed_deadline:
+                raise RuntimeError('礼包码输入：编辑层尚未关闭，拒绝点击兑换')
+            # Frame delivery can lag editor dismissal. Never re-click this
+            # bottom-right point: once the editor is gone it is background,
+            # which closes #78 and destroys the transaction evidence.
         return {'prepared': True, 'clear_skipped': empty, 'normalized_open_editor': editor_point is not None, 'code': code,
                 'input_readback': observed_text, 'submitted': False}
 
@@ -488,11 +584,16 @@ class GiftCodeTaskMixin:
         shape = self._find_shape(image, "兑换")
         if not image or not shape:
             raise RuntimeError("#78 缺少「兑换」按钮标注")
+        self._clear_tick_frame(ctx)
+        frame = self._screencap(ctx)
+        text = self._ocr_text(self._ocr_fragments_in_shapes(frame, image, ['输入兑换码']))
+        if not self._is_gift_page_ready(ctx, frame) or ''.join(text.split()) != ''.join(code.split()):
+            raise RuntimeError(f'礼包码提交前原窗口/原码未确认，拒绝提交：expected={code} observed={text}')
         self._click_shape(ctx, image, shape)
         self._log("action", f"已提交：{code}")
 
 
-    def _settle_after_submit(self, ctx: dict[str, Any], code: str, is_last: bool, stop_event: threading.Event) -> None:
+    def _settle_after_submit(self, ctx: dict[str, Any], code: str, is_last: bool, stop_event: threading.Event) -> dict[str, Any] | None:
         deadline = time.time() + 16.0
         plain_gift_since = 0.0
         last_seen = ""
@@ -507,7 +608,7 @@ class GiftCodeTaskMixin:
                     self._close_gift_to_settings(ctx, stop_event)
                 else:
                     self._log("info", f"{code}：检测到 #82 已领取，继续下一个")
-                return
+                return {'proof': 'already_received', 'code': code}
             if overlay == "reward":
                 last_seen = "reward"
                 accepted_result_seen = True
@@ -518,8 +619,15 @@ class GiftCodeTaskMixin:
             key, score = self._identify_scene(ctx, frame, ["settings", "gift"])
             gift_ready = self._is_gift_page_ready(ctx, frame)
             if key == "settings" and self._scene_matches(key, score) and not gift_ready:
-                self._log("info", f"{code}：已回到 #49")
-                return
+                # Native SettingNetLogic.SM_DrawCdkeyFun closes SetCdKeyView
+                # only on msg.code == 0, before rendering rewardResults.
+                # This loop owns a verified field + one redeem click and has
+                # no close/navigation action: disappearance of that modal
+                # into settings is the success response, even if the reward
+                # animation was too short to capture. Background #49 while
+                # #78 is still visible remains insufficient.
+                self._log('success', f'{code}：本次兑换后 #78 消失且 #49 成立，原生 code=0 关闭契约')
+                return {'proof': 'native_success_close', 'code': code}
             if (
                 key == "gift" and self._scene_matches(key, score)
             ) or gift_ready:
@@ -571,7 +679,7 @@ class GiftCodeTaskMixin:
         return ""
 
 
-    def _process_code(self, ctx: dict[str, Any], code: str, is_last: bool, stop_event: threading.Event) -> None:
+    def _process_code(self, ctx: dict[str, Any], code: str, is_last: bool, stop_event: threading.Event) -> dict[str, Any]:
         # This is a synchronous operation consumed synchronously by the batch.
         # Capture the current gift/settings scene; no unrelated Task wait belongs here.
         frame = self._capture_frame(ctx)
@@ -596,19 +704,66 @@ class GiftCodeTaskMixin:
         self._submit_code(ctx, code)
         with self._lock:
             self._set_status_locked("running", f"等待兑换结果：{code}", phase="wait_result")
-        self._settle_after_submit(ctx, code, is_last, stop_event)
+        result = self._settle_after_submit(ctx, code, is_last, stop_event)
+        return result or {'proof': 'reward', 'code': code}
 
+
+    def close_gift_code_window(self, ctx: dict[str, Any], stop_event: threading.Event) -> dict[str, Any]:
+        """Close only a freshly proven #78 modal; never redeem or use Back.
+
+        #49 remains visible underneath #78 and cannot alone prove closure.
+        A native input layer can consume a tap, and the ADB acknowledgement
+        does not prove a Unity transition. Re-observe the modal itself before
+        the single permitted retry of its safe close, then fail closed.
+        """
+        image = self._image(ctx, "gift")
+        self._clear_tick_frame(ctx)
+        frame = self._screencap(ctx)
+        if not self._is_gift_page_ready(ctx, frame):
+            return {'closed': False, 'reason': 'gift_not_visible'}
+        shape = self._find_shape(image, "关闭窗口")
+        if not shape:
+            raise RuntimeError("#78 缺少「关闭窗口」标注")
+        width, height = self._frame_size(image)
+        try:
+            editor = self._gift_input_confirm_point(
+                self._ocr_fragments_in_shapes(frame, image, ['输入确定'], padding=8),
+                frame_width=width, frame_height=height,
+            )
+        except RuntimeError as exc:
+            if '匹配到 0 项' not in str(exc):
+                raise
+            editor = None
+        if editor is not None:
+            self._click_frame_point(ctx, image, *editor)
+            time.sleep(0.5)
+        for attempt in range(2):
+            self._raise_if_stopped(stop_event)
+            self._clear_tick_frame(ctx)
+            frame = self._screencap(ctx)
+            if not self._is_gift_page_ready(ctx, frame):
+                raise RuntimeError('礼包窗口关闭：点击前原窗口已变化，保留现场')
+            self._click_shape(ctx, image, shape)
+            deadline = time.monotonic() + 4.0
+            while True:
+                time.sleep(0.3)
+                self._clear_tick_frame(ctx)
+                frame = self._screencap(ctx)
+                if not self._is_gift_page_ready(ctx, frame):
+                    key, score = self._identify_scene(ctx, frame, ["settings"])
+                    if key == "settings" and self._scene_matches(key, score):
+                        self._log('success', f'礼包窗口已关闭并确认 #49，close_attempts={attempt + 1}')
+                        return {'closed': True, 'close_attempts': attempt + 1,
+                                'normalized_open_editor': editor is not None}
+                if time.monotonic() >= deadline:
+                    break
+            self._log('detail', '礼包窗口关闭未成立：重新确认原窗口后仅重试安全关闭')
+        raise RuntimeError('礼包窗口关闭后仍未确认 #49，保留现场')
 
     def _close_gift_to_settings(self, ctx: dict[str, Any], stop_event: threading.Event) -> None:
-        image = self._image(ctx, "gift")
-        shape = self._find_shape(image, "关闭窗口")
-        if not image or not shape:
-            raise RuntimeError("#78 缺少「关闭窗口」标注")
-        self._click_shape(ctx, image, shape)
-        key, score, _frame = self._wait_for_scene(ctx, stop_event, ["settings"], 2.5, interval=0.25)
-        if key == "settings" and self._scene_matches(key, score):
-            with self._lock:
-                self._status.update({"current_scene": 49, "updated_at": time.time()})
+        result = self.close_gift_code_window(ctx, stop_event)
+        if not result.get('closed'):
+            raise RuntimeError('礼包窗口关闭：缺少当前窗口凭证，保留现场')
 
 
     def _finish_from_settings(self, ctx: dict[str, Any], stop_event: threading.Event) -> None:

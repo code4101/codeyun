@@ -24,7 +24,7 @@ NUMBERED_DIRECTORY_RE = re.compile(r"^[123]、")
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root-dir", default=r"E:\data\m2510mn")
+    parser.add_argument("--root-dir", default=r"D:\data\m2510mn")
     parser.add_argument("--apply", action="store_true")
     return parser.parse_args()
 

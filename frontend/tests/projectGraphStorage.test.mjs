@@ -13,6 +13,20 @@ const compiled = await build({ entryPoints:['frontend/src/plugins/modules/projec
   }}] })
 const {createGraphLibrary} = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
 
+test('save sends the editor baseline and adopts canonical merged archive bytes', async()=>{
+  const library=createGraphLibrary()
+  let payload
+  globalThis.fetch=async(_url,options)=>{
+    payload=JSON.parse(options.body)
+    return {ok:true,status:200,json:async()=>({id:7,title:'merged',revision:5,merged:true,content:'CQgH'})}
+  }
+  const result=await library.storage.write('7','merged',new Uint8Array([4,5,6]),3,new Uint8Array([1,2,3]))
+  assert.equal(payload.baseContent,'AQID')
+  assert.equal(payload.expectedRevision,3)
+  assert.equal(result.merged,true)
+  assert.deepEqual(result.bytes,new Uint8Array([9,8,7]))
+})
+
 test('server adapter preserves numeric IDs and isolates pending requests across account switches', async()=>{
   const library = createGraphLibrary()
   let calls=0, lastBody

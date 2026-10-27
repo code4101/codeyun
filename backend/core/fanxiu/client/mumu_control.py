@@ -2870,35 +2870,30 @@ def keyevent_mumu_adb(key: str | int) -> dict[str, Any]:
     return {**result, "keyevent": key_arg}
 
 
+def unicode_delete_shell_command(key_args: list[str]) -> str | None:
+    """Preserve an editor-delete sequence as one Android input call per key.
+
+    MuMu's Android input accepts a multi-key argv without reliably deleting
+    Unicode. Separate input commands do delete it (real #78 verification).
+    Only MOVE_END/DEL enter this route; submit/back/text commands never do.
+    """
+    if not key_args or 'KEYCODE_DEL' not in key_args or not set(key_args) <= {'KEYCODE_MOVE_END', 'KEYCODE_DEL'}:
+        return None
+    return '; '.join(f'input keyevent {key}' for key in key_args)
+
+
 def keyevents_mumu_adb(keys: list[str | int]) -> dict[str, Any]:
     key_args = [_normalize_keyevent_arg(key) for key in keys]
     if not key_args:
         raise RuntimeError("keyevents 不能为空")
-    if "KEYCODE_DEL" in key_args and set(key_args) <= {"KEYCODE_MOVE_END", "KEYCODE_DEL"}:
-        # Batched Android ``input keyevent`` reports success on MuMu while
-        # leaving Chinese EditText contents unchanged.  MuMuManager's
-        # dedicated key_delete command is slower but was verified to remove
-        # one Unicode character per call from the focused field.
-        errors: list[str] = []
-        delete_count = key_args.count("KEYCODE_DEL")
-        for serial in _mumu_adb_serial_candidates():
-            try:
-                result: dict[str, Any] = {}
-                for _index in range(delete_count):
-                    result = _run_mumu_manager_input(
-                        "key_delete",
-                        serial=serial,
-                        timeout_s=5,
-                    )
-                return {
-                    **result,
-                    "keyevents": key_args,
-                    "unicode_delete": True,
-                    "delete_count": delete_count,
-                }
-            except Exception as exc:
-                errors.append(f"{serial}: {exc}")
-        raise RuntimeError("MuMu 中文清空失败：" + "; ".join(errors))
+    delete_command = unicode_delete_shell_command(key_args)
+    if delete_command is not None:
+        # Each Android input invocation has a process startup cost. Bound the
+        # whole sequence, instead of the former 5-second Manager call per key.
+        result = _run_mumu_adb_input(delete_command, timeout_s=min(30.0, max(5.0, len(key_args) * 0.5)))
+        return {**result, 'keyevents': key_args, 'unicode_delete': True,
+                'delete_count': key_args.count('KEYCODE_DEL'),
+                'delete_backend': 'adb-single-key-commands'}
     result = _run_mumu_adb_input(f"input keyevent {' '.join(key_args)}")
     return {**result, "keyevents": key_args}
 

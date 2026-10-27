@@ -31,6 +31,7 @@ function syncTheme() {
   frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'theme', payload: hostTheme() }, location.origin)
 }
 let revision = 0
+let baseBytes: Uint8Array | undefined
 let readOnly = false
 let ready = false
 let initializing = false
@@ -96,6 +97,7 @@ async function onMessage(event: MessageEvent) {
       const collaboration = document?.collaborative ? await props.storage.collaborationCredentials?.(props.documentId) : null
       if (closed) return
       revision = document?.revision ?? 0
+      baseBytes = document?.bytes
       readOnly = document?.role === 'viewer'
       ready = true
       // Ready was answered; the frame must now present the canvas in bounded time.
@@ -112,9 +114,10 @@ async function onMessage(event: MessageEvent) {
     } else if (message.type === 'write' && ready) {
       if (readOnly) throw new Error('此文件为只读')
       if (!(message.payload?.bytes instanceof Uint8Array)) throw new Error('编辑器文档格式错误')
-      const document = await props.storage.write(props.documentId, props.title, message.payload.bytes, revision)
+      const document = await props.storage.write(props.documentId, props.title, message.payload.bytes, revision, baseBytes)
       revision = document.revision
-      respond({ revision })
+      baseBytes = document.bytes
+      respond({ revision, mergedBytes: document.merged ? document.bytes : undefined })
       emit('saved')
     } else if (message.type === 'gallery-state') { emit('gallery', message.payload)
     } else if (message.type === 'gallery-drag' && frame.value) {

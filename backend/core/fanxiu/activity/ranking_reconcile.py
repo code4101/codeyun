@@ -361,6 +361,19 @@ def _collect_error_closes_instance(error: Exception) -> bool:
     return message.endswith(_INSTANCE_CLOSED_COLLECT_ERROR_MARKERS)
 
 
+def resource_rank_reconcile_prestart_retry(occurrence: RankingOccurrence, now: datetime) -> datetime | None:
+    """Return the native start boundary before any resource-board page action.
+
+    Runtime publishes future occurrences before preparation/gameplay opens.
+    Both the outer page loader and database reconciliation must consume this
+    same wait gate. None only means this pre-start gate does not apply; it
+    does not authorize entry after the separate end/close boundaries.
+    """
+    if now.tzinfo is None:
+        raise ValueError('榜单对账时钟必须带时区')
+    return occurrence.start_at if occurrence.family == 'resource_rank' and now < occurrence.start_at else None
+
+
 def reconcile_ranking_occurrence(
     session: Session,
     occurrence: RankingOccurrence,
@@ -401,7 +414,7 @@ def reconcile_ranking_occurrence(
                 else occurrence.prepare_at
             ).isoformat(timespec="seconds"),
         }
-    if occurrence.family == "resource_rank" and observed_at < occurrence.start_at:
+    if resource_rank_reconcile_prestart_retry(occurrence, observed_at) is not None:
         activity = seed_ranking_occurrence(session, occurrence, captured_at=captured_at)
         session.commit()
         return {

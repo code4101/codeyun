@@ -17,6 +17,18 @@ export function archivedStage(project: Project): Objects {
 const states = new WeakMap<Project, Objects>();
 const generations = new WeakMap<Project, number>();
 const extras = new WeakMap<Project, Map<string, Uint8Array>>();
+/** Adopt only opaque archive extensions after a save merge; live gallery edits
+ * remain owned by applyObjects and must not be replaced during ZIP decoding. */
+export async function adoptArchiveExtras(project: Project, bytes: Uint8Array) {
+  const reader = new ZipReader(new Uint8ArrayReader(bytes)), opaque = new Map<string, Uint8Array>();
+  try {
+    for (const entry of await reader.getEntries()) if (!entry.directory
+      && !['stage.msgpack', 'tags.msgpack', 'reference.msgpack', 'metadata.msgpack', 'README.md', 'thumbnail.png'].includes(entry.filename)
+      && !entry.filename.startsWith('gallery/') && !entry.filename.startsWith('attachments/'))
+      opaque.set(entry.filename, await entry.getData!(new Uint8ArrayWriter()));
+  } finally { await reader.close(); }
+  extras.set(project, opaque);
+}
 export function galleryObjects(project: Project): Objects { return states.get(project) ?? {}; }
 export function galleryGeneration(project: Project) { return generations.get(project) ?? 0; }
 export function applyGallery(project: Project, objects: Objects) {

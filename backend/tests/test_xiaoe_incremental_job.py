@@ -13,4 +13,4 @@ def test_video_repair_does_not_run_audio_or_text(tmp_path: Path, monkeypatch) ->
 
 
 def test_default_job_uses_complete_archive_root() -> None:
-    assert module.XIAOE_ARCHIVE_ROOT == Path(r"F:\data\m2311禅课合辑")
+    assert module.XIAOE_ARCHIVE_ROOT == Path(r"D:\data\m2311禅课合辑")

@@ -55,7 +55,9 @@ from backend.core.fanxiu.activity.ranking_lifecycle_store import (
     list_ranking_checkpoint_rows,
     record_ranking_checkpoint_result,
 )
-from backend.core.fanxiu.activity.ranking_reconcile import reconcile_ranking_occurrence, sync_ranking_schedule
+from backend.core.fanxiu.activity.ranking_reconcile import (
+    reconcile_ranking_occurrence, resource_rank_reconcile_prestart_retry, sync_ranking_schedule,
+)
 from backend.core.fanxiu.data_annotation.effective_time import job_now
 
 
@@ -658,7 +660,17 @@ def _execute_family_job(
                     result = yield from register_beast_abyss(context, occurrence=occurrence, now=now)
                 elif checkpoint.checkpoint_kind == DAILY_RECONCILE_KIND:
                     capability = RANKING_CAPABILITY_STATUS.get(occurrence.activity_type)
-                    if capability == "observed_unhandled" or occurrence.activity_type == "xianmeng-competition":
+                    if resource_rank_reconcile_prestart_retry(occurrence, now) is not None:
+                        # Seed this exact future instance and retain its pending
+                        # obligation before invoking any GUI rank loader. The
+                        # database reconciler already owns the legal wait result.
+                        with Session(engine) as session:
+                            result = reconcile_ranking_occurrence(
+                                session, occurrence,
+                                captured_at=now.isoformat(timespec="seconds"),
+                                required_fact_watermark=checkpoint.due_at,
+                            )
+                    elif capability == "observed_unhandled" or occurrence.activity_type == "xianmeng-competition":
                         result = {
                             "status": "retained",
                             "message": f"{occurrence.activity_type} 已发现，能力状态 {capability or 'internal_adapter'}",

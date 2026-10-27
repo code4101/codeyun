@@ -12,7 +12,7 @@ from backend.core.services.launcher import run_quiet
 XIAOE_INCREMENTAL_UPDATE_TASK_KEY = "xiaoe_incremental_update"
 XIAOE_INCREMENTAL_UPDATE_RUN_TIME = "08:00"
 XIAOE_INCREMENTAL_UPDATE_WEEKDAYS = (7,)
-XIAOE_ARCHIVE_ROOT = Path(r"F:\data\m2311禅课合辑")
+XIAOE_ARCHIVE_ROOT = Path(r"D:\data\m2311禅课合辑")
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 

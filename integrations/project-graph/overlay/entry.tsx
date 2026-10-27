@@ -42,12 +42,14 @@ import { FollowingControllerUtils, SelectionDetailsService, configureDetails, co
 import { ObjectCollaboration } from './collaboration';
 import { BodyPreviewRenderer } from './bodyPreviewRenderer';
 import { subscribeBodyPreview } from './bodyPreviewSettings';
-import { readGallery, writeGallery, galleryGeneration, galleryObjects, archivedStage } from './galleryArchive';
+import { readGallery, writeGallery, galleryGeneration, galleryObjects, archivedStage, adoptArchiveExtras } from './galleryArchive';
 import { captureNodes, initializeNodeTimeline, projectNodeEdit } from './nodeTimeline';
 import { GalleryHistory } from './galleryHistory';
 import { installGalleryCanvasDrag } from './galleryCanvasDrag';
 import { installGalleryCanvasDrop } from './galleryCanvasDrop';
-import { captureStage, applyObjects } from './graphDocument';
+import { capture, captureStage, applyObjects } from './graphDocument';
+import { readSaveObjects } from './saveArchive';
+import { reconcileSaved } from './saveMerge';
 import { changeGallery, gallerySnapshot, type GalleryCommand } from '../../../frontend/src/plugins/modules/project-graph/gallery.ts';
 import '@/css/index.css';
 import './embed.css';
@@ -212,6 +214,7 @@ let initialBytes: Uint8Array | null = null;
 let lastSaved = '';
 let saving: Promise<void> | null = null;
 let failure = false;
+let reconciliationError: Error | undefined;
 function fingerprint() {
   return JSON.stringify(captureNodes(project)) + JSON.stringify([galleryGeneration(project), project.tags, project.references, project.readme, [...project.attachments].map(([id, blob]) => [id, blob.size])]);
 }
@@ -221,7 +224,24 @@ function report(error: unknown) { const message = String(error); toast.error(mes
 class HostFiles {
   async exists() { return initialBytes !== null; }
   async read() { if (!initialBytes) throw new Error('文档不存在'); return initialBytes; }
-  async write(_uri: URI, bytes: Uint8Array) { await request('write', { bytes }); }
+  async write(_uri: URI, bytes: Uint8Array) {
+    const result = await request('write', { bytes });
+    if (result?.mergedBytes) {
+      try {
+        const [submitted, saved] = await Promise.all([readSaveObjects(bytes), readSaveObjects(new Uint8Array(result.mergedBytes))]);
+        await adoptArchiveExtras(project, new Uint8Array(result.mergedBytes));
+        const current = await capture(project);
+        const next = reconcileSaved(submitted, current, saved);
+        applyObjects(project, current, next);
+        // Whole-snapshot undo must not erase imported changes from another tab.
+        project.historyManager.clearHistory();
+        send('merge-adopted');
+      } catch (error) {
+        reconciliationError = error instanceof Error ? error : new Error(String(error));
+        throw reconciliationError;
+      }
+    }
+  }
   async readDir() { return []; }
   async remove() { throw new Error('请在宿主中删除文档'); }
   async mkdir() { throw new Error('嵌入文档不支持目录操作'); }
@@ -231,6 +251,7 @@ class HostFiles {
 async function save() {
   if (collaboration) return collaboration.flush();
   if (!project || readOnly) return;
+  if (reconciliationError) throw reconciliationError;
   if (saving) return saving;
   saving = (async () => {
     const before = fingerprint();
