@@ -271,7 +271,8 @@ def plan_xutian_finite_batch(*, occurrence: Any, allow_item_refill: bool = False
     with Session(engine) as session:
         detail = list_exchange_activity_snapshot(session, activity_type="xutian-palace", activity_id=str(activity.id)).selected_activity
     if detail is None or detail.instance_key != occurrence.instance_key or not detail.budget_ready:
-        raise RuntimeError("虚天有限档规划缺少本期新鲜宝阁预算")
+        reason = getattr(detail, "budget_block_reason", "") or "活动实例不匹配或尚未采集"
+        raise RuntimeError(f"虚天有限档规划缺少本期新鲜宝阁预算：{reason}")
     items = [item.model_dump() if hasattr(item, "model_dump") else dict(item) for item in detail.shop_items]
     milestones = exchange_challenge_milestones(items)
     wallet = read_wallet_currency_snapshot(12, allow_discovery=True, missing_as_zero=True)
@@ -462,6 +463,27 @@ def execute_xutian_active_checkpoint(
             phase="native_recovery",
             next_phase="budget",
             native_result=native_result,
+        )
+
+    # The active checkpoint is due at 10:00, before the independent 10:05
+    # collection checkpoint. A schedule seed has no goods, so planning must
+    # load its own missing prerequisite rather than fail before collection
+    # ever gets dispatched. Reuse the exact-occurrence collector; never turn
+    # the read-only planner into an implicit game navigation operation.
+    from backend.core.fanxiu.activity.exchange_event import list_exchange_activity_snapshot
+    from backend.db import engine
+    with Session(engine) as session:
+        detail = list_exchange_activity_snapshot(
+            session, activity_type="xutian-palace", activity_id=str(activity.id),
+        ).selected_activity
+    if detail is None or detail.instance_key != occurrence.instance_key:
+        raise RuntimeError("虚天 active 宝阁预算活动实例不一致")
+    if not detail.shop_items or not detail.shop_fact_fresh:
+        from .xutian_open_collection import execute_xutian_open_collection_checkpoint
+        captured_at = job_now().astimezone()
+        yield from execute_xutian_open_collection_checkpoint(
+            runner, ctx, stop_event, occurrence=occurrence,
+            captured_at=captured_at, required_fact_watermark=captured_at,
         )
 
     from .gameplay_rank_reward_cadence import claim_initial_gameplay_rewards_once

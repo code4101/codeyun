@@ -453,27 +453,6 @@ def test_router_never_opens_paid_session_even_with_historical_config(store, monk
     assert store.get_meta('message_router_thread:' + HOOK['key']) == '019a-old-codex-router'
 
 
-def test_claude_group_capability_limit_precedes_any_send(store, monkeypatch):
-    from backend.core.messaging import wechat_capabilities as cap
-    from backend.core.messaging import wechat_resource_acquisition as acquisition
-    from backend.core.messaging.wechat_delivery import ReplyPlan, deliver_reply
-    text, limited = cap.drop_unsupported_attachments(HOOK, '结果如下\nCODECLAW_IMAGE: C:/x.png\n完毕')
-    assert limited and 'CODECLAW' not in text and cap.GUI_LIMIT_NOTE in text and 'x.png' not in text
-    assert cap.drop_unsupported_attachments({**HOOK, 'processor': 'codex'}, 'CODECLAW_FILE: C:/x')[1] is False
-    sent = []
-    store.ingest(ATTENDANCE_ACCOUNT, {'cursor': {'n': 1}, 'events': [event(1, '问')]})
-    plan = ReplyPlan([{'text': '正文', 'question_seqs': []}], [('text', '正文'), ('file', 'C:/x')], set(), [])
-    with pytest.raises(ValueError, match='GUI attachments'):
-        deliver_reply(store, HOOK, 1, '正文', plan, sender=lambda *a, **k: sent.append(a) or {})
-    assert sent == [] and store.uncertain_replies(HOOK['key']) == []
-    with pytest.raises(PermissionError):
-        acquisition.acquire_message_resources(ATTENDANCE_ACCOUNT, HOOK['chat_id'], 1, allow_gui=True,
-                                              allow_codex_executor=False)
-    monkeypatch.setenv(cap.PROVIDER_ENV, 'claude')
-    with pytest.raises(PermissionError):  # strict by default inside the Claude child
-        acquisition.acquire_message_resources(ATTENDANCE_ACCOUNT, HOOK['chat_id'], 1, allow_gui=True)
-
-
 def test_request_switch_is_persisted_idempotent_and_resumes_reload(store, tmp_path, monkeypatch):
     import backend.core.messaging.wechat_agent as agent
     monkeypatch.setattr(agent, 'agent_root', lambda: tmp_path)

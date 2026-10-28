@@ -105,13 +105,15 @@ def test_background_task_runner_public_frontend_deploy_keeps_interval_schedule()
     assert policy is not None
     assert policy["trigger"] == {
         "type": "interval",
-        "minutes": 30,
+        "minutes": 5,
         "anchor": "last_finish",
     }
     assert policy["outcome"]["on_failure"] == {
         "type": "retry_after",
-        "minutes": 10,
+        "minutes": 5,
     }
+    assert policy["outcome"]["on_timeout"] == policy["outcome"]["on_failure"]
+    assert spec.retry_label == "失败后 5 分钟重试"
 
 
 def test_background_task_runner_fanxiu_wechat_reminders_are_registered_optional_jobs():

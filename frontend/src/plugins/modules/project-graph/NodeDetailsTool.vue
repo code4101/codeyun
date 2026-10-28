@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ElMessageBox } from 'element-plus'
 import PlateEditor from '@/components/PlateEditor.vue'
 import { writePlateContent, readPlateContent } from '@/components/rich-text/plateDocument'
 import type { GraphNodeDetails } from './storage'
@@ -12,8 +11,8 @@ const props = defineProps<{ node: GraphNodeDetails | null; readOnly?: boolean }>
 const emit = defineEmits<{ change: [id: string, value: unknown[]]; document: [id: string, action: NodeDocumentAction, documentId?: string] }>()
 /** A node body is an independent document (normal path), a legacy inline body
  * (editable until promoted), an unresolved imported reference, or nothing yet.
- * A blank node never starts a new inline body: its first edit creates a
- * document. The graph role governs references only; a linked document's own
+ * A blank node reads as an empty pane and never starts a new inline body:
+ * switching it to edit mode creates its independent document. The graph role governs references only; a linked document's own
  * ACL governs reading/editing/sharing it. */
 const body = computed(() => nodeBodyState(props.node?.value, hasPlateContent(props.node?.value ?? [])))
 const documentId = computed(() => body.value.kind === 'linked' ? body.value.documentId : null)
@@ -75,13 +74,6 @@ async function organize() {
 /** The normal first edit of a blank node: create its document, then edit it. */
 function createDocument() { if (props.node) { editAfterCreate = props.node.id; request('create') } }
 function request(action: NodeDocumentAction, id?: string) { if (props.node) emit('document', props.node.id, action, id) }
-async function linkExisting() {
-  try {
-    const { value } = await ElMessageBox.prompt('输入文档 ID 或文档链接（/doc/…）。只能关联你有读取权限的文档；关联不会改变文档权限。', '关联已有文档', { confirmButtonText: '关联', cancelButtonText: '取消', inputPattern: /\d/, inputErrorMessage: '请输入文档 ID' })
-    const id = /\/doc\/(\d+)/.exec(value)?.[1] ?? value.trim()
-    request('link', id)
-  } catch { /* Cancelled. */ }
-}
 // A late queued inline edit must never overwrite a node that is no longer inline.
 function inlineChange(id: string, value: string) {
   if (!id || props.readOnly || props.node?.readOnly || (id === props.node?.id && body.value.kind !== 'inline')) return
@@ -113,21 +105,10 @@ defineExpose({ flush, organize, canOrganize, organizing, toggleMode, canEdit, ed
   <div class="node-details">
     <p v-if="switchError" role="alert">{{ switchError }}</p>
     <p v-if="node?.lockedBy && body.kind !== 'linked'">{{ node.lockedBy }} 正在编辑此对象</p>
-    <LinkedDocumentPanel ref="linked" :document-id="node ? documentId : null" :reading="!editing" :can-change-reference="canEditGraph" @detach="request('detach')" @loaded="documentLoaded" />
-    <div v-if="node && body.kind === 'none'" class="document-start">
-      <p v-if="!canEditGraph">暂无正文</p>
-      <div v-else class="document-actions">
-        <button type="button" class="primary" @click="createDocument">新建正文</button>
-        <button type="button" @click="linkExisting">关联已有文档</button>
-      </div>
-    </div>
-    <div v-else-if="node && body.kind === 'unresolved'" class="document-start" role="status">
+    <LinkedDocumentPanel ref="linked" :document-id="node ? documentId : null" :reading="!editing" @loaded="documentLoaded" />
+    <!-- The original reference is kept so a missing import is never silently dropped. -->
+    <div v-if="node && body.kind === 'unresolved'" class="document-start" role="status">
       <p>导入的正文文档未能恢复{{ body.originId ? `（原文档 #${body.originId}）` : '' }}，未与本地任何文档绑定。</p>
-      <div v-if="canEditGraph" class="document-actions">
-        <button type="button" class="primary" @click="request('create')">新建正文文档</button>
-        <button type="button" @click="linkExisting">关联已有文档</button>
-        <button type="button" @click="request('detach')">移除引用</button>
-      </div>
     </div>
     <div v-else-if="node && body.kind === 'inline' && canEditGraph" class="document-actions legacy">
       <span>旧版内嵌正文</span>
@@ -143,8 +124,6 @@ defineExpose({ flush, organize, canOrganize, organizing, toggleMode, canEdit, ed
 .document-start{padding:8px 10px;color:var(--reader-muted)}
 .document-start p{margin:0 0 6px}
 .document-actions{display:flex;align-items:center;gap:10px;padding:2px 6px;font-size:12px}
-.document-start .document-actions{padding:0}
 .document-actions.legacy span{color:var(--reader-muted)}
 .document-actions button{font-size:12px;color:var(--reader-accent,#3269d9);background:transparent;border:0;padding:0;cursor:pointer}
-.document-actions button.primary{font-weight:600}
 </style>

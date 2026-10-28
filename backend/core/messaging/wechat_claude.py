@@ -47,10 +47,9 @@ ROUTER_DENIED_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebFetc
 CLAUDE_PREAMBLE = """你是 Claude Code，被工程直接指定为本群的独立主 agent；调查、修改、测试和核验都由你亲自用自己的工具完成。
 不要为了接管本群再启动 Claude Code 或 Codex 作为子 agent；只有任务本身有独立并行分工价值时，才按 agent-collaboration 公共入口委派。
 项目规则以 C:/home/chenkunze/slns/codeyun/AGENTS.md 和 C:/home/chenkunze/slns/skills/agent-collaboration/SKILL.md 为准，默认依据代码、测试和公共接口调查。
-本会话的 provider 是 Claude；下文若提到 Codex 会话、线程或 Computer Use，仅属其他 provider 的背景，对你不适用。
-本群不依赖 Codex：工程不会为本群发送或下载 GUI 附件。不要输出 CODECLAW_IMAGE / CODECLAW_FILE 行（工程会移除并附注限制）；
-不要调用 acquire_message_resources(allow_gui=True)（会被拒绝），不要自行操作微信桌面。已缓存的附件可读取，普通文本回复不受影响；
-需要发送或下载附件时，在回复里如实说明本群暂不支持，请所有者处理。
+本会话的 provider 是 Claude；下文若提到 Codex 会话或线程，仅属其他 provider 的背景，对你不适用。
+附件能力与其他群相同：发送用 CODECLAW_IMAGE / CODECLAW_FILE 行，未缓存的图片/文件/转发原件用
+acquire_message_resources(allow_gui=True) 下载；两者都由工程的 GUI 执行器串行完成，你不要自行操作微信桌面。
 """
 
 OUTPUT_CONTRACT = """
@@ -302,9 +301,7 @@ class ClaudeWechatClient:
         if plan['main'] != AGENT_RESOURCE:
             raise ValueError('Claude WeChat provider requires the cc resource')
         bootstrap(config)  # public environment loader; credentials stay in the environment
-        from backend.core.messaging.wechat_capabilities import PROVIDER_ENV
-        command, env = cli_command(config['resources'][AGENT_RESOURCE]['driver'], args,
-                                   {**os.environ, PROVIDER_ENV: PROVIDER})
+        command, env = cli_command(config['resources'][AGENT_RESOURCE]['driver'], args, dict(os.environ))
         return popen_service(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              text=True, encoding='utf-8', errors='replace', bufsize=1,
                              cwd=str(self.cwd or ROOT_DIR), env=env, close_fds=True)

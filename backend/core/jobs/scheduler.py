@@ -85,7 +85,7 @@ NOTE_SHEET_PAGE_SNAPSHOT_BACKFILL_TASK_KEY = "note_sheet_page_snapshot_backfill"
 RIME_CONTEXT_REFRESH_TASK_KEY = "rime_context_refresh"
 RIME_CONTEXT_LINT_TASK_KEY = "rime_context_lint"
 RUANYF_WEEKLY_START_TIME = "06:00"
-PUBLIC_FRONTEND_DEPLOY_INTERVAL_MINUTES = 30
+PUBLIC_FRONTEND_DEPLOY_INTERVAL_MINUTES = 5
 BACKGROUND_TASK_SCHEDULE_STATE_VERSION = 20
 BACKGROUND_QUEUE_POLL_SECONDS = 1.0
 BACKGROUND_TASK_AI_ESCALATION_POLL_SECONDS = 30
@@ -302,7 +302,7 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
                 "minutes": PUBLIC_FRONTEND_DEPLOY_INTERVAL_MINUTES,
                 "anchor": "last_finish",
             },
-            retry_minutes=10,
+            retry_minutes=5,
         )
     if task_key == XIAOE_INCREMENTAL_UPDATE_TASK_KEY:
         return _job_schedule_policy(
@@ -724,9 +724,9 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         key=PUBLIC_FRONTEND_DEPLOY_TASK_KEY,
         title="公网前端发布",
         category="部署",
-        description="每半小时检查前端源文件指纹，有变化才构建 dist；只有构建、上传和 yun 软链接切换全部成功后，公网才更新到新版本。",
+        description=f"每 {PUBLIC_FRONTEND_DEPLOY_INTERVAL_MINUTES} 分钟检查前端源文件指纹，有变化才构建 dist；只有构建、上传和 yun 软链接切换全部成功后，公网才更新到新版本。",
         schedule_label=f"每 {PUBLIC_FRONTEND_DEPLOY_INTERVAL_MINUTES} 分钟检查",
-        retry_label="失败后 10 分钟重试",
+        retry_label="失败后 5 分钟重试",
         action=_enqueue_public_frontend_deploy,
         manual_warning="会执行前端生产构建，并在成功后把 dist 上传到 yun 的静态站点目录；失败不会影响当前公网版本。",
     ),

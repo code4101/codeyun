@@ -11,6 +11,8 @@ const TURN = 'codeyun-conversation-turn', QUESTION = 'codeyun-conversation-quest
 const ANSWER = 'codeyun-conversation-answer', DRAFT = 'codeyun-conversation-draft';
 type ConversationElement = TElement & { conversationId: string; title: string; collapsed?: boolean };
 const ActiveRound = createContext('');
+type RoundContentTab = 'question' | 'answer';
+const ActiveRoundContent = createContext<RoundContentTab>('question');
 
 /** Host bridge state (plateEntry.tsx). Statuses and capability are
  * presentation only: they never enter the document value or its history. */
@@ -158,25 +160,53 @@ function ConversationBlock(props: PlateElementProps<ConversationElement>) {
   </PlateElement>;
 }
 function TurnBlock(props: PlateElementProps) {
+  const editor = useEditorRef();
   const selected = useContext(ActiveRound);
+  const [contentTab, setContentTab] = useState<RoundContentTab>('question');
+  const id = String(props.element.roundId);
+  const answered = props.element.children.some(child => child.type === ANSWER);
+  function choose(tab: RoundContentTab) {
+    editor.tf.deselectDOM();
+    setContentTab(tab);
+  }
   return <PlateElement {...props} className="codeyun-conversation-turn"
     attributes={{ ...props.attributes, id: 'panel-' + props.element.roundId, role: 'tabpanel', 'aria-labelledby': 'tab-' + props.element.roundId }}
-    style={{ display: selected === props.element.roundId ? undefined : 'none' }}>{props.children}</PlateElement>;
+    style={{ display: selected === props.element.roundId ? undefined : 'none' }}>
+    <nav className="codeyun-conversation-content-tabs" role="tablist" aria-label="本轮内容" contentEditable={false}>
+      {(['question', 'answer'] as const).map(tab => <button key={tab} type="button" role="tab"
+        id={`content-tab-${id}-${tab}`} aria-selected={contentTab === tab} tabIndex={contentTab === tab ? 0 : -1}
+        aria-controls={`content-panel-${id}`} onMouseDown={event => event.preventDefault()} onClick={() => choose(tab)}
+        onKeyDown={event => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+          event.preventDefault();
+          const next = event.key === 'Home' ? 'question' : event.key === 'End' ? 'answer' : tab === 'question' ? 'answer' : 'question';
+          choose(next);
+          document.getElementById(`content-tab-${id}-${next}`)?.focus();
+        }}>{tab === 'question' ? '提问' : 'AI 回复'}</button>)}
+    </nav>
+    <div className="codeyun-conversation-content-panel" role="tabpanel" id={`content-panel-${id}`} aria-labelledby={`content-tab-${id}-${contentTab}`}>
+      <ActiveRoundContent.Provider value={contentTab}>{props.children}</ActiveRoundContent.Provider>
+      {contentTab === 'answer' && !answered && <div className="codeyun-conversation-empty" contentEditable={false}>暂无 AI 回复</div>}
+    </div>
+  </PlateElement>;
 }
 /** A submitted question is history: the round, its task and its answers refer
  * to exactly these blocks. Follow-ups go through the draft below. */
 function QuestionBlock(props: PlateElementProps) {
   const editor = useEditorRef();
+  const contentTab = useContext(ActiveRoundContent);
   const locked = isSubmitted(editor, props.element);
   const singleCollapse = props.element.children.length === 1 && props.element.children[0].type === 'codeyun-collapse';
   return <PlateElement {...props} className={'codeyun-conversation-question' + (singleCollapse ? ' source-collapse' : '')}
+    style={{ display: contentTab === 'question' ? undefined : 'none' }}
     attributes={{ ...props.attributes, contentEditable: locked ? false : undefined }}>
     <div className="codeyun-conversation-label" contentEditable={false}>{locked ? '我的提问 · 已提交' : '我的提问'}</div>{props.children}
   </PlateElement>;
 }
 function AnswerBlock(props: PlateElementProps) {
+  const contentTab = useContext(ActiveRoundContent);
   const names: Record<string, string> = { cc: 'Claude Code', claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
-  return <PlateElement {...props} className="codeyun-conversation-answer" attributes={{ ...props.attributes, contentEditable: false }}>
+  return <PlateElement {...props} className="codeyun-conversation-answer" style={{ display: contentTab === 'answer' ? undefined : 'none' }} attributes={{ ...props.attributes, contentEditable: false }}>
     <div className="codeyun-conversation-label" contentEditable={false}>{names[String(props.element.application)] || 'AI'} · 回复</div>{props.children}
   </PlateElement>;
 }

@@ -1244,12 +1244,7 @@ class WechatAgentService:
                 progress["candidate"] = None
                 self.store.set_meta("context_delivery:" + key, progress)
                 return True
-            from backend.core.messaging.wechat_capabilities import drop_unsupported_attachments
-            text, limited = drop_unsupported_attachments(hook, candidate["text"].strip())
-            if limited:
-                candidate["text"] = text
-                progress["candidate"] = candidate
-                self.store.set_meta("context_delivery:" + key, progress)
+            text = candidate["text"].strip()
             pending_sources = [m for m in self.store.pending_messages(key, state['consumed_seq'],
                                limit=max(1000, through-state['consumed_seq'])) if m['seq']<=through
                                and (not private or m['sender_id']==OWNER_ACCOUNT)]

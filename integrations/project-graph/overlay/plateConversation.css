@@ -1,20 +1,26 @@
-.codeyun-conversation{margin:.5em 0;border:1px solid var(--border);border-radius:6px;min-width:0;background:var(--background)}
-.codeyun-conversation-heading{display:flex;align-items:center;gap:8px;padding:6px;background:var(--muted)}
+.codeyun-conversation{margin:.5em 0;border:1px solid var(--border);border-radius:6px;min-width:0;background:var(--background);font-size:13px;line-height:1.5}
+.codeyun-conversation-heading{display:flex;align-items:center;gap:6px;padding:4px 6px;background:var(--muted)}
 .codeyun-conversation-heading button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;cursor:pointer!important;border-radius:4px}
 .codeyun-conversation-heading button:hover{background:var(--background)}
 .codeyun-conversation-title{flex:1;min-width:0;font-weight:500;overflow-wrap:anywhere}
 .codeyun-conversation-count,.codeyun-conversation-label{font-size:12px;opacity:.7}
 .codeyun-conversation-body{display:grid;grid-template-columns:minmax(105px,155px) minmax(0,1fr)}
-.codeyun-conversation-rounds{grid-column:1;grid-row:1;display:flex;flex-direction:column;gap:4px;padding:7px;border-right:1px solid var(--border);max-height:350px;overflow:auto}
-.codeyun-conversation-rounds button{text-align:left;padding:7px 9px;border-radius:4px;cursor:pointer!important;white-space:normal;overflow-wrap:anywhere;flex:none}
+.codeyun-conversation-rounds{grid-column:1;grid-row:1;display:flex;flex-direction:column;gap:3px;padding:5px;border-right:1px solid var(--border);max-height:350px;overflow:auto}
+.codeyun-conversation-rounds button{text-align:left;padding:5px 7px;border-radius:4px;cursor:pointer!important;white-space:normal;overflow-wrap:anywhere;flex:none}
 .codeyun-conversation-rounds button[aria-selected=true]{background:var(--accent);color:var(--accent-foreground)}
 .codeyun-conversation-rounds small{display:block;font-size:12px;opacity:.7;margin-top:2px}
 .codeyun-conversation-blocks{display:contents}
-.codeyun-conversation-turn{grid-column:2;grid-row:1;padding:12px 16px;min-width:0}
-.codeyun-conversation-question{margin-bottom:14px}
+.codeyun-conversation-turn{grid-column:2;grid-row:1;padding:8px 10px;min-width:0}
+.codeyun-conversation-content-tabs{display:flex;gap:14px;border-bottom:1px solid var(--border);margin-bottom:6px;user-select:none}
+.codeyun-conversation-content-tabs button{padding:0 2px 5px;border-bottom:2px solid transparent;cursor:pointer!important;opacity:.65}
+.codeyun-conversation-content-panel{max-height:min(480px,60vh);overflow:auto;overscroll-behavior-y:contain;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--foreground) 45%,transparent) var(--muted);overflow-wrap:anywhere}
+.codeyun-conversation :is(p,.slate-p){padding-top:2px;padding-bottom:2px}
+.codeyun-conversation-content-tabs button[aria-selected=true]{border-bottom-color:currentColor;opacity:1;font-weight:500}
+.codeyun-conversation-content-tabs button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.codeyun-conversation-empty{padding:8px 0;font-size:13px;opacity:.65}
 .codeyun-conversation-label{margin-bottom:5px;user-select:none}
-.codeyun-conversation-answer+.codeyun-conversation-answer{margin-top:16px;padding-top:10px;border-top:1px solid var(--border)}
-.codeyun-conversation-draft{grid-column:1/-1;grid-row:2;padding:10px 14px;border-top:1px solid var(--border);min-width:0}
+.codeyun-conversation-answer+.codeyun-conversation-answer{margin-top:10px;padding-top:6px;border-top:1px solid var(--border)}
+.codeyun-conversation-draft{grid-column:1/-1;grid-row:2;padding:8px 10px;border-top:1px solid var(--border);min-width:0}
 .codeyun-conversation-draft-content{min-height:44px}
 .codeyun-conversation-question.source-collapse>.codeyun-collapse{border:0;margin:0}
 .codeyun-conversation-question.source-collapse>.codeyun-collapse>.codeyun-collapse-heading{display:none}

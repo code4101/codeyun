@@ -7,12 +7,12 @@ import type { NoteNode } from '@/api/notes'
 
 /** Graph adapter around the shared independent-document editor. It adds only
  * graph affordances (open standalone, share via the document's own dialog,
- * detach the reference); editing, drafts, saving and conflicts belong to
+ * refresh); editing, drafts, saving and conflicts belong to
  * NoteDocumentEditor/SharedNoteEditor, and access to the document's own ACL.
  * The editor stays mounted while `documentId` changes so the previous
  * document is flushed before the next one loads. */
-const props = defineProps<{ documentId: string | null; reading: boolean; canChangeReference?: boolean }>()
-const emit = defineEmits<{ detach: []; loaded: [note: NoteNode | null] }>()
+const props = defineProps<{ documentId: string | null; reading: boolean }>()
+const emit = defineEmits<{ loaded: [note: NoteNode | null] }>()
 const router = useRouter()
 const editor = ref<InstanceType<typeof NoteDocumentEditor>>()
 const shareOpen = ref(false)
@@ -32,7 +32,6 @@ defineExpose({
       <a v-if="href" :href="href" target="_blank" rel="noopener">打开</a>
       <button v-if="editor?.canManage" type="button" @click="shareOpen = true">分享</button>
       <button type="button" @click="editor?.reload()">刷新</button>
-      <button v-if="canChangeReference" type="button" title="仅移除节点对文档的引用；文档本身保留" @click="emit('detach')">解除关联</button>
     </div>
     <NoteDocumentEditor ref="editor" :document-ref="documentId" :reading="reading" compact @loaded="emit('loaded', $event)" />
     <NoteDocAccessDialog v-if="shareOpen && documentId" v-model="shareOpen" :note-ref="documentId" :title="note?.title" @update:access="editor?.reload()" />

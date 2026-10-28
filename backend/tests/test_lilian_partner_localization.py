@@ -38,13 +38,14 @@ def test_missing_or_foreign_localization_cannot_fall_back_to_old_name(change):
 
 @pytest.mark.parametrize("change,accepted", [
     ({}, True), ({"schema_version": None}, False),
+    ({"schema_version": 2}, False),
     ({"pid": 42}, False), ({"process_start_ticks": 8}, False),
     ({"snapshot": {"complete": True, "evidence": {"lang_path": "old.lua"}}}, False),
     ({"snapshot": {"complete": False}}, False),
 ])
 def test_snapshot_cache_requires_current_contract_and_process(tmp_path, monkeypatch, change, accepted):
     path = tmp_path / "partners.json"
-    payload = {"schema_version": 2, "pid": 41, "process_start_ticks": 7,
+    payload = {"schema_version": 3, "pid": 41, "process_start_ticks": 7,
                "updated_at": 1, "snapshot": {"complete": True,
                "evidence": {"localization_source": "LuaLocalization.LangTable"}}, **change}
     path.write_text(json.dumps(payload), encoding="utf-8")

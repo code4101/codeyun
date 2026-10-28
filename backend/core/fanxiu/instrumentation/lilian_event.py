@@ -25,11 +25,12 @@ from backend.core.fanxiu.instrumentation.runtime_memory import (
     manager_index_fields,
     resolve_lua_global_manager_root,
 )
+from backend.core.fanxiu.instrumentation.resource_auto_use import read_runtime_config_rows
 from backend.core.temp_paths import codeyun_temp_root
 
 
 LILIAN_SUCCESS_ITEM_ID = 17003
-_PARTNER_SNAPSHOT_SCHEMA_VERSION = 2
+_PARTNER_SNAPSHOT_SCHEMA_VERSION = 3
 _PARTNER_LOCALIZATION_SOURCE = "LuaLocalization.LangTable"
 
 
@@ -134,13 +135,6 @@ _LILIAN_CONFIG_FIELD_INDEXES = {
 _PARTNER_EXPLORE_METHODS = frozenset(
     {"LuaPartnerExploreMgr", "OpenExploreDispatchView"}
 )
-_PARTNER_CONFIG_FIELD_INDEXES = {
-    "id": 1,
-    "name": 2,
-    "npcId": 3,
-    "xianLvCareer": 27,
-}
-_NPC_CONFIG_FIELD_INDEXES = {"id": 1, "name": 2, "sex": 4}
 _CAPTAIN_CAREER_TO_PARTNER_CAREER = {
     1: 4,  # 剑修
     2: 3,  # 法修
@@ -395,36 +389,6 @@ def read_lilian_event_catalog_snapshot() -> dict[str, Any]:
         }
 
 
-def _runtime_config_array(
-    reader: LuaJitReader,
-    table: dict[Any, Any],
-    row_id: int,
-    *,
-    table_name: str,
-) -> list[Any]:
-    value = table.get(int(row_id))
-    if not isinstance(value, LuaRef) or value.kind != "table":
-        raise FanxiuRuntimeMemoryError(
-            f"{table_name} 缺少 Runtime 行：{row_id}"
-        )
-    return list(reader.table(value.address).get("array", ()))
-
-
-def _array_field(
-    array: list[Any],
-    indexes: dict[str, int],
-    field: str,
-    *,
-    table_name: str,
-) -> Any:
-    index = indexes[field]
-    if index >= len(array):
-        raise FanxiuRuntimeMemoryError(
-            f"{table_name}.{field} Runtime 数组越界：{len(array)}"
-        )
-    return array[index]
-
-
 def resolve_lilian_partner_names(
     partners: list[dict[str, Any]], localization: dict[str, Any],
 ) -> list[dict[str, Any]]:
@@ -450,6 +414,8 @@ def read_lilian_partner_snapshot(*, force_refresh: bool = False) -> dict[str, An
     """Read owned partners, sex and career from the live client.
 
     Only the already-loaded LuaJIT heap and generated-config tables are read.
+    Packed fields use this client's live column map and declared defaults;
+    exported column positions are not stable across client hot updates.
     Names are resolved through this client's already-loaded localization table;
     no OCR, Lua execution, manager initialization or process injection is used.
     """
@@ -519,74 +485,36 @@ def read_lilian_partner_snapshot(*, force_refresh: bool = False) -> dict[str, An
             partner_id = as_int(active_fields.get("id"))
             if partner_id is None:
                 raise FanxiuRuntimeMemoryError("仙侣 Runtime 条目缺少 id")
-            partner_array = _runtime_config_array(
-                reader,
-                partner_configs,
-                partner_id,
-                table_name="Partner.Partner",
-            )
-            runtime_id = as_int(
-                _array_field(
-                    partner_array,
-                    _PARTNER_CONFIG_FIELD_INDEXES,
-                    "id",
-                    table_name="Partner.Partner",
-                )
-            )
-            if runtime_id != partner_id:
+            # Packed columns move with client hot updates. Read the live column
+            # map and declared defaults through the shared config decoder.
+            partner_ref = partner_configs.get(partner_id)
+            if not isinstance(partner_ref, LuaRef) or partner_ref.kind != "table":
+                raise FanxiuRuntimeMemoryError(f"Partner.Partner 缺少 Runtime 行：{partner_id}")
+            partner = read_runtime_config_rows(
+                reader, [partner_ref], environment_address=_db_environment,
+                state_address=state_address, group_name="Partner", table_name="Partner",
+                fields=("id", "name", "npcId", "xianLvCareer"),
+            )[0]
+            runtime_id = as_int(partner["id"])
+            name_key = as_int(partner["name"])
+            npc_id = as_int(partner["npcId"])
+            career = as_int(partner["xianLvCareer"])
+            if runtime_id != partner_id or name_key is None or npc_id is None or career is None:
                 raise FanxiuRuntimeMemoryError(
-                    f"Partner.Partner Runtime 行错位：{partner_id} != {runtime_id}"
+                    f"仙侣 {partner_id} 的 Runtime 配置身份/名称/NPC/流派不完整：{partner}"
                 )
-            name_key = as_int(
-                _array_field(
-                    partner_array,
-                    _PARTNER_CONFIG_FIELD_INDEXES,
-                    "name",
-                    table_name="Partner.Partner",
-                )
-            )
-            npc_id = as_int(
-                _array_field(
-                    partner_array,
-                    _PARTNER_CONFIG_FIELD_INDEXES,
-                    "npcId",
-                    table_name="Partner.Partner",
-                )
-            )
-            career = as_int(
-                _array_field(
-                    partner_array,
-                    _PARTNER_CONFIG_FIELD_INDEXES,
-                    "xianLvCareer",
-                    table_name="Partner.Partner",
-                )
-            )
-            if name_key is None or npc_id is None or career is None:
+            npc_ref = npc_configs.get(npc_id)
+            if not isinstance(npc_ref, LuaRef) or npc_ref.kind != "table":
+                raise FanxiuRuntimeMemoryError(f"Npc.Npc 缺少 Runtime 行：{npc_id}")
+            npc = read_runtime_config_rows(
+                reader, [npc_ref], environment_address=_db_environment,
+                state_address=state_address, group_name="Npc", table_name="Npc",
+                fields=("id", "sex"),
+            )[0]
+            sex = as_int(npc["sex"])
+            if as_int(npc["id"]) != npc_id or sex not in _SEX_LABELS:
                 raise FanxiuRuntimeMemoryError(
-                    f"仙侣 {partner_id} 的名称/NPC/流派字段不完整"
-                )
-            npc_array = _runtime_config_array(
-                reader, npc_configs, npc_id, table_name="Npc.Npc"
-            )
-            npc_runtime_id = as_int(
-                _array_field(
-                    npc_array,
-                    _NPC_CONFIG_FIELD_INDEXES,
-                    "id",
-                    table_name="Npc.Npc",
-                )
-            )
-            sex = as_int(
-                _array_field(
-                    npc_array,
-                    _NPC_CONFIG_FIELD_INDEXES,
-                    "sex",
-                    table_name="Npc.Npc",
-                )
-            )
-            if npc_runtime_id != npc_id or sex not in _SEX_LABELS:
-                raise FanxiuRuntimeMemoryError(
-                    f"仙侣 {partner_id} 的 Runtime 身份/名称/性别无法完整解析"
+                    f"仙侣 {partner_id} 的 Runtime 身份/性别无法完整解析：{npc}"
                 )
             partners.append(
                 {

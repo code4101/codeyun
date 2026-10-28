@@ -14,11 +14,10 @@ const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 // The linked panel mock reports capabilities asynchronously, like a real document load.
 const mocks = {
   plate: `export default {setup(_p,{expose}){expose({flush:async()=>{}});return()=>null}}`,
-  linked: `import {ref,watch} from 'vue'; export const control={role:'editor'}; export default {props:['documentId','reading'],emits:['loaded','detach'],setup(p,{expose,emit}){
+  linked: `import {ref,watch} from 'vue'; export const control={role:'editor'}; export default {props:['documentId','reading'],emits:['loaded'],setup(p,{expose,emit}){
     const canEdit=ref(false), note=ref(null)
     watch(()=>p.documentId,id=>{canEdit.value=false;note.value=null;if(!id)return;setTimeout(()=>{note.value={id,created_at:1,updated_at:2};canEdit.value=control.role==='editor';emit('loaded',note.value)},20)},{immediate:true})
     expose({flush:async()=>true,canEdit,note});return()=>null}}`,
-  element: `export const ElMessageBox={prompt:async()=>({value:''})}`,
 }
 const compiled = await build({
   stdin: { contents: `export {default as Tool} from './src/plugins/modules/project-graph/NodeDetailsTool.vue'; export {control} from 'linked-mock';`, resolveDir: frontend },
@@ -27,7 +26,6 @@ const compiled = await build({
     builder.onResolve({ filter: /^vue$/ }, () => ({ path: pathToFileURL(path.join(frontend, 'node_modules/vue/index.mjs')).href, external: true }))
     builder.onResolve({ filter: /PlateEditor\.vue$/ }, () => ({ namespace: 'mock', path: 'plate' }))
     builder.onResolve({ filter: /(LinkedDocumentPanel\.vue|^linked-mock)$/ }, () => ({ namespace: 'mock', path: 'linked' }))
-    builder.onResolve({ filter: /^element-plus$/ }, () => ({ namespace: 'mock', path: 'element' }))
     builder.onResolve({ filter: /^@\// }, args => ({ path: path.join(frontend, 'src', args.path.slice(2)) + (path.extname(args.path) ? '' : '.ts') }))
     builder.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: mocks[args.path], resolveDir: frontend, loader: 'ts' }))
     builder.onLoad({ filter: /\.vue$/ }, async ({ path: filename }) => {
@@ -64,3 +62,59 @@ for (const [role, expected] of [['editor', true], ['viewer', false]]) {
     app.unmount()
   })
 }
+
+const pane = () => document.querySelector('#app')
+
+test('a blank node reads as an empty pane with no body actions and creates nothing', async () => {
+  control.role = 'editor'
+  const { app, node, tool, requests } = mountTool()
+  await nextTick(); await wait(30)
+  assert.equal(tool.value.editing, false)
+  assert.equal(pane().querySelectorAll('button').length, 0, 'no new/link/detach body buttons')
+  assert.equal(pane().querySelector('.document-start'), null)
+  assert.doesNotMatch(pane().textContent, /暂无正文|新建正文|关联已有文档|解除关联|选择一个对象/)
+  node.value = { id: 'n2', title: 'M', value: [] }; await nextTick(); await wait(30)
+  assert.deepEqual(requests, [], 'reading or reselecting a blank node never creates a document')
+  app.unmount()
+})
+
+test('switching nodes while creation is pending does not edit the other node', async () => {
+  control.role = 'editor'
+  const { app, node, tool, requests } = mountTool()
+  await nextTick()
+  await tool.value.toggleMode()
+  assert.deepEqual(requests, [['n1', 'create', undefined]])
+  node.value = { id: 'n2', title: 'M', value: reference('7') }; await nextTick()
+  await wait(60); await nextTick()
+  assert.equal(tool.value.documentId, '7')
+  assert.equal(tool.value.editing, false, 'the pending edit intent belongs to n1 only')
+  // n1's creation resolves later; reselecting it reads rather than resuming a stale intent.
+  node.value = { id: 'n1', title: 'N', value: reference('42') }; await nextTick()
+  await wait(60); await nextTick()
+  assert.equal(tool.value.editing, false)
+  assert.equal(requests.length, 1)
+  app.unmount()
+})
+
+test('an unresolved import keeps its explanation but offers no manual reference actions', async () => {
+  const { app, node, tool, requests } = mountTool()
+  node.value = { id: 'n1', title: 'N', value: [{ type: 'codeyun-document-ref', resource: 'note', unresolved: true, originId: '99', children: [{ text: '' }] }] }
+  await nextTick()
+  assert.match(pane().querySelector('[role=status]').textContent, /未能恢复（原文档 #99）/)
+  assert.equal(pane().querySelectorAll('button').length, 0)
+  assert.equal(tool.value.canEdit, false)
+  await tool.value.toggleMode()
+  assert.deepEqual(requests, [], 'the missing original reference is never replaced silently')
+  app.unmount()
+})
+
+test('a legacy inline body still offers promotion to an independent document', async () => {
+  const { app, node, requests } = mountTool()
+  node.value = { id: 'n1', title: 'N', value: [{ type: 'p', children: [{ text: 'old' }] }] }
+  await nextTick()
+  const buttons = [...pane().querySelectorAll('button')]
+  assert.deepEqual(buttons.map(b => b.textContent), ['转为独立文档'])
+  buttons[0].click()
+  assert.deepEqual(requests, [['n1', 'promote', undefined]])
+  app.unmount()
+})

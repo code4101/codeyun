@@ -533,3 +533,5 @@ router.include_router(agents_router)
 from backend.api.project_graph_documents import (router as documents_router,
     restore_portable_documents, reject_portable_save, strip_portable_member, guard_graph_save)
 router.include_router(documents_router)
+from backend.api.project_graph_agent_view import router as agent_view_router
+router.include_router(agent_view_router)
