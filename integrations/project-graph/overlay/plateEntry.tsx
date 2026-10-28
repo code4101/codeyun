@@ -7,6 +7,7 @@ import type { Value } from 'platejs';
 import { store } from '@/state';
 import PlateDocumentEditor from './PlateDocumentEditor';
 import { connectConversationHost, publishAgentCapability, publishConversationStatuses } from './plateConversationKit';
+import { setImageUploader } from './plateImageKit';
 import '@/css/index.css';
 
 const channel = 'codeyun.plate';
@@ -34,6 +35,14 @@ connectConversationHost({
       payload: { ...draft, contentKey: identity.contentKey, loadId: identity.loadId } }, location.origin);
   }),
 });
+/** Image uploads awaiting the host's correlated 'image-uploaded'. */
+const uploads = new Map<string, { resolve: (url: string) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+setImageUploader(dataUrl => new Promise<string>((resolve, reject) => {
+  const id = crypto.randomUUID();
+  const timer = setTimeout(() => { uploads.delete(id); reject(new Error('图片上传超时')); }, 120000);
+  uploads.set(id, { resolve, reject, timer });
+  parent.postMessage({ channel, version: 1, session, type: 'upload-image', id, payload: { dataUrl } }, location.origin);
+}));
 /** Synchronous same-origin snapshot contract for the host (PlateEditor.vue).
  * Unload handlers cannot wait for postMessage, so the host calls
  * `window.codeyunPlateSnapshot(session)` and gets the full current Plate tree
@@ -84,6 +93,14 @@ async function boot() {
       clearTimeout(pending.timer); submissions.delete(message.id);
       if (message.payload?.error) pending.reject(new Error(String(message.payload.error)));
       else pending.resolve({ notice: message.payload?.notice ? String(message.payload.notice) : undefined });
+      return;
+    }
+    if (message.type === 'image-uploaded') {
+      const pending = uploads.get(message.id);
+      if (!pending) return;
+      clearTimeout(pending.timer); uploads.delete(message.id);
+      if (message.payload?.url) pending.resolve(String(message.payload.url));
+      else pending.reject(new Error(String(message.payload?.error || '图片上传失败')));
       return;
     }
     if (message.type === 'organize') {

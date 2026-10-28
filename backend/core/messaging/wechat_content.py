@@ -1,8 +1,16 @@
-"""Nonblocking attachment preparation shared by initial input and live steering.
+"""Attachment preparation shared by initial input and live steering.
 
-The current business agent retains GUI ownership. A bounded worker prepares
-voice/article content; polling or steering never waits for network/downloads.
-Unready input retains its original resource identity and an explicit handoff.
+A bounded worker prepares voice/article content; polling or steering never
+waits for network/downloads, and unready input retains its original resource
+identity and an explicit handoff.
+
+Images, files and merged forwards are different: their originals only exist
+locally after WeChat's GUI fetched them, and reading them is a mandatory step
+before analysis. A single GUI worker downloads them (deterministic vision
+executor, no AI) and each message carries an ``attachments`` status:
+``loading`` / ``loaded`` (local file paths) / ``failed`` (reason). The agent
+loop waits while any is ``loading`` (:func:`attachments_loading`), so the AI
+never decides whether to load them.
 """
 from __future__ import annotations
 
@@ -16,6 +24,53 @@ import xml.etree.ElementTree as ET
 
 
 IMAGE_WAIT_INSTRUCTION = "[图片仅作待解释附件：必须等待图片之后的人工文字说明，再判断用途；不得仅凭图片启动整理、保存、查询或业务操作。]"
+ATTACHMENT_MAX_AGE_SECONDS = 6 * 3600  # older history is not fetched automatically
+ATTACHMENT_RETRY_SECONDS = 600
+ATTACHMENT_INSTRUCTIONS = {
+    'loaded': '工程已在交给你之前强制加载附件原件；直接读取 files 中的本地路径理解内容，再分析处理。',
+    'loading': '附件仍在由工程下载，尚不可读；不要猜测附件内容。',
+    'failed': '工程自动加载附件失败（见 error）；不要猜测附件内容，如实说明缺哪个附件，必要时请发送者补发文字。',
+}
+
+
+def attachment_kind(message: dict) -> str | None:
+    """``image`` / ``file`` / ``merged_forward`` for messages whose originals need a GUI fetch."""
+    if is_image_message(message):
+        return 'image'
+    if str(message.get('message_type')) != '49':
+        return None
+    body = str(message.get('text') or '')
+    sender = message.get('sender_id', '')
+    if sender and body.startswith(sender + ':\n'):
+        body = body[len(sender) + 2:]
+    try:
+        app = ET.fromstring(body).find('appmsg')
+    except ET.ParseError:
+        return None
+    kind = (app.findtext('type') or '').strip() if app is not None else ''
+    return {'6': 'file', '19': 'merged_forward'}.get(kind)
+
+
+def attachments_loading(messages: list[dict]) -> bool:
+    return any((m.get('attachments') or {}).get('status') == 'loading' for m in messages)
+
+
+def acquire_attachments(account: str, chat: str, local_id: int) -> dict:
+    """Download (if needed) and summarize one message's attachments; never raises."""
+    from backend.core.messaging.wechat_resource_acquisition import acquire_message_resources
+    try:
+        result = acquire_message_resources(account, chat, local_id, allow_gui=True, timeout=240)
+    except Exception as exc:
+        return {'status': 'failed', 'error': f'{type(exc).__name__}: {exc}'[:300]}
+    files = [{'data_index': item.get('data_index'), 'kind': item['export'].get('kind'),
+              'variant': item['export'].get('variant'), 'path': item['export'].get('stored_path')}
+             for item in (result.get('resources') or {}).get('items', [])
+             if (item.get('export') or {}).get('readable') and item['export'].get('variant') != 'thumbnail']
+    if result.get('pending'):
+        gui = result.get('gui') or {}
+        return {'status': 'failed', 'files': files, 'pending': result['pending'],
+                'error': str(gui.get('error') or gui.get('detail') or '附件未能下载')[:300]}
+    return {'status': 'loaded', 'files': files}
 
 
 def is_image_message(message: dict) -> bool:
@@ -33,8 +88,14 @@ def is_image_message(message: dict) -> bool:
 
 
 class MessageContentResolver:
-    def __init__(self, *, voice_reader=voice_context, article_reader=article_context):
+    def __init__(self, *, voice_reader=voice_context, article_reader=article_context,
+                 attachment_reader=acquire_attachments, clock=time.time):
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='wechat-content')
+        # GUI downloads share one desktop: one at a time, in arrival order.
+        self.gui_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='wechat-attachments')
+        self.attachment_reader = attachment_reader
+        self.attachment_jobs = {}
+        self.clock = clock
         self.jobs = {}
         self.lock = threading.RLock()
         self.voice_reader = voice_reader
@@ -53,9 +114,29 @@ class MessageContentResolver:
         with self.lock:
             return self._enrich(messages, account, chat, private=private)
 
+    def _attachments(self, message, account, chat) -> dict | None:
+        kind = attachment_kind(message)
+        if kind is None or not str(message.get('local_id') or '').isdigit():
+            return None
+        if self.clock() - float(message.get('timestamp') or 0) > ATTACHMENT_MAX_AGE_SECONDS:
+            return {'status': 'failed', 'kind': kind, 'error': '超过6小时的历史附件不自动加载',
+                    'instruction': ATTACHMENT_INSTRUCTIONS['failed']}
+        key = (account, chat, int(message['local_id']))
+        job = self.attachment_jobs.get(key)
+        if (job is not None and job[0].done() and job[0].result().get('status') == 'failed'
+                and time.monotonic() - job[1] > ATTACHMENT_RETRY_SECONDS):
+            job = None  # a failed fetch is retried later, never in a tight loop
+        if job is None:
+            job = self.attachment_jobs[key] = (self.gui_pool.submit(self.attachment_reader, *key), time.monotonic())
+        status = job[0].result() if job[0].done() else {'status': 'loading'}
+        return {**status, 'kind': kind, 'instruction': ATTACHMENT_INSTRUCTIONS[status['status']]}
+
     def _enrich(self, messages, account, chat, *, private):
         output = []
         for message in messages:
+            attachments = self._attachments(message, account, chat)
+            if attachments is not None:
+                message = {**message, 'attachments': attachments}
             media = message.get('message_type') in (34, '34') or (private and message_links(message))
             if not media:
                 output.append(message)
@@ -92,3 +173,4 @@ class MessageContentResolver:
 
     def close(self):
         self.pool.shutdown(wait=False, cancel_futures=True)
+        self.gui_pool.shutdown(wait=False, cancel_futures=True)

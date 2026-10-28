@@ -11,8 +11,18 @@ import { CollapseButton } from './plateCollapseKit';
 import { OrganizeButton } from './plateOrganization';
 import { ConversationButton } from './plateConversationKit';
 
-// Keep images in the Plate value as data URLs. PG persists that value in PRG;
-// the shared notes editor persists it through its own document API.
+// Images are never kept as data URLs in the Plate value (they bloated PRG and
+// document bodies): paste, drop and the toolbar all read the file, then the
+// host uploads it to the attachment store and the value keeps only its URL.
+type ImageUploader = (dataUrl: string) => Promise<string>;
+let uploader: ImageUploader | undefined;
+/** Set by the frame entry; the host answers with the stored attachment URL. */
+export function setImageUploader(value: ImageUploader) { uploader = value; }
+async function uploadImage(dataUrl: string | ArrayBuffer) {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) return String(dataUrl);
+  if (!uploader) throw new Error('图片上传不可用');
+  return uploader(dataUrl);
+}
 function BodyImage(props: PlateElementProps<TImageElement>) {
   const selected = useSelected();
   const readOnly = useEditorReadOnly();
@@ -48,7 +58,7 @@ function ImageButton() {
   </>;
 }
 
-export const BodyImageKit = [ImagePlugin.withComponent(BodyImage)];
+export const BodyImageKit = [ImagePlugin.configure({ options: { uploadImage } }).withComponent(BodyImage)];
 function BodyToolbar() {
   const readOnly = useEditorReadOnly();
   if (readOnly) return null;

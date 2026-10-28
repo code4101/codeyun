@@ -74,7 +74,7 @@ def test_parse_jsonld_graph_list_and_missing_fields():
     assert len(jobs) == 2
     full, sparse = jobs
     assert set(JOB_FIELDS) <= set(full)
-    assert full["company"] == "示例公司" and full["company_url"] == "https://ex.com"
+    assert full["company"] == "示例公司" and full["company_url"] == "https://ex.com/"
     assert full["location"] == "北京 朝阳区"
     assert full["salary_text"] == "20000-30000 CNY/MONTH"
     assert full["description"] == "负责报表\n维护模型"
@@ -122,3 +122,12 @@ def test_parse_liepin_search_dedupes_and_restricts_links():
     assert first["source"] == "liepin_search" and "甲公司" in first["evidence"]
     assert first["description"] is None and first["published_at"] is None
     assert jobs[1]["title"] == "相对链接" and jobs[1]["company"] is None
+
+
+def test_jsonld_dangerous_links_are_dropped():
+    html = _ld({"@type": "JobPosting", "title": "x", "url": "javascript:alert(1)",
+                "hiringOrganization": {"name": "c", "sameAs": "https://u:p@evil.example/"}})
+    job = parse_jsonld_jobs(html, "https://jobs.example.com/a")[0]
+    assert job["url"] == "https://jobs.example.com/a" and job["company_url"] is None
+    assert parsing.safe_http_url("data:text/html,x") is None
+    assert parsing.safe_http_url("/p?q=1", "https://a.example/x") == "https://a.example/p?q=1"

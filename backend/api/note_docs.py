@@ -20,6 +20,7 @@ from backend.core.access.auth import get_current_active_user, get_optional_curre
 from backend.core.notes.refs import load_notes_by_refs, note_public_id, note_ref_aliases
 from backend.core.notes.progress import is_note_system_custom_field_key
 from backend.core.optimistic_mutation import changed_fields_from_request, stale_field_conflicts
+from backend.core.resources.inline_images import externalize_plate_content
 from backend.db import get_session
 from backend.models import NoteEdge, NoteNode, ResourceAccessGrant, User
 from backend.schemas import NoteRead
@@ -507,6 +508,10 @@ def _save_resource_access_grants(
 # ---------------------------------------------------------------------------
 
 PLATE_SCHEMA = "codeyun.plate"
+# Server-side writers whose data: images move to attachments. Editor saves
+# ("user") already upload images; rewriting them would conflict with the
+# client's own copy, and task submissions must stay byte-identical to the draft.
+EXTERNALIZE_IMAGE_SOURCES = frozenset({"agent", "task_answer"})
 NOTE_DOC_SAVE_ATTEMPTS = 4
 
 
@@ -590,6 +595,9 @@ def build_note_doc(
     text = str(title or "").strip()[:255] or "未命名文档"
     if content is None:
         content = plate_envelope([{"type": "p", "children": [{"text": ""}]}]) if format_type == "plate" else ""
+    elif format_type == "plate":
+        # Images are stored once as attachments and referenced by URL, never inline base64.
+        content = externalize_plate_content(session, content)
     # Independent documents are classified as documents, not quick notes.
     note = build_note_node(NoteCreate(title=text, content=content, format_type=format_type, note_form="document"),
                            owner.id, session)
@@ -627,6 +635,8 @@ def apply_note_doc_update(
     (history, metadata feedback) is discarded, the note re-read, editor access
     re-verified and the field checks rerun against the latest row.
     """
+    if source_kind in EXTERNALIZE_IMAGE_SOURCES and note_in.content and note.format_type == "plate":
+        note_in = note_in.model_copy(update={"content": externalize_plate_content(session, note_in.content)})
     raw_request = note_in.model_dump(exclude_unset=True)
     requested_updates = changed_fields_from_request(raw_request)
     note_ref = public_note_doc_id(note)

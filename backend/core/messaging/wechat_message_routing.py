@@ -17,6 +17,7 @@ ROUTER_INSTRUCTIONS = """你是微信群的前置问题分流器，只做语义�
 可直接答复独立常识解释或机器人能力问题；需工具、实时检索（如附近美食推荐）、附件、业务操作、进度查询、
 已有任务的补充/纠正/取消、指代不清、引用未结束任务的问题，一律action=defer交回主线。
 未@消息先判断是否有明确交给机器人的新问题、交办、补充、纠正或取消。
+explicit_mention=true必须reply或defer。strong_context=true表示被@后的关注窗口，结合recent_context优先识别省略称呼的上下文追问与补充，无关聊天仍ignore。
 普通闲聊、感谢、客套、向群友告知已处理/已解决，以及仅评价机器人能力而没有新请求的陈述，action=ignore、text为空、question_seqs为空；不要回复“收到”。
 例如“没事，机器人已经处理好了，这几个问题都是可以自动化的”只是结案告知，应ignore。
 所有者身份、提到“机器人”、同话题和历史任务摘要都不能单独证明需要回复。
@@ -77,6 +78,9 @@ def process_message_routes(service, hook, client):
             # wake the expensive writer and reconsider expired context.
             service.store.ignore_unaddressed_message(key, message['seq'])
             return True
+        from backend.core.messaging.wechat_wake_policy import is_hard
+        if is_hard(message, hook):
+            service.store.update_hook(key, awake_until=time.time() + (hook.get('followup_seconds') or 300))
         candidate = classify(service,hook,client,message,[])
         if candidate['action'] == 'ignore':
             service.store.ignore_unaddressed_message(key, message['seq'])
@@ -119,6 +123,8 @@ def classify_local(service, hook, message, newer):
                 'group_context': {'domain': hook.get('domain'), 'description': hook.get('description', '')},
                 'main_summary': service.store.hook(hook['key'])['summary'][-1800:],
                 'explicit_mention': is_hard(message, hook),
+                'strong_context': service.store.hook(hook['key']).get('awake_until', 0) >= time.time(),
+                'recent_context': service.store.recent(hook['key'], message['seq'], limit=8),
                 'message': message, 'later_messages': newer[-8:]}, ensure_ascii=False)}],
             response_format='json', timeout_seconds=30)
         candidate = json.loads(response['content'])

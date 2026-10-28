@@ -15,6 +15,8 @@ def is_hard(event: dict, hook: dict) -> bool:
         return False
     if set(event.get('mentions') or []) & set(hook.get('mention_ids') or [hook['account_id']]):
         return True
+    if event.get('mentions'):
+        return False  # 原生收件人权威高于文本昵称。
     text = event.get('text', '')
     sender = event.get('sender_id', '')
     if sender and text.startswith(sender + ':\n'):
@@ -23,10 +25,21 @@ def is_hard(event: dict, hook: dict) -> bool:
                for alias in hook.get('mention_aliases') or [])
 
 
+def addresses_other(event: dict, hook: dict) -> bool:
+    """明确 @ 真人而未 @ 机器人，不因身份或跟进窗口接管。"""
+    if is_hard(event, hook):
+        return False
+    text = str(event.get('text') or '')
+    sender = event.get('sender_id', '')
+    if sender and text.startswith(sender + ':\n'):
+        text = text[len(sender) + 2:]
+    return bool(event.get('mentions')) or text.lstrip().startswith('@')
+
+
 def wake_messages(messages: list[dict], hook: dict) -> list[dict]:
     """返回能发起请求的消息；所有者不能绕过正数跟进窗口或明确 @ 模式。"""
     mode = hook.get('wake_mode', 'default')
-    return [m for m in messages if m.get('sender_id') != hook['account_id'] and (
+    return [m for m in messages if m.get('sender_id') != hook['account_id'] and not addresses_other(m, hook) and (
         hook.get('kind') == 'owner_private' or is_hard(m, hook) or mode == 'all_members'
         or (mode == 'default' and not hook.get('followup_seconds', 0)
             and m.get('sender_id') in hook.get('priority_sender_ids', [])))]
@@ -34,11 +47,12 @@ def wake_messages(messages: list[dict], hook: dict) -> list[dict]:
 
 def admit_messages(messages: list[dict], hook: dict, state: dict) -> bool:
     """新请求的通用门控；正在执行的请求如何接受补充由执行器负责。"""
-    if not any(m.get('sender_id') != hook['account_id'] for m in messages):
+    if not any(m.get('sender_id') != hook['account_id'] and not addresses_other(m, hook) for m in messages):
         return False
     if wake_messages(messages, hook):
         return True
     if hook.get('wake_mode') == 'mentions':
         return False
     window = hook.get('followup_seconds', 0)
-    return bool(state.get('thread_id')) and (window == 0 or state.get('awake_until', 0) >= time.time())
+    return (bool(state.get('thread_id')) if window == 0
+            else state.get('awake_until', 0) >= time.time())

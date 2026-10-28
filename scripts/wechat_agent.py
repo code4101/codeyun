@@ -56,7 +56,7 @@ def main():
             raise ValueError("Group identity changed; refusing to configure")
         config = save_config({"enabled": args.enabled, "poll_seconds": 5, "accounts": [ATTENDANCE_ACCOUNT],
                               "hooks": [{"key": "attendance-" + args.chat, "name": name, "account_id": ATTENDANCE_ACCOUNT,
-                                         "chat_id": expected, "followup_seconds": 0,
+                                         "chat_id": expected, "followup_seconds": 300,
                                          "mention_ids": [ATTENDANCE_ACCOUNT],
                                          "mention_aliases": ATTENDANCE_MENTION_ALIASES if args.text_mentions else []}]})
         print(json.dumps(config, ensure_ascii=False))

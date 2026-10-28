@@ -75,6 +75,11 @@ def process_flash_routes(service, hook, *, classifier=flash_intent, route_admitt
         return False
     changed = False
     for message in service.store.unrouted_messages(key, limit=200):
+        from backend.core.messaging.wechat_wake_policy import addresses_other
+        if addresses_other(message, hook):
+            service.store.ignore_unaddressed_message(key, message['seq'])
+            changed = True
+            continue
         if is_image_message(message):
             service.store.record_message_route(key, message['seq'], 'main')
             changed = True

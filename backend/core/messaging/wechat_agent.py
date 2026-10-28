@@ -27,7 +27,8 @@ from backend.core.messaging.wechat_agent_memory import (
 )
 from backend.core.messaging.wechat_sessions import GROUP_DOMAINS, SHANGHAI, session_title, should_roll_session
 from backend.core.messaging.wechat_voice import voice_context
-from backend.core.messaging.wechat_content import MessageContentResolver, IMAGE_WAIT_INSTRUCTION, is_image_message
+from backend.core.messaging.wechat_content import (MessageContentResolver, IMAGE_WAIT_INSTRUCTION, attachments_loading,
+                                                    is_image_message)
 from backend.core.messaging.wechat_delivery import split_wechat_text, prepare_reply, deliver_reply, DEFAULT_REPLY_LIMIT
 from backend.core.messaging.wechat_reply_policy import OPERATIONAL_REPLY_INSTRUCTIONS
 from backend.core.messaging.wechat_wake_policy import is_hard, wake_messages, admit_messages
@@ -49,6 +50,7 @@ PRODUCTION_CHAT = "52281119334@chatroom"
 
 
 PROCESSORS = {'codex', 'dots', 'dot_pull', 'claude', 'device_agent', 'lingnet', 'ds'}
+ATTACHMENT_WAIT_SECONDS = 300  # GUI download of one merged forward can take ~1–2 minutes
 
 
 def agent_root() -> Path:
@@ -288,7 +290,7 @@ def model_message(message: dict) -> dict:
     Unknown/malformed bodies remain intact so optimization cannot hide input.
     """
     fields = ("seq", "message_id", "chat_id", "local_id", "sender_id", "sender_name",
-              "timestamp", "text", "mentions", "message_type", "history_only")
+              "timestamp", "text", "mentions", "message_type", "history_only", "attachments")
     result = {field: message[field] for field in fields if field in message}
     if is_image_message(message):
         result['image_instruction'] = IMAGE_WAIT_INSTRUCTION
@@ -980,7 +982,14 @@ class WechatAgentService:
             if private:
                 new_messages = [m for m in new_messages if m["sender_id"] == OWNER_ACCOUNT]
             with worker_stage("content.enrich") as units:
-                new_messages = self.content.enrich(new_messages, hook['account_id'], hook['chat_id'], private=private)
+                raw_messages = new_messages
+                new_messages = self.content.enrich(raw_messages, hook['account_id'], hook['chat_id'], private=private)
+                # Images, files and forwards are loaded before analysis, never at the model's discretion.
+                deadline = time.monotonic() + ATTACHMENT_WAIT_SECONDS
+                while attachments_loading(new_messages) and time.monotonic() < deadline:
+                    if self.stop_event.wait(2):
+                        return False
+                    new_messages = self.content.enrich(raw_messages, hook['account_id'], hook['chat_id'], private=private)
                 units["value"] = len(new_messages)
             pending_questions = [m["seq"] for m in self.store.pending_messages(key, state["consumed_seq"],
                                  limit=max(1000, through - state["consumed_seq"]))
@@ -1018,6 +1027,7 @@ class WechatAgentService:
                 # Apply on every turn, including daily threads created before a
                 # policy update. Entry filtering remains owned by engineering.
                 payload['admission_context'] = {
+                    'explicit_mention_seqs': [m['seq'] for m in messages if is_hard(m, hook)],
                     'priority_sender_seqs': [m['seq'] for m in messages
                         if m['sender_id'] in hook.get('priority_sender_ids', [])],
                     'processor': hook.get('processor', 'codex'),
@@ -1026,6 +1036,8 @@ class WechatAgentService:
                     'semantic_attention': hook.get('router_mode') == 'flash_semantic',
                 }
                 payload['general_question_instruction'] = (
+                    'explicit_mention_seqs 是工程核验的明确@机器人消息，必须处理并回复（包括所有者@），不能以客套或静默规则忽略；业务权限仍需核验。'
+                    '仅@code4101等真人不等于@机器人。被@后的有限窗口内优先关联补充、纠正和追问；无关聊天保持静默。'
                     '群用途是默认专业背景，不是问答白名单。明确交给机器人的提问、查询或交办，即使与群用途无关也应处理回复；'
                     'admission_context 是工程核验的当前配置，优先于旧会话中的接管状态和唤醒配置。'
                     'priority_sender_seqs 仅标识所有者身份；正数 followup_seconds 的跟进窗口同样约束所有者，身份不表示每句话都需要回复。'

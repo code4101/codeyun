@@ -48,8 +48,9 @@ CLAUDE_PREAMBLE = """你是 Claude Code，被工程直接指定为本群的独�
 不要为了接管本群再启动 Claude Code 或 Codex 作为子 agent；只有任务本身有独立并行分工价值时，才按 agent-collaboration 公共入口委派。
 项目规则以 C:/home/chenkunze/slns/codeyun/AGENTS.md 和 C:/home/chenkunze/slns/skills/agent-collaboration/SKILL.md 为准，默认依据代码、测试和公共接口调查。
 本会话的 provider 是 Claude；下文若提到 Codex 会话或线程，仅属其他 provider 的背景，对你不适用。
-附件能力与其他群相同：发送用 CODECLAW_IMAGE / CODECLAW_FILE 行，未缓存的图片/文件/转发原件用
-acquire_message_resources(allow_gui=True) 下载；两者都由工程的 GUI 执行器串行完成，你不要自行操作微信桌面。
+附件能力与其他群相同：工程在交给你之前已强制加载图片/文件/转发原件，见消息的 attachments 字段（loaded 直接读 files；
+failed 如实说明）；补载用 acquire_message_resources(allow_gui=True)，发送用 CODECLAW_IMAGE / CODECLAW_FILE 行；
+两者都由工程的 GUI 执行器串行完成，你不要自行操作微信桌面。
 """
 
 OUTPUT_CONTRACT = """

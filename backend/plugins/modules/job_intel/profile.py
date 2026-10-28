@@ -38,7 +38,7 @@ class CrawlBudget(BaseModel):
     max_keywords: int = Field(6, ge=1, le=30)
     max_pages_per_keyword: int = Field(1, ge=1, le=5)
     max_detail_pages: int = Field(15, ge=0, le=80)
-    detail_recheck_days: int = Field(7, ge=1, le=90)
+    detail_recheck_days: int = Field(1, ge=1, le=90)
     min_interval_seconds: float = Field(4.0, ge=2.0, le=120.0)
     page_timeout_seconds: float = Field(25.0, ge=5.0, le=120.0)
     max_run_minutes: int = Field(25, ge=1, le=120)

@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { readPlateContent, writePlateContent } from './rich-text/plateDocument'
 import { subscribeDocumentAgentStatus, type DocumentAgentStatus } from './rich-text/documentAgentStatus'
 import type { PlateDraftSubmission } from './agent-tasks/agentTaskModel'
+import { uploadDataImage } from './rich-text/plateImageUpload'
 /** Editor-only bridge. The caller owns identity, permissions, drafts and persistence.
  * Conversation drafts are submitted only through the host's `submitDraft`
  * (explicit user action, correlated by request id); `agentCapability` says
@@ -97,6 +98,7 @@ function onMessage(event: MessageEvent) {
   }
   else if (message.type === 'agent-capability-request') void replyCapability()
   else if (message.type === 'submit-draft') void submitFromFrame(message.id, message.payload)
+  else if (message.type === 'upload-image') void uploadFromFrame(message.id, message.payload)
   else if (message.type === 'error') error.value = String(message.payload?.message)
   else if (message.type === 'change') acceptChange(message.payload)
 }
@@ -123,6 +125,15 @@ async function submitFromFrame(id: string, payload: (Omit<PlateDraftSubmission, 
     post('submit-result', result?.notice ? { ok: true, notice: result.notice } : { ok: true }, id)
   } catch (reason) {
     post('submit-result', { error: reason instanceof Error ? reason.message : String(reason) }, id)
+  }
+}
+/** Frame images go to the shared attachment store (POST /upload/image); the value keeps only the URL. */
+async function uploadFromFrame(id: string, payload: { dataUrl?: unknown } | undefined) {
+  try {
+    if (props.readOnly) throw new Error('当前正文为只读')
+    post('image-uploaded', { url: await uploadDataImage(String(payload?.dataUrl ?? '')) }, id)
+  } catch (reason) {
+    post('image-uploaded', { error: reason instanceof Error ? reason.message : String(reason) }, id)
   }
 }
 function acceptChange(payload: { value?: unknown; contentKey?: string; loadId?: number } | undefined) {

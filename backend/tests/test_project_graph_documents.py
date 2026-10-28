@@ -95,6 +95,16 @@ def doc_value(client, doc_id):
     return json.loads(client.get(f'/note-docs/{doc_id}').json()['content'])['value']
 
 
+def stored_images(value):
+    """``value`` with each ``img`` URL masked: documents keep attachment URLs, never inline data images."""
+    assert 'data:image' not in json.dumps(value)
+    return [{**block, 'url': 'IMG'} if block.get('type') == 'img' else block for block in value]
+
+
+def stored_images_expected():
+    return [{**block, 'url': 'IMG'} if block.get('type') == 'img' else block for block in RICH]
+
+
 def notes(engine):
     with Session(engine) as db:
         return db.exec(select(NoteNode)).all()
@@ -130,7 +140,11 @@ def test_promotion_preserves_full_plate_atomically_and_is_idempotent(api):
     revision = client.get(f'/files/{rid}').json()['revision']
     first = client.post(f'/files/{rid}/nodes/{A}/document', json={'action': 'promote'}).json()
     assert first['created'] is True and first['document']['title'] == 'AI 节点'
-    assert doc_value(client, first['documentId']) == RICH  # Images, AI ids and collapse metadata intact.
+    promoted = doc_value(client, first['documentId'])
+    # AI ids and collapse metadata intact; inline data images move to attachments, stored by URL.
+    assert 'data:image' not in json.dumps(promoted)
+    assert json.loads(json.dumps(promoted).replace(next(b['url'] for b in promoted if b.get('type') == 'img'),
+                                                  next(b['url'] for b in RICH if b.get('type') == 'img'))) == RICH
     node = objects_of(client, rid)[A]
     assert refs.document_ref(node) == first['documentId'] and node['details'] == refs.ref_details(first['documentId'])
     again = client.post(f'/files/{rid}/nodes/{A}/document', json={'action': 'promote'}).json()
@@ -258,13 +272,13 @@ def test_portable_export_restores_new_owned_documents_and_never_trusts_ids(api):
     assert refs.PORTABLE_MEMBER not in zipfile.ZipFile(io.BytesIO(base64.b64decode(client.get(f'/files/{rid}').json()['content']))).namelist()
     portable = client.get(f'/files/{rid}/portable').content
     manifest = refs.read_portable_manifest(portable)
-    assert json.loads(manifest['documents'][doc_id]['content'])['value'] == RICH
+    assert stored_images(json.loads(manifest['documents'][doc_id]['content'])['value']) == stored_images_expected()
     who['id'] = 2
     imported = client.post('/files', json={'title': '导入', 'content': b64(portable)}).json()
     objects = objects_of(client, imported['id'])
     new_id = refs.document_ref(objects[A])
     assert new_id != doc_id and refs.document_ref(objects[B]) == new_id  # Shared refs stay shared.
-    assert doc_value(client, new_id) == RICH
+    assert stored_images(doc_value(client, new_id)) == stored_images_expected()
     assert client.get(f'/note-docs/{new_id}').json()['access']['role'] == 'manager'
     assert refs.PORTABLE_MEMBER not in zipfile.ZipFile(io.BytesIO(client.get(f'/files/{imported["id"]}/original').content)).namelist()
     assert 'unknown-extra.bin' in zipfile.ZipFile(io.BytesIO(base64.b64decode(client.get(f'/files/{imported["id"]}').json()['content']))).namelist()
@@ -275,7 +289,7 @@ def test_portable_export_restores_new_owned_documents_and_never_trusts_ids(api):
     assert refs.document_ref(objects_of(client, forged_graph['id'])[A]) != doc_id
     assert client.get(f'/note-docs/{doc_id}').status_code == 403
     who['id'] = 1
-    assert doc_value(client, doc_id) == RICH
+    assert stored_images(doc_value(client, doc_id)) == stored_images_expected()
     # Portable bytes are an import format, never an ordinary save.
     revision = client.get(f'/files/{rid}').json()['revision']
     assert client.put(f'/files/{rid}/content', json={'content': b64(portable), 'expectedRevision': revision}).status_code == 422

@@ -82,6 +82,30 @@ def validate_public_url(url: str) -> str:
     return urlunsplit((parts.scheme.lower(), parts.netloc, parts.path or "/", parts.query, ""))
 
 
+def safe_http_url(value: Any, base: str | None = None) -> str | None:
+    """Return an absolute ``http(s)`` URL without credentials, or ``None``.
+
+    Pure syntax check for links taken from page content (no DNS): rejects ``javascript:``,
+    ``data:``, credentials, missing hosts and control characters. Use
+    ``validate_public_url`` before *navigating*; use this before *storing/showing* links.
+    """
+    text = str(value or "").strip()
+    if not text or re.search(r"[\x00-\x20\x7f]", text):
+        return None
+    if base:
+        text = urljoin(base, text)
+    try:
+        parts = urlsplit(text)
+        parts.port  # noqa: B018 - raises on an invalid port
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in {"http", "https"} or not parts.hostname:
+        return None
+    if parts.username is not None or parts.password is not None:
+        return None
+    return urlunsplit((parts.scheme.lower(), parts.netloc, parts.path or "/", parts.query, parts.fragment))
+
+
 def _empty_job(url: str | None, source: str) -> dict[str, Any]:
     job: dict[str, Any] = {field: None for field in JOB_FIELDS}
     job.update(url=url, source=source, evidence=None)
@@ -177,7 +201,8 @@ def parse_jsonld_jobs(html: str, page_url: str) -> list[dict[str, Any]]:
     支持顶层对象、顶层列表与 ``@graph`` 嵌套；非法 JSON 块被跳过。每条结果含 ``JOB_FIELDS``
     全部字段（缺失为 ``None``）、``source="jsonld"`` 以及 ``evidence``（原始 JobPosting 对象）。
     ``requirements`` 合并 qualifications / experienceRequirements / educationRequirements /
-    skills；``url`` 取 JobPosting 的 url（相对地址按 ``page_url`` 补全），缺失时用 ``page_url``。
+    skills；``url`` 取 JobPosting 的 url（相对地址按 ``page_url`` 补全），缺失或非 http(s)
+    安全链接时用 ``page_url``；``company_url`` 仅保留 ``safe_http_url`` 通过的链接，否则 ``None``。
     """
     soup = BeautifulSoup(html or "", "lxml")
     jobs: list[dict[str, Any]] = []
@@ -189,12 +214,11 @@ def parse_jsonld_jobs(html: str, page_url: str) -> list[dict[str, Any]]:
         for node in _iter_nodes(data):
             if "JobPosting" not in _types(node):
                 continue
-            raw_url = _clean(_first(node.get("url")))
-            job = _empty_job(urljoin(page_url, raw_url) if raw_url else page_url, "jsonld")
+            job = _empty_job(safe_http_url(_clean(_first(node.get("url"))), page_url) or page_url, "jsonld")
             org = _first(node.get("hiringOrganization"))
             if isinstance(org, dict):
                 job["company"] = _clean(org.get("name"))
-                job["company_url"] = _clean(_first(org.get("sameAs") or org.get("url")))
+                job["company_url"] = safe_http_url(_clean(_first(org.get("sameAs") or org.get("url"))), page_url)
             else:
                 job["company"] = _clean(org)
             requirements = [

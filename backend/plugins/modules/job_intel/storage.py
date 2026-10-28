@@ -7,7 +7,8 @@
   抓取失败、缺失或 404 都不会关闭岗位；``detail_status`` 只记录最近一次详情抓取结果。
 - ``job_flags``：收藏/忽略/备注，由用户维护，采集从不写入。
 - ``job_changes``：业务字段变化历史，同一 run 内对同一岗位合并为一条。
-- ``companies``：按规范名称（或同一官网主机）归并，只保存页面给出的名称和 URL。
+- ``companies``：仅按规范名称归并（共用 ATS/招聘站主机的不同名称各自独立），只保存页面给出的名称和 URL。
+- 所有入库链接（``url``/``company_url``）都经 ``parsing.safe_http_url``：仅 http(s)、无凭据。
 - ``runs`` / ``source_health``：每次采集与每个来源的健康状态。
 """
 from __future__ import annotations
@@ -24,7 +25,7 @@ from typing import Any, Iterator
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from . import paths
-from .parsing import normalize_liepin_job_url
+from .parsing import normalize_liepin_job_url, safe_http_url
 from .profile import JobProfile
 from .scoring import detect_work_types, parse_salary, score_job
 
@@ -32,7 +33,7 @@ BUSINESS_FIELDS = (
     "title", "company", "company_url", "location", "salary_text", "description",
     "requirements", "employment_type", "published_at",
 )
-RUN_FINAL_STATUSES = ("success", "partial", "failed", "blocked", "interrupted")
+RUN_FINAL_STATUSES = ("success", "partial", "failed", "blocked", "cancelled", "interrupted")
 SORTS = {
     "score": "j.score DESC, j.last_seen DESC",
     "last_seen": "j.last_seen DESC",
@@ -145,14 +146,16 @@ def _loads(text: str | None, default: Any) -> Any:
 
 
 def _resolve_company(conn: sqlite3.Connection, name: str | None, url: str | None, now: float) -> int | None:
-    """Find or create a company by normalised name, or by the same URL host."""
+    """Find or create a company by normalised name only.
+
+    Different names stay separate even when they share a host (ATS / job boards host many
+    employers); merging aliases needs explicit evidence and is left to a later, reviewed step.
+    """
     if not name:
         return None
     key = company_key(name)
     host = (urlsplit(url).hostname or "").lower() if url else ""
     row = conn.execute("SELECT id, url FROM companies WHERE name_key=?", (key,)).fetchone()
-    if row is None and host and host not in {"www.liepin.com", "liepin.com"}:
-        row = conn.execute("SELECT id, url FROM companies WHERE url_host=?", (host,)).fetchone()
     if row is None:
         cur = conn.execute(
             "INSERT INTO companies(name, name_key, url, url_host, first_seen, last_seen) VALUES (?,?,?,?,?,?)",
@@ -189,7 +192,10 @@ def upsert_job(
     if kind not in {"list", "detail"}:
         raise ValueError("kind must be 'list' or 'detail'")
     now = time.time() if now is None else now
+    if safe_http_url(job.get("url")) is None:
+        raise ValueError(f"岗位 URL 不是安全的 http(s) 链接: {job.get('url')!r}")
     url = canonical_job_url(str(job["url"]))
+    job = {**job, "company_url": safe_http_url(job.get("company_url"))}
     row = conn.execute("SELECT * FROM jobs WHERE url=?", (url,)).fetchone()
     list_snap = _loads(row["list_snapshot"], {}) if row else {}
     detail_snap = _loads(row["detail_snapshot"], {}) if row else {}
@@ -277,11 +283,290 @@ def mark_detail_status(conn: sqlite3.Connection, url: str, status: str, now: flo
     )
 
 
+def detail_queue(
+    conn: sqlite3.Connection, urls: list[str], *, recheck_days: int, limit: int, now: float | None = None,
+) -> list[str]:
+    """Pick up to ``limit`` due detail URLs (see ``needs_detail``) fairly.
+
+    Never-checked jobs come first (in the given order), then due jobs by oldest
+    ``detail_checked_at``, so a fixed search order cannot starve jobs further down the list.
+    """
+    if limit <= 0:
+        return []
+    now = time.time() if now is None else now
+    fresh: list[str] = []
+    due: list[tuple[float, int, str]] = []
+    for index, url in enumerate(dict.fromkeys(canonical_job_url(item) for item in urls)):
+        if not needs_detail(conn, url, recheck_days=recheck_days, now=now):
+            continue
+        row = conn.execute("SELECT detail_checked_at FROM jobs WHERE url=?", (url,)).fetchone()
+        if row is None or row["detail_checked_at"] is None:
+            fresh.append(url)
+        else:
+            due.append((float(row["detail_checked_at"]), index, url))
+    return (fresh + [url for _, _, url in sorted(due)])[:limit]
+
+
 def needs_detail(conn: sqlite3.Connection, url: str, *, recheck_days: int, now: float | None = None) -> bool:
-    """True when the job has no successful detail yet or its last check is older than ``recheck_days``."""
+    """Whether a detail fetch is due for this job.
+
+    Unknown jobs and transient failures (``error``/``blocked``/``empty``/``no_jsonld``) are due
+    now; ``ok`` and ``not_found`` are re-checked only after ``recheck_days``.
+    """
     row = conn.execute(
         "SELECT detail_status, detail_checked_at FROM jobs WHERE url=?", (canonical_job_url(url),)
     ).fetchone()
-    if row is None or row["detail_status"] != "ok" or row["detail_checked_at"] is None:
+    if row is None or row["detail_checked_at"] is None or row["detail_status"] not in {"ok", "not_found"}:
         return True
     return (time.time() if now is None else now) - float(row["detail_checked_at"]) >= recheck_days * 86400
+
+
+# ---------------------------------------------------------------- runs & source health
+
+
+def recover_interrupted_runs(conn: sqlite3.Connection, now: float | None = None) -> int:
+    """Mark ``running`` runs as ``interrupted``; call only while holding the crawl lock."""
+    cur = conn.execute(
+        "UPDATE runs SET status='interrupted', finished_at=?, error=COALESCE(error, '进程中断') WHERE status='running'",
+        (time.time() if now is None else now,),
+    )
+    return cur.rowcount
+
+
+def create_run(conn: sqlite3.Connection, trigger: str, keywords: list[str], now: float | None = None) -> int:
+    """Create a ``running`` run row before any network work and return its id."""
+    cur = conn.execute(
+        "INSERT INTO runs(trigger, status, started_at, keywords) VALUES (?, 'running', ?, ?)",
+        (trigger, time.time() if now is None else now, json.dumps(keywords, ensure_ascii=False)),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def finish_run(
+    conn: sqlite3.Connection, run_id: int, *, status: str, counts: dict[str, Any],
+    sources: list[dict[str, Any]], error: str | None = None, now: float | None = None,
+) -> None:
+    """Finalize a run with one of ``RUN_FINAL_STATUSES``."""
+    if status not in RUN_FINAL_STATUSES:
+        raise ValueError(f"invalid run status: {status}")
+    conn.execute(
+        "UPDATE runs SET status=?, finished_at=?, counts=?, sources=?, error=? WHERE id=?",
+        (status, time.time() if now is None else now, json.dumps(counts, ensure_ascii=False),
+         json.dumps(sources, ensure_ascii=False), error, run_id),
+    )
+
+
+def record_source_health(
+    conn: sqlite3.Connection, run_id: int, source: dict[str, Any], now: float | None = None,
+) -> None:
+    """Upsert ``source_health`` from a per-source result (``id/type/name/status/counts/error``).
+
+    ``ok`` resets the failure streak and sets ``last_success_at``; ``partial`` keeps the
+    streak at zero; any other status (failed/blocked/empty/unsupported/skipped) increments it.
+    """
+    now = time.time() if now is None else now
+    ok = source["status"] in {"ok", "partial"}
+    row = conn.execute("SELECT consecutive_failures, last_success_at FROM source_health WHERE source_id=?",
+                       (source["id"],)).fetchone()
+    failures = 0 if ok else (int(row["consecutive_failures"]) if row else 0) + 1
+    last_success = now if ok else (row["last_success_at"] if row else None)
+    conn.execute(
+        "INSERT OR REPLACE INTO source_health(source_id, type, name, last_status, last_run_id, last_checked_at,"
+        " last_success_at, consecutive_failures, last_error, last_counts) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (source["id"], source["type"], source["name"], source["status"], run_id, now, last_success, failures,
+         source.get("error"), json.dumps(source.get("counts") or {}, ensure_ascii=False)),
+    )
+
+
+def _run_dict(row: sqlite3.Row) -> dict[str, Any]:
+    item = dict(row)
+    for key, default in (("keywords", []), ("counts", {}), ("sources", [])):
+        item[key] = _loads(item[key], default)
+    return item
+
+
+def list_runs(*, limit: int = 20, offset: int = 0, db_path: Path | None = None) -> dict[str, Any]:
+    """Runs newest first: ``{"items": [run...], "total"}``; each run has id, trigger, status,
+    started_at, finished_at, keywords, counts, sources (per-source results) and error."""
+    with connect(db_path) as conn:
+        total = conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0]
+        rows = conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ? OFFSET ?",
+                            (max(1, min(limit, 200)), max(0, offset))).fetchall()
+    return {"items": [_run_dict(row) for row in rows], "total": total}
+
+
+def get_run(run_id: int, *, db_path: Path | None = None) -> dict[str, Any] | None:
+    """One run by id (same shape as ``list_runs`` items) or ``None``."""
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+    return _run_dict(row) if row else None
+
+
+def list_source_health(*, db_path: Path | None = None) -> list[dict[str, Any]]:
+    """Health per source id: last_status, last_run_id, last_checked_at, last_success_at,
+    consecutive_failures, last_error, last_counts."""
+    with connect(db_path) as conn:
+        rows = conn.execute("SELECT * FROM source_health ORDER BY source_id").fetchall()
+    return [{**dict(row), "last_counts": _loads(row["last_counts"], {})} for row in rows]
+
+
+# ---------------------------------------------------------------- queries & user flags
+
+_JOB_SELECT = (
+    "SELECT j.*, COALESCE(f.starred, 0) AS starred, COALESCE(f.ignored, 0) AS ignored, "
+    "COALESCE(f.note, '') AS note FROM jobs j LEFT JOIN job_flags f ON f.job_id = j.id"
+)
+
+
+def _job_dict(row: sqlite3.Row, *, full: bool = False) -> dict[str, Any]:
+    item = dict(row)
+    item["starred"], item["ignored"] = bool(item["starred"]), bool(item["ignored"])
+    item["work_types"] = [part for part in item["work_types"].split(",") if part]
+    item["score_detail"] = _loads(item["score_detail"], None)
+    for key in ("list_snapshot", "detail_snapshot"):
+        value = item.pop(key)
+        if full:
+            item[key] = _loads(value, {})
+    if full:
+        item["detail_evidence"] = _loads(item["detail_evidence"], item["detail_evidence"])
+    else:
+        item.pop("list_evidence", None)
+        item.pop("detail_evidence", None)
+        item["description"] = (item["description"] or "")[:300] or None
+    return item
+
+
+def list_jobs(
+    *, q: str = "", company_id: int | None = None, starred: bool | None = None,
+    ignored: bool | None = False, location: str = "", work_type: str = "",
+    sort: str = "score", limit: int = 50, offset: int = 0, db_path: Path | None = None,
+) -> dict[str, Any]:
+    """Filtered, paginated job list: ``{"items", "total", "limit", "offset"}``.
+
+    - ``q``: substring over title / company / description / requirements.
+    - ``company_id``; ``location`` substring; ``work_type`` one of full_time/part_time/remote/intern
+      (only jobs with textual evidence of that type).
+    - ``starred``/``ignored``: ``None`` = no filter; ``ignored`` defaults to ``False`` (hide ignored).
+    - ``sort``: one of ``SORTS`` (score, last_seen, first_seen, last_changed, published_at).
+    Items omit evidence/snapshots and truncate ``description`` to 300 chars; use ``get_job``.
+    """
+    if sort not in SORTS:
+        raise ValueError(f"sort must be one of {sorted(SORTS)}")
+    where: list[str] = []
+    args: list[Any] = []
+    if q.strip():
+        where.append("(j.title LIKE ? OR j.company LIKE ? OR j.description LIKE ? OR j.requirements LIKE ?)")
+        args += [f"%{q.strip()}%"] * 4
+    if company_id is not None:
+        where.append("j.company_id = ?")
+        args.append(company_id)
+    if location.strip():
+        where.append("j.location LIKE ?")
+        args.append(f"%{location.strip()}%")
+    if work_type:
+        where.append("j.work_types LIKE ?")
+        args.append(f"%,{work_type},%")
+    for column, value in (("starred", starred), ("ignored", ignored)):
+        if value is not None:
+            where.append(f"COALESCE(f.{column}, 0) = ?")
+            args.append(int(bool(value)))
+    clause = f" WHERE {' AND '.join(where)}" if where else ""
+    limit, offset = max(1, min(int(limit), 200)), max(0, int(offset))
+    with connect(db_path) as conn:
+        total = conn.execute(
+            f"SELECT COUNT(*) FROM jobs j LEFT JOIN job_flags f ON f.job_id=j.id{clause}", args
+        ).fetchone()[0]
+        rows = conn.execute(
+            f"{_JOB_SELECT}{clause} ORDER BY {SORTS[sort]}, j.id DESC LIMIT ? OFFSET ?", [*args, limit, offset]
+        ).fetchall()
+    return {"items": [_job_dict(row) for row in rows], "total": total, "limit": limit, "offset": offset}
+
+
+def get_job(job_id: int, *, db_path: Path | None = None) -> dict[str, Any] | None:
+    """Full job: all fields, flags, score_detail, list/detail snapshots, evidence and
+    ``changes`` (newest first: ``{run_id, changed_at, fields: {name: [old, new]}}``)."""
+    with connect(db_path) as conn:
+        row = conn.execute(f"{_JOB_SELECT} WHERE j.id=?", (job_id,)).fetchone()
+        if row is None:
+            return None
+        changes = conn.execute(
+            "SELECT run_id, changed_at, fields, old_hash, new_hash FROM job_changes WHERE job_id=? ORDER BY id DESC",
+            (job_id,),
+        ).fetchall()
+    job = _job_dict(row, full=True)
+    job["changes"] = [{**dict(change), "fields": _loads(change["fields"], {})} for change in changes]
+    return job
+
+
+def update_job_flags(
+    job_id: int, *, starred: bool | None = None, ignored: bool | None = None,
+    note: str | None = None, db_path: Path | None = None,
+) -> dict[str, Any]:
+    """Set user flags (only given ones change); returns ``{job_id, starred, ignored, note}``.
+
+    Raises ``KeyError`` for an unknown job. Crawls never modify these flags.
+    """
+    with connect(db_path) as conn:
+        if conn.execute("SELECT 1 FROM jobs WHERE id=?", (job_id,)).fetchone() is None:
+            raise KeyError(job_id)
+        row = conn.execute("SELECT starred, ignored, note FROM job_flags WHERE job_id=?", (job_id,)).fetchone()
+        current = dict(row) if row else {"starred": 0, "ignored": 0, "note": ""}
+        merged = {
+            "starred": int(current["starred"] if starred is None else bool(starred)),
+            "ignored": int(current["ignored"] if ignored is None else bool(ignored)),
+            "note": current["note"] if note is None else str(note)[:500],
+        }
+        conn.execute(
+            "INSERT OR REPLACE INTO job_flags(job_id, starred, ignored, note, updated_at) VALUES (?,?,?,?,?)",
+            (job_id, merged["starred"], merged["ignored"], merged["note"], time.time()),
+        )
+    return {"job_id": job_id, "starred": bool(merged["starred"]), "ignored": bool(merged["ignored"]),
+            "note": merged["note"]}
+
+
+def list_companies(*, q: str = "", limit: int = 100, offset: int = 0, db_path: Path | None = None) -> dict[str, Any]:
+    """Companies with ``job_count`` and ``max_score``, most jobs first: ``{"items", "total"}``."""
+    clause, args = (" WHERE c.name LIKE ?", [f"%{q.strip()}%"]) if q.strip() else ("", [])
+    with connect(db_path) as conn:
+        total = conn.execute(f"SELECT COUNT(*) FROM companies c{clause}", args).fetchone()[0]
+        rows = conn.execute(
+            "SELECT c.id, c.name, c.url, c.first_seen, c.last_seen, COUNT(j.id) AS job_count,"
+            f" MAX(j.score) AS max_score FROM companies c LEFT JOIN jobs j ON j.company_id=c.id{clause}"
+            " GROUP BY c.id ORDER BY job_count DESC, c.last_seen DESC LIMIT ? OFFSET ?",
+            [*args, max(1, min(limit, 500)), max(0, offset)],
+        ).fetchall()
+    return {"items": [dict(row) for row in rows], "total": total}
+
+
+def summary(*, db_path: Path | None = None) -> dict[str, Any]:
+    """Dashboard counts: jobs, companies, starred, ignored, new_24h, changed_24h,
+    ``last_run`` (latest run or ``None``) and ``sources`` (health list)."""
+    since = time.time() - 86400
+    queries = {
+        "jobs": ("SELECT COUNT(*) FROM jobs", ()),
+        "companies": ("SELECT COUNT(*) FROM companies", ()),
+        "starred": ("SELECT COUNT(*) FROM job_flags WHERE starred=1", ()),
+        "ignored": ("SELECT COUNT(*) FROM job_flags WHERE ignored=1", ()),
+        "new_24h": ("SELECT COUNT(*) FROM jobs WHERE first_seen>=?", (since,)),
+        "changed_24h": ("SELECT COUNT(DISTINCT job_id) FROM job_changes WHERE changed_at>=?", (since,)),
+    }
+    with connect(db_path) as conn:
+        result: dict[str, Any] = {key: conn.execute(sql, args).fetchone()[0] for key, (sql, args) in queries.items()}
+        last = conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 1").fetchone()
+    result["last_run"] = _run_dict(last) if last else None
+    result["sources"] = list_source_health(db_path=db_path)
+    return result
+
+
+def rescore_jobs(profile: JobProfile, *, db_path: Path | None = None) -> int:
+    """Recompute score/score_detail for every job after a profile change; returns count."""
+    with connect(db_path) as conn:
+        rows = conn.execute(f"SELECT id, {', '.join(BUSINESS_FIELDS)} FROM jobs").fetchall()
+        for row in rows:
+            detail = score_job(dict(row), profile)
+            conn.execute(
+                "UPDATE jobs SET score=?, score_detail=? WHERE id=?",
+                (detail["score"], json.dumps(detail, ensure_ascii=False), row["id"]),
+            )
+    return len(rows)
