@@ -192,6 +192,14 @@ def endpoints(base: str) -> list[dict]:
         {'method': 'GET', 'path': f'{base}/nodes/{{node_id}}?depth=0|1|2',
          'purpose': '单节点正文（纯文本与 Markdown）、时间、入/出边邻居；depth 带出邻居正文摘要'},
         {'method': 'GET', 'path': f'{base}/nodes/{{node_id}}/images/{{index}}', 'purpose': '节点正文中第 index 张内嵌图片'},
+        {'method': 'POST', 'path': f'{base}/nodes', 'body': '{title, body?, parentId?, expectedRevision?}',
+         'purpose': '新建节点（editor）；body 为 Markdown/纯文本；parentId 自动连线并就近放置；返回 id 与 revision'},
+        {'method': 'PATCH', 'path': f'{base}/nodes/{{node_id}}', 'body': '{title?, body?, expectedRevision?}',
+         'purpose': '改标题或整体替换正文（editor）；关联文档正文需走文档接口'},
+        {'method': 'DELETE', 'path': f'{base}/nodes/{{node_id}}?expectedRevision=', 'purpose': '删除节点及相连连线（editor）'},
+        {'method': 'POST', 'path': f'{base}/edges', 'body': '{source, target, label?, expectedRevision?}',
+         'purpose': '新建有向连线（editor）'},
+        {'method': 'DELETE', 'path': f'{base}/edges/{{edge_id}}?expectedRevision=', 'purpose': '删除连线（editor）'},
     ]
 
 
@@ -294,7 +302,7 @@ def node_detail(objects: dict, node_id: str, body: Body, address: ImageUrl, dept
     incoming = [neighbour(e, e['source']) for e in edges if e['target'] == node_id]
     outgoing = [neighbour(e, e['target']) for e in edges if e['source'] == node_id]
     result = {'id': node_id, 'title': title_of(node), 'createdAt': node['createdAt'], 'updatedAt': node['updatedAt'],
-              'text': plain_text(value).strip(), 'markdown': to_markdown(value, node_id, address),
+              'text': block_text(value).strip(), 'markdown': to_markdown(value, node_id, address),
               'images': [{'index': i, 'url': image_url(img['url'], node_id, i, address)}
                          for i, img in enumerate(images_of(value))],
               'incoming': incoming, 'outgoing': outgoing}
@@ -307,3 +315,191 @@ def node_detail(objects: dict, node_id: str, body: Body, address: ImageUrl, dept
                     second.append({'id': far, 'title': title_of(nodes[far]), 'via': near, 'summary': summary(far)})
         result['secondHop'] = second
     return result
+
+
+def block_text(value) -> str:
+    """Plain text with one line break between sibling blocks (plain_text joins
+    nested blocks inline, which glues e.g. a question to the following answer)."""
+    if isinstance(value, list):
+        return '\n'.join(filter(None, (block_text(x) for x in value)))
+    if not isinstance(value, dict):
+        return ''
+    children = value.get('children', [])
+    if isinstance(value.get('text'), str) or not any(
+            isinstance(x, dict) and x.get('type') and x.get('type') not in {'a'} for x in children):
+        return plain_text(value)
+    kind = value.get('type')
+    inner = block_text(children)
+    if kind in {'codeyun-conversation-question', 'codeyun-conversation-answer'}:
+        return ('历史提问' if kind.endswith('question') else '历史回复 · ' + str(value.get('application', 'AI'))) + '：\n' + inner
+    if kind == 'codeyun-collapse' and value.get('title'):
+        return value['title'] + '\n' + inner
+    return inner
+
+
+# ---- Node-level writes: pure change builders over the object map ----------
+# Each builder returns ``(changes, result)``; ``changes`` maps object id to its
+# new value (None deletes). The API layer commits them as one CAS/room batch.
+
+NODE_SIZE = (220, 76)
+GAP = 40
+LIST_ITEM = re.compile(r'^(\s*)([-*+]|\d+[.)])\s+(.*)$')
+
+
+def markdown_to_plate(source: str) -> list[dict]:
+    """Agent Markdown/plain text → editor details blocks (Plate value).
+
+    Supports headings, quotes, bullet/ordered lists (indent by 2 spaces),
+    fenced code and paragraphs; inline markup stays literal text.
+    """
+    blocks, lines, index = [], str(source or '').replace('\r\n', '\n').split('\n'), 0
+    while index < len(lines):
+        line = lines[index]
+        index += 1
+        if line.strip().startswith('```'):
+            code = []
+            while index < len(lines) and not lines[index].strip().startswith('```'):
+                code.append(lines[index])
+                index += 1
+            index += 1
+            blocks.append({'type': 'code_block', 'children': [
+                {'type': 'code_line', 'children': [{'text': x}]} for x in code or ['']]})
+            continue
+        if not line.strip():
+            continue
+        heading = re.match(r'^(#{1,6})\s+(.*)$', line)
+        item = LIST_ITEM.match(line)
+        if heading:
+            blocks.append({'type': f'h{len(heading.group(1))}', 'children': [{'text': heading.group(2)}]})
+        elif line.lstrip().startswith('>'):
+            blocks.append({'type': 'blockquote', 'children': [{'text': line.lstrip()[1:].lstrip()}]})
+        elif item:
+            blocks.append({'type': 'p', 'children': [{'text': item.group(3)}], 'indent': len(item.group(1)) // 2 + 1,
+                           'listStyleType': 'disc' if item.group(2) in {'-', '*', '+'} else 'decimal'})
+        else:
+            blocks.append({'type': 'p', 'children': [{'text': line}]})
+    return blocks
+
+
+def rectangle(node: dict) -> tuple[float, float, float, float] | None:
+    try:
+        shape = node['collisionBox']['shapes'][0]
+        return shape['location']['x'], shape['location']['y'], shape['size']['x'], shape['size']['y']
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
+def place(nodes: dict[str, dict], parent_id: str | None) -> tuple[float, float]:
+    """Free spot right of the parent (scanning down), else below the whole graph."""
+    boxes = [box for box in map(rectangle, nodes.values()) if box]
+    width, height = NODE_SIZE
+
+    def free(x, y):
+        return all(x + width + GAP <= bx or bx + bw + GAP <= x or y + height + GAP <= by or by + bh + GAP <= y
+                   for bx, by, bw, bh in boxes)
+    parent = rectangle(nodes[parent_id]) if parent_id else None
+    if parent:
+        x, y = parent[0] + parent[2] + GAP * 2, parent[1]
+        while not free(x, y):
+            y += height + GAP
+        return x, y
+    if not boxes:
+        return 0.0, 0.0
+    return min(b[0] for b in boxes), max(b[1] + b[3] for b in boxes) + GAP * 2
+
+
+def new_node(node_id: str, title: str, details: list, x: float, y: float, now: int) -> dict:
+    return {'_': 'TextNode', 'uuid': node_id, 'text': title, 'details': details,
+            'collisionBox': {'_': 'CollisionBox', 'shapes': [{'_': 'Rectangle',
+                'location': {'_': 'Vector', 'x': x, 'y': y},
+                'size': {'_': 'Vector', 'x': NODE_SIZE[0], 'y': NODE_SIZE[1]}}]},
+            'color': {'_': 'Color', 'r': 0, 'g': 0, 'b': 0, 'a': 0}, 'fontScaleLevel': 0, 'sizeAdjust': 'auto',
+            'fontFamily': '', 'fontWeight': '', 'borderStyle': 'solid', 'createdAt': now, 'updatedAt': now}
+
+
+def new_edge(edge_id: str, source: str, target: str, label: str, now: int) -> dict:
+    return {'_': 'LineEdge', 'associationList': [{'$graphRef': source}, {'$graphRef': target}],
+            'color': {'_': 'Color', 'r': 0, 'g': 0, 'b': 0, 'a': 0},
+            'targetRectangleRate': {'_': 'Vector', 'x': 0.01, 'y': 0.5},
+            'sourceRectangleRate': {'_': 'Vector', 'x': 0.99, 'y': 0.5},
+            'uuid': edge_id, 'text': label, 'lineType': 'solid', 'arrowType': 'default',
+            'createdAt': now, 'updatedAt': now}
+
+
+def order_with(objects: dict, added=(), removed=frozenset()) -> dict:
+    order = [k for k in objects.get('@order', {}).get('value', []) if k not in removed]
+    return {'value': order + [k for k in added if k not in order]}
+
+
+def stage_node(objects: dict, node_id: str) -> dict | None:
+    value = objects.get(node_id)
+    return value if not node_id.startswith('@') and isinstance(value, dict) and not is_edge(value) else None
+
+
+def add_node(objects: dict, node_id: str, edge_id: str, title: str, body: str | None,
+             parent_id: str | None, now: int) -> tuple[dict, dict]:
+    nodes, _ = split(objects)
+    if parent_id and parent_id not in nodes:
+        raise LookupError('父节点不存在')
+    x, y = place(nodes, parent_id)
+    changes = {node_id: new_node(node_id, title, markdown_to_plate(body) if body else [], x, y, now)}
+    if parent_id:
+        changes[edge_id] = new_edge(edge_id, parent_id, node_id, '', now)
+    changes['@order'] = order_with(objects, list(changes))
+    return changes, {'id': node_id, 'edgeId': edge_id if parent_id else None, 'x': x, 'y': y}
+
+
+def edit_node(objects: dict, node_id: str, title: str | None, body: str | None, now: int) -> tuple[dict, dict]:
+    from backend.core.project_graph.document_refs import document_ref
+    before = stage_node(objects, node_id)
+    if before is None:
+        raise LookupError('节点不存在')
+    after = dict(before)
+    if title is not None:
+        after['text'] = title
+    if body is not None:
+        if document_ref(before) is not None:
+            raise PermissionError('节点正文是关联文档，请通过文档接口修改')
+        after['details'] = markdown_to_plate(body)
+    if after == before:
+        return {}, {'id': node_id, 'changed': False}
+    after['updatedAt'] = max(now, before.get('updatedAt') or 0, before.get('createdAt') or 0)
+    return {node_id: after}, {'id': node_id, 'changed': True, 'updatedAt': after['updatedAt']}
+
+
+def add_edge(objects: dict, edge_id: str, source: str, target: str, label: str, now: int) -> tuple[dict, dict]:
+    if stage_node(objects, source) is None or stage_node(objects, target) is None:
+        raise LookupError('连线端点节点不存在')
+    return ({edge_id: new_edge(edge_id, source, target, label, now), '@order': order_with(objects, [edge_id])},
+            {'id': edge_id, 'source': source, 'target': target, 'label': label})
+
+
+def references(value, key: str) -> bool:
+    if isinstance(value, dict):
+        return value.get('$graphRef') == key or any(references(v, key) for v in value.values())
+    if isinstance(value, list):
+        return any(references(v, key) for v in value)
+    return False
+
+
+def remove(objects: dict, keys: set[str]) -> dict:
+    """Delete objects; anything else still pointing at them refuses the delete."""
+    for other, value in objects.items():
+        if other not in keys and other != '@order' and any(references(value, k) for k in keys):
+            raise PermissionError(f'对象仍被 {other} 引用，未删除')
+    return {**{k: None for k in keys}, '@order': order_with(objects, removed=keys)}
+
+
+def remove_edge(objects: dict, edge_id: str) -> tuple[dict, dict]:
+    value = objects.get(edge_id)
+    if edge_id.startswith('@') or not isinstance(value, dict) or not is_edge(value):
+        raise LookupError('连线不存在')
+    return remove(objects, {edge_id}), {'id': edge_id, 'deleted': True}
+
+
+def remove_node(objects: dict, node_id: str) -> tuple[dict, dict]:
+    if stage_node(objects, node_id) is None:
+        raise LookupError('节点不存在')
+    edges = {k for k, v in objects.items() if not k.startswith('@') and isinstance(v, dict) and is_edge(v)
+             and references(v.get('associationList', []), node_id)}
+    return remove(objects, {node_id} | edges), {'id': node_id, 'deleted': True, 'edges': sorted(edges)}

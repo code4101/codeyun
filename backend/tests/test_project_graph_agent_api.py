@@ -17,6 +17,8 @@ from backend.core.collaboration import objects as collaboration
 from backend.core.project_graph import agent_view as view
 from backend.core.project_graph.codec import import_prg
 from backend.db import get_session
+from fastapi import HTTPException
+from backend.api import project_graph_agent_view as agent_api
 from backend.models import User
 
 A, B, C, D, I = (f'{n}{n}{n}{n}{n}{n}{n}{n}-0000-4000-8000-000000000000' for n in '12345')
@@ -77,10 +79,11 @@ def api(tmp_path):
 
     def current():
         with Session(engine) as db:
-            return db.get(User, who['id'])
+            return db.get(User, who['id']) if who['id'] else None
     app.dependency_overrides[get_session] = sessions
     app.dependency_overrides[get_current_active_user] = current
     app.dependency_overrides[get_optional_current_user_from_token] = current
+    app.dependency_overrides[agent_api.optional_jwt_user] = current
     with TestClient(app) as client:
         response = client.post('/files', json={'title': '图', 'content': base64.b64encode(archive()).decode()})
         assert response.status_code == 200, response.text
@@ -181,3 +184,109 @@ def test_legacy_nodes_without_dates_get_in_memory_times():
     listed = view.node_list(objects, lambda _, n: n.get('details') or [], file_created_at=42)
     assert next(i for i in listed['items'] if i['id'] == D)['createdAt'] == 42
     assert 'createdAt' not in objects[D]
+
+
+def check_writes(client, rid, collaborative):
+    base = f'/files/{rid}/agent'
+    revision = client.get(f'{base}/overview').json()['revision']
+    stale = client.post(f'{base}/nodes', json={'title': 'x', 'expectedRevision': revision - 1})
+    assert stale.status_code == 409
+    added = client.post(f'{base}/nodes', json={'title': '新节点', 'body': '# 标题\n- 甲\n- 乙\n正文', 'parentId': A,
+                                               'expectedRevision': revision})
+    assert added.status_code == 200, added.text
+    new = added.json()
+    assert new['revision'] > revision and new['collaborative'] is collaborative
+    detail = client.get(f'{base}/nodes/{new["id"]}').json()
+    assert detail['text'] == '标题\n甲\n乙\n正文' and detail['incoming'][0]['id'] == A
+    assert detail['createdAt'] == detail['updatedAt']
+    boxes = [(n['x'], n['y']) for n in client.get(f'{base}/graph').json()['nodes'] if n['id'] != new['id']]
+    assert (new['x'], new['y']) not in boxes
+
+    edited = client.patch(f'{base}/nodes/{new["id"]}', json={'title': '改名', 'body': '新正文'})
+    assert edited.status_code == 200, edited.text
+    detail2 = client.get(f'{base}/nodes/{new["id"]}').json()
+    assert (detail2['title'], detail2['text']) == ('改名', '新正文')
+    assert detail2['updatedAt'] >= detail['updatedAt'] and detail2['createdAt'] == detail['createdAt']
+
+    orphan = client.post(f'{base}/nodes', json={'title': '孤立新节点'}).json()
+    edge = client.post(f'{base}/edges', json={'source': new['id'], 'target': orphan['id'], 'label': '下一步'})
+    assert edge.status_code == 200, edge.text
+    assert client.post(f'{base}/edges', json={'source': 'missing', 'target': A}).status_code == 404
+    assert client.get(f'{base}/overview').json()['edgeCount'] == 4
+    assert client.delete(f'{base}/edges/{edge.json()["id"]}').status_code == 200
+    assert client.get(f'{base}/overview').json()['edgeCount'] == 3
+
+    removed = client.delete(f'{base}/nodes/{new["id"]}')
+    assert removed.status_code == 200, removed.text
+    assert removed.json()['edges'] == [new['edgeId']]
+    overview = client.get(f'{base}/overview').json()
+    assert (overview['nodeCount'], overview['edgeCount']) == (6, 2)
+    assert client.get(f'{base}/nodes/{new["id"]}').status_code == 404
+    assert {'POST', 'PATCH', 'DELETE'} <= {item['method'] for item in overview['api']}
+
+
+def test_writes_in_ordinary_storage(api):
+    client, _, rid = api
+    check_writes(client, rid, False)
+    # The stored PRG still round-trips through the ordinary reader.
+    assert client.get(f'/files/{rid}').status_code == 200
+
+
+def test_writes_in_collaborative_storage(api):
+    client, _, rid = api
+    revision = client.get(f'/files/{rid}').json()['revision']
+    assert client.post(f'/files/{rid}/collaboration', json={'expectedRevision': revision}).status_code == 200
+    check_writes(client, rid, True)
+
+
+def test_writes_need_editor_and_linked_body_is_refused(api):
+    client, who, rid = api
+    assert client.post(f'/files/{rid}/nodes/{A}/document', json={'action': 'promote'}).status_code == 200
+    assert client.patch(f'/files/{rid}/agent/nodes/{A}', json={'body': 'x'}).status_code == 409
+    assert client.patch(f'/files/{rid}/agent/nodes/{A}', json={'title': '根'}).status_code == 200
+    assert client.put(f'/files/{rid}/access', json={'userId': 2, 'role': 'viewer'}).status_code == 200
+    who['id'] = 2
+    assert client.post(f'/files/{rid}/agent/nodes', json={'title': 'x'}).status_code in (403, 404)
+
+
+def test_plain_text_separates_nested_blocks():
+    value = [{'type': 'codeyun-conversation', 'children': [
+        {'type': 'codeyun-conversation-question', 'children': [p('问题')]},
+        {'type': 'codeyun-conversation-answer', 'application': 'claude', 'children': [p('回答')]}]}]
+    assert view.block_text(value) == '历史提问：\n问题\n历史回复 · claude：\n回答'
+
+
+def test_cli_writes_through_server_commit(api, tmp_path, monkeypatch):
+    import backend.db
+    from backend.core.project_graph import agent_cli
+    client, _, rid = api
+    engine = create_engine(f'sqlite:///{tmp_path / "agent.db"}', connect_args={'check_same_thread': False})
+    monkeypatch.setattr(backend.db, 'engine', engine)
+    revision = client.get(f'/files/{rid}/head').json()['revision']
+    result = agent_cli.write_graph(rid, lambda m, s, u: m.agent_add_node(rid, m.AddNode(title='CLI', parentId=B), s, u))
+    assert result['revision'] == revision + 1
+    assert client.get(f'/files/{rid}/agent/nodes/{result["id"]}').json()['incoming'][0]['id'] == B
+    engine.dispose()
+
+
+def test_device_token_acts_as_owner_and_jwt_is_unchanged(api, monkeypatch):
+    client, who, rid = api
+
+    def validate(token):
+        if token != 'device-secret':
+            raise HTTPException(401, 'Invalid authentication token')
+    monkeypatch.setattr(agent_api, 'validate_api_token_value', validate)
+    base = f'/files/{rid}/agent'
+    who['id'] = None  # No user JWT on these requests.
+    for headers in ({'X-Device-Token': 'device-secret'}, {'Authorization': 'Bearer device-secret'}):
+        assert client.get(f'{base}/overview', headers=headers).status_code == 200
+    added = client.post(f'{base}/nodes', json={'title': '设备写入'}, headers={'X-Device-Token': 'device-secret'})
+    assert added.status_code == 200, added.text
+    assert client.delete(f'{base}/nodes/{added.json()["id"]}', headers={'X-Device-Token': 'device-secret'}).status_code == 200
+    assert client.get(f'{base}/overview', headers={'X-Device-Token': 'wrong'}).status_code == 401
+    assert client.get(f'{base}/overview').status_code == 401
+    # JWT path unchanged: strangers 404, the owner reads.
+    who['id'] = 2
+    assert client.get(f'{base}/overview').status_code == 404
+    who['id'] = 1
+    assert client.get(f'{base}/overview').status_code == 200

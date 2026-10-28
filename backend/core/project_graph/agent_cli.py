@@ -3,6 +3,8 @@
 `context` reads a running task's connected index through the local API.
 `overview` / `nodes` / `graph` / `node` read one graph directly from the local
 database as its owner, with the same shapes as /files/{id}/agent/... (read-only).
+`add-node` / `edit-node` / `rm-node` / `add-edge` / `rm-edge` write as the graph
+owner through the same server-side commit as the HTTP write endpoints.
 """
 import argparse
 import json
@@ -28,6 +30,24 @@ def read_graph(doc_id: int, render):
         return render(entry, objects, collaborative, created, body_reader(session, owner))
 
 
+def write_graph(doc_id: int, call):
+    """`await call(api, session, owner)` with one agent write endpoint as the graph owner."""
+    import asyncio
+    from fastapi import HTTPException
+    from sqlmodel import Session
+    from backend.api import project_graph_agent_view as api
+    from backend.db import engine
+    from backend.models import GraphResource, User
+    with Session(engine) as session:
+        entry = session.get(GraphResource, doc_id)
+        if not entry or entry.deleted or entry.kind != 'document':
+            raise SystemExit(f'图文件不存在：{doc_id}')
+        try:
+            return asyncio.run(call(api, session, session.get(User, entry.owner_id)))
+        except HTTPException as exc:
+            raise SystemExit(f'{exc.status_code} {exc.detail}') from exc
+
+
 def main():
     sys.stdout.reconfigure(encoding='utf-8')
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -51,7 +71,44 @@ def main():
     node.add_argument('doc_id', type=int)
     node.add_argument('node_id')
     node.add_argument('--depth', type=int, choices=[0, 1, 2], default=0)
+    add_node = commands.add_parser('add-node', help='Create a node; --body is Markdown or plain text')
+    add_node.add_argument('doc_id', type=int)
+    add_node.add_argument('title')
+    add_node.add_argument('--body')
+    add_node.add_argument('--parent', help='Parent node id: adds parent→new edge and places nearby')
+    edit_node = commands.add_parser('edit-node', help='Change title and/or replace the whole body')
+    edit_node.add_argument('doc_id', type=int)
+    edit_node.add_argument('node_id')
+    edit_node.add_argument('--title')
+    edit_node.add_argument('--body')
+    rm_node = commands.add_parser('rm-node', help='Delete a node and its edges')
+    rm_node.add_argument('doc_id', type=int)
+    rm_node.add_argument('node_id')
+    add_edge = commands.add_parser('add-edge', help='Create a directed edge')
+    add_edge.add_argument('doc_id', type=int)
+    add_edge.add_argument('source')
+    add_edge.add_argument('target')
+    add_edge.add_argument('--label', default='')
+    rm_edge = commands.add_parser('rm-edge', help='Delete an edge')
+    rm_edge.add_argument('doc_id', type=int)
+    rm_edge.add_argument('edge_id')
+    for command in (add_node, edit_node, rm_node, add_edge, rm_edge):
+        command.add_argument('--expected-revision', type=int, help='Fail with 409 unless the file is at this revision')
     args = parser.parse_args()
+
+    writes = {
+        'add-node': lambda api, s, u: api.agent_add_node(args.doc_id, api.AddNode(
+            title=args.title, body=args.body, parentId=args.parent, expectedRevision=args.expected_revision), s, u),
+        'edit-node': lambda api, s, u: api.agent_edit_node(args.doc_id, args.node_id, api.EditNode(
+            title=args.title, body=args.body, expectedRevision=args.expected_revision), s, u),
+        'rm-node': lambda api, s, u: api.agent_remove_node(args.doc_id, args.node_id, args.expected_revision, s, u),
+        'add-edge': lambda api, s, u: api.agent_add_edge(args.doc_id, api.AddEdge(
+            source=args.source, target=args.target, label=args.label, expectedRevision=args.expected_revision), s, u),
+        'rm-edge': lambda api, s, u: api.agent_remove_edge(args.doc_id, args.edge_id, args.expected_revision, s, u),
+    }
+    if args.command in writes:
+        print(json.dumps(write_graph(args.doc_id, writes[args.command]), ensure_ascii=False, indent=2))
+        return
 
     if args.command == 'context':
         from backend.core.project_graph.agent_worker import task_api, materialize_body
