@@ -19,6 +19,7 @@ interface UserState {
   user: User | null;
   loading: boolean;
   error: string | null;
+  profileFailed: boolean;
 }
 
 export const useUserStore = defineStore('user', {
@@ -28,6 +29,7 @@ export const useUserStore = defineStore('user', {
     user: null,
     loading: false,
     error: null,
+    profileFailed: false,
   }),
 
   getters: {
@@ -109,12 +111,14 @@ export const useUserStore = defineStore('user', {
         api.defaults.headers.common['Authorization'] = `Bearer ${this.token}`;
         const response = await api.get('/auth/me');
         this.user = response.data;
+        this.profileFailed = false;
       } catch (err: any) {
         // 仅在明确的 401 未授权时登出
         // 如果是网络错误（后端重启中）或服务器错误，保留 Token，避免用户被强制登出
         if (err.response && err.response.status === 401) {
           this.logout();
         } else {
+          this.profileFailed = true;
           console.warn('Failed to fetch user profile (session kept):', err.message || err);
         }
       }
@@ -172,11 +176,14 @@ export const useUserStore = defineStore('user', {
       }
     },
 
-    // 初始化时恢复会话
+    // 初始化时恢复会话；/auth/me 非 401 失败（后端重启、网络抖动）就退避重试（之后每 30 秒一次），免得已登录却一直当成未登录。
     async initialize() {
-      if (this.token) {
-        api.defaults.headers.common['Authorization'] = `Bearer ${this.token}`;
+      if (!this.token) return;
+      api.defaults.headers.common['Authorization'] = `Bearer ${this.token}`;
+      for (let i = 0; !this.user && this.token; i++) {
         await this.fetchUserProfile();
+        if (this.user || !this.token) return;
+        await new Promise((resolve) => setTimeout(resolve, ([1, 2, 4, 8, 15][i] ?? 30) * 1000));
       }
     }
   },
