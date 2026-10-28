@@ -5,7 +5,9 @@ export type Executor = 'cc' | 'codex';
 export type AgentStatus = { conversationId: string; roundId: string; state: string; recoveryScheduled?: boolean };
 /** Exactly what the draft holds: full blocks (numbered paragraphs, images,
  * collapses), never text parsed into boundaries. */
-export type DraftSubmission = { conversationId: string; draftId: string; executor: Executor; blocks: unknown[] };
+export type DraftSubmission = { conversationId: string; draftId: string; executor: Executor; blocks: unknown[]; session?: SessionMode };
+/** 'resume' (default) continues the last recorded agent session; 'new' starts one with this block's history. */
+export type SessionMode = 'resume' | 'new';
 type Block = { type?: string; text?: string; url?: string; children?: Block[]; [key: string]: unknown };
 
 const MEDIA = new Set(['img', 'image', 'video', 'audio', 'file', 'media_embed', 'equation', 'inline_equation', 'table']);
@@ -40,4 +42,12 @@ export function roundStatusLabel(statuses: AgentStatus[], conversationId: string
   const top = tasks.sort((a, b) => (RANK.indexOf(a.state) + 1 || 99) - (RANK.indexOf(b.state) + 1 || 99))[0];
   if (top) return STATE_LABELS[top.state] ?? '处理中';
   return answered ? '已回复' : '';
+}
+
+const APP_NAMES: Record<string, string> = { cc: 'Claude Code', claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
+/** Hover hint of a round tab: who answered and in which native session. */
+export function roundSessionHint(children: Block[]) {
+  return children.filter(child => child?.type === 'codeyun-conversation-answer')
+    .map(answer => [APP_NAMES[String(answer.application)] || 'AI', answer.sessionId ? '会话 ' + String(answer.sessionId) : ''].filter(Boolean).join(' · '))
+    .join('\n');
 }

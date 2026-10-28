@@ -109,12 +109,13 @@ test('an unresolved import keeps its explanation but offers no manual reference 
 })
 
 test('a legacy inline body still offers promotion to an independent document', async () => {
-  const { app, node, requests } = mountTool()
+  const { app, node, tool, requests } = mountTool()
   node.value = { id: 'n1', title: 'N', value: [{ type: 'p', children: [{ text: 'old' }] }] }
   await nextTick()
-  const buttons = [...pane().querySelectorAll('button')]
-  assert.deepEqual(buttons.map(b => b.textContent), ['转为独立文档'])
-  buttons[0].click()
+  // Promotion lives in the pane header (GraphWorkspace #details-title); the body adds no extra row.
+  assert.equal(pane().querySelectorAll('button').length, 0)
+  assert.equal(tool.value.canPromote, true)
+  tool.value.promote()
   assert.deepEqual(requests, [['n1', 'promote', undefined]])
   app.unmount()
 })

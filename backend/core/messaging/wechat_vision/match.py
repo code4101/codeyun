@@ -113,6 +113,28 @@ def scan(reference: np.ndarray, frame: np.ndarray, region: Box | None = None, *,
     return sorted(found, key=lambda item: -item.similarity)
 
 
+def scan_scaled(template: np.ndarray, frame: np.ndarray, region: Box, *, scales=None,
+                min_score: float = 0.85) -> Match | None:
+    """Best placement of ``template`` at any scale inside ``region`` (normalized correlation).
+
+    For content whose on-screen size is unknown, e.g. an archived image
+    thumbnail shown as a chat bubble. ``similarity`` is correlation × 100.
+    """
+    rx, ry, rw, rh = region
+    area = frame[ry:ry + rh, rx:rx + rw]
+    best: Match | None = None
+    for scale in scales if scales is not None else np.arange(0.3, 2.51, 0.05):
+        w, h = int(round(template.shape[1] * scale)), int(round(template.shape[0] * scale))
+        if w < 12 or h < 12 or w > area.shape[1] or h > area.shape[0]:
+            continue
+        resized = cv2.resize(template, (w, h), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
+        scores = cv2.matchTemplate(area, resized, cv2.TM_CCOEFF_NORMED)
+        _, score, _, loc = cv2.minMaxLoc(scores)
+        if score >= min_score and (best is None or score * 100 > best.similarity):
+            best = Match((rx + loc[0], ry + loc[1], w, h), float(score * 100))
+    return best
+
+
 def ocr_lines(image: np.ndarray, origin: tuple[int, int] = (0, 0)) -> list[dict]:
     """OCR text lines of ``image`` with boxes translated by ``origin`` (frame pixels)."""
     from backend.core.ocr.preview import run_paddle_ocr_preview

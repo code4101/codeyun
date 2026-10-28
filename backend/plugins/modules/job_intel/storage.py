@@ -1,0 +1,287 @@
+"""公开岗位情报的独立 SQLite 存储（本模块是 ``data_dir/job_intel/job_intel.sqlite3`` 的唯一提供方）。
+
+数据模型：
+- ``jobs``：按规范 URL 去重。列表摘要与详情分别保存在 ``list_snapshot``/``detail_snapshot``，
+  对外字段取“详情优先、列表补位”，因此列表的空字段或不同写法不会抹掉/反复改写详情。
+  ``content_hash`` 只覆盖 ``BUSINESS_FIELDS``，不含抓取时间、证据和跟踪参数。
+  抓取失败、缺失或 404 都不会关闭岗位；``detail_status`` 只记录最近一次详情抓取结果。
+- ``job_flags``：收藏/忽略/备注，由用户维护，采集从不写入。
+- ``job_changes``：业务字段变化历史，同一 run 内对同一岗位合并为一条。
+- ``companies``：按规范名称（或同一官网主机）归并，只保存页面给出的名称和 URL。
+- ``runs`` / ``source_health``：每次采集与每个来源的健康状态。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sqlite3
+import time
+import unicodedata
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterator
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from . import paths
+from .parsing import normalize_liepin_job_url
+from .profile import JobProfile
+from .scoring import detect_work_types, parse_salary, score_job
+
+BUSINESS_FIELDS = (
+    "title", "company", "company_url", "location", "salary_text", "description",
+    "requirements", "employment_type", "published_at",
+)
+RUN_FINAL_STATUSES = ("success", "partial", "failed", "blocked", "interrupted")
+SORTS = {
+    "score": "j.score DESC, j.last_seen DESC",
+    "last_seen": "j.last_seen DESC",
+    "first_seen": "j.first_seen DESC",
+    "last_changed": "j.last_changed DESC",
+    "published_at": "j.published_at IS NULL, j.published_at DESC, j.last_seen DESC",
+}
+_TRACKING_PARAMS = re.compile(
+    r"^(utm_\w+|d_\w+|spm|pgref|skid|fkid|ckid|sfrom|curpage|pagesize|index|traceid)$", re.I
+)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS companies (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE,
+    url TEXT, url_host TEXT, first_seen REAL NOT NULL, last_seen REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, source_id TEXT NOT NULL,
+    company_id INTEGER REFERENCES companies(id),
+    title TEXT, company TEXT, company_url TEXT, location TEXT, salary_text TEXT,
+    description TEXT, requirements TEXT, employment_type TEXT, published_at TEXT,
+    salary_min INTEGER, salary_max INTEGER, salary_currency TEXT, salary_period TEXT, salary_months INTEGER,
+    work_types TEXT NOT NULL DEFAULT '',
+    list_snapshot TEXT NOT NULL DEFAULT '{}', detail_snapshot TEXT NOT NULL DEFAULT '{}',
+    list_evidence TEXT, detail_evidence TEXT,
+    content_hash TEXT NOT NULL, score INTEGER, score_detail TEXT,
+    first_seen REAL NOT NULL, last_seen REAL NOT NULL, last_changed REAL NOT NULL,
+    first_run_id INTEGER, last_run_id INTEGER, detail_status TEXT, detail_checked_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_company ON jobs(company_id);
+CREATE TABLE IF NOT EXISTS job_flags (
+    job_id INTEGER PRIMARY KEY REFERENCES jobs(id), starred INTEGER NOT NULL DEFAULT 0,
+    ignored INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS job_changes (
+    id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL REFERENCES jobs(id), run_id INTEGER,
+    changed_at REAL NOT NULL, fields TEXT NOT NULL, old_hash TEXT, new_hash TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_changes_job ON job_changes(job_id, run_id);
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY, trigger TEXT NOT NULL, status TEXT NOT NULL,
+    started_at REAL NOT NULL, finished_at REAL, keywords TEXT NOT NULL DEFAULT '[]',
+    counts TEXT NOT NULL DEFAULT '{}', sources TEXT NOT NULL DEFAULT '[]', error TEXT
+);
+CREATE TABLE IF NOT EXISTS source_health (
+    source_id TEXT PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL, last_status TEXT NOT NULL,
+    last_run_id INTEGER, last_checked_at REAL NOT NULL, last_success_at REAL,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0, last_error TEXT, last_counts TEXT NOT NULL DEFAULT '{}'
+);
+"""
+
+
+@contextmanager
+def connect(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
+    """Open the module database (schema ensured), commit on success, always close."""
+    path = Path(db_path) if db_path else paths.database_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), timeout=15)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.executescript(SCHEMA)
+        yield conn
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def canonical_job_url(url: str) -> str:
+    """Canonical job URL used as the dedupe key.
+
+    Liepin details collapse to ``https://www.liepin.com/job/<id>.shtml``; other URLs drop
+    the fragment and tracking query parameters (``utm_*``、``spm``、``pgRef``…), keeping
+    business parameters in their original order.
+    """
+    liepin = normalize_liepin_job_url(url, url)
+    if liepin:
+        return liepin
+    parts = urlsplit(str(url).strip())
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not _TRACKING_PARAMS.match(k)]
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path or "/", urlencode(query), ""))
+
+
+def company_key(name: str) -> str:
+    """Normalised company name: NFKC, casefold, whitespace removed."""
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", name or "")).casefold()
+
+
+def _norm(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = re.sub(r"\s+", " ", str(value)).strip()
+    return text or None
+
+
+def content_hash(fields: dict[str, Any]) -> str:
+    """SHA-256 (16 hex) of whitespace-normalised ``BUSINESS_FIELDS``."""
+    basis = {key: _norm(fields.get(key)) for key in BUSINESS_FIELDS}
+    return hashlib.sha256(json.dumps(basis, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def _loads(text: str | None, default: Any) -> Any:
+    try:
+        return json.loads(text) if text else default
+    except ValueError:
+        return default
+
+
+def _resolve_company(conn: sqlite3.Connection, name: str | None, url: str | None, now: float) -> int | None:
+    """Find or create a company by normalised name, or by the same URL host."""
+    if not name:
+        return None
+    key = company_key(name)
+    host = (urlsplit(url).hostname or "").lower() if url else ""
+    row = conn.execute("SELECT id, url FROM companies WHERE name_key=?", (key,)).fetchone()
+    if row is None and host and host not in {"www.liepin.com", "liepin.com"}:
+        row = conn.execute("SELECT id, url FROM companies WHERE url_host=?", (host,)).fetchone()
+    if row is None:
+        cur = conn.execute(
+            "INSERT INTO companies(name, name_key, url, url_host, first_seen, last_seen) VALUES (?,?,?,?,?,?)",
+            (name, key, url, host or None, now, now),
+        )
+        return int(cur.lastrowid)
+    conn.execute(
+        "UPDATE companies SET last_seen=?, url=COALESCE(url, ?), url_host=COALESCE(url_host, ?) WHERE id=?",
+        (now, url, host or None, row["id"]),
+    )
+    return int(row["id"])
+
+
+def _merge_snapshot(current: dict[str, Any], job: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(current)
+    for key in BUSINESS_FIELDS:
+        value = job.get(key)
+        if value is not None and str(value).strip():
+            merged[key] = value
+    return merged
+
+
+def upsert_job(
+    conn: sqlite3.Connection, job: dict[str, Any], *, kind: str, source_id: str,
+    run_id: int | None, profile: JobProfile | None = None, now: float | None = None,
+) -> str:
+    """Insert or merge one parsed job (``parsing`` dict) and return ``new``/``changed``/``unchanged``.
+
+    ``kind`` is ``"list"`` (search summary) or ``"detail"`` (detail page / JSON-LD). Only
+    non-empty incoming fields are merged into that kind's snapshot; effective fields are
+    detail-first. A change row is written only for jobs first seen in an earlier run, and
+    multiple changes within one run are merged into a single row. Flags are never touched.
+    """
+    if kind not in {"list", "detail"}:
+        raise ValueError("kind must be 'list' or 'detail'")
+    now = time.time() if now is None else now
+    url = canonical_job_url(str(job["url"]))
+    row = conn.execute("SELECT * FROM jobs WHERE url=?", (url,)).fetchone()
+    list_snap = _loads(row["list_snapshot"], {}) if row else {}
+    detail_snap = _loads(row["detail_snapshot"], {}) if row else {}
+    if kind == "list":
+        list_snap = _merge_snapshot(list_snap, job)
+    else:
+        detail_snap = _merge_snapshot(detail_snap, job)
+    effective = {key: detail_snap.get(key) or list_snap.get(key) for key in BUSINESS_FIELDS}
+    new_hash = content_hash(effective)
+    host = urlsplit(url).hostname or ""
+    salary = parse_salary(effective["salary_text"], default_currency="CNY" if host.endswith("liepin.com") else None)
+    columns: dict[str, Any] = {
+        **effective,
+        "company_id": _resolve_company(conn, effective["company"], effective["company_url"], now),
+        "salary_min": salary["min"], "salary_max": salary["max"], "salary_currency": salary["currency"],
+        "salary_period": salary["period"], "salary_months": salary["months"],
+        "work_types": "".join(f",{name}" for name in detect_work_types(effective)) + ",",
+        "list_snapshot": json.dumps(list_snap, ensure_ascii=False),
+        "detail_snapshot": json.dumps(detail_snap, ensure_ascii=False),
+        "content_hash": new_hash, "last_seen": now, "last_run_id": run_id,
+    }
+    if profile is not None:
+        detail = score_job(effective, profile)
+        columns.update(score=detail["score"], score_detail=json.dumps(detail, ensure_ascii=False))
+    evidence = job.get("evidence")
+    if evidence is not None:
+        key = "list_evidence" if kind == "list" else "detail_evidence"
+        columns[key] = evidence if isinstance(evidence, str) else json.dumps(evidence, ensure_ascii=False)
+    if kind == "detail":
+        columns.update(detail_status="ok", detail_checked_at=now)
+    if row is None:
+        columns.update(url=url, source_id=source_id, first_seen=now, last_changed=now, first_run_id=run_id)
+        names = ", ".join(columns)
+        conn.execute(f"INSERT INTO jobs({names}) VALUES ({', '.join('?' * len(columns))})", list(columns.values()))
+        return "new"
+    changed = {
+        key: [row[key], effective[key]] for key in BUSINESS_FIELDS if _norm(row[key]) != _norm(effective[key])
+    }
+    record_change = bool(changed) and not (run_id is not None and row["first_run_id"] == run_id)
+    if changed:
+        columns["last_changed"] = now
+    assignments = ", ".join(f"{key}=?" for key in columns)
+    conn.execute(f"UPDATE jobs SET {assignments} WHERE id=?", [*columns.values(), row["id"]])
+    if record_change:
+        _record_change(conn, row["id"], run_id, changed, row["content_hash"], new_hash, now)
+    return "changed" if changed else "unchanged"
+
+
+def _record_change(
+    conn: sqlite3.Connection, job_id: int, run_id: int | None, changed: dict[str, list[Any]],
+    old_hash: str, new_hash: str, now: float,
+) -> None:
+    existing = None
+    if run_id is not None:
+        existing = conn.execute(
+            "SELECT id, fields, old_hash FROM job_changes WHERE job_id=? AND run_id=?", (job_id, run_id)
+        ).fetchone()
+    if existing is None:
+        conn.execute(
+            "INSERT INTO job_changes(job_id, run_id, changed_at, fields, old_hash, new_hash) VALUES (?,?,?,?,?,?)",
+            (job_id, run_id, now, json.dumps(changed, ensure_ascii=False), old_hash, new_hash),
+        )
+        return
+    fields = _loads(existing["fields"], {})
+    for key, (old, new) in changed.items():
+        fields[key] = [fields[key][0] if key in fields else old, new]
+    fields = {key: pair for key, pair in fields.items() if _norm(pair[0]) != _norm(pair[1])}
+    if fields:
+        conn.execute(
+            "UPDATE job_changes SET fields=?, new_hash=?, changed_at=? WHERE id=?",
+            (json.dumps(fields, ensure_ascii=False), new_hash, now, existing["id"]),
+        )
+    else:
+        conn.execute("DELETE FROM job_changes WHERE id=?", (existing["id"],))
+
+
+def mark_detail_status(conn: sqlite3.Connection, url: str, status: str, now: float | None = None) -> None:
+    """Record a failed/odd detail fetch (``not_found``/``blocked``/``no_jsonld``/``error``…).
+
+    Business fields, ``last_seen`` and flags stay untouched; a job is never closed here.
+    """
+    conn.execute(
+        "UPDATE jobs SET detail_status=?, detail_checked_at=? WHERE url=?",
+        (status, time.time() if now is None else now, canonical_job_url(url)),
+    )
+
+
+def needs_detail(conn: sqlite3.Connection, url: str, *, recheck_days: int, now: float | None = None) -> bool:
+    """True when the job has no successful detail yet or its last check is older than ``recheck_days``."""
+    row = conn.execute(
+        "SELECT detail_status, detail_checked_at FROM jobs WHERE url=?", (canonical_job_url(url),)
+    ).fetchone()
+    if row is None or row["detail_status"] != "ok" or row["detail_checked_at"] is None:
+        return True
+    return (time.time() if now is None else now) - float(row["detail_checked_at"]) >= recheck_days * 86400

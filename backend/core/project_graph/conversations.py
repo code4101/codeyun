@@ -4,7 +4,7 @@ A conversation is a normal Plate element tree; rich blocks always live in
 ``children`` and are never serialized into metadata::
 
     CONVERSATION{id, conversationId, title, collapsed, children: [
-        TURN{id, roundId, children: [QUESTION{children}, ANSWER{aiTaskId, application, children}...]},
+        TURN{id, roundId, children: [QUESTION{children}, ANSWER{aiTaskId, application, sessionId?, children}...]},
         ...,
         DRAFT{children: [empty paragraph]},
     ]}
@@ -140,8 +140,13 @@ def append_answer(
     task_id: str,
     application: str,
     answer_blocks: Iterable[Block],
+    session_id: str = "",
 ) -> Block:
     """Return a copy with an ANSWER for ``task_id`` appended to the turn ``round_id``.
+
+    ``session_id`` is the native agent session (Claude Code / Codex) that
+    produced the answer; it is stored as ``sessionId`` so a follow-up can
+    resume that session (see ``latest_session``).
 
     Retries with an already-present ``task_id`` (anywhere in the tree) return an
     unchanged copy. Drafts and other turns are preserved. Raises ``ValueError``
@@ -153,16 +158,32 @@ def append_answer(
         raise ValueError(f"conversation round not found: {round_id}")
     if _has_task(result, task_id):
         return result
-    turn.setdefault("children", []).append(
-        {
-            "type": ANSWER,
-            "id": stable_id(task_id, "answer"),
-            "aiTaskId": task_id,
-            "application": application,
-            "children": _blocks(answer_blocks),
-        }
-    )
+    answer = {
+        "type": ANSWER,
+        "id": stable_id(task_id, "answer"),
+        "aiTaskId": task_id,
+        "application": application,
+        "children": _blocks(answer_blocks),
+    }
+    if session_id:
+        answer["sessionId"] = session_id
+    turn.setdefault("children", []).append(answer)
     return result
+
+
+def latest_session(conversation: Block) -> dict[str, str] | None:
+    """Return ``{sessionId, application, roundId}`` of the last answer that recorded a session.
+
+    Later turns win; within a turn the last answer wins. ``None`` when no
+    answer carries a ``sessionId``.
+    """
+    found = None
+    for turn in turns(conversation):
+        for child in turn.get("children") or []:
+            if isinstance(child, dict) and child.get("type") == ANSWER and child.get("sessionId"):
+                found = {"sessionId": str(child["sessionId"]), "application": str(child.get("application") or ""),
+                         "roundId": str(turn.get("roundId") or "")}
+    return found
 
 
 def history_blocks(conversation: Block, before_round_id: str | None = None) -> list[Block]:

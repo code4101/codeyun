@@ -159,7 +159,7 @@ onBeforeUnmount(() => { disposed = true; observer?.disconnect(); stopResize?.();
         <Teleport v-if="mountedTools.has(tool.id)" :to="`#${workspaceId}-${compact ? 'mobile' : dock.position(tool.id)}`">
           <WorkbenchPane v-show="toolVisible(tool.id)" class="dock-tool" :style="compact ? {} : placement(tool.id)" :data-dock-tool="tool.id" :aria-label="tool.title">
             <template v-if="compact ? $slots[`${tool.id}-actions`] : dock.position(tool.id) !== 'bottom' || $slots[`${tool.id}-actions`]" #header><header class="dock-tool-heading">
-              <strong>{{ tool.title }}</strong>
+              <strong>{{ tool.title }}<slot :name="`${tool.id}-title`" /></strong>
               <slot :name="`${tool.id}-actions`" />
             </header></template>
             <slot :name="tool.id" :active="toolVisible(tool.id)" />

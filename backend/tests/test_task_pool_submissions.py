@@ -298,3 +298,65 @@ def test_explicit_round_is_marked_submitted_and_legacy_rounds_are_not(engine):
     assert 'submitted' not in old and 'submitted' not in conv.question_of(old)
     assert new['submitted'] is True and new['submissionKey'] == draft_id
     assert conv.question_of(new)['submitted'] is True and conv.question_of(new)['children'] == RICH
+
+
+def answered_round(engine, blocks, *, session_id, executor='cc', key='d1', draft='d1'):
+    """Submit ``blocks`` and write its answer as if the native agent ran in ``session_id``."""
+    _, task_id = submit(engine, blocks, draft=draft, key=key, executor=executor)
+    with Session(engine) as session:
+        row = session.get(TaskPoolItem, task_id)
+        row.session_json = {**(row.session_json or {}), 'sessionId': session_id}
+        session.add(row)
+        session.commit()
+        assert submissions.write_answer(session, session.get(TaskPoolItem, task_id), '答', '')['status'] == 'applied'
+    return task_id
+
+
+def followup(engine, text='追问', **extra):
+    value = doc_value(engine)
+    draft = value[0]['children'][-1]
+    blocks = [{'type': 'p', 'children': [{'text': text}]}]
+    draft['children'] = blocks
+    save_value(engine, value)
+    _, task_id = submit(engine, blocks, draft=draft['id'], key=draft['id'], **extra)
+    return task(engine, task_id)
+
+
+def test_answer_records_native_session_id(engine):
+    add_doc(engine, [conversation(RICH)])
+    answered_round(engine, RICH, session_id='sess-1')
+    [turn] = conv.turns(doc_value(engine)[0])
+    [answer] = [c for c in turn['children'] if c['type'] == conv.ANSWER]
+    assert answer['sessionId'] == 'sess-1'
+    assert conv.latest_session(doc_value(engine)[0]) == {'sessionId': 'sess-1', 'application': 'claude',
+                                                         'roundId': turn['roundId']}
+
+
+def test_followup_resumes_last_session_by_default_without_resending_history(engine):
+    add_doc(engine, [conversation(RICH)])
+    answered_round(engine, RICH, session_id='sess-1')
+    context = followup(engine).input_json['context']
+    assert context['session']['mode'] == 'resume' and context['session']['sessionId'] == 'sess-1'
+    assert 'history' not in context
+
+
+def test_followup_new_session_carries_history_and_old_session_id(engine):
+    add_doc(engine, [conversation(RICH)])
+    answered_round(engine, RICH, session_id='sess-1')
+    context = followup(engine, session_mode='new').input_json['context']
+    assert context['session'] == {'mode': 'new', 'previousSessionId': 'sess-1', 'reason': 'requested'}
+    assert context['history'][0]['children'] == RICH
+
+
+def test_followup_with_other_executor_cannot_resume(engine):
+    add_doc(engine, [conversation(RICH)])
+    answered_round(engine, RICH, session_id='sess-1')
+    context = followup(engine, executor='codex').input_json['context']
+    assert context['session']['mode'] == 'new' and context['session']['reason'] == 'executor_changed'
+
+
+def test_invalid_session_mode_is_rejected(engine):
+    add_doc(engine, [conversation(RICH)])
+    with pytest.raises(HTTPException) as exc:
+        submit(engine, RICH, session_mode='fork')
+    assert exc.value.status_code == 422

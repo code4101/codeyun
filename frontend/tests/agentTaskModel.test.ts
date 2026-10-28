@@ -4,7 +4,7 @@ import test from 'node:test'
 import {
   STATE_LABELS, adoptSubmittedConversation, requestErrorText, submitWithStableKey, taskActions, waitReasonText,
 } from '../src/components/agent-tasks/agentTaskModel.ts'
-import { draftHasContent, newConversation, roundStatusLabel } from '../../integrations/project-graph/overlay/plateConversationModel.ts'
+import { draftHasContent, newConversation, roundSessionHint, roundStatusLabel } from '../../integrations/project-graph/overlay/plateConversationModel.ts'
 
 const body = {
   documentId: '42', conversationId: 'conv-1', draftId: 'draft-1', submissionKey: 'ignored', executor: 'cc' as const,
@@ -101,10 +101,26 @@ test('a late submit response replaces only that conversation and keeps other loc
   assert.equal(adoptSubmittedConversation(local, server, 'missing'), null)
 })
 
-test('only explicitly submitted rounds are locked; old promoted questions stay editable', async () => {
+test('history rounds are editable notes; labels never restate tabs or controls', async () => {
   const kit = await readFile(new URL('../../integrations/project-graph/overlay/plateConversationKit.tsx', import.meta.url), 'utf8')
-  assert.match(kit, /question\.submitted === true/)
-  assert.match(kit, /locked \? '我的提问 · 已提交' : '我的提问'/)
-  assert.match(kit, /contentEditable: locked \? false : undefined/)
+  for (const noise of ['我的提问', '· 回复', '追问草稿', '问题草稿', '>执行者', 'codeyun-conversation-label']) assert.ok(!kit.includes(noise), noise)
+  assert.ok(!/contentEditable: (locked|false) \}/.test(kit.slice(kit.indexOf('function QuestionBlock'), kit.indexOf('function DraftBlock'))), 'question and answer stay editable')
   assert.match(kit, /pendingDrafts\.has/)
+  assert.match(kit, /aria-label="执行者"/)
+})
+
+test('a follow-up resumes by default; 新会话提交 is a menu item that sends session new', async () => {
+  const kit = await readFile(new URL('../../integrations/project-graph/overlay/plateConversationKit.tsx', import.meta.url), 'utf8')
+  assert.match(kit, /onClick=\{\(\) => void submit\(\)\}/)
+  assert.match(kit, /role="menuitem"[\s\S]*?onClick=\{\(\) => void submit\('new'\)\}/)
+  assert.match(kit, /session === 'new' \? \{ session \} : \{\}/)
+  const editor = await readFile(new URL('../src/components/PlateEditor.vue', import.meta.url), 'utf8')
+  assert.match(editor, /payload\.session === 'new' \? \{ sessionMode: 'new' as const \}/)
+})
+
+test('a round tab hover names the answering agent and its session', () => {
+  const answer = (application: string, sessionId?: string) => ({ type: 'codeyun-conversation-answer', application, sessionId, children: [] })
+  assert.equal(roundSessionHint([{ type: 'codeyun-conversation-question', children: [] }, answer('claude', 's-1')]), 'Claude Code · 会话 s-1')
+  assert.equal(roundSessionHint([answer('codex')]), 'Codex')
+  assert.equal(roundSessionHint([]), '')
 })

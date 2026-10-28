@@ -196,16 +196,38 @@ def check_writes(client, rid, collaborative):
     assert added.status_code == 200, added.text
     new = added.json()
     assert new['revision'] > revision and new['collaborative'] is collaborative
+    # The body is the node's independent document (as after "promote"), never inline.
+    reference = client.get(f'/files/{rid}/nodes/{new["id"]}/document').json()
+    assert reference['state'] == 'linked' and reference['document']['id'] == new['documentId']
+    assert reference['document']['title'] == '新节点' and reference['document']['formatType'] == 'plate'
     detail = client.get(f'{base}/nodes/{new["id"]}').json()
     assert detail['text'] == '标题\n甲\n乙\n正文' and detail['incoming'][0]['id'] == A
+    listed = next(i for i in client.get(f'{base}/nodes', params={'q': '甲'}).json()['items'] if i['id'] == new['id'])
+    assert listed['hasBody'] and listed['bodyChars'] > 0
     assert detail['createdAt'] == detail['updatedAt']
     boxes = [(n['x'], n['y']) for n in client.get(f'{base}/graph').json()['nodes'] if n['id'] != new['id']]
     assert (new['x'], new['y']) not in boxes
 
     edited = client.patch(f'{base}/nodes/{new["id"]}', json={'title': '改名', 'body': '新正文'})
     assert edited.status_code == 200, edited.text
+    assert edited.json()['changed'] and edited.json()['documentId'] == new['documentId']
     detail2 = client.get(f'{base}/nodes/{new["id"]}').json()
     assert (detail2['title'], detail2['text']) == ('改名', '新正文')
+    assert '新正文' in client.get(f'/note-docs/{new["documentId"]}').json()['content']
+    assert client.get(f'/files/{rid}/nodes/{new["id"]}/document').json()['state'] == 'linked'
+    body_only = client.patch(f'{base}/nodes/{new["id"]}', json={'body': '只改正文'}).json()
+    assert body_only['changed'] and client.get(f'{base}/nodes/{new["id"]}').json()['text'] == '只改正文'
+    titled = client.post(f'{base}/nodes', json={'title': '无正文'}).json()
+    assert 'documentId' not in titled
+    assert client.get(f'/files/{rid}/nodes/{titled["id"]}/document').json()['state'] == 'none'
+    first = client.patch(f'{base}/nodes/{titled["id"]}', json={'body': '首次正文'}).json()
+    assert first['documentId'] and client.get(f'{base}/nodes/{titled["id"]}').json()['text'] == '首次正文'
+    assert client.get(f'/files/{rid}/nodes/{titled["id"]}/document').json()['state'] == 'linked'
+    assert client.delete(f'{base}/nodes/{titled["id"]}').status_code == 200
+    # Legacy inline bodies are replaced in place and never migrated.
+    assert client.patch(f'{base}/nodes/{B}', json={'body': '内嵌新正文'}).status_code == 200
+    assert client.get(f'/files/{rid}/nodes/{B}/document').json()['state'] == 'inline'
+    assert client.get(f'{base}/nodes/{B}').json()['text'] == '内嵌新正文'
     assert detail2['updatedAt'] >= detail['updatedAt'] and detail2['createdAt'] == detail['createdAt']
 
     orphan = client.post(f'{base}/nodes', json={'title': '孤立新节点'}).json()
@@ -239,10 +261,16 @@ def test_writes_in_collaborative_storage(api):
     check_writes(client, rid, True)
 
 
-def test_writes_need_editor_and_linked_body_is_refused(api):
+def test_writes_need_editor_and_linked_body_goes_to_document(api):
     client, who, rid = api
-    assert client.post(f'/files/{rid}/nodes/{A}/document', json={'action': 'promote'}).status_code == 200
-    assert client.patch(f'/files/{rid}/agent/nodes/{A}', json={'body': 'x'}).status_code == 409
+    promoted = client.post(f'/files/{rid}/nodes/{A}/document', json={'action': 'promote'}).json()
+    revision = client.get(f'/files/{rid}/agent/overview').json()['revision']
+    stale = client.patch(f'/files/{rid}/agent/nodes/{A}', json={'body': '过期', 'expectedRevision': revision - 1})
+    assert stale.status_code == 409
+    assert '过期' not in client.get(f'/note-docs/{promoted["documentId"]}').json()['content']
+    assert client.patch(f'/files/{rid}/agent/nodes/{A}', json={'body': '文档正文'}).status_code == 200
+    assert client.get(f'/files/{rid}/agent/nodes/{A}').json()['text'] == '文档正文'
+    assert client.get(f'/files/{rid}/nodes/{A}/document').json()['document']['id'] == promoted['documentId']
     assert client.patch(f'/files/{rid}/agent/nodes/{A}', json={'title': '根'}).status_code == 200
     assert client.put(f'/files/{rid}/access', json={'userId': 2, 'role': 'viewer'}).status_code == 200
     who['id'] = 2

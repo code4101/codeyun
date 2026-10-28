@@ -161,3 +161,17 @@ def test_registry_exposes_internal_attempt_job():
     spec = get_local_job_spec('task-pool.attempt')
     assert spec.user_submittable is False
     assert spec.resource_key({'taskId': 't1', 'attempt': 2}) == 'resource:task-pool:t1:2'
+
+
+@pytest.mark.parametrize('chat, expected', [({'mode': 'resume', 'sessionId': 'sess-chat'}, ('sess-chat', True)),
+                                            ({'mode': 'new', 'previousSessionId': 'sess-chat'}, ('', False))])
+def test_conversation_followup_resumes_only_in_resume_mode(engine, tmp_path, chat, expected):
+    request = {'text': '追问', 'context': {'session': chat, 'priorTaskIds': ['p0']}}
+    patch(engine, kind='submission', root_id='t1', input_json=request, input_hash=store.digest(request))
+    native = FakeNative(engine)
+    run(engine, tmp_path, native)
+    call = native.calls[0]
+    assert (call['session_id'], call['resume']) == expected
+    # A resumed session already holds earlier rounds; prior task summaries are not resent.
+    ctx = (tmp_path / 'art' / '1' / 't1' / 'attempt-1' / 'context.json').read_text('utf-8')
+    assert ('PRIOR_FAILURE_X' in ctx) is (chat['mode'] == 'new')

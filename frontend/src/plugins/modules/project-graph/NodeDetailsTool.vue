@@ -74,6 +74,9 @@ async function organize() {
 /** The normal first edit of a blank node: create its document, then edit it. */
 function createDocument() { if (props.node) { editAfterCreate = props.node.id; request('create') } }
 function request(action: NodeDocumentAction, id?: string) { if (props.node) emit('document', props.node.id, action, id) }
+/** A legacy inline body can be moved into a new independent document (header action). */
+const canPromote = computed(() => !!props.node && body.value.kind === 'inline' && canEditGraph.value)
+function promote() { if (canPromote.value) request('promote') }
 // A late queued inline edit must never overwrite a node that is no longer inline.
 function inlineChange(id: string, value: string) {
   if (!id || props.readOnly || props.node?.readOnly || (id === props.node?.id && body.value.kind !== 'inline')) return
@@ -98,8 +101,8 @@ function timeLabel(value?: number | null) {
 function timeTitle(value?: number | null) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '补齐中'
 }
-// The header owns the mode switch and timestamps; see GraphWorkspace #details-actions.
-defineExpose({ flush, organize, canOrganize, organizing, toggleMode, canEdit, editing, switching, times, timeLabel, timeTitle, documentId })
+// The header owns the document link, promotion, mode switch and timestamps; see GraphWorkspace #details-title/#details-actions.
+defineExpose({ flush, organize, canOrganize, organizing, toggleMode, canEdit, editing, switching, times, timeLabel, timeTitle, documentId, canPromote, promote })
 </script>
 <template>
   <div class="node-details">
@@ -110,10 +113,6 @@ defineExpose({ flush, organize, canOrganize, organizing, toggleMode, canEdit, ed
     <div v-if="node && body.kind === 'unresolved'" class="document-start" role="status">
       <p>导入的正文文档未能恢复{{ body.originId ? `（原文档 #${body.originId}）` : '' }}，未与本地任何文档绑定。</p>
     </div>
-    <div v-else-if="node && body.kind === 'inline' && canEditGraph" class="document-actions legacy">
-      <span>旧版内嵌正文</span>
-      <button type="button" title="把当前正文完整移入一个新的独立文档，节点改为引用它" @click="request('promote')">转为独立文档</button>
-    </div>
     <PlateEditor v-show="node && body.kind === 'inline'" ref="editor" :model-value="content" :content-key="body.kind === 'inline' ? node?.id ?? '' : ''" :read-only="!editing || !canEditGraph || body.kind !== 'inline'" @scoped-change="inlineChange" />
     <p v-if="!node">选择一个对象，阅读正文。</p>
   </div>
@@ -123,7 +122,4 @@ defineExpose({ flush, organize, canOrganize, organizing, toggleMode, canEdit, ed
 .node-details :deep(.plate-body-editor),.node-details :deep(iframe) { min-height:0; }
 .document-start{padding:8px 10px;color:var(--reader-muted)}
 .document-start p{margin:0 0 6px}
-.document-actions{display:flex;align-items:center;gap:10px;padding:2px 6px;font-size:12px}
-.document-actions.legacy span{color:var(--reader-muted)}
-.document-actions button{font-size:12px;color:var(--reader-accent,#3269d9);background:transparent;border:0;padding:0;cursor:pointer}
 </style>

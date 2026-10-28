@@ -132,3 +132,22 @@ def test_resume_then_handoff_then_exhausted_without_mutating_counters():
     assert worker.recovery_decision(task, is_alive=dead)['action'] == 'handoff'
     task.handoff_count = task.handoff_limit
     assert worker.recovery_decision(task, is_alive=dead)['reason'] == 'recovery_exhausted'
+
+
+def submission(session):
+    request = {'text': 'q', 'context': {'session': session}}
+    task = TaskPoolItem(owner_id=1, executor='cc', kind='submission', title='t', state='running', input_json=request,
+                        input_hash=store.digest(request), workspace='C:/ws', attempt_count=1)
+    task.root_id = task.id
+    return task
+
+
+def test_conversation_followup_resumes_recorded_session(tmp_path):
+    bundle = worker.prepare_attempt(submission({'mode': 'resume', 'sessionId': 'sess-1'}), artifact_dir=tmp_path)
+    assert bundle['mode'] == 'fresh' and bundle['resumeSessionId'] == 'sess-1' and 'sess-1' in bundle['prompt']
+
+
+def test_conversation_new_session_never_resumes(tmp_path):
+    task = submission({'mode': 'new', 'previousSessionId': 'sess-1', 'reason': 'requested'})
+    bundle = worker.prepare_attempt(task, artifact_dir=tmp_path)
+    assert bundle['resumeSessionId'] == '' and 'sess-1' in bundle['prompt']

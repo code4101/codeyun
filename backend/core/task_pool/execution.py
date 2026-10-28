@@ -31,7 +31,9 @@ def _context(db_engine, task) -> tuple[dict | None, dict]:
         root = root if root is not None and root.owner_id == task.owner_id else None
         request = (root or task).input_json or {}
         priors = []
-        for prior_id in (request.get('context') or {}).get('priorTaskIds') or []:
+        # A resumed conversation session already holds the earlier rounds.
+        resumed = ((request.get('context') or {}).get('session') or {}).get('mode') == 'resume'
+        for prior_id in [] if resumed else (request.get('context') or {}).get('priorTaskIds') or []:
             prior = store.get(session, prior_id)
             if prior is not None and prior.owner_id == task.owner_id:
                 priors.append({'taskId': prior.id, 'title': prior.title, 'state': prior.state,

@@ -3,7 +3,7 @@
 .codeyun-conversation-heading button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;cursor:pointer!important;border-radius:4px}
 .codeyun-conversation-heading button:hover{background:var(--background)}
 .codeyun-conversation-title{flex:1;min-width:0;font-weight:500;overflow-wrap:anywhere}
-.codeyun-conversation-count,.codeyun-conversation-label{font-size:12px;opacity:.7}
+.codeyun-conversation-count{font-size:12px;opacity:.7}
 .codeyun-conversation-body{display:grid;grid-template-columns:minmax(105px,155px) minmax(0,1fr)}
 .codeyun-conversation-rounds{grid-column:1;grid-row:1;display:flex;flex-direction:column;gap:3px;padding:5px;border-right:1px solid var(--border);max-height:350px;overflow:auto}
 .codeyun-conversation-rounds button{text-align:left;padding:5px 7px;border-radius:4px;cursor:pointer!important;white-space:normal;overflow-wrap:anywhere;flex:none}
@@ -18,17 +18,16 @@
 .codeyun-conversation-content-tabs button[aria-selected=true]{border-bottom-color:currentColor;opacity:1;font-weight:500}
 .codeyun-conversation-content-tabs button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .codeyun-conversation-empty{padding:8px 0;font-size:13px;opacity:.65}
-.codeyun-conversation-label{margin-bottom:5px;user-select:none}
 .codeyun-conversation-answer+.codeyun-conversation-answer{margin-top:10px;padding-top:6px;border-top:1px solid var(--border)}
 .codeyun-conversation-draft{grid-column:1/-1;grid-row:2;padding:8px 10px;border-top:1px solid var(--border);min-width:0}
-.codeyun-conversation-draft-content{min-height:44px}
+.codeyun-conversation-draft-content{min-height:44px;position:relative}
+.codeyun-conversation-draft.is-empty .codeyun-conversation-draft-content::before{content:attr(data-placeholder);position:absolute;top:2px;left:0;opacity:.45;pointer-events:none;user-select:none}
 .codeyun-conversation-question.source-collapse>.codeyun-collapse{border:0;margin:0}
 .codeyun-conversation-question.source-collapse>.codeyun-collapse>.codeyun-collapse-heading{display:none}
 .codeyun-conversation-question.source-collapse>.codeyun-collapse>.codeyun-collapse-content{display:block!important;padding:0}
 @media(max-width:420px){.codeyun-conversation-body{grid-template-columns:105px minmax(0,1fr)}.codeyun-conversation-turn{padding:9px}.codeyun-conversation-rounds{padding:4px}.codeyun-conversation-rounds button{padding:7px 5px}}
 .codeyun-conversation.is-new .codeyun-conversation-draft{border-top:0}
 .codeyun-conversation-submit{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;font-size:12px;user-select:none}
-.codeyun-conversation-submit label{display:inline-flex;align-items:center;gap:6px;opacity:.85}
 .codeyun-conversation-submit select{font:inherit;color:inherit;background:var(--background);border:1px solid var(--border);border-radius:4px;padding:2px 6px}
 .codeyun-conversation-submit button{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border:1px solid var(--border);border-radius:4px;background:var(--muted);cursor:pointer!important;font:inherit}
 .codeyun-conversation-submit button:hover:not(:disabled){background:var(--accent)}
@@ -38,3 +37,8 @@
 .codeyun-conversation-rounds small.codeyun-conversation-status{opacity:.9;font-weight:500}
 .codeyun-conversation-draft.is-pending .codeyun-conversation-draft-content{opacity:.6}
 .codeyun-conversation-submit .muted button{padding:0 6px;margin-left:4px}
+.codeyun-conversation-split{position:relative;display:inline-flex}
+.codeyun-conversation-split>button:first-child:not(:last-child){border-top-right-radius:0;border-bottom-right-radius:0}
+.codeyun-conversation-submit .codeyun-conversation-more{padding:3px 4px;border-left:0;border-top-left-radius:0;border-bottom-left-radius:0}
+.codeyun-conversation-menu{position:absolute;bottom:100%;right:0;z-index:10;margin-bottom:2px;display:flex;flex-direction:column;background:var(--background);border:1px solid var(--border);border-radius:4px;box-shadow:0 2px 8px rgb(0 0 0/.12)}
+.codeyun-conversation-submit .codeyun-conversation-menu button{border:0;background:transparent;white-space:nowrap}

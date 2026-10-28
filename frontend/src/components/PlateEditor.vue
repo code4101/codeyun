@@ -112,14 +112,14 @@ async function replyCapability() {
 }
 /** The frame flushed its value before asking; pull it synchronously so the
  * host's save sees the exact draft blocks the server will verify. */
-async function submitFromFrame(id: string, payload: (PlateDraftSubmission & { contentKey?: string; loadId?: number }) | undefined) {
+async function submitFromFrame(id: string, payload: (Omit<PlateDraftSubmission, 'sessionMode'> & { session?: string; contentKey?: string; loadId?: number }) | undefined) {
   try {
     if (props.readOnly || !props.submitDraft) throw new Error('当前正文不可提交')
     if (!payload?.conversationId || !payload.draftId || !Array.isArray(payload.blocks)) throw new Error('草稿格式无效')
     if ((payload.contentKey ?? '') !== (props.contentKey ?? '') || payload.loadId !== loadId) throw new Error('正文已切换，请重新提交')
     if (payload.executor !== 'cc' && payload.executor !== 'codex') throw new Error('请选择执行者')
     pullSnapshot()
-    const result = await props.submitDraft({ conversationId: payload.conversationId, draftId: payload.draftId, executor: payload.executor, blocks: payload.blocks })
+    const result = await props.submitDraft({ conversationId: payload.conversationId, draftId: payload.draftId, executor: payload.executor, blocks: payload.blocks, ...(payload.session === 'new' ? { sessionMode: 'new' as const } : {}) })
     post('submit-result', result?.notice ? { ok: true, notice: result.notice } : { ok: true }, id)
   } catch (reason) {
     post('submit-result', { error: reason instanceof Error ? reason.message : String(reason) }, id)

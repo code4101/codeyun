@@ -56,7 +56,9 @@ export interface PlannerSettings { backend: PlannerBackend; ollamaModel: string;
 export interface AgentTaskList { tasks: AgentTask[]; settings: PlannerSettings; canExecute: boolean }
 export interface PlannerModels { models: string[]; defaultModel: string }
 /** What the editor frame submits: the draft's exact blocks, never parsed text. */
-export interface PlateDraftSubmission { conversationId: string; draftId: string; executor: AgentExecutor; blocks: unknown[] }
+/** `sessionMode: 'new'` starts a fresh agent session (old session ID + block history as background); default resumes. */
+export type SessionMode = 'resume' | 'new'
+export interface PlateDraftSubmission { conversationId: string; draftId: string; executor: AgentExecutor; blocks: unknown[]; sessionMode?: SessionMode }
 export interface SubmitDraftBody {
   documentId: string
   conversationId: string
@@ -66,6 +68,7 @@ export interface SubmitDraftBody {
   blocks: unknown[]
   graphId?: number
   nodeId?: string
+  sessionMode?: SessionMode
 }
 
 export const DEFAULT_PLANNER_SETTINGS: PlannerSettings = { backend: 'cc', ollamaModel: '', maxParallel: 2 }

@@ -35,6 +35,8 @@ class SubmitRequest(BaseModel):
     blocks: list[dict[str, Any]] = Field(min_length=1, max_length=submissions.MAX_BLOCKS)
     graphId: Optional[int] = None
     nodeId: Optional[str] = Field(default=None, max_length=128)
+    sessionMode: Literal['resume', 'new'] = 'resume'
+    """``resume`` continues the conversation's last agent session; ``new`` starts one with history as background."""
 
 
 class PlannerSettingsUpdate(BaseModel):
@@ -97,7 +99,8 @@ def submit_agent_task(body: SubmitRequest, session: Session = Depends(get_sessio
                       user: User = Depends(get_current_active_user)):
     receipt = submissions.submit(session, user, document_id=body.documentId, conversation_id=body.conversationId,
                                  draft_id=body.draftId, key=body.submissionKey, executor=body.executor,
-                                 blocks=body.blocks, graph_id=body.graphId, node_id=body.nodeId)
+                                 blocks=body.blocks, graph_id=body.graphId, node_id=body.nodeId,
+                                 session_mode=body.sessionMode)
     if receipt['status'] == 'created':
         _wake()
     note = receipt['note']

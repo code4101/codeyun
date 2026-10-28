@@ -536,6 +536,11 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
       <template #gallery>
         <GalleryTool ref="galleryTool" :state="activeGallery" :scope="galleryScope" :disabled="busy || !mounted || !!auxiliary.active" @command="galleryAction" @item-drag="value => activeEditor?.previewGalleryItem(value)" />
       </template>
+      <!-- One header line: the number is the link (open/new tab); sharing lives on the document page. -->
+      <template #details-title>
+        <a v-if="details && detailsTool?.documentId" class="details-ref" :href="router.resolve(`/doc/${encodeURIComponent(detailsTool.documentId)}`).href" target="_blank" rel="noopener" title="打开文档">#{{ detailsTool.documentId }}</a>
+        <button v-else-if="details && detailsTool?.canPromote" type="button" class="details-ref" title="旧版内嵌正文：完整移入一个新的独立文档，节点改为引用它" @click="detailsTool.promote()">转为独立文档</button>
+      </template>
       <template #details-actions>
         <span v-if="details && detailsTool?.editing" class="details-times"><time :title="`创建时间 ${detailsTool.timeTitle(detailsTool.times.createdAt)}`">创建 {{ detailsTool.timeLabel(detailsTool.times.createdAt) }}</time><time :title="`编辑时间 ${detailsTool.timeTitle(detailsTool.times.updatedAt)}`">编辑 {{ detailsTool.timeLabel(detailsTool.times.updatedAt) }}</time></span>
         <button v-if="details && detailsTool?.canEdit" type="button" class="details-mode" :aria-pressed="detailsTool.editing" :disabled="detailsTool.switching" :title="detailsTool.editing ? '点击切换到阅读模式' : '点击切换到编辑模式'" @click="detailsTool.toggleMode()">{{ detailsTool.editing ? '编辑模式' : '阅读模式' }}</button>
@@ -616,6 +621,8 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
 .gallery-header-action:hover,.gallery-header-action[aria-pressed="true"]{background:var(--reader-hover);color:var(--reader-text)}
 .gallery-header-action:disabled{opacity:.4;cursor:default}
 .details-times{display:flex;flex:0 1 auto;flex-wrap:wrap;gap:0 8px;height:18px;line-height:18px;min-width:0;overflow:hidden;white-space:nowrap;font-size:11px;color:var(--reader-muted);font-variant-numeric:tabular-nums}
+.details-ref{margin-left:6px;padding:0;border:0;background:transparent;font-size:12px;font-weight:400;color:var(--reader-accent,#3269d9);text-decoration:none;cursor:pointer;font-variant-numeric:tabular-nums}
+.details-ref:hover{text-decoration:underline}
 .details-mode{flex:none;padding:2px 8px;border-radius:4px;font-size:12px;line-height:18px;color:var(--reader-muted);background:transparent}
 .details-mode[aria-pressed="true"]{color:var(--reader-text);border-color:var(--reader-accent,#3269d9)}
 .gallery-header-action svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}

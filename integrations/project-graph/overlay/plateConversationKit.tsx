@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, CornerDownRight, MessageSquarePlus, Send } f
 import { ElementApi, NodeApi, PathApi, RangeApi, type TElement } from 'platejs';
 import { createPlatePlugin, PlateElement, type PlateElementProps, type PlateEditor, useEditorRef, useEditorReadOnly } from 'platejs/react';
 import { ToolbarButton } from '@/components/ui/toolbar';
-import { draftHasContent, newConversation, roundStatusLabel, type AgentStatus, type DraftSubmission, type Executor } from './plateConversationModel';
+import { draftHasContent, newConversation, roundSessionHint, roundStatusLabel, type AgentStatus, type DraftSubmission, type Executor, type SessionMode } from './plateConversationModel';
 import './plateConversation.css';
 
 export const CONVERSATION = 'codeyun-conversation';
@@ -38,13 +38,6 @@ function requestCapability(retry = false) {
   capabilityRequested = true;
   if (retry) { canSubmit = null; notify(); }
   host?.requestCapability();
-}
-/** Only rounds created by an explicit submit carry `submitted: true` (on TURN
- * and QUESTION). Older questions promoted from ordinary notes stay editable. */
-function isSubmitted(editor: PlateEditor, question: TElement) {
-  if (question.submitted === true) return true;
-  const at = editor.api.findPath(question);
-  return !!at && at.length > 1 && (editor.api.node(PathApi.parent(at))?.[0] as TElement | undefined)?.submitted === true;
 }
 
 const mention = /(?<![\p{L}\p{N}_@/])@(cc|cx|claude|codex|opencode)(?![\p{L}\p{N}_])/iu;
@@ -128,7 +121,7 @@ function ConversationBlock(props: PlateElementProps<ConversationElement>) {
           if (!closed) editor.tf.deselectDOM();
         }}>{closed ? <ChevronRight size={17} /> : <ChevronDown size={17} />}</button>
       <span className="codeyun-conversation-title">{plainTitle(props.element.title || '') || (items.length ? '对话' : '新对话')}</span>
-      <span className="codeyun-conversation-count">{items.length ? `${items.length} 轮` : '未提交'}</span>
+      {items.length > 0 && <span className="codeyun-conversation-count">{items.length} 轮</span>}
       {!readOnly && <button type="button" aria-label="在问题后继续" title="在问题后继续（Ctrl+Enter）"
         onMouseDown={event => event.preventDefault()} onClick={() => exitConversation(editor, props.element)}><CornerDownRight size={16} /></button>}
     </header>
@@ -140,6 +133,7 @@ function ConversationBlock(props: PlateElementProps<ConversationElement>) {
             const answered = turn.children.some(child => child.type === ANSWER);
             const status = roundStatusLabel(agentStatuses, props.element.conversationId, id, answered);
             return <button key={id} id={'tab-' + id} type="button" role="tab" aria-selected={active === id} aria-controls={'panel-' + id}
+              title={roundSessionHint(turn.children as never) || undefined}
               onMouseDown={event => event.preventDefault()} onClick={() => choose(id)}
               onKeyDown={event => {
                 if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
@@ -190,25 +184,18 @@ function TurnBlock(props: PlateElementProps) {
     </div>
   </PlateElement>;
 }
-/** A submitted question is history: the round, its task and its answers refer
- * to exactly these blocks. Follow-ups go through the draft below. */
+/** Submitted questions and answers stay editable as the user's own notes: the
+ * task keeps its immutable input, writeback addresses rounds by ID, and a
+ * follow-up resumes the recorded agent session instead of resending this text. */
 function QuestionBlock(props: PlateElementProps) {
-  const editor = useEditorRef();
   const contentTab = useContext(ActiveRoundContent);
-  const locked = isSubmitted(editor, props.element);
   const singleCollapse = props.element.children.length === 1 && props.element.children[0].type === 'codeyun-collapse';
   return <PlateElement {...props} className={'codeyun-conversation-question' + (singleCollapse ? ' source-collapse' : '')}
-    style={{ display: contentTab === 'question' ? undefined : 'none' }}
-    attributes={{ ...props.attributes, contentEditable: locked ? false : undefined }}>
-    <div className="codeyun-conversation-label" contentEditable={false}>{locked ? '我的提问 · 已提交' : '我的提问'}</div>{props.children}
-  </PlateElement>;
+    style={{ display: contentTab === 'question' ? undefined : 'none' }}>{props.children}</PlateElement>;
 }
 function AnswerBlock(props: PlateElementProps) {
   const contentTab = useContext(ActiveRoundContent);
-  const names: Record<string, string> = { cc: 'Claude Code', claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
-  return <PlateElement {...props} className="codeyun-conversation-answer" style={{ display: contentTab === 'answer' ? undefined : 'none' }} attributes={{ ...props.attributes, contentEditable: false }}>
-    <div className="codeyun-conversation-label" contentEditable={false}>{names[String(props.element.application)] || 'AI'} · 回复</div>{props.children}
-  </PlateElement>;
+  return <PlateElement {...props} className="codeyun-conversation-answer" style={{ display: contentTab === 'answer' ? undefined : 'none' }}>{props.children}</PlateElement>;
 }
 function DraftBlock(props: PlateElementProps) {
   const editor = useEditorRef(), readOnly = useEditorReadOnly();
@@ -216,6 +203,7 @@ function DraftBlock(props: PlateElementProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [menu, setMenu] = useState(false);
   const executor: Executor = props.element.executor === 'codex' ? 'codex' : 'cc';
   const path = editor.api.findPath(props.element);
   const conversation = path && path.length > 1 ? editor.api.node(PathApi.parent(path))?.[0] as ConversationElement | undefined : undefined;
@@ -224,7 +212,8 @@ function DraftBlock(props: PlateElementProps) {
     const at = editor.api.findPath(props.element);
     if (at) editor.tf.setNodes({ executor: value }, { at });
   }
-  async function submit() {
+  async function submit(session: SessionMode = 'resume') {
+    setMenu(false);
     if (busy) return;
     setError(''); setNotice('');
     const at = editor.api.findPath(props.element);
@@ -246,30 +235,35 @@ function DraftBlock(props: PlateElementProps) {
     setBusy(true);
     try {
       const result = await host.submit({ conversationId: parent.conversationId, draftId, executor,
-        blocks: JSON.parse(JSON.stringify(draft.children)) });
+        blocks: JSON.parse(JSON.stringify(draft.children)), ...(session === 'new' ? { session } : {}) });
       if (result?.notice) setNotice(result.notice);
     } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
     finally { pendingDrafts.delete(draftId); setBusy(false); }
   }
   const allowed = canSubmit === true;
-  return <PlateElement {...props} className={'codeyun-conversation-draft' + (busy ? ' is-pending' : '')} style={{ display: readOnly ? 'none' : undefined }}
+  const empty = !draftHasContent(props.element.children);
+  return <PlateElement {...props} className={'codeyun-conversation-draft' + (busy ? ' is-pending' : '') + (empty ? ' is-empty' : '')} style={{ display: readOnly ? 'none' : undefined }}
     attributes={{ ...props.attributes, contentEditable: busy ? false : undefined, 'aria-busy': busy || undefined }}>
-    <div className="codeyun-conversation-label" contentEditable={false}>{followUp ? '追问草稿 · 提交后成为新的一轮' : '问题草稿 · 编辑完成后提交'}</div>
-    <div className="codeyun-conversation-draft-content">{props.children}</div>
+    <div className="codeyun-conversation-draft-content" data-placeholder={followUp ? '追问…' : '提问…'}>{props.children}</div>
     <div className="codeyun-conversation-submit" contentEditable={false}>
-      <label>执行者
-        <select value={executor} disabled={busy} onChange={event => chooseExecutor(event.currentTarget.value as Executor)}>
-          <option value="cc">Claude Code</option>
-          <option value="codex">Codex</option>
-        </select>
-      </label>
-      <button type="button" disabled={busy || !allowed} onMouseDown={event => event.preventDefault()} onClick={() => void submit()}
-        title={allowed ? '提交草稿：保存当前正文并加入任务队列' : '仅本机管理员可提交给本机 Agent'}>
-        <Send size={14} />{busy ? '正在提交…' : followUp ? '提交追问' : '提交'}
-      </button>
+      <select aria-label="执行者" title="执行者" value={executor} disabled={busy} onChange={event => chooseExecutor(event.currentTarget.value as Executor)}>
+        <option value="cc">Claude Code</option>
+        <option value="codex">Codex</option>
+      </select>
+      <span className="codeyun-conversation-split">
+        <button type="button" disabled={busy || !allowed} onMouseDown={event => event.preventDefault()} onClick={() => void submit()}
+          title={allowed ? (followUp ? '在上一轮的会话上续跑' : '保存当前正文并加入任务队列') : '仅本机管理员可提交给本机 Agent'}>
+          <Send size={14} />{busy ? '正在提交…' : followUp ? '提交追问' : '提交'}
+        </button>
+        {followUp && <button type="button" className="codeyun-conversation-more" aria-label="更多提交方式" aria-haspopup="menu" aria-expanded={menu}
+          disabled={busy || !allowed} onMouseDown={event => event.preventDefault()} onClick={() => setMenu(!menu)}><ChevronDown size={14} /></button>}
+        {menu && <span className="codeyun-conversation-menu" role="menu" onMouseLeave={() => setMenu(false)}>
+          <button type="button" role="menuitem" onMouseDown={event => event.preventDefault()} onClick={() => void submit('new')}
+            title="原会话不可用时：新开会话，附上旧会话 ID 与本块之前各轮的提问和回复">新会话提交</button>
+        </span>}
+      </span>
       {error ? <span role="alert">{error}</span>
         : notice ? <span role="status">{notice}</span>
-        : busy ? <span className="muted">正在保存并提交，此草稿暂不可编辑</span>
         : canSubmit === false ? <span className="muted">当前账号不能调用本机 Agent，草稿可照常编辑保存</span>
         : canSubmit === 'unavailable' ? <span className="muted">暂时无法确认执行权限 <button type="button" onMouseDown={event => event.preventDefault()} onClick={() => requestCapability(true)}>重试</button></span>
         : canSubmit === null ? <span className="muted">正在确认执行权限…</span> : null}
@@ -287,10 +281,8 @@ export const ConversationKit = components.map(([key, component]) => createPlateP
       if (entry) { event.preventDefault(); exitConversation(editor, entry[0] as TElement); return true; }
     }
     if (!editor.selection) return;
-    // Submitted history and a draft being submitted are immutable; only navigation, select-all and copy pass.
-    if (editor.api.above({ match: node => node.type === ANSWER
-        || (node.type === QUESTION && isSubmitted(editor, node as TElement))
-        || (node.type === DRAFT && pendingDrafts.has(String(node.id))) })
+    // A draft being submitted is immutable; only navigation, select-all and copy pass.
+    if (editor.api.above({ match: node => node.type === DRAFT && pendingDrafts.has(String(node.id)) })
       && !historyKeys.has(event.key) && !((event.ctrlKey || event.metaKey) && ['a', 'c'].includes(event.key.toLowerCase()))) {
       event.preventDefault(); return true;
     }

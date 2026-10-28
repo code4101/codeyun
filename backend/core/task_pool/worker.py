@@ -96,6 +96,15 @@ def _recap(task, mode: str) -> dict:
     }
 
 
+def conversation_session(task, root_input=None) -> dict:
+    """``context.session`` of a submission root's request (``{}`` for subtasks or first rounds)."""
+    if task.kind != 'submission' or (task.root_id and task.root_id != task.id):
+        return {}
+    request = root_input if root_input is not None else task.input_json
+    value = ((request or {}).get('context') or {}).get('session')
+    return dict(value) if isinstance(value, dict) else {}
+
+
 def prepare_attempt(task, *, artifact_dir, root_input=None, context=None, mode=None) -> dict:
     """Write the attempt's full record to ``artifact_dir`` and return the compact prompt bundle.
 
@@ -112,6 +121,11 @@ def prepare_attempt(task, *, artifact_dir, root_input=None, context=None, mode=N
     Returns ``{taskId, executor, application, attempt, mode, prompt, promptPath,
     artifactDir, files, attachments, inputHash, resumeSessionId,
     previousSessionIds, recap}``.
+
+    A fresh attempt of a follow-up submission root whose request says
+    ``context.session.mode == 'resume'`` resumes that conversation session
+    (``resumeSessionId``); ``mode == 'new'`` gets a prompt pointing at the old
+    session ID and the history in ``context.json``.
     """
     mode = mode or (task.session_json or {}).get('mode') or 'fresh'
     if mode not in MODES:
@@ -122,6 +136,10 @@ def prepare_attempt(task, *, artifact_dir, root_input=None, context=None, mode=N
     resume_id, previous = _session_refs(task)
     if mode == 'resume' and not resume_id:
         raise ValueError('没有已确认且身份一致的会话，不能 resume')
+    chat = conversation_session(task, root_input)
+    chat_resume = str(chat.get('sessionId') or '') if mode == 'fresh' and chat.get('mode') == 'resume' else ''
+    if chat_resume:
+        resume_id = chat_resume
     root = Path(artifact_dir)
     root.mkdir(parents=True, exist_ok=True)
     found: list = []
@@ -154,6 +172,14 @@ def prepare_attempt(task, *, artifact_dir, root_input=None, context=None, mode=N
              *(f'- 附件: {item["path"]} ({item["mime"]}, {item["bytes"]} 字节)' for item in found)]
     if mode == 'resume':
         lines.append(f'你在继续自己的会话 {resume_id}；先核对工作区实际状态再继续。')
+    if chat_resume:
+        lines.append(f'这是同一对话的追问：你在续跑本对话上一轮的会话 {chat_resume}，之前各轮以该会话记录为准；'
+                     '本轮问题见 question.md。')
+    elif chat.get('mode') == 'new':
+        old = chat.get('previousSessionId') or '（无记录）'
+        lines.append(f'这是同一对话的追问，但在新会话中处理；原会话 {old} 不再续跑。'
+                     '本对话之前各轮的提问与回复（以文档当前文本为准）见 context.json 的 context.requestContext.history，'
+                     '先读作背景，再处理本轮问题。')
     if recap:
         lines += ['## 前序工作回顾（完整内容见 recap.json）',
                   json.dumps({k: recap[k] for k in ('objective', 'previousSessionIds', 'attempts', 'checkpoints',
@@ -169,7 +195,8 @@ def prepare_attempt(task, *, artifact_dir, root_input=None, context=None, mode=N
     return {'taskId': task.id, 'executor': task.executor, 'application': store.EXECUTORS[task.executor],
             'attempt': attempt, 'mode': mode, 'prompt': prompt, 'promptPath': _write(root, 'prompt.md', prompt),
             'artifactDir': str(root), 'files': files, 'attachments': found, 'inputHash': task.input_hash,
-            'resumeSessionId': resume_id if mode == 'resume' else '', 'previousSessionIds': previous, 'recap': recap}
+            'resumeSessionId': resume_id if mode == 'resume' or chat_resume else '', 'previousSessionIds': previous,
+            'recap': recap}
 
 
 def process_alive(identity) -> bool:

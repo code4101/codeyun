@@ -5,6 +5,9 @@ Auth: user JWT, or the device master token acting as the graph owner
 the server (PRG CAS or collaboration room), so agents never touch PRG bytes. Ordinary and collaborative storage read through the
 same object map (graph_objects); linked node bodies go through the note-docs
 provider ACL, so an unreadable document contributes an empty body.
+A body given to a new node becomes its independent document (same as
+"promote"), created in the graph edit's transaction; PATCH body on a linked
+node rewrites that document, while legacy inline bodies stay inline.
 Shapes and semantics: backend/core/project_graph/agent_view.py.
 """
 from __future__ import annotations
@@ -19,12 +22,14 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlmodel import Session, select
 
 from backend.api import note_docs
 from backend.core.access.auth import (extract_api_token, get_current_active_user, get_current_user_from_token,
     oauth2_scheme_optional, validate_api_token_value)
 from backend.core.collaboration.objects import ObjectHead, Peer, rooms
+from backend.core.notes.document_formats import validate_note_body
 from backend.core.project_graph.codec import export_prg
 from backend.core.project_graph import agent_view as view
 from backend.core.project_graph import document_refs as refs
@@ -188,11 +193,22 @@ async def commit_objects(session: Session, user: User, resource_id: int, build, 
             objects, collaborative = graph_objects(session, entry)
             try:
                 changes, result = build(objects)
+            except (IntegrityError, OperationalError):
+                session.rollback()  # Document identity allocation raced another writer.
+                if attempt == ATTEMPTS - 1:
+                    raise HTTPException(409, '文件正在更新，请重试')
+                continue
             except LookupError as exc:
+                session.rollback()
                 raise HTTPException(404, str(exc)) from exc
             except PermissionError as exc:
+                session.rollback()
                 raise HTTPException(409, str(exc)) from exc
+            except Exception:
+                session.rollback()
+                raise
             if not changes:
+                session.rollback()
                 return {**result, 'revision': entry.revision}
             try:
                 if collaborative:
@@ -225,6 +241,10 @@ async def commit_objects(session: Session, user: User, resource_id: int, build, 
                 session.rollback()
                 if exc.status_code not in (409, 423) or expected is not None or attempt == ATTEMPTS - 1:
                     raise
+            except (IntegrityError, OperationalError):
+                session.rollback()
+                if attempt == ATTEMPTS - 1:
+                    raise HTTPException(409, '文件正在更新，请重试')
             except ValueError as exc:
                 session.rollback()
                 raise HTTPException(422, str(exc)) from exc
@@ -235,19 +255,68 @@ def now_ms() -> int:
     return int(time.time() * 1000)
 
 
+def body_document(session: Session, user: User, title: str, value: list) -> str:
+    """New Plate document holding `value`, staged in `session` (commits with the graph edit)."""
+    content = note_docs.plate_envelope(value)
+    try:
+        validate_note_body('plate', content)
+    except ValueError as exc:
+        raise HTTPException(422, f'正文无法保存为文档：{exc}') from exc
+    note = note_docs.build_plate_note_doc(session, user, title=title.strip() or '未命名文档', content=content)
+    session.flush()
+    return note_docs.public_note_doc_id(note)
+
+
 @router.post('/{resource_id}/agent/nodes')
 async def agent_add_node(resource_id: int, body: AddNode, session: Session = Depends(get_session),
                          user: User = Depends(agent_user)):
+    """A non-empty body is stored as the node's independent document, never inline."""
     node_id, edge_id = str(uuid.uuid4()), str(uuid.uuid4())
-    return await commit_objects(session, user, resource_id, lambda objects: view.add_node(
-        objects, node_id, edge_id, body.title, body.body, body.parentId, now_ms()), body.expectedRevision)
+
+    def build(objects: dict):
+        changes, result = view.add_node(objects, node_id, edge_id, body.title, body.body, body.parentId, now_ms())
+        details = changes[node_id]['details']
+        if details:
+            document_id = body_document(session, user, body.title, details)
+            changes[node_id] = {**changes[node_id], 'details': refs.ref_details(document_id)}
+            result = {**result, 'documentId': document_id}
+        return changes, result
+    return await commit_objects(session, user, resource_id, build, body.expectedRevision)
 
 
 @router.patch('/{resource_id}/agent/nodes/{node_id}')
 async def agent_edit_node(resource_id: int, node_id: str, body: EditNode, session: Session = Depends(get_session),
                           user: User = Depends(agent_user)):
-    return await commit_objects(session, user, resource_id, lambda objects: view.edit_node(
-        objects, node_id, body.title, body.body, now_ms()), body.expectedRevision)
+    """Body of a linked node is written into its document (document ACL, editor);
+    the first body of a blank node becomes its new document; legacy inline
+    bodies keep the in-place replacement (never migrated)."""
+    from backend.api.project_graph_documents import update_document_body
+    document_id = None
+    if body.body is not None:
+        entry, objects, _, _ = await load(session, user, resource_id)
+        if body.expectedRevision is not None and entry.revision != body.expectedRevision:
+            raise HTTPException(409, f'文件版本已变为 {entry.revision}，请重新读取')
+        document_id = refs.document_ref(view.stage_node(objects, node_id))
+    body_changed = False
+    if document_id is not None:
+        value = view.markdown_to_plate(body.body)
+        body_changed = update_document_body(session, user, document_id, lambda _: value,
+                                            'agent:' + uuid.uuid4().hex)
+    inline_body = None if document_id is not None else body.body
+
+    def build(objects: dict):
+        before = view.stage_node(objects, node_id)
+        changes, result = view.edit_node(objects, node_id, body.title, inline_body, now_ms())
+        details = changes.get(node_id, {}).get('details')
+        if details and refs.node_state(before) == 'none':  # First body of a blank node.
+            created = body_document(session, user, str(changes[node_id].get('text') or ''), details)
+            changes[node_id] = {**changes[node_id], 'details': refs.ref_details(created)}
+            result = {**result, 'documentId': created}
+        return changes, result
+    result = await commit_objects(session, user, resource_id, build, body.expectedRevision)
+    if document_id is not None:
+        result = {**result, 'changed': result.get('changed', True) or body_changed, 'documentId': document_id}
+    return result
 
 
 @router.delete('/{resource_id}/agent/nodes/{node_id}')

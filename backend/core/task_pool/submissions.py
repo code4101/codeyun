@@ -17,6 +17,16 @@ graph node never touches the task. Prior rounds are context, not
 dependencies: their snapshot and durable task IDs are stored so a dispatcher
 can resolve still-running predecessors later, and a failed earlier round never
 blocks a follow-up.
+
+Session continuity: every written ANSWER records the native ``sessionId`` that
+produced it. A follow-up by default resumes the conversation's latest recorded
+session (``context.session = {mode: 'resume', sessionId, roundId}``); the
+document's history text is then NOT sent again, since user edits of earlier
+questions/answers are personal notes and the original session is the
+authority. ``session_mode='new'`` (or no resumable session for this executor)
+starts a fresh session whose context names the old session ID and carries the
+block's current question/answer text as background
+(``context.session = {mode: 'new', previousSessionId, reason}`` + ``history``).
 """
 from __future__ import annotations
 
@@ -34,6 +44,7 @@ from backend.models import NoteNode, TaskPoolItem, User
 from . import store
 
 SCHEMA = 'codeyun.task-pool.submission/1'
+SESSION_MODES = ('resume', 'new')
 MAX_ID = 128
 MAX_BLOCKS = 2000
 MAX_BYTES = 8_000_000
@@ -107,9 +118,13 @@ def submission_key(document_id: str, conversation_id: str, key: str) -> str:
     return f'note:{document_id}:{conversation_id}:{key}'
 
 
-def fingerprint(*, document_id: str, conversation_id: str, draft_id: str, executor: str, blocks: list) -> str:
-    return store.digest({'documentId': document_id, 'conversationId': conversation_id, 'draftId': draft_id,
-                         'executor': executor, 'blocks': blocks})
+def fingerprint(*, document_id: str, conversation_id: str, draft_id: str, executor: str, blocks: list,
+                session_mode: str = 'resume') -> str:
+    body = {'documentId': document_id, 'conversationId': conversation_id, 'draftId': draft_id,
+            'executor': executor, 'blocks': blocks}
+    if session_mode != 'resume':  # Default requests keep their pre-existing fingerprint.
+        body['sessionMode'] = session_mode
+    return store.digest(body)
 
 
 def _canonical_document_id(value: Any) -> str:
@@ -147,7 +162,8 @@ def _replay(session: Session, task: TaskPoolItem, digest: str, user: User) -> di
     return {'status': 'duplicate', 'task': task, 'note': note}
 
 
-def _prior_context(session: Session, owner_id: int, document_id: str, conversation: dict) -> dict:
+def _prior_context(session: Session, owner_id: int, document_id: str, conversation: dict, *,
+                   executor: str, session_mode: str) -> dict:
     rounds = []
     for turn in conv.turns(conversation):
         answers = [child.get('aiTaskId') for child in turn.get('children') or []
@@ -158,13 +174,25 @@ def _prior_context(session: Session, owner_id: int, document_id: str, conversati
         TaskPoolItem.document_id == document_id,
         TaskPoolItem.conversation_id == conversation.get('conversationId')).order_by(TaskPoolItem.created_at)).all()
     # Context only: dispatch resolves these durable IDs; none is a success dependency.
-    return {'history': conv.history_blocks(conversation), 'rounds': rounds, 'priorTaskIds': list(prior_ids)}
+    context = {'rounds': rounds, 'priorTaskIds': list(prior_ids)}
+    if not rounds:
+        return {'history': [], **context}
+    prior = conv.latest_session(conversation)
+    if session_mode == 'resume' and prior and prior['application'] == store.EXECUTORS[executor]:
+        return {**context, 'session': {'mode': 'resume', 'sessionId': prior['sessionId'], 'roundId': prior['roundId']}}
+    reason = ('requested' if session_mode == 'new' else 'no_session' if not prior else 'executor_changed')
+    return {'history': conv.history_blocks(conversation), **context,
+            'session': {'mode': 'new', 'previousSessionId': prior['sessionId'] if prior else '', 'reason': reason}}
 
 
 def submit(session: Session, user: User | None, *, document_id: Any, conversation_id: Any, draft_id: Any,
            key: Any, executor: Any, blocks: Any, graph_id: int | None = None, node_id: str | None = None,
-           workspace: str | None = None) -> dict:
+           workspace: str | None = None, session_mode: Any = 'resume') -> dict:
     """Submit one saved draft; returns ``{'status': 'created'|'duplicate', 'task', 'note'}``.
+
+    ``session_mode`` is ``'resume'`` (default: continue the conversation's last
+    recorded agent session) or ``'new'`` (fresh session with the old session
+    ID and the block's current history as background); see module docstring.
 
     ``task`` is the root ``TaskPoolItem``; ``note`` the document after the
     submission (``None`` on a replay whose document is gone or unreadable).
@@ -186,9 +214,12 @@ def submit(session: Session, user: User | None, *, document_id: Any, conversatio
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     blocks = _check_blocks(blocks)
+    session_mode = str(session_mode or 'resume')
+    if session_mode not in SESSION_MODES:
+        raise HTTPException(422, 'sessionMode 无效')
     dedup = submission_key(document_id, conversation_id, raw_key)
     digest = fingerprint(document_id=document_id, conversation_id=conversation_id, draft_id=draft_id,
-                         executor=executor, blocks=blocks)
+                         executor=executor, blocks=blocks, session_mode=session_mode)
     existing = store.find_submission(session, user.id, dedup)
     if existing is not None:
         return _replay(session, existing, digest, user)
@@ -219,7 +250,8 @@ def submit(session: Session, user: User | None, *, document_id: Any, conversatio
         'conversationId': conversation_id, 'draftId': draft_id, 'roundId': round_id,
         'turnId': conv.stable_id(dedup, 'turn'), 'executor': executor,
         'blocks': blocks, 'text': full_text(blocks), 'media': media_refs(blocks),
-        'context': _prior_context(session, user.id, document_id, conversation),
+        'context': _prior_context(session, user.id, document_id, conversation, executor=executor,
+                                  session_mode=session_mode),
         'provenance': {k: v for k, v in (('graphId', graph_id), ('nodeId', node_id)) if v not in (None, '')},
         'submittedBy': user.id,
     }
@@ -272,6 +304,18 @@ def _has_answer(node: Any, task_id: str) -> bool:
     return False
 
 
+def answer_session_id(session: Session, task: TaskPoolItem) -> str:
+    """Native session that produced ``task``'s answer: the root's own, else its latest-updated descendant's."""
+    own = str((task.session_json or {}).get('sessionId') or '')
+    if own:
+        return own
+    rows = session.exec(select(TaskPoolItem).where(
+        TaskPoolItem.root_id == task.id, TaskPoolItem.id != task.id, TaskPoolItem.owner_id == task.owner_id,
+        TaskPoolItem.executor == task.executor).order_by(TaskPoolItem.updated_at.desc())).all()
+    return next((str(row.session_json['sessionId']) for row in rows
+                 if (row.session_json or {}).get('sessionId')), '')
+
+
 def _receipt(status: str, reason: str = '', version: int | None = None, retryable: bool = False) -> dict:
     return {'status': status, 'reason': reason, 'documentVersion': version, 'retryable': retryable}
 
@@ -306,6 +350,7 @@ def write_answer(session: Session, task: TaskPoolItem, summary: str, details: st
     user = session.get(User, task.owner_id)
     if user is None or not user.is_active:
         return _receipt('unavailable', 'owner_inactive')
+    session_id = answer_session_id(session, task)
     for _ in range(ANSWER_ATTEMPTS):
         try:
             note = get_note_doc(session, task.document_id or '')
@@ -325,7 +370,8 @@ def write_answer(session: Session, task: TaskPoolItem, summary: str, details: st
             return _receipt('duplicate', version=int(note.version or 1))
         try:
             container[index] = conv.append_answer(container[index], task.round_id or '', task.id,
-                                                  store.EXECUTORS.get(task.executor, task.executor), blocks)
+                                                  store.EXECUTORS.get(task.executor, task.executor), blocks,
+                                                  session_id)
         except ValueError:
             return _receipt('unavailable', 'round_missing')
         update = NoteDocUpdateRequest(base_version=int(note.version or 1),

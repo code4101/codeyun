@@ -77,6 +77,7 @@ backend/data/
 /backend/plugins/modules/*
 !/backend/plugins/modules/__init__.py
 !/backend/plugins/modules/lingnet/
+!/backend/plugins/modules/job_intel/
 /backend/plugins/modules/*/tests/
 /backend/plugins/modules/*/tests/**
 /frontend/src/plugins/modules/*

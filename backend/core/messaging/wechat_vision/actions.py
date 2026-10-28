@@ -12,6 +12,10 @@ fresh frames; none retries a step whose effect is ambiguous.
   draft of that chat, proves the draft shows exactly that image/file, then
   clicks the green 发送 once. It never clears a user's draft and never sends
   twice; delivery itself is proven by the caller's archive readback.
+* :func:`find_image_bubble` finds an image message by its archived thumbnail
+  (multi-scale correlation), scrolling the message list up until found or the
+  list stops moving; :func:`open_image_original` opens it in the viewer,
+  presses 查看原图 when offered and waits for the caller's readback.
 """
 from __future__ import annotations
 
@@ -24,10 +28,11 @@ import numpy as np
 import win32con
 
 from .context import SceneNotFound, WeChatContext
+from .match import scan_scaled
 
 CHAT_SECTIONS = {'联系人', '群聊', '功能', '最常使用'}
-OTHER_SECTIONS = {'聊天记录', '搜索网络结果', '公众号', '服务号', '小程序', '文章', '视频号', '搜一搜', '订阅号'}
-GROUP_COUNT = re.compile(r'[(（]\d+[)）]$')
+OTHER_SECTIONS = {'聊天记录', '聊天文件', '更多', '搜索网络结果', '公众号', '服务号', '小程序', '文章', '视频号', '搜一搜', '订阅号'}
+GROUP_COUNT = re.compile(r'\s*[(（]\d+[)）]$')  # "CodeHub (3)": member count after the group name
 
 
 def chat_title(context: WeChatContext) -> str:
@@ -37,7 +42,7 @@ def chat_title(context: WeChatContext) -> str:
         return ''
     box = context._shape_box(context.shape('聊天面板', '聊天标题'), panel.size)
     lines = sorted(context.ocr(panel, box), key=lambda line: line['x'])
-    return GROUP_COUNT.sub('', ''.join(line['text'] for line in lines).strip())
+    return GROUP_COUNT.sub('', ''.join(line['text'] for line in lines).strip()).strip()
 
 
 def search_rows(context: WeChatContext, popup, name: str) -> list[dict]:
@@ -173,3 +178,53 @@ def send_attachment(context: WeChatContext, chat_name: str, path: Path, kind: st
     context.wait_for('草稿待发送', absent=True, timeout=timeout)
     return {'transport': 'wechat-vision', 'chat_name': chat_name, 'kind': kind, 'path': str(path),
             'preview_similarity': similarity}
+
+
+SCROLL_NOTCHES = 3
+
+
+def find_image_bubble(context: WeChatContext, thumbnail: np.ndarray, *, max_pages: int = 40,
+                      min_score: float = 0.85):
+    """(frame, Match) of the chat bubble showing ``thumbnail``; scrolls up page by page."""
+    previous = None
+    for _ in range(max_pages):
+        panel = context.is_visible('聊天面板', update=True)
+        if panel is None:
+            raise SceneNotFound('聊天面板未打开，无法定位图片消息', context.frames)
+        region = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
+        found = scan_scaled(thumbnail, panel.image, region, min_score=min_score)
+        if found is not None:
+            return panel, found
+        x, y, w, h = region
+        current = panel.image[y:y + h, x:x + w]
+        if previous is not None and np.array_equal(previous, current):
+            break  # the list no longer moves: reached the oldest loaded message
+        previous = current.copy()
+        context.windows.scroll(panel.hwnd, x + w / 2, y + h / 2, 120 * SCROLL_NOTCHES)
+        time.sleep(0.6)
+    raise SceneNotFound('聊天中没有找到与缩略图一致的图片消息', context.frames)
+
+
+def open_image_original(context: WeChatContext, frame, bubble, *, complete, timeout: float = 30.0) -> dict:
+    """Open ``bubble`` in the image viewer until ``complete()`` (archive readback) holds; close it again."""
+    context.click_box(frame, bubble.box)
+    viewer = context.wait_for('图片查看器', timeout=8)[1]
+    pressed = False
+    deadline = time.monotonic() + timeout
+    try:
+        while not complete():
+            if time.monotonic() >= deadline:
+                raise SceneNotFound('原图未在时限内下载完成', context.frames)
+            context.observe()
+            viewer = context.is_visible('图片查看器') or viewer
+            if not pressed:
+                hits = context.find_text('查看原图', frame=viewer, mode='contains')
+                if hits:
+                    context.click_box(viewer, (hits[0]['x'], hits[0]['y'], hits[0]['w'], hits[0]['h']))
+                    pressed = True
+            time.sleep(0.8)
+    finally:
+        if context.is_visible('图片查看器', update=True):
+            context.click('图片查看器', '关闭按钮')
+            context.wait_for('图片查看器', absent=True, timeout=5)
+    return {'original_button_pressed': pressed, 'bubble_score': round(bubble.similarity, 1)}
