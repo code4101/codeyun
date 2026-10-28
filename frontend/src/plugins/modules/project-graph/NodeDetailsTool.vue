@@ -151,7 +151,9 @@ function timeTitle(value?: number | null) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '补齐中'
 }
 // The header owns the document link, promotion, mode switch and timestamps; see GraphWorkspace #details-title/#details-actions.
-defineExpose({ pendingStatus, flush, organize, canOrganize, organizing, toggleMode, canEdit, editing, switching, times, timeLabel, timeTitle, documentId, canPromote, promote })
+/** Sharing belongs to the document's own ACL: only its managers see the entry. */
+const canShare = computed(() => !!documentId.value && !!linkedNote.value?.access?.capabilities?.can_manage_access)
+defineExpose({ canShare, pendingStatus, flush, organize, canOrganize, organizing, toggleMode, canEdit, editing, switching, times, timeLabel, timeTitle, documentId, canPromote, promote })
 </script>
 <template>
   <div class="node-details">

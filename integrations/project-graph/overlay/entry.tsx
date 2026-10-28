@@ -508,8 +508,22 @@ async function boot() {
     if (fingerprint() !== lastSaved) { project.projectState = ProjectState.Unsaved; send('status', { state: 'unsaved' }); }
   };
   project.on('stage-commit', markDirty);
+  // Resting on a node for 300ms lets the host prefetch its linked document before a click.
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined, hovered: unknown;
+  project.canvas.element.addEventListener('pointermove', event => {
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => {
+      const point = project.renderer.transformView2World(project.canvas.clientToView(event.clientX, event.clientY));
+      const target: any = project.controllerUtils.getClickedStageObject(point);
+      if (!target || target === hovered || !Array.isArray(target.details)) return;
+      hovered = target; send('details-hover', { details: target.details });
+    }, 300);
+  });
   document.addEventListener('input', () => queueMicrotask(markDirty));
   document.addEventListener('pointerup', () => queueMicrotask(markDirty));
+  // Keyboard commands (delete, nudge, undo-free shortcuts), clipboard and drops may not pass
+  // through recordStep; they still report an edit so autosave never needs to poll.
+  for (const type of ['keyup', 'paste', 'cut', 'drop']) document.addEventListener(type, () => queueMicrotask(markDirty));
   // A browser integration boundary: observe the public document fingerprint, including details.
   // This also catches upstream undo/redo and edits which don't emit a distinct dirty event.
   setInterval(() => { if (!collaboration && !readOnly && !failure && fingerprint() !== lastSaved) void save().catch(() => {}); }, 1000);

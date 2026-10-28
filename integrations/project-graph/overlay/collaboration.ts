@@ -11,6 +11,7 @@ import { changeGallery, type GalleryCommand } from '../../../frontend/src/plugin
 import { rebaseLocal } from './graphObjects';
 import { attachmentCache } from './attachmentRefs';
 import { collaborationPanelVisible } from './collaborationPresence';
+import { retainedLeaseIds } from './leaseRetention';
 import { ObjectSession, type Credentials } from '../../../frontend/src/collaboration/ObjectSession.ts';
 
 /** Own operations are undone with their object preconditions. Native whole-file
@@ -68,7 +69,7 @@ export class ObjectCollaboration extends ObjectSession {
     window.addEventListener('pointercancel', this.pointerCancel, true);
     this.draw(); this.start();
   }
-  protected override retainedObjects() { return this.gestureObjects(); }
+  protected override retainedObjects() { return retainedLeaseIds(this.project.stage.filter(item => item.isSelected) as any); }
   protected override canFlush() { return !this.pointerHeld; }
   private selected(): string[] { return this.project.stage.filter(item => item.isSelected).map(item => item.uuid); }
   private gestureObjects(target?: any): string[] {

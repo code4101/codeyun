@@ -352,13 +352,21 @@ def _file_created_at(session: Session, resource_id: int) -> int | None:
 
 
 @router.get('/{resource_id}')
-async def read_entry(resource_id: int, session: Session = Depends(get_session), user: User = Depends(get_current_active_user)):
+async def read_entry(resource_id: int, content: bool = Query(True), session: Session = Depends(get_session),
+                     user: User = Depends(get_current_active_user)):
+    """Graph metadata and its PRG. `content=false` skips building the PRG for an
+    object-stored graph (its editor initializes from the collaboration snapshot);
+    ordinary PRG files always return their content."""
     room = rooms.setdefault(resource_id, GraphRoom(resource_id))
     async with room.guard:
         entry = owned(session, user, resource_id, 'viewer')
         identity = session.get(ResourceIdentity, resource_id)
         file_created_at = int(identity.created_at * 1000) if identity else None
         enabled = session.get(ObjectHead, resource_id) is not None
+        if enabled and not content:
+            room.complete_node_times(session)
+            return {**metadata(entry, role_of(session, entry, user)), 'createdAt': file_created_at, 'collaborative': True,
+                    'content': '', 'contentOmitted': True}
         if enabled:
             room.complete_node_times(session)
             content = export_prg(entry.content, read_objects(session, resource_id))

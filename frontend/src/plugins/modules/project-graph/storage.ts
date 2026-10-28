@@ -14,6 +14,7 @@ export interface GraphStorage {
   head?(id: string): Promise<GraphHead>
 }
 export interface GraphHead { revision: number; role: GraphRole; collaborative: boolean; updatedAt: number }
+const lazyObjectOpen = () => { try { return localStorage.getItem('codeyun.project-graph.lazyObjectOpen') === '1' } catch { return false } }
 const encode = (bytes: Uint8Array) => {
   let binary = ''
   for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
@@ -93,7 +94,9 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
       url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
       return { url: url.href, token: user.token! }
     },
-    async read(id) { return document(await request(`/${id}`)) },
+    // Opt-in (localStorage 'codeyun.project-graph.lazyObjectOpen' = '1'): an object-stored
+    // graph opens without downloading its PRG; the canvas starts from the collaboration snapshot.
+    async read(id) { return document(await request(`/${id}${lazyObjectOpen() ? '?content=false' : ''}`)) },
     async head(id) {
       const row = await request(`/${id}/head`)
       return { revision: row.revision, role: row.role, collaborative: row.collaborative === true, updatedAt: row.updatedAt }
@@ -194,5 +197,7 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
     if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail ?? `下载失败（${response.status}）`)
     return { bytes: new Uint8Array(await response.arrayBuffer()), unavailable: Number(response.headers.get('X-CodeYun-Unavailable-Documents') || 0) }
   }
-  return { ownerId, storage, list, create, copy, change, operate, migrateBrowser, getAccess, setAccess, setCollaborative, agentRequest, nodeDocument, portable }
+  /** Readable graphs whose nodes reference a document (reverse of a node reference). */
+  const documentGraphs = (documentId: string): Promise<{ graphs: { id: string; title: string; nodes: number }[] }> => request(`/documents/${encodeURIComponent(documentId)}/graphs`)
+  return { ownerId, storage, list, create, copy, change, operate, migrateBrowser, getAccess, setAccess, setCollaborative, agentRequest, nodeDocument, portable, documentGraphs }
 }

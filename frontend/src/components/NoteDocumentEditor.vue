@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import SharedNoteEditor from './SharedNoteEditor.vue'
 import { type NoteNode, useNoteStore } from '@/api/notes'
 import { useNoteDocSession } from '@/standard/notes/doc-view/noteDocSession'
+import { takePrefetchedNoteDoc } from './noteDocPrefetch'
 
 /** One independent document (/api/note-docs/{ref}) embedded in another surface.
  *
@@ -33,12 +34,14 @@ async function load(documentRef: string | null) {
   const token = ++loadToken
   if (!documentRef) { session.disconnect(); note.value = null; state.value = 'idle'; emit('loaded', null); return }
   if (note.value && String(note.value.numeric_id ?? note.value.id) !== documentRef) { note.value = null; state.value = 'loading' }
-  const detail = await noteStore.fetchNoteDocDetail(documentRef)
+  const prefetched = takePrefetchedNoteDoc(documentRef)
+  const detail = await (prefetched ?? noteStore.fetchNoteDocDetail(documentRef))
   if (token !== loadToken) return
   note.value = detail
   state.value = detail ? 'ready' : 'unavailable'
   emit('loaded', detail)
-  if (detail) session.connect(documentRef)
+  // A prefetched detail may predate an update: the live session reloads on connect.
+  if (detail) session.connect(documentRef, { reconnect: !!prefetched })
   else session.disconnect()
 }
 

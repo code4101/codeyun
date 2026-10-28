@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { defineConfig, mergeConfig } from 'vite';
 import upstream from './vite.config';
 import path from 'node:path';
@@ -8,6 +9,14 @@ export default mergeConfig(upstream, defineConfig({
   // Add a presentation output to the pinned provider at build time. Its matching,
   // paging and key lifecycle remain authoritative; no private state is read by the host.
   plugins: [{
+    // Dynamic icon lookups by name keep working against the lucide subset (see lucideLazy.tsx).
+    name: 'codeyun-lucide-lazy', enforce: 'pre',
+    transform(code: string, id: string) {
+      if (!/components[\/](context-menu-content|global-menu-content|ui[\/]dynamic-icon)\.tsx$|setupComlink[\/]host\.tsx$/.test(id)) return;
+      return code.replace(/import \* as (\w+) from "lucide-react";/, 'import { LucideIcons as $1 } from "@/codeyun/lucideLazy";')
+        .replace(/import \{ icons, LucideProps \} from "lucide-react";/, 'import type { LucideProps } from "lucide-react";\nimport { icons } from "@/codeyun/lucideLazy";');
+    },
+  }, {
     name: 'codeyun-shared-keyboard-hints', enforce: 'pre',
     transform(source, id) {
       const file = id.replaceAll('\\', '/');
@@ -120,12 +129,18 @@ export default mergeConfig(upstream, defineConfig({
       }
     },
   }],
-  resolve: { alias: {
+  resolve: { alias: [
+    { find: /^lucide-react$/, replacement: path.resolve('src/codeyun/lucideSubset.ts') },
+    // lowlight's package exports hide lib/; the wrapper reaches its grammar sets by path.
+    { find: /^lowlight$/, replacement: path.resolve('src/codeyun/lowlightLazy.ts') },
+    { find: /^codeyun-lowlight\//, replacement: path.dirname(createRequire(import.meta.url).resolve('lowlight')) + '/' },
+    ...Object.entries({
     '@tauri-apps/plugin-store': path.resolve('src/codeyun/store.ts'),
     '@tauri-apps/plugin-clipboard-manager': path.resolve('src/codeyun/clipboard.ts'),
     '@tauri-apps/api/image': path.resolve('src/codeyun/image.ts'),
     '@tauri-apps/plugin-shell': path.resolve('src/codeyun/shell.ts'),
-  } },
+  }).map(([find, replacement]) => ({ find, replacement })),
+  ] },
   build: {
     target: 'esnext',
     outDir: 'dist-codeyun',

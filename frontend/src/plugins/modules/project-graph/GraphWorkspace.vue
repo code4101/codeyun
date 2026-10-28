@@ -9,6 +9,8 @@ import { LIBRARY_READER_THEME_OPTIONS, type LibraryReaderTheme } from '@/standar
 import GalleryTool from './GalleryTool.vue'
 import type { GallerySnapshot, GalleryCommand, GalleryCanvasDrag, GalleryDrop } from './gallery'
 import NodeDetailsTool from './NodeDetailsTool.vue'
+import NoteDocAccessDialog from '@/components/NoteDocAccessDialog.vue'
+import DocumentGraphLinks from './DocumentGraphLinks.vue'
 import GraphShareDialog from './GraphShareDialog.vue'
 import ProjectGraphEditor from './ProjectGraphEditor.vue'
 import { graphBaseName, graphFileName } from './fileName'
@@ -129,6 +131,15 @@ async function nodeDocument(nodeId: string, action: NodeDocumentAction, docId?: 
 }
 /** Optimistic first body: no inert pane, the user keeps typing while the server
  * allocates the node's document (idempotent per node) and the reference lands. */
+/** Share the selected node's document: its own access dialog, plus the graphs that reference it. */
+const shareOpen = ref(false)
+const shareTarget = ref<{ documentId: string; graphs: { id: string; title: string }[] }>({ documentId: '', graphs: [] })
+async function openShare(documentId: string) {
+  shareTarget.value = { documentId, graphs: [] }
+  await nextTick(); shareOpen.value = true
+  try { const result = await library.documentGraphs(documentId); if (shareTarget.value.documentId === documentId) shareTarget.value.graphs = result.graphs }
+  catch { /* The dialog still manages access; the reference list is informational. */ }
+}
 const pendingHost = computed(() => {
   const graphId = documentId.value
   if (!graphId || current.value?.role === 'viewer') return undefined
@@ -514,6 +525,8 @@ function menuCommand(command: string) {
   })
 }
 function onStatus(value: string) { if (value === 'saved') error.value = '' }
+// Warm the document editor chunk once the page is idle, so the first body opens without a download.
+onMounted(() => { const warm = () => void import('./LinkedDocumentPanel.vue').catch(() => {}); 'requestIdleCallback' in window ? window.requestIdleCallback(warm, { timeout: 5000 }) : setTimeout(warm, 2000) })
 onMounted(() => run(async () => {
   const migrated = await library.migrateBrowser() ?? {}
   if (!opened.value.length) {
@@ -567,6 +580,7 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
         <a v-if="details && detailsTool?.documentId" class="details-ref" :href="router.resolve(`/doc/${encodeURIComponent(detailsTool.documentId)}`).href" target="_blank" rel="noopener" title="打开文档">#{{ detailsTool.documentId }}</a>
         <button v-else-if="details && detailsTool?.canPromote" type="button" class="details-ref" title="旧版内嵌正文：完整移入一个新的独立文档，节点改为引用它" @click="detailsTool.promote()">转为独立文档</button>
         <small v-if="details && detailsTool && !detailsTool.canEdit" class="details-readonly">只读</small>
+        <button v-if="details && detailsTool?.canShare" type="button" class="gallery-header-action details-share" title="分享文档" aria-label="分享文档" @click="openShare(detailsTool.documentId!)"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg></button>
       </template>
       <template #details-actions>
         <span v-if="details && detailsTool?.editing" class="details-times"><time :title="`创建时间 ${detailsTool.timeTitle(detailsTool.times.createdAt)}`">创建 {{ detailsTool.timeLabel(detailsTool.times.createdAt) }}</time><time :title="`编辑时间 ${detailsTool.timeTitle(detailsTool.times.updatedAt)}`">编辑 {{ detailsTool.timeLabel(detailsTool.times.updatedAt) }}</time></span>
@@ -621,6 +635,10 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
         </template>
       </div>
     </template>
+    <!-- Always mounted: ElDialog renders its body only when modelValue turns true after mount. -->
+    <NoteDocAccessDialog v-model="shareOpen" :note-ref="shareTarget.documentId" :title="`#${shareTarget.documentId}`">
+      <DocumentGraphLinks :graphs="shareTarget.graphs" :href="id => router.resolve({ path: '/notes/project-graph', query: { doc: id } }).href" />
+    </NoteDocAccessDialog>
     <GraphShareDialog v-if="shareDocument" :document-id="shareDocument.id" :title="shareDocument.title" :library="library" @close="shareDocument = undefined" />
     <div v-if="dialog" class="modal-backdrop" @keydown.esc="!busy && (dialog = '')">
       <form class="modal" role="dialog" aria-modal="true" :aria-label="dialogTitles[dialog]" @submit.prevent="submit">
@@ -660,6 +678,8 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
 .welcome{min-height:0;overflow:auto;text-align:center;padding:12px;box-sizing:border-box}
 .graph-settings{flex:1;min-height:0;overflow:auto;background:var(--reader-content)}
 
+.details-share{flex:0 0 26px}
+.details-share svg{flex-shrink:0;min-width:16px}
 </style>
 
 <style scoped>

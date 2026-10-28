@@ -370,3 +370,29 @@ def reject_portable_save(content: bytes) -> None:
     if refs.has_portable_member(content):
         raise HTTPException(422, '便携导出文件包含文档快照，请通过“导入”创建新文件以恢复文档')
 
+
+
+@router.get('/documents/{document_ref}/graphs')
+def document_graphs(document_ref: str, session: Session = Depends(get_session),
+                    user: User = Depends(get_current_active_user)):
+    """Graphs the caller can read whose stage or gallery nodes reference this
+    document (the reverse of a node reference). Unreadable graphs are omitted."""
+    from backend.core.resources.catalog import ROLE_RANK, resource_role
+    try:
+        target = refs.normalize_document_id(document_ref)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    readable_document(session, user, target)  # The document's own ACL gates the question.
+    result = []
+    for entry in session.exec(select(GraphResource).where(GraphResource.kind == 'document',
+                                                          GraphResource.deleted == False)).all():  # noqa: E712
+        if not ROLE_RANK.get(resource_role(session, 'project_graph', entry.id, entry.owner_id, user), 0):
+            continue
+        try:
+            objects, _ = graph_objects(session, entry)
+        except HTTPException:
+            continue
+        nodes = [path for path, ref in refs.graph_refs(objects).items() if ref == target]
+        if nodes:
+            result.append({'id': str(entry.id), 'title': entry.title, 'nodes': len(nodes)})
+    return {'documentId': target, 'graphs': result}

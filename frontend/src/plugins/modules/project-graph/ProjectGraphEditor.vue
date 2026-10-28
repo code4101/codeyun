@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { WorkspaceMenuItem } from '@/components/editor-workspace/workspaceMenu'
 import type { GraphStorage, GraphNodeDetails } from './storage'
+import { prefetchNoteDoc } from '@/components/noteDocPrefetch'
+import { nodeBodyState } from './documentRefs'
 import { graphFileName } from './fileName'
 import { createDocumentSync } from './documentSync'
 import { getGraphClipboard, setGraphClipboard } from './graphClipboard'
@@ -152,6 +154,8 @@ async function onMessage(event: MessageEvent) {
     else if (message.type === 'menu-model' && Array.isArray(message.payload)) emit('menu', message.payload)
     else if (message.type === 'host-command' && ready && typeof message.payload?.command === 'string') emit('command', message.payload.command)
     else if (message.type === 'selection-details') emit('details', message.payload)
+    // Hovering a node for a moment fetches its linked document before the click.
+    else if (message.type === 'details-hover') { const body = nodeBodyState(message.payload?.details, true); if (body.kind === 'linked') void prefetchNoteDoc(body.documentId) }
     else if (message.type === 'error') { if (booted) emit('error', message.payload.message); else failLoad(message.payload.message) }
     else if (message.type === 'exported' && message.payload?.bytes instanceof Uint8Array) download(message.payload.bytes)
   } catch (error) {

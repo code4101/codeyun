@@ -48,6 +48,7 @@
         </div>
       </div>
       <div v-else class="resource-access-empty">未指定用户</div>
+      <slot />
     </div>
 
     <template #footer>

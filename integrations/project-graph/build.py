@@ -74,7 +74,8 @@ def main():
             target.write_text(target.read_text(encoding='utf-8').replace(
                 '../../../frontend/src/collaboration/', './shared/').replace(
                 '../../../frontend/src/plugins/modules/project-graph/gallery.ts', './shared/gallery.ts').replace(
-                '../../../frontend/src/plugins/modules/project-graph/graphClipboard.ts', './shared/graphClipboard.ts'), encoding='utf-8')
+                '../../../frontend/src/plugins/modules/project-graph/graphClipboard.ts', './shared/graphClipboard.ts').replace(
+                '../../../frontend/src/plugins/modules/project-graph/documentRefs.ts', './shared/documentRefs.ts'), encoding='utf-8')
     shared_collaboration = ROOT / 'frontend/src/collaboration'
     shutil.copytree(shared_collaboration, destination / 'shared', dirs_exist_ok=True)
     gallery_state = ROOT / 'frontend/src/plugins/modules/project-graph/gallery.ts'
@@ -83,6 +84,8 @@ def main():
     clipboard_state = ROOT / 'frontend/src/plugins/modules/project-graph/graphClipboard.ts'
     (destination / 'shared/graphClipboard.ts').write_text(clipboard_state.read_text(encoding='utf-8').replace(
         '../../../collaboration/objectState.ts', './objectState.ts'), encoding='utf-8')
+    # Node body references (linked document vs inline) have one definition on both sides.
+    shutil.copy2(ROOT / 'frontend/src/plugins/modules/project-graph/documentRefs.ts', destination / 'shared/documentRefs.ts')
     # The host and embedded editor share the same empty-body semantics.
     plate_value = ROOT / 'frontend/src/components/rich-text/plateValue.ts'
     shutil.copy2(plate_value, destination / 'plateValue.ts')
@@ -93,6 +96,8 @@ def main():
         raise SystemExit('pnpm is required')
     if args.install:
         subprocess.run([*pnpm, 'install', '--frozen-lockfile', '--ignore-scripts', '--config.engine-strict=false'], cwd=checkout, check=True)
+    from lucide_subset import generate as generate_lucide_subset  # noqa: E402
+    generate_lucide_subset(checkout, HERE / 'overlay', destination / 'lucideSubset.ts')
     subprocess.run([*pnpm, '--filter', '@graphif/project-graph', 'type-check'], cwd=checkout, check=True)
     subprocess.run([*pnpm, 'exec', 'vite', 'build', '--config', 'vite.embed.config.ts'], cwd=app, check=True)
     output = ROOT / 'frontend/public/plugins/project-graph'

@@ -500,3 +500,67 @@ def test_exports_copies_and_deletion_of_an_object_stored_graph_follow_its_object
     # Deletion is soft: the objects stay with the file, nothing is exported or dropped.
     assert c.post('/files/operations', headers=headers(tokens), json={'action': 'delete', 'ids': [rid]}).status_code == 200
     assert c.get(f'/files/{rid}', headers=headers(tokens)).status_code == 404
+
+
+def test_reconnect_with_since_receives_only_missed_operations(api):
+    c, tokens = api
+    rid, objects = prepare(c, tokens)
+    url = f'/files/{rid}/collaboration/socket'
+    with c.websocket_connect(url) as one:
+        join(one, tokens[1])
+        lease = lock(one, A, B)
+        for request_id, key, text in [('a', A, 'A1'), ('b', B, 'B1')]:
+            before = c.get(f'/files/{rid}/collaboration', headers=headers(tokens)).json()['objects'][key]
+            one.send_json(dict(type='commit', id=request_id, mutationId='m-' + request_id, tokens=lease,
+                               changes=[dict(id=key, before=before, after={**before, 'text': text})]))
+            receive(one, 'commit', request_id)
+    with c.websocket_connect(url) as two:
+        two.send_json({'type': 'auth', 'token': tokens[2], 'since': 1})
+        joined = receive(two, 'joined')
+        assert joined['resumed'] is True and 'objects' not in joined
+        assert [op['revision'] for op in joined['operations']] == [2] and joined['revision'] == 2
+    with c.websocket_connect(url) as current:
+        current.send_json({'type': 'auth', 'token': tokens[2], 'since': 2})
+        assert receive(current, 'joined')['operations'] == []
+    for stale in (9, -1, 'x'):
+        with c.websocket_connect(url) as old:
+            old.send_json({'type': 'auth', 'token': tokens[2], 'since': stale})
+            assert 'objects' in receive(old, 'joined'), stale
+    engine = c.app.dependency_overrides[get_session]
+    with next(engine()) as db:
+        db.delete(db.get(ObjectCommit, (rid, 'm-a'))); db.commit()
+    with c.websocket_connect(url) as gap:
+        gap.send_json({'type': 'auth', 'token': tokens[2], 'since': 0})
+        joined = receive(gap, 'joined')
+        assert 'objects' in joined and joined['objects'][A]['text'] == 'A1', 'a gap in the log falls back to the snapshot'
+
+
+def test_object_stored_graph_opens_without_building_its_prg(api):
+    c, tokens = api
+    plain = c.post('/files', headers=headers(tokens), json={'title': '普通', 'content': base64.b64encode(prg()).decode()}).json()
+    ordinary = c.get(f'/files/{plain["id"]}?content=false', headers=headers(tokens)).json()
+    assert ordinary['content'] and 'contentOmitted' not in ordinary, 'ordinary PRG files keep their open path'
+    rid, _ = prepare(c, tokens)
+    light = c.get(f'/files/{rid}?content=false', headers=headers(tokens, 3)).json()
+    assert light['content'] == '' and light['contentOmitted'] is True and light['collaborative'] is True
+    assert light['revision'] >= 1 and light['role'] == 'viewer'
+    full = c.get(f'/files/{rid}', headers=headers(tokens, 3)).json()
+    assert import_prg(base64.b64decode(full['content']))[A]['text'] == 'A', 'export and download still build the PRG'
+
+
+def test_document_graphs_lists_readable_graphs_that_reference_a_document(api, monkeypatch):
+    from backend.api import project_graph_documents as documents
+    c, tokens = api
+    from types import SimpleNamespace
+    from backend.api import project_graph_agent_view
+    monkeypatch.setattr(documents, 'readable_document', lambda session, user, target: SimpleNamespace(format_type='plate'))
+    linked = c.post('/files', headers=headers(tokens), json={'title': '引用图', 'content': base64.b64encode(prg()).decode()}).json()
+    c.post('/files', headers=headers(tokens), json={'title': '无关图', 'content': base64.b64encode(prg()).decode()})
+    attach = c.post(f'/files/{linked["id"]}/ops', headers=headers(tokens), json={'opId': 'ref', 'ops': [
+        {'op': 'attach_doc', 'nodeId': A, 'docId': '42'}]})
+    assert attach.status_code == 200, attach.text
+    result = c.get('/files/documents/42/graphs', headers=headers(tokens)).json()
+    assert result['graphs'] == [{'id': str(linked['id']), 'title': '引用图', 'nodes': 1}]
+    assert result['documentId'] == '42'
+    assert c.get('/files/documents/abc/graphs', headers=headers(tokens)).status_code == 422
+    assert c.get('/files/documents/42/graphs', headers=headers(tokens, 4)).json()['graphs'] == [], 'unreadable graphs are omitted'

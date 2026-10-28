@@ -465,6 +465,18 @@ def execute_xutian_active_checkpoint(
             native_result=native_result,
         )
 
+    # The client disables native auto during the last 30 minutes of each
+    # daily 22:00 window (real click returns 活动结束前30分钟停止使用).
+    # Settle an armed batch above first; never start a new one in this window.
+    # This completes only today's active checkpoint, not the finite-tier goal;
+    # reward collection and exchange retain their independent checkpoints.
+    actual_now = datetime.now().astimezone(occurrence.end_at.tzinfo)
+    if max(job_now().astimezone(actual_now.tzinfo), actual_now).time().replace(tzinfo=None) >= time_cls(21, 30):
+        return {"status": "completed", "phase": "auto_window_closed",
+                "reason": "daily_auto_cutoff", "performed_actions": False,
+                "finite_goal_completed": False,
+                "message": "虚天每日21:30起禁止自动挑战；本日挑战受限，领奖与兑换独立执行"}
+
     # The active checkpoint is due at 10:00, before the independent 10:05
     # collection checkpoint. A schedule seed has no goods, so planning must
     # load its own missing prerequisite rather than fail before collection

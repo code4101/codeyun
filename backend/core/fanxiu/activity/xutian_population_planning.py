@@ -16,8 +16,15 @@ def plan_xutian_yandi_day(*, start_date: date, first_day_population: int,
     if [int(row['sort']) for row in maps] != [1, 2, 3, 4]:
         raise ValueError("虚天四层地图顺序不完整")
     caps = {int(row['heavenId']): int(row['threshold']) for row in thresholds}
-    if len(caps) != 4 or any(int(m['id']) not in caps for m in maps):
+    # Heaven definitions are global; the client builds this occurrence's map
+    # tabs by membership in its activity-specific HeavenThreshold dictionary
+    # (XuTianActivityMainPanel.UpdateInitPanelInfoShow). Two-day editions have
+    # only two entries. Never invent thresholds for the other global maps.
+    active_maps = [m for m in maps if int(m['id']) in caps]
+    if (not caps or len(caps) != len(thresholds) or len(active_maps) != len(caps)
+            or [int(m['sort']) for m in active_maps] != list(range(1, len(caps) + 1))):
         raise ValueError("虚天晋级门槛与地图身份不一致")
+    maps = active_maps
     days = []
     surviving_cap = first_day_population
     for index, row in enumerate(maps):

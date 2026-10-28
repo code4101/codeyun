@@ -57,6 +57,7 @@ export class ObjectSession {
   protected restoringHistory = false;
   private initialized = false;
   private resetting = false;
+  private snapshotNext = false;
   get hasUnsaved() { return this.dirty || !!this.pending || this.blocked; }
   markDirty() { if (!this.readOnly) { this.dirty = true; void this.preserve().catch(error => this.fail(error)); } }
 
@@ -72,7 +73,8 @@ export class ObjectSession {
   /** Call after the provider's UI has initialized; dispose when the document closes. */
   start() {
     window.addEventListener('offline', this.offline);
-    this.interval = setInterval(() => { this.render(); if (this.canFlush()) void this.flush().catch(() => {}); }, 300);
+    // Autosave only follows a reported edit (markDirty): an idle editor never captures the whole document.
+    this.interval = setInterval(() => { this.render(); if (this.dirty && this.canFlush()) void this.flush().catch(() => {}); }, 300);
     this.heartbeat = setInterval(() => {
       if (this.connected && !this.readOnly) void this.request({ type: 'renew', tokens: this.tokens }).then(result => {
         this.tokens = result.tokens; this.publishAccess();
@@ -100,7 +102,9 @@ export class ObjectSession {
       if (this.disposed) return;
       const socket = this.socket = new WebSocket(credentials.url);
       socket.onopen = () => socket.send(JSON.stringify({ type: 'auth', token: credentials.token,
-        pendingMutationIds: this.pending ? [this.pending.mutationId] : [] }));
+        pendingMutationIds: this.pending ? [this.pending.mutationId] : [],
+        // Reconnect: ask for the operations after our revision instead of a full snapshot.
+        ...(this.initialized && !this.snapshotNext ? { since: this.revision } : {}) }));
       socket.onmessage = event => {
         this.queue = this.queue.then(() => this.receive(JSON.parse(event.data))).catch(error => this.fail(error));
       };
@@ -157,7 +161,18 @@ export class ObjectSession {
   }
 
   private async receive(message: any) {
-    if (message.type === 'joined' && await this.resume(message)) {
+    if (message.type === 'joined' && message.resumed) {
+      // Incremental join: the server's log was contiguous after our revision.
+      this.peerId = message.peerId;
+      for (const entry of message.operations ?? []) if (!await this.applyCommit(entry)) {
+        this.snapshotNext = true; this.socket?.close(); return;
+      }
+      if (this.pending) { this.pending = undefined; this.dirty = true; }  // Not committed: recommit from the working document.
+      this.connected = true; this.resetting = false; this.snapshotNext = false;
+      this.document.setEditable(!this.readOnly && !this.blocked);
+      if (!this.blocked) this.message = this.readOnly ? '只读 · 已连接协作' : '协作已连接';
+      await this.preserve(); this.publishAccess(); this.render();
+    } else if (message.type === 'joined' && await this.resume(message)) {
       this.peerId = message.peerId; this.connected = true; this.resetting = false;
       this.document.setEditable(!this.readOnly && !this.blocked);
       if (!this.blocked) this.message = this.readOnly ? '只读 · 已连接协作' : '协作已连接';
@@ -177,6 +192,8 @@ export class ObjectSession {
         }
       }
       this.document.apply( current, projection);
+      // A restored draft is an unsaved edit: autosave must pick it up without another event.
+      if (differences(server, projection).length) this.dirty = true;
       this.base = server; this.pending = undefined; this.connected = true; this.initialized = true; this.resetting = false;
       this.document.setEditable(!this.readOnly && !this.blocked);
       if (!this.blocked) this.message = this.readOnly ? '只读 · 已连接协作' : '协作已连接';
@@ -229,8 +246,7 @@ export class ObjectSession {
     // A navigation flush must include edits made while its first ACK was in
     // flight. Autosave and host navigation share the same serialized writer.
     do { await this.flushOnce(); }
-    while (this.connected && !this.blocked && !this.readOnly &&
-      differences(this.base, await this.document.capture()).length > 0);
+    while (this.dirty && this.connected && !this.blocked && !this.readOnly && !this.saving);
   }
   private async flushOnce() {
     if (this.saving) return this.saving;

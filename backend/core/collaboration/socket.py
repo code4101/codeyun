@@ -8,9 +8,31 @@ import contextlib
 import json
 import math
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
-from sqlmodel import Session
+from sqlmodel import Session, select
 from backend.core.access.auth import get_current_user_from_token
 from .objects import ObjectHead, ObjectCommit, ObjectRoom, Peer, snapshot, MAX_BYTES, MAX_BATCH
+
+MAX_RESUME_OPERATIONS = 500
+
+
+def operations_since(db: Session, room: ObjectRoom, resource_id: int, role: str, since) -> list[dict] | None:
+    """Committed operations after `since` when the durable log covers them all
+    (contiguous, within MAX_RESUME_OPERATIONS and not before the provider's
+    history floor for this role); None means the client needs a snapshot."""
+    head = db.get(ObjectHead, resource_id)
+    if not isinstance(since, int) or isinstance(since, bool) or since < 0 or head is None or since > head.revision:
+        return None
+    floor = getattr(room.provider, 'history_floor', None)
+    if floor and since < floor(db, resource_id, role):
+        return None
+    if head.revision - since > MAX_RESUME_OPERATIONS:
+        return None
+    rows = db.exec(select(ObjectCommit).where(ObjectCommit.resource_id == resource_id,
+        ObjectCommit.revision > since).order_by(ObjectCommit.revision)).all()
+    if [row.revision for row in rows] != list(range(since + 1, head.revision + 1)):
+        return None
+    return [dict(revision=row.revision, mutationId=row.mutation_id, changes=row.changes) for row in rows]
+
 
 async def serve_socket(socket: WebSocket, resource_id: int, session: Session, room: ObjectRoom):
     await socket.accept()
@@ -42,7 +64,12 @@ async def serve_socket(socket: WebSocket, resource_id: int, session: Session, ro
                     raise HTTPException(422, '无效待确认操作')
                 accepted = [identity for identity in pending_ids if (receipt := db.get(ObjectCommit, (resource_id, identity)))
                             and receipt.user_id == user.id]
-                room.send(peer, dict(type='joined', peerId=peer.id, role=role, accepted=accepted, **snapshot(db, resource_id)))
+                operations = operations_since(db, room, resource_id, role, auth.get('since'))
+                if operations is None:
+                    room.send(peer, dict(type='joined', peerId=peer.id, role=role, accepted=accepted, **snapshot(db, resource_id)))
+                else:  # Reconnect with a contiguous log: only the missed operations.
+                    room.send(peer, dict(type='joined', peerId=peer.id, role=role, accepted=accepted, enabled=True,
+                                         revision=db.get(ObjectHead, resource_id).revision, resumed=True, operations=operations))
                 room.broadcast(room.presence())
 
         async def write_messages():

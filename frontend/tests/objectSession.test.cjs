@@ -9,7 +9,7 @@ const ts = require('typescript');
 function fixture(initial = {}, provider = {}) {
   const storage = new Map(), sockets = [], events = [];
   let working = structuredClone(initial), server = structuredClone(initial), revision = 0, editable = false, rejectLease = false, hold = false;
-  const held = [], log = [];
+  const held = [], log = [], auths = [];
   const storageAPI = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) };
   class Socket {
     static OPEN = 1;
@@ -18,7 +18,13 @@ function fixture(initial = {}, provider = {}) {
     deliver(value) { queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(value) })); }
     send(value) {
       const m = JSON.parse(value);
-      if (m.type === 'auth') this.deliver({ type: 'joined', peerId: 'fixture', revision, objects: server, accepted: [] });
+      if (m.type === 'auth') {
+        auths.push(m);
+        const tail = log.filter(e => e.revision > m.since);
+        const contiguous = provider.incrementalJoin && m.since !== undefined && tail.every((e, i) => e.revision === m.since + i + 1) && m.since + tail.length === revision;
+        this.deliver(contiguous ? { type: 'joined', peerId: 'fixture', revision, resumed: true, operations: tail, accepted: [] }
+          : { type: 'joined', peerId: 'fixture', revision, objects: server, accepted: [] });
+      }
       if (m.type === 'acquire') this.deliver(rejectLease ? { type: 'error', id: m.id, code: 423, detail: '他人正在编辑' } :
         { type: 'locked', id: m.id, tokens: Object.fromEntries(m.objects.map(key => [key, 'lease'])) });
       if (m.type === 'commit') {
@@ -52,11 +58,11 @@ function fixture(initial = {}, provider = {}) {
   }
   const session = new ParagraphSession(false, async () => ({url: 'ws://fixture', token: 'fixture'}), 'paragraph-draft',
     (type, value) => events.push({type, value}), {
-      capture: async () => structuredClone(working), apply: (before, after) => { provider.onApply?.(before, after); working = structuredClone(after); },
+      capture: async () => { provider.onCapture?.(); return structuredClone(working); }, apply: (before, after) => { provider.onApply?.(before, after); working = structuredClone(after); },
       setEditable: value => { editable = value; }, setSaveState() {},
       ...provider,
     });
-  return { session, storage, events, sockets, log, working: () => working, server: () => server, editable: () => editable,
+  return { session, storage, events, sockets, log, auths, working: () => working, server: () => server, editable: () => editable,
     edit: (key, text) => { working[key] = {...working[key], text}; session.markDirty(); }, rejectLease: value => { rejectLease = value; },
     remote: (key, text) => {
       const change = {id: key, before: server[key], after: {text}}; server[key] = change.after;
@@ -193,4 +199,57 @@ test('a reset or gap from the log falls back to the full snapshot', async () => 
     await until(() => g.sockets.length === 2 && g.editable());
     assert.equal(g.working().a.text, 'after-gap');
   } finally { g.session.dispose(); }
+});
+
+test('an idle editor never captures; reported edits are still committed', async () => {
+  let captures = 0;
+  let f;
+  f = fixture({a: {text: 'a'}}, { onCapture: () => { captures++; } });
+  f.session.start();
+  try {
+    await until(f.editable);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    captures = 0;
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    assert.equal(captures, 0, 'five autosave ticks without an edit capture nothing');
+    f.edit('a', 'typed');                       // markDirty, as every editor event reports
+    await until(() => f.server().a.text === 'typed');
+    await new Promise(resolve => setTimeout(resolve, 400));
+    captures = 0;
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    assert.equal(captures, 0, 'idle again after the commit');
+    f.remote('a', 'theirs');                    // remote commits apply without starting autosave
+    await until(() => f.working().a.text === 'theirs');
+    await f.session.flush();                    // explicit navigation flush still works
+    assert.equal(f.server().a.text, 'theirs');
+  } finally { f.session.dispose(); }
+});
+
+test('reconnect asks for operations since its revision and applies them without a snapshot', async () => {
+  let f;
+  f = fixture({a: {text: 'a'}, b: {text: 'b'}}, { incrementalJoin: true }); f.session.start();
+  try {
+    await until(f.editable);
+    f.edit('a', 'mine'); await f.session.flush();
+    f.sockets.at(-1).close(); await until(() => !f.editable());
+    f.offline('b', 'missed');
+    await until(() => f.sockets.length === 2 && f.editable());
+    assert.equal(f.auths[0].since, undefined, 'the first join takes the snapshot');
+    assert.equal(f.auths[1].since, 1, 'the reconnect sends its revision');
+    assert.equal(f.working().b.text, 'missed'); assert.equal(f.working().a.text, 'mine');
+    f.edit('a', 'after'); await f.session.flush();
+    assert.equal(f.server().a.text, 'after', 'edits after an incremental join still commit');
+  } finally { f.session.dispose(); }
+});
+
+test('a log gap on reconnect falls back to the snapshot', async () => {
+  let f;
+  f = fixture({a: {text: 'a'}}, { incrementalJoin: true }); f.session.start();
+  try {
+    await until(f.editable);
+    f.sockets.at(-1).close(); await until(() => !f.editable());
+    f.offline('a', 'x'); f.log.length = 0;  // History pruned: not contiguous after revision 0.
+    await until(() => f.sockets.length === 2 && f.editable());
+    assert.equal(f.working().a.text, 'x');
+  } finally { f.session.dispose(); }
 });
