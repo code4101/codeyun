@@ -72,7 +72,7 @@ test('tool state and mounted instance survive moves, region hiding, switching, r
   } })
   const App = defineComponent({ setup() {
     dock = useDockLayout('test-dock', tools)
-    return () => h(Workspace, { dock, mobileTools: mobileTools.value }, { default: () => h('article', '正文'), toc: () => h('div', '目录内容'), search: () => h(Search), info: () => h('div', '信息内容') })
+    return () => h(Workspace, { dock, mobileTools: mobileTools.value }, { default: () => h('article', '正文'), toc: () => h('div', '目录内容'), 'toc-title': () => h('a', '#42'), search: () => h(Search), info: () => h('div', '信息内容') })
   } })
   const app = renderer.createApp(App)
   app.directive('context-menu', {
@@ -82,6 +82,10 @@ test('tool state and mounted instance survive moves, region hiding, switching, r
   app.mount(root)
   await nextTick()
   assert.equal(mounts, 0, 'closed tools load lazily')
+  // A title slot replaces the visible tool title; the title stays as a tooltip only.
+  const titled = all().find(n => n.type === 'span' && n.props.class === 'dock-tool-title')
+  assert.equal(titled.props.title, '目录')
+  assert.ok(!titled.parent.children.some(n => n.type === 'strong'), 'no visible "目录" heading next to the slot')
   const searchButton = all().find(n => n.type === 'button' && n.props['aria-label'] === '搜索')
   searchButton.props.onClick({ ctrlKey: true })
   await nextTick()

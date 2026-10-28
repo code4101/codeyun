@@ -42,7 +42,7 @@ setImageUploader(dataUrl => new Promise<string>((resolve, reject) => {
   const timer = setTimeout(() => { uploads.delete(id); reject(new Error('图片上传超时')); }, 120000);
   uploads.set(id, { resolve, reject, timer });
   parent.postMessage({ channel, version: 1, session, type: 'upload-image', id, payload: { dataUrl } }, location.origin);
-}));
+}), reason => send('image-upload-failed', { reason }));
 /** Synchronous same-origin snapshot contract for the host (PlateEditor.vue).
  * Unload handlers cannot wait for postMessage, so the host calls
  * `window.codeyunPlateSnapshot(session)` and gets the full current Plate tree

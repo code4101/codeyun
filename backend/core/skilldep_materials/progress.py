@@ -81,7 +81,7 @@ def remote_status(registry, material_id: str) -> str | None:
 
 
 def downloading_record(registry, path: Path, size_bytes: int, source_url: str | None = None,
-                       total_bytes: int | None = None) -> dict[str, Any]:
+                       total_bytes: int | None = None, scope: dict[str, Any] | None = None) -> dict[str, Any]:
     record = {'device_id': registry.device_id, 'device_name': registry.device_name, 'status': 'downloading',
               'availability': 'windows_local', 'path': Path(path).as_posix(), 'size_bytes': int(size_bytes),
               'finished_at': _now()}
@@ -89,6 +89,8 @@ def downloading_record(registry, path: Path, size_bytes: int, source_url: str | 
         record['source_url'] = source_url
     if total_bytes:
         record['total_bytes'] = int(total_bytes)
+    if scope:
+        record['scope'] = scope
     return record
 
 
@@ -113,7 +115,8 @@ def cloud_transfer_size_update(stored: dict[str, Any], *, size_bytes: int | None
 
 
 def report_downloading(registry, material_id: str, path: Path, size_bytes: int | None = None, *,
-                       source_url: str | None = None, total_bytes: int | None = None) -> dict[str, Any]:
+                       source_url: str | None = None, total_bytes: int | None = None,
+                       scope: dict[str, Any] | None = None) -> dict[str, Any]:
     """One ``downloading`` PUT + read-back; skipped when CodeHub already has ``downloaded``. Never raises."""
     from .acquire import register_and_verify
 
@@ -125,7 +128,7 @@ def report_downloading(registry, material_id: str, path: Path, size_bytes: int |
         return {'material_id': material_id, 'reported': False, 'size_bytes': size,
                 'register_error': f'{type(exc).__name__}: {exc}'[:500]}
     outcome = register_and_verify(registry, material_id,
-                                  downloading_record(registry, path, size, source_url, total_bytes))
+                                  downloading_record(registry, path, size, source_url, total_bytes, scope))
     return {'material_id': material_id, 'reported': outcome['registered'], 'size_bytes': size,
             **{k: v for k, v in outcome.items() if k == 'register_error'}}
 
@@ -136,13 +139,16 @@ class ProgressReporter:
     ``update(new_bytes)`` takes bytes written by the current transfer; ``baseline_bytes``
     (default: what is already under ``path``) is added so the size is cumulative. A report
     goes out when ``interval`` seconds or ``step_bytes`` new bytes passed since the last one;
-    ``announce`` also reports immediately on the first update. After CodeHub answers
+    ``announce`` also reports immediately on the first update; ``scope`` (callable or dict) is
+    attached to every report, e.g. an item-count note. After CodeHub answers
     ``downloaded`` (or the reporter is closed) it stays silent.
     """
 
     def __init__(self, registry, material_id: str, path: Path, *, source_url: str | None = None,
                  total_bytes: int | None = None, baseline_bytes: int | None = None, announce: bool = False, interval: float = INTERVAL_SECONDS,
-                 step_bytes: int = STEP_BYTES, clock: Callable[[], float] = time.monotonic):
+                 step_bytes: int = STEP_BYTES, clock: Callable[[], float] = time.monotonic,
+                 scope: dict[str, Any] | Callable[[], dict[str, Any]] | None = None):
+        self.scope = scope
         self.registry, self.material_id, self.path, self.source_url = registry, material_id, Path(path), source_url
         self.total_bytes = total_bytes
         self.baseline = bytes_on_disk(self.path) if baseline_bytes is None and self.path.exists() else int(baseline_bytes or 0)
@@ -162,7 +168,8 @@ class ProgressReporter:
             return None
         self._last_at, self._last_bytes = now, new_bytes
         result = report_downloading(self.registry, self.material_id, self.path, self.baseline + new_bytes,
-                                    source_url=self.source_url, total_bytes=self.total_bytes)
+                                    source_url=self.source_url, total_bytes=self.total_bytes,
+                                    scope=self.scope() if callable(self.scope) else self.scope)
         self.reports.append(result)
         if result.get('skipped'):
             self.closed = True

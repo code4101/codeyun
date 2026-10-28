@@ -12,6 +12,7 @@ from backend.core.project_graph.node_timestamps import complete_node_timestamps
 from backend.tests.test_project_graph_files import library
 from backend.core.collaboration.objects import ObjectValue
 from sqlmodel import Session
+from backend.models import GraphResource
 
 
 def archive(stage):
@@ -65,8 +66,19 @@ def test_library_open_completes_once_and_collaboration_repair_is_durable(library
     opened = client.get(f'/files/{rid}').json()
     node = import_prg(base64.b64decode(opened['content']))['n']
     assert node['createdAt'] == node['updatedAt'] == opened['createdAt']
-    assert opened['revision'] == created['revision'] + 1
+    # Reads (opens, head-polled reloads, internal agent reads) never write or bump the revision.
+    assert opened['revision'] == created['revision']
     assert client.get(f'/files/{rid}').json() == opened
+    with Session(engine) as session:
+        assert 'createdAt' not in import_prg(session.get(GraphResource, rid).content)['n']
+    # The next save persists the dates once; a save without them keeps the stored ones.
+    saved = client.put(f'/files/{rid}/content', json={'content': base64.b64encode(content).decode(),
+                                                     'expectedRevision': opened['revision']}).json()
+    assert saved['revision'] == opened['revision'] + 1
+    with Session(engine) as session:
+        assert import_prg(session.get(GraphResource, rid).content)['n'] == node
+    opened = client.get(f'/files/{rid}').json()
+    assert opened['revision'] == saved['revision'] and import_prg(base64.b64decode(opened['content']))['n'] == node
     enabled = client.post(f'/files/{rid}/collaboration', json={'expectedRevision': opened['revision']})
     assert enabled.status_code == 200
     # Simulate a collaboration baseline from before timestamps were supported.

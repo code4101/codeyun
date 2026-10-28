@@ -51,3 +51,16 @@ export function roundSessionHint(children: Block[]) {
     .map(answer => [APP_NAMES[String(answer.application)] || 'AI', answer.sessionId ? '会话 ' + String(answer.sessionId) : ''].filter(Boolean).join(' · '))
     .join('\n');
 }
+
+/** Length of a question paragraph's leading entry marker run, which must contain "+、"
+ * ("+、", "1、  +、", "+、1、"); a plain "1、" numbering is content and stays (0). */
+export function entryMarkerLength(text: string) {
+  return /^\s*(?:\d+、\s*)*\+、\s*(?:(?:\d+|\+)、\s*)*/u.exec(text)?.[0].length ?? 0;
+}
+/** Round tab state shown as a dot: pending/active work is faint, answered is normal, failures stand out. */
+export function roundState(statuses: AgentStatus[], conversationId: string, roundId: string, answered: boolean) {
+  const label = roundStatusLabel(statuses, conversationId, roundId, answered);
+  if (label === '失败' || label === '需要处理') return 'attention';
+  if (label === '已完成' || label === '已回复' || (!label && answered)) return 'done';
+  return label ? 'pending' : 'draft';
+}

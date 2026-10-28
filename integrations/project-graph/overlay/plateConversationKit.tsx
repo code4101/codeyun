@@ -1,9 +1,9 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { ChevronDown, ChevronRight, CornerDownRight, MessageSquarePlus, Send } from 'lucide-react';
 import { ElementApi, NodeApi, PathApi, RangeApi, type TElement } from 'platejs';
 import { createPlatePlugin, PlateElement, type PlateElementProps, type PlateEditor, useEditorRef, useEditorReadOnly } from 'platejs/react';
 import { ToolbarButton } from '@/components/ui/toolbar';
-import { draftHasContent, newConversation, roundSessionHint, roundStatusLabel, type AgentStatus, type DraftSubmission, type Executor, type SessionMode } from './plateConversationModel';
+import { draftHasContent, entryMarkerLength, newConversation, roundSessionHint, roundState, roundStatusLabel, type AgentStatus, type DraftSubmission, type Executor, type SessionMode } from './plateConversationModel';
 import './plateConversation.css';
 
 export const CONVERSATION = 'codeyun-conversation';
@@ -133,7 +133,8 @@ function ConversationBlock(props: PlateElementProps<ConversationElement>) {
             const answered = turn.children.some(child => child.type === ANSWER);
             const status = roundStatusLabel(agentStatuses, props.element.conversationId, id, answered);
             return <button key={id} id={'tab-' + id} type="button" role="tab" aria-selected={active === id} aria-controls={'panel-' + id}
-              title={roundSessionHint(turn.children as never) || undefined}
+              data-state={roundState(agentStatuses, props.element.conversationId, id, answered)} aria-description={status || undefined}
+              title={[status, text.slice(0, 80), roundSessionHint(turn.children as never)].filter(Boolean).join('\n') || undefined}
               onMouseDown={event => event.preventDefault()} onClick={() => choose(id)}
               onKeyDown={event => {
                 if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
@@ -142,9 +143,8 @@ function ConversationBlock(props: PlateElementProps<ConversationElement>) {
                 choose(String(items[target].roundId));
                 requestAnimationFrame(() => document.getElementById('tab-' + items[target].roundId)?.focus());
               }}>
+              <span className="codeyun-conversation-dot" aria-hidden="true" />
               <span>{String(index + 1).padStart(2, '0')}　{index ? '追问' : '初问'}</span>
-              {status && <small className="codeyun-conversation-status">{status}</small>}
-              <small>{text.slice(0, 24) || '本轮对话'}</small>
             </button>;
           })}
         </nav>}
@@ -272,7 +272,24 @@ function DraftBlock(props: PlateElementProps) {
 }
 const historyKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Tab', 'Escape', 'Shift', 'Control', 'Meta', 'Alt']);
 const components = [[CONVERSATION, ConversationBlock], [TURN, TurnBlock], [QUESTION, QuestionBlock], [ANSWER, AnswerBlock], [DRAFT, DraftBlock]] as const;
-export const ConversationKit = components.map(([key, component]) => createPlatePlugin({
+/** Entry markers ("+、", optionally with an adjacent "1、") only split a draft into
+ * entries; inside submitted questions they are hidden by a decoration, never removed from the
+ * stored text (task claims verify the question against its exact source). */
+const MARKER = 'codeyun-entry-marker';
+function MarkerLeaf(props: { attributes: Record<string, unknown>; children: ReactNode }) {
+  return <span {...props.attributes} className="codeyun-entry-marker">{props.children}</span>;
+}
+const EntryMarkerPlugin = createPlatePlugin({
+  key: MARKER, node: { isLeaf: true, component: MarkerLeaf as never },
+  decorate: ({ editor, entry: [node, path] }) => {
+    if (!ElementApi.isElement(node) || !('text' in (node.children[0] ?? {}))) return [];
+    // Answers are AI content: their numbered lists always show.
+    if (!editor.api.above({ at: path, match: n => n.type === QUESTION })) return [];
+    const length = entryMarkerLength(String((node.children[0] as { text: string }).text));
+    return length ? [{ anchor: { path: [...path, 0], offset: 0 }, focus: { path: [...path, 0], offset: length }, [MARKER]: true }] : [];
+  },
+});
+const ConversationElements = components.map(([key, component]) => createPlatePlugin({
   key, node: { isElement: true, component },
   handlers: key === CONVERSATION ? { onKeyDown: ({ editor, event }) => {
     if (event.nativeEvent.isComposing) return;
@@ -302,3 +319,4 @@ export const ConversationKit = components.map(([key, component]) => createPlateP
     normalizeNode(entry);
   } },
 })));
+export const ConversationKit = [...ConversationElements, EntryMarkerPlugin];

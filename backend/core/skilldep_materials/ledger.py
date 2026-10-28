@@ -221,7 +221,11 @@ class SiteLedger:
         data_dir = pkg / 'data'
         extracted = {e.get('url'): e for e in manifest.get('extracted') or []}
         data_files: list[Path] | None = None
-        for entry in manifest.get('files') or []:
+        files = manifest.get('files') or []
+        # Older manifests key ``files`` by URL / list key and name the URL ``source_url``.
+        entries = [{**e, 'url': e.get('url') or e.get('source_url') or ''}
+                   for e in (files.values() if isinstance(files, dict) else files)]
+        for entry in entries:
             url = entry.get('final_url') or entry.get('url') or ''
             if site_of(entry.get('url') or url) != self.site and site_of(url) != self.site:
                 stats['skipped_other_site'] += 1

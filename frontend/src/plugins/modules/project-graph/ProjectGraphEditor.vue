@@ -10,7 +10,7 @@ import type { GallerySnapshot, GalleryCommand, GalleryCanvasDrag, GalleryDrop } 
 /** Reusable host. Mount a fresh instance (key=documentId) when switching documents.
  * The caller supplies storage and owns navigation; the editor owns document semantics. */
 const props = defineProps<{ documentId: string; title: string; storage: GraphStorage; detailsActive?: boolean; detailsTarget?: string; galleryActive?: boolean; sharedToolbar?: boolean; viewStateKey?: string }>()
-const emit = defineEmits<{ gallery: [value: GallerySnapshot]; galleryDrag: [value: GalleryCanvasDrag]; galleryDrop: [value: GalleryDrop]; status: [state: string]; error: [message: string]; loadFailed: []; saved: []; focus: []; hints: [value: { keys: string[]; items: { displayKey: string; title: string }[]; page: string }]; mode: [value: { mode: string; readOnly: boolean; color: number[] }]; auxiliary: [value: { tabs: { id: string; title: string }[]; active: string }]; menu: [items: WorkspaceMenuItem[]]; command: [command: string]; details: [value: GraphNodeDetails | null] }>()
+const emit = defineEmits<{ gallery: [value: GallerySnapshot]; galleryDrag: [value: GalleryCanvasDrag]; galleryDrop: [value: GalleryDrop]; status: [state: string]; error: [message: string]; loadFailed: []; saved: [value: { revision: number; updatedAt?: number }]; focus: []; hints: [value: { keys: string[]; items: { displayKey: string; title: string }[]; page: string }]; mode: [value: { mode: string; readOnly: boolean; color: number[] }]; auxiliary: [value: { tabs: { id: string; title: string }[]; active: string }]; menu: [items: WorkspaceMenuItem[]]; command: [command: string]; details: [value: GraphNodeDetails | null] }>()
 const frame = ref<HTMLIFrameElement>(), presented = ref(false)
 const session = crypto.randomUUID()
 const channel = 'codeyun.project-graph'
@@ -125,7 +125,7 @@ async function onMessage(event: MessageEvent) {
       // The component (documentId key) is gone: never report into a newer document.
       if (closed) return
       respond({ revision: document.revision, mergedBytes: document.merged ? document.bytes : undefined })
-      emit('saved')
+      emit('saved', { revision: document.revision, updatedAt: document.updatedAt })
     } else if (message.type === 'remote-pull' && ready && props.storage.head) {
       const result = await sync.pull(Number(message.payload?.known) || 0)
       if (closed) return

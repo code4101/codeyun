@@ -40,6 +40,13 @@ export class ObjectCollaboration extends ObjectSession {
       isStructuralObject: id => id === '@order',
       setEditable: editable => { Settings.viewerMode = !editable; },
       setSaveState: state => { project.projectState = state === 'saved' ? ProjectState.Saved : ProjectState.Unsaved; },
+      // Reconnect replays GET …/ops?since=N (sibling of the socket path) instead of reloading the snapshot.
+      operationsSince: async since => {
+        const { url, token } = await credentials(), address = new URL(url.replace(/^ws/, 'http'));
+        address.pathname = address.pathname.replace(/\/collaboration\/socket$/, '/ops'); address.search = `since=${since}`;
+        const response = await fetch(address, { headers: { Authorization: `Bearer ${token}` } });
+        return response.ok ? response.json() : { reset: true };
+      },
     });
     this.panel.className = 'codeyun-collaboration'; this.panel.setAttribute('role', 'status');
     this.markers.className = 'codeyun-collaborators'; document.body.append(this.panel, this.markers);

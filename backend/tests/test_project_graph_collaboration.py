@@ -216,3 +216,71 @@ def test_referenced_node_delete_requires_atomic_reference_cleanup(api):
         assert receive(ws, 'commit', 'delete')['revision'] == 2
     state = c.get(f'/files/{rid}/collaboration', headers=headers(tokens)).json()
     assert A not in state['objects'] and state['objects'][B] == objects[B]
+
+
+def test_ops_since_revision_increments_and_reset(api):
+    c, tokens = api
+    plain = c.post('/files', headers=headers(tokens), json={'title': '普通图', 'content': base64.b64encode(prg()).decode()}).json()
+    assert c.get(f'/files/{plain["id"]}/ops?since=0', headers=headers(tokens)).json() == dict(
+        reset=True, collaborative=False, revision=None, operations=[])
+    rid, objects = prepare(c, tokens)
+    empty = c.get(f'/files/{rid}/ops?since=0', headers=headers(tokens, 3)).json()
+    assert empty['reset'] is False and empty['operations'] == [] and empty['revision'] == 0
+    with c.websocket_connect(f'/files/{rid}/collaboration/socket') as one:
+        join(one, tokens[1])
+        lease = lock(one, A, B)
+        after_a = {**objects[A], 'text': 'A1'}
+        after_b = {**objects[B], 'text': 'B1'}
+        for request_id, mutation, change in [('a', 'm1', dict(id=A, before=objects[A], after=after_a)),
+                                             ('b', 'm2', dict(id=B, before=objects[B], after=after_b))]:
+            one.send_json(dict(type='commit', id=request_id, mutationId=mutation, tokens=lease, changes=[change]))
+            receive(one, 'commit', request_id)
+    full = c.get(f'/files/{rid}/ops?since=0', headers=headers(tokens, 2)).json()
+    assert full['reset'] is False and full['revision'] == 2 and full['nextRevision'] == 2 and full['hasMore'] is False
+    assert [(op['revision'], op['mutationId'], op['userId']) for op in full['operations']] == [(1, 'm1', 1), (2, 'm2', 1)]
+    assert full['operations'][1]['changes'][0]['after']['text'] == 'B1'
+    tail = c.get(f'/files/{rid}/ops?since=1', headers=headers(tokens, 2)).json()
+    assert [op['revision'] for op in tail['operations']] == [2]
+    current = c.get(f'/files/{rid}/ops?since=2', headers=headers(tokens, 2)).json()
+    assert current['reset'] is False and current['operations'] == []
+    assert c.get(f'/files/{rid}/ops?since=9', headers=headers(tokens)).json()['reset'] is True
+    # A hole in the durable log can never be bridged by an increment.
+    engine = c.app.dependency_overrides[get_session]
+    with next(engine()) as db:
+        db.delete(db.get(ObjectCommit, (rid, 'm1'))); db.commit()
+    assert c.get(f'/files/{rid}/ops?since=0', headers=headers(tokens)).json()['reset'] is True
+    assert [op['revision'] for op in c.get(f'/files/{rid}/ops?since=1', headers=headers(tokens)).json()['operations']] == [2]
+    assert c.get(f'/files/{rid}/ops?since=0', headers=headers(tokens, 4)).status_code == 404
+
+
+def test_atomic_ops_revision_idempotent_op_id_and_stale_base(api):
+    c, tokens = api
+    N = '33333333-3333-4333-8333-333333333333'
+    E = '44444444-4444-4444-8444-444444444444'
+    plain = c.post('/files', headers=headers(tokens), json={'title': '普通图', 'content': base64.b64encode(prg()).decode()}).json()
+    pid = plain['id']
+    first = c.post(f'/files/{pid}/ops', headers=headers(tokens), json={'opId': 'p1', 'baseRevision': plain['revision'], 'ops': [
+        {'op': 'create_node', 'id': N, 'title': '新', 'parentId': A, 'edgeId': E, 'x': 5, 'y': 6}]})
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body['revision'] == plain['revision'] + 1 and body['ops'][0]['op'] == 'create_node'
+    assert set(body['changes']) == {N, E, '@order'}
+    stale = c.post(f'/files/{pid}/ops', headers=headers(tokens), json={'opId': 'p2', 'baseRevision': plain['revision'], 'ops': [
+        {'op': 'update_node', 'id': N, 'patch': {'title': '旧'}}]})
+    assert stale.status_code == 409
+    assert c.post(f'/files/{pid}/ops', headers=headers(tokens), json={'opId': 'p3', 'ops': [{'op': 'nope'}]}).status_code == 422
+    assert c.post(f'/files/{pid}/ops', headers=headers(tokens), json={'opId': 'p4', 'ops': [{'op': 'move_node', 'id': B.replace('2', '9'), 'x': 1, 'y': 1}]}).status_code == 404
+    assert import_prg(base64.b64decode(c.get(f'/files/{pid}', headers=headers(tokens)).json()['content']))[N]['text'] == '新'
+    assert c.post(f'/files/{pid}/ops', headers=headers(tokens, 3), json={'opId': 'p5', 'ops': [{'op': 'delete_node', 'id': A}]}).status_code in (403, 404)
+
+    rid, _ = prepare(c, tokens)
+    before = c.get(f'/files/{rid}/head', headers=headers(tokens)).json()['revision']
+    command = {'opId': 'c1', 'ops': [{'op': 'update_node', 'id': A, 'patch': {'title': 'A1'}}]}
+    done = c.post(f'/files/{rid}/ops', headers=headers(tokens, 2), json=command).json()
+    assert done['revision'] == before + 1 and done['changes'][A]['text'] == 'A1' and done['collaborative'] is True
+    again = c.post(f'/files/{rid}/ops', headers=headers(tokens, 2), json=command).json()
+    assert again['replayed'] is True and again['revision'] == done['revision'] and again['changes'][A]['text'] == 'A1'
+    log = c.get(f'/files/{rid}/ops?since=0', headers=headers(tokens)).json()
+    assert [op['mutationId'] for op in log['operations']] == ['c1']
+    assert c.post(f'/files/{rid}/ops', headers=headers(tokens), json=command).status_code == 409
+    assert c.post(f'/files/{rid}/ops', headers=headers(tokens), json={**command, 'opId': 'c2', 'baseRevision': before}).status_code == 409

@@ -67,6 +67,40 @@ async def read_collaboration(resource_id: int, after: int | None = None,
             mutationId=row.mutation_id, changes=row.changes) for row in rows])
 
 
+OPS_PAGE = 500
+
+
+@router.get('/{resource_id}/ops')
+def read_ops(resource_id: int, since: int = 0, session: Session = Depends(get_session),
+             user: User = Depends(get_current_active_user)):
+    """Incremental pull: committed object operations with revision > `since`, ascending.
+
+    Read-only (never completes or bumps anything). `reset: true` means the
+    client must reread the full graph: ordinary (non-collaborative) storage,
+    an unknown/future `since`, a gap in the durable log, or history hidden from
+    non-owners by a document-reference change. `hasMore` asks for another page
+    from `nextRevision`.
+    """
+    role = graph_role(session, resource_id, user)
+    head = session.get(ObjectHead, resource_id)
+    if head is None:
+        return dict(reset=True, collaborative=False, revision=None, operations=[])
+    reset = dict(reset=True, collaborative=True, revision=head.revision, operations=[])
+    if since < 0 or since > head.revision:
+        return reset
+    if role != 'manager' and since < reference_history_floor(session, resource_id):
+        return reset
+    rows = session.exec(select(ObjectCommit).where(ObjectCommit.resource_id == resource_id,
+        ObjectCommit.revision > since).order_by(ObjectCommit.revision).limit(OPS_PAGE)).all()
+    if any(row.revision != since + index + 1 for index, row in enumerate(rows)) or (
+            not rows and since != head.revision):
+        return reset
+    last = rows[-1].revision if rows else since
+    return dict(reset=False, collaborative=True, revision=head.revision, nextRevision=last,
+                hasMore=last < head.revision, operations=[dict(revision=row.revision, mutationId=row.mutation_id,
+                userId=row.user_id, changes=row.changes) for row in rows])
+
+
 @router.post('/{resource_id}/collaboration')
 async def enable_collaboration(resource_id: int, body: EnableCollaboration,
                                session: Session = Depends(get_session), user: User = Depends(get_current_active_user)):

@@ -300,6 +300,27 @@ async def operate_resources(body: ResourceOperation, session: Session = Depends(
     return {'entries': [metadata(entry, 'manager') for entry in result], 'ids': [row.id for row in affected]}
 
 
+def with_node_times(content: bytes | None, previous: bytes | None, file_created_at: int | None) -> bytes | None:
+    """``content`` with missing node dates filled: kept from ``previous`` (the stored
+    revision) when it has them, else the file creation time / now. Unchanged bytes when complete."""
+    if not content:
+        return content
+    objects = import_prg(content)
+    if previous:
+        earlier = import_prg(previous)
+        objects = {key: ({**value, **{k: earlier[key][k] for k in ('createdAt', 'updatedAt')
+                                       if not value.get(k) and isinstance(earlier.get(key), dict) and earlier[key].get(k)}}
+                         if not key.startswith('@') and isinstance(value, dict) else value)
+                   for key, value in objects.items()}
+    completed = complete_node_timestamps(objects, file_created_at)
+    return content if completed == import_prg(content) else export_prg(content, completed)
+
+
+def _file_created_at(session: Session, resource_id: int) -> int | None:
+    identity = session.get(ResourceIdentity, resource_id)
+    return int(identity.created_at * 1000) if identity else None
+
+
 @router.get('/{resource_id}')
 async def read_entry(resource_id: int, session: Session = Depends(get_session), user: User = Depends(get_current_active_user)):
     room = rooms.setdefault(resource_id, GraphRoom(resource_id))
@@ -310,21 +331,12 @@ async def read_entry(resource_id: int, session: Session = Depends(get_session), 
         enabled = session.get(ObjectHead, resource_id) is not None
         if enabled:
             room.complete_node_times(session)
-        elif entry.content:
-            objects = import_prg(entry.content)
-            completed = complete_node_timestamps(objects, file_created_at)
-            if objects != completed:
-                content = export_prg(entry.content, completed)
-                result = session.execute(update(GraphResource).where(GraphResource.id == resource_id,
-                    GraphResource.revision == entry.revision,
-                    ~select(ObjectHead).where(ObjectHead.resource_id == resource_id).exists()
-                ).values(content=content, revision=entry.revision + 1))
-                if result.rowcount != 1:
-                    session.rollback()
-                    raise HTTPException(409, '文件已有新版本，请重新读取')
-                session.commit()
-                session.refresh(entry)
-        content = export_prg(entry.content, read_objects(session, resource_id)) if enabled else entry.content
+            content = export_prg(entry.content, read_objects(session, resource_id))
+        else:
+            # Reading never writes: missing node dates are filled for this response only
+            # (stable: they fall back to the file's creation time) and persisted by the
+            # next save, so opens and internal reads never bump the revision.
+            content = with_node_times(entry.content, None, file_created_at)
         return {**metadata(entry, role_of(session, entry, user)), 'createdAt': file_created_at, 'collaborative': enabled,
                 'content': base64.b64encode(content).decode('ascii')}
 
@@ -445,6 +457,9 @@ def write_content(resource_id: int, body: WriteContent, session: Session = Depen
     # otherwise the CAS below fails and the merge path enforces the same invariants.
     guard_graph_save(entry.content if entry.revision == body.expectedRevision else None, data)
     base = decode_content(body.baseContent) if body.baseContent is not None else None
+    # Node dates are persisted on write (reads never write); missing ones keep the stored values.
+    created_at = _file_created_at(session, resource_id)
+    data = with_node_times(data, entry.content, created_at)
     not_collaborative = ~select(ObjectHead).where(ObjectHead.resource_id == resource_id).exists()
     collaborative_conflict = HTTPException(409, '此文件已启用协作，请通过协作编辑保存，普通保存已拒绝')
     if session.get(ObjectHead, resource_id) is not None:
@@ -471,6 +486,8 @@ def write_content(resource_id: int, body: WriteContent, session: Session = Depen
             merged = merge_prg(base, data, latest.content)
         except MergeConflict as exc:
             raise HTTPException(409, str(exc)) from exc
+        if merged is not None:
+            merged = with_node_times(merged, latest.content, created_at)
         if merged is None:  # Submitted edits are already contained in the latest revision.
             return {**metadata(latest, role), 'merged': True,
                     'content': base64.b64encode(latest.content).decode('ascii')}

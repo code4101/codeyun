@@ -119,3 +119,26 @@ test('a legacy inline body still offers promotion to an independent document', a
   assert.deepEqual(requests, [['n1', 'promote', undefined]])
   app.unmount()
 })
+
+test('the shared note editor is a lazy chunk, so the graph request never waits for it', async () => {
+  const source = await readFile(path.join(frontend, 'src/plugins/modules/project-graph/NodeDetailsTool.vue'), 'utf8')
+  assert.doesNotMatch(source, /^import LinkedDocumentPanel /m, 'no static import of the ~1MB editor chain')
+  assert.match(source, /defineAsyncComponent\(\(\) => import\('\.\/LinkedDocumentPanel\.vue'\)/)
+})
+
+test('with a pending host the first edit is immediate and only a failure shows text', async () => {
+  globalThis.localStorage = dom.window.localStorage; localStorage.clear(); control.role = 'editor'
+  let fail = true, created = 0
+  const host = { graphId: 'g', create: async () => { created++; if (fail) { fail = false; throw new Error('offline') } return '42' }, save: async () => {} }
+  const node = ref({ id: 'n1', title: 'N', value: [] }), tool = ref(), requests = []
+  const app = createApp({ setup: () => () => h(Tool, { ref: tool, node: node.value, pendingHost: host, onDocument: (...args) => requests.push(args) }) })
+  app.mount('#app'); await nextTick()
+  await tool.value.toggleMode()
+  assert.equal(tool.value.editing, true, 'editable before the document exists')
+  assert.deepEqual(requests, [], 'no blocking workspace request')
+  await wait(10); await nextTick()
+  assert.match(pane().textContent, /未保存 · 重试/)
+  pane().querySelector('.pending-failed button').click(); await wait(10); await nextTick()
+  assert.equal(created, 2); assert.doesNotMatch(pane().textContent, /未保存|保存中|创建/)
+  app.unmount(); localStorage.clear()
+})

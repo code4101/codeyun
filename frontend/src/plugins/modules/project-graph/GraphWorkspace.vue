@@ -14,6 +14,8 @@ import ProjectGraphEditor from './ProjectGraphEditor.vue'
 import { graphBaseName, graphFileName } from './fileName'
 import { createGraphLibrary, type GraphDocument, type GraphFolder, type GraphNodeDetails } from './storage'
 import { referenceDetails, type NodeDocumentAction } from './documentRefs'
+import { updateNoteDoc } from '@/api/notes'
+import { writePlateContent } from '@/components/rich-text/plateDocument'
 
 import DockWorkspace from '@/components/docking/DockWorkspace.vue'
 import { useDockLayout } from '@/components/docking/useDockLayout'
@@ -112,18 +114,41 @@ function editDetails(id: string, value: unknown[]) { editor.value?.updateDetails
  * undo cannot restore an inline body beside the independent document. */
 const referenceBusy = ref(false)
 async function nodeDocument(nodeId: string, action: NodeDocumentAction, docId?: string) {
-  // The whole workspace (canvas and body frames) is inert while the reference
-  // changes, so no typing can race the conversion; edits made before are flushed.
-  referenceBusy.value = true
+  // Only the body panel is inert while the reference changes (no typing can race
+  // the conversion); canvas, tabs and file tree stay live and are not re-fetched.
+  if (referenceBusy.value) return
+  referenceBusy.value = true; error.value = ''
   try {
-    await run(async () => {
-      await flush()
-      const result = await library.nodeDocument(documentId.value, nodeId, action, docId)
-      if (current.value?.collaborative) { await refreshList(); return }
-      editor.value?.setReference(nodeId, result.documentId && action !== 'detach' ? referenceDetails(result.documentId) : [])
-      await editor.value?.flush()
-    })
-  } finally { referenceBusy.value = false }
+    await flush()
+    const result = await library.nodeDocument(documentId.value, nodeId, action, docId)
+    if (current.value?.collaborative) return
+    editor.value?.setReference(nodeId, result.documentId && action !== 'detach' ? referenceDetails(result.documentId) : [])
+    await editor.value?.flush()
+  } catch (reason) { error.value = reason instanceof Error ? reason.message : String(reason) }
+  finally { referenceBusy.value = false }
+}
+/** Optimistic first body: no inert pane, the user keeps typing while the server
+ * allocates the node's document (idempotent per node) and the reference lands. */
+const pendingHost = computed(() => {
+  const graphId = documentId.value
+  if (!graphId || current.value?.role === 'viewer') return undefined
+  return {
+    graphId,
+    async create(nodeId: string) {
+      const result = await library.nodeDocument(graphId, nodeId, 'create')
+      if (!result.documentId) throw new Error('文档创建失败')
+      if (!current.value?.collaborative && documentId.value === graphId) {
+        editor.value?.setReference(nodeId, referenceDetails(result.documentId)); await editor.value?.flush()
+      }
+      return result.documentId
+    },
+    async save(id: string, value: unknown[]) { await updateNoteDoc(id, { content: writePlateContent(value) }) },
+  }
+})
+/** A save advances only its own row; the file tree is never re-fetched for it. */
+function markSaved(id: string, saved?: { revision: number; updatedAt?: number }) {
+  const row = documents.value.find(doc => doc.id === id)
+  if (row && saved) { row.revision = saved.revision; if (saved.updatedAt) row.updatedAt = saved.updatedAt }
 }
 /** Downloads are portable: the saved PRG plus snapshots of readable linked documents. */
 async function downloadPortable(id: string, fileTitle: string) {
@@ -523,7 +548,7 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
   <main class="graph-workspace library-reader-theme-dialog" :class="`is-reader-theme-${theme}`" :aria-busy="busy">
     <Teleport to="body"><div v-if="canvasGalleryDrag" class="gallery-drag-preview" :class="{ accepted: canvasGalleryDrag.destination }" :style="{ left: `${canvasGalleryDrag.x + 16}px`, top: `${canvasGalleryDrag.y + 16}px` }"><strong>{{ canvasGalleryDrag.title }}</strong><small>{{ canvasGalleryDrag.destination ? `移入 ${canvasGalleryDrag.destination}` : '拖入图库分组' }}</small></div></Teleport>
     <WorkspaceMenu v-show="showWorkbench" :items="workspaceMenus" :disabled="busy || (mounted && !menuReady)" @refresh="activeEditor?.refreshMenu()" @select="selectMenu" />
-    <DockWorkspace :inert="referenceBusy || undefined" :dock="dock" :content-only="!showWorkbench">
+    <DockWorkspace :dock="dock" :content-only="!showWorkbench">
       <template #files>
         <div class="graph-files" v-context-menu.prevent="($event: MouseEvent) => showContext($event)">
           <ResourceExplorer :nodes="tree" :selected-id="`file:${documentId}`" multi-select :cut-ids="cutIds" :can-drag="canDragFile" :can-drop="canDropFile" @selection="selectResources" @command="explorerCommand" @move="moveFile" @open="openNode" @toggle="toggleFolders" @contextmenu="treeContext" />
@@ -536,15 +561,15 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
       <template #gallery>
         <GalleryTool ref="galleryTool" :state="activeGallery" :scope="galleryScope" :disabled="busy || !mounted || !!auxiliary.active" @command="galleryAction" @item-drag="value => activeEditor?.previewGalleryItem(value)" />
       </template>
-      <!-- One header line: the number is the link (open/new tab); sharing lives on the document page. -->
+      <!-- One header line, no visible "正文" title: [mode] #number (link; sharing lives on the document page) …… times. -->
       <template #details-title>
+        <button v-if="details && detailsTool?.canEdit" type="button" class="details-mode" :aria-pressed="detailsTool.editing" :disabled="detailsTool.switching" :title="detailsTool.editing ? '点击切换到阅读模式' : '点击切换到编辑模式'" @click="detailsTool.toggleMode()">{{ detailsTool.editing ? '编辑模式' : '阅读模式' }}</button>
         <a v-if="details && detailsTool?.documentId" class="details-ref" :href="router.resolve(`/doc/${encodeURIComponent(detailsTool.documentId)}`).href" target="_blank" rel="noopener" title="打开文档">#{{ detailsTool.documentId }}</a>
         <button v-else-if="details && detailsTool?.canPromote" type="button" class="details-ref" title="旧版内嵌正文：完整移入一个新的独立文档，节点改为引用它" @click="detailsTool.promote()">转为独立文档</button>
+        <small v-if="details && detailsTool && !detailsTool.canEdit" class="details-readonly">只读</small>
       </template>
       <template #details-actions>
         <span v-if="details && detailsTool?.editing" class="details-times"><time :title="`创建时间 ${detailsTool.timeTitle(detailsTool.times.createdAt)}`">创建 {{ detailsTool.timeLabel(detailsTool.times.createdAt) }}</time><time :title="`编辑时间 ${detailsTool.timeTitle(detailsTool.times.updatedAt)}`">编辑 {{ detailsTool.timeLabel(detailsTool.times.updatedAt) }}</time></span>
-        <button v-if="details && detailsTool?.canEdit" type="button" class="details-mode" :aria-pressed="detailsTool.editing" :disabled="detailsTool.switching" :title="detailsTool.editing ? '点击切换到阅读模式' : '点击切换到编辑模式'" @click="detailsTool.toggleMode()">{{ detailsTool.editing ? '编辑模式' : '阅读模式' }}</button>
-        <span v-else-if="details" class="details-times">只读</span>
       </template>
       <template #agent-actions>
         <button v-if="agentQueue" class="gallery-header-action" title="刷新任务队列" aria-label="刷新任务队列" @click="agentQueue.reload()"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
@@ -556,12 +581,12 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
         </div>
       </template>
       <template #details>
-        <NodeDetailsTool :key="documentId" ref="detailsTool" :node="details" :read-only="current?.role === 'viewer'" @change="editDetails" @document="nodeDocument" />
+        <NodeDetailsTool :key="documentId" ref="detailsTool" :inert="referenceBusy || undefined" :pending-host="pendingHost" :node="details" :read-only="current?.role === 'viewer'" @change="editDetails" @document="nodeDocument" />
       </template>
       <EditorTabs v-show="showWorkbench" :tabs="tabs" :evict="closeTab" :eviction-paused="busy" :active="settingsActive ? 'view:settings' : auxiliary.active ? `aux:${auxiliary.active}` : currentTabId" @activate="activateTab" @close="closeTab" @move="moveTab" @contextmenu="tabContext" />
       <div v-if="error" class="error" role="alert">{{ error }} <button v-if="mounted && loadFailed" @click="run(() => mountDocument(documentId, title))">重新打开</button><button v-if="mounted && !loadFailed" @click="run(flush)">重试保存</button><button v-if="mounted && !loadFailed" title="本地未保存草稿；关联文档只保留引用，不含其正文（文档正文由文档自身保存）" @click="activeEditor?.exportDocument()">下载本地草稿（仅含文档引用）</button><button v-if="mounted && !loadFailed" title="最后保存的版本，含可读关联文档的快照" @click="run(() => downloadPortable(documentId, title))">下载已保存版本（含文档）</button></div>
       <div v-show="!settingsActive" class="canvas">
-        <ProjectGraphEditor v-if="mounted" :key="editorKey" ref="editor" :document-id="documentId" :title="title" :storage="graphStorage" :view-state-key="viewStateKey(documentId)" :gallery-active="dock.visible('gallery')" @gallery="receiveGallery" @gallery-drag="galleryDrag" @gallery-drop="galleryDrop" :details-active="dock.visible('details')" :details-target="detailsTarget" @auxiliary="auxiliary = $event" @menu="receiveMenu" @command="menuCommand" @details="details = $event" @status="onStatus" @error="error = $event" @load-failed="loadFailed = true" @saved="refreshList" />
+        <ProjectGraphEditor v-if="mounted" :key="editorKey" ref="editor" :document-id="documentId" :title="title" :storage="graphStorage" :view-state-key="viewStateKey(documentId)" :gallery-active="dock.visible('gallery')" @gallery="receiveGallery" @gallery-drag="galleryDrag" @gallery-drop="galleryDrop" :details-active="dock.visible('details')" :details-target="detailsTarget" @auxiliary="auxiliary = $event" @menu="receiveMenu" @command="menuCommand" @details="details = $event" @status="onStatus" @error="error = $event" @load-failed="loadFailed = true" @saved="markSaved(documentId, $event)" />
         <div v-else class="welcome"><div class="welcome-icon">◇</div><h2>从一张图开始</h2><p>把想法连接起来，给每个节点写下正文。</p><button class="primary" :disabled="busy" @click="ask('new')">新建.prg</button><button :disabled="busy" @click="input?.click()">导入 .prg</button></div>
         <div v-if="busy" class="busy">正在处理…</div>
       </div>
@@ -621,8 +646,9 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
 .gallery-header-action:hover,.gallery-header-action[aria-pressed="true"]{background:var(--reader-hover);color:var(--reader-text)}
 .gallery-header-action:disabled{opacity:.4;cursor:default}
 .details-times{display:flex;flex:0 1 auto;flex-wrap:wrap;gap:0 8px;height:18px;line-height:18px;min-width:0;overflow:hidden;white-space:nowrap;font-size:11px;color:var(--reader-muted);font-variant-numeric:tabular-nums}
-.details-ref{margin-left:6px;padding:0;border:0;background:transparent;font-size:12px;font-weight:400;color:var(--reader-accent,#3269d9);text-decoration:none;cursor:pointer;font-variant-numeric:tabular-nums}
+.details-ref{padding:0;border:0;background:transparent;font-size:12px;font-weight:400;color:var(--reader-accent,#3269d9);text-decoration:none;cursor:pointer;font-variant-numeric:tabular-nums}
 .details-ref:hover{text-decoration:underline}
+.details-readonly{font-size:11px;color:var(--reader-muted);opacity:.8}
 .details-mode{flex:none;padding:2px 8px;border-radius:4px;font-size:12px;line-height:18px;color:var(--reader-muted);background:transparent}
 .details-mode[aria-pressed="true"]{color:var(--reader-text);border-color:var(--reader-accent,#3269d9)}
 .gallery-header-action svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}

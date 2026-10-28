@@ -17,3 +17,9 @@ export async function uploadDataImage(dataUrl: string, poster: Poster = defaultP
   if (result?.errno !== 0 || !data?.url) throw new Error(result?.message || '图片上传失败')
   return data.url
 }
+
+/** Toast text for a frame-reported upload failure; the value never keeps the image. */
+export function imageUploadFailureMessage(reason: unknown): string {
+  const text = String(reason ?? '').trim()
+  return `图片上传失败：${text || '未知原因'}`
+}

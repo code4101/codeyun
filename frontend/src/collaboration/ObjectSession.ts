@@ -21,7 +21,13 @@ export interface ObjectDocument {
   isStructuralObject?(id: string): boolean;
   setEditable(editable: boolean): void;
   setSaveState(state: 'saved' | 'unsaved'): void;
+  /** Durable log after `since` (GET …/ops?since=N). Lets a reconnect replay
+   * missed commits through the same incremental path instead of the snapshot;
+   * `reset` (gap, non-collaborative, hidden history) falls back to the snapshot. */
+  operationsSince?(since: number): Promise<OperationsPage>;
 }
+export type CommitEntry = { revision: number; mutationId: string; changes: Change[] };
+export type OperationsPage = { reset: boolean; revision?: number | null; hasMore?: boolean; operations?: CommitEntry[] };
 
 export class ObjectSession {
   protected socket?: WebSocket;
@@ -110,8 +116,50 @@ export class ObjectSession {
     }
   }
 
+  /** The one incremental path for live WS commits and replayed log entries:
+   * only the changed objects are applied (camera/selection untouched); our own
+   * pending mutation is acknowledged, not reapplied. False on a revision gap. */
+  protected async applyCommit(entry: CommitEntry): Promise<boolean> {
+    if (entry.revision <= this.revision) return true;
+    if (entry.revision !== this.revision + 1) return false;
+    const own = this.pending?.mutationId === entry.mutationId;
+    if (!own && !this.blocked) {
+      const current = await this.document.capture(), local = differences(this.base, current);
+      const remote = changed(this.base, entry.changes);
+      try { this.document.apply(current, changed(remote, this.rebase(this.base, local, remote))); }
+      catch {
+        await this.fail(new Error('远端修改与本地草稿冲突，请下载草稿后重新同步'));
+      }
+    }
+    this.base = changed(this.base, entry.changes); this.revision = entry.revision;
+    if (own) this.pending = undefined;
+    return true;
+  }
+  /** Reconnect without a snapshot reload: replay the log since our revision.
+   * Only for a clean, initialized session; any reset, gap, error or a result
+   * that differs from the server snapshot falls back to the snapshot path. */
+  private async resume(message: any): Promise<boolean> {
+    if (!this.initialized || !this.document.operationsSince || this.pending || this.blocked || this.dirty
+      || !(message.revision >= this.revision)) return false;
+    if (differences(this.base, await this.document.capture()).length) return false;
+    try {
+      for (let page = 0; page < 20 && this.revision < message.revision; page++) {
+        const result = await this.document.operationsSince(this.revision);
+        if (result.reset) return false;
+        for (const entry of result.operations ?? []) if (!await this.applyCommit(entry)) return false;
+        if (!result.hasMore) break;
+      }
+    } catch { return false; }
+    return this.revision === message.revision && equal(this.base, message.objects);
+  }
+
   private async receive(message: any) {
-    if (message.type === 'joined') {
+    if (message.type === 'joined' && await this.resume(message)) {
+      this.peerId = message.peerId; this.connected = true; this.resetting = false;
+      this.document.setEditable(!this.readOnly && !this.blocked);
+      if (!this.blocked) this.message = this.readOnly ? '只读 · 已连接协作' : '协作已连接';
+      await this.preserve(); this.publishAccess(); this.render();
+    } else if (message.type === 'joined') {
       this.peerId = message.peerId; this.revision = message.revision;
       const current = await this.document.capture(), server = message.objects as Objects;
       let projection = server;
@@ -135,18 +183,7 @@ export class ObjectSession {
       const peer = this.peers.find(item => item.id === message.peerId);
       if (peer) { peer.cursor = message.cursor; peer.selection = message.selection; }
     } else if (message.type === 'commit' && message.revision > this.revision) {
-      if (message.revision !== this.revision + 1) { this.socket?.close(); return; }
-      const own = this.pending?.mutationId === message.mutationId;
-      if (!own && !this.blocked) {
-        const current = await this.document.capture(), local = differences(this.base, current);
-        const remote = changed(this.base, message.changes);
-        try { this.document.apply( current, changed(remote, this.rebase(this.base, local, remote))); }
-        catch {
-          await this.fail(new Error('远端修改与本地草稿冲突，请下载草稿后重新同步'));
-        }
-      }
-      this.base = changed(this.base, message.changes); this.revision = message.revision;
-      if (own) this.pending = undefined;
+      if (!await this.applyCommit(message)) { this.socket?.close(); return; }
     }
     const request = this.requests.get(message.id);
     if (request && ['locked', 'renewed', 'commit', 'error'].includes(message.type)) {

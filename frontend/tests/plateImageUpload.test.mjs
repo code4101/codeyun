@@ -14,7 +14,7 @@ const compiled = await build({
     builder.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: 'export default { post: () => { throw new Error("real api used") } }', loader: 'js' }))
   } }],
 })
-const { uploadDataImage } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
+const { uploadDataImage, imageUploadFailureMessage } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
 const DATA_URL = 'data:image/png;base64,' + PNG.toString('base64')
 
@@ -46,4 +46,9 @@ test('non-image data is refused before any upload', async () => {
   let called = false
   await assert.rejects(uploadDataImage('data:text/plain;base64,eA==', async () => { called = true; return {} }), /不是可上传的图片/)
   assert.equal(called, false)
+})
+
+test('the host toast names the failure reason', () => {
+  assert.equal(imageUploadFailureMessage('文件超过 10MB'), '图片上传失败：文件超过 10MB')
+  assert.equal(imageUploadFailureMessage(undefined), '图片上传失败：未知原因')
 })

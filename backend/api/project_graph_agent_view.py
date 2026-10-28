@@ -28,10 +28,11 @@ from sqlmodel import Session, select
 from backend.api import note_docs
 from backend.core.access.auth import (extract_api_token, get_current_active_user, get_current_user_from_token,
     oauth2_scheme_optional, validate_api_token_value)
-from backend.core.collaboration.objects import ObjectHead, Peer, rooms
+from backend.core.collaboration.objects import ObjectCommit, ObjectHead, Peer, rooms
 from backend.core.notes.document_formats import validate_note_body
 from backend.core.project_graph.codec import export_prg
 from backend.core.project_graph import agent_view as view
+from backend.core.project_graph.ops import compile_ops
 from backend.core.project_graph import document_refs as refs
 from backend.core.project_graph.collaboration import GraphRoom
 from backend.db import get_session
@@ -173,12 +174,15 @@ class AddEdge(BaseModel):
     expectedRevision: int | None = Field(None, ge=0)
 
 
-async def commit_objects(session: Session, user: User, resource_id: int, build, expected: int | None) -> dict:
+async def commit_objects(session: Session, user: User, resource_id: int, build, expected: int | None,
+                         mutation_id: str | None = None) -> dict:
     """Apply `build(objects) -> (changes, result)` as one graph edit (editor).
 
     Ordinary storage: CAS on the PRG revision; collaborative storage: one room
     commit broadcast to live editors. With `expected` a stale revision is 409;
-    without it lost races re-read and rebuild.
+    without it lost races re-read and rebuild. The response carries the applied
+    `changes` ({objectId: after | None}). A collaborative `mutation_id` already
+    committed by the same user replays its durable result instead of reapplying.
     """
     from backend.api.project_graph_documents import ATTEMPTS, _owned, graph_objects
     room = rooms.setdefault(resource_id, GraphRoom(resource_id))
@@ -188,6 +192,13 @@ async def commit_objects(session: Session, user: User, resource_id: int, build, 
             entry = _owned(session, user, resource_id, 'editor')
             if entry.kind != 'document':
                 raise HTTPException(422, '目标不是文件')
+            if mutation_id is not None:
+                done = session.get(ObjectCommit, (resource_id, mutation_id))
+                if done is not None:
+                    if done.user_id != user.id:
+                        raise HTTPException(409, '操作标识重复')
+                    return {'revision': entry.revision, 'collaborative': True, 'replayed': True,
+                            'changes': {c['id']: c['after'] for c in done.changes}}
             if expected is not None and entry.revision != expected:
                 raise HTTPException(409, f'文件版本已变为 {entry.revision}，请重新读取')
             objects, collaborative = graph_objects(session, entry)
@@ -204,18 +215,21 @@ async def commit_objects(session: Session, user: User, resource_id: int, build, 
             except PermissionError as exc:
                 session.rollback()
                 raise HTTPException(409, str(exc)) from exc
+            except ValueError as exc:
+                session.rollback()
+                raise HTTPException(422, str(exc)) from exc
             except Exception:
                 session.rollback()
                 raise
             if not changes:
                 session.rollback()
-                return {**result, 'revision': entry.revision}
+                return {**result, 'revision': entry.revision, 'changes': {}}
             try:
                 if collaborative:
                     peer = Peer(socket=None, user_id=user.id, name='Agent', role='editor')
                     tokens = room.acquire(peer, list(changes))
                     try:
-                        message = room.commit(session, peer, {'mutationId': 'agent:' + uuid.uuid4().hex, 'tokens': tokens,
+                        message = room.commit(session, peer, {'mutationId': mutation_id or 'agent:' + uuid.uuid4().hex, 'tokens': tokens,
                             'changes': [{'id': k, 'before': objects.get(k), 'after': v} for k, v in changes.items()]})
                         room.broadcast(message)
                     finally:
@@ -236,7 +250,7 @@ async def commit_objects(session: Session, user: User, resource_id: int, build, 
                     session.commit()
                 session.expire_all()
                 return {**result, 'revision': session.get(GraphResource, resource_id).revision,
-                        'collaborative': collaborative}
+                        'collaborative': collaborative, 'changes': changes}
             except HTTPException as exc:
                 session.rollback()
                 if exc.status_code not in (409, 423) or expected is not None or attempt == ATTEMPTS - 1:
@@ -319,25 +333,62 @@ async def agent_edit_node(resource_id: int, node_id: str, body: EditNode, sessio
     return result
 
 
+def ops_build(ops: list[dict]):
+    """Builder for commit_objects: compile atomic operations; the first result is the endpoint result."""
+    def build(objects: dict):
+        changes, results = compile_ops(objects, ops, now_ms())
+        return changes, {**(results[0] if len(results) == 1 else {'results': results}), 'ops': ops}
+    return build
+
+
+class ApplyOps(BaseModel):
+    ops: list[dict] = Field(min_length=1, max_length=200)
+    opId: str = Field(min_length=1, max_length=100)
+    baseRevision: int | None = Field(None, ge=0)
+
+
+@router.post('/{resource_id}/ops')
+async def apply_ops(resource_id: int, body: ApplyOps, session: Session = Depends(get_session),
+                    user: User = Depends(agent_user)):
+    """Atomic graph operations (see backend/core/project_graph/ops.py) as one edit.
+
+    Returns {revision, ops, changes, results?}; `changes` maps object id → value
+    after (None = deleted). Collaborative graphs commit through the room with
+    mutationId = opId, so a retried opId replays (`replayed: true`) instead of
+    reapplying; ordinary graphs use the PRG CAS write (pass baseRevision to make
+    a retry safe). A stale baseRevision is 409.
+    """
+    from backend.api.project_graph_documents import readable_document
+    for op in body.ops:
+        if isinstance(op, dict) and op.get('op') == 'attach_doc' and op.get('docId') is not None:
+            try:
+                target = refs.normalize_document_id(op['docId'])
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            if readable_document(session, user, target).format_type not in note_docs.DOCUMENT_FORMATS:
+                raise HTTPException(422, '不支持的文档格式')
+    result = await commit_objects(session, user, resource_id, ops_build(body.ops), body.baseRevision, body.opId)
+    return {**result, 'ops': body.ops, 'opId': body.opId}
+
+
 @router.delete('/{resource_id}/agent/nodes/{node_id}')
 async def agent_remove_node(resource_id: int, node_id: str, expectedRevision: int | None = Query(None, ge=0),
                             session: Session = Depends(get_session), user: User = Depends(agent_user)):
-    return await commit_objects(session, user, resource_id, lambda objects: view.remove_node(objects, node_id),
+    return await commit_objects(session, user, resource_id, ops_build([{'op': 'delete_node', 'id': node_id}]),
                                 expectedRevision)
 
 
 @router.post('/{resource_id}/agent/edges')
 async def agent_add_edge(resource_id: int, body: AddEdge, session: Session = Depends(get_session),
                          user: User = Depends(agent_user)):
-    edge_id = str(uuid.uuid4())
-    return await commit_objects(session, user, resource_id, lambda objects: view.add_edge(
-        objects, edge_id, body.source, body.target, body.label, now_ms()), body.expectedRevision)
+    return await commit_objects(session, user, resource_id, ops_build([{'op': 'create_edge', 'id': str(uuid.uuid4()),
+        'source': body.source, 'target': body.target, 'label': body.label}]), body.expectedRevision)
 
 
 @router.delete('/{resource_id}/agent/edges/{edge_id}')
 async def agent_remove_edge(resource_id: int, edge_id: str, expectedRevision: int | None = Query(None, ge=0),
                             session: Session = Depends(get_session), user: User = Depends(agent_user)):
-    return await commit_objects(session, user, resource_id, lambda objects: view.remove_edge(objects, edge_id),
+    return await commit_objects(session, user, resource_id, ops_build([{'op': 'delete_edge', 'id': edge_id}]),
                                 expectedRevision)
 
 

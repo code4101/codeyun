@@ -1,29 +1,67 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, shallowRef, watch } from 'vue'
 import PlateEditor from '@/components/PlateEditor.vue'
 import { writePlateContent, readPlateContent } from '@/components/rich-text/plateDocument'
 import type { GraphNodeDetails } from './storage'
 import { emptyPlateValue, hasPlateContent } from '@/components/rich-text/plateValue'
 import type { NoteNode } from '@/api/notes'
-import LinkedDocumentPanel from './LinkedDocumentPanel.vue'
+import type LinkedDocumentPanelType from './LinkedDocumentPanel.vue'
 import { nodeBodyState, type NodeDocumentAction } from './documentRefs'
-const props = defineProps<{ node: GraphNodeDetails | null; readOnly?: boolean }>()
+import { createPendingDocument, pendingDraftPrefix } from './pendingDocument'
+/** Optimistic first body: allocate the node's document (idempotent per node) and write a body into it. */
+export interface PendingDocumentHost { graphId: string; create(nodeId: string): Promise<string>; save(documentId: string, value: unknown[]): Promise<void> }
+const props = defineProps<{ node: GraphNodeDetails | null; readOnly?: boolean; pendingHost?: PendingDocumentHost }>()
 const emit = defineEmits<{ change: [id: string, value: unknown[]]; document: [id: string, action: NodeDocumentAction, documentId?: string] }>()
 /** A node body is an independent document (normal path), a legacy inline body
  * (editable until promoted), an unresolved imported reference, or nothing yet.
  * A blank node reads as an empty pane and never starts a new inline body:
  * switching it to edit mode creates its independent document. The graph role governs references only; a linked document's own
  * ACL governs reading/editing/sharing it. */
+/** A blank node's first edit types into memory at once; its document is created in
+ * the background and receives the draft before the linked editor takes over. */
+type Pending = ReturnType<typeof createPendingDocument> & { nodeId: string }
+const pending = shallowRef<Pending | null>(null), pendingStatus = ref(''), pendingSeed = ref<unknown[]>([])
+const pendingActive = computed(() => !!pending.value && pending.value.nodeId === props.node?.id)
+const pendingFailed = computed(() => pendingActive.value && pendingStatus.value === 'failed')
+function startPending(nodeId: string, clientKey?: string, seed: unknown[] = []) {
+  const host = props.pendingHost!
+  const item = Object.assign(createPendingDocument({ graphId: host.graphId, nodeId, clientKey, storage: localStorage,
+    create: () => host.create(nodeId), save: (id, value) => host.save(id, value),
+    onChange: state => {
+      if (pending.value !== item) return
+      pendingStatus.value = state.status
+      // Hand over only once every keystroke is in the document.
+      if (state.status === 'saved') { pending.value = null; if (props.node?.id === nodeId) editing.value = true }
+    } }), { nodeId })
+  pending.value = item; pendingSeed.value = seed; pendingStatus.value = 'creating'
+  if (seed.length) item.input(seed)
+  void item.start()
+  return item
+}
+function retryPending() { if (pending.value) void pending.value.retry() }
+// Drafts left by a closed tab or failed allocation resume (create is idempotent per node).
+onMounted(() => {
+  const host = props.pendingHost
+  if (!host) return
+  const prefix = pendingDraftPrefix(host.graphId)
+  for (const key of Object.keys(localStorage).filter(key => key.startsWith(prefix))) {
+    const [nodeId, clientKey] = key.slice(prefix.length).split(':')
+    try { const draft = JSON.parse(localStorage.getItem(key) || 'null'); if (nodeId && clientKey && Array.isArray(draft?.value)) startPending(nodeId, clientKey, draft.value) } catch { /* keep the raw draft */ }
+  }
+})
 const body = computed(() => nodeBodyState(props.node?.value, hasPlateContent(props.node?.value ?? [])))
-const documentId = computed(() => body.value.kind === 'linked' ? body.value.documentId : null)
-const linked = ref<InstanceType<typeof LinkedDocumentPanel>>()
+const documentId = computed(() => !pendingActive.value && body.value.kind === 'linked' ? body.value.documentId : null)
+// The shared note editor (~1MB) is its own chunk, loaded in parallel with the graph
+// request instead of blocking the page chunk; the template ref resolves once it loads.
+const LinkedDocumentPanel = defineAsyncComponent(() => import('./LinkedDocumentPanel.vue').then(module => module.default))
+const linked = ref<InstanceType<typeof LinkedDocumentPanelType>>()
 const linkedNote = ref<NoteNode | null>(null)
 // Document ID whose load finished (note or null); capabilities are unknown before.
 const loadedDocumentId = ref<string | null>(null)
 function documentLoaded(note: NoteNode | null) { linkedNote.value = note; loadedDocumentId.value = documentId.value }
 // Keep the inline editor runtime warm across selections. The bridge carries the
 // source node ID on each edit, including messages queued before a selection change.
-const content = computed(() => writePlateContent(body.value.kind === 'inline' ? props.node!.value : emptyPlateValue()))
+const content = computed(() => writePlateContent(pendingActive.value ? (pendingSeed.value.length ? pendingSeed.value : emptyPlateValue()) : body.value.kind === 'inline' ? props.node!.value : emptyPlateValue()))
 const editor = ref<InstanceType<typeof PlateEditor>>()
 // Reading is a presentation choice, separate from permission to edit.
 // Each newly selected object starts in reading mode; queued edits retain their ID.
@@ -32,6 +70,7 @@ const organizing = ref(false)
 const canOrganize = computed(() => canEdit.value && editing.value && (body.value.kind === 'inline' || (body.value.kind === 'linked' && linkedNote.value?.format_type === 'plate')))
 const canEditGraph = computed(() => !!props.node && !props.readOnly && !props.node.readOnly)
 const canEdit = computed(() => {
+  if (pendingActive.value) return true
   if (body.value.kind === 'linked') return !!linked.value?.canEdit
   return body.value.kind !== 'unresolved' && canEditGraph.value
 })
@@ -40,6 +79,7 @@ let editAfterCreate: string | null = null
 // The pending intent survives the transient empty selection of an editor reopen.
 watch([() => props.node?.id, documentId], ([id, docId]) => {
   switchError.value = ''
+  if (pending.value && id === pending.value.nodeId) { editing.value = true; return }
   if (editAfterCreate && id === editAfterCreate && docId) { editAfterCreate = null; editing.value = true; return }
   if (id && id !== editAfterCreate) editAfterCreate = null
   editing.value = false
@@ -72,13 +112,18 @@ async function organize() {
   } finally { organizing.value = false }
 }
 /** The normal first edit of a blank node: create its document, then edit it. */
-function createDocument() { if (props.node) { editAfterCreate = props.node.id; request('create') } }
+function createDocument() {
+  if (!props.node) return
+  if (props.pendingHost) { startPending(props.node.id); editing.value = true; return }
+  editAfterCreate = props.node.id; request('create')
+}
 function request(action: NodeDocumentAction, id?: string) { if (props.node) emit('document', props.node.id, action, id) }
 /** A legacy inline body can be moved into a new independent document (header action). */
 const canPromote = computed(() => !!props.node && body.value.kind === 'inline' && canEditGraph.value)
 function promote() { if (canPromote.value) request('promote') }
 // A late queued inline edit must never overwrite a node that is no longer inline.
 function inlineChange(id: string, value: string) {
+  if (pending.value && id === pending.value.nodeId + ':pending') { pending.value.input(readPlateContent(value)); return }
   if (!id || props.readOnly || props.node?.readOnly || (id === props.node?.id && body.value.kind !== 'inline')) return
   emit('change', id, readPlateContent(value))
 }
@@ -102,7 +147,7 @@ function timeTitle(value?: number | null) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '补齐中'
 }
 // The header owns the document link, promotion, mode switch and timestamps; see GraphWorkspace #details-title/#details-actions.
-defineExpose({ flush, organize, canOrganize, organizing, toggleMode, canEdit, editing, switching, times, timeLabel, timeTitle, documentId, canPromote, promote })
+defineExpose({ pendingStatus, flush, organize, canOrganize, organizing, toggleMode, canEdit, editing, switching, times, timeLabel, timeTitle, documentId, canPromote, promote })
 </script>
 <template>
   <div class="node-details">
@@ -113,8 +158,8 @@ defineExpose({ flush, organize, canOrganize, organizing, toggleMode, canEdit, ed
     <div v-if="node && body.kind === 'unresolved'" class="document-start" role="status">
       <p>导入的正文文档未能恢复{{ body.originId ? `（原文档 #${body.originId}）` : '' }}，未与本地任何文档绑定。</p>
     </div>
-    <PlateEditor v-show="node && body.kind === 'inline'" ref="editor" :model-value="content" :content-key="body.kind === 'inline' ? node?.id ?? '' : ''" :read-only="!editing || !canEditGraph || body.kind !== 'inline'" @scoped-change="inlineChange" />
-    <p v-if="!node">选择一个对象，阅读正文。</p>
+    <p v-if="pendingFailed" class="pending-failed" role="alert">未保存 · <button type="button" @click="retryPending">重试</button></p>
+    <PlateEditor v-show="node && (pendingActive || body.kind === 'inline')" ref="editor" :model-value="content" :content-key="pendingActive ? `${node?.id}:pending` : body.kind === 'inline' ? node?.id ?? '' : ''" :read-only="pendingActive ? !editing : !editing || !canEditGraph || body.kind !== 'inline'" @scoped-change="inlineChange" />
   </div>
 </template>
 <style scoped>

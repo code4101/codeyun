@@ -8,21 +8,17 @@ import { FixedToolbar } from '@/components/ui/fixed-toolbar';
 import { FixedToolbarButtons } from '@/components/ui/fixed-toolbar-buttons';
 import { ToolbarButton } from '@/components/ui/toolbar';
 import { CollapseButton } from './plateCollapseKit';
+import { createImageUpload, type FailureReporter, type ImageUploader } from './imageUpload';
 import { OrganizeButton } from './plateOrganization';
 import { ConversationButton } from './plateConversationKit';
 
 // Images are never kept as data URLs in the Plate value (they bloated PRG and
 // document bodies): paste, drop and the toolbar all read the file, then the
 // host uploads it to the attachment store and the value keeps only its URL.
-type ImageUploader = (dataUrl: string) => Promise<string>;
-let uploader: ImageUploader | undefined;
-/** Set by the frame entry; the host answers with the stored attachment URL. */
-export function setImageUploader(value: ImageUploader) { uploader = value; }
-async function uploadImage(dataUrl: string | ArrayBuffer) {
-  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) return String(dataUrl);
-  if (!uploader) throw new Error('图片上传不可用');
-  return uploader(dataUrl);
-}
+let host: { upload?: ImageUploader; report?: FailureReporter } = {};
+/** Set by the frame entry: the host uploads, and shows failures as a toast. */
+export function setImageUploader(upload: ImageUploader, report?: FailureReporter) { host = { upload, report }; }
+const uploadImage = createImageUpload(() => host);
 function BodyImage(props: PlateElementProps<TImageElement>) {
   const selected = useSelected();
   const readOnly = useEditorReadOnly();

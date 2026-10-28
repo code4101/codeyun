@@ -3,7 +3,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { readPlateContent, writePlateContent } from './rich-text/plateDocument'
 import { subscribeDocumentAgentStatus, type DocumentAgentStatus } from './rich-text/documentAgentStatus'
 import type { PlateDraftSubmission } from './agent-tasks/agentTaskModel'
-import { uploadDataImage } from './rich-text/plateImageUpload'
+import { ElMessage } from 'element-plus'
+import { imageUploadFailureMessage, uploadDataImage } from './rich-text/plateImageUpload'
 /** Editor-only bridge. The caller owns identity, permissions, drafts and persistence.
  * Conversation drafts are submitted only through the host's `submitDraft`
  * (explicit user action, correlated by request id); `agentCapability` says
@@ -99,6 +100,7 @@ function onMessage(event: MessageEvent) {
   else if (message.type === 'agent-capability-request') void replyCapability()
   else if (message.type === 'submit-draft') void submitFromFrame(message.id, message.payload)
   else if (message.type === 'upload-image') void uploadFromFrame(message.id, message.payload)
+  else if (message.type === 'image-upload-failed') ElMessage.error(imageUploadFailureMessage(message.payload?.reason))
   else if (message.type === 'error') error.value = String(message.payload?.message)
   else if (message.type === 'change') acceptChange(message.payload)
 }

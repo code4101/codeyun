@@ -13,7 +13,7 @@
 .codeyun-conversation-turn{grid-column:2;grid-row:1;padding:8px 10px;min-width:0}
 .codeyun-conversation-content-tabs{display:flex;gap:14px;border-bottom:1px solid var(--border);margin-bottom:6px;user-select:none}
 .codeyun-conversation-content-tabs button{padding:0 2px 5px;border-bottom:2px solid transparent;cursor:pointer!important;opacity:.65}
-.codeyun-conversation-content-panel{max-height:min(480px,60vh);overflow:auto;overscroll-behavior-y:contain;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--foreground) 45%,transparent) var(--muted);overflow-wrap:anywhere}
+.codeyun-conversation-content-panel{max-height:24em;overflow:auto;overscroll-behavior-y:contain;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--foreground) 45%,transparent) var(--muted);overflow-wrap:anywhere}
 .codeyun-conversation :is(p,.slate-p){padding-top:2px;padding-bottom:2px}
 .codeyun-conversation-content-tabs button[aria-selected=true]{border-bottom-color:currentColor;opacity:1;font-weight:500}
 .codeyun-conversation-content-tabs button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
@@ -34,7 +34,6 @@
 .codeyun-conversation-submit button:disabled{opacity:.5;cursor:default!important}
 .codeyun-conversation-submit [role=alert]{color:#c4553a;overflow-wrap:anywhere}
 .codeyun-conversation-submit .muted{opacity:.65}
-.codeyun-conversation-rounds small.codeyun-conversation-status{opacity:.9;font-weight:500}
 .codeyun-conversation-draft.is-pending .codeyun-conversation-draft-content{opacity:.6}
 .codeyun-conversation-submit .muted button{padding:0 6px;margin-left:4px}
 .codeyun-conversation-split{position:relative;display:inline-flex}
@@ -42,3 +41,9 @@
 .codeyun-conversation-submit .codeyun-conversation-more{padding:3px 4px;border-left:0;border-top-left-radius:0;border-bottom-left-radius:0}
 .codeyun-conversation-menu{position:absolute;bottom:100%;right:0;z-index:10;margin-bottom:2px;display:flex;flex-direction:column;background:var(--background);border:1px solid var(--border);border-radius:4px;box-shadow:0 2px 8px rgb(0 0 0/.12)}
 .codeyun-conversation-submit .codeyun-conversation-menu button{border:0;background:transparent;white-space:nowrap}
+.codeyun-conversation-rounds button{display:flex;align-items:center;gap:6px}
+.codeyun-conversation-dot{flex:none;width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.3}
+.codeyun-conversation-rounds button[data-state=pending]{opacity:.6}
+.codeyun-conversation-rounds button[data-state=done] .codeyun-conversation-dot{opacity:.9}
+.codeyun-conversation-rounds button[data-state=attention] .codeyun-conversation-dot{background:#d14343;opacity:1}
+.codeyun-entry-marker{display:none}

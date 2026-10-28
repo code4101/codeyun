@@ -159,7 +159,9 @@ onBeforeUnmount(() => { disposed = true; observer?.disconnect(); stopResize?.();
         <Teleport v-if="mountedTools.has(tool.id)" :to="`#${workspaceId}-${compact ? 'mobile' : dock.position(tool.id)}`">
           <WorkbenchPane v-show="toolVisible(tool.id)" class="dock-tool" :style="compact ? {} : placement(tool.id)" :data-dock-tool="tool.id" :aria-label="tool.title">
             <template v-if="compact ? $slots[`${tool.id}-actions`] : dock.position(tool.id) !== 'bottom' || $slots[`${tool.id}-actions`]" #header><header class="dock-tool-heading">
-              <strong>{{ tool.title }}<slot :name="`${tool.id}-title`" /></strong>
+              <!-- An "<id>-title" slot replaces the visible title (the pane keeps it as aria-label/title). -->
+              <span v-if="$slots[`${tool.id}-title`]" class="dock-tool-title" :title="tool.title"><slot :name="`${tool.id}-title`" /></span>
+              <strong v-else>{{ tool.title }}</strong>
               <slot :name="`${tool.id}-actions`" />
             </header></template>
             <slot :name="tool.id" :active="toolVisible(tool.id)" />
@@ -173,6 +175,7 @@ onBeforeUnmount(() => { disposed = true; observer?.disconnect(); stopResize?.();
 .dock-workspace { --reader-content-top-inset: 12px; display: grid; grid-template-areas: 'left content right' 'left bottom right'; flex: 1; height: 100%; min-height: 0; min-width: 0; overflow: hidden; color: var(--reader-text, #273447); background: var(--reader-content, #fff); }
 .reader-content { grid-area: content; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .dock-tool-heading { display: flex; gap: 4px; align-items: center; flex: none; min-height: 34px; padding: 0 8px; border-bottom: 1px solid var(--reader-border, #e4e9ef);  }
+.dock-tool-title { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 12px; }
 .dock-tool-heading strong { flex: 1 0 auto; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .is-resizing { user-select: none; }
 .is-mobile-tools { position: relative; }

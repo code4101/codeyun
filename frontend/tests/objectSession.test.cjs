@@ -9,7 +9,7 @@ const ts = require('typescript');
 function fixture(initial = {}, provider = {}) {
   const storage = new Map(), sockets = [], events = [];
   let working = structuredClone(initial), server = structuredClone(initial), revision = 0, editable = false, rejectLease = false, hold = false;
-  const held = [];
+  const held = [], log = [];
   const storageAPI = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) };
   class Socket {
     static OPEN = 1;
@@ -27,6 +27,7 @@ function fixture(initial = {}, provider = {}) {
           if (c.after === null) delete server[c.id]; else server[c.id] = c.after;
         }
         const ack = { type: 'commit', id: m.id, mutationId: m.mutationId, revision: ++revision, changes: m.changes };
+        log.push({ revision, mutationId: m.mutationId, changes: m.changes });
         if (hold) held.push(() => this.deliver(ack)); else this.deliver(ack);
       }
       if (m.type === 'renew') this.deliver({type: 'renewed', id: m.id, tokens: m.tokens});
@@ -51,15 +52,20 @@ function fixture(initial = {}, provider = {}) {
   }
   const session = new ParagraphSession(false, async () => ({url: 'ws://fixture', token: 'fixture'}), 'paragraph-draft',
     (type, value) => events.push({type, value}), {
-      capture: async () => structuredClone(working), apply: (_before, after) => { working = structuredClone(after); },
+      capture: async () => structuredClone(working), apply: (before, after) => { provider.onApply?.(before, after); working = structuredClone(after); },
       setEditable: value => { editable = value; }, setSaveState() {},
       ...provider,
     });
-  return { session, storage, events, sockets, working: () => working, server: () => server, editable: () => editable,
+  return { session, storage, events, sockets, log, working: () => working, server: () => server, editable: () => editable,
     edit: (key, text) => { working[key] = {...working[key], text}; session.markDirty(); }, rejectLease: value => { rejectLease = value; },
     remote: (key, text) => {
       const change = {id: key, before: server[key], after: {text}}; server[key] = change.after;
       sockets.at(-1).deliver({type: 'commit', mutationId: 'other-user', revision: ++revision, changes: [change]});
+      log.push({revision, mutationId: 'other-user', changes: [change]});
+    },
+    offline: (key, text) => {
+      const change = {id: key, before: server[key] ?? null, after: {text}}; server[key] = change.after;
+      log.push({revision: ++revision, mutationId: 'offline-' + revision, changes: [change]});
     },
     hold: () => { hold = true; }, release: () => { hold = false; held.splice(0).forEach(send => send()); } };
 }
@@ -144,4 +150,47 @@ test('undo refuses to overwrite another user update to the same paragraph', asyn
     assert.equal(f.server()['paragraph-1'].text, 'theirs');
     assert.equal(f.editable(), true);
   } finally { f.session.dispose(); }
+});
+
+test('reconnect replays the log since our revision through the incremental commit path', async () => {
+  const pulls = [], applied = [];
+  let f;
+  f = fixture({a: {text: 'a'}, b: {text: 'b'}}, {
+    onApply: (before, after) => { applied.push(Object.keys(after).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k]))); },
+    operationsSince: async since => { pulls.push(since); return {reset: false, hasMore: false, operations: f.log.filter(e => e.revision > since)}; },
+  }); f.session.start();
+  try {
+    await until(f.editable);
+    f.edit('a', 'mine'); await f.session.flush();          // own commit, acknowledged at revision 1
+    f.remote('b', 'live');                                 // live WS commit (revision 2)
+    await until(() => f.working().b.text === 'live');
+    f.sockets.at(-1).close(); await until(() => !f.editable());
+    f.offline('b', 'missed');                              // revision 3 while disconnected
+    await until(() => f.sockets.length === 2 && f.editable());
+    assert.deepEqual(pulls, [2], 'resume asks only for operations after the known revision');
+    assert.equal(f.working().b.text, 'missed');
+    assert.equal(f.working().a.text, 'mine', 'own acknowledged commit is not reapplied');
+    assert.deepEqual(applied.at(-1), ['b'], 'only the changed object is applied, no snapshot reload');
+  } finally { f.session.dispose(); }
+});
+
+test('a reset or gap from the log falls back to the full snapshot', async () => {
+  let f;
+  f = fixture({a: {text: 'a'}}, { operationsSince: async () => ({reset: true}) }); f.session.start();
+  try {
+    await until(f.editable);
+    f.sockets.at(-1).close(); await until(() => !f.editable());
+    f.offline('a', 'snapshot');
+    await until(() => f.sockets.length === 2 && f.editable());
+    assert.equal(f.working().a.text, 'snapshot');
+  } finally { f.session.dispose(); }
+  let g;
+  g = fixture({a: {text: 'a'}}, { operationsSince: async () => ({reset: false, operations: [{revision: 5, mutationId: 'x', changes: []}]}) }); g.session.start();
+  try {
+    await until(g.editable);
+    g.sockets.at(-1).close(); await until(() => !g.editable());
+    g.offline('a', 'after-gap');
+    await until(() => g.sockets.length === 2 && g.editable());
+    assert.equal(g.working().a.text, 'after-gap');
+  } finally { g.session.dispose(); }
 });
