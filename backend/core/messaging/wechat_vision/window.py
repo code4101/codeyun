@@ -158,6 +158,13 @@ class WeChatWindows:
         return sorted(frames, key=lambda frame: not frame.main)
 
     # -- input ----------------------------------------------------------------
+    #
+    # WeChat's search results, menus and emoji panels are Qt popups that close as
+    # soon as another window of the process is activated. Input therefore never
+    # re-activates a window while the foreground already belongs to this account:
+    # keys go to the focused WeChat widget, and a click only proves that the
+    # target window is the one under the cursor. Only when another application
+    # owns the foreground is the target window activated first.
 
     def _require_owned(self, hwnd: int) -> None:
         import win32gui
@@ -169,39 +176,64 @@ class WeChatWindows:
         from backend.core.devices.window_projection import focus_projection_window
         focus_projection_window(hwnd)
 
-    def click(self, hwnd: int, x: float, y: float, *, double: bool = False, button: str = 'left') -> None:
-        """Click client pixel (x, y) of an owned window."""
-        from backend.core.devices.window_capture_preview import get_capture_rect
-        from backend.core.devices.window_projection import pointer_gesture
+    def _owned_foreground(self, hwnd: int) -> int:
+        """The foreground window if it is this account's, else ``hwnd`` after activating it."""
+        import win32gui
+        import win32process
         self._require_owned(hwnd)
+        foreground = win32gui.GetForegroundWindow()
+        if foreground and win32process.GetWindowThreadProcessId(foreground)[1] == self.pid:
+            return foreground
         self._focus(hwnd)
+        return hwnd
+
+    def _point(self, hwnd: int, x: float, y: float) -> tuple[int, int]:
+        """Screen point of client pixel (x, y), proven to hit ``hwnd`` itself."""
+        from backend.core.devices.window_capture_preview import get_capture_rect
+        from backend.core.devices.window_projection import _cursor_pos, _root_window_at, _set_cursor, pointer_targets
         rect = get_capture_rect(hwnd, 'client')
         width, height = rect[2] - rect[0], rect[3] - rect[1]
         if not (0 <= x < width and 0 <= y < height):
             raise ValueError(f'点击坐标越界：({x:.0f},{y:.0f}) 不在 {width}x{height} 内')
-        pointer_gesture(hwnd, rect, 'double_click' if double else 'click', button, x / width, y / height, [], 0)
+        point = pointer_targets(rect, 'click', x / width, y / height, [])[0]
+        _set_cursor(point)
+        if _cursor_pos() != tuple(point):
+            raise RuntimeError(f'鼠标未到达目标点 {point}，未点击')
+        if _root_window_at(point) != hwnd:
+            raise RuntimeError(f'目标点 {point} 处不是目标微信窗口（被遮挡或已关闭），未点击')
+        return point
+
+    def click(self, hwnd: int, x: float, y: float, *, double: bool = False, button: str = 'left') -> None:
+        """Click client pixel (x, y) of an owned window without re-activating WeChat."""
+        import win32con
+        from backend.core.devices.window_projection import _mouse_event
+        down, up = {'left': (win32con.MOUSEEVENTF_LEFTDOWN, win32con.MOUSEEVENTF_LEFTUP),
+                    'right': (win32con.MOUSEEVENTF_RIGHTDOWN, win32con.MOUSEEVENTF_RIGHTUP)}[button]
+        self._owned_foreground(hwnd)
+        for repeat in range(2 if double else 1):
+            self._point(hwnd, x, y)  # re-proven before every press
+            try:
+                _mouse_event(down)
+                time.sleep(0.025)
+            finally:
+                _mouse_event(up)
+            if double and repeat == 0:
+                time.sleep(0.06)
 
     def scroll(self, hwnd: int, x: float, y: float, delta: int) -> None:
         """Wheel at client pixel (x, y); positive ``delta`` scrolls content up (older)."""
         import win32con
-        from backend.core.devices.window_capture_preview import get_capture_rect
-        from backend.core.devices.window_projection import _mouse_event, place_pointer, pointer_targets
-        self._require_owned(hwnd)
-        self._focus(hwnd)
-        rect = get_capture_rect(hwnd, 'client')
-        width, height = rect[2] - rect[0], rect[3] - rect[1]
-        place_pointer(hwnd, pointer_targets(rect, 'scroll', x / width, y / height, [])[0])
+        from backend.core.devices.window_projection import _mouse_event
+        self._owned_foreground(hwnd)
+        self._point(hwnd, x, y)
         _mouse_event(win32con.MOUSEEVENTF_WHEEL, int(delta))
 
     def key(self, hwnd: int, vk: int, *, ctrl: bool = False) -> None:
+        """One key (or Ctrl+key) to the focused WeChat widget."""
         from backend.core.devices.window_projection import projection_shortcut
-        self._require_owned(hwnd)
-        self._focus(hwnd)
-        projection_shortcut(hwnd, vk, ctrl=ctrl)
+        projection_shortcut(self._owned_foreground(hwnd), vk, ctrl=ctrl)
 
     def type_text(self, hwnd: int, text: str) -> None:
-        """Committed Unicode at the caret; never touches the clipboard."""
+        """Committed Unicode at the focused WeChat widget's caret; never touches the clipboard."""
         from backend.core.devices.window_projection import type_projection_text
-        self._require_owned(hwnd)
-        self._focus(hwnd)
-        type_projection_text(hwnd, text)
+        type_projection_text(self._owned_foreground(hwnd), text)
