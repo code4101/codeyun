@@ -175,6 +175,10 @@ class OpenCodeUsageResponse(BaseModel):
     monthly_window: Optional[CodexQuotaWindowHistory] = None
     observed_at: str = ""
     error: str = ""
+    # observed_at of the last successful probe, plus the latest failed probe if newer.
+    last_success_at: str = ""
+    last_error: str = ""
+    last_error_at: str = ""
 
 
 class DeepSeekBalanceItem(BaseModel):
@@ -390,13 +394,16 @@ def get_opencode_usage(
     _ensure_codex_setup_access(current_user)
     snapshot = load_opencode_usage_snapshot()
     payload = snapshot["payload"]
+    failure = {"last_error": snapshot.get("last_error", ""), "last_error_at": snapshot.get("last_error_at", "")}
     if not payload:
-        return OpenCodeUsageResponse(error="尚未采集 opencode 用量，点击刷新")
+        return OpenCodeUsageResponse(error=failure["last_error"] or "尚未采集 opencode 用量，点击刷新", **failure)
     window = build_opencode_monthly_window(payload, read_opencode_usage_history())
     return OpenCodeUsageResponse(
-        **payload,
+        **{**payload, "error": failure["last_error"] or payload.get("error", "")},
         observed_at=snapshot["observed_at"],
+        last_success_at=snapshot["observed_at"] if payload.get("available") else "",
         monthly_window=CodexQuotaWindowHistory(**window),
+        **failure,
     )
 
 
@@ -408,17 +415,23 @@ def refresh_opencode_usage(
     snapshot = collect_opencode_usage_snapshot()
     payload = snapshot["payload"]
     observed_at = snapshot["observed_at"]
+    last_success_at = observed_at if payload.get("available") else ""
+    failure = {"last_error": "", "last_error_at": ""}
     if not payload.get("available"):
+        failure = {"last_error": str(payload.get("error") or ""), "last_error_at": observed_at}
         cached = load_opencode_usage_snapshot()
         cached_payload = cached["payload"]
         if cached_payload.get("available"):
             payload = {**cached_payload, "error": payload.get("error") or cached_payload.get("error", "")}
             observed_at = cached["observed_at"]
+            last_success_at = observed_at
     window = build_opencode_monthly_window(payload, read_opencode_usage_history())
     return OpenCodeUsageResponse(
         **payload,
         observed_at=observed_at,
+        last_success_at=last_success_at,
         monthly_window=CodexQuotaWindowHistory(**window),
+        **failure,
     )
 
 

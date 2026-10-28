@@ -502,6 +502,14 @@ export const standardPageRegistry: AppPageDefinition[] = [
     component: () => import('./tools/open-score-study/page.vue'),
   },
   {
+    routeName: 'SealedDocs',
+    canonicalPath: '/tools/sealed-docs',
+    component: () => import('./tools/sealed-docs/page.vue'),
+    permissionKey: 'tools.sealed-docs',
+    requiresAuth: true,
+    requiresAdmin: true,
+  },
+  {
     routeName: 'WebOutline',
     canonicalPath: '/tools/web-outline',
     component: () => import('./tools/web-outline/page.vue'),

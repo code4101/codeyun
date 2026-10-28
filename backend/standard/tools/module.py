@@ -11,6 +11,7 @@ from .codex_setup import register as register_codex_setup_standard_feature
 from .hardware_temperature import register as register_hardware_temperature_standard_feature
 from .music_tools import register as register_music_tools_standard_feature
 from .project_graph_runtime import register as register_project_graph_runtime_standard_feature
+from .sealed_docs import register as register_sealed_docs_standard_feature
 from .vision_bridge import register as register_vision_bridge_standard_feature
 from .web_outline import register as register_web_outline_standard_feature
 
@@ -29,5 +30,6 @@ def register(app: FastAPI) -> None:
     register_hardware_temperature_standard_feature(app)
     register_music_tools_standard_feature(app)
     register_project_graph_runtime_standard_feature(app)
+    register_sealed_docs_standard_feature(app)
     register_vision_bridge_standard_feature(app)
     register_web_outline_standard_feature(app)

@@ -1159,14 +1159,18 @@ def _build_openai_headers(provider: AiProviderConfig) -> dict[str, str]:
         "Authorization": f"Bearer {provider.api_key}",
         "Content-Type": "application/json",
     }
-    if provider.provider == OPENCODE_GO_PROVIDER_ID:
+    if provider.provider == OPENCODE_GO_PROVIDER_ID or _is_opencode_host(provider.base_url):
         # opencode Go rejects requests without a session id (400 MissingSessionID)
-        # and blocks the default requests user agent, so send our own.
+        # and blocks the default requests user agent, so send our own. Custom
+        # providers pointing at opencode.ai need the same headers.
         headers["User-Agent"] = OPENCODE_GO_USER_AGENT
-        session_id = provider.session_id.strip()
-        if session_id:
-            headers[OPENCODE_GO_SESSION_HEADER] = session_id
+        headers[OPENCODE_GO_SESSION_HEADER] = provider.session_id.strip() or OPENCODE_GO_SESSION_VALUE
     return headers
+
+
+def _is_opencode_host(base_url: str) -> bool:
+    host = (urlparse((base_url or "").strip()).hostname or "").lower()
+    return host == "opencode.ai" or host.endswith(".opencode.ai")
 
 
 def _inference_endpoint_host(base_url: str) -> str:

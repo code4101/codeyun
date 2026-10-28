@@ -13,6 +13,8 @@ type Draft = { base: Objects; working: Objects; pending?: Commit };
 export interface ObjectDocument {
   capture(): Promise<Objects>;
   apply(before: Objects, after: Objects): void;
+  /** Load external assets referenced by `objects` (e.g. attachment references) before `apply`. */
+  prepare?(objects: Objects): Promise<void>;
   /** Domain metadata follows undo/redo. Must preserve the affected object IDs. */
   prepareHistory?(before: Objects, after: Objects): Objects;
   /** Ignore provider-managed audit metadata only; authored content remains guarded. */
@@ -123,6 +125,7 @@ export class ObjectSession {
     if (entry.revision <= this.revision) return true;
     if (entry.revision !== this.revision + 1) return false;
     const own = this.pending?.mutationId === entry.mutationId;
+    if (!own && !this.blocked) await this.document.prepare?.(Object.fromEntries(entry.changes.filter(change => change.after).map(change => [change.id, change.after!])));
     if (!own && !this.blocked) {
       const current = await this.document.capture(), local = differences(this.base, current);
       const remote = changed(this.base, entry.changes);
@@ -161,6 +164,7 @@ export class ObjectSession {
       await this.preserve(); this.publishAccess(); this.render();
     } else if (message.type === 'joined') {
       this.peerId = message.peerId; this.revision = message.revision;
+      await this.document.prepare?.(message.objects as Objects);
       const current = await this.document.capture(), server = message.objects as Objects;
       let projection = server;
       if (this.draft) {

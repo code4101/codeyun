@@ -199,13 +199,41 @@ def create_entry(body: CreateEntry, session: Session = Depends(get_session), use
                 name_key=name_key, parent_id=body.parentId, content=content, original=original,
                 revision=1 if content else 0)
             session.add(entry)
+            storage = store_new_graph_as_objects(session, entry) if body.kind == 'document' and content else 'prg'
             session.commit()
-            return {**metadata(entry, 'manager'), 'skipped': False}
+            return {**metadata(entry, 'manager'), 'skipped': False, 'storage': storage}
         except (IntegrityError, OperationalError):
             session.rollback()
             if attempt == 5:
                 raise HTTPException(409, '资源正在更新，请重试')
             time.sleep(.03 * (attempt + 1))
+
+
+def new_graphs_in_object_storage() -> bool:
+    """Until the editor treats a single-user object-stored graph like an ordinary
+    one (migration stage 9), new graphs stay PRG unless this switch is on."""
+    import os
+    return os.environ.get('CODEYUN_PG_NEW_GRAPHS_OBJECT_STORAGE', '').strip().lower() in {'1', 'true', 'yes'}
+
+
+def store_new_graph_as_objects(session: Session, entry: GraphResource) -> str:
+    """In the creating transaction, write the new graph to object storage (head +
+    objects, attachments externalized, round trip verified). The uploaded PRG stays
+    as export template. A PRG that does not survive the round trip stays an
+    ordinary file instead of failing the import."""
+    if not new_graphs_in_object_storage():
+        return 'prg'
+    from backend.api.project_graph_collaboration import migration_objects
+    from backend.core.collaboration.objects import ObjectValue
+    session.flush()
+    try:
+        with session.begin_nested():
+            objects = migration_objects(session, entry.content, int(time.time() * 1000))
+            session.add(ObjectHead(resource_id=entry.id))
+            session.add_all([ObjectValue(resource_id=entry.id, object_id=key, value=value) for key, value in objects.items()])
+    except HTTPException:
+        return 'prg'
+    return 'objects'
 
 
 def copy_source(session: Session, user: User, source_id: int) -> tuple[bytes, bytes]:
@@ -289,6 +317,8 @@ async def operate_resources(body: ResourceOperation, session: Session = Depends(
                         # access-controlled documents) is the owner's backup only.
                         original=source.original if source.owner_id == user.id else content)
                     session.add(copied)
+                    if copied.kind == 'document' and content:
+                        store_new_graph_as_objects(session, copied)  # A copy is a new graph.
                     for child in children.get(source.id, []):
                         copy_entry(child, copied.id)
                     return copied
@@ -353,7 +383,8 @@ def head_entry(resource_id: int, session: Session = Depends(get_session), user: 
     if ROLE_RANK[role] < ROLE_RANK['viewer']:
         raise HTTPException(404, '文件不存在')
     return {'id': entry.id, 'revision': entry.revision, 'updatedAt': int(entry.updated_at * 1000), 'role': role,
-            'collaborative': session.get(ObjectHead, resource_id) is not None}
+            'collaborative': (stored := session.get(ObjectHead, resource_id) is not None),
+            'storage': 'objects' if stored else 'prg'}
 
 
 @router.get('/{resource_id}/original')
@@ -463,7 +494,12 @@ def write_content(resource_id: int, body: WriteContent, session: Session = Depen
     not_collaborative = ~select(ObjectHead).where(ObjectHead.resource_id == resource_id).exists()
     collaborative_conflict = HTTPException(409, '此文件已启用协作，请通过协作编辑保存，普通保存已拒绝')
     if session.get(ObjectHead, resource_id) is not None:
-        raise collaborative_conflict
+        # Object storage: the upload becomes one replacement commit (desktop PRG round trip).
+        from anyio import from_thread
+        from backend.api.project_graph_collaboration import write_prg_to_objects
+        result = from_thread.run(write_prg_to_objects, session, user, resource_id, data, base, body.expectedRevision)
+        return {**metadata(owned(session, user, resource_id, 'editor'), role), 'objectStorage': True,
+                'replaced': result.get('replaced', 0)}
     result = session.execute(update(GraphResource).where(GraphResource.id == resource_id,
         GraphResource.deleted == False, not_collaborative,
         GraphResource.revision == body.expectedRevision).values(content=data,

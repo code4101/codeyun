@@ -55,6 +55,17 @@
       "default_anonymous_allow": true
     },
     {
+      "key": "tools.sealed-docs",
+      "title": "密件",
+      "node_type": "feature",
+      "parent_key": "tools",
+      "sort_order": 12,
+      "route_paths": ["/tools/sealed-docs"],
+      "menu_paths": ["/tools/sealed-docs"],
+      "api_scopes": [],
+      "default_anonymous_allow": false
+    },
+    {
       "key": "tools.image-browser",
       "title": "文件浏览",
       "node_type": "feature",

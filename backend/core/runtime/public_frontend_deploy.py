@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -83,6 +84,67 @@ def _shared_ssh_password(username: str) -> str | None:
 
 def _state_path() -> Path:
     return (get_settings().data_dir / "deploy" / "public_frontend_deploy_state.json").resolve(strict=False)
+
+
+LOCK_WAIT_SECONDS = 1800.0
+LOCK_STALE_SECONDS = 3600.0
+LOCK_POLL_SECONDS = 2.0
+
+
+def _lock_path() -> Path:
+    return _state_path().with_name("public_frontend_deploy.lock")
+
+
+def _lock_is_stale(path: Path) -> bool:
+    """A lock whose owner process is gone, or older than any real build+upload."""
+    try:
+        owner = json.loads(path.read_text(encoding="utf-8") or "{}")
+        age = time.time() - path.stat().st_mtime
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        owner, age = {}, LOCK_STALE_SECONDS + 1
+    if age > LOCK_STALE_SECONDS:
+        return True
+    pid = owner.get("pid") if isinstance(owner, dict) else None
+    if isinstance(pid, int):
+        import psutil
+        return not psutil.pid_exists(pid)
+    return False
+
+
+@contextlib.contextmanager
+def _deploy_lock(timeout_seconds: float | None = None):
+    """Exclusive build+deploy: concurrent vite builds share frontend/dist and the
+    remote release switch. Yields True when it had to wait for another run."""
+    path = _lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + (LOCK_WAIT_SECONDS if timeout_seconds is None else timeout_seconds)
+    token = f"{os.getpid()}:{time.time_ns()}"
+    waited = False
+    while True:
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            if _lock_is_stale(path):
+                _append_log("清理陈旧的公网前端发布锁", [str(path)])
+                with contextlib.suppress(FileNotFoundError):
+                    path.unlink()
+                continue
+            if time.monotonic() >= deadline:
+                raise PublicFrontendDeployError(f"另一个公网前端发布仍在进行，等待超时：{path}")
+            waited = True
+            time.sleep(LOCK_POLL_SECONDS)
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump({"pid": os.getpid(), "token": token, "acquired_at": _now_text()}, file)
+        break
+    try:
+        yield waited
+    finally:
+        with contextlib.suppress(OSError, ValueError):
+            if json.loads(path.read_text(encoding="utf-8")).get("token") == token:
+                path.unlink()
 
 
 def _log_path() -> Path:
@@ -434,6 +496,13 @@ def repair_public_frontend_assets() -> dict[str, Any]:
 
 
 def run_public_frontend_deploy_check(*, force: bool = False) -> dict[str, Any]:
+    """Serialized: a request arriving during another run waits, then decides on
+    the latest fingerprint (a forced request does not rebuild what that run just deployed)."""
+    with _deploy_lock() as waited:
+        return _run_public_frontend_deploy_check(force=force and not waited)
+
+
+def _run_public_frontend_deploy_check(*, force: bool = False) -> dict[str, Any]:
     state_path = _state_path()
     state = _read_json(state_path)
     fingerprint = compute_frontend_fingerprint()

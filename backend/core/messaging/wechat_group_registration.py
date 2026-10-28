@@ -26,10 +26,44 @@ def registration_scope(event: dict, account_id: str) -> str | None:
     return match[1].strip()[:2000]
 
 
+def chat_display_name(source, chat_id: str) -> str:
+    """Verify the robot can see this chat; the name is display-only, never identity."""
+    for offset in range(0, 100000, 500):
+        rows = source.list_chats(limit=500, offset=offset)
+        found = next((r for r in rows if r.get('username')==chat_id), None)
+        if found:
+            return found.get('name') or chat_id
+        if len(rows)<500:
+            break
+    raise ValueError('Creation request group is not visible to the robot')
+
+
+def build_group_hook(account_id: str, chat_id: str, name: str, scope: str, *, registration_message_id: str) -> dict:
+    """Owner-scoped general group hook shared by @-registration and /bot on."""
+    from backend.core.messaging.wechat_agent import OWNER_ACCOUNT, ATTENDANCE_MENTION_ALIASES
+    return {'key':'group-'+chat_id.split('@')[0], 'account_id':account_id,
+        'chat_id':chat_id, 'name':name, 'domain':'general',
+        'description':'本群业务范围（由核验的项目所有者指定）：'+scope+
+            '。普通成员可提出本群问题；工程操作及扩大范围仍需项目所有者交办。',
+        'priority_sender_ids':[OWNER_ACCOUNT], 'mention_ids':[account_id],
+        'mention_aliases':ATTENDANCE_MENTION_ALIASES, 'followup_seconds':300,
+        'message_routing':True,
+        'registration_message_id':registration_message_id}
+
+
+def request_reload_if_required(service) -> bool:
+    """New hooks need workers; reload is scheduled only inside a running service."""
+    if service.store.get_meta('group_registration_reload_required') and service.workers:
+        from backend.core.messaging.wechat_agent import request_wechat_agent_reload
+        request_wechat_agent_reload()
+        service.store.set_meta('group_registration_reload_required', False)
+        return True
+    return False
+
+
 def register_group(event: dict, account_id: str, source, store) -> dict | None:
     """Validate real sender/group, then idempotently persist one scoped hook."""
-    from backend.core.messaging.wechat_agent import (load_config, save_config, OWNER_ACCOUNT,
-        ATTENDANCE_ACCOUNT, ATTENDANCE_MENTION_ALIASES)
+    from backend.core.messaging.wechat_agent import load_config, save_config, ATTENDANCE_ACCOUNT
     scope = registration_scope(event, account_id)
     if account_id != ATTENDANCE_ACCOUNT or scope is None:
         return None
@@ -40,25 +74,8 @@ def register_group(event: dict, account_id: str, source, store) -> dict | None:
             store.ensure_hook(existing['key'], account_id, existing['chat_id'],
                               start_message_id=existing['registration_message_id'])
         return {'created':False, 'hook':existing}
-    name = None
-    for offset in range(0, 100000, 500):
-        rows = source.list_chats(limit=500, offset=offset)
-        found = next((r for r in rows if r.get('username')==event['chat_id']), None)
-        if found:
-            name = found.get('name') or event['chat_id']
-            break
-        if len(rows)<500:
-            break
-    if name is None:
-        raise ValueError('Creation request group is not visible to the robot')
-    hook = {'key':'group-'+event['chat_id'].split('@')[0], 'account_id':account_id,
-        'chat_id':event['chat_id'], 'name':name, 'domain':'general',
-        'description':'本群业务范围（由核验的项目所有者指定）：'+scope+
-            '。普通成员可提出本群问题；工程操作及扩大范围仍需项目所有者交办。',
-        'priority_sender_ids':[OWNER_ACCOUNT], 'mention_ids':[account_id],
-        'mention_aliases':ATTENDANCE_MENTION_ALIASES, 'followup_seconds':300,
-        'message_routing':True,
-        'registration_message_id':event['message_id']}
+    hook = build_group_hook(account_id, event['chat_id'], chat_display_name(source, event['chat_id']), scope,
+                            registration_message_id=event['message_id'])
     save_config({**config, 'hooks':[*config.get('hooks', []), hook]}, expected_config=config)
     store.ensure_hook(hook['key'], account_id, hook['chat_id'], start_message_id=event['message_id'])
     return {'created':True, 'hook':hook}
@@ -83,8 +100,5 @@ def process_group_registrations(service, account_id: str) -> list[str]:
         if len(rows)<100:
             service.store.set_meta(name, through)
             break
-    if service.store.get_meta('group_registration_reload_required') and service.workers:
-        from backend.core.messaging.wechat_agent import request_wechat_agent_reload
-        request_wechat_agent_reload()
-        service.store.set_meta('group_registration_reload_required', False)
+    request_reload_if_required(service)
     return created

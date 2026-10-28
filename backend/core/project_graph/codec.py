@@ -92,7 +92,10 @@ def objects_to_stage(objects: dict[str, dict]) -> list:
     return [object_at(identity, f'/{index}') for index, identity in enumerate(order)]
 
 
-def import_prg(content: bytes) -> dict[str, dict]:
+def import_prg(content: bytes, *, externalize: bool = False, session=None) -> dict[str, dict]:
+    """PRG -> graph objects. With `externalize`, attachment bytes go to the shared
+    content-addressed attachment store (project_graph.attachments) and the object
+    keeps only {'$attachment', sha256, size, mime}; otherwise they stay inline base64."""
     if not content:
         raise HTTPException(409, '请先打开并保存新文件，再启用协作')
     try:
@@ -115,12 +118,25 @@ def import_prg(content: bytes) -> dict[str, dict]:
                         raise ValueError('重复图库成员')
                     objects[gallery_key] = msgpack.unpackb(archive.read(member), raw=False)
                 if member.startswith('attachments/') and not member.endswith('/'):
-                    objects['@attachment:' + member[12:]] = {'value': base64.b64encode(archive.read(member)).decode('ascii')}
+                    data = archive.read(member)
+                    if externalize:
+                        from backend.core.project_graph import attachments
+                        objects['@attachment:' + member[12:]] = attachments.put(session, data, member[12:])
+                    else:
+                        objects['@attachment:' + member[12:]] = {'value': base64.b64encode(data).decode('ascii')}
             validate_gallery(objects)
             validate_node_timestamps(objects)
             return objects
     except (ValueError, KeyError, IndexError, TypeError, RecursionError, zipfile.BadZipFile) as exc:
         raise HTTPException(422, f'此 PRG 无法启用协作：{exc}') from exc
+
+
+def attachment_bytes(value: dict) -> bytes:
+    """Bytes of an attachment object: an externalized reference or legacy inline base64."""
+    if isinstance(value, dict) and '$attachment' in value:
+        from backend.core.project_graph import attachments
+        return attachments.get(value)
+    return base64.b64decode(value['value'], validate=True)
 
 
 def export_prg(template: bytes, objects: dict[str, dict]) -> bytes:
@@ -143,7 +159,7 @@ def export_prg(template: bytes, objects: dict[str, dict]) -> bytes:
                 name = key[12:]
                 if not name or '/' in name or '\\' in name or name in {'.', '..'}:
                     raise ValueError('无效附件名称')
-                replacements['attachments/' + name] = base64.b64decode(value['value'], validate=True)
+                replacements['attachments/' + name] = attachment_bytes(value)
         output = io.BytesIO()
         with zipfile.ZipFile(io.BytesIO(template)) as original, zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
             managed = set(MEMBERS.values()) | {'stage.msgpack', 'README.md'}

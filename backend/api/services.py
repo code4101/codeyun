@@ -22,6 +22,7 @@ from backend.core.access.service_tokens import (
     SERVICE_SCOPE_OCR_PREDICT,
     SERVICE_SCOPE_OCR_STATUS,
     SERVICE_SCOPE_MOBILE_SMS_UPLOAD,
+    SERVICE_SCOPE_SEALED_DOCS_WRITE,
     ServiceTokenError,
     create_service_access_token,
     delete_service_access_token,
@@ -241,6 +242,20 @@ def build_service_docs_response() -> dict[str, Any]:
                 "endpoint": "/api/mobile-sms/batch",
                 "method": "POST",
                 "scopes": [SERVICE_SCOPE_MOBILE_SMS_UPLOAD],
+            },
+            {
+                "key": "sealed-docs",
+                "title": "密件写入",
+                "endpoint": "/api/sealed-docs/{slug}",
+                "method": "PUT",
+                "scopes": [SERVICE_SCOPE_SEALED_DOCS_WRITE],
+            },
+            {
+                "key": "sealed-docs-codes",
+                "title": "密件取件码",
+                "endpoint": "/api/sealed-docs/{slug}/codes",
+                "method": "POST",
+                "scopes": [SERVICE_SCOPE_SEALED_DOCS_WRITE],
             }
         ],
         "connections": connections,

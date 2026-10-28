@@ -9,6 +9,8 @@ import { projectNodeEdit } from './nodeTimeline';
 import { nodeHistoryMatches } from './nodeTimestamps';
 import { changeGallery, type GalleryCommand } from '../../../frontend/src/plugins/modules/project-graph/gallery.ts';
 import { rebaseLocal } from './graphObjects';
+import { attachmentCache } from './attachmentRefs';
+import { collaborationPanelVisible } from './collaborationPresence';
 import { ObjectSession, type Credentials } from '../../../frontend/src/collaboration/ObjectSession.ts';
 
 /** Own operations are undone with their object preconditions. Native whole-file
@@ -34,7 +36,15 @@ export class ObjectCollaboration extends ObjectSession {
     credentials: () => Promise<Credentials>, draftKey: string,
     publish: (type: string, payload: any) => void) {
     super(readOnly, credentials, draftKey, publish, {
-      capture: () => capture(project), apply: (before, after) => applyObjects(project, before, after), rebase: rebaseLocal,
+      // Object storage keeps attachment references: new attachments are uploaded before the commit that uses them.
+      capture: () => capture(project, async (blob, name) => {
+        const { url, token } = await credentials(), address = new URL(url.replace(/^ws/, 'http'));
+        address.pathname = address.pathname.replace(/\/collaboration\/socket$/, '/attachments'); address.search = `name=${encodeURIComponent(name)}`;
+        const response = await fetch(address, { method: 'POST', body: blob, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream' } });
+        if (!response.ok) throw new Error(`附件上传失败（${response.status}）`);
+        return response.json();
+      }), apply: (before, after) => applyObjects(project, before, after), rebase: rebaseLocal,
+      prepare: objects => attachmentCache.prefetch(objects),
       prepareHistory: (before, next) => projectNodeEdit(project, before, next),
       historyMatches: nodeHistoryMatches,
       isStructuralObject: id => id === '@order',
@@ -137,6 +147,8 @@ export class ObjectCollaboration extends ObjectSession {
   }
   protected override render() {
     this.panel.replaceChildren();
+    // Alone and connected: an ordinary-looking file (no presence panel).
+    this.panel.style.display = collaborationPanelVisible({ peers: this.peers, peerId: this.peerId, connected: this.connected, blocked: this.blocked }) ? '' : 'none';
     const status = document.createElement('span'); status.textContent = this.message; this.panel.append(status);
     for (const peer of this.peers) {
       const person = document.createElement('span'); person.textContent = peer.name + (peer.id === this.peerId ? '（我）' : '');

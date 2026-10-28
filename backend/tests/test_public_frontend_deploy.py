@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import socket
+import threading
+import time
+
+import pytest
 from pathlib import Path
 
 from backend.core.runtime import public_frontend_deploy
@@ -143,3 +147,52 @@ def test_open_direct_socket_pins_windows_interface(monkeypatch):
     assert result is fake_socket
     assert ("setsockopt", socket.IPPROTO_IP, 31, socket.htonl(8)) in calls
     assert ("connect", ("203.0.113.10", 22)) in calls
+
+
+@pytest.fixture
+def lock_env(monkeypatch, tmp_path):
+    monkeypatch.setattr(public_frontend_deploy, "_state_path", lambda: tmp_path / "public_frontend_deploy_state.json")
+    monkeypatch.setattr(public_frontend_deploy, "_log_path", lambda: tmp_path / "deploy.log")
+    monkeypatch.setattr(public_frontend_deploy, "LOCK_POLL_SECONDS", 0.01)
+    return tmp_path
+
+
+def test_deploy_runs_are_serialized_and_a_waiter_rechecks_without_force(monkeypatch, lock_env):
+    calls, active, overlap = [], [0], []
+
+    def fake_run(*, force=False):
+        active[0] += 1
+        overlap.append(active[0])
+        calls.append(force)
+        time.sleep(0.1)
+        active[0] -= 1
+        return {"status": "deployed" if force else "skipped"}
+
+    monkeypatch.setattr(public_frontend_deploy, "_run_public_frontend_deploy_check", fake_run)
+    first = threading.Thread(target=public_frontend_deploy.run_public_frontend_deploy_check, kwargs={"force": True})
+    first.start()
+    time.sleep(0.03)
+    second = public_frontend_deploy.run_public_frontend_deploy_check(force=True)
+    first.join()
+    assert max(overlap) == 1, "two builds never share frontend/dist"
+    assert calls == [True, False], "the waiting request decides on the fresh fingerprint"
+    assert second["status"] == "skipped"
+    assert not public_frontend_deploy._lock_path().exists()
+
+
+def test_stale_lock_of_a_dead_process_is_cleared(monkeypatch, lock_env):
+    lock = public_frontend_deploy._lock_path()
+    lock.write_text('{"pid": 999999999, "token": "dead"}', encoding="utf-8")
+    monkeypatch.setattr(public_frontend_deploy, "_run_public_frontend_deploy_check", lambda force=False: {"force": force})
+    assert public_frontend_deploy.run_public_frontend_deploy_check(force=True) == {"force": True}
+    assert not lock.exists()
+
+
+def test_live_lock_times_out_with_a_clear_error(monkeypatch, lock_env):
+    import os
+    lock = public_frontend_deploy._lock_path()
+    lock.write_text(f'{{"pid": {os.getpid()}, "token": "other"}}', encoding="utf-8")
+    with pytest.raises(public_frontend_deploy.PublicFrontendDeployError, match="等待超时"):
+        with public_frontend_deploy._deploy_lock(timeout_seconds=0.05):
+            pass
+    assert lock.exists(), "another owner's lock is never removed"

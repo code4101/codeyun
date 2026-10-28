@@ -78,7 +78,7 @@
       <div class="quota-head">
         <a class="quota-title" :href="OPENCODE_GO_URL" target="_blank" rel="noopener noreferrer">OpenCode Go</a>
         <span
-          v-if="opencode.windows.length && opencode.error"
+          v-if="opencode.windows.length && opencode.error && !opencodeStale"
           class="quota-badge"
           :title="`最近一次余额读取失败：${opencode.error}`"
         >!</span>
@@ -91,16 +91,22 @@
               v-for="window in opencode.windows"
               :key="window.label"
               class="quota-value"
-              :class="percentClass(window.remaining_percent)"
+              :class="opencodeStale ? 'quota-stale' : percentClass(window.remaining_percent)"
               :title="window.reset_at ? `重置 ${formatClock(window.reset_at)}` : ''"
             >
               <span class="quota-window">{{ window.label }}</span>
               <span class="quota-percent">剩余 {{ window.remaining_percent }}%</span>
             </span>
+            <span v-if="opencodeStale" class="quota-value quota-stale">
+              数据停在 {{ formatStamp(opencode.last_success_at || opencode.observed_at) }}
+            </span>
           </span>
         </div>
       </div>
       <p v-else class="quota-empty">{{ opencode.error || '未找到 OpenCode Go 凭证' }}</p>
+      <p v-if="opencode.windows.length && opencodeStale" class="quota-failure">
+        {{ opencodeStaleReason }}<span v-if="opencode.last_error_at">（{{ formatStamp(opencode.last_error_at) }}）</span>
+      </p>
 
       <QuotaLineChart v-if="opencodeChartData" :data="opencodeChartData" />
     </section>
@@ -365,6 +371,30 @@ const opencodeChartData = computed(() => percentWindowToChart(opencode.value.mon
 const deepseekChartData = computed(() => balanceWindowToChart(deepseek.value.total_window))
 const hahamodelChartData = computed(() => hahamodelWindowToChart(hahamodel.value.weekly_window))
 const hahamodelWeek = computed(() => hahamodel.value.weekly_window?.weeks?.slice(-1)[0] ?? null)
+
+// Collection runs hourly; a snapshot older than two hours (or older than the latest
+// failed probe) means the shown percentages are not from the current round.
+const OPENCODE_STALE_MS = 2 * 60 * 60 * 1000
+const opencodeStale = computed(() => {
+  const successAt = new Date(opencode.value.last_success_at || opencode.value.observed_at).getTime()
+  if (!Number.isFinite(successAt)) {
+    return false
+  }
+  const errorAt = new Date(opencode.value.last_error_at || '').getTime()
+  return (Number.isFinite(errorAt) && errorAt > successAt) || Date.now() - successAt > OPENCODE_STALE_MS
+})
+const opencodeStaleReason = computed(() => (
+  opencode.value.last_error || opencode.value.error || '最近两小时没有采集成功，点击「刷新」查看原因'
+))
+
+function formatStamp(value: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return value
+  }
+  const pad = (input: number) => String(input).padStart(2, '0')
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
 
 function percentClass(remaining: number) {
   if (remaining < 10) {
@@ -813,6 +843,18 @@ h1 {
 
 .quota-low .quota-percent {
   color: #dc2626;
+}
+
+.quota-stale,
+.quota-stale .quota-percent {
+  color: #a8b3c2;
+}
+
+.quota-failure {
+  margin: 8px 0 0;
+  color: #dc2626;
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .quota-empty {

@@ -775,6 +775,15 @@ class FanxiuRankingLifecycleCheckpoint(SQLModel, table=True):
     updated_at: float = Field(default_factory=time.time)
 
 
+class FanxiuRankingCheckpointQuarantine(SQLModel, table=True):
+    """Invalid test data, retained separately from real unfinished obligations."""
+
+    checkpoint_id: str = Field(primary_key=True)
+    original: dict = Field(sa_column=Column(JSON))
+    provenance: dict = Field(sa_column=Column(JSON))
+    archived_at: float = Field(default_factory=time.time)
+
+
 class FeatureAccessPolicy(SQLModel, table=True):
     __tablename__ = "featureaccesspolicy"
     __table_args__ = {'extend_existing': True}
@@ -2295,3 +2304,36 @@ class TaskPlannerSetting(SQLModel, table=True):
     max_parallel: int = Field(default=2)
     planner_run: dict = Field(default_factory=dict, sa_column=Column(JSON))
     updated_at: float = Field(default_factory=time.time)
+
+
+# --- Sealed Docs ---
+
+class SealedDoc(SQLModel, table=True):
+    """Sensitive Markdown kept out of notes, search, vectors and AI flows."""
+    __tablename__ = "sealeddoc"
+    __table_args__ = {"extend_existing": True}
+
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex, primary_key=True)
+    slug: str = Field(index=True, unique=True)
+    title: str = Field(default="")
+    content_encrypted: str = Field(default="", sa_column=Column(Text))
+    owner_user_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
+    created_at: float = Field(default_factory=time.time)
+    updated_at: float = Field(default_factory=time.time)
+
+
+class SealedDocPickupCode(SQLModel, table=True):
+    """One-shot, time-limited pickup code; only the sha256 is stored."""
+    __tablename__ = "sealeddocpickupcode"
+    __table_args__ = {"extend_existing": True}
+
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex, primary_key=True)
+    doc_id: str = Field(foreign_key="sealeddoc.id", index=True)
+    code_hash: str = Field(index=True, unique=True)
+    note: str = Field(default="")
+    created_by: str = Field(default="")
+    created_at: float = Field(default_factory=time.time)
+    expires_at: float = Field(index=True)
+    used_at: Optional[float] = Field(default=None)
+    used_ip: str = Field(default="")
+    revoked_at: Optional[float] = Field(default=None)

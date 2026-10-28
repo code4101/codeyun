@@ -9,7 +9,8 @@ import { ListKit } from "@/components/editor/plugins/list-kit";
 import { MathKit } from "@/components/editor/plugins/math-kit";
 import { TableKit } from "@/components/editor/plugins/table-kit";
 import { Editor, EditorContainer } from "@/components/ui/editor";
-import { type TLinkElement, Value } from "platejs";
+import { type TLinkElement, TrailingBlockPlugin, Value } from "platejs";
+import { gapIndex, gapNeedsParagraph, isEmptyParagraph, stripTrailingPlaceholder } from './plateTrailing';
 import { Plate, PlateElement, type PlateElementProps, useEditorReadOnly, usePlateEditor } from "platejs/react";
 import { getLinkAttributes } from '@platejs/link';
 import { MarkdownKit } from '@/components/editor/plugins/markdown-kit';
@@ -71,13 +72,36 @@ export default function PlateDocumentEditor({ value, onChange, readOnly = false,
       ...ListKit,
       ...BodyLinkKit,
       ...MarkdownKit,
+      // A final image/table/equation always has an editable line after it.
+      TrailingBlockPlugin.configure({ options: { type: 'p' } }),
     ],
     value,
   });
-  useLayoutEffect(() => { onReady?.(() => editor.children, () => { if (readOnly) throw new Error('当前正文为只读'); return organizeEditor(editor); }); }, [editor, onReady, readOnly]);
-  return <Plate editor={editor} readOnly={readOnly} onValueChange={({ value }) => { if (!readOnly) onChange(value); }}>
+  useLayoutEffect(() => { onReady?.(() => stripTrailingPlaceholder(editor.children as any) as Value, () => { if (readOnly) throw new Error('当前正文为只读'); return organizeEditor(editor); }); }, [editor, onReady, readOnly]);
+  return <Plate editor={editor} readOnly={readOnly} onValueChange={({ value }) => { if (!readOnly) onChange(stripTrailingPlaceholder(value as any) as Value); }}>
     {/* The iframe viewport bounds the container, so it scrolls and the sticky toolbar stays pinned. */}
-    <EditorContainer className="h-dvh"><Editor variant="nodeDetails" onPaste={event => {
+    <EditorContainer className="h-dvh"><Editor variant="nodeDetails" onMouseDown={event => {
+      // Clicks in the gaps between top-level blocks (around images) or below the end land on the root.
+      if (readOnly || event.target !== event.currentTarget) return;
+      const blocks = Array.from(event.currentTarget.children).filter(item => item.getAttribute('data-slate-node') === 'element');
+      if (blocks.length !== editor.children.length) return;
+      const index = gapIndex(blocks.map(item => item.getBoundingClientRect()), event.clientY);
+      if (index === null) return;
+      const info = (node: any) => node ? { void: editor.api.isVoid(node), emptyParagraph: isEmptyParagraph(node) } : null;
+      const before = editor.children[index - 1], after = editor.children[index];
+      event.preventDefault();
+      if (gapNeedsParagraph(info(before), info(after))) editor.tf.insertNodes({ type: 'p', children: [{ text: '' }] } as any, { at: [index], select: true });
+      else if (after && (isEmptyParagraph(after as any) || !before)) editor.tf.select(editor.api.start([index])!);
+      else editor.tf.select(editor.api.end([index - 1])!);
+      editor.tf.focus();
+    }} onKeyDown={event => {
+      // Enter on a selected image (or other void block) starts a paragraph after it.
+      if (readOnly || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || !editor.selection) return;
+      const top = editor.selection.anchor.path[0], node = editor.children[top];
+      if (!node || !editor.api.isVoid(node)) return;
+      event.preventDefault();
+      editor.tf.insertNodes({ type: 'p', children: [{ text: '' }] } as any, { at: [top + 1], select: true });
+    }} onPaste={event => {
       const files = event.clipboardData.files;
       if (!readOnly && Array.from(files).some(file => file.type.startsWith('image/'))) {
         // Handle binary clipboard images before text/Markdown deserializers.

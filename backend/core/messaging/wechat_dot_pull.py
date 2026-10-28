@@ -122,10 +122,12 @@ class WechatDotPull:
             self.refresh()
         else:
             from backend.core.messaging.wechat_agent import refresh_account_events
+            from backend.core.messaging.wechat_commands import command_matcher
             if self.storage is None:
                 from pyxllib.autogui.wechat_accounts import get_account_storage
                 self.storage = get_account_storage(ACCOUNT_ID)
-            refresh_account_events(self.store, ACCOUNT_ID, self.storage)
+            refresh_account_events(self.store, ACCOUNT_ID, self.storage,
+                                   command_matcher=command_matcher(ACCOUNT_ID, self.config))
         sources = self.store.dot_pending_sources(HOOK_KEY, source_seqs)
         from backend.core.messaging.wechat_content import is_image_message
         if not sources or all(is_image_message(m) for m in sources):

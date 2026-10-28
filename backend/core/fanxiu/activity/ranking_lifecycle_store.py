@@ -6,7 +6,7 @@ from datetime import datetime
 import time
 from typing import Any, Iterable, Mapping
 
-from sqlalchemy import update
+from sqlalchemy import update, delete
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, select
 
@@ -361,7 +361,73 @@ def list_ranking_checkpoint_rows(
     return list(session.exec(statement).all())
 
 
+def quarantine_synthetic_ranking_checkpoint(
+    session: Session, *, expected_row: dict, evidence_path: str,
+    evidence_sha256: str, reason: str, actor: str,
+) -> dict:
+    """Archive proven test contamination, never complete or replay a game action.
+
+    The operator must supply a reviewed JSON artifact containing the exact row
+    in ``synthetic_checkpoint_rows`` and ``source_test`` under backend/tests.
+    Full snapshot comparison, evidence SHA256 and version CAS reject stale or
+    ambiguous repairs. Archive insertion and removal are one transaction;
+    identical retries return the original audit. Other obligations are untouched.
+    """
+    import hashlib
+    import json
+    from pathlib import Path
+    from backend.models import FanxiuRankingCheckpointQuarantine as Archive
+
+    proof = Path(evidence_path).read_bytes()
+    if hashlib.sha256(proof).hexdigest() != evidence_sha256:
+        raise ValueError("Synthetic evidence hash mismatch")
+    document = json.loads(proof)
+    source = str(document.get("source_test") or "").replace("\\", "/")
+    if (not source.startswith("backend/tests/test_") or not source.endswith(".py")
+            or expected_row not in document.get("synthetic_checkpoint_rows", [])
+            or not reason.strip() or not actor.strip()):
+        raise ValueError("Exact synthetic row, test provenance, reason and actor required")
+    if (expected_row.get("status") != "error" or expected_row.get("completed_at")
+            or not (expected_row.get("result") or {}).get("error_type")):
+        raise ValueError("Only proven synthetic technical-error rows can be quarantined")
+    Archive.__table__.create(session.get_bind(), checkfirst=True)
+    prior = session.get(Archive, expected_row["id"])
+    if prior is not None:
+        if prior.original != expected_row or prior.provenance.get("sha256") != evidence_sha256:
+            raise ValueError("Quarantine identity/evidence conflict")
+        return prior.model_dump(mode="json")
+    row = session.get(FanxiuRankingLifecycleCheckpoint, expected_row["id"])
+    if row is None or row.model_dump(mode="json") != expected_row:
+        raise ValueError("Checkpoint snapshot changed; refresh evidence")
+    archive = Archive(checkpoint_id=row.id, original=expected_row, provenance={
+        "reason": reason, "actor": actor, "source_test": source,
+        "evidence_path": str(Path(evidence_path).resolve()), "sha256": evidence_sha256,
+    })
+    changed = session.exec(delete(FanxiuRankingLifecycleCheckpoint).where(
+        FanxiuRankingLifecycleCheckpoint.id == row.id,
+        FanxiuRankingLifecycleCheckpoint.updated_at == row.updated_at,
+        FanxiuRankingLifecycleCheckpoint.status == "error",
+        FanxiuRankingLifecycleCheckpoint.attempt_count == row.attempt_count,
+    ).execution_options(synchronize_session=False))
+    if changed.rowcount != 1:
+        session.rollback()
+        raise RuntimeError("Checkpoint changed during quarantine")
+    session.add(archive)
+    session.commit()
+    session.refresh(archive)
+    return archive.model_dump(mode="json")
+
+
+def read_quarantined_ranking_checkpoint(session: Session, checkpoint_id: str) -> dict | None:
+    """Read the immutable invalidation audit without consulting game state."""
+    from backend.models import FanxiuRankingCheckpointQuarantine as Archive
+    row = session.get(Archive, checkpoint_id)
+    return row.model_dump(mode="json") if row else None
+
+
 __all__ = [
+    "quarantine_synthetic_ranking_checkpoint",
+    "read_quarantined_ranking_checkpoint",
     "TERMINAL_CHECKPOINT_STATUSES",
     "clear_terminal_ranking_checkpoint_retries",
     "completed_ranking_checkpoint_keys",

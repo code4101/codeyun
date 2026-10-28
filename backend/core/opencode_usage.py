@@ -177,40 +177,50 @@ def record_opencode_usage_snapshot(
     return record
 
 
+def _month_before(moment: dt.datetime) -> dt.datetime:
+    """The same wall-clock moment one calendar month earlier (day clamped).
+
+    OpenCode Go's monthly cycle is a calendar month (10-28 11:05 → 11-28 11:05),
+    not a fixed 30 days, so ``reset - 30 days`` can land after the cycle began.
+    """
+
+    year, month = (moment.year, moment.month - 1) if moment.month > 1 else (moment.year - 1, 12)
+    next_first = dt.date(year + (month == 12), month % 12 + 1, 1)
+    last_day = (next_first - dt.timedelta(days=1)).day
+    return moment.replace(year=year, month=month, day=min(moment.day, last_day))
+
+
+# Reset moments of one cycle jitter by seconds between probes; merge them.
+_OPENCODE_RESET_MERGE = dt.timedelta(hours=1)
+
+
 def _build_monthly_periods(
     snapshots: list[dict[str, Any]],
     end: dt.datetime | None,
-    period: dt.timedelta,
-    span: dt.timedelta,
 ) -> list[dict[str, str]]:
-    """Distinct monthly cycles in the display range as ``{start_at, reset_at}``.
+    """Recent distinct monthly cycles as ``{start_at, reset_at}``, oldest first.
 
     The usage API only exposes ``resetsAt``; each cycle's ``start_at`` is its own
-    reset minus one period, so a cycle's end is never reused as the next cycle's
-    start.
+    reset minus one calendar month, so a cycle's end is never reused as the next
+    cycle's start (a lapsed subscription leaves a gap between cycles).
     """
 
     if end is None:
         return []
-    moments: list[dt.datetime] = []
-    seen: set[str] = set()
+    moments: list[dt.datetime] = [end]
     for snapshot in snapshots:
         if not isinstance(snapshot, dict):
             continue
         moment = _parse_timestamp(snapshot.get("monthly_reset_at"))
-        if moment is None or moment > end or moment <= end - span:
+        if moment is None or moment > end:
             continue
-        key = moment.isoformat()
-        if key in seen:
+        if any(abs(moment - known) < _OPENCODE_RESET_MERGE for known in moments):
             continue
-        seen.add(key)
         moments.append(moment)
-    if end.isoformat() not in seen:
-        moments.append(end)
     moments.sort()
     moments = moments[-_OPENCODE_MONTHLY_WINDOW_PERIODS:]
     return [
-        {"start_at": (moment - period).isoformat(), "reset_at": moment.isoformat()}
+        {"start_at": _month_before(moment).isoformat(), "reset_at": moment.isoformat()}
         for moment in moments
     ]
 
@@ -218,22 +228,26 @@ def _build_monthly_periods(
 def build_opencode_monthly_window(
     payload: dict[str, Any],
     snapshots: list[dict[str, Any]],
+    *,
+    now: dt.datetime | None = None,
 ) -> dict[str, Any]:
-    """Plot the monthly plan balance for the current reset window (30 days).
+    """Plot the monthly plan balance for the current and previous reset cycles.
 
-    ``period_minutes`` mirrors the fixed monthly span while ``periods`` lists each
-    cycle's own ``{start_at, reset_at}`` for the even-burn reference lines.  The
-    usage API only exposes ``resetsAt``, so the span stays the same 30 days the
-    chart already plots.
+    ``periods`` lists each cycle's own ``{start_at, reset_at}`` (calendar month)
+    for the even-burn reference lines; points outside every cycle are dropped and
+    a ``None`` point breaks the line between cycles.  The axis always covers the
+    current moment, so a freshly started cycle with a single point still plots.
     """
 
     monthly = _window_by_label(payload).get("每月") if isinstance(payload, dict) else None
     reset = _parse_timestamp(monthly.get("reset_at")) if isinstance(monthly, dict) else None
-    period = dt.timedelta(days=_OPENCODE_MONTHLY_WINDOW_DAYS)
-    span = period * _OPENCODE_MONTHLY_WINDOW_PERIODS
-    raw_start = reset - period if reset else None
+    periods = _build_monthly_periods(snapshots, reset)
+    ranges = [
+        (dt.datetime.fromisoformat(item["start_at"]), dt.datetime.fromisoformat(item["reset_at"]))
+        for item in periods
+    ]
 
-    points: list[dict[str, Any]] = []
+    points_by_range: dict[int, list[dict[str, Any]]] = {}
     for snapshot in snapshots:
         if not isinstance(snapshot, dict):
             continue
@@ -244,23 +258,34 @@ def build_opencode_monthly_window(
         moment = _parse_timestamp(snapshot.get("observed_at")) or _parse_timestamp(snapshot.get("date"))
         if moment is None:
             continue
-        if raw_start and reset and not (raw_start <= moment <= reset):
+        index = next((i for i, (start, end) in enumerate(ranges) if start <= moment <= end), -1)
+        if ranges and index < 0:
             continue
-        points.append({"at": moment.isoformat(), "remaining_percent": max(0, min(100, remaining))})
-    points.sort(key=lambda item: item["at"])
+        points_by_range.setdefault(index, []).append(
+            {"at": moment.isoformat(), "remaining_percent": max(0, min(100, remaining))}
+        )
+    points: list[dict[str, Any]] = []
+    for index in sorted(points_by_range):
+        group = sorted(points_by_range[index], key=lambda item: item["at"])
+        if points and index >= 0:
+            points.append({"at": ranges[index - 1][1].isoformat(), "remaining_percent": None})
+        points.extend(group)
 
-    if raw_start is None and points:
-        raw_start = dt.datetime.fromisoformat(points[0]["at"])
-    end_for_axis = reset or (dt.datetime.fromisoformat(points[-1]["at"]) if points else None)
+    current = _to_utc(now or dt.datetime.now())
+    moments = [current] + [moment for moment, _ in ranges]
+    moments += [dt.datetime.fromisoformat(item["at"]) for item in points if item["remaining_percent"] is not None]
+    if ranges:
+        moments = [moment for moment in moments if moment >= ranges[0][0]] or moments
+    raw_start = min(moments)
+    end_for_axis = max([current, *(end for _, end in ranges)])
     local_tz = dt.datetime.now().astimezone().tzinfo
-    start = _floor_to_local_day(raw_start, local_tz) if raw_start else None
-    axis_end = _ceil_to_local_day(end_for_axis, local_tz) if end_for_axis else None
-    periods = _build_monthly_periods(snapshots, reset, period, span)
+    start = _floor_to_local_day(raw_start, local_tz)
+    axis_end = _ceil_to_local_day(end_for_axis, local_tz)
 
     return {
         "name": "OpenCode Go 套餐余额",
-        "window_start": start.isoformat() if start else "",
-        "window_end": axis_end.isoformat() if axis_end else "",
+        "window_start": start.isoformat(),
+        "window_end": axis_end.isoformat(),
         "reset_at": reset.isoformat() if reset else "",
         "period_minutes": _OPENCODE_MONTHLY_WINDOW_DAYS * 24 * 60,
         "periods": periods,
@@ -276,12 +301,38 @@ def save_opencode_usage_snapshot(
     path: Path | None = None,
 ) -> dict[str, Any]:
     resolved_path = path or get_opencode_usage_snapshot_path()
-    resolved_path.parent.mkdir(parents=True, exist_ok=True)
     data = {
         "version": 1,
         "observed_at": observed_at.replace(microsecond=0).isoformat(),
         "payload": payload,
+        "last_error": "",
+        "last_error_at": "",
     }
+    return _write_opencode_usage_snapshot(resolved_path, data)
+
+
+def record_opencode_usage_failure(
+    error: str,
+    failed_at: dt.datetime,
+    *,
+    path: Path | None = None,
+) -> dict[str, Any]:
+    """Remember the latest failed probe next to the last successful reading."""
+
+    resolved_path = path or get_opencode_usage_snapshot_path()
+    current = load_opencode_usage_snapshot(path=resolved_path)
+    data = {
+        "version": 1,
+        "observed_at": current["observed_at"],
+        "payload": current["payload"],
+        "last_error": error or "额度采集不可用",
+        "last_error_at": failed_at.replace(microsecond=0).isoformat(),
+    }
+    return _write_opencode_usage_snapshot(resolved_path, data)
+
+
+def _write_opencode_usage_snapshot(resolved_path: Path, data: dict[str, Any]) -> dict[str, Any]:
+    resolved_path.parent.mkdir(parents=True, exist_ok=True)
     temp_path = resolved_path.with_suffix(f"{resolved_path.suffix}.{os.getpid()}.tmp")
     temp_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(temp_path, resolved_path)
@@ -290,16 +341,21 @@ def save_opencode_usage_snapshot(
 
 def load_opencode_usage_snapshot(*, path: Path | None = None) -> dict[str, Any]:
     resolved_path = path or get_opencode_usage_snapshot_path()
+    empty = {"observed_at": "", "payload": {}, "last_error": "", "last_error_at": ""}
     if not resolved_path.exists():
-        return {"observed_at": "", "payload": {}}
+        return empty
     try:
         data = json.loads(resolved_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return {"observed_at": "", "payload": {}}
-    payload = data.get("payload") if isinstance(data, dict) else None
+        return empty
+    if not isinstance(data, dict):
+        return empty
+    payload = data.get("payload")
     return {
-        "observed_at": str(data.get("observed_at") or "") if isinstance(data, dict) else "",
+        "observed_at": str(data.get("observed_at") or ""),
         "payload": payload if isinstance(payload, dict) else {},
+        "last_error": str(data.get("last_error") or ""),
+        "last_error_at": str(data.get("last_error_at") or ""),
     }
 
 
@@ -311,6 +367,8 @@ def collect_opencode_usage_snapshot(*, now: dt.datetime | None = None) -> dict[s
     if payload.get("available"):
         save_opencode_usage_snapshot(payload, observed_at)
         record_opencode_usage_snapshot(payload, observed_at)
+    else:
+        record_opencode_usage_failure(str(payload.get("error") or ""), observed_at)
     return {"observed_at": observed_at.isoformat(), "payload": payload}
 
 
@@ -327,8 +385,17 @@ def read_opencode_go_usage(*, timeout_seconds: float = _OPENCODE_GO_TIMEOUT_SECO
         )
         response.raise_for_status()
         payload = response.json()
+    except requests.HTTPError as exc:
+        status = exc.response.status_code if exc.response is not None else None
+        if status == 401:
+            message = "opencode-go key 已过期，需在 OpenCode Console 新建 key 后替换"
+        elif status == 403:
+            message = "opencode-go key 无权限或已失效，需在 OpenCode Console 新建 key 后替换"
+        else:
+            message = f"读取 OpenCode Go 用量失败：{exc}"
+        return {"available": False, "windows": [], "error": message.replace(key, "***")}
     except (requests.RequestException, ValueError) as exc:
-        return {"available": False, "windows": [], "error": f"读取 OpenCode Go 用量失败：{exc}"}
+        return {"available": False, "windows": [], "error": f"读取 OpenCode Go 用量失败：{exc}".replace(key, "***")}
 
     try:
         windows = parse_opencode_go_usage(payload)

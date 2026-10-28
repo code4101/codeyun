@@ -142,3 +142,24 @@ test('with a pending host the first edit is immediate and only a failure shows t
   assert.equal(created, 2); assert.doesNotMatch(pane().textContent, /未保存|保存中|创建/)
   app.unmount(); localStorage.clear()
 })
+
+test('the optimistic body stays in edit mode before and after its document id arrives', async () => {
+  globalThis.localStorage = dom.window.localStorage; localStorage.clear(); control.role = 'editor'
+  let release
+  const allocated = new Promise(resolve => { release = resolve })
+  const node = ref({ id: 'n1', title: 'N', value: [] }), tool = ref(), saves = []
+  const host = { graphId: 'g', create: async () => { await allocated; node.value = { id: 'n1', title: 'N', value: reference('42') }; return '42' },
+    save: async (id, value) => { saves.push(id) } }
+  const app = createApp({ setup: () => () => h(Tool, { ref: tool, node: node.value, pendingHost: host }) })
+  app.mount('#app'); await nextTick()
+  await tool.value.toggleMode()
+  assert.equal(tool.value.editing, true, 'editable while the id is being allocated')
+  assert.equal(tool.value.documentId, null)
+  release(); await wait(5); await nextTick()
+  assert.equal(tool.value.editing, true, 'still editing right after the id arrives')
+  assert.equal(tool.value.documentId, '42')
+  await wait(60); await nextTick()
+  assert.equal(tool.value.editing, true, 'still editing once the linked editor has loaded')
+  assert.doesNotMatch(pane().textContent, /未保存/)
+  app.unmount(); localStorage.clear()
+})

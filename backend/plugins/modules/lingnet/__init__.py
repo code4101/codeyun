@@ -48,6 +48,95 @@ class CodeYunHost(Host):
 
         return {"cwd": str(ROOT_DIR), "device_role": "CodeYun 设备节点", **_legacy_device_agent_config()}
 
+    def list_resources(self) -> list[dict[str, Any]] | None:
+        try:
+            return _list_model_resources()
+        except Exception:
+            return []
+
+    def get_resource(self, resource_id: str) -> dict[str, Any] | None:
+        try:
+            return _get_model_resource(resource_id)
+        except Exception:
+            return None
+
+
+def _resource_owner_id(session: Any) -> int | None:
+    """模型资源取自 AI 配置页里最早创建、且保存过 Key 的活跃超级管理员。"""
+    from sqlmodel import select
+
+    from backend.core.ai.chat_user_config import list_user_ai_chat_provider_configs
+    from backend.models import User
+
+    statement = (
+        select(User.id)
+        .where(User.is_superuser == True, User.is_active == True)  # noqa: E712
+        .order_by(User.created_at, User.id)
+    )
+    for user_id in session.exec(statement).all():
+        if any(config["has_api_key"] for config in list_user_ai_chat_provider_configs(session, user_id)):
+            return user_id
+    return None
+
+
+def _model_resource_items(session: Any, user_id: int) -> list[dict[str, Any]]:
+    from backend.core.ai.chat import list_ai_provider_summaries
+    from backend.core.ai.chat_user_config import (
+        list_user_ai_chat_custom_provider_configs,
+        list_user_ai_chat_provider_configs,
+    )
+
+    catalog = {
+        item["id"]: item
+        for item in list_ai_provider_summaries(
+            extra_providers=list_user_ai_chat_custom_provider_configs(session, user_id),
+        )
+    }
+    items: list[dict[str, Any]] = []
+    for config in list_user_ai_chat_provider_configs(session, user_id):
+        if not config["has_api_key"]:
+            continue
+        provider_id = config["provider"]
+        provider = catalog.get(provider_id, {})
+        active_key = next((key for key in config["keys"] if key["is_active"]), config["keys"][0])
+        items.append({
+            "id": provider_id,
+            "label": provider.get("label") or provider_id,
+            "kind": provider.get("kind") or "openai_compatible",
+            "base_url": config["base_url"] or provider.get("base_url") or "",
+            "default_model": config["preferred_model"] or provider.get("default_model") or "",
+            "models": list(config["preferred_models"]) or list(provider.get("models") or []),
+            "key_hint": active_key["masked_value"],
+        })
+    return items
+
+
+def _list_model_resources() -> list[dict[str, Any]]:
+    from sqlmodel import Session
+
+    from backend.db import engine
+
+    with Session(engine) as session:
+        user_id = _resource_owner_id(session)
+        return _model_resource_items(session, user_id) if user_id is not None else []
+
+
+def _get_model_resource(resource_id: str) -> dict[str, Any] | None:
+    from sqlmodel import Session
+
+    from backend.core.ai.chat_user_config import get_user_ai_chat_provider_runtime_config
+    from backend.db import engine
+
+    with Session(engine) as session:
+        user_id = _resource_owner_id(session)
+        if user_id is None:
+            return None
+        item = next((entry for entry in _model_resource_items(session, user_id) if entry["id"] == resource_id), None)
+        if item is None:
+            return None
+        api_key = get_user_ai_chat_provider_runtime_config(session, user_id, resource_id)["api_key"]
+    return {**item, "api_key": api_key} if api_key else None
+
 
 def _legacy_device_agent_config() -> dict[str, Any]:
     from sqlalchemy.exc import OperationalError

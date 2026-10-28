@@ -4,6 +4,7 @@ import mime from 'mime';
 import { differences, objectsToStage, references, type Objects } from './graphObjects';
 import { captureNodes, adoptNodeTimeline } from './nodeTimeline';
 import { galleryObjects, applyGallery } from './galleryArchive';
+import { attachmentCache, isAttachmentRef, type AttachmentRef } from './attachmentRefs';
 
 /** Synchronous content boundary used by commands and native undo. Attachments
  * are document-wide and unchanged by transfers, so history holds no asset copies. */
@@ -20,9 +21,15 @@ function encode(blob: Blob) {
   }));
   return attachments.get(blob)!;
 }
-export async function capture(project: Project): Promise<Objects> {
+/** `upload` (object-stored graphs) stores new attachments first and captures their reference. */
+export async function capture(project: Project, upload?: (blob: Blob, name: string) => Promise<AttachmentRef>): Promise<Objects> {
   const blobs: Objects = {};
-  for (const [id, blob] of project.attachments) blobs[`@attachment:${id}.${mime.getExtension(blob.type)}`] = { value: await encode(blob) };
+  // A blob loaded from an externalized reference is captured as that same reference.
+  for (const [id, blob] of project.attachments) {
+    const name = `${id}.${mime.getExtension(blob.type)}`;
+    const ref = attachmentCache.ref(blob) ?? (upload ? await attachmentCache.upload(blob, name, upload) : undefined);
+    blobs[`@attachment:${name}`] = ref ? { ...ref } : { value: await encode(blob) };
+  }
   const objects = captureStage(project);
   for (const [key, value] of Object.entries({ '@tags': project.tags, '@references': project.references, '@metadata': project.metadata }))
     objects[key] = { value: structuredClone(value) };
@@ -40,7 +47,12 @@ export function applyObjects(project: Project, before: Objects, next: Objects) {
   for (const id of changedIds) if (id.startsWith('@attachment:')) {
     const filename = id.slice(12), uuid = filename.slice(0, filename.lastIndexOf('.'));
     if (!next[id]) project.attachments.delete(uuid);
-    else {
+    else if (isAttachmentRef(next[id])) {
+      // Callers prefetch references (ObjectDocument.prepare) before applying.
+      const blob = attachmentCache.blob(next[id]);
+      if (!blob) throw new Error(`附件尚未加载：${next[id].$attachment}`);
+      project.attachments.set(uuid, blob);
+    } else {
       const data = Uint8Array.from(atob(next[id].value), c => c.charCodeAt(0));
       const blob = new Blob([data], { type: mime.getType(filename) ?? 'application/octet-stream' });
       attachments.set(blob, Promise.resolve(next[id].value)); project.attachments.set(uuid, blob);

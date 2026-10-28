@@ -125,6 +125,9 @@ export interface OpenCodeUsageResponse {
   monthly_window: CodexQuotaWindowHistory | null
   observed_at: string
   error: string
+  last_success_at?: string
+  last_error?: string
+  last_error_at?: string
 }
 
 export interface HahaModelWeekPeriod {

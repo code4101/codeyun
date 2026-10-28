@@ -123,7 +123,7 @@ def set_wechat_agent_execution_owner(hook_key: str, *, supervisor_thread_id: str
     return record
 
 
-def refresh_account_events(store: AgentStore, account: str, source, *, stop_event=None) -> int:
+def refresh_account_events(store: AgentStore, account: str, source, *, stop_event=None, command_matcher=None) -> int:
     """One provider-owned account sweep shared by listener and guarded delivery.
 
     The file lock serializes cursor read/poll/commit across API and worker
@@ -134,7 +134,7 @@ def refresh_account_events(store: AgentStore, account: str, source, *, stop_even
         cursor = store.get_meta('cursor:' + account)
         while True:
             batch = source.poll_updates(cursor)
-            count += store.ingest(account, batch)
+            count += store.ingest(account, batch, command_matcher)
             cursor = batch['cursor']
             if not batch.get('has_more') or (stop_event is not None and stop_event.is_set()):
                 return count
@@ -188,6 +188,9 @@ def save_config(config: dict, *, expected_config: dict | None = None) -> dict:
     reply_limit = config.get('reply_max_chars', DEFAULT_REPLY_LIMIT)
     if type(reply_limit) is not int or not 100 <= reply_limit <= 800:
         raise ValueError('reply_max_chars must be an integer 100..800')
+    if 'commands' in config:
+        from backend.core.messaging.wechat_commands import validate_commands
+        validate_commands(config['commands'])
     accounts = config.get("accounts") or []
     if not accounts or len(accounts) != len(set(accounts)) or any(not re.fullmatch(r"wxid_[A-Za-z0-9]+", x) for x in accounts):
         raise ValueError("Unique explicit account IDs are required")
@@ -210,6 +213,8 @@ def save_config(config: dict, *, expected_config: dict | None = None) -> dict:
             raise ValueError('DS steward requires a plain general group with its own local admission')
         if hook.get('wake_mode', 'default') not in {'default', 'mentions', 'all_members'}:
             raise ValueError('Invalid group wake mode')
+        if type(hook.get('enabled', True)) is not bool:
+            raise ValueError('Hook enabled must be a boolean')
         if hook.get('task_routing') and (hook.get('processor') not in {'device_agent', 'lingnet'}
                 or hook.get('wake_mode') != 'all_members'
                 or type(hook.get('task_concurrency', 3)) is not int
@@ -395,6 +400,21 @@ class WechatAgentService:
             else:
                 self.store.disable_message_routing(hook['key'])
 
+    def current_hook(self, hook: dict) -> dict:
+        """Latest configured hook dict, so switches and wake mode apply without restart."""
+        config = getattr(self, 'config', None) or {}
+        return next((h for h in config.get('hooks', []) if h['key'] == hook['key']), hook)
+
+    def hook_paused(self, hook: dict) -> bool:
+        """Disabled hooks admit no new work; an already running turn is never interrupted."""
+        if hook.get('enabled', True):
+            return False
+        state = self.store.hook(hook['key'])
+        return state['status'] == 'idle' and not state['turn_id']
+
+    def apply_config(self, config: dict):
+        self.config = {**config, 'hooks': [normalize_hook_processor(h) for h in config.get('hooks', [])]}
+
     def new_client(self, hook: dict):
         """Provider boundary: a Claude group never constructs a Codex client."""
         hook = normalize_hook_processor(hook)
@@ -454,7 +474,19 @@ class WechatAgentService:
             started = time.perf_counter()
             counts = {}
             for account in self.config["accounts"]:
-                counts[account] = refresh_account_events(self.store, account, self.source(account), stop_event=self.stop_event)
+                from backend.core.messaging.wechat_commands import command_matcher, process_commands
+                counts[account] = refresh_account_events(self.store, account, self.source(account), stop_event=self.stop_event,
+                                                         command_matcher=command_matcher(account, self.config))
+                try:
+                    process_commands(self, account)
+                    for hook in self.config.get('hooks', []):
+                        if hook['account_id'] == account and not hook.get('enabled', True):
+                            self.store.ignore_disabled_messages(hook['key'])
+                    self.store.set_meta('command_error:' + account, None)
+                except Exception as exc:
+                    # Engineering commands never call a model; a failure must not stop existing robots.
+                    self.store.set_meta('command_error:' + account, {'at': time.time(), 'error': str(exc)})
+                    logger.warning('WeChat engineering command: %s', exc)
                 from backend.core.messaging.wechat_group_registration import process_group_registrations
                 try:
                     process_group_registrations(self, account)
@@ -580,6 +612,10 @@ class WechatAgentService:
         self.clients.append(client)
         while not self.stop_event.is_set():
             try:
+                hook = self.current_hook(hook)
+                if self.hook_paused(hook):
+                    self.stop_event.wait(0.5)
+                    continue
                 self.steer_autonomous_supervision(hook, client)
                 self.process_hook(hook, client)
             except Exception as exc:
@@ -653,7 +689,8 @@ class WechatAgentService:
         self.record_worker_health('message_router_active:' + hook['key'],False)
         while not self.stop_event.is_set():
             try:
-                if self.store.hook(hook['key'])['retry_at'] > time.time():
+                hook = self.current_hook(hook)
+                if not hook.get('enabled', True) or self.store.hook(hook['key'])['retry_at'] > time.time():
                     self.stop_event.wait(0.5)
                     continue
                 self.store.set_meta('message_router_active:' + hook['key'],True)

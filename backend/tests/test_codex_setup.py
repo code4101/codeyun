@@ -1156,6 +1156,33 @@ def test_build_opencode_monthly_window_filters_history():
     assert [item["remaining_percent"] for item in window["points"]] == [70, 50]
 
 
+def test_build_opencode_monthly_window_new_cycle_keeps_previous_cycle():
+    payload = {
+        "available": True,
+        "windows": [{"label": "每月", "remaining_percent": 100, "reset_at": "2026-11-28T11:05:28.000Z"}],
+        "error": "",
+    }
+    old_reset = "2026-10-14T14:57:19.097Z"
+    snapshots = [
+        {"observed_at": "2026-09-15T18:19:53+08:00", "monthly": 96, "monthly_reset_at": old_reset},
+        {"observed_at": "2026-10-14T22:56:10+08:00", "monthly": 43, "monthly_reset_at": "2026-10-14T14:57:15.000Z"},
+        {"observed_at": "2026-10-28T20:39:20+08:00", "monthly": 100, "monthly_reset_at": "2026-11-28T11:05:28.000Z"},
+    ]
+    now = dt.datetime(2026, 10, 28, 12, 40, tzinfo=dt.timezone.utc)
+
+    window = opencode_usage.build_opencode_monthly_window(payload, snapshots, now=now)
+
+    # A calendar month back from 11-28 11:05 UTC, not 30 days (which is 10-29).
+    assert window["periods"][-1] == {
+        "start_at": "2026-10-28T11:05:28+00:00",
+        "reset_at": "2026-11-28T11:05:28+00:00",
+    }
+    assert len(window["periods"]) == 2
+    assert dt.datetime.fromisoformat(window["window_start"]) <= dt.datetime(2026, 9, 15, tzinfo=dt.timezone.utc)
+    assert dt.datetime.fromisoformat(window["window_start"]) <= now <= dt.datetime.fromisoformat(window["window_end"])
+    assert [item["remaining_percent"] for item in window["points"]] == [96, 43, None, 100]
+
+
 def test_opencode_usage_snapshot_roundtrip(tmp_path):
     from backend.core import opencode_usage
 
@@ -1211,7 +1238,40 @@ def test_api_opencode_usage_refresh_collects(monkeypatch):
 
     assert response.available is True
     assert response.observed_at == "2026-09-15T12:00:00"
+    assert response.last_success_at == "2026-09-15T12:00:00"
     assert response.windows[0].remaining_percent == 83
+
+
+def test_opencode_usage_failure_is_served_with_last_success(tmp_path, monkeypatch):
+    path = tmp_path / "opencode_usage.json"
+    windows = [{"label": "5 小时", "remaining_percent": 80, "reset_at": "", "status": "ok"}]
+    opencode_usage.save_opencode_usage_snapshot(
+        {"available": True, "windows": windows, "error": ""},
+        dt.datetime(2026, 10, 14, 22, 56),
+        path=path,
+    )
+    monkeypatch.setattr(opencode_usage, "get_opencode_usage_snapshot_path", lambda: path)
+    monkeypatch.setattr(opencode_usage, "read_opencode_go_key", lambda: "sk-secret")
+
+    class Expired:
+        status_code = 401
+
+        def raise_for_status(self):
+            raise opencode_usage.requests.HTTPError("401 Unauthorized sk-secret", response=self)
+
+    monkeypatch.setattr(opencode_usage.requests, "get", lambda *args, **kwargs: Expired())
+    opencode_usage.collect_opencode_usage_snapshot(now=dt.datetime(2026, 10, 28, 20, 0))
+
+    monkeypatch.setattr(codex_setup_api, "load_opencode_usage_snapshot", lambda: opencode_usage.load_opencode_usage_snapshot(path=path))
+    monkeypatch.setattr(codex_setup_api, "read_opencode_usage_history", lambda: [])
+    response = codex_setup_api.get_opencode_usage(current_user=None)
+
+    assert response.last_success_at == "2026-10-14T22:56:00"
+    assert response.last_error_at == "2026-10-28T20:00:00"
+    assert response.last_error == "opencode-go key 已过期，需在 OpenCode Console 新建 key 后替换"
+    assert response.error == response.last_error
+    assert response.windows[0].remaining_percent == 80
+    assert "sk-secret" not in path.read_text(encoding="utf-8")
 
 
 def test_api_quota_refresh_reports_error_without_failing(monkeypatch):

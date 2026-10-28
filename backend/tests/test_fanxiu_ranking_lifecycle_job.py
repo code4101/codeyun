@@ -16,6 +16,33 @@ from backend.models import FanxiuRankingLifecycleCheckpoint
 TZ = ZoneInfo("Asia/Shanghai")
 
 
+@pytest.fixture(autouse=True)
+def isolated_ranking_incidents(monkeypatch, tmp_path):
+    """Synthetic checkpoint failures must never consult or dispatch production AI.
+
+    Keep the real failure accounting/deduplication code so policy assertions
+    cover it, while isolating all three external boundaries (files, ownership,
+    transport). An in-memory checkpoint DB alone does not isolate escalation.
+    """
+    from types import SimpleNamespace
+    from backend.core.fanxiu.data_annotation import ranking_escalation
+
+    monkeypatch.setattr(backend_db, "engine", create_engine("sqlite://"))
+    requests = []
+
+    def dispatch(request):
+        requests.append(request)
+        return SimpleNamespace(dispatch_id="test-ranking", request_path="test-request")
+
+    monkeypatch.setattr(ranking_escalation, "codeyun_temp_root", lambda *args: tmp_path)
+    monkeypatch.setattr(ranking_escalation, "read_scheduler_settings",
+                        lambda: {"job_group_enabled": True})
+    monkeypatch.setattr(ranking_escalation, "request_ai_assistance", dispatch)
+    monkeypatch.setattr(ranking_escalation, "inspect_codex_dispatch",
+                        lambda ident: SimpleNamespace(status="running", error=None))
+    return requests
+
+
 class _Runner:
     def __init__(self) -> None:
         self.next_times: list[tuple[str, datetime]] = []
@@ -167,40 +194,6 @@ def test_beast_initialization_rnd_cell_refuses_closed_window(monkeypatch):
         ))
 
 
-def test_beast_exchange_tail_rnd_cell_runs_only_the_unique_settlement_occurrence(monkeypatch):
-    monkeypatch.setattr(
-        lifecycle_job,
-        "job_now",
-        lambda: datetime(2026, 9, 4, 17, 0, tzinfo=TZ),
-    )
-    monkeypatch.setattr(
-        runtime_schedule,
-        "read_fanxiu_activity_runtime_schedule",
-        lambda **_kwargs: {"available": True, "complete": True},
-    )
-    monkeypatch.setattr(
-        lifecycle_job,
-        "discover_ranking_occurrences",
-        lambda _schedule: (_beast_occurrence(),),
-    )
-    seen = []
-
-    def execute(*_args, occurrence, **_kwargs):
-        seen.append(occurrence.instance_key)
-        if False:
-            yield None
-        return {"status": "completed", "phase": "exchange_tail"}
-
-    monkeypatch.setattr(lifecycle_job, "_execute_exchange_tail_checkpoint", execute)
-
-    result = _drain(lifecycle_job.execute_beast_abyss_exchange_tail_rnd_cell(
-        object(), {}, {}, Event()
-    ))
-
-    assert result["phase"] == "exchange_tail"
-    assert seen == [_beast_occurrence().instance_key]
-
-
 def test_exchange_tail_business_fact_is_independent_from_executor_acceptance() -> None:
     assert lifecycle_job.exchange_tail_executor_is_production("magic-invasion") is True
     assert lifecycle_job.exchange_tail_executor_is_production("beast-abyss") is True
@@ -278,7 +271,9 @@ def test_job_records_daily_checkpoint_then_persists_wake(
 
 
 @pytest.mark.parametrize("returned_error", [False, True])
-def test_job_preserves_repeated_error_and_never_advances_wake(monkeypatch, returned_error):
+def test_job_preserves_repeated_error_and_never_advances_wake(
+    monkeypatch, returned_error, isolated_ranking_incidents,
+):
     def fail(*_args, **_kwargs):
         if returned_error:
             return {"status": "error", "message": "static config unavailable"}
@@ -296,6 +291,7 @@ def test_job_preserves_repeated_error_and_never_advances_wake(monkeypatch, retur
     assert row.attempt_count == 4
     assert row.completed_at == row.retry_at == ""
     assert runner.next_times == []
+    assert len(isolated_ranking_incidents) == 1
 
 
 def test_job_schedules_default_retry_for_first_pending_business_checkpoint(

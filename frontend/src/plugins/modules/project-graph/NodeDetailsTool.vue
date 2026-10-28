@@ -22,6 +22,10 @@ const emit = defineEmits<{ change: [id: string, value: unknown[]]; document: [id
 type Pending = ReturnType<typeof createPendingDocument> & { nodeId: string }
 const pending = shallowRef<Pending | null>(null), pendingStatus = ref(''), pendingSeed = ref<unknown[]>([])
 const pendingActive = computed(() => !!pending.value && pending.value.nodeId === props.node?.id)
+// After the last save the typed editor stays on screen (read-only) until the
+// linked editor has loaded that document: no blank flash, edit mode carries over.
+const handoff = ref<string | null>(null)
+const pendingShown = computed(() => pendingActive.value || (!!handoff.value && handoff.value === props.node?.id))
 const pendingFailed = computed(() => pendingActive.value && pendingStatus.value === 'failed')
 function startPending(nodeId: string, clientKey?: string, seed: unknown[] = []) {
   const host = props.pendingHost!
@@ -31,7 +35,7 @@ function startPending(nodeId: string, clientKey?: string, seed: unknown[] = []) 
       if (pending.value !== item) return
       pendingStatus.value = state.status
       // Hand over only once every keystroke is in the document.
-      if (state.status === 'saved') { pending.value = null; if (props.node?.id === nodeId) editing.value = true }
+      if (state.status === 'saved') { editAfterCreate = nodeId; handoff.value = nodeId; pending.value = null; if (props.node?.id === nodeId) editing.value = true }
     } }), { nodeId })
   pending.value = item; pendingSeed.value = seed; pendingStatus.value = 'creating'
   if (seed.length) item.input(seed)
@@ -58,10 +62,10 @@ const linked = ref<InstanceType<typeof LinkedDocumentPanelType>>()
 const linkedNote = ref<NoteNode | null>(null)
 // Document ID whose load finished (note or null); capabilities are unknown before.
 const loadedDocumentId = ref<string | null>(null)
-function documentLoaded(note: NoteNode | null) { linkedNote.value = note; loadedDocumentId.value = documentId.value }
+function documentLoaded(note: NoteNode | null) { linkedNote.value = note; loadedDocumentId.value = documentId.value; handoff.value = null }
 // Keep the inline editor runtime warm across selections. The bridge carries the
 // source node ID on each edit, including messages queued before a selection change.
-const content = computed(() => writePlateContent(pendingActive.value ? (pendingSeed.value.length ? pendingSeed.value : emptyPlateValue()) : body.value.kind === 'inline' ? props.node!.value : emptyPlateValue()))
+const content = computed(() => writePlateContent(pendingShown.value ? (pendingSeed.value.length ? pendingSeed.value : emptyPlateValue()) : body.value.kind === 'inline' ? props.node!.value : emptyPlateValue()))
 const editor = ref<InstanceType<typeof PlateEditor>>()
 // Reading is a presentation choice, separate from permission to edit.
 // Each newly selected object starts in reading mode; queued edits retain their ID.
@@ -123,7 +127,7 @@ const canPromote = computed(() => !!props.node && body.value.kind === 'inline' &
 function promote() { if (canPromote.value) request('promote') }
 // A late queued inline edit must never overwrite a node that is no longer inline.
 function inlineChange(id: string, value: string) {
-  if (pending.value && id === pending.value.nodeId + ':pending') { pending.value.input(readPlateContent(value)); return }
+  if (id.endsWith(':pending')) { if (pending.value && id === pending.value.nodeId + ':pending') pending.value.input(readPlateContent(value)); return }
   if (!id || props.readOnly || props.node?.readOnly || (id === props.node?.id && body.value.kind !== 'inline')) return
   emit('change', id, readPlateContent(value))
 }
@@ -153,17 +157,18 @@ defineExpose({ pendingStatus, flush, organize, canOrganize, organizing, toggleMo
   <div class="node-details">
     <p v-if="switchError" role="alert">{{ switchError }}</p>
     <p v-if="node?.lockedBy && body.kind !== 'linked'">{{ node.lockedBy }} 正在编辑此对象</p>
-    <LinkedDocumentPanel ref="linked" :document-id="node ? documentId : null" :reading="!editing" @loaded="documentLoaded" />
+    <div v-show="!pendingShown" class="linked-slot"><LinkedDocumentPanel ref="linked" :document-id="node ? documentId : null" :reading="!editing" @loaded="documentLoaded" /></div>
     <!-- The original reference is kept so a missing import is never silently dropped. -->
     <div v-if="node && body.kind === 'unresolved'" class="document-start" role="status">
       <p>导入的正文文档未能恢复{{ body.originId ? `（原文档 #${body.originId}）` : '' }}，未与本地任何文档绑定。</p>
     </div>
     <p v-if="pendingFailed" class="pending-failed" role="alert">未保存 · <button type="button" @click="retryPending">重试</button></p>
-    <PlateEditor v-show="node && (pendingActive || body.kind === 'inline')" ref="editor" :model-value="content" :content-key="pendingActive ? `${node?.id}:pending` : body.kind === 'inline' ? node?.id ?? '' : ''" :read-only="pendingActive ? !editing : !editing || !canEditGraph || body.kind !== 'inline'" @scoped-change="inlineChange" />
+    <PlateEditor v-show="node && (pendingShown || body.kind === 'inline')" ref="editor" :model-value="content" :content-key="pendingShown ? `${node?.id}:pending` : body.kind === 'inline' ? node?.id ?? '' : ''" :read-only="pendingShown ? !editing || !pendingActive : !editing || !canEditGraph || body.kind !== 'inline'" @scoped-change="inlineChange" />
   </div>
 </template>
 <style scoped>
 .node-details { display:flex;flex:1;flex-direction:column;min-height:0;font-size:12px; }
+.linked-slot { display:contents; }
 .node-details :deep(.plate-body-editor),.node-details :deep(iframe) { min-height:0; }
 .document-start{padding:8px 10px;color:var(--reader-muted)}
 .document-start p{margin:0 0 6px}

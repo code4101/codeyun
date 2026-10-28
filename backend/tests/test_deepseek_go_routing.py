@@ -174,3 +174,15 @@ def test_ds_uses_only_official_key_and_flash(monkeypatch, stream):
         result = chat.chat_with_provider(provider_id="ds", messages=[])
         assert result["provider"] == "deepseek-official"
         assert result["resource"] == "ds"
+
+
+@pytest.mark.parametrize("session_id, expected", [("", chat.OPENCODE_GO_SESSION_VALUE), ("sess-1", "sess-1")])
+def test_custom_provider_on_opencode_host_sends_go_headers(session_id, expected):
+    base = chat.get_ai_provider("302ai", api_key="custom-test-key")
+    custom = replace(base, id="custom-opencode-go", provider="", session_id=session_id,
+        base_url="https://opencode.ai/zen/go/v1")
+    headers = chat._build_openai_headers(custom)
+    assert headers["x-opencode-session"] == expected
+    assert headers["User-Agent"] == chat.OPENCODE_GO_USER_AGENT
+    other = chat._build_openai_headers(replace(custom, base_url="https://other.example/v1"))
+    assert "x-opencode-session" not in other and "User-Agent" not in other

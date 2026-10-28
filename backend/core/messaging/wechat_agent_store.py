@@ -12,7 +12,7 @@ from pathlib import Path
 import sqlite3
 import time
 from backend.core.messaging.wechat_sessions import SHANGHAI, should_roll_session  # Public compatibility exports.
-from backend.core.messaging.wechat_task_store import WechatTaskStore
+from backend.core.messaging.wechat_task_store import NOT_COMMAND, WechatTaskStore
 
 
 def is_sqlite_busy(exc: BaseException) -> bool:
@@ -79,6 +79,12 @@ class AgentStore(WechatTaskStore):
                     PRIMARY KEY(hook_key,request_id));
                 CREATE INDEX IF NOT EXISTS codex_notifications_archive_scan
                     ON codex_notifications(status,id);
+                CREATE TABLE IF NOT EXISTS command_inbox(
+                    seq INTEGER PRIMARY KEY, account_id TEXT NOT NULL, chat_id TEXT NOT NULL,
+                    sender_id TEXT NOT NULL, name TEXT NOT NULL, args TEXT NOT NULL DEFAULT '[]',
+                    status TEXT NOT NULL DEFAULT 'pending', reply TEXT, receipt TEXT,
+                    created REAL NOT NULL, updated REAL NOT NULL);
+                CREATE INDEX IF NOT EXISTS command_inbox_pending ON command_inbox(account_id,status,seq);
             """)
         self.initialize_task_store()
 
@@ -342,8 +348,13 @@ class AgentStore(WechatTaskStore):
         with self.transaction() as conn:
             conn.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (key, json.dumps(value, ensure_ascii=False)))
 
-    def ingest(self, account_id: str, batch: dict) -> int:
-        """Exactly one durable event per stable provider identity, even on replay."""
+    def ingest(self, account_id: str, batch: dict, command_matcher=None) -> int:
+        """Exactly one durable event per stable provider identity, even on replay.
+
+        command_matcher(event) -> {'name','args'} | None classifies a newly
+        inserted event in the same transaction, so no hook reader can observe
+        an engineering command before the command layer owns it.
+        """
         with self.transaction() as conn:
             inserted = 0
             for event in batch["events"]:
@@ -351,9 +362,54 @@ class AgentStore(WechatTaskStore):
                                       "VALUES(?,?,?,?,?,?)", (account_id, event["message_id"], event["chat_id"],
                                        event["sender_id"], event["timestamp"], json.dumps(event, ensure_ascii=False)))
                 inserted += result.rowcount
+                command = command_matcher(event) if result.rowcount and command_matcher is not None else None
+                if command:
+                    now = time.time()
+                    conn.execute("INSERT INTO command_inbox(seq,account_id,chat_id,sender_id,name,args,status,created,updated) "
+                                 "VALUES(?,?,?,?,?,?,'pending',?,?)",
+                                 (result.lastrowid, account_id, event["chat_id"], event["sender_id"], command["name"],
+                                  json.dumps(command.get("args", []), ensure_ascii=False), now, now))
             conn.execute("INSERT OR REPLACE INTO meta VALUES(?,?)",
                          ("cursor:" + account_id, json.dumps(batch["cursor"], ensure_ascii=False)))
             return inserted
+
+    def pending_commands(self, account_id: str, *, limit: int = 20) -> list[dict]:
+        """Engineering commands awaiting execution; sending/uncertain rows are never returned."""
+        with self.transaction(write=False) as conn:
+            rows = conn.execute("SELECT c.*,i.timestamp,i.data FROM command_inbox c JOIN inbox i ON i.seq=c.seq "
+                                "WHERE c.account_id=? AND c.status='pending' ORDER BY c.seq LIMIT ?",
+                                (account_id, limit)).fetchall()
+            return [{**{k: r[k] for k in r.keys() if k != 'data'}, 'args': json.loads(r['args']),
+                     'event': json.loads(r['data'])} for r in rows]
+
+    def command(self, seq: int) -> dict | None:
+        with self.transaction(write=False) as conn:
+            row = conn.execute("SELECT * FROM command_inbox WHERE seq=?", (seq,)).fetchone()
+            return {**dict(row), 'args': json.loads(row['args'])} if row else None
+
+    def transition_command(self, seq: int, expected: str, status: str, *, reply: str | None = None,
+                           receipt=None) -> bool:
+        """Compare-and-set command state; the send API is not idempotent."""
+        if (expected, status) not in {('pending', 'denied'), ('pending', 'sending'),
+                                      ('sending', 'done'), ('sending', 'uncertain')}:
+            raise ValueError('Invalid command transition')
+        with self.transaction() as conn:
+            return bool(conn.execute(
+                "UPDATE command_inbox SET status=?,reply=COALESCE(?,reply),receipt=COALESCE(?,receipt),updated=? "
+                "WHERE seq=? AND status=?",
+                (status, reply, None if receipt is None else json.dumps(receipt, ensure_ascii=False, default=str),
+                 time.time(), seq, expected)).rowcount)
+
+    def chat_last_message_at(self, account_id: str, chat_id: str) -> float | None:
+        """Latest non-self message time in one chat, commands included."""
+        with self.transaction(write=False) as conn:
+            return conn.execute("SELECT MAX(timestamp) FROM inbox WHERE account_id=? AND chat_id=? AND sender_id<>?",
+                                (account_id, chat_id, account_id)).fetchone()[0]
+
+    def last_sent_reply_at(self, key: str) -> float | None:
+        with self.transaction(write=False) as conn:
+            return conn.execute("SELECT MAX(created_at) FROM outbox WHERE hook_key=? AND status='sent'",
+                                (key,)).fetchone()[0]
 
     def latest_sequence(self, account_id: str) -> int:
         with self.transaction(write=False) as conn:
@@ -362,7 +418,8 @@ class AgentStore(WechatTaskStore):
     def owner_messages(self, account_id: str, sender_id: str, after: int, *, limit: int = 100) -> list[dict]:
         """Durable admission input; a separate cursor survives listener restarts."""
         with self.transaction(write=False) as conn:
-            rows = conn.execute('SELECT seq,data FROM inbox WHERE account_id=? AND sender_id=? AND seq>? ORDER BY seq LIMIT ?',
+            rows = conn.execute('SELECT i.seq,i.data FROM inbox i WHERE i.account_id=? AND i.sender_id=? AND i.seq>?'
+                                + NOT_COMMAND + ' ORDER BY i.seq LIMIT ?',
                                 (account_id, sender_id, after, limit)).fetchall()
             return [{**json.loads(row['data']), 'seq':row['seq']} for row in rows]
 
@@ -417,6 +474,46 @@ class AgentStore(WechatTaskStore):
                 (key, time.time()),
             )
             return bool(result.rowcount)
+
+    def reset_failed_hook(self, key: str) -> str | None:
+        """Owner retry of a failed hook; returns the refusal reason, or None when reset.
+
+        Only failed state is cleared. No inbox, cursor, turn or delivery changes;
+        an active turn or an ambiguous/in-flight send must be reconciled first.
+        """
+        with self.transaction() as conn:
+            hook = conn.execute('SELECT * FROM hooks WHERE key=?', (key,)).fetchone()
+            if hook is None:
+                return '未找到机器人状态'
+            if hook['status'] != 'failed':
+                return f"当前状态为 {hook['status']}，只有 failed 可以重置"
+            if hook['turn_id']:
+                return '仍有进行中的回合'
+            if conn.execute("SELECT 1 FROM outbox WHERE hook_key=? AND status IN ('sending','uncertain')", (key,)).fetchone():
+                return '存在发送结果不明的回复，须先核验'
+            conn.execute("UPDATE hooks SET status='idle',last_error=NULL,retry_at=0 WHERE key=?", (key,))
+            return None
+
+    def ignore_disabled_messages(self, key: str) -> int:
+        """While a hook is switched off, retire its new inputs so re-enabling never replays them.
+
+        Inputs already submitted to a running turn and reply-lane work are kept.
+        """
+        hook = self.hook(key)
+        if hook['status'] != 'idle' or hook['turn_id']:
+            return 0
+        routes = {r['seq']: r['lane'] for r in self.message_routes(key)}
+        ignored = 0
+        for message in self.pending_messages(key, hook['consumed_seq'], all_lanes=True, limit=200):
+            lane = routes.get(message['seq'])
+            if lane is None:
+                self.ignore_unaddressed_message(key, message['seq'])
+            elif lane == 'main':
+                self.resolve_routed_messages(key, [message['seq']])
+            else:
+                continue
+            ignored += 1
+        return ignored
 
     def messages(self, key: str, after: int = 0, *, limit: int = 1000) -> list[dict]:
         hook = self.hook(key)
@@ -476,7 +573,7 @@ class AgentStore(WechatTaskStore):
         with self.transaction(write=False) as conn:
             rows = conn.execute('SELECT i.seq,i.data FROM inbox i WHERE i.account_id=? AND i.chat_id=? '
                 'AND i.seq>? AND i.sender_id<>? AND NOT EXISTS '
-                '(SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq) '
+                '(SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq)' + NOT_COMMAND
                 + route_filter + age_filter + ' ORDER BY i.seq LIMIT ?',
                 (hook['account_id'],hook['chat_id'],after,hook['account_id'],key,
                  *((key,) if route_filter else ()),*age_args,limit)).fetchall()
@@ -500,7 +597,7 @@ class AgentStore(WechatTaskStore):
                 'SELECT i.seq,i.data FROM inbox i WHERE i.account_id=? AND i.chat_id=? '
                 'AND i.sender_id<>? AND NOT EXISTS '
                 '(SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq) '
-                'AND NOT EXISTS (SELECT 1 FROM message_routes m WHERE m.hook_key=? AND m.seq=i.seq) '
+                'AND NOT EXISTS (SELECT 1 FROM message_routes m WHERE m.hook_key=? AND m.seq=i.seq)' + NOT_COMMAND + ' '
                 + mention_filter + age_filter + 'ORDER BY i.seq LIMIT ?',
                 (hook['account_id'], hook['chat_id'], hook['account_id'], key, key,
                  *((json.dumps(mention_ids),) if mention_ids is not None else ()), *age_args, limit),
@@ -523,7 +620,7 @@ class AgentStore(WechatTaskStore):
                 "SELECT ?,i.seq,'main',NULL,? FROM inbox i WHERE i.account_id=? AND i.chat_id=? "
                 'AND i.sender_id<>? AND NOT EXISTS '
                 '(SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq) '
-                'AND NOT EXISTS (SELECT 1 FROM message_routes m WHERE m.hook_key=? AND m.seq=i.seq) '
+                'AND NOT EXISTS (SELECT 1 FROM message_routes m WHERE m.hook_key=? AND m.seq=i.seq)' + NOT_COMMAND + ' '
                 + age_filter + 'ORDER BY i.seq LIMIT ?',
                 (key, time.time(), hook['account_id'], hook['chat_id'], hook['account_id'], key, key, *age_args, limit),
             ).rowcount
@@ -638,7 +735,7 @@ class AgentStore(WechatTaskStore):
         """Reserve only this question, even while unrelated main work is running."""
         with self.transaction() as conn:
             hook = conn.execute('SELECT * FROM hooks WHERE key=?',(key,)).fetchone()
-            if conn.execute('SELECT 1 FROM inbox WHERE account_id=? AND chat_id=? AND sender_id<>? AND seq>?',
+            if conn.execute('SELECT 1 FROM inbox i WHERE i.account_id=? AND i.chat_id=? AND i.sender_id<>? AND i.seq>?' + NOT_COMMAND,
                             (hook['account_id'],hook['chat_id'],hook['account_id'],reviewed_through)).fetchone():
                 return None
             route = conn.execute("SELECT * FROM message_routes WHERE hook_key=? AND seq=? AND lane='reply'",(key,seq)).fetchone()
@@ -666,7 +763,7 @@ class AgentStore(WechatTaskStore):
     def _advance_resolved_cursor(self, conn, key):
         hook = conn.execute('SELECT * FROM hooks WHERE key=?',(key,)).fetchone()
         pending = conn.execute('SELECT MIN(i.seq) FROM inbox i WHERE account_id=? AND chat_id=? AND sender_id<>? AND seq>? '
-            'AND NOT EXISTS (SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq)',
+            'AND NOT EXISTS (SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq)' + NOT_COMMAND,
             (hook['account_id'],hook['chat_id'],hook['account_id'],hook['consumed_seq'],key)).fetchone()[0]
         ceiling = conn.execute('SELECT MAX(seq) FROM resolved_questions WHERE hook_key=?',(key,)).fetchone()[0] or hook['consumed_seq']
         if pending is not None:
@@ -699,7 +796,7 @@ class AgentStore(WechatTaskStore):
         hook = conn.execute('SELECT * FROM hooks WHERE key=?', (row['hook_key'],)).fetchone()
         pending = conn.execute('SELECT MIN(i.seq) FROM inbox i WHERE i.account_id=? AND i.chat_id=? '
             'AND i.sender_id<>? AND i.seq>? AND NOT EXISTS '
-            '(SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq)',
+            '(SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq)' + NOT_COMMAND,
             (hook['account_id'],hook['chat_id'],hook['account_id'],hook['consumed_seq'],row['hook_key'])).fetchone()[0]
         resolved_max = conn.execute('SELECT MAX(seq) FROM resolved_questions WHERE hook_key=?', (row['hook_key'],)).fetchone()[0] or 0
         ceiling = max(row['through_seq'], resolved_max)
@@ -770,7 +867,7 @@ class AgentStore(WechatTaskStore):
             hook = conn.execute('SELECT * FROM hooks WHERE key=?', (key,)).fetchone()
             rows = conn.execute('SELECT i.seq,i.data,r.reply_id,r.seq AS resolved FROM inbox i '
                 'LEFT JOIN resolved_questions r ON r.hook_key=? AND r.seq=i.seq '
-                'WHERE i.account_id=? AND i.chat_id=? AND i.sender_id<>? AND i.seq>? ORDER BY i.seq LIMIT ?',
+                'WHERE i.account_id=? AND i.chat_id=? AND i.sender_id<>? AND i.seq>?' + NOT_COMMAND + ' ORDER BY i.seq LIMIT ?',
                 (key, hook['account_id'], hook['chat_id'], hook['account_id'], after, limit + 1)).fetchall()
             receipts = [dict(r) for r in conn.execute('SELECT * FROM outbox WHERE hook_key=? AND through_seq>0 ORDER BY id', (key,))]
             metadata = {r['key']: json.loads(r['value']) for r in conn.execute('SELECT key,value FROM meta WHERE key LIKE ?', ('reply_groups:%',))}
@@ -828,7 +925,7 @@ class AgentStore(WechatTaskStore):
             slots = ','.join('?' for _ in seqs)
             rows = conn.execute('SELECT i.seq,i.data FROM inbox i WHERE i.account_id=? AND i.chat_id=? '
                 'AND i.sender_id<>? AND i.seq IN (' + slots + ') AND NOT EXISTS '
-                '(SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq) '
+                '(SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq)' + NOT_COMMAND + ' '
                 'AND i.seq>? ORDER BY i.seq',
                 (hook['account_id'],hook['chat_id'],hook['account_id'],*seqs,key,hook['consumed_seq'])).fetchall()
             return [{**json.loads(row['data']), 'seq':row['seq']} for row in rows]
@@ -885,7 +982,7 @@ class AgentStore(WechatTaskStore):
             return
         if not allow_resolved and any(resolved):
             raise ValueError('already_resolved')
-        if conn.execute('SELECT 1 FROM inbox WHERE account_id=? AND chat_id=? AND seq>? AND sender_id<>?',
+        if conn.execute('SELECT 1 FROM inbox i WHERE i.account_id=? AND i.chat_id=? AND i.seq>? AND i.sender_id<>?' + NOT_COMMAND,
             (hook['account_id'], hook['chat_id'], reviewed_through, hook['account_id'])).fetchone():
             raise ValueError('stale_context')
 
@@ -926,7 +1023,8 @@ class AgentStore(WechatTaskStore):
             hook = conn.execute("SELECT * FROM hooks WHERE key=?", (key,)).fetchone()
             newer = conn.execute("SELECT 1 FROM inbox i WHERE account_id=? AND chat_id=? AND seq>? AND sender_id<>? "
                                  "AND NOT EXISTS (SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq) "
-                                 "AND NOT EXISTS (SELECT 1 FROM message_routes m WHERE m.hook_key=? AND m.seq=i.seq AND m.lane='reply') LIMIT 1",
+                                 "AND NOT EXISTS (SELECT 1 FROM message_routes m WHERE m.hook_key=? AND m.seq=i.seq AND m.lane='reply')"
+                                 + NOT_COMMAND + " LIMIT 1",
                                  (hook["account_id"], hook["chat_id"], reviewed_through if reviewed_through is not None else through, hook["account_id"],key,key)).fetchone()
             if newer:
                 return None
@@ -999,7 +1097,8 @@ class AgentStore(WechatTaskStore):
             if row is None or row['status'] != 'uncertain':
                 raise ValueError('Reply is not uncertain')
             hook = conn.execute('SELECT * FROM hooks WHERE key=?', (row['hook_key'],)).fetchone()
-            events = conn.execute('SELECT seq FROM inbox WHERE account_id=? AND chat_id=? AND sender_id<>? AND seq>? ORDER BY seq',
+            events = conn.execute('SELECT i.seq FROM inbox i WHERE i.account_id=? AND i.chat_id=? AND i.sender_id<>? AND i.seq>?'
+                                  + NOT_COMMAND + ' ORDER BY i.seq',
                                   (hook['account_id'], hook['chat_id'], hook['account_id'], hook['consumed_seq'])).fetchall()
             if not any(e['seq'] > row['through_seq'] for e in events):
                 raise ValueError('A later question is required')
@@ -1054,7 +1153,7 @@ class AgentStore(WechatTaskStore):
                         'SELECT data FROM wechat_tasks WHERE hook_key=? ORDER BY rowid', (hook['key'],)))]
                 pending = conn.execute('SELECT i.seq FROM inbox i WHERE i.account_id=? AND i.chat_id=? '
                     'AND i.sender_id<>? AND i.seq>? AND NOT EXISTS '
-                    '(SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq) ORDER BY i.seq',
+                    '(SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq)' + NOT_COMMAND + ' ORDER BY i.seq',
                     (hook['account_id'],hook['chat_id'],hook['account_id'],hook['consumed_seq'],hook['key'])).fetchall()
                 hook['pending_question_seqs'] = [row['seq'] for row in pending]
                 activity = conn.execute('SELECT value FROM meta WHERE key=?',

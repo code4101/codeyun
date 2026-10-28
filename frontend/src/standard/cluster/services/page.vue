@@ -88,6 +88,14 @@
             />
             <el-button
               text
+              :icon="Lock"
+              :loading="creatingSealedDocsToken"
+              title="新增密件写入 Token"
+              aria-label="新增密件写入 Token"
+              @click="createSealedDocsToken"
+            />
+            <el-button
+              text
               :icon="Plus"
               :loading="creatingToken"
               title="新增 Token"
@@ -105,7 +113,7 @@
               :loading="updatingTokenId === token.id"
               @change="(value: boolean | string | number) => toggleToken(token, Boolean(value))"
             />
-            <code class="token-value" :class="{ disabled: !token.enabled }">{{ getTokenDisplayValue(token) }}</code>
+            <code class="token-value" :class="{ disabled: !token.enabled }" :title="token.label">{{ getTokenDisplayValue(token) }}</code>
             <el-button
               class="token-icon-button"
               text
@@ -175,7 +183,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Document, Hide, Message, Minus, Plus, Refresh, View } from '@element-plus/icons-vue'
+import { Document, Hide, Lock, Message, Minus, Plus, Refresh, View } from '@element-plus/icons-vue'
 import {
   createClusterServiceToken,
   deleteClusterServiceToken,
@@ -211,6 +219,7 @@ const docsLoading = ref(false)
 const resetLoading = ref(false)
 const creatingToken = ref(false)
 const creatingSmsToken = ref(false)
+const creatingSealedDocsToken = ref(false)
 const updatingTokenId = ref('')
 const deletingTokenId = ref('')
 const revealingTokenId = ref('')
@@ -408,6 +417,27 @@ async function createSmsToken() {
     }
   } finally {
     creatingSmsToken.value = false
+  }
+}
+
+async function createSealedDocsToken() {
+  if (!currentEntryId.value) return
+  creatingSealedDocsToken.value = true
+  try {
+    const token = await createClusterServiceToken(currentEntryId.value, {
+      label: '密件写入',
+      scopes: ['sealed-docs:write'],
+      notes: '写入密件、生成取件码；不能读取正文',
+    })
+    tokens.value = [...tokens.value, token]
+    tokenPlaintexts.value = { ...tokenPlaintexts.value, [token.id]: token.plaintext_value || '' }
+    ElMessage.success('已新增密件写入 Token')
+  } catch (error) {
+    if (error instanceof Error || (typeof error === 'object' && error && 'response' in error)) {
+      ElMessage.error(getErrorMessage(error))
+    }
+  } finally {
+    creatingSealedDocsToken.value = false
   }
 }
 

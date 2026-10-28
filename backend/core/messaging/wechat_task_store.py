@@ -10,6 +10,10 @@ import re
 import time
 import uuid
 
+# Engineering commands (command_inbox) are owned by the command layer and must
+# never reach any hook's model input or block its cursor. Requires alias i.
+NOT_COMMAND = ' AND NOT EXISTS (SELECT 1 FROM command_inbox c WHERE c.seq=i.seq)'
+
 
 class WechatTaskStore:
     def initialize_task_store(self):
@@ -159,7 +163,7 @@ class WechatTaskStore:
             rows = conn.execute('SELECT i.seq,i.data FROM inbox i WHERE i.account_id=? AND i.chat_id=? '
                 'AND i.sender_id<>? AND i.seq>? AND NOT EXISTS('
                 'SELECT 1 FROM wechat_task_inputs t WHERE t.hook_key=? AND t.seq=i.seq) AND NOT EXISTS('
-                'SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq)' + age_filter +
+                'SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq)' + NOT_COMMAND + age_filter +
                 ' ORDER BY i.seq LIMIT ?',
                 (hook['account_id'], hook['chat_id'], hook['account_id'], hook['consumed_seq'], key, key, *age_args, limit)).fetchall()
             return [{**json.loads(r['data']), 'seq':r['seq']} for r in rows]
@@ -256,7 +260,7 @@ class WechatTaskStore:
             hook = conn.execute('SELECT * FROM hooks WHERE key=?', (key,)).fetchone()
             if conn.execute('SELECT 1 FROM inbox i WHERE i.account_id=? AND i.chat_id=? AND i.sender_id<>? '
                 'AND i.seq>? AND NOT EXISTS(SELECT 1 FROM wechat_task_inputs t WHERE t.hook_key=? AND t.seq=i.seq) '
-                'AND NOT EXISTS(SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq)' + age_filter,
+                'AND NOT EXISTS(SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq)' + NOT_COMMAND + age_filter,
                 (hook['account_id'], hook['chat_id'], hook['account_id'], hook['consumed_seq'], key, key,*age_args)).fetchone():
                 return None
             pending = {r[0] for r in conn.execute('SELECT t.seq FROM wechat_task_links t WHERE hook_key=? AND task_id=? AND t.resolved=0 '

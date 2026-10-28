@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import msgpack
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlmodel import Session, create_engine
 
@@ -37,8 +37,13 @@ def prg():
 
 
 @pytest.fixture
-def api(tmp_path):
+def api(tmp_path, monkeypatch):
     collaboration.rooms.clear()
+    # Externalized attachments never reach the real attachment directory or index.
+    from backend.core.project_graph import attachments
+    (tmp_path / 'attachments-store').mkdir()
+    monkeypatch.setattr(attachments, 'get_attachments_dir', lambda: tmp_path / 'attachments-store')
+    monkeypatch.setattr(attachments, 'index_attachment_file_resource', lambda session, path, mime_type=None: None)
     engine = create_engine(f'sqlite:///{tmp_path / "collaboration.db"}', connect_args={'check_same_thread': False})
     for model in (User, GraphResource, ResourceAccessGrant, ResourceIdentity, AppSetting,
                   ObjectHead, ObjectValue, ObjectCommit):
@@ -123,7 +128,7 @@ def test_real_auth_leases_commit_retry_reconnect_and_baseline_export(api):
     changes = c.get(f'/files/{rid}/collaboration?after=0', headers=headers(tokens, 2)).json()
     assert len(changes['operations']) == 1
     assert c.put(f'/files/{rid}/content', headers=headers(tokens), json={
-        'content': base64.b64encode(prg()).decode(), 'expectedRevision': 3}).status_code == 409
+        'content': base64.b64encode(prg()).decode(), 'expectedRevision': 1}).status_code == 409, 'a stale PRG upload is refused'
     current = c.get(f'/files/{rid}', headers=headers(tokens)).json()
     assert import_prg(base64.b64decode(current['content']))[A]['text'] == 'owner edit'
     assert c.delete(f'/files/{rid}/collaboration', headers=headers(tokens)).status_code == 200
@@ -284,3 +289,214 @@ def test_atomic_ops_revision_idempotent_op_id_and_stale_base(api):
     assert [op['mutationId'] for op in log['operations']] == ['c1']
     assert c.post(f'/files/{rid}/ops', headers=headers(tokens), json=command).status_code == 409
     assert c.post(f'/files/{rid}/ops', headers=headers(tokens), json={**command, 'opId': 'c2', 'baseRevision': before}).status_code == 409
+
+
+def test_upload_first_attachment_returns_a_content_addressed_reference(api, tmp_path, monkeypatch):
+    from backend.core.project_graph import attachments
+    folder = tmp_path / 'attachments'; folder.mkdir()
+    monkeypatch.setattr(attachments, 'get_attachments_dir', lambda: folder)
+    monkeypatch.setattr(attachments, 'index_attachment_file_resource', lambda session, path, mime_type=None: None)
+    c, tokens = api
+    rid, _ = prepare(c, tokens)
+    data = b'\x89PNG-new-attachment'
+    reply = c.post(f'/files/{rid}/attachments?name=n.png', headers=headers(tokens, 2), content=data)
+    assert reply.status_code == 200, reply.text
+    ref = reply.json()
+    assert ref['size'] == len(data) and ref['mime'] == 'image/png' and (folder / ref['$attachment']).read_bytes() == data
+    assert c.post(f'/files/{rid}/attachments?name=n.png', headers=headers(tokens, 2), content=data).json() == ref
+    assert c.post(f'/files/{rid}/attachments?name=n.png', headers=headers(tokens, 3), content=data).status_code == 403
+    assert c.post(f'/files/{rid}/attachments?name=n.png', headers=headers(tokens, 4), content=data).status_code == 404
+
+
+def test_storage_migrate_is_idempotent_verified_and_keeps_the_original_prg(api, tmp_path, monkeypatch):
+    from backend.api import project_graph_collaboration as module
+    from backend.core.project_graph import attachments
+    folder = tmp_path / 'attachments'; folder.mkdir()
+    monkeypatch.setattr(attachments, 'get_attachments_dir', lambda: folder)
+    monkeypatch.setattr(attachments, 'index_attachment_file_resource', lambda session, path, mime_type=None: None)
+    c, tokens = api
+    created = c.post('/files', headers=headers(tokens), json={'title': '迁移', 'content': base64.b64encode(prg()).decode()}).json()
+    rid, revision = created['id'], created['revision']
+    assert c.put(f'/files/{rid}/access', headers=headers(tokens), json={'userId': 2, 'role': 'editor'}).status_code == 200
+    original = base64.b64decode(c.get(f'/files/{rid}', headers=headers(tokens)).json()['content'])
+    assert c.post(f'/files/{rid}/storage/migrate', headers=headers(tokens, 2), json={}).status_code == 403
+    assert c.post(f'/files/{rid}/storage/migrate', headers=headers(tokens), json={'expectedRevision': revision + 5}).status_code == 409
+
+    # A failed round trip lands nothing and keeps the revision.
+    real = module.attachment_bytes
+    monkeypatch.setattr(module, 'attachment_bytes', lambda value: b'corrupt' if '$attachment' in value else real(value))
+    failed = c.post(f'/files/{rid}/storage/migrate', headers=headers(tokens), json={})
+    assert failed.status_code == 422 and '往返校验失败' in failed.json()['detail']
+    head = c.get(f'/files/{rid}/head', headers=headers(tokens)).json()
+    assert head['collaborative'] is False and head['revision'] == revision
+    monkeypatch.setattr(module, 'attachment_bytes', real)
+
+    done = c.post(f'/files/{rid}/storage/migrate', headers=headers(tokens), json={'expectedRevision': revision}).json()
+    assert done['migrated'] is True and done['revision'] == revision + 1 and done['attachments'] == 1
+    snapshot_objects = c.get(f'/files/{rid}/collaboration', headers=headers(tokens)).json()['objects']
+    attachment = snapshot_objects['@attachment:test.png']
+    assert set(attachment) == {'$attachment', 'sha256', 'size', 'mime'}
+    assert (folder / attachment['$attachment']).read_bytes() == b'original-image'
+    again = c.post(f'/files/{rid}/storage/migrate', headers=headers(tokens), json={}).json()
+    assert again == {'migrated': False, 'alreadyMigrated': True, 'revision': revision + 1}
+    exported = zipfile.ZipFile(io.BytesIO(base64.b64decode(c.get(f'/files/{rid}', headers=headers(tokens)).json()['content'])))
+    assert exported.read('attachments/test.png') == b'original-image'
+    assert exported.read('unknown-extra.bin') == b'future-compatible', 'the original PRG stays the export template'
+    current = base64.b64decode(c.get(f'/files/{rid}', headers=headers(tokens)).json()['content'])
+    assert import_prg(current) == import_prg(original), 'the exported graph equals the pre-migration graph'
+
+
+def test_storage_rollback_restores_the_graph_from_objects_or_the_original_prg(api, tmp_path, monkeypatch):
+    from backend.core.project_graph import attachments
+    folder = tmp_path / 'attachments'; folder.mkdir()
+    monkeypatch.setattr(attachments, 'get_attachments_dir', lambda: folder)
+    monkeypatch.setattr(attachments, 'index_attachment_file_resource', lambda session, path, mime_type=None: None)
+    c, tokens = api
+
+    def migrated(title):
+        file = c.post('/files', headers=headers(tokens), json={'title': title, 'content': base64.b64encode(prg()).decode()}).json()
+        original = base64.b64decode(c.get(f'/files/{file["id"]}', headers=headers(tokens)).json()['content'])
+        assert c.post(f'/files/{file["id"]}/storage/migrate', headers=headers(tokens), json={}).json()['migrated'] is True
+        edit = c.post(f'/files/{file["id"]}/ops', headers=headers(tokens), json={'opId': title, 'ops': [
+            {'op': 'update_node', 'id': A, 'patch': {'title': '迁移后编辑'}}]})
+        assert edit.status_code == 200, edit.text
+        return file['id'], original
+
+    rid, original = migrated('按对象回滚')
+    assert c.post(f'/files/{rid}/storage/rollback', headers=headers(tokens, 2), json={}).status_code in (403, 404)
+    stored = c.get(f'/files/{rid}/collaboration', headers=headers(tokens)).json()['objects']
+    (folder / stored['@attachment:test.png']['$attachment']).write_bytes(b'tampered')
+    refused = c.post(f'/files/{rid}/storage/rollback', headers=headers(tokens), json={})
+    assert refused.status_code == 422 and c.get(f'/files/{rid}/head', headers=headers(tokens)).json()['collaborative'] is True
+    (folder / stored['@attachment:test.png']['$attachment']).write_bytes(b'original-image')
+    before = c.get(f'/files/{rid}/head', headers=headers(tokens)).json()['revision']
+    done = c.post(f'/files/{rid}/storage/rollback', headers=headers(tokens), json={'expectedRevision': before}).json()
+    assert done == {'rolledBack': True, 'source': 'objects', 'revision': before + 1}
+    head = c.get(f'/files/{rid}/head', headers=headers(tokens)).json()
+    assert head['collaborative'] is False and head['revision'] == before + 1
+    restored = base64.b64decode(c.get(f'/files/{rid}', headers=headers(tokens)).json()['content'])
+    graph, expected = import_prg(restored), import_prg(original)
+    assert graph[A]['text'] == '迁移后编辑', 'edits made in object storage are kept'
+    assert {k: v for k, v in graph.items() if k != A} == {k: v for k, v in expected.items() if k != A}
+    assert zipfile.ZipFile(io.BytesIO(restored)).read('attachments/test.png') == b'original-image'
+    assert c.post(f'/files/{rid}/storage/rollback', headers=headers(tokens), json={}).json() == {
+        'rolledBack': False, 'alreadyPrg': True, 'revision': before + 1}
+    # The restored file is an ordinary PRG again: ordinary saves work.
+    assert c.put(f'/files/{rid}/content', headers=headers(tokens), json={
+        'content': base64.b64encode(restored).decode(), 'expectedRevision': before + 1}).status_code == 200
+
+    rid, original = migrated('按原始 PRG 回滚')
+    done = c.post(f'/files/{rid}/storage/rollback', headers=headers(tokens), json={'source': 'original'}).json()
+    assert done['rolledBack'] is True and done['source'] == 'original'
+    assert import_prg(base64.b64decode(c.get(f'/files/{rid}', headers=headers(tokens)).json()['content'])) == import_prg(original)
+
+
+def test_prg_upload_to_an_object_stored_graph_is_one_broadcast_commit(api, tmp_path, monkeypatch):
+    from backend.core.project_graph import attachments
+    folder = tmp_path / 'attachments'; folder.mkdir()
+    monkeypatch.setattr(attachments, 'get_attachments_dir', lambda: folder)
+    monkeypatch.setattr(attachments, 'index_attachment_file_resource', lambda session, path, mime_type=None: None)
+    c, tokens = api
+    file = c.post('/files', headers=headers(tokens), json={'title': '上传', 'content': base64.b64encode(prg()).decode()}).json()
+    rid = file['id']
+
+    assert c.post(f'/files/{rid}/storage/migrate', headers=headers(tokens), json={}).json()['migrated'] is True
+    current = base64.b64decode(c.get(f'/files/{rid}', headers=headers(tokens)).json()['content'])
+    revision = c.get(f'/files/{rid}/head', headers=headers(tokens)).json()['revision']
+    objects = import_prg(current)
+    objects[A] = {**objects[A], 'text': '桌面端修改'}
+    uploaded = export_prg(current, objects)
+    with c.websocket_connect(f'/files/{rid}/collaboration/socket') as live:
+        join(live, tokens[1])
+        reply = c.put(f'/files/{rid}/content', headers=headers(tokens), json={
+            'content': base64.b64encode(uploaded).decode(), 'expectedRevision': revision})
+        assert reply.status_code == 200, reply.text
+        assert reply.json()['objectStorage'] is True and reply.json()['replaced'] == 1
+        pushed = receive(live, 'commit')
+        assert [change['id'] for change in pushed['changes']] == [A], 'only the changed node is broadcast'
+        assert pushed['changes'][0]['after']['text'] == '桌面端修改'
+    ops = c.get(f'/files/{rid}/ops?since=0', headers=headers(tokens)).json()['operations']
+    assert len(ops) == 1 and ops[0]['mutationId'].startswith('prg:')
+    stale = c.put(f'/files/{rid}/content', headers=headers(tokens), json={
+        'content': base64.b64encode(uploaded).decode(), 'expectedRevision': revision})
+    assert stale.status_code == 409
+
+
+def test_prg_changes_keep_missing_gallery_and_merge_three_way():
+    from backend.api.project_graph_collaboration import prg_changes
+    base = {'a': {'v': 1}, 'b': {'v': 1}, '@gallery:index': {'value': 1}}
+    theirs = {'a': {'v': 1}, 'b': {'v': 2}, '@gallery:index': {'value': 1}}
+    mine = {'a': {'v': 9}, 'b': {'v': 1}}
+    assert prg_changes(base, mine, theirs) == {'a': {'v': 9}}, 'their b and the gallery survive'
+    assert prg_changes(None, mine, theirs) == {'a': {'v': 9}, 'b': {'v': 1}}
+    with pytest.raises(HTTPException):
+        prg_changes(base, {'a': {'v': 1}, 'b': {'v': 3}}, theirs)
+
+
+def test_new_graphs_are_written_to_object_storage_in_the_creating_transaction(api, monkeypatch):
+    from backend.api import project_graph_collaboration as module
+    c, tokens = api
+    upload = base64.b64encode(prg()).decode()
+    plain = c.post('/files', headers=headers(tokens), json={'title': '默认', 'content': upload}).json()
+    assert plain['storage'] == 'prg', 'off until the editor is unified (stage 9)'
+    monkeypatch.setenv('CODEYUN_PG_NEW_GRAPHS_OBJECT_STORAGE', '1')
+    created = c.post('/files', headers=headers(tokens), json={'title': '对象', 'content': upload}).json()
+    assert created['storage'] == 'objects' and created['revision'] == 1
+    rid = created['id']
+    assert c.get(f'/files/{rid}/head', headers=headers(tokens)).json()['collaborative'] is True
+    stored = c.get(f'/files/{rid}/collaboration', headers=headers(tokens)).json()['objects']
+    assert '$attachment' in stored['@attachment:test.png'] and stored[A]['text'] == 'A'
+    exported = base64.b64decode(c.get(f'/files/{rid}', headers=headers(tokens)).json()['content'])
+    assert zipfile.ZipFile(io.BytesIO(exported)).read('attachments/test.png') == b'original-image'
+    assert c.get(f'/files/{rid}/ops?since=0', headers=headers(tokens)).json()['reset'] is False
+    assert c.post('/files', headers=headers(tokens), json={'title': '空', 'kind': 'document'}).json()['storage'] == 'prg'
+
+    def refuse(*_args, **_kwargs):
+        raise HTTPException(422, '往返校验失败：测试')
+    monkeypatch.setattr(module, 'migration_objects', refuse)
+    fallback = c.post('/files', headers=headers(tokens), json={'title': '回落', 'content': upload}).json()
+    assert fallback['storage'] == 'prg'
+    assert c.get(f'/files/{fallback["id"]}/head', headers=headers(tokens)).json()['collaborative'] is False
+
+
+def test_exports_copies_and_deletion_of_an_object_stored_graph_follow_its_objects(api, monkeypatch):
+    from backend.core.project_graph.codec import attachment_bytes
+    c, tokens = api
+    file = c.post('/files', headers=headers(tokens), json={'title': '导出', 'content': base64.b64encode(prg()).decode()}).json()
+    rid = file['id']
+    assert c.post(f'/files/{rid}/storage/migrate', headers=headers(tokens), json={}).json()['migrated'] is True
+    assert c.post(f'/files/{rid}/ops', headers=headers(tokens), json={'opId': 'edit', 'ops': [
+        {'op': 'update_node', 'id': A, 'patch': {'title': '对象为准'}}]}).status_code == 200
+    objects = c.get(f'/files/{rid}/collaboration', headers=headers(tokens)).json()['objects']
+
+    def equivalent(content: bytes):
+        exported = import_prg(content)
+        assert exported.keys() == objects.keys()
+        for key, value in objects.items():
+            if key.startswith('@attachment:'):
+                assert attachment_bytes(exported[key]) == attachment_bytes(value)
+            else:
+                assert exported[key] == value, key
+
+    equivalent(base64.b64decode(c.get(f'/files/{rid}', headers=headers(tokens)).json()['content']))
+    portable = c.get(f'/files/{rid}/portable', headers=headers(tokens))
+    assert portable.status_code == 200
+    portable_objects = import_prg(portable.content)
+    assert portable_objects[A]['text'] == '对象为准'
+    assert attachment_bytes(portable_objects['@attachment:test.png']) == b'original-image'
+
+    # Server copy ("另存为") and explorer copy start from the objects, not the stale template.
+    saved_as = c.post('/files', headers=headers(tokens), json={'title': '另存为', 'sourceId': rid}).json()
+    equivalent(base64.b64decode(c.get(f'/files/{saved_as["id"]}', headers=headers(tokens)).json()['content']))
+    copied = c.post('/files/operations', headers=headers(tokens), json={'action': 'copy', 'ids': [rid]}).json()
+    copy_id = copied['entries'][0]['id']
+    equivalent(base64.b64decode(c.get(f'/files/{copy_id}', headers=headers(tokens)).json()['content']))
+    monkeypatch.setenv('CODEYUN_PG_NEW_GRAPHS_OBJECT_STORAGE', '1')
+    as_objects = c.post('/files/operations', headers=headers(tokens), json={'action': 'copy', 'ids': [rid]}).json()
+    object_copy = as_objects['entries'][0]['id']
+    assert c.get(f'/files/{object_copy}/head', headers=headers(tokens)).json()['collaborative'] is True
+    equivalent(base64.b64decode(c.get(f'/files/{object_copy}', headers=headers(tokens)).json()['content']))
+
+    # Deletion is soft: the objects stay with the file, nothing is exported or dropped.
+    assert c.post('/files/operations', headers=headers(tokens), json={'action': 'delete', 'ids': [rid]}).status_code == 200
+    assert c.get(f'/files/{rid}', headers=headers(tokens)).status_code == 404
