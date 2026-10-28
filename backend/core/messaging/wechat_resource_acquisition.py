@@ -1,15 +1,20 @@
 """Acquire explained image or merged-forward media without asking users to open WeChat.
 
 The archive provider owns exact record identity, decoding and integrity. GUI is
-an explicit download fallback, serialized with outgoing GUI delivery. The
-existing public Computer Use executor handles variable native layouts; it never
-sends messages. Its prose is diagnostic only: completion comes from readback.
+an explicit download step, serialized with outgoing GUI delivery. The default
+executor is the deterministic annotated-scene one (:mod:`.wechat_vision`, no AI
+tokens): opening a chat already makes WeChat fetch recent plain images,
+opening a merged-forward record fetches the images inside it, and an image
+still pending is opened in the viewer (查看原图). ``executor="computer-use"``
+explicitly selects the older Codex Computer Use turn. Neither executor ever
+sends messages, and completion always comes from archive readback.
 """
 from __future__ import annotations
 
 import json
 from pathlib import Path
 import threading
+import time
 
 from backend.core.codex.wechat_agent import CodexWechatClient
 from backend.core.messaging.wechat_media_delivery import account_windows
@@ -65,6 +70,7 @@ def prepare_resource_acquisition(account_id: str, chat_id: str, local_id: int) -
     return {"account_id": account_id, "chat_id": chat_id, "local_id": local_id,
             "chat_name": name, "message_time": message.get("create_time_text"), "entries": entries,
             "message_kind": "image" if image else "file" if file else "merged_forward",
+            "forward_title": appmsg.get("title", "") if not image and not file else "",
             "sender_id": message.get("sender_username"), "sender_name": message.get("sender_name"),
             "reference_resources": storage.message_resources(chat_id, local_id) if image else None}
 
@@ -123,9 +129,88 @@ datatype=8 是普通文件，按 data_index、file_name 和原时间核验后仅
         client.close()
 
 
+def poll_archive(storage, attempts: int = 4) -> None:
+    """``poll_updates`` races WeChat's own writes ("source generation changed"); retry briefly."""
+    from pyxllib.autogui.wechat_db import WeChatDbError
+    for attempt in range(attempts):
+        try:
+            return storage.poll_updates()
+        except WeChatDbError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.5)
+
+
+def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
+    """Annotated-scene executor: open chat / record / viewer until readback completes."""
+    import cv2
+    import numpy as np
+    from pyxllib.autogui.wechat_accounts import get_account_storage
+    from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.context import SceneNotFound, WeChatContext
+    from backend.core.messaging.wechat_vision.window import WeChatWindows
+    storage = get_account_storage(plan["account_id"])
+    deadline = time.monotonic() + timeout
+
+    def complete() -> bool:
+        if stop.is_set() or time.monotonic() > deadline:
+            raise InterruptedError("附件下载已打断或超时")
+        try:
+            poll_archive(storage, attempts=1)
+        except Exception:
+            return False  # transient archive race: the next poll decides
+        resources = storage.message_resources(plan["chat_id"], plan["local_id"])
+        return not pending_attachments(plan["entries"], resources) and not plan.get("force_gui")
+
+    steps = []
+    with WeChatWindows.open(plan["account_id"], pid=plan.get("sender_pid")) as windows:
+        context = WeChatContext(windows)
+        try:
+            actions.reset(context)
+            actions.open_chat(context, plan["chat_name"])
+            steps.append("opened chat")
+            if plan["message_kind"] == "merged_forward":
+                first = next((entry.get("source_time") for entry in plan["entries"] if entry.get("source_time")), "")
+                actions.open_forward_record(context, plan["forward_title"], first)
+                steps.append("opened record")
+                try:
+                    actions.wait_complete(context, complete, timeout=max(5.0, deadline - time.monotonic()))
+                finally:
+                    actions.close_record_window(context)
+            elif plan["message_kind"] == "image":
+                # Showing the chat makes WeChat fetch recent originals by itself.
+                try:
+                    actions.wait_complete(context, complete, timeout=6)
+                    steps.append("auto-downloaded")
+                except SceneNotFound:
+                    pass
+                if not complete():
+                    thumbnails = [item["export"]["stored_path"] for item in (plan.get("reference_resources") or {}).get("items", [])
+                                  if (item.get("export") or {}).get("readable") and item["export"].get("kind") == "image"]
+                    if not thumbnails:
+                        raise SceneNotFound("没有可用于定位的缩略图", context.frames)
+                    thumbnail = cv2.imdecode(np.fromfile(thumbnails[0], dtype=np.uint8), cv2.IMREAD_COLOR)
+                    frame, bubble = actions.find_image_bubble(context, thumbnail, done=complete)
+                    if bubble is None:
+                        return {"target_verified": True, "restored": True,
+                                "detail": "; ".join(steps + ["downloaded while scrolling"])}
+                    steps.append(f"found bubble {bubble.similarity:.0f}")
+                    actions.open_image_original(context, frame, bubble, complete=complete,
+                                                timeout=max(5.0, deadline - time.monotonic()))
+                    steps.append("opened viewer")
+            else:
+                raise SceneNotFound("普通文件的 GUI 下载尚未支持（点击文件卡片可能直接打开文件）", context.frames)
+            return {"target_verified": True, "restored": True, "detail": "; ".join(steps)}
+        except SceneNotFound as exc:
+            return {"target_verified": False, "restored": True, "detail": "; ".join(steps), "error": str(exc)}
+
+
+GUI_EXECUTORS = {"vision": _vision_download}
+
+
 def acquire_message_resources(account_id: str, chat_id: str, local_id: int, *, allow_gui: bool = False,
                               stop_event: threading.Event | None = None, timeout: float = 420,
-                              force_gui: bool = False, gui_download=None) -> dict:
+                              force_gui: bool = False, gui_download=None, executor: str = "vision") -> dict:
     """Read cache first, optionally download pending explained image/forward originals.
 
     GUI consent is supplied by the caller after interpreting the owner's text,
@@ -133,6 +218,8 @@ def acquire_message_resources(account_id: str, chat_id: str, local_id: int, *, a
     force_gui is a local diagnostic for reopening an already-cached sample.
     A failed/interrupted attempt is safe to retry: cache is checked before GUI.
     Every group provider (Codex or Claude) may request the GUI download.
+    ``executor`` is ``vision`` (default) or ``computer-use``; ``gui_download``
+    injects a callable for tests.
     """
     from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
     plan = prepare_resource_acquisition(account_id, chat_id, int(local_id))
@@ -169,15 +256,15 @@ def acquire_message_resources(account_id: str, chat_id: str, local_id: int, *, a
             raise InterruptedError("下载已取消，未执行 GUI")
         try:
             lease.check()
-            gui = (gui_download or _computer_use_download)(plan, stop, timeout)
+            gui = (gui_download or {**GUI_EXECUTORS, "computer-use": _computer_use_download}[executor])(plan, stop, timeout)
         except Exception as exc:
             gui = {"target_verified": False, "restored": False, "error": str(exc)}
         # Read back even when GUI reports failure; submitted downloads may have
         # completed and must not be lost/repeated during recovery.
-        storage.poll_updates()
+        poll_archive(storage)
         resources = storage.message_resources(chat_id, int(local_id))
         pending = pending_attachments(plan["entries"], resources)
         verified = gui.get("target_verified") is True and gui.get("restored") is True and not stop.is_set()
         return {**result, "resources": resources, "pending": pending,
-                "complete": not pending and verified, "transport": "computer-use",
+                "complete": not pending and verified, "transport": executor if gui_download is None else "injected",
                 "gui": gui, "target_verified": gui.get("target_verified") is True}

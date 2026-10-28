@@ -16,9 +16,13 @@ fresh frames; none retries a step whose effect is ambiguous.
   (multi-scale correlation), scrolling the message list up until found or the
   list stops moving; :func:`open_image_original` opens it in the viewer,
   presses 查看原图 when offered and waits for the caller's readback.
+* :func:`open_forward_record` opens the merged-forward card whose record
+  window title equals the archived title and whose first entry time matches;
+  opening the record is what makes WeChat download the images inside it.
 """
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 import re
 import time
@@ -68,6 +72,25 @@ def close_popups(context: WeChatContext, *, attempts: int = 3) -> None:
         context.windows.key(popups[0].hwnd, win32con.VK_ESCAPE)
         time.sleep(0.4)
     raise SceneNotFound('搜索浮层无法关闭', context.frames)
+
+
+def close_window(context: WeChatContext, title: str, *, timeout: float = 5.0) -> None:
+    """Close every visible ``title`` window (image viewer, chat record) via WM_CLOSE."""
+    for _ in range(5):
+        frame = context.is_visible(title, update=True)
+        if frame is None:
+            return
+        context.windows.close(frame.hwnd)
+        context.wait_until(lambda ctx, hwnd=frame.hwnd: all(item.hwnd != hwnd for item in ctx.frames[1:]),
+                           timeout=timeout, message=f'{title}未关闭')
+    raise SceneNotFound(f'{title}关闭后仍然存在', context.frames)
+
+
+def reset(context: WeChatContext) -> None:
+    """Close what earlier (possibly failed) runs left open: viewers, records, search popups."""
+    close_window(context, '图片查看器')
+    close_window(context, '聊天记录窗口')
+    close_popups(context)
 
 
 def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0) -> None:
@@ -180,14 +203,36 @@ def send_attachment(context: WeChatContext, chat_name: str, path: Path, kind: st
             'preview_similarity': similarity}
 
 
-SCROLL_NOTCHES = 3
+def scroll_messages(context: WeChatContext, delta: int, *, settle: float = 2.0):
+    """Wheel the message list and wait until it stops animating; returns the settled panel frame."""
+    panel = context.is_visible('聊天面板', update=True)
+    x, y, w, h = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
+    context.windows.scroll(panel.hwnd, x + w / 2, y + h / 2, delta)
+    deadline = time.monotonic() + settle
+    previous = None
+    while True:
+        time.sleep(0.15)
+        panel = context.is_visible('聊天面板', update=True)
+        current = panel.image[y:y + h, x:x + w]
+        if previous is not None and np.array_equal(previous, current) or time.monotonic() > deadline:
+            return panel
+        previous = current.copy()
 
 
-def find_image_bubble(context: WeChatContext, thumbnail: np.ndarray, *, max_pages: int = 40,
-                      min_score: float = 0.85):
-    """(frame, Match) of the chat bubble showing ``thumbnail``; scrolls up page by page."""
+SCROLL_NOTCHES = 10  # long bot messages: 3 notches (~100px) is far too slow
+
+
+def find_image_bubble(context: WeChatContext, thumbnail: np.ndarray, *, max_pages: int = 80,
+                      min_score: float = 0.85, done=None):
+    """(frame, Match) of the chat bubble showing ``thumbnail``; scrolls up page by page.
+
+    Scrolling renders older images, which WeChat may download on its own: when
+    ``done()`` turns true first, returns ``(None, None)`` without clicking.
+    """
     previous = None
     for _ in range(max_pages):
+        if done is not None and done():
+            return None, None
         panel = context.is_visible('聊天面板', update=True)
         if panel is None:
             raise SceneNotFound('聊天面板未打开，无法定位图片消息', context.frames)
@@ -200,8 +245,7 @@ def find_image_bubble(context: WeChatContext, thumbnail: np.ndarray, *, max_page
         if previous is not None and np.array_equal(previous, current):
             break  # the list no longer moves: reached the oldest loaded message
         previous = current.copy()
-        context.windows.scroll(panel.hwnd, x + w / 2, y + h / 2, 120 * SCROLL_NOTCHES)
-        time.sleep(0.6)
+        scroll_messages(context, 120 * SCROLL_NOTCHES)
     raise SceneNotFound('聊天中没有找到与缩略图一致的图片消息', context.frames)
 
 
@@ -224,7 +268,88 @@ def open_image_original(context: WeChatContext, frame, bubble, *, complete, time
                     pressed = True
             time.sleep(0.8)
     finally:
-        if context.is_visible('图片查看器', update=True):
-            context.click('图片查看器', '关闭按钮')
-            context.wait_for('图片查看器', absent=True, timeout=5)
+        close_window(context, '图片查看器')
     return {'original_button_pressed': pressed, 'bubble_score': round(bubble.similarity, 1)}
+
+
+def scroll_to_latest(context: WeChatContext, *, max_steps: int = 60) -> None:
+    """Scroll the message list down until it stops moving (newest messages visible)."""
+    previous = None
+    for _ in range(max_steps):
+        panel = context.is_visible('聊天面板', update=True)
+        if panel is None:
+            raise SceneNotFound('聊天面板未打开', context.frames)
+        x, y, w, h = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
+        current = panel.image[y:y + h, x:x + w]
+        if previous is not None and np.array_equal(previous, current):
+            return
+        previous = current.copy()
+        scroll_messages(context, -120 * SCROLL_NOTCHES)
+
+
+def _record_window(context: WeChatContext):
+    return context.is_visible('聊天记录窗口', update=True)
+
+
+def close_record_window(context: WeChatContext) -> None:
+    close_window(context, '聊天记录窗口')
+
+
+def _record_matches(context: WeChatContext, record, title: str, first_time: str) -> bool:
+    if record.title.strip() != title.strip():
+        return False
+    if not first_time:
+        return True
+    stamp = datetime.strptime(first_time.strip()[:16], '%Y-%m-%d %H:%M')  # archive "2026-10-20 22:27"
+    wanted = f'{stamp.year}年{stamp.month}月{stamp.day}日{stamp:%H:%M}'  # record shows "2026年10月20日 22:27"
+    box = context._shape_box(context.shape('聊天记录窗口', '记录区'), record.size)
+    return any(wanted in re.sub(r'\s+', '', line['text']) for line in context.ocr(record, box))
+
+
+def open_forward_record(context: WeChatContext, title: str, first_time: str, *, max_pages: int = 120):
+    """Open the merged-forward record ``title`` (verified) and return its window frame.
+
+    Cards are found by their "聊天记录" footer while scrolling up from the
+    newest message. Each candidate is opened and verified by window title and
+    first entry time; a wrong record is closed again before searching on.
+    """
+    close_record_window(context)
+    scroll_to_latest(context)
+    tried: set[str] = set()
+    previous = None
+    for _ in range(max_pages):
+        panel = context.is_visible('聊天面板', update=True)
+        region = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
+        lines = context.ocr(panel, region)
+        footers = [line for line in lines if re.sub(r'\s+', '', line['text']) == '聊天记录']
+        for footer in sorted(footers, key=lambda line: -line['y']):
+            # A card's own text sits right above its footer; it identifies retries across scrolls.
+            body = ''.join(line['text'] for line in lines
+                           if footer['y'] - 140 < line['y'] < footer['y'] and abs(line['x'] - footer['x']) < 40)
+            if body in tried:
+                continue
+            tried.add(body)
+            context.click_box(panel, (footer['x'], footer['y'], footer['w'], footer['h']))
+            try:
+                record = context.wait_for('聊天记录窗口', timeout=4)[1]
+            except SceneNotFound:
+                continue  # the text was not a forward card footer (or the click missed): next candidate
+            if _record_matches(context, record, title, first_time):
+                return record
+            close_record_window(context)
+            panel = context.is_visible('聊天面板', update=True)
+        x, y, w, h = region
+        current = panel.image[y:y + h, x:x + w]
+        if previous is not None and np.array_equal(previous, current):
+            break
+        previous = current.copy()
+        scroll_messages(context, 120 * SCROLL_NOTCHES)
+    raise SceneNotFound(f'聊天中没有找到合并转发「{title}」', context.frames)
+
+
+def wait_complete(context: WeChatContext, complete, *, timeout: float = 30.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not complete():
+        if time.monotonic() >= deadline:
+            raise SceneNotFound('附件未在时限内下载完成', context.frames)
+        time.sleep(0.8)

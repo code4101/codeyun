@@ -133,26 +133,32 @@ class WeChatWindows:
 
         Popups close asynchronously (Esc, a click elsewhere), so a window that
         vanishes between enumeration and capture is simply not part of this frame.
+        GDI calls also fail transiently while a window resizes or repaints
+        (``win32ui.error: DeleteDC failed``); each window gets one retry.
         """
-        import pywintypes
         import win32gui
         from backend.core.devices.window_capture_preview import capture_by_printwindow, get_capture_rect, looks_blank
         if not win32gui.IsWindow(self.main_hwnd):
             raise RuntimeError('微信主窗口已关闭')
         frames = []
         for hwnd in process_windows(self.pid):
-            try:
-                if win32gui.IsIconic(hwnd):
-                    continue
-                image = capture_by_printwindow(hwnd, 'client')
-                if image is None or looks_blank(image):
-                    continue
-                frames.append(WindowFrame(hwnd=hwnd, cls=win32gui.GetClassName(hwnd), title=win32gui.GetWindowText(hwnd),
-                                          main=hwnd == self.main_hwnd, client=get_capture_rect(hwnd, 'client'),
-                                          image=np.ascontiguousarray(image[:, :, :3])))
-            except (pywintypes.error, OSError):
-                if hwnd == self.main_hwnd or win32gui.IsWindow(hwnd):
-                    raise
+            for attempt in range(2):
+                try:
+                    if win32gui.IsIconic(hwnd):
+                        break
+                    image = capture_by_printwindow(hwnd, 'client')
+                    if image is not None and not looks_blank(image):
+                        frames.append(WindowFrame(hwnd=hwnd, cls=win32gui.GetClassName(hwnd),
+                                                  title=win32gui.GetWindowText(hwnd), main=hwnd == self.main_hwnd,
+                                                  client=get_capture_rect(hwnd, 'client'),
+                                                  image=np.ascontiguousarray(image[:, :, :3])))
+                    break
+                except Exception:  # pywintypes.error / win32ui.error / OSError
+                    if not win32gui.IsWindow(hwnd):
+                        break  # closed meanwhile: not part of this frame
+                    if attempt == 1:
+                        raise
+                    time.sleep(0.15)
         if not any(frame.main for frame in frames):
             raise RuntimeError('微信主窗口截图为空')
         return sorted(frames, key=lambda frame: not frame.main)
@@ -188,20 +194,41 @@ class WeChatWindows:
         return hwnd
 
     def _point(self, hwnd: int, x: float, y: float) -> tuple[int, int]:
-        """Screen point of client pixel (x, y), proven to hit ``hwnd`` itself."""
+        """Screen point of client pixel (x, y), proven to hit ``hwnd`` itself.
+
+        A normal top-level WeChat window (image viewer, chat record) can sit
+        behind the main window; it is raised once. Qt popups (``ToolSaveBits``)
+        are never activated, because activation closes them.
+        """
+        import win32gui
         from backend.core.devices.window_capture_preview import get_capture_rect
         from backend.core.devices.window_projection import _cursor_pos, _root_window_at, _set_cursor, pointer_targets
-        rect = get_capture_rect(hwnd, 'client')
-        width, height = rect[2] - rect[0], rect[3] - rect[1]
-        if not (0 <= x < width and 0 <= y < height):
-            raise ValueError(f'点击坐标越界：({x:.0f},{y:.0f}) 不在 {width}x{height} 内')
-        point = pointer_targets(rect, 'click', x / width, y / height, [])[0]
-        _set_cursor(point)
-        if _cursor_pos() != tuple(point):
-            raise RuntimeError(f'鼠标未到达目标点 {point}，未点击')
-        if _root_window_at(point) != hwnd:
-            raise RuntimeError(f'目标点 {point} 处不是目标微信窗口（被遮挡或已关闭），未点击')
-        return point
+        for attempt in range(2):
+            rect = get_capture_rect(hwnd, 'client')
+            width, height = rect[2] - rect[0], rect[3] - rect[1]
+            if not (0 <= x < width and 0 <= y < height):
+                raise ValueError(f'点击坐标越界：({x:.0f},{y:.0f}) 不在 {width}x{height} 内')
+            point = pointer_targets(rect, 'click', x / width, y / height, [])[0]
+            _set_cursor(point)
+            if _cursor_pos() != tuple(point):
+                raise RuntimeError(f'鼠标未到达目标点 {point}，未点击')
+            hit = _root_window_at(point)
+            if hit == hwnd:
+                return point
+            if attempt == 0 and not win32gui.GetClassName(hwnd).endswith('ToolSaveBits'):
+                self._focus(hwnd)
+                continue
+            other = f'{win32gui.GetClassName(hit)}「{win32gui.GetWindowText(hit)}」' if hit and win32gui.IsWindow(hit) else '无窗口'
+            raise RuntimeError(f'目标点 {point} 处是 {other}，不是目标微信窗口（被遮挡或已关闭），未点击')
+
+    def close(self, hwnd: int) -> None:
+        """Close an owned secondary window (viewer, record) like its × button: WM_CLOSE."""
+        import win32con
+        import win32gui
+        self._require_owned(hwnd)
+        if hwnd == self.main_hwnd:
+            raise ValueError('不关闭微信主窗口')
+        win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
 
     def click(self, hwnd: int, x: float, y: float, *, double: bool = False, button: str = 'left') -> None:
         """Click client pixel (x, y) of an owned window without re-activating WeChat."""
