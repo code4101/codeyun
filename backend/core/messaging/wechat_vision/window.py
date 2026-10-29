@@ -4,7 +4,8 @@
 PID), finds its main window, and for the duration of the block:
 
 * restores a minimized main window *without activating it* (PrintWindow cannot
-  capture an iconic window), fixes its visible (DWM) size to ``STANDARD_SIZE``
+  capture an iconic window); unless the persisted alignment record still
+  matches (:mod:`.alignment`, Win32-only, milliseconds), fixes its visible (DWM) size to ``STANDARD_SIZE``
   and drags the session-list/chat divider to ``STANDARD_LAYOUT['divider_x']``,
   so annotated boxes map 1:1 onto live frames (like the fixed MuMu window);
 * on exit restores the minimized state and foreground window; the standard
@@ -95,6 +96,7 @@ class WeChatWindows:
         self.account_id = account_id
         self.pid = pid
         self.main_hwnd = main_hwnd
+        self.alignment: dict = {}
 
     @classmethod
     @contextmanager
@@ -115,8 +117,7 @@ class WeChatWindows:
         windows = cls(account_id, pid, main)
         try:
             if standard_size:
-                windows._fit(standard_size)
-                windows.align_layout(chat_open=lambda: chat_panel_open(windows))
+                windows.ensure_aligned(standard_size=standard_size)
             yield windows
         finally:
             try:
@@ -125,6 +126,28 @@ class WeChatWindows:
             finally:
                 if iconic:
                     win32gui.ShowWindow(main, win32con.SW_MINIMIZE)
+
+    def ensure_aligned(self, *, force: bool = False, reason: str | None = None,
+                       standard_size=STANDARD_SIZE) -> dict:
+        """Reuse the alignment record when Win32 state matches it; otherwise fit, measure, align, record.
+
+        ``force`` (lazy repair after an unexplained scene miss) or an explicit
+        ``reason`` (hourly re-check) skips the comparison.
+        """
+        from . import alignment
+        started = time.perf_counter()
+        if not force and reason is None:
+            reason = alignment.drift_reason(alignment.load_record(self.account_id),
+                                            alignment.snapshot(self.pid, self.main_hwnd))
+            if reason is None:
+                self.alignment = {'path': 'fast', 'ms': round((time.perf_counter() - started) * 1000, 1)}
+                return self.alignment
+        self._fit(standard_size)
+        result = self.align_layout(chat_open=lambda: chat_panel_open(self))
+        alignment.save_record(self.account_id, alignment.snapshot(self.pid, self.main_hwnd), result['after'])
+        self.alignment = {'path': 'full', 'reason': reason or 'forced', 'drags': result['drags'],
+                          'measured': result['after'], 'ms': round((time.perf_counter() - started) * 1000, 1)}
+        return self.alignment
 
     def _fit(self, size: tuple[int, int]) -> None:
         """Fix the visible size inside the work area; proven by two stable DWM readbacks."""

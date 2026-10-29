@@ -345,11 +345,43 @@ def run_desktop_layout(*, apply=False, token=None, cancel_check=None):
     user32.GetThreadDpiAwarenessContext.restype = ctypes.c_void_p
     previous = user32.GetThreadDpiAwarenessContext()
     try:
-        return _run_desktop_layout(apply=apply, token=token, cancel_check=cancel_check)
+        result = _run_desktop_layout(apply=apply, token=token, cancel_check=cancel_check)
+        if apply and result.get('reason') != 'desktop_locked':
+            result['wechat_vision'] = check_wechat_vision_alignment()
+        return result
     finally:
         user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
         user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
         user32.SetThreadDpiAwarenessContext(previous)
+
+
+def check_wechat_vision_alignment(account_ids=None, check=None, accounts=None, find_window=None):
+    """Hourly WeChat pane-alignment check (vision executor): Win32 compare, measure only on drift/stale.
+
+    A matching fresh record does nothing; busy/active desktops are skipped
+    until the next run. Errors are reported, never raised into the layout job.
+    """
+    results = {}
+    try:
+        if check is None:
+            from backend.core.messaging.wechat_vision.alignment import periodic_check as check
+        if accounts is None:
+            accounts = list_live_accounts()
+        if find_window is None:
+            from backend.core.messaging.wechat_vision.window import find_main_window as find_window
+    except Exception as exc:  # pragma: no cover - native dependency failure
+        return {'error': str(exc)[:200]}
+    for label, account_id in (account_ids or ACCOUNT_IDS).items():
+        matches = [a for a in accounts if a['account_id'] == account_id]
+        if len(matches) != 1:
+            results[label] = {'status': 'skipped', 'reason': 'offline'}
+            continue
+        try:
+            pid = matches[0]['pid']
+            results[label] = check(account_id, pid, find_window(pid))
+        except Exception as exc:
+            results[label] = {'status': 'error', 'error': str(exc)[:200]}
+    return results
 
 
 def _run_desktop_layout(*, apply=False, token=None, cancel_check=None):

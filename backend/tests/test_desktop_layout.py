@@ -139,3 +139,24 @@ def test_single_account_wechat_uses_vision_standard_size():
     rect = layout.wechat_standard_rect(work)
     assert rect == (960, 0, 960 + STANDARD_SIZE[0], STANDARD_SIZE[1])
     assert rect == (960, 0, 1920, 1152)  # the everyday right half of the 1920x1152 work area
+
+
+
+def test_hourly_wechat_vision_check_reports_each_account():
+    calls = []
+
+    def check(account_id, pid, hwnd):
+        calls.append((account_id, pid, hwnd))
+        return {'status': 'fresh'}
+    result = layout.check_wechat_vision_alignment(
+        {'code4102': 'wxid_x', 'other': 'wxid_y'}, check=check,
+        accounts=[{'account_id': 'wxid_x', 'pid': 7}], find_window=lambda pid: 70 + pid)
+    assert result == {'code4102': {'status': 'fresh'}, 'other': {'status': 'skipped', 'reason': 'offline'}}
+    assert calls == [('wxid_x', 7, 77)]
+
+    def broken(account_id, pid, hwnd):
+        raise RuntimeError('capture failed')
+    failed = layout.check_wechat_vision_alignment({'code4102': 'wxid_x'}, check=broken,
+                                                  accounts=[{'account_id': 'wxid_x', 'pid': 7}],
+                                                  find_window=lambda pid: 1)
+    assert failed['code4102']['status'] == 'error'

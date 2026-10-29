@@ -52,6 +52,7 @@ class WeChatContext(AutomationContext):
         self._references: dict[str, np.ndarray] = {}
         self._located: dict[int, tuple[WindowFrame, Match]] = {}
         self._ocr: dict[tuple[int, tuple[int, int, int, int]], list[dict]] = {}
+        self._layout_repaired = False
 
     # -- observation --------------------------------------------------------
 
@@ -255,6 +256,24 @@ class WeChatContext(AutomationContext):
         x, y, w, h = box
         self.windows.click(frame.hwnd, x + w / 2, y + h / 2, double=double)
 
+    def repair_layout_once(self) -> bool:
+        """Lazy repair: re-measure and align once when no known scene is recognized at all.
+
+        Opening reuses a recorded alignment without capturing, so a miss with
+        zero recognized scenes may be layout drift the record could not see.
+        At most once per context; any recognized scene means the miss is not layout.
+        """
+        if self._layout_repaired or not hasattr(self.windows, 'ensure_aligned'):
+            return False
+        if self.scenes(update=True):
+            return False
+        self._layout_repaired = True
+        self.windows.ensure_aligned(force=True, reason='scene_not_found')
+        self._located.clear()
+        self._ocr.clear()
+        self.observe()
+        return True
+
     def wait_for(self, *views: View | int | str, timeout: float = 5.0, absent: bool = False) -> tuple[View, WindowFrame] | None:
         """Poll until any of ``views`` is visible (or, with ``absent``, all are gone)."""
         targets = [self.view(view) for view in views]
@@ -267,6 +286,9 @@ class WeChatContext(AutomationContext):
             if hits and not absent:
                 return hits[0]
             if time.monotonic() >= deadline:
+                if not absent and self.repair_layout_once():
+                    deadline = time.monotonic() + timeout
+                    continue
                 names = '、'.join(view.title for view in targets)
                 raise SceneNotFound(f'等待{"离开" if absent else ""}场景超时：{names}', self.frames)
             time.sleep(POLL_SECONDS)
@@ -292,6 +314,8 @@ class WeChatContext(AutomationContext):
         routes = [route for current, _ in visible
                   if current.id is not None and (route := self.navigator.find_scene_route(current.id, target.id)) is not None]
         if not routes:
+            if self.repair_layout_once():
+                return self.go_scene(target, timeout=timeout)
             seen = '、'.join(current.title for current, _ in visible) or '未识别'
             raise SceneNotFound(f'没有从当前画面（{seen}）到「{target.title}」的标注路径', self.frames)
         for edge in min(routes, key=len):

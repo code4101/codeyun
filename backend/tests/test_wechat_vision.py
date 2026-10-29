@@ -312,3 +312,147 @@ def test_layout_metadata_roundtrip(tmp_path):
 def test_standard_rect_is_right_half():
     from backend.core.messaging.wechat_vision.window import standard_rect
     assert standard_rect((0, 0, 1920, 1152)) == (960, 0, 1920, 1152)
+
+
+
+# -- alignment record: align once per WeChat run, Win32-only fast path ----------
+
+from backend.core.messaging.wechat_vision import alignment
+
+SNAP = {'pid': 27364, 'create_time': 1761700000.123, 'hwnd': 11339020, 'iconic': False,
+        'visible': [960, 0, 1920, 1152]}
+MEASURED = {'nav_edge_x': 58, 'divider_x': 335, 'input_top_y': 796}
+
+
+def test_alignment_record_roundtrip(tmp_path):
+    assert alignment.load_record('wxid_a', tmp_path) is None
+    alignment.save_record('wxid_a', SNAP, MEASURED, root=tmp_path, now=100.0)
+    record = alignment.load_record('wxid_a', tmp_path)
+    assert record['measured'] == MEASURED and record['aligned_at'] == 100.0
+    assert record['layout_hash'] == alignment.layout_hash() and record['visible'] == SNAP['visible']
+    alignment.record_path(tmp_path).write_text('{broken', encoding='utf-8')
+    assert alignment.load_record('wxid_a', tmp_path) is None  # broken record: one full alignment
+
+
+@pytest.mark.parametrize('change, reason', [
+    ({}, None),
+    ({'pid': 1}, 'pid_changed'),
+    ({'create_time': 1761799999.0}, 'create_time_changed'),
+    ({'hwnd': 7}, 'hwnd_changed'),
+    ({'visible': [950, 0, 1910, 1152]}, 'rect_changed'),
+    ({'iconic': True, 'visible': None}, None),  # minimized is not drift
+])
+def test_drift_reason(tmp_path, change, reason):
+    record = alignment.save_record('wxid_a', SNAP, MEASURED, root=tmp_path)
+    assert alignment.drift_reason(record, {**SNAP, **change}) == reason
+    assert alignment.drift_reason(None, SNAP) == 'no_record'
+
+
+def test_drift_reason_on_changed_layout_constant(tmp_path, monkeypatch):
+    record = alignment.save_record('wxid_a', SNAP, MEASURED, root=tmp_path)
+    from backend.core.messaging.wechat_vision import window
+    monkeypatch.setattr(window, 'STANDARD_LAYOUT', {**window.STANDARD_LAYOUT, 'divider_x': 340})
+    assert alignment.drift_reason(record, SNAP) == 'layout_changed'
+
+
+class AlignWindows:
+    """WeChatWindows.ensure_aligned with recorded fit/align calls and a fake snapshot."""
+
+    def __init__(self, account_id='wxid_a', pid=27364, hwnd=11339020):
+        from backend.core.messaging.wechat_vision.window import WeChatWindows
+        self.account_id, self.pid, self.main_hwnd, self.calls = account_id, pid, hwnd, []
+        self.ensure_aligned = WeChatWindows.ensure_aligned.__get__(self)
+
+    def _fit(self, size):
+        self.calls.append('fit')
+
+    def align_layout(self, chat_open=None):
+        self.calls.append('align')
+        return {'after': MEASURED, 'drags': {'divider_x': 0}}
+
+
+@pytest.fixture
+def records(tmp_path, monkeypatch):
+    snap = dict(SNAP)
+    monkeypatch.setattr(alignment, 'snapshot', lambda pid, hwnd: {**snap, 'pid': pid, 'hwnd': hwnd})
+    monkeypatch.setattr(alignment, 'record_path', lambda root=None: tmp_path / 'alignment-state.json')
+    return snap
+
+
+def test_ensure_aligned_full_then_fast_then_full_after_move(records):
+    windows = AlignWindows()
+    assert windows.ensure_aligned()['path'] == 'full' and windows.calls == ['fit', 'align']
+    assert windows.ensure_aligned()['path'] == 'fast' and windows.calls == ['fit', 'align']  # no capture, no drag
+    records['visible'] = [900, 0, 1860, 1152]  # moved by hand
+    result = windows.ensure_aligned()
+    assert result == {**result, 'path': 'full', 'reason': 'rect_changed'} and windows.calls.count('align') == 2
+    assert AlignWindows(pid=999).ensure_aligned()['reason'] == 'pid_changed'
+
+
+def test_lazy_layout_repair_runs_at_most_once(monkeypatch):
+    monkeypatch.setattr(context_module, 'POLL_SECONDS', 0)
+    repairs = []
+
+    class Windows(FakeWindows):
+        def ensure_aligned(self, **kwargs):
+            repairs.append(kwargs)
+
+    tree = [{'type': 'folder', 'title': '场景', 'children': [
+        {'id': 'image-0001', 'type': 'image', 'title': '主窗口', 'filename': '0001.png', 'width': 200,
+         'height': 160, 'window': 'main', 'shapes': [], 'children': []}]}]
+    ctx = WeChatContext(Windows(frame(canvas())), tree)
+    monkeypatch.setattr(ctx, 'is_visible', lambda view, update=False: None)
+    monkeypatch.setattr(ctx, 'scenes', lambda update=False: [])
+    with pytest.raises(SceneNotFound):
+        ctx.wait_for('主窗口', timeout=0)
+    with pytest.raises(SceneNotFound):
+        ctx.wait_for('主窗口', timeout=0)
+    assert repairs == [{'force': True, 'reason': 'scene_not_found'}]
+
+
+def test_lazy_repair_skipped_when_a_scene_is_recognized(monkeypatch):
+    class Windows(FakeWindows):
+        def ensure_aligned(self, **kwargs):
+            raise AssertionError('layout is fine when a known scene is visible')
+
+    ctx = WeChatContext(Windows(frame(canvas())), [])
+    monkeypatch.setattr(ctx, 'scenes', lambda update=False: [('主窗口', None)])
+    assert ctx.repair_layout_once() is False
+
+
+def test_periodic_check_fresh_record_does_not_capture(records):
+    alignment.save_record('wxid_a', records, MEASURED, now=1000.0)
+
+    def never(*args, **kwargs):
+        raise AssertionError('fresh record must not take the lease or capture')
+    result = alignment.periodic_check('wxid_a', 27364, 11339020, now=2000.0, hold=never, idle=never,
+                                      windows_factory=never)
+    assert result['status'] == 'fresh'
+
+
+def test_periodic_check_stale_or_drifted_measures_under_lease(records):
+    from contextlib import nullcontext
+    alignment.save_record('wxid_a', records, MEASURED, now=0.0)
+    seen = []
+
+    class Windows:
+        def __init__(self, account_id, pid, hwnd):
+            pass
+
+        def ensure_aligned(self, reason=None):
+            seen.append(reason)
+            return {'path': 'full', 'drags': {'divider_x': 0}}
+    stale = alignment.periodic_check('wxid_a', 27364, 11339020, now=alignment.RECHECK_SECONDS + 1,
+                                     hold=nullcontext, idle=lambda: 600, windows_factory=Windows)
+    assert stale['status'] == 'full' and seen == ['stale']
+    busy = alignment.periodic_check('wxid_a', 27364, 11339020, now=alignment.RECHECK_SECONDS + 1,
+                                    hold=nullcontext, idle=lambda: 5, windows_factory=Windows)
+    assert busy == {'status': 'skipped', 'reason': 'user_active', 'drift': 'stale'}
+
+    def busy_lease():
+        raise RuntimeError('resource_busy')
+    skipped = alignment.periodic_check('wxid_a', 27364, 11339020, now=alignment.RECHECK_SECONDS + 1,
+                                       hold=busy_lease, idle=lambda: 600, windows_factory=Windows)
+    assert skipped['reason'] == 'lease_unavailable' and seen == ['stale']
+    records['iconic'], records['visible'] = True, None
+    assert alignment.periodic_check('wxid_a', 27364, 11339020)['reason'] == 'minimized'
