@@ -1,15 +1,16 @@
 /** Protocol 1 values; identical archive boundary to backend/core/project_graph/codec.py. */
-import { equal, type Objects, type Change } from '../../../frontend/src/collaboration/objectState.ts';
+import { equal, rebaseChange, type Objects, type Change } from '../../../frontend/src/collaboration/objectState.ts';
 export { equal, differences, changed, type Objects, type Change } from '../../../frontend/src/collaboration/objectState.ts';
 /** Rebase independent insert/delete operations on the shared drawing order.
  * Existing-object reorder wins over an unchanged order; two incompatible
- * reorders remain a visible conflict. No object content is silently merged. */
+ * reorders remain a visible conflict. Object content merges field by field
+ * (rebaseChange): only the same field changed differently on both sides conflicts. */
 export function rebaseLocal(base: Objects, local: Change[], remote: Objects): Change[] {
   return local.flatMap(change => {
     const current = remote[change.id] ?? null;
     if (equal(current, change.after)) return [];
     if (equal(current, change.before)) return [{ ...change, before: current }];
-    if (change.id !== '@order' || !change.after || !current) throw new Error(`对象 ${change.id} 已被其他协作者修改`);
+    if (change.id !== '@order' || !change.after || !current) return rebaseChange(change, remote);
     const original = base['@order'].value as string[], wanted = change.after.value as string[], received = current.value as string[];
     const common = new Set(original.filter(id => wanted.includes(id) && received.includes(id)));
     const oldOrder = original.filter(id => common.has(id)), localOrder = wanted.filter(id => common.has(id)), remoteOrder = received.filter(id => common.has(id));

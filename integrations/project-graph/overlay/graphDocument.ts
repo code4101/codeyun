@@ -58,7 +58,7 @@ export function applyObjects(project: Project, before: Objects, next: Objects) {
       attachments.set(blob, Promise.resolve(next[id].value)); project.attachments.set(uuid, blob);
     }
   }
-  if ([...changedIds].some(id => id.startsWith('@gallery:'))) applyGallery(project, next);
+  applyGallery(project, next, changedIds);
   const existing = new Map(project.stage.map(item => [item.uuid, item]));
   const closure = new Set<string>();
   function visit(id: string) {

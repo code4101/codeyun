@@ -83,3 +83,38 @@ def test_failures_note_and_needs_attention_on_codehub(monkeypatch, tmp_path):
     assert root == 'local' and record['status'] == 'failed' and record['error'].startswith('needs_attention：')
     assert (pkg / '说明.md').read_text(encoding='utf-8').count('档位 script') == 3
     assert q.run_one(hub=hub)['processed'] is None
+
+
+def test_note_never_touches_packaged_dir(monkeypatch, tmp_path):
+    pkg = tmp_path / 'pkg'
+    pkg.mkdir()
+    (pkg / 'manifest.json').write_text('{}', encoding='utf-8')
+    (pkg / '说明.md').write_text('原文', encoding='utf-8')
+    monkeypatch.setattr(q, 'queue_dir', lambda: tmp_path)
+    monkeypatch.setattr(q, 'busy_processes', lambda: [])
+
+    class Proc:
+        returncode, stdout, stderr = 1, '', 'boom'
+
+    monkeypatch.setattr(q.subprocess, 'run', lambda *a, **k: Proc())
+    out = q.run_one(hub=Hub(pkg))
+    assert out['processed']['note_appended'] is False
+    assert (pkg / '说明.md').read_text(encoding='utf-8') == '原文'
+    assert (tmp_path / 'queue.jsonl').exists()
+
+
+def test_md_v3_chain_skips_whole_round(monkeypatch, tmp_path):
+    import psutil
+
+    class P:
+        def __init__(self, pid, cmd):
+            self.info = {'pid': pid, 'cmdline': cmd}
+
+    procs = [P(49048, ['powershell.exe', '-File', r'C:\t\md-v3-20261029\chain.ps1']),
+             P(7, ['pwsh.exe', '-File', r'C:\x\chain.ps1']),
+             P(8, ['python.exe', 'unrelated.py'])]
+    monkeypatch.setattr(psutil, 'process_iter', lambda attrs: procs)
+    assert [b.split(':')[0] for b in q.busy_processes()] == ['49048', '7']
+    monkeypatch.setattr(q, 'queue_dir', lambda: tmp_path)
+    monkeypatch.setattr(q.subprocess, 'run', lambda *a, **k: (_ for _ in ()).throw(AssertionError('ran')))
+    assert q.run_one(hub=Hub(tmp_path))['skipped'] == 'busy'

@@ -66,23 +66,25 @@ class WindowFrame:
         return self.image.shape[1], self.image.shape[0]
 
 
-def process_windows(pid: int) -> list[int]:
-    """Visible top-level windows of ``pid`` in Z order (topmost first)."""
+def process_windows(pid: int, *, include_hidden: bool = False) -> list[int]:
+    """Visible (or, on request, also hidden) top-level windows of ``pid`` in Z order (topmost first)."""
     import win32gui
     import win32process
     found: list[int] = []
 
     def collect(hwnd, _):
-        if win32gui.IsWindowVisible(hwnd) and win32process.GetWindowThreadProcessId(hwnd)[1] == pid:
+        if ((include_hidden or win32gui.IsWindowVisible(hwnd))
+                and win32process.GetWindowThreadProcessId(hwnd)[1] == pid):
             found.append(hwnd)
         return True
     win32gui.EnumWindows(collect, None)
     return found
 
 
-def find_main_window(pid: int) -> int:
+def find_main_window(pid: int, *, include_hidden: bool = False) -> int:
+    """The unique main window; include_hidden also finds one closed to the tray."""
     import win32gui
-    mains = [hwnd for hwnd in process_windows(pid)
+    mains = [hwnd for hwnd in process_windows(pid, include_hidden=include_hidden)
              if win32gui.GetClassName(hwnd).endswith(MAIN_CLASS_SUFFIX) and win32gui.GetWindowText(hwnd) == '微信']
     if len(mains) != 1:
         raise RuntimeError(f'微信主窗口不唯一或不存在（{len(mains)} 个）')
@@ -108,10 +110,13 @@ class WeChatWindows:
         if pid is None:
             from pyxllib.autogui.wechat_accounts import check_account
             pid = int(check_account(account_id, [])['sender']['pid'])
-        main = find_main_window(pid)
+        main = find_main_window(pid, include_hidden=True)
         foreground = win32gui.GetForegroundWindow()
+        # Closing the main window only hides it to the tray; show it for this
+        # session and hide it again afterwards, like a minimized window.
+        hidden = not win32gui.IsWindowVisible(main)
         iconic = bool(win32gui.IsIconic(main))
-        if iconic:
+        if hidden or iconic:
             win32gui.ShowWindow(main, win32con.SW_SHOWNOACTIVATE)
             time.sleep(SETTLE_SECONDS)
         windows = cls(account_id, pid, main)
@@ -124,7 +129,9 @@ class WeChatWindows:
                 if foreground and foreground != main and win32gui.IsWindow(foreground):
                     windows._focus(foreground)
             finally:
-                if iconic:
+                if hidden:
+                    win32gui.ShowWindow(main, win32con.SW_HIDE)
+                elif iconic:
                     win32gui.ShowWindow(main, win32con.SW_MINIMIZE)
 
     def ensure_aligned(self, *, force: bool = False, reason: str | None = None,

@@ -248,11 +248,27 @@ def restore_prg(session: Session, entry: GraphResource, content: bytes) -> None:
     session.commit()
 
 
+def merge_fields(key: str, base: dict | None, mine: dict | None, theirs: dict | None) -> dict | None:
+    """Field-level three-way merge of one object; the same field changed differently is a 409."""
+    if not (isinstance(base, dict) and isinstance(mine, dict) and isinstance(theirs, dict)):
+        raise HTTPException(409, f'对象 {key} 一方删除、另一方修改，上传的 PRG 与之冲突，未保存')
+    missing, result, conflicts = object(), {}, []
+    for name in dict.fromkeys([*theirs, *mine]):
+        b, m, t = base.get(name, missing), mine.get(name, missing), theirs.get(name, missing)
+        value = m if m == t or b == t else t if b == m else conflicts.append(name) or t
+        if value is not missing:
+            result[name] = value
+    if conflicts:
+        raise HTTPException(409, f'对象 {key} 的字段 {"、".join(conflicts)} 已被其他人改成不同的值，上传的 PRG 与之冲突，未保存')
+    return result
+
+
 def prg_changes(base: dict | None, mine: dict, theirs: dict) -> dict[str, dict | None]:
     """Object changes for an uploaded PRG (`mine`) against stored objects (`theirs`).
 
     With `base` (the revision the uploader edited) only the uploader's own changes
-    apply, three-way: a key both sides changed differently is a 409 conflict.
+    apply, three-way and field by field: only a field of one object both sides
+    changed to different values (or delete versus edit) is a 409 conflict.
     Without it the upload replaces the graph. Gallery objects missing from the
     upload are never deleted: native PG drops that namespace on save.
     """
@@ -263,10 +279,11 @@ def prg_changes(base: dict | None, mine: dict, theirs: dict) -> dict[str, dict |
             continue
         if mine.get(key) == reference.get(key):
             continue
-        if base is not None and theirs.get(key) not in (base.get(key), mine.get(key)):
-            raise HTTPException(409, f'对象 {key} 已被其他人修改，上传的 PRG 与之冲突，未保存')
-        if theirs.get(key) != mine.get(key):
-            changes[key] = mine.get(key)
+        value = mine.get(key)
+        if base is not None and theirs.get(key) not in (base.get(key), value):
+            value = merge_fields(key, base.get(key), value, theirs.get(key))
+        if theirs.get(key) != value:
+            changes[key] = value
     return changes
 
 

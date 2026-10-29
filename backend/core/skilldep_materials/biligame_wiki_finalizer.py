@@ -22,6 +22,8 @@ from .offline_finalize_common import (file_name, front_matter, load_originals, r
 
 MATERIALS = ['sd-eb83d93fe1ea', 'sd-6a51ab343040', 'sd-d2698ea4cc3e']
 INDEX = 'data/pages.csv'
+DROPPED = 'evidence/dropped_pages.csv'
+DROPPED_HEADER = ['site', 'title', 'page_id', 'revision_id', 'source_url', 'reason', 'wikitext_chars']
 INDEX_HEADER = ['site', 'title', 'page_id', 'revision_id', 'revision_timestamp', 'source_url', 'export_file',
                 'fetched_at', 'md_path', 'md_bytes']
 
@@ -69,7 +71,7 @@ _ITALIC = re.compile(r"''(.+?)''")
 _COMMENT = re.compile(r'<!--.*?-->', re.S)
 _TEMPLATE = re.compile(r'\{\{(?!\{)((?:[^{}]|\{(?!\{)|\}(?!\}))*)\}\}')
 _PIPE = '\x00'  # {{!}} and pipes inside converted links, restored after template expansion
-_DROP_BLOCKS = re.compile(r'<(gallery|bilicontributors|bvideo|references|templatestyles|style|script)\b[^>]*?'
+_DROP_BLOCKS = re.compile(r'<(bilicontributors|bvideo|references|templatestyles|style|script)\b[^>]*?'
                           r'(?:/>|>.*?</\1\s*>)', re.S | re.I)
 
 # Purely presentational / navigation templates: dropped with their arguments.
@@ -129,7 +131,7 @@ def _expand(body: str, title: str) -> str:
         return '\n\n> ' + text_args[0] + (f' —— {text_args[1]}' if len(text_args) > 1 else '') + '\n\n' if text_args else ''
     if key in ('参考', 'ref', '注释'):
         return f'（{text_args[0]}）' if text_args else ''
-    if key in STYLE_TEMPLATES:
+    if key in STYLE_TEMPLATES and not named:  # with named fields ({{道具|道具名称=…}}) it is an infobox
         return text_args[-1] if text_args else ''
     if named:
         rows = [f'- {k}：{v}' for k, v in named.items() if v and not re.fullmatch(r'[\w.-]+\.(?:png|jpe?g|gif|webp)', v, re.I)]
@@ -148,7 +150,14 @@ def _expand_templates(text: str, title: str) -> str:
     return text.replace('{{', '').replace('}}', '').replace(_PIPE, '|')
 
 
+def _gallery(m: re.Match) -> str:
+    """``<gallery>`` image list -> its captions as a list (the images themselves are not shipped)."""
+    caps = [line.split('|')[-1].strip() for line in m.group(1).split('\n') if '|' in line]
+    return '\n' + ''.join(f'- {c}\n' for c in caps if c and not re.fullmatch(r'\d+px|link=.*', c)) + '\n'
+
+
 def _html(text: str) -> str:
+    text = re.sub(r'<gallery\b[^>]*>(.*?)</gallery\s*>', _gallery, text, flags=re.S | re.I)
     text = _DROP_BLOCKS.sub('', text)
     text = re.sub(r'<br\s*/?\s*>', '\n', text, flags=re.I)
     text = re.sub(r'<h([1-6])[^>]*>(.*?)</h\1\s*>', lambda m: '\n' + '=' * int(m.group(1)) + m.group(2) + '=' * int(m.group(1)) + '\n',
@@ -241,11 +250,15 @@ def render(target: Path, material_id: str, limit: int | None = None) -> dict[str
     names = unique_names([(f'{p["site"]}#{p["page_id"]}#{i}', f'{p["site"]}/{file_name(p["title"])}')
                           for i, p in enumerate(pages)])
     out: dict[str, bytes] = {}
-    rows = []
+    rows, dropped = [], []
     for i, p in enumerate(pages):
         rel = f'data/{names[f"{p["site"]}#{p["page_id"]}#{i}"]}.md'
         url = page_url(p['site'], p['title'])
-        body = wikitext_to_md(p['text'], p['title']) if p['text'].strip() else '（页面正文为空）\n'
+        body = wikitext_to_md(p['text'], p['title']) if p['text'].strip() else ''
+        if not re.sub(r'[\s#>*|｜：:-]', '', body):  # nothing readable: not shipped, listed in evidence/
+            reason = 'empty_wikitext' if not p['text'].strip() else 'no_text_after_conversion'
+            dropped.append([p['site'], p['title'], p['page_id'], p['revision_id'], url, reason, len(p['text'])])
+            continue
         md = front_matter({'title': p['title'], 'site': p['site'], 'page_id': p['page_id'],
                            'revision_id': p['revision_id'], 'revision_timestamp': p['timestamp'],
                            'source_url': url, 'fetched_at': p['export']['fetched_at']})
@@ -253,7 +266,7 @@ def render(target: Path, material_id: str, limit: int | None = None) -> dict[str
         out[rel] = data
         rows.append([p['site'], p['title'], p['page_id'], p['revision_id'], p['timestamp'], url,
                      p['export']['path'], p['export']['fetched_at'], rel, len(data)])
-    return {'files': out, 'rows': rows, 'sites': sites, 'skipped': skipped, 'manifest': manifest}
+    return {'files': out, 'rows': rows, 'dropped': dropped, 'sites': sites, 'skipped': skipped, 'manifest': manifest}
 
 
 def trial(target: Path, material_id: str, n: int) -> dict[str, bytes]:
@@ -266,21 +279,31 @@ def build(target: Path, material_id: str) -> dict[str, Any]:
     r = render(target, material_id)
     out = dict(r['files'])
     out[INDEX] = csv_bytes(INDEX_HEADER, r['rows'])
-    empty = sum(1 for f in r['files'].values() if f.rstrip().endswith('（页面正文为空）'.encode()))
+    out[DROPPED] = csv_bytes(DROPPED_HEADER, r['dropped'])
+    reasons = {k: sum(1 for d in r['dropped'] if d[5] == k) for k in ('empty_wikitext', 'no_text_after_conversion')}
+    skipped = sum(r['skipped'].values())
     scope = {'kind': 'full', 'summary': f'biligame wiki {len(r["sites"])} 站 {len(r["rows"])} 页正文 Markdown',
-             'sites': len(r['sites']), 'pages': len(r['rows']), 'empty_pages': empty,
+             'sites': len(r['sites']), 'pages': len(r['rows']), 'dropped_pages': reasons,
              'pages_by_site': {s: v['pages'] for s, v in sorted(r['sites'].items())},
              'skipped_non_article': r['skipped'], 'originals_verified': verified}
     out['schema.json'] = (json.dumps({
         'data/<site>/<title>.md': 'one main-namespace page: YAML front matter (title, site, page_id, revision_id, '
                                   'revision_timestamp, source_url, fetched_at) + Markdown body converted from wikitext; '
-                                  'templates/tables kept as wikitext',
-        INDEX: {'columns': INDEX_HEADER}}, ensure_ascii=False, indent=1) + '\n').encode()
+                                  'templates expanded to text or k：v lists, tables flattened, HTML stripped',
+        INDEX: {'columns': INDEX_HEADER},
+        DROPPED: {'columns': DROPPED_HEADER, 'note': 'pages with no readable text; not in data/'}}, ensure_ascii=False, indent=1) + '\n').encode()
     out['provenance.json'] = (json.dumps({
         'material_id': material_id, 'publisher': 'wiki.biligame.com (BWIKI)', 'generated_at': utc_now(),
         'originals': f'originals/{material_id}/ (MediaWiki API export XML + siteinfo, SHA-256 verified)',
         'converter': 'backend/core/skilldep_materials/biligame_wiki_finalizer.py (offline, latest revision wikitext)',
         'scope': scope}, ensure_ascii=False, indent=1) + '\n').encode()
+    out['说明.md'] = (f'# {material_id} 整理说明\n\n'
+                     f'- {utc_now()} 离线整理（biligame_wiki_finalizer）：{len(r["sites"])} 站，'
+                     f'{len(r["rows"])} 页主命名空间正文转 Markdown（data/<站>/<标题>.md，索引 {INDEX}）。\n'
+                     f'- 未作为正文交付：重定向/非主命名空间页 {skipped} 个（解析时跳过）；原始 wikitext 为空 '
+                     f'{reasons["empty_wikitext"]} 页、转换后无可读文字（空模板/占位页）'
+                     f'{reasons["no_text_after_conversion"]} 页，清单见 {DROPPED}。\n'
+                     '- 目录/列表页与一句话短词条保留在 data/。\n').encode()
     return {'files': out, 'records': {INDEX: len(r['rows'])}, 'scope': scope, 'source': {'download_manifest':
             f'originals/{material_id}/manifest.json'}}
 

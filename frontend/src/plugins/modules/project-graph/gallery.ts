@@ -84,11 +84,19 @@ export function galleryPreview(objects: Objects): GalleryPreview {
   }).slice(0, 64)
   return { nodes, edges }
 }
+/** Previews are derived per item object: an unchanged item (same object) is never rebuilt. */
+const previews = new WeakMap<object, GalleryPreview>()
+export const galleryPreviewStats = { built: 0 }
+function itemPreview(item: GalleryItem) {
+  let preview = previews.get(item)
+  if (!preview) { galleryPreviewStats.built++; preview = galleryPreview(item.objects); previews.set(item, preview) }
+  return preview
+}
 export function gallerySnapshot(objects: Objects, selection: string[] = [], readOnly = false): GallerySnapshot {
   const groups = objects[GALLERY_INDEX]?.groups ?? defaultGroups()
   const items = Object.entries(objects).filter(([key]) => key.startsWith(GALLERY_ITEM)).map(([, value]) => {
     const item = value as unknown as GalleryItem
-    return { id: item.id, groupId: item.groupId, title: item.title, createdAt: item.createdAt, objectCount: item.objects['@order'].value.length, preview: galleryPreview(item.objects) }
+    return { id: item.id, groupId: item.groupId, title: item.title, createdAt: item.createdAt, objectCount: item.objects['@order'].value.length, preview: itemPreview(item) }
   })
   const title = selection.map(id => objects[id]?.text).find(text => typeof text === 'string' && text.trim()) ?? '选中子图'
   return { groups, items, selection: { ids: selection, title: String(title).slice(0, 120) }, readOnly }

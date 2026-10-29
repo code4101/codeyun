@@ -58,6 +58,9 @@ export class ObjectSession {
   private initialized = false;
   private resetting = false;
   private snapshotNext = false;
+  private settleFirst?: { resolve: () => void; reject: (error: Error) => void };
+  /** Settles once: the first joined snapshot, or the first failure before it (refused, closed, no credentials). */
+  readonly firstSnapshot = new Promise<void>((resolve, reject) => { this.settleFirst = { resolve, reject }; });
   get hasUnsaved() { return this.dirty || !!this.pending || this.blocked; }
   markDirty() { if (!this.readOnly) { this.dirty = true; void this.preserve().catch(error => this.fail(error)); } }
 
@@ -68,6 +71,7 @@ export class ObjectSession {
     private readonly document: ObjectDocument) {
     try { this.draft = JSON.parse(sessionStorage.getItem(draftKey) || 'null') ?? undefined; this.pending = this.draft?.pending; }
     catch { this.message = '本地草稿读取失败，请保留当前页面并下载文件'; this.blocked = true; }
+    this.firstSnapshot.catch(() => {});
     this.document.setEditable(false);
   }
   /** Call after the provider's UI has initialized; dispose when the document closes. */
@@ -114,10 +118,12 @@ export class ObjectSession {
         this.message = '连接已断开，编辑已暂停；正在重连…';
         for (const item of this.requests.values()) { clearTimeout(item.timer); item.reject(new Error('协作连接中断，本地修改已保留')); }
         this.requests.clear(); if (!this.resetting) void this.preserve(); this.publishAccess(); this.render();
+        if (!this.initialized) this.settleFirst?.reject(new Error('协作连接未建立'));
         if (!this.disposed) this.retry = setTimeout(() => void this.connect(), 1500);
       };
     } catch (error) {
       this.message = String(error); this.render();
+      if (!this.initialized) this.settleFirst?.reject(error instanceof Error ? error : new Error(String(error)));
       if (!this.disposed) this.retry = setTimeout(() => void this.connect(), 3000);
     }
   }
@@ -197,7 +203,7 @@ export class ObjectSession {
       this.base = server; this.pending = undefined; this.connected = true; this.initialized = true; this.resetting = false;
       this.document.setEditable(!this.readOnly && !this.blocked);
       if (!this.blocked) this.message = this.readOnly ? '只读 · 已连接协作' : '协作已连接';
-      await this.preserve(); this.publishAccess(); this.render();
+      await this.preserve(); this.publishAccess(); this.render(); this.settleFirst?.resolve();
     } else if (message.type === 'presence') {
       this.peers = message.peers; this.locks = message.locks; this.render();
     } else if (message.type === 'cursor') {

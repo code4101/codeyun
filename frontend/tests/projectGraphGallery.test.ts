@@ -170,3 +170,22 @@ test('with a canvas selection the group row stores in one click; the chevron alo
   assert.match(source, /if \(!selected\.value\) return toggle\(groupId\)/, 'without a selection the row still folds');
   assert.match(source, /!selected\.value && Date\.now\(\) - storedAt >= 500\) edit\('group'/, 'rename only without a selection, never right after a store');
 });
+
+test('gallery applies per entry: one changed item rebuilds only that preview', async () => {
+  const { gallerySnapshot, galleryPreviewStats } = await import('../src/plugins/modules/project-graph/gallery.ts')
+  const item = (id: string) => ({ id, groupId: 'todo', title: id, createdAt: 1, objects: { '@order': { value: ['n'] }, n: { uuid: 'n', _: 'TextNode', location: [0, 0], size: [10, 10] } } })
+  const objects: Record<string, any> = { '@gallery:index': { version: 1, groups: [{ id: 'todo', title: '待办' }] } }
+  for (const id of ['a', 'b', 'c']) objects['@gallery:item:' + id] = item(id)
+  const start = galleryPreviewStats.built
+  gallerySnapshot(objects)
+  assert.equal(galleryPreviewStats.built - start, 3)
+  gallerySnapshot(objects)
+  assert.equal(galleryPreviewStats.built - start, 3, 'unchanged entries are not rebuilt')
+  gallerySnapshot({ ...objects, '@gallery:item:b': { ...item('b'), title: 'renamed' } })
+  assert.equal(galleryPreviewStats.built - start, 4, 'only the changed item')
+  const { readFile } = await import('node:fs/promises')
+  const archive = await readFile(new URL('../../integrations/project-graph/overlay/galleryArchive.ts', import.meta.url), 'utf8')
+  assert.match(archive, /for \(const key of keys\) \{ if \(objects\[key\]\) next\[key\] = objects\[key\]; else delete next\[key\]; \}/)
+  const document = await readFile(new URL('../../integrations/project-graph/overlay/graphDocument.ts', import.meta.url), 'utf8')
+  assert.match(document, /applyGallery\(project, next, changedIds\)/, 'object application patches only changed gallery entries')
+})

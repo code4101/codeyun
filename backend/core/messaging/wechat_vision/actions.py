@@ -146,6 +146,9 @@ def image_preview_similarity(context: WeChatContext, path: Path) -> float:
     # Low threshold: an image with a light-grey canvas differs from the white
     # input box by only ~15 levels; a coarse threshold finds a stray text line.
     content = (np.abs(region - background).max(axis=2) > 8).astype(np.uint8)
+    # Opening first drops the 1-2px text caret beside the preview; closing alone
+    # merged it into the blob and widened the box.
+    content = cv2.morphologyEx(content, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     content = cv2.morphologyEx(content, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     count, _, stats, _ = cv2.connectedComponentsWithStats(content)
     if count < 2:
@@ -155,12 +158,35 @@ def image_preview_similarity(context: WeChatContext, path: Path) -> float:
     if source is None or width < 16 or height < 16:
         return 0.0
     preview = frame.image[y + top:y + top + height, x + left:x + left + width]
-    scaled = cv2.resize(source, (int(width), int(height)), interpolation=cv2.INTER_AREA)
     # Rounded corners and resampling differ at the edges only; compare the interior.
     inset = max(2, min(width, height) // 12)
     inner = (slice(inset, height - inset), slice(inset, width - inset))
-    diff = np.abs(preview[inner].astype(np.int16) - scaled[inner].astype(np.int16)).max(axis=2)
-    return float((diff <= 40).mean() * 100)
+    best = 0.0
+    for crop in preview_crops(source, width / height):
+        scaled = cv2.resize(crop, (int(width), int(height)), interpolation=cv2.INTER_AREA)
+        diff = np.abs(preview[inner].astype(np.int16) - scaled[inner].astype(np.int16)).max(axis=2)
+        best = max(best, float((diff <= 40).mean() * 100))
+    return best
+
+
+def preview_crops(source: np.ndarray, aspect: float) -> list[np.ndarray]:
+    """The whole image plus aspect-matched crops (start/centre/end).
+
+    WeChat letterboxes nothing: an extreme wide or tall image is shown cropped
+    to a capped aspect in the draft (2400x600 showed ~3.2:1), so a whole-image
+    resize misaligns every stripe. Ratios within 10% only use the whole image.
+    """
+    h, w = source.shape[:2]
+    crops = [source]
+    if abs((w / h) / aspect - 1) <= 0.1:
+        return crops
+    if w / h > aspect:
+        span = max(1, round(h * aspect))
+        crops += [source[:, s:s + span] for s in (0, (w - span) // 2, w - span)]
+    else:
+        span = max(1, round(w / aspect))
+        crops += [source[s:s + span] for s in (0, (h - span) // 2, h - span)]
+    return crops
 
 
 def draft_shows_file(context: WeChatContext, name: str) -> bool:

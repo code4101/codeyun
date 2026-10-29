@@ -110,8 +110,15 @@ async function onMessage(event: MessageEvent) {
       ready = true
       // Ready was answered; the frame must now present the canvas in bounded time.
       presentTimer = setTimeout(() => failLoad('编辑器加载超时，请重新打开。'), 60000)
-      respond({ title: graphFileName(document?.title ?? props.title), bytes: document?.bytes.length ? document.bytes : null, createdAt: document?.createdAt, readOnly,
+      // Lazy: an object-stored graph arrived without its PRG; the frame waits for the snapshot.
+      const lazy = !!collaboration && !!document?.collaborative && !document.bytes.length
+      respond({ title: graphFileName(document?.title ?? props.title), bytes: document?.bytes.length ? document.bytes : null, lazy, createdAt: document?.createdAt, readOnly,
         collaboration, sync: !!props.storage.head, theme: hostTheme(), detailsActive: !!props.detailsActive, detailsTarget: props.detailsTarget || undefined, sharedToolbar: !!props.sharedToolbar, viewStateKey: props.viewStateKey })
+    } else if (message.type === 'full-content' && ready) {
+      // Lazy-open fallback: the snapshot did not arrive in time, read the whole PRG.
+      const document = await props.storage.read(props.documentId, { content: true })
+      if (closed) return
+      respond({ bytes: document?.bytes ?? null })
     } else if (message.type === 'clipboard-write' && ready) {
       setGraphClipboard(props.storage.clipboardScope ?? location.origin, message.payload)
       respond({ stored: true })

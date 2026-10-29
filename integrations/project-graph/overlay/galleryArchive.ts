@@ -31,8 +31,20 @@ export async function adoptArchiveExtras(project: Project, bytes: Uint8Array) {
 }
 export function galleryObjects(project: Project): Objects { return states.get(project) ?? {}; }
 export function galleryGeneration(project: Project) { return generations.get(project) ?? 0; }
-export function applyGallery(project: Project, objects: Objects) {
-  states.set(project, Object.fromEntries(Object.entries(objects).filter(([key]) => key.startsWith('@gallery:'))));
+/** Without `changed`: replace the whole gallery (open/import). With it: patch only the
+ * changed group index / item entries; unchanged entries keep their identity, so
+ * per-item derived data (previews) is not rebuilt. */
+export function applyGallery(project: Project, objects: Objects, changed?: Iterable<string>) {
+  if (!changed) {
+    states.set(project, Object.fromEntries(Object.entries(objects).filter(([key]) => key.startsWith('@gallery:'))));
+    generations.set(project, galleryGeneration(project) + 1);
+    return;
+  }
+  const keys = [...changed].filter(key => key.startsWith('@gallery:'));
+  if (!keys.length) return;
+  const next = { ...galleryObjects(project) };
+  for (const key of keys) { if (objects[key]) next[key] = objects[key]; else delete next[key]; }
+  states.set(project, next);
   generations.set(project, galleryGeneration(project) + 1);
 }
 export async function readGallery(project: Project, bytes: Uint8Array | null) {

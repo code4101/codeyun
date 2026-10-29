@@ -172,11 +172,13 @@ def run_daily_activity_list_sync_flow(
     # A previous attempt may stop inside a material/recast page.  Finish that
     # observed transaction before the list-sync cleanup tries to return to the
     # world; scene navigation must never decide a candidate's keep/recast action.
-    current_scene_id, _score, _frame = yield from context.current_scene(
+    current_match = yield from context.wait_scene(
+        wait=5,
         label="活动_每日清单同步：检查未完成镇物现场",
     )
+    current_scene_id = current_match.scene_id
     recovered_domain = None
-    if current_scene_id in {815, 817, 818, 819}:
+    if current_scene_id in {815, 817, 818, 819, 977}:
         recovered_domain = yield from run_domain_daily_flow(context)
 
     reader = plan_reader or read_daily_activity_discovery_plan

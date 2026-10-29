@@ -56,7 +56,7 @@ function fixture(initial = {}, provider = {}) {
     // This is the provider's explicit "export draft and resync" action.
     discardAfterExport() { this.resetFromServer(); }
   }
-  const session = new ParagraphSession(false, async () => ({url: 'ws://fixture', token: 'fixture'}), 'paragraph-draft',
+  const session = new ParagraphSession(false, provider.credentials ?? (async () => ({url: 'ws://fixture', token: 'fixture'})), 'paragraph-draft',
     (type, value) => events.push({type, value}), {
       capture: async () => { provider.onCapture?.(); return structuredClone(working); }, apply: (before, after) => { provider.onApply?.(before, after); working = structuredClone(after); },
       setEditable: value => { editable = value; }, setSaveState() {},
@@ -252,4 +252,11 @@ test('a log gap on reconnect falls back to the snapshot', async () => {
     await until(() => f.sockets.length === 2 && f.editable());
     assert.equal(f.working().a.text, 'x');
   } finally { f.session.dispose(); }
+});
+
+test('firstSnapshot settles on the first joined snapshot, or rejects when the connection is refused', async () => {
+  const ok = fixture({a: {text: 'x'}});
+  try { ok.session.start(); await ok.session.firstSnapshot; assert.equal(ok.working().a.text, 'x'); } finally { ok.session.dispose(); }
+  const refused = fixture({}, {credentials: async () => { throw new Error('403 拒绝'); }});
+  try { refused.session.start(); await assert.rejects(refused.session.firstSnapshot, /403/); } finally { refused.session.dispose(); }
 });

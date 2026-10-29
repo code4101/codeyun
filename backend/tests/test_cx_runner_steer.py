@@ -28,11 +28,11 @@ class FakeClient:
             self.put('turn/started', turn={'id': 'u1', 'status': 'inProgress'})
             return {'turn': {'id': 'u1'}}
         if method == 'turn/steer':
-            if self.steer_error:
-                raise RuntimeError(self.steer_error)
-        if method in {'turn/steer'} or self.steer_error:
+            # 轮次结束：steer 报错时它恰好刚结束，成功时补充并入后结束
             self.put('item/completed', turnId='u1', item={'id': 'm', 'type': 'agentMessage', 'text': '完成 42'})
             self.put('turn/completed', turn={'id': 'u1', 'status': 'completed'})
+            if self.steer_error:
+                raise RuntimeError(self.steer_error)
         return {}
 
 

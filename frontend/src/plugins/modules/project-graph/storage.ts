@@ -7,14 +7,16 @@ export interface GraphDocument { id: string; title: string; revision: number; by
 export interface GraphFolder { id: string; title: string; parentId: string }
 export interface GraphStorage {
   clipboardScope?: string
-  read(id: string): Promise<GraphDocument | undefined>
+  /** `content: true` forces the full PRG even when lazy object opening is on. */
+  read(id: string, options?: { content?: boolean }): Promise<GraphDocument | undefined>
   write(id: string, title: string, bytes: Uint8Array, expectedRevision: number, baseBytes?: Uint8Array): Promise<GraphDocument>
   collaborationCredentials?(id: string): Promise<{ url: string; token: string }>
   /** Cheap change probe (no content); enables live pull of remote saves. */
   head?(id: string): Promise<GraphHead>
 }
 export interface GraphHead { revision: number; role: GraphRole; collaborative: boolean; updatedAt: number }
-const lazyObjectOpen = () => { try { return localStorage.getItem('codeyun.project-graph.lazyObjectOpen') === '1' } catch { return false } }
+/** On by default; localStorage 'codeyun.project-graph.lazyObjectOpen' = '0' is the escape hatch. */
+export const lazyObjectOpen = () => { try { return localStorage.getItem('codeyun.project-graph.lazyObjectOpen') !== '0' } catch { return true } }
 const encode = (bytes: Uint8Array) => {
   let binary = ''
   for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
@@ -94,9 +96,9 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
       url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
       return { url: url.href, token: user.token! }
     },
-    // Opt-in (localStorage 'codeyun.project-graph.lazyObjectOpen' = '1'): an object-stored
-    // graph opens without downloading its PRG; the canvas starts from the collaboration snapshot.
-    async read(id) { return document(await request(`/${id}${lazyObjectOpen() ? '?content=false' : ''}`)) },
+    // Lazy by default: an object-stored graph opens without downloading its PRG; the canvas
+    // starts from the collaboration snapshot and falls back to read(id, { content: true }).
+    async read(id, options) { return document(await request(`/${id}${lazyObjectOpen() && !options?.content ? '?content=false' : ''}`)) },
     async head(id) {
       const row = await request(`/${id}/head`)
       return { revision: row.revision, role: row.role, collaborative: row.collaborative === true, updatedAt: row.updatedAt }

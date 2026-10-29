@@ -40,6 +40,7 @@ import { setSubWindowOpenMode } from '@/core/subWindowOpen';
 import { openBrowserSettings } from './browserSettings';
 import { FollowingControllerUtils, SelectionDetailsService, configureDetails, configureDetailsAccess, retainDetailsTarget, setNodeReference, updateNodeDetails } from './selectionDetails';
 import { ObjectCollaboration } from './collaboration';
+import { LAZY_SNAPSHOT_MS, lazyOpen } from '../../../frontend/src/collaboration/lazyOpen';
 import { BodyPreviewRenderer } from './bodyPreviewRenderer';
 import { subscribeBodyPreview } from './bodyPreviewSettings';
 import { readGallery, writeGallery, galleryGeneration, galleryObjects, archivedStage, adoptArchiveExtras } from './galleryArchive';
@@ -417,6 +418,8 @@ async function boot() {
   project.disposeService('camera');
   project.loadService(PersistentCamera);
   if (typeof result.viewStateKey === 'string') (project.camera as PersistentCamera).configure(result.viewStateKey);
+  const lazy = result.lazy === true && !initialBytes && !!result.collaboration;
+  if (lazy) (project.camera as PersistentCamera).defer();
   project.disposeService('controllerUtils');
   project.loadService(FollowingControllerUtils);
   project.stageStyleManager.currentStyle = await StageStyle.styleFromTheme(hostTheme.dark ? 'dark' : 'light');
@@ -435,6 +438,18 @@ async function boot() {
     }, `${result.viewStateKey ?? 'codeyun.pg'}:draft`, send);
     configureDetailsAccess(id => collaboration!.access(id));
     window.addEventListener('pagehide', () => collaboration?.dispose(), { once: true });
+    // Lazy open: stay on the loading surface until content exists (status/presented and ?node=
+    // focus come after this). No snapshot in time: apply the full PRG; the session keeps reconnecting.
+    if (lazy) {
+      await lazyOpen(collaboration.firstSnapshot, LAZY_SNAPSHOT_MS, async () => {
+        const full = await request('full-content', undefined, READY_TIMEOUT_MS);
+        if (!full?.bytes) throw new Error('文档读取失败，请重新打开');
+        const bytes = new Uint8Array(full.bytes);
+        applyObjects(project, await capture(project), await readSaveObjects(bytes));
+        await adoptArchiveExtras(project, bytes);
+      });
+      (project.camera as PersistentCamera).release();
+    }
   }
   graphClipboard = new GraphClipboardController(project, request, {
     active: () => store.get(activeTabAtom) === project,

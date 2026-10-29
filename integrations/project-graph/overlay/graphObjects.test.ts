@@ -22,3 +22,13 @@ test('nested first appearance survives stable object conversion', () => {
   assert.deepEqual(objects['@order'].value, ['e', 'n']);
   assert.deepEqual(stageToObjects(objectsToStage(objects)), objects);
 });
+
+test('concurrent edits of different fields of one node merge; the same field changed differently names it', () => {
+  const node = { uuid: 'n', text: 'a', location: [0, 0], color: [0, 0, 0, 0] };
+  const base = { n: node }, remote = { n: { ...node, location: [5, 5] } };
+  const merged = changed(remote, rebaseLocal(base, differences(base, { n: { ...node, text: 'b' } }), remote));
+  assert.deepEqual(merged.n, { ...node, text: 'b', location: [5, 5] });
+  assert.deepEqual(rebaseLocal(base, differences(base, { n: { ...node, location: [5, 5] } }), remote), [], 'same value on both sides');
+  assert.throws(() => rebaseLocal(base, differences(base, { n: { ...node, location: [9, 9] } }), remote), /字段 location/);
+  assert.throws(() => rebaseLocal(base, differences(base, { n: { ...node, text: 'b' } }), {}), /一方删除、另一方修改/);
+});

@@ -35,7 +35,7 @@ PAGE_SUFFIXES = ('.html', '.htm', '.md', '.json', '.jsonl', '.txt')
 ARCHIVE_SUFFIXES = ('.zip', '.rar', '.7z', '.tar', '.gz', '.tgz', '.bz2', '.xz')
 FILE_PACK_TYPES = ('数据集', '源码', '压缩包', '文件包', '模型')
 # Command-line markers of finalize chains that already own materials; the queue yields while any runs.
-BUSY_MARKERS = ('md-v2-20261029', 'finish.py', '_finalizer', 'skilldep_materials.public_docs',
+BUSY_MARKERS = ('md-v2-20261029', 'md-v3-20261029', 'chain.ps1', 'finish.py', '_finalizer', 'skilldep_materials.public_docs',
                 'skilldep_materials.finalize', 'auto_finalize_queue run-one')
 
 
@@ -159,8 +159,11 @@ def scan(hub=None) -> dict[str, Any]:
 
 
 def append_note(local_dir: str | None, line: str) -> bool:
-    """Append one processing record to the package 说明.md (created if absent); False when no package dir."""
-    if not local_dir or not Path(local_dir).is_dir():
+    """Append one record to 说明.md *before* write_package, so packaging carries it into the manifest.
+
+    A package that already has a root ``manifest.json`` is never touched (False); results after the run
+    only go to the queue log and CodeHub."""
+    if not local_dir or not Path(local_dir).is_dir() or (Path(local_dir) / 'manifest.json').exists():
         return False
     with (Path(local_dir) / '说明.md').open('a', encoding='utf-8') as fh:
         fh.write(f'\n- {line}\n')
@@ -214,6 +217,8 @@ def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
         item = eligible[0]
         prompt_file = root / f"prompt-{item['material_id']}.md"
         prompt_file.write_text(_prompt(item), encoding='utf-8')
+        noted = append_note(item.get('local_dir'),
+                            f"{_now()} 自动整理队列开始处理：档位 {item['tier']}（{item['reason']}）；耗时与结果见队列日志")
         started = time.monotonic()
         proc = subprocess.run(build_command(item, prompt_file), cwd=REPO_ROOT, capture_output=True,
                               text=True, encoding='utf-8', errors='replace', timeout=4 * 3600)
@@ -225,9 +230,6 @@ def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
         if not ok:
             rec['failures'] = rec.get('failures', 0) + 1
             rec['needs_attention'] = rec['failures'] >= MAX_FAILURES
-        result = '成功' if ok else f"失败（第 {rec['failures']} 次）"
-        noted = append_note(item.get('local_dir'),
-                            f"{_now()} 自动整理队列：档位 {item['tier']}，耗时 {elapsed}s，结果 {result}")
         if rec.get('needs_attention') and not rec.get('attention_reported'):
             tail = (proc.stderr or proc.stdout or '').strip().splitlines()[-1:] or ['无输出']
             mark_needs_attention(hub, item['material_id'], f"自动整理（{item['tier']}）连续失败 {rec['failures']} 次：{tail[0][:200]}")

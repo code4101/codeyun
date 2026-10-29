@@ -11,12 +11,30 @@ export function changed(objects: Objects, changes: Change[]): Objects {
   for (const change of changes) { if (change.after === null) delete next[change.id]; else next[change.id] = change.after; }
   return next;
 }
-/** Preserve disjoint edits; conflicting content requires an explicit provider policy. */
+/** Field-level three-way merge of one object (title, x/y, size, color, docId, parent, todo...):
+ * only a field both sides set to different values conflicts, and the error names it.
+ * Field values themselves are compared whole. Delete versus edit stays a conflict. */
+export function mergeFields(id: string, base: Record<string, any> | null, mine: Record<string, any> | null, theirs: Record<string, any> | null) {
+  if (equal(mine, theirs) || equal(base, theirs)) return mine;
+  if (equal(base, mine)) return theirs;
+  if (!base || !mine || !theirs) throw new Error(`对象 ${id} ${mine && theirs ? '被双方同时创建' : '一方删除、另一方修改'}，不能自动合并`);
+  const result: Record<string, any> = {}, conflicts: string[] = [];
+  for (const key of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
+    const value = equal(mine[key], theirs[key]) || equal(base[key], theirs[key]) ? mine[key] : equal(base[key], mine[key]) ? theirs[key] : (conflicts.push(key), theirs[key]);
+    if (value !== undefined) result[key] = value;
+  }
+  if (conflicts.length) throw new Error(`对象 ${id} 的字段 ${conflicts.join('、')} 已被其他协作者改成不同的值`);
+  return result;
+}
+/** Rebase one local change on the remote value with a field-level merge. */
+export function rebaseChange(change: Change, remote: Objects): Change[] {
+  const current = remote[change.id] ?? null;
+  if (equal(current, change.after)) return [];
+  if (equal(current, change.before)) return [{ ...change, before: current }];
+  const after = mergeFields(change.id, change.before, change.after, current);
+  return equal(after, current) ? [] : [{ id: change.id, before: current, after }];
+}
+/** Preserve disjoint edits, field by field; the same field changed differently is a conflict. */
 export function rebaseObjects(_base: Objects, local: Change[], remote: Objects): Change[] {
-  return local.flatMap(change => {
-    const current = remote[change.id] ?? null;
-    if (equal(current, change.after)) return [];
-    if (equal(current, change.before)) return [{ ...change, before: current }];
-    throw new Error(`对象 ${change.id} 已被其他协作者修改`);
-  });
+  return local.flatMap(change => rebaseChange(change, remote));
 }

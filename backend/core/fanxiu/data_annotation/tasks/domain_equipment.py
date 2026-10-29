@@ -40,11 +40,17 @@ def _quantity(context, scene, shape):
 
 
 def _score(context, scene, shape):
-    raw = _text(context, scene, shape)
-    match = re.fullmatch(r'重铸评分[:：](\d+)', raw)
-    if not match:
-        raise RuntimeError(f"镇物评分读数不确定：{raw!r}")
-    return int(match[1])
+    # 场景身份先于新评分渲染；全帧空间筛选也避免小型裁剪漏字。
+    raw = ''
+    for attempt in range(4):
+        for crop in (False, True):
+            raw = _text(context, scene, shape, crop=crop)
+            match = re.fullmatch(r'重铸评分[:：](\d+)', raw)
+            if match:
+                return int(match[1])
+        if attempt < 3:
+            yield from context.wait_action_settle(0.7)
+    raise RuntimeError(f"镇物评分读数不确定：{raw!r}")
 
 
 def finish_domain_equipment(context, *, equipped: bool, recast_required=False,
@@ -52,10 +58,17 @@ def finish_domain_equipment(context, *, equipped: bool, recast_required=False,
     """从详情/祭炼/重铸页闭环当前镇物并返回 #814。
 
     equipped 仅由本次真实装配动作决定，不能从历史步骤推测；重入由
-    总览当前重铸提示决定 recast_required。重铸最多 20 次，祭炼最多
-    500 次。已有候选时先按当前/最新评分裁决，再继续有界重铸。
+    总览当前重铸提示决定 recast_required。重铸直到首次评分提升或材料
+    不足；随机未提升不是执行故障。每次核对材料确实减少，初始材料
+    限定本次最多消耗，避免补给或错误读数造成无限循环。祭炼最多 500 次。
+    已有候选时先按当前/最新评分裁决，不重放上一动作。
     """
-    scene = yield from _scene(context, [815, 817, 818, 819])
+    scene = yield from _scene(context, [815, 817, 818, 819, 977])
+    if scene == 977:
+        # 孤立确认页没有跨 Cell 的点击意图。先取消，重新比较当前候选。
+        context.click_ocr_text(977, '取消', in_shapes=['取消区域'], match_mode='exact')
+        yield from context.wait_action_settle(0.8)
+        scene = yield from _scene(context, [819])
     pending_recast = scene == 819
     if scene not in (817, 819):
         context.click_shape_center(scene, '祭炼' if scene == 815 else '祭炼页签')
@@ -76,30 +89,74 @@ def finish_domain_equipment(context, *, equipped: bool, recast_required=False,
         clicks += 1
         yield from _scene(context, [817])
     recasts = 0
+    recast_outcome = 'not_required'
     if equipped or recast_required or pending_recast:
         if not pending_recast:
             context.click_shape_center(817, '重铸页签')
             scene = yield from _scene(context, [818, 819])
+        previous_material = None
+        remaining_recasts = None
         while True:
             if scene == 819:
-                old = _score(context, 819, '当前评分')
-                new = _score(context, 819, '最新评分')
+                old = yield from _score(context, 819, '当前评分')
+                new = yield from _score(context, 819, '最新评分')
                 log(f'重铸比较：{old} → {new}')
                 if new > old:
                     context.click_shape_center(819, '保留新属性')
                     scene = yield from _scene(context, [818])
-                    kept = _score(context, 818, '重铸评分')
+                    kept = yield from _score(context, 818, '重铸评分')
                     if kept != new:
                         raise RuntimeError('重铸保留后评分未核实')
+                    recast_outcome = 'improved'
+                    log(f'重铸完成：{old} → {kept}，点击 {recasts} 次')
                     break
-            if recasts >= 20:
-                raise RuntimeError('20 次重铸未取得更高评分，保留现场')
             # The material counter is in the same location on both layouts.
             have, need = yield from _quantity(context, scene, '材料数量')
+            if previous_material is not None and have >= previous_material:
+                raise RuntimeError('重铸材料未减少，保留现场')
             if have < need:
-                raise RuntimeError(f'重铸材料不足：{have}/{need}')
-            context.click_shape_center(scene, '重铸')
+                recast_outcome = 'material_insufficient'
+                log(f'重铸材料不足：{have}/{need}，保留原属性，点击 {recasts} 次')
+                break
+            if remaining_recasts is None:
+                remaining_recasts = have // need
+            if remaining_recasts <= 0:
+                raise RuntimeError('重铸超过初始材料预算，保留现场')
+            previous_material = have
+            # 高品质/含满值属性候选（即使总分更低）会触发丢弃确认。这个提示
+            # 属于当前重铸事务，不能交给通用守护点击空白取消。
+            with context.expect_views(47, 977):
+                context.click_shape_center(scene, '重铸')
+                yield from context.wait_action_settle(0.8)
+                seen_prompts = set()
+                for _ in range(3):
+                    match = yield from context.wait_scene([47, 977, 819], wait=15)
+                    if match.scene_id == 819:
+                        break
+                    if match.scene_id not in (47, 977):
+                        raise RuntimeError(f'重铸落点不明，保留现场：{match}')
+                    prompt_scene = match.scene_id
+                    text = context.ocr_text_in_shapes(
+                        prompt_scene, ['重铸提示' if prompt_scene == 977 else '提示正文'],
+                        frame_data_url=match.frame_data_url,
+                    ).replace(' ', '').replace('\n', '')
+                    quality_prompt = all(word in text for word in ('未保存', '高品质属性', '继续重铸'))
+                    max_prompt = all(word in text for word in ('当前重铸结果', '满值属性', '确定重铸'))
+                    if not (quality_prompt or max_prompt):
+                        raise RuntimeError(f'重铸确认语义不明，保留现场：{text!r}')
+                    if text in seen_prompts:
+                        raise RuntimeError(f'重铸确认未退出，保留现场：{text!r}')
+                    seen_prompts.add(text)
+                    context.click_ocr_text(
+                        prompt_scene, '确认', in_shapes=['确认区域'],
+                        frame_data_url=match.frame_data_url, match_mode='exact',
+                    )
+                    log(f'确认丢弃较低评分候选：{text}')
+                    yield from context.wait_action_settle(0.8)
+                else:
+                    raise RuntimeError('重铸确认链超过上限，保留现场')
             recasts += 1
+            remaining_recasts -= 1
             scene = yield from _scene(context, [819])
     else:
         scene = 817
@@ -112,7 +169,7 @@ def finish_domain_equipment(context, *, equipped: bool, recast_required=False,
     context.click_shape_center(scene, '返回')
     yield from _scene(context, [814])
     return {'sacrifice_clicks': clicks, 'recast_clicks': recasts,
-            'soul_clicks': soul_clicks, 'scene': 814}
+            'recast_outcome': recast_outcome, 'soul_clicks': soul_clicks, 'scene': 814}
 
 
 def upgrade_domain_equipment_soul(context, *, log=lambda text: None):
@@ -216,14 +273,14 @@ def run_domain_daily_flow(context):
     法身由养成集的 field_transform_upgrade 独立组件处理。每次从实时页面重新判定资源，不持久化
     中途步骤。动画最多等待一分钟；未知材料读数有界复核后报错保留现场。
     """
-    scene = yield from _scene(context, [34, 20, 812, 813, 814, 815, 817, 818, 819])
+    scene = yield from _scene(context, [34, 20, 812, 813, 814, 815, 817, 818, 819, 977])
     if scene == 813:
         # A completed breakthrough may precede a failed result recognition.
         # Consume its own verified continuation before reading current material;
         # never repeat the already submitted breakthrough from an old cursor.
         yield from context.wait_click(813, '点击屏幕继续', timeout=8.0)
         scene = yield from _scene(context, [812])
-    if scene in (815, 817, 818, 819):
+    if scene in (815, 817, 818, 819, 977):
         yield from finish_domain_equipment(
             context, equipped=False, recast_required=True,
         )

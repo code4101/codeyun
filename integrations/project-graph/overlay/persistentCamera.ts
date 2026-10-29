@@ -9,12 +9,16 @@ export class PersistentCamera extends Camera {
   static id = 'camera';
   private viewStore?: ReturnType<typeof createViewStateStore>;
   private initialized = false;
+  private deferred = false;
   private nextSave = 0;
   constructor(private readonly graph: Project) { super(graph); }
   configure(key: string) { this.viewStore = createViewStateStore(key, localStorage); }
+  /** Lazy open: the stage is empty until the snapshot; take the first view only after release(). */
+  defer() { this.deferred = true; }
+  release() { this.deferred = false; this.reset(); }
   override reset() {
     super.reset();
-    if (this.initialized || !this.graph.renderer.w || !this.graph.renderer.h) return;
+    if (this.deferred || this.initialized || !this.graph.renderer.w || !this.graph.renderer.h) return;
     this.initialized = true;
     const saved = this.viewStore?.read();
     if (saved) {

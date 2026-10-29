@@ -47,3 +47,10 @@ def test_nmpa_merges_split_bold():
     html = '<html><body><div class="TRS_Editor"><p><strong>2018</strong><strong>年10月</strong></p></div></body></html>'
     a = parse_article(decode_html(html.encode('utf-8')), 'https://www.cdr-adr.org.cn/x/t.html')
     assert '**2018年10月**' in a['body_md']
+
+
+def test_style_template_with_named_fields_and_gallery_keep_text():
+    md = wikitext_to_md('{{道具\n|道具名称=钥匙\n|道具描述=不知道可以用来打开哪把锁。\n}}\n'
+                        '<gallery>\na.png|梦之泉物语\nFile:b.png|驭天飞行\nc.png\n</gallery>\n见{{道具|瓶盖}}')
+    assert '- 道具名称：钥匙' in md and '- 道具描述：不知道可以用来打开哪把锁。' in md
+    assert '- 梦之泉物语' in md and '- 驭天飞行' in md and 'c.png' not in md and '见瓶盖' in md

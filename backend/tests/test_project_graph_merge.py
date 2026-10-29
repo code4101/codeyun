@@ -211,16 +211,34 @@ def test_api_conflict_and_invalid_base_write_nothing(library):
     assert stored(engine, rid) == before
 
 
-def test_api_collaborative_document_rejects_ordinary_and_merge_saves(library):
+def test_api_object_stored_graph_writes_objects_and_merges_by_field(library):
+    """An object-stored graph: an ordinary PUT commits to the object store (not the
+    PRG column); with a base it merges field by field, only one field changed
+    differently on both sides is a 409 that names the field."""
+    from backend.core.project_graph.collaboration import read_objects
     c, engine, rid = library
     with Session(engine) as s:
         s.add(ObjectHead(resource_id=rid)); s.commit()
     before = stored(engine, rid)
-    for body in ({'content': b64(BASE), 'expectedRevision': 1},
-                 {'content': b64(BASE), 'expectedRevision': 0, 'baseContent': b64(BASE)}):
-        reply = c.put(f'/files/{rid}/content', json=body)
-        assert reply.status_code == 409 and '协作' in reply.json()['detail']
-    assert stored(engine, rid) == before
+    reply = c.put(f'/files/{rid}/content', json={'content': b64(BASE), 'expectedRevision': 1})
+    assert reply.status_code == 200, reply.text
+    assert stored(engine, rid)[1] == before[1], 'the PRG column is untouched'
+    theirs = archive(stage_of(node('a', 'A'), node('b', 'B theirs'), edge('e', 'a', 'b')))
+    revision = reply.json()['revision']
+    reply = c.put(f'/files/{rid}/content', json={'content': b64(theirs), 'expectedRevision': revision})
+    assert reply.status_code == 200, reply.text
+    mine = archive(stage_of(node('a', 'A mine'), node('b', 'B'), edge('e', 'a', 'b')))
+    reply = c.put(f'/files/{rid}/content', json={'content': b64(mine), 'expectedRevision': 0, 'baseContent': b64(BASE)})
+    assert reply.status_code == 200, reply.text
+    with Session(engine) as s:
+        objects = read_objects(s, rid)
+    assert objects['a']['text'] == 'A mine' and objects['b']['text'] == 'B theirs'
+    clash = archive(stage_of(node('a', 'A'), node('b', 'B clash'), edge('e', 'a', 'b')))
+    reply = c.put(f'/files/{rid}/content', json={'content': b64(clash), 'expectedRevision': 0, 'baseContent': b64(BASE)})
+    assert reply.status_code == 409 and '字段 text' in reply.json()['detail']
+    with Session(engine) as s:
+        assert read_objects(s, rid)['b']['text'] == 'B theirs'
+
 
 
 def test_api_cas_retries_against_concurrent_writer_then_gives_up(library, monkeypatch):

@@ -456,3 +456,68 @@ def test_periodic_check_stale_or_drifted_measures_under_lease(records):
     assert skipped['reason'] == 'lease_unavailable' and seen == ['stale']
     records['iconic'], records['visible'] = True, None
     assert alignment.periodic_check('wxid_a', 27364, 11339020)['reason'] == 'minimized'
+
+
+@pytest.mark.parametrize('size', [(1600, 400), (400, 1600), (1200, 900)])
+def test_preview_similarity_matches_cropped_extreme_preview_beside_caret(tmp_path, monkeypatch, size):
+    """WeChat crops extreme-aspect drafts (2400x600 showed ~3.33:1, centre) and draws the caret beside it."""
+    from types import SimpleNamespace
+    from backend.core.messaging.wechat_vision import actions
+    w, h = size
+    source = np.full((h, w, 3), (255, 248, 240), np.uint8)
+    step = max(w, h) // 12
+    for i in range(0, max(w, h), step):
+        color = (200, 130, 70 + i % 150)
+        if w >= h:
+            source[:, i:i + step // 2] = color
+        else:
+            source[i:i + step // 2] = color
+    path = tmp_path / 'src.png'
+    cv2.imencode('.png', source)[1].tofile(str(path))
+    shown = actions.preview_crops(source, 3.33 if w >= h else 1 / 3.33)[2 if w != 1200 else 0]
+    pw, ph = (200, 60) if w > h * 1.5 else (60, 200) if h > w * 1.5 else (160, 120)
+    preview = cv2.resize(shown, (pw, ph), interpolation=cv2.INTER_AREA)
+    region = np.full((280, 600, 3), 250, np.uint8)
+    region[0:ph, 15:15 + pw] = preview
+    region[0:ph + 2, 15 + pw + 2:15 + pw + 4] = (120, 200, 30)  # text caret
+    frame = SimpleNamespace(image=region)
+    monkeypatch.setattr(actions, '_draft_region', lambda ctx: (frame, (0, 0, 600, 280)))
+    assert actions.image_preview_similarity(None, path) >= 90
+
+
+def test_preview_crops_only_adds_crops_for_mismatched_aspect():
+    from backend.core.messaging.wechat_vision.actions import preview_crops
+    image = np.zeros((400, 1600, 3), np.uint8)
+    assert len(preview_crops(image, 4.0)) == 1
+    crops = preview_crops(image, 3.33)
+    assert len(crops) == 4 and all(c.shape[:2] == (400, 1332) for c in crops[1:])
+
+
+@pytest.mark.parametrize('visible,iconic,expected', [
+    (False, False, ['show', 'hide']),      # closed to the tray
+    (True, True, ['show', 'minimize']),    # minimized
+    (True, False, []),                     # already on screen
+])
+def test_open_shows_tray_hidden_main_window_and_restores_state(monkeypatch, visible, iconic, expected):
+    import win32con
+    import win32gui
+    import win32process
+    from backend.core.messaging.wechat_vision import window as window_module
+    from backend.core.devices import window_capture_preview
+    calls = []
+    monkeypatch.setattr(window_capture_preview, 'set_dpi_awareness', lambda: None)
+    monkeypatch.setattr(window_module, 'SETTLE_SECONDS', 0)
+    monkeypatch.setattr(win32gui, 'EnumWindows', lambda fn, extra: fn(7, extra))
+    monkeypatch.setattr(win32process, 'GetWindowThreadProcessId', lambda hwnd: (1, 42))
+    monkeypatch.setattr(win32gui, 'IsWindowVisible', lambda hwnd: visible)
+    monkeypatch.setattr(win32gui, 'IsIconic', lambda hwnd: iconic)
+    monkeypatch.setattr(win32gui, 'GetClassName', lambda hwnd: 'Qt51514' + window_module.MAIN_CLASS_SUFFIX)
+    monkeypatch.setattr(win32gui, 'GetWindowText', lambda hwnd: '微信')
+    monkeypatch.setattr(win32gui, 'GetForegroundWindow', lambda: 7)
+    names = {win32con.SW_SHOWNOACTIVATE: 'show', win32con.SW_HIDE: 'hide', win32con.SW_MINIMIZE: 'minimize'}
+    monkeypatch.setattr(win32gui, 'ShowWindow', lambda hwnd, cmd: calls.append(names[cmd]))
+    with pytest.raises(RuntimeError):
+        window_module.find_main_window(42) if not visible else (_ for _ in ()).throw(RuntimeError())
+    with window_module.WeChatWindows.open('acct', pid=42, standard_size=None) as windows:
+        assert windows.main_hwnd == 7
+    assert calls == expected
