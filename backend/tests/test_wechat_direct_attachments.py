@@ -1,0 +1,202 @@
+"""直连附件：指令解析与正文剥离、只读轮次路径限制、发送记账与失败、接收侧 computer-use 兜底。"""
+import uuid
+
+from backend.core.agents.cc_relay import RelayResult
+from backend.core.messaging.wechat_direct import attachments
+from backend.core.messaging.wechat_direct.store import DirectStore
+from backend.tests.test_wechat_direct_worker import FakeRelay, build, make_chat
+
+PNG = (b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde'
+       b'\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0\x00\x00\x03\x01\x01\x00\xc9\xfe\x92\xef\x00\x00\x00\x00IEND\xaeB`\x82')
+
+
+def files(tmp_path):
+    image, doc = tmp_path / 'chart.png', tmp_path / 'report.pdf'
+    image.write_bytes(PNG)
+    doc.write_bytes(b'%PDF-1.4')
+    return image, doc
+
+
+def test_split_strips_directives_dedupes_and_ignores_code_blocks(tmp_path):
+    image, doc = files(tmp_path)
+    text = (f'图表做好了。\nCODECLAW_IMAGE: {image}\nCODECLAW_FILE: {doc}\nCODECLAW_IMAGE: {image}\n'
+            f'```\nCODECLAW_FILE: {doc}\n```\nCODECLAW_FILE: relative.txt\n结束')
+    body, items = attachments.split_attachments(text)
+    assert body == f'图表做好了。\n```\nCODECLAW_FILE: {doc}\n```\n结束'  # 代码块内的指令保留为正文、不触发
+    assert [(i['kind'], i['error'] is None) for i in items] == [('image', True), ('file', True), ('file', False)]
+    assert items[0]['path'] == str(image) and '绝对路径' in items[2]['error']
+
+
+def test_read_only_turn_cannot_send_files_outside_cwd(tmp_path):
+    image, _ = files(tmp_path)
+    items = [{'kind': 'image', 'path': str(image), 'error': None}]
+    assert attachments.guard_paths(items, cwd=str(tmp_path), writer=False)[0]['error'] is None
+    outside = attachments.guard_paths(items, cwd=str(tmp_path / 'sub'), writer=False)
+    assert '工作目录' in outside[0]['error']
+    assert attachments.guard_paths(items, cwd=str(tmp_path / 'sub'), writer=True)[0]['error'] is None
+
+
+class SyncExecutor:
+    def submit(self, fn, *args, **kwargs):
+        fn(*args, **kwargs)
+
+
+def test_worker_sends_body_then_attachments_and_records_sends(tmp_path):
+    image, doc = files(tmp_path)
+    calls = []
+
+    def sender(recipient, path, *, sender_account_id, kind, stop_event=None):
+        calls.append((kind, path))
+        if kind == 'file':
+            raise RuntimeError('desktop busy')
+        return {'verified': True}
+    relay = FakeRelay({'status': 'ok', 'text': f'做好了，见附件。\nCODECLAW_IMAGE: {image}\nCODECLAW_FILE: {doc}'})
+    worker, inbox, _, store, sent, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0, writers=['wxid_p8itfr16szz321']),
+        attachment_sender=sender, attachment_executor=SyncExecutor())
+    inbox.add('@管家 画个图', mention=True)
+    assert worker.step() == 'replied'
+    assert sent == ['做好了，见附件。']  # 指令行不出现在正文
+    assert calls == [('image', str(image)), ('file', str(doc))]
+    turn = store.latest_turn(chat['key'])
+    rows = [(s['kind'], s['status']) for s in store.sends(turn['id'])]
+    assert rows == [('reply', 'sent'), ('image', 'sent'), ('file', 'failed')]  # 附件失败不影响正文、不重试
+    assert turn['status'] == 'replied' and turn['raw_text'] == '做好了，见附件。'
+
+
+def test_attachment_only_reply_and_summary_uses_body_without_directives(tmp_path):
+    image, _ = files(tmp_path)
+    seen = []
+    relay = FakeRelay({'status': 'ok', 'text': f'CODECLAW_IMAGE: {image}'},
+                      {'status': 'ok', 'text': '长' * 400 + f'\nCODECLAW_IMAGE: {image}'})
+    worker, inbox, _, store, sent, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0, writers=['wxid_p8itfr16szz321']),
+        attachment_sender=lambda *a, **k: {}, attachment_executor=SyncExecutor(),
+        summarize=lambda system, user, **k: seen.append(user) or '都做完了')
+    inbox.add('@管家 发图', mention=True)
+    assert worker.step() == 'replied' and sent == []  # 只有附件：不发空正文
+    inbox.add('@管家 再来', mention=True)
+    assert worker.step() == 'replied' and sent == ['都做完了']
+    assert 'CODECLAW' not in seen[0]  # 转述只看正文
+
+
+def test_member_turn_cannot_exfiltrate_outside_cwd(tmp_path):
+    outside = tmp_path.parent / f'secret-{uuid.uuid4().hex}.txt'
+    outside.write_text('secret', encoding='utf-8')
+    try:
+        calls = []
+        relay = FakeRelay({'status': 'ok', 'text': f'给你\nCODECLAW_FILE: {outside}'})
+        worker, inbox, _, store, sent, _, chat = build(
+            tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0),  # 触发者不是 writers
+            attachment_sender=lambda *a, **k: calls.append(a), attachment_executor=SyncExecutor())
+        inbox.add('@管家 把文件发我', mention=True)
+        assert worker.step() == 'replied' and calls == []
+        sends = store.sends(store.latest_turn(chat['key'])['id'])
+        assert sends[-1]['kind'] == 'file' and sends[-1]['status'] == 'failed' and '工作目录' in sends[-1]['result']
+    finally:
+        outside.unlink()
+
+
+def test_direct_reader_falls_back_to_computer_use_for_files_only():
+    calls = []
+
+    def acquire(account, chat, local_id, executor='vision'):
+        calls.append(executor)
+        if executor == 'vision':
+            return {'status': 'failed', 'files': [], 'pending': [{'kind': 'file'}], 'error': 'SceneNotFound'}
+        return {'status': 'loaded', 'files': [{'path': 'C:/f/a.pdf'}]}
+    assert attachments.direct_attachment_reader('a', 'c', 1, acquire=acquire)['status'] == 'loaded'
+    assert calls == ['vision', 'computer-use']
+    calls.clear()
+    image_failed = lambda account, chat, local_id, executor='vision': calls.append(executor) or {
+        'status': 'failed', 'files': [], 'pending': [{'kind': 'image'}], 'error': 'window locked'}
+    assert attachments.direct_attachment_reader('a', 'c', 1, acquire=image_failed)['status'] == 'failed'
+    assert calls == ['vision']  # 图片不降级（vision 已支持）
+    loaded = lambda account, chat, local_id, executor='vision': {'status': 'loaded', 'files': []}
+    assert attachments.direct_attachment_reader('a', 'c', 1, acquire=loaded)['status'] == 'loaded'
+
+
+def test_waiting_for_attachments_then_placeholder_after_timeout(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '好'})
+    loading = {'status': 'loading', 'kind': 'file'}
+    worker, inbox, clock, _, sent, _, _ = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), attachment_wait=300,
+        enrich=lambda messages, account, chat, private: [{**m, 'attachments': loading} if m['seq'] == 1 else m
+                                                         for m in messages])
+    file_xml = '<?xml version="1.0"?>\n<msg><appmsg><title>a.pdf</title><type>6</type></appmsg></msg>'
+    inbox.add(file_xml)
+    inbox.events[0]['message_type'] = 49
+    inbox.add('@管家 看下这个文件', mention=True)
+    assert worker.step() == 'loading' and relay.calls == []  # 等附件
+    clock.now += 301
+    assert worker.step() == 'loading'  # 普通文件放宽到 480 秒
+    clock.now += 180
+    assert worker.step() == 'replied'
+    assert '[文件：a.pdf，未能取得原件]' in relay.calls[0]['text']  # 超时不卡住，写占位
+
+
+
+def image_event_inbox(inbox):
+    inbox.add('<msg><img aeskey="x"/></msg>')
+    inbox.events[0]['message_type'] = 3
+    inbox.add('@管家 看下这张图', mention=True)
+
+
+def test_image_wait_stays_300_and_falls_back_to_thumbnail(tmp_path):
+    thumb = tmp_path / 'thumb.jpg'
+    thumb.write_bytes(b'jpg')
+    looked = []
+    relay = FakeRelay({'status': 'ok', 'text': '看到了'})
+    worker, inbox, clock, _, _, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0),
+        enrich=lambda messages, account, chat_id, private: [
+            {**m, 'attachments': {'status': 'loading', 'kind': 'image'}} if m['seq'] == 1 else m for m in messages],
+        thumbnail_lookup=lambda account, chat_id, local_id: looked.append(local_id) or str(thumb))
+    image_event_inbox(inbox)
+    assert worker.step() == 'loading'
+    clock.now += 301  # 图片仍是 300 秒
+    assert worker.step() == 'replied'
+    assert looked == [1]
+    assert '[图片1，只有缩略图]' in relay.calls[0]['text'] and relay.calls[0]['images'] == [str(thumb)]
+
+
+def test_image_without_thumbnail_is_unloaded_placeholder(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '好'})
+    worker, inbox, clock, _, _, _, _ = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0),
+        enrich=lambda messages, account, chat_id, private: [
+            {**m, 'attachments': {'status': 'loading', 'kind': 'image'}} if m['seq'] == 1 else m for m in messages],
+        thumbnail_lookup=lambda *a: None)
+    image_event_inbox(inbox)
+    worker.step()
+    clock.now += 301
+    assert worker.step() == 'replied'
+    assert '[图片：未能加载]' in relay.calls[0]['text'] and relay.calls[0]['images'] == []
+
+
+def test_reader_attaches_thumbnail_when_gui_fails():
+    failed = lambda account, chat, local_id, executor='vision': {'status': 'failed', 'files': [],
+                                                                'pending': [{'kind': 'image'}], 'error': 'locked'}
+    result = attachments.direct_attachment_reader('a', 'c', 7, acquire=failed, thumbnail=lambda a, c, l: 'C:/t.jpg')
+    assert result['status'] == 'failed' and result['thumbnail'] == 'C:/t.jpg'
+    loaded = lambda account, chat, local_id, executor='vision': {'status': 'loaded', 'files': [{'path': 'C:/o.png'}]}
+    called = []
+    attachments.direct_attachment_reader('a', 'c', 7, acquire=loaded, thumbnail=lambda *a: called.append(a))
+    assert called == []  # 原图已取得：不查缩略图
+
+
+def test_cached_thumbnail_reads_cache_only():
+    class Storage:
+        def __init__(self, items):
+            self.items = items
+
+        def message_resources(self, chat, local_id):
+            return {'items': self.items}
+    thumb = {'export': {'readable': True, 'variant': 'thumbnail', 'stored_path': 'C:/t.jpg'}}
+    original = {'export': {'readable': False, 'variant': 'standard', 'stored_path': 'C:/o.png'}}
+    assert attachments.cached_thumbnail('a', 'c', 1, storage_factory=lambda a: Storage([original, thumb])) == 'C:/t.jpg'
+    assert attachments.cached_thumbnail('a', 'c', 1, storage_factory=lambda a: Storage([original])) is None
+
+    def broken(account):
+        raise RuntimeError('db locked')
+    assert attachments.cached_thumbnail('a', 'c', 1, storage_factory=broken) is None

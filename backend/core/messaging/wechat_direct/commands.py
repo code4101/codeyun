@@ -28,7 +28,8 @@ HELP_TEXT = """直连机器人命令（群里需 @ 我）：
 /full 上一轮回复全文
 /btw 问题 插话提问，不打断主线
 /new 换新会话（仅主人）
-/bot 查看配置；/bot on|off；/bot role 说明；/bot cwd 路径；/bot name 称呼（仅主人）"""
+/bot 查看配置；/bot on|off；/bot role 说明；/bot cwd 路径；/bot name 称呼；/bot agent cc|cx（仅主人）"""
+AGENT_USAGE = '用法：/bot agent cc 或 /bot agent cx（cc=Claude Code，cx=Codex）'
 _MENTION = re.compile(r'^@[^\s，,:：]+[\s，,:：]*')
 
 
@@ -102,7 +103,10 @@ def handle(runtime, account_id: str, row: dict):
         group = row['chat_id'].endswith('@chatroom')
         if group and not (account_id in (event.get('mentions') or []) or leading_mention_name(event)):
             return None  # 未登记的群里 /bot direct 也必须 @
-        return runtime.register(account_id, row, role=body_after_command(event)) if owner else None
+        if not owner:
+            return None
+        agent, role = split_agent(body_after_command(event))
+        return runtime.register(account_id, row, role=role, agent=agent)
     item = next((i for i in DIRECT_COMMANDS['items'] if i['name'] == row['name']), None)
     if item is None or (item['allow'] == 'owner' and not owner) or sender == account_id:
         return None
@@ -123,7 +127,7 @@ def handle(runtime, account_id: str, row: dict):
     sub = args[0].lower() if args else ''
     if not sub:
         return (f"直连机器人：{'已启用' if chat['enabled'] else '已关闭'}\n称呼：{chat['bot_name']}\n"
-                f"工作目录：{chat['cwd']}\n职责：{chat['role'] or '未设'}\n会话：{chat['session_id'][:8]}")
+                f"智能体：{chat.get('agent', 'cc')}\n工作目录：{chat['cwd']}\n职责：{chat['role'] or '未设'}")
     if sub in {'on', 'off'}:
         enabled = sub == 'on'
         if chat['enabled'] == enabled:
@@ -140,6 +144,8 @@ def handle(runtime, account_id: str, row: dict):
             return f'目录不存在：{path}'
         _update(chat['key'], cwd=str(Path(path).resolve()))
         return f'工作目录已设为 {Path(path).resolve()}'
+    if sub == 'agent':
+        return switch_agent(runtime, chat, args[1].lower() if len(args) == 2 else '')
     if sub == 'name' and len(args) >= 2:
         _update(chat['key'], bot_name=' '.join(args[1:]))
         return f"称呼已设为 {' '.join(args[1:])}"
@@ -147,6 +153,24 @@ def handle(runtime, account_id: str, row: dict):
         description = body_after_command(event)
         return runtime.submit_role(chat, row, description) if description else '用法：/bot role 职责说明'
     return HELP_TEXT
+
+
+def split_agent(text: str) -> tuple[str, str]:
+    """/bot direct [cc|cx] [职责说明]：开头是 cc/cx 时取作智能体，其余是职责说明；缺省 cc。"""
+    first, _, rest = text.partition(' ')
+    return (first.lower(), rest.strip()) if first.lower() in {'cc', 'cx'} else ('cc', text)
+
+
+def switch_agent(runtime, chat: dict, agent: str) -> str:
+    """切换智能体并换新会话（cc/cx 的会话 id 互不通用）。正在处理的一轮不打断：先拒绝，等它结束或 /new 后再切。"""
+    if agent not in {'cc', 'cx'}:
+        return AGENT_USAGE
+    if chat.get('agent', 'cc') == agent:
+        return f'已经是 {agent}'
+    if runtime.is_busy(chat['key']):
+        return '正在处理上一条消息，等它结束后再切换；也可以先发 /new 停掉这一轮'
+    _update(chat['key'], agent=agent, session_id=str(uuid.uuid4()))
+    return f'已切换到 {agent}，从下一条消息起用新会话'
 
 
 def _update(key: str, **changes) -> dict:
@@ -161,17 +185,59 @@ def _update(key: str, **changes) -> dict:
     raise RuntimeError('direct.json 并发更新，请重试')
 
 
-def status_lines(chat: dict, latest: dict | None, live: dict | None, *, now: float) -> list[str]:
+_FAILURE_REASONS = [  # (匹配错误文本的正则, 大白话原因)；按顺序取第一个命中
+    (re.compile(r'发送结果不确定'), '回复可能没发出去，没有自动重发'),
+    (re.compile(r'401|403|authenticat|invalid api key|oauth|log ?in', re.I), '智能体登录或授权失效'),
+    (re.compile(r'credit|billing|usage limit|quota|rate limit', re.I), '智能体额度用完了'),
+    (re.compile(r'max_output_tokens|output token', re.I), '回复太长，被截断了'),
+    (re.compile(r'stalled', re.I), '长时间没有动静，已自动停止'),
+    (re.compile(r'\b(499|5\d\d)\b|overloaded|reconnect|econn|timeout|timed out|socket|network|connection',
+                re.I), '接口持续不稳定，自动重试和换会话都没成功'),
+    (re.compile(r'FileNotFound|not found|spawn|启动', re.I), '没能启动智能体'),
+]
+
+
+def failure_reason(error: str | None) -> str:
+    text = str(error or '')
+    return next((reason for pattern, reason in _FAILURE_REASONS if pattern.search(text)), '处理出错')
+
+
+def _minutes(seconds: float) -> int:
+    return max(0, int(seconds // 60))
+
+
+def status_lines(chat: dict, latest: dict | None, live: dict | None, *, now: float,
+                 wake: dict | None = None) -> list[str]:
+    """/status 的业务视图：不显示会话 id、职责预设、续流计数和代数，也不出现原始 JSON。"""
     lines = [f"直连机器人：{chat['title']}（{'已启用' if chat['enabled'] else '已关闭'}）",
-             f"会话：{chat['session_id'][:8]}", f"工作目录：{chat['cwd']}",
-             f"职责预设：{'已设' if (chat.get('role') or '').strip() else '未设'}"]
-    if latest:
-        lines.append(f"最近一轮：{_fmt(latest['started'])} {latest['status']}")
+             f"智能体：{chat.get('agent', 'cc')}", f"工作目录：{chat['cwd']}"]
+    if wake is not None:  # 私聊、两人群不显示
+        lines.append('唤醒已关闭' if not wake['enabled'] else
+                     f"唤醒中，还剩 {wake['remaining_minutes']} 分钟" if wake['remaining_minutes'] > 0 else '未唤醒（@ 唤醒）')
     if live:
-        lines += [f"执行中：已跑 {live['elapsed_seconds'] / 60:.0f} 分钟，最后事件 {live['idle_seconds'] / 60:.0f} 分钟前",
-                  f"续流 {live['relays']}/{live['max_relays']}，第 {live['generation']} 代"]
+        lines.append(f"状态：处理中，已跑 {_minutes(live['elapsed_seconds'])} 分钟，"
+                     f"{_minutes(live['idle_seconds'])} 分钟前还有动静")
+        if live.get('generation'):
+            lines.append('已换新会话接着做')
+        if live.get('relays'):
+            lines.append('接口不稳定，正在续流')
         if live.get('latest'):
             lines.append(f"最新进展：{live['latest']}")
-    elif latest and latest.get('latest'):
-        lines.append(f"最后进展：{latest['latest']}（{_fmt(latest.get('last_event_at'))}）")
+        return lines
+    status = (latest or {}).get('status')
+    at = _fmt((latest or {}).get('finished') or (latest or {}).get('started'))
+    if status == 'replied':
+        lines.append(f'状态：空闲，上次回复 {at}')
+    elif status == 'failed':
+        reason = failure_reason(latest.get('error'))
+        lines.append(f'状态：已完成（{at}），但{reason}' if reason.startswith('回复可能')
+                     else f'状态：失败（{at}），{reason}')
+    elif status == 'interrupted':
+        lines.append(f'状态：已停止（{at}）')
+    elif status == 'running':
+        lines.append(f"状态：处理中，{_fmt(latest.get('last_event_at') or latest.get('started'))} 还有动静")
+        if latest.get('latest'):
+            lines.append(f"最新进展：{latest['latest']}")
+    else:
+        lines.append('状态：空闲，还没有回复过')
     return lines

@@ -5,7 +5,6 @@
 """
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 import threading
@@ -13,7 +12,7 @@ import time
 
 from backend.core.agents import cc_relay
 from backend.core.messaging.wechat_content import ATTACHMENT_INSTRUCTIONS, attachments_loading
-from backend.core.messaging.wechat_direct import compose, output
+from backend.core.messaging.wechat_direct import attachments, compose, output, wake
 
 logger = logging.getLogger(__name__)
 
@@ -22,9 +21,9 @@ RELAY_NOTICE = 'cc 接口不稳定，自动重试中'
 HANDOFF_NOTICE = '已换新会话接着做'
 FAILURE_NOTICE = 'cc 处理失败：{error}'
 IDLE_TIMEOUT_SECONDS = cc_relay.IDLE_TIMEOUT_SECONDS  # 无整轮超时；连续无事件才判卡死并续流
-PROGRESS_CHARS = 200
 RUNTIME_PERSIST_SECONDS = 5
 ATTACHMENT_WAIT_SECONDS = 300
+FILE_WAIT_SECONDS = 480  # 普通文件常要 computer-use 兜底（分钟级），单独放宽；图片仍 300 秒
 FAILURE_BACKOFF_SECONDS = 60
 
 
@@ -55,7 +54,9 @@ class DirectWorker:
                  summarize=output.qwen_summarize, enrich=None, save_session=default_save_session,
                  tools=default_tools, stop_event: threading.Event | None = None, clock=time.time,
                  monotonic=time.monotonic, progress_after: float = 60, attachment_wait: float = ATTACHMENT_WAIT_SECONDS,
-                 idle_timeout: float = IDLE_TIMEOUT_SECONDS, poll_seconds: float = 1):
+                 idle_timeout: float = IDLE_TIMEOUT_SECONDS, poll_seconds: float = 1,
+                 attachment_sender=None, attachment_executor=None, file_wait: float = FILE_WAIT_SECONDS,
+                 thumbnail_lookup=None, wake_judge=wake.qwen_judge):
         self.key = key
         self.load_chat, self.store, self.read_events, self.latest_seq = load_chat, store, read_events, latest_seq
         self.relay, self.sender, self.summarize, self.enrich = relay, sender, summarize, enrich
@@ -65,6 +66,16 @@ class DirectWorker:
         self.clock, self.monotonic = clock, monotonic
         self.progress_after, self.attachment_wait = progress_after, attachment_wait
         self.idle_timeout, self.poll_seconds = idle_timeout, poll_seconds
+        self.attachment_sender = attachment_sender  # None：wechat_media_delivery.send_attachment
+        # 附件发送阻塞约 1 分钟，放到本聊天自己的附件线程；None 时用单线程池（测试可注入同步执行）
+        self.attachment_executor = attachment_executor
+        self.file_wait = file_wait
+        self.thumbnail_lookup = thumbnail_lookup  # None：attachments.cached_thumbnail（只读缓存）
+        self.wake_judge = wake_judge
+        self.wake = wake.WakeState()  # 只在内存：重载后回到未唤醒
+        self.judged: dict[int, bool] = {}  # 已判过的消息（每条只判一次）
+        self.implicit: set[int] = set()  # qwen 判「是」、尚未提交的消息 seq
+        self.private_like = False
         self.runtime: dict | None = None  # 正在执行的一轮，供 /status 读取（runtime_status）
         self.turn_stop: threading.Event | None = None  # /new、/bot off 只停本轮，不停 worker
         self.first_trigger_at = self.last_change_at = None
@@ -98,7 +109,8 @@ class DirectWorker:
             self.cursor_ready = True
         cursor = self.store.cursor(self.key)
         events, commands = self.read_events(chat['account_id'], chat['chat_id'], cursor)
-        if not compose.triggers(events, chat, commands):
+        self._judge_wake(chat, events, commands, cursor)
+        if not compose.triggers(events, chat, commands, self.implicit):
             self._reset()
             return 'idle'
         newest = max(e['seq'] for e in events)
@@ -108,7 +120,8 @@ class DirectWorker:
             self.last_change_at = now
         self.last_seen_seq = max(self.last_seen_seq, newest)
         if not compose.submit_due(first_trigger_at=self.first_trigger_at, last_message_at=self.last_change_at,
-                                  now=now, debounce_seconds=compose.debounce_for(events, chat, commands)):
+                                  now=now, debounce_seconds=compose.debounce_for(events, chat, commands,
+                                                                                 implicit=self.implicit)):
             return 'debouncing'
         private = compose.is_private_like(chat, events)
         selected, through = compose.select_submission(events, chat, cursor=cursor, now=self.clock(),
@@ -116,9 +129,13 @@ class DirectWorker:
         if self.enrich:
             selected = self.enrich(selected, chat['account_id'], chat['chat_id'], private=private)
         if attachments_loading(selected):
-            if now - self.first_trigger_at < self.attachment_wait:
+            loading_kinds = {(m.get('attachments') or {}).get('kind') for m in selected
+                             if (m.get('attachments') or {}).get('status') == 'loading'}
+            wait = max(self.attachment_wait, self.file_wait) if 'file' in loading_kinds else self.attachment_wait
+            if now - self.first_trigger_at < wait:
                 return 'loading'
-            selected = [_give_up_loading(m) for m in selected]
+            lookup = self.thumbnail_lookup or attachments.cached_thumbnail
+            selected = [_give_up_loading(m, chat, lookup, wait) for m in selected]
         return self._run_turn(chat, selected, through, private)
 
     def _reset(self):
@@ -127,8 +144,9 @@ class DirectWorker:
     # ---- 一轮 ----
     def _run_turn(self, chat: dict, selected: list[dict], through: int, private: bool) -> str:
         self._reset()
-        focus = compose.focus_seq(selected, chat, private=private)
-        asked = [m for m in compose.triggers(selected, chat) if focus is None or m['seq'] >= focus]
+        implicit = frozenset(self.implicit)
+        focus = compose.focus_seq(selected, chat, private=private, implicit=implicit)
+        asked = [m for m in compose.triggers(selected, chat, implicit=implicit) if focus is None or m['seq'] >= focus]
         writer = bool(asked) and all(m.get('sender_id') in chat['writers'] for m in asked)
         payload = compose.format_submission(selected, chat, private=private, focus=focus,
                                             previous_summary=_summary_body(self.store.previous_summary(self.key)))
@@ -136,7 +154,9 @@ class DirectWorker:
         prompt_file.parent.mkdir(parents=True, exist_ok=True)
         prompt_file.write_text(compose.system_prompt(chat, private=private), encoding='utf-8')
         session = chat['session_id']
-        resume = cc_relay.transcript_path(chat['cwd'], session).exists()
+        relay = self.relay_for(chat)
+        exists = getattr(relay, 'session_exists', None)
+        resume = exists(chat['cwd'], session) if exists else cc_relay.transcript_path(chat['cwd'], session).exists()
         turn = self.store.begin_turn(self.key, session_id=session, seqs=[m['seq'] for m in selected],
                                      through_seq=through, prompt=payload['text'])
         started = self.clock()
@@ -189,7 +209,7 @@ class DirectWorker:
         self.busy = True
         self.runtime = runtime
         try:
-            result = self.relay.run(cwd=chat['cwd'], session_id=session, text=payload['text'],
+            result = relay.run(cwd=chat['cwd'], session_id=session, text=payload['text'],
                                     images=payload['images'], resume=resume, stop_event=turn_stop,
                                     on_relay=on_relay, on_handoff=on_handoff,
                                     on_accepted=lambda: self.store.accept_turn(turn), on_event=on_event,
@@ -200,13 +220,21 @@ class DirectWorker:
                 done.set()
             self.busy = False
             self.runtime = self.turn_stop = None
+        if result.session_id and result.session_id != runtime['session_id'] and result.accepted:
+            # cx 的会话 id 由 codex 分配（首轮或接替后）：写回 direct.json，下一轮 resume 它
+            self.save_session(self.key, runtime['session_id'], result.session_id)
         if result.ok:
             self.unaccepted_notified = False
-            rendered = output.render_reply(result.text, limit=chat['summary_limit'], question=payload['text'],
-                                           summarize=self.summarize)
-            sent = all(self._send(chat, part, kind='reply', turn=turn)
-                       for part in output.split_wechat_text(rendered['text'], output.FULL_PART_CHARS))
-            self.store.finish_turn(turn, status='replied' if sent else 'failed', raw_text=result.text,
+            body, items = attachments.split_attachments(result.text)
+            items = attachments.guard_paths(items, cwd=chat['cwd'], writer=writer)
+            rendered = output.render_reply(body, limit=chat['summary_limit'], question=payload['text'],
+                                           summarize=self.summarize) if body else {'mode': 'raw', 'text': ''}
+            sent = all(self._send(chat, part, kind='reply', turn=turn)  # 发出回复也会重新计满唤醒（见 _send）
+                       for part in (output.split_wechat_text(rendered['text'], output.FULL_PART_CHARS)
+                                    if rendered['text'] else []))
+            if items and sent:  # 正文发送不确定时不发附件，避免重复或错乱
+                self._submit_attachments(chat, items, turn)
+            self.store.finish_turn(turn, status='replied' if sent else 'failed', raw_text=body,
                                    sent_text=rendered['text'], summarized=rendered['mode'] == 'summary',
                                    error=None if sent else '发送结果不确定，未自动重发')
             return 'replied' if sent else 'uncertain'
@@ -221,6 +249,61 @@ class DirectWorker:
             self.unaccepted_notified = True
             self.retry_after = self.monotonic() + FAILURE_BACKOFF_SECONDS  # 未接收的消息下次重带，避免空转
         return 'failed'
+
+    def _submit_attachments(self, chat: dict, items: list[dict], turn: int):
+        if self.attachment_executor is None:
+            from concurrent.futures import ThreadPoolExecutor
+            self.attachment_executor = ThreadPoolExecutor(max_workers=1,
+                                                          thread_name_prefix='wechat-direct-attach-' + self.key)
+        self.attachment_executor.submit(attachments.deliver, self.store, self.key, chat, items, turn_id=turn,
+                                        attachment_sender=self.attachment_sender, stop_event=self.stop_event)
+
+    # ---- 唤醒 ----
+    def _judge_wake(self, chat: dict, events: list[dict], commands, cursor: int):
+        """按消息顺序更新唤醒：真 @ 计满；唤醒期间的其他群消息问 qwen，判「是」的并入触发。"""
+        self.judged = {seq: v for seq, v in self.judged.items() if seq > cursor}
+        self.implicit = {seq for seq in self.implicit if seq > cursor}
+        self.private_like = compose.is_private_like(chat, events)
+        minutes = chat.get('wake_minutes', 6)
+        if self.private_like:
+            return  # 私聊、两人群每条都触发，不需要唤醒
+        hook = {'account_id': chat['account_id'], 'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]}
+        context = WakeContext(self, chat, events, commands, cursor)
+        for event in events:
+            if not compose.is_conversational(event, chat, commands) or event['seq'] in self.judged:
+                continue
+            at = float(event.get('timestamp') or 0)
+            if compose.is_hard(event, hook):
+                self.judged[event['seq']] = True
+                self.wake.touch(at, minutes)
+            elif minutes <= 0 or not self.wake.awake(at) or wake.mentions_someone_else(event, chat['account_id']):
+                self.judged[event['seq']] = False
+            else:
+                last = ((self.store.last_replied_turn(self.key) or {}).get('sent_text') or '')
+                yes = wake.ask(self.wake_judge, bot_name=chat['bot_name'], last_reply=last,
+                               recent=context.before(event['seq'], last_reply=last),
+                               message=compose.render_event(event, []))
+                self.judged[event['seq']] = yes
+                if yes:
+                    self.implicit.add(event['seq'])
+                    self.wake.touch(at, minutes)
+
+    def touch_wake(self, at: float | None = None):
+        """机器人发出回复（含 /btw）：重新计满唤醒。"""
+        chat = self.load_chat(self.key) or {}
+        self.wake.touch(self.clock() if at is None else at, chat.get('wake_minutes', 6))
+
+    def wake_status(self, chat: dict) -> dict | None:
+        """/status 用；私聊和两人群返回 None（不显示）。"""
+        if chat.get('kind') == 'private' or self.private_like:
+            return None
+        return self.wake.status(self.clock(), chat.get('wake_minutes', 6))
+
+    def relay_for(self, chat: dict):
+        """relay 可以是单个，或按 agent（cc/cx）分的字典。"""
+        if isinstance(self.relay, dict):
+            return self.relay[chat.get('agent', 'cc')]
+        return self.relay
 
     def cancel(self) -> bool:
         """停止正在执行的一轮（/new、/bot off）；空闲时无操作。"""
@@ -238,7 +321,7 @@ class DirectWorker:
         now = self.clock()
         return {'turn_id': runtime['turn_id'], 'session_id': runtime['session_id'],
                 'elapsed_seconds': now - runtime['started'], 'idle_seconds': now - runtime['last_event_at'],
-                'relays': runtime['relays'], 'max_relays': getattr(self.relay, 'max_relays', 3),
+                'relays': runtime['relays'], 'max_relays': 3,
                 'generation': runtime['generation'], 'latest': runtime['latest']}
 
     def _send(self, chat: dict, text: str, *, kind: str, turn: int | None) -> bool:
@@ -254,33 +337,133 @@ class DirectWorker:
             return False
         ok = not (isinstance(result, dict) and result.get('ok') is False)
         self.store.finish_send(send_id, 'sent' if ok else 'uncertain', result)
+        if ok and kind == 'reply':
+            self.touch_wake()
         return ok
 
 
+LEGACY_SUMMARY_SUFFIX = '（摘要，发 /full 看全文）'  # 旧版本发出的摘要带此尾注，库里可能还有
+
+
 def _summary_body(sent: str | None) -> str | None:
-    """「上次发到微信的是摘要」只引摘要正文，不带「（摘要，发 /full 看全文）」尾注。"""
-    return sent.removesuffix(output.SUMMARY_SUFFIX) if sent else sent
+    """「上次发到微信的是摘要」引用实际发出的摘要正文。是否为摘要由轮次的 summarized 标记决定，不看尾注。"""
+    return sent.removesuffix(LEGACY_SUMMARY_SUFFIX) if sent else sent
+
+
+PROGRESS_SNIPPET = 60
+_TOOL_PHRASES = {'Grep': '正在搜索', 'Glob': '正在搜索', 'WebSearch': '正在查资料', 'WebFetch': '正在查资料',
+                 'Agent': '正在派子任务', 'Task': '正在派子任务'}
+_EDIT_TOOLS = {'Edit', 'Write', 'MultiEdit', 'NotebookEdit'}
+
+
+def _snippet(text) -> str:
+    text = ' '.join(str(text or '').split())
+    return text[:PROGRESS_SNIPPET] + ('…' if len(text) > PROGRESS_SNIPPET else '')
+
+
+def _file_name(path) -> str:
+    return Path(str(path or '')).name or '文件'
+
+
+def tool_phrase(name: str, arguments: dict | None) -> str:
+    """把一次工具调用翻译成一句大白话（cc 的工具名）。"""
+    arguments = arguments or {}
+    if name == 'Bash':
+        return f"正在运行命令 {_snippet(arguments.get('command'))}"
+    if name == 'Read':
+        return f"正在读文件 {_file_name(arguments.get('file_path') or arguments.get('path'))}"
+    if name in _EDIT_TOOLS:
+        return f"正在修改 {_file_name(arguments.get('file_path') or arguments.get('notebook_path'))}"
+    return _TOOL_PHRASES.get(name) or f'正在使用工具 {name or "未知"}'
 
 
 def progress_text(event: dict) -> str:
-    """最近进展：assistant 文字，或最近一次工具调用的名称加参数摘要；截断到 200 字。"""
-    if event.get('type') != 'assistant':
-        return ''
-    latest = ''
-    for block in (event.get('message') or {}).get('content') or []:
-        if not isinstance(block, dict):
-            continue
-        if block.get('type') == 'text' and block.get('text', '').strip():
-            latest = block['text'].strip()
-        elif block.get('type') == 'tool_use':
-            arguments = json.dumps(block.get('input') or {}, ensure_ascii=False)
-            latest = f"{block.get('name', '工具')} {arguments}"
-    return latest[:PROGRESS_CHARS]
+    """最近进展的一句话（cc 的 assistant 事件，或 cx 的 item 事件）；无可说时返回空串。"""
+    if event.get('type') == 'assistant':  # cc
+        latest = ''
+        for block in (event.get('message') or {}).get('content') or []:
+            if not isinstance(block, dict):
+                continue
+            if block.get('type') == 'text' and block.get('text', '').strip():
+                latest = f"正在写：{_snippet(block['text'])}"
+            elif block.get('type') == 'tool_use':
+                latest = tool_phrase(block.get('name', ''), block.get('input'))
+        return latest
+    if event.get('type') in {'item.started', 'item.completed'}:  # cx
+        item = event.get('item') or {}
+        kind = item.get('type')
+        if kind == 'command_execution':
+            return f"正在运行命令 {_snippet(item.get('command'))}"
+        if kind == 'file_change':
+            changes = item.get('changes') or [{}]
+            return f"正在修改 {_file_name(changes[0].get('path'))}"
+        if kind == 'agent_message' and str(item.get('text') or '').strip():
+            return f"正在写：{_snippet(item['text'])}"
+        if kind == 'web_search':
+            return '正在查资料'
+        if kind == 'collab_tool_call':
+            return '正在派子任务'
+        if kind == 'mcp_tool_call':
+            return f"正在使用工具 {item.get('tool') or item.get('server') or '未知'}"
+    return ''
 
 
-def _give_up_loading(message: dict) -> dict:
-    attachments = message.get('attachments') or {}
-    if attachments.get('status') != 'loading':
+class WakeContext:
+    """唤醒判断用的「这条消息之前真实的最近 5 条群聊」：不论在游标前后，不够就从 inbox 往前补。
+
+    含机器人自己的消息（与单独给出的上一条回复重复的去掉）；不含工程命令（/btw 等）和系统消息。
+    游标之前的消息只在确实要问 qwen 时才读，按 seq 窗口逐步扩大。
+    """
+    WINDOWS = (200, 2000, 20000, None)
+    LIMIT = 5
+
+    def __init__(self, worker, chat, events, commands, cursor):
+        self.worker, self.chat, self.cursor = worker, chat, cursor
+        self.events, self.commands = list(events), set(commands)
+        self.older: list[dict] | None = None
+
+    def _eligible(self, event: dict, commands) -> bool:
+        return (event.get('chat_id') == self.chat['chat_id'] and bool(event.get('sender_id'))
+                and event.get('seq') not in commands and str(event.get('message_type')) not in compose.SYSTEM_TYPES)
+
+    def _load_older(self):
+        self.older = []
+        if self.cursor <= 0:
+            return
+        for window in self.WINDOWS:
+            after = 0 if window is None else max(0, self.cursor - window)
+            rows, commands = self.worker.read_events(self.chat['account_id'], self.chat['chat_id'], after)
+            older = [e for e in rows if e['seq'] <= self.cursor and self._eligible(e, commands)]
+            self.older = older
+            if len(older) >= self.LIMIT or after == 0:
+                return
+
+    def before(self, seq: int, *, last_reply: str = '') -> list[str]:
+        def lines(pool):
+            out = []
+            for event in pool:
+                text = compose.render_event(event, [])
+                if event.get('sender_id') == self.chat['account_id'] and last_reply and \
+                        (text.strip() == last_reply.strip() or last_reply.startswith(text.strip()[:200])):
+                    continue  # 机器人上一条回复已单独给出
+                out.append(f"{compose.speaker(event, self.chat)}：{text}")
+            return out
+        recent = [e for e in self.events if e['seq'] < seq and self._eligible(e, self.commands)]
+        picked = lines(recent)
+        if len(picked) < self.LIMIT:
+            if self.older is None:
+                self._load_older()
+            picked = lines(self.older or []) + picked
+        return picked[-self.LIMIT:]
+
+
+def _give_up_loading(message: dict, chat: dict, thumbnail_lookup, wait: float) -> dict:
+    state = message.get('attachments') or {}
+    if state.get('status') != 'loading':
         return message
-    return {**message, 'attachments': {**attachments, 'status': 'failed', 'error': f'等待超过 {ATTACHMENT_WAIT_SECONDS} 秒',
-                                       'instruction': ATTACHMENT_INSTRUCTIONS['failed']}}
+    failed = {**state, 'status': 'failed', 'error': f'等待超过 {wait:.0f} 秒', 'instruction': ATTACHMENT_INSTRUCTIONS['failed']}
+    if state.get('kind') == 'image' and str(message.get('local_id') or '').isdigit():
+        thumb = thumbnail_lookup(chat['account_id'], chat['chat_id'], int(message['local_id']))
+        if thumb:
+            failed['thumbnail'] = thumb
+    return {**message, 'attachments': failed}

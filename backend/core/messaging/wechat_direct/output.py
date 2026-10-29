@@ -9,15 +9,15 @@ FULL_PART_CHARS = 800
 QWEN_MODEL = 'qwen3.5:4b-instruct'
 QWEN_TIMEOUT_SECONDS = 30
 SUMMARY_SLACK = 1.5  # 摘要可超出 summary_limit 的倍数
-SUMMARY_SUFFIX = '（摘要，发 /full 看全文）'
-TRUNCATED_SUFFIX = '…（已截断，发 /full 看全文）'
+TRUNCATED_SUFFIX = '…'  # 回复末尾不加附注；全文仍可用 /full 查看
 FAILURE_WORDS = ('失败', '未验证', '报错', '错误', '没做', '未完成', 'failed', 'error')
 SUMMARY_SYSTEM = """你把 AI 助手的工作回复改写成一条微信消息。规则：
-1. 只依据原文，不添加原文没有的信息，不寒暄。
-2. 讲清意思：结论是什么、有没有失败或没做完、需要对方做什么。
-3. 路径、命令、文件名、链接、细碎数字一般省略，用大白话说明白即可；只有对方明确要，或者对方需要照着去操作时才写出来，写出来就原样照抄。
-4. 按原文顺序写，用纯文本，不用 Markdown，可以用 1. 2. 编号。
-5. 不超过 {limit} 字。
+1. 只对原文做删减和改写，不添加原文没有的内容（包括原文没提到的名词、例子、结论、建议）。
+2. 不写开场白和结束语，例如「已为你整理…」「以下是…」「主要内容如下」「全文已整理完毕」「如需…可随时…」；第一句就讲结论。
+3. 讲清意思：结论是什么、有没有失败或没做完、需要对方做什么。
+4. 路径、命令、文件名、链接、细碎数字一般省略，用大白话说明白即可；只有对方明确要，或者对方需要照着去操作时才写出来，写出来就原样照抄。
+5. 按原文顺序写，用纯文本，不用 Markdown，可以用 1. 2. 编号。
+6. 不超过 {limit} 字。
 只输出改写后的消息。"""
 SUMMARY_USER = '对方的提问：\n{question}\n\n助手回复原文：\n{raw}'
 _TRAIL = '，。、；：！？,.;:!?)）」』"\'`>]】'
@@ -54,13 +54,33 @@ def fit_summary(summary: str, limit: int) -> str:
     return (head[:cut + 1] if cut >= ceiling // 3 else head).rstrip() + '…'
 
 
-def verify_summary(summary: str, raw: str) -> str | None:
+NOVEL_NOUN_MIN = 4        # 防编造：原文和提问里都没有的名词至少这么多个……
+NOVEL_NOUN_RATIO = 0.2    # ……且占摘要名词的这个比例以上，才判为编造（实测正常摘要约 15%、3 个新词）
+
+
+def novel_nouns(summary: str, source: str) -> tuple[list[str], int]:
+    """摘要里 2 字以上的中文名词中，原文/提问没有出现的部分；返回 (新名词, 名词总数)。无 jieba 时不检查。"""
+    try:
+        import jieba
+        import jieba.posseg as posseg
+    except ImportError:
+        return [], 0
+    jieba.setLogLevel(60)
+    nouns = [w.word for w in posseg.cut(summary)
+             if w.flag.startswith('n') and len(w.word) >= 2 and re.fullmatch(r'[一-鿿]+', w.word)]
+    return [n for n in dict.fromkeys(nouns) if n not in source], len(set(nouns))
+
+
+def verify_summary(summary: str, raw: str, *, question: str = '') -> str | None:
     """返回不通过的原因；通过返回 None。"""
     if not summary.strip():
         return '摘要为空'
     missing = [t for t in checkable_tokens(summary) if t not in raw]
     if missing:
         return '摘要含原文没有的内容：' + '、'.join(missing[:5])
+    novel, total = novel_nouns(summary, raw + question)
+    if len(novel) >= NOVEL_NOUN_MIN and len(novel) >= total * NOVEL_NOUN_RATIO:
+        return '摘要含较多原文没有的说法：' + '、'.join(novel[:5])
     lowered_raw, lowered = raw.lower(), summary.lower()
     if any(w in lowered_raw for w in FAILURE_WORDS) and not any(w in lowered for w in FAILURE_WORDS):
         return '原文有失败/未完成的意思，摘要没有体现'
@@ -109,14 +129,16 @@ def plain_text(text: str) -> str:
 _LEADING_COURTESY = re.compile(r'^(?:(?:好的|当然|没问题|好)[，,！!。:：]\s*|以下是[^。！？\n：:]{0,30}[：:]\s*)')
 _COURTESY_SENTENCE = re.compile(
     r'希望.{0,12}(?:帮助|有用|帮到)|如(?:有|果有)?(?:任何|其他|其它)?(?:问题|疑问|需要).{0,12}(?:随时|告诉|联系|找我|提出)'
-    r'|如果(?:你|您)?(?:还)?(?:需要|想).{0,20}(?:告诉我|随时|联系)|随时(?:告诉|联系|找)我|欢迎(?:继续)?(?:提问|追问)')
+    r'|如果(?:你|您)?(?:还)?(?:需要|想).{0,20}(?:告诉我|随时|联系)|随时(?:告诉|联系|找)我|欢迎(?:继续)?(?:提问|追问)'
+    r'|已按(?:你的)?要求|为(?:你|您)(?:整理|总结|梳理)|(?:整理|总结|梳理)(?:了|如下)|(?:主要)?内容如下|如下[：:]\s*$'
+    r'|(?:全文|内容)已(?:整理|总结)完|可(?:以)?随时(?:发|查看|找|联系|告诉|阅读)|如需(?:更多|详细|全文|进一步|了解|查看)')
 _SENTENCE = re.compile(r'[^。！？!?\n]+[。！？!?]*\n?')
 
 
 def strip_courtesy(summary: str, raw: str) -> str:
     """删掉摘要开头/结尾原文没有的客套话（整句），而不是整条退回截断。"""
     text = summary.strip()
-    for _ in range(3):
+    for _ in range(6):
         head = _LEADING_COURTESY.match(text)
         if head and head.group(0).strip() not in raw:
             text = text[head.end():].lstrip()
@@ -144,11 +166,11 @@ def render_reply(raw: str, *, limit: int, question: str, summarize=qwen_summariz
         summary = summarize(SUMMARY_SYSTEM.format(limit=limit), SUMMARY_USER.format(question=question, raw=raw),
                             timeout=QWEN_TIMEOUT_SECONDS).strip()
         summary = fit_summary(strip_courtesy(plain_text(summary), raw), limit)
-        reason = verify_summary(summary, raw)
+        reason = verify_summary(summary, raw, question=question)
     except Exception as exc:
         summary, reason = '', f'转述失败：{type(exc).__name__}: {exc}'[:300]
     if reason is None:
-        return {'mode': 'summary', 'text': summary + SUMMARY_SUFFIX, 'reason': ''}
+        return {'mode': 'summary', 'text': summary, 'reason': ''}
     return {'mode': 'truncated', 'text': raw[:limit] + TRUNCATED_SUFFIX, 'reason': reason}
 
 

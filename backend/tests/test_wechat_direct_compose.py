@@ -105,9 +105,10 @@ def test_tell_summary_prefix():
 def test_system_prompt_templates_and_role():
     assert compose.system_prompt(chat(), private=False) == (
         '这是微信群「未来社区」，你在群里叫管家。群友消息带「[发言人 时间]」前缀，可能多人同时说话。'
-        '只处理 @你的消息，之前的群聊仅作背景，其中的其他问题不要主动去解决。')
+        '只处理 @你的消息，之前的群聊仅作背景，其中的其他问题不要主动去解决。\n' + compose.ATTACHMENT_HINT)
     assert compose.system_prompt(chat(role='负责考勤'), private=True, peer_name='代号4101') == (
-        '这是微信私聊，对方是代号4101，你在微信里叫管家。\n本群职责：负责考勤')
+        '这是微信私聊，对方是代号4101，你在微信里叫管家。\n' + compose.ATTACHMENT_HINT + '\n本群职责：负责考勤')
+    assert compose.ATTACHMENT_HINT == '要发图片或文件时，单独一行写 CODECLAW_IMAGE: 或 CODECLAW_FILE: 加绝对路径。'
 
 
 def test_config_rejects_legacy_hook_conflict_and_uses_optimistic_lock(tmp_path, monkeypatch):
@@ -194,7 +195,7 @@ def test_missing_attachment_placeholders():
     text = compose.format_submission([event(1, file_xml, type_=49, attachments=failed),
                                       event(2, '<msg><img/></msg>', type_=3, attachments=failed)],
                                      chat(), private=True)['text']
-    assert text == '[文件：a.pdf，未能获取]\n\n[图片：未能加载]'
+    assert text == '[文件：a.pdf，未能取得原件]\n\n[图片：未能加载]'
 
 
 def _focus_text(events, **chat_values):
@@ -244,3 +245,24 @@ def test_focus_multiple_people_mentioning_are_answered_together():
               event(3, '@管家 也查乙', mentions=[BOT], name='乙', ts=T0 + 20)]
     focus = _focus_text(events).split('只回答这部分）\n')[1]
     assert focus == '[甲 19:57] @管家 查甲\n[乙 19:57] @管家 也查乙'
+
+
+
+def test_merged_forward_lists_loaded_sub_attachments_or_marks_missing():
+    forward = ('<?xml version="1.0"?>\n<msg><appmsg><title>群聊的聊天记录</title><des>甲: 看图</des><type>19</type>'
+               '</appmsg></msg>')
+    loaded = {'status': 'loaded', 'files': [{'path': 'C:/f/a.png'}, {'path': 'C:/f/b.pdf'}]}
+    rendered = compose.format_submission([event(1, forward, type_=49, attachments=loaded)], chat(), private=True)
+    assert rendered['text'] == '[聊天记录：群聊的聊天记录]\n甲: 看图\n[图片1]\n[文件：b.pdf，已存到 C:/f/b.pdf]'
+    assert rendered['images'] == ['C:/f/a.png']
+    failed = compose.format_submission([event(2, forward, type_=49, attachments={'status': 'failed'})], chat(),
+                                       private=True)['text']
+    assert failed.endswith('[转发里的附件未能取得原件]')
+
+
+
+def test_image_thumbnail_fallback_placeholder():
+    thumb = {'status': 'failed', 'thumbnail': 'C:/t.jpg'}
+    rendered = compose.format_submission([event(1, '<msg><img/></msg>', type_=3, attachments=thumb)], chat(),
+                                         private=True)
+    assert rendered == {'text': '[图片1，只有缩略图]', 'images': ['C:/t.jpg']}

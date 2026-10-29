@@ -1,0 +1,63 @@
+"""唤醒：群里真 @ 后的 wake_minutes 内，新消息由本地 qwen 判断是否隐含对机器人的 @。
+
+只保存在 worker 内存；重载后回到未唤醒。规则见设计文档「唤醒」。
+"""
+from __future__ import annotations
+
+import logging
+import math
+
+logger = logging.getLogger(__name__)
+
+WAKE_MODEL = 'qwen3.5:4b-instruct'
+WAKE_TIMEOUT_SECONDS = 15
+WAKE_SYSTEM = ('判断微信群里的新消息是不是在对机器人说话（隐含地 @ 了它）。'
+               '追问机器人上一条回复的内容、请机器人做事或提问（含称呼它为机器人）算是；群友之间互相聊天算否。'
+               '只输出一个字：是 或 否。')
+WAKE_USER = '机器人叫「{bot_name}」。\n机器人上一条回复：{last_reply}\n\n最近的群聊：\n{recent}\n\n新消息：\n{message}'
+
+
+def qwen_judge(system: str, user: str, *, timeout: float = WAKE_TIMEOUT_SECONDS) -> str:
+    from backend.core.ai.chat import chat_with_provider
+    response = chat_with_provider(provider_id='ollama', model=WAKE_MODEL, thinking=False, system_prompt=system,
+                                  messages=[{'role': 'user', 'content': user}], timeout_seconds=timeout,
+                                  temperature=0)  # 判断题要稳定：同样输入同样结论
+    return str(response.get('content') or '')
+
+
+def ask(judge, *, bot_name: str, last_reply: str, recent: list[str], message: str) -> bool:
+    """只认首字「是」；出错、超时或其他输出一律为否（并记日志）。"""
+    user = WAKE_USER.format(bot_name=bot_name, last_reply=(last_reply or '（无）')[:200],
+                            recent='\n'.join(recent[-5:]) or '（无）', message=message)
+    try:
+        answer = judge(WAKE_SYSTEM, user, timeout=WAKE_TIMEOUT_SECONDS)
+    except Exception as exc:
+        logger.warning('wechat direct wake judge failed, treated as no: %s', exc)
+        return False
+    return str(answer).strip()[:1] == '是'
+
+
+def mentions_someone_else(event: dict, account_id: str) -> bool:
+    """原生 @ 了别人而没有 @ 机器人：直接判否，不调 qwen。"""
+    mentions = set(event.get('mentions') or [])
+    return bool(mentions) and account_id not in mentions
+
+
+class WakeState:
+    """唤醒截止时间（墙钟秒）；每次交互重新计满。"""
+
+    def __init__(self):
+        self.until = 0.0
+
+    def touch(self, at: float, minutes: int):
+        if minutes > 0:
+            self.until = max(self.until, at + minutes * 60)
+
+    def awake(self, at: float) -> bool:
+        return at < self.until
+
+    def status(self, now: float, minutes: int) -> dict:
+        if minutes <= 0:
+            return {'enabled': False}
+        remaining = self.until - now
+        return {'enabled': True, 'remaining_minutes': math.ceil(remaining / 60) if remaining > 0 else 0}

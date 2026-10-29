@@ -126,6 +126,14 @@ class CodeHubSkillDep:
             raise CodeHubError(f'GET {ACCEPTED_PATH} 返回格式不是素材 id 字符串列表')
         return items
 
+    def withdraw_accepted(self, material_id: str) -> dict[str, Any]:
+        """Withdraw the acceptance of ``material_id`` (stage back to ``accept``), unlocking its package.
+
+        Only ``accepted=false`` is open to LingNet tokens; marking accepted stays a superadmin action
+        in the CodeHub UI.  Idempotent on the server, so the shared retry policy applies."""
+        path = f'{SKILLDEP_PREFIX}/{_segment(material_id, "material_id")}/accepted'
+        return self._request('PUT', path, json={'accepted': False})
+
     def site_blocks(self) -> dict[str, dict[str, Any]]:
         """Site circuit breakers by short site name; ``active=true`` sites are off limits to every device."""
         data = self._request('GET', SITE_BLOCKS_PATH)

@@ -124,6 +124,15 @@ def default_kill(pid: int) -> None:
 class CcRunner:
     """跑一轮 stream-json cc：写入一条 user message 后关闭 stdin，读到 result 事件或进程结束为止。"""
 
+    agent = 'cc'
+    ephemeral_fork = False  # cc 的 --fork-session 产生独立的新会话，续流可在分叉上继续
+
+    def transcript_path(self, cwd, session_id: str, *, projects_root: Path | None = None) -> Path:
+        return transcript_path(cwd, session_id, projects_root=projects_root)
+
+    def transcript_segments(self, path: Path) -> list[tuple[str, str]]:
+        return cc_segments(path)
+
     def __init__(self, *, spawn=default_spawn, kill=default_kill, max_retries: int | None = 2,
                  extra_env: dict | None = None, extra_args=()):
         self.spawn, self.kill = spawn, kill
@@ -268,8 +277,8 @@ class RelayResult:
         return self.status == 'ok'
 
 
-def write_handoff(transcript: Path, handoff: Path, *, cwd: str | Path, keep: int = 60, limit: int = 4000) -> Path:
-    """首条提问 + 最近 keep 段 user/assistant 文本；跳过工具调用/结果、API 报错和续流输入。"""
+def cc_segments(transcript: Path) -> list[tuple[str, str]]:
+    """cc transcript 中的 (user|assistant, 文本)；跳过工具调用/结果、API 报错、meta 和续流输入。"""
     segments = []
     for line in transcript.read_text(encoding='utf-8', errors='replace').splitlines() if transcript.exists() else []:
         try:
@@ -279,12 +288,18 @@ def write_handoff(transcript: Path, handoff: Path, *, cwd: str | Path, keep: int
         if entry.get('type') not in {'user', 'assistant'} or entry.get('isApiErrorMessage') or entry.get('isMeta'):
             continue
         text = _assistant_text(entry).strip()
-        if not text or text == CONTINUE_TEXT:
-            continue
-        segments.append((entry['type'], text[:limit]))
+        if text and text != CONTINUE_TEXT:
+            segments.append((entry['type'], text))
+    return segments
+
+
+def write_handoff(transcript: Path, handoff: Path, *, cwd: str | Path, keep: int = 60, limit: int = 4000,
+                  segments: list[tuple[str, str]] | None = None, agent: str = 'cc') -> Path:
+    """首条提问 + 最近 keep 段 user/assistant 文本（每段最多 limit 字）。segments 由 provider 从原始记录解析。"""
+    segments = [(role, text[:limit]) for role, text in (cc_segments(transcript) if segments is None else segments)]
     first = next((s for s in segments if s[0] == 'user'), None)
     recent = segments[-keep:]
-    lines = [f'# cc 会话交接', '', f'- 原始记录：{transcript}', f'- 工作目录：{Path(cwd).resolve()}', '']
+    lines = [f'# {agent} 会话交接', '', f'- 原始记录：{transcript}', f'- 工作目录：{Path(cwd).resolve()}', '']
     if first and first not in recent:
         lines += ['## 首条提问', '', first[1], '']
     lines += [f'## 最近 {len(recent)} 段对话', '']
@@ -302,6 +317,9 @@ class CcRelay:
         self.root = Path(root)  # <data_dir>/cc-relay
         self.retry_delay, self.max_relays, self.max_generations = retry_delay, max_relays, max_generations
         self.projects_root = projects_root
+
+    def session_exists(self, cwd, session_id: str) -> bool:
+        return bool(session_id) and self.runner.transcript_path(cwd, session_id, projects_root=self.projects_root).exists()
 
     def log(self, **record):
         path = self.root / 'relay.log'
@@ -347,9 +365,9 @@ class CcRelay:
                 if stop_event.wait(self.retry_delay):
                     return RelayResult('stopped', '', 'stopped', started, relays, generation, attempts,
                                        state['accepted'])
-                if result.accepted:
+                if result.accepted and not (prompt_fork and getattr(self.runner, 'ephemeral_fork', False)):
                     current, prompt, prompt_images, prompt_resume, prompt_fork = started, CONTINUE_TEXT, [], True, False
-                # 未被接收：原样重发同一输入
+                # 未被接收（或临时分叉已丢弃）：原样重发同一输入，绝不把「继续」写进主会话
                 continue
             # 原始输入从未进入会话时不接替：交接文件里没有它，调用方保留消息下次再提交
             if not handoff or generation >= self.max_generations or not state['accepted']:
@@ -358,8 +376,10 @@ class CcRelay:
                                    state['accepted'])
             generation += 1
             old = started
-            path = write_handoff(transcript_path(cwd, old, projects_root=self.projects_root),
-                                 self.root / 'handoff' / f'{old}.md', cwd=cwd)
+            transcript = self.runner.transcript_path(cwd, old, projects_root=self.projects_root)
+            path = write_handoff(transcript, self.root / 'handoff' / f'{old}.md', cwd=cwd,
+                                 segments=self.runner.transcript_segments(transcript),
+                                 agent=getattr(self.runner, 'agent', 'cc'))
             current = str(uuid.uuid4())
             self.log(event='handoff', old=old, new=current, path=str(path), generation=generation)
             if on_handoff:

@@ -1528,7 +1528,11 @@ def reload_wechat_agent_service_when_idle(*, timeout: float = 1800) -> dict:
                     and (h.get('turn_activity') or {}).get('worker_pid') == owner_pid
                     and (h.get('turn_activity') or {}).get('thread_id') == h.get('thread_id')
                     for h in hooks) if current.get('running') else False
-                if any(h['status']=='running' for h in hooks) or background_model_busy or router_busy or sending:
+                # 直连机器人的执行中轮次同样要等完；重载期间新到的直连消息照常入库，重启后按游标续处理
+                from backend.core.messaging.wechat_direct.store import direct_turns_running
+                direct_busy = bool(current.get('running')) and direct_turns_running(agent_root() / 'direct.sqlite')
+                if (any(h['status']=='running' for h in hooks) or background_model_busy or router_busy or sending
+                        or direct_busy):
                     idle_since = None
                 elif idle_since is None:
                     idle_since = time.monotonic()

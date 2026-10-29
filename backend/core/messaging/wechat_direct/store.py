@@ -11,8 +11,8 @@ import sqlite3
 import time
 
 TURN_STATUSES = {'running', 'replied', 'failed', 'interrupted'}
-SEND_KINDS = {'reply', 'progress', 'notice', 'full', 'btw'}  # 仅 reply 属于对话流
-SEND_STATUSES = {'sending', 'sent', 'uncertain'}
+SEND_KINDS = {'reply', 'progress', 'notice', 'full', 'btw', 'image', 'file'}  # 仅 reply 属于对话流
+SEND_STATUSES = {'sending', 'sent', 'uncertain', 'failed'}  # failed：附件发送失败，不重试
 
 
 def read_inbox(events_path: Path, account_id: str, chat_id: str, after: int, *,
@@ -27,6 +27,26 @@ def read_inbox(events_path: Path, account_id: str, chat_id: str, after: int, *,
     finally:
         conn.close()
     return [{**json.loads(r['data']), 'seq': r['seq']} for r in rows], {r['seq'] for r in rows if r['command']}
+
+
+def direct_turns_running(path: Path) -> bool:
+    """只读：direct.sqlite 是否有执行中的轮次（供重载等待）。库不存在视为没有；读失败视为有（宁可多等，
+    等待超时后重载会恢复原状并报失败，不会中断执行中的轮次）。
+
+    running 与 begin_turn 同事务写入、finish_turn 时清除；服务启动时 recover() 会把崩溃遗留的
+    running 改为 interrupted，所以服务在运行时看到的 running 都是真实在跑的轮次。
+    """
+    path = Path(path)
+    if not path.exists():
+        return False
+    try:
+        conn = sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True, timeout=5)
+        try:
+            return conn.execute("SELECT 1 FROM turns WHERE status='running' LIMIT 1").fetchone() is not None
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return True
 
 
 class DirectStore:

@@ -494,3 +494,45 @@ def test_finalize_in_place_trusts_download_manifest_hashes_but_checks_size(tmp_p
                                      scope={}, status='finalized', source={})
     assert res['status'] == 'verified' and res['hashed'] == 1  # only provenance.json was hashed
     assert finalize.verify_package(pkg)['status'] == 'verified'
+
+
+@pytest.mark.skipif(not finalize.shutil.which('7z'), reason='needs 7z')
+def test_unpack_encrypted_archives_in_place_and_password_guard(tmp_path):
+    src = tmp_path / 'src' / 'Game'
+    (src / '.git').mkdir(parents=True)
+    (src / 'main.js').write_bytes(b'js')
+    (src / '.git' / 'HEAD').write_bytes(b'ref')
+    (src / '解压密码.txt').write_bytes(b'inner')
+    archive = tmp_path / 'game.7z'
+    finalize.subprocess.run(['7z', 'a', '-pPW', '-mhe=on', str(archive), str(src)], check=True, capture_output=True)
+    assert finalize.archive_encrypted(archive) and finalize.is_password_note('data/x/解压密码.txt')
+    assert not finalize.is_password_note('data/密码技术应用员.pdf')
+
+    files = {'data/a/game.7z': archive.read_bytes(), 'data/a/note.txt': b'n', '说明.md': b'old',
+             'provenance.json': b'{"transformations": "none"}'}
+    with pytest.raises(ValueError, match='password notes'):
+        finalize.write_package(tmp_path / 'x', 'sd-0123456789ab', files | {'data/a/解压密码.txt': b'PW'},
+                               records={}, scope={}, status='finalized', source={}, native={'data/a/note.txt': 'text'})
+    target = tmp_path / 'p'
+    finalize.write_package(target, 'sd-0123456789ab', files, records={}, scope={}, status='finalized', source={},
+                           native={'data/a/note.txt': 'text'}, strip_shells=False)
+    (target / 'data/a/解压密码.txt').write_bytes(b'PW')
+    with pytest.raises(ValueError, match='unlisted'):
+        finalize.unpack_encrypted_archives(target, {'data/a/game.7z': 'PW'}, reason='t')
+    (target / 'data/a/解压密码.txt').unlink()
+
+    with pytest.raises(ValueError, match='7z failed'):
+        finalize.unpack_encrypted_archives(target, {'data/a/game.7z': 'wrong'}, reason='t')
+    assert finalize.verify_package(target)['status'] == 'verified' and not (tmp_path / '.unpack-sd-0123456789ab').exists()
+
+    res = finalize.unpack_encrypted_archives(target, {'data/a/game.7z': 'PW'}, reason='t', write={'说明.md': b'new'})
+    assert res['status'] == 'unpacked' and res['removed'] == ['data/a/game.7z']
+    assert res['unpacked'][0]['extracted_to'] == 'data/a/Game/'
+    assert sorted(res['unpacked'][0]['dropped_entries']) == ['Game/.git', 'Game/解压密码.txt']
+    assert finalize.verify_package(target)['status'] == 'verified'
+    assert (target / 'data/a/Game/main.js').read_bytes() == b'js' and not (target / 'data/a/game.7z').exists()
+    assert (target / '说明.md').read_bytes() == b'new'
+    prov = json.loads((target / 'provenance.json').read_bytes())
+    assert prov['archives_unpacked'][0]['password_protected'] and 'PW' not in json.dumps(prov)
+    assert json.loads((target / 'manifest.json').read_bytes())['manifest_revision'] == 2
+    assert finalize.password_problems(target, ['data/a/Game/main.js']) == []

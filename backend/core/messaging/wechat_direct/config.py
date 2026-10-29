@@ -11,8 +11,9 @@ import uuid
 
 from filelock import FileLock
 
+AGENTS = {'cc', 'cx'}  # cc=Claude Code，cx=Codex CLI
 CHAT_DEFAULTS = {'role': '', 'aliases': [], 'writers': [], 'summary_limit': 300, 'tell_summary': True,
-                 'debounce_seconds': 4, 'enabled': True}
+                 'debounce_seconds': 4, 'enabled': True, 'agent': 'cc', 'wake_minutes': 6}
 CHAT_FIELDS = {'key', 'account_id', 'chat_id', 'kind', 'title', 'bot_name', 'cwd', 'session_id', *CHAT_DEFAULTS}
 
 
@@ -97,6 +98,10 @@ def validate_config(config: dict, *, legacy_config: dict) -> dict:
             raise ValueError('summary_limit must be an integer 50..800')
         if type(chat['debounce_seconds']) not in {int, float} or not 0 <= chat['debounce_seconds'] <= 15:
             raise ValueError('debounce_seconds must be 0..15')
+        if type(chat['wake_minutes']) is not int or chat['wake_minutes'] < 0:
+            raise ValueError('wake_minutes must be a non-negative integer')
+        if chat['agent'] not in AGENTS:
+            raise ValueError('agent must be cc or cx')
         if type(chat['tell_summary']) is not bool or type(chat['enabled']) is not bool:
             raise ValueError('tell_summary and enabled must be booleans')
         identity = (chat['account_id'], chat['chat_id'])

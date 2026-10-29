@@ -13,8 +13,9 @@ import time
 import uuid
 
 from backend.core.agents import cc_relay
-from backend.core.messaging.wechat_direct import commands, compose, output
+from backend.core.messaging.wechat_direct import attachments, commands, compose, output
 from backend.core.messaging.wechat_direct import config as direct_config
+from backend.core.messaging.wechat_content import MessageContentResolver
 from backend.core.messaging.wechat_direct.store import DirectStore, read_inbox
 from backend.core.messaging.wechat_direct.worker import DirectWorker
 
@@ -41,14 +42,23 @@ def native_text_sender(service):
 
 class DirectRuntime:
     def __init__(self, service, *, store: DirectStore | None = None, relay=None, sender=None,
-                 summarize=output.qwen_summarize, worker_factory=DirectWorker, start_threads: bool = True):
+                 summarize=output.qwen_summarize, worker_factory=DirectWorker, start_threads: bool = True,
+                 attachment_sender=None, content=None, wake_judge=None):
         from backend.core.messaging.wechat_agent import agent_root
         from backend.core.settings import get_settings
         self.service = service
         self.store = store or DirectStore(agent_root() / 'direct.sqlite')
-        self.relay = relay or cc_relay.CcRelay(root=get_settings().data_dir / 'cc-relay')
+        if relay is None:
+            from backend.core.agents.cx_runner import CxRunner
+            root = get_settings().data_dir / 'cc-relay'
+            relay = {'cc': cc_relay.CcRelay(root=root), 'cx': cc_relay.CcRelay(CxRunner(), root=root)}
+        self.relay = relay  # 单个 relay，或 {'cc': ..., 'cx': ...}
         self.sender = sender or native_text_sender(service)
         self.summarize, self.worker_factory, self.start_threads = summarize, worker_factory, start_threads
+        self.attachment_sender = attachment_sender
+        self.wake_judge = wake_judge  # None：worker 默认的本地 qwen 判断
+        # 直连专用解析器：附件读取在 vision 拿不到文件时改用 computer-use；旧体系的 service.content 不受影响
+        self.content = content or MessageContentResolver(attachment_reader=attachments.direct_attachment_reader)
         self.prompt_dir = agent_root() / 'direct-prompts'
         self.workers: dict[str, DirectWorker] = {}
         self.btw_pools: dict[str, ThreadPoolExecutor] = {}  # 每个聊天一个，/btw 串行
@@ -69,7 +79,9 @@ class DirectRuntime:
                     read_events=partial(read_inbox, self.service.store.path),
                     latest_seq=lambda account, chat_id: self.service.store.latest_sequence(account),
                     relay=self.relay, sender=self.sender, prompt_dir=self.prompt_dir, summarize=self.summarize,
-                    enrich=self.service.content.enrich, stop_event=self.service.stop_event)
+                    enrich=self.content.enrich, stop_event=self.service.stop_event,
+                    attachment_sender=self.attachment_sender,
+                    **({'wake_judge': self.wake_judge} if self.wake_judge else {}))
                 self.workers[chat['key']] = worker
                 if self.start_threads:
                     thread = threading.Thread(target=worker.run, name='wechat-direct-' + chat['key'], daemon=True)
@@ -82,13 +94,20 @@ class DirectRuntime:
     def _load_chat(key: str) -> dict | None:
         return next((c for c in direct_config.load_config()['chats'] if c['key'] == key), None)
 
+    def relay_for(self, chat: dict):
+        return self.relay[chat.get('agent', 'cc')] if isinstance(self.relay, dict) else self.relay
+
+    def is_busy(self, key: str) -> bool:
+        worker = self.workers.get(key)
+        return bool(worker and worker.runtime is not None)
+
     def cancel_turn(self, key: str):
         worker = self.workers.get(key)
         if worker:
             worker.cancel()
 
     # ---- 命令 ----
-    def register(self, account_id: str, row: dict, *, role: str = '') -> str:
+    def register(self, account_id: str, row: dict, *, role: str = '', agent: str = 'cc') -> str:
         from backend.core.messaging.wechat_agent import OWNER_ACCOUNT, ROOT_DIR, load_config as load_legacy
         from backend.core.messaging.wechat_group_registration import chat_display_name
         chat_id = row['chat_id']
@@ -99,7 +118,7 @@ class DirectRuntime:
         chat = {'key': direct_config.chat_key(chat_id), 'account_id': account_id, 'chat_id': chat_id,
                 'kind': 'group' if group else 'private', 'title': title,
                 'bot_name': commands.leading_mention_name(row['event']) or '机器人', 'cwd': str(ROOT_DIR),
-                'session_id': str(uuid.uuid4()), 'writers': [OWNER_ACCOUNT]}
+                'session_id': str(uuid.uuid4()), 'writers': [OWNER_ACCOUNT], 'agent': agent}
         current = direct_config.load_config()
         direct_config.save_config({**current, 'chats': [*current['chats'], chat]}, expected_config=current)
         self.store.ensure_chat(chat['key'], row['seq'])  # 从登记命令之后开始，不补历史
@@ -107,12 +126,14 @@ class DirectRuntime:
         if role:
             self.submit_role(direct_config.find_chat(account_id, chat_id), row, role, reply_prefix='已登记为直连机器人。')
             return commands.ASYNC
-        return f"已登记为直连机器人（称呼：{chat['bot_name']}，会话 {chat['session_id'][:8]}）"
+        return f"已登记为直连机器人（称呼：{chat['bot_name']}，智能体：{agent}）"
 
     def status_text(self, chat: dict) -> str:
         worker = self.workers.get(chat['key'])
         live = worker.runtime_status() if worker else None
-        return '\n'.join(commands.status_lines(chat, self.store.latest_turn(chat['key']), live, now=time.time()))
+        wake_state = worker.wake_status(chat) if worker else None
+        return '\n'.join(commands.status_lines(chat, self.store.latest_turn(chat['key']), live, now=time.time(),
+                                               wake=wake_state))
 
     def send_full(self, chat: dict, row: dict):
         turn = self.store.last_replied_turn(chat['key'])
@@ -130,27 +151,38 @@ class DirectRuntime:
     def run_btw(self, chat: dict, row: dict, question: str):
         """在主线会话的分叉上提问；分叉用完即弃，问题和回复都不进主线。"""
         main = chat['session_id']
-        forkable = cc_relay.transcript_path(chat['cwd'], main).exists()
-        result = self.relay.run(cwd=chat['cwd'], session_id=main if forkable else str(uuid.uuid4()), text=question,
+        relay = self.relay_for(chat)
+        exists = getattr(relay, 'session_exists', None)
+        forkable = exists(chat['cwd'], main) if exists else cc_relay.transcript_path(chat['cwd'], main).exists()
+        result = self.relay_for(chat).run(cwd=chat['cwd'], session_id=main if forkable else str(uuid.uuid4()), text=question,
                                 resume=forkable, fork=forkable, handoff=False, allowed_tools=BTW_TOOLS,
                                 idle_timeout=BTW_IDLE_SECONDS, tool_idle_timeout=BTW_IDLE_SECONDS,
                                 stop_event=self.service.stop_event)
+        items = []
         if result.ok:
-            rendered = output.render_reply(result.text, limit=chat['summary_limit'], question=question,
-                                           summarize=self.summarize)
-            text = BTW_PREFIX + rendered['text']
+            body, items = attachments.split_attachments(result.text)
+            items = attachments.guard_paths(items, cwd=chat['cwd'], writer=False)  # /btw 是只读轮次
+            rendered = output.render_reply(body, limit=chat['summary_limit'], question=question,
+                                           summarize=self.summarize) if body else {'text': ''}
+            text = BTW_PREFIX + (rendered['text'] or '附件见下')
         else:
             rendered, text = None, f'{BTW_PREFIX}没能完成：{result.error[:120]}'
         self.store.record_btw(chat['key'], seq=row['seq'], question=question, raw_text=result.text,
                               sent_text=text, status=result.status)
         self._finish_command(row, output.split_wechat_text(text, output.FULL_PART_CHARS), kind='btw')
+        worker = self.workers.get(chat['key'])
+        if worker and result.ok:
+            worker.touch_wake()  # /btw 回复也算一次交互
+        if items:  # /btw 本身已在后台线程，附件直接在这里逐个发
+            attachments.deliver(self.store, chat['key'], chat, items, turn_id=None,
+                                attachment_sender=self.attachment_sender, stop_event=self.service.stop_event)
 
     def submit_role(self, chat: dict, row: dict, description: str, *, reply_prefix: str = ''):
         self.role_pool.submit(self._guard, self.run_role, chat, row, description, reply_prefix)
         return commands.ASYNC
 
     def run_role(self, chat: dict, row: dict, description: str, reply_prefix: str = ''):
-        result = self.relay.run(cwd=chat['cwd'], session_id=str(uuid.uuid4()), resume=False, handoff=False,
+        result = self.relay_for(chat).run(cwd=chat['cwd'], session_id=str(uuid.uuid4()), resume=False, handoff=False,
                                 text=ROLE_PROMPT.format(title=chat['title'], description=description),
                                 allowed_tools=list(cc_relay.READ_ONLY_TOOLS), stop_event=self.service.stop_event)
         if result.ok and result.text.strip():

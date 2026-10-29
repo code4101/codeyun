@@ -118,3 +118,24 @@ def test_restore_native_script_refuses_accepted(tmp_path, pkg, monkeypatch):
         mod.restore(mapping, tmp_path / 'r' / 'receipt.json')
     assert tree(pkg.parent) == before and not (tmp_path / 'r').exists()
     assert json.loads((pkg / 'manifest.json').read_bytes())['material_id'] == MID
+
+
+def test_codehub_withdraw_accepted_puts_false(monkeypatch):
+    seen = {}
+
+    class Response:
+        ok, status_code = True, 200
+
+        def json(self):
+            return {'id': MID, 'stage': 'accept'}
+
+    def request(method, url, **kwargs):
+        seen.update(method=method, url=url, json=kwargs['json'])
+        return Response()
+
+    client = object.__new__(codehub.CodeHubSkillDep)
+    client._peer, client.api_base, client.backoff = {'token': 'tok'}, 'https://hub/api', 0
+    monkeypatch.setattr(codehub.requests, 'request', request)
+    assert client.withdraw_accepted(MID)['stage'] == 'accept'
+    assert seen == {'method': 'PUT', 'json': {'accepted': False},
+                    'url': f'https://hub/api/data-platform/skill-dependency/plan/materials/{MID}/accepted'}

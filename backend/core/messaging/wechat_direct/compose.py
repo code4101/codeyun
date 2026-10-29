@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
@@ -14,6 +15,8 @@ from backend.core.messaging.wechat_sessions import SHANGHAI
 from backend.core.messaging.wechat_wake_policy import is_hard
 
 SUBMIT_LIMIT = 50
+IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'}
+ATTACHMENT_HINT = '要发图片或文件时，单独一行写 CODECLAW_IMAGE: 或 CODECLAW_FILE: 加绝对路径。'
 CONTEXT_WINDOW_SECONDS = 3600
 CONTEXT_MIN_COUNT = 10
 FOCUS_LOOKBACK_SECONDS = 120  # 触发者在 @ 之前 2 分钟内的连续发言并入重点段
@@ -51,13 +54,14 @@ def is_conversational(event: dict, chat: dict, command_seqs=frozenset()) -> bool
             and bool(event.get('sender_id')))
 
 
-def triggers(events: list[dict], chat: dict, command_seqs=frozenset()) -> list[dict]:
+def triggers(events: list[dict], chat: dict, command_seqs=frozenset(), implicit=frozenset()) -> list[dict]:
     """能发起一轮的消息：私聊（含两人群）任何新发言；其他群需原生 @ 或文本 @bot_name/别名。"""
     candidates = [e for e in events if is_conversational(e, chat, command_seqs)]
     if is_private_like(chat, events):
         return candidates
     hook = {'account_id': chat['account_id'], 'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]}
-    return [e for e in candidates if is_hard(e, hook)]
+    # implicit：唤醒期间 qwen 判「是」的消息，完全等同真 @
+    return [e for e in candidates if is_hard(e, hook) or e['seq'] in implicit]
 
 
 def submit_due(*, first_trigger_at: float, last_message_at: float, now: float, debounce_seconds: float,
@@ -96,9 +100,10 @@ def is_bare_mention(event: dict, chat: dict) -> bool:
     return not body.strip()  # str.strip 也去掉微信 @ 名称后的 U+2005
 
 
-def debounce_for(events: list[dict], chat: dict, command_seqs=frozenset(), *, bare_seconds: float = MAX_WAIT_SECONDS) -> float:
+def debounce_for(events: list[dict], chat: dict, command_seqs=frozenset(), *, bare_seconds: float = MAX_WAIT_SECONDS,
+                 implicit=frozenset()) -> float:
     """最后一条触发是只有 @ 且发言人之后还没再说话时，防抖延长到 bare_seconds，等他继续发问题。"""
-    found = triggers(events, chat, command_seqs)
+    found = triggers(events, chat, command_seqs, implicit)
     if not found or not is_bare_mention(found[-1], chat):
         return chat['debounce_seconds']
     last = found[-1]
@@ -107,7 +112,8 @@ def debounce_for(events: list[dict], chat: dict, command_seqs=frozenset(), *, ba
     return chat['debounce_seconds'] if followed else max(chat['debounce_seconds'], bare_seconds)
 
 
-def focus_seq(selected: list[dict], chat: dict, *, private: bool, lookback: float = FOCUS_LOOKBACK_SECONDS) -> int | None:
+def focus_seq(selected: list[dict], chat: dict, *, private: bool, lookback: float = FOCUS_LOOKBACK_SECONDS,
+              implicit=frozenset()) -> int | None:
     """「@你的消息」段的起点；私聊不分段。
 
     起点是第一条触发消息，并往前并入同一发言人紧挨着的连续消息（中间没有别人发言，
@@ -116,7 +122,7 @@ def focus_seq(selected: list[dict], chat: dict, *, private: bool, lookback: floa
     """
     if private:
         return None
-    first = next(iter(triggers(selected, chat)), None)
+    first = next(iter(triggers(selected, chat, implicit=implicit)), None)
     if first is None:
         return None
     index = next(i for i, e in enumerate(selected) if e['seq'] == first['seq'])
@@ -160,7 +166,11 @@ def render_event(event: dict, images: list[str]) -> str:
     if is_image_message(event):
         paths = _files(event)
         if not paths:
-            return '[图片：未能加载]'
+            thumb = (event.get('attachments') or {}).get('thumbnail')
+            if not thumb:
+                return '[图片：未能加载]'
+            images.append(thumb)  # 原图拿不到：缩略图兜底
+            return f'[图片{len(images)}，只有缩略图]'
         images.append(paths[0])
         return f'[图片{len(images)}]'
     if kind == '34':
@@ -173,9 +183,18 @@ def render_event(event: dict, images: list[str]) -> str:
     attachment = attachment_kind(event)
     if attachment == 'file':
         paths = _files(event)
-        text = f'[文件：{text}，已存到 {paths[0]}]' if paths else f'[文件：{text}，未能获取]'
+        text = f'[文件：{text}，已存到 {paths[0]}]' if paths else f'[文件：{text}，未能取得原件]'
     elif attachment == 'merged_forward':
+        status = (event.get('attachments') or {}).get('status')
         text = f"[聊天记录：{text}]" + (f"\n{message['des']}" if message.get('des') else '')
+        for path in _files(event):  # 转发里已取得的子附件
+            if Path(path).suffix.lower() in IMAGE_SUFFIXES:
+                images.append(path)
+                text += f'\n[图片{len(images)}]'
+            else:
+                text += f'\n[文件：{Path(path).name}，已存到 {path}]'
+        if status == 'failed':
+            text += '\n[转发里的附件未能取得原件]'
     elif kind == '49' and message.get('url') and not message.get('quote'):
         text = f"[链接：{text}] {message['url']}"
     if message.get('quote'):
@@ -221,6 +240,7 @@ def system_prompt(chat: dict, *, private: bool, peer_name: str | None = None) ->
         lines = [f"这是微信群「{chat['title']}」，你在群里叫{chat['bot_name']}。"
                  "群友消息带「[发言人 时间]」前缀，可能多人同时说话。"
                  "只处理 @你的消息，之前的群聊仅作背景，其中的其他问题不要主动去解决。"]
+    lines.append(ATTACHMENT_HINT)
     if (chat.get('role') or '').strip():
         lines.append(f"本群职责：{chat['role'].strip()}")
     return '\n'.join(lines)

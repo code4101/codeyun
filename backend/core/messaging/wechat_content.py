@@ -55,11 +55,11 @@ def attachments_loading(messages: list[dict]) -> bool:
     return any((m.get('attachments') or {}).get('status') == 'loading' for m in messages)
 
 
-def acquire_attachments(account: str, chat: str, local_id: int) -> dict:
+def acquire_attachments(account: str, chat: str, local_id: int, *, executor: str = 'vision') -> dict:
     """Download (if needed) and summarize one message's attachments; never raises."""
     from backend.core.messaging.wechat_resource_acquisition import acquire_message_resources
     try:
-        result = acquire_message_resources(account, chat, local_id, allow_gui=True, timeout=240)
+        result = acquire_message_resources(account, chat, local_id, allow_gui=True, timeout=240, executor=executor)
     except Exception as exc:
         return {'status': 'failed', 'error': f'{type(exc).__name__}: {exc}'[:300]}
     files = [{'data_index': item.get('data_index'), 'kind': item['export'].get('kind'),

@@ -61,6 +61,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import zipfile
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
@@ -83,6 +85,9 @@ HTML_MIN_TEXT = 200  # visible characters outside links/navigation for an HTML p
 _OLE = b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1'
 _OOXML = {'excel': b'xl/', 'word': b'word/', 'presentation': b'ppt/'}
 _IMAGE_MAGIC = (b'\x89PNG\r\n\x1a\n', b'\xff\xd8\xff', b'GIF87a', b'GIF89a', b'BM', b'II*\x00', b'MM\x00*')
+ARCHIVE_SUFFIXES = ('.zip', '.7z', '.rar')
+# seller notes such as 解压密码.txt: a delivered package must open without passwords or extra steps
+_PASSWORD_NOTE = re.compile(r'(解压密码|^密码|password|passwd)[^/]*\.txt$', re.I)
 _HTML_HEAD = re.compile(rb'^\s*(<!--.*?-->\s*)*<(!doctype\s+html|html|head|body)\b', re.I | re.S)
 
 
@@ -152,6 +157,31 @@ def is_deliverable(rel: str) -> bool:
     """Whether package path ``rel`` may sit in a delivered package (``DELIVERABLE_DIRS``/``DELIVERABLE_FILES``)."""
     head, _, rest = package_path(rel).partition('/')
     return head in DELIVERABLE_DIRS if rest else head in DELIVERABLE_FILES
+
+
+def is_password_note(rel: str) -> bool:
+    """Whether package path ``rel`` is an archive-password note (``解压密码.txt``, ``password.txt``...)."""
+    return bool(_PASSWORD_NOTE.search(rel.rpartition('/')[2]))
+
+
+def archive_encrypted(path: Path | str) -> bool:
+    """Whether the archive at ``path`` needs a password to list or extract (7z; zip-only fallback)."""
+    path = Path(path)
+    if seven := shutil.which('7z'):
+        out = subprocess.run([seven, 'l', '-slt', '-p', '-sccUTF-8', str(path)], capture_output=True,
+                             stdin=subprocess.DEVNULL, encoding='utf-8', errors='replace')
+        text = out.stdout + out.stderr
+        return any(m in text for m in ('Encrypted = +', 'Wrong password', 'Can not open encrypted'))
+    if path.suffix.lower() == '.zip':
+        with zipfile.ZipFile(path) as z:
+            return any(i.flag_bits & 1 for i in z.infolist())
+    raise ValueError(f'7z not found, cannot check {path} for encryption')
+
+
+def password_problems(target: Path, rels: Iterable[str]) -> list[str]:
+    """Package paths that would force a password on downstream users: password notes, encrypted archives."""
+    return [r for r in sorted(rels) if is_password_note(r)
+            or (r.lower().endswith(ARCHIVE_SUFFIXES) and archive_encrypted(Path(target) / r))]
 
 
 class AcceptedPackageLocked(PermissionError):
@@ -387,6 +417,8 @@ def write_package(target: Path, material_id: str, files: dict[str, bytes], *,
     ensure_not_accepted(target, material_id)
     if strip_shells:
         files, records, native, _ = _strip_shell_files(files, records, native)
+    if notes := sorted(r for r in files if is_password_note(r)):
+        raise ValueError(f'password notes are not deliverable, unpack the archive instead: {notes[:5]}')
     if extras := sorted(r for r in files if not is_deliverable(r)):
         raise ValueError(f'not deliverable package paths (move material content into data/, delete non-material files): {extras[:5]}')
     manifest = _new_manifest(material_id, files, records=records, scope=scope, status=status, source=source,
@@ -691,6 +723,141 @@ def strip_package_shells(target: Path, *, reason: str, roots: Iterable[str] = SH
             'previous_manifest_sha256': old_sha, 'history': hist.as_posix()}
 
 
+def unpack_encrypted_archives(target: Path, passwords: dict[str, str], *, reason: str,
+                              write: dict[str, bytes] | None = None) -> dict[str, Any]:
+    """Replace password-protected archives of an existing, verified package by their contents, in place.
+
+    ``passwords`` maps archive package paths to their passwords.  Each archive is extracted with 7z
+    into ``.unpack-<id>`` beside the package (same volume, outside it); its single top-level directory
+    -- or the whole extraction, named after the archive stem -- is renamed next to the archive.  Hidden
+    entries (``.DS_Store``, ``.git``...), ``__MACOSX`` and password notes inside the extraction are
+    dropped; a nested encrypted archive refuses.  Then the archives and every password note of the
+    package are deleted.  ``write`` replaces top-level notes (``说明.md``/``README.md``).
+    ``provenance.json`` records ``archives_unpacked`` (passwords are not stored); old manifest and
+    provenance go to ``manifest-history/`` and revision N+1 is written.  Kept files are only
+    size-checked afterwards.  Any error before the deletions undoes the renames and restores
+    manifest/provenance/notes."""
+    ensure_not_accepted(target)
+    target = Path(target)
+    write = write or {}
+    if bad := sorted(set(write) - {'说明.md', 'README.md'}):
+        raise ValueError(f'write only replaces top-level notes: {bad}')
+    check = verify_package(target)
+    if check['status'] != 'verified':
+        raise ValueError(f'package not verified: {check["bad"] or check["reason"]}')
+    old_bytes = (target / 'manifest.json').read_bytes()
+    old = json.loads(old_bytes)
+    if unlisted := _unlisted(target, old['files']):
+        raise ValueError(f'unlisted files in package: {unlisted[:5]}')
+    old_entries = {e['path']: e for e in old['files']}
+    if missing := sorted((set(passwords) | set(write) | {'provenance.json'}) - set(old_entries)):
+        raise ValueError(f'not in package: {missing}')
+    if not passwords or not all(r.lower().endswith(ARCHIVE_SUFFIXES) for r in passwords):
+        raise ValueError(f'not archives: {sorted(passwords)}')
+    seven = shutil.which('7z')
+    if not seven:
+        raise ValueError('7z not found')
+    staging = target.parent / f'.unpack-{old["material_id"]}'
+    if staging.exists():
+        raise ValueError(f'leftover {staging}')
+    old_prov = (target / 'provenance.json').read_bytes()
+    prov = json.loads(old_prov)
+    if not isinstance(prov, dict):
+        raise ValueError('provenance.json must be a JSON object')
+    rev = int(old.get('manifest_revision', 1))
+    old_sha = sha256_bytes(old_bytes)
+    hist = target / 'manifest-history' / f'r{rev}-{old_sha}.json'
+    prov_hist = target / 'manifest-history' / f'r{rev}-provenance-{sha256_bytes(old_prov)}.json'
+    created = [h for h in (hist, prov_hist) if not h.exists()]
+    for h, data in ((hist, old_bytes), (prov_hist, old_prov)):
+        if h not in created and h.read_bytes() != data:
+            raise ValueError(f'history conflict {h}')
+    restore = {'provenance.json': old_prov, 'manifest.json': old_bytes} | {
+        rel: (target / rel).read_bytes() for rel in write}
+    moves: list[tuple[Path, Path]] = []
+    unpacked, new_entries = [], []
+    try:
+        staging.mkdir()
+        for i, (rel, password) in enumerate(sorted(passwords.items())):
+            out = staging / str(i)
+            run = subprocess.run([seven, 'x', '-y', f'-p{password}', f'-o{out}', str(_inside(target, rel))],
+                                 capture_output=True, stdin=subprocess.DEVNULL, encoding='utf-8', errors='replace')
+            if run.returncode:
+                raise ValueError(f'7z failed on {rel}: {(run.stderr or run.stdout)[-300:]}')
+            dropped = []
+            for path in sorted(out.rglob('*'), key=lambda p: len(p.parts)):
+                if not path.exists() and not path.is_symlink():
+                    continue
+                parts = path.relative_to(out).parts
+                if path.is_symlink() or any(p.startswith('.') or p == '__MACOSX' for p in parts) \
+                        or (path.is_file() and is_password_note(parts[-1])):
+                    dropped.append('/'.join(parts))
+                    shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
+            children = os.listdir(out)
+            src = out / children[0] if len(children) == 1 and (out / children[0]).is_dir() else out
+            dst = _inside(target, rel).parent / (src.name if src != out else PurePosixPath(rel).stem)
+            if dst.exists():
+                raise ValueError(f'name clash: {dst}')
+            files = sorted(p for p in src.rglob('*') if p.is_file())
+            if nested := [p for p in files if p.suffix.lower() in ARCHIVE_SUFFIXES and archive_encrypted(p)]:
+                raise ValueError(f'nested encrypted archives in {rel}: {nested[:3]}')
+            dst_rel = dst.relative_to(target.resolve()).as_posix()
+            entries = [{'path': package_path(f'{dst_rel}/{p.relative_to(src).as_posix()}'), 'bytes': p.stat().st_size,
+                        'sha256': sha256_file(p), 'records': None} for p in files]
+            os.rename(src, dst)
+            moves.append((src, dst))
+            new_entries += entries
+            unpacked.append({'archive': rel, 'sha256': old_entries[rel]['sha256'], 'bytes': old_entries[rel]['bytes'],
+                             'password_protected': True, 'extracted_to': dst_rel + '/', 'files': len(entries),
+                             'bytes_extracted': sum(e['bytes'] for e in entries), 'dropped_entries': dropped})
+        drop = set(passwords) | {r for r in old_entries if is_password_note(r)}
+        note = ('password-protected archives unpacked in place, archives and password notes removed: '
+                + '; '.join(f'{u["archive"]} -> {u["extracted_to"]}' for u in unpacked))
+        olds = prov.get('transformations')
+        prov['transformations'] = [*olds, note] if isinstance(olds, list) else (
+            f'{note} (before: {olds})' if olds and olds != 'none' else note)
+        prov['archives_unpacked'] = [*prov.get('archives_unpacked', []), *unpacked]
+        prov['password_notes_removed'] = sorted(r for r in drop if r not in passwords)
+        changed = {'provenance.json': (json.dumps(prov, ensure_ascii=False, indent=1) + '\n').encode()} | write
+        entries = [e | {'bytes': len(changed[e['path']]), 'sha256': sha256_bytes(changed[e['path']])}
+                   if e['path'] in changed else e for e in old['files'] if e['path'] not in drop]
+        entries = sorted(entries + new_entries, key=lambda e: e['path'])
+        new = {**old, 'files': entries, 'content_fingerprint': _fingerprint(entries), 'manifest_revision': rev + 1,
+               'previous_manifest_sha256': old_sha, 'revision_reason': reason,
+               'revised_at': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+        mbytes = (json.dumps(new, ensure_ascii=False, indent=1) + '\n').encode()
+        for h, data in ((hist, old_bytes), (prov_hist, old_prov)):
+            if h in created:
+                h.parent.mkdir(exist_ok=True)
+                h.write_bytes(data)
+        for rel, data in (changed | {'manifest.json': mbytes}).items():
+            tmp = target / f'.{rel}.tmp'
+            tmp.write_bytes(data)
+            os.replace(tmp, target / rel)
+    except BaseException:
+        for src, dst in reversed(moves):
+            os.rename(dst, src)
+        for rel, data in restore.items():
+            (target / f'.{rel}.tmp').unlink(missing_ok=True)
+            if (target / rel).read_bytes() != data:
+                (target / rel).write_bytes(data)
+        for h in created:
+            h.unlink(missing_ok=True)
+        if staging.exists():
+            shutil.rmtree(staging)
+        raise
+    shutil.rmtree(staging)
+    for rel in sorted(drop):
+        _inside(target, rel).unlink()
+    _prune_empty_dirs(target, drop)
+    bad = [e['path'] for e in entries if not (target / e['path']).is_file()
+           or (target / e['path']).stat().st_size != e['bytes']] + _unlisted(target, entries)
+    return {'status': 'corrupt' if bad else 'unpacked', 'bad': bad, 'path': str(target), 'revision': rev + 1,
+            'unpacked': unpacked, 'removed': sorted(drop), 'files': len(entries),
+            'fingerprint': new['content_fingerprint'], 'previous_fingerprint': old['content_fingerprint'],
+            'manifest_sha256': sha256_bytes(mbytes), 'previous_manifest_sha256': old_sha, 'history': hist.as_posix()}
+
+
 def verify_package(target: Path) -> dict[str, Any]:
     """Re-read a package from disk (read-only).
 
@@ -769,6 +936,8 @@ def finalize_in_place(target: Path, material_id: str, *, write: dict[str, bytes]
     on_disk = sorted(p.relative_to(target).as_posix() for p in target.rglob('*') if p.is_file())
     if stray := [r for r in on_disk if not is_deliverable(r)]:
         raise ValueError(f'files outside deliverable paths remain in {target}: {stray[:5]}')
+    if locked := password_problems(target, on_disk):
+        raise ValueError(f'password-protected content (use unpack_encrypted_archives): {locked[:5]}')
     if set(records) - set(on_disk) or set(native) - set(on_disk):
         raise ValueError('records/native name files that are not in the package')
     known = known or {}

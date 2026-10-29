@@ -1,0 +1,169 @@
+"""唤醒：真 @ 后 wake_minutes 内由 qwen（替身）判断隐含 @；三种交互重新计满；硬规则不调 qwen。"""
+import pytest
+
+from backend.core.messaging.wechat_direct import commands, config as direct_config, wake
+from backend.tests.test_wechat_direct_worker import BOT, OWNER, FakeRelay, build, make_chat
+
+T0 = 1793250000.0
+
+
+class Judge:
+    def __init__(self, *answers):
+        self.answers, self.calls = list(answers), []
+
+    def __call__(self, system, user, *, timeout):
+        self.calls.append(user)
+        answer = self.answers.pop(0) if self.answers else '否'
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def setup(tmp_path, judge, *replies, **chat_values):
+    relay = FakeRelay(*[{'status': 'ok', 'text': r} for r in replies] or [{'status': 'ok', 'text': '好'}])
+    worker, inbox, clock, store, sent, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0, **chat_values), wake_judge=judge)
+    worker.clock = lambda: T0  # 发出回复的时刻也固定，便于验证计满
+    return worker, inbox, relay, store, sent, chat
+
+
+def say(inbox, text, at, **kw):
+    seq = inbox.add(text, **kw)
+    inbox.events[-1]['timestamp'] = at
+    return seq
+
+
+def test_at_wakes_and_qwen_yes_is_submitted_like_a_mention(tmp_path):
+    judge = Judge('是')
+    worker, inbox, relay, store, sent, chat = setup(tmp_path, judge, '一', '二')
+    say(inbox, '@管家 帮我查考勤', T0, mention=True, name='甲')
+    assert worker.step() == 'replied' and judge.calls == []  # 真 @ 不调 qwen
+    say(inbox, '那上周的呢', T0 + 60, name='甲')
+    assert worker.step() == 'replied'
+    prompt = judge.calls[0]
+    assert '机器人叫「管家」' in prompt and '机器人上一条回复：一' in prompt and '新消息：\n那上周的呢' in prompt
+    assert relay.calls[1]['text'].split('只回答这部分）\n')[1].endswith('那上周的呢')  # 进 focus 段
+    assert sent == ['一', '二']
+
+
+def test_qwen_no_stays_background_for_next_mention(tmp_path):
+    judge = Judge('否')
+    worker, inbox, relay, *_ = setup(tmp_path, judge, '一', '二')
+    say(inbox, '@管家 在吗', T0, mention=True)
+    worker.step()
+    say(inbox, '我去吃饭了', T0 + 30, name='乙', sender='wxid_yi00001')
+    assert worker.step() == 'idle' and len(judge.calls) == 1 and len(relay.calls) == 1
+    assert worker.step() == 'idle' and len(judge.calls) == 1  # 每条只判一次
+    say(inbox, '@管家 还在吗', T0 + 40, mention=True)
+    worker.step()
+    background, focus = relay.calls[1]['text'].split('（@你的消息，只回答这部分）')
+    assert '我去吃饭了' in background and '还在吗' in focus
+
+
+def test_wake_expires_and_three_interactions_refresh(tmp_path):
+    judge = Judge('是', '否')
+    worker, inbox, relay, *_ = setup(tmp_path, judge, '一', '二', '三')
+    say(inbox, '@管家 在吗', T0 - 600, mention=True)  # 真 @：唤醒到 T0-600+360
+    worker.clock = lambda: T0 - 590  # 回复在 T0-590 发出：重新计满到 T0-230
+    worker.step()
+    assert worker.wake.until == T0 - 590 + 360
+    say(inbox, '那个呢', T0 - 300, name='甲')  # 唤醒期内，qwen 判是：计满到 T0+60
+    worker.clock = lambda: T0 - 400  # 让本轮回复的计满不超过 qwen 计满，单独验证 qwen 的效果
+    worker.step()
+    assert worker.wake.until == T0 - 300 + 360 and len(judge.calls) == 1
+    say(inbox, '随便说说', T0 + 120, name='乙', sender='wxid_yi00001')  # 已过期：不调 qwen
+    assert worker.step() == 'idle' and len(judge.calls) == 1
+    worker.touch_wake(T0 + 100)  # /btw 回复也计满
+    say(inbox, '再问一句', T0 + 130, name='甲')
+    worker.step()
+    assert len(judge.calls) == 2
+
+
+def test_hard_rules_skip_qwen(tmp_path):
+    judge = Judge()
+    worker, inbox, relay, *_ = setup(tmp_path, judge)
+    say(inbox, '@管家 在吗', T0, mention=True)
+    worker.step()
+    seq = say(inbox, '@张三 你看下', T0 + 10)
+    inbox.events[-1]['mentions'] = ['wxid_zhangsan1']  # 原生 @ 了别人
+    say(inbox, '我是机器人自己', T0 + 11, sender=BOT)
+    say(inbox, '/status', T0 + 12, sender=OWNER, command=True)
+    say(inbox, '/btw 顺便问下', T0 + 13, command=True)
+    assert worker.step() == 'idle' and judge.calls == [] and worker.judged[seq] is False
+
+
+def test_two_person_group_never_calls_qwen(tmp_path):
+    judge = Judge()
+    worker, inbox, relay, *_ = setup(tmp_path, judge, '一', '二')
+    say(inbox, '你好', T0)
+    say(inbox, '再问一句', T0 + 5)
+    for event in inbox.events:
+        event['source'] = '<msgsource><membercount>2</membercount></msgsource>'  # 两人群：按私聊处理
+    assert worker.step() == 'replied' and judge.calls == []
+    assert worker.wake_status(worker.load_chat(worker.key)) is None  # /status 不显示唤醒行
+
+
+def test_qwen_error_timeout_or_garbage_is_no():
+    for answer in [TimeoutError('15s'), RuntimeError('ollama down'), '不是', 'yes', '', '  否']:
+        assert wake.ask(Judge(answer), bot_name='管家', last_reply='', recent=[], message='x') is False, answer
+    assert wake.ask(Judge('是的，他在问你'), bot_name='管家', last_reply='', recent=[], message='x') is True
+    judge = Judge('是')
+    wake.ask(judge, bot_name='管家', last_reply='长' * 500, recent=[f'第{i}条' for i in range(9)], message='x')
+    assert '长' * 201 not in judge.calls[0] and '第3条' not in judge.calls[0] and '第4条' in judge.calls[0]
+
+
+def test_wake_minutes_zero_disables_and_config_validation(tmp_path, monkeypatch):
+    judge = Judge('是')
+    worker, inbox, relay, *_ = setup(tmp_path, judge, '一', wake_minutes=0)
+    say(inbox, '@管家 在吗', T0, mention=True)
+    worker.step()
+    say(inbox, '那个呢', T0 + 10)
+    assert worker.step() == 'idle' and judge.calls == []
+    assert worker.wake_status(worker.load_chat(worker.key)) == {'enabled': False}
+    from backend.core.messaging import wechat_agent
+    monkeypatch.setattr(wechat_agent, 'agent_root', lambda: tmp_path)
+    base = make_chat(tmp_path)
+    base.pop('wake_minutes', None)
+    assert direct_config.save_config({'chats': [base], 'model': None},
+                                     legacy_config={'hooks': []})['chats'][0]['wake_minutes'] == 6
+    for bad in (-1, 1.5, True, '6'):
+        with pytest.raises(ValueError, match='wake_minutes'):
+            direct_config.save_config({'chats': [{**base, 'wake_minutes': bad}], 'model': None},
+                                      legacy_config={'hooks': []})
+
+
+def test_status_lines_for_wake():
+    chat = {'title': 'g', 'enabled': True, 'agent': 'cc', 'cwd': 'C:/w'}
+    render = lambda w: commands.status_lines(chat, None, None, now=0, wake=w)
+    assert render({'enabled': True, 'remaining_minutes': 4})[3] == '唤醒中，还剩 4 分钟'
+    assert render({'enabled': True, 'remaining_minutes': 0})[3] == '未唤醒（@ 唤醒）'
+    assert render({'enabled': False})[3] == '唤醒已关闭'
+    assert not any('唤醒' in line for line in render(None))  # 私聊、两人群不显示
+    state = wake.WakeState()
+    state.touch(100, 6)
+    assert state.status(100 + 125, 6) == {'enabled': True, 'remaining_minutes': 4}
+    assert state.status(100 + 400, 6) == {'enabled': True, 'remaining_minutes': 0}
+
+
+def test_recent_five_reach_back_across_cursor_include_bot_and_skip_commands(tmp_path):
+    judge = Judge('否')
+    worker, inbox, relay, store, sent, chat = setup(tmp_path, judge, '待办：整理素材、写周报、对账')
+    for i, text in enumerate(['早', '今天开会吗', '十点开']):
+        say(inbox, text, T0 - 100 + i, name='乙', sender='wxid_yi00001')
+    say(inbox, '@管家 列一下本周三个待办', T0, mention=True, name='甲')
+    assert worker.step() == 'replied'  # 前 4 条已提交，游标越过它们
+    say(inbox, '待办：整理素材、写周报、对账', T0 + 1, sender=BOT, name='管家')  # 机器人回复（与上一条回复重复）
+    say(inbox, '机器人自己的另一句', T0 + 2, sender=BOT, name='管家')
+    say(inbox, '/status', T0 + 3, sender=OWNER, command=True)
+    say(inbox, '那第二个呢', T0 + 4, name='甲')
+    worker.step()
+    prompt = judge.calls[0]
+    recent = prompt.split('最近的群聊：\n')[1].split('\n\n新消息')[0].split('\n')
+    assert recent == ['乙：早', '乙：今天开会吗', '乙：十点开', '甲：@管家 列一下本周三个待办', '管家：机器人自己的另一句']
+    assert len(recent) == 5  # 去掉与上一条回复重复的机器人消息后，仍取满 5 条
+    assert '/status' not in prompt and '机器人上一条回复：待办：整理素材、写周报、对账' in prompt
+
+
+def test_prompt_is_short_and_deterministic_settings():
+    assert len(wake.WAKE_SYSTEM) <= 120
+    assert '追问机器人上一条回复' in wake.WAKE_SYSTEM and '群友之间互相聊天算否' in wake.WAKE_SYSTEM

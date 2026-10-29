@@ -1,0 +1,285 @@
+"""cx（Codex CLI）的直连 runner：`codex exec --json` 跑一轮，与 CcRunner 同一接口，供 CcRelay 续流/接替共用。
+
+原生用法（见 docs/领域/集成/微信直连机器人.md「cx 接入」）：
+- 新会话 `codex exec --json -s <sandbox> -`，会话 id 由 codex 分配（thread.started.thread_id），调用方需写回；
+- 续接 `codex exec resume --json <id> -`；resume 不接受 -s，沙箱用 `-c sandbox_mode=...`；
+- 系统背景用 `-c developer_instructions=...`：只在新会话生效，resume 时沿用会话里持久化的旧背景（实测）。
+  因此背景变化（/bot role、/bot name）后的第一次 resume，把新背景以「背景更新」前缀写进本轮输入；
+- /btw 分叉：复制主会话 rollout 为新 id 的副本，在副本上 resume，用完删除；主会话 rollout 不变。
+  （实测 `resume --ephemeral` 仍会把这一轮追加进原 rollout，不能当分叉用。）
+- 原始记录在 $CODEX_HOME/sessions/YYYY/MM/DD/rollout-<时间>-<id>.jsonl。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import queue
+import subprocess
+import threading
+import time
+import uuid
+
+from backend.core.agents.cc_relay import (CONTINUE_TEXT, FATAL_PATTERN, IDLE_TIMEOUT_SECONDS, RETRYABLE_PATTERN,
+                                          TOOL_IDLE_TIMEOUT_SECONDS, TurnResult, default_kill)
+
+BACKGROUND_UPDATE = '（背景更新：以下设定取代此前的系统背景）\n{instructions}\n\n'
+WRITE_TOOLS = {'Bash', 'Edit', 'Write', 'NotebookEdit'}
+RECONNECT_LIMIT_SECONDS = 300  # codex 断网时无限「Reconnecting...」，持续这么久只有重连错误就判为可续流失败
+TOOL_ITEMS = {'command_execution', 'mcp_tool_call', 'file_change', 'web_search', 'collab_tool_call'}
+_INJECTED_PREFIXES = ('# AGENTS.md instructions', '<environment_context>', '<user_instructions>', '<permissions')
+
+
+def codex_home() -> Path:
+    return Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex')
+
+
+def rollout_path(session_id: str, *, sessions_root: Path | None = None) -> Path:
+    root = sessions_root or codex_home() / 'sessions'
+    found = next(iter(sorted(root.glob(f'*/*/*/rollout-*-{session_id}.jsonl'))), None) if root.exists() else None
+    return found or root / f'rollout-missing-{session_id}.jsonl'
+
+
+def rollout_segments(path: Path) -> list[tuple[str, str]]:
+    """rollout 里的 (user|assistant, 文本)；跳过注入的 AGENTS.md/环境块、developer 消息、工具调用和「继续」。"""
+    segments = []
+    for line in path.read_text(encoding='utf-8', errors='replace').splitlines() if path.exists() else []:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        payload = entry.get('payload') or {}
+        if entry.get('type') != 'response_item' or payload.get('type') != 'message' \
+                or payload.get('role') not in {'user', 'assistant'}:
+            continue
+        text = ''.join(c.get('text', '') for c in payload.get('content') or []
+                       if isinstance(c, dict) and c.get('type') in {'input_text', 'output_text'}).strip()
+        if text and text != CONTINUE_TEXT and not text.startswith(_INJECTED_PREFIXES):
+            segments.append((payload['role'], text))
+    return segments
+
+
+def toml_string(text: str) -> str:
+    return json.dumps(text, ensure_ascii=False)  # JSON 字符串即合法的 TOML basic string
+
+
+def default_executable() -> str:
+    from backend.core.codex.escalation import resolve_codex_executable
+    return resolve_codex_executable(prefer_desktop=True)
+
+
+def default_spawn(args: list[str], *, cwd: str, env: dict):
+    from backend.core.services.launcher import popen_service
+    return popen_service([default_executable(), *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace', bufsize=1, cwd=cwd,
+                         env={**os.environ, **env}, close_fds=True)
+
+
+def classify_cx(completed: bool, failure: str, exit_code: int | None, stderr: str) -> tuple[str, str]:
+    if completed and not failure and exit_code in (0, None):
+        return 'ok', ''
+    text = ' '.join(p for p in (failure, stderr[-2000:]) if p).strip() or f'exit {exit_code}'
+    if FATAL_PATTERN.search(text):
+        return 'fatal', text[:2000]
+    if RETRYABLE_PATTERN.search(text):
+        return 'retryable', text[:2000]
+    return 'fatal', text[:2000]
+
+
+class CxRunner:
+    agent = 'cx'
+    ephemeral_fork = True  # /btw 分叉副本用完即删：续流必须重跑分叉，不能续写主会话
+
+    def __init__(self, *, spawn=default_spawn, kill=default_kill, extra_args=(), sessions_root: Path | None = None,
+                 instructions_state: Path | None = None):
+        self.spawn, self.kill = spawn, kill
+        self._instructions_state = instructions_state  # {session_id: 已生效背景的摘要}
+        self.extra_args = list(extra_args)  # 例如 -c model_providers... 用于故障注入
+        self.sessions_root = sessions_root
+
+    # ---- provider ----
+    def transcript_path(self, cwd, session_id: str, *, projects_root: Path | None = None) -> Path:
+        return rollout_path(session_id, sessions_root=self.sessions_root)
+
+    def transcript_segments(self, path: Path) -> list[tuple[str, str]]:
+        return rollout_segments(path)
+
+    @staticmethod
+    def sandbox(allowed_tools) -> str:
+        """只读档 read-only；writers 档（含写工具）workspace-write。不跟随用户全局的 danger-full-access。"""
+        return 'workspace-write' if WRITE_TOOLS & set(allowed_tools or []) else 'read-only'
+
+    def args(self, *, session_id: str, resume: bool, fork: bool, allowed_tools, images, system_prompt_file,
+             model: str | None) -> list[str]:
+        common = ['--json', '--skip-git-repo-check', '-c', f'sandbox_mode="{self.sandbox(allowed_tools)}"',
+                  '-c', 'approval_policy="never"']
+        if model:
+            common += ['-m', model]
+        if system_prompt_file:
+            instructions = Path(system_prompt_file).read_text(encoding='utf-8')
+            common += ['-c', 'developer_instructions=' + toml_string(instructions)]
+        for image in images:
+            common += ['-i', str(image)]
+        common += self.extra_args
+        if resume or fork:
+            return ['exec', 'resume', *common, session_id, '-']
+        return ['exec', *common, '-']
+
+    def run_turn(self, *, cwd, session_id: str, text: str, images=(), resume: bool = True, fork: bool = False,
+                 allowed_tools=None, disallowed_tools=None, timeout: float | None = None,
+                 idle_timeout: float | None = IDLE_TIMEOUT_SECONDS,
+                 tool_idle_timeout: float | None = TOOL_IDLE_TIMEOUT_SECONDS, stop_event=None,
+                 system_prompt_file: str | None = None, model: str | None = None, on_accepted=None,
+                 on_event=None, reconnect_limit: float | None = RECONNECT_LIMIT_SECONDS) -> TurnResult:
+        """与 CcRunner.run_turn 同一契约。turn.started 视为输入已被接收。"""
+        stop_event = stop_event or threading.Event()
+        fork_copy = None
+        if fork:  # 在主会话 rollout 的副本上续接，主会话不受影响
+            fork_copy, session_id = self.copy_session(session_id)
+        try:
+            return self._run(cwd=cwd, session_id=session_id, text=text, images=images, resume=resume or fork,
+                             fork=fork, allowed_tools=allowed_tools, timeout=timeout, idle_timeout=idle_timeout,
+                             tool_idle_timeout=tool_idle_timeout, stop_event=stop_event,
+                             system_prompt_file=system_prompt_file, model=model, on_accepted=on_accepted,
+                             on_event=on_event, reconnect_limit=reconnect_limit)
+        finally:
+            if fork_copy is not None:
+                fork_copy.unlink(missing_ok=True)
+
+    def instructions_state(self) -> Path:
+        if self._instructions_state is None:
+            from backend.core.settings import get_settings
+            self._instructions_state = get_settings().data_dir / 'cc-relay' / 'cx-instructions.json'
+        return self._instructions_state
+
+    def _applied(self) -> dict:
+        path = self.instructions_state()
+        return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+
+    def _record(self, session_id: str, digest: str):
+        path = self.instructions_state()
+        state = self._applied()
+        state[session_id] = digest
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(state, ensure_ascii=False), encoding='utf-8')
+
+    def copy_session(self, session_id: str) -> tuple[Path, str]:
+        source = self.transcript_path(None, session_id)
+        if not source.exists():
+            raise FileNotFoundError(f'codex 会话不存在：{session_id}')
+        new_id = str(uuid.uuid4())
+        target = source.with_name(source.name.replace(session_id, new_id))
+        target.write_text(source.read_text(encoding='utf-8').replace(session_id, new_id), encoding='utf-8')
+        return target, new_id
+
+    def _run(self, *, cwd, session_id, text, images, resume, fork, allowed_tools, timeout, idle_timeout,
+             tool_idle_timeout, stop_event, system_prompt_file, model, on_accepted, on_event,
+             reconnect_limit) -> TurnResult:
+        instructions = Path(system_prompt_file).read_text(encoding='utf-8') if system_prompt_file else ''
+        digest = hashlib.sha256(instructions.encode('utf-8')).hexdigest()[:16] if instructions else ''
+        if resume and not fork and instructions and self._applied().get(session_id) != digest:
+            text = BACKGROUND_UPDATE.format(instructions=instructions) + text
+        args = self.args(session_id=session_id, resume=resume, fork=fork, allowed_tools=allowed_tools,
+                         images=list(images), system_prompt_file=system_prompt_file, model=model)
+        process = self.spawn(args, cwd=str(cwd), env={})
+        lines: queue.Queue = queue.Queue()
+        stderr: list[str] = []
+
+        def pump(stream, sink, done=None):
+            try:
+                for line in stream:
+                    sink(line)
+            finally:
+                if done:
+                    done(None)
+
+        threading.Thread(target=pump, args=(process.stdout, lines.put, lines.put), daemon=True).start()
+        threading.Thread(target=pump, args=(process.stderr, stderr.append), daemon=True).start()
+        try:
+            process.stdin.write(text)
+            process.stdin.close()
+        except OSError:
+            pass
+        started = last_event = time.monotonic()
+        running: set = set()
+        current = session_id if resume else ''
+        last_text, failure, last_error, completed, accepted, status, counts = '', '', '', False, False, None, {}
+        reconnecting_since = None
+        while True:
+            if stop_event.is_set():
+                status = 'stopped'
+                break
+            now = time.monotonic()
+            if timeout is not None and now - started > timeout:
+                status = 'timeout'
+                break
+            limit = tool_idle_timeout if running and tool_idle_timeout is not None else idle_timeout
+            if limit is not None and now - last_event > limit:
+                status = 'stalled'
+                break
+            if reconnecting_since is not None and reconnect_limit is not None and now - reconnecting_since > reconnect_limit:
+                status = 'reconnecting'
+                break
+            try:
+                line = lines.get(timeout=min(0.5, idle_timeout or 0.5))
+            except queue.Empty:
+                continue
+            if line is None:
+                break
+            last_event = time.monotonic()
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if on_event:
+                on_event(event)
+            kind = event.get('type', '?')
+            counts[kind] = counts.get(kind, 0) + 1
+            item = event.get('item') or {}
+            if kind == 'thread.started':
+                current = event.get('thread_id') or current
+            elif kind == 'turn.started' and not accepted:
+                accepted = True
+                if on_accepted:
+                    on_accepted()
+            elif kind == 'item.started' and item.get('type') in TOOL_ITEMS:
+                running.add(item.get('id'))
+            elif kind == 'item.completed':
+                running.discard(item.get('id'))
+                if item.get('type') == 'agent_message' and str(item.get('text') or '').strip():
+                    last_text = item['text']
+            elif kind == 'turn.completed':
+                completed = True
+            elif kind == 'turn.failed':
+                failure = str((event.get('error') or {}).get('message') or kind)
+            if kind == 'error':  # 可能是瞬时重连；只有轮次没完成时才作为失败原因
+                last_error = str(event.get('message') or kind)
+                reconnecting_since = reconnecting_since or time.monotonic()
+            else:
+                reconnecting_since = None
+        if accepted and digest and not fork and current:
+            self._record(current, digest)
+        if status in {'stopped', 'timeout', 'stalled', 'reconnecting'}:
+            self.kill(process.pid)
+        try:
+            exit_code = process.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            self.kill(process.pid)
+            exit_code = process.wait(timeout=10)
+        summary = {'events': counts}
+        if status == 'stalled':
+            return TurnResult('retryable', last_text, f'stalled: no events for {limit:.0f}s', current, exit_code,
+                              summary, accepted)
+        if status == 'reconnecting':
+            return TurnResult('retryable', last_text, f'reconnecting over {reconnect_limit:.0f}s: {last_error}'[:2000],
+                              current, exit_code, summary, accepted)
+        if status:
+            return TurnResult(status, last_text, status, current, exit_code, summary, accepted)
+        time.sleep(0.05)
+        status, error = classify_cx(completed, failure or ('' if completed else last_error), exit_code,
+                                    ''.join(stderr))
+        if status == 'ok' and not last_text.strip():
+            # 实测偶发：turn.completed 但没有任何 agent_message。按可续流处理，绝不发空回复
+            status, error = 'retryable', 'empty reply: turn completed without agent_message'
+        return TurnResult(status, last_text, error, current, exit_code, summary, accepted)

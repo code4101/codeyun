@@ -68,6 +68,7 @@ class Clock:
 
 
 def build(tmp_path, relay, *, chat=None, sender=None, summarize=None, **options):
+    options.setdefault('wake_judge', lambda *a, **k: '否')  # 测试绝不调用真实 qwen
     inbox, clock, sent, sessions = Inbox(), Clock(), [], []
     chat = chat or make_chat(tmp_path)
     store = DirectStore(tmp_path / 'direct.sqlite')
@@ -150,7 +151,7 @@ def test_runtime_status_tracks_progress_for_status_command(tmp_path):
     assert worker.step() == 'replied'
     assert seen['elapsed_seconds'] == 1600 and seen['idle_seconds'] == 600
     assert seen['relays'] == 1 and seen['max_relays'] == 3 and seen['generation'] == 0
-    assert seen['latest'].startswith('Bash {"command": "ls xxx') and len(seen['latest']) == 200
+    assert seen['latest'] == '正在运行命令 ls ' + 'x' * 57 + '…'  # 翻译成一句话，不含原始 JSON
     assert worker.runtime_status() is None
     persisted = store.latest_turn(chat['key'])  # 落盘：服务重启后 /status 仍可读
     assert persisted['latest'] == seen['latest'] and persisted['last_event_at'] == 2000.0
@@ -196,9 +197,9 @@ def test_progress_notice_once_and_summary_reply(tmp_path):
         summarize=lambda *a, **k: '都做完了')
     inbox.add('@管家 做事', mention=True)
     assert worker.step() == 'replied'
-    assert sent == ['处理中…，发 /status 看进度', '都做完了（摘要，发 /full 看全文）']
+    assert sent == ['处理中…，发 /status 看进度', '都做完了']
     turn = store.latest_turn(chat['key'])
-    assert turn['summarized'] and store.previous_summary(chat['key']) == '都做完了（摘要，发 /full 看全文）'
+    assert turn['summarized'] and store.previous_summary(chat['key']) == '都做完了'
 
 
 def test_send_exception_is_uncertain_and_not_retried(tmp_path):
@@ -241,3 +242,39 @@ def test_tell_summary_prefix_quotes_summary_without_suffix(tmp_path):
     inbox.add('@管家 继续', mention=True)
     assert worker.step() == 'replied'
     assert relay.calls[1]['text'].startswith('（上次发到微信的是摘要：都做完了）\n')
+
+
+def test_cx_first_turn_writes_codex_session_id_back(tmp_path):
+    codex_id = '01a185aa-a9cd-7362-b2f0-d250229883bd'
+    relay = FakeRelay({'status': 'ok', 'text': '好', 'session_id': codex_id})
+    worker, inbox, clock, store, sent, sessions, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0, agent='cx'))
+    inbox.add('@管家 在吗', mention=True)
+    assert worker.step() == 'replied'
+    assert sessions == [(chat['key'], chat['session_id'], codex_id)]  # 写回 direct.json
+    # 输入未被接收时不写回
+    relay2 = FakeRelay({'status': 'fatal', 'error': 'spawn', 'session_id': 'other'}, accept=False)
+    worker2, inbox2, _, _, _, sessions2, _ = build(tmp_path / 'b', relay2, chat=make_chat(tmp_path, debounce_seconds=0))
+    inbox2.add('@管家 在吗', mention=True)
+    assert worker2.step() == 'failed' and sessions2 == []
+
+
+def test_worker_picks_relay_by_agent(tmp_path):
+    cc, cx = FakeRelay({'status': 'ok', 'text': 'cc'}), FakeRelay({'status': 'ok', 'text': 'cx'})
+    worker, inbox, _, _, sent, _, _ = build(tmp_path, {'cc': cc, 'cx': cx},
+                                            chat=make_chat(tmp_path, debounce_seconds=0, agent='cx'))
+    inbox.add('@管家 在吗', mention=True)
+    assert worker.step() == 'replied' and sent == ['cx'] and cc.calls == [] and len(cx.calls) == 1
+
+
+def test_legacy_summary_with_old_suffix_is_quoted_without_it(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '好'})
+    worker, inbox, _, store, _, _, chat = build(tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
+    store.ensure_chat(chat['key'], 0)
+    turn = store.begin_turn(chat['key'], session_id='s', seqs=[], through_seq=0 + 1, prompt='p')
+    store.finish_turn(turn, status='replied', raw_text='长', sent_text='都做完了（摘要，发 /full 看全文）', summarized=True)
+    inbox.add('x')  # 占 seq=1（已在旧轮次之前）
+    inbox.add('@管家 继续', mention=True)
+    store.accept_turn(turn)
+    assert worker.step() == 'replied'
+    assert relay.calls[0]['text'].startswith('（上次发到微信的是摘要：都做完了）\n')
