@@ -4,9 +4,11 @@
 PID), finds its main window, and for the duration of the block:
 
 * restores a minimized main window *without activating it* (PrintWindow cannot
-  capture an iconic window) and resizes it to ``STANDARD_SIZE`` so annotated
-  boxes map 1:1 onto live frames;
-* on exit restores the original rectangle, minimized state and foreground window.
+  capture an iconic window), fixes its visible (DWM) size to ``STANDARD_SIZE``
+  and drags the session-list/chat divider to ``STANDARD_LAYOUT['divider_x']``,
+  so annotated boxes map 1:1 onto live frames (like the fixed MuMu window);
+* on exit restores the minimized state and foreground window; the standard
+  rectangle is the everyday layout and is kept.
 
 Capture uses PrintWindow, which returns real WeChat pixels even when the window
 is covered (verified on WeChat 4.x Qt). Input needs the real foreground, so
@@ -22,7 +24,27 @@ import time
 
 import numpy as np
 
-STANDARD_SIZE = (960, 1040)  # outer window size; assets are captured at this size
+# The single standard for this account's main window, shared with the hourly
+# desktop layout: the right half of the 1920x1152 work area, DWM visible
+# (960,0,1920,1152), client 958x1151. Executor and layout task both keep it, so
+# nothing is resized per run or restored afterwards.
+STANDARD_SIZE = (960, 1152)  # visible (DWM extended frame) size
+# Pane boundaries in client pixels at the standard size (live measurement
+# 2026-10-29): the last column/row before each boundary. Mirrored into the asset
+# tree root (assets.LAYOUT_KEY) so assets and layout are versioned together.
+STANDARD_LAYOUT = {'visible_size': STANDARD_SIZE, 'client_size': (958, 1151),
+                   'nav_edge_x': 58, 'divider_x': 335, 'input_top_y': 796}
+NAV_SEARCH = (30, 120)
+DIVIDER_SEARCH = (150, 700)  # where the list/chat boundary may be dragged to
+INPUT_SEARCH = (400, 1050)  # where the message/input boundary may be dragged to
+DRIFT_TOLERANCE = 2  # deviation that triggers a drag
+ALIGN_TOLERANCE = 1  # required after a drag
+MAX_DRAGS = 3
+# GetCursorInfo over the splitters (2026-10-29): the resize cursor shows on rows
+# 795-798 for the input edge 796 and columns 334-337 for the divider 335, so a
+# drag grabs one pixel past the measured edge. Upward the input edge stops at
+# 796 (WeChat's maximum input height at this window size); 700/760 land on 796.
+SPLITTER_GRAB_OFFSET = 1
 MAIN_CLASS_SUFFIX = 'QWindowIcon'
 SETTLE_SECONDS = 0.8
 
@@ -90,17 +112,14 @@ class WeChatWindows:
         if iconic:
             win32gui.ShowWindow(main, win32con.SW_SHOWNOACTIVATE)
             time.sleep(SETTLE_SECONDS)
-        original = win32gui.GetWindowRect(main)
         windows = cls(account_id, pid, main)
         try:
             if standard_size:
                 windows._fit(standard_size)
+                windows.align_layout(chat_open=lambda: chat_panel_open(windows))
             yield windows
         finally:
             try:
-                flags = win32con.SWP_NOACTIVATE | win32con.SWP_NOZORDER
-                win32gui.SetWindowPos(main, 0, original[0], original[1],
-                                      original[2] - original[0], original[3] - original[1], flags)
                 if foreground and foreground != main and win32gui.IsWindow(foreground):
                     windows._focus(foreground)
             finally:
@@ -108,23 +127,112 @@ class WeChatWindows:
                     win32gui.ShowWindow(main, win32con.SW_MINIMIZE)
 
     def _fit(self, size: tuple[int, int]) -> None:
-        """Resize the main window to ``size`` inside its monitor's work area."""
+        """Fix the visible size inside the work area; proven by two stable DWM readbacks."""
         import win32api
         import win32con
         import win32gui
+        from pyxllib.autogui.window import get_extended_frame_bounds
         width, height = size
         work = win32api.GetMonitorInfo(win32api.MonitorFromWindow(self.main_hwnd, win32con.MONITOR_DEFAULTTONEAREST))['Work']
         if work[2] - work[0] < width or work[3] - work[1] < height:
             raise RuntimeError(f'显示器工作区小于微信标准尺寸 {width}x{height}')
-        left, top, _, _ = win32gui.GetWindowRect(self.main_hwnd)
-        left = min(max(left, work[0]), work[2] - width)
-        top = min(max(top, work[1]), work[3] - height)
-        win32gui.SetWindowPos(self.main_hwnd, 0, left, top, width, height,
-                              win32con.SWP_NOACTIVATE | win32con.SWP_NOZORDER)
-        time.sleep(SETTLE_SECONDS)
-        rect = win32gui.GetWindowRect(self.main_hwnd)
-        if (rect[2] - rect[0], rect[3] - rect[1]) != (width, height):
-            raise RuntimeError(f'微信窗口未能固定为 {width}x{height}：{rect}')
+        target = standard_rect(work, size)
+        last = None
+        for _ in range(4):
+            outer = win32gui.GetWindowRect(self.main_hwnd)
+            visible = get_extended_frame_bounds(self.main_hwnd)
+            if rect_within(visible, target):
+                if last == visible:
+                    return
+                last = visible
+                time.sleep(0.2)
+                continue
+            last = None
+            win32gui.SetWindowPos(self.main_hwnd, 0, *outer_for_visible(outer, visible, target),
+                                  win32con.SWP_NOACTIVATE | win32con.SWP_NOZORDER)
+            time.sleep(SETTLE_SECONDS)
+        raise RuntimeError(f'微信窗口未能稳定固定为可见 {width}x{height}：目标 {target}，实际 {visible}')
+
+    def measure_layout(self) -> dict:
+        """Pane boundaries of the current main frame in client pixels (None when not found).
+
+        A cursor over the session list shows its overlay scrollbar a few pixels
+        left of the divider (read as x=325 instead of 335), so the cursor is
+        first parked over the message area (move only, never a click).
+        """
+        self._park_cursor()
+        main = next(frame for frame in self.capture() if frame.main)
+        return measure_layout(main.image)
+
+    def _park_cursor(self) -> None:
+        import win32gui
+        from backend.core.devices.window_capture_preview import get_capture_rect
+        from backend.core.devices.window_projection import _set_cursor
+        left, top, right, bottom = get_capture_rect(self.main_hwnd, 'client')
+        point = (left + (STANDARD_LAYOUT['divider_x'] + right - left) // 2, top + (bottom - top) // 3)
+        if win32gui.WindowFromPoint(point) and point != tuple(win32gui.GetCursorPos()):
+            _set_cursor(point)
+            time.sleep(0.6)  # overlay scrollbars fade out
+
+    def divider_x(self) -> int | None:
+        return self.measure_layout()['divider_x']
+
+    def align_layout(self, layout: dict = STANDARD_LAYOUT, *, chat_open=None) -> dict:
+        """Verify the nav bar and drag the splitters onto ``layout``; fail closed otherwise.
+
+        The divider is always required. The message/input boundary only exists
+        while a chat is open, so it is required only when ``chat_open`` (a bool or
+        a callable evaluated after the divider is aligned) says so.
+        A drag lands short by WeChat's drag threshold, so after each drag the
+        residual is added to the next drop point. Two equal readings within
+        tolerance prove the layout; no shape is matched against offset panes.
+        """
+        before = measured = self.measure_layout()
+        if measured['nav_edge_x'] is None or abs(measured['nav_edge_x'] - layout['nav_edge_x']) > ALIGN_TOLERANCE:
+            raise RuntimeError(f"微信导航栏宽度异常：x={measured['nav_edge_x']}，标准 {layout['nav_edge_x']}，未继续")
+        drags = {'divider_x': 0}
+        measured = self._align_keys(layout, ['divider_x'], measured, before, drags)
+        is_open = chat_open() if callable(chat_open) else bool(chat_open)
+        if is_open:
+            drags['input_top_y'] = 0
+            measured = self._align_keys(layout, ['divider_x', 'input_top_y'], measured, before, drags)
+        return {'before': before, 'after': measured, 'chat_open': is_open,
+                'target': {key: layout[key] for key in drags}, 'drags': drags}
+
+    def _align_keys(self, layout: dict, keys: list[str], measured: dict, before: dict, drags: dict) -> dict:
+        bias = {key: 0 for key in keys}
+        settles = 0
+        while True:
+            for key in keys:
+                if measured[key] is None:
+                    raise RuntimeError(f'未检测到微信分隔线 {key}，布局未知，未继续')
+            pending = [key for key in keys if layout_drift(measured[key], layout[key], drags.get(key, 0) > 0)]
+            if pending:
+                key = pending[0]
+                if drags[key] >= MAX_DRAGS:
+                    raise RuntimeError(f'微信分隔线 {key} 未能对齐到 {layout[key]}（实测 {measured[key]}，初始 {before[key]}），未继续')
+                drop = layout[key] + bias[key] + SPLITTER_GRAB_OFFSET
+                grab = measured[key] + SPLITTER_GRAB_OFFSET
+                if key == 'divider_x':
+                    self.drag(self.main_hwnd, grab, layout['client_size'][1] / 3, drop)
+                else:
+                    x = (measured['divider_x'] + layout['client_size'][0]) // 2
+                    self.drag(self.main_hwnd, x, grab, x, to_y=drop)
+                drags[key] += 1
+                time.sleep(0.4)
+                landed = self.measure_layout()
+                if landed[key] is not None:
+                    bias[key] += layout[key] - landed[key]
+                measured = landed
+                continue
+            time.sleep(0.3)
+            again = self.measure_layout()
+            if all(again[key] == measured[key] for key in keys):
+                return again
+            settles += 1
+            if settles > 3:
+                raise RuntimeError(f'微信布局读数不稳定（{measured}→{again}），未继续')
+            measured = again
 
     # -- observation --------------------------------------------------------
 
@@ -247,6 +355,24 @@ class WeChatWindows:
             if double and repeat == 0:
                 time.sleep(0.06)
 
+    def drag(self, hwnd: int, x: float, y: float, to_x: float, *, to_y: float | None = None, steps: int = 12) -> None:
+        """Left-button drag from client pixel (x, y) to (to_x, to_y) with stepped moves."""
+        import win32con
+        from backend.core.devices.window_projection import _mouse_event, _set_cursor
+        self._owned_foreground(hwnd)
+        start = self._point(hwnd, x, y)
+        end = (start[0] + round(to_x - x), start[1] + round((y if to_y is None else to_y) - y))
+        try:
+            _mouse_event(win32con.MOUSEEVENTF_LEFTDOWN)
+            time.sleep(0.08)
+            for index in range(1, steps + 1):
+                _set_cursor((round(start[0] + (end[0] - start[0]) * index / steps),
+                             round(start[1] + (end[1] - start[1]) * index / steps)))
+                time.sleep(0.02)
+            time.sleep(0.08)
+        finally:
+            _mouse_event(win32con.MOUSEEVENTF_LEFTUP)
+
     def scroll(self, hwnd: int, x: float, y: float, delta: int) -> None:
         """Wheel at client pixel (x, y); positive ``delta`` scrolls content up (older)."""
         import win32con
@@ -264,3 +390,52 @@ class WeChatWindows:
         """Committed Unicode at the focused WeChat widget's caret; never touches the clipboard."""
         from backend.core.devices.window_projection import type_projection_text
         type_projection_text(self._owned_foreground(hwnd), text)
+
+
+def rect_within(actual, target, tolerance: int = 1) -> bool:
+    return max(abs(a - b) for a, b in zip(actual, target)) <= tolerance
+
+
+def outer_for_visible(outer, visible, target) -> tuple[int, int, int, int]:
+    """SetWindowPos x, y, w, h that put the visible edges on ``target`` despite invisible borders."""
+    x = target[0] - (visible[0] - outer[0])
+    y = target[1] - (visible[1] - outer[1])
+    width = target[2] - target[0] + (outer[2] - outer[0]) - (visible[2] - visible[0])
+    height = target[3] - target[1] + (outer[3] - outer[1]) - (visible[3] - visible[1])
+    return x, y, width, height
+
+
+def standard_rect(work_area, size=STANDARD_SIZE) -> tuple[int, int, int, int]:
+    """Visible standard rectangle: top-left of the work area's right half, clamped inside it."""
+    left, top, right, bottom = work_area
+    width, height = size
+    x = min(left + (right - left) // 2, right - width)
+    return (x, top, x + width, top + height)
+
+
+def measure_layout(image: np.ndarray) -> dict:
+    """Nav edge x, list/chat divider x and message/input boundary y of a main client frame."""
+    from .match import pane_boundary, pane_divider
+    divider = pane_divider(image, DIVIDER_SEARCH)
+    input_top = None
+    if divider is not None:
+        input_top = pane_boundary(image, INPUT_SEARCH, (divider + 20, image.shape[1] - 30))
+    return {'nav_edge_x': pane_divider(image, NAV_SEARCH), 'divider_x': divider, 'input_top_y': input_top}
+
+
+def chat_panel_open(windows: 'WeChatWindows') -> bool:
+    """Whether the 聊天面板 scene is recognized on the main window (bottom-anchored toolbar)."""
+    from .context import WeChatContext
+    context = WeChatContext(windows)
+    frame = context.is_visible('聊天面板', update=True)
+    return frame is not None and frame.main
+
+
+def layout_drift(measured: int, target: int, dragged: bool = False) -> bool:
+    """True when a boundary needs a drag: beyond 2px initially, beyond 1px after any drag."""
+    return abs(measured - target) > (ALIGN_TOLERANCE if dragged else DRIFT_TOLERANCE)
+
+
+def divider_offset(measured: int, target: int = STANDARD_LAYOUT['divider_x'], tolerance: int = DRIFT_TOLERANCE) -> bool:
+    """True when the divider is far enough off that annotated boxes would miss."""
+    return abs(measured - target) > tolerance

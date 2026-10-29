@@ -173,3 +173,21 @@ def remove_view(tree: list[dict[str, Any]], title: str, root: Path | None = None
         raise KeyError(f'没有场景：{title}')
     image_path(filename, root).unlink(missing_ok=True)
     return filename
+
+
+LAYOUT_KEY = 'standardLayout'
+
+
+def tree_layout(tree: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Standard window layout recorded on the root scene folder, as plain JSON values."""
+    root = next((node for node in tree if node.get('type') == 'folder'), None)
+    return (root or {}).get(LAYOUT_KEY)
+
+
+def set_tree_layout(tree: list[dict[str, Any]], layout: dict[str, Any], folder: str = '场景') -> None:
+    """Record ``layout`` on the root folder so assets and layout are versioned together."""
+    root = next((node for node in tree if node.get('type') == 'folder' and node.get('title') == folder), None)
+    if root is None:
+        root = {'type': 'folder', 'title': folder, 'children': []}
+        tree.insert(0, root)
+    root[LAYOUT_KEY] = json.loads(json.dumps(layout))

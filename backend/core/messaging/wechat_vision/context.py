@@ -44,6 +44,7 @@ class WeChatContext(AutomationContext):
         self.windows = windows
         self.root = root
         self.tree = assets.load_tree(root) if tree is None else tree
+        check_layout(self.tree, required=tree is None)
         self.threshold = threshold
         self.images = index_images(self.tree)
         self.navigator = SceneNavigator(self.tree)
@@ -310,6 +311,23 @@ class WeChatContext(AutomationContext):
                 time.sleep(POLL_SECONDS)
         except StopIteration as stop:
             return stop.value
+
+
+def check_layout(tree: list[dict[str, Any]], *, required: bool = True) -> None:
+    """Fail closed when the assets were captured under another standard layout.
+
+    The stored assets must carry ``standardLayout`` equal to the code's
+    ``STANDARD_LAYOUT``; synthetic in-memory trees may omit it.
+    """
+    import json
+    from .window import STANDARD_LAYOUT
+    recorded = assets.tree_layout(tree)
+    if recorded is None and not required:
+        return
+    expected = json.loads(json.dumps(STANDARD_LAYOUT))
+    if recorded != expected:
+        raise RuntimeError(f'微信资产树的标准布局 {recorded} 与代码 STANDARD_LAYOUT {expected} 不一致，'
+                           '请在标准布局下重采资产后再运行')
 
 
 def _reference_size(shape: Shape) -> tuple[int, int]:

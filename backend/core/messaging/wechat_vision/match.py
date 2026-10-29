@@ -179,3 +179,44 @@ def _overlap(a: Box, b: Box) -> float:
     iy = max(0, min(ay + ah, by + bh) - max(ay, by))
     inter = ix * iy
     return inter / float(min(aw * ah, bw * bh) or 1)
+
+
+def vertical_edges(image: np.ndarray, x_range: tuple[int, int], *, band: tuple[float, float] = (0.3, 0.7),
+                   step: int = 8, coverage: float = 0.9) -> list[int]:
+    """Columns ``x`` in ``x_range`` where pixel ``x`` -> ``x+1`` changes on ``coverage`` of the rows.
+
+    Only a vertical band of rows is used, so list rows, bubbles and text that
+    cross a column at a few heights do not count as a pane boundary.
+    """
+    height, width = image.shape[:2]
+    rows = image[int(height * band[0]):int(height * band[1])].astype(np.int16)
+    lo, hi = max(0, x_range[0]), min(width - 1, x_range[1])
+    if rows.size == 0 or hi <= lo:
+        return []
+    diff = np.abs(np.diff(rows[:, lo:hi + 1], axis=1)).sum(axis=2)
+    hits = (diff > step).mean(axis=0) >= coverage
+    return [lo + int(x) for x in np.flatnonzero(hits)]
+
+
+def pane_divider(image: np.ndarray, x_range: tuple[int, int], **kwargs) -> int | None:
+    """Left-most full-height vertical edge in ``x_range``: the pane boundary, or None."""
+    edges = vertical_edges(image, x_range, **kwargs)
+    return edges[0] if edges else None
+
+
+def horizontal_edges(image: np.ndarray, y_range: tuple[int, int], x_range: tuple[int, int], *,
+                     step: int = 8, coverage: float = 0.9) -> list[int]:
+    """Rows ``y`` in ``y_range`` where pixel ``y`` -> ``y+1`` changes on ``coverage`` of columns ``x_range``."""
+    height, width = image.shape[:2]
+    cols = image[:, max(0, x_range[0]):min(width, x_range[1])].astype(np.int16)
+    lo, hi = max(0, y_range[0]), min(height - 1, y_range[1])
+    if cols.size == 0 or hi <= lo:
+        return []
+    diff = np.abs(np.diff(cols[lo:hi + 1], axis=0)).sum(axis=2)
+    return [lo + int(y) for y in np.flatnonzero((diff > step).mean(axis=1) >= coverage)]
+
+
+def pane_boundary(image: np.ndarray, y_range: tuple[int, int], x_range: tuple[int, int], **kwargs) -> int | None:
+    """Top-most full-width horizontal edge in ``y_range``: the message/input boundary, or None."""
+    edges = horizontal_edges(image, y_range, x_range, **kwargs)
+    return edges[0] if edges else None

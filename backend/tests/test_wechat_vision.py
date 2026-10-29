@@ -51,6 +51,8 @@ def register(root, image, title, shapes, *, window='main', window_class='', laye
     built = [assets.make_shape(spec.pop('title'), spec.pop('box'), size, **spec) for spec in shapes]
     assets.upsert_view(tree, title=title, filename=filename, size=size, window=window, shapes=built,
                        layer=layer, window_class=window_class)
+    from backend.core.messaging.wechat_vision.window import STANDARD_LAYOUT
+    assets.set_tree_layout(tree, STANDARD_LAYOUT)  # stored trees must carry the standard layout
     assets.save_tree(tree, root)
     return filename
 
@@ -160,3 +162,153 @@ def test_ocr_identity_runs_only_on_matching_windows(root, monkeypatch):
     ctx.windows.frames.append(frame(canvas((250, 250, 250), (120, 80)), main=False, cls='Qt51514QWindowToolSaveBits'))
     assert [view.title for view, _ in ctx.scenes(update=True)] == ['主窗口', '搜索结果']
     assert len(calls) == 1
+
+
+def panes(divider, nav=58, size=(944, 1032)):
+    """Synthetic main window: nav | session list | chat, with list rows crossing the list."""
+    image = canvas((250, 250, 250), size)
+    image[:, :nav + 1] = (192, 187, 187)
+    image[:, nav + 1:divider + 1] = (240, 238, 238)
+    for y in range(80, size[1], 65):
+        cv2.putText(image, 'row', (nav + 20, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (40, 40, 40), 1)
+    cv2.putText(image, 'bubble', (divider + 30, size[1] // 2), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (30, 30, 30), 2)
+    return image
+
+
+def test_pane_divider_finds_list_chat_boundary_not_text():
+    from backend.core.messaging.wechat_vision.match import pane_divider, vertical_edges
+    from backend.core.messaging.wechat_vision.window import DIVIDER_SEARCH, STANDARD_LAYOUT
+    image = panes(STANDARD_LAYOUT['divider_x'])
+    assert pane_divider(image, DIVIDER_SEARCH) == STANDARD_LAYOUT['divider_x']
+    assert vertical_edges(image, (0, 120)) == [STANDARD_LAYOUT['nav_edge_x']]
+    assert pane_divider(panes(402), DIVIDER_SEARCH) == 402
+    assert pane_divider(canvas((250, 250, 250), (944, 1032)), DIVIDER_SEARCH) is None
+
+
+def test_divider_offset_tolerance():
+    from backend.core.messaging.wechat_vision.window import divider_offset
+    assert not divider_offset(335, 335) and not divider_offset(337, 335) and not divider_offset(333, 335)
+    assert divider_offset(338, 335) and divider_offset(320, 335)
+
+
+def test_outer_rect_compensates_invisible_borders():
+    from backend.core.messaging.wechat_vision.window import outer_for_visible, rect_within
+    outer, visible = (953, 0, 1927, 1159), (960, 0, 1920, 1152)  # live WeChat 4.x borders
+    target = (960, 0, 1906, 1033)
+    assert outer_for_visible(outer, visible, target) == (953, 0, 960, 1040)
+    assert rect_within((961, 0, 1906, 1034), target) and not rect_within((962, 0, 1906, 1033), target)
+
+
+class FakeLayoutWindows:
+    """WeChatWindows.align_layout against scripted layout readings and recorded drags."""
+
+    def __init__(self, readings):
+        from backend.core.messaging.wechat_vision.window import WeChatWindows
+        self.readings, self.drags, self.main_hwnd = list(readings), [], 1
+        self.align = WeChatWindows.align_layout.__get__(self)
+        self._align_keys = WeChatWindows._align_keys.__get__(self)
+
+    def measure_layout(self):
+        return self.readings.pop(0)
+
+    def drag(self, hwnd, x, y, to_x, *, to_y=None):
+        self.drags.append((x, y, to_x, to_y))
+
+
+def L(divider=335, input_top=796, nav=58):
+    return {'nav_edge_x': nav, 'divider_x': divider, 'input_top_y': input_top}
+
+
+def test_align_layout_corrects_short_drags_by_residual(monkeypatch):
+    monkeypatch.setattr('time.sleep', lambda _: None)
+    # divider 402 -> lands 333 (2px short) -> second drop adds the residual -> 335;
+    # input edge 900 -> lands 799 -> second drop -> 796.
+    windows = FakeLayoutWindows([L(402, 900), L(333, 900), L(335, 900), L(335, 900),
+                                 L(335, 799), L(335, 796), L(335, 796)])
+    result = windows.align(chat_open=True)
+    assert result['after'] == L() and result['drags'] == {'divider_x': 2, 'input_top_y': 2}
+    assert windows.drags[0][0] == 403 and windows.drags[0][2] == 336  # grab/drop one pixel past the edge
+    assert windows.drags[1][2] - windows.drags[0][2] == 2
+    assert windows.drags[2][1] == 901 and windows.drags[3][3] - windows.drags[2][3] == -3
+
+
+def test_align_layout_without_open_chat_ignores_missing_input_edge(monkeypatch):
+    monkeypatch.setattr('time.sleep', lambda _: None)
+    windows = FakeLayoutWindows([L(333, None), L(333, None)])
+    result = windows.align(chat_open=lambda: False)
+    assert result['drags'] == {'divider_x': 0} and result['chat_open'] is False and not windows.drags
+    with pytest.raises(RuntimeError, match='input_top_y'):
+        FakeLayoutWindows([L(335, None), L(335, None)]).align(chat_open=True)
+
+
+def test_align_layout_accepts_small_initial_drift_without_dragging(monkeypatch):
+    monkeypatch.setattr('time.sleep', lambda _: None)
+    windows = FakeLayoutWindows([L(333, 797), L(333, 797), L(333, 797)])
+    assert windows.align(chat_open=True)['drags'] == {'divider_x': 0, 'input_top_y': 0} and not windows.drags
+
+
+def test_align_layout_fails_closed(monkeypatch):
+    monkeypatch.setattr('time.sleep', lambda _: None)
+    with pytest.raises(RuntimeError, match='未能对齐'):
+        FakeLayoutWindows([L(402)] * 5).align()
+    with pytest.raises(RuntimeError, match='未检测到'):
+        FakeLayoutWindows([L(None)]).align()
+    with pytest.raises(RuntimeError, match='导航栏'):
+        FakeLayoutWindows([L(nav=72)]).align()
+
+
+def test_context_rejects_assets_from_another_layout(tmp_path):
+    from backend.core.messaging.wechat_vision.context import check_layout
+    from backend.core.messaging.wechat_vision.window import STANDARD_LAYOUT
+    tree = [{'type': 'folder', 'title': '场景', 'children': []}]
+    check_layout(tree, required=False)  # synthetic trees may omit the layout
+    with pytest.raises(RuntimeError, match='重采'):
+        check_layout(tree)
+    assets.set_tree_layout(tree, {**STANDARD_LAYOUT, 'divider_x': 340})
+    with pytest.raises(RuntimeError, match='重采'):
+        WeChatContext(FakeWindows(), tree)
+    assets.set_tree_layout(tree, STANDARD_LAYOUT)
+    assets.save_tree(tree, tmp_path)
+    WeChatContext(FakeWindows(), root=tmp_path)  # stored and code layouts agree
+
+
+def test_layout_drift_thresholds():
+    from backend.core.messaging.wechat_vision.window import layout_drift
+    assert not layout_drift(333, 335) and layout_drift(332, 335)
+    assert not layout_drift(334, 335, dragged=True) and layout_drift(333, 335, dragged=True)
+
+
+def test_measure_layout_finds_all_three_boundaries():
+    from backend.core.messaging.wechat_vision.window import STANDARD_LAYOUT, measure_layout
+    image = panes(STANDARD_LAYOUT['divider_x'], size=STANDARD_LAYOUT['client_size'])
+    image[STANDARD_LAYOUT['input_top_y'] + 1:, STANDARD_LAYOUT['divider_x'] + 1:] = (245, 245, 245)
+    assert measure_layout(image) == {k: STANDARD_LAYOUT[k] for k in ('nav_edge_x', 'divider_x', 'input_top_y')}
+    image[600:603, 500:800] = (30, 30, 30)  # a bubble line that does not span the chat width
+    assert measure_layout(image)['input_top_y'] == STANDARD_LAYOUT['input_top_y']
+
+
+def test_horizontal_edges_need_full_width():
+    from backend.core.messaging.wechat_vision.match import horizontal_edges, pane_boundary
+    image = canvas((250, 250, 250), (300, 300))
+    image[200:] = (240, 240, 240)
+    image[100:102, 0:100] = (0, 0, 0)
+    assert horizontal_edges(image, (0, 299), (0, 300)) == [199]
+    assert pane_boundary(canvas((250, 250, 250), (300, 300)), (0, 299), (0, 300)) is None
+
+
+def test_layout_metadata_roundtrip(tmp_path):
+    from backend.core.messaging.wechat_vision.window import STANDARD_LAYOUT
+    tree = [{'type': 'folder', 'title': '场景', 'children': []}]
+    assert assets.tree_layout(tree) is None
+    assets.set_tree_layout(tree, STANDARD_LAYOUT)
+    assets.save_tree(tree, tmp_path)
+    loaded = assets.tree_layout(assets.load_tree(tmp_path))
+    assert loaded['divider_x'] == 335 and loaded['visible_size'] == [960, 1152]
+    empty = []
+    assets.set_tree_layout(empty, {'divider_x': 1})
+    assert empty[0]['title'] == '场景' and assets.tree_layout(empty) == {'divider_x': 1}
+
+
+def test_standard_rect_is_right_half():
+    from backend.core.messaging.wechat_vision.window import standard_rect
+    assert standard_rect((0, 0, 1920, 1152)) == (960, 0, 1920, 1152)

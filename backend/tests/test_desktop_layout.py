@@ -131,3 +131,11 @@ def test_fullscreen_exit_sends_one_shortcut_and_never_toggles_again(monkeypatch,
     assert layout.exit_codex_fullscreen(1, lambda: gates.append(True)) is expected
     assert len(messages) == (0 if states == [False] else 2)
     assert len(gates) == len(messages)
+
+
+def test_single_account_wechat_uses_vision_standard_size():
+    from backend.core.messaging.wechat_vision.window import STANDARD_SIZE
+    work = (0, 0, 1920, 1152)
+    rect = layout.wechat_standard_rect(work)
+    assert rect == (960, 0, 960 + STANDARD_SIZE[0], STANDARD_SIZE[1])
+    assert rect == (960, 0, 1920, 1152)  # the everyday right half of the 1920x1152 work area
