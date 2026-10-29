@@ -64,6 +64,7 @@ def parse_article(html: str, url: str) -> dict[str, Any]:
             tag[attr] = urljoin(url, tag[attr])
     md = markdownify(str(body), heading_style='ATX', strip=['span', 'font'])
     md = re.sub(r'[ \t\xa0]+\n', '\n', md)
+    md = md.replace('****', '')  # adjacent <strong> runs: '**2018****年' -> '**2018年'
     return {'title': title, 'date': date, 'body_md': re.sub(r'\n{3,}', '\n\n', md).strip() + '\n'}
 
 

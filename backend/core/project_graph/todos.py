@@ -14,7 +14,9 @@ import re
 from datetime import datetime, time
 from typing import Any
 
-STATUSES = ('todo', 'doing', 'done', 'paused')
+# 待办 / 进行中 / 搁置 / 并入 / 不做 / 完成 (gallery group order). Only `todo` is ever scheduled.
+STATUSES = ('todo', 'doing', 'shelved', 'merged', 'dropped', 'done')
+LEGACY_STATUSES = {'paused': 'shelved'}
 DEVICES = ('mf', 'imac', 'mac', 'human')
 PREREQUISITE_LABEL = '前置'
 DEFAULT = {'status': 'todo', 'device': None, 'nextTime': None, 'window': None, 'priority': 0}
@@ -33,6 +35,7 @@ def validate_todo(value: Any) -> dict:
     if not isinstance(value, dict) or set(value) - set(DEFAULT):
         raise ValueError(f'todo 只允许字段：{"、".join(DEFAULT)}')
     todo = {**DEFAULT, **value}
+    todo['status'] = LEGACY_STATUSES.get(todo['status'], todo['status'])
     if todo['status'] not in STATUSES:
         raise ValueError(f'todo.status 只能是 {"/".join(STATUSES)}')
     if todo['device'] is not None and todo['device'] not in DEVICES:

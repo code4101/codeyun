@@ -23,6 +23,7 @@ fresh frames; none retries a step whose effect is ambiguous.
 from __future__ import annotations
 
 from datetime import datetime
+import difflib
 from pathlib import Path
 import re
 import time
@@ -99,7 +100,16 @@ def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0) -> Non
     if chat_title(context) == name:
         return
     close_popups(context)
-    context.go_scene('搜索结果', timeout=timeout)
+    try:
+        context.go_scene('搜索结果', timeout=timeout)
+    except SceneNotFound:
+        # 主窗口's sidebar icons can miss while a chat is open; any recognized
+        # main-window scene still has the search box at the annotated spot.
+        if not any(frame is context.main_frame for _, frame in context.scenes(update=True)):
+            raise
+        frame = context.main_frame
+        context.click_box(frame, context._shape_box(context.shape('主窗口', '搜索框'), frame.size))
+        context.wait_for('搜索结果', timeout=timeout)
     context.windows.type_text(context.windows.main_hwnd, name)
 
     def rows(ctx):
@@ -358,6 +368,49 @@ def open_forward_record(context: WeChatContext, title: str, first_time: str, *, 
         previous = current.copy()
         scroll_messages(context, 120 * SCROLL_NOTCHES)
     raise SceneNotFound(f'聊天中没有找到合并转发「{title}」', context.frames)
+
+
+def _file_line(lines: list[dict], file_name: str) -> dict | None:
+    """Best OCR line for ``file_name``; WeChat may elide the middle of long names."""
+    name = re.sub(r'\s+', '', file_name)
+    suffix = Path(name).suffix.lower()
+    best, best_score = None, 0.6
+    for line in lines:
+        text = re.sub(r'\s+', '', line['text'])
+        if len(text) < 4 or (suffix and not text.lower().endswith(suffix)):
+            continue
+        score = 1.0 if text == name else difflib.SequenceMatcher(None, text, name).ratio()
+        if score > best_score:
+            best, best_score = line, score
+    return best
+
+
+def download_record_files(context: WeChatContext, record, file_names: list[str], complete, *,
+                          timeout: float = 30.0) -> list[str]:
+    """Click each file entry in an open chat-record window so WeChat downloads it.
+
+    Any window the click opens (file preview) is closed again; the record stays.
+    Returns the names that were clicked; completion comes from archive readback.
+    """
+    clicked = []
+    for file_name in file_names:
+        if complete():
+            break
+        record = _record_window(context) or record
+        box = context._shape_box(context.shape('聊天记录窗口', '记录区'), record.size)
+        line = _file_line(context.ocr(record, box), file_name)
+        if line is None:
+            continue
+        before = {frame.hwnd for frame in context.observe()}
+        context.click_box(record, (line['x'], line['y'], line['w'], line['h']))
+        clicked.append(file_name)
+        deadline = time.monotonic() + timeout
+        while not complete() and time.monotonic() < deadline:
+            time.sleep(0.8)
+        for frame in context.observe()[1:]:
+            if frame.hwnd not in before and frame.hwnd != record.hwnd:
+                context.windows.close(frame.hwnd)
+    return clicked
 
 
 def wait_complete(context: WeChatContext, complete, *, timeout: float = 30.0) -> None:

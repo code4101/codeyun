@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import storage_layout as layout
-from .finalize import finalize_in_place, layout_source, password_problems, sha256_bytes, sha256_file, verify_package
+from .finalize import (finalize_in_place, layout_source, password_problems, rewrite_package, sha256_bytes, sha256_file,
+                       verify_package)
 
 FRONT_MATTER_FIELDS = ('title', 'source_url', 'fetched_at')
 _WINDOWS_RESERVED = re.compile(r'^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$', re.I)
@@ -104,14 +105,34 @@ def build_package(target: Path, material_id: str, built: dict[str, Any]) -> dict
     rels = list(built['files'])
     if bad := password_problems(target, rels):
         raise ValueError(f'password-protected content: {bad[:5]}')
-    result = finalize_in_place(target, material_id, write=built['files'], records=built['records'],
-                               scope=built['scope'], status='finalized', source=built['source'])
+    if (target / 'manifest.json').exists():  # re-render of a finalized package: new manifest revision
+        result = rewrite_existing(target, material_id, built)
+    else:
+        from .md_package import reset_data_dir
+        reset_data_dir(target)  # drop leftovers of an interrupted render
+        result = finalize_in_place(target, material_id, write=built['files'], records=built['records'],
+                                   scope=built['scope'], status='finalized', source=built['source'])
     check = verify_package(target)
     if check['status'] != 'verified':
         raise ValueError(f'package not verified after finalize: {check}')
     if password_problems(target, [p.relative_to(target).as_posix() for p in target.rglob('*') if p.is_file()]):
         raise ValueError('password-protected content in finished package')
     return result
+
+
+def rewrite_existing(target: Path, material_id: str, built: dict[str, Any]) -> dict[str, Any]:
+    """``rewrite_package`` with the regenerated ``data/`` set; ``originals/`` and ``provenance.json`` bytes are
+    carried over unchanged (``preserve``).  Old revision backed up under the CodeYun temp root."""
+    from ..temp_paths import codeyun_temp_root
+    old = json.loads((target / 'manifest.json').read_text(encoding='utf-8'))
+    keep = [e['path'] for e in old['files'] if e['path'].startswith('originals/') or e['path'] == 'provenance.json']
+    files = {rel: (target / rel).read_bytes() for rel in keep} | built['files']
+    preserve = [rel for rel in keep if rel not in built['files']]
+    result = rewrite_package(target, files, records=built['records'], scope=built['scope'], status='finalized',
+                             source=built['source'], reason='re-render data/ with the current converter',
+                             backup_dir=codeyun_temp_root('skilldep-rewrite-backup', material_id), preserve=preserve)
+    check = verify_package(target)
+    return check | {'rewrite': result['status']}
 
 
 def finalization_record(target: Path, material_id: str, previous: dict[str, Any]) -> dict[str, Any]:

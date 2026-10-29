@@ -78,6 +78,7 @@ MARKET_QUOTE_REFRESH_TASK_KEY = "market_quote_refresh"
 MARKET_INTRADAY_PERSIST_TASK_KEY = "market_intraday_persist"
 MARKET_INTRADAY_PERSIST_RUN_TIME = "16:30"
 HK_CONNECT_MOMENTUM_REVIEW_TASK_KEY = "hk_connect_momentum_review"
+SKILLDEP_AUTO_FINALIZE_TASK_KEY = "skilldep_auto_finalize"
 HK_CONNECT_MOMENTUM_REVIEW_RUN_TIME = "17:40"
 WECHAT_ARCHIVE_INCREMENTAL_SYNC_TASK_KEY = "wechat_archive_incremental_sync"
 WECHAT_MOMENTS_INCREMENTAL_SYNC_TASK_KEY = "wechat_moments_incremental_sync"
@@ -112,6 +113,7 @@ SCHEDULE_VERSIONED_TASK_KEYS = {
     RIME_CONTEXT_REFRESH_TASK_KEY,
     RIME_CONTEXT_LINT_TASK_KEY,
     DP_BROWSER_TAB_CLEANUP_TASK_KEY,
+    SKILLDEP_AUTO_FINALIZE_TASK_KEY,
     PUBLIC_FRONTEND_DEPLOY_TASK_KEY,
     XIAOE_INCREMENTAL_UPDATE_TASK_KEY,
 }
@@ -295,6 +297,8 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
         return _job_schedule_policy({"type": "daily", "time": "03:20"}, retry_minutes=10)
     if task_key == DP_BROWSER_TAB_CLEANUP_TASK_KEY:
         return _job_schedule_policy({"type": "interval", "minutes": 60, "anchor": "last_finish"})
+    if task_key == SKILLDEP_AUTO_FINALIZE_TASK_KEY:
+        return _job_schedule_policy({"type": "interval", "minutes": 30, "anchor": "last_finish"})
     if task_key == PUBLIC_FRONTEND_DEPLOY_TASK_KEY:
         return _job_schedule_policy(
             {
@@ -647,6 +651,13 @@ def _enqueue_dp_browser_tab_cleanup() -> str | None:
     return submit_local_job(job_type="browser.dp-tab-cleanup", payload={}).id
 
 
+def _enqueue_skilldep_auto_finalize() -> str | None:
+    active = find_active_local_job_run("skilldep.auto-finalize")
+    if active is not None:
+        return active.id
+    return submit_local_job(job_type="skilldep.auto-finalize", payload={}).id
+
+
 def _enqueue_public_frontend_deploy() -> str | None:
     active = find_active_local_job_run("frontend.public-deploy-check")
     if active is not None:
@@ -920,6 +931,16 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         action=_enqueue_dp_browser_tab_cleanup,
         manual_warning="只连接本机 DP 调试端口，默认仅处理白名单域名；登录、扫码、验证码、授权、正在被调试器附着的页面不会关闭。",
         default_visible=False,
+    ),
+    BackgroundTaskSpec(
+        key=SKILLDEP_AUTO_FINALIZE_TASK_KEY,
+        title="SkillDep 自动整理队列",
+        category="自动化",
+        description="每 30 分钟按 CodeHub 页面“待整理”（progress stage=organize）口径拉取 SkillDep 素材，每次只整理 1 个：有 finalizer 直接跑脚本，纯文件包/已有爬取配置交 ds，需判断的交 Claude Code sonnet；已有整理链在跑时跳过，单素材失败 3 次标记 needs_attention 并在 CodeHub 显示“整理卡住”。",
+        schedule_label="每 30 分钟扫描",
+        retry_label="失败后下次调度重试",
+        action=_enqueue_skilldep_auto_finalize,
+        manual_warning="会改写本机 SkillDep 素材包并向 CodeHub 登记 local finalization；accepted 素材不处理。",
     ),
 )
 

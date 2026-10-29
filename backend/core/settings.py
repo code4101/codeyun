@@ -231,7 +231,7 @@ def load_settings() -> Settings:
 
     ai_default_provider = (os.getenv("CODEYUN_AI_DEFAULT_PROVIDER") or "deepseek").strip().lower() or "deepseek"
     ollama_base_url = (os.getenv("CODEYUN_OLLAMA_BASE_URL") or "http://127.0.0.1:11434").strip()
-    ollama_default_model = (os.getenv("CODEYUN_OLLAMA_DEFAULT_MODEL") or "qwen3-vl:4b").strip()
+    ollama_default_model = (os.getenv("CODEYUN_OLLAMA_DEFAULT_MODEL") or "qwen3.5:4b").strip()
     ocr_device = (os.getenv("CODEYUN_OCR_DEVICE") or "gpu").strip().lower() or "gpu"
     ocr_lang = (os.getenv("CODEYUN_OCR_LANG") or "ch").strip() or "ch"
     ocr_use_doc_orientation_classify = _env_flag("CODEYUN_OCR_USE_DOC_ORIENTATION_CLASSIFY", False)
@@ -279,7 +279,7 @@ def load_settings() -> Settings:
         ),
         ai_default_provider=ai_default_provider,
         ollama_base_url=ollama_base_url.rstrip("/"),
-        ollama_default_model=ollama_default_model or "qwen3-vl:4b",
+        ollama_default_model=ollama_default_model or "qwen3.5:4b",
         ollama_timeout_seconds=max(1.0, ollama_timeout_seconds),
         ocr_device=ocr_device,
         ocr_lang=ocr_lang,

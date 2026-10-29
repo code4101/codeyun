@@ -534,49 +534,6 @@ def test_ai_chat_ollama_alias_runs_with_think_false(monkeypatch):
     assert response["content"] == "OK"
 
 
-@pytest.mark.parametrize(
-    ("alias", "runtime_model"),
-    [
-        ("qwen3-vl:4b-instruct", "qwen3-vl:4b"),
-        ("qwen3-vl:8b-instruct", "qwen3-vl:8b"),
-    ],
-)
-def test_ai_chat_ollama_vision_alias_runs_with_think_false(monkeypatch, alias, runtime_model):
-    captured = {}
-
-    class FakeResponse:
-        status_code = 200
-
-        def json(self):
-            return {
-                "model": runtime_model,
-                "message": {
-                    "role": "assistant",
-                    "content": "OK",
-                },
-            }
-
-    def fake_post(url, json=None, timeout=None):
-        captured["url"] = url
-        captured["json"] = json
-        captured["timeout"] = timeout
-        return FakeResponse()
-
-    monkeypatch.setattr("backend.core.ai.chat.requests.post", fake_post)
-
-    response = chat_with_provider(
-        provider_id="ollama",
-        base_url="http://127.0.0.1:11434",
-        messages=[{"role": "user", "content": "只回复OK"}],
-        model=alias,
-    )
-
-    assert captured["json"]["model"] == runtime_model
-    assert captured["json"]["think"] is False
-    assert response["model"] == alias
-    assert response["content"] == "OK"
-
-
 def test_ai_chat_ollama_structured_sync_requests_use_streaming(monkeypatch):
     captured = {}
 

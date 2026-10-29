@@ -3,11 +3,13 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 /** Graph todos ("接力"): ordered by next check; a row locates its node (cmd/middle
  * click opens it in a new tab). Status and next time are edited in place. */
-type Todo = { status: 'todo' | 'doing' | 'done' | 'paused'; device: string | null; nextTime: string | null; window: unknown; priority: number }
+type Todo = { status: keyof typeof STATUS_LABELS | 'paused'; device: string | null; nextTime: string | null; window: unknown; priority: number }
 type Row = { id: string; title: string; todo: Todo; todoLog?: string[] }
 const props = defineProps<{ graphId: string; request: (path: string, method?: string, body?: unknown) => Promise<any>; href: (nodeId: string) => string }>()
 const emit = defineEmits<{ locate: [nodeId: string] }>()
-const STATUS_LABELS = { todo: '待做', doing: '进行中', done: '完成', paused: '暂停' } as const
+const STATUS_LABELS = { todo: '待办', doing: '进行中', shelved: '搁置', merged: '并入', dropped: '不做', done: '完成' } as const
+const CLOSED = new Set(['merged', 'dropped', 'done'])
+const showClosed = ref(false)
 const editing = ref('')
 const rows = ref<Row[]>([]), edges = ref<{ source: string; target: string; label: string }[]>([]), error = ref('')
 
@@ -27,7 +29,7 @@ const timer = setInterval(load, 60_000)
 onBeforeUnmount(() => clearInterval(timer))
 
 const byId = computed(() => new Map(rows.value.map(row => [row.id, row])))
-const sorted = computed(() => [...rows.value].sort((a, b) =>
+const sorted = computed(() => [...rows.value].filter(row => showClosed.value || !CLOSED.has(row.todo.status)).sort((a, b) =>
   (a.todo.nextTime ?? '9999').localeCompare(b.todo.nextTime ?? '9999') || b.todo.priority - a.todo.priority))
 function blockers(row: Row) {
   return edges.value.filter(edge => edge.target === row.id && edge.label.trim() === '前置')
@@ -63,6 +65,7 @@ defineExpose({ load })
 <template>
   <div class="todo-panel">
     <p v-if="error" class="todo-error" role="alert">{{ error }}</p>
+    <button v-if="rows.some(row => CLOSED.has(row.todo.status))" type="button" class="todo-closed" :aria-pressed="showClosed" :title="showClosed ? '隐藏并入/不做/完成' : '显示并入/不做/完成'" @click="showClosed = !showClosed">{{ showClosed ? '−' : '+' }} {{ rows.filter(row => CLOSED.has(row.todo.status)).length }}</button>
     <div v-for="row in sorted" :key="row.id" class="todo-row" :title="(row.todoLog ?? []).slice(-5).join('\n')">
       <span class="todo-dot" :data-status="row.todo.status" />
       <a class="todo-title" :href="href(row.id)" @click="open($event, row)">{{ row.title || row.id.slice(0, 8) }}</a>
@@ -83,6 +86,7 @@ defineExpose({ load })
 .todo-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:3px 4px;border-radius:4px}
 .todo-row:hover{background:var(--reader-hover)}
 .todo-dot{width:8px;height:8px;border-radius:50%;flex:0 0 8px;background:#9ca3af}
+.todo-closed{align-self:flex-end;border:0;background:transparent;color:var(--reader-muted);font:inherit;font-size:11px;cursor:pointer}
 .todo-dot[data-status="todo"]{background:#f59e0b}.todo-dot[data-status="doing"]{background:#3b82f6}.todo-dot[data-status="done"]{background:#22c55e}
 .todo-title{flex:1 1 40%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit;text-decoration:none}
 .todo-title:hover{text-decoration:underline}

@@ -93,11 +93,14 @@ function areModelListsEqual(left: string[], right: string[]) {
   return left.length === right.length && left.every((item, index) => item === right[index])
 }
 
+// Ollama 引擎内部别名（如 llamacpp:<64 位 digest>），与正式模型共用权重，不作为可选模型
+const OLLAMA_INTERNAL_MODEL_NAME_PATTERN = /^[a-z][a-z0-9_]*:[0-9a-f]{64}$/
+
 function decorateProviderModelList(providerId: string | null | undefined, items: string[]) {
-  const normalized = dedupeModelNames(items)
   if ((providerId || '').trim().toLowerCase() !== 'ollama') {
-    return normalized
+    return dedupeModelNames(items)
   }
+  const normalized = dedupeModelNames(items).filter(item => !OLLAMA_INTERNAL_MODEL_NAME_PATTERN.test(item))
 
   for (const item of OLLAMA_MODEL_ALIASES) {
     const aliasIndex = normalized.indexOf(item.alias)

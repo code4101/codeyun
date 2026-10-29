@@ -978,7 +978,7 @@ const status = reactive<AiChatStatusResponse>({
   supports_vision: true,
   requires_api_key: true,
   base_url: '',
-  default_model: 'qwen3-vl:4b',
+  default_model: 'qwen3.5:4b',
   models: [],
   error: '',
 })

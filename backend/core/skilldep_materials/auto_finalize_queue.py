@@ -1,0 +1,257 @@
+"""SkillDep auto-finalize queue: pick downloaded-but-unfinalized materials from CodeHub and dispatch one per tick.
+
+Tiers: ``script`` (a dedicated finalizer exists), ``ds`` (pure file package or crawl config, done by the ds pair),
+``sonnet`` (judgment needed: new site, encrypted package without password, doubtful content).  At most one heavy
+job runs at a time; a material failing 3 times becomes ``needs_attention`` and is never retried automatically.
+State and the JSONL queue log live under ``<data_dir>/skilldep-auto-finalize``.
+
+CLI: ``uv run python -m backend.core.skilldep_materials.auto_finalize_queue dry-run``
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from filelock import FileLock, Timeout
+
+MAX_FAILURES = 3
+REPO_ROOT = Path(__file__).resolve().parents[3]
+CONFIG_DIR = Path(__file__).with_name('configs')
+# Dedicated finalizer modules by material id (python -m backend.core.skilldep_materials.<module>).
+FINALIZERS: dict[str, str] = {
+    'sd-eb83d93fe1ea': 'biligame_wiki_finalizer', 'sd-6a51ab343040': 'biligame_wiki_finalizer',
+    'sd-d2698ea4cc3e': 'biligame_wiki_finalizer', 'sd-87bb50b0166b': 'nmpa_warning_finalizer',
+    'sd-b05c6a963661': 'nppa_finalizer', 'sd-8858f4aff1df': 'mathdial_finalizer',
+    'sd-98717f83a58b': 'msom_jd_finalizer', 'sd-7c801abe5389': 'nbs_indicators_finalizer',
+    'sd-ffb089ebc29a': 'safe_finalizer',
+}
+PAGE_SUFFIXES = ('.html', '.htm', '.md', '.json', '.jsonl', '.txt')
+ARCHIVE_SUFFIXES = ('.zip', '.rar', '.7z', '.tar', '.gz', '.tgz', '.bz2', '.xz')
+FILE_PACK_TYPES = ('数据集', '源码', '压缩包', '文件包', '模型')
+# Command-line markers of finalize chains that already own materials; the queue yields while any runs.
+BUSY_MARKERS = ('md-v2-20261029', 'finish.py', '_finalizer', 'skilldep_materials.public_docs',
+                'skilldep_materials.finalize', 'auto_finalize_queue run-one')
+
+
+def queue_dir() -> Path:
+    from backend.core.settings import get_settings
+    path = get_settings().data_dir / 'skilldep-auto-finalize'
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _now() -> str:
+    return dt.datetime.now().astimezone().isoformat(timespec='seconds')
+
+
+def load_state(root: Path) -> dict[str, Any]:
+    path = root / 'state.json'
+    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {'materials': {}}
+
+
+def save_state(root: Path, state: dict[str, Any]) -> None:
+    tmp = root / 'state.json.tmp'
+    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
+    tmp.replace(root / 'state.json')
+
+
+def append_log(root: Path, entry: dict[str, Any]) -> None:
+    with (root / 'queue.jsonl').open('a', encoding='utf-8') as fh:
+        fh.write(json.dumps({'at': _now(), **entry}, ensure_ascii=False) + '\n')
+
+
+def local_file_kind(local_dir: str | None) -> str:
+    """``archive`` / ``raw_files`` / ``pages`` / ``missing`` from what is actually on disk under ``local_dir``."""
+    if not local_dir or not Path(local_dir).is_dir():
+        return 'missing'
+    archives = raw = pages = 0
+    for i, path in enumerate(Path(local_dir).rglob('*')):
+        if i > 5000:
+            break
+        if not path.is_file() or path.name in ('manifest.json', '说明.md'):
+            continue
+        name = path.name.lower()
+        if name.endswith(ARCHIVE_SUFFIXES):
+            archives += 1
+        elif name.endswith(PAGE_SUFFIXES):
+            pages += 1
+        else:
+            raw += 1
+    if archives:
+        return 'archive'
+    if raw and not pages:
+        return 'raw_files'
+    return 'pages' if pages else 'missing'
+
+
+def classify(material: dict[str, Any], file_kind: str = 'missing') -> tuple[str, str]:
+    """Return ``(tier, reason)`` for one material."""
+    mid = material['id']
+    if mid in FINALIZERS:
+        return 'script', f'finalizer {FINALIZERS[mid]}'
+    if any(p.name.startswith(mid) for p in CONFIG_DIR.glob('*.json')):
+        return 'ds', 'listing_crawl config exists'
+    if file_kind in ('archive', 'raw_files'):
+        return 'ds', f'pure file package on disk ({file_kind}): unpack / drop password files / manifest'
+    url = str(material.get('url') or '').lower().split('?')[0]
+    if file_kind == 'missing' and (url.endswith(ARCHIVE_SUFFIXES) or str(material.get('type') or '') in FILE_PACK_TYPES):
+        return 'ds', 'file package by url/type (local dir not inspected: missing)'
+    return 'sonnet', f'no finalizer or extraction rule (local: {file_kind}); needs judgment'
+
+
+def candidates(progress: dict[str, dict[str, Any]], materials: dict[str, dict[str, Any]], accepted: set[str],
+               state: dict[str, Any], local_dirs: dict[str, str] | None = None,
+               busy_ids: set[str] = frozenset()) -> list[dict[str, Any]]:
+    """CodeHub page '待整理': ``stage == 'organize'``, minus accepted and materials an existing chain is running."""
+    local_dirs = local_dirs or {}
+    out = []
+    for mid, prog in progress.items():
+        if prog.get('stage') != 'organize' or mid in accepted or mid in busy_ids:
+            continue
+        rec = state['materials'].get(mid, {})
+        m = materials.get(mid, {'id': mid})
+        # Disk inspection only matters when no finalizer/config already decides the tier.
+        kind = 'n/a' if classify(m)[0] == 'script' or classify(m)[1].startswith('listing_crawl')             else local_file_kind(local_dirs.get(mid))
+        tier, reason = classify(m, kind)
+        out.append({'material_id': mid, 'name': m.get('name'), 'tier': tier, 'reason': reason,
+                    'local_dir': local_dirs.get(mid), 'priority': m.get('priority'),
+                    'failures': rec.get('failures', 0), 'organize_error': prog.get('organize_error'),
+                    'needs_attention': rec.get('failures', 0) >= MAX_FAILURES})
+    out.sort(key=lambda c: (c['needs_attention'], -(c['priority'] or 0)))
+    return out
+
+
+def busy_processes() -> list[str]:
+    try:
+        import psutil
+    except ImportError:
+        return []
+    hits = []
+    for proc in psutil.process_iter(['pid', 'cmdline']):
+        argv = proc.info.get('cmdline') or []
+        exe = Path(argv[0]).name.lower() if argv else ''
+        if not exe.startswith(('python', 'uv', 'powershell', 'pwsh')):
+            continue
+        cmd = ' '.join(argv)
+        if any(marker in cmd for marker in BUSY_MARKERS) and 'dry-run' not in cmd:
+            hits.append(f"{proc.info['pid']}: {cmd[:160]}")
+    return hits
+
+
+def scan(hub=None) -> dict[str, Any]:
+    from .codehub import CodeHubSkillDep
+    hub = hub or CodeHubSkillDep()
+    progress = hub.progress()
+    materials = {m['id']: m for m in hub.materials()}
+    local_dirs = {i['material_id']: i.get('desired_local_dir') for i in hub.storage_layout().get('items', [])}
+    busy = busy_processes()
+    busy_ids = {mid for mid in progress if any(mid in line for line in busy)}
+    state = load_state(queue_dir())
+    items = candidates(progress, materials, set(hub.accepted()), state, local_dirs, busy_ids)
+    return {'scanned_at': _now(), 'count': len(items), 'items': items, 'busy': busy,
+            'skipped_running': sorted(i for i in busy_ids if progress[i].get('stage') == 'organize')}
+
+
+def append_note(local_dir: str | None, line: str) -> bool:
+    """Append one processing record to the package 说明.md (created if absent); False when no package dir."""
+    if not local_dir or not Path(local_dir).is_dir():
+        return False
+    with (Path(local_dir) / '说明.md').open('a', encoding='utf-8') as fh:
+        fh.write(f'\n- {line}\n')
+    return True
+
+
+def mark_needs_attention(hub, material_id: str, reason: str) -> dict[str, Any]:
+    """Make the stuck material visible on CodeHub; a later ``finalized`` PUT overwrites it."""
+    return hub.put_finalization(material_id, 'local', {'status': 'failed', 'error': f'needs_attention：{reason}'[:500]})
+
+
+def _prompt(item: dict[str, Any]) -> str:
+    return (f"SkillDep 自动整理队列：整理素材 {item['material_id']}（{item['name']}），分档 {item['tier']}："
+            f"{item['reason']}。按仓库 backend/core/skilldep_materials 现有流程完成 write_package final → "
+            "verify_package → password_problems 为空 → put_finalization(local) 并读回。accepted 素材不得改动。"
+            "处理记录由队列写入说明.md。无法自动完成时说明原因并以非零退出。")
+
+
+def build_command(item: dict[str, Any], prompt_file: Path) -> list[str]:
+    if item['tier'] == 'script':
+        module = FINALIZERS[item['material_id']]
+        extra = ['--material', item['material_id'], '--build'] if module == 'biligame_wiki_finalizer' else []
+        return [sys.executable, '-m', f'backend.core.skilldep_materials.{module}', *extra, '--register']
+    if item['tier'] == 'ds':
+        return [sys.executable, str(REPO_ROOT / 'backend/core/agents/cli.py'), 'run', '--pair', 'ds',
+                '--directory', str(REPO_ROOT), '--prompt-file', str(prompt_file), '--timeout', '3600']
+    return ['claude', '-p', '--model', 'sonnet', '--permission-mode', 'bypassPermissions',
+            prompt_file.read_text(encoding='utf-8')]
+
+
+def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
+    """One tick: scan, then process the top eligible material unless another finalize chain is running."""
+    from .codehub import CodeHubSkillDep
+    root = queue_dir()
+    hub = hub or CodeHubSkillDep()
+    report = scan(hub)
+    eligible = [c for c in report['items'] if not c['needs_attention']]
+    if dry_run:
+        return {**report, 'dry_run': True, 'next': eligible[0] if eligible else None}
+    if report['busy']:
+        append_log(root, {'event': 'skipped_busy', 'busy': report['busy']})
+        return {**report, 'skipped': 'busy'}
+    lock = FileLock(str(root / 'heavy.lock'))
+    try:
+        lock.acquire(timeout=0)
+    except Timeout:
+        return {**report, 'skipped': 'heavy lock held'}
+    try:
+        if not eligible:
+            return {**report, 'processed': None}
+        item = eligible[0]
+        prompt_file = root / f"prompt-{item['material_id']}.md"
+        prompt_file.write_text(_prompt(item), encoding='utf-8')
+        started = time.monotonic()
+        proc = subprocess.run(build_command(item, prompt_file), cwd=REPO_ROOT, capture_output=True,
+                              text=True, encoding='utf-8', errors='replace', timeout=4 * 3600)
+        elapsed = round(time.monotonic() - started, 1)
+        state = load_state(root)
+        rec = state['materials'].setdefault(item['material_id'], {'failures': 0})
+        ok = proc.returncode == 0
+        rec.update(last_tier=item['tier'], last_at=_now(), last_seconds=elapsed, last_ok=ok)
+        if not ok:
+            rec['failures'] = rec.get('failures', 0) + 1
+            rec['needs_attention'] = rec['failures'] >= MAX_FAILURES
+        result = '成功' if ok else f"失败（第 {rec['failures']} 次）"
+        noted = append_note(item.get('local_dir'),
+                            f"{_now()} 自动整理队列：档位 {item['tier']}，耗时 {elapsed}s，结果 {result}")
+        if rec.get('needs_attention') and not rec.get('attention_reported'):
+            tail = (proc.stderr or proc.stdout or '').strip().splitlines()[-1:] or ['无输出']
+            mark_needs_attention(hub, item['material_id'], f"自动整理（{item['tier']}）连续失败 {rec['failures']} 次：{tail[0][:200]}")
+            rec['attention_reported'] = True
+        save_state(root, state)
+        entry = {'note_appended': noted, 'event': 'processed', 'material_id': item['material_id'], 'tier': item['tier'],
+                 'seconds': elapsed, 'ok': ok, 'failures': rec['failures'], 'tail': proc.stdout[-800:] + proc.stderr[-800:]}
+        append_log(root, entry)
+        return {**report, 'processed': entry}
+    finally:
+        lock.release()
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('command', choices=['dry-run', 'run-one', 'state'])
+    args = p.parse_args(argv)
+    if args.command == 'state':
+        out = load_state(queue_dir())
+    else:
+        out = run_one(dry_run=args.command == 'dry-run')
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

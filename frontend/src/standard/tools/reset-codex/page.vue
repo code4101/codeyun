@@ -73,25 +73,21 @@
 
     <section class="quota">
       <div class="quota-head">
-        <a class="quota-title" href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener noreferrer">OpenAI API 月度额度</a>
+        <a class="quota-title" href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener noreferrer">OpenAI API</a>
         <QuotaStatusDot :message="openaiCredits?.error" :has-data="!!openaiCredits?.available" />
       </div>
       <div v-if="openaiCredits?.available" class="quota-rows">
         <div class="quota-row">
-          <span class="quota-name">订阅赠送额度</span>
+          <span class="quota-name">订阅额度</span>
           <span class="quota-values">
-            <span class="quota-value">剩余 ${{ openaiCredits.balance?.toFixed(2) }}</span>
-            <span class="quota-value">本期发放 ${{ openaiCredits.grant_amount?.toFixed(2) }}</span>
-            <span class="quota-value">完整月额度 ${{ openaiCredits.monthly_allowance }}</span>
+            <el-tooltip :content="openaiCreditDetails" :trigger="['hover', 'focus', 'click']" placement="top">
+              <span class="quota-value" tabindex="0"><span class="quota-window">每月</span>剩余 ${{ openaiCredits.balance?.toFixed(2) }}</span>
+            </el-tooltip>
           </span>
         </div>
       </div>
-      <p v-else class="quota-empty">{{ openaiCredits?.error || '尚未采集 OpenAI API 额度，点击刷新' }}</p>
+      <p v-else class="quota-empty">暂无余额数据</p>
       <QuotaLineChart v-if="openaiCreditsChart" :data="openaiCreditsChart" />
-      <p v-if="openaiCredits?.window_end" class="quota-detail">
-        下次重置 {{ formatBeijingTime(openaiCredits.window_end) }}（北京时间） · 首期按剩余天数折算 · 额度由同一组织内的 API Key 共享
-      </p>
-      <p v-if="openaiCredits?.observed_at" class="quota-detail">采集于 {{ formatBeijingTime(openaiCredits.observed_at) }}</p>
     </section>
 
     </div>
@@ -160,7 +156,7 @@
           </span>
         </div>
         <div class="quota-row">
-          <span class="quota-name">{{ hahamodel.source === 'token' ? '单 key' : '账户' }}</span>
+          <span class="quota-name" :title="[hahamodel.observed_at ? `采集 ${formatClock(hahamodel.observed_at)}` : '', hahamodel.source === 'token' ? '仅当前 Key' : '账户全部 Key'].filter(Boolean).join(' · ')">{{ hahamodel.source === 'token' ? '单 key' : '账户' }}</span>
           <span class="quota-values">
             <span v-if="hahamodel.balance !== null" class="quota-value"><span class="quota-window">余额</span>{{ formatUsd(hahamodel.balance) }}</span>
             <span class="quota-value"><span class="quota-window">累计已用</span>{{ formatUsd(hahamodel.used_total) }}</span>
@@ -168,12 +164,6 @@
         </div>
       </div>
       <p v-else class="quota-empty">{{ hahamodel.error || '点击「刷新」读取 hahamodel 消耗' }}</p>
-      <p v-if="hahamodel.observed_at" class="quota-detail">
-        {{ hahamodel.stale ? '数据已过期 · ' : '' }}采集 {{ formatClock(hahamodel.observed_at) }}
-        <span v-if="hahamodel.active_key"> · Claude Code {{ hahamodel.active_key }}</span>
-        · 账户包含全部 key
-      </p>
-
       <QuotaLineChart v-if="hahamodelChartData" :data="hahamodelChartData" />
     </section>
   </div>
@@ -246,6 +236,16 @@ const openaiCredits = ref<OpenAiApiCredits | null>(null)
 function formatBeijingTime(value: string) {
   return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(value))
 }
+const openaiCreditDetails = computed(() => {
+  const value = openaiCredits.value
+  if (!value) return ''
+  return [
+    `月额度 $${value.monthly_allowance}`,
+    value.grant_amount != null ? `本期发放 $${value.grant_amount.toFixed(2)}${value.grant_amount < value.monthly_allowance ? "（按天折算）" : ""}` : '',
+    value.window_end ? `重置 ${formatBeijingTime(value.window_end)}（北京时间）` : '',
+    value.observed_at ? `采集于 ${formatBeijingTime(value.observed_at)}` : '',
+  ].filter(Boolean).join('；')
+})
 const openaiCreditsChart = computed<LineChartData | null>(() => {
   const value = openaiCredits.value
   if (!value?.available) return null
@@ -253,12 +253,13 @@ const openaiCreditsChart = computed<LineChartData | null>(() => {
     points: value.points,
     windowStart: value.window_start,
     windowEnd: value.window_end,
+    resetAt: value.window_end,
     unit: '$',
     max: Math.max(value.monthly_allowance, value.grant_amount ?? 0, value.balance ?? 0),
     paces: value.grant_start && value.grant_amount != null ? [{
       startAt: value.grant_start, endAt: value.window_end,
       startValue: value.grant_amount, endValue: 0,
-      label: '本期发放额度匀速消耗参考',
+      label: '理论匀速消耗：本期额度 → $0',
     }] : [],
   }
 })
@@ -291,7 +292,7 @@ const applyLabel = computed(() => (isReapply.value ? '重新应用当前供应�
 const latestObservedLabel = computed(() => {
   let best = ''
   let bestTime = Number.NEGATIVE_INFINITY
-  for (const value of [observedAt.value, opencode.value.observed_at, deepseek.value.observed_at, hahamodel.value.observed_at]) {
+  for (const value of [observedAt.value, opencode.value.observed_at, deepseek.value.observed_at, hahamodel.value.observed_at, openaiCredits.value?.observed_at ?? '']) {
     const time = new Date(value).getTime()
     if (Number.isFinite(time) && time > bestTime) {
       bestTime = time
@@ -792,6 +793,7 @@ h1 {
 }
 
 .openai-quota-pair > .quota { min-width: 0; }
+.openai-quota-pair .quota-head { min-height: 26px; align-items: center; }
 
 @media (max-width: 1050px) {
   .openai-quota-pair { grid-template-columns: minmax(0, 420px); }

@@ -789,7 +789,19 @@ def run_xiaoe_incremental_update(context: LocalJobContext, payload: dict[str, An
     )
 
 
+def run_skilldep_auto_finalize(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from backend.core.skilldep_materials.auto_finalize_queue import run_one
+
+    return _run_parameterless_job(
+        context,
+        stage="skilldep-auto-finalize",
+        message="正在扫描并整理 SkillDep 待整理素材",
+        action=lambda: run_one(dry_run=payload.get("dry_run") is True),
+    )
+
+
 for _spec in (
+    LocalJobSpec("skilldep.auto-finalize", run_skilldep_auto_finalize, "resource:skilldep-finalize", "SkillDep 自动整理队列"),
     LocalJobSpec("notes.daily-maintenance", run_note_daily_maintenance, "resource:note-maintenance", "星图笔记每日整理"),
     LocalJobSpec("attendance.summary-templates", run_attendance_summary_templates, "resource:attendance-sheets", "考勤月度模板"),
     LocalJobSpec("stock.market-quote-refresh", run_market_quote_refresh, "resource:stock", "市场行情刷新"),

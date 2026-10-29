@@ -28,7 +28,7 @@ from backend.core.messaging.wechat_agent_memory import (
 from backend.core.messaging.wechat_sessions import GROUP_DOMAINS, SHANGHAI, session_title, should_roll_session
 from backend.core.messaging.wechat_voice import voice_context
 from backend.core.messaging.wechat_content import (MessageContentResolver, IMAGE_WAIT_INSTRUCTION, attachments_loading,
-                                                    is_image_message)
+                                                    attachment_kind, is_image_message)
 from backend.core.messaging.wechat_delivery import split_wechat_text, prepare_reply, deliver_reply, DEFAULT_REPLY_LIMIT
 from backend.core.messaging.wechat_reply_policy import OPERATIONAL_REPLY_INSTRUCTIONS
 from backend.core.messaging.wechat_wake_policy import is_hard, wake_messages, admit_messages
@@ -51,6 +51,7 @@ PRODUCTION_CHAT = "52281119334@chatroom"
 
 PROCESSORS = {'codex', 'dots', 'dot_pull', 'claude', 'device_agent', 'lingnet', 'ds'}
 ATTACHMENT_WAIT_SECONDS = 300  # GUI download of one merged forward can take ~1–2 minutes
+RECENT_ATTACHMENT_SECONDS = 1800  # an @ follow-up may ask about attachments sent this long before
 
 
 def agent_root() -> Path:
@@ -215,6 +216,8 @@ def validate_config(config: dict) -> dict:
             raise ValueError('Invalid group wake mode')
         if type(hook.get('enabled', True)) is not bool:
             raise ValueError('Hook enabled must be a boolean')
+        if type(hook.get('router_answers', True)) is not bool:
+            raise ValueError('router_answers must be a boolean')
         if hook.get('task_routing') and (hook.get('processor') not in {'device_agent', 'lingnet'}
                 or hook.get('wake_mode') != 'all_members'
                 or type(hook.get('task_concurrency', 3)) is not int
@@ -555,6 +558,15 @@ class WechatAgentService:
             lock.release()
             self.owner_lock = None
             raise
+
+    def log_attachments(self, key: str, messages: list[dict]) -> None:
+        """Settled attachment fetches (executor, error) go to the worker log and health meta."""
+        settled = [{'seq': m.get('seq'), 'local_id': m.get('local_id'), 'kind': a.get('kind'), 'status': a.get('status'),
+                    'executor': a.get('executor'), 'error': a.get('error'), 'pending': a.get('pending')}
+                   for m in messages if (a := m.get('attachments')) and a.get('status') != 'loading']
+        if settled:
+            logger.info('WeChat attachments %s: %s', key, json.dumps(settled, ensure_ascii=False))
+            self.record_worker_health('attachment_acquisition:' + key, {'at': time.time(), 'items': settled})
 
     def record_worker_health(self, key: str, value) -> bool:
         """Best-effort telemetry must not terminate workers on temporary contention.
@@ -1044,6 +1056,7 @@ class WechatAgentService:
                         return False
                     new_messages = self.content.enrich(raw_messages, hook['account_id'], hook['chat_id'], private=private)
                 units["value"] = len(new_messages)
+                self.log_attachments(key, new_messages)
             pending_questions = [m["seq"] for m in self.store.pending_messages(key, state["consumed_seq"],
                                  limit=max(1000, through - state["consumed_seq"]))
                                  if m["seq"] <= min(through, progress["submitted_seq"])
@@ -1111,12 +1124,39 @@ class WechatAgentService:
                     payload['previous_candidate'] = candidate
             if not progress["seeded"] and not private:
                 current_ids = {m["message_id"] for m in new_messages}
+                history = [m for m in self.context(hook, through, bootstrap=True) if m["message_id"] not in current_ids]
+                # History shown to the AI gets the same pre-loaded attachments as new messages.
+                with worker_stage("content.enrich"):
+                    raw_history, history = history, self.content.attach(history, hook['account_id'], hook['chat_id'])
+                    deadline = time.monotonic() + ATTACHMENT_WAIT_SECONDS
+                    while attachments_loading(history) and time.monotonic() < deadline:
+                        if self.stop_event.wait(2):
+                            return False
+                        history = self.content.attach(raw_history, hook['account_id'], hook['chat_id'])
                 payload.update(group_context={"name": hook.get("name", hook["chat_id"]),
                                              "domain": hook.get("domain", "attendance"),
                                              "description": hook.get("description", "")},
                                previous_summary=state["summary"],
-                               context=[model_message({**m, "history_only": True}) for m in
-                                        self.context(hook, through, bootstrap=True) if m["message_id"] not in current_ids])
+                               context=[model_message({**m, "history_only": True}) for m in history])
+                self.log_attachments(key, history)
+            elif not private and any(is_hard(m, hook) for m in new_messages):
+                # Established thread: an @ follow-up may ask about an earlier attachment
+                # whose fetch failed; reload recent ones (cache first, then GUI).
+                current_ids = {m["message_id"] for m in new_messages}
+                cutoff = max(float(m.get("timestamp") or 0) for m in new_messages) - RECENT_ATTACHMENT_SECONDS
+                recent = [m for m in self.store.recent(key, through, limit=30)
+                          if m["message_id"] not in current_ids and attachment_kind(m)
+                          and float(m.get("timestamp") or 0) >= cutoff]
+                if recent:
+                    with worker_stage("content.enrich"):
+                        attached = self.content.attach(recent, hook['account_id'], hook['chat_id'])
+                        deadline = time.monotonic() + ATTACHMENT_WAIT_SECONDS
+                        while attachments_loading(attached) and time.monotonic() < deadline:
+                            if self.stop_event.wait(2):
+                                return False
+                            attached = self.content.attach(recent, hook['account_id'], hook['chat_id'])
+                    self.log_attachments(key, attached)
+                    payload['recent_attachments'] = [model_message({**m, "history_only": True}) for m in attached]
             if not private and hook.get('diary_silent'):
                 payload['diary_silent'] = True
                 payload['diary_reply_instruction'] = '普通日记保存回读成功后静默处理：action=ignore、text为空；失败、明确提问、纠正或工程交办仍正常处理与回复。'

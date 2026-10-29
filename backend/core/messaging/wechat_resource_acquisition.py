@@ -171,9 +171,17 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
             steps.append("opened chat")
             if plan["message_kind"] == "merged_forward":
                 first = next((entry.get("source_time") for entry in plan["entries"] if entry.get("source_time")), "")
-                actions.open_forward_record(context, plan["forward_title"], first)
+                record = actions.open_forward_record(context, plan["forward_title"], first)
                 steps.append("opened record")
                 try:
+                    # Opening a record fetches its images only; files need a click each.
+                    pending_index = {str(item["data_index"]) for item in plan.get("pending") or []}
+                    files = [entry["file_name"] for entry in plan["entries"]
+                             if entry.get("datatype") == 8 and entry.get("file_name")
+                             and str(entry["data_index"]) in pending_index]
+                    if files:
+                        clicked = actions.download_record_files(context, record, files, complete, timeout=30)
+                        steps.append(f"clicked {len(clicked)}/{len(files)} files")
                     actions.wait_complete(context, complete, timeout=max(5.0, deadline - time.monotonic()))
                 finally:
                     actions.close_record_window(context)
@@ -259,6 +267,15 @@ def acquire_message_resources(account_id: str, chat_id: str, local_id: int, *, a
             gui = (gui_download or {**GUI_EXECUTORS, "computer-use": _computer_use_download}[executor])(plan, stop, timeout)
         except Exception as exc:
             gui = {"target_verified": False, "restored": False, "error": str(exc)}
+        if (executor == "vision" and gui_download is None and gui.get("error") and not stop.is_set()
+                and pending_attachments(plan["entries"], storage.message_resources(chat_id, int(local_id)))):
+            # Same fallback as the direct bot: an unannotated screen should not end the fetch.
+            try:
+                lease.check()
+                gui = {**_computer_use_download(plan, stop, timeout), "vision": gui}
+                executor = "computer-use"
+            except Exception as exc:
+                gui = {"target_verified": False, "restored": False, "error": str(exc), "vision": gui}
         # Read back even when GUI reports failure; submitted downloads may have
         # completed and must not be lost/repeated during recovery.
         poll_archive(storage)

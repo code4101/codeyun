@@ -233,3 +233,32 @@ def test_expired_explicit_question_still_gets_quick_answer(tmp_path, monkeypatch
     svc = SimpleNamespace(store=store, workers=[], last_error=None)
     assert process_message_routes(svc, {**HOOK, 'followup_seconds': 300}, None)
     assert store.message_routes('group')[0]['lane'] == 'reply'
+
+
+def test_judge_only_router_defers_its_answer_to_main(monkeypatch):
+    from backend.core.messaging import wechat_message_routing as routing
+    monkeypatch.setattr(routing, 'classify_local', lambda *a: {'action': 'reply', 'text': '已接收', 'question_seqs': [1]})
+    assert routing.classify(None, {**HOOK, 'router_answers': False}, None, {'seq': 1}, [])['action'] == 'defer'
+    assert routing.classify(None, HOOK, None, {'seq': 1}, [])['action'] == 'reply'
+
+
+def test_defer_and_sent_quick_reply_restart_followup_window(tmp_path, monkeypatch):
+    import json
+    from backend.core.ai import chat
+    store = fixture_store(tmp_path)
+    ingest(store, 1, '你是什么模型', ['bot'])
+    ingest(store, 2, '帮我改一版设计', ['bot'])
+    def local_chat(**kwargs):
+        seq = json.loads(kwargs['messages'][0]['content'])['message']['seq']
+        return {'content': json.dumps({'action': 'reply' if seq == 1 else 'defer', 'text': 'model-X', 'question_seqs': [seq]})}
+    monkeypatch.setattr(chat, 'chat_with_provider', local_chat)
+    svc = SimpleNamespace(store=store, workers=[], last_error=None, last_poll_at=None, config={},
+                          stop_event=threading.Event(), sender=lambda *a, **kw: {}, poll_once=lambda: None)
+    hook = {**HOOK, 'followup_seconds': 300}
+    assert process_message_routes(svc, hook, None)  # seq 1 -> quick reply lane
+    store.update_hook('group', awake_until=0)
+    assert process_message_routes(svc, hook, None)  # seq 2 -> main: window restarts
+    assert store.hook('group')['awake_until'] > time.time() + 290
+    store.update_hook('group', awake_until=0)
+    assert process_message_routes(svc, hook, None)  # quick reply sent: window restarts
+    assert store.hook('group')['awake_until'] > time.time() + 290

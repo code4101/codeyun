@@ -68,9 +68,13 @@ def acquire_attachments(account: str, chat: str, local_id: int, *, executor: str
              if (item.get('export') or {}).get('readable') and item['export'].get('variant') != 'thumbnail']
     if result.get('pending'):
         gui = result.get('gui') or {}
+        vision = gui.get('vision') or {}
+        error = gui.get('error') or gui.get('detail') or '附件未能下载'
+        if vision.get('error'):
+            error = f"{error}；vision: {vision['error']}"
         return {'status': 'failed', 'files': files, 'pending': result['pending'],
-                'error': str(gui.get('error') or gui.get('detail') or '附件未能下载')[:300]}
-    return {'status': 'loaded', 'files': files}
+                'executor': result.get('transport'), 'error': str(error)[:300]}
+    return {'status': 'loaded', 'files': files, 'executor': result.get('transport')}
 
 
 def is_image_message(message: dict) -> bool:
@@ -113,6 +117,13 @@ class MessageContentResolver:
     def enrich(self, messages, account, chat, *, private):
         with self.lock:
             return self._enrich(messages, account, chat, private=private)
+
+    def attach(self, messages, account, chat):
+        """Attachments only, no voice/article reads: for history context shown to the AI."""
+        with self.lock:
+            return [{**message, 'attachments': attachments}
+                    if (attachments := self._attachments(message, account, chat)) is not None else message
+                    for message in messages]
 
     def _attachments(self, message, account, chat) -> dict | None:
         kind = attachment_kind(message)

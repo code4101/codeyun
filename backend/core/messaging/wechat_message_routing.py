@@ -62,6 +62,8 @@ def process_message_routes(service, hook, client):
                                     sender=service.sender,stop_event=service.stop_event,
                                     independent_seq=message['seq'],
                                     independent_reviewed_through=max(m['seq'] for m in pending))
+            if outcome == 'sent':
+                refresh_followup(service, hook)
             return outcome == 'sent'
         if route:
             continue
@@ -87,6 +89,8 @@ def process_message_routes(service, hook, client):
             return True
         service.store.record_message_route(key,message['seq'],
             'reply' if candidate['action'] == 'reply' else 'main',candidate if candidate['action']=='reply' else None)
+        if candidate['action'] != 'reply':
+            refresh_followup(service, hook)
         return True
     if flash:
         from backend.core.messaging.wechat_flash_routing import process_flash_routes
@@ -101,14 +105,25 @@ def process_message_routes(service, hook, client):
             reply = candidate['action'] == 'reply' and 'CODECLAW_' not in candidate['text']
             service.store.record_message_route(key, message['seq'],
                 'reply' if reply else 'main', candidate if reply else None)
+            if not reply:
+                refresh_followup(service, hook)
         return process_flash_routes(service, hook, route_admitted=route_admitted)
     return False
+
+
+def refresh_followup(service, hook):
+    """A message handed to the main writer, or a sent quick reply, restarts the follow-up window."""
+    service.store.update_hook(hook['key'], awake_until=time.time() + (hook.get('followup_seconds') or 300))
 
 
 def classify(service, hook, client, message, newer):
     # Execution providers never participate in preclassification, including
     # callers carrying historical cloud-router configuration.
-    return classify_local(service, hook, message, newer)
+    candidate = classify_local(service, hook, message, newer)
+    if candidate.get('action') == 'reply' and hook.get('router_answers') is False:
+        # Judge-only groups: the router decides admission, the main agent answers.
+        return {'action': 'defer', 'text': ''}
+    return candidate
 
 
 def classify_local(service, hook, message, newer):

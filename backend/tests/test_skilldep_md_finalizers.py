@@ -14,7 +14,7 @@ def test_iter_pages_and_wikitext_to_md():
     assert pages[0]['revision_id'] == '9'
     md = wikitext_to_md(pages[0]['text'])
     assert '## 介绍' in md and '**粗体**' in md and '大地图' in md and '[站外](https://x.cn)' in md
-    assert '- 一' in md and '  - 二' in md and '{{模板|a}}' in md
+    assert '- 一' in md and '  - 二' in md and '{{' not in md and 'a' in md
 
 
 def test_parse_article_gbk_and_absolute_links():
@@ -24,3 +24,26 @@ def test_parse_article_gbk_and_absolute_links():
     a = parse_article(decode_html(html.encode('gbk')), 'https://www.cdr-adr.org.cn/x/y/t.html')
     assert a['title'] == '信息通报第1期' and a['date'] == '2026-10-21'
     assert '正文' in a['body_md'] and 'https://www.cdr-adr.org.cn/x/y/a.pdf' in a['body_md']
+
+
+def test_wikitext_templates_become_readable_text():
+    wt = ('{{面包屑|攻略}}{{文章戳\n|时间=20210827\n|作者=官方运营团\n|来源=官网\n|是否原创=否}}\n'
+          '{{故事页/开始|标题=香りを楽しむ}}\n{{故事页/背景|bg.png}}\n{{故事页/对话|弥代衣都|これです}}\n'
+          '{{故事页/旁白|持ち上げ、<br>２人にも見える}}\n{{故事页/结束}}\n{{剧情V2|游戏=纸嫁衣|左|宁子服|回想起来|未知=是}}\n'
+          '见{{红色|重点}}与{{C|#4F4|可以}}，[[地图|大地图]]、[[File:a.png|25px|link=]]、[[初登场::第六季]]。'
+          '{{PAGENAME}}{{clear}}\n{{装备图鉴\n|名称=AK\n|种类=步枪\n|图片=ak.png}}\n<div class=x><big>大字</big></div>\n'
+          '{{卡牌一览|编号::307{{!}}{{!}}308}}\n{|class=wikitable\n!名!!值\n|-\n|攻击||10\n|}')
+    md = wikitext_to_md(wt, '页名')
+    assert '{{' not in md and '}}' not in md and '<' not in md and '[[' not in md
+    assert '> 作者：官方运营团 ｜ 时间：20210827 ｜ 来源：官网' in md
+    assert '### 香りを楽しむ' in md and '弥代衣都：これです' in md and '持ち上げ、\n２人にも見える' in md
+    assert '宁子服：回想起来' in md and 'bg.png' not in md and '攻略' not in md
+    assert '见重点与可以，大地图、、第六季。页名' in md
+    assert '- 名称：AK' in md and '- 种类：步枪' in md and 'ak.png' not in md and '大字' in md
+    assert '307||308' in md and '名 ｜ 值' in md and '攻击 ｜ 10' in md
+
+
+def test_nmpa_merges_split_bold():
+    html = '<html><body><div class="TRS_Editor"><p><strong>2018</strong><strong>年10月</strong></p></div></body></html>'
+    a = parse_article(decode_html(html.encode('utf-8')), 'https://www.cdr-adr.org.cn/x/t.html')
+    assert '**2018年10月**' in a['body_md']

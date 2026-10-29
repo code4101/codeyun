@@ -22,6 +22,7 @@ CLOUD_TRANSFERS_PATH = '/data-platform/skill-dependency/plan/cloud-transfers'
 STORAGE_NAMING_PATH = '/data-platform/skill-dependency/plan/storage-naming'
 STORAGE_LAYOUT_PATH = '/data-platform/skill-dependency/plan/storage-layout'
 FINALIZATIONS_PATH = '/data-platform/skill-dependency/plan/finalizations'
+PROGRESS_PATH = '/data-platform/skill-dependency/plan/progress'
 FIRST_BATCH_PATH = '/data-platform/skill-dependency/plan/first-batch'
 SITE_BLOCKS_PATH = '/data-platform/skill-dependency/plan/site-blocks'
 ACCEPTED_PATH = '/data-platform/skill-dependency/plan/accepted'
@@ -178,6 +179,10 @@ class CodeHubSkillDep:
     def finalizations(self) -> dict[str, Any]:
         """All final clean-output records: ``{version, updated_at, count, items}``."""
         return self._request('GET', FINALIZATIONS_PATH)
+
+    def progress(self) -> dict[str, dict[str, Any]]:
+        """Per-material page progress by id: ``stage`` (``organize`` = 待整理), ``status``, ``organize_error``."""
+        return self._request('GET', PROGRESS_PATH)
 
     def put_finalization(self, material_id: str, root: str, record: dict[str, Any]) -> dict[str, Any]:
         """Upsert the (material, root) finalization; ``root`` is ``cloud`` or ``local`` (staging is never final).

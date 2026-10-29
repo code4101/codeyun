@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { GallerySnapshot, GalleryCommand, GalleryPreview, GalleryCanvasDrag } from './gallery'
+import { foldNewGroups, type GallerySnapshot, type GalleryCommand, type GalleryPreview, type GalleryCanvasDrag } from './gallery'
 
 const props = defineProps<{ state: GallerySnapshot | null; scope: string; disabled: boolean }>()
 const emit = defineEmits<{ command: [command: GalleryCommand]; itemDrag: [value: { documentId: string; itemId: string } | null] }>()
 const query = ref(''), searchOpen = ref(false), newGroup = ref(''), creating = ref(false), over = ref('')
-const collapsed = ref(new Set<string>(['done', 'abandoned']))
+// The gallery state arrives after mount: fold each group the first time it is seen.
+const collapsed = ref(new Set<string>()), seenGroups = new Set<string>()
+watch(() => props.state?.groups, groups => foldNewGroups(collapsed.value, seenGroups, groups ?? []), { immediate: true })
 const menu = ref(''), choosingGroup = ref(false)
 const editing = ref<{ kind: 'group' | 'item'; id: string; title: string }>()
 const root = ref<HTMLElement>()
@@ -14,7 +16,7 @@ watch(locked, value => { if (value) { menu.value = ''; choosingGroup.value = fal
 const count = (groupId: string) => props.state?.items.filter(item => item.groupId === groupId).length ?? 0
 const items = (groupId: string) => props.state?.items.filter(item => item.groupId === groupId && item.title.toLocaleLowerCase().includes(query.value.trim().toLocaleLowerCase())) ?? []
 const expanded = (id: string) => !!query.value.trim() || !collapsed.value.has(id)
-watch(() => props.scope, () => { query.value = ''; searchOpen.value = false; creating.value = false; editing.value = undefined; menu.value = ''; choosingGroup.value = false; collapsed.value = new Set(['done', 'abandoned']) })
+watch(() => props.scope, () => { query.value = ''; searchOpen.value = false; creating.value = false; editing.value = undefined; menu.value = ''; choosingGroup.value = false; collapsed.value = new Set(); seenGroups.clear(); foldNewGroups(collapsed.value, seenGroups, props.state?.groups ?? []) })
 function toggleSearch() { searchOpen.value = !searchOpen.value; if (!searchOpen.value) query.value = '' }
 function toggleCreate() { if (!locked.value) { creating.value = !creating.value; newGroup.value = ''; menu.value = '' } }
 /** Explicit rows choose their group; blank space and the tool heading use the
@@ -96,7 +98,7 @@ function edgePath(preview: GalleryPreview, edge: GalleryPreview['edges'][number]
           <button class="group-title" :aria-expanded="expanded(group.id)" @click="collapsed.has(group.id) ? collapsed.delete(group.id) : collapsed.add(group.id)"><svg viewBox="0 0 16 16" class="chevron" :class="{ expanded: expanded(group.id) }"><path d="m6 4 4 4-4 4"/></svg><span>{{ group.title }}</span><small class="count">{{ count(group.id) }}</small></button>
           <button v-if="!locked" class="icon hover-action" :class="{ visible: menu === group.id }" :aria-label="`${group.title}分组菜单`" :aria-expanded="menu === group.id" title="分组菜单" @click="menu = menu === group.id ? '' : group.id">···</button>
         </div>
-        <div v-if="menu === group.id" class="menu" role="group" :aria-label="`${group.title}分组操作`"><button @click="edit('group', group.id, group.title)">重命名</button><button :disabled="count(group.id) > 0 || locked" :title="count(group.id) ? '请先取回或移动分组中的子图' : '删除空分组'" @click="emit('command', { action: 'delete-group', groupId: group.id }); menu = ''">删除分组</button></div>
+        <div v-if="menu === group.id" class="menu" role="group" :aria-label="`${group.title}分组操作`"><button @click="edit('group', group.id, group.title)">重命名</button><button :disabled="locked || state?.groups[0]?.id === group.id" @click="emit('command', { action: 'move-group', groupId: group.id, offset: -1 })">上移</button><button :disabled="locked || state?.groups.at(-1)?.id === group.id" @click="emit('command', { action: 'move-group', groupId: group.id, offset: 1 })">下移</button><button :disabled="count(group.id) > 0 || locked" :title="count(group.id) ? '请先取回或移动分组中的子图' : '删除空分组'" @click="emit('command', { action: 'delete-group', groupId: group.id }); menu = ''">删除分组</button></div>
         <template v-if="expanded(group.id)">
           <article v-for="item in items(group.id)" :key="item.id" class="item" :class="{ 'menu-open': menu === item.id }" :data-gallery-item="item.id" :draggable="!locked" @dragstart.stop="dragItem($event, item.id)" @dragend="emit('itemDrag', null)">
             <div class="item-row">

@@ -26,6 +26,7 @@ export type GalleryCommand =
   | { action: 'create-group'; title: string }
   | { action: 'rename-group'; groupId: string; title: string }
   | { action: 'delete-group'; groupId: string }
+  | { action: 'move-group'; groupId: string; offset: -1 | 1 }
   | { action: 'store'; groupId: string; selectedIds: string[] }
   | { action: 'take'; itemId: string; position?: { x: number; y: number } }
   | { action: 'move'; itemId: string; groupId: string }
@@ -36,8 +37,18 @@ export function graphReferences(value: any): string[] {
   if (Object.keys(value).length === 1 && typeof value.$graphRef === 'string') return [value.$graphRef]
   return Object.values(value).flatMap(graphReferences)
 }
+/** Groups folded by default: rarely reopened (by id for new graphs, by title for renamed or user-made ones). */
+const FOLDED_IDS = new Set(['merged', 'abandoned', 'done']), FOLDED_TITLES = new Set(['并入', '不做', '完成', '放弃'])
+export function foldedByDefault(group: GalleryGroup) { return FOLDED_IDS.has(group.id) || FOLDED_TITLES.has(group.title) }
+/** Fold groups the panel has not seen yet; groups already seen keep the user's choice. */
+export function foldNewGroups(collapsed: Set<string>, seen: Set<string>, groups: readonly GalleryGroup[]) {
+  for (const group of groups) if (!seen.has(group.id)) { seen.add(group.id); if (foldedByDefault(group)) collapsed.add(group.id) }
+}
+
 export function defaultGroups(): GalleryGroup[] {
-  return [{ id: 'todo', title: '待办' }, { id: 'done', title: '完成' }, { id: 'abandoned', title: '放弃' }]
+  // Ordered by "will I look at it again once folded": todo → shelved → merged → not doing → done.
+  return [{ id: 'todo', title: '待办' }, { id: 'shelved', title: '搁置' }, { id: 'merged', title: '并入' },
+    { id: 'abandoned', title: '不做' }, { id: 'done', title: '完成' }]
 }
 
 /** A bounded directory preview, without transferring stored bodies or assets.
@@ -154,6 +165,10 @@ export function changeGallery(objects: Objects, command: GalleryCommand, newId =
   if (itemKey && !item) throw new Error('子图已取回或不存在')
   if (command.action === 'create-group') groups.push({ id: newId, title: name(command.title) })
   if (command.action === 'rename-group') group!.title = name(command.title)
+  if (command.action === 'move-group') {
+    const from = groups.indexOf(group!), to = from + command.offset
+    if (to >= 0 && to < groups.length) [groups[from], groups[to]] = [groups[to]!, groups[from]!]
+  }
   if (command.action === 'delete-group') {
     if (Object.entries(objects).some(([key, value]) => key.startsWith(GALLERY_ITEM) && value.groupId === command.groupId))
       throw new Error('请先取回或移动分组中的子图')

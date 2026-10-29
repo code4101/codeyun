@@ -98,3 +98,18 @@ test('duplicate takes and stale selections fail without mutating the source proj
   assert.throws(() => changeGallery(duplicate, { action: 'take', itemId: 'item' }), /同一对象/)
   assert.deepEqual(before['@order'].value, ['a', 'b'])
 })
+
+
+test('groups fold by default once seen: by id for new graphs, by title for user-made groups', async () => {
+  const { foldNewGroups } = await import('../src/plugins/modules/project-graph/gallery.ts');
+  const collapsed = new Set<string>(), seen = new Set<string>();
+  foldNewGroups(collapsed, seen, []);
+  assert.deepEqual([...collapsed], [], 'state not loaded yet: nothing decided');
+  foldNewGroups(collapsed, seen, [{ id: 'todo', title: '待办' }, { id: '7556ec78-b91a-439e-a1ed-33037e4eddfe', title: '并入' },
+    { id: 'abandoned', title: '不做' }, { id: 'done', title: '完成' }]);
+  assert.deepEqual([...collapsed].sort(), ['7556ec78-b91a-439e-a1ed-33037e4eddfe', 'abandoned', 'done']);
+  collapsed.delete('done');
+  foldNewGroups(collapsed, seen, [{ id: 'done', title: '完成' }, { id: 'x', title: '搁置' }]);
+  assert.equal(collapsed.has('done'), false, 'a group the user opened stays open');
+  assert.equal(collapsed.has('x'), false);
+});

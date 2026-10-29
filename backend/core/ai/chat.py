@@ -4,6 +4,7 @@ import base64
 import binascii
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -84,16 +85,6 @@ class AiProviderConfig:
 OLLAMA_MODEL_ALIASES: dict[str, dict[str, Any]] = {
     "qwen3.5:4b-instruct": {
         "runtime_model": "qwen3.5:4b",
-        "think": False,
-    },
-    # qwen3-vl 是 thinking 模型；-instruct 别名强制关闭思考，速度提升 3-5 倍，
-    # 实测在 RTX 4070 Laptop 上精度不受影响（见 tools/dsh-codeyun-vision/README.md）。
-    "qwen3-vl:4b-instruct": {
-        "runtime_model": "qwen3-vl:4b",
-        "think": False,
-    },
-    "qwen3-vl:8b-instruct": {
-        "runtime_model": "qwen3-vl:8b",
         "think": False,
     },
 }
@@ -896,10 +887,18 @@ def list_ollama_models(provider: AiProviderConfig | None = None) -> list[str]:
         if not isinstance(item, dict):
             continue
         name = item.get("model") or item.get("name")
-        if isinstance(name, str) and name.strip():
+        if isinstance(name, str) and name.strip() and not is_ollama_internal_model_name(name):
             names.append(name.strip())
 
     return _extend_ollama_model_names(sorted(set(names)))
+
+
+# Ollama 引擎内部别名（如 llamacpp:<64 位 digest>），与正式模型共用权重，不作为可选模型
+_OLLAMA_INTERNAL_MODEL_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]*:[0-9a-f]{64}$")
+
+
+def is_ollama_internal_model_name(name: str) -> bool:
+    return bool(_OLLAMA_INTERNAL_MODEL_NAME_PATTERN.match(name.strip()))
 
 
 def _extract_ollama_chat_response(payload: dict[str, Any]) -> dict[str, Any]:

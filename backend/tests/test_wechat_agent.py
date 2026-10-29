@@ -1331,6 +1331,29 @@ def test_rollover_does_not_replay_completed_inbox_as_new_work(store):
     assert [(m["seq"], m["history_only"]) for m in client.prompts[0]["context"]] == [(1, True)]
 
 
+def test_history_context_forward_is_preloaded_with_attachments(store):
+    forward = '<msg><appmsg><title>Lyeebn的聊天记录</title><type>19</type></appmsg></msg>'
+    ingest(store, {**message(1, forward), "local_id": 6, "message_type": 49})
+    store.update_hook("test", thread_id="yesterday", session_day="2000-01-01", consumed_seq=1,
+                      summary="旧任务已完成", last_question_at=time.time() - 7201)
+    ingest(store, message(2, "@考勤返款 看下这两个文件"))
+    class RoutingClient(CandidateClient):
+        def run(self, *args, **kwargs):
+            return {**super().run(*args, **kwargs), "question_seqs": [2]}
+    client = RoutingClient()
+    svc = service(store, sender=lambda *a, **k: {})
+    calls = []
+    svc.content.attachment_reader = lambda *key: calls.append(key) or {
+        'status': 'loaded', 'files': [{'data_index': '0', 'kind': 'file', 'path': 'C:/x/a.tex'}]}
+    assert svc.process_hook(HOOK, client)
+    history = client.prompts[0]["context"]
+    assert [(m["seq"], m["history_only"]) for m in history] == [(1, True)]
+    assert history[0]["attachments"]["status"] == "loaded"
+    assert history[0]["attachments"]["kind"] == "merged_forward"
+    assert history[0]["attachments"]["files"][0]["path"] == "C:/x/a.tex"
+    assert calls == [(ATTENDANCE_ACCOUNT, HOOK["chat_id"], 6)]
+
+
 @pytest.mark.parametrize('escalate', [False, True])
 def test_routine_diary_selects_luna_and_escalates_before_delivery(store, escalate):
     from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
@@ -1532,3 +1555,25 @@ def test_schema_mismatch_retries_same_goal_host_without_schema(monkeypatch):
     assert [m for m, _ in calls] == ['turn/start', 'thread/goal/get', 'turn/start']
     assert calls[0][1]['threadId'] == calls[2][1]['threadId'] == 'old'
     assert 'outputSchema' not in calls[2][1]
+
+
+def test_seeded_mention_reloads_recent_forward_attachments(store):
+    forward = '<msg><appmsg><title>Lyeebn的聊天记录</title><type>19</type></appmsg></msg>'
+    ingest(store, {**message(1, forward), "local_id": 6, "message_type": 49})
+    ingest(store, message(2, "@考勤返款 能读到文件吗"))
+    store.update_hook("test", thread_id="daily", session_day=time.strftime("%Y-%m-%d"), consumed_seq=2)
+    store.set_meta("context_delivery:test", {"thread_id": "daily", "submitted_seq": 2, "seeded": True,
+                                             "receipts": {}, "candidate": None})
+    ingest(store, message(3, "@考勤返款 再试试"))
+    svc = service(store, sender=lambda *a, **k: {})
+    calls = []
+    svc.content.attachment_reader = lambda *key: calls.append(key) or {
+        'status': 'loaded', 'executor': 'cache', 'files': [{'data_index': '0', 'kind': 'file', 'path': 'C:/x/a.tex'}]}
+    client = CandidateClient()
+    assert svc.process_hook(HOOK, client)
+    recent = client.prompts[0]["recent_attachments"]
+    assert [(m["seq"], m["history_only"]) for m in recent] == [(1, True)]
+    assert recent[0]["attachments"]["files"][0]["path"] == "C:/x/a.tex"
+    assert calls == [(ATTENDANCE_ACCOUNT, HOOK["chat_id"], 6)]
+    logged = store.get_meta("attachment_acquisition:test")["items"]
+    assert logged[0]["executor"] == "cache" and logged[0]["status"] == "loaded"

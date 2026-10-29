@@ -82,7 +82,7 @@ def test_ollama_defaults(monkeypatch):
 
     assert settings.ai_default_provider == "deepseek"
     assert settings.ollama_base_url == "http://127.0.0.1:11434"
-    assert settings.ollama_default_model == "qwen3-vl:4b"
+    assert settings.ollama_default_model == "qwen3.5:4b"
     assert settings.ollama_timeout_seconds == 120.0
 
 
