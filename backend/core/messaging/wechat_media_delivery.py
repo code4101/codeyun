@@ -29,6 +29,7 @@ IMAGE_MARKER = re.compile(r"^CODECLAW_IMAGE:\s*(.+?)\s*$")
 FILE_MARKER = re.compile(r"^CODECLAW_FILE:\s*(.+?)\s*$")
 MAX_FILE_BYTES = 1024 * 1024 * 1024
 MAX_IMAGE_BYTES = 50 * 1024 * 1024
+MAX_IMAGE_SIDE = 1600  # 更大的图粘贴后预览缩得太小，预览核对会不通过
 def computer_use_skill_path() -> Path:
     """Resolve the installed skill at preparation time; plugin updates move it."""
     root = Path.home() / '.codex/plugins/cache/openai-bundled/computer-use'
@@ -43,6 +44,30 @@ def image_path(value: str | Path) -> Path:
     with Image.open(path) as image:
         image.verify()
     return path
+
+
+def sendable_image(path: Path) -> Path:
+    """宽或高超过 MAX_IMAGE_SIDE 的图等比缩小另存临时文件；同一原图得到同一路径，回读按它核对。"""
+    path = Path(path)
+    try:
+        opened = Image.open(path)
+    except (OSError, ValueError):  # 读不出尺寸的图原样交给微信，由后续核对判定
+        return path
+    with opened as image:
+        if max(image.size) <= MAX_IMAGE_SIDE:
+            return path
+        from backend.core.temp_paths import codeyun_temp_root
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+        target = codeyun_temp_root('wechat-send-images') / f'{path.stem[:40]}-{digest}-{MAX_IMAGE_SIDE}.png'
+        if not target.exists():
+            copy = image.copy()
+            copy.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE), Image.LANCZOS)
+            if copy.mode not in {'RGB', 'RGBA', 'L', 'LA', 'P'}:
+                copy = copy.convert('RGBA')
+            partial = target.with_suffix('.partial.png')
+            copy.save(partial, 'PNG')
+            partial.replace(target)
+        return target
 
 
 def file_path(value: str | Path, *, max_bytes: int = MAX_FILE_BYTES) -> Path:
@@ -184,7 +209,7 @@ def _send_attachment(recipient: str, path: str | Path, *, sender_account_id: str
         raise ValueError("附件类型须为 image 或 file")
     if executor not in GUI_EXECUTORS:
         raise ValueError(f"未知 GUI 执行器：{executor}")
-    image = (image_path if kind == "image" else file_path)(path)
+    image = sendable_image(image_path(path)) if kind == "image" else file_path(path)
     stop = stop_event or threading.Event()
     with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-send:{sender_account_id}:{recipient}', stop_event=stop) as lease:
         checked = check_account(sender_account_id, [recipient])

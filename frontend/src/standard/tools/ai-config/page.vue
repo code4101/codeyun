@@ -15,7 +15,7 @@
             :options="assetModeOptions"
             @change="handleAssetModeChange"
           />
-          <div v-if="assetMode === 'providers'" class="provider-list">
+          <div v-if="assetMode === 'providers'" ref="providerListRef" class="provider-list">
             <button
               type="button"
               class="provider-item provider-overview-item"
@@ -820,6 +820,8 @@ import {
   fetchAiChatOllamaAccessKeys,
   fetchAiChatHiddenModels,
   fetchAiChatHiddenProviders,
+  fetchAiChatProviderOrder,
+  saveAiChatProviderOrder,
   saveAiChatHiddenModels,
   fetchAiChatStatus,
   hideAiChatProvider,
@@ -959,6 +961,8 @@ const assetModeOptions = [
 ]
 const providerOverviewActive = ref(true)
 const hiddenProviderIds = ref<string[]>([])
+const providerOrderIds = ref<string[]>([])
+const providerListRef = ref<HTMLElement | null>(null)
 const hiddenModelKeys = ref<string[]>([])
 const hiddenModelKeySet = computed(() => new Set(hiddenModelKeys.value))
 const openVendorMenu = ref('')
@@ -1041,7 +1045,13 @@ const isAdmin = computed(() => userStore.isAdmin)
 const providers = computed(() => aiProviderStore.providers)
 const visibleProviders = computed(() => {
   const hiddenIds = new Set(hiddenProviderIds.value)
-  return providers.value.filter(provider => !hiddenIds.has(provider.id))
+  const rank = new Map(providerOrderIds.value.map((id, index) => [id, index]))
+  // 卡片顺序即渠道优先级：已排序的按用户顺序，未排过的保持默认顺序排在后面
+  return providers.value
+    .filter(provider => !hiddenIds.has(provider.id))
+    .map((provider, index) => ({ provider, index }))
+    .sort((a, b) => (rank.get(a.provider.id) ?? Infinity) - (rank.get(b.provider.id) ?? Infinity) || a.index - b.index)
+    .map(item => item.provider)
 })
 const hiddenProviders = computed(() => {
   const hiddenIds = new Set(hiddenProviderIds.value)
@@ -1336,6 +1346,16 @@ useSortableList({
   onReorder: (oldIndex, newIndex) => reorderPreferredModel(oldIndex, newIndex),
 })
 
+useSortableList({
+  listRef: providerListRef,
+  getDeps: () => [assetMode.value, visibleProviders.value.map(provider => provider.id).join('|')] as const,
+  isEnabled: () => isAuthenticated.value && visibleProviders.value.length > 1,
+  handle: '.provider-card',
+  draggable: '.provider-card',
+  ghostClass: 'model-list-ghost',
+  onReorder: (oldIndex, newIndex) => reorderProviderCard(oldIndex, newIndex),
+})
+
 interface ResourceChannel {
   providerId: string
   label: string
@@ -1387,6 +1407,8 @@ const RESOURCE_VENDOR_RULES: Array<[RegExp, string]> = [
   [/^nemotron/, 'NVIDIA'],
 ]
 const RESOURCE_OTHER_VENDOR = '其他'
+// 固定排在最前的厂家，其余按模型数排序，「其他」最后
+const RESOURCE_PINNED_VENDORS = ['Anthropic', 'OpenAI', 'DeepSeek', '阿里 Qwen']
 // 日期快照后缀：-0902 / -2507 / -20251001 / -2025-04-14 / @20251001；快照各自成行，只用于排在主型号之后
 const RESOURCE_SNAPSHOT_PATTERN = /[-_@](\d{8}|\d{4}-\d{2}-\d{2}|\d{4})$/
 const resourceNameCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
@@ -1396,8 +1418,14 @@ function resolveResourceVendor(name: string) {
 }
 
 // 只归并 OpenRouter 式厂家前缀（anthropic/claude-opus-4.6）与点/横线写法差异（4.6 与 4-6）
+// 同一模型在不同渠道的叫法，归并到较规范的 id（DS 渠道的 deepseek-flash 即 OpenCode Go 的 deepseek-v4.1-flash）
+const RESOURCE_MODEL_ALIASES: Record<string, string> = {
+  'deepseek-flash': 'deepseek-v4.1-flash',
+}
+
 function parseResourceModel(rawName: string) {
-  const name = rawName.trim().toLowerCase().replace(/^.*\//, '')
+  const plainName = rawName.trim().toLowerCase().replace(/^.*\//, '')
+  const name = RESOURCE_MODEL_ALIASES[plainName] || plainName
   const match = name.match(RESOURCE_SNAPSHOT_PATTERN)
   return {
     base: name,
@@ -1410,6 +1438,18 @@ function parseResourceModel(rawName: string) {
 function toResourceSortName(name: string) {
   // claude-opus-4-6 与 claude-opus-4.6 按同一版本号排序
   return name.replace(/(\d)[-_](?=\d)/g, '$1.')
+}
+
+// 聚合表渠道列用短名：内置来源按 id 取约定简称，其余去掉「 · 后缀」只留主名
+const PROVIDER_SHORT_LABELS: Record<string, string> = {
+  cc: 'CC',
+  ds: 'DeepSeek',
+  'codex-cli': 'Codex',
+  'custom-opencode-go': 'opencode',
+}
+
+function getProviderShortLabel(provider: { id: string, label: string }) {
+  return PROVIDER_SHORT_LABELS[provider.id] || provider.label.split(' · ')[0].trim() || provider.label
 }
 
 function formatResourceChannel(channel: ResourceChannel) {
@@ -1440,7 +1480,7 @@ const resourceGroups = computed<ResourceGroup[]>(() => {
       }
       let channel = row.channels.get(provider.id)
       if (!channel) {
-        channel = { providerId: provider.id, label: provider.label, available }
+        channel = { providerId: provider.id, label: getProviderShortLabel(provider), available }
         row.channels.set(provider.id, channel)
       }
     }
@@ -1474,6 +1514,11 @@ const resourceGroups = computed<ResourceGroup[]>(() => {
       const bOther = b.vendor === RESOURCE_OTHER_VENDOR
       if (aOther !== bOther) {
         return aOther ? 1 : -1
+      }
+      const aPinned = RESOURCE_PINNED_VENDORS.indexOf(a.vendor)
+      const bPinned = RESOURCE_PINNED_VENDORS.indexOf(b.vendor)
+      if (aPinned >= 0 || bPinned >= 0) {
+        return (aPinned >= 0 ? aPinned : RESOURCE_PINNED_VENDORS.length) - (bPinned >= 0 ? bPinned : RESOURCE_PINNED_VENDORS.length)
       }
       // 按全部模型数排序，隐藏后厂家顺序不跳动
       return b.allRows.length - a.allRows.length
@@ -3111,12 +3156,33 @@ async function deleteCurrentCustomProvider() {
 async function loadHiddenProviders() {
   if (!isAuthenticated.value) {
     hiddenProviderIds.value = []
+    providerOrderIds.value = []
     return
   }
   try {
     hiddenProviderIds.value = (await fetchAiChatHiddenProviders()).items
   } catch {
     hiddenProviderIds.value = []
+  }
+  try {
+    providerOrderIds.value = (await fetchAiChatProviderOrder()).items
+  } catch {
+    providerOrderIds.value = []
+  }
+}
+
+async function reorderProviderCard(oldIndex: number, newIndex: number) {
+  const visibleIds = visibleProviders.value.map(provider => provider.id)
+  const nextVisible = moveItem(visibleIds, oldIndex, newIndex)
+  // 隐藏的来源保留原有排位，排在可见卡片之后
+  const nextOrder = [...nextVisible, ...providerOrderIds.value.filter(id => !visibleIds.includes(id))]
+  const previousOrder = providerOrderIds.value
+  providerOrderIds.value = nextOrder
+  try {
+    providerOrderIds.value = (await saveAiChatProviderOrder(nextOrder)).items
+  } catch (error) {
+    providerOrderIds.value = previousOrder
+    ElMessage.error(getErrorMessage(error))
   }
 }
 

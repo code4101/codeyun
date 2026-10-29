@@ -76,6 +76,25 @@ def default_spawn(args: list[str], *, cwd: str, env: dict):
                          env={**os.environ, **env}, close_fds=True)
 
 
+SUPPLEMENT_POLL_SECONDS = 2.0
+
+
+def _snake(name) -> str:
+    return ''.join('_' + c.lower() if c.isupper() else c for c in str(name or ''))
+
+
+def project_app_event(method: str, params: dict) -> dict | None:
+    """app-server 通知投影成 exec --json 的事件形状，进度展示等调用方不感知传输差异。"""
+    names = {'turn/started': 'turn.started', 'turn/completed': 'turn.completed',
+             'item/started': 'item.started', 'item/completed': 'item.completed'}
+    if method not in names:
+        return None
+    item = dict(params.get('item') or {})
+    if item:
+        item['type'] = _snake(item.get('type'))
+    return {'type': names[method], 'item': item}
+
+
 def classify_cx(completed: bool, failure: str, exit_code: int | None, stderr: str) -> tuple[str, str]:
     if completed and not failure and exit_code in (0, None):
         return 'ok', ''
@@ -131,9 +150,20 @@ class CxRunner:
                  idle_timeout: float | None = IDLE_TIMEOUT_SECONDS,
                  tool_idle_timeout: float | None = TOOL_IDLE_TIMEOUT_SECONDS, stop_event=None,
                  system_prompt_file: str | None = None, model: str | None = None, on_accepted=None,
-                 on_event=None, reconnect_limit: float | None = RECONNECT_LIMIT_SECONDS) -> TurnResult:
-        """与 CcRunner.run_turn 同一契约。turn.started 视为输入已被接收。"""
+                 on_event=None, reconnect_limit: float | None = RECONNECT_LIMIT_SECONDS,
+                 supplements=None) -> TurnResult:
+        """与 CcRunner.run_turn 同一契约。turn.started 视为输入已被接收。
+
+        传入 supplements（与 CcRunner 同一协议）时改走 codex app-server：turn/steer 插话，
+        RPC 确认即 admitted；失败或轮次已结束的补充 release 后退回下一轮。分叉仍走 exec。
+        """
         stop_event = stop_event or threading.Event()
+        if supplements is not None and not fork:
+            return self._run_app_server(cwd=cwd, session_id=session_id, text=text, images=images, resume=resume,
+                                        allowed_tools=allowed_tools, timeout=timeout, idle_timeout=idle_timeout,
+                                        tool_idle_timeout=tool_idle_timeout, stop_event=stop_event,
+                                        system_prompt_file=system_prompt_file, model=model,
+                                        on_accepted=on_accepted, on_event=on_event, supplements=supplements)
         fork_copy = None
         if fork:  # 在主会话 rollout 的副本上续接，主会话不受影响
             fork_copy, session_id = self.copy_session(session_id)
@@ -146,6 +176,123 @@ class CxRunner:
         finally:
             if fork_copy is not None:
                 fork_copy.unlink(missing_ok=True)
+
+    def app_client(self):
+        """每轮一个 app-server 进程，复用旧版微信 Agent 的公共传输（start/rpc/events）。"""
+        from backend.core.codex.wechat_agent import CodexWechatClient
+        return CodexWechatClient()
+
+    def _run_app_server(self, *, cwd, session_id, text, images, resume, allowed_tools, timeout, idle_timeout,
+                        tool_idle_timeout, stop_event, system_prompt_file, model, on_accepted, on_event,
+                        supplements) -> TurnResult:
+        instructions = Path(system_prompt_file).read_text(encoding='utf-8') if system_prompt_file else ''
+        digest = hashlib.sha256(instructions.encode('utf-8')).hexdigest()[:16] if instructions else ''
+        if resume and instructions and self._applied().get(session_id) != digest:
+            text = BACKGROUND_UPDATE.format(instructions=instructions) + text
+        client = self.app_client()
+        counts: dict = {}
+        current = session_id if resume else ''
+        accepted, completed, last_text, failure, status, steers = False, False, '', '', None, []
+        try:
+            client.start()
+            params = {'cwd': str(cwd), 'approvalPolicy': 'never', 'sandbox': self.sandbox(allowed_tools)}
+            if resume:
+                thread = client.rpc('thread/resume', {**params, 'threadId': session_id})['thread']
+            else:
+                config = {'config': {'developer_instructions': instructions}} if instructions else {}
+                thread = client.rpc('thread/start', {**params, **config})['thread']
+            current = thread['id']
+            with client.lock:
+                client.run_threads[current] = client.run_threads.get(current, 0) + 1
+            inputs = [{'type': 'text', 'text': text}] + [{'type': 'localImage', 'path': str(i)} for i in images]
+            turn_id = client.rpc('turn/start', {'threadId': current, 'input': inputs,
+                                                **({'model': model} if model else {})})['turn']['id']
+            started = last_event = next_offer = time.monotonic()
+            running: set = set()
+            while True:
+                now = time.monotonic()
+                if stop_event.is_set():
+                    status = 'stopped'
+                    break
+                if timeout is not None and now - started > timeout:
+                    status = 'timeout'
+                    break
+                limit = tool_idle_timeout if running and tool_idle_timeout is not None else idle_timeout
+                if limit is not None and now - last_event > limit:
+                    status = 'stalled'
+                    break
+                if accepted and now >= next_offer:
+                    next_offer = now + SUPPLEMENT_POLL_SECONDS
+                    extra = supplements.take()
+                    if extra:
+                        try:
+                            client.rpc('turn/steer', {'threadId': current, 'expectedTurnId': turn_id,
+                                                      'input': [{'type': 'text', 'text': extra}]})
+                        except RuntimeError:
+                            pass  # 轮次已结束或被拒：release 后退回下一轮
+                        else:
+                            steers.append(extra)
+                            supplements.admitted(extra)
+                try:
+                    event = client.events.get(timeout=0.2)
+                except queue.Empty:
+                    continue
+                method = event.get('method', '')
+                if method == 'transport/exited':
+                    failure = 'codex app-server exited: ' + ' | '.join(client.stderr[-3:])
+                    break
+                ev = event.get('params') or {}
+                if ev.get('threadId') != current:
+                    continue
+                if (ev.get('turnId') or (ev.get('turn') or {}).get('id')) not in (None, turn_id):
+                    continue
+                last_event = time.monotonic()
+                projected = project_app_event(method, ev)
+                if projected:
+                    counts[projected['type']] = counts.get(projected['type'], 0) + 1
+                    if on_event:
+                        on_event(projected)
+                item = ev.get('item') or {}
+                if method == 'turn/started' and not accepted:
+                    accepted = True
+                    if on_accepted:
+                        on_accepted()
+                elif method == 'item/started' and _snake(item.get('type')) in TOOL_ITEMS:
+                    running.add(item.get('id'))
+                elif method == 'item/completed':
+                    running.discard(item.get('id'))
+                    if item.get('type') == 'agentMessage' and str(item.get('text') or '').strip():
+                        last_text = item['text']
+                elif method == 'turn/completed':
+                    turn = ev.get('turn') or {}
+                    if turn.get('status') == 'completed':
+                        completed = True
+                    else:
+                        failure = str((turn.get('error') or {}).get('message') or turn.get('status'))
+                    break
+                elif method == 'error' and not ev.get('willRetry'):
+                    failure = str((ev.get('error') or {}).get('message') or 'error')
+            if status in {'stopped', 'timeout', 'stalled'}:
+                try:
+                    client.rpc('turn/interrupt', {'threadId': current, 'turnId': turn_id}, timeout=10)
+                except RuntimeError:
+                    pass
+        except (RuntimeError, KeyError, OSError) as exc:
+            failure = failure or str(exc)
+        finally:
+            supplements.release()
+            client.close()
+        if accepted and digest and current:
+            self._record(current, digest)
+        summary = {'events': counts, 'steers': len(steers), 'transport': 'app-server'}
+        if status == 'stalled':
+            return TurnResult('retryable', last_text, 'stalled: no events', current, None, summary, accepted)
+        if status:
+            return TurnResult(status, last_text, status, current, None, summary, accepted)
+        result, error = classify_cx(completed, failure, None, ''.join(client.stderr[-20:]))
+        if result == 'ok' and not last_text.strip():
+            result, error = 'retryable', 'empty reply: turn completed without agent_message'
+        return TurnResult(result, last_text, error, current, None, summary, accepted)
 
     def instructions_state(self) -> Path:
         if self._instructions_state is None:

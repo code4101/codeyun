@@ -6,6 +6,7 @@ export interface UseSortableListOptions {
   getDeps: () => readonly unknown[]
   isEnabled?: () => boolean
   handle?: string
+  draggable?: string
   animation?: number
   ghostClass?: string
   onReorder: (oldIndex: number, newIndex: number) => void | Promise<void>
@@ -52,6 +53,7 @@ export function useSortableList(options: UseSortableListOptions) {
 
     sortable = SortableCtor.create(options.listRef.value, {
       handle: options.handle ?? '.sortable-order-handle',
+      ...(options.draggable ? { draggable: options.draggable } : {}),
       animation: options.animation ?? 150,
       ghostClass: options.ghostClass,
       onEnd: ({ oldIndex, newIndex }) => {

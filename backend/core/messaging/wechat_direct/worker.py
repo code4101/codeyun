@@ -198,6 +198,8 @@ class DirectWorker:
             self._send(chat, HANDOFF_NOTICE, kind='notice', turn=turn)
 
         turn_stop = self.turn_stop = threading.Event()
+        steerable = getattr(getattr(relay, 'runner', None), 'agent', None) in {'cc', 'cx'}
+        supplements = TurnSupplements(self, chat, turn, through, private) if steerable else None
 
         def watch_service_stop():
             while not done.wait(0.5):
@@ -215,7 +217,8 @@ class DirectWorker:
                                     on_relay=on_relay, on_handoff=on_handoff,
                                     on_accepted=lambda: self.store.accept_turn(turn), on_event=on_event,
                                     allowed_tools=self.tools(writer), idle_timeout=self.idle_timeout,
-                                    system_prompt_file=str(prompt_file), model=chat.get('model'))
+                                    system_prompt_file=str(prompt_file), model=chat.get('model'),
+                                    **({'supplements': supplements} if supplements else {}))
         finally:
             with lock:
                 done.set()
@@ -354,6 +357,50 @@ class DirectWorker:
 
 
 LEGACY_SUMMARY_SUFFIX = '（摘要，发 /full 看全文）'  # 旧版本发出的摘要带此尾注，库里可能还有
+
+
+class TurnSupplements:
+    """轮次进行中到达、判定在跟机器人说话的新消息，作为补充插进当前 cc 轮（cc_relay supplements 协议）。
+
+    只有 cc 回显后才并入本轮并推进游标；写入失败或轮次结束仍未回显的，游标不动，下一轮照常提交。
+    """
+
+    def __init__(self, worker, chat: dict, turn: int, through: int, private: bool):
+        self.worker, self.chat, self.turn, self.private = worker, chat, turn, private
+        self.through = through
+        self.outstanding: dict[str, tuple[list[int], int]] = {}
+
+    def take(self) -> str | None:
+        if self.outstanding:
+            return None
+        w, chat = self.worker, self.chat
+        events, commands = w.read_events(chat['account_id'], chat['chat_id'], self.through)
+        events = [e for e in events if e['seq'] > self.through]
+        if not events:
+            return None
+        w._judge_wake(chat, events, commands, self.through)
+        if not compose.triggers(events, chat, commands, frozenset(w.implicit)):
+            return None  # 没有在跟机器人说话的新消息
+        selected, through = compose.select_submission(events, chat, cursor=self.through, now=w.clock(),
+                                                      command_seqs=commands)
+        if w.enrich:
+            selected = w.enrich(selected, chat['account_id'], chat['chat_id'], private=self.private)
+        if not selected or attachments_loading(selected):
+            return None
+        payload = compose.format_submission(selected, chat, private=self.private, focus=None)
+        if payload['images']:
+            return None  # 图片补充走下一轮的完整提交
+        text = '（处理中新到的消息，请在本轮一并考虑，最终统一回复）\n' + payload['text']
+        self.outstanding[text] = ([m['seq'] for m in selected], through)
+        return text
+
+    def admitted(self, text: str):
+        seqs, through = self.outstanding.pop(text)
+        if self.worker.store.steer_turn(self.turn, seqs=seqs, through_seq=through):
+            self.through = through
+
+    def release(self):
+        self.outstanding.clear()
 
 
 def _summary_body(sent: str | None) -> str | None:

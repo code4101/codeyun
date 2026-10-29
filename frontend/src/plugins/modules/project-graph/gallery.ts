@@ -27,6 +27,7 @@ export type GalleryCommand =
   | { action: 'rename-group'; groupId: string; title: string }
   | { action: 'delete-group'; groupId: string }
   | { action: 'move-group'; groupId: string; offset: -1 | 1 }
+  | { action: 'place-group'; groupId: string; beforeId: string }
   | { action: 'store'; groupId: string; selectedIds: string[] }
   | { action: 'take'; itemId: string; position?: { x: number; y: number } }
   | { action: 'move'; itemId: string; groupId: string }
@@ -43,6 +44,13 @@ export function foldedByDefault(group: GalleryGroup) { return FOLDED_IDS.has(gro
 /** Fold groups the panel has not seen yet; groups already seen keep the user's choice. */
 export function foldNewGroups(collapsed: Set<string>, seen: Set<string>, groups: readonly GalleryGroup[]) {
   for (const group of groups) if (!seen.has(group.id)) { seen.add(group.id); if (foldedByDefault(group)) collapsed.add(group.id) }
+}
+
+/** Inline rename commit (Enter or blur): blank or unchanged titles commit nothing. */
+export function renameCommand(edit: { kind: 'group' | 'item'; id: string; title: string; original: string }): GalleryCommand | null {
+  const title = edit.title.trim()
+  if (!title || title === edit.original.trim()) return null
+  return edit.kind === 'group' ? { action: 'rename-group', groupId: edit.id, title } : { action: 'rename-item', itemId: edit.id, title }
 }
 
 export function defaultGroups(): GalleryGroup[] {
@@ -165,6 +173,11 @@ export function changeGallery(objects: Objects, command: GalleryCommand, newId =
   if (itemKey && !item) throw new Error('子图已取回或不存在')
   if (command.action === 'create-group') groups.push({ id: newId, title: name(command.title) })
   if (command.action === 'rename-group') group!.title = name(command.title)
+  if (command.action === 'place-group') {
+    const from = groups.indexOf(group!), target = groups.findIndex(item => item.id === command.beforeId)
+    if (target < 0) throw new Error('图库分组已变化，请刷新后重试')
+    if (from !== target) { groups.splice(from, 1); groups.splice(groups.findIndex(item => item.id === command.beforeId) + (from < target ? 1 : 0), 0, group!) }
+  }
   if (command.action === 'move-group') {
     const from = groups.indexOf(group!), to = from + command.offset
     if (to >= 0 && to < groups.length) [groups[from], groups[to]] = [groups[to]!, groups[from]!]

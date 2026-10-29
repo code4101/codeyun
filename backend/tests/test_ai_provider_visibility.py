@@ -6,14 +6,19 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
 from backend.api.ai_chat import (
+    AiChatProviderOrderPayload,
     delete_ai_chat_hidden_provider,
     get_ai_chat_hidden_providers,
+    get_ai_chat_provider_order,
     put_ai_chat_hidden_provider,
+    put_ai_chat_provider_order,
 )
 from backend.core.ai.provider_visibility import (
     build_ai_hidden_providers_setting_key,
     hide_user_ai_provider,
+    list_user_ai_provider_order,
     list_user_hidden_ai_providers,
+    save_user_ai_provider_order,
     show_user_ai_provider,
 )
 from backend.models import AppSetting, User
@@ -72,3 +77,24 @@ def test_api_round_trip_and_rejects_invalid_id():
         with pytest.raises(HTTPException) as exc_info:
             put_ai_chat_hidden_provider("   ", current_user=alice, session=session)
         assert exc_info.value.status_code == 400
+
+
+def test_provider_order_replaces_whole_list_per_user():
+    with _build_session() as session:
+        alice = _create_user(session, "alice")
+        bob = _create_user(session, "bob")
+
+        assert list_user_ai_provider_order(session, alice.id) == []
+        assert save_user_ai_provider_order(session, alice.id, [" CC ", "custom-opencode-go", "ds", "cc", ""]) == ["cc", "custom-opencode-go", "ds"]
+        assert save_user_ai_provider_order(session, alice.id, ["ds", "cc"]) == ["ds", "cc"]
+        assert list_user_ai_provider_order(session, alice.id) == ["ds", "cc"]
+        assert list_user_ai_provider_order(session, bob.id) == []
+
+
+def test_provider_order_api_round_trip():
+    with _build_session() as session:
+        alice = _create_user(session, "alice")
+
+        saved = put_ai_chat_provider_order(AiChatProviderOrderPayload(items=["ollama", "ds"]), current_user=alice, session=session)
+        assert saved.items == ["ollama", "ds"]
+        assert get_ai_chat_provider_order(current_user=alice, session=session).items == ["ollama", "ds"]

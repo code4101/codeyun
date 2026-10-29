@@ -262,3 +262,42 @@ def test_defer_and_sent_quick_reply_restart_followup_window(tmp_path, monkeypatc
     store.update_hook('group', awake_until=0)
     assert process_message_routes(svc, hook, None)  # quick reply sent: window restarts
     assert store.hook('group')['awake_until'] > time.time() + 290
+
+
+def ingest_from(store, seq, sender, text, *, ts, mentions=None):
+    store.ingest('bot', {'events': [{'message_id': str(seq), 'chat_id': '1@chatroom', 'sender_id': sender,
+        'timestamp': ts, 'text': text, 'message_type': 1, 'mentions': mentions or []}], 'cursor': {'n': seq}})
+
+
+@pytest.mark.parametrize('sender,hook_extra,between,gap,expected', [
+    ('owner', {'priority_sender_ids': ['owner']}, None, 30, 'main'),       # 群主紧跟机器人回复
+    ('player', {}, None, 30, 'main'),                                      # 最近 @ 机器人的人
+    ('owner', {'priority_sender_ids': ['owner']}, 'other', 30, 'main'),    # 有人插话但在 2 分钟内
+    ('owner', {'priority_sender_ids': ['owner']}, 'other', 600, 'ignored'),
+    ('stranger', {}, None, 30, 'ignored'),                                 # 非群主也非唤醒者
+])
+def test_owner_or_waker_followup_skips_router(tmp_path, monkeypatch, sender, hook_extra, between, gap, expected):
+    from backend.core.ai import chat
+    store = fixture_store(tmp_path)
+    now = time.time()
+    def handled(seq, sender, text, ts, mentions=None):
+        ingest_from(store, seq, sender, text, ts=ts, mentions=mentions)
+        for m in store.pending_messages('group', all_lanes=True):
+            store.ignore_unaddressed_message('group', m['seq'])
+    handled(1, 'player', '@bot 设计一下', now - gap - 100, ['bot'])
+    ingest_from(store, 2, 'bot', '设计如下', ts=now - gap)
+    if between:
+        handled(3, between, '哈哈', now - 5)
+    ingest_from(store, 4, sender, '你这设计太难评了，不行啊', ts=now)
+    target = store.pending_messages('group', all_lanes=True)[0]['seq']
+    store.update_hook('group', thread_id='daily', awake_until=now + 300)
+    monkeypatch.setattr(chat, 'chat_with_provider', lambda **kw: {
+        'content': '{"action":"ignore","text":"","question_seqs":[],"summary":"闲聊"}'})
+    svc = SimpleNamespace(store=store, workers=[], last_error=None)
+    assert process_message_routes(svc, {**HOOK, 'followup_seconds': 300, **hook_extra}, None)
+    route = {r['seq']: r['lane'] for r in store.message_routes('group')}[target]
+    assert route == expected
+    decision = store.get_meta(f'router_decision:group:{target}')
+    assert decision['source'] == ('followup_rule' if expected == 'main' else 'local_router')
+    if expected == 'ignored':
+        assert '"action":"ignore"' in decision['raw']

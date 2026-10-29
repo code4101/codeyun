@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import difflib
+import logging
 from pathlib import Path
 import re
 import time
@@ -37,6 +38,7 @@ from .match import scan_scaled
 
 CHAT_SECTIONS = {'联系人', '群聊', '功能', '最常使用'}
 OTHER_SECTIONS = {'聊天记录', '聊天文件', '更多', '搜索网络结果', '公众号', '服务号', '小程序', '文章', '视频号', '搜一搜', '订阅号'}
+logger = logging.getLogger(__name__)
 GROUP_COUNT = re.compile(r'\s*[(（]\d+[)）]$')  # "CodeHub (3)": member count after the group name
 
 
@@ -141,7 +143,10 @@ def image_preview_similarity(context: WeChatContext, path: Path) -> float:
     frame, (x, y, w, h) = _draft_region(context)
     region = frame.image[y:y + h, x:x + w].astype(np.int16)
     background = np.median(region.reshape(-1, 3), axis=0)
-    content = (np.abs(region - background).max(axis=2) > 24).astype(np.uint8)
+    # Low threshold: an image with a light-grey canvas differs from the white
+    # input box by only ~15 levels; a coarse threshold finds a stray text line.
+    content = (np.abs(region - background).max(axis=2) > 8).astype(np.uint8)
+    content = cv2.morphologyEx(content, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     count, _, stats, _ = cv2.connectedComponentsWithStats(content)
     if count < 2:
         return 0.0
@@ -214,16 +219,34 @@ def _prepare_attachment_draft(context, chat_name, path, kind, copy_to_clipboard,
     copy_to_clipboard([path])
     context.windows.key(context.windows.main_hwnd, ord('V'), ctrl=True)
     context.wait_for('草稿待发送', timeout=timeout)
-    if kind == 'image':
-        similarity = context.wait_until(lambda ctx: (score := image_preview_similarity(ctx, path)) >= 70 and score,
-                                        timeout=timeout, message='待发送图片预览与指定图片不一致')
-    else:
-        context.wait_until(lambda ctx: draft_shows_file(ctx, path.name), timeout=timeout,
-                           message=f'待发送文件卡片未显示 {path.name}')
-        similarity = None
+    try:
+        if kind == 'image':
+            similarity = context.wait_until(lambda ctx: (score := image_preview_similarity(ctx, path)) >= 70 and score,
+                                            timeout=timeout, message='待发送图片预览与指定图片不一致')
+        else:
+            context.wait_until(lambda ctx: draft_shows_file(ctx, path.name), timeout=timeout,
+                               message=f'待发送文件卡片未显示 {path.name}')
+            similarity = None
+    except SceneNotFound:
+        # The draft was empty before our paste, so it holds only our attachment:
+        # discard it, or every retry would stop at 「输入框已有草稿」.
+        discard_own_draft(context, timeout=timeout)
+        raise
     if chat_title(context) != chat_name:
         raise SceneNotFound('粘贴后当前聊天已改变，未发送', context.frames)
     return similarity
+
+
+def discard_own_draft(context: WeChatContext, *, timeout: float = 8.0) -> bool:
+    """Ctrl+A, Delete in the focused input box; only for a draft this flow just pasted."""
+    try:
+        context.windows.key(context.windows.main_hwnd, ord('A'), ctrl=True)
+        context.windows.key(context.windows.main_hwnd, win32con.VK_DELETE)
+        context.wait_until(draft_is_empty, timeout=timeout, message='未能清空刚粘贴的草稿')
+        return True
+    except Exception as exc:  # 清不掉只影响下次发送（会因已有草稿而拒绝），不掩盖原错误
+        logger.warning('discard pasted WeChat draft failed: %s', exc)
+        return False
 
 
 def scroll_messages(context: WeChatContext, delta: int, *, settle: float = 2.0):

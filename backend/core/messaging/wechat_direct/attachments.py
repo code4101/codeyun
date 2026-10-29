@@ -92,6 +92,9 @@ def echo_verdict(chat: dict, item: dict, since: float, *, storage_factory=None) 
         storage.poll_updates()
         rows = storage.list_messages(chat['chat_id'], limit=30, include_resources=False)['items']
         path = Path(item['path'])
+        if item['kind'] == 'image':  # 超大图实际发的是缩小副本
+            from backend.core.messaging.wechat_media_delivery import sendable_image
+            path = sendable_image(path)
         size, md5 = file_digest(path)
         mine = [r for r in rows if r.get('sender_username') == chat['account_id']
                 and float(r.get('create_time') or 0) >= since - 2]

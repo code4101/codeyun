@@ -79,3 +79,45 @@ def show_user_ai_provider(session: Session, user_id: int, provider_id: str) -> l
     if normalized not in items:
         return items
     return _save_hidden_providers(session, user_id, [item for item in items if item != normalized])
+
+
+AI_PROVIDER_ORDER_SETTING_KEY_PREFIX = "ai_chat.provider_order.user"
+
+
+def build_ai_provider_order_setting_key(user_id: int) -> str:
+    return f"{AI_PROVIDER_ORDER_SETTING_KEY_PREFIX}.{int(user_id)}"
+
+
+def _normalize_provider_ids(raw_items: object) -> list[str]:
+    items: list[str] = []
+    for raw_item in raw_items if isinstance(raw_items, list) else []:
+        try:
+            provider_id = _normalize_provider_id(raw_item)
+        except AiProviderVisibilityError:
+            continue
+        if provider_id not in items:
+            items.append(provider_id)
+    return items
+
+
+def list_user_ai_provider_order(session: Session, user_id: int) -> list[str]:
+    """Card order chosen by the user (their channel priority); unlisted providers follow in default order."""
+    row = session.get(AppSetting, build_ai_provider_order_setting_key(user_id))
+    return _normalize_provider_ids(row.value.get("providers") if row is not None and isinstance(row.value, dict) else None)
+
+
+def save_user_ai_provider_order(session: Session, user_id: int, provider_ids: list[str]) -> list[str]:
+    """Replace the whole order; invalid and duplicate IDs are dropped."""
+    items = _normalize_provider_ids(list(provider_ids))
+    setting_key = build_ai_provider_order_setting_key(user_id)
+    row = session.get(AppSetting, setting_key)
+    payload = {"providers": items}
+    now = time.time()
+    if row is None:
+        row = AppSetting(key=setting_key, value=payload, updated_at=now)
+    else:
+        row.value = payload
+        row.updated_at = now
+    session.add(row)
+    session.commit()
+    return items

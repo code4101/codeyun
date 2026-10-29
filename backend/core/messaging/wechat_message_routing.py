@@ -7,9 +7,12 @@ image, or decide that a side effect completed. Receipts remain engineering-owned
 from __future__ import annotations
 
 import json
+import logging
 import time
 
 from backend.core.messaging.wechat_delivery import prepare_reply, deliver_reply
+
+log = logging.getLogger(__name__)
 
 ROUTER_INSTRUCTIONS = """你是微信群的前置问题分流器，只做语义判断及无需工具的简短文本问答。
 禁止调用任何工具、查询业务数据、操作游戏、修改文件、发送消息或启动其他agent。
@@ -17,6 +20,7 @@ ROUTER_INSTRUCTIONS = """你是微信群的前置问题分流器，只做语义�
 可直接答复独立常识解释或机器人能力问题；需工具、实时检索（如附近美食推荐）、附件、业务操作、进度查询、
 已有任务的补充/纠正/取消、指代不清、引用未结束任务的问题，一律action=defer交回主线。
 未@消息先判断是否有明确交给机器人的新问题、交办、补充、纠正或取消。
+对机器人上一条回复的评价、追问、纠正或提出新要求都算在跟机器人说话，不能ignore；例如机器人刚答完后“那第二个呢”“机器人能顺便查下X吗”“你这设计太难评了，再找找更好的”应defer，“中午吃啥”这类群友闲聊应ignore。
 explicit_mention=true必须reply或defer。strong_context=true表示被@后的关注窗口，结合recent_context优先识别省略称呼的上下文追问与补充，无关聊天仍ignore。
 普通闲聊、感谢、客套、向群友告知已处理/已解决，以及仅评价机器人能力而没有新请求的陈述，action=ignore、text为空、question_seqs为空；不要回复“收到”。
 例如“没事，机器人已经处理好了，这几个问题都是可以自动化的”只是结案告知，应ignore。
@@ -80,6 +84,14 @@ def process_message_routes(service, hook, client):
             # wake the expensive writer and reconsider expired context.
             service.store.ignore_unaddressed_message(key, message['seq'])
             return True
+        if addressed_followup(service.store, hook, message, state):
+            # Owner/waker continuing right after the bot's reply is treated as
+            # an explicit mention; a small router must not silence it.
+            service.store.set_meta(f"router_decision:{key}:{message['seq']}",
+                                   {'action': 'main', 'source': 'followup_rule', 'at': time.time()})
+            service.store.record_message_route(key, message['seq'], 'main')
+            refresh_followup(service, hook)
+            return True
         from backend.core.messaging.wechat_wake_policy import is_hard
         if is_hard(message, hook):
             service.store.update_hook(key, awake_until=time.time() + (hook.get('followup_seconds') or 300))
@@ -109,6 +121,32 @@ def process_message_routes(service, hook, client):
                 refresh_followup(service, hook)
         return process_flash_routes(service, hook, route_admitted=route_admitted)
     return False
+
+
+def addressed_followup(store, hook, message, state, *, gap_seconds=120) -> bool:
+    """Within the follow-up window, the owner or last waker replying to the bot needs no @.
+
+    Applies regardless of wake_mode: the sender must be a priority sender or
+    the latest @-waker, and the message must directly follow the bot's last
+    reply (no one else in between) or arrive within gap_seconds of it.
+    """
+    from backend.core.messaging.wechat_wake_policy import is_hard
+    sender, bot = message.get('sender_id'), hook['account_id']
+    if not sender or sender == bot or state.get('awake_until', 0) < time.time():
+        return False
+    history = store.recent(hook['key'], message['seq'] - 1, limit=50)
+    bot_at = max((i for i, m in enumerate(history) if m.get('sender_id') == bot), default=None)
+    if bot_at is None:
+        return False
+    wakers = [m.get('sender_id') for m in history if is_hard(m, hook)]
+    if sender not in (hook.get('priority_sender_ids') or []) and (not wakers or wakers[-1] != sender):
+        return False
+    if all(m.get('sender_id') == sender for m in history[bot_at + 1:]):
+        return True
+    try:
+        return float(message['timestamp']) - float(history[bot_at]['timestamp']) <= gap_seconds
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def refresh_followup(service, hook):
@@ -141,8 +179,13 @@ def classify_local(service, hook, message, newer):
                 'strong_context': service.store.hook(hook['key']).get('awake_until', 0) >= time.time(),
                 'recent_context': service.store.recent(hook['key'], message['seq'], limit=8),
                 'message': message, 'later_messages': newer[-8:]}, ensure_ascii=False)}],
-            response_format='json', timeout_seconds=30)
+            response_format='json', timeout_seconds=30, temperature=0)
         candidate = json.loads(response['content'])
+        # Raw router verdict stays inspectable: routes only keep the lane.
+        service.store.set_meta(f"router_decision:{hook['key']}:{message['seq']}",
+            {'source': 'local_router', 'model': hook.get('router_model') or 'qwen3.5:4b-instruct',
+             'raw': response['content'][:2000], 'at': time.time()})
+        log.info('wechat router %s seq=%s -> %s', hook['key'], message['seq'], response['content'][:500])
         if (candidate.get('action') == 'ignore' and not is_hard(message, hook)
                 and candidate.get('text') == ''
                 and candidate.get('question_seqs') in (None, [], [message['seq']])):

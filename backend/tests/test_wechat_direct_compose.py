@@ -108,7 +108,7 @@ def test_system_prompt_templates_and_role():
         '只处理 @你的消息，之前的群聊仅作背景，其中的其他问题不要主动去解决。\n' + compose.ATTACHMENT_HINT)
     assert compose.system_prompt(chat(role='负责考勤'), private=True, peer_name='代号4101') == (
         '这是微信私聊，对方是代号4101，你在微信里叫管家。\n' + compose.ATTACHMENT_HINT + '\n本群职责：负责考勤')
-    assert compose.ATTACHMENT_HINT == '要发图片或文件时，单独一行写 CODECLAW_IMAGE: 或 CODECLAW_FILE: 加绝对路径。'
+    assert compose.ATTACHMENT_HINT == '要发图片或文件时，单独一行写 CODECLAW_IMAGE: 或 CODECLAW_FILE: 加绝对路径。一次要发的文件或素材超过 3 个时，先打包成 zip 再作为一个文件发送。'
 
 
 def test_config_rejects_legacy_hook_conflict_and_uses_optimistic_lock(tmp_path, monkeypatch):

@@ -135,6 +135,19 @@ class DirectStore:
                          (row['through_seq'], now, row['chat_key']))
             return True
 
+    def steer_turn(self, turn_id: int, *, seqs: list[int], through_seq: int) -> bool:
+        """cc 已回显插进本轮的补充：并入本轮 seqs，游标前移到 through_seq，这些消息不再提交。"""
+        with self.transaction() as conn:
+            row = conn.execute('SELECT chat_key,seqs,through_seq FROM turns WHERE id=?', (turn_id,)).fetchone()
+            if row is None or through_seq <= row['through_seq']:
+                return False
+            now = time.time()
+            merged = sorted({*json.loads(row['seqs']), *seqs})
+            conn.execute('UPDATE turns SET seqs=?,through_seq=? WHERE id=?', (json.dumps(merged), through_seq, turn_id))
+            conn.execute('UPDATE chats SET cursor_seq=MAX(cursor_seq,?),updated=? WHERE key=?',
+                         (through_seq, now, row['chat_key']))
+            return True
+
     def record_relay(self, turn_id: int, *, relays: int, generation: int, session_id: str | None = None):
         with self.transaction() as conn:
             conn.execute('UPDATE turns SET relays=?,generation=?,session_id=COALESCE(?,session_id) WHERE id=?',

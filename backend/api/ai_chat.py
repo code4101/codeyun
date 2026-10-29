@@ -33,7 +33,9 @@ from backend.core.ai.model_visibility import (
 from backend.core.ai.provider_visibility import (
     AiProviderVisibilityError,
     hide_user_ai_provider,
+    list_user_ai_provider_order,
     list_user_hidden_ai_providers,
+    save_user_ai_provider_order,
     show_user_ai_provider,
 )
 from backend.core.access.codex_access_keys import (
@@ -365,6 +367,10 @@ class AiChatDeleteSavedConfigResponse(BaseModel):
 
 
 class AiChatHiddenProvidersResponse(BaseModel):
+    items: list[str] = Field(default_factory=list)
+
+
+class AiChatProviderOrderPayload(BaseModel):
     items: list[str] = Field(default_factory=list)
 
 
@@ -1231,6 +1237,27 @@ def delete_ai_chat_hidden_provider(
     except AiProviderVisibilityError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return AiChatHiddenProvidersResponse(items=items)
+
+
+@router.get("/provider-order", response_model=AiChatProviderOrderPayload)
+def get_ai_chat_provider_order(
+    current_user: User = Depends(get_current_user_from_token),
+    session: Session = Depends(get_session),
+):
+    """当前用户的来源卡片顺序（即渠道优先级）；未列出的来源按默认顺序排在后面。"""
+    _ensure_ai_chat_access(current_user)
+    return AiChatProviderOrderPayload(items=list_user_ai_provider_order(session, current_user.id))
+
+
+@router.put("/provider-order", response_model=AiChatProviderOrderPayload)
+def put_ai_chat_provider_order(
+    payload: AiChatProviderOrderPayload,
+    current_user: User = Depends(get_current_user_from_token),
+    session: Session = Depends(get_session),
+):
+    """整体替换来源卡片顺序（幂等），返回保存后的顺序。"""
+    _ensure_ai_chat_access(current_user)
+    return AiChatProviderOrderPayload(items=save_user_ai_provider_order(session, current_user.id, payload.items))
 
 
 @router.get("/hidden-models", response_model=AiChatHiddenModelsPayload)

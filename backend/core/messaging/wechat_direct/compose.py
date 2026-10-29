@@ -16,7 +16,7 @@ from backend.core.messaging.wechat_wake_policy import is_hard
 
 SUBMIT_LIMIT = 50
 IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'}
-ATTACHMENT_HINT = '要发图片或文件时，单独一行写 CODECLAW_IMAGE: 或 CODECLAW_FILE: 加绝对路径。'
+ATTACHMENT_HINT = '要发图片或文件时，单独一行写 CODECLAW_IMAGE: 或 CODECLAW_FILE: 加绝对路径。一次要发的文件或素材超过 3 个时，先打包成 zip 再作为一个文件发送。'
 CONTEXT_WINDOW_SECONDS = 3600
 CONTEXT_MIN_COUNT = 10
 FOCUS_LOOKBACK_SECONDS = 120  # 触发者在 @ 之前 2 分钟内的连续发言并入重点段

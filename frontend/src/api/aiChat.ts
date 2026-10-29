@@ -457,6 +457,21 @@ export async function hideAiChatProvider(providerId: string) {
   return response.data
 }
 
+export interface AiChatProviderOrderPayload {
+  /** 来源卡片顺序，即用户的渠道优先级；未列出的来源按默认顺序排在后面 */
+  items: string[]
+}
+
+export async function fetchAiChatProviderOrder() {
+  const response = await api.get<AiChatProviderOrderPayload>('/ai-chat/provider-order')
+  return response.data
+}
+
+export async function saveAiChatProviderOrder(items: string[]) {
+  const response = await api.put<AiChatProviderOrderPayload>('/ai-chat/provider-order', { items })
+  return response.data
+}
+
 export interface AiChatHiddenModelsPayload {
   /** 聚合表隐藏的模型归并键（小写、去厂家前缀、. _ - 统一为 -） */
   items: string[]

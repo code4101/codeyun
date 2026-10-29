@@ -26,6 +26,8 @@ REPLY_SCHEMA = {"type": "object", "additionalProperties": False,
                                "question_seqs": {"type": "array", "items": {"type": "integer"}}},
                 "required": ["action", "text", "summary", "question_seqs"]}
 
+STEER_POLL_SECONDS = 2.0
+
 AGENT_INSTRUCTIONS = """你是 CodeYun 微信群问题处理 Agent。工程程序管理微信读写、去重、打断和每日会话。
 group_context 是工程核验的群业务范围和背景；按该范围选择技能，不能把所有群都当成考勤群。
 群用途是默认专业背景，不是问答白名单。已经通过唤醒规则进入处理的明确提问，也包括生活问答、资料查询和其他话题；不能仅因与群用途无关而忽略。仍须区分交给机器人与真人之间的交流，遵守工程的 @、跟进窗口和身份授权规则。
@@ -457,7 +459,29 @@ class CodexWechatClient:
         interrupted = False
         final_text = ""
         matching_error_events = []
+        next_steer_at = time.monotonic() + STEER_POLL_SECONDS
+
+        def try_steer() -> bool:
+            # New admitted inputs (including @) join the active turn. Only an
+            # acknowledged steer advances submitted_seq; a failure leaves them
+            # pending for interrupt-and-restart or the next turn.
+            if interrupted or not soft_updates:
+                return False
+            pending = soft_updates(False)
+            if not pending:
+                return False
+            try:
+                self.rpc("turn/steer", {"threadId": thread_id, "expectedTurnId": turn_id,
+                                       "input": [{"type": "text", "text": pending if isinstance(pending, str) else json.dumps({"soft_new_messages": pending,
+                                           "instruction": "判断相关性并在最终候选回复中纳入相关补充；无关消息忽略。"}, ensure_ascii=False)}]})
+            except RuntimeError:
+                return False  # A terminal event may already be queued; pre-send sweep handles them.
+            soft_updates(True)
+            return True
+
         while time.monotonic() < min(deadline, absolute_deadline):
+            if not interrupted and not stop_event.is_set() and hard_interrupt():
+                try_steer()
             if (stop_event.is_set() or hard_interrupt()) and not interrupted:
                 try:
                     self.rpc("turn/interrupt", {"threadId": thread_id, "turnId": turn_id})
@@ -468,6 +492,9 @@ class CodexWechatClient:
             try:
                 event = self.events.get(timeout=0.2)
             except queue.Empty:
+                if time.monotonic() >= next_steer_at:
+                    next_steer_at = time.monotonic() + STEER_POLL_SECONDS
+                    try_steer()
                 continue
             if event.get("method") == "transport/exited":
                 raise RuntimeError("Codex transport exited: " + " | ".join(self.stderr[-3:]))
@@ -492,18 +519,9 @@ class CodexWechatClient:
             if event.get("method") == "item/completed":
                 item = params.get("item") or {}
                 # Completed tool calls are safe observation boundaries. Ordinary
-                # messages append via public steer; a new @ uses native interrupt.
-                if not interrupted and soft_updates and item.get("type") != "agentMessage":
-                    pending = soft_updates(False)
-                    if pending:
-                        try:
-                            self.rpc("turn/steer", {"threadId": thread_id, "expectedTurnId": turn_id,
-                                                   "input": [{"type": "text", "text": pending if isinstance(pending, str) else json.dumps({"soft_new_messages": pending,
-                                                       "instruction": "判断相关性并在最终候选回复中纳入相关补充；无关消息忽略。"}, ensure_ascii=False)}]})
-                        except RuntimeError:
-                            pass  # A terminal event may already be queued; pre-send sweep handles them.
-                        else:
-                            soft_updates(True)
+                # messages (including @) append via public steer.
+                if item.get("type") != "agentMessage":
+                    try_steer()
                 if item.get("type") == "agentMessage" and item.get("phase") in (None, "final_answer"):
                     if raw_text:
                         final_text = item.get("text") or final_text

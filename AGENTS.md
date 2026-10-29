@@ -7,6 +7,10 @@
 - 若 CodeYun 编排仓库外运行时，同时检查其真实入口、公共接口和状态文件。
 - 用户说“工作台（Workbench）”时，按 `frontend/src/components/editor-workspace/workspaceMenu.ts` 的术语与代码入口定位共享 UI；涉及具体业务时再进入对应装配组件。
 
+## 前端交互
+
+- 能用拖拽、双击、快捷键直接操作的，不再另做菜单项或按钮（如拖动换组/排序、双击改名、Delete 删除）；必须弹出的菜单和浮层按内容宽度（`width: max-content`），不撑满容器。
+
 ## 运行约定
 
 - 命令默认在仓库根目录 `C:\home\chenkunze\slns\codeyun` 执行。

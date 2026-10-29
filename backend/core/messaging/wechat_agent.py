@@ -1192,7 +1192,9 @@ class WechatAgentService:
                 prompt = prefix + owner_message_text(new_messages, hook["account_id"], hook["chat_id"])
 
             def hard_interrupt():
-                return any(is_hard(m, hook) for m in self.store.pending_messages(key, through))
+                # Only @ inputs not yet steered into this turn; the provider
+                # steers first and interrupts only when steering fails.
+                return any(is_hard(m, hook) for m in self.store.pending_messages(key, covered["seq"]))
 
             def on_start(turn_id):
                 self.store.update_hook(key, turn_id=turn_id, status="running")
@@ -1215,8 +1217,6 @@ class WechatAgentService:
                 pending = self.store.pending_messages(key, covered["seq"])
                 if private:
                     pending = [m for m in pending if m["sender_id"] == OWNER_ACCOUNT]
-                if any(is_hard(m, hook) for m in pending):
-                    return []
                 covered["pending"] = pending
                 if not pending:
                     latest = self.store.get_meta('supervision:' + key)

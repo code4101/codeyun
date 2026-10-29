@@ -1212,6 +1212,24 @@ def test_soft_steer_progress_survives_interrupt_and_restart(store):
     assert retry.prompts[0]["pending_question_seqs"] == [1, 2]
 
 
+def test_new_mention_is_steered_into_active_turn(store):
+    ingest(store, message(1, "@考勤返款 abcd"))
+    svc = service(store, sender=lambda *a, **k: {})
+    class SteeringClient(CandidateClient):
+        def run(self, thread_id, prompt, hard_interrupt, stop_event, on_start, **kwargs):
+            on_start("turn")
+            ingest(store, message(2, "@考勤返款 再补充一点"))
+            assert hard_interrupt()
+            update = json.loads(kwargs["soft_updates"](False))
+            assert [m["seq"] for m in update["soft_new_messages"]] == [2]
+            kwargs["soft_updates"](True)
+            assert not hard_interrupt()  # steered @ no longer forces interrupt-and-restart
+            stop_event.set()
+            return {"interrupted": True}
+    assert not svc.process_hook(HOOK, SteeringClient())
+    assert store.get_meta("context_delivery:test")["submitted_seq"] == 2
+
+
 def test_new_daily_thread_gets_seed_even_with_previous_summary(store):
     ingest(store, message(1, "@考勤返款 新问题"))
     store.update_hook("test", thread_id="yesterday", session_day="2000-01-01",

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from dataclasses import field
+from pathlib import Path
 
 from backend.core.messaging.wechat_media_delivery import reply_attachments, send_image, send_file
 from backend.core.messaging.wechat_reply_groups import reply_groups, quoted_group_text
@@ -74,7 +75,8 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
                   independent_reviewed_through: int | None = None,
                   task_id: str | None = None,
                   task_reviewed_seqs: list[int] | None = None,
-                  dot_request_id: str | None = None) -> str:
+                  dot_request_id: str | None = None,
+                  attachment_retry_delay: float | None = None) -> str:
     """Return sent/uncertain/stale; partial groups retain every omitted question."""
     key = hook['key']
     identity = max(plan.question_seqs) if plan.question_seqs else through
@@ -103,10 +105,18 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
             store.set_meta(f'reply_parts:{reply_id}', {'sent':len(receipts), 'total':len(plan.parts), 'sending':index})
             if kind == 'text':
                 result = sender(hook['chat_id'], part, sender_account_id=hook['account_id'])
-            elif kind == 'image':
-                result = (image_sender or send_image)(hook['chat_id'],part,sender_account_id=hook['account_id'],stop_event=stop_event)
             else:
-                result = (file_sender or send_file)(hook['chat_id'],part,sender_account_id=hook['account_id'],stop_event=stop_event)
+                try:
+                    result = _send_attachment_part((image_sender or send_image) if kind == 'image' else (file_sender or send_file),
+                                                   hook, part, stop_event, attachment_retry_delay)
+                except Exception as exc:
+                    if getattr(exc, 'committed', None) is not False:
+                        raise
+                    # 确定没发出：重试用尽也不冻结会话，告诉群里一声后继续发后面的部分
+                    from backend.core.messaging.wechat_direct.attachments import failure_reason
+                    notice = f"{'图片' if kind == 'image' else '文件'} {Path(str(part)).name} 没发出去：{failure_reason(exc)}"
+                    result = {'failed': str(part), 'error': f'{type(exc).__name__}: {exc}'[:300], 'notice': notice,
+                              'notice_receipt': sender(hook['chat_id'], notice, sender_account_id=hook['account_id'])}
             receipts.append(result)
             store.set_meta(f'reply_parts:{reply_id}', {'sent':len(receipts), 'total':len(plan.parts), 'sending':None})
         store.finish_reply(reply_id, 'sent', receipts[0] if len(receipts)==1 else {'parts':receipts})
@@ -114,3 +124,18 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
     except Exception as exc:
         store.finish_reply(reply_id, 'uncertain', {'error':str(exc)})
         return 'uncertain'
+
+
+def _send_attachment_part(send, hook: dict, path: str, stop_event, retry_delay: float | None):
+    """An attachment that definitely did not leave (``committed is False``) is retried
+    under the direct-reply rule; anything possibly sent propagates and freezes the reply."""
+    import threading
+    from backend.core.messaging.wechat_direct.attachments import MAX_RETRIES, RETRY_DELAY_SECONDS
+    stop = stop_event or threading.Event()
+    for attempt in range(MAX_RETRIES + 1):
+        try:
+            return send(hook['chat_id'], path, sender_account_id=hook['account_id'], stop_event=stop_event)
+        except Exception as exc:
+            if (getattr(exc, 'committed', None) is not False or attempt == MAX_RETRIES
+                    or stop.wait(RETRY_DELAY_SECONDS if retry_delay is None else retry_delay)):
+                raise

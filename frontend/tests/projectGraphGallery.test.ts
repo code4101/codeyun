@@ -113,3 +113,60 @@ test('groups fold by default once seen: by id for new graphs, by title for user-
   assert.equal(collapsed.has('done'), false, 'a group the user opened stays open');
   assert.equal(collapsed.has('x'), false);
 });
+
+test('the move-to submenu opens to the left, flips right without room and stays on screen', async () => {
+  const { submenuPosition } = await import('../src/plugins/modules/project-graph/submenuPosition.ts');
+  const viewport = { width: 1400, height: 900 }, size = { width: 120, height: 130 };
+  assert.deepEqual(submenuPosition({ left: 1200, right: 1380, top: 300, bottom: 330 }, size, viewport), { left: 1078, top: 300 });
+  assert.deepEqual(submenuPosition({ left: 40, right: 220, top: 300, bottom: 330 }, size, viewport), { left: 222, top: 300 });
+  assert.equal(submenuPosition({ left: 1200, right: 1380, top: 860, bottom: 890 }, size, viewport).top, 766, 'kept above the bottom edge');
+});
+
+test('dragging a group heading onto another reorders the groups (up before, down after)', () => {
+  const index = { version: 1, groups: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }, { id: 'c', title: 'C' }] }
+  const objects = { '@order': { value: [] }, '@gallery:index': index } as unknown as Objects
+  const up = changeGallery(objects, { action: 'place-group', groupId: 'c', beforeId: 'a' })
+  assert.deepEqual((up['@gallery:index'] as any).groups.map((g: any) => g.id), ['c', 'a', 'b'])
+  const down = changeGallery(objects, { action: 'place-group', groupId: 'a', beforeId: 'c' })
+  assert.deepEqual((down['@gallery:index'] as any).groups.map((g: any) => g.id), ['b', 'c', 'a'])
+})
+
+
+test('inline rename commits on Enter or blur, but not blank or unchanged titles', async () => {
+  const { renameCommand } = await import('../src/plugins/modules/project-graph/gallery.ts');
+  assert.deepEqual(renameCommand({ kind: 'item', id: 'i1', title: ' 新名 ', original: '旧名' }), { action: 'rename-item', itemId: 'i1', title: '新名' });
+  assert.deepEqual(renameCommand({ kind: 'group', id: 'g1', title: '搁置区', original: '搁置' }), { action: 'rename-group', groupId: 'g1', title: '搁置区' });
+  assert.equal(renameCommand({ kind: 'group', id: 'g1', title: '   ', original: '搁置' }), null, 'blank is not committed');
+  assert.equal(renameCommand({ kind: 'item', id: 'i1', title: '旧名 ', original: '旧名' }), null, 'unchanged is not committed');
+});
+
+test('gallery inline inputs commit on blur and Esc cancels before blur', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/plugins/modules/project-graph/GalleryTool.vue', import.meta.url), 'utf8');
+  const inputs = source.match(/<input v-if="editing\?\.kind === '(?:item|group)'[^>]*>/g) ?? [];
+  assert.equal(inputs.length, 2);
+  for (const input of inputs) {
+    assert.match(input, /@blur="rename"/);
+    assert.match(input, /@keydown\.enter\.prevent="rename"/);
+    assert.match(input, /@keydown\.esc\.stop\.prevent="editing = undefined"/);
+  }
+});
+
+test('gallery rows carry no repeated filler text', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/plugins/modules/project-graph/GalleryTool.vue', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /<span>收纳<\/span>/, 'store destinations list only group names');
+  assert.doesNotMatch(source, /item\.objectCount|个对象/, 'item rows show only the thumbnail and title');
+  assert.doesNotMatch(source, /\.item-row\{[^}]*min-height/, 'row height follows the thumbnail');
+});
+
+test('with a canvas selection the group row stores in one click; the chevron alone folds', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/plugins/modules/project-graph/GalleryTool.vue', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /收纳选中<|choosingGroup|selection-area|gallery-selection/, 'no bottom store button or destination list');
+  assert.match(source, /<button class="fold"[^>]*@click="toggle\(group\.id\)"/);
+  assert.match(source, /<button class="group-title"[^>]*@click="clickGroup\(group\.id\)"[^>]*@dblclick\.prevent="dblclickGroup\(group\)"/);
+  assert.match(source, /class="store-hint"[^>]*>\+\{\{ selected \}\}</);
+  assert.match(source, /if \(!selected\.value\) return toggle\(groupId\)/, 'without a selection the row still folds');
+  assert.match(source, /!selected\.value && Date\.now\(\) - storedAt >= 500\) edit\('group'/, 'rename only without a selection, never right after a store');
+});

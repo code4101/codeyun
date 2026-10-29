@@ -121,6 +121,10 @@ def default_kill(pid: int) -> None:
     kill_process_tree(pid)
 
 
+
+SUPPLEMENT_POLL_SECONDS = 2.0
+SUPPLEMENT_ADMIT_SECONDS = 20.0
+
 class CcRunner:
     """跑一轮 stream-json cc：写入一条 user message 后关闭 stdin，读到 result 事件或进程结束为止。"""
 
@@ -170,12 +174,15 @@ class CcRunner:
                  tool_idle_timeout: float | None = TOOL_IDLE_TIMEOUT_SECONDS,
                  stop_event: threading.Event | None = None,
                  system_prompt_file: str | None = None, model: str | None = None, on_accepted=None,
-                 on_event=None) -> TurnResult:
+                 on_event=None, supplements=None) -> TurnResult:
         """on_accepted() 在 cc 回放本轮 user message 时立即调用一次（调用方据此推进提交游标）。
 
         没有整轮超时：事件流持续有新事件就一直跑；连续 idle_timeout 秒无事件判为卡死，杀进程并按
         可续流错误返回。timeout 是可选的硬上限（如 /btw），到点返回 timeout、不续流。
         on_event(event) 对每个事件调用，供调用方展示进度。
+        supplements（可选）提供 take() -> str | None、admitted(text)、release()：本轮输入被接收后，
+        stdin 保持打开，约每 SUPPLEMENT_POLL_SECONDS 秒取一条补充写入；cc 回显该 user message 才算
+        插话成功并调用 admitted(text)；未回显的在本轮结束时 release()，由调用方退回下一轮。
         """
         stop_event = stop_event or threading.Event()
         args = self.args(session_id=session_id, resume=resume, fork=fork, allowed_tools=allowed_tools,
@@ -194,12 +201,32 @@ class CcRunner:
 
         threading.Thread(target=pump, args=(process.stdout, lines.put, lines.put), daemon=True).start()
         threading.Thread(target=pump, args=(process.stderr, stderr.append), daemon=True).start()
+        steers: set = set()  # 已写入、尚未回显的补充
         try:
             process.stdin.write(user_message(text, images))
-            process.stdin.close()
+            if supplements is None:
+                process.stdin.close()
+            else:
+                process.stdin.flush()
         except OSError:
             pass  # 进程已退出：由下面的事件/退出码分类
         started = last_event = time.monotonic()
+        next_supplement_at = started + SUPPLEMENT_POLL_SECONDS
+        result_seen_at = None
+
+        def offer():
+            if supplements is None or steers or not accepted or process.stdin.closed:
+                return
+            extra = supplements.take()
+            if not extra:
+                return
+            steers.add(extra)
+            try:
+                process.stdin.write(user_message(extra))
+                process.stdin.flush()
+            except (OSError, ValueError):
+                steers.discard(extra)  # 写入失败：本轮不含它，release 后退回下一轮
+
         running_tools: set = set()  # 已发出 tool_use、尚未收到 tool_result 的 id
         last_text, result_event, current, counts = '', None, session_id, {}
         status, accepted = None, False
@@ -215,6 +242,11 @@ class CcRunner:
             if limit is not None and now - last_event > limit:
                 status = 'stalled'
                 break
+            if result_seen_at and now - result_seen_at > SUPPLEMENT_ADMIT_SECONDS:
+                break  # 补充始终未被接收：按已有结果结束，补充退回下一轮
+            if supplements is not None and not result_seen_at and now >= next_supplement_at:
+                next_supplement_at = now + SUPPLEMENT_POLL_SECONDS
+                offer()
             try:
                 line = lines.get(timeout=min(0.5, idle_timeout or 0.5))
             except queue.Empty:
@@ -236,11 +268,28 @@ class CcRunner:
                 accepted = True
                 if on_accepted:
                     on_accepted()
+            elif kind == 'user' and event.get('isReplay') and steers:
+                echoed = _assistant_text(event)
+                if echoed in steers:
+                    steers.discard(echoed)
+                    result_seen_at = None  # 补充作为后续一轮运行，等它的 result
+                    supplements.admitted(echoed)
             if kind == 'assistant' and _assistant_text(event).strip():
                 last_text = _assistant_text(event)
             if kind == 'result':
                 result_event = event
+                if supplements is not None and not steers and accepted:
+                    offer()  # 纯文本轮没有工具边界：收尾前再给一次插话机会
+                if steers:
+                    result_seen_at = result_seen_at or time.monotonic()
+                    continue
                 break
+        if supplements is not None:
+            try:
+                process.stdin.close()
+            except OSError:
+                pass
+            supplements.release()
         if status in {'stopped', 'timeout', 'stalled'}:
             self.kill(process.pid)
         try:

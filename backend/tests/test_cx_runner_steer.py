@@ -1,0 +1,91 @@
+"""Direct cx steering over app-server turn/steer; failures return supplements to the next turn."""
+import queue
+import threading
+
+from backend.core.agents import cx_runner
+from backend.core.agents.cx_runner import CxRunner, project_app_event
+
+
+class FakeClient:
+    def __init__(self, steer_error=None):
+        self.lock, self.run_threads, self.events, self.stderr = threading.Lock(), {}, queue.Queue(), []
+        self.calls, self.steer_error = [], steer_error
+
+    def start(self):
+        pass
+
+    def close(self):
+        self.closed = True
+
+    def put(self, method, **params):
+        self.events.put({'method': method, 'params': {'threadId': 't1', **params}})
+
+    def rpc(self, method, params, timeout=45):
+        self.calls.append((method, params))
+        if method in {'thread/start', 'thread/resume'}:
+            return {'thread': {'id': 't1'}}
+        if method == 'turn/start':
+            self.put('turn/started', turn={'id': 'u1', 'status': 'inProgress'})
+            return {'turn': {'id': 'u1'}}
+        if method == 'turn/steer':
+            if self.steer_error:
+                raise RuntimeError(self.steer_error)
+        if method in {'turn/steer'} or self.steer_error:
+            self.put('item/completed', turnId='u1', item={'id': 'm', 'type': 'agentMessage', 'text': '完成 42'})
+            self.put('turn/completed', turn={'id': 'u1', 'status': 'completed'})
+        return {}
+
+
+class Supplements:
+    def __init__(self):
+        self.given, self.ok, self.released = False, [], 0
+
+    def take(self):
+        if not self.given:
+            self.given = True
+            return '顺便说 42'
+
+    def admitted(self, text):
+        self.ok.append(text)
+
+    def release(self):
+        self.released += 1
+
+
+def run(monkeypatch, tmp_path, client, **kw):
+    monkeypatch.setattr(cx_runner, 'SUPPLEMENT_POLL_SECONDS', 0.01)
+    runner = CxRunner(instructions_state=tmp_path / 's.json')
+    monkeypatch.setattr(runner, 'app_client', lambda: client)
+    sup, events = Supplements(), []
+    result = runner.run_turn(cwd=tmp_path, session_id='old', text='问题', resume=True, supplements=sup,
+                             on_event=events.append, **kw)
+    return result, sup, events
+
+
+def test_steer_admitted_and_reply_merged(monkeypatch, tmp_path):
+    client = FakeClient()
+    result, sup, events = run(monkeypatch, tmp_path, client)
+    assert result.ok and result.text == '完成 42' and result.session_id == 't1'
+    assert sup.ok == ['顺便说 42'] and sup.released == 1
+    assert [c[0] for c in client.calls] == ['thread/resume', 'turn/start', 'turn/steer']
+    assert {'type': 'item.completed', 'item': {'id': 'm', 'type': 'agent_message', 'text': '完成 42'}} in events
+
+
+def test_steer_failure_returns_supplement(monkeypatch, tmp_path):
+    client = FakeClient(steer_error='no active turn')
+    result, sup, _ = run(monkeypatch, tmp_path, client)
+    assert result.ok and sup.ok == [] and sup.released == 1
+
+
+def test_fork_and_no_supplements_keep_exec_path(monkeypatch, tmp_path):
+    runner = CxRunner(instructions_state=tmp_path / 's.json')
+    monkeypatch.setattr(runner, '_run', lambda **kw: 'exec')
+    monkeypatch.setattr(runner, 'copy_session', lambda sid: (tmp_path / 'x', 'copy'))
+    assert runner.run_turn(cwd=tmp_path, session_id='s', text='q') == 'exec'
+    assert runner.run_turn(cwd=tmp_path, session_id='s', text='q', fork=True, supplements=Supplements()) == 'exec'
+
+
+def test_project_app_event_shapes_like_exec():
+    assert project_app_event('item/started', {'item': {'type': 'commandExecution', 'command': 'ls'}}) == \
+        {'type': 'item.started', 'item': {'type': 'command_execution', 'command': 'ls'}}
+    assert project_app_event('thread/tokenUsage', {}) is None

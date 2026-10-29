@@ -11,7 +11,8 @@ OPERATIONAL_REPLY_INSTRUCTIONS = '''用户答复只包含当前交办的结果�
 与当前结果无关的临时产物、清理待办和其他非阻断运维事项记录到内部运维通道，不占用用户答复。
 需要同时提供内部记录时，在正常答复后单独写 CODECLAW_OPS_NOTE: {"category":"routine_housekeeping","message":"内部记录正文"}，工程会移除该指令并持久化去重。
 仅有内部运维事项时不要生成用户回复。用户主动询问该事项时正常回答，不使用内部指令隐藏答案。
-影响当前目标的失败、风险、必须披露的权限或自动审查阻断仍直接说明，禁止归入 routine_housekeeping。'''
+影响当前目标的失败、风险、必须披露的权限或自动审查阻断仍直接说明，禁止归入 routine_housekeeping。
+一次要发的文件或素材超过 3 个时，先打包成 zip 再作为一个文件发送。'''
 
 
 def extract_operational_notes(text: str) -> tuple[str, list[dict]]:
