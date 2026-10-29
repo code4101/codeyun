@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import time
 
 from .runtime_memory import FanxiuRuntimeMemoryError, LuaRef, as_int, table_ref
 from .resource_auto_use import read_runtime_config_defaults
@@ -164,4 +165,15 @@ def read_xianfu_science(*, detail=False):
             fail('玄机阁 UI 节点与完整树不一致')
         return {'nodes': nodes, 'complete': True}
 
-    return read_ui_runtime_snapshot(('s_globalCfgIdx',), read)
+    # Window registration can briefly disappear even after the scene and a
+    # previous tree observation are ready. Own this recovery here so every
+    # consumer (including node entry and post-upgrade verification) gets fresh
+    # bytes under one bounded budget; invalid graphs still fail immediately.
+    deadline = time.monotonic() + 15
+    while True:
+        try:
+            return read_ui_runtime_snapshot(('s_globalCfgIdx',), read)
+        except FanxiuRuntimeMemoryError as exc:
+            if exc.code != 'ui_snapshot_pending' or time.monotonic() >= deadline:
+                raise
+            time.sleep(min(0.3, max(0, deadline - time.monotonic())))

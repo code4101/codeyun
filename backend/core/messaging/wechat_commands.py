@@ -104,7 +104,17 @@ def parse_command(event: dict, account_id: str, commands: dict | None) -> dict |
 
 def command_matcher(account_id: str, config: dict):
     commands = commands_config(config)
-    return lambda event: parse_command(event, account_id, commands)
+    try:
+        from backend.core.messaging.wechat_direct.commands import NOT_DIRECT, direct_matcher
+        direct = direct_matcher(account_id)
+    except Exception as exc:  # 直连配置损坏不能影响旧命令
+        logger.warning('WeChat direct command matcher unavailable: %s', exc)
+        return lambda event: parse_command(event, account_id, commands)
+
+    def match(event):
+        result = direct(event)  # 只接管直连聊天，其余聊天沿用旧识别
+        return parse_command(event, account_id, commands) if result is NOT_DIRECT else result
+    return match
 
 
 def _owner() -> str:
@@ -261,6 +271,27 @@ def run_action(service, account_id: str, row: dict, item: dict, commands: dict) 
     return action_bot(service, account_id, row, commands)
 
 
+_NOT_DIRECT, _ASYNC = object(), object()
+
+
+def _direct_command(service, account_id: str, row: dict):
+    """直连聊天的命令和任意聊天的 /bot direct 交给直连层；其余返回 _NOT_DIRECT 走旧流程。"""
+    try:
+        from backend.core.messaging.wechat_direct import commands as direct_commands
+        if not direct_commands.owns(account_id, row):
+            return _NOT_DIRECT
+    except Exception as exc:  # 直连配置损坏不能影响旧命令
+        logger.warning('WeChat direct command ownership unavailable: %s', exc)
+        return _NOT_DIRECT
+    try:
+        from backend.core.messaging.wechat_direct.runtime import ensure_direct_runtime
+        result = direct_commands.handle(ensure_direct_runtime(service), account_id, row)
+    except Exception as exc:
+        logger.warning('WeChat direct command %s failed: %s', row['seq'], exc)
+        return f'命令执行失败：{type(exc).__name__}'
+    return _ASYNC if result is direct_commands.ASYNC else result
+
+
 def process_commands(service, account_id: str) -> list[int]:
     """Execute pending commands once each; denied commands stay silent."""
     from backend.core.messaging.wechat_delivery import split_wechat_text
@@ -268,13 +299,21 @@ def process_commands(service, account_id: str) -> list[int]:
     handled = []
     for row in service.store.pending_commands(account_id):
         seq = row['seq']
-        item = _find_item(commands, row['name'])
-        if item is None or not permitted(item, row['sender_id'], account_id):
+        direct = _direct_command(service, account_id, row)
+        if direct is _NOT_DIRECT:
+            item = _find_item(commands, row['name'])
+            if item is None or not permitted(item, row['sender_id'], account_id):
+                direct = None
+        if direct is None:
             service.store.transition_command(seq, 'pending', 'denied')
             handled.append(seq)
             continue
+        if direct is _ASYNC:
+            handled.append(seq)  # 直连后台执行器（/btw、/bot role、/full）负责发送和状态
+            continue
         try:
-            text = run_action(service, account_id, row, item, commands)[:COMMAND_REPLY_LIMIT]
+            text = (run_action(service, account_id, row, item, commands) if direct is _NOT_DIRECT
+                    else direct)[:COMMAND_REPLY_LIMIT]
         except Exception as exc:
             # Nothing has been sent yet, so a short failure notice is safe and
             # later commands are not blocked by one broken action.

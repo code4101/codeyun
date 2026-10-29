@@ -1,0 +1,226 @@
+"""直连机器人的输入组装：触发判断、防抖、选消息、格式化和系统提示。全部为纯函数。
+
+输入事件是 inbox 的 event（含 seq）；格式化前应已经过 MessageContentResolver.enrich，
+因此语音带 ``voice``、图片/文件带 ``attachments``（status/kind/files[].path）。
+"""
+from __future__ import annotations
+
+from datetime import datetime
+import re
+import xml.etree.ElementTree as ET
+
+from backend.core.messaging.wechat_content import attachment_kind, is_image_message
+from backend.core.messaging.wechat_sessions import SHANGHAI
+from backend.core.messaging.wechat_wake_policy import is_hard
+
+SUBMIT_LIMIT = 50
+CONTEXT_WINDOW_SECONDS = 3600
+CONTEXT_MIN_COUNT = 10
+FOCUS_LOOKBACK_SECONDS = 120  # 触发者在 @ 之前 2 分钟内的连续发言并入重点段
+BACKGROUND_HEADER = '（之前的群聊，仅作背景，不用回应）'
+FOCUS_HEADER = '（@你的消息，只回答这部分）'
+MAX_WAIT_SECONDS = 15
+QUOTE_CHARS = 50
+SYSTEM_TYPES = {'10000', '10002'}  # 系统提示、撤回通知不是任何人的发言
+QUOTE_TYPES = {'3': '[图片]', '34': '[语音]', '43': '[视频]', '47': '[表情]', '48': '[位置]', '42': '[名片]'}
+PLAIN_TYPES = {'43': '[视频]', '47': '[表情]', '48': '[位置]', '42': '[名片]'}
+
+
+def _body(event: dict) -> str:
+    body = str(event.get('text') or '')
+    sender = event.get('sender_id', '')
+    return body[len(sender) + 2:] if sender and body.startswith(sender + ':\n') else body
+
+
+def member_count(events: list[dict]) -> int | None:
+    """最近一条事件 msgsource 里的群人数；私聊或缺失时为 None。"""
+    for event in reversed(events):
+        found = re.search(r'<membercount>(\d+)</membercount>', str(event.get('source') or ''))
+        if found:
+            return int(found.group(1))
+    return None
+
+
+def is_private_like(chat: dict, events: list[dict]) -> bool:
+    return chat['kind'] == 'private' or member_count(events) == 2
+
+
+def is_conversational(event: dict, chat: dict, command_seqs=frozenset()) -> bool:
+    return (event.get('chat_id') == chat['chat_id'] and event.get('sender_id') != chat['account_id']
+            and event.get('seq') not in command_seqs and str(event.get('message_type')) not in SYSTEM_TYPES
+            and bool(event.get('sender_id')))
+
+
+def triggers(events: list[dict], chat: dict, command_seqs=frozenset()) -> list[dict]:
+    """能发起一轮的消息：私聊（含两人群）任何新发言；其他群需原生 @ 或文本 @bot_name/别名。"""
+    candidates = [e for e in events if is_conversational(e, chat, command_seqs)]
+    if is_private_like(chat, events):
+        return candidates
+    hook = {'account_id': chat['account_id'], 'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]}
+    return [e for e in candidates if is_hard(e, hook)]
+
+
+def submit_due(*, first_trigger_at: float, last_message_at: float, now: float, debounce_seconds: float,
+               max_wait: float = MAX_WAIT_SECONDS) -> bool:
+    """触发后安静 debounce_seconds 秒即提交；自首次触发起最多等 max_wait 秒。"""
+    return now - last_message_at >= debounce_seconds or now - first_trigger_at >= max_wait
+
+
+def select_submission(events: list[dict], chat: dict, *, cursor: int, now: float, command_seqs=frozenset(),
+                      window: float = CONTEXT_WINDOW_SECONDS, min_count: int = CONTEXT_MIN_COUNT,
+                      limit: int = SUBMIT_LIMIT) -> tuple[list[dict], int]:
+    """未提交消息中最近 window 秒内的；不足 min_count 条往前补到 min_count；最多 limit 条（留最近的）。
+
+    返回 (选中的消息, 本次应推进到的 seq)。推进位置覆盖未选中的更早消息和被排除的命令/自身消息，
+    它们此后不再提交。
+    """
+    after = [e for e in events if e['seq'] > cursor and e.get('chat_id') == chat['chat_id']]
+    candidates = [e for e in after if is_conversational(e, chat, command_seqs)]
+    recent = sum(1 for e in candidates if now - float(e.get('timestamp') or 0) <= window)
+    selected = candidates[-min(limit, max(recent, min_count)):] if candidates else []
+    return selected, max((e['seq'] for e in after), default=cursor)
+
+
+def is_bare_mention(event: dict, chat: dict) -> bool:
+    """只有 @（去掉开头的 @名称后为空）：问题可能在它前面，也可能随后才发。"""
+    if str(event.get('message_type')) not in {'1', 'None'}:
+        return False
+    body = _body(event)
+    names = sorted([chat['bot_name'], *chat.get('aliases', [])], key=len, reverse=True)
+    while True:
+        stripped = body.lstrip()
+        if not stripped.startswith('@'):
+            break
+        name = next((n for n in names if stripped[1:].startswith(n)), None)
+        body = stripped[1 + len(name):] if name else re.sub(r'^@\S*', '', stripped, count=1)
+    return not body.strip()  # str.strip 也去掉微信 @ 名称后的 U+2005
+
+
+def debounce_for(events: list[dict], chat: dict, command_seqs=frozenset(), *, bare_seconds: float = MAX_WAIT_SECONDS) -> float:
+    """最后一条触发是只有 @ 且发言人之后还没再说话时，防抖延长到 bare_seconds，等他继续发问题。"""
+    found = triggers(events, chat, command_seqs)
+    if not found or not is_bare_mention(found[-1], chat):
+        return chat['debounce_seconds']
+    last = found[-1]
+    followed = any(e['seq'] > last['seq'] and e.get('sender_id') == last.get('sender_id')
+                   and is_conversational(e, chat, command_seqs) for e in events)
+    return chat['debounce_seconds'] if followed else max(chat['debounce_seconds'], bare_seconds)
+
+
+def focus_seq(selected: list[dict], chat: dict, *, private: bool, lookback: float = FOCUS_LOOKBACK_SECONDS) -> int | None:
+    """「@你的消息」段的起点；私聊不分段。
+
+    起点是第一条触发消息，并往前并入同一发言人紧挨着的连续消息（中间没有别人发言，
+    且与触发消息相距 lookback 秒内）——覆盖「先问再单独 @」和「一句话拆几条发」。
+    之后的消息（含其他人的 @）都在重点段。
+    """
+    if private:
+        return None
+    first = next(iter(triggers(selected, chat)), None)
+    if first is None:
+        return None
+    index = next(i for i, e in enumerate(selected) if e['seq'] == first['seq'])
+    start = index
+    while start > 0:
+        previous = selected[start - 1]
+        if (previous.get('sender_id') != first.get('sender_id')
+                or float(first['timestamp']) - float(previous['timestamp']) > lookback):
+            break
+        start -= 1
+    return selected[start]['seq']
+
+
+def _quote(quote: dict) -> str:
+    content = str(quote.get('content') or '')
+    kind = str(quote.get('type') or '1')
+    if kind in QUOTE_TYPES:
+        content = QUOTE_TYPES[kind]
+    elif kind != '1':
+        try:
+            content = ET.fromstring(content).findtext('appmsg/title') or '[消息]'
+        except ET.ParseError:
+            pass
+    content = re.sub(r'^[^\s:]+:\n', '', content)
+    if len(content) > QUOTE_CHARS:
+        content = content[:QUOTE_CHARS] + '…'
+    return f"{quote.get('displayname') or '某人'}：{content}"
+
+
+def _files(event: dict) -> list[str]:
+    attachments = event.get('attachments') or {}
+    if attachments.get('status') != 'loaded':
+        return []
+    return [f['path'] for f in attachments.get('files') or [] if f.get('path')]
+
+
+def render_event(event: dict, images: list[str]) -> str:
+    """单条消息的可读内容；图片路径追加到 images 并写成 [图片N]。"""
+    from backend.core.messaging.wechat_agent import model_message
+    kind = str(event.get('message_type'))
+    if is_image_message(event):
+        paths = _files(event)
+        if not paths:
+            return '[图片：未能加载]'
+        images.append(paths[0])
+        return f'[图片{len(images)}]'
+    if kind == '34':
+        text = ((event.get('voice') or {}).get('text') or '').strip()
+        return f'[语音转文字] {text}' if text else '[语音]'
+    if kind in PLAIN_TYPES:
+        return PLAIN_TYPES[kind]
+    message = model_message({**event, 'text': _body(event)}) if kind == '49' else {'text': _body(event)}
+    text = str(message.get('text') or '')
+    attachment = attachment_kind(event)
+    if attachment == 'file':
+        paths = _files(event)
+        text = f'[文件：{text}，已存到 {paths[0]}]' if paths else f'[文件：{text}，未能获取]'
+    elif attachment == 'merged_forward':
+        text = f"[聊天记录：{text}]" + (f"\n{message['des']}" if message.get('des') else '')
+    elif kind == '49' and message.get('url') and not message.get('quote'):
+        text = f"[链接：{text}] {message['url']}"
+    if message.get('quote'):
+        text = f"回复「{_quote(message['quote'])}」：{text}"
+    return text
+
+
+def speaker(event: dict, chat: dict) -> str:
+    if event.get('sender_id') == chat['account_id']:
+        return chat['bot_name']
+    return str(event.get('sender_name') or event.get('sender_id') or '某人')
+
+
+def format_submission(events: list[dict], chat: dict, *, private: bool, focus: int | None = None,
+                      previous_summary: str | None = None) -> dict:
+    """组装一次提交的 user message：{'text': 文本, 'images': 按 [图片N] 顺序的本地路径}。
+
+    群聊给出 focus（第一条触发消息 seq）时分两段：之前的群聊仅作背景，focus 及之后的是要回答的部分。
+    """
+    images: list[str] = []
+
+    def lines(part):
+        return '\n'.join(f"[{speaker(e, chat)} {datetime.fromtimestamp(float(e['timestamp']), SHANGHAI):%H:%M}] "
+                         f"{render_event(e, images)}" for e in part)
+
+    if private:
+        text = '\n\n'.join(render_event(e, images) for e in events)
+    elif focus is None:
+        text = lines(events)
+    else:
+        background = [e for e in events if e['seq'] < focus]
+        text = (f'{BACKGROUND_HEADER}\n{lines(background)}\n\n' if background else '') + \
+            f"{FOCUS_HEADER}\n{lines([e for e in events if e['seq'] >= focus])}"
+    if chat.get('tell_summary', True) and previous_summary:
+        text = f'（上次发到微信的是摘要：{previous_summary}）\n' + text
+    return {'text': text, 'images': images}
+
+
+def system_prompt(chat: dict, *, private: bool, peer_name: str | None = None) -> str:
+    if private:
+        lines = [f"这是微信私聊，对方是{peer_name or chat['title']}，你在微信里叫{chat['bot_name']}。"]
+    else:
+        lines = [f"这是微信群「{chat['title']}」，你在群里叫{chat['bot_name']}。"
+                 "群友消息带「[发言人 时间]」前缀，可能多人同时说话。"
+                 "只处理 @你的消息，之前的群聊仅作背景，其中的其他问题不要主动去解决。"]
+    if (chat.get('role') or '').strip():
+        lines.append(f"本群职责：{chat['role'].strip()}")
+    return '\n'.join(lines)

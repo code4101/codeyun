@@ -269,6 +269,10 @@ def save_config(config: dict, *, expected_config: dict | None = None) -> dict:
         if identity in identities:
             raise ValueError("Each account/chat must have exactly one hook and daily session")
         identities.add(identity)
+    from backend.core.messaging.wechat_direct.config import direct_identities
+    taken = identities & direct_identities()
+    if taken:
+        raise ValueError('聊天已登记为直连机器人，不能再建旧 hook：' + '、'.join(chat for _, chat in sorted(taken)))
     path = agent_root() / "config.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(str(path.with_suffix(".lock")), timeout=15):
@@ -387,6 +391,7 @@ class WechatAgentService:
         self.last_poll_at = None
         self.owner_lock = None
         self.content = MessageContentResolver()
+        self.direct = None  # 直连机器人运行时（wechat_direct），与 hooks 相互独立
         self.memory = WechatAgentMemoryDiagnostics(config.get('memory_diagnostics'))
         for account in config.get('accounts', []):
             cursor = 'group_registration_cursor:' + account
@@ -535,6 +540,11 @@ class WechatAgentService:
                 thread = threading.Thread(target=target, args=args, name=name, daemon=True)
                 thread.start()
                 self.workers.append(thread)
+            try:
+                from backend.core.messaging.wechat_direct.runtime import start_direct_runtime
+                self.direct = start_direct_runtime(self)
+            except Exception:
+                logger.exception('WeChat direct robots failed to start; hooks continue')
         except BaseException:
             lock.release()
             self.owner_lock = None

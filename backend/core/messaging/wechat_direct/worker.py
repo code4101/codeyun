@@ -1,0 +1,286 @@
+"""每个直连聊天一个串行 worker：读 inbox → 触发/防抖 → 组装 → cc 续流 → 输出 → 发送状态机。
+
+不同聊天各自一个 worker，可以并行。发送、qwen、内容解析、cc 均可注入，测试中没有真实副作用。
+游标只在 cc 接收本轮输入后前移（store.accept_turn），执行期间到达的消息留给下一轮。
+"""
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+import threading
+import time
+
+from backend.core.agents import cc_relay
+from backend.core.messaging.wechat_content import ATTACHMENT_INSTRUCTIONS, attachments_loading
+from backend.core.messaging.wechat_direct import compose, output
+
+logger = logging.getLogger(__name__)
+
+PROGRESS_TEXT = '处理中…，发 /status 看进度'
+RELAY_NOTICE = 'cc 接口不稳定，自动重试中'
+HANDOFF_NOTICE = '已换新会话接着做'
+FAILURE_NOTICE = 'cc 处理失败：{error}'
+IDLE_TIMEOUT_SECONDS = cc_relay.IDLE_TIMEOUT_SECONDS  # 无整轮超时；连续无事件才判卡死并续流
+PROGRESS_CHARS = 200
+RUNTIME_PERSIST_SECONDS = 5
+ATTACHMENT_WAIT_SECONDS = 300
+FAILURE_BACKOFF_SECONDS = 60
+
+
+def default_save_session(key: str, old: str, new: str) -> None:
+    """接替后把 direct.json 中该聊天的 session_id 改成新 id（乐观锁）。"""
+    from backend.core.messaging.wechat_direct import config as direct_config
+    for _ in range(3):
+        current = direct_config.load_config()
+        chats = [{**c, 'session_id': new} if c['key'] == key and c['session_id'] == old else c
+                 for c in current['chats']]
+        try:
+            direct_config.save_config({**current, 'chats': chats}, expected_config=current)
+            return
+        except RuntimeError:
+            continue
+    raise RuntimeError('direct.json 并发更新，session_id 未能写回')
+
+
+def default_tools(writer: bool) -> list[str]:
+    if writer:
+        from backend.core.agents.cli import DEFAULT_TASK_TOOLS
+        return list(DEFAULT_TASK_TOOLS)
+    return list(cc_relay.READ_ONLY_TOOLS)
+
+
+class DirectWorker:
+    def __init__(self, key: str, *, load_chat, store, read_events, latest_seq, relay, sender, prompt_dir: Path,
+                 summarize=output.qwen_summarize, enrich=None, save_session=default_save_session,
+                 tools=default_tools, stop_event: threading.Event | None = None, clock=time.time,
+                 monotonic=time.monotonic, progress_after: float = 60, attachment_wait: float = ATTACHMENT_WAIT_SECONDS,
+                 idle_timeout: float = IDLE_TIMEOUT_SECONDS, poll_seconds: float = 1):
+        self.key = key
+        self.load_chat, self.store, self.read_events, self.latest_seq = load_chat, store, read_events, latest_seq
+        self.relay, self.sender, self.summarize, self.enrich = relay, sender, summarize, enrich
+        self.save_session, self.tools = save_session, tools
+        self.prompt_dir = Path(prompt_dir)
+        self.stop_event = stop_event or threading.Event()
+        self.clock, self.monotonic = clock, monotonic
+        self.progress_after, self.attachment_wait = progress_after, attachment_wait
+        self.idle_timeout, self.poll_seconds = idle_timeout, poll_seconds
+        self.runtime: dict | None = None  # 正在执行的一轮，供 /status 读取（runtime_status）
+        self.turn_stop: threading.Event | None = None  # /new、/bot off 只停本轮，不停 worker
+        self.first_trigger_at = self.last_change_at = None
+        self.last_seen_seq = 0
+        self.retry_after = 0.0
+        self.unaccepted_notified = False  # 未接收的失败只告知一次，避免每次重试刷屏
+        self.cursor_ready = False
+        self.busy = False
+
+    # ---- 循环 ----
+    def run(self):
+        self.store.recover()
+        while not self.stop_event.is_set():
+            try:
+                self.step()
+            except Exception:
+                logger.exception('wechat direct worker %s step failed', self.key)
+                self.stop_event.wait(FAILURE_BACKOFF_SECONDS)
+            self.stop_event.wait(self.poll_seconds)
+
+    def step(self) -> str:
+        chat = self.load_chat(self.key)
+        if not chat or not chat.get('enabled', True):
+            self._reset()
+            return 'disabled'
+        now = self.monotonic()
+        if now < self.retry_after:
+            return 'backoff'
+        if not self.cursor_ready:  # 首次登记时游标放在最新 seq，历史消息不补交
+            self.store.ensure_chat(self.key, self.latest_seq(chat['account_id'], chat['chat_id']))
+            self.cursor_ready = True
+        cursor = self.store.cursor(self.key)
+        events, commands = self.read_events(chat['account_id'], chat['chat_id'], cursor)
+        if not compose.triggers(events, chat, commands):
+            self._reset()
+            return 'idle'
+        newest = max(e['seq'] for e in events)
+        if self.first_trigger_at is None:
+            self.first_trigger_at = self.last_change_at = now
+        elif newest > self.last_seen_seq:
+            self.last_change_at = now
+        self.last_seen_seq = max(self.last_seen_seq, newest)
+        if not compose.submit_due(first_trigger_at=self.first_trigger_at, last_message_at=self.last_change_at,
+                                  now=now, debounce_seconds=compose.debounce_for(events, chat, commands)):
+            return 'debouncing'
+        private = compose.is_private_like(chat, events)
+        selected, through = compose.select_submission(events, chat, cursor=cursor, now=self.clock(),
+                                                      command_seqs=commands)
+        if self.enrich:
+            selected = self.enrich(selected, chat['account_id'], chat['chat_id'], private=private)
+        if attachments_loading(selected):
+            if now - self.first_trigger_at < self.attachment_wait:
+                return 'loading'
+            selected = [_give_up_loading(m) for m in selected]
+        return self._run_turn(chat, selected, through, private)
+
+    def _reset(self):
+        self.first_trigger_at = self.last_change_at = None
+
+    # ---- 一轮 ----
+    def _run_turn(self, chat: dict, selected: list[dict], through: int, private: bool) -> str:
+        self._reset()
+        focus = compose.focus_seq(selected, chat, private=private)
+        asked = [m for m in compose.triggers(selected, chat) if focus is None or m['seq'] >= focus]
+        writer = bool(asked) and all(m.get('sender_id') in chat['writers'] for m in asked)
+        payload = compose.format_submission(selected, chat, private=private, focus=focus,
+                                            previous_summary=_summary_body(self.store.previous_summary(self.key)))
+        prompt_file = self.prompt_dir / f'{self.key}.md'
+        prompt_file.parent.mkdir(parents=True, exist_ok=True)
+        prompt_file.write_text(compose.system_prompt(chat, private=private), encoding='utf-8')
+        session = chat['session_id']
+        resume = cc_relay.transcript_path(chat['cwd'], session).exists()
+        turn = self.store.begin_turn(self.key, session_id=session, seqs=[m['seq'] for m in selected],
+                                     through_seq=through, prompt=payload['text'])
+        started = self.clock()
+        runtime = {'turn_id': turn, 'started': started, 'last_event_at': started, 'relays': 0, 'generation': 0,
+                   'session_id': session, 'latest': '', 'persisted_at': started}
+        done = threading.Event()
+        notified = {'relay': False, 'progress': False}
+        lock = threading.Lock()  # 进度提示与正式回复不交错
+
+        def progress():
+            if not done.wait(self.progress_after) and not self.stop_event.is_set():
+                with lock:
+                    if not done.is_set():
+                        notified['progress'] = True
+                        self._send(chat, PROGRESS_TEXT, kind='progress', turn=turn)
+
+        def on_event(event):
+            runtime['last_event_at'] = self.clock()
+            latest = progress_text(event)
+            if latest:
+                runtime['latest'] = latest
+            # 落盘节流：进展变化或距上次写入超过 RUNTIME_PERSIST_SECONDS
+            if latest or runtime['last_event_at'] - runtime['persisted_at'] >= RUNTIME_PERSIST_SECONDS:
+                runtime['persisted_at'] = runtime['last_event_at']
+                self.store.update_runtime(turn, last_event_at=runtime['last_event_at'], latest=runtime['latest'])
+
+        def on_relay(relays, generation, error):
+            runtime.update(relays=relays, generation=generation)
+            self.store.record_relay(turn, relays=relays, generation=generation)
+            if not notified['relay']:
+                notified['relay'] = True
+                self._send(chat, RELAY_NOTICE, kind='notice', turn=turn)
+
+        def on_handoff(old, new, path, generation):
+            runtime.update(relays=0, generation=generation, session_id=new)
+            self.save_session(self.key, old, new)
+            self.store.record_relay(turn, relays=0, generation=generation, session_id=new)
+            self._send(chat, HANDOFF_NOTICE, kind='notice', turn=turn)
+
+        turn_stop = self.turn_stop = threading.Event()
+
+        def watch_service_stop():
+            while not done.wait(0.5):
+                if self.stop_event.is_set():
+                    turn_stop.set()
+                    return
+
+        threading.Thread(target=progress, name=f'wechat-direct-progress-{self.key}', daemon=True).start()
+        threading.Thread(target=watch_service_stop, name=f'wechat-direct-stop-{self.key}', daemon=True).start()
+        self.busy = True
+        self.runtime = runtime
+        try:
+            result = self.relay.run(cwd=chat['cwd'], session_id=session, text=payload['text'],
+                                    images=payload['images'], resume=resume, stop_event=turn_stop,
+                                    on_relay=on_relay, on_handoff=on_handoff,
+                                    on_accepted=lambda: self.store.accept_turn(turn), on_event=on_event,
+                                    allowed_tools=self.tools(writer), idle_timeout=self.idle_timeout,
+                                    system_prompt_file=str(prompt_file), model=chat.get('model'))
+        finally:
+            with lock:
+                done.set()
+            self.busy = False
+            self.runtime = self.turn_stop = None
+        if result.ok:
+            self.unaccepted_notified = False
+            rendered = output.render_reply(result.text, limit=chat['summary_limit'], question=payload['text'],
+                                           summarize=self.summarize)
+            sent = all(self._send(chat, part, kind='reply', turn=turn)
+                       for part in output.split_wechat_text(rendered['text'], output.FULL_PART_CHARS))
+            self.store.finish_turn(turn, status='replied' if sent else 'failed', raw_text=result.text,
+                                   sent_text=rendered['text'], summarized=rendered['mode'] == 'summary',
+                                   error=None if sent else '发送结果不确定，未自动重发')
+            return 'replied' if sent else 'uncertain'
+        if result.status == 'stopped':
+            self.store.finish_turn(turn, status='interrupted', error='stopped')
+            return 'stopped'
+        notice = FAILURE_NOTICE.format(error=result.error[:120])
+        if result.accepted or not self.unaccepted_notified:
+            self._send(chat, notice, kind='notice', turn=turn)
+        self.store.finish_turn(turn, status='failed', raw_text=result.text or None, error=result.error[:2000])
+        if not result.accepted:
+            self.unaccepted_notified = True
+            self.retry_after = self.monotonic() + FAILURE_BACKOFF_SECONDS  # 未接收的消息下次重带，避免空转
+        return 'failed'
+
+    def cancel(self) -> bool:
+        """停止正在执行的一轮（/new、/bot off）；空闲时无操作。"""
+        stop = self.turn_stop
+        if stop is None:
+            return False
+        stop.set()
+        return True
+
+    def runtime_status(self) -> dict | None:
+        """/status 用：本轮已跑秒数、距最后事件秒数、续流 n/3、第几代、最新进展；空闲时为 None。"""
+        runtime = self.runtime
+        if runtime is None:
+            return None
+        now = self.clock()
+        return {'turn_id': runtime['turn_id'], 'session_id': runtime['session_id'],
+                'elapsed_seconds': now - runtime['started'], 'idle_seconds': now - runtime['last_event_at'],
+                'relays': runtime['relays'], 'max_relays': getattr(self.relay, 'max_relays', 3),
+                'generation': runtime['generation'], 'latest': runtime['latest']}
+
+    def _send(self, chat: dict, text: str, *, kind: str, turn: int | None) -> bool:
+        """sending → sent | uncertain；uncertain 不自动重发。"""
+        try:
+            send_id = self.store.begin_send(self.key, text, kind=kind, turn_id=turn)
+        except RuntimeError:
+            return False  # 例如本轮已发过处理中提示
+        try:
+            result = self.sender(chat['account_id'], chat['chat_id'], text)
+        except Exception as exc:
+            self.store.finish_send(send_id, 'uncertain', {'error': f'{type(exc).__name__}: {exc}'[:500]})
+            return False
+        ok = not (isinstance(result, dict) and result.get('ok') is False)
+        self.store.finish_send(send_id, 'sent' if ok else 'uncertain', result)
+        return ok
+
+
+def _summary_body(sent: str | None) -> str | None:
+    """「上次发到微信的是摘要」只引摘要正文，不带「（摘要，发 /full 看全文）」尾注。"""
+    return sent.removesuffix(output.SUMMARY_SUFFIX) if sent else sent
+
+
+def progress_text(event: dict) -> str:
+    """最近进展：assistant 文字，或最近一次工具调用的名称加参数摘要；截断到 200 字。"""
+    if event.get('type') != 'assistant':
+        return ''
+    latest = ''
+    for block in (event.get('message') or {}).get('content') or []:
+        if not isinstance(block, dict):
+            continue
+        if block.get('type') == 'text' and block.get('text', '').strip():
+            latest = block['text'].strip()
+        elif block.get('type') == 'tool_use':
+            arguments = json.dumps(block.get('input') or {}, ensure_ascii=False)
+            latest = f"{block.get('name', '工具')} {arguments}"
+    return latest[:PROGRESS_CHARS]
+
+
+def _give_up_loading(message: dict) -> dict:
+    attachments = message.get('attachments') or {}
+    if attachments.get('status') != 'loading':
+        return message
+    return {**message, 'attachments': {**attachments, 'status': 'failed', 'error': f'等待超过 {ATTACHMENT_WAIT_SECONDS} 秒',
+                                       'instruction': ATTACHMENT_INSTRUCTIONS['failed']}}

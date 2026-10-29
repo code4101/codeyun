@@ -1,0 +1,204 @@
+"""direct.sqlite：直连聊天的提交游标、轮次和发送记录；events.sqlite 只读。
+
+发送状态 sending -> sent | uncertain；uncertain 不自动重发，与旧 outbox 规则一致。
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import sqlite3
+import time
+
+TURN_STATUSES = {'running', 'replied', 'failed', 'interrupted'}
+SEND_KINDS = {'reply', 'progress', 'notice', 'full', 'btw'}  # 仅 reply 属于对话流
+SEND_STATUSES = {'sending', 'sent', 'uncertain'}
+
+
+def read_inbox(events_path: Path, account_id: str, chat_id: str, after: int, *,
+               limit: int = 1000) -> tuple[list[dict], set[int]]:
+    """只读 inbox：返回 seq>after 的事件（含 seq）和其中属于工程命令的 seq。"""
+    conn = sqlite3.connect(f'{Path(events_path).resolve().as_uri()}?mode=ro', uri=True, timeout=15)
+    try:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute('SELECT i.seq,i.data,EXISTS(SELECT 1 FROM command_inbox c WHERE c.seq=i.seq) AS command '
+                            'FROM inbox i WHERE i.account_id=? AND i.chat_id=? AND i.seq>? ORDER BY i.seq LIMIT ?',
+                            (account_id, chat_id, after, limit)).fetchall()
+    finally:
+        conn.close()
+    return [{**json.loads(r['data']), 'seq': r['seq']} for r in rows], {r['seq'] for r in rows if r['command']}
+
+
+class DirectStore:
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        # executescript 自带提交，建表不放进显式事务。
+        conn = sqlite3.connect(self.path, timeout=15)
+        try:
+            conn.execute('PRAGMA journal_mode=WAL')
+            conn.executescript("""
+                CREATE TABLE IF NOT EXISTS chats(
+                    key TEXT PRIMARY KEY, cursor_seq INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS turns(
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, chat_key TEXT NOT NULL, session_id TEXT NOT NULL,
+                    seqs TEXT NOT NULL, through_seq INTEGER NOT NULL, prompt TEXT NOT NULL,
+                    raw_text TEXT, sent_text TEXT, summarized INTEGER NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL, error TEXT, started REAL NOT NULL, finished REAL,
+                    accepted REAL, relays INTEGER NOT NULL DEFAULT 0, generation INTEGER NOT NULL DEFAULT 0,
+                    last_event_at REAL, latest TEXT NOT NULL DEFAULT '');
+                CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat_key,id);
+                CREATE TABLE IF NOT EXISTS sends(
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, chat_key TEXT NOT NULL, turn_id INTEGER,
+                    kind TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, result TEXT,
+                    created REAL NOT NULL, updated REAL NOT NULL);
+                CREATE INDEX IF NOT EXISTS sends_turn ON sends(turn_id,kind);
+                CREATE TABLE IF NOT EXISTS btw(
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, chat_key TEXT NOT NULL, seq INTEGER NOT NULL,
+                    question TEXT NOT NULL, raw_text TEXT, sent_text TEXT, status TEXT NOT NULL,
+                    created REAL NOT NULL);
+            """)
+        finally:
+            conn.close()
+
+    @contextmanager
+    def transaction(self, *, write: bool = True):
+        conn = sqlite3.connect(self.path, timeout=15, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
+            yield conn
+            conn.execute('COMMIT')
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute('ROLLBACK')
+            raise
+        finally:
+            conn.close()
+
+    # ---- 提交游标 ----
+    def ensure_chat(self, key: str, cursor_seq: int) -> int:
+        """首次登记时把游标放到登记时刻的最新 seq，历史消息不补交；已登记的保持原游标。"""
+        with self.transaction() as conn:
+            conn.execute('INSERT OR IGNORE INTO chats VALUES(?,?,?)', (key, cursor_seq, time.time()))
+            return conn.execute('SELECT cursor_seq FROM chats WHERE key=?', (key,)).fetchone()[0]
+
+    def cursor(self, key: str) -> int:
+        with self.transaction(write=False) as conn:
+            row = conn.execute('SELECT cursor_seq FROM chats WHERE key=?', (key,)).fetchone()
+            return row[0] if row else 0
+
+    # ---- 轮次 ----
+    def begin_turn(self, key: str, *, session_id: str, seqs: list[int], through_seq: int, prompt: str) -> int:
+        """登记一轮（不推进游标）；同一聊天同时只允许一轮 running。游标在 accept_turn 时才前移。"""
+        with self.transaction() as conn:
+            if conn.execute("SELECT 1 FROM turns WHERE chat_key=? AND status='running'", (key,)).fetchone():
+                raise RuntimeError('该聊天已有正在执行的轮次')
+            row = conn.execute('SELECT cursor_seq FROM chats WHERE key=?', (key,)).fetchone()
+            if row is None or through_seq <= row[0]:
+                raise RuntimeError('提交游标已变化，请重新选取消息')
+            now = time.time()
+            turn = conn.execute('INSERT INTO turns(chat_key,session_id,seqs,through_seq,prompt,status,started) '
+                                "VALUES(?,?,?,?,?,'running',?)",
+                                (key, session_id, json.dumps(seqs), through_seq, prompt, now)).lastrowid
+            return turn
+
+    def accept_turn(self, turn_id: int) -> bool:
+        """cc 已接收本轮输入：游标前移到本轮 through_seq，这些消息永不再提交。幂等。"""
+        with self.transaction() as conn:
+            row = conn.execute('SELECT chat_key,through_seq,accepted FROM turns WHERE id=?', (turn_id,)).fetchone()
+            if row is None or row['accepted'] is not None:
+                return False
+            now = time.time()
+            conn.execute('UPDATE turns SET accepted=? WHERE id=?', (now, turn_id))
+            conn.execute('UPDATE chats SET cursor_seq=MAX(cursor_seq,?),updated=? WHERE key=?',
+                         (row['through_seq'], now, row['chat_key']))
+            return True
+
+    def record_relay(self, turn_id: int, *, relays: int, generation: int, session_id: str | None = None):
+        with self.transaction() as conn:
+            conn.execute('UPDATE turns SET relays=?,generation=?,session_id=COALESCE(?,session_id) WHERE id=?',
+                         (relays, generation, session_id, turn_id))
+
+    def record_btw(self, key: str, *, seq: int, question: str, raw_text: str | None, sent_text: str, status: str):
+        """插话单独记录；/full 只读主线 turns，主线提交也读不到（命令消息在 command_inbox）。"""
+        with self.transaction() as conn:
+            conn.execute('INSERT INTO btw(chat_key,seq,question,raw_text,sent_text,status,created) VALUES(?,?,?,?,?,?,?)',
+                         (key, seq, question, raw_text, sent_text, status, time.time()))
+
+    def btw_records(self, key: str) -> list[dict]:
+        with self.transaction(write=False) as conn:
+            return [dict(r) for r in conn.execute('SELECT * FROM btw WHERE chat_key=? ORDER BY id', (key,))]
+
+    def update_runtime(self, turn_id: int, *, last_event_at: float, latest: str):
+        """执行中进度落盘，服务重启后 /status 仍能看到最后一次状态。"""
+        with self.transaction() as conn:
+            conn.execute('UPDATE turns SET last_event_at=?,latest=? WHERE id=?', (last_event_at, latest, turn_id))
+
+    def recover(self) -> dict:
+        """进程重启：遗留 running 轮次记为 interrupted，遗留 sending 记为 uncertain（不自动重发）。"""
+        with self.transaction() as conn:
+            now = time.time()
+            turns = conn.execute("UPDATE turns SET status='interrupted',finished=? WHERE status='running'",
+                                 (now,)).rowcount
+            sends = conn.execute("UPDATE sends SET status='uncertain',updated=? WHERE status='sending'",
+                                 (now,)).rowcount
+            return {'turns': turns, 'sends': sends}
+
+    def finish_turn(self, turn_id: int, *, status: str, raw_text: str | None = None, sent_text: str | None = None,
+                    summarized: bool = False, error: str | None = None):
+        if status not in TURN_STATUSES - {'running'}:
+            raise ValueError('Invalid turn status')
+        with self.transaction() as conn:
+            if not conn.execute('UPDATE turns SET status=?,raw_text=?,sent_text=?,summarized=?,error=?,finished=? '
+                                "WHERE id=? AND status='running'",
+                                (status, raw_text, sent_text, int(summarized), error, time.time(), turn_id)).rowcount:
+                raise RuntimeError('轮次不在执行中')
+
+    def _one_turn(self, sql: str, args: tuple) -> dict | None:
+        with self.transaction(write=False) as conn:
+            row = conn.execute(sql, args).fetchone()
+            return {**dict(row), 'seqs': json.loads(row['seqs']), 'summarized': bool(row['summarized'])} if row else None
+
+    def turn(self, turn_id: int) -> dict | None:
+        return self._one_turn('SELECT * FROM turns WHERE id=?', (turn_id,))
+
+    def latest_turn(self, key: str) -> dict | None:
+        return self._one_turn('SELECT * FROM turns WHERE chat_key=? ORDER BY id DESC LIMIT 1', (key,))
+
+    def running_turn(self, key: str) -> dict | None:
+        return self._one_turn("SELECT * FROM turns WHERE chat_key=? AND status='running'", (key,))
+
+    def last_replied_turn(self, key: str) -> dict | None:
+        return self._one_turn("SELECT * FROM turns WHERE chat_key=? AND status='replied' ORDER BY id DESC LIMIT 1",
+                              (key,))
+
+    def previous_summary(self, key: str) -> str | None:
+        """上一轮已发出的回复若是转述版，返回实际发出的摘要文本。"""
+        turn = self.last_replied_turn(key)
+        return turn['sent_text'] if turn and turn['summarized'] else None
+
+    # ---- 发送记录 ----
+    def begin_send(self, key: str, text: str, *, kind: str, turn_id: int | None = None) -> int:
+        if kind not in SEND_KINDS:
+            raise ValueError('Invalid send kind')
+        with self.transaction() as conn:
+            if kind == 'progress' and conn.execute("SELECT 1 FROM sends WHERE turn_id=? AND kind='progress'",
+                                                   (turn_id,)).fetchone():
+                raise RuntimeError('本轮已发过处理中提示')
+            now = time.time()
+            return conn.execute("INSERT INTO sends(chat_key,turn_id,kind,text,status,created,updated) "
+                                "VALUES(?,?,?,?,'sending',?,?)", (key, turn_id, kind, text, now, now)).lastrowid
+
+    def finish_send(self, send_id: int, status: str, result=None):
+        if status not in SEND_STATUSES - {'sending'}:
+            raise ValueError('Invalid send status')
+        with self.transaction() as conn:
+            if not conn.execute("UPDATE sends SET status=?,result=?,updated=? WHERE id=? AND status='sending'",
+                                (status, json.dumps(result, ensure_ascii=False, default=str), time.time(),
+                                 send_id)).rowcount:
+                raise RuntimeError('发送记录不在 sending 状态')
+
+    def sends(self, turn_id: int) -> list[dict]:
+        with self.transaction(write=False) as conn:
+            return [dict(r) for r in conn.execute('SELECT * FROM sends WHERE turn_id=? ORDER BY id', (turn_id,))]

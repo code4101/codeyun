@@ -1,0 +1,243 @@
+import threading
+import time
+import uuid
+
+from backend.core.agents.cc_relay import RelayResult
+from backend.core.messaging.wechat_direct import worker as direct_worker
+from backend.core.messaging.wechat_direct.store import DirectStore
+
+BOT = 'wxid_gxgjjgft1oj722'
+OWNER = 'wxid_m1cd4f5aahut22'
+MEMBER = 'wxid_p8itfr16szz321'
+GROUP = '44812733824@chatroom'
+
+
+def make_chat(tmp_path, **values):
+    return {'key': 'direct-44812733824', 'account_id': BOT, 'chat_id': GROUP, 'kind': 'group', 'title': '未来社区',
+            'bot_name': '管家', 'role': '', 'aliases': [], 'cwd': str(tmp_path), 'session_id': str(uuid.uuid4()),
+            'writers': [OWNER], 'summary_limit': 300, 'tell_summary': True, 'debounce_seconds': 4,
+            'enabled': True, **values}
+
+
+class Inbox:
+    def __init__(self):
+        self.events, self.commands = [], set()
+
+    def add(self, text, *, sender=MEMBER, name='影蕴', mention=False, command=False):
+        seq = len(self.events) + 1
+        self.events.append({'seq': seq, 'message_id': f'{GROUP}:{seq}', 'chat_id': GROUP, 'local_id': seq,
+                            'sender_id': sender, 'sender_name': name, 'timestamp': time.time(),
+                            'text': f'{sender}:\n{text}', 'source': '<msgsource><membercount>8</membercount></msgsource>',
+                            'mentions': [BOT] if mention else [], 'message_type': 1})
+        if command:
+            self.commands.add(seq)
+        return seq
+
+    def read(self, account, chat, after):
+        return [e for e in self.events if e['seq'] > after], set(self.commands)
+
+    def latest(self, account, chat):
+        return 0
+
+
+class FakeRelay:
+    def __init__(self, *results, during=None, accept=True, hooks=None, delay=0):
+        self.results, self.calls = list(results), []
+        self.during, self.accept, self.hooks, self.delay = during, accept, hooks, delay
+
+    def run(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.accept:
+            kwargs['on_accepted']()
+        if self.hooks:
+            self.hooks(kwargs)
+        if self.during:
+            self.during()
+        if self.delay:
+            time.sleep(self.delay)
+        result = self.results.pop(0)
+        return RelayResult(**{'accepted': self.accept, **result})
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def build(tmp_path, relay, *, chat=None, sender=None, summarize=None, **options):
+    inbox, clock, sent, sessions = Inbox(), Clock(), [], []
+    chat = chat or make_chat(tmp_path)
+    store = DirectStore(tmp_path / 'direct.sqlite')
+
+    def default_sender(account, chat_id, text):
+        sent.append(text)
+        return {'ok': True}
+    worker = direct_worker.DirectWorker(
+        chat['key'], load_chat=lambda key: chat, store=store, read_events=inbox.read, latest_seq=inbox.latest,
+        relay=relay, sender=sender or default_sender, prompt_dir=tmp_path / 'prompts',
+        summarize=summarize or (lambda *a, **k: '摘要'), save_session=lambda *a: sessions.append(a),
+        tools=lambda writer: ['WRITE'] if writer else ['READ'], monotonic=clock, **options)
+    return worker, inbox, clock, store, sent, sessions, chat
+
+
+def test_group_turn_debounces_splits_focus_and_moves_cursor_on_accept(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '查好了'})
+    worker, inbox, clock, store, sent, _, chat = build(tmp_path, relay)
+    assert worker.step() == 'idle'
+    inbox.add('今天谁值班', name='甲', sender='wxid_jia0001')
+    assert worker.step() == 'idle'  # 没有 @ 不触发
+    inbox.add('@管家 查考勤', mention=True, name='乙')
+    inbox.add('/status', sender=OWNER, command=True)
+    assert worker.step() == 'debouncing'
+    clock.now += 4
+    assert worker.step() == 'replied'
+    call = relay.calls[0]
+    assert call['text'] == ('（之前的群聊，仅作背景，不用回应）\n' + call['text'].split('\n')[1] + '\n\n'
+                            '（@你的消息，只回答这部分）\n' + call['text'].split('\n')[4])
+    assert '/status' not in call['text'] and call['allowed_tools'] == ['READ'] and call['resume'] is False
+    assert call['session_id'] == chat['session_id'] and 'timeout' not in call and call['idle_timeout'] == 900
+    assert '只处理 @你的消息' in (tmp_path / 'prompts' / f"{chat['key']}.md").read_text(encoding='utf-8')
+    assert sent == ['查好了'] and store.cursor(chat['key']) == 3
+    turn = store.latest_turn(chat['key'])
+    assert turn['status'] == 'replied' and turn['seqs'] == [1, 2] and turn['raw_text'] == '查好了'
+    assert worker.step() == 'idle'  # 已提交的永不再提交
+
+
+def test_messages_arriving_during_execution_are_submitted_once_next_turn(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '一'}, {'status': 'ok', 'text': '二'})
+    worker, inbox, clock, store, sent, _, chat = build(tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
+    inbox.add('@管家 第一个', mention=True)
+    relay.during = lambda: inbox.add('@管家 第二个', mention=True)
+    assert worker.step() == 'replied'
+    relay.during = None
+    assert worker.step() == 'replied'
+    assert '第一个' not in relay.calls[1]['text'] and '第二个' in relay.calls[1]['text']
+    assert store.latest_turn(chat['key'])['seqs'] == [2] and worker.step() == 'idle' and sent == ['一', '二']
+
+
+def test_unaccepted_failure_keeps_cursor_and_notifies_once(tmp_path):
+    relay = FakeRelay({'status': 'fatal', 'error': 'spawn failed'}, {'status': 'fatal', 'error': 'spawn failed'},
+                      accept=False)
+    worker, inbox, clock, store, sent, _, chat = build(tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
+    inbox.add('@管家 在吗', mention=True)
+    assert worker.step() == 'failed' and store.cursor(chat['key']) == 0
+    assert worker.step() == 'backoff'
+    clock.now += 61
+    assert worker.step() == 'failed'
+    assert relay.calls[0]['text'] == relay.calls[1]['text']  # 未接收的消息重新带上
+    assert sent == ['cc 处理失败：spawn failed']
+
+
+def test_runtime_status_tracks_progress_for_status_command(tmp_path):
+    seen = {}
+
+    def hooks(kwargs):
+        worker.clock = lambda: 2000.0
+        kwargs['on_event']({'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': '先看日志'}]}})
+        kwargs['on_event']({'type': 'assistant', 'message': {'content': [
+            {'type': 'tool_use', 'name': 'Bash', 'input': {'command': 'ls ' + 'x' * 300}}]}})
+        kwargs['on_relay'](1, 0, 'stalled')
+        worker.clock = lambda: 2000.0 + 600
+        seen.update(worker.runtime_status())
+    relay = FakeRelay({'status': 'ok', 'text': '好了'}, hooks=hooks)
+    worker, inbox, clock, store, sent, _, chat = build(tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
+    worker.clock = lambda: 1000.0
+    assert worker.runtime_status() is None
+    inbox.add('@管家 跑个大任务', mention=True)
+    assert worker.step() == 'replied'
+    assert seen['elapsed_seconds'] == 1600 and seen['idle_seconds'] == 600
+    assert seen['relays'] == 1 and seen['max_relays'] == 3 and seen['generation'] == 0
+    assert seen['latest'].startswith('Bash {"command": "ls xxx') and len(seen['latest']) == 200
+    assert worker.runtime_status() is None
+    persisted = store.latest_turn(chat['key'])  # 落盘：服务重启后 /status 仍可读
+    assert persisted['latest'] == seen['latest'] and persisted['last_event_at'] == 2000.0
+
+
+def test_bare_mention_extends_debounce_to_fifteen_seconds(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '好'})
+    worker, inbox, clock, store, sent, _, chat = build(tmp_path, relay)
+    inbox.add('@管家\u2005', mention=True, name='甲')
+    assert worker.step() == 'debouncing'
+    clock.now += 5
+    assert worker.step() == 'debouncing'  # 只有 @：等这个人继续发问题
+    inbox.add('iTerm2是做什么用的', name='甲')
+    clock.now += 4.5
+    assert worker.step() == 'debouncing'
+    clock.now += 4.5
+    assert worker.step() == 'replied'
+    assert relay.calls[0]['text'].count('（@你的消息') == 1 and 'iTerm2' in relay.calls[0]['text'].split('只回答这部分')[1]
+
+
+def test_relay_and_handoff_notices_and_session_update(tmp_path):
+    def hooks(kwargs):
+        kwargs['on_relay'](1, 0, '502')
+        kwargs['on_relay'](2, 0, '502')
+        kwargs['on_handoff'](kwargs['session_id'], 'new-session', tmp_path / 'h.md', 1)
+    relay = FakeRelay({'status': 'ok', 'text': '接着做完了'}, hooks=hooks)
+    worker, inbox, clock, store, sent, sessions, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
+    inbox.add('@管家 做事', mention=True, sender=OWNER)
+    assert worker.step() == 'replied'
+    assert sent == [direct_worker.RELAY_NOTICE, direct_worker.HANDOFF_NOTICE, '接着做完了']
+    assert sessions == [(chat['key'], chat['session_id'], 'new-session')]
+    turn = store.latest_turn(chat['key'])
+    assert turn['generation'] == 1 and turn['session_id'] == 'new-session'
+    assert relay.calls[0]['allowed_tools'] == ['WRITE']  # 触发者全是 writers
+    assert [s['kind'] for s in store.sends(turn['id'])] == ['notice', 'notice', 'reply']
+
+
+def test_progress_notice_once_and_summary_reply(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '长' * 400}, delay=0.3)
+    worker, inbox, clock, store, sent, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), progress_after=0.05,
+        summarize=lambda *a, **k: '都做完了')
+    inbox.add('@管家 做事', mention=True)
+    assert worker.step() == 'replied'
+    assert sent == ['处理中…，发 /status 看进度', '都做完了（摘要，发 /full 看全文）']
+    turn = store.latest_turn(chat['key'])
+    assert turn['summarized'] and store.previous_summary(chat['key']) == '都做完了（摘要，发 /full 看全文）'
+
+
+def test_send_exception_is_uncertain_and_not_retried(tmp_path):
+    attempts = []
+
+    def broken(account, chat_id, text):
+        attempts.append(text)
+        raise OSError('gui lost')
+    relay = FakeRelay({'status': 'ok', 'text': '好'})
+    worker, inbox, clock, store, sent, _, chat = build(tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0),
+                                                       sender=broken)
+    inbox.add('@管家 在吗', mention=True)
+    assert worker.step() == 'uncertain'
+    turn = store.latest_turn(chat['key'])
+    assert turn['status'] == 'failed' and store.sends(turn['id'])[0]['status'] == 'uncertain'
+    assert worker.step() == 'idle' and attempts == ['好']
+
+
+def test_disabled_chat_and_recover(tmp_path):
+    relay = FakeRelay()
+    worker, inbox, clock, store, sent, _, chat = build(tmp_path, relay, chat=make_chat(tmp_path, enabled=False))
+    inbox.add('@管家 在吗', mention=True)
+    assert worker.step() == 'disabled' and relay.calls == []
+    store.ensure_chat(chat['key'], 0)
+    turn = store.begin_turn(chat['key'], session_id='s', seqs=[1], through_seq=1, prompt='p')
+    store.begin_send(chat['key'], 'x', kind='reply', turn_id=turn)
+    assert store.recover() == {'turns': 1, 'sends': 1}
+    stop = threading.Event()
+    stop.set()
+    worker.stop_event = stop
+    worker.run()  # 已停止时立即返回
+
+
+def test_tell_summary_prefix_quotes_summary_without_suffix(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '长' * 400}, {'status': 'ok', 'text': '好'})
+    worker, inbox, clock, store, sent, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), summarize=lambda *a, **k: '都做完了')
+    inbox.add('@管家 做事', mention=True)
+    assert worker.step() == 'replied'
+    inbox.add('@管家 继续', mention=True)
+    assert worker.step() == 'replied'
+    assert relay.calls[1]['text'].startswith('（上次发到微信的是摘要：都做完了）\n')

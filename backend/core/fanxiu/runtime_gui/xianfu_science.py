@@ -1,9 +1,6 @@
 """玄机阁 GUI 适配：配置顺序、当前 OCR、详情身份三者互证后加点。"""
 from __future__ import annotations
 
-import time
-
-from ..instrumentation.runtime_memory import FanxiuRuntimeMemoryError
 from ..instrumentation.xianfu_science import read_xianfu_science
 from ..instrumentation.item_resources import read_item_available_counts
 from .skill_tree import fill_available_tree, fill_tree_node, locate_first_tree_node, tree_progress_labels, tree_spatial_progress_candidates
@@ -39,18 +36,10 @@ def enter_first_xianfu_science_node(context, *, target_id=None):
         raise RuntimeError('玄机阁目标图标不在可点击窗口')
     context.click_frame_point(768, x, y)
     yield from context.wait_scene([769], wait=10)
-    deadline = time.monotonic()+15
-    while True:
-        try:
-            detail = read_xianfu_science(detail=True)
-        except FanxiuRuntimeMemoryError:
-            if time.monotonic() >= deadline:
-                raise
-            yield from context.wait_action_settle(0.3)
-            continue
-        if detail['id'] != found['node']['id']:
-            raise RuntimeError('玄机阁详情身份不符，禁止升级')
-        return detail
+    detail = read_xianfu_science(detail=True)
+    if detail['id'] != found['node']['id']:
+        raise RuntimeError('玄机阁详情身份不符，禁止升级')
+    return detail
 
 
 def fill_current_xianfu_science_node(context):
@@ -72,16 +61,6 @@ def fill_current_xianfu_science_node(context):
 def fill_xianfu_science_tree(context):
     """Upgrade every currently affordable node, prioritizing row/column order."""
     yield from context.wait_scene([768], wait=10)
-    deadline = time.monotonic()+15
-    while True:
-        try:
-            read_xianfu_science()
-            break
-        except FanxiuRuntimeMemoryError as exc:
-            if getattr(exc, 'code', None) != 'ui_snapshot_pending' or time.monotonic() >= deadline:
-                raise
-            yield from context.wait_action_settle(0.3)
-
     def counts(items):
         return read_item_available_counts(items, manager_key='xianfu-science-tree')[0] if items else {}
 

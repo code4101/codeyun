@@ -1,0 +1,200 @@
+"""直连机器人在 WechatAgentService 内的运行时：每个聊天一个 worker 线程，加 /btw、/bot role 后台执行器。
+
+只由 WechatAgentService.start（direct.json 有启用聊天时）或首次 /bot direct 创建；出错只记录，不影响旧线程。
+所有线程登记进 service.workers，服务 stop 时随 stop_event 收尾。
+"""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+import logging
+import threading
+import time
+import uuid
+
+from backend.core.agents import cc_relay
+from backend.core.messaging.wechat_direct import commands, compose, output
+from backend.core.messaging.wechat_direct import config as direct_config
+from backend.core.messaging.wechat_direct.store import DirectStore, read_inbox
+from backend.core.messaging.wechat_direct.worker import DirectWorker
+
+logger = logging.getLogger(__name__)
+
+BTW_PREFIX = '（插话）'
+BTW_TOOLS = ['Read', 'Grep', 'Glob']
+BTW_IDLE_SECONDS = 180
+ROLE_PROMPT = ('用户要为微信群「{title}」配置机器人职责，原话如下：\n{description}\n\n'
+               '请检索相关的项目文档、数据目录和已有功能，写一段该群的职责预设，供以后每次对话作为背景。'
+               '要求：150 字以内，纯文本；写清楚负责什么业务，常用的数据或页面在哪里（给出路径或地址）；'
+               '只写检索得到的事实，查不到的不要编；只输出预设正文。')
+
+
+def native_text_sender(service):
+    def send(account_id: str, chat_id: str, text: str):
+        sender = service.sender
+        if sender is None:
+            from pyxllib.autogui.weixin4_instrumentation import send_text
+            sender = send_text
+        return sender(chat_id, text, sender_account_id=account_id)
+    return send
+
+
+class DirectRuntime:
+    def __init__(self, service, *, store: DirectStore | None = None, relay=None, sender=None,
+                 summarize=output.qwen_summarize, worker_factory=DirectWorker, start_threads: bool = True):
+        from backend.core.messaging.wechat_agent import agent_root
+        from backend.core.settings import get_settings
+        self.service = service
+        self.store = store or DirectStore(agent_root() / 'direct.sqlite')
+        self.relay = relay or cc_relay.CcRelay(root=get_settings().data_dir / 'cc-relay')
+        self.sender = sender or native_text_sender(service)
+        self.summarize, self.worker_factory, self.start_threads = summarize, worker_factory, start_threads
+        self.prompt_dir = agent_root() / 'direct-prompts'
+        self.workers: dict[str, DirectWorker] = {}
+        self.btw_pools: dict[str, ThreadPoolExecutor] = {}  # 每个聊天一个，/btw 串行
+        self.role_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='wechat-direct-role')
+        self.lock = threading.RLock()
+        self.store.recover()
+
+    # ---- worker ----
+    def sync(self) -> list[str]:
+        """为 direct.json 中尚未运行的聊天启动 worker；关闭的聊天由 worker 自己空转。"""
+        started = []
+        with self.lock:
+            for chat in direct_config.load_config()['chats']:
+                if chat['key'] in self.workers:
+                    continue
+                worker = self.worker_factory(
+                    chat['key'], load_chat=self._load_chat, store=self.store,
+                    read_events=partial(read_inbox, self.service.store.path),
+                    latest_seq=lambda account, chat_id: self.service.store.latest_sequence(account),
+                    relay=self.relay, sender=self.sender, prompt_dir=self.prompt_dir, summarize=self.summarize,
+                    enrich=self.service.content.enrich, stop_event=self.service.stop_event)
+                self.workers[chat['key']] = worker
+                if self.start_threads:
+                    thread = threading.Thread(target=worker.run, name='wechat-direct-' + chat['key'], daemon=True)
+                    thread.start()
+                    self.service.workers.append(thread)
+                started.append(chat['key'])
+        return started
+
+    @staticmethod
+    def _load_chat(key: str) -> dict | None:
+        return next((c for c in direct_config.load_config()['chats'] if c['key'] == key), None)
+
+    def cancel_turn(self, key: str):
+        worker = self.workers.get(key)
+        if worker:
+            worker.cancel()
+
+    # ---- 命令 ----
+    def register(self, account_id: str, row: dict, *, role: str = '') -> str:
+        from backend.core.messaging.wechat_agent import OWNER_ACCOUNT, ROOT_DIR, load_config as load_legacy
+        from backend.core.messaging.wechat_group_registration import chat_display_name
+        chat_id = row['chat_id']
+        if any(h['account_id'] == account_id and h['chat_id'] == chat_id for h in load_legacy().get('hooks', [])):
+            return '本聊天已有旧机器人（hook），不能登记为直连；请先移除旧配置'
+        group = chat_id.endswith('@chatroom')
+        title = chat_display_name(self.service.source(account_id), chat_id)
+        chat = {'key': direct_config.chat_key(chat_id), 'account_id': account_id, 'chat_id': chat_id,
+                'kind': 'group' if group else 'private', 'title': title,
+                'bot_name': commands.leading_mention_name(row['event']) or '机器人', 'cwd': str(ROOT_DIR),
+                'session_id': str(uuid.uuid4()), 'writers': [OWNER_ACCOUNT]}
+        current = direct_config.load_config()
+        direct_config.save_config({**current, 'chats': [*current['chats'], chat]}, expected_config=current)
+        self.store.ensure_chat(chat['key'], row['seq'])  # 从登记命令之后开始，不补历史
+        self.sync()
+        if role:
+            self.submit_role(direct_config.find_chat(account_id, chat_id), row, role, reply_prefix='已登记为直连机器人。')
+            return commands.ASYNC
+        return f"已登记为直连机器人（称呼：{chat['bot_name']}，会话 {chat['session_id'][:8]}）"
+
+    def status_text(self, chat: dict) -> str:
+        worker = self.workers.get(chat['key'])
+        live = worker.runtime_status() if worker else None
+        return '\n'.join(commands.status_lines(chat, self.store.latest_turn(chat['key']), live, now=time.time()))
+
+    def send_full(self, chat: dict, row: dict):
+        turn = self.store.last_replied_turn(chat['key'])
+        if not turn or not turn.get('raw_text'):
+            return '还没有可以查看全文的回复'
+        self._finish_command(row, output.full_parts(turn['raw_text']), kind='full')
+        return commands.ASYNC
+
+    def submit_btw(self, chat: dict, row: dict, question: str):
+        pool = self.btw_pools.setdefault(chat['key'], ThreadPoolExecutor(max_workers=1,
+                                         thread_name_prefix='wechat-direct-btw-' + chat['key']))
+        pool.submit(self._guard, self.run_btw, chat, row, question)
+        return commands.ASYNC
+
+    def run_btw(self, chat: dict, row: dict, question: str):
+        """在主线会话的分叉上提问；分叉用完即弃，问题和回复都不进主线。"""
+        main = chat['session_id']
+        forkable = cc_relay.transcript_path(chat['cwd'], main).exists()
+        result = self.relay.run(cwd=chat['cwd'], session_id=main if forkable else str(uuid.uuid4()), text=question,
+                                resume=forkable, fork=forkable, handoff=False, allowed_tools=BTW_TOOLS,
+                                idle_timeout=BTW_IDLE_SECONDS, tool_idle_timeout=BTW_IDLE_SECONDS,
+                                stop_event=self.service.stop_event)
+        if result.ok:
+            rendered = output.render_reply(result.text, limit=chat['summary_limit'], question=question,
+                                           summarize=self.summarize)
+            text = BTW_PREFIX + rendered['text']
+        else:
+            rendered, text = None, f'{BTW_PREFIX}没能完成：{result.error[:120]}'
+        self.store.record_btw(chat['key'], seq=row['seq'], question=question, raw_text=result.text,
+                              sent_text=text, status=result.status)
+        self._finish_command(row, output.split_wechat_text(text, output.FULL_PART_CHARS), kind='btw')
+
+    def submit_role(self, chat: dict, row: dict, description: str, *, reply_prefix: str = ''):
+        self.role_pool.submit(self._guard, self.run_role, chat, row, description, reply_prefix)
+        return commands.ASYNC
+
+    def run_role(self, chat: dict, row: dict, description: str, reply_prefix: str = ''):
+        result = self.relay.run(cwd=chat['cwd'], session_id=str(uuid.uuid4()), resume=False, handoff=False,
+                                text=ROLE_PROMPT.format(title=chat['title'], description=description),
+                                allowed_tools=list(cc_relay.READ_ONLY_TOOLS), stop_event=self.service.stop_event)
+        if result.ok and result.text.strip():
+            commands._update(chat['key'], role=result.text.strip())
+            text = f'{reply_prefix}职责预设已更新（下一轮生效）：\n{result.text.strip()}'
+        else:
+            text = f'{reply_prefix}职责预设生成失败：{result.error[:120]}'
+        self._finish_command(row, output.split_wechat_text(text, output.FULL_PART_CHARS), kind='notice')
+
+    def _guard(self, fn, *args):
+        try:
+            fn(*args)
+        except Exception:
+            logger.exception('wechat direct background command failed')
+
+    def _finish_command(self, row: dict, parts: list[str], *, kind: str):
+        """命令行 pending → sending → done | uncertain；发送不幂等，不自动重发。"""
+        store = self.service.store
+        if not store.transition_command(row['seq'], 'pending', 'sending', reply='\n'.join(parts)[:2000]):
+            return
+        receipts = []
+        try:
+            for part in parts:
+                receipts.append(self.sender(row['account_id'], row['chat_id'], part))
+        except Exception as exc:
+            store.transition_command(row['seq'], 'sending', 'uncertain',
+                                     receipt={'error': str(exc), 'sent_parts': len(receipts), 'kind': kind})
+        else:
+            store.transition_command(row['seq'], 'sending', 'done', receipt={'parts': receipts, 'kind': kind})
+
+
+def start_direct_runtime(service) -> DirectRuntime | None:
+    """direct.json 存在且有启用聊天时启动；否则返回 None（首次 /bot direct 时再按需创建）。"""
+    config = direct_config.load_config()
+    if not any(c['enabled'] for c in config['chats']):
+        return None
+    runtime = DirectRuntime(service)
+    runtime.sync()
+    return runtime
+
+
+def ensure_direct_runtime(service) -> DirectRuntime:
+    runtime = getattr(service, 'direct', None)
+    if runtime is None:
+        runtime = service.direct = DirectRuntime(service)
+        runtime.sync()
+    return runtime

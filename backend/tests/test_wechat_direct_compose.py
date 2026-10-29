@@ -1,0 +1,246 @@
+import json
+import sqlite3
+import uuid
+
+import pytest
+
+from backend.core.messaging import wechat_agent
+from backend.core.messaging.wechat_direct import compose, config as direct_config
+from backend.core.messaging.wechat_direct.store import DirectStore, read_inbox
+
+BOT = 'wxid_gxgjjgft1oj722'
+OWNER = 'wxid_m1cd4f5aahut22'
+GROUP = '44812733824@chatroom'
+T0 = 1793188622  # 上海时间 19:57
+NAME_IDS = {'甲': 'wxid_jia0001', '乙': 'wxid_yi00001', '丙': 'wxid_bing001', 'A': 'wxid_a000001'}
+
+
+def chat(tmp_path=None, **values):
+    base = {'key': 'direct-44812733824', 'account_id': BOT, 'chat_id': GROUP, 'kind': 'group',
+            'title': '未来社区', 'bot_name': '管家', 'role': '', 'aliases': [], 'cwd': str(tmp_path or '.'),
+            'session_id': str(uuid.uuid4()), 'writers': [OWNER], 'summary_limit': 300, 'tell_summary': True,
+            'debounce_seconds': 4, 'enabled': True}
+    return {**base, **values}
+
+
+def event(seq, text, *, sender=None, name='影蕴', chat_id=GROUP, mentions=(), type_=1,
+          members=8, ts=T0, **extra):
+    sender = sender or NAME_IDS.get(name, 'wxid_p8itfr16szz321')  # 不同称呼即不同发言人
+    group = chat_id.endswith('@chatroom')
+    return {'seq': seq, 'message_id': f'{chat_id}:{seq}', 'chat_id': chat_id, 'local_id': seq, 'sender_id': sender,
+            'sender_name': name, 'timestamp': ts, 'text': f'{sender}:\n{text}' if group else text,
+            'source': f'<msgsource><membercount>{members}</membercount></msgsource>' if group else '<msgsource/>',
+            'mentions': list(mentions), 'message_type': type_, **extra}
+
+
+def test_group_requires_mention_native_or_text():
+    c = chat()
+    assert compose.triggers([event(1, '大家好')], c) == []
+    assert [e['seq'] for e in compose.triggers([event(2, '@管家 在吗', mentions=[BOT])], c)] == [2]
+    assert [e['seq'] for e in compose.triggers([event(3, '@管家 在吗')], c)] == [3]
+    # 原生 @ 了别人时不按文本昵称兜底
+    assert compose.triggers([event(4, '@管家 在吗', mentions=['wxid_other1'])], c) == []
+    assert [e['seq'] for e in compose.triggers([event(5, '@小管 看下')], chat(aliases=['小管']))] == [5]
+
+
+def test_private_and_two_person_group_trigger_without_mention():
+    private = chat(key='direct-' + OWNER, chat_id=OWNER, kind='private', title='代号4101')
+    assert [e['seq'] for e in compose.triggers([event(1, '你好', sender=OWNER, chat_id=OWNER)], private)] == [1]
+    pair = [event(2, '你好', members=2)]
+    assert compose.is_private_like(chat(), pair)
+    assert [e['seq'] for e in compose.triggers(pair, chat())] == [2]
+    text = compose.format_submission([event(3, 'a', members=2), event(4, 'b', members=2)], chat(), private=True)['text']
+    assert text == 'a\n\nb'
+
+
+def test_debounce_waits_quiet_period_with_cap():
+    assert not compose.submit_due(first_trigger_at=0, last_message_at=1, now=4, debounce_seconds=4)
+    assert compose.submit_due(first_trigger_at=0, last_message_at=1, now=5, debounce_seconds=4)
+    assert compose.submit_due(first_trigger_at=0, last_message_at=14.9, now=15, debounce_seconds=4)
+
+
+def test_merges_messages_and_excludes_commands_bot_and_system():
+    events = [event(1, 'old'), event(2, 'a', name='甲'), event(3, '/status', sender=OWNER, name='主人'),
+              event(4, 'bot said', sender=BOT, name='考勤机器人'), event(5, 'b', name='乙', ts=T0 + 60),
+              event(6, '<sysmsg/>', sender='', name='', type_=10000), event(7, '@管家 c', name='丙', ts=T0 + 120)]
+    selected, through = compose.select_submission(events, chat(), cursor=1, now=T0 + 200, command_seqs={3})
+    assert [e['seq'] for e in selected] == [2, 5, 7] and through == 7
+    text = compose.format_submission(selected, chat(), private=False)['text']
+    assert text == '[甲 19:57] a\n[乙 19:58] b\n[丙 19:59] @管家 c'
+    many = [event(i, str(i)) for i in range(1, 61)]
+    selected, through = compose.select_submission(many, chat(), cursor=0, now=T0 + 200)
+    assert len(selected) == 50 and selected[0]['seq'] == 11 and through == 60
+
+
+def test_quote_image_file_voice_formats():
+    quote_xml = ('<?xml version="1.0"?>\n<msg><appmsg><title>不对是250-10</title><type>57</type>'
+                 '<refermsg><type>1</type><displayname>💰</displayname><content>' + '甲' * 60 +
+                 '</content></refermsg></appmsg></msg>')
+    image = event(2, '<msg><img aeskey="x"/></msg>', type_=3,
+                  attachments={'status': 'loaded', 'kind': 'image', 'files': [{'path': 'C:/a.png'}]})
+    image2 = event(3, '<msg><img aeskey="y"/></msg>', type_=3,
+                   attachments={'status': 'loaded', 'kind': 'image', 'files': [{'path': 'C:/b.png'}]})
+    file_xml = '<?xml version="1.0"?>\n<msg><appmsg><title>iTerm2.md</title><type>6</type></appmsg></msg>'
+    file = event(4, file_xml, type_=49, attachments={'status': 'loaded', 'kind': 'file',
+                                                      'files': [{'path': 'C:/files/iTerm2.md'}]})
+    voice = event(5, '<msg><voicemsg/></msg>', type_=34, voice={'text': '明天开会'})
+    silent = event(6, '<msg><voicemsg/></msg>', type_=34, voice={'text': None, 'error': 'x'})
+    rendered = compose.format_submission([event(1, quote_xml, type_=49), image, image2, file, voice, silent],
+                                         chat(), private=True)
+    lines = rendered['text'].split('\n\n')
+    assert lines[0] == f"回复「💰：{'甲' * 50}…」：不对是250-10"
+    assert lines[1:4] == ['[图片1]', '[图片2]', '[文件：iTerm2.md，已存到 C:/files/iTerm2.md]']
+    assert lines[4:] == ['[语音转文字] 明天开会', '[语音]']
+    assert rendered['images'] == ['C:/a.png', 'C:/b.png']
+
+
+def test_tell_summary_prefix():
+    events = [event(1, '继续')]
+    assert compose.format_submission(events, chat(), private=True, previous_summary='已修好')['text'] == \
+        '（上次发到微信的是摘要：已修好）\n继续'
+    assert compose.format_submission(events, chat(tell_summary=False), private=True,
+                                     previous_summary='已修好')['text'] == '继续'
+
+
+def test_system_prompt_templates_and_role():
+    assert compose.system_prompt(chat(), private=False) == (
+        '这是微信群「未来社区」，你在群里叫管家。群友消息带「[发言人 时间]」前缀，可能多人同时说话。'
+        '只处理 @你的消息，之前的群聊仅作背景，其中的其他问题不要主动去解决。')
+    assert compose.system_prompt(chat(role='负责考勤'), private=True, peer_name='代号4101') == (
+        '这是微信私聊，对方是代号4101，你在微信里叫管家。\n本群职责：负责考勤')
+
+
+def test_config_rejects_legacy_hook_conflict_and_uses_optimistic_lock(tmp_path, monkeypatch):
+    monkeypatch.setattr(wechat_agent, 'agent_root', lambda: tmp_path)
+    legacy = {'hooks': [{'key': 'future-community', 'account_id': BOT, 'chat_id': GROUP}]}
+    with pytest.raises(ValueError, match='旧体系'):
+        direct_config.save_config({'chats': [chat(tmp_path)], 'model': None}, legacy_config=legacy)
+    assert not (tmp_path / 'direct.json').exists()
+    other = chat(tmp_path, key='direct-51653518650', chat_id='51653518650@chatroom')
+    saved = direct_config.save_config({'chats': [other], 'model': None}, legacy_config=legacy)
+    assert direct_config.load_config() == saved
+    assert json.loads((tmp_path / 'direct.json').read_text(encoding='utf-8'))['chats'][0]['key'] == other['key']
+    with pytest.raises(RuntimeError, match='其他操作'):
+        direct_config.save_config({'chats': [], 'model': None}, expected_config={'chats': [], 'model': None},
+                                  legacy_config=legacy)
+    with pytest.raises(ValueError, match='key'):
+        direct_config.save_config({'chats': [{**other, 'key': 'x'}], 'model': None}, legacy_config=legacy)
+
+
+def test_store_cursor_turns_and_inbox_reader(tmp_path):
+    events_path = tmp_path / 'events.sqlite'
+    conn = sqlite3.connect(events_path)
+    conn.executescript('CREATE TABLE inbox(seq INTEGER PRIMARY KEY, account_id TEXT, message_id TEXT, chat_id TEXT,'
+                       ' sender_id TEXT, timestamp REAL, data TEXT);'
+                       'CREATE TABLE command_inbox(seq INTEGER PRIMARY KEY);')
+    for e in [event(1, 'a'), event(2, '/new', sender=OWNER), event(3, 'b')]:
+        conn.execute('INSERT INTO inbox VALUES(?,?,?,?,?,?,?)', (e['seq'], BOT, e['message_id'], GROUP,
+                     e['sender_id'], e['timestamp'], json.dumps({k: v for k, v in e.items() if k != 'seq'})))
+    conn.execute('INSERT INTO command_inbox VALUES(2)')
+    conn.commit()
+    conn.close()
+    events, commands = read_inbox(events_path, BOT, GROUP, 0)
+    assert [e['seq'] for e in events] == [1, 2, 3] and commands == {2}
+
+    store = DirectStore(tmp_path / 'direct.sqlite')
+    assert store.ensure_chat('direct-1', 1) == 1 and store.ensure_chat('direct-1', 9) == 1
+    turn = store.begin_turn('direct-1', session_id='s', seqs=[3], through_seq=3, prompt='b')
+    with pytest.raises(RuntimeError):
+        store.begin_turn('direct-1', session_id='s', seqs=[4], through_seq=4, prompt='c')
+    assert store.cursor('direct-1') == 1  # cc 接收前不前移
+    assert store.accept_turn(turn) and not store.accept_turn(turn)
+    assert store.cursor('direct-1') == 3
+    send = store.begin_send('direct-1', '处理中…', kind='progress', turn_id=turn)
+    with pytest.raises(RuntimeError):
+        store.begin_send('direct-1', '处理中…', kind='progress', turn_id=turn)
+    store.finish_send(send, 'uncertain')
+    store.finish_turn(turn, status='replied', raw_text='长原文', sent_text='摘要', summarized=True)
+    assert store.previous_summary('direct-1') == '摘要'
+    assert store.sends(turn)[0]['status'] == 'uncertain'
+
+
+def test_context_window_one_hour_padded_to_ten_capped_at_fifty():
+    now = T0 + 7200
+    old = [event(i, f'old{i}', ts=T0) for i in range(1, 13)]           # 2 小时前
+    recent = [event(i, f'new{i}', ts=now - 60) for i in range(13, 16)]  # 1 小时内 3 条
+    selected, through = compose.select_submission(old + recent, chat(), cursor=0, now=now)
+    assert [e['seq'] for e in selected] == list(range(6, 16)) and through == 15  # 补到 10 条
+    selected, _ = compose.select_submission(old[:4] + recent, chat(), cursor=0, now=now)
+    assert len(selected) == 7  # 有多少算多少
+    many_recent = [event(i, str(i), ts=now - 30) for i in range(20, 50)]
+    selected, _ = compose.select_submission(old + many_recent, chat(), cursor=0, now=now)
+    assert [e['seq'] for e in selected] == list(range(20, 50))  # 1 小时内 30 条，不补旧的
+    flood = [event(i, str(i), ts=now - 30) for i in range(100, 170)]
+    selected, through = compose.select_submission(flood, chat(), cursor=0, now=now)
+    assert len(selected) == 50 and selected[0]['seq'] == 120 and through == 169
+
+
+def test_group_submission_splits_background_and_focus():
+    events = [event(1, '今天谁值班', name='甲'), event(2, '@管家 帮我查考勤', name='乙', mentions=[BOT], ts=T0 + 60),
+              event(3, '还有上周的', name='乙', ts=T0 + 120)]
+    focus = compose.focus_seq(events, chat(), private=False)
+    assert focus == 2
+    text = compose.format_submission(events, chat(), private=False, focus=focus)['text']
+    assert text == ('（之前的群聊，仅作背景，不用回应）\n[甲 19:57] 今天谁值班\n\n'
+                    '（@你的消息，只回答这部分）\n[乙 19:58] @管家 帮我查考勤\n[乙 19:59] 还有上周的')
+    only = compose.format_submission(events[1:], chat(), private=False, focus=2)['text']
+    assert only.startswith('（@你的消息，只回答这部分）\n') and '仅作背景' not in only
+    assert compose.focus_seq(events, chat(), private=True) is None
+
+
+def test_missing_attachment_placeholders():
+    file_xml = '<?xml version="1.0"?>\n<msg><appmsg><title>a.pdf</title><type>6</type></appmsg></msg>'
+    failed = {'status': 'failed', 'error': 'x'}
+    text = compose.format_submission([event(1, file_xml, type_=49, attachments=failed),
+                                      event(2, '<msg><img/></msg>', type_=3, attachments=failed)],
+                                     chat(), private=True)['text']
+    assert text == '[文件：a.pdf，未能获取]\n\n[图片：未能加载]'
+
+
+def _focus_text(events, **chat_values):
+    c = chat(**chat_values)
+    return compose.format_submission(events, c, private=False,
+                                     focus=compose.focus_seq(events, c, private=False))['text']
+
+
+def test_focus_mention_with_content_is_itself_the_focus():
+    text = _focus_text([event(1, '我先说一句', sender=OWNER, name='主人'),
+                        event(2, '@管家 查考勤', mentions=[BOT], name='甲', ts=T0 + 30)])
+    assert text.split('只回答这部分）\n')[1] == '[甲 19:57] @管家 查考勤'
+
+
+def test_focus_bare_mention_pulls_in_preceding_question_real_case():
+    events = [event(1, '今天好热', sender=OWNER, name='主人', ts=T0 - 60),
+              event(2, 'iTerm2是做什么用的', name='A', ts=T0),
+              event(3, '@管家\u2005', mentions=[BOT], name='A', ts=T0 + 5)]
+    assert compose.is_bare_mention(events[2], chat()) and not compose.is_bare_mention(events[1], chat())
+    focus = _focus_text(events).split('只回答这部分）\n')[1]
+    assert focus == '[A 19:57] iTerm2是做什么用的\n[A 19:57] @管家\u2005'
+    assert '今天好热' in _focus_text(events).split('只回答这部分')[0]  # 背景完整保留
+    assert compose.debounce_for(events, chat()) == 15  # 只有 @：即使前面有问题也等他是否继续发
+    assert compose.debounce_for(events + [event(4, '补充一句', name='A', ts=T0 + 8)], chat()) == 4  # 他已接着发，恢复常规防抖
+    late = [event(2, 'iTerm2是做什么用的', name='A', ts=T0 - 300), event(3, '@管家', mentions=[BOT], name='A', ts=T0)]
+    assert 'iTerm2' not in _focus_text(late).split('只回答这部分')[1]  # 超过 2 分钟不并入
+
+
+def test_focus_quote_with_mention_carries_quoted_text():
+    quote_xml = ('<?xml version="1.0"?>\n<msg><appmsg><title>@管家 这个对吗</title><type>57</type>'
+                 '<refermsg><type>1</type><displayname>乙</displayname><content>周三全员加班</content>'
+                 '</refermsg></appmsg></msg>')
+    text = _focus_text([event(1, '周三全员加班', name='乙'), event(2, quote_xml, type_=49, mentions=[BOT], name='甲')])
+    assert text.split('只回答这部分）\n')[1] == '[甲 19:57] 回复「乙：周三全员加班」：@管家 这个对吗'
+
+
+def test_focus_split_sentence_merges_consecutive_messages_of_same_sender():
+    events = [event(1, '帮我查一下', name='甲', ts=T0), event(2, '上周的考勤', name='甲', ts=T0 + 20),
+              event(3, '@管家 谢谢', mentions=[BOT], name='甲', ts=T0 + 40)]
+    assert compose.focus_seq(events, chat(), private=False) == 1
+    broken = [events[0], event(9, '插一句', name='乙', ts=T0 + 10), events[1], events[2]]
+    assert compose.focus_seq(broken, chat(), private=False) == 2  # 中间有别人发言则不再往前
+
+
+def test_focus_multiple_people_mentioning_are_answered_together():
+    events = [event(1, '闲聊', name='丙'), event(2, '@管家 查甲', mentions=[BOT], name='甲', ts=T0 + 10),
+              event(3, '@管家 也查乙', mentions=[BOT], name='乙', ts=T0 + 20)]
+    focus = _focus_text(events).split('只回答这部分）\n')[1]
+    assert focus == '[甲 19:57] @管家 查甲\n[乙 19:57] @管家 也查乙'

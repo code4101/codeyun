@@ -1,0 +1,177 @@
+"""直连聊天的工程命令：识别（ingest 事务内）和执行。旧 hook 与未登记聊天沿用 wechat_commands。
+
+群里所有直连命令都要 @ 机器人；私聊不需要。未登记的群里 /bot direct 也要 @。
+/btw、/bot role 需要调用 cc，交给 DirectRuntime 的后台执行器，命令状态由执行器收尾。
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import re
+import uuid
+
+from backend.core.messaging.wechat_commands import parse_command, _fmt
+from backend.core.messaging.wechat_direct.compose import member_count
+from backend.core.messaging.wechat_wake_policy import is_hard
+
+ASYNC = object()  # 已交给后台执行器，命令行状态由执行器推进
+NOT_DIRECT = object()
+DIRECT_COMMANDS = {'prefix': '/', 'items': [
+    {'name': 'help', 'aliases': ['帮助'], 'action': 'help', 'allow': 'members'},
+    {'name': 'status', 'aliases': ['状态'], 'action': 'status', 'allow': 'members'},
+    {'name': 'full', 'aliases': [], 'action': 'full', 'allow': 'members'},
+    {'name': 'btw', 'aliases': [], 'action': 'btw', 'allow': 'members'},
+    {'name': 'new', 'aliases': [], 'action': 'new', 'allow': 'owner'},
+    {'name': 'bot', 'aliases': [], 'action': 'bot', 'allow': 'owner'},
+]}
+HELP_TEXT = """直连机器人命令（群里需 @ 我）：
+/status 查看状态和进度
+/full 上一轮回复全文
+/btw 问题 插话提问，不打断主线
+/new 换新会话（仅主人）
+/bot 查看配置；/bot on|off；/bot role 说明；/bot cwd 路径；/bot name 称呼（仅主人）"""
+_MENTION = re.compile(r'^@[^\s，,:：]+[\s，,:：]*')
+
+
+def _owner() -> str:
+    from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
+    return OWNER_ACCOUNT
+
+
+def mentioned(event: dict, chat: dict) -> bool:
+    return is_hard(event, {'account_id': chat['account_id'],
+                           'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]})
+
+
+def direct_matcher(account_id: str, config: dict | None = None):
+    """返回 event -> 命令 | None | NOT_DIRECT。只在直连聊天里接管识别。"""
+    if config is None:
+        from backend.core.messaging.wechat_direct.config import load_config
+        config = load_config()
+    chats = {c['chat_id']: c for c in config['chats'] if c['account_id'] == account_id}
+
+    def match(event):
+        chat = chats.get(event.get('chat_id'))
+        if chat is None:
+            return NOT_DIRECT
+        # 群里不 @ 不是命令（作为普通群聊进入对话流）；两人群与对话流一致，按私聊免 @
+        if chat['kind'] == 'group' and member_count([event]) != 2 and not mentioned(event, chat):
+            return None
+        return parse_command(event, account_id, DIRECT_COMMANDS)
+    return match
+
+
+def body_after_command(event: dict) -> str:
+    """命令后的原文（保留空白），用于 /btw 问题、/bot role 说明。"""
+    text = str(event.get('text') or '')
+    sender = event.get('sender_id') or ''
+    if sender and text.startswith(sender + ':\n'):
+        text = text[len(sender) + 2:]
+    text = text.strip()
+    while True:
+        stripped = _MENTION.sub('', text, count=1).strip()
+        if stripped == text:
+            break
+        text = stripped
+    return re.sub(r'^/\S+(?:\s+(?:role|direct))?', '', text, count=1).strip()
+
+
+def leading_mention_name(event: dict) -> str | None:
+    text = str(event.get('text') or '')
+    sender = event.get('sender_id') or ''
+    if sender and text.startswith(sender + ':\n'):
+        text = text[len(sender) + 2:]
+    found = re.match(r'^@([^\s ，,:：]+)', text.strip())
+    return found.group(1) if found else None
+
+
+def owns(account_id: str, row: dict) -> bool:
+    """该命令是否由直连层处理：直连聊天里的命令，或任意聊天里的 /bot direct。"""
+    from backend.core.messaging.wechat_direct.config import find_chat
+    if find_chat(account_id, row['chat_id']):
+        return True
+    return row['name'] == 'bot' and [a.lower() for a in row['args'][:1]] == ['direct']
+
+
+def handle(runtime, account_id: str, row: dict):
+    """返回回复文本；None 表示静默拒绝；ASYNC 表示已交给后台执行器。"""
+    from backend.core.messaging.wechat_direct import config as direct_config
+    chat = direct_config.find_chat(account_id, row['chat_id'])
+    sender, event = row['sender_id'], row['event']
+    owner = sender == _owner()
+    if chat is None:
+        group = row['chat_id'].endswith('@chatroom')
+        if group and not (account_id in (event.get('mentions') or []) or leading_mention_name(event)):
+            return None  # 未登记的群里 /bot direct 也必须 @
+        return runtime.register(account_id, row, role=body_after_command(event)) if owner else None
+    item = next((i for i in DIRECT_COMMANDS['items'] if i['name'] == row['name']), None)
+    if item is None or (item['allow'] == 'owner' and not owner) or sender == account_id:
+        return None
+    action, args = item['action'], row['args']
+    if action == 'help':
+        return HELP_TEXT
+    if action == 'status':
+        return runtime.status_text(chat)
+    if action == 'full':
+        return runtime.send_full(chat, row)
+    if action == 'btw':
+        question = body_after_command(event)
+        return runtime.submit_btw(chat, row, question) if question else '用法：/btw 问题'
+    if action == 'new':
+        runtime.cancel_turn(chat['key'])
+        _update(chat['key'], session_id=str(uuid.uuid4()))
+        return '已换新会话，下一条消息起使用新会话'
+    sub = args[0].lower() if args else ''
+    if not sub:
+        return (f"直连机器人：{'已启用' if chat['enabled'] else '已关闭'}\n称呼：{chat['bot_name']}\n"
+                f"工作目录：{chat['cwd']}\n职责：{chat['role'] or '未设'}\n会话：{chat['session_id'][:8]}")
+    if sub in {'on', 'off'}:
+        enabled = sub == 'on'
+        if chat['enabled'] == enabled:
+            return f"已是{'开启' if enabled else '关闭'}状态"
+        if not enabled:
+            runtime.cancel_turn(chat['key'])
+        _update(chat['key'], enabled=enabled)
+        return '已开启' if enabled else '已关闭；执行中的一轮已停止'
+    if sub == 'direct':
+        return '本聊天已是直连机器人'
+    if sub == 'cwd' and len(args) >= 2:
+        path = ' '.join(args[1:])
+        if not Path(path).is_dir():
+            return f'目录不存在：{path}'
+        _update(chat['key'], cwd=str(Path(path).resolve()))
+        return f'工作目录已设为 {Path(path).resolve()}'
+    if sub == 'name' and len(args) >= 2:
+        _update(chat['key'], bot_name=' '.join(args[1:]))
+        return f"称呼已设为 {' '.join(args[1:])}"
+    if sub == 'role':
+        description = body_after_command(event)
+        return runtime.submit_role(chat, row, description) if description else '用法：/bot role 职责说明'
+    return HELP_TEXT
+
+
+def _update(key: str, **changes) -> dict:
+    from backend.core.messaging.wechat_direct import config as direct_config
+    for _ in range(3):
+        current = direct_config.load_config()
+        chats = [{**c, **changes} if c['key'] == key else c for c in current['chats']]
+        try:
+            return direct_config.save_config({**current, 'chats': chats}, expected_config=current)
+        except RuntimeError:
+            continue
+    raise RuntimeError('direct.json 并发更新，请重试')
+
+
+def status_lines(chat: dict, latest: dict | None, live: dict | None, *, now: float) -> list[str]:
+    lines = [f"直连机器人：{chat['title']}（{'已启用' if chat['enabled'] else '已关闭'}）",
+             f"会话：{chat['session_id'][:8]}", f"工作目录：{chat['cwd']}",
+             f"职责预设：{'已设' if (chat.get('role') or '').strip() else '未设'}"]
+    if latest:
+        lines.append(f"最近一轮：{_fmt(latest['started'])} {latest['status']}")
+    if live:
+        lines += [f"执行中：已跑 {live['elapsed_seconds'] / 60:.0f} 分钟，最后事件 {live['idle_seconds'] / 60:.0f} 分钟前",
+                  f"续流 {live['relays']}/{live['max_relays']}，第 {live['generation']} 代"]
+        if live.get('latest'):
+            lines.append(f"最新进展：{live['latest']}")
+    elif latest and latest.get('latest'):
+        lines.append(f"最后进展：{latest['latest']}（{_fmt(latest.get('last_event_at'))}）")
+    return lines

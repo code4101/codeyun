@@ -17,11 +17,22 @@
           />
           <div v-if="assetMode === 'providers'" class="provider-list">
             <button
+              type="button"
+              class="provider-item provider-overview-item"
+              :class="{ active: providerOverviewActive }"
+              @click="providerOverviewActive = true"
+            >
+              <div class="provider-item-main">
+                <span class="provider-item-label">聚合查看</span>
+                <span class="provider-item-model">共 {{ resourceRows.length }} 个模型</span>
+              </div>
+            </button>
+            <button
               v-for="provider in providers"
               :key="provider.id"
               type="button"
               class="provider-item"
-              :class="{ active: assetMode === 'providers' && selectedProviderId === provider.id }"
+              :class="{ active: !providerOverviewActive && selectedProviderId === provider.id }"
               @click="handleProviderAssetChange(provider.id)"
             >
               <div class="provider-item-main">
@@ -113,7 +124,36 @@
       </aside>
 
       <section class="editor-panel">
-        <section v-if="assetMode === 'providers'" class="panel-card">
+        <section v-if="assetMode === 'providers' && providerOverviewActive" class="panel-card resource-panel">
+          <table class="resource-table">
+            <thead>
+              <tr>
+                <th class="resource-vendor-col">厂家</th>
+                <th class="resource-model-col">模型</th>
+                <th>渠道</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in resourceRows" :key="row.key">
+                <td v-if="row.vendorRowSpan" :rowspan="row.vendorRowSpan" class="resource-vendor-cell">{{ row.vendor }}</td>
+                <td>{{ row.label }}</td>
+                <td>
+                  <template v-for="(channel, channelIndex) in row.channels" :key="channel.providerId">
+                    <span v-if="channelIndex">，</span>
+                    <button
+                      type="button"
+                      class="resource-channel"
+                      :class="{ 'is-unavailable': !channel.available }"
+                      @click="handleProviderAssetChange(channel.providerId)"
+                    >{{ formatResourceChannel(channel) }}</button>
+                  </template>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section v-else-if="assetMode === 'providers'" class="panel-card">
           <div
             v-if="savingProviderConfig || currentProviderSharingLabel || (isAuthenticated && currentProvider?.is_custom && currentProviderCanManage)"
             class="panel-header editor-header"
@@ -799,6 +839,7 @@ const assetModeOptions = [
   { label: '模型', value: 'providers' },
   { label: '业务', value: 'apps' },
 ]
+const providerOverviewActive = ref(true)
 const status = reactive<AiChatStatusResponse>({
   provider: 'ollama',
   label: 'Ollama',
@@ -1162,6 +1203,135 @@ useSortableList({
   onReorder: (oldIndex, newIndex) => reorderPreferredModel(oldIndex, newIndex),
 })
 
+interface ResourceChannel {
+  providerId: string
+  label: string
+  available: boolean
+  snapshots: string[]
+}
+
+interface ResourceRow {
+  key: string
+  label: string
+  channels: ResourceChannel[]
+}
+
+interface ResourceGroup {
+  vendor: string
+  rows: ResourceRow[]
+}
+
+interface ResourceTableRow extends ResourceRow {
+  vendor: string
+  vendorRowSpan: number
+}
+
+const RESOURCE_VENDOR_RULES: Array<[RegExp, string]> = [
+  [/^claude/, 'Anthropic'],
+  [/^(gpt|o[134](?![a-z])|codex)/, 'OpenAI'],
+  [/^gemini/, 'Google'],
+  [/^(qwen|qwq)/, '阿里 Qwen'],
+  [/^deepseek/, 'DeepSeek'],
+  [/^glm/, '智谱 GLM'],
+  [/^kimi/, '月之暗面 Kimi'],
+  [/^minimax/, 'MiniMax'],
+  [/^grok/, 'xAI'],
+  [/^mimo/, '小米 MiMo'],
+  [/^(hy(?![a-z])|hunyuan)/, '腾讯混元'],
+  [/^longcat/, '美团 LongCat'],
+  [/^step/, '阶跃星辰'],
+  [/^mistral/, 'Mistral'],
+  [/^nemotron/, 'NVIDIA'],
+]
+const RESOURCE_OTHER_VENDOR = '其他'
+// 日期快照后缀：-0902 / -2507 / -20251001 / -2025-04-14 / @20251001
+const RESOURCE_SNAPSHOT_PATTERN = /[-_@](\d{8}|\d{4}-\d{2}-\d{2}|\d{4})$/
+const resourceNameCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+
+function resolveResourceVendor(name: string) {
+  return RESOURCE_VENDOR_RULES.find(([pattern]) => pattern.test(name))?.[1] || RESOURCE_OTHER_VENDOR
+}
+
+function parseResourceModel(rawName: string) {
+  const name = rawName.trim().toLowerCase().replace(/^.*\//, '')
+  const match = name.match(RESOURCE_SNAPSHOT_PATTERN)
+  const base = match?.index ? name.slice(0, match.index) : name
+  return {
+    base,
+    key: base.replace(/[._-]+/g, '-'),
+    snapshot: match?.index ? match[1] : '',
+  }
+}
+
+function toResourceSortName(name: string) {
+  // claude-opus-4-6 与 claude-opus-4.6 按同一版本号排序
+  return name.replace(/(\d)[-_](?=\d)/g, '$1.')
+}
+
+function formatResourceChannel(channel: ResourceChannel) {
+  return channel.snapshots.length ? `${channel.label}（${channel.snapshots.join('、')}）` : channel.label
+}
+
+const resourceGroups = computed<ResourceGroup[]>(() => {
+  const rowMap = new Map<string, { label: string, channels: Map<string, ResourceChannel> }>()
+  for (const provider of providers.value) {
+    const models = aiProviderStore.getEffectiveModels(provider.id)
+    if (!models.length) {
+      continue
+    }
+    const available = getProviderStateLabel(provider.id) === '可用'
+    for (const modelName of models) {
+      const parsed = parseResourceModel(String(modelName || ''))
+      if (!parsed.base) {
+        continue
+      }
+      let row = rowMap.get(parsed.key)
+      if (!row) {
+        row = { label: parsed.base, channels: new Map() }
+        rowMap.set(parsed.key, row)
+      } else if (!/\d\.\d/.test(row.label) && /\d\.\d/.test(parsed.base)) {
+        // 同一型号优先显示带点的版本写法
+        row.label = parsed.base
+      }
+      let channel = row.channels.get(provider.id)
+      if (!channel) {
+        channel = { providerId: provider.id, label: provider.label, available, snapshots: [] }
+        row.channels.set(provider.id, channel)
+      }
+      if (parsed.snapshot && !channel.snapshots.includes(parsed.snapshot)) {
+        channel.snapshots.push(parsed.snapshot)
+      }
+    }
+  }
+  const groupMap = new Map<string, ResourceRow[]>()
+  for (const [key, row] of rowMap) {
+    const vendor = resolveResourceVendor(row.label)
+    if (!groupMap.has(vendor)) {
+      groupMap.set(vendor, [])
+    }
+    groupMap.get(vendor)?.push({ key, label: row.label, channels: Array.from(row.channels.values()) })
+  }
+  return Array.from(groupMap.entries())
+    .map(([vendor, rows]) => ({
+      vendor,
+      rows: rows.sort((a, b) => resourceNameCollator.compare(toResourceSortName(b.label), toResourceSortName(a.label))),
+    }))
+    .sort((a, b) => {
+      const aOther = a.vendor === RESOURCE_OTHER_VENDOR
+      const bOther = b.vendor === RESOURCE_OTHER_VENDOR
+      if (aOther !== bOther) {
+        return aOther ? 1 : -1
+      }
+      return b.rows.length - a.rows.length
+    })
+})
+
+const resourceRows = computed<ResourceTableRow[]>(() => resourceGroups.value.flatMap(group => group.rows.map((row, index) => ({
+  ...row,
+  vendor: group.vendor,
+  vendorRowSpan: index === 0 ? group.rows.length : 0,
+}))))
+
 function ensureSelectedProvider() {
   const knownProviderIds = new Set(providers.value.map(provider => provider.id))
   if (selectedProviderId.value && knownProviderIds.has(selectedProviderId.value)) {
@@ -1173,6 +1343,7 @@ function ensureSelectedProvider() {
 
 function handleProviderAssetChange(id: string) {
   assetMode.value = 'providers'
+  providerOverviewActive.value = false
   void handleProviderChange(id)
 }
 
@@ -2974,6 +3145,70 @@ function getErrorMessage(error: unknown) {
 
 .provider-item-meta {
   flex: 0 0 auto;
+}
+
+.provider-overview-item {
+  padding: 8px 14px;
+}
+
+.resource-panel {
+  overflow-y: auto;
+}
+
+.resource-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: #334155;
+}
+
+.resource-table th,
+.resource-table td {
+  padding: 5px 10px;
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  text-align: left;
+  vertical-align: top;
+  word-break: break-all;
+}
+
+.resource-table th {
+  position: sticky;
+  top: -18px;
+  background: #f8fafc;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.resource-vendor-col {
+  width: 120px;
+}
+
+.resource-model-col {
+  width: 240px;
+}
+
+.resource-vendor-cell {
+  font-weight: 600;
+  color: #0f172a;
+  background: #fbfdff;
+}
+
+.resource-channel {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.resource-channel:hover {
+  color: #0e7490;
+  text-decoration: underline;
+}
+
+.resource-channel.is-unavailable {
+  opacity: 0.35;
 }
 
 .provider-item-state {
