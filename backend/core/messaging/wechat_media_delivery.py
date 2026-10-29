@@ -271,6 +271,162 @@ def _vision_send(account_id: str, pid: int, chat_name: str, path: Path, kind: st
     return {"transport": result["transport"], "preview_similarity": result["preview_similarity"]}
 
 
+def forward_merged(chat_id: str, picks: list[str], *, sender_account_id: str, target_id: str | None = None,
+                   stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
+    """Merge-forward the visible messages of ``chat_id`` matching ``picks`` to ``target_id`` (default: same chat).
+
+    Holds the desktop GUI lease, resolves both chats to unique names, runs the
+    wechat_vision action once and proves delivery by archive readback: a new
+    app_type 19 message whose forwarded_items are exactly ``picks`` in order
+    (each item text contains its pick). Never retries; exceptions carry
+    ``committed`` (False = definitely not sent).
+    """
+    from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
+    from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.context import WeChatContext
+    from backend.core.messaging.wechat_vision.window import WeChatWindows
+    target_id = target_id or chat_id
+    stop = stop_event or threading.Event()
+    sent = False
+    try:
+        with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-forward:{sender_account_id}:{chat_id}', stop_event=stop) as lease:
+            from backend.core.messaging.wechat_resource_acquisition import poll_archive
+            checked = check_account(sender_account_id, [chat_id, target_id])
+            storage = get_account_storage(sender_account_id)
+            poll_archive(storage)  # races WeChat's own writes right after a send
+
+            def unique_name(username: str) -> str:
+                rows = [row for row in storage.list_chats(q=username) if row["username"] == username]
+                if len(rows) != 1 or not rows[0].get("name"):
+                    raise ValueError("转发聊天身份不唯一")
+                name = rows[0]["name"]
+                if len([row for row in storage.list_chats(q=name) if row["name"] == name]) != 1:
+                    raise ValueError("转发聊天名称重复，GUI不能唯一定位")
+                return name
+
+            chat_name, target_name = unique_name(checked["recipients"][chat_id]), unique_name(checked["recipients"][target_id])
+            before = {str(row["server_id"]) for row in storage.list_messages(target_id, limit=30, include_resources=False)["items"]}
+            lease.check()
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+                try:
+                    receipt = actions.forward_merged(WeChatContext(windows), chat_name, list(picks), target_name)
+                except Exception as exc:
+                    sent = bool(getattr(exc, "committed", True))
+                    raise
+            sent = True
+        message = wait_forward_record(storage, target_id, sender_account_id, before, picks, stop, readback_seconds)
+        items = message["appmsg"]["forwarded_items"]
+        return {**receipt, "verified": True, "server_id": str(message["server_id"]), "local_id": message["local_id"],
+                "forwarded_items": [{k: item.get(k) for k in ("datatype", "text", "source_time")} for item in items]}
+    except Exception as exc:
+        if not hasattr(exc, "committed"):
+            exc.committed = sent
+        raise
+
+
+def wait_forward_record(storage, target_id: str, sender_account_id: str, before: set, picks: list[str],
+                        stop: threading.Event, seconds: float) -> dict:
+    """The new merged-forward message by this sender whose items match ``picks`` in order."""
+    deadline = time.monotonic() + seconds
+    from pyxllib.autogui.wechat_db import WeChatDbError
+    while time.monotonic() < deadline and not stop.is_set():
+        try:
+            storage.poll_updates()
+        except WeChatDbError:
+            stop.wait(0.5)  # transient snapshot race: the next poll decides
+            continue
+        for row in storage.list_messages(target_id, limit=30, include_resources=False)["items"]:
+            appmsg = row.get("appmsg") or {}
+            if (str(row["server_id"]) in before or row.get("sender_username") != sender_account_id
+                    or appmsg.get("app_type") != 19):
+                continue
+            items = appmsg.get("forwarded_items") or []
+            if forward_items_match(items, picks):
+                return row
+            raise RuntimeError(f"新合并转发内容与所选不一致：{[item.get('text') for item in items]}")
+        stop.wait(1)
+    raise TimeoutError("未确认合并转发送达；不得盲目重发")
+
+
+def share_link(chat_id: str, source_local_id: int, *, sender_account_id: str, target_id: str | None = None,
+               stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
+    """Forward the existing link card ``source_local_id`` of ``chat_id`` to ``target_id`` (default: same chat).
+
+    The card identity (title, url) comes from the archived message, never from
+    the caller. Delivery is a new app_type 5 message by this sender with the same
+    url. Never retries; exceptions carry ``committed``.
+    """
+    from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
+    from backend.core.messaging.wechat_resource_acquisition import poll_archive
+    from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.context import WeChatContext
+    from backend.core.messaging.wechat_vision.window import WeChatWindows
+    target_id = target_id or chat_id
+    stop = stop_event or threading.Event()
+    sent = False
+    try:
+        with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-share-link:{sender_account_id}:{chat_id}', stop_event=stop) as lease:
+            checked = check_account(sender_account_id, [chat_id, target_id])
+            storage = get_account_storage(sender_account_id)
+            poll_archive(storage)
+            rows = storage.list_messages(chat_id, local_id=int(source_local_id), limit=1, include_resources=False)["items"]
+            card = (rows[0].get("appmsg") or {}) if len(rows) == 1 and rows[0]["local_id"] == int(source_local_id) else {}
+            if card.get("app_type") != 5 or not card.get("url") or not card.get("title"):
+                raise ValueError("源消息不是带标题和链接的链接卡片")
+            names = {}
+            for username in {chat_id, target_id}:
+                found = [row for row in storage.list_chats(q=username) if row["username"] == username]
+                if len(found) != 1 or not found[0].get("name") or len(
+                        [row for row in storage.list_chats(q=found[0]["name"]) if row["name"] == found[0]["name"]]) != 1:
+                    raise ValueError("聊天名称不唯一，GUI不能唯一定位")
+                names[username] = found[0]["name"]
+            before = {str(row["server_id"]) for row in storage.list_messages(target_id, limit=30, include_resources=False)["items"]}
+            lease.check()
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+                try:
+                    from urllib.parse import urlparse
+                    receipt = actions.share_link(WeChatContext(windows), names[chat_id], card["title"], names[target_id],
+                                                 card_host=urlparse(card["url"]).netloc)
+                except Exception as exc:
+                    sent = bool(getattr(exc, "committed", True))
+                    raise
+            sent = True
+        message = wait_link_card(storage, target_id, sender_account_id, before, card["url"], stop, readback_seconds)
+        return {**receipt, "verified": True, "server_id": str(message["server_id"]), "local_id": message["local_id"],
+                "title": message["appmsg"].get("title"), "url": message["appmsg"].get("url")}
+    except Exception as exc:
+        if not hasattr(exc, "committed"):
+            exc.committed = sent
+        raise
+
+
+def wait_link_card(storage, target_id: str, sender_account_id: str, before: set, url: str,
+                   stop: threading.Event, seconds: float) -> dict:
+    """The new app_type 5 message by this sender carrying exactly ``url``."""
+    from pyxllib.autogui.wechat_db import WeChatDbError
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not stop.is_set():
+        try:
+            storage.poll_updates()
+        except WeChatDbError:
+            stop.wait(0.5)
+            continue
+        for row in storage.list_messages(target_id, limit=30, include_resources=False)["items"]:
+            appmsg = row.get("appmsg") or {}
+            if str(row["server_id"]) in before or row.get("sender_username") != sender_account_id:
+                continue
+            if appmsg.get("app_type") == 5:
+                if appmsg.get("url") != url:
+                    raise RuntimeError(f"新链接卡片 url 不一致：{appmsg.get('url')}")
+                return row
+        stop.wait(1)
+    raise TimeoutError("未确认链接卡片送达；不得盲目重发")
+
+
+def forward_items_match(items: list[dict], picks: list[str]) -> bool:
+    return len(items) == len(picks) and all(pick in str(item.get("text") or "") for item, pick in zip(items, picks))
+
+
 def _computer_use_send(sender_account_id: str, checked: dict, target: str, name: str, windows: list[int],
                    image: Path, kind: str, lease, stop: threading.Event, client_factory, timeout: float) -> dict:
     """Explicitly selected Codex Computer Use turn (costs AI tokens)."""

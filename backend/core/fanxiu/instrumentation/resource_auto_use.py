@@ -962,6 +962,46 @@ def _packed_config_value(
     return array[index] if index is not None and 0 <= index < len(array) else None
 
 
+def read_runtime_config_row_from_closure(reader, row, *, fields):
+    """Decode a loaded anonymous config row using its own captured column map.
+
+    Some current UI wrappers retain cfg after the named global index was
+    unloaded. Only the row's declared __index captures supply its schema.
+    Ambiguous maps and absent fields fail closed; no Lua method is invoked.
+    """
+    packed = reader.table(row.address)
+    meta = reader.table(packed['metatable'])
+    pending = [meta['fields'].get('__index')]
+    seen = set()
+    maps = {}
+    while pending:
+        function = pending.pop()
+        if not isinstance(function, LuaRef) or function.kind != 'function' or function.address in seen:
+            continue
+        if len(seen) >= 4:
+            raise FanxiuRuntimeMemoryError('Anonymous config closure budget exceeded')
+        seen.add(function.address)
+        for value in reader.lua_closure_upvalues(function.address)['upvalues']:
+            if not isinstance(value, LuaRef):
+                continue
+            if value.kind == 'function':
+                pending.append(value)
+            elif value.kind == 'table':
+                indexes = reader.fields(value)
+                if all(as_int(indexes.get(key)) is not None and as_int(indexes[key]) > 0 for key in fields):
+                    maps[value.address] = {k: as_int(v) for k, v in indexes.items()
+                                           if isinstance(k, str) and as_int(v) is not None}
+    if len(maps) != 1:
+        raise FanxiuRuntimeMemoryError('Anonymous config column map is not unique')
+    indexes = next(iter(maps.values()))
+    defaults = read_runtime_config_defaults(reader, {0: row}, indexes)
+    result = {key: _packed_config_value(reader, row, indexes, key) for key in fields}
+    result = {key: defaults.get(key) if value is None else value for key, value in result.items()}
+    if any(value is None for value in result.values()):
+        raise FanxiuRuntimeMemoryError('Anonymous config fields incomplete')
+    return result
+
+
 def read_runtime_config_rows(reader, rows, *, environment_address, group_name, table_name, fields,
                              state_address=None):
     """Project already-loaded packed config rows, including declared defaults.

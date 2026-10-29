@@ -20,6 +20,31 @@ _REASONS = {'Empty': '空位', 'LevelUp': '装配', 'Shengji': '祭炼',
             'Xilian': '重铸', 'Shenzhu': '铸魂'}
 
 
+def read_domain_equipment_recast_material() -> dict:
+    """Read the cost item already resolved by the game's reforge panel.
+
+    DomainData is a resident model; this does not open UI or call Lua. Missing
+    cache means the panel has not resolved its cost, never the legacy 29300 ID.
+    """
+    from .item_resources import read_item_available_counts
+
+    def read(c):
+        value = read_ui_object_field(c, c.binding.environment_address, 'DomainMgr')
+        for key in ('inst', 'Model', 'DomainData', 'V_SophisticateCostItemId'):
+            reference = table_ref(value)
+            if reference is None:
+                raise FanxiuRuntimeMemoryError('镇物重铸材料配置未加载', code='runtime_incomplete')
+            value = read_ui_object_field(c, reference.address, key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0 or int(value) != value:
+            raise FanxiuRuntimeMemoryError('镇物重铸材料 ID 无效', code='runtime_incomplete')
+        return int(value)
+
+    item_id = read_ui_runtime_snapshot(
+        ['DomainMgr', 'inst', 'Model', 'DomainData', 'V_SophisticateCostItemId'], read)
+    counts, evidence = read_item_available_counts([item_id])
+    return {'item_id': item_id, 'count': counts[item_id], 'evidence': evidence}
+
+
 def read_domain_equipment_activation() -> dict:
     """Read a fresh complete overview; missing or still-calculating data raises."""
     def read(c):

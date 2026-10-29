@@ -51,6 +51,9 @@ def recover_active_challenge_state(context):
     for _ in range(10):
         frame = context.cur_frame(update=True)
         text = _page_text(context, frame)
+        if dismiss_challenge_tutorial(context, frame, text):
+            yield from context.wait_action_settle(1)
+            continue
         active = read_active_challenge_state(context, frame)
         if active:
             return active
@@ -112,6 +115,21 @@ def resolve_challenge_digits(line, candidates):
     return digits.pop() if len(digits) == 1 else None
 
 
+def dismiss_challenge_tutorial(context, frame, text):
+    """Consume only an explicitly labelled tutorial control in the current frame."""
+    if '玄天镇魔说明' not in text:
+        return False
+    for title in ('下一页', '我知道了', '知道了'):
+        target = context.find_ocr_text(
+            CHALLENGE, title, in_shapes=('教学按钮',), frame_data_url=frame,
+        )
+        if target is not None:
+            context.click_frame_point(CHALLENGE, target.x + target.w / 2,
+                                      target.y + target.h / 2)
+            return True
+    raise RuntimeError('玄天镇魔教学页按钮未确认，保留现场')
+
+
 def read_challenge_stage(context, frame):
     """确认当前主页，再读其可见关卡；艺术字体不再决定挑战身份。
 
@@ -145,11 +163,17 @@ def resolve_partner_level(values):
     raise ValueError(f'伙伴等级识别未形成多数一致：{values}')
 
 
-def _upgrade_state(context):
+def _upgrade_state(context, *, allow_insufficient=False):
     deadline = time.monotonic() + 20
     while True:
         frame = context.cur_frame(update=True)
         try:
+            material = _text(context, PARTNERS, '升级材料', frame)
+            amount = re.fullmatch(r'(\d+)/(\d+)', material)
+            # 新周期尚未解锁的伙伴没有等级徽章。材料不足已能直接
+            # 证明本轮不可升级，无需用未解锁卡片凑等级多数证据。
+            if allow_insufficient and amount and int(amount[2]) > 0 and int(amount[1]) < int(amount[2]):
+                return int(amount[1]), int(amount[2]), None
             # 同一徽章多种 padding 的读数并非独立证据。统一升星让
             # 所有伙伴等级一致，用同帧三个独立徽章验证，单处漏字
             # 或 5/0 混淆不能覆盖另两处的一致结果。
@@ -158,7 +182,7 @@ def _upgrade_state(context):
                 for shape in ('伙伴等级', '伙伴等级2', '伙伴等级3')
             ])
             return parse_upgrade_state(
-                _text(context, PARTNERS, '升级材料', frame),
+                material,
                 level,
             )
         except ValueError:
@@ -170,7 +194,7 @@ def _upgrade_state(context):
 def upgrade_partners(context):
     """底部『升星』统一升所有伙伴；卡片上的可升级只打开说明。"""
     yield from context.wait_scene_exact([PARTNERS], timeout=15)
-    before = yield from _upgrade_state(context)
+    before = yield from _upgrade_state(context, allow_insufficient=True)
     initial = before
     for _ in range(100):
         if before[0] < before[1]:
@@ -238,6 +262,9 @@ def wait_challenge_result(context, *, before_stage, timeout=900, observed_branch
         frame = context.cur_frame(update=True)
         text = _page_text(context, frame)
         last_text = text
+        if dismiss_challenge_tutorial(context, frame, text):
+            yield from context.wait_action_settle(1)
+            continue
         active = read_active_challenge_state(context, frame)
         if active:
             observed, branch = True, 'battle'

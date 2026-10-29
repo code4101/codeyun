@@ -84,11 +84,11 @@ def use_prayer_pearls(
         for _ in range(8):
             check_stopped()
             frame = context.cur_frame(update=True)
-            tokens = context.ocr_tokens_in_shapes(
-                PRAYER_MAIN, ('祈愿',), frame_data_url=frame,
-            )
-            # token 接口按字返回“祈”“愿”，不能按整行比较单个 token。
-            if ''.join(''.join(str(row.get('text') or '').split()) for row in tokens) == '祈愿':
+            # 标注区含图标和红点，OCR 可能同时返回装饰字符；按真实
+            # 相邻文字定位按钮，不把整个区域拼成一个必须完全相等的字符串。
+            if context.find_ocr_text(
+                PRAYER_MAIN, '祈愿', in_shapes=('祈愿',), frame_data_url=frame,
+            ) is not None:
                 break
             yield from context.wait_action_settle(0.35)
         else:

@@ -2,7 +2,7 @@
 from datetime import datetime
 
 from .runtime_memory import FanxiuRuntimeMemoryError, as_int, table_ref
-from .resource_auto_use import read_runtime_config_rows
+from .resource_auto_use import read_runtime_config_rows, read_runtime_config_row_from_closure
 from .ui_runtime_context import (
     read_active_ui_window_panels, read_ui_object_field,
     read_ui_runtime_snapshot, read_ui_selected_tab_panel,
@@ -46,6 +46,14 @@ def read_national_challenge_panel():
             game_type = as_int(field(panel, 'V_GameType'))
             chapter = table_ref(field(panel, 'InitTypeData'))
             chapter_id = as_int(field(chapter.address, 'id')) if chapter else None
+            # 新版页签数据包裹原生配置为 cfg，而旧版直接保存 id。
+            # 保留同一章节校验，通过现有 packed-config 解码器读取。
+            if chapter_id is None and chapter:
+                chapter_config = table_ref(field(chapter.address, 'cfg'))
+                if chapter_config:
+                    chapter_row = read_runtime_config_row_from_closure(
+                        c.reader, chapter_config, fields=('id', 'name'))
+                    chapter_id = as_int(chapter_row['id'])
             if (any(v is None or v <= 0 for v in values.values())
                     or show != values['layer'] or game_type != values['type']
                     or chapter_id != values['stage']):

@@ -468,3 +468,319 @@ def wait_complete(context: WeChatContext, complete, *, timeout: float = 30.0) ->
         if time.monotonic() >= deadline:
             raise SceneNotFound('附件未在时限内下载完成', context.frames)
         time.sleep(0.8)
+
+
+# -- multi-select → merged forward ---------------------------------------------
+#
+# Observed on Windows WeChat 4 (standard layout): right-click menu 「多选」 checks
+# the clicked message and shows a hollow circle left of every message, aligned
+# with the message's first row (sender name / bubble top), plus a bottom bar
+# 逐条转发 / 合并转发 / 复制 / 收藏 / 保存 / 删除 and a ✕ that leaves the mode.
+# 合并转发 opens the 「微信发送给」 window: 最近聊天 rows carry member counts,
+# the right column lists the selected targets above the record preview, and
+# 发送 sends once. While the mode is on the annotated scenes do not match, so
+# geometry comes from the chat panel measured before entering it.
+
+CHECK_GREEN = (96, 193, 7)  # BGR of the checked circle
+FORWARD_WINDOW = '微信发送给'
+
+
+def find_circles(image: np.ndarray, strip: tuple[int, int, int, int]) -> list[dict]:
+    """Selection circles in ``strip`` (x, y, w, h): [{'x', 'y', 'checked'}] top to bottom."""
+    x, y, w, h = strip
+    region = image[y:y + h, x:x + w].astype(np.int16)
+    background = np.median(region.reshape(-1, 3), axis=0)
+    mask = (np.abs(region - background).max(axis=2) > 24).astype(np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    count, _, stats, centroids = cv2.connectedComponentsWithStats(mask)
+    circles = []
+    for (left, top, width, height, _area), (cx, cy) in zip(stats[1:], centroids[1:]):
+        if not (14 <= width <= 26 and 14 <= height <= 26):
+            continue
+        patch = region[top:top + height, left:left + width]
+        green = int((np.abs(patch - np.array(CHECK_GREEN)).max(axis=2) < 40).sum())
+        circles.append({'x': float(x + cx), 'y': float(y + cy), 'checked': bool(green >= 0.3 * width * height)})
+    return sorted(circles, key=lambda c: c['y'])
+
+
+def circle_for(circles: list[dict], text_y: float, *, slack: float = 12) -> dict | None:
+    """The circle of the message whose text line is at ``text_y``: nearest circle at or above it."""
+    above = [c for c in circles if c['y'] <= text_y + slack]
+    return above[-1] if above else None
+
+
+def forward_target_rows(lines: list[dict], name: str) -> list[dict]:
+    """OCR rows equal to ``name`` once the group member count and whitespace are stripped."""
+    return [line for line in lines if GROUP_COUNT.sub('', compact(line['text'])) == compact(name)]
+
+
+def unique_message_line(lines: list[dict], key: str) -> dict:
+    found = [line for line in lines if compact(key) in compact(line['text'])]
+    if len(found) != 1:
+        raise SceneNotFound(f'「{key}」在消息区命中 {len(found)} 处，须恰好 1 处', [])
+    return found[0]
+
+
+class SendOnce:
+    """Guard: the send click happens at most once per action, whatever fails later."""
+
+    def __init__(self):
+        self.clicked = False
+
+    def __call__(self, click) -> None:
+        if self.clicked:
+            raise RuntimeError('发送已点击过一次，禁止再次点击')
+        self.clicked = True
+        click()
+
+
+def _wait_popup(context: WeChatContext, predicate, timeout: float = 4.0):
+    end = time.monotonic() + timeout
+    while True:
+        for frame in context.observe():
+            if not frame.main and predicate(frame):
+                return frame
+        if time.monotonic() >= end:
+            return None
+        time.sleep(0.15)
+
+
+def _bottom_bar(context: WeChatContext, box) -> dict:
+    frame = context.observe()[0]
+    x, y, w, h = box
+    lines = context.ocr(frame, (x, y + h, w, frame.size[1] - y - h))
+    return {line['text'].strip(): line for line in lines}
+
+
+def _box(line: dict) -> tuple:
+    return line['x'], line['y'], line['w'], line['h']
+
+
+def forward_merged(context: WeChatContext, chat_name: str, picks: list[str], target_name: str, *,
+                   reset_chat: str = '文件传输助手', timeout: float = 6.0) -> dict:
+    """Multi-select the messages whose visible text contains each of ``picks`` and merge-forward them.
+
+    Every pick must hit exactly one OCR line in the visible message area. The
+    exception attribute / result key ``committed`` is False before 发送 was
+    clicked and True after. On any outcome the dialog is cancelled, multi-select
+    is left with ✕ and the chat view is reset by switching to ``reset_chat`` and
+    back. Delivery is proven by the caller's archive readback (app_type 19).
+    """
+    if not picks or len(set(picks)) != len(picks):
+        raise ValueError('picks 须为非空且互不相同的消息文字')
+    send = SendOnce()
+    try:
+        open_chat(context, chat_name, timeout=timeout)
+        scroll_to_latest(context)
+        panel = context.is_visible('聊天面板', update=True)
+        box = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
+        lines = context.ocr(panel, box)
+        hits = [unique_message_line(lines, key) for key in picks]
+        first = hits[0]
+        context.windows.click(panel.hwnd, first['x'] + first['w'] / 2, first['y'] + first['h'] / 2, button='right')
+        menu = _wait_popup(context, lambda f: bool(context.find_text('多选', frame=f)), timeout)
+        if menu is None:
+            raise SceneNotFound('右键后没有出现含「多选」的菜单', context.frames)
+        item = context.find_text('多选', frame=menu)[0]
+        context.windows.click(menu.hwnd, item['x'] + item['w'] / 2, item['y'] + item['h'] / 2)
+        context.wait_until(lambda ctx: '合并转发' in _bottom_bar(ctx, box), timeout=timeout,
+                           message='点「多选」后没有出现底栏「合并转发」')
+        strip = (box[0], box[1], 48, box[3])
+        for hit in hits:
+            circle = circle_for(find_circles(context.observe()[0].image, strip), hit['y'])
+            if circle is None:
+                raise SceneNotFound(f'没有找到「{hit["text"]}」所在消息的选择圈', context.frames)
+            if not circle['checked']:
+                context.windows.click(panel.hwnd, circle['x'], circle['y'])
+                time.sleep(0.4)
+            again = circle_for(find_circles(context.observe()[0].image, strip), hit['y'])
+            if again is None or not again['checked']:
+                raise SceneNotFound(f'「{hit["text"]}」勾选后复查未选中', context.frames)
+        checked = [c for c in find_circles(context.observe()[0].image, strip) if c['checked']]
+        if len(checked) != len(picks):
+            raise SceneNotFound(f'已勾选 {len(checked)} 条，与所选 {len(picks)} 条不符', context.frames)
+        context.click_box(context.observe()[0], _box(_bottom_bar(context, box)['合并转发']))
+        send_in_forward_dialog(context, target_name, send, preview_key='聊天记录', timeout=timeout)
+        return {'transport': 'wechat-vision', 'committed': True, 'chat_name': chat_name,
+                'target_name': target_name, 'picks': [hit['text'] for hit in hits]}
+    except Exception as exc:
+        exc.committed = send.clicked
+        raise
+    finally:
+        _restore_after_forward(context, chat_name, reset_chat)
+
+
+def compact(text: str) -> str:
+    """OCR spacing is unreliable: compare text with all whitespace removed."""
+    return re.sub(r'\s+', '', text or '')
+
+
+def send_in_forward_dialog(context: WeChatContext, target_name: str, send: 'SendOnce', *, preview_key: str,
+                           timeout: float = 6.0) -> None:
+    """In 「微信发送给」: pick the unique ``target_name`` row, prove it is the only target, press 发送 once."""
+    dialog = _wait_popup(context, lambda f: f.title == FORWARD_WINDOW, timeout)
+    if dialog is None:
+        raise SceneNotFound('没有出现「微信发送给」窗口', context.frames)
+    width = dialog.size[0]
+    rows = forward_target_rows([l for l in context.ocr(dialog) if l['x'] < width * 0.45], target_name)
+    if len(rows) != 1:
+        raise SceneNotFound(f'转发目标「{target_name}」在列表中命中 {len(rows)} 处，须恰好 1 处', context.frames)
+    context.click_box(dialog, _box(rows[0]))
+    time.sleep(0.6)
+    dialog = _wait_popup(context, lambda f: f.title == FORWARD_WINDOW, timeout)
+    if dialog is None:
+        raise SceneNotFound('选择目标后「微信发送给」窗口消失', context.frames)
+    right = [l for l in context.ocr(dialog) if l['x'] >= width * 0.45]
+    verify_forward_selection(right, target_name, preview_key=preview_key)
+    button = [l for l in right if compact(l['text']) == '发送']
+    if len(button) != 1:
+        raise SceneNotFound('转发窗口「发送」按钮不唯一', context.frames)
+    send(lambda: context.click_box(dialog, _box(button[0])))
+    context.wait_until(lambda ctx: _wait_popup(ctx, lambda f: f.title == FORWARD_WINDOW, 0) is None,
+                       timeout=timeout, message='点「发送」后转发窗口未关闭')
+
+
+def verify_forward_selection(right_lines: list[dict], target_name: str, *, preview_key: str = '聊天记录') -> None:
+    """Right column of 「微信发送给」: between 发送给 and the preview (``preview_key``) only ``target_name``."""
+    header = next((l for l in right_lines if compact(l['text']).startswith('发送给')), None)
+    preview = next((l for l in right_lines if compact(preview_key) in compact(l['text']) and header and l['y'] > header['y']), None)
+    if header is None or preview is None:
+        raise SceneNotFound(f'转发窗口右栏未识别（发送给/预览「{preview_key}」）', [])
+    chosen = [GROUP_COUNT.sub('', l['text'].strip()).strip() for l in right_lines
+              if header['y'] + 5 < l['y'] < preview['y'] - 5 and l['text'].strip() not in ('', '移除')]
+    if chosen != [target_name]:
+        raise SceneNotFound(f'「发送给」应只有「{target_name}」，实际 {chosen}', [])
+
+
+def link_card_line(lines: list[dict], title: str, host: str, *, below: float = 48, bubble: float = 110) -> dict:
+    """The title line of the real link card: its url host within ~2 lines below, and no
+    「聊天记录」 footer in the same bubble (a merged-forward preview may quote the title)."""
+    def near(line, other, limit):
+        return 0 < other['y'] - line['y'] <= limit and abs(other['x'] - line['x']) < 60
+    host_key = compact(host).lower()
+    found = [line for line in lines if compact(title) in compact(line['text'])
+             and any(host_key in compact(o['text']).lower() for o in lines if near(line, o, below))
+             and not any('聊天记录' in compact(o['text']) for o in lines if near(line, o, bubble))]
+    if len(found) != 1:
+        raise SceneNotFound(f'链接卡片「{title}」（{host}）在消息区命中 {len(found)} 处，须恰好 1 处', [])
+    return found[0]
+
+
+def share_link(context: WeChatContext, chat_name: str, card_key: str, target_name: str, *, card_host: str,
+               reset_chat: str = '文件传输助手', timeout: float = 6.0) -> dict:
+    """Forward the visible link card whose text contains ``card_key`` (right-click 转发…) to ``target_name``.
+
+    The menu must offer 转发 exactly once; the 「微信发送给」 preview must show the
+    card key. ``committed`` follows the single 发送 click; the caller proves
+    delivery by readback (app_type 5, same url).
+    """
+    send = SendOnce()
+    try:
+        open_chat(context, chat_name, timeout=timeout)
+        scroll_to_latest(context)
+        panel = context.is_visible('聊天面板', update=True)
+        box = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
+        hit = link_card_line(context.ocr(panel, box), card_key, card_host)
+        context.windows.click(panel.hwnd, hit['x'] + hit['w'] / 2, hit['y'] + hit['h'] / 2, button='right')
+        is_forward = lambda line: compact(line['text']).rstrip('.…') == '转发'
+        menu = _wait_popup(context, lambda f: any(is_forward(l) for l in context.ocr(f)), timeout)
+        if menu is None:
+            raise SceneNotFound('右键后没有出现含「转发…」的菜单', context.frames)
+        items = [l for l in context.ocr(menu) if is_forward(l)]
+        if len(items) != 1:
+            raise SceneNotFound(f'菜单里「转发…」有 {len(items)} 项', context.frames)
+        context.windows.click(menu.hwnd, items[0]['x'] + items[0]['w'] / 2, items[0]['y'] + items[0]['h'] / 2)
+        send_in_forward_dialog(context, target_name, send, preview_key=card_key, timeout=timeout)
+        return {'transport': 'wechat-vision', 'committed': True, 'chat_name': chat_name,
+                'target_name': target_name, 'card': hit['text']}
+    except Exception as exc:
+        exc.committed = send.clicked
+        raise
+    finally:
+        _restore_after_forward(context, chat_name, reset_chat)
+
+
+def wait_file_stable(path: Path, *, timeout: float = 60.0, settle: float = 1.5, poll: float = 0.5,
+                     clock=time.monotonic, sleep=time.sleep) -> int:
+    """Wait until ``path`` exists with a nonzero size unchanged for ``settle`` seconds; returns the size."""
+    deadline = clock() + timeout
+    last, since = None, None
+    while True:
+        size = path.stat().st_size if path.exists() else None
+        if size and size == last:
+            if clock() - since >= settle:
+                return size
+        else:
+            last, since = size, clock()
+        if clock() >= deadline:
+            raise SceneNotFound(f'{path.name} 未在 {timeout:.0f} 秒内下载完成（当前 {size}）', [])
+        sleep(poll)
+
+
+def download_video(context: WeChatContext, chat_name: str, thumbnail: Path, original: Path, *,
+                   reset_chat: str = '文件传输助手', timeout: float = 60.0) -> dict:
+    """Open the video bubble showing ``thumbnail`` so WeChat downloads ``original``; close the player again.
+
+    WeChat 4 keeps ``<md5>_thumb.jpg`` next to the later ``<md5>.mp4`` under
+    msg/video/YYYY-MM. The bubble is found by the thumbnail (play/download
+    overlay lowers the score, hence 0.7), the click must open a new player
+    window, and success is the original file appearing with a stable size.
+    """
+    image = (cv2.imdecode(np.fromfile(str(thumbnail), dtype=np.uint8), cv2.IMREAD_COLOR)
+             if thumbnail.is_file() else None)
+    if image is None:
+        raise ValueError(f'缩略图不可读：{thumbnail}')
+    if original.exists() and original.stat().st_size:
+        return {'already_downloaded': True, 'size': original.stat().st_size, 'path': str(original)}
+    before = set()
+    try:
+        open_chat(context, chat_name)
+        scroll_to_latest(context)
+        frame, bubble = find_image_bubble(context, image, min_score=0.7,
+                                          done=lambda: original.exists() and original.stat().st_size > 0)
+        if bubble is None:  # WeChat fetched it while scrolling
+            return {'already_downloaded': True, 'size': wait_file_stable(original, timeout=timeout), 'path': str(original)}
+        before = {item.hwnd for item in context.observe()}
+        context.click_box(frame, bubble.box)
+        # A not-yet-downloaded bubble (download arrow) may fetch in place before any player opens.
+        player = _wait_popup(context, lambda f: f.hwnd not in before or original.exists(), 20)
+        if player is None and not original.exists():
+            raise SceneNotFound('点击视频气泡后既没有播放窗口也没有开始下载', context.frames)
+        size = wait_file_stable(original, timeout=timeout)
+        return {'already_downloaded': False, 'size': size, 'path': str(original),
+                'player_title': player.title if player is not None and player.hwnd not in before else None,
+                'bubble_score': round(float(bubble.similarity), 3)}
+    finally:
+        try:
+            for item in context.observe()[1:]:
+                if item.hwnd not in before:
+                    context.windows.close(item.hwnd)
+            time.sleep(0.5)
+            open_chat(context, reset_chat)
+            open_chat(context, chat_name)
+        except Exception:
+            logger.exception('download_video: 复原失败')
+
+
+def _restore_after_forward(context: WeChatContext, chat_name: str, reset_chat: str) -> None:
+    """Cancel the dialog, leave multi-select with ✕, then reload the chat view."""
+    try:
+        dialog = _wait_popup(context, lambda f: f.title == FORWARD_WINDOW, 0)
+        if dialog is not None:
+            cancel = [l for l in context.ocr(dialog) if l['text'].strip() == '取消']
+            if cancel:
+                context.click_box(dialog, _box(cancel[0]))
+            else:
+                context.windows.close(dialog.hwnd)
+            time.sleep(0.6)
+        frame = context.observe()[0]
+        bar = {l['text'].strip(): l for l in context.ocr(frame, (0, frame.size[1] * 3 // 4, frame.size[0], frame.size[1] // 4))}
+        if '合并转发' in bar and '删除' in bar:
+            delete = bar['删除']
+            # ✕ sits one slot right of 删除, on the icon row above the labels.
+            context.windows.click(frame.hwnd, delete['x'] + delete['w'] / 2 + 51, delete['y'] - 7)
+            time.sleep(0.8)
+        open_chat(context, reset_chat)
+        open_chat(context, chat_name)
+    except Exception:
+        logger.exception('forward_merged: 复原失败')

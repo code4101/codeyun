@@ -53,15 +53,18 @@ def prepare_resource_acquisition(account_id: str, chat_id: str, local_id: int) -
     appmsg = message.get("appmsg") or {}
     image = message.get("local_type_normalized", message.get("local_type")) == 3
     file = appmsg.get("app_type") == 6
-    if not image and not file and (appmsg.get("app_type") != 19 or not appmsg.get("forwarded_items")):
-        raise ValueError("本接口仅接收普通图片、文件或已解析的合并转发记录")
+    video = video_message(message)
+    if not image and not file and not video and (appmsg.get("app_type") != 19 or not appmsg.get("forwarded_items")):
+        raise ValueError("本接口仅接收普通图片、文件、视频或已解析的合并转发记录")
     chats = [item for item in storage.list_chats(q=chat_id) if item["username"] == chat_id]
     if len(chats) != 1 or not chats[0].get("name"):
         raise ValueError("目标聊天身份不唯一")
     name = chats[0]["name"]
     if len([item for item in storage.list_chats(q=name) if item["name"] == name]) != 1:
         raise ValueError("目标聊天名称重复，不能安全进行 GUI 定位")
-    entries = ([{"data_index": "0", "datatype": 2}] if image else
+    entries = ([{"data_index": "0", "datatype": 4, "data_size": video["length"], "full_md5": video["md5"],
+                 "play_length": video["play_length"], "thumb_size": video["thumb_size"]}] if video else
+               [{"data_index": "0", "datatype": 2}] if image else
                [{"data_index": "0", "datatype": 8, "file_name": appmsg.get("title", ""),
                  "data_size": appmsg.get("total_size"), "full_md5": appmsg.get("md5")}] if file else
                [{key: entry[key] for key in ("data_index", "datatype", "speaker", "source_time", "text",
@@ -69,10 +72,57 @@ def prepare_resource_acquisition(account_id: str, chat_id: str, local_id: int) -
                for entry in appmsg["forwarded_items"]])
     return {"account_id": account_id, "chat_id": chat_id, "local_id": local_id,
             "chat_name": name, "message_time": message.get("create_time_text"), "entries": entries,
-            "message_kind": "image" if image else "file" if file else "merged_forward",
-            "forward_title": appmsg.get("title", "") if not image and not file else "",
+            "message_kind": "video" if video else "image" if image else "file" if file else "merged_forward",
+            "forward_title": appmsg.get("title", "") if not image and not file and not video else "",
+            "video_month": time.strftime("%Y-%m", time.localtime(int(message["create_time"]))) if video else None,
             "sender_id": message.get("sender_username"), "sender_name": message.get("sender_name"),
             "reference_resources": storage.message_resources(chat_id, local_id) if image else None}
+
+
+def video_message(message: dict) -> dict | None:
+    """Type-43 identity from the message XML: transcoded mp4 md5/length, play length, thumb length."""
+    import re
+    if message.get("local_type_normalized", message.get("local_type")) != 43:
+        return None
+    node = re.search(r"<videomsg\s([^>]*)>", str(message.get("message_content") or message.get("message_text") or ""))
+    attrs = dict(re.findall(r'(\w+)="([^"]*)"', node.group(1))) if node else {}
+    if not re.fullmatch(r"[0-9a-f]{32}", attrs.get("md5", "")) or not attrs.get("length", "").isdigit():
+        raise ValueError("视频消息缺少可核验的 md5/length")
+    return {"md5": attrs["md5"], "length": int(attrs["length"]),
+            "play_length": int(attrs["playlength"]) if attrs.get("playlength", "").isdigit() else None,
+            "thumb_size": int(attrs["cdnthumblength"]) if attrs.get("cdnthumblength", "").isdigit() else None}
+
+
+def video_thumbnail(account_root: Path, month: str, thumb_size: int | None) -> Path:
+    """The single msg/video/<month>/*_thumb.jpg whose size equals the XML thumb length; ambiguity is refused."""
+    folder = Path(account_root) / "msg" / "video" / month
+    found = [path for path in folder.glob("*_thumb.jpg") if thumb_size and path.stat().st_size == thumb_size]
+    if len(found) != 1:
+        raise ValueError(f"视频缩略图无法唯一确定（{month} 下大小 {thumb_size} 的有 {len(found)} 个）")
+    return found[0]
+
+
+def video_duration(path: Path) -> float | None:
+    """ffprobe duration in seconds; None when ffprobe is unavailable."""
+    import shutil
+    import subprocess
+    if not shutil.which("ffprobe"):
+        return None
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True, timeout=30)
+    return float(out.stdout.strip()) if out.returncode == 0 and out.stdout.strip() else None
+
+
+def verify_video(path: Path, entry: dict) -> dict:
+    """Downloaded original must equal the XML md5/length and play about as long as playlength."""
+    import hashlib
+    data = path.read_bytes()
+    if len(data) != entry["data_size"] or hashlib.md5(data).hexdigest() != entry["full_md5"]:
+        raise ValueError("视频原件与消息记录的 md5/大小不一致")
+    duration = video_duration(path)
+    if duration is not None and entry.get("play_length") is not None and abs(duration - entry["play_length"]) > 1.5:
+        raise ValueError(f"视频时长 {duration:.1f}s 与消息 playlength {entry['play_length']}s 不符")
+    return {"size": len(data), "duration": duration}
 
 
 def _computer_use_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
@@ -169,7 +219,15 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
             actions.reset(context)
             actions.open_chat(context, plan["chat_name"])
             steps.append("opened chat")
-            if plan["message_kind"] == "merged_forward":
+            if plan["message_kind"] == "video":
+                entry = plan["entries"][0]
+                thumb = video_thumbnail(plan["account_root"], plan["video_month"], entry.get("thumb_size"))
+                original = thumb.with_name(thumb.name[:-len("_thumb.jpg")] + ".mp4")
+                result = actions.download_video(context, plan["chat_name"], thumb, original,
+                                                timeout=max(10.0, deadline - time.monotonic()))
+                steps.append(f"video {'cached' if result['already_downloaded'] else 'downloaded'}")
+                steps.append(f"verified {verify_video(original, entry)}")
+            elif plan["message_kind"] == "merged_forward":
                 first = next((entry.get("source_time") for entry in plan["entries"] if entry.get("source_time")), "")
                 record = actions.open_forward_record(context, plan["forward_title"], first)
                 steps.append("opened record")
@@ -258,6 +316,7 @@ def acquire_message_resources(account_id: str, chat_id: str, local_id: int, *, a
         if not windows:
             raise RuntimeError("目标微信账号没有可操作窗口")
         plan.update(sender_pid=checked["sender"]["pid"], allowed_window_ids=windows,
+                    account_root=checked["sender"].get("account_root"),
                     pending=pending, force_gui=force_gui,
                     gui_lease={'resource': lease.resource, 'token': lease.token})
         if stop.is_set():
