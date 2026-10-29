@@ -180,6 +180,22 @@ def send_attachment(context: WeChatContext, chat_name: str, path: Path, kind: st
     """
     if kind not in {'image', 'file'}:
         raise ValueError('附件类型须为 image 或 file')
+    try:  # 点发送之前：任何异常都确定没发出（只附加 committed 信息，不改控制流）
+        similarity = _prepare_attachment_draft(context, chat_name, path, kind, copy_to_clipboard, timeout)
+    except Exception as exc:
+        exc.committed = False
+        raise
+    try:  # 已点发送：之后的异常都可能已发出
+        context.click('草稿待发送', '发送按钮')
+        context.wait_for('草稿待发送', absent=True, timeout=timeout)
+    except Exception as exc:
+        exc.committed = True
+        raise
+    return {'transport': 'wechat-vision', 'chat_name': chat_name, 'kind': kind, 'path': str(path),
+            'preview_similarity': similarity}
+
+
+def _prepare_attachment_draft(context, chat_name, path, kind, copy_to_clipboard, timeout):
     open_chat(context, chat_name, timeout=timeout)
     context.observe()
     if not draft_is_empty(context):
@@ -197,10 +213,7 @@ def send_attachment(context: WeChatContext, chat_name: str, path: Path, kind: st
         similarity = None
     if chat_title(context) != chat_name:
         raise SceneNotFound('粘贴后当前聊天已改变，未发送', context.frames)
-    context.click('草稿待发送', '发送按钮')
-    context.wait_for('草稿待发送', absent=True, timeout=timeout)
-    return {'transport': 'wechat-vision', 'chat_name': chat_name, 'kind': kind, 'path': str(path),
-            'preview_similarity': similarity}
+    return similarity
 
 
 def scroll_messages(context: WeChatContext, delta: int, *, settle: float = 2.0):

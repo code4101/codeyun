@@ -13,6 +13,7 @@ import {
   saveAiChatProviderConfig,
   updateAiChatProviderBaseUrl,
   updateAiChatProviderKey,
+  updateAiChatProviderKeyModels,
   type AiChatCreateCustomProviderRequest,
   type AiChatProviderSummary,
   type AiChatProvidersResponse,
@@ -562,6 +563,12 @@ export const useAiProviderStore = defineStore('aiProvider', {
 
     async updateProviderKey(providerId: string, keyId: string, apiKey: string) {
       const saved = await updateAiChatProviderKey(providerId, keyId, apiKey)
+      this.applySavedProviderConfig(saved)
+      return saved
+    },
+
+    async updateProviderKeyModels(providerId: string, keyId: string, models: string[]) {
+      const saved = await updateAiChatProviderKeyModels(providerId, keyId, dedupeModelNames(models))
       this.applySavedProviderConfig(saved)
       return saved
     },

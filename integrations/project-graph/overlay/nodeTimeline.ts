@@ -1,3 +1,4 @@
+import { adoptExtras, withExtras, type ExtraStore } from './nodeExtras';
 import { Project } from '@/core/Project';
 import { StageObject } from '@/core/stage/stageObject/abstract/StageObject';
 import { serialize, serializable } from '@graphif/serializer';
@@ -16,12 +17,19 @@ function timeline(project: Project) {
   if (!value) { value = new NodeTimestamps(); timelines.set(project, value); }
   return value;
 }
+const extraStores = new WeakMap<Project, ExtraStore>();
+function extras(project: Project) {
+  let store = extraStores.get(project);
+  if (!store) { store = new Map(); extraStores.set(project, store); }
+  return store;
+}
 export function applyNodeTimes(project: Project, objects: Objects) {
   for (const node of project.stage) {
     const target = node as StageObject & NodeTimes;
     delete target.createdAt; delete target.updatedAt;
     if (objects[node.uuid]) Object.assign(target, nodeTimes(objects[node.uuid]));
   }
+  adoptExtras(extras(project), project.stage, objects);
 }
 /** Seed after native init and persist completion without counting it as an edit. */
 export function initializeNodeTimeline(project: Project, archived: Objects, fileCreatedAt?: number) {
@@ -33,7 +41,7 @@ export function initializeNodeTimeline(project: Project, archived: Objects, file
   return JSON.stringify(before) !== JSON.stringify(completed);
 }
 export function captureNodes(project: Project): Objects {
-  const objects = timeline(project).capture(stageToObjects(serialize(project.stage)));
+  const objects = withExtras(extras(project), timeline(project).capture(stageToObjects(serialize(project.stage))));
   applyNodeTimes(project, objects);
   return objects;
 }

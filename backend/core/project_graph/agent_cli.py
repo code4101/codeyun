@@ -64,6 +64,10 @@ def main():
     nodes.add_argument('--limit', type=int, default=50)
     nodes.add_argument('--offset', type=int, default=0)
     nodes.add_argument('-q', help='Substring of title or body')
+    nodes.add_argument('--todo', action='store_true', help='Only nodes with a todo field')
+    due = commands.add_parser('due', help='Due todos (status=todo, nextTime<=now) with prerequisite state')
+    due.add_argument('doc_id', type=int)
+    due.add_argument('--now', help='ISO time with timezone; default now')
     graph = commands.add_parser('graph', help='Nodes and directed edges; --format md prints an indented tree')
     graph.add_argument('doc_id', type=int)
     graph.add_argument('--format', choices=['json', 'md'], default='json')
@@ -81,6 +85,7 @@ def main():
     edit_node.add_argument('node_id')
     edit_node.add_argument('--title')
     edit_node.add_argument('--body')
+    edit_node.add_argument('--todo', help='JSON todo patch, e.g. {"status": "done"}; null removes the todo')
     rm_node = commands.add_parser('rm-node', help='Delete a node and its edges')
     rm_node.add_argument('doc_id', type=int)
     rm_node.add_argument('node_id')
@@ -100,7 +105,8 @@ def main():
         'add-node': lambda api, s, u: api.agent_add_node(args.doc_id, api.AddNode(
             title=args.title, body=args.body, parentId=args.parent, expectedRevision=args.expected_revision), s, u),
         'edit-node': lambda api, s, u: api.agent_edit_node(args.doc_id, args.node_id, api.EditNode(
-            title=args.title, body=args.body, expectedRevision=args.expected_revision), s, u),
+            title=args.title, body=args.body, expectedRevision=args.expected_revision,
+            **({'todo': json.loads(args.todo)} if args.todo is not None else {})), s, u),
         'rm-node': lambda api, s, u: api.agent_remove_node(args.doc_id, args.node_id, args.expected_revision, s, u),
         'add-edge': lambda api, s, u: api.agent_add_edge(args.doc_id, api.AddEdge(
             source=args.source, target=args.target, label=args.label, expectedRevision=args.expected_revision), s, u),
@@ -130,7 +136,13 @@ def main():
                     'updatedAt': int(entry.updated_at * 1000), 'createdAt': created, 'collaborative': collaborative}
             return view.overview(objects, meta, body, f'{API_PREFIX}/{entry.id}/agent', created)
         if args.command == 'nodes':
-            return view.node_list(objects, body, args.sort, args.limit, args.offset, args.q, created)
+            return view.node_list(objects, body, args.sort, args.limit, args.offset, args.q, created, args.todo)
+        if args.command == 'due':
+            from datetime import datetime, timezone
+            from backend.core.project_graph import todos
+            moment = todos.parse_time(args.now) if args.now else datetime.now(timezone.utc).astimezone()
+            nodes, edges = view.split(objects, created)
+            return {'now': moment.isoformat(), 'items': todos.due(nodes, edges, moment)}
         if args.command == 'graph':
             return view.graph_markdown(objects, entry.title, created) if args.format == 'md' else view.graph(objects, created)
         result = view.node_detail(objects, args.node_id, body, image_address(entry.id), args.depth, created)

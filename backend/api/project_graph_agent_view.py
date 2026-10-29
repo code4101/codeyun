@@ -129,10 +129,25 @@ async def agent_overview(resource_id: int, session: Session = Depends(get_sessio
 @router.get('/{resource_id}/agent/nodes')
 async def agent_nodes(resource_id: int, sort: Literal['created_desc', 'created_asc', 'updated_desc'] = 'created_desc',
                       limit: int = Query(50, ge=1, le=1000), offset: int = Query(0, ge=0),
-                      q: str | None = Query(None, max_length=200),
+                      q: str | None = Query(None, max_length=200), todo: bool = False,
                       session: Session = Depends(get_session), user: User = Depends(agent_user)):
     _, objects, _, created = await load(session, user, resource_id)
-    return view.node_list(objects, body_reader(session, user), sort, limit, offset, q, created)
+    return view.node_list(objects, body_reader(session, user), sort, limit, offset, q, created, todo)
+
+
+@router.get('/{resource_id}/agent/todos/due')
+async def agent_todos_due(resource_id: int, now: str | None = Query(None, max_length=64),
+                          session: Session = Depends(get_session), user: User = Depends(agent_user)):
+    """Due todos with prerequisite state; the scheduler decides dispatch or postpone."""
+    from datetime import datetime, timezone
+    from backend.core.project_graph import todos
+    try:
+        moment = todos.parse_time(now) if now else datetime.now(timezone.utc).astimezone()
+    except ValueError as exc:
+        raise HTTPException(422, f'now 无效：{exc}') from exc
+    _, objects, _, created = await load(session, user, resource_id)
+    nodes, edges = view.split(objects, created)
+    return {'now': moment.isoformat(), 'items': todos.due(nodes, edges, moment)}
 
 
 @router.get('/{resource_id}/agent/graph')
@@ -164,6 +179,8 @@ class AddNode(BaseModel):
 class EditNode(BaseModel):
     title: str | None = Field(None, max_length=2000)
     body: str | None = Field(None, max_length=200_000)
+    # Partial todo update; explicit null removes the node's todo (see core/project_graph/todos.py).
+    todo: dict | None = None
     expectedRevision: int | None = Field(None, ge=0)
 
 
@@ -328,6 +345,11 @@ async def agent_edit_node(resource_id: int, node_id: str, body: EditNode, sessio
             result = {**result, 'documentId': created}
         return changes, result
     result = await commit_objects(session, user, resource_id, build, body.expectedRevision)
+    if 'todo' in body.model_fields_set:  # Partial todo update, null removes it.
+        todo = await commit_objects(session, user, resource_id,
+                                    ops_build([{'op': 'update_todo', 'id': node_id, 'todo': body.todo}]), None)
+        result = {**result, 'todo': todo.get('todo'), 'revision': todo['revision'],
+                  'changed': bool(result.get('changed')) or bool(todo.get('changed'))}
     if document_id is not None:
         result = {**result, 'changed': result.get('changed', True) or body_changed, 'documentId': document_id}
     return result

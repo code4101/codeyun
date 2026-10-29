@@ -44,6 +44,7 @@ import { BodyPreviewRenderer } from './bodyPreviewRenderer';
 import { subscribeBodyPreview } from './bodyPreviewSettings';
 import { readGallery, writeGallery, galleryGeneration, galleryObjects, archivedStage, adoptArchiveExtras } from './galleryArchive';
 import { captureNodes, initializeNodeTimeline, projectNodeEdit } from './nodeTimeline';
+import { writeNodeExtras } from './nodeExtrasArchive';
 import { GalleryHistory } from './galleryHistory';
 import { installGalleryCanvasDrag } from './galleryCanvasDrag';
 import { installGalleryCanvasDrop } from './galleryCanvasDrop';
@@ -383,9 +384,10 @@ async function boot() {
     get title() { return result.title || '绘图文档'; }
     async save() { await save(); }
     override async getFileContent(options: { includeThumbnail?: boolean } = {}) {
-      captureNodes(this);
+      const captured = captureNodes(this);
       const extension = galleryObjects(this);
-      return writeGallery(this, await super.getFileContent(options), extension);
+      // Node extras (todo) are not upstream fields: inject them into stage.msgpack.
+      return writeGallery(this, await writeNodeExtras(await super.getFileContent(options), captured), extension);
     }
   }
   project = new EmbeddedProject(URI.parse('codeyun:/document.prg'));

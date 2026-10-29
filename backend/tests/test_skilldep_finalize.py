@@ -536,3 +536,38 @@ def test_unpack_encrypted_archives_in_place_and_password_guard(tmp_path):
     assert prov['archives_unpacked'][0]['password_protected'] and 'PW' not in json.dumps(prov)
     assert json.loads((target / 'manifest.json').read_bytes())['manifest_revision'] == 2
     assert finalize.password_problems(target, ['data/a/Game/main.js']) == []
+
+
+def test_unpack_encrypted_archives_nested(tmp_path):
+    def seven(archive, src, pw):
+        finalize.subprocess.run(['7z', 'a', f'-p{pw}', str(archive), str(src)], check=True, capture_output=True)
+
+    (tmp_path / 'in1' / 'Mahjong').mkdir(parents=True)
+    (tmp_path / 'in1' / 'Mahjong' / 'a.js').write_bytes(b'a')
+    (tmp_path / 'in2').mkdir()
+    (tmp_path / 'in2' / 'b.js').write_bytes(b'b')
+    outer = tmp_path / 'Outer'
+    (outer / 'qp').mkdir(parents=True)
+    seven(outer / 'qp' / 'mj.zip', tmp_path / 'in1' / 'Mahjong', 'inner.cc')
+    seven(outer / 'qp' / 'lost.zip', tmp_path / 'in2' / 'b.js', 'nobody')
+    (outer / 'qp' / '解压密码=inner.cc.txt').write_bytes(b'')
+    seven(tmp_path / 'outer.7z', outer, 'OUT')
+    assert finalize.note_passwords(outer / 'qp' / '解压密码=inner.cc.txt') == ['inner.cc']
+
+    target = tmp_path / 'p'
+    files = {'data/outer.7z': (tmp_path / 'outer.7z').read_bytes(), 'data/n.txt': b'n', '说明.md': b'old',
+             'provenance.json': b'{}'}
+    finalize.write_package(target, 'sd-0123456789ab', files, records={}, scope={}, status='finalized', source={},
+                           native={'data/n.txt': 'text'}, strip_shells=False)
+    res = finalize.unpack_encrypted_archives(target, {'data/outer.7z': 'OUT'}, reason='t',
+                                             write={'说明.md': lambda u: str(len(u[0]['nested_unopened'])).encode()})
+    assert res['status'] == 'unpacked' and finalize.verify_package(target)['status'] == 'verified'
+    assert (target / 'data/Outer/qp/Mahjong/a.js').read_bytes() == b'a'
+    assert res['unopened'] == ['evidence/unopened-encrypted/data/Outer/qp/lost.zip']
+    assert not (target / 'data/Outer/qp/lost.zip').exists() and not (target / 'data/Outer/qp/mj.zip').exists()
+    nested = res['unpacked'][0]['nested_unpacked']
+    assert [(n['archive'], n['extracted_to'], n['password_index']) for n in nested] == [
+        ('data/Outer/qp/mj.zip', 'data/Outer/qp/Mahjong/', 1)]
+    rels = [e['path'] for e in json.loads((target / 'manifest.json').read_bytes())['files']]
+    assert finalize.password_problems(target, [r for r in rels if r.startswith('data/')]) == []
+    assert (target / '说明.md').read_bytes() == b'1'

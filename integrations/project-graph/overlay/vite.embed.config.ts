@@ -24,6 +24,16 @@ export default mergeConfig(upstream, defineConfig({
         if (!source.includes(before)) throw new Error(`Keyboard hint integration needs updating: ${id}`);
         source = source.replace(before, after);
       };
+      if (file.endsWith('/entityRenderer/textNode/TextNodeRenderer.tsx')) {
+        // Graph todos render faint (unfinished) or grey (paused); see codeyun/todoAppearance.ts.
+        replace('  renderTextNode(node: TextNode) {', `  renderTextNode(node: TextNode) {
+    const codeyunCtx = this.project.canvas.ctx, codeyunTodo = todoAppearance(node as any);
+    if (codeyunTodo) { codeyunCtx.save(); codeyunCtx.globalAlpha *= codeyunTodo.alpha; if (codeyunTodo.filter) codeyunCtx.filter = codeyunTodo.filter; }
+    try { this.renderTextNodeBody(node); } finally { if (codeyunTodo) codeyunCtx.restore(); }
+  }
+  renderTextNodeBody(node: TextNode) {`);
+        return 'import { todoAppearance } from "@/codeyun/todoAppearance";' + String.fromCharCode(10) + source;
+      }
       if (file.endsWith('/core/service/Settings.tsx')) {
         // Use the schema default so reset and first use agree; saved choices still apply.
         replace('showBackgroundCartesian: z.boolean().default(true)',

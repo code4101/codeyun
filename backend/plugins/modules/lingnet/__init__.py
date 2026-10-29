@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Callable
 
@@ -99,7 +100,7 @@ def _model_resource_items(session: Any, user_id: int) -> list[dict[str, Any]]:
         provider_id = config["provider"]
         provider = catalog.get(provider_id, {})
         active_key = next((key for key in config["keys"] if key["is_active"]), config["keys"][0])
-        items.append({
+        item = {
             "id": provider_id,
             "label": provider.get("label") or provider_id,
             "kind": provider.get("kind") or "openai_compatible",
@@ -107,8 +108,30 @@ def _model_resource_items(session: Any, user_id: int) -> list[dict[str, Any]]:
             "default_model": config["preferred_model"] or provider.get("default_model") or "",
             "models": list(config["preferred_models"]) or list(provider.get("models") or []),
             "key_hint": active_key["masked_value"],
-        })
+            "_provider_id": provider_id,
+            "_key_id": None,
+        }
+        if not config.get("has_key_models"):
+            items.append(item)
+            continue
+        # 带 Key 级模型清单的来源按 Key 展开：资源 id = 来源 id-Key 标签
+        for key in config["keys"]:
+            key_models = list(key.get("models") or []) or item["models"]
+            suffix = re.sub(r"[^a-z0-9]+", "-", (key["label"] or key["id"]).lower()).strip("-") or key["id"]
+            items.append({
+                **item,
+                "id": f"{provider_id}-{suffix}",
+                "label": f"{item['label']} · {key['label'] or suffix}",
+                "default_model": key_models[0] if key_models else item["default_model"],
+                "models": key_models,
+                "key_hint": key["masked_value"],
+                "_key_id": key["id"],
+            })
     return items
+
+
+def _public_resource(item: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in item.items() if not key.startswith("_")}
 
 
 def _list_model_resources() -> list[dict[str, Any]]:
@@ -118,7 +141,7 @@ def _list_model_resources() -> list[dict[str, Any]]:
 
     with Session(engine) as session:
         user_id = _resource_owner_id(session)
-        return _model_resource_items(session, user_id) if user_id is not None else []
+        return [_public_resource(item) for item in _model_resource_items(session, user_id)] if user_id is not None else []
 
 
 def _get_model_resource(resource_id: str) -> dict[str, Any] | None:
@@ -134,8 +157,10 @@ def _get_model_resource(resource_id: str) -> dict[str, Any] | None:
         item = next((entry for entry in _model_resource_items(session, user_id) if entry["id"] == resource_id), None)
         if item is None:
             return None
-        api_key = get_user_ai_chat_provider_runtime_config(session, user_id, resource_id)["api_key"]
-    return {**item, "api_key": api_key} if api_key else None
+        api_key = get_user_ai_chat_provider_runtime_config(
+            session, user_id, item["_provider_id"], key_id=item["_key_id"],
+        )["api_key"]
+    return {**_public_resource(item), "api_key": api_key} if api_key else None
 
 
 def _legacy_device_agent_config() -> dict[str, Any]:

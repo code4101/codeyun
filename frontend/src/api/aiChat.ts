@@ -99,6 +99,8 @@ export interface AiChatSavedProviderConfig {
   base_urls: AiChatSavedBaseUrlSummary[]
   preferred_model: string
   preferred_models: string[]
+  /** 有 Key 带模型清单时为真；此时 preferred_models 是各 Key 清单的并集 */
+  has_key_models?: boolean
   has_api_key: boolean
   active_key_id?: string | null
   key_count: number
@@ -252,6 +254,8 @@ export interface AiChatSavedApiKeySummary {
   label: string
   masked_value: string
   is_active: boolean
+  /** Key 级模型清单；为空表示该 Key 可调来源全部模型 */
+  models?: string[]
   updated_at?: number | null
 }
 
@@ -423,6 +427,13 @@ export async function updateAiChatProviderKey(providerId: string, keyId: string,
   return response.data
 }
 
+export async function updateAiChatProviderKeyModels(providerId: string, keyId: string, models: string[]) {
+  const response = await api.patch<AiChatSavedProviderConfig>(`/ai-chat/saved-configs/${providerId}/keys/${keyId}`, {
+    models,
+  })
+  return response.data
+}
+
 export async function createAiChatCustomProvider(payload: AiChatCreateCustomProviderRequest) {
   const response = await api.post<AiChatProviderSummary>('/ai-chat/custom-providers', payload)
   return response.data
@@ -430,6 +441,25 @@ export async function createAiChatCustomProvider(payload: AiChatCreateCustomProv
 
 export async function deleteAiChatCustomProvider(providerId: string) {
   await api.delete(`/ai-chat/custom-providers/${providerId}`)
+}
+
+export interface AiChatHiddenProvidersResponse {
+  items: string[]
+}
+
+export async function fetchAiChatHiddenProviders() {
+  const response = await api.get<AiChatHiddenProvidersResponse>('/ai-chat/hidden-providers')
+  return response.data
+}
+
+export async function hideAiChatProvider(providerId: string) {
+  const response = await api.put<AiChatHiddenProvidersResponse>(`/ai-chat/hidden-providers/${encodeURIComponent(providerId)}`)
+  return response.data
+}
+
+export async function showAiChatProvider(providerId: string) {
+  const response = await api.delete<AiChatHiddenProvidersResponse>(`/ai-chat/hidden-providers/${encodeURIComponent(providerId)}`)
+  return response.data
 }
 
 export async function sendAiChatMessage(payload: AiChatRequest) {

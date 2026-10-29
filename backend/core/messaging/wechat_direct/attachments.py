@@ -7,7 +7,9 @@
 """
 from __future__ import annotations
 
+import hashlib
 import logging
+import re
 from pathlib import Path
 
 from backend.core.messaging.wechat_media_delivery import FILE_MARKER, IMAGE_MARKER, file_path, image_path
@@ -52,28 +54,148 @@ def guard_paths(items: list[dict], *, cwd: str, writer: bool) -> list[dict]:
     return guarded
 
 
-def deliver(store, key: str, chat: dict, items: list[dict], *, turn_id: int | None, attachment_sender=None,
-            stop_event=None) -> list[str]:
-    """逐个发送附件并记 sends（kind=image/file，text=路径）；返回各自的最终状态。"""
-    if attachment_sender is None:
-        from backend.core.messaging.wechat_media_delivery import send_attachment as attachment_sender
-    statuses = []
-    for item in items:
-        send_id = store.begin_send(key, item['path'], kind=item['kind'], turn_id=turn_id)
-        if item['error']:
-            store.finish_send(send_id, 'failed', {'error': item['error']})
-            statuses.append('failed')
-            continue
+RETRY_DELAY_SECONDS = 30
+MAX_RETRIES = 3  # 「确定没发出」最多再试 3 次，即每个附件最多共 4 次尝试
+READBACK_WAIT_SECONDS = 30
+
+
+def failure_reason(exc: BaseException | None, *, uncertain: bool = False) -> str:
+    """失败原因的一句大白话。"""
+    if uncertain:
+        return '没能确认是否已发出，为避免重复没有重发'
+    text = f'{type(exc).__name__}: {exc}' if exc is not None else ''
+    rules = [('resource_busy', '桌面正被其他任务占用'), ('草稿', '微信输入框里有未发送的草稿'),
+             ('唯一可核验的聊天', '找不到要发送的聊天'), ('名称重复', '有同名聊天，无法确定发给谁'),
+             ('窗口', '微信窗口没有找到或状态异常'), ('lease', '桌面占用权限已失效'),
+             ('绝对路径', '文件路径无效'), ('MiB', '文件不存在或太大'), ('FileNotFound', '文件不存在'),
+             ('SceneNotFound', '微信界面没有按预期响应'), ('Timeout', '微信界面没有按预期响应')]
+    return next((reason for needle, reason in rules if needle in text), '发送出错')
+
+
+def file_digest(path: Path) -> tuple[int, str]:
+    data = Path(path).read_bytes()
+    return len(data), hashlib.md5(data).hexdigest()
+
+
+def echo_verdict(chat: dict, item: dict, since: float, *, storage_factory=None) -> str | None:
+    """回读核对：'sent' 已发出、'absent' 确认没发出、None 拿不到结果。
+
+    用 send_attachment 同款公共接口：机器人账号在 since 之后发到该聊天的消息；
+    有可读原件时按 same_image/same_file 比对，否则图片按 md5/字节数、文件按文件名+字节数（有 md5 就比）。
+    """
+    from backend.core.messaging.wechat_media_delivery import same_file, same_image
+    try:
+        if storage_factory is None:
+            from pyxllib.autogui.wechat_accounts import get_account_storage as storage_factory
+        storage = storage_factory(chat['account_id'])
+        storage.poll_updates()
+        rows = storage.list_messages(chat['chat_id'], limit=30, include_resources=False)['items']
+        path = Path(item['path'])
+        size, md5 = file_digest(path)
+        mine = [r for r in rows if r.get('sender_username') == chat['account_id']
+                and float(r.get('create_time') or 0) >= since - 2]
+        for row in mine:
+            text = str(row.get('message_text') or row.get('text') or '')
+            if item['kind'] == 'image' and row.get('local_type_normalized') == 3:
+                if re.search(rf'md5="{md5}"', text) or re.search(rf'(?<!hd)length="{size}"', text):
+                    return 'sent'
+            if item['kind'] == 'file' and f'<title>{path.name}</title>' in text and f'<totallen>{size}</totallen>' in text:
+                found_md5 = re.search(r'<md5>([0-9a-f]{32})</md5>', text)
+                if not found_md5 or found_md5.group(1) == md5:
+                    return 'sent'
+            resources = storage.message_resources(chat['chat_id'], row['local_id'])
+            for export in [i.get('export') or {} for i in resources.get('items', [])]:
+                if not export.get('readable') or not export.get('stored_path'):
+                    continue
+                actual = Path(export['stored_path'])
+                if (item['kind'] == 'image' and export.get('kind') == 'image' and same_image(path, actual)) or \
+                        (item['kind'] == 'file' and same_file(path, actual)):
+                    return 'sent'
+        return 'absent'
+    except Exception as exc:
+        logger.warning('wechat direct attachment readback failed: %s', exc)
+        return None
+
+
+def _wait(stop_event, seconds: float) -> bool:
+    """等待；被 stop 打断返回 True。"""
+    if stop_event is None:
+        import time
+        time.sleep(seconds)
+        return False
+    return stop_event.wait(seconds)
+
+
+def send_one(chat: dict, item: dict, *, attachment_sender, verify, stop_event, wait=_wait,
+             retry_delay: float = RETRY_DELAY_SECONDS, max_retries: int = MAX_RETRIES,
+             readback_wait: float = READBACK_WAIT_SECONDS, clock=None) -> dict:
+    """发一个附件，绝不重复发送：确定没发出才重试；不确定先回读，判断不了就不再发。"""
+    import time
+    clock = clock or time.time
+    attempts, retries = [], 0
+    while True:
+        since = clock()
         try:
             receipt = attachment_sender(chat['chat_id'], item['path'], sender_account_id=chat['account_id'],
                                         kind=item['kind'], stop_event=stop_event)
+            attempts.append({'result': 'sent'})
+            return {'status': 'sent', 'receipt': receipt, 'attempts': attempts}
         except Exception as exc:
-            logger.warning('wechat direct attachment %s failed: %s', item['path'], exc)
-            store.finish_send(send_id, 'failed', {'error': f'{type(exc).__name__}: {exc}'[:500]})
+            committed = getattr(exc, 'committed', None)
+            entry = {'error': f'{type(exc).__name__}: {exc}'[:300], 'committed': committed}
+            attempts.append(entry)
+            if committed is not False:  # 已提交或无法判断：一律先回读
+                verdict = verify(chat, item, since)
+                if verdict != 'sent':
+                    if wait(stop_event, readback_wait):
+                        verdict = None
+                    else:
+                        second = verify(chat, item, since)
+                        verdict = second if second == 'sent' or (verdict == 'absent' and second == 'absent') else None
+                entry['readback'] = verdict
+                if verdict == 'sent':
+                    return {'status': 'sent', 'receipt': {'readback': 'confirmed'}, 'attempts': attempts}
+                if verdict is None:  # 宁可少发，不重复
+                    return {'status': 'uncertain', 'reason': failure_reason(exc, uncertain=True), 'attempts': attempts}
+            if retries >= max_retries or wait(stop_event, retry_delay):
+                return {'status': 'failed', 'reason': failure_reason(exc), 'attempts': attempts}
+            retries += 1
+
+
+def failure_notice(failures: list[tuple[dict, str]]) -> str:
+    """多个附件失败合并成一句：「图片 a.png 没发出去：原因；文件 b.pdf 没发出去：原因」。"""
+    parts = [f"{'图片' if item['kind'] == 'image' else '文件'} {Path(item['path']).name} 没发出去：{reason}"
+             for item, reason in failures]
+    return '；'.join(parts)
+
+
+def deliver(store, key: str, chat: dict, items: list[dict], *, turn_id: int | None, attachment_sender=None,
+            stop_event=None, verify=None, notify=None, wait=_wait, retry_delay: float = RETRY_DELAY_SECONDS,
+            max_retries: int = MAX_RETRIES, readback_wait: float = READBACK_WAIT_SECONDS) -> list[str]:
+    """逐个发送附件并记 sends（kind=image/file，text=路径）；返回各自的最终状态（sent/failed/uncertain）。
+
+    全部尝试后仍有失败的，合并成一句通过 notify(text) 发一次（每轮最多一次）。
+    """
+    if attachment_sender is None:
+        from backend.core.messaging.wechat_media_delivery import send_attachment as attachment_sender
+    verify = verify or echo_verdict
+    statuses, failures = [], []
+    for item in items:
+        send_id = store.begin_send(key, item['path'], kind=item['kind'], turn_id=turn_id)
+        if item['error']:  # 校验失败：重试也不会好，直接按最终失败
+            store.finish_send(send_id, 'failed', {'error': item['error']})
             statuses.append('failed')
+            failures.append((item, failure_reason(ValueError(item['error']))))
             continue
-        store.finish_send(send_id, 'sent', receipt)
-        statuses.append('sent')
+        outcome = send_one(chat, item, attachment_sender=attachment_sender, verify=verify, stop_event=stop_event,
+                           wait=wait, retry_delay=retry_delay, max_retries=max_retries, readback_wait=readback_wait)
+        store.finish_send(send_id, outcome['status'], outcome)
+        statuses.append(outcome['status'])
+        if outcome['status'] != 'sent':
+            logger.warning('wechat direct attachment %s %s: %s', item['path'], outcome['status'], outcome.get('reason'))
+            failures.append((item, outcome['reason']))
+    if failures and notify:
+        notify(failure_notice(failures))
     return statuses
 
 

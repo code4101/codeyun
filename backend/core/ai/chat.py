@@ -54,6 +54,8 @@ OPENCODE_GO_SESSION_HEADER = "x-opencode-session"
 OPENCODE_GO_SESSION_VALUE = "codeyun-ai"
 LEGACY_DEEPSEEK_PROVIDER_IDS = frozenset({"deepseek", "opencode-go", "ds"})
 OFFICIAL_DEEPSEEK_HOST = "api.deepseek.com"
+# Claude 经 OpenAI 兼容网关（如 hahamodel）调用时上游要求必须带 max_tokens
+OPENAI_COMPAT_CLAUDE_DEFAULT_MAX_TOKENS = 8192
 
 
 @dataclass(frozen=True)
@@ -1237,6 +1239,13 @@ def _extract_openai_chat_response(payload: dict[str, Any], provider: AiProviderC
     }
 
 
+def _apply_default_max_tokens(payload: dict[str, Any]) -> None:
+    """Claude 模型缺省补 max_tokens；已显式给出的值不动，其他模型保持由上游决定输出长度。"""
+    model_name = str(payload.get("model") or "").strip().lower().rsplit("/", 1)[-1]
+    if model_name.startswith("claude") and payload.get("max_tokens") is None:
+        payload["max_tokens"] = OPENAI_COMPAT_CLAUDE_DEFAULT_MAX_TOKENS
+
+
 def _chat_with_openai_compatible(
     provider: AiProviderConfig,
     *,
@@ -1276,6 +1285,7 @@ def _chat_with_openai_compatible(
                     "schema": response_format,
                 },
             }
+    _apply_default_max_tokens(payload)
 
     try:
         response = requests.post(
@@ -1330,6 +1340,7 @@ def _stream_chat_with_openai_compatible(
                     "schema": response_format,
                 },
             }
+    _apply_default_max_tokens(payload)
 
     try:
         with requests.post(

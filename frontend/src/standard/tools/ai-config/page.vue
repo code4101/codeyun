@@ -27,29 +27,43 @@
                 <span class="provider-item-model">共 {{ resourceRows.length }} 个模型</span>
               </div>
             </button>
-            <button
-              v-for="provider in providers"
+            <div
+              v-for="provider in visibleProviders"
               :key="provider.id"
-              type="button"
-              class="provider-item"
-              :class="{ active: !providerOverviewActive && selectedProviderId === provider.id }"
-              @click="handleProviderAssetChange(provider.id)"
+              class="provider-card"
             >
-              <div class="provider-item-main">
-                <span class="provider-item-label">{{ provider.label }}</span>
-                <span class="provider-item-model">
-                  {{ getProviderSummaryModel(provider.id) }}
-                </span>
-              </div>
-              <div class="provider-item-meta">
-                <span
-                  class="provider-item-state"
-                  :class="getProviderStateClass(provider.id)"
-                >
-                  {{ getProviderStateLabel(provider.id) }}
-                </span>
-              </div>
-            </button>
+              <button
+                type="button"
+                class="provider-item"
+                :class="{ active: !providerOverviewActive && selectedProviderId === provider.id }"
+                @click="handleProviderAssetChange(provider.id)"
+              >
+                <div class="provider-item-main">
+                  <span class="provider-item-label">{{ provider.label }}</span>
+                  <span class="provider-item-model">
+                    {{ getProviderSummaryModel(provider.id) }}
+                  </span>
+                </div>
+                <div class="provider-item-meta">
+                  <span
+                    class="provider-item-state"
+                    :class="getProviderStateClass(provider.id)"
+                  >
+                    {{ getProviderStateLabel(provider.id) }}
+                  </span>
+                </div>
+              </button>
+              <button
+                v-if="isAuthenticated"
+                type="button"
+                class="hover-delete-button provider-delete-button"
+                title="删除"
+                aria-label="删除"
+                @click.stop="deleteProviderCard(provider.id)"
+              >
+                <el-icon><Delete /></el-icon>
+              </button>
+            </div>
           </div>
           <div v-if="assetMode === 'providers' && isAuthenticated" class="provider-footer">
             <el-button
@@ -58,6 +72,14 @@
               @click="openCustomProviderDialog"
             >
               新增
+            </el-button>
+            <el-button
+              v-if="hiddenProviders.length"
+              class="hidden-providers-button"
+              text
+              @click="hiddenProvidersDialogVisible = true"
+            >
+              已隐藏 {{ hiddenProviders.length }} 个
             </el-button>
           </div>
           <div v-if="assetMode === 'apps' && aiAppStore.appDefinitions.length" ref="appTreeRef" class="app-tree">
@@ -136,7 +158,21 @@
             <tbody>
               <tr v-for="row in resourceRows" :key="row.key">
                 <td v-if="row.vendorRowSpan" :rowspan="row.vendorRowSpan" class="resource-vendor-cell">{{ row.vendor }}</td>
-                <td>{{ row.label }}</td>
+                <td>
+                  <span class="resource-model-name">
+                    {{ row.label }}
+                    <button
+                      v-if="isAuthenticated"
+                      type="button"
+                      class="hover-delete-button resource-delete-button"
+                      title="删除"
+                      aria-label="删除"
+                      @click="deleteResourceModel(row)"
+                    >
+                      <el-icon><Delete /></el-icon>
+                    </button>
+                  </span>
+                </td>
                 <td>
                   <template v-for="(channel, channelIndex) in row.channels" :key="channel.providerId">
                     <span v-if="channelIndex">，</span>
@@ -440,6 +476,7 @@
                         @blur="finishEditCurrentProviderKey(savedKey.id)"
                       />
                       <template v-else>
+                        <span v-if="currentProviderHasKeyModels && savedKey.label" class="saved-key-label">{{ savedKey.label }}</span>
                         <span
                           class="saved-key-mask editable-list-value"
                           @dblclick.stop="startEditCurrentProviderKey(savedKey)"
@@ -456,6 +493,43 @@
                           @click.stop="toggleCurrentProviderKeyPlaintext(savedKey.id)"
                         />
                       </template>
+                      <div
+                        v-if="currentProviderHasKeyModels || currentProviderSavedKeys.length > 1"
+                        class="saved-key-models"
+                        @click.stop
+                        @dblclick.stop
+                      >
+                        <span
+                          v-for="(modelName, modelIndex) in savedKey.models || []"
+                          :key="`${savedKey.id}-${modelIndex}-${modelName}`"
+                          class="saved-key-model-chip"
+                        >
+                          <span
+                            class="editable-list-value"
+                            title="双击修改"
+                            @dblclick.stop="editCurrentProviderKeyModel(savedKey, modelIndex)"
+                          >{{ modelName }}</span>
+                          <button
+                            type="button"
+                            class="saved-key-model-remove"
+                            title="删除模型"
+                            aria-label="删除模型"
+                            :disabled="savingProviderKeyId === savedKey.id"
+                            @click.stop="removeCurrentProviderKeyModel(savedKey, modelIndex)"
+                          >×</button>
+                        </span>
+                        <span v-if="!savedKey.models?.length" class="saved-key-models-empty">全部模型</span>
+                        <el-button
+                          class="saved-key-model-add"
+                          text
+                          size="small"
+                          :icon="Plus"
+                          :loading="savingProviderKeyId === savedKey.id"
+                          title="为该 Key 新增模型"
+                          aria-label="为该 Key 新增模型"
+                          @click.stop="addCurrentProviderKeyModel(savedKey)"
+                        />
+                      </div>
                     </div>
                     <div class="saved-key-actions">
                       <el-button
@@ -519,6 +593,7 @@
                     class="model-list-row"
                   >
                     <SortableOrderHandle
+                      v-if="!currentProviderHasKeyModels"
                       :index="index"
                       :total="currentPreferredModels.length"
                       size="xs"
@@ -560,6 +635,9 @@
                 </div>
                 <div v-else class="model-list-empty">
                   暂无预设模型
+                </div>
+                <div v-if="currentProviderHasKeyModels" class="model-list-empty">
+                  由各 Key 的模型清单合并而成；调用时自动选用包含该模型的 Key
                 </div>
               </div>
             </el-form-item>
@@ -653,6 +731,19 @@
     </div>
 
     <el-dialog
+      v-model="hiddenProvidersDialogVisible"
+      title="已隐藏的来源"
+      width="420px"
+    >
+      <div class="hidden-provider-list">
+        <div v-for="provider in hiddenProviders" :key="provider.id" class="hidden-provider-row">
+          <span>{{ provider.label }}</span>
+          <el-button size="small" @click="restoreHiddenProvider(provider.id)">恢复</el-button>
+        </div>
+      </div>
+    </el-dialog>
+
+    <el-dialog
       v-model="customProviderDialogVisible"
       title="新增来源"
       width="460px"
@@ -694,7 +785,7 @@
 import DsPrivacyPanel from './DsPrivacyPanel.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Hide, Minus, Plus, QuestionFilled, RefreshRight, View } from '@element-plus/icons-vue'
+import { Delete, Hide, Minus, Plus, QuestionFilled, RefreshRight, View } from '@element-plus/icons-vue'
 import Sortable from 'sortablejs'
 
 import {
@@ -704,10 +795,13 @@ import {
   deleteAiChatOllamaAccessKey,
   fetchAiChatCodexAccessKeys,
   fetchAiChatOllamaAccessKeys,
+  fetchAiChatHiddenProviders,
   fetchAiChatStatus,
+  hideAiChatProvider,
   revealAiChatCodexAccessKey,
   revealAiChatOllamaAccessKey,
   revealAiChatProviderKey,
+  showAiChatProvider,
   type AiChatCodexAccessKeySummary,
   type AiChatOllamaAccessKeySummary,
   type AiChatSavedApiKeySummary,
@@ -840,6 +934,8 @@ const assetModeOptions = [
   { label: '业务', value: 'apps' },
 ]
 const providerOverviewActive = ref(true)
+const hiddenProviderIds = ref<string[]>([])
+const hiddenProvidersDialogVisible = ref(false)
 const status = reactive<AiChatStatusResponse>({
   provider: 'ollama',
   label: 'Ollama',
@@ -915,6 +1011,14 @@ const DEFAULT_CODEX_MODEL = ''
 const isAuthenticated = computed(() => userStore.isAuthenticated)
 const isAdmin = computed(() => userStore.isAdmin)
 const providers = computed(() => aiProviderStore.providers)
+const visibleProviders = computed(() => {
+  const hiddenIds = new Set(hiddenProviderIds.value)
+  return providers.value.filter(provider => !hiddenIds.has(provider.id))
+})
+const hiddenProviders = computed(() => {
+  const hiddenIds = new Set(hiddenProviderIds.value)
+  return providers.value.filter(provider => hiddenIds.has(provider.id))
+})
 const currentProvider = computed(() => aiProviderStore.getProviderById(selectedProviderId.value))
 const currentProviderConfig = computed(() => aiProviderStore.getProviderConfig(selectedProviderId.value))
 const currentProviderCanManage = computed(() => currentProvider.value?.can_manage ?? false)
@@ -966,6 +1070,7 @@ const currentProviderRequiresApiKey = computed(() => currentProvider.value?.requ
 const currentProviderHasSavedConfig = computed(() => currentProviderConfig.value.hasAccountConfig)
 const currentProviderSavedBaseUrls = computed(() => currentProviderConfig.value.savedBaseUrls)
 const currentProviderSavedKeys = computed(() => currentProviderConfig.value.savedKeys)
+const currentProviderHasKeyModels = computed(() => currentProviderSavedKeys.value.some(savedKey => savedKey.models?.length))
 const currentProviderIsOllama = computed(() => (selectedProviderId.value || '').trim().toLowerCase() === 'ollama')
 const currentProviderUsesSystemOllamaKeys = computed(() => currentProviderIsOllama.value && isAdmin.value)
 const currentProviderIsCodex = computed(() => (currentProvider.value?.kind || '').trim().toLowerCase() === 'codex_cli')
@@ -1198,7 +1303,7 @@ onBeforeUnmount(() => {
 useSortableList({
   listRef: modelListRef,
   getDeps: () => [selectedProviderId.value, currentPreferredModels.value.length] as const,
-  isEnabled: () => currentPreferredModels.value.length > 1,
+  isEnabled: () => currentPreferredModels.value.length > 1 && !currentProviderHasKeyModels.value,
   ghostClass: 'model-list-ghost',
   onReorder: (oldIndex, newIndex) => reorderPreferredModel(oldIndex, newIndex),
 })
@@ -1274,7 +1379,7 @@ function formatResourceChannel(channel: ResourceChannel) {
 
 const resourceGroups = computed<ResourceGroup[]>(() => {
   const rowMap = new Map<string, { label: string, channels: Map<string, ResourceChannel> }>()
-  for (const provider of providers.value) {
+  for (const provider of visibleProviders.value) {
     const models = aiProviderStore.getEffectiveModels(provider.id)
     if (!models.length) {
       continue
@@ -1333,12 +1438,12 @@ const resourceRows = computed<ResourceTableRow[]>(() => resourceGroups.value.fla
 }))))
 
 function ensureSelectedProvider() {
-  const knownProviderIds = new Set(providers.value.map(provider => provider.id))
+  const knownProviderIds = new Set(visibleProviders.value.map(provider => provider.id))
   if (selectedProviderId.value && knownProviderIds.has(selectedProviderId.value)) {
     return
   }
 
-  selectedProviderId.value = providers.value[0]?.id || aiProviderStore.defaultProviderId || 'ollama'
+  selectedProviderId.value = visibleProviders.value[0]?.id || providers.value[0]?.id || aiProviderStore.defaultProviderId || 'ollama'
 }
 
 function handleProviderAssetChange(id: string) {
@@ -1503,6 +1608,7 @@ async function loadProvidersAndStatus() {
   try {
     await aiProviderStore.loadProviders(isAuthenticated.value)
     await aiAppStore.loadAppConfigs(isAuthenticated.value)
+    await loadHiddenProviders()
     ensureSelectedProvider()
     getBaseUrlDraft(selectedProviderId.value)
     getApiKeyDraft(selectedProviderId.value)
@@ -2534,12 +2640,92 @@ async function updatePreferredModel(index: number, value: string) {
     return
   }
 
+  if (await renameKeyLevelModel(currentModelName, normalizedModelName)) {
+    return
+  }
   const nextModels = [...currentPreferredModels.value]
   nextModels[index] = normalizedModelName
   aiProviderStore.updateProviderConfig(selectedProviderId.value, {
     preferredModels: nextModels,
   })
   await handlePreferredModelsChange()
+}
+
+function getKeysContainingModel(modelName: string) {
+  return currentProviderSavedKeys.value.filter(savedKey => savedKey.models?.includes(modelName))
+}
+
+async function saveCurrentProviderKeyModels(keyId: string, models: string[]) {
+  if (!isAuthenticated.value || !selectedProviderId.value) {
+    return false
+  }
+  const providerId = selectedProviderId.value
+  savingProviderKeyId.value = keyId
+  try {
+    await aiProviderStore.updateProviderKeyModels(providerId, keyId, models)
+    return true
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error))
+    return false
+  } finally {
+    savingProviderKeyId.value = ''
+  }
+}
+
+// 预设模型里属于 Key 级清单的模型，改名/删除落到对应 Key 上
+async function renameKeyLevelModel(oldName: string, newName: string) {
+  const savedKeys = getKeysContainingModel(oldName)
+  for (const savedKey of savedKeys) {
+    await saveCurrentProviderKeyModels(savedKey.id, (savedKey.models || []).map(name => (name === oldName ? newName : name)))
+  }
+  return savedKeys.length > 0
+}
+
+async function removeKeyLevelModel(modelName: string) {
+  const savedKeys = getKeysContainingModel(modelName)
+  for (const savedKey of savedKeys) {
+    await saveCurrentProviderKeyModels(savedKey.id, (savedKey.models || []).filter(name => name !== modelName))
+  }
+  return savedKeys.length > 0
+}
+
+async function promptKeyModelName(title: string, inputValue = '') {
+  try {
+    const result = await ElMessageBox.prompt('', title, {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      customClass: 'ai-config-compact-prompt',
+      inputValue,
+      inputPlaceholder: '例如 claude-opus-5-5',
+      inputValidator: (value: string) => Boolean((value || '').trim()) || '模型名不能为空',
+    })
+    return (result.value || '').trim()
+  } catch {
+    return ''
+  }
+}
+
+async function addCurrentProviderKeyModel(savedKey: AiChatSavedApiKeySummary) {
+  const modelName = await promptKeyModelName(`为 ${savedKey.label || savedKey.masked_value} 新增模型`)
+  if (!modelName || savedKey.models?.includes(modelName)) {
+    return
+  }
+  await saveCurrentProviderKeyModels(savedKey.id, [...(savedKey.models || []), modelName])
+}
+
+async function editCurrentProviderKeyModel(savedKey: AiChatSavedApiKeySummary, modelIndex: number) {
+  const currentName = savedKey.models?.[modelIndex] || ''
+  const modelName = await promptKeyModelName('修改模型', currentName)
+  if (!modelName || modelName === currentName) {
+    return
+  }
+  const nextModels = [...(savedKey.models || [])]
+  nextModels[modelIndex] = modelName
+  await saveCurrentProviderKeyModels(savedKey.id, nextModels)
+}
+
+async function removeCurrentProviderKeyModel(savedKey: AiChatSavedApiKeySummary, modelIndex: number) {
+  await saveCurrentProviderKeyModels(savedKey.id, (savedKey.models || []).filter((_, index) => index !== modelIndex))
 }
 
 async function addPreferredModel() {
@@ -2582,6 +2768,9 @@ async function removePreferredModel(index: number) {
     return
   }
   cancelEditPreferredModel()
+  if (await removeKeyLevelModel(currentPreferredModels.value[index] || '')) {
+    return
+  }
   aiProviderStore.updateProviderConfig(selectedProviderId.value, {
     preferredModels: currentPreferredModels.value.filter((_, itemIndex) => itemIndex !== index),
   })
@@ -2852,6 +3041,127 @@ async function deleteCurrentCustomProvider() {
   }
 }
 
+async function loadHiddenProviders() {
+  if (!isAuthenticated.value) {
+    hiddenProviderIds.value = []
+    return
+  }
+  try {
+    hiddenProviderIds.value = (await fetchAiChatHiddenProviders()).items
+  } catch {
+    hiddenProviderIds.value = []
+  }
+}
+
+function getProviderReferencingApps(providerId: string) {
+  return aiAppStore.appDefinitions.filter(definition => {
+    const config = aiAppStore.getAppConfig(definition.id)
+    const appProviderId = config.provider.trim() || aiProviderStore.defaultProviderId || providers.value[0]?.id || ''
+    return appProviderId === providerId
+  })
+}
+
+async function afterProviderListChanged(providerId: string) {
+  if (selectedProviderId.value === providerId) {
+    providerOverviewActive.value = true
+  }
+  ensureSelectedProvider()
+  if (!providerOverviewActive.value) {
+    await refreshStatus(selectedProviderId.value)
+  }
+}
+
+async function deleteProviderCard(providerId: string) {
+  const provider = aiProviderStore.getProviderById(providerId)
+  if (!isAuthenticated.value || !provider) {
+    return
+  }
+  const deletesCustomProvider = provider.is_custom && provider.can_manage
+  const referencingApps = getProviderReferencingApps(providerId)
+  const lines = [
+    deletesCustomProvider
+      ? `将删除自定义来源「${provider.label}」，以及它保存的地址和 Key。`
+      : `将清除「${provider.label}」在账号中保存的地址、Key 和模型，并从列表中隐藏（可在「已隐藏」中恢复显示）。`,
+  ]
+  if (referencingApps.length) {
+    lines.push(`正在被以下业务引用：${referencingApps.map(item => item.label).join('、')}。`)
+  }
+  try {
+    await ElMessageBox.confirm(lines.join(''), deletesCustomProvider ? '删除自定义来源' : '删除来源', {
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+
+  try {
+    if (deletesCustomProvider) {
+      await aiProviderStore.deleteCustomProvider(providerId)
+      await aiProviderStore.loadProviders(isAuthenticated.value)
+    } else {
+      hiddenProviderIds.value = (await hideAiChatProvider(providerId)).items
+      await aiProviderStore.deleteProviderConfig(providerId)
+    }
+    await afterProviderListChanged(providerId)
+    ElMessage.success(deletesCustomProvider ? '已删除自定义来源' : '已删除并隐藏来源')
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error))
+  }
+}
+
+async function restoreHiddenProvider(providerId: string) {
+  try {
+    hiddenProviderIds.value = (await showAiChatProvider(providerId)).items
+    if (!hiddenProviders.value.length) {
+      hiddenProvidersDialogVisible.value = false
+    }
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error))
+  }
+}
+
+async function deleteResourceModel(row: ResourceRow) {
+  if (!isAuthenticated.value) {
+    return
+  }
+  const channelLabels = row.channels.map(channel => channel.label).join('、')
+  try {
+    await ElMessageBox.confirm(
+      `将从 ${channelLabels} 的预设模型中移除 ${row.label}（包括带日期快照的写法）。`,
+      '删除模型',
+      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' },
+    )
+  } catch {
+    return
+  }
+
+  const failures: string[] = []
+  for (const channel of row.channels) {
+    const preferredModels = aiProviderStore.getProviderConfig(channel.providerId).preferredModels
+    const nextModels = preferredModels.filter(modelName => parseResourceModel(modelName).key !== row.key)
+    if (nextModels.length === preferredModels.length) {
+      continue
+    }
+    aiProviderStore.updateProviderConfig(channel.providerId, { preferredModels: nextModels })
+    try {
+      await aiProviderStore.saveProviderConfig(channel.providerId, { includeApiKey: false })
+    } catch (error) {
+      failures.push(`${channel.label}：${getErrorMessage(error)}`)
+    }
+  }
+  if (failures.length) {
+    ElMessage.error(failures.join('；'))
+    return
+  }
+  if (resourceRows.value.some(item => item.key === row.key)) {
+    ElMessage.warning(`${row.label} 来自来源内置的默认模型，无法从预设中移除`)
+    return
+  }
+  ElMessage.success(`已移除 ${row.label}`)
+}
+
 function getErrorMessage(error: unknown) {
   if (typeof error === 'object' && error && 'response' in error) {
     const maybeError = error as {
@@ -3093,6 +3403,71 @@ function getErrorMessage(error: unknown) {
   padding: 10px 0 4px;
   display: flex;
   justify-content: flex-start;
+  align-items: center;
+  gap: 8px;
+}
+
+.hidden-providers-button {
+  color: #64748b;
+}
+
+.provider-card {
+  position: relative;
+}
+
+.hover-delete-button {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #94a3b8;
+  cursor: pointer;
+}
+
+.hover-delete-button:hover {
+  color: #dc2626;
+  background: #fee2e2;
+}
+
+.provider-card:hover .hover-delete-button,
+.resource-table tr:hover .hover-delete-button {
+  display: inline-flex;
+}
+
+.provider-delete-button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+
+.resource-model-name {
+  position: relative;
+}
+
+/* 绝对定位紧跟模型名，悬停出现时不占位、不挤动布局 */
+.resource-delete-button {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 6px);
+  transform: translateY(-50%);
+}
+
+.hidden-provider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hidden-provider-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
 }
 
 .provider-item {
@@ -3532,6 +3907,51 @@ function getErrorMessage(error: unknown) {
 .saved-key-label {
   font-weight: 600;
   color: #0f172a;
+}
+
+.saved-key-models {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.saved-key-model-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  color: #334155;
+  padding: 0 2px 0 6px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  line-height: 20px;
+}
+
+.saved-key-model-remove {
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 0 3px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.saved-key-model-remove:hover {
+  color: #dc2626;
+}
+
+.saved-key-models-empty {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.saved-key-model-add.el-button {
+  height: 20px;
+  padding: 0 4px;
 }
 
 .saved-key-mask {

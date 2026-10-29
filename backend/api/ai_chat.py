@@ -25,6 +25,12 @@ from backend.core.ai.app_config import (
     list_user_ai_app_configs,
     save_user_ai_app_config,
 )
+from backend.core.ai.provider_visibility import (
+    AiProviderVisibilityError,
+    hide_user_ai_provider,
+    list_user_hidden_ai_providers,
+    show_user_ai_provider,
+)
 from backend.core.access.codex_access_keys import (
     create_codex_access_key,
     delete_codex_access_key,
@@ -175,6 +181,7 @@ class AiChatSavedApiKeySummary(BaseModel):
     label: str
     masked_value: str
     is_active: bool
+    models: list[str] = Field(default_factory=list, description="Key 级模型清单；为空表示该 Key 可调来源全部模型")
     updated_at: Optional[float] = None
 
 
@@ -198,6 +205,7 @@ class AiChatSavedProviderConfig(BaseModel):
     base_urls: list[AiChatSavedBaseUrlSummary] = Field(default_factory=list)
     preferred_model: str = ""
     preferred_models: list[str] = Field(default_factory=list)
+    has_key_models: bool = Field(default=False, description="是否有 Key 带模型清单；为真时预设模型是各 Key 清单的并集")
     has_api_key: bool
     active_key_id: Optional[str] = None
     key_count: int = 0
@@ -351,12 +359,17 @@ class AiChatDeleteSavedConfigResponse(BaseModel):
     success: bool = True
 
 
+class AiChatHiddenProvidersResponse(BaseModel):
+    items: list[str] = Field(default_factory=list)
+
+
 class AiChatUpdateSavedBaseUrlRequest(BaseModel):
     base_url: str
 
 
 class AiChatUpdateSavedApiKeyRequest(BaseModel):
-    api_key: str
+    api_key: Optional[str] = None
+    models: Optional[list[str]] = Field(default=None, description="Key 级模型清单；传 [] 清空，表示可调来源全部模型")
 
 
 class AiChatCreateCustomProviderRequest(BaseModel):
@@ -497,6 +510,7 @@ def _resolve_runtime_provider_config(
     current_user: Optional[User],
     session: Session,
     extra_providers: tuple[AiProviderConfig, ...],
+    model: Optional[str] = None,
 ) -> tuple[str, Optional[str], Optional[str]]:
     resolved_provider = (provider or "").strip().lower()
     if not resolved_provider:
@@ -517,7 +531,7 @@ def _resolve_runtime_provider_config(
             ensure_codex_access_key_allowed(session, resolved_api_key)
         return resolved_provider, resolved_base_url or None, resolved_api_key
 
-    saved_config = get_user_ai_chat_provider_runtime_config(session, current_user.id, resolved_provider)
+    saved_config = get_user_ai_chat_provider_runtime_config(session, current_user.id, resolved_provider, model=model)
     resolved_api_key = resolved_api_key or saved_config["api_key"] or None
     if _ollama_requires_access_key(resolved_provider):
         ensure_ollama_access_key_allowed(session, resolved_api_key)
@@ -1151,6 +1165,7 @@ def patch_ai_chat_saved_config_key(
             provider_id,
             key_id,
             api_key=payload.api_key,
+            models=payload.models,
         )
     except AiChatUserConfigError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -1167,6 +1182,46 @@ def delete_ai_chat_saved_config(
     _ensure_ai_chat_access(current_user)
     delete_user_ai_chat_provider_config(session, current_user.id, provider_id)
     return AiChatDeleteSavedConfigResponse()
+
+
+@router.get("/hidden-providers", response_model=AiChatHiddenProvidersResponse)
+def get_ai_chat_hidden_providers(
+    current_user: User = Depends(get_current_user_from_token),
+    session: Session = Depends(get_session),
+):
+    """当前用户在 AI 配置页隐藏的来源 ID；隐藏只影响卡片列表，不删除来源定义。"""
+    _ensure_ai_chat_access(current_user)
+    return AiChatHiddenProvidersResponse(items=list_user_hidden_ai_providers(session, current_user.id))
+
+
+@router.put("/hidden-providers/{provider_id}", response_model=AiChatHiddenProvidersResponse)
+def put_ai_chat_hidden_provider(
+    provider_id: str,
+    current_user: User = Depends(get_current_user_from_token),
+    session: Session = Depends(get_session),
+):
+    """隐藏一个来源（幂等），返回隐藏后的完整列表。"""
+    _ensure_ai_chat_access(current_user)
+    try:
+        items = hide_user_ai_provider(session, current_user.id, provider_id)
+    except AiProviderVisibilityError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return AiChatHiddenProvidersResponse(items=items)
+
+
+@router.delete("/hidden-providers/{provider_id}", response_model=AiChatHiddenProvidersResponse)
+def delete_ai_chat_hidden_provider(
+    provider_id: str,
+    current_user: User = Depends(get_current_user_from_token),
+    session: Session = Depends(get_session),
+):
+    """恢复显示一个来源（幂等），返回恢复后的完整列表。"""
+    _ensure_ai_chat_access(current_user)
+    try:
+        items = show_user_ai_provider(session, current_user.id, provider_id)
+    except AiProviderVisibilityError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return AiChatHiddenProvidersResponse(items=items)
 
 
 @router.post("/complete", response_model=AiChatResponse, summary="本地 Qwen 4B 轻量文本推理")
@@ -1223,6 +1278,7 @@ def post_ai_chat(
             current_user=current_user,
             session=session,
             extra_providers=extra_providers,
+            model=payload.model,
         )
         resolved_model = (payload.model or "").strip()
         if not resolved_model and current_user is not None and resolved_provider not in {"codex", "codex-cli"}:
@@ -1268,6 +1324,7 @@ def post_ai_chat_stream(
             current_user=current_user,
             session=session,
             extra_providers=extra_providers,
+            model=payload.model,
         )
         resolved_model = (payload.model or "").strip()
         if not resolved_model and current_user is not None and resolved_provider not in {"codex", "codex-cli"}:

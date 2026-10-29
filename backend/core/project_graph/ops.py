@@ -153,6 +153,15 @@ def apply_op(objects: dict, op: dict, now: int) -> tuple[dict, dict]:
         if not isinstance(label, str) or len(label) > 2000:
             raise ValueError('无效连线标签')
         return view.add_edge(objects, edge_id, _id(op, 'source'), _id(op, 'target'), label, now)
+    if kind == 'update_todo':
+        from backend.core.project_graph.todos import patch_todo
+        node_id = _id(op)
+        before = _node(objects, node_id)
+        todo = patch_todo(before.get('todo'), op.get('todo'))
+        if todo == before.get('todo'):
+            return {}, {'id': node_id, 'changed': False, 'todo': todo}
+        after = {key: value for key, value in before.items() if key != 'todo'} | ({'todo': todo} if todo is not None else {})
+        return {node_id: _touch(before, after, now)}, {'id': node_id, 'changed': True, 'todo': todo}
     if kind == 'update_edge':
         edge_id, patch = _id(op), _patch(op, EDGE_PATCH)
         before = _edge(objects, edge_id)

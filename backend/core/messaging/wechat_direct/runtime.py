@@ -56,6 +56,7 @@ class DirectRuntime:
         self.sender = sender or native_text_sender(service)
         self.summarize, self.worker_factory, self.start_threads = summarize, worker_factory, start_threads
         self.attachment_sender = attachment_sender
+        self.attachment_options: dict = {}  # 测试可注入 verify / wait / retry_delay 等
         self.wake_judge = wake_judge  # None：worker 默认的本地 qwen 判断
         # 直连专用解析器：附件读取在 vision 拿不到文件时改用 computer-use；旧体系的 service.content 不受影响
         self.content = content or MessageContentResolver(attachment_reader=attachments.direct_attachment_reader)
@@ -96,6 +97,11 @@ class DirectRuntime:
 
     def relay_for(self, chat: dict):
         return self.relay[chat.get('agent', 'cc')] if isinstance(self.relay, dict) else self.relay
+
+    def reset_wake(self, key: str, minutes: int):
+        worker = self.workers.get(key)
+        if worker:
+            worker.reset_wake(minutes)
 
     def is_busy(self, key: str) -> bool:
         worker = self.workers.get(key)
@@ -175,7 +181,8 @@ class DirectRuntime:
             worker.touch_wake()  # /btw 回复也算一次交互
         if items:  # /btw 本身已在后台线程，附件直接在这里逐个发
             attachments.deliver(self.store, chat['key'], chat, items, turn_id=None,
-                                attachment_sender=self.attachment_sender, stop_event=self.service.stop_event)
+                                attachment_sender=self.attachment_sender, stop_event=self.service.stop_event,
+                                notify=lambda text: self._notice(chat, text), **self.attachment_options)
 
     def submit_role(self, chat: dict, row: dict, description: str, *, reply_prefix: str = ''):
         self.role_pool.submit(self._guard, self.run_role, chat, row, description, reply_prefix)
@@ -191,6 +198,16 @@ class DirectRuntime:
         else:
             text = f'{reply_prefix}职责预设生成失败：{result.error[:120]}'
         self._finish_command(row, output.split_wechat_text(text, output.FULL_PART_CHARS), kind='notice')
+
+    def _notice(self, chat: dict, text: str):
+        """独立的一条提示（不是回复附注），记 sends kind=notice。"""
+        send_id = self.store.begin_send(chat['key'], text, kind='notice', turn_id=None)
+        try:
+            result = self.sender(chat['account_id'], chat['chat_id'], text)
+        except Exception as exc:
+            self.store.finish_send(send_id, 'uncertain', {'error': f'{type(exc).__name__}: {exc}'[:500]})
+            return
+        self.store.finish_send(send_id, 'sent', result)
 
     def _guard(self, fn, *args):
         try:

@@ -81,6 +81,8 @@ def build(tmp_path, relay, *, chat=None, sender=None, summarize=None, **options)
         relay=relay, sender=sender or default_sender, prompt_dir=tmp_path / 'prompts',
         summarize=summarize or (lambda *a, **k: '摘要'), save_session=lambda *a: sessions.append(a),
         tools=lambda writer: ['WRITE'] if writer else ['READ'], monotonic=clock, **options)
+    # 附件回读和等待用替身：测试绝不碰真实微信存储、绝不真等 30 秒
+    worker.attachment_options = {'verify': lambda chat, item, since: None, 'wait': lambda stop, seconds: False}
     return worker, inbox, clock, store, sent, sessions, chat
 
 

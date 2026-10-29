@@ -447,8 +447,6 @@ def resolve_ai_app_runtime_config(
             saved_config = get_user_ai_chat_provider_runtime_config(session, current_user.id, resolved_provider)
             if not resolved_base_url:
                 resolved_base_url = str(saved_config.get("base_url") or "").strip()
-            if not resolved_api_key:
-                resolved_api_key = str(saved_config.get("api_key") or "").strip()
             if not resolved_model and resolved_provider != "codex-cli":
                 preferred_models = saved_config.get("preferred_models")
                 if isinstance(preferred_models, list):
@@ -458,6 +456,13 @@ def resolve_ai_app_runtime_config(
                     )
                 if not resolved_model:
                     resolved_model = str(saved_config.get("preferred_model") or "").strip()
+            if not resolved_api_key:
+                # 带 Key 级模型清单的来源按最终模型选 Key
+                if resolved_model:
+                    saved_config = get_user_ai_chat_provider_runtime_config(
+                        session, current_user.id, resolved_provider, model=resolved_model,
+                    )
+                resolved_api_key = str(saved_config.get("api_key") or "").strip()
 
         resource_scope = "user"
         system_resource_id = None

@@ -153,6 +153,55 @@ def _normalize_model_list(values: Any, fallback_single: str | None = None) -> li
     return normalized
 
 
+# 日期快照后缀：-0902 / -2507 / -20251001 / -2025-04-14 / @20251001（与 AI 配置页聚合表同一归并规则）
+_MODEL_SNAPSHOT_PATTERN = re.compile(r"[-_@](\d{8}|\d{4}-\d{2}-\d{2}|\d{4})$")
+
+
+def normalize_model_match_key(model_name: str | None) -> str:
+    """把模型名归并成比较键：去掉 vendor/ 前缀与日期快照，统一 . _ - 分隔。"""
+    name = re.sub(r"^.*/", "", (model_name or "").strip().lower())
+    match = _MODEL_SNAPSHOT_PATTERN.search(name)
+    base = name[: match.start()] if match and match.start() > 0 else name
+    return re.sub(r"[._-]+", "-", base)
+
+
+def _sorted_api_key_pairs(api_keys: dict[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+    return sorted(
+        api_keys.items(),
+        key=lambda pair: (
+            float(pair[1]["updated_at"]) if isinstance(pair[1].get("updated_at"), (int, float)) else 0.0,
+            pair[0],
+        ),
+    )
+
+
+def _has_key_level_models(item: dict[str, Any]) -> bool:
+    return any(key_item.get("models") for key_item in item["api_keys"].values())
+
+
+def _effective_preferred_models(item: dict[str, Any]) -> list[str]:
+    """来源预设模型：带 Key 级模型清单时为各 Key 清单的并集（按 Key 顺序），再接来源级清单。"""
+    if not _has_key_level_models(item):
+        return list(item["preferred_models"])
+    merged: list[str] = []
+    for _key_id, key_item in _sorted_api_key_pairs(item["api_keys"]):
+        merged.extend(key_item.get("models") or [])
+    merged.extend(item["preferred_models"])
+    return _normalize_model_list(merged)
+
+
+def _select_api_key_id_for_model(item: dict[str, Any], model: str | None) -> str:
+    """取第一个模型清单包含该模型的 Key；都没有时退回当前激活 Key。"""
+    active_key_id = item["active_key_id"] if item["active_key_id"] in item["api_keys"] else _pick_default_active_key_id(item["api_keys"])
+    target = normalize_model_match_key(model)
+    if not target:
+        return active_key_id
+    for key_id, key_item in _sorted_api_key_pairs(item["api_keys"]):
+        if any(normalize_model_match_key(name) == target for name in key_item.get("models") or []):
+            return key_id
+    return active_key_id
+
+
 def _mask_secret(value: str) -> str:
     payload = value.strip()
     if not payload:
@@ -198,6 +247,7 @@ def _build_saved_key_summary(
         "label": item["label"],
         "masked_value": item["masked_value"],
         "is_active": key_id == active_key_id,
+        "models": list(item.get("models") or []),
         "updated_at": item["updated_at"],
     }
 
@@ -229,6 +279,7 @@ def _build_provider_config_summary(
             "base_urls": [],
             "preferred_model": "",
             "preferred_models": [],
+            "has_key_models": False,
             "has_api_key": False,
             "active_key_id": None,
             "key_count": 0,
@@ -254,25 +305,20 @@ def _build_provider_config_summary(
         for base_url_id, base_url_item in sorted_base_urls
     ]
     active_key_id = item["active_key_id"] if item["active_key_id"] in item["api_keys"] else _pick_default_active_key_id(item["api_keys"])
-    sorted_keys = sorted(
-        item["api_keys"].items(),
-        key=lambda pair: (
-            float(pair[1]["updated_at"]) if isinstance(pair[1]["updated_at"], (int, float)) else 0.0,
-            pair[0],
-        ),
-    )
     key_items = [
         _build_saved_key_summary(key_id, key_item, active_key_id)
-        for key_id, key_item in sorted_keys
+        for key_id, key_item in _sorted_api_key_pairs(item["api_keys"])
     ]
+    preferred_models = _effective_preferred_models(item)
     return {
         "provider": provider_id,
         "base_url": active_base_url_item["value"] if active_base_url_item else "",
         "active_base_url_id": active_base_url_id or None,
         "base_url_count": len(base_url_items),
         "base_urls": base_url_items,
-        "preferred_model": item["preferred_models"][0] if item["preferred_models"] else "",
-        "preferred_models": list(item["preferred_models"]),
+        "preferred_model": preferred_models[0] if preferred_models else "",
+        "preferred_models": preferred_models,
+        "has_key_models": _has_key_level_models(item),
         "has_api_key": bool(key_items),
         "active_key_id": active_key_id or None,
         "key_count": len(key_items),
@@ -422,6 +468,9 @@ def _load_saved_api_keys(raw_item: dict[str, Any]) -> tuple[dict[str, dict[str, 
                 "masked_value": masked_value.strip(),
                 "updated_at": float(updated_at) if isinstance(updated_at, (int, float)) else None,
             }
+            key_models = _normalize_model_list(raw_key_item.get("models"))
+            if key_models:
+                api_keys[key_id]["models"] = key_models
 
     if not api_keys:
         legacy_encrypted_api_key = raw_item.get("api_key_encrypted")
@@ -795,7 +844,15 @@ def get_user_ai_chat_provider_runtime_config(
     session: Session,
     user_id: int,
     provider_id: str | None,
+    *,
+    model: str | None = None,
+    key_id: str | None = None,
 ) -> dict[str, Any]:
+    """来源的运行时连接配置。
+
+    api_key 取第一个模型清单包含 model 的 Key（快照写法按聚合表归并规则匹配），
+    都不含时退回激活 Key；未传 model 时按来源首个预设模型选 Key。传 key_id 时固定用该 Key。
+    """
     normalized_id = _normalize_provider_id(provider_id)
     providers = _load_provider_map(session, user_id)
     item = providers.get(normalized_id)
@@ -809,14 +866,22 @@ def get_user_ai_chat_provider_runtime_config(
             "preferred_model": "",
             "preferred_models": [],
             "api_key": "",
+            "api_key_id": None,
             "has_api_key": False,
             "active_key_id": None,
             "updated_at": None,
         }
 
     active_key_id = item["active_key_id"] if item["active_key_id"] in item["api_keys"] else _pick_default_active_key_id(item["api_keys"])
-    active_key = item["api_keys"].get(active_key_id) if active_key_id else None
-    encrypted_api_key = active_key["api_key_encrypted"] if active_key else ""
+    preferred_models = _effective_preferred_models(item)
+    route_model = (model or "").strip() or (preferred_models[0] if preferred_models else "")
+    selected_key_id = _select_api_key_id_for_model(item, route_model) if _has_key_level_models(item) else active_key_id
+    if key_id is not None:
+        selected_key_id = _normalize_provider_key_id(key_id)
+        if selected_key_id not in item["api_keys"]:
+            raise AiChatUserConfigError("指定的 API Key 不存在")
+    selected_key = item["api_keys"].get(selected_key_id) if selected_key_id else None
+    encrypted_api_key = selected_key["api_key_encrypted"] if selected_key else ""
     active_base_url_id = (
         item["active_base_url_id"]
         if item["active_base_url_id"] in item["base_urls"]
@@ -832,9 +897,10 @@ def get_user_ai_chat_provider_runtime_config(
             _build_saved_base_url_summary(base_url_id, base_url_item, active_base_url_id)
             for base_url_id, base_url_item in item["base_urls"].items()
         ],
-        "preferred_model": item["preferred_models"][0] if item["preferred_models"] else "",
-        "preferred_models": list(item["preferred_models"]),
+        "preferred_model": preferred_models[0] if preferred_models else "",
+        "preferred_models": preferred_models,
         "api_key": _decrypt_secret(encrypted_api_key) if encrypted_api_key else "",
+        "api_key_id": selected_key_id or None,
         "has_api_key": bool(item["api_keys"]),
         "active_key_id": active_key_id or None,
         "updated_at": item["updated_at"],
@@ -887,6 +953,10 @@ def save_user_ai_chat_provider_config(
         next_preferred_models = list(current["preferred_models"]) if preferred_model is None else _normalize_model_list([], preferred_model)
     else:
         next_preferred_models = _normalize_model_list(preferred_models, preferred_model)
+    if (preferred_models is not None or preferred_model is not None) and _has_key_level_models(current):
+        # 带 Key 级清单的来源：卡片回传的是并集，来源级只保留不属于任何 Key 清单的模型
+        key_models = {name for key_item in current["api_keys"].values() for name in key_item.get("models") or []}
+        next_preferred_models = [name for name in next_preferred_models if name not in key_models]
     next_api_keys = dict(current["api_keys"])
     next_active_key_id = current["active_key_id"]
 
@@ -1041,13 +1111,17 @@ def update_user_ai_chat_provider_api_key(
     provider_id: str | None,
     key_id: str | None,
     *,
-    api_key: str | None,
+    api_key: str | None = None,
+    models: list[str] | tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
+    """更新已保存 Key 的值和/或 Key 级模型清单；models=[] 表示该 Key 可调来源全部模型。"""
     normalized_id = _normalize_provider_id(provider_id)
     normalized_key_id = _normalize_provider_key_id(key_id)
     normalized_api_key = (api_key or "").strip()
-    if not normalized_api_key:
+    if api_key is not None and not normalized_api_key:
         raise AiChatUserConfigError("API Key 不能为空")
+    if api_key is None and models is None:
+        raise AiChatUserConfigError("没有要更新的内容")
 
     providers = _load_provider_map(session, user_id)
     current = providers.get(normalized_id)
@@ -1057,14 +1131,20 @@ def update_user_ai_chat_provider_api_key(
     if key_item is None:
         raise AiChatUserConfigError("指定的 API Key 不存在")
 
-    if _decrypt_secret(key_item["api_key_encrypted"]) == normalized_api_key:
+    next_key_item = dict(key_item)
+    if normalized_api_key and _decrypt_secret(key_item["api_key_encrypted"]) != normalized_api_key:
+        next_key_item["api_key_encrypted"] = _encrypt_secret(normalized_api_key)
+        next_key_item["masked_value"] = _mask_secret(normalized_api_key)
+    if models is not None:
+        next_models = _normalize_model_list(list(models))
+        if next_models:
+            next_key_item["models"] = next_models
+        else:
+            next_key_item.pop("models", None)
+    if next_key_item == key_item:
         return _build_provider_config_summary(normalized_id, current)
 
-    current["api_keys"][normalized_key_id] = {
-        **key_item,
-        "api_key_encrypted": _encrypt_secret(normalized_api_key),
-        "masked_value": _mask_secret(normalized_api_key),
-    }
+    current["api_keys"][normalized_key_id] = next_key_item
     current["updated_at"] = time.time()
     providers[normalized_id] = current
     _save_provider_map(session, user_id, providers)

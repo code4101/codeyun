@@ -159,7 +159,26 @@ def send_attachment(recipient: str, path: str | Path, *, sender_account_id: str,
 
     Any exception may follow submission. Caller records uncertain delivery and
     must query facts before retrying. This function never retries a UI send.
+
+    Exceptions carry an informational ``committed`` attribute (control flow is
+    unchanged; callers may ignore it): ``False`` = failed before the executor
+    could submit (definitely not sent); ``True`` = submit reached or readback
+    failed; ``None`` = unknown. ``send_stage`` names the stage that failed.
     """
+    stage = {"name": "pre"}
+    try:
+        return _send_attachment(recipient, path, sender_account_id=sender_account_id, kind=kind,
+                                stop_event=stop_event, client_factory=client_factory, timeout=timeout,
+                                executor=executor, stage=stage)
+    except Exception as exc:
+        if not hasattr(exc, "committed"):
+            exc.committed = {"pre": False, "readback": True}.get(stage["name"])
+        exc.send_stage = stage["name"]
+        raise
+
+
+def _send_attachment(recipient: str, path: str | Path, *, sender_account_id: str, kind: str,
+                     stop_event, client_factory, timeout: float, executor: str, stage: dict) -> dict:
     from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
     if kind not in {"image", "file"}:
         raise ValueError("附件类型须为 image 或 file")
@@ -184,11 +203,13 @@ def send_attachment(recipient: str, path: str | Path, *, sender_account_id: str,
         if not windows:
             raise RuntimeError("发信账号没有可核验的微信窗口")
         lease.check()
+        stage["name"] = "executor"
         if executor == "vision":
             receipt = _vision_send(sender_account_id, checked["sender"]["pid"], name, image, kind, stop)
         else:
             receipt = _computer_use_send(sender_account_id, checked, target, name, windows, image, kind,
                                          lease, stop, client_factory, timeout)
+        stage["name"] = "readback"
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline and not stop.is_set():
             storage.poll_updates()
@@ -251,16 +272,28 @@ def _computer_use_send(sender_account_id: str, checked: dict, target: str, name:
                              "recipient_name": name, "attachment_path": str(image), "attachment_kind": kind,
                              "instruction": "准备阶段：定位并核验指定聊天；无草稿后仅返回 READY，先不要粘贴或发送。"}, ensure_ascii=False)
         lease.check()
-        result = client.run(thread, prompt, lease.lost, stop, lambda _: None, raw_text=True, timeout=timeout)
-        if result.get("text", "").strip() != "READY" or stop.is_set():
-            raise RuntimeError("图片发送准备未完成：" + result.get("text", "")[:500])
+        try:  # 准备阶段只定位，不粘贴不发送
+            result = client.run(thread, prompt, lease.lost, stop, lambda _: None, raw_text=True, timeout=timeout)
+            if result.get("text", "").strip() != "READY" or stop.is_set():
+                raise RuntimeError("图片发送准备未完成：" + result.get("text", "")[:500])
+        except Exception as exc:
+            exc.committed = False
+            raise
         # Search/type_text may replace the clipboard. Prepare file data only
         # after navigation, then keep the paste/send turn free of typing.
-        lease.check()
-        copy_paths_to_clipboard([image])
-        result = client.run(thread, f"发送阶段：工程已把指定{kind}附件复制到剪贴板。核对同一聊天后直接 Ctrl+V，检查图片预览或文件名 {image.name}，只提交一次；禁止文件选择器和 type_text。", lease.lost, stop, lambda _: None, raw_text=True, timeout=timeout)
-        if result.get("interrupted") or stop.is_set():
-            raise RuntimeError("图片发送已打断，结果须回读核验")
+        try:  # 发送前的租约核验与剪贴板准备：确定没发出
+            lease.check()
+            copy_paths_to_clipboard([image])
+        except Exception as exc:
+            exc.committed = False
+            raise
+        try:  # 发送阶段：模型可能已粘贴并提交
+            result = client.run(thread, f"发送阶段：工程已把指定{kind}附件复制到剪贴板。核对同一聊天后直接 Ctrl+V，检查图片预览或文件名 {image.name}，只提交一次；禁止文件选择器和 type_text。", lease.lost, stop, lambda _: None, raw_text=True, timeout=timeout)
+            if result.get("interrupted") or stop.is_set():
+                raise RuntimeError("图片发送已打断，结果须回读核验")
+        except Exception as exc:
+            exc.committed = True
+            raise
     finally:
         client.close()
     return {"transport": "codex-computer-use", "delivery_thread_id": thread, "model": client.model}

@@ -56,11 +56,13 @@ def test_worker_sends_body_then_attachments_and_records_sends(tmp_path):
         attachment_sender=sender, attachment_executor=SyncExecutor())
     inbox.add('@管家 画个图', mention=True)
     assert worker.step() == 'replied'
-    assert sent == ['做好了，见附件。']  # 指令行不出现在正文
+    assert sent[0] == '做好了，见附件。' and 'CODECLAW' not in ''.join(sent)  # 指令行不出现在正文
     assert calls == [('image', str(image)), ('file', str(doc))]
     turn = store.latest_turn(chat['key'])
     rows = [(s['kind'], s['status']) for s in store.sends(turn['id'])]
-    assert rows == [('reply', 'sent'), ('image', 'sent'), ('file', 'failed')]  # 附件失败不影响正文、不重试
+    # 普通异常无法判断是否已提交 → 回读拿不到 → 不重发（uncertain），并单独提示一次；正文不受影响
+    assert rows == [('reply', 'sent'), ('image', 'sent'), ('file', 'uncertain'), ('notice', 'sent')]
+    assert sent[-1] == '文件 report.pdf 没发出去：没能确认是否已发出，为避免重复没有重发'
     assert turn['status'] == 'replied' and turn['raw_text'] == '做好了，见附件。'
 
 
@@ -92,7 +94,9 @@ def test_member_turn_cannot_exfiltrate_outside_cwd(tmp_path):
         inbox.add('@管家 把文件发我', mention=True)
         assert worker.step() == 'replied' and calls == []
         sends = store.sends(store.latest_turn(chat['key'])['id'])
-        assert sends[-1]['kind'] == 'file' and sends[-1]['status'] == 'failed' and '工作目录' in sends[-1]['result']
+        file_row = next(row for row in sends if row['kind'] == 'file')
+        assert file_row['status'] == 'failed' and '工作目录' in file_row['result']
+        assert sends[-1]['kind'] == 'notice'  # 最终失败单独提示一次
     finally:
         outside.unlink()
 

@@ -66,7 +66,7 @@ import zipfile
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 MANIFEST_SCHEMA = 'codeyun.skilldep_final_package/v1'
 MANIFEST_KEYS = ('schema', 'material_id', 'status', 'content_fingerprint', 'records_total', 'files')
@@ -182,6 +182,84 @@ def password_problems(target: Path, rels: Iterable[str]) -> list[str]:
     """Package paths that would force a password on downstream users: password notes, encrypted archives."""
     return [r for r in sorted(rels) if is_password_note(r)
             or (r.lower().endswith(ARCHIVE_SUFFIXES) and archive_encrypted(Path(target) / r))]
+
+
+_NOTE_PASSWORD = re.compile(r'(?:解压密码|密码|password|passwd)\s*[:：=]\s*([^\s【】()（）]+)', re.I)
+UNOPENED_DIR = 'evidence/unopened-encrypted'
+
+
+def note_passwords(path: Path) -> list[str]:
+    """Passwords stated by a seller password note: its file name (``解压密码=xxx.txt``) and ``密码：xxx`` lines."""
+    path = Path(path)
+    found = _NOTE_PASSWORD.findall(path.name[:-4] if path.name.lower().endswith('.txt') else path.name)
+    raw = path.read_bytes()[:65536]
+    for enc in ('utf-8-sig', 'gb18030'):
+        try:
+            found += _NOTE_PASSWORD.findall(raw.decode(enc))
+            break
+        except UnicodeDecodeError:
+            continue
+    return list(dict.fromkeys(f.strip() for f in found if f.strip()))
+
+
+def _clean_extraction(out: Path) -> tuple[list[str], list[str]]:
+    """Drop symlinks, hidden entries, ``__MACOSX`` and password notes from ``out``; return (dropped, note passwords)."""
+    dropped, found = [], []
+    for path in sorted(out.rglob('*'), key=lambda p: len(p.parts)):
+        if not path.exists() and not path.is_symlink():
+            continue
+        parts = path.relative_to(out).parts
+        note = path.is_file() and not path.is_symlink() and is_password_note(parts[-1])
+        if note:
+            found += note_passwords(path)
+        if path.is_symlink() or any(p.startswith('.') or p == '__MACOSX' for p in parts) or note:
+            dropped.append('/'.join(parts))
+            shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
+    return dropped, found
+
+
+def _unpack_nested(src: Path, scratch: Path, seven: str, candidates: list[str]) -> tuple[list[dict], list[Path]]:
+    """Unpack every encrypted archive under ``src`` in place, trying ``candidates`` (grown by notes found inside).
+
+    An opened archive is replaced by its single top directory, or a directory named after its stem; an
+    archive no candidate opens stays in place.  Returns (opened records, unopened archive paths)."""
+    opened: list[dict] = []
+    tried: dict[Path, int] = {}  # archive -> number of candidates already tried
+    k = 0
+    while True:
+        todo = [p for p in sorted(src.rglob('*')) if p.is_file() and p.suffix.lower() in ARCHIVE_SUFFIXES
+                and tried.get(p, 0) < len(candidates) and archive_encrypted(p)]
+        if not todo:
+            break
+        for arc in todo:
+            for pw in candidates[tried.get(arc, 0):]:
+                k += 1
+                out = scratch / f'n{k}'
+                run = subprocess.run([seven, 'x', '-y', f'-p{pw}', f'-o{out}', str(arc)], capture_output=True,
+                                     stdin=subprocess.DEVNULL, encoding='utf-8', errors='replace')
+                if run.returncode:
+                    shutil.rmtree(out, ignore_errors=True)
+                    continue
+                dropped, found = _clean_extraction(out)
+                candidates += [f for f in found if f not in candidates]
+                children = os.listdir(out)
+                inner = out / children[0] if len(children) == 1 and (out / children[0]).is_dir() else out
+                dst = arc.parent / (inner.name if inner != out else arc.stem)
+                if dst.exists():
+                    dst = arc.parent / arc.stem
+                if dst.exists():
+                    raise ValueError(f'name clash unpacking nested {arc}: {dst}')
+                opened.append({'archive': arc.relative_to(src).as_posix(), 'bytes': arc.stat().st_size,
+                               'sha256': sha256_file(arc), 'password_index': candidates.index(pw),
+                               'extracted_to': dst.relative_to(src).as_posix() + '/', 'dropped_entries': dropped})
+                os.rename(inner, dst)
+                shutil.rmtree(out, ignore_errors=True)
+                arc.unlink()
+                tried.pop(arc, None)
+                break
+            else:
+                tried[arc] = len(candidates)
+    return opened, sorted(p for p in tried if p.exists())
 
 
 class AcceptedPackageLocked(PermissionError):
@@ -724,15 +802,20 @@ def strip_package_shells(target: Path, *, reason: str, roots: Iterable[str] = SH
 
 
 def unpack_encrypted_archives(target: Path, passwords: dict[str, str], *, reason: str,
-                              write: dict[str, bytes] | None = None) -> dict[str, Any]:
+                              write: dict[str, bytes | Callable[[list[dict]], bytes]] | None = None,
+                              nested_passwords: Iterable[str] = ()) -> dict[str, Any]:
     """Replace password-protected archives of an existing, verified package by their contents, in place.
 
     ``passwords`` maps archive package paths to their passwords.  Each archive is extracted with 7z
     into ``.unpack-<id>`` beside the package (same volume, outside it); its single top-level directory
     -- or the whole extraction, named after the archive stem -- is renamed next to the archive.  Hidden
     entries (``.DS_Store``, ``.git``...), ``__MACOSX`` and password notes inside the extraction are
-    dropped; a nested encrypted archive refuses.  Then the archives and every password note of the
-    package are deleted.  ``write`` replaces top-level notes (``说明.md``/``README.md``).
+    dropped.  Encrypted archives nested inside are unpacked in place the same way, trying the outer
+    password, ``nested_passwords`` and passwords stated by notes found inside; those no password opens
+    move to ``evidence/unopened-encrypted/<their package path>`` and are listed as ``unopened``.
+    Then the archives and every password note of the package are deleted.  ``write`` replaces top-level
+    notes (``说明.md``/``README.md``); a callable value is called with the ``archives_unpacked`` records
+    once everything is extracted (archives and notes not yet deleted) and returns the bytes.
     ``provenance.json`` records ``archives_unpacked`` (passwords are not stored); old manifest and
     provenance go to ``manifest-history/`` and revision N+1 is written.  Kept files are only
     size-checked afterwards.  Any error before the deletions undoes the renames and restores
@@ -775,6 +858,7 @@ def unpack_encrypted_archives(target: Path, passwords: dict[str, str], *, reason
     restore = {'provenance.json': old_prov, 'manifest.json': old_bytes} | {
         rel: (target / rel).read_bytes() for rel in write}
     moves: list[tuple[Path, Path]] = []
+    made_dirs: list[Path] = []
     unpacked, new_entries = [], []
     try:
         staging.mkdir()
@@ -784,32 +868,44 @@ def unpack_encrypted_archives(target: Path, passwords: dict[str, str], *, reason
                                  capture_output=True, stdin=subprocess.DEVNULL, encoding='utf-8', errors='replace')
             if run.returncode:
                 raise ValueError(f'7z failed on {rel}: {(run.stderr or run.stdout)[-300:]}')
-            dropped = []
-            for path in sorted(out.rglob('*'), key=lambda p: len(p.parts)):
-                if not path.exists() and not path.is_symlink():
-                    continue
-                parts = path.relative_to(out).parts
-                if path.is_symlink() or any(p.startswith('.') or p == '__MACOSX' for p in parts) \
-                        or (path.is_file() and is_password_note(parts[-1])):
-                    dropped.append('/'.join(parts))
-                    shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
+            dropped, found = _clean_extraction(out)
             children = os.listdir(out)
             src = out / children[0] if len(children) == 1 and (out / children[0]).is_dir() else out
             dst = _inside(target, rel).parent / (src.name if src != out else PurePosixPath(rel).stem)
             if dst.exists():
                 raise ValueError(f'name clash: {dst}')
-            files = sorted(p for p in src.rglob('*') if p.is_file())
-            if nested := [p for p in files if p.suffix.lower() in ARCHIVE_SUFFIXES and archive_encrypted(p)]:
-                raise ValueError(f'nested encrypted archives in {rel}: {nested[:3]}')
+            scratch = staging / f'{i}-nested'
+            scratch.mkdir()
+            nested, stuck = _unpack_nested(src, scratch, seven,
+                                           list(dict.fromkeys([password, *nested_passwords, *found])))
+            shutil.rmtree(scratch)
+            files = sorted(p for p in src.rglob('*') if p.is_file() and p not in stuck)
             dst_rel = dst.relative_to(target.resolve()).as_posix()
             entries = [{'path': package_path(f'{dst_rel}/{p.relative_to(src).as_posix()}'), 'bytes': p.stat().st_size,
                         'sha256': sha256_file(p), 'records': None} for p in files]
+            root = target.resolve()
+            unopened = [(p, root / UNOPENED_DIR / dst_rel / p.relative_to(src)) for p in stuck]
+            if clash := [ev for _, ev in unopened if ev.exists()]:
+                raise ValueError(f'name clash: {clash[:3]}')
+            ev_entries = [{'path': package_path(ev.relative_to(root).as_posix()), 'bytes': p.stat().st_size,
+                           'sha256': sha256_file(p), 'records': None} for p, ev in unopened]
+            for p, ev in unopened:
+                for d in reversed([ev.parent, *ev.parent.parents]):
+                    if not d.exists():
+                        d.mkdir()
+                        made_dirs.append(d)
+                os.rename(p, ev)
+                moves.append((p, ev))
             os.rename(src, dst)
             moves.append((src, dst))
-            new_entries += entries
+            new_entries += entries + ev_entries
             unpacked.append({'archive': rel, 'sha256': old_entries[rel]['sha256'], 'bytes': old_entries[rel]['bytes'],
                              'password_protected': True, 'extracted_to': dst_rel + '/', 'files': len(entries),
-                             'bytes_extracted': sum(e['bytes'] for e in entries), 'dropped_entries': dropped})
+                             'bytes_extracted': sum(e['bytes'] for e in entries), 'dropped_entries': dropped,
+                             'nested_unpacked': [n | {'archive': f'{dst_rel}/{n["archive"]}',
+                                                      'extracted_to': f'{dst_rel}/{n["extracted_to"]}'}
+                                                 for n in nested],
+                             'nested_unopened': [e['path'] for e in ev_entries]})
         drop = set(passwords) | {r for r in old_entries if is_password_note(r)}
         note = ('password-protected archives unpacked in place, archives and password notes removed: '
                 + '; '.join(f'{u["archive"]} -> {u["extracted_to"]}' for u in unpacked))
@@ -818,7 +914,8 @@ def unpack_encrypted_archives(target: Path, passwords: dict[str, str], *, reason
             f'{note} (before: {olds})' if olds and olds != 'none' else note)
         prov['archives_unpacked'] = [*prov.get('archives_unpacked', []), *unpacked]
         prov['password_notes_removed'] = sorted(r for r in drop if r not in passwords)
-        changed = {'provenance.json': (json.dumps(prov, ensure_ascii=False, indent=1) + '\n').encode()} | write
+        changed = {'provenance.json': (json.dumps(prov, ensure_ascii=False, indent=1) + '\n').encode()} | {
+            k: v(unpacked) if callable(v) else v for k, v in write.items()}
         entries = [e | {'bytes': len(changed[e['path']]), 'sha256': sha256_bytes(changed[e['path']])}
                    if e['path'] in changed else e for e in old['files'] if e['path'] not in drop]
         entries = sorted(entries + new_entries, key=lambda e: e['path'])
@@ -837,6 +934,8 @@ def unpack_encrypted_archives(target: Path, passwords: dict[str, str], *, reason
     except BaseException:
         for src, dst in reversed(moves):
             os.rename(dst, src)
+        for d in reversed(made_dirs):
+            d.rmdir()
         for rel, data in restore.items():
             (target / f'.{rel}.tmp').unlink(missing_ok=True)
             if (target / rel).read_bytes() != data:
@@ -854,6 +953,7 @@ def unpack_encrypted_archives(target: Path, passwords: dict[str, str], *, reason
            or (target / e['path']).stat().st_size != e['bytes']] + _unlisted(target, entries)
     return {'status': 'corrupt' if bad else 'unpacked', 'bad': bad, 'path': str(target), 'revision': rev + 1,
             'unpacked': unpacked, 'removed': sorted(drop), 'files': len(entries),
+            'unopened': [p for u in unpacked for p in u['nested_unopened']],
             'fingerprint': new['content_fingerprint'], 'previous_fingerprint': old['content_fingerprint'],
             'manifest_sha256': sha256_bytes(mbytes), 'previous_manifest_sha256': old_sha, 'history': hist.as_posix()}
 

@@ -200,11 +200,15 @@ def endpoints(base: str) -> list[dict]:
         {'method': 'POST', 'path': f'{base}/edges', 'body': '{source, target, label?, expectedRevision?}',
          'purpose': '新建有向连线（editor）'},
         {'method': 'DELETE', 'path': f'{base}/edges/{{edge_id}}?expectedRevision=', 'purpose': '删除连线（editor）'},
+        {'method': 'GET', 'path': f'{base}/nodes?todo=1', 'purpose': '只列带待办字段 todo 的节点（含 todo）'},
+        {'method': 'PATCH', 'path': f'{base}/nodes/{{node_id}}', 'body': '{todo: {status?, device?, nextTime?, window?, priority?} | null}',
+         'purpose': '待办部分更新（editor）；status=todo|doing|done|paused，device=mf|imac|mac|human|null，nextTime 为带时区 ISO 时间；null 移除待办'},
+        {'method': 'GET', 'path': f'{base}/todos/due?now=', 'purpose': '到期待办（status=todo 且 nextTime<=now），含前置（label=前置 的入边）完成情况、ready 与 inWindow'},
     ]
 
 
 def node_list(objects: dict, body: Body, sort: str = 'created_desc', limit: int = 50, offset: int = 0,
-              q: str | None = None, file_created_at: int | None = None) -> dict:
+              q: str | None = None, file_created_at: int | None = None, todo_only: bool = False) -> dict:
     nodes, edges = split(objects, file_created_at)
     degree = degrees(edges)
     tagged = tagged_ids(objects)
@@ -215,10 +219,12 @@ def node_list(objects: dict, body: Body, sort: str = 'created_desc', limit: int 
         text = plain_text(value).strip()
         if needle and needle not in title_of(node).casefold() and needle not in text.casefold():
             continue
+        if todo_only and not isinstance(node.get('todo'), dict):
+            continue
         items.append({'id': node_id, 'title': title_of(node), 'createdAt': node['createdAt'],
                       'updatedAt': node['updatedAt'], 'hasBody': bool(text or images_of(value)),
                       'bodyChars': len(text), 'degree': degree.get(node_id, 0),
-                      'tags': tags_of(node_id, node, tagged)})
+                      'tags': tags_of(node_id, node, tagged)} | ({'todo': node['todo']} if isinstance(node.get('todo'), dict) else {}))
     field, reverse = {'created_desc': ('createdAt', True), 'created_asc': ('createdAt', False),
                       'updated_desc': ('updatedAt', True)}[sort]
     items.sort(key=lambda item: (item[field], item['id']), reverse=reverse)

@@ -70,6 +70,7 @@ class DirectWorker:
         # 附件发送阻塞约 1 分钟，放到本聊天自己的附件线程；None 时用单线程池（测试可注入同步执行）
         self.attachment_executor = attachment_executor
         self.file_wait = file_wait
+        self.attachment_options: dict = {}  # 测试可注入 verify / wait / retry_delay 等
         self.thumbnail_lookup = thumbnail_lookup  # None：attachments.cached_thumbnail（只读缓存）
         self.wake_judge = wake_judge
         self.wake = wake.WakeState()  # 只在内存：重载后回到未唤醒
@@ -256,7 +257,9 @@ class DirectWorker:
             self.attachment_executor = ThreadPoolExecutor(max_workers=1,
                                                           thread_name_prefix='wechat-direct-attach-' + self.key)
         self.attachment_executor.submit(attachments.deliver, self.store, self.key, chat, items, turn_id=turn,
-                                        attachment_sender=self.attachment_sender, stop_event=self.stop_event)
+                                        attachment_sender=self.attachment_sender, stop_event=self.stop_event,
+                                        notify=lambda text: self._send(chat, text, kind='notice', turn=turn),
+                                        **self.attachment_options)
 
     # ---- 唤醒 ----
     def _judge_wake(self, chat: dict, events: list[dict], commands, cursor: int):
@@ -292,6 +295,14 @@ class DirectWorker:
         """机器人发出回复（含 /btw）：重新计满唤醒。"""
         chat = self.load_chat(self.key) or {}
         self.wake.touch(self.clock() if at is None else at, chat.get('wake_minutes', 6))
+
+    def reset_wake(self, minutes: int):
+        """/bot wake 改时长：0 立即关闭；正在唤醒中则从现在起按新值计满；未唤醒的不变（等下一次 @）。"""
+        now = self.clock()
+        if minutes <= 0:
+            self.wake.until = 0.0
+        elif self.wake.awake(now):
+            self.wake.until = now + minutes * 60
 
     def wake_status(self, chat: dict) -> dict | None:
         """/status 用；私聊和两人群返回 None（不显示）。"""

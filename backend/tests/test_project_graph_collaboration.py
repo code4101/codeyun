@@ -564,3 +564,20 @@ def test_document_graphs_lists_readable_graphs_that_reference_a_document(api, mo
     assert result['documentId'] == '42'
     assert c.get('/files/documents/abc/graphs', headers=headers(tokens)).status_code == 422
     assert c.get('/files/documents/42/graphs', headers=headers(tokens, 4)).json()['graphs'] == [], 'unreadable graphs are omitted'
+
+
+def test_node_todo_field_round_trips_in_prg_and_object_storage(api):
+    c, tokens = api
+    todo = {'status': 'todo', 'device': 'mf', 'nextTime': None, 'window': {'start': '22:00', 'end': '02:00'}, 'priority': 1}
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, 'w') as archive:
+        archive.writestr('stage.msgpack', msgpack.packb([{'_': 'TextNode', 'uuid': A, 'text': 'A', 'details': [], 'todo': todo}], use_bin_type=True))
+        archive.writestr('metadata.msgpack', msgpack.packb({'version': 18}, use_bin_type=True))
+    file = c.post('/files', headers=headers(tokens), json={'title': '待办', 'content': base64.b64encode(out.getvalue()).decode()}).json()
+    ordinary = import_prg(base64.b64decode(c.get(f'/files/{file["id"]}', headers=headers(tokens)).json()['content']))
+    assert ordinary[A]['todo'] == todo, 'ordinary PRG keeps the node field'
+    assert c.post(f'/files/{file["id"]}/storage/migrate', headers=headers(tokens), json={}).json()['migrated'] is True
+    objects = c.get(f'/files/{file["id"]}/collaboration', headers=headers(tokens)).json()['objects']
+    assert objects[A]['todo'] == todo, 'object storage keeps it'
+    exported = import_prg(base64.b64decode(c.get(f'/files/{file["id"]}', headers=headers(tokens)).json()['content']))
+    assert exported[A]['todo'] == todo, 'and exports it again'
