@@ -55,12 +55,6 @@ export const FALLBACK_AI_APP_DEFINITIONS: AiAppDefinition[] = [
     label: 'Codex 星图日记',
     description: '按日期读取 Codex 会话，按主题拆分后写入星图笔记节点。',
   },
-  {
-    id: 'codeclaw',
-    group: '开发工具',
-    label: 'CodeClaw 微信接入',
-    description: '微信消息入口使用的 AI 模型，默认交给本机 Codex CLI 处理并回复微信。',
-  },
 ]
 
 function canUseLocalStorage() {
@@ -79,7 +73,7 @@ function buildDefaultAppConfig(appId?: AiAppId): AiAppRuntimeConfig {
 
   return {
     enabled: true,
-    provider: appId === 'codex-diary' ? 'ds' : appId === 'note-taxonomy' || appId === 'codeclaw' ? 'codex-cli' : '',
+    provider: appId === 'codex-diary' ? 'ds' : appId === 'note-taxonomy' ? 'codex-cli' : '',
     model: '',
     updatedAt: null,
   }

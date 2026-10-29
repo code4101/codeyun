@@ -372,6 +372,13 @@ def reject_portable_save(content: bytes) -> None:
 
 
 
+@router.get('/todos/scheduler')
+def todo_scheduler_status(user: User = Depends(get_current_active_user)):
+    """Last run of the graph todo scheduler: time, result, dry run, action counts."""
+    from backend.core.project_graph.todo_loop import STATUS
+    return STATUS
+
+
 @router.get('/documents/{document_ref}/graphs')
 def document_graphs(document_ref: str, session: Session = Depends(get_session),
                     user: User = Depends(get_current_active_user)):

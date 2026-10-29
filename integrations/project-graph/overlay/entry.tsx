@@ -324,6 +324,16 @@ window.addEventListener('message', async event => {
       if (collaboration) await collaboration.editDetails(message.payload.id, edit); else edit();
     }
     if (message.type === 'details-reference' && project && !readOnly && !collaboration) setNodeReference(project, message.payload.id, message.payload.value);
+    // Todo panel: select a node and bring it to the centre of the view.
+    if (message.type === 'focus-node' && project) {
+      const target: any = project.stage.find(item => item.uuid === message.payload?.id);
+      const shape = target?.collisionBox?.shapes?.[0]?.getRectangle?.();
+      if (target && shape) {
+        for (const item of project.stage) item.isSelected = false;
+        target.isSelected = true;
+        project.camera.location = shape.center;
+      }
+    }
     if (message.type === 'export' && project) send('exported', { bytes: await project.getFileContent({ includeThumbnail: false }) });
   } catch (error) { if (message.type !== 'save') report(error); }
 });

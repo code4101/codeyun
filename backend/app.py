@@ -50,7 +50,6 @@ from backend.core.resources.storage import (
     migrate_legacy_attachments,
     migrate_legacy_source_data_dir,
 )
-from backend.core.messaging.wechat_ilink import shutdown_codex_bridges, start_enabled_codex_bridges
 from backend.core.messaging.wechat_agent import start_wechat_agent_service
 from backend.db import init_db
 from backend.db import engine
@@ -97,7 +96,6 @@ async def lifespan(app: FastAPI):
             if isinstance(result, dict) and result.get("status") == "error":
                 logger.warning("Skipping runtime status warmup %s: %s", cache_key, result.get("error"))
     if not settings.is_test:
-        start_enabled_codex_bridges()
         try:
             start_wechat_agent_service()
         except Exception as exc:
@@ -112,13 +110,17 @@ async def lifespan(app: FastAPI):
     # comes from explicit submissions handled by the task-pool supervisor.
     graph_agent_scheduler = asyncio.create_task(scheduler_loop()) if not settings.is_test else None
     task_pool_supervisor = None
+    todo_scheduler = None
     if not settings.is_test:
         from backend.core.task_pool.supervisor import supervisor_loop
         task_pool_supervisor = asyncio.create_task(supervisor_loop())
+        # Graph todos ("接力"); dry run unless CODEYUN_TODO_SCHEDULER_LIVE=1.
+        from backend.core.project_graph.todo_loop import scheduler_loop as todo_scheduler_loop
+        todo_scheduler = asyncio.create_task(todo_scheduler_loop())
     try:
         yield
     finally:
-        for background in (task_pool_supervisor, graph_agent_scheduler):
+        for background in (task_pool_supervisor, graph_agent_scheduler, todo_scheduler):
             if background:
                 background.cancel()
                 try:
@@ -129,7 +131,6 @@ async def lifespan(app: FastAPI):
     stop_book_ocr_worker()
     if not settings.is_test:
         shutdown_system_metrics_monitor()
-    shutdown_codex_bridges()
     # The durable WeChat worker owns its own lifetime. Backend development
     # reloads must not interrupt model turns or a partially delivered reply.
     shutdown_service_monitor()

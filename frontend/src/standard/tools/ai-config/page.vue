@@ -24,7 +24,7 @@
             >
               <div class="provider-item-main">
                 <span class="provider-item-label">聚合查看</span>
-                <span class="provider-item-model">共 {{ resourceRows.length }} 个模型</span>
+                <span class="provider-item-model">共 {{ visibleResourceModelCount }} 个模型</span>
               </div>
             </button>
             <div
@@ -156,22 +156,45 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in resourceRows" :key="row.key">
-                <td v-if="row.vendorRowSpan" :rowspan="row.vendorRowSpan" class="resource-vendor-cell">{{ row.vendor }}</td>
-                <td>
-                  <span class="resource-model-name">
-                    {{ row.label }}
-                    <button
+              <!-- 厂家首行用稳定 key：隐藏首个模型时厂家格（及打开的勾选弹层）不重建 -->
+              <tr v-for="row in resourceRows" :key="row.vendorRowSpan ? `vendor-head:${row.vendor}` : row.key">
+                <td
+                  v-if="row.vendorRowSpan"
+                  :rowspan="row.vendorRowSpan"
+                  class="resource-vendor-cell"
+                  :class="{ 'is-menu-open': openVendorMenu === row.vendor }"
+                >
+                  <div class="resource-vendor-inner">
+                    <span>{{ row.vendor }}</span>
+                    <el-popover
                       v-if="isAuthenticated"
-                      type="button"
-                      class="hover-delete-button resource-delete-button"
-                      title="删除"
-                      aria-label="删除"
-                      @click="deleteResourceModel(row)"
+                      trigger="click"
+                      placement="bottom-start"
+                      width="auto"
+                      popper-class="resource-model-filter-popper"
+                      @show="openVendorMenu = row.vendor"
+                      @hide="openVendorMenu === row.vendor && (openVendorMenu = '')"
                     >
-                      <el-icon><Delete /></el-icon>
-                    </button>
-                  </span>
+                      <template #reference>
+                        <button type="button" class="resource-vendor-gear" aria-label="选择显示的模型">
+                          <el-icon><Setting /></el-icon>
+                        </button>
+                      </template>
+                      <div class="resource-model-filter">
+                        <el-checkbox
+                          v-for="model in row.vendorModels"
+                          :key="model.key"
+                          :model-value="!hiddenModelKeySet.has(model.key)"
+                          @change="value => setResourceModelVisible(model.key, Boolean(value))"
+                        >
+                          {{ model.label }}
+                        </el-checkbox>
+                      </div>
+                    </el-popover>
+                  </div>
+                </td>
+                <td>
+                  <span v-if="!row.placeholder" class="resource-model-name" :title="row.label">{{ row.label }}</span>
                 </td>
                 <td>
                   <template v-for="(channel, channelIndex) in row.channels" :key="channel.providerId">
@@ -785,7 +808,7 @@
 import DsPrivacyPanel from './DsPrivacyPanel.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, Hide, Minus, Plus, QuestionFilled, RefreshRight, View } from '@element-plus/icons-vue'
+import { Delete, Hide, Minus, Plus, QuestionFilled, RefreshRight, Setting, View } from '@element-plus/icons-vue'
 import Sortable from 'sortablejs'
 
 import {
@@ -795,7 +818,9 @@ import {
   deleteAiChatOllamaAccessKey,
   fetchAiChatCodexAccessKeys,
   fetchAiChatOllamaAccessKeys,
+  fetchAiChatHiddenModels,
   fetchAiChatHiddenProviders,
+  saveAiChatHiddenModels,
   fetchAiChatStatus,
   hideAiChatProvider,
   revealAiChatCodexAccessKey,
@@ -846,7 +871,6 @@ const FALLBACK_APP_GROUPS: Record<string, string> = {
   'note-sheet-clockin-link-detection': '考勤',
   'note-sheet-excel-import': '考勤',
   'ai-git-commit': '开发工具',
-  codeclaw: '开发工具',
   'rime-lint': '文本工具',
   'fanxiu-pseudocode': '凡修',
   'attendance-precheck': '考勤',
@@ -935,6 +959,10 @@ const assetModeOptions = [
 ]
 const providerOverviewActive = ref(true)
 const hiddenProviderIds = ref<string[]>([])
+const hiddenModelKeys = ref<string[]>([])
+const hiddenModelKeySet = computed(() => new Set(hiddenModelKeys.value))
+const openVendorMenu = ref('')
+let hiddenModelsSaveSeq = 0
 const hiddenProvidersDialogVisible = ref(false)
 const status = reactive<AiChatStatusResponse>({
   provider: 'ollama',
@@ -1312,7 +1340,6 @@ interface ResourceChannel {
   providerId: string
   label: string
   available: boolean
-  snapshots: string[]
 }
 
 interface ResourceRow {
@@ -1321,14 +1348,25 @@ interface ResourceRow {
   channels: ResourceChannel[]
 }
 
+interface ResourceSortableRow extends ResourceRow {
+  sortBase: string
+  isSnapshot: boolean
+}
+
 interface ResourceGroup {
   vendor: string
+  /** 显示中的行 */
   rows: ResourceRow[]
+  /** 该厂家全部模型（含已隐藏），供齿轮勾选清单使用 */
+  allRows: ResourceRow[]
 }
 
 interface ResourceTableRow extends ResourceRow {
   vendor: string
   vendorRowSpan: number
+  vendorModels: ResourceRow[]
+  /** 厂家全部模型都隐藏时保留的占位行 */
+  placeholder: boolean
 }
 
 const RESOURCE_VENDOR_RULES: Array<[RegExp, string]> = [
@@ -1349,7 +1387,7 @@ const RESOURCE_VENDOR_RULES: Array<[RegExp, string]> = [
   [/^nemotron/, 'NVIDIA'],
 ]
 const RESOURCE_OTHER_VENDOR = '其他'
-// 日期快照后缀：-0902 / -2507 / -20251001 / -2025-04-14 / @20251001
+// 日期快照后缀：-0902 / -2507 / -20251001 / -2025-04-14 / @20251001；快照各自成行，只用于排在主型号之后
 const RESOURCE_SNAPSHOT_PATTERN = /[-_@](\d{8}|\d{4}-\d{2}-\d{2}|\d{4})$/
 const resourceNameCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 
@@ -1357,14 +1395,15 @@ function resolveResourceVendor(name: string) {
   return RESOURCE_VENDOR_RULES.find(([pattern]) => pattern.test(name))?.[1] || RESOURCE_OTHER_VENDOR
 }
 
+// 只归并 OpenRouter 式厂家前缀（anthropic/claude-opus-4.6）与点/横线写法差异（4.6 与 4-6）
 function parseResourceModel(rawName: string) {
   const name = rawName.trim().toLowerCase().replace(/^.*\//, '')
   const match = name.match(RESOURCE_SNAPSHOT_PATTERN)
-  const base = match?.index ? name.slice(0, match.index) : name
   return {
-    base,
-    key: base.replace(/[._-]+/g, '-'),
-    snapshot: match?.index ? match[1] : '',
+    base: name,
+    key: name.replace(/[._-]+/g, '-'),
+    sortBase: match?.index ? name.slice(0, match.index) : name,
+    isSnapshot: Boolean(match?.index),
   }
 }
 
@@ -1374,11 +1413,11 @@ function toResourceSortName(name: string) {
 }
 
 function formatResourceChannel(channel: ResourceChannel) {
-  return channel.snapshots.length ? `${channel.label}（${channel.snapshots.join('、')}）` : channel.label
+  return channel.label
 }
 
 const resourceGroups = computed<ResourceGroup[]>(() => {
-  const rowMap = new Map<string, { label: string, channels: Map<string, ResourceChannel> }>()
+  const rowMap = new Map<string, { label: string, sortBase: string, isSnapshot: boolean, channels: Map<string, ResourceChannel> }>()
   for (const provider of visibleProviders.value) {
     const models = aiProviderStore.getEffectiveModels(provider.id)
     if (!models.length) {
@@ -1392,50 +1431,77 @@ const resourceGroups = computed<ResourceGroup[]>(() => {
       }
       let row = rowMap.get(parsed.key)
       if (!row) {
-        row = { label: parsed.base, channels: new Map() }
+        row = { label: parsed.base, sortBase: parsed.sortBase, isSnapshot: parsed.isSnapshot, channels: new Map() }
         rowMap.set(parsed.key, row)
       } else if (!/\d\.\d/.test(row.label) && /\d\.\d/.test(parsed.base)) {
         // 同一型号优先显示带点的版本写法
         row.label = parsed.base
+        row.sortBase = parsed.sortBase
       }
       let channel = row.channels.get(provider.id)
       if (!channel) {
-        channel = { providerId: provider.id, label: provider.label, available, snapshots: [] }
+        channel = { providerId: provider.id, label: provider.label, available }
         row.channels.set(provider.id, channel)
-      }
-      if (parsed.snapshot && !channel.snapshots.includes(parsed.snapshot)) {
-        channel.snapshots.push(parsed.snapshot)
       }
     }
   }
-  const groupMap = new Map<string, ResourceRow[]>()
+  const groupMap = new Map<string, ResourceSortableRow[]>()
   for (const [key, row] of rowMap) {
     const vendor = resolveResourceVendor(row.label)
     if (!groupMap.has(vendor)) {
       groupMap.set(vendor, [])
     }
-    groupMap.get(vendor)?.push({ key, label: row.label, channels: Array.from(row.channels.values()) })
+    groupMap.get(vendor)?.push({
+      key,
+      label: row.label,
+      sortBase: row.sortBase,
+      isSnapshot: row.isSnapshot,
+      channels: Array.from(row.channels.values()),
+    })
   }
+  const hiddenKeys = hiddenModelKeySet.value
   return Array.from(groupMap.entries())
-    .map(([vendor, rows]) => ({
-      vendor,
-      rows: rows.sort((a, b) => resourceNameCollator.compare(toResourceSortName(b.label), toResourceSortName(a.label))),
-    }))
+    .map(([vendor, rows]) => {
+      const allRows = rows.sort((a, b) => (
+        resourceNameCollator.compare(toResourceSortName(b.sortBase), toResourceSortName(a.sortBase))
+        || Number(a.isSnapshot) - Number(b.isSnapshot)
+        || resourceNameCollator.compare(toResourceSortName(b.label), toResourceSortName(a.label))
+      ))
+      return { vendor, allRows, rows: allRows.filter(row => !hiddenKeys.has(row.key)) }
+    })
     .sort((a, b) => {
       const aOther = a.vendor === RESOURCE_OTHER_VENDOR
       const bOther = b.vendor === RESOURCE_OTHER_VENDOR
       if (aOther !== bOther) {
         return aOther ? 1 : -1
       }
-      return b.rows.length - a.rows.length
+      // 按全部模型数排序，隐藏后厂家顺序不跳动
+      return b.allRows.length - a.allRows.length
     })
 })
 
-const resourceRows = computed<ResourceTableRow[]>(() => resourceGroups.value.flatMap(group => group.rows.map((row, index) => ({
-  ...row,
-  vendor: group.vendor,
-  vendorRowSpan: index === 0 ? group.rows.length : 0,
-}))))
+const resourceRows = computed<ResourceTableRow[]>(() => resourceGroups.value.flatMap((group): ResourceTableRow[] => {
+  if (!group.rows.length) {
+    return [{
+      key: `vendor-placeholder:${group.vendor}`,
+      label: '',
+      channels: [],
+      vendor: group.vendor,
+      vendorRowSpan: 1,
+      vendorModels: group.allRows,
+      placeholder: true,
+    }]
+  }
+  return group.rows.map((row, index) => ({
+    ...row,
+    vendor: group.vendor,
+    vendorRowSpan: index === 0 ? group.rows.length : 0,
+    vendorModels: group.allRows,
+    placeholder: false,
+  }))
+}))
+
+const visibleResourceModelCount = computed(() => resourceRows.value.filter(row => !row.placeholder).length)
 
 function ensureSelectedProvider() {
   const knownProviderIds = new Set(visibleProviders.value.map(provider => provider.id))
@@ -1609,6 +1675,7 @@ async function loadProvidersAndStatus() {
     await aiProviderStore.loadProviders(isAuthenticated.value)
     await aiAppStore.loadAppConfigs(isAuthenticated.value)
     await loadHiddenProviders()
+    await loadHiddenModels()
     ensureSelectedProvider()
     getBaseUrlDraft(selectedProviderId.value)
     getApiKeyDraft(selectedProviderId.value)
@@ -3053,6 +3120,40 @@ async function loadHiddenProviders() {
   }
 }
 
+async function loadHiddenModels() {
+  if (!isAuthenticated.value) {
+    hiddenModelKeys.value = []
+    return
+  }
+  try {
+    hiddenModelKeys.value = (await fetchAiChatHiddenModels()).items
+  } catch {
+    hiddenModelKeys.value = []
+  }
+}
+
+// 隐藏只影响聚合表显示：先本地即时生效，再整表保存；只采纳最后一次保存的结果
+async function setResourceModelVisible(modelKey: string, visible: boolean) {
+  const previous = hiddenModelKeys.value
+  const next = previous.filter(key => key !== modelKey)
+  if (!visible) {
+    next.push(modelKey)
+  }
+  hiddenModelKeys.value = next
+  const seq = ++hiddenModelsSaveSeq
+  try {
+    const saved = await saveAiChatHiddenModels(next)
+    if (seq === hiddenModelsSaveSeq) {
+      hiddenModelKeys.value = saved.items
+    }
+  } catch (error) {
+    if (seq === hiddenModelsSaveSeq) {
+      hiddenModelKeys.value = previous
+    }
+    ElMessage.error(getErrorMessage(error))
+  }
+}
+
 function getProviderReferencingApps(providerId: string) {
   return aiAppStore.appDefinitions.filter(definition => {
     const config = aiAppStore.getAppConfig(definition.id)
@@ -3120,46 +3221,6 @@ async function restoreHiddenProvider(providerId: string) {
   } catch (error) {
     ElMessage.error(getErrorMessage(error))
   }
-}
-
-async function deleteResourceModel(row: ResourceRow) {
-  if (!isAuthenticated.value) {
-    return
-  }
-  const channelLabels = row.channels.map(channel => channel.label).join('、')
-  try {
-    await ElMessageBox.confirm(
-      `将从 ${channelLabels} 的预设模型中移除 ${row.label}（包括带日期快照的写法）。`,
-      '删除模型',
-      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' },
-    )
-  } catch {
-    return
-  }
-
-  const failures: string[] = []
-  for (const channel of row.channels) {
-    const preferredModels = aiProviderStore.getProviderConfig(channel.providerId).preferredModels
-    const nextModels = preferredModels.filter(modelName => parseResourceModel(modelName).key !== row.key)
-    if (nextModels.length === preferredModels.length) {
-      continue
-    }
-    aiProviderStore.updateProviderConfig(channel.providerId, { preferredModels: nextModels })
-    try {
-      await aiProviderStore.saveProviderConfig(channel.providerId, { includeApiKey: false })
-    } catch (error) {
-      failures.push(`${channel.label}：${getErrorMessage(error)}`)
-    }
-  }
-  if (failures.length) {
-    ElMessage.error(failures.join('；'))
-    return
-  }
-  if (resourceRows.value.some(item => item.key === row.key)) {
-    ElMessage.warning(`${row.label} 来自来源内置的默认模型，无法从预设中移除`)
-    return
-  }
-  ElMessage.success(`已移除 ${row.label}`)
 }
 
 function getErrorMessage(error: unknown) {
@@ -3434,8 +3495,7 @@ function getErrorMessage(error: unknown) {
   background: #fee2e2;
 }
 
-.provider-card:hover .hover-delete-button,
-.resource-table tr:hover .hover-delete-button {
+.provider-card:hover .hover-delete-button {
   display: inline-flex;
 }
 
@@ -3445,16 +3505,61 @@ function getErrorMessage(error: unknown) {
   right: 4px;
 }
 
+/* 模型名居左、删除图标贴单元格右边缘，各行图标在同一竖线上 */
+/* 极长的模型名（如 llamacpp 哈希）截断，避免撑宽整列 */
 .resource-model-name {
-  position: relative;
+  display: inline-block;
+  vertical-align: top;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* 绝对定位紧跟模型名，悬停出现时不占位、不挤动布局 */
-.resource-delete-button {
-  position: absolute;
-  top: 50%;
-  left: calc(100% + 6px);
-  transform: translateY(-50%);
+/* 厂家名居左、齿轮贴单元格右边缘；齿轮始终保留位置只切换可见性，悬停不抖动 */
+.resource-vendor-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.resource-vendor-gear {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin: -3px -6px -3px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  visibility: hidden;
+}
+
+.resource-vendor-gear:hover {
+  color: #0e7490;
+  background: #f1f5f9;
+}
+
+.resource-vendor-cell:hover .resource-vendor-gear,
+.resource-vendor-cell.is-menu-open .resource-vendor-gear {
+  visibility: visible;
+}
+
+.resource-model-filter {
+  display: flex;
+  flex-direction: column;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.resource-model-filter .el-checkbox {
+  height: 26px;
+  margin-right: 0;
 }
 
 .hidden-provider-list {
@@ -3530,8 +3635,10 @@ function getErrorMessage(error: unknown) {
   overflow-y: auto;
 }
 
+/* 宽度按内容自适应、靠左放；超出面板时渠道列再换行 */
 .resource-table {
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   border-collapse: collapse;
   font-size: 13px;
   color: #334155;
@@ -3539,11 +3646,15 @@ function getErrorMessage(error: unknown) {
 
 .resource-table th,
 .resource-table td {
-  padding: 5px 10px;
+  padding: 5px 12px;
   border: 1px solid rgba(226, 232, 240, 0.95);
   text-align: left;
   vertical-align: top;
-  word-break: break-all;
+  white-space: nowrap;
+}
+
+.resource-table td:last-child {
+  white-space: normal;
 }
 
 .resource-table th {
@@ -3552,14 +3663,6 @@ function getErrorMessage(error: unknown) {
   background: #f8fafc;
   font-weight: 600;
   color: #0f172a;
-}
-
-.resource-vendor-col {
-  width: 120px;
-}
-
-.resource-model-col {
-  width: 240px;
 }
 
 .resource-vendor-cell {

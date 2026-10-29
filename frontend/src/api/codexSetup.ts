@@ -173,6 +173,27 @@ export interface HahaModelUsageResponse {
 }
 
 const CODEX_SETUP_SWITCH_TIMEOUT_MS = 5 * 60 * 1000
+
+export interface OpenAiApiCredits {
+  configured: boolean
+  available: boolean
+  monthly_allowance: number
+  window_start: string
+  window_end: string
+  balance: number | null
+  grant_amount: number | null
+  grant_start: string
+  observed_at: string
+  points: { at: string; value: number | null }[]
+  error: string
+}
+
+export async function fetchOpenAiApiCredits(refresh = false): Promise<OpenAiApiCredits> {
+  const path = '/codex-setup/openai-api-credits'
+  return refresh
+    ? (await api.post<OpenAiApiCredits>(`${path}/refresh`, {}, { timeout: 90_000 })).data
+    : readSetup<OpenAiApiCredits>(path)
+}
 const CODEX_QUOTA_TIMEOUT_MS = 60 * 1000
 
 // The local backend briefly goes offline during a supervised reload. Retry only

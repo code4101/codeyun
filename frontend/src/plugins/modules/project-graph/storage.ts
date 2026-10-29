@@ -199,5 +199,7 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
   }
   /** Readable graphs whose nodes reference a document (reverse of a node reference). */
   const documentGraphs = (documentId: string): Promise<{ graphs: { id: string; title: string; nodes: number }[] }> => request(`/documents/${encodeURIComponent(documentId)}/graphs`)
-  return { ownerId, storage, list, create, copy, change, operate, migrateBrowser, getAccess, setAccess, setCollaborative, agentRequest, nodeDocument, portable, documentGraphs }
+  /** The graph's agent view (nodes, graph, todos), same API the device agents use. */
+  const agentView = (id: string, path: string, method = 'GET', body?: unknown) => request(`/${id}/agent${path}`, method, body)
+  return { ownerId, storage, list, create, copy, change, operate, migrateBrowser, getAccess, setAccess, setCollaborative, agentRequest, nodeDocument, portable, documentGraphs, agentView }
 }

@@ -81,7 +81,8 @@ def echo_verdict(chat: dict, item: dict, since: float, *, storage_factory=None) 
     """回读核对：'sent' 已发出、'absent' 确认没发出、None 拿不到结果。
 
     用 send_attachment 同款公共接口：机器人账号在 since 之后发到该聊天的消息；
-    有可读原件时按 same_image/same_file 比对，否则图片按 md5/字节数、文件按文件名+字节数（有 md5 就比）。
+    图片按回显 md5（与本地原图 md5 一致），文件按 <title> 文件名 + <totallen> 字节数（有 <md5> 就比）；
+    都不中时再用 same_image/same_file 比对可读原件。
     """
     from backend.core.messaging.wechat_media_delivery import same_file, same_image
     try:
@@ -97,7 +98,8 @@ def echo_verdict(chat: dict, item: dict, since: float, *, storage_factory=None) 
         for row in mine:
             text = str(row.get('message_text') or row.get('text') or '')
             if item['kind'] == 'image' and row.get('local_type_normalized') == 3:
-                if re.search(rf'md5="{md5}"', text) or re.search(rf'(?<!hd)length="{size}"', text):
+                # 实测：回显 img 的 md5 与本地原图一致；length 不等于原图字节数，不能用来判断
+                if re.search(rf'md5="{md5}"', text):
                     return 'sent'
             if item['kind'] == 'file' and f'<title>{path.name}</title>' in text and f'<totallen>{size}</totallen>' in text:
                 found_md5 = re.search(r'<md5>([0-9a-f]{32})</md5>', text)

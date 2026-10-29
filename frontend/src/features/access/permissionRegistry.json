@@ -192,25 +192,14 @@
       "default_anonymous_allow": false
     },
     {
-      "key": "tools.ai-git-commit",
-      "title": "AI提交",
+      "key": "tools.wechat-bots",
+      "title": "微信机器人",
       "node_type": "feature",
       "parent_key": "ai-tools",
-      "sort_order": 40,
-      "route_paths": ["/tools/ai-git-commit"],
-      "menu_paths": ["/tools/ai-git-commit"],
-      "api_scopes": ["ai-tools.git-commit"],
-      "default_anonymous_allow": false
-    },
-    {
-      "key": "tools.ai-wechat",
-      "title": "CodeClaw",
-      "node_type": "feature",
-      "parent_key": "ai-tools",
-      "sort_order": 50,
-      "route_paths": ["/tools/ai-wechat"],
-      "menu_paths": ["/tools/ai-wechat"],
-      "api_scopes": ["ai-tools.wechat"],
+      "sort_order": 51,
+      "route_paths": ["/tools/wechat-bots"],
+      "menu_paths": ["/tools/wechat-bots"],
+      "api_scopes": ["ai-tools.wechat-bots"],
       "default_anonymous_allow": false
     },
     {

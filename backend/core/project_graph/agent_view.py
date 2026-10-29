@@ -224,7 +224,7 @@ def node_list(objects: dict, body: Body, sort: str = 'created_desc', limit: int 
         items.append({'id': node_id, 'title': title_of(node), 'createdAt': node['createdAt'],
                       'updatedAt': node['updatedAt'], 'hasBody': bool(text or images_of(value)),
                       'bodyChars': len(text), 'degree': degree.get(node_id, 0),
-                      'tags': tags_of(node_id, node, tagged)} | ({'todo': node['todo']} if isinstance(node.get('todo'), dict) else {}))
+                      'tags': tags_of(node_id, node, tagged)} | ({'todo': node['todo']} if isinstance(node.get('todo'), dict) else {}) | ({'todoLog': node['todoLog'][-5:]} if isinstance(node.get('todoLog'), list) else {}))
     field, reverse = {'created_desc': ('createdAt', True), 'created_asc': ('createdAt', False),
                       'updated_desc': ('updatedAt', True)}[sort]
     items.sort(key=lambda item: (item[field], item['id']), reverse=reverse)

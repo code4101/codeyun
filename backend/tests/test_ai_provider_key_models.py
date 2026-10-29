@@ -8,6 +8,7 @@ from sqlmodel import Session, create_engine
 import backend.db
 from backend.core.ai.app_config import AI_APP_GIT_COMMIT, get_user_ai_app_config, save_user_ai_app_config
 from backend.core.ai.chat_user_config import (
+    activate_user_ai_chat_provider_api_key,
     get_user_ai_chat_provider_runtime_config,
     list_user_ai_chat_custom_providers,
     list_user_ai_chat_provider_configs,
@@ -64,11 +65,17 @@ def test_key_level_models_route_calls_and_union_presets(engine):
             return get_user_ai_chat_provider_runtime_config(session, 1, pid, model=model)["api_key"]
 
         assert key_for("qwen3.7-plus") == "sk-qwen-plain-0002"
-        assert key_for("qwen3.8-max") == "sk-qwen-plain-0002"  # 快照写法归并匹配
+        assert key_for("qwen3.8-max-0902") == "sk-qwen-plain-0002"
+        assert key_for("qwen3-7-plus") == "sk-qwen-plain-0002"  # 点/横线写法差异视为同一个
+        assert key_for("vendor/qwen3.7-plus") == "sk-qwen-plain-0002"  # 忽略 vendor/ 前缀
         assert key_for("claude-opus-5-5") == "sk-claude-plain-0001"
         active = next(key for key in config["keys"] if key["is_active"])
         expected_active = "sk-claude-plain-0001" if active["label"] == "claude" else "sk-qwen-plain-0002"
         assert key_for("unknown-model") == expected_active  # 都不含时退回激活 Key
+        # 日期快照不归并：只有 -0902 的 Key 不会被选给 qwen3.8-max，退回激活 Key
+        claude_key_id = next(key["id"] for key in config["keys"] if key["label"] == "claude")
+        activate_user_ai_chat_provider_api_key(session, 1, pid, claude_key_id)
+        assert key_for("qwen3.8-max") == "sk-claude-plain-0001"
         assert key_for(None) == "sk-claude-plain-0001"  # 未指定模型按首个预设模型
 
         # 卡片回传并集不应把 Key 级模型写进来源级清单

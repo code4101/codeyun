@@ -1,0 +1,399 @@
+"""微信机器人配置表：每行就是 config.json 的一个 hook 或 direct.json 的一个直连聊天。
+
+读：任何文件或数据库读不到都只让对应字段为空；只读取模型名，不读取 key/token/base_url。
+写：白名单字段逐个改，原文件其余键与顺序不变，经各自体系的校验器把关后原子写回；顺序存为条目的 order 字段。
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
+import tomllib
+
+STATUS_LABELS = {'idle': '空闲', 'running': '处理中', 'failed': '失败', 'replied': '空闲', 'cancelled': '空闲',
+                 'uncertain': '失败'}
+WAKE_LABELS = {'default': '默认', 'mentions': '仅 @', 'all_members': '所有成员'}
+ROUTER_LABEL = 'qwen3.5:4b（本地）'
+
+
+def _json(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding='utf-8'))
+    except Exception:
+        return {}
+
+
+def claude_model(settings_path: Path) -> str | None:
+    data = _json(settings_path)
+    model = (data.get('env') or {}).get('ANTHROPIC_MODEL') or data.get('model')
+    return model if isinstance(model, str) and model else None
+
+
+def codex_model(config_path: Path) -> str | None:
+    try:
+        model = tomllib.loads(config_path.read_text(encoding='utf-8')).get('model')
+    except Exception:
+        return None
+    return model if isinstance(model, str) and model else None
+
+
+def model_family(agent: str, *, claude: str | None, codex: str | None, override: str | None = None) -> str:
+    if agent in {'claude', 'cc'}:
+        model = override or claude
+        return f'Claude（{model}）' if model else 'Claude（跟随 cc 默认）'
+    if agent in {'codex', 'cx'}:
+        model = override or codex
+        return f'GPT（{model}）' if model else 'GPT（跟随 codex 默认）'
+    if agent == 'ds':
+        return f'DeepSeek（{override}）' if override else 'DeepSeek'
+    if agent == 'lingnet':
+        return '转交 Mac 灵网'
+    if agent == 'device_agent':
+        return '转交设备主体'
+    if agent in {'dots', 'dot_pull'}:
+        return '规则处理（无模型）'
+    return agent or ''
+
+
+def _fmt(ts) -> str:
+    try:
+        return dt.datetime.fromtimestamp(float(ts)).strftime('%m-%d %H:%M') if ts else ''
+    except Exception:
+        return ''
+
+
+def _query(path: Path, sql: str, args: tuple):
+    if not path.exists():
+        return None
+    try:
+        conn = sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True, timeout=5)
+        try:
+            conn.row_factory = sqlite3.Row
+            return conn.execute(sql, args).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+
+
+def _scalar(path: Path, sql: str, args: tuple):
+    row = _query(path, sql, args)
+    return row[0] if row else None
+
+
+def _status(code: str | None, error: str | None) -> str:
+    if not code:
+        return ''
+    label = STATUS_LABELS.get(code, code)
+    if label == '失败' and error:
+        return f'失败：{str(error).strip().splitlines()[0][:80]}'
+    return label
+
+
+def build_rows(root: Path, *, claude_settings: Path, codex_config: Path) -> list[dict]:
+    claude, codex = claude_model(claude_settings), codex_model(codex_config)
+    events, direct_db = root / 'events.sqlite', root / 'direct.sqlite'
+    legacy = _json(root / 'config.json')
+    rows = []
+    for hook in legacy.get('hooks') or []:
+        if not isinstance(hook, dict):
+            continue
+        try:
+            from backend.core.messaging.wechat_agent import normalize_hook_processor
+            hook = normalize_hook_processor(hook)  # 考勤/凡修群实际执行者以加载时归一化为准
+        except Exception:
+            pass
+        key, account, chat = hook.get('key', ''), hook.get('account_id', ''), hook.get('chat_id', '')
+        processor = hook.get('processor', 'codex')
+        state = _query(events, 'SELECT status,last_error FROM hooks WHERE key=?', (key,))
+        routed = hook.get('message_routing') and hook.get('kind', 'group') == 'group'
+        rows.append({
+            'id': entry_id('legacy', key), 'kind': 'legacy', '_order': hook.get('order'),
+            'values': {'enabled': hook.get('enabled', True) is not False, 'processor': processor,
+                       'wake_mode': hook.get('wake_mode', 'default'), 'message_routing': bool(hook.get('message_routing'))},
+            'group': _group_of(hook),
+            'name': hook.get('name') or hook.get('title') or '',
+            'chat_type': '私聊' if hook.get('kind') in {'private', 'owner_private'} or not str(chat).endswith('@chatroom') else '群聊',
+            'system': '旧版',
+            'enabled': '是' if hook.get('enabled', True) else '否',
+            'status': _status(state['status'], state['last_error']) if state else '',
+            'agent': processor,
+            'model': model_family(processor, claude=claude, codex=codex, override=hook.get('model')),
+            'router': ROUTER_LABEL if routed else '无',
+            'wake': WAKE_LABELS.get(hook.get('wake_mode', 'default'), hook.get('wake_mode') or ''),
+            'cwd': '',
+            'last_message_at': _fmt(_scalar(events, 'SELECT MAX(timestamp) FROM inbox WHERE account_id=? AND chat_id=?',
+                                            (account, chat))),
+            'last_reply_at': _fmt(_scalar(events, "SELECT MAX(created_at) FROM outbox WHERE hook_key=? AND status='sent'",
+                                          (key,))),
+        })
+    direct = _json(root / 'direct.json')
+    for chat in direct.get('chats') or []:
+        if not isinstance(chat, dict):
+            continue
+        key, agent = chat.get('key', ''), chat.get('agent', 'cc')
+        turn = _query(direct_db, 'SELECT status,error FROM turns WHERE chat_key=? ORDER BY id DESC LIMIT 1', (key,))
+        wake_minutes = chat.get('wake_minutes', 6)
+        rows.append({
+            'id': entry_id('direct', key), 'kind': 'direct', '_order': chat.get('order'),
+            'values': {'enabled': chat.get('enabled', True) is not False, 'agent': agent,
+                       'wake_minutes': wake_minutes, 'cwd': chat.get('cwd') or ''},
+            'group': _group_of(chat),
+            'name': chat.get('title') or '',
+            'chat_type': '群聊' if chat.get('kind') == 'group' else '私聊',
+            'system': '直连',
+            'enabled': '是' if chat.get('enabled', True) else '否',
+            'status': _status(turn['status'], turn['error']) if turn else ('空闲' if direct_db.exists() else ''),
+            'agent': agent,
+            'model': model_family(agent, claude=claude, codex=codex,
+                                  override=direct.get('model') if agent == 'cc' else None),
+            'router': f'唤醒判断 qwen3.5:4b（{wake_minutes} 分钟）' if wake_minutes else '无',
+            'wake': '@ 唤醒',
+            'cwd': chat.get('cwd') or '',
+            'last_message_at': _fmt(_scalar(events, 'SELECT MAX(timestamp) FROM inbox WHERE account_id=? AND chat_id=?',
+                                            (chat.get('account_id', ''), chat.get('chat_id', '')))),
+            'last_reply_at': _fmt(_scalar(direct_db, "SELECT MAX(updated) FROM sends WHERE chat_key=? AND status='sent'",
+                                          (key,))),
+        })
+    # 用户拖好的顺序优先；没排过的条目按文件中的原顺序排在后面
+    ordered = sorted(enumerate(rows), key=lambda p: (p[1]['_order'] is None, p[1]['_order'] or 0, p[0]))
+    return [{k: v for k, v in row.items() if k != '_order'} for _, row in ordered]
+
+
+def _group_of(entry: dict) -> str:
+    group = entry.get('group')
+    return group.strip() if isinstance(group, str) else ''
+
+
+def default_rows() -> list[dict]:
+    from backend.core.messaging.wechat_agent import agent_root
+    try:
+        from backend.core.codex.official_setup import resolve_codex_home
+        codex_home = resolve_codex_home()
+    except Exception:
+        codex_home = Path.home() / '.codex'
+    return build_rows(agent_root(), claude_settings=Path.home() / '.claude' / 'settings.json',
+                      codex_config=codex_home / 'config.toml')
+
+
+def default_root() -> Path:
+    from backend.core.messaging.wechat_agent import agent_root
+    return agent_root()
+
+
+COLUMNS = [('group', '分组'), ('name', '聊天'), ('chat_type', '类型'), ('system', '体系'), ('enabled', '启用'), ('status', '运行状态'),
+           ('agent', '智能体'), ('model', '模型系列'), ('router', '前置分流'), ('wake', '唤醒方式'),
+           ('cwd', '工作目录'), ('last_message_at', '最近消息'), ('last_reply_at', '最近回复')]
+
+
+def group_sequence(rows: list[dict], group_order: list[str]) -> list[str]:
+    """页面分组段顺序：按保存的分组顺序，其余分组按首次出现，未分组（''）始终最后。"""
+    present = list(dict.fromkeys(r.get('group', '') for r in rows if r.get('group')))
+    return [g for g in group_order if g in present] + [g for g in present if g not in group_order] + ['']
+
+
+def grouped_rows(rows: list[dict], group_order: list[str]) -> list[dict]:
+    rank = {g: i for i, g in enumerate(group_sequence(rows, group_order))}
+    return sorted(rows, key=lambda r: rank[r.get('group', '')])  # 稳定排序：组内保持 order
+
+
+def rows_to_xlsx(rows: list[dict]) -> bytes:
+    from io import BytesIO
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = '微信机器人'
+    ws.append([title for _, title in COLUMNS])
+    for row in rows:
+        ws.append([row.get(field, '') for field, _ in COLUMNS])
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+# ---- 写回 ----
+
+class EditError(ValueError):
+    """校验失败：原因直接给前端。"""
+
+
+def entry_id(kind: str, key: str) -> str:
+    """稳定 id：由体系与配置 key 派生，不含 wxid/chat_id 原文。"""
+    return f"{kind[0].upper()}-{hashlib.sha1(f'{kind}:{key}'.encode('utf-8')).hexdigest()[:12]}"
+
+
+def _rules() -> dict:
+    from backend.core.messaging.wechat_agent import PROCESSORS
+    from backend.core.messaging.wechat_direct.commands import WAKE_MAX_MINUTES
+    from backend.core.messaging.wechat_direct.config import AGENTS
+    rules = {
+        'legacy': {'enabled': lambda v: type(v) is bool, 'processor': lambda v: v in PROCESSORS,
+                   'wake_mode': lambda v: v in WAKE_LABELS, 'message_routing': lambda v: type(v) is bool},
+        'direct': {'enabled': lambda v: type(v) is bool, 'agent': lambda v: v in AGENTS,
+                   'wake_minutes': lambda v: type(v) is int and 0 <= v <= WAKE_MAX_MINUTES,
+                   'cwd': lambda v: isinstance(v, str) and bool(v.strip())},
+    }
+    for kind_rules in rules.values():
+        kind_rules['group'] = _valid_group
+    return rules
+
+
+GROUP_MAX_CHARS = 40
+DISPLAY_FIELDS = {'group'}  # 纯展示字段：只写配置，不触发机器人重载
+
+
+def _valid_group(value) -> bool:
+    return isinstance(value, str) and len(value.strip()) <= GROUP_MAX_CHARS
+
+
+def edit_options() -> dict:
+    """下拉选项取自代码里实际支持的集合。"""
+    from backend.core.messaging.wechat_agent import PROCESSORS
+    from backend.core.messaging.wechat_direct.commands import WAKE_MAX_MINUTES
+    from backend.core.messaging.wechat_direct.config import AGENTS
+    return {'legacy': {'processor': sorted(PROCESSORS),
+                       'wake_mode': [{'value': k, 'label': v} for k, v in WAKE_LABELS.items()]},
+            'direct': {'agent': sorted(AGENTS), 'wake_minutes': {'min': 0, 'max': WAKE_MAX_MINUTES}}}
+
+
+_FIELD_DEFAULTS = {'enabled': True, 'processor': 'codex', 'wake_mode': 'default', 'message_routing': False,
+                   'agent': 'cc', 'wake_minutes': 6, 'cwd': '', 'group': ''}
+
+
+def _file(root: Path, kind: str) -> tuple[Path, str]:
+    return (root / 'config.json', 'hooks') if kind == 'legacy' else (root / 'direct.json', 'chats')
+
+
+def _read_raw(path: Path) -> dict:
+    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+
+
+def _write_raw(path: Path, data: dict) -> None:
+    """与两体系 save_config 相同的格式与原子替换。"""
+    temp = path.with_suffix('.tmp')
+    temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+    temp.replace(path)
+
+
+def _validate(root: Path, kind: str, data: dict) -> None:
+    try:
+        if kind == 'legacy':
+            from backend.core.messaging.wechat_agent import validate_config
+            validate_config(data)
+        else:
+            from backend.core.messaging.wechat_direct.config import validate_config
+            validate_config(data, legacy_config=_read_raw(root / 'config.json'))
+    except ValueError as exc:
+        raise EditError(f'配置校验未通过：{exc}') from exc
+
+
+def _direct_busy(root: Path, key: str) -> bool:
+    """跨进程判断：直连最近一轮仍为 running 即正在处理（对应 /bot agent 用的 runtime.is_busy）。"""
+    return _scalar(root / 'direct.sqlite', 'SELECT status FROM turns WHERE chat_key=? ORDER BY id DESC LIMIT 1',
+                   (key,)) == 'running'
+
+
+def update_entry(root: Path, row_id: str, field: str, value, *, reload=None) -> dict:
+    """改一个条目的一个字段并原子写回；旧版有变化时走空闲后平滑重载，直连 worker 每轮重读 direct.json。"""
+    import uuid
+    from filelock import FileLock
+    kind = {'L': 'legacy', 'D': 'direct'}.get(str(row_id)[:1])
+    if kind is None:
+        raise EditError('未知条目')
+    rules = _rules()[kind]
+    if field not in rules:
+        raise EditError(f'字段 {field} 不可编辑；可编辑：{"、".join(rules)}')
+    if field in {'cwd', 'group'} and isinstance(value, str):
+        value = value.strip()
+    if not rules[field](value):
+        raise EditError(f'字段 {field} 的取值不合法：{value!r}')
+    path, list_key = _file(root, kind)
+    with FileLock(str(path.with_suffix('.lock')), timeout=15):
+        data = _read_raw(path)
+        entry = next((e for e in data.get(list_key) or []
+                      if isinstance(e, dict) and entry_id(kind, e.get('key', '')) == row_id), None)
+        if entry is None:
+            raise EditError('条目不存在或已被移除，请刷新')
+        current = _group_of(entry) if field == 'group' else entry.get(field, _FIELD_DEFAULTS[field])
+        if (bool(current) if field == 'message_routing' else current) == value:
+            return {'changed': False}
+        changes = {field: value}
+        if kind == 'direct' and field == 'agent':
+            if _direct_busy(root, entry['key']):
+                raise EditError('正在处理上一条消息，等它结束后再切换；也可以先在聊天里发 /new 停掉这一轮')
+            changes['session_id'] = str(uuid.uuid4())  # 与 /bot agent 相同：cc/cx 会话互不通用
+        if kind == 'direct' and field == 'cwd' and not Path(value).is_dir():
+            raise EditError('工作目录不存在')
+        if field == 'group' and not value:
+            entry.pop('group', None)  # 移出分组：不留空字段
+        else:
+            entry.update(changes)  # 原位更新：键顺序与其他字段不变
+        _validate(root, kind, data)
+        _write_raw(path, data)
+    result = {'changed': True}
+    if kind == 'legacy' and field not in DISPLAY_FIELDS:
+        if reload is None:
+            from backend.core.messaging.wechat_agent import request_wechat_agent_reload as reload
+        result['reload'] = reload()
+    return result
+
+
+def save_order(root: Path, row_ids: list[str]) -> dict:
+    """按页面顺序给每个条目写 order（0 起）；必须恰好覆盖当前全部条目。只影响展示，不触发重载。"""
+    from filelock import FileLock
+    if not isinstance(row_ids, list) or len(set(row_ids)) != len(row_ids):
+        raise EditError('顺序必须是不重复的条目列表')
+    position = {rid: i for i, rid in enumerate(row_ids)}
+    plans = [(kind, *_file(root, kind)) for kind in ('legacy', 'direct') if _file(root, kind)[0].exists()]
+    locks = [FileLock(str(path.with_suffix('.lock')), timeout=15) for _, path, _ in plans]
+    for lock in locks:
+        lock.acquire()
+    try:
+        loaded = [(kind, path, list_key, _read_raw(path)) for kind, path, list_key in plans]
+        seen = {entry_id(kind, e.get('key', '')) for kind, _, list_key, data in loaded
+                for e in data.get(list_key) or [] if isinstance(e, dict)}
+        if seen != set(row_ids):
+            raise EditError('条目列表与当前配置不一致，请刷新后再拖动')
+        for kind, path, list_key, data in loaded:
+            changed = False
+            for e in data.get(list_key) or []:
+                if isinstance(e, dict) and e.get('order') != position[entry_id(kind, e.get('key', ''))]:
+                    e['order'] = position[entry_id(kind, e.get('key', ''))]
+                    changed = True
+            if changed:
+                _validate(root, kind, data)
+                _write_raw(path, data)
+    finally:
+        for lock in reversed(locks):
+            lock.release()
+    return {'saved': len(row_ids)}
+
+
+
+def _page_state_path(root: Path) -> Path:
+    """页面专用状态（分组段顺序），与机器人配置分开，机器人不读它。"""
+    return root / 'wechat-bots-page.json'
+
+
+def load_group_order(root: Path) -> list[str]:
+    groups = _json(_page_state_path(root)).get('group_order')
+    return [g for g in groups if isinstance(g, str)] if isinstance(groups, list) else []
+
+
+def save_group_order(root: Path, groups: list[str]) -> dict:
+    from filelock import FileLock
+    if (not isinstance(groups, list) or any(not isinstance(g, str) or not g.strip() or len(g.strip()) > GROUP_MAX_CHARS
+                                             for g in groups)):
+        raise EditError(f'分组顺序必须是非空分组名列表（每个不超过 {GROUP_MAX_CHARS} 字）')
+    groups = [g.strip() for g in groups]
+    if len(set(groups)) != len(groups):
+        raise EditError('分组名不能重复')
+    path = _page_state_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(path.with_suffix('.lock')), timeout=15):
+        data = _json(path)
+        data['group_order'] = groups
+        _write_raw(path, data)
+    return {'group_order': groups}

@@ -170,8 +170,8 @@ def load_config() -> dict:
     return config
 
 
-def save_config(config: dict, *, expected_config: dict | None = None) -> dict:
-    """Persist explicit account/group identities; names cannot expand routing."""
+def validate_config(config: dict) -> dict:
+    """Validate explicit account/group identities without writing; returns the normalized config."""
     config = {key: value for key, value in config.items() if key != "codex_model"}
     config['hooks'] = [normalize_hook_processor(h) for h in config.get('hooks', [])]
     interval = float(config.get("poll_seconds", 5))
@@ -273,6 +273,12 @@ def save_config(config: dict, *, expected_config: dict | None = None) -> dict:
     taken = identities & direct_identities()
     if taken:
         raise ValueError('聊天已登记为直连机器人，不能再建旧 hook：' + '、'.join(chat for _, chat in sorted(taken)))
+    return config
+
+
+def save_config(config: dict, *, expected_config: dict | None = None) -> dict:
+    """Persist explicit account/group identities; names cannot expand routing."""
+    config = validate_config(config)
     path = agent_root() / "config.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(str(path.with_suffix(".lock")), timeout=15):

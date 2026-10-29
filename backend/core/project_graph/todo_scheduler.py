@@ -48,7 +48,13 @@ def decide(item: dict, now: datetime) -> dict:
 
 
 def append_log(log: list | None, line: str) -> list:
-    return ([*(log or []), line])[-LOG_LIMIT:]
+    """Last LOG_LIMIT lines; a line repeating the previous action and reason
+    (text after the leading 'MM-DD HH:MM ' stamp) only refreshes that line's time."""
+    log = list(log or [])
+    if log and log[-1][12:] == line[12:]:
+        log[-1] = line
+        return log[-LOG_LIMIT:]
+    return [*log, line][-LOG_LIMIT:]
 
 
 def delegation(graph_id: int, item: dict, body: str, link: str) -> str:
@@ -60,13 +66,16 @@ def delegation(graph_id: int, item: dict, body: str, link: str) -> str:
 
 
 def plan(items: list[dict], now: datetime, dry_run: bool = True) -> list[dict]:
-    """Ops for one tick: dry run only appends `[dry-run]` log lines."""
+    """Ops for one tick. Dry run only withholds dispatch and reminders (the
+    scheduler's own postponing still writes nextTime, so a waiting todo is not
+    re-evaluated and re-logged every tick); withheld lines are marked [dry-run]."""
     result = []
     for item in items:
         decision = decide(item, now)
-        line = ('[dry-run] ' if dry_run else '') + decision['log']
+        withheld = dry_run and decision['action'] in ('dispatch', 'remind')
+        line = decision['log'][:12] + ('[dry-run] ' if withheld else '') + decision['log'][12:]
         ops = [{'op': 'append_todo_log', 'id': item['id'], 'line': line}]
-        if not dry_run:
+        if not withheld:
             ops.insert(0, {'op': 'update_todo', 'id': item['id'], 'todo': decision['patch']})
-        result.append({**decision, 'id': item['id'], 'title': item['title'], 'ops': ops, 'line': line})
+        result.append({**decision, 'id': item['id'], 'title': item['title'], 'ops': ops, 'line': line, 'withheld': withheld})
     return result

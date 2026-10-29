@@ -153,16 +153,10 @@ def _normalize_model_list(values: Any, fallback_single: str | None = None) -> li
     return normalized
 
 
-# 日期快照后缀：-0902 / -2507 / -20251001 / -2025-04-14 / @20251001（与 AI 配置页聚合表同一归并规则）
-_MODEL_SNAPSHOT_PATTERN = re.compile(r"[-_@](\d{8}|\d{4}-\d{2}-\d{2}|\d{4})$")
-
-
 def normalize_model_match_key(model_name: str | None) -> str:
-    """把模型名归并成比较键：去掉 vendor/ 前缀与日期快照，统一 . _ - 分隔。"""
+    """把模型名归并成比较键：只去掉 vendor/ 前缀并统一 . _ - 分隔；日期快照不归并（与 AI 配置页聚合表同一规则）。"""
     name = re.sub(r"^.*/", "", (model_name or "").strip().lower())
-    match = _MODEL_SNAPSHOT_PATTERN.search(name)
-    base = name[: match.start()] if match and match.start() > 0 else name
-    return re.sub(r"[._-]+", "-", base)
+    return re.sub(r"[._-]+", "-", name)
 
 
 def _sorted_api_key_pairs(api_keys: dict[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
@@ -850,7 +844,7 @@ def get_user_ai_chat_provider_runtime_config(
 ) -> dict[str, Any]:
     """来源的运行时连接配置。
 
-    api_key 取第一个模型清单包含 model 的 Key（快照写法按聚合表归并规则匹配），
+    api_key 取第一个模型清单包含 model 的 Key（精确匹配，仅忽略 vendor/ 前缀与点/横线写法差异），
     都不含时退回激活 Key；未传 model 时按来源首个预设模型选 Key。传 key_id 时固定用该 Key。
     """
     normalized_id = _normalize_provider_id(provider_id)

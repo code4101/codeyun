@@ -35,14 +35,11 @@
       OpenCode 代理未运行，请先在「集群 / 运行」里启动 opencode-proxy 服务。
     </p>
 
+    <div class="openai-quota-pair">
     <section ref="codexSection" class="quota">
       <div class="quota-head">
         <a class="quota-title" :href="CODEX_USAGE_URL" target="_blank" rel="noopener noreferrer">Codex 账号额度</a>
-        <span
-          v-if="quotaGroups.length && quotaError"
-          class="quota-badge"
-          :title="`最近一次余额读取失败：${quotaError}`"
-        >!</span>
+        <QuotaStatusDot :message="quotaError" :has-data="!!quotaGroups.length" />
         <a
           class="status-link"
           href="https://status.openai.com/"
@@ -74,14 +71,35 @@
       <QuotaLineChart v-if="chartData" :data="chartData" />
     </section>
 
+    <section class="quota">
+      <div class="quota-head">
+        <a class="quota-title" href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener noreferrer">OpenAI API 月度额度</a>
+        <QuotaStatusDot :message="openaiCredits?.error" :has-data="!!openaiCredits?.available" />
+      </div>
+      <div v-if="openaiCredits?.available" class="quota-rows">
+        <div class="quota-row">
+          <span class="quota-name">订阅赠送额度</span>
+          <span class="quota-values">
+            <span class="quota-value">剩余 ${{ openaiCredits.balance?.toFixed(2) }}</span>
+            <span class="quota-value">本期发放 ${{ openaiCredits.grant_amount?.toFixed(2) }}</span>
+            <span class="quota-value">完整月额度 ${{ openaiCredits.monthly_allowance }}</span>
+          </span>
+        </div>
+      </div>
+      <p v-else class="quota-empty">{{ openaiCredits?.error || '尚未采集 OpenAI API 额度，点击刷新' }}</p>
+      <QuotaLineChart v-if="openaiCreditsChart" :data="openaiCreditsChart" />
+      <p v-if="openaiCredits?.window_end" class="quota-detail">
+        下次重置 {{ formatBeijingTime(openaiCredits.window_end) }}（北京时间） · 首期按剩余天数折算 · 额度由同一组织内的 API Key 共享
+      </p>
+      <p v-if="openaiCredits?.observed_at" class="quota-detail">采集于 {{ formatBeijingTime(openaiCredits.observed_at) }}</p>
+    </section>
+
+    </div>
+
     <section ref="opencodeSection" class="quota">
       <div class="quota-head">
         <a class="quota-title" :href="OPENCODE_GO_URL" target="_blank" rel="noopener noreferrer">OpenCode Go</a>
-        <span
-          v-if="opencode.windows.length && opencode.error && !opencodeStale"
-          class="quota-badge"
-          :title="`最近一次余额读取失败：${opencode.error}`"
-        >!</span>
+        <QuotaStatusDot :message="opencode.error || (opencodeStale ? opencodeStaleReason : '')" :has-data="!!opencode.windows.length" />
       </div>
       <div v-if="opencode.windows.length" class="quota-rows">
         <div class="quota-row">
@@ -104,9 +122,6 @@
         </div>
       </div>
       <p v-else class="quota-empty">{{ opencode.error || '未找到 OpenCode Go 凭证' }}</p>
-      <p v-if="opencode.windows.length && opencodeStale" class="quota-failure">
-        {{ opencodeStaleReason }}<span v-if="opencode.last_error_at">（{{ formatStamp(opencode.last_error_at) }}）</span>
-      </p>
 
       <QuotaLineChart v-if="opencodeChartData" :data="opencodeChartData" />
     </section>
@@ -114,11 +129,7 @@
     <section ref="deepseekSection" class="quota">
       <div class="quota-head">
         <a class="quota-title" :href="DEEPSEEK_PLATFORM_URL" target="_blank" rel="noopener noreferrer">DeepSeek 余额</a>
-        <span
-          v-if="deepseek.balances.length && deepseek.error"
-          class="quota-badge"
-          :title="`最近一次余额读取失败：${deepseek.error}`"
-        >!</span>
+        <QuotaStatusDot :message="deepseek.error" :has-data="!!deepseek.balances.length" />
       </div>
       <div v-if="deepseek.balances.length" class="quota-rows">
         <div v-for="item in deepseek.balances" :key="item.currency" class="quota-row">
@@ -136,11 +147,7 @@
     <section class="quota">
       <div class="quota-head">
         <a class="quota-title" :href="HAHAMODEL_PROFILE_URL" target="_blank" rel="noopener noreferrer">hahamodel 消耗</a>
-        <span
-          v-if="hahamodel.available && (hahamodel.error || hahamodel.stale)"
-          class="quota-badge"
-          :title="hahamodel.error || '采集已超过两小时，当前显示历史快照'"
-        >!</span>
+        <QuotaStatusDot :message="hahamodel.error || (hahamodel.stale ? '采集已超过两小时，当前显示历史快照' : '')" :has-data="hahamodel.available" />
       </div>
       <div v-if="hahamodel.available" class="quota-rows">
         <div class="quota-row">
@@ -177,9 +184,12 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import QuotaLineChart from './QuotaLineChart.vue'
+import QuotaStatusDot from './QuotaStatusDot.vue'
 import type { LineChartData, LineChartPace } from './chartTypes'
 
 import {
+  fetchOpenAiApiCredits,
+  type OpenAiApiCredits,
   fetchCodexQuota,
   fetchCodexSetupStatus,
   fetchDeepSeekBalance,
@@ -232,6 +242,35 @@ const quotaError = ref('')
 const loadingQuota = ref(false)
 const opencode = ref<OpenCodeUsageResponse>({ available: false, windows: [], monthly_window: null, observed_at: '', error: '' })
 const hahamodel = ref<HahaModelUsageResponse>({ ...EMPTY_HAHAMODEL })
+const openaiCredits = ref<OpenAiApiCredits | null>(null)
+function formatBeijingTime(value: string) {
+  return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(value))
+}
+const openaiCreditsChart = computed<LineChartData | null>(() => {
+  const value = openaiCredits.value
+  if (!value?.available) return null
+  return {
+    points: value.points,
+    windowStart: value.window_start,
+    windowEnd: value.window_end,
+    unit: '$',
+    max: Math.max(value.monthly_allowance, value.grant_amount ?? 0, value.balance ?? 0),
+    paces: value.grant_start && value.grant_amount != null ? [{
+      startAt: value.grant_start, endAt: value.window_end,
+      startValue: value.grant_amount, endValue: 0,
+      label: '本期发放额度匀速消耗参考',
+    }] : [],
+  }
+})
+
+async function loadOpenaiCredits(refresh = false) {
+  try {
+    openaiCredits.value = await fetchOpenAiApiCredits(refresh)
+  } catch (error) {
+    if (openaiCredits.value) openaiCredits.value.error = getErrorMessage(error)
+    else ElMessage.error(getErrorMessage(error))
+  }
+}
 const deepseek = ref<DeepSeekBalanceResponse>({ available: false, is_available: false, balances: [], observed_at: '', error: '' })
 
 const providers = computed<CodexProviderInfo[]>(() => (
@@ -511,6 +550,7 @@ async function refreshAll() {
     return
   }
   loadingQuota.value = true
+  void loadOpenaiCredits(true)
   try {
     const quota = await refreshCodexQuota()
     applyQuota(quota)
@@ -582,8 +622,8 @@ let hahamodelPoll: number | undefined
 onMounted(async () => {
   // Read the hourly collector's cache so a tab left open across Monday rolls
   // over without another manual refresh or an extra provider request.
-  hahamodelPoll = window.setInterval(() => { void loadHahamodel() }, 60_000)
-  await Promise.allSettled([loadStatus(), loadQuota(), loadOpencode(), loadDeepseek(), loadHahamodel()])
+  hahamodelPoll = window.setInterval(() => { void loadHahamodel(); void loadOpenaiCredits() }, 60_000)
+  await Promise.allSettled([loadStatus(), loadQuota(), loadOpencode(), loadDeepseek(), loadHahamodel(), loadOpenaiCredits()])
 })
 onUnmounted(() => { window.clearInterval(hahamodelPoll) })
 </script>
@@ -744,6 +784,19 @@ h1 {
   line-height: 1.6;
 }
 
+.openai-quota-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 420px));
+  gap: 0 36px;
+  max-width: 876px;
+}
+
+.openai-quota-pair > .quota { min-width: 0; }
+
+@media (max-width: 1050px) {
+  .openai-quota-pair { grid-template-columns: minmax(0, 420px); }
+}
+
 .quota {
   max-width: 420px;
   margin-top: 22px;
@@ -850,33 +903,11 @@ h1 {
   color: #a8b3c2;
 }
 
-.quota-failure {
-  margin: 8px 0 0;
-  color: #dc2626;
-  font-size: 12px;
-  line-height: 1.6;
-}
-
 .quota-empty {
   margin: 10px 0 0;
   color: #94a3b8;
   font-size: 13px;
   line-height: 1.6;
-}
-
-.quota-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #f59e0b;
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
-  cursor: help;
 }
 
 .chart {

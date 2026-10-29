@@ -153,6 +153,14 @@ def apply_op(objects: dict, op: dict, now: int) -> tuple[dict, dict]:
         if not isinstance(label, str) or len(label) > 2000:
             raise ValueError('无效连线标签')
         return view.add_edge(objects, edge_id, _id(op, 'source'), _id(op, 'target'), label, now)
+    if kind == 'append_todo_log':
+        # Scheduler actions, kept apart from the body (last 20 lines).
+        from backend.core.project_graph.todo_scheduler import append_log
+        node_id, line = _id(op), op.get('line')
+        if not isinstance(line, str) or not line.strip() or len(line) > 300:
+            raise ValueError('无效待办日志')
+        before = _node(objects, node_id)
+        return {node_id: {**before, 'todoLog': append_log(before.get('todoLog'), line)}}, {'id': node_id, 'line': line}
     if kind == 'update_todo':
         from backend.core.project_graph.todos import patch_todo
         node_id = _id(op)

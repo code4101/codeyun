@@ -11,6 +11,7 @@ import type { GallerySnapshot, GalleryCommand, GalleryCanvasDrag, GalleryDrop } 
 import NodeDetailsTool from './NodeDetailsTool.vue'
 import NoteDocAccessDialog from '@/components/NoteDocAccessDialog.vue'
 import DocumentGraphLinks from './DocumentGraphLinks.vue'
+import TodoPanel from './TodoPanel.vue'
 import GraphShareDialog from './GraphShareDialog.vue'
 import ProjectGraphEditor from './ProjectGraphEditor.vue'
 import { graphBaseName, graphFileName } from './fileName'
@@ -45,6 +46,7 @@ const dock = useDockLayout(`codeyun.project-graph.dock:${library.ownerId}`, [
   { id: 'gallery', title: '图库', icon: 'library', position: 'right' },
   { id: 'details', title: '正文', icon: 'document', position: 'right' },
   { id: 'agent', title: 'AI 任务队列', icon: 'agent', position: 'right' },
+  { id: 'todos', title: '待办', icon: 'todo', position: 'right' },
 ])
 const opened = ref<string[]>([])
 // The user closed every tab: reopen empty rather than falling back to the first file.
@@ -524,7 +526,13 @@ function menuCommand(command: string) {
     else await document.documentElement.requestFullscreen()
   })
 }
-function onStatus(value: string) { if (value === 'saved') error.value = '' }
+/** `?node=<id>` (a todo opened in a new tab): select and centre it once the canvas reports in. */
+let pendingFocus = typeof route.query.node === 'string' ? route.query.node : ''
+watch(() => route.query.node, value => { if (typeof value === 'string' && value) { pendingFocus = value; editor.value?.focusNode(value) } })
+function onStatus(value: string) {
+  if (value === 'saved') error.value = ''
+  if (pendingFocus && editor.value) { editor.value.focusNode(pendingFocus); pendingFocus = '' }
+}
 // Warm the document editor chunk once the page is idle, so the first body opens without a download.
 onMounted(() => { const warm = () => void import('./LinkedDocumentPanel.vue').catch(() => {}); 'requestIdleCallback' in window ? window.requestIdleCallback(warm, { timeout: 5000 }) : setTimeout(warm, 2000) })
 onMounted(() => run(async () => {
@@ -587,6 +595,10 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
       </template>
       <template #agent-actions>
         <button v-if="agentQueue" class="gallery-header-action" title="刷新任务队列" aria-label="刷新任务队列" @click="agentQueue.reload()"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
+      </template>
+      <template #todos>
+        <TodoPanel :graph-id="documentId" :request="(path, method, body) => library.agentView(documentId, path, method, body)"
+          :href="nodeId => router.resolve({ path: '/notes/project-graph', query: { doc: documentId, node: nodeId } }).href" @locate="id => editor?.focusNode(id)" />
       </template>
       <template #agent>
         <div class="agent-pane">

@@ -65,8 +65,12 @@ def validate_config(config: dict, *, legacy_config: dict) -> dict:
     chats = [normalize_chat(c) for c in config.get('chats') or []]
     keys, identities = set(), set()
     for chat in chats:
-        if set(chat) - CHAT_FIELDS or CHAT_FIELDS - set(chat):
-            raise ValueError(f'Direct chat fields must be exactly {sorted(CHAT_FIELDS)}')
+        if set(chat) - CHAT_FIELDS - {'order', 'group'} or CHAT_FIELDS - set(chat):
+            raise ValueError(f'Direct chat fields must be exactly {sorted(CHAT_FIELDS)} (+ optional order, group)')
+        if 'order' in chat and type(chat['order']) is not int:
+            raise ValueError('order must be an integer')
+        if 'group' in chat and not isinstance(chat['group'], str):
+            raise ValueError('group must be text')
         if not re.fullmatch(r'wxid_[A-Za-z0-9]+', str(chat['account_id'])):
             raise ValueError('Invalid account_id')
         group = re.fullmatch(r'\d+@chatroom', str(chat['chat_id']))

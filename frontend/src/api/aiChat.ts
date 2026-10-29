@@ -457,6 +457,21 @@ export async function hideAiChatProvider(providerId: string) {
   return response.data
 }
 
+export interface AiChatHiddenModelsPayload {
+  /** 聚合表隐藏的模型归并键（小写、去厂家前缀、. _ - 统一为 -） */
+  items: string[]
+}
+
+export async function fetchAiChatHiddenModels() {
+  const response = await api.get<AiChatHiddenModelsPayload>('/ai-chat/hidden-models')
+  return response.data
+}
+
+export async function saveAiChatHiddenModels(items: string[]) {
+  const response = await api.put<AiChatHiddenModelsPayload>('/ai-chat/hidden-models', { items })
+  return response.data
+}
+
 export async function showAiChatProvider(providerId: string) {
   const response = await api.delete<AiChatHiddenProvidersResponse>(`/ai-chat/hidden-providers/${encodeURIComponent(providerId)}`)
   return response.data

@@ -4,7 +4,7 @@
  * on every capture: web edits, undo, saves and collaboration commits keep them.
  * Objects that carry a node define its extras (absent = cleared); a deleted node
  * is not captured, so its extras leave the document with it. */
-export const NODE_EXTRAS = ['todo'] as const;
+export const NODE_EXTRAS = ['todo', 'todoLog'] as const;
 type Extras = Partial<Record<(typeof NODE_EXTRAS)[number], unknown>>;
 export type ExtraStore = Map<string, Extras>;
 

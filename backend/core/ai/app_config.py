@@ -39,7 +39,6 @@ AI_APP_RIME_LINT = "rime-lint"
 AI_APP_FANXIU_PSEUDOCODE = "fanxiu-pseudocode"
 AI_APP_FANXIU_GAME_MACRO_ANNOTATION = "fanxiu-game-macro-annotation"
 AI_APP_ATTENDANCE_PRECHECK = "attendance-precheck"
-AI_APP_CODECLAW = "codeclaw"
 AI_APP_WECHAT_DAILY_SUMMARY = "wechat-daily-summary"
 AI_APP_WECHAT_CHAT_BOOK = "wechat-chat-book"
 AI_APP_SKILL_BOOK_TRANSLATION = "skill-book-translation"
@@ -68,7 +67,6 @@ _AI_APP_DEFAULTS: dict[str, tuple[str, str]] = {
     AI_APP_FANXIU_PSEUDOCODE: ('cc', ''),
     AI_APP_FANXIU_GAME_MACRO_ANNOTATION: ('cc', ''),
     AI_APP_ATTENDANCE_PRECHECK: ('cc', ''),
-    AI_APP_CODECLAW: (AI_APP_CODEX_CLI_PROVIDER, AI_APP_CODEX_DEFAULT_MODEL),
     AI_APP_WECHAT_DAILY_SUMMARY: (AI_APP_CODEX_CLI_PROVIDER, AI_APP_CODEX_DEFAULT_MODEL),
     AI_APP_WECHAT_CHAT_BOOK: (AI_APP_CODEX_CLI_PROVIDER, AI_APP_CODEX_DEFAULT_MODEL),
     AI_APP_SKILL_BOOK_TRANSLATION: (AI_APP_DS_PROVIDER, AI_APP_DS_FLASH_MODEL),
@@ -155,12 +153,6 @@ AI_APP_DEFINITIONS: tuple[dict[str, str], ...] = (
         "group": "考勤",
         "label": "问卷预检报告",
         "description": "为考勤问卷反馈行生成并填写 AI 初判文本。",
-    },
-    {
-        "id": AI_APP_CODECLAW,
-        "group": "开发工具",
-        "label": "CodeClaw 微信接入",
-        "description": "微信消息入口使用的 AI 模型，默认交给本机 Codex CLI 处理并回复微信。",
     },
     {
         "id": AI_APP_WECHAT_DAILY_SUMMARY,

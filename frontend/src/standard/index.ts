@@ -559,15 +559,10 @@ export const standardPageRegistry: AppPageDefinition[] = [
     requiresAuth: true,
   },
   {
-    routeName: 'AiGitCommit',
-    canonicalPath: '/tools/ai-git-commit',
-    component: () => import('./tools/ai-git-commit/page.vue'),
+    routeName: 'WechatBots',
+    canonicalPath: '/tools/wechat-bots',
+    component: () => import('./tools/wechat-bots/page.vue'),
     requiresAuth: true,
-  },
-  {
-    routeName: 'AiWechat',
-    canonicalPath: '/tools/ai-wechat',
-    component: () => import('./tools/ai-wechat/page.vue'),
   },
   {
     routeName: 'AttendanceConfigs',

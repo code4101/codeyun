@@ -25,6 +25,11 @@ from backend.core.ai.app_config import (
     list_user_ai_app_configs,
     save_user_ai_app_config,
 )
+from backend.core.ai.model_visibility import (
+    AiModelVisibilityError,
+    list_user_hidden_ai_models,
+    replace_user_hidden_ai_models,
+)
 from backend.core.ai.provider_visibility import (
     AiProviderVisibilityError,
     hide_user_ai_provider,
@@ -361,6 +366,10 @@ class AiChatDeleteSavedConfigResponse(BaseModel):
 
 class AiChatHiddenProvidersResponse(BaseModel):
     items: list[str] = Field(default_factory=list)
+
+
+class AiChatHiddenModelsPayload(BaseModel):
+    items: list[str] = Field(default_factory=list, description="聚合表里隐藏的模型归并键（小写、去厂家前缀、. _ - 统一为 -）")
 
 
 class AiChatUpdateSavedBaseUrlRequest(BaseModel):
@@ -1222,6 +1231,31 @@ def delete_ai_chat_hidden_provider(
     except AiProviderVisibilityError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return AiChatHiddenProvidersResponse(items=items)
+
+
+@router.get("/hidden-models", response_model=AiChatHiddenModelsPayload)
+def get_ai_chat_hidden_models(
+    current_user: User = Depends(get_current_user_from_token),
+    session: Session = Depends(get_session),
+):
+    """当前用户在 AI 配置页聚合表隐藏的模型；隐藏只影响聚合表显示，不改预设模型或 Key。"""
+    _ensure_ai_chat_access(current_user)
+    return AiChatHiddenModelsPayload(items=list_user_hidden_ai_models(session, current_user.id))
+
+
+@router.put("/hidden-models", response_model=AiChatHiddenModelsPayload)
+def put_ai_chat_hidden_models(
+    payload: AiChatHiddenModelsPayload,
+    current_user: User = Depends(get_current_user_from_token),
+    session: Session = Depends(get_session),
+):
+    """整表替换隐藏模型列表（幂等），返回规范化后的完整列表。"""
+    _ensure_ai_chat_access(current_user)
+    try:
+        items = replace_user_hidden_ai_models(session, current_user.id, payload.items)
+    except AiModelVisibilityError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return AiChatHiddenModelsPayload(items=items)
 
 
 @router.post("/complete", response_model=AiChatResponse, summary="本地 Qwen 4B 轻量文本推理")

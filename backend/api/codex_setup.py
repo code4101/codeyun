@@ -67,6 +67,20 @@ from backend.models import User
 
 router = APIRouter()
 
+
+@router.get('/openai-api-credits')
+def get_openai_api_credits(current_user: Optional[User] = Depends(get_optional_current_user_from_token)):
+    _ensure_codex_setup_access(current_user)
+    from backend.core.openai_credit_usage import get_openai_credit_usage
+    return get_openai_credit_usage()
+
+
+@router.post('/openai-api-credits/refresh')
+def refresh_openai_api_credits(current_user: Optional[User] = Depends(get_optional_current_user_from_token)):
+    _ensure_codex_setup_access(current_user)
+    from backend.core.openai_credit_usage import collect_openai_credit_snapshot
+    return collect_openai_credit_snapshot()['payload']
+
 DEEPSEEK_PROVIDER = "deepseek"
 
 # A provider switch only rewrites the machine-wide config; every existing Codex

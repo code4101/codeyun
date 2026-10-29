@@ -61,7 +61,7 @@ def file_path(value: str | Path, *, max_bytes: int = MAX_FILE_BYTES) -> Path:
 
 
 def reply_media(text: str) -> tuple[str, list[Path]]:
-    """An optional final-output directive, shared with the existing CodeClaw bridge."""
+    """Parse optional image directives from a final reply."""
     body, attachments = reply_attachments(text, files=False)
     return body, [path for _, path in attachments]
 
