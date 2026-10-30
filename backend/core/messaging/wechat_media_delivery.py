@@ -708,7 +708,7 @@ def forward_text(chat_id: str, source_local_id: int, *, sender_account_id: str, 
             lease.check()
             with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
                 try:
-                    receipt = actions.forward_text(WeChatContext(windows), names[chat_id], key, names[target_id])
+                    receipt = actions.forward_text(WeChatContext(windows), names[chat_id], key, names[target_id], text=body)
                 except Exception as exc:
                     sent = bool(getattr(exc, "committed", True))
                     raise

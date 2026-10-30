@@ -323,9 +323,9 @@ def scroll_context(pages, calls):
     state = {'page': 0}
 
     def panel():
-        return SimpleNamespace(hwnd=1, size=(958, 1151), image=np.full((1151, 958, 3), state['page'] * 10, np.uint8))
+        return SimpleNamespace(hwnd=1, size=(958, 1151), image=np.full((1151, 958, 3), state['page'] * 60 % 256, np.uint8))
 
-    def scroll(context, delta, settle=2.0):
+    def scroll(context, delta, settle=2.0, events=1):
         calls.append(('scroll', delta))
         state['page'] = min(state['page'] + 1, len(pages) - 1)
         return panel()
@@ -347,7 +347,7 @@ def test_locate_message_scrolls_up_until_unique_hit(monkeypatch):
     patch_scrolling(monkeypatch, scroll, calls)
     _, _, hit = actions.locate_message(context, lambda lines: actions.unique_message_line(lines, '唯一码K1'), attempts=1)
     assert hit['text'] == '[Win 测试] 唯一码K1'
-    assert [c for c in calls if c[0] == 'scroll'] == [('scroll', 120 * actions.SCROLL_NOTCHES)] * 2
+    assert [c for c in calls if c[0] == 'scroll'] == [('scroll', 120)] * 2  # scroll_page: one notch per wheel event
 
 
 def test_locate_message_gives_up_at_top_and_returns_to_bottom(monkeypatch):
@@ -378,3 +378,114 @@ def test_distinct_key_grows_past_shared_prefix_and_refuses_overlap():
     assert delivery.distinct_key(text(1, '[Win 测试 183357] 唯一码YMRUA'), [seed])[:16] == '[Win 测试 183357]'
     with pytest.raises(ValueError):
         delivery.distinct_key(seed, [seed, reply, twin])
+
+
+SRC48 = '[Win 测试 1805] 引用素材Q1805'
+TXT49 = '[Win 测试 1805] 引用回复验证，无需回复'
+
+
+def test_forward_preview_must_show_source_text_night6():
+    right = lambda *texts: [line('发送给：', y=50), line('代号4101', y=90)] + [
+        line(t, y=140 + 20 * i) for i, t in enumerate(texts)] + [line('给朋友留言', y=300), line('取消', y=360), line('发送', y=360)]
+    # night6: source 48, but the dialog previewed 49 (shares the 16-char key)
+    with pytest.raises(SceneNotFound):
+        actions.verify_forward_selection(right(TXT49), '代号4101', preview_key='[Win 测试 1805] 引', expect_text=SRC48)
+    actions.verify_forward_selection(right(SRC48), '代号4101', preview_key='[Win 测试 1805] 引', expect_text=SRC48)
+    long = '[Win 测试 1805] 一条很长很长的消息，用来验证预览截断后仍以足够长前缀开头'
+    actions.verify_forward_selection(right(long[:26] + '...'), '代号4101', preview_key='[Win', expect_text=long)
+    actions.verify_forward_selection(right(long[:14], long[14:]), '代号4101', preview_key='[Win', expect_text=long)
+    with pytest.raises(SceneNotFound):  # ellipsis after a too-short prefix
+        actions.verify_forward_selection(right('[Win 测试 1805]...'), '代号4101', preview_key='[Win', expect_text=long)
+    with pytest.raises(SceneNotFound):  # source is only a prefix of the previewed text
+        actions.verify_forward_selection(right(SRC48 + '追加'), '代号4101', preview_key='[Win', expect_text=SRC48)
+    assert actions.preview_matches([line('首页 - CodeYun', y=0), line('code4101.com', y=20)], '首页 - CodeYun')
+
+
+def test_quote_preview_on_page_background_is_not_a_bubble_start():
+    # colours measured on night6/up3.png: page 250, sent bubble (159,242,157) BGR
+    image = np.full((200, 600, 3), 250, np.uint8)
+    image[10:50, 300:590] = (159, 242, 157)
+    lines = [line(TXT49, x=310, y=20, h=18),
+             line('考勤机器人:', x=300, y=60, h=14), line(SRC48, x=380, y=60, h=14)]  # quote preview split by OCR
+    actions.mark_bubbles(image, lines)
+    assert [l['bubble'] for l in lines] == [True, False, False]
+    assert actions.bubble_starts(lines, '[Win 测试 1805] 引用素') == []
+    # on a bubble but not the first line of the source text: still refused
+    assert actions.bubble_starts([{**line(TXT49), 'bubble': True}], '[Win 测试 1805] 引', SRC48) == []
+    assert actions.bubble_starts([{**line('[Win 测试 1805] 引用素材'), 'bubble': True}], '[Win 测试 1805] 引', SRC48)
+
+
+def chat_frame(offset=0, sticker=0):
+    """Fake message area: text bars every 60px shifted by ``offset``; an animated 120px sticker at the bottom."""
+    image = np.full((669, 621, 3), 240, np.uint8)
+    for y in range(20 - offset % 60, 669, 60):
+        image[max(y, 0):max(y + 20, 0), 40:520] = 30
+    image[520:640, 460:580] = (sticker * 37) % 255
+    return image
+
+
+def test_frames_still_ignores_animated_sticker_but_not_scroll():
+    assert actions.frames_still(chat_frame(sticker=1), chat_frame(sticker=2))  # only the sticker repaints
+    assert not actions.frames_still(chat_frame(0, 1), chat_frame(30, 2))       # list moved
+    assert not actions.frames_still(None, chat_frame())
+    full = chat_frame(sticker=1)
+    other = full.copy()
+    other[100:500, 40:600] = 0                                                  # large repaint is not "still"
+    assert not actions.frames_still(full, other)
+
+
+def animated_context(frames):
+    """Fake panel whose message area replays ``frames`` (cycled); the sticker never stops moving."""
+    state = {'i': 0}
+
+    def panel():
+        image = np.zeros((1151, 958, 3), np.uint8)
+        image[122:122 + 669, 337:337 + 621] = frames[state['i'] % len(frames)]
+        state['i'] += 1
+        return SimpleNamespace(hwnd=1, size=(958, 1151), image=image)
+    scrolls = []
+    windows = SimpleNamespace(scroll=lambda hwnd, x, y, delta: scrolls.append(delta))
+    context = SimpleNamespace(is_visible=lambda *a, **k: panel(), shape=lambda *a: None, frames=[],
+                              windows=windows, _shape_box=lambda shape, size: (337, 122, 621, 669))
+    return context, scrolls
+
+
+def test_scroll_to_latest_settles_with_animated_sticker(monkeypatch):
+    monkeypatch.setattr(actions.time, 'sleep', lambda seconds: None)
+    context, scrolls = animated_context([chat_frame(sticker=i) for i in range(5)])
+    actions.scroll_to_latest(context)
+    assert len(scrolls) == 1  # second look is already "still"
+
+
+def test_scroll_to_latest_times_out_instead_of_hanging(monkeypatch):
+    monkeypatch.setattr(actions.time, 'sleep', lambda seconds: None)
+    context, scrolls = animated_context([chat_frame(offset=i * 7) for i in range(9)])  # list keeps moving
+    # Was flaky: the real scroll_messages polls frames for 2s of wall time, so how
+    # many of the 9 cycled frames it consumed varied; when the next look landed on
+    # the same frame (multiple of 9) the list seemed "still" and no error was raised.
+    # One wheel = one frame here, so successive looks always differ.
+    monkeypatch.setattr(actions, 'scroll_messages',
+                        lambda ctx, delta, **kw: ctx.windows.scroll(1, 0, 0, delta))
+    with pytest.raises(SceneNotFound):
+        actions.scroll_to_latest(context, max_steps=6)
+    assert len(scrolls) == 6
+
+
+def test_link_card_zero_hits_scrolls_and_quote_preview_is_skipped(monkeypatch):
+    quote = [line('考勤机器人: [链接] 首页 - CodeYun', x=460, y=100), line('www.code4101.com', x=460, y=130)]
+    with pytest.raises(actions.MessageNotVisible):
+        actions.link_card_line(quote, '首页 - CodeYun', 'www.code4101.com')
+    card = [line('首页 - CodeYun', x=460, y=300), line('www.code4101.com', x=460, y=330)]
+    calls = []
+    scroll, context = scroll_context([[line('最新')], quote, card], calls)
+    patch_scrolling(monkeypatch, scroll, calls)
+    _, _, hit = actions.locate_message(context, lambda lines: actions.link_card_line(lines, '首页 - CodeYun',
+                                                                                     'www.code4101.com'), attempts=1)
+    assert hit['y'] == 300 and len([c for c in calls if c[0] == 'scroll']) == 2
+
+
+def test_share_link_searches_upward(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(actions, '_forward_line', lambda *a, **k: seen.update(k) or {'line': 'x'})
+    actions.share_link(SimpleNamespace(), '三机互联', '首页 - CodeYun', '代号4101', card_host='www.code4101.com')
+    assert seen['scroll'] is True

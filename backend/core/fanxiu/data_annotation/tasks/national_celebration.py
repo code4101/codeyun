@@ -185,6 +185,19 @@ def resolve_partner_level(values):
     raise ValueError(f'伙伴等级识别未形成多数一致：{values}')
 
 
+def _partner_badge_text(context, shape, frame):
+    """完整徽章放大四倍，避免窄字检测漏失和裁剪破坏数字笔画。"""
+    box = context.shape_box(PARTNERS, shape)
+    with Image.open(io.BytesIO(base64.b64decode(frame.split(',', 1)[1]))) as image:
+        crop = image.crop((round(box['x']), round(box['y']),
+                           round(box['x'] + box['w']), round(box['y'] + box['h'])))
+        crop = crop.resize((crop.width * 4, crop.height * 4))
+        buffer = io.BytesIO()
+        crop.save(buffer, format='PNG')
+    data = 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode()
+    return ''.join(token['text'] for token in context.full_frame_ocr_tokens(data)).strip()
+
+
 def _upgrade_state(context, *, allow_insufficient=False):
     deadline = time.monotonic() + 20
     while True:
@@ -199,8 +212,10 @@ def _upgrade_state(context, *, allow_insufficient=False):
             # 同一徽章多种 padding 的读数并非独立证据。统一升星让
             # 所有伙伴等级一致，用同帧三个独立徽章验证，单处漏字
             # 或 5/0 混淆不能覆盖另两处的一致结果。
+            # 小徽章原尺寸会漏读 1，内缩裁剪还会把 7 误读为 1。
+            # 保留完整字形并放大，三个独立徽章仍须形成多数一致。
             level = resolve_partner_level([
-                _text(context, PARTNERS, shape, frame, padding=12)
+                _partner_badge_text(context, shape, frame)
                 for shape in ('伙伴等级', '伙伴等级2', '伙伴等级3')
             ])
             return parse_upgrade_state(

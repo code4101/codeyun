@@ -457,7 +457,7 @@ class Crawler:
     def _remaining_note(self, issues_total: int) -> str:
         pending = max(issues_total - len(self.completed), 0)
         note = (
-            f"国务院公报 2000-2026 年 gbgl.json 共 {issues_total} 期：目录页、文章页与各期 PDF；"
+            f"国务院公报 2000-2026 年 gbgl.json 共 {issues_total} 期：目录页、文章页及站内提供的 PDF；"
             f"已取 {len(self.manifest['files'])} 个文件、{self.used_bytes} 字节"
         )
         if pending:

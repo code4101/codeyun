@@ -65,6 +65,29 @@ def search_rows(context: WeChatContext, popup, name: str) -> list[dict]:
     return rows
 
 
+def stable_search_row(context: WeChatContext, name: str, *, pause: float = 0.6):
+    """``(popup, row)`` when exactly one exact-name conversation row is shown and stays put.
+
+    Two captures ``pause`` apart must agree on the popup size and the row box;
+    more than one exact row is ambiguous and raises at once.
+    """
+    def unique_row(ctx):
+        popup = ctx.is_visible('搜索结果', update=True)
+        found = search_rows(ctx, popup, name) if popup is not None else []
+        if len(found) > 1:
+            raise SceneNotFound(f'搜索结果中有 {len(found)} 个「{name}」，不猜测', ctx.frames)
+        return (popup, found[0]) if found else None
+    first = unique_row(context)
+    if first is None:
+        return None
+    time.sleep(pause)
+    second = unique_row(context)
+    if second is None or second[0].size != first[0].size:
+        return None
+    key = lambda row: (row['x'], row['y'], row['w'], row['h'])
+    return second if max(abs(a - b) for a, b in zip(key(first[1]), key(second[1]))) <= 2 else None
+
+
 def close_popups(context: WeChatContext, *, attempts: int = 3) -> None:
     """Esc away transient popups (search, menus); leaves the main window as it was."""
     for _ in range(attempts):
@@ -128,13 +151,18 @@ def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0) -> Non
         context.click_box(frame, box)
         context.wait_for('搜索结果', timeout=timeout)
     context.windows.type_text(context.windows.main_hwnd, name)
-
-    def rows(ctx):
-        popup = ctx.is_visible('搜索结果')
-        found = popup and search_rows(ctx, popup, name)
-        return found and (popup, found)
-    popup, found = context.wait_until(rows, timeout=timeout, message=f'搜索结果中没有会话「{name}」')
-    context.click_box(popup, (found[0]['x'], found[0]['y'], found[0]['w'], found[0]['h']))
+    # night10: the 搜一搜 keyword suggestions (e.g. 「文件传输助手并粘贴」, WeChat's own
+    # completion, not our typing) load after the contact rows and push them down;
+    # a click on coordinates OCR'd a moment earlier opened a 搜一搜 web window.
+    # So only a unique exact row that sits at the same place in two consecutive
+    # captures is clicked; anything else clears the box and fails. No Enter, ever.
+    try:
+        popup, row = context.wait_until(lambda ctx: stable_search_row(ctx, name), timeout=timeout,
+                                        message=f'搜索结果中没有唯一且稳定的会话「{name}」')
+    except Exception:
+        close_popups(context)
+        raise
+    context.click_box(popup, (row['x'], row['y'], row['w'], row['h']))
     context.wait_for('搜索结果', absent=True, timeout=timeout)
     # The panel re-renders after the popup closes: the old title is still shown briefly.
     try:
@@ -315,23 +343,113 @@ def discard_own_draft(context: WeChatContext, *, timeout: float = 8.0) -> bool:
         return False
 
 
-def scroll_messages(context: WeChatContext, delta: int, *, settle: float = 2.0):
-    """Wheel the message list and wait until it stops animating; returns the settled panel frame."""
+def frames_still(previous, current, *, tolerance: int = 24, cell: int = 16, max_blob: int = 260,
+                 max_blobs: int = 3) -> bool:
+    """True when ``current`` shows the same list position as ``previous``, ignoring animations.
+
+    Animated stickers/GIFs keep repainting a compact block forever (night9: never
+    pixel-equal, scrolling hung ~10 min). Changed pixels are pooled into ``cell``
+    blocks; the frame counts as still when at most ``max_blobs`` changed regions
+    remain and each fits in ``max_blob`` px square. A scroll shifts every bubble
+    and paints many / wide regions.
+    """
+    if previous is None or previous.shape != current.shape:
+        return False
+    diff = np.abs(previous.astype(np.int16) - current.astype(np.int16))
+    changed = (diff.max(axis=2) if diff.ndim == 3 else diff) > tolerance
+    if not changed.any():
+        return True
+    h, w = changed.shape
+    pad = np.zeros((-(-h // cell) * cell, -(-w // cell) * cell), bool)
+    pad[:h, :w] = changed
+    blocks = pad.reshape(pad.shape[0] // cell, cell, pad.shape[1] // cell, cell).any(axis=(1, 3)).astype(np.uint8)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(blocks, connectivity=8)
+    blobs = stats[1:]
+    return len(blobs) <= max_blobs and all(bw * cell <= max_blob and bh * cell <= max_blob
+                                           for _, _, bw, bh, _ in blobs)
+
+
+def scroll_messages(context: WeChatContext, delta: int, *, settle: float = 2.0, events: int = 1):
+    """Wheel the message list (``events`` separate wheel events of ``delta``) and wait
+    until it stops animating; returns the settled panel frame."""
     panel = context.is_visible('聊天面板', update=True)
     x, y, w, h = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
-    context.windows.scroll(panel.hwnd, x + w / 2, y + h / 2, delta)
+    for index in range(events):
+        if index:
+            time.sleep(0.02)
+        context.windows.scroll(panel.hwnd, x + w / 2, y + h / 2, delta)
     deadline = time.monotonic() + settle
     previous = None
     while True:
         time.sleep(0.15)
         panel = context.is_visible('聊天面板', update=True)
         current = panel.image[y:y + h, x:x + w]
-        if previous is not None and np.array_equal(previous, current) or time.monotonic() > deadline:
+        if frames_still(previous, current) or time.monotonic() > deadline:
             return panel
         previous = current.copy()
 
 
 SCROLL_NOTCHES = 10  # long bot messages: 3 notches (~100px) is far too slow
+PAGE_FRACTION = 0.7  # one "page" moves the content by ~70% of the message area
+PAGE_START_NOTCHES = 3  # night11: 10 separate wheel events already overshot a whole page (unmeasurable)
+MAX_PAGE_NOTCHES = 80
+MAX_PAGE_ROUNDS = 5
+
+
+def content_shift(before: np.ndarray, after: np.ndarray, direction: int = 1, *,
+                  min_overlap: int = 80, max_error: float = 6.0) -> int | None:
+    """Pixels the content moved between two message-area crops (0 = still).
+
+    ``direction`` +1: wheel up, older content enters at the top and everything
+    moves down (``after[d:] == before[:-d]``); -1 the reverse. ``None`` when no
+    shift leaves a matching overlap of ``min_overlap`` rows (moved more than that).
+    """
+    def gray(image):
+        image = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+        return image[:, ::4].astype(np.float32)
+    a, b = gray(before), gray(after)
+    if direction < 0:
+        a, b = b, a
+    h = min(a.shape[0], b.shape[0])
+    best, best_error = None, max_error
+    for d in range(0, h - min_overlap):
+        error = float(np.abs(a[:h - d] - b[d:h]).mean())
+        if error < best_error:
+            best, best_error = d, error
+            if error < 0.5:
+                break
+    return best
+
+
+def scroll_page(context: WeChatContext, direction: int = 1, *, fraction: float = PAGE_FRACTION,
+                notches: int = PAGE_START_NOTCHES, max_notches: int = MAX_PAGE_NOTCHES,
+                max_rounds: int = MAX_PAGE_ROUNDS):
+    """Scroll about ``fraction`` of the message area, measured, not assumed.
+
+    night10: 10 notches moved only ~50px. Each round wheels, measures the total
+    shift against the starting frame and sizes the next round from the observed
+    pixels per notch (bounded by ``max_notches`` / ``max_rounds``). Stops early
+    when the list no longer moves (end reached). Returns ``(panel, shift)``;
+    ``shift`` is None when the move exceeded what the overlap can measure.
+    """
+    panel = context.is_visible('聊天面板', update=True)
+    if panel is None:
+        raise SceneNotFound('聊天面板未打开', context.frames)
+    x, y, w, h = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
+    start = panel.image[y:y + h, x:x + w].copy()
+    target = int(h * fraction)
+    shift = 0
+    for _ in range(max_rounds):
+        panel = scroll_messages(context, 120 * direction, events=notches)
+        moved = content_shift(start, panel.image[y:y + h, x:x + w], direction)
+        if moved is None or moved >= target:
+            return panel, moved
+        gained, shift = moved - shift, moved
+        if gained <= 0:
+            return panel, shift  # the list stopped: top/bottom reached
+        per_notch = gained / notches
+        notches = max(1, min(max_notches, int(np.ceil((target - shift) / per_notch))))
+    return panel, shift
 
 
 def find_image_bubble(context: WeChatContext, thumbnail: np.ndarray, *, max_pages: int = 80,
@@ -354,7 +472,7 @@ def find_image_bubble(context: WeChatContext, thumbnail: np.ndarray, *, max_page
             return panel, found
         x, y, w, h = region
         current = panel.image[y:y + h, x:x + w]
-        if previous is not None and np.array_equal(previous, current):
+        if frames_still(previous, current):
             break  # the list no longer moves: reached the oldest loaded message
         previous = current.copy()
         scroll_messages(context, 120 * SCROLL_NOTCHES)
@@ -384,19 +502,27 @@ def open_image_original(context: WeChatContext, frame, bubble, *, complete, time
     return {'original_button_pressed': pressed, 'bubble_score': round(bubble.similarity, 1)}
 
 
-def scroll_to_latest(context: WeChatContext, *, max_steps: int = 60) -> None:
-    """Scroll the message list down until it stops moving (newest messages visible)."""
+def scroll_to_latest(context: WeChatContext, *, max_steps: int = 60, timeout: float = 60.0) -> None:
+    """Scroll the message list down until it stops moving (newest messages visible).
+
+    Raises ``SceneNotFound`` when the list has not settled within ``max_steps`` /
+    ``timeout`` seconds; callers then fail before any click.
+    """
     previous = None
+    deadline = time.monotonic() + timeout
     for _ in range(max_steps):
+        if time.monotonic() > deadline:
+            break
         panel = context.is_visible('聊天面板', update=True)
         if panel is None:
             raise SceneNotFound('聊天面板未打开', context.frames)
         x, y, w, h = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
         current = panel.image[y:y + h, x:x + w]
-        if previous is not None and np.array_equal(previous, current):
+        if frames_still(previous, current):
             return
         previous = current.copy()
         scroll_messages(context, -120 * SCROLL_NOTCHES)
+    raise SceneNotFound(f'消息列表 {timeout:.0f}s / {max_steps} 步内未静止，未到底部', context.frames)
 
 
 def _record_window(context: WeChatContext):
@@ -452,7 +578,7 @@ def open_forward_record(context: WeChatContext, title: str, first_time: str, *, 
             panel = context.is_visible('聊天面板', update=True)
         x, y, w, h = region
         current = panel.image[y:y + h, x:x + w]
-        if previous is not None and np.array_equal(previous, current):
+        if frames_still(previous, current):
             break
         previous = current.copy()
         scroll_messages(context, 120 * SCROLL_NOTCHES)
@@ -560,9 +686,39 @@ def searched_target_rows(lines: list[dict], name: str) -> list[dict]:
     return [line for line in forward_target_rows(lines, name) if line['y'] > top + 5]
 
 
-def bubble_starts(lines: list[dict], key: str) -> list[dict]:
-    """Lines whose text starts with ``key`` (drops 「发送者: key…」 quote previews)."""
-    return [line for line in lines if compact(line['text']).startswith(compact(key))]
+def bubble_starts(lines: list[dict], key: str, text: str | None = None) -> list[dict]:
+    """Lines whose text starts with ``key`` and sit on a bubble (drops quote previews).
+
+    A quote preview under a reply (「发送者: key…」, which OCR may split at the colon)
+    lies on the page background; :func:`mark_bubbles` flags it ``bubble=False``.
+    With the full message ``text`` the line must also be the bubble's first line:
+    its text is a prefix of ``text`` (or the whole text).
+    """
+    def first_line(line):
+        got, full = norm_text(line['text']), norm_text(text)
+        return full.startswith(got) or got.startswith(full)
+    return [line for line in lines if compact(line['text']).startswith(compact(key)) and line.get('bubble', True)
+            and (text is None or first_line(line))]
+
+
+def mark_bubbles(image, lines: list[dict], *, tolerance: int = 2) -> list[dict]:
+    """Set ``bubble`` on each OCR line: the padding just left of its text differs from the page background.
+
+    Sent bubbles are green, received ones white (255) on a 250 grey page; quote
+    previews and timestamps sit directly on the page. The page colour is the
+    most common colour of an image column near the left edge.
+    """
+    height, width = image.shape[:2]
+    column = image[:, min(3, width - 1)].reshape(-1, image.shape[2]).astype(int)
+    colours, counts = np.unique(column, axis=0, return_counts=True)
+    page = colours[counts.argmax()]
+    for line in lines:
+        x, y = int(line['x']) - 4, int(line['y'] + line['h'] / 2)
+        if not (0 <= x < width and 0 <= y < height):
+            continue
+        patch = image[max(0, y - 2):y + 3, max(0, x - 1):x + 1].reshape(-1, image.shape[2]).astype(int)
+        line['bubble'] = bool((np.abs(patch - page).max(axis=1) > tolerance).all())
+    return lines
 
 
 class MessageNotVisible(SceneNotFound):
@@ -577,6 +733,17 @@ def unique_message_line(lines: list[dict], key: str) -> dict:
     return found[0]
 
 
+def _message_lines(context: WeChatContext, panel, box) -> list[dict]:
+    """OCR lines of the message area (panel coordinates) with ``bubble`` flags."""
+    lines = context.ocr(panel, box)
+    image = getattr(panel, 'image', None)
+    if image is None:
+        return lines
+    x, y, w, h = box
+    marked = mark_bubbles(image[y:y + h, x:x + w], [{**l, 'x': l['x'] - x, 'y': l['y'] - y} for l in lines])
+    return [{**l, **({'bubble': m['bubble']} if 'bubble' in m else {})} for l, m in zip(lines, marked)]
+
+
 def locate_latest(context: WeChatContext, locate, *, attempts: int = 5, wait: float = 1.0):
     """(panel, box, locate(lines)) at the bottom of the chat; waits for a just-sent message to be painted.
 
@@ -588,7 +755,7 @@ def locate_latest(context: WeChatContext, locate, *, attempts: int = 5, wait: fl
         panel = context.is_visible('聊天面板', update=True)
         box = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
         try:
-            return panel, box, locate(context.ocr(panel, box))
+            return panel, box, locate(_message_lines(context, panel, box))
         except MessageNotVisible:
             if attempt == attempts - 1:
                 raise
@@ -603,6 +770,10 @@ def locate_message(context: WeChatContext, locate, *, attempts: int = 5, max_pag
     ``locate`` succeeds wins. Ambiguous hits fail at once. When the list stops
     moving or the page budget runs out, the view is scrolled back to the bottom
     and ``MessageNotVisible`` is raised. Nothing is clicked here.
+
+    night6 hit a quote preview under a reply on a scrolled page and forwarded the
+    reply; callers locate with :func:`bubble_starts` (full text) and the
+    「微信发送给」 preview is checked against the full text.
     """
     try:
         return locate_latest(context, locate, attempts=attempts)
@@ -611,15 +782,15 @@ def locate_message(context: WeChatContext, locate, *, attempts: int = 5, max_pag
     try:
         previous = None
         for _ in range(max_pages):
-            panel = scroll_messages(context, 120 * SCROLL_NOTCHES)
+            panel, _ = scroll_page(context)
             box = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
             x, y, w, h = box
             current = panel.image[y:y + h, x:x + w]
-            if previous is not None and np.array_equal(previous, current):
+            if frames_still(previous, current):
                 break  # reached the oldest loaded message
             previous = current.copy()
             try:
-                return panel, box, locate(context.ocr(panel, box))
+                return panel, box, locate(_message_lines(context, panel, box))
             except MessageNotVisible:
                 continue
     except Exception:
@@ -674,8 +845,7 @@ def forward_merged(context: WeChatContext, chat_name: str, picks: list[str], tar
     ``mode`` 合并转发 sends one chat-record card (preview 「聊天记录」); 逐条转发 sends
     each message on its own (preview 「逐条转发」 or the first pick).
 
-    All picks must hit exactly one OCR line each on one screen of the message
-    area (bottom first, then up to 15 pages upward, see :func:`locate_message`). The
+    Every pick must hit exactly one OCR line in the visible message area. The
     exception attribute / result key ``committed`` is False before 发送 was
     clicked and True after. On any outcome the dialog is cancelled, multi-select
     is left with ✕ and the chat view is reset by switching to ``reset_chat`` and
@@ -688,7 +858,8 @@ def forward_merged(context: WeChatContext, chat_name: str, picks: list[str], tar
     send = SendOnce()
     try:
         open_chat(context, chat_name, timeout=timeout)
-        panel, box, hits = locate_message(context, lambda lines: [unique_message_line(lines, key) for key in picks])
+        on_bubble = lambda lines: [l for l in lines if l.get('bubble', True)]  # skip quote previews
+        panel, box, hits = locate_latest(context, lambda lines: [unique_message_line(on_bubble(lines), key) for key in picks])
         first = hits[0]
         context.windows.click(panel.hwnd, first['x'] + first['w'] / 2, first['y'] + first['h'] / 2, button='right')
         menu = _wait_popup(context, lambda f: bool(context.find_text('多选', frame=f)), timeout)
@@ -733,7 +904,7 @@ def compact(text: str) -> str:
 
 
 def send_in_forward_dialog(context: WeChatContext, target_name: str, send: 'SendOnce', *, preview_key: str,
-                           timeout: float = 6.0) -> None:
+                           expect_text: str | None = None, timeout: float = 6.0) -> None:
     """In 「微信发送给」: pick the unique ``target_name`` row, prove it is the only target, press 发送 once."""
     dialog = _wait_popup(context, lambda f: f.title == FORWARD_WINDOW, timeout)
     if dialog is None:
@@ -756,7 +927,7 @@ def send_in_forward_dialog(context: WeChatContext, target_name: str, send: 'Send
     if dialog is None:
         raise SceneNotFound('选择目标后「微信发送给」窗口消失', context.frames)
     right = [l for l in context.ocr(dialog) if l['x'] >= width * 0.45]
-    verify_forward_selection(right, target_name, preview_key=preview_key)
+    verify_forward_selection(right, target_name, preview_key=preview_key, expect_text=expect_text)
     button = [l for l in right if compact(l['text']) == '发送']
     if len(button) != 1:
         raise SceneNotFound('转发窗口「发送」按钮不唯一', context.frames)
@@ -765,8 +936,46 @@ def send_in_forward_dialog(context: WeChatContext, target_name: str, send: 'Send
                        timeout=timeout, message='点「发送」后转发窗口未关闭')
 
 
-def verify_forward_selection(right_lines: list[dict], target_name: str, *, preview_key: str | tuple = '聊天记录') -> None:
-    """Right column of 「微信发送给」: between 发送给 and the preview (any of ``preview_key``) only ``target_name``."""
+PREVIEW_PREFIX_CHARS = 20
+PREVIEW_CONTROLS = ('发送', '取消', '移除')
+FULLWIDTH = str.maketrans({'，': ',', '：': ':', '；': ';', '！': '!', '？': '?', '（': '(', '）': ')', '【': '[', '】': ']'})
+
+
+def norm_text(text: str | None) -> str:
+    """:func:`compact` plus full-width punctuation folded to ASCII (OCR mixes both)."""
+    return compact(text).translate(FULLWIDTH)
+
+
+def preview_matches(preview_lines: list[dict], expect_text: str) -> bool:
+    """The 「微信发送给」 preview lines show ``expect_text``.
+
+    Joined in reading order the lines must equal the full text at some line
+    boundary (lines below it, e.g. a link description, are ignored), or end in
+    an ellipsis after a prefix of at least ``PREVIEW_PREFIX_CHARS`` characters.
+    """
+    full, joined = norm_text(expect_text), ''
+    if not full:
+        return False
+    for line in sorted(preview_lines, key=lambda l: (l['y'], l['x'])):
+        joined += norm_text(line['text'])
+        if joined == full:
+            return True
+        cut = joined.rstrip('.…')
+        if cut != joined:
+            return len(cut) >= min(len(full) - 1, PREVIEW_PREFIX_CHARS) and full.startswith(cut)
+        if not full.startswith(joined):
+            return False
+    return False
+
+
+def verify_forward_selection(right_lines: list[dict], target_name: str, *, preview_key: str | tuple = '聊天记录',
+                             expect_text: str | None = None) -> None:
+    """Right column of 「微信发送给」: between 发送给 and the preview (any of ``preview_key``) only ``target_name``.
+
+    With ``expect_text`` (source message / card title) the preview from its first
+    line down to the controls must show that text (:func:`preview_matches`);
+    night6 forwarded a neighbour whose preview merely contained the key.
+    """
     keys = [compact(k) for k in ((preview_key,) if isinstance(preview_key, str) else preview_key)]
     header = next((l for l in right_lines if compact(l['text']).startswith('发送给')), None)
     preview = next((l for l in right_lines if header and l['y'] > header['y']
@@ -777,19 +986,27 @@ def verify_forward_selection(right_lines: list[dict], target_name: str, *, previ
               if header['y'] + 5 < l['y'] < preview['y'] - 5 and l['text'].strip() not in ('', '移除')]
     if chosen != [target_name]:
         raise SceneNotFound(f'「发送给」应只有「{target_name}」，实际 {chosen}', [])
+    if expect_text is not None:
+        shown = [l for l in right_lines if l['y'] >= preview['y'] - 2 and compact(l['text']) not in PREVIEW_CONTROLS
+                 and '留言' not in l['text']]
+        if not preview_matches(shown, expect_text):
+            raise SceneNotFound(f'转发预览与源消息不一致：预览 {[l["text"] for l in shown]}，源「{expect_text[:40]}」', [])
 
 
 def link_card_line(lines: list[dict], title: str, host: str, *, below: float = 48, bubble: float = 110) -> dict:
-    """The title line of the real link card: its url host within ~2 lines below, and no
-    「聊天记录」 footer in the same bubble (a merged-forward preview may quote the title)."""
+    """The title line of the real link card: the line starts with the title (a quote preview
+    starts with 「发送者:」), its url host within ~2 lines below, and no 「聊天记录」 footer in
+    the same bubble (a merged-forward preview may quote the title). 0 hits raise
+    ``MessageNotVisible`` so :func:`locate_message` keeps scrolling up."""
     def near(line, other, limit):
         return 0 < other['y'] - line['y'] <= limit and abs(other['x'] - line['x']) < 60
     host_key = compact(host).lower()
-    found = [line for line in lines if compact(title) in compact(line['text'])
+    found = [line for line in lines if compact(line['text']).startswith(compact(title))
              and any(host_key in compact(o['text']).lower() for o in lines if near(line, o, below))
              and not any('聊天记录' in compact(o['text']) for o in lines if near(line, o, bubble))]
     if len(found) != 1:
-        raise SceneNotFound(f'链接卡片「{title}」（{host}）在消息区命中 {len(found)} 处，须恰好 1 处', [])
+        cls = MessageNotVisible if not found else SceneNotFound
+        raise cls(f'链接卡片「{title}」（{host}）在消息区命中 {len(found)} 处，须恰好 1 处', [])
     return found[0]
 
 
@@ -797,37 +1014,44 @@ def share_link(context: WeChatContext, chat_name: str, card_key: str, target_nam
                reset_chat: str = '文件传输助手', timeout: float = 6.0) -> dict:
     """Forward the visible link card whose text contains ``card_key`` (right-click 转发…) to ``target_name``.
 
-    The menu must offer 转发 exactly once; the 「微信发送给」 preview must show the
+    A card above the bottom screen is found by scrolling up at most 15 pages
+    (:func:`locate_message`). The menu must offer 转发 exactly once; the 「微信发送给」 preview must show the
     card key. ``committed`` follows the single 发送 click; the caller proves
     delivery by readback (app_type 5, same url).
     """
     receipt = _forward_line(context, chat_name, lambda lines: link_card_line(lines, card_key, card_host), target_name,
-                            preview_key=card_key, reset_chat=reset_chat, timeout=timeout)
+                            preview_key=card_key, expect_text=card_key, scroll=True, reset_chat=reset_chat,
+                            timeout=timeout)
     return {**receipt, 'card': receipt.pop('line')}
 
 
-def forward_text(context: WeChatContext, chat_name: str, key: str, target_name: str, *,
+def forward_text(context: WeChatContext, chat_name: str, key: str, target_name: str, *, text: str | None = None,
                  reset_chat: str = '文件传输助手', timeout: float = 6.0) -> dict:
     """Forward the message whose text contains ``key`` (unique OCR line, right-click 转发…) to ``target_name``.
 
-    A message above the bottom screen is found by scrolling up (:func:`locate_message`).
+    A message above the bottom screen is found by scrolling up at most 15 pages
+    (:func:`locate_message`). ``text`` is the full body (default ``key``): the hit
+    must be the first line of a bubble starting that text, and the 「微信发送给」
+    preview must show it (:func:`preview_matches`), else nothing is sent.
 
     Only lines starting with ``key`` count, so a quote preview (「发送者: key…」) of the
     same message is not a second hit. The 「微信发送给」 preview must show ``key``; ``committed`` follows the single
     发送 click and the caller proves delivery by readback (same text).
     """
-    receipt = _forward_line(context, chat_name, lambda lines: unique_message_line(bubble_starts(lines, key), key), target_name,
-                            preview_key=key, reset_chat=reset_chat, timeout=timeout)
+    text = text or key
+    receipt = _forward_line(context, chat_name, lambda lines: unique_message_line(bubble_starts(lines, key, text), key),
+                            target_name, preview_key=key, expect_text=text, scroll=True, reset_chat=reset_chat,
+                            timeout=timeout)
     return {**receipt, 'forwarded': receipt.pop('line')}
 
 
 def _forward_line(context: WeChatContext, chat_name: str, locate, target_name: str, *, preview_key: str,
-                  reset_chat: str, timeout: float) -> dict:
+                  expect_text: str, reset_chat: str, timeout: float, scroll: bool = False) -> dict:
     """Right-click the message line ``locate(lines)`` picks, choose the single 转发…, send to ``target_name`` once."""
     send = SendOnce()
     try:
         open_chat(context, chat_name, timeout=timeout)
-        panel, box, hit = locate_message(context, locate)
+        panel, box, hit = (locate_message if scroll else locate_latest)(context, locate)
         context.windows.click(panel.hwnd, hit['x'] + hit['w'] / 2, hit['y'] + hit['h'] / 2, button='right')
         is_forward = lambda line: compact(line['text']).rstrip('.…') == '转发'
         menu = _wait_popup(context, lambda f: any(is_forward(l) for l in context.ocr(f)), timeout)
@@ -837,7 +1061,8 @@ def _forward_line(context: WeChatContext, chat_name: str, locate, target_name: s
         if len(items) != 1:
             raise SceneNotFound(f'菜单里「转发…」有 {len(items)} 项', context.frames)
         context.windows.click(menu.hwnd, items[0]['x'] + items[0]['w'] / 2, items[0]['y'] + items[0]['h'] / 2)
-        send_in_forward_dialog(context, target_name, send, preview_key=preview_key, timeout=timeout)
+        send_in_forward_dialog(context, target_name, send, preview_key=preview_key, expect_text=expect_text,
+                               timeout=timeout)
         return {'transport': 'wechat-vision', 'committed': True, 'chat_name': chat_name,
                 'target_name': target_name, 'line': hit['text']}
     except Exception as exc:

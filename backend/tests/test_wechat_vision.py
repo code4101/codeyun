@@ -528,6 +528,18 @@ def test_open_shows_tray_hidden_main_window_and_restores_state(monkeypatch, visi
 
 
 
+def test_tray_restore_waits_for_overflow_flyout_to_close(monkeypatch):
+    import win32gui
+    from backend.core.messaging.wechat_vision import window as window_module
+    visible = iter([True, True, False])
+    monkeypatch.setattr(win32gui, 'FindWindow', lambda cls, title: 5 if cls == window_module.TRAY_OVERFLOW_CLASS else 0)
+    monkeypatch.setattr(win32gui, 'IsWindowVisible', lambda hwnd: next(visible))
+    monkeypatch.setattr(window_module.time, 'sleep', lambda s: None)
+    assert window_module.wait_overflow_hidden() is True
+    monkeypatch.setattr(win32gui, 'IsWindowVisible', lambda hwnd: True)
+    assert window_module.wait_overflow_hidden(timeout=0) is False
+
+
 def test_search_box_found_by_placeholder_when_no_chat_is_open():
     from backend.core.messaging.wechat_vision.actions import search_box_by_text
     line = lambda t, x=77: {'text': t, 'x': x, 'y': 44, 'w': 50, 'h': 21}
@@ -666,3 +678,107 @@ def test_send_sticker_refuses_when_cell_empty(monkeypatch):
         actions.send_sticker(context, '三机互联', 0)
     assert caught.value.committed is False
     assert (2, 82, 80) not in clicks
+
+
+def _stripes(height=400, width=120, seed=7):
+    rng = np.random.default_rng(seed)
+    rows = rng.integers(0, 255, size=(height, 1), dtype=np.uint8)
+    return np.repeat(np.repeat(rows, width, axis=1)[:, :, None], 3, axis=2)
+
+
+def test_content_shift_measures_wheel_movement_both_ways():
+    from backend.core.messaging.wechat_vision.actions import content_shift
+    tall = _stripes(1000)
+    before = tall[300:700]
+    up = tall[240:640]  # wheel up: older content enters at the top, everything moves down 60px
+    assert content_shift(before, before) == 0
+    assert content_shift(before, up, 1) == 60
+    assert content_shift(before, tall[350:750], -1) == 50
+    assert content_shift(before, tall[0:400], 1) == 300
+    assert content_shift(tall[400:800], tall[50:450], 1) is None  # overlap below min_overlap: unmeasurable
+
+
+def test_scroll_page_sizes_rounds_from_measured_pixels(monkeypatch):
+    from backend.core.messaging.wechat_vision import actions
+    tall = _stripes(3000)
+    state = {'top': 2000, 'calls': []}
+    panel = SimpleNamespace(size=(120, 400), hwnd=1, image=None)
+
+    def view():
+        panel.image = tall[state['top']:state['top'] + 400].copy()
+        return panel
+
+    def scroll_messages(ctx, delta, *, settle=2.0, events=1):
+        state['calls'].append(events)
+        state['top'] = max(0, state['top'] - 5 * events)  # 5px per notch, like night10's ~50px/10 notches
+        return view()
+    ctx = SimpleNamespace(is_visible=lambda *a, **k: view(), shape=lambda *a: None,
+                          _shape_box=lambda shape, size: (0, 0, 120, 400), frames=[])
+    monkeypatch.setattr(actions, 'scroll_messages', scroll_messages)
+    _, shift = actions.scroll_page(ctx)
+    assert state['calls'][0] == actions.PAGE_START_NOTCHES and len(state['calls']) == 2
+    assert shift >= int(400 * actions.PAGE_FRACTION) and state['calls'][1] <= actions.MAX_PAGE_NOTCHES
+
+    state.update(top=20, calls=[])  # near the top: stops once the list no longer moves
+    _, shift = actions.scroll_page(ctx)
+    assert shift == 20 and state['calls'][-1] == actions.MAX_PAGE_NOTCHES  # stops once a round gains nothing
+
+
+def test_stable_search_row_requires_one_unmoved_exact_row(monkeypatch):
+    from backend.core.messaging.wechat_vision import actions
+    popup = SimpleNamespace(size=(300, 400))
+    batches = []
+    ctx = SimpleNamespace(is_visible=lambda *a, **k: popup, frames=[])
+    monkeypatch.setattr(actions, 'search_rows', lambda c, p, name: batches.pop(0))
+    row = {'x': 10, 'y': 40, 'w': 80, 'h': 20}
+    batches[:] = [[row], [dict(row, y=140)]]  # 搜一搜 suggestions loaded and pushed the row down
+    assert actions.stable_search_row(ctx, '文件传输助手', pause=0) is None
+    batches[:] = [[row], [dict(row)]]
+    assert actions.stable_search_row(ctx, '文件传输助手', pause=0) == (popup, row)
+    batches[:] = [[row, dict(row, y=90)]]
+    with pytest.raises(SceneNotFound):
+        actions.stable_search_row(ctx, '文件传输助手', pause=0)
+
+
+def test_open_chat_without_stable_row_clears_search_and_never_clicks(monkeypatch):
+    from backend.core.messaging.wechat_vision import actions
+    calls = []
+
+    class Ctx:
+        windows = SimpleNamespace(main_hwnd=1, type_text=lambda hwnd, text: calls.append(('type', text)))
+        main_frame = None
+
+        def observe(self):
+            pass
+
+        def go_scene(self, *a, **k):
+            pass
+
+        def wait_until(self, predicate, *, timeout, message):
+            raise SceneNotFound(message, [])
+
+        def click_box(self, *a):
+            calls.append('click')
+    monkeypatch.setattr(actions, 'chat_title', lambda ctx: '三机互联')
+    monkeypatch.setattr(actions, 'close_popups', lambda ctx: calls.append('esc'))
+    with pytest.raises(SceneNotFound):
+        actions.open_chat(Ctx(), '文件传输助手')
+    assert calls == ['esc', ('type', '文件传输助手'), 'esc']  # typed only the name; no click, no Enter
+
+
+def test_guard_appex_closes_new_appex_window_and_aborts(monkeypatch):
+    from backend.core.messaging.wechat_vision import window as window_module
+    import win32gui
+    posted = []
+    monkeypatch.setattr(window_module, 'appex_windows', lambda: {11, 12})
+    monkeypatch.setattr(win32gui, 'PostMessage', lambda hwnd, msg, w, l: posted.append(hwnd))
+    monkeypatch.setattr(win32gui, 'GetClassName', lambda hwnd: 'Chrome_WidgetWin_0')
+    monkeypatch.setattr(win32gui, 'GetWindowText', lambda hwnd: '微信')
+    windows = window_module.WeChatWindows('a', 1, 2)
+    windows.guard_appex()  # no baseline: guard off
+    windows.appex_baseline = {11}
+    with pytest.raises(window_module.AppExWindowOpened):
+        windows.guard_appex()
+    assert posted == [12]
+    with pytest.raises(window_module.AppExWindowOpened):
+        windows.click(2, 5, 5)  # checked before any input

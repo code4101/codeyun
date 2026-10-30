@@ -148,8 +148,54 @@ def restore_from_tray(main: int, *, timeout: float = 3.0) -> None:
                 raise RuntimeError('点击微信托盘图标后主窗口仍未显示，未操作')
             time.sleep(0.2)
         time.sleep(SETTLE_SECONDS)
+        wait_overflow_hidden()
     finally:
         win32api.SetCursorPos(cursor)
+
+
+def wait_overflow_hidden(*, timeout: float = 3.0) -> bool:
+    """Let the 「显示隐藏的图标」 flyout finish closing after a tray restore.
+
+    It lingers briefly over the screen's bottom-right, i.e. over the main
+    window's draft area: night8's first paste click there was refused by the
+    click-target guard. Returns whether it is gone; clicks stay guarded anyway.
+    """
+    import win32gui
+    end = time.monotonic() + timeout
+    while True:
+        overflow = win32gui.FindWindow(TRAY_OVERFLOW_CLASS, None)
+        if not (overflow and win32gui.IsWindowVisible(overflow)):
+            return True
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.2)
+
+
+APPEX_PROCESS = 'WeChatAppEx.exe'
+
+
+class AppExWindowOpened(RuntimeError):
+    """A WeChatAppEx (搜一搜 / mini-program / web) window appeared during a GUI action."""
+
+
+def appex_windows() -> set[int]:
+    """Visible top-level windows of any WeChatAppEx process (搜一搜, web pages, mini-programs)."""
+    import psutil
+    import win32gui
+    import win32process
+    pids = set()
+    for proc in psutil.process_iter(['name']):
+        if (proc.info.get('name') or '').lower() == APPEX_PROCESS.lower():
+            pids.add(proc.pid)
+    found = set()
+    if not pids:
+        return found
+
+    def collect(hwnd, _):
+        if win32gui.IsWindowVisible(hwnd) and win32process.GetWindowThreadProcessId(hwnd)[1] in pids:
+            found.add(hwnd)
+    win32gui.EnumWindows(collect, None)
+    return found
 
 
 class WeChatWindows:
@@ -160,6 +206,7 @@ class WeChatWindows:
         self.pid = pid
         self.main_hwnd = main_hwnd
         self.alignment: dict = {}
+        self.appex_baseline: set[int] | None = None  # set by open(); None disables the guard
 
     @classmethod
     @contextmanager
@@ -186,10 +233,12 @@ class WeChatWindows:
             win32gui.ShowWindow(main, win32con.SW_SHOWNOACTIVATE)
             time.sleep(SETTLE_SECONDS)
         windows = cls(account_id, pid, main)
+        windows.appex_baseline = appex_windows()
         try:
             if standard_size:
                 windows.ensure_aligned(standard_size=standard_size)
             yield windows
+            windows.guard_appex()
         finally:
             try:
                 if foreground and foreground != main and win32gui.IsWindow(foreground):
@@ -383,6 +432,26 @@ class WeChatWindows:
     # target window is the one under the cursor. Only when another application
     # owns the foreground is the target window activated first.
 
+    def guard_appex(self) -> None:
+        """Abort when a WeChatAppEx window appeared since :meth:`open` (a click hit 搜一搜
+        or a web link): close it with WM_CLOSE and raise before any further input.
+
+        night10: a stale search-result click opened 搜一搜; the evening the account
+        was kicked offline also started a new WeChatAppEx. Every input re-checks.
+        """
+        if self.appex_baseline is None:
+            return
+        import win32con
+        import win32gui
+        new = appex_windows() - self.appex_baseline
+        if not new:
+            return
+        titles = []
+        for hwnd in new:
+            titles.append(f'{win32gui.GetClassName(hwnd)}「{win32gui.GetWindowText(hwnd)}」')
+            win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+        raise AppExWindowOpened(f'GUI 动作中出现 WeChatAppEx 窗口 {"、".join(titles)}，已关闭并中止')
+
     def _require_owned(self, hwnd: int) -> None:
         import win32gui
         import win32process
@@ -443,6 +512,7 @@ class WeChatWindows:
 
     def click(self, hwnd: int, x: float, y: float, *, double: bool = False, button: str = 'left') -> None:
         """Click client pixel (x, y) of an owned window without re-activating WeChat."""
+        self.guard_appex()
         import win32con
         from backend.core.devices.window_projection import _mouse_event
         down, up = {'left': (win32con.MOUSEEVENTF_LEFTDOWN, win32con.MOUSEEVENTF_LEFTUP),
@@ -460,6 +530,7 @@ class WeChatWindows:
 
     def drag(self, hwnd: int, x: float, y: float, to_x: float, *, to_y: float | None = None, steps: int = 12) -> None:
         """Left-button drag from client pixel (x, y) to (to_x, to_y) with stepped moves."""
+        self.guard_appex()
         import win32con
         from backend.core.devices.window_projection import _mouse_event, _set_cursor
         self._owned_foreground(hwnd)
@@ -478,6 +549,7 @@ class WeChatWindows:
 
     def scroll(self, hwnd: int, x: float, y: float, delta: int) -> None:
         """Wheel at client pixel (x, y); positive ``delta`` scrolls content up (older)."""
+        self.guard_appex()
         import win32con
         from backend.core.devices.window_projection import _mouse_event
         self._owned_foreground(hwnd)
@@ -486,11 +558,13 @@ class WeChatWindows:
 
     def key(self, hwnd: int, vk: int, *, ctrl: bool = False) -> None:
         """One key (or Ctrl+key) to the focused WeChat widget."""
+        self.guard_appex()
         from backend.core.devices.window_projection import projection_shortcut
         projection_shortcut(self._owned_foreground(hwnd), vk, ctrl=ctrl)
 
     def type_text(self, hwnd: int, text: str) -> None:
         """Committed Unicode at the focused WeChat widget's caret; never touches the clipboard."""
+        self.guard_appex()
         from backend.core.devices.window_projection import type_projection_text
         type_projection_text(self._owned_foreground(hwnd), text)
 
