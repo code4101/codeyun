@@ -1,0 +1,6 @@
+C:\home\chenkunze\slns\codeyun\.venv\Lib\site-packages\requests\__init__.py:113: RequestsDependencyWarning: urllib3 (2.6.3) or chardet (7.6.0)/charset_normalizer (3.4.4) doesn't match a supported version!
+  warnings.warn(
+tradeType count 1
+POS 973133
+turn Object(a["a"])().wrap((function(e){while(1)switch(e.prev=e.next){case 0:return r=t.payload,o=t.callback,i=n.call,e.next=4,i(c,r);case 4:u=e.sent,o&&o(u);case 6:case"end":return e.stop()}}),e)})),tradeType:Object(a["a"])().mark((function e(t,n){var r,o,i,u;return Object(a["a"])().wrap((function(e){while(1)switch(e.prev=e.next){case 0:return r=t.payload,o=t.callback,i=n.call,e.next=4,i(f,r);case 4:u=e.sent,o&&o(u);case 6:case"end":return e.stop()}}),e)})),typeDownLoad:Object(a["a"])().mark((f
+====

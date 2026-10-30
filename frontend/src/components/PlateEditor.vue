@@ -70,13 +70,13 @@ async function organize() {
 defineExpose({ flush, organize })
 let ready = false, lastContent = '', loadId = 0, timer: ReturnType<typeof setTimeout>
 const latestLoads = new Map<string, number>()
-function load(content = props.modelValue) {
+function load(content = props.modelValue, focus = false) {
   if (!ready) return
   try {
     const value = readPlateContent(content)
     lastContent = content
     latestLoads.set(props.contentKey ?? '', ++loadId)
-    frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'load', payload: { value, readOnly: !!props.readOnly, contentKey: props.contentKey ?? '', loadId } }, location.origin)
+    frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'load', payload: { value, readOnly: !!props.readOnly, contentKey: props.contentKey ?? '', loadId, focus: focus && !props.readOnly } }, location.origin)
     error.value = ''
   } catch (reason) { error.value = String(reason) }
 }
@@ -156,7 +156,8 @@ watch([() => props.contentKey, () => props.modelValue, () => props.readOnly], (v
   if (value[0] !== old[0] || (value[1] !== old[1] && value[1] !== lastContent)) load()
   // PG intentionally does not echo its own edits back as modelValue. A mode
   // switch must retain the latest bridge value, rather than reload that stale prop.
-  else if (value[2] !== old[2]) load(lastContent || props.modelValue)
+  // Entering edit mode (read-only → editable) puts the caret at the start of the first block.
+  else if (value[2] !== old[2]) load(lastContent || props.modelValue, old[2] === true && !value[2])
   if (value[2] !== old[2] && ready) void replyCapability()
 })
 onMounted(() => {

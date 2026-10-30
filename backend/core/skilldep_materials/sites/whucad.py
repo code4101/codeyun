@@ -67,15 +67,15 @@ def shard_of(path: str) -> str:
     return '/'.join(parts[:2]) if len(parts) > 2 else '.'
 
 
-def parse_tree(raw: str) -> dict[str, list[tuple[str, int]]]:
-    """``git ls-tree -r -l`` 输出 → ``{分片: [(路径, 字节)]}``。"""
+def parse_tree(raw: str) -> dict[str, list[str]]:
+    """``git ls-tree -r`` 输出 → ``{分片: [路径]}``（不带 -l：取大小会逐个拉 blob）。"""
     shards: dict[str, list[tuple[str, int]]] = {}
     for line in raw.splitlines():
         meta, _, path = line.partition('\t')
         f = meta.split()
-        if len(f) < 4 or f[1] != 'blob':
+        if len(f) < 3 or f[1] != 'blob':
             continue
-        shards.setdefault(shard_of(path), []).append((path, int(f[3]) if f[3].isdigit() else 0))
+        shards.setdefault(shard_of(path), []).append(path)
     return shards
 
 
@@ -85,9 +85,9 @@ class WhucadCrawler:
         self.mpath, self.spath = self.root / 'manifest.json', self.root / 'whucad-state.json'
         self.m: dict[str, Any] = json.loads(self.mpath.read_text('utf-8'))
         self.state: dict[str, Any] = (json.loads(self.spath.read_text('utf-8')) if self.spath.is_file()
-                                      else {'done': {}, 'sizes': {}})
+                                      else {'done': {}})
         self.last = 0.0
-        self.shards: dict[str, dict[str, list[tuple[str, int]]]] = {}
+        self.shards: dict[str, dict[str, list[str]]] = {}
         assert_open(registry, REPOS['whucad-mesh'])
 
     # ---- 持久化 ----
@@ -111,7 +111,7 @@ class WhucadCrawler:
             if net and (d := self.last + random.uniform(*GAP) - time.time()) > 0:
                 time.sleep(d)
             try:
-                p = subprocess.run(['git', '-c', 'core.longpaths=true', '-c', 'protocol.version=2', *args], cwd=cwd,
+                p = subprocess.run(['git', '-c', 'core.longpaths=true', '-c', 'protocol.version=2', '-c', 'http.sslBackend=openssl', *args], cwd=cwd,
                                    env=env, capture_output=True, text=True, encoding='utf-8', errors='replace',
                                    timeout=timeout)
             except subprocess.TimeoutExpired as exc:
@@ -144,9 +144,8 @@ class WhucadCrawler:
             d.parent.mkdir(parents=True, exist_ok=True)
             self.git(['clone', '--filter=blob:none', '--no-checkout', '--depth=1', REPOS[name], str(d)])
         self.git(['sparse-checkout', 'init', '--cone'], d, net=False)
-        raw = self.git(['ls-tree', '-r', '-l', 'HEAD'], d, net=False)
+        raw = self.git(['ls-tree', '-r', 'HEAD'], d, net=False)
         self.shards[name] = parse_tree(raw)
-        self.state['sizes'][name] = {s: sum(b for _, b in fs) for s, fs in self.shards[name].items()}
 
     def todo(self) -> list[tuple[str, str]]:
         return [(n, s) for n in REPOS for s in sorted(self.shards.get(n, {}))
@@ -158,10 +157,11 @@ class WhucadCrawler:
             self.git(['sparse-checkout', 'add', shard], d)
         self.git(['read-tree', '-mu', 'HEAD'], d)
         entries, rels = [], set()
-        for rel, size in self.shards[name][shard]:
+        for rel in self.shards[name][shard]:
             p = d / rel
-            if not p.is_file() or p.stat().st_size != size:
-                raise Stop(f'分片 {name}/{shard} 文件缺失或大小不符：{rel}', 1)
+            if not p.is_file():
+                raise Stop(f'分片 {name}/{shard} 文件缺失：{rel}', 1)
+            size = p.stat().st_size
             h = hashlib.sha256()
             with p.open('rb') as fh:
                 for chunk in iter(lambda: fh.read(1 << 20), b''):
@@ -183,7 +183,7 @@ class WhucadCrawler:
                 self.prepare(name)
             n = 0
             for name, shard in self.todo():
-                if self.bytes() + self.state['sizes'][name][shard] > self.max_bytes:
+                if self.bytes() >= self.max_bytes:
                     raise Stop(f'达到单素材上限 {self.max_bytes} 字节', 4)
                 if max_shards is not None and n >= max_shards:
                     out['stopped'] = f'达到 --max-shards {max_shards}'
@@ -206,13 +206,14 @@ class WhucadCrawler:
 
     def register(self, out: dict[str, Any]) -> dict[str, Any]:
         left = self.todo()
-        left_bytes = sum(self.state['sizes'][n][s] for n, s in left)
+        done = sum(len(v) for v in self.state['done'].values())
+        left_bytes = self.bytes() * len(left) // max(done, 1)  # 按已取分片均值估算
         note = (f'已取 GitHub 仓库快照（含 data/vec）及 Gitee whucad-mesh/whucad-brep 共 '
                 f'{sum(len(v) for v in self.state["done"].values())} 个分片目录；'
                 f'Multiview 在 wdisk 网盘（{MULTIVIEW}，需提取码）不取。')
         if left:
             why = '（单素材 20GB 上限已达）' if out.get('exit') == 4 else ''
-            note += f'Mesh/Brep 余 {len(left)} 个分片约 {left_bytes} 字节{why}，重跑 whucad 续采。'
+            note += f'Mesh/Brep 余 {len(left)} 个分片约 {left_bytes} 字节（估算）{why}，重跑 whucad 续采。'
         rec: dict[str, Any] = {
             'device_id': self.reg.device_id, 'device_name': self.reg.device_name, 'availability': 'windows_local',
             'status': 'partial', 'path': self.root.as_posix(), 'size_bytes': self.bytes(),

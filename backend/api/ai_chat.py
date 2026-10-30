@@ -33,8 +33,10 @@ from backend.core.ai.model_visibility import (
 from backend.core.ai.provider_visibility import (
     AiProviderVisibilityError,
     hide_user_ai_provider,
+    list_user_ai_model_channel_order,
     list_user_ai_provider_order,
     list_user_hidden_ai_providers,
+    save_user_ai_model_channel_order,
     save_user_ai_provider_order,
     show_user_ai_provider,
 )
@@ -372,6 +374,10 @@ class AiChatHiddenProvidersResponse(BaseModel):
 
 class AiChatProviderOrderPayload(BaseModel):
     items: list[str] = Field(default_factory=list)
+
+
+class AiChatModelChannelOrderPayload(BaseModel):
+    items: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class AiChatHiddenModelsPayload(BaseModel):
@@ -1258,6 +1264,27 @@ def put_ai_chat_provider_order(
     """整体替换来源卡片顺序（幂等），返回保存后的顺序。"""
     _ensure_ai_chat_access(current_user)
     return AiChatProviderOrderPayload(items=save_user_ai_provider_order(session, current_user.id, payload.items))
+
+
+@router.get("/model-channel-order", response_model=AiChatModelChannelOrderPayload)
+def get_ai_chat_model_channel_order(
+    current_user: User = Depends(get_current_user_from_token),
+    session: Session = Depends(get_session),
+):
+    """当前用户各模型的渠道优先级（键为聚合表归并后的模型名）；未列出的渠道按卡片顺序排在后面。"""
+    _ensure_ai_chat_access(current_user)
+    return AiChatModelChannelOrderPayload(items=list_user_ai_model_channel_order(session, current_user.id))
+
+
+@router.put("/model-channel-order", response_model=AiChatModelChannelOrderPayload)
+def put_ai_chat_model_channel_order(
+    payload: AiChatModelChannelOrderPayload,
+    current_user: User = Depends(get_current_user_from_token),
+    session: Session = Depends(get_session),
+):
+    """整体替换各模型的渠道优先级（幂等），返回保存后的结果。"""
+    _ensure_ai_chat_access(current_user)
+    return AiChatModelChannelOrderPayload(items=save_user_ai_model_channel_order(session, current_user.id, payload.items))
 
 
 @router.get("/hidden-models", response_model=AiChatHiddenModelsPayload)

@@ -3,7 +3,7 @@
  * session owns authentication refresh, receipts, reconnect drafts and safe undo.
  * Browser drafts are recovery assistance, not a guarantee against tab/device loss.
  */
-import { changed, differences, equal, fromWire, rebaseObjects, toWire, type Objects, type Change } from './objectState.ts';
+import { changed, differences, equal, fromWire, rebaseObjects, reordersOnly, toWire, type Objects, type Change } from './objectState.ts';
 export type Credentials = { url: string; token: string };
 type Peer = { id: string; userId: number; name: string; color: string; cursor?: { x: number; y: number }; selection: string[] };
 type Commit = { type: 'commit'; mutationId: string; changes: Change[]; tokens: Record<string, string> };
@@ -128,6 +128,12 @@ export class ObjectSession {
     }
   }
 
+  /** A capture that differs from the server copy only in key order is adopted locally, never committed. */
+  private withoutReorders(changes: Change[]) {
+    const reorders = changes.filter(reordersOnly);
+    if (reorders.length) this.base = changed(this.base, reorders);
+    return changes.filter(change => !reordersOnly(change));
+  }
   /** Edits travel as field patches; the pending mutation keeps whole changes for drafts and undo. */
   private wire(commit: Commit) { return { ...commit, changes: toWire(commit.changes) }; }
   /** The one incremental path for live WS commits and replayed log entries:
@@ -265,7 +271,7 @@ export class ObjectSession {
       return;
     }
     this.saving = (async () => {
-      let current = await this.document.capture(), changes = differences(this.base, current);
+      let current = await this.document.capture(), changes = this.withoutReorders(differences(this.base, current));
       if (!changes.length) { this.dirty = false; this.releaseUnselected(); return; }
       await this.preserve(current);
       if (this.blocked) throw new Error(this.message);
@@ -273,7 +279,7 @@ export class ObjectSession {
       await this.acquire(changes.map(change => change.id));
       // While awaiting a short structural lease, remote disjoint insertions may
       // have been rebased into the working document. Use those new preconditions.
-      current = await this.document.capture(); changes = differences(this.base, current);
+      current = await this.document.capture(); changes = this.withoutReorders(differences(this.base, current));
       if (!changes.length) { this.dirty = false; this.releaseUnselected(); return; }
       await this.acquire(changes.map(change => change.id));
       this.pending = { type: 'commit', mutationId: crypto.randomUUID(), changes, tokens: { ...this.tokens } };

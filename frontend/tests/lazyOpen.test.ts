@@ -53,3 +53,12 @@ test('body tool access does not need the node lease, so viewing a body never blo
   const collaboration = await readFile(new URL('../../integrations/project-graph/overlay/collaboration.ts', import.meta.url), 'utf8')
   assert.match(collaboration, /readOnly: this\.readOnly \|\| !this\.connected \|\| this\.blocked \|\| !!access\.lockedBy/)
 })
+
+
+test('entering edit mode asks the body editor frame to focus the first block', async () => {
+  const host = await readFile(new URL('../src/components/PlateEditor.vue', import.meta.url), 'utf8')
+  assert.match(host, /load\(lastContent \|\| props\.modelValue, old\[2\] === true && !value\[2\]\)/, 'only the read-only → editable switch focuses')
+  assert.match(host, /focus: focus && !props\.readOnly/)
+  const frame = await readFile(new URL('../../integrations/project-graph/overlay/plateEntry.tsx', import.meta.url), 'utf8')
+  assert.match(frame, /if \(focus && !readonly\) setTimeout\([\s\S]*?element\.focus\(\)/)
+})

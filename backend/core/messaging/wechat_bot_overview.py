@@ -195,9 +195,9 @@ COLUMNS = [('group', '分组'), ('name', '聊天'), ('chat_type', '类型'), ('s
 
 
 def group_sequence(rows: list[dict], group_order: list[str]) -> list[str]:
-    """页面分组段顺序：按保存的分组顺序，其余分组按首次出现，未分组（''）始终最后。"""
+    """页面分组段顺序：保存的分组（含暂时为空的新建分组）在前，其余分组按首次出现，未分组（''）始终最后。"""
     present = list(dict.fromkeys(r.get('group', '') for r in rows if r.get('group')))
-    return [g for g in group_order if g in present] + [g for g in present if g not in group_order] + ['']
+    return list(dict.fromkeys(group_order)) + [g for g in present if g not in group_order] + ['']
 
 
 def grouped_rows(rows: list[dict], group_order: list[str]) -> list[dict]:
@@ -414,3 +414,184 @@ def save_group_order(root: Path, groups: list[str]) -> dict:
         data['group_order'] = groups
         _write_raw(path, data)
     return {'group_order': groups}
+
+
+# ---- 分组设置：组头设档位/智能体，组内聊天默认跟组 ----
+#
+# 组设置只存页面状态文件（机器人不读它），生效靠把值逐条写进成员自己的配置（照常走 update_entry，
+# 档位因此记为手动值，人数变化不再覆盖）。「单独设置」= 成员当前值与组值不同，无需另存标记；
+# 聊天里 /bot 命令改出的不同值同样算单独设置，组值再变也不覆盖它。
+
+GROUP_FIELDS = ('trigger_mode', 'follow_minutes', 'agent', 'processor')
+
+
+def group_field_applies(row: dict, field: str) -> bool:
+    """agent 只对直连、processor 只对旧版；直连私聊固定全收，不跟组档位。"""
+    if field == 'agent':
+        return row['kind'] == 'direct'
+    if field == 'processor':
+        return row['kind'] == 'legacy'
+    return not (row['kind'] == 'direct' and row.get('chat_type') == '私聊')
+
+
+def load_group_settings(root: Path) -> dict[str, dict]:
+    raw = _json(_page_state_path(root)).get('group_settings')
+    if not isinstance(raw, dict):
+        return {}
+    return {g: {f: v for f, v in s.items() if f in GROUP_FIELDS}
+            for g, s in raw.items() if isinstance(g, str) and isinstance(s, dict)}
+
+
+def _update_page_state(root: Path, mutate) -> None:
+    from filelock import FileLock
+    path = _page_state_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(path.with_suffix('.lock')), timeout=15):
+        data = _json(path)
+        mutate(data)
+        _write_raw(path, data)
+
+
+def annotate_rows(rows: list[dict], settings: dict[str, dict]) -> list[dict]:
+    """给每行加 overrides：组里设了值、本条值却不同的字段（页面显示「单独设置」标记）。"""
+    for row in rows:
+        group = settings.get(row.get('group', ''), {})
+        row['overrides'] = [f for f, v in group.items()
+                            if group_field_applies(row, f) and row['values'].get(f) != v]
+    return rows
+
+
+def _current_rows(root: Path) -> list[dict]:
+    missing = root / '.no-model-settings'
+    return build_rows(root, claude_settings=missing, codex_config=missing)
+
+
+def _validate_group_name(name) -> str:
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > GROUP_MAX_CHARS:
+        raise EditError(f'分组名须为 1-{GROUP_MAX_CHARS} 字')
+    return name.strip()
+
+
+def _known_groups(root: Path) -> list[str]:
+    return [g for g in group_sequence(_current_rows(root), load_group_order(root)) if g]
+
+
+def _apply(root: Path, rows: list[dict], field: str, value, reload) -> dict:
+    """把 field=value 写进这些行；逐条失败（如正在处理不能换智能体）收集返回，不中断其他行；旧版至多重载一次。"""
+    applied, failed, need_reload = 0, [], False
+    for row in rows:
+        try:
+            result = update_entry(root, row['id'], field, value, reload=lambda: True)
+        except EditError as exc:
+            failed.append({'id': row['id'], 'name': row.get('name', ''), 'reason': str(exc)})
+            continue
+        applied += bool(result.get('changed'))
+        need_reload = need_reload or 'reload' in result
+    out = {'applied': applied, 'failed': failed}
+    if need_reload:
+        if reload is None:
+            from backend.core.messaging.wechat_agent import request_wechat_agent_reload as reload
+        out['reload'] = reload()
+    return out
+
+
+def set_group_setting(root: Path, group: str, field: str, value, *, reload=None) -> dict:
+    """设置（value=None 为取消）组的一项；跟组的成员（当前值等于旧组值，或此前组未设这项）一起改。"""
+    group = _validate_group_name(group)
+    if field not in GROUP_FIELDS:
+        raise EditError(f'字段 {field} 不能设在组上；可设：{"、".join(GROUP_FIELDS)}')
+    if group not in _known_groups(root):
+        raise EditError('分组不存在，请刷新')
+    if value is not None and not _rules()['legacy' if field == 'processor' else 'direct'][field](value):
+        raise EditError(f'字段 {field} 的取值不合法：{value!r}')
+    previous: dict = {}
+
+    def mutate(data):
+        all_settings = data.setdefault('group_settings', {})
+        own = all_settings.setdefault(group, {})
+        previous.update(own)
+        if value is None:
+            own.pop(field, None)
+        else:
+            own[field] = value
+        if not own:
+            all_settings.pop(group, None)
+
+    _update_page_state(root, mutate)
+    if value is None:
+        return {'applied': 0, 'failed': []}  # 取消组设置：成员保持现值
+    followers = [r for r in _current_rows(root) if r['group'] == group and group_field_applies(r, field)
+                 and (field not in previous or r['values'].get(field) == previous[field])]
+    return _apply(root, followers, field, value, reload)
+
+
+def reset_to_group(root: Path, row_id: str, field: str, *, reload=None) -> dict:
+    """单条恢复跟组：把组值写回这条。"""
+    row = next((r for r in _current_rows(root) if r['id'] == row_id), None)
+    if row is None:
+        raise EditError('条目不存在或已被移除，请刷新')
+    group_settings = load_group_settings(root).get(row['group'], {})
+    if field not in group_settings or not group_field_applies(row, field):
+        raise EditError('该分组没有设置这一项')
+    return _apply(root, [row], field, group_settings[field], reload)
+
+
+def assign_group(root: Path, row_ids: list[str], group: str, *, reload=None) -> dict:
+    """把若干条放进分组（'' 为移出）；进组即跟组：组上设了的项写进这些条。"""
+    group = _validate_group_name(group) if group else ''
+    if not isinstance(row_ids, list) or not row_ids or len(set(row_ids)) != len(row_ids):
+        raise EditError('请先选择要放入分组的聊天')
+    rows = {r['id']: r for r in _current_rows(root)}
+    if any(rid not in rows for rid in row_ids):
+        raise EditError('条目不存在或已被移除，请刷新')
+    for rid in row_ids:
+        update_entry(root, rid, 'group', group)
+    if group and group not in load_group_order(root):
+        _update_page_state(root, lambda d: d.__setitem__('group_order', [*load_group_order(root), group]))
+    result = {'moved': len(row_ids), 'applied': 0, 'failed': []}
+    for field, value in load_group_settings(root).get(group, {}).items():
+        targets = [rows[rid] for rid in row_ids if group_field_applies(rows[rid], field)]
+        part = _apply(root, targets, field, value, reload)
+        result['applied'] += part['applied']
+        result['failed'] += part['failed']
+    return result
+
+
+def rename_group(root: Path, old: str, new: str) -> dict:
+    """改组名：成员的 group、分组顺序与组设置一起改；不触发重载。"""
+    old, new = _validate_group_name(old), _validate_group_name(new)
+    groups = _known_groups(root)
+    if old not in groups:
+        raise EditError('分组不存在，请刷新')
+    if new == old:
+        return {'renamed': 0}
+    if new in groups:
+        raise EditError(f'已有分组「{new}」')
+    members = [r['id'] for r in _current_rows(root) if r['group'] == old]
+    for rid in members:
+        update_entry(root, rid, 'group', new)
+
+    def mutate(data):
+        data['group_order'] = [new if g == old else g for g in groups]
+        settings = data.get('group_settings')
+        if isinstance(settings, dict) and old in settings:
+            settings[new] = settings.pop(old)
+
+    _update_page_state(root, mutate)
+    return {'renamed': len(members)}
+
+
+def delete_group(root: Path, group: str) -> dict:
+    """删分组：成员移到未分组（各自的值保持不变），组设置一并删掉。"""
+    group = _validate_group_name(group)
+    members = [r['id'] for r in _current_rows(root) if r['group'] == group]
+    for rid in members:
+        update_entry(root, rid, 'group', '')
+
+    def mutate(data):
+        data['group_order'] = [g for g in load_group_order(root) if g != group]
+        if isinstance(data.get('group_settings'), dict):
+            data['group_settings'].pop(group, None)
+
+    _update_page_state(root, mutate)
+    return {'ungrouped': len(members)}

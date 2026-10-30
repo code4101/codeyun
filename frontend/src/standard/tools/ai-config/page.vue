@@ -197,15 +197,12 @@
                   <span v-if="!row.placeholder" class="resource-model-name" :title="row.label">{{ row.label }}</span>
                 </td>
                 <td>
-                  <template v-for="(channel, channelIndex) in row.channels" :key="channel.providerId">
-                    <span v-if="channelIndex">，</span>
-                    <button
-                      type="button"
-                      class="resource-channel"
-                      :class="{ 'is-unavailable': !channel.available }"
-                      @click="handleProviderAssetChange(channel.providerId)"
-                    >{{ formatResourceChannel(channel) }}</button>
-                  </template>
+                  <ResourceChannelChips
+                    :channels="row.channels"
+                    :sortable="isAuthenticated"
+                    @select="handleProviderAssetChange"
+                    @reorder="ids => reorderModelChannels(row.key, ids)"
+                  />
                 </td>
               </tr>
             </tbody>
@@ -821,6 +818,8 @@ import {
   fetchAiChatHiddenModels,
   fetchAiChatHiddenProviders,
   fetchAiChatProviderOrder,
+  fetchAiChatModelChannelOrder,
+  saveAiChatModelChannelOrder,
   saveAiChatProviderOrder,
   saveAiChatHiddenModels,
   fetchAiChatStatus,
@@ -836,6 +835,7 @@ import {
   type AiChatStatusResponse,
 } from '@/api/aiChat'
 import SortableOrderHandle from '@/components/SortableOrderHandle.vue'
+import ResourceChannelChips from './ResourceChannelChips.vue'
 import { useAiAppStore, type AiAppDefinition } from '@/store/aiAppStore'
 import { useAiProviderStore } from '@/store/aiProviderStore'
 import { useUserStore } from '@/store/userStore'
@@ -962,6 +962,7 @@ const assetModeOptions = [
 const providerOverviewActive = ref(true)
 const hiddenProviderIds = ref<string[]>([])
 const providerOrderIds = ref<string[]>([])
+const modelChannelOrder = ref<Record<string, string[]>>({})
 const providerListRef = ref<HTMLElement | null>(null)
 const hiddenModelKeys = ref<string[]>([])
 const hiddenModelKeySet = computed(() => new Set(hiddenModelKeys.value))
@@ -1452,10 +1453,6 @@ function getProviderShortLabel(provider: { id: string, label: string }) {
   return PROVIDER_SHORT_LABELS[provider.id] || provider.label.split(' · ')[0].trim() || provider.label
 }
 
-function formatResourceChannel(channel: ResourceChannel) {
-  return channel.label
-}
-
 const resourceGroups = computed<ResourceGroup[]>(() => {
   const rowMap = new Map<string, { label: string, sortBase: string, isSnapshot: boolean, channels: Map<string, ResourceChannel> }>()
   for (const provider of visibleProviders.value) {
@@ -1496,7 +1493,7 @@ const resourceGroups = computed<ResourceGroup[]>(() => {
       label: row.label,
       sortBase: row.sortBase,
       isSnapshot: row.isSnapshot,
-      channels: Array.from(row.channels.values()),
+      channels: orderModelChannels(key, Array.from(row.channels.values())),
     })
   }
   const hiddenKeys = hiddenModelKeySet.value
@@ -1721,6 +1718,7 @@ async function loadProvidersAndStatus() {
     await aiAppStore.loadAppConfigs(isAuthenticated.value)
     await loadHiddenProviders()
     await loadHiddenModels()
+    await loadModelChannelOrder()
     ensureSelectedProvider()
     getBaseUrlDraft(selectedProviderId.value)
     getApiKeyDraft(selectedProviderId.value)
@@ -3186,6 +3184,48 @@ async function reorderProviderCard(oldIndex: number, newIndex: number) {
   }
 }
 
+// 每个模型的渠道优先级：排过的按保存顺序，没列到的新渠道按卡片顺序追加在后面
+function orderModelChannels(modelKey: string, channels: ResourceChannel[]) {
+  const saved = modelChannelOrder.value[modelKey]
+  if (!saved?.length) {
+    return channels
+  }
+  const rank = new Map(saved.map((id, index) => [id, index]))
+  return channels
+    .map((channel, index) => ({ channel, index }))
+    .sort((a, b) => (rank.get(a.channel.providerId) ?? Infinity) - (rank.get(b.channel.providerId) ?? Infinity) || a.index - b.index)
+    .map(item => item.channel)
+}
+
+async function reorderModelChannels(modelKey: string, providerIds: string[]) {
+  const previous = modelChannelOrder.value
+  const next = { ...previous, [modelKey]: providerIds }
+  modelChannelOrder.value = next
+  try {
+    const saved = (await saveAiChatModelChannelOrder(next)).items
+    if (modelChannelOrder.value === next) {
+      modelChannelOrder.value = saved
+    }
+  } catch (error) {
+    if (modelChannelOrder.value === next) {
+      modelChannelOrder.value = previous
+    }
+    ElMessage.error(getErrorMessage(error))
+  }
+}
+
+async function loadModelChannelOrder() {
+  if (!isAuthenticated.value) {
+    modelChannelOrder.value = {}
+    return
+  }
+  try {
+    modelChannelOrder.value = (await fetchAiChatModelChannelOrder()).items
+  } catch {
+    modelChannelOrder.value = {}
+  }
+}
+
 async function loadHiddenModels() {
   if (!isAuthenticated.value) {
     hiddenModelKeys.value = []
@@ -3735,24 +3775,6 @@ function getErrorMessage(error: unknown) {
   font-weight: 600;
   color: #0f172a;
   background: #fbfdff;
-}
-
-.resource-channel {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-
-.resource-channel:hover {
-  color: #0e7490;
-  text-decoration: underline;
-}
-
-.resource-channel.is-unavailable {
-  opacity: 0.35;
 }
 
 .provider-item-state {

@@ -98,3 +98,31 @@ def test_execute_passes_proxy_only_to_go_route(monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "_run_cli", fake_run)
     cli.execute(_args(tmp_path), _config(), {"main": "codex", "aux": "ds"})
     assert seen == {"opencode-go/beam-free": "http://127.0.0.1:7897"}
+
+
+def test_opencode_permission_allows_only_material_dirs():
+    import json as _json
+    env = cli.opencode_permission_environment(
+        {"OPENCODE_CONFIG_CONTENT": _json.dumps({"provider": {"x": {}}})}, [r"F:\CodeYun\materials"])
+    inline = _json.loads(env["OPENCODE_CONFIG_CONTENT"])
+    rules = inline["permission"]["external_directory"]
+    assert list(rules)[0] == "*" and rules["*"] == "deny"  # last match wins: the catch-all deny goes first
+    assert rules["F:\CodeYun\materials\*"] == "allow" and rules["F:/CodeYun/materials/*"] == "allow"
+    assert rules["f:\codeyun\materials\*"] == "allow"
+    assert inline["permission"]["edit"] == inline["permission"]["bash"] == "allow"
+    assert inline["provider"] == {"x": {}}
+    dirs = cli.opencode_external_dirs()
+    assert r"F:\data\m2610skilldep" in dirs and dirs[-1].endswith("codeyun")
+
+
+def test_every_opencode_route_gets_permission(monkeypatch):
+    import json as _json
+    seen = []
+    monkeypatch.setattr(cli, "bootstrap", lambda config: None)
+    monkeypatch.setattr(cli, "read_official_ds_key", lambda: "k")
+    monkeypatch.setattr(cli, "_run_cli", lambda driver, a, env, d, t, o: seen.append(env) or {
+        "ok": False, "status": "missing_final_text", "error": "missing_final_text"})
+    args = types.SimpleNamespace(role=None, privacy=False, privacy_session="", session="", session_provider="",
+                                 directory=".", prompt_file=__file__, thinking=False, timeout=5)
+    cli.execute(args, _config(), {"main": "ds", "aux": None})
+    assert seen and all("external_directory" in _json.loads(e["OPENCODE_CONFIG_CONTENT"])["permission"] for e in seen)

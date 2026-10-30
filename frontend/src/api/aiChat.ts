@@ -472,6 +472,21 @@ export async function saveAiChatProviderOrder(items: string[]) {
   return response.data
 }
 
+export interface AiChatModelChannelOrderPayload {
+  /** 各模型的渠道优先级：键为聚合表归并键，值为来源 ID 顺序；未列出的渠道按卡片顺序排在后面 */
+  items: Record<string, string[]>
+}
+
+export async function fetchAiChatModelChannelOrder() {
+  const response = await api.get<AiChatModelChannelOrderPayload>('/ai-chat/model-channel-order')
+  return response.data
+}
+
+export async function saveAiChatModelChannelOrder(items: Record<string, string[]>) {
+  const response = await api.put<AiChatModelChannelOrderPayload>('/ai-chat/model-channel-order', { items })
+  return response.data
+}
+
 export interface AiChatHiddenModelsPayload {
   /** 聚合表隐藏的模型归并键（小写、去厂家前缀、. _ - 统一为 -） */
   items: string[]

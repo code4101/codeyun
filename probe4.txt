@@ -1,0 +1,14 @@
+C:\home\chenkunze\slns\codeyun\.venv\Lib\site-packages\requests\__init__.py:113: RequestsDependencyWarning: urllib3 (2.6.3) or chardet (7.6.0)/charset_normalizer (3.4.4) doesn't match a supported version!
+  warnings.warn(
+NEEDLE download_file pos 187112
+"right",width:"120px",render:function(e){return j()(e).format("YYYY-MM-DD")}}];Object(r["useEffect"])((function(){}),[]);var z=function(e){void 0!==e.name&&window.open("".concat(k["a"],"/institute-sw/api/download_center/download_file/?file_name=").concat(e.name,"\u5206\u7c7b\u8868"))};Object(r["useEffect"])((function(){F(A.page,A.page_size)}),[]);var F=function(e,t){c({type:"downloadCenter/tradeType",payload:{page:e,page_size:t,indextype:"\u4e00\u7ea7\u884c\u4e1a"},callback:f
+====
+NEEDLE download_file pos 189068
+ateElement("div",null,0!==K?a.a.createElement(h["a"],{columns:H,data:P,totalAccount:K,loading:t,pageChange:function(e,t){Y(e,t)},onSelectChange:function(e){window.open("".concat(k["a"],"/institute-sw/api/download_center/download_file/?file_name=").concat(e.swindexname,"\u5206\u7c7b\u8868"))},ref:O}):a.a.createElement(i["a"],{image:y.a,imageStyle:{height:60,marginTop:"150px"},style:{minHeight:"400px"},description:a.a.createElement("span",{style:{color:"#999999"}},"\u6682\u65e0
+====
+NEEDLE StockClassify pos 284490
+lass2021/2014to2021.xlsx",a["a"]+"/swindex/pdf/SwClass2021/SwClass.rar",a["a"]+"/swindex/pdf/\u7533\u4e07\u7cfb\u5217\u6307\u6570\u4e4b\u53d1\u5e03\u5206\u6790\u6307\u6807_201012.pdf"],c=a["a"]+"/swindex/pdf/SwClass2021/StockClassifyUse_stock.xls",i=a["a"]+"/swindex/pdf/sws.pdf",l=a["a"]+"/swindex/",u=function(){var e=window.localStorage.getItem("languageId")&&"en-US"==window.localStorage.getItem("languageId")?2:0;return e};function s(e){var t="".concat(e,"="),n="";if(documen
+====
+NEEDLE stock pos 284507
+21.xlsx",a["a"]+"/swindex/pdf/SwClass2021/SwClass.rar",a["a"]+"/swindex/pdf/\u7533\u4e07\u7cfb\u5217\u6307\u6570\u4e4b\u53d1\u5e03\u5206\u6790\u6307\u6807_201012.pdf"],c=a["a"]+"/swindex/pdf/SwClass2021/StockClassifyUse_stock.xls",i=a["a"]+"/swindex/pdf/sws.pdf",l=a["a"]+"/swindex/",u=function(){var e=window.localStorage.getItem("languageId")&&"en-US"==window.localStorage.getItem("languageId")?2:0;return e};function s(e){var t="".concat(e,"="),n="";if(document.cookie.length>0
+====

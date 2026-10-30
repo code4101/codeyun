@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from backend.core.skilldep_materials.resume_queue import LOGIN_NOTE, mark_login_partial
 
 
@@ -70,3 +72,78 @@ def test_tick_dispatch_error_is_isolated_and_logged(tmp_path, monkeypatch):
     state = rq._rj(tmp_path / 'state.json', {})
     assert state['materials']['sd-0']['failures'] == 1 and state['materials']['sd-1']['running']
     assert (tmp_path / 'queue.jsonl').read_text(encoding='utf-8').count('"event": "tick"') == 1
+
+
+def _item(mid, site, tier):
+    return {'material_id': mid, 'name': site, 'site': site, 'url': f'https://{site}.com', 'tier': tier, 'reason': '',
+            'status': 'partial', 'have_bytes': 1, 'size_mb_est': 1, 'over_cap': False, 'priority': 1,
+            'blocked': None, 'scope_note': '', 'live_pids': [], 'queue': {}, 'record': {}}
+
+
+def test_writer_tiers_ds_first_then_sonnet_after_failed_trial(tmp_path, monkeypatch):
+    import json
+    from backend.core.skilldep_materials import resume_queue as rq
+    (tmp_path / 'adapters').mkdir()
+    (tmp_path / 'logs').mkdir()
+    cfg = {**rq.DEFAULTS, 'adapter_writers': 1}
+    spawned = []
+    monkeypatch.setattr(rq, '_spawn', lambda argv, log, stdin=None, header=True: spawned.append(argv) or 100)
+    monkeypatch.setattr(rq, '_create_time', lambda pid: None)
+    st = {}
+    first = rq.dispatch(_item('sd-1', 'a', 'adapter'), st, tmp_path, cfg, busy_sites=set(), crawls=0, writers=0)
+    assert first['writer'] == 'ds' and '--pair' in spawned[-1] and 'ds' in spawned[-1]
+    assert rq.dispatch(_item('sd-2', 'b', 'adapter'), {}, tmp_path, cfg, busy_sites=set(), crawls=0, writers=1) is None
+
+    # ds finished and wrote an adapter: the attempts are logged, then the trial must run before any crawl.
+    Path(st['writer_out']).write_text(json.dumps({'status': 'ok', 'provider': 'opencode-go', 'model': 'beam-free',
+                                                  'attempts': [{'provider': 'opencode-go', 'model': 'beam-free',
+                                                                'status': 'ok'}]}), encoding='utf-8')
+    (tmp_path / 'adapters' / 'sd-1.json').write_text(json.dumps({'argv': ['py', '-m', 'x']}), encoding='utf-8')
+    monkeypatch.setattr(rq, 'append_log', lambda root, entry: logs.append(entry))
+    logs = []
+    done = rq.writer_finished(tmp_path, 'sd-1', st)
+    assert done['provider'] == 'opencode-go' and st['verify'] == 'pending'
+    assert logs[-1]['event'] == 'writer_done' and logs[-1]['attempts'][0]['model'] == 'beam-free'
+    trial = rq.dispatch(_item('sd-1', 'a', 'config'), st, tmp_path, cfg, busy_sites=set(), crawls=0, writers=0)
+    assert trial['kind'] == 'verify' and spawned[-1][-2:] == ['trial', 'sd-1']
+
+    # trial fails: one failure, adapter set aside, next writer is sonnet
+    (tmp_path / 'trials').mkdir()
+    (tmp_path / 'trials' / 'sd-1.json').write_text(json.dumps({'passed': False, 'reason': '登录页'}), encoding='utf-8')
+    res = rq.trial_finished(tmp_path, 'sd-1', st)
+    assert not res['passed'] and st['failures'] == 1 and st['ds_failed']
+    assert logs[-1] == {'event': 'acceptance', 'material_id': 'sd-1', 'writer': 'ds', 'provider': 'opencode-go',
+                        'model': 'beam-free', 'passed': False, 'reason': '登录页', 'files': None}
+    assert not (tmp_path / 'adapters' / 'sd-1.json').exists()
+    again = rq.dispatch(_item('sd-1', 'a', 'adapter'), st, tmp_path, cfg, busy_sites=set(), crawls=0, writers=0)
+    assert again['writer'] == 'sonnet' and spawned[-1][1:4] == ['-p', '--model', 'sonnet']
+
+
+def test_passed_trial_goes_to_crawl(tmp_path, monkeypatch):
+    import json
+    from backend.core.skilldep_materials import resume_queue as rq
+    (tmp_path / 'adapters').mkdir()
+    (tmp_path / 'adapters' / 'sd-1.json').write_text(json.dumps({'argv': ['py', '-m', 'x']}), encoding='utf-8')
+    monkeypatch.setattr(rq, '_spawn', lambda argv, log, stdin=None, header=True: 7)
+    monkeypatch.setattr(rq, '_create_time', lambda pid: None)
+    st = {'verify': 'passed', 'writer': 'ds'}
+    out = rq.dispatch(_item('sd-1', 'a', 'config'), st, tmp_path, rq.DEFAULTS, busy_sites=set(), crawls=0, writers=0)
+    assert out['kind'] == 'crawl'
+
+
+def test_judge_trial_output(tmp_path):
+    from backend.core.skilldep_materials.resume_queue import judge_trial_output
+    good = tmp_path / 'a.json'
+    good.write_text('{"items": [1, 2]}', encoding='utf-8')
+    page = tmp_path / 'b.html'
+    page.write_text('<html><body>' + ' '.join(f'正文{i}' for i in range(40)) + '</body></html>', encoding='utf-8')
+    assert judge_trial_output([good, page])[0]
+    bad = tmp_path / 'c.json'
+    bad.write_text('{broken', encoding='utf-8')
+    login = tmp_path / 'd.html'
+    login.write_text('<html><body>请先登录 ' + 'x ' * 30 + '</body></html>', encoding='utf-8')
+    empty = tmp_path / 'e.html'
+    empty.write_text('<html><body></body></html>', encoding='utf-8')
+    ok, reason = judge_trial_output([bad, login, empty])
+    assert not ok and 'JSON 非法' in reason and '登录' in reason and '空 HTML' in reason
+    assert judge_trial_output([]) == (False, '试跑无产出文件')

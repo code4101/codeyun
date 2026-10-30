@@ -19,6 +19,8 @@ only (authorized by the user for this script). Screenshots and report.json go to
 (b) another editor renames / moves / adds a linked node: both open pages receive it.
 (c) object store: the collaboration socket is closed; reconnect replays operations only.
 (d) page A is editing the node's text while page B drags the same node: the move is saved.
+(f) object store: selecting never blocks another page's drag; drags send only geometry and an
+    agent rename reaches other pages as a text+updatedAt field patch (no whole-object push).
 """
 import argparse, json, sys, time, urllib.error, urllib.request, uuid
 from datetime import timedelta
@@ -54,6 +56,13 @@ class Api:
             return json.loads(urllib.request.urlopen(request, timeout=120).read() or b'null')
         except urllib.error.HTTPError as error:  # Keep the provider's reason in the report.
             raise RuntimeError(f'{method} {path} -> {error.code} {error.read().decode("utf-8", "replace")[:300]}') from None
+
+    def raw(self, method: str, path: str, body=None):
+        """Any CodeYun API path (e.g. /api/note-docs/{id}) with the same token."""
+        root = self.base.split('/api/')[0]
+        request = urllib.request.Request(root + path, method=method, headers=self.headers,
+                                         data=None if body is None else json.dumps(body).encode())
+        return json.loads(urllib.request.urlopen(request, timeout=120).read() or b'null')
 
     def ops(self, gid, *ops):
         return self('POST', f'/{gid}/ops', {'ops': list(ops), 'opId': uuid.uuid4().hex})
@@ -139,33 +148,55 @@ def write_body(page, line):
     if not plate: return False
     editable = plate.locator('[contenteditable="true"]')
     if not wait(lambda: editable.count() > 0, 15): return False
-    pause(1.5)  # The editor remounts once a new document loads: retry on a detached node.
+    # The editor remounts once a new document loads: wait until it is present twice in a row.
+    stable = 0
+    for _ in range(30):
+        stable = stable + 1 if editable.count() else 0
+        if stable >= 2: break
+        pause(0.5)
+    pause(1.0)
     for _ in range(5):
         try: editable.first.click(timeout=3000); break
         except Exception: pause(1)
     page.keyboard.type(line, delay=20)
-    return True
+    pause(0.5)
+    # The typed line must be visible in the editor itself, else the input never landed.
+    return bool(plate.evaluate(f"document.body.innerText.includes({json.dumps(line)})"))
 
 
 def step_a_body(api, gid, page, title, mode):
     """Open the body tool for the new (selected) node, type one line: docId and text are saved."""
     line = f'正文-{mode}-{uuid.uuid4().hex[:6]}'
     try:
-        if not write_body(page, line): return {'pass': False, 'error': 'body editor never became editable'}
+        if not write_body(page, line):
+            page.screenshot(path=str(out_dir() / f'a-body-{mode}.png'))
+            return {'pass': False, 'error': 'typed line not in the editor', 'typed_in_editor': False}
     except Exception as error:
         return {'pass': False, 'error': str(error)[:200]}
     node_id = nodes(api, gid)[title]['id']
-    text = wait(lambda: line in api('GET', f'/{gid}/agent/nodes/{node_id}').get('text', ''), 20)
-    doc_id = None
-    try:  # Ordinary graph: the PRG node carries the document reference.
-        import base64, io, zipfile, msgpack
-        entry = api('GET', f'/{gid}')
-        if entry.get('content'):
-            stage = msgpack.unpackb(zipfile.ZipFile(io.BytesIO(base64.b64decode(entry['content']))).read('stage.msgpack'), raw=False)
-            doc_id = next((item.get('details') for item in stage if isinstance(item, dict) and item.get('uuid') == node_id), None)
-    except Exception as error:
-        doc_id = f'unreadable: {error}'[:120]
-    return {'pass': text, 'text_saved': text, 'details_ref': doc_id if not isinstance(doc_id, list) else 'inline'}
+    doc_id, text = None, False
+    def written():
+        nonlocal doc_id
+        doc_id = doc_id or document_of(api, gid, node_id)
+        return bool(doc_id) and line in json.dumps(api.raw('GET', f'/api/note-docs/{doc_id}'), ensure_ascii=False)
+    text = wait(written, 30)
+    page.screenshot(path=str(out_dir() / f'a-body-{mode}.png'))
+    return {'pass': text, 'doc_id': doc_id, 'text_saved': text, 'typed_in_editor': True}
+
+
+def out_dir():
+    return codeyun_temp_root('pg-acceptance')
+
+
+def document_of(api, gid, node_id):
+    """The node's body document id, read from the graph (PRG stage) the server returns."""
+    import base64, io, zipfile, msgpack
+    content = api('GET', f'/{gid}').get('content')
+    if not content: return None
+    stage = msgpack.unpackb(zipfile.ZipFile(io.BytesIO(base64.b64decode(content))).read('stage.msgpack'), raw=False)
+    node = next((item for item in stage if isinstance(item, dict) and item.get('uuid') == node_id), {})
+    block = next((item for item in node.get('details') or [] if isinstance(item, dict) and item.get('id')), None)
+    return str(block['id']) if block else None
 
 
 def step_b(api, gid, pages, title, collaborative, out, mode):
@@ -215,6 +246,7 @@ def step_d(api, gid, editor, dragger, title, out, mode):
     start = node_by_id(api, gid, nodes(api, gid)[title]['id'])
     editing = write_body(editor[1], f'正文-{mode}-拖动中')  # A writes the body; nothing is clicked on A's canvas.
     pause(1.5)  # B's ?node= camera move settles.
+    pause(1.5)  # camera settles after ?node=
     bx, by = center(dragger[1])
     dragger[1].mouse.move(bx, by); dragger[1].mouse.down(); dragger[1].mouse.move(bx + 120, by + 80, steps=12); dragger[1].mouse.up()
     def moved():
@@ -223,6 +255,37 @@ def step_d(api, gid, editor, dragger, title, out, mode):
     ok = wait(moved, 20)
     dragger[1].screenshot(path=str(out / f'd-{mode}.png'))
     return {'pass': ok and editing, 'a_editing_body': editing, 'b_moved': ok, 'before': [start.get('x'), start.get('y')]}
+
+
+def step_patches(api, gid, browser, base, token, out):
+    """(f) object store: a selection never blocks a drag; edits travel as field patches only.
+    A selects a fresh node; B drags it (no 423, B sends only geometry); an agent rename reaches A
+    as a text(+updatedAt) patch. No whole-object edit is pushed for these edits."""
+    node = str(uuid.uuid4())
+    api.ops(gid, {'op': 'create_node', 'id': node, 'title': 'patch-node', 'x': 900, 'y': 900})
+    def forms(frames):
+        return [sorted(c['patch']) if 'patch' in c else ['<whole>' if c.get('before') else '<create>']
+                for m in (json.loads(f) for f in frames if '"commit"' in f) for c in m.get('changes', []) if c.get('id') == node]
+    a = open_page(browser, base, token, gid, node=node); pause(1.5)
+    x, y = center(a[1]); a[1].mouse.click(x, y); pause(2.5)
+    b = open_page(browser, base, token, gid, node=node); pause(3.5)  # camera settles after ?node=
+    try:
+        start = node_by_id(api, gid, node); mark_a, mark_b = len(a[2]), len(b[4])
+        x, y = center(b[1]); b[1].mouse.move(x, y); b[1].mouse.down(); b[1].mouse.move(x + 120, y + 80, steps=12); b[1].mouse.up()
+        moved = wait(lambda: (lambda n: (n['x'], n['y']) != (start['x'], start['y']))(node_by_id(api, gid, node)), 12)
+        mark_rename = len(a[2])
+        api.ops(gid, {'op': 'update_node', 'id': node, 'patch': {'title': 'patch-renamed'}})
+        wait(lambda: any('"commit"' in f for f in a[2][mark_rename:]), 10)
+        sent, renamed = forms(b[4][mark_b:]), forms(a[2][mark_rename:])
+        errors = [f[:120] for f in b[2] if '"error"' in f]
+        b[1].screenshot(path=str(out / 'f-patches.png'))
+        drag_only_geometry = bool(sent) and all(set(f) <= {'collisionBox', 'updatedAt'} for f in sent)
+        rename_only_text = ['text', 'updatedAt'] in renamed and all(f in (['text', 'updatedAt'], ['collisionBox', 'updatedAt']) for f in renamed)  # the drag echo may land late
+        no_whole = not any('<whole>' in f for f in forms(a[2][mark_a:]))
+        return {'pass': moved and not errors and drag_only_geometry and rename_only_text and no_whole, 'moved': moved,
+                'errors': errors, 'b_sent': sent, 'a_rename': renamed, 'no_whole_push': no_whole}
+    finally:
+        a[0].close(); b[0].close()
 
 
 def main():
@@ -241,6 +304,9 @@ def main():
             for mode in ('ordinary', 'object'):
                 if mode == 'object':
                     api('POST', f'/{gid}/collaboration', {'expectedRevision': api('GET', f'/{gid}/head')['revision']})
+                    # (f) first: the graph still holds a single node, so ?node= centres it under the pointer.
+                    try: report['object-f'] = step_patches(api, gid, browser, args.base, token, out)
+                    except Exception as error: report['object-f'] = {'pass': False, 'error': str(error)[:300]}
                 title = f'验收-{mode}'
                 steps = [('a', lambda: step_a(api, gid, one[1], one[3], title, 0 if mode == 'ordinary' else 160, out, mode))]
                 one = open_page(browser, args.base, token, gid); pause(1.5)
@@ -250,11 +316,13 @@ def main():
                 one[0].close()
                 one = open_page(browser, args.base, token, gid, track=True); two = open_page(browser, args.base, token, gid, track=True); pause(2)
                 later = [('b', lambda: step_b(api, gid, [one, two], title, mode == 'object', out, mode))]
-                if mode == 'object': later.append(('c', lambda: step_c(api, gid, two, title, out)))
-                def run_d():  # ?node= selects and centres the node in both pages.
-                    target = nodes(api, gid)[title]['id']
+                if mode == 'object':
+                    later.append(('c', lambda: step_c(api, gid, two, title, out)))
+                def run_d():  # ?node= selects and centres a fresh node in both pages.
+                    target = str(uuid.uuid4())
+                    api.ops(gid, {'op': 'create_node', 'id': target, 'title': f'{title}-d', 'x': -2000, 'y': -2000})
                     pages = [open_page(browser, args.base, token, gid, node=target) for _ in range(2)]; pause(2)
-                    try: return step_d(api, gid, pages[0], pages[1], title, out, mode)
+                    try: return step_d(api, gid, pages[0], pages[1], f'{title}-d', out, mode)
                     finally:
                         for page in pages: page[0].close()
                 later.append(('d', run_d))
@@ -266,6 +334,17 @@ def main():
     finally:
         try: api('DELETE', f'/{gid}/collaboration'); report['rollback'] = True
         except Exception as error: report['rollback'] = str(error)[:200]
+        # Body documents the run created are test data too: delete each, confirm 404.
+        report['documents'] = {}
+        try:
+            for item in api('GET', f'/{gid}/agent/nodes')['items']:
+                doc_id = document_of(api, gid, item['id'])
+                if not doc_id: continue
+                try: api.raw('DELETE', f'/api/notes/{doc_id}')
+                except Exception as error: report['documents'][doc_id] = str(error)[:120]; continue
+                try: api.raw('GET', f'/api/note-docs/{doc_id}'); report['documents'][doc_id] = 'STILL ALIVE'
+                except Exception as error: report['documents'][doc_id] = '404' if '404' in str(error) else str(error)[:120]
+        except Exception as error: report['documents']['error'] = str(error)[:200]
         try: api('DELETE', f'/{gid}')
         except Exception as error: report['delete'] = str(error)[:200]
         try: api('GET', f'/{gid}/head'); report['deleted'] = f'{gid} STILL ALIVE'

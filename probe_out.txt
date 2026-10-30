@@ -1,0 +1,26 @@
+C:\home\chenkunze\slns\codeyun\.venv\Lib\site-packages\requests\__init__.py:113: RequestsDependencyWarning: urllib3 (2.6.3) or chardet (7.6.0)/charset_normalizer (3.4.4) doesn't match a supported version!
+  warnings.warn(
+NEEDLE download_file pos 187112
+etime",key:"updatetime",align:"right",width:"120px",render:function(e){return j()(e).format("YYYY-MM-DD")}}];Object(r["useEffect"])((function(){}),[]);var z=function(e){void 0!==e.name&&window.open("".concat(k["a"],"/institute-sw/api/download_center/download_file/?file_name=").concat(e.name,"\u5206\u7c7b\u8868"))};Object(r["useEffect"])((function(){F(A.page,A.page_size)}),[]);var F=function(e,t){c({type:"downloadCenter/tradeType",payload:{page:e,page_size:t,indextype:"\u4e00\u7ea7\u884c\u4e1a"},callback:function(e){200==+e.code&&(D(e.data.results),T(e.data.count))}})},Y=function(e,t){A.page=e,
+====
+NEEDLE download_file pos 189068
+c7b\u4e0b\u8f7d")))))),a.a.createElement("div",null,0!==K?a.a.createElement(h["a"],{columns:H,data:P,totalAccount:K,loading:t,pageChange:function(e,t){Y(e,t)},onSelectChange:function(e){window.open("".concat(k["a"],"/institute-sw/api/download_center/download_file/?file_name=").concat(e.swindexname,"\u5206\u7c7b\u8868"))},ref:O}):a.a.createElement(i["a"],{image:y.a,imageStyle:{height:60,marginTop:"150px"},style:{minHeight:"400px"},description:a.a.createElement("span",{style:{color:"#999999"}},"\u6682\u65e0\u6570\u636e")})))}),P=Object(o["a"])((function(e){var t=e.downloadCenter,n=e.loading;retu
+====
+NEEDLE pageSize pos 168400
+},loading:p,sticky:!0,onChange:v,onRow:function(e){return{onClick:function(t){l(e)}}}}):null,i.a.createElement("div",{className:u.a.bottom},g&&!b&&i.a.createElement(r["a"],{total:f,showSizeChanger:!0,showQuickJumper:!0,onChange:function(e,t){n(e,t)},pageSizeOptions:["10","20","40","50"]})))};t["a"]=Object(c["forwardRef"])(s)},br1w:function(e,t){function n(e){var t=-1,n=Array(e.size);return e.forEach((function(e){n[++t]=e})),n}e.exports=n},cJEQ:function(e,t,n){"use strict";n.d(t,"a",(function(){return a}));var r=n("xwgP"),a=r["createContext"](null)},dJUY:function(e,t,n){"use strict";var r=n("I3
+====
+NEEDLE pageSize pos 264902
+n"===typeof Object.getOwnPropertySymbols){var a=0;for(r=Object.getOwnPropertySymbols(e);a<r.length;a++)t.indexOf(r[a])<0&&Object.prototype.propertyIsEnumerable.call(e,r[a])&&(n[r[a]]=e[r[a]])}return n},Dn=10;function Mn(e,t){var n={current:t.current,pageSize:t.pageSize},a=e&&"object"===Object(r["a"])(e)?e:{};return Object.keys(a).forEach((function(e){var r=t[e];"function"!==typeof r&&(n[e]=r)})),n}function Rn(){for(var e={},t=arguments.length,n=new Array(t),r=0;r<t;r++)n[r]=arguments[r];return n.forEach((function(t){t&&Object.keys(t).forEach((function(n){var r=t[n];void 0!==r&&(e[n]=r)}))})),e
+====
+NEEDLE pageSize pos 264913
+ Object.getOwnPropertySymbols){var a=0;for(r=Object.getOwnPropertySymbols(e);a<r.length;a++)t.indexOf(r[a])<0&&Object.prototype.propertyIsEnumerable.call(e,r[a])&&(n[r[a]]=e[r[a]])}return n},Dn=10;function Mn(e,t){var n={current:t.current,pageSize:t.pageSize},a=e&&"object"===Object(r["a"])(e)?e:{};return Object.keys(a).forEach((function(e){var r=t[e];"function"!==typeof r&&(n[e]=r)})),n}function Rn(){for(var e={},t=arguments.length,n=new Array(t),r=0;r<t;r++)n[r]=arguments[r];return n.forEach((function(t){t&&Object.keys(t).forEach((function(n){var r=t[n];void 0!==r&&(e[n]=r)}))})),e}function K
+====
+NEEDLE page_size pos 186705
+,Object(o["d"])()),v=f["a"].useForm(),b=Object(p["a"])(v,1),g=b[0],O=Object(r["useRef"])(),x=Object(r["useState"])([]),S=Object(p["a"])(x,2),P=S[0],D=S[1],M=Object(r["useState"])(1),R=Object(p["a"])(M,2),K=R[0],T=R[1],I=Object(r["useState"])({page:1,page_size:10}),L=Object(p["a"])(I,2),A=L[0],_=L[1],H=[{title:"\u6807\u9898",dataIndex:"swindexname",key:"swindexname"},{title:"\u65f6\u95f4",dataIndex:"updatetime",key:"updatetime",align:"right",width:"120px",render:function(e){return j()(e).format("YYYY-MM-DD")}}];Object(r["useEffect"])((function(){}),[]);var z=function(e){void 0!==e.name&&window.
+====
+NEEDLE page_size pos 187224
+ect(r["useEffect"])((function(){}),[]);var z=function(e){void 0!==e.name&&window.open("".concat(k["a"],"/institute-sw/api/download_center/download_file/?file_name=").concat(e.name,"\u5206\u7c7b\u8868"))};Object(r["useEffect"])((function(){F(A.page,A.page_size)}),[]);var F=function(e,t){c({type:"downloadCenter/tradeType",payload:{page:e,page_size:t,indextype:"\u4e00\u7ea7\u884c\u4e1a"},callback:function(e){200==+e.code&&(D(e.data.results),T(e.data.count))}})},Y=function(e,t){A.page=e,A.page_size=t,_(Object(d["a"])({},A)),F(e,t)},V=function(){window.open(w["b"])},W=function(){0!==K&&O.current.re
+====
+NEEDLE page_size pos 187312
+.concat(k["a"],"/institute-sw/api/download_center/download_file/?file_name=").concat(e.name,"\u5206\u7c7b\u8868"))};Object(r["useEffect"])((function(){F(A.page,A.page_size)}),[]);var F=function(e,t){c({type:"downloadCenter/tradeType",payload:{page:e,page_size:t,indextype:"\u4e00\u7ea7\u884c\u4e1a"},callback:function(e){200==+e.code&&(D(e.data.results),T(e.data.count))}})},Y=function(e,t){A.page=e,A.page_size=t,_(Object(d["a"])({},A)),F(e,t)},V=function(){window.open(w["b"])},W=function(){0!==K&&O.current.resetPage(),g.resetFields()};return a.a.createElement("div",{className:C.a.content},a.a.cr
+====

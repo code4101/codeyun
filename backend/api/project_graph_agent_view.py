@@ -28,7 +28,7 @@ from sqlmodel import Session, select
 from backend.api import note_docs
 from backend.core.access.auth import (extract_api_token, get_current_active_user, get_current_user_from_token,
     oauth2_scheme_optional, validate_api_token_value)
-from backend.core.collaboration.objects import ObjectCommit, ObjectHead, Peer, rooms
+from backend.core.collaboration.objects import ObjectCommit, ObjectHead, Peer, as_field_patch, rooms
 from backend.core.notes.document_formats import validate_note_body
 from backend.core.project_graph.codec import export_prg
 from backend.core.project_graph import agent_view as view
@@ -247,7 +247,7 @@ async def commit_objects(session: Session, user: User, resource_id: int, build, 
                     tokens = room.acquire(peer, list(changes))
                     try:
                         message = room.commit(session, peer, {'mutationId': mutation_id or 'agent:' + uuid.uuid4().hex, 'tokens': tokens,
-                            'changes': [{'id': k, 'before': objects.get(k), 'after': v} for k, v in changes.items()]})
+                            'changes': [as_field_patch({'id': k, 'before': objects.get(k), 'after': v}) for k, v in changes.items()]})
                         room.broadcast(message)
                     finally:
                         room.release(peer)

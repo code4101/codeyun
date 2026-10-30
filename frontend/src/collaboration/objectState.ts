@@ -36,6 +36,12 @@ export function fromWire(objects: Objects, changes: WireChange[]): Change[] {
     return { id: change.id, before, after };
   });
 }
+/** True when an edit differs only in key order: nothing to send. */
+export function reordersOnly(change: Change) {
+  const { before, after } = change;
+  return !!before && !!after && Object.keys(before).length === Object.keys(after).length
+    && Object.keys(after).every(key => key in before && equal(before[key], after[key]));
+}
 export function changed(objects: Objects, changes: Change[]): Objects {
   const next = { ...objects };
   for (const change of changes) { if (change.after === null) delete next[change.id]; else next[change.id] = change.after; }
@@ -50,7 +56,11 @@ export function mergeFields(id: string, base: Record<string, any> | null, mine: 
   if (!base || !mine || !theirs) throw new Error(`对象 ${id} ${mine && theirs ? '被双方同时创建' : '一方删除、另一方修改'}，不能自动合并`);
   const result: Record<string, any> = {}, conflicts: string[] = [];
   for (const key of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
-    const value = equal(mine[key], theirs[key]) || equal(base[key], theirs[key]) ? mine[key] : equal(base[key], mine[key]) ? theirs[key] : (conflicts.push(key), theirs[key]);
+    const value = equal(mine[key], theirs[key]) || equal(base[key], theirs[key]) ? mine[key] : equal(base[key], mine[key]) ? theirs[key]
+      // Timestamps never conflict (as the server's merge_value): latest edit, earliest creation.
+      : key === 'updatedAt' && typeof mine[key] === 'number' && typeof theirs[key] === 'number' ? Math.max(mine[key], theirs[key])
+      : key === 'createdAt' && typeof mine[key] === 'number' && typeof theirs[key] === 'number' ? Math.min(mine[key], theirs[key])
+      : (conflicts.push(key), theirs[key]);
     if (value !== undefined) result[key] = value;
   }
   if (conflicts.length) throw new Error(`对象 ${id} 的字段 ${conflicts.join('、')} 已被其他协作者改成不同的值`);

@@ -71,6 +71,22 @@ def object_size(key: str, value: dict) -> int:
         raise HTTPException(422, '协作对象必须为有限 JSON 数据') from exc
 
 
+def as_field_patch(change: dict) -> dict:
+    """Whole edit → field patch (only changed top-level fields); creations, deletions and
+    key-order-only edits stay whole. Mirrors toWire in frontend/src/collaboration/objectState.ts."""
+    before, after = change.get('before'), change.get('after')
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return change
+    names = [name for name in dict.fromkeys([*before, *after]) if before.get(name, MISSING_FIELD) != after.get(name, MISSING_FIELD)]
+    if not names:
+        return change
+    return {'id': change['id'], 'patch': {name: after[name] for name in names if name in after},
+            'unset': [name for name in names if name not in after], 'base': {name: before.get(name) for name in names}}
+
+
+MISSING_FIELD = object()
+
+
 def apply_field_patch(current: dict | None, change: dict) -> dict:
     """Field patch → whole-object change. `patch` sets top-level fields, `unset` removes them and
     `base` holds the submitter's prior value of every field it touches (absent → None). Only those

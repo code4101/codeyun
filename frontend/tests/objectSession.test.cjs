@@ -293,3 +293,16 @@ test('edits travel as field patches; creations stay whole; both wire forms apply
   assert.deepEqual(plain(mixed[1]), created);
   assert.deepEqual(plain(state.changed(objects, state.fromWire(objects, [unset])).n), { text: 'A', location: [0, 0] });
 });
+
+test('a key-order-only difference is adopted locally and never committed', async () => {
+  const f = fixture({node: {text: 'A', createdAt: 1}}, {});
+  try {
+    f.session.start(); await until(() => f.events.some(e => e.type === 'collaboration-access'));
+    await new Promise(r => setTimeout(r, 30));
+    const before = f.log.length;
+    f.edit('node', 'A'); // Same values, rebuilt object: only the key order differs from the server copy.
+    f.working().node = {createdAt: 1, text: 'A'};
+    await f.session.flush();
+    assert.equal(f.log.length, before, 'no commit for a reorder');
+  } finally { f.session.dispose(); }
+});

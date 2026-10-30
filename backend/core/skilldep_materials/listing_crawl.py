@@ -491,6 +491,10 @@ class ListingCrawler:
                         name = (_mediawiki_name(url, item) if cfg.get('mediawiki') else None) or (
                             re.sub(r'\.s?html?$', '', filename_for(url, '')) or f'item-{len(rows)}')
                         rel = f'files/{sub}{name}.html'
+                        used_paths = {e.get('path') for e in self.manifest['files'].values()}
+                        if rel in used_paths:
+                            name = f'{name}_{len(rows)}'
+                            rel = f'files/{sub}{name}.html'
                         meta = self._retry(lambda: self._article(url, self.out / rel, max_bytes - used), url)
                     else:
                         rel = f'files/{sub}{filename_for(url, f"item-{len(rows)}")}'

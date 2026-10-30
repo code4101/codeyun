@@ -13,6 +13,11 @@ export function nodeTimes(value: NodeTimes): NodeTimes {
   if (times.createdAt && times.updatedAt && times.updatedAt < times.createdAt) throw new Error('编辑时间早于创建时间');
   return times;
 }
+/** Key order is not content: a rebuilt object with the same values must not count as an edit. */
+const stable = (value: any): string => Array.isArray(value) ? `[${value.map(stable).join(',')}]`
+  : value && typeof value === 'object' ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stable(value[key])}`).join(',')}}`
+  : JSON.stringify(value) ?? 'null';
+const sameContent = (a: any, b: any) => stable(content(a)) === stable(content(b));
 const content = (value: any) => {
   const { createdAt: _created, updatedAt: _updated, ...rest } = value;
   return rest;
@@ -32,7 +37,7 @@ export function completeNodeTimes(objects: Objects, fileCreatedAt?: number, now 
 }
 export function nodeHistoryMatches(current: any, expected: any): boolean {
   if (!current?.uuid || !expected?.uuid) return equal(current, expected);
-  return (current.createdAt ?? null) === (expected.createdAt ?? null) && equal(content(current), content(expected));
+  return (current.createdAt ?? null) === (expected.createdAt ?? null) && sameContent(current, expected);
 }
 
 /** Unix milliseconds travel inside each stage object, not a side database.
@@ -50,7 +55,7 @@ export class NodeTimestamps {
     this.current.clear();
     for (const [id, value] of Object.entries(objects)) if (!id.startsWith('@')) {
       const times = nodeTimes(completeNodeTimes({ [id]: value }, undefined, now)[id]);
-      this.current.set(id, { signature: JSON.stringify(content(value)), times });
+      this.current.set(id, { signature: stable(content(value)), times });
       this.known.set(id, times);
     }
   }
@@ -65,7 +70,7 @@ export class NodeTimestamps {
     for (const [id, value] of Object.entries(next)) {
       if (id.startsWith('@')) continue;
       const previous = before[id];
-      if (previous && equal(content(previous), content(value))) {
+      if (previous && sameContent(previous, value)) {
         result[id] = { ...content(value), ...nodeTimes(previous) };
         continue;
       }
@@ -77,7 +82,7 @@ export class NodeTimestamps {
     const result = { ...objects }, current = new Map<string, { signature: string; times: NodeTimes }>();
     for (const [id, value] of Object.entries(objects)) {
       if (id.startsWith('@')) continue;
-      const previous = this.current.get(id), signature = JSON.stringify(content(value));
+      const previous = this.current.get(id), signature = stable(content(value));
       result[id] = previous?.signature === signature
         ? { ...content(value), ...previous.times }
         : this.edit(value, previous?.times ?? this.known.get(id), now);

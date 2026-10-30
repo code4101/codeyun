@@ -1,0 +1,8 @@
+C:\home\chenkunze\slns\codeyun\.venv\Lib\site-packages\requests\__init__.py:113: RequestsDependencyWarning: urllib3 (2.6.3) or chardet (7.6.0)/charset_normalizer (3.4.4) doesn't match a supported version!
+  warnings.warn(
+NEEDLE tradeType pos 187285
+ffect"])((function(){}),[]);var z=function(e){void 0!==e.name&&window.open("".concat(k["a"],"/institute-sw/api/download_center/download_file/?file_name=").concat(e.name,"\u5206\u7c7b\u8868"))};Object(r["useEffect"])((function(){F(A.page,A.page_size)}),[]);var F=function(e,t){c({type:"downloadCenter/tradeType",payload:{page:e,page_size:t,indextype:"\u4e00\u7ea7\u884c\u4e1a"},callback:function(e){200==+e.code&&(D(e.data.results),T(e.data.count))}})},Y=function(e,t){A.page=e,A.page_size=t,_(Object(d["a"])({},A)),F(e,t)},V=function(){window.open(w["b"])},W=function(){0!==K&&O.current.resetPage(),g.resetFields()};return a.a.createElement("div",{className:C.a.content},a.a.createElement("div",null,
+====
+NEEDLE tradeType pos 189472
+],{image:y.a,imageStyle:{height:60,marginTop:"150px"},style:{minHeight:"400px"},description:a.a.createElement("span",{style:{color:"#999999"}},"\u6682\u65e0\u6570\u636e")})))}),P=Object(o["a"])((function(e){var t=e.downloadCenter,n=e.loading;return{downloadCenter:t,loading:n.effects["downloadCenter/tradeType"]}}))(S),D=n("PSSu"),M=n.n(D),R=function(e){Object(o["d"])();var t=Object(E["a"])();t.t;return a.a.createElement("div",{style:{width:"992px"}},a.a.createElement(c["a"],{firstMenu:"\u4e0b\u8f7d\u4e2d\u5fc3",currentMenu:"\u884c\u4e1a\u5206\u7c7b"}),a.a.createElement("div",{className:M.a.content},a.a.createElement(P,null)))};t["default"]=R},qFee:function(e,t,n){var r=n("QSfS"),a=n("JsUm"),o
+====

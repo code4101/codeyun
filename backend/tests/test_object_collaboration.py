@@ -127,3 +127,16 @@ def test_field_patch_checks_only_the_touched_fields():
         apply_field_patch(current, {'id': 'n', 'patch': {'text': 'B'}, 'base': {}})
     with pytest.raises(HTTPException, match='已被删除'):
         apply_field_patch(None, {'id': 'n', 'patch': {'text': 'B'}, 'base': {'text': 'A'}})
+
+
+def test_agent_edits_are_pushed_as_field_patches():
+    from backend.core.collaboration.objects import apply_field_patch, as_field_patch
+    before = {'text': 'A', 'location': [0, 0], 'updatedAt': 1}
+    after = {'text': 'B', 'location': [0, 0], 'updatedAt': 2}
+    wire = as_field_patch({'id': 'n', 'before': before, 'after': after})
+    assert wire == {'id': 'n', 'patch': {'text': 'B', 'updatedAt': 2}, 'unset': [], 'base': {'text': 'A', 'updatedAt': 1}}
+    assert apply_field_patch(before, wire)['after'] == after
+    created = {'id': 'm', 'before': None, 'after': {'text': 'M'}}
+    assert as_field_patch(created) is created
+    reordered = {'id': 'n', 'before': before, 'after': dict(reversed(list(before.items())))}
+    assert as_field_patch(reordered) is reordered

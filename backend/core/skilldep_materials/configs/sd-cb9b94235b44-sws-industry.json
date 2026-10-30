@@ -1,0 +1,49 @@
+{
+  "config_name": "sd-cb9b94235b44-sws-industry",
+  "material_id": "sd-cb9b94235b44",
+  "name": "申万行业分类标准 2021 版与个股分类表",
+  "mode": "list",
+  "source_url": "https://www.swsresearch.com/institute_sw/allIndex/downloadCenter/industryType",
+  "out_dir": "F:/CodeYun/materials/m2610skilldependency/sd-cb9b94235b44",
+  "interval_seconds": [
+    20,
+    30
+  ],
+  "timeout": 120,
+  "max_bytes": 21474836480,
+  "max_files": 1000,
+  "list": [
+    {
+      "name": "一级行业列表 page1",
+      "url": "https://www.swsresearch.com/institute-sw/api/download_center/trade_classification/?page=1&page_size=100&indextype=%E4%B8%80%E7%BA%A7%E8%A1%8C%E4%B8%9A"
+    },
+    {
+      "name": "二级行业列表 page1",
+      "url": "https://www.swsresearch.com/institute-sw/api/download_center/trade_classification/?page=1&page_size=100&indextype=%E4%BA%8C%E7%BA%A7%E8%A1%8C%E4%B8%9A"
+    },
+    {
+      "name": "二级行业列表 page2",
+      "url": "https://www.swsresearch.com/institute-sw/api/download_center/trade_classification/?page=2&page_size=100&indextype=%E4%BA%8C%E7%BA%A7%E8%A1%8C%E4%B8%9A"
+    },
+    {
+      "name": "三级行业列表 page1",
+      "url": "https://www.swsresearch.com/institute-sw/api/download_center/trade_classification/?page=1&page_size=100&indextype=%E4%B8%89%E7%BA%A7%E8%A1%8C%E4%B8%9A"
+    },
+    {
+      "name": "三级行业列表 page2",
+      "url": "https://www.swsresearch.com/institute-sw/api/download_center/trade_classification/?page=2&page_size=100&indextype=%E4%B8%89%E7%BA%A7%E8%A1%8C%E4%B8%9A"
+    },
+    {
+      "name": "三级行业列表 page3",
+      "url": "https://www.swsresearch.com/institute-sw/api/download_center/trade_classification/?page=3&page_size=100&indextype=%E4%B8%89%E7%BA%A7%E8%A1%8C%E4%B8%9A"
+    },
+    {
+      "name": "三级行业列表 page4",
+      "url": "https://www.swsresearch.com/institute-sw/api/download_center/trade_classification/?page=4&page_size=100&indextype=%E4%B8%89%E7%BA%A7%E8%A1%8C%E4%B8%9A"
+    },
+    {
+      "name": "个股分类表",
+      "url": "https://www.swsresearch.com/swindex/pdf/SwClass2021/StockClassifyUse_stock.xls"
+    }
+  ]
+}

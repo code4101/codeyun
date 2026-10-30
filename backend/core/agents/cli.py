@@ -43,6 +43,35 @@ def official_environment(config: dict, env: dict, key: str) -> dict:
             "OPENCODE_CONFIG_CONTENT": json.dumps(inline, ensure_ascii=False)}
 
 
+# Directories outside --dir that unattended OpenCode tasks (SkillDep writers / finalizers) may touch.
+# ``opencode run`` auto-rejects every "ask" permission, and external_directory defaults to "ask".
+OPENCODE_EXTERNAL_DIRS = (r"F:\CodeYun\materials", r"F:\data\m2610skilldep",
+                          r"C:\home\chenkunze\data\m2603codeyun\codepc_mf\skilldep-resume")
+
+
+def opencode_external_dirs() -> list[str]:
+    return [*OPENCODE_EXTERNAL_DIRS, str(Path(tempfile.gettempdir()) / "codeyun")]
+
+
+def opencode_permission_environment(env: dict, directories: list[str] | None = None) -> dict:
+    """Allow external_directory only under the listed roots (both slash styles, any case); everything else
+    outside --dir stays denied. Edit/bash/webfetch keep OpenCode's default "allow"; existing inline
+    options are preserved. Last matching rule wins, so the "*" deny goes first."""
+    rules = {"*": "deny"}
+    for root in directories if directories is not None else opencode_external_dirs():
+        base = root.rstrip("\\/")
+        for variant in {base, base.replace("\\", "/"), base.lower(), base.replace("\\", "/").lower()}:
+            sep = "/" if "/" in variant else "\\"
+            rules[variant] = "allow"
+            rules[f"{variant}{sep}*"] = "allow"
+    inline = json.loads(env.get("OPENCODE_CONFIG_CONTENT") or "{}")
+    permission = inline.setdefault("permission", {})
+    permission["external_directory"] = {**rules, **(permission.get("external_directory") or {})}
+    for key in ("edit", "bash", "webfetch", "websearch"):
+        permission.setdefault(key, "allow")
+    return {**env, "OPENCODE_CONFIG_CONTENT": json.dumps(inline, ensure_ascii=False)}
+
+
 def system_proxy_environment(env: dict) -> dict:
     """OpenCode (bun) ignores the Windows system proxy; region-limited free Go models need its exit.
 
@@ -226,6 +255,7 @@ def execute(args, config: dict, plan: dict, *, environment: dict | None = None) 
             if not key:
                 return {**result, "status": "missing_credentials", "error": "缺少官方 DeepSeek 凭据", "attempts": attempts}
             route_env = official_environment(config, env, key)
+        route_env = opencode_permission_environment(route_env)
         cli_args = ["run", "--format", "json", "--model", f"{route['provider']}/{route['model']}",
                     "--dir", str(directory)]
         if args.session:

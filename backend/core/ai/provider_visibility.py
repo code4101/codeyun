@@ -121,3 +121,44 @@ def save_user_ai_provider_order(session: Session, user_id: int, provider_ids: li
     session.add(row)
     session.commit()
     return items
+
+
+AI_MODEL_CHANNEL_ORDER_SETTING_KEY_PREFIX = "ai_chat.model_channel_order.user"
+MAX_MODEL_KEY_LENGTH = 256
+
+
+def build_ai_model_channel_order_setting_key(user_id: int) -> str:
+    return f"{AI_MODEL_CHANNEL_ORDER_SETTING_KEY_PREFIX}.{int(user_id)}"
+
+
+def _normalize_model_channel_order(raw_items: object) -> dict[str, list[str]]:
+    items: dict[str, list[str]] = {}
+    for raw_model, raw_channels in (raw_items.items() if isinstance(raw_items, dict) else []):
+        model = str(raw_model or "").strip().lower()
+        channels = _normalize_provider_ids(raw_channels)
+        if model and len(model) <= MAX_MODEL_KEY_LENGTH and channels:
+            items[model] = channels
+    return items
+
+
+def list_user_ai_model_channel_order(session: Session, user_id: int) -> dict[str, list[str]]:
+    """Per-model channel priority keyed by the merged model key; unlisted channels follow in card order."""
+    row = session.get(AppSetting, build_ai_model_channel_order_setting_key(user_id))
+    return _normalize_model_channel_order(row.value.get("models") if row is not None and isinstance(row.value, dict) else None)
+
+
+def save_user_ai_model_channel_order(session: Session, user_id: int, items: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Replace the whole map; empty or invalid entries are dropped."""
+    normalized = _normalize_model_channel_order(dict(items))
+    setting_key = build_ai_model_channel_order_setting_key(user_id)
+    row = session.get(AppSetting, setting_key)
+    payload = {"models": normalized}
+    now = time.time()
+    if row is None:
+        row = AppSetting(key=setting_key, value=payload, updated_at=now)
+    else:
+        row.value = payload
+        row.updated_at = now
+    session.add(row)
+    session.commit()
+    return normalized

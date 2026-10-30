@@ -123,7 +123,7 @@ async function boot() {
     }
     if (message.type !== 'load') return;
     try {
-      const { value, readOnly, contentKey, loadId } = message.payload;
+      const { value, readOnly, contentKey, loadId, focus } = message.payload;
       if (!Array.isArray(value) || !value.length) throw new Error('Plate 正文格式无效');
       const readonly = Boolean(readOnly);
       let lastValue = JSON.stringify(value);
@@ -149,6 +149,14 @@ async function boot() {
           readSnapshot = () => currentGeneration !== generation || readonly ? null
             : { value: JSON.parse(JSON.stringify(getValue())), contentKey, loadId };
         }} onChange={emitValue} /></Presented></Provider>);
+      // Host asked for the caret (entering edit mode): focus the editor at its first block start.
+      if (focus && !readonly) setTimeout(() => {
+        const element = document.querySelector<HTMLElement>('[contenteditable="true"]');
+        if (!element || currentGeneration !== generation) return;
+        element.focus();
+        const range = document.createRange(); range.setStart(element.querySelector('[data-slate-node="text"]') ?? element, 0); range.collapse(true);
+        const selection = getSelection(); selection?.removeAllRanges(); selection?.addRange(range);
+      }, 0);
     } catch (error) { send('error', { message: String(error) }); }
   });
   // Plate's value callback can lag native text input until the next editor

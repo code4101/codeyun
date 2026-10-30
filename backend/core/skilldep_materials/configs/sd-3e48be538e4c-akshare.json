@@ -1,0 +1,29 @@
+{
+  "config_name": "sd-3e48be538e4c-akshare",
+  "material_id": "sd-3e48be538e4c",
+  "name": "AKShare 金融数据接口",
+  "mode": "article",
+  "list_format": "html",
+  "source_url": "https://akshare.akfamily.xyz/data/index.html",
+  "list_url": "https://akshare.akfamily.xyz/data/index.html",
+  "link_selector": ".toctree-wrapper a",
+  "link_pattern": "\\.html$",
+  "content_selector": "article.bd-article",
+  "title_selector": "article.bd-article h1, h1",
+  "attachment_selector": "a[href*=\"_sources\"]",
+  "attachment_pattern": "\\.(rst|md)\\.txt$",
+  "attachment_domains": [
+    "akshare.akfamily.xyz"
+  ],
+  "max_items": 1000,
+  "max_pages": 1,
+  "max_files": 500,
+  "max_bytes": 21474836480,
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "page_start": 1,
+  "out_dir": "F:/data/m2610skilldep/金融/零售证券投资/AKShare 金融数据接口_sd-3e48be538e4c/originals/sd-3e48be538e4c",
+  "scope_note": "AKShare 文档全量：章节页 HTML+txt 与 RST 源，{count} 份/共 {total} 份"
+}

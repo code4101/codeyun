@@ -6,7 +6,10 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
 from backend.api.ai_chat import (
+    AiChatModelChannelOrderPayload,
     AiChatProviderOrderPayload,
+    get_ai_chat_model_channel_order,
+    put_ai_chat_model_channel_order,
     delete_ai_chat_hidden_provider,
     get_ai_chat_hidden_providers,
     get_ai_chat_provider_order,
@@ -16,7 +19,9 @@ from backend.api.ai_chat import (
 from backend.core.ai.provider_visibility import (
     build_ai_hidden_providers_setting_key,
     hide_user_ai_provider,
+    list_user_ai_model_channel_order,
     list_user_ai_provider_order,
+    save_user_ai_model_channel_order,
     list_user_hidden_ai_providers,
     save_user_ai_provider_order,
     show_user_ai_provider,
@@ -98,3 +103,30 @@ def test_provider_order_api_round_trip():
         saved = put_ai_chat_provider_order(AiChatProviderOrderPayload(items=["ollama", "ds"]), current_user=alice, session=session)
         assert saved.items == ["ollama", "ds"]
         assert get_ai_chat_provider_order(current_user=alice, session=session).items == ["ollama", "ds"]
+
+
+def test_model_channel_order_is_per_user_and_drops_invalid_entries():
+    with _build_session() as session:
+        alice = _create_user(session, "alice")
+        bob = _create_user(session, "bob")
+
+        saved = save_user_ai_model_channel_order(session, alice.id, {
+            " DeepSeek-v4-1-Flash ": ["custom-opencode-go", "DS", "ds", ""],
+            "empty": [],
+            "": ["ds"],
+        })
+        assert saved == {"deepseek-v4-1-flash": ["custom-opencode-go", "ds"]}
+        assert list_user_ai_model_channel_order(session, alice.id) == saved
+        assert list_user_ai_model_channel_order(session, bob.id) == {}
+
+
+def test_model_channel_order_api_round_trip():
+    with _build_session() as session:
+        alice = _create_user(session, "alice")
+
+        saved = put_ai_chat_model_channel_order(
+            AiChatModelChannelOrderPayload(items={"gpt-6-sol": ["custom-openai", "custom-hahamodel"]}),
+            current_user=alice, session=session,
+        )
+        assert saved.items == {"gpt-6-sol": ["custom-openai", "custom-hahamodel"]}
+        assert get_ai_chat_model_channel_order(current_user=alice, session=session).items == saved.items

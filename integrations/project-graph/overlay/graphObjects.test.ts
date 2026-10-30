@@ -32,3 +32,11 @@ test('concurrent edits of different fields of one node merge; the same field cha
   assert.throws(() => rebaseLocal(base, differences(base, { n: { ...node, location: [9, 9] } }), remote), /字段 location/);
   assert.throws(() => rebaseLocal(base, differences(base, { n: { ...node, text: 'b' } }), {}), /一方删除、另一方修改/);
 });
+
+
+test('concurrent timestamp bumps never conflict: a remote document link and a local touch both land', () => {
+  const node = { uuid: 'n', text: 'a', details: [], updatedAt: 10, createdAt: 5 };
+  const base = { n: node }, remote = { n: { ...node, details: [{ type: 'ref' }], updatedAt: 30 } };
+  const merged = changed(remote, rebaseLocal(base, differences(base, { n: { ...node, updatedAt: 20 } }), remote));
+  assert.deepEqual(merged.n, { ...node, details: [{ type: 'ref' }], updatedAt: 30 });
+});

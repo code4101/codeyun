@@ -88,3 +88,14 @@ test('history ignores edit clocks while guarding authored content, creation and 
   assert.ok(!nodeHistoryMatches({ ...old, createdAt: 1500 }, old));
   assert.ok(!nodeHistoryMatches({ value: ['a'] }, { value: ['b'] }));
 });
+
+
+test('a rebuilt node with the same values in another key order keeps its updatedAt', () => {
+  const clock = new NodeTimestamps();
+  const node = { uuid: 'n', text: 'A', collisionBox: { x: 1, y: 2 }, createdAt: 10, updatedAt: 20 };
+  clock.adopt({ n: node }, 100);
+  const reordered = { collisionBox: { y: 2, x: 1 }, text: 'A', uuid: 'n', createdAt: 10, updatedAt: 20 };
+  assert.equal(clock.capture({ n: reordered }, 200).n.updatedAt, 20, 'double-click or selection without an edit is not an edit');
+  assert.equal(clock.project({ n: node }, { n: reordered }, 300).n.updatedAt, 20);
+  assert.ok(clock.capture({ n: { ...reordered, text: 'B' } }, 400).n.updatedAt >= 400, 'a real edit still bumps it');
+});

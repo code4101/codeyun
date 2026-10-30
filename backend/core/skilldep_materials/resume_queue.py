@@ -2,7 +2,8 @@
 
 Candidates are the CodeHub '下载中' materials (``progress.stage == 'downloading'``). Tiers:
 ``config`` (a listing_crawl config exists: rerun it uncapped, it skips verified files), ``adapter`` (no
-resumable crawler yet: Claude Code sonnet writes one once, then it runs mechanically), ``login`` (login /
+resumable crawler yet: the ds pair (OpenCode Go beam-free first) writes one, Claude Code sonnet rewrites it if ds
+fails or its adapter fails the short acceptance trial; a passing adapter then runs mechanically), ``login`` (login /
 purchase / captcha: never crawled, registered ``failed`` with the reason) and ``running`` (a live process
 already owns it). A material's resumable command lives in ``<queue>/adapters/<id>.json`` (``{"argv": [...]}``).
 
@@ -581,6 +582,7 @@ def run_trial(mid: str) -> dict[str, Any]:
     import time
     root = queue_dir()
     argv = load_adapter(root / 'adapters' / f'{mid}.json')
+    argv_before = list(argv) if argv else []
     out = root / 'trials' / mid
     if out.exists():
         shutil.rmtree(out)
@@ -599,6 +601,8 @@ def run_trial(mid: str) -> dict[str, Any]:
                 sec.update(max_items=2, max_pages=1)
             _wj(out / 'trial-config.json', cfg)
             argv = [*argv[:i], str(out / 'trial-config.json'), '--no-register']
+            if '--system-ca' in argv_before:
+                argv.append('--system-ca')
         env = {**os.environ, 'PYTHONIOENCODING': 'utf-8', 'SKILLDEP_RESUME_TRIAL': str(TRIAL_REQUESTS),
                'SKILLDEP_RESUME_TRIAL_DIR': str(out / 'files')}
         started = time.time()
