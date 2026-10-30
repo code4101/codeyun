@@ -791,3 +791,13 @@ def test_guard_appex_closes_new_appex_window_and_aborts(monkeypatch):
     assert posted == [12]
     with pytest.raises(window_module.AppExWindowOpened):
         windows.click(2, 5, 5)  # checked before any input
+
+
+def test_send_voice_is_unwired_skeleton():
+    from backend.core.messaging.wechat_vision import actions
+    with pytest.raises(ValueError):
+        actions.send_voice(None, '三机互联')
+    with pytest.raises(ValueError):
+        actions.send_voice(None, '三机互联', tts_text='a', wav_path='b.wav')
+    with pytest.raises(NotImplementedError, match='麦克风'):
+        actions.send_voice(None, '三机互联', tts_text='Win 夜测 语音条')

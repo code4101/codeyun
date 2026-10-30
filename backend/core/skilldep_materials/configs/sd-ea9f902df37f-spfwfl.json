@@ -1,0 +1,39 @@
+{
+ "config_name": "sd-ea9f902df37f-spfwfl",
+ "material_id": "sd-ea9f902df37f",
+ "name": "中国商标网 商标数据开放系统与商品和服务分类",
+ "mode": "article",
+ "method": "GET",
+ "source_url": "https://sbj.cnipa.gov.cn/spfwfl/",
+ "list_format": "html",
+ "link_selector": "a[href]",
+ "content_selector": ".detail-content, .TRS_Editor, #UCAP-CONTENT, .content-detail",
+ "title_selector": ".detail-title, h1",
+ "time_selector": "meta[name=\"PubDate\"], meta[property=\"article:published_time\"]",
+ "attachment_selector": "a[href]",
+ "attachment_pattern": "\\.(pdf|docx?|xlsx?|wps|et|zip|rar|ofd)$",
+ "attachment_domains": ["sbj.cnipa.gov.cn"],
+ "headers": {"Referer": "https://sbj.cnipa.gov.cn/spfwfl/"},
+ "timeout": 90,
+ "max_bytes": 21474836480,
+ "interval_seconds": [10, 16],
+ "max_pages": 100,
+ "out_dir": "F:/data/m2610skilldep/设计/品牌视觉设计/中国商标网 商标数据开放系统与商品和服务分类_sd-ea9f902df37f/originals/sd-ea9f902df37f",
+ "scope_note": "商品和服务分类公开页面及附件已取 {count} 个文件（列表 {total} 篇）；商标数据开放查询及下载需统一身份认证登录（实名核验），未采集；单素材上限 20GB，已取未超过上限",
+ "sections": [
+  {
+   "name": "分类指南",
+   "source_url": "https://sbj.cnipa.gov.cn/spfwfl/",
+   "list_url": "https://sbj.cnipa.gov.cn/search?q=%E7%B1%BB%E4%BC%BC%E5%95%86%E5%93%81%E5%92%8C%E6%9C%8D%E5%8A%A1%E5%8C%BA%E5%88%86%E8%A1%A8&page={page}",
+   "link_pattern": "/spfwfl/\\d{4}/\\d{4}/\\d+\\.html$",
+   "max_pages": 100
+  },
+  {
+   "name": "分类更新公告",
+   "source_url": "https://sbj.cnipa.gov.cn/notice/2026/1019/2000000053.html",
+   "list_url": "https://sbj.cnipa.gov.cn/search?q=%E5%8F%AF%E6%8E%A5%E5%8F%97%E5%95%86%E5%93%81%E5%92%8C%E6%9C%8D%E5%8A%A1%E9%A1%B9%E7%9B%AE&page={page}",
+   "link_pattern": "/notice/\\d{4}/\\d{4}/\\d+\\.html$",
+   "max_pages": 100
+  }
+ ]
+}

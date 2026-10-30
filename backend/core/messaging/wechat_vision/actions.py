@@ -70,6 +70,28 @@ def chat_title(context: WeChatContext) -> str:
     return GROUP_COUNT.sub('', ''.join(line['text'] for line in lines).strip()).strip()
 
 
+
+@gui_entry
+def read_panel_announcement(context: WeChatContext, chat_name: str, *, settle: float = 1.5) -> str | None:
+    """Open the chat's info side panel, read the "群公告" preview, then close the panel.
+
+    Read-only; the preview may be truncated. "" means unset, None means not found.
+    """
+    from backend.core.messaging.wechat_group_info import announcement_from_panel
+    open_chat(context, chat_name)
+    panel = context.is_visible('聊天面板', update=True)
+    x, y, w, h = context._shape_box(context.shape('聊天面板', '聊天标题'), panel.size)
+    width, height = panel.size
+    toggle = (width - 30, y + h / 2)  # the "..." chat-info button at the title row's right end
+    context.windows.click(panel.hwnd, *toggle)
+    time.sleep(settle)
+    try:
+        frame = context.is_visible('聊天面板', update=True)
+        return announcement_from_panel(context.ocr(frame, (int(width * 0.55), 0, int(width * 0.45), height)))
+    finally:
+        context.windows.click(panel.hwnd, *toggle)
+        time.sleep(settle / 2)
+
 def search_rows(context: WeChatContext, popup, name: str) -> list[dict]:
     """Exact-name rows inside conversation sections of the search popup, top to bottom."""
     section = None
@@ -1640,3 +1662,18 @@ def send_sticker(context: WeChatContext, chat_name: str, index: int = 0, *, time
         if not send.clicked:
             close_popups(context)
         raise
+
+
+# 语音条（type 34）调研结论，未接入：Weixin 4.1.15.56 的 设置（账号与存储/通用/快捷键/通知/插件/关于微信）
+# 没有麦克风输入设备选项，只有快捷键「发语音消息 按住 右Alt」；音频只能走系统默认录音设备，
+# 而改系统默认设备会影响整机，所以不把 TTS 经 VB-Cable 灌进录音。候选路线：Windows「应用音量和设备
+# 首选项」给 Weixin.exe 单独指定输入设备（仅改该进程），验证后再实现。
+VOICE_INPUT_BLOCKER = '微信设置无法单独选择麦克风，未验证语音条录入路线，send_voice 未接入'
+
+
+def send_voice(context: WeChatContext, chat_name: str, *, tts_text: str | None = None,
+               wav_path: Path | None = None) -> dict:
+    """Send one voice message (type 34) recorded from ``tts_text`` or ``wav_path``. Skeleton only."""
+    if (tts_text is None) == (wav_path is None):
+        raise ValueError('tts_text 与 wav_path 必须且只能给一个')
+    raise NotImplementedError(VOICE_INPUT_BLOCKER)
