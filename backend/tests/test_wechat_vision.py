@@ -11,6 +11,15 @@ from backend.core.messaging.wechat_vision.context import SceneNotFound, WeChatCo
 from backend.core.messaging.wechat_vision.match import foreground_mask, locate, pixel_similarity, scan, text_matches
 from backend.core.messaging.wechat_vision.window import WindowFrame
 
+
+@pytest.fixture(autouse=True)
+def desktop_lease(tmp_path, monkeypatch):
+    """Window inputs require the desktop lease (night15); hold one in a private store."""
+    from backend.core.runtime import resource_leases as rl
+    monkeypatch.delenv(rl.SESSION_TOKEN_ENV, raising=False)
+    with rl.hold_resource(rl.DESKTOP_GUI_RESOURCE, 'test', store=rl.ResourceLeaseStore(tmp_path / 'leases')) as lease:
+        yield lease
+
 SIZE = (200, 160)
 
 

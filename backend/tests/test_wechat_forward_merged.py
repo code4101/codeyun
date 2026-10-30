@@ -454,7 +454,8 @@ def test_scroll_to_latest_settles_with_animated_sticker(monkeypatch):
     monkeypatch.setattr(actions.time, 'sleep', lambda seconds: None)
     context, scrolls = animated_context([chat_frame(sticker=i) for i in range(5)])
     actions.scroll_to_latest(context)
-    assert len(scrolls) == 1  # second look is already "still"
+    assert len(scrolls) == actions.LATEST_WHEEL_EVENTS  # one step; second look is already "still"
+    assert all(delta < 0 for delta in scrolls)  # separate small wheel events, all downward
 
 
 def test_scroll_to_latest_times_out_instead_of_hanging(monkeypatch):

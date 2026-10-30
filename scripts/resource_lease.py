@@ -36,7 +36,7 @@ def main():
         if result.get('released') is False:
             return 1
     except LeaseError as exc:
-        print(json.dumps({'error': exc.code}))
+        print(json.dumps({'error': exc.code, 'holder': exc.holder}, ensure_ascii=False))
         return 1
     return 0
 

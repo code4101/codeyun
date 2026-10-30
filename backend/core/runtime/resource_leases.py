@@ -12,8 +12,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import threading
 import time
 import uuid
 
@@ -24,12 +26,25 @@ from backend.core.settings import get_settings
 DESKTOP_GUI_RESOURCE = 'gui:desktop:local'
 LEASE_SECONDS = 300
 RENEW_WINDOW_SECONDS = 60
+# A session that runs several GUI scripts acquires once via the CLI and exports
+# the token here; hold_resource then reuses that grant instead of releasing the
+# desktop between scripts, so another session cannot interleave (night14).
+SESSION_TOKEN_ENV = 'CODEYUN_GUI_LEASE_TOKEN'
+SESSION_TAG_ENV = 'CODEYUN_SESSION_ID'
 
 
 class LeaseError(RuntimeError):
-    def __init__(self, code: str):
+    def __init__(self, code: str, holder: str | None = None):
         self.code = code
-        super().__init__(code)
+        self.holder = holder
+        super().__init__(code if holder is None else f'{code}: held by {holder}')
+
+
+def holder_identity(owner: str) -> str:
+    """Owner text tagged with session and process so busy errors name the holder."""
+    session = os.environ.get(SESSION_TAG_ENV, '').strip()
+    tag = f'pid{os.getpid()}' + (f':session={session}' if session else '')
+    return owner if tag in owner else f'{owner}@{tag}'
 
 
 class ResourceLeaseStore:
@@ -81,7 +96,7 @@ class ResourceLeaseStore:
             raise ValueError('owner must identify the task in at most 200 characters')
         with self._state(resource) as state:
             if self._view(state)['active']:
-                raise LeaseError('resource_busy')
+                raise LeaseError('resource_busy', state.get('owner'))
             now = self.clock()
             state.update(owner=owner, token=uuid.uuid4().hex,
                          generation=state['generation'] + 1,
@@ -149,6 +164,30 @@ class ResourceLease:
                 '锁命令是允许的基础设施操作。结束后由工程释放租约。')
 
 
+_held: dict[str, list[ResourceLease]] = {}
+_held_lock = threading.Lock()
+
+
+def held_lease(resource: str) -> ResourceLease | None:
+    """The innermost lease this process holds via hold_resource, if any."""
+    with _held_lock:
+        stack = _held.get(resource)
+        return stack[-1] if stack else None
+
+
+def require_held(resource: str) -> ResourceLease:
+    """Executor gate: fail closed unless this process holds a live grant.
+
+    Raises ``LeaseError('lease_required')`` when no hold_resource is active in
+    this process, else whatever ``check`` raises (expired, replaced).
+    """
+    lease = held_lease(resource)
+    if lease is None:
+        raise LeaseError('lease_required')
+    lease.check()
+    return lease
+
+
 @contextmanager
 def hold_resource(resource: str, owner: str, *, wait_seconds: float = 30,
                   stop_event=None, store: ResourceLeaseStore | None = None):
@@ -160,6 +199,16 @@ def hold_resource(resource: str, owner: str, *, wait_seconds: float = 30,
     if wait_seconds < 0:
         raise ValueError('wait_seconds must be nonnegative')
     store = store or ResourceLeaseStore()
+    session_token = os.environ.get(SESSION_TOKEN_ENV, '').strip() if resource == DESKTOP_GUI_RESOURCE else ''
+    if session_token:
+        # Reuse the session grant; it fails closed (not_owner/expired) rather
+        # than silently acquiring, and is released by its CLI owner, not here.
+        lease = ResourceLease(store, resource, session_token)
+        lease.check()
+        with _pushed(lease):
+            yield lease
+        return
+    owner = holder_identity(owner)
     deadline = time.monotonic() + wait_seconds
     while True:
         if stop_event is not None and stop_event.is_set():
@@ -176,6 +225,18 @@ def hold_resource(resource: str, owner: str, *, wait_seconds: float = 30,
                 time.sleep(0.1)
     lease = ResourceLease(store, resource, grant['token'])
     try:
-        yield lease
+        with _pushed(lease):
+            yield lease
     finally:
         store.release(resource, lease.token)
+
+
+@contextmanager
+def _pushed(lease: ResourceLease):
+    with _held_lock:
+        _held.setdefault(lease.resource, []).append(lease)
+    try:
+        yield
+    finally:
+        with _held_lock:
+            _held[lease.resource].remove(lease)

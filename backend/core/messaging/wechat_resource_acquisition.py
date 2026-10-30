@@ -229,7 +229,7 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
                 steps.append(f"verified {verify_video(original, entry)}")
             elif plan["message_kind"] == "merged_forward":
                 first = next((entry.get("source_time") for entry in plan["entries"] if entry.get("source_time")), "")
-                record = actions.open_forward_record(context, plan["forward_title"], first)
+                record = actions.open_forward_record(context, plan["forward_title"], first, (plan["entries"] or [None])[0])
                 steps.append("opened record")
                 try:
                     # Opening a record fetches its images only; files need a click each.

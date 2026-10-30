@@ -141,6 +141,22 @@ def same_image(expected: Path, actual: Path) -> bool:
         return max(difference.mean) <= 3
 
 
+def gif_sticker_md5(path: Path) -> str | None:
+    """md5 WeChat archives for ``path`` pasted as an image when it is a GIF, else ``None``.
+
+    night15: WeChat sends a pasted .gif (even 3 frames, 12 KB) as an emoji
+    (type 47, ``<emoji md5=... len=...>``) whose md5 and len are those of the
+    original bytes, not as a type-3 image; no image resource is exported.
+    """
+    try:
+        with Image.open(path) as image:
+            if image.format != "GIF":
+                return None
+    except (OSError, ValueError):
+        return None
+    return hashlib.md5(Path(path).read_bytes()).hexdigest()
+
+
 def same_file(expected: Path, actual: Path) -> bool:
     """Verify large attachment echoes without loading either file into RAM."""
     if expected.stat().st_size != actual.stat().st_size:
@@ -247,6 +263,7 @@ def _send_attachment(recipient: str, path: str | Path, *, sender_account_id: str
             receipt = _computer_use_send(sender_account_id, checked, target, name, windows, image, kind,
                                          lease, stop, client_factory, timeout)
         stage["name"] = "readback"
+        sticker_md5 = gif_sticker_md5(image) if kind == "image" else None
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline and not stop.is_set():
             try:
@@ -256,8 +273,17 @@ def _send_attachment(recipient: str, path: str | Path, *, sender_account_id: str
                 continue
             for row in storage.list_messages(target, limit=20, include_resources=False)["items"]:
                 if (str(row["server_id"]) in before or not row.get("server_id")
-                        or row.get("sender_username") != sender_account_id
-                        or (kind == "image" and row.get("local_type_normalized") != 3)):
+                        or row.get("sender_username") != sender_account_id):
+                    continue
+                if sticker_md5 and row.get("local_type_normalized") == 47:
+                    from backend.core.messaging.wechat_vision.actions import sticker_md5 as row_md5
+                    if row_md5(row) == sticker_md5:
+                        return {**receipt, "sender_account_id": sender_account_id,
+                                "recipient_id": target, "server_id": str(row["server_id"]),
+                                "local_id": row["local_id"], "path": str(image), "kind": kind,
+                                "delivered_as": "sticker", "md5": sticker_md5, "verified": True}
+                    continue
+                if kind == "image" and row.get("local_type_normalized") != 3:
                     continue
                 resources = storage.message_resources(target, row["local_id"])
                 readable = [item["export"] for item in resources.get("items", []) if item.get("export", {}).get("readable")]
@@ -833,6 +859,144 @@ def wait_link_card(storage, target_id: str, sender_account_id: str, before: set,
                 return row
         stop.wait(1)
     raise TimeoutError("未确认链接卡片送达；不得盲目重发")
+
+
+def record_items(message: dict) -> list[dict]:
+    """Expected entries of a merged-forward (app_type 19) message from its own recorditem XML."""
+    import xml.etree.ElementTree as ET
+    raw = str(message.get("message_content") or message.get("message_text") or "")
+    start = raw.find("<msg")
+    try:
+        outer = ET.fromstring(raw[start:] if start >= 0 else raw)
+        inner = (outer.findtext(".//recorditem") or "").strip()
+        root = ET.fromstring(inner) if inner else None
+    except ET.ParseError as exc:
+        raise ValueError(f"合并转发 recorditem XML 无法解析：{exc}") from exc
+    if (outer.findtext(".//appmsg/type") or "").strip() != "19" or root is None:
+        raise ValueError("源消息不是带 recorditem 的合并转发（app_type 19）")
+    items = []
+    for index, node in enumerate(root.findall(".//dataitem")):
+        def text(tag: str) -> str:
+            return (node.findtext(tag) or "").strip()
+        datatype, size = str(node.get("datatype") or ""), text("datasize")
+        items.append({key: value for key, value in {
+            "data_index": index, "datatype": int(datatype) if datatype.isdigit() else None,
+            "speaker": text("sourcename"), "source_time": text("sourcetime"), "text": text("datadesc"),
+            "file_name": text("datatitle"), "data_format": text("datafmt"),
+            "data_size": int(size) if size.isdigit() and int(size) > 0 else None,
+            "full_md5": text("fullmd5").lower()}.items() if value not in ("", None)})
+    if not items:
+        raise ValueError("合并转发 recorditem 没有条目")
+    return items
+
+
+def record_downloads(entries: list[dict], resources: dict) -> list[dict]:
+    """Local original of every image/video/file entry, re-hashed and checked against the XML fullmd5/datasize.
+
+    Raises ``ValueError`` when an entry has no readable original or its bytes differ.
+    """
+    out, bad = [], []
+    for entry in entries:
+        kind = {2: "image", 4: "video", 8: "file"}.get(entry.get("datatype"))
+        if not kind:
+            continue
+        assets = [item.get("export") or {} for item in resources.get("items", [])
+                  if str(item.get("data_index")) == str(entry["data_index"])]
+        assets = [asset for asset in assets if asset.get("readable") and asset.get("kind") == kind
+                  and asset.get("variant") != "thumbnail" and asset.get("stored_path")]
+        row = {"data_index": entry["data_index"], "kind": kind, "name": entry.get("file_name"),
+               "xml_md5": entry.get("full_md5"), "xml_size": entry.get("data_size")}
+        for asset in assets:
+            data = Path(asset["stored_path"]).read_bytes()
+            md5 = hashlib.md5(data).hexdigest()
+            row.update(path=asset["stored_path"], md5=md5, size=len(data),
+                       verified=(not entry.get("full_md5") or md5 == entry["full_md5"])
+                       and (not entry.get("data_size") or len(data) == entry["data_size"]))
+            if row["verified"]:
+                if kind == "image":
+                    with Image.open(asset["stored_path"]) as image:
+                        row["dimensions"] = list(image.size)
+                break
+        if not row.get("verified"):
+            name = f"#{entry['data_index']} {kind} {entry.get('file_name') or ''}".strip()
+            bad.append(name + (" 未下载" if "path" not in row else
+                               f" md5/大小与 XML 不符（{row['md5']}/{row['size']}）"))
+        out.append(row)
+    if bad:
+        raise ValueError("合并转发附件核对失败：" + "；".join(bad))
+    return out
+
+
+def read_forward_record(chat_id: str, source_local_id: int, download: bool = True, *, sender_account_id: str,
+                        stop_event: threading.Event | None = None, timeout: float = 300) -> dict:
+    """Open the merged-forward card ``source_local_id`` of ``chat_id`` and read it entry by entry.
+
+    Read-only: nothing is typed or sent. Under the desktop GUI lease the unique
+    card (title + footer, first preview speaker) is opened and the window is
+    checked against title, first entry time and speaker (else it is closed and
+    ``actions.RecordOpenedWrong`` raised), then OCR'd top to bottom, and every
+    entry of the message's own recorditem XML must appear in order (else
+    ``actions.RecordMismatch``). With ``download`` file entries are clicked and
+    images fetched until the archive holds originals whose md5/size equal the
+    XML fullmd5/datasize (else ``ValueError``). The record window is closed
+    again; the source chat stays open.
+    """
+    from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
+    from backend.core.messaging.wechat_resource_acquisition import pending_attachments, poll_archive
+    from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.context import WeChatContext
+    from backend.core.messaging.wechat_vision.window import WeChatWindows
+    stop = stop_event or threading.Event()
+    deadline = time.monotonic() + timeout
+    with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-read-record:{sender_account_id}:{chat_id}:{source_local_id}',
+                       stop_event=stop) as lease:
+        checked = check_account(sender_account_id, [chat_id])
+        storage = get_account_storage(sender_account_id)
+        poll_archive(storage)
+        rows = storage.list_messages(chat_id, local_id=int(source_local_id), limit=1, include_resources=False)["items"]
+        if len(rows) != 1 or rows[0]["local_id"] != int(source_local_id):
+            raise ValueError("没有找到唯一的源消息")
+        message = rows[0]
+        entries = record_items(message)
+        title = (message.get("appmsg") or {}).get("title") or ""
+        found = [row for row in storage.list_chats(q=chat_id) if row["username"] == chat_id]
+        if len(found) != 1 or not found[0].get("name") or len(
+                [row for row in storage.list_chats(q=found[0]["name"]) if row["name"] == found[0]["name"]]) != 1:
+            raise ValueError("聊天名称不唯一，GUI不能唯一定位")
+
+        def complete() -> bool:
+            if stop.is_set() or time.monotonic() > deadline:
+                raise InterruptedError("读取合并转发已打断或超时")
+            try:
+                poll_archive(storage, attempts=1)
+            except Exception:
+                return False  # transient archive race: the next poll decides
+            return not pending_attachments(entries, storage.message_resources(chat_id, int(source_local_id)))
+
+        first = next((entry["source_time"] for entry in entries if entry.get("source_time")), "")
+        downloads = []
+        lease.check()
+        with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+            context = WeChatContext(windows)
+            actions.reset(context)
+            actions.open_chat(context, found[0]["name"])
+            record = actions.open_forward_record(context, title, first, entries[0])
+            try:
+                lines = actions.read_record_lines(context, record)
+                checks = actions.match_record_entries(entries, lines)
+                if download:
+                    lease.check()
+                    files = [entry["file_name"] for entry in entries if entry.get("datatype") == 8 and entry.get("file_name")]
+                    if files and not complete():
+                        actions.download_record_files(context, record, files, complete, timeout=30)
+                    actions.wait_complete(context, complete, timeout=max(5.0, deadline - time.monotonic()))
+            finally:
+                actions.close_record_window(context)
+        if download:
+            downloads = record_downloads(entries, storage.message_resources(chat_id, int(source_local_id)))
+    return {"transport": "wechat-vision", "chat_id": chat_id, "local_id": int(source_local_id),
+            "server_id": str(message.get("server_id")), "title": title, "entries": entries, "checks": checks,
+            "downloads": downloads, "ocr_lines": len(lines)}
 
 
 def forward_items_match(items: list[dict], picks: list[str]) -> bool:

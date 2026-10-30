@@ -81,6 +81,16 @@ def process_windows(pid: int, *, include_hidden: bool = False) -> list[int]:
     return found
 
 
+def popup_blank(image: np.ndarray) -> bool:
+    """A popup that has not painted yet: one flat colour.
+
+    ``looks_blank`` (>98% near-white) also drops sparse white windows: night13/14's
+    two-entry 聊天记录 window (98% white, std 18) never entered the frames, so
+    ``wait_for`` timed out and the window was left open.
+    """
+    return image.size == 0 or float(image[:, :, :3].std()) < 1.5
+
+
 def find_main_window(pid: int, *, include_hidden: bool = False) -> int:
     """The unique main window; include_hidden also finds one closed to the tray."""
     import win32gui
@@ -198,6 +208,18 @@ def appex_windows() -> set[int]:
     return found
 
 
+def require_gui_lease() -> None:
+    """Refuse native input unless this process holds ``gui:desktop:local`` (night15).
+
+    night14 had two agent sessions driving the same WeChat: probes bypassing
+    the lease, and per-call leases released between scripts, let their clicks
+    interleave. Every window open and input now fails closed with
+    ``LeaseError('lease_required')`` outside ``hold_resource``.
+    """
+    from backend.core.runtime.resource_leases import DESKTOP_GUI_RESOURCE, require_held
+    require_held(DESKTOP_GUI_RESOURCE)
+
+
 class WeChatWindows:
     """Pinned windows of one account. Use :meth:`open`; do not construct directly."""
 
@@ -214,6 +236,7 @@ class WeChatWindows:
         import win32gui
         import win32con
         from backend.core.devices.window_capture_preview import set_dpi_awareness
+        require_gui_lease()
         set_dpi_awareness()
         if pid is None:
             from pyxllib.autogui.wechat_accounts import check_account
@@ -403,7 +426,7 @@ class WeChatWindows:
                     if win32gui.IsIconic(hwnd):
                         break
                     image = capture_by_printwindow(hwnd, 'client')
-                    if image is None or looks_blank(image):
+                    if image is None or (looks_blank(image) if hwnd == self.main_hwnd else popup_blank(image)):
                         if hwnd == self.main_hwnd and attempt < attempts - 1:
                             time.sleep(0.25)
                             continue
@@ -431,6 +454,11 @@ class WeChatWindows:
     # keys go to the focused WeChat widget, and a click only proves that the
     # target window is the one under the cursor. Only when another application
     # owns the foreground is the target window activated first.
+
+    def _input_gate(self) -> None:
+        """Prologue of every input: this process must hold the desktop lease, no AppEx popped."""
+        require_gui_lease()
+        self.guard_appex()
 
     def guard_appex(self) -> None:
         """Abort when a WeChatAppEx window appeared since :meth:`open` (a click hit 搜一搜
@@ -505,6 +533,7 @@ class WeChatWindows:
         """Close an owned secondary window (viewer, record) like its × button: WM_CLOSE."""
         import win32con
         import win32gui
+        require_gui_lease()
         self._require_owned(hwnd)
         if hwnd == self.main_hwnd:
             raise ValueError('不关闭微信主窗口')
@@ -512,7 +541,7 @@ class WeChatWindows:
 
     def click(self, hwnd: int, x: float, y: float, *, double: bool = False, button: str = 'left') -> None:
         """Click client pixel (x, y) of an owned window without re-activating WeChat."""
-        self.guard_appex()
+        self._input_gate()
         import win32con
         from backend.core.devices.window_projection import _mouse_event
         down, up = {'left': (win32con.MOUSEEVENTF_LEFTDOWN, win32con.MOUSEEVENTF_LEFTUP),
@@ -530,7 +559,7 @@ class WeChatWindows:
 
     def drag(self, hwnd: int, x: float, y: float, to_x: float, *, to_y: float | None = None, steps: int = 12) -> None:
         """Left-button drag from client pixel (x, y) to (to_x, to_y) with stepped moves."""
-        self.guard_appex()
+        self._input_gate()
         import win32con
         from backend.core.devices.window_projection import _mouse_event, _set_cursor
         self._owned_foreground(hwnd)
@@ -549,7 +578,7 @@ class WeChatWindows:
 
     def scroll(self, hwnd: int, x: float, y: float, delta: int) -> None:
         """Wheel at client pixel (x, y); positive ``delta`` scrolls content up (older)."""
-        self.guard_appex()
+        self._input_gate()
         import win32con
         from backend.core.devices.window_projection import _mouse_event
         self._owned_foreground(hwnd)
@@ -558,13 +587,13 @@ class WeChatWindows:
 
     def key(self, hwnd: int, vk: int, *, ctrl: bool = False) -> None:
         """One key (or Ctrl+key) to the focused WeChat widget."""
-        self.guard_appex()
+        self._input_gate()
         from backend.core.devices.window_projection import projection_shortcut
         projection_shortcut(self._owned_foreground(hwnd), vk, ctrl=ctrl)
 
     def type_text(self, hwnd: int, text: str) -> None:
         """Committed Unicode at the focused WeChat widget's caret; never touches the clipboard."""
-        self.guard_appex()
+        self._input_gate()
         from backend.core.devices.window_projection import type_projection_text
         type_projection_text(self._owned_foreground(hwnd), text)
 

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import difflib
+import functools
 import logging
 from pathlib import Path
 import re
@@ -35,10 +36,27 @@ import win32con
 
 from .context import SceneNotFound, WeChatContext
 from .match import scan_scaled
+from .window import WeChatWindows, require_gui_lease
 
 CHAT_SECTIONS = {'联系人', '群聊', '功能', '最常使用'}
 OTHER_SECTIONS = {'聊天记录', '聊天文件', '更多', '搜索网络结果', '公众号', '服务号', '小程序', '文章', '视频号', '搜一搜', '订阅号'}
 logger = logging.getLogger(__name__)
+
+
+def gui_entry(action):
+    """Refuse a UI-changing action up front unless this process holds the desktop lease.
+
+    Window inputs re-check it per event; this gate stops a probe before any
+    capture/OCR work. Scripted test contexts (no real WeChatWindows) pass.
+    """
+    @functools.wraps(action)
+    def gated(context, *args, **kwargs):
+        if isinstance(getattr(context, 'windows', None), WeChatWindows):
+            require_gui_lease()
+        return action(context, *args, **kwargs)
+    return gated
+
+
 GROUP_COUNT = re.compile(r'\s*[(（]\d+[)）]$')  # "CodeHub (3)": member count after the group name
 
 
@@ -88,6 +106,7 @@ def stable_search_row(context: WeChatContext, name: str, *, pause: float = 0.6):
     return second if max(abs(a - b) for a, b in zip(key(first[1]), key(second[1]))) <= 2 else None
 
 
+@gui_entry
 def close_popups(context: WeChatContext, *, attempts: int = 3) -> None:
     """Esc away transient popups (search, menus); leaves the main window as it was."""
     for _ in range(attempts):
@@ -100,6 +119,7 @@ def close_popups(context: WeChatContext, *, attempts: int = 3) -> None:
     raise SceneNotFound('搜索浮层无法关闭', context.frames)
 
 
+@gui_entry
 def close_window(context: WeChatContext, title: str, *, timeout: float = 5.0) -> None:
     """Close every visible ``title`` window (image viewer, chat record) via WM_CLOSE."""
     for _ in range(5):
@@ -112,6 +132,7 @@ def close_window(context: WeChatContext, title: str, *, timeout: float = 5.0) ->
     raise SceneNotFound(f'{title}关闭后仍然存在', context.frames)
 
 
+@gui_entry
 def reset(context: WeChatContext) -> None:
     """Close what earlier (possibly failed) runs left open: viewers, records, search popups."""
     close_window(context, '图片查看器')
@@ -128,6 +149,7 @@ def search_box_by_text(lines: list[dict]) -> tuple | None:
     return found[0]['x'], found[0]['y'], found[0]['w'], found[0]['h']
 
 
+@gui_entry
 def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0) -> None:
     """Make ``name`` the open chat, verified by its title; raises without guessing."""
     context.observe()
@@ -181,6 +203,24 @@ def _draft_region(context: WeChatContext):
     return frame, context._shape_box(context.shape('草稿待发送', '输入内容区'), frame.size)
 
 
+def decode_source_image(path: Path) -> np.ndarray | None:
+    """BGR pixels of ``path``; an (animated) GIF yields its first frame.
+
+    OpenCV 4.10 cannot decode GIF, so a pasted GIF scored 0 (night15). The draft
+    shows the first frame of an animation, so that frame is what to compare.
+    """
+    source = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
+    if source is not None:
+        return source
+    try:
+        from PIL import Image
+        with Image.open(path) as image:
+            image.seek(0)
+            return cv2.cvtColor(np.asarray(image.convert('RGB')), cv2.COLOR_RGB2BGR)
+    except (OSError, ValueError):
+        return None
+
+
 def image_preview_similarity(context: WeChatContext, path: Path) -> float:
     """Pixel similarity (%) of the draft's image preview to ``path`` scaled into it."""
     frame, (x, y, w, h) = _draft_region(context)
@@ -197,7 +237,7 @@ def image_preview_similarity(context: WeChatContext, path: Path) -> float:
     if count < 2:
         return 0.0
     left, top, width, height, _ = max(stats[1:], key=lambda row: row[4])  # largest blob is the preview
-    source = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
+    source = decode_source_image(path)
     if source is None or width < 16 or height < 16:
         return 0.0
     preview = frame.image[y + top:y + top + height, x + left:x + left + width]
@@ -282,6 +322,7 @@ def _name_key(text: str) -> str:
     return re.sub(r'[\s_\-—–]+', '', text).lower()
 
 
+@gui_entry
 def send_attachment(context: WeChatContext, chat_name: str, path: Path, kind: str, *,
                     copy_to_clipboard, timeout: float = 8.0) -> dict:
     """Paste ``path`` into the empty draft of ``chat_name`` and click 发送 exactly once.
@@ -331,6 +372,7 @@ def _prepare_attachment_draft(context, chat_name, path, kind, copy_to_clipboard,
     return similarity
 
 
+@gui_entry
 def discard_own_draft(context: WeChatContext, *, timeout: float = 8.0) -> bool:
     """Ctrl+A, Delete in the focused input box; only for a draft this flow just pasted."""
     try:
@@ -344,14 +386,15 @@ def discard_own_draft(context: WeChatContext, *, timeout: float = 8.0) -> bool:
 
 
 def frames_still(previous, current, *, tolerance: int = 24, cell: int = 16, max_blob: int = 260,
-                 max_blobs: int = 3) -> bool:
+                 max_blobs: int = 3, max_changed: float = 0.6) -> bool:
     """True when ``current`` shows the same list position as ``previous``, ignoring animations.
 
     Animated stickers/GIFs keep repainting a compact block forever (night9: never
     pixel-equal, scrolling hung ~10 min). Changed pixels are pooled into ``cell``
     blocks; the frame counts as still when at most ``max_blobs`` changed regions
     remain and each fits in ``max_blob`` px square. A scroll shifts every bubble
-    and paints many / wide regions.
+    and paints many / wide regions. Larger or more animations (changed blocks at
+    most ``max_changed`` of the area) still count when offset 0 aligns best.
     """
     if previous is None or previous.shape != current.shape:
         return False
@@ -365,10 +408,32 @@ def frames_still(previous, current, *, tolerance: int = 24, cell: int = 16, max_
     blocks = pad.reshape(pad.shape[0] // cell, cell, pad.shape[1] // cell, cell).any(axis=(1, 3)).astype(np.uint8)
     count, _, stats, _ = cv2.connectedComponentsWithStats(blocks, connectivity=8)
     blobs = stats[1:]
-    return len(blobs) <= max_blobs and all(bw * cell <= max_blob and bh * cell <= max_blob
-                                           for _, _, bw, bh, _ in blobs)
+    if len(blobs) <= max_blobs and all(bw * cell <= max_blob and bh * cell <= max_blob
+                                       for _, _, bw, bh, _ in blobs):
+        return True
+    # night13: three large animated stickers (> max_blob after DPI scaling) kept
+    # scroll_to_latest busy. A scroll moves the whole list, so some non-zero
+    # vertical offset aligns the frames better than none; animation does not.
+    if blocks.mean() > max_changed:
+        return False
+    return unshifted(previous, current)
 
 
+def unshifted(previous, current, *, min_overlap: int = 80) -> bool:
+    """True when no vertical offset aligns ``current`` with ``previous`` better than offset 0."""
+    def gray(image):
+        image = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+        return image[:, ::4].astype(np.float32)
+    a, b = gray(previous), gray(current)
+    h = a.shape[0]
+    still = float(np.abs(a - b).mean())
+    for d in range(1, h - min_overlap):
+        if float(np.abs(a[:h - d] - b[d:]).mean()) < still or float(np.abs(a[d:] - b[:h - d]).mean()) < still:
+            return False
+    return True
+
+
+@gui_entry
 def scroll_messages(context: WeChatContext, delta: int, *, settle: float = 2.0, events: int = 1):
     """Wheel the message list (``events`` separate wheel events of ``delta``) and wait
     until it stops animating; returns the settled panel frame."""
@@ -394,6 +459,7 @@ PAGE_FRACTION = 0.7  # one "page" moves the content by ~70% of the message area
 PAGE_START_NOTCHES = 3  # night11: 10 separate wheel events already overshot a whole page (unmeasurable)
 MAX_PAGE_NOTCHES = 80
 MAX_PAGE_ROUNDS = 5
+LATEST_WHEEL_EVENTS = 20  # scroll_to_latest: separate wheel events per step
 
 
 def content_shift(before: np.ndarray, after: np.ndarray, direction: int = 1, *,
@@ -421,6 +487,7 @@ def content_shift(before: np.ndarray, after: np.ndarray, direction: int = 1, *,
     return best
 
 
+@gui_entry
 def scroll_page(context: WeChatContext, direction: int = 1, *, fraction: float = PAGE_FRACTION,
                 notches: int = PAGE_START_NOTCHES, max_notches: int = MAX_PAGE_NOTCHES,
                 max_rounds: int = MAX_PAGE_ROUNDS):
@@ -453,14 +520,17 @@ def scroll_page(context: WeChatContext, direction: int = 1, *, fraction: float =
 
 
 def find_image_bubble(context: WeChatContext, thumbnail: np.ndarray, *, max_pages: int = 80,
-                      min_score: float = 0.85, done=None):
+                      min_score: float = 0.85, done=None, timeout: float = 180.0):
     """(frame, Match) of the chat bubble showing ``thumbnail``; scrolls up page by page.
 
     Scrolling renders older images, which WeChat may download on its own: when
     ``done()`` turns true first, returns ``(None, None)`` without clicking.
     """
     previous = None
+    deadline = time.monotonic() + timeout
     for _ in range(max_pages):
+        if time.monotonic() > deadline:
+            break
         if done is not None and done():
             return None, None
         panel = context.is_visible('聊天面板', update=True)
@@ -479,6 +549,7 @@ def find_image_bubble(context: WeChatContext, thumbnail: np.ndarray, *, max_page
     raise SceneNotFound('聊天中没有找到与缩略图一致的图片消息', context.frames)
 
 
+@gui_entry
 def open_image_original(context: WeChatContext, frame, bubble, *, complete, timeout: float = 30.0) -> dict:
     """Open ``bubble`` in the image viewer until ``complete()`` (archive readback) holds; close it again."""
     context.click_box(frame, bubble.box)
@@ -502,6 +573,7 @@ def open_image_original(context: WeChatContext, frame, bubble, *, complete, time
     return {'original_button_pressed': pressed, 'bubble_score': round(bubble.similarity, 1)}
 
 
+@gui_entry
 def scroll_to_latest(context: WeChatContext, *, max_steps: int = 60, timeout: float = 60.0) -> None:
     """Scroll the message list down until it stops moving (newest messages visible).
 
@@ -521,7 +593,9 @@ def scroll_to_latest(context: WeChatContext, *, max_steps: int = 60, timeout: fl
         if frames_still(previous, current):
             return
         previous = current.copy()
-        scroll_messages(context, -120 * SCROLL_NOTCHES)
+        # night14: one wheel event moves ~50px however large its delta (a chat parked
+        # days up never reached the bottom in 60s); separate events add up (~1000px).
+        scroll_messages(context, -120 * 3, events=LATEST_WHEEL_EVENTS)
     raise SceneNotFound(f'消息列表 {timeout:.0f}s / {max_steps} 步内未静止，未到底部', context.frames)
 
 
@@ -529,60 +603,138 @@ def _record_window(context: WeChatContext):
     return context.is_visible('聊天记录窗口', update=True)
 
 
+@gui_entry
 def close_record_window(context: WeChatContext) -> None:
     close_window(context, '聊天记录窗口')
 
 
-def _record_matches(context: WeChatContext, record, title: str, first_time: str) -> bool:
-    if record.title.strip() != title.strip():
-        return False
-    if not first_time:
+class RecordOpenedWrong(SceneNotFound):
+    """The chat-record window that opened is not the requested record; it was closed unread."""
+    opened_wrong = True
+    committed = False
+
+
+def ellipsis_free(text: str) -> str:
+    return norm_text(text).rstrip('.…')
+
+
+def starts_like(text: str, prefix: str, *, min_ratio: float = 0.75) -> bool:
+    """``text`` starts with ``prefix`` up to OCR slips (night14 read 考勤机器人 as 考勒机器人)."""
+    text, prefix = compact(text), compact(prefix)
+    if not prefix or text.startswith(prefix):
+        return bool(prefix)
+    return len(prefix) >= 3 and difflib.SequenceMatcher(None, text[:len(prefix)], prefix).ratio() >= min_ratio
+
+
+def forward_cards(lines: list[dict], title: str, first: dict | None = None, *, max_card: int = 320,
+                  column: int = 30) -> list[dict]:
+    """Merged-forward cards titled ``title`` in OCR ``lines``: [{'title', 'footer', 'body'}].
+
+    A card is the bubble's first line (prefix of ``title``; long titles end in
+    an ellipsis) plus the 「聊天记录」 footer of the same bubble: below it within
+    ``max_card`` px, left-aligned within ``column`` px, with no other title in
+    between. Quote previews (``bubble=False``) never count. With the ``first``
+    recorditem the card's first preview line must start with its speaker and,
+    for a text item, continue with the item's first characters (night14: G/29
+    has several 「群聊的聊天记录」 cards by 考勤机器人; the speaker alone opened the wrong one).
+    """
+    full = norm_text(title)
+    def is_title(line):
+        got = ellipsis_free(line['text'])
+        return len(got) >= min(4, len(full)) and full.startswith(got) and line.get('bubble', True)
+    footers = [l for l in lines if compact(l['text']) == '聊天记录' and l.get('bubble', True)]
+    cards = []
+    for head in filter(is_title, lines):
+        below = sorted((l for l in footers if 0 < l['y'] - head['y'] <= max_card and abs(l['x'] - head['x']) <= column),
+                       key=lambda l: l['y'])
+        if not below:
+            continue
+        foot = below[0]
+        body = sorted((l for l in lines if head['y'] < l['y'] < foot['y'] and abs(l['x'] - head['x']) <= column),
+                      key=lambda l: (l['y'], l['x']))
+        if any(is_title(l) for l in body):
+            continue  # another card's title sits between: this footer belongs to that card
+        if not card_preview_matches(body, first or {}):
+            continue
+        cards.append({'title': head, 'footer': foot, 'body': body})
+    return cards
+
+
+def card_preview_matches(body: list[dict], first: dict, *, key_chars: int = 8) -> bool:
+    """The card preview ``body`` lines start with ``first``'s speaker (and its text, for datatype 1)."""
+    speaker = compact(first.get('speaker') or '')
+    if not speaker:
         return True
-    stamp = datetime.strptime(first_time.strip()[:16], '%Y-%m-%d %H:%M')  # archive "2026-10-20 22:27"
-    wanted = f'{stamp.year}年{stamp.month}月{stamp.day}日{stamp:%H:%M}'  # record shows "2026年10月20日 22:27"
-    box = context._shape_box(context.shape('聊天记录窗口', '记录区'), record.size)
-    return any(wanted in re.sub(r'\s+', '', line['text']) for line in context.ocr(record, box))
+    if not (body and starts_like(body[0]['text'], speaker)):
+        return False
+    key = compact(first.get('text') or '')[:key_chars] if first.get('datatype') == 1 else ''
+    if not key:
+        return True
+    preview = compact(''.join(line['text'] for line in body[:2]))
+    rest = re.split(r'[:：]', preview[len(speaker) - 1:], maxsplit=1)
+    return len(rest) == 2 and starts_like(rest[1], key)
 
 
-def open_forward_record(context: WeChatContext, title: str, first_time: str, *, max_pages: int = 120):
-    """Open the merged-forward record ``title`` (verified) and return its window frame.
+def unique_forward_card(lines: list[dict], title: str, first: dict | None = None) -> dict:
+    cards = forward_cards(lines, title, first)
+    if len(cards) != 1:
+        cls = MessageNotVisible if not cards else SceneNotFound
+        raise cls(f'合并转发卡片「{title}」在消息区命中 {len(cards)} 张，须恰好 1 张', [])
+    return cards[0]
 
-    Cards are found by their "聊天记录" footer while scrolling up from the
-    newest message. Each candidate is opened and verified by window title and
-    first entry time; a wrong record is closed again before searching on.
+
+def record_problems(record_title: str, texts: list[str], title: str, first_time: str, first: dict | None) -> list[str]:
+    """Reasons a record window (title, first-screen OCR texts in reading order) is not ``title`` starting with ``first``."""
+    problems = []
+    if norm_text(record_title) != norm_text(title):
+        problems.append(f'窗口标题「{record_title}」≠「{title}」')
+    texts = [compact(text) for text in texts]
+    if first_time:
+        stamp = datetime.strptime(first_time.strip()[:16], '%Y-%m-%d %H:%M')  # archive "2026-10-20 22:27"
+        wanted = f'{stamp.year}年{stamp.month}月{stamp.day}日{stamp:%H:%M}'  # record shows "2026年10月20日 22:27"
+        if not any(wanted in text for text in texts):
+            problems.append(f'首条时间 {wanted} 不在窗口首屏')
+    first = first or {}
+    speaker = compact(first.get('speaker') or '')
+    if speaker:
+        at = next((i for i, text in enumerate(texts) if starts_like(text, speaker)), None)
+        key = compact(first.get('text') or '')[:6] if first.get('datatype') == 1 else ''
+        if at is None:
+            problems.append(f'首条发言人「{first["speaker"]}」不在窗口首屏')
+        elif key and not any(key in text for text in texts[at:at + 4]):
+            problems.append(f'首条内容「{key}」不在首条发言人之后')
+    return problems
+
+
+@gui_entry
+def open_forward_record(context: WeChatContext, title: str, first_time: str, first: dict | None = None, *,
+                        max_pages: int = 30):
+    """Open the merged-forward record ``title`` whose first recorditem is ``first``; return its window frame.
+
+    The card is located with :func:`locate_message` (bottom first, then measured
+    pages upward) and must be the unique :func:`forward_cards` hit; only then is
+    its title clicked, once. The window that opens must show ``title``, the
+    first entry time and speaker, else it is closed unread and
+    :class:`RecordOpenedWrong` (``opened_wrong``) is raised. night13 searched
+    footers alone and opened another card.
     """
     close_record_window(context)
-    scroll_to_latest(context)
-    tried: set[str] = set()
-    previous = None
-    for _ in range(max_pages):
-        panel = context.is_visible('聊天面板', update=True)
-        region = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
-        lines = context.ocr(panel, region)
-        footers = [line for line in lines if re.sub(r'\s+', '', line['text']) == '聊天记录']
-        for footer in sorted(footers, key=lambda line: -line['y']):
-            # A card's own text sits right above its footer; it identifies retries across scrolls.
-            body = ''.join(line['text'] for line in lines
-                           if footer['y'] - 140 < line['y'] < footer['y'] and abs(line['x'] - footer['x']) < 40)
-            if body in tried:
-                continue
-            tried.add(body)
-            context.click_box(panel, (footer['x'], footer['y'], footer['w'], footer['h']))
-            try:
-                record = context.wait_for('聊天记录窗口', timeout=4)[1]
-            except SceneNotFound:
-                continue  # the text was not a forward card footer (or the click missed): next candidate
-            if _record_matches(context, record, title, first_time):
-                return record
-            close_record_window(context)
-            panel = context.is_visible('聊天面板', update=True)
-        x, y, w, h = region
-        current = panel.image[y:y + h, x:x + w]
-        if frames_still(previous, current):
-            break
-        previous = current.copy()
-        scroll_messages(context, 120 * SCROLL_NOTCHES)
-    raise SceneNotFound(f'聊天中没有找到合并转发「{title}」', context.frames)
+    panel, _box, card = locate_message(context, lambda lines: unique_forward_card(lines, title, first),
+                                       attempts=2, max_pages=max_pages)
+    head = card['title']
+    context.click_box(panel, (head['x'], head['y'], head['w'], head['h']))
+    try:
+        record = context.wait_for('聊天记录窗口', timeout=6)[1]
+    except SceneNotFound:
+        close_record_window(context)  # a slow window may still open
+        raise SceneNotFound(f'点击合并转发卡片「{title}」后没有打开聊天记录窗口', context.frames)
+    box = context._shape_box(context.shape('聊天记录窗口', '记录区'), record.size)
+    texts = [line['text'] for line in sorted(context.ocr(record, box), key=lambda l: (l['y'], l['x']))]
+    problems = record_problems(record.title, texts, title, first_time, first)
+    if problems:
+        close_record_window(context)
+        raise RecordOpenedWrong('打开的聊天记录与源消息不一致，已关闭未读：' + '；'.join(problems), context.frames)
+    return record
 
 
 def _file_line(lines: list[dict], file_name: str) -> dict | None:
@@ -600,6 +752,7 @@ def _file_line(lines: list[dict], file_name: str) -> dict | None:
     return best
 
 
+@gui_entry
 def download_record_files(context: WeChatContext, record, file_names: list[str], complete, *,
                           timeout: float = 30.0) -> list[str]:
     """Click each file entry in an open chat-record window so WeChat downloads it.
@@ -626,6 +779,78 @@ def download_record_files(context: WeChatContext, record, file_names: list[str],
             if frame.hwnd not in before and frame.hwnd != record.hwnd:
                 context.windows.close(frame.hwnd)
     return clicked
+
+
+class RecordMismatch(SceneNotFound):
+    """The opened chat-record window does not show the archived entries in order."""
+
+
+@gui_entry
+def read_record_lines(context: WeChatContext, record, *, max_pages: int = 40, timeout: float = 120.0) -> list[dict]:
+    """OCR the chat-record window from the top down, one wheel page at a time until it stops.
+
+    Lines come in reading order; overlap between pages repeats lines, which the
+    in-order matcher tolerates. Each line carries ``page`` (0 = opened view).
+    """
+    box = context._shape_box(context.shape('聊天记录窗口', '记录区'), record.size)
+    x, y, w, h = box
+    lines, previous = [], None
+    deadline = time.monotonic() + timeout
+    for page in range(max_pages):
+        if time.monotonic() > deadline:
+            raise SceneNotFound(f'聊天记录窗口 {timeout:.0f}s 内未读到底', context.frames)
+        record = _record_window(context) or record
+        current = record.image[y:y + h, x:x + w]
+        if frames_still(previous, current):
+            break
+        previous = current.copy()
+        lines += [{**line, 'page': page} for line in sorted(context.ocr(record, box), key=lambda l: (l['y'], l['x']))]
+        context.windows.scroll(record.hwnd, x + w / 2, y + h / 2, -120 * SCROLL_NOTCHES)
+        time.sleep(0.8)
+    return lines
+
+
+RECORD_MEDIA = {2: '图片', 4: '视频', 8: '文件'}
+
+
+def match_record_entries(entries: list[dict], lines: list[dict]) -> list[dict]:
+    """Check archived record ``entries`` (XML order) against the window's OCR ``lines`` in order.
+
+    Text entries (datatype 1) must show their first characters, file entries
+    their (possibly middle-elided) name; image/video entries have no text and
+    are only checked by their speaker line. Raises :class:`RecordMismatch`
+    listing every entry not found; otherwise returns one check per entry.
+    """
+    cursor, checks = 0, []
+    for entry in entries:
+        kind, speaker = entry.get('datatype'), compact(entry.get('speaker') or '')
+        hit = None
+        if kind == 1 and compact(entry.get('text') or ''):
+            text = compact(entry['text'])
+            key = text[:8]
+            for index in range(cursor, len(lines)):
+                got = compact(lines[index]['text'])
+                if key in got or (len(got) >= min(4, len(text)) and text.startswith(got)):
+                    hit = index
+                    break
+        elif kind == 8 and entry.get('file_name'):
+            line = _file_line(lines[cursor:], entry['file_name'])
+            hit = lines.index(line, cursor) if line is not None else None
+        elif speaker:
+            hit = next((index for index in range(cursor, len(lines))
+                        if starts_like(lines[index]['text'], speaker)), None)
+        check = {'data_index': entry.get('data_index'), 'datatype': kind, 'speaker': entry.get('speaker'),
+                 'expected': entry.get('file_name') or entry.get('text') or RECORD_MEDIA.get(kind, ''),
+                 'matched': hit is not None, 'by': 'speaker' if kind not in (1, 8) else 'content'}
+        if hit is not None:
+            check['ocr'] = lines[hit]['text']
+            cursor = hit + 1 if kind in (1, 8) else hit
+        checks.append(check)
+    missing = [check for check in checks if not check['matched']]
+    if missing:
+        raise RecordMismatch('聊天记录窗口与消息 XML 不一致：' + '；'.join(
+            f"#{c['data_index']} {c['speaker'] or ''}「{c['expected']}」未找到" for c in missing), [])
+    return checks
 
 
 def wait_complete(context: WeChatContext, complete, *, timeout: float = 30.0) -> None:
@@ -762,7 +987,8 @@ def locate_latest(context: WeChatContext, locate, *, attempts: int = 5, wait: fl
             time.sleep(wait)
 
 
-def locate_message(context: WeChatContext, locate, *, attempts: int = 5, max_pages: int = 15):
+def locate_message(context: WeChatContext, locate, *, attempts: int = 5, max_pages: int = 15,
+                   timeout: float = 180.0):
     """Like :func:`locate_latest`, but a message not on the bottom screen is searched upward.
 
     After the bottom attempts find 0 hits, the list is wheeled up one page at a
@@ -781,7 +1007,10 @@ def locate_message(context: WeChatContext, locate, *, attempts: int = 5, max_pag
         pass
     try:
         previous = None
+        deadline = time.monotonic() + timeout
         for _ in range(max_pages):
+            if time.monotonic() > deadline:
+                break
             panel, _ = scroll_page(context)
             box = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
             x, y, w, h = box
@@ -838,6 +1067,7 @@ def _box(line: dict) -> tuple:
 FORWARD_MODES = ('合并转发', '逐条转发')
 
 
+@gui_entry
 def forward_merged(context: WeChatContext, chat_name: str, picks: list[str], target_name: str, *,
                    mode: str = '合并转发', reset_chat: str = '文件传输助手', timeout: float = 6.0) -> dict:
     """Multi-select the messages whose visible text contains each of ``picks`` and forward them via bottom-bar ``mode``.
@@ -1010,6 +1240,7 @@ def link_card_line(lines: list[dict], title: str, host: str, *, below: float = 4
     return found[0]
 
 
+@gui_entry
 def share_link(context: WeChatContext, chat_name: str, card_key: str, target_name: str, *, card_host: str,
                reset_chat: str = '文件传输助手', timeout: float = 6.0) -> dict:
     """Forward the visible link card whose text contains ``card_key`` (right-click 转发…) to ``target_name``.
@@ -1025,6 +1256,7 @@ def share_link(context: WeChatContext, chat_name: str, card_key: str, target_nam
     return {**receipt, 'card': receipt.pop('line')}
 
 
+@gui_entry
 def forward_text(context: WeChatContext, chat_name: str, key: str, target_name: str, *, text: str | None = None,
                  reset_chat: str = '文件传输助手', timeout: float = 6.0) -> dict:
     """Forward the message whose text contains ``key`` (unique OCR line, right-click 转发…) to ``target_name``.
@@ -1072,6 +1304,7 @@ def _forward_line(context: WeChatContext, chat_name: str, locate, target_name: s
         _restore_after_forward(context, chat_name, reset_chat)
 
 
+@gui_entry
 def send_text(context: WeChatContext, chat_name: str, text: str, *, timeout: float = 6.0) -> dict:
     """Type single-line ``text`` into the empty draft of ``chat_name`` and press Enter once.
 
@@ -1106,6 +1339,7 @@ def send_text(context: WeChatContext, chat_name: str, text: str, *, timeout: flo
         raise
 
 
+@gui_entry
 def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: str, *, timeout: float = 6.0) -> dict:
     """Right-click the visible message containing ``quote_key``, choose 引用, type ``text`` and press Enter once.
 
@@ -1150,6 +1384,7 @@ def mention_rows(lines: list[dict], nickname: str) -> list[dict]:
     return [line for line in lines if compact(line['text']) == compact(nickname)]
 
 
+@gui_entry
 def mention_send(context: WeChatContext, chat_name: str, nickname: str, text: str, *, timeout: float = 6.0) -> dict:
     """In group ``chat_name`` type @, pick the unique member row ``nickname`` from the popup, type ``text``, Enter once.
 
@@ -1212,6 +1447,7 @@ def wait_file_stable(path: Path, *, timeout: float = 60.0, settle: float = 1.5, 
         sleep(poll)
 
 
+@gui_entry
 def download_video(context: WeChatContext, chat_name: str, thumbnail: Path, original: Path, *,
                    reset_chat: str = '文件传输助手', timeout: float = 60.0) -> dict:
     """Open the video bubble showing ``thumbnail`` so WeChat downloads ``original``; close the player again.
@@ -1297,6 +1533,7 @@ def _restore_once(context: WeChatContext, chat_name: str, reset_chat: str) -> No
 RECALL_NOTICE = '你撤回了一条消息'
 
 
+@gui_entry
 def recall_message(context: WeChatContext, chat_name: str, key: str, *, timeout: float = 6.0) -> dict:
     """Right-click this account's visible message starting with ``key``, choose the single 撤回.
 
@@ -1367,6 +1604,7 @@ def _sticker_panel(context: WeChatContext):
     return panels[0]
 
 
+@gui_entry
 def send_sticker(context: WeChatContext, chat_name: str, index: int = 0, *, timeout: float = 6.0) -> dict:
     """Send the ``index``-th favourite sticker (收藏 tab, reading order) to ``chat_name`` with one click.
 
