@@ -1,4 +1,4 @@
-"""唤醒：真 @ 后 wake_minutes 内由 qwen（替身）判断隐含 @；三种交互重新计满；硬规则不调 qwen。"""
+"""跟聊档：点名后 follow_minutes 内由 qwen（替身）判断是否对机器人说话；三种交互重新计满；硬规则不调 qwen。"""
 import pytest
 
 from backend.core.messaging.wechat_direct import commands, config as direct_config, wake
@@ -20,6 +20,7 @@ class Judge:
 
 
 def setup(tmp_path, judge, *replies, **chat_values):
+    chat_values = {'trigger_mode': 'follow', 'follow_minutes': 6, **chat_values}
     relay = FakeRelay(*[{'status': 'ok', 'text': r} for r in replies] or [{'status': 'ok', 'text': '好'}])
     worker, inbox, clock, store, sent, _, chat = build(
         tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0, **chat_values), wake_judge=judge)
@@ -112,9 +113,9 @@ def test_qwen_error_timeout_or_garbage_is_no():
     assert '长' * 201 not in judge.calls[0] and '第3条' not in judge.calls[0] and '第4条' in judge.calls[0]
 
 
-def test_wake_minutes_zero_disables_and_config_validation(tmp_path, monkeypatch):
+def test_mention_mode_disables_window_and_config_validation(tmp_path, monkeypatch):
     judge = Judge('是')
-    worker, inbox, relay, *_ = setup(tmp_path, judge, '一', wake_minutes=0)
+    worker, inbox, relay, *_ = setup(tmp_path, judge, '一', trigger_mode='mention')
     say(inbox, '@管家 在吗', T0, mention=True)
     worker.step()
     say(inbox, '那个呢', T0 + 10)
@@ -123,13 +124,16 @@ def test_wake_minutes_zero_disables_and_config_validation(tmp_path, monkeypatch)
     from backend.core.messaging import wechat_agent
     monkeypatch.setattr(wechat_agent, 'agent_root', lambda: tmp_path)
     base = make_chat(tmp_path)
-    base.pop('wake_minutes', None)
-    assert direct_config.save_config({'chats': [base], 'model': None},
-                                     legacy_config={'hooks': []})['chats'][0]['wake_minutes'] == 6
-    for bad in (-1, 1.5, True, '6'):
-        with pytest.raises(ValueError, match='wake_minutes'):
-            direct_config.save_config({'chats': [{**base, 'wake_minutes': bad}], 'model': None},
-                                      legacy_config={'hooks': []})
+    saved = direct_config.save_config({'chats': [{**base, 'wake_minutes': 6}], 'model': None},
+                                      legacy_config={'hooks': []})['chats'][0]
+    assert (saved['trigger_mode'], saved['follow_minutes']) == ('follow', 10) and 'wake_minutes' not in saved
+    for bad in (0, -1, 1.5, True, '6'):
+        with pytest.raises(ValueError, match='follow_minutes'):
+            direct_config.save_config({'chats': [{**base, 'trigger_mode': 'follow', 'follow_minutes': bad}],
+                                       'model': None}, legacy_config={'hooks': []})
+    with pytest.raises(ValueError, match='trigger_mode'):
+        direct_config.save_config({'chats': [{**base, 'trigger_mode': 'default'}], 'model': None},
+                                  legacy_config={'hooks': []})
 
 
 def test_status_lines_for_wake():

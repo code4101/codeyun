@@ -382,6 +382,9 @@ class ListingCrawler:
                 if self.state.get('stopped_reason') in ('max_bytes', 'max_files'):
                     break
             self.state['status'] = 'done'
+            if (self.state.get('total') is None and self.cfg.get('list_format') == 'html' and rows
+                    and not self.state.get('stopped_reason')):
+                self.state['total'] = len(rows)  # HTML 列表无总数：按 link_pattern/max_pages 划定的范围取全即算全量
         except SiteBlocked as exc:
             self.state.update(status='refused', error=str(exc))
             self.log(f'REFUSED {exc}')

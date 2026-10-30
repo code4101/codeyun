@@ -1,3 +1,5 @@
+import re as _re
+from backend.core.messaging.wechat_trigger import auto_trigger
 """Owner @ requests admit new groups; ordinary conversation never calls a model.
 
 The creation message is durable input for the normal group worker. Config keeps
@@ -38,7 +40,14 @@ def chat_display_name(source, chat_id: str) -> str:
     raise ValueError('Creation request group is not visible to the robot')
 
 
-def build_group_hook(account_id: str, chat_id: str, name: str, scope: str, *, registration_message_id: str) -> dict:
+def event_member_count(event: dict) -> int | None:
+    """Group size (incl. the bot) from the message source <membercount>, when present."""
+    found = _re.search(r'<membercount>(\d+)</membercount>', str(event.get('source') or ''))
+    return int(found.group(1)) if found else None
+
+
+def build_group_hook(account_id: str, chat_id: str, name: str, scope: str, *, registration_message_id: str,
+                     member_count: int | None = None) -> dict:
     """Owner-scoped general group hook shared by @-registration and /bot on."""
     from backend.core.messaging.wechat_agent import OWNER_ACCOUNT, ATTENDANCE_MENTION_ALIASES
     return {'key':'group-'+chat_id.split('@')[0], 'account_id':account_id,
@@ -46,7 +55,7 @@ def build_group_hook(account_id: str, chat_id: str, name: str, scope: str, *, re
         'description':'本群业务范围（由核验的项目所有者指定）：'+scope+
             '。普通成员可提出本群问题；工程操作及扩大范围仍需项目所有者交办。',
         'priority_sender_ids':[OWNER_ACCOUNT], 'mention_ids':[account_id],
-        'mention_aliases':ATTENDANCE_MENTION_ALIASES, 'trigger_mode':'follow', 'follow_minutes':10,
+        'mention_aliases':ATTENDANCE_MENTION_ALIASES, **auto_trigger({}, member_count),
         'message_routing':True,
         'registration_message_id':registration_message_id}
 
@@ -75,7 +84,7 @@ def register_group(event: dict, account_id: str, source, store) -> dict | None:
                               start_message_id=existing['registration_message_id'])
         return {'created':False, 'hook':existing}
     hook = build_group_hook(account_id, event['chat_id'], chat_display_name(source, event['chat_id']), scope,
-                            registration_message_id=event['message_id'])
+                            registration_message_id=event['message_id'], member_count=event_member_count(event))
     save_config({**config, 'hooks':[*config.get('hooks', []), hook]}, expected_config=config)
     store.ensure_hook(hook['key'], account_id, hook['chat_id'], start_message_id=event['message_id'])
     return {'created':True, 'hook':hook}

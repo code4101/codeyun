@@ -437,7 +437,7 @@ def test_daily_sessions_respect_midnight_and_two_hour_boundary():
 def test_cross_day_unmentioned_question_routes_before_new_daily_thread(store, domain):
     ingest(store, message(1, "补充昨天的问题"))
     store.update_hook("test", thread_id="yesterday", session_day="2000-01-01", last_question_at=time.time() - 7201)
-    hook = {**HOOK, "followup_seconds": 0, "domain": domain}
+    hook = {**HOOK, "trigger_mode": "all", "domain": domain}
     class RoutingClient(CandidateClient):
         def __init__(self):
             super().__init__()
@@ -458,7 +458,7 @@ def test_cross_day_unrelated_chatter_does_not_create_new_thread(store, domain):
     class IgnoreClient(CandidateClient):
         def run(self, *args, **kwargs):
             return {"action": "ignore", "text": "", "summary": "", "question_seqs": []}
-    assert service(store).process_hook({**HOOK, "followup_seconds": 0, "domain": domain}, IgnoreClient())
+    assert service(store).process_hook({**HOOK, "trigger_mode": "all", "domain": domain}, IgnoreClient())
     assert store.hook("test")["thread_id"] == "yesterday"
 
 

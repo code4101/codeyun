@@ -29,9 +29,9 @@ HELP_TEXT = """直连机器人命令（群里需 @ 我）：
 /btw 问题 插话提问，不打断主线
 /new 换新会话（仅主人）
 /bot 查看配置；/bot on|off；/bot role 说明；/bot cwd 路径；/bot name 称呼；/bot agent cc|cx（仅主人）
-/bot wake 分钟：@ 后的唤醒时长，0–60，0 为关闭（仅主人）"""
-WAKE_USAGE = '用法：/bot wake 分钟（0–60 的整数，0 表示关闭唤醒）'
-WAKE_MAX_MINUTES = 60
+/bot mode 点名|跟聊|全收 [跟聊分钟]：触发档位（仅主人）"""
+MODE_USAGE = '用法：/bot mode 点名|跟聊|全收 [跟聊分钟 1–1440]'
+MODE_NAMES = {'点名': 'mention', 'mention': 'mention', '跟聊': 'follow', 'follow': 'follow', '全收': 'all', 'all': 'all'}
 AGENT_USAGE = '用法：/bot agent cc 或 /bot agent cx（cc=Claude Code，cx=Codex）'
 _MENTION = re.compile(r'^@[^\s，,:：]+[\s，,:：]*')
 
@@ -147,8 +147,8 @@ def handle(runtime, account_id: str, row: dict):
             return f'目录不存在：{path}'
         _update(chat['key'], cwd=str(Path(path).resolve()))
         return f'工作目录已设为 {Path(path).resolve()}'
-    if sub == 'wake':
-        return set_wake(runtime, chat, args[1] if len(args) == 2 else '')
+    if sub == 'mode':
+        return set_mode(runtime, chat, args[1:])
     if sub == 'agent':
         return switch_agent(runtime, chat, args[1].lower() if len(args) == 2 else '')
     if sub == 'name' and len(args) >= 2:
@@ -166,14 +166,21 @@ def split_agent(text: str) -> tuple[str, str]:
     return (first.lower(), rest.strip()) if first.lower() in {'cc', 'cx'} else ('cc', text)
 
 
-def set_wake(runtime, chat: dict, value: str) -> str:
-    """写入 wake_minutes；正在唤醒中的聊天立即按新值从现在起计满，0 立即关闭。"""
-    if not re.fullmatch(r'\d{1,2}', value or '') or int(value) > WAKE_MAX_MINUTES:
-        return WAKE_USAGE
-    minutes = int(value)
-    _update(chat['key'], wake_minutes=minutes)
-    runtime.reset_wake(chat['key'], minutes)
-    return '唤醒已关闭，只认 @' if minutes == 0 else f'唤醒时长已设为 {minutes} 分钟'
+def set_mode(runtime, chat: dict, args: list[str]) -> str:
+    """写入触发档位（下一条消息起生效）；跟聊档按新时长从现在起计满，其他档关闭唤醒窗口。"""
+    from backend.core.messaging.wechat_trigger import MODE_LABELS, trigger_settings
+    if not args or len(args) > 2 or args[0].lower() not in MODE_NAMES or (len(args) == 2 and not args[1].isdigit()):
+        return MODE_USAGE
+    changes = {'trigger_mode': MODE_NAMES[args[0].lower()], 'trigger_manual': True}
+    if len(args) == 2:
+        changes['follow_minutes'] = int(args[1])
+    try:
+        mode, minutes = trigger_settings({**chat, **changes})
+    except ValueError:
+        return MODE_USAGE
+    _update(chat['key'], **changes)
+    runtime.reset_wake(chat['key'], minutes if mode == 'follow' else 0)
+    return f"触发档位已设为{MODE_LABELS[mode]}" + (f'（{minutes} 分钟）' if mode == 'follow' else '')
 
 
 def switch_agent(runtime, chat: dict, agent: str) -> str:

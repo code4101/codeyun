@@ -92,30 +92,6 @@ def test_restart_keeps_draft_and_new_correction_blocks_send(tmp_path):
     assert [m['seq'] for m in store.pending_messages('group')]==[1,2]
 
 
-def test_semantic_routing_separates_new_question_from_main_correction(tmp_path, monkeypatch):
-    store=fixture_store(tmp_path)
-    ingest(store,1,'你是什么模型',['bot'])
-    ingest(store,2,'改选第2个',['bot'])
-    import json
-    from backend.core.ai import chat
-    class Client:
-        def __getattr__(self, name):
-            raise AssertionError('Router accessed paid client')
-    def local_chat(**kwargs):
-        assert kwargs['provider_id'] == 'ollama'
-        seq = json.loads(kwargs['messages'][0]['content'])['message']['seq']
-        return {'content': json.dumps({'action':'reply' if seq==1 else 'defer', 'text':'model-X', 'question_seqs':[seq]})}
-    monkeypatch.setattr(chat, 'chat_with_provider', local_chat)
-    sent=[]
-    svc=SimpleNamespace(store=store,workers=[],last_error=None,last_poll_at=None,config={},
-        stop_event=threading.Event(),sender=lambda *a,**kw:sent.append(a) or {},poll_once=lambda:None)
-    assert process_message_routes(svc,HOOK,Client())
-    assert process_message_routes(svc,HOOK,Client())
-    assert process_message_routes(svc,HOOK,Client())
-    assert sent==[('1@chatroom','model-X')]
-    assert [m['seq'] for m in store.pending_messages('group')]==[2]
-
-
 def test_routing_enable_preserves_inputs_of_existing_active_writer(tmp_path):
     store=AgentStore(tmp_path/'events.sqlite')
     store.ensure_hook('group','bot','1@chatroom')
@@ -207,61 +183,11 @@ def test_expired_unmentioned_closeout_never_wakes_model_or_writer(tmp_path, monk
     assert not store.status()['outbox']
 
 
-@pytest.mark.parametrize('mentioned', [True, False])
-@pytest.mark.parametrize('question_seqs', [None, [], [1], [999]])
-def test_closeout_can_be_ignored_without_losing_explicit_request(tmp_path, monkeypatch, mentioned, question_seqs):
-    import json
-    from backend.core.ai import chat
-    store = fixture_store(tmp_path)
-    ingest(store, 1, '没事，机器人已经处理好了，这几个问题都是可以自动化的', ['bot'] if mentioned else [])
-    store.update_hook('group', thread_id='daily', awake_until=time.time() + 300)
-    monkeypatch.setattr(chat, 'chat_with_provider', lambda **kw: {
-        'content': json.dumps({'action': 'ignore', 'text': '', 'question_seqs': question_seqs, 'summary': '结案告知，无新请求'})})
-    svc = SimpleNamespace(store=store, workers=[], last_error=None)
-    assert process_message_routes(svc, {**HOOK, 'followup_seconds': 300}, None)
-    assert store.message_routes('group')[0]['lane'] == ('main' if mentioned or question_seqs == [999] else 'ignored')
-    assert not store.status()['outbox']
-
-
-def test_expired_explicit_question_still_gets_quick_answer(tmp_path, monkeypatch):
-    from backend.core.ai import chat
-    store = fixture_store(tmp_path)
-    ingest(store, 1, '什么是自动化？', ['bot'])
-    store.update_hook('group', thread_id='daily', awake_until=time.time() - 7200)
-    monkeypatch.setattr(chat, 'chat_with_provider', lambda **kw: {
-        'content': '{"action":"reply","text":"由程序自动完成任务。","question_seqs":[1]}'})
-    svc = SimpleNamespace(store=store, workers=[], last_error=None)
-    assert process_message_routes(svc, {**HOOK, 'followup_seconds': 300}, None)
-    assert store.message_routes('group')[0]['lane'] == 'reply'
-
-
 def test_judge_only_router_defers_its_answer_to_main(monkeypatch):
     from backend.core.messaging import wechat_message_routing as routing
     monkeypatch.setattr(routing, 'classify_local', lambda *a: {'action': 'reply', 'text': '已接收', 'question_seqs': [1]})
     assert routing.classify(None, {**HOOK, 'router_answers': False}, None, {'seq': 1}, [])['action'] == 'defer'
     assert routing.classify(None, HOOK, None, {'seq': 1}, [])['action'] == 'reply'
-
-
-def test_defer_and_sent_quick_reply_restart_followup_window(tmp_path, monkeypatch):
-    import json
-    from backend.core.ai import chat
-    store = fixture_store(tmp_path)
-    ingest(store, 1, '你是什么模型', ['bot'])
-    ingest(store, 2, '帮我改一版设计', ['bot'])
-    def local_chat(**kwargs):
-        seq = json.loads(kwargs['messages'][0]['content'])['message']['seq']
-        return {'content': json.dumps({'action': 'reply' if seq == 1 else 'defer', 'text': 'model-X', 'question_seqs': [seq]})}
-    monkeypatch.setattr(chat, 'chat_with_provider', local_chat)
-    svc = SimpleNamespace(store=store, workers=[], last_error=None, last_poll_at=None, config={},
-                          stop_event=threading.Event(), sender=lambda *a, **kw: {}, poll_once=lambda: None)
-    hook = {**HOOK, 'followup_seconds': 300}
-    assert process_message_routes(svc, hook, None)  # seq 1 -> quick reply lane
-    store.update_hook('group', awake_until=0)
-    assert process_message_routes(svc, hook, None)  # seq 2 -> main: window restarts
-    assert store.hook('group')['awake_until'] > time.time() + 290
-    store.update_hook('group', awake_until=0)
-    assert process_message_routes(svc, hook, None)  # quick reply sent: window restarts
-    assert store.hook('group')['awake_until'] > time.time() + 290
 
 
 def ingest_from(store, seq, sender, text, *, ts, mentions=None):
@@ -276,28 +202,68 @@ def ingest_from(store, seq, sender, text, *, ts, mentions=None):
     ('owner', {'priority_sender_ids': ['owner']}, 'other', 600, 'ignored'),
     ('stranger', {}, None, 30, 'ignored'),                                 # 非群主也非唤醒者
 ])
-def test_owner_or_waker_followup_skips_router(tmp_path, monkeypatch, sender, hook_extra, between, gap, expected):
-    from backend.core.ai import chat
+
+def _routing_service(store, judge=None):
+    return SimpleNamespace(store=store, workers=[], last_error=None, last_poll_at=None, config={},
+                           trigger_judge=judge or (lambda *a, **k: pytest.fail('model must not be asked')))
+
+
+@pytest.mark.parametrize('mode,text,mentions,expected', [
+    ('mention', '随便聊', None, 'ignored'),
+    ('mention', '@bot 问题', ['bot'], 'main'),
+    ('all', '随便聊', None, 'main'),
+    ('all', '@张三 你看', ['zhang'], 'ignored'),
+])
+def test_trigger_modes_route_without_model(tmp_path, mode, text, mentions, expected):
     store = fixture_store(tmp_path)
-    now = time.time()
-    def handled(seq, sender, text, ts, mentions=None):
-        ingest_from(store, seq, sender, text, ts=ts, mentions=mentions)
-        for m in store.pending_messages('group', all_lanes=True):
-            store.ignore_unaddressed_message('group', m['seq'])
-    handled(1, 'player', '@bot 设计一下', now - gap - 100, ['bot'])
-    ingest_from(store, 2, 'bot', '设计如下', ts=now - gap)
-    if between:
-        handled(3, between, '哈哈', now - 5)
-    ingest_from(store, 4, sender, '你这设计太难评了，不行啊', ts=now)
-    target = store.pending_messages('group', all_lanes=True)[0]['seq']
-    store.update_hook('group', thread_id='daily', awake_until=now + 300)
-    monkeypatch.setattr(chat, 'chat_with_provider', lambda **kw: {
-        'content': '{"action":"ignore","text":"","question_seqs":[],"summary":"闲聊"}'})
-    svc = SimpleNamespace(store=store, workers=[], last_error=None)
-    assert process_message_routes(svc, {**HOOK, 'followup_seconds': 300, **hook_extra}, None)
-    route = {r['seq']: r['lane'] for r in store.message_routes('group')}[target]
-    assert route == expected
-    decision = store.get_meta(f'router_decision:group:{target}')
-    assert decision['source'] == ('followup_rule' if expected == 'main' else 'local_router')
-    if expected == 'ignored':
-        assert '"action":"ignore"' in decision['raw']
+    ingest(store, 1, text, mentions)
+    assert process_message_routes(_routing_service(store), {**HOOK, 'trigger_mode': mode}, None)
+    assert store.message_routes('group')[0]['lane'] == expected
+    assert store.get_meta('router_decision:group:1')['mode'] == mode
+
+
+@pytest.mark.parametrize('answer,expected', [('是', 'main'), ('否', 'ignored')])
+def test_follow_window_asks_model_only_yes_no_and_renews(tmp_path, answer, expected):
+    store = fixture_store(tmp_path)
+    ingest(store, 1, '那第二个呢')
+    store.update_hook('group', awake_until=time.time() + 60)
+    calls = []
+    svc = _routing_service(store, lambda system, user, timeout=None: calls.append(user) or answer)
+    before = store.hook('group')['awake_until']
+    assert process_message_routes(svc, {**HOOK, 'trigger_mode': 'follow', 'follow_minutes': 10}, None)
+    assert store.message_routes('group')[0]['lane'] == expected and len(calls) == 1
+    after = store.hook('group')['awake_until']
+    assert (after > before + 300) if answer == '是' else (after == before)
+    assert store.get_meta('router_decision:group:1')['judged'] is True
+
+
+def test_follow_expired_window_skips_without_model(tmp_path):
+    store = fixture_store(tmp_path)
+    ingest(store, 1, '那第二个呢')
+    store.update_hook('group', awake_until=time.time() - 1)
+    assert process_message_routes(_routing_service(store), {**HOOK, 'trigger_mode': 'follow'}, None)
+    assert store.message_routes('group')[0]['lane'] == 'ignored'
+
+
+def test_config_edit_applies_to_next_message_without_reload(tmp_path, monkeypatch):
+    import json
+    import os
+    from backend.core.messaging import wechat_agent
+    from backend.core.messaging.wechat_agent import WechatAgentService
+    monkeypatch.setattr(wechat_agent, 'agent_root', lambda: tmp_path)
+    store = fixture_store(tmp_path)
+    config = {'hooks': [{**HOOK, 'trigger_mode': 'mention'}]}
+    (tmp_path / 'config.json').write_text(json.dumps(config), encoding='utf-8')
+    svc = _routing_service(store)
+    svc.config = json.loads(json.dumps(config))
+    svc._refresh_hot_fields = lambda: WechatAgentService._refresh_hot_fields(svc)
+    current = lambda: WechatAgentService.current_hook(svc, HOOK)
+    ingest(store, 1, '随便聊')
+    assert process_message_routes(svc, current(), None)
+    assert store.message_routes('group')[-1]['lane'] == 'ignored'
+    (tmp_path / 'config.json').write_text(json.dumps({'hooks': [{**HOOK, 'trigger_mode': 'all'}]}), encoding='utf-8')
+    os.utime(tmp_path / 'config.json', (time.time() + 5, time.time() + 5))  # a page edit = new mtime
+    ingest(store, 2, '再随便聊')
+    assert current()['trigger_mode'] == 'all'
+    assert process_message_routes(svc, current(), None)
+    assert {r['seq']: r['lane'] for r in store.message_routes('group')}[2] == 'main'

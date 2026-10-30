@@ -14,7 +14,12 @@ import tomllib
 
 STATUS_LABELS = {'idle': '空闲', 'running': '处理中', 'failed': '失败', 'replied': '空闲', 'cancelled': '空闲',
                  'uncertain': '失败'}
-WAKE_LABELS = {'default': '默认', 'mentions': '仅 @', 'all_members': '所有成员'}
+from backend.core.messaging.wechat_trigger import MODE_LABELS, MODES, HOT_FIELDS, trigger_settings
+
+
+def _trigger_label(entry: dict) -> str:
+    mode, minutes = trigger_settings(entry)
+    return f'{MODE_LABELS[mode]}（{minutes} 分钟）' if mode == 'follow' else MODE_LABELS[mode]
 ROUTER_LABEL = 'qwen3.5:4b（本地）'
 
 
@@ -112,7 +117,7 @@ def build_rows(root: Path, *, claude_settings: Path, codex_config: Path) -> list
         rows.append({
             'id': entry_id('legacy', key), 'kind': 'legacy', '_order': hook.get('order'),
             'values': {'enabled': hook.get('enabled', True) is not False, 'processor': processor,
-                       'wake_mode': hook.get('wake_mode', 'default'), 'message_routing': bool(hook.get('message_routing'))},
+                       'trigger_mode': trigger_settings(hook)[0], 'follow_minutes': trigger_settings(hook)[1]},
             'group': _group_of(hook),
             'name': hook.get('name') or hook.get('title') or '',
             'chat_type': '私聊' if hook.get('kind') in {'private', 'owner_private'} or not str(chat).endswith('@chatroom') else '群聊',
@@ -121,8 +126,8 @@ def build_rows(root: Path, *, claude_settings: Path, codex_config: Path) -> list
             'status': _status(state['status'], state['last_error']) if state else '',
             'agent': processor,
             'model': model_family(processor, claude=claude, codex=codex, override=hook.get('model')),
-            'router': ROUTER_LABEL if routed else '无',
-            'wake': WAKE_LABELS.get(hook.get('wake_mode', 'default'), hook.get('wake_mode') or ''),
+            'router': ROUTER_LABEL if trigger_settings(hook)[0] == 'follow' else '无',
+            'wake': '全收' if hook.get('kind') == 'owner_private' else _trigger_label(hook),
             'cwd': '',
             'last_message_at': _fmt(_scalar(events, 'SELECT MAX(timestamp) FROM inbox WHERE account_id=? AND chat_id=?',
                                             (account, chat))),
@@ -135,11 +140,12 @@ def build_rows(root: Path, *, claude_settings: Path, codex_config: Path) -> list
             continue
         key, agent = chat.get('key', ''), chat.get('agent', 'cc')
         turn = _query(direct_db, 'SELECT status,error FROM turns WHERE chat_key=? ORDER BY id DESC LIMIT 1', (key,))
-        wake_minutes = chat.get('wake_minutes', 6)
+        private = chat.get('kind') != 'group'
+        mode, minutes = ('all', trigger_settings(chat)[1]) if private else trigger_settings(chat)
         rows.append({
             'id': entry_id('direct', key), 'kind': 'direct', '_order': chat.get('order'),
             'values': {'enabled': chat.get('enabled', True) is not False, 'agent': agent,
-                       'wake_minutes': wake_minutes, 'cwd': chat.get('cwd') or ''},
+                       'trigger_mode': mode, 'follow_minutes': minutes, 'cwd': chat.get('cwd') or ''},
             'group': _group_of(chat),
             'name': chat.get('title') or '',
             'chat_type': '群聊' if chat.get('kind') == 'group' else '私聊',
@@ -149,8 +155,8 @@ def build_rows(root: Path, *, claude_settings: Path, codex_config: Path) -> list
             'agent': agent,
             'model': model_family(agent, claude=claude, codex=codex,
                                   override=direct.get('model') if agent == 'cc' else None),
-            'router': f'唤醒判断 qwen3.5:4b（{wake_minutes} 分钟）' if wake_minutes else '无',
-            'wake': '@ 唤醒',
+            'router': f'跟聊判断 qwen3.5:4b（{minutes} 分钟）' if mode == 'follow' else '无',
+            'wake': MODE_LABELS[mode] + (f'（{minutes} 分钟）' if mode == 'follow' else ''),
             'cwd': chat.get('cwd') or '',
             'last_message_at': _fmt(_scalar(events, 'SELECT MAX(timestamp) FROM inbox WHERE account_id=? AND chat_id=?',
                                             (chat.get('account_id', ''), chat.get('chat_id', '')))),
@@ -184,7 +190,7 @@ def default_root() -> Path:
 
 
 COLUMNS = [('group', '分组'), ('name', '聊天'), ('chat_type', '类型'), ('system', '体系'), ('enabled', '启用'), ('status', '运行状态'),
-           ('agent', '智能体'), ('model', '模型系列'), ('router', '前置分流'), ('wake', '唤醒方式'),
+           ('agent', '智能体'), ('model', '模型系列'), ('router', '前置分流'), ('wake', '触发档位'),
            ('cwd', '工作目录'), ('last_message_at', '最近消息'), ('last_reply_at', '最近回复')]
 
 
@@ -226,13 +232,14 @@ def entry_id(kind: str, key: str) -> str:
 
 def _rules() -> dict:
     from backend.core.messaging.wechat_agent import PROCESSORS
-    from backend.core.messaging.wechat_direct.commands import WAKE_MAX_MINUTES
     from backend.core.messaging.wechat_direct.config import AGENTS
     rules = {
         'legacy': {'enabled': lambda v: type(v) is bool, 'processor': lambda v: v in PROCESSORS,
-                   'wake_mode': lambda v: v in WAKE_LABELS, 'message_routing': lambda v: type(v) is bool},
+                   'trigger_mode': lambda v: v in MODES,
+                   'follow_minutes': lambda v: type(v) is int and 1 <= v <= 1440},
         'direct': {'enabled': lambda v: type(v) is bool, 'agent': lambda v: v in AGENTS,
-                   'wake_minutes': lambda v: type(v) is int and 0 <= v <= WAKE_MAX_MINUTES,
+                   'trigger_mode': lambda v: v in MODES,
+                   'follow_minutes': lambda v: type(v) is int and 1 <= v <= 1440,
                    'cwd': lambda v: isinstance(v, str) and bool(v.strip())},
     }
     for kind_rules in rules.values():
@@ -251,15 +258,16 @@ def _valid_group(value) -> bool:
 def edit_options() -> dict:
     """下拉选项取自代码里实际支持的集合。"""
     from backend.core.messaging.wechat_agent import PROCESSORS
-    from backend.core.messaging.wechat_direct.commands import WAKE_MAX_MINUTES
     from backend.core.messaging.wechat_direct.config import AGENTS
     return {'legacy': {'processor': sorted(PROCESSORS),
-                       'wake_mode': [{'value': k, 'label': v} for k, v in WAKE_LABELS.items()]},
-            'direct': {'agent': sorted(AGENTS), 'wake_minutes': {'min': 0, 'max': WAKE_MAX_MINUTES}}}
+                       'trigger_mode': [{'value': k, 'label': MODE_LABELS[k]} for k in MODES],
+                       'follow_minutes': {'min': 1, 'max': 1440}},
+            'direct': {'agent': sorted(AGENTS), 'trigger_mode': [{'value': k, 'label': MODE_LABELS[k]} for k in MODES],
+                       'follow_minutes': {'min': 1, 'max': 1440}}}
 
 
-_FIELD_DEFAULTS = {'enabled': True, 'processor': 'codex', 'wake_mode': 'default', 'message_routing': False,
-                   'agent': 'cc', 'wake_minutes': 6, 'cwd': '', 'group': ''}
+_FIELD_DEFAULTS = {'enabled': True, 'processor': 'codex', 'trigger_mode': 'mention', 'follow_minutes': 10,
+                   'agent': 'cc', 'cwd': '', 'group': ''}
 
 
 def _file(root: Path, kind: str) -> tuple[Path, str]:
@@ -316,8 +324,9 @@ def update_entry(root: Path, row_id: str, field: str, value, *, reload=None) -> 
                       if isinstance(e, dict) and entry_id(kind, e.get('key', '')) == row_id), None)
         if entry is None:
             raise EditError('条目不存在或已被移除，请刷新')
-        current = _group_of(entry) if field == 'group' else entry.get(field, _FIELD_DEFAULTS[field])
-        if (bool(current) if field == 'message_routing' else current) == value:
+        current = (_group_of(entry) if field == 'group' else trigger_settings(entry)[field == 'follow_minutes']
+                   if field in {'trigger_mode', 'follow_minutes'} else entry.get(field, _FIELD_DEFAULTS[field]))
+        if current == value:
             return {'changed': False}
         changes = {field: value}
         if kind == 'direct' and field == 'agent':
@@ -329,11 +338,19 @@ def update_entry(root: Path, row_id: str, field: str, value, *, reload=None) -> 
         if field == 'group' and not value:
             entry.pop('group', None)  # 移出分组：不留空字段
         else:
+            if field in {'trigger_mode', 'follow_minutes'}:
+                # Pin both trigger fields and drop the replaced wake settings on first edit.
+                mode, minutes = trigger_settings(entry)
+                entry.setdefault('trigger_mode', mode)
+                entry.setdefault('follow_minutes', minutes)
+                for old in ('wake_mode', 'followup_seconds', 'router_answers', 'wake_minutes'):
+                    entry.pop(old, None)
+                changes['trigger_manual'] = True  # 手动设置：人数变化不再覆盖
             entry.update(changes)  # 原位更新：键顺序与其他字段不变
         _validate(root, kind, data)
         _write_raw(path, data)
     result = {'changed': True}
-    if kind == 'legacy' and field not in DISPLAY_FIELDS:
+    if kind == 'legacy' and field not in DISPLAY_FIELDS and field not in HOT_FIELDS:  # hot: next message
         if reload is None:
             from backend.core.messaging.wechat_agent import request_wechat_agent_reload as reload
         result['reload'] = reload()

@@ -66,26 +66,26 @@
         </template>
       </el-table-column>
       <el-table-column prop="model" label="模型系列" />
-      <el-table-column label="前置分流">
+      <el-table-column label="触发档位">
+        <template #header>
+          触发档位
+          <el-tooltip placement="top" content="点名：只认 @机器人或引用机器人的消息；跟聊：被点名后若干分钟内由本地模型判断是否在对机器人说话；全收：每条都处理，明确 @ 或引用别人的除外。改完下一条消息起生效，无需重启。">
+            <span class="hint">?</span>
+          </el-tooltip>
+        </template>
         <template #default="{ row }">
-          <el-select placeholder="" v-if="row.kind === 'legacy'" :model-value="row.values.message_routing" size="small" class="sel-xs"
-                     :disabled="saving[row.id]" @change="(v: boolean) => save(row, 'message_routing', v)">
-            <el-option label="有" :value="true" />
-            <el-option label="无" :value="false" />
+          <el-select placeholder="" :model-value="row.values.trigger_mode" size="small" class="sel-md"
+                     :disabled="saving[row.id]" @change="(v: string) => save(row, 'trigger_mode', v)">
+            <el-option v-for="w in options?.[row.kind as 'legacy' | 'direct']?.trigger_mode ?? []" :key="w.value"
+                       :label="w.label" :value="w.value" />
           </el-select>
-          <span v-else>{{ row.router }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="唤醒方式">
+      <el-table-column label="跟聊分钟">
         <template #default="{ row }">
-          <el-select placeholder="" v-if="row.kind === 'legacy'" :model-value="row.values.wake_mode" size="small" class="sel-md"
-                     :disabled="saving[row.id]" @change="(v: string) => save(row, 'wake_mode', v)">
-            <el-option v-for="w in options?.legacy.wake_mode ?? []" :key="w.value" :label="w.label" :value="w.value" />
-          </el-select>
-          <el-select placeholder="" v-else :model-value="row.values.wake_minutes" size="small" class="sel-md"
-                     :disabled="saving[row.id]" @change="(v: number) => save(row, 'wake_minutes', v)">
-            <el-option v-for="m in wakeMinuteChoices" :key="m" :label="m === 0 ? '关闭（只认 @）' : `${m} 分钟`" :value="m" />
-          </el-select>
+          <el-input-number v-if="row.values.trigger_mode === 'follow'" :model-value="row.values.follow_minutes"
+                           :min="1" :max="1440" size="small" controls-position="right" class="minutes-input"
+                           :disabled="saving[row.id]" @change="(v: number | undefined) => v && save(row, 'follow_minutes', v)" />
         </template>
       </el-table-column>
       <el-table-column label="工作目录">
@@ -192,11 +192,6 @@ function spanMethod({ row, columnIndex }: { row: TableItem; columnIndex: number 
 function rowClassName({ row, rowIndex }: { row: TableItem; rowIndex: number }) {
   return `wb-i-${rowIndex}${row.header ? ' group-row' : ''}`
 }
-
-const wakeMinuteChoices = computed(() => {
-  const range = options.value?.direct.wake_minutes ?? { min: 0, max: 60 }
-  return Array.from({ length: range.max - range.min + 1 }, (_, i) => range.min + i)
-})
 
 function errorDetail(error: unknown, fallback: string): string {
   const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail

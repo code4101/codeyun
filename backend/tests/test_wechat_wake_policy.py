@@ -29,17 +29,18 @@ def test_mentions_mode_requires_at_even_for_owner_and_awake_session(processor, s
     assert not admit_messages([{**message, 'text': '@Code41020 你好'}], hook, state)
 
 
-def test_default_keeps_owner_priority_and_open_group_ignores_self():
-    hook = {'account_id': 'bot', 'priority_sender_ids': ['owner']}
-    assert admit_messages([{'sender_id': 'owner'}], hook, {})
-    assert not admit_messages([{'sender_id': 'member'}], hook, {})
-    assert admit_messages([{'sender_id': 'member'}], {**hook, 'wake_mode': 'all_members'}, {})
-    assert not admit_messages([{'sender_id': 'bot', 'mentions': ['bot']}],
-                              {**hook, 'wake_mode': 'all_members'}, {})
+def test_modes_and_bot_self_never_wakes():
+    hook = {'account_id': 'bot', 'trigger_mode': 'mention'}
+    assert not admit_messages([{'sender_id': 'owner'}], {**hook, 'priority_sender_ids': ['owner']}, {})
+    assert admit_messages([{'sender_id': 'member', 'mentions': ['bot']}], hook, {})
+    assert admit_messages([{'sender_id': 'member'}], {**hook, 'trigger_mode': 'all'}, {})
+    assert not admit_messages([{'sender_id': 'bot', 'mentions': ['bot']}], {**hook, 'trigger_mode': 'all'}, {})
+    quoted = {'sender_id': 'member', 'text': 'member:\n<msg><appmsg><refermsg><chatusr>bot</chatusr></refermsg></appmsg></msg>'}
+    assert admit_messages([quoted], hook, {})  # 引用回复机器人 = 点名
 
 
 def test_quick_reply_focus_does_not_require_a_main_thread():
-    hook = {'account_id': 'bot', 'followup_seconds': 300}
+    hook = {'account_id': 'bot', 'trigger_mode': 'follow'}
     assert admit_messages([{'sender_id': 'member', 'text': '那下一步呢？'}], hook,
                           {'awake_until': 9999999999})
 
@@ -47,10 +48,10 @@ def test_quick_reply_focus_does_not_require_a_main_thread():
 @pytest.mark.parametrize('sender', ['owner', 'member'])
 def test_finite_window_applies_to_owner_and_member(sender):
     import time
-    hook = {'account_id': 'bot', 'followup_seconds': 300, 'priority_sender_ids': ['owner']}
+    hook = {'account_id': 'bot', 'trigger_mode': 'follow', 'priority_sender_ids': ['owner']}
     message = {'sender_id': sender, 'text': '机器人已经处理好了'}
     state = {'thread_id': 'existing', 'awake_until': time.time() - 7200}
     assert not admit_messages([message], hook, state)
     assert admit_messages([{**message, 'mentions': ['bot']}], hook, state)
     assert admit_messages([message], hook, {**state, 'awake_until': time.time() + 300})
-    assert admit_messages([message], {**hook, 'wake_mode': 'all_members'}, state)
+    assert admit_messages([message], {**hook, 'trigger_mode': 'all'}, state)

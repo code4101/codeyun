@@ -15,10 +15,15 @@
  "title_selector": "h2.news_title, title",
  "attachment_selector": ".effie_details a[href]",
  "attachment_pattern": "\\.(pdf|docx?|pptx?|xlsx?|zip|rar|mp4|mov)$",
- "attachment_domains": ["effie-greaterchina.cn"],
- "max_items": 132,
- "max_bytes": 52428800,
- "interval_seconds": [10, 20],
+ "attachment_domains": [
+  "effie-greaterchina.cn"
+ ],
+ "max_items": 140,
+ "max_bytes": 21474836480,
+ "interval_seconds": [
+  10,
+  20
+ ],
  "out_dir": "F:/CodeYun/materials/m2610skilldependency/sd-a51e6ea8b5d8",
- "scope_note": "获奖案例列表按发布时间倒序的最新一届（2024 年 6 月发布，show-6800~6939）案例详情页 HTML+txt 及页内附件，共 {count} 条；站点年份筛选（/case/2026-0 等）返回空列表，按详情页发布日期判定最新年份"
+ "scope_note": "获奖案例列表按发布时间倒序的最新一届（2024 年 6 月发布，show-6800~6939）案例详情页 HTML+txt 及页内附件，共 {count} 条；站点年份筛选（/case/2026-0 等）返回空列表，按详情页发布日期判定最新年份；列表第 1 页（每页 200 条按发布时间倒序）即覆盖该届全部案例，更早各页均为往届；案例页无可下载附件，仅保存详情页 HTML+txt"
 }

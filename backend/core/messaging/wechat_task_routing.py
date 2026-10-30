@@ -165,7 +165,7 @@ def classify_message(message: dict, tasks: list[dict], history: list[dict], hook
     robot_name = next(iter(hook.get('mention_aliases') or []), hook['account_id'])
     content = {'robot': robot_name,
                'group_context': {'name': hook.get('name', ''), 'description': hook.get('description', ''),
-                                 'wake_mode': hook.get('wake_mode', 'default')},
+                                 'trigger_mode': hook.get('trigger_mode', 'mention')},
                'tasks': [{'id': labels[i], 'title': t['title'], 'owner': t.get('owner_name') or t['owner_id'], 'status': t['status'],
                           'last_reply': t.get('last_reply', '')} for i, t in enumerate(tasks)],
                'recent_messages': [{'sender': robot_name if m.get('sender_id') == hook['account_id'] else m.get('sender_name') or m.get('sender_id'),

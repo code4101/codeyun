@@ -13,6 +13,7 @@ import time
 import uuid
 
 from backend.core.agents import cc_relay
+from backend.core.messaging.wechat_trigger import auto_trigger
 from backend.core.messaging.wechat_direct import attachments, commands, compose, output
 from backend.core.messaging.wechat_direct import config as direct_config
 from backend.core.messaging.wechat_content import MessageContentResolver
@@ -124,7 +125,8 @@ class DirectRuntime:
         chat = {'key': direct_config.chat_key(chat_id), 'account_id': account_id, 'chat_id': chat_id,
                 'kind': 'group' if group else 'private', 'title': title,
                 'bot_name': commands.leading_mention_name(row['event']) or '机器人', 'cwd': str(ROOT_DIR),
-                'session_id': str(uuid.uuid4()), 'writers': [OWNER_ACCOUNT], 'agent': agent}
+                'session_id': str(uuid.uuid4()), 'writers': [OWNER_ACCOUNT], 'agent': agent,
+                **auto_trigger({}, compose.member_count([row['event']]), private=not group)}
         current = direct_config.load_config()
         direct_config.save_config({**current, 'chats': [*current['chats'], chat]}, expected_config=current)
         self.store.ensure_chat(chat['key'], row['seq'])  # 从登记命令之后开始，不补历史

@@ -3,10 +3,9 @@ import api from './index'
 export interface WechatBotValues {
   enabled: boolean
   processor?: string
-  wake_mode?: string
-  message_routing?: boolean
+  trigger_mode?: 'mention' | 'follow' | 'all'
+  follow_minutes?: number
   agent?: string
-  wake_minutes?: number
   cwd?: string
 }
 
@@ -30,8 +29,8 @@ export interface WechatBotRow {
 }
 
 export interface WechatBotOptions {
-  legacy: { processor: string[]; wake_mode: { value: string; label: string }[] }
-  direct: { agent: string[]; wake_minutes: { min: number; max: number } }
+  legacy: { processor: string[]; trigger_mode: { value: string; label: string }[]; follow_minutes: { min: number; max: number } }
+  direct: { agent: string[]; trigger_mode: { value: string; label: string }[]; follow_minutes: { min: number; max: number } }
 }
 
 export interface WechatBotList {

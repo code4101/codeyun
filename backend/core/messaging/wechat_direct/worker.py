@@ -270,7 +270,7 @@ class DirectWorker:
         self.judged = {seq: v for seq, v in self.judged.items() if seq > cursor}
         self.implicit = {seq for seq in self.implicit if seq > cursor}
         self.private_like = compose.is_private_like(chat, events)
-        minutes = chat.get('wake_minutes', 6)
+        minutes = follow_minutes(chat)
         if self.private_like:
             return  # 私聊、两人群每条都触发，不需要唤醒
         hook = {'account_id': chat['account_id'], 'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]}
@@ -282,7 +282,7 @@ class DirectWorker:
             if compose.is_hard(event, hook):
                 self.judged[event['seq']] = True
                 self.wake.touch(at, minutes)
-            elif minutes <= 0 or not self.wake.awake(at) or wake.mentions_someone_else(event, chat['account_id']):
+            elif minutes <= 0 or not self.wake.awake(at) or compose.addresses_other(event, hook):
                 self.judged[event['seq']] = False
             else:
                 last = ((self.store.last_replied_turn(self.key) or {}).get('sent_text') or '')
@@ -297,7 +297,7 @@ class DirectWorker:
     def touch_wake(self, at: float | None = None):
         """机器人发出回复（含 /btw）：重新计满唤醒。"""
         chat = self.load_chat(self.key) or {}
-        self.wake.touch(self.clock() if at is None else at, chat.get('wake_minutes', 6))
+        self.wake.touch(self.clock() if at is None else at, follow_minutes(chat))
 
     def reset_wake(self, minutes: int):
         """/bot wake 改时长：0 立即关闭；正在唤醒中则从现在起按新值计满；未唤醒的不变（等下一次 @）。"""
@@ -311,7 +311,7 @@ class DirectWorker:
         """/status 用；私聊和两人群返回 None（不显示）。"""
         if chat.get('kind') == 'private' or self.private_like:
             return None
-        return self.wake.status(self.clock(), chat.get('wake_minutes', 6))
+        return self.wake.status(self.clock(), follow_minutes(chat))
 
     def relay_for(self, chat: dict):
         """relay 可以是单个，或按 agent（cc/cx）分的字典。"""
@@ -401,6 +401,13 @@ class TurnSupplements:
 
     def release(self):
         self.outstanding.clear()
+
+
+def follow_minutes(chat: dict) -> int:
+    """跟聊档的跟聊时长；点名/全收不维持唤醒窗口（0）。"""
+    from backend.core.messaging.wechat_trigger import trigger_settings
+    mode, minutes = trigger_settings(chat)
+    return minutes if mode == 'follow' else 0
 
 
 def _summary_body(sent: str | None) -> str | None:

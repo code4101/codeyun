@@ -1,0 +1,21 @@
+{
+  "config_name": "sd-a76f279ff226-cninfo-flyjs",
+  "material_id": "sd-a76f279ff226",
+  "name": "巨潮资讯 标题含“法律意见书”的公告 PDF",
+  "method": "GET",
+  "list_url": "http://www.cninfo.com.cn/new/fulltextSearch/full?searchkey=法律意见书&sdate=&edate=&isfulltext=false&sortName=pubdate&sortType=desc&pageNum={page}&pageSize=10",
+  "source_url": "https://www.cninfo.com.cn/new/fulltextSearch?keyWord=法律意见书",
+  "page_start": 1,
+  "page_size": 10,
+  "items_path": "announcements",
+  "total_path": "totalAnnouncement",
+  "key_field": "announcementId",
+  "item_filter": {"adjunctType": "PDF"},
+  "attachment_url": "http://static.cninfo.com.cn/{adjunctUrl}",
+  "csv_fields": ["announcementId", "secCode", "secName", "orgId", "announcementTitle", "announcementTime", "adjunctUrl", "adjunctSize", "adjunctType"],
+  "headers": {"Referer": "http://www.cninfo.com.cn/new/fulltextSearch?notautosubmit=&keyWord=法律意见书", "Accept": "application/json, text/plain, */*"},
+  "max_bytes": 21474836480,
+  "interval_seconds": [10, 20],
+  "out_dir": "F:/data/m2610skilldep/法律/非诉律师/巨潮资讯 律师法律意见书_sd-a76f279ff226/originals/sd-a76f279ff226",
+  "scope_note": "fulltextSearch 标题含“法律意见书”的公告按发布时间倒序取 PDF（含入口页），已取 {count} 份/源站共 {total} 条公告；单素材上限 20GB，余量即未取的较早公告（元数据见 listing.csv），后续按列表翻页续取"
+}

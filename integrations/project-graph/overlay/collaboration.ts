@@ -115,6 +115,13 @@ export class ObjectCollaboration extends ObjectSession {
     this.gesture = undefined;
   };
 
+  /** Body tool access: editable unless another peer holds the node. Viewing or writing a body never
+   * holds the node lease (a linked document saves under its own version; a docId write leases briefly
+   * via editDetails), so another page can still move the node meanwhile. */
+  detailsAccess(id: string) {
+    const access = this.access(id);
+    return { ...access, readOnly: this.readOnly || !this.connected || this.blocked || !!access.lockedBy };
+  }
   async editDetails(id: string, edit: () => void) { await this.acquire([id]); edit(); await this.flush(); }
   /** Commands such as touch linking declare all affected endpoints before editing. */
   async editObjects(ids: string[], edit: () => void) { await this.acquire(ids); edit(); await this.flush(); }

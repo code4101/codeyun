@@ -18,11 +18,17 @@ MODE_LABELS = {'mention': '点名', 'follow': '跟聊', 'all': '全收'}
 DEFAULT_FOLLOW_MINUTES = 10
 
 TAKE, SKIP, JUDGE = 'take', 'skip', 'judge'
+# Replaced settings: rejected by validation once migrated.
+LEGACY_TRIGGER_FIELDS = frozenset({'wake_mode', 'followup_seconds', 'router_answers'})
+DIRECT_LEGACY_FIELDS = frozenset({'wake_minutes'})
+# Applied by running services on the next message, without a reload.
+HOT_FIELDS = ('enabled', 'trigger_mode', 'follow_minutes', 'trigger_manual')
 
 
 def trigger_settings(config: dict) -> tuple[str, int]:
     """(mode, follow_minutes) from a hook/chat config; rejects unknown modes."""
-    mode = config.get('trigger_mode', 'mention')
+    # Not yet migrated: derive from the legacy settings with the same mapping as the migration.
+    mode = config['trigger_mode'] if 'trigger_mode' in config else migrate_hook(config)['trigger_mode']
     if mode not in MODES:
         raise ValueError(f'trigger_mode 须为 {"/".join(MODES)}')
     minutes = config.get('follow_minutes', DEFAULT_FOLLOW_MINUTES)
@@ -100,6 +106,24 @@ def admit(event: dict, *, mode: str, bot_id: str, aliases=(), awake_until: float
     return False, awake_until
 
 
+def default_mode(member_count: int | None, *, private: bool = False) -> str:
+    """Automatic default: private chats count as 2; groups (members incl. the bot) <=3 全收, else 跟聊.
+
+    点名 is never an automatic default; it only comes from a manual setting.
+    """
+    if private:
+        return 'all'
+    return 'all' if member_count is not None and member_count <= 3 else 'follow'
+
+
+def auto_trigger(entry: dict, member_count: int | None, *, private: bool = False) -> dict:
+    """Fields to store for an automatic default; a manual setting (trigger_manual) is kept as is."""
+    if entry.get('trigger_manual'):
+        return {}
+    return {'trigger_mode': default_mode(member_count, private=private), 'trigger_manual': False,
+            'follow_minutes': entry.get('follow_minutes', DEFAULT_FOLLOW_MINUTES)}
+
+
 def migrate_hook(hook: dict) -> dict:
     """Old wechat-agent hook settings → {trigger_mode, follow_minutes} (latex group: all)."""
     if hook.get('chat_id') == '50525321029@chatroom' or hook.get('wake_mode') == 'all_members' \
@@ -109,6 +133,8 @@ def migrate_hook(hook: dict) -> dict:
         mode = 'mention'
     elif hook.get('message_routing') or hook.get('followup_seconds'):
         mode = 'follow'
+    elif hook.get('priority_sender_ids'):
+        mode = 'all'  # old default: the owner woke the bot without @ (e.g. diary groups)
     else:
         mode = 'mention'
     return {'trigger_mode': mode, 'follow_minutes': DEFAULT_FOLLOW_MINUTES}

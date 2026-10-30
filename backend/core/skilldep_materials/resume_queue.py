@@ -226,6 +226,26 @@ def mark_login(hub, item: dict[str, Any]) -> dict[str, Any]:
     return res
 
 
+LOGIN_NOTE = '余下需登录/验证码，未续采'
+
+
+def mark_login_partial(hub, item: dict[str, Any]) -> dict[str, Any]:
+    """Heuristic login/captcha hit with data on disk: keep partial, append the stop reason to scope.note once."""
+    from .acquire import register_and_verify
+    rec = item['record']
+    scope = dict(rec.get('scope') or {})
+    note = scope.get('note') or ''
+    if LOGIN_NOTE in note:
+        return {'registered': True, 'skipped': 'note already present'}
+    scope['note'] = f'{note}；{LOGIN_NOTE}'.lstrip('；')[-2000:]
+    new = {k: v for k, v in rec.items() if k in ('availability', 'path', 'source_url', 'size_bytes', 'sha256',
+                                                'manifest_path', 'manifest_sha256', 'started_at', 'finished_at')}
+    new.update(device_id=hub.device_id, device_name=hub.device_name, status='partial', scope=scope)
+    res = register_and_verify(hub, item['material_id'], new)
+    res.pop('remote_record', None)
+    return res
+
+
 def adapter_prompt(item: dict[str, Any], cap: int, adapter_file: Path) -> str:
     return (
         f"SkillDep 续采队列：为素材 {item['material_id']}（{item['name']}，{item['url']}）写可续采的机械爬虫。"
@@ -295,6 +315,9 @@ def tick(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
                 st['finished_at'] = _now()
                 if st.get('kind') == 'adapter' and not (root / 'adapters' / f'{mid}.json').is_file():
                     st['failures'] = st.get('failures', 0) + 1
+                if st.get('kind') == 'crawl':
+                    st['crawl_exits'] = st.get('crawl_exits', 0) + 1
+                    st['adapter_done'] = bool(st.get('via_adapter'))
                 reaped.append({'material_id': mid, 'kind': st.get('kind')})
         if not dry_run:
             _wj(root / 'state.json', state)
@@ -306,10 +329,18 @@ def tick(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
         reconciled = reconcile(hub, report)
         logins = []
         for it in report['items']:
-            # Only plan-flagged login/purchase is re-registered failed; a heuristic hit keeps its partial record.
-            if it['tier'] == 'login' and it['reason'].startswith('方案') and not it['queue'].get('login_marked'):
-                logins.append({'material_id': it['material_id'], **mark_login(hub, it)})
+            # Plan-flagged login/purchase becomes failed; a heuristic hit keeps partial with LOGIN_NOTE. Never crawled.
+            if it['tier'] != 'login' or it['queue'].get('login_marked'):
+                continue
+            mark = mark_login if it['reason'].startswith('方案') or it['status'] != 'partial' else mark_login_partial
+            res = mark(hub, it)
+            logins.append({'material_id': it['material_id'], **res})
+            if res.get('registered'):
                 state['materials'].setdefault(it['material_id'], {})['login_marked'] = _now()
+        sites = {it['material_id']: it['site'] for it in report['items']}
+        for mid, st in state['materials'].items():  # running jobs keep the current site key after a regrouping
+            if st.get('running') and mid in sites:
+                st['site'] = sites[mid]
         running = {mid: st for mid, st in state['materials'].items() if st.get('running')}
         busy_sites = {st.get('site') for st in running.values() if st.get('kind') == 'crawl'}
         busy_sites |= {it['site'] for it in report['items'] if it['tier'] == 'running'}
@@ -321,6 +352,11 @@ def tick(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
             if (st.get('running') or st.get('failures', 0) >= cfg['max_failures'] or it['blocked']
                     or it['have_bytes'] >= cfg['max_bytes']):
                 continue
+            has_adapter = (root / 'adapters' / f'{mid}.json').is_file()
+            if it['tier'] == 'config' and st.get('adapter_done'):
+                continue  # the adapter crawled all it reaches; stays partial with its scope.note
+            if it['tier'] == 'config' and st.get('crawl_exits') and not has_adapter:
+                it = {**it, 'tier': 'adapter', 'scope_note': f"{it['scope_note'] or ''}（现有 listing_crawl 配置已跑完仍未全量，需更完整的爬虫）"}
             if it['tier'] == 'config' and crawls < cfg['concurrency'] and it['site'] not in busy_sites:
                 argv, kind, stdin_file = _resume_argv(it, root, cfg['max_bytes']), 'crawl', None
                 crawls += 1
@@ -334,7 +370,7 @@ def tick(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
             else:
                 continue
             pid = _spawn(argv, root / 'logs' / f'{mid}.log', stdin_file)
-            st.update(running=True, pid=pid, kind=kind, site=it['site'], started_at=_now())
+            st.update(running=True, pid=pid, kind=kind, site=it['site'], started_at=_now(), via_adapter=has_adapter)
             started.append({'material_id': mid, 'name': it['name'], 'site': it['site'], 'kind': kind, 'pid': pid})
             _wj(root / 'state.json', state)
         _wj(root / 'state.json', state)

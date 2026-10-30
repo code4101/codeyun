@@ -80,12 +80,12 @@ def test_ingest_claims_command_in_same_transaction_and_hides_it_from_hooks(tmp_p
 
 
 def test_status_in_hook_chat_replies_without_model(tmp_path):
-    svc, source, sent = service(tmp_path, hooks=[hook(wake_mode='mentions')])
+    svc, source, sent = service(tmp_path, hooks=[hook(trigger_mode='mention')])
     source.pending = [event('s', '/status')]
     svc.poll_once()
     assert len(sent) == 1
     text = sent[0][1]
-    assert '测试群' in text and 'mentions' in text and '状态：idle' in text
+    assert '测试群' in text and '触发档位：点名' in text and '状态：idle' in text
     assert 'wxid' not in text and GROUP not in text
     assert svc.store.pending_messages('group-12345') == []
 
@@ -209,11 +209,11 @@ def test_bot_off_ignores_messages_and_on_does_not_replay(disk):
 def test_bot_mode_applies_to_live_config(disk):
     make, _ = disk
     svc, source, sent = make([hook()])
-    source.pending = [owner('m', '/bot mode all'), owner('bad', '/bot mode loud')]
+    source.pending = [owner('m', '/bot mode 全收'), owner('bad', '/bot mode loud')]
     svc.poll_once()
-    assert sent[0][1] == '已改为 all 模式' and sent[1][1].startswith('子命令')
-    assert svc.current_hook(hook())['wake_mode'] == 'all_members'
-    assert agent.load_config()['hooks'][0]['wake_mode'] == 'all_members'
+    assert sent[0][1] == '已改为全收，下一条消息起生效' and sent[1][1].startswith('子命令')
+    assert svc.current_hook(hook())['trigger_mode'] == 'all'
+    assert agent.load_config()['hooks'][0]['trigger_mode'] == 'all'
 
 
 def test_bot_on_without_hook_creates_hook_and_requests_reload(disk):

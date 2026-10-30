@@ -28,7 +28,7 @@ DEFAULT_COMMANDS = {'prefix': '/', 'items': [
     {'name': 'bot', 'aliases': [], 'action': 'bot', 'allow': 'owner', 'desc': ACTION_DESCRIPTIONS['bot']},
 ]}
 COMMAND_REPLY_LIMIT = 800
-WAKE_MODES = {'default': 'default', 'mentions': 'mentions', 'all': 'all_members'}
+WAKE_MODES = {'点名': 'mention', 'mention': 'mention', '跟聊': 'follow', 'follow': 'follow', '全收': 'all', 'all': 'all'}
 _MENTION = re.compile(r'^@[^\s，,:：]+[\s，,:：]*')
 
 
@@ -186,7 +186,7 @@ def action_status(service, account_id: str, row: dict, commands: dict) -> str:
     state = _hook_state(service, hook)
     lines = [f"机器人：{hook.get('name') or hook['key']}",
              f"处理器：{hook.get('processor', 'codex')}",
-             f"唤醒模式：{hook.get('wake_mode') or 'default'}",
+             f"触发档位：{_mode_label(hook)}",
              f"启用：{'是' if hook.get('enabled', True) else '否'}",
              f"状态：{state.get('status', '未知')}"]
     if state.get('last_error'):
@@ -196,6 +196,12 @@ def action_status(service, account_id: str, row: dict, commands: dict) -> str:
     lines.append(f"最近消息：{_fmt(service.store.chat_last_message_at(account_id, chat_id))}")
     lines.append(f"最近成功回复：{_fmt(service.store.last_sent_reply_at(hook['key']))}")
     return '\n'.join(lines)
+
+
+def _mode_label(hook: dict) -> str:
+    from backend.core.messaging.wechat_trigger import MODE_LABELS, trigger_settings
+    mode, minutes = trigger_settings(hook)
+    return f'{MODE_LABELS[mode]}（{minutes} 分钟）' if mode == 'follow' else MODE_LABELS[mode]
 
 
 def _update_hook(service, account_id: str, chat_id: str, **changes) -> dict:
@@ -215,8 +221,10 @@ def _create_hook(service, account_id: str, row: dict, scope: str) -> str:
     chat_id = row['chat_id']
     if not re.fullmatch(r'\d+@chatroom', chat_id):
         return '私聊暂不支持开启'
+    from backend.core.messaging.wechat_group_registration import event_member_count
     hook = build_group_hook(account_id, chat_id, chat_display_name(service.source(account_id), chat_id), scope,
-                            registration_message_id=row['event']['message_id'])
+                            registration_message_id=row['event']['message_id'],
+                            member_count=event_member_count(row['event']))
     old = load_config()
     service.apply_config(save_config({**old, 'hooks': [*old.get('hooks', []), hook]}, expected_config=old))
     # Anchored at the command itself, which hooks never read: no backlog replay.
@@ -230,14 +238,14 @@ def action_bot(service, account_id: str, row: dict, commands: dict) -> str:
     prefix = commands.get('prefix', '/')
     name = next((i['name'] for i in commands.get('items', []) if i['action'] == 'bot'), 'bot')
     usage = (f'子命令：{prefix}{name} on [范围说明]、{prefix}{name} off、'
-             f'{prefix}{name} mode default|mentions|all、{prefix}{name} reset')
+             f'{prefix}{name} mode 点名|跟聊|全收 [跟聊分钟]、{prefix}{name} reset')
     chat_id, args = row['chat_id'], row['args']
     hook = next((h for h in service.config.get('hooks', [])
                  if h['account_id'] == account_id and h['chat_id'] == chat_id), None)
     sub = args[0].lower() if args else ''
     if not sub:
         state = '未开启' if hook is None else '已开启' if hook.get('enabled', True) else '已关闭'
-        mode = f"，唤醒模式 {hook.get('wake_mode') or 'default'}" if hook else ''
+        mode = f"，触发档位 {_mode_label(hook)}" if hook else ''
         return f'本聊天 AI 机器人：{state}{mode}\n{usage}'
     if sub == 'on':
         if hook is None:
@@ -253,9 +261,15 @@ def action_bot(service, account_id: str, row: dict, commands: dict) -> str:
             return '本聊天 AI 机器人已是关闭状态'
         _update_hook(service, account_id, chat_id, enabled=False)
         return '已关闭；关闭期间的新消息在重新开启后不会补处理，进行中的回合会完成'
-    if sub == 'mode' and len(args) == 2 and args[1].lower() in WAKE_MODES:
-        _update_hook(service, account_id, chat_id, wake_mode=WAKE_MODES[args[1].lower()])
-        return f'已改为 {args[1].lower()} 模式'
+    if sub == 'mode' and len(args) in (2, 3) and args[1].lower() in WAKE_MODES and (len(args) == 2 or args[2].isdigit()):
+        changes = {'trigger_mode': WAKE_MODES[args[1].lower()], 'trigger_manual': True}
+        if len(args) == 3:
+            changes['follow_minutes'] = int(args[2])
+        try:
+            hook = _update_hook(service, account_id, chat_id, **changes)
+        except ValueError as exc:
+            return f'未修改：{exc}'
+        return f'已改为{_mode_label(hook)}，下一条消息起生效'
     if sub == 'reset':
         reason = service.store.reset_failed_hook(hook['key'])
         return '已重置为空闲，下一条消息起恢复处理' if reason is None else f'未重置：{reason}'

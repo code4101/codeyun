@@ -125,3 +125,30 @@ def test_listing_captcha_and_blank_first_page(tmp_path):
                         log=lambda m: None).run()
     assert st['status'] == 'done' and not hub2.puts
     assert hub2.recs['sd-x']['status'] == 'downloading' and hub2.recs['sd-x']['size_bytes'] == 6
+
+
+def test_site_name_agency_under_cn_second_level():
+    assert site_name('https://www.moe.gov.cn/x') == 'moe' and site_name('http://www.mof.gov.cn/') == 'mof'
+    assert site_name('http://www.pbc.gov.cn/') == 'pbc' and site_name('https://flk.npc.gov.cn/') == 'npc'
+    assert site_name('https://sousuo.www.gov.cn/s') == 'gov.cn'
+    assert site_name('https://www.gov.cn/zhengce/') == 'gov.cn' and site_name('www.org.cn') == 'org.cn'
+    assert site_name('https://www.cmra.org.cn/') == 'cmra' and site_name('https://www.tsinghua.edu.cn/') == 'tsinghua'
+    assert site_name('https://fgw.gd.gov.cn/a') == 'fgw.gd' and site_name('https://www.gd.gov.cn/') == 'gd'
+    assert site_name('https://www.example.com/') == 'example'
+
+
+def test_breaker_keys_match_new_and_legacy_names():
+    hub = Hub({'www': {'active': True, 'reason': 'old'}})
+    with pytest.raises(SiteBlocked):
+        assert_open(hub, 'https://www.gov.cn/zhengce/')  # written before www was stripped
+    assert_open(hub, 'https://www.moe.gov.cn/x')
+    hub = Hub({'gd': {'active': True, 'reason': 'old'}})
+    with pytest.raises(SiteBlocked):
+        assert_open(hub, 'https://fgw.gd.gov.cn/a')
+    hub = Hub()
+    assert trip(hub, 'https://www.gov.cn/a', 'HTTP 403')['site'] == 'gov.cn'
+    assert_open(hub, 'https://www.moe.gov.cn/x')  # gov.cn does not cover other agencies
+    assert trip(hub, 'https://fgw.gd.gov.cn/a', 'HTTP 429')['site'] == 'fgw.gd'
+    with pytest.raises(SiteBlocked):
+        assert_open(hub, 'https://fgw.gd.gov.cn/b')
+    assert_open(hub, 'https://www.gd.gov.cn/')

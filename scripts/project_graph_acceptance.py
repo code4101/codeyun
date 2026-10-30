@@ -127,16 +127,31 @@ def step_a(api, gid, page, requests, title, offset, out, mode):
     return {'pass': saved and not reloads and before == after and body['pass'], 'body': body, 'saved': saved, 'file_tree_reloads': len(reloads), 'camera_stable': before == after}
 
 
+def write_body(page, line):
+    """Body tool → edit mode → type into the plate.html editor frame. False if it never became editable."""
+    if not page.locator('.node-details').count():
+        page.locator('[title="正文"], [aria-label="正文"]').first.click(timeout=5000); pause(1.5)
+    mode = page.locator('button.details-mode')
+    if not wait(lambda: mode.count() > 0, 10): return False
+    if mode.get_attribute('aria-pressed') != 'true': mode.click()
+    wait(lambda: any('plate.html' in f.url for f in page.frames), 15)
+    plate = next((f for f in page.frames if 'plate.html' in f.url), None)
+    if not plate: return False
+    editable = plate.locator('[contenteditable="true"]')
+    if not wait(lambda: editable.count() > 0, 15): return False
+    pause(1.5)  # The editor remounts once a new document loads: retry on a detached node.
+    for _ in range(5):
+        try: editable.first.click(timeout=3000); break
+        except Exception: pause(1)
+    page.keyboard.type(line, delay=20)
+    return True
+
+
 def step_a_body(api, gid, page, title, mode):
     """Open the body tool for the new (selected) node, type one line: docId and text are saved."""
     line = f'正文-{mode}-{uuid.uuid4().hex[:6]}'
     try:
-        x, y = center(page); page.mouse.click(x, y); pause(0.5)  # The new node sits where it was typed.
-        page.locator('[title="正文"], [aria-label="正文"]').first.click(timeout=5000); pause(1.5)
-        editor = page.locator('.node-details [contenteditable="true"]')
-        if not editor.count():
-            page.get_by_role('button', name='编辑').first.click(timeout=5000); pause(1.0)
-        editor.first.click(timeout=8000); page.keyboard.type(line, delay=20); pause(2.0)
+        if not write_body(page, line): return {'pass': False, 'error': 'body editor never became editable'}
     except Exception as error:
         return {'pass': False, 'error': str(error)[:200]}
     node_id = nodes(api, gid)[title]['id']
@@ -198,17 +213,16 @@ def step_c(api, gid, page_set, title, out):
 
 def step_d(api, gid, editor, dragger, title, out, mode):
     start = node_by_id(api, gid, nodes(api, gid)[title]['id'])
-    ax, ay = center(editor[1]); editor[1].mouse.dblclick(ax, ay); pause(0.8)
-    editor[1].keyboard.type('·编辑中', delay=30)
+    editing = write_body(editor[1], f'正文-{mode}-拖动中')  # A writes the body; nothing is clicked on A's canvas.
+    pause(1.5)  # B's ?node= camera move settles.
     bx, by = center(dragger[1])
     dragger[1].mouse.move(bx, by); dragger[1].mouse.down(); dragger[1].mouse.move(bx + 120, by + 80, steps=12); dragger[1].mouse.up()
     def moved():
         node = node_by_id(api, gid, start['id'])
         return (node.get('x'), node.get('y')) != (start.get('x'), start.get('y')) and node.get('x') is not None
     ok = wait(moved, 20)
-    editor[1].keyboard.press('Escape')
     dragger[1].screenshot(path=str(out / f'd-{mode}.png'))
-    return {'pass': ok, 'before': [start.get('x'), start.get('y')]}
+    return {'pass': ok and editing, 'a_editing_body': editing, 'b_moved': ok, 'before': [start.get('x'), start.get('y')]}
 
 
 def main():

@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 
 from backend.core.messaging.wechat_content import attachment_kind, is_image_message
 from backend.core.messaging.wechat_sessions import SHANGHAI
-from backend.core.messaging.wechat_wake_policy import is_hard
+from backend.core.messaging.wechat_wake_policy import addresses_other, is_hard
 
 SUBMIT_LIMIT = 50
 IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'}
@@ -60,7 +60,10 @@ def triggers(events: list[dict], chat: dict, command_seqs=frozenset(), implicit=
     if is_private_like(chat, events):
         return candidates
     hook = {'account_id': chat['account_id'], 'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]}
-    # implicit：唤醒期间 qwen 判「是」的消息，完全等同真 @
+    from backend.core.messaging.wechat_trigger import trigger_settings
+    if trigger_settings(chat)[0] == 'all':  # 全收：明确 @/引用别人的除外
+        return [e for e in candidates if not addresses_other(e, hook)]
+    # 点名：@ 或引用机器人；implicit：跟聊窗口内 qwen 判「是」的消息，完全等同点名
     return [e for e in candidates if is_hard(e, hook) or e['seq'] in implicit]
 
 

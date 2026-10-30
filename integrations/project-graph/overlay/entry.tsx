@@ -436,7 +436,7 @@ async function boot() {
       if (initialCredentials) { const value = initialCredentials; initialCredentials = null; return value; }
       return request('collaboration-credentials');
     }, `${result.viewStateKey ?? 'codeyun.pg'}:draft`, send);
-    configureDetailsAccess(id => collaboration!.access(id));
+    configureDetailsAccess(id => collaboration!.detailsAccess(id));
     window.addEventListener('pagehide', () => collaboration?.dispose(), { once: true });
     // Lazy open: stay on the loading surface until content exists (status/presented and ?node=
     // focus come after this). No snapshot in time: apply the full PRG; the session keeps reconnecting.

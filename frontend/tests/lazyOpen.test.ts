@@ -45,3 +45,11 @@ test('lazy open is on by default with a localStorage escape hatch; the fallback 
   const camera = await readFile(new URL('../../integrations/project-graph/overlay/persistentCamera.ts', import.meta.url), 'utf8')
   assert.match(camera, /if \(this\.deferred \|\| this\.initialized/)
 })
+
+test('body tool access does not need the node lease, so viewing a body never blocks another page', async () => {
+  const entry = await readFile(new URL('../../integrations/project-graph/overlay/entry.tsx', import.meta.url), 'utf8')
+  assert.match(entry, /configureDetailsAccess\(id => collaboration!\.detailsAccess\(id\)\)/)
+  assert.doesNotMatch(entry, /collaboration\.select\(/, 'a ?node= focus must not take the node lease')
+  const collaboration = await readFile(new URL('../../integrations/project-graph/overlay/collaboration.ts', import.meta.url), 'utf8')
+  assert.match(collaboration, /readOnly: this\.readOnly \|\| !this\.connected \|\| this\.blocked \|\| !!access\.lockedBy/)
+})

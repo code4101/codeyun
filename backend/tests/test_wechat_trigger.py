@@ -77,3 +77,16 @@ def test_migration_from_legacy_settings():
     assert t.migrate_direct_chat({'wake_minutes': 6})['trigger_mode'] == 'follow'
     assert t.migrate_direct_chat({'wake_minutes': 0})['trigger_mode'] == 'mention'
     assert t.migrate_direct_chat({}, private=True)['trigger_mode'] == 'all'
+
+
+@pytest.mark.parametrize('count,private,expected', [(2, False, 'all'), (3, False, 'all'), (4, False, 'follow'),
+                                                    (None, False, 'follow'), (None, True, 'all'), (9, True, 'all')])
+def test_default_mode_by_member_count(count, private, expected):
+    assert t.default_mode(count, private=private) == expected
+    assert t.auto_trigger({}, count, private=private)['trigger_mode'] == expected
+
+
+def test_manual_setting_is_never_recomputed():
+    manual = {'trigger_mode': 'mention', 'trigger_manual': True, 'follow_minutes': 5}
+    assert t.auto_trigger(manual, 2) == {}
+    assert t.auto_trigger({'trigger_mode': 'follow', 'trigger_manual': False}, 3)['trigger_mode'] == 'all'

@@ -177,11 +177,11 @@ class WechatAgentHookConfig(BaseModel):
         description="device_agent 中转群绑定的远端设备连接 ID；凭据由设备连接管理")
     kind: Literal["group", "owner_private"] = "group"
     priority_sender_ids: list[str] = Field(default_factory=list)
-    wake_mode: Literal['default', 'mentions', 'all_members'] = Field(default='default',
-        description='通用接入规则：default 保持优先发言人和跟进窗口；mentions 每次新请求必须 @；all_members 所有人无需 @。不改变授权身份')
+    trigger_mode: Literal['mention', 'follow', 'all'] = Field(default='mention',
+        description='触发档位：mention 点名（@或引用机器人）；follow 跟聊（点名后 follow_minutes 内由本地模型判是否在对机器人说话）；all 全收（明确@或引用别人的除外）。不改变授权身份')
+    follow_minutes: int = Field(default=10, ge=1, le=1440, description='跟聊档的跟聊时长（分钟），被点名或判定对机器人说话时重新计时')
     mention_ids: list[str] = Field(default_factory=list)
     mention_aliases: list[str] = Field(default_factory=list)
-    followup_seconds: int = Field(default=0, ge=0, le=86400, description="0=首次唤醒后持续理解群上下文；正数限制所有成员（含所有者）的无@跟进窗口，all_members模式除外")
 
 
 class WechatAgentConfigRequest(BaseModel):

@@ -125,7 +125,7 @@ def test_semantic_mode_classifies_expired_window_without_waking_chatter(tmp_path
     store.update_hook('group', thread_id='daily', awake_until=time.time()-300)
     ingest(store,1,'重置了啥？')
     ingest(store,2,'我们晚上去哪吃饭？')
-    hook = {**HOOK, 'router_mode':'flash_semantic'}
+    hook = {**HOOK, 'router_mode':'flash_semantic', 'trigger_mode':'follow'}
     svc = SimpleNamespace(store=store,last_error=None,workers=[])
     calls = []
     def classifier(hook,message):

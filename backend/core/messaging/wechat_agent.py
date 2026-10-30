@@ -214,14 +214,12 @@ def validate_config(config: dict) -> dict:
                 or hook.get('kind', 'group') != 'group' or hook.get('message_routing')
                 or hook.get('task_routing') or hook.get('engineering_diary') or hook.get('routine_model')):
             raise ValueError('DS steward requires a plain general group with its own local admission')
-        if hook.get('wake_mode', 'default') not in {'default', 'mentions', 'all_members'}:
-            raise ValueError('Invalid group wake mode')
+        from backend.core.messaging.wechat_trigger import trigger_settings
+        trigger_settings(hook)  # obsolete wake_mode/followup_seconds/router_answers are ignored, not used
         if type(hook.get('enabled', True)) is not bool:
             raise ValueError('Hook enabled must be a boolean')
-        if type(hook.get('router_answers', True)) is not bool:
-            raise ValueError('router_answers must be a boolean')
         if hook.get('task_routing') and (hook.get('processor') not in {'device_agent', 'lingnet'}
-                or hook.get('wake_mode') != 'all_members'
+                or trigger_settings(hook)[0] != 'all'
                 or type(hook.get('task_concurrency', 3)) is not int
                 or not 1 <= hook.get('task_concurrency', 3) <= 8
                 or not re.fullmatch(r'[A-Za-z0-9:._-]+', hook.get('intake_model', 'qwen3.5:4b-instruct'))):
@@ -417,9 +415,30 @@ class WechatAgentService:
                 self.store.disable_message_routing(hook['key'])
 
     def current_hook(self, hook: dict) -> dict:
-        """Latest configured hook dict, so switches and wake mode apply without restart."""
+        """Latest configured hook dict, so switches and trigger mode apply without restart."""
+        self._refresh_hot_fields()
         config = getattr(self, 'config', None) or {}
         return next((h for h in config.get('hooks', []) if h['key'] == hook['key']), hook)
+
+    def _refresh_hot_fields(self) -> None:
+        """Pick up enabled/trigger edits from config.json (page/API/commands) without a reload."""
+        from backend.core.messaging.wechat_trigger import HOT_FIELDS, trigger_settings
+        try:
+            path = agent_root() / 'config.json'
+            mtime = path.stat().st_mtime
+            if mtime == getattr(self, '_hot_mtime', None):
+                return
+            self._hot_mtime = mtime
+            fresh = {h.get('key'): h for h in json.loads(path.read_text(encoding='utf-8')).get('hooks', [])}
+        except Exception:
+            return  # unreadable mid-write: keep the last known settings
+        for hook in (getattr(self, 'config', None) or {}).get('hooks', []):
+            update = {k: fresh[hook['key']][k] for k in HOT_FIELDS if hook['key'] in fresh and k in fresh[hook['key']]}
+            try:
+                trigger_settings({**hook, **update})
+            except ValueError:
+                continue
+            hook.update(update)
 
     def hook_paused(self, hook: dict) -> bool:
         """Disabled hooks admit no new work; an already running turn is never interrupted."""

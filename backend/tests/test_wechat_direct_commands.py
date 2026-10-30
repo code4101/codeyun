@@ -263,35 +263,36 @@ def test_config_agent_field_defaults_to_cc_and_rejects_others(env):
         direct_config.save_config({'chats': [{**base, 'agent': 'gpt'}], 'model': None}, legacy_config={'hooks': []})
 
 
-def test_bot_wake_owner_only_mention_required_range_and_persisted(env):
+def test_bot_mode_owner_only_mention_required_range_and_persisted(env):
     service, _, tmp = env
     chat = direct_chat(tmp)
     direct_config.save_config({'chats': [chat], 'model': None}, legacy_config={'hooks': []})
     service.direct.sync()
     worker = service.direct.workers[chat['key']]
+    mode = lambda: (direct_config.find_chat(BOT, GROUP)['trigger_mode'], direct_config.find_chat(BOT, GROUP)['follow_minutes'])
+    before = mode()
     count = len(service.sent)
-    service.say('@管家 /bot wake 10', mention=True)  # 成员：静默
-    service.say('/bot wake 10', sender=OWNER)  # 群里未 @：不是命令
-    assert len(service.sent) == count and direct_config.find_chat(BOT, GROUP)['wake_minutes'] == 6
-    for bad in ['61', '-1', 'abc', '1.5', '']:
-        reply = service.say(f'@管家 /bot wake {bad}'.strip(), sender=OWNER, mention=True)
-        assert reply.startswith('用法：/bot wake'), bad
-    assert direct_config.find_chat(BOT, GROUP)['wake_minutes'] == 6
-    worker.wake.until = worker.clock() + 60  # 正在唤醒中，还剩 1 分钟
-    assert service.say('@管家 /bot wake 20', sender=OWNER, mention=True) == '唤醒时长已设为 20 分钟'
-    assert direct_config.find_chat(BOT, GROUP)['wake_minutes'] == 20
+    service.say('@管家 /bot mode 全收', mention=True)  # 成员：静默
+    service.say('/bot mode 全收', sender=OWNER)  # 群里未 @：不是命令
+    assert len(service.sent) == count and mode() == before
+    for bad in ['乱写', '跟聊 0', '跟聊 abc', '跟聊 2000', '']:
+        reply = service.say(f'@管家 /bot mode {bad}'.strip(), sender=OWNER, mention=True)
+        assert reply.startswith('用法：/bot mode'), bad
+    assert mode() == before
+    worker.wake.until = worker.clock() + 60  # 跟聊窗口中，还剩 1 分钟
+    assert service.say('@管家 /bot mode 跟聊 20', sender=OWNER, mention=True) == '触发档位已设为跟聊（20 分钟）'
+    assert mode() == ('follow', 20)
     assert worker.wake.until - worker.clock() > 19 * 60  # 按新值从现在起计满
-    assert service.say('@管家 /bot wake 0', sender=OWNER, mention=True) == '唤醒已关闭，只认 @'
-    assert direct_config.find_chat(BOT, GROUP)['wake_minutes'] == 0 and worker.wake.until == 0
-    assert '唤醒已关闭' in service.say('@管家 /status', mention=True)
-    assert '/bot wake 分钟' in service.say('@管家 /help', mention=True)
+    assert service.say('@管家 /bot mode 点名', sender=OWNER, mention=True) == '触发档位已设为点名'
+    assert mode()[0] == 'mention' and worker.wake.until == 0
+    assert '/bot mode 点名|跟聊|全收' in service.say('@管家 /help', mention=True)
 
 
-def test_bot_wake_does_not_start_wake_when_idle(env):
+def test_bot_mode_does_not_start_wake_when_idle(env):
     service, _, tmp = env
     chat = direct_chat(tmp)
     direct_config.save_config({'chats': [chat], 'model': None}, legacy_config={'hooks': []})
     service.direct.sync()
     worker = service.direct.workers[chat['key']]
-    assert service.say('@管家 /bot wake 30', sender=OWNER, mention=True) == '唤醒时长已设为 30 分钟'
+    assert service.say('@管家 /bot mode 跟聊 30', sender=OWNER, mention=True) == '触发档位已设为跟聊（30 分钟）'
     assert worker.wake.until == 0  # 未唤醒的等下一次 @
