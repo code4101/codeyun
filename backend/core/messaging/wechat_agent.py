@@ -945,6 +945,9 @@ class WechatAgentService:
         if state["retry_at"] > time.time():
             return False
         messages = self.store.pending_messages(key, state["consumed_seq"])
+        if messages and not private:
+            from backend.core.messaging.wechat_message_routing import refresh_auto_trigger
+            refresh_auto_trigger(self, hook, messages)
         if not messages:
             return False
         if private:

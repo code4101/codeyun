@@ -3,7 +3,7 @@
  * session owns authentication refresh, receipts, reconnect drafts and safe undo.
  * Browser drafts are recovery assistance, not a guarantee against tab/device loss.
  */
-import { changed, differences, equal, rebaseObjects, type Objects, type Change } from './objectState.ts';
+import { changed, differences, equal, fromWire, rebaseObjects, toWire, type Objects, type Change } from './objectState.ts';
 export type Credentials = { url: string; token: string };
 type Peer = { id: string; userId: number; name: string; color: string; cursor?: { x: number; y: number }; selection: string[] };
 type Commit = { type: 'commit'; mutationId: string; changes: Change[]; tokens: Record<string, string> };
@@ -128,12 +128,15 @@ export class ObjectSession {
     }
   }
 
+  /** Edits travel as field patches; the pending mutation keeps whole changes for drafts and undo. */
+  private wire(commit: Commit) { return { ...commit, changes: toWire(commit.changes) }; }
   /** The one incremental path for live WS commits and replayed log entries:
    * only the changed objects are applied (camera/selection untouched); our own
    * pending mutation is acknowledged, not reapplied. False on a revision gap. */
   protected async applyCommit(entry: CommitEntry): Promise<boolean> {
     if (entry.revision <= this.revision) return true;
     if (entry.revision !== this.revision + 1) return false;
+    entry = { ...entry, changes: fromWire(this.base, entry.changes) };  // Live commits and replays may carry field patches.
     const own = this.pending?.mutationId === entry.mutationId;
     if (!own && !this.blocked) await this.document.prepare?.(Object.fromEntries(entry.changes.filter(change => change.after).map(change => [change.id, change.after!])));
     if (!own && !this.blocked) {
@@ -275,7 +278,7 @@ export class ObjectSession {
       await this.acquire(changes.map(change => change.id));
       this.pending = { type: 'commit', mutationId: crypto.randomUUID(), changes, tokens: { ...this.tokens } };
       await this.preserve(current);
-      await this.request(this.pending);
+      await this.request(this.wire(this.pending));
       this.undoStack.push(changes); this.redoStack = [];
       await this.preserve(); this.releaseUnselected();
       this.dirty = differences(this.base, await this.document.capture()).length > 0;
@@ -321,7 +324,7 @@ export class ObjectSession {
     if (changes.some(change => !inverse.some(item => item.id === change.id))) throw new Error('撤销元数据超出已锁定对象');
     this.document.apply(current, next);
     this.pending = { type: 'commit', mutationId: crypto.randomUUID(), changes, tokens: { ...this.tokens } };
-    await this.preserve(); await this.request(this.pending); from.pop(); to.push(changes); await this.preserve();
+    await this.preserve(); await this.request(this.wire(this.pending)); from.pop(); to.push(changes); await this.preserve();
     })();
     this.saving = action;
     try { await action; }

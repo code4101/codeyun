@@ -115,7 +115,7 @@ def test_qwen_error_timeout_or_garbage_is_no():
 
 def test_mention_mode_disables_window_and_config_validation(tmp_path, monkeypatch):
     judge = Judge('是')
-    worker, inbox, relay, *_ = setup(tmp_path, judge, '一', trigger_mode='mention')
+    worker, inbox, relay, *_ = setup(tmp_path, judge, '一', trigger_mode='mention', trigger_manual=True)
     say(inbox, '@管家 在吗', T0, mention=True)
     worker.step()
     say(inbox, '那个呢', T0 + 10)

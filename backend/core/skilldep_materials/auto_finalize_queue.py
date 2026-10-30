@@ -175,10 +175,23 @@ def mark_needs_attention(hub, material_id: str, reason: str) -> dict[str, Any]:
     return hub.put_finalization(material_id, 'local', {'status': 'failed', 'error': f'needs_attention：{reason}'[:500]})
 
 
+def is_registered(hub, material_id: str) -> bool:
+    """Read back CodeHub: progress ``organized`` or a ``finalized`` finalization of this material."""
+    try:
+        if (hub.progress().get(material_id) or {}).get('organized') is True:
+            return True
+        return any(i.get('material_id') == material_id and i.get('status') == 'finalized'
+                   for i in hub.finalizations().get('items', []))
+    except Exception:  # read-back failure is not proof of registration
+        return False
+
+
 def _prompt(item: dict[str, Any]) -> str:
     return (f"SkillDep 自动整理队列：整理素材 {item['material_id']}（{item['name']}），分档 {item['tier']}："
             f"{item['reason']}。按仓库 backend/core/skilldep_materials 现有流程完成 write_package final → "
-            "verify_package → password_problems 为空 → put_finalization(local) 并读回。accepted 素材不得改动。"
+            "verify_package → password_problems 为空。最后一步必须调用 CodeHubSkillDep.put_finalization"
+            f"({item['material_id']!r}, 'local', status='finalized' 的记录) 并用 finalizations() 读回确认，"
+            "未登记成品视为失败（队列会用 /plan/progress 核对 organized=true）。accepted 素材不得改动。"
             "处理记录由队列写入说明.md。无法自动完成时说明原因并以非零退出。")
 
 
@@ -225,7 +238,9 @@ def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
         elapsed = round(time.monotonic() - started, 1)
         state = load_state(root)
         rec = state['materials'].setdefault(item['material_id'], {'failures': 0})
-        ok = proc.returncode == 0
+        exited_ok = proc.returncode == 0
+        registered = exited_ok and is_registered(hub, item['material_id'])
+        ok = exited_ok and registered
         rec.update(last_tier=item['tier'], last_at=_now(), last_seconds=elapsed, last_ok=ok)
         if not ok:
             rec['failures'] = rec.get('failures', 0) + 1
@@ -235,7 +250,9 @@ def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
             mark_needs_attention(hub, item['material_id'], f"自动整理（{item['tier']}）连续失败 {rec['failures']} 次：{tail[0][:200]}")
             rec['attention_reported'] = True
         save_state(root, state)
-        entry = {'note_appended': noted, 'event': 'processed', 'material_id': item['material_id'], 'tier': item['tier'],
+        entry = {'note_appended': noted, 'exit_ok': exited_ok, 'registered': registered,
+                 **({'error': '未登记：进程成功退出但 CodeHub 未读回 finalized'} if exited_ok and not registered else {}),
+                 'event': 'processed', 'material_id': item['material_id'], 'tier': item['tier'],
                  'seconds': elapsed, 'ok': ok, 'failures': rec['failures'], 'tail': proc.stdout[-800:] + proc.stderr[-800:]}
         append_log(root, entry)
         return {**report, 'processed': entry}

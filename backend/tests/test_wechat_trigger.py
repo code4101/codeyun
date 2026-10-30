@@ -90,3 +90,18 @@ def test_manual_setting_is_never_recomputed():
     manual = {'trigger_mode': 'mention', 'trigger_manual': True, 'follow_minutes': 5}
     assert t.auto_trigger(manual, 2) == {}
     assert t.auto_trigger({'trigger_mode': 'follow', 'trigger_manual': False}, 3)['trigger_mode'] == 'all'
+
+
+@pytest.mark.parametrize('count,before,expected', [
+    (4, 'all', {'trigger_mode': 'follow', 'trigger_manual': False}),   # grew past 3
+    (3, 'follow', {'trigger_mode': 'all', 'trigger_manual': False}),   # shrank to 3
+    (2, 'all', {}),                                                     # unchanged
+    (None, 'follow', {}),                                               # size unknown: keep
+])
+def test_recompute_auto_on_member_count_change(count, before, expected):
+    assert t.recompute_auto({'trigger_mode': before, 'trigger_manual': False}, count) == expected
+
+
+def test_recompute_never_touches_manual_setting():
+    assert t.recompute_auto({'trigger_mode': 'mention', 'trigger_manual': True}, 2) == {}
+    assert t.recompute_auto({'trigger_mode': 'mention', 'trigger_manual': True}, 30) == {}

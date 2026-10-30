@@ -6,6 +6,36 @@ export function differences(before: Objects, after: Objects): Change[] {
   return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(id => !equal(before[id], after[id]))
     .map(id => ({ id, before: before[id] ?? null, after: after[id] ?? null }));
 }
+/** Wire form of a change: an edit of an existing object carries only its changed top-level
+ * fields (`patch`/`unset`) and their prior values (`base`, absent → null), so the server checks
+ * just those fields. Creations and deletions stay whole-object. */
+export type FieldPatch = { id: string; patch: Record<string, any>; unset: string[]; base: Record<string, any> };
+export type WireChange = Change | FieldPatch;
+export function toWire(changes: Change[]): WireChange[] {
+  return changes.map(change => {
+    const { before, after } = change;
+    if (!before || !after) return change;
+    const patch: Record<string, any> = {}, unset: string[] = [], base: Record<string, any> = {};
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      if (equal(before[key], after[key])) continue;
+      if (key in after) patch[key] = after[key]; else unset.push(key);
+      base[key] = key in before ? before[key] : null;
+    }
+    // Only key order differs (the snapshot comparison sees a change): stay whole-object.
+    return unset.length || Object.keys(patch).length ? { id: change.id, patch, unset, base } : change;
+  });
+}
+/** Whole-object changes from either wire form, resolved against the objects they apply to. */
+export function fromWire(objects: Objects, changes: WireChange[]): Change[] {
+  return changes.map(change => {
+    if (!('patch' in change)) return change;
+    const before = objects[change.id] ?? null;
+    if (!before) throw new Error(`字段补丁指向不存在的对象 ${change.id}`);
+    const after = { ...before, ...change.patch };
+    for (const key of change.unset ?? []) delete after[key];
+    return { id: change.id, before, after };
+  });
+}
 export function changed(objects: Objects, changes: Change[]): Objects {
   const next = { ...objects };
   for (const change of changes) { if (change.after === null) delete next[change.id]; else next[change.id] = change.after; }

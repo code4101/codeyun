@@ -43,6 +43,19 @@ def official_environment(config: dict, env: dict, key: str) -> dict:
             "OPENCODE_CONFIG_CONTENT": json.dumps(inline, ensure_ascii=False)}
 
 
+def system_proxy_environment(env: dict) -> dict:
+    """OpenCode (bun) ignores the Windows system proxy; region-limited free Go models need its exit.
+
+    Explicit HTTP(S)_PROXY in ``env`` wins; otherwise copy the OS proxy settings."""
+    if any(env.get(name) for name in ("HTTPS_PROXY", "https_proxy")):
+        return env
+    import urllib.request
+    proxies = urllib.request.getproxies()
+    extra = {name: proxies[scheme] for scheme, name in (("https", "HTTPS_PROXY"), ("http", "HTTP_PROXY"))
+             if proxies.get(scheme)}
+    return {**env, **extra} if extra else env
+
+
 def cli_command(driver: str, args: list[str], env: dict) -> tuple[list[str], dict]:
     """Windows npm shims are invoked with an argument array, never shell text."""
     executable = shutil.which(driver)
@@ -206,6 +219,8 @@ def execute(args, config: dict, plan: dict, *, environment: dict | None = None) 
     for index, route in enumerate(routes):
         result.update(provider=route["provider"], model=route["model"], quota_probe={"reason": "agent_routes"})
         route_env = env
+        if route["provider"] == "opencode-go":
+            route_env = system_proxy_environment(env)
         if route["provider"] == "deepseek-official":
             key = read_official_ds_key()
             if not key:

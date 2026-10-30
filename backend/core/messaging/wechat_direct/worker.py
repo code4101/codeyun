@@ -110,6 +110,8 @@ class DirectWorker:
             self.cursor_ready = True
         cursor = self.store.cursor(self.key)
         events, commands = self.read_events(chat['account_id'], chat['chat_id'], cursor)
+        if events and chat.get('kind') == 'group':
+            chat = self._refresh_auto_trigger(chat, events)
         self._judge_wake(chat, events, commands, cursor)
         if not compose.triggers(events, chat, commands, self.implicit):
             self._reset()
@@ -138,6 +140,21 @@ class DirectWorker:
             lookup = self.thumbnail_lookup or attachments.cached_thumbnail
             selected = [_give_up_loading(m, chat, lookup, wait) for m in selected]
         return self._run_turn(chat, selected, through, private)
+
+    def _refresh_auto_trigger(self, chat: dict, events: list[dict]) -> dict:
+        """群人数变化时重算非手动档位（写回 direct.json）；手动设置与人数未知时不变。"""
+        from backend.core.messaging.wechat_trigger import recompute_auto
+        changes = recompute_auto(chat, compose.member_count(events))
+        if not changes:
+            return chat
+        try:
+            from backend.core.messaging.wechat_direct.commands import _update
+            _update(self.key, **changes)
+            logger.info('wechat direct %s auto trigger -> %s', self.key, changes['trigger_mode'])
+            return {**chat, **changes}
+        except Exception:
+            logger.exception('wechat direct %s auto trigger recompute failed', self.key)
+            return chat
 
     def _reset(self):
         self.first_trigger_at = self.last_change_at = None

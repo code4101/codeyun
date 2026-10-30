@@ -154,7 +154,8 @@ def process_device_agent_hook(service, hook, client):
     identity = uuid.uuid4().hex
     title = session_title(hook, day) + ' relay:' + identity
     instruction = INSTRUCTION
-    if hook.get('wake_mode') == 'all_members':
+    from backend.core.messaging.wechat_trigger import trigger_settings
+    if trigger_settings(hook)[0] == 'all':
         instruction += ('本群允许所有成员直接与你聊天，无需 @；不得以未 @ 或不是所有者为由拒绝普通对话。'
                         '保留每位成员的身份，真人之间的闲聊仍忽略；聊天参与权不扩大工程操作或私有资料访问权限。')
     payload = {'requester': {'kind': 'device', 'id': 'wechat-relay:' + key, 'display_name': '微信中转'},

@@ -81,14 +81,22 @@ def test_paragraph_provider_atomicity_document_isolation_and_cold_recovery(tmp_p
             assert receive(one, 'commit', 'write')['revision'] == 1
             one.send_json({**command, 'mutationId': 'stale'})
             assert receive(one, 'error', 'write')['code'] == 409
+            # A field patch is pushed as a patch (only the changed fields) but stored as a whole change.
+            one.send_json(dict(type='commit', id='patch', mutationId='p1', tokens=lease, changes=[
+                {'id': 'paragraph-1', 'patch': {'text': 'patched'}, 'unset': [], 'base': {'text': 'saved'}}]))
+            pushed = receive(one, 'commit', 'patch')
+            assert pushed['revision'] == 2 and pushed['changes'] == [
+                {'id': 'paragraph-1', 'patch': {'text': 'patched'}, 'unset': [], 'base': {'text': 'saved'}}]
     # Close every DB connection and recreate both engine and room authority.
     engine.dispose()
     rooms.clear()
     engine = create_engine(database, connect_args={'check_same_thread': False})
     with Session(engine) as db:
-        assert snapshot(db, 9001)['objects'] == {'paragraph-1': {'text': 'saved'}}
+        assert snapshot(db, 9001)['objects'] == {'paragraph-1': {'text': 'patched'}}
+        stored = db.get(ObjectCommit, (9001, 'p1')).changes
+        assert stored == [{'id': 'paragraph-1', 'before': {'text': 'saved'}, 'after': {'text': 'patched'}}], 'replay and filters keep whole changes'
         assert snapshot(db, 9002)['objects'] == {'paragraph-1': {'text': 'original'}}
-        assert db.get(ParagraphFixture, 9001).revision == 1
+        assert db.get(ParagraphFixture, 9001).revision == 2
     with TestClient(app) as client, client.websocket_connect('/documents/9001') as ws:
         ws.send_json({'type': 'auth', 'token': token, 'pendingMutationIds': ['receipt']})
         joined = receive(ws, 'joined')
@@ -100,3 +108,22 @@ def test_paragraph_provider_atomicity_document_isolation_and_cold_recovery(tmp_p
         assert receive(ws, 'commit', 'write')['revision'] == 1
     engine.dispose()
     rooms.clear()
+
+
+def test_field_patch_checks_only_the_touched_fields():
+    import pytest
+    from fastapi import HTTPException
+    from backend.core.collaboration.objects import apply_field_patch
+    current = {'text': 'A', 'location': [5, 5], 'color': 1}
+    # Dragging submits only the location; a concurrent title edit elsewhere does not conflict.
+    moved = apply_field_patch({**current, 'text': 'A2'}, {'id': 'n', 'patch': {'location': [9, 9]}, 'base': {'location': [5, 5]}})
+    assert moved['after'] == {'text': 'A2', 'location': [9, 9], 'color': 1}
+    renamed = apply_field_patch(current, {'id': 'n', 'patch': {'text': 'B'}, 'base': {'text': 'A'}, 'unset': []})
+    assert renamed['after']['text'] == 'B' and renamed['before'] == current
+    assert 'color' not in apply_field_patch(current, {'id': 'n', 'unset': ['color'], 'patch': {}, 'base': {'color': 1}})['after']
+    with pytest.raises(HTTPException, match='字段 location'):
+        apply_field_patch(current, {'id': 'n', 'patch': {'location': [1, 1]}, 'base': {'location': [0, 0]}})
+    with pytest.raises(HTTPException, match='缺少原值'):
+        apply_field_patch(current, {'id': 'n', 'patch': {'text': 'B'}, 'base': {}})
+    with pytest.raises(HTTPException, match='已被删除'):
+        apply_field_patch(None, {'id': 'n', 'patch': {'text': 'B'}, 'base': {'text': 'A'}})

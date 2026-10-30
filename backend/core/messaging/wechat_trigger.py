@@ -124,6 +124,14 @@ def auto_trigger(entry: dict, member_count: int | None, *, private: bool = False
             'follow_minutes': entry.get('follow_minutes', DEFAULT_FOLLOW_MINUTES)}
 
 
+def recompute_auto(entry: dict, member_count: int | None, *, private: bool = False) -> dict:
+    """Changes when the group size moves an automatic default; manual settings and unknown sizes stay."""
+    if entry.get('trigger_manual') or (member_count is None and not private):
+        return {}
+    mode = default_mode(member_count, private=private)
+    return {} if mode == entry.get('trigger_mode') else {'trigger_mode': mode, 'trigger_manual': False}
+
+
 def migrate_hook(hook: dict) -> dict:
     """Old wechat-agent hook settings → {trigger_mode, follow_minutes} (latex group: all)."""
     if hook.get('chat_id') == '50525321029@chatroom' or hook.get('wake_mode') == 'all_members' \

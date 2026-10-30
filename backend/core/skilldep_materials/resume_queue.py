@@ -101,7 +101,7 @@ def classify(material: dict[str, Any], record: dict[str, Any], root: Path) -> tu
         return 'login', '方案标注需要登录/购买'
     if not material.get('url'):
         return 'login', '方案无直链'
-    if (root / 'adapters' / f'{mid}.json').is_file():
+    if load_adapter(root / 'adapters' / f'{mid}.json') is not None:
         return 'config', 'resume adapter ready'
     if cfg := config_for(mid):
         return 'config', f'listing_crawl config {cfg.name}'
@@ -257,24 +257,70 @@ def adapter_prompt(item: dict[str, Any], cap: int, adapter_file: Path) -> str:
         f"单素材上限 {cap // GB}GB，超出的在 scope.note 写明余量；遇 403/412/429/限流文案用 site_guard.trip 熔断并停；"
         "需要登录/付费/验证码就不写爬虫、以非零退出并说明；结束用 put_acquisition（register_and_verify）登记 downloaded 或 "
         "partial+scope.note 并读回。不要自己跑全量下载、不要 commit。写完后把可直接机械运行的命令写入 "
-        f"{adapter_file}，格式 {{\"argv\": [\"<python>\", \"-m\", ...]}}（python 用 sys.executable 等价的 "
-        f"{sys.executable}，cwd 为仓库根），可先用极小上限跑通一页验证。")
+        f"{adapter_file}（用 json.dump 写，保证路径反斜杠转义合法），格式 {{\"argv\": [\"<python>\", \"-m\", ...]}}（python 用 sys.executable 等价的 "
+        f"{sys.executable}，cwd 为仓库根），可先用极小上限跑通一页验证。写完后队列会做验收试跑：设置环境变量 "
+        "SKILLDEP_RESUME_TRIAL=<请求数上限> 与 SKILLDEP_RESUME_TRIAL_DIR=<目录> 时，适配器只发不超过该数量的请求"
+        "（如列表第 1 页 + 2 条详情），把产出写进该目录、不写正式目录、不登记 CodeHub；listing_crawl 配置由队列自动改写试跑。"
+        "产出须非空、JSON 合法、是目标数据而非错误页/登录页/空 HTML，不通过则另交模型重写。")
 
 
-def _alive(pid: int | None) -> bool:
+def _alive(pid: int | None, created: float | None = None, started_at: str | None = None) -> bool:
+    """Live and still the process we spawned: a PID reused after a restart/reboot does not count."""
     if not pid:
         return False
     try:
         import psutil
-        return psutil.pid_exists(pid) and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+        proc = psutil.Process(pid)
+        if created is not None and abs(proc.create_time() - created) > 2:
+            return False
+        if created is None and started_at and proc.create_time() > dt.datetime.fromisoformat(started_at).timestamp() + 5:
+            return False
+        return proc.status() != psutil.STATUS_ZOMBIE
     except Exception:  # noqa: BLE001
         return False
 
 
+def _create_time(pid: int) -> float | None:
+    try:
+        import psutil
+        return psutil.Process(pid).create_time()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def load_adapter(path: Path) -> list[str] | None:
+    """argv of a writer-produced adapter file; unescaped Windows backslashes are repaired, anything else is None."""
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding='utf-8-sig')
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        try:
+            data = json.loads(text.replace('\\', '/'))
+        except json.JSONDecodeError:
+            return None
+        _wj(path, data)
+    argv = data.get('argv') if isinstance(data, dict) else None
+    if not (isinstance(argv, list) and argv and all(isinstance(a, str) and a for a in argv)):
+        return None
+    return argv
+
+
+def adapter_ready(root: Path, mid: str) -> bool:
+    """Usable adapter on disk; an unusable one is set aside so the material goes back to the writer tier."""
+    path = root / 'adapters' / f'{mid}.json'
+    if load_adapter(path) is not None:
+        return True
+    if path.is_file():
+        path.replace(path.with_name(f'{mid}.invalid.json'))
+    return False
+
+
 def _resume_argv(item: dict[str, Any], root: Path, cap: int) -> list[str]:
-    adapter = _rj(root / 'adapters' / f"{item['material_id']}.json", None)
+    adapter = load_adapter(root / 'adapters' / f"{item['material_id']}.json")
     if adapter:
-        return list(adapter['argv'])
+        return adapter
     cfg = json.loads(config_for(item['material_id']).read_text(encoding='utf-8'))
     for key in ('max_items', 'max_pages', 'max_files'):
         if key in cfg:
@@ -289,10 +335,11 @@ def _resume_argv(item: dict[str, Any], root: Path, cap: int) -> list[str]:
     return [sys.executable, '-m', 'backend.core.skilldep_materials.listing_crawl', str(path), '--max-bytes', str(cap)]
 
 
-def _spawn(argv: list[str], log: Path, stdin_file: Path | None = None) -> int:
-    fh = log.open('a', encoding='utf-8')
-    fh.write(f'\n== {_now()} {argv}\n')
-    fh.flush()
+def _spawn(argv: list[str], log: Path, stdin_file: Path | None = None, *, header: bool = True) -> int:
+    fh = log.open('a' if header else 'w', encoding='utf-8')
+    if header:
+        fh.write(f'\n== {_now()} {argv}\n')
+        fh.flush()
     flags = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0) | getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     env = {**os.environ, 'PYTHONIOENCODING': 'utf-8', 'PYTHONUNBUFFERED': '1'}
     return subprocess.Popen(argv, cwd=REPO_ROOT, stdout=fh, stderr=subprocess.STDOUT,
@@ -310,10 +357,16 @@ def tick(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
         state = _rj(root / 'state.json', {'materials': {}})
         reaped = []
         for mid, st in state['materials'].items():
-            if st.get('running') and not _alive(st.get('pid')):
+            if st.get('running') and not _alive(st.get('pid'), st.get('pid_created'), st.get('started_at')):
                 st['running'] = False
                 st['finished_at'] = _now()
-                if st.get('kind') == 'adapter' and not (root / 'adapters' / f'{mid}.json').is_file():
+                if st.get('kind') == 'adapter' and st.get('writer'):
+                    reaped.append(writer_finished(root, mid, st))
+                    continue
+                if st.get('kind') == 'verify':
+                    reaped.append(trial_finished(root, mid, st))
+                    continue
+                if st.get('kind') == 'adapter' and not adapter_ready(root, mid):
                     st['failures'] = st.get('failures', 0) + 1
                 if st.get('kind') == 'crawl':
                     st['crawl_exits'] = st.get('crawl_exits', 0) + 1
@@ -342,49 +395,239 @@ def tick(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
             if st.get('running') and mid in sites:
                 st['site'] = sites[mid]
         running = {mid: st for mid, st in state['materials'].items() if st.get('running')}
-        busy_sites = {st.get('site') for st in running.values() if st.get('kind') == 'crawl'}
+        busy_sites = {st.get('site') for st in running.values() if st.get('kind') in ('crawl', 'verify')}
         busy_sites |= {it['site'] for it in report['items'] if it['tier'] == 'running'}
         crawls = sum(1 for st in running.values() if st.get('kind') == 'crawl')
-        writers = sum(1 for st in running.values() if st.get('kind') == 'adapter')
-        started = []
+        writers = sum(1 for st in running.values() if st.get('kind') in ('adapter', 'verify'))
+        started, errors = [], []
         for it in report['items']:
             mid, st = it['material_id'], state['materials'].setdefault(it['material_id'], {})
             if (st.get('running') or st.get('failures', 0) >= cfg['max_failures'] or it['blocked']
                     or it['have_bytes'] >= cfg['max_bytes']):
                 continue
-            has_adapter = (root / 'adapters' / f'{mid}.json').is_file()
-            if it['tier'] == 'config' and st.get('adapter_done'):
-                continue  # the adapter crawled all it reaches; stays partial with its scope.note
-            if it['tier'] == 'config' and st.get('crawl_exits') and not has_adapter:
-                it = {**it, 'tier': 'adapter', 'scope_note': f"{it['scope_note'] or ''}（现有 listing_crawl 配置已跑完仍未全量，需更完整的爬虫）"}
-            if it['tier'] == 'config' and crawls < cfg['concurrency'] and it['site'] not in busy_sites:
-                argv, kind, stdin_file = _resume_argv(it, root, cfg['max_bytes']), 'crawl', None
+            try:
+                launched = dispatch(it, st, root, cfg, busy_sites=busy_sites, crawls=crawls, writers=writers)
+            except Exception as exc:  # noqa: BLE001 - one bad item must not stop the whole queue
+                st['failures'] = st.get('failures', 0) + 1
+                st['last_error'] = f'{_now()} {type(exc).__name__}: {exc}'[:500]
+                errors.append({'material_id': mid, 'error': st['last_error']})
+                continue
+            if not launched:
+                continue
+            if launched['kind'] == 'crawl':
                 crawls += 1
                 busy_sites.add(it['site'])
-            elif it['tier'] == 'adapter' and writers < cfg['adapter_writers']:
-                # The prompt goes through stdin: claude.CMD on Windows cannot take a long multi-line argument.
-                stdin_file = root / 'adapters' / f'{mid}.prompt.md'
-                stdin_file.write_text(adapter_prompt(it, cfg['max_bytes'], root / 'adapters' / f'{mid}.json'), encoding='utf-8')
-                argv, kind = [shutil.which('claude') or 'claude', '-p', '--model', 'sonnet', '--permission-mode', 'bypassPermissions'], 'adapter'
-                writers += 1
             else:
-                continue
-            pid = _spawn(argv, root / 'logs' / f'{mid}.log', stdin_file)
-            st.update(running=True, pid=pid, kind=kind, site=it['site'], started_at=_now(), via_adapter=has_adapter)
-            started.append({'material_id': mid, 'name': it['name'], 'site': it['site'], 'kind': kind, 'pid': pid})
+                writers += 1
+                if launched['kind'] == 'verify':
+                    busy_sites.add(it['site'])
+            started.append({'material_id': mid, 'name': it['name'], 'site': it['site'], **launched})
             _wj(root / 'state.json', state)
         _wj(root / 'state.json', state)
         entry = {'event': 'tick', 'reaped': reaped, 'reconciled': reconciled, 'login_failed': logins,
-                 'started': started, 'running_crawls': crawls, 'running_writers': writers}
+                 'started': started, 'errors': errors, 'running_crawls': crawls, 'running_writers': writers}
         append_log(root, entry)
         return {**summary, **entry}
 
 
+def dispatch(it: dict[str, Any], st: dict[str, Any], root: Path, cfg: dict[str, Any], *, busy_sites: set,
+             crawls: int, writers: int) -> dict[str, Any] | None:
+    """Launch one detached job for ``it`` when a slot is free and return ``{kind, pid}``; never waits for it."""
+    mid = it['material_id']
+    has_adapter = adapter_ready(root, mid)
+    if it['tier'] == 'config' and st.get('adapter_done'):
+        return None  # the adapter crawled all it reaches; stays partial with its scope.note
+    if it['tier'] == 'config' and not has_adapter and not config_for(mid):
+        it = {**it, 'tier': 'adapter'}  # its adapter turned out unusable
+    if it['tier'] == 'config' and st.get('crawl_exits') and not has_adapter:
+        it = {**it, 'tier': 'adapter', 'scope_note': f"{it['scope_note'] or ''}（现有 listing_crawl 配置已跑完仍未全量，需更完整的爬虫）"}
+    if it['tier'] == 'config' and has_adapter and st.get('verify') == 'pending':
+        # A writer-made adapter must pass a short trial before the real crawl.
+        if writers >= cfg['adapter_writers'] or it['site'] in busy_sites:
+            return None
+        argv = [sys.executable, '-m', 'backend.core.skilldep_materials.resume_queue', 'trial', mid]
+        kind = 'verify'
+    elif it['tier'] == 'config' and crawls < cfg['concurrency'] and it['site'] not in busy_sites:
+        argv, kind = _resume_argv(it, root, cfg['max_bytes']), 'crawl'
+    elif it['tier'] == 'adapter' and writers < cfg['adapter_writers']:
+        writer = 'sonnet' if st.get('ds_failed') else 'ds'
+        prompt = root / 'adapters' / f'{mid}.prompt.md'
+        prompt.write_text(adapter_prompt(it, cfg['max_bytes'], root / 'adapters' / f'{mid}.json'), encoding='utf-8')
+        out = root / 'logs' / f'{mid}.{writer}.out.json'
+        if writer == 'ds':
+            argv = [sys.executable, str(REPO_ROOT / 'backend/core/agents/cli.py'), 'run', '--pair', 'ds',
+                    '--directory', str(REPO_ROOT), '--prompt-file', str(prompt), '--timeout', str(WRITER_TIMEOUT)]
+            stdin_file = None
+        else:
+            # The prompt goes through stdin: claude.CMD on Windows cannot take a long multi-line argument.
+            argv = [shutil.which('claude') or 'claude', '-p', '--model', 'sonnet', '--permission-mode',
+                    'bypassPermissions', '--output-format', 'json']
+            stdin_file = prompt
+        pid = _spawn(argv, out, stdin_file, header=False)
+        st.update(running=True, pid=pid, pid_created=_create_time(pid), kind='adapter', site=it['site'],
+                  started_at=_now(), via_adapter=has_adapter, writer=writer, writer_out=str(out))
+        return {'kind': 'adapter', 'pid': pid, 'writer': writer}
+    else:
+        return None
+    pid = _spawn(argv, root / 'logs' / f'{mid}.log')
+    st.update(running=True, pid=pid, pid_created=_create_time(pid), kind=kind, site=it['site'], started_at=_now(),
+              via_adapter=has_adapter)
+    return {'kind': kind, 'pid': pid}
+
+
+WRITER_TIMEOUT = 3600
+TRIAL_SECONDS = 300
+TRIAL_REQUESTS = 20
+BAD_PAGE_TEXTS = LOGIN_TEXTS + ('访问过于频繁', '请求过于频繁', '限制访问', '404 Not Found', 'Access Denied', '安全验证',
+                                '页面不存在', 'Forbidden')
+
+
+def writer_result(st: dict[str, Any]) -> dict[str, Any]:
+    """provider / model / attempts of a finished writer, from its JSON stdout."""
+    out = Path(st['writer_out']) if st.get('writer_out') else None
+    text = out.read_text(encoding='utf-8', errors='replace') if out and out.is_file() else ''
+    data: dict[str, Any] = {}
+    for line in reversed([x for x in text.splitlines() if x.strip().startswith('{')]):
+        try:
+            data = json.loads(line)
+            break
+        except json.JSONDecodeError:
+            continue
+    if st.get('writer') == 'sonnet':
+        status = 'error' if data.get('is_error') else ('ok' if data else 'unknown')
+        return {'provider': 'claude-code', 'model': 'sonnet', 'status': status,
+                'attempts': [{'provider': 'claude-code', 'model': 'sonnet', 'status': status}]}
+    return {'provider': data.get('provider'), 'model': data.get('model'), 'status': data.get('status'),
+            'attempts': data.get('attempts') or []}
+
+
+def _writer_failed(root: Path, mid: str, st: dict[str, Any], why: str) -> None:
+    """Counts one failure; a ds failure hands the next write to sonnet, a sonnet failure follows max_failures."""
+    st['failures'] = st.get('failures', 0) + 1
+    st['last_error'] = f"{_now()} {st.get('writer')} {why}"[:500]
+    if st.get('writer') == 'ds':
+        st['ds_failed'] = True
+    path = root / 'adapters' / f'{mid}.json'
+    if path.is_file():
+        path.replace(path.with_name(f"{mid}.rejected-{st.get('writer')}.json"))
+    st.pop('verify', None)
+
+
+def writer_finished(root: Path, mid: str, st: dict[str, Any]) -> dict[str, Any]:
+    info = writer_result(st)
+    ok = adapter_ready(root, mid)
+    st['writer_info'] = {'provider': info.get('provider'), 'model': info.get('model')}
+    if ok:
+        st['verify'] = 'pending'
+    else:
+        _writer_failed(root, mid, st, '未写出可用适配器')
+    append_log(root, {'event': 'writer_done', 'material_id': mid, 'writer': st.get('writer'), **info,
+                      'adapter_written': ok})
+    return {'material_id': mid, 'kind': 'adapter', 'writer': st.get('writer'), 'adapter_written': ok,
+            'provider': info.get('provider'), 'model': info.get('model')}
+
+
+def trial_finished(root: Path, mid: str, st: dict[str, Any]) -> dict[str, Any]:
+    res = _rj(root / 'trials' / f'{mid}.json', {'passed': False, 'reason': '试跑无结果文件'})
+    passed = bool(res.get('passed'))
+    if passed:
+        st['verify'] = 'passed'
+    else:
+        _writer_failed(root, mid, st, f"验收不通过：{res.get('reason')}")
+    append_log(root, {'event': 'acceptance', 'material_id': mid, 'writer': st.get('writer'),
+                      **(st.get('writer_info') or {}), 'passed': passed, 'reason': res.get('reason'),
+                      'files': res.get('files')})
+    return {'material_id': mid, 'kind': 'verify', 'writer': st.get('writer'), 'passed': passed,
+            'reason': res.get('reason')}
+
+
+def judge_trial_output(files: list[Path]) -> tuple[bool, str]:
+    """Trial output must be non-empty, JSON must parse, and pages must not be error / login / blank HTML."""
+    files = [f for f in files if f.is_file()]
+    if not files:
+        return False, '试跑无产出文件'
+    good, bad = 0, []
+    for f in files:
+        data = f.read_bytes()
+        if not data.strip():
+            bad.append(f'{f.name}: 空文件')
+            continue
+        suffix = f.suffix.lower()
+        if suffix == '.json':
+            try:
+                json.loads(data.decode('utf-8-sig'))
+            except Exception:  # noqa: BLE001
+                bad.append(f'{f.name}: JSON 非法')
+                continue
+        if suffix in ('.html', '.htm', '.txt', '.md', '.json'):
+            head = data[:65536].decode('utf-8', errors='ignore')
+            body = re.sub(r'<script.*?</script>|<style.*?</style>|<[^>]+>', ' ', head, flags=re.S | re.I)
+            if suffix in ('.html', '.htm') and len(body.split()) < 20:
+                bad.append(f'{f.name}: 空 HTML')
+                continue
+            if len(data) < 4096 and (hit := next((t for t in BAD_PAGE_TEXTS if t in body), None)):
+                bad.append(f'{f.name}: 疑似错误/登录页（{hit}）')
+                continue
+        good += 1
+    if not good:
+        return False, '；'.join(bad[:5])
+    if len(bad) > good:
+        return False, '坏文件多于好文件：' + '；'.join(bad[:5])
+    return True, f'{good} 个文件合格' + (f'，{len(bad)} 个不合格' if bad else '')
+
+
+def run_trial(mid: str) -> dict[str, Any]:
+    """Short acceptance run of a writer-made adapter into a scratch dir (env contract + listing_crawl rewrite)."""
+    import time
+    root = queue_dir()
+    argv = load_adapter(root / 'adapters' / f'{mid}.json')
+    out = root / 'trials' / mid
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    result: dict[str, Any] = {'material_id': mid, 'started_at': _now()}
+    if not argv:
+        result.update(passed=False, reason='适配器不可用')
+    else:
+        module = 'backend.core.skilldep_materials.listing_crawl'
+        if module in argv and argv.index(module) + 1 < len(argv):
+            i = argv.index(module) + 1
+            cfg_path = Path(argv[i]) if Path(argv[i]).is_absolute() else REPO_ROOT / argv[i]
+            cfg = json.loads((cfg_path if cfg_path.is_file() else CONFIG_DIR / argv[i]).read_text(encoding='utf-8'))
+            cfg.update(out_dir=str(out / 'files'), max_items=2, max_pages=1)
+            for sec in cfg.get('sections') or []:
+                sec.update(max_items=2, max_pages=1)
+            _wj(out / 'trial-config.json', cfg)
+            argv = [*argv[:i], str(out / 'trial-config.json'), '--no-register']
+        env = {**os.environ, 'PYTHONIOENCODING': 'utf-8', 'SKILLDEP_RESUME_TRIAL': str(TRIAL_REQUESTS),
+               'SKILLDEP_RESUME_TRIAL_DIR': str(out / 'files')}
+        started = time.time()
+        with (out / 'trial.log').open('w', encoding='utf-8') as log:
+            proc = subprocess.Popen(argv, cwd=REPO_ROOT, stdout=log, stderr=subprocess.STDOUT,
+                                    stdin=subprocess.DEVNULL, env=env,
+                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            try:
+                rc: Any = proc.wait(timeout=TRIAL_SECONDS)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                rc = 'timeout'
+        files = list((out / 'files').rglob('*')) if (out / 'files').exists() else []
+        passed, reason = judge_trial_output(files)
+        result.update(passed=passed, reason=f'退出码 {rc}；{reason}', files=sum(1 for f in files if f.is_file()),
+                      seconds=round(time.time() - started, 1))
+    result['finished_at'] = _now()
+    _wj(root / 'trials' / f'{mid}.json', result)
+    return result
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('command', choices=['dry-run', 'tick', 'state'])
+    p.add_argument('command', choices=['dry-run', 'tick', 'state', 'trial'])
+    p.add_argument('material_id', nargs='?')
     args = p.parse_args(argv)
-    if args.command == 'state':
+    if args.command == 'trial':
+        out = run_trial(args.material_id)
+    elif args.command == 'state':
         out = _rj(queue_dir() / 'state.json', {})
     else:
         out = tick(dry_run=args.command == 'dry-run')

@@ -118,3 +118,44 @@ def test_md_v3_chain_skips_whole_round(monkeypatch, tmp_path):
     monkeypatch.setattr(q, 'queue_dir', lambda: tmp_path)
     monkeypatch.setattr(q.subprocess, 'run', lambda *a, **k: (_ for _ in ()).throw(AssertionError('ran')))
     assert q.run_one(hub=Hub(tmp_path))['skipped'] == 'busy'
+
+
+class _OkProc:
+    returncode, stdout, stderr = 0, '{"ok": true}', ''
+
+
+def test_exit_ok_without_codehub_registration_counts_as_failure(monkeypatch, tmp_path):
+    monkeypatch.setattr(q, 'queue_dir', lambda: tmp_path)
+    monkeypatch.setattr(q, 'busy_processes', lambda: [])
+    monkeypatch.setattr(q.subprocess, 'run', lambda *a, **k: _OkProc())
+
+    class Unregistered(Hub):
+        def finalizations(self):
+            return {'items': [{'material_id': 'sd-87bb50b0166b', 'status': 'cleaning'}]}
+
+    out = q.run_one(hub=Unregistered(tmp_path))
+    assert out['processed']['ok'] is False and out['processed']['registered'] is False
+    assert '未登记' in out['processed']['error']
+    assert q.load_state(tmp_path)['materials']['sd-87bb50b0166b']['failures'] == 1
+
+
+def test_exit_ok_with_organized_progress_is_success(monkeypatch, tmp_path):
+    monkeypatch.setattr(q, 'queue_dir', lambda: tmp_path)
+    monkeypatch.setattr(q, 'busy_processes', lambda: [])
+    monkeypatch.setattr(q.subprocess, 'run', lambda *a, **k: _OkProc())
+    calls = []
+
+    class Registered(Hub):
+        def progress(self):
+            calls.append(1)
+            # first call = scan (still organize), second = read-back after the run
+            return {'sd-87bb50b0166b': {'stage': 'organize', 'organized': len(calls) > 1}}
+
+    out = q.run_one(hub=Registered(tmp_path))
+    assert out['processed']['ok'] is True and out['processed']['registered'] is True
+    assert q.load_state(tmp_path)['materials']['sd-87bb50b0166b']['failures'] == 0
+
+
+def test_prompt_requires_put_finalization_readback():
+    text = q._prompt({'material_id': 'sd-x', 'name': 'n', 'tier': 'ds', 'reason': 'r'})
+    assert 'put_finalization' in text and '读回' in text

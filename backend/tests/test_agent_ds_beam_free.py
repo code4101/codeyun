@@ -73,3 +73,28 @@ def test_execute_success_on_free_go_does_not_fallback(monkeypatch, tmp_path):
                                                      "session_id": "g1", "text": "ok"})
     out = cli.execute(_args(tmp_path), _config(), {"main": "codex", "aux": "ds"})
     assert out["provider"] == "opencode-go" and out["model"] == "beam-free" and len(out["attempts"]) == 1
+
+
+def test_go_route_inherits_system_proxy(monkeypatch):
+    import urllib.request
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {"https": "http://127.0.0.1:7897", "http": "http://127.0.0.1:7897"})
+    env = cli.system_proxy_environment({"PATH": "x"})
+    assert env["HTTPS_PROXY"] == "http://127.0.0.1:7897" and env["HTTP_PROXY"] == "http://127.0.0.1:7897"
+    assert cli.system_proxy_environment({"HTTPS_PROXY": "http://other:1"})["HTTPS_PROXY"] == "http://other:1"
+
+
+def test_execute_passes_proxy_only_to_go_route(monkeypatch, tmp_path):
+    import urllib.request
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {"https": "http://127.0.0.1:7897"})
+    for name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    seen = {}
+
+    def fake_run(driver, cli_args, env, directory, timeout, options):
+        seen[cli_args[cli_args.index("--model") + 1]] = env.get("HTTPS_PROXY")
+        return {"ok": True, "status": "completed", "error": "", "session_id": "g", "text": "ok"}
+
+    monkeypatch.setattr(cli, "bootstrap", lambda config: None)
+    monkeypatch.setattr(cli, "_run_cli", fake_run)
+    cli.execute(_args(tmp_path), _config(), {"main": "codex", "aux": "ds"})
+    assert seen == {"opencode-go/beam-free": "http://127.0.0.1:7897"}

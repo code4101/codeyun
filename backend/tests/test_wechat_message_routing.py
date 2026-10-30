@@ -267,3 +267,21 @@ def test_config_edit_applies_to_next_message_without_reload(tmp_path, monkeypatc
     assert current()['trigger_mode'] == 'all'
     assert process_message_routes(svc, current(), None)
     assert {r['seq']: r['lane'] for r in store.message_routes('group')}[2] == 'main'
+
+
+def test_group_growth_recomputes_auto_mode_in_config(tmp_path, monkeypatch):
+    from backend.core.messaging import wechat_commands
+    from backend.core.messaging.wechat_message_routing import refresh_auto_trigger
+    writes = []
+    monkeypatch.setattr(wechat_commands, '_update_hook', lambda svc, account, chat, **changes: writes.append(changes))
+    hook = {**HOOK, 'trigger_mode': 'all', 'trigger_manual': False, 'follow_minutes': 10}
+    store = fixture_store(tmp_path)
+    store.ingest('bot', {'events': [{'message_id': '1', 'chat_id': '1@chatroom', 'sender_id': 'player', 'timestamp': time.time(),
+                                     'text': '大家好', 'message_type': 1, 'mentions': [],
+                                     'source': '<msgsource><membercount>6</membercount></msgsource>'}], 'cursor': {'n': 1}})
+    svc = _routing_service(store, lambda *a, **k: '否')
+    svc.config = {'hooks': [hook]}
+    assert process_message_routes(svc, hook, None)
+    assert writes == [{'trigger_mode': 'follow', 'trigger_manual': False}] and hook['trigger_mode'] == 'follow'
+    manual = {**HOOK, 'trigger_mode': 'mention', 'trigger_manual': True}
+    assert refresh_auto_trigger(svc, manual, [{'source': '<membercount>2</membercount>'}]) == {} and len(writes) == 1

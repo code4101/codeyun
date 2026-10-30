@@ -40,6 +40,8 @@ def process_message_routes(service, hook, client):
         return False
     routes = {r['seq']: r for r in service.store.message_routes(key)}
     pending = service.store.pending_messages(key, all_lanes=True)
+    if pending and getattr(service, 'config', None):
+        refresh_auto_trigger(service, hook, pending)
     for message in pending:
         route = routes.get(message['seq'])
         if route and route['lane'] == 'reply':
@@ -141,6 +143,27 @@ def addressed_followup(store, hook, message, state, *, gap_seconds=120) -> bool:
         return float(message['timestamp']) - float(history[bot_at]['timestamp']) <= gap_seconds
     except (KeyError, TypeError, ValueError):
         return False
+
+
+def refresh_auto_trigger(service, hook, messages) -> dict:
+    """Group size changed (latest <membercount>): recompute a non-manual trigger mode in config."""
+    from backend.core.messaging.wechat_group_registration import event_member_count
+    from backend.core.messaging.wechat_trigger import recompute_auto
+    if hook.get('kind') == 'owner_private' or hook.get('task_routing'):
+        return {}
+    count = next((c for c in (event_member_count(m) for m in reversed(messages)) if c is not None), None)
+    changes = recompute_auto(hook, count)
+    if not changes:
+        return {}
+    try:
+        from backend.core.messaging.wechat_commands import _update_hook
+        _update_hook(service, hook['account_id'], hook['chat_id'], **changes)
+        hook.update(changes)
+        log.info('wechat trigger %s auto mode -> %s (members=%s)', hook['key'], changes['trigger_mode'], count)
+    except Exception:
+        log.exception('wechat trigger %s auto recompute failed', hook['key'])
+        return {}
+    return changes
 
 
 def refresh_followup(service, hook):

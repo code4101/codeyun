@@ -71,6 +71,28 @@ def object_size(key: str, value: dict) -> int:
         raise HTTPException(422, '协作对象必须为有限 JSON 数据') from exc
 
 
+def apply_field_patch(current: dict | None, change: dict) -> dict:
+    """Field patch → whole-object change. `patch` sets top-level fields, `unset` removes them and
+    `base` holds the submitter's prior value of every field it touches (absent → None). Only those
+    fields are checked, so concurrent edits of other fields of the same object still apply."""
+    patch, unset, base = change.get('patch') or {}, change.get('unset') or [], change.get('base')
+    if (not isinstance(patch, dict) or not isinstance(unset, list) or not isinstance(base, dict)
+            or not all(isinstance(name, str) for name in unset) or not (patch or unset)):
+        raise HTTPException(422, '无效字段补丁')
+    if current is None:
+        raise HTTPException(409, '对象已被删除，本地修改已保留，请重新读取后合并')
+    touched = set(patch) | set(unset)
+    if set(base) != touched:
+        raise HTTPException(422, '字段补丁缺少原值')
+    changed = [name for name in sorted(touched) if current.get(name) != base[name]]
+    if changed:
+        raise HTTPException(409, f'字段 {"、".join(changed)} 已有更新，本地修改已保留，请重新读取后合并')
+    after = {**current, **patch}
+    for name in unset:
+        after.pop(name, None)
+    return {'id': change['id'], 'before': current, 'after': after}
+
+
 def validate_document(objects: dict[str, dict], sizes: dict[str, int] | None = None) -> None:
     for key, value in objects.items():
         if not isinstance(key, str) or not key or len(key) > 200 or not isinstance(value, dict):
@@ -182,9 +204,11 @@ class ObjectRoom:
             raise HTTPException(422, '无效操作批次')
         existing = session.get(ObjectCommit, (self.resource_id, mutation_id))
         if existing:
-            if existing.user_id != peer.user_id or existing.changes != changes:
+            # A retried field patch was already applied: same ids from the same user is the same mutation.
+            same = existing.changes == changes or [c.get('id') for c in existing.changes] == [c.get('id') for c in changes if isinstance(c, dict)]
+            if existing.user_id != peer.user_id or not same:
                 raise HTTPException(409, '操作标识重复但内容不同')
-            return dict(type='commit', revision=existing.revision, mutationId=mutation_id, changes=changes)
+            return dict(type='commit', revision=existing.revision, mutationId=mutation_id, changes=existing.changes)
         self.expire()
         head = session.get(ObjectHead, self.resource_id)
         if head is None:
@@ -196,7 +220,7 @@ class ObjectRoom:
         objects = self.cached_objects
         next_objects = dict(objects)
         next_sizes = dict(self.cached_sizes)
-        seen = set()
+        seen, applied, pushed = set(), [], []
         tokens = payload.get('tokens') or {}
         if not isinstance(tokens, dict):
             raise HTTPException(422, '无效锁凭据')
@@ -204,20 +228,27 @@ class ObjectRoom:
             if not isinstance(change, dict):
                 raise HTTPException(422, '无效对象变更')
             key = change.get('id')
-            if not isinstance(key, str) or key in seen or 'before' not in change or 'after' not in change:
+            if not isinstance(key, str) or key in seen or ('patch' not in change and ('before' not in change or 'after' not in change)):
                 raise HTTPException(422, '无效对象变更')
             seen.add(key)
             lease = self.leases.get(key)
             if not lease or lease['peer'] != peer.id or lease['token'] != tokens.get(key):
                 raise HTTPException(423, '编辑锁已失效，请重新获取后重试')
-            if objects.get(key) != change['before']:
+            if 'patch' in change:  # Field patch: checked per field, pushed as sent, stored as a whole change.
+                pushed.append({name: change.get(name, [] if name == 'unset' else None) for name in ('id', 'patch', 'unset', 'base')})
+                change = apply_field_patch(objects.get(key), change)
+            elif objects.get(key) != change['before']:
                 raise HTTPException(409, '对象已有更新，本地修改已保留，请重新读取后合并')
+            else:
+                pushed.append(change)
+            applied.append(change)
             if change['after'] is None:
                 next_objects.pop(key, None)
                 next_sizes.pop(key, None)
             else:
                 next_objects[key] = change['after']
                 next_sizes[key] = object_size(key, change['after'])
+        changes = applied
         validate_document(next_objects, next_sizes)
         self.provider.validate(next_objects, changes)
         revision = head.revision + 1
@@ -242,7 +273,8 @@ class ObjectRoom:
         self.provider.touch(session, self.resource_id)
         session.commit()
         self.cached_objects, self.cached_sizes, self.cached_revision = next_objects, next_sizes, revision
-        return dict(type='commit', revision=revision, mutationId=mutation_id, changes=changes)
+        # Peers resolve a patch against the previous revision they already hold.
+        return dict(type='commit', revision=revision, mutationId=mutation_id, changes=pushed)
 
 
 # Requests and sockets hold strong room references while using its guard.

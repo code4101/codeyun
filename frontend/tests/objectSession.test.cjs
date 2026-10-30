@@ -28,6 +28,14 @@ function fixture(initial = {}, provider = {}) {
       if (m.type === 'acquire') this.deliver(rejectLease ? { type: 'error', id: m.id, code: 423, detail: '他人正在编辑' } :
         { type: 'locked', id: m.id, tokens: Object.fromEntries(m.objects.map(key => [key, 'lease'])) });
       if (m.type === 'commit') {
+        // Like the server: a field patch is checked per field and stored as a whole change.
+        m.changes = m.changes.map(c => {
+          if (!('patch' in c)) return c;
+          const before = server[c.id];
+          for (const [key, value] of Object.entries(c.base)) assert.deepEqual(before[key] ?? null, value);
+          const after = { ...before, ...c.patch }; for (const key of c.unset) delete after[key];
+          return { id: c.id, before, after };
+        });
         for (const c of m.changes) {
           assert.deepEqual(server[c.id] ?? null, c.before);
           if (c.after === null) delete server[c.id]; else server[c.id] = c.after;
@@ -259,4 +267,29 @@ test('firstSnapshot settles on the first joined snapshot, or rejects when the co
   try { ok.session.start(); await ok.session.firstSnapshot; assert.equal(ok.working().a.text, 'x'); } finally { ok.session.dispose(); }
   const refused = fixture({}, {credentials: async () => { throw new Error('403 拒绝'); }});
   try { refused.session.start(); await assert.rejects(refused.session.firstSnapshot, /403/); } finally { refused.session.dispose(); }
+});
+
+test('edits travel as field patches; creations stay whole; both wire forms apply', () => {
+  const state = (() => { const ts = require('typescript'), fs = require('node:fs'), vm = require('node:vm'), path = require('node:path');
+    const file = path.resolve(__dirname, '../src/collaboration/objectState.ts'); const module = { exports: {} };
+    vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, { module, exports: module.exports });
+    return module.exports; })();
+  const plain = value => JSON.parse(JSON.stringify(value));  // Values come from another VM realm.
+  const node = { text: 'A', location: [0, 0], color: 1 };
+  const [drag] = state.toWire([{ id: 'n', before: node, after: { ...node, location: [5, 5] } }]);
+  assert.deepEqual(plain(drag), { id: 'n', patch: { location: [5, 5] }, unset: [], base: { location: [0, 0] } }, 'a drag sends only the geometry');
+  const [rename] = state.toWire([{ id: 'n', before: node, after: { ...node, text: 'B' } }]);
+  assert.deepEqual(plain(Object.keys(rename.patch)), ['text'], 'a rename sends only text');
+  const [unset] = state.toWire([{ id: 'n', before: node, after: { text: 'A', location: [0, 0] } }]);
+  assert.deepEqual(plain([unset.unset, unset.base]), [['color'], { color: 1 }]);
+  const reordered = { id: 'n', before: node, after: { color: 1, location: [0, 0], text: 'A' } };
+  assert.deepEqual(plain(state.toWire([reordered])), plain([reordered]), 'a key-order-only difference never sends an empty patch');
+  const created = { id: 'm', before: null, after: { text: 'M' } };
+  assert.deepEqual(plain(state.toWire([created])), [created], 'creations stay whole-object');
+  // Replay mixing both forms resolves to whole changes against the current objects.
+  const objects = { n: node };
+  const mixed = state.fromWire(objects, [drag, created]);
+  assert.deepEqual(plain(mixed[0]), { id: 'n', before: node, after: { ...node, location: [5, 5] } });
+  assert.deepEqual(plain(mixed[1]), created);
+  assert.deepEqual(plain(state.changed(objects, state.fromWire(objects, [unset])).n), { text: 'A', location: [0, 0] });
 });
