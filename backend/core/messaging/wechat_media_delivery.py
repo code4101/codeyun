@@ -624,6 +624,31 @@ def quote_key(message: dict) -> str:
     return key
 
 
+DISTINCT_KEY_MAX_CHARS = 24  # longer keys wrap past one OCR line of a bubble
+DISTINCT_KEY_SCAN = 300
+
+
+def distinct_key(message: dict, others: list[dict]) -> str:
+    """Shortest first-line prefix (>= QUOTE_KEY_CHARS) that no other text message in ``others`` starts with.
+
+    Only bubble starts count (see ``actions.bubble_starts``): quote previews are skipped on screen.
+
+    A message found by scrolling is only unique on its own screen, so the key
+    must already be unique in the archive; otherwise a neighbour sharing the
+    prefix (night6: 「…1805] 引用素材」 vs 「…1805] 引用回复」) can be the only
+    hit on an intermediate page.
+    """
+    from backend.core.messaging.wechat_vision.actions import compact
+    first = text_body(message).splitlines()[0].strip() if text_body(message) else ""
+    rivals = [compact(text_body(row)) for row in others
+              if row.get("local_id") != message.get("local_id") and text_body(row)]
+    for size in range(QUOTE_KEY_CHARS, min(len(first), DISTINCT_KEY_MAX_CHARS) + 1):
+        key = first[:size].strip()
+        if len(key) >= 4 and not any(rival.startswith(compact(key)) for rival in rivals):
+            return key
+    raise ValueError(f"源消息前 {DISTINCT_KEY_MAX_CHARS} 字与聊天内其他消息重叠，无法唯一定位")
+
+
 def wait_quote(storage, chat_id: str, sender_account_id: str, before: set, text: str, key: str,
                stop: threading.Event, seconds: float) -> dict:
     """The new quote message by this sender: app_type 57, title ``text``, refer content containing ``key``."""
@@ -670,7 +695,8 @@ def forward_text(chat_id: str, source_local_id: int, *, sender_account_id: str, 
             poll_archive(storage)
             rows = storage.list_messages(chat_id, local_id=int(source_local_id), limit=1, include_resources=False)["items"]
             source = rows[0] if len(rows) == 1 and rows[0]["local_id"] == int(source_local_id) else {}
-            key, body = quote_key(source), text_body(source)
+            others = storage.list_messages(chat_id, limit=DISTINCT_KEY_SCAN, include_resources=False)["items"]
+            key, body = distinct_key(source, others), text_body(source)
             names = {}
             for username in {chat_id, target_id}:
                 found = [row for row in storage.list_chats(q=username) if row["username"] == username]
@@ -715,6 +741,75 @@ def wait_text(storage, target_id: str, sender_account_id: str, before: set, body
             return row
         stop.wait(1)
     raise TimeoutError("未确认转发送达；不得盲目重发")
+
+
+def send_sticker(chat_id: str, index: int = 0, *, sender_account_id: str, expect_md5: str | None = None,
+                 stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
+    """Send the ``index``-th favourite sticker (收藏 tab, reading order) to ``chat_id`` and prove it by readback.
+
+    Delivery is a new type-47 row by this sender whose emoji md5 is filled in
+    (the row is archived before its md5); with ``expect_md5`` it must match.
+    Never retries; exceptions carry ``committed``.
+    """
+    from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
+    from backend.core.messaging.wechat_resource_acquisition import poll_archive
+    from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.context import WeChatContext
+    from backend.core.messaging.wechat_vision.window import WeChatWindows
+    stop = stop_event or threading.Event()
+    sent = False
+    try:
+        with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-sticker:{sender_account_id}:{chat_id}', stop_event=stop) as lease:
+            checked = check_account(sender_account_id, [chat_id])
+            storage = get_account_storage(sender_account_id)
+            poll_archive(storage)
+            found = [row for row in storage.list_chats(q=chat_id) if row["username"] == chat_id]
+            if len(found) != 1 or not found[0].get("name") or len(
+                    [row for row in storage.list_chats(q=found[0]["name"]) if row["name"] == found[0]["name"]]) != 1:
+                raise ValueError("聊天名称不唯一，GUI不能唯一定位")
+            before = {str(row["server_id"]) for row in storage.list_messages(chat_id, limit=30, include_resources=False)["items"]}
+            lease.check()
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+                try:
+                    receipt = actions.send_sticker(WeChatContext(windows), found[0]["name"], index)
+                except Exception as exc:
+                    sent = bool(getattr(exc, "committed", True))
+                    raise
+            sent = True
+        message = wait_sticker(storage, chat_id, sender_account_id, before, stop, readback_seconds, expect_md5=expect_md5)
+        return {**receipt, "verified": True, "server_id": str(message["server_id"]), "local_id": message["local_id"],
+                "local_type": message["local_type"], "md5": actions.sticker_md5(message)}
+    except Exception as exc:
+        if not hasattr(exc, "committed"):
+            exc.committed = sent
+        raise
+
+
+def wait_sticker(storage, chat_id: str, sender_account_id: str, before: set, stop: threading.Event, seconds: float,
+                 *, expect_md5: str | None = None) -> dict:
+    """The new type-47 row by this sender in ``chat_id`` once its emoji md5 is archived (optionally == ``expect_md5``)."""
+    from pyxllib.autogui.wechat_db import WeChatDbError
+    from backend.core.messaging.wechat_vision.actions import sticker_md5
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not stop.is_set():
+        try:
+            storage.poll_updates()
+        except WeChatDbError:
+            stop.wait(0.5)
+            continue
+        for row in storage.list_messages(chat_id, limit=30, include_resources=False)["items"]:
+            if str(row["server_id"]) in before or row.get("sender_username") != sender_account_id:
+                continue
+            if str(row.get("local_type")) != "47":
+                raise RuntimeError(f"新消息不是表情（type {row.get('local_type')}）")
+            md5 = sticker_md5(row)
+            if md5 is None:
+                break  # archived before its content: wait for the md5
+            if expect_md5 and md5 != expect_md5.lower():
+                raise RuntimeError(f"新表情 md5 {md5} 与预期 {expect_md5} 不一致")
+            return row
+        stop.wait(1)
+    raise TimeoutError("未确认表情送达（或 md5 未回写）；不得盲目重发")
 
 
 def wait_link_card(storage, target_id: str, sender_account_id: str, before: set, url: str,

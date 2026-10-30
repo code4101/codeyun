@@ -1,4 +1,6 @@
 """WeChat vision executor on synthetic frames: no desktop, no WeChat, no OCR service."""
+from types import SimpleNamespace
+
 import cv2
 import numpy as np
 import pytest
@@ -494,7 +496,7 @@ def test_preview_crops_only_adds_crops_for_mismatched_aspect():
 
 
 @pytest.mark.parametrize('visible,iconic,expected', [
-    (False, False, ['show', 'hide']),      # closed to the tray
+    (False, False, ['tray', 'close']),     # closed to the tray: WeChat's own restore and close, never a raw show
     (True, True, ['show', 'minimize']),    # minimized
     (True, False, []),                     # already on screen
 ])
@@ -516,6 +518,8 @@ def test_open_shows_tray_hidden_main_window_and_restores_state(monkeypatch, visi
     monkeypatch.setattr(win32gui, 'GetForegroundWindow', lambda: 7)
     names = {win32con.SW_SHOWNOACTIVATE: 'show', win32con.SW_HIDE: 'hide', win32con.SW_MINIMIZE: 'minimize'}
     monkeypatch.setattr(win32gui, 'ShowWindow', lambda hwnd, cmd: calls.append(names[cmd]))
+    monkeypatch.setattr(window_module, 'restore_from_tray', lambda hwnd: calls.append('tray'))
+    monkeypatch.setattr(win32gui, 'PostMessage', lambda hwnd, msg, *a: calls.append({win32con.WM_CLOSE: 'close'}[msg]))
     with pytest.raises(RuntimeError):
         window_module.find_main_window(42) if not visible else (_ for _ in ()).throw(RuntimeError())
     with window_module.WeChatWindows.open('acct', pid=42, standard_size=None) as windows:
@@ -550,3 +554,115 @@ def test_near_white_page_preview_found_by_template_and_wrong_image_refused():
     cv2.putText(other, 'other', (100, 500), cv2.FONT_HERSHEY_SIMPLEX, 10, (0, 0, 0), 20)
     assert preview_template_score(other, screen, region) < 70
     assert preview_template_score(cv2.flip(page, 1), screen, region) < 70
+
+
+def test_open_refuses_when_tray_restore_fails(monkeypatch):
+    import win32gui
+    import win32process
+    from backend.core.messaging.wechat_vision import window as window_module
+    from backend.core.devices import window_capture_preview
+    monkeypatch.setattr(window_capture_preview, 'set_dpi_awareness', lambda: None)
+    monkeypatch.setattr(win32gui, 'EnumWindows', lambda fn, extra: fn(7, extra))
+    monkeypatch.setattr(win32process, 'GetWindowThreadProcessId', lambda hwnd: (1, 42))
+    monkeypatch.setattr(win32gui, 'IsWindowVisible', lambda hwnd: False)
+    monkeypatch.setattr(win32gui, 'IsIconic', lambda hwnd: False)
+    monkeypatch.setattr(win32gui, 'GetClassName', lambda hwnd: 'Qt51514' + window_module.MAIN_CLASS_SUFFIX)
+    monkeypatch.setattr(win32gui, 'GetWindowText', lambda hwnd: '微信')
+    monkeypatch.setattr(win32gui, 'GetForegroundWindow', lambda: 3)
+    monkeypatch.setattr(win32gui, 'ShowWindow', lambda *a: pytest.fail('raw ShowWindow on a tray-hidden window'))
+
+    def no_icon(hwnd):
+        raise RuntimeError('微信托盘图标 0 个')
+    monkeypatch.setattr(window_module, 'restore_from_tray', no_icon)
+    with pytest.raises(RuntimeError, match='托盘图标'):
+        with window_module.WeChatWindows.open('acct', pid=42, standard_size=None):
+            pytest.fail('entered a window that is still hidden')
+
+
+class _SendWindows:
+    main_hwnd = 7
+
+    def __init__(self, lands: bool):
+        self.lands, self.draft, self.keys = lands, '', []
+
+    def type_text(self, hwnd, text):
+        if self.lands:
+            self.draft += text
+
+    def key(self, hwnd, vk, ctrl=False):
+        import win32con
+        self.keys.append((vk, ctrl))
+        if vk in (win32con.VK_RETURN, win32con.VK_DELETE):
+            self.draft = ''
+
+
+def _send_context(monkeypatch, lands):
+    from backend.core.messaging.wechat_vision import actions
+    windows = _SendWindows(lands)
+    context = SimpleNamespace(windows=windows, frames=[], observe=lambda: [], click_box=lambda *a, **k: None)
+
+    def wait_until(predicate, *, timeout=5.0, message=''):
+        if not predicate(context):
+            raise actions.SceneNotFound(message, [])
+    context.wait_until = wait_until
+    monkeypatch.setattr(actions, 'open_chat', lambda ctx, name, timeout=6.0: None)
+    monkeypatch.setattr(actions, 'chat_title', lambda ctx: '三机互联')
+    monkeypatch.setattr(actions, '_draft_region', lambda ctx: (None, (0, 0, 1, 1)))
+    monkeypatch.setattr(actions, 'draft_is_empty', lambda ctx: windows.draft == '')
+    return actions, context, windows
+
+
+def test_send_text_refuses_enter_when_typing_never_reached_draft(monkeypatch):
+    import win32con
+    actions, context, windows = _send_context(monkeypatch, lands=False)
+    with pytest.raises(actions.SceneNotFound, match='拒绝发送') as caught:
+        actions.send_text(context, '三机互联', '[Win 夜测] 撤回测试')
+    assert caught.value.committed is False
+    assert (win32con.VK_RETURN, False) not in windows.keys
+
+
+def test_send_text_presses_enter_once_after_text_lands(monkeypatch):
+    import win32con
+    actions, context, windows = _send_context(monkeypatch, lands=True)
+    result = actions.send_text(context, '三机互联', '[Win 夜测] 撤回测试')
+    assert result['committed'] is True and windows.keys.count((win32con.VK_RETURN, False)) == 1
+
+
+def test_sticker_grid_cells_and_fill():
+    from backend.core.messaging.wechat_vision import actions
+    assert actions.sticker_cell(0) == (82, 80) and actions.sticker_cell(5) == (82, 167.5)
+    assert actions.sticker_cell(4)[0] == 82 + 4 * 87.5
+    with pytest.raises(ValueError):
+        actions.sticker_cell(-1)
+    with pytest.raises(ValueError):
+        actions.sticker_cell(30)
+    image = np.full((514, 514, 3), 250, np.uint8)
+    assert not actions.sticker_cell_filled(image, (82, 80))
+    image[60:100, 62:102] = (0, 120, 255)
+    image[80:100, 62:82] = 0
+    assert actions.sticker_cell_filled(image, (82, 80))
+
+
+def test_sticker_md5_from_archived_row():
+    from backend.core.messaging.wechat_vision import actions
+    row = {'message_content': '<?xml version="1.0"?><msg><emoji md5="7D3233A87E39CDD87A18A2791380CE9C" type="2" len="56311"/></msg>'}
+    assert actions.sticker_md5(row) == '7d3233a87e39cdd87a18a2791380ce9c'
+    assert actions.sticker_md5({'message_content': '<msg/>'}) is None
+
+
+def test_send_sticker_refuses_when_cell_empty(monkeypatch):
+    from backend.core.messaging.wechat_vision import actions
+    clicks = []
+    main = SimpleNamespace(hwnd=1, main=True)
+    panel = SimpleNamespace(hwnd=2, main=False, size=(514, 514), image=np.full((514, 514, 3), 250, np.uint8))
+    context = SimpleNamespace(windows=SimpleNamespace(click=lambda hwnd, x, y: clicks.append((hwnd, x, y))),
+                              frames=[], observe=lambda: [main, panel], main_frame=main, ocr=lambda frame: [])
+    monkeypatch.setattr(actions, 'open_chat', lambda ctx, name, timeout=6.0: None)
+    monkeypatch.setattr(actions, 'draft_is_empty', lambda ctx: True)
+    monkeypatch.setattr(actions, 'chat_title', lambda ctx: '三机互联')
+    monkeypatch.setattr(actions, 'close_popups', lambda ctx: None)
+    monkeypatch.setattr(actions.time, 'sleep', lambda s: None)
+    with pytest.raises(actions.SceneNotFound, match='没有表情') as caught:
+        actions.send_sticker(context, '三机互联', 0)
+    assert caught.value.committed is False
+    assert (2, 82, 80) not in clicks

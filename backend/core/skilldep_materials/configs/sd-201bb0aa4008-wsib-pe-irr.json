@@ -1,0 +1,24 @@
+{
+ "config_name": "sd-201bb0aa4008-wsib-pe-irr",
+ "material_id": "sd-201bb0aa4008",
+ "name": "华盛顿州投资委员会 WSIB 私募股权组合季度 IRR 报告（Private Equity IRR 13 期 PDF）",
+ "list_format": "html",
+ "method": "GET",
+ "list_url": "https://www.sib.wa.gov/reports.html",
+ "source_url": "https://www.sib.wa.gov/reports.html",
+ "items_path": "items",
+ "key_field": "url",
+ "attachment_url": "{url}",
+ "page_start": 1,
+ "max_pages": 1,
+ "link_selector": "a[href]",
+ "link_pattern": "/docs/reports/quarterly/ir\\d{6}\\.pdf$",
+ "max_items": 50,
+ "max_bytes": 21474836480,
+ "interval_seconds": [
+  10,
+  20
+ ],
+ "out_dir": "F:/CodeYun/materials/m2610skilldependency/sd-201bb0aa4008",
+ "scope_note": "WSIB 私募股权组合季度 IRR 报告（Private Equity IRR，入口页 #irropen 下 /docs/reports/quarterly/ir*.pdf 共 13 期，2023Q1-2026Q1）。首轮只取了入口页 reports.html（30820 字节），本轮按站点配置补齐全部季度 PDF；沿用首轮 10-20 秒请求间隔。单素材上限 20GB，13 期 PDF 预计远低于该上限，未被截断。"
+}

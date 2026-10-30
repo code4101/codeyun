@@ -73,8 +73,9 @@ def test_failure_before_send_is_uncommitted_and_restores(monkeypatch):
     monkeypatch.setattr(actions, 'scroll_to_latest', lambda ctx: None)
     monkeypatch.setattr(actions, '_restore_after_forward', lambda ctx, chat, reset: calls.append(('restore', chat, reset)))
     monkeypatch.setattr(actions.time, 'sleep', lambda seconds: None)
-    panel = SimpleNamespace(hwnd=1, size=(958, 1151))
-    context = SimpleNamespace(is_visible=lambda *a, **k: panel, shape=lambda *a: None,
+    panel = SimpleNamespace(hwnd=1, size=(958, 1151), image=np.zeros((1151, 958, 3), np.uint8))
+    monkeypatch.setattr(actions, 'scroll_messages', lambda ctx, delta, settle=2.0: panel)  # list never moves
+    context = SimpleNamespace(is_visible=lambda *a, **k: panel, shape=lambda *a: None, frames=[],
                               _shape_box=lambda shape, size: (337, 122, 621, 669),
                               ocr=lambda frame, box=None: [line('只有一条')])
     with pytest.raises(SceneNotFound) as caught:
@@ -285,3 +286,95 @@ def test_mention_send_rejects_existing_draft_without_typing(monkeypatch):
     with pytest.raises(RuntimeError) as caught:
         actions.mention_send(context, '三机互联', 'code4103', 'hi')
     assert caught.value.committed is False and discarded == []
+
+
+def test_sticker_readback_waits_for_md5_and_checks_expected():
+    import threading
+    from backend.core.messaging import wechat_media_delivery as delivery
+    stop = threading.Event()
+    md5 = 'b7dd73ef75f25fed8b41f50b4d695ed2'
+
+    def sticker(sid, digest=None, sender='bot', kind=47):
+        content = '<msg><emoji md5="%s" type="2"/></msg>' % digest if digest else ''
+        return {'server_id': sid, 'local_id': 1, 'local_type': kind, 'sender_username': sender, 'message_content': content}
+
+    class Late(FakeStorage):  # row archived first, md5 written on a later poll
+        polls = 0
+
+        def poll_updates(self):
+            self.polls += 1
+            if self.polls >= 2:
+                self.rows = [sticker('new', md5)]
+
+    late = Late([sticker('new')])
+    assert delivery.wait_sticker(late, 'g', 'bot', set(), stop, 5)['server_id'] == 'new' and late.polls >= 2
+    assert delivery.wait_sticker(FakeStorage([sticker('new', md5)]), 'g', 'bot', set(), stop, 1,
+                                 expect_md5=md5.upper())['server_id'] == 'new'
+    with pytest.raises(RuntimeError):
+        delivery.wait_sticker(FakeStorage([sticker('new', md5)]), 'g', 'bot', set(), stop, 1, expect_md5='0' * 32)
+    with pytest.raises(RuntimeError):
+        delivery.wait_sticker(FakeStorage([sticker('new', kind=1)]), 'g', 'bot', set(), stop, 1)
+    with pytest.raises(TimeoutError):
+        delivery.wait_sticker(FakeStorage([sticker('old', md5), sticker('new')]), 'g', 'bot', {'old'}, stop, 0.3)
+
+
+def scroll_context(pages, calls):
+    """Fake context whose OCR returns ``pages[i]`` after ``i`` upward scrolls."""
+    state = {'page': 0}
+
+    def panel():
+        return SimpleNamespace(hwnd=1, size=(958, 1151), image=np.full((1151, 958, 3), state['page'] * 10, np.uint8))
+
+    def scroll(context, delta, settle=2.0):
+        calls.append(('scroll', delta))
+        state['page'] = min(state['page'] + 1, len(pages) - 1)
+        return panel()
+    context = SimpleNamespace(is_visible=lambda *a, **k: panel(), shape=lambda *a: None, frames=[],
+                              _shape_box=lambda shape, size: (337, 122, 621, 669),
+                              ocr=lambda frame, box=None: pages[state['page']])
+    return scroll, context
+
+
+def patch_scrolling(monkeypatch, scroll, calls):
+    monkeypatch.setattr(actions, 'scroll_messages', scroll)
+    monkeypatch.setattr(actions, 'scroll_to_latest', lambda ctx: calls.append(('bottom',)))
+    monkeypatch.setattr(actions.time, 'sleep', lambda seconds: None)
+
+
+def test_locate_message_scrolls_up_until_unique_hit(monkeypatch):
+    calls = []
+    scroll, context = scroll_context([[line('最新 K9')], [line('中间 K8')], [line('[Win 测试] 唯一码K1')]], calls)
+    patch_scrolling(monkeypatch, scroll, calls)
+    _, _, hit = actions.locate_message(context, lambda lines: actions.unique_message_line(lines, '唯一码K1'), attempts=1)
+    assert hit['text'] == '[Win 测试] 唯一码K1'
+    assert [c for c in calls if c[0] == 'scroll'] == [('scroll', 120 * actions.SCROLL_NOTCHES)] * 2
+
+
+def test_locate_message_gives_up_at_top_and_returns_to_bottom(monkeypatch):
+    calls = []
+    scroll, context = scroll_context([[line('A')], [line('B')]], calls)
+    patch_scrolling(monkeypatch, scroll, calls)
+    with pytest.raises(actions.MessageNotVisible):
+        actions.locate_message(context, lambda lines: actions.unique_message_line(lines, '不存在'), attempts=1)
+    assert calls[-1] == ('bottom',) and len([c for c in calls if c[0] == 'scroll']) <= 3
+
+
+def test_locate_message_ambiguous_on_older_page_fails_and_returns_to_bottom(monkeypatch):
+    calls = []
+    scroll, context = scroll_context([[line('A')], [line('K1 一'), line('K1 二')]], calls)
+    patch_scrolling(monkeypatch, scroll, calls)
+    with pytest.raises(SceneNotFound) as caught:
+        actions.locate_message(context, lambda lines: actions.unique_message_line(lines, 'K1'), attempts=1)
+    assert not isinstance(caught.value, actions.MessageNotVisible) and calls[-1] == ('bottom',)
+
+
+def test_distinct_key_grows_past_shared_prefix_and_refuses_overlap():
+    from backend.core.messaging import wechat_media_delivery as delivery
+    text = lambda local_id, body: {'local_id': local_id, 'local_type': '1', 'sender_username': 'bot', 'message_text': body}
+    seed, reply = text(48, '[Win 测试 1805] 引用素材Q1805'), text(49, '[Win 测试 1805] 引用回复验证，无需回复')
+    quoted = {'local_id': 50, 'local_type': '1', 'message_text': '考勤机器人: [Win 测试 1805] 引用素材Q1805 x'}
+    twin = text(51, '[Win 测试 1805] 引用素材Q1805 再发一次')
+    assert delivery.distinct_key(seed, [seed, reply, quoted]) == '[Win 测试 1805] 引用素'
+    assert delivery.distinct_key(text(1, '[Win 测试 183357] 唯一码YMRUA'), [seed])[:16] == '[Win 测试 183357]'
+    with pytest.raises(ValueError):
+        delivery.distinct_key(seed, [seed, reply, twin])

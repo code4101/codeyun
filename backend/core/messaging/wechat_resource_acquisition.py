@@ -45,7 +45,7 @@ def prepare_resource_acquisition(account_id: str, chat_id: str, local_id: int) -
     """Resolve one archive message and unique visible chat, never recent-message guesses."""
     from pyxllib.autogui.wechat_accounts import get_account_storage
     storage = get_account_storage(account_id)
-    storage.poll_updates()
+    poll_archive(storage)
     rows = storage.list_messages(chat_id, local_id=local_id, limit=1, include_resources=False)["items"]
     if len(rows) != 1 or rows[0]["local_id"] != local_id:
         raise ValueError("没有找到唯一的目标消息")

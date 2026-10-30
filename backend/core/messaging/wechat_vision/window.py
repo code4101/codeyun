@@ -91,6 +91,67 @@ def find_main_window(pid: int, *, include_hidden: bool = False) -> int:
     return mains[0]
 
 
+TRAY_ICON_NAME = '微信'
+TRAY_OVERFLOW_CLASS = 'TopLevelWindowForOverflowXamlIsland'
+
+
+def tray_icon_buttons(root, name: str = TRAY_ICON_NAME) -> list:
+    """UIA buttons under ``root`` whose name is exactly the tray tooltip ``name`` (Win11 pads a leading space)."""
+    import uiautomation as auto
+    return [control for control, _ in auto.WalkControl(root, maxDepth=8)
+            if control.ControlTypeName == 'ButtonControl' and (control.Name or '').strip() == name]
+
+
+def _tray_click(rect) -> None:
+    import win32api
+    import win32con
+    win32api.SetCursorPos(((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2))
+    time.sleep(0.05)
+    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
+    time.sleep(0.05)
+    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+
+
+def restore_from_tray(main: int, *, timeout: float = 3.0) -> None:
+    """Reopen a main window closed to the tray by a real click on its notification icon; fail closed.
+
+    Relaunching Weixin.exe starts a second instance (multi-open) and WeChat 4.1
+    registers no global "show window" hotkey, so the tray icon is the only
+    restore WeChat itself honours. The icon must be unique (taskbar or the
+    "show hidden icons" overflow); the cursor is put back afterwards.
+    """
+    import uiautomation as auto
+    import win32api
+    import win32gui
+    cursor = win32api.GetCursorPos()
+    try:
+        taskbar = auto.ControlFromHandle(win32gui.FindWindow('Shell_TrayWnd', None))
+        buttons = tray_icon_buttons(taskbar)
+        if not buttons:
+            overflow = win32gui.FindWindow(TRAY_OVERFLOW_CLASS, None)
+            if not (overflow and win32gui.IsWindowVisible(overflow)):
+                chevrons = [c for c, _ in auto.WalkControl(taskbar, maxDepth=8)
+                            if c.ControlTypeName == 'ButtonControl' and c.Name == '显示隐藏的图标']
+                if len(chevrons) != 1:
+                    raise RuntimeError('任务栏找不到「显示隐藏的图标」，微信主窗口在托盘，未操作')
+                _tray_click(chevrons[0].BoundingRectangle)
+                time.sleep(0.8)
+                overflow = win32gui.FindWindow(TRAY_OVERFLOW_CLASS, None)
+            if overflow and win32gui.IsWindowVisible(overflow):
+                buttons = tray_icon_buttons(auto.ControlFromHandle(overflow))
+        if len(buttons) != 1:
+            raise RuntimeError(f'微信托盘图标 {len(buttons)} 个（须恰好 1 个），主窗口在托盘，未操作')
+        _tray_click(buttons[0].BoundingRectangle)
+        end = time.monotonic() + timeout
+        while not win32gui.IsWindowVisible(main):
+            if time.monotonic() > end:
+                raise RuntimeError('点击微信托盘图标后主窗口仍未显示，未操作')
+            time.sleep(0.2)
+        time.sleep(SETTLE_SECONDS)
+    finally:
+        win32api.SetCursorPos(cursor)
+
+
 class WeChatWindows:
     """Pinned windows of one account. Use :meth:`open`; do not construct directly."""
 
@@ -112,11 +173,16 @@ class WeChatWindows:
             pid = int(check_account(account_id, [])['sender']['pid'])
         main = find_main_window(pid, include_hidden=True)
         foreground = win32gui.GetForegroundWindow()
-        # Closing the main window only hides it to the tray; show it for this
-        # session and hide it again afterwards, like a minimized window.
+        # Closing the main window only hides it to the tray. A raw ShowWindow
+        # paints the native window but Qt still thinks it is hidden: it never
+        # repaints (captures show a stale, empty draft) while typed text lands
+        # unseen. So reopen it the way WeChat expects -- a click on its tray
+        # icon -- and close it back to the tray afterwards (2026-10-30 night4).
         hidden = not win32gui.IsWindowVisible(main)
         iconic = bool(win32gui.IsIconic(main))
-        if hidden or iconic:
+        if hidden:
+            restore_from_tray(main)
+        elif iconic:
             win32gui.ShowWindow(main, win32con.SW_SHOWNOACTIVATE)
             time.sleep(SETTLE_SECONDS)
         windows = cls(account_id, pid, main)
@@ -130,7 +196,7 @@ class WeChatWindows:
                     windows._focus(foreground)
             finally:
                 if hidden:
-                    win32gui.ShowWindow(main, win32con.SW_HIDE)
+                    win32gui.PostMessage(main, win32con.WM_CLOSE, 0, 0)  # WeChat's own close: back to the tray
                 elif iconic:
                     win32gui.ShowWindow(main, win32con.SW_MINIMIZE)
 

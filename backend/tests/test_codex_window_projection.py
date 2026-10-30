@@ -74,10 +74,58 @@ def test_foreground_queue_is_detached_even_when_focus_fails(monkeypatch):
     def fail(hwnd):
         raise RuntimeError('focus denied')
     monkeypatch.setattr(win32gui, 'SetForegroundWindow', fail)
+    monkeypatch.setattr(win32gui, 'IsWindowVisible', lambda hwnd: True)
+    monkeypatch.setattr(win32gui, 'IsIconic', lambda hwnd: False)
     with pytest.raises(RuntimeError, match='focus denied'):
         projection.focus_projection_window(2)
     assert {thread for thread,joined in calls if joined} == {11,12}
     assert {thread for thread,joined in calls if not joined} == {11,12}
+
+
+def _focus_env(monkeypatch, *, grant_on_attempt, visible=True):
+    import win32api
+    import win32gui
+    import win32process
+    state = {'fg': 1, 'sfw': 0, 'alt': 0, 'shown': [], 'clicks': 0}
+    monkeypatch.setattr(projection, 'activate_window', lambda hwnd: None)
+    monkeypatch.setattr(projection.time, 'sleep', lambda s: None)
+    monkeypatch.setattr(projection, '_tap_alt', lambda: state.__setitem__('alt', state['alt'] + 1))
+    monkeypatch.setattr(projection, 'window_requires_elevation', lambda hwnd: False)
+    monkeypatch.setattr(win32api, 'GetCurrentThreadId', lambda: 10)
+    monkeypatch.setattr(win32gui, 'GetForegroundWindow', lambda: state['fg'])
+    monkeypatch.setattr(win32gui, 'IsWindowVisible', lambda hwnd: visible)
+    monkeypatch.setattr(win32gui, 'IsIconic', lambda hwnd: False)
+    monkeypatch.setattr(win32gui, 'IsWindow', lambda hwnd: True)
+    monkeypatch.setattr(win32gui, 'GetWindowText', lambda hwnd: '163网易免费邮 - Google Chrome')
+    monkeypatch.setattr(win32gui, 'ShowWindow', lambda hwnd, cmd: state['shown'].append(cmd))
+    monkeypatch.setattr(win32gui, 'BringWindowToTop', lambda hwnd: None)
+    monkeypatch.setattr(win32process, 'GetWindowThreadProcessId', lambda hwnd: (hwnd + 10, 100))
+    monkeypatch.setattr(win32process, 'AttachThreadInput', lambda a, b, joined: None)
+    def sfw(hwnd):
+        state['sfw'] += 1
+        if state['sfw'] >= grant_on_attempt:
+            state['fg'] = hwnd
+    monkeypatch.setattr(win32gui, 'SetForegroundWindow', sfw)
+    def covered(hwnd, require_hit=False):
+        assert require_hit, 'title-bar fallback must hit-test before clicking'
+        raise RuntimeError('标题栏被其他窗口遮挡，未点击')
+    monkeypatch.setattr(projection, 'click_window_title_bar', covered)
+    return state
+
+
+def test_focus_retries_with_alt_until_foreground_is_verified(monkeypatch):
+    import win32con
+    state = _focus_env(monkeypatch, grant_on_attempt=2, visible=False)
+    projection.focus_projection_window(2)
+    assert state['fg'] == 2 and state['sfw'] == 2 and state['alt'] == 1
+    assert state['shown'] == [win32con.SW_SHOW]  # tray-hidden main window is shown first
+
+
+def test_focus_failure_names_foreground_and_never_clicks_covering_window(monkeypatch):
+    state = _focus_env(monkeypatch, grant_on_attempt=99)
+    with pytest.raises(RuntimeError, match='前台仍是「163网易免费邮'):
+        projection.focus_projection_window(2)
+    assert state['sfw'] == 3 and state['fg'] == 1
 
 
 def test_capture_dpi_context_is_set_on_every_worker_call(monkeypatch):

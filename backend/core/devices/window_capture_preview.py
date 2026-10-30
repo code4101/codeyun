@@ -190,7 +190,8 @@ def activate_window(hwnd: int) -> None:
         pass
 
 
-def click_window_title_bar(hwnd: int) -> tuple[int, int]:
+def click_window_title_bar(hwnd: int, *, require_hit: bool = False) -> tuple[int, int]:
+    """Click the title bar; ``require_hit`` refuses when another window covers that point."""
     activate_window(hwnd)
     rect = get_extended_window_rect(hwnd)
     left, top, right, bottom = rect
@@ -208,6 +209,10 @@ def click_window_title_bar(hwnd: int) -> tuple[int, int]:
         y = top + min(12, max(1, height // 4))
     x = left + min(max(80, width // 3), max(1, width - 80))
 
+    if require_hit:
+        hit = win32gui.WindowFromPoint((int(x), int(y)))
+        if not hit or win32gui.GetAncestor(hit, win32con.GA_ROOT) != hwnd:
+            raise RuntimeError('标题栏被其他窗口遮挡，未点击')
     win32api.SetCursorPos((int(x), int(y)))
     time.sleep(0.03)
     win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)

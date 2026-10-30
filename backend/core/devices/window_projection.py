@@ -61,15 +61,54 @@ def validate_input_token(token: str, identity: str, width: int, height: int) -> 
         raise ValueError('窗口尺寸已变化，请刷新后操作')
 
 
-def focus_projection_window(hwnd: int) -> None:
-    """Join the foreground input queue temporarily for service-driven UI input."""
+def focus_projection_window(hwnd: int, attempts: int = 3) -> None:
+    """Make ``hwnd`` the foreground window and prove it, or stop before any input.
+
+    Plain SetForegroundWindow from a background service is refused by the
+    foreground lock (ForegroundLockTimeout), so each attempt joins the current
+    foreground input queue first; retries add an ALT tap, which Windows counts
+    as user input. A hidden (tray) or minimized window is shown first. The
+    title-bar click fallback only fires when the point really hits ``hwnd``:
+    a covered window's title bar belongs to whatever covers it.
+    """
+    import win32con
+    import win32gui
+    if not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd):
+        win32gui.ShowWindow(hwnd, win32con.SW_RESTORE if win32gui.IsIconic(hwnd) else win32con.SW_SHOW)
+    activate_window(hwnd)
+    for attempt in range(attempts):
+        if win32gui.GetForegroundWindow() == hwnd:
+            return
+        if attempt:
+            _tap_alt()
+        _join_foreground(hwnd)
+        time.sleep(0.05 * (attempt + 1))
+    if win32gui.GetForegroundWindow() != hwnd:
+        try:
+            click_window_title_bar(hwnd, require_hit=True)
+        except RuntimeError:
+            pass
+    foreground = win32gui.GetForegroundWindow()
+    if foreground != hwnd:
+        if window_requires_elevation(hwnd):
+            raise RuntimeError('应用以管理员权限运行，当前后端权限较低；需以管理员权限运行后端才能控制该窗口')
+        holder = f'「{win32gui.GetWindowText(foreground)}」' if foreground and win32gui.IsWindow(foreground) else '无'
+        raise RuntimeError(f'无法取得应用窗口焦点（前台仍是{holder}），操作已停止')
+
+
+def _tap_alt() -> None:
+    import win32api
+    import win32con
+    win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_EXTENDEDKEY, 0)
+    win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_EXTENDEDKEY | win32con.KEYEVENTF_KEYUP, 0)
+
+
+def _join_foreground(hwnd: int) -> None:
+    """One SetForegroundWindow inside the joined foreground/target input queues."""
     import win32api
     import win32gui
     import win32process
     import pywintypes
-    activate_window(hwnd)
-    if win32gui.GetForegroundWindow() == hwnd:
-        return
     current = win32api.GetCurrentThreadId()
     foreground = win32gui.GetForegroundWindow()
     threads = {win32process.GetWindowThreadProcessId(handle)[0] for handle in (foreground,hwnd) if handle}
@@ -80,8 +119,7 @@ def focus_projection_window(hwnd: int) -> None:
                 win32process.AttachThreadInput(current,thread,True)
                 joined.append(thread)
             except (OSError, pywintypes.error):
-                # Elevated apps may reject queue attachment. A normal title-bar
-                # activation remains available without changing app contents.
+                # Elevated apps may reject queue attachment.
                 continue
         try:
             win32gui.BringWindowToTop(hwnd)
@@ -91,12 +129,6 @@ def focus_projection_window(hwnd: int) -> None:
     finally:
         for thread in reversed(joined):
             win32process.AttachThreadInput(current,thread,False)
-    if win32gui.GetForegroundWindow() != hwnd:
-        click_window_title_bar(hwnd)
-    if win32gui.GetForegroundWindow() != hwnd:
-        if window_requires_elevation(hwnd):
-            raise RuntimeError('应用以管理员权限运行，当前后端权限较低；需以管理员权限运行后端才能控制该窗口')
-        raise RuntimeError('无法取得应用窗口焦点，操作已停止')
 
 
 def window_requires_elevation(hwnd: int) -> bool:

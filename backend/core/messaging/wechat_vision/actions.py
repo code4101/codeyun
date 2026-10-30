@@ -595,6 +595,40 @@ def locate_latest(context: WeChatContext, locate, *, attempts: int = 5, wait: fl
             time.sleep(wait)
 
 
+def locate_message(context: WeChatContext, locate, *, attempts: int = 5, max_pages: int = 15):
+    """Like :func:`locate_latest`, but a message not on the bottom screen is searched upward.
+
+    After the bottom attempts find 0 hits, the list is wheeled up one page at a
+    time (at most ``max_pages``) with a fresh OCR per page; the first page where
+    ``locate`` succeeds wins. Ambiguous hits fail at once. When the list stops
+    moving or the page budget runs out, the view is scrolled back to the bottom
+    and ``MessageNotVisible`` is raised. Nothing is clicked here.
+    """
+    try:
+        return locate_latest(context, locate, attempts=attempts)
+    except MessageNotVisible:
+        pass
+    try:
+        previous = None
+        for _ in range(max_pages):
+            panel = scroll_messages(context, 120 * SCROLL_NOTCHES)
+            box = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
+            x, y, w, h = box
+            current = panel.image[y:y + h, x:x + w]
+            if previous is not None and np.array_equal(previous, current):
+                break  # reached the oldest loaded message
+            previous = current.copy()
+            try:
+                return panel, box, locate(context.ocr(panel, box))
+            except MessageNotVisible:
+                continue
+    except Exception:
+        scroll_to_latest(context)
+        raise
+    scroll_to_latest(context)
+    raise MessageNotVisible(f'上滚 {max_pages} 屏内没有找到目标消息', context.frames)
+
+
 class SendOnce:
     """Guard: the send click happens at most once per action, whatever fails later."""
 
@@ -640,7 +674,8 @@ def forward_merged(context: WeChatContext, chat_name: str, picks: list[str], tar
     ``mode`` 合并转发 sends one chat-record card (preview 「聊天记录」); 逐条转发 sends
     each message on its own (preview 「逐条转发」 or the first pick).
 
-    Every pick must hit exactly one OCR line in the visible message area. The
+    All picks must hit exactly one OCR line each on one screen of the message
+    area (bottom first, then up to 15 pages upward, see :func:`locate_message`). The
     exception attribute / result key ``committed`` is False before 发送 was
     clicked and True after. On any outcome the dialog is cancelled, multi-select
     is left with ✕ and the chat view is reset by switching to ``reset_chat`` and
@@ -653,7 +688,7 @@ def forward_merged(context: WeChatContext, chat_name: str, picks: list[str], tar
     send = SendOnce()
     try:
         open_chat(context, chat_name, timeout=timeout)
-        panel, box, hits = locate_latest(context, lambda lines: [unique_message_line(lines, key) for key in picks])
+        panel, box, hits = locate_message(context, lambda lines: [unique_message_line(lines, key) for key in picks])
         first = hits[0]
         context.windows.click(panel.hwnd, first['x'] + first['w'] / 2, first['y'] + first['h'] / 2, button='right')
         menu = _wait_popup(context, lambda f: bool(context.find_text('多选', frame=f)), timeout)
@@ -773,7 +808,9 @@ def share_link(context: WeChatContext, chat_name: str, card_key: str, target_nam
 
 def forward_text(context: WeChatContext, chat_name: str, key: str, target_name: str, *,
                  reset_chat: str = '文件传输助手', timeout: float = 6.0) -> dict:
-    """Forward the visible message whose text contains ``key`` (unique OCR line, right-click 转发…) to ``target_name``.
+    """Forward the message whose text contains ``key`` (unique OCR line, right-click 转发…) to ``target_name``.
+
+    A message above the bottom screen is found by scrolling up (:func:`locate_message`).
 
     Only lines starting with ``key`` count, so a quote preview (「发送者: key…」) of the
     same message is not a second hit. The 「微信发送给」 preview must show ``key``; ``committed`` follows the single
@@ -790,7 +827,7 @@ def _forward_line(context: WeChatContext, chat_name: str, locate, target_name: s
     send = SendOnce()
     try:
         open_chat(context, chat_name, timeout=timeout)
-        panel, box, hit = locate_latest(context, locate)
+        panel, box, hit = locate_message(context, locate)
         context.windows.click(panel.hwnd, hit['x'] + hit['w'] / 2, hit['y'] + hit['h'] / 2, button='right')
         is_forward = lambda line: compact(line['text']).rstrip('.…') == '转发'
         menu = _wait_popup(context, lambda f: any(is_forward(l) for l in context.ocr(f)), timeout)
@@ -808,6 +845,40 @@ def _forward_line(context: WeChatContext, chat_name: str, locate, target_name: s
         raise
     finally:
         _restore_after_forward(context, chat_name, reset_chat)
+
+
+def send_text(context: WeChatContext, chat_name: str, text: str, *, timeout: float = 6.0) -> dict:
+    """Type single-line ``text`` into the empty draft of ``chat_name`` and press Enter once.
+
+    Refuses to press Enter unless the typed text visibly reached the draft (a
+    window Qt still treats as hidden swallows or hides input: night2 reported a
+    send while the draft stayed empty); a draft this flow typed into is
+    discarded on refusal. ``committed`` follows the single Enter; the caller
+    proves delivery by archive readback.
+    """
+    send, typed = SendOnce(), False
+    try:
+        if not text.strip() or '\n' in text:
+            raise ValueError('正文须为非空单行文本')
+        open_chat(context, chat_name, timeout=timeout)
+        context.observe()
+        if not draft_is_empty(context):
+            raise RuntimeError(f'「{chat_name}」输入框已有草稿，未发送')
+        context.click_box(*_draft_region(context))
+        typed = True
+        context.windows.type_text(context.windows.main_hwnd, text)
+        context.wait_until(lambda ctx: not draft_is_empty(ctx), timeout=timeout,
+                           message='打字后输入框仍为空（输入未进入微信），拒绝发送')
+        if chat_title(context) != chat_name:
+            raise SceneNotFound('打字后当前聊天已改变，未发送', context.frames)
+        send(lambda: context.windows.key(context.windows.main_hwnd, win32con.VK_RETURN))
+        context.wait_until(draft_is_empty, timeout=timeout, message='回车后输入框未清空')
+        return {'transport': 'wechat-vision', 'committed': True, 'chat_name': chat_name, 'text': text}
+    except Exception as exc:
+        exc.committed = send.clicked
+        if typed and not send.clicked:
+            discard_own_draft(context)
+        raise
 
 
 def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: str, *, timeout: float = 6.0) -> dict:
@@ -1027,4 +1098,82 @@ def recall_message(context: WeChatContext, chat_name: str, key: str, *, timeout:
         return {'transport': 'wechat-vision', 'committed': True, 'chat_name': chat_name, 'recalled': hit['text']}
     except Exception as exc:
         exc.committed = recall.clicked
+        raise
+
+
+# Sticker panel at the standard layout (live 2026-10-31, WeChat 4.1): the input
+# toolbar's ☺ opens a 514x514 Qt popup whose bottom tabs are 搜索 / 小黄脸 /
+# ♥收藏 (no store tab); the 收藏 grid is 5 columns at an ~87.5 px pitch and one
+# click on a cell sends that sticker at once (archive type 47, emoji md5).
+STICKER_BUTTON = (366, 1116)
+STICKER_PANEL_SIZE = (514, 514)
+STICKER_FAVORITES_TAB = (157, 466)
+STICKER_GRID = {'x': 82, 'y': 80, 'pitch': 87.5, 'columns': 5, 'bottom': 440}
+EMOJI_MD5 = re.compile(r'<emoji\b[^>]*\bmd5="([0-9a-fA-F]{32})"')
+
+
+def sticker_cell(index: int) -> tuple[float, float]:
+    """Centre of the ``index``-th (0-based, reading order) favourite in the 收藏 grid."""
+    row, column = divmod(index, STICKER_GRID['columns'])
+    x = STICKER_GRID['x'] + column * STICKER_GRID['pitch']
+    y = STICKER_GRID['y'] + row * STICKER_GRID['pitch']
+    if index < 0 or y > STICKER_GRID['bottom']:
+        raise ValueError(f'收藏表情序号 {index} 超出首屏网格')
+    return x, y
+
+
+def sticker_cell_filled(image: np.ndarray, center: tuple[float, float], *, half: int = 30, min_std: float = 12.0) -> bool:
+    """The cell around ``center`` holds a sticker (not the panel's flat background)."""
+    x, y = round(center[0]), round(center[1])
+    region = image[max(y - half, 0):y + half, max(x - half, 0):x + half]
+    return region.size > 0 and float(region.reshape(-1, region.shape[-1]).std(axis=0).max()) >= min_std
+
+
+def sticker_md5(message: dict) -> str | None:
+    """Emoji md5 of an archived type-47 row, or ``None``."""
+    found = EMOJI_MD5.search(str(message.get('message_content') or message.get('message_text') or ''))
+    return found.group(1).lower() if found else None
+
+
+def _sticker_panel(context: WeChatContext):
+    panels = [frame for frame in context.observe() if not frame.main]
+    if len(panels) != 1 or tuple(panels[0].size) != STICKER_PANEL_SIZE:
+        raise SceneNotFound(f'表情面板不是唯一的 {STICKER_PANEL_SIZE} 弹窗', context.frames)
+    return panels[0]
+
+
+def send_sticker(context: WeChatContext, chat_name: str, index: int = 0, *, timeout: float = 6.0) -> dict:
+    """Send the ``index``-th favourite sticker (收藏 tab, reading order) to ``chat_name`` with one click.
+
+    Preconditions proven from fresh frames: the chat is open with an empty
+    draft, the panel is the single 514x514 popup, the 收藏 tab is showing (no
+    「所有表情」 heading) and the target cell holds a sticker. The cell click
+    is the send and happens at most once; the caller proves delivery (and the
+    expected md5, see :func:`sticker_md5`) by archive readback.
+    """
+    send = SendOnce()
+    try:
+        center = sticker_cell(index)
+        open_chat(context, chat_name, timeout=timeout)
+        context.observe()
+        if not draft_is_empty(context):
+            raise RuntimeError(f'「{chat_name}」输入框已有草稿，未发送表情')
+        context.windows.click(context.main_frame.hwnd, *STICKER_BUTTON)
+        time.sleep(1.0)
+        panel = _sticker_panel(context)
+        context.windows.click(panel.hwnd, *STICKER_FAVORITES_TAB)
+        time.sleep(1.0)
+        panel = _sticker_panel(context)
+        if any('所有表情' in line['text'] or '最近使用' in line['text'] for line in context.ocr(panel)):
+            raise SceneNotFound('表情面板未切到收藏页', context.frames)
+        if not sticker_cell_filled(panel.image, center):
+            raise SceneNotFound(f'收藏页第 {index + 1} 格没有表情', context.frames)
+        if chat_title(context) != chat_name:
+            raise SceneNotFound('打开表情面板后当前聊天已改变，未发送', context.frames)
+        send(lambda: context.windows.click(panel.hwnd, *center))
+        return {'transport': 'wechat-vision', 'committed': True, 'chat_name': chat_name, 'sticker_index': index}
+    except Exception as exc:
+        exc.committed = send.clicked
+        if not send.clicked:
+            close_popups(context)
         raise
