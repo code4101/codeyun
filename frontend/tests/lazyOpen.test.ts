@@ -55,10 +55,17 @@ test('body tool access does not need the node lease, so viewing a body never blo
 })
 
 
-test('entering edit mode asks the body editor frame to focus the first block', async () => {
+test('entering edit mode (or the hand-over to a new document) focuses the body through PlateEditor.focus()', async () => {
   const host = await readFile(new URL('../src/components/PlateEditor.vue', import.meta.url), 'utf8')
-  assert.match(host, /load\(lastContent \|\| props\.modelValue, old\[2\] === true && !value\[2\]\)/, 'only the read-only → editable switch focuses')
-  assert.match(host, /focus: focus && !props\.readOnly/)
+  assert.match(host, /function focus\(\) \{\s*if \(ready && !props\.readOnly\) post\('focus'\)\s*else focusPending = true/, 'not yet editable: the next editable load carries it')
+  assert.match(host, /const focus = focusPending && !props\.readOnly/)
+  assert.doesNotMatch(host, /old\[2\] === true/, 'a read-only flip alone never steals focus')
+  const tool = await readFile(new URL('../src/plugins/modules/project-graph/NodeDetailsTool.vue', import.meta.url), 'utf8')
+  assert.match(tool, /watch\(editing, \(value, old\) => \{ if \(value && !old\) void nextTick\(\(\) => focusBody\(\)\) \}\)/)
+  assert.match(tool, /watch\(handoff, [\s\S]*?focusBody\(\)/)
+  for (const file of ['../src/plugins/modules/project-graph/LinkedDocumentPanel.vue', '../src/components/NoteDocumentEditor.vue', '../src/components/SharedNoteEditor.vue'])
+    assert.match(await readFile(new URL(file, import.meta.url), 'utf8'), /focus/)
   const frame = await readFile(new URL('../../integrations/project-graph/overlay/plateEntry.tsx', import.meta.url), 'utf8')
-  assert.match(frame, /if \(focus && !readonly\) setTimeout\([\s\S]*?element\.focus\(\)/)
+  assert.match(frame, /message\.type === 'focus'\) \{ focusStart\(generation\)/)
+  assert.match(frame, /if \(focus && !readonly\) focusStart\(currentGeneration\)/)
 })

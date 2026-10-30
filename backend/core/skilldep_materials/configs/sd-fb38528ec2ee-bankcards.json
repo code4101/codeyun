@@ -1,0 +1,20 @@
+{
+  "config_name": "sd-fb38528ec2ee-bankcards",
+  "material_id": "sd-fb38528ec2ee",
+  "name": "银行信用卡章程、领用合约与收费表",
+  "mode": "list",
+  "source_url": "https://www.sc.com/global/av/cn-credit-card-system-parameters.pdf",
+  "list": [
+    {
+      "name": "渣打中国信用卡章程、领用合约与系统参数公告",
+      "url": "https://www.sc.com/global/av/cn-credit-card-system-parameters.pdf"
+    }
+  ],
+  "out_dir": "F:/data/m2610skilldep/金融/消费金融/银行信用卡章程、领用合约与收费表_sd-fb38528ec2ee/originals/sd-fb38528ec2ee",
+  "max_bytes": 21474836480,
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "scope_note": "渣打中国信用卡章程、领用合约与系统参数公告 PDF 已取；工商银行/汇丰/青岛 3 份首轮已取（共 4 份）"
+}

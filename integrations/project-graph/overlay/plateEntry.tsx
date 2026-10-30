@@ -121,6 +121,7 @@ async function boot() {
       parent.postMessage({ channel, version: 1, session, type: 'flushed', id: message.id }, location.origin);
       return;
     }
+    if (message.type === 'focus') { focusStart(generation); return; }
     if (message.type !== 'load') return;
     try {
       const { value, readOnly, contentKey, loadId, focus } = message.payload;
@@ -150,13 +151,7 @@ async function boot() {
             : { value: JSON.parse(JSON.stringify(getValue())), contentKey, loadId };
         }} onChange={emitValue} /></Presented></Provider>);
       // Host asked for the caret (entering edit mode): focus the editor at its first block start.
-      if (focus && !readonly) setTimeout(() => {
-        const element = document.querySelector<HTMLElement>('[contenteditable="true"]');
-        if (!element || currentGeneration !== generation) return;
-        element.focus();
-        const range = document.createRange(); range.setStart(element.querySelector('[data-slate-node="text"]') ?? element, 0); range.collapse(true);
-        const selection = getSelection(); selection?.removeAllRanges(); selection?.addRange(range);
-      }, 0);
+      if (focus && !readonly) focusStart(currentGeneration);
     } catch (error) { send('error', { message: String(error) }); }
   });
   // Plate's value callback can lag native text input until the next editor
@@ -172,5 +167,15 @@ async function boot() {
   for (const type of ['beforeinput', 'input', 'keyup', 'compositionend', 'paste', 'cut', 'drop']) document.addEventListener(type, publishInput, true);
   window.addEventListener('pagehide', () => flushValue?.());
   send('ready');
+  /** Caret at the first block start of the editable editor rendered for `target`. */
+  function focusStart(target: number) {
+    setTimeout(() => {
+      const element = document.querySelector<HTMLElement>('[contenteditable="true"]');
+      if (!element || target !== generation) return;
+      element.focus();
+      const range = document.createRange(); range.setStart(element.querySelector('[data-slate-node="text"]') ?? element, 0); range.collapse(true);
+      const selection = getSelection(); selection?.removeAllRanges(); selection?.addRange(range);
+    }, 0);
+  }
 }
 boot().catch(error => send('error', { message: String(error) }));

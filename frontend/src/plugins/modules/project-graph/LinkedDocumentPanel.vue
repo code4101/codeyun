@@ -16,6 +16,7 @@ const note = computed(() => editor.value?.note ?? null)
 defineExpose({
   flush: () => editor.value?.flush() ?? Promise.resolve(true),
   organize: () => editor.value?.organize(),
+  focus: () => editor.value?.focus() ?? false,
   canEdit: computed(() => !!editor.value?.canEdit),
   note,
 })

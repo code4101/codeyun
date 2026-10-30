@@ -76,8 +76,15 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
                   task_id: str | None = None,
                   task_reviewed_seqs: list[int] | None = None,
                   dot_request_id: str | None = None,
-                  attachment_retry_delay: float | None = None) -> str:
-    """Return sent/uncertain/stale; partial groups retain every omitted question."""
+                  attachment_retry_delay: float | None = None,
+                  quote_local_id: int | None = None, quote_sender=None) -> str:
+    """Return sent/uncertain/stale; partial groups retain every omitted question.
+
+    With ``quote_sender`` and ``quote_local_id`` the first text part goes through
+    ``quote_sender`` (``None`` = not needed, send normally). A quote that
+    definitely did not leave (``committed is False``) falls back to the normal
+    send; anything possibly sent freezes the reply as uncertain.
+    """
     key = hook['key']
     identity = max(plan.question_seqs) if plan.question_seqs else through
     reply_id = (store.reserve_task_reply(key, task_id, sorted(plan.question_seqs), text,
@@ -104,7 +111,11 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
         for index, (kind, part) in enumerate(plan.parts):
             store.set_meta(f'reply_parts:{reply_id}', {'sent':len(receipts), 'total':len(plan.parts), 'sending':index})
             if kind == 'text':
-                result = sender(hook['chat_id'], part, sender_account_id=hook['account_id'])
+                result = None
+                if quote_sender is not None and quote_local_id is not None and not receipts:
+                    result = _quote_part(quote_sender, hook, quote_local_id, part, stop_event)
+                if result is None:
+                    result = sender(hook['chat_id'], part, sender_account_id=hook['account_id'])
             else:
                 try:
                     result = _send_attachment_part((image_sender or send_image) if kind == 'image' else (file_sender or send_file),
@@ -124,6 +135,17 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
     except Exception as exc:
         store.finish_reply(reply_id, 'uncertain', {'error':str(exc)})
         return 'uncertain'
+
+
+def _quote_part(quote_sender, hook: dict, local_id: int, part: str, stop_event) -> dict | None:
+    try:
+        return quote_sender(hook['chat_id'], local_id, part, sender_account_id=hook['account_id'], stop_event=stop_event)
+    except Exception as exc:
+        if getattr(exc, 'committed', None) is not False:
+            raise
+        import logging
+        logging.getLogger(__name__).warning('引用回复未发出，改普通发送：%s: %s', type(exc).__name__, exc)
+        return None
 
 
 def _send_attachment_part(send, hook: dict, path: str, stop_event, retry_delay: float | None):

@@ -380,7 +380,7 @@ def describe_health(status: dict, config: dict) -> dict:
 
 class WechatAgentService:
     def __init__(self, config: dict, *, store: AgentStore | None = None, source_factory=None, client_factory=CodexWechatClient, sender=None,
-                 image_sender=None, file_sender=None, claude_client_factory=None):
+                 image_sender=None, file_sender=None, claude_client_factory=None, quote_sender=None):
         config = {**config, 'hooks': [normalize_hook_processor(h) for h in config.get('hooks', [])]}
         self.config = config
         self.store = store or AgentStore(agent_root() / "events.sqlite")
@@ -390,6 +390,10 @@ class WechatAgentService:
         self.sender = sender
         self.image_sender = image_sender
         self.file_sender = file_sender
+        # Production (default sender) quotes a superseded question; injected senders opt in explicitly.
+        if quote_sender is None and sender is None:
+            from backend.core.messaging.wechat_media_delivery import reply_quoting as quote_sender
+        self.quote_sender = quote_sender
         self.stop_event = threading.Event()
         self.poll_lock = threading.Lock()
         self.workers = []
@@ -1390,9 +1394,14 @@ class WechatAgentService:
                     raise ValueError('回复须明确关联本轮实际处理的待答消息')
                 plan.groups[0]['question_seqs'] = sorted(answered)
                 plan.question_seqs = set(plan.groups[0]['question_seqs'])
+            # Group reply to an older question: quote it when others spoke since (decided at send time).
+            target = max((m for m in pending_sources if m['seq'] in questions and m.get('local_id')),
+                         key=lambda m: m['seq'], default=None) if not private else None
             outcome = deliver_reply(self.store, hook, through, text, plan,
                                     sender=self.sender, image_sender=self.image_sender,
-                                    file_sender=self.file_sender, stop_event=self.stop_event)
+                                    file_sender=self.file_sender, stop_event=self.stop_event,
+                                    quote_local_id=int(target['local_id']) if target else None,
+                                    quote_sender=self.quote_sender)
             if outcome == 'stale':
                 continue
             if outcome == 'uncertain':

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import PlateEditor from '@/components/PlateEditor.vue'
 import { writePlateContent, readPlateContent } from '@/components/rich-text/plateDocument'
 import type { GraphNodeDetails } from './storage'
@@ -93,6 +93,18 @@ watch([() => props.node?.id, documentId], ([id, docId]) => {
 watch([canEdit, loadedDocumentId], ([value]) => {
   if (!value && !(documentId.value && loadedDocumentId.value !== documentId.value)) editing.value = false
 })
+// Entering edit mode (including the hand-over to a just-created document) puts the
+// caret in the body. The linked editor may still be mounting, so retry briefly.
+let focusTimer: ReturnType<typeof setTimeout> | undefined
+function focusBody(tries = 30) {
+  clearTimeout(focusTimer)
+  if (!editing.value) return
+  const done = pendingShown.value || body.value.kind === 'inline' ? (editor.value?.focus(), true) : documentId.value ? linked.value?.focus() : false
+  if (!done && tries > 0) focusTimer = setTimeout(() => focusBody(tries - 1), 100)
+}
+watch(editing, (value, old) => { if (value && !old) void nextTick(() => focusBody()) })
+watch(handoff, (value, old) => { if (!value && old && editing.value && props.node?.id === old) void nextTick(() => focusBody()) })
+onBeforeUnmount(() => clearTimeout(focusTimer))
 async function toggleMode() {
   if (!canEdit.value || switching.value || !props.node) return
   if (!editing.value) {

@@ -1,0 +1,24 @@
+{
+ "config_name": "sd-c9c0d2657072-shuipu-mgmt-acct",
+ "material_id": "sd-c9c0d2657072",
+ "name": "财政部管理会计应用指引汇编（36 项）",
+ "mode": "article",
+ "method": "GET",
+ "list_format": "html",
+ "list_url": "https://www.shuipu.net/law/vw/65_88038",
+ "source_url": "https://www.shuipu.net/law/vw/65_88038",
+ "page_start": 1,
+ "max_pages": 1,
+ "link_selector": "a[href]",
+ "link_pattern": "title=管理会计应用指引|v7v019f3c102114ddf5bb2a068a2ad6569dc2bf1cd50578c3b2b",
+ "content_selector": ".content-container",
+ "title_selector": "h1",
+ "max_items": 36,
+ "max_bytes": 21474836480,
+ "interval_seconds": [
+  10,
+  20
+ ],
+ "out_dir": "F:/CodeYun/materials/m2610skilldependency/sd-c9c0d2657072",
+ "scope_note": "管理会计应用指引 {count} 项/共 {total} 项，HTML+txt"
+}

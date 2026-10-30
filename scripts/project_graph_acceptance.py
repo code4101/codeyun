@@ -143,25 +143,37 @@ def write_body(page, line):
     mode = page.locator('button.details-mode')
     if not wait(lambda: mode.count() > 0, 10): return False
     if mode.get_attribute('aria-pressed') != 'true': mode.click()
-    wait(lambda: any('plate.html' in f.url for f in page.frames), 15)
-    plate = next((f for f in page.frames if 'plate.html' in f.url), None)
-    if not plate: return False
-    editable = plate.locator('[contenteditable="true"]')
-    if not wait(lambda: editable.count() > 0, 15): return False
+    # Only the on-screen editor counts: the inline editor stays mounted (0×0) for linked bodies.
+    def editable():
+        plate = visible_plate(page)
+        return plate.locator('[contenteditable="true"]') if plate else None
+    count = lambda: (lambda e: e.count() if e else 0)(editable())
+    if not wait(lambda: count() > 0, 20): return False
     # The editor remounts once a new document loads: wait until it is present twice in a row.
     stable = 0
     for _ in range(30):
-        stable = stable + 1 if editable.count() else 0
+        stable = stable + 1 if count() else 0
         if stable >= 2: break
         pause(0.5)
     pause(1.0)
     for _ in range(5):
-        try: editable.first.click(timeout=3000); break
+        try: editable().first.click(timeout=3000); break
         except Exception: pause(1)
     page.keyboard.type(line, delay=20)
     pause(0.5)
     # The typed line must be visible in the editor itself, else the input never landed.
-    return bool(plate.evaluate(f"document.body.innerText.includes({json.dumps(line)})"))
+    plate = visible_plate(page)
+    return bool(plate and plate.evaluate(f"document.body.innerText.includes({json.dumps(line)})"))
+
+
+def visible_plate(page):
+    """The plate.html frame actually on screen (non-zero size), or None."""
+    for frame in page.frames:
+        if 'plate.html' not in frame.url: continue
+        try: box = frame.frame_element().bounding_box()
+        except Exception: continue
+        if box and box['width'] > 0 and box['height'] > 0: return frame
+    return None
 
 
 def step_a_body(api, gid, page, title, mode):

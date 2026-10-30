@@ -72,6 +72,7 @@ def test_failure_before_send_is_uncommitted_and_restores(monkeypatch):
     monkeypatch.setattr(actions, 'open_chat', lambda ctx, name, timeout=8.0: calls.append(('open', name)))
     monkeypatch.setattr(actions, 'scroll_to_latest', lambda ctx: None)
     monkeypatch.setattr(actions, '_restore_after_forward', lambda ctx, chat, reset: calls.append(('restore', chat, reset)))
+    monkeypatch.setattr(actions.time, 'sleep', lambda seconds: None)
     panel = SimpleNamespace(hwnd=1, size=(958, 1151))
     context = SimpleNamespace(is_visible=lambda *a, **k: panel, shape=lambda *a: None,
                               _shape_box=lambda shape, size: (337, 122, 621, 669),
@@ -153,3 +154,134 @@ def test_link_card_needs_host_below_and_no_record_footer():
     twin = lines + [line('首页 - CodeYun', x=460, y=500), line('www.code4101.com', x=460, y=530)]
     with pytest.raises(SceneNotFound):
         actions.link_card_line(twin, '首页 - CodeYun', 'www.code4101.com')
+
+
+def test_quote_key_from_archived_text_strips_group_prefix():
+    from backend.core.messaging import wechat_media_delivery as delivery
+    row = {'local_type': '1', 'sender_username': 'wxid_a', 'message_text': 'wxid_a:\n[Mac 逐条B 0902] 逐条转发素材，无需回复'}
+    assert delivery.quote_key(row) == '[Mac 逐条B 0902] 逐'
+    with pytest.raises(ValueError):
+        delivery.quote_key({'local_type': '3', 'message_text': '[图片]'})
+    with pytest.raises(ValueError):
+        delivery.quote_key({'local_type': '1', 'message_text': '好的'})
+
+
+def test_quote_readback_requires_title_and_refer():
+    import threading
+    from backend.core.messaging import wechat_media_delivery as delivery
+    stop = threading.Event()
+    quote = lambda sid, title, refer, sender='bot': {'server_id': sid, 'local_id': 1, 'sender_username': sender,
+                                                     'appmsg': {'app_type': 57, 'title': title, 'refer': {'content': refer}}}
+    rows = [quote('old', 'hi', 'K1 x'), quote('new', 'hi', 'K1 x')]
+    assert delivery.wait_quote(FakeStorage(rows), 'g', 'bot', {'old'}, 'hi', 'K1', stop, 1)['server_id'] == 'new'
+    with pytest.raises(RuntimeError):
+        delivery.wait_quote(FakeStorage([quote('new', 'hi', 'other')]), 'g', 'bot', set(), 'hi', 'K1', stop, 1)
+    with pytest.raises(TimeoutError):
+        delivery.wait_quote(FakeStorage([quote('new', 'hi', 'K1', sender='x')]), 'g', 'bot', set(), 'hi', 'K1', stop, 0.2)
+
+
+def test_quote_reply_rejects_multiline_before_any_click():
+    with pytest.raises(ValueError) as info:
+        actions.quote_reply(SimpleNamespace(), '三机互联', 'K1', 'a\nb')
+    assert info.value.committed is False
+
+
+def test_text_readback_requires_same_body_from_sender():
+    import threading
+    from backend.core.messaging import wechat_media_delivery as delivery
+    stop = threading.Event()
+    text = lambda sid, body, sender='bot': {'server_id': sid, 'local_id': 1, 'local_type': '1',
+                                            'sender_username': sender, 'message_text': body}
+    rows = [text('old', 'K1 种子'), text('new', 'K1 种子')]
+    assert delivery.wait_text(FakeStorage(rows), 'u', 'bot', {'old'}, 'K1 种子', stop, 1)['server_id'] == 'new'
+    group = text('new', 'bot:\nK1 种子')
+    assert delivery.wait_text(FakeStorage([group]), 'g', 'bot', set(), 'K1 种子', stop, 1)['server_id'] == 'new'
+    with pytest.raises(RuntimeError):
+        delivery.wait_text(FakeStorage([text('new', 'K1 别的')]), 'u', 'bot', set(), 'K1 种子', stop, 1)
+    with pytest.raises(TimeoutError):
+        delivery.wait_text(FakeStorage([text('new', 'K1 种子', sender='x')]), 'u', 'bot', set(), 'K1 种子', stop, 0.2)
+
+
+def test_forward_text_ambiguous_key_is_uncommitted_and_restores(monkeypatch):
+    calls = []
+    monkeypatch.setattr(actions, 'open_chat', lambda ctx, name, timeout=8.0: calls.append(('open', name)))
+    monkeypatch.setattr(actions, 'scroll_to_latest', lambda ctx: None)
+    monkeypatch.setattr(actions, '_restore_after_forward', lambda ctx, chat, reset: calls.append(('restore', chat)))
+    panel = SimpleNamespace(hwnd=1, size=(958, 1151))
+    context = SimpleNamespace(is_visible=lambda *a, **k: panel, shape=lambda *a: None,
+                              _shape_box=lambda shape, size: (337, 122, 621, 669),
+                              ocr=lambda frame, box=None: [line('[Win 测试 1830] K1'), line('[Win 测试 1830] K1 again')])
+    with pytest.raises(SceneNotFound) as caught:
+        actions.forward_text(context, '三机互联', '[Win 测试 1830]', '代号4101')
+    assert caught.value.committed is False
+    assert calls == [('open', '三机互联'), ('restore', '三机互联')]
+
+
+def test_searched_target_rows_skip_search_box_echo():
+    lines = [line('代号4101', y=40), line('联系人', y=90), line('代号4101', y=130), line('代号41011', y=180)]
+    assert [r['y'] for r in actions.searched_target_rows(lines, '代号4101')] == [130]
+    assert actions.searched_target_rows([line('代号4101', y=40)], '代号4101') == []
+
+
+def test_bubble_starts_drops_quote_preview():
+    lines = [line('[Win 测试 1830] K1'), line('考勤机器人: [Win 测试 1830] K1')]
+    assert [l['text'] for l in actions.bubble_starts(lines, '[Win 测试 1830]')] == ['[Win 测试 1830] K1']
+
+
+def test_verify_forward_selection_accepts_any_preview_key():
+    right = [line('发送给：', y=50), line('代号4101', y=90), line('[逐条转发]共2条消息', y=140)]
+    actions.verify_forward_selection(right, '代号4101', preview_key=('逐条转发', 'K1'))
+    with pytest.raises(SceneNotFound):
+        actions.verify_forward_selection(right, '代号4101', preview_key='聊天记录')
+
+
+def test_forward_merged_rejects_unknown_mode_before_any_click():
+    with pytest.raises(ValueError):
+        actions.forward_merged(None, '三机互联', ['a'], '代号4101', mode='转发')
+
+
+def test_wait_forward_each_order_and_count():
+    from backend.core.messaging import wechat_media_delivery as delivery
+    stop = SimpleNamespace(is_set=lambda: False, wait=lambda s: None)
+
+    def text(sid, body, seq):
+        return {'server_id': sid, 'local_id': seq, 'sort_seq': seq, 'local_type': '1', 'sender_username': 'bot', 'message_text': body}
+
+    storage = lambda rows: SimpleNamespace(poll_updates=lambda: None,
+                                           list_messages=lambda *a, **k: {'items': list(reversed(rows))})
+    ok = [text('old', 'A 种子', 1), text('n1', 'A 种子', 2), text('n2', 'B 种子', 3)]
+    found = delivery.wait_forward_each(storage(ok), 'u', 'bot', {'old'}, ['A', 'B'], stop, 1)
+    assert [r['server_id'] for r in found] == ['n1', 'n2']
+    with pytest.raises(RuntimeError):
+        delivery.wait_forward_each(storage([text('n1', 'B', 2), text('n2', 'A', 3)]), 'u', 'bot', set(), ['A', 'B'], stop, 1)
+    with pytest.raises(TimeoutError):
+        delivery.wait_forward_each(storage([text('n1', 'A', 2)]), 'u', 'bot', set(), ['A', 'B'], stop, 0.2)
+
+
+def test_mention_ids_and_nickname():
+    from backend.core.messaging import wechat_media_delivery as delivery
+    assert delivery.mention_ids('<msgsource><atuserlist><![CDATA[,wxid_b]]></atuserlist></msgsource>') == ['wxid_b']
+    assert delivery.mention_ids('<msgsource><atuserlist>wxid_a,wxid_b</atuserlist></msgsource>') == ['wxid_a', 'wxid_b']
+    assert delivery.mention_ids('') == []
+    members = [{'username': 'me', 'display_name': ''}, {'username': 'b', 'display_name': ''},
+               {'username': 'c', 'display_name': '老王'}, {'username': 'd', 'display_name': '老王'}]
+    assert delivery.mention_nickname(members, 'b', 'code4103', 'me') == 'code4103'
+    for member_id, contact in (('me', 'x'), ('zz', 'x'), ('c', ''), ('b', '')):
+        with pytest.raises(ValueError):
+            delivery.mention_nickname(members, member_id, contact, 'me')
+
+
+def test_mention_rows_exact_only():
+    lines = [line('code4103'), line('code41031'), line('code 4103')]
+    assert len(actions.mention_rows(lines, 'code4103')) == 2
+
+
+def test_mention_send_rejects_existing_draft_without_typing(monkeypatch):
+    monkeypatch.setattr(actions, 'open_chat', lambda ctx, name, timeout=8.0: None)
+    monkeypatch.setattr(actions, 'draft_is_empty', lambda ctx: False)
+    discarded = []
+    monkeypatch.setattr(actions, 'discard_own_draft', lambda ctx: discarded.append(1))
+    context = SimpleNamespace(observe=lambda: [])
+    with pytest.raises(RuntimeError) as caught:
+        actions.mention_send(context, '三机互联', 'code4103', 'hi')
+    assert caught.value.committed is False and discarded == []

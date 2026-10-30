@@ -1659,7 +1659,7 @@ onMounted(() => {
   window.addEventListener('click', hideSourceImageMenu);
 });
 
-const plateEditorRef = ref<{ flush: () => Promise<void>; organize: () => Promise<{ changed: boolean; organized: number; skipped: number }> } | null>(null);
+const plateEditorRef = ref<{ focus: () => void; flush: () => Promise<void>; organize: () => Promise<{ changed: boolean; organized: number; skipped: number }> } | null>(null);
 /** Persist everything typed so far: pull the Plate frame's final keystroke,
  * then save through the regular autosave (drafts and conflicts included).
  * Hosts call this before switching documents or leaving edit mode. */
@@ -1675,7 +1675,9 @@ async function organize() {
   if (!await flush()) throw new Error('整理已保留为本地草稿，尚未保存，请重试保存');
   return result;
 }
-defineExpose({ flush, organize, hasUnsavedChanges: autoSave.hasUnsavedChanges });
+/** Caret into the Plate body; false while it is not mounted yet. */
+const focus = () => { if (!plateEditorRef.value) return false; plateEditorRef.value.focus(); return true; };
+defineExpose({ flush, organize, focus, hasUnsavedChanges: autoSave.hasUnsavedChanges });
 
 // Conversation submit: the server verifies the stored draft, so save first,
 // then adopt the returned document in place (only this body reloads).

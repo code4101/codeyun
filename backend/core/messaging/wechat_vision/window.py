@@ -280,21 +280,28 @@ class WeChatWindows:
             raise RuntimeError('微信主窗口已关闭')
         frames = []
         for hwnd in process_windows(self.pid):
-            for attempt in range(2):
+            # The main window repaints blank for a moment after a popup (转发 dialog,
+            # menu) closes over it; give it a few short retries before giving up.
+            attempts = 4 if hwnd == self.main_hwnd else 2
+            for attempt in range(attempts):
                 try:
                     if win32gui.IsIconic(hwnd):
                         break
                     image = capture_by_printwindow(hwnd, 'client')
-                    if image is not None and not looks_blank(image):
-                        frames.append(WindowFrame(hwnd=hwnd, cls=win32gui.GetClassName(hwnd),
-                                                  title=win32gui.GetWindowText(hwnd), main=hwnd == self.main_hwnd,
-                                                  client=get_capture_rect(hwnd, 'client'),
-                                                  image=np.ascontiguousarray(image[:, :, :3])))
+                    if image is None or looks_blank(image):
+                        if hwnd == self.main_hwnd and attempt < attempts - 1:
+                            time.sleep(0.25)
+                            continue
+                        break
+                    frames.append(WindowFrame(hwnd=hwnd, cls=win32gui.GetClassName(hwnd),
+                                              title=win32gui.GetWindowText(hwnd), main=hwnd == self.main_hwnd,
+                                              client=get_capture_rect(hwnd, 'client'),
+                                              image=np.ascontiguousarray(image[:, :, :3])))
                     break
                 except Exception:  # pywintypes.error / win32ui.error / OSError
                     if not win32gui.IsWindow(hwnd):
                         break  # closed meanwhile: not part of this frame
-                    if attempt == 1:
+                    if attempt == attempts - 1:
                         raise
                     time.sleep(0.15)
         if not any(frame.main for frame in frames):

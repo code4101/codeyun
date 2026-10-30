@@ -1,0 +1,20 @@
+{
+  "config_name": "sd-5c1804351ceb-ibcs",
+  "material_id": "sd-5c1804351ceb",
+  "name": "IBCS 国际商业沟通标准",
+  "mode": "list",
+  "source_url": "https://www.ibcs.com/",
+  "list": [
+    {
+      "name": "IBCS Standards 2.0 (aligned with ISO 24896) PDF",
+      "url": "https://www.ibcs.com/wp-content/uploads/2026/07/IBCS_v2_final_2026-07-02_jf-with-ad.pdf"
+    }
+  ],
+  "out_dir": "F:/data/m2610skilldep/通用办公/内容生产与表达/IBCS 国际商业沟通标准_sd-5c1804351ceb/originals/sd-5c1804351ceb",
+  "max_bytes": 21474836480,
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "scope_note": "IBCS 2.0 标准 PDF（{count}/{total}）；入口页已取"
+}

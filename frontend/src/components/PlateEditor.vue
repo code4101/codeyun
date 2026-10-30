@@ -67,16 +67,23 @@ async function organize() {
     frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'organize', id, payload: { contentKey: props.contentKey ?? '', loadId } }, location.origin)
   })
 }
-defineExpose({ flush, organize })
-let ready = false, lastContent = '', loadId = 0, timer: ReturnType<typeof setTimeout>
+/** The host entered edit mode: caret at the first block start once this editor is editable. */
+function focus() {
+  if (ready && !props.readOnly) post('focus')
+  else focusPending = true
+}
+defineExpose({ flush, organize, focus })
+let ready = false, lastContent = '', loadId = 0, timer: ReturnType<typeof setTimeout>, focusPending = false
 const latestLoads = new Map<string, number>()
-function load(content = props.modelValue, focus = false) {
+function load(content = props.modelValue) {
   if (!ready) return
   try {
+    const focus = focusPending && !props.readOnly
+    if (focus) focusPending = false
     const value = readPlateContent(content)
     lastContent = content
     latestLoads.set(props.contentKey ?? '', ++loadId)
-    frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'load', payload: { value, readOnly: !!props.readOnly, contentKey: props.contentKey ?? '', loadId, focus: focus && !props.readOnly } }, location.origin)
+    frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'load', payload: { value, readOnly: !!props.readOnly, contentKey: props.contentKey ?? '', loadId, focus } }, location.origin)
     error.value = ''
   } catch (reason) { error.value = String(reason) }
 }
@@ -156,8 +163,7 @@ watch([() => props.contentKey, () => props.modelValue, () => props.readOnly], (v
   if (value[0] !== old[0] || (value[1] !== old[1] && value[1] !== lastContent)) load()
   // PG intentionally does not echo its own edits back as modelValue. A mode
   // switch must retain the latest bridge value, rather than reload that stale prop.
-  // Entering edit mode (read-only → editable) puts the caret at the start of the first block.
-  else if (value[2] !== old[2]) load(lastContent || props.modelValue, old[2] === true && !value[2])
+  else if (value[2] !== old[2]) load(lastContent || props.modelValue)
   if (value[2] !== old[2] && ready) void replyCapability()
 })
 onMounted(() => {

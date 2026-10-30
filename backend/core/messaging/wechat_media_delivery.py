@@ -288,8 +288,11 @@ def _vision_send(account_id: str, pid: int, chat_name: str, path: Path, kind: st
 
 
 def forward_merged(chat_id: str, picks: list[str], *, sender_account_id: str, target_id: str | None = None,
-                   stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
-    """Merge-forward the visible messages of ``chat_id`` matching ``picks`` to ``target_id`` (default: same chat).
+                   mode: str = "合并转发", stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
+    """Multi-select the visible messages of ``chat_id`` matching ``picks`` and forward them to ``target_id`` (default: same chat).
+
+    ``mode`` 合并转发 is proven by one app_type 19 record (below); 逐条转发 by new
+    text messages from this sender, one per pick, in pick order.
 
     Holds the desktop GUI lease, resolves both chats to unique names, runs the
     wechat_vision action once and proves delivery by archive readback: a new
@@ -325,11 +328,16 @@ def forward_merged(chat_id: str, picks: list[str], *, sender_account_id: str, ta
             lease.check()
             with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
                 try:
-                    receipt = actions.forward_merged(WeChatContext(windows), chat_name, list(picks), target_name)
+                    receipt = actions.forward_merged(WeChatContext(windows), chat_name, list(picks), target_name, mode=mode)
                 except Exception as exc:
                     sent = bool(getattr(exc, "committed", True))
                     raise
             sent = True
+        if mode == "逐条转发":
+            messages = wait_forward_each(storage, target_id, sender_account_id, before, picks, stop, readback_seconds)
+            return {**receipt, "verified": True, "messages": [
+                {"local_id": m["local_id"], "local_type": m["local_type"], "server_id": str(m["server_id"]), "text": text_body(m)}
+                for m in messages]}
         message = wait_forward_record(storage, target_id, sender_account_id, before, picks, stop, readback_seconds)
         items = message["appmsg"]["forwarded_items"]
         return {**receipt, "verified": True, "server_id": str(message["server_id"]), "local_id": message["local_id"],
@@ -362,6 +370,110 @@ def wait_forward_record(storage, target_id: str, sender_account_id: str, before:
             raise RuntimeError(f"新合并转发内容与所选不一致：{[item.get('text') for item in items]}")
         stop.wait(1)
     raise TimeoutError("未确认合并转发送达；不得盲目重发")
+
+
+def wait_forward_each(storage, target_id: str, sender_account_id: str, before: set, picks: list[str],
+                      stop: threading.Event, seconds: float) -> list[dict]:
+    """The new text messages by this sender in ``target_id``: exactly one per pick, in pick order."""
+    deadline = time.monotonic() + seconds
+    from pyxllib.autogui.wechat_db import WeChatDbError
+    while time.monotonic() < deadline and not stop.is_set():
+        try:
+            storage.poll_updates()
+        except WeChatDbError:
+            stop.wait(0.5)
+            continue
+        new = forward_each_rows(storage.list_messages(target_id, limit=30, include_resources=False)["items"],
+                                sender_account_id, before)
+        if len(new) >= len(picks):
+            if len(new) > len(picks) or not all(pick in text_body(row) for pick, row in zip(picks, new)):
+                raise RuntimeError(f"逐条转发结果与所选不一致：{[text_body(row) for row in new]}")
+            return new
+        stop.wait(1)
+    raise TimeoutError("未确认逐条转发全部送达；不得盲目重发")
+
+
+def forward_each_rows(rows: list[dict], sender_account_id: str, before: set) -> list[dict]:
+    """New rows by this sender, oldest first."""
+    rows = [row for row in rows if str(row["server_id"]) not in before and row.get("sender_username") == sender_account_id]
+    return sorted(rows, key=lambda row: (row.get("sort_seq") or 0, row["local_id"]))
+
+
+def mention_ids(source: str) -> list[str]:
+    """wxids of the <atuserlist> in a message source XML."""
+    match = re.search(r"<atuserlist>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</atuserlist>", source or "", re.S)
+    return [item.strip() for item in (match.group(1).split(",") if match else []) if item.strip()]
+
+
+def mention_nickname(members: list[dict], member_id: str, contact_name: str, sender_account_id: str) -> str:
+    """The name the @ popup shows for ``member_id``: group display name, else contact name; must be unique."""
+    member = [m for m in members if m["username"] == member_id]
+    if len(member) != 1 or member_id == sender_account_id:
+        raise ValueError("被 @ 的人不是该群的其他成员")
+    nickname = member[0].get("display_name") or contact_name
+    if not nickname or sum(1 for m in members if (m.get("display_name") or "") == nickname) > (
+            1 if member[0].get("display_name") else 0):
+        raise ValueError("被 @ 成员的群昵称为空或不唯一")
+    return nickname
+
+
+def send_mention(chat_id: str, member_id: str, text: str, *, sender_account_id: str,
+                 stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
+    """In group ``chat_id`` @ the member ``member_id`` (picked from the @ popup by unique group nickname) and send ``text``.
+
+    Delivery is a new text message by this sender containing ``text`` whose
+    atuserlist has ``member_id``. Never retries; exceptions carry ``committed``.
+    """
+    from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
+    from backend.core.messaging.wechat_resource_acquisition import poll_archive
+    from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.context import WeChatContext
+    from backend.core.messaging.wechat_vision.window import WeChatWindows
+    stop = stop_event or threading.Event()
+    sent = False
+    try:
+        with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-mention:{sender_account_id}:{chat_id}', stop_event=stop) as lease:
+            checked = check_account(sender_account_id, [chat_id])
+            storage = get_account_storage(sender_account_id)
+            poll_archive(storage)
+            found = [row for row in storage.list_chats(q=chat_id) if row["username"] == chat_id]
+            if len(found) != 1 or not found[0].get("name") or len(
+                    [row for row in storage.list_chats(q=found[0]["name"]) if row["name"] == found[0]["name"]]) != 1:
+                raise ValueError("聊天名称不唯一，GUI不能唯一定位")
+            contact = next((row.get("name") for row in storage.list_chats(q=member_id) if row["username"] == member_id), "")
+            nickname = mention_nickname(storage.group_members(chat_id), member_id, contact or "", sender_account_id)
+            before = {str(row["server_id"]) for row in storage.list_messages(chat_id, limit=30, include_resources=False)["items"]}
+            lease.check()
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+                try:
+                    receipt = actions.mention_send(WeChatContext(windows), found[0]["name"], nickname, text)
+                except Exception as exc:
+                    sent = bool(getattr(exc, "committed", True))
+                    raise
+            sent = True
+        deadline = time.monotonic() + readback_seconds
+        from pyxllib.autogui.wechat_db import WeChatDbError
+        while time.monotonic() < deadline and not stop.is_set():
+            try:
+                storage.poll_updates()
+            except WeChatDbError:
+                stop.wait(0.5)
+                continue
+            for row in forward_each_rows(storage.list_messages(chat_id, limit=30, include_resources=False)["items"],
+                                         sender_account_id, before):
+                if text not in text_body(row):
+                    continue
+                ids = mention_ids(str(row.get("source_text") or ""))
+                if member_id not in ids:
+                    raise RuntimeError(f"新消息的 atuserlist 不含被 @ 成员：{ids}")
+                return {**receipt, "verified": True, "server_id": str(row["server_id"]), "local_id": row["local_id"],
+                        "local_type": row["local_type"], "text": text_body(row), "atuserlist": ids}
+            stop.wait(1)
+        raise TimeoutError("未确认 @ 消息送达；不得盲目重发")
+    except Exception as exc:
+        if not hasattr(exc, "committed"):
+            exc.committed = sent
+        raise
 
 
 def share_link(chat_id: str, source_local_id: int, *, sender_account_id: str, target_id: str | None = None,
@@ -414,6 +526,195 @@ def share_link(chat_id: str, source_local_id: int, *, sender_account_id: str, ta
         if not hasattr(exc, "committed"):
             exc.committed = sent
         raise
+
+
+def quote_reply(chat_id: str, source_local_id: int, text: str, *, sender_account_id: str,
+                stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
+    """Quote-reply the archived text message ``source_local_id`` of ``chat_id`` with single-line ``text``.
+
+    The quoted key comes from the archived message, never from the caller.
+    Delivery is a new app_type 57 message by this sender whose title is
+    ``text`` and whose refer content contains the key. Never retries;
+    exceptions carry ``committed``.
+    """
+    from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
+    from backend.core.messaging.wechat_resource_acquisition import poll_archive
+    from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.context import WeChatContext
+    from backend.core.messaging.wechat_vision.window import WeChatWindows
+    stop = stop_event or threading.Event()
+    sent = False
+    try:
+        with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-quote:{sender_account_id}:{chat_id}', stop_event=stop) as lease:
+            checked = check_account(sender_account_id, [chat_id])
+            storage = get_account_storage(sender_account_id)
+            poll_archive(storage)
+            rows = storage.list_messages(chat_id, local_id=int(source_local_id), limit=1, include_resources=False)["items"]
+            source = rows[0] if len(rows) == 1 and rows[0]["local_id"] == int(source_local_id) else {}
+            key = quote_key(source)
+            found = [row for row in storage.list_chats(q=chat_id) if row["username"] == chat_id]
+            if len(found) != 1 or not found[0].get("name") or len(
+                    [row for row in storage.list_chats(q=found[0]["name"]) if row["name"] == found[0]["name"]]) != 1:
+                raise ValueError("聊天名称不唯一，GUI不能唯一定位")
+            before = {str(row["server_id"]) for row in storage.list_messages(chat_id, limit=30, include_resources=False)["items"]}
+            lease.check()
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+                try:
+                    receipt = actions.quote_reply(WeChatContext(windows), found[0]["name"], key, text)
+                except Exception as exc:
+                    sent = bool(getattr(exc, "committed", True))
+                    raise
+            sent = True
+        message = wait_quote(storage, chat_id, sender_account_id, before, text, key, stop, readback_seconds)
+        return {**receipt, "verified": True, "server_id": str(message["server_id"]), "local_id": message["local_id"],
+                "refer": message["appmsg"].get("refer")}
+    except Exception as exc:
+        if not hasattr(exc, "committed"):
+            exc.committed = sent
+        raise
+
+
+def reply_quoting(chat_id: str, source_local_id: int, text: str, *, sender_account_id: str,
+                  stop_event: threading.Event | None = None) -> dict | None:
+    """Quote-reply ``source_local_id`` only when others have spoken since; ``None`` = send normally.
+
+    ``None`` when the source is still the newest message by someone other than
+    the sender, or ``text`` is multi-line (the GUI quote types one line). Errors
+    before the GUI quote carry ``committed=False``; quote errors keep
+    :func:`quote_reply`'s ``committed``.
+    """
+    try:
+        from pyxllib.autogui.wechat_accounts import get_account_storage
+        from backend.core.messaging.wechat_resource_acquisition import poll_archive
+        if "\n" in text or not text.strip():
+            return None
+        storage = get_account_storage(sender_account_id)
+        poll_archive(storage)
+        rows = storage.list_messages(chat_id, limit=30, include_resources=False)["items"]
+        others = [row for row in rows if row.get("sender_username") != sender_account_id]
+        if not others:
+            return None
+        newest = max(others, key=lambda row: (row.get("create_time") or 0, int(row["local_id"])))
+        if int(newest["local_id"]) == int(source_local_id):
+            return None
+    except Exception as exc:
+        exc.committed = False
+        raise
+    return quote_reply(chat_id, source_local_id, text, sender_account_id=sender_account_id, stop_event=stop_event)
+
+
+QUOTE_KEY_CHARS = 16
+
+
+def text_body(message: dict) -> str:
+    """Body of a plain text message (empty for other types), without the group 「发送者:换行」 prefix."""
+    text = str(message.get("message_text") or "") if str(message.get("local_type")) == "1" else ""
+    sender = str(message.get("sender_username") or "")
+    if sender and text.startswith(sender + ":\n"):
+        text = text[len(sender) + 2:]
+    return text.strip()
+
+
+def quote_key(message: dict) -> str:
+    """OCR-visible key of a plain text message: its first line, at most QUOTE_KEY_CHARS chars."""
+    text = text_body(message)
+    key = text.splitlines()[0].strip()[:QUOTE_KEY_CHARS] if text else ""
+    if len(key) < 4:
+        raise ValueError("源消息须为至少 4 字的文本消息才能引用")
+    return key
+
+
+def wait_quote(storage, chat_id: str, sender_account_id: str, before: set, text: str, key: str,
+               stop: threading.Event, seconds: float) -> dict:
+    """The new quote message by this sender: app_type 57, title ``text``, refer content containing ``key``."""
+    deadline = time.monotonic() + seconds
+    from pyxllib.autogui.wechat_db import WeChatDbError
+    while time.monotonic() < deadline and not stop.is_set():
+        try:
+            storage.poll_updates()
+        except WeChatDbError:
+            stop.wait(0.5)
+            continue
+        for row in storage.list_messages(chat_id, limit=30, include_resources=False)["items"]:
+            appmsg = row.get("appmsg") or {}
+            if str(row["server_id"]) in before or row.get("sender_username") != sender_account_id:
+                continue
+            if appmsg.get("app_type") == 57 and appmsg.get("title") == text:
+                if key not in str((appmsg.get("refer") or {}).get("content") or ""):
+                    raise RuntimeError(f"新引用消息引的不是所选消息：{appmsg.get('refer')}")
+                return row
+        stop.wait(1)
+    raise TimeoutError("未确认引用回复送达；不得盲目重发")
+
+
+def forward_text(chat_id: str, source_local_id: int, *, sender_account_id: str, target_id: str | None = None,
+                 stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
+    """Forward the archived text message ``source_local_id`` of ``chat_id`` to ``target_id`` (default: same chat).
+
+    The OCR key and expected text come from the archived message, never from the
+    caller. Delivery is a new text message by this sender in ``target_id`` with
+    the same body. Never retries; exceptions carry ``committed``.
+    """
+    from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
+    from backend.core.messaging.wechat_resource_acquisition import poll_archive
+    from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.context import WeChatContext
+    from backend.core.messaging.wechat_vision.window import WeChatWindows
+    target_id = target_id or chat_id
+    stop = stop_event or threading.Event()
+    sent = False
+    try:
+        with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-forward-text:{sender_account_id}:{chat_id}', stop_event=stop) as lease:
+            checked = check_account(sender_account_id, [chat_id, target_id])
+            storage = get_account_storage(sender_account_id)
+            poll_archive(storage)
+            rows = storage.list_messages(chat_id, local_id=int(source_local_id), limit=1, include_resources=False)["items"]
+            source = rows[0] if len(rows) == 1 and rows[0]["local_id"] == int(source_local_id) else {}
+            key, body = quote_key(source), text_body(source)
+            names = {}
+            for username in {chat_id, target_id}:
+                found = [row for row in storage.list_chats(q=username) if row["username"] == username]
+                if len(found) != 1 or not found[0].get("name") or len(
+                        [row for row in storage.list_chats(q=found[0]["name"]) if row["name"] == found[0]["name"]]) != 1:
+                    raise ValueError("聊天名称不唯一，GUI不能唯一定位")
+                names[username] = found[0]["name"]
+            before = {str(row["server_id"]) for row in storage.list_messages(target_id, limit=30, include_resources=False)["items"]}
+            lease.check()
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+                try:
+                    receipt = actions.forward_text(WeChatContext(windows), names[chat_id], key, names[target_id])
+                except Exception as exc:
+                    sent = bool(getattr(exc, "committed", True))
+                    raise
+            sent = True
+        message = wait_text(storage, target_id, sender_account_id, before, body, stop, readback_seconds)
+        return {**receipt, "verified": True, "server_id": str(message["server_id"]), "local_id": message["local_id"],
+                "local_type": message["local_type"], "text": text_body(message)}
+    except Exception as exc:
+        if not hasattr(exc, "committed"):
+            exc.committed = sent
+        raise
+
+
+def wait_text(storage, target_id: str, sender_account_id: str, before: set, body: str,
+              stop: threading.Event, seconds: float) -> dict:
+    """The new text message by this sender in ``target_id`` whose body equals ``body``."""
+    from pyxllib.autogui.wechat_db import WeChatDbError
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not stop.is_set():
+        try:
+            storage.poll_updates()
+        except WeChatDbError:
+            stop.wait(0.5)
+            continue
+        for row in storage.list_messages(target_id, limit=30, include_resources=False)["items"]:
+            if str(row["server_id"]) in before or row.get("sender_username") != sender_account_id:
+                continue
+            if text_body(row) != body:
+                raise RuntimeError(f"新消息与所转发文本不一致：{str(row.get('message_text'))[:60]}")
+            return row
+        stop.wait(1)
+    raise TimeoutError("未确认转发送达；不得盲目重发")
 
 
 def wait_link_card(storage, target_id: str, sender_account_id: str, before: set, url: str,
