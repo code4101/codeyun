@@ -66,7 +66,7 @@ from .site_guard import SiteBlocked, assert_open, trip
 
 CONFIG_DIR = Path(__file__).with_name('configs')
 BLOCK_STATUSES = {403, 412, 429}
-BLOCK_TEXTS = ('访问过于频繁', '限制访问')
+BLOCK_TEXTS = ('访问过于频繁', '请求过于频繁', '操作过于频繁', '限制访问')
 CAPTCHA_TEXTS = ('验证码', 'captcha', '人机验证', '安全验证', '滑动验证')
 TRANSIENT_STATUSES = {500, 502, 503, 504}
 TRANSIENT_ERRORS = (requests.Timeout, requests.ConnectionError, requests.exceptions.ChunkedEncodingError)

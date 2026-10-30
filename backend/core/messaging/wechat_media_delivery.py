@@ -795,3 +795,83 @@ def _computer_use_send(sender_account_id: str, checked: dict, target: str, name:
     finally:
         client.close()
     return {"transport": "codex-computer-use", "delivery_thread_id": thread, "model": client.model}
+
+
+RECALL_SECONDS = 120
+
+
+def recall_message(chat_id: str, source_local_id: int, *, sender_account_id: str,
+                   stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
+    """Recall this sender's own archived text message ``source_local_id`` of ``chat_id`` (sent < 2 minutes ago).
+
+    The OCR key comes from the archived message. Recall is proven by readback:
+    the original server_id is no longer a type-1 text row, or a new 10000 row
+    「你撤回了一条消息」 appears. Never retries; exceptions carry ``committed``.
+    """
+    from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
+    from backend.core.messaging.wechat_resource_acquisition import poll_archive
+    from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.context import WeChatContext
+    from backend.core.messaging.wechat_vision.window import WeChatWindows
+    stop = stop_event or threading.Event()
+    sent = False
+    try:
+        with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-recall:{sender_account_id}:{chat_id}', stop_event=stop) as lease:
+            checked = check_account(sender_account_id, [chat_id])
+            storage = get_account_storage(sender_account_id)
+            poll_archive(storage)
+            rows = storage.list_messages(chat_id, local_id=int(source_local_id), limit=1, include_resources=False)["items"]
+            source = rows[0] if len(rows) == 1 and rows[0]["local_id"] == int(source_local_id) else {}
+            if source.get("sender_username") != sender_account_id:
+                raise ValueError("只能撤回本账号发出的消息")
+            if time.time() - float(source.get("create_time") or 0) > RECALL_SECONDS - 10:
+                raise ValueError("消息已超过（或接近）2 分钟撤回时限")
+            key = quote_key(source)
+            found = [row for row in storage.list_chats(q=chat_id) if row["username"] == chat_id]
+            if len(found) != 1 or not found[0].get("name") or len(
+                    [row for row in storage.list_chats(q=found[0]["name"]) if row["name"] == found[0]["name"]]) != 1:
+                raise ValueError("聊天名称不唯一，GUI不能唯一定位")
+            before = {str(row["server_id"]) for row in storage.list_messages(chat_id, limit=30, include_resources=False)["items"]}
+            lease.check()
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+                try:
+                    receipt = actions.recall_message(WeChatContext(windows), found[0]["name"], key)
+                except Exception as exc:
+                    sent = bool(getattr(exc, "committed", True))
+                    raise
+            sent = True
+        proof = wait_recall(storage, chat_id, str(source["server_id"]), before, stop, readback_seconds)
+        return {**receipt, "verified": True, "source_local_id": int(source_local_id), **proof}
+    except Exception as exc:
+        if not hasattr(exc, "committed"):
+            exc.committed = sent
+        raise
+
+
+def recall_proof(rows: list[dict], server_id: str, before: set) -> dict | None:
+    """Readback proof of a recall in the newest ``rows``, or ``None`` while not visible yet."""
+    notice = [row for row in rows if str(row.get("local_type")) == "10000"
+              and "撤回" in str(row.get("message_text") or "")
+              and (str(row["server_id"]) == server_id or str(row["server_id"]) not in before)]
+    if notice:
+        return {"local_id": notice[0]["local_id"], "local_type": notice[0]["local_type"],
+                "text": str(notice[0].get("message_text") or "")[:60]}
+    if not any(str(row["server_id"]) == server_id and str(row.get("local_type")) == "1" for row in rows):
+        return {"local_id": None, "local_type": None, "text": "原消息已从消息库消失"}
+    return None
+
+
+def wait_recall(storage, chat_id: str, server_id: str, before: set, stop: threading.Event, seconds: float) -> dict:
+    from pyxllib.autogui.wechat_db import WeChatDbError
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not stop.is_set():
+        try:
+            storage.poll_updates()
+        except WeChatDbError:
+            stop.wait(0.5)
+            continue
+        proof = recall_proof(storage.list_messages(chat_id, limit=30, include_resources=False)["items"], server_id, before)
+        if proof:
+            return proof
+        stop.wait(1)
+    raise TimeoutError("未确认撤回生效；不得盲目重试")

@@ -996,3 +996,35 @@ def _restore_once(context: WeChatContext, chat_name: str, reset_chat: str) -> No
         time.sleep(0.8)
     open_chat(context, reset_chat)
     open_chat(context, chat_name)
+
+
+RECALL_NOTICE = '你撤回了一条消息'
+
+
+def recall_message(context: WeChatContext, chat_name: str, key: str, *, timeout: float = 6.0) -> dict:
+    """Right-click this account's visible message starting with ``key``, choose the single 撤回.
+
+    The message must be the unique line starting with ``key`` at the bottom of
+    the chat. The 撤回 click happens at most once; ``committed`` follows it and
+    the caller proves the recall by archive readback (10000 「你撤回了一条消息」
+    or the original row gone/changed).
+    """
+    recall = SendOnce()
+    try:
+        open_chat(context, chat_name, timeout=timeout)
+        panel, box, hit = locate_latest(context, lambda lines: unique_message_line(bubble_starts(lines, key), key))
+        context.windows.click(panel.hwnd, hit['x'] + hit['w'] / 2, hit['y'] + hit['h'] / 2, button='right')
+        is_recall = lambda line: compact(line['text']) == '撤回'
+        menu = _wait_popup(context, lambda f: any(is_recall(l) for l in context.ocr(f)), timeout)
+        if menu is None:
+            close_popups(context)
+            raise SceneNotFound('右键后没有出现含「撤回」的菜单（可能已超过 2 分钟或不是本账号消息）', context.frames)
+        items = [l for l in context.ocr(menu) if is_recall(l)]
+        if len(items) != 1:
+            close_popups(context)
+            raise SceneNotFound(f'菜单里「撤回」有 {len(items)} 项', context.frames)
+        recall(lambda: context.click_box(menu, _box(items[0])))
+        return {'transport': 'wechat-vision', 'committed': True, 'chat_name': chat_name, 'recalled': hit['text']}
+    except Exception as exc:
+        exc.committed = recall.clicked
+        raise

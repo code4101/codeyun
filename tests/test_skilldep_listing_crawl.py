@@ -96,6 +96,8 @@ def test_blocked_stops_without_retry(tmp_path):
 def test_helpers():
     assert json_path({'a': [{'b': 1}]}, 'a.0.b') == 1
     assert check_blocked(429, b'') == 'HTTP 429' and check_blocked(200, '限制访问'.encode()) and not check_blocked(200, b'ok')
+    assert check_blocked(200, '请求过于频繁'.encode()) == '正文含“请求过于频繁”'
+    assert check_blocked(200, '操作过于频繁'.encode()) == '正文含“操作过于频繁”'
 
 
 def test_total_path_can_name_the_item_list(tmp_path):
