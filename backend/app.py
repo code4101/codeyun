@@ -215,10 +215,11 @@ async def read_health():
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(verify_api_token)],
 )
-async def restart_development_backend():
+async def restart_development_backend(now: bool = False):
+    """Queue a backend restart; it waits for lingnet to be idle unless ``now=true``."""
     if not settings.is_development:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Development endpoint is unavailable")
-    request = request_backend_restart(source="api")
+    request = request_backend_restart(source="api", immediate=now)
     return {
         "status": "accepted",
         "request_id": request["request_id"],

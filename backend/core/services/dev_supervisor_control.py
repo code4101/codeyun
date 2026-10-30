@@ -24,13 +24,21 @@ def request_backend_restart(
     *,
     source: str,
     root_dir: str | os.PathLike[str] | None = None,
+    immediate: bool = False,
 ) -> dict[str, Any]:
+    """Queue a backend restart for the dev supervisor.
+
+    By default the supervisor waits until lingnet has no active turns/transfers
+    (up to a bounded time) so a restart does not kill other sessions' turns;
+    ``immediate=True`` restarts right away.
+    """
     path = backend_restart_request_path(root_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "request_id": uuid.uuid4().hex,
         "requested_at": time.time(),
         "source": str(source or "manual"),
+        "immediate": bool(immediate),
     }
     temporary_path = path.with_suffix(f".{os.getpid()}.{uuid.uuid4().hex}.tmp")
     temporary_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")

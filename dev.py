@@ -700,9 +700,21 @@ def parse_args(argv):
     parser.add_argument(
         "--restart-backend",
         action="store_true",
-        help="Request an immediate backend restart from the running development supervisor.",
+        help=(
+            "Ask the running development supervisor to restart the backend. "
+            "It waits until lingnet has no active turns/transfers "
+            f"(at most {FORCED_RESTART_IDLE_WAIT_MAX_SECONDS / 60:.0f} minutes); add --now to restart immediately."
+        ),
     )
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--now",
+        action="store_true",
+        help="With --restart-backend: restart immediately without waiting for lingnet to be idle.",
+    )
+    args = parser.parse_args(argv)
+    if args.now and not args.restart_backend:
+        parser.error("--now only works together with --restart-backend")
+    return args
 
 
 def load_config(args):
@@ -1174,6 +1186,9 @@ def backend_reload_trigger(
 
 
 LINGNET_RELOAD_DEFER_MAX_SECONDS = 3600.0
+# Forced restarts (--restart-backend / POST /api/dev/backend/restart) also wait for
+# lingnet to go idle so they do not kill other sessions' turns; bounded wait.
+FORCED_RESTART_IDLE_WAIT_MAX_SECONDS = 1200.0
 
 
 def lingnet_busy_count():
@@ -1266,8 +1281,14 @@ def main():
     args = parse_args(sys.argv[1:])
     root_dir = os.path.dirname(os.path.abspath(__file__))
     if args.restart_backend:
-        request = request_backend_restart(source="cli", root_dir=root_dir)
-        log(f"Backend restart requested: {request['request_id']}")
+        request = request_backend_restart(source="cli", root_dir=root_dir, immediate=args.now)
+        if args.now:
+            log(f"Backend restart requested (immediate): {request['request_id']}")
+        else:
+            log(
+                f"Backend restart requested: {request['request_id']}; the supervisor restarts once lingnet is idle "
+                f"(at most {FORCED_RESTART_IDLE_WAIT_MAX_SECONDS / 60:.0f} minutes). Use --now to skip the wait."
+            )
         return
 
     config = load_config(args)
@@ -1307,6 +1328,9 @@ def main():
     backend_last_change_reason = None
     backend_exit_reported = False
     backend_reload_deferred_since = None
+    forced_restart_pending_since = None
+    forced_restart_immediate = False
+    forced_restart_wait_logged = False
     initial_restart_request = read_backend_restart_request(root_dir)
     last_restart_request_id = (
         str(initial_restart_request.get("request_id"))
@@ -1375,11 +1399,16 @@ def main():
                 request_id = str(restart_request.get("request_id"))
                 if request_id != last_restart_request_id:
                     last_restart_request_id = request_id
-                    force_restart_requested = True
+                    immediate = bool(restart_request.get("immediate"))
+                    if forced_restart_pending_since is None:
+                        forced_restart_pending_since = now
+                    forced_restart_immediate = forced_restart_immediate or immediate
                     log(
                         "Manual backend restart requested "
-                        f"({restart_request.get('source') or 'manual'}; {request_id})."
+                        f"({restart_request.get('source') or 'manual'}; {request_id}"
+                        f"{'; immediate' if immediate else ''})."
                     )
+            force_restart_requested = forced_restart_pending_since is not None
 
             backend_code = backend_proc.poll()
             reload_trigger = backend_reload_trigger(
@@ -1390,7 +1419,27 @@ def main():
                 max_wait_seconds=config.backend_reload_max_wait_seconds,
                 force_requested=force_restart_requested,
             )
-            if reload_trigger is not None and not force_restart_requested:
+            if reload_trigger is not None and force_restart_requested and not forced_restart_immediate:
+                lingnet_busy = lingnet_busy_count()
+                if should_defer_backend_reload(
+                    busy_count=lingnet_busy,
+                    deferred_since=forced_restart_pending_since,
+                    now=now,
+                    max_defer_seconds=FORCED_RESTART_IDLE_WAIT_MAX_SECONDS,
+                ):
+                    if not forced_restart_wait_logged:
+                        forced_restart_wait_logged = True
+                        log(
+                            f"Forced backend restart waiting: lingnet has {lingnet_busy} active turn(s)/transfer(s); "
+                            f"will restart when idle or after {FORCED_RESTART_IDLE_WAIT_MAX_SECONDS:.0f}s."
+                        )
+                    reload_trigger = None
+                elif lingnet_busy > 0:
+                    log(
+                        f"Forced backend restart waited {now - forced_restart_pending_since:.0f}s; lingnet still has "
+                        f"{lingnet_busy} active turn(s)/transfer(s); restarting anyway."
+                    )
+            elif reload_trigger is not None and not force_restart_requested:
                 lingnet_busy = lingnet_busy_count()
                 if should_defer_backend_reload(
                     busy_count=lingnet_busy,
@@ -1425,6 +1474,9 @@ def main():
                 backend_last_change_reason = None
                 backend_exit_reported = False
                 backend_reload_deferred_since = None
+                forced_restart_pending_since = None
+                forced_restart_immediate = False
+                forced_restart_wait_logged = False
             elif backend_code is not None:
                 if backend_pending_change:
                     if not backend_exit_reported:
@@ -1443,6 +1495,10 @@ def main():
                         reload_mode=config.backend_reload_mode,
                         current_proc=backend_proc,
                     )
+                    # The fresh process already serves the latest code; drop a waiting forced restart.
+                    forced_restart_pending_since = None
+                    forced_restart_immediate = False
+                    forced_restart_wait_logged = False
                     if backend_watcher is not None:
                         backend_watcher.refresh()
                     backend_health_failure_count = 0

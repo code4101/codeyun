@@ -63,7 +63,33 @@ def test_restart_backend_cli_writes_supervisor_request(monkeypatch):
 
     dev.main()
 
-    assert requests == [{"source": "cli", "root_dir": os.path.dirname(os.path.abspath(dev.__file__))}]
+    assert requests == [
+        {"source": "cli", "root_dir": os.path.dirname(os.path.abspath(dev.__file__)), "immediate": False}
+    ]
+
+
+def test_restart_backend_cli_now_skips_lingnet_wait(monkeypatch):
+    requests = []
+    monkeypatch.setattr(dev, "request_backend_restart", lambda **kwargs: requests.append(kwargs) or {"request_id": "r1"})
+    monkeypatch.setattr(dev, "log", lambda _message: None)
+    monkeypatch.setattr(dev.sys, "argv", ["dev.py", "--restart-backend", "--now"])
+
+    dev.main()
+
+    assert requests[0]["immediate"] is True
+
+
+def test_now_requires_restart_backend():
+    with pytest.raises(SystemExit):
+        dev.parse_args(["--now"])
+
+
+def test_forced_restart_waits_for_lingnet_idle_with_bound():
+    limit = dev.FORCED_RESTART_IDLE_WAIT_MAX_SECONDS
+    assert limit == 1200.0
+    assert dev.should_defer_backend_reload(busy_count=1, deferred_since=0.0, now=limit - 1, max_defer_seconds=limit)
+    assert not dev.should_defer_backend_reload(busy_count=1, deferred_since=0.0, now=limit, max_defer_seconds=limit)
+    assert not dev.should_defer_backend_reload(busy_count=0, deferred_since=0.0, now=1.0, max_defer_seconds=limit)
 
 
 def test_backend_restart_request_round_trip(tmp_path, monkeypatch):
@@ -72,6 +98,11 @@ def test_backend_restart_request_round_trip(tmp_path, monkeypatch):
     request = dev_supervisor_control.request_backend_restart(source="test", root_dir=tmp_path)
 
     assert dev_supervisor_control.read_backend_restart_request(tmp_path) == request
+    assert request["immediate"] is False
+
+    immediate = dev_supervisor_control.request_backend_restart(source="test", root_dir=tmp_path, immediate=True)
+    assert dev_supervisor_control.read_backend_restart_request(tmp_path)["immediate"] is True
+    assert immediate["immediate"] is True
 
 
 def test_dev_supervisor_rejects_uvicorn_reload_mode(monkeypatch):
