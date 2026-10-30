@@ -908,6 +908,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument('--no-register', action='store_true', help='Skip CodeHub registration')
     ap.add_argument('--register-only', action='store_true',
                     help='Do not crawl: register the current result (partial/downloaded/failed) from state.json')
+    ap.add_argument('--max-bytes', type=int,
+                    help='Resume run: byte cap replacing first_batch_limit_mb (the resume queue passes 20GB)')
     ap.add_argument('--after-pid', type=int, help='With --register-only: wait for this crawler PID to exit first')
     args = ap.parse_args(argv)
     if args.system_ca:
@@ -937,7 +939,9 @@ def main(argv: list[str] | None = None) -> int:
         from .codehub import CodeHubSkillDep
         registry = CodeHubSkillDep()
         material = next((m for m in registry.materials() if m['id'] == cfg['material_id']), None)
-        if cap := material and first_batch_limit_bytes(material):
+        if args.max_bytes:
+            cfg['max_bytes'] = args.max_bytes
+        elif cap := material and first_batch_limit_bytes(material):
             cfg['max_bytes'] = min(int(cfg.get('max_bytes') or cap), cap)
     crawler = cls(cfg, registry=registry, log=lambda m: print(f'{_now()} {m}', flush=True))
     state = crawler.run()

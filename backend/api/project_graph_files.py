@@ -352,7 +352,7 @@ def _file_created_at(session: Session, resource_id: int) -> int | None:
 
 
 @router.get('/{resource_id}')
-async def read_entry(resource_id: int, content: bool = Query(True), session: Session = Depends(get_session),
+async def read_entry(resource_id: int, content: bool = Query(True), *, session: Session = Depends(get_session),
                      user: User = Depends(get_current_active_user)):
     """Graph metadata and its PRG. `content=false` skips building the PRG for an
     object-stored graph (its editor initializes from the collaboration snapshot);

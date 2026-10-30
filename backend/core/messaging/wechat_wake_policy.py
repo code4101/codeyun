@@ -1,58 +1,60 @@
-"""所有微信处理器共用的消息接入规则，唤醒与业务权限互相独立。
+"""所有旧版微信处理器共用的消息接入规则，按群三档触发（见 :mod:`.wechat_trigger`）。
 
-default 的正数跟进窗口约束所有成员，0 保持历史所有者优先/持续跟进行为；mentions 每次新请求要求 @；
-all_members 允许任何成员直接发起。机器人自身消息始终不能唤醒。
+点名：只认 @机器人与引用回复机器人；跟聊：点名后 follow_minutes 内由路由层的本地模型判是/否；
+全收：每条都处理，明确 @ 或引用别人的除外。所有者私聊固定全收。机器人自身消息始终不能唤醒。
+唤醒与业务权限互相独立；档位每次现读配置，修改即时生效。
 """
 from __future__ import annotations
 
-import re
 import time
+
+from backend.core.messaging import wechat_trigger as trigger
+
+
+def _aliases(hook: dict) -> list[str]:
+    return hook.get('mention_aliases') or []
+
+
+def _bot_ids(hook: dict) -> set[str]:
+    return set(hook.get('mention_ids') or [hook['account_id']])
+
+
+def trigger_mode(hook: dict) -> str:
+    return 'all' if hook.get('kind') == 'owner_private' else trigger.trigger_settings(hook)[0]
+
+
+def follow_seconds(hook: dict) -> int:
+    """Follow window length; only the 跟聊 mode keeps one."""
+    return trigger.trigger_settings(hook)[1] * 60 if trigger_mode(hook) == 'follow' else 0
 
 
 def is_hard(event: dict, hook: dict) -> bool:
-    """原生 @ 元数据优先；文本兼容只匹配开头的完整 @ 名称。"""
+    """点名：原生 @ 机器人（含开头 @别名）或引用回复机器人的消息。"""
     if event.get('sender_id') == hook['account_id']:
         return False
-    if set(event.get('mentions') or []) & set(hook.get('mention_ids') or [hook['account_id']]):
-        return True
-    if event.get('mentions'):
-        return False  # 原生收件人权威高于文本昵称。
-    text = event.get('text', '')
-    sender = event.get('sender_id', '')
-    if sender and text.startswith(sender + ':\n'):
-        text = text[len(sender) + 2:]
-    return any(re.match(r'^@' + re.escape(alias) + r'(?:\s|[，,:：]|$)', text)
-               for alias in hook.get('mention_aliases') or [])
+    return any(trigger.addressed_to_bot(event, bot, _aliases(hook)) for bot in _bot_ids(hook))
 
 
 def addresses_other(event: dict, hook: dict) -> bool:
-    """明确 @ 真人而未 @ 机器人，不因身份或跟进窗口接管。"""
+    """明确 @ 或引用了别人而未点名机器人，不因身份或跟进窗口接管。"""
     if is_hard(event, hook):
         return False
-    text = str(event.get('text') or '')
-    sender = event.get('sender_id', '')
-    if sender and text.startswith(sender + ':\n'):
-        text = text[len(sender) + 2:]
-    return bool(event.get('mentions')) or text.lstrip().startswith('@')
+    return trigger.addressed_to_other(event, hook['account_id'], _aliases(hook))
 
 
 def wake_messages(messages: list[dict], hook: dict) -> list[dict]:
-    """返回能发起请求的消息；所有者不能绕过正数跟进窗口或明确 @ 模式。"""
-    mode = hook.get('wake_mode', 'default')
-    return [m for m in messages if m.get('sender_id') != hook['account_id'] and not addresses_other(m, hook) and (
-        hook.get('kind') == 'owner_private' or is_hard(m, hook) or mode == 'all_members'
-        or (mode == 'default' and not hook.get('followup_seconds', 0)
-            and m.get('sender_id') in hook.get('priority_sender_ids', [])))]
+    """能直接发起请求的消息：点名，或全收档的非他人消息。"""
+    mode = trigger_mode(hook)
+    return [m for m in messages if m.get('sender_id') != hook['account_id'] and not addresses_other(m, hook)
+            and (is_hard(m, hook) or mode == 'all')]
 
 
 def admit_messages(messages: list[dict], hook: dict, state: dict) -> bool:
-    """新请求的通用门控；正在执行的请求如何接受补充由执行器负责。"""
-    if not any(m.get('sender_id') != hook['account_id'] and not addresses_other(m, hook) for m in messages):
-        return False
+    """新请求的通用门控。跟聊档窗口内的未点名消息由路由层先判是/否；未开路由时窗口内直接接收。"""
     if wake_messages(messages, hook):
         return True
-    if hook.get('wake_mode') == 'mentions':
+    if trigger_mode(hook) != 'follow':
         return False
-    window = hook.get('followup_seconds', 0)
-    return (bool(state.get('thread_id')) if window == 0
-            else state.get('awake_until', 0) >= time.time())
+    if not any(m.get('sender_id') != hook['account_id'] and not addresses_other(m, hook) for m in messages):
+        return False
+    return state.get('awake_until', 0) >= time.time()

@@ -112,14 +112,31 @@ class DraftContext:
         raise actions.SceneNotFound(message, [])
 
 
-def test_preview_mismatch_discards_own_paste_before_failing(monkeypatch):
+def test_preview_mismatch_is_only_logged_and_draft_is_sent(monkeypatch):
     monkeypatch.setattr(actions, 'open_chat', lambda *args, **kwargs: None)
     monkeypatch.setattr(actions, 'draft_is_empty', lambda ctx: True)
+    monkeypatch.setattr(actions, 'chat_title', lambda ctx: '群')
+    monkeypatch.setattr(actions, 'image_preview_similarity', lambda ctx, path: 12.0)
     context = DraftContext()
+    clicks = []
+    context.click = lambda *target: clicks.append(target)
+    result = actions.send_attachment(context, '群', Path('C:/a.png'), 'image', copy_to_clipboard=lambda paths: None)
+    assert result['preview_similarity'] == 12.0
+    assert context.keys == [(ord('V'), True)] and not context.discarded  # no Ctrl+A / Delete
+    assert clicks.count(('草稿待发送', '发送按钮')) == 1
+
+
+def test_changed_chat_after_paste_is_not_sent(monkeypatch):
+    monkeypatch.setattr(actions, 'open_chat', lambda *args, **kwargs: None)
+    monkeypatch.setattr(actions, 'draft_is_empty', lambda ctx: True)
+    monkeypatch.setattr(actions, 'chat_title', lambda ctx: '别的群')
+    context = DraftContext()
+    context.frames = []
+    clicks = []
+    context.click = lambda *target: clicks.append(target)
     with pytest.raises(actions.SceneNotFound) as caught:
-        actions.send_attachment(context, '群', Path('C:/a.png'), 'image', copy_to_clipboard=lambda paths: None)
-    assert caught.value.committed is False
-    assert context.keys == [(ord('V'), True), (ord('A'), True), (0x2E, False)]
+        actions.send_attachment(context, '群', Path('C:/a.zip'), 'file', copy_to_clipboard=lambda paths: None)
+    assert caught.value.committed is False and ('草稿待发送', '发送按钮') not in clicks
 
 
 def test_reply_delivery_retries_only_definitely_unsent_attachment():

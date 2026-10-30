@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 
-from backend.core.agents.policy import load_config, resolve, set_business_agent, ds_route, select_ds_route, read_official_ds_key
+from backend.core.agents.policy import load_config, resolve, set_business_agent, ds_route, select_ds_route, read_official_ds_key, ds_agent_routes, should_fallback
 
 # Public tool set for owner-authorized unattended tasks, shared by providers.
 DEFAULT_TASK_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebFetch', 'WebSearch',
@@ -199,14 +199,18 @@ def execute(args, config: dict, plan: dict, *, environment: dict | None = None) 
             cli_args.extend(["--allowedTools", *args.allowed_tools])
         if args.session:
             cli_args.extend(["--resume", args.session])
-    else:
-        route, probe = select_ds_route(session_provider=args.session_provider)
-        result.update(provider=route["provider"], model=route["model"], quota_probe=probe)
+        return _finish(result, _run_cli(driver, cli_args, env, directory, args.timeout, {"input_text": prompt}),
+                       privacy_session)
+    attempts = []
+    routes = ds_agent_routes(config, args.session_provider)
+    for index, route in enumerate(routes):
+        result.update(provider=route["provider"], model=route["model"], quota_probe={"reason": "agent_routes"})
+        route_env = env
         if route["provider"] == "deepseek-official":
             key = read_official_ds_key()
             if not key:
-                return {**result, "status": "missing_credentials", "error": "缺少官方 DeepSeek 凭据"}
-            env = official_environment(config, env, key)
+                return {**result, "status": "missing_credentials", "error": "缺少官方 DeepSeek 凭据", "attempts": attempts}
+            route_env = official_environment(config, env, key)
         cli_args = ["run", "--format", "json", "--model", f"{route['provider']}/{route['model']}",
                     "--dir", str(directory)]
         if args.session:
@@ -214,19 +218,33 @@ def execute(args, config: dict, plan: dict, *, environment: dict | None = None) 
         if args.thinking:
             cli_args.append("--thinking")
         cli_args.append(prompt)
+        outcome = _finish(result, _run_cli(driver, cli_args, route_env, directory, args.timeout, {}), privacy_session)
+        attempts.append({"provider": route["provider"], "model": route["model"], "status": outcome["status"]})
+        if index + 1 < len(routes) and not args.session and should_fallback(outcome):
+            continue
+        return {**outcome, "attempts": attempts}
+    return {**result, "attempts": attempts}
+
+
+def _run_cli(driver: str, cli_args: list[str], env: dict, directory: Path, timeout: int, process_options: dict) -> dict:
     try:
         command, env = cli_command(driver, cli_args, env)
-        process_options = {"input_text": prompt} if resource == "cc" else {}
-        completed = run_process(command, env=env, directory=directory, timeout=args.timeout, **process_options)
+        completed = run_process(command, env=env, directory=directory, timeout=timeout, **process_options)
     except FileNotFoundError:
-        return {**result, "status": "missing_cli", "error": f"缺少 {driver} CLI"}
+        return {"status": "missing_cli", "error": f"缺少 {driver} CLI"}
     except subprocess.TimeoutExpired:
-        return {**result, "status": "timeout", "error": "本次进程树已停止；检查业务现场后再续接"}
+        return {"status": "timeout", "error": "本次进程树已停止；检查业务现场后再续接"}
     parsed = parse_result(driver, completed.stdout, completed.returncode)
-    if privacy_session:
+    if not parsed["ok"]:
+        parsed["stderr"] = (completed.stderr or "")[-800:]
+    return parsed
+
+
+def _finish(result: dict, parsed: dict, privacy_session: str) -> dict:
+    if privacy_session and "session_id" in parsed:
         from backend.core.ai.privacy import redact_result
         parsed = redact_result(privacy_session, parsed)
-    return {**result, **parsed, "session_id": parsed["session_id"] or result["session_id"]}
+    return {**result, **parsed, "session_id": parsed.get("session_id") or result["session_id"]}
 
 
 def run_agent(*, resource: str, prompt: str, directory: str | Path,

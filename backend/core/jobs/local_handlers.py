@@ -800,7 +800,19 @@ def run_skilldep_auto_finalize(context: LocalJobContext, payload: dict[str, Any]
     )
 
 
+def run_skilldep_resume(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from backend.core.skilldep_materials.resume_queue import tick
+
+    return _run_parameterless_job(
+        context,
+        stage="skilldep-resume",
+        message="正在调度 SkillDep 续采队列",
+        action=lambda: tick(dry_run=payload.get("dry_run") is True),
+    )
+
+
 for _spec in (
+    LocalJobSpec("skilldep.resume", run_skilldep_resume, "resource:skilldep-resume", "SkillDep 续采队列"),
     LocalJobSpec("skilldep.auto-finalize", run_skilldep_auto_finalize, "resource:skilldep-finalize", "SkillDep 自动整理队列"),
     LocalJobSpec("notes.daily-maintenance", run_note_daily_maintenance, "resource:note-maintenance", "星图笔记每日整理"),
     LocalJobSpec("attendance.summary-templates", run_attendance_summary_templates, "resource:attendance-sheets", "考勤月度模板"),

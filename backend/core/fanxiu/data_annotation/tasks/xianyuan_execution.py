@@ -9,7 +9,6 @@ from __future__ import annotations
 import re
 import threading
 import time
-from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 from pyxllib.prog import BehaviorTreeStatus
@@ -200,85 +199,19 @@ class DailyXianyuanTaskMixin:
         raise RuntimeError(f"日常_挑战仙缘：入口点击后回到 #{scene_id or 'unknown'}，尚未完成挑战流程，不能按完成处理")
 
     def _open_daily_xianyuan_from_daily(self, ctx: dict[str, Any], stop_event: threading.Event, payload: dict[str, Any]):
-        image69 = ctx.get("images", {}).get(69)
-        if not isinstance(image69, dict):
-            raise RuntimeError("缺少 #69「日常」标注，无法查找挑战仙缘")
-        if self._find_shape(image69, "滚动窗口") is None:
-            raise RuntimeError("缺少 #69「滚动窗口」标注，无法滚动查找挑战仙缘")
+        # 与其它日常共用起点归一和条目位移检测，世界公告与动态数值
+        # 不能作为列表换页证据。完成进度仅绑定匹配的仙缘条目。
         asset_tree_path = ctx.get("asset_tree_path")
-        context = self._behavior_tree_context(ctx, asset_tree_path if isinstance(asset_tree_path, Path) else None, stop_event=stop_event)
-        max_scrolls = int(payload.get("max_scrolls") or payload.get("xianyuan_max_scrolls") or 14)
-        reset_max_scrolls = int(payload.get("xianyuan_reset_max_scrolls") or max_scrolls) + 1
-        fallback_seen = 0
-
-        # 上一个日常任务可能把共享的 #69 列表停在任意位置。先明确回到顶部，
-        # 再从上到下做一次有界扫描，避免在列表底部把“未找到”误判为任务不存在。
-        top_confirmed = False
-        for reset_index in range(reset_max_scrolls):
-            self._raise_if_stopped(stop_event)
-            with self._lock:
-                self._set_status_locked(
-                    "running",
-                    f"日常_挑战仙缘：复位日常列表到顶部 {reset_index + 1}/{reset_max_scrolls}",
-                    phase="daily_xianyuan_reset_daily_list",
-                    current_scene=69,
-                )
-            changed = yield from self._scroll_daily_xianyuan_list(ctx, stop_event, image69, direction="up")
-            if not changed:
-                top_confirmed = True
-                break
-            context.clear_frame()
-        if not top_confirmed:
-            raise RuntimeError(f"日常_挑战仙缘：{reset_max_scrolls} 次向上滚动后仍未确认列表顶部")
-
-        for direction, scroll_count in (("down", max_scrolls),):
-            for scroll_index in range(scroll_count + 1):
-                self._raise_if_stopped(stop_event)
-                with self._lock:
-                    self._set_status_locked(
-                        "running",
-                        f"日常_挑战仙缘：查找日常任务「挑战仙缘」 {direction} {scroll_index}/{scroll_count}",
-                        phase="daily_xianyuan_find_daily_entry",
-                        current_scene=69,
-                    )
-                frame = context.cur_frame(update=True)
-                lines = context.ocr_fragments(frame)
-                # ``ocr_fragments`` already resolved the frame's scene and
-                # populated the shared OCR cache.  Build text from that exact
-                # observation instead of recognizing the same frame again.
-                text = self._ocr_text(lines)
-                matches = self._daily_xianyuan_entry_matches(lines, image69)
-                if matches:
-                    x, y, matched_text = matches[0]
-                    progress = self._daily_xianyuan_row_progress(lines, y)
-                    if progress is not None and progress[0] >= progress[1]:
-                        return "done"
-                    with self._lock:
-                        self._set_status_locked(
-                            "running",
-                            f"日常_挑战仙缘：点击日常任务 {matched_text}",
-                            phase="daily_xianyuan_click_daily_entry",
-                            current_scene=69,
-                        )
-                        self._log_locked("action", f"日常_挑战仙缘：点击 #69「{matched_text}」")
-                    context.click_frame_point(View(image69), x, y)
-                    yield from context.wait_action_settle(float(payload.get("xianyuan_entry_click_settle_seconds") or 2.0))
-                    return "open"
-                if self._daily_xianyuan_progress_done(text):
-                    return "done"
-                if re.search(r"(?:挑战\s*仙缘|仙缘人物)", text) and not re.search(r"仙缘斗法|斗法", text):
-                    fallback_seen += 1
-                if scroll_index >= scroll_count:
-                    break
-                with self._lock:
-                    self._log_locked("action", f"日常_挑战仙缘：未找到「挑战仙缘」，{direction} 滚动日常列表 {scroll_index + 1}")
-                changed = yield from self._scroll_daily_xianyuan_list(ctx, stop_event, image69, direction=direction)
-                if not changed:
-                    break
-                context.clear_frame()
-        if fallback_seen >= int(payload.get("completed_fallback_min_total") or 3):
-            raise RuntimeError("日常_挑战仙缘：看到标题但未解析到未完成进度，不能按完成处理")
-        return "not_found"
+        context = self._behavior_tree_context(
+            ctx, asset_tree_path if isinstance(asset_tree_path, Path) else None,
+            stop_event=stop_event,
+        )
+        return (yield from context.open_daily_entry(
+            label="日常_挑战仙缘",
+            title_pattern=r"(?:挑战\s*仙缘|仙缘人物)",
+            exclude_pattern=r"仙缘斗法|斗法",
+            max_scrolls=int(payload.get("max_scrolls") or payload.get("xianyuan_max_scrolls") or 14),
+        ))
 
     def _daily_xianyuan_text_is_people_list(self, text: str) -> bool:
         compact = re.sub(r"\s+", "", _sanitize_ocr_text(text))
@@ -324,46 +257,6 @@ class DailyXianyuanTaskMixin:
                     f"日常_挑战仙缘：等待入口点击结果超时，未检测到 #69/#34 或仙缘列表，"
                     f"最后 {scene_text} {last_score:.0f}%，OCR={last_text[:120]}"
                 )
-
-    def _scroll_daily_xianyuan_list(
-        self,
-        ctx: dict[str, Any],
-        stop_event: threading.Event,
-        image69: dict[str, Any],
-        *,
-        direction: str,
-    ):
-        list_shape = self._find_shape(image69, "滚动窗口")
-        if list_shape is None:
-            raise RuntimeError("缺少 #69「滚动窗口」标注，无法滚动查找挑战仙缘")
-        context = self._behavior_tree_context(
-            ctx,
-            ctx.get("asset_tree_path") if isinstance(ctx.get("asset_tree_path"), Path) else None,
-            stop_event=stop_event,
-        )
-        before_text = re.sub(r"\s+", "", context.ocr_text(context.cur_frame(update=True)))
-        changed = yield from self._scroll_shape_content_changed(ctx, image69, list_shape, stop_event, reverse=(direction == "up"))
-        if not changed:
-            # scroll_shape_content 的像素签名可能在列表惯性动画期间误判未变化；
-            # 用动作后的真实 OCR 再确认一次，不能把实际已滚动当成边界。
-            context.clear_frame()
-            after_text = re.sub(r"\s+", "", context.ocr_text(context.cur_frame(update=True)))
-            same_page_threshold = 0.9
-            ocr_similarity = SequenceMatcher(None, before_text, after_text).ratio() if before_text and after_text else 1.0
-            if ocr_similarity < same_page_threshold:
-                changed = True
-                with self._lock:
-                    self._log_locked(
-                        "action",
-                        f"#69「滚动窗口」{direction} 像素签名未变化，但 OCR 内容已换页"
-                        f"（相似度 {ocr_similarity:.1%} < {same_page_threshold:.0%}），继续扫描",
-                    )
-        if not changed:
-            boundary = "顶部" if direction == "up" else "底部"
-            with self._lock:
-                self._log_locked("action", f"#69「滚动窗口」{direction} 拖拽后签名未变化，判定已到{boundary}")
-            return False
-        return True
 
     def _daily_xianyuan_people_list_box(self, image197: dict[str, Any]) -> dict[str, Any]:
         list_shape = self._find_shape(image197, "人物列表")

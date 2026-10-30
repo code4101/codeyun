@@ -25,6 +25,9 @@ from PIL import Image, ImageChops, ImageStat
 from backend.core.codex.wechat_agent import CodexWechatClient
 from backend.core.runtime.resource_leases import DESKTOP_GUI_RESOURCE, hold_resource
 
+import logging
+logger = logging.getLogger(__name__)
+
 IMAGE_MARKER = re.compile(r"^CODECLAW_IMAGE:\s*(.+?)\s*$")
 FILE_MARKER = re.compile(r"^CODECLAW_FILE:\s*(.+?)\s*$")
 MAX_FILE_BYTES = 1024 * 1024 * 1024
@@ -212,10 +215,12 @@ def _send_attachment(recipient: str, path: str | Path, *, sender_account_id: str
     image = sendable_image(image_path(path)) if kind == "image" else file_path(path)
     stop = stop_event or threading.Event()
     with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-send:{sender_account_id}:{recipient}', stop_event=stop) as lease:
+        from backend.core.messaging.wechat_resource_acquisition import poll_archive
+        from pyxllib.autogui.wechat_db import WeChatDbError
         checked = check_account(sender_account_id, [recipient])
         target = checked["recipients"][recipient]
         storage = get_account_storage(sender_account_id)
-        storage.poll_updates()
+        poll_archive(storage)  # races WeChat's own writes; retried briefly
         chats = [row for row in storage.list_chats(q=target) if row["username"] == target]
         if len(chats) != 1:
             raise ValueError("图片发送目标没有唯一可核验的聊天")
@@ -230,14 +235,25 @@ def _send_attachment(recipient: str, path: str | Path, *, sender_account_id: str
         lease.check()
         stage["name"] = "executor"
         if executor == "vision":
-            receipt = _vision_send(sender_account_id, checked["sender"]["pid"], name, image, kind, stop)
+            try:
+                receipt = _vision_send(sender_account_id, checked["sender"]["pid"], name, image, kind, stop)
+            except Exception as exc:
+                if getattr(exc, "committed", None) is not True:
+                    raise
+                # 发送已点下：结果只由回读决定，回读不到再报「可能已发出」。
+                logger.warning("attachment send click reported %s; deciding by readback", exc)
+                receipt = {"transport": "wechat-vision", "preview_similarity": None, "click_error": str(exc)}
         else:
             receipt = _computer_use_send(sender_account_id, checked, target, name, windows, image, kind,
                                          lease, stop, client_factory, timeout)
         stage["name"] = "readback"
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline and not stop.is_set():
-            storage.poll_updates()
+            try:
+                storage.poll_updates()
+            except WeChatDbError:
+                stop.wait(0.5)  # transient snapshot race: the next poll decides
+                continue
             for row in storage.list_messages(target, limit=20, include_resources=False)["items"]:
                 if (str(row["server_id"]) in before or not row.get("server_id")
                         or row.get("sender_username") != sender_account_id

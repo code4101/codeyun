@@ -70,6 +70,32 @@ def ds_route(config: dict, usage: dict, session_provider: str = "") -> tuple[dic
     return route, "official_only"
 
 
+GO_FREE_MODELS = frozenset({"beam-free"})
+DS_FALLBACK_ERRORS = ("RegionError", "not available in your country", "429", "rate limit", "500", "502", "503",
+                      "504", "overloaded", "timeout", "missing_final_text")
+
+
+def ds_agent_routes(config: dict, session_provider: str = "") -> list[dict]:
+    """Agent CLI order: free Go ``agent_primary`` (only beam-free) then the official route.
+
+    Paid Go models are rejected; resuming an official session stays official."""
+    official, _reason = ds_route(config, {}, session_provider)
+    primary = config["resources"]["ds"].get("agent_primary")
+    if not primary or session_provider == "deepseek-official":
+        return [official]
+    if primary.get("provider") != "opencode-go" or primary.get("model") not in GO_FREE_MODELS:
+        raise ValueError("DS agent primary only allows free OpenCode Go models (beam-free)")
+    return [primary, official]
+
+
+def should_fallback(result: dict) -> bool:
+    """RegionError / 429 / 5xx / timeout / missing_final_text on the Go route fall back to official."""
+    if result.get("ok"):
+        return False
+    blob = " ".join(str(result.get(k) or "") for k in ("status", "error", "text", "stderr"))
+    return result.get("status") in {"timeout", "missing_final_text", "agent_error", "cli_failed"} or         any(marker.lower() in blob.lower() for marker in DS_FALLBACK_ERRORS)
+
+
 def select_ds_route(*, session_provider: str = "") -> tuple[dict, dict]:
     """Select the official route without querying third-party quotas."""
     route, reason = ds_route(load_config(), {}, session_provider)

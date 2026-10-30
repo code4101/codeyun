@@ -181,6 +181,16 @@ def run_daily_activity_list_sync_flow(
     if current_scene_id in {815, 817, 818, 819, 977}:
         recovered_domain = yield from run_domain_daily_flow(context)
 
+    # ActivityMgr can be ready while the hidden world menu still contains
+    # yesterday's rows.  Re-enter the world before taking the first coherent
+    # discovery snapshot: a later cleanup cannot repair an already published
+    # empty theme plan (observed after the 2026-10-30 recast recovery).
+    yield from _yield_from_maybe(context.go_scene(34))
+    yield from _yield_from_maybe(context.wait_scene(
+        [34], wait=float(view_timeout_seconds),
+        label="活动_每日清单同步：刷新世界活动入口 #34",
+    ))
+
     reader = plan_reader or read_daily_activity_discovery_plan
     sync = synchronizer or synchronize_daily_activity_plan
     current = now or datetime.now(ZoneInfo(timezone_name))

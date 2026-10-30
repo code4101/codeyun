@@ -521,3 +521,32 @@ def test_open_shows_tray_hidden_main_window_and_restores_state(monkeypatch, visi
     with window_module.WeChatWindows.open('acct', pid=42, standard_size=None) as windows:
         assert windows.main_hwnd == 7
     assert calls == expected
+
+
+
+def test_search_box_found_by_placeholder_when_no_chat_is_open():
+    from backend.core.messaging.wechat_vision.actions import search_box_by_text
+    line = lambda t, x=77: {'text': t, 'x': x, 'y': 44, 'w': 50, 'h': 21}
+    assert search_box_by_text([line('Q 搜索'), line('线上修道班考勤管理', 118)]) == (77, 44, 50, 21)
+    assert search_box_by_text([line('搜索')]) == (77, 44, 50, 21)
+    assert search_box_by_text([line('搜索'), line('搜索', 300)]) is None  # ambiguous: refuse
+    assert search_box_by_text([line('搜索结果')]) is None
+
+
+
+def test_near_white_page_preview_found_by_template_and_wrong_image_refused():
+    from backend.core.messaging.wechat_vision.actions import preview_template_score
+    rng = np.random.default_rng(1)
+    page = np.full((1024, 1536, 3), 250, np.uint8)
+    for _ in range(160):  # sparse dark "text" strokes on near-white paper
+        x, y = int(rng.integers(40, 1480)), int(rng.integers(40, 980))
+        cv2.rectangle(page, (x, y), (x + int(rng.integers(20, 60)), y + 6), (60, 60, 120), -1)
+    screen = np.full((1151, 958, 3), 250, np.uint8)
+    screen[809:809 + 133, 360:360 + 200] = cv2.resize(page, (200, 133), interpolation=cv2.INTER_AREA)
+    screen[809:809 + 140, 565:567] = (90, 190, 30)  # caret
+    region = (345, 809, 599, 280)
+    assert preview_template_score(page, screen, region) >= 70
+    other = np.full_like(page, 250)
+    cv2.putText(other, 'other', (100, 500), cv2.FONT_HERSHEY_SIMPLEX, 10, (0, 0, 0), 20)
+    assert preview_template_score(other, screen, region) < 70
+    assert preview_template_score(cv2.flip(page, 1), screen, region) < 70

@@ -40,7 +40,7 @@ def _reply(store, tmp_path):
 
 
 class PreviewMismatchContext:
-    """粘贴后预览核对不通过；草稿清空后输入框为空。"""
+    """粘贴后草稿没有出现（例如剪贴板未生效）：确定未发出，也没有可删的草稿。"""
     def __init__(self):
         from types import SimpleNamespace
         self.keys, self.draft = [], False
@@ -48,20 +48,18 @@ class PreviewMismatchContext:
 
     def key(self, hwnd, vk, ctrl=False):
         self.keys.append((vk, ctrl))
-        self.draft = (vk, ctrl) == (ord('V'), True) or (self.draft and (vk, ctrl) != (0x2E, False))
 
     def observe(self):
         return []
 
     def click(self, *target):
-        assert '发送按钮' not in target, '预览不符时不得点发送'
+        assert '发送按钮' not in target, '没有草稿时不得点发送'
 
     def wait_for(self, *args, **kwargs):
-        return None
+        if '草稿待发送' in args and not kwargs.get('absent'):
+            raise actions.SceneNotFound('粘贴后界面没有出现待发送附件', [])
 
     def wait_until(self, predicate, *, timeout=5.0, message=''):
-        if predicate is actions.draft_is_empty and not self.draft:
-            return True
         raise actions.SceneNotFound(message, [])
 
 
@@ -79,14 +77,14 @@ def _vision_sender(monkeypatch, failures):
     return send, contexts
 
 
-def test_preview_mismatch_clears_draft_then_retry_succeeds(store, tmp_path, monkeypatch):
+def test_missing_draft_is_unsent_then_retry_succeeds(store, tmp_path, monkeypatch):
     notification, plan = _reply(store, tmp_path)
     send, contexts = _vision_sender(monkeypatch, failures=1)
     texts = []
     assert deliver_reply(store, HOOK, 0, notification['text'], plan, notification_id=notification['id'],
                          sender=lambda *a, **k: texts.append(a[1]) or {'ok': 1}, image_sender=send,
                          attachment_retry_delay=0) == 'sent'
-    assert contexts[0].keys == [(ord('V'), True), (ord('A'), True), (0x2E, False)] and not contexts[0].draft
+    assert contexts[0].keys == [(ord('V'), True)]  # nothing pasted, nothing deleted
     assert contexts[1] is None and texts == ['对比图']
     assert store.hook('latex')['status'] != 'uncertain'
 

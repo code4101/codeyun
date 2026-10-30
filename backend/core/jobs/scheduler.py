@@ -79,6 +79,7 @@ MARKET_INTRADAY_PERSIST_TASK_KEY = "market_intraday_persist"
 MARKET_INTRADAY_PERSIST_RUN_TIME = "16:30"
 HK_CONNECT_MOMENTUM_REVIEW_TASK_KEY = "hk_connect_momentum_review"
 SKILLDEP_AUTO_FINALIZE_TASK_KEY = "skilldep_auto_finalize"
+SKILLDEP_RESUME_TASK_KEY = "skilldep_resume"
 HK_CONNECT_MOMENTUM_REVIEW_RUN_TIME = "17:40"
 WECHAT_ARCHIVE_INCREMENTAL_SYNC_TASK_KEY = "wechat_archive_incremental_sync"
 WECHAT_MOMENTS_INCREMENTAL_SYNC_TASK_KEY = "wechat_moments_incremental_sync"
@@ -114,6 +115,7 @@ SCHEDULE_VERSIONED_TASK_KEYS = {
     RIME_CONTEXT_LINT_TASK_KEY,
     DP_BROWSER_TAB_CLEANUP_TASK_KEY,
     SKILLDEP_AUTO_FINALIZE_TASK_KEY,
+    SKILLDEP_RESUME_TASK_KEY,
     PUBLIC_FRONTEND_DEPLOY_TASK_KEY,
     XIAOE_INCREMENTAL_UPDATE_TASK_KEY,
 }
@@ -299,6 +301,8 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
         return _job_schedule_policy({"type": "interval", "minutes": 60, "anchor": "last_finish"})
     if task_key == SKILLDEP_AUTO_FINALIZE_TASK_KEY:
         return _job_schedule_policy({"type": "interval", "minutes": 30, "anchor": "last_finish"})
+    if task_key == SKILLDEP_RESUME_TASK_KEY:
+        return _job_schedule_policy({"type": "interval", "minutes": 10, "anchor": "last_finish"})
     if task_key == PUBLIC_FRONTEND_DEPLOY_TASK_KEY:
         return _job_schedule_policy(
             {
@@ -658,6 +662,13 @@ def _enqueue_skilldep_auto_finalize() -> str | None:
     return submit_local_job(job_type="skilldep.auto-finalize", payload={}).id
 
 
+def _enqueue_skilldep_resume() -> str | None:
+    active = find_active_local_job_run("skilldep.resume")
+    if active is not None:
+        return active.id
+    return submit_local_job(job_type="skilldep.resume", payload={}).id
+
+
 def _enqueue_public_frontend_deploy() -> str | None:
     active = find_active_local_job_run("frontend.public-deploy-check")
     if active is not None:
@@ -941,6 +952,16 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         retry_label="失败后下次调度重试",
         action=_enqueue_skilldep_auto_finalize,
         manual_warning="会改写本机 SkillDep 素材包并向 CodeHub 登记 local finalization；accepted 素材不处理。",
+    ),
+    BackgroundTaskSpec(
+        key=SKILLDEP_RESUME_TASK_KEY,
+        title="SkillDep 续采队列",
+        category="自动化",
+        description="每 10 分钟按 CodeHub“下载中”（progress stage=downloading）口径续采首轮只取样本的 SkillDep 素材：同一站点同时只跑 1 个、沿用各爬虫原有请求间隔，不同站点并行（全局并发默认 8，见数据目录 skilldep-resume/config.json）；有 listing_crawl 配置的去掉样本上限续跑，没有续采爬虫的交 Claude Code sonnet 写一次适配器后机械运行，需登录/付费/验证码的登记 failed；单素材上限 20GB，站点熔断中跳过；无存活进程的 downloading 登记改为 partial/failed。",
+        schedule_label="每 10 分钟调度",
+        retry_label="失败后下次调度重试",
+        action=_enqueue_skilldep_resume,
+        manual_warning="会启动后台爬虫进程并向 CodeHub 登记 acquisition；完成后由 SkillDep 自动整理队列接手。",
     ),
 )
 

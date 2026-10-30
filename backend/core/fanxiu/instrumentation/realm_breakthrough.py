@@ -54,6 +54,48 @@ def read_realm_breakthrough_conditions_snapshot() -> dict[str, Any]:
     return read_ui_runtime_snapshot([], _read_conditions, fast=True)
 
 
+def read_realm_upgrade_page_guards_snapshot() -> dict[str, Any]:
+    """Read the active cultivation page's EXP/item guards without clicking.
+
+    BottlePlayerView.OnUpgradeClick can immediately upgrade when condition is
+    nil. This observation never opens that route. Closed or non-unique pages
+    remain unknown; complete only describes these two UI guards, not the level
+    cap, realm conditions, resource policy, or permission to upgrade.
+    """
+    from .role_progression import read_role_progression_snapshot
+    from .ui_runtime_context import active_ui_component_objects
+
+    role = read_role_progression_snapshot()
+    if role.get('complete') is not True:
+        return {'complete': False, 'read_only': True, 'reason': 'role_unavailable'}
+
+    def project(c):
+        methods = ('GetExpAndLvInfo', 'UpdateExpView', 'OnUpgradeClick', 'UpdateFirstPracticeView')
+        panels = [obj for obj in active_ui_component_objects(c)
+                  if all(read_ui_object_field(c, obj.address, name) is not None for name in methods)]
+        if len(panels) != 1:
+            return {'complete': False, 'read_only': True,
+                    'reason': 'cultivation_page_not_open' if not panels else 'cultivation_page_not_unique'}
+        if (c.binding.pid, c.binding.process_start_ticks) != (
+                role['evidence']['pid'], role['evidence']['process_start_ticks']):
+            return {'complete': False, 'read_only': True, 'reason': 'role_page_process_mismatch'}
+        page = panels[0]
+        exp_ready = read_ui_object_field(c, page.address, 'canLvUp')
+        cost = read_ui_object_field(c, page.address, 'costItemId')
+        cost_id = as_int(cost)
+        if (type(exp_ready) is not bool or exp_ready != role['can_upgrade']
+                or (cost is not None and (isinstance(cost, bool) or cost_id is None or cost_id <= 0))):
+            return {'complete': False, 'read_only': True, 'reason': 'page_guards_incomplete_or_stale'}
+        return {'complete': True, 'read_only': True, 'source': 'active_BottlePlayerView',
+                'level': role['level'], 'role_id': role['role_id'],
+                'exp_ready': exp_ready, 'missing_item_id': cost_id,
+                'item_guard_clear': cost is None, 'level_cap_verified': False,
+                'breakthrough_authorized': False,
+                'pid': c.binding.pid, 'process_start_ticks': c.binding.process_start_ticks}
+
+    return read_ui_runtime_snapshot([], project, fast=True)
+
+
 def parse_breaking_limitation(value: Any) -> dict[str, Any]:
     """Parse Realm.ConfigValue BREAKING_LIMITATIONS ``"level,condition"`` (RoleMgr.GetLeiJieCondition).
 
@@ -170,10 +212,31 @@ def read_realm_breakthrough_requirements_snapshot() -> dict[str, Any]:
             return {**parsed, 'applies': parsed['level'] == target}
 
         realm = config_row('Realm.RealmResource', target, ('id', 'condition', 'conditionDescript', 'dujie'))
+        if realm['condition'] is None:
+            # BottlePlayerView's native nil branch bypasses LeiJieView and can
+            # immediately Upgrade/enter dujie. Its canLvUp/costItemId guards
+            # have not been projected here; nil is not corrupt configuration
+            # and must not be mistaken for permission to open a condition UI.
+            return {'complete': False, 'state': 'unknown', 'read_only': True,
+                    'reason': 'direct_upgrade_route_guards_unverified',
+                    'condition_state': 'native_no_condition_window',
+                    'level': role['level'], 'target_level': target,
+                    'exp_ready': role['can_upgrade'],
+                    'tribulation_dungeon_raw': realm['dujie'],
+                    'breakthrough_authorized': False,
+                    'pid': c.binding.pid, 'process_start_ticks': c.binding.process_start_ticks}
         conditions = lua_list(realm['condition'])
         descriptions = lua_list(realm['conditionDescript']) or []
         if conditions is None or any(not isinstance(v, str) for v in conditions):
-            raise FanxiuRuntimeMemoryError('下一境界条件配置不完整', code='runtime_incomplete')
+            # Keep the native shape in the public diagnosis: a scalar/default
+            # and a truncated Lua array require different provider repairs.
+            # Neither representation grants permission to enter the realm UI.
+            return {'complete': False, 'state': 'unknown', 'read_only': True,
+                    'reason': '下一境界条件配置不完整',
+                    'level': role['level'], 'target_level': target,
+                    'condition_value_type': type(realm['condition']).__name__,
+                    'decoded_conditions': conditions,
+                    'pid': c.binding.pid, 'process_start_ticks': c.binding.process_start_ticks}
         # LeijieViewNew start also checks RoleMgr.GetLeiJieCondition():
         # Realm.ConfigValue BREAKING_LIMITATIONS = "level,condition"; when the
         # target equals that level the condition must pass. A loaded table

@@ -1,6 +1,19 @@
 """实际艺术字体 OCR 观测的纯解析回归，不模拟游戏流程。"""
 import pytest
 
+
+def test_lingxiao_monster_header_separate_native_lines():
+    from backend.core.fanxiu.data_annotation.tasks.national_celebration import parse_active_challenge_state
+    # 2026-10-30 保存实帧：怪物数字被图标分到独立 Paddle 行。
+    tokens = [dict(text=text, x=x, y=y, w=w, h=h, parent_line_id=str(i), order=0)
+              for i, (text, x, y, w, h) in enumerate([
+                  ('坠魔深谷第1关', 299, 19, 283, 48),
+                  ('剩余怪物', 321, 74, 149, 39),
+                  ('109', 517, 78, 60, 31),
+              ])]
+    assert parse_active_challenge_state(tokens) == dict(stage=1, wave=None, remaining_monsters=109)
+    assert parse_active_challenge_state(tokens[:-1]) is None
+
 from backend.core.fanxiu.data_annotation.tasks.national_celebration import resolve_challenge_digits
 
 

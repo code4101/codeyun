@@ -73,7 +73,7 @@ def require_execution_authority(session, doc_id, user):
 async def read_objects_public(doc_id, session, user):
     from backend.api.project_graph_files import read_entry
     import base64
-    entry = await read_entry(doc_id, session, user)
+    entry = await read_entry(doc_id, content=True, session=session, user=user)
     objects = await asyncio.to_thread(lambda: import_prg(base64.b64decode(entry['content'])))
     return entry, objects
 

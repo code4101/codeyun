@@ -1,3 +1,4 @@
+from backend.core.messaging.wechat_wake_policy import follow_seconds
 """Busy social groups: mention wakeup, bounded contextual Flash followup.
 
 Legacy mention mode discards chatter outside the followup window. Semantic
@@ -67,7 +68,7 @@ def process_flash_routes(service, hook, *, classifier=flash_intent, route_admitt
         if is_image_message(message) or not is_hard(message, hook):
             continue
         admit(message)
-        service.store.update_hook(key, awake_until=time.time()+hook.get('followup_seconds',300))
+        service.store.update_hook(key, awake_until=time.time()+follow_seconds(hook))
         service.store.set_meta('direct_mention_route:' + key,
                                {'seq':message['seq'], 'at':time.time(), 'classifier_used':False})
         return True
@@ -92,7 +93,7 @@ def process_flash_routes(service, hook, *, classifier=flash_intent, route_admitt
         message_time = message.get('timestamp', time.time())
         recent_robot_followup = any(
             m['sender_id'] == hook['account_id'] and m['seq'] < message['seq']
-            and 0 <= message_time - m.get('timestamp', 0) <= hook.get('followup_seconds', 300)
+            and 0 <= message_time - m.get('timestamp', 0) <= follow_seconds(hook)
             for m in recent
         )
         following = state['awake_until'] > time.time() or state['status'] in ('running', 'dots_waiting')
@@ -128,7 +129,7 @@ def process_flash_routes(service, hook, *, classifier=flash_intent, route_admitt
                 return True
             service.store.ignore_unaddressed_message(key, message['seq'])
             return True
-        service.store.update_hook(key, awake_until=time.time()+hook.get('followup_seconds',300))
+        service.store.update_hook(key, awake_until=time.time()+follow_seconds(hook))
         admit(message)
         return True
     return changed

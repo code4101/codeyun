@@ -318,3 +318,38 @@ def test_device_token_acts_as_owner_and_jwt_is_unchanged(api, monkeypatch):
     assert client.get(f'{base}/overview').status_code == 404
     who['id'] = 1
     assert client.get(f'{base}/overview').status_code == 200
+
+
+def test_ops_on_an_empty_new_graph_creates_nodes(api):
+    client, _, _ = api
+    rid = client.post('/files', json={'title': '空图'}).json()['id']
+    reply = client.post(f'/files/{rid}/ops', json={'opId': 'seed', 'ops': [
+        {'op': 'create_node', 'id': 'acc-a', 'title': 'A', 'x': 0, 'y': 0},
+        {'op': 'create_node', 'id': 'acc-b', 'title': 'B', 'x': 300, 'y': 0}]})
+    assert reply.status_code == 200, reply.text
+    titles = {item['title'] for item in client.get(f'/files/{rid}/agent/nodes').json()['items']}
+    assert titles == {'A', 'B'}
+
+
+def test_ops_export_from_an_empty_graph_is_a_complete_current_prg():
+    import io, zipfile, msgpack
+    from backend.core.project_graph import agent_view as view
+    from backend.core.project_graph.codec import PRG_VERSION, export_prg, import_prg
+    objects = {'n': view.new_node('n', 'A', [], 0, 0, 1), '@order': {'value': ['n']}}
+    data = export_prg(b'', objects)
+    archive = zipfile.ZipFile(io.BytesIO(data))
+    assert {'stage.msgpack', 'tags.msgpack', 'reference.msgpack', 'metadata.msgpack'} <= set(archive.namelist())
+    # No metadata reads as 2.0.0 and the editor blocks on an upgrade dialog.
+    assert msgpack.unpackb(archive.read('metadata.msgpack'), raw=False)['version'] == PRG_VERSION
+    assert import_prg(data)['n']['text'] == 'A'
+
+
+def test_prg_version_matches_the_upstream_checkout():
+    import os, re
+    from pathlib import Path
+    from backend.core.project_graph.codec import PRG_VERSION
+    source = Path(os.environ.get('TEMP', '/tmp')) / 'codeyun' / 'project-graph-touch-upstream' / 'app' / 'src' / 'core' / 'ProjectFile.ts'
+    if not source.exists():
+        pytest.skip('upstream ProjectGraph checkout not available')
+    match = re.search(r'LATEST_PROJECT_VERSION\s*=\s*"([^"]+)"', source.read_text(encoding='utf-8'))
+    assert match and match.group(1) == PRG_VERSION, 'update codec.PRG_VERSION with the upstream PRG version'

@@ -108,6 +108,12 @@ def _expand(body: str, title: str) -> str:
         return title
     if key == '!':
         return _PIPE
+    if key.startswith(('#set:', '#subobject:')):  # SMW property values are the page's data: k：v list
+        head = name.split(':', 1)[1]
+        k, eq, v = head.partition('=')
+        fields = ({k.strip(): v.strip()} if eq else {}) | named
+        rows = [f'- {k}：{v}' for k, v in fields.items() if v]
+        return '\n\n' + '\n'.join(rows) + '\n\n' if rows else ''
     if not key or key.startswith(('#', ':')) or key in DROP_TEMPLATES or (key.endswith(('开始', '结束')) and key != '故事页/开始'):
         return ''
     text_args = [a for a in pos if a and a.lower() not in CONTROL_ARGS]

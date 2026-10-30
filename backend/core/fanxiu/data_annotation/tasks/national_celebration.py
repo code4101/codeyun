@@ -27,8 +27,22 @@ def parse_active_challenge_state(tokens):
     2026-10-06 全页文本将02:04与11/20拼成0411/20，且技能分支遮住
     进度日志。保留原生行边界，只接受唯一顶部第N关与0..20/20。
     """
-    lines = [re.sub(r'\s+', '', x['text']) for x in group_ocr_tokens(tokens)
-             if not x['fallback'] and 0 <= x['y'] < 160]
+    header = [x for x in group_ocr_tokens(tokens) if not x['fallback'] and 0 <= x['y'] < 160]
+    lines = [re.sub(r'\s+', '', x['text']) for x in header]
+    chapter_stages = [int(m[1]) for line in lines
+                      if (m := re.fullmatch(r'坠魔深谷第(\d+)关', line))]
+    remaining = [int(m[1]) for line in lines
+                 if (m := re.fullmatch(r'剩余怪物(\d+)', line))]
+    if not remaining:
+        labels = [x for x in header if re.sub(r'\s+', '', x['text']) == '剩余怪物']
+        if len(labels) == 1:
+            label = labels[0]
+            remaining = [int(x['text']) for x in header
+                         if re.fullmatch(r'\d{1,4}', x['text'])
+                         and 0 <= x['x'] - label['x'] - label['w'] <= 180
+                         and abs((x['y'] + x['h']/2) - (label['y'] + label['h']/2)) <= label['h']/2]
+    if len(chapter_stages) == 1 and len(remaining) == 1:
+        return dict(stage=chapter_stages[0], wave=None, remaining_monsters=remaining[0])
     stages = [int(m[1]) for line in lines if (m := re.fullmatch(r'第(\d+)关', line))]
     waves = [int(m[1]) for line in lines if (m := re.fullmatch(r'(\d{1,2})/20', line))]
     if len(stages) != 1 or len(waves) != 1 or stages[0] <= 0 or not 0 <= waves[0] <= 20:
@@ -116,10 +130,18 @@ def resolve_challenge_digits(line, candidates):
 
 
 def dismiss_challenge_tutorial(context, frame, text):
-    """Consume only an explicitly labelled tutorial control in the current frame."""
+    """Handle current tutorial/deployment without replaying the home challenge action."""
+    if '角色共同等级' in text and '本关推荐上阵' in text:
+        target = context.find_ocr_text(
+            CHALLENGE, '开战', in_shapes=('布阵开战',), frame_data_url=frame,
+        )
+        if target is None:
+            raise RuntimeError('布阵页未确认开战按钮，保留现场')
+        context.click_frame_point(CHALLENGE, target.x + target.w / 2, target.y + target.h / 2)
+        return True
     if '玄天镇魔说明' not in text:
         return False
-    for title in ('下一页', '我知道了', '知道了'):
+    for title in ('下一页', '关闭'):
         target = context.find_ocr_text(
             CHALLENGE, title, in_shapes=('教学按钮',), frame_data_url=frame,
         )
@@ -268,9 +290,10 @@ def wait_challenge_result(context, *, before_stage, timeout=900, observed_branch
         active = read_active_challenge_state(context, frame)
         if active:
             observed, branch = True, 'battle'
-            progress = active['wave']
+            progress = active.get('remaining_monsters', active['wave'])
             if progress != last_battle_progress:
-                context.report_progress(f'玄天镇魔：第{active["stage"]}关，本轮战斗 {progress}/20',
+                detail = f'剩余怪物 {progress}' if 'remaining_monsters' in active else f'本轮战斗 {progress}/20'
+                context.report_progress(f'玄天镇魔：第{active["stage"]}关，{detail}',
                                         phase='national_celebration_challenge')
                 last_battle_progress = progress
         reward, _, _ = context.match_view(227, frame_data_url=frame)

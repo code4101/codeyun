@@ -42,7 +42,7 @@ async def transform_source(doc_id: int, node_id: str, session: Session, owner: U
     from backend.core.collaboration.objects import ObjectHead, Peer, rooms
     from backend.core.project_graph.collaboration import GraphRoom
     for attempt in range(ATTEMPTS):
-        entry = await read_entry(doc_id, session, owner)
+        entry = await read_entry(doc_id, content=True, session=session, user=owner)
         objects = await asyncio.to_thread(import_prg, base64.b64decode(entry['content']))
         before = objects.get(node_id)
         if before is None:

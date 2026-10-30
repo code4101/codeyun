@@ -54,3 +54,8 @@ def test_style_template_with_named_fields_and_gallery_keep_text():
                         '<gallery>\na.png|梦之泉物语\nFile:b.png|驭天飞行\nc.png\n</gallery>\n见{{道具|瓶盖}}')
     assert '- 道具名称：钥匙' in md and '- 道具描述：不知道可以用来打开哪把锁。' in md
     assert '- 梦之泉物语' in md and '- 驭天飞行' in md and 'c.png' not in md and '见瓶盖' in md
+
+
+def test_smw_set_becomes_field_list():
+    md = wikitext_to_md('{{#set:\n|产出=\n|矿脉地图=大陆\n|矿脉主0=铁矿\n}}{{#set:等级=3}}')
+    assert '- 矿脉地图：大陆' in md and '- 矿脉主0：铁矿' in md and '- 等级：3' in md and '产出' not in md

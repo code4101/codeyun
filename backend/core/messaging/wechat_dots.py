@@ -6,6 +6,8 @@ another writer, even after subscription expiry. Drafts are not send receipts.
 """
 from __future__ import annotations
 
+from backend.core.messaging.wechat_wake_policy import follow_seconds
+
 import base64
 from datetime import datetime, timezone
 import hashlib
@@ -454,7 +456,7 @@ def process_dots_hook(service, hook, *, dots=None, client=None, direct_client=No
             return False  # Router must review new input before publishing this draft.
         dots.finish(task['id'], outcome)
         if outcome=='sent':
-            service.store.update_hook(key,status='idle',awake_until=time.time()+hook.get('followup_seconds',300))
+            service.store.update_hook(key,status='idle',awake_until=time.time()+follow_seconds(hook))
             remaining = [m for m in pending if m['seq'] in task['seqs'] and m['seq'] not in task['answer_seqs']]
             if remaining:
                 dots.append(hook, remaining, task['session_day'])

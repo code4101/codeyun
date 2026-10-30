@@ -46,7 +46,7 @@ def build_group_hook(account_id: str, chat_id: str, name: str, scope: str, *, re
         'description':'本群业务范围（由核验的项目所有者指定）：'+scope+
             '。普通成员可提出本群问题；工程操作及扩大范围仍需项目所有者交办。',
         'priority_sender_ids':[OWNER_ACCOUNT], 'mention_ids':[account_id],
-        'mention_aliases':ATTENDANCE_MENTION_ALIASES, 'followup_seconds':300,
+        'mention_aliases':ATTENDANCE_MENTION_ALIASES, 'trigger_mode':'follow', 'follow_minutes':10,
         'message_routing':True,
         'registration_message_id':registration_message_id}
 

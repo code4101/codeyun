@@ -11,6 +11,7 @@ Document existence and ACL for `attach_doc` belong to the caller (provider API);
 here it only rewrites the node's reference and refuses to drop an inline body.
 """
 import copy
+import uuid
 from typing import Any
 
 from backend.core.project_graph import agent_view as view
@@ -92,7 +93,8 @@ def apply_op(objects: dict, op: dict, now: int) -> tuple[dict, dict]:
     if kind == 'create_node':
         node_id = _fresh(objects, _id(op))
         parent_id = op.get('parentId') or None
-        edge_id = _fresh(objects, _id(op, 'edgeId')) if parent_id else ''
+        # The provider owns IDs: a parent link without an explicit edgeId gets a fresh one.
+        edge_id = (_fresh(objects, _id(op, 'edgeId')) if op.get('edgeId') is not None else str(uuid.uuid4())) if parent_id else ''
         title = op.get('title', '')
         if not isinstance(title, str) or len(title) > 2000:
             raise ValueError('无效标题')

@@ -78,31 +78,25 @@ def process_message_routes(service, hook, client):
                 or not str(message.get('text') or '').strip()):
             service.store.record_message_route(key,message['seq'],'main')
             return True
-        from backend.core.messaging.wechat_wake_policy import admit_messages
+        from backend.core.messaging.wechat_wake_policy import admit_messages, is_hard, trigger_mode
         if not admit_messages([message], hook, state):
-            # Admission rejection is final for this input, not a request to
-            # wake the expensive writer and reconsider expired context.
+            # Not addressed under this group's trigger mode: final for this input.
+            record_decision(service, key, message, 'skip', trigger_mode(hook))
             service.store.ignore_unaddressed_message(key, message['seq'])
             return True
-        if addressed_followup(service.store, hook, message, state):
-            # Owner/waker continuing right after the bot's reply is treated as
-            # an explicit mention; a small router must not silence it.
-            service.store.set_meta(f"router_decision:{key}:{message['seq']}",
-                                   {'action': 'main', 'source': 'followup_rule', 'at': time.time()})
+        if is_hard(message, hook) or trigger_mode(hook) == 'all':
+            record_decision(service, key, message, 'take', trigger_mode(hook))
             service.store.record_message_route(key, message['seq'], 'main')
             refresh_followup(service, hook)
             return True
-        from backend.core.messaging.wechat_wake_policy import is_hard
-        if is_hard(message, hook):
-            service.store.update_hook(key, awake_until=time.time() + (hook.get('followup_seconds') or 300))
-        candidate = classify(service,hook,client,message,[])
-        if candidate['action'] == 'ignore':
+        # 跟聊 window: the local model only judges whether this talks to the bot.
+        yes = judge_followup(service, hook, message)
+        record_decision(service, key, message, 'take' if yes else 'skip', 'follow', judged=True)
+        if not yes:
             service.store.ignore_unaddressed_message(key, message['seq'])
             return True
-        service.store.record_message_route(key,message['seq'],
-            'reply' if candidate['action'] == 'reply' else 'main',candidate if candidate['action']=='reply' else None)
-        if candidate['action'] != 'reply':
-            refresh_followup(service, hook)
+        service.store.record_message_route(key, message['seq'], 'main')
+        refresh_followup(service, hook)
         return True
     if flash:
         from backend.core.messaging.wechat_flash_routing import process_flash_routes
@@ -150,8 +144,35 @@ def addressed_followup(store, hook, message, state, *, gap_seconds=120) -> bool:
 
 
 def refresh_followup(service, hook):
-    """A message handed to the main writer, or a sent quick reply, restarts the follow-up window."""
-    service.store.update_hook(hook['key'], awake_until=time.time() + (hook.get('followup_seconds') or 300))
+    """A take (mention, or judged yes) restarts the 跟聊 window; other modes keep none."""
+    from backend.core.messaging.wechat_wake_policy import follow_seconds
+    seconds = follow_seconds(hook)
+    if seconds:
+        service.store.update_hook(hook['key'], awake_until=time.time() + seconds)
+
+
+def record_decision(service, key, message, action, mode, *, judged=False):
+    """Trigger verdict per input, inspectable as meta and in the log."""
+    service.store.set_meta(f"router_decision:{key}:{message['seq']}",
+                           {'action': action, 'mode': mode, 'judged': judged, 'at': time.time()})
+    log.info('wechat trigger %s seq=%s mode=%s -> %s%s', key, message['seq'], mode, action, ' (qwen)' if judged else '')
+
+
+def judge_followup(service, hook, message) -> bool:
+    """Local qwen yes/no (same prompt as direct chats); errors count as no."""
+    from backend.core.messaging.wechat_direct import wake
+    history = service.store.recent(hook['key'], message['seq'] - 1, limit=8)
+    bot = hook['account_id']
+    last = next((str(m.get('text') or '') for m in reversed(history) if m.get('sender_id') == bot), '')
+    recent = [str(m.get('text') or '')[:120] for m in history if m.get('sender_id') != bot]
+    name = (hook.get('mention_aliases') or ['机器人'])[0]
+    return wake.ask(service_judge(service), bot_name=name, last_reply=last, recent=recent,
+                    message=str(message.get('text') or '')[:500])
+
+
+def service_judge(service):
+    return getattr(service, 'trigger_judge', None) or __import__(
+        'backend.core.messaging.wechat_direct.wake', fromlist=['qwen_judge']).qwen_judge
 
 
 def classify(service, hook, client, message, newer):

@@ -17,6 +17,22 @@ YUANDING_ACTIVITY_NAME = "缘定三生"
 YUANDING_INTRO_SCENE_ID = 801
 YUANDING_MAIN_SCENE_ID = 802
 YUANDING_STORE_SCENE_ID = 803
+# After claiming, the free card disappears and the shared shop identifies #605.
+YUANDING_SHARED_STORE_SCENE_ID = 605
+
+
+def _store_fragments(context: Any, frame: str) -> list[dict[str, Any]]:
+    """Read the annotated shop regions even on a newly captured frame.
+
+    Generic scene-scoped OCR has no scene binding for a fresh frame yet. The
+    caller has already established the shop; its existing regions include the
+    full gift list and the footer needed to distinguish the claimed layout.
+    """
+    return context.ocr_fragments_in_shapes(
+        YUANDING_SHARED_STORE_SCENE_ID,
+        ("冲榜商店", "礼包列表窗口", "资源榜页签"),
+        frame_data_url=frame,
+    )
 
 
 def _normalized_text(value: Any) -> str:
@@ -103,7 +119,7 @@ def yuanding_page_state(
         return "world"
     # 场景号是 2026-09-22 核定的主判据；OCR 语义保留为同一页面的兜底，避免一次
     # 资产重编号就把业务状态机变成 unknown。
-    if scene_id == YUANDING_STORE_SCENE_ID or (
+    if scene_id in {YUANDING_STORE_SCENE_ID, YUANDING_SHARED_STORE_SCENE_ID} or (
         "冲榜商店" in text
         and (
             "免费冲榜礼包" in text
@@ -152,14 +168,16 @@ class YuandingSanshengTaskMixin:
         last_text = ""
         while time.monotonic() < deadline:
             self._raise_if_stopped(stop_event)
-            frame = context.cur_frame(update=True)
-            fragments = context.ocr_fragments(frame)
-            last_text = fragment_text(fragments)
-            _wait_scene_match = yield from context.wait_scene([34, 66, YUANDING_INTRO_SCENE_ID, YUANDING_MAIN_SCENE_ID, YUANDING_STORE_SCENE_ID], wait=5.0, required=False)
+            _wait_scene_match = yield from context.wait_scene([34, 66, YUANDING_INTRO_SCENE_ID, YUANDING_MAIN_SCENE_ID, YUANDING_STORE_SCENE_ID, YUANDING_SHARED_STORE_SCENE_ID], wait=5.0, required=False)
             (scene_id, _score, _frame) = (
                 (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
                 if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
             )
+            # Consume the recognized frame: a pre-wait capture can still be
+            # the previous page, especially while the activity cover opens.
+            frame = _frame
+            fragments = context.ocr_fragments(frame)
+            last_text = fragment_text(fragments)
             if yuanding_page_state(scene_id, fragments, last_text) == expected_state:
                 return frame, fragments
             yield from context.wait_action_settle(0.35)
@@ -180,14 +198,13 @@ class YuandingSanshengTaskMixin:
         page_timeout = float(payload.get("page_timeout_seconds") or 20.0)
         entry_timeout = float(payload.get("entry_timeout_seconds") or 30.0)
 
-        frame = context.cur_frame(update=True)
-        fragments = context.ocr_fragments(frame)
-        text = fragment_text(fragments)
-        _wait_scene_match = yield from context.wait_scene([34, 66, YUANDING_INTRO_SCENE_ID, YUANDING_MAIN_SCENE_ID, YUANDING_STORE_SCENE_ID], wait=5.0, required=False)
+        _wait_scene_match = yield from context.wait_scene([34, 66, YUANDING_INTRO_SCENE_ID, YUANDING_MAIN_SCENE_ID, YUANDING_STORE_SCENE_ID, YUANDING_SHARED_STORE_SCENE_ID], wait=5.0, required=False)
         (scene_id, _score, _frame) = (
             (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
             if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
         )
+        fragments = context.ocr_fragments(_frame)
+        text = fragment_text(fragments)
         state = yuanding_page_state(scene_id, fragments, text)
         if state == "unknown":
             raise RuntimeError(
@@ -226,10 +243,7 @@ class YuandingSanshengTaskMixin:
             state = "intro"
 
         if state == "intro":
-            details = exact_fragment(fragments, "查看详情")
-            if details is None:
-                raise RuntimeError("缘定三生_每日礼包：活动介绍层未唯一识别到“查看详情”")
-            context.click_frame_point(66, *fragment_center(details))
+            yield from context.wait_click(YUANDING_INTRO_SCENE_ID, "查看详情标识", timeout=page_timeout)
             _frame, fragments = yield from self._wait_yuanding_page(
                 context,
                 stop_event,
@@ -239,10 +253,7 @@ class YuandingSanshengTaskMixin:
             state = "main"
 
         if state == "main":
-            gift_tab = gift_tab_fragment(fragments)
-            if gift_tab is None:
-                raise RuntimeError("缘定三生_每日礼包：活动主页未唯一识别到右下角“礼包”页签")
-            context.click_frame_point(YUANDING_MAIN_SCENE_ID, *fragment_center(gift_tab))
+            yield from context.wait_click(YUANDING_MAIN_SCENE_ID, "礼包", timeout=page_timeout)
             yield from self._wait_yuanding_page(
                 context,
                 stop_event,
@@ -261,7 +272,7 @@ class YuandingSanshengTaskMixin:
         while time.monotonic() < deadline:
             self._raise_if_stopped(stop_event)
             frame = context.cur_frame(update=True)
-            fragments = context.ocr_fragments(frame)
+            fragments = _store_fragments(context, frame)
             text = fragment_text(fragments)
             store_state = yuanding_store_state(fragments, text)
             if store_state != "loading" and store_state == stable_state:
@@ -286,7 +297,7 @@ class YuandingSanshengTaskMixin:
             while time.monotonic() < verify_deadline:
                 self._raise_if_stopped(stop_event)
                 frame = context.cur_frame(update=True)
-                fragments = context.ocr_fragments(frame)
+                fragments = _store_fragments(context, frame)
                 if yuanding_store_state(fragments, fragment_text(fragments)) == "claimed":
                     claimed_count += 1
                 else:

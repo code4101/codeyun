@@ -99,3 +99,12 @@ def test_batch_sees_earlier_ops_and_create_then_delete_cancels():
         compile_ops(objects, [dict(op='unknown')], 1)
     with pytest.raises(ValueError):
         compile_ops(objects, [], 1)
+
+
+def test_create_node_with_parent_generates_the_edge_id_when_omitted():
+    import uuid
+    objects = graph()
+    changes, results = compile_ops(objects, [dict(op='create_node', id=N, title='子', parentId=A)], 5)
+    edge_id = results[0]['edgeId']
+    assert uuid.UUID(edge_id) and changes[edge_id]['associationList'] == [{'$graphRef': A}, {'$graphRef': N}]
+    landed(objects, changes)

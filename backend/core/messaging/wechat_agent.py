@@ -6,6 +6,8 @@ the model decides relevance, question ownership and whether a reply is warranted
 """
 from __future__ import annotations
 
+from backend.core.messaging.wechat_wake_policy import follow_seconds
+
 from collections import deque
 from datetime import datetime
 import json
@@ -954,7 +956,7 @@ class WechatAgentService:
             self._consume_main(key,messages)
             return False
         if hard:
-            self.store.update_hook(key, awake_until=time.time() + hook.get("followup_seconds", 1800))
+            self.store.update_hook(key, awake_until=time.time() + follow_seconds(hook))
         first_time = wake[0]["timestamp"] if wake else messages[0]["timestamp"]
         boundary = bool(state["thread_id"]) and should_roll_session(state["session_day"], state["last_question_at"], first_time)
         thread_id = state["thread_id"]
@@ -1097,7 +1099,7 @@ class WechatAgentService:
                     'priority_sender_seqs': [m['seq'] for m in messages
                         if m['sender_id'] in hook.get('priority_sender_ids', [])],
                     'processor': hook.get('processor', 'codex'),
-                    'followup_seconds': hook.get('followup_seconds', 0),
+                    'followup_seconds': follow_seconds(hook),
                     'group_description': hook.get('description', ''),
                     'semantic_attention': hook.get('router_mode') == 'flash_semantic',
                 }
@@ -1106,7 +1108,7 @@ class WechatAgentService:
                     '仅@code4101等真人不等于@机器人。被@后的有限窗口内优先关联补充、纠正和追问；无关聊天保持静默。'
                     '群用途是默认专业背景，不是问答白名单。明确交给机器人的提问、查询或交办，即使与群用途无关也应处理回复；'
                     'admission_context 是工程核验的当前配置，优先于旧会话中的接管状态和唤醒配置。'
-                    'priority_sender_seqs 仅标识所有者身份；正数 followup_seconds 的跟进窗口同样约束所有者，身份不表示每句话都需要回复。'
+                    'priority_sender_seqs 仅标识所有者身份；跟聊档的跟进窗口（follow_minutes）同样约束所有者，身份不表示每句话都需要回复。'
                     '感谢、客套、已解决告知、仅评价机器人能力且没有新请求的陈述保持静默，不回复收到。'
                     '真人之间的交流仍忽略，不能因此主动参与所有聊天。其他消息继续遵守 @ 唤醒、跟进窗口、身份授权和图片等待文字说明规则。')
                 if hook.get('router_mode') == 'flash_semantic':
@@ -1341,7 +1343,7 @@ class WechatAgentService:
             if last_question_at is not None:
                 updates["last_question_at"] = last_question_at
             if relevant:
-                updates["awake_until"] = time.time() + hook.get("followup_seconds", 1800)
+                updates["awake_until"] = time.time() + follow_seconds(hook)
             self.store.update_hook(key, **updates)
             if candidate["action"] != "reply":
                 self._consume_main(key,messages)

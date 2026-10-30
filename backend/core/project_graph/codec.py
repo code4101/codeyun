@@ -139,6 +139,26 @@ def attachment_bytes(value: dict) -> bytes:
     return base64.b64decode(value['value'], validate=True)
 
 
+# Upstream LATEST_PROJECT_VERSION (app/src/core/ProjectFile.ts). A PRG without metadata reads
+# as version 2.0.0 and the editor then waits on an upgrade confirmation dialog.
+PRG_VERSION = '2.7.0'
+
+
+def _empty_prg() -> bytes:
+    import msgpack
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('tags.msgpack', msgpack.packb([], use_bin_type=True))
+        archive.writestr('reference.msgpack', msgpack.packb({'sections': {}, 'files': []}, use_bin_type=True))
+        archive.writestr('metadata.msgpack', msgpack.packb({'version': PRG_VERSION}, use_bin_type=True))
+    return output.getvalue()
+
+
+EMPTY_ZIP = _empty_prg()
+EMPTY_MEMBERS = {'@tags': {'value': []}, '@references': {'value': {'sections': {}, 'files': []}},
+                 '@metadata': {'value': {'version': PRG_VERSION}}}
+
+
 def export_prg(template: bytes, objects: dict[str, dict]) -> bytes:
     """Materialize a standard PRG for export or a rollback to the sharing baseline."""
     try:
@@ -146,9 +166,11 @@ def export_prg(template: bytes, objects: dict[str, dict]) -> bytes:
         validate_node_timestamps(objects)
         validate_refs(objects)  # A mixed/malformed document reference never persists.
         replacements = {'stage.msgpack': msgpack.packb(objects_to_stage(objects), use_bin_type=True)}
+        # A brand-new graph has no template members: write the current defaults.
+        members = objects if template else {**EMPTY_MEMBERS, **objects}
         for key, member in MEMBERS.items():
-            if key in objects:
-                replacements[member] = msgpack.packb(objects[key]['value'], use_bin_type=True)
+            if key in members:
+                replacements[member] = msgpack.packb(members[key]['value'], use_bin_type=True)
         if '@readme' in objects:
             replacements['README.md'] = objects['@readme']['value'].encode('utf-8')
         for key, value in objects.items():
@@ -161,7 +183,8 @@ def export_prg(template: bytes, objects: dict[str, dict]) -> bytes:
                     raise ValueError('无效附件名称')
                 replacements['attachments/' + name] = attachment_bytes(value)
         output = io.BytesIO()
-        with zipfile.ZipFile(io.BytesIO(template)) as original, zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
+        # A brand-new graph has no PRG yet: start from an empty archive.
+        with zipfile.ZipFile(io.BytesIO(template or EMPTY_ZIP)) as original, zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
             managed = set(MEMBERS.values()) | {'stage.msgpack', 'README.md'}
             for info in original.infolist():
                 if info.filename not in managed and not info.filename.startswith('attachments/') and not member_key(info.filename):

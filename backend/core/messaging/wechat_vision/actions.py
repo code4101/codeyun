@@ -96,6 +96,15 @@ def reset(context: WeChatContext) -> None:
     close_popups(context)
 
 
+def search_box_by_text(lines: list[dict]) -> tuple | None:
+    """The main-window search box from its 「搜索」 placeholder (optionally OCR'd with the 🔍 as 'Q');
+    exactly one such line near the top-left, else None."""
+    found = [line for line in lines if re.sub(r'\s+', '', line['text']).lstrip('Qq') == '搜索']
+    if len(found) != 1:
+        return None
+    return found[0]['x'], found[0]['y'], found[0]['w'], found[0]['h']
+
+
 def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0) -> None:
     """Make ``name`` the open chat, verified by its title; raises without guessing."""
     context.observe()
@@ -107,10 +116,16 @@ def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0) -> Non
     except SceneNotFound:
         # 主窗口's sidebar icons can miss while a chat is open; any recognized
         # main-window scene still has the search box at the annotated spot.
-        if not any(frame is context.main_frame for _, frame in context.scenes(update=True)):
-            raise
         frame = context.main_frame
-        context.click_box(frame, context._shape_box(context.shape('主窗口', '搜索框'), frame.size))
+        if any(item is frame for _, item in context.scenes(update=True)):
+            box = context._shape_box(context.shape('主窗口', '搜索框'), frame.size)
+        else:
+            # No chat open (e.g. right after re-login) is not an annotated scene;
+            # the search box is still proven by its own placeholder text.
+            box = search_box_by_text(context.ocr(frame, (0, 0, frame.size[0] // 2, 100)))
+            if box is None:
+                raise
+        context.click_box(frame, box)
         context.wait_for('搜索结果', timeout=timeout)
     context.windows.type_text(context.windows.main_hwnd, name)
 
@@ -166,6 +181,34 @@ def image_preview_similarity(context: WeChatContext, path: Path) -> float:
         scaled = cv2.resize(crop, (int(width), int(height)), interpolation=cv2.INTER_AREA)
         diff = np.abs(preview[inner].astype(np.int16) - scaled[inner].astype(np.int16)).max(axis=2)
         best = max(best, float((diff <= 40).mean() * 100))
+    if best < 70:
+        best = max(best, preview_template_score(source, frame.image, (x, y, w, h)))
+    return best
+
+
+def preview_template_score(source: np.ndarray, image: np.ndarray, region: tuple, *, min_score: float = 0.8) -> float:
+    """Fallback for near-white images whose blob does not outline the preview:
+    locate the whole image (or an aspect crop) by correlation at preview sizes (80-420 px wide)."""
+    best = 0.0
+    for crop in preview_crops(source, 3.33) + preview_crops(source, 1 / 3.33)[1:]:
+        scales = np.linspace(80 / crop.shape[1], 420 / crop.shape[1], 43)
+        found = scan_scaled(crop, image, region, scales=scales, min_score=min_score)
+        if found is None:
+            continue
+        fx, fy, fw, fh = found.box
+        shown = image[fy:fy + fh, fx:fx + fw].astype(np.int16)
+        if shown.std() <= 8:
+            continue  # correlation on a blank input box proves nothing
+        scaled = cv2.resize(crop, (fw, fh), interpolation=cv2.INTER_AREA).astype(np.int16)
+        inset = max(2, min(fw, fh) // 12)
+        shown, scaled = shown[inset:-inset, inset:-inset], scaled[inset:-inset, inset:-inset]
+        background = np.median(image[region[1]:region[1] + region[3], region[0]:region[0] + region[2]].reshape(-1, 3), axis=0)
+        # Only pixels that carry content on either side decide: white paper matches any white box.
+        content = (np.abs(shown - background).max(axis=2) > 12) | (np.abs(scaled - background).max(axis=2) > 12)
+        if content.mean() < 0.05:
+            continue
+        diff = np.abs(shown - scaled).max(axis=2)
+        best = max(best, float((diff[content] <= 40).mean() * 100))
     return best
 
 
@@ -244,22 +287,19 @@ def _prepare_attachment_draft(context, chat_name, path, kind, copy_to_clipboard,
     context.click('聊天面板', '输入框')
     copy_to_clipboard([path])
     context.windows.key(context.windows.main_hwnd, ord('V'), ctrl=True)
+    # Required: our paste produced a draft, and the chat is still the target.
     context.wait_for('草稿待发送', timeout=timeout)
-    try:
-        if kind == 'image':
-            similarity = context.wait_until(lambda ctx: (score := image_preview_similarity(ctx, path)) >= 70 and score,
-                                            timeout=timeout, message='待发送图片预览与指定图片不一致')
-        else:
-            context.wait_until(lambda ctx: draft_shows_file(ctx, path.name), timeout=timeout,
-                               message=f'待发送文件卡片未显示 {path.name}')
-            similarity = None
-    except SceneNotFound:
-        # The draft was empty before our paste, so it holds only our attachment:
-        # discard it, or every retry would stop at 「输入框已有草稿」.
-        discard_own_draft(context, timeout=timeout)
-        raise
     if chat_title(context) != chat_name:
         raise SceneNotFound('粘贴后当前聊天已改变，未发送', context.frames)
+    # Preview / file-card checks are evidence only: OCR of long names and
+    # near-white previews misfire, and the archive readback decides delivery.
+    try:
+        similarity = image_preview_similarity(context, path) if kind == 'image' else None
+        card = draft_shows_file(context, path.name) if kind == 'file' else None
+    except Exception as exc:  # diagnostics must never block or drop the draft
+        similarity, card = None, None
+        logger.warning('attachment draft check failed: %s', exc)
+    logger.info('attachment draft %s %s: preview_similarity=%s card_name_seen=%s', kind, path.name, similarity, card)
     return similarity
 
 

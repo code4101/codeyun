@@ -7,6 +7,8 @@ reads. Never resubmit a request whose acceptance is unknown.
 """
 from __future__ import annotations
 
+from backend.core.messaging.wechat_wake_policy import follow_seconds
+
 from datetime import datetime
 import json
 import time
@@ -179,5 +181,5 @@ def process_device_agent_hook(service, hook, client):
     service.store.update_hook(key, thread_id='device-agent:' + request['session_id'],
                              turn_id=request['turn_id'], session_day=day, status='running',
                              last_question_at=messages[-1]['timestamp'],
-                             awake_until=time.time() + hook.get('followup_seconds', 1800), last_error=None)
+                             awake_until=time.time() + follow_seconds(hook), last_error=None)
     return True

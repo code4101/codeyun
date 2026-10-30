@@ -32,7 +32,6 @@ from backend.core.fanxiu.data_annotation.tasks.yuanding_sansheng import (
     YUANDING_STORE_SCENE_ID,
     exact_fragment,
     fragment_center,
-    fragment_text,
     yuanding_page_state,
 )
 
@@ -64,12 +63,8 @@ AUTO_MARRY_CHECKBOX_TARGETS: tuple[tuple[str, tuple[int, int, int, int], bool], 
 )
 AUTO_MARRY_PLUS_BUTTON = (700, 1300)
 AUTO_MARRY_START_SHAPE = "开启自动"
-AUTO_MARRY_BACKGROUND_TAP = (450, 130)
 AUTO_MARRY_CONFIRM_CHECKBOX_TAP = (313, 947)
 AUTO_MARRY_CONFIRM_OK_TAP = (613, 1060)
-# 运行中点别的操作会被拦下并弹「自动联姻过程中不允许进行其他操作 / 是否停止自动联姻？」；
-# 要离场就点「确定」（等价于先停止自动联姻）。
-AUTO_MARRY_STOP_CONFIRM_OK_TAP = (597, 1062)
 
 
 def _frame_image(frame_data_url: str) -> Any:
@@ -232,8 +227,12 @@ class YuandingSanshengRunMixin(YuandingSanshengTaskMixin):
 
     def _yuanding_auto_marry_running(self, context: Any) -> bool:
         frame = context.cur_frame(update=True)
-        text = fragment_text(context.ocr_fragments(frame))
-        return "自动联姻中" in text or "停止自动" in text
+        # 新帧尚未绑定场景时，通用 OCR 可能返回空；明确读取业务 Shape。
+        text = context.ocr_text_in_shapes(
+            YUANDING_CONFERENCE_SCENE_ID, ("停止自动",),
+            frame_data_url=frame, padding=0, crop=True,
+        )
+        return "停止自动" in text
 
     def _yuanding_wait_auto_marry_consumption(
         self, context: Any, stop_event: Any, *, budget_seconds: float,
@@ -250,10 +249,17 @@ class YuandingSanshengRunMixin(YuandingSanshengTaskMixin):
         while time.monotonic() < deadline:
             self._raise_if_stopped(stop_event)
             frame = context.cur_frame(update=True)
-            text = fragment_text(context.ocr_fragments(frame))
+            text = context.ocr_text_in_shapes(
+                YUANDING_CONFERENCE_SCENE_ID, ("候选列表",),
+                frame_data_url=frame, padding=0, crop=True,
+            )
+            progress = context.ocr_text_in_shapes(
+                YUANDING_MARRY_RESULT_SCENE_ID, ("已完成联姻次数",),
+                frame_data_url=frame, padding=4, crop=True,
+            )
             if "空空如也" in text:
                 return {"reason": "candidate_pool_empty", "count": last_count}
-            match = re.search(r"已完成联姻次数[：: ]*(\d+)", text)
+            match = re.search(r"已完成联姻次数[：: ]*(\d+)", progress)
             count = int(match.group(1)) if match else last_count
             if count is not None and count == last_count:
                 stable += 1
@@ -270,31 +276,64 @@ class YuandingSanshengRunMixin(YuandingSanshengTaskMixin):
     ) -> Iterator[Any]:
         """运行态收尾：先停止自动联姻，之后才能离场。
 
-        游戏在自动联姻运行中不允许其它操作：点任何别的地方都会弹
-        「自动联姻过程中不允许进行其他操作 / 是否停止自动联姻？」。因此离场的正确顺序是
-        先点「停止自动」（或在该弹窗上点「确定」，效果等价），再关面板回弟子居。
+        运行态可能在大会页或单次结算页。只点当前页的「停止自动」，
+        不通过其它按钮触发停止确认窗，避免共用提示窗守护取消停止请求。
         """
 
-        for _attempt in range(4):
+        stopped_observations = 0
+        clicked = False
+        for _attempt in range(8):
             self._raise_if_stopped(stop_event)
-            frame = context.cur_frame(update=True)
-            text = fragment_text(context.ocr_fragments(frame))
-            if "是否停止自动联姻" in text:
-                cx, cy = AUTO_MARRY_STOP_CONFIRM_OK_TAP
-                context.click_frame_point(YUANDING_CONFERENCE_SCENE_ID, cx, cy)
+            match = yield from context.wait_scene(
+                [YUANDING_CONFERENCE_SCENE_ID, YUANDING_MARRY_RESULT_SCENE_ID],
+                wait=page_timeout, label=f"{YUANDING_RESOURCE_UNIT_LABEL}：等待可停止的联姻页面",
+            )
+            scene = self._require_scene(
+                match, {YUANDING_CONFERENCE_SCENE_ID, YUANDING_MARRY_RESULT_SCENE_ID},
+                label=f"{YUANDING_RESOURCE_UNIT_LABEL}：停止自动前落点",
+            )
+            if self._yuanding_auto_marry_running(context):
+                stopped_observations = 0
+                context.click_shape_center(scene, "停止自动")
+                clicked = True
                 context.clear_frame()
-                yield from context.wait_action_settle(2.0)
-                continue
-            if not self._yuanding_auto_marry_running(context):
-                return False
-            context.click_shape_center(YUANDING_CONFERENCE_SCENE_ID, "停止自动")
-            context.clear_frame()
+            elif scene == YUANDING_CONFERENCE_SCENE_ID:
+                # 明确在大会页且连续两帧停止按钮消失，才允许关面板。
+                stopped_observations += 1
+                if stopped_observations >= 2:
+                    return clicked
+            else:
+                stopped_observations = 0
             yield from context.wait_action_settle(2.0)
-        frame = context.cur_frame(update=True)
-        text = fragment_text(context.ocr_fragments(frame))
-        if "是否停止自动联姻" in text or "自动联姻中" in text:
-            raise RuntimeError(f"{YUANDING_RESOURCE_UNIT_LABEL}：自动联姻未能停下，保留现场")
-        return True
+        raise RuntimeError(f"{YUANDING_RESOURCE_UNIT_LABEL}：自动联姻未能确认停止，保留现场")
+
+    def finish_yuanding_auto_marry(
+        self, context: Any, stop_event: Any, *, page_timeout: float = 20.0,
+    ) -> Iterator[Any]:
+        """停止当前自动联姻并关闭大会，落到弟子居；不启动新的资源消耗。
+
+        可独立验收原失败动作。结算页也是合法停止入口；停止后必须观察到
+        大会静止态，再使用已标注背景关闭，禁止借弟子居返回坐标穿透面板。
+        """
+        yield from self._yuanding_stop_auto_marry(context, stop_event, page_timeout=page_timeout)
+        for _attempt in range(3):
+            self._raise_if_stopped(stop_event)
+            context.click_shape_center(YUANDING_CONFERENCE_SCENE_ID, "关闭面板")
+            context.clear_frame()
+            match = yield from context.wait_scene(
+                [YUANDING_DIZIJU_SCENE_ID, YUANDING_CONFERENCE_SCENE_ID,
+                 YUANDING_MARRY_RESULT_SCENE_ID],
+                wait=page_timeout, label=f"{YUANDING_RESOURCE_UNIT_LABEL}：关闭面板落点",
+            )
+            scene = self._require_scene(
+                match, {YUANDING_DIZIJU_SCENE_ID, YUANDING_CONFERENCE_SCENE_ID,
+                        YUANDING_MARRY_RESULT_SCENE_ID},
+                label=f"{YUANDING_RESOURCE_UNIT_LABEL}：关闭面板落点",
+            )
+            if scene == YUANDING_DIZIJU_SCENE_ID:
+                return {"stopped": True, "current_scene": scene}
+            yield from self._yuanding_stop_auto_marry(context, stop_event, page_timeout=page_timeout)
+        raise RuntimeError(f"{YUANDING_RESOURCE_UNIT_LABEL}：停止后仍无法关闭联姻大会，保留现场")
 
     def _yuanding_align_auto_marry_config(self, context: Any, stop_event: Any) -> None:
         """把自动联姻设置面板对齐到推荐配置，并把数量拉到上限。"""
@@ -402,12 +441,12 @@ class YuandingSanshengRunMixin(YuandingSanshengTaskMixin):
             context.click_shape_center(YUANDING_AUTO_MARRY_SCENE_ID, AUTO_MARRY_START_SHAPE)
             context.clear_frame()
             match = yield from context.wait_scene(
-                [YUANDING_AUTO_CONFIRM_SCENE_ID, YUANDING_CONFERENCE_SCENE_ID],
+                [YUANDING_AUTO_CONFIRM_SCENE_ID, YUANDING_CONFERENCE_SCENE_ID, YUANDING_MARRY_RESULT_SCENE_ID],
                 wait=page_timeout,
                 required=False,
             )
             scene_now = self._require_scene(
-                match, {YUANDING_AUTO_CONFIRM_SCENE_ID, YUANDING_CONFERENCE_SCENE_ID},
+                match, {YUANDING_AUTO_CONFIRM_SCENE_ID, YUANDING_CONFERENCE_SCENE_ID, YUANDING_MARRY_RESULT_SCENE_ID},
                 label=f"{YUANDING_RESOURCE_UNIT_LABEL}：开启自动后的落点",
             )
             if scene_now == YUANDING_AUTO_CONFIRM_SCENE_ID:
@@ -420,12 +459,12 @@ class YuandingSanshengRunMixin(YuandingSanshengTaskMixin):
                 context.click_frame_point(YUANDING_AUTO_CONFIRM_SCENE_ID, cx, cy)
                 context.clear_frame()
                 match = yield from context.wait_scene(
-                    [YUANDING_CONFERENCE_SCENE_ID],
+                    [YUANDING_CONFERENCE_SCENE_ID, YUANDING_MARRY_RESULT_SCENE_ID],
                     wait=page_timeout,
                     label=f"{YUANDING_RESOURCE_UNIT_LABEL}：确认后回到联姻大会",
                 )
                 self._require_scene(
-                    match, YUANDING_CONFERENCE_SCENE_ID,
+                    match, {YUANDING_CONFERENCE_SCENE_ID, YUANDING_MARRY_RESULT_SCENE_ID},
                     label=f"{YUANDING_RESOURCE_UNIT_LABEL}：确认弹窗后落点",
                 )
             if not self._yuanding_auto_marry_running(context):
@@ -435,38 +474,7 @@ class YuandingSanshengRunMixin(YuandingSanshengTaskMixin):
         consumption = yield from self._yuanding_wait_auto_marry_consumption(
             context, stop_event, budget_seconds=auto_marry_seconds,
         )
-        yield from self._yuanding_stop_auto_marry(context, stop_event, page_timeout=page_timeout)
-        closed = False
-        for _attempt in range(3):
-            self._raise_if_stopped(stop_event)
-            cx, cy = AUTO_MARRY_BACKGROUND_TAP
-            context.click_frame_point(YUANDING_CONFERENCE_SCENE_ID, cx, cy)
-            context.clear_frame()
-            match = yield from context.wait_scene(
-                [YUANDING_DIZIJU_SCENE_ID, YUANDING_CONFERENCE_SCENE_ID],
-                wait=page_timeout,
-                required=False,
-            )
-            scene_now = self._require_scene(
-                match, {YUANDING_DIZIJU_SCENE_ID, YUANDING_CONFERENCE_SCENE_ID},
-                label=f"{YUANDING_RESOURCE_UNIT_LABEL}：关闭面板落点",
-            )
-            if scene_now == YUANDING_DIZIJU_SCENE_ID:
-                closed = True
-                break
-        if not closed:
-            # 兜底：面板外的弟子居左下返回箭头，直接退到仙府（等价于离开本页）。
-            context.click_frame_point(YUANDING_CONFERENCE_SCENE_ID, 76, 1500)
-            context.clear_frame()
-            match = yield from context.wait_scene(
-                [YUANDING_XIANFU_SCENE_ID, YUANDING_DIZIJU_SCENE_ID],
-                wait=page_timeout * 2,
-                required=False,
-            )
-            self._require_scene(
-                match, {YUANDING_XIANFU_SCENE_ID, YUANDING_DIZIJU_SCENE_ID},
-                label=f"{YUANDING_RESOURCE_UNIT_LABEL}：关面板兜底落点",
-            )
+        yield from self.finish_yuanding_auto_marry(context, stop_event, page_timeout=page_timeout)
         return {"auto_marry_started": started, "consumption": consumption}
 
     def _yuanding_leave_to_world(
@@ -476,20 +484,14 @@ class YuandingSanshengRunMixin(YuandingSanshengTaskMixin):
 
         self._raise_if_stopped(stop_event)
         match = yield from context.wait_scene(
-            [YUANDING_DIZIJU_SCENE_ID, YUANDING_CONFERENCE_SCENE_ID, YUANDING_XIANFU_SCENE_ID],
+            [YUANDING_DIZIJU_SCENE_ID, YUANDING_CONFERENCE_SCENE_ID,
+             YUANDING_MARRY_RESULT_SCENE_ID, YUANDING_XIANFU_SCENE_ID],
             wait=page_timeout,
             required=False,
         )
         scene = int(getattr(match, "id", match) or 0)
-        if scene == YUANDING_CONFERENCE_SCENE_ID:
-            cx, cy = AUTO_MARRY_BACKGROUND_TAP
-            context.click_frame_point(YUANDING_CONFERENCE_SCENE_ID, cx, cy)
-            context.clear_frame()
-            yield from context.wait_scene(
-                [YUANDING_DIZIJU_SCENE_ID],
-                wait=page_timeout,
-                label=f"{YUANDING_RESOURCE_UNIT_LABEL}：关闭联姻大会面板",
-            )
+        if scene in {YUANDING_CONFERENCE_SCENE_ID, YUANDING_MARRY_RESULT_SCENE_ID}:
+            yield from self.finish_yuanding_auto_marry(context, stop_event, page_timeout=page_timeout)
             scene = YUANDING_DIZIJU_SCENE_ID
         if scene == YUANDING_DIZIJU_SCENE_ID:
             context.click_shape_center(YUANDING_DIZIJU_SCENE_ID, "返回")
