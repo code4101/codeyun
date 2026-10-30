@@ -286,12 +286,18 @@ class ZhenxieTaskMixin:
         if (yield from self._observe_zhenxie_boss_defeated(context)):
             return 'boss_defeated'
         try:
-            yield from context.wait_click_then_scene(272, '前往', [85, 186])
+            # 战斗镜头会长时间隐藏整套 UI；12 秒通用预算不足以覆盖入场。
+            # 只发一次前往，持续等待真实战场，不能因暂时 unknown 重复入场。
+            yield from context.wait_click_then_scene(
+                272, '前往', [85, 186], timeout=90.0, max_clicks=1,
+            )
         except TimeoutError:
             # 邪灵也可能在点击等待期间被击败。仍在 #272 时重新取证，
             # 只有真实已败状态才收束，其他入口错误继续向上抛出。
-            match = yield from context.wait_scene([272], wait=5, required=False)
-            if match is not None and (yield from self._observe_zhenxie_boss_defeated(context)):
+            match = yield from context.wait_scene([85, 186, 272], wait=10, required=False)
+            if zhenxie_on_field(match):
+                return True
+            if match is not None and match.scene_id == 272 and (yield from self._observe_zhenxie_boss_defeated(context)):
                 return 'boss_defeated'
             raise
         return True

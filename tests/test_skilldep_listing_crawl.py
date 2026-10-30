@@ -98,6 +98,17 @@ def test_helpers():
     assert check_blocked(429, b'') == 'HTTP 429' and check_blocked(200, '限制访问'.encode()) and not check_blocked(200, b'ok')
 
 
+def test_total_path_can_name_the_item_list(tmp_path):
+    body = json.dumps({'data': [{'id': 1, 'u': 'a.pdf'}, {'id': 2, 'u': 'b.pdf'}]}).encode()
+    routes = {'http://l/?p=1': Resp(body=body), 'http://s/a.pdf': Resp(body=b'%PDF-a'),
+              'http://s/b.pdf': Resp(body=b'%PDF-b')}
+    cfg = {'material_id': 'sd-x', 'list_url': 'http://l/?p={page}', 'items_path': 'data',
+           'total_path': 'data', 'key_field': 'id', 'attachment_url': 'http://s/{u}',
+           'out_dir': str(tmp_path / 'out'), 'max_pages': 1}
+    st = ListingCrawler(cfg, session=Session(routes), sleep=lambda x: None, log=lambda m: None).run()
+    assert st['status'] == 'done' and st['total'] == 2
+
+
 def test_5xx_retries_then_skips_and_continues(tmp_path):
     import requests
     calls = {'a': 0}

@@ -1,0 +1,29 @@
+{
+ "config_name": "sd-6c0e901b6ab9-mof-caizhengshuju",
+ "material_id": "sd-6c0e901b6ab9",
+ "name": "财政部 2026 年政府收支分类科目 + 财政数据栏目",
+ "mode": "article",
+ "list_format": "html",
+ "source_url": "https://www.mof.gov.cn/gkml/caizhengshuju/",
+ "list_url": "https://www.mof.gov.cn/gkml/caizhengshuju/index_{page}.htm",
+ "page_start": 1,
+ "max_pages": 30,
+ "link_selector": "a[href]",
+ "link_pattern": "t\\d{8}_\\d+\\.htm",
+ "content_selector": ".TRS_Editor",
+ "title_selector": "meta[name=\"ArticleTitle\"]",
+ "time_selector": "meta[name=\"PubDate\"]",
+ "attachment_selector": "a[href]",
+ "attachment_domains": [
+  "mof.gov.cn"
+ ],
+ "interval_seconds": [
+  10,
+  16
+ ],
+ "max_items": 1000,
+ "max_files": 100000,
+ "max_bytes": 21474836480,
+ "out_dir": "F:/data/m2610skilldep/数据分析/政务/财政部 2026 年政府收支分类科目 + 财政数据栏目_sd-6c0e901b6ab9/originals/sd-6c0e901b6ab9",
+ "scope_note": "财政部财政数据栏目：{count} 篇/共 {total} 篇；20GB 上限内续采，余量 {total}-{count} 篇"
+}

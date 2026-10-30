@@ -1037,6 +1037,7 @@ class BehaviorTreeContext(XianqiaoTrialActions, AutomationContext):
                 timeout=timeout,
                 label=label,
                 initial_observation=guarded_observation,
+                guard_scene_id=int(view.id),
             )
             click_options: dict[str, float] = {}
             if x_ratio != 0.5 or y_ratio != 0.5:
@@ -3856,8 +3857,14 @@ class BehaviorTreeContext(XianqiaoTrialActions, AutomationContext):
         threshold: float | None = None,
         label: str = "等待 shape",
     ) -> str:
+        """Wait in ``view``; a Shape object may use another reference frame.
+
+        The host view owns scene/popup arbitration. The Shape's parent frame
+        owns its geometry and recognition conditions, even without an identity.
+        """
         target_view = self.view(view)
         target_shape = self.resolve_shape_selector(target_view, shape)
+        reference_view = target_shape.parent_view or target_view
         wait_timeout = self.default_wait_condition_timeout if timeout is None else float(timeout)
         min_score = self.runner.overlay_threshold if threshold is None else float(threshold)
         shape_label = f"{label}：#{target_view.id or '?'} {self._shape_path(target_shape)}"
@@ -3872,11 +3879,12 @@ class BehaviorTreeContext(XianqiaoTrialActions, AutomationContext):
             frame, match_result = yield from self.runner._wait_shape_match(
                 self.ctx,
                 self.stop_event or threading.Event(),
-                target_view.raw,
+                reference_view.raw,
                 self._shape_match_search_shape(target_shape),
                 timeout=wait_timeout,
                 label=shape_label,
                 min_similarity=min_score,
+                guard_scene_id=int(target_view.id),
             )
         except RuntimeError as exc:
             raise TimeoutError(str(exc)) from exc

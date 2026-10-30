@@ -1,0 +1,19 @@
+{
+ "config_name": "sd-95d5e55c48b9-scryfall-bulk",
+ "material_id": "sd-95d5e55c48b9",
+ "name": "Scryfall 卡牌与裁定批量数据",
+ "source_url": "https://api.scryfall.com/bulk-data",
+ "list_url": "https://api.scryfall.com/bulk-data",
+ "method": "GET",
+ "items_path": "data",
+ "total_path": "data",
+ "key_field": "type",
+ "attachment_url": "{jsonl_download_uri}",
+ "page_start": 1,
+ "max_pages": 1,
+ "max_items": 20,
+ "max_bytes": 21474836480,
+ "interval_seconds": [10, 20],
+ "out_dir": "F:/data/m2610skilldep/游戏/其他游戏/Scryfall 卡牌与裁定批量数据_sd-95d5e55c48b9/originals/sd-95d5e55c48b9",
+ "scope_note": "Scryfall bulk-data 范围：7 个 gzip JSONL 批量文件（oracle_cards、unique_artwork、default_cards、all_cards、rulings、art_tags、oracle_tags）；已登记 {count} 份（其中首轮入口响应 1 份）/范围 {total} 个批量文件；全量约 570MB，未超 20GB 上限"
+}

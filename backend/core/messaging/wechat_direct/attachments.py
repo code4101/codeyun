@@ -56,6 +56,7 @@ def guard_paths(items: list[dict], *, cwd: str, writer: bool) -> list[dict]:
 
 RETRY_DELAY_SECONDS = 30
 MAX_RETRIES = 3  # 「确定没发出」最多再试 3 次，即每个附件最多共 4 次尝试
+OWNER_RETRY_NOTE = '失败的已按规则自动重试，仍未发出（或无法确认）的需要人工补发'
 READBACK_WAIT_SECONDS = 30
 
 
@@ -172,6 +173,15 @@ def failure_notice(failures: list[tuple[dict, str]]) -> str:
     parts = [f"{'图片' if item['kind'] == 'image' else '文件'} {Path(item['path']).name} 没发出去：{reason}"
              for item, reason in failures]
     return '；'.join(parts)
+
+
+def is_group_chat(chat_id) -> bool:
+    return str(chat_id or '').endswith('@chatroom')
+
+
+def owner_notice(group: str, notice: str, *, retry: str) -> str:
+    """业务群里不发内部失败提示，改发给所有者私聊：写明群名、文件、原因和是否需要人工处理。"""
+    return f'群「{group}」有附件没发出去（群里未提示）：{notice}。{retry}'
 
 
 def deliver(store, key: str, chat: dict, items: list[dict], *, turn_id: int | None, attachment_sender=None,

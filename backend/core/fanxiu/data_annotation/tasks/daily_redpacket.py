@@ -309,42 +309,41 @@ class DailyRedpacketTaskMixin:
         anchors: list[str] | None = None,
         max_scrolls: int = 8,
     ):
-        """Align the exact Runtime channel to one current #332 row."""
+        """Find the exact activity row from either persisted list position.
+
+        Search towards the start first, then towards the end. Each direction
+        has a bounded scroll count; the scene-transition timeout applies to
+        each observation, rather than prematurely truncating the whole search.
+        """
 
         image = (ctx.get("images") or {}).get(332)
         window = self._find_shape(image, "窗口") if isinstance(image, dict) else None
         if not isinstance(image, dict) or not isinstance(window, dict):
             raise RuntimeError("日常_红包：缺少 #332[窗口]，无法局部定位鸿运福签")
         window_box = self._box(window, image)
-        deadline = time.monotonic() + max(1.0, float(timeout_seconds))
         last_text = ""
-        scroll_count = 0
-        while time.monotonic() < deadline:
-            frame = context.cur_frame(update=True)
-            cached = self._shared_spatial_ocr_result(ctx, frame)
-            spatial = query_spatial_ocr(cached.get("tokens") or [], window_box)
-            tokens = spatial.get("tokens") if isinstance(spatial.get("tokens"), list) else []
-            last_text = "".join(str(token.get("text") or "") for token in tokens)
-            for anchor in list(anchors or ("鸿运福签",)):
-                match = select_text_match(
-                    find_text_matches(tokens, anchor),
-                    anchor,
+        for direction in ("up", "down"):
+            for scroll_count in range(max(0, int(max_scrolls)) + 1):
+                observed = yield from context.wait_scene(
+                    [332], wait=timeout_seconds, label="鸿运福签：确认活动列表搜索现场",
                 )
-                if match is not None:
-                    return frame, match
-            if scroll_count >= max(0, int(max_scrolls)):
-                break
-            changed = yield from context.scroll_shape_content(
-                332,
-                "窗口",
-                direction="down",
-                ratio=0.5,
-                unchanged_confirmations=2,
-            )
-            scroll_count += 1
-            if not changed:
-                break
-            yield from context.wait_action_settle(poll_seconds)
+                frame = observed.frame_data_url
+                cached = self._shared_spatial_ocr_result(ctx, frame)
+                spatial = query_spatial_ocr(cached.get("tokens") or [], window_box)
+                tokens = spatial.get("tokens") if isinstance(spatial.get("tokens"), list) else []
+                last_text = "".join(str(token.get("text") or "") for token in tokens)
+                for anchor in list(anchors or ("鸿运福签",)):
+                    match = select_text_match(find_text_matches(tokens, anchor), anchor)
+                    if match is not None:
+                        return frame, match
+                if scroll_count >= max(0, int(max_scrolls)):
+                    break
+                changed = yield from context.scroll_shape_content(
+                    332, "窗口", direction=direction, unchanged_confirmations=2,
+                )
+                if not changed:
+                    break
+                yield from context.wait_action_settle(poll_seconds)
         raise TimeoutError(
             "日常_红包：#332[窗口] 未唯一对齐到 Runtime 指定聊天行，"
             f"anchors={list(anchors or ())}，OCR={last_text[:200]}"
@@ -440,8 +439,8 @@ class DailyRedpacketTaskMixin:
             label="鸿运福签：等待活动聊天页",
         )
         yield from context.wait_shape(
-            673,
-            "鸿运福签",
+            30,
+            context.shape(673, "鸿运福签"),
             timeout=transition_timeout,
             label="鸿运福签：确认专用活动聊天身份",
         )
@@ -494,14 +493,14 @@ class DailyRedpacketTaskMixin:
         yield from context.wait_action_settle(0.25)
         text_mumu_adb(phrase)
         yield from context.wait_action_settle(0.5)
-        # 输入法打开时，第一次点击发送热区只收起输入层。收起后先 OCR
-        # 回读输入框，确认 Runtime 话术确实落入 GUI，再授权真正发送。
+        # 输入法打开时，第一次点击发送热区只收起输入层；其后真正的
+        # 发送按钮属于 #390 输入完成态，#673 仅提供活动控件参考。
         context.click_shape_center_fast(673, "发送")
         yield from context.wait_action_settle(0.8)
         # Runtime 是当前频道唯一话术的权威来源；输入框会被遮挡并横向滚动，
         # 不得用局部 OCR 反向否定 Runtime，也不建立第二套话术真值。
         yield from context.wait_click_then_shape(
-            673,
+            390,
             "发送",
             397,
             "开",

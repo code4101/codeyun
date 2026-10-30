@@ -123,11 +123,8 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
                 except Exception as exc:
                     if getattr(exc, 'committed', None) is not False:
                         raise
-                    # 确定没发出：重试用尽也不冻结会话，告诉群里一声后继续发后面的部分
-                    from backend.core.messaging.wechat_direct.attachments import failure_reason
-                    notice = f"{'图片' if kind == 'image' else '文件'} {Path(str(part)).name} 没发出去：{failure_reason(exc)}"
-                    result = {'failed': str(part), 'error': f'{type(exc).__name__}: {exc}'[:300], 'notice': notice,
-                              'notice_receipt': sender(hook['chat_id'], notice, sender_account_id=hook['account_id'])}
+                    # 确定没发出：重试用尽也不冻结会话，提示一声后继续发后面的部分
+                    result = _unsent_attachment_notice(sender, hook, kind, part, exc)
             receipts.append(result)
             store.set_meta(f'reply_parts:{reply_id}', {'sent':len(receipts), 'total':len(plan.parts), 'sending':None})
         store.finish_reply(reply_id, 'sent', receipts[0] if len(receipts)==1 else {'parts':receipts})
@@ -135,6 +132,29 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
     except Exception as exc:
         store.finish_reply(reply_id, 'uncertain', {'error':str(exc)})
         return 'uncertain'
+
+
+def _unsent_attachment_notice(sender, hook: dict, kind: str, part: str, exc: Exception) -> dict:
+    """所有者私聊照常就地提示；业务群里不发内部失败提示，改发所有者私聊，提示失败只记日志不冻结。"""
+    import logging
+    from backend.core.messaging.wechat_direct.attachments import MAX_RETRIES, failure_reason, owner_notice
+    notice = f"{'图片' if kind == 'image' else '文件'} {Path(str(part)).name} 没发出去：{failure_reason(exc)}"
+    result = {'failed': str(part), 'error': f'{type(exc).__name__}: {exc}'[:300], 'notice': notice}
+    logger = logging.getLogger(__name__)
+    logger.warning('wechat attachment unsent hook=%s path=%s: %s', hook['key'], part, result['error'])
+    if hook.get('kind') == 'owner_private':
+        result['notice_receipt'] = sender(hook['chat_id'], notice, sender_account_id=hook['account_id'])
+        return result
+    from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
+    text = owner_notice(hook.get('name') or hook['chat_id'], notice,
+                        retry=f'已自动重试 {MAX_RETRIES} 次仍未发出，需要人工补发')
+    result.update(notice=text, notice_to='owner-private')
+    try:
+        result['notice_receipt'] = sender(OWNER_ACCOUNT, text, sender_account_id=hook['account_id'])
+    except Exception as notice_exc:
+        logger.warning('owner notice for unsent attachment failed: %s', notice_exc)
+        result['notice_error'] = f'{type(notice_exc).__name__}: {notice_exc}'[:300]
+    return result
 
 
 def _quote_part(quote_sender, hook: dict, local_id: int, part: str, stop_event) -> dict | None:

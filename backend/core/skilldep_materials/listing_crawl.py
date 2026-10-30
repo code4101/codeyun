@@ -241,9 +241,11 @@ class ListingCrawler:
         if cfg.get('cursor_path'):
             nxt = json_path(data, cfg['cursor_path'])
             self.next_cursor = str(nxt) if nxt not in (None, '') else None
-        items = json_path(data, cfg['items_path']) or []
+        items = list(json_path(data, cfg['items_path']) or [])
         total = json_path(data, cfg['total_path']) if cfg.get('total_path') else None
-        return list(items), (int(total) if total is not None else None)
+        if isinstance(total, list):
+            total = len(total)
+        return items, (int(total) if total is not None else None)
 
     @staticmethod
     def _html_links(html: str, base: str, cfg: dict[str, Any]) -> list[dict[str, Any]]:

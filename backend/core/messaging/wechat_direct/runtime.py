@@ -44,7 +44,7 @@ def native_text_sender(service):
 class DirectRuntime:
     def __init__(self, service, *, store: DirectStore | None = None, relay=None, sender=None,
                  summarize=output.qwen_summarize, worker_factory=DirectWorker, start_threads: bool = True,
-                 attachment_sender=None, content=None, wake_judge=None):
+                 attachment_sender=None, content=None, wake_judge=None, quote_sender=None):
         from backend.core.messaging.wechat_agent import agent_root
         from backend.core.settings import get_settings
         self.service = service
@@ -54,6 +54,9 @@ class DirectRuntime:
             root = get_settings().data_dir / 'cc-relay'
             relay = {'cc': cc_relay.CcRelay(root=root), 'cx': cc_relay.CcRelay(CxRunner(), root=root)}
         self.relay = relay  # 单个 relay，或 {'cc': ..., 'cx': ...}
+        if quote_sender is None and sender is None:  # 与旧版处理器同一个引用发送器（reply_quoting）
+            quote_sender = getattr(service, 'quote_sender', None)
+        self.quote_sender = quote_sender
         self.sender = sender or native_text_sender(service)
         self.summarize, self.worker_factory, self.start_threads = summarize, worker_factory, start_threads
         self.attachment_sender = attachment_sender
@@ -83,7 +86,8 @@ class DirectRuntime:
                     relay=self.relay, sender=self.sender, prompt_dir=self.prompt_dir, summarize=self.summarize,
                     enrich=self.content.enrich, stop_event=self.service.stop_event,
                     attachment_sender=self.attachment_sender,
-                    **({'wake_judge': self.wake_judge} if self.wake_judge else {}))
+                    **({'wake_judge': self.wake_judge} if self.wake_judge else {}),
+                    **({'quote_sender': self.quote_sender} if self.quote_sender else {}))
                 self.workers[chat['key']] = worker
                 if self.start_threads:
                     thread = threading.Thread(target=worker.run, name='wechat-direct-' + chat['key'], daemon=True)
@@ -184,7 +188,7 @@ class DirectRuntime:
         if items:  # /btw 本身已在后台线程，附件直接在这里逐个发
             attachments.deliver(self.store, chat['key'], chat, items, turn_id=None,
                                 attachment_sender=self.attachment_sender, stop_event=self.service.stop_event,
-                                notify=lambda text: self._notice(chat, text), **self.attachment_options)
+                                notify=lambda text: self._attachment_notice(chat, text), **self.attachment_options)
 
     def submit_role(self, chat: dict, row: dict, description: str, *, reply_prefix: str = ''):
         self.role_pool.submit(self._guard, self.run_role, chat, row, description, reply_prefix)
@@ -200,6 +204,13 @@ class DirectRuntime:
         else:
             text = f'{reply_prefix}职责预设生成失败：{result.error[:120]}'
         self._finish_command(row, output.split_wechat_text(text, output.FULL_PART_CHARS), kind='notice')
+
+    def _attachment_notice(self, chat: dict, text: str):
+        if not attachments.is_group_chat(chat['chat_id']):
+            return self._notice(chat, text)
+        from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
+        self._notice({**chat, 'chat_id': OWNER_ACCOUNT}, attachments.owner_notice(
+            chat.get('title') or chat['chat_id'], text, retry=attachments.OWNER_RETRY_NOTE))
 
     def _notice(self, chat: dict, text: str):
         """独立的一条提示（不是回复附注），记 sends kind=notice。"""

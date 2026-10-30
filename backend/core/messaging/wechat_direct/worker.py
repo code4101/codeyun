@@ -56,7 +56,7 @@ class DirectWorker:
                  monotonic=time.monotonic, progress_after: float = 60, attachment_wait: float = ATTACHMENT_WAIT_SECONDS,
                  idle_timeout: float = IDLE_TIMEOUT_SECONDS, poll_seconds: float = 1,
                  attachment_sender=None, attachment_executor=None, file_wait: float = FILE_WAIT_SECONDS,
-                 thumbnail_lookup=None, wake_judge=wake.qwen_judge):
+                 thumbnail_lookup=None, wake_judge=wake.qwen_judge, quote_sender=None):
         self.key = key
         self.load_chat, self.store, self.read_events, self.latest_seq = load_chat, store, read_events, latest_seq
         self.relay, self.sender, self.summarize, self.enrich = relay, sender, summarize, enrich
@@ -73,7 +73,8 @@ class DirectWorker:
         self.attachment_options: dict = {}  # 测试可注入 verify / wait / retry_delay 等
         self.thumbnail_lookup = thumbnail_lookup  # None：attachments.cached_thumbnail（只读缓存）
         self.wake_judge = wake_judge
-        self.wake = wake.WakeState()  # 只在内存：重载后回到未唤醒
+        self.quote_sender = quote_sender  # None：不引用；群回复由 wechat_media_delivery.reply_quoting 决定是否引用
+        self.wake =wake.WakeState()  # 只在内存：重载后回到未唤醒
         self.judged: dict[int, bool] = {}  # 已判过的消息（每条只判一次）
         self.implicit: set[int] = set()  # qwen 判「是」、尚未提交的消息 seq
         self.private_like = False
@@ -250,9 +251,13 @@ class DirectWorker:
             items = attachments.guard_paths(items, cwd=chat['cwd'], writer=writer)
             rendered = output.render_reply(body, limit=chat['summary_limit'], question=payload['text'],
                                            summarize=self.summarize) if body else {'mode': 'raw', 'text': ''}
-            sent = all(self._send(chat, part, kind='reply', turn=turn)  # 发出回复也会重新计满唤醒（见 _send）
-                       for part in (output.split_wechat_text(rendered['text'], output.FULL_PART_CHARS)
-                                    if rendered['text'] else []))
+            # 群里回复较早的问题：之后有别人发言时首段引用它（是否引用由 quote_sender 在发送时判断）
+            target = max((m for m in asked if str(m.get('local_id') or '').isdigit()),
+                         key=lambda m: m['seq'], default=None) if not private else None
+            sent = all(self._send(chat, part, kind='reply', turn=turn,  # 发出回复也会重新计满唤醒（见 _send）
+                                  quote_local_id=int(target['local_id']) if target and index == 0 else None)
+                       for index, part in enumerate(output.split_wechat_text(rendered['text'], output.FULL_PART_CHARS)
+                                                    if rendered['text'] else []))
             if items and sent:  # 正文发送不确定时不发附件，避免重复或错乱
                 self._submit_attachments(chat, items, turn)
             self.store.finish_turn(turn, status='replied' if sent else 'failed', raw_text=body,
@@ -278,7 +283,7 @@ class DirectWorker:
                                                           thread_name_prefix='wechat-direct-attach-' + self.key)
         self.attachment_executor.submit(attachments.deliver, self.store, self.key, chat, items, turn_id=turn,
                                         attachment_sender=self.attachment_sender, stop_event=self.stop_event,
-                                        notify=lambda text: self._send(chat, text, kind='notice', turn=turn),
+                                        notify=lambda text: self._attachment_notice(chat, text, turn),
                                         **self.attachment_options)
 
     # ---- 唤醒 ----
@@ -355,14 +360,31 @@ class DirectWorker:
                 'relays': runtime['relays'], 'max_relays': 3,
                 'generation': runtime['generation'], 'latest': runtime['latest']}
 
-    def _send(self, chat: dict, text: str, *, kind: str, turn: int | None) -> bool:
-        """sending → sent | uncertain；uncertain 不自动重发。"""
+    def _attachment_notice(self, chat: dict, text: str, turn: int | None) -> bool:
+        """附件失败提示：私聊就地发；群里不发，改发所有者私聊（仍记 sends kind=notice）。"""
+        if not attachments.is_group_chat(chat['chat_id']):
+            return self._send(chat, text, kind='notice', turn=turn)
+        from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
+        owner = {**chat, 'chat_id': OWNER_ACCOUNT}
+        return self._send(owner, attachments.owner_notice(chat.get('title') or chat['chat_id'], text,
+                                                          retry=attachments.OWNER_RETRY_NOTE), kind='notice', turn=turn)
+
+    def _send(self, chat: dict, text: str, *, kind: str, turn: int | None, quote_local_id: int | None = None) -> bool:
+        """sending → sent | uncertain；uncertain 不自动重发。
+
+        给了 ``quote_local_id`` 时先走 quote_sender：不需要引用或确定未发出时退回普通发送，可能已发出则记 uncertain。
+        """
         try:
             send_id = self.store.begin_send(self.key, text, kind=kind, turn_id=turn)
         except RuntimeError:
             return False  # 例如本轮已发过处理中提示
         try:
-            result = self.sender(chat['account_id'], chat['chat_id'], text)
+            result = None
+            if self.quote_sender is not None and quote_local_id is not None:
+                from backend.core.messaging.wechat_delivery import _quote_part
+                result = _quote_part(self.quote_sender, chat, quote_local_id, text, self.stop_event)
+            if result is None:
+                result = self.sender(chat['account_id'], chat['chat_id'], text)
         except Exception as exc:
             self.store.finish_send(send_id, 'uncertain', {'error': f'{type(exc).__name__}: {exc}'[:500]})
             return False

@@ -51,9 +51,15 @@ def test_worker_sends_body_then_attachments_and_records_sends(tmp_path):
             raise RuntimeError('desktop busy')
         return {'verified': True}
     relay = FakeRelay({'status': 'ok', 'text': f'做好了，见附件。\nCODECLAW_IMAGE: {image}\nCODECLAW_FILE: {doc}'})
-    worker, inbox, _, store, sent, _, chat = build(
+    sent, recipients = [], []
+
+    def text_sender(account, chat_id, text):
+        sent.append(text)
+        recipients.append(chat_id)
+        return {'ok': True}
+    worker, inbox, _, store, _, _, chat = build(
         tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0, writers=['wxid_p8itfr16szz321']),
-        attachment_sender=sender, attachment_executor=SyncExecutor())
+        sender=text_sender, attachment_sender=sender, attachment_executor=SyncExecutor())
     inbox.add('@管家 画个图', mention=True)
     assert worker.step() == 'replied'
     assert sent[0] == '做好了，见附件。' and 'CODECLAW' not in ''.join(sent)  # 指令行不出现在正文
@@ -62,7 +68,10 @@ def test_worker_sends_body_then_attachments_and_records_sends(tmp_path):
     rows = [(s['kind'], s['status']) for s in store.sends(turn['id'])]
     # 普通异常无法判断是否已提交 → 回读拿不到 → 不重发（uncertain），并单独提示一次；正文不受影响
     assert rows == [('reply', 'sent'), ('image', 'sent'), ('file', 'uncertain'), ('notice', 'sent')]
-    assert sent[-1] == '文件 report.pdf 没发出去：没能确认是否已发出，为避免重复没有重发'
+    # 群里不发内部失败提示，改发所有者私聊，写明群名与是否需要人工
+    assert sent[-1] == ('群「未来社区」有附件没发出去（群里未提示）：文件 report.pdf 没发出去：没能确认是否已发出，'
+                        '为避免重复没有重发。' + attachments.OWNER_RETRY_NOTE)
+    assert recipients[-1] == 'wxid_m1cd4f5aahut22' and set(recipients[:-1]) == {chat['chat_id']}
     assert turn['status'] == 'replied' and turn['raw_text'] == '做好了，见附件。'
 
 

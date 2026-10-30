@@ -6521,6 +6521,7 @@ class BehaviorTreeExecutor(
         min_similarity: float | None = None,
         require_resolved_box: bool = False,
         initial_observation: tuple[str, int] | None = None,
+        guard_scene_id: int | None = None,
     ):
         """Wait for a Shape while keeping the mandatory Layer-0 guard.
 
@@ -6537,7 +6538,9 @@ class BehaviorTreeExecutor(
         deadline = time.monotonic() + max(0.1, float(timeout or 0.1))
         last_similarity = 0.0
         last_ocr_text = ""
-        source_scene_id = self._image_number(image)
+        # A Shape may come from a reference frame without a scene identity.
+        # Keep that frame for geometry/OCR, while guarding the actual host view.
+        source_scene_id = guard_scene_id if guard_scene_id is not None else self._image_number(image)
         context = self._behavior_tree_context(ctx, stop_event=stop_event)
         guarded_frame = self._reusable_guarded_shape_observation(
             ctx, source_scene_id, initial_observation

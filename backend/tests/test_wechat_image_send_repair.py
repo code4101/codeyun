@@ -89,17 +89,52 @@ def test_missing_draft_is_unsent_then_retry_succeeds(store, tmp_path, monkeypatc
     assert store.hook('latex')['status'] != 'uncertain'
 
 
-def test_unsent_attachment_never_freezes_hook_and_notifies_group(store, tmp_path, monkeypatch):
+def test_unsent_attachment_never_freezes_hook_and_notifies_owner_not_group(store, tmp_path, monkeypatch):
     notification, plan = _reply(store, tmp_path)
     send, contexts = _vision_sender(monkeypatch, failures=99)
     texts = []
-    assert deliver_reply(store, HOOK, 0, notification['text'], plan, notification_id=notification['id'],
-                         sender=lambda *a, **k: texts.append(a[1]) or {'ok': 1}, image_sender=send,
+    assert deliver_reply(store, {**HOOK, 'name': 'latex'}, 0, notification['text'], plan,
+                         notification_id=notification['id'],
+                         sender=lambda *a, **k: texts.append(a[:2]) or {'ok': 1}, image_sender=send,
                          attachment_retry_delay=0) == 'sent'
     assert len(contexts) == 4  # 首次 + 重试 3 次
-    assert texts == ['对比图', '图片 cmp.png 没发出去：微信界面没有按预期响应']
+    owner_text = ('群「latex」有附件没发出去（群里未提示）：图片 cmp.png 没发出去：微信界面没有按预期响应。'
+                  '已自动重试 3 次仍未发出，需要人工补发')
+    assert texts == [('123@chatroom', '对比图'), ('wxid_m1cd4f5aahut22', owner_text)]  # 群里只有正文
     assert store.hook('latex')['status'] != 'uncertain'
-    assert store.codex_notifications_status()['notifications'][0]['status'] == 'sent'
+    status = store.codex_notifications_status()['notifications'][0]
+    assert status['status'] == 'sent'
+    import json, sqlite3
+    with sqlite3.connect(store.path) as conn:
+        part = json.loads(conn.execute("select result from outbox where status='sent'").fetchone()[0])['parts'][1]
+    assert part['notice_to'] == 'owner-private' and part['notice'] == owner_text and 'SceneNotFound' in part['error']
+
+
+def test_unsent_attachment_owner_notice_failure_does_not_freeze_group(store, tmp_path, monkeypatch):
+    notification, plan = _reply(store, tmp_path)
+    send, _ = _vision_sender(monkeypatch, failures=99)
+    texts = []
+
+    def sender(chat_id, text, **kwargs):
+        if chat_id != HOOK['chat_id']:
+            raise RuntimeError('owner chat unavailable')
+        texts.append(text)
+        return {'ok': 1}
+    assert deliver_reply(store, HOOK, 0, notification['text'], plan, notification_id=notification['id'],
+                         sender=sender, image_sender=send, attachment_retry_delay=0) == 'sent'
+    assert texts == ['对比图'] and store.hook('latex')['status'] != 'uncertain'
+
+
+def test_owner_private_unsent_attachment_notice_stays_in_place(store, tmp_path, monkeypatch):
+    notification, plan = _reply(store, tmp_path)
+    send, _ = _vision_sender(monkeypatch, failures=99)
+    texts = []
+    hook = {**HOOK, 'kind': 'owner_private', 'chat_id': 'wxid_m1cd4f5aahut22'}
+    assert deliver_reply(store, hook, 0, notification['text'], plan, notification_id=notification['id'],
+                         sender=lambda *a, **k: texts.append(a[:2]) or {'ok': 1}, image_sender=send,
+                         attachment_retry_delay=0) == 'sent'
+    assert texts == [('wxid_m1cd4f5aahut22', '对比图'),
+                     ('wxid_m1cd4f5aahut22', '图片 cmp.png 没发出去：微信界面没有按预期响应')]
 
 
 def test_failure_after_send_click_is_still_uncertain(store, tmp_path):

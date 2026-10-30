@@ -70,6 +70,7 @@ class Crawler:
     def __init__(self, root: Path, max_bytes: int = MAX_BYTES, *, trial: int | None = None,
                  registry=None, max_files: int | None = None):
         self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
         self.max_bytes = int(max_bytes)
         self.trial = trial
         self.reg = registry
@@ -132,19 +133,12 @@ class Crawler:
             raise Stop(f"HTTP 429 限流：{url}", 2)
         if resp.status_code >= 400:
             raise Stop(f"HTTP {resp.status_code}：{url}", 1)
-        ctype = resp.headers.get("Content-Type", "")
-        head_text = ""
-        if stream:
-            # read a bit for captcha detection only if html
-            pass
-        else:
-            head_text = body_prefix.decode("utf-8", errors="ignore").lower()
-        low = head_text
-        if (not stream) and any(t.lower() in low for t in CAPTCHA_TEXTS):
-            raise Stop(f"验证码页面，停止且不熔断：{url}", 3)
-        if (not stream) and any(t.lower() in low for t in LOGIN_TEXTS) and "json" not in ctype.lower():
-            # heuristic: html login page
-            if "login" in low or "登录" in head_text:
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if (not stream) and "html" in ctype:
+            low = body_prefix.decode("utf-8", errors="ignore").lower()
+            if any(t.lower() in low for t in CAPTCHA_TEXTS):
+                raise Stop(f"验证码页面，停止且不熔断：{url}", 3)
+            if any(t.lower() in low for t in LOGIN_TEXTS):
                 raise Stop(f"登录页面，停止：{url}", 3)
         return resp
 
@@ -172,6 +166,7 @@ class Crawler:
         size = int(entry["size"])
         url = RESOLVE + quote(name, safe="/")
         target = self.root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
         part = target.with_name(target.name + ".part")
         for wait in (*NET_WAITS, None):
             have = part.stat().st_size if part.is_file() else 0
@@ -240,7 +235,8 @@ class Crawler:
             entries = self.listing()
             self._entries = entries
             out["total_files"] = len(entries)
-            todo = sorted((e for e in entries if not self.have(e)), key=lambda e: e["size"])
+            todo = sorted((e for e in entries if not self.have(e)),
+                          key=lambda e: (0 if str(e.get("path", "")).lower().endswith(".jsonl") else 1, e["size"]))
             total_size = sum(int(e["size"]) for e in entries)
             out["total_bytes"] = total_size
             for e in todo:
@@ -448,3 +444,7 @@ def main(argv: list[str] | None = None) -> int:
         log.error("登记失败：%s", exc)
     print(json.dumps(out, ensure_ascii=False, indent=1))
     return 0 if (out.get("finished") or out.get("stopped", "").startswith("达到")) else out.get("exit", 1)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
