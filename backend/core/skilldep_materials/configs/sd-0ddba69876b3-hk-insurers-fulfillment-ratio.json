@@ -1,0 +1,37 @@
+{
+ "config_name": "sd-0ddba69876b3-hk-insurers-fulfillment-ratio",
+ "material_id": "sd-0ddba69876b3",
+ "name": "香港保险公司分红实现率披露",
+ "mode": "list",
+ "source_url": "https://www.aia.com.hk/en/products/further-product-information/participating-products/fulfillment-ratio",
+ "interval_seconds": [
+  10,
+  20
+ ],
+ "retry_wait_seconds": [
+  60,
+  180
+ ],
+ "max_retries": 2,
+ "timeout": 90,
+ "headers": {
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
+ },
+ "max_bytes": 21474836480,
+ "out_dir": "F:/data/m2610skilldep/金融/跨境个人金融/香港保险公司分红实现率披露_sd-0ddba69876b3/originals/sd-0ddba69876b3",
+ "list": [
+  {
+   "name": "友邦香港分红实现率",
+   "url": "https://www.aia.com.hk/en/products/further-product-information/participating-products/fulfillment-ratio"
+  },
+  {
+   "name": "保诚香港分红实现率",
+   "url": "https://www.prudential.com.hk/en/general/performance/fulfillment-ratio/"
+  },
+  {
+   "name": "香港人寿分红实现率",
+   "url": "https://www.hklife.com.hk/en/customer-info/fulfillment-ratios/index.html"
+  }
+ ],
+ "scope_note": "目录所列 3 份：AIA 已取（415921 字节），Prudential 与 HK Life 本次续取；未超出 20GB 上限"
+}

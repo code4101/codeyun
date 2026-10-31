@@ -36,6 +36,34 @@ export function fromWire(objects: Objects, changes: WireChange[]): Change[] {
     return { id: change.id, before, after };
   });
 }
+/** Key order is not content when comparing field values. */
+const stable = (value: any): string => Array.isArray(value) ? `[${value.map(stable).join(',')}]`
+  : value && typeof value === 'object' ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stable(value[key])}`).join(',')}}`
+  : JSON.stringify(value) ?? 'undefined';
+const sameField = (a: unknown, b: unknown) => stable(a) === stable(b);
+const HISTORY_IGNORED = new Set(['createdAt', 'updatedAt']);
+const FIELD_NAMES: Record<string, string> = { text: '标题', collisionBox: '位置/大小', details: '正文', color: '颜色', children: '子对象', uuid: 'ID' };
+/** Undo/redo of one step against `current`: an edit restores only the fields the step changed
+ * (timestamps aside), provided each still holds the step's value, so another person's edit of
+ * other fields survives. Creations and deletions are whole-object (`matches`). Throws naming
+ * the fields changed since. The result goes through `toWire`, so only those fields are sent. */
+export function historyInverse(step: Change[], current: Objects, matches: (a: any, b: any) => boolean = equal): Change[] {
+  return step.map(change => {
+    const now = current[change.id] ?? null, { before, after } = change;
+    if (!before || !after) {
+      if (!matches(now, after)) throw new Error('对象已被其他人修改，不能直接撤销；当前内容已保留');
+      return { id: change.id, before: now, after: before };
+    }
+    if (!now) throw new Error('对象已被其他人删除，不能直接撤销');
+    const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])]
+      .filter(key => !HISTORY_IGNORED.has(key) && !sameField(before[key], after[key]));
+    const moved = fields.filter(key => !sameField(now[key], after[key]));
+    if (moved.length) throw new Error(`${moved.map(key => FIELD_NAMES[key] ?? key).join('、')} 已被其他人修改，不能直接撤销；当前内容已保留`);
+    const restored = { ...now };
+    for (const key of fields) { if (key in before) restored[key] = before[key]; else delete restored[key]; }
+    return { id: change.id, before: now, after: restored };
+  });
+}
 /** True when an edit differs only in key order: nothing to send. */
 export function reordersOnly(change: Change) {
   const { before, after } = change;

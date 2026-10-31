@@ -12,6 +12,9 @@ let access: (id: string) => { readOnly: boolean; lockedBy?: string } = () => ({ 
 let previousAccess = '';
 let previousTimes = '';
 let pendingTarget: string | null = null;
+let shownId: string | null = null;
+/** The object whose body the host tool shows now (null while the tool is closed). */
+export const detailsTarget = () => enabled ? shownId : null;
 export function configureDetailsAccess(callback: typeof access) { access = callback; previous = undefined; }
 /** Host-chosen body target, e.g. the same object after the host reopened the
  * file for a document reference change. Applied once the object exists. */
@@ -62,6 +65,7 @@ export class SelectionDetailsService {
       updatedAt: times.updatedAt ?? null,
       ...permission,
     } : null;
+    shownId = entity?.uuid ?? null;
     publish(snapshot);
   }
   dispose() { this.currentId = null; previous = undefined; }

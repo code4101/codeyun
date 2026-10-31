@@ -130,12 +130,14 @@ class Peer:
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     cursor: dict | None = None
     selection: list[str] = field(default_factory=list)
+    details_of: str | None = None  # object whose body tool this peer has open
     outbox: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(maxsize=128))
 
     def public(self):
         colors = ['#2563eb', '#db2777', '#059669', '#d97706', '#7c3aed', '#0891b2']
         return dict(id=self.id, userId=self.user_id, name=self.name, role=self.role,
-                    color=colors[self.user_id % len(colors)], cursor=self.cursor, selection=self.selection)
+                    color=colors[self.user_id % len(colors)], cursor=self.cursor, selection=self.selection,
+                    detailsOf=self.details_of)
 
 
 class ObjectRoom:
@@ -193,6 +195,15 @@ class ObjectRoom:
                 lease['until'] = time.monotonic() + LEASE_SECONDS
                 valid[key] = token
         return valid
+
+    def holder(self, key: str, peer: Peer) -> tuple[str, float] | None:
+        """(name, seconds left) of another peer's lease on `key`, or None when free."""
+        self.expire()
+        lease = self.leases.get(key)
+        if not lease or lease['peer'] == peer.id:
+            return None
+        owner = self.peers.get(lease['peer'])
+        return (owner.name if owner else '另一位协作者'), max(0.0, lease['until'] - time.monotonic())
 
     def release(self, peer: Peer, keys: list[str] | None = None):
         for key in list(self.leases):

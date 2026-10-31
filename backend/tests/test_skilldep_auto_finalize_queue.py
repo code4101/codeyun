@@ -28,8 +28,8 @@ def test_candidates_use_codehub_organize_stage_and_local_dir(tmp_path):
     tiers = {i['material_id']: (i['tier'], i['needs_attention']) for i in items}
     assert tiers == {
         'sd-87bb50b0166b': ('script', False),
-        'sd-aaaaaaaaaaaa': ('ds', False),
-        'sd-bbbbbbbbbbbb': ('sonnet', True),
+        'sd-aaaaaaaaaaaa': ('openai', False),
+        'sd-bbbbbbbbbbbb': ('openai', True),
     }
     assert items[-1]['material_id'] == 'sd-bbbbbbbbbbbb'
 

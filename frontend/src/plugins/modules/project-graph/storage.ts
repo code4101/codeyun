@@ -1,7 +1,7 @@
 import { useUserStore } from '@/store/userStore'
 import type { NodeDocumentAction } from './documentRefs'
 export type GraphRole = 'viewer' | 'editor' | 'manager'
-export interface GraphNodeDetails { id: string; title: string; value: unknown[]; createdAt?: number | null; updatedAt?: number | null; readOnly?: boolean; lockedBy?: string }
+export interface GraphNodeDetails { id: string; title: string; value: unknown[]; createdAt?: number | null; updatedAt?: number | null; readOnly?: boolean; lockedBy?: string; writers?: string[] }
 export interface GraphAccess { owner: { id: number; username: string; nickname: string | null }; grants: { userId: number; username: string; nickname: string | null; role: 'viewer' | 'editor' | 'deny' }[] }
 export interface GraphDocument { id: string; title: string; revision: number; bytes: Uint8Array; merged?: boolean; createdAt?: number; updatedAt: number; folderId?: string; role?: GraphRole; ownerId?: number; shared?: boolean; collaborative?: boolean }
 export interface GraphFolder { id: string; title: string; parentId: string }

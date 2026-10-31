@@ -7,6 +7,10 @@
   },
   "default_delegate": "ds",
   "businesses": {
+    "skilldep-materials": {
+      "main": "openai",
+      "aux": null
+    },
     "attendance": {
       "main": "cc",
       "aux": null
@@ -25,6 +29,18 @@
     }
   },
   "resources": {
+    "openai": {
+      "driver": "opencode",
+      "system_provider_id": "custom-openai",
+      "primary": {
+        "provider": "openai-official",
+        "model": "gpt-6-luna",
+        "base_url": "https://api.openai.com/v1"
+      },
+      "max_steps": 60,
+      "max_output_tokens": 8192,
+      "reasoning_effort": "low"
+    },
     "codex": {
       "driver": "current-session",
       "model": "inherit"

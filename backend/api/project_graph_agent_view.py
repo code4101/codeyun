@@ -191,8 +191,33 @@ class AddEdge(BaseModel):
     expectedRevision: int | None = Field(None, ge=0)
 
 
+LEASE_WAIT_SECONDS = 20.0
+
+
+class _Leased(Exception):
+    """A live editor holds one of the objects this agent edit touches."""
+    def __init__(self, key: str, name: str, remaining: float, title: str):
+        super().__init__(key)
+        self.key, self.name, self.remaining, self.title = key, name, remaining, title
+
+
 async def commit_objects(session: Session, user: User, resource_id: int, build, expected: int | None,
                          mutation_id: str | None = None) -> dict:
+    """See `_commit_objects`. A person's edit lease is waited out (re-reading and rebuilding after it
+    ends, about LEASE_WAIT_SECONDS at most); then 423 "X 正在编辑节点 Y"."""
+    deadline = time.monotonic() + LEASE_WAIT_SECONDS
+    while True:
+        try:
+            return await _commit_objects(session, user, resource_id, build, expected, mutation_id)
+        except _Leased as busy:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise HTTPException(423, {'message': f'{busy.name} 正在编辑节点 {busy.title}', 'objectId': busy.key})
+            await asyncio.sleep(min(max(busy.remaining, 0.2), left))
+
+
+async def _commit_objects(session: Session, user: User, resource_id: int, build, expected: int | None,
+                          mutation_id: str | None = None) -> dict:
     """Apply `build(objects) -> (changes, result)` as one graph edit (editor).
 
     Ordinary storage: CAS on the PRG revision; collaborative storage: one room
@@ -244,6 +269,12 @@ async def commit_objects(session: Session, user: User, resource_id: int, build, 
             try:
                 if collaborative:
                     peer = Peer(socket=None, user_id=user.id, name='Agent', role='editor')
+                    for key in changes:
+                        held = room.holder(key, peer)
+                        if held:
+                            session.rollback()
+                            item = objects.get(key) or {}
+                            raise _Leased(key, held[0], held[1], str(item.get('text') or item.get('title') or key)[:80])
                     tokens = room.acquire(peer, list(changes))
                     try:
                         message = room.commit(session, peer, {'mutationId': mutation_id or 'agent:' + uuid.uuid4().hex, 'tokens': tokens,

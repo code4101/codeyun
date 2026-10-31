@@ -1,7 +1,7 @@
 """SkillDep auto-finalize queue: pick downloaded-but-unfinalized materials from CodeHub and dispatch one per tick.
 
-Tiers: ``script`` (a dedicated finalizer exists), ``ds`` (pure file package or crawl config, done by the ds pair),
-``sonnet`` (judgment needed: new site, encrypted package without password, doubtful content).  At most one heavy
+Tiers: ``script`` (a dedicated finalizer exists), ``openai`` (the centrally configured cheap API resource).
+Unknown packages use the same bounded resource; failure never upgrades to another paid provider. At most one heavy
 job runs at a time; a material failing 3 times becomes ``needs_attention`` and is never retried automatically.
 State and the JSONL queue log live under ``<data_dir>/skilldep-auto-finalize``.
 
@@ -96,13 +96,13 @@ def classify(material: dict[str, Any], file_kind: str = 'missing') -> tuple[str,
     if mid in FINALIZERS:
         return 'script', f'finalizer {FINALIZERS[mid]}'
     if any(p.name.startswith(mid) for p in CONFIG_DIR.glob('*.json')):
-        return 'ds', 'listing_crawl config exists'
+        return 'openai', 'listing_crawl config exists'
     if file_kind in ('archive', 'raw_files'):
-        return 'ds', f'pure file package on disk ({file_kind}): unpack / drop password files / manifest'
+        return 'openai', f'pure file package on disk ({file_kind}): unpack / drop password files / manifest'
     url = str(material.get('url') or '').lower().split('?')[0]
     if file_kind == 'missing' and (url.endswith(ARCHIVE_SUFFIXES) or str(material.get('type') or '') in FILE_PACK_TYPES):
-        return 'ds', 'file package by url/type (local dir not inspected: missing)'
-    return 'sonnet', f'no finalizer or extraction rule (local: {file_kind}); needs judgment'
+        return 'openai', 'file package by url/type (local dir not inspected: missing)'
+    return 'openai', f'no finalizer or extraction rule (local: {file_kind}); needs judgment'
 
 
 def candidates(progress: dict[str, dict[str, Any]], materials: dict[str, dict[str, Any]], accepted: set[str],
@@ -200,11 +200,9 @@ def build_command(item: dict[str, Any], prompt_file: Path) -> list[str]:
         module = FINALIZERS[item['material_id']]
         extra = ['--material', item['material_id'], '--build'] if module == 'biligame_wiki_finalizer' else []
         return [sys.executable, '-m', f'backend.core.skilldep_materials.{module}', *extra, '--register']
-    if item['tier'] == 'ds':
-        return [sys.executable, str(REPO_ROOT / 'backend/core/agents/cli.py'), 'run', '--pair', 'ds',
-                '--directory', str(REPO_ROOT), '--prompt-file', str(prompt_file), '--timeout', '3600']
-    return ['claude', '-p', '--model', 'sonnet', '--permission-mode', 'bypassPermissions',
-            prompt_file.read_text(encoding='utf-8')]
+    return [sys.executable, '-m', 'backend.core.agents.cli', 'run',
+            '--business', 'skilldep-materials', '--role', 'main',
+            '--directory', str(REPO_ROOT), '--prompt-file', str(prompt_file), '--timeout', '3600']
 
 
 def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:

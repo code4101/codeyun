@@ -43,6 +43,40 @@ def official_environment(config: dict, env: dict, key: str) -> dict:
             "OPENCODE_CONFIG_CONTENT": json.dumps(inline, ensure_ascii=False)}
 
 
+def openai_environment(resource: dict, env: dict, key: str) -> dict:
+    """Use the system OpenAI API key in this child only, with bounded cheap-model work.
+
+    No subscription login or other provider is a fallback. Credentials are referenced
+    through the child environment and never serialized into the inline configuration.
+    """
+    route = resource['primary']
+    if route['base_url'] != 'https://api.openai.com/v1':
+        raise ValueError('OpenAI resource requires the official API endpoint')
+    inline = json.loads(env.get('OPENCODE_CONFIG_CONTENT') or '{}')
+    inline.setdefault('provider', {})[route['provider']] = {
+        'npm': '@ai-sdk/openai', 'name': 'OpenAI Official API',
+        'options': {'baseURL': route['base_url'], 'apiKey': '{env:OPENAI_API_KEY}'},
+        'models': {route['model']: {
+            'name': route['model'],
+            'limit': {'context': 128000, 'output': resource['max_output_tokens']},
+            'options': {'reasoningEffort': resource['reasoning_effort'],
+                        'maxOutputTokens': resource['max_output_tokens']}}}}
+    inline.setdefault('agent', {}).setdefault('build', {})['steps'] = resource['max_steps']
+    return {**env, 'OPENAI_API_KEY': key, 'OPENCODE_CONFIG_CONTENT': json.dumps(inline)}
+
+
+def read_openai_resource_key(resource: dict) -> str:
+    """Resolve the existing system-owned provider through its public credential API."""
+    from sqlmodel import Session
+    from backend.db import engine
+    from backend.core.system_ai_resources import resolve_system_ai_resource
+    with Session(engine) as session:
+        runtime = resolve_system_ai_resource(session=session, provider_id=resource['system_provider_id'])
+    if runtime.get('base_url') != resource['primary']['base_url']:
+        raise ValueError('OpenAI system resource endpoint mismatch')
+    return str(runtime.get('api_key') or '')
+
+
 # Directories outside --dir that unattended OpenCode tasks (SkillDep writers / finalizers) may touch.
 # ``opencode run`` auto-rejects every "ask" permission, and external_directory defaults to "ask".
 OPENCODE_EXTERNAL_DIRS = (r"F:\CodeYun\materials", r"F:\data\m2610skilldep",
@@ -228,6 +262,24 @@ def execute(args, config: dict, plan: dict, *, environment: dict | None = None) 
     if environment:
         env.update(environment)
     driver = config["resources"][resource]["driver"]
+    if resource == 'openai':
+        settings = config['resources'][resource]
+        route = settings['primary']
+        if args.session_provider and args.session_provider != route['provider']:
+            raise ValueError('OpenAI session provider mismatch')
+        result.update(provider=route['provider'], model=route['model'])
+        key = read_openai_resource_key(settings)
+        if not key:
+            return {**result, 'status': 'missing_credentials', 'error': '缺少官方 OpenAI API 凭据'}
+        child_env = opencode_permission_environment(openai_environment(settings, system_proxy_environment(env), key))
+        cli_args = ['run', '--format', 'json', '--model', f"{route['provider']}/{route['model']}",
+                    '--dir', str(directory)]
+        if args.session:
+            cli_args.extend(['--session', args.session])
+        cli_args.append(prompt)
+        outcome = _finish(result, _run_cli(driver, cli_args, child_env, directory, args.timeout, {}), privacy_session)
+        return {**outcome, 'attempts': [{'provider': route['provider'], 'model': route['model'],
+                                       'status': outcome['status']}]}
     if resource == "cc":
         if args.session_provider and args.session_provider != "claude":
             raise ValueError("CC 会话 provider 必须是 claude")

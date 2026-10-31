@@ -91,7 +91,7 @@ def test_writer_tiers_ds_first_then_sonnet_after_failed_trial(tmp_path, monkeypa
     monkeypatch.setattr(rq, '_create_time', lambda pid: None)
     st = {}
     first = rq.dispatch(_item('sd-1', 'a', 'adapter'), st, tmp_path, cfg, busy_sites=set(), crawls=0, writers=0)
-    assert first['writer'] == 'ds' and '--pair' in spawned[-1] and 'ds' in spawned[-1]
+    assert first['writer'] == 'openai' and '--business' in spawned[-1] and 'skilldep-materials' in spawned[-1]
     assert rq.dispatch(_item('sd-2', 'b', 'adapter'), {}, tmp_path, cfg, busy_sites=set(), crawls=0, writers=1) is None
 
     # ds finished and wrote an adapter: the attempts are logged, then the trial must run before any crawl.
@@ -111,12 +111,12 @@ def test_writer_tiers_ds_first_then_sonnet_after_failed_trial(tmp_path, monkeypa
     (tmp_path / 'trials').mkdir()
     (tmp_path / 'trials' / 'sd-1.json').write_text(json.dumps({'passed': False, 'reason': '登录页'}), encoding='utf-8')
     res = rq.trial_finished(tmp_path, 'sd-1', st)
-    assert not res['passed'] and st['failures'] == 1 and st['ds_failed']
-    assert logs[-1] == {'event': 'acceptance', 'material_id': 'sd-1', 'writer': 'ds', 'provider': 'opencode-go',
+    assert not res['passed'] and st['failures'] == 1 and st['writer'] == 'openai'
+    assert logs[-1] == {'event': 'acceptance', 'material_id': 'sd-1', 'writer': 'openai', 'provider': 'opencode-go',
                         'model': 'beam-free', 'passed': False, 'reason': '登录页', 'files': None}
     assert not (tmp_path / 'adapters' / 'sd-1.json').exists()
     again = rq.dispatch(_item('sd-1', 'a', 'adapter'), st, tmp_path, cfg, busy_sites=set(), crawls=0, writers=0)
-    assert again['writer'] == 'sonnet' and spawned[-1][1:4] == ['-p', '--model', 'sonnet']
+    assert again['writer'] == 'openai' and 'skilldep-materials' in spawned[-1]
 
 
 def test_passed_trial_goes_to_crawl(tmp_path, monkeypatch):

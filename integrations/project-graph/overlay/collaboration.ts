@@ -10,7 +10,8 @@ import { nodeHistoryMatches } from './nodeTimestamps';
 import { changeGallery, type GalleryCommand } from '../../../frontend/src/plugins/modules/project-graph/gallery.ts';
 import { rebaseLocal } from './graphObjects';
 import { attachmentCache } from './attachmentRefs';
-import { collaborationPanelVisible } from './collaborationPresence';
+import { bodyWriters, collaborationPanelVisible, peerMarks } from './collaborationPresence';
+import { detailsTarget } from './selectionDetails';
 import { retainedLeaseIds } from './leaseRetention';
 import { ObjectSession, type Credentials } from '../../../frontend/src/collaboration/ObjectSession.ts';
 
@@ -30,6 +31,8 @@ export class ObjectCollaboration extends ObjectSession {
   private pointerHeld = false;
   private gesture?: { down: PointerEvent; move?: PointerEvent; up?: PointerEvent };
   private lastCursor = 0;
+  private cursorPoint: { x: number; y: number } | null = null;
+  private sentDetails: string | null = null;
   private panel = document.createElement('div');
   private markers = document.createElement('div');
   private frame = 0;
@@ -101,8 +104,12 @@ export class ObjectCollaboration extends ObjectSession {
     if (performance.now() - this.lastCursor < 100) return;
     this.lastCursor = performance.now();
     const point = this.project.renderer.transformView2World(this.project.canvas.clientToView(event.clientX, event.clientY));
-    this.send({ type: 'presence', cursor: { x: point.x, y: point.y }, selection: this.selected() });
+    this.cursorPoint = { x: point.x, y: point.y }; this.sendPresence();
   };
+  private sendPresence() {
+    this.sentDetails = detailsTarget();
+    this.send({ type: 'presence', cursor: this.cursorPoint, selection: this.selected(), detailsOf: this.sentDetails });
+  }
   private pointerUp = (event: PointerEvent) => {
     if (this.replaying || event.pointerType === 'touch') return;
     this.pointerHeld = false;
@@ -120,7 +127,7 @@ export class ObjectCollaboration extends ObjectSession {
    * via editDetails), so another page can still move the node meanwhile. */
   detailsAccess(id: string) {
     const access = this.access(id);
-    return { ...access, readOnly: this.readOnly || !this.connected || this.blocked || !!access.lockedBy };
+    return { ...access, readOnly: this.readOnly || !this.connected || this.blocked || !!access.lockedBy, writers: bodyWriters(this.peers, this.peerId, id) };
   }
   async editDetails(id: string, edit: () => void) { await this.acquire([id]); edit(); await this.flush(); }
   /** Commands such as touch linking declare all affected endpoints before editing. */
@@ -174,12 +181,26 @@ export class ObjectCollaboration extends ObjectSession {
   private draw = () => {
     if (this.disposed) return;
     this.markers.replaceChildren();
+    // Opening or switching the body tool is announced at once, not on the next pointer move.
+    if (this.connected && detailsTarget() !== this.sentDetails) this.sendPresence();
     const label = (x: number, y: number, text: string, color: string, kind: string) => {
       const point = this.project.canvas.viewToClient(this.project.renderer.transformWorld2View(new Vector(x, y)));
       const item = document.createElement('div'); item.className = kind; item.textContent = text;
       Object.assign(item.style, { left: `${point.x}px`, top: `${point.y}px`, color, borderColor: color }); this.markers.append(item);
     };
     for (const peer of this.peers) if (peer.id !== this.peerId && peer.cursor) label(peer.cursor.x, peer.cursor.y, `↖ ${peer.name}`, peer.color, 'collaboration-cursor');
+    // Others' selections: a coloured outline with their names; "在写正文" while their body tool shows it.
+    for (const [id, marks] of peerMarks(this.peers, this.peerId)) {
+      const shape = this.project.stage.find(item => item.uuid === id)?.collisionBox.shapes[0]?.getRectangle();
+      if (!shape) continue;
+      const corner = (x: number, y: number) => this.project.canvas.viewToClient(this.project.renderer.transformWorld2View(new Vector(x, y)));
+      const start = corner(shape.location.x, shape.location.y), end = corner(shape.location.x + shape.size.x, shape.location.y + shape.size.y);
+      const color = marks[0].peer.color, outline = document.createElement('div'); outline.className = 'collaboration-selection';
+      Object.assign(outline.style, { left: `${start.x}px`, top: `${start.y}px`, width: `${end.x - start.x}px`, height: `${end.y - start.y}px`, borderColor: color });
+      const name = document.createElement('span'); name.style.background = color;
+      name.textContent = marks.map(mark => mark.peer.name + (mark.writing ? ' 在写正文' : '')).join('、');
+      outline.append(name); this.markers.append(outline);
+    }
     for (const [id, lease] of Object.entries(this.locks)) {
       if (lease.peerId === this.peerId) continue;
       const peer = this.peers.find(item => item.id === lease.peerId), object = this.project.stage.find(item => item.uuid === id);

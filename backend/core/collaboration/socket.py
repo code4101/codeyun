@@ -129,8 +129,11 @@ async def serve_socket(socket: WebSocket, resource_id: int, session: Session, ro
                             selection = message.get('selection', [])
                             if not isinstance(selection, list) or len(selection) > MAX_BATCH or any(not isinstance(key, str) for key in selection):
                                 raise HTTPException(422, '无效选中对象')
-                            peer.cursor, peer.selection = cursor, selection
-                            room.broadcast(dict(type='cursor', peerId=peer.id, cursor=cursor, selection=selection))
+                            details_of = message.get('detailsOf')
+                            if details_of is not None and (not isinstance(details_of, str) or not 0 < len(details_of) <= 200):
+                                raise HTTPException(422, '无效正文对象')
+                            peer.cursor, peer.selection, peer.details_of = cursor, selection, details_of
+                            room.broadcast(dict(type='cursor', peerId=peer.id, cursor=cursor, selection=selection, detailsOf=details_of))
                         elif kind not in {'heartbeat'}:
                             raise HTTPException(422, '未知协作消息')
                         if kind in {'acquire', 'renew', 'release', 'heartbeat'}:

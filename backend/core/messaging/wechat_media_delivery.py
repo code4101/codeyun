@@ -1134,3 +1134,48 @@ def wait_recall(storage, chat_id: str, server_id: str, before: set, stop: thread
             return proof
         stop.wait(1)
     raise TimeoutError("未确认撤回生效；不得盲目重试")
+
+
+def match_moments(gui_posts: list[dict], db_posts: list[dict]) -> dict:
+    """Pair GUI posts with archive records by author nickname + text prefix."""
+    def compact(text: str) -> str:
+        return ''.join(str(text or '').split())[:12]
+    archive: dict[str, list[str]] = {}
+    for row in db_posts:
+        archive.setdefault(str(row.get('author_nickname') or '').strip(), []).append(compact(row.get('content_text')))
+    # OCR keeps only the visible first lines, so either side may be the shorter prefix
+    matched = [post for post in gui_posts
+               if any(text.startswith(compact(post['text'])) or compact(post['text']).startswith(text)
+                      for text in archive.get(post['author'].strip(), []))]
+    return {'gui': len(gui_posts), 'db': len(db_posts), 'matched': len(matched)}
+
+
+def read_moments(max_pages: int = 5, *, sender_account_id: str, screenshots: Path | None = None,
+                 stop_event: threading.Event | None = None) -> dict:
+    """Read the 朋友圈 timeline of ``sender_account_id`` (GUI, read-only) and compare with the archive.
+
+    Holds the desktop GUI lease only for the GUI part: 发现 -> 朋友圈, at most
+    ``max_pages`` wheel pages, back to the chat tab, main window back to the
+    tray if it was there. Nothing is liked, commented, opened or posted. The
+    archive side is the CodeYun ``WeChatMoment`` projection (latest 50).
+    """
+    from pyxllib.autogui.wechat_accounts import check_account
+    from sqlmodel import Session, select
+    from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.context import WeChatContext
+    from backend.core.messaging.wechat_vision.window import WeChatWindows
+    from backend.db import engine
+    from backend.models import WeChatMoment
+    stop = stop_event or threading.Event()
+    with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-read-moments:{sender_account_id}', stop_event=stop) as lease:
+        checked = check_account(sender_account_id, [])
+        lease.check()
+        with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+            posts = actions.read_moments(WeChatContext(windows), max_pages, screenshots=screenshots)
+    with Session(engine) as session:
+        rows = session.exec(select(WeChatMoment).order_by(WeChatMoment.published_at.desc()).limit(50)).all()
+    db_posts = [{'author_nickname': row.author_nickname, 'content_text': row.content_text,
+                 'published_at': row.published_at, 'media_count': len(row.media_json or [])} for row in rows]
+    return {"transport": "wechat-vision", "posts": posts, "archive": {
+        "latest_published_at": max((row['published_at'] for row in db_posts), default=0),
+        **match_moments(posts, db_posts)}}

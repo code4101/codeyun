@@ -2,13 +2,13 @@
 
 Candidates are the CodeHub '下载中' materials (``progress.stage == 'downloading'``). Tiers:
 ``config`` (a listing_crawl config exists: rerun it uncapped, it skips verified files), ``adapter`` (no
-resumable crawler yet: the ds pair (OpenCode Go beam-free first) writes one, Claude Code sonnet rewrites it if ds
-fails or its adapter fails the short acceptance trial; a passing adapter then runs mechanically), ``login`` (login /
+resumable crawler yet: the centrally configured SkillDep OpenAI resource writes one;
+a failed adapter retries within the same resource and a passing adapter runs mechanically), ``login`` (login /
 purchase / captcha: never crawled, registered ``failed`` with the reason) and ``running`` (a live process
 already owns it). A material's resumable command lives in ``<queue>/adapters/<id>.json`` (``{"argv": [...]}``).
 
 Scheduling: one job per site at a time (site = ``site_guard.site_name``), different sites in parallel, at most
-``concurrency`` (default 8, ``config.json``) mechanical jobs plus ``adapter_writers`` (default 2) sonnet writers.
+``concurrency`` (default 8, ``config.json``) mechanical jobs plus ``adapter_writers`` (default 2) API writers.
 Crawlers keep their own request gaps and trip ``site_guard`` themselves; a site with an active breaker is
 skipped until it expires. Each item is capped at ``max_bytes`` (default 20GB); crawlers register the result
 (``downloaded`` or ``partial`` + scope.note with what is left) and ``skilldep_auto_finalize`` takes over.
@@ -108,7 +108,7 @@ def classify(material: dict[str, Any], record: dict[str, Any], root: Path) -> tu
         return 'config', f'listing_crawl config {cfg.name}'
     if any(t in text for t in LOGIN_TEXTS):
         return 'login', f'首轮记录提示需登录/验证码：{text.strip()[:120]}'
-    return 'adapter', 'no resumable crawler; sonnet writes adapter once'
+    return 'adapter', 'no resumable crawler; configured API resource writes adapter'
 
 
 def own_record(hub, material_id: str) -> dict[str, Any]:
@@ -451,19 +451,14 @@ def dispatch(it: dict[str, Any], st: dict[str, Any], root: Path, cfg: dict[str, 
     elif it['tier'] == 'config' and crawls < cfg['concurrency'] and it['site'] not in busy_sites:
         argv, kind = _resume_argv(it, root, cfg['max_bytes']), 'crawl'
     elif it['tier'] == 'adapter' and writers < cfg['adapter_writers']:
-        writer = 'sonnet' if st.get('ds_failed') else 'ds'
+        writer = 'openai'
         prompt = root / 'adapters' / f'{mid}.prompt.md'
         prompt.write_text(adapter_prompt(it, cfg['max_bytes'], root / 'adapters' / f'{mid}.json'), encoding='utf-8')
         out = root / 'logs' / f'{mid}.{writer}.out.json'
-        if writer == 'ds':
-            argv = [sys.executable, str(REPO_ROOT / 'backend/core/agents/cli.py'), 'run', '--pair', 'ds',
-                    '--directory', str(REPO_ROOT), '--prompt-file', str(prompt), '--timeout', str(WRITER_TIMEOUT)]
-            stdin_file = None
-        else:
-            # The prompt goes through stdin: claude.CMD on Windows cannot take a long multi-line argument.
-            argv = [shutil.which('claude') or 'claude', '-p', '--model', 'sonnet', '--permission-mode',
-                    'bypassPermissions', '--output-format', 'json']
-            stdin_file = prompt
+        argv = [sys.executable, '-m', 'backend.core.agents.cli', 'run',
+                '--business', 'skilldep-materials', '--role', 'main',
+                '--directory', str(REPO_ROOT), '--prompt-file', str(prompt), '--timeout', str(WRITER_TIMEOUT)]
+        stdin_file = None
         pid = _spawn(argv, out, stdin_file, header=False)
         st.update(running=True, pid=pid, pid_created=_create_time(pid), kind='adapter', site=it['site'],
                   started_at=_now(), via_adapter=has_adapter, writer=writer, writer_out=str(out))
@@ -503,7 +498,7 @@ def writer_result(st: dict[str, Any]) -> dict[str, Any]:
 
 
 def _writer_failed(root: Path, mid: str, st: dict[str, Any], why: str) -> None:
-    """Counts one failure; a ds failure hands the next write to sonnet, a sonnet failure follows max_failures."""
+    """Count one failure; new attempts keep the configured resource and max_failures bound."""
     st['failures'] = st.get('failures', 0) + 1
     st['last_error'] = f"{_now()} {st.get('writer')} {why}"[:500]
     if st.get('writer') == 'ds':
@@ -512,6 +507,49 @@ def _writer_failed(root: Path, mid: str, st: dict[str, Any], why: str) -> None:
     if path.is_file():
         path.replace(path.with_name(f"{mid}.rejected-{st.get('writer')}.json"))
     st.pop('verify', None)
+
+
+def migrate_writers(*, restart: bool = False) -> dict[str, Any]:
+    """Stop registered legacy model writers at a resource cutover, preserving crawlers and adapters.
+
+    PID creation time must match before stopping a tree. Interrupted work does not
+    consume a failure allowance; an existing adapter still has to pass the normal trial.
+    """
+    import psutil
+    root = queue_dir()
+    stopped = []
+    with FileLock(str(root / 'tick.lock'), timeout=60):
+        state = _rj(root / 'state.json', {'materials': {}})
+        for mid, st in state['materials'].items():
+            if (not st.get('running') or st.get('kind') != 'adapter'
+                    or (st.get('writer') == 'openai' and not restart)):
+                continue
+            pid = st.get('pid')
+            if _alive(pid, st.get('pid_created'), st.get('started_at')):
+                proc = psutil.Process(pid)
+                expected = st.get('pid_created')
+                if expected is None or abs(proc.create_time() - expected) > 0.01:
+                    raise ValueError(f'{mid}: writer PID identity cannot be verified')
+                children = proc.children(recursive=True)
+                proc.terminate()
+                for child in children:
+                    try:
+                        child.terminate()
+                    except psutil.NoSuchProcess:
+                        pass
+                _, alive = psutil.wait_procs([proc, *children], timeout=5)
+                for child in alive:
+                    child.kill()
+                _, alive = psutil.wait_procs(alive, timeout=5)
+                if alive:
+                    raise RuntimeError(f'{mid}: writer process tree is still alive')
+            st.update(running=False, finished_at=_now(), resource_migrated=True)
+            if adapter_ready(root, mid):
+                st['verify'] = 'pending'
+            stopped.append(mid)
+            _wj(root / 'state.json', state)
+        append_log(root, {'event': 'resource_migration', 'resource': 'openai', 'stopped': stopped})
+    return {'stopped': stopped, 'resource': 'openai'}
 
 
 def writer_finished(root: Path, mid: str, st: dict[str, Any]) -> dict[str, Any]:
@@ -626,10 +664,13 @@ def run_trial(mid: str) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('command', choices=['dry-run', 'tick', 'state', 'trial'])
+    p.add_argument('command', choices=['dry-run', 'tick', 'state', 'trial', 'migrate-writers'])
     p.add_argument('material_id', nargs='?')
+    p.add_argument('--restart', action='store_true', help='migrate-writers: also restart current-resource writers')
     args = p.parse_args(argv)
-    if args.command == 'trial':
+    if args.command == 'migrate-writers':
+        out = migrate_writers(restart=args.restart)
+    elif args.command == 'trial':
         out = run_trial(args.material_id)
     elif args.command == 'state':
         out = _rj(queue_dir() / 'state.json', {})

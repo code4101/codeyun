@@ -3,9 +3,9 @@
  * session owns authentication refresh, receipts, reconnect drafts and safe undo.
  * Browser drafts are recovery assistance, not a guarantee against tab/device loss.
  */
-import { changed, differences, equal, fromWire, rebaseObjects, reordersOnly, toWire, type Objects, type Change } from './objectState.ts';
+import { changed, differences, equal, fromWire, historyInverse, rebaseObjects, reordersOnly, toWire, type Objects, type Change } from './objectState.ts';
 export type Credentials = { url: string; token: string };
-type Peer = { id: string; userId: number; name: string; color: string; cursor?: { x: number; y: number }; selection: string[] };
+type Peer = { id: string; userId: number; name: string; color: string; cursor?: { x: number; y: number }; selection: string[]; detailsOf?: string | null };
 type Commit = { type: 'commit'; mutationId: string; changes: Change[]; tokens: Record<string, string> };
 type Draft = { base: Objects; working: Objects; pending?: Commit };
 
@@ -217,7 +217,7 @@ export class ObjectSession {
       this.peers = message.peers; this.locks = message.locks; this.render();
     } else if (message.type === 'cursor') {
       const peer = this.peers.find(item => item.id === message.peerId);
-      if (peer) { peer.cursor = message.cursor; peer.selection = message.selection; }
+      if (peer) { peer.cursor = message.cursor; peer.selection = message.selection; peer.detailsOf = message.detailsOf ?? null; }
     } else if (message.type === 'commit' && message.revision > this.revision) {
       if (!await this.applyCommit(message)) { this.socket?.close(); return; }
     }
@@ -318,13 +318,14 @@ export class ObjectSession {
     try {
     await this.flush(); const previous = from[from.length - 1]; if (!previous) return;
     const action = (async () => {
-    const inverse = previous.map(change => ({ id: change.id, before: change.after, after: change.before }));
+    // Field level: only the fields this step changed must still hold its values.
     const matches = this.document.historyMatches ?? equal;
-    if (inverse.some(change => !matches(this.base[change.id] ?? null, change.before))) throw new Error('对象已被其他人修改，不能直接撤销；当前内容已保留');
+    const inverse = historyInverse(previous, this.base, matches);
     await this.acquire(inverse.map(change => change.id));
-    if (inverse.some(change => !matches(this.base[change.id] ?? null, change.before))) throw new Error('对象在获取编辑锁时已更新，撤销未执行');
+    try { historyInverse(previous, this.base, matches); }
+    catch (error) { throw new Error(`获取编辑锁时对象已更新，撤销未执行：${error instanceof Error ? error.message : error}`); }
     const current = await this.document.capture();
-    const restored = changed(current, inverse);
+    const restored = changed(current, historyInverse(previous, current, matches));
     const next = this.document.prepareHistory?.(current, restored) ?? restored;
     const changes = differences(current, next);
     if (changes.some(change => !inverse.some(item => item.id === change.id))) throw new Error('撤销元数据超出已锁定对象');

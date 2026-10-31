@@ -13,6 +13,8 @@
 .codeyun-collaborators { position:fixed;inset:0;pointer-events:none;z-index:55;overflow:hidden; }
 .collaboration-cursor,.collaboration-lock { position:absolute;font:12px sans-serif;white-space:nowrap; }
 .collaboration-cursor { padding:3px;background:var(--background);border-radius:4px; }
+.collaboration-selection { position:absolute;border:2px solid;border-radius:6px;pointer-events:none;box-sizing:border-box; }
+.collaboration-selection > span { position:absolute;left:-2px;bottom:100%;color:#fff;font:12px sans-serif;white-space:nowrap;padding:1px 6px;border-radius:4px 4px 0 0; }
 .collaboration-lock { transform:translateY(-100%);border-bottom:2px solid;background:var(--background);padding:3px 6px; }
 
 /* Multi-document workspaces own one shared bottom mode control. */

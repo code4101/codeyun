@@ -1677,3 +1677,197 @@ def send_voice(context: WeChatContext, chat_name: str, *, tts_text: str | None =
     if (tts_text is None) == (wav_path is None):
         raise ValueError('tts_text 与 wav_path 必须且只能给一个')
     raise NotImplementedError(VOICE_INPUT_BLOCKER)
+
+
+
+# -- Moments (朋友圈), read-only -------------------------------------------
+#
+# WeChat 4.x has no 朋友圈 icon in the nav bar: the compass below 收藏 opens the
+# 发现 list (朋友圈/视频号/搜一搜/游戏/小程序) inside the main window, and 朋友圈
+# shows its timeline in the right pane. Only the wheel is used on the timeline;
+# no post, image, link card, 视频号 tag or the ·· (赞/评论) button is ever clicked.
+
+NAV_X, NAV_Y = 30, {'chat': 110, 'discover': 255}  # client px at the standard size
+MOMENTS_LEFT = 404  # measured: the 发现 list is wider than the chat list, the timeline starts here
+MOMENT_TIME = re.compile(r'^(刚刚|\d+分钟前|\d+小时前|昨天|\d+天前|\d+月\d+日|\d{4}年\d+月\d+日)')
+MOMENT_STOP = ('安全', '下线', '重新登录', '登录异常', '环境异常')
+
+
+def _nav_icon_center(context: WeChatContext, name: str) -> tuple[float, float]:
+    """Nav icon center at the standard window size (WeChatWindows.open aligns it).
+
+    The icons carry no text or UIA name, so each click is proven afterwards
+    (发现 title / 搜索 box) instead of beforehand.
+    """
+    return NAV_X, NAV_Y[name]
+
+
+def unsafe_prompt(texts: list[str]) -> str | None:
+    """First OCR text that looks like a security / offline prompt."""
+    return next((text for text in texts if any(word in text for word in MOMENT_STOP)), None)
+
+
+def _check_safe(context: WeChatContext) -> None:
+    prompt = unsafe_prompt([line['text'] for frame in context.frames for line in context.ocr(frame)])
+    if prompt:
+        raise SceneNotFound(f'出现疑似安全提示「{prompt}」，已停止', context.frames)
+
+
+def discover_rows(lines: list[dict], name: str) -> list[dict]:
+    return [line for line in lines if line['text'].strip() == name and line['x'] < MOMENTS_LEFT]
+
+
+@gui_entry
+def open_moments(context: WeChatContext, *, timeout: float = 6.0) -> None:
+    """发现 (compass) -> the unique 朋友圈 row; proven by a timeline footer in the right pane."""
+    context.observe()
+    context.windows.click(context.main_frame.hwnd, *_nav_icon_center(context, 'discover'))
+    time.sleep(2.0)
+    context.observe()
+    left = context.ocr(context.main_frame, (0, 0, MOMENTS_LEFT, 360))
+    if not any(line['text'].strip() == '发现' for line in left):
+        raise SceneNotFound('点击罗盘后未进入「发现」', context.frames)
+    rows = discover_rows(left, '朋友圈')
+    if len(rows) != 1:
+        raise SceneNotFound(f'「朋友圈」入口命中 {len(rows)} 处，未点击', context.frames)
+    def timeline(ctx):
+        ctx.observe()
+        _check_safe(ctx)
+        frame = ctx.main_frame
+        pane = (MOMENTS_LEFT, 0, frame.size[0] - MOMENTS_LEFT, frame.size[1])
+        return any(MOMENT_TIME.match(line['text'].strip()) for line in ctx.ocr(frame, pane))
+    for attempt in range(2):  # the first click can land while 发现 is still settling
+        context.click_box(context.main_frame, _box(rows[0]))
+        try:
+            context.wait_until(timeline, timeout=timeout, message='朋友圈时间线未出现')
+            return
+        except SceneNotFound:
+            if attempt:
+                raise
+
+
+@gui_entry
+def leave_moments(context: WeChatContext) -> None:
+    """Back to the chat tab (search box visible) so the sender finds its usual scene."""
+    context.observe()
+    context.windows.click(context.main_frame.hwnd, *_nav_icon_center(context, 'chat'))
+    context.wait_until(lambda ctx: bool(ctx.observe() and ctx.find_text('搜索', frame=ctx.main_frame,
+                                                                        box=(60, 0, 280, 90), mode='contains')),
+                       timeout=4.0, message='未回到聊天列表')
+
+
+def media_blocks(image: np.ndarray, box: tuple[int, int, int, int], *, min_side: int = 40) -> list[dict]:
+    """Non-white rectangles (images, video covers, link cards) inside ``box`` of a timeline post."""
+    x, y, w, h = (int(v) for v in box)
+    if w <= 0 or h <= 0:
+        return []
+    gray = cv2.cvtColor(image[y:y + h, x:x + w], cv2.COLOR_BGR2GRAY)
+    mask = cv2.morphologyEx((gray < 246).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
+    blocks = []
+    for index in range(1, count):
+        bx, by, bw, bh, _area = (int(v) for v in stats[index])
+        if bw >= min_side and bh >= min_side:
+            patch = gray[by:by + bh, bx:bx + bw]
+            blocks.append({'x': x + bx, 'y': y + by, 'w': bw, 'h': bh,
+                           'mean': float(patch.mean()), 'std': float(patch.std())})
+    return blocks
+
+
+def is_link_card(block: dict, lines: list[dict]) -> bool:
+    """Link cards are flat light-grey panels with a title inside, unlike photos."""
+    inside = any(block['x'] <= line['x'] < block['x'] + block['w'] and block['y'] <= line['y'] < block['y'] + block['h']
+                 for line in lines)
+    return block['mean'] > 225 and block['std'] < 30 and block['h'] < 120 and inside
+
+
+def parse_moments_page(image: np.ndarray, lines: list[dict], *, left: int = MOMENTS_LEFT) -> list[dict]:
+    """Complete posts (author line through time footer) in one timeline frame.
+
+    A post is the run of lines between two footers; its first line is the
+    author, the following left-aligned lines within 30 px of each other are the
+    text, everything else down to the footer is media (counted from pixels).
+    The run above the first footer is only a post when its author is not cut off.
+    """
+    width = image.shape[1]
+    # author, text and footer share the column right of the avatars; cover owner,
+    # poster text inside images and the ·· button lie elsewhere
+    stamps = sorted(int(line['x']) for line in lines if line['x'] >= left and MOMENT_TIME.match(line['text'].strip()))
+    if not stamps:
+        return []
+    col = stamps[len(stamps) // 2]
+    column = sorted((line for line in lines if abs(line['x'] - col) <= 12),
+                    key=lambda line: (line['y'], line['x']))
+    posts, start = [], -1
+    for index, footer in enumerate(column):
+        stamp = footer['text'].strip()
+        if not MOMENT_TIME.match(stamp):
+            continue
+        body, first, start = column[start + 1:index], start < 0, index
+        if not body or (first and body[0]['y'] < 40):
+            continue
+        author, text_lines = body[0], []
+        last = author
+        for item in body[1:]:
+            if abs(item['x'] - author['x']) > 6 or item['y'] - (last['y'] + last['h']) > 30 or item['h'] > 24:
+                break
+            text_lines.append(item)
+            last = item
+        media_top = last['y'] + last['h'] + 4
+        blocks = media_blocks(image, (author['x'] - 2, media_top, width - 80 - author['x'],
+                                      footer['y'] - 6 - media_top))
+        cards = [block for block in blocks if is_link_card(block, lines)]
+        video = '视频号' in stamp
+        posts.append({
+            'author': author['text'].strip(),
+            'text': '\n'.join(item['text'].strip() for item in text_lines),
+            'time': MOMENT_TIME.match(stamp).group(0),
+            'image_count': 0 if video else len(blocks) - len(cards),
+            'has_link_card': bool(cards),
+            'has_video': video,
+            'y': int(author['y']),
+        })
+    return posts
+
+
+def moment_key(post: dict) -> tuple:
+    return post['author'], post['text'][:40], post['time']
+
+
+def frame_moved(before: np.ndarray, after: np.ndarray) -> bool:
+    return before.shape != after.shape or float(np.abs(before.astype(np.int16) - after.astype(np.int16)).mean()) > 1.0
+
+
+@gui_entry
+def read_moments(context: WeChatContext, max_pages: int = 5, *, screenshots: Path | None = None,
+                 settle: float = 1.2) -> list[dict]:
+    """Open 朋友圈, read ``max_pages`` screens below the first (wheel only), return posts top-down.
+
+    Read-only: the only clicks are the 发现 compass, the unique 朋友圈 row and,
+    finally, the chat nav icon. Stops early when the timeline no longer moves
+    and at any security/offline prompt.
+    """
+    open_moments(context)
+    posts: dict[tuple, dict] = {}
+    try:
+        previous = None
+        for page in range(max_pages + 1):
+            frame = context.main_frame
+            if screenshots is not None:
+                screenshots.mkdir(parents=True, exist_ok=True)
+                cv2.imencode('.png', frame.image)[1].tofile(str(screenshots / f'page{page:02d}.png'))
+            _check_safe(context)
+            pane = (MOMENTS_LEFT, 0, frame.size[0] - MOMENTS_LEFT, frame.size[1])
+            for post in parse_moments_page(frame.image, context.ocr(frame, pane)):
+                posts.setdefault(moment_key(post), {**post, 'page': page})
+            if page == max_pages or (previous is not None and not frame_moved(previous, frame.image)):
+                break
+            previous = frame.image
+            for _ in range(5):
+                context.windows.scroll(frame.hwnd, (MOMENTS_LEFT + frame.size[0]) / 2, frame.size[1] * 0.6, -120)
+                time.sleep(0.2)
+            time.sleep(settle)
+            context.observe()
+    finally:
+        leave_moments(context)
+    return list(posts.values())

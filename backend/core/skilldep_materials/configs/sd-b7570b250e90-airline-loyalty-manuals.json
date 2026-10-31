@@ -1,0 +1,38 @@
+{
+  "config_name": "sd-b7570b250e90-airline-loyalty-manuals",
+  "material_id": "sd-b7570b250e90",
+  "name": "航司常旅客计划会员手册（升级、保级、降级、积分有效期）",
+  "mode": "list",
+  "source_url": "https://easternmiles.ceair.com/member/huiyuanshouce/app/zlxz/vipRight2.html",
+  "content_selector": "body",
+  "title_selector": "title",
+  "list": [
+    {
+      "name": "东方万里行 升续级标准与降级规则",
+      "url": "https://easternmiles.ceair.com/member/huiyuanshouce/app/zlxz/vipRight2.html"
+    },
+    {
+      "name": "凤凰知音 贵宾会员级别（升级/保级/降级）",
+      "url": "https://static.airchina.com.cn/cms/1574323395560996864.pdf"
+    },
+    {
+      "name": "南航明珠俱乐部 会员手册",
+      "url": "https://skypearl.csair.com/cn/tools/cn.pdf"
+    },
+    {
+      "name": "南航明珠里程有效期",
+      "url": "https://www.csair.com/cn/tourguide/faq/club/validity.shtml"
+    }
+  ],
+  "out_dir": "F:/CodeYun/materials/m2610skilldependency/orchestration/cross-site-sourceparts-C2/raw-aggregate/sd-b7570b250e90-two-parts",
+  "max_bytes": 21474836480,
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "timeout": 120,
+  "scope_note": "国航 26 页、南航 31 页 PDF 已全部取到并核验哈希；主文件和其他部分待取；未做结构化成品",
+  "headers": {
+    "User-Agent": "Mozilla/5.0"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "config_name": "sd-54d4d5516cea-hospital-record-quality",
+  "material_id": "sd-54d4d5516cea",
+  "name": "各省市住院病历质量评分（评定）标准",
+  "mode": "list",
+  "source_url": "http://chisc.net/CIOjulebu/xgbz/2011-04-08/53.html",
+  "list": [
+    {
+      "name": "四川省住院病历质量评分标准（2011 年转载）",
+      "url": "http://www.chisc.net/CIOjulebu/xgbz/2011-04-08/53.html"
+    },
+    {
+      "name": "四川省卫健委答复：住院病历质量评定标准（2023 年版）依据",
+      "url": "https://wsjkw.sc.gov.cn/scwsjkw/hd1/lyxd/2023/10/11/b96a807b922f491aaa01b18908a247ba.shtml"
+    },
+    {
+      "name": "深圳市地方标准《妇幼保健住院病历质量评价规范》解读",
+      "url": "https://wjw.sz.gov.cn/attachment/1/1496/1496175/11638968.pdf"
+    },
+    {
+      "name": "江苏省医院电子病历系统评价标准与细则（引用《江苏省医院住院病历质量判定标准》）",
+      "url": "https://www.xyfsy.com/article/919.html"
+    }
+  ],
+  "max_items": 100000,
+  "max_files": 1000000,
+  "max_bytes": 21474836480,
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "out_dir": "F:/data/m2610skilldep/医疗/医疗质量管理/各省市住院病历质量评分（评定）标准_sd-54d4d5516cea"
+}

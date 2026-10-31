@@ -1,0 +1,31 @@
+{
+  "config_name": "sd-d9584aa77931-guizhou-rdwd",
+  "material_id": "sd-d9584aa77931",
+  "name": "贵州省税务局 12366 热点问答",
+  "mode": "article",
+  "method": "GET",
+  "list_url_first": "https://guizhou.chinatax.gov.cn/wjjb/rdwd/",
+  "list_url": "https://guizhou.chinatax.gov.cn/wjjb/rdwd/index_{page}.html",
+  "page_start": 0,
+  "max_pages": 40,
+  "list_format": "html",
+  "link_selector": "div.NewsList a",
+  "link_pattern": "t20.*\\.html",
+  "content_selector": "#Zoom, .content",
+  "title_selector": "meta[name='ArticleTitle']",
+  "time_selector": "meta[name='PubDate']",
+  "attachment_selector": "a[href]",
+  "attachment_pattern": "\\.(pdf|docx?|xlsx?|pptx?|zip|rar|ofd)$",
+  "headers": {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+  },
+  "max_items": 100000,
+  "max_bytes": 21474836480,
+  "max_files": 100000,
+  "interval_seconds": [10, 20],
+  "timeout": 60,
+  "source_url": "https://guizhou.chinatax.gov.cn/wjjb/rdwd/",
+  "out_dir": "F:/CodeYun/materials/m2610skilldependency/staging/public-next20-20261021/sd-d9584aa77931",
+  "scope_note": "贵州省税务局 12366 热点问答 {count} 页/共 {total} 页，HTML+txt"
+}
