@@ -1,0 +1,39 @@
+{
+  "config_name": "sd-d7e3f8e57bf6-jczdal",
+  "material_id": "sd-d7e3f8e57bf6",
+  "name": "最高检指导性案例",
+  "mode": "article",
+  "list_format": "html",
+  "method": "GET",
+  "source_url": "https://www.spp.gov.cn/spp/jczdal/index.shtml",
+  "list_url": "https://www.spp.gov.cn/spp/jczdal/index_{page}.shtml",
+  "page_start": 2,
+  "max_pages": 2,
+  "link_selector": "a[href]",
+  "link_pattern": "/spp/jczdal/\\d{6}/t\\d+_\\d+\\.shtml$",
+  "content_selector": "#fontzoom",
+  "title_selector": "title",
+  "time_selector": "meta[name='firstpublishedtime']",
+  "max_items": 100,
+  "max_bytes": 21474836480,
+  "interval_seconds": [10, 20],
+  "out_dir": "F:/CodeYun/materials/m2610skilldependency/sd-d7e3f8e57bf6",
+  "scope_note": "最高检指导性案例 63 批详情页 HTML+txt 已取 {count} 条/共 {total} 条；单素材上限 20GB，未超过上限",
+  "sections": [
+    {
+      "name": "第三十四至六十三批",
+      "source_url": "https://www.spp.gov.cn/spp/jczdal/index.shtml",
+      "list_url": "https://www.spp.gov.cn/spp/jczdal/index.shtml",
+      "link_pattern": "/spp/jczdal/\\d{6}/t\\d+_\\d+\\.shtml$",
+      "max_pages": 1
+    },
+    {
+      "name": "第三至三十三批",
+      "source_url": "https://www.spp.gov.cn/spp/jczdal/index_2.shtml",
+      "list_url": "https://www.spp.gov.cn/spp/jczdal/index_{page}.shtml",
+      "page_start": 2,
+      "max_pages": 2,
+      "link_pattern": "/spp/jczdal/\\d{6}/t\\d+_\\d+\\.shtml$"
+    }
+  ]
+}

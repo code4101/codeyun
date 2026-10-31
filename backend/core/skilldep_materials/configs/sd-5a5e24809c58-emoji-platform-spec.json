@@ -1,0 +1,41 @@
+{
+  "config_name": "sd-5a5e24809c58-emoji-platform-spec",
+  "material_id": "sd-5a5e24809c58",
+  "name": "表情平台上架规格与审核规则（微信、QQ、搜狗输入法）",
+  "mode": "list",
+  "source_url": "https://open.shouji.sogou.com/instructions/",
+  "content_selector": "body",
+  "title_selector": "title",
+  "list": [
+    {
+      "name": "微信表情开放平台 制作规范与审核标准（官方，wap 页）",
+      "url": "https://sticker.weixin.qq.com/cgi-bin/mmemoticon-bin/readtemplate?t=wap/guide/main"
+    },
+    {
+      "name": "微信表情开放平台 截屏及真人表情投稿指南（官方）",
+      "url": "https://sticker.weixin.qq.com/cgi-bin/mmemoticon-bin/readtemplate?t=guide%2Freal"
+    },
+    {
+      "name": "微信表情尺寸规范 2026 转述",
+      "url": "https://gifbqb.com/blog/wechat-sticker-spec-2026"
+    },
+    {
+      "name": "QQ 表情上架规格（站酷转述）",
+      "url": "https://www.zcool.com.cn/article/ZODc2ODMy.html"
+    },
+    {
+      "name": "搜狗输入法皮肤表情开放平台 投稿规格与审核标准（官方）",
+      "url": "https://open.shouji.sogou.com/instructions/"
+    }
+  ],
+  "out_dir": "F:/CodeYun/materials/m2610skilldependency/sd-5a5e24809c58",
+  "max_bytes": 21474836480,
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "scope_note": "表情平台规格：微信 wap 指南 + 真人/截屏指南 + 转述、QQ 转述、搜狗官方页 {count}/{total}，已取 sogou 跳过，上限 20GB，超出未取",
+  "headers": {
+    "User-Agent": "Mozilla/5.0"
+  }
+}

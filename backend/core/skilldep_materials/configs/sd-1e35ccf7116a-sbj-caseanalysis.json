@@ -1,0 +1,38 @@
+{
+  "config_name": "sd-1e35ccf7116a-sbj-caseanalysis",
+  "material_id": "sd-1e35ccf7116a",
+  "name": "商标局 案例评析：商标异议、评审典型案例",
+  "mode": "article",
+  "list_format": "html",
+  "source_url": "https://sbj.cnipa.gov.cn/caseanalysis/index.html",
+  "list_url_first": "https://sbj.cnipa.gov.cn/caseanalysis/index.html",
+  "list_url": "https://sbj.cnipa.gov.cn/caseanalysis/index_{page}.html",
+  "page_start": 1,
+  "max_pages": 7,
+  "link_selector": "a.guide-title[href]",
+  "link_pattern": "/caseanalysis/.+\\.html$",
+  "content_selector": ".detail-content",
+  "title_selector": ".detail-title",
+  "time_selector": ".detail-date",
+  "attachment_selector": ".detail-content a[href]",
+  "attachment_pattern": "\\.(pdf|docx?|xlsx?|pptx?|zip|rar|mp4|mov)$",
+  "attachment_domains": [
+    "sbj.cnipa.gov.cn"
+  ],
+  "max_items": 200,
+  "max_files": 1000,
+  "max_bytes": 21474836480,
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "timeout": 120,
+  "mediawiki": true,
+  "out_dir": "F:/CodeYun/materials/m2610skilldependency/orchestration/four-raw-publication-fast/publication/sd-1e35ccf7116a",
+  "scope_note": "商标局案例评析：{count}/{total} 篇（列表页 1-7，含视频页 HTML+txt；声称 117 篇）",
+  "headers": {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "zh-CN,zh;q=0.9"
+  }
+}

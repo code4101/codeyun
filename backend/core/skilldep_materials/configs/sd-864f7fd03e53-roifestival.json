@@ -1,0 +1,330 @@
+{
+  "mode": "article",
+  "material_id": "sd-864f7fd03e53",
+  "name": "金投赏历届作品",
+  "out_dir": "F:/data/m2610skilldep/市场营销/营销策划与 Campaign/金投赏历届作品_sd-864f7fd03e53/originals/sd-864f7fd03e53",
+  "config_name": "sd-864f7fd03e53-roifestival",
+  "source_url": "http://winner.roifestival.com/cn",
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "timeout": 60,
+  "trust_env": true,
+  "list_format": "html",
+  "link_selector": "a[href*='/cn/winners/detail/']",
+  "link_pattern": "/cn/winners/detail/",
+  "content_selector": "#contentBlock",
+  "title_selector": "title",
+  "attachment_selector": "img[src*='roifestival-storage']",
+  "attachment_pattern": "\\.(jpg|jpeg|png|gif|webp)$",
+  "attachment_domains": [
+    "roifestival-storage.www.comocloud.net"
+  ],
+  "max_bytes": 21474836480,
+  "max_items": 100000,
+  "max_files": 100000,
+  "sections": [
+    {
+      "name": "2015-44e90",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/44e90?year=2015",
+      "max_pages": 1
+    },
+    {
+      "name": "2015-5179b",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/5179b?year=2015",
+      "max_pages": 1
+    },
+    {
+      "name": "2015-60e9c",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/60e9c?year=2015",
+      "max_pages": 1
+    },
+    {
+      "name": "2015-7d39a",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/7d39a?year=2015",
+      "max_pages": 1
+    },
+    {
+      "name": "2015-a6699",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/a6699?year=2015",
+      "max_pages": 1
+    },
+    {
+      "name": "2016-22686",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/22686?year=2016",
+      "max_pages": 1
+    },
+    {
+      "name": "2016-408e",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/408e?year=2016",
+      "max_pages": 1
+    },
+    {
+      "name": "2016-bb88",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/bb88?year=2016",
+      "max_pages": 1
+    },
+    {
+      "name": "2016-cd09",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/cd09?year=2016",
+      "max_pages": 1
+    },
+    {
+      "name": "2016-e6ff",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/e6ff?year=2016",
+      "max_pages": 1
+    },
+    {
+      "name": "2017-01f88",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/01f88?year=2017",
+      "max_pages": 1
+    },
+    {
+      "name": "2017-21080",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/21080?year=2017",
+      "max_pages": 1
+    },
+    {
+      "name": "2017-42ab",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/42ab?year=2017",
+      "max_pages": 1
+    },
+    {
+      "name": "2017-a0dc",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/a0dc?year=2017",
+      "max_pages": 1
+    },
+    {
+      "name": "2017-df889",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/df889?year=2017",
+      "max_pages": 1
+    },
+    {
+      "name": "2018-0568b",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/0568b?year=2018",
+      "max_pages": 1
+    },
+    {
+      "name": "2018-7c096",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/7c096?year=2018",
+      "max_pages": 1
+    },
+    {
+      "name": "2018-c988c",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/c988c?year=2018",
+      "max_pages": 1
+    },
+    {
+      "name": "2018-ed195",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/ed195?year=2018",
+      "max_pages": 1
+    },
+    {
+      "name": "2018-edd9d",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/edd9d?year=2018",
+      "max_pages": 1
+    },
+    {
+      "name": "2019-0e208",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/0e208?year=2019",
+      "max_pages": 1
+    },
+    {
+      "name": "2019-57f06",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/57f06?year=2019",
+      "max_pages": 1
+    },
+    {
+      "name": "2019-85507",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/85507?year=2019",
+      "max_pages": 1
+    },
+    {
+      "name": "2019-ba80d",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/ba80d?year=2019",
+      "max_pages": 1
+    },
+    {
+      "name": "2019-f2705",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/f2705?year=2019",
+      "max_pages": 1
+    },
+    {
+      "name": "2020-140a7",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/140a7?year=2020",
+      "max_pages": 1
+    },
+    {
+      "name": "2020-17da6",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/17da6?year=2020",
+      "max_pages": 1
+    },
+    {
+      "name": "2020-609a5",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/609a5?year=2020",
+      "max_pages": 1
+    },
+    {
+      "name": "2020-e15a8",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/e15a8?year=2020",
+      "max_pages": 1
+    },
+    {
+      "name": "2020-e30a9",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/e30a9?year=2020",
+      "max_pages": 1
+    },
+    {
+      "name": "2021-347aa",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/347aa?year=2021",
+      "max_pages": 1
+    },
+    {
+      "name": "2021-599bd",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/599bd?year=2021",
+      "max_pages": 1
+    },
+    {
+      "name": "2021-d1fac",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/d1fac?year=2021",
+      "max_pages": 1
+    },
+    {
+      "name": "2021-e1fab",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/e1fab?year=2021",
+      "max_pages": 1
+    },
+    {
+      "name": "2021-e6ca0",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/e6ca0?year=2021",
+      "max_pages": 1
+    },
+    {
+      "name": "2022-267bc",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/267bc?year=2022",
+      "max_pages": 1
+    },
+    {
+      "name": "2022-61abb",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/61abb?year=2022",
+      "max_pages": 1
+    },
+    {
+      "name": "2022-77cc5",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/77cc5?year=2022",
+      "max_pages": 1
+    },
+    {
+      "name": "2022-920cd",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/920cd?year=2022",
+      "max_pages": 1
+    },
+    {
+      "name": "2022-924ba",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/924ba?year=2022",
+      "max_pages": 1
+    },
+    {
+      "name": "2023-65acb",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/65acb?year=2023",
+      "max_pages": 1
+    },
+    {
+      "name": "2023-937c9",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/937c9?year=2023",
+      "max_pages": 1
+    },
+    {
+      "name": "2023-b05c8",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/b05c8?year=2023",
+      "max_pages": 1
+    },
+    {
+      "name": "2023-cb3ca",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/cb3ca?year=2023",
+      "max_pages": 1
+    },
+    {
+      "name": "2023-ec8c0",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/ec8c0?year=2023",
+      "max_pages": 1
+    },
+    {
+      "name": "2024-1beda",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/1beda?year=2024",
+      "max_pages": 1
+    },
+    {
+      "name": "2024-61fd0",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/61fd0?year=2024",
+      "max_pages": 1
+    },
+    {
+      "name": "2024-9e5db",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/9e5db?year=2024",
+      "max_pages": 1
+    },
+    {
+      "name": "2024-a20ed",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/a20ed?year=2024",
+      "max_pages": 1
+    },
+    {
+      "name": "2024-dd3dc",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/dd3dc?year=2024",
+      "max_pages": 1
+    },
+    {
+      "name": "2025-18ee0",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/18ee0?year=2025",
+      "max_pages": 1
+    },
+    {
+      "name": "2025-5d0e8",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/5d0e8?year=2025",
+      "max_pages": 1
+    },
+    {
+      "name": "2025-731e6",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/731e6?year=2025",
+      "max_pages": 1
+    },
+    {
+      "name": "2025-bd4e7",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/bd4e7?year=2025",
+      "max_pages": 1
+    },
+    {
+      "name": "2025-e86e9",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/e86e9?year=2025",
+      "max_pages": 1
+    },
+    {
+      "name": "2026-4d4ec",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/4d4ec?year=2026",
+      "max_pages": 1
+    },
+    {
+      "name": "2026-58af5",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/58af5?year=2026",
+      "max_pages": 1
+    },
+    {
+      "name": "2026-a77f6",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/a77f6?year=2026",
+      "max_pages": 1
+    },
+    {
+      "name": "2026-d74eb",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/d74eb?year=2026",
+      "max_pages": 1
+    },
+    {
+      "name": "2026-e48fd",
+      "list_url": "http://winner.roifestival.com/cn/winners/list_award/e48fd?year=2026",
+      "max_pages": 1
+    }
+  ],
+  "scope_note": "{count} 份/共 {total} 份"
+}

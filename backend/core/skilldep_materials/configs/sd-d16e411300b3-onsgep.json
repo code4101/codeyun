@@ -1,0 +1,105 @@
+{
+ "config_name": "sd-d16e411300b3-onsgep",
+ "material_id": "sd-d16e411300b3",
+ "name": "全国教育科学规划领导小组办公室·立项与成果数据",
+ "mode": "article",
+ "list_format": "html",
+ "source_url": "http://onsgep.moe.edu.cn/",
+ "link_selector": "a[href*='/post/view/']",
+ "content_selector": ".mce-content-body",
+ "title_selector": "h3.fnt45",
+ "time_selector": ".article-otherBase",
+ "attachment_selector": ".mce-content-body a[href], .mce-content-body iframe[src]",
+ "attachment_domains": [
+  "onsgep.moe.edu.cn"
+ ],
+ "max_items": 100000,
+ "max_files": 1000000,
+ "max_bytes": 21474836480,
+ "interval_seconds": [
+  10,
+  20
+ ],
+ "out_dir": "F:/data/m2610skilldep/教育/教研、管理与质量保障/全国教育科学规划领导小组办公室·立项与成果数据_sd-d16e411300b3",
+ "scope_note": "onsgep.moe.edu.cn 列表/门户全量续采（预估200MB，20GB上限），{count} 个文件已取/共 {total} 个条目；超出20GB部分留待后续",
+ "sections": [
+  {
+   "name": "通知公告",
+   "list_url": "https://onsgep.moe.edu.cn/tzgg?page={page}"
+  },
+  {
+   "name": "新闻",
+   "list_url": "https://onsgep.moe.edu.cn/news?page={page}"
+  },
+  {
+   "name": "优秀成果",
+   "list_url": "https://onsgep.moe.edu.cn/cgjc/yxcg?page={page}"
+  },
+  {
+   "name": "优秀成果奖",
+   "list_url": "https://onsgep.moe.edu.cn/cgjc/yxcgj?page={page}"
+  },
+  {
+   "name": "科研规划",
+   "list_url": "https://onsgep.moe.edu.cn/glgz/ghgy?page={page}"
+  },
+  {
+   "name": "管理办法",
+   "list_url": "https://onsgep.moe.edu.cn/glgz/glbf?page={page}"
+  },
+  {
+   "name": "课题鉴定",
+   "list_url": "https://onsgep.moe.edu.cn/glgz/ktjd?page={page}"
+  },
+  {
+   "name": "课题申报",
+   "list_url": "https://onsgep.moe.edu.cn/glgz/ktsb?page={page}"
+  },
+  {
+   "name": "专家指南",
+   "list_url": "https://onsgep.moe.edu.cn/glgz/zqgl?page={page}"
+  },
+  {
+   "name": "经费数据",
+   "list_url": "https://onsgep.moe.edu.cn/xmgl/jfsj?page={page}"
+  },
+  {
+   "name": "结项数据",
+   "list_url": "https://onsgep.moe.edu.cn/xmgl/jxsj?page={page}"
+  },
+  {
+   "name": "课题动态",
+   "list_url": "https://onsgep.moe.edu.cn/xmgl/ktdt?page={page}"
+  },
+  {
+   "name": "立项数据",
+   "list_url": "https://onsgep.moe.edu.cn/xmgl/lxsj?page={page}"
+  },
+  {
+   "name": "专题-教育",
+   "list_url": "https://onsgep.moe.edu.cn/zthd/education?page={page}",
+   "max_pages": 1
+  },
+  {
+   "name": "专题-论坛",
+   "list_url": "https://onsgep.moe.edu.cn/zthd/forum?page={page}",
+   "max_pages": 1
+  },
+  {
+   "name": "专题-会议",
+   "list_url": "https://onsgep.moe.edu.cn/zthd/meeting?page={page}",
+   "max_pages": 1
+  },
+  {
+   "name": "专题-培训",
+   "list_url": "https://onsgep.moe.edu.cn/zthd/train?page={page}",
+   "max_pages": 1
+  },
+  {
+   "name": "专题-学术活动",
+   "list_url": "https://onsgep.moe.edu.cn/zthd/xshd?page={page}",
+   "max_pages": 1
+  }
+ ],
+ "trust_env": false
+}

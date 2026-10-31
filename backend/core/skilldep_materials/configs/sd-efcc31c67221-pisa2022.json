@@ -1,0 +1,19 @@
+{
+  "material_id": "sd-efcc31c67221",
+  "name": "PISA 2022 数据库",
+  "config_name": "sd-efcc31c67221-pisa2022",
+  "out_dir": "F:/data/m2610skilldep/教育/学习评价与教育测量/PISA 2022 数据库_sd-efcc31c67221/originals/sd-efcc31c67221",
+  "list_url": "https://webfs.oecd.org/pisa2022/index.html",
+  "list_format": "html",
+  "link_selector": "a[href]",
+  "link_pattern": "(?i)\\.(pdf|docx?|xlsx?|csv|zip|rar|7z|json|txt|pptx?|wps|et|parquet|jsonl|gz|tar)(\\?|$)",
+  "items_path": "items",
+  "attachment_url": "{url}",
+  "interval_seconds": [10, 15],
+  "max_bytes": 21474836480,
+  "timeout": 300,
+  "source_url": "https://webfs.oecd.org/pisa2022/index.html",
+  "headers": {
+    "Referer": "https://webfs.oecd.org/pisa2022/index.html"
+  }
+}

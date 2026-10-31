@@ -12,13 +12,16 @@ from backend.models import SheetDocument, WorkbookDocument, WorkbookSheetLink
 def reconcile_monthly_course_registry() -> list[int]:
     """Register attendance-created workbooks and inherit template access grants.
 
-    This is a navigation/access projection only. Creating courses and repairing
+    Covers monthly manifests and B-class ``ensure_zen_course`` manifests (grants
+    inherited from the structural seed workbook). This is a navigation/access
+    projection only. Creating courses and repairing
     summary links remain atomic operations in the independent attendance API.
     """
     from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
     ensure_attendance_engine_importable()
     from xlsln.kq5034.engine.client import LocalAttendanceSheetClient
     from xlsln.kq5034.engine.monthly_courses import list_monthly_course_manifests
+    from xlsln.kq5034.engine.zen_courses import list_zen_course_manifests
     from backend.models import ResourceAccessGrant
     from backend.core.resources.identity import ensure_resource_identity
     from backend.core.resources.sheet_refs import workbook_ref_aliases, sheet_ref_aliases
@@ -38,7 +41,7 @@ def reconcile_monthly_course_registry() -> list[int]:
                 values["resource_id"] = str(target_id)
                 session.add(ResourceAccessGrant(**values))
 
-        for manifest in list_monthly_course_manifests():
+        for manifest in [*list_monthly_course_manifests(), *list_zen_course_manifests()]:
             for course in manifest["courses"]:
                 wid = course["workbook_id"]
                 source = session.exec(select(WorkbookDocument).where(

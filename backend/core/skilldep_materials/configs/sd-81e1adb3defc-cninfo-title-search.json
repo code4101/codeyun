@@ -1,0 +1,58 @@
+{
+  "config_name": "sd-81e1adb3defc-cninfo-title-search",
+  "material_id": "sd-81e1adb3defc",
+  "name": "巨潮资讯 标题检索：股权收购资产评估报告、评估说明、估值报告与要约收购报告书",
+  "method": "GET",
+  "list_url": "http://www.cninfo.com.cn/new/fulltextSearch/full?searchkey=%E8%B5%84%E4%BA%A7%E8%AF%84%E4%BC%B0%E8%AF%B4%E6%98%8E&isfulltext=false&sortName=pubdate&sortType=desc&pageNum={page}&pageSize={page_size}&type=",
+  "source_url": "http://www.cninfo.com.cn/new/fulltextSearch/full?searchkey=%E8%B5%84%E4%BA%A7%E8%AF%84%E4%BC%B0%E8%AF%B4%E6%98%8E&isfulltext=false&sortName=pubdate&sortType=desc",
+  "page_start": 1,
+  "page_size": 100,
+  "items_path": "announcements",
+  "total_path": "totalAnnouncement",
+  "key_field": "announcementId",
+  "attachment_url": "http://static.cninfo.com.cn/{adjunctUrl}",
+  "csv_fields": [
+    "announcementId",
+    "secCode",
+    "secName",
+    "orgId",
+    "announcementTitle",
+    "announcementTime",
+    "adjunctUrl",
+    "adjunctSize",
+    "adjunctType"
+  ],
+  "headers": {
+    "Referer": "http://www.cninfo.com.cn/new/fulltextSearch?notautosubmit=&keyWord=资产评估说明",
+    "Accept": "application/json, text/plain, */*"
+  },
+  "max_bytes": 21474836480,
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "out_dir": "F:/data/m2610skilldep/金融/私募股权/巨潮资讯 标题检索：股权收购资产评估报告、评估说明、估值报告与要约收购报告书_sd-81e1adb3defc/originals/sd-81e1adb3defc",
+  "scope_note": "巨潮资讯 标题检索（资产评估说明/估值报告/要约收购报告书/资产评估报告） {count} 份/共 {total} 份；单素材上限 20GB，超出部分在 scope.note 说明余量，后续按列表翻页续取",
+  "sections": [
+    {
+      "name": "资产评估说明",
+      "source_url": "http://www.cninfo.com.cn/new/fulltextSearch/full?searchkey=%E8%B5%84%E4%BA%A7%E8%AF%84%E4%BC%B0%E8%AF%B4%E6%98%8E&isfulltext=false&sortName=pubdate&sortType=desc",
+      "list_url": "http://www.cninfo.com.cn/new/fulltextSearch/full?searchkey=%E8%B5%84%E4%BA%A7%E8%AF%84%E4%BC%B0%E8%AF%B4%E6%98%8E&isfulltext=false&sortName=pubdate&sortType=desc&pageNum={page}&pageSize={page_size}&type="
+    },
+    {
+      "name": "估值报告",
+      "source_url": "http://www.cninfo.com.cn/new/fulltextSearch/full?searchkey=%E4%BC%B0%E5%80%BC%E6%8A%A5%E5%91%8A&isfulltext=false&sortName=pubdate&sortType=desc",
+      "list_url": "http://www.cninfo.com.cn/new/fulltextSearch/full?searchkey=%E4%BC%B0%E5%80%BC%E6%8A%A5%E5%91%8A&isfulltext=false&sortName=pubdate&sortType=desc&pageNum={page}&pageSize={page_size}&type="
+    },
+    {
+      "name": "要约收购报告书",
+      "source_url": "http://www.cninfo.com.cn/new/fulltextSearch/full?searchkey=%E8%A6%81%E7%BA%A6%E6%94%B6%E8%B4%AD%E6%8A%A5%E5%91%8A%E4%B9%A6&isfulltext=false&sortName=pubdate&sortType=desc",
+      "list_url": "http://www.cninfo.com.cn/new/fulltextSearch/full?searchkey=%E8%A6%81%E7%BA%A6%E6%94%B6%E8%B4%AD%E6%8A%A5%E5%91%8A%E4%B9%A6&isfulltext=false&sortName=pubdate&sortType=desc&pageNum={page}&pageSize={page_size}&type="
+    },
+    {
+      "name": "资产评估报告",
+      "source_url": "http://www.cninfo.com.cn/new/fulltextSearch/full?searchkey=%E8%B5%84%E4%BA%A7%E8%AF%84%E4%BC%B0%E6%8A%A5%E5%91%8A&isfulltext=false&sortName=pubdate&sortType=desc",
+      "list_url": "http://www.cninfo.com.cn/new/fulltextSearch/full?searchkey=%E8%B5%84%E4%BA%A7%E8%AF%84%E4%BC%B0%E6%8A%A5%E5%91%8A&isfulltext=false&sortName=pubdate&sortType=desc&pageNum={page}&pageSize={page_size}&type="
+    }
+  ]
+}

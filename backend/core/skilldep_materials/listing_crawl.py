@@ -163,6 +163,8 @@ class ListingCrawler:
         self.out = Path(cfg['out_dir'])
         self.files = self.out / 'files'
         self.session = session or requests.Session()
+        if cfg.get('trust_env') is not None:
+            self.session.trust_env = bool(cfg.get('trust_env'))
         if session is None:
             # HTTP headers are latin-1: percent-encode non-ASCII (e.g. a Chinese Referer).
             self.session.headers.update({'User-Agent': USER_AGENT, **{
@@ -280,13 +282,15 @@ class ListingCrawler:
         soup = BeautifulSoup(html, 'html.parser')
         content = soup.select_one(cfg['content_selector'])
         text = content.get_text('\n', strip=True) if content else ''
+        title = (_select_text(soup, cfg.get('title_selector') or 'h1')
+                 or (soup.title.get_text(strip=True) if soup.title else ''))
+        if not text and title:
+            text = title
         if not text:
             low = html.lower()
             if hit := next((t for t in cfg.get('captcha_texts') or CAPTCHA_TEXTS if t.lower() in low), None):
                 self._block(f'页面出现验证码（“{hit}”），停止且不绕过', url)
             raise NoContent('正文选择器未匹配到内容')
-        title = (_select_text(soup, cfg.get('title_selector') or 'h1')
-                 or (soup.title.get_text(strip=True) if soup.title else ''))
         published = _select_text(soup, cfg.get('time_selector') or 'meta[property="article:published_time"]')
         labels = {k: _label_text(soup, k) for k in cfg.get('meta_labels') or []}
         head = ''.join(f'{k}：{v}\n' for k, v in labels.items())
@@ -385,7 +389,8 @@ class ListingCrawler:
                     break
             self.state['status'] = 'done'
             if (self.state.get('total') is None and self.cfg.get('list_format') == 'html' and rows
-                    and not self.state.get('stopped_reason')):
+                    and not self.state.get('stopped_reason')) or (self.state.get('total') is None and self.cfg.get('list_format') == 'html' and rows
+                    and self.state.get('stopped_reason') == 'max_bytes'):
                 self.state['total'] = len(rows)  # HTML 列表无总数：按 link_pattern/max_pages 划定的范围取全即算全量
         except SiteBlocked as exc:
             self.state.update(status='refused', error=str(exc))
@@ -441,6 +446,7 @@ class ListingCrawler:
         page, page_end = int(cfg.get('page_start', 1)), cfg.get('max_pages')
         cursor: str | None = None
         count = 0
+        self._prev_page_keys = None
         while count < max_items:
             if page_end and page > int(cfg.get('page_start', 1)) + int(page_end) - 1:
                 break
@@ -462,6 +468,12 @@ class ListingCrawler:
                 self.state['total'] = total
             if not items:
                 break
+            # Guard against a non-paginating (fixed) list URL looping forever when max_pages is uncapped:
+            # if the same page of items is fetched twice in a row, stop.
+            _cur_keys = [str((it.get('url') if isinstance(it, dict) else it)) for it in items]
+            if self._prev_page_keys is not None and _cur_keys == self._prev_page_keys:
+                break
+            self._prev_page_keys = _cur_keys
             for item in items:
                 if count >= max_items:
                     break
@@ -574,6 +586,9 @@ class ListingCrawler:
             note += '：' + '，'.join(f'{k} {v} 篇' for k, v in sections.items())
         if self.state.get('status') == 'blocked':
             note += f'（{self.state.get("blocked_at")} 被限制访问后停止：{self.state.get("blocked_reason")}）'
+        if self.state.get('stopped_reason') == 'max_bytes':
+            cap_gb = int(self.cfg.get('max_bytes') or 0) // (1024 ** 3) or 20
+            note += f'（达到单素材 {cap_gb}GB 上限，余量待续采）'
         if skipped := self.state.get('skipped'):
             note += f'；{len(skipped)} 份因服务端错误/超时重试后跳过' + ('（明细见本地 state.json）' if brief else '：' + '，'.join(
                 f'{s["url"]}（{s.get("status_code") or s.get("reason")}，{s["at"]}）' for s in skipped))
@@ -848,7 +863,7 @@ def _attachment_links(soup, base: str, cfg: dict[str, Any]) -> list[str]:
     domains = cfg.get('attachment_domains') or []
     links: list[str] = []
     for a in soup.select(cfg['attachment_selector']):
-        url = urljoin(base, (a.get('href') or '').strip())
+        url = urljoin(base, (a.get('href') or a.get('src') or '').strip())
         parts = urlparse(url)
         host = parts.hostname or ''
         if not pattern.search(parts.path):
