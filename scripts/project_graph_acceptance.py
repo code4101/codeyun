@@ -22,6 +22,8 @@ only (authorized by the user for this script). Screenshots and report.json go to
 (f) object store: selecting never blocks another page's drag; drags send only geometry and an
     agent rename reaches other pages as a text+updatedAt field patch (no whole-object push).
 (g) object store: field-level undo/redo of a drag, also after an agent rename; refused after an agent move.
+(h) object store: a lost commit plus another page's edit of the same field shows a conflict marker; ↺ keeps theirs.
+(i) object store: a closed tab's unsaved edit is adopted by a new tab, saved, and no draft is left.
 """
 import argparse, json, sys, time, urllib.error, urllib.request, uuid
 from datetime import timedelta
@@ -332,6 +334,70 @@ def step_undo(api, gid, browser, base, token, out):
         a[0].close()
 
 
+BLOCK_COMMITS = """(() => { if (window.__blockInstalled) return; window.__blockInstalled = true;
+  const send = WebSocket.prototype.send; WebSocket.prototype.send = function (data) {
+    if (window.__blockCommits && typeof data === 'string' && data.includes('"type":"commit"')) { window.__dropped = (window.__dropped || 0) + 1; this.close(); return; }
+    return send.call(this, data); }; })()"""
+
+
+def _block(page, on):
+    for frame in page.frames:
+        try: frame.evaluate(BLOCK_COMMITS + f"; window.__blockCommits = {'true' if on else 'false'}")
+        except Exception: pass
+
+
+def step_conflict(api, gid, browser, base, token, out):
+    """(h) object store: A's commit never arrives (socket drops), B moves the same node; after A
+    reconnects the node shows a conflict marker (page not blocked); ↺ keeps B's value and clears it."""
+    node = str(uuid.uuid4())
+    api.ops(gid, {'op': 'create_node', 'id': node, 'title': 'conflict-node', 'x': 2600, 'y': 2600})
+    xy = lambda: (lambda n: (n['x'], n['y']))(node_by_id(api, gid, node))
+    a = open_page(browser, base, token, gid, node=node); pause(2)
+    b = open_page(browser, base, token, gid, node=node); pause(2)
+    try:
+        x, y = center(a[1]); _block(a[1], True)
+        a[1].mouse.move(x, y); a[1].mouse.down(); a[1].mouse.move(x + 150, y, steps=10); a[1].mouse.up(); pause(3)
+        start = xy()
+        b[1].mouse.move(x, y); b[1].mouse.down(); b[1].mouse.move(x, y + 150, steps=10); b[1].mouse.up()
+        b_saved = wait(lambda: xy() != start, 12); b_pos = xy()
+        _block(a[1], False); pause(6)
+        embed = next(f for f in a[1].frames if 'embed.html' in f.url)
+        markers = embed.evaluate("[...document.querySelectorAll('.collaboration-conflict span')].map(e => e.title)")
+        a[1].screenshot(path=str(out / 'h-conflict.png'))
+        if markers:
+            embed.locator('.collaboration-conflict button[title="用服务器的版本"]').first.click(); pause(3)
+        left = embed.evaluate("document.querySelectorAll('.collaboration-conflict').length")
+        ok = b_saved and bool(markers) and markers[0].startswith('字段 位置') and left == 0 and xy() == b_pos
+        return {'pass': bool(ok), 'b_saved': b_saved, 'markers': markers, 'markers_left': left, 'kept_b': xy() == b_pos}
+    finally:
+        a[0].close(); b[0].close()
+
+
+def step_draft(api, gid, browser, base, token, out):
+    """(i) object store: A's edit never reaches the server and A closes; a new tab of the same
+    browser profile adopts A's recovery draft, commits it, and no draft is left behind."""
+    node = str(uuid.uuid4())
+    api.ops(gid, {'op': 'create_node', 'id': node, 'title': 'draft-node', 'x': 3200, 'y': 3200})
+    xy = lambda: (lambda n: (n['x'], n['y']))(node_by_id(api, gid, node))
+    a = open_page(browser, base, token, gid, node=node); pause(2)
+    try:
+        x, y = center(a[1]); start = xy(); _block(a[1], True)
+        a[1].mouse.move(x, y); a[1].mouse.down(); a[1].mouse.move(x + 150, y + 60, steps=10); a[1].mouse.up(); pause(3)
+        drafted = bool(a[1].evaluate("Object.keys(localStorage).filter(k => k.includes(':draft#') && !k.endsWith('@alive')).length"))
+        unsaved = xy() == start
+        a[1].close(); PUMP.remove(a[1])
+        page = a[0].new_page(); PUMP.append(page)
+        page.goto(f'{base}/notes/project-graph?doc={gid}&node={node}')
+        page.wait_for_selector('iframe.project-graph-frame:not(.pending)', timeout=60000)
+        restored = wait(lambda: xy() != start, 15); pause(3)
+        left = page.evaluate("Object.keys(localStorage).filter(k => k.includes(':draft#') && !k.endsWith('@alive'))")
+        page.screenshot(path=str(out / 'i-draft.png'))
+        return {'pass': bool(drafted and unsaved and restored and not left), 'drafted': drafted, 'unsaved_before': unsaved,
+                'restored_and_saved': restored, 'drafts_left': left}
+    finally:
+        a[0].close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--base', default='http://localhost:5173')
@@ -353,6 +419,10 @@ def main():
                     except Exception as error: report['object-f'] = {'pass': False, 'error': str(error)[:300]}
                     try: report['object-g'] = step_undo(api, gid, browser, args.base, token, out)
                     except Exception as error: report['object-g'] = {'pass': False, 'error': str(error)[:300]}
+                    try: report['object-h'] = step_conflict(api, gid, browser, args.base, token, out)
+                    except Exception as error: report['object-h'] = {'pass': False, 'error': str(error)[:300]}
+                    try: report['object-i'] = step_draft(api, gid, browser, args.base, token, out)
+                    except Exception as error: report['object-i'] = {'pass': False, 'error': str(error)[:300]}
                 title = f'验收-{mode}'
                 steps = [('a', lambda: step_a(api, gid, one[1], one[3], title, 0 if mode == 'ordinary' else 160, out, mode))]
                 one = open_page(browser, args.base, token, gid); pause(1.5)

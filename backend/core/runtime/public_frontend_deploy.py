@@ -15,6 +15,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from backend.core.runtime.frontend_delta import MANIFEST, delta_program, dist_manifest, manifest_delta, precompress, write_delta_zip
 from backend.core.services.launcher import apply_background_node_env, node_script_command, run_quiet
 from backend.core.settings import ROOT_DIR, get_settings
 
@@ -225,7 +226,12 @@ def _iter_frontend_inputs() -> list[Path]:
     return sorted(set(files), key=lambda item: _frontend_input_key(item, frontend_dir))
 
 
-def compute_frontend_fingerprint() -> dict[str, Any]:
+PLUGIN_PRODUCTS = "public/plugins/"
+
+
+def compute_frontend_fingerprint(*, exclude_plugins: bool = False) -> dict[str, Any]:
+    """`exclude_plugins`: the site sources only (prebuilt plugin products under public/plugins
+    are copied verbatim, so a plugin-only change needs no vite build)."""
     frontend_dir = _frontend_dir()
     digest = hashlib.sha256()
     file_count = 0
@@ -234,6 +240,8 @@ def compute_frontend_fingerprint() -> dict[str, Any]:
     for path in _iter_frontend_inputs():
         stat = path.stat()
         relative = _frontend_input_key(path, frontend_dir)
+        if exclude_plugins and relative.startswith(PLUGIN_PRODUCTS):
+            continue
         digest.update(relative.encode("utf-8"))
         digest.update(b"\0")
         digest.update(str(stat.st_mtime_ns).encode("ascii"))
@@ -304,9 +312,45 @@ def _create_dist_zip(release_id: str) -> Path:
     zip_path = Path(tempfile.gettempdir()) / f"codeyun-frontend-dist-{release_id}.zip"
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for path in dist_dir.rglob("*"):
-            if path.is_file():
+            if path.is_file() and path.name != MANIFEST:
                 archive.write(path, path.relative_to(dist_dir).as_posix())
+        # The next deploy diffs against this release (incremental upload).
+        archive.writestr(MANIFEST, json.dumps(dist_manifest(dist_dir), sort_keys=True))
     return zip_path
+
+
+def _manifest_cache_path() -> Path:
+    return (get_settings().data_dir / "state" / "public_frontend_manifest_cache.json").resolve(strict=False)
+
+
+def _sync_plugin_products() -> int:
+    """Mirror frontend/public/plugins into dist/plugins exactly as vite would copy it."""
+    import shutil
+    source, target = _frontend_dir() / "public" / "plugins", _dist_dir() / "plugins"
+    wanted = {path.relative_to(source).as_posix() for path in source.rglob("*") if path.is_file()} if source.is_dir() else set()
+    copied = 0
+    for name in wanted:
+        src, dst = source / name, target / name
+        if dst.is_file() and dst.stat().st_size == src.stat().st_size and dst.stat().st_mtime_ns == src.stat().st_mtime_ns:
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        copied += 1
+    if target.is_dir():
+        for path in target.rglob("*"):
+            # Precompressed siblings are kept here and pruned with their source by precompress().
+            if path.is_file() and path.suffix not in (".gz", ".br") and path.relative_to(target).as_posix() not in wanted:
+                path.unlink()
+    return copied
+
+
+@contextlib.contextmanager
+def _step(timings: dict[str, float], name: str):
+    started = time.monotonic()
+    try:
+        yield
+    finally:
+        timings[name] = round(time.monotonic() - started, 1)
 
 
 def _ssh_config() -> dict[str, Any]:
@@ -394,7 +438,13 @@ def _run_ssh(client: Any, command: str, *, sudo: bool = False, password: str = "
     return out, err
 
 
-def _deploy_zip_to_yun(zip_path: Path, release_id: str, keep_releases: int = 8) -> str:
+CONNECT_ATTEMPTS, CONNECT_RETRY_SECONDS = 3, 5.0
+
+
+def _deploy_zip_to_yun(zip_path: Path | None, release_id: str, keep_releases: int = 8, timings: dict[str, float] | None = None) -> str:
+    """Upload a release: only changed files when the live release has a manifest (hard-linked from
+    it on the host and verified there), else the whole archive (`zip_path`, built on demand)."""
+    timings = {} if timings is None else timings
     try:
         import paramiko
     except Exception as exc:
@@ -412,42 +462,68 @@ def _deploy_zip_to_yun(zip_path: Path, release_id: str, keep_releases: int = 8) 
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     try:
         interface_index = config.get("direct_interface_index")
-        if interface_index is not None:
-            direct_socket = _open_direct_socket(
-                str(config["host"]),
-                int(config["port"]),
-                int(interface_index),
-                timeout=15,
-            )
-        client.connect(
-            str(config["host"]),
-            port=int(config["port"]),
-            username=username,
-            password=password,
-            timeout=15,
-            sock=direct_socket,
-        )
+        connect_started = time.monotonic()
+        # A single connect timeout to yun has failed whole deploys; retry it a few times.
+        for attempt in range(CONNECT_ATTEMPTS):
+            try:
+                if interface_index is not None:
+                    direct_socket = _open_direct_socket(
+                        str(config["host"]),
+                        int(config["port"]),
+                        int(interface_index),
+                        timeout=15,
+                    )
+                client.connect(
+                    str(config["host"]),
+                    port=int(config["port"]),
+                    username=username,
+                    password=password,
+                    timeout=15,
+                    sock=direct_socket,
+                )
+                break
+            except (OSError, EOFError) as exc:  # socket.timeout is an OSError; paramiko SSHException too
+                if direct_socket is not None:
+                    direct_socket.close()
+                    direct_socket = None
+                client.close()
+                if attempt == CONNECT_ATTEMPTS - 1:
+                    raise
+                _append_log("连接 yun 失败，稍后重试", [f"第 {attempt + 1} 次：{exc}"])
+                time.sleep(CONNECT_RETRY_SECONDS * (attempt + 1))
+                client = paramiko.SSHClient()
+                client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         _run_ssh(
             client,
             f"mkdir -p {shlex.quote(remote_base + '/releases')} && chown -R {shlex.quote(username)}:{shlex.quote(username)} {shlex.quote(remote_base)}",
             sudo=True,
             password=password,
         )
+        timings["connect"] = round(time.monotonic() - connect_started, 1)
         sftp = client.open_sftp()
         try:
-            sftp.put(os.fspath(zip_path), remote_zip)
+            applied = _upload_delta(client, sftp, remote_base, remote_release, release_id, timings)
+            if not applied:
+                if zip_path is None:
+                    with _step(timings, "zip"):
+                        zip_path = _create_dist_zip(release_id)
+                with _step(timings, "upload_full"):
+                    sftp.put(os.fspath(zip_path), remote_zip)
         finally:
             sftp.close()
         extract = "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])"
         from backend.core.runtime.frontend_asset_retention import asset_retention_program
         retain = asset_retention_program(remote_base, remote_release)
+        switch_started = time.monotonic()
         _run_ssh(
             client,
             " && ".join(
                 [
-                    f"rm -rf {shlex.quote(remote_release)}",
-                    f"mkdir -p {shlex.quote(remote_release)}",
-                    f"python3 -c {shlex.quote(extract)} {shlex.quote(remote_zip)} {shlex.quote(remote_release)}",
+                    *([] if applied else [
+                        f"rm -rf {shlex.quote(remote_release)}",
+                        f"mkdir -p {shlex.quote(remote_release)}",
+                        f"python3 -c {shlex.quote(extract)} {shlex.quote(remote_zip)} {shlex.quote(remote_release)}",
+                    ]),
                     f"test -f {shlex.quote(posixpath.join(remote_release, 'index.html'))}",
                     f"test -d {shlex.quote(posixpath.join(remote_release, 'assets'))}",
                     f"python3 -c {shlex.quote(retain)}",
@@ -458,6 +534,7 @@ def _deploy_zip_to_yun(zip_path: Path, release_id: str, keep_releases: int = 8) 
             ),
             timeout=180,
         )
+        timings["extract_retain_switch"] = round(time.monotonic() - switch_started, 1)
         _run_ssh(
             client,
             (
@@ -471,6 +548,43 @@ def _deploy_zip_to_yun(zip_path: Path, release_id: str, keep_releases: int = 8) 
         if direct_socket is not None:
             direct_socket.close()
     return remote_release
+
+
+def _upload_delta(client: Any, sftp: Any, remote_base: str, remote_release: str, release_id: str, timings: dict[str, float]) -> bool:
+    """Changed files only, applied on the host into a hard-linked copy of the live release.
+    False (the caller uploads the whole archive) when the live release has no readable
+    manifest or the host's verification fails."""
+    try:
+        with sftp.open(posixpath.join(remote_base, "current", MANIFEST)) as file:
+            remote_manifest = json.loads(file.read().decode("utf-8"))
+        if not isinstance(remote_manifest, dict):
+            raise ValueError("manifest is not an object")
+    except Exception as exc:
+        _append_log("增量上传不可用，改为整包上传", [f"读取线上 manifest 失败：{exc}"])
+        return False
+    dist_dir = _dist_dir()
+    zip_path = Path(tempfile.gettempdir()) / f"codeyun-frontend-delta-{release_id}.zip"
+    remote_zip = f"/tmp/codeyun-frontend-delta-{release_id}.zip"
+    try:
+        with _step(timings, "manifest"):
+            manifest = dist_manifest(dist_dir, _manifest_cache_path())
+            changed, removed = manifest_delta(manifest, remote_manifest)
+        with _step(timings, "zip_delta"):
+            write_delta_zip(dist_dir, zip_path, manifest, changed, removed)
+        with _step(timings, "upload_delta"):
+            sftp.put(os.fspath(zip_path), remote_zip)
+        with _step(timings, "apply_delta"):
+            program = delta_program(posixpath.join(remote_base, "current"), remote_release, remote_zip)
+            _run_ssh(client, f"python3 -c {shlex.quote(program)}; code=$?; rm -f {shlex.quote(remote_zip)}; exit $code", timeout=300)
+        timings["delta_files"] = len(changed)
+        timings["delta_removed"] = len(removed)
+        timings["delta_mb"] = round(zip_path.stat().st_size / 1e6, 2)
+        return True
+    except Exception as exc:
+        _append_log("增量发布失败，改为整包上传", [str(exc)[:500]])
+        return False
+    finally:
+        zip_path.unlink(missing_ok=True)
 
 
 def repair_public_frontend_assets() -> dict[str, Any]:
@@ -534,10 +648,20 @@ def _run_public_frontend_deploy_check(*, force: bool = False) -> dict[str, Any]:
     _append_log("检测到前端变化，开始构建。", [f"release={release_id}", f"fingerprint={current}"])
 
     zip_path: Path | None = None
+    timings: dict[str, float] = {}
     try:
-        _build_frontend()
-        zip_path = _create_dist_zip(release_id)
-        remote_release = _deploy_zip_to_yun(zip_path, release_id)
+        source = str(compute_frontend_fingerprint(exclude_plugins=True)["fingerprint"])
+        if source == state.get("built_source_fingerprint") and (_dist_dir() / "index.html").is_file():
+            with _step(timings, "sync_plugins"):
+                timings["plugin_files"] = _sync_plugin_products()
+        else:
+            with _step(timings, "build"):
+                _build_frontend()
+            state["built_source_fingerprint"] = source
+            _write_json(state_path, state)
+        with _step(timings, "precompress"):  # served by nginx gzip_static
+            timings["gz_files"] = precompress(_dist_dir())
+        remote_release = _deploy_zip_to_yun(None, release_id, timings=timings)
     except Exception as exc:
         message = str(exc)
         state.update({
@@ -567,13 +691,15 @@ def _run_public_frontend_deploy_check(*, force: bool = False) -> dict[str, Any]:
         "last_error": "",
     })
     _write_json(state_path, state)
-    _append_log("公网前端发布成功", [f"release={remote_release}", f"fingerprint={current}"])
+    _append_log("公网前端发布成功", [f"release={remote_release}", f"fingerprint={current}",
+                                    "timings=" + json.dumps(timings, ensure_ascii=False)])
     print(message)
     return {
         "status": "deployed",
         "message": message,
         "fingerprint": current,
         "release": remote_release,
+        "timings": timings,
     }
 
 

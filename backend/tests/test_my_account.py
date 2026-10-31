@@ -162,3 +162,10 @@ def test_rename_session_identity_and_unique_username(account):
     assert client.get('/auth/me', headers={'Authorization': 'Bearer ' + create_access_token({'sub': 'self'})}).status_code == 401
     assert client.get('/auth/me', headers={'Authorization': 'Bearer ' + create_access_token({'sub': '1'})}).status_code == 401
     assert client.post('/auth/login/json', json={'username': 'renamed', 'password': 'current-pass'}).status_code == 200
+
+
+def test_versioned_avatar_urls_are_cached_long_unversioned_revalidate():
+    import inspect
+    from backend.api import auth
+    source = inspect.getsource(auth.read_avatar)
+    assert "'public, max-age=31536000, immutable' if v else 'no-cache'" in source

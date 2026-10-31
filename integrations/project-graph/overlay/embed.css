@@ -15,6 +15,9 @@
 .collaboration-cursor { padding:3px;background:var(--background);border-radius:4px; }
 .collaboration-selection { position:absolute;border:2px solid;border-radius:6px;pointer-events:none;box-sizing:border-box; }
 .collaboration-selection > span { position:absolute;left:-2px;bottom:100%;color:#fff;font:12px sans-serif;white-space:nowrap;padding:1px 6px;border-radius:4px 4px 0 0; }
+.collaboration-conflict { position:absolute;transform:translate(-50%,-110%);display:flex;gap:2px;align-items:center;pointer-events:auto;background:var(--background);border:1px solid #d97706;border-radius:6px;padding:1px 3px;font:12px sans-serif; }
+.collaboration-conflict span { color:#d97706;cursor:help; }
+.collaboration-conflict button { border:0;background:transparent;color:inherit;cursor:pointer;padding:0 3px; }
 .collaboration-lock { transform:translateY(-100%);border-bottom:2px solid;background:var(--background);padding:3px 6px; }
 
 /* Multi-document workspaces own one shared bottom mode control. */

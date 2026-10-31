@@ -59,6 +59,10 @@ const documentId = computed(() => !pendingActive.value && body.value.kind === 'l
 // request instead of blocking the page chunk; the template ref resolves once it loads.
 const LinkedDocumentPanel = defineAsyncComponent(() => import('./LinkedDocumentPanel.vue').then(module => module.default))
 const linked = ref<InstanceType<typeof LinkedDocumentPanelType>>()
+// The shared note editor chunk (~1MB) is fetched when a linked body is first shown, not with the
+// canvas (the workspace warms it on idle); once mounted it stays, so a switch still flushes first.
+const linkedNeeded = ref(false)
+watch(() => documentId.value, id => { if (id) linkedNeeded.value = true }, { immediate: true })
 const linkedNote = ref<NoteNode | null>(null)
 // Document ID whose load finished (note or null); capabilities are unknown before.
 const loadedDocumentId = ref<string | null>(null)
@@ -183,7 +187,7 @@ defineExpose({ canShare, pendingStatus, flush, organize, canOrganize, organizing
     <p v-if="readOnlyReason" class="details-readonly-reason" role="status">{{ readOnlyReason }}</p>
     <p v-if="node?.writers?.length" class="details-writers" role="status">{{ node.writers.join('、') }} 在写正文</p>
     <p v-if="node?.lockedBy && body.kind !== 'linked'">{{ node.lockedBy }} 正在编辑此对象</p>
-    <div v-show="!pendingShown" class="linked-slot"><LinkedDocumentPanel ref="linked" :document-id="node ? documentId : null" :reading="!editing" @loaded="documentLoaded" /></div>
+    <div v-show="!pendingShown" class="linked-slot"><LinkedDocumentPanel v-if="linkedNeeded" ref="linked" :document-id="node ? documentId : null" :reading="!editing" @loaded="documentLoaded" /></div>
     <!-- The original reference is kept so a missing import is never silently dropped. -->
     <div v-if="node && body.kind === 'unresolved'" class="document-start" role="status">
       <p>导入的正文文档未能恢复{{ body.originId ? `（原文档 #${body.originId}）` : '' }}，未与本地任何文档绑定。</p>

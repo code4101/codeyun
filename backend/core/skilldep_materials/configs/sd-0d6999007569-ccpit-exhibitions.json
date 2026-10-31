@@ -1,0 +1,31 @@
+{
+  "mode": "article",
+  "config_name": "sd-0d6999007569-ccpit-exhibitions",
+  "material_id": "sd-0d6999007569",
+  "name": "中国贸促会展览公共服务网",
+  "source_url": "https://exhibition.ccpit.org/exhibition/search/list",
+  "list_format": "html",
+  "list_url": "https://exhibition.ccpit.org/exhibition/search/list?page={page}",
+  "link_selector": "a[href*='/exhibition/search/'][href$='exhibitionDetail']",
+  "link_pattern": "/exhibition/search/[0-9]+/exhibitionDetail$",
+  "content_selector": "script:nth-last-of-type(2)",
+  "title_selector": "title",
+  "page_start": 1,
+  "interval_seconds": [10, 20],
+  "timeout": 120,
+  "max_retries": 2,
+  "retry_wait_seconds": [60, 180],
+  "max_bytes": 21474836480,
+  "scope_note": "首轮入口页 entry.html（107,344 字节）按原目录复用，不重下；续采展览公开列表的每页及展会详情页，逐页翻取并保存原始 HTML 与抽取文本。预计约 500MB；单素材上限 20GB，距上限尚余约 19.5GB（按全量预估 500MB、已取 107,344 字节估算），如到限额仍未完成则以 partial 记录剩余范围。首轮附件 0 个；本配置覆盖公开展会列表/详情，不包含未证实的年度报告下载入口。",
+  "existing_files": [
+    {
+      "source_url": "https://exhibition.ccpit.org/exhibition/search/list",
+      "path": "files/entry.html",
+      "name": "首轮展览列表入口页",
+      "size_bytes": 107344,
+      "sha256": "0d267d9ef9b1ab0f1145f4f3a390a3d39b5c0ee753595b046d58d92ac0d0817e",
+      "fetched_at": "2026-10-28T02:17:31+00:00"
+    }
+  ],
+  "out_dir": "F:/data/m2610skilldep/市场营销/活动与整合营销执行/中国贸促会展览公共服务网_sd-0d6999007569/originals/sd-0d6999007569"
+}

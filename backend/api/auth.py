@@ -67,10 +67,12 @@ def reset_my_avatar(current_user: User = Depends(get_current_active_user)):
 
 
 @router.get('/avatars/{user_id}')
-def read_avatar(user_id: int):
+def read_avatar(user_id: int, v: str | None = None):
     if user_id <= 0 or not avatar_path(user_id).is_file():
         raise HTTPException(404, '头像不存在')
-    return FileResponse(avatar_path(user_id), media_type='image/webp', headers={'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff'})
+    # avatar_url() versions the URL (?v=), so a versioned request is immutable: no revalidation round trip.
+    cache = 'public, max-age=31536000, immutable' if v else 'no-cache'
+    return FileResponse(avatar_path(user_id), media_type='image/webp', headers={'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff'})
 
 
 class MyProfileUpdate(BaseModel):

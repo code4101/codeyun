@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 
-def retain_frontend_assets(root_path: str, release_path: str) -> dict:
+def retain_frontend_assets(root_path: str, release_path: str, recent: int = 2) -> dict:
     """Recover assets from all retained releases without replacing current files.
 
     Hard links avoid duplicating large viewer bundles. Index pages and manifests
-    belong to the current release only. This self-contained function also runs
+    belong to the current release only. Only the `recent` newest earlier releases are
+    scanned: each release already carries what it retained, so old chunks stay reachable
+    through the chain while a deploy no longer walks every release. This self-contained function also runs
     on the static host before its atomic document-root switch.
     """
     import os
@@ -18,9 +20,10 @@ def retain_frontend_assets(root_path: str, release_path: str) -> dict:
     if target.parent != releases or not target.is_dir():
         raise ValueError('Asset target must be a release inside the deployment root')
     count, size = 0, 0
-    for previous in sorted(releases.iterdir()):
-        if previous == target or not previous.is_dir() or previous.is_symlink():
-            continue
+    # Releases are created in deploy order; the directory's own mtime keeps that order.
+    earlier = sorted((item for item in releases.iterdir() if item != target and item.is_dir() and not item.is_symlink()),
+                     key=lambda item: item.stat().st_mtime_ns)
+    for previous in earlier[-recent:] if recent > 0 else []:
         for directory in ('assets', 'plugins/project-graph/assets', 'offline-library/assets'):
             old = previous / directory
             if not old.is_dir() or old.is_symlink():

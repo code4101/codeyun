@@ -29,8 +29,8 @@ test('other peers mark their selections and the body they are writing; alone not
 test('presence markers repaint only with other peers and when presence, locks, commits or the camera change', async () => {
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(new URL('./collaboration.ts', import.meta.url), 'utf8');
-  assert.match(source, /const key = others \? JSON\.stringify\(\[this\.peers, this\.locks, this\.revision, camera\.location\?\.x, camera\.location\?\.y, camera\.currentScale/);
-  assert.match(source, /if \(key === this\.drawn\) return;\s*this\.drawn = key;\s*this\.markers\.replaceChildren\(\);\s*if \(!others\) return;/);
+  assert.match(source, /const key = others \|\| this\.conflicts\.size \? JSON\.stringify\(\[this\.peers, this\.locks, this\.revision, \[\.\.\.this\.conflicts\.keys\(\)\], camera\.location\?\.x, camera\.location\?\.y, camera\.currentScale/);
+  assert.match(source, /if \(key === this\.drawn\) return;\s*this\.drawn = key;\s*this\.markers\.replaceChildren\(\);\s*this\.drawConflicts\(\);\s*if \(!others\) return;/);
 });
 
 test('an intercepted gesture keeps keyboard focus in the graph frame (Ctrl+Z after a drag)', async () => {
@@ -72,4 +72,19 @@ test('derived re-measuring is classified before leasing, so its batch never beco
   const session = await readFile(new URL('../../../frontend/src/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
   assert.match(session, /const derivedIds = new Set\(/);
   assert.match(session, /changes = this\.prioritized\(differences\(this\.base, current\), isDerived\);/);
+});
+
+test('the conflict tooltip names the field, not the object id', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('./collaboration.ts', import.meta.url), 'utf8');
+  const pattern = /icon\.title = conflict\.message\.replace\((\/.*\/), ''\);/.exec(source)?.[1];
+  assert.ok(pattern);
+  const strip = new RegExp(pattern.slice(1, -1));
+  assert.equal('对象 31121900-d0c5 的字段 位置 已被其他协作者改成不同的值'.replace(strip, ''), '字段 位置 已被其他协作者改成不同的值');
+});
+
+test('a recovery draft is dropped once only canvas-derived re-measuring differs from the server', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const session = await readFile(new URL('../../../frontend/src/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
+  assert.match(session, /if \(!this\.blocked && !this\.pending && !differences\(this\.base, working\)\.some\(change => !sizeOnly\(change\)\)\) \{\s*this\.drafts\?\.remove\(\);/);
 });

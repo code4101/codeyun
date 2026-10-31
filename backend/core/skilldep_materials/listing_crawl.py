@@ -69,6 +69,7 @@ BLOCK_STATUSES = {403, 412, 429}
 BLOCK_TEXTS = ('访问过于频繁', '请求过于频繁', '操作过于频繁', '限制访问',
                'API rate limit exceeded', 'secondary rate limit', 'rate limit exceeded', 'abuse detection mechanism')
 CAPTCHA_TEXTS = ('验证码', 'captcha', '人机验证', '安全验证', '滑动验证')
+LOGIN_TEXTS = ('sign in to github', 'log in to github', 'you must be signed in', '登录后继续', '请先登录')
 TRANSIENT_STATUSES = {500, 502, 503, 504}
 TRANSIENT_ERRORS = (requests.Timeout, requests.ConnectionError, requests.exceptions.ChunkedEncodingError)
 RETRY_WAIT = (60, 180)
@@ -183,8 +184,8 @@ class ListingCrawler:
         trial_dir = os.environ.get('SKILLDEP_RESUME_TRIAL_DIR')
         self.trial_limit = int(trial_requests) if trial_requests is not None and trial_dir else None
         self.trial_request_count = 0
-        self.manifest_path = self.out / 'manifest.json'
-        self.state_path = self.out / 'state.json'
+        self.manifest_path = self.out / cfg.get('manifest_name', 'manifest.json')
+        self.state_path = self.out / cfg.get('state_name', 'state.json')
         self.manifest = _rj(self.manifest_path, None) or {
             'material_id': cfg['material_id'], 'name': cfg.get('name'), 'config': cfg.get('config_name'),
             'files': {}}
@@ -192,7 +193,11 @@ class ListingCrawler:
         # Adopt only files still present at the exact size and SHA-256, and only when no
         # crawler manifest exists yet; later runs use the durable manifest as authority.
         if not self.manifest_path.is_file() and self.trial_limit is None:
-            for entry in cfg.get('existing_files') or []:
+            existing_files = list(cfg.get('existing_files') or [])
+            if cfg.get('existing_manifest'):
+                existing_files.extend(_existing_from_manifest(Path(cfg['existing_manifest']), self.out,
+                                                               cfg.get('existing_site_base', '')))
+            for entry in existing_files:
                 rel = Path(entry['path'])
                 target = (self.out / rel).resolve()
                 if target.is_relative_to(self.out.resolve()) and target.is_file():
@@ -260,12 +265,22 @@ class ListingCrawler:
             raise Transient(f'HTTP {resp.status_code}', resp.status_code)
         resp.raise_for_status()
         if cfg.get('list_format') == 'html':
-            return self._html_links(body.decode(_html_encoding(resp), errors='replace'), url, cfg), None
+            items = self._html_links(body.decode(_html_encoding(resp), errors='replace'), url, cfg)
+            if not items and first_page and cfg.get('require_list_items'):
+                head = body[:65536].decode('utf-8', errors='ignore').lower()
+                if hit := next((t for t in cfg.get('captcha_texts') or CAPTCHA_TEXTS if t.lower() in head), None):
+                    self._block(f'列表页出现验证码/安全验证（“{hit}”），停止且不绕过', url)
+                self._block('首个列表页没有匹配到栏目通知（疑似登录页或页面结构变化），停止', url)
+            return items, None
         try:
             data = json.loads(body.decode(resp.encoding or 'utf-8'))
         except ValueError as exc:
             if cfg.get('mediawiki'):
                 raise Transient(f'非 JSON 响应：{body[:80]!r}', resp.status_code) from exc
+            head = body[:65536].decode('utf-8', errors='ignore').lower()
+            if hit := next((t for t in (*cfg.get('captcha_texts', CAPTCHA_TEXTS), *LOGIN_TEXTS)
+                            if t.lower() in head), None):
+                self._block(f'列表响应要求登录或出现验证码（“{hit}”），停止且不绕过', url)
             raise
         if cfg.get('cursor_path'):
             nxt = json_path(data, cfg['cursor_path'])
@@ -555,7 +570,9 @@ class ListingCrawler:
                             rel = f'files/{sub}{name}.html'
                         meta = self._retry(lambda: self._article(url, self.out / rel, max_bytes - used), url)
                     else:
-                        rel = f'files/{sub}{filename_for(url, f"item-{len(rows)}")}'
+                        filename = (_safe(_fill(cfg['attachment_filename'], item))
+                                    if cfg.get('attachment_filename') else filename_for(url, f"item-{len(rows)}"))
+                        rel = f'files/{sub}{filename}'
                         size, sha = self._retry(lambda: self._download(url, self.out / rel, max_bytes - used), url)
                         meta = {'size_bytes': size, 'sha256': sha}
                 except (Transient, NoContent) as exc:
@@ -636,7 +653,7 @@ class ListingCrawler:
         if skipped := self.state.get('skipped'):
             note += f'；{len(skipped)} 份因服务端错误/超时重试后跳过' + ('（明细见本地 state.json）' if brief else '：' + '，'.join(
                 f'{s["url"]}（{s.get("status_code") or s.get("reason")}，{s["at"]}）' for s in skipped))
-        complete = (self.state.get('status') == 'done' and not self.state.get('stopped_reason')
+        complete = (not self.cfg.get('force_partial') and self.state.get('status') == 'done' and not self.state.get('stopped_reason')
                     and not self.state.get('skipped') and total is not None and item_count >= int(total))
         return {'status': 'downloaded' if complete else 'partial', 'availability': 'windows_local',
                 'source_url': self._source_url(),
@@ -878,6 +895,53 @@ def list_config(registry, material_id: str, out_dir: str) -> dict[str, Any]:
             'list': material['list'], 'source_url': material.get('url')}
 
 
+def _existing_from_manifest(manifest_path: Path, out: Path, site_base: str) -> list[dict[str, Any]]:
+    """Adopt a first-round manifest after validating its files; infer URLs for legacy CICPA manifests."""
+    from urllib.parse import urljoin, urlsplit
+    from bs4 import BeautifulSoup
+
+    data = json.loads(manifest_path.read_text(encoding='utf-8'))
+    if not isinstance(data.get('material_id'), str) or not isinstance(data.get('files'), (dict, list)):
+        raise ValueError(f'旧素材清单格式不匹配：{manifest_path}')
+    entries = data['files'].values() if isinstance(data['files'], dict) else data['files']
+    entries = list(entries)
+    # Modern legacy manifests already retain source_url; preserve those URLs directly.
+    if entries and all(entry.get('source_url') for entry in entries):
+        return [{**entry, 'path': entry['path']} for entry in entries]
+    if data.get('material_id') != 'sd-47a9dbede690':
+        raise ValueError(f'旧清单没有来源 URL，且不支持为其推断 URL：{manifest_path}')
+    base = site_base.rstrip('/') + '/'
+    details: dict[str, str] = {}
+    paths: dict[str, dict[str, Any]] = {}
+    for entry in entries:
+        rel = Path(entry['path'])
+        if rel.name.endswith('.html.html'):
+            stem = rel.name[:-len('.html.html')]
+            parts = stem.split('_', 3)
+            if len(parts) == 4 and parts[0] == 'xxfb' and parts[1] in ('tzgg', 'news'):
+                url = urljoin(base, '/'.join(parts) + '.html')
+                details[entry['path']] = url
+                paths[url] = {**entry, 'source_url': url}
+    for rel, url in details.items():
+        local = out / rel
+        if not local.is_file():
+            continue
+        soup = BeautifulSoup(local.read_bytes(), 'html.parser')
+        for anchor in soup.select('a[href]'):
+            href = (anchor.get('href') or '').strip()
+            absolute = urljoin(url, href)
+            name = Path(urlsplit(absolute).path).name
+            if name and re.search(r'\.(pdf|docx?|xlsx?|zip|rar)$', name, re.I):
+                target = next((x for x in data.get('files', [])
+                               if Path(x['path']).name.lower() == name.lower()), None)
+                if target:
+                    paths[absolute] = {**target, 'source_url': absolute}
+    if len(paths) != len(entries):
+        missing = len(entries) - len(paths)
+        raise ValueError(f'旧清单有 {missing} 个文件无法从 CICPA 通知页解析来源 URL，拒绝续采以免重复下载')
+    return list(paths.values())
+
+
 def _select_text(soup, selector: str) -> str:
     el = soup.select_one(selector)
     if el is None:
@@ -1032,7 +1096,8 @@ def main(argv: list[str] | None = None) -> int:
         res = crawler.register()
         print(json.dumps({'registered': res.get('registered'), 'error': res.get('register_error')},
                          ensure_ascii=False), flush=True)
-    return 0 if state.get('status') in ('done', 'blocked', 'refused') else 1
+    return 3 if state.get('status') == 'blocked' and not state.get('throttle') else (
+        0 if state.get('status') in ('done', 'blocked', 'refused') else 1)
 
 
 if __name__ == '__main__':

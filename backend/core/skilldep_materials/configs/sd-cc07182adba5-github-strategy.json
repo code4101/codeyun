@@ -1,0 +1,97 @@
+{
+  "material_id": "sd-cc07182adba5",
+  "name": "GitHub 中文游戏仓库（本类型关键词）",
+  "config_name": "github-cn-strategy-resume",
+  "source_url": "https://github.com/search?type=repositories&q=%22%E7%AD%96%E7%95%A5%E6%B8%B8%E6%88%8F%22%20OR%20%22%E6%88%98%E6%A3%8B%22%20OR%20%22%E5%A1%94%E9%98%B2%22%20OR%20%22%E5%8D%B3%E6%97%B6%E6%88%98%E7%95%A5%22%20OR%20%22%E5%9B%9E%E5%90%88%E5%88%B6%E7%AD%96%E7%95%A5%22%20OR%20%22%E4%B8%89%E5%9B%BD%E6%B8%B8%E6%88%8F%22%20in%3Aname%2Cdescription",
+  "list_url": "https://api.github.com/search/repositories?q=%22%E7%AD%96%E7%95%A5%E6%B8%B8%E6%88%8F%22%20OR%20%22%E6%88%98%E6%A3%8B%22%20OR%20%22%E5%A1%94%E9%98%B2%22%20OR%20%22%E5%8D%B3%E6%97%B6%E6%88%98%E7%95%A5%22%20OR%20%22%E5%9B%9E%E5%90%88%E5%88%B6%E7%AD%96%E7%95%A5%22%20OR%20%22%E4%B8%89%E5%9B%BD%E6%B8%B8%E6%88%8F%22%20in%3Aname%2Cdescription&sort=stars&order=desc&per_page=100&page={page}",
+  "method": "GET",
+  "headers": {
+    "Accept": "application/vnd.github+json"
+  },
+  "items_path": "items",
+  "total_path": "total_count",
+  "page_start": 1,
+  "page_size": 100,
+  "max_pages": 10,
+  "max_items": 1000,
+  "attachment_url": "https://codeload.github.com/{full_name}/zip/HEAD",
+  "out_dir": "F:/data/m2610skilldep/游戏/电子策略游戏/GitHub 中文游戏仓库（本类型关键词）_sd-cc07182adba5/originals/sd-cc07182adba5",
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "max_bytes": 21474836480,
+  "scope_note": "首轮只取按星数排序前10个仓库快照，已校验复用454338177字节；本轮续采同一查询按星数降序的 GitHub REST Search API 前1000个结果（API 搜索分页上限），排除前10个已下载仓库。全量结果数以本轮 API 返回为准；若结果超过1000，1000名之后未采；原估总量约749MB，扣除首轮后估余约294661823字节（估算，非来源精确总量）；另有达到单素材20GiB上限时的余量未采。",
+  "existing_files": [
+    {
+      "source_url": "https://codeload.github.com/DrFlower/TowerDefense-GameFramework-Demo/zip/HEAD",
+      "path": "files/DrFlower__TowerDefense-GameFramework-Demo.zip",
+      "size_bytes": 223679628,
+      "sha256": "7d00e4f64938043e926aead7dc10e2285b85021f25c723c1b77576fe1bcb278d",
+      "fetched_at": "2026-10-28T02:45:01+00:00"
+    },
+    {
+      "source_url": "https://codeload.github.com/sganggs/Stronghold-Protocol/zip/HEAD",
+      "path": "files/sganggs__Stronghold-Protocol.zip",
+      "size_bytes": 23114622,
+      "sha256": "c1a0ada212c5d6bcef1b26e008fc2ce67c49aa9eb1e55aa1e3f2aba88fa23c1e",
+      "fetched_at": "2026-10-28T02:45:37+00:00"
+    },
+    {
+      "source_url": "https://codeload.github.com/soonfx-engine/core/zip/HEAD",
+      "path": "files/soonfx-engine__core.zip",
+      "size_bytes": 7763763,
+      "sha256": "f17f194640122f891e8ecee8bc0895ed7ab35eaf642bcc29694c8cc038c8f5dc",
+      "fetched_at": "2026-10-28T02:45:38+00:00"
+    },
+    {
+      "source_url": "https://codeload.github.com/pxvr-official/1/zip/HEAD",
+      "path": "files/pxvr-official__1.zip",
+      "size_bytes": 1654,
+      "sha256": "eba546e2e124d0075a4a7efeab356c09bca493df937c6b92db1121c8a6bfbdcd",
+      "fetched_at": "2026-10-28T02:45:49+00:00"
+    },
+    {
+      "source_url": "https://codeload.github.com/setube/ogame-vue-ts/zip/HEAD",
+      "path": "files/setube__ogame-vue-ts.zip",
+      "size_bytes": 1676610,
+      "sha256": "e835b8231eef396b4a11e2f037f4d0911f62255dcac313711ec35414e63a97b7",
+      "fetched_at": "2026-10-28T02:46:03+00:00"
+    },
+    {
+      "source_url": "https://codeload.github.com/xinyao27/hearthstone-battlegrounds-tools/zip/HEAD",
+      "path": "files/xinyao27__hearthstone-battlegrounds-tools.zip",
+      "size_bytes": 12221402,
+      "sha256": "8d2b264d22b6cc321b85b44bcf907918739b24b80e56453a6cd5c6d0474b728f",
+      "fetched_at": "2026-10-28T02:46:19+00:00"
+    },
+    {
+      "source_url": "https://codeload.github.com/elsong823/HalfSLG/zip/HEAD",
+      "path": "files/elsong823__HalfSLG.zip",
+      "size_bytes": 109497777,
+      "sha256": "24d30bdb0adffe3aaf17f51ed302f9cf04c6fe5e9a80e15b1b49b2b682795eb5",
+      "fetched_at": "2026-10-28T02:46:48+00:00"
+    },
+    {
+      "source_url": "https://codeload.github.com/yimengfan/PosePlus_TBS/zip/HEAD",
+      "path": "files/yimengfan__PosePlus_TBS.zip",
+      "size_bytes": 7605201,
+      "sha256": "855badd486973f8fae40d471ec9ebe1016688b981319f4d7a1b24a1ad34c9139",
+      "fetched_at": "2026-10-28T02:46:51+00:00"
+    },
+    {
+      "source_url": "https://codeload.github.com/ima-games/ATD/zip/HEAD",
+      "path": "files/ima-games__ATD.zip",
+      "size_bytes": 67047515,
+      "sha256": "9945393d6bdbb00d974bcdec6cadd15768670659eb48c8d5d3a4a198e9ee6e8f",
+      "fetched_at": "2026-10-28T02:47:10+00:00"
+    },
+    {
+      "source_url": "https://codeload.github.com/wuhaoyu1990/KingdomRush/zip/HEAD",
+      "path": "files/wuhaoyu1990__KingdomRush.zip",
+      "size_bytes": 1730005,
+      "sha256": "80f64245b1f9cd060c693436414ecb3d7b28c37f7791a80b553d74cfdddc9c3e",
+      "fetched_at": "2026-10-28T02:47:15+00:00"
+    }
+  ]
+}

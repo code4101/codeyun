@@ -113,3 +113,11 @@ test('a ?node= focus stays centred through the opening resets of a multi-node gr
   assert.match(camera, /override reset\(\) \{\s*super\.reset\(\);\s*if \(this\.focusPoint\) \{ this\.location = this\.focusPoint\.clone\(\);/)
   assert.match(camera, /saved\.y\);[\s\S]*?if \(this\.focusPoint\) \{ this\.location = this\.focusPoint\.clone\(\);/, 'a saved view does not override the focus')
 })
+
+test('the shared note editor chunk loads when a linked body is first shown, not with the canvas', async () => {
+  const tool = await readFile(new URL('../src/plugins/modules/project-graph/NodeDetailsTool.vue', import.meta.url), 'utf8')
+  assert.match(tool, /<LinkedDocumentPanel v-if="linkedNeeded"/)
+  assert.match(tool, /watch\(\(\) => documentId\.value, id => \{ if \(id\) linkedNeeded\.value = true \}, \{ immediate: true \}\)/)
+  const workspace = await readFile(new URL('../src/plugins/modules/project-graph/GraphWorkspace.vue', import.meta.url), 'utf8')
+  assert.match(workspace, /requestIdleCallback\(warm/, 'still prefetched when idle')
+})

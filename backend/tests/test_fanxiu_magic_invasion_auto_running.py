@@ -111,7 +111,7 @@ def test_decode_running_snapshot_exposes_stuck_latches_and_event_supply(monkeypa
 
 
 @pytest.mark.parametrize("running", [True, False, None, 0, "false"])
-def test_both_counter_projections_require_explicit_native_boolean(monkeypatch, running):
+def test_both_counter_projections_follow_native_getter(monkeypatch, running):
     reader = _Reader()
     reader.tables[0x103]["isInAuto"] = running
     reader.tables[0x221] = {"current": 1}
@@ -127,8 +127,8 @@ def test_both_counter_projections_require_explicit_native_boolean(monkeypatch, r
     projections = [lambda: runtime._decode_running_state(reader, 0x699, 0x100, field=_field)["manager"]["is_in_auto"],
                    lambda: runtime.read_magic_invasion_counters()["is_in_auto"]]
     for projection in projections:
-        if type(running) is bool:
-            assert projection() is running
+        if running is None or type(running) is bool:
+            assert projection() is (False if running is None else running)
         else:
             with pytest.raises(runtime.FanxiuRuntimeMemoryError) as caught:
                 projection()

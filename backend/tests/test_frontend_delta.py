@@ -1,0 +1,171 @@
+"""Incremental frontend release: manifest delta, hard-link apply that never touches the live release, verification."""
+import json
+import subprocess
+import sys
+import zipfile
+
+import pytest
+
+from backend.core.runtime.frontend_delta import (MANIFEST, apply_frontend_delta, delta_program, dist_manifest,
+                                                 manifest_delta, write_delta_zip)
+
+
+def build(root, files):
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding='utf-8')
+    return dist_manifest(root)
+
+
+def test_delta_lists_changed_new_and_removed_files(tmp_path):
+    old = build(tmp_path / 'a', {'index.html': '1', 'assets/x.js': 'x', 'assets/gone.js': 'g'})
+    new = build(tmp_path / 'b', {'index.html': '2', 'assets/x.js': 'x', 'assets/new.js': 'n'})
+    assert manifest_delta(new, old) == (['assets/new.js', 'index.html'], ['assets/gone.js'])
+
+
+def test_apply_builds_the_new_release_without_touching_the_live_one(tmp_path):
+    live = tmp_path / 'releases' / 'live'; live_files = {'index.html': 'old', 'assets/x.js': 'x', 'assets/gone.js': 'g'}
+    manifest_old = build(live, live_files); (live / MANIFEST).write_text(json.dumps(manifest_old), encoding='utf-8')
+    dist = tmp_path / 'dist'; manifest = build(dist, {'index.html': 'new', 'assets/x.js': 'x', 'assets/new.js': 'n'})
+    changed, removed = manifest_delta(manifest, manifest_old)
+    zip_path = write_delta_zip(dist, tmp_path / 'delta.zip', manifest, changed, removed)
+    with zipfile.ZipFile(zip_path) as archive:
+        assert 'assets/x.js' not in archive.namelist(), 'unchanged files do not travel'
+    release = tmp_path / 'releases' / 'next'
+    result = apply_frontend_delta(str(live), str(release), str(zip_path))
+    assert result['files'] == 3 and result['removed'] == 1
+    assert (release / 'index.html').read_text() == 'new' and (release / 'assets/new.js').exists() and not (release / 'assets/gone.js').exists()
+    assert (live / 'index.html').read_text() == 'old' and (live / 'assets/gone.js').exists(), 'live release untouched (no shared-inode writes)'
+
+
+def test_verification_failure_removes_the_partial_release(tmp_path):
+    live = tmp_path / 'live'; build(live, {'index.html': 'old'})
+    dist = tmp_path / 'dist'; build(dist, {'index.html': 'new'})
+    lying = {'index.html': 'new', 'assets/missing.js': '0' * 64}  # the live release lacks a file the manifest expects
+    zip_path = write_delta_zip(dist, tmp_path / 'delta.zip', lying, ['index.html'], [])
+    with pytest.raises(SystemExit, match='verification failed'):
+        apply_frontend_delta(str(live), str(tmp_path / 'next'), str(zip_path))
+    assert not (tmp_path / 'next').exists()
+
+
+def test_remote_program_is_the_same_tested_function(tmp_path):
+    live = tmp_path / 'live'; build(live, {'index.html': 'old'})
+    dist = tmp_path / 'dist'; manifest = build(dist, {'index.html': 'new'})
+    zip_path = write_delta_zip(dist, tmp_path / 'd.zip', manifest, ['index.html'], [])
+    out = subprocess.run([sys.executable, '-c', delta_program(str(live), str(tmp_path / 'next'), str(zip_path))], capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout)['files'] == 1
+
+
+def test_upload_falls_back_to_the_whole_archive_without_a_live_manifest(monkeypatch, tmp_path):
+    from backend.core.runtime import public_frontend_deploy as deploy
+    logs = []
+    monkeypatch.setattr(deploy, '_append_log', lambda title, lines=None: logs.append(title))
+    class NoManifest:
+        def open(self, path): raise FileNotFoundError(path)
+    assert deploy._upload_delta(object(), NoManifest(), '/var/www/x', '/var/www/x/releases/1', '1', {}) is False
+    assert logs == ['增量上传不可用，改为整包上传']
+
+
+def test_failed_delta_apply_falls_back_and_cleans_the_local_zip(monkeypatch, tmp_path):
+    from backend.core.runtime import public_frontend_deploy as deploy
+    dist = tmp_path / 'dist'; build(dist, {'index.html': 'new'})
+    monkeypatch.setattr(deploy, '_dist_dir', lambda: dist)
+    monkeypatch.setattr(deploy, '_append_log', lambda title, lines=None: None)
+    monkeypatch.setattr(deploy.tempfile, 'gettempdir', lambda: str(tmp_path))
+    commands = []
+    def failing(client, command, **kwargs):
+        commands.append(command); raise deploy.PublicFrontendDeployError('verification failed')
+    monkeypatch.setattr(deploy, '_run_ssh', failing)
+    class Sftp:
+        def open(self, path):
+            import io
+            return io.BytesIO(json.dumps({'index.html': 'old'}).encode())
+        def put(self, local, remote): self.sent = (local, remote)
+    assert deploy._upload_delta(object(), Sftp(), '/var/www/x', '/var/www/x/releases/2', '2', {}) is False
+    assert 'apply_frontend_delta' in commands[0] and commands[0].rstrip().endswith('exit $code'), 'remote zip removed either way'
+    assert not list(tmp_path.glob('codeyun-frontend-delta-*.zip'))
+
+
+def test_a_connect_timeout_to_yun_is_retried(monkeypatch, tmp_path):
+    import socket, types
+    from backend.core.runtime import public_frontend_deploy as deploy
+    attempts = []
+    class Client:
+        def set_missing_host_key_policy(self, policy): pass
+        def connect(self, *args, **kwargs):
+            attempts.append(1)
+            if len(attempts) == 1: raise socket.timeout('timed out')
+        def close(self): pass
+    monkeypatch.setitem(__import__('sys').modules, 'paramiko', types.SimpleNamespace(SSHClient=Client, AutoAddPolicy=lambda: None))
+    monkeypatch.setattr(deploy, '_ssh_config', lambda: {'host': 'h', 'port': 22, 'username': 'u', 'password': 'p'})
+    monkeypatch.setattr(deploy, '_append_log', lambda *a, **k: None)
+    monkeypatch.setattr(deploy, 'CONNECT_RETRY_SECONDS', 0)
+    class Stop(Exception): pass
+    def stop(*a, **k): raise Stop()
+    monkeypatch.setattr(deploy, '_run_ssh', stop)
+    with pytest.raises(Stop):
+        deploy._deploy_zip_to_yun(None, '1')
+    assert len(attempts) == 2
+
+
+def test_manifest_cache_rehashes_only_touched_files(tmp_path, monkeypatch):
+    import hashlib as real
+    from backend.core.runtime import frontend_delta
+    dist = tmp_path / 'dist'; build(dist, {'a.js': 'a', 'b.js': 'b'})
+    cache = tmp_path / 'cache.json'
+    first = dist_manifest(dist, cache)
+    hashed = []
+    class Spy:
+        @staticmethod
+        def sha256(data):
+            hashed.append(data); return real.sha256(data)
+    monkeypatch.setattr(frontend_delta, 'hashlib', Spy)
+    import os, time
+    (dist / 'b.js').write_text('b2', encoding='utf-8'); os.utime(dist / 'b.js', ns=(time.time_ns(), time.time_ns() + 10**9))
+    second = dist_manifest(dist, cache)
+    assert hashed == [b'b2'] and second['a.js'] == first['a.js'] and second['b.js'] != first['b.js']
+
+
+def test_retention_scans_only_the_newest_earlier_releases(tmp_path):
+    import os
+    from backend.core.runtime.frontend_asset_retention import retain_frontend_assets
+    releases = tmp_path / 'releases'
+    for name in ('001', '002', '003', '004'):
+        (releases / name / 'assets').mkdir(parents=True); (releases / name / 'assets' / f'{name}.js').write_text(name)
+        os.utime(releases / name, ns=(int(name) * 10**9, int(name) * 10**9))
+    result = retain_frontend_assets(str(tmp_path), str(releases / '004'))
+    kept = sorted(p.name for p in (releases / '004' / 'assets').iterdir())
+    assert kept == ['002.js', '003.js', '004.js'] and result['retained_assets'] == 2
+
+
+def test_plugin_only_changes_are_synced_without_a_vite_build(tmp_path, monkeypatch):
+    from backend.core.runtime import public_frontend_deploy as deploy
+    frontend = tmp_path / 'frontend'
+    (frontend / 'src').mkdir(parents=True); (frontend / 'src' / 'main.ts').write_text('x')
+    (frontend / 'public' / 'plugins' / 'pg').mkdir(parents=True); (frontend / 'public' / 'plugins' / 'pg' / 'a.js').write_text('1')
+    (frontend / 'dist' / 'plugins' / 'pg').mkdir(parents=True); (frontend / 'dist' / 'plugins' / 'pg' / 'old.js').write_text('gone')
+    monkeypatch.setattr(deploy, '_frontend_dir', lambda: frontend)
+    monkeypatch.setattr(deploy, '_dist_dir', lambda: frontend / 'dist')
+    monkeypatch.setattr(deploy, '_lingnet_web_dir', lambda: tmp_path / 'none')
+    source = deploy.compute_frontend_fingerprint(exclude_plugins=True)['fingerprint']
+    (frontend / 'public' / 'plugins' / 'pg' / 'a.js').write_text('2')
+    assert deploy.compute_frontend_fingerprint(exclude_plugins=True)['fingerprint'] == source, 'plugin products do not count as site sources'
+    assert deploy.compute_frontend_fingerprint()['fingerprint'] != source
+    assert deploy._sync_plugin_products() == 1
+    assert (frontend / 'dist' / 'plugins' / 'pg' / 'a.js').read_text() == '2' and not (frontend / 'dist' / 'plugins' / 'pg' / 'old.js').exists()
+
+
+def test_precompress_is_deterministic_incremental_and_prunes_orphans(tmp_path):
+    import gzip
+    from backend.core.runtime.frontend_delta import precompress
+    dist = tmp_path / 'dist'; build(dist, {'a.js': 'x' * 5000, 'tiny.js': 'x', 'img.png': 'p' * 5000})
+    import brotli
+    assert precompress(dist) == 2 and gzip.decompress((dist / 'a.js.gz').read_bytes()) == b'x' * 5000
+    assert brotli.decompress((dist / 'a.js.br').read_bytes()) == b'x' * 5000
+    assert not (dist / 'tiny.js.gz').exists() and not (dist / 'img.png.gz').exists()
+    first = (dist / 'a.js.gz').read_bytes()
+    assert precompress(dist) == 0, 'unchanged sources are not recompressed'
+    (dist / 'a.js.gz').unlink(); precompress(dist)
+    assert (dist / 'a.js.gz').read_bytes() == first, 'same bytes every time (no name or timestamp in the header)'
+    (dist / 'a.js').unlink(); precompress(dist)
+    assert not (dist / 'a.js.gz').exists() and not (dist / 'a.js.br').exists()

@@ -107,6 +107,8 @@ export function mergeFields(id: string, base: Record<string, any> | null, mine: 
       // Timestamps never conflict (as the server's merge_value): latest edit, earliest creation.
       : key === 'updatedAt' && typeof mine[key] === 'number' && typeof theirs[key] === 'number' ? Math.max(mine[key], theirs[key])
       : key === 'createdAt' && typeof mine[key] === 'number' && typeof theirs[key] === 'number' ? Math.min(mine[key], theirs[key])
+      // Position and size merge apart (a re-measured size never conflicts with a move).
+      : key === 'collisionBox' && rectangleParts(base[key], mine[key], theirs[key]) ? mergeRectangle(base[key], mine[key], theirs[key], conflicts)
       : (conflicts.push(key), theirs[key]);
     if (value !== undefined) result[key] = value;
   }
@@ -114,6 +116,15 @@ export function mergeFields(id: string, base: Record<string, any> | null, mine: 
   return result;
 }
 /** Rebase one local change on the remote value with a field-level merge. */
+function mergeRectangle(base: any, mine: any, theirs: any, conflicts: string[]) {
+  const box = structuredClone(theirs);
+  for (const part of ['location', 'size']) {
+    const b = base.shapes[0][part], m = mine.shapes[0][part], t = theirs.shapes[0][part];
+    if (equal(m, t) || equal(b, m)) continue;
+    if (equal(b, t)) box.shapes[0][part] = structuredClone(m); else conflicts.push(part === 'location' ? '位置' : '大小');
+  }
+  return box;
+}
 export function rebaseChange(change: Change, remote: Objects): Change[] {
   const current = remote[change.id] ?? null;
   if (equal(current, change.after)) return [];
@@ -122,6 +133,33 @@ export function rebaseChange(change: Change, remote: Objects): Change[] {
   return equal(after, current) ? [] : [{ id: change.id, before: current, after }];
 }
 /** Preserve disjoint edits, field by field; the same field changed differently is a conflict. */
+export type Conflict = { id: string; base: Record<string, any> | null; mine: Record<string, any> | null; theirs: Record<string, any> | null; message: string };
+/** Rebase change by change: one that cannot merge becomes a conflict (the remote value stays
+ * on screen) and every other change still goes through, so a conflict never blocks the page. */
+export function rebaseEach(base: Objects, local: Change[], remote: Objects,
+  rebase: (base: Objects, local: Change[], remote: Objects) => Change[]): { changes: Change[]; conflicts: Conflict[] } {
+  const changes: Change[] = [], conflicts: Conflict[] = [];
+  for (const change of local) {
+    try { changes.push(...rebase(base, [change], remote)); }
+    catch (error) { conflicts.push({ id: change.id, base: change.before, mine: change.after, theirs: remote[change.id] ?? null, message: error instanceof Error ? error.message : String(error) }); }
+  }
+  return { changes, conflicts };
+}
+/** "Use mine": the current object with my edited fields (whole object if one side created/deleted it). */
+export function resolveMine(conflict: Conflict, current: Record<string, any> | null) {
+  const { base, mine } = conflict;
+  if (!base || !mine || !current) return mine;
+  const result: Record<string, any> = { ...current };
+  for (const key of new Set([...Object.keys(base), ...Object.keys(mine)])) {
+    if (equal(base[key], mine[key])) continue;
+    if (key === 'collisionBox' && rectangleParts(base[key], mine[key], current[key])) {
+      const box = structuredClone(current[key]);
+      for (const part of ['location', 'size']) if (!equal(base[key].shapes[0][part], mine[key].shapes[0][part])) box.shapes[0][part] = structuredClone(mine[key].shapes[0][part]);
+      result[key] = box;
+    } else if (key in mine) result[key] = mine[key]; else delete result[key];
+  }
+  return result;
+}
 export function rebaseObjects(_base: Objects, local: Change[], remote: Objects): Change[] {
   return local.flatMap(change => rebaseChange(change, remote));
 }

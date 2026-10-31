@@ -3,7 +3,8 @@
  * session owns authentication refresh, receipts, reconnect drafts and safe undo.
  * Browser drafts are recovery assistance, not a guarantee against tab/device loss.
  */
-import { changed, differences, equal, fromWire, historyInverse, rebaseObjects, reordersOnly, toWire, type Objects, type Change } from './objectState.ts';
+import { createDraftStore, tabId } from './draftStore.ts';
+import { changed, differences, equal, fromWire, historyInverse, rebaseEach, rebaseObjects, reordersOnly, resolveMine, toWire, type Objects, type Change, type Conflict } from './objectState.ts';
 export type Credentials = { url: string; token: string };
 type Peer = { id: string; userId: number; name: string; color: string; cursor?: { x: number; y: number }; selection: string[]; detailsOf?: string | null };
 type Commit = { type: 'commit'; mutationId: string; changes: Change[]; tokens: Record<string, string> };
@@ -58,11 +59,14 @@ export class ObjectSession {
   protected base: Objects = {};
   protected tokens: Record<string, string> = {};
   protected peers: Peer[] = [];
+  /** Objects whose local edit could not merge; resolved one by one (resolveConflict). */
+  protected conflicts = new Map<string, Conflict>();
   protected locks: Record<string, { peerId: string; expiresIn: number }> = {};
   protected queue = Promise.resolve();
   protected saving?: Promise<void>;
   protected pending?: Commit;
   protected draft?: Draft;
+  private drafts?: ReturnType<typeof createDraftStore>;
   protected undoStack: Change[][] = [];
   protected redoStack: Change[][] = [];
   protected requests = new Map<string, { resolve: (value: any) => void; reject: (reason: Error) => void; timer: ReturnType<typeof setTimeout> }>();
@@ -84,10 +88,14 @@ export class ObjectSession {
 
 
   constructor(protected readonly readOnly: boolean,
-    private readonly credentials: () => Promise<Credentials>, private readonly draftKey: string,
+    private readonly credentials: () => Promise<Credentials>, draftKey: string,
     protected readonly publish: (type: string, payload: any) => void,
     private readonly document: ObjectDocument) {
-    try { this.draft = JSON.parse(sessionStorage.getItem(draftKey) || 'null') ?? undefined; this.pending = this.draft?.pending; }
+    try {
+      this.drafts = createDraftStore(draftKey, tabId(sessionStorage), localStorage);
+      this.draft = this.drafts.read<Draft>() ?? JSON.parse(sessionStorage.getItem(draftKey) || 'null') ?? undefined;  // older tabs kept it per session
+      sessionStorage.removeItem(draftKey); this.pending = this.draft?.pending;
+    }
     catch { this.message = '本地草稿读取失败，请保留当前页面并下载文件'; this.blocked = true; }
     this.firstSnapshot.catch(() => {});
     this.document.setEditable(false);
@@ -97,7 +105,9 @@ export class ObjectSession {
     window.addEventListener('offline', this.offline);
     // Autosave only follows a reported edit (markDirty): an idle editor never captures the whole document.
     this.interval = setInterval(() => { this.render(); if (this.dirty && this.canFlush()) void this.flush(true).catch(() => {}); }, 300);
+    window.addEventListener('pagehide', this.leave);
     this.heartbeat = setInterval(() => {
+      this.drafts?.heartbeat();
       if (this.connected && !this.readOnly) void this.request({ type: 'renew', tokens: this.tokens }).then(result => {
         this.tokens = result.tokens; this.publishAccess();
       }).catch(() => {});
@@ -167,7 +177,10 @@ export class ObjectSession {
       const current = await this.document.capture(), local = differences(this.base, current);
       const remote = changed(this.base, entry.changes);
       try {
-        this.document.apply(current, changed(remote, this.rebase(this.base, local, remote)));
+        const merged = rebaseEach(this.base, local, remote, (base, part, theirs) => this.rebase(base, part, theirs));
+        for (const conflict of merged.conflicts) this.conflicts.set(conflict.id, conflict);
+        this.document.apply(current, changed(remote, merged.changes));
+        if (merged.conflicts.length) this.render();
         // The stage may derive fields from a remote edit (e.g. a renamed node resizes to its text).
         // Committing that is not this user's step: keep it off the undo stack.
         if (!local.length && differences(remote, await this.document.capture()).length) this.derivedFollowUp = true;
@@ -238,7 +251,11 @@ export class ObjectSession {
       if (this.draft) {
         const baseline = this.draft.pending && message.accepted?.includes(this.draft.pending.mutationId)
           ? changed(this.draft.base, this.draft.pending.changes) : this.draft.base;
-        try { projection = changed(server, this.rebase(baseline, differences(baseline, this.draft.working), server)); }
+        try {
+          const merged = rebaseEach(baseline, differences(baseline, this.draft.working), server, (base, part, theirs) => this.rebase(base, part, theirs));
+          for (const conflict of merged.conflicts) this.conflicts.set(conflict.id, conflict);
+          projection = changed(server, merged.changes);
+        }
         catch {
           this.blocked = true; projection = this.draft.working;
           this.message = '重连后发现对象冲突。本地草稿已保留，请下载草稿后重新同步。';
@@ -366,11 +383,12 @@ export class ObjectSession {
   protected async preserve(working?: Objects) {
     if (!this.initialized || this.readOnly || this.resetting) return;
     working ??= await this.document.capture();
-    if (!this.blocked && !this.pending && !differences(this.base, working).length) {
-      sessionStorage.removeItem(this.draftKey); this.draft = undefined; return;
+    // Canvas-derived re-measuring alone is no user edit: nothing worth a recovery draft.
+    if (!this.blocked && !this.pending && !differences(this.base, working).some(change => !sizeOnly(change))) {
+      this.drafts?.remove(); this.draft = undefined; return;
     }
     this.draft = { base: this.base, working, pending: this.pending };
-    try { sessionStorage.setItem(this.draftKey, JSON.stringify(this.draft)); }
+    try { this.drafts?.write(this.draft); }
     catch { this.message = '浏览器草稿空间不足，请立即下载当前文件'; this.blocked = true; this.document.setEditable(false); this.render(); }
   }
   private async fail(error: unknown) {
@@ -408,20 +426,35 @@ export class ObjectSession {
     finally { this.saving = undefined; }
     } finally { this.restoringHistory = false; }
   }
+  /** Settle one conflict: keep the server's object, or put my edited fields back on it (then saved as usual). */
+  async resolveConflict(id: string, choice: 'mine' | 'theirs') {
+    const conflict = this.conflicts.get(id);
+    if (!conflict) return;
+    this.conflicts.delete(id);
+    if (choice === 'mine') {
+      const current = await this.document.capture(), mine = resolveMine(conflict, current[id] ?? null);
+      const next = { ...current }; if (mine) next[id] = mine; else delete next[id];
+      this.document.apply(current, next); this.dirty = true;
+      void this.flush().catch(() => {});
+    }
+    this.render();
+  }
   undo() { return this.history(this.undoStack, this.redoStack); }
   redo() { return this.history(this.redoStack, this.undoStack); }
   private offline = () => { this.socket?.close(); };
+  private leave = () => { this.drafts?.leave(); };
 
 
   /** The provider must export/preserve the working copy before discarding it. */
   protected resetFromServer() {
     this.resetting = true;
     this.draft = undefined; this.pending = undefined; this.blocked = false;
-    sessionStorage.removeItem(this.draftKey); this.socket?.close();
+    this.drafts?.remove(); this.socket?.close();
   }
   dispose() {
     this.disposed = true; clearInterval(this.interval); clearInterval(this.heartbeat); clearTimeout(this.retry);
     window.removeEventListener('offline', this.offline);
+    window.removeEventListener('pagehide', this.leave); this.leave();
     void this.preserve(); this.socket?.close();
   }
 }

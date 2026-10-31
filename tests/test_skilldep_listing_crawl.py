@@ -80,6 +80,19 @@ def test_pages_download_resume_and_register(tmp_path):
     assert rec['status'] == 'downloaded' and rec['scope']['note'] == '最新 3 份/共 3 份' and rec['size_bytes'] == 9 + 7 + 6
 
 
+def test_attachment_filename_template_uses_item_fields(tmp_path):
+    item = {'full_name': 'owner/game', 'archive_url': 'http://codeload/game/zip/HEAD'}
+    routes = {'http://l/?p=1': page([item], 1), item['archive_url']: Resp(body=b'PK')}
+    crawler = ListingCrawler(cfg(tmp_path, max_pages=1, attachment_url='{archive_url}',
+                                 attachment_filename='{full_name}.zip'),
+                             session=Session(routes), sleep=lambda _: None, log=lambda _: None)
+    state = crawler.run()
+    manifest = json.loads((tmp_path / 'out/manifest.json').read_text('utf-8'))
+    assert state['status'] == 'done', state
+    assert manifest['files'], manifest
+    assert next(iter(manifest['files'].values()))['path'] == 'files/owner_game.zip'
+
+
 def test_blocked_stops_without_retry(tmp_path):
     routes = {'http://l/?p=1': page([{'id': 1, 'u': 'a.pdf'}, {'id': 2, 'u': 'b.pdf'}], 2),
               'http://s/a.pdf': Resp(body='<html>访问过于频繁</html>'.encode(), ctype='text/html'),
@@ -88,6 +101,17 @@ def test_blocked_stops_without_retry(tmp_path):
     st = ListingCrawler(cfg(tmp_path), session=s, sleep=lambda x: None, log=lambda m: None).run()
     assert st['status'] == 'blocked' and st['blocked_at'] and s.calls.count('http://s/a.pdf') == 1
     assert 'http://s/b.pdf' not in s.calls
+
+
+def test_json_listing_login_or_captcha_stops_without_bypass(tmp_path):
+    for body, phrase in ((b'<html>Sign in to GitHub</html>', '登录'),
+                         (b'<html>captcha challenge</html>', '验证码')):
+        s = Session({'http://l/?p=1': Resp(body=body, ctype='text/html')})
+        st = ListingCrawler(cfg(tmp_path / phrase), session=s, sleep=lambda _: None,
+                            log=lambda _: None).run()
+        assert st['status'] == 'blocked'
+        assert '停止且不绕过' in st['blocked_reason']
+        assert len(s.calls) == 1
     s = Session({'http://l/?p=1': Resp(status=412)})
     st = ListingCrawler(cfg(tmp_path / 'x'), session=s, sleep=lambda x: None, log=lambda m: None).run()
     assert st['status'] == 'blocked' and st['blocked_reason'] == 'HTTP 412' and len(s.calls) == 1

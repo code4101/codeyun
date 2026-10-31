@@ -189,10 +189,11 @@ export class ObjectCollaboration extends ObjectSession {
     if (this.connected && detailsTarget() !== this.sentDetails) this.sendPresence();
     // Repaint only when someone else is here and presence, locks, commits or the camera changed.
     const others = this.peers.some(peer => peer.id !== this.peerId), camera = this.project.camera as any;
-    const key = others ? JSON.stringify([this.peers, this.locks, this.revision, camera.location?.x, camera.location?.y, camera.currentScale, innerWidth, innerHeight]) : '';
+    const key = others || this.conflicts.size ? JSON.stringify([this.peers, this.locks, this.revision, [...this.conflicts.keys()], camera.location?.x, camera.location?.y, camera.currentScale, innerWidth, innerHeight]) : '';
     if (key === this.drawn) return;
     this.drawn = key;
     this.markers.replaceChildren();
+    this.drawConflicts();
     if (!others) return;
     const label = (x: number, y: number, text: string, color: string, kind: string) => {
       const point = this.project.canvas.viewToClient(this.project.renderer.transformWorld2View(new Vector(x, y)));
@@ -219,6 +220,23 @@ export class ObjectCollaboration extends ObjectSession {
       if (peer && shape) label(shape.location.x, shape.location.y, `${peer.name} 正在编辑`, peer.color, 'collaboration-lock');
     }
   };
+  /** A conflicted object gets ⚠ (hover: what conflicted) and two icon choices; nothing else blocks. */
+  private drawConflicts() {
+    for (const [id, conflict] of this.conflicts) {
+      const shape = this.project.stage.find(item => item.uuid === id)?.collisionBox.shapes[0]?.getRectangle();
+      const at = shape ? this.project.canvas.viewToClient(this.project.renderer.transformWorld2View(new Vector(shape.location.x + shape.size.x, shape.location.y))) : null;
+      const box = document.createElement('div'); box.className = 'collaboration-conflict';
+      Object.assign(box.style, at ? { left: `${at.x}px`, top: `${at.y}px` } : { right: '12px', top: `${48 + 28 * box.childElementCount}px` });
+      const icon = document.createElement('span'); icon.textContent = '⚠'; icon.title = conflict.message.replace(/^对象 \S+ 的/, '');
+      const button = (text: string, title: string, choice: 'mine' | 'theirs') => {
+        const element = document.createElement('button'); element.textContent = text; element.title = title;
+        element.onclick = event => { event.stopPropagation(); void this.resolveConflict(id, choice); };
+        return element;
+      };
+      box.append(icon, button('✎', '用我的修改', 'mine'), button('↺', '用服务器的版本', 'theirs'));
+      this.markers.append(box);
+    }
+  }
   override dispose() {
     super.dispose(); cancelAnimationFrame(this.frame);
     this.project.canvas.element.removeEventListener('pointerdown', this.pointerDown, true);
