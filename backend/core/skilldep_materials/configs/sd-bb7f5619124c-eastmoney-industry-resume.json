@@ -1,0 +1,20 @@
+{
+  "config_name": "sd-bb7f5619124c-eastmoney-industry-resume",
+  "material_id": "sd-bb7f5619124c",
+  "name": "东方财富行业研报（2026 年续采）",
+  "mode": "list_api",
+  "source_url": "https://reportapi.eastmoney.com/report/list?industryCode=*&pageSize=50&pageNo=1&qType=1&beginTime=2026-01-01&endTime=2026-10-20",
+  "list_url": "https://reportapi.eastmoney.com/report/list?industryCode=*&pageSize=50&industry=*&rating=*&ratingChange=*&beginTime=2026-01-01&endTime=2026-10-20&pageNo={page}&qType=1",
+  "items_path": "data",
+  "total_path": "hits",
+  "page_size": 50,
+  "page_start": 1,
+  "attachment_url": "https://pdf.dfcfw.com/pdf/H3_{infoCode}_1.pdf",
+  "expected_prefix": "%PDF",
+  "max_bytes": 21474836480,
+  "interval_seconds": [20, 30],
+  "timeout": 300,
+  "max_retries": 2,
+  "out_dir": "F:/data/m2610skilldep/通用办公/信息获取与知识综合/东方财富研报中心_sd-bb7f5619124c/originals/sd-bb7f5619124c",
+  "scope_note": "仅续采东方财富行业研报中心 2026-01-01 至 2026-10-20 全量列表中首轮未取得的 PDF；首轮已取得 719 份文件、2,148,884,399 字节，按现有清单校验并跳过，当前 20 GiB 总上限余量 19,325,952,081 字节（约 18.0 GiB）。首轮未取到的报告及其他失败项重试；限流触发熔断即停。请求间隔 20–30 秒，沿用首轮节奏。"
+}

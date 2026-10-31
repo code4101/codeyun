@@ -1,0 +1,206 @@
+"""朋友圈 and 公众号 actions of one WeChat account, GUI executed and archive proven.
+
+Write actions (:func:`post_moment`, :func:`like_moment`, :func:`comment_moment`)
+hold ``DESKTOP_GUI_RESOURCE`` only for the GUI part, click the committing
+button at most once, then prove the effect from the account's sns.db snapshot
+(``sync_account_moments``): the own post / own like / own comment appearing on
+the matching archived moment. ``dry_run=True`` exercises the whole GUI path up
+to that button and undoes it. A timeout after the click is ``unconfirmed``,
+never a reason to click again.
+
+Read actions (:func:`read_official_history`, :func:`read_official_article_gui`)
+open a followed 公众号's 查看历史消息 page in WeChat's own browser, read it
+through UIA and close it again. Article text read this way is cached through
+``wechat_articles.record_browser_article`` so ``read_article`` reuses it.
+"""
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+import shutil
+import threading
+import time
+import uuid
+from typing import Any, Callable
+
+from backend.core.runtime.resource_leases import DESKTOP_GUI_RESOURCE, hold_resource
+
+logger = logging.getLogger(__name__)
+
+
+def _run_gui(sender_account_id: str, owner: str, action: Callable, *, stop_event: threading.Event | None = None,
+             appex: bool = False) -> Any:
+    """``action(context)`` on the verified account's windows; back on the chat tab afterwards."""
+    from pyxllib.autogui.wechat_accounts import check_account
+    from backend.core.devices.ui_automation import ensure_ui_automation_thread_context
+    from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.context import WeChatContext
+    from backend.core.messaging.wechat_vision.window import WeChatWindows
+
+    stop = stop_event or threading.Event()
+    with hold_resource(DESKTOP_GUI_RESOURCE, f'{owner}:{sender_account_id}', stop_event=stop) as lease:
+        checked = check_account(sender_account_id, [])
+        lease.check()
+        with ensure_ui_automation_thread_context(), \
+                WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+            context = WeChatContext(windows)
+            try:
+                if appex:
+                    with windows.appex_pages():
+                        return action(context)
+                return action(context)
+            finally:
+                try:
+                    actions.leave_moments(context)
+                except Exception:  # never mask the action's own outcome
+                    logger.warning('回到聊天列表失败', exc_info=True)
+
+
+# -- archive readback ----------------------------------------------------------
+
+def archived_moments(sender_account_id: str, *, limit: int = 80) -> list[dict]:
+    """Sync the account's sns.db snapshot, then its latest archived moments with likes/comments."""
+    from pyxllib.autogui.wechat_accounts import get_account_storage
+    from sqlalchemy import or_
+    from sqlmodel import Session, select
+    from backend.db import engine
+    from backend.models import WeChatMoment
+    from backend.core.wechat_moments import sync_account_moments
+
+    sync_account_moments(get_account_storage(sender_account_id), download_media=False)
+    with Session(engine) as session:
+        rows = session.exec(select(WeChatMoment).where(or_(
+            WeChatMoment.account_key == sender_account_id,
+            WeChatMoment.account_key.startswith(sender_account_id + '_'),
+        )).order_by(WeChatMoment.published_at.desc()).limit(limit)).all()
+    return [{'moment_id': row.moment_id, 'author_username': row.author_username,
+             'author': row.author_nickname, 'text': row.content_text, 'published_at': row.published_at,
+             'likes': list(row.likes_json or []), 'comments': list(row.comments_json or [])} for row in rows]
+
+
+def wait_archive(sender_account_id: str, predicate: Callable[[dict], bool], *, timeout: float = 90.0,
+                 interval: float = 5.0) -> dict | None:
+    """First archived moment satisfying ``predicate`` within ``timeout``; None when it never shows."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            row = next((row for row in archived_moments(sender_account_id) if predicate(row)), None)
+        except Exception:
+            logger.warning('朋友圈归档回读失败', exc_info=True)
+            row = None
+        if row is not None or time.monotonic() >= deadline:
+            return row
+        time.sleep(interval)
+
+
+def _same_moment(row: dict, author: str, text: str) -> bool:
+    from backend.core.messaging.wechat_vision.moments import same_post
+    return same_post({'author': row['author'], 'text': row['text']}, author, text)
+
+
+# -- 朋友圈 --------------------------------------------------------------------
+
+def _stage_images(images: list[str | Path]) -> tuple[list[Path], Path | None]:
+    """Copy images into one fresh folder with plain names (the file dialog takes one folder)."""
+    from backend.core.temp_paths import codeyun_temp_root
+    paths = [Path(path) for path in images]
+    if not paths:
+        return [], None
+    folder = codeyun_temp_root('wechat-moments-upload', uuid.uuid4().hex[:12])
+    staged = []
+    for index, path in enumerate(paths, 1):
+        if not path.is_file():
+            raise ValueError(f'图片不存在：{path}')
+        target = folder / f'{index:02d}{path.suffix.lower()}'
+        shutil.copyfile(path, target)
+        staged.append(target)
+    return staged, folder
+
+
+def post_moment(text: str, images: list[str | Path] = (), *, sender_account_id: str, visibility: str = 'private',
+                dry_run: bool = False, confirm_timeout: float = 90.0,
+                stop_event: threading.Event | None = None) -> dict:
+    """Publish a 朋友圈 post (single-line text, up to 9 png/jpg, ``private`` or ``public``).
+
+    Defaults to ``private`` (仅自己可见). ``confirmed`` means the own post with
+    this text appeared in the sns.db archive after the click.
+    """
+    from backend.core.messaging.wechat_vision import moments
+    started = time.time()
+    staged, folder = _stage_images(list(images))
+    try:
+        result = _run_gui(sender_account_id, 'wechat-post-moment', lambda context: moments.post_moment(
+            context, text, staged, visibility=visibility, dry_run=dry_run), stop_event=stop_event)
+    finally:
+        if folder is not None:
+            shutil.rmtree(folder, ignore_errors=True)
+    if dry_run:
+        return result
+    wanted = moments.compact(text)
+    row = wait_archive(sender_account_id, lambda row: row['author_username'] == sender_account_id
+                       and moments.compact(row['text']) == wanted and row['published_at'] >= started - 120,
+                       timeout=confirm_timeout)
+    return {**result, 'confirmed': row is not None, 'moment_id': row['moment_id'] if row else None}
+
+
+def like_moment(author: str, text: str, *, sender_account_id: str, dry_run: bool = False,
+                confirm_timeout: float = 60.0, stop_event: threading.Event | None = None) -> dict:
+    """Like the timeline post of ``author`` (nickname as shown) whose text starts with ``text``."""
+    from backend.core.messaging.wechat_vision import moments
+    result = _run_gui(sender_account_id, 'wechat-like-moment', lambda context: moments.like_moment(
+        context, author, text, dry_run=dry_run), stop_event=stop_event)
+    if not result['committed']:
+        return result
+    row = wait_archive(sender_account_id, lambda row: _same_moment(row, author, text) and any(
+        like.get('username') == sender_account_id for like in row['likes']), timeout=confirm_timeout)
+    return {**result, 'confirmed': row is not None, 'moment_id': row['moment_id'] if row else None}
+
+
+def comment_moment(author: str, text: str, comment: str, *, sender_account_id: str, dry_run: bool = False,
+                   confirm_timeout: float = 60.0, stop_event: threading.Event | None = None) -> dict:
+    """Comment single-line ``comment`` on the timeline post of ``author`` starting with ``text``."""
+    from backend.core.messaging.wechat_vision import moments
+    result = _run_gui(sender_account_id, 'wechat-comment-moment', lambda context: moments.comment_moment(
+        context, author, text, comment, dry_run=dry_run), stop_event=stop_event)
+    if not result['committed']:
+        return result
+    wanted = moments.compact(comment)
+    row = wait_archive(sender_account_id, lambda row: _same_moment(row, author, text) and any(
+        item.get('username') == sender_account_id and moments.compact(item.get('content')) == wanted
+        for item in row['comments']), timeout=confirm_timeout)
+    return {**result, 'confirmed': row is not None, 'moment_id': row['moment_id'] if row else None}
+
+
+# -- 公众号 --------------------------------------------------------------------
+
+def read_official_history(name: str, *, sender_account_id: str, max_items: int = 20,
+                          stop_event: threading.Event | None = None) -> dict:
+    """Latest ``max_items`` entries (date, title, reads, likes) of followed 公众号 ``name``."""
+    from backend.core.messaging.wechat_vision import official
+
+    def action(context):
+        page = official.open_official_profile(context, name)
+        return official.read_history(context, page, max_items=max_items)
+    items = _run_gui(sender_account_id, 'wechat-official-history', action, stop_event=stop_event, appex=True)
+    return {'account': name, 'items': items, 'transport': 'wechat-appex-uia'}
+
+
+def read_official_article_gui(name: str, title: str, *, sender_account_id: str,
+                              stop_event: threading.Event | None = None) -> dict:
+    """Open history article ``title`` of 公众号 ``name`` in WeChat's browser; cache and return its text.
+
+    For articles the public reader cannot fetch (verification page) or that
+    are no longer in the push archive. Session credentials in the observed URL
+    are dropped before anything is stored.
+    """
+    from backend.core.messaging.wechat_articles import fetch_url, record_browser_article
+    from backend.core.messaging.wechat_vision import official
+
+    def action(context):
+        page = official.open_official_profile(context, name)
+        return official.open_history_article(context, page, title)
+    article = _run_gui(sender_account_id, 'wechat-official-article', action, stop_event=stop_event, appex=True)
+    url = fetch_url(article['observed_url'])
+    saved = record_browser_article(url, article['text'], observed_url=url, title=article['title'],
+                                   scope=sender_account_id)
+    return {**saved, 'account': name}

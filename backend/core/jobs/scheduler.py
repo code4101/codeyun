@@ -85,6 +85,7 @@ WECHAT_ARCHIVE_INCREMENTAL_SYNC_TASK_KEY = "wechat_archive_incremental_sync"
 WECHAT_MOMENTS_INCREMENTAL_SYNC_TASK_KEY = "wechat_moments_incremental_sync"
 NOTE_SHEET_PAGE_SNAPSHOT_BACKFILL_TASK_KEY = "note_sheet_page_snapshot_backfill"
 RIME_CONTEXT_REFRESH_TASK_KEY = "rime_context_refresh"
+OBJECT_COMMIT_RETENTION_TASK_KEY = "object_commit_retention"
 RIME_CONTEXT_LINT_TASK_KEY = "rime_context_lint"
 RUANYF_WEEKLY_START_TIME = "06:00"
 PUBLIC_FRONTEND_DEPLOY_INTERVAL_MINUTES = 5
@@ -111,6 +112,7 @@ SCHEDULE_VERSIONED_TASK_KEYS = {
     WECHAT_ARCHIVE_INCREMENTAL_SYNC_TASK_KEY,
     WECHAT_MOMENTS_INCREMENTAL_SYNC_TASK_KEY,
     NOTE_SHEET_PAGE_SNAPSHOT_BACKFILL_TASK_KEY,
+    OBJECT_COMMIT_RETENTION_TASK_KEY,
     RIME_CONTEXT_REFRESH_TASK_KEY,
     RIME_CONTEXT_LINT_TASK_KEY,
     DP_BROWSER_TAB_CLEANUP_TASK_KEY,
@@ -137,7 +139,7 @@ class BackgroundTaskSpec:
     retry_time: Callable[[dt.datetime], dt.datetime] | None = None
 
 
-DEFAULT_ENABLED_TASK_KEYS: set[str] = {NOTE_MAINTENANCE_TASK_KEY, AI_QUOTA_REFRESH_TASK_KEY}
+DEFAULT_ENABLED_TASK_KEYS: set[str] = {NOTE_MAINTENANCE_TASK_KEY, AI_QUOTA_REFRESH_TASK_KEY, OBJECT_COMMIT_RETENTION_TASK_KEY}
 
 
 class _StoppableBehaviorTreeRunner(BehaviorTreeRunner):
@@ -236,6 +238,8 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
         return _job_schedule_policy({"type": "cron", "expression": "0 * * * *"}, retry_minutes=5)
     if task_key == NOTE_MAINTENANCE_TASK_KEY:
         return _job_schedule_policy({"type": "daily", "time": "00:00"}, retry_minutes=10)
+    if task_key == OBJECT_COMMIT_RETENTION_TASK_KEY:
+        return _job_schedule_policy({"type": "daily", "time": "03:40"}, retry_minutes=30)
     if task_key == CODEX_WEEKLY_QUOTA_TASK_KEY:
         return _job_schedule_policy(
             {"type": "daily", "time": CODEX_WEEKLY_QUOTA_RUN_TIME},
@@ -601,6 +605,24 @@ def _run_note_sheet_page_snapshot_backfill_job() -> dict[str, Any]:
     return result
 
 
+def _run_object_commit_retention_job() -> dict[str, Any]:
+    from backend.core.collaboration.objects import prune_all_commits
+    from backend.core.project_graph.document_refs import REFERENCE_MUTATION_PREFIX
+    from backend.db import engine
+
+    with Session(engine) as session:
+        result = prune_all_commits(session, REFERENCE_MUTATION_PREFIX)
+    print(f"Object commit retention: documents={result['documents']} removed={result['removed']}")
+    return result
+
+
+def _enqueue_object_commit_retention() -> str | None:
+    active = find_active_local_job_run("collaboration.commit-retention")
+    if active is not None:
+        return active.id
+    return submit_local_job(job_type="collaboration.commit-retention", payload={}).id
+
+
 def _enqueue_note_sheet_page_snapshot_backfill() -> str | None:
     active = find_active_local_job_run("notes.sheet-page-snapshot-backfill")
     if active is not None:
@@ -898,6 +920,15 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         action=_enqueue_wechat_moments_incremental_sync,
         manual_warning="会读取你当前微信账号本来可见的朋友圈缓存，并把完整 XML 版本和可下载的图片预览保存到微信逆向数据目录；不会绕过可见性、修改微信数据或操作微信窗口。",
         default_visible=False,
+    ),
+    BackgroundTaskSpec(
+        key=OBJECT_COMMIT_RETENTION_TASK_KEY,
+        title="协作提交日志清理",
+        category="协作",
+        description="对象存储协作文档（导图）的提交日志：每个文档保留最近 2000 条与 30 天内的提交，更早的删除；文档引用变更记录始终保留。落后于清理线的客户端重连时改读完整快照。",
+        schedule_label="每天 03:40",
+        retry_label="失败后 30 分钟重试",
+        action=_enqueue_object_commit_retention,
     ),
     BackgroundTaskSpec(
         key=NOTE_SHEET_PAGE_SNAPSHOT_BACKFILL_TASK_KEY,

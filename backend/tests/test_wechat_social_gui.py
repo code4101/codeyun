@@ -1,0 +1,81 @@
+import pytest
+
+from backend.core.messaging.wechat_vision import moments, official
+from backend.core.messaging.wechat_vision import window as window_module
+
+
+def line(text, x, y, w=120, h=16):
+    return {'text': text, 'x': x, 'y': y, 'w': w, 'h': h}
+
+
+def test_parse_history_dates_titles_stats():
+    texts = ['禅佛道', '已关注', '私信', '全部', '文章', '视频号',
+             '星期三', '实修\xa0落地\xa0|\xa0第四届', '阅读 1030  赞 32  2个朋友转发',
+             '2025年11月15日', '02:44', '解开业力', '阅读 240  赞 13',
+             '2025年11月7日', '道场简介', '道场简介', '阅读 973  赞 7', '正在加载...']
+    assert official.parse_history(texts) == [
+        {'date': '星期三', 'title': '实修 落地 | 第四届', 'reads': '1030', 'likes': '32',
+         'stats': '阅读 1030 赞 32 2个朋友转发'},
+        {'date': '2025年11月15日', 'title': '解开业力', 'reads': '240', 'likes': '13', 'stats': '阅读 240 赞 13'},
+        {'date': '2025年11月7日', 'title': '道场简介', 'reads': '973', 'likes': '7', 'stats': '阅读 973 赞 7'},
+    ]
+
+
+def test_parse_history_other_tabs_and_type_tags():
+    texts = ['懒人', '全部', '贴图', '文章', '7月23日', '上线啦！', '阅读 745',
+             '2025年7月28日', '向导', '阅读 1079  赞 4', '贴图', '权限向导']
+    items = official.parse_history(texts)
+    assert [(item['date'], item['title'], item.get('reads')) for item in items] == [
+        ('7月23日', '上线啦!', '745'), ('2025年7月28日', '向导', '1079'), ('2025年7月28日', '权限向导', None)]
+    assert items[0]['likes'] == ''
+
+
+def test_folder_accounts_only_when_expanded():
+    collapsed = [line('Q 搜索', 76, 44), line('>新的朋友', 77, 141), line('>公众号、服务号', 76, 176),
+                 line('>企业微信联系人', 76, 212), line('阿灿', 130, 420)]
+    header, rows = official.folder_accounts(collapsed)
+    assert header['y'] == 176 and rows == []
+    expanded = [line('公众号、服务号', 74, 175), line('11', 307, 179), line('C', 93, 215), line('禅佛道', 131, 258),
+                line('D', 94, 359), line('道品空间', 131, 402), line('>企业微信联系人', 78, 1096),
+                line('右侧资料', 500, 300)]
+    header, rows = official.folder_accounts(expanded)
+    assert [row['text'] for row in rows] == ['禅佛道', '道品空间']
+
+
+def test_same_post_compacts_punctuation_and_prefix():
+    post = {'author': '明晓&晓晓〔人文化成〕', 'text': '稻田读书会'}
+    assert moments.same_post(post, '明晓＆晓晓〔人文化成〕', '稻田读书会，今天')
+    assert not moments.same_post(post, '小马哥', '稻田读书会')
+    assert not moments.same_post({'author': '小马哥', 'text': ''}, '小马哥', '金弹子')
+    assert moments.same_post({'author': '小马哥', 'text': ''}, '小马哥', '')
+
+
+@pytest.mark.parametrize('kwargs', [
+    {'text': '两行\n正文'}, {'text': '  '}, {'text': '正文', 'visibility': 'friends'},
+    {'text': '正文', 'images': ['missing.png']}])
+def test_post_moment_rejects_bad_input_before_any_gui(kwargs):
+    class NoGui:
+        windows = None
+
+        def __getattr__(self, name):
+            raise AssertionError(f'GUI touched: {name}')
+    with pytest.raises(ValueError):
+        moments.post_moment(NoGui(), kwargs.pop('text'), **kwargs)
+
+
+def test_appex_pages_closes_only_new_windows(monkeypatch):
+    present = {1, 2}
+    closed = []
+    monkeypatch.setattr(window_module, 'appex_windows', lambda: set(present))
+    monkeypatch.setattr(window_module, 'require_gui_lease', lambda: None)
+    import win32gui
+    monkeypatch.setattr(win32gui, 'PostMessage', lambda hwnd, *_: (closed.append(hwnd), present.discard(hwnd)))
+    windows = window_module.WeChatWindows('wxid', 1, 100)
+    windows.appex_baseline = {1, 2}
+    with windows.appex_pages():
+        present.add(3)
+        windows.guard_appex()  # suspended inside: the page is the point
+        assert windows.appex_opened() == [3]
+    assert closed == [3] and windows.appex_baseline == {1, 2}
+    with pytest.raises(RuntimeError):
+        windows.appex_opened()

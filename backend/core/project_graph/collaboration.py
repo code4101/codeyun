@@ -94,13 +94,14 @@ class GraphProvider:
     def history_floor(self, session: Session, resource_id: int, role: str) -> int:
         """Non-owners never replay operations at or before a document-reference
         change (bodies now governed by document ACL); same rule as GET /ops."""
-        if role == 'manager':
-            return 0
         from sqlmodel import func, select
-        from backend.core.collaboration.objects import ObjectCommit
+        from backend.core.collaboration.objects import ObjectCommit, retained_floor
         from backend.core.project_graph.document_refs import REFERENCE_MUTATION_PREFIX
-        return session.exec(select(func.max(ObjectCommit.revision)).where(ObjectCommit.resource_id == resource_id,
-            ObjectCommit.mutation_id.startswith(REFERENCE_MUTATION_PREFIX))).one() or 0
+        pruned = retained_floor(session, resource_id, REFERENCE_MUTATION_PREFIX)  # retention line, every role
+        if role == 'manager':
+            return pruned
+        return max(pruned, session.exec(select(func.max(ObjectCommit.revision)).where(ObjectCommit.resource_id == resource_id,
+            ObjectCommit.mutation_id.startswith(REFERENCE_MUTATION_PREFIX))).one() or 0)
 
     def touch(self, session: Session, resource_id: int) -> None:
         session.execute(update(GraphResource).where(GraphResource.id == resource_id).values(

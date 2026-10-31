@@ -1688,7 +1688,7 @@ def send_voice(context: WeChatContext, chat_name: str, *, tts_text: str | None =
 # shows its timeline in the right pane. Only the wheel is used on the timeline;
 # no post, image, link card, 视频号 tag or the ·· (赞/评论) button is ever clicked.
 
-NAV_X, NAV_Y = 30, {'chat': 110, 'discover': 255}  # client px at the standard size
+NAV_X, NAV_Y = 30, {'chat': 110, 'contacts': 159, 'discover': 255}  # client px at the standard size
 MOMENTS_LEFT = 404  # measured: the 发现 list is wider than the chat list, the timeline starts here
 MOMENT_TIME = re.compile(r'^(刚刚|\d+分钟前|\d+小时前|昨天|\d+天前|\d+月\d+日|\d{4}年\d+月\d+日)')
 MOMENT_STOP = ('安全', '下线', '重新登录', '登录异常', '环境异常')
@@ -1827,6 +1827,7 @@ def parse_moments_page(image: np.ndarray, lines: list[dict], *, left: int = MOME
             'has_link_card': bool(cards),
             'has_video': video,
             'y': int(author['y']),
+            'footer_y': int(footer['y'] + footer['h'] / 2),
         })
     return posts
 

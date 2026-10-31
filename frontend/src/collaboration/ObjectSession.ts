@@ -55,6 +55,7 @@ export class ObjectSession {
   protected message = '正在连接协作服务…';
   protected dirty = false;
   protected restoringHistory = false;
+  private derivedFollowUp = false;
   private initialized = false;
   private resetting = false;
   private snapshotNext = false;
@@ -148,7 +149,12 @@ export class ObjectSession {
     if (!own && !this.blocked) {
       const current = await this.document.capture(), local = differences(this.base, current);
       const remote = changed(this.base, entry.changes);
-      try { this.document.apply(current, changed(remote, this.rebase(this.base, local, remote))); }
+      try {
+        this.document.apply(current, changed(remote, this.rebase(this.base, local, remote)));
+        // The stage may derive fields from a remote edit (e.g. a renamed node resizes to its text).
+        // Committing that is not this user's step: keep it off the undo stack.
+        if (!local.length && differences(remote, await this.document.capture()).length) this.derivedFollowUp = true;
+      }
       catch {
         await this.fail(new Error('远端修改与本地草稿冲突，请下载草稿后重新同步'));
       }
@@ -175,6 +181,19 @@ export class ObjectSession {
     return this.revision === message.revision && equal(this.base, message.objects);
   }
 
+  private async catchUp(target: number) {
+    if (!this.document.operationsSince) return false;
+    try {
+      for (let page = 0; page < 40 && this.revision < target; page++) {
+        const result = await this.document.operationsSince(this.revision);
+        if (result.reset) return false;
+        for (const entry of result.operations ?? []) if (!await this.applyCommit(entry)) return false;
+        if (!result.hasMore) break;
+      }
+    } catch { return false; }
+    return this.revision >= target;
+  }
+
   private async receive(message: any) {
     if (message.type === 'joined' && message.resumed) {
       // Incremental join: the server's log was contiguous after our revision.
@@ -182,6 +201,8 @@ export class ObjectSession {
       for (const entry of message.operations ?? []) if (!await this.applyCommit(entry)) {
         this.snapshotNext = true; this.socket?.close(); return;
       }
+      // A long gap arrives in pages: pull the rest from the log (any reset or gap → snapshot).
+      if (message.hasMore && !await this.catchUp(message.revision)) { this.snapshotNext = true; this.socket?.close(); return; }
       if (this.pending) { this.pending = undefined; this.dirty = true; }  // Not committed: recommit from the working document.
       this.connected = true; this.resetting = false; this.snapshotNext = false;
       this.document.setEditable(!this.readOnly && !this.blocked);
@@ -285,7 +306,7 @@ export class ObjectSession {
       this.pending = { type: 'commit', mutationId: crypto.randomUUID(), changes, tokens: { ...this.tokens } };
       await this.preserve(current);
       await this.request(this.wire(this.pending));
-      this.undoStack.push(changes); this.redoStack = [];
+      if (this.derivedFollowUp) this.derivedFollowUp = false; else { this.undoStack.push(changes); this.redoStack = []; }
       await this.preserve(); this.releaseUnselected();
       this.dirty = differences(this.base, await this.document.capture()).length > 0;
       this.document.setSaveState(this.dirty ? 'unsaved' : 'saved');
@@ -327,9 +348,13 @@ export class ObjectSession {
     const current = await this.document.capture();
     const restored = changed(current, historyInverse(previous, current, matches));
     const next = this.document.prepareHistory?.(current, restored) ?? restored;
-    const changes = differences(current, next);
-    if (changes.some(change => !inverse.some(item => item.id === change.id))) throw new Error('撤销元数据超出已锁定对象');
+    if (differences(current, next).some(change => !inverse.some(item => item.id === change.id))) throw new Error('撤销元数据超出已锁定对象');
     this.document.apply(current, next);
+    // Commit the stage's own serialization of the restored objects (geometry and the node timeline
+    // may normalize them); committing `next` left a phantom diff that autosave recorded as a new
+    // step, clearing redo.
+    const changes = differences(current, await this.document.capture());
+    if (changes.some(change => !inverse.some(item => item.id === change.id))) throw new Error('撤销元数据超出已锁定对象');
     this.pending = { type: 'commit', mutationId: crypto.randomUUID(), changes, tokens: { ...this.tokens } };
     await this.preserve(); await this.request(this.wire(this.pending)); from.pop(); to.push(changes); await this.preserve();
     })();

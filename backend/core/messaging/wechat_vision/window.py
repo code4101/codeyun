@@ -229,6 +229,7 @@ class WeChatWindows:
         self.main_hwnd = main_hwnd
         self.alignment: dict = {}
         self.appex_baseline: set[int] | None = None  # set by open(); None disables the guard
+        self._appex_entry: set[int] | None = None  # AppEx windows before appex_pages(), while inside it
 
     @classmethod
     @contextmanager
@@ -596,6 +597,67 @@ class WeChatWindows:
         self._input_gate()
         from backend.core.devices.window_projection import type_projection_text
         type_projection_text(self._owned_foreground(hwnd), text)
+
+    # -- deliberately opened WeChatAppEx pages ---------------------------------
+
+    @contextmanager
+    def appex_pages(self, *, close_timeout: float = 3.0):
+        """Block in which a deliberate click may open WeChatAppEx pages (公众号 profile, article).
+
+        Inside it new AppEx windows do not abort input and :meth:`appex_click` /
+        :meth:`appex_scroll` may target them (Chromium windows of another
+        process). On exit every AppEx window opened since entering is closed
+        with WM_CLOSE and the guard resumes with its old baseline, so a page
+        that refused to close still fails the next input closed.
+        """
+        import win32con
+        import win32gui
+        require_gui_lease()
+        saved, self._appex_entry, self.appex_baseline = self.appex_baseline, appex_windows(), None
+        try:
+            yield
+        finally:
+            opened = appex_windows() - self._appex_entry
+            for hwnd in opened:
+                win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+            deadline = time.monotonic() + close_timeout
+            while opened & appex_windows() and time.monotonic() < deadline:
+                time.sleep(0.2)
+            self._appex_entry, self.appex_baseline = None, saved
+
+    def appex_opened(self) -> list[int]:
+        """AppEx windows opened since :meth:`appex_pages` was entered."""
+        if self._appex_entry is None:
+            raise RuntimeError('不在 appex_pages() 内')
+        return sorted(appex_windows() - self._appex_entry)
+
+    def _appex_target(self, hwnd: int) -> None:
+        import win32gui
+        require_gui_lease()
+        if hwnd not in self.appex_opened():
+            raise RuntimeError('目标不是本次打开的 WeChatAppEx 页面')
+        if win32gui.GetForegroundWindow() != hwnd:
+            self._focus(hwnd)
+
+    def appex_click(self, hwnd: int, x: float, y: float) -> None:
+        """Left click at client pixel (x, y) of an AppEx page opened inside :meth:`appex_pages`."""
+        import win32con
+        from backend.core.devices.window_projection import _mouse_event
+        self._appex_target(hwnd)
+        self._point(hwnd, x, y)
+        try:
+            _mouse_event(win32con.MOUSEEVENTF_LEFTDOWN)
+            time.sleep(0.025)
+        finally:
+            _mouse_event(win32con.MOUSEEVENTF_LEFTUP)
+
+    def appex_scroll(self, hwnd: int, x: float, y: float, delta: int) -> None:
+        """Wheel at client pixel (x, y) of an AppEx page; negative ``delta`` scrolls down."""
+        import win32con
+        from backend.core.devices.window_projection import _mouse_event
+        self._appex_target(hwnd)
+        self._point(hwnd, x, y)
+        _mouse_event(win32con.MOUSEEVENTF_WHEEL, int(delta))
 
 
 def rect_within(actual, target, tolerance: int = 1) -> bool:

@@ -414,7 +414,7 @@ def test_prg_upload_to_an_object_stored_graph_is_one_broadcast_commit(api, tmp_p
         assert reply.json()['objectStorage'] is True and reply.json()['replaced'] == 1
         pushed = receive(live, 'commit')
         assert [change['id'] for change in pushed['changes']] == [A], 'only the changed node is broadcast'
-        assert pushed['changes'][0]['after']['text'] == '桌面端修改'
+        assert pushed['changes'][0]['patch']['text'] == '桌面端修改', 'pushed as a field patch'
     ops = c.get(f'/files/{rid}/ops?since=0', headers=headers(tokens)).json()['operations']
     assert len(ops) == 1 and ops[0]['mutationId'].startswith('prg:')
     stale = c.put(f'/files/{rid}/content', headers=headers(tokens), json={

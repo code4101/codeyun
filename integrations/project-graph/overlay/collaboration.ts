@@ -21,8 +21,8 @@ export class ObjectHistory extends HistoryManager {
   session?: ObjectCollaboration;
   constructor(private readonly graph: Project) { super(graph); }
   override recordStep() { this.graph.emit('stage-commit'); }
-  override undo() { void this.session?.undo().catch(error => toast.error(String(error))); }
-  override redo() { void this.session?.redo().catch(error => toast.error(String(error))); }
+  override undo() { void this.session?.undo().catch(error => toast.error(error instanceof Error ? error.message : String(error))); }
+  override redo() { void this.session?.redo().catch(error => toast.error(error instanceof Error ? error.message : String(error))); }
 }
 
 /** PG adapter: canvas gestures, native history and presence rendering only. */
@@ -89,6 +89,9 @@ export class ObjectCollaboration extends ObjectSession {
     const ids = this.gestureObjects(target);
     this.pointerHeld = true;
     if (this.connected && !this.blocked && ids.every(id => this.tokens[id])) return;
+    // Cancelling pointerdown also cancels the browser's focus move into this frame; keep it, or
+    // keyboard commands (Ctrl+Z, Delete, F2) would still go to the host page after this gesture.
+    window.focus();
     event.preventDefault(); event.stopImmediatePropagation();
     const gesture: NonNullable<typeof this.gesture> = this.gesture = { down: event };
     void this.acquire(ids).then(() => {
@@ -178,11 +181,19 @@ export class ObjectCollaboration extends ObjectSession {
       this.panel.append(recover);
     }
   }
+  private drawn = '';
   private draw = () => {
     if (this.disposed) return;
-    this.markers.replaceChildren();
+    this.frame = requestAnimationFrame(this.draw);
     // Opening or switching the body tool is announced at once, not on the next pointer move.
     if (this.connected && detailsTarget() !== this.sentDetails) this.sendPresence();
+    // Repaint only when someone else is here and presence, locks, commits or the camera changed.
+    const others = this.peers.some(peer => peer.id !== this.peerId), camera = this.project.camera as any;
+    const key = others ? JSON.stringify([this.peers, this.locks, this.revision, camera.location?.x, camera.location?.y, camera.currentScale, innerWidth, innerHeight]) : '';
+    if (key === this.drawn) return;
+    this.drawn = key;
+    this.markers.replaceChildren();
+    if (!others) return;
     const label = (x: number, y: number, text: string, color: string, kind: string) => {
       const point = this.project.canvas.viewToClient(this.project.renderer.transformWorld2View(new Vector(x, y)));
       const item = document.createElement('div'); item.className = kind; item.textContent = text;
@@ -207,7 +218,6 @@ export class ObjectCollaboration extends ObjectSession {
       const shape = object?.collisionBox.shapes[0]?.getRectangle();
       if (peer && shape) label(shape.location.x, shape.location.y, `${peer.name} 正在编辑`, peer.color, 'collaboration-lock');
     }
-    this.frame = requestAnimationFrame(this.draw);
   };
   override dispose() {
     super.dispose(); cancelAnimationFrame(this.frame);

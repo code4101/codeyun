@@ -80,3 +80,22 @@ test('body editing is the intersection of graph and document permissions, with a
   const collaboration = await readFile(new URL('../../integrations/project-graph/overlay/collaboration.ts', import.meta.url), 'utf8')
   assert.match(collaboration, /graphReadOnly: this\.readOnly/, 'the role, not a node lease, decides graph writability for the body')
 })
+
+test('idle canvases pause rendering by default (once; the user setting wins afterwards)', async () => {
+  const entry = await readFile(new URL('../../integrations/project-graph/overlay/entry.tsx', import.meta.url), 'utf8')
+  assert.match(entry, /if \(!localStorage\.getItem\('codeyun\.pg\.idle-render-pause\.v1'\)\) \{\s*Settings\.isPauseRenderWhenManipulateOvertime = true;/)
+  const graph = await readFile(new URL('../../integrations/project-graph/overlay/graphDocument.ts', import.meta.url), 'utf8')
+  assert.match(graph, /project\.controller\.resetCountdownTimer\(\);\s*project\.renderer\.tick\(\);/, 'applied remote edits wake the renderer')
+})
+
+test('the ordinary-mode autosave fingerprint is skipped while the canvas is untouched (10 s sweep)', async () => {
+  const entry = await readFile(new URL('../../integrations/project-graph/overlay/entry.tsx', import.meta.url), 'utf8')
+  assert.match(entry, /if \(touched === checkedTouch && !textEditing\(\) && \+\+sweep < 10\) return;/)
+})
+
+test('an idle-paused canvas still repaints every 2 s and host body edits wake it', async () => {
+  const entry = await readFile(new URL('../../integrations/project-graph/overlay/entry.tsx', import.meta.url), 'utf8')
+  assert.match(entry, /project\.controller\.isManipulateOverTime\(\)\)\s*\(project\.renderer as unknown as \{ tick_\(\): void \}\)\.tick_\(\);\s*\}, 2000\);/)
+  const details = await readFile(new URL('../../integrations/project-graph/overlay/selectionDetails.tsx', import.meta.url), 'utf8')
+  assert.match(details, /project\.historyManager\.recordStep\(\);\s*\/\/ A host body edit[^\n]*\n\s*project\.controller\.resetCountdownTimer\(\); project\.renderer\.tick\(\);/)
+})

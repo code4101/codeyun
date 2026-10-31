@@ -1,0 +1,35 @@
+{
+  "mode": "list",
+  "config_name": "sd-d541bc7b97fe-auctionnet",
+  "material_id": "sd-d541bc7b97fe",
+  "name": "阿里妈妈 NeurIPS 2024 自动出价竞赛数据（AuctionNet）",
+  "source_url": "https://github.com/alimama-tech/NeurIPS_Auto_Bidding_General_Track_Baseline",
+  "out_dir": "F:/data/m2610skilldep/市场营销/媒介策划与投放/阿里妈妈 NeurIPS 2024 自动出价竞赛数据（AuctionNet）_sd-d541bc7b97fe/originals/sd-d541bc7b97fe",
+  "interval_seconds": [10, 20],
+  "timeout": 120,
+  "max_bytes": 21474836480,
+  "expected_prefix": "PK",
+  "scope_note": "首轮 35,586 字节仓库快照经 SHA-256 校验后原位复用、不重下；本续采范围为 README 外链 11 个公开 period ZIP（period 7-27），总数据约 25GB。单素材 20GB 上限，约 5GB 未取余量及未完成 ZIP 留待后续续采。",
+  "existing_files": [
+    {
+      "source_url": "https://codeload.github.com/alimama-tech/NeurIPS_Auto_Bidding_General_Track_Baseline/zip/HEAD",
+      "path": "files/alimama-tech__NeurIPS_Auto_Bidding_General_Track_Baseline.zip",
+      "name": "AuctionNet baseline repository snapshot",
+      "size_bytes": 35586,
+      "sha256": "6653d57d3470e019040f327ff236e0780536c13adf11bec986ed0a0e4037f098"
+    }
+  ],
+  "list": [
+    {"name": "AuctionNet period 7-8", "url": "https://alimama-bidding-competition.oss-cn-beijing.aliyuncs.com/share/autoBidding_general_track_data_period_7-8.zip"},
+    {"name": "AuctionNet period 9-10", "url": "https://alimama-bidding-competition.oss-cn-beijing.aliyuncs.com/share/autoBidding_general_track_data_period_9-10.zip"},
+    {"name": "AuctionNet period 11-12", "url": "https://alimama-bidding-competition.oss-cn-beijing.aliyuncs.com/share/autoBidding_general_track_data_period_11-12.zip"},
+    {"name": "AuctionNet period 13", "url": "https://alimama-bidding-competition.oss-cn-beijing.aliyuncs.com/share/autoBidding_general_track_data_period_13.zip"},
+    {"name": "AuctionNet period 14-15", "url": "https://alimama-bidding-competition.oss-cn-beijing.aliyuncs.com/share/autoBidding_general_track_data_period_14-15.zip"},
+    {"name": "AuctionNet period 16-17", "url": "https://alimama-bidding-competition.oss-cn-beijing.aliyuncs.com/share/autoBidding_general_track_data_period_16-17.zip"},
+    {"name": "AuctionNet period 18-19", "url": "https://alimama-bidding-competition.oss-cn-beijing.aliyuncs.com/share/autoBidding_general_track_data_period_18-19.zip"},
+    {"name": "AuctionNet period 20-21", "url": "https://alimama-bidding-competition.oss-cn-beijing.aliyuncs.com/share/autoBidding_general_track_data_period_20-21.zip"},
+    {"name": "AuctionNet period 22-23", "url": "https://alimama-bidding-competition.oss-cn-beijing.aliyuncs.com/share/autoBidding_general_track_data_period_22-23.zip"},
+    {"name": "AuctionNet period 24-25", "url": "https://alimama-bidding-competition.oss-cn-beijing.aliyuncs.com/share/autoBidding_general_track_data_period_24-25.zip"},
+    {"name": "AuctionNet period 26-27", "url": "https://alimama-bidding-competition.oss-cn-beijing.aliyuncs.com/share/autoBidding_general_track_data_period_26-27.zip"}
+  ]
+}

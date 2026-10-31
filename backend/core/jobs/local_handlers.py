@@ -658,6 +658,18 @@ def run_note_sheet_page_snapshot_backfill(context: LocalJobContext, payload: dic
     )
 
 
+def run_object_commit_retention(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    del payload
+    from backend.core.jobs.scheduler import _run_object_commit_retention_job
+
+    return _run_parameterless_job(
+        context,
+        stage="commit-retention",
+        message="正在清理协作提交日志",
+        action=_run_object_commit_retention_job,
+    )
+
+
 def run_rime_context_refresh(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
     del payload
     from backend.core.jobs.scheduler import _run_rime_context_refresh_job
@@ -820,6 +832,7 @@ for _spec in (
     LocalJobSpec("stock.market-intraday-persist", run_market_intraday_persist, "resource:stock", "盘中行情快照"),
     LocalJobSpec("stock.hk-connect-momentum-review", run_hk_connect_momentum_review, "resource:stock", "港股通动量复盘"),
     LocalJobSpec("notes.sheet-page-snapshot-backfill", run_note_sheet_page_snapshot_backfill, "resource:note-sheets", "星云表格快照补齐"),
+    LocalJobSpec("collaboration.commit-retention", run_object_commit_retention, "resource:collaboration", "协作提交日志清理"),
     LocalJobSpec("rime.context-refresh", run_rime_context_refresh, "resource:rime", "Rime 上下文刷新"),
     LocalJobSpec("rime.context-lint", run_rime_context_lint, "resource:rime", "Rime 上下文检查"),
     LocalJobSpec("browser.dp-tab-cleanup", run_dp_tab_cleanup, "resource:browser", "浏览器标签页清理"),

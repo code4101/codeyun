@@ -180,7 +180,7 @@ defineExpose({ canShare, pendingStatus, flush, organize, canOrganize, organizing
 <template>
   <div class="node-details">
     <p v-if="switchError" role="alert">{{ switchError }}</p>
-    <p v-if="readOnlyReason" class="details-readonly" role="status">{{ readOnlyReason }}</p>
+    <p v-if="readOnlyReason" class="details-readonly-reason" role="status">{{ readOnlyReason }}</p>
     <p v-if="node?.writers?.length" class="details-writers" role="status">{{ node.writers.join('、') }} 在写正文</p>
     <p v-if="node?.lockedBy && body.kind !== 'linked'">{{ node.lockedBy }} 正在编辑此对象</p>
     <div v-show="!pendingShown" class="linked-slot"><LinkedDocumentPanel ref="linked" :document-id="node ? documentId : null" :reading="!editing" @loaded="documentLoaded" /></div>

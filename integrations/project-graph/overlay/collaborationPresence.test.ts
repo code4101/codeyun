@@ -25,3 +25,31 @@ test('other peers mark their selections and the body they are writing; alone not
   assert.deepEqual(bodyWriters([me, ann], 'me', 'b'), ['安']);
   assert.deepEqual(bodyWriters([me, ann], 'me', 'a'), [], 'my own body tool is not announced to me');
 });
+
+test('presence markers repaint only with other peers and when presence, locks, commits or the camera change', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('./collaboration.ts', import.meta.url), 'utf8');
+  assert.match(source, /const key = others \? JSON\.stringify\(\[this\.peers, this\.locks, this\.revision, camera\.location\?\.x, camera\.location\?\.y, camera\.currentScale/);
+  assert.match(source, /if \(key === this\.drawn\) return;\s*this\.drawn = key;\s*this\.markers\.replaceChildren\(\);\s*if \(!others\) return;/);
+});
+
+test('an intercepted gesture keeps keyboard focus in the graph frame (Ctrl+Z after a drag)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('./collaboration.ts', import.meta.url), 'utf8');
+  assert.match(source, /window\.focus\(\);\s*event\.preventDefault\(\); event\.stopImmediatePropagation\(\);/);
+});
+
+test('undo commits the stage form of the restored objects (no phantom step clears redo) and toasts one sentence', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const session = await readFile(new URL('../../../frontend/src/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
+  assert.match(session, /this\.document\.apply\(current, next\);[\s\S]*?const changes = differences\(current, await this\.document\.capture\(\)\);/);
+  const source = await readFile(new URL('./collaboration.ts', import.meta.url), 'utf8');
+  assert.match(source, /override undo\(\) \{ void this\.session\?\.undo\(\)\.catch\(error => toast\.error\(error instanceof Error \? error\.message : String\(error\)\)\); \}/);
+});
+
+test('fields the stage derives from a remote edit are committed without becoming an undo step', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const session = await readFile(new URL('../../../frontend/src/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
+  assert.match(session, /if \(!local\.length && differences\(remote, await this\.document\.capture\(\)\)\.length\) this\.derivedFollowUp = true;/);
+  assert.match(session, /if \(this\.derivedFollowUp\) this\.derivedFollowUp = false; else \{ this\.undoStack\.push\(changes\); this\.redoStack = \[\]; \}/);
+});

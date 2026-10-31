@@ -58,6 +58,48 @@ class ObjectCommit(SQLModel, table=True):
     changes: list = Field(sa_column=Column(JSON, nullable=False))
 
 
+RETAIN_COMMITS = 2000          # always keep the latest N commits of a document
+RETAIN_SECONDS = 30 * 86400    # and every commit younger than this
+
+
+def prune_commits(session: Session, resource_id: int, keep: int = RETAIN_COMMITS, seconds: float = RETAIN_SECONDS,
+                  protected_prefix: str = '', now: float | None = None) -> int:
+    """Drop commits older than both the latest `keep` and `seconds`. Commits whose mutation id starts
+    with `protected_prefix` stay (other rules read them, e.g. document-reference floors). Clients
+    behind the new `retained_floor` resume from a snapshot. Returns the number removed."""
+    from sqlalchemy import delete
+    head = session.get(ObjectHead, resource_id)
+    if head is None or head.revision - keep <= 0:
+        return 0
+    query = delete(ObjectCommit).where(ObjectCommit.resource_id == resource_id,
+        ObjectCommit.revision <= head.revision - keep, ObjectCommit.created_at < (now or time.time()) - seconds)
+    if protected_prefix:
+        query = query.where(~ObjectCommit.mutation_id.startswith(protected_prefix))
+    removed = session.execute(query).rowcount or 0
+    session.commit()
+    return removed
+
+
+def prune_all_commits(session: Session, protected_prefix: str = '') -> dict:
+    """Retention pass over every collaborative document (daily job)."""
+    removed = {}
+    for resource_id in session.exec(select(ObjectHead.resource_id)).all():
+        count = prune_commits(session, resource_id, protected_prefix=protected_prefix)
+        if count:
+            removed[resource_id] = count
+    return {'documents': len(removed), 'removed': sum(removed.values()), 'perDocument': removed}
+
+
+def retained_floor(session: Session, resource_id: int, protected_prefix: str = '') -> int:
+    """Revisions at or below this are no longer in the replayable log (pruned or never logged)."""
+    from sqlmodel import func
+    query = select(func.min(ObjectCommit.revision)).where(ObjectCommit.resource_id == resource_id)
+    if protected_prefix:
+        query = query.where(~ObjectCommit.mutation_id.startswith(protected_prefix))
+    low = session.exec(query).one()
+    return max(0, low - 1) if low else 0
+
+
 def read_objects(session: Session, resource_id: int) -> dict[str, dict]:
     return {row.object_id: row.value for row in session.exec(
         select(ObjectValue).where(ObjectValue.resource_id == resource_id)).all()}

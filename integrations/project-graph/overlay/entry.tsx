@@ -357,6 +357,12 @@ async function boot() {
   Settings.autoSave = false;
   Settings.autoBackup = false;
   Settings.telemetry = false;
+  // Idle canvases stop redrawing (PG's own setting; any input or applied edit resumes it at once):
+  // a 5000-node graph otherwise burns most of a core repainting an unchanged frame. Once, then the user's choice.
+  if (!localStorage.getItem('codeyun.pg.idle-render-pause.v1')) {
+    Settings.isPauseRenderWhenManipulateOvertime = true;
+    localStorage.setItem('codeyun.pg.idle-render-pause.v1', '1');
+  }
   // Move the canvas switches into the menu once; later toolbar choices persist.
   if (!localStorage.getItem('codeyun.pg.menu-quick-settings.v1')) {
     Settings.showQuickSettingsToolbar = false;
@@ -553,7 +559,22 @@ async function boot() {
   for (const type of ['keyup', 'paste', 'cut', 'drop']) document.addEventListener(type, () => queueMicrotask(markDirty));
   // A browser integration boundary: observe the public document fingerprint, including details.
   // This also catches upstream undo/redo and edits which don't emit a distinct dirty event.
-  setInterval(() => { if (!collaboration && !readOnly && !failure && fingerprint() !== lastSaved) void save().catch(() => {}); }, 1000);
+  // The fingerprint serializes every node, so it is skipped while nothing touched the canvas
+  // (input and applied edits reset PG's manipulation timer); a 10 s sweep catches anything else.
+  // Idle-paused canvases still repaint one frame every 2 s, so anything that changes without
+  // canvas input (late image decode, a missed wake-up) shows up; one frame costs far less than 60 fps.
+  setInterval(() => {
+    if (document.visibilityState === 'visible' && Settings.isPauseRenderWhenManipulateOvertime && project.controller.isManipulateOverTime())
+      (project.renderer as unknown as { tick_(): void }).tick_();
+  }, 2000);
+  let checkedTouch = -1, sweep = 0;
+  setInterval(() => {
+    if (collaboration || readOnly || failure) return;
+    const touched = (project.controller as unknown as { lastManipulateTime: number }).lastManipulateTime;
+    if (touched === checkedTouch && !textEditing() && ++sweep < 10) return;
+    checkedTouch = touched; sweep = 0;
+    if (fingerprint() !== lastSaved) void save().catch(() => {});
+  }, 1000);
   // Ordinary mode: pull other devices' saves while visible (hosts without `sync` keep save-time merge only).
   if (!collaboration && result.sync === true) {
     remoteSync = createRemoteSync({

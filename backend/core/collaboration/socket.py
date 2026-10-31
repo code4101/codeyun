@@ -25,11 +25,11 @@ def operations_since(db: Session, room: ObjectRoom, resource_id: int, role: str,
     floor = getattr(room.provider, 'history_floor', None)
     if floor and since < floor(db, resource_id, role):
         return None
-    if head.revision - since > MAX_RESUME_OPERATIONS:
-        return None
+    # One page; a longer gap is paged by the client through GET …/ops (`hasMore` on joined).
     rows = db.exec(select(ObjectCommit).where(ObjectCommit.resource_id == resource_id,
-        ObjectCommit.revision > since).order_by(ObjectCommit.revision)).all()
-    if [row.revision for row in rows] != list(range(since + 1, head.revision + 1)):
+        ObjectCommit.revision > since).order_by(ObjectCommit.revision).limit(MAX_RESUME_OPERATIONS)).all()
+    if [row.revision for row in rows] != list(range(since + 1, since + len(rows) + 1)) or (
+            len(rows) < MAX_RESUME_OPERATIONS and since + len(rows) != head.revision):
         return None
     return [dict(revision=row.revision, mutationId=row.mutation_id, changes=row.changes) for row in rows]
 
@@ -69,7 +69,8 @@ async def serve_socket(socket: WebSocket, resource_id: int, session: Session, ro
                     room.send(peer, dict(type='joined', peerId=peer.id, role=role, accepted=accepted, **snapshot(db, resource_id)))
                 else:  # Reconnect with a contiguous log: only the missed operations.
                     room.send(peer, dict(type='joined', peerId=peer.id, role=role, accepted=accepted, enabled=True,
-                                         revision=db.get(ObjectHead, resource_id).revision, resumed=True, operations=operations))
+                                         revision=(head := db.get(ObjectHead, resource_id).revision), resumed=True, operations=operations,
+                                         hasMore=bool(operations) and operations[-1]['revision'] < head))
                 room.broadcast(room.presence())
 
         async def write_messages():

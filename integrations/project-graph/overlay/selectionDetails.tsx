@@ -87,6 +87,8 @@ export function updateNodeDetails(project: Project, id: string, value: Value) {
   project.syncAssociationManager.syncFrom(entity, 'details');
   project.projectState = ProjectState.Unsaved;
   project.historyManager.recordStep();
+  // A host body edit is not canvas input: wake an idle-paused renderer so the preview updates.
+  project.controller.resetCountdownTimer(); project.renderer.tick();
 }
 
 /** Apply a reference change the server already committed (create/link/detach)

@@ -20,7 +20,7 @@ from backend.core.project_graph.document_refs import REFERENCE_MUTATION_PREFIX
 from backend.core.project_graph.collaboration import (
     GraphRoom, graph_role, validate_objects,
 )
-from backend.core.collaboration.objects import ObjectHead, ObjectValue, ObjectCommit, read_objects, rooms, snapshot
+from backend.core.collaboration.objects import ObjectHead, ObjectValue, ObjectCommit, read_objects, retained_floor, rooms, snapshot
 from backend.core.collaboration.socket import serve_socket
 from backend.db import get_session
 from backend.models import GraphResource, ResourceIdentity, User
@@ -112,6 +112,8 @@ def read_ops(resource_id: int, since: int = 0, session: Session = Depends(get_se
     if since < 0 or since > head.revision:
         return reset
     if role != 'manager' and since < reference_history_floor(session, resource_id):
+        return reset
+    if since < retained_floor(session, resource_id, REFERENCE_MUTATION_PREFIX):  # pruned by retention
         return reset
     rows = session.exec(select(ObjectCommit).where(ObjectCommit.resource_id == resource_id,
         ObjectCommit.revision > since).order_by(ObjectCommit.revision).limit(OPS_PAGE)).all()
