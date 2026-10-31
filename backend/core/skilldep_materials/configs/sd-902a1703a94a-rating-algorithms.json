@@ -1,0 +1,37 @@
+{
+  "config_name": "sd-902a1703a94a-rating-algorithms",
+  "material_id": "sd-902a1703a94a",
+  "name": "等级分与排位算法规范",
+  "mode": "list",
+  "source_url": "https://glicko.net/glicko/glicko2.pdf",
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "retry_wait_seconds": [
+    60,
+    180
+  ],
+  "max_retries": 2,
+  "timeout": 90,
+  "headers": {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
+  },
+  "max_bytes": 21474836480,
+  "out_dir": "F:/CodeYun/materials/m2610skilldependency/orchestration/cross-site-independent-PDF-downloads/staging/sd-902a1703a94a-official-pdf-1get",
+  "list": [
+    {
+      "name": "FIDE 等级分条例（2024-03 起施行）",
+      "url": "https://handbook.fide.com/chapter/B022024"
+    },
+    {
+      "name": "TrueSkill 论文（NIPS 2006）",
+      "url": "https://www.microsoft.com/en-us/research/publication/trueskilltm-a-bayesian-skill-rating-system/"
+    },
+    {
+      "name": "Glicko-2 计算示例",
+      "url": "https://glicko.net/glicko/glicko2.pdf"
+    }
+  ],
+  "scope_note": "目录所列 3 份：Glicko-2 已取（124065 字节），FIDE 与 TrueSkill 本次续取；未超出 20GB 上限"
+}

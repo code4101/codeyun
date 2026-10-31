@@ -456,7 +456,9 @@ class ListingCrawler:
                 _wj(self.state_path, self.state)
                 self.log(f'SKIPPED list page {page} of {section}: {exc}')
                 break
-            if total is not None and not section:
+            if cfg.get('item_filter') and not section:
+                self.state['total'] = sum(1 for it in items if not any(str(json_path(it, k)) != str(v) for k, v in cfg['item_filter'].items()))
+            elif total is not None and not section:
                 self.state['total'] = total
             if not items:
                 break

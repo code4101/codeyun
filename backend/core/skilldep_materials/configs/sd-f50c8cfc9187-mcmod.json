@@ -1,0 +1,35 @@
+{
+  "config_name": "sd-f50c8cfc9187-mcmod",
+  "material_id": "sd-f50c8cfc9187",
+  "name": "MC百科 模组与整合包库",
+  "mode": "article",
+  "list_format": "html",
+  "source_url": "https://www.mcmod.cn/modlist.html",
+  "list_url": "https://www.mcmod.cn/modlist.html?&page={page}",
+  "list_url_first": "https://www.mcmod.cn/modlist.html?&page=1",
+  "page_start": 1,
+  "max_pages": 989,
+  "link_selector": "a[href]",
+  "link_pattern": "/class/\\d+\\.html",
+  "key_field": "url",
+  "content_selector": "body",
+  "title_selector": "title",
+  "time_selector": "meta[property='article:published_time']",
+  "meta_labels": [],
+  "headers": {
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+  },
+  "interval_seconds": [
+    10,
+    15
+  ],
+  "retry_wait_seconds": [
+    60,
+    180
+  ],
+  "max_retries": 2,
+  "timeout": 60,
+  "max_bytes": 21474836480,
+  "out_dir": "F:/data/m2610skilldep/游戏/电子沙盒生存建造游戏/MC百科 模组与整合包库_sd-f50c8cfc9187/originals/sd-f50c8cfc9187",
+  "scope_note": "MC百科模组库：续采模组详情页 {count}/{total} 份（单素材上限 20GB）"
+}

@@ -23,7 +23,8 @@ import xml.etree.ElementTree as ET
 from filelock import FileLock, Timeout
 
 from backend.core.codex.wechat_agent import CodexWechatClient
-from backend.core.messaging.wechat_agent_store import AgentStore, is_sqlite_busy, is_sqlite_io_error
+from backend.core.messaging.wechat_agent_store import (
+    TRANSIENT_STORAGE_ERRORS, AgentStore, is_sqlite_busy, is_sqlite_io_error)
 from backend.core.messaging.wechat_agent_memory import (
     WechatAgentMemoryDiagnostics, aggregate_client_event_stats, worker_stage,
 )
@@ -550,6 +551,7 @@ class WechatAgentService:
         lock.acquire()
         self.owner_lock = lock
         try:
+            self.storage_anchor = self.store.open_anchor()
             self.store.recover()
             self.store.set_meta("service", {"pid": os.getpid(), "heartbeat": time.time(), "stopped": False})
             for hook in self.config.get('hooks', []):
@@ -580,6 +582,9 @@ class WechatAgentService:
             except Exception:
                 logger.exception('WeChat direct robots failed to start; hooks continue')
         except BaseException:
+            if getattr(self, 'storage_anchor', None) is not None:
+                self.storage_anchor.close()
+                self.storage_anchor = None
             lock.release()
             self.owner_lock = None
             raise
@@ -666,16 +671,21 @@ class WechatAgentService:
         while not self.stop_event.is_set():
             try:
                 hook = self.current_hook(hook)
+                self.recover_transient_hook_failure(hook['key'])
                 if self.hook_paused(hook):
                     self.stop_event.wait(0.5)
                     continue
                 self.steer_autonomous_supervision(hook, client)
                 self.process_hook(hook, client)
             except Exception as exc:
-                logger.exception("WeChat hook %s failed", hook["key"])
-                if is_sqlite_busy(exc):
+                if is_sqlite_busy(exc) or is_sqlite_io_error(exc):
+                    # Storage contention: nothing was committed, so back off
+                    # and retry the same pending work instead of failing.
+                    logger.warning('WeChat hook %s storage contention (%s): %s', hook['key'],
+                                   getattr(exc, 'sqlite_errorname', '?'), exc)
                     self.stop_event.wait(5)
                     continue
+                logger.exception("WeChat hook %s failed", hook["key"])
                 try:
                     self.store.update_hook(hook["key"], status="failed", last_error=str(exc), turn_id=None,
                                            retry_at=time.time() + 30)
@@ -694,6 +704,21 @@ class WechatAgentService:
                 self.clients.append(client)
             self.stop_event.wait(0.5)
         client.close()
+
+    def recover_transient_hook_failure(self, key: str) -> bool:
+        """Return an expired storage-contention failure to idle, for every processor.
+
+        Legacy receipts (and failures written by older workers) are retired
+        here once retry_at passes; no message, turn or delivery is replayed.
+        """
+        state = self.store.hook(key)
+        if (state['status'] != 'failed' or state['last_error'] not in TRANSIENT_STORAGE_ERRORS
+                or state['retry_at'] > time.time()):
+            return False
+        if not self.store.recover_hook_lock_failure(key):
+            return False
+        logger.warning('WeChat hook %s recovered from transient storage failure: %s', key, state['last_error'])
+        return True
 
     def steer_autonomous_supervision(self, hook: dict, client) -> bool:
         """Append newer owner guidance to the live Goal after its inbox reply.
@@ -937,11 +962,8 @@ class WechatAgentService:
         state = self.store.hook(key)
         if self.workers and (self.last_poll_at is None or self.last_error):
             return False
-        if state['status'] == 'failed' and state['last_error'] in {
-            'database is locked', 'database table is locked',
-        } and state['retry_at'] <= time.time():
-            if self.store.recover_hook_lock_failure(key):
-                state = self.store.hook(key)
+        if self.recover_transient_hook_failure(key):
+            state = self.store.hook(key)
         if state["status"] == "uncertain" or self.store.uncertain_replies(key):
             if not self.recover_delivery_for_new_questions(hook):
                 return False
@@ -1437,6 +1459,9 @@ class WechatAgentService:
             self.store.set_meta("service", {"pid": os.getpid(), "heartbeat": time.time(), "stopped": True})
             self.owner_lock.release()
             self.owner_lock = None
+        if getattr(self, 'storage_anchor', None) is not None:
+            self.storage_anchor.close()
+            self.storage_anchor = None
 
 
 _service: WechatAgentService | None = None

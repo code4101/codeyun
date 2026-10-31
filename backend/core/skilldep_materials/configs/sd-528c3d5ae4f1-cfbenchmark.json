@@ -1,0 +1,26 @@
+{
+  "config_name": "sd-528c3d5ae4f1-cfbenchmark",
+  "material_id": "sd-528c3d5ae4f1",
+  "name": "CFBenchmark-Basic 中文金融文本评测集",
+  "source_url": "https://huggingface.co/datasets/TongjiFinLab/CFBenchmark",
+  "list_url": "https://huggingface.co/api/datasets/TongjiFinLab/CFBenchmark/tree/main?recursive=1",
+  "method": "GET",
+  "items_path": ".",
+  "total_path": ".",
+  "key_field": "path",
+  "attachment_url": "https://huggingface.co/datasets/TongjiFinLab/CFBenchmark/resolve/main/{path}",
+  "page_start": 1,
+  "max_pages": 1,
+  "max_items": 1000000,
+  "max_bytes": 21474836480,
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "timeout": 60,
+  "out_dir": "F:/CodeYun/materials/m2610skilldependency/sd-528c3d5ae4f1",
+  "scope_note": "HF 数据集 TongjiFinLab/CFBenchmark：tree API 列出全部文件，按 path 下载 resolve/main 文件；跳过已取且大小一致的文件。已取 {count}/43 个文件，总约 11MB，未超 20GB 单素材上限。",
+  "item_filter": {
+    "type": "file"
+  }
+}

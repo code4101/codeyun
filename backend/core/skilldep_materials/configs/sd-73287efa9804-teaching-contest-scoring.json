@@ -1,0 +1,28 @@
+{
+  "config_name": "sd-73287efa9804-teaching-contest-scoring",
+  "material_id": "sd-73287efa9804",
+  "name": "教学比赛与教学能力比赛评分标准",
+  "mode": "list",
+  "source_url": "https://rmt.eol.cn/files/Resource/jyzxweb/files/2306/27/1687843271965903.pdf",
+  "list": [
+    {
+      "name": "2023 年全国职业院校技能大赛教学能力比赛方案",
+      "url": "https://rmt.eol.cn/files/Resource/jyzxweb/files/2306/27/1687843271965903.pdf"
+    },
+    {
+      "name": "2024 年浙江省高职院校教学能力比赛方案（附评分指标）",
+      "url": "https://www.nbcc.cn/_upload/article/files/c8/81/ecffe0424790a01d732312f4afbd/9ce29215-98eb-413e-a5b4-0426fcf15609.pdf"
+    },
+    {
+      "name": "全国职业院校技能大赛章程",
+      "url": "http://www.moe.gov.cn/srcsite/A07/zcs_yxds/s3069/202111/t20211119_581112.html"
+    }
+  ],
+  "max_bytes": 21474836480,
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "out_dir": "F:/CodeYun/materials/m2610skilldependency/orchestration/cross-site-sourceparts-C2/raw-aggregate/sd-73287efa9804-two-parts",
+  "scope_note": "教学比赛与教学能力比赛评分标准：清单 {count} 项/共 {total} 项；前 2 份 PDF 已取，续取教育部章程等剩余项"
+}

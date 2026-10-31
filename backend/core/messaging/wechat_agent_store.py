@@ -32,6 +32,12 @@ def is_sqlite_io_error(exc: BaseException) -> bool:
             and (getattr(exc, 'sqlite_errorcode', 0) & 0xff) == sqlite3.SQLITE_IOERR)
 
 
+# Stored last_error texts of retryable storage contention. SQLite reports every
+# IOERR variant as "disk I/O error"; on this host it is a transient WAL/shm
+# access failure, never a business outcome, so a failed hook may be retried.
+TRANSIENT_STORAGE_ERRORS = ('database is locked', 'database table is locked', 'disk I/O error')
+
+
 class AgentStore(WechatTaskStore):
     def __init__(self, path: Path):
         self.path = path
@@ -87,6 +93,18 @@ class AgentStore(WechatTaskStore):
                 CREATE INDEX IF NOT EXISTS command_inbox_pending ON command_inbox(account_id,status,seq);
             """)
         self.initialize_task_store()
+
+    def open_anchor(self) -> sqlite3.Connection:
+        """Idle connection held by the long-lived owner process.
+
+        Transactions open and close their own connections; without an anchor
+        the process repeatedly becomes the "last connection", which checkpoints
+        and recreates WAL/shm while other processes open them -- a source of
+        transient "disk I/O error" on Windows. The anchor never opens a transaction.
+        """
+        conn = sqlite3.connect(self.path, timeout=15, check_same_thread=False)
+        conn.execute('SELECT 1 FROM meta LIMIT 1').fetchall()
+        return conn
 
     @contextmanager
     def transaction(self, *, write: bool = True):
@@ -459,7 +477,9 @@ class AgentStore(WechatTaskStore):
                          (*values.values(), key))
 
     def recover_hook_lock_failure(self, key: str) -> bool:
-        """Retire an expired legacy lock error after obtaining a fresh write lock.
+        """Retire an expired transient storage failure after obtaining a fresh write lock.
+
+        Covers lock contention and transient SQLite I/O errors (TRANSIENT_STORAGE_ERRORS).
 
         No cursor, question, turn or delivery is replayed. Active turns and
         uncertain sends stay protected, as do all non-contention failures.
@@ -469,9 +489,9 @@ class AgentStore(WechatTaskStore):
             result = conn.execute(
                 "UPDATE hooks SET status='idle',last_error=NULL,retry_at=0 "
                 "WHERE key=? AND status='failed' AND turn_id IS NULL AND retry_at<=? "
-                "AND last_error IN ('database is locked','database table is locked') "
+                "AND last_error IN (" + ",".join("?" * len(TRANSIENT_STORAGE_ERRORS)) + ") "
                 "AND NOT EXISTS(SELECT 1 FROM outbox WHERE hook_key=hooks.key AND status='uncertain')",
-                (key, time.time()),
+                (key, time.time(), *TRANSIENT_STORAGE_ERRORS),
             )
             return bool(result.rowcount)
 
