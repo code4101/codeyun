@@ -1,0 +1,88 @@
+{
+  "material_id": "sd-1fd2c3560e72",
+  "name": "GitHub 中文游戏仓库（本类型关键词）",
+  "config_name": "github-cn-games-resume",
+  "source_url": "https://github.com/search?type=repositories&q=%22%E6%B2%99%E7%9B%92%E6%B8%B8%E6%88%8F%22%20OR%20%22%E6%88%91%E7%9A%84%E4%B8%96%E7%95%8C%22%20OR%20%22%E4%BD%93%E7%B4%A0%22%20OR%20%22%E7%94%9F%E5%AD%98%E6%B8%B8%E6%88%8F%22%20OR%20%22%E7%94%9F%E5%AD%98%E5%BB%BA%E9%80%A0%22%20in%3Aname%2Cdescription",
+  "list_url": "https://api.github.com/search/repositories?q=%22%E6%B2%99%E7%9B%92%E6%B8%B8%E6%88%8F%22%20OR%20%22%E6%88%91%E7%9A%84%E4%B8%96%E7%95%8C%22%20OR%20%22%E4%BD%93%E7%B4%A0%22%20OR%20%22%E7%94%9F%E5%AD%98%E6%B8%B8%E6%88%8F%22%20OR%20%22%E7%94%9F%E5%AD%98%E5%BB%BA%E9%80%A0%22%20in%3Aname%2Cdescription&sort=stars&order=desc&per_page=100&page={page}",
+  "method": "GET",
+  "headers": {
+    "Accept": "application/vnd.github+json"
+  },
+  "items_path": "items",
+  "total_path": "total_count",
+  "page_start": 1,
+  "page_size": 100,
+  "max_pages": 10,
+  "max_items": 1000,
+  "attachment_url": "https://codeload.github.com/{full_name}/zip/HEAD",
+  "out_dir": "F:/data/m2610skilldep/游戏/电子沙盒生存建造游戏/GitHub 中文游戏仓库（本类型关键词）_sd-1fd2c3560e72/originals/sd-1fd2c3560e72",
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "max_bytes": 21474836480,
+  "known_total": 2889,
+  "scope_note": "首轮已按星数取得前10个仓库快照（265153931字节）；本配置仅续采 GitHub Search REST API 星数降序可分页的前1000个结果，按相同 codeload URL 跳过并校验首轮文件。API 的 1000 条搜索结果上限之外约1889个结果不可由此搜索接口分页取得，仍未采集；另有达到20GiB单素材上限时的剩余数据未采集。",
+  "existing_files": [
+    {
+      "source_url": "https://codeload.github.com/ikuaitu/vue-fabric-editor/zip/HEAD",
+      "path": "files/ikuaitu__vue-fabric-editor.zip",
+      "size_bytes": 2768413,
+      "sha256": "bda80c3964b5f5ccb72cfce69e061a9eb4c5db1a133b77d0669e70fa01e111b0"
+    },
+    {
+      "source_url": "https://codeload.github.com/mouse0w0/MinecraftDeveloperGuide/zip/HEAD",
+      "path": "files/mouse0w0__MinecraftDeveloperGuide.zip",
+      "size_bytes": 16015,
+      "sha256": "315962df9c3bd0718aaee30dea4c3c0172a185a4edd2a1ed8f66ec972bc4d1a9"
+    },
+    {
+      "source_url": "https://codeload.github.com/Jamailar/Beav/zip/HEAD",
+      "path": "files/Jamailar__Beav.zip",
+      "size_bytes": 67184242,
+      "sha256": "71310648172473cecaf5c35d595b78b6af39abf8b25b0bc0e59be32f49c44bec"
+    },
+    {
+      "source_url": "https://codeload.github.com/pxvr-official/1/zip/HEAD",
+      "path": "files/pxvr-official__1.zip",
+      "size_bytes": 1654,
+      "sha256": "eba546e2e124d0075a4a7efeab356c09bca493df937c6b92db1121c8a6bfbdcd"
+    },
+    {
+      "source_url": "https://codeload.github.com/daijunhaoMinecraft/WPFLauncher_Hook/zip/HEAD",
+      "path": "files/daijunhaoMinecraft__WPFLauncher_Hook.zip",
+      "size_bytes": 126277939,
+      "sha256": "99cb3a86f42b0d663305f3335ad7a63f7b2a761441a65574e396f238d616d21b"
+    },
+    {
+      "source_url": "https://codeload.github.com/Alpha21016/Minecraft-Digital-Circuit/zip/HEAD",
+      "path": "files/Alpha21016__Minecraft-Digital-Circuit.zip",
+      "size_bytes": 35843334,
+      "sha256": "a9557d4b6dea77d9b01ad99bc0f1af6f421be9f9c041dc57ea0cce8778873658"
+    },
+    {
+      "source_url": "https://codeload.github.com/LYOfficial/BBSPK/zip/HEAD",
+      "path": "files/LYOfficial__BBSPK.zip",
+      "size_bytes": 820385,
+      "sha256": "64102c2d9df5847864353a97ff64b3f13beb3c30b3c114f363265eaed0f39e3d"
+    },
+    {
+      "source_url": "https://codeload.github.com/Mhy278/MinecraftServerHostGuide/zip/HEAD",
+      "path": "files/Mhy278__MinecraftServerHostGuide.zip",
+      "size_bytes": 7861758,
+      "sha256": "9d987245a4a5f04452bbb703a404b164e546f399ee8ff1d167019ce01f34f77d"
+    },
+    {
+      "source_url": "https://codeload.github.com/guapi-exe/McSTools/zip/HEAD",
+      "path": "files/guapi-exe__McSTools.zip",
+      "size_bytes": 22292000,
+      "sha256": "c9e4e5de61fb86991cfb2f44d575e1d27ba4308911ae3bc1e2ab8943a592570d"
+    },
+    {
+      "source_url": "https://codeload.github.com/3075426724/WeZhi/zip/HEAD",
+      "path": "files/3075426724__WeZhi.zip",
+      "size_bytes": 2088191,
+      "sha256": "ab192e34270a1da96012e8d3cead5d8b72d68d5ebf66e03fc2e5d0e76efcd20e"
+    }
+  ]
+}

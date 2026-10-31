@@ -43,6 +43,14 @@ const stable = (value: any): string => Array.isArray(value) ? `[${value.map(stab
 const sameField = (a: unknown, b: unknown) => stable(a) === stable(b);
 const HISTORY_IGNORED = new Set(['createdAt', 'updatedAt']);
 const FIELD_NAMES: Record<string, string> = { text: '标题', collisionBox: '位置/大小', details: '正文', color: '颜色', children: '子对象', uuid: 'ID' };
+const PART_NAMES: Record<string, string> = { location: '位置', size: '大小' };
+/** ['location', 'size'] when all three boxes are a single rectangle differing only there; else null. */
+function rectangleParts(...boxes: any[]): string[] | null {
+  const plain = (box: any) => box && Array.isArray(box.shapes) && box.shapes.length === 1 && box.shapes[0]?.location && box.shapes[0]?.size;
+  if (!boxes.every(plain)) return null;
+  const rest = (box: any) => ({ ...box, shapes: [{ ...box.shapes[0], location: null, size: null }] });
+  return boxes.every(box => sameField(rest(box), rest(boxes[0]))) ? ['location', 'size'] : null;
+}
 /** Undo/redo of one step against `current`: an edit restores only the fields the step changed
  * (timestamps aside), provided each still holds the step's value, so another person's edit of
  * other fields survives. Creations and deletions are whole-object (`matches`). Throws naming
@@ -57,10 +65,21 @@ export function historyInverse(step: Change[], current: Objects, matches: (a: an
     if (!now) throw new Error('对象已被其他人删除，不能直接撤销');
     const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])]
       .filter(key => !HISTORY_IGNORED.has(key) && !sameField(before[key], after[key]));
-    const moved = fields.filter(key => !sameField(now[key], after[key]));
-    if (moved.length) throw new Error(`${moved.map(key => FIELD_NAMES[key] ?? key).join('、')} 已被其他人修改，不能直接撤销；当前内容已保留`);
-    const restored = { ...now };
-    for (const key of fields) { if (key in before) restored[key] = before[key]; else delete restored[key]; }
+    const restored = { ...now }, moved: string[] = [];
+    for (const key of fields) {
+      // A rectangle's position and size are judged apart: undoing a drag restores only the
+      // position, so a size someone else's rename produced (text auto-fit) is no conflict.
+      const parts = key === 'collisionBox' ? rectangleParts(before[key], after[key], now[key]) : null;
+      if (parts) {
+        const changedParts = parts.filter(part => !sameField(before[key].shapes[0][part], after[key].shapes[0][part]));
+        moved.push(...changedParts.filter(part => !sameField(now[key].shapes[0][part], after[key].shapes[0][part])).map(part => PART_NAMES[part]));
+        const box = structuredClone(now[key]);
+        for (const part of changedParts) box.shapes[0][part] = structuredClone(before[key].shapes[0][part]);
+        restored[key] = box;
+      } else if (!sameField(now[key], after[key])) moved.push(FIELD_NAMES[key] ?? key);
+      else if (key in before) restored[key] = before[key]; else delete restored[key];
+    }
+    if (moved.length) throw new Error(`${moved.join('、')} 已被其他人修改，不能直接撤销；当前内容已保留`);
     return { id: change.id, before: now, after: restored };
   });
 }

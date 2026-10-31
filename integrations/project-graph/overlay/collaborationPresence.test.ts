@@ -51,5 +51,25 @@ test('fields the stage derives from a remote edit are committed without becoming
   const { readFile } = await import('node:fs/promises');
   const session = await readFile(new URL('../../../frontend/src/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
   assert.match(session, /if \(!local\.length && differences\(remote, await this\.document\.capture\(\)\)\.length\) this\.derivedFollowUp = true;/);
-  assert.match(session, /if \(this\.derivedFollowUp\) this\.derivedFollowUp = false; else \{ this\.undoStack\.push\(changes\); this\.redoStack = \[\]; \}/);
+  assert.match(session, /if \(this\.derivedFollowUp \|\| derivedOnly\) this\.derivedFollowUp = false; else \{ this\.undoStack\.push\(changes\); this\.redoStack = \[\]; \}/);
+});
+
+test('a flush larger than the server batch commits in batches instead of failing the lease', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const session = await readFile(new URL('../../../frontend/src/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
+  assert.match(session, /const MAX_COMMIT_OBJECTS = 400;/);
+  assert.match(session, /return own\.length \? own\.slice\(0, MAX_COMMIT_OBJECTS\) : changes\.slice\(0, DERIVED_BATCH\);/);
+});
+
+test('a ?node= focus is shown at a readable zoom', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const camera = await readFile(new URL('./persistentCamera.ts', import.meta.url), 'utf8');
+  assert.match(camera, /private readable\(\) \{ if \(this\.currentScale < 1\) this\.currentScale = this\.targetScale = 1; \}/);
+});
+
+test('derived re-measuring is classified before leasing, so its batch never becomes an undo step', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const session = await readFile(new URL('../../../frontend/src/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
+  assert.match(session, /const derivedIds = new Set\(/);
+  assert.match(session, /changes = this\.prioritized\(differences\(this\.base, current\), isDerived\);/);
 });

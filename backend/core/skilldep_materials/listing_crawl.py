@@ -66,7 +66,8 @@ from .site_guard import SiteBlocked, assert_open, trip
 
 CONFIG_DIR = Path(__file__).with_name('configs')
 BLOCK_STATUSES = {403, 412, 429}
-BLOCK_TEXTS = ('访问过于频繁', '请求过于频繁', '操作过于频繁', '限制访问')
+BLOCK_TEXTS = ('访问过于频繁', '请求过于频繁', '操作过于频繁', '限制访问',
+               'API rate limit exceeded', 'secondary rate limit', 'rate limit exceeded', 'abuse detection mechanism')
 CAPTCHA_TEXTS = ('验证码', 'captcha', '人机验证', '安全验证', '滑动验证')
 TRANSIENT_STATUSES = {500, 502, 503, 504}
 TRANSIENT_ERRORS = (requests.Timeout, requests.ConnectionError, requests.exceptions.ChunkedEncodingError)
@@ -190,7 +191,7 @@ class ListingCrawler:
         # A resume config may carry already-verified files from a non-listing first round.
         # Adopt only files still present at the exact size and SHA-256, and only when no
         # crawler manifest exists yet; later runs use the durable manifest as authority.
-        if not self.manifest_path.is_file():
+        if not self.manifest_path.is_file() and self.trial_limit is None:
             for entry in cfg.get('existing_files') or []:
                 rel = Path(entry['path'])
                 target = (self.out / rel).resolve()

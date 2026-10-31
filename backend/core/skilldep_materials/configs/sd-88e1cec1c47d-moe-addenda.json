@@ -1,0 +1,28 @@
+{
+  "config_name": "sd-88e1cec1c47d-moe-addenda",
+  "material_id": "sd-88e1cec1c47d",
+  "name": "教育部2022年高职专科新设国控专业审批结果",
+  "mode": "article",
+  "list_format": "html",
+  "source_url": "http://www.moe.gov.cn/jyb_xxgk/xxgk/neirong/fenlei/sxml_zycrjy/zycrjy_zjjx/zyjyjx_spjg/",
+  "list_url": "http://www.moe.gov.cn/jyb_xxgk/xxgk/neirong/fenlei/sxml_zycrjy/zycrjy_zjjx/zyjyjx_spjg/",
+  "link_selector": "#list dd a[href]",
+  "link_pattern": "t20220222_601338\\.html$",
+  "content_selector": "#downloadContent, .TRS_Editor, #moe-detail-page-con",
+  "title_selector": "#downloadContent h1, h1",
+  "time_selector": "meta[name=\"PubDate\"]",
+  "attachment_selector": "#downloadContent a[href], .TRS_Editor a[href], #moe-detail-page-con a[href]",
+  "attachment_domains": [
+    "moe.gov.cn"
+  ],
+  "max_items": 20,
+  "max_pages": 1,
+  "max_files": 100,
+  "max_bytes": 21474836480,
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "out_dir": "F:/data/m2610skilldep/教育/其他教育领域/职业教育专业目录（2021 年）_sd-88e1cec1c47d/annual-addenda",
+  "scope_note": "仅采集教育部 2022 年高等职业教育专科新设国控专业审批结果通知及其附件；它不代表完整的 2021 版目录年度增补。2023 年至今年度增补、普通备案专业和页面未收录内容仍待核实；2021 年初版及 3 份新旧对照表不重复采集。本次单素材累计硬上限 20 GiB。已取 {count} 篇/共 {total} 篇"
+}

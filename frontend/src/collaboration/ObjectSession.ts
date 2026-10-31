@@ -28,6 +28,23 @@ export interface ObjectDocument {
    * `reset` (gap, non-collaborative, hidden history) falls back to the snapshot. */
   operationsSince?(since: number): Promise<OperationsPage>;
 }
+/** The server takes at most 500 objects per lease/commit (MAX_BATCH); a larger flush (e.g. the
+ * first save of an agent-built graph whose nodes the canvas re-measures) goes in batches: the
+ * remainder keeps the session dirty and the flush loop commits it next. */
+const MAX_COMMIT_OBJECTS = 400;
+/** Canvas-derived re-measuring (only a rectangle's size, nothing the user leased) is saved
+ * in the background: small batches, at most every DERIVED_INTERVAL_MS, never as an undo step,
+ * and always after the user's own edits. */
+const DERIVED_BATCH = 100, DERIVED_INTERVAL_MS = 1500;
+function sizeOnly(change: Change) {
+  const { before, after } = change;
+  if (!before || !after) return false;
+  const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(key => !equal(before[key], after[key]));
+  if (keys.some(key => key !== 'collisionBox' && key !== 'updatedAt')) return false;
+  if (!keys.includes('collisionBox')) return true;  // a timestamp the node timeline re-stamped after re-measuring
+  const a = before.collisionBox?.shapes, b = after.collisionBox?.shapes;
+  return Array.isArray(a) && Array.isArray(b) && a.length === 1 && b.length === 1 && equal(a[0]?.location, b[0]?.location);
+}
 export type CommitEntry = { revision: number; mutationId: string; changes: Change[] };
 export type OperationsPage = { reset: boolean; revision?: number | null; hasMore?: boolean; operations?: CommitEntry[] };
 
@@ -79,7 +96,7 @@ export class ObjectSession {
   start() {
     window.addEventListener('offline', this.offline);
     // Autosave only follows a reported edit (markDirty): an idle editor never captures the whole document.
-    this.interval = setInterval(() => { this.render(); if (this.dirty && this.canFlush()) void this.flush().catch(() => {}); }, 300);
+    this.interval = setInterval(() => { this.render(); if (this.dirty && this.canFlush()) void this.flush(true).catch(() => {}); }, 300);
     this.heartbeat = setInterval(() => {
       if (this.connected && !this.readOnly) void this.request({ type: 'renew', tokens: this.tokens }).then(result => {
         this.tokens = result.tokens; this.publishAccess();
@@ -278,11 +295,24 @@ export class ObjectSession {
     }
     this.publishAccess();
   }
-  async flush() {
+  /** `background` (the autosave tick and pointer-up) may hold derived re-measuring back; every
+   * other caller (undo, edit commands, navigation) first saves everything, derived included. */
+  async flush(background = false) {
+    this.backgroundFlush = background;
     // A navigation flush must include edits made while its first ACK was in
     // flight. Autosave and host navigation share the same serialized writer.
+    this.derivedWaiting = false;
     do { await this.flushOnce(); }
-    while (this.dirty && this.connected && !this.blocked && !this.readOnly && !this.saving);
+    while (this.dirty && this.connected && !this.blocked && !this.readOnly && !this.saving && !this.derivedWaiting);
+  }
+  private derivedWaiting = false;
+  private backgroundFlush = false;
+  private nextDerived = 0;
+  private derived(change: Change) { return !this.tokens[change.id] && sizeOnly(change); }
+  /** The user's edits first (all of them, up to the batch limit); derived re-measuring only alone, in small batches. */
+  private prioritized(all: Change[], derived = (change: Change) => this.derived(change)) {
+    const changes = this.withoutReorders(all), own = changes.filter(change => !derived(change));
+    return own.length ? own.slice(0, MAX_COMMIT_OBJECTS) : changes.slice(0, DERIVED_BATCH);
   }
   private async flushOnce() {
     if (this.saving) return this.saving;
@@ -292,21 +322,35 @@ export class ObjectSession {
       return;
     }
     this.saving = (async () => {
-      let current = await this.document.capture(), changes = this.withoutReorders(differences(this.base, current));
+      let current = await this.document.capture(), changes = this.prioritized(differences(this.base, current));
       if (!changes.length) { this.dirty = false; this.releaseUnselected(); return; }
+      // Classified before leasing: once acquired, a re-measured object holds a token like a gesture.
+      const derivedIds = new Set(this.withoutReorders(differences(this.base, current)).filter(change => this.derived(change)).map(change => change.id));
+      const isDerived = (change: Change) => derivedIds.has(change.id) && sizeOnly(change);
+      let derivedOnly = changes.every(isDerived);
+      if (derivedOnly && this.backgroundFlush && performance.now() < this.nextDerived) { this.derivedWaiting = true; return; }
       await this.preserve(current);
       if (this.blocked) throw new Error(this.message);
       this.publish('status', { state: 'saving' });
       await this.acquire(changes.map(change => change.id));
       // While awaiting a short structural lease, remote disjoint insertions may
       // have been rebased into the working document. Use those new preconditions.
-      current = await this.document.capture(); changes = this.withoutReorders(differences(this.base, current));
+      current = await this.document.capture(); changes = this.prioritized(differences(this.base, current), isDerived);
       if (!changes.length) { this.dirty = false; this.releaseUnselected(); return; }
+      derivedOnly = changes.every(isDerived);
+      if (derivedOnly) this.nextDerived = performance.now() + DERIVED_INTERVAL_MS;
       await this.acquire(changes.map(change => change.id));
       this.pending = { type: 'commit', mutationId: crypto.randomUUID(), changes, tokens: { ...this.tokens } };
       await this.preserve(current);
-      await this.request(this.wire(this.pending));
-      if (this.derivedFollowUp) this.derivedFollowUp = false; else { this.undoStack.push(changes); this.redoStack = []; }
+      try { await this.request(this.wire(this.pending)); }
+      catch (error) {
+        // Pages re-measuring the same nodes race; a derived batch that lost is dropped, not a
+        // conflict: the winner's sizes arrive as a commit and nothing of the user's is involved.
+        if (!derivedOnly || (error as { code?: number }).code !== 409) throw error;
+        this.pending = undefined; this.nextDerived = performance.now() + DERIVED_INTERVAL_MS;
+        await this.preserve(); this.releaseUnselected(); return;
+      }
+      if (this.derivedFollowUp || derivedOnly) this.derivedFollowUp = false; else { this.undoStack.push(changes); this.redoStack = []; }
       await this.preserve(); this.releaseUnselected();
       this.dirty = differences(this.base, await this.document.capture()).length > 0;
       this.document.setSaveState(this.dirty ? 'unsaved' : 'saved');

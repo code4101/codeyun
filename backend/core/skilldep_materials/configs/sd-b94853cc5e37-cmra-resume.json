@@ -1,0 +1,21 @@
+{
+  "config_name": "sd-b94853cc5e37-cmra-resume",
+  "material_id": "sd-b94853cc5e37",
+  "name": "中国信息协会市场研究分会（CMRA）行业标准与调查报告",
+  "mode": "list",
+  "source_url": "http://www.cmra.org.cn/newslist.php?lei=74",
+  "attachment_selector": "a[href]",
+  "attachment_domains": ["cmra.org.cn"],
+  "list": [
+    {"name": "newsshow-400", "url": "http://www.cmra.org.cn/newsshow.php?id=400"},
+    {"name": "newsshow-401", "url": "http://www.cmra.org.cn/newsshow.php?id=401"},
+    {"name": "newsshow-543", "url": "http://www.cmra.org.cn/newsshow.php?id=543"},
+    {"name": "newsshow-556", "url": "http://www.cmra.org.cn/newsshow.php?id=556"},
+    {"name": "newsshow-594", "url": "http://www.cmra.org.cn/newsshow.php?id=594"},
+    {"name": "newsshow-657", "url": "http://www.cmra.org.cn/newsshow.php?id=657"}
+  ],
+  "max_bytes": 21474836480,
+  "interval_seconds": [10, 20],
+  "out_dir": "F:/CodeYun/materials/m2610skilldependency/sd-b94853cc5e37",
+  "scope_note": "续采首轮未取得的 6 条 CMRA 行业标准与调查报告正文；复用首轮目录及 manifest，已校验文件跳过。单素材上限 20GB；达到上限后在 scope.note 注明余量。"
+}

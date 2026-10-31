@@ -332,7 +332,7 @@ window.addEventListener('message', async event => {
       if (target && shape) {
         for (const item of project.stage) item.isSelected = false;
         target.isSelected = true;
-        project.camera.location = shape.center;
+        (project.camera as PersistentCamera).focus(shape.center);
       }
     }
     if (message.type === 'export' && project) send('exported', { bytes: await project.getFileContent({ includeThumbnail: false }) });
@@ -357,11 +357,13 @@ async function boot() {
   Settings.autoSave = false;
   Settings.autoBackup = false;
   Settings.telemetry = false;
-  // Idle canvases stop redrawing (PG's own setting; any input or applied edit resumes it at once):
-  // a 5000-node graph otherwise burns most of a core repainting an unchanged frame. Once, then the user's choice.
-  if (!localStorage.getItem('codeyun.pg.idle-render-pause.v1')) {
+  // Idle canvases stop redrawing (PG's own setting): a 5000-node graph otherwise burns most of a
+  // core repainting an unchanged frame. Input wakes it synchronously before PG handles the event
+  // (see the capture listeners below). Enabled once (also for pages a brief v2 switched off);
+  // afterwards the user's choice wins.
+  if (!localStorage.getItem('codeyun.pg.idle-render-pause.v3')) {
     Settings.isPauseRenderWhenManipulateOvertime = true;
-    localStorage.setItem('codeyun.pg.idle-render-pause.v1', '1');
+    localStorage.setItem('codeyun.pg.idle-render-pause.v3', '1');
   }
   // Move the canvas switches into the menu once; later toolbar choices persist.
   if (!localStorage.getItem('codeyun.pg.menu-quick-settings.v1')) {
@@ -561,6 +563,13 @@ async function boot() {
   // This also catches upstream undo/redo and edits which don't emit a distinct dirty event.
   // The fingerprint serializes every node, so it is skipped while nothing touched the canvas
   // (input and applied edits reset PG's manipulation timer); a 10 s sweep catches anything else.
+  // Hover and hit-testing state is refreshed by rendering: wake the paused renderer on any pointer,
+  // wheel or key input before PG handles it, or the first press after an idle pause misses its node.
+  for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'touchstart', 'touchmove'])
+    window.addEventListener(type, () => {
+      if (!project.controller.isManipulateOverTime()) return;
+      project.controller.resetCountdownTimer(); project.renderer.tick();
+    }, { capture: true, passive: true });
   // Idle-paused canvases still repaint one frame every 2 s, so anything that changes without
   // canvas input (late image decode, a missed wake-up) shows up; one frame costs far less than 60 fps.
   setInterval(() => {

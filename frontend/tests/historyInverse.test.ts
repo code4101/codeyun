@@ -37,3 +37,25 @@ test('nested key order is not a change of the field', () => {
   const reordered = { ...node('新', 0, 30), collisionBox: { shapes: [{ y: 0, x: 0 }], _: 'CollisionBox' } }
   assert.doesNotThrow(() => historyInverse(step, { n: reordered }))
 })
+
+const rect = (x: number, w: number) => ({ _: 'CollisionBox', shapes: [{ _: 'Rectangle', location: { _: 'Vector', x, y: 0 }, size: { _: 'Vector', x: w, y: 40 } }] })
+const rbox = (text: string, x: number, w: number, updatedAt: number) => ({ uuid: 'n', text, collisionBox: rect(x, w), createdAt: 1, updatedAt })
+
+test('undoing a drag restores only the position; a size from someone else’s rename stays', () => {
+  const step = [{ id: 'n', before: rbox('原', 0, 100, 10), after: rbox('原', 300, 100, 20) }]
+  const current = { n: rbox('Agent改名后更长', 300, 180, 30) }  // renamed elsewhere: text auto-fit widened it
+  const restored = changed(current, historyInverse(step, current)).n
+  assert.deepEqual(restored.collisionBox, rect(0, 180))
+  assert.equal(restored.text, 'Agent改名后更长')
+  // redo of that undo puts the position back and still keeps the size
+  const undoStep = [{ id: 'n', before: current.n, after: restored }]
+  assert.deepEqual(changed({ n: restored }, historyInverse(undoStep, { n: restored })).n.collisionBox, rect(300, 180))
+})
+
+test('a position someone else changed refuses the undo naming 位置; a size step names 大小', () => {
+  const drag = [{ id: 'n', before: rbox('原', 0, 100, 10), after: rbox('原', 300, 100, 20) }]
+  assert.throws(() => historyInverse(drag, { n: rbox('原', 999, 100, 30) }), /^Error: 位置 已被其他人修改/)
+  const resize = [{ id: 'n', before: rbox('原', 0, 100, 10), after: rbox('原', 0, 200, 20) }]
+  assert.throws(() => historyInverse(resize, { n: rbox('原', 0, 250, 30) }), /大小 已被其他人修改/)
+  assert.doesNotThrow(() => historyInverse(resize, { n: rbox('原', 500, 200, 30) }), 'a move by someone else does not block undoing my resize')
+})

@@ -16,8 +16,20 @@ export class PersistentCamera extends Camera {
   /** Lazy open: the stage is empty until the snapshot; take the first view only after release(). */
   defer() { this.deferred = true; }
   release() { this.deferred = false; this.reset(); }
+  private focusPoint?: Vector;
+  /** Centre a `?node=` target now and keep it centred through the opening resets (the upstream
+   * first-ticks reset, lazy-open release), which would otherwise frame the whole graph instead. */
+  focus(point: Vector) {
+    this.focusPoint = point.clone();
+    this.location = point.clone(); this.targetLocationByScale = point.clone();
+    this.speed = Vector.getZero(); this.accelerateCommander = Vector.getZero();
+    this.readable();
+  }
+  /** A focused node is shown at a readable size: at least 1:1, never zoomed out to the whole graph. */
+  private readable() { if (this.currentScale < 1) this.currentScale = this.targetScale = 1; }
   override reset() {
     super.reset();
+    if (this.focusPoint) { this.location = this.focusPoint.clone(); this.targetLocationByScale = this.focusPoint.clone(); this.readable(); }
     if (this.deferred || this.initialized || !this.graph.renderer.w || !this.graph.renderer.h) return;
     this.initialized = true;
     const saved = this.viewStore?.read();
@@ -26,6 +38,7 @@ export class PersistentCamera extends Camera {
       this.location = new Vector(saved.x, saved.y);
       this.targetLocationByScale = this.location.clone();
     }
+    if (this.focusPoint) { this.location = this.focusPoint.clone(); this.targetLocationByScale = this.focusPoint.clone(); this.readable(); }
   }
   /** Same fit and center as a first open, persisted immediately without a PRG edit. */
   resetView() {

@@ -21,6 +21,7 @@ only (authorized by the user for this script). Screenshots and report.json go to
 (d) page A is editing the node's text while page B drags the same node: the move is saved.
 (f) object store: selecting never blocks another page's drag; drags send only geometry and an
     agent rename reaches other pages as a text+updatedAt field patch (no whole-object push).
+(g) object store: field-level undo/redo of a drag, also after an agent rename; refused after an agent move.
 """
 import argparse, json, sys, time, urllib.error, urllib.request, uuid
 from datetime import timedelta
@@ -300,6 +301,37 @@ def step_patches(api, gid, browser, base, token, out):
         a[0].close(); b[0].close()
 
 
+def step_undo(api, gid, browser, base, token, out):
+    """(g) object store, field-level undo/redo: a drag undoes and redoes alone; after an agent
+    rename (text auto-fit resizes the node) undo still restores the position, keeps the title and
+    redoes; after an agent move of the same node undo is refused naming 位置 (one sentence)."""
+    node = str(uuid.uuid4())
+    api.ops(gid, {'op': 'create_node', 'id': node, 'title': 'undo-node', 'x': 1800, 'y': 1800})
+    xy = lambda: (lambda n: (n['x'], n['y']))(node_by_id(api, gid, node))
+    a = open_page(browser, base, token, gid, node=node); pause(2)
+    page = a[1]; x, y = center(page)
+    def drag():
+        start = xy(); page.mouse.move(x, y); page.mouse.down(); page.mouse.move(x + 120, y + 80, steps=12); page.mouse.up()
+        wait(lambda: xy() != start, 12); pause(1.5)
+        return start, xy()
+    def key(combo, target):
+        page.mouse.click(x + 120, y + 80); pause(0.4); page.keyboard.press(combo); return wait(lambda: xy() == target, 8)
+    try:
+        start, moved = drag()
+        alone = key('Control+z', start) and key('Control+y', moved) and key('Control+z', start)
+        start, moved = drag()
+        api.ops(gid, {'op': 'update_node', 'id': node, 'patch': {'title': 'undo-node 被 Agent 改名得更长'}}); pause(2)
+        rename = key('Control+z', start) and node_by_id(api, gid, node).get('title') == 'undo-node 被 Agent 改名得更长' and key('Control+y', moved)
+        api.ops(gid, {'op': 'move_node', 'id': node, 'x': 2999, 'y': 2999}); pause(2)
+        page.mouse.click(x + 120, y + 80); pause(0.4); page.keyboard.press('Control+z'); pause(2.5)
+        toasts = next(f for f in page.frames if 'embed.html' in f.url).evaluate("[...document.querySelectorAll('[data-sonner-toast]')].map(t => t.innerText)")
+        refused = xy() == (2999.0, 2999.0) and any(t.startswith('位置 已被其他人修改') for t in toasts)
+        page.screenshot(path=str(out / 'g-undo.png'))
+        return {'pass': bool(alone and rename and refused), 'alone': alone, 'after_agent_rename': rename, 'after_agent_move_refused': refused, 'toasts': toasts}
+    finally:
+        a[0].close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--base', default='http://localhost:5173')
@@ -319,6 +351,8 @@ def main():
                     # (f) first: the graph still holds a single node, so ?node= centres it under the pointer.
                     try: report['object-f'] = step_patches(api, gid, browser, args.base, token, out)
                     except Exception as error: report['object-f'] = {'pass': False, 'error': str(error)[:300]}
+                    try: report['object-g'] = step_undo(api, gid, browser, args.base, token, out)
+                    except Exception as error: report['object-g'] = {'pass': False, 'error': str(error)[:300]}
                 title = f'验收-{mode}'
                 steps = [('a', lambda: step_a(api, gid, one[1], one[3], title, 0 if mode == 'ordinary' else 160, out, mode))]
                 one = open_page(browser, args.base, token, gid); pause(1.5)
