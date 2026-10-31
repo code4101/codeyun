@@ -1,0 +1,89 @@
+{
+  "material_id": "sd-8259a1ee7d8d",
+  "name": "GitHub 中文游戏仓库（本类型关键词）",
+  "config_name": "github-cn-rpg-resume",
+  "source_url": "https://github.com/search?type=repositories&q=%22%E8%A7%92%E8%89%B2%E6%89%AE%E6%BC%94%22%20OR%20%22%E4%BB%99%E4%BE%A0%22%20OR%20%22%E6%AD%A6%E4%BE%A0%E6%B8%B8%E6%88%8F%22%20OR%20%22%E8%82%89%E9%B8%BD%22%20OR%20%22RPG%E6%B8%B8%E6%88%8F%22%20OR%20%22%E5%9B%9E%E5%90%88%E5%88%B6%E6%B8%B8%E6%88%8F%22%20in%3Aname%2Cdescription",
+  "list_url": "https://api.github.com/search/repositories?q=%22%E8%A7%92%E8%89%B2%E6%89%AE%E6%BC%94%22%20OR%20%22%E4%BB%99%E4%BE%A0%22%20OR%20%22%E6%AD%A6%E4%BE%A0%E6%B8%B8%E6%88%8F%22%20OR%20%22%E8%82%89%E9%B8%BD%22%20OR%20%22RPG%E6%B8%B8%E6%88%8F%22%20OR%20%22%E5%9B%9E%E5%90%88%E5%88%B6%E6%B8%B8%E6%88%8F%22%20in%3Aname%2Cdescription&sort=stars&order=desc&per_page=100&page={page}",
+  "method": "GET",
+  "headers": {
+    "Accept": "application/vnd.github+json"
+  },
+  "items_path": "items",
+  "total_path": "total_count",
+  "page_start": 1,
+  "page_size": 100,
+  "max_pages": 10,
+  "max_items": 1000,
+  "attachment_url": "https://codeload.github.com/{full_name}/zip/HEAD",
+  "out_dir": "F:/data/m2610skilldep/游戏/电子角色扮演游戏/GitHub 中文游戏仓库（本类型关键词）_sd-8259a1ee7d8d/originals/sd-8259a1ee7d8d",
+  "manifest_name": "listing-manifest.json",
+  "existing_files": [
+    {
+      "source_url": "https://codeload.github.com/ConnectAI-E/feishu-openai/zip/HEAD",
+      "path": "files/ConnectAI-E__feishu-openai.zip",
+      "size_bytes": 1007105,
+      "sha256": "8ab8748654bb0d46e6dac48c0dbeda9138c526de20f8b73d5f4e4e014c7d00d5"
+    },
+    {
+      "source_url": "https://codeload.github.com/victorchen96/deepseek_v4_rolepaly_instruct/zip/HEAD",
+      "path": "files/victorchen96__deepseek_v4_rolepaly_instruct.zip",
+      "size_bytes": 156358,
+      "sha256": "ef0676a407444124ae5935b08ccaa219aa4298a72f7eae631765202914d7fe16"
+    },
+    {
+      "source_url": "https://codeload.github.com/SMNETSTUDIO/WeChat-AI/zip/HEAD",
+      "path": "files/SMNETSTUDIO__WeChat-AI.zip",
+      "size_bytes": 829742,
+      "sha256": "fba653814c9df942cb7ed1f13556b88a92943b3aa00ff86334fa64fdccda0a15"
+    },
+    {
+      "source_url": "https://codeload.github.com/wpydcr/LLM-Kit/zip/HEAD",
+      "path": "files/wpydcr__LLM-Kit.zip",
+      "size_bytes": 1192203,
+      "sha256": "0d727b792ca675f143ff8a3c8ab1a18c26614ebefda418821f3723d588e1f3c7"
+    },
+    {
+      "source_url": "https://codeload.github.com/pxvr-official/1/zip/HEAD",
+      "path": "files/pxvr-official__1.zip",
+      "size_bytes": 1654,
+      "sha256": "eba546e2e124d0075a4a7efeab356c09bca493df937c6b92db1121c8a6bfbdcd"
+    },
+    {
+      "source_url": "https://codeload.github.com/dingjibang/GDX-RPG/zip/HEAD",
+      "path": "files/dingjibang__GDX-RPG.zip",
+      "size_bytes": 56858761,
+      "sha256": "788c730ec0a1b9e81cb61845f6d3a63eb3e45e98488675e46aa4e65c092df458"
+    },
+    {
+      "source_url": "https://codeload.github.com/weidu12123/Liyuan/zip/HEAD",
+      "path": "files/weidu12123__Liyuan.zip",
+      "size_bytes": 18565007,
+      "sha256": "0daab4e518809cb6d06ebe7ef3c29bfc10df785adbf24f17aa1025f9e1b3d0a2"
+    },
+    {
+      "source_url": "https://codeload.github.com/shengxia/RWKV_Role_Playing/zip/HEAD",
+      "path": "files/shengxia__RWKV_Role_Playing.zip",
+      "size_bytes": 583536,
+      "sha256": "9dc50c0d14b1175cc6fac12a62c51e6c49379cec7ad99ce062cfcfcbbc993957"
+    },
+    {
+      "source_url": "https://codeload.github.com/a86582751/dsh-nexttavern/zip/HEAD",
+      "path": "files/a86582751__dsh-nexttavern.zip",
+      "size_bytes": 55266311,
+      "sha256": "31de698afc21813ccbe0917bb78a69ae1db4e688becc934243aa260a4455bc3f"
+    },
+    {
+      "source_url": "https://codeload.github.com/lvjincheng1998/PetBattle/zip/HEAD",
+      "path": "files/lvjincheng1998__PetBattle.zip",
+      "size_bytes": 48585319,
+      "sha256": "a8b54bcc5afbaa54a156a0c164cf265c3b53d45df9d556e60da8e8394725649d"
+    }
+  ],
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "max_bytes": 21474836480,
+  "force_partial": true,
+  "scope_note": "首轮只取按星数排序前10个仓库快照（REST Search 查询一次，codeload 快照，约385MB估），非检索结果全集；首轮已取10个/183045996字节，本轮复用首轮清单中通过 SHA-256 校验的文件，只续采其余检索结果。按 GitHub REST Search API 上限最多续采前1000名并排除首轮10名；结果总数以 API 返回为准，1000名之后未采。按首轮约385MB估算，本轮预计余量约201954004字节（估算，实际以下载为准）；单素材硬上限20GiB，达到上限后余量待续采。"
+}

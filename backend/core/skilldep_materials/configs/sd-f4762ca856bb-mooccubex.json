@@ -1,0 +1,46 @@
+{
+  "config_name": "sd-f4762ca856bb-mooccubex",
+  "mode": "list",
+  "material_id": "sd-f4762ca856bb",
+  "name": "MOOCCubeX（学堂在线）",
+  "source_url": "https://github.com/THU-KEG/MOOCCubeX",
+  "out_dir": "F:/data/m2610skilldep/教育/学生学习与AI辅导/MOOCCubeX（学堂在线）_sd-f4762ca856bb/originals/sd-f4762ca856bb",
+  "max_bytes": 21474836480,
+  "interval_seconds": [10, 20],
+  "manifest_name": "crawl-manifest.json",
+  "state_name": "crawl-state.json",
+  "existing_files": [
+    {
+      "name": "首轮仓库 ZIP 快照（沿用，不重下）",
+      "source_url": "https://codeload.github.com/THU-KEG/MOOCCubeX/zip/HEAD",
+      "path": "files/THU-KEG__MOOCCubeX.zip",
+      "size_bytes": 1349388,
+      "sha256": "05774d786f335349c0fd54649eda6d8037fa333d38b99c874aac06546dbd583d"
+    }
+  ],
+  "list": [
+    {"name": "entities/course.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/entities/course.json", "suffix": ".jsonl"},
+    {"name": "entities/video.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/entities/video.json", "suffix": ".jsonl"},
+    {"name": "relations/exercise-problem.txt", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/relations/exercise-problem.txt"},
+    {"name": "entities/problem.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/entities/problem.json", "suffix": ".jsonl"},
+    {"name": "entities/school.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/entities/school.json", "suffix": ".jsonl"},
+    {"name": "entities/teacher.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/entities/teacher.json", "suffix": ".jsonl"},
+    {"name": "relations/course-field.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/relations/course-field.json", "suffix": ".jsonl"},
+    {"name": "entities/user.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/entities/user.json", "suffix": ".jsonl"},
+    {"name": "relations/user-video.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/relations/user-video.json", "suffix": ".jsonl"},
+    {"name": "relations/user-problem.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/relations/user-problem.json", "suffix": ".jsonl"},
+    {"name": "entities/comment.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/entities/comment.json", "suffix": ".jsonl"},
+    {"name": "entities/reply.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/entities/reply.json", "suffix": ".jsonl"},
+    {"name": "relations/user-xiaomu.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/relations/user-xiaomu.json", "suffix": ".jsonl"},
+    {"name": "entities/concept.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/entities/concept.json", "suffix": ".jsonl"},
+    {"name": "prerequisites/psy.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/prerequisites/psy.json", "suffix": ".jsonl"},
+    {"name": "prerequisites/math.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/prerequisites/math.json", "suffix": ".jsonl"},
+    {"name": "prerequisites/cs.jsonl", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/prerequisites/cs.json", "suffix": ".jsonl"},
+    {"name": "relations/concept-course.txt", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/relations/concept-course.txt"},
+    {"name": "relations/concept-video.txt", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/relations/concept-video.txt"},
+    {"name": "relations/concept-problem.txt", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/relations/concept-problem.txt"},
+    {"name": "relations/concept-comment.txt", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/relations/concept-comment.txt"},
+    {"name": "relations/concept-other.txt", "url": "https://lfs.aminer.cn/misc/moocdata/data/mooccube2/relations/concept-other.txt"}
+  ],
+  "scope_note": "仅续采 MOOCCubeX README 指明的公开数据文件（entities、relations、prerequisites），仓库快照 ZIP 已保留且不重复下载。请求串行、同站间隔 10–20 秒；已校验登记文件由 listing_crawl manifest 跳过。单素材上限 20 GiB；README 各分项标称总量约 30 GiB，受上限约束预计至少约 10 GiB 未采，实际余量按下载及源文件大小记录。"
+}

@@ -387,6 +387,26 @@ def test_list_mode_adopts_verified_first_round_file_and_honors_item_cap(tmp_path
     assert crawler.record()['size_bytes'] == len(prior) + len(html_body) + crawler.manifest['files'][page_url]['text_bytes']
 
 
+def test_list_mode_trial_limit_and_jsonl_suffix(tmp_path, monkeypatch):
+    from backend.core.skilldep_materials.listing_crawl import ListModeCrawler
+
+    monkeypatch.setenv('SKILLDEP_RESUME_TRIAL', '1')
+    monkeypatch.setenv('SKILLDEP_RESUME_TRIAL_DIR', str(tmp_path / 'trial'))
+    one, two = 'https://data.example/entities/course.json', 'https://data.example/entities/video.json'
+    session = Session({one: Resp(body=b'{"id":"C_1"}\n', ctype='application/json'),
+                       two: Resp(body=b'{"id":"V_1"}\n', ctype='application/json')})
+    crawler = ListModeCrawler({'mode': 'list', 'material_id': 'sd-trial', 'out_dir': str(tmp_path / 'trial'),
+                               'list': [{'name': 'course', 'url': one, 'suffix': '.jsonl'},
+                                        {'name': 'video', 'url': two, 'suffix': '.jsonl'}]},
+                              session=session, sleep=lambda _: None, log=lambda _: None)
+
+    crawler.run()
+
+    assert session.calls == [one]
+    assert (tmp_path / 'trial/files/01-course.jsonl').read_bytes() == b'{"id":"C_1"}\n'
+    assert crawler.manifest['files'][one]['path'] == 'files/01-course.jsonl'
+
+
 class BlockReg(Reg):
     def __init__(self, blocks):
         super().__init__()

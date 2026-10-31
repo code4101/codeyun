@@ -709,9 +709,12 @@ class ListModeCrawler(ListingCrawler):
 
     def _request(self, method: str, url: str, **kw) -> requests.Response:
         from .site_guard import host_of
+        if self.trial_limit is not None and self.trial_request_count >= self.trial_limit:
+            raise TrialLimitReached(f'验收试跑请求上限 {self.trial_limit} 已用尽')
         host = host_of(url)
         if host in self.ready and (wait := self.ready[host] - self.clock()) > 0:
             self.sleep(wait)
+        self.trial_request_count += 1
         try:
             return self.session.request(method, url, timeout=self.cfg.get('timeout', 60), **kw)
         except TRANSIENT_ERRORS as exc:
@@ -843,6 +846,7 @@ class ListModeCrawler(ListingCrawler):
         suffix = Path(urlsplit(url).path).suffix.lower()
         try:
             if FILE_EXT.search(suffix):
+                suffix = item.get('suffix') or suffix
                 rel = stem + suffix
                 size, sha = self._retry(lambda: self._download(url, self.out / rel, max_bytes - used), url)
                 meta: dict[str, Any] = {'size_bytes': size, 'sha256': sha}

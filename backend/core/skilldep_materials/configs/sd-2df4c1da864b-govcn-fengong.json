@@ -1,0 +1,100 @@
+{
+  "config_name": "sd-2df4c1da864b-govcn-fengong",
+  "material_id": "sd-2df4c1da864b",
+  "name": "国务院落实政府工作报告重点工作分工意见历年补采",
+  "mode": "article",
+  "method": "GET",
+  "items_path": "searchVO.listVO",
+  "article_url": "{url}",
+  "sections": [
+    {
+      "name": "y2013",
+      "list_url": "https://sousuo.www.gov.cn/search-gov/data?t=zhengcelibrary_gw&q=%E5%9B%BD%E5%8A%A1%E9%99%A2%E8%90%BD%E5%AE%9E%E6%94%BF%E5%BA%9C%E5%B7%A5%E4%BD%9C%E6%8A%A5%E5%91%8A%E9%87%8D%E7%82%B9%E5%B7%A5%E4%BD%9C%E5%88%86%E5%B7%A5%E7%9A%84%E6%84%8F%E8%A7%81%202013&searchfield=title&sort=pubtime&p={page}&n=20",
+      "items_path": "searchVO.listVO",
+      "total_path": "searchVO.totalCount",
+      "article_url": "{url}",
+      "key_field": "id",
+      "page_start": 1,
+      "max_pages": 2,
+      "max_items": 40
+    },
+    {
+      "name": "y2014",
+      "list_url": "https://sousuo.www.gov.cn/search-gov/data?t=zhengcelibrary_gw&q=%E5%9B%BD%E5%8A%A1%E9%99%A2%E8%90%BD%E5%AE%9E%E6%94%BF%E5%BA%9C%E5%B7%A5%E4%BD%9C%E6%8A%A5%E5%91%8A%E9%87%8D%E7%82%B9%E5%B7%A5%E4%BD%9C%E5%88%86%E5%B7%A5%E7%9A%84%E6%84%8F%E8%A7%81%202014&searchfield=title&sort=pubtime&p={page}&n=20",
+      "items_path": "searchVO.listVO",
+      "total_path": "searchVO.totalCount",
+      "article_url": "{url}",
+      "key_field": "id",
+      "page_start": 1,
+      "max_pages": 2,
+      "max_items": 40
+    },
+    {
+      "name": "y2019",
+      "list_url": "https://sousuo.www.gov.cn/search-gov/data?t=zhengcelibrary_gw&q=%E5%9B%BD%E5%8A%A1%E9%99%A2%E8%90%BD%E5%AE%9E%E6%94%BF%E5%BA%9C%E5%B7%A5%E4%BD%9C%E6%8A%A5%E5%91%8A%E9%87%8D%E7%82%B9%E5%B7%A5%E4%BD%9C%E5%88%86%E5%B7%A5%E7%9A%84%E6%84%8F%E8%A7%81%202019&searchfield=title&sort=pubtime&p={page}&n=20",
+      "items_path": "searchVO.listVO",
+      "total_path": "searchVO.totalCount",
+      "article_url": "{url}",
+      "key_field": "id",
+      "page_start": 1,
+      "max_pages": 2,
+      "max_items": 40
+    },
+    {
+      "name": "y2023",
+      "list_url": "https://sousuo.www.gov.cn/search-gov/data?t=zhengcelibrary_gw&q=%E5%9B%BD%E5%8A%A1%E9%99%A2%E8%90%BD%E5%AE%9E%E6%94%BF%E5%BA%9C%E5%B7%A5%E4%BD%9C%E6%8A%A5%E5%91%8A%E9%87%8D%E7%82%B9%E5%B7%A5%E4%BD%9C%E5%88%86%E5%B7%A5%E7%9A%84%E6%84%8F%E8%A7%81%202023&searchfield=title&sort=pubtime&p={page}&n=20",
+      "items_path": "searchVO.listVO",
+      "total_path": "searchVO.totalCount",
+      "article_url": "{url}",
+      "key_field": "id",
+      "page_start": 1,
+      "max_pages": 2,
+      "max_items": 40
+    },
+    {
+      "name": "y2024",
+      "list_url": "https://sousuo.www.gov.cn/search-gov/data?t=zhengcelibrary_gw&q=%E5%9B%BD%E5%8A%A1%E9%99%A2%E8%90%BD%E5%AE%9E%E6%94%BF%E5%BA%9C%E5%B7%A5%E4%BD%9C%E6%8A%A5%E5%91%8A%E9%87%8D%E7%82%B9%E5%B7%A5%E4%BD%9C%E5%88%86%E5%B7%A5%E7%9A%84%E6%84%8F%E8%A7%81%202024&searchfield=title&sort=pubtime&p={page}&n=20",
+      "items_path": "searchVO.listVO",
+      "total_path": "searchVO.totalCount",
+      "article_url": "{url}",
+      "key_field": "id",
+      "page_start": 1,
+      "max_pages": 2,
+      "max_items": 40
+    },
+    {
+      "name": "y2025",
+      "list_url": "https://sousuo.www.gov.cn/search-gov/data?t=zhengcelibrary_gw&q=%E5%9B%BD%E5%8A%A1%E9%99%A2%E8%90%BD%E5%AE%9E%E6%94%BF%E5%BA%9C%E5%B7%A5%E4%BD%9C%E6%8A%A5%E5%91%8A%E9%87%8D%E7%82%B9%E5%B7%A5%E4%BD%9C%E5%88%86%E5%B7%A5%E7%9A%84%E6%84%8F%E8%A7%81%202025&searchfield=title&sort=pubtime&p={page}&n=20",
+      "items_path": "searchVO.listVO",
+      "total_path": "searchVO.totalCount",
+      "article_url": "{url}",
+      "key_field": "id",
+      "page_start": 1,
+      "max_pages": 2,
+      "max_items": 40
+    },
+    {
+      "name": "y2026",
+      "list_url": "https://sousuo.www.gov.cn/search-gov/data?t=zhengcelibrary_gw&q=%E5%9B%BD%E5%8A%A1%E9%99%A2%E8%90%BD%E5%AE%9E%E6%94%BF%E5%BA%9C%E5%B7%A5%E4%BD%9C%E6%8A%A5%E5%91%8A%E9%87%8D%E7%82%B9%E5%B7%A5%E4%BD%9C%E5%88%86%E5%B7%A5%E7%9A%84%E6%84%8F%E8%A7%81%202026&searchfield=title&sort=pubtime&p={page}&n=20",
+      "items_path": "searchVO.listVO",
+      "total_path": "searchVO.totalCount",
+      "article_url": "{url}",
+      "key_field": "id",
+      "page_start": 1,
+      "max_pages": 2,
+      "max_items": 40
+    }
+  ],
+  "content_selector": "#UCAP-CONTENT, .pages_content, .trs_editor_view",
+  "title_selector": "meta[name=\"ArticleTitle\"], title",
+  "time_selector": "meta[name=\"firstpublishedtime\"], meta[name=\"PubDate\"]",
+  "headers": {
+    "Referer": "https://sousuo.www.gov.cn/zcwjk/policyDocumentLibrary",
+    "Accept": "application/json, text/plain, */*"
+  },
+  "max_bytes": 21474836480,
+  "interval_seconds": [10, 20],
+  "force_partial": true,
+  "out_dir": "F:/CodeYun/materials/m2610skilldependency/staging/public-documents-20261021/sd-2df4c1da864b",
+  "scope_note": "仅续查首轮尚缺年份 2013、2014、2019、2023—2026 的国务院政策库检索结果；候选正文仍须按年份及意见标题人工/机器核验，不能据检索命中宣称历年完整。单素材上限 20GB。"
+}

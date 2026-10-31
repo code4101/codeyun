@@ -1,0 +1,29 @@
+{
+  "config_name": "sd-e3d7eb97f0c1-openfoodfacts",
+  "material_id": "sd-e3d7eb97f0c1",
+  "name": "Open Food Facts 包装与标签数据",
+  "mode": "list",
+  "source_url": "https://world.openfoodfacts.org/data",
+  "list": [
+    {"name": "入口页（首轮已有，校验后跳过）", "url": "https://world.openfoodfacts.org/data"},
+    {"name": "字段说明（首轮已有，校验后跳过）", "url": "https://static.openfoodfacts.org/data/data-fields.txt"},
+    {"name": "delta 索引（首轮已有，校验后跳过）", "url": "https://static.openfoodfacts.org/data/delta/index.txt"},
+    {"name": "完整 JSONL gzip 导出", "url": "https://static.openfoodfacts.org/data/openfoodfacts-products.jsonl.gz"},
+    {"name": "完整 Food TSV gzip 导出", "url": "https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz"},
+    {"name": "完整 MongoDB gzip 导出", "url": "https://static.openfoodfacts.org/data/openfoodfacts-mongodbdump.gz"},
+    {"name": "MongoDB gzip SHA256", "url": "https://static.openfoodfacts.org/data/gz-sha256sum"},
+    {"name": "MongoDB gzip MD5", "url": "https://static.openfoodfacts.org/data/gz-md5sum"},
+    {"name": "RDF gzip 导出", "url": "https://world.openfoodfacts.org/data/en.openfoodfacts.org.products.rdf.gz"},
+    {"name": "Parquet 导出（Hugging Face）", "url": "https://huggingface.co/datasets/openfoodfacts/product-database/resolve/main/food.parquet?download=true"},
+    {"name": "全量图片桶与动态 delta 文件（超出本轮范围，不请求）", "url": ""}
+  ],
+  "max_items": 11,
+  "max_bytes": 21474836480,
+  "max_files": 10000,
+  "interval_seconds": [10, 20],
+  "out_dir": "F:/data/m2610skilldep/设计/其他设计领域/Open Food Facts 包装与标签数据_sd-e3d7eb97f0c1/originals/sd-e3d7eb97f0c1",
+  "existing_manifest": "F:/data/m2610skilldep/设计/其他设计领域/Open Food Facts 包装与标签数据_sd-e3d7eb97f0c1/originals/sd-e3d7eb97f0c1/manifest.json",
+  "existing_site_base": "https://world.openfoodfacts.org",
+  "force_partial": true,
+  "scope_note": "沿用首轮目录并校验跳过入口页与 data-fields.txt、delta/index.txt（首轮已取 81,502 字节）；续采官方完整 JSONL/CSV/MongoDB/RDF/Parquet 等公开导出，不调用逐商品 API。动态 delta 文件列表和图片桶不在固定公开导出清单内。首轮请求间隔 10–20 秒。单素材硬上限 20 GiB（21,474,836,480 字节），扣除首轮后最多可新增 21,474,754,978 字节；素材全量估计 2 TiB，超过限额约 2,076,672 MiB 的余量（含图片全集）仍未采集，登记 partial。"
+}
