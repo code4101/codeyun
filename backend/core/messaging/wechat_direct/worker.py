@@ -250,7 +250,8 @@ class DirectWorker:
             body, items = attachments.split_attachments(result.text)
             items = attachments.guard_paths(items, cwd=chat['cwd'], writer=writer)
             rendered = output.render_reply(body, limit=chat['summary_limit'], question=payload['text'],
-                                           summarize=self.summarize) if body else {'mode': 'raw', 'text': ''}
+                                           summarize=self.summarize, rewrite=chat.get('qwen_rewrite', True)) \
+                if body else {'mode': 'raw', 'text': ''}
             # 群里回复较早的问题：之后有别人发言时首段引用它（是否引用由 quote_sender 在发送时判断）
             target = max((m for m in asked if str(m.get('local_id') or '').isdigit()),
                          key=lambda m: m['seq'], default=None) if not private else None

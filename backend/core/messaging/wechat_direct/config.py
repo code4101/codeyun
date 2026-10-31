@@ -14,7 +14,8 @@ from filelock import FileLock
 AGENTS = {'cc', 'cx'}  # cc=Claude Code，cx=Codex CLI
 CHAT_DEFAULTS = {'role': '', 'aliases': [], 'writers': [], 'summary_limit': 300, 'tell_summary': True,
                  'debounce_seconds': 4, 'enabled': True, 'agent': 'cc', 'trigger_mode': 'follow',
-                 'follow_minutes': 10, 'trigger_manual': False}
+                 'follow_minutes': 10, 'trigger_manual': False,
+                 'qwen_rewrite': True}  # qwen_rewrite：回复经本地 qwen 改写，可按群关闭
 CHAT_FIELDS = {'key', 'account_id', 'chat_id', 'kind', 'title', 'bot_name', 'cwd', 'session_id', *CHAT_DEFAULTS}
 
 
@@ -113,8 +114,8 @@ def validate_config(config: dict, *, legacy_config: dict) -> dict:
         trigger_settings(chat)  # trigger_mode / follow_minutes
         if chat['agent'] not in AGENTS:
             raise ValueError('agent must be cc or cx')
-        if type(chat['tell_summary']) is not bool or type(chat['enabled']) is not bool:
-            raise ValueError('tell_summary and enabled must be booleans')
+        if any(type(chat[field]) is not bool for field in ('tell_summary', 'enabled', 'qwen_rewrite')):
+            raise ValueError('tell_summary, enabled and qwen_rewrite must be booleans')
         identity = (chat['account_id'], chat['chat_id'])
         if chat['key'] in keys or identity in identities:
             raise ValueError('Each account/chat must have exactly one direct entry')

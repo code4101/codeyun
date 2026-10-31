@@ -1595,3 +1595,61 @@ def test_seeded_mention_reloads_recent_forward_attachments(store):
     assert calls == [(ATTENDANCE_ACCOUNT, HOOK["chat_id"], 6)]
     logged = store.get_meta("attachment_acquisition:test")["items"]
     assert logged[0]["executor"] == "cache" and logged[0]["status"] == "loaded"
+
+
+REVOKE = '<sysmsg type="revokemsg"><revokemsg><content>"影蕴" 撤回了一条消息</content></revokemsg></sysmsg>'
+
+
+def recall(seq, **extra):
+    """微信原地改写原记录：撤回通知与原消息同一消息 id。"""
+    return {**message(seq, REVOKE, sender=""), "message_type": 10000, **extra}
+
+
+def test_recall_notice_with_same_message_id_marks_original(store):
+    ingest(store, message(1, "@考勤返款 查一下"), message(2, "@考勤返款 另一件事"))
+    assert ingest(store, recall(1)) == 0  # 同一消息 id 不另起一行
+    assert store.recalled_seqs(ATTENDANCE_ACCOUNT, HOOK["chat_id"]) == {1}
+    assert [m["seq"] for m in store.pending_messages("test")] == [2]
+    assert [m["seq"] for m in store.messages("test")] == [1, 2]  # 历史不删
+
+
+def test_recall_notice_on_new_row_matches_original_by_server_id(store):
+    ingest(store, {**message(1, "@考勤返款 查一下"), "server_id": "777"})
+    ingest(store, recall(9, server_id="777"))
+    assert store.recalled_seqs(ATTENDANCE_ACCOUNT, HOOK["chat_id"]) == {1}
+
+
+def test_recall_revision_marks_known_original_without_new_row(store):
+    ingest(store, message(1, "@考勤返款 查一下"))
+    assert ingest(store, recall(1, revision="recalled"), recall(7, revision="recalled")) == 0
+    assert store.recalled_seqs(ATTENDANCE_ACCOUNT, HOOK["chat_id"]) == {1}
+    assert [m["seq"] for m in store.messages("test")] == [1]  # 未入库过的改写不补成新消息
+
+
+def test_recall_after_submission_does_not_drop_started_work(store):
+    ingest(store, message(1, "@考勤返款 查一下"), message(2, "@考勤返款 再查"))
+    store.set_meta("context_delivery:test", {"submitted_seq": 1})
+    ingest(store, recall(1), recall(2))
+    assert [m["seq"] for m in store.pending_messages("test")] == [1]  # 已提交的照常处理，未提交的跳过
+
+
+def test_new_thread_context_excludes_commands_and_robot_replies(store):
+    store.ingest(ATTENDANCE_ACCOUNT, {"cursor": {"n": 3}, "events": [
+        message(1, "早上好"), message(2, "/status"), message(3, "机器人上次的回复", sender=ATTENDANCE_ACCOUNT)]},
+        lambda e: {"name": "status"} if e["text"].startswith("/") else None)
+    ingest(store, message(4, "@考勤返款 统计"))
+
+    class HistorySource(Source):
+        def list_messages(self, chat, **kwargs):
+            return {"items": [
+                {"local_id": 900, "create_time": 1, "message_text": "51届觉观", "sender_username": "owner",
+                 "local_type_normalized": 1},
+                {"local_id": 901, "create_time": 2, "message_text": "/status", "sender_username": "owner",
+                 "local_type_normalized": 1},
+                {"local_id": 902, "create_time": 3, "message_text": "机器人旧回复", "sender_username": ATTENDANCE_ACCOUNT,
+                 "local_type_normalized": 1}]}
+    svc, client = service(store, HistorySource(store), lambda *a, **k: {}), CandidateClient()
+    assert svc.process_hook(HOOK, client)
+    prompt = client.prompts[0]
+    assert [m["text"] for m in prompt["context"]] == ["51届觉观"]  # 无命令、无机器人自己的回复
+    assert [m["text"] for m in prompt["new_messages"]] == ["早上好", "@考勤返款 统计"]

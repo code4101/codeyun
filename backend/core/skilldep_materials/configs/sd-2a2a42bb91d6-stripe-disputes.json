@@ -1,0 +1,41 @@
+{
+  "config_name": "sd-2a2a42bb91d6-stripe-disputes",
+  "material_id": "sd-2a2a42bb91d6",
+  "name": "卡组织拒付与欺诈监控计划及风控规则文档",
+  "mode": "list",
+  "source_url": "https://docs.stripe.com/disputes/monitoring-programs",
+  "list": [
+    {
+      "name": "Stripe 卡组织监控计划说明",
+      "url": "https://docs.stripe.com/disputes/monitoring-programs"
+    },
+    {
+      "name": "Stripe Radar 规则写法",
+      "url": "https://docs.stripe.com/radar/rules"
+    },
+    {
+      "name": "Stripe Radar 规则可用属性",
+      "url": "https://docs.stripe.com/radar/rules/supported-attributes"
+    },
+    {
+      "name": "Visa VAMP Fact Sheet 2025",
+      "url": "https://corporate.visa.com/content/dam/VCOM/corporate/visa-perspectives/security-and-trust/documents/visa-acquirer-monitoring-program-fact-sheet-2025.pdf"
+    }
+  ],
+  "existing_files": [
+    {
+      "name": "Visa VAMP Fact Sheet 2025",
+      "source_url": "https://corporate.visa.com/content/dam/VCOM/corporate/visa-perspectives/security-and-trust/documents/visa-acquirer-monitoring-program-fact-sheet-2025.pdf",
+      "path": "raw/visa-acquirer-monitoring-program-fact-sheet-2025.pdf",
+      "size_bytes": 59428,
+      "sha256": "f6b611b2a48db0dbf1a4fc2c0ccbd6f906b081e221b25a9eabe875ec6098649d"
+    }
+  ],
+  "out_dir": "F:/CodeYun/materials/m2610skilldependency/orchestration/cross-site-sourceparts-C2/staging/sd-2a2a42bb91d6-list3-pdf-1get-e3b93711f1c9",
+  "max_bytes": 21474836480,
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "scope_note": "续采 Stripe 卡组织监控计划、Radar 规则写法、Radar 可用属性 3 个目录来源；已核验并沿用首轮 Visa PDF（59,428 字节，不重下）。单素材上限 20 GiB，扣除已取 PDF 后剩余 21,474,777,052 字节；未结构化成品。"
+}

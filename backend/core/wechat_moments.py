@@ -409,17 +409,64 @@ def ingest_wechat_moments(
     }
 
 
-def run_wechat_moments_sync(payload: dict[str, Any] | None = None) -> dict[str, Any]:
-    from backend.api.wechat_archive import _open_wechat_db_storage
+def _moments_storages(account_id: str | None) -> list[Any]:
+    """Independent account archives first; the device default only when it is another account.
 
-    options = dict(payload or {})
-    storage = _open_wechat_db_storage()
+    The device default archive may be bound to an account that is no longer
+    logged in, so it must never stand in for the bot account's 朋友圈.
+    """
+    from pyxllib.autogui.wechat_accounts import get_account_storage, list_account_archive_roots
+
+    if account_id:
+        return [get_account_storage(account_id)]
+    storages = [get_account_storage(path.name) for path in list_account_archive_roots()]
+    try:
+        from backend.api.wechat_archive import _open_wechat_db_storage
+
+        storages.append(_open_wechat_db_storage())
+    except Exception:
+        pass
+    unique: dict[str, Any] = {}
+    for storage in storages:
+        unique.setdefault(os.path.normcase(os.fspath(Path(storage.root).resolve())), storage)
+    return list(unique.values())
+
+
+def sns_source_written_at(storage: Any) -> float:
+    """When WeChat last wrote this account's live sns.db (+WAL); 0 when unknown."""
+    live_root = str(storage.status().get("live_account_root") or "")
+    sns_dir = Path(live_root) / "db_storage" / "sns" if live_root else None
+    if sns_dir is None:
+        return 0.0
+    return max((path.stat().st_mtime for path in (sns_dir / "sns.db", sns_dir / "sns.db-wal") if path.exists()),
+               default=0.0)
+
+
+def sync_account_moments(storage: Any, *, account_key: str = "", download_media: bool = True,
+                         media_preview_limit: int = DEFAULT_MEDIA_PREVIEW_LIMIT) -> dict[str, Any]:
+    """Publish the account snapshot (sns.db WAL merged by the provider), then ingest its 朋友圈."""
     source_sync = storage.sync_from_live(export_media=False)
     account_root = Path(str(source_sync.get("live_account_root") or ""))
-    account_key = str(options.get("account_key") or account_root.name).strip()
     result = ingest_wechat_moments(
-        db_storage_root=storage.root, account_key=account_key,
-        download_media=bool(options.get("download_media", True)),
-        media_preview_limit=int(options.get("media_preview_limit", DEFAULT_MEDIA_PREVIEW_LIMIT)),
+        db_storage_root=storage.root, account_key=str(account_key or account_root.name).strip(),
+        download_media=download_media, media_preview_limit=media_preview_limit,
     )
+    result["source_written_at"] = sns_source_written_at(storage)
     return {"source_sync": source_sync, "moments": result}
+
+
+def run_wechat_moments_sync(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    options = dict(payload or {})
+    accounts: list[dict[str, Any]] = []
+    for storage in _moments_storages(str(options.get("account_id") or "").strip() or None):
+        try:
+            accounts.append({"db_storage": os.fspath(storage.root), **sync_account_moments(
+                storage, account_key=str(options.get("account_key") or ""),
+                download_media=bool(options.get("download_media", True)),
+                media_preview_limit=int(options.get("media_preview_limit", DEFAULT_MEDIA_PREVIEW_LIMIT)),
+            )})
+        except Exception as exc:
+            accounts.append({"db_storage": os.fspath(storage.root), "error": f"{type(exc).__name__}: {exc}"})
+    if accounts and all("error" in item for item in accounts):
+        raise WeChatMomentsError("朋友圈归档全部失败：" + "; ".join(item["error"] for item in accounts[:3]))
+    return {"accounts": accounts}

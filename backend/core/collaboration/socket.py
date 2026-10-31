@@ -57,7 +57,7 @@ async def serve_socket(socket: WebSocket, resource_id: int, session: Session, ro
                     raise HTTPException(409, '文件尚未启用协作')
                 if len(room.peers) >= 64:
                     raise HTTPException(429, '此文件在线人数已达上限')
-                peer = Peer(socket, user.id, user.nickname or user.username, role)
+                peer = Peer(socket, user.id, user.username, role)  # pages show the alias, never the real name
                 room.peers[peer.id] = peer
                 pending_ids = auth.get('pendingMutationIds', [])
                 if not isinstance(pending_ids, list) or len(pending_ids) > 16 or any(not isinstance(item, str) for item in pending_ids):

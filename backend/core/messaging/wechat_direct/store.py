@@ -17,13 +17,18 @@ SEND_STATUSES = {'sending', 'sent', 'uncertain', 'failed'}  # failed：附件发
 
 def read_inbox(events_path: Path, account_id: str, chat_id: str, after: int, *,
                limit: int = 1000) -> tuple[list[dict], set[int]]:
-    """只读 inbox：返回 seq>after 的事件（含 seq）和其中属于工程命令的 seq。"""
+    """只读 inbox：返回 seq>after 的事件（含 seq）和其中属于工程命令的 seq。
+
+    已撤回的消息不返回：游标之后的都是尚未提交的，防抖期间撤回的不会再提交；已提交的轮次不受影响。
+    """
     conn = sqlite3.connect(f'{Path(events_path).resolve().as_uri()}?mode=ro', uri=True, timeout=15)
     try:
         conn.row_factory = sqlite3.Row
+        recalled = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recalled_messages'").fetchone()
         rows = conn.execute('SELECT i.seq,i.data,EXISTS(SELECT 1 FROM command_inbox c WHERE c.seq=i.seq) AS command '
-                            'FROM inbox i WHERE i.account_id=? AND i.chat_id=? AND i.seq>? ORDER BY i.seq LIMIT ?',
-                            (account_id, chat_id, after, limit)).fetchall()
+                            'FROM inbox i WHERE i.account_id=? AND i.chat_id=? AND i.seq>?'
+                            + (' AND NOT EXISTS (SELECT 1 FROM recalled_messages rc WHERE rc.seq=i.seq)' if recalled else '')
+                            + ' ORDER BY i.seq LIMIT ?', (account_id, chat_id, after, limit)).fetchall()
     finally:
         conn.close()
     return [{**json.loads(r['data']), 'seq': r['seq']} for r in rows], {r['seq'] for r in rows if r['command']}

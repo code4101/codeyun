@@ -489,23 +489,31 @@ class WechatAgentService:
         Listener baselines deliberately omit old inbox events. Those messages
         still carry course identity, quoted screenshots and prior conclusions.
         History has no event seq and cannot advance consumption or trigger work.
+        Engineering commands never enter the AI stream, and the robot's own replies
+        are already covered by previous_summary, so neither is repeated here.
         """
-        recent = self.store.recent(hook["key"], through, limit=30)
-        reader = getattr(self.source(hook["account_id"]), "list_messages", None)
+        account = hook["account_id"]
+        recent = [m for m in self.store.recent(hook["key"], through, limit=30, exclude_commands=True)
+                  if m.get("sender_id") != account]
+        reader = getattr(self.source(account), "list_messages", None)
         if hook.get("kind") == "owner_private" or not bootstrap or not callable(reader):
             return recent
+        from backend.core.messaging.wechat_commands import command_matcher
+        is_command = command_matcher(account, self.config)
         known = {row["message_id"] for row in recent}
         page = reader(hook["chat_id"], limit=30, include_resources=False)
         cutoff = max((row["timestamp"] for row in recent), default=time.time())
         history = []
         for row in page["items"]:
             identity = f"{hook['chat_id']}:{row['local_id']}"
-            if identity in known or row["create_time"] > cutoff:
+            if identity in known or row["create_time"] > cutoff or row.get("sender_username") == account:
                 continue
-            history.append({"message_id": identity, "local_id": row["local_id"], "chat_id": hook["chat_id"],
-                            "sender_id": row.get("sender_username"), "sender_name": row.get("sender_name"),
-                            "timestamp": row["create_time"], "text": row.get("message_text", ""),
-                            "message_type": row.get("local_type_normalized"), "history_only": True})
+            item = {"message_id": identity, "local_id": row["local_id"], "chat_id": hook["chat_id"],
+                    "sender_id": row.get("sender_username"), "sender_name": row.get("sender_name"),
+                    "timestamp": row["create_time"], "text": row.get("message_text", ""),
+                    "message_type": row.get("local_type_normalized"), "history_only": True}
+            if not is_command(item):
+                history.append(item)
         return sorted(history + recent, key=lambda row: row["timestamp"])[-30:]
 
     def poll_once(self) -> dict:

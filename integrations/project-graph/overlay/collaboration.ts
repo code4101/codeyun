@@ -127,7 +127,7 @@ export class ObjectCollaboration extends ObjectSession {
    * via editDetails), so another page can still move the node meanwhile. */
   detailsAccess(id: string) {
     const access = this.access(id);
-    return { ...access, readOnly: this.readOnly || !this.connected || this.blocked || !!access.lockedBy, writers: bodyWriters(this.peers, this.peerId, id) };
+    return { ...access, readOnly: this.readOnly || !this.connected || this.blocked || !!access.lockedBy, graphReadOnly: this.readOnly, writers: bodyWriters(this.peers, this.peerId, id) };
   }
   async editDetails(id: string, edit: () => void) { await this.acquire([id]); edit(); await this.flush(); }
   /** Commands such as touch linking declare all affected endpoints before editing. */

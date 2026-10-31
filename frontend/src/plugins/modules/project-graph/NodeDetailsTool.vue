@@ -73,10 +73,20 @@ const editing = ref(false), switching = ref(false), switchError = ref('')
 const organizing = ref(false)
 const canOrganize = computed(() => canEdit.value && editing.value && (body.value.kind === 'inline' || (body.value.kind === 'linked' && linkedNote.value?.format_type === 'plate')))
 const canEditGraph = computed(() => !!props.node && !props.readOnly && !props.node.readOnly)
+// A body is editable only where both the graph (role, not a transient node lease) and its
+// document allow it: the intersection, so neither permission can widen the other.
+const graphWritable = computed(() => !!props.node && !props.readOnly && !props.node.graphReadOnly)
 const canEdit = computed(() => {
   if (pendingActive.value) return true
-  if (body.value.kind === 'linked') return !!linked.value?.canEdit
+  if (body.value.kind === 'linked') return graphWritable.value && !!linked.value?.canEdit
   return body.value.kind !== 'unresolved' && canEditGraph.value
+})
+/** One sentence on why the body is read-only (null while editable or still unknown). */
+const readOnlyReason = computed(() => {
+  if (!props.node || pendingActive.value || body.value.kind === 'none' || canEdit.value) return null
+  if (!graphWritable.value) return '导图只读，正文不可编辑'
+  if (body.value.kind === 'linked' && loadedDocumentId.value === documentId.value && linkedNote.value) return '正文未授权编辑'
+  return null
 })
 // After "edit" on a blank node creates its document, continue in edit mode there.
 let editAfterCreate: string | null = null
@@ -170,6 +180,7 @@ defineExpose({ canShare, pendingStatus, flush, organize, canOrganize, organizing
 <template>
   <div class="node-details">
     <p v-if="switchError" role="alert">{{ switchError }}</p>
+    <p v-if="readOnlyReason" class="details-readonly" role="status">{{ readOnlyReason }}</p>
     <p v-if="node?.writers?.length" class="details-writers" role="status">{{ node.writers.join('、') }} 在写正文</p>
     <p v-if="node?.lockedBy && body.kind !== 'linked'">{{ node.lockedBy }} 正在编辑此对象</p>
     <div v-show="!pendingShown" class="linked-slot"><LinkedDocumentPanel ref="linked" :document-id="node ? documentId : null" :reading="!editing" @loaded="documentLoaded" /></div>

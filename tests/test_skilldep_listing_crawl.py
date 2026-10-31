@@ -332,6 +332,37 @@ def test_list_mode_files_pages_attachments_and_interleave(tmp_path):
     assert s2.calls == []
 
 
+def test_list_mode_adopts_verified_first_round_file_and_honors_item_cap(tmp_path):
+    import hashlib
+    from backend.core.skilldep_materials.listing_crawl import ListModeCrawler
+
+    out = tmp_path / 'out'
+    prior_url = 'http://visa.example/fact-sheet.pdf'
+    prior_rel = 'raw/fact-sheet.pdf'
+    prior = b'%PDF-first-round'
+    (out / prior_rel).parent.mkdir(parents=True)
+    (out / prior_rel).write_bytes(prior)
+    page_url = 'http://docs.example/monitoring'
+    html_body = ('<html><body><h1>Monitoring programs</h1><article>'
+                 + ' '.join(f'Risk monitoring guidance sentence {i}.' for i in range(30))
+                 + '</article></body></html>').encode()
+    routes = {page_url: Resp(body=html_body, ctype='text/html; charset=utf-8')}
+    cfg_ = {'mode': 'list', 'material_id': 'sd-resume', 'out_dir': str(out), 'max_items': 1,
+            'list': [{'name': 'monitoring', 'url': page_url}, {'name': 'prior PDF', 'url': prior_url},
+                     {'name': 'not in trial', 'url': 'http://docs.example/rules'}],
+            'existing_files': [{'name': 'prior PDF', 'source_url': prior_url, 'path': prior_rel,
+                               'size_bytes': len(prior), 'sha256': hashlib.sha256(prior).hexdigest()}]}
+    session = Session(routes)
+    crawler = ListModeCrawler(cfg_, session=session, sleep=lambda _s: None, log=lambda _m: None)
+
+    state = crawler.run()
+
+    assert state['status'] == 'done' and state['total'] == 3
+    assert session.calls == [page_url]
+    assert crawler._verified(prior_url)
+    assert crawler.record()['size_bytes'] == len(prior) + len(html_body) + crawler.manifest['files'][page_url]['text_bytes']
+
+
 class BlockReg(Reg):
     def __init__(self, blocks):
         super().__init__()

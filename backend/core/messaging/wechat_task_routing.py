@@ -168,6 +168,8 @@ def classify_message(message: dict, tasks: list[dict], history: list[dict], hook
                                  'trigger_mode': hook.get('trigger_mode', 'mention')},
                'tasks': [{'id': labels[i], 'title': t['title'], 'owner': t.get('owner_name') or t['owner_id'], 'status': t['status'],
                           'last_reply': t.get('last_reply', '')} for i, t in enumerate(tasks)],
+               # Intake-router input only (never the executing agent's stream): the robot's
+               # latest question is what resolves short follow-ups such as “继续”.
                'recent_messages': [{'sender': robot_name if m.get('sender_id') == hook['account_id'] else m.get('sender_name') or m.get('sender_id'),
                                     'text': str(m.get('text') or '')[:2400]} for m in history[-12:]],
                'current': {'sender': message.get('sender_name') or message['sender_id'], 'text': str(message.get('text') or '')[:2400],

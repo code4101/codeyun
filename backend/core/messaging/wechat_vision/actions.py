@@ -29,6 +29,7 @@ import logging
 from pathlib import Path
 import re
 import time
+import unicodedata
 
 import cv2
 import numpy as np
@@ -1871,3 +1872,152 @@ def read_moments(context: WeChatContext, max_pages: int = 5, *, screenshots: Pat
     finally:
         leave_moments(context)
     return list(posts.values())
+
+
+LIST_X = (58, 335)  # session list between nav_edge_x and divider_x at the standard layout
+LIST_NAME_X = (100, 140)  # left edge of row name/preview text (right of the avatar)
+LIST_ROW_TIME = re.compile(r'\s*(?:\d{1,2}:\d{2}|昨天\s*\d{1,2}:\d{2}|昨天|前天|星期.|\d{2,4}[/年-]\d+[/月-]\d+日?)$')
+LIST_ELLIPSIS = re.compile(r'(?:\.{2,}|…|。{2,}).*$')
+
+
+def list_row_key(text: str) -> str:
+    """Comparable prefix of a session-list name line: time and the ``...`` truncation tail cut off."""
+    text = LIST_ROW_TIME.sub('', unicodedata.normalize('NFKC', str(text or '')).strip())
+    return re.sub(r'\s+', '', LIST_ELLIPSIS.sub('', text))
+
+
+def list_name_lines(lines: list[dict]) -> list[dict]:
+    """Name lines of the visible session rows: the first text line of each row (previews sit ~20 px below)."""
+    column = sorted((line for line in lines if LIST_NAME_X[0] <= line['x'] < LIST_NAME_X[1]),
+                    key=lambda line: line['y'])
+    names, last = [], None
+    for line in column:
+        if last is None or line['y'] - last['y'] > 32:
+            names.append(line)
+        last = line
+    return names
+
+
+def key_matches(key: str, name: str) -> bool:
+    name = re.sub(r'\s+', '', unicodedata.normalize('NFKC', name))
+    # an emoji/icon in front of the name OCRs as a stray character (♕ -> 曹)
+    return len(key) >= 2 and (name.startswith(key) or (len(key) >= 4 and name[1:].startswith(key[1:])))
+
+
+def list_rows_for(lines: list[dict], name: str, known: list[str]) -> list[dict]:
+    """Visible session rows showing ``name``; a truncated row only counts when no other known name fits it."""
+    rows = []
+    for line in list_name_lines(lines):
+        key = list_row_key(line['text'])
+        if key_matches(key, name) and not any(other != name and key_matches(key, other) for other in known):
+            rows.append(line)
+    return rows
+
+
+def _session_list(context: WeChatContext) -> tuple:
+    frame = context.main_frame
+    return frame, context.ocr(frame, (LIST_X[0], 0, LIST_X[1] - LIST_X[0], frame.size[1]))
+
+
+def _scroll_list(context: WeChatContext, notches: int) -> None:
+    frame = context.main_frame
+    for _ in range(abs(notches)):
+        context.windows.scroll(frame.hwnd, sum(LIST_X) / 2, frame.size[1] / 2, -120 if notches > 0 else 120)
+        time.sleep(0.15)
+    time.sleep(0.8)
+    context.observe()
+
+
+def _check_list_safe(context: WeChatContext) -> None:
+    """Security/offline prompts appear as dialogs or replace the main window; chat text is not checked
+    (articles quoted in chats say 安全 too). Without the session list's 搜索 box nothing is clicked."""
+    prompt = unsafe_prompt([line['text'] for frame in context.frames[1:] for line in context.ocr(frame)])
+    if prompt:
+        raise SceneNotFound(f'出现疑似安全提示「{prompt}」，已停止', context.frames)
+    frame = context.main_frame
+    if not any(list_row_key(line['text']).lstrip('Qq') == '搜索' for line in context.ocr(frame, (LIST_X[0], 0, LIST_X[1] - LIST_X[0], 90))):
+        prompt = unsafe_prompt([line['text'] for line in context.ocr(frame)])
+        raise SceneNotFound(f'会话列表不可见{f"，疑似安全提示「{prompt}」" if prompt else ""}，已停止', context.frames)
+
+
+def find_list_row(context: WeChatContext, name: str, known: list[str], *, max_pages: int = 6) -> dict | None:
+    """Scroll the session list from the top until exactly one row shows ``name``; None when absent.
+
+    More than one fitting row is ambiguous and raises; nothing is clicked here.
+    """
+    _scroll_list(context, -40)
+    previous = None
+    for _ in range(max_pages + 1):
+        _check_list_safe(context)
+        frame, lines = _session_list(context)
+        rows = list_rows_for(lines, name, known)
+        if len(rows) > 1:
+            raise SceneNotFound(f'会话列表中有 {len(rows)} 行像「{name}」，不猜测', context.frames)
+        if rows:
+            return rows[0]
+        image = frame.image[:, LIST_X[0]:LIST_X[1]]
+        if previous is not None and not frame_moved(previous, image):
+            return None
+        previous = image
+        _scroll_list(context, 5)
+    return None
+
+
+def title_matches(title: str, name: str) -> bool:
+    """Chat title vs archived name: icons dropped, either may carry a tail (``@37手游`` corp tag, ``...``)."""
+    def norm(text):
+        text = list_row_key(text)
+        return text[next((i for i, ch in enumerate(text) if ch.isalnum()), len(text)):]
+    title, name = norm(title), norm(name)
+    return len(min(title, name, key=len)) >= 4 and (title.startswith(name) or name.startswith(title)) or (
+        bool(title) and title == name)
+
+
+@gui_entry
+def clear_unread(context: WeChatContext, targets: list[dict], *, readback, known: list[str],
+                 max_chats: int = 10, settle: float = 1.2, readback_seconds: float = 10.0) -> list[dict]:
+    """Single-click each unread session row so WeChat marks it read; never types, sends or opens content.
+
+    ``targets`` are ``{'username', 'name', 'kind'}`` dicts, kind ``chat`` (verified by
+    the chat title) or ``entry`` (折叠的聊天 / 公众号 / 服务号 folders: only the row is
+    clicked; a WeChatAppEx window it may pop is closed at once; ``back`` returns
+    to the main list afterwards). ``readback(username)``
+    returns the archived unread count; each click is proven by it reaching 0.
+    Stops at a security/offline prompt. Results carry ``status`` per target.
+    """
+    from .window import appex_windows, AppExWindowOpened
+    results = []
+    for target in targets[:max_chats]:
+        name, started = target['name'], time.monotonic()
+        result = {**target, 'status': 'skipped'}
+        results.append(result)
+        row = find_list_row(context, name, known)
+        if row is None:
+            result['status'] = 'not_visible'
+            continue
+        context.click_box(context.main_frame, _box(row))
+        time.sleep(settle)
+        context.observe()
+        try:
+            context.windows.guard_appex()
+        except AppExWindowOpened as exc:
+            result['appex_closed'] = str(exc)
+            time.sleep(1.0)
+            context.windows.appex_baseline = appex_windows()
+        context.observe()
+        _check_list_safe(context)
+        if target.get('kind', 'chat') == 'chat':
+            title = chat_title(context)
+            if not title_matches(title, name):
+                result.update(status='wrong_chat', title=title)
+                raise SceneNotFound(f'点开的是「{title}」，不是「{name}」，已停止', context.frames)
+        deadline = time.monotonic() + readback_seconds
+        unread = readback(target['username'])
+        while unread and time.monotonic() < deadline:
+            time.sleep(1.0)
+            unread = readback(target['username'])
+        result.update(status='cleared' if not unread else 'still_unread', unread_after=unread,
+                      seconds=round(time.monotonic() - started, 1))
+        if target.get('back'):
+            leave_moments(context)  # a folder entry replaced the session list; the chat nav icon restores it
+    return results

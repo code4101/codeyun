@@ -1,0 +1,45 @@
+{
+  "config_name": "sd-d70158301a69-standards-resume",
+  "material_id": "sd-d70158301a69",
+  "name": "全国标准信息公共服务平台：服装号型与包装设计国标（缺口状态复核）",
+  "mode": "list",
+  "source_url": "https://std.samr.gov.cn/gb/search/gbQueryPage?searchText=%E6%9C%8D%E8%A3%85%E5%8F%B7%E5%9E%8B",
+  "list": [
+    {
+      "name": "GB/T 1335.3-1997（废止；官方无全文）",
+      "url": "https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=818AA179DFF76B950FD39827F8FBF3F9"
+    },
+    {
+      "name": "GB/T 1335.1-1997（废止；官方无全文）",
+      "url": "https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=F3D9F28E462B15AA2FDF25378FE7EFDA"
+    },
+    {
+      "name": "GB/T 1335.2-1997（废止；官方无全文）",
+      "url": "https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=EFF8091476879A9E0CA7DEF1F633812B"
+    },
+    {
+      "name": "GB/T 8166-1987（废止；官方检索无记录）",
+      "url": ""
+    },
+    {
+      "name": "GB/T 12123-1989（废止；官方检索无记录）",
+      "url": ""
+    },
+    {
+      "name": "GB/T 19451-2004（废止；官方无全文）",
+      "url": "https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=DFD5F261427095AC1B46EFF5CAC6C580"
+    },
+    {
+      "name": "GB/T 47527-2026（版权限制；官方不提供在线阅读）",
+      "url": "https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=257E9F53E9405CF5CF49D4C5FF849845"
+    }
+  ],
+  "max_items": 7,
+  "max_bytes": 21470104809,
+  "interval_seconds": [
+    3.2,
+    5
+  ],
+  "out_dir": "F:/CodeYun/materials/m2610skilldependency/staging/standards-fulltext-20261021/sd-d70158301a69",
+  "scope_note": "仅复核首轮 7 条未取得全文的记录，不重取已得 6 份 PDF；5 条已有官方详情页但记录为废止无全文或版权限制，2 条官方公开检索无记录。仅保存公开详情页状态证据，不尝试获取受限全文；这些条目仍计入缺口，结果应为 partial。首轮已占 4,731,671 字节，按单素材 20 GiB 上限，本轮最大余量 21,470,104,809 字节。"
+}

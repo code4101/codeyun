@@ -3,7 +3,7 @@ import time
 import uuid
 
 from backend.core.agents.cc_relay import RelayResult
-from backend.core.messaging.wechat_direct import worker as direct_worker
+from backend.core.messaging.wechat_direct import output, worker as direct_worker
 from backend.core.messaging.wechat_direct.store import DirectStore
 
 BOT = 'wxid_gxgjjgft1oj722'
@@ -67,7 +67,18 @@ class Clock:
         return self.now
 
 
-def build(tmp_path, relay, *, chat=None, sender=None, summarize=None, **options):
+def summary_only(summarize, rewrite=None):
+    """summarize 替身只管长回复转述；短回复改写默认超时回退原文，传 rewrite 时由它返回改写结果。"""
+    def call(system, user, **kwargs):
+        if system == output.REWRITE_SYSTEM:
+            if rewrite is None:
+                raise TimeoutError('5s')
+            return rewrite(system, user, **kwargs)
+        return summarize(system, user, **kwargs)
+    return call
+
+
+def build(tmp_path, relay, *, chat=None, sender=None, summarize=None, rewrite=None, **options):
     options.setdefault('wake_judge', lambda *a, **k: '否')  # 测试绝不调用真实 qwen
     inbox, clock, sent, sessions = Inbox(), Clock(), [], []
     chat = chat or make_chat(tmp_path)
@@ -79,7 +90,7 @@ def build(tmp_path, relay, *, chat=None, sender=None, summarize=None, **options)
     worker = direct_worker.DirectWorker(
         chat['key'], load_chat=lambda key: chat, store=store, read_events=inbox.read, latest_seq=inbox.latest,
         relay=relay, sender=sender or default_sender, prompt_dir=tmp_path / 'prompts',
-        summarize=summarize or (lambda *a, **k: '摘要'), save_session=lambda *a: sessions.append(a),
+        summarize=summary_only(summarize or (lambda *a, **k: '摘要'), rewrite), save_session=lambda *a: sessions.append(a),
         tools=lambda writer: ['WRITE'] if writer else ['READ'], monotonic=clock, **options)
     # 附件回读和等待用替身：测试绝不碰真实微信存储、绝不真等 30 秒
     worker.attachment_options = {'verify': lambda chat, item, since: None, 'wait': lambda stop, seconds: False}
@@ -102,7 +113,7 @@ def test_group_turn_debounces_splits_focus_and_moves_cursor_on_accept(tmp_path):
                             '（@你的消息，只回答这部分）\n' + call['text'].split('\n')[4])
     assert '/status' not in call['text'] and call['allowed_tools'] == ['READ'] and call['resume'] is False
     assert call['session_id'] == chat['session_id'] and 'timeout' not in call and call['idle_timeout'] == 900
-    assert '只处理 @你的消息' in (tmp_path / 'prompts' / f"{chat['key']}.md").read_text(encoding='utf-8')
+    assert '背景段不用回应' in (tmp_path / 'prompts' / f"{chat['key']}.md").read_text(encoding='utf-8')
     assert sent == ['查好了'] and store.cursor(chat['key']) == 3
     turn = store.latest_turn(chat['key'])
     assert turn['status'] == 'replied' and turn['seqs'] == [1, 2] and turn['raw_text'] == '查好了'
@@ -280,3 +291,45 @@ def test_legacy_summary_with_old_suffix_is_quoted_without_it(tmp_path):
     store.accept_turn(turn)
     assert worker.step() == 'replied'
     assert relay.calls[0]['text'].startswith('（上次发到微信的是摘要：都做完了）\n')
+
+
+def test_message_recalled_during_debounce_is_never_submitted(tmp_path):
+    from functools import partial
+    from backend.core.messaging.wechat_agent_store import AgentStore
+    from backend.core.messaging.wechat_direct.store import read_inbox
+    events = AgentStore(tmp_path / 'events.sqlite')
+
+    def say(local_id, text, **extra):
+        event = {'message_id': f'{GROUP}:{local_id}', 'chat_id': GROUP, 'local_id': local_id, 'sender_id': MEMBER,
+                 'sender_name': '影蕴', 'timestamp': time.time(), 'text': MEMBER + ':' + chr(10) + text,
+                 'source': '<msgsource><membercount>8</membercount></msgsource>', 'mentions': [BOT],
+                 'message_type': 1, **extra}
+        events.ingest(BOT, {'events': [event], 'cursor': {'n': local_id}})
+
+    relay = FakeRelay({'status': 'ok', 'text': '查好了'})
+    worker, _, clock, store, sent, _, chat = build(tmp_path, relay)
+    worker.read_events = partial(read_inbox, events.path)
+    assert worker.step() == 'idle'
+    say(1, '@管家 查考勤')
+    assert worker.step() == 'debouncing'
+    say(1, '<sysmsg type="revokemsg"><revokemsg><content>"影蕴" 撤回了一条消息</content></revokemsg></sysmsg>',
+        sender_id='', message_type=10000)  # 撤回通知：与原消息同一消息 id
+    clock.now += 4
+    assert worker.step() == 'idle' and relay.calls == [] and sent == []
+    say(2, '@管家 换个问题')
+    assert worker.step() == 'debouncing'
+    clock.now += 4
+    assert worker.step() == 'replied' and '查考勤' not in relay.calls[0]['text']
+    assert '换个问题' in relay.calls[0]['text']
+
+
+def test_qwen_rewrite_applies_to_short_replies_and_can_be_turned_off(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '**查好了**'}, {'status': 'ok', 'text': '**查好了**'})
+    worker, inbox, clock, store, sent, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), rewrite=lambda *a, **k: '查好啦')
+    inbox.add('@管家 查考勤', mention=True)
+    assert worker.step() == 'replied' and sent == ['查好啦']
+    assert store.latest_turn(chat['key'])['summarized'] is False  # 改写不是摘要，下一轮不提示
+    chat['qwen_rewrite'] = False
+    inbox.add('@管家 再查', mention=True)
+    assert worker.step() == 'replied' and sent[-1] == '查好了'

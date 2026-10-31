@@ -95,6 +95,10 @@ class Transient(RuntimeError):
         self.status = status
 
 
+class TrialLimitReached(RuntimeError):
+    """The acceptance-run request budget has been exhausted."""
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec='seconds')
 
@@ -174,18 +178,40 @@ class ListingCrawler:
         self.retry_wait = tuple(cfg.get('retry_wait_seconds') or RETRY_WAIT)
         self.max_retries = int(cfg.get('max_retries', MAX_RETRIES))
         self.requested = False
+        trial_requests = os.environ.get('SKILLDEP_RESUME_TRIAL')
+        trial_dir = os.environ.get('SKILLDEP_RESUME_TRIAL_DIR')
+        self.trial_limit = int(trial_requests) if trial_requests is not None and trial_dir else None
+        self.trial_request_count = 0
         self.manifest_path = self.out / 'manifest.json'
         self.state_path = self.out / 'state.json'
         self.manifest = _rj(self.manifest_path, None) or {
             'material_id': cfg['material_id'], 'name': cfg.get('name'), 'config': cfg.get('config_name'),
             'files': {}}
+        # A resume config may carry already-verified files from a non-listing first round.
+        # Adopt only files still present at the exact size and SHA-256, and only when no
+        # crawler manifest exists yet; later runs use the durable manifest as authority.
+        if not self.manifest_path.is_file():
+            for entry in cfg.get('existing_files') or []:
+                rel = Path(entry['path'])
+                target = (self.out / rel).resolve()
+                if target.is_relative_to(self.out.resolve()) and target.is_file():
+                    from .download import sha256_file
+                    if target.stat().st_size != int(entry['size_bytes']) or sha256_file(target) != entry['sha256']:
+                        raise ValueError(f'已有文件校验失败：{target}')
+                    self.manifest['files'][entry['source_url']] = {
+                        'path': rel.as_posix(), 'source_url': entry['source_url'],
+                        'name': entry.get('name'), 'size_bytes': int(entry['size_bytes']),
+                        'sha256': entry['sha256'], 'fetched_at': entry.get('fetched_at', 'first-round-verified')}
         self.state = _rj(self.state_path, {})
 
     # -- http --------------------------------------------------------------
     def _request(self, method: str, url: str, **kw) -> requests.Response:
+        if self.trial_limit is not None and self.trial_request_count >= self.trial_limit:
+            raise TrialLimitReached(f'验收试跑请求上限 {self.trial_limit} 已用尽')
         if self.requested:
             self.sleep(self.rand(*self.gap))
         self.requested = True
+        self.trial_request_count += 1
         try:
             return self.session.request(method, url, timeout=self.cfg.get('timeout', 60), **kw)
         except TRANSIENT_ERRORS as exc:
@@ -321,6 +347,10 @@ class ListingCrawler:
             if resp.status_code in TRANSIENT_STATUSES:
                 raise Transient(f'HTTP {resp.status_code}', resp.status_code)
             resp.raise_for_status()
+            if expected := self.cfg.get('expected_prefix'):
+                expected_bytes = expected.encode('ascii')
+                if not first.startswith(expected_bytes):
+                    raise RuntimeError(f'响应不含预期文件标记 {expected!r}，拒绝保存：{url}')
             digest, size = hashlib.sha256(), 0
             target.parent.mkdir(parents=True, exist_ok=True)
             with part.open('wb') as fh:
@@ -483,6 +513,17 @@ class ListingCrawler:
                     url = item['url'] if cfg.get('list_format') == 'html' else _fill(cfg['article_url'], item)
                 else:
                     url = _fill(cfg['attachment_url'], item)
+                    if not url.strip() and cfg.get('attachment_url_fallback'):
+                        url = _fill(cfg['attachment_url_fallback'], item)
+                    if not url.strip():
+                        missing_key = str(json_path(item, key_field)) if key_field else str(
+                            item.get('docId') or item.get('docTitle') or page)
+                        self.state['skipped'].append({'key': missing_key, 'url': '',
+                                                      'name': item.get('docTitle') or item.get('docSubtitle'),
+                                                      'reason': '列表项没有附件地址', 'at': _now()})
+                        self.log(f'SKIPPED list item without attachment URL: '
+                                 f'{item.get("docTitle") or item.get("docSubtitle")}')
+                        continue
                 key = str(json_path(item, key_field)) if key_field else url
                 if key in self.skipped_keys or any(r['_key'] == key for r in rows):
                     continue
@@ -580,8 +621,10 @@ class ListingCrawler:
     def record(self, brief: bool = False) -> dict[str, Any]:
         """``brief`` spells out skipped URLs as a count only (used when the full note exceeds ``NOTE_LIMIT``)."""
         files = self.manifest['files']
-        total = self.state.get('total')
-        note = (self.cfg.get('scope_note') or '{count} 份/共 {total} 份').format(count=len(files), total=total)
+        item_kind = self.cfg.get('scope_item_kind')
+        item_count = sum(1 for e in files.values() if e.get('kind') == item_kind) if item_kind else len(files)
+        total = self.state.get('total', self.cfg.get('known_total'))
+        note = (self.cfg.get('scope_note') or '{count} 份/共 {total} 份').format(count=item_count, total=total)
         if sections := self.state.get('sections'):
             note += '：' + '，'.join(f'{k} {v} 篇' for k, v in sections.items())
         if self.state.get('status') == 'blocked':
@@ -593,13 +636,13 @@ class ListingCrawler:
             note += f'；{len(skipped)} 份因服务端错误/超时重试后跳过' + ('（明细见本地 state.json）' if brief else '：' + '，'.join(
                 f'{s["url"]}（{s.get("status_code") or s.get("reason")}，{s["at"]}）' for s in skipped))
         complete = (self.state.get('status') == 'done' and not self.state.get('stopped_reason')
-                    and not self.state.get('skipped') and total is not None and len(files) >= int(total))
+                    and not self.state.get('skipped') and total is not None and item_count >= int(total))
         return {'status': 'downloaded' if complete else 'partial', 'availability': 'windows_local',
                 'source_url': self._source_url(),
                 'path': self.out.as_posix(),
                 'size_bytes': sum(e['size_bytes'] + e.get('text_bytes', 0) for e in files.values()),
                 'manifest_path': self.manifest_path.as_posix(), 'manifest_sha256': sha256_file(self.manifest_path),
-                'finished_at': _now(), 'scope': {'items': len(files), 'total': total, 'note': note,
+                'finished_at': _now(), 'scope': {'items': item_count, 'total': total, 'note': note,
                                                  **({'sections': self.state['sections']} if self.state.get('sections') else {}),
                                                  'skipped': self.state.get('skipped') or []}}
 
@@ -732,7 +775,8 @@ class ListModeCrawler(ListingCrawler):
         _wj(self.state_path, self.state)
         try:
             queues: dict[str, list[tuple[int, dict[str, Any]]]] = {}
-            for i, item in enumerate(self.cfg['list'], 1):
+            max_items = max(0, int(self.cfg.get('max_items', len(self.cfg['list']))))
+            for i, item in enumerate(self.cfg['list'][:max_items], 1):
                 url = (item.get('url') or '').strip()
                 if url:
                     queues.setdefault(host_of(url), []).append((i, {**item, 'url': url}))
@@ -810,7 +854,7 @@ class ListModeCrawler(ListingCrawler):
         items = self.cfg['list']
         missing = [f'#{i} {x.get("name")}' for i, x in enumerate(items, 1)
                    if not (x.get('url') or '').strip() or not self._verified(x['url'].strip())]
-        note = f'清单 {len(items) - len(missing)}/{len(items)} 份'
+        note = f'{rec["scope"]["note"]}；清单 {len(items) - len(missing)}/{len(items)} 份'
         if missing:
             note += f'；缺 {len(missing)} 份' if brief else '；缺：' + '，'.join(missing)
         if blocked := self.state.get('blocked_sites'):
@@ -941,6 +985,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.system_ca:
         import truststore
         truststore.inject_into_ssl()
+    trial_requests = os.environ.get('SKILLDEP_RESUME_TRIAL')
+    trial_dir = os.environ.get('SKILLDEP_RESUME_TRIAL_DIR')
+    trial = trial_requests is not None and bool(trial_dir)
+    if trial:
+        if int(trial_requests) < 0:
+            ap.error('SKILLDEP_RESUME_TRIAL 必须为非负整数')
+        if args.register_only:
+            ap.error('验收试跑不能使用 --register-only')
     if args.material:
         if not args.out:
             ap.error('--material 需要 --out')
@@ -950,6 +1002,8 @@ def main(argv: list[str] | None = None) -> int:
         cfg = load_config(args.config)
     else:
         ap.error('需要 config 或 --material')
+    if trial:
+        cfg['out_dir'] = trial_dir
     cls = ListModeCrawler if cfg.get('mode') == 'list' else ListingCrawler
     if args.register_only:
         while args.after_pid and _pid_alive(args.after_pid):
@@ -960,7 +1014,7 @@ def main(argv: list[str] | None = None) -> int:
                          ensure_ascii=False), flush=True)
         return 0 if res.get('registered') else 1
     registry = None
-    if not args.no_register:
+    if not args.no_register and not trial:
         from .batch import first_batch_limit_bytes
         from .codehub import CodeHubSkillDep
         registry = CodeHubSkillDep()

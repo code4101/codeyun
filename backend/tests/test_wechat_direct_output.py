@@ -16,10 +16,29 @@ def stub(text=None, exc=None):
     return summarize
 
 
-def test_short_reply_is_sent_verbatim_without_qwen():
+def test_short_reply_is_rewritten_by_qwen_with_short_timeout():
+    fake = stub('改好了，你再试一下 a.py')
+    result = output.render_reply('**已修改** `a.py`，请重试。', limit=300, question='q', summarize=fake)
+    assert result == {'mode': 'rewrite', 'text': '改好了，你再试一下 a.py', 'reason': ''}
+    system, user, timeout = fake.calls[0]
+    assert system == output.REWRITE_SYSTEM and timeout == 5 and '已修改 a.py，请重试。' in user
+
+
+def test_short_rewrite_falls_back_to_plain_raw_on_failure_or_invention():
+    raw = '**已修改** `a.py`，共 128 行。'
+    plain = '已修改 a.py，共 128 行。'
+    for fake in (stub(exc=TimeoutError('5s')), stub(''), stub('改好了'),        # 超时、空、丢了事实
+                 stub('已修改 a.py 和 b.py，共 128 行。'),                       # 编造文件名
+                 stub('已修改 a.py，共 128 行。' + '另外顺便说明一下其它情况。' * 4)):  # 改写比原文长太多
+        result = output.render_reply(raw, limit=300, question='q', summarize=fake)
+        assert result['mode'] == 'raw' and result['text'] == plain and result['reason']
+
+
+def test_rewrite_can_be_turned_off_per_chat():
     fake = stub('x')
-    assert output.render_reply('  好的  ', limit=300, question='q', summarize=fake) == \
-        {'mode': 'raw', 'text': '好的', 'reason': ''}
+    assert output.render_reply('  **好的**  ', limit=300, question='q', summarize=fake, rewrite=False) ==         {'mode': 'raw', 'text': '好的', 'reason': ''}
+    long = output.render_reply(RAW, limit=300, question='q', summarize=fake, rewrite=False)
+    assert long['mode'] == 'truncated' and long['text'] == output.plain_text(RAW)[:300] + '…'
     assert fake.calls == []
 
 
@@ -29,7 +48,7 @@ def test_summary_passes_checks_and_gets_suffix():
     assert result['mode'] == 'summary' and result['text'] == '登录问题已修好，改了 128 行，测试都通过了。'
     assert '/full' not in result['text']  # 末尾不加附注
     system, user, timeout = fake.calls[0]
-    assert '不超过 300 字' in system and '路径、命令、文件名、链接、细碎数字一般省略' in system and timeout == 30
+    assert '不超过 300 字' in system and '路径、命令、文件名、链接、细碎数字一般省略' in system and timeout == 5
     assert user.startswith('对方的提问：\n修一下登录\n\n助手回复原文：\n')
 
 
@@ -83,7 +102,7 @@ def test_plain_text_does_not_hurt_paths_commands_or_globs():
 
 def test_all_direct_replies_are_plain_text():
     short = output.render_reply('**好了**，见 `a.py`', limit=300, question='q', summarize=stub('x'))
-    assert short == {'mode': 'raw', 'text': '好了，见 a.py', 'reason': ''}
+    assert short['mode'] == 'raw' and short['text'] == '好了，见 a.py'  # 改写丢了 a.py：回退原文
     long_md = '## 结论\n' + '已修复 a.py 的问题。' * 60
     summary = output.render_reply(long_md, limit=100, question='q', summarize=stub('**已修复** a.py 的问题。'))
     assert summary['text'] == '已修复 a.py 的问题。'

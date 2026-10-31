@@ -1,4 +1,7 @@
-"""直连回复的输出：短回复原样发；长回复由本地 qwen 转述，工程层核对后发出，核对不过发截断原文。"""
+"""直连回复的输出：所有回复都经本地 qwen 改写——短回复轻量口语化，长回复转述；工程层核对后发出。
+
+qwen 失败、超时或核对不过时不阻塞投递：短回复发去 Markdown 后的原文，长回复发截断原文。
+"""
 from __future__ import annotations
 
 import re
@@ -7,7 +10,7 @@ from backend.core.messaging.wechat_delivery import split_wechat_text
 
 FULL_PART_CHARS = 800
 QWEN_MODEL = 'qwen3.5:4b-instruct'
-QWEN_TIMEOUT_SECONDS = 30
+QWEN_TIMEOUT_SECONDS = 5  # 超时即回退，不拖慢投递
 SUMMARY_SLACK = 1.5  # 摘要可超出 summary_limit 的倍数
 TRUNCATED_SUFFIX = '…'  # 回复末尾不加附注；全文仍可用 /full 查看
 FAILURE_WORDS = ('失败', '未验证', '报错', '错误', '没做', '未完成', 'failed', 'error')
@@ -20,6 +23,12 @@ SUMMARY_SYSTEM = """你把 AI 助手的工作回复改写成一条微信消息�
 6. 不超过 {limit} 字。
 只输出改写后的消息。"""
 SUMMARY_USER = '对方的提问：\n{question}\n\n助手回复原文：\n{raw}'
+REWRITE_SYSTEM = """你把 AI 助手的一条简短回复改成自然口语的微信消息。规则：
+1. 意思、事实、数字、名称、路径、链接都保持不变，不添加原文没有的内容，也不删掉结论、失败或需要对方做的事。
+2. 只做轻量改写：去掉书面腔和格式符号，说得口语、简洁；原文已经很口语就基本照抄。
+3. 不写开场白和结束语，用纯文本，不用 Markdown。
+只输出改写后的消息。"""
+REWRITE_SLACK = 1.3  # 改写结果最多比原文长这个倍数（至少可多 20 字），超出视为编造
 _TRAIL = '，。、；：！？,.;:!?)）」』"\'`>]】'
 _TOKEN_PATTERNS = [
     re.compile(r'https?://[^\s<>"\'，。）」]+'),                       # URL
@@ -154,14 +163,37 @@ def strip_courtesy(summary: str, raw: str) -> str:
     return text
 
 
-def render_reply(raw: str, *, limit: int, question: str, summarize=qwen_summarize) -> dict:
-    """{'mode': raw|summary|truncated, 'text': 实际发出的文本, 'reason': 未转述/截断原因}。
+def rewrite_reply(raw: str, *, question: str, summarize=qwen_summarize) -> dict:
+    """短回复（已纯文本化）的轻量改写；失败、超时或核对不过时发原文。"""
+    try:
+        text = summarize(REWRITE_SYSTEM, SUMMARY_USER.format(question=question, raw=raw),
+                         timeout=QWEN_TIMEOUT_SECONDS).strip()
+        text = strip_courtesy(plain_text(text), raw)
+        reason = verify_summary(text, raw, question=question)
+        dropped = [t for t in checkable_tokens(raw) if t not in text]
+        if reason is None and dropped:  # 短回复里的路径、链接、数字等事实必须原样保留
+            reason = '改写丢了原文的：' + '、'.join(dropped[:5])
+        if reason is None and len(text) > max(len(raw) * REWRITE_SLACK, len(raw) + 20):
+            reason = '改写比原文长太多'
+    except Exception as exc:
+        text, reason = '', f'改写失败：{type(exc).__name__}: {exc}'[:300]
+    if reason is None:
+        return {'mode': 'rewrite', 'text': text, 'reason': ''}
+    return {'mode': 'raw', 'text': raw, 'reason': reason}
 
-    原文、摘要都先纯文本化；摘要再去掉首尾客套话。
+
+def render_reply(raw: str, *, limit: int, question: str, summarize=qwen_summarize, rewrite: bool = True) -> dict:
+    """{'mode': raw|rewrite|summary|truncated, 'text': 实际发出的文本, 'reason': 未改写/截断原因}。
+
+    原文、改写都先纯文本化；改写再去掉首尾客套话。rewrite=False（按群关闭）时不调用 qwen。
     """
     raw = plain_text(raw)
     if len(raw) <= limit:
-        return {'mode': 'raw', 'text': raw, 'reason': ''}
+        if not rewrite or not raw:
+            return {'mode': 'raw', 'text': raw, 'reason': ''}
+        return rewrite_reply(raw, question=question, summarize=summarize)
+    if not rewrite:
+        return {'mode': 'truncated', 'text': raw[:limit] + TRUNCATED_SUFFIX, 'reason': '本群关闭了 qwen 改写'}
     try:
         summary = summarize(SUMMARY_SYSTEM.format(limit=limit), SUMMARY_USER.format(question=question, raw=raw),
                             timeout=QWEN_TIMEOUT_SECONDS).strip()

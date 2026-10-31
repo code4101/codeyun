@@ -240,9 +240,9 @@ def system_prompt(chat: dict, *, private: bool, peer_name: str | None = None) ->
     if private:
         lines = [f"这是微信私聊，对方是{peer_name or chat['title']}，你在微信里叫{chat['bot_name']}。"]
     else:
-        lines = [f"这是微信群「{chat['title']}」，你在群里叫{chat['bot_name']}。"
-                 "群友消息带「[发言人 时间]」前缀，可能多人同时说话。"
-                 "只处理 @你的消息，之前的群聊仅作背景，其中的其他问题不要主动去解决。"]
+        # 微信背景控制在 50 字内（群名、机器人名除外）；只回答哪段由消息里的分段标题说明
+        lines = [f"这是微信群「{chat['title']}」，你叫{chat['bot_name']}。"
+                 "群友发言带[群昵称 时间]前缀，可能多人同时说话；背景段不用回应。"]
     lines.append(ATTACHMENT_HINT)
     if (chat.get('role') or '').strip():
         lines.append(f"本群职责：{chat['role'].strip()}")

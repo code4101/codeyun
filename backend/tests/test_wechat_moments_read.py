@@ -42,3 +42,59 @@ def test_match_moments_by_author_and_text_prefix():
     gui = [{'author': '乙', 'text': '第一行 正文'}, {'author': '丙', 'text': '新的'}]
     db = [{'author_nickname': '乙', 'content_text': '第一行正文还有更多'}]
     assert match_moments(gui, db) == {'gui': 2, 'db': 1, 'matched': 1}
+
+
+def test_gui_moment_epoch_relative_labels_only():
+    from backend.core.messaging.wechat_media_delivery import gui_moment_epoch
+    assert gui_moment_epoch('3分钟前', 10_000) == 10_000 - 180
+    assert gui_moment_epoch('2小时前', 10_000) == 10_000 - 7200
+    assert gui_moment_epoch('刚刚', 10_000) == 10_000
+    assert gui_moment_epoch('10月22日', 10_000) is None
+
+
+def test_read_moments_prefers_fresh_archive_without_gui(monkeypatch):
+    import time
+    import pyxllib.autogui.wechat_accounts as accounts
+    import backend.core.wechat_moments as moments
+    from backend.core.messaging import wechat_media_delivery as delivery
+
+    monkeypatch.setattr(accounts, 'get_account_storage', lambda account: object())
+    monkeypatch.setattr(moments, 'sync_account_moments', lambda storage, **kw: {
+        'moments': {'source_written_at': time.time() - 60}})
+    monkeypatch.setattr(delivery, 'archive_moments', lambda account, limit=50: [
+        {'author': '乙', 'text': '正文', 'published_at': 123}])
+    monkeypatch.setattr(delivery, 'hold_resource', lambda *a, **kw: (_ for _ in ()).throw(AssertionError('GUI used')))
+    result = delivery.read_moments(sender_account_id='wxid_bot')
+    assert result['source'] == 'db' and result['posts'][0]['text'] == '正文'
+    assert result['archive']['latest_published_at'] == 123
+
+
+def test_moments_sync_uses_account_archive_not_device_default(monkeypatch, tmp_path):
+    import pyxllib.autogui.wechat_accounts as accounts
+    import backend.api.wechat_archive as archive
+    import backend.core.wechat_moments as moments
+
+    class Storage:
+        def __init__(self, root):
+            self.root = tmp_path / root
+    bot, personal = Storage('bot'), Storage('personal')
+    monkeypatch.setattr(accounts, 'list_account_archive_roots', lambda: [tmp_path / 'wxid_bot'])
+    monkeypatch.setattr(accounts, 'get_account_storage', lambda account: bot)
+    monkeypatch.setattr(archive, '_open_wechat_db_storage', lambda: personal)
+    synced = []
+    monkeypatch.setattr(moments, 'sync_account_moments', lambda storage, **kw: synced.append(storage) or {'moments': {}})
+    assert [item['db_storage'] for item in moments.run_wechat_moments_sync({'account_id': 'wxid_bot'})['accounts']] \
+        == [str(bot.root)]
+    assert synced == [bot]
+    synced.clear()
+    moments.run_wechat_moments_sync({})
+    assert synced == [bot, personal]
+
+
+def test_match_moments_ignores_ocr_punctuation_and_misread_author():
+    db = [{'author_nickname': '明晓＆晓晓〔人文化成〕', 'content_text': '赞，以自然之道养自然之身[玫瑰]'},
+          {'author_nickname': '罗紫绮1314', 'content_text': '瑜伽后的放松，伴随温暖的阳光撒在身上'}]
+    gui = [{'author': '明晓&晓晓[人文化成]', 'text': '赞，以自然之道养自然之身'},
+           {'author': '瑜伽后的放松，伴随温暖的阳光撒在身上，我感觉', 'text': ''},
+           {'author': '路人', 'text': '库里没有'}]
+    assert match_moments(gui, db)['matched'] == 2

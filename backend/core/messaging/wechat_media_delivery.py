@@ -19,6 +19,7 @@ import re
 import struct
 import threading
 import time
+import unicodedata
 
 from PIL import Image, ImageChops, ImageStat
 
@@ -1137,45 +1138,188 @@ def wait_recall(storage, chat_id: str, server_id: str, before: set, stop: thread
 
 
 def match_moments(gui_posts: list[dict], db_posts: list[dict]) -> dict:
-    """Pair GUI posts with archive records by author nickname + text prefix."""
-    def compact(text: str) -> str:
-        return ''.join(str(text or '').split())[:12]
+    """Pair GUI posts with archive records by author nickname + text prefix.
+
+    OCR mixes full/half-width punctuation (＆/&, 〔/[), so only letters and
+    digits are compared. When OCR took a text line for the author, the post
+    still matches by its leading text against any archived record.
+    """
+    def compact(text: str, size: int = 12) -> str:
+        return ''.join(ch for ch in unicodedata.normalize('NFKC', str(text or ''))
+                       if unicodedata.category(ch)[0] in 'LN')[:size]
     archive: dict[str, list[str]] = {}
     for row in db_posts:
-        archive.setdefault(str(row.get('author_nickname') or '').strip(), []).append(compact(row.get('content_text')))
-    # OCR keeps only the visible first lines, so either side may be the shorter prefix
+        archive.setdefault(compact(row.get('author_nickname'), 64), []).append(compact(row.get('content_text')))
+    texts = [text for values in archive.values() for text in values if text]
+
+    def same(text: str, candidates: list[str]) -> bool:
+        # OCR keeps only the visible first lines, so either side may be the shorter prefix
+        return any(text.startswith(other) or other.startswith(text) for other in candidates if other or not text)
     matched = [post for post in gui_posts
-               if any(text.startswith(compact(post['text'])) or compact(post['text']).startswith(text)
-                      for text in archive.get(post['author'].strip(), []))]
+               if same(compact(post['text']), archive.get(compact(post['author'], 64), []))
+               or same(compact(post['author'] + post['text']), texts)]
     return {'gui': len(gui_posts), 'db': len(db_posts), 'matched': len(matched)}
 
 
-def read_moments(max_pages: int = 5, *, sender_account_id: str, screenshots: Path | None = None,
-                 stop_event: threading.Event | None = None) -> dict:
-    """Read the 朋友圈 timeline of ``sender_account_id`` (GUI, read-only) and compare with the archive.
+MOMENTS_DB_FRESH_SECONDS = 30 * 60   # WeChat wrote sns.db this recently -> trust the archive
+MOMENTS_GUI_LAG_SECONDS = 2 * 60 * 60  # archive within this of the GUI top post counts as fresh
+_GUI_RELATIVE = re.compile(r'^(?:(刚刚)|(\d+)分钟前|(\d+)小时前|(昨天)|(\d+)天前)')
 
-    Holds the desktop GUI lease only for the GUI part: 发现 -> 朋友圈, at most
-    ``max_pages`` wheel pages, back to the chat tab, main window back to the
-    tray if it was there. Nothing is liked, commented, opened or posted. The
-    archive side is the CodeYun ``WeChatMoment`` projection (latest 50).
-    """
-    from pyxllib.autogui.wechat_accounts import check_account
+
+def gui_moment_epoch(label: str, now: float) -> float | None:
+    """Approximate epoch of a GUI time label; None for absolute dates (too coarse to compare)."""
+    match = _GUI_RELATIVE.match(str(label or '').strip())
+    if not match:
+        return None
+    just, minutes, hours, yesterday, days = match.groups()
+    seconds = (0 if just else int(minutes) * 60 if minutes else int(hours) * 3600 if hours
+               else 86400 if yesterday else int(days) * 86400)
+    return now - seconds
+
+
+def archive_moments(sender_account_id: str, limit: int = 50) -> list[dict]:
+    """Latest archived 朋友圈 of one account (account_key is its xwechat_files dir name)."""
+    from sqlalchemy import or_
     from sqlmodel import Session, select
+    from backend.db import engine
+    from backend.models import WeChatMoment
+    with Session(engine) as session:
+        rows = session.exec(select(WeChatMoment).where(or_(
+            WeChatMoment.account_key == sender_account_id,
+            WeChatMoment.account_key.startswith(sender_account_id + '_'),
+        )).order_by(WeChatMoment.published_at.desc()).limit(limit)).all()
+    return [{'moment_id': row.moment_id, 'author': row.author_nickname, 'author_nickname': row.author_nickname,
+             'author_username': row.author_username, 'text': row.content_text, 'content_text': row.content_text,
+             'published_at': row.published_at, 'content_type': row.content_type,
+             'media_count': len(row.media_json or []), 'has_video': row.content_type in (15, 28),
+             'has_link_card': row.content_type == 3} for row in rows]
+
+
+def read_moments(max_pages: int = 5, *, sender_account_id: str, screenshots: Path | None = None,
+                 stop_event: threading.Event | None = None, prefer: str = 'auto',
+                 fresh_seconds: float = MOMENTS_DB_FRESH_SECONDS) -> dict:
+    """Read the 朋友圈 timeline of ``sender_account_id``; result ``source`` is ``db`` or ``gui``.
+
+    First syncs the account archive (read-only DB copy + decrypt, WAL merged).
+    ``auto`` answers from the archive when WeChat wrote sns.db within
+    ``fresh_seconds``; otherwise (or ``prefer='gui'``) reads the GUI, holding
+    the desktop GUI lease only for that part: 发现 -> 朋友圈, at most
+    ``max_pages`` wheel pages, back to the chat tab. Opening the timeline makes
+    WeChat refresh sns.db, so the archive is synced again and compared.
+    Nothing is liked, commented, opened or posted.
+    """
+    from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
     from backend.core.messaging.wechat_vision import actions
     from backend.core.messaging.wechat_vision.context import WeChatContext
     from backend.core.messaging.wechat_vision.window import WeChatWindows
-    from backend.db import engine
-    from backend.models import WeChatMoment
+    from backend.core.wechat_moments import sync_account_moments
+
+    def sync() -> dict:
+        try:
+            return sync_account_moments(get_account_storage(sender_account_id), download_media=False)['moments']
+        except Exception as exc:
+            return {'error': f'{type(exc).__name__}: {exc}'}
+
+    synced = sync() if prefer != 'gui' else {}
+    written_at = float(synced.get('source_written_at') or 0)
+    if prefer == 'db' or (prefer == 'auto' and 'error' not in synced and time.time() - written_at <= fresh_seconds):
+        db_posts = archive_moments(sender_account_id)
+        return {"source": "db", "transport": "wechat-db", "posts": db_posts, "archive": {
+            "latest_published_at": max((row['published_at'] for row in db_posts), default=0),
+            "source_written_at": written_at, "sync": synced}}
     stop = stop_event or threading.Event()
     with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-read-moments:{sender_account_id}', stop_event=stop) as lease:
         checked = check_account(sender_account_id, [])
         lease.check()
         with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
             posts = actions.read_moments(WeChatContext(windows), max_pages, screenshots=screenshots)
-    with Session(engine) as session:
-        rows = session.exec(select(WeChatMoment).order_by(WeChatMoment.published_at.desc()).limit(50)).all()
-    db_posts = [{'author_nickname': row.author_nickname, 'content_text': row.content_text,
-                 'published_at': row.published_at, 'media_count': len(row.media_json or [])} for row in rows]
-    return {"transport": "wechat-vision", "posts": posts, "archive": {
-        "latest_published_at": max((row['published_at'] for row in db_posts), default=0),
+    now = time.time()
+    synced = sync()
+    db_posts = archive_moments(sender_account_id)
+    latest = max((row['published_at'] for row in db_posts), default=0)
+    gui_epochs = [epoch for epoch in (gui_moment_epoch(post.get('time'), now) for post in posts) if epoch]
+    lag = round(max(gui_epochs) - latest) if gui_epochs and latest else None
+    return {"source": "gui", "transport": "wechat-vision", "posts": posts, "archive": {
+        "latest_published_at": latest, "source_written_at": float(synced.get('source_written_at') or 0),
+        "lag_seconds": lag, "fresh": lag is not None and lag < MOMENTS_GUI_LAG_SECONDS, "sync": synced,
         **match_moments(posts, db_posts)}}
+
+
+UNREAD_ENTRIES = {'@placeholder_foldgroup': '折叠的聊天', 'brandsessionholder': '公众号',
+                  'brandservicesessionholder': '服务号'}
+
+
+def unread_targets(chats: list[dict], sessions: dict[str, int]) -> list[dict]:
+    """Click plan from the archive: top-level chats and folder entries first, then folded chats.
+
+    ``chats`` is ``list_chats`` output (names, is_folded); ``sessions`` maps every
+    session username (including the folder entries and gh_ accounts) to its unread
+    count. gh_/qy members of the 公众号/服务号 folders have no row of their own.
+    """
+    by_user = {row['username']: row for row in chats}
+    top, folded = [], []
+    for username, unread in sessions.items():
+        if not unread:
+            continue
+        if username in UNREAD_ENTRIES:
+            top.append({'username': username, 'name': UNREAD_ENTRIES[username], 'kind': 'entry', 'unread': unread,
+                        'back': username != '@placeholder_foldgroup'})
+        elif username in by_user and by_user[username].get('name') and by_user[username]['name'] != username:
+            row = by_user[username]
+            (folded if row.get('is_folded') else top).append(
+                {'username': username, 'name': row['name'], 'kind': 'chat', 'unread': unread})
+    # the folder entry must be opened right before its chats: its list replaces the main one
+    entry = [item for item in top if item['username'] == '@placeholder_foldgroup'] or [
+        {'username': '@placeholder_foldgroup', 'name': UNREAD_ENTRIES['@placeholder_foldgroup'], 'kind': 'entry',
+         'unread': 0, 'back': False}][:len(folded)]  # the entry itself may read 0 while its chats do not
+    top = [item for item in top if item['username'] != '@placeholder_foldgroup']
+    return top + entry + folded
+
+
+def clear_unread(max_chats: int = 10, *, sender_account_id: str, stop_event: threading.Event | None = None,
+                 lease_seconds: float = 170) -> dict:
+    """Clear session-list unread badges of ``sender_account_id`` by single-clicking each unread row.
+
+    Targets come from the archive's session unread counts; each click is proven
+    by that count reading back 0. Read-only toward chats: nothing is typed, sent
+    or opened inside them. Holds the desktop GUI lease for at most
+    ``lease_seconds`` worth of targets per call; call again for the rest.
+    """
+    from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
+    from pyxllib.autogui.wechat_db import WeChatDbError
+    from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.context import WeChatContext
+    from backend.core.messaging.wechat_vision.window import WeChatWindows
+    storage = get_account_storage(sender_account_id)
+
+    def sessions() -> dict[str, int]:
+        try:
+            storage.poll_updates()
+        except WeChatDbError:
+            pass
+        return storage.session_unread()
+
+    chats = storage.list_chats(limit=100000)
+    before = sessions()
+    targets = unread_targets(chats, before)
+    known = [row['name'] for row in chats if row.get('name')] + list(UNREAD_ENTRIES.values())
+    stop = stop_event or threading.Event()
+    started = time.monotonic()
+    with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-clear-unread:{sender_account_id}', stop_event=stop) as lease:
+        checked = check_account(sender_account_id, [])
+        lease.check()
+        with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+            context = WeChatContext(windows)
+            plan = []
+            try:
+                for target in targets[:max_chats]:
+                    if time.monotonic() - started > lease_seconds:
+                        break
+                    plan += actions.clear_unread(context, [target], readback=lambda user: sessions().get(user, 0),
+                                                 known=known, max_chats=1)
+            finally:
+                actions.leave_moments(context)  # chat nav icon: back to the main session list
+    after = sessions()
+    return {'before': sum(1 for value in before.values() if value), 'after': sum(1 for value in after.values() if value),
+            'results': plan, 'seconds': round(time.monotonic() - started, 1),
+            'remaining': [name for name, value in after.items() if value]}

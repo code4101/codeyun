@@ -69,3 +69,14 @@ test('entering edit mode (or the hand-over to a new document) focuses the body t
   assert.match(frame, /message\.type === 'focus'\) \{ focusStart\(generation\)/)
   assert.match(frame, /if \(focus && !readonly\) focusStart\(currentGeneration\)/)
 })
+
+test('body editing is the intersection of graph and document permissions, with a stated reason', async () => {
+  const tool = await readFile(new URL('../src/plugins/modules/project-graph/NodeDetailsTool.vue', import.meta.url), 'utf8')
+  assert.match(tool, /const graphWritable = computed\(\(\) => !!props\.node && !props\.readOnly && !props\.node\.graphReadOnly\)/)
+  assert.match(tool, /if \(body\.value\.kind === 'linked'\) return graphWritable\.value && !!linked\.value\?\.canEdit/)
+  assert.match(tool, /'导图只读，正文不可编辑'/)
+  assert.match(tool, /'正文未授权编辑'/)
+  assert.match(tool, /v-if="readOnlyReason"/)
+  const collaboration = await readFile(new URL('../../integrations/project-graph/overlay/collaboration.ts', import.meta.url), 'utf8')
+  assert.match(collaboration, /graphReadOnly: this\.readOnly/, 'the role, not a node lease, decides graph writability for the body')
+})

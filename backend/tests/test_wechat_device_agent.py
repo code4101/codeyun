@@ -47,8 +47,11 @@ class Remote:
 def setup(tmp_path):
     store = fixture_store(tmp_path)
     sent = []
+    def no_qwen(*a, **k):  # 测试绝不调用真实 qwen：改写超时，回退原文
+        raise TimeoutError('5s')
     service = SimpleNamespace(store=store, config={}, workers=[], last_error=None, stop_event=threading.Event(),
-                              poll_once=lambda: None, sender=lambda *a, **kw: sent.append(a) or {})
+                              poll_once=lambda: None, sender=lambda *a, **kw: sent.append(a) or {},
+                              reply_summarize=no_qwen)
     return service, Remote(), sent
 
 
@@ -204,3 +207,35 @@ def test_target_preflight_failure_leaves_no_post_intent(tmp_path):
         step(service, remote)
     assert not service.store.get_meta('remote_device_request:group')
     assert not remote.calls
+
+
+def test_remote_reply_goes_through_direct_render_reply(tmp_path):
+    from backend.core.messaging.wechat_direct import output
+    service, remote, sent = setup(tmp_path)
+    calls = []
+    service.reply_summarize = lambda system, user, **k: calls.append((system, user, k)) or '设备查过了，一切正常'
+    remote.answer = {'action': 'reply', 'text': '**设备检查完成**，一切正常。', 'question_seqs': [1]}
+    ingest(service.store, 1, '检查你的设备', ['bot'])
+    assert step(service, remote)
+    remote.status = 'completed'
+    assert step(service, remote)
+    assert [a[-1] for a in sent] == ['设备查过了，一切正常']
+    system, user, kwargs = calls[0]
+    assert system == output.REWRITE_SYSTEM and kwargs['timeout'] == 5 and '检查你的设备' in user
+    assert '设备检查完成，一切正常。' in user  # 去 Markdown 后再改写
+
+
+def test_remote_reply_falls_back_to_plain_text_or_skips_qwen_when_disabled(tmp_path):
+    service, remote, sent = setup(tmp_path)  # setup 的 qwen 替身超时
+    remote.answer = {'action': 'reply', 'text': '**设备正常**', 'question_seqs': [1]}
+    ingest(service.store, 1, '检查你的设备', ['bot'])
+    step(service, remote)
+    remote.status = 'completed'
+    assert step(service, remote) and [a[-1] for a in sent] == ['设备正常']
+    service.reply_summarize = lambda *a, **k: pytest.fail('qwen called for a chat with rewrite off')
+    remote.answer = {'action': 'reply', 'text': '**也正常**', 'question_seqs': [2]}
+    ingest(service.store, 2, '再查一次', ['bot'])
+    hook = {**REMOTE_HOOK, 'qwen_rewrite': False}
+    assert process_device_agent_hook(service, hook, remote)
+    remote.status = 'completed'
+    assert process_device_agent_hook(service, hook, remote) and sent[-1][-1] == '也正常'

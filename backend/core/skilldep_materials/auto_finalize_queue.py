@@ -231,8 +231,14 @@ def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
         noted = append_note(item.get('local_dir'),
                             f"{_now()} 自动整理队列开始处理：档位 {item['tier']}（{item['reason']}）；耗时与结果见队列日志")
         started = time.monotonic()
-        proc = subprocess.run(build_command(item, prompt_file), cwd=REPO_ROOT, capture_output=True,
-                              text=True, encoding='utf-8', errors='replace', timeout=4 * 3600)
+        command = build_command(item, prompt_file)
+        try:
+            proc = subprocess.run(command, cwd=REPO_ROOT, capture_output=True,
+                                  text=True, encoding='utf-8', errors='replace', timeout=4 * 3600)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            # A launch failure must consume the same bounded attempt as a model
+            # failure, otherwise scheduler retries never reach needs_attention.
+            proc = subprocess.CompletedProcess(command, 1, '', f'{type(exc).__name__}: execution failed')
         elapsed = round(time.monotonic() - started, 1)
         state = load_state(root)
         rec = state['materials'].setdefault(item['material_id'], {'failures': 0})

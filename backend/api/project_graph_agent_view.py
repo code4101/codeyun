@@ -192,6 +192,7 @@ class AddEdge(BaseModel):
 
 
 LEASE_WAIT_SECONDS = 20.0
+LEASE_POLL_SECONDS = 0.5
 
 
 class _Leased(Exception):
@@ -213,7 +214,7 @@ async def commit_objects(session: Session, user: User, resource_id: int, build, 
             left = deadline - time.monotonic()
             if left <= 0:
                 raise HTTPException(423, {'message': f'{busy.name} 正在编辑节点 {busy.title}', 'objectId': busy.key})
-            await asyncio.sleep(min(max(busy.remaining, 0.2), left))
+            await asyncio.sleep(min(max(busy.remaining, 0.2), LEASE_POLL_SECONDS, left))  # re-check: a released lease ends the wait
 
 
 async def _commit_objects(session: Session, user: User, resource_id: int, build, expected: int | None,

@@ -59,3 +59,33 @@ def test_private_network_targets_and_malformed_links_fail_closed(monkeypatch):
         articles._public_target('https://example.com')
     result=articles.article_context([{'message_type':1,'text':'https://name:password@example.com'}],'a')
     assert result[0]['articles'][0]['status']=='error'
+
+
+def test_wechat_fetch_keeps_full_link_and_reports_unsupported_hosts(monkeypatch):
+    full='http://mp.weixin.qq.com/s?__biz=abc&mid=12&idx=1&sn=def&chksm=c1&scene=126&key=secret&pass_ticket=p#rd'
+    assert articles.fetch_url(full)=='https://mp.weixin.qq.com/s?__biz=abc&mid=12&idx=1&sn=def&chksm=c1&scene=126'
+    assert articles.fetch_url('https://Example.com/a?x=1#f')=='https://example.com/a?x=1'
+    calls=[]
+    def fetch(url):
+        calls.append(url)
+        return ('<h1 id="activity-name">题</h1><div id="js_content"><img data-src="https://mmbiz.qpic.cn/1">'
+                +'正文内容 '*100+'<img src="data:x"></div>')
+    monkeypatch.setattr(articles,'_fetch_html',fetch)
+    result=articles.read_article(full,scope='a')
+    assert result['status']=='ok' and result['url']==URL and result['images']==['https://mmbiz.qpic.cn/1']
+    assert calls==[articles.fetch_url(full)] and 'secret' not in str(result)
+    assert articles.read_article('https://work.weixin.qq.com/x',scope='a')['status']=='unsupported'
+    assert articles.read_article('https://m.lanrensms.com/x',scope='a')['reason']=='unsupported_host:lanrensms'
+    assert calls==[articles.fetch_url(full)]
+
+
+def test_same_host_requests_are_spaced(monkeypatch):
+    now=[1000.0]
+    sleeps=[]
+    monkeypatch.setattr(articles.time,'time',lambda:now[0])
+    monkeypatch.setattr(articles.time,'sleep',lambda s:(sleeps.append(s),now.__setitem__(0,now[0]+s)))
+    articles._throttle('mp.weixin.qq.com')
+    now[0]+=1
+    articles._throttle('mp.weixin.qq.com')
+    articles._throttle('example.com')
+    assert sleeps==[2.0]

@@ -175,7 +175,8 @@ class DirectRuntime:
             body, items = attachments.split_attachments(result.text)
             items = attachments.guard_paths(items, cwd=chat['cwd'], writer=False)  # /btw 是只读轮次
             rendered = output.render_reply(body, limit=chat['summary_limit'], question=question,
-                                           summarize=self.summarize) if body else {'text': ''}
+                                           summarize=self.summarize, rewrite=chat.get('qwen_rewrite', True)) \
+                if body else {'text': ''}
             text = BTW_PREFIX + (rendered['text'] or '附件见下')
         else:
             rendered, text = None, f'{BTW_PREFIX}没能完成：{result.error[:120]}'

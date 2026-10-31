@@ -2,7 +2,10 @@
 
 read_article is the public reader. It fetches public HTML with bounded time,
 bytes and redirects, caches successful text, and explicitly reports pages that
-need a browser. It never solves verification, opens UI, or starts another agent.
+need a browser. WeChat articles are fetched through the full original link
+(https, chksm/scene kept, session credentials dropped) with a browser UA, at
+most once per 3 seconds per host; a verification page is reported, never
+retried. Hosts that only work inside WeChat are reported as unsupported. It never solves verification, opens UI, or starts another agent.
 record_browser_article accepts a full document observed through public sky UIA
 after the owner-authorized WeChat browser action, checks the original URL, and
 stores it in the same cache. Credentials in browser URLs are never persisted.
@@ -32,11 +35,51 @@ def canonical_url(url: str) -> str:
         raise ValueError('Article URL must be HTTP(S) without embedded credentials')
     if parsed.port not in (None, 80, 443):
         raise ValueError('Unsupported article port')
-    query = parsed.query
+    query, scheme = parsed.query, parsed.scheme
     if parsed.hostname.lower() == 'mp.weixin.qq.com':
+        scheme = 'https'
         # Article identity, excluding temporary account/session credentials.
         query = urlencode([(k, v) for k, v in parse_qsl(query) if k in ('__biz', 'mid', 'idx', 'sn')])
-    return urlunsplit((parsed.scheme, parsed.netloc.lower(), parsed.path or '/', query, ''))
+    return urlunsplit((scheme, parsed.netloc.lower(), parsed.path or '/', query, ''))
+
+
+BROWSER_UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+              '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36')
+# Account/session credentials sometimes present in copied article links; never sent or stored.
+CREDENTIAL_PARAMS = {'key', 'pass_ticket', 'uin', 'exportkey', 'appmsg_token', 'wx_header', 'devicetype', 'acctmode'}
+UNSUPPORTED_HOSTS = ('lanrensms', 'work.weixin.qq.com')
+HOST_INTERVAL = 3.0
+
+
+def fetch_url(url: str) -> str:
+    """Link actually requested: WeChat pushes keep chksm/scene (the short canonical
+    form gets a verification page), upgraded to https, minus credentials."""
+    canonical_url(url)
+    parsed = urlsplit(url.strip())
+    if parsed.hostname.lower() != 'mp.weixin.qq.com':
+        return canonical_url(url)
+    query = urlencode([(k, v) for k, v in parse_qsl(parsed.query) if k not in CREDENTIAL_PARAMS])
+    return urlunsplit(('https', 'mp.weixin.qq.com', parsed.path or '/', query, ''))
+
+
+def unsupported_reason(url: str) -> str:
+    host = (urlsplit(url.strip()).hostname or '').lower()
+    return next((f'unsupported_host:{name}' for name in UNSUPPORTED_HOSTS if name in host), '')
+
+
+def _throttle(host: str) -> None:
+    folder = get_settings().data_dir/'wechat-agent'/'articles'/'throttle'
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = folder/(hashlib.sha256(host.encode()).hexdigest()[:16]+'.txt')
+    with FileLock(str(stamp.with_suffix('.lock')), timeout=30):
+        try:
+            last = float(stamp.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            last = 0.0
+        wait = last+HOST_INTERVAL-time.time()
+        if wait > 0:
+            time.sleep(wait)
+        stamp.write_text(str(time.time()), encoding='utf-8')
 
 
 def _cache_path(url: str, scope: str) -> Path:
@@ -66,9 +109,11 @@ def _public_target(url: str) -> None:
 def _fetch_html(url: str) -> bytes:
     for _ in range(4):
         _public_target(url)
-        with requests.get(url, timeout=(4, 8), stream=True, allow_redirects=False) as response:
+        _throttle(urlsplit(url).hostname.lower())
+        with requests.get(url, timeout=(4, 8), stream=True, allow_redirects=False,
+                          headers={'User-Agent': BROWSER_UA, 'Accept-Language': 'zh-CN,zh;q=0.9'}) as response:
             if response.is_redirect:
-                url = canonical_url(urljoin(url, response.headers['Location']))
+                url = fetch_url(urljoin(url, response.headers['Location']))
                 continue
             response.raise_for_status()
             if 'html' not in response.headers.get('Content-Type', '').lower():
@@ -76,8 +121,8 @@ def _fetch_html(url: str) -> bytes:
             chunks, size = [], 0
             for chunk in response.iter_content(65536):
                 size += len(chunk)
-                if size > 2*1024*1024:
-                    raise ValueError('Article HTML exceeds 2 MiB')
+                if size > 8*1024*1024:
+                    raise ValueError('Article HTML exceeds 8 MiB')
                 chunks.append(chunk)
             return b''.join(chunks)
     raise ValueError('Too many article redirects')
@@ -87,24 +132,37 @@ def extract_article(html: bytes, url: str) -> dict:
     soup = BeautifulSoup(html, 'html.parser')
     page = soup.get_text(' ', strip=True)
     if any(word in page for word in ('当前环境异常', '完成验证后即可继续访问', '访问过于频繁')):
-        return {'status': 'needs_browser', 'reason': 'verification_page'}
+        return {'status': 'needs_browser', 'reason': 'verification_page',
+                'error': '网页返回验证页，未重试；需在微信内置浏览器读取'}
     wechat = urlsplit(url).hostname == 'mp.weixin.qq.com'
     body = soup.select_one('#js_content') if wechat else soup.select_one('article, main, [role="main"]')
     if body is None:
         return {'status': 'needs_browser', 'reason': 'article_body_not_found'}
     for node in body.select('script, style, nav, form, noscript'):
         node.decompose()
+    images = list(dict.fromkeys(src for img in body.select('img')
+                                if (src := img.get('data-src') or img.get('src')) and src.startswith('http')))
     text = body.get_text('\n', strip=True)
     if len(text) < 80:
         return {'status': 'needs_browser', 'reason': 'article_body_too_short'}
-    title = soup.select_one('#activity-name, h1, title')
-    return {'status': 'ok', 'title': title.get_text(' ', strip=True) if title else '',
-            'text': text, 'source': 'public-html'}
+    # One selector list returns the first match in document order (often an empty <title>).
+    nodes = [soup.select_one(selector) for selector in ('#activity-name', 'h1', 'title')]
+    og_title = soup.select_one('meta[property="og:title"]')
+    title = next((value for node in nodes if node and (value := node.get_text(' ', strip=True))), '')
+    title = title or (og_title.get('content', '').strip() if og_title else '')
+    return {'status': 'ok', 'title': title,
+            'text': text, 'images': images, 'source': 'public-html'}
 
 
 def read_article(url: str, *, scope: str = 'public', refresh: bool = False) -> dict:
-    """Return ok/full cached text, needs_browser, or error; failed reads stay retryable."""
-    url = canonical_url(url)
+    """Return ok/full cached text, needs_browser, unsupported or error; failed reads stay retryable.
+
+    ``url`` should be the full original link (e.g. from the push XML); the
+    cache key is its canonical identity, the request uses ``fetch_url``.
+    """
+    original, url = url, canonical_url(url)
+    if reason := unsupported_reason(url):
+        return {'url': url, 'status': 'unsupported', 'reason': reason}
     cache = _cache_path(url, scope)
     if cache.is_file() and not refresh:
         try:
@@ -114,7 +172,7 @@ def read_article(url: str, *, scope: str = 'public', refresh: bool = False) -> d
         except (ValueError, KeyError):
             pass
     try:
-        result = {**extract_article(_fetch_html(url), url), 'url': url}
+        result = {**extract_article(_fetch_html(fetch_url(original)), url), 'url': url}
         return _save(result, scope) if result['status']=='ok' else result
     except Exception as exc:
         # Exceptions may contain redirected signed URLs; expose only category.

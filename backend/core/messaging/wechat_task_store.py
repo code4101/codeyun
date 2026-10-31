@@ -86,7 +86,8 @@ class WechatTaskStore:
 
     def task_context_messages(self, key: str, through: int, *, limit: int = 12) -> list[dict]:
         """History with durable task associations, including answered inputs."""
-        messages=self.recent(key,through,limit=limit)
+        # Router input only; engineering commands are never conversation history.
+        messages=self.recent(key,through,limit=limit,exclude_commands=True)
         with self.transaction(write=False) as conn:
             for message in messages:
                 message['task_ids']=[r[0] for r in conn.execute(

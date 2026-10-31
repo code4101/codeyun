@@ -12,6 +12,7 @@ from backend.core.messaging.wechat_direct import commands as direct_commands
 from backend.core.messaging.wechat_direct import config as direct_config
 from backend.core.messaging.wechat_direct import runtime as direct_runtime
 from backend.core.messaging.wechat_direct.store import DirectStore
+from backend.tests.test_wechat_direct_worker import summary_only
 
 BOT = 'wxid_gxgjjgft1oj722'
 OWNER = 'wxid_m1cd4f5aahut22'
@@ -76,7 +77,7 @@ def env(tmp_path, monkeypatch):
     service = FakeService(tmp_path)
     relay = FakeRelay()
     service.direct = direct_runtime.DirectRuntime(service, store=DirectStore(tmp_path / 'direct.sqlite'), relay=relay,
-                                                  summarize=lambda *a, **k: '摘要', start_threads=False,
+                                                  summarize=summary_only(lambda *a, **k: '摘要'), start_threads=False,
                                                   wake_judge=lambda *a, **k: '否')
     service.direct.attachment_options = {'verify': lambda chat, item, since: None, 'wait': lambda stop, seconds: False}
     return service, relay, tmp_path

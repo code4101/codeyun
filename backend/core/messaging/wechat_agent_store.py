@@ -37,6 +37,18 @@ def is_sqlite_io_error(exc: BaseException) -> bool:
 # access failure, never a business outcome, so a failed hook may be retried.
 TRANSIENT_STORAGE_ERRORS = ('database is locked', 'database table is locked', 'disk I/O error')
 
+# Inbox rows recalled by their sender. Readers skip them only while not yet submitted.
+NOT_RECALLED = ' AND NOT EXISTS (SELECT 1 FROM recalled_messages rc WHERE rc.seq=i.seq)'
+
+
+def is_recall_notice(event: dict) -> bool:
+    """WeChat 撤回通知（系统消息 revokemsg）。"""
+    return str(event.get('message_type')) in {'10000', '10002'} and 'revokemsg' in str(event.get('text') or '')
+
+
+class _NoInsert:
+    rowcount = 0
+
 
 class AgentStore(WechatTaskStore):
     def __init__(self, path: Path):
@@ -91,6 +103,8 @@ class AgentStore(WechatTaskStore):
                     status TEXT NOT NULL DEFAULT 'pending', reply TEXT, receipt TEXT,
                     created REAL NOT NULL, updated REAL NOT NULL);
                 CREATE INDEX IF NOT EXISTS command_inbox_pending ON command_inbox(account_id,status,seq);
+                CREATE TABLE IF NOT EXISTS recalled_messages(
+                    seq INTEGER PRIMARY KEY, account_id TEXT NOT NULL, recalled_at REAL NOT NULL);
             """)
         self.initialize_task_store()
 
@@ -376,10 +390,17 @@ class AgentStore(WechatTaskStore):
         with self.transaction() as conn:
             inserted = 0
             for event in batch["events"]:
+                if event.get("revision") == "recalled":
+                    # 已越过游标的原记录被原地改写成撤回：只标记已入库的原消息，不新增 inbox 行。
+                    if is_recall_notice(event):
+                        self._mark_recalled(conn, account_id, event, _NoInsert)
+                    continue
                 result = conn.execute("INSERT OR IGNORE INTO inbox(account_id,message_id,chat_id,sender_id,timestamp,data) "
                                       "VALUES(?,?,?,?,?,?)", (account_id, event["message_id"], event["chat_id"],
                                        event["sender_id"], event["timestamp"], json.dumps(event, ensure_ascii=False)))
                 inserted += result.rowcount
+                if is_recall_notice(event):
+                    self._mark_recalled(conn, account_id, event, result)
                 command = command_matcher(event) if result.rowcount and command_matcher is not None else None
                 if command:
                     now = time.time()
@@ -390,6 +411,33 @@ class AgentStore(WechatTaskStore):
             conn.execute("INSERT OR REPLACE INTO meta VALUES(?,?)",
                          ("cursor:" + account_id, json.dumps(batch["cursor"], ensure_ascii=False)))
             return inserted
+
+    @staticmethod
+    def _mark_recalled(conn, account_id: str, event: dict, result) -> None:
+        """撤回通知与原消息同一消息 id（微信原地改写原记录）时标记原记录；
+        若通知另起一行，则按同聊天同 server_id 找原记录。通知本身是系统消息，不标记。"""
+        original = None
+        if not result.rowcount:
+            original = conn.execute('SELECT seq FROM inbox WHERE account_id=? AND message_id=?',
+                                    (account_id, event['message_id'])).fetchone()
+        elif event.get('server_id'):
+            original = conn.execute("SELECT seq FROM inbox WHERE account_id=? AND chat_id=? AND seq<>? "
+                                    "AND json_extract(data,'$.server_id')=? ORDER BY seq DESC LIMIT 1",
+                                    (account_id, event['chat_id'], result.lastrowid, str(event['server_id']))).fetchone()
+        if original:
+            conn.execute('INSERT OR IGNORE INTO recalled_messages(seq,account_id,recalled_at) VALUES(?,?,?)',
+                         (original[0], account_id, time.time()))
+
+    def recalled_seqs(self, account_id: str, chat_id: str) -> set[int]:
+        with self.transaction(write=False) as conn:
+            return {r[0] for r in conn.execute('SELECT rc.seq FROM recalled_messages rc JOIN inbox i ON i.seq=rc.seq '
+                                               'WHERE i.account_id=? AND i.chat_id=?', (account_id, chat_id))}
+
+    def _submitted_seq(self, key: str) -> int:
+        """已提交给处理方的最大 seq（旧会话 context_delivery 或远端中转请求）；之后的撤回消息才跳过。"""
+        progress = self.get_meta('context_delivery:' + key, {}) or {}
+        remote = self.get_meta('remote_device_request:' + key, {}) or {}
+        return max(int(progress.get('submitted_seq') or 0), int(remote.get('through') or 0))
 
     def pending_commands(self, account_id: str, *, limit: int = 20) -> list[dict]:
         """Engineering commands awaiting execution; sending/uncertain rows are never returned."""
@@ -542,11 +590,13 @@ class AgentStore(WechatTaskStore):
                                 "ORDER BY seq LIMIT ?", (hook["account_id"], hook["chat_id"], after, hook["account_id"], limit)).fetchall()
             return [{**json.loads(row["data"]), "seq": row["seq"]} for row in rows]
 
-    def recent(self, key: str, through: int, limit: int = 20) -> list[dict]:
+    def recent(self, key: str, through: int, limit: int = 20, *, exclude_commands: bool = False) -> list[dict]:
+        """History through ``through``; exclude_commands drops engineering commands (they never enter AI context)."""
         hook = self.hook(key)
         with self.transaction(write=False) as conn:
-            rows = conn.execute("SELECT seq,data FROM inbox WHERE account_id=? AND chat_id=? AND seq<=? "
-                                "ORDER BY seq DESC LIMIT ?", (hook["account_id"], hook["chat_id"], through, limit)).fetchall()
+            rows = conn.execute("SELECT i.seq,i.data FROM inbox i WHERE i.account_id=? AND i.chat_id=? AND i.seq<=? "
+                                + (NOT_COMMAND if exclude_commands else '') + " ORDER BY i.seq DESC LIMIT ?",
+                                (hook["account_id"], hook["chat_id"], through, limit)).fetchall()
             return [{**json.loads(row["data"]), "seq": row["seq"]} for row in reversed(rows)]
 
     def set_message_age_policy(self, *, max_age_seconds: int, reason: str) -> dict:
@@ -590,13 +640,15 @@ class AgentStore(WechatTaskStore):
         if routing.get('enabled') and not all_lanes:
             route_filter = " AND EXISTS (SELECT 1 FROM message_routes m WHERE m.hook_key=? AND m.seq=i.seq AND m.lane='main')"
         age_filter, age_args = self._message_age_filter(key)
+        # 尚未提交的撤回消息不再处理；已提交的照常保留，避免中断进行中的工作。
+        recall_filter = ' AND (i.seq<=?' + NOT_RECALLED.replace(' AND ', ' OR ', 1) + ')'
         with self.transaction(write=False) as conn:
             rows = conn.execute('SELECT i.seq,i.data FROM inbox i WHERE i.account_id=? AND i.chat_id=? '
                 'AND i.seq>? AND i.sender_id<>? AND NOT EXISTS '
                 '(SELECT 1 FROM resolved_questions r WHERE r.hook_key=? AND r.seq=i.seq)' + NOT_COMMAND
-                + route_filter + age_filter + ' ORDER BY i.seq LIMIT ?',
+                + route_filter + age_filter + recall_filter + ' ORDER BY i.seq LIMIT ?',
                 (hook['account_id'],hook['chat_id'],after,hook['account_id'],key,
-                 *((key,) if route_filter else ()),*age_args,limit)).fetchall()
+                 *((key,) if route_filter else ()),*age_args,self._submitted_seq(key),limit)).fetchall()
             return [{**json.loads(row['data']), 'seq':row['seq']} for row in rows]
 
     def unrouted_messages(self, key: str, *, limit: int = 200,

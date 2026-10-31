@@ -33,6 +33,23 @@ INSTRUCTION = (
 )
 
 
+def render_remote_reply(service, hook, candidate: dict, seqs: list[int]) -> dict:
+    """远端答复与直连同一出口：output.render_reply（去 Markdown + 本地 qwen 改写/转述，失败回退原文）。
+
+    hook 的 qwen_rewrite=false 时不调用 qwen；summary_limit 缺省同直连 300 字。原文保留在 raw_text。
+    service.reply_summarize 可替换 qwen 调用（测试注入）。
+    """
+    from backend.core.messaging.wechat_agent import model_message
+    from backend.core.messaging.wechat_direct import output
+    asked = [m for m in service.store.pending_messages(hook['key']) if m['seq'] in set(seqs)]
+    question = '\n'.join(str(model_message(m).get('text') or '') for m in asked)
+    rendered = output.render_reply(candidate['text'], limit=hook.get('summary_limit', 300), question=question,
+                                   summarize=getattr(service, 'reply_summarize', None) or output.qwen_summarize,
+                                   rewrite=hook.get('qwen_rewrite', True))
+    return {**candidate, 'text': rendered['text'] or candidate['text'], 'raw_text': candidate['text'],
+            'render_mode': rendered['mode']}
+
+
 def process_device_agent_hook(service, hook, client):
     from backend.core.messaging.wechat_agent import OWNER_ACCOUNT, model_message
 
@@ -97,6 +114,8 @@ def process_device_agent_hook(service, hook, client):
                 or any(type(seq) is not int or seq not in request['seqs']
                        for seq in candidate['question_seqs'])):
             raise ValueError('远端答复未关联本轮消息')
+        if candidate['action'] == 'reply':
+            candidate = render_remote_reply(service, hook, candidate, request['seqs'])
         request['candidate'] = candidate
         service.store.set_meta(name, request)
 

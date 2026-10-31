@@ -103,6 +103,19 @@ def test_note_never_touches_packaged_dir(monkeypatch, tmp_path):
     assert (tmp_path / 'queue.jsonl').exists()
 
 
+def test_missing_executable_stops_retrying_after_three_attempts(monkeypatch, tmp_path):
+    monkeypatch.setattr(q, 'queue_dir', lambda: tmp_path)
+    monkeypatch.setattr(q, 'busy_processes', lambda: [])
+    def missing(*args, **kwargs):
+        raise FileNotFoundError('missing CLI')
+    monkeypatch.setattr(q.subprocess, 'run', missing)
+    hub = Hub(tmp_path)
+    for _ in range(3):
+        assert q.run_one(hub=hub)['processed']['ok'] is False
+    assert q.run_one(hub=hub)['processed'] is None
+    assert len(hub.puts) == 1
+
+
 def test_md_v3_chain_skips_whole_round(monkeypatch, tmp_path):
     import psutil
 
