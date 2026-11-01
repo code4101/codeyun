@@ -11,6 +11,7 @@ import re
 import xml.etree.ElementTree as ET
 
 from backend.core.messaging.wechat_content import attachment_kind, is_image_message
+from backend.core.messaging.wechat_pat import is_pat_event, pat_label, parse_pat
 from backend.core.messaging.wechat_sessions import SHANGHAI
 from backend.core.messaging.wechat_wake_policy import addresses_other, is_hard
 
@@ -51,7 +52,7 @@ def is_private_like(chat: dict, events: list[dict]) -> bool:
 def is_conversational(event: dict, chat: dict, command_seqs=frozenset()) -> bool:
     return (event.get('chat_id') == chat['chat_id'] and event.get('sender_id') != chat['account_id']
             and event.get('seq') not in command_seqs and str(event.get('message_type')) not in SYSTEM_TYPES
-            and bool(event.get('sender_id')))
+            and bool(event.get('sender_id')) and not is_pat_event(event))  # 拍一拍是系统事件，只作上下文
 
 
 def triggers(events: list[dict], chat: dict, command_seqs=frozenset(), implicit=frozenset()) -> list[dict]:
@@ -181,6 +182,8 @@ def render_event(event: dict, images: list[str]) -> str:
         return f'[语音转文字] {text}' if text else '[语音]'
     if kind in PLAIN_TYPES:
         return PLAIN_TYPES[kind]
+    if is_pat_event(event):
+        return pat_label(parse_pat(event.get('text') or ''))
     message = model_message({**event, 'text': _body(event)}) if kind == '49' else {'text': _body(event)}
     text = str(message.get('text') or '')
     attachment = attachment_kind(event)

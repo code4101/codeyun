@@ -163,3 +163,22 @@ def test_gui_failure_is_not_hidden_by_existing_cache(acquisition, gui):
     value = api.acquire_message_resources("account", "chat", 35, allow_gui=True,
                                           force_gui=True, gui_download=lambda *_: gui)
     assert not value["complete"] and value["pending"] == []
+
+
+SENT_FILE = {"data_index": "0", "datatype": 8, "file_name": "d11-big-203448.bin",
+             "data_size": 20971520, "full_md5": "587a200244dd6c7cabb165348764410e"}
+
+
+@pytest.mark.parametrize("damage", [None, "partial", "md5"])
+def test_large_file_is_complete_only_with_full_size_and_digest(damage):
+    """d11 real sample: a 20MB file sent by the bot is already 'downloaded' (msg/file/<YYYY-MM>/<name>),
+    exported as exported_media/file/<md5[:8]>_<name>; a partial or different file stays pending."""
+    export = {"kind": "file", "readable": True, "md5": SENT_FILE["full_md5"], "size": 20971520,
+              "decoded_size": 20971520, "file_name": "587a2002_d11-big-203448.bin",
+              "source_path": "xwechat_files/wxid_bot/msg/file/2026-11/d11-big-203448.bin"}
+    if damage == "partial":
+        export["decoded_size"] = export["size"] = 8 * 1024 * 1024
+    elif damage == "md5":
+        export["md5"] = "0" * 32
+    pending = api.pending_attachments([SENT_FILE], {"items": [{"data_index": "0", "export": export}]})
+    assert pending == ([] if damage is None else [{"data_index": "0", "datatype": 8, "kind": "file"}])

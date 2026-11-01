@@ -1225,14 +1225,44 @@ def wait_forwarded(storage, target_id: str, sender_account_id: str, before: set,
     raise TimeoutError("未确认转发送达；不得盲目重发")
 
 
-def send_sticker(chat_id: str, index: int = 0, *, sender_account_id: str, expect_md5: str | None = None,
-                 stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
-    """Send the ``index``-th favourite sticker (收藏 tab, reading order) to ``chat_id`` and prove it by readback.
+def favorite_sticker_md5s(db_root: Path) -> list[str]:
+    """收藏表情 md5s in 收藏-tab reading order from a decrypted ``db_storage`` root.
 
+    ``emoticon/emoticon.db`` ``kFavEmoticonOrderTable(md5)`` keeps one row per
+    favourite; the panel shows them newest first, i.e. rowid descending (d10: panel
+    index 1 sent rowid 5 of 6 on a real account).
+    """
+    import sqlite3
+    conn = sqlite3.connect(f"{(Path(db_root) / 'emoticon' / 'emoticon.db').as_uri()}?mode=ro", uri=True)
+    try:
+        return [str(md5).lower() for (md5,) in conn.execute("SELECT md5 FROM kFavEmoticonOrderTable ORDER BY rowid DESC") if md5]
+    finally:
+        conn.close()
+
+
+def favorite_sticker_index(md5s: list[str], md5: str) -> int:
+    """Panel index of ``md5`` among :func:`favorite_sticker_md5s`; unknown or duplicated md5 is refused."""
+    hits = [index for index, value in enumerate(md5s) if value == md5.lower()]
+    if len(hits) != 1:
+        raise ValueError(f"收藏表情中{'没有' if not hits else '重复出现'} md5 {md5}")
+    return hits[0]
+
+
+def send_sticker(chat_id: str, index: int | None = None, *, sender_account_id: str, md5: str | None = None,
+                 expect_md5: str | None = None, stop_event: threading.Event | None = None,
+                 readback_seconds: float = 60) -> dict:
+    """Send a favourite sticker to ``chat_id`` and prove it by readback.
+
+    Choose it by ``index`` (收藏 tab, reading order, default 0) or by ``md5``,
+    which is turned into the index through :func:`favorite_sticker_md5s` and
+    then also required on readback. Only the panel's first screen is reachable
+    (no paging yet); a later index is refused before any click.
     Delivery is a new type-47 row by this sender whose emoji md5 is filled in
     (the row is archived before its md5); with ``expect_md5`` it must match.
     Never retries; exceptions carry ``committed``.
     """
+    if index is not None and md5:
+        raise ValueError("index 与 md5 只能给一个")
     from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
     from backend.core.messaging.wechat_resource_acquisition import poll_archive
     from backend.core.messaging.wechat_vision import actions
@@ -1245,6 +1275,13 @@ def send_sticker(chat_id: str, index: int = 0, *, sender_account_id: str, expect
             checked = check_account(sender_account_id, [chat_id])
             storage = get_account_storage(sender_account_id)
             poll_archive(storage)
+            if md5:
+                index = favorite_sticker_index(favorite_sticker_md5s(Path(storage.root)), md5)
+                if expect_md5 and expect_md5.lower() != md5.lower():
+                    raise ValueError("md5 与 expect_md5 不一致")
+                expect_md5 = md5
+            index = 0 if index is None else index
+            actions.sticker_cell(index)  # first-screen bound, before any input
             found = [row for row in storage.list_chats(q=chat_id) if row["username"] == chat_id]
             if len(found) != 1 or not found[0].get("name") or len(
                     [row for row in storage.list_chats(q=found[0]["name"]) if row["name"] == found[0]["name"]]) != 1:

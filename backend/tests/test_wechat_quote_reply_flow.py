@@ -156,5 +156,6 @@ def test_restore_retries_once(monkeypatch):
 
     monkeypatch.setattr(actions, '_restore_once', once)
     monkeypatch.setattr(actions.time, 'sleep', lambda seconds: None)
-    actions._restore_after_forward(None, '群', '文件传输助手')
+    from types import SimpleNamespace
+    actions._restore_after_forward(SimpleNamespace(windows=SimpleNamespace(reshow_main=lambda: 'shown')), '群', '文件传输助手')
     assert calls == [1, 1]

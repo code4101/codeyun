@@ -1074,6 +1074,97 @@ def _info_panel_entry(context: WeChatContext):
     return found[0] if len(found) == 1 else None
 
 
+def _info_panel_toggle(context: WeChatContext):
+    """``(panel, (x, y))`` of the "..." chat-info button at the right end of the open chat's title row."""
+    panel = context.is_visible('聊天面板', update=True)
+    _, y, _, h = context._shape_box(context.shape('聊天面板', '聊天标题'), panel.size)
+    return panel, (panel.size[0] - 30, y + h / 2)
+
+
+GROUP_PANEL_FIELDS = {'群聊名称': 'name', '群公告': 'announcement', '备注': 'remark', '我在本群的昵称': 'my_nickname'}
+GROUP_PANEL_SWITCHES = {'消息免打扰': 'muted', '置顶聊天': 'pinned', '保存到通讯录': 'saved_to_contacts',
+                        '显示群成员昵称': 'show_nicknames'}
+GROUP_PANEL_PLACEHOLDERS = {'群主未设置', '未设置', '群聊的备注仅自己可见'}
+
+
+def switch_on(image: np.ndarray, x: float, y: float, *, half_w: int = 16, half_h: int = 8) -> bool | None:
+    """State of a WeChat toggle centred at (x, y): green track = on, grey = off, neither = None."""
+    patch = image[max(0, int(y) - half_h):int(y) + half_h, max(0, int(x) - half_w):int(x) + half_w, :3].astype(int)
+    if patch.size == 0:
+        return None
+    b, g, r = patch[..., 0], patch[..., 1], patch[..., 2]
+    green = float(((g > 150) & (g - r > 60) & (g - b > 30)).mean())
+    grey = float(((abs(r - g) < 12) & (abs(g - b) < 12) & (r > 180) & (r < 245)).mean())
+    return True if green > 0.25 else False if grey > 0.15 else None
+
+
+def parse_group_panel(lines: list[dict], image: np.ndarray | None = None, *, switch_x: float | None = None,
+                      row_slack: float = 12) -> dict:
+    """Fields of the open group info side panel (main-window OCR lines, panel region).
+
+    A field label (群聊名称/群公告/备注/我在本群的昵称) is followed by its value on
+    the next line; placeholders (群主未设置, 群聊的备注仅自己可见) read as ''.
+    Switch rows are read from ``image`` at ``switch_x`` on the label's row,
+    never clicked. Member names are the avatar captions above 群聊名称.
+    """
+    rows = sorted(lines, key=lambda line: (line['y'], line['x']))
+    labels = {compact(line['text']): line for line in rows}
+    result: dict = {}
+    for label, key in GROUP_PANEL_FIELDS.items():
+        head = labels.get(label)
+        if head is None:
+            continue
+        below = [line for line in rows if 10 < line['y'] - head['y'] < 40 and abs(line['x'] - head['x']) < 30]
+        value = below[0]['text'].strip() if below else ''
+        result[key] = '' if value in GROUP_PANEL_PLACEHOLDERS else value
+    name_label = labels.get('群聊名称')
+    if name_label is not None:
+        result['member_captions'] = [line['text'].strip() for line in rows
+                                     if name_label['y'] - 70 < line['y'] < name_label['y'] - 20
+                                     and line['x'] >= name_label['x'] - 10  # chat bubbles left of the panel
+                                     and compact(line['text']) != '添加']
+    for label, key in GROUP_PANEL_SWITCHES.items():
+        head = labels.get(label)
+        if head is not None and image is not None and switch_x is not None:
+            result[key] = switch_on(image, switch_x, head['y'] + head['h'] / 2)
+    return result
+
+
+@gui_entry
+def read_group_panel(context: WeChatContext, chat_name: str, *, timeout: float = 6.0, settle: float = 1.2) -> dict:
+    """Open ``chat_name``'s 「…」 group info panel, read it, close it again.
+
+    Returns 群聊名称, 群公告 preview, 备注, 我在本群的昵称, the member count from
+    the title 「name (N)」, avatar captions and the 消息免打扰 / 置顶聊天 /
+    保存到通讯录 / 显示群成员昵称 switches by colour (green = on). Read-only:
+    the only clicks are the chat row and the 「…」 button twice; no switch, field
+    or member is touched. Compare with ``wechat_session_states``.
+    """
+    open_chat(context, chat_name, timeout=timeout)
+    panel, toggle = _info_panel_toggle(context)
+    box = context._shape_box(context.shape('聊天面板', '聊天标题'), panel.size)
+    title = ''.join(line['text'] for line in sorted(context.ocr(panel, box), key=lambda line: line['x']))
+    count = re.search(r'[(（](\d+)[)）]\s*$', title.strip())
+    opened = False
+    try:
+        if _info_panel_entry(context) is None:
+            context.windows.click(panel.hwnd, *toggle)
+            opened = True
+        context.wait_until(_info_panel_entry, timeout=timeout, message=f'「{chat_name}」的群信息面板未打开')
+        time.sleep(settle)
+        _check_safe(context)
+        frame = context.observe()[0]
+        width, height = frame.size
+        left = int(width * 0.55)
+        lines = context.ocr(frame, (left, 0, width - left, height))
+        result = parse_group_panel(lines, frame.image, switch_x=width - 38)
+    finally:
+        if opened and _info_panel_entry(context) is not None:
+            context.windows.click(panel.hwnd, *toggle)
+            time.sleep(settle / 2)
+    return {'chat': chat_name, 'member_count': int(count.group(1)) if count else None, **result}
+
+
 RECORD_TIME = re.compile(r'\d{1,2}:\d{2}$')
 
 
@@ -1125,9 +1216,7 @@ def jump_to_message(context: WeChatContext, chat_name: str, keyword: str, *, tim
     history window (the typed keyword goes with it) and the side panel.
     """
     open_chat(context, chat_name, timeout=timeout)
-    panel = context.is_visible('聊天面板', update=True)
-    _, y, _, h = context._shape_box(context.shape('聊天面板', '聊天标题'), panel.size)
-    toggle = (panel.size[0] - 30, y + h / 2)  # the "..." chat-info button at the title row's right end
+    panel, toggle = _info_panel_toggle(context)
     record = None
 
     def close_panel():
@@ -1937,9 +2026,9 @@ def _restore_after_forward(context: WeChatContext, chat_name: str, reset_chat: s
             return
         except Exception as exc:
             if attempt < attempts - 1:
+                if MAIN_BLANK in str(exc):  # the main window left the screen when the dialog closed: bring it back
+                    logger.info('转发后主窗口不可截图（%s），重新显示后复原', context.windows.reshow_main())
                 time.sleep(1.0)
-            elif MAIN_BLANK in str(exc):  # main window hidden to tray after the dialog closed: nothing to restore
-                logger.warning('转发后复原跳过：%s', exc)
             else:
                 logger.exception('forward_merged: 复原失败')
 
@@ -2099,7 +2188,7 @@ def send_voice(context: WeChatContext, chat_name: str, *, tts_text: str | None =
 # shows its timeline in the right pane. Only the wheel is used on the timeline;
 # no post, image, link card, 视频号 tag or the ·· (赞/评论) button is ever clicked.
 
-NAV_X, NAV_Y = 30, {'chat': 110, 'contacts': 159, 'discover': 255}  # client px at the standard size
+NAV_X, NAV_Y = 30, {'chat': 110, 'contacts': 159, 'favorites': 207, 'discover': 255}  # client px at the standard size
 MOMENTS_LEFT = 404  # measured: the 发现 list is wider than the chat list, the timeline starts here
 MOMENT_TIME = re.compile(r'^(刚刚|\d+分钟前|\d+小时前|昨天|\d+天前|\d+月\d+日|\d{4}年\d+月\d+日)')
 MOMENT_STOP = ('安全', '下线', '重新登录', '登录异常', '环境异常')
@@ -2284,6 +2373,85 @@ def read_moments(context: WeChatContext, max_pages: int = 5, *, screenshots: Pat
     finally:
         leave_moments(context)
     return list(posts.values())
+
+
+# -- 收藏 (favorites), read-only ---------------------------------------------
+#
+# The cube icon between 通讯录 and 发现 opens 收藏 in the main window: left pane
+# 搜索收藏 / 写笔记 / 全部收藏 / 最近使用, right pane (x >= FAVORITES_LEFT) one card
+# per favourite, body lines on top and a footer of source (chat or sender) on
+# the left and date on the right. Clicking a card opens a 收藏 detail window, so
+# read_favorites never clicks a card; it only wheels the list.
+
+FAVORITES_LEFT = 340
+FAV_DATE = re.compile(r'^(刚刚|\d+分钟前|\d+小时前|昨天|前天|星期.|\d{1,2}:\d{2}|\d+月\d+日|\d{4}[年/-]\d+[月/-]\d+日?)$')
+
+
+def parse_favorites_page(lines: list[dict], *, left: int = FAVORITES_LEFT, top: int = 80, row_slack: float = 8) -> list[dict]:
+    """Cards of one 收藏 list frame: ``{text, source, date}`` top-down.
+
+    A card ends at its footer: a date on the right with the source on the same
+    row. Lines above the first footer of a frame may belong to a card cut off at
+    the top, so they still form a card (its body may be partial).
+    """
+    pane = sorted((line for line in lines if line['x'] >= left and line['y'] >= top), key=lambda line: (line['y'], line['x']))
+    dates = [line for line in pane if FAV_DATE.match(line['text'].strip()) and line['x'] > left + 300]
+    cards, start = [], top
+    for date in dates:
+        row = [line for line in pane if abs(line['y'] - date['y']) <= row_slack and line is not date]
+        body = [line for line in pane if start <= line['y'] < date['y'] - row_slack]
+        cards.append({'text': '\n'.join(line['text'].strip() for line in body),
+                      'source': ' '.join(line['text'].strip() for line in sorted(row, key=lambda line: line['x'])),
+                      'date': date['text'].strip(), 'y': date['y']})
+        start = date['y'] + row_slack
+    return cards
+
+
+def favorite_key(card: dict) -> tuple:
+    return card['text'][:40], card['source'], card['date']
+
+
+@gui_entry
+def open_favorites(context: WeChatContext, *, timeout: float = 4.0) -> None:
+    """Cube nav icon -> 收藏; proven by the 搜索收藏 box in the left pane."""
+    context.observe()
+    context.windows.click(context.main_frame.hwnd, *_nav_icon_center(context, 'favorites'))
+    context.wait_until(lambda ctx: bool(ctx.observe() and ctx.find_text('搜索收藏', frame=ctx.main_frame,
+                                                                        box=(60, 0, 280, 90), mode='contains')),
+                       timeout=timeout, message='点击收藏图标后未进入「收藏」')
+
+
+def read_favorites(context: WeChatContext, max_pages: int = 5, *, screenshots: Path | None = None,
+                   settle: float = 1.0) -> list[dict]:
+    """Open 收藏, read ``max_pages`` wheel pages below the first, return cards top-down.
+
+    Read-only: the only clicks are the 收藏 and chat nav icons; no card, menu,
+    写笔记 or search is touched. Stops early when the list stops moving and at
+    any security/offline prompt.
+    """
+    open_favorites(context)
+    cards: dict[tuple, dict] = {}
+    try:
+        previous = None
+        for page in range(max_pages + 1):
+            frame = context.main_frame
+            if screenshots is not None:
+                screenshots.mkdir(parents=True, exist_ok=True)
+                cv2.imencode('.png', frame.image)[1].tofile(str(screenshots / f'favorites{page:02d}.png'))
+            _check_safe(context)
+            for card in parse_favorites_page(context.ocr(frame)):
+                cards.setdefault(favorite_key(card), {**card, 'page': page})
+            if page == max_pages or (previous is not None and not frame_moved(previous, frame.image)):
+                break
+            previous = frame.image
+            for _ in range(5):
+                context.windows.scroll(frame.hwnd, (FAVORITES_LEFT + frame.size[0]) / 2, frame.size[1] * 0.6, -120)
+                time.sleep(0.2)
+            time.sleep(settle)
+            context.observe()
+    finally:
+        leave_moments(context)
+    return list(cards.values())
 
 
 LIST_X = (58, 335)  # session list between nav_edge_x and divider_x at the standard layout

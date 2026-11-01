@@ -35,6 +35,7 @@ from backend.core.messaging.wechat_content import (MessageContentResolver, IMAGE
 from backend.core.messaging.wechat_delivery import split_wechat_text, prepare_reply, deliver_reply, DEFAULT_REPLY_LIMIT
 from backend.core.messaging.wechat_reply_policy import OPERATIONAL_REPLY_INSTRUCTIONS
 from backend.core.messaging.wechat_wake_policy import is_hard, wake_messages, admit_messages
+from backend.core.messaging.wechat_pat import is_pat_event, pat_label, parse_pat
 from backend.core.settings import ROOT_DIR, get_settings
 
 logger = logging.getLogger(__name__)
@@ -297,7 +298,8 @@ def save_config(config: dict, *, expected_config: dict | None = None) -> dict:
 def owner_message_text(messages: list[dict], account_id: str, chat_id: str) -> str:
     """Preserve owner text; add only provenance needed to open real attachments."""
     return "\n\n".join(f"[微信消息 seq={m['seq']} account_id={account_id} chat_id={chat_id} "
-                        f"local_id={m.get('local_id', '')} type={m.get('message_type', '')}]\n{m.get('text', '')}"
+                        f"local_id={m.get('local_id', '')} type={m.get('message_type', '')}]\n"
+                        + (pat_label(parse_pat(m['text'])) if is_pat_event(m) else str(m.get('text', '')))
                         + (f"\n{IMAGE_WAIT_INSTRUCTION}" if is_image_message(m) else "")
                         for m in messages)
 
@@ -317,6 +319,10 @@ def model_message(message: dict) -> dict:
     sender = message.get("sender_id", "")
     if sender and body.startswith(sender + ":\n"):
         body = body[len(sender) + 2:]
+    pat = parse_pat(body) if str(message.get("message_type")) in {"49", "10002"} else None
+    if pat:  # 拍一拍是系统事件，只作上下文
+        result["text"] = pat_label(pat)
+        return result
     try:
         root = ET.fromstring(body)
     except ET.ParseError:
@@ -990,6 +996,9 @@ class WechatAgentService:
                 self.store.update_hook(key, consumed_seq=messages[-1]["seq"])
                 return False
             messages = authorized
+        if all(is_pat_event(m) for m in messages):
+            self._consume_main(key, messages)  # 拍一拍是系统事件，不发起请求
+            return False
         if private:
             # Frozen delivery remains pending for later owner input/reconciliation.
             # An unexplained photo cannot wake it and create an endless sequence

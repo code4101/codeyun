@@ -509,12 +509,20 @@ def test_has_preview_text_and_comment_shown():
     assert not actions.comment_shown(right, '[Win 研发 1630]')
 
 
-def test_restore_blank_main_logs_one_line_without_traceback(monkeypatch, caplog):
-    monkeypatch.setattr(actions, '_restore_once', lambda *a: (_ for _ in ()).throw(RuntimeError(actions.MAIN_BLANK)))
+def test_restore_blank_main_reshows_then_retries(monkeypatch):
+    from types import SimpleNamespace
+    calls, shown = [], []
+
+    def once(ctx, chat, reset):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError(actions.MAIN_BLANK)
+
+    monkeypatch.setattr(actions, '_restore_once', once)
     monkeypatch.setattr(actions.time, 'sleep', lambda seconds: None)
-    with caplog.at_level('WARNING'):
-        actions._restore_after_forward(None, '群', '文件传输助手')
-    assert [r.levelname for r in caplog.records] == ['WARNING'] and not caplog.records[0].exc_info
+    context = SimpleNamespace(windows=SimpleNamespace(reshow_main=lambda: shown.append(1) or 'hidden'))
+    actions._restore_after_forward(context, '群', '文件传输助手')
+    assert calls == [1, 1] and shown == [1]
 
 
 def test_record_search_hits_need_a_time_row_above():

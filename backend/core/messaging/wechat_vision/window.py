@@ -303,6 +303,30 @@ class WeChatWindows:
                 elif iconic:
                     win32gui.ShowWindow(main, win32con.SW_MINIMIZE)
 
+    def main_state(self) -> str:
+        """'hidden' (closed to the tray), 'iconic' or 'shown'."""
+        import win32gui
+        if not win32gui.IsWindowVisible(self.main_hwnd):
+            return 'hidden'
+        return 'iconic' if win32gui.IsIconic(self.main_hwnd) else 'shown'
+
+    def reshow_main(self) -> str:
+        """Bring back a main window that left the screen mid-session (tray click / restore), as ``open`` does.
+
+        d9: after the 转发 dialog sends, the main window can drop to the tray or
+        taskbar, so every capture lacks it ('微信主窗口截图为空'). Returns the
+        state found; 'shown' is a no-op (a slow blank repaint, the caller waits).
+        """
+        import win32gui
+        import win32con
+        state = self.main_state()
+        if state == 'hidden':
+            restore_from_tray(self.main_hwnd)
+        elif state == 'iconic':
+            win32gui.ShowWindow(self.main_hwnd, win32con.SW_SHOWNOACTIVATE)
+            time.sleep(SETTLE_SECONDS)
+        return state
+
     def ensure_aligned(self, *, force: bool = False, reason: str | None = None,
                        standard_size=STANDARD_SIZE) -> dict:
         """Reuse the alignment record when Win32 state matches it; otherwise fit, measure, align, record.

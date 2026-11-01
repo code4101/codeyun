@@ -8,6 +8,13 @@ opening a merged-forward record fetches the images inside it, and an image
 still pending is opened in the viewer (查看原图). ``executor="computer-use"``
 explicitly selects the older Codex Computer Use turn. Neither executor ever
 sends messages, and completion always comes from archive readback.
+
+Files land in ``<xwechat_files>/<account>/msg/file/<YYYY-MM>/<name>`` and are
+exported as ``exported_media/file/<md5[:8]>_<name>``; completion needs the full
+size and md5 from the appmsg. A file the account sent itself is already there
+when the send is verified (d11: 20MB, readback ``transport=cache``), so only
+received files can be pending. Timeouts: one overall ``timeout`` (420s) shared
+by every GUI step; record-file clicks get 30s, the recent-image auto-fetch 6s.
 """
 from __future__ import annotations
 
