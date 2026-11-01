@@ -188,11 +188,61 @@ def is_registered(hub, material_id: str) -> bool:
 
 def _prompt(item: dict[str, Any]) -> str:
     return (f"SkillDep 自动整理队列：整理素材 {item['material_id']}（{item['name']}），分档 {item['tier']}："
-            f"{item['reason']}。按仓库 backend/core/skilldep_materials 现有流程完成 write_package final → "
-            "verify_package → password_problems 为空。最后一步必须调用 CodeHubSkillDep.put_finalization"
-            f"({item['material_id']!r}, 'local', status='finalized' 的记录) 并用 finalizations() 读回确认，"
-            "未登记成品视为失败（队列会用 /plan/progress 核对 organized=true）。accepted 素材不得改动。"
-            "处理记录由队列写入说明.md。无法自动完成时说明原因并以非零退出。")
+            f"{item['reason']}。只负责清洗打包：按仓库 backend/core/skilldep_materials 现有流程把成品用 write_package"
+            f" 以 status='finalized' 写到 {item.get('local_dir')}（根目录 manifest.json），去掉密码说明与加密压缩包。"
+            "不要调用 put_finalization 或任何 CodeHub 登记接口：模型结束后由队列代码机械执行 verify_package → "
+            "password_problems → put_finalization 并读回。accepted 素材不得改动。处理记录由队列写入说明.md。"
+            "无法自动完成时说明原因并以非零退出。")
+
+
+def mechanical_register(hub, item: dict[str, Any]) -> dict[str, Any]:
+    """After a model run: verify_package → password_problems → put_finalization with field-by-field read-back."""
+    from .finalize import password_problems, verify_package
+    from .md_package import register
+    target = Path(item['local_dir']) if item.get('local_dir') else None
+    if not target or not (target / 'manifest.json').is_file():
+        return {'ok': False, 'step': 'package', 'reason': f'成品目录无 manifest.json：{target}'}
+    check = verify_package(target)
+    if check['status'] != 'verified':
+        return {'ok': False, 'step': 'verify_package', 'reason': f"{check.get('reason')} {check.get('bad', [])[:5]}"}
+    if check.get('package_status') != 'finalized':
+        return {'ok': False, 'step': 'verify_package', 'reason': f"manifest status={check.get('package_status')}"}
+    rels = [p.relative_to(target).as_posix() for p in target.rglob('*') if p.is_file()]
+    if problems := password_problems(target, rels):
+        return {'ok': False, 'step': 'password_problems', 'reason': '；'.join(problems[:5])}
+    try:
+        res = register(hub, item['material_id'], target, f"自动整理队列（{item['tier']}）清洗打包，队列代码登记")
+    except Exception as exc:  # noqa: BLE001 - a failed PUT / read-back is a failed attempt, not a crash
+        return {'ok': False, 'step': 'put_finalization', 'reason': f'{type(exc).__name__}: {exc}'[:300]}
+    if not res['ack']:
+        return {'ok': False, 'step': 'read_back', 'reason': f"读回不一致：{res['mismatch']}"}
+    return {'ok': True, 'step': 'read_back'}
+
+
+def success_rate(root: Path, hours: int = 24) -> dict[str, Any]:
+    """Model-tier ``processed`` outcomes in the last ``hours`` from the queue log (current entry included)."""
+    since = dt.datetime.now().astimezone() - dt.timedelta(hours=hours)
+    total = ok = 0
+    path = root / 'queue.jsonl'
+    for line in (path.read_text(encoding='utf-8').splitlines() if path.is_file() else []):
+        try:
+            e = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if e.get('event') != 'processed' or e.get('tier') == 'script' or dt.datetime.fromisoformat(e['at']) < since:
+            continue
+        total += 1
+        ok += bool(e.get('ok'))
+    return {'hours': hours, 'total': total, 'ok': ok, 'rate': round(ok / total, 3) if total else None}
+
+
+# Model tiers in fallback order: OpenAI API resource, free OpenCode Go (ds pair), Claude Code sonnet.
+MODEL_TIERS = ('openai', 'ds', 'sonnet')
+
+
+def model_tier(failures: int) -> str:
+    """Each failed model run moves the material one tier down the chain."""
+    return MODEL_TIERS[min(failures, len(MODEL_TIERS) - 1)]
 
 
 def build_command(item: dict[str, Any], prompt_file: Path) -> list[str]:
@@ -200,8 +250,11 @@ def build_command(item: dict[str, Any], prompt_file: Path) -> list[str]:
         module = FINALIZERS[item['material_id']]
         extra = ['--material', item['material_id'], '--build'] if module == 'biligame_wiki_finalizer' else []
         return [sys.executable, '-m', f'backend.core.skilldep_materials.{module}', *extra, '--register']
-    return [sys.executable, '-m', 'backend.core.agents.cli', 'run',
-            '--business', 'skilldep-materials', '--role', 'main',
+    if item['tier'] == 'sonnet':
+        return ['claude', '-p', '--model', 'sonnet', '--permission-mode', 'bypassPermissions', '--output-format',
+                'json', prompt_file.read_text(encoding='utf-8')]
+    pick = ['--pair', 'ds'] if item['tier'] == 'ds' else ['--business', 'skilldep-materials', '--role', 'main']
+    return [sys.executable, '-m', 'backend.core.agents.cli', 'run', *pick,
             '--directory', str(REPO_ROOT), '--prompt-file', str(prompt_file), '--timeout', '3600']
 
 
@@ -226,6 +279,9 @@ def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
         if not eligible:
             return {**report, 'processed': None}
         item = eligible[0]
+        if item['tier'] == 'openai':
+            failures = load_state(root)['materials'].get(item['material_id'], {}).get('failures', 0)
+            item = {**item, 'tier': model_tier(failures)}
         prompt_file = root / f"prompt-{item['material_id']}.md"
         prompt_file.write_text(_prompt(item), encoding='utf-8')
         noted = append_note(item.get('local_dir'),
@@ -243,7 +299,11 @@ def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
         state = load_state(root)
         rec = state['materials'].setdefault(item['material_id'], {'failures': 0})
         exited_ok = proc.returncode == 0
-        registered = exited_ok and is_registered(hub, item['material_id'])
+        if item['tier'] == 'script':  # dedicated finalizers register themselves (--register)
+            reg = {'ok': exited_ok and is_registered(hub, item['material_id']), 'step': 'script'}
+        else:
+            reg = mechanical_register(hub, item) if exited_ok else {'ok': False, 'step': 'model', 'reason': '模型非零退出'}
+        registered = reg['ok']
         ok = exited_ok and registered
         rec.update(last_tier=item['tier'], last_at=_now(), last_seconds=elapsed, last_ok=ok)
         if not ok:
@@ -255,11 +315,14 @@ def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
             rec['attention_reported'] = True
         save_state(root, state)
         entry = {'note_appended': noted, 'exit_ok': exited_ok, 'registered': registered,
-                 **({'error': '未登记：进程成功退出但 CodeHub 未读回 finalized'} if exited_ok and not registered else {}),
+                 'register_step': reg['step'],
+                 **({'error': f"未登记（{reg['step']}）：{reg.get('reason')}"} if exited_ok and not registered else {}),
                  'event': 'processed', 'material_id': item['material_id'], 'tier': item['tier'],
                  'seconds': elapsed, 'ok': ok, 'failures': rec['failures'], 'tail': proc.stdout[-800:] + proc.stderr[-800:]}
         append_log(root, entry)
-        return {**report, 'processed': entry}
+        rate = success_rate(root)
+        append_log(root, {'event': 'success_rate', **rate})
+        return {**report, 'processed': entry, 'success_rate': rate}
     finally:
         lock.release()
 

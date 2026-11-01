@@ -314,6 +314,74 @@ def _vision_send(account_id: str, pid: int, chat_name: str, path: Path, kind: st
     return {"transport": result["transport"], "preview_similarity": result["preview_similarity"]}
 
 
+def send_images(recipient: str, paths: list[str | Path], *, sender_account_id: str,
+                stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
+    """Paste several images in one go into ``recipient`` and press 发送 once (vision executor).
+
+    WeChat delivers one type 3 message per image in paste order; this is proven
+    by readback (:func:`images_in_order`). Never retries; exceptions carry
+    ``committed`` (False = definitely not sent).
+    """
+    from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
+    from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.context import WeChatContext
+    from backend.core.messaging.wechat_vision.window import WeChatWindows
+    images = [sendable_image(image_path(path)) for path in paths or []]
+    if not images or len(set(images)) != len(images):
+        raise ValueError("paths 须为非空且互不相同的图片")
+    stop = stop_event or threading.Event()
+    sent = False
+    try:
+        with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-send:{sender_account_id}:{recipient}', stop_event=stop) as lease:
+            from backend.core.messaging.wechat_resource_acquisition import poll_archive
+            checked = check_account(sender_account_id, [recipient])
+            target = checked["recipients"][recipient]
+            storage = get_account_storage(sender_account_id)
+            poll_archive(storage)
+            chats = [row for row in storage.list_chats(q=target) if row["username"] == target]
+            if len(chats) != 1 or not chats[0].get("name"):
+                raise ValueError("图片发送目标没有唯一可核验的聊天")
+            name = chats[0]["name"]
+            if len([row for row in storage.list_chats(q=name) if row["name"] == name]) != 1:
+                raise ValueError("图片发送目标名称重复，GUI不能唯一定位")
+            before = {str(row["server_id"]) for row in storage.list_messages(target, limit=30, include_resources=False)["items"]}
+            lease.check()
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+                try:
+                    receipt = actions.send_images(WeChatContext(windows), name, images,
+                                                  copy_to_clipboard=copy_paths_to_clipboard)
+                except Exception as exc:
+                    sent = bool(getattr(exc, "committed", True))
+                    raise
+            sent = True
+        deadline = time.monotonic() + readback_seconds
+        while not stop.is_set():
+            poll_archive(storage)
+            rows = [row for row in storage.list_messages(target, limit=30, include_resources=False)["items"]
+                    if row.get("server_id") and str(row["server_id"]) not in before
+                    and row.get("sender_username") == sender_account_id]
+            matched = images_in_order(rows, images)
+            if matched:
+                return {**receipt, "sender_account_id": sender_account_id, "recipient_id": target, "verified": True,
+                        "messages": [{"local_id": row["local_id"], "server_id": str(row["server_id"]),
+                                      "md5": image_md5(row)} for row in matched]}
+            if time.monotonic() >= deadline:
+                break
+            stop.wait(1)
+        raise TimeoutError("未确认多张图片按顺序送达；不得盲目重发")
+    except Exception as exc:
+        if not hasattr(exc, "committed"):
+            exc.committed = sent
+        raise
+
+
+def images_in_order(rows: list[dict], images: list[Path]) -> list[dict] | None:
+    """New type 3 rows whose ``<img md5>`` equal the files' md5 one-to-one, in ``images`` (paste) order."""
+    want = [hashlib.md5(Path(path).read_bytes()).hexdigest() for path in images]
+    found = sorted((row for row in rows if image_md5(row) in want), key=lambda row: row["local_id"])
+    return found if [image_md5(row) for row in found] == want else None
+
+
 def forward_merged(chat_id: str, picks: list[str], *, sender_account_id: str, target_id: str | None = None,
                    mode: str = "合并转发", stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
     """Multi-select the visible messages of ``chat_id`` matching ``picks`` and forward them to ``target_id`` (default: same chat).
@@ -765,6 +833,148 @@ def wait_text(storage, target_id: str, sender_account_id: str, before: set, body
                 continue
             if text_body(row) != body:
                 raise RuntimeError(f"新消息与所转发文本不一致：{str(row.get('message_text'))[:60]}")
+            return row
+        stop.wait(1)
+    raise TimeoutError("未确认转发送达；不得盲目重发")
+
+
+def image_md5(message: dict) -> str | None:
+    """md5 of an image (type 3) message's original, from its ``<img md5="...">`` XML."""
+    if str(message.get("local_type")) != "3":
+        return None
+    found = re.search(r'<img\b[^>]*?\smd5="([0-9a-fA-F]{32})"', str(message.get("message_content") or ""))
+    return found.group(1).lower() if found else None
+
+
+def media_kind(message: dict) -> str:
+    """``text`` / ``image`` / ``file`` for forwardable archived messages; ``ValueError`` otherwise."""
+    kind = str(message.get("local_type"))
+    if kind == "1":
+        return "text"
+    if kind == "3":
+        return "image"
+    if (message.get("appmsg") or {}).get("app_type") == 6:
+        return "file"
+    raise ValueError(f"暂不支持转发该类型消息（type {kind}, app_type {(message.get('appmsg') or {}).get('app_type')}）")
+
+
+def forward_matches(kind: str, source: dict, row: dict) -> bool:
+    """``row`` (new message by the sender in the target) carries the same content as ``source``."""
+    if kind == "image":
+        return str(row.get("local_type")) == "3" and image_md5(row) is not None and image_md5(row) == image_md5(source)
+    if kind == "file":
+        mine, theirs = row.get("appmsg") or {}, source.get("appmsg") or {}
+        return mine.get("app_type") == 6 and all(
+            mine.get(key) == theirs.get(key) for key in ("title", "total_size", "md5"))
+    return text_body(row) == text_body(source)
+
+
+def forward_message(chat_id: str, source_local_id: int, target_id: str | None = None, *, sender_account_id: str,
+                    stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
+    """Forward the archived message ``source_local_id`` of ``chat_id`` to ``target_id`` (default: same chat).
+
+    The message type picks locating and readback: text → :func:`forward_text`;
+    image → bubble found by its archived thumbnail, 「微信发送给」 preview checked
+    against the archived original, readback type 3 with the same ``<img md5>``;
+    file → unique file-card name, readback app_type 6 with the same name, size and
+    md5. Never retries; exceptions carry ``committed``.
+    """
+    from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
+    from backend.core.messaging.wechat_resource_acquisition import poll_archive
+    from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.context import WeChatContext
+    from backend.core.messaging.wechat_vision.window import WeChatWindows
+    target_id = target_id or chat_id
+    stop = stop_event or threading.Event()
+    sent = False
+    try:
+        storage = get_account_storage(sender_account_id)
+        poll_archive(storage)
+        rows = storage.list_messages(chat_id, local_id=int(source_local_id), limit=1, include_resources=False)["items"]
+        if len(rows) != 1 or rows[0]["local_id"] != int(source_local_id):
+            raise ValueError("没有找到唯一的源消息")
+        source, kind = rows[0], media_kind(rows[0])
+        if kind == "text":
+            return {**forward_text(chat_id, source_local_id, sender_account_id=sender_account_id, target_id=target_id,
+                                   stop_event=stop, readback_seconds=readback_seconds), "kind": kind}
+        if kind == "image":
+            thumbnail, original = image_sources(storage.message_resources(chat_id, int(source_local_id)))
+            if not image_md5(source):
+                raise ValueError("源图片消息没有 md5，无法回读核验")
+        with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-forward-{kind}:{sender_account_id}:{chat_id}',
+                           stop_event=stop) as lease:
+            checked = check_account(sender_account_id, [chat_id, target_id])
+            names = {}
+            for username in {chat_id, target_id}:
+                found = [row for row in storage.list_chats(q=username) if row["username"] == username]
+                if len(found) != 1 or not found[0].get("name") or len(
+                        [row for row in storage.list_chats(q=found[0]["name"]) if row["name"] == found[0]["name"]]) != 1:
+                    raise ValueError("聊天名称不唯一，GUI不能唯一定位")
+                names[username] = found[0]["name"]
+            before = {str(row["server_id"]) for row in storage.list_messages(target_id, limit=30, include_resources=False)["items"]}
+            lease.check()
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+                context = WeChatContext(windows)
+                try:
+                    if kind == "image":
+                        receipt = actions.forward_image(context, names[chat_id], thumbnail, names[target_id],
+                                                        original=original)
+                    else:
+                        receipt = actions.forward_file(context, names[chat_id], source["appmsg"]["title"],
+                                                       names[target_id])
+                except Exception as exc:
+                    sent = bool(getattr(exc, "committed", True))
+                    raise
+            sent = True
+        message = wait_forwarded(storage, target_id, sender_account_id, before, kind, source, stop, readback_seconds)
+        appmsg = message.get("appmsg") or {}
+        return {**receipt, "kind": kind, "verified": True, "server_id": str(message["server_id"]),
+                "local_id": message["local_id"], "local_type": message["local_type"],
+                "md5": image_md5(message) if kind == "image" else appmsg.get("md5"),
+                **({"file_name": appmsg.get("title"), "size": appmsg.get("total_size")} if kind == "file" else {})}
+    except Exception as exc:
+        if not hasattr(exc, "committed"):
+            exc.committed = sent
+        raise
+
+
+def image_sources(resources: dict):
+    """(thumbnail, original) BGR arrays of an archived image message; ``ValueError`` when either is missing."""
+    from backend.core.messaging.wechat_vision.actions import decode_source_image
+    exports = [item.get("export") or {} for item in resources.get("items", [])]
+    exports = [e for e in exports if e.get("readable") and e.get("kind") == "image" and e.get("stored_path")]
+    thumbs = [e for e in exports if e.get("variant") == "thumbnail"]
+    originals = [e for e in exports if e.get("variant") != "thumbnail"]
+    if not thumbs or not originals:
+        raise ValueError("源图片缺少本地缩略图或原图，无法定位与预览核对")
+    thumbnail = decode_source_image(Path(thumbs[0]["stored_path"]))
+    original = decode_source_image(Path(originals[0]["stored_path"]))
+    if thumbnail is None or original is None:
+        raise ValueError("源图片缩略图或原图无法解码")
+    return thumbnail, original
+
+
+def wait_forwarded(storage, target_id: str, sender_account_id: str, before: set, kind: str, source: dict,
+                   stop: threading.Event, seconds: float) -> dict:
+    """The new message by this sender in ``target_id`` matching ``source`` (:func:`forward_matches`).
+
+    An image row may be archived before its XML md5: wait for it.
+    """
+    from pyxllib.autogui.wechat_db import WeChatDbError
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not stop.is_set():
+        try:
+            storage.poll_updates()
+        except WeChatDbError:
+            stop.wait(0.5)
+            continue
+        for row in storage.list_messages(target_id, limit=30, include_resources=False)["items"]:
+            if str(row["server_id"]) in before or row.get("sender_username") != sender_account_id:
+                continue
+            if kind == "image" and str(row.get("local_type")) == "3" and image_md5(row) is None:
+                break
+            if not forward_matches(kind, source, row):
+                raise RuntimeError(f"新消息与所转发{kind}不一致（type {row.get('local_type')}）")
             return row
         stop.wait(1)
     raise TimeoutError("未确认转发送达；不得盲目重发")

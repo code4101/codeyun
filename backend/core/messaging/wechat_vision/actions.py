@@ -12,6 +12,8 @@ fresh frames; none retries a step whose effect is ambiguous.
   draft of that chat, proves the draft shows exactly that image/file, then
   clicks the green 发送 once. It never clears a user's draft and never sends
   twice; delivery itself is proven by the caller's archive readback.
+* :func:`send_images` pastes several images as one clipboard file list and clicks
+  发送 once; WeChat sends one image message per file in paste order.
 * :func:`find_image_bubble` finds an image message by its archived thumbnail
   (multi-scale correlation), scrolling the message list up until found or the
   list stops moving; :func:`open_image_original` opens it in the viewer,
@@ -27,6 +29,7 @@ import difflib
 import functools
 import logging
 from pathlib import Path
+import hashlib
 import re
 import time
 import unicodedata
@@ -59,6 +62,7 @@ def gui_entry(action):
 
 
 GROUP_COUNT = re.compile(r'\s*[(（]\d+[)）]$')  # "CodeHub (3)": member count after the group name
+BARE_COUNT = re.compile(r'[(（]?\d+[)）]?')  # the member count OCR'd as a line of its own
 
 
 def chat_title(context: WeChatContext) -> str:
@@ -371,18 +375,60 @@ def send_attachment(context: WeChatContext, chat_name: str, path: Path, kind: st
             'preview_similarity': similarity}
 
 
-def _prepare_attachment_draft(context, chat_name, path, kind, copy_to_clipboard, timeout):
+@gui_entry
+def send_images(context: WeChatContext, chat_name: str, paths: list[Path], *,
+                copy_to_clipboard, timeout: float = 8.0) -> dict:
+    """Paste all ``paths`` at once (one CF_HDROP list) into the empty draft and click 发送 exactly once.
+
+    WeChat sends each image as its own type 3 message in paste order. Gate is
+    the same as :func:`send_attachment`: a draft appeared and the title is still
+    ``chat_name``; per-image preview similarity is logged evidence only. The
+    exception attribute ``committed`` is False before the click and True after;
+    delivery is proven by the caller's archive readback.
+    """
+    paths = [Path(path) for path in paths or []]
+    if not paths or len(set(paths)) != len(paths):
+        raise ValueError('paths 须为非空且互不相同的图片')
+    try:
+        _paste_draft(context, chat_name, paths, copy_to_clipboard, timeout)
+        similarity = []
+        for path in paths:
+            try:
+                similarity.append(image_preview_similarity(context, path))
+            except Exception as exc:  # diagnostics must never block or drop the draft
+                similarity.append(None)
+                logger.warning('image draft check failed: %s', exc)
+        logger.info('multi-image draft %s: preview_similarity=%s', [p.name for p in paths], similarity)
+    except Exception as exc:
+        exc.committed = False
+        raise
+    try:
+        context.click('草稿待发送', '发送按钮')
+        context.wait_for('草稿待发送', absent=True, timeout=timeout)
+    except Exception as exc:
+        exc.committed = True
+        raise
+    return {'transport': 'wechat-vision', 'chat_name': chat_name, 'kind': 'image',
+            'paths': [str(path) for path in paths], 'preview_similarity': similarity}
+
+
+def _paste_draft(context, chat_name, paths, copy_to_clipboard, timeout):
+    """Empty draft of ``chat_name`` -> paste ``paths`` -> a draft shows and the title is unchanged."""
     open_chat(context, chat_name, timeout=timeout)
     context.observe()
     if not draft_is_empty(context):
         raise RuntimeError(f'「{chat_name}」输入框已有草稿，未粘贴、未发送')
     context.click('聊天面板', '输入框')
-    copy_to_clipboard([path])
+    copy_to_clipboard(list(paths))
     context.windows.key(context.windows.main_hwnd, ord('V'), ctrl=True)
     # Required: our paste produced a draft, and the chat is still the target.
     context.wait_for('草稿待发送', timeout=timeout)
     if chat_title(context) != chat_name:
         raise SceneNotFound('粘贴后当前聊天已改变，未发送', context.frames)
+
+
+def _prepare_attachment_draft(context, chat_name, path, kind, copy_to_clipboard, timeout):
+    _paste_draft(context, chat_name, [path], copy_to_clipboard, timeout)
     # Preview / file-card checks are evidence only: OCR of long names and
     # near-white previews misfire, and the archive readback decides delivery.
     try:
@@ -1091,9 +1137,16 @@ FORWARD_MODES = ('合并转发', '逐条转发')
 
 
 @gui_entry
-def forward_merged(context: WeChatContext, chat_name: str, picks: list[str], target_name: str, *,
-                   mode: str = '合并转发', reset_chat: str = '文件传输助手', timeout: float = 6.0) -> dict:
-    """Multi-select the messages whose visible text contains each of ``picks`` and forward them via bottom-bar ``mode``.
+def forward_merged(context: WeChatContext, chat_name: str, picks: list, target_name: str, *,
+                   mode: str = '合并转发', comment: str | None = None, reset_chat: str = '文件传输助手',
+                   timeout: float = 6.0) -> dict:
+    """Multi-select the messages matching each of ``picks`` and forward them via bottom-bar ``mode``.
+
+    A pick is a text key (unique bubble line containing it), ``{'file': name}``
+    (unique file card, :func:`file_card_line`) or ``{'image': thumbnail,
+    'original': original}`` (bubble matched like :func:`find_image_bubble`). All
+    picks must be on the bottom screen. ``comment`` is typed into the 留言 box
+    (:func:`fill_forward_comment`) and arrives as a separate text after them.
 
     ``mode`` 合并转发 sends one chat-record card (preview 「聊天记录」); 逐条转发 sends
     each message on its own (preview 「逐条转发」 or the first pick).
@@ -1104,15 +1157,15 @@ def forward_merged(context: WeChatContext, chat_name: str, picks: list[str], tar
     is left with ✕ and the chat view is reset by switching to ``reset_chat`` and
     back. Delivery is proven by the caller's archive readback (app_type 19).
     """
-    if not picks or len(set(picks)) != len(picks):
-        raise ValueError('picks 须为非空且互不相同的消息文字')
+    keys = [pick_key(pick) for pick in picks or []]
+    if not keys or len(set(keys)) != len(keys):
+        raise ValueError('picks 须为非空且互不相同的消息')
     if mode not in FORWARD_MODES:
         raise ValueError(f'mode 须为 {FORWARD_MODES}')
     send = SendOnce()
     try:
         open_chat(context, chat_name, timeout=timeout)
-        on_bubble = lambda lines: [l for l in lines if l.get('bubble', True)]  # skip quote previews
-        panel, box, hits = locate_latest(context, lambda lines: [unique_message_line(on_bubble(lines), key) for key in picks])
+        panel, box, hits = locate_latest(context, lambda lines: [pick_line(context, lines, pick) for pick in picks])
         first = hits[0]
         context.windows.click(panel.hwnd, first['x'] + first['w'] / 2, first['y'] + first['h'] / 2, button='right')
         menu = _wait_popup(context, lambda f: bool(context.find_text('多选', frame=f)), timeout)
@@ -1140,8 +1193,13 @@ def forward_merged(context: WeChatContext, chat_name: str, picks: list[str], tar
         if mode not in bar:
             raise SceneNotFound(f'底栏没有「{mode}」', context.frames)
         context.click_box(context.observe()[0], _box(bar[mode]))
-        preview = '聊天记录' if mode == '合并转发' else ('逐条转发', picks[0])
-        send_in_forward_dialog(context, target_name, send, preview_key=preview, timeout=timeout)
+        texts = [pick if isinstance(pick, str) else Path(pick['file']).stem[:PREVIEW_PREFIX_CHARS]
+                 for pick in picks if isinstance(pick, str) or 'file' in pick]
+        oldest = min(zip(hits, picks), key=lambda pair: pair[0]['y'])[1]  # 逐条转发 previews the oldest pick
+        preview = '聊天记录' if mode == '合并转发' else ('逐条转发', *texts)
+        image = oldest.get('original') if mode == '逐条转发' and isinstance(oldest, dict) else None
+        send_in_forward_dialog(context, target_name, send, preview_key=preview, expect_image=image, comment=comment,
+                               timeout=timeout)
         return {'transport': 'wechat-vision', 'committed': True, 'chat_name': chat_name, 'mode': mode,
                 'target_name': target_name, 'picks': [hit['text'] for hit in hits]}
     except Exception as exc:
@@ -1151,14 +1209,48 @@ def forward_merged(context: WeChatContext, chat_name: str, picks: list[str], tar
         _restore_after_forward(context, chat_name, reset_chat)
 
 
+def pick_key(pick) -> str:
+    """Hashable identity of a :func:`forward_merged` pick (text / file / image)."""
+    if isinstance(pick, str) and pick:
+        return 'text:' + pick
+    if isinstance(pick, dict) and pick.get('file'):
+        return 'file:' + pick['file']
+    if isinstance(pick, dict) and isinstance(pick.get('image'), np.ndarray):
+        return 'image:' + hashlib.md5(np.ascontiguousarray(pick['image']).tobytes()).hexdigest()
+    raise ValueError('pick 须为文字、{"file": 名称} 或 {"image": 缩略图}')
+
+
+def pick_line(context: WeChatContext, lines: list[dict], pick) -> dict:
+    """Hit (panel coordinates) of one pick on the current message screen; 0 hits raise ``MessageNotVisible``."""
+    if isinstance(pick, str):
+        return unique_message_line([l for l in lines if l.get('bubble', True)], pick)  # skip quote previews
+    if 'file' in pick:
+        return file_card_line(lines, pick['file'])
+    panel = context.is_visible('聊天面板')
+    region = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
+    found = scan_scaled(pick['image'], panel.image, region, min_score=0.85)
+    if found is None:
+        raise MessageNotVisible('消息区没有与缩略图一致的图片', [])
+    x, y, w, h = found.box  # the selection circle is level with the bubble centre, not its top
+    return {'x': x, 'y': y + h / 2 - 15, 'w': w, 'h': 30, 'text': f'image {found.similarity:.0f}'}
+
+
 def compact(text: str) -> str:
     """OCR spacing is unreliable: compare text with all whitespace removed."""
     return re.sub(r'\s+', '', text or '')
 
 
-def send_in_forward_dialog(context: WeChatContext, target_name: str, send: 'SendOnce', *, preview_key: str,
-                           expect_text: str | None = None, timeout: float = 6.0) -> None:
-    """In 「微信发送给」: pick the unique ``target_name`` row, prove it is the only target, press 发送 once."""
+def send_in_forward_dialog(context: WeChatContext, target_name: str, send: 'SendOnce', *, preview_key: str | None,
+                           expect_text: str | None = None, expect_image: np.ndarray | None = None,
+                           comment: str | None = None, timeout: float = 6.0) -> None:
+    """In 「微信发送给」: pick the unique ``target_name`` row, prove it is the only target, press 发送 once.
+
+    With ``expect_image`` (source original, BGR) the right column must show it
+    (:func:`forward_image_similarity` >= ``FORWARD_IMAGE_MIN``); ``preview_key`` None
+    bounds the chosen targets by the 留言 box instead of a preview text; with both,
+    the image is only checked when no ``preview_key`` text is shown. ``comment``
+    is filled in by :func:`fill_forward_comment` before 发送.
+    """
     dialog = _wait_popup(context, lambda f: f.title == FORWARD_WINDOW, timeout)
     if dialog is None:
         raise SceneNotFound('没有出现「微信发送给」窗口', context.frames)
@@ -1180,13 +1272,98 @@ def send_in_forward_dialog(context: WeChatContext, target_name: str, send: 'Send
     if dialog is None:
         raise SceneNotFound('选择目标后「微信发送给」窗口消失', context.frames)
     right = [l for l in context.ocr(dialog) if l['x'] >= width * 0.45]
+    if expect_image is not None and not has_preview_text(right, preview_key):
+        split = int(width * 0.45)
+        score, top = forward_image_similarity(dialog.image, (split, 0, width - split, dialog.size[1]), expect_image)
+        if score < FORWARD_IMAGE_MIN:
+            raise SceneNotFound(f'转发预览图与源图片不一致（相似度 {score:.0f}%）', context.frames)
+        preview_key = top
     verify_forward_selection(right, target_name, preview_key=preview_key, expect_text=expect_text)
+    if comment is not None:
+        dialog, right = fill_forward_comment(context, dialog, right, comment, timeout=timeout)
     button = [l for l in right if compact(l['text']) == '发送']
     if len(button) != 1:
         raise SceneNotFound('转发窗口「发送」按钮不唯一', context.frames)
     send(lambda: context.click_box(dialog, _box(button[0])))
     context.wait_until(lambda ctx: _wait_popup(ctx, lambda f: f.title == FORWARD_WINDOW, 0) is None,
                        timeout=timeout, message='点「发送」后转发窗口未关闭')
+
+
+FORWARD_IMAGE_MIN = 70.0
+COMMENT_HINT = '留言'
+
+
+def has_preview_text(right_lines: list[dict], preview_key) -> bool:
+    """Some right-column line below 「发送给」 contains one of ``preview_key`` (str or tuple; None: no)."""
+    if not isinstance(preview_key, (str, tuple)):
+        return False
+    keys = [compact(k) for k in ((preview_key,) if isinstance(preview_key, str) else preview_key) if compact(k)]
+    header = next((l for l in right_lines if compact(l['text']).startswith('发送给')), None)
+    return bool(header) and any(l['y'] > header['y'] and any(k in compact(l['text']) for k in keys) for l in right_lines)
+
+
+def comment_shown(right_lines: list[dict], comment: str) -> bool:
+    """The typed 留言 is visible as one line (OCR spacing / full-width punctuation folded)."""
+    fold = lambda text: norm_text(text).replace('【', '[').replace('】', ']')
+    return any(fold(l['text']) == fold(comment) for l in right_lines)
+
+
+def fill_forward_comment(context: WeChatContext, dialog, right: list[dict], comment: str, *, timeout: float = 6.0):
+    """Click the unique 留言 placeholder of 「微信发送给」, type ``comment`` and prove it by OCR.
+
+    Returns the fresh (dialog, right-column lines); raises ``SceneNotFound``
+    (nothing sent) when the box is not unique or the text did not appear.
+    """
+    if not comment.strip() or '\n' in comment:
+        raise ValueError('留言须为非空单行文本')
+    boxes = [l for l in right if COMMENT_HINT in compact(l['text'])]
+    if len(boxes) != 1:
+        raise SceneNotFound(f'转发窗口「留言」输入框命中 {len(boxes)} 处，须恰好 1 处', context.frames)
+    context.click_box(dialog, _box(boxes[0]))
+    time.sleep(0.4)
+    context.windows.type_text(dialog.hwnd, comment)
+    width = dialog.size[0]
+    end = time.monotonic() + timeout
+    while True:
+        time.sleep(0.5)
+        dialog = _wait_popup(context, lambda f: f.title == FORWARD_WINDOW, 0)
+        if dialog is None:
+            raise SceneNotFound('填写留言后「微信发送给」窗口消失', context.frames)
+        right = [l for l in context.ocr(dialog) if l['x'] >= width * 0.45]
+        if comment_shown(right, comment) and not any(COMMENT_HINT in compact(l['text']) for l in right):
+            return dialog, right
+        if time.monotonic() >= end:
+            raise SceneNotFound(f'留言框 OCR 未见「{comment}」：{[l["text"] for l in right]}', context.frames)
+
+
+def forward_image_similarity(image: np.ndarray, region: tuple, source: np.ndarray) -> tuple[float, float]:
+    """(similarity %, top y) of the image preview inside ``region`` of the 「微信发送给」 window vs ``source``.
+
+    Text drawn inside the image is OCR'd too; the top y bounds the chosen targets above it.
+    """
+    found = scan_scaled(source, image, region, scales=np.linspace(60 / source.shape[1], 420 / source.shape[1], 37),
+                        min_score=0.6)
+    if found is None:
+        return 0.0, 0.0
+    return preview_template_score(source, image, region, min_score=0.6), float(found.box[1])
+
+
+def file_card_line(lines: list[dict], file_name: str) -> dict:
+    """The unique file-card name line for ``file_name`` (WeChat may elide long names with …).
+
+    0 hits raise ``MessageNotVisible`` so :func:`locate_message` keeps scrolling up.
+    """
+    key = _name_key(file_name)
+    found = []
+    for line in lines:
+        text = line['text'].strip()
+        head = _name_key(re.sub(r'(\.{3}|…)$', '', text))
+        if _name_key(text) == key or (text.endswith(('...', '…')) and len(head) >= 6 and key.startswith(head)):
+            found.append(line)
+    if len(found) != 1:
+        cls = MessageNotVisible if not found else SceneNotFound
+        raise cls(f'文件卡片「{file_name}」在消息区命中 {len(found)} 处，须恰好 1 处', [])
+    return found[0]
 
 
 PREVIEW_PREFIX_CHARS = 20
@@ -1229,14 +1406,18 @@ def verify_forward_selection(right_lines: list[dict], target_name: str, *, previ
     line down to the controls must show that text (:func:`preview_matches`);
     night6 forwarded a neighbour whose preview merely contained the key.
     """
-    keys = [compact(k) for k in ((preview_key,) if isinstance(preview_key, str) else preview_key)]
     header = next((l for l in right_lines if compact(l['text']).startswith('发送给')), None)
-    preview = next((l for l in right_lines if header and l['y'] > header['y']
-                    and any(k in compact(l['text']) for k in keys)), None)
+    if isinstance(preview_key, (int, float)):  # top of an image preview (its OCR'd content is not a target)
+        preview = {'y': preview_key, 'text': ''} if header and preview_key > header['y'] else None
+    else:
+        keys = [compact(k) for k in ((preview_key,) if isinstance(preview_key, str) else preview_key)]
+        preview = next((l for l in right_lines if header and l['y'] > header['y']
+                        and any(k in compact(l['text']) for k in keys)), None)
     if header is None or preview is None:
         raise SceneNotFound(f'转发窗口右栏未识别（发送给/预览「{preview_key}」）', [])
     chosen = [GROUP_COUNT.sub('', l['text'].strip()).strip() for l in right_lines
-              if header['y'] + 5 < l['y'] < preview['y'] - 5 and l['text'].strip() not in ('', '移除')]
+              if header['y'] + 5 < l['y'] < preview['y'] - 5 and l['text'].strip() not in ('', '移除')
+              and not BARE_COUNT.fullmatch(l['text'].strip())]
     if chosen != [target_name]:
         raise SceneNotFound(f'「发送给」应只有「{target_name}」，实际 {chosen}', [])
     if expect_text is not None:
@@ -1300,13 +1481,53 @@ def forward_text(context: WeChatContext, chat_name: str, key: str, target_name: 
     return {**receipt, 'forwarded': receipt.pop('line')}
 
 
-def _forward_line(context: WeChatContext, chat_name: str, locate, target_name: str, *, preview_key: str,
-                  expect_text: str, reset_chat: str, timeout: float, scroll: bool = False) -> dict:
-    """Right-click the message line ``locate(lines)`` picks, choose the single 转发…, send to ``target_name`` once."""
+@gui_entry
+def forward_file(context: WeChatContext, chat_name: str, file_name: str, target_name: str, *,
+                 reset_chat: str = '文件传输助手', timeout: float = 6.0) -> dict:
+    """Forward the file card named ``file_name`` (unique, scrolling up at most 15 pages) to ``target_name``.
+
+    The 「微信发送给」 preview must show the file name; ``committed`` follows the
+    single 发送 click and the caller proves delivery by readback (app_type 6,
+    same name, size and md5).
+    """
+    stem = Path(file_name).stem[:PREVIEW_PREFIX_CHARS]
+    receipt = _forward_line(context, chat_name, lambda lines: file_card_line(lines, file_name), target_name,
+                            preview_key=stem, expect_text=None, scroll=True, reset_chat=reset_chat, timeout=timeout)
+    return {**receipt, 'file': receipt.pop('line')}
+
+
+@gui_entry
+def forward_image(context: WeChatContext, chat_name: str, thumbnail: np.ndarray, target_name: str, *,
+                  original: np.ndarray, reset_chat: str = '文件传输助手', max_pages: int = 15,
+                  timeout: float = 6.0) -> dict:
+    """Forward the image bubble matching the archived ``thumbnail`` to ``target_name``.
+
+    The bubble is found by :func:`find_image_bubble` (bottom up, at most ``max_pages``);
+    the 「微信发送给」 preview must look like ``original`` (:func:`forward_image_similarity`),
+    else nothing is sent. The caller proves delivery by readback (type 3, same md5).
+    """
+    def finder(ctx):
+        scroll_to_latest(ctx)
+        frame, bubble = find_image_bubble(ctx, thumbnail, max_pages=max_pages)
+        x, y, w, h = bubble.box
+        return frame, None, {'x': x, 'y': y, 'w': w, 'h': h, 'text': f'image {bubble.similarity:.0f}'}
+    receipt = _forward_line(context, chat_name, None, target_name, preview_key=None, expect_text=None,
+                            expect_image=original, finder=finder, reset_chat=reset_chat, timeout=timeout)
+    return {**receipt, 'bubble': receipt.pop('line')}
+
+
+def _forward_line(context: WeChatContext, chat_name: str, locate, target_name: str, *, preview_key: str | None,
+                  expect_text: str | None, reset_chat: str, timeout: float, scroll: bool = False,
+                  expect_image: np.ndarray | None = None, finder=None) -> dict:
+    """Right-click the message ``locate(lines)`` (or ``finder(context)``) picks, choose the single 转发…,
+    send to ``target_name`` once."""
     send = SendOnce()
     try:
         open_chat(context, chat_name, timeout=timeout)
-        panel, box, hit = (locate_message if scroll else locate_latest)(context, locate)
+        if finder is not None:
+            panel, box, hit = finder(context)
+        else:
+            panel, box, hit = (locate_message if scroll else locate_latest)(context, locate)
         context.windows.click(panel.hwnd, hit['x'] + hit['w'] / 2, hit['y'] + hit['h'] / 2, button='right')
         is_forward = lambda line: compact(line['text']).rstrip('.…') == '转发'
         menu = _wait_popup(context, lambda f: any(is_forward(l) for l in context.ocr(f)), timeout)
@@ -1317,7 +1538,7 @@ def _forward_line(context: WeChatContext, chat_name: str, locate, target_name: s
             raise SceneNotFound(f'菜单里「转发…」有 {len(items)} 项', context.frames)
         context.windows.click(menu.hwnd, items[0]['x'] + items[0]['w'] / 2, items[0]['y'] + items[0]['h'] / 2)
         send_in_forward_dialog(context, target_name, send, preview_key=preview_key, expect_text=expect_text,
-                               timeout=timeout)
+                               expect_image=expect_image, timeout=timeout)
         return {'transport': 'wechat-vision', 'committed': True, 'chat_name': chat_name,
                 'target_name': target_name, 'line': hit['text']}
     except Exception as exc:
@@ -1516,6 +1737,9 @@ def download_video(context: WeChatContext, chat_name: str, thumbnail: Path, orig
             logger.exception('download_video: 复原失败')
 
 
+MAIN_BLANK = '微信主窗口截图为空'
+
+
 def _restore_after_forward(context: WeChatContext, chat_name: str, reset_chat: str, *, attempts: int = 2) -> None:
     """Cancel the dialog, leave multi-select with ✕, then reload the chat view.
 
@@ -1526,11 +1750,13 @@ def _restore_after_forward(context: WeChatContext, chat_name: str, reset_chat: s
         try:
             _restore_once(context, chat_name, reset_chat)
             return
-        except Exception:
-            if attempt == attempts - 1:
-                logger.exception('forward_merged: 复原失败')
-            else:
+        except Exception as exc:
+            if attempt < attempts - 1:
                 time.sleep(1.0)
+            elif MAIN_BLANK in str(exc):  # main window hidden to tray after the dialog closed: nothing to restore
+                logger.warning('转发后复原跳过：%s', exc)
+            else:
+                logger.exception('forward_merged: 复原失败')
 
 
 def _restore_once(context: WeChatContext, chat_name: str, reset_chat: str) -> None:

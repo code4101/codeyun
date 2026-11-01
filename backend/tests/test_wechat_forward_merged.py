@@ -490,3 +490,28 @@ def test_share_link_searches_upward(monkeypatch):
     monkeypatch.setattr(actions, '_forward_line', lambda *a, **k: seen.update(k) or {'line': 'x'})
     actions.share_link(SimpleNamespace(), '三机互联', '首页 - CodeYun', '代号4101', card_host='www.code4101.com')
     assert seen['scroll'] is True
+
+
+def test_pick_key_accepts_text_file_and_image_and_rejects_duplicates():
+    image = np.zeros((4, 4, 3), np.uint8)
+    keys = [actions.pick_key(p) for p in ('a', {'file': 'x.txt'}, {'image': image})]
+    assert len(set(keys)) == 3 and actions.pick_key({'image': image.copy()}) == keys[2]
+    with pytest.raises(ValueError):
+        actions.forward_merged(None, '群', [{'image': image}, {'image': image.copy()}], '人')
+    with pytest.raises(ValueError):
+        actions.pick_key({'other': 1})
+
+
+def test_has_preview_text_and_comment_shown():
+    right = [line('发送给', y=10), line('代号4101', y=40), line('逐条转发', y=90), line('[Win 研发 1629]', y=200)]
+    assert actions.has_preview_text(right, ('逐条转发', 'x')) and not actions.has_preview_text(right, None)
+    assert actions.comment_shown(right, '[Win研发 1629]') and actions.comment_shown([line('【Win 研发 1629】')], '[Win 研发 1629]')
+    assert not actions.comment_shown(right, '[Win 研发 1630]')
+
+
+def test_restore_blank_main_logs_one_line_without_traceback(monkeypatch, caplog):
+    monkeypatch.setattr(actions, '_restore_once', lambda *a: (_ for _ in ()).throw(RuntimeError(actions.MAIN_BLANK)))
+    monkeypatch.setattr(actions.time, 'sleep', lambda seconds: None)
+    with caplog.at_level('WARNING'):
+        actions._restore_after_forward(None, '群', '文件传输助手')
+    assert [r.levelname for r in caplog.records] == ['WARNING'] and not caplog.records[0].exc_info

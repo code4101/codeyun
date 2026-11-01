@@ -115,8 +115,23 @@ def test_writer_tiers_ds_first_then_sonnet_after_failed_trial(tmp_path, monkeypa
     assert logs[-1] == {'event': 'acceptance', 'material_id': 'sd-1', 'writer': 'openai', 'provider': 'opencode-go',
                         'model': 'beam-free', 'passed': False, 'reason': '登录页', 'files': None}
     assert not (tmp_path / 'adapters' / 'sd-1.json').exists()
+    assert st['openai_failed']
     again = rq.dispatch(_item('sd-1', 'a', 'adapter'), st, tmp_path, cfg, busy_sites=set(), crawls=0, writers=0)
-    assert again['writer'] == 'openai' and 'skilldep-materials' in spawned[-1]
+    assert again['writer'] == 'ds' and spawned[-1][-8:-6] == ['--pair', 'ds']
+    st.update(running=False, writer='ds')
+    rq._writer_failed(tmp_path, 'sd-1', st, 'missing_final_text')
+    last = rq.dispatch(_item('sd-1', 'a', 'adapter'), st, tmp_path, cfg, busy_sites=set(), crawls=0, writers=0)
+    assert last['writer'] == 'sonnet' and spawned[-1][1:4] == ['-p', '--model', 'sonnet'] and st['failures'] == 2
+
+
+def test_auto_finalize_model_tier_chain(tmp_path):
+    from backend.core.skilldep_materials.auto_finalize_queue import build_command, model_tier
+    assert [model_tier(n) for n in range(4)] == ['openai', 'ds', 'sonnet', 'sonnet']
+    prompt = tmp_path / 'p.md'
+    prompt.write_text('x', encoding='utf-8')
+    assert '--business' in build_command({'tier': 'openai'}, prompt)
+    assert build_command({'tier': 'ds'}, prompt)[4:6] == ['--pair', 'ds']
+    assert build_command({'tier': 'sonnet'}, prompt)[:4] == ['claude', '-p', '--model', 'sonnet']
 
 
 def test_passed_trial_goes_to_crawl(tmp_path, monkeypatch):
@@ -147,3 +162,26 @@ def test_judge_trial_output(tmp_path):
     ok, reason = judge_trial_output([bad, login, empty])
     assert not ok and 'JSON 非法' in reason and '登录' in reason and '空 HTML' in reason
     assert judge_trial_output([]) == (False, '试跑无产出文件')
+
+
+def test_writer_chain_stops_only_after_all_tiers_failed(tmp_path):
+    from backend.core.skilldep_materials import resume_queue as rq
+    cfg = {**rq.DEFAULTS}
+    st = {'failures': 3, 'openai_failed': True}
+    assert not rq.stopped(st, cfg) and rq.next_writer(st) == 'ds'
+    st['ds_failed'] = True
+    assert not rq.stopped(st, cfg) and rq.next_writer(st) == 'sonnet'
+    st['sonnet_failed'] = True
+    assert rq.stopped(st, cfg)
+    assert rq.stopped({'failures': 3}, cfg) and not rq.stopped({'failures': 2}, cfg)
+    argv, _ = rq.writer_command('openai', tmp_path / 'p.md')
+    assert argv[argv.index('--openai-profile') + 1] == 'writer'
+
+
+def test_openai_writer_profile_uses_stronger_model():
+    from backend.core.agents.cli import openai_profile
+    from backend.core.agents.policy import load_config
+    res = load_config()['resources']['openai']
+    writer = openai_profile(res, 'writer')
+    assert writer['primary']['model'] == 'gpt-6.1-sol' and writer['reasoning_effort'] == 'medium'
+    assert openai_profile(res, '') is res and res['reasoning_effort'] == 'low'

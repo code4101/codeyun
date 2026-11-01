@@ -172,3 +172,57 @@ def test_exit_ok_with_organized_progress_is_success(monkeypatch, tmp_path):
 def test_prompt_requires_put_finalization_readback():
     text = q._prompt({'material_id': 'sd-x', 'name': 'n', 'tier': 'ds', 'reason': 'r'})
     assert 'put_finalization' in text and '读回' in text
+
+
+class ModelHub(Hub):
+    """An openai-tier material; finalizations persist PUTs so the read-back sees them."""
+    MID = 'sd-aaaaaaaaaaaa'
+
+    def progress(self):
+        return {self.MID: {'stage': 'organize'}}
+
+    def materials(self):
+        return [_m(self.MID)]
+
+    def storage_layout(self):
+        return {'items': [{'material_id': self.MID, 'desired_local_dir': str(self.local_dir)}]}
+
+    def finalizations(self):
+        return {'items': [{'material_id': m, 'root': r, **rec} for m, r, rec in self.puts]}
+
+
+def _package(target, status='finalized', extra_files=None):
+    from backend.core.skilldep_materials import finalize
+    files = {'provenance.json': b'{}', 'schema.json': b'{}', 'data/x.jsonl': b'{"a":1}\n', **(extra_files or {})}
+    finalize.write_package(target, ModelHub.MID, files, records={'data/x.jsonl': 1}, scope={'kind': 'full'},
+                           status=status, source={})
+
+
+def test_model_run_is_registered_mechanically_by_queue(monkeypatch, tmp_path):
+    monkeypatch.setattr(q, 'queue_dir', lambda: tmp_path / 'q')
+    (tmp_path / 'q').mkdir()
+    monkeypatch.setattr(q, 'busy_processes', lambda: [])
+    pkg = tmp_path / 'pkg'
+    monkeypatch.setattr(q.subprocess, 'run', lambda *a, **k: (_package(pkg), _OkProc())[1])
+    hub = ModelHub(pkg)
+    out = q.run_one(hub=hub)
+    assert out['processed']['ok'] is True and out['processed']['register_step'] == 'read_back'
+    assert hub.puts[0][:2] == (ModelHub.MID, 'local') and hub.puts[0][2]['status'] == 'finalized'
+    assert out['success_rate'] == {'hours': 24, 'total': 1, 'ok': 1, 'rate': 1.0}
+    assert '不要调用 put_finalization' in (tmp_path / 'q' / f'prompt-{ModelHub.MID}.md').read_text(encoding='utf-8')
+
+
+def test_model_run_without_package_or_with_password_note_fails(monkeypatch, tmp_path):
+    monkeypatch.setattr(q, 'queue_dir', lambda: tmp_path / 'q')
+    (tmp_path / 'q').mkdir()
+    monkeypatch.setattr(q, 'busy_processes', lambda: [])
+    monkeypatch.setattr(q.subprocess, 'run', lambda *a, **k: _OkProc())
+    hub = ModelHub(tmp_path / 'missing')
+    out = q.run_one(hub=hub)
+    assert out['processed']['ok'] is False and out['processed']['register_step'] == 'package' and not hub.puts
+    pkg = tmp_path / 'pkg'
+    _package(pkg)
+    (pkg / '解压密码.txt').write_bytes(b'1234')  # stray note left after packaging
+    res = q.mechanical_register(ModelHub(pkg), {'material_id': ModelHub.MID, 'local_dir': str(pkg), 'tier': 'openai'})
+    assert res['ok'] is False and res['step'] == 'password_problems'
+    assert q.success_rate(tmp_path / 'q')['rate'] == 0.0

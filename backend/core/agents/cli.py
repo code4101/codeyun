@@ -65,6 +65,19 @@ def openai_environment(resource: dict, env: dict, key: str) -> dict:
     return {**env, 'OPENAI_API_KEY': key, 'OPENCODE_CONFIG_CONTENT': json.dumps(inline)}
 
 
+def openai_profile(resource: dict, name: str) -> dict:
+    """Resource settings with a named ``profiles`` entry (model / reasoning_effort) applied; '' keeps the base."""
+    if not name:
+        return resource
+    profile = (resource.get('profiles') or {}).get(name)
+    if profile is None:
+        raise ValueError(f'unknown OpenAI profile: {name}')
+    merged = {**resource, **{k: v for k, v in profile.items() if k != 'model'}}
+    if profile.get('model'):
+        merged['primary'] = {**resource['primary'], 'model': profile['model']}
+    return merged
+
+
 def read_openai_resource_key(resource: dict) -> str:
     """Resolve the existing system-owned provider through its public credential API."""
     from sqlmodel import Session
@@ -263,7 +276,7 @@ def execute(args, config: dict, plan: dict, *, environment: dict | None = None) 
         env.update(environment)
     driver = config["resources"][resource]["driver"]
     if resource == 'openai':
-        settings = config['resources'][resource]
+        settings = openai_profile(config['resources'][resource], getattr(args, 'openai_profile', ''))
         route = settings['primary']
         if args.session_provider and args.session_provider != route['provider']:
             raise ValueError('OpenAI session provider mismatch')
@@ -389,6 +402,7 @@ def main() -> int:
             command.add_argument('--disallowed-tools', nargs='*')
             command.add_argument("--timeout", type=int, default=900)
             command.add_argument("--thinking", action="store_true")
+            command.add_argument('--openai-profile', default='', help='OpenAI resource: named profiles entry (model / effort)')
             command.add_argument("--privacy", action="store_true", help="Official DS translates the task before delegation")
             command.add_argument("--privacy-session", default="", help="Reuse a privacy variable mapping")
     args = parser.parse_args()

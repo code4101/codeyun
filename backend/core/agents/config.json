@@ -39,7 +39,13 @@
       },
       "max_steps": 60,
       "max_output_tokens": 8192,
-      "reasoning_effort": "low"
+      "reasoning_effort": "low",
+      "profiles": {
+        "writer": {
+          "model": "gpt-6.1-sol",
+          "reasoning_effort": "medium"
+        }
+      }
     },
     "codex": {
       "driver": "current-session",

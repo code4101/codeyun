@@ -403,7 +403,7 @@ def tick(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
         started, errors = [], []
         for it in report['items']:
             mid, st = it['material_id'], state['materials'].setdefault(it['material_id'], {})
-            if (st.get('running') or st.get('failures', 0) >= cfg['max_failures'] or it['blocked']
+            if (st.get('running') or stopped(st, cfg) or it['blocked']
                     or it['have_bytes'] >= cfg['max_bytes']):
                 continue
             try:
@@ -451,14 +451,11 @@ def dispatch(it: dict[str, Any], st: dict[str, Any], root: Path, cfg: dict[str, 
     elif it['tier'] == 'config' and crawls < cfg['concurrency'] and it['site'] not in busy_sites:
         argv, kind = _resume_argv(it, root, cfg['max_bytes']), 'crawl'
     elif it['tier'] == 'adapter' and writers < cfg['adapter_writers']:
-        writer = 'openai'
+        writer = next_writer(st)
         prompt = root / 'adapters' / f'{mid}.prompt.md'
         prompt.write_text(adapter_prompt(it, cfg['max_bytes'], root / 'adapters' / f'{mid}.json'), encoding='utf-8')
         out = root / 'logs' / f'{mid}.{writer}.out.json'
-        argv = [sys.executable, '-m', 'backend.core.agents.cli', 'run',
-                '--business', 'skilldep-materials', '--role', 'main',
-                '--directory', str(REPO_ROOT), '--prompt-file', str(prompt), '--timeout', str(WRITER_TIMEOUT)]
-        stdin_file = None
+        argv, stdin_file = writer_command(writer, prompt)
         pid = _spawn(argv, out, stdin_file, header=False)
         st.update(running=True, pid=pid, pid_created=_create_time(pid), kind='adapter', site=it['site'],
                   started_at=_now(), via_adapter=has_adapter, writer=writer, writer_out=str(out))
@@ -472,6 +469,32 @@ def dispatch(it: dict[str, Any], st: dict[str, Any], root: Path, cfg: dict[str, 
 
 
 WRITER_TIMEOUT = 3600
+# Writer chain: the configured OpenAI API resource, then free OpenCode Go (ds pair), then Claude Code sonnet.
+WRITERS = ('openai', 'ds', 'sonnet')
+
+
+def stopped(st: dict[str, Any], cfg: dict[str, Any]) -> bool:
+    """A material on the writer chain stops only after every tier failed once; others after max_failures."""
+    if any(st.get(f'{w}_failed') for w in WRITERS):
+        return all(st.get(f'{w}_failed') for w in WRITERS)
+    return st.get('failures', 0) >= cfg['max_failures']
+
+
+def next_writer(st: dict[str, Any]) -> str:
+    return next((w for w in WRITERS if not st.get(f'{w}_failed')), WRITERS[-1])
+
+
+def writer_command(writer: str, prompt: Path) -> tuple[list[str], Path | None]:
+    """argv (+ stdin file) of one writer tier; every tier prints a JSON result whose attempts are logged."""
+    if writer == 'sonnet':
+        # The prompt goes through stdin: claude.CMD on Windows cannot take a long multi-line argument.
+        return [shutil.which('claude') or 'claude', '-p', '--model', 'sonnet', '--permission-mode',
+                'bypassPermissions', '--output-format', 'json'], prompt
+    # Writing a crawler needs the stronger writer profile (finalize keeps the cheap base model / low effort).
+    pick = (['--business', 'skilldep-materials', '--role', 'main', '--openai-profile', 'writer'] if writer == 'openai'
+            else ['--pair', 'ds'])
+    return [sys.executable, '-m', 'backend.core.agents.cli', 'run', *pick, '--directory', str(REPO_ROOT),
+            '--prompt-file', str(prompt), '--timeout', str(WRITER_TIMEOUT)], None
 TRIAL_SECONDS = 300
 TRIAL_REQUESTS = 20
 BAD_PAGE_TEXTS = LOGIN_TEXTS + ('访问过于频繁', '请求过于频繁', '限制访问', '404 Not Found', 'Access Denied', '安全验证',
@@ -501,8 +524,8 @@ def _writer_failed(root: Path, mid: str, st: dict[str, Any], why: str) -> None:
     """Count one failure; new attempts keep the configured resource and max_failures bound."""
     st['failures'] = st.get('failures', 0) + 1
     st['last_error'] = f"{_now()} {st.get('writer')} {why}"[:500]
-    if st.get('writer') == 'ds':
-        st['ds_failed'] = True
+    if st.get('writer') in WRITERS:
+        st[f"{st['writer']}_failed"] = True  # the next write goes one tier down the chain
     path = root / 'adapters' / f'{mid}.json'
     if path.is_file():
         path.replace(path.with_name(f"{mid}.rejected-{st.get('writer')}.json"))
