@@ -142,6 +142,41 @@ def same_image(expected: Path, actual: Path) -> bool:
         return max(difference.mean) <= 3
 
 
+PHASH_MAX_DISTANCE = 10  # 64 位感知哈希的汉明距离上限；重压缩/缩放通常 ≤4，不同图通常 ≥20
+ASPECT_TOLERANCE = 0.02
+
+
+def phash(image: Image.Image) -> int:
+    """64-bit DCT perceptual hash: 32×32 gray, low 8×8 DCT block, bits above its median (DC excluded)."""
+    import numpy as np
+    gray = np.asarray(image.convert("L").resize((32, 32), Image.LANCZOS), dtype=np.float64)
+    n = np.arange(32)
+    basis = np.cos(np.pi * (2 * n[None, :] + 1) * n[:, None] / 64)
+    low = (basis @ gray @ basis.T)[:8, :8].flatten()
+    bits = low > np.median(low[1:])
+    return int("".join("1" if bit else "0" for bit in bits), 2)
+
+
+def image_match(expected: Path, actual: Path) -> str | None:
+    """How ``actual`` proves it carries ``expected``: ``md5``, ``pixels`` or ``perceptual``; ``None`` if not.
+
+    WeChat recompresses (and may downscale) a large image, so md5 and the pixel
+    check fail; then the aspect ratio must agree within ``ASPECT_TOLERANCE`` and
+    the pHash distance be at most ``PHASH_MAX_DISTANCE``.
+    """
+    if hashlib.md5(Path(expected).read_bytes()).digest() == hashlib.md5(Path(actual).read_bytes()).digest():
+        return "md5"
+    if same_image(expected, actual):
+        return "pixels"
+    with Image.open(expected) as left, Image.open(actual) as right:
+        (lw, lh), (rw, rh) = left.size, right.size
+        if abs((lw / lh) / (rw / rh) - 1) > ASPECT_TOLERANCE:
+            return None
+        if bin(phash(left) ^ phash(right)).count("1") > PHASH_MAX_DISTANCE:
+            return None
+    return "perceptual"
+
+
 def gif_sticker_md5(path: Path) -> str | None:
     """md5 WeChat archives for ``path`` pasted as an image when it is a GIF, else ``None``.
 
@@ -290,12 +325,13 @@ def _send_attachment(recipient: str, path: str | Path, *, sender_account_id: str
                 readable = [item["export"] for item in resources.get("items", []) if item.get("export", {}).get("readable")]
                 for export in readable:
                     actual = Path(export["stored_path"])
-                    matches = (same_image(image, actual) if kind == "image" and export.get("kind") == "image"
-                               else kind == "file" and same_file(image, actual))
-                    if matches:
+                    match = (image_match(image, actual) if kind == "image" and export.get("kind") == "image"
+                             else "md5" if kind == "file" and same_file(image, actual) else None)
+                    if match:
                         return {**receipt, "sender_account_id": sender_account_id,
                                 "recipient_id": target, "server_id": str(row["server_id"]),
-                                "local_id": row["local_id"], "path": str(image), "kind": kind, "verified": True}
+                                "local_id": row["local_id"], "path": str(image), "kind": kind, "match": match,
+                                "verified": True}
             stop.wait(1)
         raise TimeoutError("未确认指定图片送达；不得盲目重发")
 
@@ -316,19 +352,32 @@ def _vision_send(account_id: str, pid: int, chat_name: str, path: Path, kind: st
 
 def send_images(recipient: str, paths: list[str | Path], *, sender_account_id: str,
                 stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
-    """Paste several images in one go into ``recipient`` and press 发送 once (vision executor).
+    """:func:`send_files` for images only: each arrives as one type 3 message, in paste order."""
+    images = [sendable_image(image_path(path)) for path in paths or []]
+    if not images or len(set(images)) != len(images):
+        raise ValueError("paths 须为非空且互不相同的图片")
+    return {**send_files(recipient, images, sender_account_id=sender_account_id, stop_event=stop_event,
+                         readback_seconds=readback_seconds), "kind": "image"}
 
-    WeChat delivers one type 3 message per image in paste order; this is proven
-    by readback (:func:`images_in_order`). Never retries; exceptions carry
-    ``committed`` (False = definitely not sent).
+
+def send_files(recipient: str, paths: list[str | Path], *, sender_account_id: str,
+               stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
+    """Paste several files in one go into ``recipient`` and press 发送 once (vision executor).
+
+    Decodable images (resized by :func:`sendable_image`) are expected as type 3,
+    other files as app_type 6. WeChat delivers one message per path in paste
+    order; this is proven by readback (:func:`files_in_order`: image md5, file
+    name/size/md5). Never retries; exceptions carry ``committed`` (False =
+    definitely not sent).
     """
     from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
     from backend.core.messaging.wechat_vision import actions
     from backend.core.messaging.wechat_vision.context import WeChatContext
     from backend.core.messaging.wechat_vision.window import WeChatWindows
-    images = [sendable_image(image_path(path)) for path in paths or []]
-    if not images or len(set(images)) != len(images):
-        raise ValueError("paths 须为非空且互不相同的图片")
+    entries = [attachment_entry(path) for path in paths or []]
+    if not entries or len({path for _, path in entries}) != len(entries):
+        raise ValueError("paths 须为非空且互不相同的文件")
+    files = [path for _, path in entries]
     stop = stop_event or threading.Event()
     sent = False
     try:
@@ -340,54 +389,125 @@ def send_images(recipient: str, paths: list[str | Path], *, sender_account_id: s
             poll_archive(storage)
             chats = [row for row in storage.list_chats(q=target) if row["username"] == target]
             if len(chats) != 1 or not chats[0].get("name"):
-                raise ValueError("图片发送目标没有唯一可核验的聊天")
+                raise ValueError("附件发送目标没有唯一可核验的聊天")
             name = chats[0]["name"]
             if len([row for row in storage.list_chats(q=name) if row["name"] == name]) != 1:
-                raise ValueError("图片发送目标名称重复，GUI不能唯一定位")
+                raise ValueError("附件发送目标名称重复，GUI不能唯一定位")
             before = {str(row["server_id"]) for row in storage.list_messages(target, limit=30, include_resources=False)["items"]}
             lease.check()
             with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
                 try:
-                    receipt = actions.send_images(WeChatContext(windows), name, images,
-                                                  copy_to_clipboard=copy_paths_to_clipboard)
+                    receipt = actions.send_files(WeChatContext(windows), name, files,
+                                                 copy_to_clipboard=copy_paths_to_clipboard)
                 except Exception as exc:
                     sent = bool(getattr(exc, "committed", True))
                     raise
             sent = True
+        exports = archived_images(storage, target)
         deadline = time.monotonic() + readback_seconds
         while not stop.is_set():
             poll_archive(storage)
             rows = [row for row in storage.list_messages(target, limit=30, include_resources=False)["items"]
                     if row.get("server_id") and str(row["server_id"]) not in before
                     and row.get("sender_username") == sender_account_id]
-            matched = images_in_order(rows, images)
+            matched = files_in_order(rows, entries, exports=exports)
             if matched:
                 return {**receipt, "sender_account_id": sender_account_id, "recipient_id": target, "verified": True,
-                        "messages": [{"local_id": row["local_id"], "server_id": str(row["server_id"]),
-                                      "md5": image_md5(row)} for row in matched]}
+                        "messages": [sent_summary(row) for row in matched]}
             if time.monotonic() >= deadline:
                 break
             stop.wait(1)
-        raise TimeoutError("未确认多张图片按顺序送达；不得盲目重发")
+        raise TimeoutError("未确认多个附件按顺序送达；不得盲目重发")
     except Exception as exc:
         if not hasattr(exc, "committed"):
             exc.committed = sent
         raise
 
 
-def images_in_order(rows: list[dict], images: list[Path]) -> list[dict] | None:
-    """New type 3 rows whose ``<img md5>`` equal the files' md5 one-to-one, in ``images`` (paste) order."""
-    want = [hashlib.md5(Path(path).read_bytes()).hexdigest() for path in images]
-    found = sorted((row for row in rows if image_md5(row) in want), key=lambda row: row["local_id"])
-    return found if [image_md5(row) for row in found] == want else None
+def attachment_entry(value: str | Path) -> tuple[str, Path]:
+    """(``image`` | ``file``, path to paste): decodable images are resized like :func:`send_images`."""
+    try:
+        return "image", sendable_image(image_path(value))
+    except (OSError, ValueError, SyntaxError):
+        return "file", file_path(value)
 
 
-def forward_merged(chat_id: str, picks: list[str], *, sender_account_id: str, target_id: str | None = None,
+def sent_summary(row: dict) -> dict:
+    appmsg = row.get("appmsg") or {}
+    summary = {"local_id": row["local_id"], "server_id": str(row["server_id"]), "local_type": row.get("local_type")}
+    if image_md5(row):
+        return {**summary, "md5": image_md5(row)}
+    return {**summary, "app_type": appmsg.get("app_type"), "file_name": appmsg.get("title"),
+            "size": appmsg.get("total_size"), "md5": appmsg.get("md5")}
+
+
+def archived_images(storage, target: str):
+    """``row -> [exported image paths]`` for the :func:`image_match` fallback, one export per row."""
+    cache: dict[int, list[Path]] = {}
+
+    def exports(row: dict) -> list[Path]:
+        if row["local_id"] not in cache:
+            items = storage.message_resources(target, row["local_id"]).get("items", [])
+            paths = [Path(item["export"]["stored_path"]) for item in items
+                     if item.get("export", {}).get("readable") and item["export"].get("kind") == "image"]
+            if not paths:
+                return []  # not exported yet: ask again on the next poll
+            cache[row["local_id"]] = paths
+        return cache[row["local_id"]]
+    return exports
+
+
+def sent_matches(kind: str, path: Path, row: dict, exports=None) -> bool:
+    """``row`` carries ``path``: image type 3 with the same md5, or app_type 6 with the same name/size/md5.
+
+    An image may also arrive as a file card (WeChat decides for mixed pastes).
+    WeChat recompresses a large image, so its ``<img md5>`` differs; with
+    ``exports`` (row -> exported image paths) a type 3 row is then accepted by
+    :func:`image_match` against the archived image.
+    """
+    md5 = hashlib.md5(Path(path).read_bytes()).hexdigest()
+    if kind == "image" and image_md5(row) == md5:
+        return True
+    if kind == "image" and exports and image_md5(row) and any(image_match(path, actual) for actual in exports(row)):
+        return True
+    appmsg = row.get("appmsg") or {}
+    return (appmsg.get("app_type") == 6 and appmsg.get("title") == Path(path).name
+            and appmsg.get("total_size") == Path(path).stat().st_size and str(appmsg.get("md5") or "").lower() == md5)
+
+
+def files_in_order(rows: list[dict], entries: list[tuple[str, Path]], *, exports=None) -> list[dict] | None:
+    """New rows matching ``entries`` one-to-one, in paste order (oldest first); ``None`` until all arrived."""
+    found = []
+    for row in sorted(rows, key=lambda row: (row.get("sort_seq") or 0, row["local_id"])):
+        hits = [index for index, (kind, path) in enumerate(entries) if sent_matches(kind, path, row, exports)]
+        if hits:
+            found.append((row, hits))
+    if len(found) != len(entries):
+        return None
+    return [row for row, _ in found] if all(index in hits for index, (_, hits) in enumerate(found)) else None
+
+
+def images_in_order(rows: list[dict], images: list[Path], *, exports=None) -> list[dict] | None:
+    """New type 3 rows carrying the files one-to-one, in ``images`` (paste) order.
+
+    A row carries a file by ``<img md5>``, or with ``exports`` by :func:`image_match`
+    on its archived image (WeChat recompresses large images).
+    """
+    return files_in_order([row for row in rows if image_md5(row)], [("image", Path(path)) for path in images],
+                          exports=exports)
+
+
+def forward_merged(chat_id: str, picks: list, *, sender_account_id: str, target_id: str | None = None,
                    mode: str = "合并转发", stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
     """Multi-select the visible messages of ``chat_id`` matching ``picks`` and forward them to ``target_id`` (default: same chat).
 
+    A pick is a text key, or ``{"local_id": N}`` naming an archived text /
+    image / file message of ``chat_id`` (:func:`forward_pick`): images are
+    located by their archived thumbnail and proven by fullmd5, files by card
+    name and proven by name + size.
+
     ``mode`` 合并转发 is proven by one app_type 19 record (below); 逐条转发 by new
-    text messages from this sender, one per pick, in pick order.
+    messages from this sender, one per pick, in pick order.
 
     Holds the desktop GUI lease, resolves both chats to unique names, runs the
     wechat_vision action once and proves delivery by archive readback: a new
@@ -419,24 +539,29 @@ def forward_merged(chat_id: str, picks: list[str], *, sender_account_id: str, ta
                 return name
 
             chat_name, target_name = unique_name(checked["recipients"][chat_id]), unique_name(checked["recipients"][target_id])
+            resolved = [forward_pick(storage, chat_id, pick) for pick in picks or []]
+            gui_picks, expects = [gui for gui, _ in resolved], [expect for _, expect in resolved]
             before = {str(row["server_id"]) for row in storage.list_messages(target_id, limit=30, include_resources=False)["items"]}
             lease.check()
             with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
                 try:
-                    receipt = actions.forward_merged(WeChatContext(windows), chat_name, list(picks), target_name, mode=mode)
+                    receipt = actions.forward_merged(WeChatContext(windows), chat_name, gui_picks, target_name, mode=mode)
                 except Exception as exc:
                     sent = bool(getattr(exc, "committed", True))
                     raise
             sent = True
         if mode == "逐条转发":
-            messages = wait_forward_each(storage, target_id, sender_account_id, before, picks, stop, readback_seconds)
+            messages = wait_forward_each(storage, target_id, sender_account_id, before, expects, stop, readback_seconds)
             return {**receipt, "verified": True, "messages": [
-                {"local_id": m["local_id"], "local_type": m["local_type"], "server_id": str(m["server_id"]), "text": text_body(m)}
+                {"local_id": m["local_id"], "local_type": m["local_type"], "server_id": str(m["server_id"]), "text": text_body(m),
+                 **({k: v for k, v in sent_summary(m).items() if k in ("md5", "file_name", "size")}
+                    if str(m.get("local_type")) != "1" else {})}
                 for m in messages]}
-        message = wait_forward_record(storage, target_id, sender_account_id, before, picks, stop, readback_seconds)
-        items = message["appmsg"]["forwarded_items"]
+        message = wait_forward_record(storage, target_id, sender_account_id, before, expects, stop, readback_seconds)
+        items = forward_record_items(message, expects)
         return {**receipt, "verified": True, "server_id": str(message["server_id"]), "local_id": message["local_id"],
-                "forwarded_items": [{k: item.get(k) for k in ("datatype", "text", "source_time")} for item in items]}
+                "forwarded_items": [{k: item.get(k) for k in ("datatype", "text", "source_time", "file_name", "data_size",
+                                                             "full_md5") if item.get(k) is not None} for item in items]}
     except Exception as exc:
         if not hasattr(exc, "committed"):
             exc.committed = sent
@@ -459,10 +584,10 @@ def wait_forward_record(storage, target_id: str, sender_account_id: str, before:
             if (str(row["server_id"]) in before or row.get("sender_username") != sender_account_id
                     or appmsg.get("app_type") != 19):
                 continue
-            items = appmsg.get("forwarded_items") or []
+            items = forward_record_items(row, picks)
             if forward_items_match(items, picks):
                 return row
-            raise RuntimeError(f"新合并转发内容与所选不一致：{[item.get('text') for item in items]}")
+            raise RuntimeError(f"新合并转发内容与所选不一致：{[item.get('text') or item.get('file_name') or item.get('full_md5') for item in items]}")
         stop.wait(1)
     raise TimeoutError("未确认合并转发送达；不得盲目重发")
 
@@ -481,7 +606,7 @@ def wait_forward_each(storage, target_id: str, sender_account_id: str, before: s
         new = forward_each_rows(storage.list_messages(target_id, limit=30, include_resources=False)["items"],
                                 sender_account_id, before)
         if len(new) >= len(picks):
-            if len(new) > len(picks) or not all(pick in text_body(row) for pick, row in zip(picks, new)):
+            if len(new) > len(picks) or not all(forward_row_matches(row, pick) for pick, row in zip(picks, new)):
                 raise RuntimeError(f"逐条转发结果与所选不一致：{[text_body(row) for row in new]}")
             return new
         stop.wait(1)
@@ -512,12 +637,12 @@ def mention_nickname(members: list[dict], member_id: str, contact_name: str, sen
     return nickname
 
 
-def send_mention(chat_id: str, member_id: str, text: str, *, sender_account_id: str,
+def send_mention(chat_id: str, member_id: str | list[str], text: str, *, sender_account_id: str,
                  stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
-    """In group ``chat_id`` @ the member ``member_id`` (picked from the @ popup by unique group nickname) and send ``text``.
+    """In group ``chat_id`` @ ``member_id`` (one wxid or a list; each picked from the @ popup by unique group nickname) and send ``text``.
 
     Delivery is a new text message by this sender containing ``text`` whose
-    atuserlist has ``member_id``. Never retries; exceptions carry ``committed``.
+    atuserlist has every member. Never retries; exceptions carry ``committed``.
     """
     from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
     from backend.core.messaging.wechat_resource_acquisition import poll_archive
@@ -535,8 +660,15 @@ def send_mention(chat_id: str, member_id: str, text: str, *, sender_account_id: 
             if len(found) != 1 or not found[0].get("name") or len(
                     [row for row in storage.list_chats(q=found[0]["name"]) if row["name"] == found[0]["name"]]) != 1:
                 raise ValueError("聊天名称不唯一，GUI不能唯一定位")
-            contact = next((row.get("name") for row in storage.list_chats(q=member_id) if row["username"] == member_id), "")
-            nickname = mention_nickname(storage.group_members(chat_id), member_id, contact or "", sender_account_id)
+            member_ids = [member_id] if isinstance(member_id, str) else list(member_id or [])
+            if not member_ids or len(set(member_ids)) != len(member_ids):
+                raise ValueError("被 @ 的成员须非空且互不相同")
+            members = storage.group_members(chat_id)
+            nicknames = []
+            for one in member_ids:
+                contact = next((row.get("name") for row in storage.list_chats(q=one) if row["username"] == one), "")
+                nicknames.append(mention_nickname(members, one, contact or "", sender_account_id))
+            nickname = nicknames[0] if isinstance(member_id, str) else nicknames
             before = {str(row["server_id"]) for row in storage.list_messages(chat_id, limit=30, include_resources=False)["items"]}
             lease.check()
             with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
@@ -559,8 +691,8 @@ def send_mention(chat_id: str, member_id: str, text: str, *, sender_account_id: 
                 if text not in text_body(row):
                     continue
                 ids = mention_ids(str(row.get("source_text") or ""))
-                if member_id not in ids:
-                    raise RuntimeError(f"新消息的 atuserlist 不含被 @ 成员：{ids}")
+                if not set(member_ids) <= set(ids):
+                    raise RuntimeError(f"新消息的 atuserlist 不含全部被 @ 成员：{ids}")
                 return {**receipt, "verified": True, "server_id": str(row["server_id"]), "local_id": row["local_id"],
                         "local_type": row["local_type"], "text": text_body(row), "atuserlist": ids}
             stop.wait(1)
@@ -569,6 +701,119 @@ def send_mention(chat_id: str, member_id: str, text: str, *, sender_account_id: 
         if not hasattr(exc, "committed"):
             exc.committed = sent
         raise
+
+
+TEXT_SEGMENT_CHARS = 1500
+WECHAT_TEXT_MAX_CHARS = 16000  # 微信单条文字上限约 16k 字，分段上限不超过它
+_SENTENCE_END = re.compile(r'(?<=[。！？!?；;…])|(?<=\.)(?=\s)')
+
+
+def split_long_text(text: str, limit: int = TEXT_SEGMENT_CHARS) -> list[str]:
+    """Segments of ``text``, each at most ``limit`` chars including its 「(i/n)」 prefix.
+
+    Cuts at paragraph breaks first, then sentence ends, then hard. Line breaks
+    inside a segment are kept (the GUI types them as Shift+Enter); the break a
+    cut falls on is dropped. One segment gets no prefix.
+    """
+    limit = min(int(limit), WECHAT_TEXT_MAX_CHARS)
+    lines = [line.rstrip() for line in str(text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    while lines and not lines[0]:
+        lines.pop(0)
+    while lines and not lines[-1]:
+        lines.pop()
+    if not lines:
+        raise ValueError("正文不能为空")
+    whole = "\n".join(lines)
+    if len(whole) <= limit:
+        return [whole]
+    paragraphs = lines
+    room = limit - len("(99/99) ")
+    if room < 20:
+        raise ValueError("分段字数上限太小")
+    pieces = []  # (separator before it, text); sentences of one paragraph keep their own spacing
+    for para in paragraphs:
+        sep = "\n"
+        if not para:
+            pieces.append((sep, ""))  # blank line between paragraphs
+            continue
+        for sentence in (part for part in _SENTENCE_END.split(para) if part):
+            while len(sentence) > room:
+                pieces.append((sep, sentence[:room]))
+                sentence, sep = sentence[room:], ""
+            pieces.append((sep, sentence))
+            sep = ""
+    segments, current = [], ""
+    for sep, piece in pieces:
+        joined = current + sep + piece if current else piece.lstrip("\n")
+        if len(joined) <= room:
+            current = joined
+        else:
+            segments.append(current.strip("\n"))
+            current = piece.strip("\n")
+    segments.append(current.strip("\n"))
+    return [f"({index}/{len(segments)}) {segment}" for index, segment in enumerate(segments, 1)]
+
+
+def send_text(recipient: str, text: str, *, sender_account_id: str, stop_event: threading.Event | None = None,
+              readback_seconds: float = 60) -> dict:
+    """Type ``text`` (line breaks as Shift+Enter) into ``recipient`` and press Enter once; proven by a new text row equal to ``text``.
+
+    Never retries; exceptions carry ``committed``.
+    """
+    from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
+    from backend.core.messaging.wechat_resource_acquisition import poll_archive
+    from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.context import WeChatContext
+    from backend.core.messaging.wechat_vision.window import WeChatWindows
+    stop = stop_event or threading.Event()
+    sent = False
+    try:
+        with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-text:{sender_account_id}:{recipient}', stop_event=stop) as lease:
+            checked = check_account(sender_account_id, [recipient])
+            target = checked["recipients"][recipient]
+            storage = get_account_storage(sender_account_id)
+            poll_archive(storage)
+            found = [row for row in storage.list_chats(q=target) if row["username"] == target]
+            if len(found) != 1 or not found[0].get("name") or len(
+                    [row for row in storage.list_chats(q=found[0]["name"]) if row["name"] == found[0]["name"]]) != 1:
+                raise ValueError("聊天名称不唯一，GUI不能唯一定位")
+            before = {str(row["server_id"]) for row in storage.list_messages(target, limit=30, include_resources=False)["items"]}
+            lease.check()
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+                try:
+                    receipt = actions.send_text(WeChatContext(windows), found[0]["name"], text)
+                except Exception as exc:
+                    sent = bool(getattr(exc, "committed", True))
+                    raise
+            sent = True
+        row = wait_text(storage, target, sender_account_id, before, text.strip(), stop, readback_seconds)
+        return {**receipt, "verified": True, "recipient_id": target, "server_id": str(row["server_id"]),
+                "local_id": row["local_id"]}
+    except Exception as exc:
+        if not hasattr(exc, "committed"):
+            exc.committed = sent
+        raise
+
+
+def send_long_text(recipient: str, text: str, *, sender_account_id: str, limit: int = TEXT_SEGMENT_CHARS,
+                   stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
+    """Send ``text`` as :func:`split_long_text` segments, one :func:`send_text` (with readback) each, in order.
+
+    Stops at the first failure; the exception carries ``committed`` (any
+    segment possibly sent) and ``segments_sent`` (verified segments).
+    """
+    segments = split_long_text(text, limit)
+    results = []
+    try:
+        for segment in segments:
+            results.append(send_text(recipient, segment, sender_account_id=sender_account_id, stop_event=stop_event,
+                                     readback_seconds=readback_seconds))
+    except Exception as exc:
+        exc.committed = bool(results) or bool(getattr(exc, "committed", True))
+        exc.segments_sent = len(results)
+        raise
+    return {"verified": True, "segments": len(segments), "messages": [
+        {"local_id": r["local_id"], "server_id": r["server_id"], "text": r["text"]} for r in results]}
 
 
 def share_link(chat_id: str, source_local_id: int, *, sender_account_id: str, target_id: str | None = None,
@@ -1210,8 +1455,74 @@ def read_forward_record(chat_id: str, source_local_id: int, download: bool = Tru
             "downloads": downloads, "ocr_lines": len(lines)}
 
 
-def forward_items_match(items: list[dict], picks: list[str]) -> bool:
-    return len(items) == len(picks) and all(pick in str(item.get("text") or "") for item, pick in zip(items, picks))
+def forward_items_match(items: list[dict], picks: list) -> bool:
+    """Record items equal ``picks`` (text keys or :func:`forward_pick` expectations) one-to-one, in order."""
+    return len(items) == len(picks) and all(forward_item_matches(item, pick) for item, pick in zip(items, picks))
+
+
+def forward_item_matches(item: dict, expect) -> bool:
+    """One recorditem entry carries ``expect``: text contains the key; image same fullmd5; file same name and size."""
+    if isinstance(expect, str):
+        return expect in str(item.get("text") or "")
+    if expect["kind"] == "image":
+        return str(item.get("full_md5") or "").lower() == expect["md5"]
+    if expect["kind"] == "file":
+        return item.get("file_name") == expect["file_name"] and item.get("data_size") == expect["size"]
+    return expect["text"] in str(item.get("text") or "")
+
+
+def forward_row_matches(row: dict, expect) -> bool:
+    """A 逐条转发 message carries ``expect`` (see :func:`forward_item_matches`)."""
+    if isinstance(expect, str):
+        return expect in text_body(row)
+    if expect["kind"] == "image":
+        return image_md5(row) == expect["md5"]
+    if expect["kind"] == "file":
+        appmsg = row.get("appmsg") or {}
+        return (appmsg.get("app_type") == 6 and appmsg.get("title") == expect["file_name"]
+                and appmsg.get("total_size") == expect["size"])
+    return expect["text"] in text_body(row)
+
+
+def forward_record_items(message: dict, expects: list) -> list[dict]:
+    """Entries of a merged-forward message: :func:`record_items` (fullmd5/size) when any pick is not plain text."""
+    if all(isinstance(expect, str) for expect in expects):
+        return (message.get("appmsg") or {}).get("forwarded_items") or []
+    return record_items(message)
+
+
+def forward_pick(storage, chat_id: str, pick) -> tuple:
+    """(GUI pick for ``actions.forward_merged``, readback expectation) of one wrapper pick.
+
+    Text keys pass through. ``{"local_id": N}`` reads the archived message: text ->
+    its archive-unique key (:func:`distinct_key`); image -> thumbnail/original
+    arrays, expect ``<img md5>``; file -> card name, expect name + size.
+    """
+    if isinstance(pick, str):
+        if not pick.strip():
+            raise ValueError("文字 pick 不能为空")
+        return pick, pick
+    if not isinstance(pick, dict) or not str(pick.get("local_id", "")).isdigit():
+        raise ValueError('pick 须为文字或 {"local_id": 源消息 local_id}')
+    local_id = int(pick["local_id"])
+    rows = storage.list_messages(chat_id, local_id=local_id, limit=1, include_resources=False)["items"]
+    if len(rows) != 1 or rows[0]["local_id"] != local_id:
+        raise ValueError(f"没有找到源消息 {local_id}")
+    source, kind = rows[0], media_kind(rows[0])
+    if kind == "text":
+        others = storage.list_messages(chat_id, limit=DISTINCT_KEY_SCAN, include_resources=False)["items"]
+        key = distinct_key(source, others)
+        return key, {"kind": "text", "text": key, "local_id": local_id}
+    if kind == "image":
+        if not image_md5(source):
+            raise ValueError("源图片消息没有 md5，无法回读核验")
+        thumbnail, original = image_sources(storage.message_resources(chat_id, local_id))
+        return {"image": thumbnail, "original": original}, {"kind": "image", "md5": image_md5(source), "local_id": local_id}
+    appmsg = source.get("appmsg") or {}
+    if not appmsg.get("title") or not appmsg.get("total_size"):
+        raise ValueError("源文件消息缺少文件名或大小，无法回读核验")
+    return ({"file": appmsg["title"]},
+            {"kind": "file", "file_name": appmsg["title"], "size": appmsg["total_size"], "local_id": local_id})
 
 
 def _computer_use_send(sender_account_id: str, checked: dict, target: str, name: str, windows: list[int],

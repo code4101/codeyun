@@ -1,0 +1,14 @@
+{
+ "config_name": "sd-960329522f7a-4byte",
+ "material_id": "sd-960329522f7a",
+ "name": "4byte.directory 函数与事件签名库",
+ "source_url": "https://www.4byte.directory/api/v1/event-signatures/",
+ "list_url": "https://www.4byte.directory/api/v1/event-signatures/?page={page}",
+ "items_path": "results",
+ "attachment_url": "unused",
+ "page_size": 100,
+ "max_bytes": 21474836480,
+ "interval_seconds": [10, 20],
+ "out_dir": "F:/CodeYun/materials/m2610skilldependency/sd-960329522f7a",
+ "scope_note": "4byte.directory 事件签名 API 按页（每页 100 条）存为 JSON，已取 {count} 页/共 {total} 页；站点按 id 倒序分页，续采期间新增签名会使页边界轻微位移（相邻页可能少量重复）；未含 /signatures/ 函数签名端点"
+}

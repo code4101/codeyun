@@ -140,11 +140,7 @@ def restore_from_tray(main: int, *, timeout: float = 3.0) -> None:
         if not buttons:
             overflow = win32gui.FindWindow(TRAY_OVERFLOW_CLASS, None)
             if not (overflow and win32gui.IsWindowVisible(overflow)):
-                chevrons = [c for c, _ in auto.WalkControl(taskbar, maxDepth=8)
-                            if c.ControlTypeName == 'ButtonControl' and c.Name == '显示隐藏的图标']
-                if len(chevrons) != 1:
-                    raise RuntimeError('任务栏找不到「显示隐藏的图标」，微信主窗口在托盘，未操作')
-                _tray_click(chevrons[0].BoundingRectangle)
+                _tray_click(overflow_chevron(taskbar).BoundingRectangle)
                 time.sleep(0.8)
                 overflow = win32gui.FindWindow(TRAY_OVERFLOW_CLASS, None)
             if overflow and win32gui.IsWindowVisible(overflow):
@@ -158,9 +154,41 @@ def restore_from_tray(main: int, *, timeout: float = 3.0) -> None:
                 raise RuntimeError('点击微信托盘图标后主窗口仍未显示，未操作')
             time.sleep(0.2)
         time.sleep(SETTLE_SECONDS)
-        wait_overflow_hidden()
+        close_overflow(taskbar)
     finally:
         win32api.SetCursorPos(cursor)
+
+
+OVERFLOW_CHEVRON_NAME = '显示隐藏的图标'
+
+
+def overflow_chevron(taskbar):
+    """The taskbar's unique 「显示隐藏的图标」 chevron; fail closed."""
+    import uiautomation as auto
+    chevrons = [c for c, _ in auto.WalkControl(taskbar, maxDepth=8)
+                if c.ControlTypeName == 'ButtonControl' and c.Name == OVERFLOW_CHEVRON_NAME]
+    if len(chevrons) != 1:
+        raise RuntimeError('任务栏找不到唯一的「显示隐藏的图标」，未操作')
+    return chevrons[0]
+
+
+def close_overflow(taskbar=None, *, timeout: float = 2.0) -> None:
+    """Close the 「显示隐藏的图标」 flyout and verify it is gone; raise if it stays.
+
+    Clicking 微信 inside the flyout shows the main window without dismissing the
+    flyout (d6 live: still visible minutes later over the draft area, d5's three
+    image sends refused by the click-target guard; SW_HIDE does not stick). A
+    second click on the chevron toggles it shut within 0.2 s.
+    """
+    if wait_overflow_hidden(timeout=0.6):
+        return
+    import uiautomation as auto
+    import win32gui
+    if taskbar is None:
+        taskbar = auto.ControlFromHandle(win32gui.FindWindow('Shell_TrayWnd', None))
+    _tray_click(overflow_chevron(taskbar).BoundingRectangle)
+    if not wait_overflow_hidden(timeout=timeout):
+        raise RuntimeError('「系统托盘溢出窗口」关不掉，会遮挡微信主窗口，未继续操作')
 
 
 def wait_overflow_hidden(*, timeout: float = 3.0) -> bool:
@@ -256,6 +284,8 @@ class WeChatWindows:
         elif iconic:
             win32gui.ShowWindow(main, win32con.SW_SHOWNOACTIVATE)
             time.sleep(SETTLE_SECONDS)
+        if not hidden:
+            close_overflow()  # a flyout left open by an earlier restore covers the draft area
         windows = cls(account_id, pid, main)
         windows.appex_baseline = appex_windows()
         try:
@@ -586,11 +616,11 @@ class WeChatWindows:
         self._point(hwnd, x, y)
         _mouse_event(win32con.MOUSEEVENTF_WHEEL, int(delta))
 
-    def key(self, hwnd: int, vk: int, *, ctrl: bool = False) -> None:
-        """One key (or Ctrl+key) to the focused WeChat widget."""
+    def key(self, hwnd: int, vk: int, *, ctrl: bool = False, shift: bool = False) -> None:
+        """One key (or Ctrl/Shift+key) to the focused WeChat widget."""
         self._input_gate()
         from backend.core.devices.window_projection import projection_shortcut
-        projection_shortcut(self._owned_foreground(hwnd), vk, ctrl=ctrl)
+        projection_shortcut(self._owned_foreground(hwnd), vk, ctrl=ctrl, shift=shift)
 
     def type_text(self, hwnd: int, text: str) -> None:
         """Committed Unicode at the focused WeChat widget's caret; never touches the clipboard."""

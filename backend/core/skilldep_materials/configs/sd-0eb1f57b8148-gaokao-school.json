@@ -1,0 +1,14 @@
+{
+ "config_name": "sd-0eb1f57b8148-gaokao-school",
+ "material_id": "sd-0eb1f57b8148",
+ "name": "掌上高考院校库静态数据",
+ "source_url": "https://static-data.gaokao.cn/www/2.0/school/31/dic/provincescore.json",
+ "list_url": "https://static-data.gaokao.cn/www/2.0/school/name.json",
+ "items_path": "data",
+ "attachment_url": "unused",
+ "base_url": "https://static-data.gaokao.cn/www/2.0",
+ "max_bytes": 21474836480,
+ "interval_seconds": [10, 20],
+ "out_dir": "F:/data/m2610skilldep/教育/学生成长、升学与职业发展/掌上高考院校库静态数据_sd-0eb1f57b8148/originals/sd-0eb1f57b8148",
+ "scope_note": "按院校名录逐校取静态 JSON：院校信息 info.json、分省年份索引 dic/provincescore.json、各省分科类投档线与最低位次 provincescore/{省}.json，已取 {count} 个文件；未含分专业录取分（静态站无公开地址，需动态接口）与一分一段表"
+}

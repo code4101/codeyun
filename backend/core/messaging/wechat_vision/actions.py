@@ -12,8 +12,8 @@ fresh frames; none retries a step whose effect is ambiguous.
   draft of that chat, proves the draft shows exactly that image/file, then
   clicks the green 发送 once. It never clears a user's draft and never sends
   twice; delivery itself is proven by the caller's archive readback.
-* :func:`send_images` pastes several images as one clipboard file list and clicks
-  发送 once; WeChat sends one image message per file in paste order.
+* :func:`send_files` / :func:`send_images` paste several files as one clipboard file list and click
+  发送 once; WeChat sends one message per file (image type 3, file app_type 6) in paste order.
 * :func:`find_image_bubble` finds an image message by its archived thumbnail
   (multi-scale correlation), scrolling the message list up until found or the
   list stops moving; :func:`open_image_original` opens it in the viewer,
@@ -375,30 +375,38 @@ def send_attachment(context: WeChatContext, chat_name: str, path: Path, kind: st
             'preview_similarity': similarity}
 
 
+IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp'}
+
+
 @gui_entry
-def send_images(context: WeChatContext, chat_name: str, paths: list[Path], *,
-                copy_to_clipboard, timeout: float = 8.0) -> dict:
+def send_files(context: WeChatContext, chat_name: str, paths: list[Path], *,
+               copy_to_clipboard, timeout: float = 8.0) -> dict:
     """Paste all ``paths`` at once (one CF_HDROP list) into the empty draft and click 发送 exactly once.
 
-    WeChat sends each image as its own type 3 message in paste order. Gate is
-    the same as :func:`send_attachment`: a draft appeared and the title is still
-    ``chat_name``; per-image preview similarity is logged evidence only. The
-    exception attribute ``committed`` is False before the click and True after;
-    delivery is proven by the caller's archive readback.
+    WeChat sends each path as its own message in paste order (images type 3,
+    other files app_type 6). Gate is the same as :func:`send_attachment`: a
+    draft appeared and the title is still ``chat_name``; per-image preview
+    similarity and per-file card name are logged evidence only. The exception
+    attribute ``committed`` is False before the click and True after; delivery
+    is proven by the caller's archive readback.
     """
     paths = [Path(path) for path in paths or []]
     if not paths or len(set(paths)) != len(paths):
-        raise ValueError('paths 须为非空且互不相同的图片')
+        raise ValueError('paths 须为非空且互不相同的文件')
     try:
         _paste_draft(context, chat_name, paths, copy_to_clipboard, timeout)
-        similarity = []
+        similarity, cards = [], []
         for path in paths:
+            image = path.suffix.lower() in IMAGE_SUFFIXES
             try:
-                similarity.append(image_preview_similarity(context, path))
+                similarity.append(image_preview_similarity(context, path) if image else None)
+                cards.append(None if image else draft_shows_file(context, path.name))
             except Exception as exc:  # diagnostics must never block or drop the draft
                 similarity.append(None)
-                logger.warning('image draft check failed: %s', exc)
-        logger.info('multi-image draft %s: preview_similarity=%s', [p.name for p in paths], similarity)
+                cards.append(None)
+                logger.warning('multi-file draft check failed: %s', exc)
+        logger.info('multi-file draft %s: preview_similarity=%s card_name_seen=%s',
+                    [p.name for p in paths], similarity, cards)
     except Exception as exc:
         exc.committed = False
         raise
@@ -408,8 +416,15 @@ def send_images(context: WeChatContext, chat_name: str, paths: list[Path], *,
     except Exception as exc:
         exc.committed = True
         raise
-    return {'transport': 'wechat-vision', 'chat_name': chat_name, 'kind': 'image',
-            'paths': [str(path) for path in paths], 'preview_similarity': similarity}
+    return {'transport': 'wechat-vision', 'chat_name': chat_name, 'paths': [str(path) for path in paths],
+            'preview_similarity': similarity, 'card_name_seen': cards}
+
+
+def send_images(context: WeChatContext, chat_name: str, paths: list[Path], *,
+                copy_to_clipboard, timeout: float = 8.0) -> dict:
+    """:func:`send_files` for images only (each arrives as a type 3 message)."""
+    return {**send_files(context, chat_name, paths, copy_to_clipboard=copy_to_clipboard, timeout=timeout),
+            'kind': 'image'}
 
 
 def _paste_draft(context, chat_name, paths, copy_to_clipboard, timeout):
@@ -1038,6 +1053,143 @@ def _message_lines(context: WeChatContext, panel, box) -> list[dict]:
     return [{**l, **({'bubble': m['bubble']} if 'bubble' in m else {})} for l, m in zip(lines, marked)]
 
 
+RECORD_SEARCH_ENTRY = '查找聊天内容'
+RECORD_SEARCH_LOCATE = '定位到聊天位置'
+
+
+def _record_search_frame(context: WeChatContext, chat_name: str):
+    """The chat's own 「"<name>"的聊天记录(N)」 history window, or None."""
+    prefix = f'"{chat_name}"的聊天记录'
+    found = [frame for frame in context.observe() if not frame.main and frame.title.startswith(prefix)]
+    return found[0] if len(found) == 1 else None
+
+
+def _info_panel_entry(context: WeChatContext):
+    """The 「查找聊天内容」 row of the open chat-info side panel (main-window coordinates), or None."""
+    frame = context.observe()[0]
+    width, height = frame.size
+    x = int(width * 0.55)
+    found = [line for line in context.ocr(frame, (x, 0, width - x, height))
+             if compact(line['text']) == RECORD_SEARCH_ENTRY]
+    return found[0] if len(found) == 1 else None
+
+
+RECORD_TIME = re.compile(r'\d{1,2}:\d{2}$')
+
+
+def record_search_hits(lines: list[dict], keyword: str, *, list_top: float = 135) -> list[dict]:
+    """History-window result rows containing ``keyword``: below ``list_top`` (search box and
+    filter tabs) and right under a sender row ending in a time (「星期五18:05」).
+
+    d7: with no real result the window still echoes the keyword in a
+    non-message row; that row has no time above it and is never a hit.
+    """
+    times = [line for line in lines if RECORD_TIME.search(compact(line['text']))]
+    return [line for line in lines if line['y'] > list_top and compact(keyword) in compact(line['text'])
+            and any(5 <= line['y'] - stamp['y'] <= 40 for stamp in times)]
+
+
+def _close_frame(context: WeChatContext, frame) -> None:
+    if frame is not None and any(item.hwnd == frame.hwnd for item in context.observe()[1:]):
+        context.windows.close(frame.hwnd)
+        context.wait_until(lambda ctx: all(item.hwnd != frame.hwnd for item in ctx.observe()[1:]),
+                           timeout=5.0, message='聊天记录窗口未关闭')
+
+
+def _visible_message(context: WeChatContext, keyword: str):
+    panel = context.is_visible('聊天面板', update=True)
+    if panel is None:
+        return None
+    box = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
+    # d7: a reply's quote preview under it repeats the text but sits outside any bubble.
+    lines = [line for line in _message_lines(context, panel, box) if line.get('bubble') is not False]
+    try:
+        return unique_message_line(lines, keyword)
+    except SceneNotFound:
+        return None
+
+
+@gui_entry
+def jump_to_message(context: WeChatContext, chat_name: str, keyword: str, *, timeout: float = 8.0,
+                    pause: float = 0.8) -> dict:
+    """Scroll the main chat to the one message containing ``keyword`` via WeChat's history search.
+
+    d7 (WeChat 4.x): Ctrl+F is *not* in-chat search, it focuses the global
+    search box. The path is title-bar 「…」 → chat-info side panel →
+    「查找聊天内容」 → a separate 「"<name>"的聊天记录(N)」 window (search box,
+    filter tabs, result list) → type ``keyword`` → exactly one result row, at the
+    same place in two captures ``pause`` apart → right-click it → 「定位到聊天位置」,
+    the only menu item ever clicked (删除/转发 sit next to it). Success is the
+    keyword OCR'd exactly once in the main chat's message area. 0 or several
+    results, or no readback, raise ``MessageNotVisible`` after closing the
+    history window (the typed keyword goes with it) and the side panel.
+    """
+    open_chat(context, chat_name, timeout=timeout)
+    panel = context.is_visible('聊天面板', update=True)
+    _, y, _, h = context._shape_box(context.shape('聊天面板', '聊天标题'), panel.size)
+    toggle = (panel.size[0] - 30, y + h / 2)  # the "..." chat-info button at the title row's right end
+    record = None
+
+    def close_panel():
+        if _info_panel_entry(context) is not None:
+            context.windows.click(panel.hwnd, *toggle)
+            time.sleep(pause)
+
+    def stable_hit(ctx):
+        first = _record_search_frame(ctx, chat_name)
+        hits = record_search_hits(ctx.ocr(first), keyword) if first is not None else []
+        if len(hits) != 1:
+            return None
+        time.sleep(pause)
+        second = _record_search_frame(ctx, chat_name)
+        again = record_search_hits(ctx.ocr(second), keyword) if second is not None else []
+        return (second, again[0]) if len(again) == 1 and abs(again[0]['y'] - hits[0]['y']) <= 2 else None
+
+    try:
+        entry = _info_panel_entry(context)
+        if entry is None:
+            context.windows.click(panel.hwnd, *toggle)
+            entry = context.wait_until(_info_panel_entry, timeout=timeout,
+                                       message=f'聊天信息面板中没有「{RECORD_SEARCH_ENTRY}」')
+        context.click_box(context.main_frame, _box(entry))
+        record = context.wait_until(lambda ctx: _record_search_frame(ctx, chat_name), timeout=timeout,
+                                    message=f'「{chat_name}」的聊天记录窗口未打开')
+        def search_box(ctx):
+            frame = _record_search_frame(ctx, chat_name)
+            found = [line for line in ctx.ocr(frame) if line['y'] < 90
+                     and compact(line['text']).lstrip('Qq') == '搜索'] if frame is not None else []
+            return (frame, found[0]) if len(found) == 1 else None
+        record, box = context.wait_until(search_box, timeout=timeout, message='聊天记录窗口没有唯一的搜索框')
+        context.click_box(record, _box(box))
+        context.windows.type_text(record.hwnd, keyword)
+        try:
+            record, hit = context.wait_until(stable_hit, timeout=timeout)
+        except SceneNotFound:
+            shown = _record_search_frame(context, chat_name)
+            count = len(record_search_hits(context.ocr(shown), keyword)) if shown is not None else 0
+            raise MessageNotVisible(f'聊天记录搜索「{keyword}」命中 {count} 条，须恰好 1 条', context.frames) from None
+        context.windows.click(record.hwnd, hit['x'] + min(20, hit['w'] / 2), hit['y'] + hit['h'] / 2, button='right')
+        menu = _wait_popup(context, lambda frame: frame.cls.endswith('ToolSaveBits') and any(
+            compact(line['text']) == RECORD_SEARCH_LOCATE for line in context.ocr(frame)), timeout=timeout)
+        if menu is None:
+            raise SceneNotFound(f'结果右键菜单没有「{RECORD_SEARCH_LOCATE}」', context.frames)
+        item = [line for line in context.ocr(menu) if compact(line['text']) == RECORD_SEARCH_LOCATE]
+        context.click_box(menu, _box(item[0]))
+        time.sleep(pause)
+    except Exception:
+        close_popups(context)
+        _close_frame(context, record)
+        close_panel()
+        raise
+    _close_frame(context, _record_search_frame(context, chat_name))
+    close_panel()
+    try:
+        line = context.wait_until(lambda ctx: _visible_message(ctx, keyword), timeout=timeout)
+    except SceneNotFound:
+        raise MessageNotVisible(f'定位后主聊天可视区没有唯一的「{keyword}」', context.frames) from None
+    return {'chat': chat_name, 'keyword': keyword, 'line': line}
+
+
 def locate_latest(context: WeChatContext, locate, *, attempts: int = 5, wait: float = 1.0):
     """(panel, box, locate(lines)) at the bottom of the chat; waits for a just-sent message to be painted.
 
@@ -1057,14 +1209,16 @@ def locate_latest(context: WeChatContext, locate, *, attempts: int = 5, wait: fl
 
 
 def locate_message(context: WeChatContext, locate, *, attempts: int = 5, max_pages: int = 15,
-                   timeout: float = 180.0):
+                   timeout: float = 180.0, jump: tuple[str, str] | None = None):
     """Like :func:`locate_latest`, but a message not on the bottom screen is searched upward.
 
     After the bottom attempts find 0 hits, the list is wheeled up one page at a
     time (at most ``max_pages``) with a fresh OCR per page; the first page where
     ``locate`` succeeds wins. Ambiguous hits fail at once. When the list stops
-    moving or the page budget runs out, the view is scrolled back to the bottom
-    and ``MessageNotVisible`` is raised. Nothing is clicked here.
+    moving or the page budget runs out, ``jump=(chat_name, keyword)`` falls back
+    to :func:`jump_to_message` and runs ``locate`` once where it lands; without
+    it (or when that fails) the view is scrolled back to the bottom and
+    ``MessageNotVisible`` is raised. Only the jump fallback clicks anything.
 
     night6 hit a quote preview under a reply on a scrolled page and forwarded the
     reply; callers locate with :func:`bubble_starts` (full text) and the
@@ -1094,6 +1248,16 @@ def locate_message(context: WeChatContext, locate, *, attempts: int = 5, max_pag
     except Exception:
         scroll_to_latest(context)
         raise
+    if jump is not None:
+        # d7: older than the page budget; WeChat's own history search scrolls the chat there.
+        try:
+            jump_to_message(context, *jump)
+            panel = context.is_visible('聊天面板', update=True)
+            box = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
+            return panel, box, locate(_message_lines(context, panel, box))
+        except Exception:
+            scroll_to_latest(context)
+            raise
     scroll_to_latest(context)
     raise MessageNotVisible(f'上滚 {max_pages} 屏内没有找到目标消息', context.frames)
 
@@ -1548,9 +1712,22 @@ def _forward_line(context: WeChatContext, chat_name: str, locate, target_name: s
         _restore_after_forward(context, chat_name, reset_chat)
 
 
+def type_lines(context: WeChatContext, text: str) -> None:
+    """Type ``text`` at the draft caret; each line break becomes Shift+Enter (soft break, never a send)."""
+    hwnd = context.windows.main_hwnd
+    for index, line in enumerate(text.replace('\r\n', '\n').replace('\r', '\n').split('\n')):
+        if index:
+            context.windows.key(hwnd, win32con.VK_RETURN, shift=True)
+        if line:
+            context.windows.type_text(hwnd, line)
+
+
 @gui_entry
 def send_text(context: WeChatContext, chat_name: str, text: str, *, timeout: float = 6.0) -> dict:
-    """Type single-line ``text`` into the empty draft of ``chat_name`` and press Enter once.
+    """Type ``text`` into the empty draft of ``chat_name`` and press Enter once.
+
+    Line breaks are typed as Shift+Enter (WeChat's send key is Enter, so a bare
+    Enter would send the first line alone).
 
     Refuses to press Enter unless the typed text visibly reached the draft (a
     window Qt still treats as hidden swallows or hides input: night2 reported a
@@ -1560,15 +1737,15 @@ def send_text(context: WeChatContext, chat_name: str, text: str, *, timeout: flo
     """
     send, typed = SendOnce(), False
     try:
-        if not text.strip() or '\n' in text:
-            raise ValueError('正文须为非空单行文本')
+        if not text.strip():
+            raise ValueError('正文须为非空文本')
         open_chat(context, chat_name, timeout=timeout)
         context.observe()
         if not draft_is_empty(context):
             raise RuntimeError(f'「{chat_name}」输入框已有草稿，未发送')
         context.click_box(*_draft_region(context))
         typed = True
-        context.windows.type_text(context.windows.main_hwnd, text)
+        type_lines(context, text)
         context.wait_until(lambda ctx: not draft_is_empty(ctx), timeout=timeout,
                            message='打字后输入框仍为空（输入未进入微信），拒绝发送')
         if chat_title(context) != chat_name:
@@ -1629,40 +1806,48 @@ def mention_rows(lines: list[dict], nickname: str) -> list[dict]:
 
 
 @gui_entry
-def mention_send(context: WeChatContext, chat_name: str, nickname: str, text: str, *, timeout: float = 6.0) -> dict:
-    """In group ``chat_name`` type @, pick the unique member row ``nickname`` from the popup, type ``text``, Enter once.
+def mention_send(context: WeChatContext, chat_name: str, nickname: str | list[str], text: str, *,
+                 timeout: float = 6.0) -> dict:
+    """In group ``chat_name`` @ each of ``nickname`` (one name or a list), type ``text``, Enter once.
 
-    The draft must start empty, the popup must list ``nickname`` exactly once and
-    the draft must change after picking it. ``committed`` follows the single
-    Enter; the caller proves delivery by readback (atuserlist has the member).
+    For every name: type @, pick its unique row from the member popup and wait
+    for the popup to close. The draft must start empty and each popup must list
+    the name exactly once. ``committed`` follows the single Enter; the caller
+    proves delivery by readback (atuserlist has every member).
     """
+    names = [nickname] if isinstance(nickname, str) else list(nickname or [])
     send, typed = SendOnce(), False
     try:
         if not text.strip() or '\n' in text:
             raise ValueError('@ 正文须为非空单行文本')
+        if not names or len(set(map(compact, names))) != len(names) or not all(map(compact, names)):
+            raise ValueError('被 @ 的昵称须非空且互不相同')
         open_chat(context, chat_name, timeout=timeout)
         context.observe()
         if not draft_is_empty(context):
             raise RuntimeError(f'「{chat_name}」输入框已有草稿，未发送')
-        before = {item.hwnd for item in context.observe()}
-        context.windows.type_text(context.windows.main_hwnd, '@')
-        typed = True
-        popup = _wait_popup(context, lambda f: f.hwnd not in before and bool(mention_rows(context.ocr(f), nickname)), timeout)
-        if popup is None:
-            raise SceneNotFound(f'输入 @ 后成员列表里没有「{nickname}」', context.frames)
-        rows = mention_rows(context.ocr(popup), nickname)
-        if len(rows) != 1:
-            raise SceneNotFound(f'成员列表里「{nickname}」命中 {len(rows)} 处，须恰好 1 处', context.frames)
-        context.click_box(popup, _box(rows[0]))
-        context.wait_until(lambda ctx: _wait_popup(ctx, lambda f: f.hwnd == popup.hwnd, 0) is None, timeout=timeout,
-                           message='选中成员后列表未关闭，未发送')
+        for name in names:
+            before = {item.hwnd for item in context.observe()}
+            context.windows.type_text(context.windows.main_hwnd, '@')
+            typed = True
+            popup = _wait_popup(context, lambda f: f.hwnd not in before and bool(mention_rows(context.ocr(f), name)),
+                                timeout)
+            if popup is None:
+                raise SceneNotFound(f'输入 @ 后成员列表里没有「{name}」', context.frames)
+            rows = mention_rows(context.ocr(popup), name)
+            if len(rows) != 1:
+                raise SceneNotFound(f'成员列表里「{name}」命中 {len(rows)} 处，须恰好 1 处', context.frames)
+            context.click_box(popup, _box(rows[0]))
+            context.wait_until(lambda ctx: _wait_popup(ctx, lambda f: f.hwnd == popup.hwnd, 0) is None,
+                               timeout=timeout, message='选中成员后列表未关闭，未发送')
         context.windows.type_text(context.windows.main_hwnd, text)
         time.sleep(0.4)
         if chat_title(context) != chat_name:
             raise SceneNotFound('@ 后当前聊天已改变，未发送', context.frames)
         send(lambda: context.windows.key(context.windows.main_hwnd, win32con.VK_RETURN))
         context.wait_until(draft_is_empty, timeout=timeout, message='回车后输入框未清空')
-        return {'transport': 'wechat-vision', 'committed': True, 'chat_name': chat_name, 'mentioned': nickname}
+        return {'transport': 'wechat-vision', 'committed': True, 'chat_name': chat_name,
+                'mentioned': nickname if isinstance(nickname, str) else names}
     except Exception as exc:
         exc.committed = send.clicked
         if typed and not send.clicked:  # only the draft this flow typed

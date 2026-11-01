@@ -82,3 +82,21 @@ def test_images_in_order(tmp_path):
     assert [r['local_id'] for r in wechat_media_delivery.images_in_order(rows, [a, b])] == [63, 64]
     assert wechat_media_delivery.images_in_order(rows, [b, a]) is None  # wrong order
     assert wechat_media_delivery.images_in_order(rows[:1], [a, b]) is None  # one missing
+
+
+def test_images_in_order_falls_back_to_image_match(tmp_path):
+    from PIL import Image
+    a, b = tmp_path / 'a.png', tmp_path / 'b.png'
+    import numpy as np
+    for seed, path in ((1, a), (2, b)):
+        blocks = np.random.default_rng(seed).integers(0, 255, (8, 12, 3), dtype=np.uint8)
+        Image.fromarray(blocks).resize((600, 400), Image.NEAREST).save(path)
+    small = {a: tmp_path / 'a.jpg', b: tmp_path / 'b.jpg'}
+    for src, dst in small.items():
+        Image.open(src).resize((300, 200)).save(dst, quality=70)  # recompressed: md5 differs
+    rows = [image_row(71, b'recompressed-b'), image_row(70, b'recompressed-a')]
+    exported = {70: [small[a]], 71: [small[b]]}
+    exports = lambda row: exported[row['local_id']]
+    assert wechat_media_delivery.images_in_order(rows, [a, b]) is None  # md5 only
+    assert [r['local_id'] for r in wechat_media_delivery.images_in_order(rows, [a, b], exports=exports)] == [70, 71]
+    assert wechat_media_delivery.images_in_order(rows, [b, a], exports=exports) is None  # wrong order

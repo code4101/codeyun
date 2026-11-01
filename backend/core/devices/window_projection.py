@@ -608,21 +608,22 @@ def read_projection_clipboard() -> dict:
     return {'text': text}
 
 
-def projection_shortcut(hwnd: int, key: int, ctrl: bool = False) -> None:
+def projection_shortcut(hwnd: int, key: int, ctrl: bool = False, shift: bool = False) -> None:
     """Press and release a complete shortcut, preserving the app's current caret."""
     import win32api
     import win32con
     import win32gui
     if win32gui.GetForegroundWindow() != hwnd:
         raise RuntimeError('窗口焦点改变，键盘操作已停止')
-    if ctrl:
-        win32api.keybd_event(win32con.VK_CONTROL, 0, 0, 0)
+    modifiers = [vk for vk, held in ((win32con.VK_CONTROL, ctrl), (win32con.VK_SHIFT, shift)) if held]
+    for vk in modifiers:
+        win32api.keybd_event(vk, 0, 0, 0)
     try:
         win32api.keybd_event(key, 0, 0, 0)
         win32api.keybd_event(key, 0, win32con.KEYEVENTF_KEYUP, 0)
     finally:
-        if ctrl:
-            win32api.keybd_event(win32con.VK_CONTROL, 0, win32con.KEYEVENTF_KEYUP, 0)
+        for vk in reversed(modifiers):
+            win32api.keybd_event(vk, 0, win32con.KEYEVENTF_KEYUP, 0)
 
 
 def copy_projection_selection(hwnd: int) -> dict:

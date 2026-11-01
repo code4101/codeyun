@@ -515,3 +515,39 @@ def test_restore_blank_main_logs_one_line_without_traceback(monkeypatch, caplog)
     with caplog.at_level('WARNING'):
         actions._restore_after_forward(None, '群', '文件传输助手')
     assert [r.levelname for r in caplog.records] == ['WARNING'] and not caplog.records[0].exc_info
+
+
+def test_record_search_hits_need_a_time_row_above():
+    lines = [line('引用素材Q1805', y=58), line('考勤机器人', y=159), line('星期五18:05', y=159),
+             line('[Win 测试 1805]引用素材Q1805', y=181)]
+    assert [hit['y'] for hit in actions.record_search_hits(lines, '引用素材Q1805')] == [181]
+    # No result: the window still echoes the keyword below the tabs, with no sender/time row above it.
+    assert actions.record_search_hits([line('不存在Z9', y=58), line('搜索不存在Z9', y=200)], '不存在Z9') == []
+
+
+def test_locate_message_falls_back_to_jump_after_page_budget(monkeypatch):
+    calls = []
+    scroll, context = scroll_context([[line('A')], [line('B')], [line('C')]], calls)
+    patch_scrolling(monkeypatch, scroll, calls)
+
+    def jump(ctx, chat, key):
+        calls.append(('jump', chat, key))
+        ctx.ocr = lambda frame, box=None: [line('[Win 测试 1805] 引用素材Q1805')]
+    monkeypatch.setattr(actions, 'jump_to_message', jump)
+    _, _, hit = actions.locate_message(context, lambda lines: actions.unique_message_line(lines, '引用素材Q1805'),
+                                       attempts=1, max_pages=1, jump=('三机互联', '引用素材Q1805'))
+    assert hit['text'].endswith('Q1805') and ('jump', '三机互联', '引用素材Q1805') in calls and calls[-1][0] == 'jump'
+
+
+def test_locate_message_jump_failure_returns_to_bottom(monkeypatch):
+    calls = []
+    scroll, context = scroll_context([[line('A')], [line('B')]], calls)
+    patch_scrolling(monkeypatch, scroll, calls)
+
+    def jump(ctx, chat, key):
+        raise actions.MessageNotVisible('命中 0 条', [])
+    monkeypatch.setattr(actions, 'jump_to_message', jump)
+    with pytest.raises(actions.MessageNotVisible):
+        actions.locate_message(context, lambda lines: actions.unique_message_line(lines, 'Z'), attempts=1,
+                               jump=('三机互联', 'Z'))
+    assert calls[-1] == ('bottom',)

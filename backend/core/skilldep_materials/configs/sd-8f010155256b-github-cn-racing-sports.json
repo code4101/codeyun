@@ -1,0 +1,91 @@
+{
+  "material_id": "sd-8f010155256b",
+  "name": "GitHub 中文游戏仓库（本类型关键词）",
+  "config_name": "github-cn-racing-sports-resume",
+  "source_url": "https://github.com/search?type=repositories&q=%22%E8%B5%9B%E8%BD%A6%E6%B8%B8%E6%88%8F%22%20OR%20%22%E7%AB%9E%E9%80%9F%E6%B8%B8%E6%88%8F%22%20OR%20%22%E8%B6%B3%E7%90%83%E6%B8%B8%E6%88%8F%22%20OR%20%22%E7%AF%AE%E7%90%83%E6%B8%B8%E6%88%8F%22%20OR%20%22%E4%BD%93%E8%82%B2%E6%B8%B8%E6%88%8F%22%20OR%20%22%E8%B5%9B%E8%BD%A6%E5%B0%8F%E6%B8%B8%E6%88%8F%22%20in%3Aname%2Cdescription",
+  "list_url": "https://api.github.com/search/repositories?q=%22%E8%B5%9B%E8%BD%A6%E6%B8%B8%E6%88%8F%22%20OR%20%22%E7%AB%9E%E9%80%9F%E6%B8%B8%E6%88%8F%22%20OR%20%22%E8%B6%B3%E7%90%83%E6%B8%B8%E6%88%8F%22%20OR%20%22%E7%AF%AE%E7%90%83%E6%B8%B8%E6%88%8F%22%20OR%20%22%E4%BD%93%E8%82%B2%E6%B8%B8%E6%88%8F%22%20OR%20%22%E8%B5%9B%E8%BD%A6%E5%B0%8F%E6%B8%B8%E6%88%8F%22%20in%3Aname%2Cdescription&sort=stars&order=desc&per_page=100&page={page}",
+  "method": "GET",
+  "headers": {
+    "Accept": "application/vnd.github+json"
+  },
+  "items_path": "items",
+  "total_path": "total_count",
+  "page_start": 1,
+  "page_size": 100,
+  "max_pages": 10,
+  "max_items": 1000,
+  "attachment_url": "https://codeload.github.com/{full_name}/zip/HEAD",
+  "attachment_filename": "{full_name}.zip",
+  "out_dir": "F:/data/m2610skilldep/游戏/电子体育与竞速游戏/GitHub 中文游戏仓库（本类型关键词）_sd-8f010155256b/originals/sd-8f010155256b",
+  "manifest_name": "resume-manifest.json",
+  "state_name": "resume-state.json",
+  "existing_files": [
+    {
+      "source_url": "https://codeload.github.com/pxvr-official/1/zip/HEAD",
+      "path": "files/pxvr-official__1.zip",
+      "size_bytes": 1654,
+      "sha256": "eba546e2e124d0075a4a7efeab356c09bca493df937c6b92db1121c8a6bfbdcd"
+    },
+    {
+      "source_url": "https://codeload.github.com/TARTRL/TiKick/zip/HEAD",
+      "path": "files/TARTRL__TiKick.zip",
+      "size_bytes": 176908,
+      "sha256": "d4277a6614326db67cc617d988aa35e9105b093d75a860c76fb1ac7cb7614697"
+    },
+    {
+      "source_url": "https://codeload.github.com/ceynri/3d-racing-games-demo/zip/HEAD",
+      "path": "files/ceynri__3d-racing-games-demo.zip",
+      "size_bytes": 30222564,
+      "sha256": "4f7680a3cbc03661b5132a2e00acbd9a6fd1235f47564a55e642864ef538b904"
+    },
+    {
+      "source_url": "https://codeload.github.com/OpenRL-Lab/TiZero/zip/HEAD",
+      "path": "files/OpenRL-Lab__TiZero.zip",
+      "size_bytes": 8382028,
+      "sha256": "4e9050f6b3e168c28a26c1d4a12b41e989d9b6346462957594c728f1edf56b1b"
+    },
+    {
+      "source_url": "https://codeload.github.com/leorusLao/racingGame/zip/HEAD",
+      "path": "files/leorusLao__racingGame.zip",
+      "size_bytes": 2657939,
+      "sha256": "fb1032c5f1931f506648218eb89db79905fcd0d804ea3114fd6fb5e85430656d"
+    },
+    {
+      "source_url": "https://codeload.github.com/TARTRL/TiZero/zip/HEAD",
+      "path": "files/TARTRL__TiZero.zip",
+      "size_bytes": 4514477,
+      "sha256": "a295c87cefc5ed02c8049c6ecd24e89ceb8f9cad5ebe2c841837d07d85ebecd8"
+    },
+    {
+      "source_url": "https://codeload.github.com/wanghao221/saiche/zip/HEAD",
+      "path": "files/wanghao221__saiche.zip",
+      "size_bytes": 2960421,
+      "sha256": "438d5cc60ebd00adc3c35adbf0cc4b2628b9a3a678791380d1a6743bc24b5ffe"
+    },
+    {
+      "source_url": "https://codeload.github.com/yuaanlin/computer-graphics-final-project/zip/HEAD",
+      "path": "files/yuaanlin__computer-graphics-final-project.zip",
+      "size_bytes": 22196071,
+      "sha256": "04ec33d8b98a696105997bd942b6bb0d79d6c09b41530453f408ddae288058b0"
+    },
+    {
+      "source_url": "https://codeload.github.com/zouhuidong/2_5D_RacingCar/zip/HEAD",
+      "path": "files/zouhuidong__2_5D_RacingCar.zip",
+      "size_bytes": 9417352,
+      "sha256": "95dbbae3ccfaad330c75502bbcd57805cc48cf68288cf066b00dc59d0cee6ed4"
+    },
+    {
+      "source_url": "https://codeload.github.com/YU1070/CarGame/zip/HEAD",
+      "path": "files/YU1070__CarGame.zip",
+      "size_bytes": 8098612,
+      "sha256": "7322797ac524944c1e230d74e6f5b9d507232cda3fcd7d89e4ee91b6776c9236"
+    }
+  ],
+  "interval_seconds": [
+    10,
+    20
+  ],
+  "max_bytes": 21474836480,
+  "force_partial": true,
+  "scope_note": "首轮仅取星数排序前10个仓库快照（本地 88628026 字节），沿用原目录并按原 manifest 校验跳过；本次续取同一 REST Search 查询星数降序第11至1000名（最多990个候选），codeload 默认分支快照。GitHub Search REST 最多可分页取前1000条，之后的匹配结果不在范围内，实际总数以本次 API 响应为准。单素材硬上限20GiB，扣除首轮后理论余量21386208454字节；若触顶，余下候选未采并在登记中注明。"
+}

@@ -528,6 +528,7 @@ def test_open_shows_tray_hidden_main_window_and_restores_state(monkeypatch, visi
     names = {win32con.SW_SHOWNOACTIVATE: 'show', win32con.SW_HIDE: 'hide', win32con.SW_MINIMIZE: 'minimize'}
     monkeypatch.setattr(win32gui, 'ShowWindow', lambda hwnd, cmd: calls.append(names[cmd]))
     monkeypatch.setattr(window_module, 'restore_from_tray', lambda hwnd: calls.append('tray'))
+    monkeypatch.setattr(window_module, 'close_overflow', lambda: None)
     monkeypatch.setattr(win32gui, 'PostMessage', lambda hwnd, msg, *a: calls.append({win32con.WM_CLOSE: 'close'}[msg]))
     with pytest.raises(RuntimeError):
         window_module.find_main_window(42) if not visible else (_ for _ in ()).throw(RuntimeError())
@@ -547,6 +548,31 @@ def test_tray_restore_waits_for_overflow_flyout_to_close(monkeypatch):
     assert window_module.wait_overflow_hidden() is True
     monkeypatch.setattr(win32gui, 'IsWindowVisible', lambda hwnd: True)
     assert window_module.wait_overflow_hidden(timeout=0) is False
+
+
+def test_close_overflow_toggles_chevron_and_verifies(monkeypatch):
+    import win32gui
+    from backend.core.messaging.wechat_vision import window as window_module
+    clicks = []
+    state = {'visible': True}
+    monkeypatch.setattr(win32gui, 'FindWindow', lambda cls, title: 5 if cls == window_module.TRAY_OVERFLOW_CLASS else 0)
+    monkeypatch.setattr(win32gui, 'IsWindowVisible', lambda hwnd: state['visible'])
+    monkeypatch.setattr(window_module.time, 'sleep', lambda s: None)
+    chevron = type('C', (), {'BoundingRectangle': 'rect'})()
+    monkeypatch.setattr(window_module, 'overflow_chevron', lambda taskbar: chevron)
+
+    def click(rect):
+        clicks.append(rect)
+        state['visible'] = False
+    monkeypatch.setattr(window_module, '_tray_click', click)
+    window_module.close_overflow('taskbar', timeout=0)
+    assert clicks == ['rect']
+    window_module.close_overflow('taskbar', timeout=0)  # already closed: no click
+    assert clicks == ['rect']
+    state['visible'] = True
+    monkeypatch.setattr(window_module, '_tray_click', clicks.append)  # click has no effect
+    with pytest.raises(RuntimeError, match='关不掉'):
+        window_module.close_overflow('taskbar', timeout=0)
 
 
 def test_search_box_found_by_placeholder_when_no_chat_is_open():
@@ -610,11 +636,15 @@ class _SendWindows:
         if self.lands:
             self.draft += text
 
-    def key(self, hwnd, vk, ctrl=False):
+    def key(self, hwnd, vk, ctrl=False, shift=False):
         import win32con
+        if vk == win32con.VK_RETURN and shift:
+            self.keys.append((vk, 'shift'))
+            self.draft += chr(10) if self.lands else ''
+            return
         self.keys.append((vk, ctrl))
         if vk in (win32con.VK_RETURN, win32con.VK_DELETE):
-            self.draft = ''
+            self.sent, self.draft = self.draft, ''
 
 
 def _send_context(monkeypatch, lands):
@@ -647,6 +677,14 @@ def test_send_text_presses_enter_once_after_text_lands(monkeypatch):
     actions, context, windows = _send_context(monkeypatch, lands=True)
     result = actions.send_text(context, '三机互联', '[Win 夜测] 撤回测试')
     assert result['committed'] is True and windows.keys.count((win32con.VK_RETURN, False)) == 1
+
+
+def test_send_text_types_line_breaks_as_shift_enter(monkeypatch):
+    import win32con
+    actions, context, windows = _send_context(monkeypatch, lands=True)
+    actions.send_text(context, '三机互联', 'a\n\nb\r\nc')
+    assert windows.sent == 'a\n\nb\nc'
+    assert windows.keys.count((win32con.VK_RETURN, 'shift')) == 3 and windows.keys[-1] == (win32con.VK_RETURN, False)
 
 
 def test_sticker_grid_cells_and_fill():
