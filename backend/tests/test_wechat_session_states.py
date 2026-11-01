@@ -54,3 +54,30 @@ def test_parse_group_panel_fields_and_switches():
     assert panel == {'name': '三机互联', 'announcement': '', 'remark': '', 'my_nickname': '考勤机器人',
                      'member_captions': ['代号4...', '考勤机...'], 'muted': False, 'pinned': False,
                      'saved_to_contacts': None, 'show_nicknames': True}
+
+
+def _grid_line(text, x, y, w=30):
+    return {'text': text, 'x': x, 'y': y, 'w': w, 'h': 14}
+
+
+def test_member_cells_counts_each_grid_cell_once_across_frames():
+    cols = [733, 786, 839, 892]
+    frame1 = [_grid_line(f'甲{r}{c}', x, 225 + 64 * r) for r in range(3) for c, x in enumerate(cols)]
+    frame1.append(_grid_line('租8', 733, 241))  # text inside an avatar picture
+    frame1.append(_grid_line('4列成功', 896, 310))
+    # Next frame scrolled 100 px: rows 1-2 again (truncated differently), rows 3-4 new.
+    shifted = [_grid_line(f'甲{r}{c}...' if c == 0 else f'甲{r}{c}', x, 225 + 64 * r - 100)
+               for r in range(1, 5) for c, x in enumerate(cols)]
+    lines = actions.member_lines(frame1, left=700, top=150, bottom=1100)
+    lines += actions.member_lines(shifted, left=700, top=100, bottom=1100, offset=100)
+    cells = actions.member_cells(lines)
+    assert len(cells) == 20 and cells[(0, 0)] == '甲00'
+
+
+def test_member_cells_splits_a_line_spanning_two_captions_and_skips_grid_buttons():
+    cols = [733, 786, 839, 892]
+    lines = [_grid_line(f'乙{r}{c}', x, 225 + 64 * r) for r in range(3) for c, x in enumerate(cols)]
+    lines.append(_grid_line('姜树艳... 郝克明...', 725, 417, w=100))  # two captions OCR'd as one line
+    lines.append(_grid_line('添加', 878, 417))
+    cells = actions.member_cells(actions.member_lines(lines, left=700, top=150, bottom=1100))
+    assert len(cells) == 14 and {(3, 0), (3, 1)} <= set(cells)

@@ -62,17 +62,49 @@ def gui_entry(action):
 
 
 GROUP_COUNT = re.compile(r'\s*[(（]\d+[)）]$')  # "CodeHub (3)": member count after the group name
+COUNT_MARK = re.compile(r'[(（]\d+[)）]')
 BARE_COUNT = re.compile(r'[(（]?\d+[)）]?')  # the member count OCR'd as a line of its own
 
 
 def chat_title(context: WeChatContext) -> str:
-    """Name of the open chat (group member count stripped), or '' when no chat is open."""
+    """Title of the open chat (a trailing group member count stripped), or '' when no chat is open.
+
+    A group with a 备注 titles as 「备注(N)群名」; compare with ``is_title`` rather than ``==``.
+    """
     panel = context.is_visible('聊天面板')
     if panel is None:
         return ''
     box = context._shape_box(context.shape('聊天面板', '聊天标题'), panel.size)
     lines = sorted(context.ocr(panel, box), key=lambda line: line['x'])
     return GROUP_COUNT.sub('', ''.join(line['text'] for line in lines).strip()).strip()
+
+
+def fold_title(text: str) -> str:
+    return compact(text).replace('（', '(').replace('）', ')')
+
+
+def is_title(title: str, name: str) -> bool:
+    """Is the chat title ``title`` that of ``name``? Whitespace and full/half-width brackets folded.
+
+    ``name`` (archive name = 备注 or 群名) is either the whole title or one side of a
+    「(N)」 member count: 「群名(N)」, and with a 备注 「备注(N)群名」. Every 「(N)」 is
+    tried, so a name that itself holds 「(2)」 still matches.
+    """
+    title, name = fold_title(title), fold_title(name)
+    if not name:
+        return False
+    if name in (title, GROUP_COUNT.sub('', title)):
+        return True
+    return any(name in (title[:mark.start()], title[mark.end():]) for mark in COUNT_MARK.finditer(title))
+
+
+def title_count(title: str, name: str) -> int | None:
+    """The member count of ``title`` next to ``name`` (see ``is_title``), else None."""
+    title, name = fold_title(title), fold_title(name)
+    for mark in COUNT_MARK.finditer(title):
+        if name in (title[:mark.start()], title[mark.end():]):
+            return int(mark.group()[1:-1])
+    return None
 
 
 
@@ -180,7 +212,7 @@ def search_box_by_text(lines: list[dict]) -> tuple | None:
 def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0) -> None:
     """Make ``name`` the open chat, verified by its title; raises without guessing."""
     context.observe()
-    if chat_title(context) == name:
+    if is_title(chat_title(context), name):
         return
     close_popups(context)
     try:
@@ -215,7 +247,7 @@ def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0) -> Non
     context.wait_for('搜索结果', absent=True, timeout=timeout)
     # The panel re-renders after the popup closes: the old title is still shown briefly.
     try:
-        context.wait_until(lambda ctx: chat_title(ctx) == name, timeout=timeout)
+        context.wait_until(lambda ctx: is_title(chat_title(ctx), name), timeout=timeout)
     except SceneNotFound as exc:
         raise SceneNotFound(f'打开的聊天是「{chat_title(context)}」，不是「{name}」', exc.frames) from None
 
@@ -438,7 +470,7 @@ def _paste_draft(context, chat_name, paths, copy_to_clipboard, timeout):
     context.windows.key(context.windows.main_hwnd, ord('V'), ctrl=True)
     # Required: our paste produced a draft, and the chat is still the target.
     context.wait_for('草稿待发送', timeout=timeout)
-    if chat_title(context) != chat_name:
+    if not is_title(chat_title(context), chat_name):
         raise SceneNotFound('粘贴后当前聊天已改变，未发送', context.frames)
 
 
@@ -1144,7 +1176,6 @@ def read_group_panel(context: WeChatContext, chat_name: str, *, timeout: float =
     panel, toggle = _info_panel_toggle(context)
     box = context._shape_box(context.shape('聊天面板', '聊天标题'), panel.size)
     title = ''.join(line['text'] for line in sorted(context.ocr(panel, box), key=lambda line: line['x']))
-    count = re.search(r'[(（](\d+)[)）]\s*$', title.strip())
     opened = False
     try:
         if _info_panel_entry(context) is None:
@@ -1162,7 +1193,142 @@ def read_group_panel(context: WeChatContext, chat_name: str, *, timeout: float =
         if opened and _info_panel_entry(context) is not None:
             context.windows.click(panel.hwnd, *toggle)
             time.sleep(settle / 2)
-    return {'chat': chat_name, 'member_count': int(count.group(1)) if count else None, **result}
+    return {'chat': chat_name, 'member_count': title_count(title, chat_name), **result}
+
+
+GRID_SKIP = {'添加', '移出', '查看更多', '收起', '搜索群成员'}
+
+
+def member_lines(lines: list[dict], *, left: float, top: float, bottom: float, offset: float = 0) -> list[dict]:
+    """Grid OCR lines of one frame with ``y`` moved to content coordinates (frame y + scroll ``offset``)."""
+    return [{**line, 'y': line['y'] + offset} for line in lines if line['x'] >= left and top < line['y'] < bottom
+            and compact(line['text']) not in GRID_SKIP and line['text'].strip()]
+
+
+def _clusters(values, tol: float) -> list[list[float]]:
+    groups: list[list[float]] = []
+    for value in sorted(values):
+        if groups and value - groups[-1][-1] <= tol:
+            groups[-1].append(value)
+        else:
+            groups.append([value])
+    return groups
+
+
+def member_cells(lines: list[dict], *, row_tol: float = 0.2) -> dict[tuple[int, int], str]:
+    """``{(row, col): caption}`` of the member grid from content-coordinate captions of all frames.
+
+    d12: merging caption sequences across pages overcounted (OCR truncates a long
+    name differently per frame). Here each caption gets an absolute cell:
+    columns are the caption centres shared by many lines, the row pitch the
+    median step between rows holding >= 3 captions. Lines off the caption
+    baseline (text inside an avatar picture) are dropped; one OCR line spanning
+    two captions fills every column it covers. The same cell read on several
+    frames counts once.
+    """
+    if not lines:
+        return {}
+    centres = [line['x'] + line['w'] / 2 for line in lines]
+    cols = [float(np.median(g)) for g in _clusters(centres, 6) if len(g) >= max(3, 0.05 * len(centres))]
+    strong = [float(np.median(g)) for g in _clusters([line['y'] for line in lines], 6) if len(g) >= 3]
+    steps = np.diff(strong)
+    steps = steps[steps > 20]
+    if not cols or not len(steps):
+        return {}
+    pitch, y0 = float(np.median(steps)), strong[0]
+    cells: dict[tuple[int, int], str] = {}
+    for line in lines:
+        k = (line['y'] - y0) / pitch
+        if abs(k - round(k)) > row_tol:
+            continue
+        covered = [i for i, x in enumerate(cols) if line['x'] - 6 <= x <= line['x'] + line['w'] + 6]
+        for i in covered or [int(np.argmin([abs(line['x'] + line['w'] / 2 - x) for x in cols]))]:
+            cells.setdefault((round(k), i), line['text'].strip())
+    return cells
+
+
+def _member_search(context: WeChatContext):
+    """The 「搜索群成员」 box of the open group panel (stays on top while 查找聊天内容 scrolls away), or None."""
+    frame = context.observe()[0]
+    width, height = frame.size
+    x = int(width * 0.55)
+    found = [line for line in context.ocr(frame, (x, 0, width - x, height // 3)) if compact(line['text']) == '搜索群成员']
+    return found[0] if len(found) == 1 else None
+
+
+@gui_entry
+def read_group_members(context: WeChatContext, chat_name: str, max_pages: int = 20, *, timeout: float = 6.0,
+                       settle: float = 0.8, screenshots: Path | None = None) -> dict:
+    """Open the group info panel, expand 「查看更多」 and wheel through the member grid.
+
+    Returns ``{chat, member_count, count, captions, pages, complete}``:
+    ``member_count`` is the title's 「(N)」, ``count`` the grid cells holding a
+    caption (``member_cells``; each frame placed by its measured pixel shift),
+    ``captions`` those captions in grid order (OCR, long names truncated with
+    「...」), ``complete`` True once the grid reached 群聊名称 below it. Read-only: the clicks are the chat row, the 「…」
+    button and 「查看更多」; nothing in the grid (avatars, 添加/移出) is clicked.
+    The panel is closed again on any outcome.
+    """
+    open_chat(context, chat_name, timeout=timeout)
+    panel, toggle = _info_panel_toggle(context)
+    box = context._shape_box(context.shape('聊天面板', '聊天标题'), panel.size)
+    title = ''.join(line['text'] for line in sorted(context.ocr(panel, box), key=lambda line: line['x']))
+    grid: list[dict] = []
+    complete, pages, offset = False, 0, 0
+    try:
+        if _member_search(context) is None:
+            context.windows.click(panel.hwnd, *toggle)
+        context.wait_until(_member_search, timeout=timeout, message=f'「{chat_name}」的群信息面板未打开')
+        time.sleep(settle)
+        _check_safe(context)
+        frame = context.observe()[0]
+        width, height = frame.size
+        lines = context.ocr(frame, (int(width * 0.55), 0, width - int(width * 0.55), height))
+        search = [line for line in lines if compact(line['text']) == '搜索群成员']
+        more = [line for line in lines if compact(line['text']) == '查看更多']
+        if len(search) != 1:
+            raise SceneNotFound('群信息面板没有唯一的「搜索群成员」', context.frames)
+        left, top = search[0]['x'] - 40, search[0]['y'] + 20
+        if len(more) == 1:
+            context.click_box(frame, _box(more[0]))
+            time.sleep(settle * 2)
+        previous, strip = None, None
+        for pages in range(1, max_pages + 1):
+            frame = context.observe()[0]
+            if screenshots is not None:
+                screenshots.mkdir(parents=True, exist_ok=True)
+                cv2.imencode('.png', frame.image)[1].tofile(str(screenshots / f'members{pages:02d}.png'))
+            _check_safe(context)
+            lines = context.ocr(frame, (int(left), 0, width - int(left), height))
+            ends = [line for line in lines if compact(line['text']) in ('收起', '群聊名称')]
+            bottom = min(line['y'] for line in ends) - 5 if ends else height - 30
+            if strip is None:  # between the sticky 搜索群成员 header and 收起 footer
+                strip = (int(left), int(top), int(width - left), int(bottom - top))
+            x, y, w, h = strip
+            if previous is not None:
+                shift = content_shift(previous[y:y + h, x:x + w], frame.image[y:y + h, x:x + w], -1)
+                if shift is None:
+                    break  # moved more than measurable: the count would be a guess
+                if shift == 0:
+                    break  # stopped moving before 群聊名称 showed up
+                offset += shift
+            grid += member_lines(lines, left=left, top=top, bottom=bottom, offset=offset)
+            # 「收起」 is a sticky footer of the expanded grid; only 群聊名称 marks its real end.
+            if any(compact(line['text']) == '群聊名称' for line in ends):
+                complete = True
+                break
+            previous = frame.image
+            for _ in range(5):
+                context.windows.scroll(frame.hwnd, (left + width) / 2, height * 0.6, -120)
+                time.sleep(0.15)
+            time.sleep(settle)
+    finally:
+        if _member_search(context) is not None:
+            context.windows.click(panel.hwnd, *toggle)
+            time.sleep(settle / 2)
+    cells = member_cells(grid)
+    return {'chat': chat_name, 'member_count': title_count(title, chat_name), 'count': len(cells),
+            'captions': [cells[key] for key in sorted(cells)], 'pages': pages, 'complete': complete}
 
 
 RECORD_TIME = re.compile(r'\d{1,2}:\d{2}$')
@@ -1837,7 +2003,7 @@ def send_text(context: WeChatContext, chat_name: str, text: str, *, timeout: flo
         type_lines(context, text)
         context.wait_until(lambda ctx: not draft_is_empty(ctx), timeout=timeout,
                            message='打字后输入框仍为空（输入未进入微信），拒绝发送')
-        if chat_title(context) != chat_name:
+        if not is_title(chat_title(context), chat_name):
             raise SceneNotFound('打字后当前聊天已改变，未发送', context.frames)
         send(lambda: context.windows.key(context.windows.main_hwnd, win32con.VK_RETURN))
         context.wait_until(draft_is_empty, timeout=timeout, message='回车后输入框未清空')
@@ -1879,7 +2045,7 @@ def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: st
         context.windows.type_text(context.windows.main_hwnd, text)
         context.wait_until(lambda ctx: not draft_is_empty(ctx), timeout=timeout,
                            message='引用后正文未进入输入框，未发送')
-        if chat_title(context) != chat_name:
+        if not is_title(chat_title(context), chat_name):
             raise SceneNotFound('引用后当前聊天已改变，未发送', context.frames)
         send(lambda: context.windows.key(context.windows.main_hwnd, win32con.VK_RETURN))
         context.wait_until(draft_is_empty, timeout=timeout, message='回车后输入框未清空')
@@ -1931,7 +2097,7 @@ def mention_send(context: WeChatContext, chat_name: str, nickname: str | list[st
                                timeout=timeout, message='选中成员后列表未关闭，未发送')
         context.windows.type_text(context.windows.main_hwnd, text)
         time.sleep(0.4)
-        if chat_title(context) != chat_name:
+        if not is_title(chat_title(context), chat_name):
             raise SceneNotFound('@ 后当前聊天已改变，未发送', context.frames)
         send(lambda: context.windows.key(context.windows.main_hwnd, win32con.VK_RETURN))
         context.wait_until(draft_is_empty, timeout=timeout, message='回车后输入框未清空')
@@ -2154,7 +2320,7 @@ def send_sticker(context: WeChatContext, chat_name: str, index: int = 0, *, time
             raise SceneNotFound('表情面板未切到收藏页', context.frames)
         if not sticker_cell_filled(panel.image, center):
             raise SceneNotFound(f'收藏页第 {index + 1} 格没有表情', context.frames)
-        if chat_title(context) != chat_name:
+        if not is_title(chat_title(context), chat_name):
             raise SceneNotFound('打开表情面板后当前聊天已改变，未发送', context.frames)
         send(lambda: context.windows.click(panel.hwnd, *center))
         return {'transport': 'wechat-vision', 'committed': True, 'chat_name': chat_name, 'sticker_index': index}
@@ -2208,8 +2374,62 @@ def unsafe_prompt(texts: list[str]) -> str | None:
     return next((text for text in texts if any(word in text for word in MOMENT_STOP)), None)
 
 
+LOGIN_MARKS = ('扫码登录', '进入微信', '切换账号', '仅传输文件')
+DIALOG_BUTTONS = ('确定', '知道了', '我知道了', '重新登录', '去登录', '登录', '取消', '关闭')
+NAV_SHAPES = ('菜单图标', '加号按钮')  # nav ≡ (every tab) and the chat list +; the tab icons moved since the asset was drawn
+CONTENT_POPUPS = ('搜索结果', '图片查看器', '聊天记录窗口')  # windows that show chat content
+
+
+def _has_nav(context: WeChatContext, frame) -> bool:
+    """The main window shows its normal layout (nav bar); a login page or a dimming mask hides it."""
+    return any(context.locate_in(context.shape('主窗口', name), frame) is not None for name in NAV_SHAPES)
+
+
+def _content_popup(context: WeChatContext, frame) -> bool:
+    return any(context._view_matches(context.view(name), frame) for name in CONTENT_POPUPS)
+
+
+def overlay_prompt(lines: list[dict], size: tuple[int, int]) -> str | None:
+    """A stop word centred in the window above a centred dialog button: an in-window mask dialog.
+
+    Chat bubbles sit left/right in the message area and carry no separate button line.
+    """
+    width, height = size
+
+    def central(line):
+        return (abs(line['x'] + line['w'] / 2 - width / 2) < width * 0.15
+                and height * 0.15 < line['y'] + line['h'] / 2 < height * 0.85)
+    for line in lines:
+        if central(line) and unsafe_prompt([line['text']]) and any(
+                button is not line and central(button) and compact(button['text']) in DIALOG_BUTTONS
+                and 0 < button['y'] - line['y'] < height * 0.4 for button in lines):
+            return line['text']
+    return None
+
+
+def safety_prompt(context: WeChatContext) -> str | None:
+    """Text of a security / offline prompt on screen, else None.
+
+    Only real prompt carriers count: separate dialog windows (not the content popups),
+    a centred mask dialog in the main window, or a main window that lost its nav bar
+    (login page: QR code + 登录/进入微信). Text of the message area and the session
+    list never counts, so a chat saying 「重新登录」 does not stop GUI actions.
+    """
+    for frame in context.popup_frames():
+        if not _content_popup(context, frame):
+            prompt = unsafe_prompt([line['text'] for line in context.ocr(frame)])
+            if prompt:
+                return prompt
+    main = context.main_frame
+    lines = context.ocr(main)
+    if _has_nav(context, main):
+        return overlay_prompt(lines, main.size)
+    texts = [line['text'] for line in lines]
+    return unsafe_prompt(texts) or next((text for text in texts if any(mark in text for mark in LOGIN_MARKS)), None)
+
+
 def _check_safe(context: WeChatContext) -> None:
-    prompt = unsafe_prompt([line['text'] for frame in context.frames for line in context.ocr(frame)])
+    prompt = safety_prompt(context)
     if prompt:
         raise SceneNotFound(f'出现疑似安全提示「{prompt}」，已停止', context.frames)
 
@@ -2588,7 +2808,7 @@ def clear_unread(context: WeChatContext, targets: list[dict], *, readback, known
         _check_list_safe(context)
         if target.get('kind', 'chat') == 'chat':
             title = chat_title(context)
-            if not title_matches(title, name):
+            if not (is_title(title, name) or title_matches(title, name)):
                 result.update(status='wrong_chat', title=title)
                 raise SceneNotFound(f'点开的是「{title}」，不是「{name}」，已停止', context.frames)
         deadline = time.monotonic() + readback_seconds

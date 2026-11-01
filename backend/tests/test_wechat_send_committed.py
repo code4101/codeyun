@@ -164,3 +164,16 @@ def test_reply_delivery_retries_only_definitely_unsent_attachment():
     with pytest.raises(TimeoutError):
         _send_attachment_part(maybe_sent, hook, 'C:/a.png', None, 0)
     assert len(calls) == 1
+
+
+def test_group_with_remark_title_is_sent(monkeypatch):
+    # d13: a group with a 备注 titles as 「备注(N)群名」; the archive name is the 备注.
+    monkeypatch.setattr(actions, 'open_chat', lambda *args, **kwargs: None)
+    monkeypatch.setattr(actions, 'draft_is_empty', lambda ctx: True)
+    monkeypatch.setattr(actions, 'image_preview_similarity', lambda ctx, path: 0.0)
+    monkeypatch.setattr(actions, 'chat_title', lambda ctx: '觉观网课-义工群(224)山中薪教室义工群（网课班委群）')
+    context = DraftContext()
+    clicks = []
+    context.click = lambda *target: clicks.append(target)
+    actions.send_attachment(context, '觉观网课-义工群', Path('C:/a.png'), 'image', copy_to_clipboard=lambda paths: None)
+    assert clicks.count(('草稿待发送', '发送按钮')) == 1
