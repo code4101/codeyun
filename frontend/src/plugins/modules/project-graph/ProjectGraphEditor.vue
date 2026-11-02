@@ -45,10 +45,11 @@ const sync = createDocumentSync(props.storage, props.documentId, () => props.tit
 // It is single-use and short-lived so a reopened/stale read is never reused.
 let preload: { at: number; result: Promise<Awaited<ReturnType<GraphStorage['read']>>> } | undefined
 const PRELOAD_MAX_AGE = 60000
-// This user's last server copy (IndexedDB). Used only when the network read is not back by
-// `ready` (+CACHE_GRACE_MS); the read then verifies it and a newer revision is pulled in place.
+// This user's last server copy (IndexedDB). Used when the network read is not back by
+// `ready`; the read then verifies it and a newer revision is pulled in place. No grace wait:
+// over the internet a round trip never beats it, so waiting only delays the first frame.
 let cachedCopy: Promise<GraphDocument | undefined> = Promise.resolve(undefined)
-const CACHE_GRACE_MS = 150
+const CACHE_GRACE_MS = 0
 type ReadResult = Awaited<ReturnType<GraphStorage['read']>>
 async function openDocument(network: Promise<ReadResult>) {
   let settled = false

@@ -63,6 +63,10 @@ const linked = ref<InstanceType<typeof LinkedDocumentPanelType>>()
 // canvas (the workspace warms it on idle); once mounted it stays, so a switch still flushes first.
 const linkedNeeded = ref(false)
 watch(() => documentId.value, id => { if (id) linkedNeeded.value = true }, { immediate: true })
+// The inline editor (its own Plate iframe) is created the first time an inline or pending
+// body is shown, not at startup; it then stays mounted to keep switching instant.
+const inlineNeeded = ref(false)
+watch(() => !!props.node && (pendingShown.value || body.value.kind === 'inline'), shown => { if (shown) inlineNeeded.value = true }, { immediate: true })
 const linkedNote = ref<NoteNode | null>(null)
 // Document ID whose load finished (note or null); capabilities are unknown before.
 const loadedDocumentId = ref<string | null>(null)
@@ -113,7 +117,7 @@ let focusTimer: ReturnType<typeof setTimeout> | undefined
 function focusBody(tries = 30) {
   clearTimeout(focusTimer)
   if (!editing.value) return
-  const done = pendingShown.value || body.value.kind === 'inline' ? (editor.value?.focus(), true) : documentId.value ? linked.value?.focus() : false
+  const done = pendingShown.value || body.value.kind === 'inline' ? (editor.value?.focus(), !!editor.value) : documentId.value ? linked.value?.focus() : false
   if (!done && tries > 0) focusTimer = setTimeout(() => focusBody(tries - 1), 100)
 }
 // A double-click entry puts the caret where the user clicked instead of the body start.
@@ -271,7 +275,7 @@ defineExpose({ canShare, pendingStatus, flush, organize, canOrganize, organizing
       <p>导入的正文文档未能恢复{{ body.originId ? `（原文档 #${body.originId}）` : '' }}，未与本地任何文档绑定。</p>
     </div>
     <p v-if="pendingFailed" class="pending-failed" role="alert">未保存 · <button type="button" @click="retryPending">重试</button></p>
-    <PlateEditor v-show="node && (pendingShown || body.kind === 'inline')" ref="editor" :model-value="content" :content-key="pendingShown ? `${node?.id}:pending` : body.kind === 'inline' ? node?.id ?? '' : ''" :read-only="pendingShown ? !editing || !pendingActive : !editing || !canEditGraph || body.kind !== 'inline'" @scoped-change="inlineChange" />
+    <PlateEditor v-if="inlineNeeded" v-show="node && (pendingShown || body.kind === 'inline')" ref="editor" :model-value="content" :content-key="pendingShown ? `${node?.id}:pending` : body.kind === 'inline' ? node?.id ?? '' : ''" :read-only="pendingShown ? !editing || !pendingActive : !editing || !canEditGraph || body.kind !== 'inline'" @scoped-change="inlineChange" />
   </div>
 </template>
 <style scoped>
