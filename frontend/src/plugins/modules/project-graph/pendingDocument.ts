@@ -2,9 +2,13 @@
  * localStorage draft) while the independent document is allocated in the
  * background; the draft is then written into that document. Allocation is the
  * idempotent per-node `create` (a node already linked returns its document), so a
- * retry after a lost response never creates a second document. Failures keep the
- * draft and surface `failed` for a visible retry. */
-export type PendingStatus = 'creating' | 'saving' | 'saved' | 'failed'
+ * retry after a lost response never creates a second document. Nothing is created
+ * before the first input (`idle`), so merely entering edit mode writes nothing.
+ * Transient failures (gateway 502/503/504, dropped connection) retry by themselves
+ * with backoff (`retrying`); only a final or persistent failure surfaces `failed`
+ * for a visible retry. The draft is kept throughout. */
+import { isTransientError } from './transientError'
+export type PendingStatus = 'idle' | 'creating' | 'saving' | 'retrying' | 'saved' | 'failed'
 export interface PendingDocumentDeps {
   graphId: string
   nodeId: string
@@ -13,6 +17,8 @@ export interface PendingDocumentDeps {
   save(documentId: string, value: unknown[]): Promise<void>
   storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
   clientKey?: string
+  /** Backoff before automatic retry n (0-based); undefined ends retrying. */
+  retryDelay?(attempt: number): number | undefined
   onChange?(state: { status: PendingStatus; documentId: string | null; error: string }): void
 }
 
@@ -24,8 +30,10 @@ export function createPendingDocument(deps: PendingDocumentDeps) {
   const clientKey = deps.clientKey ?? crypto.randomUUID()
   const key = pendingDraftKey(deps.graphId, deps.nodeId, clientKey)
   let value: unknown[] = [], version = 0, savedVersion = 0
-  let status: PendingStatus = 'creating', documentId: string | null = null, error = ''
-  let running: Promise<void> | null = null
+  let status: PendingStatus = 'idle', documentId: string | null = null, error = ''
+  let running: Promise<void> | null = null, retryTimer: ReturnType<typeof setTimeout> | undefined, attempts = 0, stopped = false
+  // About two minutes in total: covers a backend restart, not a real outage.
+  const retryDelay = deps.retryDelay ?? ((attempt: number) => attempt < 8 ? Math.min(1000 * 2 ** attempt, 30000) : undefined)
   const notify = () => deps.onChange?.({ status, documentId, error })
   const persist = () => { try { deps.storage?.setItem(key, JSON.stringify({ value, documentId })) } catch { /* memory copy remains */ } }
 
@@ -41,13 +49,22 @@ export function createPendingDocument(deps: PendingDocumentDeps) {
         await deps.save(documentId, snapshot)
         savedVersion = target
       }
+      attempts = 0
       status = 'saved'; notify()
       if (savedVersion === version) deps.storage?.removeItem(key)
     } catch (reason) {
-      status = 'failed'; error = reason instanceof Error ? reason.message : String(reason); persist(); notify()
+      error = reason instanceof Error ? reason.message : String(reason); persist()
+      const delay = !stopped && isTransientError(reason) ? retryDelay(attempts) : undefined
+      if (delay === undefined) { status = 'failed'; notify(); return }
+      attempts++; status = 'retrying'; notify()
+      retryTimer = setTimeout(() => { retryTimer = undefined; void start() }, delay)
     }
   }
-  const start = () => running ??= run().finally(() => { running = null })
+  const start = () => {
+    if (stopped) return Promise.resolve()
+    clearTimeout(retryTimer); retryTimer = undefined
+    return running ??= run().finally(() => { running = null })
+  }
 
   return {
     key, clientKey,
@@ -55,15 +72,21 @@ export function createPendingDocument(deps: PendingDocumentDeps) {
     get status() { return status },
     get documentId() { return documentId },
     get error() { return error },
-    /** Record input; once the document exists a save pass follows (unless failed). */
+    /** Record input; the first one allocates the document, later ones save (unless failed or waiting to retry). */
     input(next: unknown[]) {
       value = next; version++; persist()
       // A running pass picks the new version up in its save loop.
-      if (documentId && status !== 'failed' && !running) void start()
+      if (!['failed', 'retrying'].includes(status) && !running) void start()
     },
     start,
-    retry: () => start(),
+    retry: () => { attempts = 0; return start() },
     /** Resolves when the current pass ends; a pass started by later input is awaited too. */
-    async settled() { while (running) await running; if (documentId && savedVersion < version && status !== 'failed') { await start(); } },
+    async settled() {
+      if (retryTimer) await start()
+      while (running) await running
+      if (documentId && savedVersion < version && status !== 'failed') await start()
+    },
+    /** Stops automatic retries (the owner unmounted); the localStorage draft resumes later. */
+    stop() { stopped = true; clearTimeout(retryTimer); retryTimer = undefined },
   }
 }

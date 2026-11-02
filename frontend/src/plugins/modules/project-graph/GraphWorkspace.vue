@@ -669,7 +669,7 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
           <ProjectGraphEditor :ref="instance => bindEditor(slot.key, instance)" :active="live(slot.key)" :document-id="slot.id" :title="slot.title" :storage="graphStorage" :view-state-key="viewStateKey(slot.id)" :gallery-active="dock.visible('gallery')" :details-active="dock.visible('details')" :details-target="live(slot.key) ? detailsTarget : ''"
             @gallery="value => live(slot.key) && receiveGallery(value)" @gallery-drag="value => live(slot.key) && galleryDrag(value)" @gallery-drop="value => live(slot.key) && galleryDrop(value)"
             @auxiliary="value => { if (live(slot.key)) auxiliary = value }" @menu="value => live(slot.key) && receiveMenu(value)" @command="value => live(slot.key) && menuCommand(value)"
-            @details="value => { if (live(slot.key)) details = value }" @status="value => live(slot.key) && onStatus(value)" @error="value => { if (live(slot.key)) error = value }"
+            @details="value => { if (live(slot.key)) details = value }" @status="value => live(slot.key) && onStatus(value)" @error="value => { if (live(slot.key)) error = value }" @error-cleared="value => { if (live(slot.key) && error === value) error = '' }"
             @load-failed="() => { if (live(slot.key)) loadFailed = true }" @saved="value => markSaved(slot.id, value)" />
         </div>
         <div v-if="!mounted" class="welcome"><div class="welcome-icon">◇</div><h2>从一张图开始</h2><p>把想法连接起来，给每个节点写下正文。</p><button class="primary" :disabled="busy" @click="ask('new')">新建.prg</button><button :disabled="busy" @click="input?.click()">导入 .prg</button></div>

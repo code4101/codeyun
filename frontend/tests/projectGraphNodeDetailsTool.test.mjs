@@ -13,18 +13,20 @@ const { createApp, h, ref, nextTick } = await import('vue')
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // The linked panel mock reports capabilities asynchronously, like a real document load.
 const mocks = {
-  plate: `export default {setup(_p,{expose}){expose({flush:async()=>{},focus:()=>{}});return()=>null}}`,
+  plate: `export const typed={}; export default {props:['contentKey'],emits:['scopedChange'],setup(p,{expose,emit}){
+    const type=s=>emit('scopedChange',p.contentKey,JSON.stringify({schema:'codeyun.plate',version:1,value:[{type:'p',children:[{text:s}]}]}))
+    typed.type=type;expose({flush:async()=>{},focus:()=>{},type});return()=>null}}`,
   linked: `import {ref,watch} from 'vue'; export const control={role:'editor'}; export default {props:['documentId','reading'],emits:['loaded'],setup(p,{expose,emit}){
     const canEdit=ref(false), note=ref(null)
     watch(()=>p.documentId,id=>{canEdit.value=false;note.value=null;if(!id)return;setTimeout(()=>{note.value={id,created_at:1,updated_at:2};canEdit.value=control.role==='editor';emit('loaded',note.value)},20)},{immediate:true})
     expose({flush:async()=>true,focus:()=>{},canEdit,note});return()=>null}}`,
 }
 const compiled = await build({
-  stdin: { contents: `export {default as Tool} from './src/plugins/modules/project-graph/NodeDetailsTool.vue'; export {control} from 'linked-mock';`, resolveDir: frontend },
+  stdin: { contents: `export {default as Tool} from './src/plugins/modules/project-graph/NodeDetailsTool.vue'; export {control} from 'linked-mock'; export {typed} from 'plate-mock';`, resolveDir: frontend },
   bundle: true, write: false, format: 'esm', platform: 'node',
   plugins: [{ name: 'details-test', setup(builder) {
     builder.onResolve({ filter: /^vue$/ }, () => ({ path: pathToFileURL(path.join(frontend, 'node_modules/vue/index.mjs')).href, external: true }))
-    builder.onResolve({ filter: /PlateEditor\.vue$/ }, () => ({ namespace: 'mock', path: 'plate' }))
+    builder.onResolve({ filter: /(PlateEditor\.vue|^plate-mock)$/ }, () => ({ namespace: 'mock', path: 'plate' }))
     builder.onResolve({ filter: /(LinkedDocumentPanel\.vue|^linked-mock)$/ }, () => ({ namespace: 'mock', path: 'linked' }))
     builder.onResolve({ filter: /^@\// }, args => ({ path: path.join(frontend, 'src', args.path.slice(2)) + (path.extname(args.path) ? '' : '.ts') }))
     builder.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: mocks[args.path], resolveDir: frontend, loader: 'ts' }))
@@ -34,7 +36,7 @@ const compiled = await build({
     })
   } }],
 })
-const { Tool, control } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
+const { Tool, control, typed } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 const reference = id => [{ type: 'codeyun-document-ref', resource: 'note', id, children: [{ text: '' }] }]
 
@@ -137,6 +139,10 @@ test('with a pending host the first edit is immediate and only a failure shows t
   assert.equal(tool.value.editing, true, 'editable before the document exists')
   assert.deepEqual(requests, [], 'no blocking workspace request')
   await wait(10); await nextTick()
+  assert.equal(created, 0, 'entering edit mode alone creates nothing')
+  typed.type(''); await wait(10)
+  assert.equal(created, 0, 'the editor normalising an empty body is not an edit')
+  typed.type('a'); await wait(10); await nextTick()
   assert.match(pane().textContent, /未保存 · 重试/)
   pane().querySelector('.pending-failed button').click(); await wait(10); await nextTick()
   assert.equal(created, 2); assert.doesNotMatch(pane().textContent, /未保存|保存中|创建/)
@@ -155,6 +161,7 @@ test('the optimistic body stays in edit mode before and after its document id ar
   await tool.value.toggleMode()
   assert.equal(tool.value.editing, true, 'editable while the id is being allocated')
   assert.equal(tool.value.documentId, null)
+  typed.type('a'); await nextTick()
   release(); await wait(5); await nextTick()
   assert.equal(tool.value.editing, true, 'still editing right after the id arrives')
   assert.equal(tool.value.documentId, '42')
@@ -194,4 +201,23 @@ test('a double-click inside the body editor iframe (events never reach the host)
     assert.equal(tool.value.editing, expected)
     app.unmount()
   }
+})
+
+test('entering and leaving edit mode on a blank node without typing writes nothing', async () => {
+  globalThis.localStorage = dom.window.localStorage; localStorage.clear(); control.role = 'editor'
+  let created = 0
+  const host = { graphId: 'g', create: async () => { created++; return '42' }, save: async () => {} }
+  const node = ref({ id: 'n1', title: 'N', value: [] }), tool = ref()
+  const app = createApp({ setup: () => () => h(Tool, { ref: tool, node: node.value, pendingHost: host }) })
+  app.mount('#app'); await nextTick()
+  await tool.value.toggleMode(); await wait(10)
+  assert.equal(tool.value.editing, true)
+  await tool.value.toggleMode(); await wait(10); await nextTick()
+  assert.equal(tool.value.editing, false)
+  node.value = { id: 'n2', title: 'M', value: [] }; await nextTick()
+  node.value = { id: 'n1', title: 'N', value: [] }; await nextTick()
+  assert.equal(tool.value.editing, false, 'reselecting starts in reading mode again')
+  assert.equal(created, 0); assert.equal(localStorage.length, 0)
+  assert.doesNotMatch(pane().textContent, /未保存/)
+  app.unmount()
 })

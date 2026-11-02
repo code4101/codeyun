@@ -56,3 +56,34 @@ test('a failed allocation keeps the draft visibly and a retry does not create a 
   assert.deepEqual(saved, [['100', 'keep me too']])
   assert.equal(pending.status, 'saved'); assert.ok(states.includes('failed'))
 })
+
+test('nothing is created before the first input', async () => {
+  let calls = 0
+  const pending = createPendingDocument({ graphId: 'g', nodeId: 'n', create: async () => { calls++; return '1' }, save: async () => {} })
+  await pending.settled()
+  assert.equal(pending.status, 'idle'); assert.equal(calls, 0)
+  pending.input(block('x')); await pending.settled()
+  assert.equal(calls, 1); assert.equal(pending.status, 'saved')
+})
+
+test('a transient gateway failure retries by itself and recovers without a visible failure', async () => {
+  const states = []
+  let down = 2
+  const gateway = () => Object.assign(new Error('图文件服务暂时不可用（502），请稍后重试'), { transient: true })
+  const pending = createPendingDocument({ graphId: 'g', nodeId: 'n', create: async () => { if (down-- > 0) throw gateway(); return '9' },
+    save: async () => {}, retryDelay: attempt => attempt < 5 ? 5 : undefined, onChange: state => states.push(state.status) })
+  pending.input(block('x'))
+  for (let i = 0; i < 50 && pending.status !== 'saved'; i++) await new Promise(r => setTimeout(r, 5))
+  assert.equal(pending.status, 'saved'); assert.ok(states.includes('retrying')); assert.ok(!states.includes('failed'))
+})
+
+test('a persistent transient failure ends visibly failed; a non-transient one fails at once', async () => {
+  const transient = createPendingDocument({ graphId: 'g', nodeId: 'n', create: async () => { throw Object.assign(new Error('502'), { transient: true }) },
+    save: async () => {}, retryDelay: attempt => attempt < 2 ? 1 : undefined })
+  transient.input(block('x'))
+  for (let i = 0; i < 50 && transient.status !== 'failed'; i++) await new Promise(r => setTimeout(r, 5))
+  assert.equal(transient.status, 'failed')
+  const final = createPendingDocument({ graphId: 'g', nodeId: 'n', create: async () => { throw new Error('无权限') }, save: async () => {}, retryDelay: () => 1 })
+  final.input(block('x')); await final.settled()
+  assert.equal(final.status, 'failed')
+})

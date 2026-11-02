@@ -1,6 +1,7 @@
 import { useUserStore } from '@/store/userStore'
 import type { NodeDocumentAction } from './documentRefs'
 import { createDocumentCache } from './documentCache'
+import { transientError } from './transientError'
 export type GraphRole = 'viewer' | 'editor' | 'manager'
 export interface GraphNodeDetails { id: string; title: string; value: unknown[]; createdAt?: number | null; updatedAt?: number | null; readOnly?: boolean; lockedBy?: string; writers?: string[]; graphReadOnly?: boolean }
 export type GraphAccessRole = 'viewer' | 'editor' | 'deny'
@@ -79,7 +80,9 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
       if (read && [502, 503, 504].includes(response.status)) result = undefined
       else result = await response.json().catch(() => {
         if (controller?.signal.aborted) throw new DOMException('timeout', 'AbortError')
-        throw new Error(response.ok ? '图文件服务返回了无效数据' : `图文件服务暂时不可用（${response.status}），请稍后重试`)
+        if (response.ok) throw new Error('图文件服务返回了无效数据')
+        const message = `图文件服务暂时不可用（${response.status}），请稍后重试`
+        throw [502, 503, 504].includes(response.status) ? transientError(message) : new Error(message)
       })
       check() // A slow body must not return the old account's content after a switch.
     } catch (error) {
@@ -87,8 +90,8 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
       check() // An account switch outranks any network failure.
       const network = error instanceof TypeError || (error as Error)?.name === 'AbortError'
       if (!network) throw error
-      if (!read) throw new Error('网络连接中断，本次操作结果未知，请刷新确认后再重试')
-      if (transientAttempt >= 3) throw new Error(controller!.signal.aborted ? '读取超时，请检查网络后重新打开' : '网络连接失败，请检查网络后重新打开')
+      if (!read) throw transientError('网络连接中断，本次操作结果未知，请刷新确认后再重试')
+      if (transientAttempt >= 3) throw transientError(controller!.signal.aborted ? '读取超时，请检查网络后重新打开' : '网络连接失败，请检查网络后重新打开')
       await new Promise(resolve => setTimeout(resolve, 500 * 2 ** transientAttempt))
       return request(path, method, body, retry, transientAttempt + 1)
     }
@@ -101,7 +104,8 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
       return request(path, method, body, retry, transientAttempt + 1)
     }
     result ??= await response.json().catch(() => {
-      throw new Error(`图文件服务暂时不可用（${response.status}），请稍后重试`)
+      const message = `图文件服务暂时不可用（${response.status}），请稍后重试`
+      throw [502, 503, 504].includes(response.status) ? transientError(message) : new Error(message)
     })
     if (!response.ok) throw new Error(result.detail ?? '文件操作失败')
     return result

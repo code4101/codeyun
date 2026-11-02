@@ -6,12 +6,13 @@ import { nodeBodyState } from './documentRefs'
 import { graphFileName } from './fileName'
 import { createDocumentSync } from './documentSync'
 import { getGraphClipboard, setGraphClipboard } from './graphClipboard'
+import { isTransientError } from './transientError'
 import type { GallerySnapshot, GalleryCommand, GalleryCanvasDrag, GalleryDrop } from './gallery'
 
 /** Reusable host. Mount a fresh instance (key=documentId) when switching documents.
  * The caller supplies storage and owns navigation; the editor owns document semantics. */
 const props = defineProps<{ documentId: string; title: string; storage: GraphStorage; active?: boolean; detailsActive?: boolean; detailsTarget?: string; galleryActive?: boolean; sharedToolbar?: boolean; viewStateKey?: string }>()
-const emit = defineEmits<{ gallery: [value: GallerySnapshot]; galleryDrag: [value: GalleryCanvasDrag]; galleryDrop: [value: GalleryDrop]; status: [state: string]; error: [message: string]; loadFailed: []; saved: [value: { revision: number; updatedAt?: number }]; focus: []; hints: [value: { keys: string[]; items: { displayKey: string; title: string }[]; page: string }]; mode: [value: { mode: string; readOnly: boolean; color: number[] }]; auxiliary: [value: { tabs: { id: string; title: string }[]; active: string }]; menu: [items: WorkspaceMenuItem[]]; command: [command: string]; details: [value: GraphNodeDetails | null] }>()
+const emit = defineEmits<{ gallery: [value: GallerySnapshot]; galleryDrag: [value: GalleryCanvasDrag]; galleryDrop: [value: GalleryDrop]; status: [state: string]; error: [message: string]; errorCleared: [message: string]; loadFailed: []; saved: [value: { revision: number; updatedAt?: number }]; focus: []; hints: [value: { keys: string[]; items: { displayKey: string; title: string }[]; page: string }]; mode: [value: { mode: string; readOnly: boolean; color: number[] }]; auxiliary: [value: { tabs: { id: string; title: string }[]; active: string }]; menu: [items: WorkspaceMenuItem[]]; command: [command: string]; details: [value: GraphNodeDetails | null] }>()
 const frame = ref<HTMLIFrameElement>(), presented = ref(false)
 const session = crypto.randomUUID()
 const channel = 'codeyun.project-graph'
@@ -39,6 +40,10 @@ let booted = false
 let closed = false
 let failed = false
 let presentTimer: ReturnType<typeof setTimeout> | undefined
+// Background polling is retried by the next tick: a backend restart's gateway 502s stay
+// silent, only an outage longer than PULL_OUTAGE_MS is shown, and it clears on recovery.
+const PULL_OUTAGE_MS = 30000
+let pullFailingSince = 0, pullErrorShown = ''
 // Saves, remote probes and accepts are serialized on the host's revision/base.
 const sync = createDocumentSync(props.storage, props.documentId, () => props.title)
 // Start the file download while the editor bundle boots instead of after it.
@@ -63,7 +68,8 @@ async function openDocument(network: Promise<ReadResult>) {
     if (closed || !latest) return
     if (sync.offer(latest)) send('remote-check')
   }, error => {
-    if (closed) return
+    // A gateway blip: the next remote pull's head probe verifies the cached copy just the same.
+    if (closed || isTransientError(error)) return
     emit('loadFailed'); emit('error', `无法确认服务器上的最新版本，当前显示本机缓存：${error instanceof Error ? error.message : String(error)}`)
   })
   return { document: cached, cached: true, verify }
@@ -160,8 +166,17 @@ async function onMessage(event: MessageEvent) {
       respond({ revision: document.revision, mergedBytes: document.merged ? document.bytes : undefined })
       emit('saved', { revision: document.revision, updatedAt: document.updatedAt })
     } else if (message.type === 'remote-pull' && ready && props.storage.head) {
-      const result = await sync.pull(Number(message.payload?.known) || 0)
+      let result
+      try { result = await sync.pull(Number(message.payload?.known) || 0) } catch (error) {
+        if (closed || !isTransientError(error)) throw error
+        pullFailingSince ||= Date.now()
+        if (!pullErrorShown && Date.now() - pullFailingSince >= PULL_OUTAGE_MS) emit('error', pullErrorShown = `与服务器的同步中断：${error instanceof Error ? error.message : String(error)}`)
+        respond(null)
+        return
+      }
       if (closed) return
+      pullFailingSince = 0
+      if (pullErrorShown) { emit('errorCleared', pullErrorShown); pullErrorShown = '' }
       respond(result)
     } else if (message.type === 'remote-accept' && ready) {
       const revision = await sync.accept(Number(message.payload?.revision))

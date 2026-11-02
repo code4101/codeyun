@@ -18,7 +18,8 @@ const emit = defineEmits<{ change: [id: string, value: unknown[]]; document: [id
  * switching it to edit mode creates its independent document. The graph role governs references only; a linked document's own
  * ACL governs reading/editing/sharing it. */
 /** A blank node's first edit types into memory at once; its document is created in
- * the background and receives the draft before the linked editor takes over. */
+ * the background on the first keystroke (not on entering edit mode) and receives the
+ * draft before the linked editor takes over. Gateway blips retry by themselves. */
 type Pending = ReturnType<typeof createPendingDocument> & { nodeId: string }
 const pending = shallowRef<Pending | null>(null), pendingStatus = ref(''), pendingSeed = ref<unknown[]>([])
 const pendingActive = computed(() => !!pending.value && pending.value.nodeId === props.node?.id)
@@ -37,11 +38,16 @@ function startPending(nodeId: string, clientKey?: string, seed: unknown[] = []) 
       // Hand over only once every keystroke is in the document.
       if (state.status === 'saved') { editAfterCreate = nodeId; handoff.value = nodeId; pending.value = null; if (props.node?.id === nodeId) editing.value = true }
     } }), { nodeId })
-  pending.value = item; pendingSeed.value = seed; pendingStatus.value = 'creating'
+  pending.value = item; pendingSeed.value = seed; pendingStatus.value = item.status
   if (seed.length) item.input(seed)
-  void item.start()
   return item
 }
+/** Entering edit mode on a blank node and leaving without typing leaves nothing behind. */
+function dropIdlePending() {
+  if (pending.value?.status !== 'idle') return
+  pending.value.stop(); pending.value = null; pendingStatus.value = ''
+}
+onBeforeUnmount(() => pending.value?.stop())
 function retryPending() { if (pending.value) void pending.value.retry() }
 // Drafts left by a closed tab or failed allocation resume (create is idempotent per node).
 onMounted(() => {
@@ -101,6 +107,7 @@ let editAfterCreate: string | null = null
 // The pending intent survives the transient empty selection of an editor reopen.
 watch([() => props.node?.id, documentId], ([id, docId]) => {
   switchError.value = ''
+  if (pending.value && id !== pending.value.nodeId) dropIdlePending()
   if (pending.value && id === pending.value.nodeId) { editing.value = true; return }
   if (editAfterCreate && id === editAfterCreate && docId) { editAfterCreate = null; editing.value = true; return }
   if (id && id !== editAfterCreate) editAfterCreate = null
@@ -137,7 +144,7 @@ async function toggleMode() {
   }
   switching.value = true
   // Leaving edit mode first persists the final keystroke of either editor.
-  try { await (documentId.value ? linked.value?.flush() : editor.value?.flush()); editing.value = false; switchError.value = '' }
+  try { await (documentId.value ? linked.value?.flush() : editor.value?.flush()); editing.value = false; switchError.value = ''; dropIdlePending() }
   catch (error) { switchError.value = String(error) }
   finally { switching.value = false }
 }
@@ -235,7 +242,13 @@ const canPromote = computed(() => !!props.node && body.value.kind === 'inline' &
 function promote() { if (canPromote.value) request('promote') }
 // A late queued inline edit must never overwrite a node that is no longer inline.
 function inlineChange(id: string, value: string) {
-  if (id.endsWith(':pending')) { if (pending.value && id === pending.value.nodeId + ':pending') pending.value.input(readPlateContent(value)); return }
+  if (id.endsWith(':pending')) {
+    if (!pending.value || id !== pending.value.nodeId + ':pending') return
+    // The editor's own normalisation of the empty body is not an edit.
+    const next = readPlateContent(value)
+    if (pending.value.status !== 'idle' || hasPlateContent(next)) pending.value.input(next)
+    return
+  }
   if (!id || props.readOnly || props.node?.readOnly || (id === props.node?.id && body.value.kind !== 'inline')) return
   emit('change', id, readPlateContent(value))
 }
@@ -275,6 +288,7 @@ defineExpose({ canShare, pendingStatus, flush, organize, canOrganize, organizing
       <p>导入的正文文档未能恢复{{ body.originId ? `（原文档 #${body.originId}）` : '' }}，未与本地任何文档绑定。</p>
     </div>
     <p v-if="pendingFailed" class="pending-failed" role="alert">未保存 · <button type="button" @click="retryPending">重试</button></p>
+    <p v-else-if="pendingActive && pendingStatus === 'retrying'" class="pending-retrying" role="status">网络波动，正在自动重试保存…</p>
     <PlateEditor v-if="inlineNeeded" v-show="node && (pendingShown || body.kind === 'inline')" ref="editor" :model-value="content" :content-key="pendingShown ? `${node?.id}:pending` : body.kind === 'inline' ? node?.id ?? '' : ''" :read-only="pendingShown ? !editing || !pendingActive : !editing || !canEditGraph || body.kind !== 'inline'" @scoped-change="inlineChange" />
   </div>
 </template>

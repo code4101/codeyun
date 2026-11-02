@@ -285,9 +285,23 @@ async function save() {
     const unchanged = fingerprint() === before;
     project.projectState = unchanged ? ProjectState.Saved : ProjectState.Unsaved;
     send('status', { state: unchanged ? 'saved' : 'unsaved' });
-  })().catch(error => { failure = true; report(error); throw error; }).finally(() => { saving = null; });
+  })().then(() => { saveRetries = 0; }, error => {
+    // A backend restart answers 502/503/504 for a few seconds: retry with backoff (about two
+    // minutes in all) without alarming anyone; only a final or persistent failure is reported.
+    const delay = TRANSIENT_SAVE_ERROR.test(String(error)) && saveRetries < 8 ? Math.min(1000 * 2 ** saveRetries, 30000) : undefined;
+    failure = true;
+    if (delay === undefined) { saveRetries = 0; report(error); }
+    else {
+      saveRetries++; send('status', { state: 'retrying' });
+      clearTimeout(saveRetryTimer);
+      saveRetryTimer = setTimeout(() => { if (failure) void save().catch(() => {}); }, delay);
+    }
+    throw error;
+  }).finally(() => { saving = null; });
   return saving;
 }
+const TRANSIENT_SAVE_ERROR = /暂时不可用（50[234]）|网络连接中断|网络连接失败/;
+let saveRetries = 0, saveRetryTimer: ReturnType<typeof setTimeout> | undefined;
 
 window.addEventListener('message', async event => {
   const message = event.data;
