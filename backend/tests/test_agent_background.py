@@ -378,19 +378,3 @@ def test_cancel_api_requires_durable_local_record(monkeypatch, tmp_path):
         dispatch.cancel_agent_dispatch('a' * 32, expected_generation=0, reason='x')
 
 
-def test_local_route_failure_returns_to_main_without_provider_fallback(monkeypatch):
-    from types import SimpleNamespace
-    from backend.core.ai import chat
-    from backend.core.messaging.wechat_message_routing import classify_local
-    metadata = []
-    service = SimpleNamespace(store=SimpleNamespace(hook=lambda key: {'summary': ''},
-                              set_meta=lambda *args: metadata.append(args)))
-    calls = []
-    def unavailable(**kwargs):
-        calls.append(kwargs['provider_id'])
-        raise TimeoutError()
-    monkeypatch.setattr(chat, 'chat_with_provider', unavailable)
-    assert classify_local(service, {'key': 'fx', 'domain': 'fanxiu', 'account_id': 'bot'},
-                          {'seq': 3, 'sender_id': 'user'}, [])['action'] == 'defer'
-    assert calls == ['ollama']
-    assert metadata

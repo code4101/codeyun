@@ -1125,7 +1125,7 @@ def distinct_key(message: dict, others: list[dict], *, quote: bool = False) -> s
         key = first[:size].strip()
         if len(key) >= 4 and not any(rival.startswith(compact(key)) for rival in rivals):
             return key
-    if quote_exact(message, first) and not any(compact(text.splitlines()[0]) == compact(first) for text in texts):
+    if quote and quote_exact(message, first) and not any(compact(text.splitlines()[0]) == compact(first) for text in texts):
         return first
     raise ValueError(f"源消息前 {DISTINCT_KEY_MAX_CHARS} 字与聊天内其他消息重叠，无法唯一定位，未发送")
 
@@ -1142,6 +1142,18 @@ def refer_server_id(message: dict) -> str | None:
         match = re.search(r"<refermsg\b[\s\S]*?<svrid>\s*(\d+)\s*</svrid>", str(message.get("message_text") or ""))
         value = match and match.group(1)
     return str(value) if value else None
+
+
+def quote_text_matches(actual: str, expected: str) -> bool:
+    """Exact title, or the observed WeChat quote-title rotation of trailing emoji.
+
+    Account, new message ID, quote type and source identity are still checked by
+    wait_quote. Ordinary words cannot move, disappear or be added.
+    """
+    if actual == expected:
+        return True
+    suffix = re.search(r'[\U0001F300-\U0001FAFF\uFE0F]+$', expected)
+    return bool(suffix and actual == suffix.group() + expected[:suffix.start()])
 
 
 def wait_quote(storage, chat_id: str, sender_account_id: str, before: set, text: str, key: str,
@@ -1164,7 +1176,7 @@ def wait_quote(storage, chat_id: str, sender_account_id: str, before: set, text:
             appmsg = row.get("appmsg") or {}
             if str(row["server_id"]) in before or row.get("sender_username") != sender_account_id:
                 continue
-            if appmsg.get("app_type") == 57 and appmsg.get("title") == text:
+            if appmsg.get("app_type") == 57 and quote_text_matches(appmsg.get("title") or '', text):
                 quoted = refer_server_id(row)
                 if source_server_id is not None and quoted is not None:
                     if quoted != str(source_server_id):

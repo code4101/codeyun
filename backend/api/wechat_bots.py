@@ -53,10 +53,6 @@ class WechatBotGroupRename(BaseModel):
     new: str = Field(min_length=1, max_length=80)
 
 
-class WechatBotFollowGroup(BaseModel):
-    field: str = Field(min_length=1, max_length=40)
-
-
 def _edit(action):
     try:
         return action()
@@ -66,13 +62,10 @@ def _edit(action):
 
 @router.get("")
 def list_wechat_bots() -> dict:
-    """配置表：每行是一个旧 hook 或直连聊天，按用户排好的顺序；不含 wxid、chat_id 与凭据。
-
-    group_settings 是组头上设的档位/智能体；行的 overrides 列出与组值不同（单独设置）的字段。
-    """
+    """直连聊天配置表；组头设置直接批量写入成员，不存在额外继承状态。"""
     root = overview.default_root()
     settings = overview.load_group_settings(root)
-    return {"rows": overview.annotate_rows(default_rows(), settings), "options": overview.edit_options(),
+    return {"rows": default_rows(), "options": overview.edit_options(),
             "group_order": overview.load_group_order(root), "group_settings": settings}
 
 
@@ -83,12 +76,6 @@ def update_wechat_bot(row_id: str, payload: WechatBotFieldUpdate) -> dict:
     if payload.field == 'group':
         return _edit(lambda: overview.assign_group(root, [row_id], payload.value if isinstance(payload.value, str) else ''))
     return _edit(lambda: overview.update_entry(root, row_id, payload.field, payload.value))
-
-
-@router.post("/{row_id}/follow-group")
-def follow_wechat_bot_group(row_id: str, payload: WechatBotFollowGroup) -> dict:
-    """单条恢复跟组：把组头上的值写回这一条。"""
-    return _edit(lambda: overview.reset_to_group(overview.default_root(), row_id, payload.field))
 
 
 @router.put("/order")
@@ -116,7 +103,7 @@ def assign_wechat_bot_group(payload: WechatBotGroupMembers) -> dict:
 
 @router.put("/groups/settings")
 def set_wechat_bot_group_setting(payload: WechatBotGroupSetting) -> dict:
-    """组头上设档位/跟聊分钟/智能体（value 为 null 即取消）；跟组的成员一起改，单独设置过的不动。"""
+    """组头统一设置档位/跟聊分钟/智能体，覆盖全部适用成员；null 只清空组预设。"""
     return _edit(lambda: overview.set_group_setting(overview.default_root(), payload.group, payload.field,
                                                     payload.value))
 

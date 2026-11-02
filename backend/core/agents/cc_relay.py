@@ -117,8 +117,17 @@ def default_spawn(args: list[str], *, cwd: str, env: dict):
 
 
 def default_kill(pid: int) -> None:
-    from backend.core.messaging.wechat_claude import kill_process_tree
-    kill_process_tree(pid)
+    import psutil
+    try:
+        root = psutil.Process(pid)
+        processes = [*root.children(recursive=True), root]
+    except psutil.NoSuchProcess:
+        return
+    for process in processes:
+        try:
+            process.kill()
+        except psutil.NoSuchProcess:
+            pass
 
 
 

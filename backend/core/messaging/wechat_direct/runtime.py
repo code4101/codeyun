@@ -85,6 +85,7 @@ class DirectRuntime:
                     latest_seq=lambda account, chat_id: self.service.store.latest_sequence(account),
                     relay=self.relay, sender=self.sender, prompt_dir=self.prompt_dir, summarize=self.summarize,
                     enrich=self.content.enrich, stop_event=self.service.stop_event,
+                    control_reader=self.control_state,
                     attachment_sender=self.attachment_sender,
                     **({'wake_judge': self.wake_judge} if self.wake_judge else {}),
                     **({'quote_sender': self.quote_sender} if self.quote_sender else {}))
@@ -96,12 +97,28 @@ class DirectRuntime:
                 started.append(chat['key'])
         return started
 
+    def control_state(self, chat: dict) -> dict:
+        from backend.core.messaging.wechat_direct.control import state
+        unavailable = (bool(getattr(self.service, 'last_error', None))
+                       or hasattr(self.service, 'last_poll_at') and self.service.last_poll_at is None)
+        return {**state(chat), 'listener_unavailable': unavailable}
+
     @staticmethod
     def _load_chat(key: str) -> dict | None:
         return next((c for c in direct_config.load_config()['chats'] if c['key'] == key), None)
 
     def relay_for(self, chat: dict):
         return self.relay[chat.get('agent', 'cc')] if isinstance(self.relay, dict) else self.relay
+
+    def close(self):
+        """Drain background senders before the listener releases process ownership."""
+        for pool in [self.role_pool, *self.btw_pools.values()]:
+            pool.shutdown(wait=True, cancel_futures=True)
+        for worker in self.workers.values():
+            pool = worker.attachment_executor
+            if pool is not None:
+                pool.shutdown(wait=True, cancel_futures=True)
+        self.content.close()
 
     def reset_wake(self, key: str, minutes: int):
         worker = self.workers.get(key)
@@ -117,20 +134,21 @@ class DirectRuntime:
         if worker:
             worker.cancel()
 
+    def skip_disabled(self, chat: dict):
+        through = self.service.store.latest_sequence(chat['account_id'])
+        self.store.ensure_chat(chat['key'], through)
+        self.store.skip_through(chat['key'], through)
+
     # ---- 命令 ----
     def register(self, account_id: str, row: dict, *, role: str = '', agent: str = 'cc') -> str:
-        from backend.core.messaging.wechat_agent import OWNER_ACCOUNT, ROOT_DIR, load_config as load_legacy
+        from backend.core.messaging.wechat_agent import OWNER_ACCOUNT, ROOT_DIR
         from backend.core.messaging.wechat_group_registration import chat_display_name
         chat_id = row['chat_id']
-        if any(h['account_id'] == account_id and h['chat_id'] == chat_id for h in load_legacy().get('hooks', [])):
-            return '本聊天已有旧机器人（hook），不能登记为直连；请先移除旧配置'
         group = chat_id.endswith('@chatroom')
         title = chat_display_name(self.service.source(account_id), chat_id)
-        chat = {'key': direct_config.chat_key(chat_id), 'account_id': account_id, 'chat_id': chat_id,
-                'kind': 'group' if group else 'private', 'title': title,
-                'bot_name': commands.leading_mention_name(row['event']) or '机器人', 'cwd': str(ROOT_DIR),
-                'session_id': str(uuid.uuid4()), 'writers': [OWNER_ACCOUNT], 'agent': agent,
-                **auto_trigger({}, compose.member_count([row['event']]), private=not group)}
+        chat = direct_config.create_chat(account_id, chat_id, title,
+                    bot_name=commands.leading_mention_name(row['event']) or '机器人', cwd=str(ROOT_DIR),
+                    owner=OWNER_ACCOUNT, agent=agent, member_count=compose.member_count([row['event']]))
         current = direct_config.load_config()
         direct_config.save_config({**current, 'chats': [*current['chats'], chat]}, expected_config=current)
         self.store.ensure_chat(chat['key'], row['seq'])  # 从登记命令之后开始，不补历史
@@ -150,8 +168,11 @@ class DirectRuntime:
             lines.append('发送待核验（已暂停新任务）：' + '、'.join(str(r['id']) for r in pending))
         return '\n'.join(lines)
 
+    def status_all(self) -> str:
+        return '\n\n'.join(self.status_text(c) for c in direct_config.load_config()['chats']) or '尚未登记机器人'
+
     def send_full(self, chat: dict, row: dict):
-        turn = self.store.last_replied_turn(chat['key'])
+        turn = self.store.latest_turn(chat['key'])
         if not turn or not turn.get('raw_text'):
             return '还没有可以查看全文的回复'
         self._finish_command(row, output.full_parts(turn['raw_text']), kind='full')
@@ -169,10 +190,13 @@ class DirectRuntime:
         relay = self.relay_for(chat)
         exists = getattr(relay, 'session_exists', None)
         forkable = exists(chat['cwd'], main) if exists else cc_relay.transcript_path(chat['cwd'], main).exists()
+        prompt_file = self.prompt_dir / f"{chat['key']}.btw.md"
+        prompt_file.parent.mkdir(parents=True, exist_ok=True)
+        prompt_file.write_text(compose.system_prompt(chat, private=chat['kind'] == 'private'), encoding='utf-8')
         result = self.relay_for(chat).run(cwd=chat['cwd'], session_id=main if forkable else str(uuid.uuid4()), text=question,
                                 resume=forkable, fork=forkable, handoff=False, allowed_tools=BTW_TOOLS,
                                 idle_timeout=BTW_IDLE_SECONDS, tool_idle_timeout=BTW_IDLE_SECONDS,
-                                stop_event=self.service.stop_event)
+                                stop_event=self.service.stop_event, system_prompt_file=str(prompt_file))
         items = []
         if result.ok:
             body, items = attachments.split_attachments(result.text)
@@ -203,7 +227,7 @@ class DirectRuntime:
                                 text=ROLE_PROMPT.format(title=chat['title'], description=description),
                                 allowed_tools=list(cc_relay.READ_ONLY_TOOLS), stop_event=self.service.stop_event)
         if result.ok and result.text.strip():
-            commands._update(chat['key'], role=result.text.strip())
+            commands.update_chat(chat['key'], role=result.text.strip())
             text = f'{reply_prefix}职责预设已更新（下一轮生效）：\n{result.text.strip()}'
         else:
             text = f'{reply_prefix}职责预设生成失败：{result.error[:120]}'

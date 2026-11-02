@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  LOCAL_AGENTS, LOCATIONS, buildItems, dropRow, groupSequence, inputWidth, joinProcessor, localAgentChoices, locationChoices,
-  newGroupName, pilotLabel, selectWidth, splitProcessor, textWidth,
+  buildItems, dropRow, groupOrderLabel, groupSequence, inputWidth, newGroupName, selectWidth, textWidth,
 } from './layout.ts'
 
 const rows = [
@@ -11,6 +10,11 @@ const rows = [
   { id: 'c', group: '' },
   { id: 'd', group: '乙' },
 ]
+
+test('group numbering uses Excel columns across letter boundaries', () => {
+  assert.deepEqual([0, 1, 25, 26, 27, 51, 52, 701, 702].map(groupOrderLabel),
+    ['A', 'B', 'Z', 'AA', 'AB', 'AZ', 'BA', 'ZZ', 'AAA'])
+})
 
 test('saved order first, empty new groups kept, ungrouped last', () => {
   assert.deepEqual(groupSequence(rows, ['乙', '空组']), ['乙', '空组', '甲', ''])
@@ -71,38 +75,3 @@ test('new group name avoids duplicates', () => {
   assert.equal(newGroupName(['新分组', '新分组2']), '新分组3')
 })
 
-test('processor splits into location + agent and joins back', () => {
-  const cases: [string, string, string | null][] = [
-    ['claude', 'local', 'claude'], ['codex', 'local', 'codex'], ['ds', 'local', 'ds'],
-    ['lingnet', 'lingnet', null], ['device_agent', 'device_agent', null],
-  ]
-  for (const [processor, location, agent] of cases) {
-    const parts = splitProcessor(processor)
-    assert.deepEqual(parts, { location, agent, pilot: null })
-    assert.equal(joinProcessor(parts.location!, parts.agent), processor)
-  }
-  assert.deepEqual(splitProcessor(null), { location: null, agent: null, pilot: null })
-})
-
-test('switching back to local keeps agent or falls back to default; remote ignores agent', () => {
-  assert.equal(joinProcessor('local', null), 'codex')
-  assert.equal(joinProcessor('local', 'ds'), 'ds')
-  assert.equal(joinProcessor('lingnet', 'claude'), 'lingnet')
-})
-
-test('pilot processors are read-only, never offered in dropdowns', () => {
-  const all = ['claude', 'codex', 'device_agent', 'dot_pull', 'dots', 'ds', 'lingnet']
-  assert.deepEqual(splitProcessor('dots'), { location: null, agent: null, pilot: 'dots' })
-  assert.deepEqual(splitProcessor('dot_pull').pilot, 'dot_pull')
-  assert.equal(pilotLabel('dots'), '未来社专用（dots）')
-  const offered = [...locationChoices(all), ...localAgentChoices(all)]
-  assert.deepEqual(offered.map((c) => c.value), ['local', 'lingnet', 'device_agent', 'claude', 'codex', 'ds'])
-  assert.ok(offered.every((c) => !/^[a-z_]+$/.test(c.label)), 'labels are display names, not internal ids')
-})
-
-test('choices follow what backend allows', () => {
-  assert.deepEqual(locationChoices(['lingnet']).map((c) => c.value), ['lingnet'])
-  assert.deepEqual(localAgentChoices(['codex', 'dots']).map((c) => c.label), ['Codex'])
-  assert.equal(selectWidth(LOCATIONS.map((c) => c.label)), textWidth('转交 Mac 灵网') + 36)
-  assert.ok(LOCAL_AGENTS.find((c) => c.value === 'ds')!.label.includes('DeepSeek'))
-})

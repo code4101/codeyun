@@ -12,7 +12,7 @@ import time
 
 from backend.core.agents import cc_relay
 from backend.core.messaging.wechat_content import ATTACHMENT_INSTRUCTIONS, attachments_loading
-from backend.core.messaging.wechat_direct import attachments, compose, output, wake
+from backend.core.messaging.wechat_direct import attachments, compose, output, security, wake
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ class DirectWorker:
                  monotonic=time.monotonic, progress_after: float = 60, attachment_wait: float = ATTACHMENT_WAIT_SECONDS,
                  idle_timeout: float = IDLE_TIMEOUT_SECONDS, poll_seconds: float = 1,
                  attachment_sender=None, attachment_executor=None, file_wait: float = FILE_WAIT_SECONDS,
-                 thumbnail_lookup=None, wake_judge=wake.qwen_judge, quote_sender=None):
+                 thumbnail_lookup=None, wake_judge=wake.qwen_judge, quote_sender=None, control_reader=None):
         self.key = key
         self.load_chat, self.store, self.read_events, self.latest_seq = load_chat, store, read_events, latest_seq
         self.relay, self.sender, self.summarize, self.enrich = relay, sender, summarize, enrich
@@ -74,7 +74,9 @@ class DirectWorker:
         self.thumbnail_lookup = thumbnail_lookup  # None：attachments.cached_thumbnail（只读缓存）
         self.wake_judge = wake_judge
         self.quote_sender = quote_sender  # None：不引用；群回复由 wechat_media_delivery.reply_quoting 决定是否引用
-        self.wake =wake.WakeState()  # 只在内存：重载后回到未唤醒
+        self.control_reader = control_reader
+        self.wake = wake.WakeState()
+        self.wake.until = self.store.follow_until(self.key)
         self.judged: dict[int, bool] = {}  # 已判过的消息（每条只判一次）
         self.implicit: set[int] = set()  # qwen 判「是」、尚未提交的消息 seq
         self.private_like = False
@@ -99,11 +101,34 @@ class DirectWorker:
 
     def step(self) -> str:
         chat = self.load_chat(self.key)
-        if not chat or not chat.get('enabled', True):
+        if not chat:
             self._reset()
             return 'disabled'
         if self.store.uncertain_sends(self.key):
             return 'uncertain'
+        control = self.control_reader(chat) if self.control_reader else {}
+        lease = control.get('execution_owner') or {}
+        if (control.get('maintenance') or control.get('listener_unavailable')
+                or lease.get('thread_id') and lease.get('expires_at', 0) > self.clock()):
+            return 'paused'
+        if (control.get('supervision') or {}).get('instructions'):
+            chat = {**chat, 'role': chat.get('role', '') + '\n所有者管理指导：' + control['supervision']['instructions']}
+        if not chat.get('enabled', True):
+            through = self.latest_seq(chat['account_id'], chat['chat_id'])
+            self.store.ensure_chat(self.key, through)
+            self.store.skip_through(self.key, through)
+            self._reset()
+            return 'disabled'
+        ready = self.store.ready_reply(self.key)
+        if ready:
+            from types import SimpleNamespace
+            if any(s['kind'] in {'reply', 'image', 'file'} for s in self.store.sends(ready['id'])):
+                self.store.finish_turn(ready['id'], status='failed', raw_text=ready['raw_text'],
+                                       error='回复投递曾被中断；保留原文待核验，不重复发送')
+                return 'failed'
+            context = ready['delivery_context']
+            return self._finish_result(chat, SimpleNamespace(text=ready['raw_text']), ready['id'],
+                                       context['payload'], context['asked'], context['writer'], context['private'])
         now = self.monotonic()
         if now < self.retry_after:
             return 'backoff'
@@ -112,6 +137,20 @@ class DirectWorker:
             self.cursor_ready = True
         cursor = self.store.cursor(self.key)
         events, commands = self.read_events(chat['account_id'], chat['chat_id'], cursor)
+        # Only consume a rejected prefix. A valid question before it must keep
+        # its cursor until the model accepts it, including after a failed run.
+        ignored = [e for e in events if security.rejection_reason(e)]
+        if ignored:
+            admitted = [e for e in events if security.rejection_reason(e) is None]
+            boundary = min((e['seq'] for e in admitted), default=float('inf'))
+            through = max((e['seq'] for e in ignored if e['seq'] < boundary), default=cursor)
+            if through > cursor:
+                self.store.skip_through(self.key, through)
+                cursor = through
+            for e in ignored:
+                self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                    message=f"已静默忽略未授权管理指令 seq={e['seq']} reason={security.rejection_reason(e)}")
+            events = admitted
         if events and chat.get('kind') == 'group':
             chat = self._refresh_auto_trigger(chat, events)
         self._judge_wake(chat, events, commands, cursor)
@@ -141,6 +180,11 @@ class DirectWorker:
                 return 'loading'
             lookup = self.thumbnail_lookup or attachments.cached_thumbnail
             selected = [_give_up_loading(m, chat, lookup, wait) for m in selected]
+        selected = [e for e in selected if security.rejection_reason(e) is None]
+        if not compose.triggers(selected, chat, commands, frozenset(self.implicit)):
+            self.store.skip_through(self.key, through)  # 如语音转写后才发现的攻击，不调用模型
+            self._reset()
+            return 'ignored'
         return self._run_turn(chat, selected, through, private)
 
     def _refresh_auto_trigger(self, chat: dict, events: list[dict]) -> dict:
@@ -150,8 +194,8 @@ class DirectWorker:
         if not changes:
             return chat
         try:
-            from backend.core.messaging.wechat_direct.commands import _update
-            _update(self.key, **changes)
+            from backend.core.messaging.wechat_direct.commands import update_chat
+            update_chat(self.key, **changes)
             logger.info('wechat direct %s auto trigger -> %s', self.key, changes['trigger_mode'])
             return {**chat, **changes}
         except Exception:
@@ -208,6 +252,16 @@ class DirectWorker:
 
         def on_event(event):
             runtime['last_event_at'] = self.clock()
+            if event.get('type') == 'thread.started' and event.get('thread_id') != runtime['session_id']:
+                new = event['thread_id']
+                old = runtime['session_id']
+                runtime['session_id'] = new
+                self.store.record_relay(turn, relays=runtime['relays'], generation=runtime['generation'], session_id=new)
+                try:
+                    self.save_session(self.key, old, new)
+                except Exception as exc:
+                    self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                        message=f'会话配置待同步：{new}；{type(exc).__name__}: {exc}'[:1800])
             latest = progress_text(event)
             if latest:
                 runtime['latest'] = latest
@@ -256,47 +310,24 @@ class DirectWorker:
                 done.set()
             self.busy = False
             self.runtime = self.turn_stop = None
+        if result.ok:
+            self.store.stage_reply(turn, text=result.text, session_id=result.session_id or runtime['session_id'],
+                                   context={'payload': payload, 'asked': asked, 'writer': writer, 'private': private})
         if result.session_id and result.session_id != runtime['session_id'] and result.accepted:
             # cx 的会话 id 由 codex 分配（首轮或接替后）：写回 direct.json，下一轮 resume 它
-            self.save_session(self.key, runtime['session_id'], result.session_id)
+            try:
+                self.save_session(self.key, runtime['session_id'], result.session_id)
+            except Exception as exc:
+                self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                    message=f'会话配置待同步：{result.session_id}；{type(exc).__name__}: {exc}'[:1800])
         if result.ok:
-            self.unaccepted_notified = False
-            from backend.core.messaging.wechat_reply_policy import extract_operational_notes
-            from backend.core.messaging.wechat_media_delivery import extract_quote_directive, find_quote_targets
-            text, notes = extract_operational_notes(result.text)
-            for note in notes:
-                self.store.record_operational_notice(self.key, **note)
-            text, quote_id, quote_error = extract_quote_directive(text)
-            explicit_quote = quote_id is not None or quote_error is not None
-            if quote_id is not None and quote_error is None:
-                try:
-                    found = find_quote_targets(chat['chat_id'], sender_account_id=chat['account_id'], local_id=quote_id)
-                    if found['status'] != 'found':
-                        quote_error = found.get('reason') or found['status']
-                except Exception as exc:
-                    quote_error = str(exc)[:120]
-            if quote_error:
-                text = f'（未能引用指定的历史消息：{quote_error}）\n{text}'
-                quote_id = None
-            body, items = attachments.split_attachments('' if text.strip() == 'CODECLAW_SILENT' else text)
-            items = attachments.guard_paths(items, cwd=chat['cwd'], writer=writer)
-            rendered = output.render_reply(body, limit=chat['summary_limit'], question=payload['text'],
-                                           summarize=self.summarize, rewrite=chat.get('qwen_rewrite', True)) \
-                if body else {'mode': 'raw', 'text': ''}
-            # 群里回复较早的问题：之后有别人发言时首段引用它（是否引用由 quote_sender 在发送时判断）
-            target = max((m for m in asked if str(m.get('local_id') or '').isdigit()),
-                         key=lambda m: m['seq'], default=None) if not private else None
-            sent = all(self._send(chat, part, kind='reply', turn=turn,  # 发出回复也会重新计满唤醒（见 _send）
-                                  quote_local_id=(quote_id if explicit_quote else int(target['local_id']) if target else None)
-                                      if index == 0 else None, quote_required=explicit_quote and quote_id is not None)
-                       for index, part in enumerate(output.split_wechat_text(rendered['text'], output.FULL_PART_CHARS)
-                                                    if rendered['text'] else []))
-            if items and sent:  # 正文发送不确定时不发附件，避免重复或错乱
-                self._submit_attachments(chat, items, turn)
-            self.store.finish_turn(turn, status='replied' if sent else 'failed', raw_text=body,
-                                   sent_text=rendered['text'], summarized=rendered['mode'] == 'summary',
-                                   error=None if sent else '发送结果不确定，未自动重发')
-            return 'replied' if sent else 'uncertain'
+            try:
+                return self._finish_result(chat, result, turn, payload, asked, writer, private)
+            except Exception as exc:
+                error = f'回复处理失败：{type(exc).__name__}: {exc}'[:500]
+                self.store.finish_turn(turn, status='failed', raw_text=result.text, error=error)
+                self._send(chat, error, kind='notice', turn=turn)
+                return 'failed'
         if result.status == 'stopped':
             self.store.finish_turn(turn, status='interrupted', error='stopped')
             return 'stopped'
@@ -308,6 +339,58 @@ class DirectWorker:
             self.unaccepted_notified = True
             self.retry_after = self.monotonic() + FAILURE_BACKOFF_SECONDS  # 未接收的消息下次重带，避免空转
         return 'failed'
+
+    def _finish_result(self, chat, result, turn, payload, asked, writer, private):
+        self.unaccepted_notified = False
+        from backend.core.messaging.wechat_reply_policy import extract_operational_notes
+        from backend.core.messaging.wechat_media_delivery import extract_quote_directive, find_quote_targets
+        text, notes = extract_operational_notes(result.text)
+        for note in notes:
+            self.store.record_operational_notice(self.key, **note)
+        text, quote_text, text_error = output.extract_quote_text(text)
+        text, quote_id, quote_error = extract_quote_directive(text)
+        quote_error = quote_error or text_error or ('只能指定一个引用目标' if quote_text and quote_id is not None else None)
+        explicit_quote = quote_id is not None or quote_text is not None or quote_error is not None
+        if (quote_id is not None or quote_text) and quote_error is None:
+            try:
+                query = {'text': quote_text, 'exclude_local_ids': [int(m['local_id']) for m in asked
+                         if str(m.get('local_id', '')).isdigit()]} if quote_text else {'local_id': quote_id}
+                found = find_quote_targets(chat['chat_id'], sender_account_id=chat['account_id'], **query)
+                if found['status'] != 'found':
+                    quote_error = found.get('reason') or found['status']
+                    if found['status'] == 'ambiguous':
+                        quote_error = '找到多条匹配消息，请指定消息ID：' + '；'.join(
+                            f"{m['local_id']} {m.get('text', '')[:50]}" for m in found.get('candidates', []))
+                elif quote_text:
+                    quote_id = found['target']['local_id']
+            except Exception as exc:
+                quote_error = str(exc)[:120]
+        if quote_error:
+            text = f'（未能引用指定的历史消息：{quote_error}）\n{text}'
+            quote_id = None
+        body, items = attachments.split_attachments('' if text.strip() == 'CODECLAW_SILENT' else text)
+        items = attachments.guard_paths(items, cwd=chat['cwd'], writer=writer)
+        rendered = output.render_reply(body, limit=chat['summary_limit'], question=payload['text'],
+                                       summarize=self.summarize, rewrite=chat.get('qwen_rewrite', True)) \
+            if body else {'mode': 'raw', 'text': ''}
+        # 群里回复较早的问题：之后有别人发言时首段引用它（是否引用由 quote_sender 在发送时判断）
+        target = max((m for m in asked if str(m.get('local_id') or '').isdigit()),
+                     key=lambda m: m['seq'], default=None) if not private else None
+        parts = output.split_wechat_text(rendered['text'], output.FULL_PART_CHARS) if rendered['text'] else []
+        if quote_id is not None and parts and '\n' in parts[0]:
+            first, rest = parts[0].split('\n', 1)
+            parts = [first, *output.split_wechat_text(rest, output.FULL_PART_CHARS), *parts[1:]]
+        sent = all(self._send(chat, part, kind='reply', turn=turn,
+                              quote_local_id=(quote_id if explicit_quote else int(target['local_id']) if target else None)
+                                  if index == 0 else None, quote_required=explicit_quote and quote_id is not None)
+                   for index, part in enumerate(parts))
+        if items and sent:  # 正文发送不确定时不发附件，避免重复或错乱
+            self._submit_attachments(chat, items, turn)
+        self.store.finish_turn(turn, status='replied' if sent else 'failed', raw_text=body,
+                               sent_text=rendered['text'], summarized=rendered['mode'] == 'summary',
+                               error=None if sent else '发送结果不确定，未自动重发')
+        return 'replied' if sent else 'uncertain'
+
 
     def _submit_attachments(self, chat: dict, items: list[dict], turn: int):
         if self.attachment_executor is None:
@@ -348,11 +431,13 @@ class DirectWorker:
                 if yes:
                     self.implicit.add(event['seq'])
                     self.wake.touch(at, minutes)
+        self.store.set_follow_until(self.key, self.wake.until)
 
     def touch_wake(self, at: float | None = None):
         """机器人发出回复（含 /btw）：重新计满唤醒。"""
         chat = self.load_chat(self.key) or {}
         self.wake.touch(self.clock() if at is None else at, follow_minutes(chat))
+        self.store.set_follow_until(self.key, self.wake.until)
 
     def reset_wake(self, minutes: int):
         """/bot wake 改时长：0 立即关闭；正在唤醒中则从现在起按新值计满；未唤醒的不变（等下一次 @）。"""
@@ -361,6 +446,7 @@ class DirectWorker:
             self.wake.until = 0.0
         elif self.wake.awake(now):
             self.wake.until = now + minutes * 60
+        self.store.set_follow_until(self.key, self.wake.until)
 
     def wake_status(self, chat: dict) -> dict | None:
         """/status 用；私聊和两人群返回 None（不显示）。"""
@@ -462,6 +548,7 @@ class TurnSupplements:
                                                       command_seqs=commands)
         if w.enrich:
             selected = w.enrich(selected, chat['account_id'], chat['chat_id'], private=self.private)
+        selected = [e for e in selected if security.rejection_reason(e) is None]
         if not selected or attachments_loading(selected):
             return None
         payload = compose.format_submission(selected, chat, private=self.private, focus=None)
@@ -566,7 +653,8 @@ class WakeContext:
 
     def _eligible(self, event: dict, commands) -> bool:
         return (event.get('chat_id') == self.chat['chat_id'] and bool(event.get('sender_id'))
-                and event.get('seq') not in commands and str(event.get('message_type')) not in compose.SYSTEM_TYPES)
+                and event.get('seq') not in commands and str(event.get('message_type')) not in compose.SYSTEM_TYPES
+                and security.rejection_reason(event) is None)
 
     def _load_older(self):
         self.older = []

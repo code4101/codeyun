@@ -202,6 +202,8 @@ class CxRunner:
                 config = {'config': {'developer_instructions': instructions}} if instructions else {}
                 thread = client.rpc('thread/start', {**params, **config})['thread']
             current = thread['id']
+            if on_event:
+                on_event({'type': 'thread.started', 'thread_id': current})
             with client.lock:
                 client.run_threads[current] = client.run_threads.get(current, 0) + 1
             inputs = [{'type': 'text', 'text': text}] + [{'type': 'localImage', 'path': str(i)} for i in images]
@@ -398,8 +400,10 @@ class CxRunner:
                     last_text = item['text']
             elif kind == 'turn.completed':
                 completed = True
+                break  # Native completion owns the result; a lingering CLI pipe must not turn it into a timeout.
             elif kind == 'turn.failed':
                 failure = str((event.get('error') or {}).get('message') or kind)
+                break
             if kind == 'error':  # 可能是瞬时重连；只有轮次没完成时才作为失败原因
                 last_error = str(event.get('message') or kind)
                 reconnecting_since = reconnecting_since or time.monotonic()
@@ -409,12 +413,16 @@ class CxRunner:
             self._record(current, digest)
         if status in {'stopped', 'timeout', 'stalled', 'reconnecting'}:
             self.kill(process.pid)
+        terminal_cleanup = False
         try:
-            exit_code = process.wait(timeout=30)
+            exit_code = process.wait(timeout=5 if completed else 30)
         except subprocess.TimeoutExpired:
             self.kill(process.pid)
             exit_code = process.wait(timeout=10)
+            terminal_cleanup = completed and not failure
         summary = {'events': counts}
+        if terminal_cleanup:
+            summary['terminal_process_cleanup'] = True
         if status == 'stalled':
             return TurnResult('retryable', last_text, f'stalled: no events for {limit:.0f}s', current, exit_code,
                               summary, accepted)
@@ -424,7 +432,7 @@ class CxRunner:
         if status:
             return TurnResult(status, last_text, status, current, exit_code, summary, accepted)
         time.sleep(0.05)
-        status, error = classify_cx(completed, failure or ('' if completed else last_error), exit_code,
+        status, error = classify_cx(completed, failure or ('' if completed else last_error), 0 if terminal_cleanup else exit_code,
                                     ''.join(stderr))
         if status == 'ok' and not last_text.strip():
             # 实测偶发：turn.completed 但没有任何 agent_message。按可续流处理，绝不发空回复

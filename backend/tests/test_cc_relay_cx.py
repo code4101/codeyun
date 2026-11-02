@@ -2,6 +2,7 @@ import io
 import json
 import threading
 import time
+import subprocess
 
 from backend.core.agents.cc_relay import CcRelay
 from backend.core.agents.cx_runner import BACKGROUND_UPDATE, CxRunner, rollout_path, rollout_segments
@@ -46,6 +47,23 @@ class Proc:
 
     def wait(self, timeout=None):
         return self.exit_code
+
+
+def test_native_completion_wins_over_a_lingering_cli_process(tmp_path):
+    class Lingering(Proc):
+        killed = False
+        def wait(self, timeout=None):
+            if not self.killed:
+                raise subprocess.TimeoutExpired('codex', timeout)
+            return -9
+    process = Lingering(STARTED + DONE, hang=True)
+    def kill(pid):
+        process.killed = True
+        process.hang.set()
+    runner = CxRunner(spawn=lambda *a, **kw: process, kill=kill)
+    result = runner.run_turn(cwd=tmp_path, session_id=THREAD, text='hi', resume=False, allowed_tools=[])
+    assert result.ok and result.text == 'OK' and process.killed
+    assert result.summary['terminal_process_cleanup'] is True
 
 
 class Script:

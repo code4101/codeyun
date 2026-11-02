@@ -17,6 +17,7 @@ import { computed } from 'vue'
 const props = withDefaults(defineProps<{
   index: number
   total: number
+  label?: string
   disabled?: boolean
   size?: 'xs' | 'sm' | 'md'
   pad?: boolean
@@ -31,6 +32,7 @@ const props = withDefaults(defineProps<{
 })
 
 const orderLabel = computed(() => {
+  if (props.label !== undefined) return props.label
   const order = String(props.index + 1)
   if (!props.pad || props.total < 10) {
     return order

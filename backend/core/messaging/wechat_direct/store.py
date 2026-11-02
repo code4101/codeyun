@@ -10,7 +10,7 @@ from pathlib import Path
 import sqlite3
 import time
 
-TURN_STATUSES = {'running', 'replied', 'failed', 'interrupted'}
+TURN_STATUSES = {'running', 'ready', 'replied', 'failed', 'interrupted'}
 SEND_KINDS = {'reply', 'progress', 'notice', 'full', 'btw', 'image', 'file'}  # 仅 reply 属于对话流
 SEND_STATUSES = {'sending', 'sent', 'uncertain', 'failed'}  # failed：附件发送失败，不重试
 
@@ -47,7 +47,8 @@ def direct_turns_running(path: Path) -> bool:
     try:
         conn = sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True, timeout=5)
         try:
-            return conn.execute("SELECT 1 FROM turns WHERE status='running' LIMIT 1").fetchone() is not None
+            return (conn.execute("SELECT 1 FROM turns WHERE status='running' LIMIT 1").fetchone() is not None
+                    or conn.execute("SELECT 1 FROM sends WHERE status='sending' LIMIT 1").fetchone() is not None)
         finally:
             conn.close()
     except sqlite3.Error:
@@ -86,6 +87,10 @@ class DirectStore:
                     chat_key TEXT NOT NULL, message TEXT NOT NULL, created REAL NOT NULL,
                     PRIMARY KEY(chat_key,message));
             """)
+            if 'awake_until' not in {r[1] for r in conn.execute('PRAGMA table_info(chats)')}:
+                conn.execute('ALTER TABLE chats ADD COLUMN awake_until REAL NOT NULL DEFAULT 0')
+            if 'delivery_context' not in {r[1] for r in conn.execute('PRAGMA table_info(turns)')}:
+                conn.execute('ALTER TABLE turns ADD COLUMN delivery_context TEXT')
         finally:
             conn.close()
 
@@ -108,8 +113,23 @@ class DirectStore:
     def ensure_chat(self, key: str, cursor_seq: int) -> int:
         """首次登记时把游标放到登记时刻的最新 seq，历史消息不补交；已登记的保持原游标。"""
         with self.transaction() as conn:
-            conn.execute('INSERT OR IGNORE INTO chats VALUES(?,?,?)', (key, cursor_seq, time.time()))
+            conn.execute('INSERT OR IGNORE INTO chats(key,cursor_seq,updated) VALUES(?,?,?)', (key, cursor_seq, time.time()))
             return conn.execute('SELECT cursor_seq FROM chats WHERE key=?', (key,)).fetchone()[0]
+
+    def follow_until(self, key: str) -> float:
+        with self.transaction(write=False) as conn:
+            row = conn.execute('SELECT awake_until FROM chats WHERE key=?', (key,)).fetchone()
+            return row[0] if row else 0.0
+
+    def set_follow_until(self, key: str, until: float):
+        with self.transaction() as conn:
+            conn.execute('UPDATE chats SET awake_until=? WHERE key=?', (until, key))
+
+    def skip_through(self, key: str, through: int):
+        """Explicitly discard disabled-period backlog; never move a cursor backwards."""
+        with self.transaction() as conn:
+            conn.execute('UPDATE chats SET cursor_seq=MAX(cursor_seq,?),updated=? WHERE key=?',
+                         (through, time.time(), key))
 
     def cursor(self, key: str) -> int:
         with self.transaction(write=False) as conn:
@@ -120,7 +140,7 @@ class DirectStore:
     def begin_turn(self, key: str, *, session_id: str, seqs: list[int], through_seq: int, prompt: str) -> int:
         """登记一轮（不推进游标）；同一聊天同时只允许一轮 running。游标在 accept_turn 时才前移。"""
         with self.transaction() as conn:
-            if conn.execute("SELECT 1 FROM turns WHERE chat_key=? AND status='running'", (key,)).fetchone():
+            if conn.execute("SELECT 1 FROM turns WHERE chat_key=? AND status IN ('running','ready')", (key,)).fetchone():
                 raise RuntimeError('该聊天已有正在执行的轮次')
             row = conn.execute('SELECT cursor_seq FROM chats WHERE key=?', (key,)).fetchone()
             if row is None or through_seq <= row[0]:
@@ -192,9 +212,32 @@ class DirectStore:
             raise ValueError('Invalid turn status')
         with self.transaction() as conn:
             if not conn.execute('UPDATE turns SET status=?,raw_text=?,sent_text=?,summarized=?,error=?,finished=? '
-                                "WHERE id=? AND status='running'",
+                                "WHERE id=? AND status IN ('running','ready')",
                                 (status, raw_text, sent_text, int(summarized), error, time.time(), turn_id)).rowcount:
                 raise RuntimeError('轮次不在执行中')
+
+    def stage_reply(self, turn_id: int, *, text: str, session_id: str, context: dict, evidence: str = ''):
+        """Persist a completed model result before session-config updates or delivery.
+
+        Evidence is required when recovering a result outside the live worker.
+        Staged replies survive restart and are delivered without rerunning AI.
+        """
+        with self.transaction() as conn:
+            if conn.execute('SELECT 1 FROM sends WHERE turn_id=?', (turn_id,)).fetchone():
+                # Progress/notice is harmless; a possibly sent answer must never be restaged.
+                if conn.execute("SELECT 1 FROM sends WHERE turn_id=? AND kind IN ('reply','image','file')", (turn_id,)).fetchone():
+                    raise ValueError('该轮已有发送记录，不能重复准备回复')
+            changed = conn.execute("UPDATE turns SET status='ready',raw_text=?,session_id=?,delivery_context=?,error=? "
+                                   "WHERE id=? AND status='running'",
+                                   (text, session_id, json.dumps(context, ensure_ascii=False), evidence or None, turn_id)).rowcount
+            if not changed:
+                raise ValueError('轮次不在执行中')
+
+    def ready_reply(self, key: str) -> dict | None:
+        row = self._one_turn("SELECT * FROM turns WHERE chat_key=? AND status='ready' ORDER BY id LIMIT 1", (key,))
+        if row:
+            row['delivery_context'] = json.loads(row['delivery_context'])
+        return row
 
     def _one_turn(self, sql: str, args: tuple) -> dict | None:
         with self.transaction(write=False) as conn:
@@ -268,3 +311,41 @@ class DirectStore:
             raise ValueError('Invalid operational notice')
         with self.transaction() as conn:
             conn.execute('INSERT OR IGNORE INTO operational_notes VALUES(?,?,?)', (key, message, time.time()))
+
+    def confirm_delivered_turn(self, turn_id: int, *, evidence: str):
+        """Owner confirms a formerly uncertain reply after verifying its complete delivery.
+
+        The entire planned text must have sent receipts, and no delivery may
+        remain uncertain. This changes records only and never sends anything.
+        """
+        if not evidence.strip():
+            raise ValueError('须提供完整送达的核验依据')
+        with self.transaction() as conn:
+            turn = conn.execute('SELECT * FROM turns WHERE id=?', (turn_id,)).fetchone()
+            sends = conn.execute('SELECT * FROM sends WHERE turn_id=? ORDER BY id', (turn_id,)).fetchall()
+            answers = [r for r in sends if r['kind'] == 'reply']
+            compact = lambda text: ''.join((text or '').split())
+            if (not turn or turn['status'] != 'failed' or not answers
+                    or any(r['status'] != 'sent' for r in sends)
+                    or compact(''.join(r['text'] for r in answers)) != compact(turn['sent_text'])):
+                raise ValueError('该轮完整投递尚未核验，不能清除失败状态')
+            context = json.loads(turn['delivery_context'] or '{}')
+            context['delivery_confirmation'] = {'evidence': evidence, 'at': time.time()}
+            conn.execute("UPDATE turns SET status='replied',error=NULL,delivery_context=? WHERE id=?",
+                         (json.dumps(context, ensure_ascii=False), turn_id))
+
+    def operational_notices(self, key: str) -> list[dict]:
+        with self.transaction(write=False) as conn:
+            return [dict(r) for r in conn.execute('SELECT * FROM operational_notes WHERE chat_key=? ORDER BY created', (key,))]
+
+    def chat_status(self, chats: list[dict]) -> list[dict]:
+        """Configured direct chats only; archived hook state cannot affect live health."""
+        result = []
+        for chat in chats:
+            turn = self.latest_turn(chat['key'])
+            uncertain = self.uncertain_sends(chat['key'])
+            result.append({'key': chat['key'], 'title': chat['title'], 'enabled': chat['enabled'],
+                           'status': 'uncertain' if uncertain else turn['status'] if turn else 'idle',
+                           'last_error': turn.get('error') if turn else None,
+                           'uncertain_send_ids': [r['id'] for r in uncertain]})
+        return result

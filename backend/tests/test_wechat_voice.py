@@ -19,6 +19,10 @@ def storage(tmp_path):
         db.execute(f'CREATE TABLE "{table}"(local_id INTEGER, local_type INTEGER, server_id INTEGER, message_content TEXT)')
         db.execute(f'INSERT INTO "{table}" VALUES(52,34,123,?)',('<msg><voicemsg voicelength="400"/></msg>',))
         db.execute(f'INSERT INTO "{table}" VALUES(53,1,124,"text")')
+        db.execute('CREATE TABLE Name2Id(user_name TEXT)')
+        for column in ('real_sender_id', 'sort_seq', 'create_time', 'status', 'upload_status',
+                       'download_status', 'server_seq', 'origin_source', 'source', 'compress_content', 'packed_info_data'):
+            db.execute(f'ALTER TABLE "{table}" ADD COLUMN {column}')
     with sqlite3.connect(root/'message/media_0.db') as db:
         db.execute('CREATE TABLE Name2Id(user_name TEXT)')
         db.executemany('INSERT INTO Name2Id VALUES(?)',[('wxid_chat_a',),('wxid_chat_b',)])
@@ -90,7 +94,6 @@ def test_official_voice_metadata_validates_status_and_ignores_other_fields(stora
     assert official_voice_text(b'\x12'+bytes([len(text.encode())])+text.encode()) is None
     with sqlite3.connect(storage.root/'message/message_0.db') as db:
         table=message_table_name('wxid_chat_a')
-        db.execute(f'ALTER TABLE "{table}" ADD COLUMN packed_info_data BLOB')
         db.execute(f'UPDATE "{table}" SET packed_info_data=? WHERE local_id=52',(packed,))
     voice=storage.voice_message('wxid_chat_a',52)
     assert voice['text']==text and voice['source']=='wechat-official'

@@ -151,7 +151,7 @@ def test_bot_direct_registration_requires_mention_owner_and_no_legacy_hook(env, 
     assert chat['title'] == '测试群' and chat['kind'] == 'group' and chat['cwd'] == str(tmp)
     assert chat['key'] in service.direct.workers
     assert service.direct.store.cursor(chat['key']) == service.seq  # 不补历史
-    with pytest.raises(ValueError, match='已登记为直连'):  # 反向冲突：旧 hook 不能再建
+    with pytest.raises(ValueError, match='已退役'):  # 反向冲突：旧 hook 不能再建
         wechat_agent.save_config({'accounts': [BOT], 'hooks': [
             {'key': 'x', 'account_id': BOT, 'chat_id': OTHER_GROUP, 'domain': 'attendance'}]})
     # 私聊登记：title 用对方备注；/bot direct 带职责说明时异步生成预设
@@ -166,7 +166,7 @@ def test_bot_direct_registration_requires_mention_owner_and_no_legacy_hook(env, 
 def test_bot_direct_rejects_chat_with_legacy_hook(env, monkeypatch):
     service, _, tmp = env
     monkeypatch.setattr(wechat_agent, 'load_config', lambda: {'hooks': [{'account_id': BOT, 'chat_id': OTHER_GROUP}]})
-    assert '旧机器人' in service.say('@管家 /bot direct', sender=OWNER, chat=OTHER_GROUP, mention=True)
+    assert '命令执行失败' in service.say('@管家 /bot direct', sender=OWNER, chat=OTHER_GROUP, mention=True)
     assert direct_config.find_chat(BOT, OTHER_GROUP) is None
 
 

@@ -2,7 +2,6 @@
 from backend.core.messaging.wechat_direct import compose
 from backend.core.messaging.wechat_pat import is_pat_event, pat_label, parse_pat
 from backend.core.messaging.wechat_wake_policy import admit_messages, wake_messages
-from backend.tests.test_wechat_agent import PlainClient, ingest, owner_event, private_service, store  # noqa: F401
 
 PATTER, PATTED, ROOM = 'wxid_tt1jl7eokggz22', 'lly598443047', '53176639124@chatroom'
 APPMSG = ('<msg><appmsg appid="" sdkver="0"><title>"太清ღ赤伶（平安）" 拍了拍 "玉清ღ潇锋" 好运连连</title>'
@@ -96,17 +95,5 @@ def test_wake_policy_ignores_pat_in_all_and_follow_modes(monkeypatch):
     assert not admit_messages([legacy], hook, {'awake_until': 9e12})
 
 
-def test_owner_private_pat_is_consumed_without_ai_turn(store):  # noqa: F811
-    svc, hook = private_service(store)
-    ingest(store, owner_event(1, APPMSG_PLAIN, message_type=49))
-    client = PlainClient()
-    assert not svc.process_hook(hook, client)
-    assert client.prompts == [] and store.hook('owner')['consumed_seq'] == 1
 
 
-def test_owner_private_pat_stays_as_labelled_context(store):  # noqa: F811
-    svc, hook = private_service(store)
-    ingest(store, owner_event(1, APPMSG_PLAIN, message_type=49), owner_event(2, '帮我查一下'))
-    client = PlainClient()
-    assert svc.process_hook(hook, client)
-    assert '[拍一拍] A 拍了拍 B' in client.prompts[0] and '<patinfo>' not in client.prompts[0]

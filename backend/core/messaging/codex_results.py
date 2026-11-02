@@ -98,17 +98,20 @@ def subscribe_codex_results(thread_id: str, account_id: str, chat_id: str, *, en
     Repeated enable calls preserve already queued/sent results. include_latest
     is an explicit initial synchronization, not a send probe or test message.
     """
-    from backend.core.messaging.wechat_agent import load_config, OWNER_ACCOUNT
-    hooks = [h for h in load_config().get('hooks', []) if h['account_id'] == account_id
-             and h['chat_id'] == chat_id and h.get('kind', 'group') == 'group'
-             and h.get('domain') == 'fanxiu' and OWNER_ACCOUNT in h.get('priority_sender_ids', [])]
+    from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
+    from backend.core.messaging.wechat_direct.config import load_config
+    hooks = [h for h in load_config()['chats'] if h['account_id'] == account_id
+             and h['chat_id'] == chat_id and h['kind'] == 'group'
+             and h['domain'] == 'fanxiu' and OWNER_ACCOUNT in h['writers']]
     if len(hooks) != 1:
         raise ValueError('Explicit owner-enabled fanxiu destination required')
     is_claude = thread_id.startswith('claude:')
     turns = [] if is_claude else read_codex_completed_turns(thread_id)
     store = result_store()
+    key = hooks[0].get('source_key') or hooks[0]['key']
+    store.ensure_hook(key, account_id, chat_id)
     store.set_meta('codex_result_images:' + thread_id, bool(allow_images))
-    store.subscribe_codex_thread(thread_id, hooks[0]['key'], turns[:-1] if include_latest else turns, enabled=enabled)
+    store.subscribe_codex_thread(thread_id, key, turns[:-1] if include_latest else turns, enabled=enabled)
     if is_claude:
         store.configure_codex_reporting(thread_id, mode='stages_only')
     if enabled and include_latest and turns:
@@ -242,7 +245,8 @@ def sync_codex_results(service):
             if store.get_meta(marker) is not None:
                 store.set_meta(marker, {'thread_id': thread_id, 'status': 'success',
                                         'error': None, 'checked_at': time.time()})
-    hooks = {h['key']: h for h in service.config.get('hooks', [])}
+    from backend.core.messaging.wechat_direct.config import load_config
+    hooks = {key: {**h, 'key': key} for h in load_config()['chats'] for key in (h['key'], h.get('source_key') or h['key'])}
     for notification in store.pending_codex_notifications():
         hook = hooks.get(notification['hook_key'])
         if hook is None or service.stop_event.is_set():

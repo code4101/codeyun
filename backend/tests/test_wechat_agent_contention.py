@@ -118,49 +118,7 @@ def _io_error():
     return exc
 
 
-def test_io_error_hook_failure_recovers_for_any_processor(tmp_path):
-    store = AgentStore(tmp_path / 'events.sqlite')
-    store.ensure_hook('group', 'bot', '123@chatroom')
-    store.update_hook('group', consumed_seq=7, status='failed', last_error='disk I/O error', retry_at=1)
-    service = WechatAgentService({'accounts': [], 'hooks': []}, store=store)
-    assert service.recover_transient_hook_failure('group') is True
-    hook = store.hook('group')
-    assert (hook['status'], hook['last_error'], hook['consumed_seq']) == ('idle', None, 7)
-    assert service.recover_transient_hook_failure('group') is False
 
 
-def test_unexpired_or_other_failure_is_not_recovered(tmp_path):
-    store = AgentStore(tmp_path / 'events.sqlite')
-    store.ensure_hook('group', 'bot', '123@chatroom')
-    service = WechatAgentService({'accounts': [], 'hooks': []}, store=store)
-    store.update_hook('group', status='failed', last_error='disk I/O error', retry_at=10**12)
-    assert service.recover_transient_hook_failure('group') is False
-    store.update_hook('group', last_error='database disk image is malformed', retry_at=1)
-    assert service.recover_transient_hook_failure('group') is False
-    assert store.hook('group')['status'] == 'failed'
 
 
-def test_hook_loop_backs_off_on_io_error_without_failing(tmp_path, monkeypatch):
-    store = AgentStore(tmp_path / 'events.sqlite')
-    store.ensure_hook('group', 'bot', '123@chatroom')
-    hook = {'key': 'group', 'account_id': 'bot', 'chat_id': '123@chatroom', 'processor': 'device_agent'}
-    service = WechatAgentService({'accounts': [], 'hooks': [hook]}, store=store)
-
-    class Client:
-        def close(self):
-            pass
-    calls = []
-    def process(h, client):
-        calls.append(1)
-        if len(calls) >= 2:
-            service.stop_event.set()
-        raise _io_error()
-    monkeypatch.setattr(service, 'new_client', lambda h: Client())
-    monkeypatch.setattr(service, 'current_hook', lambda h: h)
-    monkeypatch.setattr(service, 'steer_autonomous_supervision', lambda h, c: False)
-    monkeypatch.setattr(service, 'process_hook', process)
-    monkeypatch.setattr(service.stop_event, 'wait', lambda s=None: service.stop_event.is_set())
-    service._hook_loop(hook)
-    assert len(calls) == 2
-    state = store.hook('group')
-    assert (state['status'], state['last_error']) == ('idle', None)

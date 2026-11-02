@@ -15,7 +15,7 @@ AGENTS = {'cc', 'cx'}  # cc=Claude Code，cx=Codex CLI
 CHAT_DEFAULTS = {'role': '', 'aliases': [], 'writers': [], 'summary_limit': 300, 'tell_summary': True,
                  'debounce_seconds': 4, 'enabled': True, 'agent': 'cc', 'trigger_mode': 'follow',
                  'follow_minutes': 10, 'trigger_manual': False,
-                 'qwen_rewrite': True, 'diary': None}  # diary：可选日记业务策略，与触发档位正交
+                 'qwen_rewrite': True, 'diary': None, 'domain': 'general', 'source_key': ''}
 CHAT_FIELDS = {'key', 'account_id', 'chat_id', 'kind', 'title', 'bot_name', 'cwd', 'session_id', *CHAT_DEFAULTS}
 
 
@@ -40,6 +40,18 @@ def normalize_chat(chat: dict) -> dict:
         chat.update(migrate_direct_chat(chat))
     chat.pop('wake_minutes', None)
     return {**CHAT_DEFAULTS, **chat}
+
+
+def create_chat(account_id: str, chat_id: str, title: str, *, bot_name: str, cwd: str,
+                owner: str, role: str = '', agent: str = 'cc', aliases=(), member_count=None) -> dict:
+    """One registration schema shared by explicit commands and owner group requests."""
+    from backend.core.messaging.wechat_trigger import auto_trigger
+    private = not chat_id.endswith('@chatroom')
+    return normalize_chat({'key': chat_key(chat_id), 'account_id': account_id, 'chat_id': chat_id,
+                           'kind': 'private' if private else 'group', 'title': title, 'bot_name': bot_name,
+                           'aliases': list(aliases), 'cwd': cwd, 'session_id': str(uuid.uuid4()),
+                           'writers': [owner], 'role': role, 'agent': agent,
+                           **auto_trigger({}, member_count, private=private)})
 
 
 def load_config() -> dict:
@@ -94,6 +106,8 @@ def validate_config(config: dict, *, legacy_config: dict) -> dict:
                 raise ValueError(f'{field} is required')
         if not isinstance(chat['role'], str):
             raise ValueError('role must be text')
+        if not isinstance(chat['domain'], str) or not isinstance(chat['source_key'], str):
+            raise ValueError('domain and source_key must be text')
         if chat.get('diary') is not None:
             diary = chat['diary']
             if (not isinstance(diary, dict) or set(diary) - {'engineering', 'silent', 'dash_document', 'routine_model', 'routine_effort'}

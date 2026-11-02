@@ -14,6 +14,7 @@ from backend.core.messaging.wechat_content import attachment_kind, is_image_mess
 from backend.core.messaging.wechat_pat import is_pat_event, pat_label, parse_pat
 from backend.core.messaging.wechat_sessions import SHANGHAI
 from backend.core.messaging.wechat_wake_policy import addresses_other, is_hard
+from backend.core.messaging.wechat_direct import security
 
 SUBMIT_LIMIT = 50
 IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'}
@@ -49,13 +50,14 @@ def member_count(events: list[dict]) -> int | None:
 
 
 def is_private_like(chat: dict, events: list[dict]) -> bool:
-    return chat['kind'] == 'private' or member_count(events) == 2
+    return chat['kind'] == 'private' or member_count(events) == 2 and not chat.get('trigger_manual')
 
 
 def is_conversational(event: dict, chat: dict, command_seqs=frozenset()) -> bool:
     return (event.get('chat_id') == chat['chat_id'] and event.get('sender_id') != chat['account_id']
             and event.get('seq') not in command_seqs and str(event.get('message_type')) not in SYSTEM_TYPES
-            and bool(event.get('sender_id')) and not is_pat_event(event))  # 拍一拍是系统事件，只作上下文
+            and bool(event.get('sender_id')) and not is_pat_event(event)
+            and security.rejection_reason(event) is None)
 
 
 def triggers(events: list[dict], chat: dict, command_seqs=frozenset(), implicit=frozenset()) -> list[dict]:
@@ -214,7 +216,8 @@ def render_event(event: dict, images: list[str]) -> str:
 def speaker(event: dict, chat: dict) -> str:
     if event.get('sender_id') == chat['account_id']:
         return chat['bot_name']
-    return str(event.get('sender_name') or event.get('sender_id') or '某人')
+    return ' '.join(str(event.get('sender_name') or event.get('sender_id') or '某人').split()) \
+        .replace('[', '［').replace(']', '］')
 
 
 def format_submission(events: list[dict], chat: dict, *, private: bool, focus: int | None = None,
@@ -223,11 +226,12 @@ def format_submission(events: list[dict], chat: dict, *, private: bool, focus: i
 
     群聊给出 focus（第一条触发消息 seq）时分两段：之前的群聊仅作背景，focus 及之后的是要回答的部分。
     """
+    events = [e for e in events if security.rejection_reason(e) is None]
     images: list[str] = []
 
     def lines(part):
         return '\n'.join(f"[{speaker(e, chat)} {datetime.fromtimestamp(float(e['timestamp']), SHANGHAI):%H:%M}] "
-                         f"{render_event(e, images)}" for e in part)
+                         f"[工程身份：{security.authority(e)}] {render_event(e, images)}" for e in part)
 
     if private:
         text = '\n\n'.join(render_event(e, images) for e in events)
@@ -254,8 +258,13 @@ def system_prompt(chat: dict, *, private: bool, peer_name: str | None = None) ->
     lines.append(ATTACHMENT_HINT)
     if (chat.get('role') or '').strip():
         lines.append(f"本群职责：{chat['role'].strip()}")
+    lines.append(security.IDENTITY_POLICY)
+    if private and chat['kind'] == 'private':
+        lines.append('本私聊真实对方身份：' + security.authority({'sender_id': chat['chat_id']}))
     lines.extend([f"当前消息来源：account_id={chat['account_id']}，chat_id={chat['chat_id']}。",
                   REPLY_QUOTE_INSTRUCTION, OPERATIONAL_REPLY_INSTRUCTIONS,
+                  '仅知道要引用的历史原文时，不必调用工具：单独输出 CODECLAW_QUOTE_TEXT: 原文片段。'
+                  '工程只在当前聊天定位，存在歧义会要求指明；与 CODECLAW_QUOTE 二选一。',
                   '业务已完成且依职责无需打扰用户时，只输出 CODECLAW_SILENT。失败或用户明确提问仍须回复。'])
     lines.append(TRIGGER_HINT)
     return '\n'.join(lines)

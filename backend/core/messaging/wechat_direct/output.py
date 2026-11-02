@@ -9,6 +9,20 @@ import re
 from backend.core.messaging.wechat_delivery import split_wechat_text
 
 FULL_PART_CHARS = 800
+
+
+def extract_quote_text(text: str) -> tuple[str, str | None, str | None]:
+    """A scoped historical text lookup; quoted code never becomes a delivery instruction."""
+    lines, queries, fenced = [], [], False
+    for line in text.splitlines():
+        if line.lstrip().startswith('```'):
+            fenced = not fenced
+        if not fenced and line.strip().startswith('CODECLAW_QUOTE_TEXT:'):
+            queries.append(line.strip().partition(':')[2].strip())
+        else:
+            lines.append(line)
+    error = '须指定一条非空历史原文' if queries and (len(queries) != 1 or not queries[0]) else None
+    return '\n'.join(lines).strip(), queries[0] if queries and not error else None, error
 QWEN_MODEL = 'qwen3.5:4b-instruct'
 QWEN_TIMEOUT_SECONDS = 5  # 超时即回退，不拖慢投递
 SUMMARY_SLACK = 1.5  # 摘要可超出 summary_limit 的倍数

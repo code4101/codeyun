@@ -135,167 +135,26 @@ def _fmt(ts) -> str:
     return datetime.fromtimestamp(ts, SHANGHAI).strftime('%m-%d %H:%M')
 
 
-def _command_list(commands: dict, sender_id: str, account_id: str) -> list[str]:
-    prefix = commands.get('prefix', '/')
-    lines = []
-    for item in commands.get('items', []):
-        if not permitted(item, sender_id, account_id):
-            continue
-        aliases = '、'.join(prefix + a for a in item.get('aliases', []))
-        desc = item.get('desc') or ACTION_DESCRIPTIONS.get(item['action'], '')
-        lines.append(prefix + item['name'] + (f'（{aliases}）' if aliases else '') + (f'：{desc}' if desc else ''))
-    return lines
 
 
-def _hook_state(service, hook: dict) -> dict:
-    try:
-        return service.store.hook(hook['key'])
-    except KeyError:
-        return {}
 
 
-def _hook_summary_line(service, hook: dict) -> tuple[bool, str]:
-    state = _hook_state(service, hook)
-    status = state.get('status', '未知')
-    line = (f"{hook.get('name') or hook['key']}：{status}，最近消息 "
-            f"{_fmt(service.store.chat_last_message_at(hook['account_id'], hook['chat_id']))}，"
-            f"最近回复 {_fmt(service.store.last_sent_reply_at(hook['key']))}")
-    return status == 'failed', line
 
 
-def _status_all(service, account_id: str) -> str:
-    rows = [_hook_summary_line(service, h) for h in service.config.get('hooks', []) if h['account_id'] == account_id]
-    rows.sort(key=lambda r: not r[0])  # failed first, stable otherwise
-    return '\n'.join(['全部机器人状态：', *[r[1] for r in rows]] if rows else ['未配置任何 AI 机器人'])
 
 
-def _heartbeat(service) -> float | None:
-    return service.last_poll_at or (service.store.get_meta('listener') or {}).get('last_poll_at')
 
 
-def action_status(service, account_id: str, row: dict, commands: dict) -> str:
-    chat_id, sender = row['chat_id'], row['sender_id']
-    hook = next((h for h in service.config.get('hooks', [])
-                 if h['account_id'] == account_id and h['chat_id'] == chat_id), None)
-    owner = sender == _owner()
-    if (hook and hook.get('kind') == 'owner_private' and owner) or (owner and row['args'][:1] == ['all']):
-        return _status_all(service, account_id)
-    if hook is None:
-        available = '、'.join(_command_list(commands, sender, account_id))
-        return f'本聊天未开启 AI 机器人，可用命令：{available}\n服务心跳：{_fmt(_heartbeat(service))}'
-    state = _hook_state(service, hook)
-    lines = [f"机器人：{hook.get('name') or hook['key']}",
-             f"处理器：{hook.get('processor', 'codex')}",
-             f"触发档位：{_mode_label(hook)}",
-             f"启用：{'是' if hook.get('enabled', True) else '否'}",
-             f"状态：{state.get('status', '未知')}"]
-    if state.get('last_error'):
-        lines.append(f"最近错误：{str(state['last_error'])[:200]}")
-    if state.get('retry_at'):
-        lines.append(f"重试时间：{_fmt(state['retry_at'])}")
-    lines.append(f"最近消息：{_fmt(service.store.chat_last_message_at(account_id, chat_id))}")
-    lines.append(f"最近成功回复：{_fmt(service.store.last_sent_reply_at(hook['key']))}")
-    return '\n'.join(lines)
 
 
-def _mode_label(hook: dict) -> str:
-    from backend.core.messaging.wechat_trigger import MODE_LABELS, trigger_settings
-    mode, minutes = trigger_settings(hook)
-    return f'{MODE_LABELS[mode]}（{minutes} 分钟）' if mode == 'follow' else MODE_LABELS[mode]
 
 
-def _update_hook(service, account_id: str, chat_id: str, **changes) -> dict:
-    """Optimistic config write; the running service follows without restart."""
-    from backend.core.messaging.wechat_agent import load_config, save_config
-    old = load_config()
-    hooks = [{**h, **changes} if h['account_id'] == account_id and h['chat_id'] == chat_id else h
-             for h in old.get('hooks', [])]
-    service.apply_config(save_config({**old, 'hooks': hooks}, expected_config=old))
-    return next(h for h in service.config['hooks'] if h['account_id'] == account_id and h['chat_id'] == chat_id)
 
 
-def _create_hook(service, account_id: str, row: dict, scope: str) -> str:
-    if service.store.get_meta('wechat_runtime') == 'direct':
-        from backend.core.messaging.wechat_direct.runtime import ensure_direct_runtime
-        from backend.core.messaging.wechat_direct import config as direct
-        runtime = ensure_direct_runtime(service)
-        reply = runtime.register(account_id, row, agent='cx')
-        current = direct.load_config()
-        import copy
-        updated = copy.deepcopy(current)
-        chat = direct.find_chat(account_id, row['chat_id'], updated)
-        if chat:
-            chat['role'] = scope
-            direct.save_config(updated, expected_config=current)
-        return reply
-    from backend.core.messaging.wechat_agent import load_config, save_config
-    from backend.core.messaging.wechat_group_registration import (build_group_hook, chat_display_name,
-                                                                  request_reload_if_required)
-    chat_id = row['chat_id']
-    if not re.fullmatch(r'\d+@chatroom', chat_id):
-        return '私聊暂不支持开启'
-    from backend.core.messaging.wechat_group_registration import event_member_count
-    hook = build_group_hook(account_id, chat_id, chat_display_name(service.source(account_id), chat_id), scope,
-                            registration_message_id=row['event']['message_id'],
-                            member_count=event_member_count(row['event']))
-    old = load_config()
-    service.apply_config(save_config({**old, 'hooks': [*old.get('hooks', []), hook]}, expected_config=old))
-    # Anchored at the command itself, which hooks never read: no backlog replay.
-    service.store.ensure_hook(hook['key'], account_id, chat_id, start_message_id=hook['registration_message_id'])
-    service.store.set_meta('group_registration_reload_required', True)
-    request_reload_if_required(service)
-    return f'已开启（范围：{scope}），正在重载，空闲后生效'
 
 
-def action_bot(service, account_id: str, row: dict, commands: dict) -> str:
-    prefix = commands.get('prefix', '/')
-    name = next((i['name'] for i in commands.get('items', []) if i['action'] == 'bot'), 'bot')
-    usage = (f'子命令：{prefix}{name} on [范围说明]、{prefix}{name} off、'
-             f'{prefix}{name} mode 点名|跟聊|全收 [跟聊分钟]、{prefix}{name} reset')
-    chat_id, args = row['chat_id'], row['args']
-    hook = next((h for h in service.config.get('hooks', [])
-                 if h['account_id'] == account_id and h['chat_id'] == chat_id), None)
-    sub = args[0].lower() if args else ''
-    if not sub:
-        state = '未开启' if hook is None else '已开启' if hook.get('enabled', True) else '已关闭'
-        mode = f"，触发档位 {_mode_label(hook)}" if hook else ''
-        return f'本聊天 AI 机器人：{state}{mode}\n{usage}'
-    if sub == 'on':
-        if hook is None:
-            return _create_hook(service, account_id, row, ' '.join(args[1:]) or '通用助手')
-        if hook.get('enabled', True):
-            return '本聊天 AI 机器人已是开启状态'
-        _update_hook(service, account_id, chat_id, enabled=True)
-        return '已开启'
-    if hook is None:
-        return f'本聊天未开启 AI 机器人；可用 {prefix}{name} on [范围说明] 开启'
-    if sub == 'off':
-        if not hook.get('enabled', True):
-            return '本聊天 AI 机器人已是关闭状态'
-        _update_hook(service, account_id, chat_id, enabled=False)
-        return '已关闭；关闭期间的新消息在重新开启后不会补处理，进行中的回合会完成'
-    if sub == 'mode' and len(args) in (2, 3) and args[1].lower() in WAKE_MODES and (len(args) == 2 or args[2].isdigit()):
-        changes = {'trigger_mode': WAKE_MODES[args[1].lower()], 'trigger_manual': True}
-        if len(args) == 3:
-            changes['follow_minutes'] = int(args[2])
-        try:
-            hook = _update_hook(service, account_id, chat_id, **changes)
-        except ValueError as exc:
-            return f'未修改：{exc}'
-        return f'已改为{_mode_label(hook)}，下一条消息起生效'
-    if sub == 'reset':
-        reason = service.store.reset_failed_hook(hook['key'])
-        return '已重置为空闲，下一条消息起恢复处理' if reason is None else f'未重置：{reason}'
-    return usage
 
 
-def run_action(service, account_id: str, row: dict, item: dict, commands: dict) -> str:
-    action = item['action']
-    if action == 'help':
-        return '可用命令：\n' + '\n'.join(_command_list(commands, row['sender_id'], account_id))
-    if action == 'status':
-        return action_status(service, account_id, row, commands)
-    return action_bot(service, account_id, row, commands)
 
 
 _NOT_DIRECT, _ASYNC = object(), object()
@@ -328,9 +187,7 @@ def process_commands(service, account_id: str) -> list[int]:
         seq = row['seq']
         direct = _direct_command(service, account_id, row)
         if direct is _NOT_DIRECT:
-            item = _find_item(commands, row['name'])
-            if item is None or not permitted(item, row['sender_id'], account_id):
-                direct = None
+            direct = None
         if direct is None:
             service.store.transition_command(seq, 'pending', 'denied')
             handled.append(seq)
@@ -339,8 +196,7 @@ def process_commands(service, account_id: str) -> list[int]:
             handled.append(seq)  # 直连后台执行器（/btw、/bot role、/full）负责发送和状态
             continue
         try:
-            text = (run_action(service, account_id, row, item, commands) if direct is _NOT_DIRECT
-                    else direct)[:COMMAND_REPLY_LIMIT]
+            text = direct[:COMMAND_REPLY_LIMIT]
         except Exception as exc:
             # Nothing has been sent yet, so a short failure notice is safe and
             # later commands are not blocked by one broken action.

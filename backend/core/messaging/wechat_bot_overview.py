@@ -1,4 +1,4 @@
-"""微信机器人配置表：每行就是 config.json 的一个 hook 或 direct.json 的一个直连聊天。
+"""微信机器人配置表：每行是 direct.json 中的一个聊天。
 
 读：任何文件或数据库读不到都只让对应字段为空；只读取模型名，不读取 key/token/base_url。
 写：白名单字段逐个改，原文件其余键与顺序不变，经各自体系的校验器把关后原子写回；顺序存为条目的 order 字段。
@@ -99,40 +99,8 @@ def _status(code: str | None, error: str | None) -> str:
 
 def build_rows(root: Path, *, claude_settings: Path, codex_config: Path) -> list[dict]:
     claude, codex = claude_model(claude_settings), codex_model(codex_config)
-    events, direct_db = root / 'events.sqlite', root / 'direct.sqlite'
-    legacy = _json(root / 'config.json')
+    direct_db = root / 'direct.sqlite'
     rows = []
-    for hook in legacy.get('hooks') or []:
-        if not isinstance(hook, dict):
-            continue
-        try:
-            from backend.core.messaging.wechat_agent import normalize_hook_processor
-            hook = normalize_hook_processor(hook)  # 考勤/凡修群实际执行者以加载时归一化为准
-        except Exception:
-            pass
-        key, account, chat = hook.get('key', ''), hook.get('account_id', ''), hook.get('chat_id', '')
-        processor = hook.get('processor', 'codex')
-        state = _query(events, 'SELECT status,last_error FROM hooks WHERE key=?', (key,))
-        routed = hook.get('message_routing') and hook.get('kind', 'group') == 'group'
-        rows.append({
-            'id': entry_id('legacy', key), 'kind': 'legacy', '_order': hook.get('order'),
-            'values': {'enabled': hook.get('enabled', True) is not False, 'processor': processor,
-                       'trigger_mode': trigger_settings(hook)[0], 'follow_minutes': trigger_settings(hook)[1]},
-            'group': _group_of(hook),
-            'name': hook.get('name') or hook.get('title') or '',
-            'chat_type': '私聊' if hook.get('kind') in {'private', 'owner_private'} or not str(chat).endswith('@chatroom') else '群聊',
-            'enabled': '是' if hook.get('enabled', True) else '否',
-            'status': _status(state['status'], state['last_error']) if state else '',
-            'agent': processor,
-            'model': model_family(processor, claude=claude, codex=codex, override=hook.get('model')),
-            'router': ROUTER_LABEL if trigger_settings(hook)[0] == 'follow' else '无',
-            'wake': '全收' if hook.get('kind') == 'owner_private' else _trigger_label(hook),
-            'cwd': '',
-            'last_message_at': _fmt(_scalar(events, 'SELECT MAX(timestamp) FROM inbox WHERE account_id=? AND chat_id=?',
-                                            (account, chat))),
-            'last_reply_at': _fmt(_scalar(events, "SELECT MAX(created_at) FROM outbox WHERE hook_key=? AND status='sent'",
-                                          (key,))),
-        })
     direct = _json(root / 'direct.json')
     for chat in direct.get('chats') or []:
         if not isinstance(chat, dict):
@@ -156,8 +124,6 @@ def build_rows(root: Path, *, claude_settings: Path, codex_config: Path) -> list
             'router': f'跟聊判断 qwen3.5:4b（{minutes} 分钟）' if mode == 'follow' else '无',
             'wake': MODE_LABELS[mode] + (f'（{minutes} 分钟）' if mode == 'follow' else ''),
             'cwd': chat.get('cwd') or '',
-            'last_message_at': _fmt(_scalar(events, 'SELECT MAX(timestamp) FROM inbox WHERE account_id=? AND chat_id=?',
-                                            (chat.get('account_id', ''), chat.get('chat_id', '')))),
             'last_reply_at': _fmt(_scalar(direct_db, "SELECT MAX(updated) FROM sends WHERE chat_key=? AND status='sent'",
                                           (key,))),
         })
@@ -187,9 +153,9 @@ def default_root() -> Path:
     return agent_root()
 
 
-COLUMNS = [('group', '分组'), ('name', '聊天'), ('chat_type', '类型'), ('enabled', '启用'), ('status', '运行状态'),
+COLUMNS = [('group', '分组'), ('name', '聊天'), ('chat_type', '类型'), ('enabled', '启用'), ('activity', '最近回复'),
            ('agent', '智能体'), ('model', '模型系列'), ('router', '前置分流'), ('wake', '触发档位'),
-           ('cwd', '工作目录'), ('last_message_at', '最近消息'), ('last_reply_at', '最近回复')]
+           ('cwd', '工作目录')]
 
 
 def group_sequence(rows: list[dict], group_order: list[str]) -> list[str]:
@@ -211,7 +177,9 @@ def rows_to_xlsx(rows: list[dict]) -> bytes:
     ws.title = '微信机器人'
     ws.append([title for _, title in COLUMNS])
     for row in rows:
-        ws.append([row.get(field, '') for field, _ in COLUMNS])
+        state = row.get('status') if row.get('status') != '空闲' else ''
+        values = {**row, 'activity': ' · '.join(v for v in (state, row.get('last_reply_at')) if v)}
+        ws.append([values.get(field, '') for field, _ in COLUMNS])
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -229,20 +197,11 @@ def entry_id(kind: str, key: str) -> str:
 
 
 def _rules() -> dict:
-    from backend.core.messaging.wechat_agent import PROCESSORS
     from backend.core.messaging.wechat_direct.config import AGENTS
-    rules = {
-        'legacy': {'enabled': lambda v: type(v) is bool, 'processor': lambda v: v in PROCESSORS,
-                   'trigger_mode': lambda v: v in MODES,
-                   'follow_minutes': lambda v: type(v) is int and 1 <= v <= 1440},
-        'direct': {'enabled': lambda v: type(v) is bool, 'agent': lambda v: v in AGENTS,
-                   'trigger_mode': lambda v: v in MODES,
-                   'follow_minutes': lambda v: type(v) is int and 1 <= v <= 1440,
-                   'cwd': lambda v: isinstance(v, str) and bool(v.strip())},
-    }
-    for kind_rules in rules.values():
-        kind_rules['group'] = _valid_group
-    return rules
+    return {'direct': {'enabled': lambda v: type(v) is bool, 'agent': lambda v: v in AGENTS,
+            'trigger_mode': lambda v: v in MODES,
+            'follow_minutes': lambda v: type(v) is int and 1 <= v <= 1440,
+            'cwd': lambda v: isinstance(v, str) and bool(v.strip()), 'group': _valid_group}}
 
 
 GROUP_MAX_CHARS = 40
@@ -254,22 +213,17 @@ def _valid_group(value) -> bool:
 
 
 def edit_options() -> dict:
-    """下拉选项取自代码里实际支持的集合。"""
-    from backend.core.messaging.wechat_agent import PROCESSORS
     from backend.core.messaging.wechat_direct.config import AGENTS
-    return {'legacy': {'processor': sorted(PROCESSORS),
-                       'trigger_mode': [{'value': k, 'label': MODE_LABELS[k]} for k in MODES],
-                       'follow_minutes': {'min': 1, 'max': 1440}},
-            'direct': {'agent': sorted(AGENTS), 'trigger_mode': [{'value': k, 'label': MODE_LABELS[k]} for k in MODES],
+    return {'direct': {'agent': sorted(AGENTS), 'trigger_mode': [{'value': k, 'label': MODE_LABELS[k]} for k in MODES],
                        'follow_minutes': {'min': 1, 'max': 1440}}}
 
 
-_FIELD_DEFAULTS = {'enabled': True, 'processor': 'codex', 'trigger_mode': 'mention', 'follow_minutes': 10,
+_FIELD_DEFAULTS = {'enabled': True, 'trigger_mode': 'mention', 'follow_minutes': 10,
                    'agent': 'cc', 'cwd': '', 'group': ''}
 
 
 def _file(root: Path, kind: str) -> tuple[Path, str]:
-    return (root / 'config.json', 'hooks') if kind == 'legacy' else (root / 'direct.json', 'chats')
+    return root / 'direct.json', 'chats'
 
 
 def _read_raw(path: Path) -> dict:
@@ -285,12 +239,8 @@ def _write_raw(path: Path, data: dict) -> None:
 
 def _validate(root: Path, kind: str, data: dict) -> None:
     try:
-        if kind == 'legacy':
-            from backend.core.messaging.wechat_agent import validate_config
-            validate_config(data)
-        else:
-            from backend.core.messaging.wechat_direct.config import validate_config
-            validate_config(data, legacy_config=_read_raw(root / 'config.json'))
+        from backend.core.messaging.wechat_direct.config import validate_config
+        validate_config(data, legacy_config={})
     except ValueError as exc:
         raise EditError(f'配置校验未通过：{exc}') from exc
 
@@ -302,10 +252,10 @@ def _direct_busy(root: Path, key: str) -> bool:
 
 
 def update_entry(root: Path, row_id: str, field: str, value, *, reload=None) -> dict:
-    """改一个条目的一个字段并原子写回；旧版有变化时走空闲后平滑重载，直连 worker 每轮重读 direct.json。"""
+    """逐字段校验并原子写回；worker 每轮重读 direct.json。"""
     import uuid
     from filelock import FileLock
-    kind = {'L': 'legacy', 'D': 'direct'}.get(str(row_id)[:1])
+    kind = {'D': 'direct'}.get(str(row_id)[:1])
     if kind is None:
         raise EditError('未知条目')
     rules = _rules()[kind]
@@ -327,6 +277,13 @@ def update_entry(root: Path, row_id: str, field: str, value, *, reload=None) -> 
         if current == value:
             return {'changed': False}
         changes = {field: value}
+        if field == 'enabled' and value and entry.get('enabled') is False:
+            from backend.core.messaging.wechat_agent_store import AgentStore
+            from backend.core.messaging.wechat_direct.store import DirectStore
+            through = AgentStore(root / 'events.sqlite').latest_sequence(entry['account_id'])
+            store = DirectStore(root / 'direct.sqlite')
+            store.ensure_chat(entry['key'], through)
+            store.skip_through(entry['key'], through)
         if kind == 'direct' and field == 'agent':
             if _direct_busy(root, entry['key']):
                 raise EditError('正在处理上一条消息，等它结束后再切换；也可以先在聊天里发 /new 停掉这一轮')
@@ -348,10 +305,6 @@ def update_entry(root: Path, row_id: str, field: str, value, *, reload=None) -> 
         _validate(root, kind, data)
         _write_raw(path, data)
     result = {'changed': True}
-    if kind == 'legacy' and field not in DISPLAY_FIELDS and field not in HOT_FIELDS:  # hot: next message
-        if reload is None:
-            from backend.core.messaging.wechat_agent import request_wechat_agent_reload as reload
-        result['reload'] = reload()
     return result
 
 
@@ -361,7 +314,7 @@ def save_order(root: Path, row_ids: list[str]) -> dict:
     if not isinstance(row_ids, list) or len(set(row_ids)) != len(row_ids):
         raise EditError('顺序必须是不重复的条目列表')
     position = {rid: i for i, rid in enumerate(row_ids)}
-    plans = [(kind, *_file(root, kind)) for kind in ('legacy', 'direct') if _file(root, kind)[0].exists()]
+    plans = [(kind, *_file(root, kind)) for kind in ('direct',) if _file(root, kind)[0].exists()]
     locks = [FileLock(str(path.with_suffix('.lock')), timeout=15) for _, path, _ in plans]
     for lock in locks:
         lock.acquire()
@@ -414,21 +367,18 @@ def save_group_order(root: Path, groups: list[str]) -> dict:
     return {'group_order': groups}
 
 
-# ---- 分组设置：组头设档位/智能体，组内聊天默认跟组 ----
+# ---- 分组设置：组头直接批量写入全部成员；之后单条仍可独立修改 ----
 #
 # 组设置只存页面状态文件（机器人不读它），生效靠把值逐条写进成员自己的配置（照常走 update_entry，
-# 档位因此记为手动值，人数变化不再覆盖）。「单独设置」= 成员当前值与组值不同，无需另存标记；
-# 聊天里 /bot 命令改出的不同值同样算单独设置，组值再变也不覆盖它。
+# 档位因此记为手动值，人数变化不再覆盖）。不保存或推导「跟组/单独」状态；每次组头赋值都覆盖成员现值。
 
-GROUP_FIELDS = ('trigger_mode', 'follow_minutes', 'agent', 'processor')
+GROUP_FIELDS = ('trigger_mode', 'follow_minutes', 'agent')
 
 
 def group_field_applies(row: dict, field: str) -> bool:
-    """agent 只对直连、processor 只对旧版；直连私聊固定全收，不跟组档位。"""
+    """私聊固定全收，不跟组档位；智能体设置适用于全部聊天。"""
     if field == 'agent':
         return row['kind'] == 'direct'
-    if field == 'processor':
-        return row['kind'] == 'legacy'
     return not (row['kind'] == 'direct' and row.get('chat_type') == '私聊')
 
 
@@ -460,15 +410,6 @@ def _update_page_state(root: Path, mutate) -> None:
         _write_raw(path, data)
 
 
-def annotate_rows(rows: list[dict], settings: dict[str, dict]) -> list[dict]:
-    """给每行加 overrides：组里设了值、本条值却不同的字段（页面显示「单独设置」标记）。"""
-    for row in rows:
-        group = settings.get(row.get('group', ''), {})
-        row['overrides'] = [f for f, v in group.items()
-                            if group_field_applies(row, f) and row['values'].get(f) != v]
-    return rows
-
-
 def _current_rows(root: Path) -> list[dict]:
     missing = root / '.no-model-settings'
     return build_rows(root, claude_settings=missing, codex_config=missing)
@@ -485,7 +426,7 @@ def _known_groups(root: Path) -> list[str]:
 
 
 def _apply(root: Path, rows: list[dict], field: str, value, reload) -> dict:
-    """把 field=value 写进这些行；逐条失败（如正在处理不能换智能体）收集返回，不中断其他行；旧版至多重载一次。"""
+    """逐条写入字段，收集正在处理等失败，不中断其他行。"""
     applied, failed, need_reload = 0, [], False
     for row in rows:
         try:
@@ -504,20 +445,17 @@ def _apply(root: Path, rows: list[dict], field: str, value, reload) -> dict:
 
 
 def set_group_setting(root: Path, group: str, field: str, value, *, reload=None) -> dict:
-    """设置（value=None 为取消）组的一项；跟组的成员（当前值等于旧组值，或此前组未设这项）一起改。"""
+    """组头赋值即批量覆盖适用成员；相同组值也重新应用。清空组头只移除预设，成员保持现值。"""
     group = _validate_group_name(group)
     if field not in GROUP_FIELDS:
         raise EditError(f'字段 {field} 不能设在组上；可设：{"、".join(GROUP_FIELDS)}')
     if group not in _known_groups(root):
         raise EditError('分组不存在，请刷新')
-    if value is not None and not _rules()['legacy' if field == 'processor' else 'direct'][field](value):
+    if value is not None and not _rules()['direct'][field](value):
         raise EditError(f'字段 {field} 的取值不合法：{value!r}')
-    previous: dict = {}
-
     def mutate(data):
         all_settings = data.setdefault('group_settings', {})
         own = all_settings.setdefault(group, {})
-        previous.update(own)
         if value is None:
             own.pop(field, None)
         else:
@@ -528,20 +466,8 @@ def set_group_setting(root: Path, group: str, field: str, value, *, reload=None)
     _update_page_state(root, mutate)
     if value is None:
         return {'applied': 0, 'failed': []}  # 取消组设置：成员保持现值
-    followers = [r for r in _current_rows(root) if r['group'] == group and group_field_applies(r, field)
-                 and (field not in previous or r['values'].get(field) == previous[field])]
-    return _apply(root, followers, field, value, reload)
-
-
-def reset_to_group(root: Path, row_id: str, field: str, *, reload=None) -> dict:
-    """单条恢复跟组：把组值写回这条。"""
-    row = next((r for r in _current_rows(root) if r['id'] == row_id), None)
-    if row is None:
-        raise EditError('条目不存在或已被移除，请刷新')
-    group_settings = load_group_settings(root).get(row['group'], {})
-    if field not in group_settings or not group_field_applies(row, field):
-        raise EditError('该分组没有设置这一项')
-    return _apply(root, [row], field, group_settings[field], reload)
+    members = [r for r in _current_rows(root) if r['group'] == group and group_field_applies(r, field)]
+    return _apply(root, members, field, value, reload)
 
 
 def assign_group(root: Path, row_ids: list[str], group: str, *, reload=None) -> dict:

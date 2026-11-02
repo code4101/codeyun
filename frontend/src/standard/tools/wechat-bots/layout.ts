@@ -16,6 +16,20 @@ export interface GroupHeader {
 export type RowItem<R extends GroupedRow> = R & { header: false; indexInGroup: number; groupSize: number }
 export type LayoutItem<R extends GroupedRow> = GroupHeader | RowItem<R>
 
+/** 零起始分组位置转为 Excel 列标：0=A，25=Z，26=AA。 */
+export function groupOrderLabel(index: number): string {
+  let label = ''
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+    label = String.fromCharCode(65 + (n - 1) % 26) + label
+  }
+  return label
+}
+
+/** 表格只展示末级目录，完整路径留在配置浮层。兼容 Windows 与 POSIX 路径。 */
+export function directoryLabel(path: string): string {
+  return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path || '设置目录'
+}
+
 /** 分组段顺序：保存的分组（含空的新建分组）在前，其余按首次出现，未分组（''）始终最后。 */
 export function groupSequence(rows: GroupedRow[], groupOrder: string[]): string[] {
   const present = [...new Set(rows.map((r) => r.group).filter(Boolean))]
@@ -94,75 +108,13 @@ export function newGroupName(existing: string[], base = '新分组'): string {
   return `${base}${n}`
 }
 
-/** 「在哪处理」：本机由下方智能体处理；转交时由对方设备自己选择智能体。 */
-export type Location = 'local' | 'lingnet' | 'device_agent'
-
 export interface Choice<V extends string = string> {
   value: V
   label: string
 }
 
-/** 组头下拉的占位文字；灰色占位本身即表明是组设置，也参与本列定宽。 */
 export const GROUP_PLACEHOLDER = { location: '在哪处理', agent: '智能体', trigger: '档位' } as const
-
-export const LOCATIONS: Choice<Location>[] = [
-  { value: 'local', label: '本机' },
-  { value: 'lingnet', label: '转交 Mac 灵网' },
-  { value: 'device_agent', label: '转交其他设备' },
-]
-
-/** 旧版机器人在本机可选的智能体（processor 取值）。 */
-export const LOCAL_AGENTS: Choice[] = [
-  { value: 'claude', label: 'Claude Code' },
-  { value: 'codex', label: 'Codex' },
-  { value: 'ds', label: 'DeepSeek（纯对话）' },
-]
-
-/** 直连机器人的智能体（agent 取值），固定在本机。 */
 export const DIRECT_AGENTS: Choice[] = [
   { value: 'cc', label: 'Claude Code' },
   { value: 'cx', label: 'Codex' },
 ]
-
-/** 未来社专用试点，不进下拉，只读显示。 */
-export const PILOT_PROCESSORS = ['dots', 'dot_pull']
-
-/** 从「本机」以外切回本机时默认的智能体，与后端默认 processor 一致。 */
-export const DEFAULT_LOCAL_AGENT = 'codex'
-
-export interface ProcessorParts {
-  location: Location | null
-  agent: string | null
-  pilot: string | null
-}
-
-/** processor 拆成两列；未设置、试点或未知值时对应位置为 null。 */
-export function splitProcessor(processor: string | null | undefined): ProcessorParts {
-  if (!processor) return { location: null, agent: null, pilot: null }
-  if (PILOT_PROCESSORS.includes(processor)) return { location: null, agent: null, pilot: processor }
-  if (processor === 'lingnet' || processor === 'device_agent') return { location: processor, agent: null, pilot: null }
-  return { location: 'local', agent: processor, pilot: null }
-}
-
-/** 两列组合回 processor：本机取智能体（没有则用默认），转交直接是 lingnet / device_agent。 */
-export function joinProcessor(location: Location, agent?: string | null): string {
-  return location === 'local' ? agent || DEFAULT_LOCAL_AGENT : location
-}
-
-/** 后端当前接受的「在哪处理」选项：本机至少要有一个可用智能体。 */
-export function locationChoices(allowed: string[]): Choice<Location>[] {
-  return LOCATIONS.filter((c) => (c.value === 'local' ? localAgentChoices(allowed).length > 0 : allowed.includes(c.value)))
-}
-
-/** 后端当前接受的本机智能体。 */
-export function localAgentChoices(allowed: string[]): Choice[] {
-  return LOCAL_AGENTS.filter((c) => allowed.includes(c.value))
-}
-
-/** 试点只读标签。 */
-export function pilotLabel(processor: string): string {
-  return `未来社专用（${processor}）`
-}
-
-export const PILOT_HELP = '未来社的专用试点处理方式，只在该群使用，这里只读不改；需要调整请找维护者。'
-export const REMOTE_AGENT_TEXT = '由对方设备选择'

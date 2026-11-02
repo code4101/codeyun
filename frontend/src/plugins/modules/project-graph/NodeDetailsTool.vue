@@ -131,13 +131,49 @@ async function toggleMode() {
   catch (error) { switchError.value = String(error) }
   finally { switching.value = false }
 }
-/** Double-clicking the body in reading mode enters edit mode (the header toggle stays as the visible entry). */
-function readingDblclick(event: MouseEvent) {
+/** Double-clicking the body in reading mode enters edit mode (the header toggle stays as the visible entry).
+ * The body renders in same-origin editor iframes whose events never reach the host, so the
+ * listener is attached inside each frame; the caret then lands where the user double-clicked. */
+const root = ref<HTMLElement>()
+async function readingDblclick(event: MouseEvent, frame?: HTMLIFrameElement) {
   if (editing.value || !canEdit.value || switching.value) return
-  if ((event.target as HTMLElement | null)?.closest('a,button,input,textarea,select')) return
+  if ((event.target as Element | null)?.closest?.('a,button,input,textarea,select')) return
   event.preventDefault()
-  void toggleMode()
+  event.target && (event.target as Node).ownerDocument?.getSelection()?.removeAllRanges()
+  const offset = frame?.getBoundingClientRect()
+  const x = event.clientX + (offset?.left ?? 0), y = event.clientY + (offset?.top ?? 0)
+  await toggleMode()
+  if (editing.value && frame) void placeCaret(x, y)
 }
+/** Puts the caret at host point (x, y) once the editor under it became editable. */
+async function placeCaret(x: number, y: number) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 50))
+    const frame = document.elementFromPoint?.(x, y)
+    if (!(frame instanceof HTMLIFrameElement) || !root.value?.contains(frame)) continue
+    const doc = frame.contentDocument, rect = frame.getBoundingClientRect()
+    const range = doc?.caretRangeFromPoint?.(x - rect.left, y - rect.top)
+    const editable = range?.startContainer.parentElement?.closest('[contenteditable="true"]') as HTMLElement | null | undefined
+    if (!doc || !range || !editable) continue
+    editable.focus({ preventScroll: true })
+    range.collapse(true)
+    const selection = doc.getSelection()
+    selection?.removeAllRanges(); selection?.addRange(range)
+    return
+  }
+}
+const watchedFrames = new WeakSet<Document>()
+function watchFrame(frame: HTMLIFrameElement) {
+  const doc = frame.contentDocument
+  if (!doc || watchedFrames.has(doc)) return
+  watchedFrames.add(doc)
+  doc.addEventListener('dblclick', event => { void readingDblclick(event, frame) })
+}
+function watchFrames() { root.value?.querySelectorAll('iframe').forEach(watchFrame) }
+// iframe load events do not bubble but reach ancestors in the capture phase.
+const frameLoaded = (event: Event) => { if (event.target instanceof HTMLIFrameElement) watchFrame(event.target) }
+onMounted(() => { root.value?.addEventListener('load', frameLoaded, true); watchFrames() })
+onBeforeUnmount(() => root.value?.removeEventListener('load', frameLoaded, true))
 async function flush() { await linked.value?.flush(); await editor.value?.flush() }
 async function organize() {
   if (!canOrganize.value || organizing.value) throw new Error('请先选中文档并切换到编辑模式')
@@ -189,7 +225,7 @@ const canShare = computed(() => !!documentId.value && !!linkedNote.value?.access
 defineExpose({ canShare, pendingStatus, flush, organize, canOrganize, organizing, toggleMode, canEdit, editing, switching, times, timeLabel, timeTitle, documentId, canPromote, promote })
 </script>
 <template>
-  <div class="node-details" @dblclick="readingDblclick">
+  <div ref="root" class="node-details" @dblclick="readingDblclick($event)" @pointerenter="watchFrames">
     <p v-if="switchError" role="alert">{{ switchError }}</p>
     <p v-if="readOnlyReason" class="details-readonly-reason" role="status">{{ readOnlyReason }}</p>
     <p v-if="node?.writers?.length" class="details-writers" role="status">{{ node.writers.join('、') }} 在写正文</p>

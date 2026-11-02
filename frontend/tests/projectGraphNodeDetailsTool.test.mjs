@@ -177,3 +177,21 @@ test('double-clicking a readable body enters edit mode; a viewer stays in readin
     app.unmount()
   }
 })
+
+test('a double-click inside the body editor iframe (events never reach the host) enters edit mode', async () => {
+  for (const [role, expected] of [['editor', true], ['viewer', false]]) {
+    control.role = role
+    const { app, node, tool } = mountTool()
+    node.value = { id: 'n1', title: 'N', value: reference('42') }; await nextTick()
+    await wait(60); await nextTick()
+    const frame = dom.window.document.createElement('iframe')
+    pane().querySelector('.node-details').appendChild(frame)
+    frame.dispatchEvent(new dom.window.Event('load'))
+    const inner = frame.contentDocument
+    inner.body.innerHTML = '<p>正文</p>'
+    inner.querySelector('p').dispatchEvent(new frame.contentWindow.MouseEvent('dblclick', { bubbles: true }))
+    await nextTick()
+    assert.equal(tool.value.editing, expected)
+    app.unmount()
+  }
+})

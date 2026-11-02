@@ -68,7 +68,11 @@ def test_archive_multipart_fallback_reads_recent_messages_once():
 
 
 @pytest.fixture
-def store(tmp_path):
+def store(tmp_path, monkeypatch):
+    from backend.core.messaging.wechat_direct import config as direct_config
+    monkeypatch.setattr(direct_config, 'load_config', lambda: {'chats': [
+        {**HOOK, 'key': 'direct-123', 'source_key': HOOK['key'], 'domain': 'fanxiu',
+         'kind': 'group', 'writers': ['owner'], 'enabled': True}]})
     store = AgentStore(tmp_path / 'events.sqlite')
     store.ensure_hook(**{'key': HOOK['key'], 'account_id': HOOK['account_id'], 'chat_id': HOOK['chat_id']})
     store.subscribe_codex_thread('thread', HOOK['key'], [{'turn_id': 'old'}])

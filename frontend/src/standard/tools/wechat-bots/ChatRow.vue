@@ -10,67 +10,49 @@
       <el-switch :model-value="row.values.enabled" size="small" :disabled="saving"
                  @change="(v: string | number | boolean) => emit('save', 'enabled', Boolean(v))" />
     </span>
-    <span class="cell clip" :title="row.status">{{ row.status }}</span>
-    <span class="cell field">
-      <template v-if="row.kind === 'direct'">本机</template>
-      <el-tooltip v-else-if="parts.pilot" placement="top" :content="PILOT_HELP" :show-after="150">
-        <el-tag size="small" type="info">{{ pilotLabel(parts.pilot) }}</el-tag>
-      </el-tooltip>
-      <template v-else>
-        <el-select class="location" :model-value="parts.location ?? undefined" size="small" placeholder="" :disabled="saving"
-                   @change="(v: Location) => saveProcessor(v, parts.agent)">
-          <el-option v-for="c in locations" :key="c.value" :label="c.label" :value="c.value" />
-        </el-select>
-        <OverrideMark v-if="isOverride('processor')" @follow="emit('follow', 'processor')" />
-      </template>
+    <span class="cell activity">
+      <span v-if="row.status && row.status !== '空闲'" class="clip" :title="row.status"
+            :class="{ failed: row.status.startsWith('失败') }">{{ row.status }}</span>
+      <time v-if="row.last_reply_at" class="reply-time" :title="`最近回复：${row.last_reply_at}`">{{ row.last_reply_at }}</time>
+      <span v-else-if="!row.status || row.status === '空闲'" class="reply-time">暂无回复</span>
     </span>
+    <span class="cell">本机</span>
     <span class="cell field">
-      <template v-if="row.kind === 'direct'">
-        <el-select class="agent" :model-value="row.values.agent" size="small" placeholder="" :disabled="saving"
-                   @change="(v: string) => emit('save', 'agent', v)">
-          <el-option v-for="c in directAgents" :key="c.value" :label="c.label" :value="c.value" />
-        </el-select>
-        <OverrideMark v-if="isOverride('agent')" @follow="emit('follow', 'agent')" />
-      </template>
-      <el-select v-else-if="parts.location === 'local'" class="agent" :model-value="parts.agent ?? undefined" size="small"
-                 placeholder="" :disabled="saving" @change="(v: string) => saveProcessor('local', v)">
-        <el-option v-for="c in localAgents" :key="c.value" :label="c.label" :value="c.value" />
+      <el-select class="agent" :model-value="row.values.agent" size="small" :disabled="saving"
+                 @change="(v: string) => emit('save', 'agent', v)">
+        <el-option v-for="c in directAgents" :key="c.value" :label="c.label" :value="c.value" />
       </el-select>
-      <span v-else-if="parts.location" class="remote">{{ REMOTE_AGENT_TEXT }}</span>
     </span>
     <span class="cell field">
-      <el-select class="trigger" :model-value="row.values.trigger_mode" size="small" placeholder="" :disabled="saving"
-                 @change="(v: string) => emit('save', 'trigger_mode', v)">
-        <el-option v-for="w in options?.[row.kind]?.trigger_mode ?? []" :key="w.value" :label="w.label" :value="w.value" />
-      </el-select>
-      <OverrideMark v-if="isOverride('trigger_mode')" @follow="emit('follow', 'trigger_mode')" />
-    </span>
-    <span class="cell field">
-      <template v-if="row.values.trigger_mode === 'follow'">
-        <el-input-number :model-value="row.values.follow_minutes" :min="1" :max="1440" size="small"
-                         controls-position="right" :disabled="saving"
-                         @change="(v: number | undefined) => v && emit('save', 'follow_minutes', v)" />
-        <OverrideMark v-if="isOverride('follow_minutes')" @follow="emit('follow', 'follow_minutes')" />
-      </template>
+      <TriggerModeField :mode="row.values.trigger_mode" :minutes="row.values.follow_minutes"
+                        :choices="options?.[row.kind]?.trigger_mode ?? []" :disabled="saving"
+                        @mode="(v) => v && emit('save', 'trigger_mode', v)"
+                        @minutes="(v) => emit('save', 'follow_minutes', v)" />
     </span>
     <span class="cell">
-      <el-input v-if="row.kind === 'direct'" v-model="cwd" class="cwd" size="small" :title="row.values.cwd" :disabled="saving"
-                @change="(v: string) => emit('save', 'cwd', v)" />
+      <el-popover v-model:visible="cwdOpen" trigger="click" placement="bottom-end" width="max-content"
+                  @show="cwd = row.values.cwd ?? ''">
+        <template #reference>
+          <el-button class="cwd-button" text size="small" :title="row.values.cwd" :disabled="saving">
+            {{ directoryLabel(row.values.cwd ?? '') }}
+          </el-button>
+        </template>
+        <label class="cwd-label">完整工作目录</label>
+        <div class="cwd-config">
+          <el-input v-model="cwd" size="small" :disabled="saving" @keydown.enter.prevent="saveCwd" />
+          <el-button size="small" type="primary" :disabled="saving || !cwd.trim()" @click="saveCwd">保存</el-button>
+        </div>
+      </el-popover>
     </span>
-    <span class="cell">{{ row.last_message_at }}</span>
-    <span class="cell">{{ row.last_reply_at }}</span>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import SortableOrderHandle from '@/components/SortableOrderHandle.vue'
-import OverrideMark from './OverrideMark.vue'
-import type { GroupField, WechatBotOptions, WechatBotRow } from '@/api/wechatBots'
-import {
-  DIRECT_AGENTS, PILOT_HELP, REMOTE_AGENT_TEXT, joinProcessor, localAgentChoices, locationChoices, pilotLabel, splitProcessor,
-  type Location,
-} from './layout'
+import TriggerModeField from './TriggerModeField.vue'
+import type { WechatBotOptions, WechatBotRow } from '@/api/wechatBots'
+import { DIRECT_AGENTS, directoryLabel } from './layout'
 
 const props = defineProps<{
   row: WechatBotRow
@@ -84,25 +66,19 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [checked: boolean]
   save: [field: string, value: unknown]
-  follow: [field: GroupField]
 }>()
 
-const parts = computed(() => splitProcessor(props.row.values.processor))
-const allowedProcessors = computed(() => props.options?.legacy.processor ?? [])
-const locations = computed(() => locationChoices(allowedProcessors.value))
-const localAgents = computed(() => localAgentChoices(allowedProcessors.value))
 const directAgents = computed(() => DIRECT_AGENTS.filter((c) => props.options?.direct.agent.includes(c.value)))
 const cwd = ref(props.row.values.cwd ?? '')
+const cwdOpen = ref(false)
 watch(() => props.row.values.cwd, (v) => { cwd.value = v ?? '' })
 
-function saveProcessor(location: Location, agent: string | null) {
-  const value = joinProcessor(location, agent)
-  if (value !== props.row.values.processor) emit('save', 'processor', value)
+function saveCwd() {
+  if (!cwd.value.trim() || props.saving) return
+  emit('save', 'cwd', cwd.value.trim())
+  cwdOpen.value = false
 }
 
-function isOverride(field: GroupField): boolean {
-  return (props.row.overrides ?? []).includes(field)
-}
 </script>
 
 <style scoped>
@@ -122,6 +98,17 @@ function isOverride(field: GroupField): boolean {
   gap: 2px;
 }
 
+.activity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reply-time {
+  color: var(--el-text-color-secondary);
+  font-size: 11px;
+}
+
 .agent {
   width: var(--wb-agent-w);
 }
@@ -134,15 +121,10 @@ function isOverride(field: GroupField): boolean {
   color: var(--el-text-color-placeholder);
 }
 
-.trigger {
-  width: var(--wb-trigger-w);
-}
-
-.cwd {
-  width: var(--wb-cwd-w);
-}
-
-.cell > :deep(.el-input-number) {
-  width: 84px;
-}
+.failed { color: var(--el-color-danger); }
+.cwd-button { max-width: var(--wb-cwd-w); padding: 2px 4px; }
+.cwd-button :deep(span) { overflow: hidden; text-overflow: ellipsis; }
+.cwd-label { display: block; margin-bottom: 8px; font-size: 12px; }
+.cwd-config { display: flex; align-items: center; gap: 8px; }
+.cwd-config :deep(.el-input) { width: min(480px, 65vw); }
 </style>

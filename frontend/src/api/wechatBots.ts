@@ -2,7 +2,6 @@ import api from './index'
 
 export interface WechatBotValues {
   enabled: boolean
-  processor?: string
   trigger_mode?: 'mention' | 'follow' | 'all'
   follow_minutes?: number
   agent?: string
@@ -11,7 +10,7 @@ export interface WechatBotValues {
 
 export interface WechatBotRow {
   id: string
-  kind: 'legacy' | 'direct'
+  kind: 'direct'
   values: WechatBotValues
   group: string
   name: string
@@ -23,17 +22,13 @@ export interface WechatBotRow {
   router: string
   wake: string
   cwd: string
-  last_message_at: string
   last_reply_at: string
-  /** 组头上设了值、本条值却不同（单独设置）的字段 */
-  overrides: GroupField[]
 }
 
-export type GroupField = 'trigger_mode' | 'follow_minutes' | 'agent' | 'processor'
+export type GroupField = 'trigger_mode' | 'follow_minutes' | 'agent'
 export type WechatBotGroupSettings = Partial<Record<GroupField, string | number>>
 
 export interface WechatBotOptions {
-  legacy: { processor: string[]; trigger_mode: { value: string; label: string }[]; follow_minutes: { min: number; max: number } }
   direct: { agent: string[]; trigger_mode: { value: string; label: string }[]; follow_minutes: { min: number; max: number } }
 }
 
@@ -79,14 +74,9 @@ export async function assignWechatBotGroup(ids: string[], group: string): Promis
   return response.data
 }
 
-/** 组头设置一项（value 为 null 即取消）；跟组的成员一起改。 */
+/** 组头批量覆盖全部适用成员；value 为 null 只清除组预设。 */
 export async function setWechatBotGroupSetting(group: string, field: GroupField, value: unknown): Promise<GroupApplyResult> {
   const response = await api.put<GroupApplyResult>('/wechat-bots/groups/settings', { group, field, value })
-  return response.data
-}
-
-export async function followWechatBotGroup(id: string, field: GroupField): Promise<GroupApplyResult> {
-  const response = await api.post<GroupApplyResult>(`/wechat-bots/${encodeURIComponent(id)}/follow-group`, { field })
   return response.data
 }
 

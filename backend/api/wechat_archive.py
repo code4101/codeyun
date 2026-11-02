@@ -158,38 +158,6 @@ def acquire_wechat_message_resources(payload: WeChatResourceAcquisitionRequest):
         raise HTTPException(status_code=502, detail=f"微信附件获取失败：{exc}") from exc
 
 
-class WechatAgentHookConfig(BaseModel):
-    key: str = Field(min_length=1, max_length=100, pattern=r"^[a-zA-Z0-9_-]+$")
-    account_id: str
-    chat_id: str
-    name: str = ""
-    registration_message_id: str | None = Field(default=None, max_length=200,
-        description='工程核验的群内创建消息身份，重启后保留该请求及后续消息')
-    domain: Literal["attendance", "fanxiu", "general"] = "attendance"
-    description: str = ""
-    routine_model: str | None = Field(default=None, max_length=100, description="仅日记群明确短记录的模型")
-    routine_effort: Literal['low','medium','high','xhigh','max'] = 'low'
-    message_routing: bool = False
-    task_routing: bool = Field(default=False, description='本地语义分流及独立远端任务会话，适用于 device_agent/lingnet')
-    intake_model: str = Field(default='qwen3.5:4b-instruct', max_length=100)
-    task_concurrency: int = Field(default=3, ge=1, le=8)
-    router_mode: Literal["default", "flash_mentions"] = "default"
-    router_provider: Literal['deepseek', 'opencode_go', 'ds', 'ollama'] = 'ollama'
-    router_resource: Literal['ds', 'local'] = 'local'
-    router_transport: Literal['chat', 'agent'] = 'chat'
-    router_model: str = Field(default='qwen3.5:4b-instruct', max_length=100)
-    processor: Literal["codex", "dots", "dot_pull", "claude", "device_agent", "lingnet", "ds"] = "codex"
-    lingnet_peer_id: str | None = Field(default=None, max_length=100,
-        description="lingnet 中转群绑定的灵网对端 ID；连接和凭据由灵网名录管理")
-    device_entry_id: str | None = Field(default=None, max_length=100,
-        description="device_agent 中转群绑定的远端设备连接 ID；凭据由设备连接管理")
-    kind: Literal["group", "owner_private"] = "group"
-    priority_sender_ids: list[str] = Field(default_factory=list)
-    trigger_mode: Literal['mention', 'follow', 'all'] = Field(default='mention',
-        description='触发档位：mention 点名（@或引用机器人）；follow 跟聊（点名后 follow_minutes 内由本地模型判是否在对机器人说话）；all 全收（明确@或引用别人的除外）。不改变授权身份')
-    follow_minutes: int = Field(default=10, ge=1, le=1440, description='跟聊档的跟聊时长（分钟），被点名或判定对机器人说话时重新计时')
-    mention_ids: list[str] = Field(default_factory=list)
-    mention_aliases: list[str] = Field(default_factory=list)
 
 
 class WechatAgentConfigRequest(BaseModel):
@@ -197,7 +165,7 @@ class WechatAgentConfigRequest(BaseModel):
     poll_seconds: float = Field(default=5, ge=1, le=300)
     reply_max_chars: int = Field(default=800, ge=100, le=800)
     accounts: list[str]
-    hooks: list[WechatAgentHookConfig] = Field(default_factory=list)
+    hooks: list[dict] = Field(default_factory=list, max_length=0, description='旧 hook 已退役，聊天配置使用新版直连接口')
 
 
 class WechatAgentReplyResolution(BaseModel):
@@ -271,64 +239,45 @@ def resolve_direct_send(send_id: int, request: WechatAgentReplyResolution,
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+class WechatDirectDeliveryConfirmation(BaseModel):
+    evidence: str = Field(min_length=1, max_length=6000)
+
+
+@router.post('/agent/direct/turns/{turn_id}/confirm-delivery')
+def confirm_direct_turn_delivery(turn_id: int, request: WechatDirectDeliveryConfirmation,
+                                 user: User = Depends(get_current_active_user)):
+    """Close a delivery failure only after every planned reply part is verified."""
+    if not user.is_superuser:
+        raise HTTPException(status_code=403, detail='仅项目所有者可核验发送结果')
+    from backend.core.messaging.wechat_agent import agent_root
+    from backend.core.messaging.wechat_direct.store import DirectStore
+    try:
+        DirectStore(agent_root() / 'direct.sqlite').confirm_delivered_turn(turn_id, evidence=request.evidence)
+        return {'turn_id': turn_id, 'status': 'replied'}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.get("/agent/config")
 def read_wechat_agent_config():
     from backend.core.messaging.wechat_agent import load_config
     return load_config()
 
 
-class DotPullDecision(BaseModel):
-    source_seqs: list[int] = Field(min_length=1, max_length=100)
-    cursor: str = Field(max_length=100)
 
 
-class DotPullReply(DotPullDecision):
-    request_id: str = Field(pattern=r'^[A-Za-z0-9_.:-]{1,100}$')
-    text: str = Field(min_length=1, max_length=16000)
 
 
-def _dot_pull_call(method: str, **kwargs):
-    from backend.core.messaging.wechat_dot_pull import WechatDotPull, PullError
-    from fastapi.responses import JSONResponse
-    try:
-        return getattr(WechatDotPull(), method)(**kwargs)
-    except PullError as exc:
-        code = (503 if exc.code.startswith('listener_') else 409 if exc.code in
-                {'ownership_not_transferred', 'pull_owner_unavailable', 'pull_owner_busy',
-                 'stale_context', 'already_reserved', 'already_resolved', 'request_conflict'} else 422)
-        return JSONResponse(exc.response(), status_code=code)
-    except Exception:
-        return JSONResponse({'status': 'error', 'error': {'code': 'provider_unavailable', 'retryable': True}}, status_code=503)
 
 
-@router.get('/agent/dot/messages')
-def read_dot_messages(cursor: str | None = Query(None, max_length=100), limit: int = Query(100, ge=1, le=100)):
-    """Read all future-community lanes; the caller waits and decides, no acknowledgement."""
-    return _dot_pull_call('messages', cursor=cursor, limit=limit)
 
 
-@router.get('/agent/dot/backlog')
-def read_dot_backlog(cursor: str = Query('future-community:0', max_length=100), limit: int = Query(100, ge=1, le=100)):
-    """Sent/in-flight/unresolved legacy source states; never claim active work."""
-    return _dot_pull_call('backlog', cursor=cursor, limit=limit)
 
 
-@router.post('/agent/dot/acknowledge')
-def acknowledge_dot_messages(payload: DotPullDecision):
-    """Explicit no-reply decision, gated on completed single-writer handoff."""
-    return _dot_pull_call('acknowledge', **payload.model_dump())
 
 
-@router.post('/agent/dot/replies')
-def submit_dot_reply(payload: DotPullReply):
-    """A stable request ID reserves the existing outbox before the native send."""
-    return _dot_pull_call('reply', **payload.model_dump())
 
 
-@router.get('/agent/dot/replies/{request_id}')
-def read_dot_reply(request_id: str, verify: bool = False):
-    """Query one request; optional sender-archive echo verification never resends."""
-    return _dot_pull_call('receipt', request_id=request_id, verify=verify)
 
 
 @router.put("/agent/config")

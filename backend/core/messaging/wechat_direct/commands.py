@@ -93,7 +93,7 @@ def owns(account_id: str, row: dict) -> bool:
     from backend.core.messaging.wechat_direct.config import find_chat
     if find_chat(account_id, row['chat_id']):
         return True
-    return row['name'] == 'bot' and [a.lower() for a in row['args'][:1]] == ['direct']
+    return row['name'] in {'help', 'status', 'bot'}
 
 
 def handle(runtime, account_id: str, row: dict):
@@ -102,13 +102,24 @@ def handle(runtime, account_id: str, row: dict):
     chat = direct_config.find_chat(account_id, row['chat_id'])
     sender, event = row['sender_id'], row['event']
     owner = sender == _owner()
+    from backend.core.messaging.wechat_direct.security import rejection_reason
+    if rejection_reason({**event, 'sender_id': sender}):
+        return None  # /btw 等入口同样不能把越权指令送入模型
     if chat is None:
         group = row['chat_id'].endswith('@chatroom')
         if group and not (account_id in (event.get('mentions') or []) or leading_mention_name(event)):
             return None  # 未登记的群里 /bot direct 也必须 @
+        if row['name'] == 'help':
+            return HELP_TEXT
+        if row['name'] == 'status':
+            return runtime.status_all() if owner and row['args'] == ['all'] else '本聊天尚未登记机器人'
         if not owner:
             return None
+        if not row['args'] or row['args'][0].lower() not in {'on', 'direct'}:
+            return '可用 /bot on [职责说明] 开启机器人'
         agent, role = split_agent(body_after_command(event))
+        if row['args'][0].lower() == 'on':
+            agent, role = split_agent(' '.join(row['args'][1:]))
         return runtime.register(account_id, row, role=role, agent=agent)
     item = next((i for i in DIRECT_COMMANDS['items'] if i['name'] == row['name']), None)
     if item is None or (item['allow'] == 'owner' and not owner) or sender == account_id:
@@ -117,7 +128,7 @@ def handle(runtime, account_id: str, row: dict):
     if action == 'help':
         return HELP_TEXT
     if action == 'status':
-        return runtime.status_text(chat)
+        return runtime.status_all() if owner and args == ['all'] else runtime.status_text(chat)
     if action == 'full':
         return runtime.send_full(chat, row)
     if action == 'btw':
@@ -125,7 +136,7 @@ def handle(runtime, account_id: str, row: dict):
         return runtime.submit_btw(chat, row, question) if question else '用法：/btw 问题'
     if action == 'new':
         runtime.cancel_turn(chat['key'])
-        _update(chat['key'], session_id=str(uuid.uuid4()))
+        update_chat(chat['key'], session_id=str(uuid.uuid4()))
         return '已换新会话，下一条消息起使用新会话'
     sub = args[0].lower() if args else ''
     if not sub:
@@ -137,7 +148,9 @@ def handle(runtime, account_id: str, row: dict):
             return f"已是{'开启' if enabled else '关闭'}状态"
         if not enabled:
             runtime.cancel_turn(chat['key'])
-        _update(chat['key'], enabled=enabled)
+        else:
+            runtime.skip_disabled(chat)
+        update_chat(chat['key'], enabled=enabled)
         return '已开启' if enabled else '已关闭；执行中的一轮已停止'
     if sub == 'direct':
         return '本聊天已是直连机器人'
@@ -145,14 +158,14 @@ def handle(runtime, account_id: str, row: dict):
         path = ' '.join(args[1:])
         if not Path(path).is_dir():
             return f'目录不存在：{path}'
-        _update(chat['key'], cwd=str(Path(path).resolve()))
+        update_chat(chat['key'], cwd=str(Path(path).resolve()))
         return f'工作目录已设为 {Path(path).resolve()}'
     if sub == 'mode':
         return set_mode(runtime, chat, args[1:])
     if sub == 'agent':
         return switch_agent(runtime, chat, args[1].lower() if len(args) == 2 else '')
     if sub == 'name' and len(args) >= 2:
-        _update(chat['key'], bot_name=' '.join(args[1:]))
+        update_chat(chat['key'], bot_name=' '.join(args[1:]))
         return f"称呼已设为 {' '.join(args[1:])}"
     if sub == 'role':
         description = body_after_command(event)
@@ -178,7 +191,7 @@ def set_mode(runtime, chat: dict, args: list[str]) -> str:
         mode, minutes = trigger_settings({**chat, **changes})
     except ValueError:
         return MODE_USAGE
-    _update(chat['key'], **changes)
+    update_chat(chat['key'], **changes)
     runtime.reset_wake(chat['key'], minutes if mode == 'follow' else 0)
     return f"触发档位已设为{MODE_LABELS[mode]}" + (f'（{minutes} 分钟）' if mode == 'follow' else '')
 
@@ -191,11 +204,11 @@ def switch_agent(runtime, chat: dict, agent: str) -> str:
         return f'已经是 {agent}'
     if runtime.is_busy(chat['key']):
         return '正在处理上一条消息，等它结束后再切换；也可以先发 /new 停掉这一轮'
-    _update(chat['key'], agent=agent, session_id=str(uuid.uuid4()))
+    update_chat(chat['key'], agent=agent, session_id=str(uuid.uuid4()))
     return f'已切换到 {agent}，从下一条消息起用新会话'
 
 
-def _update(key: str, **changes) -> dict:
+def update_chat(key: str, **changes) -> dict:
     from backend.core.messaging.wechat_direct import config as direct_config
     for _ in range(3):
         current = direct_config.load_config()

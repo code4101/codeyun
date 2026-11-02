@@ -2,7 +2,7 @@
   <div class="wechat-bots-page">
     <div class="toolbar">
       <h1>微信机器人</h1>
-      <HelpTip content="拖动 # 排序，拖到别的组下即换组；勾选后在目标组头点「放入选中」批量入组。双击组名改名，选中组头按 Delete 删组（成员移到未分组）。组头设了档位/智能体后，跟组的成员一起改；标「单」的是单独设置，点它恢复跟组。" />
+      <HelpTip content="拖动 # 排序，拖到别的组下即换组；勾选后在目标组头点「放入选中」批量入组。双击组名改名，选中组头按 Delete 删组（成员移到未分组）。修改组头会统一更新组内聊天，各条也可随后单独修改。" />
       <el-button size="small" @click="createGroup">新建分组</el-button>
       <el-button size="small" :icon="Download" :loading="downloading" @click="download">下载 xlsx</el-button>
       <transition name="wb-notice">
@@ -19,14 +19,11 @@
         <span class="cell">聊天</span>
         <span class="cell">类型</span>
         <span class="cell">启用</span>
-        <span class="cell">运行状态</span>
+        <span class="cell">最近回复</span>
         <span class="cell">在哪处理<HelpTip :content="LOCATION_HELP" /></span>
         <span class="cell">智能体<HelpTip :content="AGENT_HELP" /></span>
         <span class="cell">触发档位<HelpTip :content="TRIGGER_HELP" /></span>
-        <span class="cell">跟聊分钟</span>
         <span class="cell">工作目录</span>
-        <span class="cell">最近消息</span>
-        <span class="cell">最近回复</span>
       </div>
       <div ref="listRef">
         <template v-for="(item, index) in items" :key="item.id">
@@ -41,8 +38,6 @@
             :collapsed="collapsed.has(item.group)"
             :settings="groupSettings[item.group] ?? {}"
             :options="options"
-            :has-direct="groupMeta(item.group).direct"
-            :has-legacy="groupMeta(item.group).legacy"
             :has-trigger="groupMeta(item.group).trigger"
             :select-state="selectState(item.group)"
             :selected-outside="selectedOutside(item.group)"
@@ -65,7 +60,6 @@
             :selected="selected.has(item.id)"
             @select="(v) => selectRow(item.id, v)"
             @save="(field, value) => saveField(item, field, value)"
-            @follow="(field) => followGroup(item, field)"
           />
         </template>
       </div>
@@ -82,14 +76,13 @@ import HelpTip from './HelpTip.vue'
 import GroupHeader from './GroupHeader.vue'
 import ChatRow from './ChatRow.vue'
 import {
-  DIRECT_AGENTS, GROUP_PLACEHOLDER, LOCAL_AGENTS, LOCATIONS, buildItems, dropRow, groupSequence, inputWidth, newGroupName, selectWidth,
+  DIRECT_AGENTS, GROUP_PLACEHOLDER, buildItems, directoryLabel, dropRow, groupSequence, inputWidth, newGroupName, selectWidth,
   type LayoutItem,
 } from './layout'
 import {
   assignWechatBotGroup,
   deleteWechatBotGroup,
   downloadWechatBotsXlsx,
-  followWechatBotGroup,
   listWechatBots,
   renameWechatBotGroup,
   saveWechatBotGroupOrder,
@@ -104,8 +97,8 @@ import {
 } from '@/api/wechatBots'
 
 const TRIGGER_HELP = '点名：只认 @机器人或引用机器人的消息；跟聊：被点名后若干分钟内由本地模型判断是否在对机器人说话；全收：每条都处理，明确 @ 或引用别人的除外。改完下一条消息起生效，无需重启。'
-const LOCATION_HELP = '本机：由这台电脑（mf）上的智能体回复；转交 Mac 灵网：把消息交给 Mac 上的灵网主体处理；转交其他设备：交给设备代理转到其他设备处理。直连机器人固定在本机。'
-const AGENT_HELP = 'Claude Code、Codex：本机的编程智能体，能读文件、跑命令后再回复；DeepSeek：直接调对话模型，不是 agent，只能聊天不能操作。转交时由对方设备选择。'
+const LOCATION_HELP = '机器人由本机 mf 上的智能体处理。'
+const AGENT_HELP = 'Claude Code、Codex：各聊天使用固定会话，按所有者授权读取资料和执行任务。'
 const COLLAPSED_KEY = 'codeyun.wechat-bots.collapsed-groups'
 
 const rows = ref<WechatBotRow[]>([])
@@ -143,31 +136,29 @@ const namedGroupCount = computed(() => namedGroups.value.length)
 const items = computed<LayoutItem<WechatBotRow>[]>(() => buildItems(rows.value, groupOrder.value, collapsed.value))
 
 const metaByGroup = computed(() => {
-  const result: Record<string, { direct: boolean; legacy: boolean; trigger: boolean }> = {}
+  const result: Record<string, { trigger: boolean }> = {}
   for (const r of rows.value) {
-    const meta = (result[r.group] ??= { direct: false, legacy: false, trigger: false })
-    if (r.kind === 'direct') meta.direct = true
-    else meta.legacy = true
+    const meta = (result[r.group] ??= { trigger: false })
     if (!(r.kind === 'direct' && r.chat_type === '私聊')) meta.trigger = true
   }
   return result
 })
 
 function groupMeta(group: string) {
-  return metaByGroup.value[group] ?? { direct: false, legacy: false, trigger: false }
+  return metaByGroup.value[group] ?? { trigger: false }
 }
 
 /** 下拉框/输入框按本列最长内容（含组头占位）定宽，组头与行共用同一宽度变量，同列等宽。 */
 const controlWidths = computed(() => {
-  const location = LOCATIONS.map((c) => c.label)
-  const agent = [...LOCAL_AGENTS, ...DIRECT_AGENTS].map((c) => c.label)
+  const location = ['本机']
+  const agent = DIRECT_AGENTS.map((c) => c.label)
   const trigger = (options.value?.direct.trigger_mode ?? []).map((o) => o.label)
   const px = (n: number) => `${n}px`
   return {
     '--wb-location-w': px(selectWidth([...location, GROUP_PLACEHOLDER.location])),
     '--wb-agent-w': px(selectWidth([...agent, GROUP_PLACEHOLDER.agent])),
     '--wb-trigger-w': px(selectWidth([...trigger, GROUP_PLACEHOLDER.trigger])),
-    '--wb-cwd-w': px(inputWidth(rows.value.filter((x) => x.kind === 'direct').map((x) => x.values.cwd ?? ''))),
+    '--wb-cwd-w': px(inputWidth(rows.value.map((x) => directoryLabel(x.values.cwd ?? '')), 72, 180)),
   }
 })
 
@@ -247,21 +238,15 @@ async function saveField(row: WechatBotRow, field: string, value: unknown) {
   saving[row.id] = true
   await run(async () => {
     const result = await updateWechatBot(row.id, field, value)
-    if (result.changed) showNotice('success', row.kind === 'legacy' ? '已写回，旧版机器人空闲后重载生效' : '已写回，下一条消息起生效')
+    if (result.changed) showNotice('success', '已写回，下一条消息起生效')
   }, '保存失败')
-  saving[row.id] = false
-}
-
-async function followGroup(row: WechatBotRow, field: GroupField) {
-  saving[row.id] = true
-  await run(async () => reportApply(await followWechatBotGroup(row.id, field), `「${row.name}」已恢复跟组`), '恢复跟组失败')
   saving[row.id] = false
 }
 
 async function setGroupSetting(group: string, field: GroupField, value: string | number | null) {
   await run(async () => {
     const result = await setWechatBotGroupSetting(group, field, value)
-    reportApply(result, value === null ? `「${group}」已取消组设置，成员保持现值` : `「${group}」已设置，${result.applied} 条跟组生效`)
+    reportApply(result, value === null ? `「${group}」已取消组设置，成员保持现值` : `「${group}」已更新 ${result.applied} 条`)
   }, '组设置失败')
 }
 
@@ -399,7 +384,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', onVisible)
   refreshTimer = setInterval(() => {
     if (document.visibilityState === 'visible' && !Object.values(saving).some(Boolean)
-        && !tableRef.value?.contains(document.activeElement)) void load()
+        && !listRef.value?.contains(document.activeElement)) void load()
   }, 5000)
 })
 
@@ -476,7 +461,7 @@ onUnmounted(() => {
 
 .wb-table {
   display: grid;
-  grid-template-columns: repeat(13, max-content);
+  grid-template-columns: repeat(10, max-content);
   width: fit-content;
   max-width: 100%;
   overflow-x: auto;

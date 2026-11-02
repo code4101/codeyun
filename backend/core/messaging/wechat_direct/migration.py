@@ -48,6 +48,8 @@ def build_chat(hook: dict, *, cwd: Path, owner: str) -> dict:
     }
     from backend.core.messaging.wechat_direct.diary import policy
     chat['diary'] = policy(hook)
+    chat['domain'] = hook.get('domain') or ('attendance' if hook['key'].startswith('attendance-') else 'general')
+    chat['source_key'] = hook['key']
     for field in ('order', 'group'):
         if field in hook:
             chat[field] = hook[field]

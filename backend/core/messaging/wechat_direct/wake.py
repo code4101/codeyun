@@ -1,6 +1,6 @@
 """唤醒：群里真 @ 后的 wake_minutes 内，新消息由本地 qwen 判断是否隐含对机器人的 @。
 
-只保存在 worker 内存；重载后回到未唤醒。规则见设计文档「唤醒」。
+截止时间由 DirectStore 持久化，服务重载不打断仍有效的跟聊窗口。
 """
 from __future__ import annotations
 

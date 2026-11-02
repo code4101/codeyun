@@ -110,108 +110,11 @@ def test_wrong_ds_provider_is_rejected(setup, monkeypatch):
         steward.respond({}, "你好", request_id="1", checkpoint=lambda _: None, allow_execution=True)
 
 
-def test_ds_processor_constructs_no_codex_or_claude_client(monkeypatch):
-    from backend.core.messaging.wechat_agent import WechatAgentService
-    from backend.core.messaging.wechat_ds import DsWechatClient
-    service = object.__new__(WechatAgentService)
-    service.client_factory = lambda: pytest.fail("No Codex client")
-    service.claude_client_factory = lambda: pytest.fail("No Claude conversation client")
-    assert isinstance(service.new_client({"processor": "ds", "domain": "general"}), DsWechatClient)
 
 
-def test_wechat_ds_uses_local_admission_and_guarded_delivery(setup, monkeypatch, tmp_path):
-    from backend.core.messaging import wechat_ds
-    from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
-    from backend.tests.test_wechat_agent import ingest, message, HOOK
-    from backend.core.messaging.wechat_agent_store import AgentStore
-    store = AgentStore(tmp_path / "events.sqlite")
-    store.ensure_hook(**{k: HOOK[k] for k in ("key", "account_id", "chat_id")})
-    ingest(store, message(1, "你好", sender=OWNER_ACCOUNT))
-    sent = []
-    service = SimpleNamespace(store=store, config={}, workers=[], last_error=None,
-        stop_event=threading.Event(), poll_once=lambda: None,
-        sender=lambda *args, **kwargs: sent.append(args) or {})
-    def intake(**kwargs):
-        assert kwargs["provider_id"] == "ollama"
-        return {"content": '{"respond":true}'}
-    monkeypatch.setattr(wechat_ds, "chat_with_provider", intake)
-    monkeypatch.setattr(steward, "chat_with_provider", lambda **kw: reply("你好，可以聊天，也可以帮你办事。"))
-    assert wechat_ds.process_ds_hook(service, {**HOOK, "processor": "ds"})
-    assert len(sent) == 1
-    assert store.hook("test")["consumed_seq"] == 1
-    assert store.hook("test")["thread_id"].startswith("ds:")
-    assert not wechat_ds.process_ds_hook(service, {**HOOK, "processor": "ds"})
 
 
-def test_wechat_restart_reuses_saved_answer_instead_of_reexecuting(setup, monkeypatch, tmp_path):
-    from backend.core.messaging import wechat_ds
-    from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
-    from backend.tests.test_wechat_agent import ingest, message, HOOK
-    from backend.core.messaging.wechat_agent_store import AgentStore
-    store = AgentStore(tmp_path / "events.sqlite")
-    store.ensure_hook(**{k: HOOK[k] for k in ("key", "account_id", "chat_id")})
-    ingest(store, message(1, "执行任务", sender=OWNER_ACCOUNT))
-    service = SimpleNamespace(store=store, config={}, workers=[], last_error=None,
-        stop_event=threading.Event(), poll_once=lambda: None, sender=lambda *args, **kwargs: {})
-    monkeypatch.setattr(wechat_ds, "chat_with_provider", lambda **kw: {"content": '{"respond":true}'})
-    responses = iter([delegate("执行一次"), reply("完成")])
-    monkeypatch.setattr(steward, "chat_with_provider", lambda **kw: next(responses))
-    executed = []
-    monkeypatch.setattr(steward, "run_agent", lambda **kw: executed.append(kw) or {"ok": True, "text": "完成"})
-    real_delivery = wechat_ds.deliver_reply
-    monkeypatch.setattr(wechat_ds, "deliver_reply", lambda *a, **kw: "stale")
-    assert not wechat_ds.process_ds_hook(service, {**HOOK, "processor": "ds"})
-    monkeypatch.setattr(wechat_ds, "deliver_reply", real_delivery)
-    assert wechat_ds.process_ds_hook(service, {**HOOK, "processor": "ds"})
-    assert len(executed) == 1
 
 
-def test_quiet_credential_note_is_retained_for_later_ds_context(setup, monkeypatch, tmp_path):
-    from backend.core.messaging import wechat_ds
-    from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
-    from backend.tests.test_wechat_agent import ingest, message, HOOK
-    from backend.core.messaging.wechat_agent_store import AgentStore
-    store = AgentStore(tmp_path / "events.sqlite")
-    store.ensure_hook(**{k: HOOK[k] for k in ("key", "account_id", "chat_id")})
-    service = SimpleNamespace(store=store, config={}, workers=[], last_error=None,
-        stop_event=threading.Event(), poll_once=lambda: None, sender=lambda *args, **kwargs: {})
-    decisions = iter([False, True])
-    monkeypatch.setattr(wechat_ds, "chat_with_provider", lambda **kw: {"content": json.dumps({"respond": next(decisions)})})
-    ingest(store, message(1, "密码original-secret", sender=OWNER_ACCOUNT))
-    assert wechat_ds.process_ds_hook(service, {**HOOK, "processor": "ds"})
-    def ds(**kwargs):
-        assert "original-secret" in kwargs["messages"][-1]["content"]
-        return reply("明白，已参考你前面提供的信息。")
-    monkeypatch.setattr(steward, "chat_with_provider", ds)
-    ingest(store, message(2, "记住了吗", sender=OWNER_ACCOUNT))
-    assert wechat_ds.process_ds_hook(service, {**HOOK, "processor": "ds"})
-    trusted = store.get_meta("ds_steward:test")
-    assert not trusted.get("background")
-    assert privacy.handoff(trusted["conversation"]["privacy_session"])["variables"]
 
 
-def test_new_correction_retires_old_reply_without_replaying_cc(setup, monkeypatch, tmp_path):
-    from backend.core.messaging import wechat_ds
-    from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
-    from backend.tests.test_wechat_agent import ingest, message, HOOK
-    from backend.core.messaging.wechat_agent_store import AgentStore
-    store = AgentStore(tmp_path / "events.sqlite")
-    store.ensure_hook(**{k: HOOK[k] for k in ("key", "account_id", "chat_id")})
-    ingest(store, message(1, "处理任务", sender=OWNER_ACCOUNT))
-    sent, executed = [], []
-    added = []
-    def poll():
-        if not added:
-            ingest(store, message(2, "补充一条新要求", sender=OWNER_ACCOUNT))
-            added.append(True)
-    service = SimpleNamespace(store=store, config={}, workers=[], last_error=None,
-        stop_event=threading.Event(), poll_once=poll,
-        sender=lambda *args, **kwargs: sent.append(args) or {})
-    monkeypatch.setattr(wechat_ds, "chat_with_provider", lambda **kw: {"content": '{"respond":true}'})
-    responses = iter([delegate("执行一次"), reply("旧答复"), reply("已收到新要求")])
-    monkeypatch.setattr(steward, "chat_with_provider", lambda **kw: next(responses))
-    monkeypatch.setattr(steward, "run_agent", lambda **kw: executed.append(kw) or {"ok": True, "text": "完成"})
-    assert wechat_ds.process_ds_hook(service, {**HOOK, "processor": "ds"})
-    assert not sent and len(executed) == 1
-    assert wechat_ds.process_ds_hook(service, {**HOOK, "processor": "ds"})
-    assert len(sent) == 1 and len(executed) == 1

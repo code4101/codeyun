@@ -66,7 +66,9 @@ def test_merges_messages_and_excludes_commands_bot_and_system():
     selected, through = compose.select_submission(events, chat(), cursor=1, now=T0 + 200, command_seqs={3})
     assert [e['seq'] for e in selected] == [2, 5, 7] and through == 7
     text = compose.format_submission(selected, chat(), private=False)['text']
-    assert text == '[甲 19:57] a\n[乙 19:58] b\n[丙 19:59] @管家 c'
+    assert text == ('[甲 19:57] [工程身份：普通成员（无管理权限）] a\n'
+                    '[乙 19:58] [工程身份：普通成员（无管理权限）] b\n'
+                    '[丙 19:59] [工程身份：普通成员（无管理权限）] @管家 c')
     many = [event(i, str(i)) for i in range(1, 61)]
     selected, through = compose.select_submission(many, chat(), cursor=0, now=T0 + 200)
     assert len(selected) == 50 and selected[0]['seq'] == 11 and through == 60
@@ -186,8 +188,9 @@ def test_group_submission_splits_background_and_focus():
     focus = compose.focus_seq(events, chat(), private=False)
     assert focus == 2
     text = compose.format_submission(events, chat(), private=False, focus=focus)['text']
-    assert text == ('（之前的群聊，仅作背景，不用回应）\n[甲 19:57] 今天谁值班\n\n'
-                    '（@你的消息，只回答这部分）\n[乙 19:58] @管家 帮我查考勤\n[乙 19:59] 还有上周的')
+    assert text == ('（之前的群聊，仅作背景，不用回应）\n[甲 19:57] [工程身份：普通成员（无管理权限）] 今天谁值班\n\n'
+                    '（@你的消息，只回答这部分）\n[乙 19:58] [工程身份：普通成员（无管理权限）] @管家 帮我查考勤\n'
+                    '[乙 19:59] [工程身份：普通成员（无管理权限）] 还有上周的')
     only = compose.format_submission(events[1:], chat(), private=False, focus=2)['text']
     assert only.startswith('（@你的消息，只回答这部分）\n') and '仅作背景' not in only
     assert compose.focus_seq(events, chat(), private=True) is None
@@ -211,7 +214,7 @@ def _focus_text(events, **chat_values):
 def test_focus_mention_with_content_is_itself_the_focus():
     text = _focus_text([event(1, '我先说一句', sender=OWNER, name='主人'),
                         event(2, '@管家 查考勤', mentions=[BOT], name='甲', ts=T0 + 30)])
-    assert text.split('只回答这部分）\n')[1] == '[甲 19:57] @管家 查考勤'
+    assert text.split('只回答这部分）\n')[1] == '[甲 19:57] [工程身份：普通成员（无管理权限）] @管家 查考勤'
 
 
 def test_focus_bare_mention_pulls_in_preceding_question_real_case():
@@ -220,7 +223,8 @@ def test_focus_bare_mention_pulls_in_preceding_question_real_case():
               event(3, '@管家\u2005', mentions=[BOT], name='A', ts=T0 + 5)]
     assert compose.is_bare_mention(events[2], chat()) and not compose.is_bare_mention(events[1], chat())
     focus = _focus_text(events).split('只回答这部分）\n')[1]
-    assert focus == '[A 19:57] iTerm2是做什么用的\n[A 19:57] @管家\u2005'
+    assert focus == ('[A 19:57] [工程身份：普通成员（无管理权限）] iTerm2是做什么用的\n'
+                     '[A 19:57] [工程身份：普通成员（无管理权限）] @管家\u2005')
     assert '今天好热' in _focus_text(events).split('只回答这部分')[0]  # 背景完整保留
     assert compose.debounce_for(events, chat()) == 15  # 只有 @：即使前面有问题也等他是否继续发
     assert compose.debounce_for(events + [event(4, '补充一句', name='A', ts=T0 + 8)], chat()) == 4  # 他已接着发，恢复常规防抖
@@ -233,7 +237,7 @@ def test_focus_quote_with_mention_carries_quoted_text():
                  '<refermsg><type>1</type><displayname>乙</displayname><content>周三全员加班</content>'
                  '</refermsg></appmsg></msg>')
     text = _focus_text([event(1, '周三全员加班', name='乙'), event(2, quote_xml, type_=49, mentions=[BOT], name='甲')])
-    assert text.split('只回答这部分）\n')[1] == '[甲 19:57] 回复「乙：周三全员加班」：@管家 这个对吗'
+    assert text.split('只回答这部分）\n')[1] == '[甲 19:57] [工程身份：普通成员（无管理权限）] 回复「乙：周三全员加班」：@管家 这个对吗'
 
 
 def test_focus_split_sentence_merges_consecutive_messages_of_same_sender():
@@ -248,7 +252,8 @@ def test_focus_multiple_people_mentioning_are_answered_together():
     events = [event(1, '闲聊', name='丙'), event(2, '@管家 查甲', mentions=[BOT], name='甲', ts=T0 + 10),
               event(3, '@管家 也查乙', mentions=[BOT], name='乙', ts=T0 + 20)]
     focus = _focus_text(events).split('只回答这部分）\n')[1]
-    assert focus == '[甲 19:57] @管家 查甲\n[乙 19:57] @管家 也查乙'
+    assert focus == ('[甲 19:57] [工程身份：普通成员（无管理权限）] @管家 查甲\n'
+                     '[乙 19:57] [工程身份：普通成员（无管理权限）] @管家 也查乙')
 
 
 
