@@ -116,7 +116,13 @@ function focusBody(tries = 30) {
   const done = pendingShown.value || body.value.kind === 'inline' ? (editor.value?.focus(), true) : documentId.value ? linked.value?.focus() : false
   if (!done && tries > 0) focusTimer = setTimeout(() => focusBody(tries - 1), 100)
 }
-watch(editing, (value, old) => { if (value && !old) void nextTick(() => focusBody()) })
+// A double-click entry puts the caret where the user clicked instead of the body start.
+let caretAt: number | null = null
+watch(editing, (value, old) => {
+  if (!value || old) return
+  const point = caretAt; caretAt = null
+  void nextTick(() => point !== null ? placeCaret(point) : focusBody())
+})
 watch(handoff, (value, old) => { if (!value && old && editing.value && props.node?.id === old) void nextTick(() => focusBody()) })
 onBeforeUnmount(() => clearTimeout(focusTimer))
 async function toggleMode() {
@@ -139,29 +145,58 @@ async function readingDblclick(event: MouseEvent, frame?: HTMLIFrameElement) {
   if (editing.value || !canEdit.value || switching.value) return
   if ((event.target as Element | null)?.closest?.('a,button,input,textarea,select')) return
   event.preventDefault()
-  event.target && (event.target as Node).ownerDocument?.getSelection()?.removeAllRanges()
-  const offset = frame?.getBoundingClientRect()
-  const x = event.clientX + (offset?.left ?? 0), y = event.clientY + (offset?.top ?? 0)
+  const doc = (event.target as Node | null)?.ownerDocument
+  const editor = (event.target as Element | null)?.closest?.('[data-slate-editor]')
+  const point = doc?.caretRangeFromPoint?.(event.clientX, event.clientY)
+  doc?.getSelection()?.removeAllRanges()
+  // Edit mode adds a toolbar above the body, so remember the text position, not the screen point.
+  if (frame && editor && point && editor.contains(point.startContainer)) caretAt = textOffset(editor, point.startContainer, point.startOffset)
   await toggleMode()
-  if (editing.value && frame) void placeCaret(x, y)
+  if (!editing.value) caretAt = null
 }
-/** Puts the caret at host point (x, y) once the editor under it became editable. */
-async function placeCaret(x: number, y: number) {
-  for (let attempt = 0; attempt < 40; attempt++) {
+function textNodes(root: Node) {
+  const walker = root.ownerDocument!.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */)
+  const nodes: Text[] = []
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text)
+  return nodes
+}
+function textOffset(root: Node, container: Node, offset: number) {
+  let total = 0
+  for (const node of textNodes(root)) {
+    if (node === container) return total + offset
+    total += node.data.length
+  }
+  return total
+}
+/** Puts the caret at text offset `target` of the body editor once it became editable. */
+async function placeCaret(target: number) {
+  let placed = 0
+  for (let attempt = 0; attempt < 40 && placed < 3; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 50))
-    const frame = document.elementFromPoint?.(x, y)
-    if (!(frame instanceof HTMLIFrameElement) || !root.value?.contains(frame)) continue
-    const doc = frame.contentDocument, rect = frame.getBoundingClientRect()
-    const range = doc?.caretRangeFromPoint?.(x - rect.left, y - rect.top)
-    const editable = range?.startContainer.parentElement?.closest('[contenteditable="true"]') as HTMLElement | null | undefined
-    if (!doc || !range || !editable) continue
-    editable.focus({ preventScroll: true })
-    range.collapse(true)
-    const selection = doc.getSelection()
-    selection?.removeAllRanges(); selection?.addRange(range)
-    return
+    for (const frame of root.value?.querySelectorAll('iframe') ?? []) {
+      const doc = frame.contentDocument
+      const editor = doc?.querySelector<HTMLElement>('[data-slate-editor][contenteditable="true"]')
+      if (!doc || !editor || !frame.getClientRects().length) continue
+      let rest = target, range: Range | null = null
+      for (const node of textNodes(editor)) {
+        if (rest <= node.data.length) { range = doc.createRange(); range.setStart(node, rest); break }
+        rest -= node.data.length
+      }
+      if (!range) continue
+      placed++
+      editor.focus({ preventScroll: true })
+      range.collapse(true)
+      const selection = doc.getSelection()
+      selection?.removeAllRanges(); selection?.addRange(range)
+      // The editor may still settle its own selection right after becoming editable.
+      await new Promise(resolve => setTimeout(resolve, 150))
+      const now = selection?.rangeCount ? selection.getRangeAt(0) : null
+      if (now && now.startContainer === range.startContainer && now.startOffset === range.startOffset) return
+      break
+    }
   }
 }
+const isFrame = (value: unknown): value is HTMLIFrameElement => (value as Element | null)?.tagName === 'IFRAME'
 const watchedFrames = new WeakSet<Document>()
 function watchFrame(frame: HTMLIFrameElement) {
   const doc = frame.contentDocument
@@ -171,7 +206,7 @@ function watchFrame(frame: HTMLIFrameElement) {
 }
 function watchFrames() { root.value?.querySelectorAll('iframe').forEach(watchFrame) }
 // iframe load events do not bubble but reach ancestors in the capture phase.
-const frameLoaded = (event: Event) => { if (event.target instanceof HTMLIFrameElement) watchFrame(event.target) }
+const frameLoaded = (event: Event) => { if (isFrame(event.target)) watchFrame(event.target) }
 onMounted(() => { root.value?.addEventListener('load', frameLoaded, true); watchFrames() })
 onBeforeUnmount(() => root.value?.removeEventListener('load', frameLoaded, true))
 async function flush() { await linked.value?.flush(); await editor.value?.flush() }
