@@ -825,6 +825,8 @@ class ResourceAccessGrant(SQLModel, table=True):
     subject_type: str = Field(index=True)
     subject_user_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
     role: str = Field(default="viewer", index=True)
+    # Explicit functions (view/download/edit/manage); NULL means the legacy role's mapping.
+    capabilities: Optional[list[str]] = Field(default=None, sa_column=Column(JSON, nullable=True))
     created_at: float = Field(default_factory=time.time)
     updated_at: float = Field(default_factory=time.time)
     updated_by_user_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)

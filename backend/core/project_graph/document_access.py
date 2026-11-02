@@ -13,7 +13,7 @@ from sqlalchemy import String, cast
 from sqlalchemy.orm import load_only
 from sqlmodel import Session, select
 
-from backend.core.access.resource_access import merge_inherited
+from backend.core.access.resource_access import Capabilities, grant_capabilities, merge_inherited
 from backend.core.collaboration.objects import ObjectHead, read_objects
 from backend.core.project_graph import document_refs as refs
 from backend.core.project_graph.codec import import_prg
@@ -46,7 +46,7 @@ def graph_document_refs(session: Session, entry: GraphResource) -> frozenset[str
     return result
 
 
-def lending_graphs(session: Session, note: NoteNode, subjects: list[str] | None = None) -> list[tuple[GraphResource, dict[str, str]]]:
+def lending_graphs(session: Session, note: NoteNode, subjects: list[str] | None = None) -> list[tuple[GraphResource, dict[str, Capabilities]]]:
     """Graphs of the note's owner that reference it, with their grants.
 
     With ``subjects`` only graphs granting one of them are inspected, which keeps
@@ -62,12 +62,14 @@ def lending_graphs(session: Session, note: NoteNode, subjects: list[str] | None 
         load_only(GraphResource.id, GraphResource.title, GraphResource.owner_id, GraphResource.revision))
     if subjects is not None:
         query = query.where(ResourceAccessGrant.subject_key.in_(subjects))
-    graphs: dict[int, tuple[GraphResource, dict[str, str]]] = {}
+    graphs: dict[int, tuple[GraphResource, dict[str, Capabilities]]] = {}
     for grant, entry in session.exec(query).all():
-        graphs.setdefault(entry.id, (entry, {}))[1][grant.subject_key] = grant.role
+        caps = grant_capabilities(grant.role, grant.capabilities)
+        if caps is not None:
+            graphs.setdefault(entry.id, (entry, {}))[1][grant.subject_key] = caps
     target = str(note.numeric_id)
     return [(entry, grants) for entry, grants in graphs.values() if target in graph_document_refs(session, entry)]
 
 
-def inherited_grants(session: Session, note: NoteNode, subjects: list[str] | None = None) -> dict[str, str]:
+def inherited_grants(session: Session, note: NoteNode, subjects: list[str] | None = None) -> dict[str, Capabilities]:
     return merge_inherited(grants for _, grants in lending_graphs(session, note, subjects))

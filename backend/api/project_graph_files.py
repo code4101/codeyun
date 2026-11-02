@@ -25,7 +25,7 @@ from sqlmodel import Session, select
 
 from backend.core.access.auth import get_current_active_user
 from backend.core.resources.identity import allocate_resource_id, RESOURCE_TYPE_GRAPH
-from backend.core.access.resource_access import AUTHENTICATED
+from backend.core.access.resource_access import AUTHENTICATED, grant_capabilities, ordered, role_of as capability_role
 from backend.core.resources.catalog import resource_role, ROLE_RANK
 from backend.db import get_session
 from backend.models import AppSetting, GraphResource, ResourceIdentity, ResourceAccessGrant, User
@@ -74,10 +74,12 @@ MERGE_ATTEMPTS = 4
 
 
 class AccessUpdate(BaseModel):
-    """One subject's functions: 查看 (viewer) / 编辑 (editor, 含查看); none removes the grant."""
+    """One subject's functions: 查看 (viewer) / 编辑 (editor, 含查看); none removes the grant.
+    Old clients send ``role``; new ones may send ``capabilities``. Both columns are written."""
     subject: Literal['user', 'authenticated'] = 'user'
     userId: int | None = Field(default=None, ge=1)
-    role: Literal['viewer', 'editor', 'deny', 'none']
+    role: Literal['viewer', 'editor', 'deny', 'none'] = 'none'
+    capabilities: list[Literal['view', 'download', 'edit']] | None = None
 
 
 def normalized_name(title: str, kind: str) -> tuple[str, str]:
@@ -416,7 +418,8 @@ def access_payload(session: Session, entry: GraphResource) -> dict:
     items = []
     for grant in grants:
         if grant.subject_key == AUTHENTICATED:
-            items.append({'subject': AUTHENTICATED, 'userId': None, 'username': '', 'nickname': '', 'role': grant.role})
+            items.append({'subject': AUTHENTICATED, 'userId': None, 'username': '', 'nickname': '', 'role': grant.role,
+                          'capabilities': ordered(grant_capabilities(grant.role, grant.capabilities) or ())})
             continue
         if grant.subject_type != 'user':
             continue
@@ -430,7 +433,8 @@ def access_payload(session: Session, entry: GraphResource) -> dict:
             continue
         target = session.get(User, user_id)
         items.append({'subject': 'user', 'userId': user_id, 'username': target.username if target else '',
-                      'nickname': target.nickname if target else '', 'role': grant.role})
+                      'nickname': target.nickname if target else '', 'role': grant.role,
+                      'capabilities': ordered(grant_capabilities(grant.role, grant.capabilities) or ())})
     return {'owner': {'id': entry.owner_id, 'username': owner.username if owner else '',
                       'nickname': owner.nickname if owner else ''}, 'grants': items}
 
@@ -452,8 +456,15 @@ def get_access(resource_id: int, session: Session = Depends(get_session), user: 
 @router.put('/{resource_id}/access')
 def update_access(resource_id: int, body: AccessUpdate, session: Session = Depends(get_session), user: User = Depends(get_current_active_user)):
     entry = shareable(session, user, resource_id)
+    # Double write: explicit capabilities derive the role, a bare role its capabilities.
+    if body.capabilities is not None:
+        caps = grant_capabilities(None, body.capabilities)
+        role = capability_role(caps) if caps else 'none'
+    else:
+        role, caps = body.role, grant_capabilities(body.role)
+    capabilities = ordered(caps) if caps is not None else None
     if body.subject == AUTHENTICATED:
-        if body.role == 'deny':
+        if role == 'deny':
             raise HTTPException(422, '注册用户不能设为禁止访问')
         subject_key, subject_type, subject_user_id = AUTHENTICATED, AUTHENTICATED, None
     else:
@@ -464,7 +475,7 @@ def update_access(resource_id: int, body: AccessUpdate, session: Session = Depen
         target = session.get(User, body.userId)
         if not target:
             raise HTTPException(404, '用户不存在')
-        if body.role in {'viewer', 'editor'} and not target.is_active:
+        if role in {'viewer', 'editor'} and not target.is_active:
             raise HTTPException(422, '目标用户不可用')
         subject_key, subject_type, subject_user_id = f'user:{body.userId}', 'user', body.userId
     for attempt in range(4):
@@ -472,18 +483,19 @@ def update_access(resource_id: int, body: AccessUpdate, session: Session = Depen
             ResourceAccessGrant.resource_type == RESOURCE_TYPE_GRAPH,
             ResourceAccessGrant.resource_id == str(resource_id),
             ResourceAccessGrant.subject_key == subject_key)).first()
-        if body.role == 'none':
+        if role == 'none':
             if not grant:
                 break
             session.delete(grant)
         elif grant:
-            grant.role, grant.subject_type, grant.subject_user_id = body.role, subject_type, subject_user_id
+            grant.role, grant.capabilities = role, capabilities
+            grant.subject_type, grant.subject_user_id = subject_type, subject_user_id
             grant.updated_at, grant.updated_by_user_id = time.time(), user.id
             session.add(grant)
         else:
             session.add(ResourceAccessGrant(resource_type=RESOURCE_TYPE_GRAPH, resource_id=str(resource_id),
                 subject_key=subject_key, subject_type=subject_type, subject_user_id=subject_user_id,
-                role=body.role, updated_by_user_id=user.id))
+                role=role, capabilities=capabilities, updated_by_user_id=user.id))
         try:
             session.commit()
             break

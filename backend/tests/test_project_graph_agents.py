@@ -188,8 +188,8 @@ def test_scan_is_disabled_and_never_creates_tasks_from_text(agent_library):
         result = client.post(f'/files/{doc}/ai-agent/scan', json={}).json()
         assert result['created'] == [] and result['disabled'] is True
     assert launched == [] and client.get(f'/files/{doc}/ai-agent').json()['tasks'] == []
-    owner['id'] = 2
-    assert client.post(f'/files/{doc}/ai-agent/scan', json={}).status_code == 404
+    owner['id'] = 2  # A superuser sees every graph, but only the owner runs its agents.
+    assert client.post(f'/files/{doc}/ai-agent/scan', json={}).status_code == 403
 
 
 def test_finished_report_merges_once_and_preserves_other_edits(agent_library):

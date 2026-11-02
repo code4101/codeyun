@@ -11,22 +11,19 @@ from sqlmodel import Session, select
 from backend.models import (GraphResource, LibraryBookAsset, NoteNode, PdfDocument,
     ResourceAccessGrant, ResourceIdentity, SheetDocument, User, WorkbookDocument)
 
-from backend.core.access.resource_access import ROLE_RANK, resolve_role
+from backend.core.access.resource_access import ROLE_RANK, resolve_role, row_grants
 
 
 def resource_role(session: Session, resource_type: str, resource_id: int,
                   owner_id: int | None, user: User | None) -> str:
-    """Private by default; grants stack and a user deny wins (see resource_access).
-
-    System admin status alone does not make somebody an owner of a private file.
-    Domain admin/parent-inheritance policies remain with their existing endpoints.
+    """Private by default; owner and superusers manage, grants stack and a user deny wins
+    (see resource_access). Domain parent-inheritance policies remain with their endpoints.
     """
-    if user is not None and user.id == owner_id:
-        return 'manager'
     grants = session.exec(select(ResourceAccessGrant).where(
         ResourceAccessGrant.resource_type == resource_type,
         ResourceAccessGrant.resource_id == str(resource_id))).all()
-    return resolve_role({g.subject_key: g.role for g in grants}, user) or 'deny'
+    owner = user is not None and user.id == owner_id
+    return resolve_role(row_grants(grants), user, owner=owner) or 'deny'
 
 
 @dataclass(frozen=True)

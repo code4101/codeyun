@@ -46,13 +46,19 @@ export interface NoteDocResourceAccessGrantItem {
   username: string;
   nickname: string;
   role: Exclude<NoteDocResourceRole, 'none'>;
+  /** Explicit functions; the server derives them from `role` for legacy rows. */
+  capabilities?: AccessCapability[];
 }
 
+export type AccessCapability = 'view' | 'download' | 'edit' | 'manage';
+
+/** Send `role` (legacy) or `capabilities`; the server stores both. */
 export interface NoteDocResourceAccessGrantUpdate {
   subject_type: NoteDocAccessSubjectType;
   username?: string;
   subject_user_id?: number | null;
-  role: NoteDocResourceRole;
+  role?: NoteDocResourceRole;
+  capabilities?: AccessCapability[];
 }
 
 export interface NoteDocResourceAccessResponse {

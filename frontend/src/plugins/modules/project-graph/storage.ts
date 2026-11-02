@@ -5,7 +5,7 @@ export type GraphRole = 'viewer' | 'editor' | 'manager'
 export interface GraphNodeDetails { id: string; title: string; value: unknown[]; createdAt?: number | null; updatedAt?: number | null; readOnly?: boolean; lockedBy?: string; writers?: string[]; graphReadOnly?: boolean }
 export type GraphAccessRole = 'viewer' | 'editor' | 'deny'
 /** `authenticated` = every signed-in user (注册用户); graphs have no guest access. */
-export interface GraphAccessGrant { subject: 'user' | 'authenticated'; userId: number | null; username: string; nickname: string | null; role: GraphAccessRole }
+export interface GraphAccessGrant { subject: 'user' | 'authenticated'; userId: number | null; username: string; nickname: string | null; role: GraphAccessRole; capabilities?: ('view' | 'download' | 'edit')[] }
 export interface GraphAccess { owner: { id: number; username: string; nickname: string | null }; grants: GraphAccessGrant[] }
 export type GraphAccessUpdate = ({ subject: 'user'; userId: number } | { subject: 'authenticated' }) & { role: GraphAccessRole | 'none' }
 export interface GraphDocument { id: string; title: string; revision: number; bytes: Uint8Array; merged?: boolean; createdAt?: number; updatedAt: number; folderId?: string; role?: GraphRole; ownerId?: number; shared?: boolean; collaborative?: boolean }

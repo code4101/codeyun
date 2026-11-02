@@ -13,8 +13,9 @@ def test_one_catalog_for_standard_resources_preserves_numbers_and_private_owners
         model.__table__.create(engine)
     with Session(engine) as s:
         user = User(id=1, username='owner', hashed_password='')
-        other = User(id=2, username='other', hashed_password='', is_superuser=True)
-        s.add(user); s.add(other)
+        other = User(id=2, username='other', hashed_password='')
+        admin = User(id=3, username='admin', hashed_password='', is_superuser=True)
+        s.add(user); s.add(other); s.add(admin)
         for rid, kind in enumerate(['note','workbook','sheet','pdf','ebook','project_graph'], 10):
             s.add(ResourceIdentity(id=rid, resource_type=kind, legacy_pk=str(rid)))
         s.add(NoteNode(id='10', numeric_id=10, user_id=1, title='Note'))
@@ -31,6 +32,7 @@ def test_one_catalog_for_standard_resources_preserves_numbers_and_private_owners
         assert len({r['type'] for r in rows}) == 6
         assert list_owned_resources(s, 2) == []
         assert resolve_resource(s, 15, other) is None
+        assert resolve_resource(s, 15, admin)['role'] == 'manager'  # Superusers manage every resource.
         s.add(ResourceAccessGrant(resource_type='project_graph', resource_id='15',
             subject_key='user:2', subject_type='user', subject_user_id=2, role='viewer'))
         s.commit()

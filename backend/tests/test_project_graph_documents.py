@@ -20,7 +20,7 @@ from backend.core.project_graph import document_refs as refs
 from backend.core.project_graph.codec import import_prg, export_prg
 from backend.core.project_graph.merge import merge_prg
 from backend.db import get_session
-from backend.models import GraphResource, NoteNode, User
+from backend.models import GraphResource, NoteNode, ResourceAccessGrant, User
 
 A = '11111111-1111-4111-8111-111111111111'
 B = '22222222-2222-4222-8222-222222222222'
@@ -416,6 +416,29 @@ def test_document_function_grants_stack_signed_in_and_guest_subjects(api):
     assert client.get(f'/note-docs/{doc_id}').json()['access']['role'] == 'editor'
     who['id'] = 3  # An explicit per-user deny still overrides the shared subjects.
     assert client.get(f'/note-docs/{doc_id}').status_code == 403
+
+
+def test_access_writes_store_both_role_and_capabilities(api):
+    """Old clients (role) and new ones (capabilities) both work; every write fills both columns."""
+    client, _, engine = api
+    doc_id = str(client.post('/note-docs/', json={'title': '双写'}).json()['numeric_id'])
+    saved = client.put(f'/note-docs/{doc_id}/access', json={'grants': [
+        {'subject_type': 'user', 'username': 'user2', 'role': 'editor'},
+        {'subject_type': 'authenticated', 'capabilities': ['view']},
+    ]})
+    assert saved.status_code == 200, saved.text
+    assert {g['subject_key']: (g['role'], g['capabilities']) for g in saved.json()['grants']} == {
+        'user:2': ('editor', ['view', 'download', 'edit']), 'authenticated': ('viewer', ['view'])}
+    assert client.put(f'/note-docs/{doc_id}/access', json={'grants': [
+        {'subject_type': 'anonymous', 'capabilities': ['view', 'edit']}]}).status_code == 400  # 游客只能查看/下载
+    rid = graph(client, [text_node(A, [])])
+    assert client.put(f'/files/{rid}/access', json={'userId': 2, 'capabilities': ['view', 'edit']}).status_code == 200
+    assert client.put(f'/files/{rid}/access', json={'subject': 'authenticated', 'role': 'viewer'}).status_code == 200
+    with Session(engine) as db:
+        rows = {(r.resource_type, r.subject_key): (r.role, r.capabilities) for r in db.exec(select(ResourceAccessGrant)).all()}
+    assert rows[('project_graph', 'user:2')] == ('editor', ['view', 'edit'])
+    assert rows[('project_graph', 'authenticated')] == ('viewer', ['view', 'download'])
+    assert rows[('note', 'user:2')] == ('editor', ['view', 'download', 'edit'])
 
 
 def test_graph_grants_lend_to_referenced_documents_and_own_grants_override(api):

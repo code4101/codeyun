@@ -34,6 +34,8 @@ router = APIRouter()
 
 NOTE_DOC_RESOURCE_TYPE = RESOURCE_TYPE_NOTE
 RESOURCE_ACCESS_ROLES = ("deny", "viewer", "editor", "manager")
+# Functions a document shows are 查看/编辑; 下载 rides with 查看 (see resource_access).
+AccessCapability = Literal["view", "download", "edit", "manage"]
 RESOURCE_ACCESS_ROLE_RANK = {"deny": 0, "viewer": 1, "editor": 2, "manager": 3}
 RESOURCE_ACCESS_SUBJECT_ANONYMOUS = "anonymous"
 RESOURCE_ACCESS_SUBJECT_USER = "user"
@@ -113,13 +115,17 @@ class NoteDocResourceAccessGrantItem(BaseModel):
     username: str = ""
     nickname: str = ""
     role: Literal["deny", "viewer", "editor", "manager"]
+    capabilities: list[AccessCapability] = Field(default_factory=list)
 
 
 class NoteDocResourceAccessGrantUpdate(BaseModel):
+    """Old clients send ``role``; new ones may send ``capabilities`` (the role is then derived).
+    Both columns are written either way."""
     subject_type: Literal["anonymous", "authenticated", "user"]
     username: Optional[str] = None
     subject_user_id: Optional[int] = None
-    role: Literal["none", "deny", "viewer", "editor", "manager"]
+    role: Literal["none", "deny", "viewer", "editor", "manager"] = "none"
+    capabilities: Optional[list[AccessCapability]] = None
 
 
 class NoteDocResourceAccessUpdateRequest(BaseModel):
@@ -139,6 +145,7 @@ class NoteDocInheritedGrantItem(BaseModel):
     username: str = ""
     nickname: str = ""
     role: Literal["viewer", "editor"]
+    capabilities: list[AccessCapability] = Field(default_factory=list)
     graphs: list[NoteDocInheritedGraph] = Field(default_factory=list)
 
 
@@ -266,10 +273,10 @@ def _fetch_resource_grants(session: Session, note: NoteNode) -> list[ResourceAcc
 def _resolve_subject_grant_role(
     grants: list[ResourceAccessGrant],
     current_user: User | None,
-    inherited: dict[str, str] | None = None,
+    inherited: dict[str, frozenset[str]] | None = None,
 ) -> str | None:
     """Stacked role of the caller's subjects (see backend.core.access.resource_access)."""
-    return resource_access.resolve_role({grant.subject_key: grant.role for grant in grants}, current_user, inherited=inherited)
+    return resource_access.resolve_role(resource_access.row_grants(grants), current_user, inherited=inherited)
 
 
 def _is_superuser_or_owner(current_user: User | None, owner_user_id: int | None) -> bool:
@@ -422,8 +429,9 @@ def _serialize_access_grants(session: Session, note: NoteNode) -> list[NoteDocRe
     result: list[NoteDocResourceAccessGrantItem] = []
 
     for grant in sorted(grants, key=lambda item: (item.subject_type, item.subject_key)):
-        role = _normalize_resource_role(grant.role)
-        if role is None:
+        caps = resource_access.grant_capabilities(grant.role, grant.capabilities)
+        role = resource_access.role_of(caps)
+        if caps is None or role is None:
             continue
         user = user_map.get(grant.subject_user_id) if grant.subject_user_id is not None else None
         result.append(NoteDocResourceAccessGrantItem(
@@ -432,7 +440,8 @@ def _serialize_access_grants(session: Session, note: NoteNode) -> list[NoteDocRe
             subject_user_id=grant.subject_user_id,
             username=user.username if user is not None else "",
             nickname=user.nickname if user is not None else "",
-            role=role,
+            role=role,  # type: ignore[arg-type]
+            capabilities=resource_access.ordered(caps),
         ))
     return result
 
@@ -458,7 +467,7 @@ def _serialize_inherited_grants(session: Session, note: NoteNode) -> list[NoteDo
     user_ids = sorted({int(key.split(":", 1)[1]) for key in merged if key.startswith("user:") and key[5:].isdecimal()})
     users = {user.id: user for user in session.exec(select(User).where(User.id.in_(user_ids))).all()} if user_ids else {}
     result: list[NoteDocInheritedGrantItem] = []
-    for subject_key, role in sorted(merged.items()):
+    for subject_key, caps in sorted(merged.items()):
         subject_type = subject_key if subject_key in resource_access.SHARED_SUBJECTS else RESOURCE_ACCESS_SUBJECT_USER
         user_id = int(subject_key[5:]) if subject_type == RESOURCE_ACCESS_SUBJECT_USER and subject_key[5:].isdecimal() else None
         if subject_type == RESOURCE_ACCESS_SUBJECT_USER and user_id not in users:
@@ -470,9 +479,10 @@ def _serialize_inherited_grants(session: Session, note: NoteNode) -> list[NoteDo
             subject_user_id=user_id,
             username=user.username if user is not None else "",
             nickname=(user.nickname or "") if user is not None else "",
-            role=role,  # type: ignore[arg-type]
+            role=resource_access.role_of(caps),  # type: ignore[arg-type]
+            capabilities=resource_access.ordered(caps),
             graphs=[NoteDocInheritedGraph(id=str(entry.id), title=entry.title or "")
-                    for entry, grants in graphs if resource_access.normalize_role(grants.get(subject_key)) in {"viewer", "editor", "manager"}],
+                    for entry, grants in graphs if grants.get(subject_key)],
         ))
     return result
 
@@ -489,7 +499,7 @@ def _save_resource_access_grants(
         grant.subject_key: grant
         for grant in _fetch_resource_grants(session, note)
     }
-    normalized_items: dict[str, tuple[str, int | None, str]] = {}
+    normalized_items: dict[str, tuple[str, int | None, str, list[str]]] = {}
 
     for item in payload.grants:
         if item.subject_type in {RESOURCE_ACCESS_SUBJECT_ANONYMOUS, RESOURCE_ACCESS_SUBJECT_AUTHENTICATED}:
@@ -508,24 +518,29 @@ def _save_resource_access_grants(
             subject_user_id = user.id
             subject_key = _build_resource_subject_key(subject_type, subject_user_id)
 
-        if item.role == "none":
+        # Double write: explicit capabilities derive the role, a bare role its capabilities.
+        if item.capabilities is not None:
+            caps = resource_access.grant_capabilities(None, item.capabilities)
+            role = resource_access.role_of(caps)
+        elif item.role == "none":
             continue
-
-        role = _normalize_resource_role(item.role)
-        if role is None:
+        else:
+            role = _normalize_resource_role(item.role)
+            caps = resource_access.grant_capabilities(role)
+        if role is None or caps is None:
             raise HTTPException(status_code=400, detail="非法权限角色")
-        if subject_type == RESOURCE_ACCESS_SUBJECT_ANONYMOUS and role in {"editor", "manager"}:
-            raise HTTPException(status_code=400, detail="游客不能拥有编辑权限")
-        if subject_type == RESOURCE_ACCESS_SUBJECT_AUTHENTICATED and role == "manager":
+        if subject_type == RESOURCE_ACCESS_SUBJECT_ANONYMOUS and caps - resource_access.GUEST_CAPABILITIES:
+            raise HTTPException(status_code=400, detail="游客只能查看或下载")
+        if subject_type == RESOURCE_ACCESS_SUBJECT_AUTHENTICATED and "manage" in caps:
             raise HTTPException(status_code=400, detail="注册用户不能拥有管理权限")
-        normalized_items[subject_key] = (subject_type, subject_user_id, role)
+        normalized_items[subject_key] = (subject_type, subject_user_id, role, resource_access.ordered(caps))
 
     for subject_key, grant in list(existing.items()):
         if subject_key not in normalized_items:
             session.delete(grant)
 
     resource_id = _require_note_resource_id(note)
-    for subject_key, (subject_type, subject_user_id, role) in normalized_items.items():
+    for subject_key, (subject_type, subject_user_id, role, caps) in normalized_items.items():
         grant = existing.get(subject_key)
         if grant is None:
             grant = ResourceAccessGrant(
@@ -535,6 +550,7 @@ def _save_resource_access_grants(
                 subject_type=subject_type,
                 subject_user_id=subject_user_id,
                 role=role,
+                capabilities=caps,
                 created_at=now,
                 updated_at=now,
                 updated_by_user_id=current_user.id,
@@ -543,6 +559,7 @@ def _save_resource_access_grants(
             grant.subject_type = subject_type
             grant.subject_user_id = subject_user_id
             grant.role = role
+            grant.capabilities = caps
             grant.updated_at = now
             grant.updated_by_user_id = current_user.id
         session.add(grant)

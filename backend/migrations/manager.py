@@ -6391,6 +6391,15 @@ def v116_add_graph_journal_date(session: Session):
                       'ON graphresource (owner_id, journal_date)'))
 
 
+def v118_add_resource_access_capabilities(session: Session):
+    """Add nullable explicit capabilities to access grants. Existing rows stay untouched:
+    NULL keeps meaning their legacy role (see backend.core.access.resource_access)."""
+    if not _table_exists(session, 'resourceaccessgrant'):
+        return
+    if 'capabilities' not in _get_table_columns(session, 'resourceaccessgrant'):
+        session.exec(text('ALTER TABLE resourceaccessgrant ADD COLUMN capabilities JSON'))
+
+
 def v117_remove_graph_journals(session: Session):
     """Remove dated canvases and their payloads; ordinary PRG files keep their IDs.
 
@@ -6532,6 +6541,7 @@ MIGRATIONS = [
     (116, "Add explicit graph journal dates", v116_add_graph_journal_date),
     (117, "Remove graph daily records and journal schema", v117_remove_graph_journals),
     (117, "Persist library reading conversations", v117_add_library_qa_conversations),
+    (118, "Add per-function resource access capabilities", v118_add_resource_access_capabilities),
 ]
 
 def get_current_version(session: Session) -> int:
