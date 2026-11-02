@@ -579,6 +579,8 @@ function warmDocumentEditor() {
   'requestIdleCallback' in window ? window.requestIdleCallback(warm, { timeout: 5000 }) : setTimeout(warm, 2000)
 }
 onMounted(() => setTimeout(warmDocumentEditor, 15000))
+// Serve the page/iframe HTML shells from cache on the next visit (see public/pgraph-sw.js).
+onMounted(() => { if (import.meta.env?.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('/pgraph-sw.js').catch(() => undefined) })
 onMounted(() => run(async () => {
   // An explicit link reads and boots its editor while the file list loads (one list request).
   const early = documentId.value

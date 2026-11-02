@@ -35,11 +35,21 @@ const document = (row: any): GraphDocument => ({ id: String(row.id), title: row.
   createdAt: row.createdAt, updatedAt: row.updatedAt, folderId: row.parentId ? String(row.parentId) : '',
   bytes: Uint8Array.from(atob(row.content ?? ''), c => c.charCodeAt(0)) })
 
+/** The numeric user ID a session token belongs to (its `sub`, see create_user_access_token),
+ * so the workspace can start before /auth/me answers. */
+export function sessionUserId(token: string | null | undefined): number | null {
+  try {
+    const { sub, scope } = JSON.parse(atob((token?.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/')))
+    const id = Number(sub)
+    return scope === 'user-session' && Number.isInteger(id) && id > 0 ? id : null
+  } catch { return null }
+}
+
 /** One adapter belongs to one authenticated user. A late autosave must never
  * follow an account switch into somebody else's space. */
 export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
   const readTimeoutMs = options.readTimeoutMs ?? 30000
-  const user = useUserStore(), ownerId = user.user?.id
+  const user = useUserStore(), ownerId = user.user?.id ?? sessionUserId(user.token) ?? undefined
   const cache = createDocumentCache(ownerId)
   // One early read per document (started before the file list), consumed by the editor's first read.
   const prefetched = new Map<string, { at: number; result: Promise<GraphDocument | undefined> }>()
@@ -50,7 +60,8 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
     // that brief intermediate state cannot write an old file into a new account.
     // Match create_user_access_token: identity is the immutable numeric ID;
     // usernames can change without changing ownership of this library.
-    if (!ownerId || ownerId !== user.user?.id || scope !== 'user-session' || subject !== String(ownerId)) throw new Error('用户已切换，请重新打开文件')
+    // Until /auth/me answers, the session token alone identifies the user.
+    if (!ownerId || (user.user && ownerId !== user.user.id) || scope !== 'user-session' || subject !== String(ownerId)) throw new Error('用户已切换，请重新打开文件')
   }
   async function request(path = '', method = 'GET', body?: unknown, retry = true, transientAttempt = 0): Promise<any> {
     check()
