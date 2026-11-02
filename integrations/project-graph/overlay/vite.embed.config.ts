@@ -17,6 +17,33 @@ export default mergeConfig(upstream, defineConfig({
         .replace(/import \{ icons, LucideProps \} from "lucide-react";/, 'import type { LucideProps } from "lucide-react";\nimport { icons } from "@/codeyun/lucideLazy";');
     },
   }, {
+    // Startup downloads only what draws the structure. Node details' Plate/markdown stack and the
+    // sub windows (AI, settings, export...) load on first use or after the canvas shows.
+    name: 'codeyun-lazy-startup', enforce: 'pre',
+    transform(source: string, id: string) {
+      const file = id.replaceAll('\\', '/');
+      if (file.endsWith('/stageObject/tools/entityDetailsManager.tsx')) return 'export { DetailsManager } from "@/codeyun/lazyDetails";\n';
+      // Sub windows imported by core code are only ever opened (`X.open(...)`, `fn(...)`); any other
+      // use (JSX, new, instanceof, types) keeps that import static.
+      if (!/\/app\/src\/(core|components|utils)\/.*\.tsx?$/.test(file) || !source.includes('from "@/sub/')) return;
+      source = source.replaceAll('\r\n', '\n');
+      const bindings = (fallback: string | undefined, named: string | undefined) => [...(fallback ? [`default as ${fallback}`] : []), ...(named ?? '').split(',')]
+        .map(item => item.trim()).filter(Boolean).map(item => { const [name, local = name] = item.split(/\s+as\s+/); return { name: name.trim(), local: local.trim() }; });
+      const body = (statement: string) => source.replace(statement, '');
+      const calledOnly = (statement: string, local: string) => {
+        const uses = [...body(statement).matchAll(new RegExp(`(<|new\\s+|instanceof\\s+|extends\\s+|typeof\\s+|:\\s*|\\.)?\\b${local}\\b(\\s*[.(])?`, 'g'))];
+        return uses.length > 0 && uses.every(use => !use[1] && use[2]);
+      };
+      let count = 0;
+      source = source.replace(/^import (?:(\w+)(?:, )?)?(?:\{([^}]*)\})? from "(@\/sub\/[^"]+)";$/gm, (statement: string, fallback: string | undefined, named: string | undefined, path: string) => {
+        const items = bindings(fallback, named);
+        if (!items.length || items.some(item => !calledOnly(statement, item.local))) return statement;
+        count++;
+        return items.map(item => `const ${item.local} = lazyExport(() => import("${path}"), "${item.name}");`).join('\n');
+      });
+      return count ? 'import { lazyExport } from "@/codeyun/lazyModules";\n' + source : undefined;
+    },
+  }, {
     name: 'codeyun-shared-keyboard-hints', enforce: 'pre',
     transform(source, id) {
       const file = id.replaceAll('\\', '/');

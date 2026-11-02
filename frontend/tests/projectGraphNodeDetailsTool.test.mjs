@@ -13,11 +13,11 @@ const { createApp, h, ref, nextTick } = await import('vue')
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // The linked panel mock reports capabilities asynchronously, like a real document load.
 const mocks = {
-  plate: `export default {setup(_p,{expose}){expose({flush:async()=>{}});return()=>null}}`,
+  plate: `export default {setup(_p,{expose}){expose({flush:async()=>{},focus:()=>{}});return()=>null}}`,
   linked: `import {ref,watch} from 'vue'; export const control={role:'editor'}; export default {props:['documentId','reading'],emits:['loaded'],setup(p,{expose,emit}){
     const canEdit=ref(false), note=ref(null)
     watch(()=>p.documentId,id=>{canEdit.value=false;note.value=null;if(!id)return;setTimeout(()=>{note.value={id,created_at:1,updated_at:2};canEdit.value=control.role==='editor';emit('loaded',note.value)},20)},{immediate:true})
-    expose({flush:async()=>true,canEdit,note});return()=>null}}`,
+    expose({flush:async()=>true,focus:()=>{},canEdit,note});return()=>null}}`,
 }
 const compiled = await build({
   stdin: { contents: `export {default as Tool} from './src/plugins/modules/project-graph/NodeDetailsTool.vue'; export {control} from 'linked-mock';`, resolveDir: frontend },
@@ -162,4 +162,18 @@ test('the optimistic body stays in edit mode before and after its document id ar
   assert.equal(tool.value.editing, true, 'still editing once the linked editor has loaded')
   assert.doesNotMatch(pane().textContent, /未保存/)
   app.unmount(); localStorage.clear()
+})
+
+test('double-clicking a readable body enters edit mode; a viewer stays in reading mode', async () => {
+  for (const [role, expected] of [['editor', true], ['viewer', false]]) {
+    control.role = role
+    const { app, node, tool } = mountTool()
+    node.value = { id: 'n1', title: 'N', value: reference('42') }; await nextTick()
+    await wait(60); await nextTick()
+    assert.equal(tool.value.editing, false, 'a linked body opens in reading mode')
+    pane().querySelector('.node-details').dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }))
+    await nextTick()
+    assert.equal(tool.value.editing, expected)
+    app.unmount()
+  }
 })

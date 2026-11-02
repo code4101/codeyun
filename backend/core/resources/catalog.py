@@ -11,12 +11,12 @@ from sqlmodel import Session, select
 from backend.models import (GraphResource, LibraryBookAsset, NoteNode, PdfDocument,
     ResourceAccessGrant, ResourceIdentity, SheetDocument, User, WorkbookDocument)
 
-ROLE_RANK = {'deny': 0, 'viewer': 1, 'editor': 2, 'manager': 3}
+from backend.core.access.resource_access import ROLE_RANK, resolve_role
 
 
 def resource_role(session: Session, resource_type: str, resource_id: int,
                   owner_id: int | None, user: User | None) -> str:
-    """Private by default. Explicit user grants override public grants, including deny.
+    """Private by default; grants stack and a user deny wins (see resource_access).
 
     System admin status alone does not make somebody an owner of a private file.
     Domain admin/parent-inheritance policies remain with their existing endpoints.
@@ -26,11 +26,7 @@ def resource_role(session: Session, resource_type: str, resource_id: int,
     grants = session.exec(select(ResourceAccessGrant).where(
         ResourceAccessGrant.resource_type == resource_type,
         ResourceAccessGrant.resource_id == str(resource_id))).all()
-    roles = {g.subject_key: g.role for g in grants}
-    for subject in ([f'user:{user.id}'] if user else []) + ['anonymous']:
-        if subject in roles:
-            return roles[subject] if roles[subject] in ROLE_RANK else 'deny'
-    return 'deny'
+    return resolve_role({g.subject_key: g.role for g in grants}, user) or 'deny'
 
 
 @dataclass(frozen=True)

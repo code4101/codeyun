@@ -270,8 +270,10 @@ def test_server_copy_keeps_exact_document_identity(api, collaborative):
     assert (copied['title'], copied['parentId'], copied['collaborative'] if 'collaborative' in copied else False)         == ('副本', folder, False)
     objects = import_prg(read_graph(client, copied['id'])[1])
     assert refs.document_ref(objects[A]) == document_id and objects[B]['details'] == para('other')
-    # A grantee without document access may copy the graph, but gets only the reference.
+    # A grantee without document access (denied on the document itself) may copy the graph,
+    # but gets only the reference.
     assert client.put(f'/files/{gid}/access', json={'userId': 2, 'role': 'viewer'}).status_code == 200
+    assert client.put(f'/note-docs/{document_id}/access', json={'grants': [{'subject_type': 'user', 'subject_user_id': 2, 'role': 'deny'}]}).status_code == 200
     who['id'] = 2
     theirs = server_copy(client, gid, '他人副本')
     assert theirs.status_code == 200, theirs.text

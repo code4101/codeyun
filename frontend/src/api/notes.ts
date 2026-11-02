@@ -61,6 +61,13 @@ export interface NoteDocResourceAccessResponse {
   public_id: number;
   access: NoteDocResourceAccess;
   grants: NoteDocResourceAccessGrantItem[];
+  /** Lent by graphs referencing the document; an own grant overrides it per subject. */
+  inherited_grants?: NoteDocInheritedGrantItem[];
+}
+
+export interface NoteDocInheritedGrantItem extends Omit<NoteDocResourceAccessGrantItem, 'role'> {
+  role: 'viewer' | 'editor';
+  graphs: { id: string; title: string }[];
 }
 
 export interface NoteNode {

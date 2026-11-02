@@ -17,7 +17,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -31,6 +31,7 @@ from backend.core.jobs.local_runtime import (
 )
 from backend.core.services.launcher import run_quiet
 from backend.core.freebill.open_score_library import MidiParseError, get_open_score_work, list_open_score_works
+from backend.core.access.auth import get_current_active_user
 from backend.core.settings import get_settings
 from backend.core.temp_paths import codeyun_temp_root
 
@@ -40,6 +41,9 @@ except Exception:  # pragma: no cover - optional spectral analysis
     np = None
 
 router = APIRouter()
+# The page and reads stay public (default_anonymous_allow); anything that uploads, downloads a URL,
+# starts/cancels heavy local jobs or changes a job requires a signed-in account.
+SIGNED_IN = [Depends(get_current_active_user)]
 
 SUPPORTED_AUDIO_EXTENSIONS = {
     ".aac",
@@ -2494,7 +2498,7 @@ def list_multitrack_library():
     return MultitrackLibraryList(sources=_multitrack_library_sources())
 
 
-@router.post("/multitrack-import")
+@router.post("/multitrack-import", dependencies=SIGNED_IN)
 async def import_multitrack_zip(file: UploadFile = File(...), source_id: str = Form("")):
     if Path(file.filename or "").suffix.lower() != ".zip":
         raise HTTPException(status_code=400, detail="请上传包含多个音轨的 ZIP 文件")
@@ -2512,7 +2516,7 @@ async def import_multitrack_zip(file: UploadFile = File(...), source_id: str = F
         temp_path.unlink(missing_ok=True)
 
 
-@router.post("/multitrack-import-url")
+@router.post("/multitrack-import-url", dependencies=SIGNED_IN)
 def import_multitrack_zip_url(payload: MultitrackUrlImportRequest):
     temp_path: Path | None = None
     try:
@@ -2537,7 +2541,7 @@ def get_music_job(job_id: str):
     return job
 
 
-@router.patch("/jobs/{job_id}")
+@router.patch("/jobs/{job_id}", dependencies=SIGNED_IN)
 def update_music_job(job_id: str, payload: MusicJobUpdate):
     filename = payload.filename.strip()
     if not filename:
@@ -2591,7 +2595,7 @@ def list_music_job_creative_prompts(job_id: str):
     return MusicCreativePromptRecordList(records=[MusicCreativePromptRecord(**record) for record in _load_creative_prompt_records(job_id)])
 
 
-@router.post("/jobs/{job_id}/creative-prompts", response_model=MusicCreativePromptRecord)
+@router.post("/jobs/{job_id}/creative-prompts", response_model=MusicCreativePromptRecord, dependencies=SIGNED_IN)
 def save_music_job_creative_prompt(job_id: str, payload: MusicCreativePromptSaveRequest):
     return _save_creative_prompt_record(job_id, payload)
 
@@ -2656,7 +2660,7 @@ def run_music_local_job_payload(context: LocalJobContext, payload: dict[str, Any
         raise
 
 
-@router.post("/separate")
+@router.post("/separate", dependencies=SIGNED_IN)
 async def start_music_separation(file: UploadFile = File(...), engine: str = Form("demucs")):
     raw_extension = Path(file.filename or "").suffix.lower()
     if raw_extension not in SUPPORTED_MEDIA_EXTENSIONS:
@@ -2717,7 +2721,7 @@ async def start_music_separation(file: UploadFile = File(...), engine: str = For
     return task_payload
 
 
-@router.post("/humming-transcribe")
+@router.post("/humming-transcribe", dependencies=SIGNED_IN)
 async def start_humming_transcription(
     file: UploadFile = File(...),
     tempo_bpm: float = Form(96.0),
@@ -2788,7 +2792,7 @@ async def start_humming_transcription(
     return task_payload
 
 
-@router.post("/jobs/{job_id}/rerun")
+@router.post("/jobs/{job_id}/rerun", dependencies=SIGNED_IN)
 def rerun_music_job(job_id: str, engine: str = Form("audio_separator_6s")):
     job = _get_indexed_job(job_id)
     if job is None:
@@ -2848,7 +2852,7 @@ def get_music_separation_task(task_id: str):
     return payload
 
 
-@router.post("/tasks/{task_id}/cancel")
+@router.post("/tasks/{task_id}/cancel", dependencies=SIGNED_IN)
 def cancel_music_separation_task(task_id: str):
     run = get_local_job_run(task_id)
     if run is None or run.job_type != MUSIC_LOCAL_JOB_TYPE:

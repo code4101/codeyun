@@ -7,14 +7,8 @@
     class="note-doc-access-dialog"
   >
     <div v-loading="accessDialogLoading" class="resource-access-body">
-      <div v-for="row in functionRows" :key="row.id" class="resource-access-function">
-        <div class="resource-access-function-head"><strong>{{ row.label }}</strong><span>{{ row.description }}</span></div>
-        <AccessMembersField :members="row.members" :shared="row.shared" @add="addMember(row.id, $event)" @remove="removeMember(row.id, $event)" />
-      </div>
-      <div v-if="denied.length" class="resource-access-function">
-        <div class="resource-access-function-head"><strong>禁止访问</strong><span>即使属于注册用户或游客也不能打开</span></div>
-        <AccessMembersField :members="denied" :shared="[]" placeholder="添加禁止" @add="addDenied" @remove="removeMember('deny', $event)" />
-      </div>
+      <PermissionPanel :rows="functionRows" @add="addMember" @remove="removeMember" />
+      <p v-if="hasInherited" class="resource-access-note">虚线成员继承自引用本文档的图，在这里去掉只影响本文档。</p>
       <slot />
     </div>
 
@@ -28,33 +22,34 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
-import AccessMembersField, { type AccessCandidate, type AccessMember } from './AccessMembersField.vue';
+import type { AccessCandidate, AccessMember } from './AccessMembersField.vue';
+import PermissionPanel, { type PermissionFunctionRow } from './PermissionPanel.vue';
 import {
   type NoteDocAccessSubjectType,
   fetchNoteDocAccess,
+  type NoteDocInheritedGrantItem,
   type NoteDocResourceAccessGrantItem,
   type NoteDocResourceAccessGrantUpdate,
   type NoteDocResourceAccess,
-  type NoteDocResourceRole,
+  type NoteDocResourceAccessResponse,
   type NoteNode,
   noteKey,
   updateNoteDocAccess,
 } from '@/api/notes';
 
-/** One subject's functions. Stored as a single role (编辑含查看): view → viewer, edit → editor;
- * an existing "manager" or "deny" grant is kept as is unless removed here. */
+type OwnRole = 'deny' | 'viewer' | 'editor' | 'manager';
+/** One subject's grants: its own role (saved here) over the role lent by referencing graphs.
+ * Roles stack the functions: viewer = 查看, editor = 编辑（含查看）, manager = 可管理. */
 type AccessSubjectDraft = {
   key: string;
   subjectType: NoteDocAccessSubjectType;
   username: string;
   label: string;
   subjectUserId?: number | null;
-  view: boolean;
-  edit: boolean;
-  manager: boolean;
-  deny: boolean;
+  own: OwnRole | null;
+  inherited: 'viewer' | 'editor' | null;
+  graphs: string[];
 };
-type FunctionId = 'view' | 'edit' | 'deny';
 
 const props = defineProps<{
   modelValue: boolean;
@@ -81,14 +76,23 @@ const accessDialogTitle = computed(() => `设置权限：${props.title || props.
 
 const SIGNED_IN: AccessCandidate = { key: 'authenticated', label: '注册用户' };
 const GUEST: AccessCandidate = { key: 'anonymous', label: '游客' };
-const member = (subject: AccessSubjectDraft, hint = ''): AccessMember => ({ key: subject.key, label: subject.label, hint: hint || undefined });
-const functionRows = computed(() => [
-  { id: 'view' as const, label: '查看', description: '可以打开和阅读', shared: [SIGNED_IN, GUEST],
-    members: subjects.value.filter((item) => item.view).map((item) => member(item, item.edit ? '含于编辑' : '')) },
-  { id: 'edit' as const, label: '编辑', description: '可以修改正文（含查看）', shared: [SIGNED_IN],
-    members: subjects.value.filter((item) => item.edit).map((item) => member(item, item.manager ? '可管理' : '')) },
+const effective = (item: AccessSubjectDraft) => item.own ?? item.inherited ?? '';
+const canView = (item: AccessSubjectDraft) => ['viewer', 'editor', 'manager'].includes(effective(item));
+const canEdit = (item: AccessSubjectDraft) => ['editor', 'manager'].includes(effective(item));
+const isDenied = (item: AccessSubjectDraft) => item.own === 'deny' && item.subjectType === 'user';
+const member = (item: AccessSubjectDraft, hint = ''): AccessMember => {
+  const inherited = item.own === null;
+  return { key: item.key, label: item.label, inherited, hint: (inherited ? `继承自图：${item.graphs.join('、')}` : hint) || undefined };
+};
+const functionRows = computed((): PermissionFunctionRow[] => [
+  { id: 'view', label: '查看', description: '可以打开和阅读', shared: [SIGNED_IN, GUEST],
+    members: subjects.value.filter(canView).map((item) => member(item, canEdit(item) ? '含于编辑' : '')) },
+  { id: 'edit', label: '编辑', description: '可以修改正文（含查看）', shared: [SIGNED_IN],
+    members: subjects.value.filter(canEdit).map((item) => member(item, item.own === 'manager' ? '可管理' : '')) },
+  ...(subjects.value.some(isDenied) ? [{ id: 'deny', label: '禁止访问', description: '即使属于注册用户、游客或继承自图也不能打开',
+    shared: [], placeholder: '添加禁止', members: subjects.value.filter(isDenied).map((item) => member(item)) }] : []),
 ]);
-const denied = computed(() => subjects.value.filter((item) => item.deny).map((item) => member(item)));
+const hasInherited = computed(() => subjects.value.some((item) => item.inherited && item.own === null));
 
 const getDocRouteRef = (note: Pick<NoteNode, 'id' | 'numeric_id'>) => (
   note.numeric_id && note.numeric_id > 0 ? String(note.numeric_id) : noteKey(note.id)
@@ -106,18 +110,24 @@ function subjectLabel(grant: Pick<NoteDocResourceAccessGrantItem, 'subject_type'
   return grant.nickname ? `${grant.nickname}（${grant.username}）` : grant.username;
 }
 
-function normalizeAccessDialogFromGrants(grants: NoteDocResourceAccessGrantItem[]) {
-  subjects.value = grants.map((grant) => ({
-    key: grant.subject_key,
-    subjectType: grant.subject_type,
-    username: grant.username,
-    label: subjectLabel(grant),
-    subjectUserId: grant.subject_user_id ?? null,
-    view: grant.role !== 'deny',
-    edit: grant.role === 'editor' || grant.role === 'manager',
-    manager: grant.role === 'manager',
-    deny: grant.role === 'deny',
-  }));
+function subjectDraft(grant: NoteDocResourceAccessGrantItem | NoteDocInheritedGrantItem): AccessSubjectDraft {
+  return {
+    key: grant.subject_key, subjectType: grant.subject_type, username: grant.username, label: subjectLabel(grant),
+    subjectUserId: grant.subject_user_id ?? null, own: null, inherited: null, graphs: [],
+  };
+}
+
+function normalizeAccessDialog(detail: NoteDocResourceAccessResponse) {
+  const drafts = new Map<string, AccessSubjectDraft>();
+  for (const grant of detail.inherited_grants ?? []) {
+    drafts.set(grant.subject_key, { ...subjectDraft(grant), inherited: grant.role, graphs: grant.graphs.map((graph) => graph.title || `#${graph.id}`) });
+  }
+  for (const grant of detail.grants) {
+    const draft = drafts.get(grant.subject_key) ?? subjectDraft(grant);
+    draft.own = grant.role;
+    drafts.set(grant.subject_key, draft);
+  }
+  subjects.value = [...drafts.values()];
 }
 
 function draftFor(candidate: AccessCandidate): AccessSubjectDraft {
@@ -129,32 +139,32 @@ function draftFor(candidate: AccessCandidate): AccessSubjectDraft {
     username: candidate.username ?? '',
     label: candidate.label,
     subjectUserId: candidate.userId ?? null,
-    view: false, edit: false, manager: false, deny: false,
+    own: null, inherited: null, graphs: [],
   };
   subjects.value = [...subjects.value, draft];
   return draft;
 }
 
-// 编辑含查看: adding 编辑 adds 查看, removing 查看 removes 编辑; either clears a deny.
-function addMember(row: FunctionId, candidate: AccessCandidate) {
+// 编辑含查看: adding 编辑 adds 查看, removing 查看 removes 编辑. Removing an inherited member
+// stores an own override, so it only affects this document.
+function addMember(row: string, candidate: AccessCandidate) {
   const draft = draftFor(candidate);
-  draft.deny = false;
-  draft.view = true;
-  if (row === 'edit') draft.edit = true;
+  if (row === 'deny') {
+    if (draft.subjectType === 'user') draft.own = 'deny';
+  } else if (row === 'edit') {
+    draft.own = draft.own === 'manager' ? 'manager' : 'editor';
+  } else if (!canView(draft)) {
+    draft.own = 'viewer';
+  }
 }
 
-function addDenied(candidate: AccessCandidate) {
-  if (!candidate.key.startsWith('user:')) return;
-  Object.assign(draftFor(candidate), { view: false, edit: false, manager: false, deny: true });
-}
-
-function removeMember(row: FunctionId, key: string) {
+function removeMember(row: string, key: string) {
   const draft = subjects.value.find((item) => item.key === key);
   if (!draft) return;
-  if (row === 'deny') draft.deny = false;
-  if (row === 'view') Object.assign(draft, { view: false, edit: false, manager: false });
-  if (row === 'edit') Object.assign(draft, { edit: false, manager: false });
-  subjects.value = subjects.value.filter((item) => item.view || item.deny);
+  if (row === 'deny') draft.own = null;
+  if (row === 'view') draft.own = draft.inherited ? 'deny' : null;
+  if (row === 'edit') draft.own = draft.inherited === 'viewer' ? null : 'viewer';
+  subjects.value = subjects.value.filter((item) => item.own || item.inherited);
 }
 
 async function loadAccessDialog() {
@@ -167,8 +177,7 @@ async function loadAccessDialog() {
   accessDialogLoading.value = true;
   subjects.value = [];
   try {
-    const detail = await fetchNoteDocAccess(noteRef);
-    normalizeAccessDialogFromGrants(detail.grants);
+    normalizeAccessDialog(await fetchNoteDocAccess(noteRef));
   } catch (error) {
     console.warn('Failed to load doc access grants:', error);
     dialogVisible.value = false;
@@ -180,7 +189,7 @@ async function loadAccessDialog() {
 
 function buildAccessGrantUpdates(): NoteDocResourceAccessGrantUpdate[] {
   return subjects.value.flatMap((item): NoteDocResourceAccessGrantUpdate[] => {
-    const role = item.deny ? 'deny' : item.manager ? 'manager' : item.edit ? 'editor' : item.view ? 'viewer' : null;
+    const role = item.own;
     if (!role) return [];
     if (item.subjectType !== 'user') return [{ subject_type: item.subjectType, role }];
     return [{ subject_type: 'user', username: item.username || undefined, subject_user_id: item.subjectUserId ?? null, role }];
@@ -194,7 +203,7 @@ async function saveAccessDialog() {
   accessDialogSaving.value = true;
   try {
     const detail = await updateNoteDocAccess(noteRef, buildAccessGrantUpdates());
-    normalizeAccessDialogFromGrants(detail.grants);
+    normalizeAccessDialog(detail);
     emit('update:access', detail.access);
     ElMessage.success('权限设置已保存');
     dialogVisible.value = false;
@@ -220,20 +229,8 @@ watch(() => props.modelValue, (visible) => {
   gap: 16px;
 }
 
-.resource-access-function {
-  display: grid;
-  gap: 6px;
-}
-
-.resource-access-function-head {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  color: #2f3a4a;
-  font-size: 14px;
-}
-
-.resource-access-function-head span {
+.resource-access-note {
+  margin: 0;
   color: #8a95a5;
   font-size: 12px;
 }

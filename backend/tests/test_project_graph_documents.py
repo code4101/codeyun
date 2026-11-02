@@ -239,11 +239,13 @@ def test_document_body_edits_do_not_touch_graph_revision(api):
     assert graph_after['revision'] == graph_before['revision'] and graph_after['content'] == graph_before['content']
 
 
-def test_reference_never_grants_access_via_graph_info_link_or_export(api):
+def test_document_denied_despite_graph_grant_stays_hidden_via_info_link_or_export(api):
     client, who, _ = api
     rid = graph(client, [text_node(A, [{'type': 'p', 'children': [{'text': '机密正文'}]}], '机密')])
     doc_id = client.post(f'/files/{rid}/nodes/{A}/document', json={'action': 'promote'}).json()['documentId']
     client.put(f'/files/{rid}/access', json={'userId': 2, 'role': 'editor'})
+    # The graph lends 编辑 to its documents; the document's own deny overrides that.
+    assert client.put(f'/note-docs/{doc_id}/access', json={'grants': [{'subject_type': 'user', 'username': 'user2', 'role': 'deny'}]}).status_code == 200
     who['id'] = 2
     info = client.get(f'/files/{rid}/nodes/{A}/document').json()
     assert info['document'] == {'id': doc_id, 'available': False, 'role': 'none'}
@@ -413,4 +415,42 @@ def test_document_function_grants_stack_signed_in_and_guest_subjects(api):
     who['id'] = 2  # In 查看 by name and 编辑 as a signed-in user: the functions stack.
     assert client.get(f'/note-docs/{doc_id}').json()['access']['role'] == 'editor'
     who['id'] = 3  # An explicit per-user deny still overrides the shared subjects.
+    assert client.get(f'/note-docs/{doc_id}').status_code == 403
+
+
+def test_graph_grants_lend_to_referenced_documents_and_own_grants_override(api):
+    client, who, _ = api
+    rid = graph(client, [text_node(A, [{'type': 'p', 'children': [{'text': '共享正文'}]}])])
+    doc_id = client.post(f'/files/{rid}/nodes/{A}/document', json={'action': 'promote'}).json()['documentId']
+    assert client.put(f'/files/{rid}/access', json={'userId': 2, 'role': 'editor'}).status_code == 200
+    assert client.put(f'/files/{rid}/access', json={'subject': 'authenticated', 'role': 'viewer'}).status_code == 200
+    detail = client.get(f'/note-docs/{doc_id}/access').json()
+    assert detail['grants'] == []
+    assert {(g['subject_key'], g['role'], tuple(x['id'] for x in g['graphs'])) for g in detail['inherited_grants']} == {
+        ('user:2', 'editor', (str(rid),)), ('authenticated', 'viewer', (str(rid),))}
+    who['id'] = 2
+    assert client.get(f'/note-docs/{doc_id}').json()['access']['role'] == 'editor'
+    who['id'] = 3  # Every signed-in user reads through the graph's 注册用户 grant.
+    assert client.get(f'/note-docs/{doc_id}').json()['access']['role'] == 'viewer'
+    who['id'] = 1  # × in this document only: user 2 keeps 查看, 注册用户 is cancelled here.
+    put = client.put(f'/note-docs/{doc_id}/access', json={'grants': [
+        {'subject_type': 'user', 'username': 'user2', 'role': 'viewer'}, {'subject_type': 'authenticated', 'role': 'deny'}]})
+    assert put.status_code == 200, put.text
+    who['id'] = 2
+    assert client.get(f'/note-docs/{doc_id}').json()['access']['role'] == 'viewer'
+    who['id'] = 3
+    assert client.get(f'/note-docs/{doc_id}').status_code == 403
+    assert client.get(f'/files/{rid}').status_code == 200  # The graph itself is unaffected.
+
+
+def test_graph_never_lends_a_document_of_another_owner(api):
+    client, who, _ = api
+    doc_id = str(client.post('/note-docs/', json={'title': '他人文档'}).json()['numeric_id'])
+    assert client.put(f'/note-docs/{doc_id}/access', json={'grants': [{'subject_type': 'user', 'username': 'user2', 'role': 'editor'}]}).status_code == 200
+    who['id'] = 2  # user 2 may reference the document, but sharing their graph does not share it.
+    rid = graph(client, [text_node(A, [])], 'theirs')
+    assert client.post(f'/files/{rid}/nodes/{A}/document', json={'action': 'link', 'documentId': doc_id}).status_code == 200
+    assert client.put(f'/files/{rid}/access', json={'userId': 3, 'role': 'editor'}).status_code == 200
+    who['id'] = 3
+    assert client.get(f'/files/{rid}/nodes/{A}/document').json()['document']['available'] is False
     assert client.get(f'/note-docs/{doc_id}').status_code == 403

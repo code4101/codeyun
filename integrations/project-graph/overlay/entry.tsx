@@ -42,6 +42,7 @@ import { FollowingControllerUtils, SelectionDetailsService, configureDetails, de
 import { ObjectCollaboration } from './collaboration';
 import { LAZY_SNAPSHOT_MS, lazyOpen } from '../../../frontend/src/collaboration/lazyOpen';
 import { BodyPreviewRenderer } from './bodyPreviewRenderer';
+import { loadDetailsMarkdown } from './lazyDetails';
 import { subscribeBodyPreview } from './bodyPreviewSettings';
 import { readGallery, writeGallery, galleryGeneration, galleryObjects, archivedStage, adoptArchiveExtras } from './galleryArchive';
 import { captureNodes, initializeNodeTimeline, projectNodeEdit } from './nodeTimeline';
@@ -653,6 +654,9 @@ async function boot() {
   await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
   performance.mark('codeyun:presented');
   send('presented');
+  // Node details' markdown stack (search, copy, export, on-canvas body text) follows the first frame.
+  const loadDetails = () => void loadDetailsMarkdown().catch(() => {});
+  'requestIdleCallback' in window ? requestIdleCallback(loadDetails, { timeout: 3000 }) : setTimeout(loadDetails, 1000);
   publishGallery(true);
   // Menus are not needed for the first frame; build them after the canvas shows.
   send('menu-model', await browserMenuModel(project, menuActions));

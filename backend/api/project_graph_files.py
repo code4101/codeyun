@@ -25,6 +25,7 @@ from sqlmodel import Session, select
 
 from backend.core.access.auth import get_current_active_user
 from backend.core.resources.identity import allocate_resource_id, RESOURCE_TYPE_GRAPH
+from backend.core.access.resource_access import AUTHENTICATED
 from backend.core.resources.catalog import resource_role, ROLE_RANK
 from backend.db import get_session
 from backend.models import AppSetting, GraphResource, ResourceIdentity, ResourceAccessGrant, User
@@ -73,8 +74,10 @@ MERGE_ATTEMPTS = 4
 
 
 class AccessUpdate(BaseModel):
-    userId: int = Field(ge=1)
-    role: Literal['viewer', 'editor', 'deny']
+    """One subject's functions: 查看 (viewer) / 编辑 (editor, 含查看); none removes the grant."""
+    subject: Literal['user', 'authenticated'] = 'user'
+    userId: int | None = Field(default=None, ge=1)
+    role: Literal['viewer', 'editor', 'deny', 'none']
 
 
 def normalized_name(title: str, kind: str) -> tuple[str, str]:
@@ -409,10 +412,14 @@ def access_payload(session: Session, entry: GraphResource) -> dict:
     owner = session.get(User, entry.owner_id)
     grants = session.exec(select(ResourceAccessGrant).where(
         ResourceAccessGrant.resource_type == RESOURCE_TYPE_GRAPH,
-        ResourceAccessGrant.resource_id == str(entry.id),
-        ResourceAccessGrant.subject_type == 'user').order_by(ResourceAccessGrant.created_at)).all()
+        ResourceAccessGrant.resource_id == str(entry.id)).order_by(ResourceAccessGrant.created_at)).all()
     items = []
     for grant in grants:
+        if grant.subject_key == AUTHENTICATED:
+            items.append({'subject': AUTHENTICATED, 'userId': None, 'username': '', 'nickname': '', 'role': grant.role})
+            continue
+        if grant.subject_type != 'user':
+            continue
         user_id = grant.subject_user_id
         if user_id is None and grant.subject_key.startswith('user:'):
             try:
@@ -422,7 +429,7 @@ def access_payload(session: Session, entry: GraphResource) -> dict:
         if user_id is None:
             continue
         target = session.get(User, user_id)
-        items.append({'userId': user_id, 'username': target.username if target else '',
+        items.append({'subject': 'user', 'userId': user_id, 'username': target.username if target else '',
                       'nickname': target.nickname if target else '', 'role': grant.role})
     return {'owner': {'id': entry.owner_id, 'username': owner.username if owner else '',
                       'nickname': owner.nickname if owner else ''}, 'grants': items}
@@ -445,27 +452,38 @@ def get_access(resource_id: int, session: Session = Depends(get_session), user: 
 @router.put('/{resource_id}/access')
 def update_access(resource_id: int, body: AccessUpdate, session: Session = Depends(get_session), user: User = Depends(get_current_active_user)):
     entry = shareable(session, user, resource_id)
-    if body.userId == entry.owner_id:
-        raise HTTPException(422, '不能修改自己的权限')
-    target = session.get(User, body.userId)
-    if not target:
-        raise HTTPException(404, '用户不存在')
-    if body.role != 'deny' and not target.is_active:
-        raise HTTPException(422, '目标用户不可用')
-    subject_key = f'user:{body.userId}'
+    if body.subject == AUTHENTICATED:
+        if body.role == 'deny':
+            raise HTTPException(422, '注册用户不能设为禁止访问')
+        subject_key, subject_type, subject_user_id = AUTHENTICATED, AUTHENTICATED, None
+    else:
+        if body.userId is None:
+            raise HTTPException(422, '缺少用户')
+        if body.userId == entry.owner_id:
+            raise HTTPException(422, '不能修改自己的权限')
+        target = session.get(User, body.userId)
+        if not target:
+            raise HTTPException(404, '用户不存在')
+        if body.role in {'viewer', 'editor'} and not target.is_active:
+            raise HTTPException(422, '目标用户不可用')
+        subject_key, subject_type, subject_user_id = f'user:{body.userId}', 'user', body.userId
     for attempt in range(4):
         grant = session.exec(select(ResourceAccessGrant).where(
             ResourceAccessGrant.resource_type == RESOURCE_TYPE_GRAPH,
             ResourceAccessGrant.resource_id == str(resource_id),
             ResourceAccessGrant.subject_key == subject_key)).first()
-        if grant:
-            grant.role, grant.subject_type, grant.subject_user_id = body.role, 'user', body.userId
+        if body.role == 'none':
+            if not grant:
+                break
+            session.delete(grant)
+        elif grant:
+            grant.role, grant.subject_type, grant.subject_user_id = body.role, subject_type, subject_user_id
             grant.updated_at, grant.updated_by_user_id = time.time(), user.id
+            session.add(grant)
         else:
-            grant = ResourceAccessGrant(resource_type=RESOURCE_TYPE_GRAPH, resource_id=str(resource_id),
-                subject_key=subject_key, subject_type='user', subject_user_id=body.userId,
-                role=body.role, updated_by_user_id=user.id)
-        session.add(grant)
+            session.add(ResourceAccessGrant(resource_type=RESOURCE_TYPE_GRAPH, resource_id=str(resource_id),
+                subject_key=subject_key, subject_type=subject_type, subject_user_id=subject_user_id,
+                role=body.role, updated_by_user_id=user.id))
         try:
             session.commit()
             break

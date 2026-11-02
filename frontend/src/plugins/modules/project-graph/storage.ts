@@ -3,7 +3,11 @@ import type { NodeDocumentAction } from './documentRefs'
 import { createDocumentCache } from './documentCache'
 export type GraphRole = 'viewer' | 'editor' | 'manager'
 export interface GraphNodeDetails { id: string; title: string; value: unknown[]; createdAt?: number | null; updatedAt?: number | null; readOnly?: boolean; lockedBy?: string; writers?: string[]; graphReadOnly?: boolean }
-export interface GraphAccess { owner: { id: number; username: string; nickname: string | null }; grants: { userId: number; username: string; nickname: string | null; role: 'viewer' | 'editor' | 'deny' }[] }
+export type GraphAccessRole = 'viewer' | 'editor' | 'deny'
+/** `authenticated` = every signed-in user (注册用户); graphs have no guest access. */
+export interface GraphAccessGrant { subject: 'user' | 'authenticated'; userId: number | null; username: string; nickname: string | null; role: GraphAccessRole }
+export interface GraphAccess { owner: { id: number; username: string; nickname: string | null }; grants: GraphAccessGrant[] }
+export type GraphAccessUpdate = ({ subject: 'user'; userId: number } | { subject: 'authenticated' }) & { role: GraphAccessRole | 'none' }
 export interface GraphDocument { id: string; title: string; revision: number; bytes: Uint8Array; merged?: boolean; createdAt?: number; updatedAt: number; folderId?: string; role?: GraphRole; ownerId?: number; shared?: boolean; collaborative?: boolean }
 export interface GraphFolder { id: string; title: string; parentId: string }
 export interface GraphStorage {
@@ -189,7 +193,7 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
     return ids
   }
   const getAccess = (id: string): Promise<GraphAccess> => request(`/${id}/access`)
-  const setAccess = (id: string, userId: number, role: 'viewer' | 'editor' | 'deny'): Promise<GraphAccess> => request(`/${id}/access`, 'PUT', { userId, role })
+  const setAccess = (id: string, update: GraphAccessUpdate): Promise<GraphAccess> => request(`/${id}/access`, 'PUT', update)
   async function setCollaborative(id: string, enabled: boolean) {
     const latest = await storage.read(id)
     return request(`/${id}/collaboration`, enabled ? 'POST' : 'DELETE', enabled ? { expectedRevision: latest!.revision } : undefined)

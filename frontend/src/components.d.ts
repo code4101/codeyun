@@ -109,6 +109,7 @@ declare module 'vue' {
     NoteTitleActions: typeof import('./components/NoteTitleActions.vue')['default']
     NoteTypeManagerDialog: typeof import('./components/NoteTypeManagerDialog.vue')['default']
     NoteTypeSelector: typeof import('./components/NoteTypeSelector.vue')['default']
+    PermissionPanel: typeof import('./components/PermissionPanel.vue')['default']
     PlateEditor: typeof import('./components/PlateEditor.vue')['default']
     RelationshipScatterPlot: typeof import('./components/RelationshipScatterPlot.vue')['default']
     ResourceExplorer: typeof import('./components/resource-explorer/ResourceExplorer.vue')['default']

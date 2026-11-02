@@ -166,6 +166,8 @@ def test_linked_document_body_respects_document_acl(api):
     assert client.get(f'/files/{rid}/agent/nodes/{A}').json()['text'] == '目标\n苹果计划'
     assert [i['id'] for i in client.get(f'/files/{rid}/agent/nodes', params={'q': '苹果'}).json()['items']] == [A]
     assert client.put(f'/files/{rid}/access', json={'userId': 2, 'role': 'viewer'}).status_code == 200
+    doc_id = promoted.json()['documentId']  # The graph lends 查看; the document's own deny overrides it.
+    assert client.put(f'/note-docs/{doc_id}/access', json={'grants': [{'subject_type': 'user', 'subject_user_id': 2, 'role': 'deny'}]}).status_code == 200
     who['id'] = 2
     assert client.get(f'/files/{rid}/agent/nodes/{A}').json()['text'] == ''
 

@@ -131,6 +131,13 @@ async function toggleMode() {
   catch (error) { switchError.value = String(error) }
   finally { switching.value = false }
 }
+/** Double-clicking the body in reading mode enters edit mode (the header toggle stays as the visible entry). */
+function readingDblclick(event: MouseEvent) {
+  if (editing.value || !canEdit.value || switching.value) return
+  if ((event.target as HTMLElement | null)?.closest('a,button,input,textarea,select')) return
+  event.preventDefault()
+  void toggleMode()
+}
 async function flush() { await linked.value?.flush(); await editor.value?.flush() }
 async function organize() {
   if (!canOrganize.value || organizing.value) throw new Error('请先选中文档并切换到编辑模式')
@@ -182,7 +189,7 @@ const canShare = computed(() => !!documentId.value && !!linkedNote.value?.access
 defineExpose({ canShare, pendingStatus, flush, organize, canOrganize, organizing, toggleMode, canEdit, editing, switching, times, timeLabel, timeTitle, documentId, canPromote, promote })
 </script>
 <template>
-  <div class="node-details">
+  <div class="node-details" @dblclick="readingDblclick">
     <p v-if="switchError" role="alert">{{ switchError }}</p>
     <p v-if="readOnlyReason" class="details-readonly-reason" role="status">{{ readOnlyReason }}</p>
     <p v-if="node?.writers?.length" class="details-writers" role="status">{{ node.writers.join('、') }} 在写正文</p>

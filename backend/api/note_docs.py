@@ -16,7 +16,9 @@ from backend.api.notes import (
     _record_note_metadata_feedback_safely,
     _serialize_note_read,
 )
+from backend.core.access import resource_access
 from backend.core.access.auth import get_current_active_user, get_optional_current_user_from_token
+from backend.core.project_graph import document_access as graph_document_access
 from backend.core.notes.refs import load_notes_by_refs, note_public_id, note_ref_aliases
 from backend.core.notes.progress import is_note_system_custom_field_key
 from backend.core.optimistic_mutation import changed_fields_from_request, stale_field_conflicts
@@ -124,12 +126,29 @@ class NoteDocResourceAccessUpdateRequest(BaseModel):
     grants: list[NoteDocResourceAccessGrantUpdate] = Field(default_factory=list)
 
 
+class NoteDocInheritedGraph(BaseModel):
+    id: str
+    title: str
+
+
+class NoteDocInheritedGrantItem(BaseModel):
+    """A grant lent by graphs referencing the document; own grants override it per subject."""
+    subject_type: Literal["anonymous", "authenticated", "user"]
+    subject_key: str
+    subject_user_id: Optional[int] = None
+    username: str = ""
+    nickname: str = ""
+    role: Literal["viewer", "editor"]
+    graphs: list[NoteDocInheritedGraph] = Field(default_factory=list)
+
+
 class NoteDocResourceAccessResponse(BaseModel):
     resource_type: Literal["note"] = NOTE_DOC_RESOURCE_TYPE
     resource_id: int
     public_id: int
     access: NoteDocResourceAccess
     grants: list[NoteDocResourceAccessGrantItem] = Field(default_factory=list)
+    inherited_grants: list[NoteDocInheritedGrantItem] = Field(default_factory=list)
 
 
 def _is_numeric_note_ref(value: str) -> bool:
@@ -247,15 +266,10 @@ def _fetch_resource_grants(session: Session, note: NoteNode) -> list[ResourceAcc
 def _resolve_subject_grant_role(
     grants: list[ResourceAccessGrant],
     current_user: User | None,
+    inherited: dict[str, str] | None = None,
 ) -> str | None:
-    """Highest role among the caller's subjects (user, signed-in, anonymous); a "deny" on the
-    user itself overrides the shared subjects. Function grants (view/edit) stack this way."""
-    grant_map = {grant.subject_key: grant for grant in grants}
-    roles = [_normalize_resource_role(grant_map[key].role) for key in _current_user_subject_keys(current_user) if key in grant_map]
-    if roles and roles[0] == "deny" and current_user is not None and f"user:{current_user.id}" in grant_map:
-        return "deny"
-    allowed = [role for role in roles if role and role != "deny"]
-    return max(allowed, key=RESOURCE_ACCESS_ROLE_RANK.__getitem__) if allowed else (roles[0] if roles else None)
+    """Stacked role of the caller's subjects (see backend.core.access.resource_access)."""
+    return resource_access.resolve_role({grant.subject_key: grant.role for grant in grants}, current_user, inherited=inherited)
 
 
 def _is_superuser_or_owner(current_user: User | None, owner_user_id: int | None) -> bool:
@@ -272,7 +286,10 @@ def _resolve_doc_resource_access(
 ) -> NoteDocResourceAccess:
     if _is_superuser_or_owner(current_user, note.user_id):
         return _build_resource_access("manager", current_user)
-    role = _resolve_subject_grant_role(_fetch_resource_grants(session, note), current_user)
+    grants = _fetch_resource_grants(session, note)
+    # Graphs referencing the document lend their 查看/编辑 grants to it.
+    inherited = graph_document_access.inherited_grants(session, note, _current_user_subject_keys(current_user))
+    role = _resolve_subject_grant_role(grants, current_user, inherited)
     return _build_resource_access(role, current_user)
 
 
@@ -431,7 +448,33 @@ def _build_resource_access_response(
         public_id=public_id,
         access=access,
         grants=_serialize_access_grants(session, note),
+        inherited_grants=_serialize_inherited_grants(session, note),
     )
+
+
+def _serialize_inherited_grants(session: Session, note: NoteNode) -> list[NoteDocInheritedGrantItem]:
+    graphs = graph_document_access.lending_graphs(session, note)
+    merged = resource_access.merge_inherited(grants for _, grants in graphs)
+    user_ids = sorted({int(key.split(":", 1)[1]) for key in merged if key.startswith("user:") and key[5:].isdecimal()})
+    users = {user.id: user for user in session.exec(select(User).where(User.id.in_(user_ids))).all()} if user_ids else {}
+    result: list[NoteDocInheritedGrantItem] = []
+    for subject_key, role in sorted(merged.items()):
+        subject_type = subject_key if subject_key in resource_access.SHARED_SUBJECTS else RESOURCE_ACCESS_SUBJECT_USER
+        user_id = int(subject_key[5:]) if subject_type == RESOURCE_ACCESS_SUBJECT_USER and subject_key[5:].isdecimal() else None
+        if subject_type == RESOURCE_ACCESS_SUBJECT_USER and user_id not in users:
+            continue
+        user = users.get(user_id) if user_id is not None else None
+        result.append(NoteDocInheritedGrantItem(
+            subject_type=subject_type,  # type: ignore[arg-type]
+            subject_key=subject_key,
+            subject_user_id=user_id,
+            username=user.username if user is not None else "",
+            nickname=(user.nickname or "") if user is not None else "",
+            role=role,  # type: ignore[arg-type]
+            graphs=[NoteDocInheritedGraph(id=str(entry.id), title=entry.title or "")
+                    for entry, grants in graphs if resource_access.normalize_role(grants.get(subject_key)) in {"viewer", "editor", "manager"}],
+        ))
+    return result
 
 
 def _save_resource_access_grants(
