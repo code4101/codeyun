@@ -25,8 +25,11 @@ async function load() {
   } catch (reason) { error.value = reason instanceof Error ? reason.message : String(reason) }
 }
 watch(() => props.graphId, load, { immediate: true })
-const timer = setInterval(load, 60_000)
-onBeforeUnmount(() => clearInterval(timer))
+// Background tabs skip the refresh and catch up once visible again.
+const refresh = () => { if (document.visibilityState === 'visible') void load() }
+const timer = setInterval(refresh, 60_000)
+document.addEventListener('visibilitychange', refresh)
+onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('visibilitychange', refresh) })
 
 const byId = computed(() => new Map(rows.value.map(row => [row.id, row])))
 const sorted = computed(() => [...rows.value].filter(row => showClosed.value || !CLOSED.has(row.todo.status)).sort((a, b) =>
