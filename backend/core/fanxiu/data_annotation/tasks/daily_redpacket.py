@@ -433,15 +433,17 @@ class DailyRedpacketTaskMixin:
             anchors=["鸿运福签"],
         )
         context.click_frame_point(332, float(row.x + row.w / 2), float(row.y + row.h / 2))
-        yield from context.wait_scene(
-            [30],
+        # A previous input may survive a failed attempt. The populated editor
+        # is the same chat container; the dedicated title below proves route.
+        chat_view = yield from context.wait_scene(
+            [30, 390],
             wait=transition_timeout,
             label="鸿运福签：等待活动聊天页",
         )
         yield from context.wait_shape(
-            30,
+            chat_view.scene_id,
             context.shape(673, "鸿运福签"),
-            timeout=transition_timeout,
+            timeout=max(60.0, transition_timeout),
             label="鸿运福签：确认专用活动聊天身份",
         )
         # Entering the exact activity chat naturally materializes its detail.
@@ -491,7 +493,9 @@ class DailyRedpacketTaskMixin:
             *["KEYCODE_DEL" for _ in range(64)],
         ])
         yield from context.wait_action_settle(0.25)
-        text_mumu_adb(phrase)
+        # MuMu can apply the native editor text before its CLI returns. Give
+        # this single input the full transport budget; never replay a timeout.
+        text_mumu_adb(phrase, timeout_s=30)
         yield from context.wait_action_settle(0.5)
         # 输入法打开时，第一次点击发送热区只收起输入层；其后真正的
         # 发送按钮属于 #390 输入完成态，#673 仅提供活动控件参考。

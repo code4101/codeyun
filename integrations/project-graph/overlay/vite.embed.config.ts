@@ -2,6 +2,22 @@ import { createRequire } from 'node:module';
 import { defineConfig, mergeConfig } from 'vite';
 import upstream from './vite.config';
 import path from 'node:path';
+import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+// Same split as upstream utils/yaml.tsx parseYamlWithFrontmatter, run once at build time with the
+// same parser the browser would use (yaml's ESM build).
+let themes: { metadata: unknown; content: unknown }[] | undefined;
+async function loadBuiltinThemes() {
+  const root = path.dirname(createRequire(import.meta.url).resolve('yaml/package.json'));
+  const YAML: typeof import('yaml') = await import(pathToFileURL(path.join(root, 'browser/dist/index.js')).href);
+  const dir = path.resolve('src/themes');
+  themes = fs.readdirSync(dir).filter(name => name.endsWith('.yml')).sort().map(name => {
+    const [frontmatter, content] = fs.readFileSync(path.join(dir, name), 'utf8').trim().split('---').filter(Boolean);
+    return { metadata: YAML.parse(frontmatter!), content: YAML.parse(content!) };
+  });
+}
+function builtinThemes() { if (!themes) throw new Error('codeyun-lazy-heavy: themes not loaded'); return themes; }
 
 // Separate build entry: upstream rendering/editor sources remain untouched.
 export default mergeConfig(upstream, defineConfig({
@@ -15,6 +31,7 @@ export default mergeConfig(upstream, defineConfig({
     // Each rewrite must match exactly, so an upstream upgrade fails the build instead of
     // silently loading them eagerly again.
     name: 'codeyun-lazy-heavy', enforce: 'pre',
+    buildStart: loadBuiltinThemes,
     transform(source: string, id: string) {
       const file = id.replaceAll('\\', '/');
       const rewrites: Record<string, [string, string][]> = {
@@ -35,6 +52,29 @@ export default mergeConfig(upstream, defineConfig({
           ['      const previewHtml = katex.renderToString(', '      if (!katex) {\n        void import("katex").then(module => { katex = module.default; if (!this.dismissed) this.update(latexContent, rectView); });\n        return;\n      }\n      const previewHtml = katex.renderToString('],
         ],
       };
+      // The extension manager's readme renderer (unified/remark/rehype) shows only in that panel.
+      rewrites['/src/core/extension/Extension.tsx'] = [
+        ['import Markdown from "@/components/ui/markdown";\n', 'import { createElement as codeyunCreateElement, lazy as codeyunLazy, Suspense as CodeyunSuspense } from "react";\n'
+          + 'const CodeyunMarkdown = codeyunLazy(() => import("@/components/ui/markdown"));\n'
+          + 'const Markdown = (props: { source: string; className?: string }) => codeyunCreateElement(CodeyunSuspense, { fallback: null }, codeyunCreateElement(CodeyunMarkdown, props));\n'],
+      ];
+      // Built-in themes are parsed at build time, so the yaml parser stays out of the startup set.
+      if (file.endsWith('/src/core/service/Themes.tsx')) rewrites['/src/core/service/Themes.tsx'] = [
+        ['import { parseYamlWithFrontmatter } from "@/utils/yaml";\n', ''],
+        [`  export const builtinThemes = Object.values(
+    import.meta.glob<string>("../../themes/*.yml", {
+      eager: true,
+      import: "default",
+      query: "?raw",
+    }),
+  ).map((theme) => {
+    const data = parseYamlWithFrontmatter<Themes.Metadata, any>(theme);
+    return {
+      metadata: data.frontmatter,
+      content: data.content,
+    };
+  });\n`, `  export const builtinThemes: Theme[] = ${JSON.stringify(builtinThemes())};\n`],
+      ];
       const entry = Object.entries(rewrites).find(([suffix]) => file.endsWith(suffix));
       if (!entry) return;
       let code = source.replaceAll('\r\n', '\n');
@@ -44,6 +84,15 @@ export default mergeConfig(upstream, defineConfig({
       }
       return code;
     },
+  }, {
+    // The locale is a dynamic import awaited right after the startup chunks run; preloading it
+    // with them saves a serial round trip before the first frame (embed and each plate frame).
+    name: 'codeyun-preload-locale',
+    transformIndexHtml: { order: 'post', handler(html, context) {
+      const chunk = Object.values(context.bundle ?? {}).find(item => item.type === 'chunk' && item.facadeModuleId?.replaceAll('\\', '/').endsWith('/locales/zh_CN.yml'));
+      if (!chunk) { if (context.bundle) throw new Error('codeyun-preload-locale: zh_CN chunk not found'); return html; }
+      return html.replace('</head>', `  <link rel="modulepreload" crossorigin href="./${chunk.fileName}">\n</head>`);
+    } },
   }, {
     // Dynamic icon lookups by name keep working against the lucide subset (see lucideLazy.tsx).
     name: 'codeyun-lucide-lazy', enforce: 'pre',

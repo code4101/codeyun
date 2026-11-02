@@ -869,27 +869,36 @@ def _file_line(lines: list[dict], file_name: str) -> dict | None:
 
 
 @gui_entry
-def download_record_files(context: WeChatContext, record, file_names: list[str], complete, *,
-                          timeout: float = 30.0) -> list[str]:
-    """Click each file entry in an open chat-record window so WeChat downloads it.
+def download_record_files(context: WeChatContext, record, entries: list[dict], complete, *,
+                          file_complete, timeout: float = 30.0) -> list[str]:
+    """Trigger only files still missing at click time, identified by archive entry.
 
+    ``file_complete(entry)`` reads the provider's current size/checksum-verified
+    original. It is checked before OCR and again immediately before input:
+    WeChat may auto-download a file while another entry is being handled.
+    Wait per entry, not for the whole record (which may contain pending files).
     Any window the click opens (file preview) is closed again; the record stays.
     Returns the names that were clicked; completion comes from archive readback.
     """
     clicked = []
-    for file_name in file_names:
+    for entry in entries:
         if complete():
             break
+        if file_complete(entry):
+            continue
+        file_name = entry['file_name']
         record = _record_window(context) or record
         box = context._shape_box(context.shape('聊天记录窗口', '记录区'), record.size)
         line = _file_line(context.ocr(record, box), file_name)
         if line is None:
             continue
         before = {frame.hwnd for frame in context.observe()}
+        if file_complete(entry):
+            continue
         context.click_box(record, (line['x'], line['y'], line['w'], line['h']))
         clicked.append(file_name)
         deadline = time.monotonic() + timeout
-        while not complete() and time.monotonic() < deadline:
+        while not file_complete(entry) and time.monotonic() < deadline:
             time.sleep(0.8)
         for frame in context.observe()[1:]:
             if frame.hwnd not in before and frame.hwnd != record.hwnd:

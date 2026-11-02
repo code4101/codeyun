@@ -254,11 +254,13 @@ class BubbleLifecycleTaskMixin:
         repeats = max(1, min(20, int(payload.get("shake_repeats") or 7)))
         interval = max(0.1, min(1.0, float(payload.get("shake_interval_seconds") or 0.22)))
         self._log("action", f"气泡_每周丹药：领取未完成且气泡缺失，连续摇一摇 {repeats} 次恢复")
-        shake_mumu_device(
+        shake_receipt = shake_mumu_device(
             vmindex=str(payload.get("vmindex") or "1"),
             repeats=repeats,
             interval_seconds=interval,
         )
+        if shake_receipt.get("unknown_indices"):
+            self._log("warning", f"气泡摇一摇部分输入回执未知：{shake_receipt}；继续核验真实气泡，不据此领取")
         settle = max(0.2, min(2.0, float(payload.get("poll_seconds") or 0.75)))
         samples = max(2, min(12, int(payload.get("bubble_restore_samples") or 6)))
         for _sample in range(samples):

@@ -27,6 +27,8 @@ def load_magic_invasion_reward_state(occurrence):
 def store_magic_invasion_reward_plan(occurrence, plan, *, wallet):
     """Record the current target and full-batch deficit before spending."""
     state = load_magic_invasion_reward_state(occurrence)
+    if state.get("status") == "expired_unknown":
+        raise RuntimeError("过期未知魔道批次已隔离，禁止新规划")
     if state.get("pending_batch"):
         raise RuntimeError("魔道未结批次存在，不能用新规划覆盖")
     state.update(last_plan=dict(plan), wallet={
@@ -39,6 +41,8 @@ def store_magic_invasion_reward_plan(occurrence, plan, *, wallet):
 
 def arm_magic_invasion_reward_batch(occurrence, *, count, baseline):
     state = load_magic_invasion_reward_state(occurrence)
+    if state.get("status") == "expired_unknown":
+        raise RuntimeError("过期未知魔道批次已隔离，禁止重放")
     if state.get("pending_batch"):
         return {**state, "recovered_pending": True}
     if count <= 0:
@@ -57,6 +61,8 @@ def settle_magic_invasion_reward_batch(occurrence, *, batch_id, completed_exorci
     if type(duration_reliable) is not bool:
         raise ValueError("魔道奖励批次耗时可靠性必须为布尔值")
     state = load_magic_invasion_reward_state(occurrence)
+    if state.get("status") == "expired_unknown":
+        raise RuntimeError("过期未知魔道批次已隔离，不能伪称完成")
     row = dict(batch_id=batch_id, completed_exorcisms=completed_exorcisms,
                magic_crystal_delta=magic_crystal_delta, ranking_score_delta=ranking_score_delta,
                duration_seconds=duration_seconds, duration_reliable=duration_reliable)

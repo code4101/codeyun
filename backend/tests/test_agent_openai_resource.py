@@ -54,8 +54,8 @@ def test_queue_cutover_preserves_adapter_and_failure_allowance(monkeypatch, tmp_
     assert after['sd-two']['running'] and after['sd-three']['running'] and adapter.exists()
 
 
-def test_finalize_command_uses_module_entrypoint_and_business_policy(tmp_path):
+def test_finalize_command_never_starts_an_agent(tmp_path):
     from backend.core.skilldep_materials.auto_finalize_queue import build_command
-    cmd = build_command({'tier': 'openai'}, tmp_path / 'prompt.md')
-    assert cmd[1:3] == ['-m', 'backend.core.agents.cli']
-    assert cmd[cmd.index('--business') + 1] == 'skilldep-materials'
+    cmd = build_command({'tier': 'api', 'material_id': 'sd-one', 'local_dir': str(tmp_path)}, tmp_path / 'unused')
+    assert cmd[1:3] == ['-m', 'backend.core.skilldep_materials.api_finalize']
+    assert '--business' not in cmd and '--target' in cmd

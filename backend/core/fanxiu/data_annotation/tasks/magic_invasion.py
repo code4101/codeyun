@@ -471,7 +471,9 @@ def _magic_occurrence_checkpoint(
 
     start_at = datetime.fromtimestamp(occurrence.start_time_ms / 1000).astimezone()
     end_at = datetime.fromtimestamp(occurrence.end_time_ms / 1000).astimezone()
-    business_date = datetime.now().astimezone(start_at.tzinfo).date()
+    # Shared irreversible evidence belongs to the occurrence, not the day a
+    # recovery request happens to run. Otherwise midnight hides pending effects.
+    business_date = start_at.date()
     from backend.core.fanxiu.activity.magic_occurrence_identity import magic_occurrence_key
     return RankingCheckpoint(
         instance_key=magic_occurrence_key(occurrence.activity_id, occurrence.server_count,

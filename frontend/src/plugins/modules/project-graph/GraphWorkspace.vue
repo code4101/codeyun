@@ -98,6 +98,27 @@ function bindEditor(key: string, instance: unknown) {
 /** Events of a hidden editor never reach the workspace's single active state. */
 const live = (key: string) => mounted.value && key === editorKey.value
 function dropSlot(id: string) { slots.value = slots.value.filter(slot => slot.id !== id) }
+/** Switching saves the outgoing graph in the background: the new one shows at once while the
+ * kept-alive editor finishes its save, pinned (never evicted or pruned) until it succeeds. A failure
+ * is reported with a way back to that graph, where the unsaved draft still is: the rule that a failed
+ * save keeps the user's work holds without every switch waiting on it. */
+const leaving = shallowReactive(new Map<string, Promise<void>>())
+const leaveFailure = ref<{ key: string; id: string; title: string; message: string } | null>(null)
+function saveInBackground(slot: EditorSlot, target: InstanceType<typeof ProjectGraphEditor>) {
+  const done = target.flushBeforeLeave().then(() => { leaving.delete(slot.key); if (leaveFailure.value?.key === slot.key) leaveFailure.value = null }, reason => {
+    leaveFailure.value = { key: slot.key, id: slot.id, title: slot.title, message: reason instanceof Error ? reason.message : String(reason) }
+    throw reason
+  })
+  leaving.set(slot.key, done)
+  done.catch(() => {})
+}
+/** A pinned editor that saved later (its own retry, or after switching back) is released. */
+function slotSaved(key: string) {
+  if (!leaveFailure.value || leaveFailure.value.key !== key) return
+  leaving.delete(key); leaveFailure.value = null
+}
+/** Every background save must have succeeded before leaving the workspace or closing that tab. */
+async function settleLeaving(keys = [...leaving.keys()]) { await Promise.all(keys.map(key => leaving.get(key))) }
 /** Show `id` in a kept-alive editor, or a new one (`fresh` always reloads it). */
 function activateEditor(id: string, fileTitle: string, fresh: boolean) {
   const previous = slots.value.find(slot => slot.key === editorKey.value)
@@ -108,7 +129,7 @@ function activateEditor(id: string, fileTitle: string, fresh: boolean) {
   if (slot && !keep(slot)) { slots.value = slots.value.filter(item => item !== slot); slot = undefined }
   if (!slot && id) { slot = { id, key: `${id}:${++slotSequence}`, title: fileTitle, used: 0 }; slots.value.push(slot) }
   if (slot) { slot.used = ++slotSequence; slot.title = fileTitle }
-  const stale = slots.value.filter(item => item !== slot).sort((a, b) => b.used - a.used).slice(KEEP_ALIVE - 1)
+  const stale = slots.value.filter(item => item !== slot && !leaving.has(item.key)).sort((a, b) => b.used - a.used).slice(KEEP_ALIVE - 1)
   if (stale.length) slots.value = slots.value.filter(item => !stale.includes(item))
   editorKey.value = slot?.key ?? ''
 }
@@ -374,7 +395,11 @@ function dropTab(id: string) { opened.value = opened.value.filter(item => item !
 async function closeTab(id: string) {
   if (id === 'view:settings') { settingsActive.value = false; return }
   if (id.startsWith('aux:')) { activeEditor.value?.closeAuxiliary(id.slice(4)); return }
-  if (id !== currentTabId.value) { dropTab(id); return }
+  if (id !== currentTabId.value) {
+    try { await settleLeaving(slots.value.filter(slot => slot.id === id).map(slot => slot.key)) }
+    catch (reason) { error.value = `「${leaveFailure.value?.title ?? ''}」未保存，标签未关闭：${reason instanceof Error ? reason.message : String(reason)}`; return }
+    dropTab(id); return
+  }
   if (closing.value.includes(id)) return
   closing.value = [...closing.value, id]
   try {
@@ -442,13 +467,24 @@ async function mountDocument(id: string, fileTitle: string, target = '', fresh =
 }
 // Closed tabs and deleted or collaborative files leave no hidden editor behind.
 watch([opened, documents], () => {
-  const kept = slots.value.filter(slot => slot.key === editorKey.value
+  const kept = slots.value.filter(slot => slot.key === editorKey.value || leaving.has(slot.key)
     || (opened.value.includes(slot.id) && documents.value.some(doc => doc.id === slot.id && !doc.collaborative)))
   if (kept.length !== slots.value.length) slots.value = kept
 }, { deep: true })
 async function open(doc: GraphDocument) {
   if (doc.id === documentId.value) { activeEditor.value?.focusAuxiliary(''); return }
-  await run(async () => { await flushForLeave(); await mountDocument(doc.id, doc.title) })
+  await run(async () => {
+    const from = slots.value.find(slot => slot.key === editorKey.value), target = editor.value
+    // Only a presented ordinary graph stays kept alive (see activateEditor); anything else saves first.
+    if (mounted.value && from && target?.isPresented() && !current.value?.collaborative && !loadFailed.value) {
+      await detailsTool.value?.flush()
+      saveInBackground(from, target)
+    } else await flushForLeave()
+    const failed = leaveFailure.value?.id === doc.id ? leaveFailure.value : null
+    await mountDocument(doc.id, doc.title)
+    // Back on a graph whose background save failed: its draft is here; the usual retry applies.
+    if (failed) { leaveFailure.value = null; leaving.delete(failed.key); error.value = failed.message }
+  })
 }
 function ask(kind: string) {
   contextMenu.value = null; dialog.value = kind
@@ -613,7 +649,7 @@ onMounted(() => run(async () => {
   if (!explicitDocument && restoredSelection.active === 'view:settings') openSettings()
 }))
 onBeforeRouteLeave(async () => {
-  try { await flushForLeave(); return true } catch (reason) { error.value = String(reason); return false }
+  try { await flushForLeave(); await settleLeaving(); return true } catch (reason) { error.value = String(reason); return false }
 })
 const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新建文件夹', rename: '重命名', 'rename-folder': '重命名文件夹', 'delete-folder': '删除文件夹', move: '移动到', copy: '另存为副本', delete: '删除图文件', 'explorer-rename': '重命名', 'explorer-delete': '删除所选资源', 'explorer-move': '移动到' }
 </script>
@@ -663,6 +699,7 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
         <NodeDetailsTool :key="documentId" ref="detailsTool" :inert="referenceBusy || undefined" :pending-host="pendingHost" :node="details" :read-only="current?.role === 'viewer'" @change="editDetails" @document="nodeDocument" />
       </template>
       <EditorTabs v-show="showWorkbench" :tabs="tabs" :evict="closeTab" :eviction-paused="busy" :active="settingsActive ? 'view:settings' : auxiliary.active ? `aux:${auxiliary.active}` : currentTabId" @activate="activateTab" @close="closeTab" @move="moveTab" @contextmenu="tabContext" />
+      <div v-if="leaveFailure && leaveFailure.id !== documentId" class="error" role="alert">「{{ leaveFailure.title }}」未保存：{{ leaveFailure.message }} <button @click="() => { const doc = documents.find(item => item.id === leaveFailure?.id); if (doc) void open(doc) }">切回该图</button></div>
       <div v-if="error" class="error" role="alert">{{ error }} <button v-if="mounted && loadFailed" @click="run(() => mountDocument(documentId, title))">重新打开</button><button v-if="mounted && !loadFailed" @click="run(flush)">重试保存</button><button v-if="mounted && !loadFailed" title="本地未保存草稿；关联文档只保留引用，不含其正文（文档正文由文档自身保存）" @click="activeEditor?.exportDocument()">下载本地草稿（仅含文档引用）</button><button v-if="mounted && !loadFailed" title="最后保存的版本，含可读关联文档的快照" @click="run(() => downloadPortable(documentId, title))">下载已保存版本（含文档）</button></div>
       <div v-show="!settingsActive" class="canvas">
         <div v-for="slot in slots" :key="slot.key" class="editor-slot" :class="{ parked: !live(slot.key) }">
@@ -670,7 +707,7 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
             @gallery="value => live(slot.key) && receiveGallery(value)" @gallery-drag="value => live(slot.key) && galleryDrag(value)" @gallery-drop="value => live(slot.key) && galleryDrop(value)"
             @auxiliary="value => { if (live(slot.key)) auxiliary = value }" @menu="value => live(slot.key) && receiveMenu(value)" @command="value => live(slot.key) && menuCommand(value)"
             @details="value => { if (live(slot.key)) details = value }" @status="value => live(slot.key) && onStatus(value)" @error="value => { if (live(slot.key)) error = value }" @error-cleared="value => { if (live(slot.key) && error === value) error = '' }"
-            @load-failed="() => { if (live(slot.key)) loadFailed = true }" @saved="value => markSaved(slot.id, value)" />
+            @load-failed="() => { if (live(slot.key)) loadFailed = true }" @saved="value => { markSaved(slot.id, value); slotSaved(slot.key) }" />
         </div>
         <div v-if="!mounted" class="welcome"><div class="welcome-icon">◇</div><h2>从一张图开始</h2><p>把想法连接起来，给每个节点写下正文。</p><button class="primary" :disabled="busy" @click="ask('new')">新建.prg</button><button :disabled="busy" @click="input?.click()">导入 .prg</button></div>
         <div v-if="busy" class="busy">正在处理…</div>

@@ -1,0 +1,89 @@
+import json
+
+import pytest
+
+from backend.core.skilldep_materials import api_finalize as af, content_api as api
+
+
+def test_http_judgment_is_cached_and_never_sends_tools(monkeypatch, tmp_path):
+    from backend.core import system_ai_resources
+    monkeypatch.setattr(system_ai_resources, 'resolve_system_ai_resource', lambda **kw: {
+        'base_url': 'https://api.openai.com/v1', 'api_key': 'test-only'})
+    calls = []
+
+    class Response:
+        ok = True
+
+        def json(self):
+            return {'choices': [{'message': {'content': json.dumps({
+                'usable': True, 'title': '正文', 'reason': '有独立正文'})}}]}
+
+    def post(url, **kw):
+        calls.append(kw['json'])
+        return Response()
+
+    monkeypatch.setattr(api.requests, 'post', post)
+    first = api.judge_document('正文', '标题', cache_dir=tmp_path)
+    assert first['usable'] and not first['cached']
+    assert api.judge_document('正文', '标题', cache_dir=tmp_path, allow_request=False)['cached']
+    with pytest.raises(api.BudgetReached):
+        api.judge_document('新正文', '标题', cache_dir=tmp_path, allow_request=False)
+    assert len(calls) == 1 and 'tools' not in calls[0]
+    assert calls[0]['response_format']['json_schema']['strict'] is True
+
+
+def test_native_html_preserves_bytes_and_excludes_listing(monkeypatch, tmp_path):
+    original = tmp_path / 'originals' / 'sd-one' / 'files'
+    original.mkdir(parents=True)
+    body = ('<html><title>原始标题</title><body><article>' + '这是正文内容。' * 60 + '</article></body></html>').encode()
+    (original / 'article.html').write_bytes(body)
+    (original / 'listing.html').write_bytes(b'<html><body><a href="/">link</a></body></html>')
+    monkeypatch.setattr(af, 'judge_document', lambda *a, **kw: {
+        'usable': True, 'title': '中文正文', 'reason': '正文', 'cached': False})
+    result = af.finalize('sd-one', tmp_path, cache_dir=tmp_path / 'cache')
+    assert result['status'] == 'verified'
+    assert (tmp_path / 'data' / '中文正文.html').read_bytes() == body
+    assert not (original / 'article.html').exists()
+    assert (original / 'listing.html').exists()
+    assert json.loads((tmp_path / 'manifest.json').read_text(encoding='utf-8'))['status'] == 'finalized'
+    # Idempotent retry verifies rather than rewriting the package.
+    assert af.finalize('sd-one', tmp_path, cache_dir=tmp_path / 'cache')['status'] == 'verified'
+
+
+def test_unknown_formats_and_accepted_packages_fail_closed(monkeypatch, tmp_path):
+    (tmp_path / 'originals').mkdir()
+    (tmp_path / 'originals' / 'payload.json').write_text('{"x":1}')
+    with pytest.raises(ValueError, match='dedicated'):
+        af.finalize('sd-one', tmp_path, cache_dir=tmp_path / 'cache')
+
+    assert not (tmp_path / 'manifest.json').exists()
+    monkeypatch.setattr(af, 'ensure_not_accepted', lambda *a: (_ for _ in ()).throw(ValueError('accepted')))
+    with pytest.raises(ValueError, match='accepted'):
+        af.finalize('sd-one', tmp_path, cache_dir=tmp_path / 'cache')
+
+
+def test_adopt_download_checks_hash_before_moving_and_keeps_single_copy(tmp_path):
+    staging, final = tmp_path / 'staging', tmp_path / 'final'
+    source = staging / 'sd-one'
+    source.mkdir(parents=True)
+    (source / 'input.pdf').write_bytes(b'%PDF-original')
+    manifest = source / 'manifest.json'
+    manifest.write_text(json.dumps({'material_id': 'sd-one', 'files': {'one': {
+        'path': 'input.pdf', 'sha256': af.sha256_file(source / 'input.pdf')}}}), encoding='utf-8')
+    record = {'device_id': 'local', 'availability': 'windows_local', 'path': str(source),
+              'manifest_sha256': 'wrong'}
+
+    class Hub:
+        device_id = 'local'
+
+        def acquisitions(self, mid):
+            return [record]
+
+    target = final / 'domain' / 'package_sd-one'
+    with pytest.raises(ValueError, match='hash'):
+        af.adopt_download(Hub(), 'sd-one', target, staging_root=staging, final_root=final)
+    assert source.exists() and not target.exists()
+    record['manifest_sha256'] = af.sha256_file(manifest)
+    af.adopt_download(Hub(), 'sd-one', target, staging_root=staging, final_root=final)
+    assert not source.exists()
+    assert (target / 'originals' / 'sd-one' / 'input.pdf').read_bytes() == b'%PDF-original'

@@ -829,6 +829,20 @@ def test_text_mumu_adb_uses_manager_unicode_input_for_chinese(monkeypatch):
     assert result["text_length"] == 4
 
 
+def test_unicode_timeout_never_replays_on_alias(monkeypatch):
+    calls = []
+    monkeypatch.setattr(mumu, '_mumu_adb_serial_candidates', lambda: ['device', 'alias'])
+
+    def timed_out(command, **kwargs):
+        calls.append(kwargs)
+        raise mumu.subprocess.TimeoutExpired(command, kwargs['timeout_s'])
+
+    monkeypatch.setattr(mumu, '_run_mumu_manager_input', timed_out)
+    with pytest.raises(mumu.subprocess.TimeoutExpired):
+        mumu.text_mumu_adb('吉签启鸿运', timeout_s=30)
+    assert calls == [{'serial': 'device', 'timeout_s': 30}]
+
+
 def test_keyevents_mumu_adb_preserves_separate_unicode_delete_commands(monkeypatch):
     calls = []
     monkeypatch.setattr(

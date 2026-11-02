@@ -3,6 +3,9 @@ from __future__ import annotations
 """Durable checkpoint store for the shared ranking lifecycle Job."""
 
 from datetime import datetime
+from copy import deepcopy
+import hashlib
+from pathlib import Path
 import time
 from typing import Any, Iterable, Mapping
 
@@ -18,6 +21,103 @@ from backend.models import FanxiuRankingLifecycleCheckpoint
 
 
 TERMINAL_CHECKPOINT_STATUSES = frozenset({"completed", "retained", "unavailable"})
+
+
+def read_ranking_occurrence_isolation(session: Session, occurrence: RankingOccurrence) -> dict | None:
+    """Read an exact occurrence's audit boundary; it never proves game success."""
+    rows = list_ranking_checkpoint_rows(session, instance_keys=[occurrence.instance_key])
+    markers = [(row.evidence or {}).get("occurrence_isolation") for row in rows]
+    markers = [marker for marker in markers if marker]
+    if not markers:
+        return None
+    marker = markers[0]
+    if (any(item != marker for item in markers)
+            or marker.get("instance_key") != occurrence.instance_key
+            or marker.get("runtime_id") != occurrence.runtime_id
+            or marker.get("status") != "expired_unknown"):
+        raise RuntimeError("榜单实例隔离证据身份冲突")
+    return deepcopy(marker)
+
+
+def isolate_expired_magic_invasion_batch(
+    session: Session, *, occurrence: RankingOccurrence, batch_id: str,
+    now: datetime, reason: str, evidence_path: str,
+) -> dict:
+    """Terminalize an expired occurrence's unresolved obligation, never its effect.
+
+    The original pending batch, resource baseline, measurements and reward
+    receipts remain intact. Only this exact occurrence is fenced from further
+    game actions. Other Jobs and later occurrences remain independent. A fresh
+    world observation is still required by Scheduler before global handback.
+    All sibling receipts change atomically under optimistic compare-and-set;
+    repeating the same isolation returns its original audit marker unchanged.
+    """
+    if (occurrence.activity_type != "magic-invasion" or occurrence.family != "gameplay_rank"
+            or now.tzinfo is None or occurrence.end_at.tzinfo is None
+            or now <= occurrence.end_at or not batch_id or not reason.strip() or not evidence_path.strip()):
+        raise ValueError("隔离需要已结束的精确魔道实例、批次和审计证据")
+    rows = list_ranking_checkpoint_rows(session, instance_keys=[occurrence.instance_key])
+    owners = []
+    for row in rows:
+        if row.runtime_id != occurrence.runtime_id or row.activity_id != occurrence.activity_id:
+            raise RuntimeError("魔道隔离实例身份冲突")
+        ledger = (row.evidence or {}).get("magic_invasion_reward_batches") or {}
+        pending = ledger.get("pending_batch") or {}
+        if pending:
+            if ledger.get("occurrence_id") != occurrence.runtime_id or pending.get("batch_id") != batch_id:
+                raise RuntimeError("魔道隔离未命中唯一待结批次")
+            owners.append(row)
+    if len(owners) != 1:
+        raise RuntimeError("魔道隔离缺少唯一待结批次证据")
+    existing = read_ranking_occurrence_isolation(session, occurrence)
+    if existing:
+        if existing.get("batch_id") != batch_id:
+            raise RuntimeError("魔道隔离批次冲突")
+        return existing
+    proof = Path(evidence_path).resolve(strict=True)
+    proof_hash = hashlib.sha256(proof.read_bytes()).hexdigest()
+    pending = owners[0].evidence["magic_invasion_reward_batches"]["pending_batch"]
+    marker = {
+        "status": "expired_unknown", "outcome": "unknown", "achieved": False,
+        "instance_key": occurrence.instance_key, "runtime_id": occurrence.runtime_id,
+        "activity_id": occurrence.activity_id, "batch_id": batch_id,
+        "requested_exorcisms": pending["requested_exorcisms"],
+        "end_at": occurrence.end_at.isoformat(), "isolated_at": now.isoformat(),
+        "reason": reason, "evidence_path": str(proof), "evidence_sha256": proof_hash,
+        "replay_allowed": False, "claim_allowed": False,
+    }
+    try:
+        for row in rows:
+            original = deepcopy(row.evidence or {})
+            evidence = {**original, "occurrence_isolation": marker}
+            evidence["isolation_previous_terminal"] = {
+                "status": row.status, "result": deepcopy(row.result), "message": row.message,
+                "retry_at": row.retry_at, "completed_at": row.completed_at,
+                "attempt_count": row.attempt_count, "updated_at": row.updated_at,
+            }
+            if row.id == owners[0].id:
+                ledger = deepcopy(evidence["magic_invasion_reward_batches"])
+                ledger["status"] = "expired_unknown"
+                evidence["magic_invasion_reward_batches"] = ledger
+            values = {"evidence": evidence, "updated_at": time.time()}
+            if row.status not in TERMINAL_CHECKPOINT_STATUSES:
+                values.update(status="retained", retry_at="", completed_at=now.isoformat(),
+                              message="过期魔道批次结果未知，已隔离；禁止重放或据此领取",
+                              result={"status": "retained", "outcome": "expired_unknown",
+                                      "achieved": False, "isolation": marker})
+            changed = session.exec(update(FanxiuRankingLifecycleCheckpoint).where(
+                FanxiuRankingLifecycleCheckpoint.id == row.id,
+                FanxiuRankingLifecycleCheckpoint.updated_at == row.updated_at,
+                FanxiuRankingLifecycleCheckpoint.evidence == original,
+            ).values(**values).execution_options(synchronize_session=False))
+            if changed.rowcount != 1:
+                raise RuntimeError("魔道隔离期间批次证据发生变化")
+        session.commit()
+        session.expire_all()
+    except BaseException:
+        session.rollback()
+        raise
+    return read_ranking_occurrence_isolation(session, occurrence)
 
 
 def ensure_ranking_lifecycle_checkpoint_table(bind: Engine) -> None:
@@ -426,6 +526,8 @@ def read_quarantined_ranking_checkpoint(session: Session, checkpoint_id: str) ->
 
 
 __all__ = [
+    "isolate_expired_magic_invasion_batch",
+    "read_ranking_occurrence_isolation",
     "quarantine_synthetic_ranking_checkpoint",
     "read_quarantined_ranking_checkpoint",
     "TERMINAL_CHECKPOINT_STATUSES",

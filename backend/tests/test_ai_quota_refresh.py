@@ -8,7 +8,7 @@ from backend.core.jobs import scheduler
 from pyxllib.prog.schedule_policy import compute_next_trigger_at
 
 
-def test_hourly_schedule_and_retry():
+def test_hourly_schedule_without_retry():
     key = quota.AI_QUOTA_REFRESH_TASK_KEY
     spec = scheduler.get_background_task_spec(key)
     assert spec.default_visible
@@ -16,8 +16,8 @@ def test_hourly_schedule_and_retry():
     policy = scheduler._default_background_task_schedule_policy(key)
     assert compute_next_trigger_at(policy, base_time=dt.datetime(2026, 9, 26, 10, 42)) == dt.datetime(2026, 9, 26, 11)
     assert compute_next_trigger_at(policy, base_time=dt.datetime(2026, 9, 26, 11, 7)) == dt.datetime(2026, 9, 26, 12)
-    for outcome in ("on_failure", "on_timeout"):
-        assert policy["outcome"][outcome] == {"type": "retry_after", "minutes": 5}
+    # A failed run waits for the next hour instead of re-probing every provider.
+    assert "outcome" not in policy
 
 
 @pytest.mark.parametrize("failure", ["exception", "payload", None])

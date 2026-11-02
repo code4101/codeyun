@@ -269,6 +269,14 @@ router.beforeEach(async (to) => {
 
   try {
     if (featureAccessStore.loading || !featureAccessStore.isReady) {
+      // Fetch the page chunk while the access context loads, not after it: one round trip less
+      // on a cold start. A denied page never renders; the router reuses the cached import.
+      for (const record of to.matched) {
+        for (const component of Object.values(record.components ?? {})) {
+          if (typeof component === 'function' && !('displayName' in component || 'props' in component || '__vccOpts' in component))
+            void (component as () => Promise<unknown>)().catch(() => {})
+        }
+      }
       await featureAccessStore.ensureLoaded()
     }
   } catch (error) {

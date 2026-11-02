@@ -235,7 +235,8 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
     if task_key == DESKTOP_LAYOUT_TASK_KEY:
         return _job_schedule_policy({"type": "cron", "expression": "0 * * * *"}, retry_minutes=5)
     if task_key == AI_QUOTA_REFRESH_TASK_KEY:
-        return _job_schedule_policy({"type": "cron", "expression": "0 * * * *"}, retry_minutes=5)
+        # Hourly is enough: a failed probe just waits for the next hour.
+        return _job_schedule_policy({"type": "cron", "expression": "0 * * * *"})
     if task_key == NOTE_MAINTENANCE_TASK_KEY:
         return _job_schedule_policy({"type": "daily", "time": "00:00"}, retry_minutes=10)
     if task_key == OBJECT_COMMIT_RETENTION_TASK_KEY:
@@ -730,7 +731,7 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         category="AI",
         description="采集 Codex、OpenCode Go 和 DeepSeek 额度快照；发现 Codex 额度重置时，由 code4102 向未来社微信分部群发送提醒。",
         schedule_label="每个整点",
-        retry_label="失败后 5 分钟重试",
+        retry_label="失败后下次调度重试",
         action=_enqueue_ai_quota_refresh,
     ),
     BackgroundTaskSpec(
@@ -978,7 +979,7 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         key=SKILLDEP_AUTO_FINALIZE_TASK_KEY,
         title="SkillDep 自动整理队列",
         category="自动化",
-        description="每 30 分钟按 CodeHub 页面“待整理”（progress stage=organize）口径拉取 SkillDep 素材，每次只整理 1 个：有 finalizer 直接跑脚本，其余交集中配置的 SkillDep 素材 API 资源；已有整理链在跑时跳过，单素材失败 3 次标记 needs_attention 并在 CodeHub 显示“整理卡住”。",
+        description="每 30 分钟按 CodeHub 页面“待整理”（progress stage=organize）口径拉取 SkillDep 素材，每次只整理 1 个：有 finalizer 直接跑脚本，其余由固定原生文档流程整理，内容判断直接调用集中配置的 OpenAI API，不启动 agent；已有整理链在跑时跳过，单素材失败 3 次标记 needs_attention 并在 CodeHub 显示“整理卡住”。",
         schedule_label="每 30 分钟扫描",
         retry_label="失败后下次调度重试",
         action=_enqueue_skilldep_auto_finalize,
@@ -988,7 +989,7 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         key=SKILLDEP_RESUME_TASK_KEY,
         title="SkillDep 续采队列",
         category="自动化",
-        description="每 10 分钟按 CodeHub“下载中”（progress stage=downloading）口径续采首轮只取样本的 SkillDep 素材：同一站点同时只跑 1 个、沿用各爬虫原有请求间隔，不同站点并行（全局并发默认 8，见数据目录 skilldep-resume/config.json）；有 listing_crawl 配置的去掉样本上限续跑，没有续采爬虫的交集中配置的 SkillDep 素材 API 资源写适配器后机械运行，需登录/付费/验证码的登记 failed；单素材上限 20GB，站点熔断中跳过；无存活进程的 downloading 登记改为 partial/failed。",
+        description="每 10 分钟按 CodeHub“下载中”（progress stage=downloading）口径续采首轮只取样本的 SkillDep 素材：同一站点同时只跑 1 个、沿用各爬虫原有请求间隔，不同站点并行（全局并发默认 8，见数据目录 skilldep-resume/config.json）；有 listing_crawl 配置的去掉样本上限续跑，没有续采爬虫的标记待研发，不启动 agent，需登录/付费/验证码的登记 failed；单素材上限 20GB，站点熔断中跳过；无存活进程的 downloading 登记改为 partial/failed。",
         schedule_label="每 10 分钟调度",
         retry_label="失败后下次调度重试",
         action=_enqueue_skilldep_resume,

@@ -182,7 +182,7 @@ test('PG closes loading/failed tabs promptly, never waits on another save, and k
  app.unmount(); docs.pop(); route.query={doc:'a'}; localStorage.clear()
 })
 
-test('PG switches away from a loading canvas promptly, but a presented save failure keeps the user there', async () => {
+test('PG switches at once; a presented graph saves in the background and a failure keeps its draft one click away', async () => {
  localStorage.clear(); Object.assign(control,{fail:false,presented:false,hold:new Promise(()=>{})})
  localStorage.setItem('codeyun.project-graph.tabs:1', JSON.stringify(['a','b'])); route.query={doc:'a'}
  const tab=name=>[...document.querySelectorAll('[role="tab"]')].find(el=>el.textContent.includes(name))
@@ -194,8 +194,14 @@ test('PG switches away from a loading canvas promptly, but a presented save fail
  assert.equal(control.flushes,flushes)
  Object.assign(control,{presented:true,hold:null,fail:true})
  tab('Alpha').click(); await settle(); await settle()
- assert.ok(document.querySelector('[data-editor="b"]'),'dirty save failure blocks navigation')
- assert.equal(route.query.doc,'b'); assert.ok(document.body.textContent.includes('save failed'))
+ assert.equal(route.query.doc,'a','the next graph shows without waiting for the save')
+ const beta=document.querySelector('[data-editor="b"]')
+ assert.ok(beta?.closest('.editor-slot').classList.contains('parked'),'the unsaved graph stays loaded (pinned) with its draft')
+ assert.ok(document.body.textContent.includes('「Beta」未保存：save failed'))
+ const back=[...document.querySelectorAll('button')].find(el=>el.textContent==='切回该图')
+ back.click(); await settle(); await settle()
+ assert.equal(route.query.doc,'b'); assert.equal(document.querySelector('[data-editor="b"]'),beta,'switching back reuses the editor holding the draft')
+ assert.ok(document.body.textContent.includes('save failed')); assert.ok(!document.body.textContent.includes('切回该图'))
  control.fail=false; app.unmount(); route.query={doc:'a'}; localStorage.clear()
 })
 

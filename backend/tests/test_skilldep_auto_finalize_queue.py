@@ -28,8 +28,8 @@ def test_candidates_use_codehub_organize_stage_and_local_dir(tmp_path):
     tiers = {i['material_id']: (i['tier'], i['needs_attention']) for i in items}
     assert tiers == {
         'sd-87bb50b0166b': ('script', False),
-        'sd-aaaaaaaaaaaa': ('openai', False),
-        'sd-bbbbbbbbbbbb': ('openai', True),
+        'sd-aaaaaaaaaaaa': ('api', False),
+        'sd-bbbbbbbbbbbb': ('api', True),
     }
     assert items[-1]['material_id'] == 'sd-bbbbbbbbbbbb'
 
@@ -61,6 +61,28 @@ def test_dry_run_does_not_execute(monkeypatch, tmp_path):
     monkeypatch.setattr(q.subprocess, 'run', lambda *a, **k: (_ for _ in ()).throw(AssertionError('ran')))
     out = q.run_one(dry_run=True, hub=Hub(tmp_path))
     assert out['next']['tier'] == 'script' and not (tmp_path / 'queue.jsonl').exists()
+
+
+def test_api_migration_preserves_history_and_is_idempotent(monkeypatch, tmp_path):
+    monkeypatch.setattr(q, 'queue_dir', lambda: tmp_path)
+    q.save_state(tmp_path, {'materials': {
+        'old': {'last_tier': 'openai', 'failures': 3, 'attention_reported': True},
+        'script': {'last_tier': 'script', 'failures': 3}}})
+    assert q.migrate_to_api()['migrated'] == ['old']
+    assert q.migrate_to_api()['migrated'] == []
+    items = q.load_state(tmp_path)['materials']
+    assert items['old']['failures'] == 0 and items['old']['legacy_agent_result']['failures'] == 3
+    assert items['script']['failures'] == 3
+
+
+def test_api_budget_deferral_does_not_consume_failures(monkeypatch, tmp_path):
+    import subprocess
+    monkeypatch.setattr(q, 'queue_dir', lambda: tmp_path)
+    monkeypatch.setattr(q, 'busy_processes', lambda: [])
+    monkeypatch.setattr(q.subprocess, 'run', lambda *a, **k: subprocess.CompletedProcess([], 75, 'budget', ''))
+    out = q.run_one(hub=ModelHub(tmp_path / 'pkg'))
+    assert out['processed']['event'] == 'deferred'
+    assert q.load_state(tmp_path)['materials'][ModelHub.MID]['failures'] == 0
 
 
 def test_failures_note_and_needs_attention_on_codehub(monkeypatch, tmp_path):
@@ -209,7 +231,7 @@ def test_model_run_is_registered_mechanically_by_queue(monkeypatch, tmp_path):
     assert out['processed']['ok'] is True and out['processed']['register_step'] == 'read_back'
     assert hub.puts[0][:2] == (ModelHub.MID, 'local') and hub.puts[0][2]['status'] == 'finalized'
     assert out['success_rate'] == {'hours': 24, 'total': 1, 'ok': 1, 'rate': 1.0}
-    assert '不要调用 put_finalization' in (tmp_path / 'q' / f'prompt-{ModelHub.MID}.md').read_text(encoding='utf-8')
+    assert not list((tmp_path / 'q').glob('prompt-*.md'))
 
 
 def test_model_run_without_package_or_with_password_note_fails(monkeypatch, tmp_path):

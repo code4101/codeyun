@@ -209,7 +209,7 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
     storage = get_account_storage(plan["account_id"])
     deadline = time.monotonic() + timeout
 
-    def complete() -> bool:
+    def complete(entries=None) -> bool:
         if stop.is_set() or time.monotonic() > deadline:
             raise InterruptedError("附件下载已打断或超时")
         try:
@@ -217,7 +217,10 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
         except Exception:
             return False  # transient archive race: the next poll decides
         resources = storage.message_resources(plan["chat_id"], plan["local_id"])
-        return not pending_attachments(plan["entries"], resources) and not plan.get("force_gui")
+        ready = not pending_attachments(plan["entries"] if entries is None else entries, resources)
+        # force_gui reopens the target record for diagnosis; it must never
+        # reopen an already complete file in its associated application.
+        return ready and (entries is not None or not plan.get("force_gui"))
 
     steps = []
     with WeChatWindows.open(plan["account_id"], pid=plan.get("sender_pid")) as windows:
@@ -239,13 +242,14 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
                 record = actions.open_forward_record(context, plan["forward_title"], first, (plan["entries"] or [None])[0])
                 steps.append("opened record")
                 try:
-                    # Opening a record fetches its images only; files need a click each.
-                    pending_index = {str(item["data_index"]) for item in plan.get("pending") or []}
-                    files = [entry["file_name"] for entry in plan["entries"]
-                             if entry.get("datatype") == 8 and entry.get("file_name")
-                             and str(entry["data_index"]) in pending_index]
+                    # The cache may fill while the chat/record opens. Recheck
+                    # each entry at action time; a stale pending list can open
+                    # an already auto-downloaded spreadsheet in another app.
+                    files = [entry for entry in plan["entries"]
+                             if entry.get("datatype") == 8 and entry.get("file_name")]
                     if files:
-                        clicked = actions.download_record_files(context, record, files, complete, timeout=30)
+                        clicked = actions.download_record_files(context, record, files, complete,
+                            file_complete=lambda entry: complete([entry]), timeout=30)
                         steps.append(f"clicked {len(clicked)}/{len(files)} files")
                     actions.wait_complete(context, complete, timeout=max(5.0, deadline - time.monotonic()))
                 finally:

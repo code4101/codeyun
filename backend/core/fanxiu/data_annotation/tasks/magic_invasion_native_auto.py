@@ -493,6 +493,9 @@ def run_magic_invasion_auto_batch(
     else:
         raise ValueError(f"未知魔道批次阶段：{phase}")
     state = load_state(occurrence)
+    if state.get("status") == "expired_unknown":
+        return {"status": "unavailable", "outcome": "unknown", "achieved": False,
+                "message": "过期魔道批次已隔离，保留待结凭证且禁止重放", "state": state}
     pending = state.get("pending_batch")
     recovered_pending = pending is not None
     if pending is None and state.get("measurements"):

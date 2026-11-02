@@ -80,60 +80,25 @@ def _item(mid, site, tier):
             'blocked': None, 'scope_note': '', 'live_pids': [], 'queue': {}, 'record': {}}
 
 
-def test_writer_retries_openai_after_failed_trial(tmp_path, monkeypatch):
-    import json
+def test_missing_adapter_waits_for_development_without_agent(tmp_path, monkeypatch):
     from backend.core.skilldep_materials import resume_queue as rq
-    (tmp_path / 'adapters').mkdir()
-    (tmp_path / 'logs').mkdir()
-    cfg = {**rq.DEFAULTS, 'adapter_writers': 1}
-    spawned = []
-    monkeypatch.setattr(rq, '_spawn', lambda argv, log, stdin=None, header=True: spawned.append(argv) or 100)
-    monkeypatch.setattr(rq, '_create_time', lambda pid: None)
-    st = {}
-    first = rq.dispatch(_item('sd-1', 'a', 'adapter'), st, tmp_path, cfg, busy_sites=set(), crawls=0, writers=0)
-    assert first['writer'] == 'openai' and '--business' in spawned[-1] and 'skilldep-materials' in spawned[-1]
-    assert rq.dispatch(_item('sd-2', 'b', 'adapter'), {}, tmp_path, cfg, busy_sites=set(), crawls=0, writers=1) is None
-
-    # A writer result must still pass the trial before any crawl.
-    Path(st['writer_out']).write_text(json.dumps({'status': 'ok', 'provider': 'openai-official', 'model': 'gpt-6.1-sol',
-                                                  'attempts': [{'provider': 'openai-official', 'model': 'gpt-6.1-sol',
-                                                                'status': 'ok'}]}), encoding='utf-8')
-    (tmp_path / 'adapters' / 'sd-1.json').write_text(json.dumps({'argv': ['py', '-m', 'x']}), encoding='utf-8')
-    monkeypatch.setattr(rq, 'append_log', lambda root, entry: logs.append(entry))
-    logs = []
-    done = rq.writer_finished(tmp_path, 'sd-1', st)
-    assert done['provider'] == 'openai-official' and st['verify'] == 'pending'
-    assert logs[-1]['event'] == 'writer_done' and logs[-1]['attempts'][0]['model'] == 'gpt-6.1-sol'
-    trial = rq.dispatch(_item('sd-1', 'a', 'config'), st, tmp_path, cfg, busy_sites=set(), crawls=0, writers=0)
-    assert trial['kind'] == 'verify' and spawned[-1][-2:] == ['trial', 'sd-1']
-
-    # Failed acceptance consumes one attempt and retries the same resource.
-    (tmp_path / 'trials').mkdir()
-    (tmp_path / 'trials' / 'sd-1.json').write_text(json.dumps({'passed': False, 'reason': '登录页'}), encoding='utf-8')
-    res = rq.trial_finished(tmp_path, 'sd-1', st)
-    assert not res['passed'] and st['failures'] == 1 and st['writer'] == 'openai'
-    assert logs[-1] == {'event': 'acceptance', 'material_id': 'sd-1', 'writer': 'openai', 'provider': 'openai-official',
-                        'model': 'gpt-6.1-sol', 'passed': False, 'reason': '登录页', 'files': None}
-    assert not (tmp_path / 'adapters' / 'sd-1.json').exists()
-    again = rq.dispatch(_item('sd-1', 'a', 'adapter'), st, tmp_path, cfg, busy_sites=set(), crawls=0, writers=0)
-    assert again['writer'] == 'openai' and '--pair' not in spawned[-1]
-    st.update(running=False)
-    rq._writer_failed(tmp_path, 'sd-1', st, 'missing_final_text')
-    last = rq.dispatch(_item('sd-1', 'a', 'adapter'), st, tmp_path, cfg, busy_sites=set(), crawls=0, writers=0)
-    assert last['writer'] == 'openai' and '--pair' not in spawned[-1] and st['failures'] == 2
-    rq._writer_failed(tmp_path, 'sd-1', st, 'missing_final_text')
-    assert rq.stopped(st, cfg)
+    monkeypatch.setattr(rq, '_spawn', lambda *a, **k: (_ for _ in ()).throw(AssertionError('agent started')))
+    st = {'failures': 1}
+    for _ in range(3):
+        assert rq.dispatch(_item('sd-1', 'a', 'adapter'), st, tmp_path, rq.DEFAULTS,
+                           busy_sites=set(), crawls=0, writers=0) is None
+    assert st['needs_development'] and st['failures'] == 1
 
 
 def test_auto_finalize_model_tier_chain(tmp_path):
     import pytest
     from backend.core.skilldep_materials.auto_finalize_queue import build_command, model_tier
-    assert [model_tier(n) for n in range(4)] == ['openai'] * 4
+    assert [model_tier(n) for n in range(4)] == ['api'] * 4
     prompt = tmp_path / 'p.md'
     prompt.write_text('x', encoding='utf-8')
-    assert '--business' in build_command({'tier': 'openai'}, prompt)
+    assert 'backend.core.skilldep_materials.api_finalize' in build_command({'tier': 'api', 'material_id': 'sd-one', 'local_dir': str(tmp_path)}, prompt)
     for stale in ('ds', 'sonnet'):
-        with pytest.raises(ValueError, match='OpenAI'):
+        with pytest.raises(ValueError, match='API'):
             build_command({'tier': stale}, prompt)
 
 
@@ -178,11 +143,11 @@ def test_legacy_writer_flags_cannot_switch_provider_or_bypass_retry_limit(tmp_pa
     st['sonnet_failed'] = True
     assert rq.stopped(st, cfg)
     assert rq.stopped({'failures': 3}, cfg) and not rq.stopped({'failures': 2}, cfg)
-    argv, _ = rq.writer_command('openai', tmp_path / 'p.md')
-    assert argv[argv.index('--openai-profile') + 1] == 'writer'
+    with pytest.raises(ValueError, match='API'):
+        rq.writer_command('openai', tmp_path / 'p.md')
     assert rq.next_writer({'failures': 1, 'openai_failed': True}) == 'openai'
     for stale in ('ds', 'sonnet'):
-        with pytest.raises(ValueError, match='OpenAI'):
+        with pytest.raises(ValueError, match='API'):
             rq.writer_command(stale, tmp_path / 'p.md')
 
 

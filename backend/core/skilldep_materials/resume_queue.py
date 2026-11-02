@@ -1,14 +1,12 @@
 """SkillDep resume queue: carry partial first-round samples (CodeHub stage ``downloading``) on to the full source.
 
 Candidates are the CodeHub '下载中' materials (``progress.stage == 'downloading'``). Tiers:
-``config`` (a listing_crawl config exists: rerun it uncapped, it skips verified files), ``adapter`` (no
-resumable crawler yet: the centrally configured SkillDep OpenAI resource writes one;
-a failed adapter retries within the same resource and a passing adapter runs mechanically), ``login`` (login /
+``config`` (a listing_crawl config exists: rerun it uncapped, it skips verified files), ``adapter`` (no resumable crawler yet: wait for development; no agent is launched), ``login`` (login /
 purchase / captcha: never crawled, registered ``failed`` with the reason) and ``running`` (a live process
 already owns it). A material's resumable command lives in ``<queue>/adapters/<id>.json`` (``{"argv": [...]}``).
 
 Scheduling: one job per site at a time (site = ``site_guard.site_name``), different sites in parallel, at most
-``concurrency`` (default 8, ``config.json``) mechanical jobs plus ``adapter_writers`` (default 2) API writers.
+``concurrency`` (default 8, ``config.json``) mechanical jobs; ``adapter_writers`` (legacy name, default 2) bounds adapter acceptance trials.
 Crawlers keep their own request gaps and trip ``site_guard`` themselves; a site with an active breaker is
 skipped until it expires. Each item is capped at ``max_bytes`` (default 20GB); crawlers register the result
 (``downloaded`` or ``partial`` + scope.note with what is left) and ``skilldep_auto_finalize`` takes over.
@@ -108,7 +106,7 @@ def classify(material: dict[str, Any], record: dict[str, Any], root: Path) -> tu
         return 'config', f'listing_crawl config {cfg.name}'
     if any(t in text for t in LOGIN_TEXTS):
         return 'login', f'首轮记录提示需登录/验证码：{text.strip()[:120]}'
-    return 'adapter', 'no resumable crawler; configured API resource writes adapter'
+    return 'adapter', 'needs development: no resumable crawler'
 
 
 def own_record(hub, material_id: str) -> dict[str, Any]:
@@ -403,6 +401,9 @@ def tick(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
         started, errors = [], []
         for it in report['items']:
             mid, st = it['material_id'], state['materials'].setdefault(it['material_id'], {})
+            if it['tier'] == 'adapter' and not st.get('running'):
+                st.update(needs_development=True, development_reason=it['reason'])
+                continue
             if (st.get('running') or stopped(st, cfg) or it['blocked']
                     or it['have_bytes'] >= cfg['max_bytes']):
                 continue
@@ -426,7 +427,8 @@ def tick(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
             _wj(root / 'state.json', state)
         _wj(root / 'state.json', state)
         entry = {'event': 'tick', 'reaped': reaped, 'reconciled': reconciled, 'login_failed': logins,
-                 'started': started, 'errors': errors, 'running_crawls': crawls, 'running_writers': writers}
+                 'started': started, 'errors': errors, 'running_crawls': crawls, 'running_writers': writers,
+                 'needs_development': [mid for mid, st in state['materials'].items() if st.get('needs_development')]}
         append_log(root, entry)
         return {**summary, **entry}
 
@@ -436,6 +438,9 @@ def dispatch(it: dict[str, Any], st: dict[str, Any], root: Path, cfg: dict[str, 
     """Launch one detached job for ``it`` when a slot is free and return ``{kind, pid}``; never waits for it."""
     mid = it['material_id']
     has_adapter = adapter_ready(root, mid)
+    if it['tier'] == 'config':
+        st.pop('needs_development', None)
+        st.pop('development_reason', None)
     if it['tier'] == 'config' and st.get('adapter_done'):
         return None  # the adapter crawled all it reaches; stays partial with its scope.note
     if it['tier'] == 'config' and not has_adapter and not config_for(mid):
@@ -450,16 +455,10 @@ def dispatch(it: dict[str, Any], st: dict[str, Any], root: Path, cfg: dict[str, 
         kind = 'verify'
     elif it['tier'] == 'config' and crawls < cfg['concurrency'] and it['site'] not in busy_sites:
         argv, kind = _resume_argv(it, root, cfg['max_bytes']), 'crawl'
-    elif it['tier'] == 'adapter' and writers < cfg['adapter_writers']:
-        writer = next_writer(st)
-        prompt = root / 'adapters' / f'{mid}.prompt.md'
-        prompt.write_text(adapter_prompt(it, cfg['max_bytes'], root / 'adapters' / f'{mid}.json'), encoding='utf-8')
-        out = root / 'logs' / f'{mid}.{writer}.out.json'
-        argv, stdin_file = writer_command(writer, prompt)
-        pid = _spawn(argv, out, stdin_file, header=False)
-        st.update(running=True, pid=pid, pid_created=_create_time(pid), kind='adapter', site=it['site'],
-                  started_at=_now(), via_adapter=has_adapter, writer=writer, writer_out=str(out))
-        return {'kind': 'adapter', 'pid': pid, 'writer': writer}
+    elif it['tier'] == 'adapter':
+        # Routine operation never generates or executes model-written code.
+        st.update(needs_development=True, development_reason=it['reason'])
+        return None
     else:
         return None
     pid = _spawn(argv, root / 'logs' / f'{mid}.log')
@@ -482,13 +481,10 @@ def next_writer(st: dict[str, Any]) -> str:
 
 
 def writer_command(writer: str, prompt: Path) -> tuple[list[str], Path | None]:
-    """Use the configured SkillDep resource; reject stale fallback selections."""
-    if writer != 'openai':
-        raise ValueError('SkillDep writers must use the configured OpenAI resource')
-    # Writing a crawler needs the stronger writer profile (finalize keeps the cheap base model / low effort).
-    pick = ['--business', 'skilldep-materials', '--role', 'main', '--openai-profile', 'writer']
-    return [sys.executable, '-m', 'backend.core.agents.cli', 'run', *pick, '--directory', str(REPO_ROOT),
-            '--prompt-file', str(prompt), '--timeout', str(WRITER_TIMEOUT)], None
+    """Legacy callers fail closed: routine queues cannot start an agent."""
+    raise ValueError('SkillDep uses fixed crawlers and direct content API; adapters require development')
+
+
 TRIAL_SECONDS = 300
 TRIAL_REQUESTS = 20
 BAD_PAGE_TEXTS = LOGIN_TEXTS + ('访问过于频繁', '请求过于频繁', '限制访问', '404 Not Found', 'Access Denied', '安全验证',

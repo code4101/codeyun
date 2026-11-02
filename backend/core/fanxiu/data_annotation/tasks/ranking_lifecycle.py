@@ -643,6 +643,9 @@ def _execute_family_job(
                 subtask_node_id(scheduler_task_id, *checkpoint.key), stage_label(checkpoint.checkpoint_kind),
                 log=lambda message: runner._log("info", message),
             ):
+                from backend.core.fanxiu.activity.ranking_lifecycle_store import read_ranking_occurrence_isolation
+                with Session(engine) as isolation_session:
+                    isolation = read_ranking_occurrence_isolation(isolation_session, occurrence)
                 if (
                     checkpoint.checkpoint_kind == XIANMENG_ACTIVE_KIND
                     and xianmeng_counts.get(checkpoint.business_date, 0) != 1
@@ -650,7 +653,11 @@ def _execute_family_job(
                     raise RuntimeError(
                         "同一业务日发现多个仙盟榜实例，无法证明唯一页面归属，拒绝执行"
                     )
-                if checkpoint.checkpoint_kind == SHENGXIAN_PEAK_FINAL_KIND:
+                if isolation is not None:
+                    result = {"status": "retained", "outcome": "expired_unknown", "achieved": False,
+                              "performed_actions": False, "isolation": isolation,
+                              "message": "过期魔道批次结果未知，保留原凭证并隔离本期全部动作"}
+                elif checkpoint.checkpoint_kind == SHENGXIAN_PEAK_FINAL_KIND:
                     from .shengxian_hui import execute_shengxian_peak_final_checkpoint
                     result = yield from execute_shengxian_peak_final_checkpoint(
                         runner, ctx, stop_event, occurrence=occurrence)

@@ -1,7 +1,7 @@
 """SkillDep auto-finalize queue: pick downloaded-but-unfinalized materials from CodeHub and dispatch one per tick.
 
-Tiers: ``script`` (a dedicated finalizer exists), ``openai`` (the centrally configured cheap API resource).
-Unknown packages use the same bounded resource; failure never upgrades to another paid provider. At most one heavy
+Tiers: ``script`` (dedicated finalizer), ``api`` (fixed native-document workflow + direct content API).
+No agent is launched. Unknown formats require a dedicated extractor; failure never upgrades to another paid provider. At most one heavy
 job runs at a time; a material failing 3 times becomes ``needs_attention`` and is never retried automatically.
 State and the JSONL queue log live under ``<data_dir>/skilldep-auto-finalize``.
 
@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import subprocess
 import sys
 import time
@@ -61,6 +62,24 @@ def save_state(root: Path, state: dict[str, Any]) -> None:
     tmp.replace(root / 'state.json')
 
 
+def migrate_to_api() -> dict[str, Any]:
+    """Give the fixed API workflow its own retry budget; preserve agent history."""
+    root = queue_dir()
+    with FileLock(str(root / 'heavy.lock'), timeout=0):
+        state = load_state(root)
+        changed = []
+        for mid, rec in state['materials'].items():
+            if rec.get('last_tier') not in ('openai', 'ds', 'sonnet'):
+                continue
+            rec['legacy_agent_result'] = dict(rec)
+            rec.update(failures=0, needs_attention=False, last_tier='api')
+            rec.pop('attention_reported', None)
+            changed.append(mid)
+        save_state(root, state)
+        append_log(root, {'event': 'api_migration', 'materials': changed})
+        return {'migrated': changed, 'transport': 'api'}
+
+
 def append_log(root: Path, entry: dict[str, Any]) -> None:
     with (root / 'queue.jsonl').open('a', encoding='utf-8') as fh:
         fh.write(json.dumps({'at': _now(), **entry}, ensure_ascii=False) + '\n')
@@ -96,13 +115,13 @@ def classify(material: dict[str, Any], file_kind: str = 'missing') -> tuple[str,
     if mid in FINALIZERS:
         return 'script', f'finalizer {FINALIZERS[mid]}'
     if any(p.name.startswith(mid) for p in CONFIG_DIR.glob('*.json')):
-        return 'openai', 'listing_crawl config exists'
+        return 'api', 'listing_crawl config exists'
     if file_kind in ('archive', 'raw_files'):
-        return 'openai', f'pure file package on disk ({file_kind}): unpack / drop password files / manifest'
+        return 'api', f'native document workflow ({file_kind}); unsupported formats require dedicated extractor'
     url = str(material.get('url') or '').lower().split('?')[0]
     if file_kind == 'missing' and (url.endswith(ARCHIVE_SUFFIXES) or str(material.get('type') or '') in FILE_PACK_TYPES):
-        return 'openai', 'file package by url/type (local dir not inspected: missing)'
-    return 'openai', f'no finalizer or extraction rule (local: {file_kind}); needs judgment'
+        return 'api', 'file package by url/type (local dir not inspected: missing)'
+    return 'api', f'fixed native-document workflow (local: {file_kind})'
 
 
 def candidates(progress: dict[str, dict[str, Any]], materials: dict[str, dict[str, Any]], accepted: set[str],
@@ -238,7 +257,7 @@ def success_rate(root: Path, hours: int = 24) -> dict[str, Any]:
 
 def model_tier(failures: int) -> str:
     """Retries retain the configured resource; MAX_FAILURES bounds execution."""
-    return 'openai'
+    return 'api'
 
 
 def build_command(item: dict[str, Any], prompt_file: Path) -> list[str]:
@@ -246,11 +265,13 @@ def build_command(item: dict[str, Any], prompt_file: Path) -> list[str]:
         module = FINALIZERS[item['material_id']]
         extra = ['--material', item['material_id'], '--build'] if module == 'biligame_wiki_finalizer' else []
         return [sys.executable, '-m', f'backend.core.skilldep_materials.{module}', *extra, '--register']
-    if item['tier'] != 'openai':
-        raise ValueError('SkillDep finalizers must use the configured OpenAI resource')
-    pick = ['--business', 'skilldep-materials', '--role', 'main']
-    return [sys.executable, '-m', 'backend.core.agents.cli', 'run', *pick,
-            '--directory', str(REPO_ROOT), '--prompt-file', str(prompt_file), '--timeout', '3600']
+    if item['tier'] != 'api':
+        raise ValueError('SkillDep finalizers require script or direct API transport')
+    if not item.get('local_dir'):
+        raise ValueError('Missing package directory')
+    return [sys.executable, '-m', 'backend.core.skilldep_materials.api_finalize',
+            item['material_id'], '--target', item['local_dir']]
+
 
 
 def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
@@ -274,18 +295,18 @@ def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
         if not eligible:
             return {**report, 'processed': None}
         item = eligible[0]
-        if item['tier'] == 'openai':
+        if item['tier'] == 'api':
             failures = load_state(root)['materials'].get(item['material_id'], {}).get('failures', 0)
             item = {**item, 'tier': model_tier(failures)}
         prompt_file = root / f"prompt-{item['material_id']}.md"
-        prompt_file.write_text(_prompt(item), encoding='utf-8')
         noted = append_note(item.get('local_dir'),
                             f"{_now()} 自动整理队列开始处理：档位 {item['tier']}（{item['reason']}）；耗时与结果见队列日志")
         started = time.monotonic()
         command = build_command(item, prompt_file)
         try:
             proc = subprocess.run(command, cwd=REPO_ROOT, capture_output=True,
-                                  text=True, encoding='utf-8', errors='replace', timeout=4 * 3600)
+                                  text=True, encoding='utf-8', errors='replace', timeout=4 * 3600,
+                                  env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
         except (OSError, subprocess.TimeoutExpired) as exc:
             # A launch failure must consume the same bounded attempt as a model
             # failure, otherwise scheduler retries never reach needs_attention.
@@ -293,11 +314,18 @@ def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
         elapsed = round(time.monotonic() - started, 1)
         state = load_state(root)
         rec = state['materials'].setdefault(item['material_id'], {'failures': 0})
+        if proc.returncode == 75:
+            rec.update(last_tier=item['tier'], last_at=_now(), deferred=True)
+            save_state(root, state)
+            entry = {'event': 'deferred', 'material_id': item['material_id'], 'reason': proc.stdout[-500:]}
+            append_log(root, entry)
+            return {**report, 'processed': entry}
+        rec.pop('deferred', None)
         exited_ok = proc.returncode == 0
         if item['tier'] == 'script':  # dedicated finalizers register themselves (--register)
             reg = {'ok': exited_ok and is_registered(hub, item['material_id']), 'step': 'script'}
         else:
-            reg = mechanical_register(hub, item) if exited_ok else {'ok': False, 'step': 'model', 'reason': '模型非零退出'}
+            reg = mechanical_register(hub, item) if exited_ok else {'ok': False, 'step': 'api_finalize', 'reason': '固定整理流程非零退出'}
         registered = reg['ok']
         ok = exited_ok and registered
         rec.update(last_tier=item['tier'], last_at=_now(), last_seconds=elapsed, last_ok=ok)
@@ -324,9 +352,11 @@ def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('command', choices=['dry-run', 'run-one', 'state'])
+    p.add_argument('command', choices=['dry-run', 'run-one', 'state', 'migrate-api'])
     args = p.parse_args(argv)
-    if args.command == 'state':
+    if args.command == 'migrate-api':
+        out = migrate_to_api()
+    elif args.command == 'state':
         out = load_state(queue_dir())
     else:
         out = run_one(dry_run=args.command == 'dry-run')

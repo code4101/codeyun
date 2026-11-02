@@ -68,5 +68,12 @@
         "base_url": "https://opencode.ai/zen/go/v1"
       }
     }
+  },
+  "applications": {
+    "skilldep-materials": {
+      "transport": "api",
+      "resource": "openai",
+      "max_api_calls_per_run": 60
+    }
   }
 }

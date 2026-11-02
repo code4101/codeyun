@@ -889,22 +889,33 @@ def shake_mumu_device(
     repeats: int = 7,
     interval_seconds: float = 0.22,
 ) -> dict[str, Any]:
-    """Send MuMu's native shake gesture repeatedly for sensor-gated SDK UI."""
+    """Send a bounded sensor burst; callers must observe the resulting SDK UI.
+
+    A Manager timeout cannot prove whether that reversible gesture arrived.
+    Preserve unknown acknowledgements and finish only the original burst
+    budget, rather than aborting before the caller can verify the bubble.
+    This receipt never proves a reward claim or bubble restoration.
+    """
 
     repeat_count = max(1, min(20, int(repeats)))
     interval = max(0.1, min(1.0, float(interval_seconds)))
+    unknown_indices = []
     for index in range(repeat_count):
-        _run_mumu_manager_json(
+        try:
+            _run_mumu_manager_json(
             [
                 "control", "--vmindex", str(vmindex or "1"),
                 "tool", "func", "--name", "shake",
             ],
-            timeout=8.0,
-        )
+                timeout=8.0,
+            )
+        except subprocess.TimeoutExpired:
+            unknown_indices.append(index + 1)
         if index + 1 < repeat_count:
             time.sleep(interval)
     return {
-        "status": "sent",
+        "status": "acknowledgement_unknown" if unknown_indices else "sent",
+        "unknown_indices": unknown_indices,
         "vmindex": str(vmindex or "1"),
         "repeats": repeat_count,
         "interval_seconds": interval,
@@ -2958,6 +2969,10 @@ def text_mumu_adb(text: str, *, timeout_s: float = 5) -> dict[str, Any]:
                     timeout_s=timeout_s,
                 )
                 return {**result, "text_length": len(value), "unicode_input": True}
+            except subprocess.TimeoutExpired:
+                # The command may already have changed the focused editor.
+                # Another serial can alias the same VM: replay is unsafe.
+                raise
             except Exception as exc:
                 errors.append(f"{serial}: {exc}")
         raise RuntimeError("MuMu 中文输入失败：" + "; ".join(errors))
