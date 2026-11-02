@@ -97,8 +97,8 @@ import {
 } from '@/api/wechatBots'
 
 const TRIGGER_HELP = '点名：只认 @机器人或引用机器人的消息；跟聊：被点名后若干分钟内由本地模型判断是否在对机器人说话；全收：每条都处理，明确 @ 或引用别人的除外。改完下一条消息起生效，无需重启。'
-const LOCATION_HELP = '机器人由本机 mf 上的智能体处理。'
-const AGENT_HELP = 'Claude Code、Codex：各聊天使用固定会话，按所有者授权读取资料和执行任务。'
+const LOCATION_HELP = 'Claude Code、Codex 在本机 mf 处理；Codex Dot 交给你现有的 Dot 处理。'
+const AGENT_HELP = 'Claude Code、Codex：各聊天使用固定会话。Codex Dot：共享你的 Dot，按聊天匹配回复；当前支持文字，不支持图片上传和 /btw 分叉。'
 const COLLAPSED_KEY = 'codeyun.wechat-bots.collapsed-groups'
 
 const rows = ref<WechatBotRow[]>([])

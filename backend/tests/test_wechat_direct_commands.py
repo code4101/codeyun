@@ -260,7 +260,9 @@ def test_config_agent_field_defaults_to_cc_and_rejects_others(env):
     assert saved['chats'][0]['agent'] == 'cc'
     assert direct_config.save_config({'chats': [{**base, 'agent': 'cx'}], 'model': None},
                                      legacy_config={'hooks': []})['chats'][0]['agent'] == 'cx'
-    with pytest.raises(ValueError, match='agent must be cc or cx'):
+    assert direct_config.save_config({'chats': [{**base, 'agent': 'dot'}], 'model': None},
+                                     legacy_config={'hooks': []})['chats'][0]['agent'] == 'dot'
+    with pytest.raises(ValueError, match='agent must be cc, cx or dot'):
         direct_config.save_config({'chats': [{**base, 'agent': 'gpt'}], 'model': None}, legacy_config={'hooks': []})
 
 

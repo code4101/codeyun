@@ -33,7 +33,7 @@
 
 ## API 与 Agent 边界
 
-- Agent 主辅组合、`codex/cc/ds` 资源名称、业务默认与委派执行统一遵循 `C:/home/chenkunze/slns/skills/agent-collaboration/SKILL.md`。pgraph / ProjectGraph 开发属于该技能的 `pgraph` 配置范围，覆盖相关前端、后端和集成代码；正常导图内容操作沿用 pgraph 公共 API。
+- Codex 默认自行完成开发；用户明确要求外部 agent 委派时，资源名称和执行契约遵循 `C:/home/chenkunze/slns/skills/agent-collaboration/SKILL.md`。正常导图内容操作沿用 pgraph 公共 API。
 - 以公共 API schema、类型、docstring 和 CLI `--help` 为契约；不要调用私有函数、读取内部数据库/WAL，或拼低层流程补偿接口缺口。
 - ID 解析、落盘、锁、事务、并发、幂等、去重、内部轮询和迁移属于提供方。接口不能表达业务意图时，修复高层接口并补测试。
 

@@ -5,7 +5,7 @@ import { store, tabsAtom } from '@/state';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { getBuiltInToolWindowEntries } from '@/core/service/dataManageService/aiEngine/BuiltInToolWindowAdapter';
-import { downloadBlob, pickFiles } from './browserFileCommands';
+import { downloadBlob, pickFiles } from './browserFiles';
 import mime from 'mime';
 import { toast } from 'sonner';
 import z from 'zod/v4';

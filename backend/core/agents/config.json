@@ -17,11 +17,11 @@
     },
     "data-manager": {
       "main": "codex",
-      "aux": "cc"
+      "aux": null
     },
     "pgraph": {
       "main": "codex",
-      "aux": "cc"
+      "aux": null
     },
     "fanxiu": {
       "main": "codex",

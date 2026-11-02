@@ -9,6 +9,42 @@ export default mergeConfig(upstream, defineConfig({
   // Add a presentation output to the pinned provider at build time. Its matching,
   // paging and key lifecycle remain authoritative; no private state is read by the host.
   plugins: [{
+    // Heavy upstream modules the first frame never uses load on first use instead: the AI
+    // service (ai/@ai-sdk/zod), SVG export (react-dom/server) and katex (only formula nodes and
+    // their edit preview need it).
+    // Each rewrite must match exactly, so an upstream upgrade fails the build instead of
+    // silently loading them eagerly again.
+    name: 'codeyun-lazy-heavy', enforce: 'pre',
+    transform(source: string, id: string) {
+      const file = id.replaceAll('\\', '/');
+      const rewrites: Record<string, [string, string][]> = {
+        '/src/core/loadAllServices.tsx': [
+          ['import { AIEngine } from "@/core/service/dataManageService/aiEngine/AIEngine";\n', ''],
+          ['  project.loadService(AIEngine);\n', '  void import("@/core/service/dataManageService/aiEngine/AIEngine").then(({ AIEngine }) => project.loadService(AIEngine));\n'],
+          ['import { StageExportSvg } from "@/core/service/dataGenerateService/stageExportEngine/StageExportSvg";\n', ''],
+          ['  project.loadService(StageExportSvg);\n', '  void import("@/core/service/dataGenerateService/stageExportEngine/StageExportSvg").then(({ StageExportSvg }) => project.loadService(StageExportSvg));\n'],
+        ],
+        '/src/core/stage/stageObject/entity/LatexNode.tsx': [
+          ['import katex from "katex";\n', ''],
+          ['import katexCssRaw from "katex/dist/katex.min.css?inline";\n', ''],
+          ['const htmlContent = katex.renderToString(', 'const katex = (await import("katex")).default;\n      const htmlContent = katex.renderToString('],
+          ['const katexCss = katexCssRaw;', 'const katexCss = (await import("katex/dist/katex.min.css?inline")).default;'],
+        ],
+        '/src/core/service/controlService/controller/concrete/utilsControlTools.tsx': [
+          ['import katex from "katex";\n', 'let katex: typeof import("katex").default | undefined;\n'],
+          ['      const previewHtml = katex.renderToString(', '      if (!katex) {\n        void import("katex").then(module => { katex = module.default; if (!this.dismissed) this.update(latexContent, rectView); });\n        return;\n      }\n      const previewHtml = katex.renderToString('],
+        ],
+      };
+      const entry = Object.entries(rewrites).find(([suffix]) => file.endsWith(suffix));
+      if (!entry) return;
+      let code = source.replaceAll('\r\n', '\n');
+      for (const [from, to] of entry[1]) {
+        if (!code.includes(from)) throw new Error(`codeyun-lazy-heavy: ${entry[0]} no longer contains ${JSON.stringify(from.slice(0, 60))}`);
+        code = code.replace(from, to);
+      }
+      return code;
+    },
+  }, {
     // Dynamic icon lookups by name keep working against the lucide subset (see lucideLazy.tsx).
     name: 'codeyun-lucide-lazy', enforce: 'pre',
     transform(code: string, id: string) {

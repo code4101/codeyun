@@ -16,7 +16,7 @@
       <time v-if="row.last_reply_at" class="reply-time" :title="`最近回复：${row.last_reply_at}`">{{ row.last_reply_at }}</time>
       <span v-else-if="!row.status || row.status === '空闲'" class="reply-time">暂无回复</span>
     </span>
-    <span class="cell">本机</span>
+    <span class="cell" :title="row.values.agent === 'dot' ? '共享你的 Dot；当前支持文字消息' : ''">{{ row.values.agent === 'dot' ? 'Dot' : '本机' }}</span>
     <span class="cell field">
       <el-select class="agent" :model-value="row.values.agent" size="small" :disabled="saving"
                  @change="(v: string) => emit('save', 'agent', v)">

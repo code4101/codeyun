@@ -117,4 +117,5 @@ export const GROUP_PLACEHOLDER = { location: '在哪处理', agent: '智能体',
 export const DIRECT_AGENTS: Choice[] = [
   { value: 'cc', label: 'Claude Code' },
   { value: 'cx', label: 'Codex' },
+  { value: 'dot', label: 'Codex Dot' },
 ]

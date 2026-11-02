@@ -28,11 +28,11 @@ HELP_TEXT = """直连机器人命令（群里需 @ 我）：
 /full 上一轮回复全文
 /btw 问题 插话提问，不打断主线
 /new 换新会话（仅主人）
-/bot 查看配置；/bot on|off；/bot role 说明；/bot cwd 路径；/bot name 称呼；/bot agent cc|cx（仅主人）
+/bot 查看配置；/bot on|off；/bot role 说明；/bot cwd 路径；/bot name 称呼；/bot agent cc|cx|dot（仅主人）
 /bot mode 点名|跟聊|全收 [跟聊分钟]：触发档位（仅主人）"""
 MODE_USAGE = '用法：/bot mode 点名|跟聊|全收 [跟聊分钟 1–1440]'
 MODE_NAMES = {'点名': 'mention', 'mention': 'mention', '跟聊': 'follow', 'follow': 'follow', '全收': 'all', 'all': 'all'}
-AGENT_USAGE = '用法：/bot agent cc 或 /bot agent cx（cc=Claude Code，cx=Codex）'
+AGENT_USAGE = '用法：/bot agent cc|cx|dot（cc=Claude Code，cx=Codex，dot=Codex Dot）'
 _MENTION = re.compile(r'^@[^\s，,:：]+[\s，,:：]*')
 
 
@@ -176,7 +176,8 @@ def handle(runtime, account_id: str, row: dict):
 def split_agent(text: str) -> tuple[str, str]:
     """/bot direct [cc|cx] [职责说明]：开头是 cc/cx 时取作智能体，其余是职责说明；缺省 cc。"""
     first, _, rest = text.partition(' ')
-    return (first.lower(), rest.strip()) if first.lower() in {'cc', 'cx'} else ('cc', text)
+    from backend.core.messaging.wechat_direct.config import AGENTS
+    return (first.lower(), rest.strip()) if first.lower() in AGENTS else ('cc', text)
 
 
 def set_mode(runtime, chat: dict, args: list[str]) -> str:
@@ -198,7 +199,8 @@ def set_mode(runtime, chat: dict, args: list[str]) -> str:
 
 def switch_agent(runtime, chat: dict, agent: str) -> str:
     """切换智能体并换新会话（cc/cx 的会话 id 互不通用）。正在处理的一轮不打断：先拒绝，等它结束或 /new 后再切。"""
-    if agent not in {'cc', 'cx'}:
+    from backend.core.messaging.wechat_direct.config import AGENTS
+    if agent not in AGENTS:
         return AGENT_USAGE
     if chat.get('agent', 'cc') == agent:
         return f'已经是 {agent}'

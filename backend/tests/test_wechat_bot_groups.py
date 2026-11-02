@@ -141,6 +141,10 @@ def test_api_routes_group_operations(root, monkeypatch):
     assert raw(root, 'direct', 'h1')['trigger_mode'] == 'mention'  # 单条改组也跟组
     client.patch(f'/api/wechat-bots/{h1}', json={'field': 'trigger_mode', 'value': 'all'})
     listed = client.get('/api/wechat-bots').json()
+    assert 'dot' in listed['options']['direct']['agent']
+    assert client.patch(f'/api/wechat-bots/{h1}', json={'field': 'agent', 'value': 'dot'}).status_code == 200
+    dot_row = next(r for r in client.get('/api/wechat-bots').json()['rows'] if r['id'] == h1)
+    assert dot_row['values']['agent'] == 'dot' and dot_row['model'] == 'Codex Dot（跟随你的 Dot）'
     assert listed['group_settings'] == {'甲': {'trigger_mode': 'mention'}}
     assert next(r for r in listed['rows'] if r['id'] == h1)['values']['trigger_mode'] == 'all'
     assert 'overrides' not in next(r for r in listed['rows'] if r['id'] == h1)

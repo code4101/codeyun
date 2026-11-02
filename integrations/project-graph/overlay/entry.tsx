@@ -2,7 +2,11 @@ import { configureSharedKeyboardHints } from './sharedKeyboardHints';
 import { configure as configureZip } from '@zip.js/zip.js';
 import { supportsNativeZipStreams } from './zipCompatibility';
 import { browserMenuModel, executeBrowserCommand, installBrowserCommands, configureReadOnly } from './browserMenu';
-import { importCanvasFiles, exportCanvasFile, downloadBlob } from './browserFileCommands';
+import { downloadBlob } from './browserFiles';
+import { lazyExport } from './lazyModules';
+// Import/export (and its SVG renderer) load on first use.
+const importCanvasFiles = lazyExport(() => import('./browserFileCommands'), 'importCanvasFiles');
+const exportCanvasFile = lazyExport(() => import('./browserFileCommands'), 'exportCanvasFile');
 import { AssetsRepository } from '@/core/service/AssetsRepository';
 import { openBrowserPanel } from './browserPanels';
 import { Dialog } from '@/components/ui/dialog';

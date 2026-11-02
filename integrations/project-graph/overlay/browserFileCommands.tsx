@@ -9,23 +9,9 @@ import { CollisionBox } from '@/core/stage/stageObject/collisionBox/collisionBox
 import { Rectangle } from '@graphif/shapes';
 import { Vector } from '@graphif/data-structures';
 
-/** User-selected files only; browser commands never manufacture desktop paths. */
-export function pickFiles(accept: string, multiple = true): Promise<File[]> {
-  return new Promise(resolve => {
-    const input = document.createElement('input');
-    input.type = 'file'; input.accept = accept; input.multiple = multiple;
-    input.hidden = true; document.body.append(input);
-    const finish = (files: File[]) => { input.remove(); resolve(files); };
-    input.onchange = () => finish(Array.from(input.files ?? []));
-    input.oncancel = () => finish([]);
-    input.click();
-  });
-}
-export function downloadBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob), link = document.createElement('a');
-  link.href = url; link.download = name.replace(/[\\/:*?"<>|]/g, '_'); link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
-}
+import { downloadBlob, pickFiles } from './browserFiles';
+
+export { downloadBlob, pickFiles };
 
 export async function importCanvasFiles(project: Project, kind: 'image' | 'svg' | 'text') {
   const files = await pickFiles(kind === 'image' ? '.png,.jpg,.jpeg,.webp,.gif' : kind === 'svg' ? '.svg' : '.txt,.md,.markdown,.csv,.json,.log');

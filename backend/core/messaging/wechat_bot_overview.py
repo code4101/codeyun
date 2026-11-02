@@ -45,6 +45,8 @@ def codex_model(config_path: Path) -> str | None:
 
 
 def model_family(agent: str, *, claude: str | None, codex: str | None, override: str | None = None) -> str:
+    if agent == 'dot':
+        return 'Codex Dot（跟随你的 Dot）'
     if agent in {'claude', 'cc'}:
         model = override or claude
         return f'Claude（{model}）' if model else 'Claude（跟随 cc 默认）'

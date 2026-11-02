@@ -304,6 +304,7 @@ class DirectWorker:
                                     on_accepted=lambda: self.store.accept_turn(turn), on_event=on_event,
                                     allowed_tools=self.tools(writer), idle_timeout=self.idle_timeout,
                                     system_prompt_file=str(prompt_file), model=profile['model'] if profile else chat.get('model'),
+                                    **({'request_identity': f'wechat:{self.key}:turn:{turn}'} if chat.get('agent') == 'dot' else {}),
                                     **({'supplements': supplements} if supplements else {}))
         finally:
             with lock:
