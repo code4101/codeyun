@@ -703,17 +703,26 @@ def parse_args(argv):
         help=(
             "Ask the running development supervisor to restart the backend. "
             "It waits until lingnet has no active turns/transfers "
-            f"(at most {FORCED_RESTART_IDLE_WAIT_MAX_SECONDS / 60:.0f} minutes); add --now to restart immediately."
+            f"(at most {FORCED_RESTART_IDLE_WAIT_MAX_SECONDS / 60:.0f} minutes), because a restart also ends "
+            "every running lingnet turn; add --force only when interrupting them is intended."
         ),
     )
     parser.add_argument(
         "--now",
         action="store_true",
-        help="With --restart-backend: restart immediately without waiting for lingnet to be idle.",
+        help=(
+            "Deprecated, kept for old scripts: same as the default, it still waits for lingnet to be idle "
+            "(an immediate restart kept killing other sessions' turns). Use --force to restart at once."
+        ),
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="With --restart-backend: restart at once, ending any running lingnet turns.",
     )
     args = parser.parse_args(argv)
-    if args.now and not args.restart_backend:
-        parser.error("--now only works together with --restart-backend")
+    if (args.now or args.force) and not args.restart_backend:
+        parser.error("--now/--force only work together with --restart-backend")
     return args
 
 
@@ -1281,13 +1290,13 @@ def main():
     args = parse_args(sys.argv[1:])
     root_dir = os.path.dirname(os.path.abspath(__file__))
     if args.restart_backend:
-        request = request_backend_restart(source="cli", root_dir=root_dir, immediate=args.now)
-        if args.now:
+        request = request_backend_restart(source="cli", root_dir=root_dir, immediate=args.force)
+        if args.force:
             log(f"Backend restart requested (immediate): {request['request_id']}")
         else:
             log(
                 f"Backend restart requested: {request['request_id']}; the supervisor restarts once lingnet is idle "
-                f"(at most {FORCED_RESTART_IDLE_WAIT_MAX_SECONDS / 60:.0f} minutes). Use --now to skip the wait."
+                f"(at most {FORCED_RESTART_IDLE_WAIT_MAX_SECONDS / 60:.0f} minutes). Use --force to interrupt running turns."
             )
         return
 

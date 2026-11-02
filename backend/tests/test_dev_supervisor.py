@@ -68,20 +68,21 @@ def test_restart_backend_cli_writes_supervisor_request(monkeypatch):
     ]
 
 
-def test_restart_backend_cli_now_skips_lingnet_wait(monkeypatch):
+def test_restart_backend_cli_now_still_waits_and_only_force_interrupts(monkeypatch):
     requests = []
     monkeypatch.setattr(dev, "request_backend_restart", lambda **kwargs: requests.append(kwargs) or {"request_id": "r1"})
     monkeypatch.setattr(dev, "log", lambda _message: None)
-    monkeypatch.setattr(dev.sys, "argv", ["dev.py", "--restart-backend", "--now"])
+    for flag in ("--now", "--force"):
+        monkeypatch.setattr(dev.sys, "argv", ["dev.py", "--restart-backend", flag])
+        dev.main()
 
-    dev.main()
-
-    assert requests[0]["immediate"] is True
+    assert [request["immediate"] for request in requests] == [False, True]
 
 
-def test_now_requires_restart_backend():
-    with pytest.raises(SystemExit):
-        dev.parse_args(["--now"])
+def test_now_and_force_require_restart_backend():
+    for flag in ("--now", "--force"):
+        with pytest.raises(SystemExit):
+            dev.parse_args([flag])
 
 
 def test_forced_restart_waits_for_lingnet_idle_with_bound():
