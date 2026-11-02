@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 STAGE_ID = "reward-recovery"
-STAGE_VERSION = "2"
+STAGE_VERSION = "3"
 DAILY_SCENE = 69
 RECOVERY_SCENES = (793, 794)
 
@@ -28,7 +28,11 @@ def recover_rewards(context):
         match = yield from context.wait_scene([DAILY_SCENE], wait=5)
         if match.scene_id != DAILY_SCENE:
             raise RuntimeError("找回：未确认日常页面，不能判定无奖励")
-        frame = yield from context.wait_shape(DAILY_SCENE, "奖励找回文字", timeout=5)
+        # 全部找回后整个入口会消失；页面身份已由 wait_scene 确认，
+        # 不能再把可选入口文字当成页面就绪的必需条件。
+        frame = context.cur_frame()
+        if context.shape_score(DAILY_SCENE, "奖励找回文字", frame_data_url=frame) < 100:
+            return False
         return context.find_ocr_text(
             DAILY_SCENE, "领", in_shapes=["奖励找回/可领取"],
             crop=True, padding=4, frame_data_url=frame,

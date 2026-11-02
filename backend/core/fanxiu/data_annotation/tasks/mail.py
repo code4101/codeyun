@@ -633,7 +633,7 @@ class MailTaskMixin:
                 except RuntimeError as exc:
                     last_mapping_error = exc
                     if ocr_attempt >= 3:
-                        raise
+                        break
                     self._log(
                         "info",
                         f"邮件_选择性领取：{'首屏第2/3/4行' if known_top else '滚动稳定窗口'}"
@@ -643,18 +643,21 @@ class MailTaskMixin:
                     context.clear_frame()
             if window is None:
                 if (
-                    isinstance(last_mapping_error, _MailWindowAmbiguous)
+                    last_mapping_error is not None
                     and cleanup_after_claim
                     and self._deletable_runtime_mail_garbage(snapshot)
                 ):
-                    # Remove only already-proven garbage through the normal
-                    # protected-mail deletion contract, then establish a new
-                    # top-of-list anchor. Never resolve a tie by clicking.
+                    # A settled window may remain unalignable due to a stale
+                    # rendered list or a fractional-row scroll. Remove only
+                    # proven garbage and establish a fresh top anchor; never
+                    # relax the identity requirement to click through it.
                     self._log("info", f"{last_mapping_error}；清理已领邮件后重新从顶部定位")
                     cleanup = yield from self._delete_read_mail_until_clean(
                         context, view121, stop_event,
                         reason="同名窗口歧义清理已领邮件",
                     )
+                    if not int(cleanup["deleted_count"]):
+                        raise last_mapping_error
                     ambiguity_deleted += int(cleanup["deleted_count"])
                     ambiguity_delete_batches += int(cleanup["batch_count"])
                     snapshot = cleanup["snapshot"]
@@ -692,7 +695,10 @@ class MailTaskMixin:
                     and str(visible_mapping.get("create_time_text") or "")
                     == str(mapping.get("create_time_text") or "")
                 ) > 1
-                if not known_top:
+                # Returning from a detail may retain the list translation
+                # even after a top anchor was established. Refine every
+                # unobscured row from this frame, not only explicit scrolls.
+                if not known_top or slot_index > 0:
                     geometry_title = (
                         observed_title if title.startswith("未知邮件类型") and observed_title else title
                     )
@@ -835,6 +841,12 @@ class MailTaskMixin:
                         f"邮件_选择性领取：Runtime #{mapping.get('runtime_index')}「{title}」"
                         "画面已返回邮件列表，但 MailMgr 仍判该精确邮件可领"
                     )
+                # MailMgr can remove a claimed mail while #121 retains its
+                # rendered row. A new Runtime sequence invalidates the GUI
+                # cursor, even when no explicit delete action was sent.
+                sequence_changed = [runtime_mail_identity(x) for x in snapshot.get("items", [])] != [
+                    runtime_mail_identity(x) for x in refreshed.get("items", [])
+                ]
                 snapshot = refreshed
                 claimed_ids.add(mail_id)
                 self._log(
@@ -843,6 +855,15 @@ class MailTaskMixin:
                     "已由画面返回与 MailMgr 状态共同确认领取完成；"
                     f"批次进度 {len(claimed_ids)}/{len(target_by_id)}",
                 )
+                if sequence_changed:
+                    self._log("info", "邮件_选择性领取：领取后 Runtime 序列变化，重新打开列表建立顶部锚点")
+                    yield from self._leave_mail_scene_to_world(
+                        ctx, stop_event, context, 121, label="邮件_选择性领取",
+                    )
+                    yield from self._open_mail_selective_claim_entry(context)
+                    previous_offset = -1
+                    known_top = True
+                    context.clear_frame()
                 continue
 
             # Batch membership is stable by mail ID, but Runtime positions

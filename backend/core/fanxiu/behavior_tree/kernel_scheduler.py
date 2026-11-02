@@ -223,7 +223,8 @@ def _start_external_fanxiu_kernel_scheduler_service_unlocked(
     stdout_file = stdout_path.open("ab")
     stderr_file = stderr_path.open("ab")
     try:
-        process = popen_service(
+        from backend.core.services.ownership import popen_independent_service
+        process = popen_independent_service(
             [
                 resolve_python(preferred_root=ROOT_DIR, executable=sys.executable),
                 os.fspath(script_path.resolve(strict=False)),
@@ -231,6 +232,7 @@ def _start_external_fanxiu_kernel_scheduler_service_unlocked(
                 str(entry_id or DEFAULT_FANXIU_ENTRY_ID),
                 "service",
             ],
+            service_key='fanxiu-kernel',
             cwd=os.fspath(ROOT_DIR),
             env=env,
             stdout=stdout_file,

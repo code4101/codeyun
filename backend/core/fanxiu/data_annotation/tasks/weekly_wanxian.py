@@ -190,9 +190,23 @@ class WeeklyWanxianTaskMixin:
                         capture(frame, 'unsafe_field')
                         persist('unsafe_field_unconfirmed')
                         raise RuntimeError("周常_万仙：#69 万仙伐劫任务块的点击字段不在滚动窗口内，停止点击")
+                    progress = context.read_floating_item_field(item, "次数", frame_data_url=frame)
+                    # The list's annotated bounds include the fixed bottom bar.
+                    # A title can be visible while its progress is occluded: do
+                    # not leave this observation site with an unknown decision.
+                    if weekly_wanxian_challenge_finished(progress) is None:
+                        capture(frame, 'unreadable_progress')
+                        if scroll_index >= limit or time.monotonic() >= direction_deadline:
+                            persist('progress_unconfirmed')
+                            raise RuntimeError(f"周常_万仙：#69 次数进度仍不可读，保留列表现场：{progress!r}")
+                        previous_texts = visible_texts
+                        previous_changed = yield from context.scroll_shape_content(
+                            WEEKLY_WANXIAN_DAILY_SCENE, "滚动窗口", direction=direction,
+                            unchanged_confirmations=2,
+                        )
+                        continue
                     capture(frame, 'matched')
                     persist('matched_before_click')
-                    progress = context.read_floating_item_field(item, "次数", frame_data_url=frame)
                     context.click_floating_item_field(item, "标题")
                     yield from context.wait_scene(
                         [WEEKLY_WANXIAN_HOME_SCENE],

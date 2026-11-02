@@ -70,6 +70,16 @@ def complete_current_upgrade(context, scene_id: int, *, max_actions: int = 100):
         if available < cost:
             return {"upgrade": action, "actions": actions,
                     "remaining": available, "required": cost}
+        if scene_id == ENLIGHTENMENT:
+            fusion = context.ocr_text_in_shapes(
+                scene_id, ["融合次数"], crop=True, padding=0, frame_data_url=frame)
+            counts = re.findall(r"融合次数[：:]?\s*(\d+)\s*[/／]\s*(\d+)", fusion)
+            if len(counts) != 1:
+                raise RuntimeError(f"功法悟境融合次数不明确：{fusion!r}")
+            fused, required = map(int, counts[0])
+            if fused < required:
+                return {"upgrade": action, "actions": actions, "outcome": "fusion_insufficient",
+                        "fused": fused, "required_fusions": required}
         if actions >= max_actions:
             raise RuntimeError(f"功法{action}超过单次动作上限 {max_actions}")
         yield from context.wait_click(scene_id, action)
@@ -102,6 +112,31 @@ def enter_candidate_upgrade(context, scene_id: int, book_name: str):
             text = context.ocr_text_in_shapes(
                 current_scene, ["功法名称"], crop=True, padding=0,
                 frame_data_url=context.cur_frame(update=True),
+                # 彩色书名与白色轮播公告重叠时，默认 OCRv4 会只读公告。
+                # 实机 #786 验证 OCRv5 仍能读出完整书名；保持精确身份门禁。
+                options={"ocr_version": "PP-OCRv5"},
+            )
+            if re.sub(r"\s+", "", text) == expected_name:
+                return
+            # 通知与书名同位置，等待并不能移除持续轮播。仅在原始 OCR
+            # 未命中时提取蓝/青、紫色书名字形，去掉白色正文和绿色通知；
+            # 不改变点击位置，处理后仍须完整精确匹配，未知颜色失败关闭。
+            import base64
+            import cv2
+            import numpy as np
+
+            frame = context.cur_frame(update=True)
+            pixels = cv2.imdecode(np.frombuffer(base64.b64decode(frame.split(",", 1)[1]),
+                                               np.uint8), cv2.IMREAD_COLOR).astype(float)
+            blue, green, red = cv2.split(pixels)
+            ink = ((blue > red * 1.12) & (green > red * 1.12)) | (
+                (red > green * 1.12) & (blue > green * 1.12))
+            monochrome = np.repeat(np.where(ink[:, :, None], 0, 255).astype(np.uint8), 3, axis=2)
+            encoded = base64.b64encode(cv2.imencode(".png", monochrome)[1]).decode()
+            text = context.ocr_text_in_shapes(
+                current_scene, ["功法名称"], crop=True, padding=0,
+                frame_data_url="data:image/png;base64," + encoded,
+                options={"ocr_version": "PP-OCRv5"},
             )
             if re.sub(r"\s+", "", text) == expected_name:
                 return
@@ -238,7 +273,12 @@ def quick_fusion(context, *, response_timeout=60.0, silent_retry_seconds=20.0):
     while True:
         current_tips = read_system_tips_snapshot()
         new_messages = new_system_tip_messages(before_tips, current_tips)
-        if new_messages:
+        # 周天加成轮播与本次打开确认框无关，不能把它当作输入已落地。
+        # 其它未知消息继续保留不确定性；只有原页持续存在才允许下方
+        # 已有的一次导航重试，真正的融合确认始终只提交一次。
+        relevant_messages = [message for message in new_messages if not any(
+            text in message for text in ("获得额外", "真元自然恢复", "每周天功法经验"))]
+        if relevant_messages:
             silent = False
         if any('暂无可融合功法' in message for message in new_messages):
             return {'outcome': 'nothing_to_fuse', 'submission_clicks': submission_clicks,
@@ -318,7 +358,7 @@ def active_book_tabs(context):
     )]
 
 
-def visible_upgrade_candidate(context, *, frame_data_url=None):
+def visible_upgrade_candidate(context, *, frame_data_url=None, excluded=frozenset()):
     """在标注的左右列中解析重复 Shape；同屏多个提示时取一个完整实例。"""
     frame = frame_data_url or context.cur_frame(update=True)
     for title, scene in (("可悟境", ENLIGHTENMENT), ("可通玄", TRANSCENDENCE)):
@@ -332,16 +372,21 @@ def visible_upgrade_candidate(context, *, frame_data_url=None):
             for item in items:
                 if (context.floating_item_field_is_fully_inside(item, "提示", container)
                     and context.floating_item_field_is_fully_inside(item, "功法名称", container)):
+                    if excluded:
+                        name = context.read_floating_item_field(
+                            item, "功法名称", padding=0, frame_data_url=frame).strip()
+                        if (name, scene) in excluded:
+                            continue
                     return item, scene
     return None
 
 
-def find_upgrade_candidate(context):
+def find_upgrade_candidate(context, *, excluded=frozenset()):
     """使用连续列表的默认重叠滚动；先覆盖当前位置上方，再向下扫描。"""
     for direction in ("up", "down"):
         for _ in range(30):
             yield from require_scene(context, BOOK)
-            candidate = visible_upgrade_candidate(context)
+            candidate = visible_upgrade_candidate(context, excluded=excluded)
             if candidate is not None:
                 return candidate
             changed = yield from context.scroll_shape_content(
@@ -351,12 +396,14 @@ def find_upgrade_candidate(context):
                 break
         else:
             raise RuntimeError("功法列表滚动超过上限，未确认边界")
-    return visible_upgrade_candidate(context)
+    return visible_upgrade_candidate(context, excluded=excluded)
 
 
 def complete_book_tabs(context):
     results = []
+    restricted_tabs = set()
     for tab in TABS:
+        excluded = set()
         if tab not in active_book_tabs(context):
             continue
         yield from context.wait_click(BOOK, tab)
@@ -364,8 +411,11 @@ def complete_book_tabs(context):
             yield from require_scene(context, BOOK)
             if tab not in active_book_tabs(context):
                 break
-            candidate = yield from find_upgrade_candidate(context)
+            candidate = yield from find_upgrade_candidate(context, excluded=excluded)
             if candidate is None:
+                if excluded:
+                    restricted_tabs.add(tab)
+                    break
                 raise RuntimeError(f"{tab}红点未消失，但列表未找到悟境/通玄候选")
             # Animated card highlights and scroll settling can hide the hint
             # in one frame. Reacquire from a fresh, confirmed book frame;
@@ -373,13 +423,15 @@ def complete_book_tabs(context):
             for verification in range(3):
                 yield from require_scene(context, BOOK)
                 frame = context.cur_frame(update=True)
-                candidate = visible_upgrade_candidate(context, frame_data_url=frame)
+                candidate = visible_upgrade_candidate(context, frame_data_url=frame, excluded=excluded)
                 if candidate is not None:
                     break
                 if verification < 2:
                     yield from context.wait_action_settle(.5)
             if candidate is None:
-                raise RuntimeError("功法升级候选在点击前发生变化")
+                # 重新观测可能已将唯一提示归入本轮融合不足名单。
+                # 尚未点击，无副作用；回到有界完整搜索，不能复用旧候选。
+                continue
             item, scene = candidate
             book_name = context.read_floating_item_field(
                 item, "功法名称", padding=0, frame_data_url=frame,
@@ -389,13 +441,15 @@ def complete_book_tabs(context):
             context.click_floating_item_field(item, "提示")
             yield from enter_candidate_upgrade(context, scene, book_name)
             result = yield from complete_current_upgrade(context, scene)
-            if not result["actions"]:
+            if result.get("outcome") == "fusion_insufficient":
+                excluded.add((book_name, scene))
+            elif not result["actions"]:
                 raise RuntimeError(f"{tab}可升级提示与材料数量不一致")
             results.append({"tab": tab, "book_name": book_name, **result})
             yield from context.wait_click(scene, "返回")
         else:
             raise RuntimeError(f"{tab}升级循环超过上限")
-    if active_book_tabs(context):
+    if set(active_book_tabs(context)) - restricted_tabs:
         raise RuntimeError("功法分类仍有激活点")
     return results
 

@@ -335,9 +335,56 @@ def craft_alchemy_recipe(context: Any, recipe: AlchemyRecipe, desired: int, *, a
     if before_start is not None:
         before_start(actual)
     context.click_shape_center(627, "开始炼制")
-    reward = yield from context.wait_scene([811], wait=45, label="丹道：等待炼制奖励")
-    if reward.scene_id not in ([811, 624, 629] if before is not None else [811]):
-        raise RuntimeError(f"丹道炼制后落点 #{reward.scene_id} 尚未验证")
+    yield from finish_alchemy_craft(context, actual, before=before, activity_id=activity_id)
+    return expected_base
+
+
+def alchemy_confirmation_seconds(text: str) -> int:
+    """Accept only the native end-window timing warning, never a generic alert."""
+    text = re.sub(r"\s+", "", text).replace("：", ":")
+    if not all(part in text for part in (
+            "丹道问鼎", "即将结束", "炼丹炉被仙法限制", "炼制当前选择丹药需要")):
+        raise RuntimeError(f"丹道开始炼制出现未授权提示：{text!r}")
+    duration = re.search(r"炼制当前选择丹药需要:?(\d{2}):(\d{2}):(\d{2})", text)
+    if duration is None:
+        raise RuntimeError(f"丹道限速确认未读到完整耗时：{text!r}")
+    hours, minutes, seconds = map(int, duration.groups())
+    if minutes >= 60 or seconds >= 60:
+        raise RuntimeError(f"丹道限速确认耗时无效：{text!r}")
+    return hours * 3600 + minutes * 60 + seconds
+
+
+def finish_alchemy_craft(context: Any, selection: dict[str, Any], *,
+                         before: dict[str, Any] | None, activity_id: int | None):
+    """Consume the sole Start click's result, including its native timing warning.
+
+    Explicitly own #47 during this transaction so the popup guard cannot cancel
+    the warning. Confirm only its specific text and the unchanged live recipe;
+    after confirmation wait for the displayed duration, never click Start again.
+    This also permits inspecting an already-open warning in a repair Cell.
+    """
+    targets = [811, 624, 629] if before is not None else [811]
+    reward = yield from context.wait_scene_exact(
+        [47, *targets], timeout=45, observation_scenes=[627],
+        label="丹道：等待炼制奖励或限速确认")
+    if reward.scene_id == 47:
+        text = context.ocr_text_in_shapes(47, ["提示正文"], crop=True,
+                                          frame_data_url=reward.frame_data_url)
+        duration = alchemy_confirmation_seconds(text)
+        live = read_active_alchemy_selection()
+        if any(live[key] != selection[key] for key in (
+                'recipe_id', 'item_id', 'current', 'maximum', 'base_points', 'evidence')):
+            raise RuntimeError("丹道限速确认前配方或数量变化，保留现场")
+        button = context.ocr_text_in_shapes(47, ["确认区域"], crop=True,
+                                            frame_data_url=reward.frame_data_url)
+        if re.sub(r"\s+", "", button) not in ("确认", "确定"):
+            raise RuntimeError("丹道限速确认按钮未验证，保留现场")
+        context.click_shape_center(47, "确认区域")
+        # CommonAlert retains its identity briefly while fading out.
+        yield from context.wait_action_settle(1.5)
+        reward = yield from context.wait_scene_exact(
+            targets, timeout=duration + 60, observation_scenes=[627],
+            label=f"丹道：等待限速炼制完成（原生耗时{duration}秒）")
     if reward.scene_id == 811:
         context.click_shape_center(811, "点击屏幕继续")
         landing = yield from _wait_alchemy_scene(context, [624, 629], wait=20, label="丹道：等待炼制落点")
@@ -363,7 +410,7 @@ def craft_alchemy_recipe(context: Any, recipe: AlchemyRecipe, desired: int, *, a
     if landing.scene_id == 629:
         context.click_shape_center(629, "关闭")
         yield from _wait_alchemy_scene(context, [624], wait=15, label="丹道：关闭炼制提示")
-    return expected_base
+    return {"scene_id": landing.scene_id, "confirmed": True}
 
 
 def run_dandao_score_resource_batch(context: Any, *, activity_id: int,

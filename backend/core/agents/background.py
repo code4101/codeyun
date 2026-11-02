@@ -514,11 +514,8 @@ def run_worker(dispatch_id: str) -> None:
         def stop_child():
             if p and p.poll() is None:
                 timed_out.set()
-                if os.name == 'nt':
-                    subprocess.run(['taskkill', '/PID', str(p.pid), '/T', '/F'], capture_output=True,
-                                   creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
-                else:
-                    p.terminate()
+                from backend.core.services.ownership import stop_writer_process_tree
+                stop_writer_process_tree(process_identity(p.pid))
         try:
             with (Path(r['prompt_path']).open('rb') as incoming,
                   Path(r['stdout_path']).open('ab', buffering=0) as output,
@@ -579,11 +576,8 @@ def run_worker(dispatch_id: str) -> None:
         except Exception as exc:
             if p and p.poll() is None:
                 # Only this worker's child tree; never kill a shared CLI/service.
-                if os.name == 'nt':
-                    subprocess.run(['taskkill', '/PID', str(p.pid), '/T', '/F'], capture_output=True,
-                                   creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
-                else:
-                    p.terminate()
+                from backend.core.services.ownership import stop_writer_process_tree
+                stop_writer_process_tree(process_identity(p.pid))
                 p.wait(timeout=15)
             update(state='failed', acceptance='transport_failed', error=f'{type(exc).__name__}: {exc}')
         finally:

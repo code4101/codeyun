@@ -39,14 +39,14 @@ def _quantity(context, scene, shape):
     raise RuntimeError(f"镇物材料读数不确定：{raw!r}")
 
 
-def _score(context, scene, shape):
+def _score(context, scene, shape, *, expected=None):
     # 场景身份先于新评分渲染；全帧空间筛选也避免小型裁剪漏字。
     raw = ''
     for attempt in range(4):
         for crop in (False, True):
             raw = _text(context, scene, shape, crop=crop)
             match = re.fullmatch(r'重铸评分[:：](\d+)', raw)
-            if match:
+            if match and (expected is None or int(match[1]) == expected):
                 return int(match[1])
         if attempt < 3:
             yield from context.wait_action_settle(0.7)
@@ -104,7 +104,7 @@ def finish_domain_equipment(context, *, equipped: bool, recast_required=False,
                 if new > old:
                     context.click_shape_center(819, '保留新属性')
                     scene = yield from _scene(context, [818])
-                    kept = yield from _score(context, 818, '重铸评分')
+                    kept = yield from _score(context, 818, '重铸评分', expected=new)
                     if kept != new:
                         raise RuntimeError('重铸保留后评分未核实')
                     recast_outcome = 'improved'

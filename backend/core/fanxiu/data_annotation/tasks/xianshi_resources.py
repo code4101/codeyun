@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import re
 import threading
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -120,7 +121,7 @@ class XianshiResourceTaskMixin:
         phase = self._xianshi_weekly_resources_phase(payload)
 
         context = self._behavior_tree_context(ctx, asset_tree_path, stop_event=stop_event)
-        _wait_scene_match = yield from context.wait_scene([316, 247, 34], wait=5.0, required=False)
+        _wait_scene_match = yield from context.wait_scene([316, 392, 247, 34], wait=5.0, required=False)
         (scene_id, _score, _frame) = (
             (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
             if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
@@ -128,6 +129,10 @@ class XianshiResourceTaskMixin:
         claimed: list[str] = []
         claim_attempts = 0
         uncertain_detail = False
+        if scene_id == 392:
+            # 免费项消失后，固定槽位可能已是付费商品；只关闭，绝不购买。
+            yield from context.wait_click_then_scene(392, "返回", 247)
+            scene_id = 247
         if scene_id == 316:
             if phase != "midnight":
                 raise RuntimeError(f"{task_label}：当前停在商品详情 #316，非 00:00-05:00 补领窗口不自动领取")
@@ -180,29 +185,22 @@ class XianshiResourceTaskMixin:
                     break
                 claimed.append(str(claim_result["item"]))
         elif phase != "midnight" and not uncertain_detail:
-            max_attempts = 8
-            skipped_groups = 0
-            skipped_group = next_prayer_cycle()
-            for group in PRAYER_CYCLE_NAMES:
-                if group == skipped_group:
-                    skipped_groups += 1
-                    continue
-                slot = "第3个物品" if skipped_groups else "第1个物品"
-                for _ in range(2):
-                    if claim_attempts >= max_attempts:
-                        break
-                    claim_attempts += 1
-                    claim_result = yield from self._claim_xianshi_weekly_resource_slot(context, slot, group)
-                    if claim_result["status"] == "unknown":
-                        uncertain_detail = True
-                        break
-                    if claim_result["status"] != "claimed":
-                        break
-                    claimed.append(str(claim_result["item"]))
-                if uncertain_detail:
+            # 逐次读取实际商品与剩余限购；售罄行仍保留，不能以槽位推导库存。
+            for _ in range(24):
+                yield from context.wait_action_settle(1.5)
+                rows = self._xianshi_weekly_resource_rows(context)
+                candidates = [r for r in rows if r["remaining"] is not None and r["remaining"] > 0 and r["group"] != next_prayer_cycle()]
+                if not candidates:
                     break
-                if claim_attempts >= max_attempts:
+                row = candidates[0]
+                context.click_ocr_text(247, row["name"], in_shapes=("商品列表",))
+                yield from context.wait_action_settle(1.0)
+                yield from context.wait_scene([316], wait=8.0)
+                result = yield from self._claim_current_xianshi_weekly_resource_detail(context, row["group"])
+                if result["status"] != "claimed":
+                    uncertain_detail = True
                     break
+                claimed.append(str(result["item"]))
 
         terminal_confirmed = yield from self._confirm_xianshi_weekly_resources_terminal(
             context,
@@ -380,6 +378,31 @@ class XianshiResourceTaskMixin:
             "groups": groups,
         }
 
+    def _xianshi_weekly_resource_rows(self, context: Any) -> list[dict[str, Any]]:
+        """将商品名与同一标题行右侧的每周限购关联；不把免费标签当库存。"""
+        fragments = context.ocr_fragments_in_shapes(247, ("商品列表",), frame_data_url=context.cur_frame(update=True), crop=True)
+        rows = []
+        for fragment in fragments:
+            name = str(fragment.get("text") or "")
+            group = self._classify_xianshi_weekly_resource_name(name)
+            if group is None or "宝匣" not in name:
+                continue
+            y = float(fragment.get("y", 0))
+            h = float(fragment.get("h", 0))
+            right = sorted((f for f in fragments if float(f.get("x",0)) > float(fragment.get("x",0)) + float(fragment.get("w",0)) and abs(float(f.get("y",0))-y) < h), key=lambda f:float(f.get("x",0)))
+            text = "".join(str(f.get("text") or "") for f in right)
+            match = re.search(r"每周限购[：:]?([0-9OCＣ]+)", text.replace(" ", ""))
+            quantity = int(match[1].replace("O","0").replace("C","0").replace("Ｃ","0")) if match else None
+            # 售罄印章覆盖细小的红色 0，OCR 会漏读或误读成 1。
+            # 商品标题右下方的高置信“售”字是更直接的售罄凭证。
+            sold = any("售" in str(f.get("text") or "") and float(f.get("score",0)) >= 0.8
+                       and float(f.get("x",0)) > float(fragment.get("x",0)) + float(fragment.get("w",0))
+                       and y < float(f.get("y",0)) < y + 3*h for f in fragments)
+            if sold:
+                quantity = 0
+            rows.append({"name":name,"group":group,"remaining":quantity})
+        return rows
+
     def _confirm_xianshi_weekly_resources_terminal(
         self,
         context: Any,
@@ -399,6 +422,10 @@ class XianshiResourceTaskMixin:
                 phase=phase,
                 reserved_group=reserved_group,
             )
+            rows = self._xianshi_weekly_resource_rows(context)
+            if rows:
+                observation["terminal"] = all(r["remaining"] is not None and (r["remaining"] == 0 or (phase != "midnight" and r["group"] == reserved_group)) for r in rows)
+                self._log("detail", f"仙市_每周资源：商品剩余 {rows}")
             if not observation["page_loaded"]:
                 self._log("detail", f"仙市_每周资源：未确认列表加载，页面OCR={text!r}")
             key = (
@@ -440,7 +467,11 @@ class XianshiResourceTaskMixin:
         return None
 
     def _claim_xianshi_weekly_resource_slot(self, context: Any, slot: str, expected_group: str):
-        landed = yield from context.wait_click_then_scene(247, slot, 316)
+        landed = yield from context.wait_click_then_scene(247, slot, [316, 392])
+        if int(getattr(landed, "id", landed)) == 392:
+            yield from context.wait_click_then_scene(392, "返回", 247)
+            self._log("skip", f"仙市_每周资源：{slot} 已变为付费商品，{expected_group} 无可领免费项；仍须复核列表终态")
+            return {"status": "exhausted", "item": None}
         if int(getattr(landed, "id", landed)) != 316:
             raise RuntimeError(
                 f"仙市_每周资源：{slot} 未进入资源详情 #316，实际为 #{landed}，停止领取"
