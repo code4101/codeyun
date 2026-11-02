@@ -469,30 +469,24 @@ def dispatch(it: dict[str, Any], st: dict[str, Any], root: Path, cfg: dict[str, 
 
 
 WRITER_TIMEOUT = 3600
-# Writer chain: the configured OpenAI API resource, then free OpenCode Go (ds pair), then Claude Code sonnet.
-WRITERS = ('openai', 'ds', 'sonnet')
 
 
 def stopped(st: dict[str, Any], cfg: dict[str, Any]) -> bool:
-    """A material on the writer chain stops only after every tier failed once; others after max_failures."""
-    if any(st.get(f'{w}_failed') for w in WRITERS):
-        return all(st.get(f'{w}_failed') for w in WRITERS)
+    """Bound retries, including legacy state with per-provider failure flags."""
     return st.get('failures', 0) >= cfg['max_failures']
 
 
 def next_writer(st: dict[str, Any]) -> str:
-    return next((w for w in WRITERS if not st.get(f'{w}_failed')), WRITERS[-1])
+    """Failures never change the configured billing resource."""
+    return 'openai'
 
 
 def writer_command(writer: str, prompt: Path) -> tuple[list[str], Path | None]:
-    """argv (+ stdin file) of one writer tier; every tier prints a JSON result whose attempts are logged."""
-    if writer == 'sonnet':
-        # The prompt goes through stdin: claude.CMD on Windows cannot take a long multi-line argument.
-        return [shutil.which('claude') or 'claude', '-p', '--model', 'sonnet', '--permission-mode',
-                'bypassPermissions', '--output-format', 'json'], prompt
+    """Use the configured SkillDep resource; reject stale fallback selections."""
+    if writer != 'openai':
+        raise ValueError('SkillDep writers must use the configured OpenAI resource')
     # Writing a crawler needs the stronger writer profile (finalize keeps the cheap base model / low effort).
-    pick = (['--business', 'skilldep-materials', '--role', 'main', '--openai-profile', 'writer'] if writer == 'openai'
-            else ['--pair', 'ds'])
+    pick = ['--business', 'skilldep-materials', '--role', 'main', '--openai-profile', 'writer']
     return [sys.executable, '-m', 'backend.core.agents.cli', 'run', *pick, '--directory', str(REPO_ROOT),
             '--prompt-file', str(prompt), '--timeout', str(WRITER_TIMEOUT)], None
 TRIAL_SECONDS = 300
@@ -524,8 +518,6 @@ def _writer_failed(root: Path, mid: str, st: dict[str, Any], why: str) -> None:
     """Count one failure; new attempts keep the configured resource and max_failures bound."""
     st['failures'] = st.get('failures', 0) + 1
     st['last_error'] = f"{_now()} {st.get('writer')} {why}"[:500]
-    if st.get('writer') in WRITERS:
-        st[f"{st['writer']}_failed"] = True  # the next write goes one tier down the chain
     path = root / 'adapters' / f'{mid}.json'
     if path.is_file():
         path.replace(path.with_name(f"{mid}.rejected-{st.get('writer')}.json"))

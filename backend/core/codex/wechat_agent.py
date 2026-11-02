@@ -77,7 +77,7 @@ OWNER_INSTRUCTIONS = """你通过考勤机器人（微信号 code4102，旧昵�
 同一问题的补充、截图、纠正归入同组；不同问题分别处理和回复，不能因最新问题丢弃其他未完成事项。
 当最终回复包含多个独立问题时，每组正文前单独写 CODECLAW_REPLY_TO: seq1,seq2，关联该组尚未回复的原消息。
 seq 必须取自工程提交的微信消息或 pending 列表，同一 seq 不重复归组；第一项选择最适合作为引用的问题。
-这是工程拆分指令，用户无需填写；工程会移除指令、按组发送并加原消息文字引用，目前不生成微信原生引用卡片。
+这是工程拆分指令，用户无需填写；工程会移除指令、按组发送并加原消息文字引用。用户指定引用某条消息时按 reply_quote_instruction 输出 CODECLAW_QUOTE。
 只有一个问题时可以直接返回自然语言。分组后每组都先说结果，保留尚未完成事项与实际验证限制。
 多个独立问题可分阶段返回已完成组，不必等待全部完成。仅关联本次实际答复的消息，未答复问题由工程保留并继续提交。
 每轮优先回答当前提问，简单追问或状态询问先简短答复，不等待其他耗时任务全部结束。待办继续推进，但不把所有待办、已发送结果和历史背景重新汇总进当前回答。多项待办只完成部分时，必须用 CODECLAW_REPLY_TO 标记实际答复的消息，保留其余待办。
@@ -99,6 +99,20 @@ backend.core.messaging.wechat_resource_acquisition.acquire_message_resources(acc
 执行、文件生成和验证须有真实证据；未完成不能声称完成。工程在发送前传入补充时，迭代尚未发送的回答。
 """
 
+
+REPLY_QUOTE_INSTRUCTION = (
+    "用户指定引用，或回答较早问题、多个话题交错、夹有其他发言而容易混淆答复对象时，主动引用对应原问题（微信原生引用卡片）。"
+    "紧接且指向清楚的问答直接回答，不逐条机械引用。引用后正文直接给答案，不再写‘关于你刚才的问题’或复述原题来解释答复对象。"
+    "先只读定位目标："
+    "python 调 backend.core.messaging.wechat_media_delivery.find_quote_targets(chat_id, sender_account_id=本账号, "
+    "local_id=消息ID 或 text=原文片段)，chat_id 与账号取自本轮消息；按文字查指定历史消息时排除承载查找指令的请求消息，"
+    "主动引用本轮问题则直接用该问题的 local_id，不要排除目标问题，"
+    "text 只查最近300条、更早须用 local_id；"
+    "或 GET /api/wechat-archive/quote-targets 同名参数。status=found 时在候选 text 单独一行写 "
+    "CODECLAW_QUOTE: <target.local_id>，正文首行就是引用回复内容；ambiguous 列出候选请用户指明，"
+    "missing/unquotable 如实说明，均不写该指令。每条回复至多一个 CODECLAW_QUOTE，且只用于单组回复。"
+    "工程会剥离指令、按当前聊天和账号再次核验后发送；引用失败会如实提示。不要自己发送微信或调用 quote_reply。"
+)
 
 AGENT_INSTRUCTIONS += '\n' + OPERATIONAL_REPLY_INSTRUCTIONS
 OWNER_INSTRUCTIONS += '\n' + OPERATIONAL_REPLY_INSTRUCTIONS

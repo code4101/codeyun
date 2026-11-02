@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from typing import Any
 
 from sqlmodel import Session
@@ -21,7 +22,7 @@ from backend.core.ai.chat_user_config import (
     list_user_ai_chat_custom_provider_configs,
 )
 from backend.core.ai.ollama_access_keys import ensure_ollama_access_key_allowed
-from backend.core.agents.policy import read_official_ds_key
+from backend.core.agents.policy import load_config as load_agent_config, read_official_ds_key
 from backend.core.system_ai_resources import (
     SystemAiResourceError,
     resolve_system_ai_resource,
@@ -53,14 +54,18 @@ AI_APP_DS_PROVIDER = DS_RESOURCE_ID
 AI_APP_DS_FLASH_MODEL = OPENCODE_GO_DEFAULT_MODEL
 AI_APP_GIT_COMMIT_DEFAULT_PROVIDER = AI_APP_OLLAMA_PROVIDER
 AI_APP_GIT_COMMIT_DEFAULT_MODEL = AI_APP_OLLAMA_GIT_COMMIT_MODEL
-AI_APP_CODEX_DIARY_DEFAULT_PROVIDER = AI_APP_DS_PROVIDER
-AI_APP_CODEX_DIARY_DEFAULT_MODEL = AI_APP_DS_FLASH_MODEL
+# Share the same official API resource as SkillDep; no provider fallback.
+_OPENAI_RESOURCE = load_agent_config()['resources']['openai']
+AI_APP_OPENAI_PROVIDER = _OPENAI_RESOURCE['system_provider_id']
+AI_APP_OPENAI_MODEL = _OPENAI_RESOURCE['primary']['model']
+AI_APP_CODEX_DIARY_DEFAULT_PROVIDER = AI_APP_OPENAI_PROVIDER
+AI_APP_CODEX_DIARY_DEFAULT_MODEL = AI_APP_OPENAI_MODEL
 _CODEX_CLI_PROVIDER_ALIASES = {"codex", "codex-cli", "custom-codex-cli"}
 _AI_APP_DEFAULTS: dict[str, tuple[str, str]] = {
     AI_APP_NOTE_TAXONOMY: (AI_APP_CODEX_CLI_PROVIDER, AI_APP_CODEX_DEFAULT_MODEL),
     AI_APP_GIT_COMMIT: (AI_APP_GIT_COMMIT_DEFAULT_PROVIDER, AI_APP_GIT_COMMIT_DEFAULT_MODEL),
     AI_APP_CODEX_DIARY: (AI_APP_CODEX_DIARY_DEFAULT_PROVIDER, AI_APP_CODEX_DIARY_DEFAULT_MODEL),
-    AI_APP_CODEX_DAILY_SUMMARY: (AI_APP_DS_PROVIDER, AI_APP_DS_FLASH_MODEL),
+    AI_APP_CODEX_DAILY_SUMMARY: (AI_APP_OPENAI_PROVIDER, AI_APP_OPENAI_MODEL),
     AI_APP_NOTE_SHEET_CLOCKIN_LINK_DETECTION: ('cc', ''),
     AI_APP_NOTE_SHEET_EXCEL_IMPORT: ('cc', ''),
     AI_APP_RIME_LINT: (AI_APP_CODEX_CLI_PROVIDER, AI_APP_CODEX_DEFAULT_MODEL),
@@ -69,9 +74,12 @@ _AI_APP_DEFAULTS: dict[str, tuple[str, str]] = {
     AI_APP_ATTENDANCE_PRECHECK: ('cc', ''),
     AI_APP_WECHAT_DAILY_SUMMARY: (AI_APP_CODEX_CLI_PROVIDER, AI_APP_CODEX_DEFAULT_MODEL),
     AI_APP_WECHAT_CHAT_BOOK: (AI_APP_CODEX_CLI_PROVIDER, AI_APP_CODEX_DEFAULT_MODEL),
-    AI_APP_SKILL_BOOK_TRANSLATION: (AI_APP_DS_PROVIDER, AI_APP_DS_FLASH_MODEL),
-    AI_APP_LIBRARY_QA: (AI_APP_DS_PROVIDER, AI_APP_DS_FLASH_MODEL),
+    AI_APP_SKILL_BOOK_TRANSLATION: (AI_APP_OPENAI_PROVIDER, AI_APP_OPENAI_MODEL),
+    AI_APP_LIBRARY_QA: (AI_APP_OPENAI_PROVIDER, AI_APP_OPENAI_MODEL),
 }
+_OPENAI_DEFAULT_APP_IDS = frozenset(
+    key for key, (provider, _) in _AI_APP_DEFAULTS.items() if provider == AI_APP_OPENAI_PROVIDER
+)
 _LOCAL_CC_APP_IDS = frozenset(key for key, (provider, _) in _AI_APP_DEFAULTS.items() if provider == 'cc')
 SYSTEM_AI_RESOURCE_FALLBACK_POLICIES: dict[str, frozenset[str]] = {
     AI_APP_LIBRARY_QA: frozenset({AI_APP_DEEPSEEK_PROVIDER}),
@@ -212,6 +220,8 @@ def _coerce_app_config_for_app(app_id: str, item: dict[str, Any]) -> dict[str, A
     if app_id in _LOCAL_CC_APP_IDS:
         return {**item, 'provider': 'cc', 'model': ''}
     provider = str(item.get("provider") or "").strip().lower()
+    if app_id in _OPENAI_DEFAULT_APP_IDS and not provider:
+        return {**item, 'provider': AI_APP_OPENAI_PROVIDER, 'model': AI_APP_OPENAI_MODEL}
     # Persist the logical DS resource; transport/model selection is shared.
     if provider in {AI_APP_DS_PROVIDER, OPENCODE_GO_PROVIDER_ID}:
         return {
@@ -382,6 +392,24 @@ def save_user_ai_app_config(
     }
 
 
+def migrate_openai_app_defaults(session: Session, user_id: int) -> list[str]:
+    """Move saved DS defaults to OpenAI once, preserving disabled flags and other custom providers.
+
+    This is an explicit maintenance operation, not read-time coercion: users can
+    still select DS later. Missing settings already inherit the new defaults.
+    """
+    changed = []
+    for app_id in sorted(_OPENAI_DEFAULT_APP_IDS):
+        item = get_user_ai_app_config(session, user_id, app_id)
+        if (item['updated_at'] is None
+                or item['provider'] in {'', AI_APP_DS_PROVIDER, AI_APP_DEEPSEEK_PROVIDER, OPENCODE_GO_PROVIDER_ID}
+                or _is_codex_cli_provider(item['provider'])):
+            save_user_ai_app_config(session, user_id, app_id, enabled=item['enabled'],
+                                    provider=AI_APP_OPENAI_PROVIDER, model=AI_APP_OPENAI_MODEL)
+            changed.append(app_id)
+    return changed
+
+
 def resolve_ai_app_runtime_config(
     *,
     session: Session,
@@ -401,7 +429,7 @@ def resolve_ai_app_runtime_config(
         app_config = (
             get_user_ai_app_config(session, current_user.id, normalized_app_id)
             if current_user is not None
-            else {"provider": "", "model": "", "enabled": True}
+            else _default_app_config(normalized_app_id)
         )
         configured_provider = str(app_config.get("provider") or "").strip().lower()
         resolved_provider = (provider or configured_provider or get_default_ai_provider_id()).strip().lower()
@@ -413,6 +441,23 @@ def resolve_ai_app_runtime_config(
         resolved_base_url = (base_url or "").strip()
         resolved_api_key = (api_key or "").strip()
         resolved_model = (model or "").strip() or str(app_config.get("model") or "").strip()
+
+        if normalized_app_id in _OPENAI_DEFAULT_APP_IDS and resolved_provider == AI_APP_OPENAI_PROVIDER:
+            system_runtime = resolve_system_ai_resource(session=session, provider_id=resolved_provider)
+            expected_url = _OPENAI_RESOURCE['primary']['base_url']
+            if system_runtime.get('base_url') != expected_url or not system_runtime.get('api_key'):
+                raise AiAppConfigError('官方 OpenAI API 资源未配置或地址不匹配')
+            return {
+                'app': app_id, 'resource': 'openai', 'provider': resolved_provider,
+                'base_url': expected_url, 'api_key': system_runtime['api_key'],
+                'model': resolved_model or AI_APP_OPENAI_MODEL,
+                'extra_providers': tuple(
+                    replace(p, resource='openai', provider=_OPENAI_RESOURCE['primary']['provider'])
+                    if p.id == resolved_provider else p
+                    for p in system_runtime.get('extra_providers') or ()
+                ),
+                'resource_scope': 'system', 'system_resource_id': system_runtime['system_resource_id'],
+            }
 
         if resolved_provider == AI_APP_DS_PROVIDER:
             # DS always uses the shared official route and credential reader.

@@ -81,3 +81,16 @@ def test_explicit_max_tokens_is_kept():
     payload = {"model": "claude-haiku-5-5", "max_tokens": 1024}
     _apply_default_max_tokens(payload)
     assert payload["max_tokens"] == 1024
+
+
+def test_official_openai_resource_applies_reasoning_to_stream_and_tool_calls(captured):
+    from dataclasses import replace
+    provider = replace(_provider(), resource='openai', base_url='https://api.openai.com/v1')
+    _chat_with_openai_compatible(provider, messages=[{'role': 'user', 'content': 'hi'}],
+                                model='gpt-6-luna', system_prompt=None, temperature=0.3,
+                                tools=[], tool_choice='auto')
+    list(_stream_chat_with_openai_compatible(provider, messages=[{'role': 'user', 'content': 'hi'}],
+                                             model='gpt-6-luna', system_prompt=None, temperature=0))
+    for payload in captured:
+        assert 'temperature' not in payload and payload['reasoning_effort'] == 'low'
+    assert captured[0]['tools'] == [] and captured[0]['tool_choice'] == 'auto'

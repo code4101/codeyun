@@ -21,7 +21,7 @@ import {
 } from '@/utils/noteProgress';
 
 export type NoteDocResourceRole = 'none' | 'deny' | 'viewer' | 'editor' | 'manager';
-export type NoteDocAccessSubjectType = 'anonymous' | 'user';
+export type NoteDocAccessSubjectType = 'anonymous' | 'authenticated' | 'user';
 export type NoteId = number;
 export type NoteRef = NoteId | string;
 export type NoteKey = string;

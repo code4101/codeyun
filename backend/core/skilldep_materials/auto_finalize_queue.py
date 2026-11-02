@@ -236,13 +236,9 @@ def success_rate(root: Path, hours: int = 24) -> dict[str, Any]:
     return {'hours': hours, 'total': total, 'ok': ok, 'rate': round(ok / total, 3) if total else None}
 
 
-# Model tiers in fallback order: OpenAI API resource, free OpenCode Go (ds pair), Claude Code sonnet.
-MODEL_TIERS = ('openai', 'ds', 'sonnet')
-
-
 def model_tier(failures: int) -> str:
-    """Each failed model run moves the material one tier down the chain."""
-    return MODEL_TIERS[min(failures, len(MODEL_TIERS) - 1)]
+    """Retries retain the configured resource; MAX_FAILURES bounds execution."""
+    return 'openai'
 
 
 def build_command(item: dict[str, Any], prompt_file: Path) -> list[str]:
@@ -250,10 +246,9 @@ def build_command(item: dict[str, Any], prompt_file: Path) -> list[str]:
         module = FINALIZERS[item['material_id']]
         extra = ['--material', item['material_id'], '--build'] if module == 'biligame_wiki_finalizer' else []
         return [sys.executable, '-m', f'backend.core.skilldep_materials.{module}', *extra, '--register']
-    if item['tier'] == 'sonnet':
-        return ['claude', '-p', '--model', 'sonnet', '--permission-mode', 'bypassPermissions', '--output-format',
-                'json', prompt_file.read_text(encoding='utf-8')]
-    pick = ['--pair', 'ds'] if item['tier'] == 'ds' else ['--business', 'skilldep-materials', '--role', 'main']
+    if item['tier'] != 'openai':
+        raise ValueError('SkillDep finalizers must use the configured OpenAI resource')
+    pick = ['--business', 'skilldep-materials', '--role', 'main']
     return [sys.executable, '-m', 'backend.core.agents.cli', 'run', *pick,
             '--directory', str(REPO_ROOT), '--prompt-file', str(prompt_file), '--timeout', '3600']
 

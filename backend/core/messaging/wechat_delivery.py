@@ -58,6 +58,20 @@ def prepare_reply(text: str, sources: list[dict], *, private: bool, limit: int =
     return ReplyPlan(manifest, parts, {seq for group in groups for seq in group.get('question_seqs', [])}, notes)
 
 
+def quote_first_line(plan: ReplyPlan) -> ReplyPlan:
+    """A native card supplies the source; quote the answer's first line, without a duplicate textual source header."""
+    if len(plan.groups) == 1 and plan.groups[0].get('quote_text') and plan.parts and plan.parts[0][0] == 'text':
+        prefix = f"回复「{plan.groups[0]['quote_text']}」\n\n"
+        if plan.parts[0][1].startswith(prefix):
+            plan.parts[0] = ('text', plan.parts[0][1][len(prefix):])
+            plan.groups[0]['text'] = plan.groups[0]['text'].removeprefix(prefix)
+            plan.groups[0]['quote_mode'] = 'native'
+    if plan.parts and plan.parts[0][0] == 'text' and '\n' in plan.parts[0][1].strip():
+        head, rest = plan.parts[0][1].strip().split('\n', 1)
+        plan.parts[0:1] = [('text', head)] + ([('text', rest)] if rest.strip() else [])
+    return plan
+
+
 def deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, **kwargs) -> str:
     """Serialize ordinary replies and mirrored results for one recipient."""
     from filelock import FileLock
@@ -77,13 +91,15 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
                   task_reviewed_seqs: list[int] | None = None,
                   dot_request_id: str | None = None,
                   attachment_retry_delay: float | None = None,
-                  quote_local_id: int | None = None, quote_sender=None) -> str:
+                  quote_local_id: int | None = None, quote_sender=None, quote_required: bool = False) -> str:
     """Return sent/uncertain/stale; partial groups retain every omitted question.
 
     With ``quote_sender`` and ``quote_local_id`` the first text part goes through
     ``quote_sender`` (``None`` = not needed, send normally). A quote that
     definitely did not leave (``committed is False``) falls back to the normal
-    send; anything possibly sent freezes the reply as uncertain.
+    send; anything possibly sent freezes the reply as uncertain. With
+    ``quote_required`` (a user-requested quote) no failure falls back: the
+    reply freezes and the receipt keeps the exception's real ``committed``.
     """
     key = hook['key']
     identity = max(plan.question_seqs) if plan.question_seqs else through
@@ -113,7 +129,7 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
             if kind == 'text':
                 result = None
                 if quote_sender is not None and quote_local_id is not None and not receipts:
-                    result = _quote_part(quote_sender, hook, quote_local_id, part, stop_event)
+                    result = send_quoted_part(quote_sender, hook, quote_local_id, part, stop_event, quote_required)
                 if result is None:
                     result = sender(hook['chat_id'], part, sender_account_id=hook['account_id'])
             else:
@@ -130,7 +146,7 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
         store.finish_reply(reply_id, 'sent', receipts[0] if len(receipts)==1 else {'parts':receipts})
         return 'sent'
     except Exception as exc:
-        store.finish_reply(reply_id, 'uncertain', {'error':str(exc)})
+        store.finish_reply(reply_id, 'uncertain', {'error':str(exc), 'committed':getattr(exc, 'committed', None)})
         return 'uncertain'
 
 
@@ -157,11 +173,11 @@ def _unsent_attachment_notice(sender, hook: dict, kind: str, part: str, exc: Exc
     return result
 
 
-def _quote_part(quote_sender, hook: dict, local_id: int, part: str, stop_event) -> dict | None:
+def send_quoted_part(quote_sender, hook: dict, local_id: int, part: str, stop_event, required: bool = False) -> dict | None:
     try:
         return quote_sender(hook['chat_id'], local_id, part, sender_account_id=hook['account_id'], stop_event=stop_event)
     except Exception as exc:
-        if getattr(exc, 'committed', None) is not False:
+        if required or getattr(exc, 'committed', None) is not False:
             raise
         import logging
         logging.getLogger(__name__).warning('引用回复未发出，改普通发送：%s: %s', type(exc).__name__, exc)

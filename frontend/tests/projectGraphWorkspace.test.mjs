@@ -31,7 +31,7 @@ const mocks = {
     const render=items=>items.map(item=>item.children?h('section',{'data-menu':item.id},render(item.children)):h('button',{'data-command':item.id,onClick:()=>emit('select',item.id)},item.label));
     return()=>h('header',{class:'workspace-menu'},render(p.items))}}`,
   storage: `export const docs=[{id:'a',title:'Alpha',folderId:'nested',bytes:new Uint8Array(),revision:1},{id:'b',title:'Beta',bytes:new Uint8Array(),revision:1}]; export const browserGraphStorage={}; export const listBrowserGraphDocuments=async()=>docs; export const listGraphFolders=async()=>[{id:'parent',title:'Parent',parentId:''},{id:'nested',title:'Nested',parentId:'parent'},{id:'empty',title:'Empty',parentId:''}]; export const changeGraphLibrary=async action=>{Object.assign(docs.find(doc=>doc.id===action.id),action)}; export const portableCalls={count:0}; export const listCalls={count:0}; export const nodeDocumentCalls=[]; export const createGraphLibrary=()=>({ownerId:1,nodeDocument:async(...args)=>{nodeDocumentCalls.push(args);return {documentId:"9"}},portable:async()=>{portableCalls.count++;return {bytes:new Uint8Array([1]),unavailable:0}},storage:browserGraphStorage,change:changeGraphLibrary,migrateBrowser:async()=>{},list:async()=>(listCalls.count++,{documents:docs.map(doc=>({...doc})),folders:await listGraphFolders()})});`,
-  editor: `import {h} from 'vue'; export const control={fail:false,flushes:0,downloads:0,command:null,presented:true,hold:null}; export default {props:['documentId','storage','title'],setup(p,{expose,emit}){control.command=value=>emit('command',value);control.saved=value=>emit('saved',value);control.references=[];control.persist=()=>p.storage.write(p.documentId,p.title,new Uint8Array([1]),0);expose({setReference(id,value){control.references.push([id,value])},refreshMenu(){},executeMenu(){},focusAuxiliary(){},closeAuxiliary(){},flush:async()=>{control.flushes++; if(control.hold)await control.hold; if(control.fail)throw new Error('save failed')},flushBeforeLeave:async()=>{if(!control.presented)return; control.flushes++; if(control.hold)await control.hold; if(control.fail)throw new Error('save failed')},exportDocument(){control.downloads++}});return()=>h('div',{'data-editor':p.documentId},'canvas')}};`,
+  editor: `import {h} from 'vue'; export const control={fail:false,flushes:0,downloads:0,command:null,presented:true,hold:null}; export default {props:['documentId','storage','title'],setup(p,{expose,emit}){control.command=value=>emit('command',value);control.saved=value=>emit('saved',value);control.references=[];control.persist=()=>p.storage.write(p.documentId,p.title,new Uint8Array([1]),0);expose({isPresented:()=>control.presented,setReference(id,value){control.references.push([id,value])},refreshMenu(){},executeMenu(){},focusAuxiliary(){},closeAuxiliary(){},flush:async()=>{control.flushes++; if(control.hold)await control.hold; if(control.fail)throw new Error('save failed')},flushBeforeLeave:async()=>{if(!control.presented)return; control.flushes++; if(control.hold)await control.hold; if(control.fail)throw new Error('save failed')},exportDocument(){control.downloads++}});return()=>h('div',{'data-editor':p.documentId},'canvas')}};`,
 }
 const compiled = await build({
  stdin:{contents:`export {default as Page} from './src/plugins/modules/project-graph/GraphWorkspace.vue'; export {control} from 'editor-mock'; export {route} from 'vue-router'; export {portableCalls,docs,listCalls,nodeDocumentCalls} from './storage';`,resolveDir:frontend},bundle:true,write:false,format:'esm',platform:'node',
@@ -207,5 +207,27 @@ test('PG saves and node document references never re-fetch the file tree or lock
  assert.equal(listCalls.count,before,'a save updates its own row in place')
  assert.equal(document.querySelector('[inert]'),null)
  assert.equal(document.body.textContent.includes('选择一个对象，阅读正文。'),false)
+ app.unmount(); route.query={doc:'a'}; localStorage.clear()
+})
+
+test('PG keeps recent presented canvases alive: switching back reuses the same editor, hidden ones are parked', async () => {
+ localStorage.clear(); Object.assign(control,{fail:false,presented:true,hold:null})
+ localStorage.setItem('codeyun.project-graph.tabs:1', JSON.stringify(['a','b'])); route.query={doc:'a'}
+ const lists=listCalls.count
+ const tab=name=>[...document.querySelectorAll('[role="tab"]')].find(el=>el.textContent.includes(name))
+ const app=createApp(Page); app.directive('context-menu',{}); app.mount('#app'); await settle(); await settle()
+ assert.equal(listCalls.count,lists+1,'opening reads the file list once')
+ const alpha=document.querySelector('[data-editor="a"]')
+ tab('Beta').click(); await settle(); await settle()
+ assert.equal(route.query.doc,'b')
+ assert.equal(document.querySelector('[data-editor="a"]'),alpha,'the left canvas stays loaded')
+ assert.ok(alpha.closest('.editor-slot').classList.contains('parked'))
+ assert.equal(document.querySelector('[data-editor="b"]').closest('.editor-slot').classList.contains('parked'),false)
+ tab('Alpha').click(); await settle(); await settle()
+ assert.equal(document.querySelector('[data-editor="a"]'),alpha,'switching back shows the same editor without reloading')
+ assert.equal(alpha.closest('.editor-slot').classList.contains('parked'),false)
+ assert.ok(document.querySelector('[data-editor="b"]').closest('.editor-slot').classList.contains('parked'))
+ document.querySelector('[aria-label="关闭 Beta.prg"]').click(); await settle(); await settle()
+ assert.equal(document.querySelector('[data-editor="b"]'),null,'closing a tab closes its hidden editor')
  app.unmount(); route.query={doc:'a'}; localStorage.clear()
 })

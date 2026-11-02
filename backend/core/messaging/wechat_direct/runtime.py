@@ -144,8 +144,11 @@ class DirectRuntime:
         worker = self.workers.get(chat['key'])
         live = worker.runtime_status() if worker else None
         wake_state = worker.wake_status(chat) if worker else None
-        return '\n'.join(commands.status_lines(chat, self.store.latest_turn(chat['key']), live, now=time.time(),
-                                               wake=wake_state))
+        lines = commands.status_lines(chat, self.store.latest_turn(chat['key']), live, now=time.time(), wake=wake_state)
+        pending = self.store.uncertain_sends(chat['key'])
+        if pending:
+            lines.append('发送待核验（已暂停新任务）：' + '、'.join(str(r['id']) for r in pending))
+        return '\n'.join(lines)
 
     def send_full(self, chat: dict, row: dict):
         turn = self.store.last_replied_turn(chat['key'])

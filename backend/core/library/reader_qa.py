@@ -9,10 +9,11 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup, NavigableString, Tag
+from backend.core.ai.app_config import AI_APP_OPENAI_MODEL
 
 CONTEXT_LIMIT = 16_000
 HISTORY_LIMIT = 6_000
-MODEL = "deepseek-v4-flash"
+MODEL = AI_APP_OPENAI_MODEL
 
 
 @dataclass
@@ -125,7 +126,7 @@ def answer_question(context: dict, question: str, history: list[dict], runtime: 
     from backend.core.tools.reading_web import TOOLS, ReadingWebError, search_web, read_webpage
     if not context["sources"]:
         return {"answer": "请先完成本页 OCR，再提问书中内容。" if any("OCR" in warning for warning in context.get("warnings", [])) else "请先加载书籍正文。",
-                "model": MODEL, "sources": [], "context": context}
+                "model": runtime.get('model') or MODEL, "sources": [], "context": context}
     system = (
         "你是图书馆阅读助手，用 Markdown 和简洁中文回答。先给结论与已知事实；简单事实问题用一句话，不补例子和背景。"
         "一般问题默认 1–3 个短段或 3–5 个要点，约 100–200 字；用户要求详细时再展开。"

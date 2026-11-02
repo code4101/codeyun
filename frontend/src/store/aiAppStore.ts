@@ -73,7 +73,7 @@ function buildDefaultAppConfig(appId?: AiAppId): AiAppRuntimeConfig {
 
   return {
     enabled: true,
-    provider: appId === 'codex-diary' ? 'ds' : appId === 'note-taxonomy' ? 'codex-cli' : '',
+    provider: appId === 'note-taxonomy' ? 'codex-cli' : '',
     model: '',
     updatedAt: null,
   }

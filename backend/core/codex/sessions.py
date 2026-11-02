@@ -20,7 +20,10 @@ from backend.core.temp_paths import codeyun_temp_root
 from sqlmodel import Session, delete, select
 
 from backend.core.ai.chat import chat_with_provider
-from backend.core.ai.app_config import AI_APP_CODEX_DAILY_SUMMARY, AiAppConfigError, resolve_ai_app_runtime_config
+from backend.core.ai.app_config import (
+    AI_APP_CODEX_DAILY_SUMMARY, AI_APP_OPENAI_PROVIDER, AI_APP_OPENAI_MODEL,
+    AiAppConfigError, resolve_ai_app_runtime_config,
+)
 from backend.db import engine
 from backend.core.notes.semantics import (
     NOTE_CATEGORY_BUILTIN_KEYS,
@@ -43,9 +46,9 @@ from backend.models import (
 
 _CODEX_CACHE_LOCK = threading.Lock()
 _CODEX_DAILY_SUMMARY_TIMEZONE = "Asia/Shanghai"
-_CODEX_DAILY_SUMMARY_PROVIDER_ID = "deepseek"
-_CODEX_DAILY_SUMMARY_GENERATED_BY = "deepseek"
-_CODEX_DAILY_SUMMARY_DEFAULT_MODEL = "deepseek-v4-pro"
+_CODEX_DAILY_SUMMARY_PROVIDER_ID = AI_APP_OPENAI_PROVIDER
+_CODEX_DAILY_SUMMARY_GENERATED_BY = "openai"
+_CODEX_DAILY_SUMMARY_DEFAULT_MODEL = AI_APP_OPENAI_MODEL
 _CODEX_DAILY_SUMMARY_TIMEOUT_SECONDS = 900.0
 _CODEX_DAILY_SUMMARY_PROMPT_VERSION = "2026-04-23.hierarchical-note-types-v1"
 _CODEX_DAILY_SUMMARY_HEARTBEAT_INTERVAL_SECONDS = 2.0
@@ -1706,13 +1709,14 @@ def _resolve_codex_daily_summary_runtime_config(
         "model": _CODEX_DAILY_SUMMARY_DEFAULT_MODEL,
         "extra_providers": (),
     }
-    if session is None or user_id is None:
-        return runtime
+    if session is None:
+        with Session(engine) as owned_session:
+            return _resolve_codex_daily_summary_runtime_config(owned_session, user_id)
 
     try:
         app_runtime = resolve_ai_app_runtime_config(
             session=session,
-            current_user=session.get(User, int(user_id)),
+            current_user=session.get(User, int(user_id)) if user_id is not None else None,
             app_id=AI_APP_CODEX_DAILY_SUMMARY,
         )
         runtime["provider_id"] = str(app_runtime.get("provider") or _CODEX_DAILY_SUMMARY_PROVIDER_ID)
@@ -2457,8 +2461,8 @@ def _build_codex_daily_summary_result_from_source(
         type_items=list(source["type_items"]),
         turn_records=list(source["turn_records"]),
     )
-    resolved_model = _resolve_codex_daily_summary_model(model or str(runtime_config.get("model") or ""))
     runtime_config = runtime_config or _resolve_codex_daily_summary_runtime_config(None, None)
+    resolved_model = _resolve_codex_daily_summary_model(model or str(runtime_config.get("model") or ""))
     if callable(before_codex_call):
         before_codex_call()
     response = chat_with_provider(
@@ -2473,7 +2477,7 @@ def _build_codex_daily_summary_result_from_source(
     )
     summary_text = str(response.get("content") or "").strip()
     if not summary_text:
-        raise ValueError("DeepSeek 没有返回有效的日报总结")
+        raise ValueError("AI 没有返回有效的日报总结")
 
     return {
         **result_base,
@@ -2738,7 +2742,7 @@ def _run_codex_daily_summary_worker(
             return
 
         def _before_codex_call() -> None:
-            apply_stage("running_deepseek", "调用 DeepSeek 生成日报", source=source)
+            apply_stage("running_ai", "调用 AI 生成日报", source=source)
             start_heartbeat()
 
         result = _build_codex_daily_summary_result_from_source(

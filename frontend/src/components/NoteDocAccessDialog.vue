@@ -7,47 +7,14 @@
     class="note-doc-access-dialog"
   >
     <div v-loading="accessDialogLoading" class="resource-access-body">
-      <div class="resource-access-row">
-        <label class="resource-access-label">游客</label>
-        <el-select v-model="accessAnonymousRole" class="resource-access-control">
-          <el-option value="none" label="无权限" />
-          <el-option value="viewer" label="只读" />
-        </el-select>
+      <div v-for="row in functionRows" :key="row.id" class="resource-access-function">
+        <div class="resource-access-function-head"><strong>{{ row.label }}</strong><span>{{ row.description }}</span></div>
+        <AccessMembersField :members="row.members" :shared="row.shared" @add="addMember(row.id, $event)" @remove="removeMember(row.id, $event)" />
       </div>
-
-      <div class="resource-access-users-header">
-        <span>指定用户</span>
-        <el-button size="small" @click="addAccessUserGrant">添加</el-button>
+      <div v-if="denied.length" class="resource-access-function">
+        <div class="resource-access-function-head"><strong>禁止访问</strong><span>即使属于注册用户或游客也不能打开</span></div>
+        <AccessMembersField :members="denied" :shared="[]" placeholder="添加禁止" @add="addDenied" @remove="removeMember('deny', $event)" />
       </div>
-
-      <div v-if="accessUserGrants.length" class="resource-access-users">
-        <div v-for="grant in accessUserGrants" :key="grant.key" class="resource-access-user-row">
-          <el-input
-            v-model="grant.username"
-            class="resource-access-username"
-            placeholder="username"
-            :title="grant.nickname || grant.username"
-          />
-          <el-select v-model="grant.role" class="resource-access-role">
-            <el-option
-              v-for="option in userAccessRoleOptions"
-              :key="option.value"
-              :value="option.value"
-              :label="option.label"
-            />
-          </el-select>
-          <button
-            type="button"
-            class="resource-access-remove"
-            title="移除"
-            aria-label="移除"
-            @click="removeAccessUserGrant(grant.key)"
-          >
-            -
-          </button>
-        </div>
-      </div>
-      <div v-else class="resource-access-empty">未指定用户</div>
       <slot />
     </div>
 
@@ -61,7 +28,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
+import AccessMembersField, { type AccessCandidate, type AccessMember } from './AccessMembersField.vue';
 import {
+  type NoteDocAccessSubjectType,
   fetchNoteDocAccess,
   type NoteDocResourceAccessGrantItem,
   type NoteDocResourceAccessGrantUpdate,
@@ -72,15 +41,20 @@ import {
   updateNoteDocAccess,
 } from '@/api/notes';
 
-type AccessAnonymousRole = 'none' | 'viewer';
-
-type AccessUserGrantDraft = {
+/** One subject's functions. Stored as a single role (编辑含查看): view → viewer, edit → editor;
+ * an existing "manager" or "deny" grant is kept as is unless removed here. */
+type AccessSubjectDraft = {
   key: string;
+  subjectType: NoteDocAccessSubjectType;
   username: string;
-  nickname: string;
+  label: string;
   subjectUserId?: number | null;
-  role: Exclude<NoteDocResourceRole, 'none'>;
+  view: boolean;
+  edit: boolean;
+  manager: boolean;
+  deny: boolean;
 };
+type FunctionId = 'view' | 'edit' | 'deny';
 
 const props = defineProps<{
   modelValue: boolean;
@@ -96,8 +70,7 @@ const emit = defineEmits<{
 
 const accessDialogLoading = ref(false);
 const accessDialogSaving = ref(false);
-const accessAnonymousRole = ref<AccessAnonymousRole>('none');
-const accessUserGrants = ref<AccessUserGrantDraft[]>([]);
+const subjects = ref<AccessSubjectDraft[]>([]);
 
 const dialogVisible = computed({
   get: () => props.modelValue,
@@ -106,12 +79,16 @@ const dialogVisible = computed({
 
 const accessDialogTitle = computed(() => `设置权限：${props.title || props.note?.title || '文档'}`);
 
-const userAccessRoleOptions = [
-  { value: 'deny', label: '无权限' },
-  { value: 'viewer', label: '只读' },
-  { value: 'editor', label: '可编辑' },
-  { value: 'manager', label: '可管理' },
-] as const;
+const SIGNED_IN: AccessCandidate = { key: 'authenticated', label: '注册用户' };
+const GUEST: AccessCandidate = { key: 'anonymous', label: '游客' };
+const member = (subject: AccessSubjectDraft, hint = ''): AccessMember => ({ key: subject.key, label: subject.label, hint: hint || undefined });
+const functionRows = computed(() => [
+  { id: 'view' as const, label: '查看', description: '可以打开和阅读', shared: [SIGNED_IN, GUEST],
+    members: subjects.value.filter((item) => item.view).map((item) => member(item, item.edit ? '含于编辑' : '')) },
+  { id: 'edit' as const, label: '编辑', description: '可以修改正文（含查看）', shared: [SIGNED_IN],
+    members: subjects.value.filter((item) => item.edit).map((item) => member(item, item.manager ? '可管理' : '')) },
+]);
+const denied = computed(() => subjects.value.filter((item) => item.deny).map((item) => member(item)));
 
 const getDocRouteRef = (note: Pick<NoteNode, 'id' | 'numeric_id'>) => (
   note.numeric_id && note.numeric_id > 0 ? String(note.numeric_id) : noteKey(note.id)
@@ -123,28 +100,61 @@ const resolvedNoteRef = computed(() => {
   return props.note ? getDocRouteRef(props.note) : '';
 });
 
-function createAccessUserGrantDraft(): AccessUserGrantDraft {
-  return {
-    key: `${Date.now()}:${Math.random().toString(36).slice(2)}`,
-    username: '',
-    nickname: '',
-    subjectUserId: null,
-    role: 'viewer',
-  };
+function subjectLabel(grant: Pick<NoteDocResourceAccessGrantItem, 'subject_type' | 'username' | 'nickname'>) {
+  if (grant.subject_type === 'anonymous') return GUEST.label;
+  if (grant.subject_type === 'authenticated') return SIGNED_IN.label;
+  return grant.nickname ? `${grant.nickname}（${grant.username}）` : grant.username;
 }
 
 function normalizeAccessDialogFromGrants(grants: NoteDocResourceAccessGrantItem[]) {
-  const anonymousGrant = grants.find((grant) => grant.subject_type === 'anonymous');
-  accessAnonymousRole.value = anonymousGrant?.role === 'viewer' ? 'viewer' : 'none';
-  accessUserGrants.value = grants
-    .filter((grant) => grant.subject_type === 'user')
-    .map((grant) => ({
-      key: grant.subject_key,
-      username: grant.username,
-      nickname: grant.nickname,
-      subjectUserId: grant.subject_user_id ?? null,
-      role: grant.role,
-    }));
+  subjects.value = grants.map((grant) => ({
+    key: grant.subject_key,
+    subjectType: grant.subject_type,
+    username: grant.username,
+    label: subjectLabel(grant),
+    subjectUserId: grant.subject_user_id ?? null,
+    view: grant.role !== 'deny',
+    edit: grant.role === 'editor' || grant.role === 'manager',
+    manager: grant.role === 'manager',
+    deny: grant.role === 'deny',
+  }));
+}
+
+function draftFor(candidate: AccessCandidate): AccessSubjectDraft {
+  const existing = subjects.value.find((item) => item.key === candidate.key);
+  if (existing) return existing;
+  const draft: AccessSubjectDraft = {
+    key: candidate.key,
+    subjectType: candidate.key === 'anonymous' || candidate.key === 'authenticated' ? candidate.key : 'user',
+    username: candidate.username ?? '',
+    label: candidate.label,
+    subjectUserId: candidate.userId ?? null,
+    view: false, edit: false, manager: false, deny: false,
+  };
+  subjects.value = [...subjects.value, draft];
+  return draft;
+}
+
+// 编辑含查看: adding 编辑 adds 查看, removing 查看 removes 编辑; either clears a deny.
+function addMember(row: FunctionId, candidate: AccessCandidate) {
+  const draft = draftFor(candidate);
+  draft.deny = false;
+  draft.view = true;
+  if (row === 'edit') draft.edit = true;
+}
+
+function addDenied(candidate: AccessCandidate) {
+  if (!candidate.key.startsWith('user:')) return;
+  Object.assign(draftFor(candidate), { view: false, edit: false, manager: false, deny: true });
+}
+
+function removeMember(row: FunctionId, key: string) {
+  const draft = subjects.value.find((item) => item.key === key);
+  if (!draft) return;
+  if (row === 'deny') draft.deny = false;
+  if (row === 'view') Object.assign(draft, { view: false, edit: false, manager: false });
+  if (row === 'edit') Object.assign(draft, { edit: false, manager: false });
+  subjects.value = subjects.value.filter((item) => item.view || item.deny);
 }
 
 async function loadAccessDialog() {
@@ -155,8 +165,7 @@ async function loadAccessDialog() {
   }
 
   accessDialogLoading.value = true;
-  accessAnonymousRole.value = 'none';
-  accessUserGrants.value = [];
+  subjects.value = [];
   try {
     const detail = await fetchNoteDocAccess(noteRef);
     normalizeAccessDialogFromGrants(detail.grants);
@@ -169,37 +178,13 @@ async function loadAccessDialog() {
   }
 }
 
-function addAccessUserGrant() {
-  accessUserGrants.value = [...accessUserGrants.value, createAccessUserGrantDraft()];
-}
-
-function removeAccessUserGrant(key: string) {
-  accessUserGrants.value = accessUserGrants.value.filter((grant) => grant.key !== key);
-}
-
 function buildAccessGrantUpdates(): NoteDocResourceAccessGrantUpdate[] {
-  const grants: NoteDocResourceAccessGrantUpdate[] = [];
-  if (accessAnonymousRole.value === 'viewer') {
-    grants.push({
-      subject_type: 'anonymous',
-      role: 'viewer',
-    });
-  }
-
-  const seenUsernames = new Set<string>();
-  for (const grant of accessUserGrants.value) {
-    const username = grant.username.trim();
-    if (!username || seenUsernames.has(username)) {
-      continue;
-    }
-    seenUsernames.add(username);
-    grants.push({
-      subject_type: 'user',
-      username,
-      role: grant.role,
-    });
-  }
-  return grants;
+  return subjects.value.flatMap((item): NoteDocResourceAccessGrantUpdate[] => {
+    const role = item.deny ? 'deny' : item.manager ? 'manager' : item.edit ? 'editor' : item.view ? 'viewer' : null;
+    if (!role) return [];
+    if (item.subjectType !== 'user') return [{ subject_type: item.subjectType, role }];
+    return [{ subject_type: 'user', username: item.username || undefined, subject_user_id: item.subjectUserId ?? null, role }];
+  });
 }
 
 async function saveAccessDialog() {
@@ -231,75 +216,25 @@ watch(() => props.modelValue, (visible) => {
 <style scoped>
 .resource-access-body {
   min-height: 180px;
+  display: grid;
+  gap: 16px;
 }
 
-.resource-access-row {
+.resource-access-function {
+  display: grid;
+  gap: 6px;
+}
+
+.resource-access-function-head {
   display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.resource-access-label {
-  flex: 0 0 72px;
-  color: #5f6b7a;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.resource-access-control {
-  flex: 1;
-}
-
-.resource-access-users-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid #edf1f5;
+  align-items: baseline;
+  gap: 10px;
   color: #2f3a4a;
   font-size: 14px;
-  font-weight: 600;
 }
 
-.resource-access-users {
-  display: grid;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.resource-access-user-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 128px 28px;
-  align-items: center;
-  gap: 8px;
-}
-
-.resource-access-username,
-.resource-access-role {
-  width: 100%;
-}
-
-.resource-access-remove {
-  width: 28px;
-  height: 28px;
-  border: 1px solid #f0c4c4;
-  border-radius: 6px;
-  background: #fff;
-  color: #c45656;
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.resource-access-remove:hover {
-  background: #fef2f2;
-}
-
-.resource-access-empty {
-  margin-top: 12px;
+.resource-access-function-head span {
   color: #8a95a5;
-  font-size: 13px;
+  font-size: 12px;
 }
 </style>

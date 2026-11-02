@@ -16,7 +16,6 @@ export interface WechatBotRow {
   group: string
   name: string
   chat_type: string
-  system: string
   enabled: string
   status: string
   agent: string

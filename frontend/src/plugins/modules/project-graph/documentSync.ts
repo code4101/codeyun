@@ -9,6 +9,8 @@ export function createDocumentSync(storage: GraphStorage, id: string, title: () 
   const enqueue = createWriteQueue()
   let revision = 0, baseBytes: Uint8Array | undefined, readOnly = false, collaborative = false, closed = false
   let offered: { revision: number; bytes: Uint8Array } | undefined
+  // A full read already in hand (the verification of a cached open): the next pull uses it.
+  let fresh: GraphDocument | undefined
   return {
     get revision() { return revision },
     get readOnly() { return readOnly },
@@ -19,6 +21,12 @@ export function createDocumentSync(storage: GraphStorage, id: string, title: () 
       collaborative = !!document?.collaborative
     },
     close() { closed = true },
+    /** Hand over a server read made outside the queue; true when it is newer than the host's copy. */
+    offer(document: GraphDocument) {
+      if (document.revision <= revision && !!document.collaborative === collaborative && (document.role === 'viewer') === readOnly) return false
+      if (!fresh || document.revision >= fresh.revision) fresh = document
+      return true
+    },
     write(bytes: Uint8Array) {
       return enqueue(async () => {
         if (closed) throw new Error('编辑器已关闭')
@@ -33,15 +41,20 @@ export function createDocumentSync(storage: GraphStorage, id: string, title: () 
     pull(known: number) {
       return enqueue(async () => {
         if (closed || !storage.head) return null
-        const head = await storage.head(id)
-        if (head.collaborative !== collaborative || (head.role === 'viewer') !== readOnly)
+        let latest = fresh
+        fresh = undefined
+        if (!latest) {
+          const head = await storage.head(id)
+          if (head.collaborative !== collaborative || (head.role === 'viewer') !== readOnly)
+            return { reopen: '文档协作模式或权限已变更，请重新打开以继续编辑' }
+          if (head.revision <= Math.max(revision, known)) return { revision: head.revision }
+          latest = await storage.read(id)
+        } else if (!!latest.collaborative !== collaborative || (latest.role === 'viewer') !== readOnly)
           return { reopen: '文档协作模式或权限已变更，请重新打开以继续编辑' }
-        if (head.revision <= Math.max(revision, known)) return { revision: head.revision }
-        const latest = await storage.read(id)
         if (closed || !latest) return null
         // Never offer an archive older than what the host or frame already has.
         if (latest.revision <= Math.max(revision, known)) return { revision: latest.revision }
-        if (latest.collaborative !== collaborative) return { reopen: '文档协作模式已变更，请重新打开以继续编辑' }
+        if (!!latest.collaborative !== collaborative) return { reopen: '文档协作模式已变更，请重新打开以继续编辑' }
         offered = { revision: latest.revision, bytes: latest.bytes }
         return { revision: latest.revision, bytes: latest.bytes, baseBytes: baseBytes ?? null }
       })

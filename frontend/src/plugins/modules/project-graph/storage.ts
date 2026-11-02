@@ -1,5 +1,6 @@
 import { useUserStore } from '@/store/userStore'
 import type { NodeDocumentAction } from './documentRefs'
+import { createDocumentCache } from './documentCache'
 export type GraphRole = 'viewer' | 'editor' | 'manager'
 export interface GraphNodeDetails { id: string; title: string; value: unknown[]; createdAt?: number | null; updatedAt?: number | null; readOnly?: boolean; lockedBy?: string; writers?: string[]; graphReadOnly?: boolean }
 export interface GraphAccess { owner: { id: number; username: string; nickname: string | null }; grants: { userId: number; username: string; nickname: string | null; role: 'viewer' | 'editor' | 'deny' }[] }
@@ -13,6 +14,8 @@ export interface GraphStorage {
   collaborationCredentials?(id: string): Promise<{ url: string; token: string }>
   /** Cheap change probe (no content); enables live pull of remote saves. */
   head?(id: string): Promise<GraphHead>
+  /** This user's last known server copy of an ordinary graph (may be stale; verify with read). */
+  cached?(id: string): Promise<GraphDocument | undefined>
 }
 export interface GraphHead { revision: number; role: GraphRole; collaborative: boolean; updatedAt: number }
 /** On by default; localStorage 'codeyun.project-graph.lazyObjectOpen' = '0' is the escape hatch. */
@@ -33,6 +36,9 @@ const document = (row: any): GraphDocument => ({ id: String(row.id), title: row.
 export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
   const readTimeoutMs = options.readTimeoutMs ?? 30000
   const user = useUserStore(), ownerId = user.user?.id
+  const cache = createDocumentCache(ownerId)
+  // One early read per document (started before the file list), consumed by the editor's first read.
+  const prefetched = new Map<string, { at: number; result: Promise<GraphDocument | undefined> }>()
   const check = () => {
     let subject: unknown, scope: unknown
     try { ({ sub: subject, scope } = JSON.parse(atob((user.token?.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/')))) } catch { /* Invalid/absent session. */ }
@@ -98,7 +104,15 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
     },
     // Lazy by default: an object-stored graph opens without downloading its PRG; the canvas
     // starts from the collaboration snapshot and falls back to read(id, { content: true }).
-    async read(id, options) { return document(await request(`/${id}${lazyObjectOpen() && !options?.content ? '?content=false' : ''}`)) },
+    async read(id, options) {
+      const early = prefetched.get(id)
+      prefetched.delete(id)
+      if (early && !options?.content && Date.now() - early.at < 10000) return early.result
+      const result = document(await request(`/${id}${lazyObjectOpen() && !options?.content ? '?content=false' : ''}`))
+      if (result.collaborative) void cache.remove(id); else void cache.put(result)
+      return result
+    },
+    cached: id => cache.get(id),
     async head(id) {
       const row = await request(`/${id}/head`)
       return { revision: row.revision, role: row.role, collaborative: row.collaborative === true, updatedAt: row.updatedAt }
@@ -106,7 +120,9 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
     async write(id, _title, bytes, expectedRevision, baseBytes) {
       const row = await request(`/${id}/content`, 'PUT', { content: encode(bytes), expectedRevision,
         baseContent: baseBytes ? encode(baseBytes) : undefined })
-      return { ...document(row), bytes: row.merged ? document(row).bytes : bytes, merged: row.merged === true }
+      const saved = { ...document(row), bytes: row.merged ? document(row).bytes : bytes, merged: row.merged === true }
+      void cache.put(saved)
+      return saved
     },
   }
   async function create(title: string, bytes: Uint8Array = new Uint8Array(), parentId = '', skipExisting = false) {
@@ -131,14 +147,14 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
       await request(folder.id ? `/${folder.id}` : '', folder.id ? 'PATCH' : 'POST', {
         kind: 'folder', title: folder.title, parentId: Number(folder.parentId),
       })
-    } else if (action.type === 'remove-folder' || action.remove) await request(`/${action.id}`, 'DELETE')
+    } else if (action.type === 'remove-folder' || action.remove) { await request(`/${action.id}`, 'DELETE'); if (action.type === 'document') void cache.remove(action.id) }
     else await request(`/${action.id}`, 'PATCH', { title: action.title,
       parentId: action.folderId === undefined ? undefined : Number(action.folderId) })
   }
   /** The old DB has no owner. Only the explicitly designated migration owner
    * may claim it; never assign it to whoever happens to log in first. */
-  async function migrateBrowser() {
-    if (!(await list()).legacyBrowserImport) return {}
+  async function migrateBrowser(listing?: { legacyBrowserImport: boolean }) {
+    if (!(listing ?? await list()).legacyBrowserImport) return {}
     const doneKey = `codeyun.project-graph.browser-import:${ownerId}`
     try {
       const saved = JSON.parse(localStorage.getItem(doneKey) || 'null')
@@ -181,6 +197,7 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
   /** Batch explorer commands are one server transaction, including folder subtrees. */
   async function operate(action: 'move' | 'copy' | 'delete', ids: string[], parentId = ''): Promise<{ entries: GraphDocument[]; ids: string[] }> {
     const result = await request('/operations', 'POST', { action, ids: ids.map(Number), parentId: Number(parentId) })
+    if (action === 'delete') for (const id of result.ids) void cache.remove(String(id))
     return { entries: result.entries.map((row: any) => document({ ...row, content: '' })), ids: result.ids.map(String) }
   }
   const agentRequest = (id: string, path = '', method = 'GET', body?: unknown) => request(`/${id}/ai-agent${path}`, method, body)
@@ -203,5 +220,11 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
   const documentGraphs = (documentId: string): Promise<{ graphs: { id: string; title: string; nodes: number }[] }> => request(`/documents/${encodeURIComponent(documentId)}/graphs`)
   /** The graph's agent view (nodes, graph, todos), same API the device agents use. */
   const agentView = (id: string, path: string, method = 'GET', body?: unknown) => request(`/${id}/agent${path}`, method, body)
-  return { ownerId, storage, list, create, copy, change, operate, migrateBrowser, getAccess, setAccess, setCollaborative, agentRequest, nodeDocument, portable, documentGraphs, agentView }
+  /** Start reading a document before the editor mounts (e.g. while the file list loads). */
+  function prefetch(id: string) {
+    if (!id || prefetched.has(id)) return
+    const result = storage.read(id); result.catch(() => {})
+    prefetched.set(id, { at: Date.now(), result })
+  }
+  return { ownerId, storage, prefetch, list, create, copy, change, operate, migrateBrowser, getAccess, setAccess, setCollaborative, agentRequest, nodeDocument, portable, documentGraphs, agentView }
 }

@@ -215,6 +215,19 @@ def _update_hook(service, account_id: str, chat_id: str, **changes) -> dict:
 
 
 def _create_hook(service, account_id: str, row: dict, scope: str) -> str:
+    if service.store.get_meta('wechat_runtime') == 'direct':
+        from backend.core.messaging.wechat_direct.runtime import ensure_direct_runtime
+        from backend.core.messaging.wechat_direct import config as direct
+        runtime = ensure_direct_runtime(service)
+        reply = runtime.register(account_id, row, agent='cx')
+        current = direct.load_config()
+        import copy
+        updated = copy.deepcopy(current)
+        chat = direct.find_chat(account_id, row['chat_id'], updated)
+        if chat:
+            chat['role'] = scope
+            direct.save_config(updated, expected_config=current)
+        return reply
     from backend.core.messaging.wechat_agent import load_config, save_config
     from backend.core.messaging.wechat_group_registration import (build_group_hook, chat_display_name,
                                                                   request_reload_if_required)

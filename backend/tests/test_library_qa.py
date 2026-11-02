@@ -227,15 +227,14 @@ def test_skill_context_checks_book_identity_and_reads_only_relevant_chapters(mon
     assert error.value.status_code == 404
 
 
-def test_default_flash_configuration_uses_system_fallback(monkeypatch):
+def test_default_openai_configuration_uses_system_resource(monkeypatch):
     from backend.core.ai import app_config
-    from backend.core.ai.chat import get_ai_provider
-    monkeypatch.setattr(app_config, "get_user_ai_app_config", lambda *args: {"provider": "deepseek", "model": qa.MODEL})
+    monkeypatch.setattr(app_config, "get_user_ai_app_config", lambda *args: {"provider": app_config.AI_APP_OPENAI_PROVIDER, "model": qa.MODEL})
     monkeypatch.setattr(app_config, "list_user_ai_chat_custom_provider_configs", lambda *args: [])
     monkeypatch.setattr(app_config, "get_user_ai_chat_provider_runtime_config", lambda *args: {})
     monkeypatch.setattr(app_config, "resolve_system_ai_resource", lambda **kwargs: {
-        "provider": "deepseek", "base_url": None, "api_key": "test-system-key", "extra_providers": (), "system_resource_id": "ai.provider.deepseek"})
+        "provider": app_config.AI_APP_OPENAI_PROVIDER, "base_url": "https://api.openai.com/v1", "api_key": "test-system-key", "extra_providers": (), "system_resource_id": "ai.provider.custom-openai"})
     runtime = app_config.resolve_ai_app_runtime_config(session=None, current_user=NS(id=2), app_id=app_config.AI_APP_LIBRARY_QA)
     assert runtime["model"] == qa.MODEL
     assert runtime["resource_scope"] == "system"
-    assert get_ai_provider(runtime["provider"], api_key=runtime["api_key"]).configured
+    assert runtime['resource'] == 'openai' and runtime['api_key'] == 'test-system-key'

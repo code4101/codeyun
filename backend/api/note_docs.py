@@ -35,6 +35,8 @@ RESOURCE_ACCESS_ROLES = ("deny", "viewer", "editor", "manager")
 RESOURCE_ACCESS_ROLE_RANK = {"deny": 0, "viewer": 1, "editor": 2, "manager": 3}
 RESOURCE_ACCESS_SUBJECT_ANONYMOUS = "anonymous"
 RESOURCE_ACCESS_SUBJECT_USER = "user"
+# Every signed-in user (注册用户); like anonymous, one shared key per document.
+RESOURCE_ACCESS_SUBJECT_AUTHENTICATED = "authenticated"
 
 
 def _note_resource_update_room(note_ref: str) -> str:
@@ -103,7 +105,7 @@ class NoteDocUpdateRequest(BaseModel):
 
 
 class NoteDocResourceAccessGrantItem(BaseModel):
-    subject_type: Literal["anonymous", "user"]
+    subject_type: Literal["anonymous", "authenticated", "user"]
     subject_key: str
     subject_user_id: Optional[int] = None
     username: str = ""
@@ -112,7 +114,7 @@ class NoteDocResourceAccessGrantItem(BaseModel):
 
 
 class NoteDocResourceAccessGrantUpdate(BaseModel):
-    subject_type: Literal["anonymous", "user"]
+    subject_type: Literal["anonymous", "authenticated", "user"]
     username: Optional[str] = None
     subject_user_id: Optional[int] = None
     role: Literal["none", "deny", "viewer", "editor", "manager"]
@@ -217,8 +219,8 @@ def _resource_role_allows(
 
 
 def _build_resource_subject_key(subject_type: str, subject_user_id: int | None = None) -> str:
-    if subject_type == RESOURCE_ACCESS_SUBJECT_ANONYMOUS:
-        return RESOURCE_ACCESS_SUBJECT_ANONYMOUS
+    if subject_type in {RESOURCE_ACCESS_SUBJECT_ANONYMOUS, RESOURCE_ACCESS_SUBJECT_AUTHENTICATED}:
+        return subject_type
     if subject_type == RESOURCE_ACCESS_SUBJECT_USER and subject_user_id is not None:
         return f"user:{subject_user_id}"
     raise HTTPException(status_code=400, detail="非法权限主体")
@@ -229,6 +231,7 @@ def _current_user_subject_keys(current_user: User | None) -> list[str]:
         return [RESOURCE_ACCESS_SUBJECT_ANONYMOUS]
     return [
         _build_resource_subject_key(RESOURCE_ACCESS_SUBJECT_USER, current_user.id),
+        RESOURCE_ACCESS_SUBJECT_AUTHENTICATED,
         RESOURCE_ACCESS_SUBJECT_ANONYMOUS,
     ]
 
@@ -245,12 +248,14 @@ def _resolve_subject_grant_role(
     grants: list[ResourceAccessGrant],
     current_user: User | None,
 ) -> str | None:
+    """Highest role among the caller's subjects (user, signed-in, anonymous); a "deny" on the
+    user itself overrides the shared subjects. Function grants (view/edit) stack this way."""
     grant_map = {grant.subject_key: grant for grant in grants}
-    for subject_key in _current_user_subject_keys(current_user):
-        grant = grant_map.get(subject_key)
-        if grant is not None:
-            return _normalize_resource_role(grant.role)
-    return None
+    roles = [_normalize_resource_role(grant_map[key].role) for key in _current_user_subject_keys(current_user) if key in grant_map]
+    if roles and roles[0] == "deny" and current_user is not None and f"user:{current_user.id}" in grant_map:
+        return "deny"
+    allowed = [role for role in roles if role and role != "deny"]
+    return max(allowed, key=RESOURCE_ACCESS_ROLE_RANK.__getitem__) if allowed else (roles[0] if roles else None)
 
 
 def _is_superuser_or_owner(current_user: User | None, owner_user_id: int | None) -> bool:
@@ -444,10 +449,10 @@ def _save_resource_access_grants(
     normalized_items: dict[str, tuple[str, int | None, str]] = {}
 
     for item in payload.grants:
-        if item.subject_type == RESOURCE_ACCESS_SUBJECT_ANONYMOUS:
-            subject_type = RESOURCE_ACCESS_SUBJECT_ANONYMOUS
+        if item.subject_type in {RESOURCE_ACCESS_SUBJECT_ANONYMOUS, RESOURCE_ACCESS_SUBJECT_AUTHENTICATED}:
+            subject_type = item.subject_type
             subject_user_id = None
-            subject_key = RESOURCE_ACCESS_SUBJECT_ANONYMOUS
+            subject_key = item.subject_type
         else:
             user: User | None = None
             if item.subject_user_id is not None:
@@ -468,6 +473,8 @@ def _save_resource_access_grants(
             raise HTTPException(status_code=400, detail="非法权限角色")
         if subject_type == RESOURCE_ACCESS_SUBJECT_ANONYMOUS and role in {"editor", "manager"}:
             raise HTTPException(status_code=400, detail="游客不能拥有编辑权限")
+        if subject_type == RESOURCE_ACCESS_SUBJECT_AUTHENTICATED and role == "manager":
+            raise HTTPException(status_code=400, detail="注册用户不能拥有管理权限")
         normalized_items[subject_key] = (subject_type, subject_user_id, role)
 
     for subject_key, grant in list(existing.items()):

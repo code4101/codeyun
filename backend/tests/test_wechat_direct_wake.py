@@ -170,4 +170,4 @@ def test_recent_five_reach_back_across_cursor_include_bot_and_skip_commands(tmp_
 
 def test_prompt_is_short_and_deterministic_settings():
     assert len(wake.WAKE_SYSTEM) <= 120
-    assert '追问机器人上一条回复' in wake.WAKE_SYSTEM and '群友之间互相聊天算否' in wake.WAKE_SYSTEM
+    assert '接梗调侃' in wake.WAKE_SYSTEM and '群友互聊判否' in wake.WAKE_SYSTEM

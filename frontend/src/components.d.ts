@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AccessMembersField: typeof import('./components/AccessMembersField.vue')['default']
     AccountUserSelect: typeof import('./components/AccountUserSelect.vue')['default']
     AgentTaskQueue: typeof import('./components/agent-tasks/AgentTaskQueue.vue')['default']
     AppDirectoryMenuNode: typeof import('./components/layout/AppDirectoryMenuNode.vue')['default']

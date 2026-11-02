@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useUiPresentation } from '@/router/useUiPresentation'
 const { showWorkbench } = useUiPresentation()
-import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, ref, shallowReactive, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { buildStandaloneRouteLocation } from '@/router/standalone'
 import ReaderSettingsPanel from '@/standard/pdf/library/ReaderSettingsPanel.vue'
@@ -84,7 +84,35 @@ function selectMenu(id: string) {
   if (host[id]) menuCommand(host[id])
   else if (menuReady.value) activeEditor.value?.executeMenu(id)
 }
-const editor = ref<InstanceType<typeof ProjectGraphEditor>>()
+/** Kept-alive editors (most recent first by `used`): a file switched away from stays loaded,
+ * hidden and idle (no rendering or polling), so switching back shows it at once. Only presented
+ * ordinary graphs are kept; collaborative ones close so presence never shows an absent user. */
+const KEEP_ALIVE = 3
+type EditorSlot = { id: string; key: string; title: string; used: number }
+const slots = ref<EditorSlot[]>([])
+const editors = shallowReactive(new Map<string, InstanceType<typeof ProjectGraphEditor>>())
+let slotSequence = 0
+function bindEditor(key: string, instance: unknown) {
+  if (instance) editors.set(key, instance as InstanceType<typeof ProjectGraphEditor>); else editors.delete(key)
+}
+/** Events of a hidden editor never reach the workspace's single active state. */
+const live = (key: string) => mounted.value && key === editorKey.value
+function dropSlot(id: string) { slots.value = slots.value.filter(slot => slot.id !== id) }
+/** Show `id` in a kept-alive editor, or a new one (`fresh` always reloads it). */
+function activateEditor(id: string, fileTitle: string, fresh: boolean) {
+  const previous = slots.value.find(slot => slot.key === editorKey.value)
+  const keep = (slot: EditorSlot) => !!editors.get(slot.key)?.isPresented() && !documents.value.find(doc => doc.id === slot.id)?.collaborative
+  if (previous && (previous.id === id || !keep(previous) || loadFailed.value)) slots.value = slots.value.filter(slot => slot !== previous)
+  if (fresh) dropSlot(id)
+  let slot = slots.value.find(item => item.id === id)
+  if (slot && !keep(slot)) { slots.value = slots.value.filter(item => item !== slot); slot = undefined }
+  if (!slot && id) { slot = { id, key: `${id}:${++slotSequence}`, title: fileTitle, used: 0 }; slots.value.push(slot) }
+  if (slot) { slot.used = ++slotSequence; slot.title = fileTitle }
+  const stale = slots.value.filter(item => item !== slot).sort((a, b) => b.used - a.used).slice(KEEP_ALIVE - 1)
+  if (stale.length) slots.value = slots.value.filter(item => !stale.includes(item))
+  editorKey.value = slot?.key ?? ''
+}
+const editor = computed(() => editors.get(editorKey.value))
 const activeEditor = computed(() => editor.value)
 const activeGallery = ref<GallerySnapshot | null>(null)
 const galleryTool = ref<InstanceType<typeof GalleryTool>>()
@@ -396,7 +424,7 @@ async function flushForLeave(target = mounted.value ? editor.value : undefined) 
   await target?.flushBeforeLeave()
 }
 /** `detailsTarget` keeps the body panel on that object after reopening. */
-async function mountDocument(id: string, fileTitle: string, target = '') {
+async function mountDocument(id: string, fileTitle: string, target = '', fresh = false) {
   detailsTarget.value = target
   activeGallery.value = null
   canvasGalleryDrag.value = null
@@ -404,13 +432,20 @@ async function mountDocument(id: string, fileTitle: string, target = '') {
   details.value = null
   settingsActive.value = false
   menuReady.value = false
-  mounted.value = false; loadFailed.value = false; await nextTick()
-  editorKey.value = id
+  // The same document again means reopen (reload, rename, mode change): never reuse its editor.
+  activateEditor(id, fileTitle, fresh || id === documentId.value)
+  loadFailed.value = false
   await router.replace({ query: { ...route.query, doc: id || undefined } })
   if (id) ensureDocumentTab(id)
   title.value = fileTitle; mounted.value = !!id
   await nextTick()
 }
+// Closed tabs and deleted or collaborative files leave no hidden editor behind.
+watch([opened, documents], () => {
+  const kept = slots.value.filter(slot => slot.key === editorKey.value
+    || (opened.value.includes(slot.id) && documents.value.some(doc => doc.id === slot.id && !doc.collaborative)))
+  if (kept.length !== slots.value.length) slots.value = kept
+}, { deep: true })
 async function open(doc: GraphDocument) {
   if (doc.id === documentId.value) { activeEditor.value?.focusAuxiliary(''); return }
   await run(async () => { await flushForLeave(); await mountDocument(doc.id, doc.title) })
@@ -431,7 +466,7 @@ async function fileAction(kind: string) {
       await flush()
       // Closing our socket before disabling also lets the server check that no
       // other collaborator is still editing before materializing an ordinary PRG.
-      mounted.value = false; await nextTick()
+      dropSlot(doc.id); mounted.value = false; await nextTick()
       try { await library.setCollaborative(doc.id, kind === 'collaborate') }
       finally { await refreshList(); await mountDocument(doc.id, doc.title) }
     })
@@ -532,18 +567,32 @@ watch(() => route.query.node, value => { if (typeof value === 'string' && value)
 function onStatus(value: string) {
   if (value === 'saved') error.value = ''
   if (pendingFocus && editor.value) { editor.value.focusNode(pendingFocus); pendingFocus = '' }
+  warmDocumentEditor()
 }
-// Warm the document editor chunk once the page is idle, so the first body opens without a download.
-onMounted(() => { const warm = () => void import('./LinkedDocumentPanel.vue').catch(() => {}); 'requestIdleCallback' in window ? window.requestIdleCallback(warm, { timeout: 5000 }) : setTimeout(warm, 2000) })
+// Warm the document editor chunk (~270 KB) after the first canvas shows (status precedes it), so it
+// never competes with the canvas plugin for bandwidth; an empty workspace warms it after a while.
+let warmed = false
+function warmDocumentEditor() {
+  if (warmed) return
+  warmed = true
+  const warm = () => void import('./LinkedDocumentPanel.vue').catch(() => {})
+  'requestIdleCallback' in window ? window.requestIdleCallback(warm, { timeout: 5000 }) : setTimeout(warm, 2000)
+}
+onMounted(() => setTimeout(warmDocumentEditor, 15000))
 onMounted(() => run(async () => {
-  const migrated = await library.migrateBrowser() ?? {}
+  // An explicit link reads and boots its editor while the file list loads (one list request).
+  const early = documentId.value
+  if (early) { activateEditor(early, '', true); ensureDocumentTab(early); mounted.value = true }
+  const listing = await library.list()
+  const migrated = await library.migrateBrowser(listing) ?? {}
   if (!opened.value.length) {
     try {
       const saved = JSON.parse(localStorage.getItem(tabsKey) || '[]')
       if (Array.isArray(saved)) opened.value = saved.filter((id): id is string => typeof id === 'string')
     } catch { /* Empty workspace. */ }
   }
-  await refreshList()
+  if (Object.keys(migrated).length) await refreshList()
+  else { documents.value = listing.documents; folders.value = listing.folders }
   opened.value = opened.value.filter(id => documents.value.some(doc => doc.id === id))
   // 显式链接优先；普通入口恢复上次活动标签，失效标签回退到有效资源。
   const explicitDocument = !!documentId.value
@@ -555,8 +604,10 @@ onMounted(() => run(async () => {
     folderId.value = doc.folderId ?? ''
     let parent = folderId.value
     while (parent && !expanded.value.has(`folder:${parent}`)) { expanded.value.add(`folder:${parent}`); parent = folders.value.find(folder => folder.id === parent)?.parentId ?? '' }
-    await mountDocument(doc.id, doc.title)
-  }
+    const started = slots.value.find(slot => slot.key === editorKey.value)
+    if (started && started.id === doc.id && !doc.collaborative) { started.title = title.value = doc.title; ensureDocumentTab(doc.id) }
+    else await mountDocument(doc.id, doc.title, '', true)
+  } else if (early) await mountDocument('', '')
   if (!explicitDocument && restoredSelection.active === 'view:settings') openSettings()
 }))
 onBeforeRouteLeave(async () => {
@@ -612,8 +663,14 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
       <EditorTabs v-show="showWorkbench" :tabs="tabs" :evict="closeTab" :eviction-paused="busy" :active="settingsActive ? 'view:settings' : auxiliary.active ? `aux:${auxiliary.active}` : currentTabId" @activate="activateTab" @close="closeTab" @move="moveTab" @contextmenu="tabContext" />
       <div v-if="error" class="error" role="alert">{{ error }} <button v-if="mounted && loadFailed" @click="run(() => mountDocument(documentId, title))">重新打开</button><button v-if="mounted && !loadFailed" @click="run(flush)">重试保存</button><button v-if="mounted && !loadFailed" title="本地未保存草稿；关联文档只保留引用，不含其正文（文档正文由文档自身保存）" @click="activeEditor?.exportDocument()">下载本地草稿（仅含文档引用）</button><button v-if="mounted && !loadFailed" title="最后保存的版本，含可读关联文档的快照" @click="run(() => downloadPortable(documentId, title))">下载已保存版本（含文档）</button></div>
       <div v-show="!settingsActive" class="canvas">
-        <ProjectGraphEditor v-if="mounted" :key="editorKey" ref="editor" :document-id="documentId" :title="title" :storage="graphStorage" :view-state-key="viewStateKey(documentId)" :gallery-active="dock.visible('gallery')" @gallery="receiveGallery" @gallery-drag="galleryDrag" @gallery-drop="galleryDrop" :details-active="dock.visible('details')" :details-target="detailsTarget" @auxiliary="auxiliary = $event" @menu="receiveMenu" @command="menuCommand" @details="details = $event" @status="onStatus" @error="error = $event" @load-failed="loadFailed = true" @saved="markSaved(documentId, $event)" />
-        <div v-else class="welcome"><div class="welcome-icon">◇</div><h2>从一张图开始</h2><p>把想法连接起来，给每个节点写下正文。</p><button class="primary" :disabled="busy" @click="ask('new')">新建.prg</button><button :disabled="busy" @click="input?.click()">导入 .prg</button></div>
+        <div v-for="slot in slots" :key="slot.key" class="editor-slot" :class="{ parked: !live(slot.key) }">
+          <ProjectGraphEditor :ref="instance => bindEditor(slot.key, instance)" :active="live(slot.key)" :document-id="slot.id" :title="slot.title" :storage="graphStorage" :view-state-key="viewStateKey(slot.id)" :gallery-active="dock.visible('gallery')" :details-active="dock.visible('details')" :details-target="live(slot.key) ? detailsTarget : ''"
+            @gallery="value => live(slot.key) && receiveGallery(value)" @gallery-drag="value => live(slot.key) && galleryDrag(value)" @gallery-drop="value => live(slot.key) && galleryDrop(value)"
+            @auxiliary="value => { if (live(slot.key)) auxiliary = value }" @menu="value => live(slot.key) && receiveMenu(value)" @command="value => live(slot.key) && menuCommand(value)"
+            @details="value => { if (live(slot.key)) details = value }" @status="value => live(slot.key) && onStatus(value)" @error="value => { if (live(slot.key)) error = value }"
+            @load-failed="() => { if (live(slot.key)) loadFailed = true }" @saved="value => markSaved(slot.id, value)" />
+        </div>
+        <div v-if="!mounted" class="welcome"><div class="welcome-icon">◇</div><h2>从一张图开始</h2><p>把想法连接起来，给每个节点写下正文。</p><button class="primary" :disabled="busy" @click="ask('new')">新建.prg</button><button :disabled="busy" @click="input?.click()">导入 .prg</button></div>
         <div v-if="busy" class="busy">正在处理…</div>
       </div>
       <div v-if="settingsActive" class="graph-settings"><ReaderSettingsPanel :theme="theme" appearance-label="外观" theme-description="画布与正文共用此主题。" @theme="theme = $event" /></div>
@@ -683,7 +740,7 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
 .details-mode[aria-pressed="true"]{color:var(--reader-text);border-color:var(--reader-accent,#3269d9)}
 .gallery-header-action svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
 .menu-items.library-context{position:fixed;right:auto;max-width:calc(100vw - 28px);max-height:calc(100dvh - 16px);overflow-y:auto}
-.graph-workspace{height:100%;width:100%;min-height:0;min-width:0;overflow:hidden;display:flex;font-size:14px}.graph-files{padding:4px;flex:1;min-height:0}button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--reader-border);border-radius:6px;background:var(--reader-content);padding:7px 12px}button:hover{background:var(--reader-hover)}button:disabled{opacity:.5;cursor:default}a{color:inherit;text-decoration:none}.menu-dismiss{position:fixed;inset:0;z-index:20}.menu-items{position:absolute;top:36px;right:0;width:172px;padding:6px;background:var(--reader-content);border:1px solid var(--reader-border);border-radius:8px;box-shadow:0 10px 28px #17203320;z-index:21}.menu-items button{display:block;width:100%;border:0;text-align:left}.menu-items hr{border:0;border-top:1px solid #eef1f5;margin:5px}.danger{color:#be3737}.canvas{flex:1;min-height:0;position:relative;background:var(--reader-content)}.error{padding:10px 16px;background:#fff0ec;color:#a33725;font-size:12px}.error button{margin-left:10px;font-size:12px}.welcome{height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px}.welcome-icon{font-size:64px;color:#6898e8}.welcome h2{margin:0;font-size:22px}.welcome p{color:var(--reader-muted);margin:0 0 12px}.primary{background:#3269d9;color:white;border-color:#3269d9}.primary:hover{background:#285abf}.busy{position:absolute;inset:0;display:grid;place-items:center;background:var(--reader-content);z-index:10;pointer-events:auto}.modal-backdrop{position:fixed;inset:0;background:#0f172a55;display:grid;place-items:center;z-index:50}.modal{background:var(--reader-content);border-radius:12px;padding:24px;width:min(380px,85vw);box-shadow:0 20px 80px #0003}.modal h3{margin:0 0 22px;font-size:18px}.modal label{display:block;color:var(--reader-muted);font-size:12px;margin-bottom:8px}.modal input,.modal select{width:100%;box-sizing:border-box;background:var(--reader-content);border:1px solid var(--reader-border);padding:9px;border-radius:6px}.dialog-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:24px}.dialog-error{color:#b43d2c;font-size:12px}
+.graph-workspace{height:100%;width:100%;min-height:0;min-width:0;overflow:hidden;display:flex;font-size:14px}.graph-files{padding:4px;flex:1;min-height:0}button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--reader-border);border-radius:6px;background:var(--reader-content);padding:7px 12px}button:hover{background:var(--reader-hover)}button:disabled{opacity:.5;cursor:default}a{color:inherit;text-decoration:none}.menu-dismiss{position:fixed;inset:0;z-index:20}.menu-items{position:absolute;top:36px;right:0;width:172px;padding:6px;background:var(--reader-content);border:1px solid var(--reader-border);border-radius:8px;box-shadow:0 10px 28px #17203320;z-index:21}.menu-items button{display:block;width:100%;border:0;text-align:left}.menu-items hr{border:0;border-top:1px solid #eef1f5;margin:5px}.danger{color:#be3737}.canvas{flex:1;min-height:0;position:relative;background:var(--reader-content)}.editor-slot{position:absolute;inset:0}.editor-slot.parked{visibility:hidden;pointer-events:none}.error{padding:10px 16px;background:#fff0ec;color:#a33725;font-size:12px}.error button{margin-left:10px;font-size:12px}.welcome{height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px}.welcome-icon{font-size:64px;color:#6898e8}.welcome h2{margin:0;font-size:22px}.welcome p{color:var(--reader-muted);margin:0 0 12px}.primary{background:#3269d9;color:white;border-color:#3269d9}.primary:hover{background:#285abf}.busy{position:absolute;inset:0;display:grid;place-items:center;background:var(--reader-content);z-index:10;pointer-events:auto}.modal-backdrop{position:fixed;inset:0;background:#0f172a55;display:grid;place-items:center;z-index:50}.modal{background:var(--reader-content);border-radius:12px;padding:24px;width:min(380px,85vw);box-shadow:0 20px 80px #0003}.modal h3{margin:0 0 22px;font-size:18px}.modal label{display:block;color:var(--reader-muted);font-size:12px;margin-bottom:8px}.modal input,.modal select{width:100%;box-sizing:border-box;background:var(--reader-content);border:1px solid var(--reader-border);padding:9px;border-radius:6px}.dialog-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:24px}.dialog-error{color:#b43d2c;font-size:12px}
 
 
 .error{max-height:30%;overflow:auto;overflow-wrap:anywhere}

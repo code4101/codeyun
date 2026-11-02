@@ -395,3 +395,22 @@ def test_agent_body_never_reads_a_document_denied_to_the_user(api):
         assert effective_body(db, owner, node)['details'][0]['children'][0]['text'] == '@claude 机密'
         denied = effective_body(db, stranger, node)
         assert denied['details'] == [] and denied['documentAvailable'] is False and denied['documentId'] == doc_id
+
+
+def test_document_function_grants_stack_signed_in_and_guest_subjects(api):
+    client, who, _ = api
+    doc_id = str(client.post('/note-docs/', json={'title': '分组权限'}).json()['numeric_id'])
+
+    def put(grants):
+        return client.put(f'/note-docs/{doc_id}/access', json={'grants': grants})
+    assert put([{'subject_type': 'anonymous', 'role': 'editor'}]).status_code == 400
+    assert put([{'subject_type': 'authenticated', 'role': 'manager'}]).status_code == 400
+    saved = put([{'subject_type': 'authenticated', 'role': 'editor'}, {'subject_type': 'anonymous', 'role': 'viewer'},
+                 {'subject_type': 'user', 'username': 'user2', 'role': 'viewer'}, {'subject_type': 'user', 'username': 'user3', 'role': 'deny'}])
+    assert saved.status_code == 200, saved.text
+    assert {g['subject_key']: g['role'] for g in saved.json()['grants']} == {
+        'authenticated': 'editor', 'anonymous': 'viewer', 'user:2': 'viewer', 'user:3': 'deny'}
+    who['id'] = 2  # In 查看 by name and 编辑 as a signed-in user: the functions stack.
+    assert client.get(f'/note-docs/{doc_id}').json()['access']['role'] == 'editor'
+    who['id'] = 3  # An explicit per-user deny still overrides the shared subjects.
+    assert client.get(f'/note-docs/{doc_id}').status_code == 403

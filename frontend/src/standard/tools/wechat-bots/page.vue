@@ -18,7 +18,6 @@
         <span class="cell">#</span>
         <span class="cell">聊天</span>
         <span class="cell">类型</span>
-        <span class="cell">体系</span>
         <span class="cell">启用</span>
         <span class="cell">运行状态</span>
         <span class="cell">在哪处理<HelpTip :content="LOCATION_HELP" /></span>
@@ -389,7 +388,8 @@ async function download() {
   }
 }
 
-/** 没有刷新按钮：切回页面时重新读取。 */
+/** 运行配置也会由后台迁移：可见时同步，保持表格与实际体系一致。 */
+let refreshTimer: ReturnType<typeof setInterval> | undefined
 function onVisible() {
   if (document.visibilityState === 'visible') void load()
 }
@@ -397,10 +397,15 @@ function onVisible() {
 onMounted(() => {
   void load()
   document.addEventListener('visibilitychange', onVisible)
+  refreshTimer = setInterval(() => {
+    if (document.visibilityState === 'visible' && !Object.values(saving).some(Boolean)
+        && !tableRef.value?.contains(document.activeElement)) void load()
+  }, 5000)
 })
 
 onUnmounted(() => {
   document.removeEventListener('visibilitychange', onVisible)
+  clearInterval(refreshTimer)
   clearTimeout(noticeTimer)
   sortable?.destroy()
   sortable = null
@@ -471,7 +476,7 @@ onUnmounted(() => {
 
 .wb-table {
   display: grid;
-  grid-template-columns: repeat(14, max-content);
+  grid-template-columns: repeat(13, max-content);
   width: fit-content;
   max-width: 100%;
   overflow-x: auto;

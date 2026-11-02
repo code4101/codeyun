@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 IMAGE_MARKER = re.compile(r"^CODECLAW_IMAGE:\s*(.+?)\s*$")
 FILE_MARKER = re.compile(r"^CODECLAW_FILE:\s*(.+?)\s*$")
+QUOTE_MARKER = re.compile(r"^CODECLAW_QUOTE:\s*([0-9]+)\s*$")
 MAX_FILE_BYTES = 1024 * 1024 * 1024
 MAX_IMAGE_BYTES = 50 * 1024 * 1024
 MAX_IMAGE_SIDE = 1600  # 更大的图粘贴后预览缩得太小，预览核对会不通过
@@ -870,12 +871,18 @@ def share_link(chat_id: str, source_local_id: int, *, sender_account_id: str, ta
 
 def quote_reply(chat_id: str, source_local_id: int, text: str, *, sender_account_id: str,
                 stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
-    """Quote-reply the archived text message ``source_local_id`` of ``chat_id`` with single-line ``text``.
+    """Quote-reply the archived message ``source_local_id`` of ``chat_id`` with single-line ``text``.
 
-    The quoted key comes from the archived message, never from the caller.
-    Delivery is a new app_type 57 message by this sender whose title is
-    ``text`` and whose refer content contains the key. Never retries;
-    exceptions carry ``committed``.
+    The source is a plain text message or a quote card (by its current title,
+    :func:`quotable_body`).
+
+    The quoted key comes from the archived message, never from the caller: its
+    archive-unique bubble-start prefix (:func:`distinct_key`), so a neighbour
+    sharing the first line or a duplicate body is refused before any click. Delivery is a
+    new app_type 57 message by this sender whose title is ``text``, whose refer
+    content contains the key and whose refer ``svrid`` (when present) is the
+    source's ``server_id``. Drives the desktop GUI: the process API offers no
+    quote send. Never retries; exceptions carry ``committed``.
     """
     from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
     from backend.core.messaging.wechat_resource_acquisition import poll_archive
@@ -891,7 +898,10 @@ def quote_reply(chat_id: str, source_local_id: int, text: str, *, sender_account
             poll_archive(storage)
             rows = storage.list_messages(chat_id, local_id=int(source_local_id), limit=1, include_resources=False)["items"]
             source = rows[0] if len(rows) == 1 and rows[0]["local_id"] == int(source_local_id) else {}
-            key = quote_key(source)
+            if not source:
+                raise ValueError("当前聊天没有该消息ID")
+            key = distinct_key(source, storage.list_messages(chat_id, limit=DISTINCT_KEY_SCAN, include_resources=False)["items"],
+                               quote=True)
             found = [row for row in storage.list_chats(q=chat_id) if row["username"] == chat_id]
             if len(found) != 1 or not found[0].get("name") or len(
                     [row for row in storage.list_chats(q=found[0]["name"]) if row["name"] == found[0]["name"]]) != 1:
@@ -900,12 +910,14 @@ def quote_reply(chat_id: str, source_local_id: int, text: str, *, sender_account
             lease.check()
             with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
                 try:
-                    receipt = actions.quote_reply(WeChatContext(windows), found[0]["name"], key, text)
+                    receipt = actions.quote_reply(WeChatContext(windows), found[0]["name"], key, text,
+                                                  exact=quote_exact(source, key))
                 except Exception as exc:
                     sent = bool(getattr(exc, "committed", True))
                     raise
             sent = True
-        message = wait_quote(storage, chat_id, sender_account_id, before, text, key, stop, readback_seconds)
+        message = wait_quote(storage, chat_id, sender_account_id, before, text, key, stop, readback_seconds,
+                             source_server_id=source["server_id"])
         return {**receipt, "verified": True, "server_id": str(message["server_id"]), "local_id": message["local_id"],
                 "refer": message["appmsg"].get("refer")}
     except Exception as exc:
@@ -943,6 +955,107 @@ def reply_quoting(chat_id: str, source_local_id: int, text: str, *, sender_accou
     return quote_reply(chat_id, source_local_id, text, sender_account_id=sender_account_id, stop_event=stop_event)
 
 
+def find_quote_targets(chat_id: str, *, sender_account_id: str, local_id: int | None = None, text: str | None = None,
+                       exclude_local_ids=(), scan: int = 300, max_candidates: int = 5) -> dict:
+    """Locate the archived message of ``chat_id`` (this account only) that a user asked to quote. Read-only.
+
+    Give exactly one of ``local_id`` or ``text``. ``local_id`` is looked up
+    directly in this chat. ``text`` only searches the newest ``scan`` messages
+    of this chat (unfiltered, any type — the archive ``q`` filter does not see
+    quote-card titles, so it is never used); an older message must be named
+    by ``local_id``. Only :func:`quotable_body` (text, or a quote card's own
+    title — never its refer) is matched; exact bodies win over containment;
+    ``exclude_local_ids`` drops the request itself, which usually contains the
+    phrase. Returns ``status``: ``found`` (``target``), ``ambiguous``
+    (``candidates`` for clarification), ``missing`` or ``unquotable``
+    (``reason``; also when its prefix is not archive-unique, see
+    :func:`distinct_key`). Only ``found`` may be passed
+    to :func:`quote_reply`.
+    """
+    from pyxllib.autogui.wechat_accounts import get_account_storage
+    from backend.core.messaging.wechat_resource_acquisition import poll_archive
+    if (local_id is None) == (not (text or "").strip()):
+        raise ValueError("须且只能给出 local_id 或 text 之一")
+    storage = get_account_storage(sender_account_id)
+    poll_archive(storage)
+    view = lambda row: {"local_id": int(row["local_id"]), "sender_id": row.get("sender_username"),
+                        "create_time": row.get("create_time"), "server_id": str(row.get("server_id")),
+                        "text": quotable_body(row)[:80]}
+    if local_id is not None:
+        rows = storage.list_messages(chat_id, local_id=int(local_id), limit=1, include_resources=False)["items"]
+        if len(rows) != 1 or int(rows[0]["local_id"]) != int(local_id):
+            return {"status": "missing", "reason": "当前聊天没有该消息ID"}
+        hits = rows
+    else:
+        needle = text.strip()
+        excluded = {int(value) for value in exclude_local_ids}
+        rows = storage.list_messages(chat_id, limit=scan, include_resources=False)["items"]
+        hits = [row for row in rows if int(row["local_id"]) not in excluded and needle in quotable_body(row)]
+        hits = [row for row in hits if quotable_body(row) == needle] or hits
+        if not hits:
+            return {"status": "missing", "reason": f"当前聊天最近 {scan} 条消息中没有正文（文本或引用卡片标题）"
+                                                   "包含该文字的消息；更早的消息请给出消息ID（local_id）"}
+        if len(hits) > 1:
+            return {"status": "ambiguous", "total": len(hits), "candidates": [view(row) for row in hits[:max_candidates]]}
+    try:
+        distinct_key(hits[0], storage.list_messages(chat_id, limit=DISTINCT_KEY_SCAN, include_resources=False)["items"],
+                     quote=True)
+    except ValueError as exc:
+        return {"status": "unquotable", "reason": str(exc), "candidates": [view(hits[0])]}
+    return {"status": "found", "target": view(hits[0])}
+
+
+def extract_quote_directive(text: str) -> tuple[str, int | None, str | None]:
+    """Strip ``CODECLAW_QUOTE: <local_id>`` lines (outside code fences) from a candidate reply.
+
+    Returns ``(text, local_id, error)``: at most one well-formed directive is
+    accepted; several or malformed ones give ``local_id=None`` and an error,
+    so the caller sends without quoting and says so.
+    """
+    lines, ids, error, fenced = [], [], None, False
+    for line in text.splitlines():
+        if line.strip().startswith("```"):
+            fenced = not fenced
+        if not fenced and line.strip().startswith("CODECLAW_QUOTE"):
+            match = QUOTE_MARKER.match(line.strip())
+            if match:
+                ids.append(int(match.group(1)))
+            else:
+                error = "引用指令格式错误"
+            continue
+        lines.append(line)
+    if len(ids) > 1:
+        error = "一条回复只能引用一条消息"
+    if error:
+        ids = []
+    return "\n".join(lines).strip(), (ids[0] if ids else None), error
+
+
+def explicit_quote_sender(sender=None, quote=None):
+    """Quote sender for a user-requested quote: always quotes, never silently degrades.
+
+    A quote that definitely did not leave (``committed is False``) is replaced
+    by one plain message that says the quote failed; anything possibly sent,
+    and any failure of that notice, propagates with its own ``committed`` so
+    delivery (``quote_required=True``) freezes instead of sending the reply plain.
+    """
+    def send(chat_id, local_id, text, *, sender_account_id, stop_event=None):
+        try:
+            return (quote or quote_reply)(chat_id, local_id, text, sender_account_id=sender_account_id,
+                                          stop_event=stop_event)
+        except Exception as exc:
+            if getattr(exc, "committed", None) is not False:
+                raise
+            if sender is None:
+                from pyxllib.autogui.weixin4_instrumentation import send_text as plain
+            else:
+                plain = sender
+            notice = f"（未能引用指定的历史消息：{str(exc)[:80]}）\n{text}"
+            return {"quote_failed": f"{type(exc).__name__}: {exc}"[:300],
+                    "receipt": plain(chat_id, notice, sender_account_id=sender_account_id)}
+    return send
+
+
 QUOTE_KEY_CHARS = 16
 
 
@@ -968,7 +1081,24 @@ DISTINCT_KEY_MAX_CHARS = 24  # longer keys wrap past one OCR line of a bubble
 DISTINCT_KEY_SCAN = 300
 
 
-def distinct_key(message: dict, others: list[dict]) -> str:
+def quotable_body(message: dict) -> str:
+    """Visible body a quote can target: plain text, or the current title of a quote card.
+
+    A quote card is app_type 57 with base type 49 (low 32 bits of
+    ``local_type``); its ``refer`` is an older third message and never counts.
+    Other cards are not quotable here.
+    """
+    if str(message.get("local_type")) == "1":
+        return text_body(message)
+    appmsg = message.get("appmsg") or {}
+    try:
+        card = int(message.get("local_type") or 0) & 0xFFFFFFFF == 49 and int(appmsg.get("app_type") or 0) == 57
+    except (TypeError, ValueError):
+        return ""
+    return str(appmsg.get("title") or "").strip() if card else ""
+
+
+def distinct_key(message: dict, others: list[dict], *, quote: bool = False) -> str:
     """Shortest first-line prefix (>= QUOTE_KEY_CHARS) that no other text message in ``others`` starts with.
 
     Only bubble starts count (see ``actions.bubble_starts``): quote previews are skipped on screen.
@@ -977,21 +1107,51 @@ def distinct_key(message: dict, others: list[dict]) -> str:
     must already be unique in the archive; otherwise a neighbour sharing the
     prefix (night6: 「…1805] 引用素材」 vs 「…1805] 引用回复」) can be the only
     hit on an intermediate page.
+
+    ``quote`` (quote sources): bodies are :func:`quotable_body` (text or quote
+    card title) for the source and every rival, and a single-line body of
+    4..DISTINCT_KEY_MAX_CHARS chars may be its own key when no rival's first
+    line equals it; the GUI must then match that line exactly
+    (:func:`quote_exact`). Other callers keep refusing lines under QUOTE_KEY_CHARS.
     """
     from backend.core.messaging.wechat_vision.actions import compact
-    first = text_body(message).splitlines()[0].strip() if text_body(message) else ""
-    rivals = [compact(text_body(row)) for row in others
-              if row.get("local_id") != message.get("local_id") and text_body(row)]
+    body = quotable_body if quote else text_body
+    first = body(message).splitlines()[0].strip() if body(message) else ""
+    if quote and len(first) < 4:
+        raise ValueError("源消息须为至少 4 字的文本消息或引用消息卡片才能引用")
+    texts = [body(row) for row in others if row.get("local_id") != message.get("local_id") and body(row)]
+    rivals = [compact(text) for text in texts]
     for size in range(QUOTE_KEY_CHARS, min(len(first), DISTINCT_KEY_MAX_CHARS) + 1):
         key = first[:size].strip()
         if len(key) >= 4 and not any(rival.startswith(compact(key)) for rival in rivals):
             return key
-    raise ValueError(f"源消息前 {DISTINCT_KEY_MAX_CHARS} 字与聊天内其他消息重叠，无法唯一定位")
+    if quote_exact(message, first) and not any(compact(text.splitlines()[0]) == compact(first) for text in texts):
+        return first
+    raise ValueError(f"源消息前 {DISTINCT_KEY_MAX_CHARS} 字与聊天内其他消息重叠，无法唯一定位，未发送")
+
+
+def quote_exact(message: dict, key: str) -> bool:
+    """``key`` is the whole single-line quotable body: the GUI must match an OCR line equal to it."""
+    return quotable_body(message) == key and len(key) <= DISTINCT_KEY_MAX_CHARS
+
+
+def refer_server_id(message: dict) -> str | None:
+    """``svrid`` of the message a quote refers to: parsed ``refer`` field, else the raw refermsg XML; ``None`` if absent."""
+    value = ((message.get("appmsg") or {}).get("refer") or {}).get("svrid")
+    if value is None:
+        match = re.search(r"<refermsg\b[\s\S]*?<svrid>\s*(\d+)\s*</svrid>", str(message.get("message_text") or ""))
+        value = match and match.group(1)
+    return str(value) if value else None
 
 
 def wait_quote(storage, chat_id: str, sender_account_id: str, before: set, text: str, key: str,
-               stop: threading.Event, seconds: float) -> dict:
-    """The new quote message by this sender: app_type 57, title ``text``, refer content containing ``key``."""
+               stop: threading.Event, seconds: float, *, source_server_id=None) -> dict:
+    """The new quote message by this sender: app_type 57, title ``text``, quoting the source.
+
+    When the refer carries ``svrid`` it must equal ``source_server_id``
+    (exact identity); otherwise the (unescaped) refer content must contain ``key``.
+    """
+    import html
     deadline = time.monotonic() + seconds
     from pyxllib.autogui.wechat_db import WeChatDbError
     while time.monotonic() < deadline and not stop.is_set():
@@ -1005,7 +1165,11 @@ def wait_quote(storage, chat_id: str, sender_account_id: str, before: set, text:
             if str(row["server_id"]) in before or row.get("sender_username") != sender_account_id:
                 continue
             if appmsg.get("app_type") == 57 and appmsg.get("title") == text:
-                if key not in str((appmsg.get("refer") or {}).get("content") or ""):
+                quoted = refer_server_id(row)
+                if source_server_id is not None and quoted is not None:
+                    if quoted != str(source_server_id):
+                        raise RuntimeError(f"新引用消息引的是 server_id={quoted}，不是所选 {source_server_id}")
+                elif key not in html.unescape(str((appmsg.get("refer") or {}).get("content") or "")):
                     raise RuntimeError(f"新引用消息引的不是所选消息：{appmsg.get('refer')}")
                 return row
         stop.wait(1)

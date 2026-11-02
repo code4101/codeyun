@@ -83,6 +83,21 @@ def register_group(event: dict, account_id: str, source, store) -> dict | None:
             store.ensure_hook(existing['key'], account_id, existing['chat_id'],
                               start_message_id=existing['registration_message_id'])
         return {'created':False, 'hook':existing}
+    if store.get_meta('wechat_runtime') == 'direct':
+        from backend.core.messaging.wechat_direct import config as direct
+        from backend.core.messaging.wechat_direct.migration import build_chat
+        from backend.core.messaging.wechat_direct.store import DirectStore
+        from backend.core.messaging.wechat_agent import ROOT_DIR, OWNER_ACCOUNT, agent_root
+        current = direct.load_config()
+        chat = direct.find_chat(account_id, event['chat_id'], current)
+        if chat:
+            return {'created': False, 'hook': chat, 'direct': True}
+        hook = build_group_hook(account_id, event['chat_id'], chat_display_name(source, event['chat_id']), scope,
+                                registration_message_id=event['message_id'], member_count=event_member_count(event))
+        chat = build_chat(hook, cwd=ROOT_DIR, owner=OWNER_ACCOUNT)
+        DirectStore(agent_root() / 'direct.sqlite').ensure_chat(chat['key'], event['seq'] - 1)
+        direct.save_config({**current, 'chats': [*current['chats'], chat]}, expected_config=current)
+        return {'created': True, 'hook': chat, 'direct': True}
     hook = build_group_hook(account_id, event['chat_id'], chat_display_name(source, event['chat_id']), scope,
                             registration_message_id=event['message_id'], member_count=event_member_count(event))
     save_config({**config, 'hooks':[*config.get('hooks', []), hook]}, expected_config=config)
@@ -101,6 +116,10 @@ def process_group_registrations(service, account_id: str) -> list[str]:
         rows = service.store.owner_messages(account_id, OWNER_ACCOUNT, after)
         for event in rows:
             result = register_group(event, account_id, service.source(account_id), service.store)
+            if result and result.get('direct'):
+                from backend.core.messaging.wechat_direct.runtime import ensure_direct_runtime
+                ensure_direct_runtime(service).sync()
+                result = None
             if result and result['hook']['key'] not in {h['key'] for h in service.config.get('hooks', [])}:
                 created.append(result['hook']['key'])
                 service.store.set_meta('group_registration_reload_required', True)

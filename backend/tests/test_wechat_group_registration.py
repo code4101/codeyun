@@ -47,6 +47,21 @@ def test_native_mention_and_provider_sender_prefix_are_supported():
     assert registration_scope(e, ATTENDANCE_ACCOUNT)=='负责产品讨论和研发'
 
 
+def test_retired_runtime_registers_only_direct_and_keeps_creation_message(setup, monkeypatch):
+    from backend.core.messaging.wechat_direct import config as direct
+    from backend.core.messaging.wechat_direct.store import DirectStore
+    store, legacy, source = setup
+    monkeypatch.setattr(agent, 'agent_root', lambda: store.path.parent)
+    store.set_meta('wechat_runtime', 'direct')
+    result = register_group(event(seq=42), ATTENDANCE_ACCOUNT, source, store)
+    assert result['created'] and result['direct']
+    assert legacy['hooks'] == []
+    chat = direct.find_chat(ATTENDANCE_ACCOUNT, '12345@chatroom')
+    assert chat['agent'] == 'cx' and chat['trigger_mode'] == 'follow'
+    assert DirectStore(store.path.parent / 'direct.sqlite').cursor(chat['key']) == 41
+    assert not register_group(event(seq=42), ATTENDANCE_ACCOUNT, source, store)['created']
+
+
 def test_creation_survives_restart_without_replaying_older_history(setup):
     store, config, source = setup
     store.ingest(ATTENDANCE_ACCOUNT, {'events':[event('old', text='旧聊天'), event(), event('followup',text='还有补充')], 'cursor':{}})

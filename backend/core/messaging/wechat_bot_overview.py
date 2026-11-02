@@ -121,7 +121,6 @@ def build_rows(root: Path, *, claude_settings: Path, codex_config: Path) -> list
             'group': _group_of(hook),
             'name': hook.get('name') or hook.get('title') or '',
             'chat_type': '私聊' if hook.get('kind') in {'private', 'owner_private'} or not str(chat).endswith('@chatroom') else '群聊',
-            'system': '旧版',
             'enabled': '是' if hook.get('enabled', True) else '否',
             'status': _status(state['status'], state['last_error']) if state else '',
             'agent': processor,
@@ -149,7 +148,6 @@ def build_rows(root: Path, *, claude_settings: Path, codex_config: Path) -> list
             'group': _group_of(chat),
             'name': chat.get('title') or '',
             'chat_type': '群聊' if chat.get('kind') == 'group' else '私聊',
-            'system': '直连',
             'enabled': '是' if chat.get('enabled', True) else '否',
             'status': _status(turn['status'], turn['error']) if turn else ('空闲' if direct_db.exists() else ''),
             'agent': agent,
@@ -189,7 +187,7 @@ def default_root() -> Path:
     return agent_root()
 
 
-COLUMNS = [('group', '分组'), ('name', '聊天'), ('chat_type', '类型'), ('system', '体系'), ('enabled', '启用'), ('status', '运行状态'),
+COLUMNS = [('group', '分组'), ('name', '聊天'), ('chat_type', '类型'), ('enabled', '启用'), ('status', '运行状态'),
            ('agent', '智能体'), ('model', '模型系列'), ('router', '前置分流'), ('wake', '触发档位'),
            ('cwd', '工作目录'), ('last_message_at', '最近消息'), ('last_reply_at', '最近回复')]
 
@@ -440,6 +438,16 @@ def load_group_settings(root: Path) -> dict[str, dict]:
         return {}
     return {g: {f: v for f, v in s.items() if f in GROUP_FIELDS}
             for g, s in raw.items() if isinstance(g, str) and isinstance(s, dict)}
+
+
+def migrate_group_processors(root: Path) -> None:
+    """Rename legacy group defaults without applying them over per-chat overrides."""
+    def mutate(data):
+        for settings in (data.get('group_settings') or {}).values():
+            if isinstance(settings, dict) and 'processor' in settings:
+                processor = settings.pop('processor')
+                settings.setdefault('agent', 'cc' if processor == 'claude' else 'cx')
+    _update_page_state(root, mutate)
 
 
 def _update_page_state(root: Path, mutate) -> None:

@@ -228,7 +228,7 @@ def test_send_exception_is_uncertain_and_not_retried(tmp_path):
     assert worker.step() == 'uncertain'
     turn = store.latest_turn(chat['key'])
     assert turn['status'] == 'failed' and store.sends(turn['id'])[0]['status'] == 'uncertain'
-    assert worker.step() == 'idle' and attempts == ['好']
+    assert worker.step() == 'uncertain' and attempts == ['好']
 
 
 def test_disabled_chat_and_recover(tmp_path):

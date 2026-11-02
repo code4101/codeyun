@@ -38,7 +38,7 @@ import { EdgeCollisionBoxGetter } from '@/core/stage/stageObject/association/Edg
 import { store, tabsAtom, activeTabAtom } from '@/state';
 import { setSubWindowOpenMode } from '@/core/subWindowOpen';
 import { openBrowserSettings } from './browserSettings';
-import { FollowingControllerUtils, SelectionDetailsService, configureDetails, configureDetailsAccess, retainDetailsTarget, setNodeReference, updateNodeDetails } from './selectionDetails';
+import { FollowingControllerUtils, SelectionDetailsService, configureDetails, detailsEnabled, configureDetailsAccess, retainDetailsTarget, setNodeReference, updateNodeDetails } from './selectionDetails';
 import { ObjectCollaboration } from './collaboration';
 import { LAZY_SNAPSHOT_MS, lazyOpen } from '../../../frontend/src/collaboration/lazyOpen';
 import { BodyPreviewRenderer } from './bodyPreviewRenderer';
@@ -79,8 +79,13 @@ let touchInteraction: ReturnType<typeof installTouchInteraction> | undefined;
 let galleryDrop: ReturnType<typeof installGalleryCanvasDrop> | undefined;
 let readOnly = false;
 let galleryVisible = false, galleryBusy = false, lastGallery = '';
+// A kept-alive editor the host is not showing: no rendering, polling or tool updates.
+let hostHidden = false;
+// Host-visible republishing and on-demand remote checks, wired once booted.
+let republish: (() => Promise<void>) | undefined;
+let pullNow: (() => void) | undefined;
 function publishGallery(force = false) {
-  if (!project || (!galleryVisible && !force)) return;
+  if (!project || hostHidden || (!galleryVisible && !force)) return;
   const selected = project.stage.filter(item => item.isSelected);
   // Tool updates carry only a directory/selection summary. Never serialize all
   // stage geometry, bodies or attachment bytes just to refresh the sidebar.
@@ -319,6 +324,15 @@ window.addEventListener('message', async event => {
       sendCanvasMode();
     }
     if (message.type === 'save') await save();
+    if (message.type === 'remote-check') pullNow?.();
+    if (message.type === 'host-visible' && project) {
+      const visible = !!message.payload?.active;
+      if (visible === !hostHidden) return;
+      hostHidden = !visible;
+      if (hostHidden) { (project.camera as PersistentCamera).saveView(); project.pause(); return; }
+      project.loop(); project.controller.resetCountdownTimer(); project.renderer.tick();
+      await republish?.(); pullNow?.();
+    }
     if (message.type === 'details-visible') configureDetails(Boolean(message.payload.active));
     if (message.type === 'details-change' && project && !readOnly) {
       const edit = () => updateNodeDetails(project, message.payload.id, message.payload.value);
@@ -341,7 +355,9 @@ window.addEventListener('message', async event => {
 
 async function boot() {
   if (parent === window || !session) throw new Error('请从 CodeYun 绘图体验页打开编辑器');
+  performance.mark('codeyun:boot');
   const result = await request('ready', { capabilities: ['prg', 'node-details', 'export'], upstream: '991be19' }, READY_TIMEOUT_MS);
+  performance.mark('codeyun:ready-answered');
   readOnly = result.readOnly === true;
   document.documentElement.classList.toggle('codeyun-shared-toolbar', !!result.sharedToolbar);
   configureSharedKeyboardHints(!!result.sharedToolbar, value => send('keyboard-hints', value));
@@ -433,7 +449,9 @@ async function boot() {
   project.stageStyleManager.currentStyle = await StageStyle.styleFromTheme(hostTheme.dark ? 'dark' : 'light');
   project.disposeService('autoSaveBackup');
   project.registerFileSystemProvider('codeyun', HostFiles);
+  performance.mark('codeyun:project-init');
   await project.init();
+  performance.mark('codeyun:project-ready');
   const completedNodeTimes = initializeNodeTimeline(project, archivedStage(project), result.createdAt);
   if (initialBytes && project.projectState !== ProjectState.Saved) throw new Error('文档打开未完成，原文档保持不变');
   loadAllServicesAfterInit(project);
@@ -573,7 +591,7 @@ async function boot() {
   // Idle-paused canvases still repaint one frame every 2 s, so anything that changes without
   // canvas input (late image decode, a missed wake-up) shows up; one frame costs far less than 60 fps.
   setInterval(() => {
-    if (document.visibilityState === 'visible' && Settings.isPauseRenderWhenManipulateOvertime && project.controller.isManipulateOverTime())
+    if (!hostHidden && document.visibilityState === 'visible' && Settings.isPauseRenderWhenManipulateOvertime && project.controller.isManipulateOverTime())
       (project.renderer as unknown as { tick_(): void }).tick_();
   }, 2000);
   let checkedTouch = -1, sweep = 0;
@@ -605,8 +623,9 @@ async function boot() {
       report,
       reopen: message => { toast.error(message); send('error', { message }); },
     });
-    const pull = () => { if (document.visibilityState === 'visible' && !saving && !galleryBusy && !reconciliationError && !textEditing()) void remoteSync!.pull(); };
+    const pull = () => { if (!hostHidden && document.visibilityState === 'visible' && !saving && !galleryBusy && !reconciliationError && !textEditing()) void remoteSync!.pull(); };
     const pullTick = setInterval(pull, 4000);
+    pullNow = pull;
     window.addEventListener('focus', pull);
     window.addEventListener('online', pull);
     document.addEventListener('visibilitychange', pull);
@@ -622,16 +641,28 @@ async function boot() {
       event.preventDefault(); event.stopImmediatePropagation(); hostCommand(event.key.toLowerCase() === 'n' ? 'new' : 'import');
     }
   }, true);
-  send('menu-model', await browserMenuModel(project, menuActions));
   send('status', { state: initialBytes ? 'saved' : 'unsaved' });
   // The bridge being ready does not mean the new iframe has a themed canvas yet.
   // Keep the host's themed surface visible until layout and a rendered frame exist.
   while (!project.renderer.w || !project.renderer.h) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  // A slow boot may already count as idle (render pause): the first frames and the opening
+  // camera restore (upstream ticks 3-10) must draw, or the canvas shows a stale view.
   await applyHostTheme();
+  project.controller.resetCountdownTimer();
   project.renderer.tick();
   await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  performance.mark('codeyun:presented');
   send('presented');
   publishGallery(true);
+  // Menus are not needed for the first frame; build them after the canvas shows.
+  send('menu-model', await browserMenuModel(project, menuActions));
+  // A cached open is verified by the host; adopt a newer server copy as soon as one is known.
+  pullNow?.();
+  republish = async () => {
+    sendCanvasMode(); publishTabs(); publishGallery(true);
+    configureDetails(detailsEnabled());
+    send('menu-model', await browserMenuModel(project, menuActions));
+  };
 
 }
 boot().catch(error => {

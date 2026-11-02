@@ -5,7 +5,19 @@ from uuid import uuid4
 
 from backend.core.ai.chat import chat_with_provider
 from backend.core.ai.steward import respond
-from backend.core.messaging.wechat_delivery import prepare_reply, deliver_reply
+from backend.core.messaging.wechat_delivery import prepare_reply, deliver_reply, quote_first_line
+from backend.core.messaging.wechat_media_delivery import explicit_quote_sender, find_quote_targets
+
+QUOTE_TOOL = {"type": "function", "function": {
+    "name": "quote_history_message",
+    "description": "用户指定引用，或回复较早问题、话题交错导致答复对象容易混淆时主动调用；紧接且指向清楚时直接回答。"
+                   "按消息ID(local_id)或原文片段(text)定位当前聊天的原问题。引用后正文直接给答案，不重复解释在答哪条问题。"
+                   "status=found 时本次最终答复会以微信原生引用卡片引用该消息发出，答复写成单行正文；"
+                   "ambiguous 时列出候选请用户指明，不要自行挑选；missing/unquotable 或其他失败时如实说明未引用。",
+    "parameters": {"type": "object", "properties": {
+        "local_id": {"type": "integer", "description": "消息ID，即消息里的 local_id"},
+        "text": {"type": "string", "description": "目标消息中的原文片段，不含书名号/引号；只查最近300条消息，更早的请用 local_id"}},
+        "additionalProperties": False}}}
 
 
 class DsWechatClient:
@@ -67,9 +79,19 @@ def process_ds_hook(service, hook):
         service.store.set_meta(name, trusted)
     def checkpoint(_):
         service.store.set_meta(name, trusted)
+    def locate_quote(args):
+        # Scoped to this hook's chat and account; only a unique hit of THIS call arms the quote.
+        pending.pop("quote", None)
+        result = find_quote_targets(hook["chat_id"], sender_account_id=hook["account_id"],
+                                    local_id=args.get("local_id"), text=args.get("text"),
+                                    exclude_local_ids=[m["local_id"] for m in messages if m.get("local_id") is not None])
+        if result["status"] == "found":
+            pending["quote"] = result["target"]
+        return result
     service.store.update_hook(key, thread_id=trusted["thread_id"], status="running", last_error=None)
     answer = respond(trusted.setdefault("conversation", {}), pending["input"], request_id=str(through),
-                     checkpoint=checkpoint, allow_execution=pending["allow_execution"], stop_event=service.stop_event)
+                     checkpoint=checkpoint, allow_execution=pending["allow_execution"], stop_event=service.stop_event,
+                     local_tools={"quote_history_message": (QUOTE_TOOL, locate_quote)})
     service.poll_once()
     if service.store.pending_messages(key, through):
         # Preserve DS context, but retire the obsolete answer. Never replay CC.
@@ -79,8 +101,14 @@ def process_ds_hook(service, hook):
         service.store.update_hook(key, status="idle", turn_id=None)
         return True
     plan = prepare_reply(answer, messages, private=False, limit=service.config.get("reply_max_chars", 800))
+    quote = pending.get("quote")
+    if quote:
+        quote_first_line(plan)
     outcome = deliver_reply(service.store, hook, through, answer, plan,
-                            sender=service.sender, stop_event=service.stop_event)
+                            sender=service.sender, stop_event=service.stop_event,
+                            **({"quote_local_id": quote["local_id"], "quote_sender": explicit_quote_sender(service.sender),
+                                 "quote_required": True}
+                               if quote else {}))
     if outcome == "sent":
         trusted.pop("pending", None)
         checkpoint(trusted)

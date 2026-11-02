@@ -130,6 +130,14 @@ class WeChatSendFileRequest(WeChatSendImageRequest):
     path: str = Field(min_length=1, description="本机附件绝对路径；通过剪贴板粘贴发送并校验内容")
 
 
+class WeChatQuoteReplyRequest(BaseModel):
+    chat_id: str = Field(min_length=1, max_length=200)
+    source_local_id: int = Field(ge=1, description="被引用消息ID；先用 GET /quote-targets 唯一定位")
+    text: str = Field(min_length=1, max_length=2000, pattern=r"^[^\r\n]*\S[^\r\n]*$",
+                      description="单行非空回复正文")
+    sender_account_id: str = Field(min_length=1, max_length=200)
+
+
 class WeChatResourceAcquisitionRequest(BaseModel):
     account_id: str = Field(pattern=r"^wxid_[A-Za-z0-9]+$")
     chat_id: str = Field(min_length=1, max_length=200)
@@ -246,6 +254,21 @@ def read_wechat_agent_status():
     """Listener freshness, durable hook progress, daily threads and reply delivery."""
     from backend.core.messaging.wechat_agent import wechat_agent_status
     return wechat_agent_status()
+
+
+@router.post('/agent/direct/sends/{send_id}/resolve')
+def resolve_direct_send(send_id: int, request: WechatAgentReplyResolution,
+                        user: User = Depends(get_current_active_user)):
+    """Reconcile a direct delivery using observed facts, without resending."""
+    if not user.is_superuser:
+        raise HTTPException(status_code=403, detail='仅项目所有者可核验发送结果')
+    from backend.core.messaging.wechat_agent import agent_root
+    from backend.core.messaging.wechat_direct.store import DirectStore
+    try:
+        return DirectStore(agent_root() / 'direct.sqlite').reconcile_send(
+            send_id, sent=request.sent, evidence=request.evidence)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/agent/config")
@@ -1527,6 +1550,43 @@ def send_wechat_file(payload: WeChatSendFileRequest):
         return send_file(payload.recipient, payload.path, sender_account_id=payload.sender_account_id)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"文件送达未确认，请核对消息后再处理，勿盲目重发：{exc}") from exc
+
+
+@router.get("/quote-targets")
+def find_wechat_quote_targets(
+    chat_id: str = Query(min_length=1, max_length=200),
+    sender_account_id: str = Query(min_length=1, max_length=200),
+    local_id: int | None = Query(None, ge=1),
+    text: str | None = Query(None, min_length=1, max_length=500, pattern=r"\S"),
+    exclude_local_ids: list[int] = Query([]),
+):
+    """Read-only archive lookup (no GUI): found/ambiguous/missing/unquotable in this chat/account."""
+    from backend.core.messaging.wechat_media_delivery import find_quote_targets
+
+    try:
+        return find_quote_targets(chat_id, sender_account_id=sender_account_id, local_id=local_id, text=text,
+                                  exclude_local_ids=exclude_local_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"引用目标定位失败（归档不可读或账号未初始化）：{type(exc).__name__}: {exc}") from exc
+
+
+@router.post("/quote-reply")
+def send_wechat_quote_reply(payload: WeChatQuoteReplyRequest):
+    """Native quote card driven by the desktop GUI (the process API has no quote send),
+    verified by archive readback; never retried."""
+    from backend.core.messaging.wechat_media_delivery import quote_reply
+
+    try:
+        return quote_reply(payload.chat_id, payload.source_local_id, payload.text,
+                           sender_account_id=payload.sender_account_id)
+    except Exception as exc:
+        committed = getattr(exc, "committed", None)
+        if committed is False:
+            raise HTTPException(status_code=409, detail={"committed": False, "error": f"引用回复未发出：{exc}"}) from exc
+        raise HTTPException(status_code=502, detail={"committed": committed, "error":
+                            f"引用回复送达未确认，请核对消息后再处理，勿盲目重发：{exc}"}) from exc
 
 
 @router.get("/db-schema")

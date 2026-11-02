@@ -82,6 +82,9 @@ class DirectStore:
                     id INTEGER PRIMARY KEY AUTOINCREMENT, chat_key TEXT NOT NULL, seq INTEGER NOT NULL,
                     question TEXT NOT NULL, raw_text TEXT, sent_text TEXT, status TEXT NOT NULL,
                     created REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS operational_notes(
+                    chat_key TEXT NOT NULL, message TEXT NOT NULL, created REAL NOT NULL,
+                    PRIMARY KEY(chat_key,message));
             """)
         finally:
             conn.close()
@@ -240,3 +243,28 @@ class DirectStore:
     def sends(self, turn_id: int) -> list[dict]:
         with self.transaction(write=False) as conn:
             return [dict(r) for r in conn.execute('SELECT * FROM sends WHERE turn_id=? ORDER BY id', (turn_id,))]
+
+    def uncertain_sends(self, key: str) -> list[dict]:
+        """Unresolved delivery blocks new turns until observed evidence settles it."""
+        with self.transaction(write=False) as conn:
+            return [dict(r) for r in conn.execute(
+                "SELECT * FROM sends WHERE chat_key=? AND status='uncertain' ORDER BY id", (key,))]
+
+    def reconcile_send(self, send_id: int, *, sent: bool, evidence: str) -> dict:
+        """Resolve observed delivery without resending anything."""
+        if type(sent) is not bool or not evidence.strip():
+            raise ValueError('须提供发送事实和核验依据')
+        with self.transaction() as conn:
+            row = conn.execute('SELECT * FROM sends WHERE id=?', (send_id,)).fetchone()
+            if not row or row['status'] != 'uncertain':
+                raise ValueError('发送记录不在待核验状态')
+            status = 'sent' if sent else 'failed'
+            conn.execute('UPDATE sends SET status=?,result=?,updated=? WHERE id=?',
+                         (status, json.dumps({'evidence': evidence}, ensure_ascii=False), time.time(), send_id))
+            return {'id': send_id, 'status': status}
+
+    def record_operational_notice(self, key: str, *, category: str, message: str):
+        if category != 'routine_housekeeping' or not message.strip():
+            raise ValueError('Invalid operational notice')
+        with self.transaction() as conn:
+            conn.execute('INSERT OR IGNORE INTO operational_notes VALUES(?,?,?)', (key, message, time.time()))

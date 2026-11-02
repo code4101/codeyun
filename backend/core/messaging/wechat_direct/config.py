@@ -15,7 +15,7 @@ AGENTS = {'cc', 'cx'}  # cc=Claude Code，cx=Codex CLI
 CHAT_DEFAULTS = {'role': '', 'aliases': [], 'writers': [], 'summary_limit': 300, 'tell_summary': True,
                  'debounce_seconds': 4, 'enabled': True, 'agent': 'cc', 'trigger_mode': 'follow',
                  'follow_minutes': 10, 'trigger_manual': False,
-                 'qwen_rewrite': True}  # qwen_rewrite：回复经本地 qwen 改写，可按群关闭
+                 'qwen_rewrite': True, 'diary': None}  # diary：可选日记业务策略，与触发档位正交
 CHAT_FIELDS = {'key', 'account_id', 'chat_id', 'kind', 'title', 'bot_name', 'cwd', 'session_id', *CHAT_DEFAULTS}
 
 
@@ -94,6 +94,12 @@ def validate_config(config: dict, *, legacy_config: dict) -> dict:
                 raise ValueError(f'{field} is required')
         if not isinstance(chat['role'], str):
             raise ValueError('role must be text')
+        if chat.get('diary') is not None:
+            diary = chat['diary']
+            if (not isinstance(diary, dict) or set(diary) - {'engineering', 'silent', 'dash_document', 'routine_model', 'routine_effort'}
+                    or any(type(diary.get(k, False)) is not bool for k in ('engineering', 'silent', 'dash_document'))
+                    or any(not isinstance(diary.get(k, ''), str) for k in ('routine_model', 'routine_effort'))):
+                raise ValueError('Invalid diary policy')
         if (not isinstance(chat['aliases'], list) or any(not isinstance(a, str) or not a.strip() for a in chat['aliases'])):
             raise ValueError('aliases must be non-empty names')
         if not isinstance(chat['cwd'], str) or not Path(chat['cwd']).is_dir():

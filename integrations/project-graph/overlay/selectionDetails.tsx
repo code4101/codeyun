@@ -19,6 +19,7 @@ export function configureDetailsAccess(callback: typeof access) { access = callb
 /** Host-chosen body target, e.g. the same object after the host reopened the
  * file for a document reference change. Applied once the object exists. */
 export function retainDetailsTarget(id: string | null | undefined) { pendingTarget = id || null; previous = undefined; }
+export const detailsEnabled = () => enabled;
 export function configureDetails(active: boolean, callback?: typeof publish) {
   enabled = active;
   if (callback) publish = callback;

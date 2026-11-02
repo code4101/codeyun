@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { WorkspaceMenuItem } from '@/components/editor-workspace/workspaceMenu'
-import type { GraphStorage, GraphNodeDetails } from './storage'
+import type { GraphStorage, GraphNodeDetails, GraphDocument } from './storage'
 import { nodeBodyState } from './documentRefs'
 import { graphFileName } from './fileName'
 import { createDocumentSync } from './documentSync'
@@ -10,7 +10,7 @@ import type { GallerySnapshot, GalleryCommand, GalleryCanvasDrag, GalleryDrop } 
 
 /** Reusable host. Mount a fresh instance (key=documentId) when switching documents.
  * The caller supplies storage and owns navigation; the editor owns document semantics. */
-const props = defineProps<{ documentId: string; title: string; storage: GraphStorage; detailsActive?: boolean; detailsTarget?: string; galleryActive?: boolean; sharedToolbar?: boolean; viewStateKey?: string }>()
+const props = defineProps<{ documentId: string; title: string; storage: GraphStorage; active?: boolean; detailsActive?: boolean; detailsTarget?: string; galleryActive?: boolean; sharedToolbar?: boolean; viewStateKey?: string }>()
 const emit = defineEmits<{ gallery: [value: GallerySnapshot]; galleryDrag: [value: GalleryCanvasDrag]; galleryDrop: [value: GalleryDrop]; status: [state: string]; error: [message: string]; loadFailed: []; saved: [value: { revision: number; updatedAt?: number }]; focus: []; hints: [value: { keys: string[]; items: { displayKey: string; title: string }[]; page: string }]; mode: [value: { mode: string; readOnly: boolean; color: number[] }]; auxiliary: [value: { tabs: { id: string; title: string }[]; active: string }]; menu: [items: WorkspaceMenuItem[]]; command: [command: string]; details: [value: GraphNodeDetails | null] }>()
 const frame = ref<HTMLIFrameElement>(), presented = ref(false)
 const session = crypto.randomUUID()
@@ -45,6 +45,28 @@ const sync = createDocumentSync(props.storage, props.documentId, () => props.tit
 // It is single-use and short-lived so a reopened/stale read is never reused.
 let preload: { at: number; result: Promise<Awaited<ReturnType<GraphStorage['read']>>> } | undefined
 const PRELOAD_MAX_AGE = 60000
+// This user's last server copy (IndexedDB). Used only when the network read is not back by
+// `ready` (+CACHE_GRACE_MS); the read then verifies it and a newer revision is pulled in place.
+let cachedCopy: Promise<GraphDocument | undefined> = Promise.resolve(undefined)
+const CACHE_GRACE_MS = 150
+type ReadResult = Awaited<ReturnType<GraphStorage['read']>>
+async function openDocument(network: Promise<ReadResult>) {
+  let settled = false
+  network.then(() => { settled = true }, () => { settled = true })
+  const cached = await cachedCopy
+  if (!cached || cached.collaborative || !cached.bytes.length) return { document: await network, cached: false, verify: undefined }
+  if (!settled) await Promise.race([network.catch(() => {}), new Promise(resolve => setTimeout(resolve, CACHE_GRACE_MS))])
+  if (settled) return { document: await network, cached: false, verify: undefined }
+  // Verified outside the startup path (after sync.open): a newer server copy is pulled into the canvas at once.
+  const verify = () => network.then(latest => {
+    if (closed || !latest) return
+    if (sync.offer(latest)) send('remote-check')
+  }, error => {
+    if (closed) return
+    emit('loadFailed'); emit('error', `无法确认服务器上的最新版本，当前显示本机缓存：${error instanceof Error ? error.message : String(error)}`)
+  })
+  return { document: cached, cached: true, verify }
+}
 const flushes = new Map<string, { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
 async function flush() {
   const deadline = Date.now() + 45000
@@ -102,17 +124,19 @@ async function onMessage(event: MessageEvent) {
       initializing = true
       clearTimeout(timer)
       const early = preload; preload = undefined
-      const document = await (early && Date.now() - early.at < PRELOAD_MAX_AGE ? early.result : props.storage.read(props.documentId))
+      const opened = await openDocument(early && Date.now() - early.at < PRELOAD_MAX_AGE ? early.result : props.storage.read(props.documentId))
+      const document = opened.document
       const collaboration = document?.collaborative ? await props.storage.collaborationCredentials?.(props.documentId) : null
       if (closed) return
       sync.open(document)
+      opened.verify?.()
       readOnly = sync.readOnly
       ready = true
       // Ready was answered; the frame must now present the canvas in bounded time.
       presentTimer = setTimeout(() => failLoad('编辑器加载超时，请重新打开。'), 60000)
       // Lazy: an object-stored graph arrived without its PRG; the frame waits for the snapshot.
       const lazy = !!collaboration && !!document?.collaborative && !document.bytes.length
-      respond({ title: graphFileName(document?.title ?? props.title), bytes: document?.bytes.length ? document.bytes : null, lazy, createdAt: document?.createdAt, readOnly,
+      respond({ title: graphFileName((opened.cached && props.title) || (document?.title ?? props.title)), bytes: document?.bytes.length ? document.bytes : null, lazy, createdAt: document?.createdAt, readOnly,
         collaboration, sync: !!props.storage.head, theme: hostTheme(), detailsActive: !!props.detailsActive, detailsTarget: props.detailsTarget || undefined, sharedToolbar: !!props.sharedToolbar, viewStateKey: props.viewStateKey })
     } else if (message.type === 'full-content' && ready) {
       // Lazy-open fallback: the snapshot did not arrive in time, read the whole PRG.
@@ -187,6 +211,7 @@ onMounted(() => {
   for (let element: HTMLElement | null = frame.value ?? null; element; element = element.parentElement) {
     themeObserver.observe(element, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] })
   }
+  cachedCopy = props.storage.cached?.(props.documentId).catch(() => undefined) ?? cachedCopy
   const early = props.storage.read(props.documentId); early.catch(() => {})
   preload = { at: Date.now(), result: early }
   timer = setTimeout(() => failLoad('编辑器尚未就绪，请确认插件资源已构建，或重新打开。'), 45000)
@@ -199,9 +224,11 @@ onBeforeUnmount(() => {
   flushes.clear()
 })
 watch(() => props.galleryActive, active => send('gallery-visible', { active: !!active }))
+// Kept-alive (hidden) editors stop rendering and remote polling; shown again they republish and pull.
+watch(() => props.active !== false, active => { if (booted) send('host-visible', { active }) })
 watch(() => props.sharedToolbar, active => send('shared-toolbar', { active: !!active }))
 watch(() => props.detailsActive, active => send('details-visible', { active: !!active }))
-defineExpose({ resetView, previewGalleryItem: (value: { documentId: string; itemId: string } | null) => send('gallery-item-drag', value), changeGallery, requestMode: () => send('canvas-mode-request'), setMode: (mode: string, color?: number[]) => send('canvas-mode-set', { mode, color }), focusAuxiliary: (id: string) => send('aux-focus', { id }), closeAuxiliary: (id: string) => send('aux-close', { id }), refreshMenu: () => { if (booted) send('menu-request') }, executeMenu: (id: string) => { frame.value?.contentWindow?.focus(); send('menu-execute', { id }) }, updateDetails: (id: string, value: unknown[]) => send('details-change', { id, value }), setReference: (id: string, value: unknown[]) => send('details-reference', { id, value }), focusNode: (id: string) => send('focus-node', { id }), flush, flushBeforeLeave, save: () => send('save'), exportDocument: () => send('export') })
+defineExpose({ isPresented: () => presented.value, resetView, previewGalleryItem: (value: { documentId: string; itemId: string } | null) => send('gallery-item-drag', value), changeGallery, requestMode: () => send('canvas-mode-request'), setMode: (mode: string, color?: number[]) => send('canvas-mode-set', { mode, color }), focusAuxiliary: (id: string) => send('aux-focus', { id }), closeAuxiliary: (id: string) => send('aux-close', { id }), refreshMenu: () => { if (booted) send('menu-request') }, executeMenu: (id: string) => { frame.value?.contentWindow?.focus(); send('menu-execute', { id }) }, updateDetails: (id: string, value: unknown[]) => send('details-change', { id, value }), setReference: (id: string, value: unknown[]) => send('details-reference', { id, value }), focusNode: (id: string) => send('focus-node', { id }), flush, flushBeforeLeave, save: () => send('save'), exportDocument: () => send('export') })
 </script>
 
 <template>

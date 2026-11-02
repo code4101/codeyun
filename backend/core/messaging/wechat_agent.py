@@ -22,7 +22,7 @@ import xml.etree.ElementTree as ET
 
 from filelock import FileLock, Timeout
 
-from backend.core.codex.wechat_agent import CodexWechatClient
+from backend.core.codex.wechat_agent import CodexWechatClient, REPLY_QUOTE_INSTRUCTION
 from backend.core.messaging.wechat_agent_store import (
     TRANSIENT_STORAGE_ERRORS, AgentStore, is_sqlite_busy, is_sqlite_io_error)
 from backend.core.messaging.wechat_agent_memory import (
@@ -32,8 +32,11 @@ from backend.core.messaging.wechat_sessions import GROUP_DOMAINS, SHANGHAI, sess
 from backend.core.messaging.wechat_voice import voice_context
 from backend.core.messaging.wechat_content import (MessageContentResolver, IMAGE_WAIT_INSTRUCTION, attachments_loading,
                                                     attachment_kind, is_image_message)
-from backend.core.messaging.wechat_delivery import split_wechat_text, prepare_reply, deliver_reply, DEFAULT_REPLY_LIMIT
+from backend.core.messaging.wechat_delivery import (split_wechat_text, prepare_reply, deliver_reply, DEFAULT_REPLY_LIMIT,
+                                                    quote_first_line)
 from backend.core.messaging.wechat_reply_policy import OPERATIONAL_REPLY_INSTRUCTIONS
+from backend.core.messaging.wechat_media_delivery import (explicit_quote_sender, extract_quote_directive,
+                                                          find_quote_targets)
 from backend.core.messaging.wechat_wake_policy import is_hard, wake_messages, admit_messages
 from backend.core.messaging.wechat_pat import is_pat_event, pat_label, parse_pat
 from backend.core.settings import ROOT_DIR, get_settings
@@ -1142,6 +1145,7 @@ class WechatAgentService:
                                  "pending_question_seqs 是已在本会话提交、尚未完成的消息；继续处理并先核验此前操作。"
                                  "previous_reply_unsent=true 表示上轮候选尚未发送；无关补充不能丢弃该回复。"}
             payload['operational_reply_instruction'] = OPERATIONAL_REPLY_INSTRUCTIONS
+            payload['reply_quote_instruction'] = REPLY_QUOTE_INSTRUCTION  # 旧线程也每轮收到引用契约
             age_policy = self.store.get_meta('message_age_policy', {})
             age_instruction = (
                 '超过6小时的旧消息默认不补处理；用户当前明确提到时，可查询原始历史并按当前请求接续。'
@@ -1416,7 +1420,7 @@ class WechatAgentService:
                 progress["candidate"] = None
                 self.store.set_meta("context_delivery:" + key, progress)
                 return True
-            text = candidate["text"].strip()
+            text, quote_id, quote_error = extract_quote_directive(candidate["text"].strip())
             pending_sources = [m for m in self.store.pending_messages(key, state['consumed_seq'],
                                limit=max(1000, through-state['consumed_seq'])) if m['seq']<=through
                                and (not private or m['sender_id']==OWNER_ACCOUNT)]
@@ -1436,11 +1440,12 @@ class WechatAgentService:
             # Group reply to an older question: quote it when others spoke since (decided at send time).
             target = max((m for m in pending_sources if m['seq'] in questions and m.get('local_id')),
                          key=lambda m: m['seq'], default=None) if not private else None
+            quoting = {'quote_local_id': int(target['local_id']) if target else None, 'quote_sender': self.quote_sender}
+            if quote_id is not None or quote_error:
+                quoting = self._explicit_quote(hook, quote_id, quote_error, plan)
             outcome = deliver_reply(self.store, hook, through, text, plan,
                                     sender=self.sender, image_sender=self.image_sender,
-                                    file_sender=self.file_sender, stop_event=self.stop_event,
-                                    quote_local_id=int(target['local_id']) if target else None,
-                                    quote_sender=self.quote_sender)
+                                    file_sender=self.file_sender, stop_event=self.stop_event, **quoting)
             if outcome == 'stale':
                 continue
             if outcome == 'uncertain':
@@ -1450,6 +1455,27 @@ class WechatAgentService:
             return True
         self.store.update_hook(key, status="idle", turn_id=None)
         return False
+
+    def _explicit_quote(self, hook: dict, quote_id: int | None, error: str | None, plan) -> dict:
+        """Delivery options for a model's CODECLAW_QUOTE: re-verified in this hook's chat/account.
+
+        Only a single-group reply quotes; any failure sends without a quote and
+        says so in a leading notice, never pretending the quote happened.
+        """
+        if error is None and len(plan.groups) != 1:
+            error = '多组回复不支持指定引用'
+        if error is None:
+            try:
+                found = find_quote_targets(hook['chat_id'], sender_account_id=hook['account_id'], local_id=quote_id)
+            except Exception as exc:
+                found = {'status': 'error', 'reason': f'{type(exc).__name__}: {exc}'[:120]}
+            if found['status'] != 'found':
+                error = found.get('reason') or found['status']
+        if error is not None:
+            plan.parts.insert(0, ('text', f'（未能引用指定的历史消息：{error}）'))
+            return {}
+        quote_first_line(plan)
+        return {'quote_local_id': quote_id, 'quote_sender': explicit_quote_sender(self.sender), 'quote_required': True}
 
     def status(self) -> dict:
         return describe_health({"running": bool(self.workers) and not self.stop_event.is_set(),
@@ -1620,7 +1646,7 @@ def reconcile_dead_wechat_router_flags() -> dict:
     return {'reconciled':reconciled,'pid':pid,'live_thread_names':sorted(names)}
 
 
-def reload_wechat_agent_service_when_idle(*, timeout: float = 1800) -> dict:
+def reload_wechat_agent_service_when_idle(*, timeout: float = 1800, before_restart=None) -> dict:
     """Drain admission, wait for current replies, then reload the independent worker.
 
     Run through the maintenance CLI, not inside a conversation worker. The
@@ -1661,6 +1687,12 @@ def reload_wechat_agent_service_when_idle(*, timeout: float = 1800) -> dict:
                     stop_wechat_agent_service()
                     for key, retry in original.items():
                         store.update_hook(key, retry_at=retry)
+                    if before_restart is not None:
+                        try:
+                            before_restart()
+                        except Exception:
+                            start_wechat_agent_service()
+                            raise
                     result = start_wechat_agent_service()
                     store.set_meta('reload', {'status':'complete','completed_at':time.time(),
                                               'pid':result.get('external_worker',{}).get('pid')})

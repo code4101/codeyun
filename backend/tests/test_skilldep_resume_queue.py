@@ -80,7 +80,7 @@ def _item(mid, site, tier):
             'blocked': None, 'scope_note': '', 'live_pids': [], 'queue': {}, 'record': {}}
 
 
-def test_writer_tiers_ds_first_then_sonnet_after_failed_trial(tmp_path, monkeypatch):
+def test_writer_retries_openai_after_failed_trial(tmp_path, monkeypatch):
     import json
     from backend.core.skilldep_materials import resume_queue as rq
     (tmp_path / 'adapters').mkdir()
@@ -94,44 +94,47 @@ def test_writer_tiers_ds_first_then_sonnet_after_failed_trial(tmp_path, monkeypa
     assert first['writer'] == 'openai' and '--business' in spawned[-1] and 'skilldep-materials' in spawned[-1]
     assert rq.dispatch(_item('sd-2', 'b', 'adapter'), {}, tmp_path, cfg, busy_sites=set(), crawls=0, writers=1) is None
 
-    # ds finished and wrote an adapter: the attempts are logged, then the trial must run before any crawl.
-    Path(st['writer_out']).write_text(json.dumps({'status': 'ok', 'provider': 'opencode-go', 'model': 'beam-free',
-                                                  'attempts': [{'provider': 'opencode-go', 'model': 'beam-free',
+    # A writer result must still pass the trial before any crawl.
+    Path(st['writer_out']).write_text(json.dumps({'status': 'ok', 'provider': 'openai-official', 'model': 'gpt-6.1-sol',
+                                                  'attempts': [{'provider': 'openai-official', 'model': 'gpt-6.1-sol',
                                                                 'status': 'ok'}]}), encoding='utf-8')
     (tmp_path / 'adapters' / 'sd-1.json').write_text(json.dumps({'argv': ['py', '-m', 'x']}), encoding='utf-8')
     monkeypatch.setattr(rq, 'append_log', lambda root, entry: logs.append(entry))
     logs = []
     done = rq.writer_finished(tmp_path, 'sd-1', st)
-    assert done['provider'] == 'opencode-go' and st['verify'] == 'pending'
-    assert logs[-1]['event'] == 'writer_done' and logs[-1]['attempts'][0]['model'] == 'beam-free'
+    assert done['provider'] == 'openai-official' and st['verify'] == 'pending'
+    assert logs[-1]['event'] == 'writer_done' and logs[-1]['attempts'][0]['model'] == 'gpt-6.1-sol'
     trial = rq.dispatch(_item('sd-1', 'a', 'config'), st, tmp_path, cfg, busy_sites=set(), crawls=0, writers=0)
     assert trial['kind'] == 'verify' and spawned[-1][-2:] == ['trial', 'sd-1']
 
-    # trial fails: one failure, adapter set aside, next writer is sonnet
+    # Failed acceptance consumes one attempt and retries the same resource.
     (tmp_path / 'trials').mkdir()
     (tmp_path / 'trials' / 'sd-1.json').write_text(json.dumps({'passed': False, 'reason': '登录页'}), encoding='utf-8')
     res = rq.trial_finished(tmp_path, 'sd-1', st)
     assert not res['passed'] and st['failures'] == 1 and st['writer'] == 'openai'
-    assert logs[-1] == {'event': 'acceptance', 'material_id': 'sd-1', 'writer': 'openai', 'provider': 'opencode-go',
-                        'model': 'beam-free', 'passed': False, 'reason': '登录页', 'files': None}
+    assert logs[-1] == {'event': 'acceptance', 'material_id': 'sd-1', 'writer': 'openai', 'provider': 'openai-official',
+                        'model': 'gpt-6.1-sol', 'passed': False, 'reason': '登录页', 'files': None}
     assert not (tmp_path / 'adapters' / 'sd-1.json').exists()
-    assert st['openai_failed']
     again = rq.dispatch(_item('sd-1', 'a', 'adapter'), st, tmp_path, cfg, busy_sites=set(), crawls=0, writers=0)
-    assert again['writer'] == 'ds' and spawned[-1][-8:-6] == ['--pair', 'ds']
-    st.update(running=False, writer='ds')
+    assert again['writer'] == 'openai' and '--pair' not in spawned[-1]
+    st.update(running=False)
     rq._writer_failed(tmp_path, 'sd-1', st, 'missing_final_text')
     last = rq.dispatch(_item('sd-1', 'a', 'adapter'), st, tmp_path, cfg, busy_sites=set(), crawls=0, writers=0)
-    assert last['writer'] == 'sonnet' and spawned[-1][1:4] == ['-p', '--model', 'sonnet'] and st['failures'] == 2
+    assert last['writer'] == 'openai' and '--pair' not in spawned[-1] and st['failures'] == 2
+    rq._writer_failed(tmp_path, 'sd-1', st, 'missing_final_text')
+    assert rq.stopped(st, cfg)
 
 
 def test_auto_finalize_model_tier_chain(tmp_path):
+    import pytest
     from backend.core.skilldep_materials.auto_finalize_queue import build_command, model_tier
-    assert [model_tier(n) for n in range(4)] == ['openai', 'ds', 'sonnet', 'sonnet']
+    assert [model_tier(n) for n in range(4)] == ['openai'] * 4
     prompt = tmp_path / 'p.md'
     prompt.write_text('x', encoding='utf-8')
     assert '--business' in build_command({'tier': 'openai'}, prompt)
-    assert build_command({'tier': 'ds'}, prompt)[4:6] == ['--pair', 'ds']
-    assert build_command({'tier': 'sonnet'}, prompt)[:4] == ['claude', '-p', '--model', 'sonnet']
+    for stale in ('ds', 'sonnet'):
+        with pytest.raises(ValueError, match='OpenAI'):
+            build_command({'tier': stale}, prompt)
 
 
 def test_passed_trial_goes_to_crawl(tmp_path, monkeypatch):
@@ -164,18 +167,23 @@ def test_judge_trial_output(tmp_path):
     assert judge_trial_output([]) == (False, '试跑无产出文件')
 
 
-def test_writer_chain_stops_only_after_all_tiers_failed(tmp_path):
+def test_legacy_writer_flags_cannot_switch_provider_or_bypass_retry_limit(tmp_path):
+    import pytest
     from backend.core.skilldep_materials import resume_queue as rq
     cfg = {**rq.DEFAULTS}
     st = {'failures': 3, 'openai_failed': True}
-    assert not rq.stopped(st, cfg) and rq.next_writer(st) == 'ds'
+    assert rq.stopped(st, cfg) and rq.next_writer(st) == 'openai'
     st['ds_failed'] = True
-    assert not rq.stopped(st, cfg) and rq.next_writer(st) == 'sonnet'
+    assert rq.stopped(st, cfg) and rq.next_writer(st) == 'openai'
     st['sonnet_failed'] = True
     assert rq.stopped(st, cfg)
     assert rq.stopped({'failures': 3}, cfg) and not rq.stopped({'failures': 2}, cfg)
     argv, _ = rq.writer_command('openai', tmp_path / 'p.md')
     assert argv[argv.index('--openai-profile') + 1] == 'writer'
+    assert rq.next_writer({'failures': 1, 'openai_failed': True}) == 'openai'
+    for stale in ('ds', 'sonnet'):
+        with pytest.raises(ValueError, match='OpenAI'):
+            rq.writer_command(stale, tmp_path / 'p.md')
 
 
 def test_openai_writer_profile_uses_stronger_model():

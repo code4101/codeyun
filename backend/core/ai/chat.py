@@ -1238,6 +1238,20 @@ def _extract_openai_chat_response(payload: dict[str, Any], provider: AiProviderC
     }
 
 
+def _apply_openai_resource_parameters(payload: dict[str, Any], provider: AiProviderConfig) -> None:
+    """Official resource follows central reasoning effort; reasoning excludes temperature.
+
+    https://developers.openai.com/api/docs/guides/latest-model
+    Keep this at the transport boundary so diary, translation and tool calls agree.
+    """
+    if provider.resource != 'openai':
+        return
+    effort = load_agent_config()['resources']['openai'].get('reasoning_effort', 'low')
+    payload['reasoning_effort'] = effort
+    if effort != 'none':
+        payload.pop('temperature', None)
+
+
 def _apply_default_max_tokens(payload: dict[str, Any]) -> None:
     """Claude 模型缺省补 max_tokens；已显式给出的值不动，其他模型保持由上游决定输出长度。"""
     model_name = str(payload.get("model") or "").strip().lower().rsplit("/", 1)[-1]
@@ -1284,6 +1298,7 @@ def _chat_with_openai_compatible(
                     "schema": response_format,
                 },
             }
+    _apply_openai_resource_parameters(payload, provider)
     _apply_default_max_tokens(payload)
 
     try:
@@ -1339,6 +1354,7 @@ def _stream_chat_with_openai_compatible(
                     "schema": response_format,
                 },
             }
+    _apply_openai_resource_parameters(payload, provider)
     _apply_default_max_tokens(payload)
 
     try:

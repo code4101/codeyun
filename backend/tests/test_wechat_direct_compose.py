@@ -103,13 +103,15 @@ def test_tell_summary_prefix():
 
 
 def test_system_prompt_templates_and_role():
-    assert compose.system_prompt(chat(), private=False) == (
+    assert compose.system_prompt(chat(), private=False).startswith(
         '这是微信群「未来社区」，你叫管家。群友发言带[群昵称 时间]前缀，可能多人同时说话；背景段不用回应。\n'
         + compose.ATTACHMENT_HINT)
     background = compose.system_prompt(chat(), private=False).split('\n')[0]
     assert len(background) - len('未来社区管家') <= 50
-    assert compose.system_prompt(chat(role='负责考勤'), private=True, peer_name='代号4101') == (
-        '这是微信私聊，对方是代号4101，你在微信里叫管家。\n' + compose.ATTACHMENT_HINT + '\n本群职责：负责考勤')
+    prompt = compose.system_prompt(chat(role='负责考勤'), private=True, peer_name='代号4101')
+    assert prompt.startswith('这是微信私聊，对方是代号4101，你在微信里叫管家。\n' + compose.ATTACHMENT_HINT + '\n本群职责：负责考勤')
+    assert 'CODECLAW_SILENT' in prompt and 'CODECLAW_QUOTE' in prompt
+    assert prompt.endswith(compose.TRIGGER_HINT)
     assert compose.ATTACHMENT_HINT == '要发图片或文件时，单独一行写 CODECLAW_IMAGE: 或 CODECLAW_FILE: 加绝对路径。一次要发的文件或素材超过 3 个时，先打包成 zip 再作为一个文件发送。'
 
 

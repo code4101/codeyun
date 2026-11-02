@@ -6,7 +6,6 @@
     </span>
     <span class="cell clip" :title="row.name">{{ row.name }}</span>
     <span class="cell">{{ row.chat_type }}</span>
-    <span class="cell">{{ row.system }}</span>
     <span class="cell">
       <el-switch :model-value="row.values.enabled" size="small" :disabled="saving"
                  @change="(v: string | number | boolean) => emit('save', 'enabled', Boolean(v))" />

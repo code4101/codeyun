@@ -89,7 +89,6 @@ class DirectWorker:
 
     # ---- 循环 ----
     def run(self):
-        self.store.recover()
         while not self.stop_event.is_set():
             try:
                 self.step()
@@ -103,6 +102,8 @@ class DirectWorker:
         if not chat or not chat.get('enabled', True):
             self._reset()
             return 'disabled'
+        if self.store.uncertain_sends(self.key):
+            return 'uncertain'
         now = self.monotonic()
         if now < self.retry_after:
             return 'backoff'
@@ -178,6 +179,19 @@ class DirectWorker:
         resume = exists(chat['cwd'], session) if exists else cc_relay.transcript_path(chat['cwd'], session).exists()
         turn = self.store.begin_turn(self.key, session_id=session, seqs=[m['seq'] for m in selected],
                                      through_seq=through, prompt=payload['text'])
+        from backend.core.messaging.wechat_direct import diary
+        current_messages = [m for m in selected if m['seq'] in {e['seq'] for e in asked}]
+        try:
+            recorded = diary.record(chat, current_messages)
+        except Exception as exc:
+            # Source markers make a partially committed recording safe to verify.
+            recorded = None
+            payload['text'] += f'\n工程记录未完成核验：{type(exc).__name__}: {exc}。先核验已写入效果，再继续。'
+        if recorded is not None:
+            self.store.accept_turn(turn)
+            self.store.finish_turn(turn, status='replied', raw_text=recorded.get('summary', ''), sent_text='')
+            return 'replied'
+        profile = diary.model_profile(chat, current_messages)
         started = self.clock()
         runtime = {'turn_id': turn, 'started': started, 'last_event_at': started, 'relays': 0, 'generation': 0,
                    'session_id': session, 'latest': '', 'persisted_at': started}
@@ -235,7 +249,7 @@ class DirectWorker:
                                     on_relay=on_relay, on_handoff=on_handoff,
                                     on_accepted=lambda: self.store.accept_turn(turn), on_event=on_event,
                                     allowed_tools=self.tools(writer), idle_timeout=self.idle_timeout,
-                                    system_prompt_file=str(prompt_file), model=chat.get('model'),
+                                    system_prompt_file=str(prompt_file), model=profile['model'] if profile else chat.get('model'),
                                     **({'supplements': supplements} if supplements else {}))
         finally:
             with lock:
@@ -247,7 +261,24 @@ class DirectWorker:
             self.save_session(self.key, runtime['session_id'], result.session_id)
         if result.ok:
             self.unaccepted_notified = False
-            body, items = attachments.split_attachments(result.text)
+            from backend.core.messaging.wechat_reply_policy import extract_operational_notes
+            from backend.core.messaging.wechat_media_delivery import extract_quote_directive, find_quote_targets
+            text, notes = extract_operational_notes(result.text)
+            for note in notes:
+                self.store.record_operational_notice(self.key, **note)
+            text, quote_id, quote_error = extract_quote_directive(text)
+            explicit_quote = quote_id is not None or quote_error is not None
+            if quote_id is not None and quote_error is None:
+                try:
+                    found = find_quote_targets(chat['chat_id'], sender_account_id=chat['account_id'], local_id=quote_id)
+                    if found['status'] != 'found':
+                        quote_error = found.get('reason') or found['status']
+                except Exception as exc:
+                    quote_error = str(exc)[:120]
+            if quote_error:
+                text = f'（未能引用指定的历史消息：{quote_error}）\n{text}'
+                quote_id = None
+            body, items = attachments.split_attachments('' if text.strip() == 'CODECLAW_SILENT' else text)
             items = attachments.guard_paths(items, cwd=chat['cwd'], writer=writer)
             rendered = output.render_reply(body, limit=chat['summary_limit'], question=payload['text'],
                                            summarize=self.summarize, rewrite=chat.get('qwen_rewrite', True)) \
@@ -256,7 +287,8 @@ class DirectWorker:
             target = max((m for m in asked if str(m.get('local_id') or '').isdigit()),
                          key=lambda m: m['seq'], default=None) if not private else None
             sent = all(self._send(chat, part, kind='reply', turn=turn,  # 发出回复也会重新计满唤醒（见 _send）
-                                  quote_local_id=int(target['local_id']) if target and index == 0 else None)
+                                  quote_local_id=(quote_id if explicit_quote else int(target['local_id']) if target else None)
+                                      if index == 0 else None, quote_required=explicit_quote and quote_id is not None)
                        for index, part in enumerate(output.split_wechat_text(rendered['text'], output.FULL_PART_CHARS)
                                                     if rendered['text'] else []))
             if items and sent:  # 正文发送不确定时不发附件，避免重复或错乱
@@ -370,7 +402,8 @@ class DirectWorker:
         return self._send(owner, attachments.owner_notice(chat.get('title') or chat['chat_id'], text,
                                                           retry=attachments.OWNER_RETRY_NOTE), kind='notice', turn=turn)
 
-    def _send(self, chat: dict, text: str, *, kind: str, turn: int | None, quote_local_id: int | None = None) -> bool:
+    def _send(self, chat: dict, text: str, *, kind: str, turn: int | None, quote_local_id: int | None = None,
+              quote_required: bool = False) -> bool:
         """sending → sent | uncertain；uncertain 不自动重发。
 
         给了 ``quote_local_id`` 时先走 quote_sender：不需要引用或确定未发出时退回普通发送，可能已发出则记 uncertain。
@@ -381,9 +414,13 @@ class DirectWorker:
             return False  # 例如本轮已发过处理中提示
         try:
             result = None
-            if self.quote_sender is not None and quote_local_id is not None:
-                from backend.core.messaging.wechat_delivery import _quote_part
-                result = _quote_part(self.quote_sender, chat, quote_local_id, text, self.stop_event)
+            if quote_local_id is not None and (self.quote_sender is not None or quote_required):
+                from backend.core.messaging.wechat_delivery import send_quoted_part
+                sender = self.quote_sender
+                if quote_required:
+                    from backend.core.messaging.wechat_media_delivery import explicit_quote_sender
+                    sender = explicit_quote_sender(lambda chat_id, body, **kw: self.sender(kw['sender_account_id'], chat_id, body))
+                result = send_quoted_part(sender, chat, quote_local_id, text, self.stop_event, required=quote_required)
             if result is None:
                 result = self.sender(chat['account_id'], chat['chat_id'], text)
         except Exception as exc:

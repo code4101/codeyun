@@ -108,3 +108,17 @@ test('network drops and stalls on reads are bounded and recoverable; writes neve
   assert.equal(calls,1)
   user.user={id:1,username:'one'};user.token=token('1')
 })
+
+test('an early read (started before the file list) is consumed once by the editor read', async()=>{
+  let calls=0
+  globalThis.fetch=async()=>{calls++;return {ok:true,status:200,json:async()=>({id:7,title:'early',revision:3,content:'AQID'})}}
+  const library=createGraphLibrary()
+  library.prefetch('7'); library.prefetch('7')
+  assert.equal(calls,1)
+  assert.equal((await library.storage.read('7')).title,'early')
+  assert.equal(calls,1,'the editor reuses the early read')
+  await library.storage.read('7')
+  assert.equal(calls,2,'later reads go to the server again')
+  // Without IndexedDB (node) the cache simply misses; the server read stays authoritative.
+  assert.equal(await library.storage.cached('7'),undefined)
+})

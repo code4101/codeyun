@@ -2016,8 +2016,14 @@ def send_text(context: WeChatContext, chat_name: str, text: str, *, timeout: flo
 
 
 @gui_entry
-def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: str, *, timeout: float = 6.0) -> dict:
-    """Right-click the visible message containing ``quote_key``, choose 引用, type ``text`` and press Enter once.
+def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: str, *, timeout: float = 6.0,
+                exact: bool = False) -> dict:
+    """Right-click the one visible bubble starting with ``quote_key``, choose 引用, type ``text``, Enter once.
+
+    Bubble starts only (:func:`bubble_starts`): a request or quote preview that
+    merely contains the key is never clicked. ``exact``: the key is the whole
+    short body, so the bubble line must equal it (a longer neighbour starting
+    with it is not a hit).
 
     The draft must start empty and the menu must offer 引用 exactly once.
     ``committed`` follows the single Enter; the caller proves delivery by
@@ -2032,7 +2038,9 @@ def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: st
         context.observe()
         if not draft_is_empty(context):
             raise RuntimeError(f'「{chat_name}」输入框已有草稿，未引用、未发送')
-        panel, box, hit = locate_latest(context, lambda lines: unique_message_line(lines, quote_key))
+        pick = lambda lines: [line for line in bubble_starts(lines, quote_key)
+                              if not exact or compact(line['text']) == compact(quote_key)]
+        panel, box, hit = locate_latest(context, lambda lines: unique_message_line(pick(lines), quote_key))
         context.windows.click(panel.hwnd, hit['x'] + hit['w'] / 2, hit['y'] + hit['h'] / 2, button='right')
         is_quote = lambda line: compact(line['text']) == '引用'
         menu = _wait_popup(context, lambda f: any(is_quote(l) for l in context.ocr(f)), timeout)

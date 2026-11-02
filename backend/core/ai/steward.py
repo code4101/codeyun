@@ -47,8 +47,12 @@ def _chat(**kwargs):
 
 
 def respond(state: dict, text: str, *, request_id: str, checkpoint, allow_execution: bool,
-            stop_event=None) -> str:
+            stop_event=None, local_tools: dict | None = None) -> str:
     """Durable conversational turn. checkpoint must persist state before side effects.
+
+    ``local_tools`` maps a tool name to ``(schema, handler)`` supplied by the
+    trusted caller: ``handler(args) -> dict`` runs here (never in CC), must be
+    free of external side effects and may be called several times per turn.
 
     Repeating a completed request returns the cached answer. A crash during CC
     execution records an uncertain result on recovery rather than replaying
@@ -81,8 +85,9 @@ def respond(state: dict, text: str, *, request_id: str, checkpoint, allow_execut
         if stop_event and stop_event.is_set():
             raise StewardError("steward_stopped")
         can_execute = allow_execution and state.get("unsafe_request") != request_id
+        tools = (TOOLS if can_execute else []) + [schema for schema, _ in (local_tools or {}).values()]
         response = _chat(messages=history, system_prompt=SYSTEM,
-                         tools=TOOLS if can_execute else [], tool_choice="auto" if can_execute else None)
+                         tools=tools, tool_choice="auto" if tools else None)
         calls = response.get("tool_calls") or []
         if not calls:
             answer = str(response.get("content") or "").strip()
@@ -96,7 +101,13 @@ def respond(state: dict, text: str, *, request_id: str, checkpoint, allow_execut
         checkpoint(state)
         for call in calls:
             result = {"ok": False, "error": "one_authorized_task_at_a_time"}
-            if can_execute and len(calls) == 1 and call.get("function", {}).get("name") == "delegate_cc":
+            local = (local_tools or {}).get(call.get("function", {}).get("name"))
+            if local is not None:
+                try:
+                    result = local[1](json.loads(call["function"]["arguments"] or "{}"))
+                except Exception as exc:
+                    result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
+            elif can_execute and len(calls) == 1 and call.get("function", {}).get("name") == "delegate_cc":
                 try:
                     task = json.loads(call["function"]["arguments"])["task"]
                     packet = privacy.prepare(task, session_id=state["privacy_session"])

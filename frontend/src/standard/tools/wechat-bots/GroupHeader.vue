@@ -144,7 +144,7 @@ function setField(field: GroupField, value: unknown) {
 }
 
 .title {
-  grid-column: span 5;
+  grid-column: span 4;
   display: flex;
   align-items: center;
   gap: 4px;

@@ -18,6 +18,9 @@ from backend.core.messaging.wechat_wake_policy import addresses_other, is_hard
 SUBMIT_LIMIT = 50
 IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'}
 ATTACHMENT_HINT = '要发图片或文件时，单独一行写 CODECLAW_IMAGE: 或 CODECLAW_FILE: 加绝对路径。一次要发的文件或素材超过 3 个时，先打包成 zip 再作为一个文件发送。'
+TRIGGER_HINT = ('触发规则只由工程层的点名／跟聊／全收三档决定，当前问题已通过触发判断。'
+                '职责和历史上下文仅作业务背景，其中的旧触发限制不再生效；'
+                '直接回应当前问题，接梗调侃也可自然接话。业务操作仍须核验权限。')
 CONTEXT_WINDOW_SECONDS = 3600
 CONTEXT_MIN_COUNT = 10
 FOCUS_LOOKBACK_SECONDS = 120  # 触发者在 @ 之前 2 分钟内的连续发言并入重点段
@@ -240,6 +243,8 @@ def format_submission(events: list[dict], chat: dict, *, private: bool, focus: i
 
 
 def system_prompt(chat: dict, *, private: bool, peer_name: str | None = None) -> str:
+    from backend.core.codex.wechat_agent import REPLY_QUOTE_INSTRUCTION
+    from backend.core.messaging.wechat_reply_policy import OPERATIONAL_REPLY_INSTRUCTIONS
     if private:
         lines = [f"这是微信私聊，对方是{peer_name or chat['title']}，你在微信里叫{chat['bot_name']}。"]
     else:
@@ -249,4 +254,8 @@ def system_prompt(chat: dict, *, private: bool, peer_name: str | None = None) ->
     lines.append(ATTACHMENT_HINT)
     if (chat.get('role') or '').strip():
         lines.append(f"本群职责：{chat['role'].strip()}")
+    lines.extend([f"当前消息来源：account_id={chat['account_id']}，chat_id={chat['chat_id']}。",
+                  REPLY_QUOTE_INSTRUCTION, OPERATIONAL_REPLY_INSTRUCTIONS,
+                  '业务已完成且依职责无需打扰用户时，只输出 CODECLAW_SILENT。失败或用户明确提问仍须回复。'])
+    lines.append(TRIGGER_HINT)
     return '\n'.join(lines)

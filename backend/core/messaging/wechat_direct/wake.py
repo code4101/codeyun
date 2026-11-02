@@ -11,9 +11,9 @@ logger = logging.getLogger(__name__)
 
 WAKE_MODEL = 'qwen3.5:4b-instruct'
 WAKE_TIMEOUT_SECONDS = 15
-WAKE_SYSTEM = ('判断微信群里的新消息是不是在对机器人说话（隐含地 @ 了它）。'
-               '追问机器人上一条回复的内容、请机器人做事或提问（含称呼它为机器人）算是；群友之间互相聊天算否。'
-               '只输出一个字：是 或 否。')
+WAKE_SYSTEM = ('判断新消息是否对机器人说话：追问、交办、接梗调侃都算，任何成员均可接话。'
+               '如机器人说“工资是冒牌的”后问“工资怎么冒牌”，判是。'
+               '单纯哈哈哈、表情、感谢附和、群友互聊判否。wxid是发送者标识。只输出一个字：是 或 否。')
 WAKE_USER = '机器人叫「{bot_name}」。\n机器人上一条回复：{last_reply}\n\n最近的群聊：\n{recent}\n\n新消息：\n{message}'
 
 
