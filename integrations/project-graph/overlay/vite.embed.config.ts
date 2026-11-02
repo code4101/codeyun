@@ -85,6 +85,36 @@ export default mergeConfig(upstream, defineConfig({
       return code;
     },
   }, {
+    // Two whole-library imports dominate the startup bytes of the graph frame. Upstream sources use
+    // only lodash's cloneDeep/debounce and zod (v4) with its default English messages, so they resolve
+    // to equivalents without the full lodash build and zod's ~40 bundled translations. Dependencies
+    // outside app/src keep the real packages; a new lodash member fails the build.
+    name: 'codeyun-lean-deps', enforce: 'pre',
+    resolveId(source: string, importer: string | undefined) {
+      const fromApp = importer && /\/app\/src\//.test(importer.replaceAll('\\', '/'));
+      if (source === 'lodash' && fromApp) return '\0codeyun-lodash';
+      if ((source === 'zod' || source === 'zod/v4') && fromApp) return '\0codeyun-zod';
+      if (source === '\0codeyun-zod-classic' || source === '\0codeyun-zod-core') return source;
+      // zod's own schema modules hold the core barrel as a namespace, which would keep its locales.
+      if (source === '../core/index.js' && importer && /\/zod\/v4\/classic\/[^/]+\.js$/.test(importer.replaceAll('\\', '/'))) return '\0codeyun-zod-core';
+    },
+    load(id: string) {
+      const zodRoot = path.dirname(createRequire(path.resolve('package.json')).resolve('zod/package.json')).replaceAll('\\', '/');
+      const at = (dir: string, code: string) => code.replace(/from "(\.\.?\/[^"]+)"/g, (_m, rel: string) => `from ${JSON.stringify(path.posix.join(zodRoot, dir, rel))}`);
+      const read = (file: string) => fs.readFileSync(path.join(zodRoot, file), 'utf8').replaceAll('\r\n', '\n');
+      const drop = (code: string, line: string) => { if (!code.includes(line)) throw new Error(`codeyun-lean-deps: zod no longer contains ${line}`); return code.replace(line, ''); };
+      if (id === '\0codeyun-lodash') return 'import cloneDeep from "lodash/cloneDeep.js";\nimport debounce from "lodash/debounce.js";\nexport default { cloneDeep, debounce };\n';
+      if (id === '\0codeyun-zod') return 'import * as z from "\0codeyun-zod-classic";\nexport * from "\0codeyun-zod-classic";\nexport { z };\nexport default z;\n';
+      if (id === '\0codeyun-zod-classic') return at('v4/classic', drop(read('v4/classic/external.js'),
+        'export * as locales from "../locales/index.js";\n').replaceAll('"../core/index.js"', '"\0codeyun-zod-core"'));
+      if (id === '\0codeyun-zod-core') return at('v4/core', drop(read('v4/core/index.js'), 'export * as locales from "../locales/index.js";\n'));
+    },
+    transform(source: string, id: string) {
+      if (!/\/app\/src\//.test(id.replaceAll('\\', '/')) || !/^import _ from "lodash";$/m.test(source)) return;
+      const extra = [...source.matchAll(/\b_\.(\w+)/g)].map(match => match[1]).filter(name => name !== 'cloneDeep' && name !== 'debounce');
+      if (extra.length) throw new Error(`codeyun-lean-deps: ${id} uses lodash ${[...new Set(extra)].join(', ')}`);
+    },
+  }, {
     // The locale is a dynamic import awaited right after the startup chunks run; preloading it
     // with them saves a serial round trip before the first frame (embed and each plate frame).
     name: 'codeyun-preload-locale',

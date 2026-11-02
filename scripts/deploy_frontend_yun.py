@@ -32,6 +32,10 @@ def main() -> None:
     for name in required:
         if not (dist / name).is_file():
             raise SystemExit(f"Incomplete frontend build: {name}")
+    # Same as the automatic publisher: nginx serves these via gzip_static/brotli_static, which
+    # is ~20% smaller than its on-the-fly gzip for the large bundles.
+    from backend.core.runtime.frontend_delta import precompress
+    precompress(dist)
     files = sorted(path for path in dist.rglob("*") if path.is_file())
     manifest = {}
     for file in files:
