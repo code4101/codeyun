@@ -26,7 +26,9 @@ from backend.core.fanxiu.instrumentation.runtime_memory import FanxiuRuntimeMemo
 from backend.core.fanxiu.client.mumu_control import keyevents_mumu_adb, text_mumu_adb
 
 
-REDPACKET_OCR_PATTERN = re.compile(r"首领[累猎]杀|奖赏|第一|获赠|红包")
+# 首杀奖励卡片仅显示“首杀【首领名】”，并不含“红包”或“奖赏”。
+# 群聊标题与右上角定位入口不能替代卡片本身的文字锚点。
+REDPACKET_OCR_PATTERN = re.compile(r"首杀|首领[累猎]杀|奖赏|第一|获赠|红包")
 REDPACKET_HISTORY_PATTERN = re.compile(r"你领取了|已领取")
 REDPACKET_SELF_CHECK_INTERVAL_SECONDS = 12 * 60 * 60
 

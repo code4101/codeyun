@@ -1,8 +1,8 @@
 <template>
   <div class="wb-grid group-header" tabindex="0" @keydown.delete.self="group && emit('delete')">
     <span class="cell">
-      <el-checkbox :model-value="selectState === 'all'" :indeterminate="selectState === 'some'" :disabled="!count"
-                   @change="(v: unknown) => emit('select', Boolean(v))" />
+      <el-checkbox :model-value="enabledState === 'all'" :indeterminate="enabledState === 'some'" :disabled="!count"
+                   title="统一启停组内聊天" @change="(v: unknown) => emit('enable', Boolean(v))" />
     </span>
     <span class="cell">
       <SortableOrderHandle v-if="group" :index="position" :total="namedGroupCount" :label="groupOrderLabel(position)"
@@ -15,11 +15,15 @@
       <span v-else class="name" :title="group ? '双击改名；选中组头按 Delete 删组' : ''" @click="emit('toggle')"
             @dblclick.stop="startRename">{{ group || '未分组' }}</span>
       <span class="count">（{{ count }}）</span>
-      <el-link v-if="selectedOutside" type="primary" :underline="false" class="assign" @click="emit('assign')">
-        {{ group ? '放入' : '移出' }}选中 {{ selectedOutside }} 条
-      </el-link>
     </span>
-    <span class="cell" />
+    <span class="cell">
+      <el-select v-if="group" class="location-select" :model-value="groupPeer" size="small" clearable
+                 :placeholder="GROUP_PLACEHOLDER.location"
+                 @change="(v: unknown) => v ? emit('setting', 'peer', v === LOCAL_PEER ? '' : String(v)) : setField('peer', null)">
+        <el-option label="本机" :value="LOCAL_PEER" />
+        <el-option v-for="p in options?.direct.peer ?? []" :key="p.value" :label="p.label" :value="p.value" />
+      </el-select>
+    </span>
     <span class="cell agent">
       <el-select v-if="group" class="agent-select" :model-value="settings.agent" size="small" clearable :placeholder="GROUP_PLACEHOLDER.agent"
                  @change="(v: unknown) => setField('agent', v)">
@@ -43,7 +47,7 @@ import { ArrowDown, ArrowRight } from '@element-plus/icons-vue'
 import SortableOrderHandle from '@/components/SortableOrderHandle.vue'
 import TriggerModeField from './TriggerModeField.vue'
 import type { GroupField, WechatBotGroupSettings, WechatBotOptions } from '@/api/wechatBots'
-import { DIRECT_AGENTS, GROUP_PLACEHOLDER, groupOrderLabel } from './layout'
+import { DIRECT_AGENTS, GROUP_PLACEHOLDER, LOCAL_PEER, groupOrderLabel } from './layout'
 
 const props = defineProps<{
   group: string
@@ -55,20 +59,19 @@ const props = defineProps<{
   options: WechatBotOptions | null
   /** 组里有适用触发档位的成员（私聊固定全收，不算） */
   hasTrigger: boolean
-  selectState: 'none' | 'some' | 'all'
-  /** 选中了、但不在本组的条数（可批量放入） */
-  selectedOutside: number
+  /** 组内启用情况 */
+  enabledState: 'none' | 'some' | 'all'
 }>()
 
 const emit = defineEmits<{
   toggle: []
-  select: [checked: boolean]
-  assign: []
+  enable: [enabled: boolean]
   rename: [name: string]
   delete: []
   setting: [field: GroupField, value: string | number | null]
 }>()
 
+const groupPeer = computed(() => (props.settings.peer === '' ? LOCAL_PEER : props.settings.peer))
 const directAgents = computed(() => DIRECT_AGENTS.filter((c) => props.options?.direct.agent.includes(c.value)))
 
 const editing = ref(false)
@@ -108,7 +111,7 @@ function setField(field: GroupField, value: unknown) {
 }
 
 .title {
-  grid-column: span 4;
+  grid-column: span 2;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -127,11 +130,6 @@ function setField(field: GroupField, value: unknown) {
 
 .count {
   color: var(--el-text-color-secondary);
-  font-weight: normal;
-}
-
-.assign {
-  margin-left: 8px;
   font-weight: normal;
 }
 
@@ -166,6 +164,6 @@ function setField(field: GroupField, value: unknown) {
 }
 
 .rest {
-  grid-column: span 1;
+  grid-column: span 2;
 }
 </style>

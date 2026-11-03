@@ -206,7 +206,7 @@ def switch_agent(runtime, chat: dict, agent: str) -> str:
         return f'已经是 {agent}'
     if runtime.is_busy(chat['key']):
         return '正在处理上一条消息，等它结束后再切换；也可以先发 /new 停掉这一轮'
-    update_chat(chat['key'], agent=agent, session_id=str(uuid.uuid4()))
+    update_chat(chat['key'], agent=agent, session_id=str(uuid.uuid4()), **({'peer': ''} if agent == 'dot' else {}))
     return f'已切换到 {agent}，从下一条消息起用新会话'
 
 

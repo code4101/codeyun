@@ -61,6 +61,12 @@ class CodeYunHost(Host):
         except Exception:
             return None
 
+    def save_resource(self, resource_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+        return _save_model_resource(resource_id, fields)
+
+    def delete_resource(self, resource_id: str) -> bool:
+        return _delete_model_resource(resource_id)
+
 
 def _resource_owner_id(session: Any) -> int | None:
     """模型资源取自 AI 配置页里最早创建、且保存过 Key 的活跃超级管理员。"""
@@ -161,6 +167,132 @@ def _get_model_resource(resource_id: str) -> dict[str, Any] | None:
             session, user_id, item["_provider_id"], key_id=item["_key_id"],
         )["api_key"]
     return {**_public_resource(item), "api_key": api_key} if api_key else None
+
+
+def _resource_writer_id(session: Any) -> int | None:
+    """写入沿用读取的属主；还没有任何 Key 时落到最早创建的活跃超级管理员。"""
+    from sqlmodel import select
+
+    from backend.models import User
+
+    user_id = _resource_owner_id(session)
+    if user_id is not None:
+        return user_id
+    statement = (
+        select(User.id)
+        .where(User.is_superuser == True, User.is_active == True)  # noqa: E712
+        .order_by(User.created_at, User.id)
+    )
+    return session.exec(statement).first()
+
+
+def _ordered_models(models: list[str], default_model: str | None) -> list[str]:
+    """AI 配置里清单首项即默认模型：把 default_model 放到首位。"""
+    default_model = (default_model or "").strip()
+    if not default_model:
+        return models
+    return [default_model, *(name for name in models if name != default_model)]
+
+
+def _save_model_resource(resource_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    from sqlmodel import Session
+
+    from backend.core.ai.chat_user_config import (
+        AiChatUserConfigError,
+        list_user_ai_chat_custom_providers,
+        list_user_ai_chat_provider_configs,
+        save_user_ai_chat_custom_provider,
+        save_user_ai_chat_provider_config,
+        update_user_ai_chat_custom_provider,
+        update_user_ai_chat_provider_api_key,
+    )
+    from backend.db import engine
+
+    resource_id = (resource_id or "").strip()
+    api_key = str(fields.get("api_key") or "").strip()
+    models = [str(name).strip() for name in fields["models"] if str(name).strip()] if fields.get("models") is not None else None
+    default_model = fields.get("default_model")
+    with Session(engine) as session:
+        user_id = _resource_writer_id(session)
+        if user_id is None:
+            raise ValueError("本机没有可写入 AI 配置的超级管理员")
+        try:
+            if not resource_id:
+                if not api_key:
+                    raise ValueError("新建资源需要提供 api_key")
+                custom = save_user_ai_chat_custom_provider(
+                    session, user_id, label=str(fields.get("label") or ""), kind=fields.get("kind"),
+                    visibility="private", base_url=str(fields.get("base_url") or ""),
+                    default_model=default_model, models=models,
+                )
+                resource_id = custom["id"]
+                save_user_ai_chat_provider_config(
+                    session, user_id, resource_id,
+                    preferred_models=_ordered_models(models or [], default_model or custom["default_model"]),
+                    api_key=api_key,
+                )
+            else:
+                item = next((entry for entry in _model_resource_items(session, user_id) if entry["id"] == resource_id), None)
+                if item is None:
+                    raise ValueError(f"资源不存在：{resource_id}")
+                provider_id, key_id = item["_provider_id"], item["_key_id"]
+                custom_ids = {entry["id"] for entry in list_user_ai_chat_custom_providers(session, user_id)}
+                renamed = {name: fields[name] for name in ("label", "kind") if fields.get(name) not in (None, "", item[name])}
+                if renamed:
+                    if provider_id not in custom_ids or key_id is not None:
+                        raise ValueError("只有自定义来源（未按 Key 展开）能改 label/kind")
+                    update_user_ai_chat_custom_provider(session, user_id, provider_id, **renamed)
+                if fields.get("base_url") not in (None, "", item["base_url"]):
+                    base_url = str(fields["base_url"])
+                    if provider_id in custom_ids:
+                        update_user_ai_chat_custom_provider(session, user_id, provider_id, base_url=base_url)
+                    save_user_ai_chat_provider_config(session, user_id, provider_id, base_url=base_url)
+                if models is not None or default_model:
+                    next_models = _ordered_models(item["models"] if models is None else models, default_model)
+                    if key_id is not None:
+                        update_user_ai_chat_provider_api_key(session, user_id, provider_id, key_id, models=next_models)
+                    else:
+                        save_user_ai_chat_provider_config(session, user_id, provider_id, preferred_models=next_models)
+                if api_key:
+                    if key_id is None:
+                        config = next(c for c in list_user_ai_chat_provider_configs(session, user_id) if c["provider"] == provider_id)
+                        key_id = config["active_key_id"]
+                    update_user_ai_chat_provider_api_key(session, user_id, provider_id, key_id, api_key=api_key)
+        except AiChatUserConfigError as exc:
+            raise ValueError(str(exc)) from exc
+        saved = next((entry for entry in _model_resource_items(session, user_id) if entry["id"] == resource_id), None)
+        if saved is None:
+            # 按 Key 展开的资源 id 由 Key 标签派生，改动后仍可按来源前缀找回
+            saved = next((entry for entry in _model_resource_items(session, user_id) if entry["_provider_id"] == resource_id), None)
+    return _public_resource(saved) if saved is not None else None
+
+
+def _delete_model_resource(resource_id: str) -> bool:
+    from sqlmodel import Session
+
+    from backend.core.ai.chat_user_config import (
+        delete_user_ai_chat_custom_provider,
+        delete_user_ai_chat_provider_api_key,
+        delete_user_ai_chat_provider_config,
+        list_user_ai_chat_custom_providers,
+    )
+    from backend.db import engine
+
+    with Session(engine) as session:
+        user_id = _resource_owner_id(session)
+        if user_id is None:
+            return False
+        item = next((entry for entry in _model_resource_items(session, user_id) if entry["id"] == resource_id), None)
+        if item is None:
+            return False
+        provider_id, key_id = item["_provider_id"], item["_key_id"]
+        if key_id is not None:
+            delete_user_ai_chat_provider_api_key(session, user_id, provider_id, key_id)
+        elif provider_id in {entry["id"] for entry in list_user_ai_chat_custom_providers(session, user_id)}:
+            delete_user_ai_chat_custom_provider(session, user_id, provider_id)
+        else:
+            delete_user_ai_chat_provider_config(session, user_id, provider_id)
+    return True
 
 
 def _legacy_device_agent_config() -> dict[str, Any]:

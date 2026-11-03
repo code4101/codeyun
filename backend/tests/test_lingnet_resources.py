@@ -61,3 +61,74 @@ def test_resources_fail_soft(monkeypatch):
     host = CodeYunHost()
     assert host.list_resources() == []
     assert host.get_resource("anything") is None
+
+
+def test_save_and_delete_resources_write_ai_config(engine):
+    from backend.core.ai.chat_user_config import (
+        get_user_ai_chat_provider_runtime_config,
+        list_user_ai_chat_custom_providers,
+        list_user_ai_chat_provider_configs,
+    )
+
+    with Session(engine) as session:
+        session.add(User(username="admin", hashed_password="x", is_superuser=True, is_active=True, created_at=0))
+        session.commit()
+
+    host = CodeYunHost()
+    with pytest.raises(ValueError):
+        host.save_resource("", {"label": "No Key", "base_url": "https://x/v1"})
+
+    created = host.save_resource("", {
+        "label": "Relay", "base_url": "https://relay.example/v1/", "kind": "openai_compatible",
+        "models": ["m1", "m2"], "default_model": "m2", "api_key": "sk-relay-secret-a1b2",
+    })
+    rid = created["id"]
+    assert created["label"] == "Relay"
+    assert created["base_url"] == "https://relay.example/v1"
+    assert (created["default_model"], created["models"]) == ("m2", ["m2", "m1"])
+    assert created["key_hint"] == "sk-r...a1b2" and "api_key" not in created
+    assert host.get_resource(rid)["api_key"] == "sk-relay-secret-a1b2"
+    with Session(engine) as session:
+        raw = session.get(AppSetting, "user:1:ai_chat_provider_configs").value
+    assert "sk-relay-secret-a1b2" not in str(raw)
+
+    # 只改给出的键；api_key 空串不改 Key
+    updated = host.save_resource(rid, {"label": "Relay 2", "default_model": "m1", "api_key": ""})
+    assert (updated["id"], updated["label"], updated["models"]) == (rid, "Relay 2", ["m1", "m2"])
+    assert updated["base_url"] == "https://relay.example/v1"
+    assert host.get_resource(rid)["api_key"] == "sk-relay-secret-a1b2"
+
+    updated = host.save_resource(rid, {"base_url": "https://relay2.example/v1", "api_key": "sk-new-secret-c3d4"})
+    assert updated["base_url"] == "https://relay2.example/v1"
+    assert updated["key_hint"].endswith("c3d4")
+    assert host.get_resource(rid)["api_key"] == "sk-new-secret-c3d4"
+    with Session(engine) as session:
+        [config] = list_user_ai_chat_provider_configs(session, 1)
+        assert config["key_count"] == 1
+        assert get_user_ai_chat_provider_runtime_config(session, 1, rid)["api_key"] == "sk-new-secret-c3d4"
+
+    with pytest.raises(ValueError):
+        host.save_resource("missing", {"label": "x"})
+
+    assert host.delete_resource(rid) is True
+    assert host.delete_resource(rid) is False
+    assert host.list_resources() == []
+    with Session(engine) as session:
+        assert list_user_ai_chat_custom_providers(session, 1) == []
+
+
+def test_save_builtin_resource_models_and_key(engine):
+    with Session(engine) as session:
+        session.add(User(username="admin", hashed_password="x", is_superuser=True, is_active=True, created_at=0))
+        session.commit()
+        save_user_ai_chat_provider_config(session, 1, "openrouter", api_key="sk-or-secret-0001")
+
+    host = CodeYunHost()
+    with pytest.raises(ValueError):
+        host.save_resource("openrouter", {"label": "Renamed"})
+    item = host.save_resource("openrouter", {"models": ["a/b", "c/d"]})
+    assert (item["default_model"], item["models"]) == ("a/b", ["a/b", "c/d"])
+    host.save_resource("openrouter", {"api_key": "sk-or-secret-0002"})
+    assert host.get_resource("openrouter")["api_key"] == "sk-or-secret-0002"
+    assert host.delete_resource("openrouter") is True
+    assert host.get_resource("openrouter") is None

@@ -336,6 +336,21 @@ def test_detached_error_terminal_reports_the_awaiting_leased_hold_once(gate):
     assert len(calls) == 1 and list(_holds(path)) == [key]
 
 
+def test_detached_engineering_error_without_prior_hold_gets_one_incident(gate):
+    path, calls, request = gate
+    task = {'id': 'storage-bag-operation', 'last_message': 'SceneWaitTimeout #610',
+            'last_terminal_attempt': {'attempt_id': 'a2', 'scheduler_result': 'error'}}
+    for _ in range(2):
+        control._report_recovered_leased_action_error(
+            task, {'error_type': 'SceneWaitTimeout', 'error': task['last_message']}, {},
+            scheduler_settings_path=path, world_facts_path=None)
+    assert len(calls) == 1
+    hold = _holds(path)[control.runtime_error_hold_key(task['id'], 'a2')]
+    assert hold['engineering_origin'] is True
+    assert hold['launch_status'] == 'launched'
+    assert not control.read_scheduler_settings(scheduler_settings_path=path)['job_group_enabled']
+
+
 def test_ai_owned_leased_hold_or_other_attempt_never_borrows_engineering_origin(gate):
     path, calls, request = gate
     control.set_scheduler_job_group_enabled(False, scheduler_settings_path=path)   # AI owns the game

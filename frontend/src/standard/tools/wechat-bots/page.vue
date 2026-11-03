@@ -2,7 +2,7 @@
   <div class="wechat-bots-page">
     <div class="toolbar">
       <h1>微信机器人</h1>
-      <HelpTip content="拖动 # 排序，拖到别的组下即换组；勾选后在目标组头点「放入选中」批量入组。双击组名改名，选中组头按 Delete 删组（成员移到未分组）。修改组头会统一更新组内聊天，各条也可随后单独修改。" />
+      <HelpTip content="勾选即启用，组头勾选统一启停组内聊天。拖动 # 排序，拖到别的组下即换组。双击组名改名，选中组头按 Delete 删组（成员移到未分组）。修改组头会统一更新组内聊天，各条也可随后单独修改。" />
       <el-button size="small" @click="createGroup">新建分组</el-button>
       <el-button size="small" :icon="Download" :loading="downloading" @click="download">下载 xlsx</el-button>
       <transition name="wb-notice">
@@ -14,16 +14,15 @@
     </div>
     <div v-loading="!loaded" class="wb-table" :style="controlWidths">
       <div class="wb-grid wb-head">
-        <span class="cell" />
+        <span class="cell">启用</span>
         <span class="cell">#</span>
         <span class="cell">聊天</span>
         <span class="cell">类型</span>
-        <span class="cell">启用</span>
-        <span class="cell">最近回复</span>
         <span class="cell">在哪处理<HelpTip :content="LOCATION_HELP" /></span>
         <span class="cell">智能体<HelpTip :content="AGENT_HELP" /></span>
         <span class="cell">触发档位<HelpTip :content="TRIGGER_HELP" /></span>
         <span class="cell">工作目录</span>
+        <span class="cell">最近回复</span>
       </div>
       <div ref="listRef">
         <template v-for="(item, index) in items" :key="item.id">
@@ -39,11 +38,9 @@
             :settings="groupSettings[item.group] ?? {}"
             :options="options"
             :has-trigger="groupMeta(item.group).trigger"
-            :select-state="selectState(item.group)"
-            :selected-outside="selectedOutside(item.group)"
+            :enabled-state="enabledState(item.group)"
             @toggle="toggleGroup(item.group)"
-            @select="(v) => selectGroup(item.group, v)"
-            @assign="assignSelected(item.group)"
+            @enable="(v) => enableGroup(item.group, v)"
             @rename="(name) => renameGroup(item.group, name)"
             @delete="deleteGroup(item.group)"
             @setting="(field, value) => setGroupSetting(item.group, field, value)"
@@ -57,8 +54,6 @@
             :group-size="item.groupSize"
             :options="options"
             :saving="Boolean(saving[item.id])"
-            :selected="selected.has(item.id)"
-            @select="(v) => selectRow(item.id, v)"
             @save="(field, value) => saveField(item, field, value)"
           />
         </template>
@@ -97,7 +92,7 @@ import {
 } from '@/api/wechatBots'
 
 const TRIGGER_HELP = '点名：只认 @机器人或引用机器人的消息；跟聊：被点名后若干分钟内由本地模型判断是否在对机器人说话；全收：每条都处理，明确 @ 或引用别人的除外。改完下一条消息起生效，无需重启。'
-const LOCATION_HELP = 'Claude Code、Codex 在本机 mf 处理；Codex Dot 交给你现有的 Dot 处理。'
+const LOCATION_HELP = '本机：Claude Code、Codex 在本机处理。选灵网设备（如 CodeHub）：本机只负责收发微信，消息转交该设备用所选智能体、在它自己的工作目录里处理，会话接续；目前仅支持文字。Codex Dot 交给你现有的 Dot 处理。'
 const AGENT_HELP = 'Claude Code、Codex：各聊天使用固定会话。Codex Dot：共享你的 Dot，按聊天匹配回复；当前支持文字，不支持图片上传和 /btw 分叉。'
 const COLLAPSED_KEY = 'codeyun.wechat-bots.collapsed-groups'
 
@@ -106,7 +101,6 @@ const groupOrder = ref<string[]>([])
 const groupSettings = ref<Record<string, WechatBotGroupSettings>>({})
 const collapsed = ref(new Set<string>(readCollapsed()))
 const options = ref<WechatBotOptions | null>(null)
-const selected = ref(new Set<string>())
 const loaded = ref(false)
 const downloading = ref(false)
 const saving = reactive<Record<string, boolean>>({})
@@ -150,7 +144,7 @@ function groupMeta(group: string) {
 
 /** 下拉框/输入框按本列最长内容（含组头占位）定宽，组头与行共用同一宽度变量，同列等宽。 */
 const controlWidths = computed(() => {
-  const location = ['本机']
+  const location = ['本机', ...(options.value?.direct.peer ?? []).map((p) => p.label)]
   const agent = DIRECT_AGENTS.map((c) => c.label)
   const trigger = (options.value?.direct.trigger_mode ?? []).map((o) => o.label)
   const px = (n: number) => `${n}px`
@@ -162,27 +156,10 @@ const controlWidths = computed(() => {
   }
 })
 
-function selectState(group: string): 'none' | 'some' | 'all' {
+function enabledState(group: string): 'none' | 'some' | 'all' {
   const members = rows.value.filter((r) => r.group === group)
-  const picked = members.filter((r) => selected.value.has(r.id)).length
-  return !picked ? 'none' : picked === members.length ? 'all' : 'some'
-}
-
-function selectedOutside(group: string): number {
-  return rows.value.filter((r) => r.group !== group && selected.value.has(r.id)).length
-}
-
-function selectRow(id: string, checked: boolean) {
-  const next = new Set(selected.value)
-  if (checked) next.add(id)
-  else next.delete(id)
-  selected.value = next
-}
-
-function selectGroup(group: string, checked: boolean) {
-  const next = new Set(selected.value)
-  for (const r of rows.value) if (r.group === group) checked ? next.add(r.id) : next.delete(r.id)
-  selected.value = next
+  const on = members.filter((r) => r.values.enabled).length
+  return !on ? 'none' : on === members.length ? 'all' : 'some'
 }
 
 let noticeTimer: ReturnType<typeof setTimeout> | undefined
@@ -214,8 +191,6 @@ async function load() {
     groupOrder.value = data.group_order ?? []
     groupSettings.value = data.group_settings ?? {}
     options.value = data.options
-    const ids = new Set(data.rows.map((r) => r.id))
-    selected.value = new Set([...selected.value].filter((id) => ids.has(id)))
     loaded.value = true
     void initSortable()
   } catch {
@@ -250,14 +225,15 @@ async function setGroupSetting(group: string, field: GroupField, value: string |
   }, '组设置失败')
 }
 
-async function assignSelected(group: string) {
-  const ids = rows.value.filter((r) => r.group !== group && selected.value.has(r.id)).map((r) => r.id)
-  if (!ids.length) return
+async function enableGroup(group: string, enabled: boolean) {
+  const targets = rows.value.filter((r) => r.group === group && r.values.enabled !== enabled)
+  if (!targets.length) return
+  for (const r of targets) saving[r.id] = true
   await run(async () => {
-    const result = await assignWechatBotGroup(ids, group)
-    selected.value = new Set()
-    reportApply(result, group ? `已放入「${group}」${ids.length} 条` : `已移出 ${ids.length} 条`)
-  }, '放入分组失败')
+    for (const r of targets) await updateWechatBot(r.id, 'enabled', enabled)
+    showNotice('success', `「${group || '未分组'}」已${enabled ? '启用' : '停用'} ${targets.length} 条`)
+  }, '批量启停失败')
+  for (const r of targets) saving[r.id] = false
 }
 
 async function renameGroup(oldName: string, newName: string) {
@@ -461,7 +437,7 @@ onUnmounted(() => {
 
 .wb-table {
   display: grid;
-  grid-template-columns: repeat(10, max-content);
+  grid-template-columns: repeat(9, max-content);
   width: fit-content;
   max-width: 100%;
   overflow-x: auto;

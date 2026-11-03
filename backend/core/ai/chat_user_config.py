@@ -1288,6 +1288,56 @@ def save_user_ai_chat_custom_provider(
     )
 
 
+def update_user_ai_chat_custom_provider(
+    session: Session,
+    user_id: int,
+    provider_id: str | None,
+    *,
+    label: str | None = None,
+    kind: str | None = None,
+    base_url: str | None = None,
+    default_model: str | None = None,
+    models: list[str] | None = None,
+) -> dict[str, Any]:
+    """修改自己的自定义来源；参数为 None 的字段保持不变。"""
+    normalized_id = _normalize_provider_id(provider_id)
+    providers = _load_provider_map(session, user_id)
+    custom_providers = _load_custom_provider_map(session, user_id)
+    current = custom_providers.get(normalized_id)
+    if current is None:
+        raise AiChatUserConfigError("指定的自定义来源不存在")
+    next_item = dict(current)
+    if label is not None:
+        if not label.strip():
+            raise AiChatUserConfigError("自定义来源名称不能为空")
+        next_item["label"] = label.strip()
+    if kind is not None:
+        next_item["kind"] = _normalize_custom_provider_kind(kind)
+    if base_url is not None:
+        normalized_base_url = base_url.strip()
+        if next_item["kind"] != CUSTOM_PROVIDER_KIND_CODEX:
+            normalized_base_url = normalized_base_url.rstrip("/")
+        if not normalized_base_url:
+            raise AiChatUserConfigError("自定义来源连接信息不能为空")
+        next_item["base_url"] = normalized_base_url
+    if default_model is not None and default_model.strip():
+        next_item["default_model"] = default_model.strip()
+    if models is not None:
+        next_item["models"] = tuple(item.strip() for item in models if isinstance(item, str) and item.strip())
+    next_item["updated_at"] = time.time()
+    custom_providers[normalized_id] = next_item
+    _save_all_maps(session, user_id, providers, custom_providers)
+    normalized_item = _normalize_custom_provider_item(normalized_id, next_item)
+    if normalized_item is None:
+        raise AiChatUserConfigError("自定义来源保存失败")
+    return _build_custom_provider_summary_item(
+        normalized_item,
+        provider_id=normalized_id,
+        can_manage=True,
+        sharing_mode=normalized_item["visibility"],
+    )
+
+
 def delete_user_ai_chat_custom_provider(session: Session, user_id: int, provider_id: str | None) -> None:
     if _parse_public_custom_provider_id(provider_id):
         raise AiChatUserConfigError("共享来源不能在这里删除，请删除你自己的原始来源")

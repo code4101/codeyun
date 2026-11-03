@@ -20,6 +20,15 @@ PROGRESS_TEXT = '处理中…，发 /status 看进度'
 RELAY_NOTICE = 'cc 接口不稳定，自动重试中'
 HANDOFF_NOTICE = '已换新会话接着做'
 FAILURE_NOTICE = 'cc 处理失败：{error}'
+def select_relay(relay, chat: dict):
+    """relay 可以是单个，或按 agent（cc/cx/dot）分的字典；设了 peer 的聊天转交该设备的同名运行时。"""
+    if not isinstance(relay, dict):
+        return relay
+    if chat.get('peer') and 'peer' in relay:
+        return relay['peer'].bind(chat['peer'], chat.get('agent', 'cc'))
+    return relay[chat.get('agent', 'cc')]
+
+
 IDLE_TIMEOUT_SECONDS = cc_relay.IDLE_TIMEOUT_SECONDS  # 无整轮超时；连续无事件才判卡死并续流
 RUNTIME_PERSIST_SECONDS = 5
 ATTACHMENT_WAIT_SECONDS = 300
@@ -456,10 +465,7 @@ class DirectWorker:
         return self.wake.status(self.clock(), follow_minutes(chat))
 
     def relay_for(self, chat: dict):
-        """relay 可以是单个，或按 agent（cc/cx）分的字典。"""
-        if isinstance(self.relay, dict):
-            return self.relay[chat.get('agent', 'cc')]
-        return self.relay
+        return select_relay(self.relay, chat)
 
     def cancel(self) -> bool:
         """停止正在执行的一轮（/new、/bot off）；空闲时无操作。"""

@@ -114,6 +114,9 @@ export interface Choice<V extends string = string> {
 }
 
 export const GROUP_PLACEHOLDER = { location: '在哪处理', agent: '智能体', trigger: '档位' } as const
+/** 组头「本机」的取值：el-select 的空串会被当成未选 */
+export const LOCAL_PEER = '__local__'
+
 export const DIRECT_AGENTS: Choice[] = [
   { value: 'cc', label: 'Claude Code' },
   { value: 'cx', label: 'Codex' },

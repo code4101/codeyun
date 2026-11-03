@@ -126,8 +126,8 @@ class CxRunner:
 
     @staticmethod
     def sandbox(allowed_tools) -> str:
-        """只读档 read-only；writers 档（含写工具）workspace-write。不跟随用户全局的 danger-full-access。"""
-        return 'workspace-write' if WRITE_TOOLS & set(allowed_tools or []) else 'read-only'
+        """已授予写工具的轮次使用完全访问，以运行仓库外的本机业务环境。"""
+        return 'danger-full-access' if WRITE_TOOLS & set(allowed_tools or []) else 'read-only'
 
     def args(self, *, session_id: str, resume: bool, fork: bool, allowed_tools, images, system_prompt_file,
              model: str | None) -> list[str]:

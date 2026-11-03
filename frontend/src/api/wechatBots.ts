@@ -5,6 +5,8 @@ export interface WechatBotValues {
   trigger_mode?: 'mention' | 'follow' | 'all'
   follow_minutes?: number
   agent?: string
+  /** 转交的灵网对端 id；空为本机处理 */
+  peer?: string
   cwd?: string
 }
 
@@ -25,11 +27,11 @@ export interface WechatBotRow {
   last_reply_at: string
 }
 
-export type GroupField = 'trigger_mode' | 'follow_minutes' | 'agent'
+export type GroupField = 'trigger_mode' | 'follow_minutes' | 'agent' | 'peer'
 export type WechatBotGroupSettings = Partial<Record<GroupField, string | number>>
 
 export interface WechatBotOptions {
-  direct: { agent: string[]; trigger_mode: { value: string; label: string }[]; follow_minutes: { min: number; max: number } }
+  direct: { agent: string[]; peer: { value: string; label: string }[]; trigger_mode: { value: string; label: string }[]; follow_minutes: { min: number; max: number } }
 }
 
 export interface WechatBotList {

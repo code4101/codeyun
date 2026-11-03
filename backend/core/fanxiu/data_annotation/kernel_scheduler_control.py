@@ -2809,6 +2809,10 @@ def _higher_level_due_task_for_attempt(
         return None
     if str(running_task.get("last_result") or "") != "running":
         return None
+    # Redpacket card selection through safe world exit has no synchronized
+    # checkpoint. Let the Cell finish before dispatching a higher-level job.
+    if running_task.get("task_type") == "daily_redpacket":
+        return None
     running_level = scheduler_task_dispatch_level(running_task)
     excluded_ids = {
         str(task_id or "").strip()
@@ -3133,8 +3137,8 @@ def _report_recovered_leased_action_error(
 
     A caller that lost its submit wait never reaches report_failed_job, so the
     hold its Cell recorded would keep engineering closed with no maintainer.
-    Only that awaiting hold is reported here; detached errors without one keep
-    the plain technical-retry path.
+    A detached engineering error without an earlier hold needs the same
+    incident boundary. AI-owned attempts stay with their existing owner.
     """
     reference = task.get('last_terminal_attempt') or {}
     attempt_id = str(reference.get('attempt_id') or '')
@@ -3145,8 +3149,11 @@ def _report_recovered_leased_action_error(
     world = world_facts_path if world_facts_path is not None else _isolated_world_facts(scheduler_settings_path)
     key = runtime_error_hold_key(str(task.get('id') or ''), attempt_id)
     hold = read_world_facts(world).get('discoveries', {}).get(key)
-    if not (isinstance(hold, dict) and hold.get('status') == 'active'
-            and hold.get('launch_status') == 'awaiting_terminal_report'):
+    awaiting_hold = (isinstance(hold, dict) and hold.get('status') == 'active'
+                     and hold.get('launch_status') == 'awaiting_terminal_report')
+    engineering_error = (not isinstance(hold, dict) and bool(read_scheduler_settings(
+        scheduler_settings_path=scheduler_settings_path).get('job_group_enabled', True)))
+    if not (awaiting_hold or engineering_error):
         return
     payload = native_payload if isinstance(native_payload, dict) else {}
     result = {

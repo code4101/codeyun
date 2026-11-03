@@ -1702,6 +1702,22 @@ def test_scheduler_same_level_due_task_does_not_preempt_live_attempt(monkeypatch
     assert candidate is None
 
 
+def test_scheduler_defers_higher_level_preemption_only_for_redpacket(monkeypatch):
+    control = kernel_scheduler_control
+    running = {"id": "running", "task_type": "daily_redpacket", "dispatch_level": 0,
+               "last_result": "running", "attempt_id": "attempt-a"}
+    due = {"id": "due", "task_type": "daily_mozu", "dispatch_level": 1}
+    monkeypatch.setattr(control, "read_scheduler_settings", lambda **_: {"job_group_enabled": True, "time_sequence": {}})
+    monkeypatch.setattr(control, "read_scheduler_tasks", lambda **_: [running, due])
+    monkeypatch.setattr(control, "task_supported", lambda _: True)
+    monkeypatch.setattr(control, "data_annotation_task_due", lambda task: task["id"] == "due")
+
+    assert control._higher_level_due_task_for_attempt("running", "attempt-a") is None
+    running["task_type"] = "daily_signup"
+    candidate = control._higher_level_due_task_for_attempt("running", "attempt-a")
+    assert candidate is not None and candidate["id"] == due["id"]
+
+
 def test_scheduler_excluded_higher_level_task_does_not_preempt_live_attempt(monkeypatch):
     monkeypatch.setattr(kernel_scheduler_control, "read_scheduler_settings", lambda **_kwargs: {"job_group_enabled": True, "time_sequence": {}})
     state = [

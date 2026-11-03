@@ -142,6 +142,9 @@ RESOURCE_RANK_GIFT_ADAPTERS = (
         activity_ids=(1043111, 2043101, 4043101, 8043101, 16043101, 32043101),
         page_scene_ids=(597, 598, 599),
         intro_scene_id=596,
+        # 常驻增益飘字会遮住日历标题；原生轮播卡片可按精确实例和
+        # 开放窗口定位，并以完整标题、页点及落点共同核验身份。
+        schedule_entry="card",
     ),
     # The 8-server page supplied the 754/755/#605 asset evidence. New instances
     # resolve by their configured family, and must still pass these page gates.

@@ -131,7 +131,7 @@ def test_resume_args_and_writer_sandbox(tmp_path):
     assert r.run_turn(cwd=tmp_path, session_id=THREAD, text='继续', resume=True, allowed_tools=['Bash', 'Read']).ok
     args = spawn.calls[0]
     assert args[:3] == ['exec', 'resume', '--json'] and args[-2:] == [THREAD, '-']
-    assert 'sandbox_mode="workspace-write"' in args and '-s' not in args  # resume 不接受 -s
+    assert 'sandbox_mode="danger-full-access"' in args and '-s' not in args  # resume 不接受 -s
 
 
 def test_error_classification(tmp_path):

@@ -154,3 +154,21 @@ def test_api_routes_group_operations(root, monkeypatch):
     assert client.put('/api/wechat-bots/groups/rename', json={'old': '甲', 'new': '乙'}).status_code == 200
     assert client.put('/api/wechat-bots/groups/rename', json={'old': '甲', 'new': '丙'}).status_code == 400
     assert client.delete('/api/wechat-bots/groups', params={'name': '乙'}).json() == {'ungrouped': 1}
+
+
+def test_peer_edit_resets_session_and_rejects_dot(root, monkeypatch):
+    monkeypatch.setattr(overview, 'lingnet_peers', lambda: [{'value': 'peer-a', 'label': 'CodeHub'}])
+    before = raw(root, 'direct', 'h1').get('session_id')
+    overview.update_entry(root, rid('direct', 'h1'), 'peer', 'peer-a')
+    assert raw(root, 'direct', 'h1')['peer'] == 'peer-a'
+    assert raw(root, 'direct', 'h1')['session_id'] != before
+    assert rows(root)[rid('direct', 'h1')]['values']['peer'] == 'peer-a'
+    with pytest.raises(overview.EditError):
+        overview.update_entry(root, rid('direct', 'h2'), 'peer', 'unknown')
+    overview.update_entry(root, rid('direct', 'h1'), 'agent', 'dot')
+    assert raw(root, 'direct', 'h1')['peer'] == ''  # Dot 不转交
+    with pytest.raises(overview.EditError):
+        overview.update_entry(root, rid('direct', 'h1'), 'peer', 'peer-a')
+    overview.assign_group(root, [rid('direct', 'h2')], '转交')
+    assert overview.set_group_setting(root, '转交', 'peer', 'peer-a')['failed'] == []
+    assert raw(root, 'direct', 'h2')['peer'] == 'peer-a'

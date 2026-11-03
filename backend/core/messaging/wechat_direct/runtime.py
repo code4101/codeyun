@@ -18,7 +18,7 @@ from backend.core.messaging.wechat_direct import attachments, commands, compose,
 from backend.core.messaging.wechat_direct import config as direct_config
 from backend.core.messaging.wechat_content import MessageContentResolver
 from backend.core.messaging.wechat_direct.store import DirectStore, read_inbox
-from backend.core.messaging.wechat_direct.worker import DirectWorker
+from backend.core.messaging.wechat_direct.worker import DirectWorker, select_relay
 
 logger = logging.getLogger(__name__)
 
@@ -52,9 +52,11 @@ class DirectRuntime:
         if relay is None:
             from backend.core.agents.cx_runner import CxRunner
             from backend.core.agents.dot_relay import DotRelay
+            from backend.core.agents.lingnet_relay import LingnetRelay
             root = get_settings().data_dir / 'cc-relay'
             relay = {'cc': cc_relay.CcRelay(root=root), 'cx': cc_relay.CcRelay(CxRunner(), root=root),
-                     'dot': DotRelay(root=get_settings().data_dir / 'dot-relay')}
+                     'dot': DotRelay(root=get_settings().data_dir / 'dot-relay'),
+                     'peer': LingnetRelay(root=get_settings().data_dir / 'lingnet-relay')}
         self.relay = relay  # 单个 relay，或 {'cc': ..., 'cx': ...}
         if quote_sender is None and sender is None:  # 与旧版处理器同一个引用发送器（reply_quoting）
             quote_sender = getattr(service, 'quote_sender', None)
@@ -110,7 +112,7 @@ class DirectRuntime:
         return next((c for c in direct_config.load_config()['chats'] if c['key'] == key), None)
 
     def relay_for(self, chat: dict):
-        return self.relay[chat.get('agent', 'cc')] if isinstance(self.relay, dict) else self.relay
+        return select_relay(self.relay, chat)
 
     def close(self):
         """Drain background senders before the listener releases process ownership."""

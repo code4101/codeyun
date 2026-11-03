@@ -113,7 +113,7 @@ def build_rows(root: Path, *, claude_settings: Path, codex_config: Path) -> list
         mode, minutes = ('all', trigger_settings(chat)[1]) if private else trigger_settings(chat)
         rows.append({
             'id': entry_id('direct', key), 'kind': 'direct', '_order': chat.get('order'),
-            'values': {'enabled': chat.get('enabled', True) is not False, 'agent': agent,
+            'values': {'enabled': chat.get('enabled', True) is not False, 'agent': agent, 'peer': chat.get('peer') or '',
                        'trigger_mode': mode, 'follow_minutes': minutes, 'cwd': chat.get('cwd') or ''},
             'group': _group_of(chat),
             'name': chat.get('title') or '',
@@ -201,6 +201,7 @@ def entry_id(kind: str, key: str) -> str:
 def _rules() -> dict:
     from backend.core.messaging.wechat_direct.config import AGENTS
     return {'direct': {'enabled': lambda v: type(v) is bool, 'agent': lambda v: v in AGENTS,
+            'peer': lambda v: v == '' or v in {p['value'] for p in lingnet_peers()},
             'trigger_mode': lambda v: v in MODES,
             'follow_minutes': lambda v: type(v) is int and 1 <= v <= 1440,
             'cwd': lambda v: isinstance(v, str) and bool(v.strip()), 'group': _valid_group}}
@@ -214,14 +215,26 @@ def _valid_group(value) -> bool:
     return isinstance(value, str) and len(value.strip()) <= GROUP_MAX_CHARS
 
 
+def lingnet_peers() -> list[dict]:
+    """可转交的灵网对端（只含已核验身份的）；不带连接凭据。"""
+    try:
+        from lingnet.config import ConfigStore
+        from backend.core.settings import get_settings
+        peers = ConfigStore(get_settings().data_dir / 'lingnet').peers()
+    except Exception:
+        return []
+    return [{'value': p['id'], 'label': p.get('name') or p['id']}
+            for p in peers if p.get('id') and p.get('node_id') and p.get('token')]
+
+
 def edit_options() -> dict:
     from backend.core.messaging.wechat_direct.config import AGENTS
-    return {'direct': {'agent': sorted(AGENTS), 'trigger_mode': [{'value': k, 'label': MODE_LABELS[k]} for k in MODES],
+    return {'direct': {'agent': sorted(AGENTS), 'peer': lingnet_peers(), 'trigger_mode': [{'value': k, 'label': MODE_LABELS[k]} for k in MODES],
                        'follow_minutes': {'min': 1, 'max': 1440}}}
 
 
 _FIELD_DEFAULTS = {'enabled': True, 'trigger_mode': 'mention', 'follow_minutes': 10,
-                   'agent': 'cc', 'cwd': '', 'group': ''}
+                   'agent': 'cc', 'peer': '', 'cwd': '', 'group': ''}
 
 
 def _file(root: Path, kind: str) -> tuple[Path, str]:
@@ -286,10 +299,14 @@ def update_entry(root: Path, row_id: str, field: str, value, *, reload=None) -> 
             store = DirectStore(root / 'direct.sqlite')
             store.ensure_chat(entry['key'], through)
             store.skip_through(entry['key'], through)
-        if kind == 'direct' and field == 'agent':
+        if kind == 'direct' and field in {'agent', 'peer'}:
             if _direct_busy(root, entry['key']):
                 raise EditError('正在处理上一条消息，等它结束后再切换；也可以先在聊天里发 /new 停掉这一轮')
-            changes['session_id'] = str(uuid.uuid4())  # 与 /bot agent 相同：cc/cx 会话互不通用
+            changes['session_id'] = str(uuid.uuid4())  # 与 /bot agent 相同：cc/cx、本机/对端会话互不通用
+            if field == 'peer' and value and entry.get('agent') == 'dot':
+                raise EditError('Codex Dot 不能转交设备；先把智能体改成 Claude Code 或 Codex')
+            if field == 'agent' and value == 'dot':
+                changes['peer'] = ''
         if kind == 'direct' and field == 'cwd' and not Path(value).is_dir():
             raise EditError('工作目录不存在')
         if field == 'group' and not value:
@@ -374,12 +391,12 @@ def save_group_order(root: Path, groups: list[str]) -> dict:
 # 组设置只存页面状态文件（机器人不读它），生效靠把值逐条写进成员自己的配置（照常走 update_entry，
 # 档位因此记为手动值，人数变化不再覆盖）。不保存或推导「跟组/单独」状态；每次组头赋值都覆盖成员现值。
 
-GROUP_FIELDS = ('trigger_mode', 'follow_minutes', 'agent')
+GROUP_FIELDS = ('trigger_mode', 'follow_minutes', 'agent', 'peer')
 
 
 def group_field_applies(row: dict, field: str) -> bool:
     """私聊固定全收，不跟组档位；智能体设置适用于全部聊天。"""
-    if field == 'agent':
+    if field in {'agent', 'peer'}:
         return row['kind'] == 'direct'
     return not (row['kind'] == 'direct' and row.get('chat_type') == '私聊')
 

@@ -667,6 +667,15 @@ class FanxiuJupyterBinding:
                     "scheduler_attempt_id": attempt_id,
                     "scheduler_terminal_result": "error",
                     "scheduler_terminal_message": str(detail),
+                    # A detached submitter may lose the IOPub exception. Keep
+                    # the native failure with its attempt for reconciliation.
+                    "scheduler_terminal_payload": {
+                        "status": "error", "phase": "error",
+                        "error_type": type(exc).__name__, "error": str(detail),
+                        "message": str(detail),
+                        "evidence_frame_path": getattr(exc, "evidence_frame_path", None),
+                        "traceback": traceback.format_exception(type(exc), exc, exc.__traceback__),
+                    },
                     "scheduler_terminal_at": time.time(),
                     "finished_at": time.time(),
                     "updated_at": time.time(),
