@@ -8,6 +8,11 @@ from backend.core.jobs import scheduler
 from pyxllib.prog.schedule_policy import compute_next_trigger_at
 
 
+@pytest.fixture(autouse=True)
+def no_provider_balances(monkeypatch):
+    monkeypatch.setattr(quota, "collect_provider_balances", lambda: None)
+
+
 def test_hourly_schedule_without_retry():
     key = quota.AI_QUOTA_REFRESH_TASK_KEY
     spec = scheduler.get_background_task_spec(key)

@@ -17,6 +17,7 @@ def engine(monkeypatch):
     User.__table__.create(engine)
     AppSetting.__table__.create(engine)
     monkeypatch.setattr(backend.db, "engine", engine)
+    monkeypatch.setattr("backend.core.provider_balances.read_provider_balances", dict)
     yield engine
     engine.dispose()
 
@@ -132,3 +133,44 @@ def test_save_builtin_resource_models_and_key(engine):
     assert host.get_resource("openrouter")["api_key"] == "sk-or-secret-0002"
     assert host.delete_resource("openrouter") is True
     assert host.get_resource("openrouter") is None
+
+
+def test_resource_order_follows_ai_config_page_and_reorder_persists(engine):
+    from backend.core.ai.chat_user_config import (
+        list_user_ai_chat_provider_configs,
+        update_user_ai_chat_provider_api_key,
+    )
+    from backend.core.ai.provider_visibility import list_user_ai_provider_order, save_user_ai_provider_order
+
+    with Session(engine) as session:
+        session.add(User(username="admin", hashed_password="x", is_superuser=True, is_active=True, created_at=0))
+        session.commit()
+        for provider_id in ("302ai", "deepseek", "openrouter"):
+            save_user_ai_chat_provider_config(session, 1, provider_id, api_key=f"sk-{provider_id}-secret")
+        for label in ("claude", "gpt", "gemini"):
+            save_user_ai_chat_provider_config(session, 1, "aihubmix", api_key=f"sk-{label}-secret", api_key_label=label)
+        keys = {key["label"]: key["id"] for key in list_user_ai_chat_provider_configs(session, 1)[1]["keys"]}
+        for label, key_id in keys.items():
+            update_user_ai_chat_provider_api_key(session, 1, "aihubmix", key_id, models=[f"{label}-model"])
+        # 页面左栏：排过的来源在前，其余按默认目录顺序
+        save_user_ai_provider_order(session, 1, ["openrouter", "ds"])
+
+    host = CodeYunHost()
+    ids = [item["id"] for item in host.list_resources()]
+    assert ids[:2] == ["openrouter", "deepseek"]
+    assert ids[2:] == sorted(ids[2:], key=["302ai", "aihubmix-claude", "aihubmix-gpt", "aihubmix-gemini"].index)
+
+    assert host.reorder_resources(["aihubmix-gemini", "unknown", "deepseek", "aihubmix-claude"]) is True
+    ids = [item["id"] for item in host.list_resources()]
+    assert ids == ["aihubmix-gemini", "aihubmix-claude", "aihubmix-gpt", "deepseek", "openrouter", "302ai"]
+    with Session(engine) as session:
+        # 写进页面同一份存储：卡片顺序与来源内 Key 顺序
+        # 旧 deepseek 配置对应页面上的 ds 卡片
+        order = list_user_ai_provider_order(session, 1)
+        assert order[:3] == ["aihubmix", "ds", "openrouter"] and "302ai" in order[3:]
+        aihubmix = next(c for c in list_user_ai_chat_provider_configs(session, 1) if c["provider"] == "aihubmix")
+        assert [key["label"] for key in aihubmix["keys"]] == ["gemini", "claude", "gpt"]
+        # 之后新加的 Key 排在已排序的后面
+        save_user_ai_chat_provider_config(session, 1, "aihubmix", api_key="sk-qwen-secret", api_key_label="qwen")
+        aihubmix = next(c for c in list_user_ai_chat_provider_configs(session, 1) if c["provider"] == "aihubmix")
+        assert [key["label"] for key in aihubmix["keys"]] == ["gemini", "claude", "gpt", "qwen"]

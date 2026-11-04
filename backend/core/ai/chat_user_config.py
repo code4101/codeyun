@@ -160,9 +160,12 @@ def normalize_model_match_key(model_name: str | None) -> str:
 
 
 def _sorted_api_key_pairs(api_keys: dict[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+    """排过序的 Key 按 order 在前，其余（含新加的）按保存时间排在后面。"""
     return sorted(
         api_keys.items(),
         key=lambda pair: (
+            0 if isinstance(pair[1].get("order"), int) else 1,
+            pair[1].get("order") if isinstance(pair[1].get("order"), int) else 0,
             float(pair[1]["updated_at"]) if isinstance(pair[1].get("updated_at"), (int, float)) else 0.0,
             pair[0],
         ),
@@ -465,6 +468,9 @@ def _load_saved_api_keys(raw_item: dict[str, Any]) -> tuple[dict[str, dict[str, 
             key_models = _normalize_model_list(raw_key_item.get("models"))
             if key_models:
                 api_keys[key_id]["models"] = key_models
+            order = raw_key_item.get("order")
+            if isinstance(order, int) and not isinstance(order, bool):
+                api_keys[key_id]["order"] = order
 
     if not api_keys:
         legacy_encrypted_api_key = raw_item.get("api_key_encrypted")
@@ -1140,6 +1146,27 @@ def update_user_ai_chat_provider_api_key(
 
     current["api_keys"][normalized_key_id] = next_key_item
     current["updated_at"] = time.time()
+    providers[normalized_id] = current
+    _save_provider_map(session, user_id, providers)
+    return _build_provider_config_summary(normalized_id, current)
+
+
+def reorder_user_ai_chat_provider_api_keys(
+    session: Session,
+    user_id: int,
+    provider_id: str | None,
+    key_ids: list[str],
+) -> dict[str, Any]:
+    """按 key_ids 重排来源下的 Key；不认识的 id 忽略，没列出的按原顺序排在后面。"""
+    normalized_id = _normalize_provider_id(provider_id)
+    providers = _load_provider_map(session, user_id)
+    current = providers.get(normalized_id)
+    if not current:
+        raise AiChatUserConfigError("当前来源还没有账号保存的连接配置")
+    current_ids = [key_id for key_id, _item in _sorted_api_key_pairs(current["api_keys"])]
+    listed = [key_id for key_id in dict.fromkeys(key_ids) if key_id in current["api_keys"]]
+    for index, key_id in enumerate([*listed, *(key_id for key_id in current_ids if key_id not in listed)]):
+        current["api_keys"][key_id] = {**current["api_keys"][key_id], "order": index}
     providers[normalized_id] = current
     _save_provider_map(session, user_id, providers)
     return _build_provider_config_summary(normalized_id, current)

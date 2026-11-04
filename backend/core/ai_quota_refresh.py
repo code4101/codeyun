@@ -1,6 +1,8 @@
 """Hourly quota collection shared by the runtime job and the quota page."""
 from __future__ import annotations
 
+import logging
+
 from sqlmodel import Session
 
 from backend.core.codex.official_setup import PROVIDER_ID, read_existing_deepseek_token
@@ -12,6 +14,7 @@ from backend.core.openai_credit_usage import collect_openai_credit_snapshot
 from backend.core.system_ai_resources import SystemAiResourceError, resolve_system_ai_resource
 
 AI_QUOTA_REFRESH_TASK_KEY = "ai_quota_refresh"
+logger = logging.getLogger(__name__)
 
 
 def resolve_deepseek_key(session: Session) -> str:
@@ -23,6 +26,17 @@ def resolve_deepseek_key(session: Session) -> str:
     if key:
         return key
     return read_existing_deepseek_token()
+
+
+def collect_provider_balances() -> None:
+    """灵网 AI 搭配页的按 Key 余额；单家失败只记在快照里，不让整次任务重试。"""
+    try:
+        from backend.core.provider_balances import collect_provider_balance_snapshots
+        from backend.plugins.modules.lingnet import provider_api_key
+
+        collect_provider_balance_snapshots(provider_api_key)
+    except Exception:  # noqa: BLE001
+        logger.exception("按 Key 余额采集失败")
 
 
 def collect_ai_quota_snapshots() -> dict:
@@ -40,6 +54,7 @@ def collect_ai_quota_snapshots() -> dict:
 
     results = {}
     errors = []
+    collect_provider_balances()
     for provider, collect in (
         ("Codex", collect_codex_quota_snapshot),
         ("OpenCode Go", collect_opencode_usage_snapshot),

@@ -67,6 +67,9 @@ class CodeYunHost(Host):
     def delete_resource(self, resource_id: str) -> bool:
         return _delete_model_resource(resource_id)
 
+    def reorder_resources(self, ids: list[str]) -> bool:
+        return _reorder_model_resources(ids)
+
 
 def _resource_owner_id(session: Any) -> int | None:
     """模型资源取自 AI 配置页里最早创建、且保存过 Key 的活跃超级管理员。"""
@@ -99,8 +102,13 @@ def _model_resource_items(session: Any, user_id: int) -> list[dict[str, Any]]:
             extra_providers=list_user_ai_chat_custom_provider_configs(session, user_id),
         )
     }
+    rank = {provider_id: index for index, provider_id in enumerate(_provider_display_order(session, user_id, list(catalog)))}
+    configs = sorted(
+        list_user_ai_chat_provider_configs(session, user_id),
+        key=lambda config: (rank.get(_card_id(config["provider"]), len(rank)), config["provider"]),
+    )
     items: list[dict[str, Any]] = []
-    for config in list_user_ai_chat_provider_configs(session, user_id):
+    for config in configs:
         if not config["has_api_key"]:
             continue
         provider_id = config["provider"]
@@ -136,6 +144,21 @@ def _model_resource_items(session: Any, user_id: int) -> list[dict[str, Any]]:
     return items
 
 
+def _card_id(provider_id: str) -> str:
+    """配置里的旧 DeepSeek 来源 id 在页面上显示为 DS 卡片。"""
+    from backend.core.ai.chat import DS_RESOURCE_ID, LEGACY_DEEPSEEK_PROVIDER_IDS
+
+    return DS_RESOURCE_ID if provider_id in LEGACY_DEEPSEEK_PROVIDER_IDS else provider_id
+
+
+def _provider_display_order(session: Any, user_id: int, default_ids: list[str]) -> list[str]:
+    """同 AI 配置页左栏：用户排过的来源按其顺序在前，其余按默认目录顺序在后。"""
+    from backend.core.ai.provider_visibility import list_user_ai_provider_order
+
+    saved = list_user_ai_provider_order(session, user_id)
+    return [*saved, *(provider_id for provider_id in default_ids if provider_id not in saved)]
+
+
 def _public_resource(item: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in item.items() if not key.startswith("_")}
 
@@ -143,11 +166,34 @@ def _public_resource(item: dict[str, Any]) -> dict[str, Any]:
 def _list_model_resources() -> list[dict[str, Any]]:
     from sqlmodel import Session
 
+    from backend.core.provider_balances import balance_provider_for, read_provider_balances
     from backend.db import engine
 
     with Session(engine) as session:
         user_id = _resource_owner_id(session)
-        return [_public_resource(item) for item in _model_resource_items(session, user_id)] if user_id is not None else []
+        items = [_public_resource(item) for item in _model_resource_items(session, user_id)] if user_id is not None else []
+    balances = read_provider_balances()
+    for item in items:
+        balance = balances.get(balance_provider_for(item["base_url"]) or "")
+        if balance:
+            item["balance"] = dict(balance)
+    return items
+
+
+def provider_api_key(provider_id: str) -> str:
+    """AI 配置里该来源当前启用的 Key（余额采集用）；没有返回空串。"""
+    from sqlmodel import Session
+
+    from backend.core.ai.chat_user_config import get_user_ai_chat_provider_runtime_config
+    from backend.db import engine
+
+    with Session(engine) as session:
+        user_id = _resource_owner_id(session)
+        if user_id is None:
+            return ""
+        if not any(item["_provider_id"] == provider_id for item in _model_resource_items(session, user_id)):
+            return ""
+        return str(get_user_ai_chat_provider_runtime_config(session, user_id, provider_id)["api_key"] or "")
 
 
 def _get_model_resource(resource_id: str) -> dict[str, Any] | None:
@@ -292,6 +338,41 @@ def _delete_model_resource(resource_id: str) -> bool:
             delete_user_ai_chat_custom_provider(session, user_id, provider_id)
         else:
             delete_user_ai_chat_provider_config(session, user_id, provider_id)
+    return True
+
+
+def _reorder_model_resources(ids: list[str]) -> bool:
+    from sqlmodel import Session
+
+    from backend.core.ai.chat import list_ai_provider_summaries
+    from backend.core.ai.chat_user_config import (
+        list_user_ai_chat_custom_provider_configs,
+        reorder_user_ai_chat_provider_api_keys,
+    )
+    from backend.core.ai.provider_visibility import save_user_ai_provider_order
+    from backend.db import engine
+
+    with Session(engine) as session:
+        user_id = _resource_owner_id(session)
+        if user_id is None:
+            return False
+        by_id = {item["id"]: item for item in _model_resource_items(session, user_id)}
+        listed = [by_id[resource_id] for resource_id in dict.fromkeys(ids) if resource_id in by_id]
+        provider_ids = list(dict.fromkeys(item["_provider_id"] for item in listed))
+        card_ids = list(dict.fromkeys(_card_id(provider_id) for provider_id in provider_ids))
+        default_ids = [
+            item["id"] for item in list_ai_provider_summaries(
+                extra_providers=list_user_ai_chat_custom_provider_configs(session, user_id),
+            )
+        ]
+        current = _provider_display_order(session, user_id, default_ids)
+        save_user_ai_provider_order(
+            session, user_id, [*card_ids, *(provider_id for provider_id in current if provider_id not in card_ids)],
+        )
+        for provider_id in provider_ids:
+            key_ids = [item["_key_id"] for item in listed if item["_provider_id"] == provider_id and item["_key_id"]]
+            if key_ids:
+                reorder_user_ai_chat_provider_api_keys(session, user_id, provider_id, key_ids)
     return True
 
 
