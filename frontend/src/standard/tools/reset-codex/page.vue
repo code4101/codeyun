@@ -150,9 +150,6 @@
           <span class="quota-name">{{ hahamodel.stale ? '采集当周' : '本周' }}</span>
           <span class="quota-values">
             <span class="quota-value"><span class="quota-window">已用</span>{{ formatUsd(hahamodelWeek?.used) }}</span>
-            <span class="quota-value" title="本周已用 ÷ 本周已过时长占比">
-              <span class="quota-window">估算周额度</span>{{ formatUsd(hahamodelWeek?.quota) }}
-            </span>
           </span>
         </div>
         <div class="quota-row">
@@ -164,7 +161,8 @@
         </div>
       </div>
       <p v-else class="quota-empty">{{ hahamodel.error || '点击「刷新」读取 hahamodel 消耗' }}</p>
-      <QuotaLineChart v-if="hahamodelChartData" :data="hahamodelChartData" />
+      <HahaModelDailyChart v-if="hahamodel.available && hahamodel.daily_usage?.length" :days="hahamodel.daily_usage" />
+      <p v-else-if="hahamodel.available" class="quota-empty">尚无按 key 分类的日消耗，刷新后开始采集</p>
     </section>
   </div>
 </template>
@@ -175,6 +173,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 
 import QuotaLineChart from './QuotaLineChart.vue'
 import QuotaStatusDot from './QuotaStatusDot.vue'
+import HahaModelDailyChart from './HahaModelDailyChart.vue'
 import type { LineChartData, LineChartPace } from './chartTypes'
 
 import {
@@ -194,7 +193,6 @@ import {
   type CodexQuotaWindowHistory,
   type DeepSeekBalanceResponse,
   type HahaModelUsageResponse,
-  type HahaModelWeeklyWindow,
   type CodexProviderInfo,
   type CodexQuotaGroup,
   type CodexQuotaResponse,
@@ -379,29 +377,6 @@ function balanceWindowToChart(window: BalanceWindow | null): LineChartData | nul
   }
 }
 
-// hahamodel is pay-as-you-go, so each Monday-aligned week gets an estimated quota
-// (finished: actual spend; running: spend scaled by the elapsed share) and is
-// drawn as remaining = quota - spent, matching the other burn-rate charts.
-function hahamodelWindowToChart(window: HahaModelWeeklyWindow | null): LineChartData | null {
-  if (!window || !window.window_start || !window.window_end) {
-    return null
-  }
-  return {
-    points: window.points ?? [],
-    windowStart: window.window_start,
-    windowEnd: window.window_end,
-    unit: '$',
-    max: window.max > 0 ? window.max : null,
-    paces: (window.periods ?? []).map((item) => ({
-      startAt: item.start_at,
-      endAt: item.reset_at,
-      startValue: item.start_value,
-      endValue: 0,
-      label: '理论匀速消耗：每周一 0 点从估算周额度匀速降到下周一 $0',
-    })),
-  }
-}
-
 function formatUsd(value: number | undefined) {
   return `$${Math.round(value ?? 0)}`
 }
@@ -409,7 +384,6 @@ function formatUsd(value: number | undefined) {
 const chartData = computed(() => percentWindowToChart(generalWindow.value))
 const opencodeChartData = computed(() => percentWindowToChart(opencode.value.monthly_window))
 const deepseekChartData = computed(() => balanceWindowToChart(deepseek.value.total_window))
-const hahamodelChartData = computed(() => hahamodelWindowToChart(hahamodel.value.weekly_window))
 const hahamodelWeek = computed(() => hahamodel.value.weekly_window?.weeks?.slice(-1)[0] ?? null)
 
 // Collection runs hourly; a snapshot older than two hours (or older than the latest

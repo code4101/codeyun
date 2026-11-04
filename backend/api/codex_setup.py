@@ -45,6 +45,7 @@ from backend.core.deepseek_balance import (
     total_balance_value,
 )
 from backend.core.hahamodel_usage import (
+    read_hahamodel_daily_usage,
     read_hahamodel_aligned_history,
     build_hahamodel_weekly_window,
     collect_hahamodel_usage_snapshot,
@@ -254,6 +255,11 @@ class HahaModelWeeklyWindow(BaseModel):
     points: list[HahaModelPoint] = Field(default_factory=list)
 
 
+class HahaModelDay(BaseModel):
+    date: str
+    values: dict[str, float]
+
+
 class HahaModelUsageResponse(BaseModel):
     configured: bool = True
     available: bool = False
@@ -265,6 +271,7 @@ class HahaModelUsageResponse(BaseModel):
     active_key: str = ""
     stale: bool = False
     weekly_window: Optional[HahaModelWeeklyWindow] = None
+    daily_usage: list[HahaModelDay] = Field(default_factory=list)
     observed_at: str = ""
     error: str = ""
 
@@ -522,6 +529,7 @@ def _hahamodel_response(
         stale=stale,
         observed_at=observed_at,
         weekly_window=HahaModelWeeklyWindow(**window) if window else None,
+        daily_usage=read_hahamodel_daily_usage(observed_at=observed_at) if payload.get('source') == 'account' else [],
     )
 
 

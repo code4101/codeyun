@@ -871,7 +871,7 @@ def share_link(chat_id: str, source_local_id: int, *, sender_account_id: str, ta
 
 def quote_reply(chat_id: str, source_local_id: int, text: str, *, sender_account_id: str,
                 stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
-    """Quote-reply the archived message ``source_local_id`` of ``chat_id`` with single-line ``text``.
+    """Quote-reply the archived message ``source_local_id`` of ``chat_id`` with ``text``.
 
     The source is a plain text message or a quote card (by its current title,
     :func:`quotable_body`).
@@ -931,14 +931,14 @@ def reply_quoting(chat_id: str, source_local_id: int, text: str, *, sender_accou
     """Quote-reply ``source_local_id`` only when others have spoken since; ``None`` = send normally.
 
     ``None`` when the source is still the newest message by someone other than
-    the sender, or ``text`` is multi-line (the GUI quote types one line). Errors
+    the sender, or ``text`` is blank. Errors
     before the GUI quote carry ``committed=False``; quote errors keep
     :func:`quote_reply`'s ``committed``.
     """
     try:
         from pyxllib.autogui.wechat_accounts import get_account_storage
         from backend.core.messaging.wechat_resource_acquisition import poll_archive
-        if "\n" in text or not text.strip():
+        if not text.strip():
             return None
         storage = get_account_storage(sender_account_id)
         poll_archive(storage)
@@ -1150,6 +1150,8 @@ def quote_text_matches(actual: str, expected: str) -> bool:
     Account, new message ID, quote type and source identity are still checked by
     wait_quote. Ordinary words cannot move, disappear or be added.
     """
+    actual = actual.replace('\r\n', '\n').replace('\r', '\n')
+    expected = expected.replace('\r\n', '\n').replace('\r', '\n')
     if actual == expected:
         return True
     suffix = re.search(r'[\U0001F300-\U0001FAFF\uFE0F]+$', expected)

@@ -457,7 +457,7 @@ def test_browser_worker_reuses_page_and_cleans_connections(monkeypatch, fail_det
             assert headers == {'Authorization': 'secret'}
             if fail_details:
                 raise RuntimeError('network failure')
-            return {'status': 200, 'body': {'success': True, 'data': []}}
+            return {'status': 200, 'body': {'success': True, 'data': {'quota': 0} if '/stat?' in path else []}}
         def disconnect(self): events.append('disconnect')
         def close(self): events.append('close')
     def new_tab():
@@ -606,3 +606,26 @@ def test_server_error_on_sign_in_does_not_trigger_login():
     with pytest.raises(worker.BrowserCollectionError) as exc:
         worker.read_profile_packet(tab)
     assert exc.value.code == 'profile_timeout'
+
+
+def test_daily_history_replaces_recent_days_and_keeps_older_days(monkeypatch, tmp_path):
+    monkeypatch.setattr(haha, 'get_hahamodel_snapshot_path', lambda: tmp_path / 'snapshot.json')
+    monkeypatch.setattr(haha, 'get_hahamodel_history_path', lambda: tmp_path / 'hours.json')
+    monkeypatch.setattr(haha, 'get_hahamodel_daily_history_path', lambda: tmp_path / 'daily.json')
+    daily = [{'date': '2026-09-29', 'values': {'claude': 10, 'gpt': 2, 'gemini': 0, 'qwen': 3}}]
+    monkeypatch.setattr(haha, 'read_hahamodel_usage', lambda **kw: {
+        'available': True, 'source': 'account', 'hourly': {}, 'daily': daily,
+        'fetch_start': at(28).isoformat(),
+    })
+    haha.collect_hahamodel_usage_snapshot(now=at(29, 12))
+    daily = [{'date': '2026-09-30', 'values': {'claude': 4}},
+             {'date': '2026-10-01', 'values': {'qwen': 5}}]
+    haha.collect_hahamodel_usage_snapshot(now=at(31, 12))
+    daily = [{'date': '2026-10-01', 'values': {'qwen': 7}}]
+    haha.collect_hahamodel_usage_snapshot(now=at(31, 13))
+    result = haha.read_hahamodel_daily_usage(observed_at=at(31, 13).isoformat())
+    assert [row['date'] for row in result] == ['2026-09-29', '2026-09-30', '2026-10-01']
+    assert result[0]['values']['claude'] == 10
+    assert result[-1]['values']['qwen'] == 7
+    assert haha.read_hahamodel_daily_usage(observed_at='2026-11-20T00:00:00+08:00') == []
+    assert haha.read_hahamodel_daily_usage(observed_at='') == []

@@ -1025,6 +1025,13 @@ def _wechat_storage_scan_roots() -> list[tuple[str, str, Path, bool]]:
 def _wechat_default_current_device_root(roots: list[Path]) -> Path | None:
     if not roots:
         return None
+    from backend.core.messaging.wechat_agent import ATTENDANCE_ACCOUNT
+    from pyxllib.autogui.wechat_accounts import account_archive_root
+
+    account_root = account_archive_root(ATTENDANCE_ACCOUNT).resolve()
+    for root in roots:
+        if root.resolve() == account_root:
+            return root
     settings = get_settings()
     # 已配置的微信归档优先于扫描到的官方目录，避免默认落到 TIM 等旁路数据。
     if _settings_wechat_db_storage_path().exists():
@@ -1297,10 +1304,14 @@ def _resolve_wechat_device_root(device_id: str | None = None) -> Path:
             if _device_id_for_root(root) == device_id:
                 return root
         raise HTTPException(status_code=404, detail=f"微信数据设备不存在：{device_id}")
+    from backend.core.messaging.wechat_agent import ATTENDANCE_ACCOUNT
+    from pyxllib.autogui.wechat_accounts import account_archive_root
+
+    account_root = account_archive_root(ATTENDANCE_ACCOUNT).resolve()
     for root in roots:
-        if _is_current_device_root(root):
+        if root.resolve() == account_root:
             return root
-    return roots[0]
+    raise HTTPException(status_code=503, detail="微信机器人 4102 的本机归档尚未就绪")
 
 
 def _open_wechat_db_storage(device_id: str | None = None):
@@ -1456,19 +1467,20 @@ def sync_wechat_db_from_live(
 @router.get("/live-accounts")
 def get_wechat_live_accounts():
     """只读枚举进程账号及默认发信号；不触发消息发送。"""
-    from pyxllib.autogui.weixin4_instrumentation import DEFAULT_SENDER_ACCOUNT_ID, list_live_accounts
+    from backend.core.messaging.wechat_agent import ATTENDANCE_ACCOUNT
+    from pyxllib.autogui.weixin4_instrumentation import list_live_accounts
 
-    return {"default_sender_account_id": DEFAULT_SENDER_ACCOUNT_ID, "accounts": list_live_accounts()}
+    return {"default_sender_account_id": ATTENDANCE_ACCOUNT, "accounts": list_live_accounts()}
 
 
 @router.post("/send-text")
 def send_wechat_text(payload: WeChatSendTextRequest):
     """Send plain text through the version-pinned process API; never use GUI fallback."""
     try:
+        from backend.core.messaging.wechat_agent import ATTENDANCE_ACCOUNT
         from pyxllib.autogui.weixin4_instrumentation import send_text
 
-        kwargs = {"sender_account_id": payload.sender_account_id} if payload.sender_account_id else {}
-        return send_text(payload.recipient, payload.text, **kwargs)
+        return send_text(payload.recipient, payload.text, sender_account_id=payload.sender_account_id or ATTENDANCE_ACCOUNT)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"微信 API 发送失败（已禁止 GUI 回退）：{exc}") from exc
 

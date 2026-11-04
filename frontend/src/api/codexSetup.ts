@@ -157,6 +157,11 @@ export interface HahaModelWeeklyWindow {
   points: { at: string; value: number | null }[]
 }
 
+export interface HahaModelDay {
+  date: string
+  values: Record<string, number>
+}
+
 export interface HahaModelUsageResponse {
   configured: boolean
   available: boolean
@@ -168,6 +173,7 @@ export interface HahaModelUsageResponse {
   active_key?: string
   stale?: boolean
   weekly_window: HahaModelWeeklyWindow | null
+  daily_usage?: HahaModelDay[]
   observed_at: string
   error: string
 }

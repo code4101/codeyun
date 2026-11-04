@@ -2,18 +2,20 @@ from fastapi import HTTPException
 import pytest
 
 from backend.api.wechat_archive import WeChatSendTextRequest, send_wechat_text
+from backend.core.messaging.wechat_agent import ATTENDANCE_ACCOUNT
 
 
 def test_send_wechat_text_uses_process_api(monkeypatch):
     calls = []
     monkeypatch.setattr(
         "pyxllib.autogui.weixin4_instrumentation.send_text",
-        lambda recipient, text: calls.append((recipient, text)) or {"result": {"result": 1}},
+        lambda recipient, text, *, sender_account_id: calls.append((recipient, text, sender_account_id))
+        or {"result": {"result": 1}},
     )
 
     result = send_wechat_text(WeChatSendTextRequest(recipient="考勤中台", text="日报"))
 
-    assert calls == [("考勤中台", "日报")]
+    assert calls == [("考勤中台", "日报", ATTENDANCE_ACCOUNT)]
     assert result == {"result": {"result": 1}}
 
 
@@ -54,3 +56,18 @@ def test_default_archive_precedes_official_and_tim_roots(monkeypatch, tmp_path):
     monkeypatch.setattr(api, "_wechat_official_device_roots", lambda: [official])
     assert api._wechat_default_current_device_root([official, data]) == data
     assert api._settings_wechat_db_storage_path_for_device(data) == archive
+
+
+def test_implicit_archive_uses_4102_and_does_not_fall_back(monkeypatch, tmp_path):
+    from backend.api import wechat_archive as api
+
+    bot = tmp_path / ATTENDANCE_ACCOUNT
+    legacy = tmp_path / "legacy"
+    roots = [legacy, bot]
+    monkeypatch.setattr("pyxllib.autogui.wechat_accounts.account_archive_root", lambda account: tmp_path / account)
+    monkeypatch.setattr(api, "_wechat_device_roots", lambda: roots)
+    assert api._resolve_wechat_device_root() == bot
+    roots.remove(bot)
+    with pytest.raises(HTTPException) as exc_info:
+        api._resolve_wechat_device_root()
+    assert exc_info.value.status_code == 503

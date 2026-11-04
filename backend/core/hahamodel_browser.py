@@ -112,7 +112,23 @@ def fetch_browser_account(*, start: dt.datetime, end: dt.datetime) -> dict:
         status = get('/api/status')
         hourly = get(f'/api/data/self?start_timestamp={int(start.timestamp())}'
                      f'&end_timestamp={int(end.timestamp())}')
-        return {'status': status or {}, 'profile': profile['data'], 'hourly': hourly or []}
+        # Account hourly data has token_id=0, so it cannot identify keys. Query
+        # actual log aggregates by token name instead of inferring from models.
+        # Re-read yesterday to settle late writes; persist older days locally.
+        daily = []
+        midnight = end.replace(hour=0, minute=0, second=0, microsecond=0)
+        for day in (midnight - dt.timedelta(days=1), midnight):
+            until = min(day + dt.timedelta(days=1), end)
+            values = {}
+            for name in ('claude', 'gpt', 'gemini', 'qwen'):
+                stats = get(f'/api/log/self/stat?type=2&token_name={name}'
+                            f'&start_timestamp={int(day.timestamp())}'
+                            f'&end_timestamp={int(until.timestamp()) - 1}')
+                if not isinstance(stats, dict) or 'quota' not in stats:
+                    raise RuntimeError('DP 分类消耗读取失败')
+                values[name] = stats['quota']
+            daily.append({'date': day.date().isoformat(), 'values': values})
+        return {'status': status or {}, 'profile': profile['data'], 'hourly': hourly or [], 'daily': daily}
     finally:
         try:
             tab.listen.stop()

@@ -203,14 +203,14 @@ def test_relay_and_handoff_notices_and_session_update(tmp_path):
     assert [s['kind'] for s in store.sends(turn['id'])] == ['notice', 'notice', 'reply']
 
 
-def test_progress_notice_once_and_summary_reply(tmp_path):
+def test_slow_turn_sends_only_summary_reply(tmp_path):
     relay = FakeRelay({'status': 'ok', 'text': '长' * 400}, delay=0.3)
     worker, inbox, clock, store, sent, _, chat = build(
-        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), progress_after=0.05,
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0),
         summarize=lambda *a, **k: '都做完了')
     inbox.add('@管家 做事', mention=True)
     assert worker.step() == 'replied'
-    assert sent == ['处理中…，发 /status 看进度', '都做完了']
+    assert sent == ['都做完了']
     turn = store.latest_turn(chat['key'])
     assert turn['summarized'] and store.previous_summary(chat['key']) == '都做完了'
 

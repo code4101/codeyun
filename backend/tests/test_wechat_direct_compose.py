@@ -157,9 +157,7 @@ def test_store_cursor_turns_and_inbox_reader(tmp_path):
     assert store.cursor('direct-1') == 1  # cc 接收前不前移
     assert store.accept_turn(turn) and not store.accept_turn(turn)
     assert store.cursor('direct-1') == 3
-    send = store.begin_send('direct-1', '处理中…', kind='progress', turn_id=turn)
-    with pytest.raises(RuntimeError):
-        store.begin_send('direct-1', '处理中…', kind='progress', turn_id=turn)
+    send = store.begin_send('direct-1', '已完成', kind='reply', turn_id=turn)
     store.finish_send(send, 'uncertain')
     store.finish_turn(turn, status='replied', raw_text='长原文', sent_text='摘要', summarized=True)
     assert store.previous_summary('direct-1') == '摘要'
@@ -266,7 +264,7 @@ def test_merged_forward_lists_loaded_sub_attachments_or_marks_missing():
     assert rendered['images'] == ['C:/f/a.png']
     failed = compose.format_submission([event(2, forward, type_=49, attachments={'status': 'failed'})], chat(),
                                        private=True)['text']
-    assert failed.endswith('[转发里的附件未能取得原件]')
+    assert failed.endswith('[转发里有附件加载失败：未取得原件]')
 
 
 

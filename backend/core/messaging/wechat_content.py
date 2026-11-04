@@ -37,7 +37,10 @@ def attachment_kind(message: dict) -> str | None:
     """``image`` / ``file`` / ``merged_forward`` for messages whose originals need a GUI fetch."""
     if is_image_message(message):
         return 'image'
-    if str(message.get('message_type')) != '49':
+    try:
+        if (int(message.get('message_type') or 0) & 0xFFFFFFFF) != 49:
+            return None
+    except (ValueError, TypeError):
         return None
     body = str(message.get('text') or '')
     sender = message.get('sender_id', '')
@@ -52,7 +55,21 @@ def attachment_kind(message: dict) -> str | None:
 
 
 def attachments_loading(messages: list[dict]) -> bool:
-    return any((m.get('attachments') or {}).get('status') == 'loading' for m in messages)
+    return any(state.get('status') == 'loading' for m in messages
+               for state in (m.get('attachments') or {}, (m.get('quoted_source') or {}).get('attachments') or {}))
+
+
+def archived_quote_source(account: str, chat: str, server_id: int) -> dict | None:
+    """Resolve an exact quote in the same account and chat via the archive."""
+    from pyxllib.autogui.wechat_accounts import get_account_storage
+
+    rows = get_account_storage(account).list_messages(
+        chat, server_id=server_id, limit=2, include_resources=False)['items']
+    if len(rows) != 1:
+        return None
+    row = rows[0]
+    return {'local_id': row['local_id'], 'message_type': int(row['local_type']) & 0xFFFFFFFF,
+            'text': row['message_text'], 'sender_id': row.get('sender_username'), 'timestamp': row['create_time']}
 
 
 def acquire_attachments(account: str, chat: str, local_id: int, *, executor: str = 'vision') -> dict:
@@ -93,12 +110,14 @@ def is_image_message(message: dict) -> bool:
 
 class MessageContentResolver:
     def __init__(self, *, voice_reader=voice_context, article_reader=article_context,
-                 attachment_reader=acquire_attachments, clock=time.time):
+                 attachment_reader=acquire_attachments, quote_reader=archived_quote_source, clock=time.time):
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='wechat-content')
         # GUI downloads share one desktop: one at a time, in arrival order.
         self.gui_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='wechat-attachments')
         self.attachment_reader = attachment_reader
         self.attachment_jobs = {}
+        self.quote_reader = quote_reader
+        self.quote_jobs = {}
         self.clock = clock
         self.jobs = {}
         self.lock = threading.RLock()
@@ -125,11 +144,11 @@ class MessageContentResolver:
                     if (attachments := self._attachments(message, account, chat)) is not None else message
                     for message in messages]
 
-    def _attachments(self, message, account, chat) -> dict | None:
+    def _attachments(self, message, account, chat, *, explicitly_quoted=False) -> dict | None:
         kind = attachment_kind(message)
         if kind is None or not str(message.get('local_id') or '').isdigit():
             return None
-        if self.clock() - float(message.get('timestamp') or 0) > ATTACHMENT_MAX_AGE_SECONDS:
+        if not explicitly_quoted and self.clock() - float(message.get('timestamp') or 0) > ATTACHMENT_MAX_AGE_SECONDS:
             return {'status': 'failed', 'kind': kind, 'error': '超过6小时的历史附件不自动加载',
                     'instruction': ATTACHMENT_INSTRUCTIONS['failed']}
         key = (account, chat, int(message['local_id']))
@@ -142,12 +161,47 @@ class MessageContentResolver:
         status = job[0].result() if job[0].done() else {'status': 'loading'}
         return {**status, 'kind': kind, 'instruction': ATTACHMENT_INSTRUCTIONS[status['status']]}
 
+    def _quoted_source(self, message, account, chat):
+        from backend.core.messaging.wechat_agent import model_message
+
+        if self.clock() - float(message.get('timestamp') or 0) > ATTACHMENT_MAX_AGE_SECONDS:
+            return None
+        quote = model_message(message).get('quote') or {}
+        server_id = str(quote.get('svrid') or '')
+        if not (server_id.isascii() and server_id.isdigit() and len(server_id) <= 19
+                and 0 < int(server_id) < 2**63):
+            return None
+        key = (account, chat, int(server_id))
+        job = self.quote_jobs.get(key)
+        if job is None:
+            if len(self.quote_jobs) >= 128:
+                for old, future in list(self.quote_jobs.items()):
+                    if future.done():
+                        self.quote_jobs.pop(old)
+                if len(self.quote_jobs) >= 128:
+                    return {'attachments': {'status': 'loading'}}
+            job = self.quote_jobs[key] = self.pool.submit(self.quote_reader, *key)
+        if not job.done():
+            return {'attachments': {'status': 'loading'}}
+        try:
+            source = job.result()
+        except Exception:
+            source = None
+        if source is None:
+            return {'attachments': {'status': 'failed', 'error': '归档中未能定位被引用的原消息'}}
+        state = self._attachments(source, account, chat, explicitly_quoted=True)
+        return {**source, 'attachments': state} if state is not None else None
+
     def _enrich(self, messages, account, chat, *, private):
         output = []
         for message in messages:
             attachments = self._attachments(message, account, chat)
             if attachments is not None:
                 message = {**message, 'attachments': attachments}
+            if str(message.get('message_type')) == '49' and '<refermsg' in str(message.get('text') or ''):
+                quoted = self._quoted_source(message, account, chat)
+                if quoted is not None:
+                    message = {**message, 'quoted_source': quoted}
             media = message.get('message_type') in (34, '34') or (private and message_links(message))
             if not media:
                 output.append(message)

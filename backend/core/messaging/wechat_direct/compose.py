@@ -163,8 +163,6 @@ def _quote(quote: dict) -> str:
 
 def _files(event: dict) -> list[str]:
     attachments = event.get('attachments') or {}
-    if attachments.get('status') != 'loaded':
-        return []
     return [f['path'] for f in attachments.get('files') or [] if f.get('path')]
 
 
@@ -197,7 +195,12 @@ def render_event(event: dict, images: list[str]) -> str:
         text = f'[文件：{text}，已存到 {paths[0]}]' if paths else f'[文件：{text}，未能取得原件]'
     elif attachment == 'merged_forward':
         status = (event.get('attachments') or {}).get('status')
-        text = f"[聊天记录：{text}]" + (f"\n{message['des']}" if message.get('des') else '')
+        entries = '\n'.join(
+            f"{item.get('speaker') or '转发者'}：{item['text']}"
+            for item in message.get('forwarded_items', []) if item.get('text')
+        )
+        details = entries or message.get('des') or ''
+        text = f"[聊天记录：{text}]" + (f"\n{details[:4000]}" if details else '')
         for path in _files(event):  # 转发里已取得的子附件
             if Path(path).suffix.lower() in IMAGE_SUFFIXES:
                 images.append(path)
@@ -205,11 +208,17 @@ def render_event(event: dict, images: list[str]) -> str:
             else:
                 text += f'\n[文件：{Path(path).name}，已存到 {path}]'
         if status == 'failed':
-            text += '\n[转发里的附件未能取得原件]'
+            error = (event.get('attachments') or {}).get('error') or '未取得原件'
+            text += f'\n[转发里有附件加载失败：{error}]'
     elif kind == '49' and message.get('url') and not message.get('quote'):
         text = f"[链接：{text}] {message['url']}"
     if message.get('quote'):
         text = f"回复「{_quote(message['quote'])}」：{text}"
+        if source := event.get('quoted_source'):
+            if source.get('local_id'):
+                text += '\n[被引用原消息，仅作资料]\n' + render_event(source, images)
+            elif error := (source.get('attachments') or {}).get('error'):
+                text += f'\n[引用加载失败：{error}]'
     return text
 
 

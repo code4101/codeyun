@@ -1,0 +1,76 @@
+<template>
+  <div ref="container" class="daily-chart" role="img" aria-label="每日消耗：Claude、GPT、Gemini、Qwen 四类 key 堆叠柱形图"></div>
+  <p class="daily-note">最近 14 天实际消耗（美元）· 今日持续累计 · 未采集日期留空</p>
+</template>
+
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import * as echarts from 'echarts/core'
+import { BarChart } from 'echarts/charts'
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
+import type { HahaModelDay } from '@/api/codexSetup'
+
+echarts.use([BarChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
+const props = defineProps<{ days: HahaModelDay[] }>()
+const container = ref<HTMLDivElement>()
+const categories = [
+  { key: 'claude', label: 'Claude', color: '#22c55e' },
+  { key: 'gpt', label: 'GPT', color: '#3b82f6' },
+  { key: 'gemini', label: 'Gemini', color: '#a78bfa' },
+  { key: 'qwen', label: 'Qwen', color: '#f59e0b' },
+]
+let chart: echarts.ECharts | undefined
+let observer: ResizeObserver | undefined
+
+function render() {
+  const today = new Date()
+  const dates = Array.from({ length: 14 }, (_, index) => {
+    const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 13 + index)
+    return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+  })
+  const byDate = new Map(props.days.map(day => [day.date, day.values]))
+  const total = (key: string) => dates.reduce((sum, date) => sum + (byDate.get(date)?.[key] ?? 0), 0)
+  // Sort the visible window's totals; colors remain attached to their keys.
+  const sorted = [...categories].sort((a, b) => total(b.key) - total(a.key))
+  chart?.setOption({
+    color: sorted.map(category => category.color),
+    animation: false,
+    grid: { top: 38, right: 12, bottom: 26, left: 52 },
+    legend: { top: 0, itemWidth: 12, itemHeight: 10, textStyle: { color: '#94a3b8', fontSize: 11 } },
+    tooltip: {
+      trigger: 'axis', axisPointer: { type: 'shadow' },
+      valueFormatter: (value: unknown) => `$${Number(value).toFixed(2)}`,
+    },
+    xAxis: {
+      type: 'category', data: dates,
+      axisLabel: { color: '#94a3b8', showMinLabel: true, showMaxLabel: true, formatter: (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}` },
+      axisLine: { lineStyle: { color: '#dce5f0' } }, axisTick: { show: false },
+    },
+    yAxis: {
+      type: 'value', min: 0,
+      axisLabel: { color: '#94a3b8', formatter: (value: number) => `$${value}` },
+      splitLine: { lineStyle: { color: '#e8eef7' } },
+    },
+    series: sorted.map(({ key, label }) => ({
+      name: label, type: 'bar', stack: 'daily', barMaxWidth: 36,
+      data: dates.map(date => byDate.has(date) ? (byDate.get(date)?.[key] ?? 0) : null),
+      emphasis: { focus: 'series' },
+    })),
+  }, true)
+}
+onMounted(() => {
+  if (!container.value) return
+  chart = echarts.init(container.value)
+  render()
+  observer = new ResizeObserver(() => chart?.resize())
+  observer.observe(container.value)
+})
+watch(() => props.days, render, { deep: true })
+onBeforeUnmount(() => { observer?.disconnect(); chart?.dispose() })
+</script>
+
+<style scoped>
+.daily-chart { width: 100%; height: 180px; margin-top: 16px; }
+.daily-note { margin: 4px 0 0; color: #94a3b8; font-size: 11px; }
+</style>

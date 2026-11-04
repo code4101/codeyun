@@ -68,6 +68,7 @@ def test_steer_admitted_and_reply_merged(monkeypatch, tmp_path):
     assert result.ok and result.text == '完成 42' and result.session_id == 't1'
     assert sup.ok == ['顺便说 42'] and sup.released == 1
     assert [c[0] for c in client.calls] == ['thread/resume', 'turn/start', 'turn/steer']
+    assert client.calls[1][1]['sandboxPolicy'] == {'type': 'readOnly'}
     assert {'type': 'item.completed', 'item': {'id': 'm', 'type': 'agent_message', 'text': '完成 42'}} in events
 
 
@@ -75,6 +76,13 @@ def test_steer_failure_returns_supplement(monkeypatch, tmp_path):
     client = FakeClient(steer_error='no active turn')
     result, sup, _ = run(monkeypatch, tmp_path, client)
     assert result.ok and sup.ok == [] and sup.released == 1
+
+
+def test_writer_turn_overrides_resumed_thread_policy(monkeypatch, tmp_path):
+    client = FakeClient()
+    result, _, _ = run(monkeypatch, tmp_path, client, allowed_tools=['Bash'])
+    assert result.ok
+    assert client.calls[1][1]['sandboxPolicy'] == {'type': 'dangerFullAccess'}
 
 
 def test_fork_and_no_supplements_keep_exec_path(monkeypatch, tmp_path):

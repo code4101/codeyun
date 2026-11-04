@@ -181,9 +181,9 @@ def test_quote_readback_requires_title_and_refer():
         delivery.wait_quote(FakeStorage([quote('new', 'hi', 'K1', sender='x')]), 'g', 'bot', set(), 'hi', 'K1', stop, 0.2)
 
 
-def test_quote_reply_rejects_multiline_before_any_click():
+def test_quote_reply_rejects_blank_text_before_any_click():
     with pytest.raises(ValueError) as info:
-        actions.quote_reply(SimpleNamespace(), '三机互联', 'K1', 'a\nb')
+        actions.quote_reply(SimpleNamespace(), '三机互联', 'K1', ' \n ')
     assert info.value.committed is False
 
 

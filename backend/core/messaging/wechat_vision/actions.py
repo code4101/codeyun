@@ -2040,8 +2040,8 @@ def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: st
     """
     send = SendOnce()
     try:
-        if not text.strip() or '\n' in text:
-            raise ValueError('引用回复正文须为非空单行文本')
+        if not text.strip():
+            raise ValueError('引用回复正文须为非空文本')
         open_chat(context, chat_name, timeout=timeout)
         scroll_to_latest(context)
         context.observe()
@@ -2059,7 +2059,7 @@ def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: st
         if len(items) != 1:
             raise SceneNotFound(f'菜单里「引用」有 {len(items)} 项', context.frames)
         context.windows.click(menu.hwnd, items[0]['x'] + items[0]['w'] / 2, items[0]['y'] + items[0]['h'] / 2)
-        context.windows.type_text(context.windows.main_hwnd, text)
+        type_lines(context, text)
         context.wait_until(lambda ctx: not draft_is_empty(ctx), timeout=timeout,
                            message='引用后正文未进入输入框，未发送')
         if not is_title(chat_title(context), chat_name):

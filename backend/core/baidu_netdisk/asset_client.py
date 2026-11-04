@@ -94,7 +94,7 @@ from .ledger import TransferLedger
 from .ownership import NativeAccountHandle
 from .recognition import RecognitionError, match_shape, recognize
 from .window_roles import (MAIN_TITLE, PROFILE_FACTS, SETTINGS_TITLE, WINDOW_ROLES, interfering_windows, role_rows,
-                           scene_window, window_specs)
+                           scene_window, window_specs, title_matches)
 
 ALLOWED_EFFECTS = ("navigation", "inspection")
 ALLOWED_ACTIONS = ("click", "double_click", "hover")  # hover: inspection only
@@ -285,7 +285,7 @@ class AssetNetdiskClient(NetdiskClient):
         sizes = {(s['facts']['width'], s['facts']['height']) for s in specs}
         if len(sizes) != 1:
             raise StepFailed('profile_restore_size_not_unique')
-        rows = [w for w in self.client_windows() if w.get('title') == MAIN_TITLE]
+        rows = [w for w in self.client_windows() if any(title_matches(s, w.get('title')) for s in specs)]
         if len(rows) != 1:
             raise StepFailed('profile_restore_window_not_unique')
         window = rows[0]['id']
@@ -328,8 +328,7 @@ class AssetNetdiskClient(NetdiskClient):
             # input. Full profile matching is mandatory immediately afterwards.
             specs = self._specs()
             own = [s for s in specs if s["role"] == role and s["facts"]]
-            titles = {s["title"] for s in own}
-            rows = [w for w in self.client_windows() if w.get("title") in titles]
+            rows = [w for w in self.client_windows() if any(title_matches(s, w.get("title")) for s in own)]
             if len(rows) != 1:
                 raise
             candidate = rows[0]["id"]

@@ -138,7 +138,7 @@ def test_session_config_failure_cannot_lose_completed_answer(tmp_path):
     assert store.operational_notices(chat['key'])
 
 
-def test_text_history_quote_needs_no_agent_tools_and_quotes_only_first_line(tmp_path, monkeypatch):
+def test_text_history_quote_sends_multiline_reply_once(tmp_path, monkeypatch):
     from backend.core.messaging import wechat_media_delivery as media
     seen, quoted = [], []
     monkeypatch.setattr(media, 'find_quote_targets', lambda chat_id, **kw:
@@ -149,7 +149,7 @@ def test_text_history_quote_needs_no_agent_tools_and_quotes_only_first_line(tmp_
     inbox.add('@管家 引用历史原文', mention=True)
     assert worker.step() == 'replied'
     assert seen[0]['text'] == '历史原文' and seen[0]['exclude_local_ids'] == [1]
-    assert quoted == [(42, '第一行')] and sent == ['第二行']
+    assert quoted == [(42, '第一行\n第二行')] and sent == []
 
 
 def test_delivery_confirmation_requires_all_parts_and_never_resends(tmp_path):

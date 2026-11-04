@@ -11,7 +11,7 @@ import sqlite3
 import time
 
 TURN_STATUSES = {'running', 'ready', 'replied', 'failed', 'interrupted'}
-SEND_KINDS = {'reply', 'progress', 'notice', 'full', 'btw', 'image', 'file'}  # 仅 reply 属于对话流
+SEND_KINDS = {'reply', 'notice', 'full', 'btw', 'image', 'file'}  # 仅 reply 属于对话流
 SEND_STATUSES = {'sending', 'sent', 'uncertain', 'failed'}  # failed：附件发送失败，不重试
 
 
@@ -267,9 +267,6 @@ class DirectStore:
         if kind not in SEND_KINDS:
             raise ValueError('Invalid send kind')
         with self.transaction() as conn:
-            if kind == 'progress' and conn.execute("SELECT 1 FROM sends WHERE turn_id=? AND kind='progress'",
-                                                   (turn_id,)).fetchone():
-                raise RuntimeError('本轮已发过处理中提示')
             now = time.time()
             return conn.execute("INSERT INTO sends(chat_key,turn_id,kind,text,status,created,updated) "
                                 "VALUES(?,?,?,?,'sending',?,?)", (key, turn_id, kind, text, now, now)).lastrowid

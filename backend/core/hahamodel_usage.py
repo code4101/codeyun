@@ -1,18 +1,11 @@
 """Read the hahamodel.com (New API relay) account consumption.
 
-hahamodel is pay-as-you-go, so there is no provider-side weekly quota. To line
-the chart up with the Codex / OpenCode "remaining quota" view, every Monday
-00:00 → next Monday 00:00 (local time) week gets an *estimated* weekly quota:
-
-* a finished week's quota is what it actually consumed;
-* the running week's quota is its consumption scaled up by the elapsed share of
-  the week (3 days and $30 used → $70).
-
-Each week is drawn as remaining = quota - consumed so far, so the slope reads as
-burn speed. Account totals and hourly records come from the existing logged-in
-DP profile page, covering every API key (including replaced/deleted keys).
-An individual key's usage is a different counter and must never be presented as
-account usage or subtracted from an account baseline.
+Daily charts use actual server-side log aggregates for the four named keys:
+Claude, GPT, Gemini and Qwen. Today and yesterday are refreshed on every poll;
+older collected days remain in a separate history. Unavailable older breakdowns
+are not reconstructed from account totals or model names.
+Account totals and hourly records cover every key, including deleted ones.
+Legacy weekly helpers remain for API compatibility; they are not daily data.
 Credentials come from ``HAHAMODEL_USERNAME`` / ``HAHAMODEL_PASSWORD``
 (the repo ``.env`` re-read on every call first, then the process env, so a freshly
 written secret works without restarting the backend).
@@ -420,6 +413,26 @@ def get_hahamodel_history_path() -> Path:
     return get_settings().data_dir / "codex" / "hahamodel_usage_history.json"
 
 
+def get_hahamodel_daily_history_path() -> Path:
+    return get_settings().data_dir / 'codex' / 'hahamodel_daily_usage.json'
+
+
+def read_hahamodel_daily_usage(*, observed_at: str) -> list[dict[str, Any]]:
+    """Actual per-key daily USD; missing history stays absent, never zero-filled.
+
+    Days use the collector's local timezone. The current day is partial; each
+    collection replaces today and yesterday from server-side log aggregates.
+    """
+    try:
+        end = dt.datetime.fromisoformat(observed_at).date()
+    except ValueError:
+        return []
+    start = end - dt.timedelta(days=13)
+    days = _read_json(get_hahamodel_daily_history_path()).get('days', {})
+    return [{'date': day, 'values': values} for day, values in sorted(days.items())
+            if start.isoformat() <= day <= end.isoformat()]
+
+
 def _write_json(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp_path = path.with_suffix(f"{path.suffix}.{os.getpid()}.tmp")
@@ -589,6 +602,10 @@ def read_hahamodel_usage(*, now: dt.datetime | None = None) -> dict[str, Any]:
         "used_total": usd("used_quota"),
         "request_count": int(profile.get("request_count") or 0),
         "hourly": sum_hourly_usd(account["hourly"], per_unit),
+        "daily": [{"date": row["date"], "values": {
+            name: round(float(value) / per_unit, 6)
+            for name, value in row["values"].items()
+        }} for row in account.get("daily", [])],
         "fetch_start": start.isoformat(),
         "error": "",
     }
@@ -632,6 +649,7 @@ def collect_hahamodel_usage_snapshot(*, now: dt.datetime | None = None) -> dict[
     current = _aware(now).replace(microsecond=0)
     payload = read_hahamodel_usage(now=current)
     hourly = payload.pop("hourly", None)
+    daily = payload.pop("daily", [])
     fetch_start = payload.pop("fetch_start", "")
     # A failed probe must not overwrite the last good reading.
     if payload.get("available"):
@@ -645,6 +663,11 @@ def collect_hahamodel_usage_snapshot(*, now: dt.datetime | None = None) -> dict[
                 payload.pop('source_id', None)
             else:
                 merge_hahamodel_history(hourly or {}, start=dt.datetime.fromisoformat(fetch_start), end=current)
+                if daily:
+                    daily_path = get_hahamodel_daily_history_path()
+                    saved_days = _read_json(daily_path).get('days', {})
+                    saved_days.update({row['date']: row['values'] for row in daily})
+                    _write_json(daily_path, {'version': 1, 'days': saved_days})
             save_hahamodel_snapshot(payload, current)
     else:
         # Keep the successful counters and timestamp, but expose scheduled probe

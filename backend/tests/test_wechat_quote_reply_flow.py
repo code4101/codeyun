@@ -99,10 +99,10 @@ def test_reply_quoting_only_when_others_spoke_since(archive):
     assert archive['quoted'] == [5]
 
 
-def test_reply_quoting_skips_multiline(archive):
+def test_reply_quoting_supports_multiline(archive):
     archive['rows'][:] = [msg(5, 'alice', 1), msg(7, 'carol', 3)]
-    assert media.reply_quoting('1@chatroom', 5, '一\n二', sender_account_id='bot') is None
-    assert archive['quoted'] == []
+    assert media.reply_quoting('1@chatroom', 5, '一\n二', sender_account_id='bot') == {'q': 1}
+    assert archive['quoted'] == [5]
 
 
 def test_reply_quoting_archive_error_is_uncommitted(monkeypatch):

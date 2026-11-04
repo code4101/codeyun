@@ -18,6 +18,9 @@ from .client import FILE_DIALOG_TITLE
 
 PROFILE_FACTS = ("client_version", "width", "height", "dpi")
 MAIN_TITLE = "百度网盘"
+# The same native main window changes its title when a resource-share tab opens
+# (8.1.6.344). Keep an exact allowlist: arbitrary title suffixes are not identity.
+MAIN_TITLES = (MAIN_TITLE, "百度网盘 · 资源分享")
 SETTINGS_TITLE = "设置"
 WINDOW_ROLES = {"main": MAIN_TITLE, "settings": SETTINGS_TITLE, "file-dialog": FILE_DIALOG_TITLE}
 ROLE_RE = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
@@ -88,9 +91,15 @@ def _live(fact_reader: FactReader, window_id: str) -> dict | None:
 
 def _matches(spec: dict, title: object, live: dict | None) -> bool:
     """Exact title and every declared fact equal to the live one; no declared or no live facts: never."""
-    if title != spec["title"] or spec["facts"] is None or live is None:
+    if not title_matches(spec, title) or spec["facts"] is None or live is None:
         return False
     return all(live[k] == v for k, v in spec["facts"].items())
+
+
+def title_matches(spec: Mapping, title: object) -> bool:
+    """Exact declared title, plus the official main window's known share-tab title."""
+    return title == spec["title"] or (
+        spec["role"] == "main" and spec["title"] == MAIN_TITLE and title in MAIN_TITLES)
 
 
 def role_rows(windows: Iterable[Mapping], specs: list[dict], role: str, fact_reader: FactReader) -> list[dict]:
@@ -100,7 +109,7 @@ def role_rows(windows: Iterable[Mapping], specs: list[dict], role: str, fact_rea
         raise ValueError(f"window_role not declared: {role!r}")
     rows = []
     for w in windows:
-        if not any(s["title"] == w.get("title") for s in role_specs):
+        if not any(title_matches(s, w.get("title")) for s in role_specs):
             continue
         live = _live(fact_reader, w["id"])
         if any(_matches(s, w.get("title"), live) for s in role_specs):

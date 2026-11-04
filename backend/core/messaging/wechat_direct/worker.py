@@ -16,7 +16,6 @@ from backend.core.messaging.wechat_direct import attachments, compose, output, s
 
 logger = logging.getLogger(__name__)
 
-PROGRESS_TEXT = '处理中…，发 /status 看进度'
 RELAY_NOTICE = 'cc 接口不稳定，自动重试中'
 HANDOFF_NOTICE = '已换新会话接着做'
 FAILURE_NOTICE = 'cc 处理失败：{error}'
@@ -62,7 +61,7 @@ class DirectWorker:
     def __init__(self, key: str, *, load_chat, store, read_events, latest_seq, relay, sender, prompt_dir: Path,
                  summarize=output.qwen_summarize, enrich=None, save_session=default_save_session,
                  tools=default_tools, stop_event: threading.Event | None = None, clock=time.time,
-                 monotonic=time.monotonic, progress_after: float = 60, attachment_wait: float = ATTACHMENT_WAIT_SECONDS,
+                 monotonic=time.monotonic, attachment_wait: float = ATTACHMENT_WAIT_SECONDS,
                  idle_timeout: float = IDLE_TIMEOUT_SECONDS, poll_seconds: float = 1,
                  attachment_sender=None, attachment_executor=None, file_wait: float = FILE_WAIT_SECONDS,
                  thumbnail_lookup=None, wake_judge=wake.qwen_judge, quote_sender=None, control_reader=None):
@@ -73,7 +72,7 @@ class DirectWorker:
         self.prompt_dir = Path(prompt_dir)
         self.stop_event = stop_event or threading.Event()
         self.clock, self.monotonic = clock, monotonic
-        self.progress_after, self.attachment_wait = progress_after, attachment_wait
+        self.attachment_wait = attachment_wait
         self.idle_timeout, self.poll_seconds = idle_timeout, poll_seconds
         self.attachment_sender = attachment_sender  # None：wechat_media_delivery.send_attachment
         # 附件发送阻塞约 1 分钟，放到本聊天自己的附件线程；None 时用单线程池（测试可注入同步执行）
@@ -182,8 +181,10 @@ class DirectWorker:
         if self.enrich:
             selected = self.enrich(selected, chat['account_id'], chat['chat_id'], private=private)
         if attachments_loading(selected):
-            loading_kinds = {(m.get('attachments') or {}).get('kind') for m in selected
-                             if (m.get('attachments') or {}).get('status') == 'loading'}
+            loading_kinds = {state.get('kind') for m in selected
+                             for state in (m.get('attachments') or {},
+                                           (m.get('quoted_source') or {}).get('attachments') or {})
+                             if state.get('status') == 'loading'}
             wait = max(self.attachment_wait, self.file_wait) if 'file' in loading_kinds else self.attachment_wait
             if now - self.first_trigger_at < wait:
                 return 'loading'
@@ -249,15 +250,7 @@ class DirectWorker:
         runtime = {'turn_id': turn, 'started': started, 'last_event_at': started, 'relays': 0, 'generation': 0,
                    'session_id': session, 'latest': '', 'persisted_at': started}
         done = threading.Event()
-        notified = {'relay': False, 'progress': False}
-        lock = threading.Lock()  # 进度提示与正式回复不交错
-
-        def progress():
-            if not done.wait(self.progress_after) and not self.stop_event.is_set():
-                with lock:
-                    if not done.is_set():
-                        notified['progress'] = True
-                        self._send(chat, PROGRESS_TEXT, kind='progress', turn=turn)
+        notified = {'relay': False}
 
         def on_event(event):
             runtime['last_event_at'] = self.clock()
@@ -302,7 +295,6 @@ class DirectWorker:
                     turn_stop.set()
                     return
 
-        threading.Thread(target=progress, name=f'wechat-direct-progress-{self.key}', daemon=True).start()
         threading.Thread(target=watch_service_stop, name=f'wechat-direct-stop-{self.key}', daemon=True).start()
         self.busy = True
         self.runtime = runtime
@@ -316,8 +308,7 @@ class DirectWorker:
                                     **({'request_identity': f'wechat:{self.key}:turn:{turn}'} if chat.get('agent') == 'dot' else {}),
                                     **({'supplements': supplements} if supplements else {}))
         finally:
-            with lock:
-                done.set()
+            done.set()
             self.busy = False
             self.runtime = self.turn_stop = None
         if result.ok:
@@ -387,9 +378,6 @@ class DirectWorker:
         target = max((m for m in asked if str(m.get('local_id') or '').isdigit()),
                      key=lambda m: m['seq'], default=None) if not private else None
         parts = output.split_wechat_text(rendered['text'], output.FULL_PART_CHARS) if rendered['text'] else []
-        if quote_id is not None and parts and '\n' in parts[0]:
-            first, rest = parts[0].split('\n', 1)
-            parts = [first, *output.split_wechat_text(rest, output.FULL_PART_CHARS), *parts[1:]]
         sent = all(self._send(chat, part, kind='reply', turn=turn,
                               quote_local_id=(quote_id if explicit_quote else int(target['local_id']) if target else None)
                                   if index == 0 else None, quote_required=explicit_quote and quote_id is not None)
@@ -501,10 +489,7 @@ class DirectWorker:
 
         给了 ``quote_local_id`` 时先走 quote_sender：不需要引用或确定未发出时退回普通发送，可能已发出则记 uncertain。
         """
-        try:
-            send_id = self.store.begin_send(self.key, text, kind=kind, turn_id=turn)
-        except RuntimeError:
-            return False  # 例如本轮已发过处理中提示
+        send_id = self.store.begin_send(self.key, text, kind=kind, turn_id=turn)
         try:
             result = None
             if quote_local_id is not None and (self.quote_sender is not None or quote_required):
@@ -695,6 +680,8 @@ class WakeContext:
 
 
 def _give_up_loading(message: dict, chat: dict, thumbnail_lookup, wait: float) -> dict:
+    if source := message.get('quoted_source'):
+        message = {**message, 'quoted_source': _give_up_loading(source, chat, thumbnail_lookup, wait)}
     state = message.get('attachments') or {}
     if state.get('status') != 'loading':
         return message

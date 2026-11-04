@@ -195,7 +195,8 @@ class CxRunner:
         accepted, completed, last_text, failure, status, steers = False, False, '', '', None, []
         try:
             client.start()
-            params = {'cwd': str(cwd), 'approvalPolicy': 'never', 'sandbox': self.sandbox(allowed_tools)}
+            sandbox = self.sandbox(allowed_tools)
+            params = {'cwd': str(cwd), 'approvalPolicy': 'never', 'sandbox': sandbox}
             if resume:
                 thread = client.rpc('thread/resume', {**params, 'threadId': session_id})['thread']
             else:
@@ -207,7 +208,11 @@ class CxRunner:
             with client.lock:
                 client.run_threads[current] = client.run_threads.get(current, 0) + 1
             inputs = [{'type': 'text', 'text': text}] + [{'type': 'localImage', 'path': str(i)} for i in images]
+            # A resumed thread may have persisted a different per-turn policy.
+            # Set the policy for this request before any tools can run.
+            turn_policy = {'type': 'dangerFullAccess' if sandbox == 'danger-full-access' else 'readOnly'}
             turn_id = client.rpc('turn/start', {'threadId': current, 'input': inputs,
+                                                'approvalPolicy': 'never', 'sandboxPolicy': turn_policy,
                                                 **({'model': model} if model else {})})['turn']['id']
             started = last_event = next_offer = time.monotonic()
             running: set = set()
