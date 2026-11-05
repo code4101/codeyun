@@ -98,7 +98,7 @@ def test_unsent_attachment_never_freezes_hook_and_notifies_owner_not_group(store
                          sender=lambda *a, **k: texts.append(a[:2]) or {'ok': 1}, image_sender=send,
                          attachment_retry_delay=0) == 'sent'
     assert len(contexts) == 4  # 首次 + 重试 3 次
-    owner_text = ('群「latex」有附件没发出去（群里未提示）：图片 cmp.png 没发出去：微信界面没有按预期响应。'
+    owner_text = ('群「latex」有附件交付异常（群里未提示）：图片 cmp.png 没发出去：微信界面没有按预期响应。'
                   '已自动重试 3 次仍未发出，需要人工补发')
     assert texts == [('123@chatroom', '对比图'), ('wxid_m1cd4f5aahut22', owner_text)]  # 群里只有正文
     assert store.hook('latex')['status'] != 'uncertain'

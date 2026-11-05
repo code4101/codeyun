@@ -19,6 +19,7 @@ from pathlib import Path
 import re
 import socket
 import time
+import unicodedata
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
 
@@ -39,7 +40,12 @@ def canonical_url(url: str) -> str:
     if parsed.hostname.lower() == 'mp.weixin.qq.com':
         scheme = 'https'
         # Article identity, excluding temporary account/session credentials.
-        query = urlencode([(k, v) for k, v in parse_qsl(query) if k in ('__biz', 'mid', 'idx', 'sn')])
+        identity = ('__biz', 'mid', 'idx', 'sn')
+        pairs = [(k, v) for k, v in parse_qsl(query) if k in identity]
+        if len({k for k, _ in pairs}) != len(pairs):
+            raise ValueError('Ambiguous article identity parameters')
+        values = dict(pairs)
+        query = urlencode([(key, values[key]) for key in identity if key in values])
     return urlunsplit((scheme, parsed.netloc.lower(), parsed.path or '/', query, ''))
 
 
@@ -191,8 +197,11 @@ def record_browser_article(url: str, document_text: str, *, observed_url: str,
     if canonical_url(observed_url) != url:
         raise ValueError('Browser document does not match the requested article')
     text = document_text.replace('\ufffc', '').strip()
-    if not title or title not in text or len(text) < 80 or len(text) > 500000:
-        raise ValueError('Incomplete or mismatched browser document')
+    # UIA 的文档标题与正文标题可在空格、换行及全角形式上不同，内容身份仍须一致。
+    compact = lambda value: re.sub(r'\s+', '', unicodedata.normalize('NFKC', value))
+    title_present = bool(compact(title) and compact(title) in compact(text))
+    if not title_present or len(text) < 80 or len(text) > 500000:
+        raise ValueError(f'Incomplete or mismatched browser document (length={len(text)}, title_present={title_present})')
     if any(word in text for word in ('当前环境异常', '完成验证后即可继续访问')):
         raise ValueError('Cannot cache a verification page as article text')
     return _save({'url':url, 'title':title, 'text':text, 'status':'ok',

@@ -69,7 +69,7 @@ def test_worker_sends_body_then_attachments_and_records_sends(tmp_path):
     # 普通异常无法判断是否已提交 → 回读拿不到 → 不重发（uncertain），并单独提示一次；正文不受影响
     assert rows == [('reply', 'sent'), ('image', 'sent'), ('file', 'uncertain'), ('notice', 'sent')]
     # 群里不发内部失败提示，改发所有者私聊，写明群名与是否需要人工
-    assert sent[-1] == ('群「未来社区」有附件没发出去（群里未提示）：文件 report.pdf 没发出去：没能确认是否已发出，'
+    assert sent[-1] == ('群「未来社区」有附件交付异常（群里未提示）：文件 report.pdf 送达未确认：没能确认是否已发出，'
                         '为避免重复没有重发。' + attachments.OWNER_RETRY_NOTE)
     assert recipients[-1] == 'wxid_m1cd4f5aahut22' and set(recipients[:-1]) == {chat['chat_id']}
     assert turn['status'] == 'replied' and turn['raw_text'] == '做好了，见附件。'
@@ -110,16 +110,17 @@ def test_member_turn_cannot_exfiltrate_outside_cwd(tmp_path):
         outside.unlink()
 
 
-def test_direct_reader_falls_back_to_computer_use_for_files_only():
+def test_direct_reader_does_not_repeat_provider_fallback():
     calls = []
 
     def acquire(account, chat, local_id, executor='vision'):
         calls.append(executor)
         if executor == 'vision':
-            return {'status': 'failed', 'files': [], 'pending': [{'kind': 'file'}], 'error': 'SceneNotFound'}
+            return {'status': 'failed', 'files': [], 'pending': [{'kind': 'file'}],
+                    'executor': 'computer-use', 'error': 'SceneNotFound'}
         return {'status': 'loaded', 'files': [{'path': 'C:/f/a.pdf'}]}
-    assert attachments.direct_attachment_reader('a', 'c', 1, acquire=acquire)['status'] == 'loaded'
-    assert calls == ['vision', 'computer-use']
+    assert attachments.direct_attachment_reader('a', 'c', 1, acquire=acquire, thumbnail=lambda *a: None)['status'] == 'failed'
+    assert calls == ['vision']  # 提供方已经降级，不再从直连层重新启动
     calls.clear()
     image_failed = lambda account, chat, local_id, executor='vision': calls.append(executor) or {
         'status': 'failed', 'files': [], 'pending': [{'kind': 'image'}], 'error': 'window locked'}

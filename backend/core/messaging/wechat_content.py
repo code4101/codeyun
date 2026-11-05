@@ -34,11 +34,14 @@ ATTACHMENT_INSTRUCTIONS = {
 
 
 def attachment_kind(message: dict) -> str | None:
-    """``image`` / ``file`` / ``merged_forward`` for messages whose originals need a GUI fetch."""
+    """Media originals routed to the shared acquisition interface, including type-43 video."""
     if is_image_message(message):
         return 'image'
     try:
-        if (int(message.get('message_type') or 0) & 0xFFFFFFFF) != 49:
+        message_type = int(message.get('message_type') or 0) & 0xFFFFFFFF
+        if message_type == 43:
+            return 'video'
+        if message_type != 49:
             return None
     except (ValueError, TypeError):
         return None

@@ -4,6 +4,36 @@ from backend.core.messaging.wechat_content import MessageContentResolver, attach
 from backend.core.messaging.wechat_direct.compose import render_event
 
 
+def test_received_video_loads_once_through_shared_attachment_pipeline():
+    calls, release = [], threading.Event()
+    message = {'local_id': 42, 'timestamp': 100, 'message_type': '43',
+               'text': '<msg><videomsg md5="abc"/></msg>'}
+
+    def load(*identity):
+        calls.append(identity)
+        assert release.wait(3)
+        return {'status': 'loaded', 'files': [{'kind': 'video', 'path': 'clip.mp4'}]}
+
+    resolver = MessageContentResolver(clock=lambda: 100, attachment_reader=load)
+    try:
+        first = resolver.enrich([message], 'bot', 'room', private=False)
+        assert attachments_loading(first)
+        assert first[0]['attachments']['kind'] == 'video'
+        release.set()
+        next(iter(resolver.attachment_jobs.values()))[0].result(timeout=3)
+        for _ in range(2):
+            result = resolver.enrich([message], 'bot', 'room', private=False)
+            assert result[0]['attachments']['status'] == 'loaded'
+            assert result[0]['attachments']['files'][0]['path'] == 'clip.mp4'
+            images = []
+            assert render_event(result[0], images) == '[视频：已存到 clip.mp4]'
+            assert images == []  # 视频通过本地路径读取，不冒充图片输入
+        assert calls == [('bot', 'room', 42)]
+    finally:
+        release.set()
+        resolver.close()
+
+
 def test_quote_loads_old_forward_and_injects_its_readable_images():
     source = {'local_id': 5, 'timestamp': 1, 'message_type': (19 << 32) | 49,
               'text': '<msg><appmsg><type>19</type><title>转发</title></appmsg></msg>'}

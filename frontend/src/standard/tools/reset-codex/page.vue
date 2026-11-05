@@ -161,9 +161,9 @@
         </div>
       </div>
       <p v-else class="quota-empty">{{ hahamodel.error || '点击「刷新」读取 hahamodel 消耗' }}</p>
-      <HahaModelDailyChart v-if="hahamodel.available && hahamodel.daily_usage?.length" :days="hahamodel.daily_usage" />
+      <HahaModelDailyChart v-if="hahamodel.daily_usage?.length || hahamodel.daily_errors?.length" :days="hahamodel.daily_usage ?? []" :errors="hahamodel.daily_errors ?? []" />
       <p v-else-if="hahamodel.available" class="quota-empty">尚无按 key 分类的日消耗，刷新后开始采集</p>
-      <HahaModelErrorsChart :days="hahamodel.daily_errors ?? []" :codehub-days="hahamodel.codehub_errors ?? []" :error="[hahamodel.errors_error, hahamodel.codehub_errors_error].filter(Boolean).join('；')" />
+      <p v-if="hahamodel.errors_error" class="quota-empty">{{ hahamodel.errors_error }}</p>
     </section>
   </div>
 </template>
@@ -175,7 +175,6 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import QuotaLineChart from './QuotaLineChart.vue'
 import QuotaStatusDot from './QuotaStatusDot.vue'
 import HahaModelDailyChart from './HahaModelDailyChart.vue'
-import HahaModelErrorsChart from './HahaModelErrorsChart.vue'
 import type { LineChartData, LineChartPace } from './chartTypes'
 
 import {

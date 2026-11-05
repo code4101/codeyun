@@ -22,6 +22,17 @@ def test_share_identity_discards_browser_credentials_and_matches_exact_article()
     assert articles.message_links({'message_type':1,'text':'网址 https://example.com/a。'})==['https://example.com/a']
 
 
+def test_reordered_article_identity_reuses_capture_without_network(monkeypatch):
+    reordered = 'https://mp.weixin.qq.com/s?sn=def&idx=1&mid=12&__biz=abc&scene=126'
+    assert articles.canonical_url(reordered) == URL
+    articles.record_browser_article(URL, '文章标题\n' + '完整正文。' * 30,
+        observed_url=reordered, title='文章标题', scope='bot')
+    monkeypatch.setattr(articles, '_fetch_html', lambda *a: pytest.fail('同一文章不应再次请求'))
+    assert articles.read_article(reordered, scope='bot')['cached']
+    with pytest.raises(ValueError, match='Ambiguous'):
+        articles.canonical_url(URL + '&mid=99')
+
+
 def test_success_is_cached_failure_retryable_and_context_preserves_input(monkeypatch):
     calls=[]
     def fetch(url):
@@ -38,6 +49,15 @@ def test_success_is_cached_failure_retryable_and_context_preserves_input(monkeyp
     assert articles.read_article(URL,scope='account')['status']=='needs_browser'
     monkeypatch.setattr(articles,'_fetch_html',lambda _:'<h1>文章</h1><div id="js_content">'+'正文内容 '*100+'</div>')
     assert articles.read_article(URL,scope='account')['status']=='ok'
+
+
+def test_browser_capture_accepts_uia_title_spacing(monkeypatch):
+    monkeypatch.setattr(articles, '_save', lambda result, scope: result)
+    text = '第四届２１天止观\n即将开营\n' + '课程正文。' * 25
+    assert articles.record_browser_article(URL, text, observed_url=URL,
+        title='第四届21天止观 即将开营', scope='a')['text'] == text
+    with pytest.raises(ValueError, match='mismatched'):
+        articles.record_browser_article(URL, text, observed_url=URL, title='另一篇文章', scope='a')
 
 
 def test_browser_capture_requires_matching_url_title_and_account_scope(monkeypatch):

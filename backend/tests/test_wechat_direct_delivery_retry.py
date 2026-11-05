@@ -5,6 +5,38 @@ from backend.core.messaging.wechat_direct.store import DirectStore
 CHAT = {'key': 'direct-1', 'chat_id': '1@chatroom', 'account_id': 'wxid_bot01'}
 
 
+def test_cancelled_batch_finishes_records_without_sending_or_notice(tmp_path):
+    import threading
+    stop = threading.Event()
+    stop.set()
+    store = DirectStore(tmp_path / 'direct.sqlite')
+    sender, verify, notices = Sender(), Verify(), []
+    items = [{'kind': 'file', 'path': str(tmp_path / name), 'error': None} for name in ('a.txt', 'b.txt')]
+    ids = [store.begin_send(CHAT['key'], item['path'], kind='file', turn_id=1) for item in items]
+    statuses = attachments.deliver(store, CHAT['key'], CHAT, items, turn_id=1, send_ids=ids,
+        attachment_sender=sender, verify=verify, notify=notices.append, stop_event=stop)
+    assert statuses == ['failed', 'failed']
+    assert sender.calls == [] and notices == [] and verify.calls == 0
+    rows = store.sends(1)
+    assert len(rows) == 2 and all(row['status'] == 'failed' for row in rows)
+
+
+def test_cancel_after_first_submission_does_not_send_remaining_batch(tmp_path):
+    import threading
+    stop, calls = threading.Event(), []
+
+    def sender(*args, **kwargs):
+        calls.append(args)
+        stop.set()
+        return {'verified': True}
+
+    items = [{'kind': 'file', 'path': str(tmp_path / name), 'error': None} for name in ('a.txt', 'b.txt')]
+    store = DirectStore(tmp_path / 'direct.sqlite')
+    statuses = attachments.deliver(store, CHAT['key'], CHAT, items, turn_id=None,
+        attachment_sender=sender, stop_event=stop)
+    assert statuses == ['sent', 'failed'] and len(calls) == 1
+
+
 def err(message='boom', committed=None, cls=RuntimeError):
     exc = cls(message)
     if committed is not None or cls is TimeoutError:
@@ -83,7 +115,7 @@ def test_readback_unavailable_never_resends_and_notifies_once(tmp_path):
     verify = Verify(None, None)
     statuses, store, waits, notices = run(tmp_path, sender, verify)
     assert statuses == ['uncertain'] and len(sender.calls) == 1 and verify.calls == 2 and waits == [30]
-    assert notices == ['图片 a.png 没发出去：没能确认是否已发出，为避免重复没有重发']
+    assert notices == ['图片 a.png 送达未确认：没能确认是否已发出，为避免重复没有重发']
 
 
 def test_unknown_stage_exception_is_treated_as_uncertain(tmp_path):

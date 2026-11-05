@@ -223,6 +223,13 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
         return ready and (entries is not None or not plan.get("force_gui"))
 
     steps = []
+
+    def remaining(cap=None):
+        seconds = deadline - time.monotonic()
+        if stop.is_set() or seconds <= 0:
+            raise InterruptedError("附件下载已打断或超时")
+        return min(seconds, cap) if cap is not None else seconds
+
     with WeChatWindows.open(plan["account_id"], pid=plan.get("sender_pid")) as windows:
         context = WeChatContext(windows)
         try:
@@ -234,7 +241,7 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
                 thumb = video_thumbnail(plan["account_root"], plan["video_month"], entry.get("thumb_size"))
                 original = thumb.with_name(thumb.name[:-len("_thumb.jpg")] + ".mp4")
                 result = actions.download_video(context, plan["chat_name"], thumb, original,
-                                                timeout=max(10.0, deadline - time.monotonic()))
+                                                timeout=remaining())
                 steps.append(f"video {'cached' if result['already_downloaded'] else 'downloaded'}")
                 steps.append(f"verified {verify_video(original, entry)}")
             elif plan["message_kind"] == "merged_forward":
@@ -249,15 +256,15 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
                              if entry.get("datatype") == 8 and entry.get("file_name")]
                     if files:
                         clicked = actions.download_record_files(context, record, files, complete,
-                            file_complete=lambda entry: complete([entry]), timeout=30)
+                            file_complete=lambda entry: complete([entry]), timeout=remaining(30))
                         steps.append(f"clicked {len(clicked)}/{len(files)} files")
-                    actions.wait_complete(context, complete, timeout=max(5.0, deadline - time.monotonic()))
+                    actions.wait_complete(context, complete, timeout=remaining())
                 finally:
                     actions.close_record_window(context)
             elif plan["message_kind"] == "image":
                 # Showing the chat makes WeChat fetch recent originals by itself.
                 try:
-                    actions.wait_complete(context, complete, timeout=6)
+                    actions.wait_complete(context, complete, timeout=remaining(6))
                     steps.append("auto-downloaded")
                 except SceneNotFound:
                     pass
@@ -273,10 +280,14 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
                                 "detail": "; ".join(steps + ["downloaded while scrolling"])}
                     steps.append(f"found bubble {bubble.similarity:.0f}")
                     actions.open_image_original(context, frame, bubble, complete=complete,
-                                                timeout=max(5.0, deadline - time.monotonic()))
+                                                timeout=remaining())
                     steps.append("opened viewer")
+            elif plan['message_kind'] == 'file':
+                actions.download_file(context, plan['chat_name'], plan['entries'][0]['file_name'],
+                                      complete, timeout=remaining())
+                steps.append('file verified by archive')
             else:
-                raise SceneNotFound("普通文件的 GUI 下载尚未支持（点击文件卡片可能直接打开文件）", context.frames)
+                raise SceneNotFound('不支持的附件类型', context.frames)
             return {"target_verified": True, "restored": True, "detail": "; ".join(steps)}
         except SceneNotFound as exc:
             return {"target_verified": False, "restored": True, "detail": "; ".join(steps), "error": str(exc)}
@@ -299,6 +310,8 @@ def acquire_message_resources(account_id: str, chat_id: str, local_id: int, *, a
     injects a callable for tests.
     """
     from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
+    if timeout <= 0:
+        raise ValueError("timeout 必须大于 0")
     plan = prepare_resource_acquisition(account_id, chat_id, int(local_id))
     storage = get_account_storage(account_id)
     resources = storage.message_resources(chat_id, int(local_id))
@@ -315,6 +328,8 @@ def acquire_message_resources(account_id: str, chat_id: str, local_id: int, *, a
         return result
     # The delivery bridge uses this same lock. Downloads cannot steal its focus.
     with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-download:{account_id}:{chat_id}:{local_id}', stop_event=stop) as lease:
+        # 两种执行器共享一次执行预算，降级不再获得完整的新一轮时长。
+        deadline = time.monotonic() + timeout
         # Another serialized run may have already filled the cache.
         resources = storage.message_resources(chat_id, int(local_id))
         pending = pending_attachments(plan["entries"], resources)
@@ -334,15 +349,22 @@ def acquire_message_resources(account_id: str, chat_id: str, local_id: int, *, a
             raise InterruptedError("下载已取消，未执行 GUI")
         try:
             lease.check()
-            gui = (gui_download or {**GUI_EXECUTORS, "computer-use": _computer_use_download}[executor])(plan, stop, timeout)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("附件下载执行预算已耗尽")
+            gui = (gui_download or {**GUI_EXECUTORS, "computer-use": _computer_use_download}[executor])(plan, stop, remaining)
         except Exception as exc:
             gui = {"target_verified": False, "restored": False, "error": str(exc)}
         if (executor == "vision" and gui_download is None and gui.get("error") and not stop.is_set()
+                and time.monotonic() < deadline
                 and pending_attachments(plan["entries"], storage.message_resources(chat_id, int(local_id)))):
             # Same fallback as the direct bot: an unannotated screen should not end the fetch.
             try:
                 lease.check()
-                gui = {**_computer_use_download(plan, stop, timeout), "vision": gui}
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("附件下载执行预算已耗尽")
+                gui = {**_computer_use_download(plan, stop, remaining), "vision": gui}
                 executor = "computer-use"
             except Exception as exc:
                 gui = {"target_verified": False, "restored": False, "error": str(exc), "vision": gui}

@@ -73,6 +73,12 @@ class CodeYunHost(Host):
     def reorder_resources(self, ids: list[str]) -> bool:
         return _reorder_model_resources(ids)
 
+    def list_apps(self) -> list[dict[str, Any]] | None:
+        return _list_ai_apps()
+
+    def save_app(self, app_id: str, chosen: dict[str, str]) -> None:
+        _save_ai_app(app_id, chosen)
+
 
 def _resource_owner_id(session: Any) -> int | None:
     """模型资源取自 AI 配置页里最早创建、且保存过 Key 的活跃超级管理员。"""
@@ -260,6 +266,7 @@ def _save_model_resource(resource_id: str, fields: dict[str, Any]) -> dict[str, 
         list_user_ai_chat_provider_configs,
         save_user_ai_chat_custom_provider,
         save_user_ai_chat_provider_config,
+        set_user_ai_chat_provider_disabled,
         update_user_ai_chat_custom_provider,
         update_user_ai_chat_provider_api_key,
     )
@@ -274,6 +281,17 @@ def _save_model_resource(resource_id: str, fields: dict[str, Any]) -> dict[str, 
         if user_id is None:
             raise ValueError("本机没有可写入 AI 配置的超级管理员")
         try:
+            if not resource_id and fields.get("sibling"):
+                return _add_sibling_key(session, user_id, str(fields["sibling"]), str(fields.get("label") or ""), api_key, models)
+            if resource_id and fields.get("disabled") is not None:
+                item = next((entry for entry in _model_resource_items(session, user_id) if entry["id"] == resource_id), None)
+                if item is None:
+                    raise ValueError(f"资源不存在：{resource_id}")
+                # 灵网搭配页的开关：停用即时生效；启用由页面先让用户本人确认
+                set_user_ai_chat_provider_disabled(
+                    session, user_id, item["_provider_id"], bool(fields["disabled"]),
+                    reason="在灵网搭配页停用" if fields["disabled"] else None,
+                )
             if not resource_id:
                 if not api_key:
                     raise ValueError("新建资源需要提供 api_key")
@@ -322,6 +340,118 @@ def _save_model_resource(resource_id: str, fields: dict[str, Any]) -> dict[str, 
             # 按 Key 展开的资源 id 由 Key 标签派生，改动后仍可按来源前缀找回
             saved = next((entry for entry in _model_resource_items(session, user_id) if entry["_provider_id"] == resource_id), None)
     return _public_resource(saved) if saved is not None else None
+
+
+def _add_sibling_key(session: Any, user_id: int, sibling: str, label: str, api_key: str,
+                     models: list[str] | None) -> dict[str, Any] | None:
+    """给 sibling 所属来源再加一把 Key（带自己的模型清单）；原来启用的 Key 不变。"""
+    from backend.core.ai.chat_user_config import (
+        activate_user_ai_chat_provider_api_key,
+        list_user_ai_chat_provider_configs,
+        save_user_ai_chat_provider_config,
+        update_user_ai_chat_provider_api_key,
+    )
+
+    if not api_key:
+        raise ValueError("新 Key 要填 Key")
+    item = next((entry for entry in _model_resource_items(session, user_id) if entry["id"] == sibling), None)
+    if item is None:
+        raise ValueError(f"资源不存在：{sibling}")
+    provider_id = item["_provider_id"]
+
+    def config() -> dict[str, Any]:
+        return next(c for c in list_user_ai_chat_provider_configs(session, user_id) if c["provider"] == provider_id)
+
+    before = config()
+    old_ids = {key["id"] for key in before["keys"]}
+    save_user_ai_chat_provider_config(session, user_id, provider_id, api_key=api_key, api_key_label=label.strip() or None)
+    new_id = next(key["id"] for key in config()["keys"] if key["id"] not in old_ids)
+    if before["active_key_id"]:
+        activate_user_ai_chat_provider_api_key(session, user_id, provider_id, before["active_key_id"])
+    if models:
+        update_user_ai_chat_provider_api_key(session, user_id, provider_id, new_id, models=models)
+    saved = next((entry for entry in _model_resource_items(session, user_id) if entry["_key_id"] == new_id), None)
+    return _public_resource(saved or item)
+
+
+# ---------- 业务：AI 配置「业务」里各功能用哪个来源、模型，在灵网「应用」里看和改 ----------
+
+def _app_resource(items: list[dict[str, Any]], provider: str, model: str) -> str:
+    """业务存的是来源 id（按 Key 展开的来源按模型挑 Key）：换成灵网资源 id；对不上就原样返回来源 id。"""
+    matches = [item for item in items if provider in (item["_provider_id"], _card_id(item["_provider_id"]))]
+    hit = next((item for item in matches if model and model in item["models"]), None) or (matches[0] if matches else None)
+    return hit["id"] if hit else provider
+
+
+def _list_ai_apps() -> list[dict[str, Any]]:
+    from sqlmodel import Session
+
+    from backend.core.ai import app_config as ac
+    from backend.db import engine
+
+    with Session(engine) as session:
+        user_id = _resource_owner_id(session)
+        if user_id is None:
+            return []
+        items = _model_resource_items(session, user_id)
+        saved = ac._load_app_config_map(session, user_id)
+        rows = []
+        for definition in ac.AI_APP_DEFINITIONS:
+            app_id = definition["id"]
+            config = ac.get_user_ai_app_config(session, user_id, app_id)
+            provider, model = config["provider"], config["model"]
+            row = {"id": app_id, "label": definition["label"], "group": definition.get("group") or "",
+                   "note": definition.get("description") or "", "custom": app_id in saved,
+                   "enabled": config["enabled"], "model": model, "resource": ""}
+            if app_id in ac._LOCAL_CC_APP_IDS:  # 固定用本机 Claude Code
+                row |= {"harness": "claude-code", "harnesses": ["claude-code"], "model": ""}
+            elif ac._is_codex_cli_provider(provider):
+                row |= {"harness": "codex", "harnesses": ["api", "codex"]}
+            else:
+                resource = _app_resource(items, provider, model)
+                item = next((entry for entry in items if entry["id"] == resource), None)
+                # 没指定模型时运行时用来源的首选模型
+                row |= {"harness": "api", "harnesses": ["api", "codex"], "resource": resource,
+                        "model": model or (item["default_model"] if item else "")}
+            rows.append(row)
+        return rows
+
+
+def _save_ai_app(app_id: str, chosen: dict[str, str]) -> None:
+    from sqlmodel import Session
+
+    from backend.core.ai import app_config as ac
+    from backend.db import engine
+
+    with Session(engine) as session:
+        user_id = _resource_writer_id(session)
+        if user_id is None:
+            raise LingnetError("本机没有可写入 AI 配置的超级管理员")
+        try:
+            if not chosen:  # 恢复默认
+                apps = ac._load_app_config_map(session, user_id)
+                if apps.pop(ac._normalize_app_id(app_id), None) is not None:
+                    ac._save_app_config_map(session, user_id, apps)
+                return
+            enabled = ac.get_user_ai_app_config(session, user_id, app_id)["enabled"]
+            harness = chosen.get("harness") or ""
+            if app_id in ac._LOCAL_CC_APP_IDS:
+                if harness != "claude-code":
+                    raise LingnetError("这个业务固定用本机 Claude Code")
+                return
+            if harness == "codex":
+                ac.save_user_ai_app_config(session, user_id, app_id, enabled=enabled,
+                                           provider=ac.AI_APP_CODEX_CLI_PROVIDER, model=chosen.get("model") or "")
+                return
+            if harness != "api":
+                raise LingnetError(f"业务不支持 {harness}")
+            item = next((entry for entry in _model_resource_items(session, user_id) if entry["id"] == chosen.get("resource")), None)
+            if item is None:
+                raise LingnetError(f"没有资源 {chosen.get('resource')}")
+            ac.save_user_ai_app_config(session, user_id, app_id, enabled=enabled,
+                                       provider=item["_provider_id"], model=chosen.get("model") or "")
+        except ac.AiAppConfigError as exc:
+            raise LingnetError(str(exc)) from exc
 
 
 def _delete_model_resource(resource_id: str) -> bool:

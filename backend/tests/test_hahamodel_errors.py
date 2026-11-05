@@ -77,13 +77,15 @@ def test_collection_catches_up_and_failed_read_keeps_success(tmp_path, monkeypat
     assert saved['error']
 
 
-def test_sources_remain_independent_on_failure(monkeypatch):
+def test_daily_collection_ignores_final_client_failures(monkeypatch):
     called = []
-    monkeypatch.setattr(errors, 'collect_hahamodel_errors', lambda: (_ for _ in ()).throw(ValueError('offline')))
+    monkeypatch.setattr(errors, 'collect_hahamodel_errors', lambda: {'observed_at': 'ok'})
     monkeypatch.setattr(errors, 'collect_codehub_errors', lambda: called.append(True) or {'observed_at': 'ok'})
-    with pytest.raises(RuntimeError, match='website'):
+    assert errors.collect_hahamodel_daily_errors() == {'website': 'ok'}
+    assert called == []
+    monkeypatch.setattr(errors, 'collect_hahamodel_errors', lambda: (_ for _ in ()).throw(ValueError('offline')))
+    with pytest.raises(ValueError, match='offline'):
         errors.collect_hahamodel_daily_errors()
-    assert called == [True]
 
 
 @pytest.mark.parametrize('status', [200, 503])

@@ -312,18 +312,11 @@ def _send_attachment(recipient: str, path: str | Path, *, sender_account_id: str
                 if (str(row["server_id"]) in before or not row.get("server_id")
                         or row.get("sender_username") != sender_account_id):
                     continue
-                if sticker_md5 and row.get("local_type_normalized") == 47:
-                    from backend.core.messaging.wechat_vision.actions import sticker_md5 as row_md5
-                    if row_md5(row) == sticker_md5:
-                        return {**receipt, "sender_account_id": sender_account_id,
-                                "recipient_id": target, "server_id": str(row["server_id"]),
-                                "local_id": row["local_id"], "path": str(image), "kind": kind,
-                                "delivered_as": "sticker", "md5": sticker_md5, "verified": True}
-                    continue
-                if sticker_md5 and f'<emoticonmd5>{sticker_md5}</emoticonmd5>' in str(row.get('message_text') or ''):
+                if sticker_md5 and sticker_message_md5(row) == sticker_md5:
                     return {**receipt, 'sender_account_id': sender_account_id, 'recipient_id': target,
                             'server_id': str(row['server_id']), 'local_id': row['local_id'],
-                            'path': str(image), 'kind': kind, 'delivered_as': 'sticker', 'verified': True}
+                            'path': str(image), 'kind': kind, 'delivered_as': 'sticker',
+                            'md5': sticker_md5, 'verified': True}
                 if kind == "image" and row.get("local_type_normalized") != 3:
                     continue
                 resources = storage.message_resources(target, row["local_id"])
@@ -357,7 +350,7 @@ def _vision_send(account_id: str, pid: int, chat_name: str, path: Path, kind: st
 
 def send_images(recipient: str, paths: list[str | Path], *, sender_account_id: str,
                 stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
-    """:func:`send_files` for images only: each arrives as one type 3 message, in paste order."""
+    """:func:`send_files` for images only, in paste order; GIFs may arrive as stickers."""
     images = [sendable_image(image_path(path)) for path in paths or []]
     if not images or len(set(images)) != len(images):
         raise ValueError("paths 须为非空且互不相同的图片")
@@ -370,7 +363,7 @@ def send_files(recipient: str, paths: list[str | Path], *, sender_account_id: st
     """Paste several files in one go into ``recipient`` and press 发送 once (vision executor).
 
     Decodable images (resized by :func:`sendable_image`) are expected as type 3,
-    other files as app_type 6. WeChat delivers one message per path in paste
+    GIFs as emoji/app_type 8, other files as app_type 6. WeChat delivers one message per path in paste
     order; this is proven by readback (:func:`files_in_order`: image md5, file
     name/size/md5). Never retries; exceptions carry ``committed`` (False =
     definitely not sent).
@@ -437,9 +430,24 @@ def attachment_entry(value: str | Path) -> tuple[str, Path]:
         return "file", file_path(value)
 
 
+def sticker_message_md5(row: dict) -> str | None:
+    """原件摘要：同一 GIF 可归档为 emoji(type47) 或 appmsg/type8。
+
+    单发、批量发送与事后核验使用同一规则，避免回执形态差异被误报为失败。
+    """
+    body = str(row.get('message_content') or row.get('message_text') or row.get('text') or '')
+    match = re.search(r'<emoji\b[^>]*\bmd5=[\"\']([0-9a-f]{32})[\"\']', body, re.I)
+    if not match:
+        match = re.search(r'<emoticonmd5>\s*([0-9a-f]{32})\s*</emoticonmd5>', body, re.I)
+    return match.group(1).lower() if match else None
+
+
 def sent_summary(row: dict) -> dict:
     appmsg = row.get("appmsg") or {}
     summary = {"local_id": row["local_id"], "server_id": str(row["server_id"]), "local_type": row.get("local_type")}
+    sticker = sticker_message_md5(row)
+    if sticker:
+        return {**summary, 'delivered_as': 'sticker', 'md5': sticker}
     if image_md5(row):
         return {**summary, "md5": image_md5(row)}
     return {**summary, "app_type": appmsg.get("app_type"), "file_name": appmsg.get("title"),
@@ -466,11 +474,14 @@ def sent_matches(kind: str, path: Path, row: dict, exports=None) -> bool:
     """``row`` carries ``path``: image type 3 with the same md5, or app_type 6 with the same name/size/md5.
 
     An image may also arrive as a file card (WeChat decides for mixed pastes).
+    GIF stickers are matched by the original digest in emoji/app_type 8 receipts.
     WeChat recompresses a large image, so its ``<img md5>`` differs; with
     ``exports`` (row -> exported image paths) a type 3 row is then accepted by
     :func:`image_match` against the archived image.
     """
     md5 = hashlib.md5(Path(path).read_bytes()).hexdigest()
+    if path.suffix.lower() == '.gif' and sticker_message_md5(row) == md5:
+        return True
     if kind == "image" and image_md5(row) == md5:
         return True
     if kind == "image" and exports and image_md5(row) and any(image_match(path, actual) for actual in exports(row)):

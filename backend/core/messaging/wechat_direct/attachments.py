@@ -15,7 +15,6 @@ from pathlib import Path
 from backend.core.messaging.wechat_media_delivery import FILE_MARKER, IMAGE_MARKER, file_path, image_path
 
 logger = logging.getLogger(__name__)
-FALLBACK_KINDS = {'file', 'video'}  # vision 不能下载的类型，改用 computer-use 执行器再试一次
 
 
 def split_attachments(text: str) -> tuple[str, list[dict]]:
@@ -85,7 +84,7 @@ def echo_verdict(chat: dict, item: dict, since: float, *, storage_factory=None) 
     图片按回显 md5（与本地原图 md5 一致），文件按 <title> 文件名 + <totallen> 字节数（有 <md5> 就比）；
     都不中时再用 same_image/same_file 比对可读原件。
     """
-    from backend.core.messaging.wechat_media_delivery import same_file, same_image
+    from backend.core.messaging.wechat_media_delivery import same_file, same_image, sticker_message_md5
     try:
         if storage_factory is None:
             from pyxllib.autogui.wechat_accounts import get_account_storage as storage_factory
@@ -102,8 +101,7 @@ def echo_verdict(chat: dict, item: dict, since: float, *, storage_factory=None) 
         for row in mine:
             text = str(row.get('message_text') or row.get('text') or '')
             # 微信可把同一 GIF 归档为表情(type47)或 appmsg/type8，而非普通图片/文件。
-            if path.suffix.lower() == '.gif' and (re.search(rf'<emoji\b[^>]*\bmd5=[\"\']{md5}[\"\']', text)
-                    or f'<emoticonmd5>{md5}</emoticonmd5>' in text):
+            if path.suffix.lower() == '.gif' and sticker_message_md5(row) == md5:
                 return 'sent'
             if item['kind'] == 'image' and row.get('local_type_normalized') == 3:
                 # 实测：回显 img 的 md5 与本地原图一致；length 不等于原图字节数，不能用来判断
@@ -144,6 +142,9 @@ def send_one(chat: dict, item: dict, *, attachment_sender, verify, stop_event, w
     clock = clock or time.time
     attempts, retries = [], 0
     while True:
+        if stop_event is not None and stop_event.is_set():
+            return {'status': 'failed', 'cancelled': True, 'committed': False,
+                    'reason': '发送已取消，未提交附件', 'attempts': attempts}
         since = clock()
         try:
             receipt = attachment_sender(chat['chat_id'], item['path'], sender_account_id=chat['account_id'],
@@ -172,10 +173,11 @@ def send_one(chat: dict, item: dict, *, attachment_sender, verify, stop_event, w
             retries += 1
 
 
-def failure_notice(failures: list[tuple[dict, str]]) -> str:
-    """多个附件失败合并成一句：「图片 a.png 没发出去：原因；文件 b.pdf 没发出去：原因」。"""
-    parts = [f"{'图片' if item['kind'] == 'image' else '文件'} {Path(item['path']).name} 没发出去：{reason}"
-             for item, reason in failures]
+def failure_notice(failures: list[tuple[dict, str, str]]) -> str:
+    """合并通知，准确区分未送达与送达未确认。"""
+    parts = [f"{'图片' if item['kind'] == 'image' else '文件'} {Path(item['path']).name} "
+             f"{'送达未确认' if status == 'uncertain' else '没发出去'}：{reason}"
+             for item, reason, status in failures]
     return '；'.join(parts)
 
 
@@ -185,7 +187,7 @@ def is_group_chat(chat_id) -> bool:
 
 def owner_notice(group: str, notice: str, *, retry: str) -> str:
     """业务群里不发内部失败提示，改发给所有者私聊：写明群名、文件、原因和是否需要人工处理。"""
-    return f'群「{group}」有附件没发出去（群里未提示）：{notice}。{retry}'
+    return f'群「{group}」有附件交付异常（群里未提示）：{notice}。{retry}'
 
 
 def deliver(store, key: str, chat: dict, items: list[dict], *, turn_id: int | None, attachment_sender=None,
@@ -207,7 +209,7 @@ def deliver(store, key: str, chat: dict, items: list[dict], *, turn_id: int | No
         if item['error']:  # 校验失败：重试也不会好，直接按最终失败
             store.finish_send(send_id, 'failed', {'error': item['error']})
             statuses.append('failed')
-            failures.append((item, failure_reason(ValueError(item['error']))))
+            failures.append((item, failure_reason(ValueError(item['error'])), 'failed'))
             continue
         outcome = send_one(chat, item, attachment_sender=attachment_sender, verify=verify, stop_event=stop_event,
                            wait=wait, retry_delay=retry_delay, max_retries=max_retries, readback_wait=readback_wait)
@@ -215,8 +217,8 @@ def deliver(store, key: str, chat: dict, items: list[dict], *, turn_id: int | No
         statuses.append(outcome['status'])
         if outcome['status'] != 'sent':
             logger.warning('wechat direct attachment %s %s: %s', item['path'], outcome['status'], outcome.get('reason'))
-            failures.append((item, outcome['reason']))
-    if failures and notify:
+            failures.append((item, outcome['reason'], outcome['status']))
+    if failures and notify and not (stop_event is not None and stop_event.is_set()):
         notify(failure_notice(failures))
     return statuses
 
@@ -237,16 +239,13 @@ def cached_thumbnail(account: str, chat: str, local_id: int, *, storage_factory=
 
 
 def direct_attachment_reader(account: str, chat: str, local_id: int, *, acquire=None, thumbnail=cached_thumbnail) -> dict:
-    """直连专用的附件读取：先用默认 vision；文件/视频仍未取得时改用 computer-use 再试一次。
-    最终仍失败时附上缓存缩略图路径（thumbnail），供图片按「只有缩略图」提交。"""
+    """附件获取与执行器降级由提供方统一负责；直连层只补充缓存缩略图。
+
+    不在这里再次降级，否则提供方已执行的 computer-use 会被重复启动。
+    """
     if acquire is None:
         from backend.core.messaging.wechat_content import acquire_attachments as acquire
     result = acquire(account, chat, local_id)
-    pending_kinds = {item.get('kind') for item in result.get('pending') or []}
-    vision_unsupported = 'SceneNotFound' in str(result.get('error') or '')
-    if result.get('status') == 'failed' and (pending_kinds & FALLBACK_KINDS or vision_unsupported):
-        second = acquire(account, chat, local_id, executor='computer-use')
-        result = second if second.get('status') == 'loaded' or second.get('files') else {**second, 'vision': result}
     if result.get('status') == 'failed' and not result.get('files'):
         thumb = thumbnail(account, chat, local_id)
         if thumb:

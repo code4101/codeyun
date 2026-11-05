@@ -26,6 +26,21 @@ def test_gif_sticker_md5_only_for_gif(tmp_path):
     assert delivery.gif_sticker_md5(png) is None
 
 
+@pytest.mark.parametrize('field', ['message_text', 'message_content'])
+@pytest.mark.parametrize('form', ['emoji', 'appmsg'])
+def test_batch_gif_receipt_uses_original_digest(tmp_path, field, form):
+    gif = _gif(tmp_path / 'a.gif')
+    digest = hashlib.md5(gif.read_bytes()).hexdigest()
+    xml = (f'<emoji md5="{digest.upper()}"/>' if form == 'emoji' else
+           f'<appmsg><type>8</type><emoticonmd5>{digest}</emoticonmd5></appmsg>')
+    row = {'local_id': 1, 'server_id': 123, field: xml}
+    for kind in ('image', 'file'):
+        assert delivery.files_in_order([row], [(kind, gif)]) == [row]
+    assert delivery.sent_summary(row)['md5'] == digest
+    other = _gif(tmp_path / 'b.gif', colors=((1, 2, 3), (4, 5, 6)))
+    assert delivery.files_in_order([row], [('image', other)]) is None
+
+
 def test_preview_source_of_gif_is_first_frame(tmp_path):
     gif = _gif(tmp_path / 'a.gif')
     assert cv2.imdecode(__import__('numpy').fromfile(str(gif), dtype='uint8'), cv2.IMREAD_COLOR) is None  # OpenCV 4.10: no GIF decoder

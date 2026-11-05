@@ -196,6 +196,9 @@ def render_event(event: dict, images: list[str]) -> str:
     if kind == '34':
         text = ((event.get('voice') or {}).get('text') or '').strip()
         return f'[语音转文字] {text}' if text else '[语音]'
+    if attachment_kind(event) == 'video':
+        paths = _files(event)
+        return f'[视频：已存到 {paths[0]}]' if paths else '[视频：未能取得原件]'
     if kind in PLAIN_TYPES:
         return PLAIN_TYPES[kind]
     if is_pat_event(event):

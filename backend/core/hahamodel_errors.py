@@ -190,13 +190,5 @@ def collect_codehub_errors() -> dict:
 
 
 def collect_hahamodel_daily_errors() -> dict:
-    """Collect both sources independently. A failure retains the other success."""
-    result, errors = {}, []
-    for name, collector in (('website', collect_hahamodel_errors), ('codehub', collect_codehub_errors)):
-        try:
-            result[name] = collector()['observed_at']
-        except Exception:
-            errors.append(name)
-    if errors:
-        raise RuntimeError('每日错误统计采集失败：' + ', '.join(errors))
-    return result
+    """Collect provider errors, including retries; final client failures are excluded."""
+    return {'website': collect_hahamodel_errors()['observed_at']}

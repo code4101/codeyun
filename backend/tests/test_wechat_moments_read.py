@@ -1,7 +1,22 @@
 import numpy as np
+import pytest
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 from backend.core.messaging.wechat_media_delivery import match_moments
 from backend.core.messaging.wechat_vision import actions
+
+
+@pytest.mark.parametrize('reader,opener', [('read_moments', 'open_moments'),
+                                          ('read_favorites', 'open_favorites')])
+def test_failed_navigation_still_restores_chat(monkeypatch, reader, opener):
+    restore = Mock()
+    monkeypatch.setattr(actions, opener, Mock(side_effect=actions.SceneNotFound('入口未出现', [])))
+    monkeypatch.setattr(actions, 'leave_moments', restore)
+    context = SimpleNamespace(frames=[])
+    with pytest.raises(actions.SceneNotFound, match='入口未出现'):
+        getattr(actions, reader)(context)
+    restore.assert_called_once_with(context)
 
 
 def line(text, x, y, w=120, h=18):

@@ -157,6 +157,43 @@ def test_wrong_target_stops_before_gui(acquisition):
     gui.assert_not_called()
 
 
+@pytest.mark.parametrize('elapsed, fallback_budget', [(7, 3), (10, None)])
+def test_fallback_shares_execution_budget(acquisition, monkeypatch, elapsed, fallback_budget):
+    acquisition[0].message_resources.return_value = assets(ready=False)
+    clock = [100.0]
+    monkeypatch.setattr(api.time, 'monotonic', lambda: clock[0])
+
+    def vision(plan, stop, timeout):
+        assert timeout == 10
+        clock[0] += elapsed
+        return {'error': 'scene unavailable'}
+
+    fallback = Mock(return_value={'error': 'still unavailable'})
+    monkeypatch.setitem(api.GUI_EXECUTORS, 'vision', vision)
+    monkeypatch.setattr(api, '_computer_use_download', fallback)
+    api.acquire_message_resources('account', 'chat', 35, allow_gui=True, timeout=10)
+    if fallback_budget is None:
+        fallback.assert_not_called()
+    else:
+        assert fallback.call_count == 1
+        assert fallback.call_args.args[2] == fallback_budget
+
+
+def test_cancelled_executor_does_not_start_fallback(acquisition, monkeypatch):
+    acquisition[0].message_resources.return_value = assets(ready=False)
+    stop = threading.Event()
+
+    def vision(*args):
+        stop.set()
+        return {'error': 'cancelled'}
+
+    fallback = Mock()
+    monkeypatch.setitem(api.GUI_EXECUTORS, 'vision', vision)
+    monkeypatch.setattr(api, '_computer_use_download', fallback)
+    api.acquire_message_resources('account', 'chat', 35, allow_gui=True, stop_event=stop)
+    fallback.assert_not_called()
+
+
 @pytest.mark.parametrize("gui", [{"target_verified": False, "restored": True},
                                  {"target_verified": True, "restored": False}])
 def test_gui_failure_is_not_hidden_by_existing_cache(acquisition, gui):

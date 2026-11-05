@@ -1776,6 +1776,51 @@ def forward_image_similarity(image: np.ndarray, region: tuple, source: np.ndarra
     return preview_template_score(source, image, region, min_score=0.6), float(found.box[1])
 
 
+@gui_entry
+def download_file(context: WeChatContext, chat_name: str, file_name: str, complete, *, timeout: float = 60) -> dict:
+    """Download via the explicit 下载 menu, never by opening a file card.
+
+    History search must identify one result for the full filename. Existing
+    files are skipped at action time; success is supplied by archive identity
+    verification through ``complete``, rather than by the click itself.
+    """
+    if not file_name.strip() or '\n' in file_name or '\r' in file_name:
+        raise ValueError('文件名须为非空单行文本')
+    deadline = time.monotonic() + timeout
+
+    def remaining():
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise SceneNotFound('普通文件下载超时', context.frames)
+        return seconds
+
+    if complete():
+        return {'already_downloaded': True}
+    try:
+        jump_to_message(context, chat_name, file_name, timeout=min(8, remaining()))
+        panel = context.is_visible('聊天面板', update=True)
+        if panel is None:
+            raise SceneNotFound('定位文件后聊天面板不可见', context.frames)
+        box = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
+        hit = file_card_line(_message_lines(context, panel, box), file_name)
+        if complete():
+            return {'already_downloaded': True}
+        context.windows.click(panel.hwnd, hit['x'] + hit['w'] / 2, hit['y'] + hit['h'] / 2, button='right')
+        menu = _wait_popup(context, lambda frame: any(compact(line['text']) == '下载'
+                           for line in context.ocr(frame)), timeout=min(4, remaining()))
+        if menu is None:
+            raise SceneNotFound('文件菜单没有明确的「下载」入口', context.frames)
+        choices = [line for line in context.ocr(menu) if compact(line['text']) == '下载']
+        if len(choices) != 1:
+            raise SceneNotFound('文件菜单「下载」入口不唯一', context.frames)
+        if not complete():
+            context.click_box(menu, _box(choices[0]))
+        wait_complete(context, complete, timeout=remaining())
+        return {'already_downloaded': False}
+    finally:
+        close_popups(context)
+
+
 def file_card_line(lines: list[dict], file_name: str) -> dict:
     """The unique file-card name line for ``file_name`` (WeChat may elide long names with …).
 
@@ -2586,9 +2631,9 @@ def read_moments(context: WeChatContext, max_pages: int = 5, *, screenshots: Pat
     finally, the chat nav icon. Stops early when the timeline no longer moves
     and at any security/offline prompt.
     """
-    open_moments(context)
     posts: dict[tuple, dict] = {}
     try:
+        open_moments(context)
         previous = None
         for page in range(max_pages + 1):
             frame = context.main_frame
@@ -2666,9 +2711,9 @@ def read_favorites(context: WeChatContext, max_pages: int = 5, *, screenshots: P
     写笔记 or search is touched. Stops early when the list stops moving and at
     any security/offline prompt.
     """
-    open_favorites(context)
     cards: dict[tuple, dict] = {}
     try:
+        open_favorites(context)
         previous = None
         for page in range(max_pages + 1):
             frame = context.main_frame
