@@ -717,6 +717,12 @@ def run_ai_quota_refresh(context: LocalJobContext, payload: dict[str, Any]) -> d
     )
 
 
+def run_hahamodel_errors(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from backend.core.hahamodel_errors import collect_hahamodel_daily_errors
+    return _run_parameterless_job(context, stage='hahamodel-errors',
+                                 message='正在统计 hahamodel 每日错误', action=collect_hahamodel_daily_errors)
+
+
 def run_public_frontend_deploy(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
     del payload
     from backend.core.runtime.public_frontend_deploy import run_public_frontend_deploy_check
@@ -812,6 +818,12 @@ def run_skilldep_auto_finalize(context: LocalJobContext, payload: dict[str, Any]
     )
 
 
+def run_skilldep_maintenance(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from backend.core.skilldep_materials.maintenance import run_check
+    return _run_parameterless_job(context, stage="skilldep-maintenance",
+                                 message="正在检查 SkillDep 实际增量并推进下载和整理", action=run_check)
+
+
 def run_skilldep_resume(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
     from backend.core.skilldep_materials.resume_queue import tick
 
@@ -824,6 +836,7 @@ def run_skilldep_resume(context: LocalJobContext, payload: dict[str, Any]) -> di
 
 
 for _spec in (
+    LocalJobSpec("skilldep.maintenance", run_skilldep_maintenance, "resource:skilldep-maintenance", "SkillDep 半小时巡检"),
     LocalJobSpec("skilldep.resume", run_skilldep_resume, "resource:skilldep-resume", "SkillDep 续采队列"),
     LocalJobSpec("skilldep.auto-finalize", run_skilldep_auto_finalize, "resource:skilldep-finalize", "SkillDep 自动整理队列"),
     LocalJobSpec("notes.daily-maintenance", run_note_daily_maintenance, "resource:note-maintenance", "星图笔记每日整理"),
@@ -837,6 +850,7 @@ for _spec in (
     LocalJobSpec("rime.context-lint", run_rime_context_lint, "resource:rime", "Rime 上下文检查"),
     LocalJobSpec("browser.dp-tab-cleanup", run_dp_tab_cleanup, "resource:browser", "浏览器标签页清理"),
     LocalJobSpec("ai.quota-refresh", run_ai_quota_refresh, "resource:codex-cli", "本机 AI 额度自动更新"),
+    LocalJobSpec('ai.hahamodel-errors', run_hahamodel_errors, 'resource:hahamodel-browser', 'hahamodel 每日错误统计'),
     LocalJobSpec("frontend.public-deploy-check", run_public_frontend_deploy, "resource:repo", "公共前端发布检查"),
     LocalJobSpec("desktop.layout-alignment", run_desktop_layout_alignment, "resource:desktop-layout", "桌面布局对齐"),
     LocalJobSpec("notes.ruanyf-weekly-note", run_ruanyf_weekly_note, "resource:ruanyf-weekly", "阮一峰周刊笔记"),

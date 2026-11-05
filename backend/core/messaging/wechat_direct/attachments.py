@@ -101,6 +101,10 @@ def echo_verdict(chat: dict, item: dict, since: float, *, storage_factory=None) 
                 and float(r.get('create_time') or 0) >= since - 2]
         for row in mine:
             text = str(row.get('message_text') or row.get('text') or '')
+            # 微信可把同一 GIF 归档为表情(type47)或 appmsg/type8，而非普通图片/文件。
+            if path.suffix.lower() == '.gif' and (re.search(rf'<emoji\b[^>]*\bmd5=[\"\']{md5}[\"\']', text)
+                    or f'<emoticonmd5>{md5}</emoticonmd5>' in text):
+                return 'sent'
             if item['kind'] == 'image' and row.get('local_type_normalized') == 3:
                 # 实测：回显 img 的 md5 与本地原图一致；length 不等于原图字节数，不能用来判断
                 if re.search(rf'md5="{md5}"', text):
@@ -161,8 +165,8 @@ def send_one(chat: dict, item: dict, *, attachment_sender, verify, stop_event, w
                 entry['readback'] = verdict
                 if verdict == 'sent':
                     return {'status': 'sent', 'receipt': {'readback': 'confirmed'}, 'attempts': attempts}
-                if verdict is None:  # 宁可少发，不重复
-                    return {'status': 'uncertain', 'reason': failure_reason(exc, uncertain=True), 'attempts': attempts}
+                # 没查到是观测缺失，不能推翻“发送已提交”。只有提供方明确 committed=False 才可重试。
+                return {'status': 'uncertain', 'reason': failure_reason(exc, uncertain=True), 'attempts': attempts}
             if retries >= max_retries or wait(stop_event, retry_delay):
                 return {'status': 'failed', 'reason': failure_reason(exc), 'attempts': attempts}
             retries += 1

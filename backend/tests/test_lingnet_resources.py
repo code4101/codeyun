@@ -174,3 +174,53 @@ def test_resource_order_follows_ai_config_page_and_reorder_persists(engine):
         save_user_ai_chat_provider_config(session, 1, "aihubmix", api_key="sk-qwen-secret", api_key_label="qwen")
         aihubmix = next(c for c in list_user_ai_chat_provider_configs(session, 1) if c["provider"] == "aihubmix")
         assert [key["label"] for key in aihubmix["keys"]] == ["gemini", "claude", "gpt", "qwen"]
+
+
+def test_disabled_resource_is_listed_but_never_hands_out_its_key(engine):
+    from lingnet.errors import LingnetError
+
+    from backend.core.ai.chat_user_config import (
+        AiChatProviderDisabledError,
+        get_user_ai_chat_provider_runtime_config,
+        list_user_ai_chat_provider_configs,
+        set_user_ai_chat_provider_disabled,
+    )
+    from backend.core.system_ai_resources import SystemAiResourceError, resolve_system_ai_resource
+    from backend.plugins.modules.lingnet import provider_api_key
+
+    with Session(engine) as session:
+        session.add(User(username="code4101", hashed_password="x", is_superuser=True, is_active=True, created_at=0))
+        session.commit()
+        custom = save_user_ai_chat_custom_provider(session, 1, label="bailian · qwen", kind="openai_compatible",
+            visibility="private", base_url="https://ws-x.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+            default_model="qwen3.8-max")
+        rid = custom["id"]
+        save_user_ai_chat_provider_config(session, 1, rid, preferred_models=["qwen3.8-max"], api_key="sk-bailian-secret-9999")
+        set_user_ai_chat_provider_disabled(session, 1, rid, True, reason="百炼已停用，须用户同意")
+
+    host = CodeYunHost()
+    [item] = host.list_resources()
+    assert (item["id"], item["disabled"], item["models"], item["default_model"]) == (rid, True, [], "")
+    assert item["key_hint"].endswith("9999") and "sk-bailian-secret" not in str(item)
+    with pytest.raises(LingnetError, match="百炼已停用，须用户同意"):
+        host.get_resource(rid)
+    assert provider_api_key(rid) == ""
+    with Session(engine) as session:
+        with pytest.raises(AiChatProviderDisabledError, match="须用户同意"):
+            get_user_ai_chat_provider_runtime_config(session, 1, rid)
+        with pytest.raises(SystemAiResourceError, match="须用户同意"):
+            resolve_system_ai_resource(session=session, provider_id=rid)
+
+    # 改模型、换 Key 都不会顺带解除停用；Key 本身保留
+    host.save_resource(rid, {"models": ["qwen3.8-max", "qwen-flash"], "api_key": "sk-bailian-secret-8888"})
+    with Session(engine) as session:
+        [config] = list_user_ai_chat_provider_configs(session, 1)
+        assert config["disabled"] is True and config["key_count"] == 1
+    with pytest.raises(LingnetError):
+        host.get_resource(rid)
+
+    # 只有显式启用才恢复
+    with Session(engine) as session:
+        set_user_ai_chat_provider_disabled(session, 1, rid, False)
+    assert host.get_resource(rid)["api_key"] == "sk-bailian-secret-8888"
+    assert host.list_resources()[0]["disabled"] is False

@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import {
   activateAiChatProviderBaseUrl,
   activateAiChatProviderKey,
+  setAiChatProviderDisabled,
   createAiChatCustomProvider,
   deleteAiChatCustomProvider,
   deleteAiChatProviderBaseUrl,
@@ -41,6 +42,8 @@ export interface AiProviderRuntimeConfig {
   savedBaseUrls: AiChatSavedBaseUrlSummary[]
   activeKeyId?: string | null
   savedKeys: AiChatSavedApiKeySummary[]
+  disabled: boolean
+  disabledReason: string
   updatedAt?: number | null
 }
 
@@ -67,6 +70,8 @@ function buildEmptyProviderConfig(): AiProviderRuntimeConfig {
     savedBaseUrls: [],
     activeKeyId: null,
     savedKeys: [],
+    disabled: false,
+    disabledReason: '',
     updatedAt: null,
   }
 }
@@ -277,6 +282,8 @@ export const useAiProviderStore = defineStore('aiProvider', {
           savedBaseUrls: [],
           activeKeyId: null,
           savedKeys: [],
+          disabled: false,
+          disabledReason: '',
           updatedAt: null,
         }
       }
@@ -347,6 +354,8 @@ export const useAiProviderStore = defineStore('aiProvider', {
         savedBaseUrls: item.base_urls ?? [],
         activeKeyId: item.active_key_id ?? null,
         savedKeys: item.keys ?? [],
+        disabled: Boolean(item.disabled),
+        disabledReason: item.disabled_reason ?? '',
         updatedAt: item.updated_at ?? null,
       }
     },
@@ -532,6 +541,16 @@ export const useAiProviderStore = defineStore('aiProvider', {
         savedKeys: [],
         updatedAt: null,
       }
+    },
+
+    isProviderDisabled(providerId: string) {
+      return this.getProviderConfig(providerId).disabled
+    },
+
+    async setProviderDisabled(providerId: string, disabled: boolean) {
+      const saved = await setAiChatProviderDisabled(providerId, disabled)
+      this.applySavedProviderConfig(saved)
+      return saved
     },
 
     async activateProviderKey(providerId: string, keyId: string) {

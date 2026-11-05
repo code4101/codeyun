@@ -272,7 +272,7 @@ def test_tell_summary_prefix_quotes_summary_without_suffix(tmp_path):
     assert worker.step() == 'replied'
     inbox.add('@管家 继续', mention=True)
     assert worker.step() == 'replied'
-    assert relay.calls[1]['text'].startswith('（上次发到微信的是摘要：都做完了）\n')
+    assert '工程将上一轮候选压缩后发送，实际内容：都做完了' in relay.calls[1]['text']
 
 
 def test_cx_first_turn_writes_codex_session_id_back(tmp_path):
@@ -308,7 +308,7 @@ def test_legacy_summary_with_old_suffix_is_quoted_without_it(tmp_path):
     inbox.add('@管家 继续', mention=True)
     store.accept_turn(turn)
     assert worker.step() == 'replied'
-    assert relay.calls[0]['text'].startswith('（上次发到微信的是摘要：都做完了）\n')
+    assert '工程将上一轮候选压缩后发送，实际内容：都做完了' in relay.calls[0]['text']
 
 
 def test_message_recalled_during_debounce_is_never_submitted(tmp_path):

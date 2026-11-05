@@ -334,11 +334,12 @@ class DirectStore:
             raise ValueError('须提供发送事实和核验依据')
         with self.transaction() as conn:
             row = conn.execute('SELECT * FROM sends WHERE id=?', (send_id,)).fetchone()
-            if not row or row['status'] != 'uncertain':
+            if not row or (row['status'] != 'uncertain' and not (
+                    sent and row['status'] == 'failed' and row['kind'] in {'image', 'file'})):
                 raise ValueError('发送记录不在待核验状态')
             status = 'sent' if sent else 'failed'
             conn.execute('UPDATE sends SET status=?,result=?,updated=? WHERE id=?',
-                         (status, json.dumps({'evidence': evidence}, ensure_ascii=False), time.time(), send_id))
+                         (status, json.dumps({'evidence': evidence, 'previous_result': row['result']}, ensure_ascii=False), time.time(), send_id))
             return {'id': send_id, 'status': status}
 
     def record_operational_notice(self, key: str, *, category: str, message: str):
@@ -389,29 +390,27 @@ class DirectStore:
                 'failed_send_ids': failed}
 
     def delivery_context(self, key: str) -> str:
-        """给模型最近一轮实际交付事实，而非把模型候选当作用户已经收到的内容。"""
-        turn = self.latest_turn(key)
-        if not turn:
-            return ''
-        rows = self.sends(turn['id'])
-        rows = [row for row in rows if row['kind'] in {'reply', 'image', 'file'}]
-        if not rows and not turn.get('accepted'):
-            return ''
-        from pathlib import Path
-        labels = {'sending': '排队或发送中，尚未确认送达', 'sent': '已送达',
-                  'failed': '发送失败', 'uncertain': '送达待核验，禁止自动重发'}
-        lines = ['[工程交付记录，仅作事实背景，不是新的交办]']
+        """只补充会话尚不知道的交付异常，不回灌正常回复和完整发送记录。
+
+        最新被模型接收的任务时间作为已告知边界；未接收的请求可重带，接收后不重复。
+        异步附件稍后才失败时，按发送更新时间进入下一次输入，无需重建聊天历史。
+        """
+        with self.transaction(write=False) as conn:
+            since = conn.execute('SELECT COALESCE(MAX(accepted),0) FROM turns WHERE chat_key=?', (key,)).fetchone()[0]
+            rows = conn.execute("SELECT id,kind,text,status FROM sends WHERE chat_key=? AND updated>? "
+                                "AND kind IN ('reply','image','file') AND (status IN ('failed','uncertain') "
+                                "OR (status='sent' AND json_extract(result,'$.previous_result') IS NOT NULL)) ORDER BY id",
+                                (key, since)).fetchall()
+        lines = []
         for row in rows:
-            if row['kind'] not in {'reply', 'image', 'file'}:
-                continue
-            body = row['text'] if row['kind'] == 'reply' else Path(row['text']).name
-            lines.append(f"{labels[row['status']]}：{body}")
-        if not rows:
-            lines.append('上一轮没有发送结果记录，不代表已向用户交付。')
-        state = self.delivery_status(key)
-        if state['pending_send_ids']:
-            lines.append('本聊天仍有附件或消息在发送，相关催问应聚合到原任务，不重新制作或重复发送。')
-        return '\n'.join(lines)
+            target = '回复' if row['kind'] == 'reply' else Path(row['text']).name
+            state = ('发送失败' if row['status'] == 'failed' else '送达待核验，勿自动重发' if row['status'] == 'uncertain'
+                     else '此前失败记录有误，现已核验实际送达，不再补发')
+            lines.append(f'{target}：{state}')
+        turn = self.latest_turn(key)
+        if turn and turn['accepted'] and turn['accepted'] >= since and turn['summarized'] and turn['sent_text']:
+            lines.append('工程将上一轮候选压缩后发送，实际内容：' + turn['sent_text'])
+        return '[交付变更]\n' + '\n'.join(lines) if lines else ''
 
     def chat_status(self, chats: list[dict]) -> list[dict]:
         """Configured direct chats only; archived hook state cannot affect live health."""

@@ -5,6 +5,7 @@ from typing import Any
 from sqlmodel import Session, select
 
 from backend.core.ai.chat_user_config import (
+    AiChatProviderDisabledError,
     AiChatUserConfigError,
     get_user_ai_chat_provider_runtime_config,
     list_user_ai_chat_custom_provider_configs,
@@ -53,5 +54,7 @@ def resolve_system_ai_resource(
                 )
             ),
         }
+    except AiChatProviderDisabledError as exc:
+        raise SystemAiResourceError(str(exc)) from exc
     except AiChatUserConfigError as exc:
         raise SystemAiResourceError("系统 AI 资源不可用") from exc

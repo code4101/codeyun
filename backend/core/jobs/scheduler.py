@@ -80,6 +80,7 @@ MARKET_INTRADAY_PERSIST_RUN_TIME = "16:30"
 HK_CONNECT_MOMENTUM_REVIEW_TASK_KEY = "hk_connect_momentum_review"
 SKILLDEP_AUTO_FINALIZE_TASK_KEY = "skilldep_auto_finalize"
 SKILLDEP_RESUME_TASK_KEY = "skilldep_resume"
+SKILLDEP_MAINTENANCE_TASK_KEY = "skilldep_maintenance"
 HK_CONNECT_MOMENTUM_REVIEW_RUN_TIME = "17:40"
 WECHAT_ARCHIVE_INCREMENTAL_SYNC_TASK_KEY = "wechat_archive_incremental_sync"
 WECHAT_MOMENTS_INCREMENTAL_SYNC_TASK_KEY = "wechat_moments_incremental_sync"
@@ -118,6 +119,7 @@ SCHEDULE_VERSIONED_TASK_KEYS = {
     DP_BROWSER_TAB_CLEANUP_TASK_KEY,
     SKILLDEP_AUTO_FINALIZE_TASK_KEY,
     SKILLDEP_RESUME_TASK_KEY,
+    SKILLDEP_MAINTENANCE_TASK_KEY,
     PUBLIC_FRONTEND_DEPLOY_TASK_KEY,
     XIAOE_INCREMENTAL_UPDATE_TASK_KEY,
 }
@@ -237,6 +239,8 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
     if task_key == AI_QUOTA_REFRESH_TASK_KEY:
         # Hourly is enough: a failed probe just waits for the next hour.
         return _job_schedule_policy({"type": "cron", "expression": "0 * * * *"})
+    if task_key == 'hahamodel_daily_errors':
+        return _job_schedule_policy({"type": "daily", "time": "00:00"}, retry_minutes=10)
     if task_key == NOTE_MAINTENANCE_TASK_KEY:
         return _job_schedule_policy({"type": "daily", "time": "00:00"}, retry_minutes=10)
     if task_key == OBJECT_COMMIT_RETENTION_TASK_KEY:
@@ -306,6 +310,8 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
         return _job_schedule_policy({"type": "interval", "minutes": 60, "anchor": "last_finish"})
     if task_key == SKILLDEP_AUTO_FINALIZE_TASK_KEY:
         return _job_schedule_policy({"type": "interval", "minutes": 30, "anchor": "last_finish"})
+    if task_key == SKILLDEP_MAINTENANCE_TASK_KEY:
+        return _job_schedule_policy({"type": "cron", "expression": "*/30 * * * *"})
     if task_key == SKILLDEP_RESUME_TASK_KEY:
         return _job_schedule_policy({"type": "interval", "minutes": 10, "anchor": "last_finish"})
     if task_key == PUBLIC_FRONTEND_DEPLOY_TASK_KEY:
@@ -685,6 +691,13 @@ def _enqueue_skilldep_auto_finalize() -> str | None:
     return submit_local_job(job_type="skilldep.auto-finalize", payload={}).id
 
 
+def _enqueue_skilldep_maintenance() -> str | None:
+    active = find_active_local_job_run("skilldep.maintenance")
+    if active:
+        return active.id
+    return submit_local_job(job_type="skilldep.maintenance", payload={}).id
+
+
 def _enqueue_skilldep_resume() -> str | None:
     active = find_active_local_job_run("skilldep.resume")
     if active is not None:
@@ -706,6 +719,11 @@ def _enqueue_ai_quota_refresh() -> str:
     return submit_local_job(job_type="ai.quota-refresh", payload={}).id
 
 
+def enqueue_hahamodel_errors() -> str:
+    active = find_active_local_job_run('ai.hahamodel-errors')
+    return active.id if active else submit_local_job(job_type='ai.hahamodel-errors', payload={}).id
+
+
 def enqueue_desktop_layout_alignment() -> str:
     """Submit one durable, deduplicated desktop check; lease ownership is execution-side."""
     active = find_active_local_job_run(DESKTOP_LAYOUT_JOB_TYPE)
@@ -715,6 +733,11 @@ def enqueue_desktop_layout_alignment() -> str:
 
 
 BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
+    BackgroundTaskSpec(
+        key='hahamodel_daily_errors', title='hahamodel 每日错误统计', category='AI',
+        description='按上海时区统计昨天 hahamodel 网站错误请求及 CodeHub Claude Code 最终失败；分别保留分类与覆盖范围，不相加。',
+        schedule_label='每天 00:00', retry_label='失败后 10 分钟重试', action=enqueue_hahamodel_errors,
+    ),
     BackgroundTaskSpec(
         key=DESKTOP_LAYOUT_TASK_KEY,
         title="桌面布局对齐",
@@ -984,6 +1007,15 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         retry_label="失败后下次调度重试",
         action=_enqueue_skilldep_auto_finalize,
         manual_warning="会改写本机 SkillDep 素材包并向 CodeHub 登记 local finalization；accepted 素材不处理。",
+    ),
+    BackgroundTaskSpec(
+        key=SKILLDEP_MAINTENANCE_TASK_KEY,
+        title="SkillDep 半小时巡检",
+        category="自动化",
+        description="每半小时记录下载字节、正文判断和整理完成增量，补调度下载及整理队列；90 分钟无增量、达到重试上限的素材写入巡检结果，不重置访问限制与失败预算。",
+        schedule_label="每小时 00、30 分",
+        retry_label="下个半小时重试",
+        action=_enqueue_skilldep_maintenance,
     ),
     BackgroundTaskSpec(
         key=SKILLDEP_RESUME_TASK_KEY,

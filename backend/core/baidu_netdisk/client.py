@@ -2146,12 +2146,15 @@ class NetdiskClient:
         """Filesystem polling only; collected after two identical observations (+hash)."""
         token = None
         facts: dict = {"manifest": os.fspath(self.ledger.path.parent / f"download-{key}.before.json")}
+        record = self.ledger.get(key) or {}
+        scope_options = {"top_level_only": True} if (record.get("facts") or {}).get("staging_scope") == "top_level_file" else {}
         for _ in range(self.poll_attempts):
             self.sleep(self.settle)
             try:
                 result = collect_download(download_root=client_download_dir, before=before, expected_name=name,
                                           expected_size=expected_size, target_dir=local_dir,
-                                          expected_sha256=expected_sha256, stable_token=token)
+                                          expected_sha256=expected_sha256, stable_token=token,
+                                          **scope_options)
             except Exception as exc:  # already submitted: report, resume later, never resubmit
                 return TransferResult("state_unknown", "resume_download_do_not_resubmit", key,
                                       {**facts, "error": f"{type(exc).__name__}: {exc}"})
@@ -2709,16 +2712,13 @@ class NetdiskClient:
     def download_share(self, share_url: str, item_name: str, local_dir: str | os.PathLike, *,
                        client_download_dir: str | os.PathLike, expected_size: int, pwd: str | None = None,
                        expected_sha256: str | None = None, opener: str = "scheme") -> TransferResult:
-        """EXPERIMENTAL, not verified end to end: open a share link, tick one top-level item, press 下载 once, collect.
+        """Open, prove one root-file selection, submit once and collect without overwriting.
 
-        The ``baiduyunguanjia://evoked-sharelink`` payload, the checkbox offset
-        and the 保存到网盘/下载 row were derived from the official client's
-        static main.js/CSS only.  Every step is still observed and the submit
-        happens at most once, but no real share link has been run through this
-        method; treat its results as provisional.
-
-        The extraction code is used only for the scheme payload; ledger and
-        results carry a hash of the link, never the code.
+        The formal asset client uses the address bar and calibrated profile;
+        this base retains the legacy scheme default for existing callers.
+        Single-file share downloads land at the staging root: scoped metadata
+        reads never traverse unrelated downloaded material trees. Results and
+        the ledger carry a link hash, never the extraction code.
         """
         url, code = parse_share_url(share_url, pwd)
         validate_file_name(item_name)  # share root only; no sub-directories
@@ -2731,7 +2731,7 @@ class NetdiskClient:
         key = prior
         manifest = self.ledger.path.parent / f"download-{key}.before.json"
         try:
-            before = snapshot_dir(client_download_dir)
+            before = snapshot_dir(client_download_dir, expected_file=item_name)
             write_manifest(manifest, client_download_dir, before)
             main = self.main_window()
             screen = self.open_share(url, pwd=code, opener=opener)
@@ -2755,7 +2755,7 @@ class NetdiskClient:
             return self._not_submitted(key, exc, _share_secrets(url, code))
         self.ledger.update(key, "submitted", via="official_client_gui_share", manifest=os.fspath(manifest), name=item_name,
                            expected_size=expected_size, expected_sha256=_upper(expected_sha256), local_dir=local_dir,
-                           link=link_id, experimental=True)
+                           link=link_id, staging_scope="top_level_file")
         try:
             bx, by = _center(screen, button)
             self.lease_check()
@@ -2765,11 +2765,11 @@ class NetdiskClient:
                                   {"error": _redact_secrets(str(exc), _share_secrets(url, code)), "manifest": os.fspath(manifest)})
         return self.collect(key, client_download_dir, before, item_name, expected_size, local_dir, expected_sha256)
 
-    # -- save share into the own netdisk (experimental: destination bar/picker labels provisional) ---
+    # -- save share into the own netdisk ----------------------------------------
 
     def save_share(self, share_url: str, target_dir: str, *, pwd: str | None = None,
                    items: list[str] | None = None, opener: str = "address_bar") -> TransferResult:
-        """EXPERIMENTAL: save share root items straight into ``target_dir`` of the logged-in account.
+        """Save share root items into ``target_dir`` of the logged-in account.
 
         ``items=None`` selects every root item of the share (header checkbox; the
         selected count must equal the visible root rows); a list selects exactly

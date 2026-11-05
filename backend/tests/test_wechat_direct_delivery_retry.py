@@ -64,12 +64,12 @@ def test_uncertain_but_readback_confirms_sent_is_never_resent(tmp_path):
     assert waits == []
 
 
-def test_uncertain_readback_absent_twice_then_retries(tmp_path):
+def test_committed_send_is_not_retried_even_when_readback_absent_twice(tmp_path):
     sender = Sender(err('timeout after click', committed=True), {'verified': True})
     verify = Verify('absent', 'absent')
     statuses, store, waits, notices = run(tmp_path, sender, verify)
-    assert statuses == ['sent'] and len(sender.calls) == 2 and verify.calls == 2
-    assert waits == [30, 30]  # 回读间隔 30 秒，再按重试间隔 30 秒
+    assert statuses == ['uncertain'] and len(sender.calls) == 1 and verify.calls == 2
+    assert waits == [30]
 
 
 def test_uncertain_absent_then_unknown_is_not_resent(tmp_path):
@@ -90,6 +90,36 @@ def test_unknown_stage_exception_is_treated_as_uncertain(tmp_path):
     sender = Sender(RuntimeError('no committed attribute'))
     statuses, *_ = run(tmp_path, sender, Verify(None, None))
     assert statuses == ['uncertain'] and len(sender.calls) == 1  # 无法判断一律按不确定，不盲目重发
+
+
+def test_unknown_commit_is_not_retried_on_missing_archive(tmp_path):
+    sender = Sender(err(committed=None))
+    statuses, *_ = run(tmp_path, sender, Verify('absent', 'absent'))
+    assert statuses == ['uncertain'] and len(sender.calls) == 1
+
+
+def test_gif_echo_accepts_sticker_and_appmsg8_without_export(tmp_path):
+    from types import SimpleNamespace
+    path = tmp_path / 'laugh.gif'
+    path.write_bytes(b'GIF89a-attachment')
+    _, digest = attachments.file_digest(path)
+    for body in [f'<msg><emoji md5="{digest}"/></msg>',
+                 f'<msg><appmsg><type>8</type><appattach><emoticonmd5>{digest}</emoticonmd5></appattach></appmsg></msg>']:
+        storage = SimpleNamespace(poll_updates=lambda: None,
+            list_messages=lambda *a, **k: {'items': [{'sender_username': CHAT['account_id'], 'create_time': 1001,
+                'local_id': 1, 'message_text': body}]},
+            message_resources=lambda *a: (_ for _ in ()).throw(AssertionError('无需再次导出原件')))
+        for kind in ['image', 'file']:
+            assert attachments.echo_verdict(CHAT, {'kind': kind, 'path': str(path)}, 1000,
+                storage_factory=lambda a: storage) == 'sent'
+
+
+def test_false_attachment_failure_can_be_corrected_by_delivery_evidence(tmp_path):
+    store = DirectStore(tmp_path / 'direct.sqlite')
+    send = store.begin_send('k', 'laugh.gif', kind='file')
+    store.finish_send(send, 'failed', {'committed': True})
+    assert store.reconcile_send(send, sent=True, evidence='归档消息42的附件MD5与原件一致')['status'] == 'sent'
+    assert '现已核验实际送达，不再补发' in store.delivery_context('k')
 
 
 def test_two_failures_merge_into_one_notice(tmp_path):

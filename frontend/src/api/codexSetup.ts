@@ -174,6 +174,12 @@ export interface HahaModelUsageResponse {
   stale?: boolean
   weekly_window: HahaModelWeeklyWindow | null
   daily_usage?: HahaModelDay[]
+  daily_errors?: { date: string; total: number; categories: Record<string, number>; keys: Record<string, number> }[]
+  errors_observed_at?: string
+  errors_error?: string
+  codehub_errors?: { date: string; final_errors: number; retries: number; by_status: Record<string, number>; by_kind: Record<string, number> }[]
+  codehub_errors_error?: string
+  codehub_errors_observed_at?: string
   observed_at: string
   error: string
 }

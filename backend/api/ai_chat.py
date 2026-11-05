@@ -77,6 +77,7 @@ from backend.core.ai.chat_user_config import (
     reveal_user_ai_chat_provider_api_key,
     save_user_ai_chat_custom_provider,
     save_user_ai_chat_provider_config,
+    set_user_ai_chat_provider_disabled,
     update_user_ai_chat_provider_api_key,
     update_user_ai_chat_provider_base_url,
 )
@@ -219,7 +220,14 @@ class AiChatSavedProviderConfig(BaseModel):
     active_key_id: Optional[str] = None
     key_count: int = 0
     keys: list[AiChatSavedApiKeySummary] = Field(default_factory=list)
+    disabled: bool = Field(default=False, description="已停用：Key 保留但任何调用都拒绝取用，须用户本人在 AI 配置页启用")
+    disabled_reason: str = ""
     updated_at: Optional[float] = None
+
+
+class AiChatSetProviderDisabledRequest(BaseModel):
+    disabled: bool
+    reason: Optional[str] = None
 
 
 class AiChatSavedConfigsResponse(BaseModel):
@@ -979,6 +987,24 @@ def put_ai_chat_saved_config(
     except AiChatUserConfigError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    return AiChatSavedProviderConfig.model_validate(saved_config)
+
+
+@router.put("/saved-configs/{provider_id}/disabled", response_model=AiChatSavedProviderConfig)
+def put_ai_chat_saved_config_disabled(
+    provider_id: str,
+    payload: AiChatSetProviderDisabledRequest,
+    current_user: User = Depends(get_current_user_from_token),
+    session: Session = Depends(get_session),
+):
+    """停用/启用来源；启用是用户本人在 AI 配置页的确认操作。"""
+    _ensure_ai_chat_access(current_user)
+    try:
+        saved_config = set_user_ai_chat_provider_disabled(
+            session, current_user.id, provider_id, payload.disabled, reason=payload.reason,
+        )
+    except AiChatUserConfigError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return AiChatSavedProviderConfig.model_validate(saved_config)
 
 

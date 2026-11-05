@@ -34,11 +34,13 @@ function render() {
   // Sort the visible window's totals; colors remain attached to their keys.
   const sorted = categories.filter(category => total(category.key) > 0)
     .sort((a, b) => total(b.key) - total(a.key))
+  const dailyOrder = dates.map(date => [...sorted].sort((a, b) =>
+    (byDate.get(date)?.[b.key] ?? 0) - (byDate.get(date)?.[a.key] ?? 0)))
   chart?.setOption({
     color: sorted.map(category => category.color),
     animation: false,
     grid: { top: 38, right: 12, bottom: 26, left: 52 },
-    legend: { top: 0, itemWidth: 12, itemHeight: 10, textStyle: { color: '#94a3b8', fontSize: 11 } },
+    legend: { data: sorted.map(category => category.label), top: 0, itemWidth: 12, itemHeight: 10, textStyle: { color: '#94a3b8', fontSize: 11 } },
     tooltip: {
       trigger: 'axis', axisPointer: { type: 'shadow' },
       // The day's ranking differs from the 14-day legend ranking. Zero and
@@ -55,7 +57,11 @@ function render() {
           if (!category) return ''
           return `<div style="display:flex;align-items:center;gap:8px;margin-top:6px"><span style="width:10px;height:10px;border-radius:50%;background:${category.color}"></span><span>${category.label}</span><strong style="margin-left:auto;padding-left:20px">$${Number(row.value).toFixed(2)}</strong></div>`
         }).join('')
-        return `${dates[rows[0]!.dataIndex] ?? ''}${details}`
+        const date = dates[rows[0]!.dataIndex] ?? ''
+        // Sum the original daily values, independently of legend visibility.
+        const dailyTotal = categories.reduce((sum, category) => sum + (byDate.get(date)?.[category.key] ?? 0), 0)
+        const summary = `<div style="display:flex;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid #e2e8f0"><span>当日总计</span><strong style="margin-left:auto;padding-left:20px">$${dailyTotal.toFixed(2)}</strong></div>`
+        return `${date}${details}${summary}`
       },
     },
     xAxis: {
@@ -68,11 +74,16 @@ function render() {
       axisLabel: { color: '#94a3b8', formatter: (value: number) => `$${value}` },
       splitLine: { lineStyle: { color: '#e8eef7' } },
     },
-    series: sorted.map(({ key, label }) => ({
+    // ECharts stacks by series order, which is shared by every date. Give each
+    // daily rank its own series per category so every bar can order separately.
+    // Reusing category names keeps legend toggles and tooltip labels consistent.
+    series: sorted.flatMap((_, rank) => sorted.map(({ key, label, color }) => ({
       name: label, type: 'bar', stack: 'daily', barMaxWidth: 36,
-      data: dates.map(date => byDate.has(date) ? (byDate.get(date)?.[key] ?? 0) : null),
+      itemStyle: { color },
+      data: dates.map((date, index) => dailyOrder[index]?.[rank]?.key === key
+        ? (byDate.get(date)?.[key] || null) : null),
       emphasis: { focus: 'series' },
-    })),
+    }))),
   }, true)
 }
 onMounted(() => {

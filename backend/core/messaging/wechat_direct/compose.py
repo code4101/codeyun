@@ -242,8 +242,7 @@ def speaker(event: dict, chat: dict) -> str:
         .replace('[', '［').replace(']', '］')
 
 
-def format_submission(events: list[dict], chat: dict, *, private: bool, focus: int | None = None,
-                      previous_summary: str | None = None) -> dict:
+def format_submission(events: list[dict], chat: dict, *, private: bool, focus: int | None = None) -> dict:
     """组装一次提交的 user message：{'text': 文本, 'images': 按 [图片N] 顺序的本地路径}。
 
     群聊给出 focus（第一条触发消息 seq）时分两段：之前的群聊仅作背景，focus 及之后的是要回答的部分。
@@ -263,8 +262,6 @@ def format_submission(events: list[dict], chat: dict, *, private: bool, focus: i
         background = [e for e in events if e['seq'] < focus]
         text = (f'{BACKGROUND_HEADER}\n{lines(background)}\n\n' if background else '') + \
             f"{FOCUS_HEADER}\n{lines([e for e in events if e['seq'] >= focus])}"
-    if chat.get('tell_summary', True) and previous_summary:
-        text = f'（上次发到微信的是摘要：{previous_summary}）\n' + text
     return {'text': text, 'images': images}
 
 

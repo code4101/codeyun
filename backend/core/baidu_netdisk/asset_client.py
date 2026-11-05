@@ -889,6 +889,23 @@ class AssetNetdiskClient(NetdiskClient):
             result["cleanup"] = {"status": "needs_review", "reason": getattr(exc, "code", type(exc).__name__)}
         return result
 
+    def inspect_transfers(self) -> dict:
+        """Observe transfers and explicit failure hints; never resume/cancel/requeue.
+
+        This is visible-page evidence only, not a claim that every queued task
+        was inspected. Absence of a failure hint never proves completion.
+        """
+        main, _ = self.observe_transfers()
+        screen, observation, _, _ = self._capture(main)
+        labels = {"下载失败": "download_failed", "网络异常": "network_error",
+                  "空间不足": "insufficient_space", "文件不存在": "file_missing",
+                  "违规": "restricted_file", "下载出错": "download_error"}
+        failures = sorted({code for text, code in labels.items()
+                           if any(text in str(line.get("text", "")) for line in screen.lines)})
+        return {"status": "failure_visible" if failures else "observed", "failures": failures,
+                "scope": "visible_page", "completion_proven": False,
+                "capture_id": observation["capture_id"], "scene_id": observation["scene_id"]}
+
     def open_remote_dir(self, remote_dir: str, *, create_missing: bool = False) -> tuple[str, Screen]:
         """Every legacy native upload/download enters here: prepare the main window, then the base flow."""
         self.prepare_window("main")

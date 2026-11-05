@@ -37,6 +37,26 @@ def test_existing_same_name_file_is_not_mistaken_for_new_download(tmp_path: Path
     assert (root / "a.zip").read_bytes() == b"old-original"
 
 
+def test_single_file_scope_ignores_other_material_trees_and_collects_alias(tmp_path):
+    root, target = tmp_path / "dl", tmp_path / "biz"
+    (root / "unrelated").mkdir(parents=True)
+    (root / "unrelated" / "a.zip").write_bytes(b"new")
+    (root / "a.zip").write_bytes(b"old")
+    before = snapshot_dir(root, expected_file="a.zip")
+    assert set(before) == {"a.zip"}
+    (root / "a(1).zip.baiduyun.p.downloading").write_bytes(b"new")
+    options = dict(download_root=root, before=before, expected_name="a.zip", expected_size=3,
+                   target_dir=target, expected_sha256=_sha(b"new"), top_level_only=True)
+    assert collect_download(**options).status == "in_progress"
+    (root / "a(1).zip.baiduyun.p.downloading").rename(root / "a(1).zip")
+    first = collect_download(**options)
+    assert first.status == "unstable"
+    assert collect_download(**options, stable_token=first.stable_token).status == "collected"
+    assert (target / "a.zip").read_bytes() == b"new"
+    assert (root / "a.zip").read_bytes() == b"old"
+    assert (root / "unrelated" / "a.zip").read_bytes() == b"new"
+
+
 def test_partial_then_stable_then_collected_without_touching_original(tmp_path: Path) -> None:
     root, target = tmp_path / "dl", tmp_path / "biz"
     root.mkdir()

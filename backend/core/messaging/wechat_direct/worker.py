@@ -232,8 +232,7 @@ class DirectWorker:
         focus = compose.focus_seq(selected, chat, private=private, implicit=implicit)
         asked = [m for m in compose.triggers(selected, chat, implicit=implicit) if focus is None or m['seq'] >= focus]
         writer = bool(asked) and all(m.get('sender_id') in chat['writers'] for m in asked)
-        payload = compose.format_submission(selected, chat, private=private, focus=focus,
-                                            previous_summary=_summary_body(self.store.previous_summary(self.key)))
+        payload = compose.format_submission(selected, chat, private=private, focus=focus)
         delivery = self.store.delivery_context(self.key)
         if delivery:
             payload['text'] += '\n\n' + delivery
@@ -578,9 +577,6 @@ class DirectWorker:
         return ok
 
 
-LEGACY_SUMMARY_SUFFIX = '（摘要，发 /full 看全文）'  # 旧版本发出的摘要带此尾注，库里可能还有
-
-
 class ActiveTask:
     """一个激活任务拥有一条引导流，微信消息不是模型任务或回复的计数单位。
 
@@ -703,11 +699,6 @@ def follow_minutes(chat: dict) -> int:
     from backend.core.messaging.wechat_trigger import trigger_settings
     mode, minutes = trigger_settings(chat)
     return minutes if mode == 'follow' else 0
-
-
-def _summary_body(sent: str | None) -> str | None:
-    """「上次发到微信的是摘要」引用实际发出的摘要正文。是否为摘要由轮次的 summarized 标记决定，不看尾注。"""
-    return sent.removesuffix(LEGACY_SUMMARY_SUFFIX) if sent else sent
 
 
 PROGRESS_SNIPPET = 60

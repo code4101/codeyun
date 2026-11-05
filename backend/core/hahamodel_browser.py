@@ -63,7 +63,7 @@ def read_profile_packet(tab):
     return packet
 
 
-def fetch_browser_account(*, start: dt.datetime, end: dt.datetime) -> dict:
+def fetch_browser_account(*, start: dt.datetime, end: dt.datetime, mode: str = 'usage') -> dict:
     from DrissionPage import Chromium, ChromiumOptions
     from backend.core.dp_browser import resolve_dp_browser_debug_address
 
@@ -109,6 +109,9 @@ def fetch_browser_account(*, start: dt.datetime, end: dt.datetime) -> dict:
                 raise RuntimeError('DP 账户配置或消耗明细读取失败')
             return body.get('data')
 
+        if mode == 'errors':
+            from backend.core.hahamodel_errors import aggregate_error_pages
+            return {'error_days': aggregate_error_pages(get, start=start, end=end)}
         status = get('/api/status')
         hourly = get(f'/api/data/self?start_timestamp={int(start.timestamp())}'
                      f'&end_timestamp={int(end.timestamp())}')
@@ -143,7 +146,8 @@ if __name__ == '__main__':
     import sys
     try:
         result = fetch_browser_account(start=dt.datetime.fromisoformat(sys.argv[1]),
-                                       end=dt.datetime.fromisoformat(sys.argv[2]))
+                                       end=dt.datetime.fromisoformat(sys.argv[2]),
+                                       mode=sys.argv[3] if len(sys.argv) > 3 else 'usage')
         print(json.dumps({'account': result}, ensure_ascii=True))
     except BrowserCollectionError as exc:
         print(json.dumps({'error_code': exc.code}, ensure_ascii=True))

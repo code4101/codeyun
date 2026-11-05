@@ -611,7 +611,7 @@ def read_hahamodel_usage(*, now: dt.datetime | None = None) -> dict[str, Any]:
     }
 
 
-def fetch_hahamodel_browser_account(*, start: dt.datetime, end: dt.datetime) -> dict[str, Any]:
+def fetch_hahamodel_browser_account(*, start: dt.datetime, end: dt.datetime, mode: str = 'usage') -> dict[str, Any]:
     """Serialize browser reads and login recovery in a bounded child process.
 
     Confirmed login expiry permits one browser login with configured credentials.
@@ -622,8 +622,8 @@ def fetch_hahamodel_browser_account(*, start: dt.datetime, end: dt.datetime) -> 
     try:
         with FileLock(str(path), timeout=5):
             result = subprocess.run(
-                [sys.executable, '-m', 'backend.core.hahamodel_browser', start.isoformat(), end.isoformat()],
-                cwd=ROOT_DIR, capture_output=True, text=True, encoding='utf-8', timeout=90,
+                [sys.executable, '-m', 'backend.core.hahamodel_browser', start.isoformat(), end.isoformat(), mode],
+                cwd=ROOT_DIR, capture_output=True, text=True, encoding='utf-8', timeout=180 if mode == 'errors' else 90,
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
             )
         payload = json.loads(result.stdout)

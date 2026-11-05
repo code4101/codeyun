@@ -89,7 +89,7 @@ def test_queued_attachment_is_visible_before_executor_runs_and_failure_is_report
     assert status['status'] == 'delivering' and len(status['pending_send_ids']) == 1
     assert store.chat_status([chat])[0]['status'] == 'delivering'
     inbox.add('@管家 好了没', mention=True)
-    assert w.step() == 'replied' and '排队或发送中' in relay.calls[1]['text']
+    assert w.step() == 'replied' and '[交付变更]' not in relay.calls[1]['text']
     assert len(jobs) == 1  # 催问没有重新排队附件
     send_id = status['pending_send_ids'][0]
     store.finish_send(send_id, 'uncertain', {'error': '回读失败'})
@@ -174,3 +174,33 @@ def test_permission_boundary_does_not_strand_earlier_owner_guidance(tmp_path):
     assert w.step() == 'replied' and sent == ['已修正']
     assert store.latest_turn(chat['key'])['seqs'] == [1, 2]
     assert store.cursor(chat['key']) == 2  # 第3条仍在持久队列，后续使用普通成员权限。
+
+
+def test_normal_replies_are_not_reinjected_into_session(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '第一份已完成结果'}, {'status': 'ok', 'text': '第二份结果'})
+    w, inbox, _, _, _, _, _ = build(tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
+    inbox.add('@管家 第一项', mention=True)
+    assert w.step() == 'replied'
+    inbox.add('@管家 第二项', mention=True)
+    assert w.step() == 'replied'
+    assert '第一项' not in relay.calls[1]['text']
+    assert '第一份已完成结果' not in relay.calls[1]['text']
+    assert '[交付变更]' not in relay.calls[1]['text']
+
+
+def test_delivery_exception_is_injected_once_without_replaying_answer(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '好'}, {'status': 'ok', 'text': '明白'})
+    w, inbox, _, store, _, _, chat = build(tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
+    store.ensure_chat(chat['key'], 0)
+    turn = store.begin_turn(chat['key'], session_id=chat['session_id'], seqs=[], through_seq=1, prompt='old')
+    store.accept_turn(turn)
+    store.finish_turn(turn, status='replied', raw_text='旧答案不要重复', sent_text='旧答案不要重复')
+    send = store.begin_send(chat['key'], 'old.txt', kind='file', turn_id=turn)
+    store.finish_send(send, 'failed', {'error': 'not sent'})
+    inbox.add('已消费')
+    inbox.add('@管家 继续', mention=True)
+    assert w.step() == 'replied'
+    assert 'old.txt：发送失败' in relay.calls[0]['text'] and '旧答案不要重复' not in relay.calls[0]['text']
+    inbox.add('@管家 下一件事', mention=True)
+    assert w.step() == 'replied'
+    assert 'old.txt' not in relay.calls[1]['text'] and '[交付变更]' not in relay.calls[1]['text']

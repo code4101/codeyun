@@ -260,6 +260,24 @@ class HahaModelDay(BaseModel):
     values: dict[str, float]
 
 
+class HahaModelErrorDay(BaseModel):
+    date: str
+    total: int
+    categories: dict[str, int] = Field(default_factory=dict)
+    keys: dict[str, int] = Field(default_factory=dict)
+
+
+class CodeHubErrorDay(BaseModel):
+    date: str
+    final_errors: int
+    requests: int = 0
+    retries: int = 0
+    by_status: dict[str, int] = Field(default_factory=dict)
+    by_kind: dict[str, int] = Field(default_factory=dict)
+    by_entrypoint: dict[str, int] = Field(default_factory=dict)
+    by_model: dict[str, int] = Field(default_factory=dict)
+
+
 class HahaModelUsageResponse(BaseModel):
     configured: bool = True
     available: bool = False
@@ -272,6 +290,12 @@ class HahaModelUsageResponse(BaseModel):
     stale: bool = False
     weekly_window: Optional[HahaModelWeeklyWindow] = None
     daily_usage: list[HahaModelDay] = Field(default_factory=list)
+    daily_errors: list[HahaModelErrorDay] = Field(default_factory=list)
+    errors_observed_at: str = ''
+    errors_error: str = ''
+    codehub_errors: list[CodeHubErrorDay] = Field(default_factory=list)
+    codehub_errors_error: str = ''
+    codehub_errors_observed_at: str = ''
     observed_at: str = ""
     error: str = ""
 
@@ -508,6 +532,9 @@ def refresh_deepseek_balance(
 def _hahamodel_response(
     payload: dict[str, Any], observed_at: str, *, now: dt.datetime | None = None,
 ) -> HahaModelUsageResponse:
+    from backend.core.hahamodel_errors import read_hahamodel_errors, read_codehub_errors
+    errors = read_hahamodel_errors()
+    codehub = read_codehub_errors()
     hours = (read_hahamodel_aligned_history(observed_at=observed_at)
              if payload.get('source') == 'token' and observed_at else read_hahamodel_history())
     # The estimate and curve end belong to the successful observation, not the
@@ -530,6 +557,10 @@ def _hahamodel_response(
         observed_at=observed_at,
         weekly_window=HahaModelWeeklyWindow(**window) if window else None,
         daily_usage=read_hahamodel_daily_usage(observed_at=observed_at) if payload.get('source') == 'account' else [],
+        daily_errors=errors['days'][-14:],
+        errors_observed_at=errors['observed_at'], errors_error=errors.get('error', ''),
+        codehub_errors=codehub['days'][-14:], codehub_errors_error=codehub.get('error', ''),
+        codehub_errors_observed_at=codehub['observed_at'],
     )
 
 

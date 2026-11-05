@@ -96,12 +96,10 @@ def test_quote_image_file_voice_formats():
     assert rendered['images'] == ['C:/a.png', 'C:/b.png']
 
 
-def test_tell_summary_prefix():
+def test_submission_contains_only_supplied_new_messages():
     events = [event(1, '继续')]
-    assert compose.format_submission(events, chat(), private=True, previous_summary='已修好')['text'] == \
-        '（上次发到微信的是摘要：已修好）\n继续'
-    assert compose.format_submission(events, chat(tell_summary=False), private=True,
-                                     previous_summary='已修好')['text'] == '继续'
+    assert compose.format_submission(events, chat(), private=True)['text'] == '继续'
+    assert compose.format_submission(events, chat(tell_summary=False), private=True)['text'] == '继续'
 
 
 def test_system_prompt_templates_and_role():

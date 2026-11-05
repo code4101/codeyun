@@ -105,6 +105,9 @@ export interface AiChatSavedProviderConfig {
   active_key_id?: string | null
   key_count: number
   keys: AiChatSavedApiKeySummary[]
+  /** 已停用：Key 保留但任何调用都拒绝取用，须用户本人在 AI 配置页启用 */
+  disabled?: boolean
+  disabled_reason?: string
   updated_at?: number | null
 }
 
@@ -407,6 +410,11 @@ export async function updateAiChatProviderBaseUrl(providerId: string, baseUrlId:
 
 export async function revealAiChatProviderKey(providerId: string, keyId: string) {
   const response = await api.get<AiChatSavedApiKeyDetail>(`/ai-chat/saved-configs/${providerId}/keys/${keyId}`)
+  return response.data
+}
+
+export async function setAiChatProviderDisabled(providerId: string, disabled: boolean) {
+  const response = await api.put<AiChatSavedProviderConfig>(`/ai-chat/saved-configs/${providerId}/disabled`, { disabled })
   return response.data
 }
 

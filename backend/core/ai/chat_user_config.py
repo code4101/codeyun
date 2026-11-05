@@ -20,6 +20,17 @@ class AiChatUserConfigError(RuntimeError):
     """Raised when persisted AI chat user configuration cannot be used safely."""
 
 
+class AiChatProviderDisabledError(AiChatUserConfigError):
+    """来源已停用：Key 保留但不发给任何调用方，须用户本人在 AI 配置页启用。"""
+
+
+DEFAULT_PROVIDER_DISABLED_REASON = "已停用，须用户同意"
+
+
+def provider_disabled_message(provider_id: str, reason: str | None) -> str:
+    return (reason or "").strip() or f"{provider_id} {DEFAULT_PROVIDER_DISABLED_REASON}"
+
+
 def build_ai_chat_provider_config_key(user_id: int) -> str:
     return f"user:{user_id}:ai_chat_provider_configs"
 
@@ -281,6 +292,8 @@ def _build_provider_config_summary(
             "active_key_id": None,
             "key_count": 0,
             "keys": [],
+            "disabled": False,
+            "disabled_reason": "",
             "updated_at": None,
         }
 
@@ -320,6 +333,8 @@ def _build_provider_config_summary(
         "active_key_id": active_key_id or None,
         "key_count": len(key_items),
         "keys": key_items,
+        "disabled": bool(item.get("disabled")),
+        "disabled_reason": item.get("disabled_reason") or "",
         "updated_at": item["updated_at"],
     }
 
@@ -332,6 +347,8 @@ def _default_provider_item() -> dict[str, Any]:
         "preferred_models": [],
         "api_keys": {},
         "active_key_id": "",
+        "disabled": False,
+        "disabled_reason": "",
         "updated_at": None,
     }
 
@@ -625,6 +642,8 @@ def _load_provider_map(session: Session, user_id: int) -> dict[str, dict[str, An
             "preferred_models": preferred_models,
             "api_keys": api_keys,
             "active_key_id": active_key_id,
+            "disabled": raw_item.get("disabled") is True,
+            "disabled_reason": str(raw_item.get("disabled_reason") or "").strip(),
             "updated_at": float(updated_at) if isinstance(updated_at, (int, float)) else None,
         }
     return providers
@@ -852,10 +871,13 @@ def get_user_ai_chat_provider_runtime_config(
 
     api_key 取第一个模型清单包含 model 的 Key（精确匹配，仅忽略 vendor/ 前缀与点/横线写法差异），
     都不含时退回激活 Key；未传 model 时按来源首个预设模型选 Key。传 key_id 时固定用该 Key。
+    已停用的来源抛 AiChatProviderDisabledError，不解密 Key。
     """
     normalized_id = _normalize_provider_id(provider_id)
     providers = _load_provider_map(session, user_id)
     item = providers.get(normalized_id)
+    if item and item["disabled"]:
+        raise AiChatProviderDisabledError(provider_disabled_message(normalized_id, item["disabled_reason"]))
     if not item:
         return {
             "provider": normalized_id,
@@ -905,6 +927,29 @@ def get_user_ai_chat_provider_runtime_config(
         "active_key_id": active_key_id or None,
         "updated_at": item["updated_at"],
     }
+
+
+def set_user_ai_chat_provider_disabled(
+    session: Session,
+    user_id: int,
+    provider_id: str | None,
+    disabled: bool,
+    *,
+    reason: str | None = None,
+) -> dict[str, Any]:
+    """停用/启用来源。停用后 Key 原样保留，但运行时配置、灵网资源、系统资源都拒绝取用；
+    启用只应来自用户本人在 AI 配置页的操作。"""
+    normalized_id = _normalize_provider_id(provider_id)
+    providers = _load_provider_map(session, user_id)
+    current = providers.get(normalized_id)
+    if not current:
+        raise AiChatUserConfigError("当前来源还没有账号保存的连接配置")
+    current["disabled"] = bool(disabled)
+    current["disabled_reason"] = (reason or "").strip() if disabled else ""
+    current["updated_at"] = time.time()
+    providers[normalized_id] = current
+    _save_provider_map(session, user_id, providers)
+    return _build_provider_config_summary(normalized_id, current)
 
 
 def save_user_ai_chat_provider_config(
@@ -991,6 +1036,8 @@ def save_user_ai_chat_provider_config(
         "preferred_models": next_preferred_models,
         "api_keys": next_api_keys,
         "active_key_id": next_active_key_id,
+        "disabled": current["disabled"],
+        "disabled_reason": current["disabled_reason"],
         "updated_at": updated_at,
     }
     _save_provider_map(session, user_id, providers)

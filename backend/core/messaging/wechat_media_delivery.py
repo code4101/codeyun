@@ -300,7 +300,7 @@ def _send_attachment(recipient: str, path: str | Path, *, sender_account_id: str
             receipt = _computer_use_send(sender_account_id, checked, target, name, windows, image, kind,
                                          lease, stop, client_factory, timeout)
         stage["name"] = "readback"
-        sticker_md5 = gif_sticker_md5(image) if kind == "image" else None
+        sticker_md5 = gif_sticker_md5(image)
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline and not stop.is_set():
             try:
@@ -320,6 +320,10 @@ def _send_attachment(recipient: str, path: str | Path, *, sender_account_id: str
                                 "local_id": row["local_id"], "path": str(image), "kind": kind,
                                 "delivered_as": "sticker", "md5": sticker_md5, "verified": True}
                     continue
+                if sticker_md5 and f'<emoticonmd5>{sticker_md5}</emoticonmd5>' in str(row.get('message_text') or ''):
+                    return {**receipt, 'sender_account_id': sender_account_id, 'recipient_id': target,
+                            'server_id': str(row['server_id']), 'local_id': row['local_id'],
+                            'path': str(image), 'kind': kind, 'delivered_as': 'sticker', 'verified': True}
                 if kind == "image" and row.get("local_type_normalized") != 3:
                     continue
                 resources = storage.message_resources(target, row["local_id"])

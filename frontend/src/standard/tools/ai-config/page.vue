@@ -211,13 +211,24 @@
 
         <section v-else-if="assetMode === 'providers'" class="panel-card">
           <div
-            v-if="savingProviderConfig || currentProviderSharingLabel || (isAuthenticated && currentProvider?.is_custom && currentProviderCanManage)"
+            v-if="savingProviderConfig || currentProviderSharingLabel || currentProviderDisabled || canToggleCurrentProviderDisabled || (isAuthenticated && currentProvider?.is_custom && currentProviderCanManage)"
             class="panel-header editor-header"
           >
             <div class="panel-header-actions">
               <el-tag v-if="savingProviderConfig" type="info" effect="plain">
                 保存中
               </el-tag>
+              <el-tag v-if="currentProviderDisabled" type="danger" effect="plain">
+                {{ currentProviderDisabledReason }}
+              </el-tag>
+              <el-button
+                v-if="canToggleCurrentProviderDisabled"
+                text
+                :type="currentProviderDisabled ? 'warning' : 'info'"
+                @click="toggleCurrentProviderDisabled"
+              >
+                {{ currentProviderDisabled ? '启用' : '停用' }}
+              </el-button>
               <el-tag v-if="currentProviderSharingLabel" type="info" effect="plain">
                 {{ currentProviderSharingLabel }}
               </el-tag>
@@ -1165,6 +1176,14 @@ const currentProviderAccessPolicyHelpText = computed(() => (
     ? '这是 CodeYun 在分发调用本机 Codex CLI 时增加的一层权限控制。管理员维护有效 Token，用户保存分发到自己的 Token。'
     : '这是 CodeYun 在调用本机 Ollama 前增加的一层权限控制。管理员维护有效 Key，用户保存分发到自己的 Key。'
 ))
+const currentProviderDisabled = computed(() => Boolean(currentProvider.value && aiProviderStore.isProviderDisabled(currentProvider.value.id)))
+const currentProviderDisabledReason = computed(() => (
+  currentProvider.value ? aiProviderStore.getProviderConfig(currentProvider.value.id).disabledReason || '已停用' : ''
+))
+const canToggleCurrentProviderDisabled = computed(() => Boolean(
+  isAuthenticated.value && currentProvider.value && aiProviderStore.getProviderConfig(currentProvider.value.id).hasAccountConfig
+))
+
 const currentProviderSharingLabel = computed(() => {
   if (currentProviderSharingMode.value === 'public') {
     return '向所有登录用户开放'
@@ -1456,7 +1475,8 @@ function getProviderShortLabel(provider: { id: string, label: string }) {
 const resourceGroups = computed<ResourceGroup[]>(() => {
   const rowMap = new Map<string, { label: string, sortBase: string, isSnapshot: boolean, channels: Map<string, ResourceChannel> }>()
   for (const provider of visibleProviders.value) {
-    const models = aiProviderStore.getEffectiveModels(provider.id)
+    // 停用的来源不进聚合表，避免被当作可选渠道
+    const models = aiProviderStore.isProviderDisabled(provider.id) ? [] : aiProviderStore.getEffectiveModels(provider.id)
     if (!models.length) {
       continue
     }
@@ -1761,6 +1781,9 @@ function getAppSummaryModel(appId: string) {
 }
 
 function getProviderStateLabel(providerId: string) {
+  if (aiProviderStore.isProviderDisabled(providerId)) {
+    return '已停用'
+  }
   if (currentProvider.value?.id === providerId && status.available) {
     return '可用'
   }
@@ -1774,6 +1797,9 @@ function getProviderStateClass(providerId: string) {
   const label = getProviderStateLabel(providerId)
   if (label === '可用') {
     return 'is-ready'
+  }
+  if (label === '已停用') {
+    return 'is-neutral'
   }
   return 'is-pending'
 }
@@ -3122,6 +3148,31 @@ async function createCustomProvider() {
     ElMessage.error(getErrorMessage(error))
   } finally {
     creatingCustomProvider.value = false
+  }
+}
+
+async function toggleCurrentProviderDisabled() {
+  const provider = currentProvider.value
+  if (!provider || !canToggleCurrentProviderDisabled.value) {
+    return
+  }
+  const disabled = !currentProviderDisabled.value
+  try {
+    await ElMessageBox.confirm(
+      disabled
+        ? `停用后 ${provider.label} 的 Key 保留，但 AI 对话、灵网、系统任务都不能再取用它，直到你在这里启用。`
+        : `启用后 ${provider.label} 的 Key 会重新提供给 AI 对话、灵网和系统任务，可能产生费用。确认是你本人同意启用？`,
+      disabled ? '停用来源' : '启用来源',
+      { confirmButtonText: disabled ? '停用' : '启用', cancelButtonText: '取消', type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  try {
+    await aiProviderStore.setProviderDisabled(provider.id, disabled)
+    ElMessage.success(disabled ? '已停用' : '已启用')
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error))
   }
 }
 

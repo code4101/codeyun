@@ -6,7 +6,7 @@ the other subcommands are single steps.  Every subcommand prints one JSON object
 ``upload`` only proves the exact name appeared remotely (``remote_present``); remote
 content is never compared.  A download is content-verified only with ``--sha256``.
 A download that returned ``submitted`` is continued with ``resume --key`` (no GUI).
-``download-share`` is EXPERIMENTAL and has not been verified end to end.
+``download-share`` uses the calibrated asset-backed client and an at-most-once ledger.
 ``upload-dir`` / ``download-dir`` move whole folders (never overwriting) and end with a
 level-by-level listing check (``ls`` is the read-only listing); a folder download that
 returned ``submitted`` is continued with ``resume --key`` like a file download.
@@ -125,8 +125,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("remote_path", help="网盘绝对路径，如 /m2610skilldependency/sources")
     gui_args(p)
 
-    share_help = ("【实验性，未经真实端到端验证】经官方客户端打开分享链接，勾选根目录单个文件并下载（不覆盖）。"
-                  "唤起协议与表格几何仅来自官方静态主程序，结果须人工复核")
+    share_help = ("经正式场景入口打开分享，核验并勾选根目录单个文件，下载一次并收取（不覆盖）。"
+                  "支持当前已标定客户端配置；提交后只用 resume 续收，提供 sha256 才证明内容一致")
     p = sub.add_parser("download-share", help=share_help, description=share_help)
     p.add_argument("--url", help="https://pan.baidu.com/s/<surl>，可带 ?pwd=；建议改用 --request-file")
     p.add_argument("--request-file", help='本地 JSON：{"url":..., "pwd":...}')
@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--sha256")
     gui_args(p)
 
-    save_help = ("【实验性，底栏目标与选择器坐标为暂定观测】经官方客户端把分享根项保存到本人网盘目录：先经文件夹图标选择并核验底栏目标，"
+    save_help = ("经官方客户端把分享根项保存到本人网盘目录：先经文件夹图标选择并核验底栏目标，"
                  "再仅按一次保存到网盘（同名不覆盖，预选会先清除，未知不重提）。"
                  "链接与提取码只经 --request-file 或环境变量传入，不进入 argv/输出。"
                  "默认 --opener address-bar：在主窗 OCR 认定唯一的顶部地址栏键入完整链接?pwd=（一次、不回车、不自动改用协议）")
@@ -151,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--item", action="append", dest="items", help="分享根项名称，可重复；省略表示全选根项")
     p.add_argument("--opener", choices=["address-bar", "scheme"],
                    help="打开分享的方式（覆盖 request-file 的 opener）：address-bar（默认，官方客户端顶部地址栏）"
-                        "或 scheme（evoked-sharelink 唤起协议，仅显式指定时使用）")
+                        "；scheme 仅保留参数兼容，正式场景入口会明确拒绝")
     gui_args(p)
     p = sub.add_parser("verify-save-share", help="重新列出目标目录核对 save-share（会导航输入；不重提，已 verified 也重新观察）")
     p.add_argument("--key", required=True)
@@ -160,6 +160,8 @@ def main(argv: list[str] | None = None) -> int:
     gui_args(p)
     p = sub.add_parser("inspect-share", help="正式场景入口：打开、列出、关闭一个分享；不保存或下载")
     p.add_argument("--request-file", required=True, help='本地 JSON：{"url":..., "pwd":...}')
+    gui_args(p)
+    p = sub.add_parser("inspect-transfers", help="只观察传输页与显式失败提示；不重试、暂停或删除任务")
     gui_args(p)
 
     p = sub.add_parser("resume", help="续收已提交的下载：只读文件系统并按账本记录迁移，不发 GUI 输入、不重提")
@@ -195,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
         out = run_quota(args)
     elif args.cmd == "mkdir":
         out = run_mkdir(args)
-    elif args.cmd in {"save-share", "verify-save-share", "inspect-save-picker", "inspect-share"}:
+    elif args.cmd in {"save-share", "verify-save-share", "inspect-save-picker", "inspect-share", "inspect-transfers"}:
         out = run_save_share(args)
     elif args.cmd in {"upload", "download", "download-share"}:
         out = run_gui(args)
@@ -318,6 +320,8 @@ def run_save_share(args) -> dict:
     service.ledger = _ledger(args)
     with service.native(owner=args.owner, lease_token=args.lease_token) as ctx:
         client = ctx.client
+        if args.cmd == "inspect-transfers":
+            return client.inspect_transfers()
         if args.cmd == "inspect-share":
             request = json.loads(Path(args.request_file).read_text(encoding="utf-8"))
             return client.inspect_share(request["url"], pwd=request.get("pwd"))

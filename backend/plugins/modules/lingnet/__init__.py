@@ -11,6 +11,7 @@ from typing import Any, Callable
 
 from fastapi import FastAPI, HTTPException
 from lingnet import Host, Lingnet
+from lingnet.errors import LingnetError
 
 # 旧 Device Agent 的节点配置；灵网首次启动时沿用为默认值，之后以灵网配置页为准。
 LEGACY_DEVICE_AGENT_CONFIG_KEY = "system:device_agent:config"
@@ -58,6 +59,8 @@ class CodeYunHost(Host):
     def get_resource(self, resource_id: str) -> dict[str, Any] | None:
         try:
             return _get_model_resource(resource_id)
+        except LingnetError:
+            raise  # 停用等业务拒绝要带原因返回给调用方，不能当成“没有这个资源”
         except Exception:
             return None
 
@@ -122,6 +125,9 @@ def _model_resource_items(session: Any, user_id: int) -> list[dict[str, Any]]:
             "default_model": config["preferred_model"] or provider.get("default_model") or "",
             "models": list(config["preferred_models"]) or list(provider.get("models") or []),
             "key_hint": active_key["masked_value"],
+            # 停用的来源仍列出（带标记），但不给模型清单、不给 Key
+            "disabled": config["disabled"],
+            "disabled_reason": config["disabled_reason"],
             "_provider_id": provider_id,
             "_key_id": None,
         }
@@ -174,6 +180,8 @@ def _list_model_resources() -> list[dict[str, Any]]:
         items = [_public_resource(item) for item in _model_resource_items(session, user_id)] if user_id is not None else []
     balances = read_provider_balances()
     for item in items:
+        if item["disabled"]:
+            item.update(models=[], default_model="")
         balance = balances.get(balance_provider_for(item["base_url"]) or "")
         if balance:
             item["balance"] = dict(balance)
@@ -191,7 +199,8 @@ def provider_api_key(provider_id: str) -> str:
         user_id = _resource_owner_id(session)
         if user_id is None:
             return ""
-        if not any(item["_provider_id"] == provider_id for item in _model_resource_items(session, user_id)):
+        items = [item for item in _model_resource_items(session, user_id) if item["_provider_id"] == provider_id]
+        if not items or any(item["disabled"] for item in items):
             return ""
         return str(get_user_ai_chat_provider_runtime_config(session, user_id, provider_id)["api_key"] or "")
 
@@ -199,7 +208,7 @@ def provider_api_key(provider_id: str) -> str:
 def _get_model_resource(resource_id: str) -> dict[str, Any] | None:
     from sqlmodel import Session
 
-    from backend.core.ai.chat_user_config import get_user_ai_chat_provider_runtime_config
+    from backend.core.ai.chat_user_config import get_user_ai_chat_provider_runtime_config, provider_disabled_message
     from backend.db import engine
 
     with Session(engine) as session:
@@ -209,6 +218,8 @@ def _get_model_resource(resource_id: str) -> dict[str, Any] | None:
         item = next((entry for entry in _model_resource_items(session, user_id) if entry["id"] == resource_id), None)
         if item is None:
             return None
+        if item["disabled"]:
+            raise LingnetError(provider_disabled_message(resource_id, item["disabled_reason"]))
         api_key = get_user_ai_chat_provider_runtime_config(
             session, user_id, item["_provider_id"], key_id=item["_key_id"],
         )["api_key"]

@@ -106,13 +106,34 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest().upper()
 
 
-def snapshot_dir(root: str | os.PathLike, *, expected_dir: str | None = None) -> dict[str, FileFact]:
-    """Read staging metadata, optionally limited to all aliases of one whole root.
+def snapshot_dir(root: str | os.PathLike, *, expected_dir: str | None = None,
+                 expected_file: str | None = None) -> dict[str, FileFact]:
+    """Read staging metadata, optionally scoped to one folder or top-level file.
 
-    Scoped collection rejects links/reparse points before descending. Other
-    callers retain the original unscoped snapshot contract.
+    File scope includes copy-name aliases and partial downloads without entering
+    unrelated trees. Scoped collection rejects links/reparse points. Other
+    callers retain the original recursive snapshot contract.
     """
     base = Path(root)
+    if expected_file is not None:
+        validate_file_name(expected_file)
+        if expected_dir is not None:
+            raise ValueError("file and directory scopes are mutually exclusive")
+        info = base.lstat()
+        if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x400:
+            raise ValueError("Unsafe staging directory")
+        facts = {}
+        with os.scandir(base) as entries:
+            for entry in entries:
+                name = _PARTIAL_RE.split(entry.name)[0]
+                if not _same_logical_name(name, expected_file):
+                    continue
+                info = entry.stat(follow_symlinks=False)
+                if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x400:
+                    raise ValueError("Unsafe staging file")
+                if stat.S_ISREG(info.st_mode):
+                    facts[entry.name] = FileFact(entry.name, info.st_size, info.st_mtime_ns)
+        return facts
     if expected_dir is not None:
         validate_file_name(expected_dir)
         facts: dict[str, FileFact] = {}
@@ -183,12 +204,13 @@ def collect_download(
     target_dir: str | os.PathLike,
     expected_sha256: str | None = None,
     stable_token: str | None = None,
+    top_level_only: bool = False,
 ) -> CollectResult:
     """One observation step; never resubmits, never overwrites."""
 
     validate_file_name(expected_name)
     root = Path(download_root)
-    after = snapshot_dir(root)
+    after = snapshot_dir(root, expected_file=expected_name) if top_level_only else snapshot_dir(root)
     fresh = [f for rel, f in after.items() if before.get(rel) != f]
     partials = [f.rel for f in fresh if _PARTIAL_RE.search(f.rel) and _same_logical_name(
         _PARTIAL_RE.split(f.rel)[0], expected_name)]
