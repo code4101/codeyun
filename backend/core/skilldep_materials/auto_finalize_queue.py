@@ -305,6 +305,7 @@ def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
         command = build_command(item, prompt_file)
         try:
             proc = subprocess.run(command, cwd=REPO_ROOT, capture_output=True,
+                                  creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
                                   text=True, encoding='utf-8', errors='replace', timeout=4 * 3600,
                                   env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
         except (OSError, subprocess.TimeoutExpired) as exc:
@@ -350,11 +351,40 @@ def run_one(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
         lock.release()
 
 
+def retry_material(material_id: str, *, reason: str, hub=None) -> dict[str, Any]:
+    """Rearm one failed organizer after maintenance, preserving its prior result.
+
+    Current organize candidates only; accepted packages and active chains are
+    excluded. The new attempt retains the normal API budget and failure limit.
+    """
+    if not reason.strip():
+        raise ValueError('retry requires a maintenance reason')
+    root = queue_dir()
+    with FileLock(str(root / 'heavy.lock'), timeout=0):
+        report = scan(hub)
+        if report['busy']:
+            raise ValueError('finalize chain already running')
+        if not any(i['material_id'] == material_id for i in report['items']):
+            raise ValueError('material is not an organize candidate')
+        state = load_state(root)
+        rec = state['materials'].setdefault(material_id, {})
+        append_log(root, {'event': 'maintenance_retry', 'material_id': material_id,
+                          'reason': reason, 'previous': dict(rec)})
+        rec.update(failures=0, needs_attention=False)
+        rec.pop('attention_reported', None)
+        save_state(root, state)
+        return {'material_id': material_id, 'rearmed': True, 'reason': reason}
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('command', choices=['dry-run', 'run-one', 'state', 'migrate-api'])
+    p.add_argument('command', choices=['dry-run', 'run-one', 'state', 'migrate-api', 'retry'])
+    p.add_argument('material_id', nargs='?')
+    p.add_argument('--reason', default='', help='retry: reviewed cause and recovery action')
     args = p.parse_args(argv)
-    if args.command == 'migrate-api':
+    if args.command == 'retry':
+        out = retry_material(args.material_id, reason=args.reason)
+    elif args.command == 'migrate-api':
         out = migrate_to_api()
     elif args.command == 'state':
         out = load_state(queue_dir())

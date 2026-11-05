@@ -346,6 +346,24 @@ def _spawn(argv: list[str], log: Path, stdin_file: Path | None = None, *, header
                             creationflags=flags, env=env).pid
 
 
+def retryable_network_stop(record: dict[str, Any], started_at: str | None) -> bool:
+    """Only a fresh partial record explicitly reporting a network exception qualifies.
+
+    Old notes must not rearm a newly exhausted/access-limited crawl. Requests are
+    replayed by the crawler's checkpoint logic, within the existing failure cap.
+    """
+    if record.get('status') != 'partial' or not started_at or not record.get('finished_at'):
+        return False
+    try:
+        if dt.datetime.fromisoformat(record['finished_at']) < dt.datetime.fromisoformat(started_at):
+            return False
+    except (ValueError, TypeError):
+        return False
+    note = str((record.get('scope') or {}).get('note') or '')
+    stop = note.rsplit('停止原因：', 1)
+    return len(stop) == 2 and stop[1].startswith(('SSLError:', 'ConnectTimeout:', 'ReadTimeout:', 'ConnectionError:'))
+
+
 def tick(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
     """Reap finished jobs, reconcile stale records, then fill free site slots up to the concurrency limits."""
     from .codehub import CodeHubSkillDep
@@ -374,6 +392,14 @@ def tick(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
         if not dry_run:
             _wj(root / 'state.json', state)
         report = scan(hub, root)
+        reaped_crawls = {r['material_id'] for r in reaped if r.get('kind') == 'crawl'}
+        for item in report['items']:
+            mid = item['material_id']
+            if mid in reaped_crawls:
+                st = state['materials'][mid]
+                if retryable_network_stop(item.get('record') or {}, st.get('started_at')):
+                    st.update(adapter_done=False, failures=st.get('failures', 0) + 1,
+                              last_error='crawler stopped on a transient network exception')
         summary = summarize(report, cfg['max_bytes'])
         if dry_run:
             return {**summary, 'config': cfg, 'reconcile': reconcile(hub, report, dry_run=True),
@@ -673,13 +699,44 @@ def run_trial(mid: str) -> dict[str, Any]:
     return result
 
 
+def retry_material(material_id: str, *, reason: str, hub=None) -> dict[str, Any]:
+    """Rearm one reviewed inactive crawler, preserving history in the queue log.
+
+    Ordinary ticks stop after an adapter exits, including partial scopes. Explicit
+    maintenance can resume a recoverable failure without restarting all sources.
+    The next tick retains site locks, byte caps, acceptance and concurrency rules.
+    """
+    if not reason.strip():
+        raise ValueError('retry requires a maintenance reason')
+    from .codehub import CodeHubSkillDep
+    hub = hub or CodeHubSkillDep()
+    root = queue_dir()
+    with FileLock(str(root / 'tick.lock'), timeout=60):
+        report = scan(hub, root)
+        item = next((i for i in report['items'] if i['material_id'] == material_id), None)
+        if not item or item['tier'] != 'config' or item['blocked']:
+            raise ValueError('material is not an eligible resumable source')
+        if item['live_pids']:
+            raise ValueError('material already has a live process')
+        state = _rj(root / 'state.json', {'materials': {}})
+        st = state['materials'].setdefault(material_id, {})
+        append_log(root, {'event': 'maintenance_retry', 'material_id': material_id,
+                          'reason': reason, 'previous': dict(st)})
+        st.update(running=False, adapter_done=False, failures=0, crawl_exits=0)
+        _wj(root / 'state.json', state)
+        return {'material_id': material_id, 'rearmed': True, 'reason': reason}
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('command', choices=['dry-run', 'tick', 'state', 'trial', 'migrate-writers'])
+    p.add_argument('command', choices=['dry-run', 'tick', 'state', 'trial', 'migrate-writers', 'retry'])
     p.add_argument('material_id', nargs='?')
     p.add_argument('--restart', action='store_true', help='migrate-writers: also restart current-resource writers')
+    p.add_argument('--reason', default='', help='retry: reviewed cause and recovery action')
     args = p.parse_args(argv)
-    if args.command == 'migrate-writers':
+    if args.command == 'retry':
+        out = retry_material(args.material_id, reason=args.reason)
+    elif args.command == 'migrate-writers':
         out = migrate_writers(restart=args.restart)
     elif args.command == 'trial':
         out = run_trial(args.material_id)

@@ -158,3 +158,38 @@ def test_openai_writer_profile_uses_stronger_model():
     writer = openai_profile(res, 'writer')
     assert writer['primary']['model'] == 'gpt-6.1-sol' and writer['reasoning_effort'] == 'medium'
     assert openai_profile(res, '') is res and res['reasoning_effort'] == 'low'
+
+
+def test_maintenance_retry_is_targeted_and_rejects_live_or_ineligible_sources(tmp_path, monkeypatch):
+    import json
+    import pytest
+    from backend.core.skilldep_materials import resume_queue as rq
+    monkeypatch.setattr(rq, 'queue_dir', lambda: tmp_path)
+    item = _item('sd-1', 'a', 'config')
+    monkeypatch.setattr(rq, 'scan', lambda *a: {'items': [item]})
+    old = {'adapter_done': True, 'failures': 3, 'crawl_exits': 1}
+    (tmp_path / 'state.json').write_text(json.dumps({'materials': {'sd-1': old, 'other': old}}))
+    assert rq.retry_material('sd-1', reason='connection recovered', hub=object())['rearmed']
+    state = json.loads((tmp_path / 'state.json').read_text())['materials']
+    assert not state['sd-1']['adapter_done'] and state['sd-1']['failures'] == 0
+    assert state['other'] == old
+    assert json.loads((tmp_path / 'queue.jsonl').read_text())['previous'] == old
+    item['live_pids'] = [123]
+    with pytest.raises(ValueError, match='live'):
+        rq.retry_material('sd-1', reason='retry', hub=object())
+    item['live_pids'] = []
+    item['tier'] = 'login'
+    with pytest.raises(ValueError, match='eligible'):
+        rq.retry_material('sd-1', reason='retry', hub=object())
+
+
+def test_only_fresh_network_stop_is_automatically_retryable():
+    from backend.core.skilldep_materials import resume_queue as rq
+    record = {'status': 'partial', 'finished_at': '2026-11-05T10:01:00+08:00',
+              'scope': {'note': '已取一部分；停止原因：SSLError: TLS EOF'}}
+    assert rq.retryable_network_stop(record, '2026-11-05T10:00:00+08:00')
+    assert not rq.retryable_network_stop(record, '2026-11-05T11:00:00+08:00')
+    assert not rq.retryable_network_stop(record, None)
+    for reason in ('达到单素材 20GB 上限', '站点限流，已熔断停止：HTTP 403', '需要登录'):
+        record['scope']['note'] = '停止原因：' + reason
+        assert not rq.retryable_network_stop(record, '2026-11-05T10:00:00+08:00')

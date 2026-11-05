@@ -1202,11 +1202,15 @@ FORCED_RESTART_IDLE_WAIT_MAX_SECONDS = 1200.0
 
 def lingnet_busy_count():
     try:
-        from lingnet import busy_in
+        import importlib
+
+        import lingnet.store
 
         from backend.core.settings import get_settings
 
-        return busy_in(get_settings().data_dir / "lingnet")
+        # Reload each time so lingnet updates take effect without restarting the supervisor.
+        store = importlib.reload(lingnet.store)
+        return store.busy_in(get_settings().data_dir / "lingnet")
     except Exception as exc:
         log(f"Lingnet busy check failed; treating as idle: {exc!r}")
         return 0
@@ -1439,14 +1443,14 @@ def main():
                     if not forced_restart_wait_logged:
                         forced_restart_wait_logged = True
                         log(
-                            f"Forced backend restart waiting: lingnet has {lingnet_busy} active turn(s)/transfer(s); "
+                            f"Forced backend restart waiting: lingnet has {lingnet_busy} active turn(s)/chat run(s)/transfer(s); "
                             f"will restart when idle or after {FORCED_RESTART_IDLE_WAIT_MAX_SECONDS:.0f}s."
                         )
                     reload_trigger = None
                 elif lingnet_busy > 0:
                     log(
                         f"Forced backend restart waited {now - forced_restart_pending_since:.0f}s; lingnet still has "
-                        f"{lingnet_busy} active turn(s)/transfer(s); restarting anyway."
+                        f"{lingnet_busy} active turn(s)/chat run(s)/transfer(s); restarting anyway."
                     )
             elif reload_trigger is not None and not force_restart_requested:
                 lingnet_busy = lingnet_busy_count()
@@ -1458,7 +1462,7 @@ def main():
                     if backend_reload_deferred_since is None:
                         backend_reload_deferred_since = now
                         log(
-                            f"Backend reload deferred: lingnet has {lingnet_busy} active turn(s)/transfer(s); "
+                            f"Backend reload deferred: lingnet has {lingnet_busy} active turn(s)/chat run(s)/transfer(s); "
                             f"will reload when idle or after {LINGNET_RELOAD_DEFER_MAX_SECONDS:.0f}s."
                         )
                     reload_trigger = None

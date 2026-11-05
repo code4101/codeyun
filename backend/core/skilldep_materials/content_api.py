@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from pathlib import Path
 
 import requests
@@ -17,6 +18,20 @@ from backend.core.agents.policy import load_config
 
 class BudgetReached(RuntimeError):
     """The next uncached request would exceed this run's allowance."""
+
+
+def post_judgment(url: str, **kwargs):
+    """Retry TLS/connection setup failures, bounded to the same model and endpoint.
+
+    Read timeouts may follow a billed response and are never retried here.
+    """
+    for attempt in range(3):
+        try:
+            return requests.post(url, **kwargs)
+        except (requests.exceptions.SSLError, requests.exceptions.ConnectTimeout):
+            if attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
 
 
 def judge_document(text: str, title: str, *, cache_dir: Path, allow_request: bool = True) -> dict:
@@ -45,7 +60,7 @@ def judge_document(text: str, title: str, *, cache_dir: Path, allow_request: boo
         schema = {'type': 'object', 'properties': {
             'usable': {'type': 'boolean'}, 'title': {'type': 'string'}, 'reason': {'type': 'string'}},
             'required': ['usable', 'title', 'reason'], 'additionalProperties': False}
-        response = requests.post('https://api.openai.com/v1/chat/completions',
+        response = post_judgment('https://api.openai.com/v1/chat/completions',
             headers={'Authorization': 'Bearer ' + str(runtime.get('api_key') or '')},
             json={'model': route['model'], 'reasoning_effort': resource['reasoning_effort'],
                   'max_completion_tokens': 1024,

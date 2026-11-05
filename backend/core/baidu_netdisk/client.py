@@ -118,7 +118,7 @@ SHARE_HEADER_RE = re.compile(r"^已选择(\d+)个文件$")
 # column (row 1 centre 50,359).  Checked: blue fill; empty: grey outline (no blue).  Per profile,
 # header-text x minus the offset predicts the column; a checked box in the frame is measured and
 # used instead.  Unprofiled frames are never clicked (the old CSS guess of 37 px landed at x~61).
-SHARE_CHECKBOX_PROFILES = {(1920, 1152): 48}
+SHARE_CHECKBOX_PROFILES = {(1920, 1152): 48, (1213, 864): 26}
 SHARE_CHECKBOX_TOLERANCE = 6  # px between predicted and measured column (OCR header x is approximate)
 SHARE_SAVE = "保存到网盘"
 # Extraction page of the 资源分享 tab (observed): code box, 提取文件 button and, on rejection, a red
@@ -1096,7 +1096,9 @@ def native_own_path(native: dict | None, screen: Screen) -> tuple[list[str] | No
 
     * provenance: the read is of the window ``screen`` was captured from (same identity), by the
       official app, untruncated, and started after that capture, within NATIVE_MAX_AGE;
-    * ``screen`` itself is the own file view (:func:`own_file_view`);
+    * ``screen`` itself is the own file view (:func:`own_file_view`), or has
+      the own-file navigation and list header when the root's recent strip
+      is scrolled away; the native route/path below must still prove ownership;
     * exactly one own Document: top-level, named NATIVE_DOCUMENT_NAME, its value a local file URI
       ending in NATIVE_INDEX_SUFFIX (a second one, even nested, refuses); besides it at most the one
       nested official AI search panel (:func:`_native_aipan_panel`); any other Document refuses;
@@ -1117,7 +1119,11 @@ def native_own_path(native: dict | None, screen: Screen) -> tuple[list[str] | No
     documents = native.get("documents")
     if native.get("truncated") is not False or not isinstance(documents, list):
         return None, "documents_truncated"
-    if not own_file_view(screen):
+    own_navigation = (list_header(screen) is not None
+                      and len(screen.find("首页", left_of=screen.size[0] * .06, below=screen.size[1] * .12)) == 1
+                      and len(screen.find("我的分享", above=screen.size[1] * .2)) == 1
+                      and len(screen.find("回收站", above=screen.size[1] * .2)) == 1)
+    if not own_file_view(screen) and not own_navigation:
         return None, "not_own_view"
     indexes = [d for d in documents if _native_index(str(d.get("value") or "")) is not None]
     if len(indexes) > 1:
@@ -1718,6 +1724,37 @@ class NetdiskClient:
         screen = self.act(screen, main, action="key", key="select_all")
         self.lease_check()
         self.driver.input(screen.frame, action="type", text=f"{url}?pwd={code}")  # exactly once per call
+
+    def open_share(self, share_url: str, *, pwd: str | None = None,
+                   opener: str = "address_bar") -> Screen:
+        """Open once and observe a populated share list, bounded by ``poll_attempts``.
+
+        No transfer is submitted here. Extraction failures remain explicit; no
+        Enter, blind retry or alternate opener is used. Asset-backed clients
+        additionally track their tab and require the configured share scene.
+        """
+        if opener not in SHARE_OPENERS:
+            raise ValueError(f"opener 必须是 {'/'.join(SHARE_OPENERS)}")
+        url, code = parse_share_url(share_url, pwd)
+        main = self.main_window()
+        known = {w.get("id") for w in self.client_windows()}
+        if opener == "address_bar":
+            self._open_share_address_bar(main, url, code)
+        else:
+            self.lease_check()
+            self.driver.open_scheme(share_scheme_url(url, code))
+            self.lease_check()
+            self.driver.activate(main)
+        screen = self._await_share_list(main, lambda sc: _share_header(sc) is not None and bool(share_root_rows(sc)))
+        if any(w.get("id") not in known for w in self.client_windows()):
+            raise StepFailed("share_opened_extra_window")
+        if screen is None:
+            raise StepFailed("share_list_not_visible")
+        return screen
+
+    def close_share(self) -> dict:
+        """Legacy provider owns no tab. Asset-backed clients close their proven tab."""
+        return {"status": "not_owned"}
 
     def _not_submitted(self, key: str, exc: Exception, secrets: tuple[str, ...] = ()) -> TransferResult:
         code = getattr(exc, "code", type(exc).__name__)
@@ -2658,7 +2695,7 @@ class NetdiskClient:
 
     def download_share(self, share_url: str, item_name: str, local_dir: str | os.PathLike, *,
                        client_download_dir: str | os.PathLike, expected_size: int, pwd: str | None = None,
-                       expected_sha256: str | None = None) -> TransferResult:
+                       expected_sha256: str | None = None, opener: str = "scheme") -> TransferResult:
         """EXPERIMENTAL, not verified end to end: open a share link, tick one top-level item, press 下载 once, collect.
 
         The ``baiduyunguanjia://evoked-sharelink`` payload, the checkbox offset
@@ -2684,26 +2721,16 @@ class NetdiskClient:
             before = snapshot_dir(client_download_dir)
             write_manifest(manifest, client_download_dir, before)
             main = self.main_window()
-            known = {w.get("id") for w in self.client_windows()}
-            self.lease_check()
-            self.driver.open_scheme(share_scheme_url(url, code))  # exactly once per call
-            self.lease_check()
-            self.driver.activate(main)
-            screen = self._await_share_list(main, lambda sc: bool(_share_rows(sc, item_name)))
-            extra = [w for w in self.client_windows() if w.get("id") not in known]
-            if extra:  # the scheme spawned a window this flow does not model
-                raise StepFailed("share_opened_extra_window",
-                                 windows=[(w.get("title"), w.get("width"), w.get("height")) for w in extra])
-            if screen is None:
-                raise StepFailed("share_list_not_visible")
+            screen = self.open_share(url, pwd=code, opener=opener)
             header, count = _share_header(screen)
-            if count != 0:
-                raise StepFailed("share_selection_not_empty", selected=count)
+            anchor = share_checkbox_anchor(screen, header, count)
+            if count:
+                screen, header = self._clear_share_selection(main, screen, header, anchor, count,
+                                                              len(share_root_rows(screen)))
             rows = _share_rows(screen, item_name)
             if len(rows) != 1:
                 raise StepFailed("share_item_ambiguous", matches=[_brief(r) for r in rows])
             width, height = screen.size
-            anchor = share_checkbox_anchor(screen, header, count)
             screen = self.act(screen, main, action="click", x=anchor["x"] / width, y=_cy(rows[0]) / height, button="left")
             after = _share_header(screen)
             row = _share_rows(screen, item_name)
@@ -2712,7 +2739,7 @@ class NetdiskClient:
                 raise StepFailed("share_selection_unverified", header=after and _brief(after[0]), texts=screen.texts()[:60])
             button = _share_download_button(screen, after[0])
         except Exception as exc:
-            return self._not_submitted(key, exc)
+            return self._not_submitted(key, exc, _share_secrets(url, code))
         self.ledger.update(key, "submitted", via="official_client_gui_share", manifest=os.fspath(manifest), name=item_name,
                            expected_size=expected_size, expected_sha256=_upper(expected_sha256), local_dir=local_dir,
                            link=link_id, experimental=True)
@@ -2721,7 +2748,8 @@ class NetdiskClient:
             self.lease_check()
             self.driver.input(screen.frame, action="click", x=bx, y=by, button="left")
         except Exception as exc:
-            return TransferResult("state_unknown", "collect_do_not_resubmit", key, {"error": str(exc), "manifest": os.fspath(manifest)})
+            return TransferResult("state_unknown", "collect_do_not_resubmit", key,
+                                  {"error": _redact_secrets(str(exc), _share_secrets(url, code)), "manifest": os.fspath(manifest)})
         return self.collect(key, client_download_dir, before, item_name, expected_size, local_dir, expected_sha256)
 
     # -- save share into the own netdisk (experimental: destination bar/picker labels provisional) ---
@@ -2782,21 +2810,7 @@ class NetdiskClient:
             _, existing, complete = self._list_dir_entries(main, screen)
             if not complete:
                 raise StepFailed("target_listing_incomplete", entries=len(existing))
-            known = {w.get("id") for w in self.client_windows()}
-            if opener == "address_bar":
-                self._open_share_address_bar(main, url, code)
-            else:
-                self.lease_check()
-                self.driver.open_scheme(share_scheme_url(url, code))  # exactly once per call
-                self.lease_check()
-                self.driver.activate(main)
-            screen = self._await_share_list(main, lambda sc: _share_header(sc) is not None and bool(share_root_rows(sc)))
-            extra = [w for w in self.client_windows() if w.get("id") not in known]
-            if extra:
-                raise StepFailed("share_opened_extra_window",
-                                 windows=[(w.get("title"), w.get("width"), w.get("height")) for w in extra])
-            if screen is None:
-                raise StepFailed("share_list_not_visible")
+            screen = self.open_share(url, pwd=code, opener=opener)
             header, count = _share_header(screen)
             rows = share_root_rows(screen)
             names = [_norm_name(r) for r in rows]
@@ -2849,6 +2863,10 @@ class NetdiskClient:
         reported = self._observe_save_outcome(main)
         if reported:
             self.ledger.update(key, "submitted", client_reported=reported)
+        try:
+            self.close_share()  # navigation only; never change submission state for a cleanup failure
+        except Exception:
+            pass  # the asset provider reports cleanup independently of destination verification
         return self.verify_save_share(key)
 
     def _choose_destination(self, main: str, screen: Screen, parts: list[str]) -> tuple[Screen, list[str] | None]:

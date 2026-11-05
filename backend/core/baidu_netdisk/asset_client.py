@@ -220,6 +220,8 @@ class AssetNetdiskClient(NetdiskClient):
         self.capability_ttl = capability_ttl
         self.clock = clock
         self._versions: dict[str, str] = {}  # window identity (with process generation) -> exe version
+        self._owned_share: str | None = None
+        self._share_cleanup = {"status": "not_owned"}
         self._observations: OrderedDict[str, dict] = OrderedDict()
         self._capabilities: dict[str, dict] = {}
         self._active: dict | None = None  # capability whose single input is in flight
@@ -671,6 +673,166 @@ class AssetNetdiskClient(NetdiskClient):
 
     # -- provider-internal navigation fixes (validated on the real client) -----
 
+    def clear_share_address(self) -> dict:
+        """Clear a retained share URL using its matched ×, without focusing/reopening it.
+
+        Clicking a retained URL reopens that old share before Ctrl+A can run on
+        8.1.6. The calibrated clear icon avoids spawning an unintended second tab.
+        Placeholder fields need no input; unknown clear icons are refused.
+        """
+        from .client import address_bar_field, ADDRESS_BAR_LINK_RE
+        main = self.main_window()
+        screen, obs, png, doc = self._capture(main)
+        field = address_bar_field(screen)
+        if not ADDRESS_BAR_LINK_RE.match(str(field.get("text") or "").lstrip("Q ")):
+            return {"status": "already_empty"}
+        hit = match_shape(self.store, png, scene_id="share-address", shape_id="address-clear",
+                          profile=self.profile, ocr_document=doc)
+        if hit["status"] != "matched":
+            raise StepFailed("share_address_clear_not_proven", evidence_capture_id=obs["capture_id"])
+        x, y, w, h = hit["bbox"]
+        cleared = self.act(screen, main, action="click", x=(x+w/2)/screen.size[0],
+                           y=(y+h/2)/screen.size[1], button="left")
+        fresh_field = address_bar_field(cleared)
+        if ADDRESS_BAR_LINK_RE.match(str(fresh_field.get("text") or "").lstrip("Q ")):
+            raise StepFailed("share_address_not_cleared")
+        return {"status": "cleared"}
+
+    def _open_share_address_bar(self, main: str, url: str, code: str) -> None:
+        self.clear_share_address()
+        super()._open_share_address_bar(main, url, code)
+
+    def open_share(self, share_url: str, *, pwd: str | None = None,
+                   opener: str = "address_bar") -> Screen:
+        """Own one new share tab, then require its populated scene before business input.
+
+        Existing resource tabs are left intact and reported for explicit review.
+        Ownership is fenced by the process-generation window id and one-tab
+        precondition, and retained even when opening times out so cleanup can run.
+        """
+        if opener != "address_bar":
+            raise StepFailed("open_scheme_not_supported")
+        if self._owned_share is not None:
+            raise StepFailed("share_tab_already_owned")
+        main = self.prepare_window("main")["window_id"]
+        before = self.observe(main)
+        top_tab_home(before)
+        # Nothing may be closed merely because its label resembles our tab.
+        if any(140 < line["x"] < before.size[0] * .75 and line["y"] < 35 for line in before.lines):
+            raise StepFailed("existing_tabs_require_review")
+        self._owned_share = main
+        self._share_cleanup = {"status": "pending"}
+        screen = super().open_share(share_url, pwd=pwd, opener=opener)
+        obs = self.observe_assets(main)
+        if obs["scene_id"] != "resource-share" or obs["recognition"]["status"] != "matched":
+            raise StepFailed("share_scene_not_recognized", observation_id=obs["observation_id"],
+                             evidence_capture_id=obs["capture_id"])
+        return self.observe(main)
+
+    def close_share(self, *, owned_only: bool = True) -> dict:
+        """Close the one proven resource tab, then read back a tab-free home.
+
+        ``owned_only=False`` is an explicit recovery action for a tab left by
+        an interrupted run. No shortcut, main-window close or retry is used.
+        A modal or changed tab strip is left for review. Explicit recovery may
+        close one calibrated tab and report that other tabs remain.
+        """
+        main = self._owned_share
+        if owned_only and self._share_cleanup.get("status") == "close_outcome_unknown":
+            return dict(self._share_cleanup)  # one close only; inspect before any explicit recovery
+        if main is None and owned_only:
+            return dict(self._share_cleanup)
+        main = main or self.main_window()
+        if self.main_window() != main:
+            raise StepFailed("share_tab_window_changed")
+        # A previous close leaves the pointer over the next tab's ×. Remove
+        # its hover background before matching the calibrated close template.
+        self.driver.park_pointer(self.observe(main).frame)
+        self.account.wait_ready()
+        screen, obs, png, doc = self._capture(main)
+        if screen.find("取消") or screen.find("确定"):
+            raise StepFailed("share_tab_modal_open", evidence_capture_id=obs["capture_id"])
+        # This asset describes the tab strip only; the page may be loading,
+        # showing an extraction error or already back on the own-file view.
+        hits = {shape: match_shape(self.store, png, scene_id="resource-share-tab", shape_id=shape,
+                                   profile=self.profile, ocr_document=doc)
+                for shape in ("home", "tab", "close")}
+        if any(hit["status"] != "matched" for hit in hits.values()):
+            raise StepFailed("share_tab_not_proven", evidence_capture_id=obs["capture_id"])
+        if owned_only and any(270 < line["x"] < screen.size[0] * .75 and line["y"] < 35 for line in screen.lines):
+            raise StepFailed("share_tab_strip_changed")
+        x, y, w, h = hits["close"]["bbox"]
+        self.lease_check()
+        self.driver.input(screen.frame, action="click", x=(x+w/2)/screen.size[0],
+                          y=(y+h/2)/screen.size[1], button="left")
+        self._share_cleanup = {"status": "close_outcome_unknown", "capture_id": obs["capture_id"]}
+        self.sleep(self.settle)
+        if not owned_only:
+            remaining = self.observe(main)
+            if any(140 < line["x"] < remaining.size[0]*.75 and line["y"] < 35 for line in remaining.lines):
+                return {"status": "closed_one_remaining_tabs", "capture_id": obs["capture_id"]}
+        self.clear_share_address()
+        for _ in range(self.poll_attempts):
+            self.sleep(self.settle)
+            after = self.observe_assets(main)
+            if after["scene_id"] in ("own-root", "own-directory") and after["recognition"]["status"] == "matched":
+                fresh = self.observe(main)
+                if not any(140 < line["x"] < fresh.size[0]*.75 and line["y"] < 35 for line in fresh.lines):
+                    self._owned_share = None
+                    self._share_cleanup = {"status": "closed", "capture_id": after["capture_id"]}
+                    return dict(self._share_cleanup)
+        return dict(self._share_cleanup)
+
+    def _run_share(self, operation: Callable, *args, **kwargs):
+        """Share submission and cleanup are orthogonal; cleanup never releases an unknown submit."""
+        if self._owned_share is None:
+            self._share_cleanup = {"status": "not_owned"}
+        result = None
+        try:
+            result = operation(*args, **kwargs)
+            return result
+        finally:
+            if self._owned_share is not None:
+                try:
+                    self.close_share()
+                except Exception as exc:
+                    status = self._share_cleanup.get("status")
+                    self._share_cleanup = {**self._share_cleanup,
+                                           "status": "close_outcome_unknown" if status == "close_outcome_unknown" else "needs_review",
+                                           "reason": getattr(exc, "code", type(exc).__name__)}
+            if result is not None:
+                result.facts["cleanup"] = dict(self._share_cleanup)
+                record = self.ledger.get(result.key)
+                if record is not None:
+                    self.ledger.update(result.key, record["state"], cleanup=dict(self._share_cleanup))
+
+    def save_share(self, share_url: str, target_dir: str, **options):
+        """Formal save flow with profile/scene gates and owned-tab cleanup on every exit."""
+        return self._run_share(super().save_share, share_url, target_dir, **options)
+
+    def download_share(self, share_url: str, item_name: str, local_dir, **options):
+        """Formal single-file share download; preselection is cleared, never blindly trusted."""
+        options.setdefault("opener", "address_bar")
+        return self._run_share(super().download_share, share_url, item_name, local_dir, **options)
+
+    def inspect_share(self, share_url: str, *, pwd: str | None = None) -> dict:
+        """Open/list/close one external share without saving or downloading anything.
+
+        Failure diagnostics expose only stable codes and capture ids. This is
+        also the real-client acceptance entry for new share scenes.
+        """
+        from .client import share_root_rows, _norm_name
+        try:
+            screen = self.open_share(share_url, pwd=pwd)
+            result = {"status": "listed", "names": [_norm_name(r) for r in share_root_rows(screen)]}
+        except Exception as exc:
+            result = {"status": "needs_review", "reason": getattr(exc, "code", type(exc).__name__)}
+        try:
+            result["cleanup"] = self.close_share()
+        except Exception as exc:
+            result["cleanup"] = {"status": "needs_review", "reason": getattr(exc, "code", type(exc).__name__)}
+        return result
+
     def open_remote_dir(self, remote_dir: str, *, create_missing: bool = False) -> tuple[str, Screen]:
         """Every legacy native upload/download enters here: prepare the main window, then the base flow."""
         self.prepare_window("main")
@@ -792,7 +954,7 @@ class AssetNetdiskClient(NetdiskClient):
         Then observation only until the own list header and a proven path show (the
         transfer page also has a 文件/大小 header, so a header alone is no proof).
         """
-        if own_file_view(screen):
+        if own_file_view(screen) or self.native_path(screen)[0] is not None:
             return screen
         width, height = screen.size
         if screen.find(SIDE_NAV_HOME, left_of=width * .06, below=height * .12):
@@ -800,15 +962,17 @@ class AssetNetdiskClient(NetdiskClient):
         else:
             home = top_tab_home(screen)
         screen = self.click_box(screen, main, home)
-        if own_file_view(screen):
+        if own_file_view(screen) or self.native_path(screen)[0] is not None:
             return screen
-        polled = self._poll(main, own_file_view)
+        polled = self._poll(main, lambda s: own_file_view(s) or self.native_path(s)[0] is not None)
         if polled is None:
             raise StepFailed("own_file_view_not_verified")  # no texts: the left tab may show share content
         return polled
 
     def _to_root(self, main: str, screen: Screen) -> Screen:
-        path = self.current_path(screen)
+        path, _ = self.native_path(screen)
+        if path is None:
+            path = self.current_path(screen)
         if path == []:
             return screen
         if path is None:  # no provable crumb and no root-home evidence: fail closed

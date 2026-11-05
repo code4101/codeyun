@@ -128,7 +128,8 @@ def main(argv: list[str] | None = None) -> int:
     share_help = ("【实验性，未经真实端到端验证】经官方客户端打开分享链接，勾选根目录单个文件并下载（不覆盖）。"
                   "唤起协议与表格几何仅来自官方静态主程序，结果须人工复核")
     p = sub.add_parser("download-share", help=share_help, description=share_help)
-    p.add_argument("--url", required=True, help="https://pan.baidu.com/s/<surl>，可带 ?pwd=")
+    p.add_argument("--url", help="https://pan.baidu.com/s/<surl>，可带 ?pwd=；建议改用 --request-file")
+    p.add_argument("--request-file", help='本地 JSON：{"url":..., "pwd":...}')
     p.add_argument("--pwd-env", help="从该环境变量读取 4 位提取码（避免出现在进程参数中）")
     p.add_argument("--item", required=True, help="分享根目录下的文件名")
     p.add_argument("--local-dir", required=True)
@@ -156,6 +157,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--key", required=True)
     gui_args(p)
     p = sub.add_parser("inspect-save-picker", help="只读诊断：截帧+OCR 报告保存文件夹选择器、底栏目标与图标点击位，不发输入")
+    gui_args(p)
+    p = sub.add_parser("inspect-share", help="正式场景入口：打开、列出、关闭一个分享；不保存或下载")
+    p.add_argument("--request-file", required=True, help='本地 JSON：{"url":..., "pwd":...}')
     gui_args(p)
 
     p = sub.add_parser("resume", help="续收已提交的下载：只读文件系统并按账本记录迁移，不发 GUI 输入、不重提")
@@ -191,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
         out = run_quota(args)
     elif args.cmd == "mkdir":
         out = run_mkdir(args)
-    elif args.cmd in {"save-share", "verify-save-share", "inspect-save-picker"}:
+    elif args.cmd in {"save-share", "verify-save-share", "inspect-save-picker", "inspect-share"}:
         out = run_save_share(args)
     elif args.cmd in {"upload", "download", "download-share"}:
         out = run_gui(args)
@@ -256,16 +260,26 @@ def run_resume(args) -> dict:
 
 def run_gui(args) -> dict:
     from backend.core.baidu_netdisk.client import NetdiskClient
+    if args.cmd == "download-share":
+        from backend.core.baidu_netdisk.automation import NetdiskAutomation
+        from backend.core.baidu_netdisk.automation_config import load_automation_config
+        req = json.loads(Path(args.request_file).read_text(encoding="utf-8")) if args.request_file else {}
+        url = args.url or req.get("url")
+        pwd = os.environ.get(args.pwd_env) if args.pwd_env else req.get("pwd")
+        if not url:
+            raise SystemExit("download-share 需要 --request-file 或 --url")
+        service = NetdiskAutomation(load_automation_config())
+        service.ledger = _ledger(args)  # keep the CLI's status/resume ledger contract
+        with service.native(owner=args.owner, lease_token=args.lease_token) as ctx:
+            return ctx.client.download_share(url, args.item, args.local_dir,
+                client_download_dir=args.client_download_dir, expected_size=args.size, pwd=pwd,
+                expected_sha256=args.sha256).to_dict()
     ledger = _ledger(args)
     with _lease(args) as check:
         check()
         client = NetdiskClient(ledger=ledger, lease_check=check)
         if args.cmd == "upload":
             result = client.upload_file(args.path, args.remote_dir)
-        elif args.cmd == "download-share":
-            pwd = os.environ.get(args.pwd_env) if args.pwd_env else None
-            result = client.download_share(args.url, args.item, args.local_dir, client_download_dir=args.client_download_dir,
-                                           expected_size=args.size, pwd=pwd, expected_sha256=args.sha256)
         else:
             result = client.download_file(args.remote_path, args.local_dir, client_download_dir=args.client_download_dir,
                                           expected_size=args.size, expected_sha256=args.sha256)
@@ -297,11 +311,16 @@ def save_share_request(args) -> dict:
 
 
 def run_save_share(args) -> dict:
-    from backend.core.baidu_netdisk.client import NetdiskClient
+    from backend.core.baidu_netdisk.automation import NetdiskAutomation
+    from backend.core.baidu_netdisk.automation_config import load_automation_config
     req = save_share_request(args) if args.cmd == "save-share" else None
-    with _lease(args) as check:
-        check()
-        client = NetdiskClient(ledger=_ledger(args), lease_check=check)
+    service = NetdiskAutomation(load_automation_config())
+    service.ledger = _ledger(args)
+    with service.native(owner=args.owner, lease_token=args.lease_token) as ctx:
+        client = ctx.client
+        if args.cmd == "inspect-share":
+            request = json.loads(Path(args.request_file).read_text(encoding="utf-8"))
+            return client.inspect_share(request["url"], pwd=request.get("pwd"))
         if args.cmd == "inspect-save-picker":
             return client.observe_save_picker()
         if req is None:

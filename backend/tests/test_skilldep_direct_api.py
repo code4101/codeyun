@@ -5,6 +5,48 @@ import pytest
 from backend.core.skilldep_materials import api_finalize as af, content_api as api
 
 
+def test_connection_failures_are_bounded_and_read_timeouts_are_not_replayed(monkeypatch):
+    calls = []
+    monkeypatch.setattr(api.time, 'sleep', lambda _: None)
+
+    def fail(*args, **kwargs):
+        calls.append(kwargs)
+        raise api.requests.exceptions.SSLError('handshake EOF')
+
+    monkeypatch.setattr(api.requests, 'post', fail)
+    with pytest.raises(api.requests.exceptions.SSLError):
+        api.post_judgment('https://api.openai.com/v1/chat/completions', json={'model': 'fixed'})
+    assert len(calls) == 3 and all(c['json']['model'] == 'fixed' for c in calls)
+    calls.clear()
+
+    def read_timeout(*args, **kwargs):
+        calls.append(kwargs)
+        raise api.requests.exceptions.ReadTimeout('response unknown')
+
+    monkeypatch.setattr(api.requests, 'post', read_timeout)
+    with pytest.raises(api.requests.exceptions.ReadTimeout):
+        api.post_judgment('https://api.openai.com/v1/chat/completions')
+    assert len(calls) == 1
+
+
+def test_organizer_retry_preserves_history_and_excludes_accepted_or_busy(tmp_path, monkeypatch):
+    from backend.core.skilldep_materials import auto_finalize_queue as q
+    monkeypatch.setattr(q, 'queue_dir', lambda: tmp_path)
+    report = {'items': [{'material_id': 'sd-one'}], 'busy': []}
+    monkeypatch.setattr(q, 'scan', lambda hub: report)
+    q.save_state(tmp_path, {'materials': {'sd-one': {
+        'failures': 3, 'needs_attention': True, 'attention_reported': True}}})
+    assert q.retry_material('sd-one', reason='network repaired')['rearmed']
+    assert q.load_state(tmp_path)['materials']['sd-one'] == {'failures': 0, 'needs_attention': False}
+    assert json.loads((tmp_path / 'queue.jsonl').read_text())['previous']['failures'] == 3
+    report['items'] = []
+    with pytest.raises(ValueError, match='candidate'):
+        q.retry_material('sd-accepted', reason='retry')
+    report['busy'] = ['running']
+    with pytest.raises(ValueError, match='running'):
+        q.retry_material('sd-one', reason='retry')
+
+
 def test_http_judgment_is_cached_and_never_sends_tools(monkeypatch, tmp_path):
     from backend.core import system_ai_resources
     monkeypatch.setattr(system_ai_resources, 'resolve_system_ai_resource', lambda **kw: {

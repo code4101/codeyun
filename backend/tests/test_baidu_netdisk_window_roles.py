@@ -47,6 +47,16 @@ def test_duplicate_exact_profile_stays_ambiguous():
     assert ids(role_rows(windows, specs, "main", reader(live))) == ["m", "m2"]
 
 
+def test_resource_share_title_keeps_main_identity_without_accepting_arbitrary_suffixes():
+    specs = window_specs([MAIN, AUX], PROFILE)
+    window = {**WINDOWS[0], "title": "百度网盘 · 资源分享"}
+    assert ids(role_rows([window], specs, "main", reader(LIVE))) == ["m"]
+    assert role_rows([{**window, "title": "百度网盘 · 未知窗口"}], specs, "main", reader(LIVE)) == []
+    assert role_rows([window], specs, "transfer-panel", reader(LIVE)) == []
+    wrong_size = {**LIVE, "m": {**LIVE["m"], "width": 800}}
+    assert role_rows([window], specs, "main", reader(wrong_size)) == []
+
+
 def test_settings_matches_live_client_not_outer_row():
     specs = window_specs([MAIN, SETTINGS], PROFILE)
     windows = [{"id": "s", "title": SETTINGS_TITLE, "width": 725, "height": 477}]

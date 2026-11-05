@@ -1246,7 +1246,20 @@ def test_cli_request_file_keeps_secrets_out_of_argv(tmp_path, monkeypatch, capsy
             seen.update(url=url, target=target, pwd=pwd, items=items, opener=opener)
             from backend.core.baidu_netdisk.client import TransferResult
             return TransferResult("remote_present", "business_verify_content", "k", {"target_dir": target})
-    monkeypatch.setattr("backend.core.baidu_netdisk.client.NetdiskClient", Stub)
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    class Service:
+        def __init__(self, config):
+            pass
+
+        @contextmanager
+        def native(self, *, owner, lease_token):
+            assert lease_token == "T"
+            yield SimpleNamespace(client=Stub())
+
+    monkeypatch.setattr("backend.core.baidu_netdisk.automation.NetdiskAutomation", Service)
+    monkeypatch.setattr("backend.core.baidu_netdisk.automation_config.load_automation_config", lambda: None)
     argv = ["save-share", "--request-file", str(req), "--lease-token", "T", "--ledger", str(tmp_path / "l.json")]
     monkeypatch.setattr(cli, "_lease", lambda args: _null_lease())
     cli.main(argv)
