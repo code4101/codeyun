@@ -673,6 +673,40 @@ class AssetNetdiskClient(NetdiskClient):
 
     # -- provider-internal navigation fixes (validated on the real client) -----
 
+    def dismiss_address_suggestions(self) -> dict:
+        """Blur a proven search dropdown through the active tab, never a blank click.
+
+        Clearing/pasting a URL can leave this dropdown above the share rows.
+        A share tab is clicked only when its calibrated identity matches;
+        otherwise the sole Home tab is used. No Escape or second paste occurs.
+        """
+        main = self.main_window()
+        screen, obs, png, doc = self._capture(main)
+        if not screen.find("搜索历史") or not screen.find("猜你想搜"):
+            return {"status": "not_visible"}
+        tabs = [line for line in screen.lines if 140 < line["x"] < screen.size[0] * .75 and line["y"] < 35]
+        if tabs:
+            # While loading the title is clipped and the tab is narrower. Only
+            # observe until its calibrated identity is ready; never click it early.
+            for _ in range(self.poll_attempts):
+                hit = match_shape(self.store, png, scene_id="resource-share-tab", shape_id="tab",
+                                  profile=self.profile, ocr_document=doc)
+                if hit["status"] == "matched":
+                    break
+                self.sleep(self.settle)
+                screen, obs, png, doc = self._capture(main)
+            if hit["status"] != "matched" or any(270 < line["x"] < screen.size[0] * .75 and line["y"] < 35 for line in screen.lines):
+                raise StepFailed("address_dropdown_tab_not_proven", evidence_capture_id=obs["capture_id"])
+            x, y, w, h = hit["bbox"]
+            # Keep away from the tab's close button.
+            tab = {"x": x, "y": y, "w": w * .5, "h": h}
+        else:
+            tab = top_tab_home(screen)
+        fresh = self.click_box(screen, main, tab)
+        if fresh.find("搜索历史") and fresh.find("猜你想搜"):
+            raise StepFailed("address_dropdown_not_dismissed")
+        return {"status": "dismissed"}
+
     def clear_share_address(self) -> dict:
         """Clear a retained share URL using its matched ×, without focusing/reopening it.
 
@@ -696,11 +730,27 @@ class AssetNetdiskClient(NetdiskClient):
         fresh_field = address_bar_field(cleared)
         if ADDRESS_BAR_LINK_RE.match(str(fresh_field.get("text") or "").lstrip("Q ")):
             raise StepFailed("share_address_not_cleared")
+        self.dismiss_address_suggestions()
         return {"status": "cleared"}
 
     def _open_share_address_bar(self, main: str, url: str, code: str) -> None:
         self.clear_share_address()
         super()._open_share_address_bar(main, url, code)
+
+    def _await_share_list(self, main: str, listed: Callable[[Screen], bool]) -> Screen | None:
+        """Wait for rows or the delayed search dropdown; dismiss that dropdown once."""
+        from .client import share_extraction_state
+        def dropdown(screen):
+            return bool(screen.find("搜索历史") and screen.find("猜你想搜"))
+        first = self._poll(main, lambda screen: listed(screen) or dropdown(screen)
+                           or share_extraction_state(screen) == "rejected")
+        if first is None:
+            return super()._await_share_list(main, listed)
+        if listed(first):
+            return first
+        if dropdown(first):
+            self.dismiss_address_suggestions()
+        return super()._await_share_list(main, listed)
 
     def open_share(self, share_url: str, *, pwd: str | None = None,
                    opener: str = "address_bar") -> Screen:
@@ -722,7 +772,11 @@ class AssetNetdiskClient(NetdiskClient):
             raise StepFailed("existing_tabs_require_review")
         self._owned_share = main
         self._share_cleanup = {"status": "pending"}
-        screen = super().open_share(share_url, pwd=pwd, opener=opener)
+        try:
+            screen = super().open_share(share_url, pwd=pwd, opener=opener)
+        except StepFailed as exc:
+            evidence = self.observe_assets(main)
+            raise StepFailed(exc.code, **{**exc.facts, "evidence_capture_id": evidence["capture_id"]}) from None
         obs = self.observe_assets(main)
         if obs["scene_id"] != "resource-share" or obs["recognition"]["status"] != "matched":
             raise StepFailed("share_scene_not_recognized", observation_id=obs["observation_id"],
@@ -775,7 +829,7 @@ class AssetNetdiskClient(NetdiskClient):
         for _ in range(self.poll_attempts):
             self.sleep(self.settle)
             after = self.observe_assets(main)
-            if after["scene_id"] in ("own-root", "own-directory") and after["recognition"]["status"] == "matched":
+            if after["scene_id"] in ("own-root", "own-directory", "own-root-compact") and after["recognition"]["status"] == "matched":
                 fresh = self.observe(main)
                 if not any(140 < line["x"] < fresh.size[0]*.75 and line["y"] < 35 for line in fresh.lines):
                     self._owned_share = None
@@ -827,6 +881,8 @@ class AssetNetdiskClient(NetdiskClient):
             result = {"status": "listed", "names": [_norm_name(r) for r in share_root_rows(screen)]}
         except Exception as exc:
             result = {"status": "needs_review", "reason": getattr(exc, "code", type(exc).__name__)}
+            if isinstance(exc, StepFailed) and exc.facts.get("evidence_capture_id"):
+                result["evidence_capture_id"] = exc.facts["evidence_capture_id"]
         try:
             result["cleanup"] = self.close_share()
         except Exception as exc:
@@ -954,7 +1010,7 @@ class AssetNetdiskClient(NetdiskClient):
         Then observation only until the own list header and a proven path show (the
         transfer page also has a 文件/大小 header, so a header alone is no proof).
         """
-        if own_file_view(screen) or self.native_path(screen)[0] is not None:
+        if own_file_view(screen):
             return screen
         width, height = screen.size
         if screen.find(SIDE_NAV_HOME, left_of=width * .06, below=height * .12):
@@ -962,17 +1018,15 @@ class AssetNetdiskClient(NetdiskClient):
         else:
             home = top_tab_home(screen)
         screen = self.click_box(screen, main, home)
-        if own_file_view(screen) or self.native_path(screen)[0] is not None:
+        if own_file_view(screen):
             return screen
-        polled = self._poll(main, lambda s: own_file_view(s) or self.native_path(s)[0] is not None)
+        polled = self._poll(main, own_file_view)
         if polled is None:
             raise StepFailed("own_file_view_not_verified")  # no texts: the left tab may show share content
         return polled
 
     def _to_root(self, main: str, screen: Screen) -> Screen:
-        path, _ = self.native_path(screen)
-        if path is None:
-            path = self.current_path(screen)
+        path = self.current_path(screen)
         if path == []:
             return screen
         if path is None:  # no provable crumb and no root-home evidence: fail closed

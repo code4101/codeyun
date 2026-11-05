@@ -120,16 +120,34 @@ def test_group_turn_debounces_splits_focus_and_moves_cursor_on_accept(tmp_path):
     assert worker.step() == 'idle'  # 已提交的永不再提交
 
 
-def test_messages_arriving_during_execution_are_submitted_once_next_turn(tmp_path):
+def test_messages_arriving_during_execution_join_same_task_before_delivery(tmp_path):
     relay = FakeRelay({'status': 'ok', 'text': '一'}, {'status': 'ok', 'text': '二'})
     worker, inbox, clock, store, sent, _, chat = build(tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
     inbox.add('@管家 第一个', mention=True)
-    relay.during = lambda: inbox.add('@管家 第二个', mention=True)
+    relay.during = lambda: inbox.add('@管家 第二个', mention=True) if len(relay.calls) == 1 else None
     assert worker.step() == 'replied'
     relay.during = None
-    assert worker.step() == 'replied'
     assert '第一个' not in relay.calls[1]['text'] and '第二个' in relay.calls[1]['text']
-    assert store.latest_turn(chat['key'])['seqs'] == [2] and worker.step() == 'idle' and sent == ['一', '二']
+    assert store.latest_turn(chat['key'])['seqs'] == [1, 2] and worker.step() == 'idle' and sent == ['二']
+
+
+def test_manual_reply_runs_once_without_consuming_other_messages(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': 'CODECLAW_SILENT'}, {'status': 'ok', 'text': '新消息'})
+    worker, inbox, _, store, sent, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
+    inbox.add('请补回复这一条')
+    inbox.add('@管家 另一条请求', mention=True)
+    key = chat['key']
+    assert store.queue_manual_reply(key, inbox.events[0])['turn_id'] is None
+    assert worker.step() == 'replied'
+    turn = store.latest_turn(key)
+    assert turn['seqs'] == [1]
+    assert store.cursor(key) == 0
+    assert relay.calls[0]['allowed_tools'] == ['READ']
+    assert store.queue_manual_reply(key, inbox.events[0])['turn_id'] == turn['id']
+    assert worker.step() == 'replied'
+    assert store.latest_turn(key)['seqs'] == [2]
+    assert sent == ['新消息']
 
 
 def test_unaccepted_failure_keeps_cursor_and_notifies_once(tmp_path):

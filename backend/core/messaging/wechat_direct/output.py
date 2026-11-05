@@ -207,7 +207,8 @@ def render_reply(raw: str, *, limit: int, question: str, summarize=qwen_summariz
             return {'mode': 'raw', 'text': raw, 'reason': ''}
         return rewrite_reply(raw, question=question, summarize=summarize)
     if not rewrite:
-        return {'mode': 'truncated', 'text': raw[:limit] + TRUNCATED_SUFFIX, 'reason': '本群关闭了 qwen 改写'}
+        # 关闭转述表示保留原文；调用方已有分段发送能力，不能截掉用户索要的列表或链接。
+        return {'mode': 'raw', 'text': raw, 'reason': ''}
     try:
         summary = summarize(SUMMARY_SYSTEM.format(limit=limit), SUMMARY_USER.format(question=question, raw=raw),
                             timeout=QWEN_TIMEOUT_SECONDS).strip()

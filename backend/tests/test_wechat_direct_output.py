@@ -38,7 +38,7 @@ def test_rewrite_can_be_turned_off_per_chat():
     fake = stub('x')
     assert output.render_reply('  **好的**  ', limit=300, question='q', summarize=fake, rewrite=False) ==         {'mode': 'raw', 'text': '好的', 'reason': ''}
     long = output.render_reply(RAW, limit=300, question='q', summarize=fake, rewrite=False)
-    assert long['mode'] == 'truncated' and long['text'] == output.plain_text(RAW)[:300] + '…'
+    assert long['mode'] == 'raw' and long['text'] == output.plain_text(RAW)
     assert fake.calls == []
 
 

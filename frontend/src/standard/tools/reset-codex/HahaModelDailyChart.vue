@@ -32,7 +32,8 @@ function render() {
   const byDate = new Map(props.days.map(day => [day.date, day.values]))
   const total = (key: string) => dates.reduce((sum, date) => sum + (byDate.get(date)?.[key] ?? 0), 0)
   // Sort the visible window's totals; colors remain attached to their keys.
-  const sorted = [...categories].sort((a, b) => total(b.key) - total(a.key))
+  const sorted = categories.filter(category => total(category.key) > 0)
+    .sort((a, b) => total(b.key) - total(a.key))
   chart?.setOption({
     color: sorted.map(category => category.color),
     animation: false,
@@ -40,7 +41,22 @@ function render() {
     legend: { top: 0, itemWidth: 12, itemHeight: 10, textStyle: { color: '#94a3b8', fontSize: 11 } },
     tooltip: {
       trigger: 'axis', axisPointer: { type: 'shadow' },
-      valueFormatter: (value: unknown) => `$${Number(value).toFixed(2)}`,
+      // The day's ranking differs from the 14-day legend ranking. Zero and
+      // missing values do not contribute a row to the day's breakdown.
+      formatter: (input: unknown) => {
+        const params = (Array.isArray(input) ? input : [input]) as {
+          seriesName: string; value: number | null; dataIndex: number
+        }[]
+        const rows = params.filter(row => row.value != null && Number(row.value) > 0)
+          .sort((a, b) => Number(b.value) - Number(a.value))
+        if (!rows.length) return ''
+        const details = rows.map(row => {
+          const category = categories.find(item => item.label === row.seriesName)
+          if (!category) return ''
+          return `<div style="display:flex;align-items:center;gap:8px;margin-top:6px"><span style="width:10px;height:10px;border-radius:50%;background:${category.color}"></span><span>${category.label}</span><strong style="margin-left:auto;padding-left:20px">$${Number(row.value).toFixed(2)}</strong></div>`
+        }).join('')
+        return `${dates[rows[0]!.dataIndex] ?? ''}${details}`
+      },
     },
     xAxis: {
       type: 'category', data: dates,

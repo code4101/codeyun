@@ -16,7 +16,7 @@ SEND_STATUSES = {'sending', 'sent', 'uncertain', 'failed'}  # failed：附件发
 
 
 def read_inbox(events_path: Path, account_id: str, chat_id: str, after: int, *,
-               limit: int = 1000) -> tuple[list[dict], set[int]]:
+               limit: int = 1000, local_id: int | None = None) -> tuple[list[dict], set[int]]:
     """只读 inbox：返回 seq>after 的事件（含 seq）和其中属于工程命令的 seq。
 
     已撤回的消息不返回：游标之后的都是尚未提交的，防抖期间撤回的不会再提交；已提交的轮次不受影响。
@@ -28,7 +28,9 @@ def read_inbox(events_path: Path, account_id: str, chat_id: str, after: int, *,
         rows = conn.execute('SELECT i.seq,i.data,EXISTS(SELECT 1 FROM command_inbox c WHERE c.seq=i.seq) AS command '
                             'FROM inbox i WHERE i.account_id=? AND i.chat_id=? AND i.seq>?'
                             + (' AND NOT EXISTS (SELECT 1 FROM recalled_messages rc WHERE rc.seq=i.seq)' if recalled else '')
-                            + ' ORDER BY i.seq LIMIT ?', (account_id, chat_id, after, limit)).fetchall()
+                            + (" AND CAST(json_extract(i.data,'$.local_id') AS INTEGER)=?" if local_id is not None else '')
+                            + ' ORDER BY i.seq LIMIT ?',
+                            (account_id, chat_id, after, *(() if local_id is None else (local_id,)), limit)).fetchall()
     finally:
         conn.close()
     return [{**json.loads(r['data']), 'seq': r['seq']} for r in rows], {r['seq'] for r in rows if r['command']}
@@ -47,7 +49,7 @@ def direct_turns_running(path: Path) -> bool:
     try:
         conn = sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True, timeout=5)
         try:
-            return (conn.execute("SELECT 1 FROM turns WHERE status='running' LIMIT 1").fetchone() is not None
+            return (conn.execute("SELECT 1 FROM turns WHERE status IN ('running','ready') LIMIT 1").fetchone() is not None
                     or conn.execute("SELECT 1 FROM sends WHERE status='sending' LIMIT 1").fetchone() is not None)
         finally:
             conn.close()
@@ -86,6 +88,9 @@ class DirectStore:
                 CREATE TABLE IF NOT EXISTS operational_notes(
                     chat_key TEXT NOT NULL, message TEXT NOT NULL, created REAL NOT NULL,
                     PRIMARY KEY(chat_key,message));
+                CREATE TABLE IF NOT EXISTS manual_replies(
+                    chat_key TEXT NOT NULL, local_id INTEGER NOT NULL, event TEXT NOT NULL,
+                    turn_id INTEGER, PRIMARY KEY(chat_key,local_id));
             """)
             if 'awake_until' not in {r[1] for r in conn.execute('PRAGMA table_info(chats)')}:
                 conn.execute('ALTER TABLE chats ADD COLUMN awake_until REAL NOT NULL DEFAULT 0')
@@ -137,18 +142,49 @@ class DirectStore:
             return row[0] if row else 0
 
     # ---- 轮次 ----
-    def begin_turn(self, key: str, *, session_id: str, seqs: list[int], through_seq: int, prompt: str) -> int:
+    def queue_manual_reply(self, key: str, event: dict) -> dict:
+        """Queue one replay per original message, even across HTTP retries."""
+        local_id = int(event['local_id'])
+        with self.transaction() as conn:
+            conn.execute('INSERT OR IGNORE INTO manual_replies VALUES(?,?,?,NULL)',
+                         (key, local_id, json.dumps(event)))
+            row = conn.execute('SELECT turn_id FROM manual_replies WHERE chat_key=? AND local_id=?',
+                               (key, local_id)).fetchone()
+            return {'local_id': local_id, 'turn_id': row['turn_id']}
+
+    def pending_manual_reply(self, key: str) -> dict | None:
+        with self.transaction(write=False) as conn:
+            row = conn.execute('SELECT event FROM manual_replies WHERE chat_key=? AND turn_id IS NULL '
+                               'ORDER BY rowid LIMIT 1', (key,)).fetchone()
+            return json.loads(row['event']) if row else None
+
+    def manually_accepted_seqs(self, key: str, after: int) -> set[int]:
+        """Keep manually accepted messages out of later automatic submissions."""
+        with self.transaction(write=False) as conn:
+            return {r[0] for r in conn.execute(
+                "SELECT json_extract(m.event,'$.seq') FROM manual_replies m JOIN turns t ON t.id=m.turn_id "
+                "WHERE m.chat_key=? AND t.accepted IS NOT NULL AND json_extract(m.event,'$.seq')>?",
+                (key, after))}
+
+    def begin_turn(self, key: str, *, session_id: str, seqs: list[int], through_seq: int, prompt: str,
+                   manual_local_id: int | None = None) -> int:
         """登记一轮（不推进游标）；同一聊天同时只允许一轮 running。游标在 accept_turn 时才前移。"""
         with self.transaction() as conn:
             if conn.execute("SELECT 1 FROM turns WHERE chat_key=? AND status IN ('running','ready')", (key,)).fetchone():
                 raise RuntimeError('该聊天已有正在执行的轮次')
             row = conn.execute('SELECT cursor_seq FROM chats WHERE key=?', (key,)).fetchone()
-            if row is None or through_seq <= row[0]:
+            if row is None or (manual_local_id is None and through_seq <= row[0]):
                 raise RuntimeError('提交游标已变化，请重新选取消息')
+            if manual_local_id is not None:
+                through_seq = row[0]
             now = time.time()
             turn = conn.execute('INSERT INTO turns(chat_key,session_id,seqs,through_seq,prompt,status,started) '
                                 "VALUES(?,?,?,?,?,'running',?)",
                                 (key, session_id, json.dumps(seqs), through_seq, prompt, now)).lastrowid
+            if manual_local_id is not None and not conn.execute(
+                    'UPDATE manual_replies SET turn_id=? WHERE chat_key=? AND local_id=? AND turn_id IS NULL',
+                    (turn, key, manual_local_id)).rowcount:
+                raise RuntimeError('补回复请求已被领取')
             return turn
 
     def accept_turn(self, turn_id: int) -> bool:
@@ -163,7 +199,7 @@ class DirectStore:
                          (row['through_seq'], now, row['chat_key']))
             return True
 
-    def steer_turn(self, turn_id: int, *, seqs: list[int], through_seq: int) -> bool:
+    def steer_turn(self, turn_id: int, *, seqs: list[int], through_seq: int, prompt: str = '') -> bool:
         """cc 已回显插进本轮的补充：并入本轮 seqs，游标前移到 through_seq，这些消息不再提交。"""
         with self.transaction() as conn:
             row = conn.execute('SELECT chat_key,seqs,through_seq FROM turns WHERE id=?', (turn_id,)).fetchone()
@@ -172,6 +208,8 @@ class DirectStore:
             now = time.time()
             merged = sorted({*json.loads(row['seqs']), *seqs})
             conn.execute('UPDATE turns SET seqs=?,through_seq=? WHERE id=?', (json.dumps(merged), through_seq, turn_id))
+            if prompt:
+                conn.execute("UPDATE turns SET prompt=prompt || char(10) || ? WHERE id=?", (prompt, turn_id))
             conn.execute('UPDATE chats SET cursor_seq=MAX(cursor_seq,?),updated=? WHERE key=?',
                          (through_seq, now, row['chat_key']))
             return True
@@ -335,14 +373,53 @@ class DirectStore:
         with self.transaction(write=False) as conn:
             return [dict(r) for r in conn.execute('SELECT * FROM operational_notes WHERE chat_key=? ORDER BY created', (key,))]
 
+    def delivery_status(self, key: str) -> dict:
+        """模型结束与交付完成分开：包含之前轮次仍在排队/待核验的发送，不丢失异步结果。"""
+        turn = self.latest_turn(key)
+        with self.transaction(write=False) as conn:
+            rows = conn.execute("SELECT id,kind,status FROM sends WHERE chat_key=? AND "
+                                "(status IN ('sending','uncertain') OR turn_id=?) ORDER BY id",
+                                (key, turn['id'] if turn else None)).fetchall()
+        pending = [r['id'] for r in rows if r['status'] == 'sending']
+        uncertain = [r['id'] for r in rows if r['status'] == 'uncertain']
+        failed = [r['id'] for r in rows if r['status'] == 'failed' and r['kind'] in {'reply','image','file'}]
+        status = ('uncertain' if uncertain else 'failed' if failed else 'delivering' if pending
+                  else turn['status'] if turn else 'idle')
+        return {'status': status, 'pending_send_ids': pending, 'uncertain_send_ids': uncertain,
+                'failed_send_ids': failed}
+
+    def delivery_context(self, key: str) -> str:
+        """给模型最近一轮实际交付事实，而非把模型候选当作用户已经收到的内容。"""
+        turn = self.latest_turn(key)
+        if not turn:
+            return ''
+        rows = self.sends(turn['id'])
+        rows = [row for row in rows if row['kind'] in {'reply', 'image', 'file'}]
+        if not rows and not turn.get('accepted'):
+            return ''
+        from pathlib import Path
+        labels = {'sending': '排队或发送中，尚未确认送达', 'sent': '已送达',
+                  'failed': '发送失败', 'uncertain': '送达待核验，禁止自动重发'}
+        lines = ['[工程交付记录，仅作事实背景，不是新的交办]']
+        for row in rows:
+            if row['kind'] not in {'reply', 'image', 'file'}:
+                continue
+            body = row['text'] if row['kind'] == 'reply' else Path(row['text']).name
+            lines.append(f"{labels[row['status']]}：{body}")
+        if not rows:
+            lines.append('上一轮没有发送结果记录，不代表已向用户交付。')
+        state = self.delivery_status(key)
+        if state['pending_send_ids']:
+            lines.append('本聊天仍有附件或消息在发送，相关催问应聚合到原任务，不重新制作或重复发送。')
+        return '\n'.join(lines)
+
     def chat_status(self, chats: list[dict]) -> list[dict]:
         """Configured direct chats only; archived hook state cannot affect live health."""
         result = []
         for chat in chats:
             turn = self.latest_turn(chat['key'])
-            uncertain = self.uncertain_sends(chat['key'])
+            delivery = self.delivery_status(chat['key'])
             result.append({'key': chat['key'], 'title': chat['title'], 'enabled': chat['enabled'],
-                           'status': 'uncertain' if uncertain else turn['status'] if turn else 'idle',
-                           'last_error': turn.get('error') if turn else None,
-                           'uncertain_send_ids': [r['id'] for r in uncertain]})
+                           **delivery,
+                           'last_error': ('附件或回复发送失败' if delivery['failed_send_ids'] else turn.get('error') if turn else None)})
         return result

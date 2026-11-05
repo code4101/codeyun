@@ -1,7 +1,8 @@
 """每个直连聊天一个串行 worker：读 inbox → 触发/防抖 → 组装 → cc 续流 → 输出 → 发送状态机。
 
 不同聊天各自一个 worker，可以并行。发送、qwen、内容解析、cc 均可注入，测试中没有真实副作用。
-游标只在 cc 接收本轮输入后前移（store.accept_turn），执行期间到达的消息留给下一轮。
+空闲时从持久 inbox 领取任务；激活期间新消息进入同一任务的引导流。
+模型接收引导后才提交游标；任务收敛后统一交付，未领取的输入留在队列。
 """
 from __future__ import annotations
 
@@ -144,7 +145,15 @@ class DirectWorker:
             self.store.ensure_chat(self.key, self.latest_seq(chat['account_id'], chat['chat_id']))
             self.cursor_ready = True
         cursor = self.store.cursor(self.key)
+        manual = self.store.pending_manual_reply(self.key)
+        if manual:
+            selected = [manual]
+            if self.enrich:
+                selected = self.enrich(selected, chat['account_id'], chat['chat_id'], private=False)
+            return self._run_turn(chat, selected, cursor, False, manual_local_id=int(manual['local_id']))
         events, commands = self.read_events(chat['account_id'], chat['chat_id'], cursor)
+        manually_accepted = self.store.manually_accepted_seqs(self.key, cursor) if events else set()
+        events = [e for e in events if e['seq'] not in manually_accepted]
         # Only consume a rejected prefix. A valid question before it must keep
         # its cursor until the model accepts it, including after a failed run.
         ignored = [e for e in events if security.rejection_reason(e)]
@@ -216,14 +225,21 @@ class DirectWorker:
         self.first_trigger_at = self.last_change_at = None
 
     # ---- 一轮 ----
-    def _run_turn(self, chat: dict, selected: list[dict], through: int, private: bool) -> str:
+    def _run_turn(self, chat: dict, selected: list[dict], through: int, private: bool, *,
+                  manual_local_id: int | None = None) -> str:
         self._reset()
-        implicit = frozenset(self.implicit)
+        implicit = frozenset(m['seq'] for m in selected) if manual_local_id is not None else frozenset(self.implicit)
         focus = compose.focus_seq(selected, chat, private=private, implicit=implicit)
         asked = [m for m in compose.triggers(selected, chat, implicit=implicit) if focus is None or m['seq'] >= focus]
         writer = bool(asked) and all(m.get('sender_id') in chat['writers'] for m in asked)
         payload = compose.format_submission(selected, chat, private=private, focus=focus,
                                             previous_summary=_summary_body(self.store.previous_summary(self.key)))
+        delivery = self.store.delivery_context(self.key)
+        if delivery:
+            payload['text'] += '\n\n' + delivery
+        if manual_local_id is not None:
+            payload['text'] += '\n工程操作：所有者指定补回复上面这一条群消息。按原发言人的权限处理，并直接回复这条。'
+            payload['manual_local_id'] = manual_local_id
         prompt_file = self.prompt_dir / f'{self.key}.md'
         prompt_file.parent.mkdir(parents=True, exist_ok=True)
         prompt_file.write_text(compose.system_prompt(chat, private=private), encoding='utf-8')
@@ -232,7 +248,10 @@ class DirectWorker:
         exists = getattr(relay, 'session_exists', None)
         resume = exists(chat['cwd'], session) if exists else cc_relay.transcript_path(chat['cwd'], session).exists()
         turn = self.store.begin_turn(self.key, session_id=session, seqs=[m['seq'] for m in selected],
-                                     through_seq=through, prompt=payload['text'])
+                                     through_seq=through, prompt=payload['text'], manual_local_id=manual_local_id)
+        if manual_local_id is not None and not asked:
+            self.store.finish_turn(turn, status='failed', error='原消息不能作为机器人请求')
+            return 'failed'
         from backend.core.messaging.wechat_direct import diary
         current_messages = [m for m in selected if m['seq'] in {e['seq'] for e in asked}]
         try:
@@ -287,7 +306,9 @@ class DirectWorker:
 
         turn_stop = self.turn_stop = threading.Event()
         steerable = getattr(getattr(relay, 'runner', None), 'agent', None) in {'cc', 'cx'}
-        supplements = TurnSupplements(self, chat, turn, through, private) if steerable else None
+        task = ActiveTask(self, chat, turn, through, private, writer=writer,
+                          participants={m['sender_id'] for m in asked}) if manual_local_id is None else None
+        supplements = task if steerable else None
 
         def watch_service_stop():
             while not done.wait(0.5):
@@ -307,6 +328,28 @@ class DirectWorker:
                                     system_prompt_file=str(prompt_file), model=profile['model'] if profile else chat.get('model'),
                                     **({'request_identity': f'wechat:{self.key}:turn:{turn}'} if chat.get('agent') == 'dot' else {}),
                                     **({'supplements': supplements} if supplements else {}))
+            # 模型一次完成只是候选；活动任务的引导队列排空才进入交付。
+            # 原生支持 steer 的运行时边执行边接收；其余运行时在同一任务内续接。
+            # 图片也属于本任务，通过下一次多模态输入接入，不能拆成另一条微信回复。
+            while result.ok and task and not turn_stop.is_set():
+                extra = task.take(flush=True, include_images=True)
+                if not extra:
+                    if task.waiting_for_resources:
+                        turn_stop.wait(self.poll_seconds)
+                        continue
+                    break
+                runtime['phase'] = 'guiding'
+                result = relay.run(cwd=chat['cwd'], session_id=result.session_id or runtime['session_id'],
+                    text='上一轮候选尚未发到微信。核实已经产生的操作，不重复执行；结合以下新消息统一给出最终结果。\n' + extra,
+                    images=task.images_for(extra), resume=True, stop_event=turn_stop, on_relay=on_relay, on_handoff=on_handoff,
+                    on_accepted=lambda extra=extra: task.admitted(extra), on_event=on_event,
+                    allowed_tools=self.tools(writer), idle_timeout=self.idle_timeout,
+                    system_prompt_file=str(prompt_file), model=profile['model'] if profile else chat.get('model'),
+                    **({'request_identity': f'wechat:{self.key}:turn:{turn}:guide:{task.through}'} if chat.get('agent') == 'dot' else {}),
+                    **({'supplements': supplements} if supplements else {}))
+            if task and task.admitted_messages:
+                payload['text'] += '\n' + '\n'.join(task.admitted_texts)
+                asked.extend(task.admitted_questions)
         finally:
             done.set()
             self.busy = False
@@ -352,6 +395,8 @@ class DirectWorker:
         text, quote_id, quote_error = extract_quote_directive(text)
         quote_error = quote_error or text_error or ('只能指定一个引用目标' if quote_text and quote_id is not None else None)
         explicit_quote = quote_id is not None or quote_text is not None or quote_error is not None
+        if manual_local_id := payload.get('manual_local_id'):
+            quote_id, quote_text, quote_error, explicit_quote = manual_local_id, None, None, True
         if (quote_id is not None or quote_text) and quote_error is None:
             try:
                 query = {'text': quote_text, 'exclude_local_ids': [int(m['local_id']) for m in asked
@@ -391,14 +436,31 @@ class DirectWorker:
 
 
     def _submit_attachments(self, chat: dict, items: list[dict], turn: int):
+        # 在线程排队之前落盘，重启核验、健康状态和下一轮上下文都能看见待交付物。
+        send_ids = [self.store.begin_send(self.key, item['path'], kind=item['kind'], turn_id=turn) for item in items]
         if self.attachment_executor is None:
             from concurrent.futures import ThreadPoolExecutor
             self.attachment_executor = ThreadPoolExecutor(max_workers=1,
                                                           thread_name_prefix='wechat-direct-attach-' + self.key)
-        self.attachment_executor.submit(attachments.deliver, self.store, self.key, chat, items, turn_id=turn,
-                                        attachment_sender=self.attachment_sender, stop_event=self.stop_event,
-                                        notify=lambda text: self._attachment_notice(chat, text, turn),
-                                        **self.attachment_options)
+        def deliver():
+            try:
+                attachments.deliver(self.store, self.key, chat, items, turn_id=turn, send_ids=send_ids,
+                    attachment_sender=self.attachment_sender, stop_event=self.stop_event,
+                    notify=lambda text: self._attachment_notice(chat, text, turn), **self.attachment_options)
+            except Exception as exc:
+                # 异步线程的异常也必须可见；不清楚是否已提交时不自动重发。
+                logger.exception('wechat direct attachment batch failed for turn %s', turn)
+                for row in self.store.sends(turn):
+                    if row['id'] in send_ids and row['status'] == 'sending':
+                        self.store.finish_send(row['id'], 'uncertain', {'error': str(exc)[:500]})
+                self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                    message=f'附件批次异常 turn={turn}: {type(exc).__name__}: {exc}'[:1000])
+        try:
+            self.attachment_executor.submit(deliver)
+        except Exception:
+            for send_id in send_ids:
+                self.store.finish_send(send_id, 'failed', {'error': '附件发送队列未接收'})
+            raise
 
     # ---- 唤醒 ----
     def _judge_wake(self, chat: dict, events: list[dict], commands, cursor: int):
@@ -411,6 +473,10 @@ class DirectWorker:
             return  # 私聊、两人群每条都触发，不需要唤醒
         hook = {'account_id': chat['account_id'], 'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]}
         context = WakeContext(self, chat, events, commands, cursor)
+        # 已有明确点名时，之前尚未判定的闲聊只作背景，不必逐条等待本地模型。
+        # 从首条点名开始仍按原顺序判断，保留点名后的跟进和多个独立请求。
+        first_hard = min((e['seq'] for e in events if compose.is_conversational(e, chat, commands)
+                          and compose.is_hard(e, hook)), default=None)
         for event in events:
             if not compose.is_conversational(event, chat, commands) or event['seq'] in self.judged:
                 continue
@@ -418,7 +484,8 @@ class DirectWorker:
             if compose.is_hard(event, hook):
                 self.judged[event['seq']] = True
                 self.wake.touch(at, minutes)
-            elif minutes <= 0 or not self.wake.awake(at) or compose.addresses_other(event, hook):
+            elif (first_hard is not None and event['seq'] < first_hard
+                  or minutes <= 0 or not self.wake.awake(at) or compose.addresses_other(event, hook)):
                 self.judged[event['seq']] = False
             else:
                 last = ((self.store.last_replied_turn(self.key) or {}).get('sent_text') or '')
@@ -514,49 +581,121 @@ class DirectWorker:
 LEGACY_SUMMARY_SUFFIX = '（摘要，发 /full 看全文）'  # 旧版本发出的摘要带此尾注，库里可能还有
 
 
-class TurnSupplements:
-    """轮次进行中到达、判定在跟机器人说话的新消息，作为补充插进当前 cc 轮（cc_relay supplements 协议）。
+class ActiveTask:
+    """一个激活任务拥有一条引导流，微信消息不是模型任务或回复的计数单位。
 
-    只有 cc 回显后才并入本轮并推进游标；写入失败或轮次结束仍未回显的，游标不动，下一轮照常提交。
+    参与者在执行中发来的补充直接进入当前任务；其他成员仍核验对话归属与权限。
+    take/admitted/release 适配运行时的原生 steer 契约。未被运行时接收的引导保留在
+    持久 inbox，由本任务收敛阶段继续领取；只有明确权限边界才留给下一任务。
     """
 
-    def __init__(self, worker, chat: dict, turn: int, through: int, private: bool):
+    def __init__(self, worker, chat: dict, turn: int, through: int, private: bool, *, writer: bool = False,
+                 participants=()):
         self.worker, self.chat, self.turn, self.private = worker, chat, turn, private
         self.through = through
-        self.outstanding: dict[str, tuple[list[int], int]] = {}
+        self.writer = writer
+        self.participants = set(participants)
+        self.waiting_for_resources = False
+        self.resource_wait_started = None
+        self.input_images: dict[str, list[str]] = {}
+        self.outstanding: dict[str, tuple[list[dict], list[dict], int]] = {}
+        self.admitted_messages: list[dict] = []
+        self.admitted_questions: list[dict] = []
+        self.admitted_texts: list[str] = []
+        self.first_seen_at = self.last_changed_at = None
+        self.newest = 0
 
-    def take(self) -> str | None:
+    def take(self, *, flush: bool = False, include_images: bool = False) -> str | None:
+        self.waiting_for_resources = False
         if self.outstanding:
             return None
         w, chat = self.worker, self.chat
         events, commands = w.read_events(chat['account_id'], chat['chat_id'], self.through)
+        manually_accepted = w.store.manually_accepted_seqs(w.key, self.through) if events else set()
+        events = [e for e in events if e['seq'] not in manually_accepted]
         events = [e for e in events if e['seq'] > self.through]
         if not events:
             return None
+        hook = {'account_id': chat['account_id'], 'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]}
+        for event in events:
+            if (compose.is_conversational(event, chat, commands)
+                    and event.get('sender_id') in self.participants and not compose.addresses_other(event, hook)):
+                w.judged[event['seq']] = True
+                w.implicit.add(event['seq'])
         w._judge_wake(chat, events, commands, self.through)
         if not compose.triggers(events, chat, commands, frozenset(w.implicit)):
             return None  # 没有在跟机器人说话的新消息
-        selected, through = compose.select_submission(events, chat, cursor=self.through, now=w.clock(),
-                                                      command_seqs=commands)
+        boundary = next((m['seq'] for m in compose.triggers(events, chat, commands, frozenset(w.implicit))
+                         if (m.get('sender_id') in chat['writers']) != self.writer), None)
+        if boundary is not None:
+            events = [m for m in events if m['seq'] < boundary]
+            if not compose.triggers(events, chat, commands, frozenset(w.implicit)):
+                return None
+        now = w.monotonic()
+        newest = max(e['seq'] for e in events)
+        if self.first_seen_at is None:
+            self.first_seen_at = self.last_changed_at = now
+        elif newest > self.newest:
+            self.last_changed_at = now
+        self.newest = newest
+        if not flush and not compose.submit_due(first_trigger_at=self.first_seen_at,
+                last_message_at=self.last_changed_at, now=now, debounce_seconds=chat['debounce_seconds']):
+            return None
+        # 引导按到达顺序分批领取；不能像历史背景那样只留最近 N 条并跳过中间内容。
+        batch = events[:compose.SUBMIT_LIMIT]
+        through = max(e['seq'] for e in batch)
+        selected = [e for e in batch if compose.is_conversational(e, chat, commands)]
         if w.enrich:
             selected = w.enrich(selected, chat['account_id'], chat['chat_id'], private=self.private)
         selected = [e for e in selected if security.rejection_reason(e) is None]
-        if not selected or attachments_loading(selected):
+        if not selected:
             return None
-        payload = compose.format_submission(selected, chat, private=self.private, focus=None)
-        if payload['images']:
-            return None  # 图片补充走下一轮的完整提交
-        text = '（处理中新到的消息，请在本轮一并考虑，最终统一回复）\n' + payload['text']
-        self.outstanding[text] = ([m['seq'] for m in selected], through)
+        if attachments_loading(selected):
+            if self.resource_wait_started is None:
+                self.resource_wait_started = w.monotonic()
+            wait = max(w.attachment_wait, w.file_wait) if any(
+                (m.get('attachments') or {}).get('kind') == 'file' for m in selected) else w.attachment_wait
+            if w.monotonic() - self.resource_wait_started < wait:
+                self.waiting_for_resources = include_images
+                return None
+            selected = [_give_up_loading(m, chat, w.thumbnail_lookup or attachments.cached_thumbnail, wait)
+                        for m in selected]
+        implicit = frozenset(w.implicit)
+        questions = compose.triggers(selected, chat, commands, implicit)
+        if not questions or self.writer != all(m.get('sender_id') in chat['writers'] for m in questions):
+            return None  # 不同权限的请求留到下一轮，以各自权限执行，不能借插话扩大权限。
+        focus = compose.focus_seq(selected, chat, private=self.private, implicit=implicit)
+        payload = compose.format_submission(selected, chat, private=self.private, focus=focus)
+        if payload['images'] and not include_images:
+            return None  # 文本 steer 不支持图片，保留到本任务的多模态续接。
+        text = ('（当前任务尚未交付；以下新内容作为引导合并处理，不逐条确认或分别交付。'
+                '无关闲聊仅作背景，不能因此丢弃待交付结果；按最新有效要求统一回复。）\n' + payload['text'])
+        self.outstanding[text] = (selected, questions, through)
+        self.input_images[text] = payload['images']
         return text
 
+    def images_for(self, text: str) -> list[str]:
+        return self.input_images.get(text, [])
+
     def admitted(self, text: str):
-        seqs, through = self.outstanding.pop(text)
-        if self.worker.store.steer_turn(self.turn, seqs=seqs, through_seq=through):
+        selected, questions, through = self.outstanding.pop(text)
+        if self.worker.store.steer_turn(self.turn, seqs=[m['seq'] for m in selected], through_seq=through,
+                                       prompt=text):
             self.through = through
+            self.admitted_messages.extend(selected)
+            self.admitted_questions.extend(questions)
+            self.admitted_texts.append(text)
+            self.first_seen_at = self.last_changed_at = None
+            self.resource_wait_started = None
+            self.participants.update(m['sender_id'] for m in questions)
+        self.input_images.pop(text, None)
 
     def release(self):
         self.outstanding.clear()
+        self.input_images.clear()
+
+
+TurnSupplements = ActiveTask  # 兼容既有运行时适配与调用方；任务生命周期由 ActiveTask 负责。
 
 
 def follow_minutes(chat: dict) -> int:

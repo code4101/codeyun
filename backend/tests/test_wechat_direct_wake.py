@@ -43,7 +43,7 @@ def test_at_wakes_and_qwen_yes_is_submitted_like_a_mention(tmp_path):
     assert worker.step() == 'replied'
     prompt = judge.calls[0]
     assert '机器人叫「管家」' in prompt and '机器人上一条回复：一' in prompt and '新消息：\n那上周的呢' in prompt
-    assert relay.calls[1]['text'].split('只回答这部分）\n')[1].endswith('那上周的呢')  # 进 focus 段
+    assert relay.calls[1]['text'].split('只回答这部分）\n')[1].split('\n\n')[0].endswith('那上周的呢')  # 进 focus 段
     assert sent == ['一', '二']
 
 

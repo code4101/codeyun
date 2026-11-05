@@ -118,7 +118,7 @@ SHARE_HEADER_RE = re.compile(r"^已选择(\d+)个文件$")
 # column (row 1 centre 50,359).  Checked: blue fill; empty: grey outline (no blue).  Per profile,
 # header-text x minus the offset predicts the column; a checked box in the frame is measured and
 # used instead.  Unprofiled frames are never clicked (the old CSS guess of 37 px landed at x~61).
-SHARE_CHECKBOX_PROFILES = {(1920, 1152): 48, (1213, 864): 26}
+SHARE_CHECKBOX_PROFILES = {(1920, 1152): 48, (1213, 864): 48}
 SHARE_CHECKBOX_TOLERANCE = 6  # px between predicted and measured column (OCR header x is approximate)
 SHARE_SAVE = "保存到网盘"
 # Extraction page of the 资源分享 tab (observed): code box, 提取文件 button and, on rejection, a red
@@ -197,7 +197,10 @@ DEST_ICON_SAVE_CLEARANCE = 24  # icon centre must stay this far left of the Save
 # (bbox x1355 y1071 w23 h23; Save x1430 y1073 w74 h18, so the anchor 1365,1082 lies inside it).
 # Only that glyph, in that frame size, of that size, on the Save row and around the anchor, may
 # overlap the anchor; any other text there still refuses the click.
-DEST_ICON_GLYPHS = {(1920, 1152): {"text": "D", "size": (20, 26), "square": 3, "row": 4, "centre": 6}}
+DEST_ICON_GLYPHS = {
+    (1920, 1152): {"text": "D", "size": (20, 26), "square": 3, "row": 4, "centre": 6},
+    (1213, 864): {"text": "D", "size": (17, 23), "square": 4, "row": 4, "centre": 6},
+}
 SAVE_DONE = "保存成功"
 SAVE_FAILED_RE = re.compile(r"保存失败|空间不足|容量不足")
 SAVE_VIEW = "查看"
@@ -493,7 +496,11 @@ def selection_evidence(screen: Screen) -> list[dict]:
     header = list_header(screen)
     if header is None:
         raise StepFailed("file_list_header_not_found", texts=screen.texts()[:60])
-    return toolbar_download(screen) + ([header] if header.get('merged', '').startswith('已选中') else []) + [
+    # 8.1.6 hides the toolbar on an unselected (including empty) directory.
+    # The explicit loaded-count header is the existing positive empty-selection
+    # proof; a missing toolbar without that proof remains a refusal.
+    toolbar = [] if not screen.find("上传", above=header["y"]) and loaded_count(screen) is not None else toolbar_download(screen)
+    return toolbar + ([header] if header.get('merged', '').startswith('已选中') else []) + [
         line for line in screen.same_row(header) if line is not header and _norm(line.get("text")).startswith("已选中")]
 
 
@@ -824,6 +831,18 @@ def screen_path(screen: Screen) -> list[str] | None:
     uploads = screen.find("上传", above=header["y"])
     if len(uploads) == 1 and 0 < header["y"] - uploads[0]["y"] < ROOT_TOOLBAR_GAP:
         return []
+    # 8.1.6 compact root: the recent strip and toolbar can both be hidden.
+    # This measured header band is above the directory crumb/header layout;
+    # require all own-file navigation identities and the sole Home top tab.
+    if screen.size == (1213, 864) and 220 <= header["y"] <= 245:
+        nav = ("全部", "最近", "我的分享", "回收站")
+        if all(len(screen.find(text, above=160)) == 1 for text in nav):
+            try:
+                top_tab_home(screen)
+            except StepFailed:
+                return None
+            if not any(140 < line["x"] < screen.size[0] * .75 and line["y"] < 35 for line in screen.lines):
+                return []
     return None
 
 
@@ -1096,9 +1115,7 @@ def native_own_path(native: dict | None, screen: Screen) -> tuple[list[str] | No
 
     * provenance: the read is of the window ``screen`` was captured from (same identity), by the
       official app, untruncated, and started after that capture, within NATIVE_MAX_AGE;
-    * ``screen`` itself is the own file view (:func:`own_file_view`), or has
-      the own-file navigation and list header when the root's recent strip
-      is scrolled away; the native route/path below must still prove ownership;
+    * ``screen`` itself is the own file view (:func:`own_file_view`);
     * exactly one own Document: top-level, named NATIVE_DOCUMENT_NAME, its value a local file URI
       ending in NATIVE_INDEX_SUFFIX (a second one, even nested, refuses); besides it at most the one
       nested official AI search panel (:func:`_native_aipan_panel`); any other Document refuses;
@@ -1119,11 +1136,7 @@ def native_own_path(native: dict | None, screen: Screen) -> tuple[list[str] | No
     documents = native.get("documents")
     if native.get("truncated") is not False or not isinstance(documents, list):
         return None, "documents_truncated"
-    own_navigation = (list_header(screen) is not None
-                      and len(screen.find("首页", left_of=screen.size[0] * .06, below=screen.size[1] * .12)) == 1
-                      and len(screen.find("我的分享", above=screen.size[1] * .2)) == 1
-                      and len(screen.find("回收站", above=screen.size[1] * .2)) == 1)
-    if not own_file_view(screen) and not own_navigation:
+    if not own_file_view(screen):
         return None, "not_own_view"
     indexes = [d for d in documents if _native_index(str(d.get("value") or "")) is not None]
     if len(indexes) > 1:
@@ -2807,7 +2820,11 @@ class NetdiskClient:
         try:
             main, screen = self.open_remote_dir(target, create_missing=True)
             created_dirs = list(self.created_dirs)
-            _, existing, complete = self._list_dir_entries(main, screen)
+            if self.canonical_listing is not None:
+                baseline = self.list_remote_dir(target)
+                existing, complete = baseline["entries"], baseline["complete"]
+            else:
+                _, existing, complete = self._list_dir_entries(main, screen)
             if not complete:
                 raise StepFailed("target_listing_incomplete", entries=len(existing))
             screen = self.open_share(url, pwd=code, opener=opener)
@@ -2992,8 +3009,20 @@ class NetdiskClient:
             return TransferResult(record["state"] if record["state"] != "submitting" else "state_unknown",
                                   "inspect_client_do_not_resubmit", key, scope)
         try:
-            main, screen = self.open_remote_dir(facts["target_dir"])
-            _, entries, complete = self._list_dir_entries(main, screen)
+            if self.canonical_listing is not None:
+                # Verification needs fresh remote truth, not a client folder
+                # cache that may still show the pre-save empty directory.
+                listing = self.canonical_listing(facts["target_dir"])
+                if (listing.get("status") != "listed" or listing.get("path") != facts["target_dir"]
+                        or listing.get("complete") is not True
+                        or listing.get("count") != len(listing.get("entries", []))):
+                    raise StepFailed("save_verification_listing_not_proven")
+                entries = [{"name": e["name"], "kind": "dir" if e["is_dir"] else "file",
+                            "size": None if e["is_dir"] else f"{e['size']} B"} for e in listing["entries"]]
+                complete = True
+            else:
+                main, screen = self.open_remote_dir(facts["target_dir"])
+                _, entries, complete = self._list_dir_entries(main, screen)
         except Exception as exc:
             return TransferResult("state_unknown", "verify_save_share_later", key, {**scope, "error": str(exc)})
         by_key = {_name_key(e["name"]): e for e in entries}

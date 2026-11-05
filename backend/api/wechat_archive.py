@@ -239,6 +239,39 @@ def resolve_direct_send(send_id: int, request: WechatAgentReplyResolution,
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+class WechatDirectManualReply(BaseModel):
+    chat_id: str = Field(min_length=1, max_length=200)
+    sender_account_id: str = Field(min_length=1, max_length=200)
+    local_id: int = Field(gt=0)
+
+
+@router.post('/agent/direct/manual-replies', status_code=202)
+def queue_direct_manual_reply(request: WechatDirectManualReply,
+                              user: User = Depends(get_current_active_user)):
+    """Ask the registered group robot to answer one archived message once."""
+    if not user.is_superuser:
+        raise HTTPException(status_code=403, detail='仅项目所有者可触发补回复')
+    from backend.core.messaging.wechat_agent import agent_root
+    from backend.core.messaging.wechat_direct import compose
+    from backend.core.messaging.wechat_direct.config import load_config
+    from backend.core.messaging.wechat_direct.store import DirectStore, read_inbox
+
+    chat = next((c for c in load_config()['chats'] if c['chat_id'] == request.chat_id
+                 and c['account_id'] == request.sender_account_id and c.get('kind') == 'group'
+                 and c.get('enabled', True)), None)
+    if chat is None:
+        raise HTTPException(status_code=404, detail='未找到启用的群机器人')
+    root = agent_root()
+    events, commands = read_inbox(root / 'events.sqlite', request.sender_account_id,
+                                  request.chat_id, 0, local_id=request.local_id, limit=2)
+    if len(events) != 1 or not compose.is_conversational(events[0], chat, commands):
+        raise HTTPException(status_code=404, detail='未找到可补回复的唯一原消息')
+    store = DirectStore(root / 'direct.sqlite')
+    result = store.queue_manual_reply(chat['key'], events[0])
+    turn = store.turn(result['turn_id']) if result['turn_id'] else None
+    return {**result, 'status': turn['status'] if turn else 'queued'}
+
+
 class WechatDirectDeliveryConfirmation(BaseModel):
     evidence: str = Field(min_length=1, max_length=6000)
 

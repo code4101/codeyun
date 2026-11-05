@@ -200,7 +200,7 @@ def describe_health(status: dict, config: dict) -> dict:
     liveness = status.get('worker_liveness') or (status.get('external_worker') or {}).get('worker_liveness') or {}
     errors.extend(f'{name}: worker thread exited' for name, alive in liveness.items() if alive is False)
     status['health'] = ('stopped' if not status['running'] else 'degraded' if errors
-                        else 'busy' if any(c['status'] == 'running' for c in chats) else 'ready')
+                        else 'busy' if any(c['status'] in {'running', 'ready', 'delivering'} for c in chats) else 'ready')
     status['errors'] = errors
     return status
 

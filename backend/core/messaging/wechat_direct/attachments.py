@@ -186,7 +186,8 @@ def owner_notice(group: str, notice: str, *, retry: str) -> str:
 
 def deliver(store, key: str, chat: dict, items: list[dict], *, turn_id: int | None, attachment_sender=None,
             stop_event=None, verify=None, notify=None, wait=_wait, retry_delay: float = RETRY_DELAY_SECONDS,
-            max_retries: int = MAX_RETRIES, readback_wait: float = READBACK_WAIT_SECONDS) -> list[str]:
+            max_retries: int = MAX_RETRIES, readback_wait: float = READBACK_WAIT_SECONDS,
+            send_ids: list[int] | None = None) -> list[str]:
     """逐个发送附件并记 sends（kind=image/file，text=路径）；返回各自的最终状态（sent/failed/uncertain）。
 
     全部尝试后仍有失败的，合并成一句通过 notify(text) 发一次（每轮最多一次）。
@@ -194,9 +195,11 @@ def deliver(store, key: str, chat: dict, items: list[dict], *, turn_id: int | No
     if attachment_sender is None:
         from backend.core.messaging.wechat_media_delivery import send_attachment as attachment_sender
     verify = verify or echo_verdict
+    if send_ids is not None and len(send_ids) != len(items):
+        raise ValueError('附件发送记录数量与附件不一致')
     statuses, failures = [], []
-    for item in items:
-        send_id = store.begin_send(key, item['path'], kind=item['kind'], turn_id=turn_id)
+    for index, item in enumerate(items):
+        send_id = send_ids[index] if send_ids is not None else store.begin_send(key, item['path'], kind=item['kind'], turn_id=turn_id)
         if item['error']:  # 校验失败：重试也不会好，直接按最终失败
             store.finish_send(send_id, 'failed', {'error': item['error']})
             statuses.append('failed')

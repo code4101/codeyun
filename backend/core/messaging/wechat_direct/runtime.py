@@ -167,6 +167,11 @@ class DirectRuntime:
         live = worker.runtime_status() if worker else None
         wake_state = worker.wake_status(chat) if worker else None
         lines = commands.status_lines(chat, self.store.latest_turn(chat['key']), live, now=time.time(), wake=wake_state)
+        delivery = self.store.delivery_status(chat['key'])
+        if delivery['pending_send_ids']:
+            lines.append('交付：附件或消息仍在发送，尚未完成')
+        if delivery['failed_send_ids']:
+            lines.append('交付：有附件或消息发送失败')
         pending = self.store.uncertain_sends(chat['key'])
         if pending:
             lines.append('发送待核验（已暂停新任务）：' + '、'.join(str(r['id']) for r in pending))
