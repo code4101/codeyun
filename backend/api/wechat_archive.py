@@ -243,6 +243,7 @@ class WechatDirectManualReply(BaseModel):
     chat_id: str = Field(min_length=1, max_length=200)
     sender_account_id: str = Field(min_length=1, max_length=200)
     local_id: int = Field(gt=0)
+    retry_turn_id: int | None = Field(default=None, gt=0, description='精确重做已结束的补回复轮次；重复请求幂等')
 
 
 @router.post('/agent/direct/manual-replies', status_code=202)
@@ -267,7 +268,10 @@ def queue_direct_manual_reply(request: WechatDirectManualReply,
     if len(events) != 1 or not compose.is_conversational(events[0], chat, commands):
         raise HTTPException(status_code=404, detail='未找到可补回复的唯一原消息')
     store = DirectStore(root / 'direct.sqlite')
-    result = store.queue_manual_reply(chat['key'], events[0])
+    try:
+        result = store.queue_manual_reply(chat['key'], events[0], retry_turn_id=request.retry_turn_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     turn = store.turn(result['turn_id']) if result['turn_id'] else None
     return {**result, 'status': turn['status'] if turn else 'queued'}
 

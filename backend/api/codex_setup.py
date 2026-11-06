@@ -272,6 +272,8 @@ class CodeHubErrorDay(BaseModel):
     final_errors: int
     requests: int = 0
     retries: int = 0
+    error_total: int | None = None
+    error_categories: dict[str, int] = Field(default_factory=dict)
     by_status: dict[str, int] = Field(default_factory=dict)
     by_kind: dict[str, int] = Field(default_factory=dict)
     by_entrypoint: dict[str, int] = Field(default_factory=dict)

@@ -473,7 +473,7 @@ def test_browser_worker_reuses_page_and_cleans_connections(monkeypatch, fail_det
         assert worker.fetch_browser_account(start=at(28), end=at(31))['profile']['id'] == 346
     expected = (['listen', 'refresh', 'stop', 'disconnect'] if existing_page
                 else ['new_tab', 'listen', 'navigate', 'stop', 'close'])
-    if expired:
+    if expired == 'persistent':
         expected[-2:-2] = ['login', 'listen', 'navigate']
     assert events == ['existing_only', *expected]
 
@@ -606,6 +606,16 @@ def test_server_error_on_sign_in_does_not_trigger_login():
     with pytest.raises(worker.BrowserCollectionError) as exc:
         worker.read_profile_packet(tab)
     assert exc.value.code == 'profile_timeout'
+
+
+def test_profile_allows_frontend_to_refresh_expired_access_token():
+    from types import SimpleNamespace
+    from backend.core import hahamodel_browser as worker
+    expired = SimpleNamespace(response=SimpleNamespace(status=401))
+    renewed = SimpleNamespace(response=SimpleNamespace(status=200))
+    packets = iter([expired, renewed])
+    tab = SimpleNamespace(url='https://hahamodel.com/profile', listen=SimpleNamespace(wait=lambda **kw: next(packets)))
+    assert worker.read_profile_packet(tab) is renewed
 
 
 def test_daily_history_replaces_recent_days_and_keeps_older_days(monkeypatch, tmp_path):

@@ -148,6 +148,30 @@ def test_manual_reply_runs_once_without_consuming_other_messages(tmp_path):
     assert worker.step() == 'replied'
     assert store.latest_turn(key)['seqs'] == [2]
     assert sent == ['新消息']
+    assert store.queue_manual_reply(key, inbox.events[0], retry_turn_id=turn['id'])['turn_id'] is None
+    relay.results.append({'status': 'ok', 'text': 'CODECLAW_SILENT'})
+    assert worker.step() == 'replied'
+    retried = store.latest_turn(key)
+    assert retried['id'] != turn['id']
+    assert store.queue_manual_reply(key, inbox.events[0], retry_turn_id=turn['id'])['turn_id'] == retried['id']
+
+
+def test_manual_reply_waits_for_attachment_before_accepting(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': 'CODECLAW_SILENT'})
+    worker, inbox, _, store, _, _, chat = build(tmp_path, relay)
+    inbox.add('<msg><appmsg><type>19</type><title>合并消息</title></appmsg></msg>')
+    inbox.events[0]['message_type'] = 49
+    store.queue_manual_reply(chat['key'], inbox.events[0])
+    state = {'status': 'loading', 'kind': 'merged_forward'}
+    worker.enrich = lambda messages, *args, **kwargs: [{**m, 'attachments': state} for m in messages]
+    assert worker.step() == 'loading'
+    assert relay.calls == []
+    assert store.pending_manual_reply(chat['key']) is not None
+    path = str(tmp_path / '报告.docx')
+    state.update(status='loaded', files=[{'path': path}])
+    assert worker.step() == 'replied'
+    assert path in relay.calls[0]['text']
+    assert store.pending_manual_reply(chat['key']) is None
 
 
 def test_unaccepted_failure_keeps_cursor_and_notifies_once(tmp_path):

@@ -150,6 +150,9 @@ class DirectWorker:
             selected = [manual]
             if self.enrich:
                 selected = self.enrich(selected, chat['account_id'], chat['chat_id'], private=False)
+            # 补回复与自动接收遵守同一附件门禁；下载完成前保留待办。
+            if attachments_loading(selected):
+                return 'loading'
             return self._run_turn(chat, selected, cursor, False, manual_local_id=int(manual['local_id']))
         events, commands = self.read_events(chat['account_id'], chat['chat_id'], cursor)
         manually_accepted = self.store.manually_accepted_seqs(self.key, cursor) if events else set()

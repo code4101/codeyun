@@ -124,7 +124,7 @@
 
     <NoteSplitView
       class="calendar-workspace"
-      :class="{ 'calendar-workspace--calendar-only': !currentNoteId }"
+      :class="{ 'calendar-workspace--calendar-only': !currentNoteId, 'calendar-workspace--month': calendarScale === 'month' }"
       :top-height="calendarPaneHeight"
       :show-editor="Boolean(currentNoteId)"
       empty-description="请在日历中选择一个节点"
@@ -662,9 +662,9 @@ const CALENDAR_QUERY_CACHE_TTL_MS = 120_000;
 const NOTE_RENDER_META_CACHE_LIMIT = 40000;
 const NOTE_SCORE_META_CACHE_LIMIT = 40000;
 const CALENDAR_REFRESH_DEBOUNCE_MS = 120;
-const MONTH_WEEK_ROW_MIN_HEIGHT = 108;
-const MONTH_WEEK_ROW_UNIT_HEIGHT = 18;
-const MONTH_WEEK_ROW_MAX_HEIGHT = 240;
+const MONTH_WEEK_ROW_MIN_HEIGHT = 44;
+const MONTH_WEEK_ROW_UNIT_HEIGHT = 16;
+const MONTH_WEEK_ROW_MAX_HEIGHT = 200;
 const CODEX_WORKLOAD_DEVICE_CACHE_MS = 60_000;
 const CODEX_WORKLOAD_AUTO_REFRESH_COOLDOWN_MS = 60_000;
 const CODEX_WORKLOAD_HOUR_SECONDS = 3600;
@@ -1518,7 +1518,8 @@ const gridDays = computed<CalendarDay[]>(() => {
   return list;
 });
 
-const WEEK_BASE_WEIGHT = 5;
+// 空周只保留日期所需空间，把高度优先留给有内容的周。
+const WEEK_BASE_WEIGHT = 2;
 
 const getWeekLevelFromCount = (count: number) => {
   if (count <= 0) return 0;
@@ -1728,8 +1729,8 @@ const getNoteRenderMeta = (note: NoteNode): NoteRenderMeta => {
     customFields: rawNote.custom_fields,
   });
   const scale = getNoteWeightScaleFactor(rawNote.weight, rawNote.node_type, rawNote.weight_mode);
-  const height = Math.round(26 * scale);
-  const fontSize = Math.min(16, Math.max(12, Math.round(12 + (scale - 1) * 2)));
+  const height = Math.round(20 * scale);
+  const fontSize = Math.min(14, Math.max(11, Math.round(11 + (scale - 1) * 2)));
   const maxLines = Math.max(1, Math.floor(height / (fontSize * 1.25)));
   const meta: NoteRenderMeta = {
     signature,
@@ -2759,9 +2760,9 @@ const getNoteStyle = (note: NoteNode) => {
   const style = meta.displayStyle;
 
     return {
-      marginBottom: '4px',
-      padding: '0 6px',
-      borderRadius: '4px',
+      marginBottom: '2px',
+      padding: '0 4px',
+      borderRadius: '3px',
       borderColor: style.borderColor,
       borderWidth: style.borderWidth,
       borderStyle: style.borderStyle,
@@ -3291,10 +3292,10 @@ watch(isActive, (active) => {
 </script>
 
 <style scoped>
-.is-workbench.calendar-notes-layout { padding: 8px; }
-.is-workbench .backend-filter-panel { padding: 0 0 8px; border: 0; border-radius: 0; background: transparent; }
+.is-workbench.calendar-notes-layout { padding: 4px; }
+.is-workbench .backend-filter-panel { padding: 0 0 4px; border: 0; border-radius: 0; background: transparent; }
 .is-workbench .filter-section { margin-bottom: 0; }
-.is-workbench .backend-filter-toolbar { gap: 8px; }
+.is-workbench .backend-filter-toolbar { gap: 8px; justify-content: flex-start; }
 .is-workbench .backend-filter-controls { gap: 6px; }
 .is-workbench .backend-filter-tags { gap: 4px; }
 .is-workbench .backend-filter-controls :deep(.el-date-editor) { width: 140px; }
@@ -3349,6 +3350,11 @@ watch(isActive, (active) => {
 .calendar-workspace {
   min-height: 0;
   overflow: visible;
+}
+
+.calendar-workspace--month :deep(.note-main-pane) {
+  width: fit-content;
+  max-width: 100%;
 }
 
 .calendar-workspace:not(.calendar-workspace--calendar-only) :deep(.note-main-pane) {
@@ -3443,8 +3449,14 @@ watch(isActive, (active) => {
 
 .calendar-container {
   height: auto;
-  display: flex;
-  flex-direction: column;
+  /* 表头与日期共享内容列宽；宽屏按需收窄，窄屏共同压缩。 */
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, max-content));
+  grid-template-rows: auto minmax(0, 1fr);
+  width: fit-content;
+  max-width: 100%;
+  align-self: flex-start;
+  box-sizing: border-box;
   border: 1px solid #ebeef5;
   border-radius: 4px;
   overflow: visible;
@@ -4022,13 +4034,15 @@ watch(isActive, (active) => {
 
 .weekday-header {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   background-color: #f5f7fa;
   border-bottom: 1px solid #ebeef5;
 }
 
 .weekday-cell {
-  padding: 10px;
+  padding: 5px;
+  font-size: 12px;
   text-align: center;
   font-weight: bold;
   color: #606266;
@@ -4042,15 +4056,19 @@ watch(isActive, (active) => {
 .days-grid {
   flex: none;
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   grid-auto-rows: 108px;
   overflow: hidden;
 }
 
 .day-cell {
+  min-width: 0;
+  max-width: 200px;
+  box-sizing: border-box;
   border-right: 1px solid #ebeef5;
   border-bottom: 1px solid #ebeef5;
-  padding: 5px;
+  padding: 3px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -4092,22 +4110,32 @@ watch(isActive, (active) => {
   font-weight: 600;
   line-height: 18px;
   text-align: center;
-  opacity: 0.88;
+  opacity: 0;
+  pointer-events: none;
   transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
 
 .day-cell:hover .create-note-btn,
 .create-note-btn:focus-visible {
   opacity: 1;
+  pointer-events: auto;
   background-color: #ecf5ff;
   outline: none;
 }
 
+/* 触屏没有悬浮态，保留直接添加入口。 */
+@media (hover: none) {
+  .create-note-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 .day-number {
-  font-size: 14px;
+  font-size: 12px;
   font-weight: bold;
   color: #303133;
-  margin-bottom: 5px;
+  margin-bottom: 2px;
   flex: none;
   display: flex;
   justify-content: space-between;
@@ -4209,6 +4237,9 @@ watch(isActive, (active) => {
 }
 
 .note-item {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   transition: all 0.2s;
 }
 

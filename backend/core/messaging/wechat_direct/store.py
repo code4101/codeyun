@@ -142,14 +142,23 @@ class DirectStore:
             return row[0] if row else 0
 
     # ---- 轮次 ----
-    def queue_manual_reply(self, key: str, event: dict) -> dict:
-        """Queue one replay per original message, even across HTTP retries."""
+    def queue_manual_reply(self, key: str, event: dict, *, retry_turn_id: int | None = None) -> dict:
+        """Queue a replay; retry_turn_id reopens only that completed attempt, idempotently."""
         local_id = int(event['local_id'])
         with self.transaction() as conn:
             conn.execute('INSERT OR IGNORE INTO manual_replies VALUES(?,?,?,NULL)',
                          (key, local_id, json.dumps(event)))
             row = conn.execute('SELECT turn_id FROM manual_replies WHERE chat_key=? AND local_id=?',
                                (key, local_id)).fetchone()
+            # 精确指定已结束的旧轮次，重复请求不会重置后续轮次。
+            if retry_turn_id is not None and row['turn_id'] == retry_turn_id:
+                previous = conn.execute('SELECT status FROM turns WHERE id=? AND chat_key=?',
+                                        (retry_turn_id, key)).fetchone()
+                if previous is None or previous['status'] in ('running', 'ready'):
+                    raise ValueError('只能重新处理已结束的补回复轮次')
+                conn.execute('UPDATE manual_replies SET turn_id=NULL WHERE chat_key=? AND local_id=?',
+                             (key, local_id))
+                return {'local_id': local_id, 'turn_id': None}
             return {'local_id': local_id, 'turn_id': row['turn_id']}
 
     def pending_manual_reply(self, key: str) -> dict | None:

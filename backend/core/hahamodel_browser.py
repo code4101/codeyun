@@ -55,6 +55,12 @@ def restore_browser_login(tab) -> None:
 def read_profile_packet(tab):
     """Return one authenticated profile packet, classifying only safe failures."""
     packet = tab.listen.wait(timeout=15)
+    # The site's frontend can renew its access token and repeat this request.
+    # Do not replace a valid refresh-cookie login after the first expired token.
+    if packet and packet.response.status == 401:
+        renewed = tab.listen.wait(timeout=5)
+        if renewed:
+            packet = renewed
     if not packet or packet.response.status != 200:
         signed_out = urlparse(tab.url).path.rstrip('/') in {'/sign-in', '/login'}
         if (not packet and signed_out) or (packet and packet.response.status == 401):
@@ -111,7 +117,33 @@ def fetch_browser_account(*, start: dt.datetime, end: dt.datetime, mode: str = '
 
         if mode == 'errors':
             from backend.core.hahamodel_errors import aggregate_error_pages
-            return {'error_days': aggregate_error_pages(get, start=start, end=end)}
+            def get_many(paths):
+                for attempt in range(2):
+                    responses = tab.run_js(
+                        "const headers=arguments[1];return Promise.all(JSON.parse(arguments[0]).map(async path=>{"
+                        "for(let attempt=0;attempt<3;attempt++){try{const r=await fetch(path,{headers,"
+                        "credentials:'include',signal:AbortSignal.timeout(20000)});"
+                        "return {status:r.status,body:await r.json()};}catch(error){if(attempt===2)throw error;"
+                        "await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));}}}));",
+                        json.dumps(paths), headers, timeout=75)
+                    if attempt or not any(response.get('status') == 401 for response in responses):
+                        break
+                    # A 14-day backfill can outlast the access token. Let the
+                    # existing frontend renew it, then retry this bounded batch.
+                    tab.listen.start('/api/user/self')
+                    tab.refresh()
+                    renewed = read_profile_packet(tab)
+                    headers.clear()
+                    headers.update({key: value for key, value in renewed.request.headers.items()
+                                    if key.lower() in {'authorization', 'new-api-user', 'x-auth-session'}})
+                result = []
+                for response in responses:
+                    body = response.get('body') or {}
+                    if response.get('status') != 200 or not body.get('success'):
+                        raise RuntimeError('DP 错误日志读取失败')
+                    result.append(body.get('data'))
+                return result
+            return {'error_days': aggregate_error_pages(get, start=start, end=end, get_many=get_many)}
         status = get('/api/status')
         hourly = get(f'/api/data/self?start_timestamp={int(start.timestamp())}'
                      f'&end_timestamp={int(end.timestamp())}')

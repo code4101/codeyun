@@ -31,7 +31,7 @@ def test_closed_day_boundaries_and_categories_without_raw_content():
     {'total': 2, 'items': []},
     {'total': 0, 'items': [row(0)]},
     {'total': 1, 'items': [row(2)]},
-    {'total': 1, 'items': [{**row(0), 'type': 2}]},
+    {'total': 1, 'items': [{**row(0), 'type': 2, 'other': 'invalid json'}]},
     {'total': 1, 'page': 0, 'items': [row(0)]},
 ])
 def test_incomplete_or_wrong_range_never_becomes_zero(data):
@@ -48,6 +48,62 @@ def test_one_based_pagination_and_total_changes():
     assert result[0]['total'] == 101
     assert '&p=2&' in paths[1]
     assert result[1]['total'] == 0
+
+
+def test_billed_stream_failures_count_before_later_success_and_deduplicate():
+    failed_stream = {**row(0), 'type': 2, 'request_id': 'failed-request',
+                     'other': '{"stream_status":{"status":"error","end_reason":"client_gone","end_error":"context canceled"}}'}
+    explicit_error = {**row(0), 'request_id': 'failed-request'}
+    success = {**row(0), 'type': 2, 'request_id': 'retry-succeeded',
+               'other': '{"stream_status":{"status":"ok","end_reason":"done"}}'}
+    second_failure = {**row(0), 'request_id': 'second-attempt'}
+    for items in ([failed_stream, explicit_error, success, second_failure],
+                  [explicit_error, failed_stream, second_failure, success]):
+        result = errors.aggregate_error_pages(lambda _: {'total': 4, 'page': 1, 'items': items}, start=START, end=END)
+        assert result[0]['total'] == 2
+        assert result[0]['categories'] == {'http_499': 2}
+        assert 'context canceled' not in str(result)
+
+
+def test_schema_upgrade_rebuilds_window_before_incremental_collection(tmp_path, monkeypatch):
+    path = tmp_path / 'errors.json'
+    monkeypatch.setattr(errors, 'error_history_path', lambda: path)
+    path.write_text('{"days":[{"date":"2026-11-04","total":0}],"observed_at":"old"}')
+    starts = []
+    def fetch(**kw):
+        starts.append(kw['start'])
+        return {'error_days': [{'date': (kw['start'] + dt.timedelta(days=n)).date().isoformat(),
+                               'total': 1, 'categories': {'http_499': 1}, 'keys': {'claude': 1}}
+                              for n in range((kw['end'] - kw['start']).days)]}
+    monkeypatch.setattr(errors, 'fetch_hahamodel_browser_account', fetch)
+    saved = errors.collect_hahamodel_errors(now=END)
+    assert starts == [END - dt.timedelta(days=n) for n in range(1, 15)]
+    assert saved['days'][-1]['total'] == 1
+    assert saved['schema_version'] == errors.ERRORS_SCHEMA_VERSION
+    errors.collect_hahamodel_errors(now=END + dt.timedelta(days=1))
+    assert starts[-1] == END - dt.timedelta(days=1)
+
+
+def test_backfill_checkpoints_yesterday_and_resumes_after_older_day_failure(tmp_path, monkeypatch):
+    path = tmp_path / 'errors.json'
+    monkeypatch.setattr(errors, 'error_history_path', lambda: path)
+    path.write_text('{"days":[{"date":"2026-11-04","total":0}],"observed_at":"old"}')
+    calls = []
+    def fetch(**kw):
+        calls.append(kw['start'])
+        if len(calls) == 2:
+            raise ValueError('offline')
+        return {'error_days': [{'date': kw['start'].date().isoformat(), 'total': 51,
+                               'categories': {'http_499': 51}, 'keys': {'claude': 51}}]}
+    monkeypatch.setattr(errors, 'fetch_hahamodel_browser_account', fetch)
+    with pytest.raises(ValueError):
+        errors.collect_hahamodel_errors(now=END)
+    saved = errors.read_hahamodel_errors()
+    assert saved['days'][-1]['total'] == 51
+    assert saved.get('schema_version') != errors.ERRORS_SCHEMA_VERSION
+    errors.collect_hahamodel_errors(now=END)
+    assert calls[2] == END - dt.timedelta(days=2)
+    assert errors.read_hahamodel_errors()['schema_version'] == errors.ERRORS_SCHEMA_VERSION
 
 
 def test_collection_catches_up_and_failed_read_keeps_success(tmp_path, monkeypatch):
@@ -77,15 +133,16 @@ def test_collection_catches_up_and_failed_read_keeps_success(tmp_path, monkeypat
     assert saved['error']
 
 
-def test_daily_collection_ignores_final_client_failures(monkeypatch):
+def test_daily_collection_keeps_sources_independent(monkeypatch):
     called = []
     monkeypatch.setattr(errors, 'collect_hahamodel_errors', lambda: {'observed_at': 'ok'})
     monkeypatch.setattr(errors, 'collect_codehub_errors', lambda: called.append(True) or {'observed_at': 'ok'})
-    assert errors.collect_hahamodel_daily_errors() == {'website': 'ok'}
-    assert called == []
+    assert errors.collect_hahamodel_daily_errors() == {'website': 'ok', 'codehub': 'ok'}
+    assert called == [True]
     monkeypatch.setattr(errors, 'collect_hahamodel_errors', lambda: (_ for _ in ()).throw(ValueError('offline')))
-    with pytest.raises(ValueError, match='offline'):
+    with pytest.raises(RuntimeError, match='website'):
         errors.collect_hahamodel_daily_errors()
+    assert called == [True, True]
 
 
 @pytest.mark.parametrize('status', [200, 503])
@@ -99,7 +156,8 @@ def test_codehub_aggregates_and_failure_preservation(monkeypatch, tmp_path, stat
     monkeypatch.setattr(lingnet.config, 'ConfigStore', lambda _: SimpleNamespace(peer=lambda _: {
         'url': 'https://example.com/api/lingnet', 'token': 'test-token'}))
     day = {'date': '2026-11-04', 'requests': 100, 'final_errors': 3, 'retries': 5,
-           'by_status': {'499': 3}, 'by_kind': {}, 'by_entrypoint': {}, 'by_model': {}}
+           'by_status': {'499': 3}, 'by_kind': {}, 'by_entrypoint': {}, 'by_model': {},
+           'error_total': 8, 'error_categories': {'http_499': 3, 'connection': 5}}
     class Http:
         def __enter__(self): return self
         def __exit__(self, *args): pass
@@ -114,6 +172,8 @@ def test_codehub_aggregates_and_failure_preservation(monkeypatch, tmp_path, stat
         saved = errors.collect_codehub_errors()
         assert saved['days'][0]['final_errors'] == 3  # retries are separate
         assert saved['days'][0]['retries'] == 5
+        assert saved['days'][0]['error_total'] == 8
+        assert saved['days'][0]['error_categories'] == {'http_499': 3, 'connection': 5}
     else:
         with pytest.raises(ValueError): errors.collect_codehub_errors()
         saved = errors.read_codehub_errors()
@@ -135,13 +195,15 @@ def test_usage_api_exposes_two_distinct_measures(monkeypatch):
     monkeypatch.setattr(errors, 'read_hahamodel_errors', lambda: {
         'days': [{'date': '2026-11-04', 'total': 21}], 'observed_at': END.isoformat()})
     monkeypatch.setattr(errors, 'read_codehub_errors', lambda: {
-        'days': [{'date': '2026-11-04', 'final_errors': 81, 'retries': 7}], 'observed_at': END.isoformat()})
+        'days': [{'date': '2026-11-04', 'final_errors': 81, 'retries': 7,
+                  'error_total': 88, 'error_categories': {'http_499': 76, 'connection': 12}}], 'observed_at': END.isoformat()})
     response = TestClient(app).get('/api/codex-setup/hahamodel-usage')
     assert response.status_code == 200
     data = response.json()
     assert data['daily_errors'][-1]['total'] == 21
     assert data['codehub_errors'][-1]['final_errors'] == 81
     assert data['codehub_errors'][-1]['retries'] == 7
+    assert data['codehub_errors'][-1]['error_total'] == 88
 
 
 def test_midnight_job_is_registered_with_retry():

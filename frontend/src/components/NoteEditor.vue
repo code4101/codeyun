@@ -941,8 +941,8 @@ const confirmInsertMergedImage = () => {
 
 :deep(.w-e-text-container [data-slate-editor]) {
     color: #1f2933;
-    font-size: 15px;
-    line-height: 1.7;
+    font-size: var(--diary-body-font-size, 15px);
+    line-height: var(--diary-body-line-height, 1.7);
 }
 
 .editor-container.is-flow :deep(.w-e-text-container [data-slate-editor]) {
@@ -1006,7 +1006,7 @@ const confirmInsertMergedImage = () => {
 :deep(.w-e-text-container blockquote),
 :deep(.w-e-text-container li),
 :deep(.w-e-text-container p) {
-    line-height: 1.7 !important;
+    line-height: var(--diary-body-line-height, 1.7) !important;
 }
 
 :deep(.w-e-text-container td),
@@ -1015,7 +1015,7 @@ const confirmInsertMergedImage = () => {
 }
 
 :deep(.w-e-text-container [data-slate-editor] p) {
-    margin: 0 0 0.72em !important;
+    margin: 0 0 var(--diary-paragraph-gap, 0.72em) !important;
 }
 
 :deep(.w-e-text-container [data-slate-editor] h1) {

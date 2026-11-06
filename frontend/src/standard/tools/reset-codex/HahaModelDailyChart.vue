@@ -1,6 +1,7 @@
 <template>
-  <div ref="container" class="daily-chart" role="img" aria-label="最近14天每日消耗堆叠柱图与网站错误总数折线图"></div>
+  <div ref="container" class="daily-chart" role="img" aria-label="最近14天每日消耗堆叠柱图与CC错误总数折线图"></div>
   <p class="daily-note">最近 14 天 · 左轴消耗（美元），今日持续累计 · 右轴错误（次），每天 00:00 更新昨日 · 未采集日期留空</p>
+  <p class="daily-note">CC 错误包含网页 SDK、CLI 及子 agent 的已记录错误和重试；CLI 未记录的重试无法补算</p>
 </template>
 
 <script setup lang="ts">
@@ -12,7 +13,10 @@ import { CanvasRenderer } from 'echarts/renderers'
 import type { HahaModelDay, HahaModelUsageResponse } from '@/api/codexSetup'
 
 echarts.use([BarChart, LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
-const props = defineProps<{ days: HahaModelDay[]; errors: NonNullable<HahaModelUsageResponse['daily_errors']> }>()
+const props = defineProps<{
+  days: HahaModelDay[]
+  codehubErrors: NonNullable<HahaModelUsageResponse['codehub_errors']>
+}>()
 const container = ref<HTMLDivElement>()
 const categories = [
   { key: 'claude', label: 'Claude', color: '#22c55e' },
@@ -30,7 +34,7 @@ function render() {
     return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
   })
   const byDate = new Map(props.days.map(day => [day.date, day.values]))
-  const errorsByDate = new Map(props.errors.map(day => [day.date, day]))
+  const codehubByDate = new Map(props.codehubErrors.filter(day => day.error_total != null).map(day => [day.date, day]))
   const errorLabels: Record<string, string> = {
     timeout: '超时', rate_limit: '限流', authentication: '认证失败',
     connection: '连接失败', quota: '额度不足', other: '其他',
@@ -45,8 +49,8 @@ function render() {
   chart?.setOption({
     color: sorted.map(category => category.color),
     animation: false,
-    grid: { top: 48, right: 42, bottom: 26, left: 52 },
-    legend: { data: [...sorted.map(category => category.label), '错误总数'], top: 0, itemWidth: 12, itemHeight: 10, textStyle: { color: '#94a3b8', fontSize: 11 } },
+    grid: { top: 64, right: 42, bottom: 26, left: 52 },
+    legend: { data: [...sorted.map(category => category.label), 'CC 错误'], top: 0, itemWidth: 12, itemHeight: 10, textStyle: { color: '#94a3b8', fontSize: 11 } },
     tooltip: {
       trigger: 'axis', axisPointer: { type: 'shadow' },
       // The day's ranking differs from the 14-day legend ranking. Zero and
@@ -66,12 +70,15 @@ function render() {
         // Sum the original daily values, independently of legend visibility.
         const dailyTotal = categories.reduce((sum, category) => sum + (byDate.get(date)?.[category.key] ?? 0), 0)
         const summary = `<div style="display:flex;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid #e2e8f0"><span>当日总计</span><strong style="margin-left:auto;padding-left:20px">$${dailyTotal.toFixed(2)}</strong></div>`
-        const errorDay = errorsByDate.get(date)
-        const errorDetails = Object.entries(errorDay?.categories ?? {})
-          .filter(([, count]) => count > 0).sort((a, b) => b[1] - a[1])
-          .map(([key, count]) => `<div style="display:flex;gap:8px;margin-top:6px"><span>${errorLabel(key)}</span><strong style="margin-left:auto;padding-left:20px">${count} 次</strong></div>`).join('')
-        const errorSummary = errorDay ? `<div style="display:flex;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid #e2e8f0;color:#ef4444"><span>错误总数</span><strong style="margin-left:auto;padding-left:20px">${errorDay.total} 次</strong></div>${errorDetails}` : ''
-        return `${date}${byDate.has(date) ? summary : ''}${details}${errorSummary}`
+        const errorSection = (label: string, color: string, count: number | null | undefined, counts: Record<string, number> = {}) => {
+          if (count == null) return ''
+          const breakdown = Object.entries(counts).filter(([, value]) => value > 0)
+            .sort((a, b) => b[1] - a[1])
+            .map(([key, value]) => `<div style="display:flex;gap:8px;margin-top:6px"><span>${errorLabel(key)}</span><strong style="margin-left:auto;padding-left:20px">${value} 次</strong></div>`).join('')
+          return `<div style="display:flex;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid #e2e8f0;color:${color}"><span>${label}总计</span><strong style="margin-left:auto;padding-left:20px">${count} 次</strong></div>${breakdown}`
+        }
+        const codehub = codehubByDate.get(date)
+        return `${date}${byDate.has(date) ? summary : ''}${details}${errorSection('CC 错误', '#ef4444', codehub?.error_total, codehub?.error_categories)}`
       },
     },
     xAxis: {
@@ -98,10 +105,10 @@ function render() {
         ? (byDate.get(date)?.[key] || null) : null),
       emphasis: { focus: 'series' },
     }))), {
-      name: '错误总数', type: 'line', yAxisIndex: 1, z: 5,
+      name: 'CC 错误', type: 'line', yAxisIndex: 1, z: 5,
       itemStyle: { color: '#ef4444' }, lineStyle: { color: '#ef4444', width: 2 },
       symbol: 'circle', symbolSize: 6, showAllSymbol: true, connectNulls: false,
-      data: dates.map(date => errorsByDate.get(date)?.total ?? null),
+      data: dates.map(date => codehubByDate.get(date)?.error_total ?? null),
     }],
   }, true)
 }
@@ -112,11 +119,11 @@ onMounted(() => {
   observer = new ResizeObserver(() => chart?.resize())
   observer.observe(container.value)
 })
-watch(() => [props.days, props.errors], render, { deep: true })
+watch(() => [props.days, props.codehubErrors], render, { deep: true })
 onBeforeUnmount(() => { observer?.disconnect(); chart?.dispose() })
 </script>
 
 <style scoped>
-.daily-chart { width: 100%; height: 220px; margin-top: 16px; }
+.daily-chart { width: 100%; height: 236px; margin-top: 16px; }
 .daily-note { margin: 4px 0 0; color: #94a3b8; font-size: 11px; }
 </style>

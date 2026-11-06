@@ -623,7 +623,7 @@ def fetch_hahamodel_browser_account(*, start: dt.datetime, end: dt.datetime, mod
         with FileLock(str(path), timeout=5):
             result = subprocess.run(
                 [sys.executable, '-m', 'backend.core.hahamodel_browser', start.isoformat(), end.isoformat(), mode],
-                cwd=ROOT_DIR, capture_output=True, text=True, encoding='utf-8', timeout=180 if mode == 'errors' else 90,
+                cwd=ROOT_DIR, capture_output=True, text=True, encoding='utf-8', timeout=900 if mode == 'errors' else 90,
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
             )
         payload = json.loads(result.stdout)

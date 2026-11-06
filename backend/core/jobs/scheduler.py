@@ -735,7 +735,7 @@ def enqueue_desktop_layout_alignment() -> str:
 BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
     BackgroundTaskSpec(
         key='hahamodel_daily_errors', title='hahamodel 每日错误统计', category='AI',
-        description='按上海时区每天 00:00 统计昨天 hahamodel 网站错误请求总数（含重试），保留错误分类供消耗图悬浮查看。',
+        description='按上海时区每天 00:00 统计昨天 hahamodel 网站错误（含计费后的流式中断）及 CodeHub 全程已记录请求错误（含重试）；分别保留分类，来源可能重叠，不相加。',
         schedule_label='每天 00:00', retry_label='失败后 10 分钟重试', action=enqueue_hahamodel_errors,
     ),
     BackgroundTaskSpec(

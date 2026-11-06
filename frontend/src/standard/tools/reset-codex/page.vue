@@ -161,9 +161,9 @@
         </div>
       </div>
       <p v-else class="quota-empty">{{ hahamodel.error || '点击「刷新」读取 hahamodel 消耗' }}</p>
-      <HahaModelDailyChart v-if="hahamodel.daily_usage?.length || hahamodel.daily_errors?.length" :days="hahamodel.daily_usage ?? []" :errors="hahamodel.daily_errors ?? []" />
+      <HahaModelDailyChart v-if="hahamodel.daily_usage?.length || hahamodel.codehub_errors?.length" :days="hahamodel.daily_usage ?? []" :codehub-errors="hahamodel.codehub_errors ?? []" />
       <p v-else-if="hahamodel.available" class="quota-empty">尚无按 key 分类的日消耗，刷新后开始采集</p>
-      <p v-if="hahamodel.errors_error" class="quota-empty">{{ hahamodel.errors_error }}</p>
+      <p v-if="hahamodel.codehub_errors_error" class="quota-empty">{{ hahamodel.codehub_errors_error }}</p>
     </section>
   </div>
 </template>
