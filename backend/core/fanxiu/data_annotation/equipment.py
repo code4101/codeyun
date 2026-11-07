@@ -482,7 +482,9 @@ def read_selected_equipment_strengthening(
         context.ocr_text_in_shapes(
             EQUIPMENT_STRENGTHENING_VIEW_ID,
             ("资源",),
-            padding=16,
+            # The combat-power toast just below this Shape can append digits
+            # to the fee if the crop extends too far past the annotated row.
+            padding=4,
             frame_data_url=frame,
             crop=True,
         )
@@ -1135,9 +1137,25 @@ def strengthen_selected_equipment_once(
     if visible.resource_required is None or visible.resource_required <= 0:
         raise RuntimeError("强化前费用无法可靠读取，未点击")
     if before_target.material_count < visible.resource_required:
-        raise EquipmentStrengtheningBatchUnavailable(
-            f"{part}玄铁 {before_target.material_count} 不足当前批次 {visible.resource_required}，未点击"
-        )
+        # A transient overlay can add a digit to the OCR denominator. Re-read
+        # before classifying the batch as unavailable, without clicking.
+        yield from context.wait_scene_exact([446], timeout=15)
+        retry = read_selected_equipment_strengthening(context)
+        verified, failures = verify_selected_equipment_strengthening(retry, before_target)
+        if not verified:
+            raise RuntimeError(f"强化前目标已变化，未点击：{'；'.join(failures)}")
+        if retry.resource_required is None or retry.resource_required <= 0:
+            raise RuntimeError("强化前复核费用无法可靠读取，未点击")
+        if retry.resource_required != visible.resource_required:
+            confirmed = read_selected_equipment_strengthening(context)
+            verified, failures = verify_selected_equipment_strengthening(confirmed, before_target)
+            if not verified or confirmed.resource_required != retry.resource_required:
+                raise RuntimeError("强化前复核费用或目标未稳定，未点击")
+        visible = retry
+        if before_target.material_count < visible.resource_required:
+            raise EquipmentStrengtheningBatchUnavailable(
+                f"{part}玄铁 {before_target.material_count} 不足当前批次 {visible.resource_required}，未点击"
+            )
 
     if max_material_cost is not None:
         cost = visible.resource_required
@@ -1422,15 +1440,20 @@ def complete_equipment_strengthening_tasks(
                     "material_required": required, "remaining_budget": budget,
                 })
                 break  # 尝试后续部位的小额批次，不为凑档无限超支。
-            action = yield from strengthen_selected_equipment_once(
-                context,
-                activity_id=activity_id,
-                category=route_target.category,
-                part=route_target.part,
-                cross_count=int(cross_count),
-                game_task_activity_id=game_task_activity_id,
-                max_material_cost=budget,
-            )
+            try:
+                action = yield from strengthen_selected_equipment_once(
+                    context,
+                    activity_id=activity_id,
+                    category=route_target.category,
+                    part=route_target.part,
+                    cross_count=int(cross_count),
+                    game_task_activity_id=game_task_activity_id,
+                    max_material_cost=budget,
+                )
+            except EquipmentStrengtheningBatchUnavailable:
+                skipped.append({"part": route_target.part, "category": route_target.category,
+                                "reason": "insufficient_for_next_batch"})
+                break
             actions.append(action)
             progress = int(action.get("equipment_task_after") or 0)
             if int(action.get("equipment_task_after") or 0) >= requested_target:

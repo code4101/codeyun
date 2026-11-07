@@ -29,7 +29,7 @@ from backend.core.fanxiu.client.mumu_control import keyevents_mumu_adb, text_mum
 # 首杀奖励卡片仅显示“首杀【首领名】”，并不含“红包”或“奖赏”。
 # 群聊标题与右上角定位入口不能替代卡片本身的文字锚点。
 REDPACKET_OCR_PATTERN = re.compile(r"首杀|首领[累猎]杀|奖赏|第一|获赠|红包")
-REDPACKET_HISTORY_PATTERN = re.compile(r"你领取了|已领取")
+REDPACKET_HISTORY_PATTERN = re.compile(r"你领取了|领取了你的红包|已领取")
 REDPACKET_SELF_CHECK_INTERVAL_SECONDS = 12 * 60 * 60
 
 
@@ -737,7 +737,7 @@ class DailyRedpacketTaskMixin:
             raise RuntimeError("日常_红包：缺少 #30 标注")
         deadline = time.monotonic() + max(1.0, float(timeout_seconds))
         last_text = ""
-        previous_signature: tuple[tuple[str, int, int], ...] | None = None
+        previous_target: dict[str, Any] | None = None
         probe_logged = False
         while time.monotonic() < deadline:
             frame = context.cur_frame(update=True)
@@ -745,20 +745,18 @@ class DailyRedpacketTaskMixin:
             if not probe_logged:
                 self._log("diagnostic", f"日常_红包：卡片首帧候选={len(matches)}，窗口参考={image.get('width')}x{image.get('height')}")
                 probe_logged = True
-            if matches:
-                signature = tuple(
-                    (
-                        str(item.get("matched_text") or ""),
-                        round(float(item.get("x") or 0)),
-                        round(float(item.get("y") or 0)),
-                    )
-                    for item in matches
-                )
-                if signature == previous_signature:
-                    return frame, matches
-                previous_signature = signature
-            else:
-                previous_signature = None
+            target = self._select_daily_redpacket_ocr_target(matches)
+            # The selected card must survive two observations. Other rows can
+            # change independently, and OCR box centers jitter on a still card.
+            if (
+                target is not None
+                and previous_target is not None
+                and target["line_text"] == previous_target["line_text"]
+                and abs(target["x"] - previous_target["x"]) <= 6
+                and abs(target["y"] - previous_target["y"]) <= 6
+            ):
+                return frame, matches
+            previous_target = target
             cached = ctx.get("_ocr_tokens_cache") if isinstance(ctx.get("_ocr_tokens_cache"), dict) else {}
             last_text = "".join(str(token.get("text") or "") for token in cached.get("tokens") or [])
             yield from context.wait_action_settle(poll_seconds)

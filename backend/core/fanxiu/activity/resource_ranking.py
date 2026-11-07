@@ -424,33 +424,34 @@ def _collect_and_store_bound_resource_rank_activity(
         if scope.required
     }
     facts = {}
+    rows = []
+    start_time = datetime.fromisoformat(activity.start_at)
+    if start_time.tzinfo is None:
+        start_time = start_time.astimezone()
     for scope, identity in identities.items():
         try:
-            facts[scope] = read_activity_rank_fact(session, int(identity["runtime_rank_activity_id"]))
-        except ActivityObservationUnavailable:
+            fact = read_activity_rank_fact(session, int(identity["runtime_rank_activity_id"]))
+            fact_time = datetime.fromisoformat(str(fact["captured_at"]))
+            if fact_time.tzinfo is None:
+                fact_time = fact_time.astimezone()
+            if fact_time < start_time:
+                raise ValueError(f"{label}榜单事实早于本期开始，保留上次快照")
+            if int(fact.get("rank_list_size") or 0) > 0 and not fact.get("items"):
+                raise ValueError(f"{label}榜单明细尚未加载，保留上次快照")
+            bound_runtime = str((fact.get("evidence") or {}).get("occurrence_runtime_id") or "")
+            if bound_runtime and bound_runtime != str(activity.runtime_id):
+                raise ValueError(f"{label}榜单事实不属于本期，保留上次快照")
+        except (ActivityObservationUnavailable, ValueError):
             if scope in required_scopes:
                 raise
-            # A comparative board is optional by the registry contract. Its
-            # absence must neither block the primary board nor erase old rows.
-    rows = []
-    for scope, fact in facts.items():
-        fact_time = datetime.fromisoformat(str(fact["captured_at"]))
-        start_time = datetime.fromisoformat(activity.start_at)
-        if fact_time.tzinfo is None:
-            fact_time = fact_time.astimezone()
-        if start_time.tzinfo is None:
-            start_time = start_time.astimezone()
-        if fact_time < start_time:
-            raise ValueError(f"{label}榜单事实早于本期开始，保留上次快照")
-        if int(fact.get("rank_list_size") or 0) > 0 and not fact.get("items"):
-            raise ValueError(f"{label}榜单明细尚未加载，保留上次快照")
-        bound_runtime = str((fact.get("evidence") or {}).get("occurrence_runtime_id") or "")
-        if bound_runtime and bound_runtime != str(activity.runtime_id):
-            raise ValueError(f"{label}榜单事实不属于本期，保留上次快照")
+            # An unavailable or invalid comparative fact cannot block the
+            # primary board or replace previously projected comparative rows.
+            continue
         size = int(fact.get("rank_list_size") or 0)
         ranks = sorted(int(item.get("rank") or 0) for item in fact.get("items") or [] if int(item.get("rank") or 0) > 0)
         if activity_type == LINGZHUANG_HUADAO_ACTIVITY_TYPE and scope in required_scopes and ranks != list(range(1, size + 1)):
             raise ValueError(f"{label}个人榜事实未完整覆盖，保留上次快照")
+        facts[scope] = fact
         scope_rows = _resource_rank_rows(fact, scope=scope)
         for row in scope_rows:
             row["raw_data"] = {

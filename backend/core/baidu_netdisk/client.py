@@ -2263,7 +2263,19 @@ class NetdiskClient:
         if self.dialog_window() is not None:
             raise StepFailed("dialog_not_closed_after_cancel")
 
-    def upload_dir(self, local_dir: str | os.PathLike, remote_parent: str, *, mode: str = "auto") -> TransferResult:
+    def enqueue_upload_dir(self, local_dir: str | os.PathLike, remote_parent: str) -> TransferResult:
+        """Queue one immutable folder through the official client, without waiting for its bytes.
+
+        Uses the same at-most-once ledger as ``upload_dir``. Native selection is
+        mandatory: an existing remote name or an unproven dialog never falls
+        back to thousands of per-file inputs. Repeated calls only return the
+        stored receipt. Verify the expected remote files through the listing
+        service after transmission; ``submitted`` is not completion evidence.
+        """
+        return self.upload_dir(local_dir, remote_parent, mode="native", wait=False)
+
+    def upload_dir(self, local_dir: str | os.PathLike, remote_parent: str, *, mode: str = "auto",
+                   wait: bool = True) -> TransferResult:
         """Upload a local folder as ``remote_parent/<name>``; existing remote names are never overwritten.
 
         ``native`` (tried first by ``auto`` when the remote folder is absent)
@@ -2278,6 +2290,8 @@ class NetdiskClient:
         self.native_fallback_reason = None
         if mode not in {"auto", "native", "per_file"}:
             raise ValueError(f"mode 只能是 auto/native/per_file：{mode!r}")
+        if not wait and mode != 'native':
+            raise ValueError('queue-first folder uploads require native mode')
         tree = describe_upload_tree(local_dir, remote_parent)
         record, created = self.ledger.begin("upload_dir", local_dir=tree["local_dir"], remote_path=tree["remote_path"],
                                             tree=tree["tree_digest"])
@@ -2286,7 +2300,7 @@ class NetdiskClient:
         if not created and (facts.get("mode") == "native" and not verified or verified and mode != "per_file"):
             # A native submission is never repeated; an explicit per_file pass over a verified
             # tree only skips existing names (never overwrites), so it may run again.
-            return self._verify_upload_dir(key, tree, facts.get("mode"), {})
+            return self._verify_upload_dir(key, tree, facts.get("mode"), {}) if wait else artifact_status(record)
         if verified:
             return self._upload_dir_per_file(key, tree)
         try:
@@ -2295,14 +2309,14 @@ class NetdiskClient:
         except Exception as exc:
             return self._not_submitted(key, exc)
         if existing is None and mode in {"auto", "native"} and facts.get("mode") != "per_file":
-            outcome = self._upload_dir_native(key, main, screen, tree)
+            outcome = self._upload_dir_native(key, main, screen, tree, wait=wait)
             if outcome is not None or mode == "native":
                 return outcome or self._not_submitted(key, StepFailed("native_folder_upload_unproven"))
         elif mode == "native":
             return self._not_submitted(key, StepFailed("remote_dir_exists", remote_path=tree["remote_path"]))
         return self._upload_dir_per_file(key, tree)
 
-    def _upload_dir_native(self, key: str, main: str, screen: Screen, tree: dict) -> TransferResult | None:
+    def _upload_dir_native(self, key: str, main: str, screen: Screen, tree: dict, *, wait: bool = True) -> TransferResult | None:
         """None: nothing submitted and the dialog is closed again (caller may fall back)."""
         dialog = None
         try:
@@ -2331,6 +2345,11 @@ class NetdiskClient:
             self.driver.input(dscreen.frame, action="click", x=x, y=y, button="left")
         except Exception as exc:
             return TransferResult("state_unknown", "verify_remote_do_not_resubmit", key, {"error": str(exc)})
+
+        if not wait:
+            return TransferResult('submitted', 'verify_remote_later_do_not_resubmit', key,
+                                  {'mode': 'native', 'remote_path': tree['remote_path'],
+                                   'files_total': len(tree['files'])})
 
         def present(s: Screen) -> bool:
             header = list_header(s)

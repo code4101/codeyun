@@ -51,6 +51,17 @@ def test_collect_lingzhuang_projects_complete_fact_idempotently():
             "rank_list_size": 3, "rankings": rows, "self_ranking": rows[1],
             "captured_at": "2026-08-03T18:30:00+08:00", "evidence": {},
         }, occurrence_runtime_id="fixture-period")
+        store_runtime_activity_rank_fact(session, {
+            "ok": True, "complete": True, "rank_activity_id": 44308,
+            "rank_list_size": 3, "rankings": rows, "self_ranking": rows[1],
+            "captured_at": "2026-08-02T18:30:00+08:00", "evidence": {},
+        }, occurrence_runtime_id="previous-period")
+        replace_exchange_rankings(
+            session, activity_type="lingzhuang-huadao", activity_id=activity_id,
+            captured_at="2026-08-03T18:00:00+08:00",
+            rows=[{"ranking_scope": "plane", "rank": 1, "score": 300,
+                   "role_key": "22055", "server_name": "鸾凤和鸣"}],
+        )
         for _ in range(2):
             detail = resource_ranking.collect_and_store_lingzhuang_huadao_activity(
                 session, activity_id=activity_id, today=date(2026, 8, 3),
@@ -64,6 +75,10 @@ def test_collect_lingzhuang_projects_complete_fact_idempotently():
         assert page.self_entry.rank == 2
         assert page.last_entry.rank == 3
         assert [r.score for r in page.entries] == [99, 98, 97]
+        plane = list_exchange_rankings(session, activity_type="lingzhuang-huadao",
+                                      activity_id=activity_id, ranking_scope="plane", page_size=100)
+        assert plane.last_captured_at == "2026-08-03T18:00:00+08:00"
+        assert [row.score for row in plane.entries] == [300]
 
 
 def test_missing_full_fact_retains_optional_plane():

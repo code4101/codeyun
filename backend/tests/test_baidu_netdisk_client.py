@@ -1748,6 +1748,27 @@ def test_upload_dir_native_submits_once_and_verifies_every_level(tmp_path):
     assert again.status == "remote_present" and fake.submitted == ["proj"]
 
 
+def test_enqueue_upload_dir_never_waits_or_replays(tmp_path, monkeypatch):
+    src = local_tree(tmp_path)
+    fake = FakeClient(tmp_path, dirs={"/": ["dst"], "/dst": []})
+    client = make(tmp_path, fake)
+    def forbidden(*args, **kwargs):
+        raise AssertionError('queue-first must not verify the uploading tree')
+    monkeypatch.setattr(client, '_verify_upload_dir', forbidden)
+    assert client.enqueue_upload_dir(src, '/dst').status == 'submitted'
+    assert fake.submitted == ['proj']
+    assert client.enqueue_upload_dir(src, '/dst').status in {'submitted', 'already_submitted'}
+    assert fake.submitted == ['proj']
+
+
+def test_enqueue_upload_dir_refuses_existing_folder(tmp_path):
+    src = local_tree(tmp_path)
+    fake = FakeClient(tmp_path, dirs={'/': ['dst'], '/dst': ['proj'], '/dst/proj': []})
+    result = make(tmp_path, fake).enqueue_upload_dir(src, '/dst')
+    assert result.status == 'not_submitted'
+    assert fake.submitted == []
+
+
 def test_upload_dir_auto_falls_back_to_per_file_when_folder_name_unproven(tmp_path):
     src = local_tree(tmp_path)
     fake = FakeClient(tmp_path, dirs={"/": ["dst"], "/dst": []})

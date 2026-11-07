@@ -835,7 +835,13 @@ def run_skilldep_resume(context: LocalJobContext, payload: dict[str, Any]) -> di
     )
 
 
+def run_skilldep_delivery(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from backend.core.skilldep_materials.delivery_export import run_delivery
+    return run_delivery(context, payload)
+
+
 for _spec in (
+    LocalJobSpec("skilldep.delivery-export", run_skilldep_delivery, "resource:skilldep-delivery", "SkillDep 已验收素材交付上传"),
     LocalJobSpec("skilldep.maintenance", run_skilldep_maintenance, "resource:skilldep-maintenance", "SkillDep 半小时巡检"),
     LocalJobSpec("skilldep.resume", run_skilldep_resume, "resource:skilldep-resume", "SkillDep 续采队列"),
     LocalJobSpec("skilldep.auto-finalize", run_skilldep_auto_finalize, "resource:skilldep-finalize", "SkillDep 自动整理队列"),
