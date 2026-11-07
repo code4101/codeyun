@@ -81,6 +81,7 @@ HK_CONNECT_MOMENTUM_REVIEW_TASK_KEY = "hk_connect_momentum_review"
 SKILLDEP_AUTO_FINALIZE_TASK_KEY = "skilldep_auto_finalize"
 SKILLDEP_RESUME_TASK_KEY = "skilldep_resume"
 SKILLDEP_MAINTENANCE_TASK_KEY = "skilldep_maintenance"
+SKILLDEP_DELIVERY_WATCH_TASK_KEY = "skilldep_delivery_watch"
 HK_CONNECT_MOMENTUM_REVIEW_RUN_TIME = "17:40"
 WECHAT_ARCHIVE_INCREMENTAL_SYNC_TASK_KEY = "wechat_archive_incremental_sync"
 WECHAT_MOMENTS_INCREMENTAL_SYNC_TASK_KEY = "wechat_moments_incremental_sync"
@@ -120,6 +121,7 @@ SCHEDULE_VERSIONED_TASK_KEYS = {
     SKILLDEP_AUTO_FINALIZE_TASK_KEY,
     SKILLDEP_RESUME_TASK_KEY,
     SKILLDEP_MAINTENANCE_TASK_KEY,
+    SKILLDEP_DELIVERY_WATCH_TASK_KEY,
     PUBLIC_FRONTEND_DEPLOY_TASK_KEY,
     XIAOE_INCREMENTAL_UPDATE_TASK_KEY,
 }
@@ -312,6 +314,9 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
         return _job_schedule_policy({"type": "interval", "minutes": 30, "anchor": "last_finish"})
     if task_key == SKILLDEP_MAINTENANCE_TASK_KEY:
         return _job_schedule_policy({"type": "cron", "expression": "*/30 * * * *"})
+    if task_key == SKILLDEP_DELIVERY_WATCH_TASK_KEY:
+        return _job_schedule_policy({"type": "cron", "expression": "*/30 * * * *"},
+                                    escalate_after_failures=1)
     if task_key == SKILLDEP_RESUME_TASK_KEY:
         return _job_schedule_policy({"type": "interval", "minutes": 10, "anchor": "last_finish"})
     if task_key == PUBLIC_FRONTEND_DEPLOY_TASK_KEY:
@@ -414,6 +419,11 @@ def _is_task_enabled(task_key: str) -> bool:
             if storage_row and isinstance(storage_row.value, dict):
                 return bool(storage_row.value.get("schedule_enabled", False))
     return False
+
+
+def is_background_task_enabled(task_key: str) -> bool:
+    """Read the persisted switch for long-lived jobs that must honor UI disable."""
+    return _is_task_enabled(task_key)
 
 
 def set_background_task_enabled(task_key: str, enabled: bool) -> None:
@@ -696,6 +706,13 @@ def _enqueue_skilldep_maintenance() -> str | None:
     if active:
         return active.id
     return submit_local_job(job_type="skilldep.maintenance", payload={}).id
+
+
+def _enqueue_skilldep_delivery_watch() -> str:
+    from backend.core.jobs.local_runtime import submit_local_job_once
+    run, _ = submit_local_job_once(job_type='skilldep.delivery-watch', payload={'continuous': True},
+                                   dedup_key='skilldep-delivery-watch')
+    return run.id
 
 
 def _enqueue_skilldep_resume() -> str | None:
@@ -1016,6 +1033,16 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         schedule_label="每小时 00、30 分",
         retry_label="下个半小时重试",
         action=_enqueue_skilldep_maintenance,
+    ),
+    BackgroundTaskSpec(
+        key=SKILLDEP_DELIVERY_WATCH_TASK_KEY,
+        title="SkillDep 交付半小时巡检",
+        category="自动化",
+        description="每半小时检查交付 Worker、ZIP 实际增长和官方客户端上传进度；中断后保留证据续跑，异常升级本机 Codex 维护。全部远端核验完成后自动关闭。",
+        schedule_label="每30分钟巡检；调度器保活",
+        retry_label="异常立即进入 Codex 维护",
+        action=_enqueue_skilldep_delivery_watch,
+        manual_warning="仅管理已冻结的交付批次；不改已验收原件，不重复提交结果不明的上传，不操作网盘全部开始或全部删除。",
     ),
     BackgroundTaskSpec(
         key=SKILLDEP_RESUME_TASK_KEY,

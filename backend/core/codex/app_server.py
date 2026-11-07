@@ -386,6 +386,37 @@ def read_codex_thread_goal(thread_id: str, *, timeout_seconds: float = 25.0) -> 
     )
 
 
+def pause_codex_thread_goal(
+    thread_id: str, *, owner_pause_authorization: str,
+    timeout_seconds: float = 25.0,
+) -> dict[str, Any]:
+    """Pause an existing native Goal on explicit owner instruction.
+
+    Preserves objective, budget and usage. This stops Goal continuation; it
+    does not interrupt a currently running turn or transfer game ownership.
+    """
+    if not str(owner_pause_authorization).strip():
+        raise ValueError('暂停 Goal 必须提供明确所有者授权依据')
+    before = read_codex_thread_goal(thread_id, timeout_seconds=timeout_seconds)
+    goal = before.get('goal')
+    if not isinstance(goal, dict):
+        raise CodexAppServerError('原生 Goal 不存在')
+    if goal.get('status') == 'paused':
+        return before
+    if goal.get('status') not in {'active', 'blocked'}:
+        raise CodexAppServerError('仅允许暂停 active 或 blocked Goal')
+    result = _read_codex_app_server(
+        method='thread/goal/set', params={'threadId': thread_id, 'status': 'paused'},
+        timeout_seconds=timeout_seconds, experimental_api=True,
+        config_overrides=(('features.goals', 'true'),),
+    )
+    paused = result.get('goal') or {}
+    if (paused.get('threadId') != thread_id or paused.get('status') != 'paused'
+            or paused.get('objective') != goal.get('objective')):
+        raise CodexAppServerError('原生 Goal 暂停结果未确认，必须重新核验')
+    return result
+
+
 def resume_codex_thread_goal(
     thread_id: str, *, owner_resume_authorization: str,
     owner_objective: str | None = None,

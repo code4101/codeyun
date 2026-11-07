@@ -66,7 +66,7 @@ at-most-once rules) and changes only what sits under them:
   bounded ``ListItemControl`` read above the filename row must hold exactly one row whose full native name
   is the source name (ellipsized pixels/OCR never decide); it is clicked once, and a fresh frame plus the
   bounded Edit read must show exactly that name (or the full path) before the base ``upload_file`` records
-  ``submitted`` and clicks confirm.  Directory sources keep the base flow.
+  ``submitted`` and clicks confirm. Directory sources use the same native-name binding.
 * ``observe`` persists the frame's PNG (with UTC ``captured_at``) right after
   conversion, before OCR; an OCR/recognition failure raises
   ``observation_failed`` carrying the capture/observation ids and the error
@@ -985,12 +985,12 @@ class AssetNetdiskClient(NetdiskClient):
         dialog frame the bounded ListItem read must hold exactly one row named ``source.name`` (full native
         name; OCR may show it ellipsized), clicked once.  A fresh frame plus the same bounded Edit read must
         then show exactly ``source.name`` or the full resolved path; that genuine frame is returned for the
-        base ``upload_file`` ledger-then-confirm click.  Directory sources keep the base flow unchanged."""
-        if source.is_dir():
-            return super()._select_in_dialog(dialog, source)
+        base upload ledger-then-confirm click. Folder names use the same exact native
+        readback: OCR can drop underscores in the selected filename field even
+        when its list row was readable, so a folder must not use that legacy check."""
         if source.is_symlink():
             raise StepFailed("source_is_link")
-        if not source.is_file():
+        if not (source.is_file() or source.is_dir()):
             raise StepFailed("source_not_file")
         resolved = source.resolve()
         if resolved.name != source.name:

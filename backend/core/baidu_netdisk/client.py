@@ -2311,7 +2311,8 @@ class NetdiskClient:
         if existing is None and mode in {"auto", "native"} and facts.get("mode") != "per_file":
             outcome = self._upload_dir_native(key, main, screen, tree, wait=wait)
             if outcome is not None or mode == "native":
-                return outcome or self._not_submitted(key, StepFailed("native_folder_upload_unproven"))
+                return outcome or self._not_submitted(key, StepFailed("native_folder_upload_unproven",
+                                                                     cause=self.native_fallback_reason))
         elif mode == "native":
             return self._not_submitted(key, StepFailed("remote_dir_exists", remote_path=tree["remote_path"]))
         return self._upload_dir_per_file(key, tree)

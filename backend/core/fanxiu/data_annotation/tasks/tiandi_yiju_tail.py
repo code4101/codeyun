@@ -118,7 +118,7 @@ def _click_planned_product(context: Any, *, name: str, unit_price: int):
     rows = [view.get_shape(f"商品行{slot}") for slot in range(1, 6)]
     if product_list is None or any(row is None for row in rows):
         raise RuntimeError("天地弈局兑换收尾缺少 #559 商品列表几何")
-    deadline = time.monotonic() + 10.0
+    deadline = time.monotonic() + 30.0
     scrolls = 0
     misses = 0
     while True:
@@ -129,6 +129,7 @@ def _click_planned_product(context: Any, *, name: str, unit_price: int):
                 product_row_boxes=[row.box() for row in rows],
                 expected_name=name,
                 expected_unit_price=unit_price,
+                scrolled_rows=True,
             )
             break
         except RuntimeError as exc:
@@ -138,9 +139,7 @@ def _click_planned_product(context: Any, *, name: str, unit_price: int):
             if not str(exc).endswith("唯一命中数为 0") or time.monotonic() >= deadline:
                 raise
             misses += 1
-            if misses >= 3:
-                if scrolls >= 2:
-                    raise
+            if misses >= 3 and scrolls < 2:
                 context.drag_frame_point(
                     SHOP_GEOMETRY_SCENE, 450, 900, 450, 720, duration_ms=1000
                 )

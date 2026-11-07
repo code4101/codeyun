@@ -179,6 +179,7 @@ def resolve_exchange_shop_item(
     expected_name: str,
     expected_unit_price: int | None = None,
     current_price_right_ratio: float = 0.5,
+    scrolled_rows: bool = False,
 ) -> ExchangeShopItemTarget:
     """Resolve one exact product row, failing closed on missing or ambiguous evidence.
 
@@ -186,6 +187,8 @@ def resolve_exchange_shop_item(
     names are visible, the expected unit price is compared only with the
     left-side numeric value below that row's name.  A crossed-out original
     price rendered in the right half of the row is never accepted as current.
+    On a scrolled list, anchor the price window to the observed title. The
+    annotated rows still supply the column bounds and scale.
     """
 
     grouped_lines = list(lines)
@@ -203,6 +206,14 @@ def resolve_exchange_shop_item(
             continue
         _, line_top, _, line_bottom = _line_bounds(line)
         center_y = (line_top + line_bottom) / 2
+        if scrolled_rows:
+            row_index, template = min(
+                enumerate(product_row_boxes, start=1),
+                key=lambda row: abs(float(row[1]["y"]) - line_top),
+            )
+            row_box = {**template, "y": line_top, "h": float(template["h"]) * 0.65}
+            candidates.append((line, row_index, row_box))
+            continue
         matching_rows = [
             (index, row_box)
             for index, row_box in enumerate(product_row_boxes, start=1)
@@ -222,11 +233,17 @@ def resolve_exchange_shop_item(
             row_midpoint = row_left + (row_right-row_left)*current_price_right_ratio
             price_lines = []
             for price_line in grouped_lines:
-                price = _number(price_line.get("text"))
+                price_text = price_line.get("text")
+                if scrolled_rows:
+                    # OCR sometimes emits the required-price label and its
+                    # value as one line after the list repaints.
+                    price_text = re.sub(r"^\s*所需\s*[:：]\s*", "", str(price_text or ""))
+                price = _number(price_text)
                 price_left, price_top, price_right, _ = _line_bounds(price_line)
                 if (
                     price is not None
                     and _price_belongs_to_row(price_line, row_box)
+                    and (not scrolled_rows or _contained(price_line, product_list_box))
                     and price_top > name_bottom
                     and (price_left + price_right) / 2 <= row_midpoint
                 ):

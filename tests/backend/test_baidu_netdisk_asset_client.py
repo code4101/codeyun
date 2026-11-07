@@ -1094,13 +1094,12 @@ def test_unrecognised_or_ambiguous_dialog_frame_refuses_before_input(tmp_path, m
     assert seams.inputs == [] and seams.reads == []
 
 
-def test_directory_source_keeps_base_selection(tmp_path, monkeypatch):
-    from backend.core.baidu_netdisk.client import NetdiskClient
+def test_directory_source_uses_exact_native_selection(tmp_path):
     client, seams, source = _dialog_client(tmp_path)
-    calls = []
-    monkeypatch.setattr(NetdiskClient, "_select_in_dialog", lambda self, dialog, src: calls.append((dialog, src)))
-    assert client._select_in_dialog(DID, tmp_path) is None and calls == [(DID, tmp_path)]
-    assert seams.inputs == [] and seams.reads == [] and seams.frames == 0
+    source.unlink()
+    source.mkdir()
+    screen = client._select_in_dialog(DID, source)
+    assert seams.inputs == _selection_inputs(source)
+    assert screen.frame['window_id'] == DID
     with pytest.raises(StepFailed, match="source_not_file"):
         client._select_in_dialog(DID, tmp_path / "missing.bin")
-    assert len(calls) == 1

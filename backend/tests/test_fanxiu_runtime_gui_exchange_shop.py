@@ -38,6 +38,21 @@ def test_resolves_exact_normalized_name_inside_product_list() -> None:
     assert (target.x, target.y, target.row_index) == (285.0, 525.0, 2)
 
 
+def test_scrolled_title_in_annotated_gap_uses_its_own_price():
+    lines = [
+        {"text": "玄灵丹珍", "x": 207, "y": 834, "w": 174, "h": 38},
+        {"text": "所需：60", "x": 205, "y": 897, "w": 191, "h": 28},
+        {"text": "10", "x": 373, "y": 1079, "w": 23, "h": 28},
+    ]
+    args = dict(product_list_box={"x": 49, "y": 328, "w": 792, "h": 976},
+                product_row_boxes=[{"x": 54, "y": y, "w": 783, "h": 160}
+                                   for y in (328, 508, 688, 868, 1048)],
+                expected_name="玄灵丹·珍", scrolled_rows=True)
+    assert resolve_exchange_shop_item(lines, expected_unit_price=60, **args).y == 853
+    with pytest.raises(RuntimeError, match="唯一命中数为 0"):
+        resolve_exchange_shop_item(lines, expected_unit_price=10, **args)
+
+
 def test_duplicate_name_uses_left_current_price_not_crossed_out_original() -> None:
     target = resolve_exchange_shop_item(
         [

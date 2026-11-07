@@ -840,7 +840,34 @@ def run_skilldep_delivery(context: LocalJobContext, payload: dict[str, Any]) -> 
     return run_delivery(context, payload)
 
 
+def run_skilldep_delivery_watch(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    import time
+    from backend.core.skilldep_materials.delivery_watch import run_check, TASK_KEY
+    from backend.core.jobs.scheduler import set_background_task_enabled, is_background_task_enabled
+    # The independent worker keeps the 30-minute cadence even while a busy
+    # API supervisor defers its own reload. Scheduler deduplicates this owner
+    # and takes over Codex escalation if this worker reports a real fault.
+    while True:
+        started = time.monotonic()
+        context.heartbeat(stage='delivery-watch', message='正在检查 SkillDep 打包、上传和 Worker 状态')
+        result = run_check()
+        if result.get('complete'):
+            set_background_task_enabled(TASK_KEY, False)
+            return result
+        if not payload.get('continuous'):
+            return result
+        due = started + 1800
+        context.heartbeat(stage='delivery-watch-wait', message='本轮交付巡检通过，30分钟内再次检查',
+                          metadata={'next_check_at': time.time()+max(0, due-time.monotonic())})
+        while time.monotonic() < due:
+            context.raise_if_cancelled()
+            if not is_background_task_enabled(TASK_KEY):
+                return {'disabled': True, 'last_check': result}
+            time.sleep(min(10, due-time.monotonic()))
+
+
 for _spec in (
+    LocalJobSpec("skilldep.delivery-watch", run_skilldep_delivery_watch, "resource:skilldep-delivery-watch", "SkillDep 交付半小时巡检"),
     LocalJobSpec("skilldep.delivery-export", run_skilldep_delivery, "resource:skilldep-delivery", "SkillDep 已验收素材交付上传"),
     LocalJobSpec("skilldep.maintenance", run_skilldep_maintenance, "resource:skilldep-maintenance", "SkillDep 半小时巡检"),
     LocalJobSpec("skilldep.resume", run_skilldep_resume, "resource:skilldep-resume", "SkillDep 续采队列"),

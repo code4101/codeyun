@@ -274,8 +274,12 @@ def run_delivery(context, payload: dict) -> dict:
             if r.get('status') != 'completed': raise RuntimeError(f'Cannot prove remote root: {r}')
         for domain in ordered:
             domain_state = status['domains'].setdefault(domain, {})
-            if domain_state.get('submission'):
+            previous_submission = domain_state.get('submission')
+            if previous_submission and previous_submission['status'] in {
+                    'submitted', 'already_submitted', 'remote_present', 'already_remote_present'}:
                 continue
+            if previous_submission and previous_submission['status'] != 'not_submitted':
+                raise RuntimeError('Ambiguous prior folder submission requires review; never replay')
             exports = []
             for row in sorted(domains[domain], key=lambda x: x['relative_dir']):
                 item = read_json(state/'items'/f'{row["id"]}.json')
