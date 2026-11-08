@@ -121,6 +121,7 @@ def mail_time_paired_title_point(
     time_text: str,
     expected_title_y: float,
     row_pitch: float,
+    allow_single_ocr_substitution: bool = False,
 ) -> tuple[float, float] | None:
     """Refine a half-row-offset list by the title whose own time line matches.
 
@@ -143,9 +144,15 @@ def mail_time_paired_title_point(
                      float(fragment.get("x") or 0) + width / 2,
                      float(fragment.get("y") or 0) + height / 2))
     paired: list[tuple[float, float, float]] = []
+    unique_visual_minute = sum(mail_time_identity(text) == wanted for text, _, _ in rows) == 1
     for text, cx, cy in rows:
         key = "".join(ch for ch in _sanitize_ocr_text(text) if ch.isalnum())
-        if not key or (key != title_key
+        single_substitution = (
+            allow_single_ocr_substitution and unique_visual_minute
+            and len(key) == len(title_key) >= 6
+            and sum(a != b for a, b in zip(key, title_key)) == 1
+        )
+        if not key or (key != title_key and not single_substitution
                        and difflib.SequenceMatcher(None, key, title_key).ratio() < 0.92):
             continue
         distance = abs(cy - expected_title_y)
@@ -699,6 +706,12 @@ class MailTaskMixin:
                 # even after a top anchor was established. Refine every
                 # unobscured row from this frame, not only explicit scrolls.
                 if not known_top or slot_index > 0:
+                    time_text = str(mapping.get("create_time_text") or "")
+                    minute = mail_time_identity(time_text)
+                    unique_runtime_minute = minute is not None and sum(
+                        mail_time_identity(item.get("create_time_text")) == minute
+                        for item in snapshot.get("items", [])
+                    ) == 1
                     geometry_title = (
                         observed_title if title.startswith("未知邮件类型") and observed_title else title
                     )
@@ -721,7 +734,8 @@ class MailTaskMixin:
                         max_row_distance_ratio=(
                             0.48 if repeated_visible_signature else 0.8
                         ),
-                        time_text=str(mapping.get("create_time_text") or ""),
+                        time_text=time_text,
+                        unique_runtime_minute=unique_runtime_minute,
                     )
                     if observed_point is not None:
                         click_x, click_y = observed_point
@@ -1057,6 +1071,7 @@ class MailTaskMixin:
         max_row_distance_ratio: float = 0.48,
         time_text: str = "",
         observed_title: str = "",
+        unique_runtime_minute: bool = False,
     ) -> tuple[float, float] | None:
         """Use the stable frame's title box when OCR observed the target row.
 
@@ -1132,6 +1147,15 @@ class MailTaskMixin:
             )
             if paired is not None:
                 return paired
+        # A one-glyph OCR error on a short title otherwise falls back to the
+        # asset centre, which can land in a gap after inertial scrolling.
+        # Require the exact minute to be unique in MailMgr and on this frame.
+        if unique_runtime_minute and not title.startswith("未知邮件类型"):
+            return mail_time_paired_title_point(
+                fragments, title_key=runtime_key, time_text=time_text,
+                expected_title_y=expected_title_y, row_pitch=row_pitch,
+                allow_single_ocr_substitution=True,
+            )
         return None
 
     def _finish_mail_selective_claim_schedule(

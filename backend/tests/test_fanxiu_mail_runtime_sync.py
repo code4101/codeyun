@@ -75,6 +75,26 @@ def test_runtime_attachment_without_decoded_rewards_still_fails_closed():
     assert fanxiu_mail_rewards_unresolved(merged)
 
 
+def test_live_envelope_title_overrides_stale_export_without_overriding_mail_vo(monkeypatch):
+    monkeypatch.setattr(runtime_sync, "ensure_fanxiu_mail_table", lambda: None)
+    monkeypatch.setattr(mail_store, "ensure_fanxiu_mail_table", lambda: None)
+    monkeypatch.setattr(runtime_sync, "load_fanxiu_mail_envelope_titles", lambda: {
+        49001: {"title_plain": "西游降魔榜单奖励"},
+    })
+    common = dict(type=49001, create_time=1793980795042, locked=False, rewards=[])
+    with _session() as session:
+        runtime_sync.sync_fanxiu_mail_runtime_snapshot(session, _snapshot(
+            dict(common, id="101", title="", runtime_envelope_title="玄天镇魔榜单奖励"),
+            dict(common, id="102", title="服务器专用标题", runtime_envelope_title="玄天镇魔榜单奖励"),
+            dict(common, id="103", title=""),
+        ))
+        rows = {row.mail_id: row for row in session.exec(select(FanxiuMailRecord)).all()}
+        assert rows["101"].title == "玄天镇魔榜单奖励"
+        assert rows["101"].payload["runtime"]["title"] == ""
+        assert rows["102"].title == "服务器专用标题"
+        assert rows["103"].title == "西游降魔榜单奖励"
+
+
 def test_runtime_snapshot_persists_exact_claim_and_attachment_facts(monkeypatch):
     monkeypatch.setattr(runtime_sync, "ensure_fanxiu_mail_table", lambda: None)
     monkeypatch.setattr(mail_store, "ensure_fanxiu_mail_table", lambda: None)

@@ -299,7 +299,7 @@ def _project_mail_runtime_snapshot_once(
         mail_vo = {
             "id": mail_id,
             "type": raw_item.get("type"),
-            "title": raw_item.get("title"),
+            "title": str(raw_item.get("title") or "").strip() or raw_item.get("runtime_envelope_title"),
             "content": raw_item.get("content"),
             "createTime": raw_item.get("create_time"),
             "expireTime": raw_item.get("expire_time"),

@@ -21,9 +21,65 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
+def deploy_incremental(client, dist: Path, manifest: dict[str, str], release_id: str) -> None:
+    """Reuse the shared delta provider; verify before switching the live symlink."""
+    from backend.core.runtime.frontend_delta import delta_program, manifest_delta, write_delta_zip
+    from backend.core.runtime.frontend_asset_retention import asset_retention_program
+    from backend.core.temp_paths import codeyun_temp_root
+
+    root = "/var/www/codeyun-frontend"
+    remote_release = root + "/releases/" + release_id
+    remote_zip = root + "/" + release_id + ".zip"
+    with client.open_sftp() as sftp:
+        previous_manifest = None
+        for name in (".deploy-manifest.json", "deployment-manifest.json"):
+            try:
+                with sftp.open(root + "/current/" + name) as file:
+                    previous_manifest = json.loads(file.read().decode("utf-8"))
+                break
+            except FileNotFoundError:
+                continue
+        if not isinstance(previous_manifest, dict) or not previous_manifest:
+            raise RuntimeError("No live deployment manifest; publish once without --incremental")
+        changed, removed = manifest_delta(manifest, previous_manifest)
+        archive = write_delta_zip(dist, codeyun_temp_root("frontend-delta") / (release_id + ".zip"), manifest, changed, removed)
+        print(json.dumps({"changed": len(changed), "removed": len(removed), "upload_bytes": archive.stat().st_size}), flush=True)
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        sftp.put(str(archive), remote_zip)
+    provider = delta_program(root + "/current", remote_release, remote_zip)
+    retention = asset_retention_program(root, remote_release)
+    remote = f"""
+import hashlib, os
+from pathlib import Path
+root = Path({root!r}).resolve(strict=True)
+assert str(root) == {root!r}
+previous = (root / 'current').resolve(strict=True)
+assert previous.is_relative_to(root / 'releases')
+release = Path({remote_release!r})
+assert release.parent.resolve(strict=True) == root / 'releases'
+assert not release.exists()
+archive = Path({remote_zip!r}).resolve(strict=True)
+assert archive.parent == root
+assert hashlib.sha256(archive.read_bytes()).hexdigest() == {digest!r}
+exec({provider!r})
+exec({retention!r})
+link = root / ('.current-' + {release_id!r})
+link.symlink_to(release, target_is_directory=True)
+os.replace(link, root / 'current')
+archive.unlink()
+print('Verified and switched: ' + str(release))
+"""
+    _, stdout, stderr = client.exec_command("python3 -c " + shlex.quote(remote), timeout=300)
+    output, errors = stdout.read().decode(), stderr.read().decode()
+    if stdout.channel.recv_exit_status() != 0:
+        raise RuntimeError("Incremental deploy failed before verified switch: " + errors)
+    print(output.strip(), flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", type=Path, default=ROOT / "frontend" / "dist")
+    parser.add_argument("--incremental", action="store_true", help="复用已发布文件，只上传差异；要求线上有校验清单")
     parser.add_argument("--host", default="xlpr0")
     parser.add_argument("--user", default="chenkunze")
     args = parser.parse_args()
@@ -56,6 +112,19 @@ def main() -> None:
     from backend.core.temp_paths import codeyun_temp_root
 
     release = time.strftime("%Y%m%d%H%M%S") + "-offline-" + uuid.uuid4().hex[:6]
+    connection = XlHosts.find_link(args.host)
+    client = paramiko.SSHClient()
+    client.load_system_host_keys()
+    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    client.connect(connection["ip"], port=XlHosts.find_locator(connection, "ssh"), username=args.user,
+                   password=XlHosts.find_passwd(args.host, "ssh", args.user), timeout=20,
+                   allow_agent=False, look_for_keys=False)
+    if args.incremental:
+        try:
+            deploy_incremental(client, dist, manifest, release)
+        finally:
+            client.close()
+        return
     archive = codeyun_temp_root("offline-library-release") / (release + ".tar.gz")
     with tarfile.open(archive, "w:gz", compresslevel=3) as tar:
         for file in files:
@@ -65,13 +134,6 @@ def main() -> None:
         info.size = len(data)
         tar.addfile(info, io.BytesIO(data))
     sha = hashlib.sha256(archive.read_bytes()).hexdigest()
-    connection = XlHosts.find_link(args.host)
-    client = paramiko.SSHClient()
-    client.load_system_host_keys()
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    client.connect(connection["ip"], port=XlHosts.find_locator(connection, "ssh"), username=args.user,
-                   password=XlHosts.find_passwd(args.host, "ssh", args.user), timeout=20,
-                   allow_agent=False, look_for_keys=False)
     remote_archive = "/var/www/codeyun-frontend/" + release + ".tar.gz"
     try:
         with client.open_sftp() as sftp:

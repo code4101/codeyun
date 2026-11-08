@@ -64,6 +64,11 @@ class CodeYunHost(Host):
         except Exception:
             return None
 
+    def resource_quota(self, resource_id: str) -> dict[str, Any] | None:
+        from backend.core.provider_quota import resource_quota
+
+        return resource_quota(resource_id, self.list_resources() or [])
+
     def save_resource(self, resource_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
         return _save_model_resource(resource_id, fields)
 

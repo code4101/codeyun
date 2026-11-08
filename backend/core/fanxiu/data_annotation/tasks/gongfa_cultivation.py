@@ -454,13 +454,27 @@ def complete_book_tabs(context):
     return results
 
 
+def enter_taught_law_upgrade(context):
+    """Select the taught law by its live title because its card can move."""
+    from backend.core.fanxiu.data_annotation.ocr_spatial import find_text_matches
+
+    match = yield from require_scene(context, 256)
+    # Scene-scoped OCR only includes the old annotated card position.
+    tokens = context.full_frame_ocr_tokens(match.frame_data_url)
+    matches = find_text_matches(tokens, "鸿蒙时间法则")
+    if len(matches) != 1:
+        raise RuntimeError(f"功法法则：鸿蒙时间法则当前唯一命中数为 {len(matches)}")
+    context.click_frame_point(256, *matches[0].point())
+    return (yield from require_scene(context, LAW_UPGRADE))
+
+
 def upgrade_law(context):
     """当前已教学的红点对应鸿蒙时间法则，消耗已有材料升级。"""
     yield from require_scene(context, BOOK)
     if not context.shape_matches(BOOK, "法则激活点", frame_data_url=context.cur_frame(update=True)):
         return {"outcome": "no_upgrade_indicator"}
     yield from context.wait_click(BOOK, "法则")
-    yield from context.wait_click(256, "鸿蒙时间法则")
+    yield from enter_taught_law_upgrade(context)
     result = yield from complete_current_upgrade(context, LAW_UPGRADE)
     yield from context.wait_click(LAW_UPGRADE, "返回")
     yield from context.wait_click(256, "功法书")

@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import Components from 'unplugin-vue-components/vite'
@@ -15,6 +16,8 @@ const lingnetWeb = path.resolve(__dirname, process.env.CODEYUN_LINGNET_WEB || '.
 
 // 自动导入的组件样式不在源码 import 扫描中。启动时一次性预构建，避免切换
 // 到尚未访问的页面时反复优化依赖，导致已转换模块中的 hash 过期（504）。
+const { lingnetVersionPlugin } = createRequire(import.meta.url)(path.join(lingnetWeb, 'build-version.cjs'))
+
 const elementPlusComponents = path.resolve(__dirname, 'node_modules/element-plus/es/components')
 const elementPlusStyles = readdirSync(elementPlusComponents).filter(name =>
   existsSync(path.join(elementPlusComponents, name, 'style/css.mjs')),
@@ -62,6 +65,7 @@ export default defineConfig(({ command }) => ({
   // Keep classic worker bundles self-contained; administrative data stays off the page's initial bundle.
   worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
   plugins: [
+    lingnetVersionPlugin(lingnetWeb, __dirname),
     vue(),
     publicViewportFallback(),
     offlineLibraryPlugin(__dirname),
@@ -97,7 +101,7 @@ export default defineConfig(({ command }) => ({
       '@lingnet': lingnetWeb,
     },
     // 灵网源码在仓库外，第三方依赖一律按宿主的 node_modules 解析。
-    dedupe: ['vue', 'element-plus', 'vue-element-plus-x', 'x-markdown-vue'],
+    dedupe: ['vue', 'element-plus', 'vue-element-plus-x', 'x-markdown-vue', 'echarts', 'zrender'],
   },
   build: {
     manifest: true,

@@ -249,6 +249,8 @@ def execute(args, config: dict, plan: dict, *, environment: dict | None = None) 
               "error": "", "exit_code": None}
     if not resource:
         return {**result, "status": "no_aux", "error": "组合未配置辅 agent"}
+    if config.get('resources', {}).get(resource, {}).get('enabled') is False:
+        return {**result, 'status': 'disabled', 'error': config['resources'][resource].get('disabled_reason', '资源已停用')}
     private_task = getattr(args, "privacy", False) or getattr(args, "privacy_session", "")
     if resource == "codex" and not private_task:
         return {**result, "status": "current_session_required", "error": "由当前 Codex 会话或公共 Codex 入口执行"}

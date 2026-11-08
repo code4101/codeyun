@@ -1,11 +1,29 @@
 import json
 import os
 import time
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
 
 from backend.core.skilldep_materials import delivery_watch as w
+
+
+def test_probe_waits_for_verifier_account_and_releases_lease(monkeypatch):
+    from backend.core.baidu_netdisk import automation, automation_config
+    calls = []
+    monkeypatch.setattr(w.subprocess, 'run', lambda args, **kw:
+        calls.append(args) or SimpleNamespace(returncode=0, stdout='{"token":"test-lease"}'))
+    @contextmanager
+    def native(owner, **kw):
+        assert kw == {'lease_token': 'test-lease', 'account_wait_seconds': 30}
+        client = SimpleNamespace(prepare_window=lambda name: None,
+            observe_transfers=lambda: (None, SimpleNamespace(texts=lambda: ['上传中', '设计', '3 GB/70 GB'])))
+        yield SimpleNamespace(client=client)
+    monkeypatch.setattr(automation_config, 'load_automation_config', lambda: None)
+    monkeypatch.setattr(automation, 'NetdiskAutomation', lambda cfg: SimpleNamespace(native=native))
+    assert w.probe_transfers(['设计'])['rows']['设计']['bytes_label'] == '3 GB/70 GB'
+    assert calls[-1][-3:] == ['release', '--token', 'test-lease']
 
 
 def snapshot(**changes):

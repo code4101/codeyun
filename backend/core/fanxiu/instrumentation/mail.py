@@ -18,9 +18,11 @@ from backend.core.fanxiu.instrumentation.runtime_memory import (
     manager_index_fields,
     read_runtime_snapshot_with_rebind,
     resolve_lua_global_manager_root,
+    table_ref,
 )
 from backend.core.fanxiu.runtime_gui.mail import mail_snapshot_fingerprint
-from backend.core.fanxiu.instrumentation.item_config import read_loaded_item_metadata
+from backend.core.fanxiu.instrumentation.item_config import read_loaded_item_metadata, read_loaded_item_text
+from backend.core.fanxiu.instrumentation.resource_auto_use import read_runtime_config_rows
 
 
 _MAIL_METHODS = frozenset(
@@ -47,6 +49,55 @@ _I18N_VALUE_FIELDS = frozenset({
     "type", "code", "baseId", "amount", "num", "roleId", "name", "id", "value",
 })
 _HEADER_FIELDS = frozenset({"id", "type", "createTime"})
+_ENVELOPE_TABLE = "Envelope.Envelope"
+_DB_METHODS = frozenset({"DBMgr", "GetConfigTable", "GetConfigTableByIdWithLog", "Inst_get"})
+
+
+def _envelope_table(reader: LuaJitReader, root: int) -> LuaRef:
+    manager = manager_index_fields(reader, root, _DB_METHODS)
+    instance = reader.fields(manager.get("inst"))
+    table = table_ref(reader.dictionary_fields(instance.get("ConfigDic")).get(_ENVELOPE_TABLE))
+    if table is None:
+        raise FanxiuRuntimeMemoryError(f"DBMgr.ConfigDic[{_ENVELOPE_TABLE!r}] 尚未自然加载")
+    return table
+
+
+def _read_loaded_envelope_titles(types, *, memory, reader, state_address):
+    wanted = frozenset(types)
+    if not wanted:
+        return {}
+    root, _, environment = resolve_lua_global_manager_root(
+        memory, manager_key="mail-envelope-config", state_address=state_address,
+        global_name="DBMgr", required_methods=_DB_METHODS, validate=_envelope_table,
+    )
+    table = _envelope_table(reader, root)
+    entries = [(key, row) for key, row in reader.numeric_fields(table.address, wanted).items()
+               if table_ref(row) is not None]
+    values = read_runtime_config_rows(
+        reader, [row for _, row in entries], environment_address=environment,
+        group_name="Envelope", table_name="Envelope", fields=("id", "title"),
+        state_address=state_address,
+    )
+    titles = {key: row["title"] for (key, _), row in zip(entries, values)
+              if as_int(row["id"]) == key}
+    localized = read_loaded_item_text(
+        {key for title in titles.values() if (key := as_int(title)) is not None and key > 0},
+        reader=reader, state_address=state_address, environment_address=environment,
+    )["texts_by_id"]
+    return {key: title for key, raw in titles.items()
+            if isinstance(title := (localized.get(as_int(raw)) or raw), str) and title.strip()}
+
+
+def read_mail_envelope_titles(mail_types) -> dict[int, str]:
+    """Read localized titles for numeric mail types from the active client config."""
+    from .ui_runtime_context import acquire_ui_runtime_context
+
+    types = frozenset(mail_types)
+    if any(type(value) is not int or value <= 0 for value in types):
+        raise ValueError("需要正整数邮件类型")
+    ctx = acquire_ui_runtime_context(())
+    return _read_loaded_envelope_titles(types, memory=ctx.memory, reader=ctx.reader,
+                                        state_address=ctx.binding.state_address)
 
 
 def _object_fields(
@@ -212,6 +263,21 @@ def _snapshot(
 
     decode_timings['mail_fields_and_rewards'] = time.perf_counter() - decode_started
     decode_started = time.perf_counter()
+    missing_title_types = {
+        item["type"] for item in items if not item["title"].strip() and item["type"]
+    }
+    try:
+        loaded_titles = _read_loaded_envelope_titles(
+            missing_title_types, memory=memory, reader=reader, state_address=state_address,
+        )
+        title_error = ""
+    except FanxiuRuntimeMemoryError as exc:
+        loaded_titles, title_error = {}, str(exc)
+    for item in items:
+        if not item["title"].strip() and item["type"] in loaded_titles:
+            item["runtime_envelope_title"] = loaded_titles[item["type"]]
+    decode_timings['envelope_titles'] = time.perf_counter() - decode_started
+    decode_started = time.perf_counter()
     item_ids = {
         int(reward["code"])
         for item in items
@@ -281,6 +347,12 @@ def _snapshot(
             "root_address": f"0x{root_address:x}",
             "root_cache_hit": root_cache_hit,
             "item_metadata": item_metadata_evidence,
+            "envelope_titles": {
+                "source": "DBMgr.ConfigDic[Envelope.Envelope]",
+                "resolved_count": len(loaded_titles),
+                "missing_types": sorted(missing_title_types - loaded_titles.keys()),
+                "error": title_error,
+            },
         },
     }
 
@@ -474,4 +546,4 @@ def read_mail_header_snapshot(*, limit: int = 16) -> dict[str, Any]:
         }
 
 
-__all__ = ["read_mail_header_snapshot", "read_mail_snapshot"]
+__all__ = ["read_mail_envelope_titles", "read_mail_header_snapshot", "read_mail_snapshot"]

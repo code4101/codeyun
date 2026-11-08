@@ -55,6 +55,7 @@ def test_http_judgment_is_cached_and_never_sends_tools(monkeypatch, tmp_path):
 
     class Response:
         ok = True
+        status_code = 200
 
         def json(self):
             return {'choices': [{'message': {'content': json.dumps({
@@ -72,6 +73,44 @@ def test_http_judgment_is_cached_and_never_sends_tools(monkeypatch, tmp_path):
         api.judge_document('新正文', '标题', cache_dir=tmp_path, allow_request=False)
     assert len(calls) == 1 and 'tools' not in calls[0]
     assert calls[0]['response_format']['json_schema']['strict'] is True
+
+
+@pytest.mark.parametrize('failure', ['tls', 'timeout', 429, 503, 401])
+def test_transient_api_failures_defer_but_authentication_fails(monkeypatch, tmp_path, failure):
+    from backend.core import system_ai_resources
+    monkeypatch.setattr(system_ai_resources, 'resolve_system_ai_resource', lambda **kw: {
+        'base_url': 'https://api.openai.com/v1', 'api_key': 'test-only'})
+
+    def post(*a, **kw):
+        if failure == 'tls':
+            raise api.requests.exceptions.SSLError('EOF')
+        if failure == 'timeout':
+            raise api.requests.exceptions.ReadTimeout('unknown response')
+        from types import SimpleNamespace
+        return SimpleNamespace(ok=False, status_code=failure)
+
+    monkeypatch.setattr(api, 'post_judgment', post)
+    expected = api.TransportDeferred if failure != 401 else RuntimeError
+    with pytest.raises(expected) as error:
+        api.judge_document('正文', '标题', cache_dir=tmp_path)
+    if failure == 401:
+        assert not isinstance(error.value, api.TransportDeferred)
+    assert not list(tmp_path.glob('*.json'))
+
+
+def test_deferred_batch_preserves_failure_budget(monkeypatch, tmp_path):
+    from backend.core.skilldep_materials import auto_finalize_queue as q
+    from types import SimpleNamespace
+    monkeypatch.setattr(q, 'queue_dir', lambda: tmp_path)
+    monkeypatch.setattr(q, 'scan', lambda hub: {'items': [{
+        'material_id': 'sd-one', 'name': 'one', 'tier': 'api', 'reason': 'test',
+        'local_dir': str(tmp_path), 'needs_attention': False}], 'busy': []})
+    monkeypatch.setattr(q.subprocess, 'run', lambda *a, **kw: SimpleNamespace(
+        returncode=75, stdout='transient; resume next tick', stderr=''))
+    q.save_state(tmp_path, {'materials': {'sd-one': {'failures': 2}}})
+    for _ in range(4):
+        assert q.run_one(hub=object())['processed']['event'] == 'deferred'
+    assert q.load_state(tmp_path)['materials']['sd-one']['failures'] == 2
 
 
 def test_native_html_preserves_bytes_and_excludes_listing(monkeypatch, tmp_path):

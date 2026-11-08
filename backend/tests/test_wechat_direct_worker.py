@@ -184,7 +184,7 @@ def test_unaccepted_failure_keeps_cursor_and_notifies_once(tmp_path):
     clock.now += 61
     assert worker.step() == 'failed'
     assert relay.calls[0]['text'] == relay.calls[1]['text']  # 未接收的消息重新带上
-    assert sent == ['cc 处理失败：spawn failed']
+    assert sent == ['模型处理失败：spawn failed']
 
 
 def test_runtime_status_tracks_progress_for_status_command(tmp_path):
@@ -320,6 +320,20 @@ def test_worker_picks_relay_by_agent(tmp_path):
                                             chat=make_chat(tmp_path, debounce_seconds=0, agent='cx'))
     inbox.add('@管家 在吗', mention=True)
     assert worker.step() == 'replied' and sent == ['cx'] and cc.calls == [] and len(cx.calls) == 1
+
+
+def test_codex_retry_and_failure_notices_do_not_misidentify_provider(tmp_path):
+    def hooks(kwargs):
+        kwargs['on_relay'](1, 0, '502')
+    cc = FakeRelay()
+    cx = FakeRelay({'status': 'fatal', 'error': '502'}, hooks=hooks)
+    worker, inbox, _, _, sent, _, _ = build(
+        tmp_path, {'cc': cc, 'cx': cx},
+        chat=make_chat(tmp_path, debounce_seconds=0, agent='cx'))
+    inbox.add('@管家 在吗', mention=True)
+    assert worker.step() == 'failed'
+    assert cc.calls == [] and len(cx.calls) == 1
+    assert sent == ['模型响应异常，正在自动重试', '模型处理失败：502']
 
 
 def test_legacy_summary_with_old_suffix_is_quoted_without_it(tmp_path):

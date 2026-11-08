@@ -17,9 +17,9 @@ from backend.core.messaging.wechat_direct import attachments, compose, output, s
 
 logger = logging.getLogger(__name__)
 
-RELAY_NOTICE = 'cc 接口不稳定，自动重试中'
+RELAY_NOTICE = '模型响应异常，正在自动重试'
 HANDOFF_NOTICE = '已换新会话接着做'
-FAILURE_NOTICE = 'cc 处理失败：{error}'
+FAILURE_NOTICE = '模型处理失败：{error}'
 def select_relay(relay, chat: dict):
     """relay 可以是单个，或按 agent（cc/cx/dot）分的字典；设了 peer 的聊天转交该设备的同名运行时。"""
     if not isinstance(relay, dict):

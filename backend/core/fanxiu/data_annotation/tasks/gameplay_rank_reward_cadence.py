@@ -54,8 +54,26 @@ def execute_gameplay_rank_reward_checkpoint(runner, ctx, payload, stop_event, *,
         from .magic_invasion_compound import claim_magic_invasion_occurrence_rewards
         rewards = yield from claim_magic_invasion_occurrence_rewards(context, occurrence)
     elif occurrence.activity_type == "tiandi-yiju":
-        from .tiandi_yiju import enter_tiandi_yiju_occurrence_home, claim_tiandi_yiju_task_rewards
+        from backend.core.fanxiu.data_annotation.effective_time import job_now
+        from backend.core.fanxiu.instrumentation.tiandi_yiju_task_rewards import read_tiandi_yiju_task_reward_snapshot
+        from .tiandi_yiju import (
+            TIANDI_YIJU_HOME_SCENE, enter_tiandi_yiju_occurrence_home, claim_tiandi_yiju_task_rewards,
+            observe_tiandi_yiju_closed_group_stage, tiandi_yiju_board_closed_for_day,
+        )
         yield from enter_tiandi_yiju_occurrence_home(context, occurrence=occurrence)
+        if tiandi_yiju_board_closed_for_day(occurrence, job_now(occurrence.end_at.tzinfo)):
+            if (yield from observe_tiandi_yiju_closed_group_stage(context)):
+                snapshot = read_tiandi_yiju_task_reward_snapshot(occurrence.activity_id)
+                if not (snapshot.get("ok") and snapshot.get("complete")):
+                    raise RuntimeError("天地弈局小组赛已结束，但剩余任务奖励事实不完整")
+                context.click_shape_center(TIANDI_YIJU_HOME_SCENE, "返回")
+                yield from context.go_scene(34)
+                return {
+                    "status": "unavailable",
+                    "message": "天地弈局小组赛已结束，任务入口已关闭",
+                    "task_activity_id": snapshot.get("task_activity_id"),
+                    "unclaimed_task_ids": list(snapshot.get("authorized_claim_task_ids") or []),
+                }
         rewards = yield from claim_tiandi_yiju_task_rewards(context, activity_id=occurrence.activity_id)
     elif occurrence.activity_type == "yunmeng-trial":
         from .yunmeng_active import enter_yunmeng_activity_home

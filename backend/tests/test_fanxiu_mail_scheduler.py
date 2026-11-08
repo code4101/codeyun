@@ -72,7 +72,8 @@ def test_mail_job_wrapper_preserves_business_summary_after_return_to_world(struc
             return {'result': 'success', 'claimed_reward_item_ids': ['1001'],
                     'storage_bag_follow_up': follow_up} if structured else "success"
 
-        def _finish_mail_selective_claim_schedule(self, _payload, message):
+        def _finish_mail_selective_claim_schedule(self, _payload, message, *, deferred_count=0):
+            assert deferred_count == 0
             return f"{message}，下次 2026-07-25 00:00:00"
 
     register_fanxiu_default_jobs()
@@ -87,6 +88,7 @@ def test_mail_job_wrapper_preserves_business_summary_after_return_to_world(struc
 
     assert result == {
         "result": "success",
+        "current_scene": 34,
         "message": (
             "邮件_选择性领取：完整闭环，领取 2 封，删除前 8 封，"
             "删除 8 封，剩余垃圾 0 封，保留 69 封，下次 2026-07-25 00:00:00"

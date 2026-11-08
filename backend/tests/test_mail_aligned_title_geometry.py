@@ -31,6 +31,23 @@ def test_absent_observed_spelling_preserves_exact_title_behavior():
         max_row_distance_ratio=.8) == (329,825.5)
 
 
+def test_single_glyph_error_uses_unique_exact_minute_from_aligned_runtime():
+    fragments = [
+        {"text": "天资秘篆奖励", "x": 251, "y": 809, "w": 224, "h": 35},
+        {"text": "2026年11月06日19:22", "x": 254, "y": 880, "w": 267, "h": 24},
+    ]
+    args = dict(title="天资秘箓奖励", observed_title="天资秘篆奖励",
+                time_text="2026年11月06日19:22", fallback_y=789, geometry=geometry(),
+                max_row_distance_ratio=.8)
+    locate = MailTaskMixin._precise_mail_observed_title_point
+    assert locate(fragments, **args) is None  # The Runtime minute may repeat.
+    assert locate(fragments, unique_runtime_minute=True, **args) == (363, 826.5)
+    repeated_frame = [*fragments, dict(fragments[1], y=689)]
+    assert locate(repeated_frame, unique_runtime_minute=True, **args) is None
+    wrong_time = [fragments[0], dict(fragments[1], text="2026年11月06日19:23")]
+    assert locate(wrong_time, unique_runtime_minute=True, **args) is None
+
+
 @pytest.mark.parametrize("control", ["D", "锁定", "已读", "领取"])
 def test_mapped_control_cannot_replace_a_runtime_title(control):
     fragments = [{"text":control,"x":680,"y":670,"w":55,"h":30},

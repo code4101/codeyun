@@ -175,7 +175,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import QuotaLineChart from './QuotaLineChart.vue'
 import QuotaStatusDot from './QuotaStatusDot.vue'
 import HahaModelDailyChart from './HahaModelDailyChart.vue'
-import type { LineChartData, LineChartPace } from './chartTypes'
+import type { LineChartData } from './chartTypes'
+import { percentWindowToChart, balanceWindowToChart, quotaView } from '@lingnet/quota/view'
 
 import {
   fetchOpenAiApiCredits,
@@ -245,23 +246,9 @@ const openaiCreditDetails = computed(() => {
     value.observed_at ? `采集于 ${formatBeijingTime(value.observed_at)}` : '',
   ].filter(Boolean).join('；')
 })
-const openaiCreditsChart = computed<LineChartData | null>(() => {
-  const value = openaiCredits.value
-  if (!value?.available) return null
-  return {
-    points: value.points,
-    windowStart: value.window_start,
-    windowEnd: value.window_end,
-    resetAt: value.window_end,
-    unit: '$',
-    max: Math.max(value.monthly_allowance, value.grant_amount ?? 0, value.balance ?? 0),
-    paces: value.grant_start && value.grant_amount != null ? [{
-      startAt: value.grant_start, endAt: value.window_end,
-      startValue: value.grant_amount, endValue: 0,
-      label: '理论匀速消耗：本期额度 → $0',
-    }] : [],
-  }
-})
+const openaiCreditsChart = computed<LineChartData | null>(() => openaiCredits.value ? quotaView({
+  resource: 'openai', provider: 'openai', label: 'OpenAI API', data: openaiCredits.value,
+}).chart : null)
 
 async function loadOpenaiCredits(refresh = false) {
   try {
@@ -271,7 +258,7 @@ async function loadOpenaiCredits(refresh = false) {
     else ElMessage.error(getErrorMessage(error))
   }
 }
-const deepseek = ref<DeepSeekBalanceResponse>({ available: false, is_available: false, balances: [], observed_at: '', error: '' })
+const deepseek = ref<DeepSeekBalanceResponse>({ available: false, is_available: false, balances: [], total_window: null, observed_at: '', error: '' })
 
 const providers = computed<CodexProviderInfo[]>(() => (
   status.value?.providers?.length ? status.value.providers : FALLBACK_PROVIDERS
@@ -300,83 +287,6 @@ const latestObservedLabel = computed(() => {
   }
   return best ? `最近采集 ${formatClock(best)}` : '尚未采集'
 })
-
-function percentWindowToChart(window: CodexQuotaWindowHistory | null): LineChartData | null {
-  if (!window || !window.window_start || !window.window_end) {
-    return null
-  }
-  return {
-    points: (window.points ?? []).map((point) => ({ at: point.at, value: point.remaining_percent })),
-    windowStart: window.window_start,
-    windowEnd: window.window_end,
-    resetAt: window.reset_at || undefined,
-    unit: '%',
-    max: 100,
-    paces: buildPaces(window),
-  }
-}
-
-function formatPeriod(minutes: number) {
-  if (minutes % 1440 === 0) {
-    return `${minutes / 1440} 天`
-  }
-  if (minutes % 60 === 0) {
-    return `${minutes / 60} 小时`
-  }
-  return `${minutes} 分钟`
-}
-
-// Each reset cycle has its own start and reset, and the timer only starts on
-// first use after a reset, so the previous cycle's end is never the next cycle's
-// start. Build one even-burn reference line per cycle from the backend periods.
-function buildPaces(window: CodexQuotaWindowHistory): LineChartPace[] {
-  const periodMinutes = Number(window.period_minutes || 0)
-  if (periodMinutes <= 0) {
-    return []
-  }
-  const label = `理论匀速消耗：${formatPeriod(periodMinutes)} 100% → 0%`
-  const periods = window.periods ?? []
-  if (periods.length) {
-    return periods
-      .filter((item) => item.start_at && item.reset_at)
-      .map((item) => ({
-        startAt: item.start_at,
-        endAt: item.reset_at,
-        startValue: 100,
-        endValue: 0,
-        label,
-      }))
-  }
-  // Older snapshots predate `periods`; fall back to a single cycle.
-  if (!window.reset_at) {
-    return []
-  }
-  const end = new Date(window.reset_at).getTime()
-  if (!Number.isFinite(end)) {
-    return []
-  }
-  return [{
-    startAt: new Date(end - periodMinutes * 60_000).toISOString(),
-    endAt: window.reset_at,
-    startValue: 100,
-    endValue: 0,
-    label,
-  }]
-}
-
-function balanceWindowToChart(window: BalanceWindow | null): LineChartData | null {
-  if (!window || !window.window_start || !window.window_end) {
-    return null
-  }
-  return {
-    points: (window.points ?? []).map((point) => ({ at: point.at, value: point.value })),
-    windowStart: window.window_start,
-    windowEnd: window.window_end,
-    unit: '¥',
-    max: null,
-    paces: [],
-  }
-}
 
 function formatUsd(value: number | undefined) {
   return `$${Math.round(value ?? 0)}`
@@ -509,7 +419,7 @@ async function loadDeepseek() {
   try {
     deepseek.value = await fetchDeepSeekBalance()
   } catch (error) {
-    deepseek.value = { available: false, is_available: false, balances: [], observed_at: '', error: getErrorMessage(error) }
+    deepseek.value = { available: false, is_available: false, balances: [], total_window: null, observed_at: '', error: getErrorMessage(error) }
   }
 }
 
@@ -548,7 +458,7 @@ async function refreshAll() {
   try {
     deepseek.value = await refreshDeepSeekBalance()
   } catch (error) {
-    deepseek.value = { available: false, is_available: false, balances: [], observed_at: '', error: getErrorMessage(error) }
+    deepseek.value = { available: false, is_available: false, balances: [], total_window: null, observed_at: '', error: getErrorMessage(error) }
   }
   try {
     hahamodel.value = await refreshHahaModelUsage()

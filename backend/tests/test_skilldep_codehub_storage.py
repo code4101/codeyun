@@ -7,6 +7,36 @@ BASE = 'https://hub.example/api'
 PLAN = BASE + '/data-platform/skill-dependency/plan'
 
 
+def test_local_migration_binding_uses_current_node_and_checks_identity(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from lingnet.config import ConfigStore
+    node_dir = tmp_path / 'node'
+    node_dir.mkdir()
+    node = ConfigStore(node_dir).node()
+    binding = tmp_path / 'skilldep-materials'
+    binding.mkdir()
+    cfg = {'api_base': 'http://127.0.0.1:3010/api', 'node_config_dir': str(node_dir),
+           'expected_node_id': node['node_id']}
+    def write():
+        (binding / 'connection.json').write_text(json.dumps(cfg), encoding='utf-8')
+    write()
+    monkeypatch.setattr(codehub, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setattr(codehub, 'local_device', lambda: {'device_id': 'local', 'device_name': 'local'})
+    client = codehub.CodeHubSkillDep()
+    assert client._peer['token'] == node['token']
+    monkeypatch.setattr(client, 'progress', lambda: {})
+    assert client.verify_peer()['device_id'] == node['node_id']
+    cfg['expected_node_id'] = 'wrong'
+    write()
+    with pytest.raises(codehub.CodeHubError, match='身份'):
+        codehub.CodeHubSkillDep()
+    cfg['api_base'] = 'http://remote.example/api'
+    write()
+    with pytest.raises(codehub.CodeHubError, match='loopback'):
+        codehub.CodeHubSkillDep()
+
+
 class Response:
     def __init__(self, status_code=200, payload=None, text=''):
         self.status_code = status_code

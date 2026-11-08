@@ -1980,11 +1980,13 @@ def register_fanxiu_default_jobs(*, force: bool = False) -> None:
         business_message = runner._finish_mail_selective_claim_schedule(
             payload,
             business_message,
-            deferred_count=len(result.get("deferred_mail_ids") or []),
+            deferred_count=len(result.get("deferred_mail_ids") or []) if isinstance(result, dict) else 0,
         )
         runner._mail_selective_claim_terminal_message = business_message
+        # go_scene(34) 已真实确认世界页。将安全边界纳入业务终态，
+        # 让执行器解除本次正式复验之前的事故阻断，供超时交权正常恢复工程。
         return {**(result if isinstance(result, dict) else {}),
-                "result": "success", "message": business_message}
+                "result": "success", "message": business_message, "current_scene": 34}
 
     @register_fanxiu_data_annotation_task_cell(
         "mail_claim_law",

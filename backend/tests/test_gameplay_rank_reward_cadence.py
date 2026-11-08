@@ -41,6 +41,16 @@ def test_resource_family_gets_no_gameplay_reward_checkpoint():
     assert any(r.checkpoint_kind == "dandao_rewards_1810" and r.due_at.hour == 18 for r in rows)
 
 
+def test_tiandi_yiju_daily_close_does_not_close_the_next_stage():
+    from dataclasses import replace
+    from backend.core.fanxiu.data_annotation.tasks.tiandi_yiju import tiandi_yiju_board_closed_for_day
+
+    item = replace(occurrence("tiandi-yiju"), end_at=datetime(2026, 10, 8, 22, tzinfo=TZ))
+    assert not tiandi_yiju_board_closed_for_day(item, datetime(2026, 10, 7, 21, 59, tzinfo=TZ))
+    assert tiandi_yiju_board_closed_for_day(item, datetime(2026, 10, 7, 22, tzinfo=TZ))
+    assert not tiandi_yiju_board_closed_for_day(item, datetime(2026, 10, 8, 10, 5, tzinfo=TZ))
+
+
 @pytest.mark.parametrize("failed_first", [False, True])
 def test_initial_reward_receipt_skips_success_but_retries_failure(monkeypatch, failed_first):
     from sqlmodel import create_engine

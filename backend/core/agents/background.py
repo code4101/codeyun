@@ -141,6 +141,10 @@ def dispatch_codex(request: AgentTaskRequest, *, workspace_dir=None) -> AgentDis
 def dispatch_local(request: AgentTaskRequest, *, resource: str, workspace_dir=None) -> AgentDispatch:
     if resource not in {'cc', 'codex'}:
         raise ValueError('Unsupported local incident resource')
+    from backend.core.agents.policy import load_config
+    settings = load_config().get('resources', {}).get(resource, {})
+    if settings.get('enabled') is False:
+        raise ValueError(settings.get('disabled_reason', '资源已停用'))
     prompt = build_incident_prompt(request, resource=resource)
     workspace = Path(workspace_dir or ROOT_DIR).resolve(strict=True)
     if not workspace.is_dir():

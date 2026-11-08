@@ -1232,6 +1232,32 @@ def execute_tiandi_yiju_daily_reconcile_checkpoint(
     return result
 
 
+def tiandi_yiju_board_closed_for_day(occurrence: RankingOccurrence, now: datetime) -> bool:
+    """A multi-day occurrence can remain open between daily board sessions."""
+    daily_close = datetime.combine(now.date(), occurrence.end_at.timetz())
+    return daily_close <= now < occurrence.end_at and now.date() < occurrence.end_at.date()
+
+
+def observe_tiandi_yiju_closed_group_stage(context: Any):
+    """Check the real group-stage page before treating rewards as inaccessible."""
+    deadline = time.monotonic() + 15
+    switched = False
+    while time.monotonic() < deadline:
+        frame = context.cur_frame(update=True)
+        lines = group_ocr_tokens(context.full_frame_ocr_tokens(frame_data_url=frame))
+        text = _compact_ocr("".join(str(line.get("text") or "") for line in lines))
+        if all(anchor in text for anchor in ("小组赛", "排位赛", "进入弈局", "外交")):
+            if "小组赛已结束" in text and "任务" not in text:
+                return True
+            if not switched and "小组赛已结束" not in text:
+                context.click_ocr_text(
+                    TIANDI_YIJU_HOME_SCENE, "小组赛", in_shapes=["天地弈局标题"], frame_data_url=frame,
+                )
+                switched = True
+        yield from context.wait_action_settle(0.8)
+    return False
+
+
 def execute_tiandi_yiju_checkpoint(
     runner: Any,
     ctx: dict[str, Any],
@@ -1244,6 +1270,16 @@ def execute_tiandi_yiju_checkpoint(
 
     if occurrence.activity_id not in PLAYABLE_ACTIVITY_IDS:
         raise RuntimeError(f"天地弈局 activityId={occurrence.activity_id} 不是可操作棋盘")
+    now = job_now(occurrence.end_at.tzinfo)
+    # The occurrence spans both stages, but the next day's board does not
+    # open when today's board closes. Today's missed checkpoint is terminal;
+    # the next stage already has its own independently scheduled checkpoint.
+    if tiandi_yiju_board_closed_for_day(occurrence, now):
+        return {
+            "status": "unavailable",
+            "outcome": "missed_daily_board_window",
+            "message": f"天地弈局：{now:%Y-%m-%d} 棋盘窗口已于 {occurrence.end_at:%H:%M} 关闭",
+        }
     context = runner._behavior_tree_context(ctx, ctx.get("asset_tree_path"), stop_event=stop_event)
     yield from enter_tiandi_yiju_occurrence_home(
         context,

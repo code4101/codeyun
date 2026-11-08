@@ -10,7 +10,9 @@ from backend.core.ai.chat import AiProviderConfig, get_ai_provider
 from backend.models import AppSetting
 
 
-APPS = ('codex-diary', 'codex-daily-summary', 'skill-book-translation', 'library-qa')
+APPS = ('codex-diary', 'codex-daily-summary', 'skill-book-translation', 'library-qa',
+        'note-sheet-clockin-link-detection', 'note-sheet-excel-import', 'fanxiu-pseudocode',
+        'fanxiu-game-macro-annotation', 'attendance-precheck')
 
 
 @pytest.fixture
@@ -100,3 +102,11 @@ def test_background_daily_summary_uses_shared_runtime_without_user(session, monk
     assert runtime['api_key'] == 'test-key'
     assert calls[0]['current_user'] is None
     assert calls[0]['app_id'] == 'codex-daily-summary'
+
+
+def test_former_cc_routes_migrate_without_reenabling_disabled_apps(session):
+    for app in config._RETIRED_CC_APP_IDS:
+        saved = config.save_user_ai_app_config(session, 1, app, enabled=False, provider='cc', model='claude-opus-5-5')
+        assert saved['provider'] == config.AI_APP_OPENAI_PROVIDER
+        assert saved['model'] == config.AI_APP_OPENAI_MODEL
+        assert saved['enabled'] is False

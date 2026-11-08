@@ -11,7 +11,7 @@ import json
 import shutil
 from pathlib import Path
 
-from .content_api import BudgetReached, judge_document
+from .content_api import BudgetReached, TransportDeferred, judge_document
 from .doc_extract import extract_html
 from .finalize import ensure_not_accepted, finalize_in_place, native_problem, sha256_file, verify_package
 from .md_package import StemAllocator
@@ -139,7 +139,7 @@ def main() -> int:
         out = finalize(args.material_id, args.target,
             cache_dir=get_settings().data_dir / 'skilldep-content-api' / 'cache',
             max_api_calls=cfg['max_api_calls_per_run'])
-    except Deferred as exc:
+    except (Deferred, TransportDeferred) as exc:
         print(str(exc))
         return 75
     print(json.dumps(out, ensure_ascii=False))

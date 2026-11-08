@@ -58,7 +58,9 @@ def probe_transfers(domains: list[str]) -> dict:
     token = json.loads(lease.stdout)['token']
     try:
         service = NetdiskAutomation(load_automation_config())
-        with service.native('skilldep-delivery-watch', lease_token=token) as session:
+        # Remote verification briefly owns the same account. A fail-fast probe
+        # can repeatedly collide with it on the fixed half-hour cadence.
+        with service.native('skilldep-delivery-watch', lease_token=token, account_wait_seconds=30) as session:
             session.client.prepare_window('main')
             main, screen = session.client.observe_transfers()
             if not any(re.match(r'^上传中(?:[（(]|$)', t) for t in screen.texts()):

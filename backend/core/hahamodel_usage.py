@@ -647,6 +647,10 @@ def fetch_hahamodel_browser_account(*, start: dt.datetime, end: dt.datetime, mod
 
 def collect_hahamodel_usage_snapshot(*, now: dt.datetime | None = None) -> dict[str, Any]:
     current = _aware(now).replace(microsecond=0)
+    from backend.core.hahamodel_retirement import monitor_expired, record_retirement_observation
+    if monitor_expired(current):
+        return {'observed_at': current.isoformat(), 'payload': load_hahamodel_snapshot().get('payload', {}),
+                'skipped': True, 'reason': 'retired_monitor_complete'}
     payload = read_hahamodel_usage(now=current)
     hourly = payload.pop("hourly", None)
     daily = payload.pop("daily", [])
@@ -669,6 +673,7 @@ def collect_hahamodel_usage_snapshot(*, now: dt.datetime | None = None) -> dict[
                     saved_days.update({row['date']: row['values'] for row in daily})
                     _write_json(daily_path, {'version': 1, 'days': saved_days})
             save_hahamodel_snapshot(payload, current)
+        record_retirement_observation(payload, current)
     else:
         # Keep the successful counters and timestamp, but expose scheduled probe
         # failures to GET readers too. A successful save clears this diagnostic.

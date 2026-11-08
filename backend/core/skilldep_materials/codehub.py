@@ -1,15 +1,20 @@
-"""CodeHub SkillDep material API through the paired LingNet peer.
+"""CodeHub SkillDep material API through a paired peer or explicit local binding.
 
 The connection (URL, token, node identity) is resolved from the LingNet peer
 directory at call time and checked against the peer's manifest; credentials
 never leave this object and are not included in errors.
+For a colocated instance, ``<data_dir>/skilldep-materials/connection.json`` binds
+``api_base`` (loopback /api), ``node_config_dir`` and ``expected_node_id``;
+the current token is resolved through ConfigStore, never copied into the binding.
 """
 from __future__ import annotations
 
 import platform
+import json
 import time
+from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import requests
 
@@ -72,6 +77,27 @@ class CodeHubSkillDep:
         if timeout <= 0 or retries < 1 or backoff < 0:
             raise ValueError('timeout 必须 > 0，retries >= 1，backoff >= 0')
         self.timeout, self.retries, self.backoff = timeout, int(retries), backoff
+        # A migrated CodeHub can run beside CodeYun without exposing a remote
+        # LingNet service. This explicit local binding stores no credential;
+        # ConfigStore remains the owner of its current node token/identity.
+        binding = get_settings().data_dir / 'skilldep-materials' / 'connection.json'
+        if binding.exists():
+            from lingnet.config import ConfigStore
+            cfg = json.loads(binding.read_text(encoding='utf-8'))
+            parsed = urlparse(cfg['api_base'])
+            if (parsed.scheme != 'http' or parsed.hostname not in ('127.0.0.1', '::1')
+                    or parsed.username or parsed.password or parsed.path != '/api'
+                    or parsed.query or parsed.fragment):
+                raise CodeHubError('本机 CodeHub 连接必须为 loopback HTTP /api')
+            node = ConfigStore(Path(cfg['node_config_dir'])).node()
+            if node['node_id'] != cfg['expected_node_id']:
+                raise CodeHubError('本机 CodeHub 节点身份与迁移绑定不符')
+            self._peer = {'token': node['token'], 'node_id': node['node_id']}
+            self._local_binding = True
+            self.api_base = cfg['api_base'].rstrip('/')
+            device = local_device()
+            self.device_id, self.device_name = device['device_id'], device['device_name']
+            return
         store = _lingnet_store()
         peer = store.peer(peer_name)
         if not peer.get('node_id') or not peer.get('token') or not peer['url'].rstrip('/').endswith('/lingnet'):
@@ -106,6 +132,11 @@ class CodeHubSkillDep:
         raise last
 
     def verify_peer(self) -> dict[str, Any]:
+        if getattr(self, '_local_binding', False):
+            # The business API authenticates the bound local node token. Remote
+            # LingNet reception need not be enabled for local material work.
+            self.progress()
+            return {'device_id': self._peer['node_id'], 'display_name': 'CodeHub（本机）'}
         manifest = self._request('GET', '/lingnet/manifest')
         if manifest.get('device_id') != self._peer['node_id'] or not manifest.get('enabled'):
             raise CodeHubError('CodeHub manifest 身份不匹配或未开启')
