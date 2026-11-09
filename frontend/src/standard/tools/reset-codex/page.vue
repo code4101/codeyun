@@ -78,10 +78,10 @@
       </div>
       <div v-if="openaiCredits?.available" class="quota-rows">
         <div class="quota-row">
-          <span class="quota-name">订阅额度</span>
+          <span class="quota-name">API 余额</span>
           <span class="quota-values">
             <el-tooltip :content="openaiCreditDetails" :trigger="['hover', 'focus', 'click']" placement="top">
-              <span class="quota-value" tabindex="0"><span class="quota-window">每月</span>剩余 ${{ openaiCredits.balance?.toFixed(2) }}</span>
+              <span class="quota-value" tabindex="0">${{ openaiCredits.balance?.toFixed(2) }}</span>
             </el-tooltip>
           </span>
         </div>
@@ -143,7 +143,7 @@
     <section class="quota">
       <div class="quota-head">
         <a class="quota-title" :href="HAHAMODEL_PROFILE_URL" target="_blank" rel="noopener noreferrer">hahamodel 消耗</a>
-        <QuotaStatusDot :message="hahamodel.error || (hahamodel.stale ? '采集已超过两小时，当前显示历史快照' : '')" :has-data="hahamodel.available" />
+        <QuotaStatusDot :message="hahamodel.error || (hahamodel.stale ? '每日余额检查未及时更新，当前显示最近一次成功采集' : '')" :has-data="hahamodel.available" />
       </div>
       <div v-if="hahamodel.available" class="quota-rows">
         <div class="quota-row">
@@ -240,9 +240,9 @@ const openaiCreditDetails = computed(() => {
   const value = openaiCredits.value
   if (!value) return ''
   return [
-    `月额度 $${value.monthly_allowance}`,
+    `月度参考额度 $${value.monthly_allowance}；余额以官方账单实测为准`,
     value.grant_amount != null ? `本期发放 $${value.grant_amount.toFixed(2)}${value.grant_amount < value.monthly_allowance ? "（按天折算）" : ""}` : '',
-    value.window_end ? `重置 ${formatBeijingTime(value.window_end)}（北京时间）` : '',
+    value.window_end ? `参考周期结束 ${formatBeijingTime(value.window_end)}（北京时间）` : '',
     value.observed_at ? `采集于 ${formatBeijingTime(value.observed_at)}` : '',
   ].filter(Boolean).join('；')
 })

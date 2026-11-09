@@ -16,7 +16,7 @@ from pyxllib.prog.schedule_policy import compute_next_trigger_at, schedule_polic
 from backend.core.agents.contracts import AgentDispatch as CodexDispatch, AgentTaskRequest as CodexEscalationRequest
 from backend.core.agents.dispatch import inspect_agent_dispatch as inspect_codex_dispatch
 from backend.core.agents.dispatch import dispatch_agent_task as escalate_to_codex
-from backend.core.ai_quota_refresh import AI_QUOTA_REFRESH_TASK_KEY
+from backend.core.ai_quota_refresh import AI_QUOTA_REFRESH_TASK_KEY, HAHAMODEL_BALANCE_TASK_KEY
 from backend.core.runtime.desktop_layout import DESKTOP_LAYOUT_TASK_KEY, DESKTOP_LAYOUT_JOB_TYPE
 from backend.core.jobs.executor import background_task_queue
 from backend.core.jobs.local_runtime import find_active_local_job_run, submit_local_job
@@ -243,6 +243,8 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
         return _job_schedule_policy({"type": "cron", "expression": "0 * * * *"})
     if task_key == 'hahamodel_daily_errors':
         return _job_schedule_policy({"type": "daily", "time": "00:00"}, retry_minutes=10)
+    if task_key == HAHAMODEL_BALANCE_TASK_KEY:
+        return _job_schedule_policy({'type': 'daily', 'time': '00:00'})
     if task_key == NOTE_MAINTENANCE_TASK_KEY:
         return _job_schedule_policy({"type": "daily", "time": "00:00"}, retry_minutes=10)
     if task_key == OBJECT_COMMIT_RETENTION_TASK_KEY:
@@ -741,6 +743,11 @@ def enqueue_hahamodel_errors() -> str:
     return active.id if active else submit_local_job(job_type='ai.hahamodel-errors', payload={}).id
 
 
+def enqueue_hahamodel_balance() -> str:
+    active = find_active_local_job_run('ai.hahamodel-balance')
+    return active.id if active else submit_local_job(job_type='ai.hahamodel-balance', payload={}).id
+
+
 def enqueue_desktop_layout_alignment() -> str:
     """Submit one durable, deduplicated desktop check; lease ownership is execution-side."""
     active = find_active_local_job_run(DESKTOP_LAYOUT_JOB_TYPE)
@@ -750,6 +757,11 @@ def enqueue_desktop_layout_alignment() -> str:
 
 
 BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
+    BackgroundTaskSpec(
+        key=HAHAMODEL_BALANCE_TASK_KEY, title='hahamodel 每日余额检查', category='AI',
+        description='每天 00:00 通过账户登录检查余额及停用后新增消耗；失败保留上次结果，次日再查，不连续重试。',
+        schedule_label='每天 00:00', retry_label='失败后次日再查', action=enqueue_hahamodel_balance,
+    ),
     BackgroundTaskSpec(
         key='hahamodel_daily_errors', title='hahamodel 每日错误统计', category='AI',
         description='按上海时区每天 00:00 统计昨天 hahamodel 网站错误（含计费后的流式中断）及 CodeHub 全程已记录请求错误（含重试）；分别保留分类，来源可能重叠，不相加。',
@@ -769,7 +781,7 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         key=AI_QUOTA_REFRESH_TASK_KEY,
         title="本机 AI 额度自动更新",
         category="AI",
-        description="采集 Codex、OpenCode Go 和 DeepSeek 额度快照；发现 Codex 额度重置时，由 code4102 向未来社微信分部群发送提醒。",
+        description="每小时采集 Codex、OpenCode Go、DeepSeek 和 OpenAI 实际账单余额；OpenAI 同一小时最多自动采集一次。失败等待下一次正常调度，不进行分钟级重试。发现 Codex 额度重置时，由 code4102 发送提醒。",
         schedule_label="每个整点",
         retry_label="失败后下次调度重试",
         action=_enqueue_ai_quota_refresh,
@@ -1389,8 +1401,16 @@ class BackgroundTaskRunner:
                 return Status.FAILURE
             if not escalation_threshold:
                 print(f"Background task {task_key} failed: {exc}")
-                # Retry handles exceptions, not Status.FAILURE. Swallowing the
-                # exception leaves DynamicTime due and dispatches on every tick.
+                retry = ((policy or {}).get('outcome') or {}).get('on_failure') or {}
+                if retry.get('type') != 'retry_after':
+                    next_run = compute_next_trigger_at(policy, base_time=ctx.now())
+                    if next_run is not None:
+                        # No retry policy means the next regular trigger. An
+                        # uncaught exception otherwise uses the runner's short
+                        # error recovery interval and repeatedly opens browsers.
+                        ctx.next_run_at = next_run
+                        return Status.FAILURE
+                # An explicitly configured Retry node handles exceptions.
                 raise
             failure_state = _background_task_failure_state(ctx.runner, task_key, create=True)
             failure_count = int(failure_state.get("consecutive_failures") or 0) + 1

@@ -35,13 +35,17 @@ def restore_browser_login(tab) -> None:
     field = tab.ele('@name=username', timeout=10)
     if not field or urlparse(tab.url).hostname != 'hahamodel.com':
         raise BrowserCollectionError('login_unavailable')
-    field.input(username)
-    tab.ele('@name=password').input(password)
-    tab.listen.start('/api/user/login')
+    # DP appends by default. Browser autofill or a previous attempt can leave
+    # values here, so replacement is mandatory before submitting credentials.
+    field.input(username, clear=True)
+    tab.ele('@name=password').input(password, clear=True)
+    tab.listen.start('/api/user/login', method='POST')
     tab.ele('tag:button@type=submit').click()
     packet = tab.listen.wait(timeout=15)
     if not packet:
         raise BrowserCollectionError('login_timeout')
+    if packet.response.status == 429:
+        raise BrowserCollectionError('login_rate_limited')
     body = packet.response.body
     if packet.response.status != 200 or not isinstance(body, dict) or not body.get('success'):
         raise BrowserCollectionError('login_rejected')
@@ -81,7 +85,7 @@ def fetch_browser_account(*, start: dt.datetime, end: dt.datetime, mode: str = '
     # closed profile page must not disable hourly collection. Own and close
     # only the temporary tab we create; leave user-owned tabs in place.
     temporary = not tabs
-    tab = browser.new_tab() if temporary else tabs[0]
+    tab = browser.new_tab(background=True) if temporary else tabs[0]
     try:
         tab.listen.start('/api/user/self')
         if temporary:

@@ -460,7 +460,8 @@ def test_browser_worker_reuses_page_and_cleans_connections(monkeypatch, fail_det
             return {'status': 200, 'body': {'success': True, 'data': {'quota': 0} if '/stat?' in path else []}}
         def disconnect(self): events.append('disconnect')
         def close(self): events.append('close')
-    def new_tab():
+    def new_tab(*, background=False):
+        assert background, 'Scheduled collection must not steal browser focus'
         events.append('new_tab')
         return Tab()
     browser = SimpleNamespace(get_tabs=lambda **kw: [Tab()] if existing_page else [], new_tab=new_tab)
@@ -491,10 +492,22 @@ def test_key_rotation_updates_mask_without_changing_account_history(monkeypatch)
     token['token'] = 'sk-new-secret-credential-2222'
     new = api._hahamodel_response(payload, observed.isoformat(), now=at(30, 12))
     assert old.active_key == 'sk-old-…1111' and new.active_key == 'sk-new-…2222'
-    assert not old.stale and new.stale
+    assert not old.stale and not new.stale
     assert old.weekly_window == new.weekly_window
     assert new.used_total == 1234.0
     assert token['token'] not in new.model_dump_json()
+
+
+def test_daily_balance_freshness_allows_daily_interval(monkeypatch):
+    from backend.api import codex_setup as api
+
+    monkeypatch.setattr(api, 'read_hahamodel_history', lambda: {})
+    monkeypatch.setattr(api, 'read_hahamodel_token_config', lambda: {})
+    observed = at(30)
+    payload = {'available': True, 'source': 'account'}
+    assert not api._hahamodel_response(payload, observed.isoformat(), now=at(30, 23)).stale
+    assert not api._hahamodel_response(payload, observed.isoformat(), now=at(31, 2)).stale
+    assert api._hahamodel_response(payload, observed.isoformat(), now=at(31, 3)).stale
 
 
 def test_monday_refresh_rolls_account_window_without_losing_previous_week(monkeypatch, tmp_path):
@@ -571,27 +584,30 @@ def test_profile_failure_classification(monkeypatch, failure):
     assert exc.value.code == failure
 
 
-@pytest.mark.parametrize('result', ['success', 'rejected', 'timeout', '2fa', 'missing'])
+@pytest.mark.parametrize('result', ['success', 'rejected', 'timeout', '2fa', 'missing', 'limited'])
 def test_browser_login_submission_and_verification(monkeypatch, result):
     from types import SimpleNamespace
     from backend.core import hahamodel_browser as worker
     events = []
     monkeypatch.setattr(haha, 'read_hahamodel_credentials', lambda: ('u', 'p') if result != 'missing' else ('', ''))
     body = {'success': result != 'rejected', 'data': {'require_2fa': result == '2fa'}}
-    packet = None if result == 'timeout' else SimpleNamespace(response=SimpleNamespace(status=200, body=body))
+    packet = None if result == 'timeout' else SimpleNamespace(response=SimpleNamespace(status=429 if result == 'limited' else 200, body=body))
     class Field:
-        def input(self, value): events.append('input')
+        def input(self, value, clear=False):
+            assert clear, 'Credentials must replace autofill/previous input, never append'
+            events.append('input')
         def click(self): events.append('submit')
     tab = SimpleNamespace(url='https://hahamodel.com/sign-in',
         get=lambda url: events.append('navigate'), ele=lambda *a, **kw: Field(),
-        listen=SimpleNamespace(start=lambda path: events.append('listen'), wait=lambda **kw: packet),
+        listen=SimpleNamespace(start=lambda path, **kw: events.append('listen') if kw == {'method': 'POST'} else pytest.fail('Listen to the submitted login, not unrelated GETs'), wait=lambda **kw: packet),
         wait=SimpleNamespace(url_change=lambda *a, **kw: events.append('persisted') or True))
     if result == 'success':
         worker.restore_browser_login(tab)
         assert events == ['navigate', 'input', 'input', 'listen', 'submit', 'persisted']
     else:
         code = {'rejected': 'login_rejected', 'timeout': 'login_timeout',
-                '2fa': 'login_verification_required', 'missing': 'credentials_missing'}[result]
+                '2fa': 'login_verification_required', 'missing': 'credentials_missing',
+                'limited': 'login_rate_limited'}[result]
         with pytest.raises(worker.BrowserCollectionError) as exc:
             worker.restore_browser_login(tab)
         assert exc.value.code == code

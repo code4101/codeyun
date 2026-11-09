@@ -73,3 +73,41 @@ def test_refresh_error_preserves_last_success(tmp_path, monkeypatch):
     assert result['available'] is True
     assert result['balance'] == 66
     assert result['error'] and 'secret' not in result['error']
+
+
+def test_dashboard_negative_balance_and_null_grant_dates_are_valid_account_data(tmp_path):
+    now = stamp('2026-11-08T18:25:00+08:00')
+    payload = {'total_available': -2.2553074, 'grants': {'data': [
+        {'id': 'chatgpt_api_credits_promo_legacy', 'grant_amount': 66, 'used_amount': 68.2553074,
+         'effective_at': None, 'expires_at': None}]}}
+    parsed = credits.parse_billing_credit_balance(payload, now)
+    assert parsed == {'balance': -2.2553074, 'grant': None}
+    result = credits.record_openai_credit_balance(**parsed, observed_at=now, source_id='account:org', path=tmp_path / 'credits.json')
+    assert result['available'] and result['balance'] == -2.2553074
+    assert result['grant_amount'] is None
+
+
+def test_verified_subscription_grant_can_also_have_a_real_negative_balance():
+    now = stamp('2026-11-08T18:25:00+08:00')
+    payload = {'total_available': -1, 'grants': {'data': [
+        {'id': 'chatgpt_api_credits_promo_test', 'grant_amount': 10, 'used_amount': 11,
+         'effective_at': now.timestamp() - 60, 'expires_at': now.timestamp() + 3600}]}}
+    result = credits.parse_billing_credit_balance(payload, now)
+    assert result['balance'] == -1 and result['grant']['amount'] == 10
+
+
+def test_automatic_failure_does_not_open_more_tabs_within_same_hour(tmp_path, monkeypatch):
+    from backend.core import dp_browser
+    monkeypatch.setattr(credits, 'credit_state_path', lambda: tmp_path / 'credits.json')
+    credits.configure_openai_credit_cycle(monthly_allowance=200, renewal_at='2026-11-08T17:55:16+08:00')
+    attempts = []
+    def unavailable():
+        attempts.append(True)
+        raise RuntimeError('private detail')
+    monkeypatch.setattr(dp_browser, 'resolve_dp_browser_debug_address', unavailable)
+    now = stamp('2026-11-08T18:25:00+08:00')
+    credits.collect_openai_credit_snapshot(now=now)
+    skipped = credits.collect_openai_credit_snapshot(now=now + dt.timedelta(minutes=1))
+    assert skipped['skipped'] and attempts == [True]
+    credits.collect_openai_credit_snapshot(now=now + dt.timedelta(hours=1))
+    assert attempts == [True, True]

@@ -80,7 +80,7 @@ def get_openai_api_credits(current_user: Optional[User] = Depends(get_optional_c
 def refresh_openai_api_credits(current_user: Optional[User] = Depends(get_optional_current_user_from_token)):
     _ensure_codex_setup_access(current_user)
     from backend.core.openai_credit_usage import collect_openai_credit_snapshot
-    return collect_openai_credit_snapshot()['payload']
+    return collect_openai_credit_snapshot(force=True)['payload']
 
 DEEPSEEK_PROVIDER = "deepseek"
 
@@ -547,7 +547,9 @@ def _hahamodel_response(
         observed = None
     window = build_hahamodel_weekly_window(hours, now=observed) if hours and observed else None
     current = now or dt.datetime.now().astimezone()
-    stale = observed is None or current.timestamp() - observed.timestamp() > 2 * 3600
+    # Balance checks run daily at midnight; allow one day plus two hours of
+    # collection grace instead of warning between normal daily checks.
+    stale = observed is None or current.timestamp() - observed.timestamp() > 26 * 3600
     # Resolve the active local key on every read, independently of account
     # history. Key rotation must never reset or splice account counters.
     token = read_hahamodel_token_config().get('token', '')

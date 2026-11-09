@@ -94,13 +94,16 @@ def record_openai_credit_balance(*, balance: float, observed_at: dt.datetime,
                                  source_id: str, grant: dict | None = None,
                                  path: Path | None = None) -> dict:
     """Record authoritative remaining USD; isolate organization changes."""
-    if not math.isfinite(balance) or balance < 0:
+    if not math.isfinite(balance):
         raise ValueError('OpenAI API 余额无效')
     path = path or credit_state_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(str(path) + '.lock', timeout=30):
         state = _read(path)
-        points = state.get('points', []) if state.get('source_id') == source_id else []
+        same_source = state.get('source_id') == source_id
+        points = state.get('points', []) if same_source else []
+        if not same_source:
+            state.pop('grant', None)
         stamp = observed_at.astimezone(BEIJING).isoformat()
         points = [p for p in points if p['at'] < stamp][-2400:]
         points.append({'at': stamp, 'value': balance})
@@ -116,12 +119,14 @@ def parse_subscription_credits(payload: dict, now: dt.datetime) -> dict:
     active = [g for g in payload.get('grants', {}).get('data', [])
               if str(g.get('id', '')).startswith('chatgpt_api_credits_promo_')
               and not g.get('is_scheduled') and not g.get('is_held_for_prepaid_transition')
+              and isinstance(g.get('effective_at'), (int, float))
+              and isinstance(g.get('expires_at'), (int, float))
               and g['effective_at'] <= now.timestamp() < g['expires_at']]
     if not active:
         raise ValueError('当前组织没有有效的 ChatGPT API 赠送额度')
     amount = sum(float(g['grant_amount']) for g in active)
     balance = sum(float(g['grant_amount']) - float(g['used_amount']) for g in active)
-    if not math.isfinite(amount) or not math.isfinite(balance) or amount < 0 or balance < 0:
+    if not math.isfinite(amount) or not math.isfinite(balance) or amount < 0:
         raise ValueError('API 赠送额度数据无效')
     return {'balance': balance, 'grant': {
         'amount': amount,
@@ -130,7 +135,23 @@ def parse_subscription_credits(payload: dict, now: dt.datetime) -> dict:
     }}
 
 
-def collect_openai_credit_snapshot() -> dict:
+def parse_billing_credit_balance(payload: dict, now: dt.datetime) -> dict:
+    """The dashboard's authoritative net balance may be negative.
+
+    Legacy aggregate grants can have null IDs/timestamps. They establish an
+    account balance, never an inferred subscription amount or renewal date.
+    """
+    balance = payload.get('total_available')
+    if isinstance(balance, bool) or not isinstance(balance, (int, float)) or not math.isfinite(balance):
+        raise ValueError('OpenAI 账单未返回有效的账户余额')
+    try:
+        grant = parse_subscription_credits(payload, now)['grant']
+    except ValueError:
+        grant = None
+    return {'balance': float(balance), 'grant': grant}
+
+
+def collect_openai_credit_snapshot(*, force: bool = False, now: dt.datetime | None = None) -> dict:
     """Read the official billing page's credit response through its logged-in DP tab.
 
     Browser session credentials never leave Chrome. The collector owns a short-lived
@@ -142,35 +163,50 @@ def collect_openai_credit_snapshot() -> dict:
         state = _read(path)
         if not state.get('config'):
             return {'payload': {'configured': False}}
-        now = dt.datetime.now(BEIJING)
+        now = (now or dt.datetime.now(BEIJING)).astimezone(BEIJING)
+        attempted = state.get('last_attempt_at', '')
+        if not force and attempted and dt.datetime.fromisoformat(attempted).astimezone(BEIJING).replace(minute=0, second=0, microsecond=0) == now.replace(minute=0, second=0, microsecond=0):
+            payload = get_openai_credit_usage(now=now)
+            return {'payload': payload, 'observed_at': payload['observed_at'], 'skipped': True}
+        state['last_attempt_at'] = now.isoformat()
+        _write(path, state)
         tab = None
+        temporary = False
         try:
             from DrissionPage import Chromium, ChromiumOptions
             from backend.core.dp_browser import resolve_dp_browser_debug_address
             browser = Chromium(ChromiumOptions(read_file=False)
                                .set_address(resolve_dp_browser_debug_address()).existing_only())
-            tab = browser.new_tab('about:blank', background=True)
+            tabs = browser.get_tabs(url=BILLING_URL)
+            tab = tabs[0] if tabs else browser.new_tab('about:blank', background=True)
+            temporary = not tabs
             tab.listen.start(targets=['https://api.openai.com/v1/dashboard/billing/credit_grants'])
             tab.get(BILLING_URL, timeout=30)
             packet = tab.listen.wait(timeout=25)
-            if not packet or packet.response.status != 200:
-                raise ValueError('OpenAI 账单登录态不可用，请在 Chrome 登录 API Platform 后刷新')
+            if not packet:
+                raise ValueError('OpenAI 账单未返回额度响应，页面加载或登录状态尚未确认，保留缓存')
+            if packet.response.status == 401:
+                raise ValueError('OpenAI 账单会话已过期，请登录 API Platform 后手动刷新')
+            if packet.response.status == 403:
+                raise ValueError('OpenAI 账单访问被拒绝，请检查当前组织的账单权限')
+            if packet.response.status != 200:
+                raise ValueError(f'OpenAI 账单接口返回 HTTP {packet.response.status}，保留缓存，等待下个整点')
             organization = next((str(v) for k, v in packet.request.headers.items()
                                  if k.lower() == 'openai-organization'), '')
             expected = state['config'].get('organization_id', '')
             if not organization or (expected and organization != expected):
                 raise ValueError('API 账单组织与配置不一致，请切回已关联订阅的组织')
-            parsed = parse_subscription_credits(packet.response.body, now)
-            record_openai_credit_balance(**parsed, observed_at=now, source_id=organization)
+            parsed = parse_billing_credit_balance(packet.response.body, now)
+            record_openai_credit_balance(**parsed, observed_at=now, source_id='account:' + organization)
         except Exception as exc:
             # No raw request exceptions or URLs: those may carry session credentials.
-            message = str(exc) if isinstance(exc, ValueError) else 'OpenAI API 额度采集失败，请检查 Chrome 登录状态'
+            message = str(exc) if isinstance(exc, ValueError) else f'OpenAI API 额度采集失败（{type(exc).__name__}），保留上次结果'
             with FileLock(str(path) + '.lock', timeout=30):
                 state = _read(path)
                 state['last_error'] = message
                 _write(path, state)
         finally:
-            if tab is not None:
+            if tab is not None and temporary:
                 tab.close()
         payload = get_openai_credit_usage()
         return {'payload': payload, 'observed_at': payload['observed_at']}

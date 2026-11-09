@@ -75,7 +75,12 @@ def run_check(*, hub=None, data_dir: Path | None = None) -> dict:
                    if st.get('failures', 0) >= 3 and mid in progress
                    and progress[mid].get('stage') == 'downloading']
         actions = []
-        for job_type in ('skilldep.resume', 'skilldep.auto-finalize'):
+        from .resume_queue import load_config
+        (root / 'skilldep-resume').mkdir(parents=True, exist_ok=True)
+        downloads_closed = load_config(root / 'skilldep-resume').get('closed', False)
+        current['downloads_closed'] = downloads_closed
+        for job_type in (('skilldep.auto-finalize',) if downloads_closed else
+                         ('skilldep.resume', 'skilldep.auto-finalize')):
             active = find_active_local_job_run(job_type)
             run = active or submit_local_job(job_type=job_type, payload={})
             actions.append({'job_type': job_type, 'job_id': run.id,

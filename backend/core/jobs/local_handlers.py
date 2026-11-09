@@ -723,6 +723,12 @@ def run_hahamodel_errors(context: LocalJobContext, payload: dict[str, Any]) -> d
                                  message='正在统计 hahamodel 每日错误', action=collect_hahamodel_daily_errors)
 
 
+def run_hahamodel_balance(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from backend.core.ai_quota_refresh import collect_hahamodel_daily_balance
+    return _run_parameterless_job(context, stage='hahamodel-balance',
+                                 message='正在检查 hahamodel 账户余额', action=collect_hahamodel_daily_balance)
+
+
 def run_public_frontend_deploy(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
     del payload
     from backend.core.runtime.public_frontend_deploy import run_public_frontend_deploy_check
@@ -884,6 +890,7 @@ for _spec in (
     LocalJobSpec("browser.dp-tab-cleanup", run_dp_tab_cleanup, "resource:browser", "浏览器标签页清理"),
     LocalJobSpec("ai.quota-refresh", run_ai_quota_refresh, "resource:codex-cli", "本机 AI 额度自动更新"),
     LocalJobSpec('ai.hahamodel-errors', run_hahamodel_errors, 'resource:hahamodel-browser', 'hahamodel 每日错误统计'),
+    LocalJobSpec('ai.hahamodel-balance', run_hahamodel_balance, 'resource:hahamodel-browser', 'hahamodel 每日余额检查'),
     LocalJobSpec("frontend.public-deploy-check", run_public_frontend_deploy, "resource:repo", "公共前端发布检查"),
     LocalJobSpec("desktop.layout-alignment", run_desktop_layout_alignment, "resource:desktop-layout", "桌面布局对齐"),
     LocalJobSpec("notes.ruanyf-weekly-note", run_ruanyf_weekly_note, "resource:ruanyf-weekly", "阮一峰周刊笔记"),

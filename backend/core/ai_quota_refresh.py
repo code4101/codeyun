@@ -14,6 +14,7 @@ from backend.core.openai_credit_usage import collect_openai_credit_snapshot
 from backend.core.system_ai_resources import SystemAiResourceError, resolve_system_ai_resource
 
 AI_QUOTA_REFRESH_TASK_KEY = "ai_quota_refresh"
+HAHAMODEL_BALANCE_TASK_KEY = 'hahamodel_daily_balance'
 logger = logging.getLogger(__name__)
 
 
@@ -59,11 +60,12 @@ def collect_ai_quota_snapshots() -> dict:
         ("Codex", collect_codex_quota_snapshot),
         ("OpenCode Go", collect_opencode_usage_snapshot),
         ("DeepSeek", collect_deepseek),
-        ("hahamodel", collect_hahamodel_usage_snapshot),
         ("OpenAI API", collect_openai_credit_snapshot),
     ):
         try:
             snapshot = collect()
+            if snapshot.get('skipped'):
+                continue
             payload = snapshot.get("payload", snapshot)
             if payload.get("configured") is False:
                 # Optional account: no credentials means nothing to collect.
@@ -76,3 +78,16 @@ def collect_ai_quota_snapshots() -> dict:
     if errors:
         raise RuntimeError("；".join(errors))
     return {"observed_at": results}
+
+
+def collect_hahamodel_daily_balance() -> dict:
+    """One midnight account check; failures wait until tomorrow, not hourly retry."""
+    snapshot = collect_hahamodel_usage_snapshot()
+    if snapshot.get('skipped'):
+        return snapshot
+    payload = snapshot.get('payload', {})
+    if payload.get('configured') is False:
+        return snapshot
+    if payload.get('error') or payload.get('available') is False:
+        raise RuntimeError(payload.get('error') or 'hahamodel 余额采集不可用，保留缓存，次日再查')
+    return snapshot

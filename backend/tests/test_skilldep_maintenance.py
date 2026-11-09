@@ -16,6 +16,23 @@ def test_delta_counts_growth_not_removed_bytes():
     assert delta['new_content_judgments'] == 3
 
 
+def test_closeout_never_restarts_downloads(tmp_path, monkeypatch):
+    from backend.core.jobs import local_runtime as jobs
+    from backend.core.skilldep_materials import resume_queue
+    q = tmp_path / 'skilldep-resume'
+    q.mkdir()
+    (q / 'config.json').write_text('{"closed":true}')
+    calls = []
+    monkeypatch.setattr(jobs, 'find_active_local_job_run', lambda kind: None)
+    monkeypatch.setattr(jobs, 'submit_local_job', lambda **kw:
+                        calls.append(kw['job_type']) or SimpleNamespace(id='job'))
+    hub = SimpleNamespace(progress=lambda: {})
+    assert m.run_check(hub=hub, data_dir=tmp_path)['downloads_closed']
+    assert calls == ['skilldep.auto-finalize']
+    monkeypatch.setattr(resume_queue, 'queue_dir', lambda: q)
+    assert resume_queue.tick(hub=hub)['skipped'] == 'downloads closed'
+
+
 def test_audit_nudges_idle_queue_and_reports_stalls_per_lane(tmp_path, monkeypatch):
     from backend.core.jobs import local_runtime as jobs
     calls = []

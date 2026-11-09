@@ -57,7 +57,89 @@ def test_collection_attempts_every_provider_and_reports_failure(monkeypatch, fai
             quota.collect_ai_quota_snapshots()
     else:
         assert len(quota.collect_ai_quota_snapshots()["observed_at"]) == 4
-    assert calls == ["codex", "opencode", "deepseek", "hahamodel", 'openai']
+    assert calls == ["codex", "opencode", "deepseek", 'openai']
+
+
+def test_hahamodel_has_its_own_midnight_schedule_without_retries():
+    policy = scheduler._default_background_task_schedule_policy(quota.HAHAMODEL_BALANCE_TASK_KEY)
+    assert policy['trigger'] == {'type': 'daily', 'time': '00:00'}
+    assert 'outcome' not in policy
+    assert compute_next_trigger_at(policy, base_time=dt.datetime(2026, 11, 8, 18, 30)) == dt.datetime(2026, 11, 9)
+
+
+def test_hahamodel_daily_failure_is_attempted_once_and_expired_monitor_is_skipped(monkeypatch):
+    calls = []
+    def fail():
+        calls.append(True)
+        return {'payload': {'available': False, 'error': 'login expired'}}
+    monkeypatch.setattr(quota, 'collect_hahamodel_usage_snapshot', fail)
+    with pytest.raises(RuntimeError, match='login expired'):
+        quota.collect_hahamodel_daily_balance()
+    assert calls == [True]
+    monkeypatch.setattr(quota, 'collect_hahamodel_usage_snapshot', lambda: {'skipped': True})
+    assert quota.collect_hahamodel_daily_balance()['skipped']
+
+
+@pytest.mark.parametrize('trigger,expected', [
+    ({'type': 'cron', 'expression': '0 * * * *'}, dt.datetime(2026, 11, 8, 19)),
+    ({'type': 'daily', 'time': '00:00'}, dt.datetime(2026, 11, 9)),
+])
+def test_failed_queued_run_without_retry_advances_to_regular_trigger(monkeypatch, trigger, expected):
+    from types import SimpleNamespace
+    key = 'test-no-retry'
+    policy = scheduler._job_schedule_policy(trigger)
+    monkeypatch.setattr(scheduler, '_is_task_enabled', lambda _: True)
+    monkeypatch.setattr(scheduler, '_effective_background_task_schedule_policy', lambda *a, **kw: policy)
+    spec = SimpleNamespace(start_time=None, retry_time=None, action=lambda: pytest.fail('already queued'))
+    monkeypatch.setattr(scheduler, 'get_background_task_spec', lambda _: spec)
+    runner = scheduler.BackgroundTaskRunner()
+    monkeypatch.setattr(runner, '_wait_for_queue_task', lambda *a: (_ for _ in ()).throw(RuntimeError('billing schema failure')))
+    ctx = SimpleNamespace(now=lambda: dt.datetime(2026, 11, 8, 18, 20), next_run_at=None,
+                          runner=SimpleNamespace(state={'blackboard': {'background_task_pending_runs': {key: 'run-id'}}}))
+    assert runner._run_task_if_enabled(ctx, key) == scheduler.Status.FAILURE
+    assert ctx.next_run_at == expected
+    assert key not in ctx.runner.state['blackboard']['background_task_pending_runs']
+
+
+def test_explicit_retry_policy_still_reaches_retry_node(monkeypatch):
+    from types import SimpleNamespace
+    policy = scheduler._job_schedule_policy({'type': 'daily', 'time': '00:00'}, retry_minutes=10)
+    monkeypatch.setattr(scheduler, '_is_task_enabled', lambda _: True)
+    monkeypatch.setattr(scheduler, '_effective_background_task_schedule_policy', lambda *a, **kw: policy)
+    monkeypatch.setattr(scheduler, 'get_background_task_spec', lambda _: SimpleNamespace(
+        start_time=None, retry_time=None, action=lambda: (_ for _ in ()).throw(RuntimeError('retry me'))))
+    ctx = SimpleNamespace(now=lambda: dt.datetime(2026, 11, 8, 18, 20), next_run_at=None,
+                          runner=SimpleNamespace(state={}))
+    with pytest.raises(RuntimeError, match='retry me'):
+        scheduler.BackgroundTaskRunner()._run_task_if_enabled(ctx, 'explicit-retry')
+    assert ctx.next_run_at is None
+
+
+def test_failed_task_is_not_dispatched_again_on_each_minute_tick(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from pyxllib.prog.behavior_tree import BehaviorTreeRunner, Root, DynamicTime, Action
+    key = 'hourly-failed-probe'
+    policy = scheduler._job_schedule_policy({'type': 'cron', 'expression': '0 * * * *'})
+    calls = []
+    def fail():
+        calls.append(True)
+        raise RuntimeError('schema failure')
+    monkeypatch.setattr(scheduler, '_is_task_enabled', lambda _: True)
+    monkeypatch.setattr(scheduler, '_effective_background_task_schedule_policy', lambda *a, **kw: policy)
+    monkeypatch.setattr(scheduler, 'get_background_task_spec', lambda _: SimpleNamespace(start_time=None, retry_time=None, action=fail))
+    clock = [dt.datetime(2026, 11, 8, 18, 20)]
+    host = scheduler.BackgroundTaskRunner()
+    node = DynamicTime(Action(host._run_task_if_enabled, key), label=key, persist=True,
+                       default_next_time=lambda runner: runner.now())
+    runner = BehaviorTreeRunner(Root(node), state_path=tmp_path / 'tree.json', now_func=lambda: clock[0])
+    runner.run_once()
+    for minute in range(21, 60):
+        clock[0] = dt.datetime(2026, 11, 8, 18, minute)
+        runner.run_once()
+    assert calls == [True]
+    clock[0] = dt.datetime(2026, 11, 8, 19)
+    runner.run_once()
+    assert calls == [True, True]
 
 
 @pytest.mark.parametrize("provider", ["opencode", "deepseek"])

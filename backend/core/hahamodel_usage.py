@@ -635,6 +635,7 @@ def fetch_hahamodel_browser_account(*, start: dt.datetime, end: dt.datetime, mod
                 'login_unavailable': 'hahamodel 自动登录页面不可用，请检查网络或页面变化',
                 'login_timeout': 'hahamodel 自动登录请求超时，下次采集将重试',
                 'login_rejected': 'hahamodel 自动登录被拒绝，请检查配置的账号密码或站点限制',
+                'login_rate_limited': 'hahamodel 网站限制登录频率，本次停止尝试，等待下次每日检查',
                 'login_verification_required': 'hahamodel 自动登录需要额外验证，请在常驻 Chrome 中完成验证',
             }
             if payload.get('error_code') in errors:

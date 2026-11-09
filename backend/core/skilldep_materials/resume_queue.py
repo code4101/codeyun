@@ -370,6 +370,8 @@ def tick(*, dry_run: bool = False, hub=None) -> dict[str, Any]:
     hub = hub or CodeHubSkillDep()
     root = queue_dir()
     cfg = load_config(root)
+    if cfg.get('closed'):
+        return {'skipped': 'downloads closed', 'reason': cfg.get('closed_reason', '')}
     with FileLock(str(root / 'tick.lock'), timeout=60):
         state = _rj(root / 'state.json', {'materials': {}})
         reaped = []
