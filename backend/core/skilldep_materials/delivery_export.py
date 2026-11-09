@@ -264,12 +264,15 @@ def run_delivery(context, payload: dict) -> dict:
             t = self.b.new_tab(); t.set.load_mode.none(); return t
     @contextmanager
     def web_context():
-        with owned_context(lock_timeout=0) as owned:
+        with owned_context(lock_timeout=30) as owned:
             yield SimpleNamespace(browser=BrowserView(owned.browser))
     with FileLock(str(state/'run.lock'), timeout=0):
         directory_receipt = state/'remote-root.json'
         if not directory_receipt.exists() or read_json(directory_receipt).get('status') != 'completed':
-            r = service.ensure_directory('skilldep-delivery-20261107-root', plan['remote_parent'], '/', context=web_context)
+            root_key = hashlib.sha256(plan['remote_parent'].encode()).hexdigest()[:16]
+            r = service.ensure_directory('skilldep-delivery-root-' + root_key, plan['remote_parent'], '/', context=web_context)
+            if (r.get('reason') == 'target_missing' and r.get('provider', {}).get('reason') == 'browser_lock_busy'):
+                r = service.retry_directory_not_submitted('skilldep-delivery-root-' + root_key, context=web_context)
             write_json(directory_receipt, r)
             if r.get('status') != 'completed': raise RuntimeError(f'Cannot prove remote root: {r}')
         for domain in ordered:

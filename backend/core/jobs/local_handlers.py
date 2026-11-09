@@ -1,4 +1,5 @@
 from __future__ import annotations
+from pathlib import Path
 
 import os
 from dataclasses import asdict, is_dataclass
@@ -874,7 +875,11 @@ def run_skilldep_delivery_watch(context: LocalJobContext, payload: dict[str, Any
 
 for _spec in (
     LocalJobSpec("skilldep.delivery-watch", run_skilldep_delivery_watch, "resource:skilldep-delivery-watch", "SkillDep 交付半小时巡检"),
-    LocalJobSpec("skilldep.delivery-export", run_skilldep_delivery, "resource:skilldep-delivery", "SkillDep 已验收素材交付上传"),
+    # Independent frozen batches can build/verify concurrently; the netdisk
+    # provider separately serializes account and native desktop submissions.
+    LocalJobSpec("skilldep.delivery-export", run_skilldep_delivery,
+                 lambda payload: 'resource:skilldep-delivery:' + str(Path(payload['state']).resolve()).casefold(),
+                 "SkillDep 已验收素材交付上传"),
     LocalJobSpec("skilldep.maintenance", run_skilldep_maintenance, "resource:skilldep-maintenance", "SkillDep 半小时巡检"),
     LocalJobSpec("skilldep.resume", run_skilldep_resume, "resource:skilldep-resume", "SkillDep 续采队列"),
     LocalJobSpec("skilldep.auto-finalize", run_skilldep_auto_finalize, "resource:skilldep-finalize", "SkillDep 自动整理队列"),

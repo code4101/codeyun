@@ -48,6 +48,24 @@ def test_verification_failure_removes_the_partial_release(tmp_path):
     assert not (tmp_path / 'next').exists()
 
 
+def test_unmanaged_compressed_sidecars_cannot_override_current_release(tmp_path):
+    live = tmp_path / 'live'
+    old = build(live, {'index.html': 'old', 'unchanged.json': 'same'})
+    build(live, {'index.html.br': 'stale index', 'unchanged.json.gz': 'stale sidecar',
+                 'assets/retained.js': 'old asset', 'assets/retained.js.br': 'old asset compressed'})
+    dist = tmp_path / 'dist'
+    manifest = build(dist, {'index.html': 'new', 'index.html.gz': 'current compressed', 'unchanged.json': 'same'})
+    changed, removed = manifest_delta(manifest, old)
+    archive = write_delta_zip(dist, tmp_path / 'delta.zip', manifest, changed, removed)
+    release = tmp_path / 'next'
+    apply_frontend_delta(str(live), str(release), str(archive))
+    assert not (release / 'index.html.br').exists()
+    assert not (release / 'unchanged.json.gz').exists()
+    assert (release / 'index.html.gz').read_text() == 'current compressed'
+    assert (release / 'assets/retained.js.br').exists()
+    assert (live / 'index.html.br').read_text() == 'stale index'
+
+
 def test_remote_program_is_the_same_tested_function(tmp_path):
     live = tmp_path / 'live'; build(live, {'index.html': 'old'})
     dist = tmp_path / 'dist'; manifest = build(dist, {'index.html': 'new'})

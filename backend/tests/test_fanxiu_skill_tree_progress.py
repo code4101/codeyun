@@ -8,6 +8,7 @@ from backend.core.fanxiu.runtime_gui.skill_tree import (
     ordered_tree_nodes,
     tree_progress_candidates,
     tree_progress_direction,
+    tree_progress_window_stalled,
     tree_spatial_progress_candidates,
 )
 
@@ -26,6 +27,22 @@ def _cui_feng_tree():
 
 def _labels(texts):
     return [{'text': text} for text in texts]
+
+
+def test_overlapping_window_with_same_nodes_can_scroll():
+    before = {'a': {'y': 200, 'h': 20}, 'b': {'y': 400, 'h': 20}}
+    for shift in (-80, 80):
+        after = {key: {**label, 'y': label['y'] + shift}
+                 for key, label in before.items()}
+        assert not tree_progress_window_stalled(before, after)
+
+
+def test_window_boundary_tolerates_ocr_jitter():
+    before = {'a': {'y': 200, 'h': 20}, 'b': {'y': 400, 'h': 20}}
+    after = {'a': {'y': 202, 'h': 20}, 'b': {'y': 398, 'h': 22}}
+    assert tree_progress_window_stalled(before, after)
+    assert not tree_progress_window_stalled(None, after)
+    assert not tree_progress_window_stalled(before, {'c': after['a']})
 
 
 def test_target_is_global_first_unfilled():

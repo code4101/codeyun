@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { readFile, stat } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import path from 'node:path'
 import test from 'node:test'
 
 // Run after `npm run build`: verify the emitted graph, including dependencies
 // pulled into shared chunks by build plugins, rather than source import syntax.
-const dist = new URL('../dist/', import.meta.url)
+const dist = process.env.CODEYUN_FRONTEND_DIST
+  ? pathToFileURL(path.resolve(process.env.CODEYUN_FRONTEND_DIST) + path.sep)
+  : new URL('../dist/', import.meta.url)
 const manifest = JSON.parse(await readFile(new URL('.vite/manifest.json', dist), 'utf8'))
 
 function staticFiles(entries) {

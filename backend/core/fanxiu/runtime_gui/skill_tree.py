@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import time
 from collections import defaultdict
+from statistics import median
 
 
 def ordered_tree_nodes(nodes):
@@ -372,6 +373,26 @@ def tree_spatial_progress_candidates(nodes, labels):
     return results
 
 
+def tree_progress_window_stalled(previous, current):
+    """An unchanged node set can still move within an overlapping viewport.
+
+    Compare the median vertical displacement of the same native nodes. Half
+    an OCR label's height tolerates recognition jitter without mistaking a
+    partial-window scroll for a boundary. Different node sets prove progress.
+    """
+    if not previous or previous.keys() != current.keys():
+        return False
+    displacement = median(
+        (current[key]['y'] + current[key]['h'] / 2)
+        - (previous[key]['y'] + previous[key]['h'] / 2)
+        for key in current
+    )
+    tolerance = max(3.0, median(
+        max(previous[key]['h'], current[key]['h']) / 2 for key in current
+    ))
+    return abs(displacement) <= tolerance
+
+
 def locate_first_tree_node(context, *, nodes, observe_labels, scroll, max_scrolls=24, target_id=None,
                            match_labels=tree_progress_candidates):
     """Locate the globally first incomplete node through overlapping windows.
@@ -410,8 +431,8 @@ def locate_first_tree_node(context, *, nodes, observe_labels, scroll, max_scroll
             raise ValueError('技能树窗口候选不唯一且包含目标，拒绝猜测')
         direction = tree_progress_direction(target_index, candidates, indexes)
         if len(candidates) == 1:
-            window = tuple(candidates[0])
-            if window == last_window:
+            window = candidates[0]
+            if tree_progress_window_stalled(last_window, window):
                 raise RuntimeError('技能树滚动未取得新窗口或达到上限')
             last_window = window
         else:

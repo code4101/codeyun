@@ -222,6 +222,12 @@ function assertFeatureAccessRouteCoverage() {
 assertFeatureAccessRouteCoverage()
 markBootPerf('router.access-coverage-ready')
 
+function startupPhase(text: string) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('codeyun:startup-phase', { detail: text }))
+  }
+}
+
 router.beforeEach(async (to) => {
   // 状态只属于本次导航，不修改共享的路由记录；保留目标 URL 展示拒绝访问页。
   to.meta.accessDenied = false
@@ -237,8 +243,18 @@ router.beforeEach(async (to) => {
     return { name: 'Login' }
   }
 
+  // Download the target while account/access checks run, including on a warm
+  // permission cache. Imports only load code; business components mount after authorization.
+  for (const record of to.matched) {
+    for (const component of Object.values(record.components ?? {})) {
+      if (typeof component === 'function' && !('displayName' in component || 'props' in component || '__vccOpts' in component))
+        void (component as () => Promise<unknown>)().catch(() => {})
+    }
+  }
+
   if (to.matched.some((record) => record.meta.requiresAdmin)) {
     if (!userStore.user) {
+      startupPhase('正在确认登录账号。')
       await userStore.fetchUserProfile()
     }
 
@@ -269,14 +285,7 @@ router.beforeEach(async (to) => {
 
   try {
     if (featureAccessStore.loading || !featureAccessStore.isReady) {
-      // Fetch the page chunk while the access context loads, not after it: one round trip less
-      // on a cold start. A denied page never renders; the router reuses the cached import.
-      for (const record of to.matched) {
-        for (const component of Object.values(record.components ?? {})) {
-          if (typeof component === 'function' && !('displayName' in component || 'props' in component || '__vccOpts' in component))
-            void (component as () => Promise<unknown>)().catch(() => {})
-        }
-      }
+      startupPhase('正在确认页面访问权限。')
       await featureAccessStore.ensureLoaded()
     }
   } catch (error) {
@@ -292,6 +301,7 @@ router.beforeEach(async (to) => {
   }
 
   markBootPerf('router.beforeEach.end', { path: to.fullPath })
+  startupPhase('正在准备页面。')
   return true
 })
 

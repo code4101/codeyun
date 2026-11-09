@@ -1182,6 +1182,16 @@ def _inference_endpoint_host(base_url: str) -> str:
     return (parsed.hostname or "").lower().rstrip(".")
 
 
+def _reject_retired_inference_endpoint(provider: AiProviderConfig) -> None:
+    """Block retired inference even through renamed providers or URL overrides.
+
+    Account/billing collectors remain independent, read-only monitoring paths.
+    """
+    host = _inference_endpoint_host(provider.base_url)
+    if host == 'hahamodel.com' or host.endswith('.hahamodel.com'):
+        raise OllamaClientError('hahamodel 已停用，禁止推理调用；请改用官方 OpenAI API')
+
+
 def _reject_official_deepseek_inference_endpoint(provider: AiProviderConfig) -> None:
     """Official Flash uses the shared DS resource."""
     host = _inference_endpoint_host(provider.base_url)
@@ -1500,6 +1510,7 @@ def chat_with_provider(
         provider = replace(provider,
                            workspace_dir=workspace_dir if workspace_dir is not None else provider.workspace_dir,
                            session_id=session_id if session_id is not None else provider.session_id)
+    _reject_retired_inference_endpoint(provider)
     _reject_official_deepseek_inference_endpoint(provider)
     if not provider.configured:
         raise OllamaClientError(_get_unconfigured_provider_message(provider))
@@ -1571,6 +1582,7 @@ def stream_chat_with_provider(
         extra_providers=extra_providers,
     )
     provider = resolve_ds_chat_provider(provider)
+    _reject_retired_inference_endpoint(provider)
     _reject_official_deepseek_inference_endpoint(provider)
     if not provider.configured:
         raise OllamaClientError(_get_unconfigured_provider_message(provider))

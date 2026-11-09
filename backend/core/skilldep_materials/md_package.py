@@ -95,6 +95,9 @@ def finalization_record(target: Path, previous: dict[str, Any], note: str) -> di
         raise ValueError(f'package not verified: {check}')
     mbytes = (target / 'manifest.json').read_bytes()
     m = json.loads(mbytes)
+    if m['status'] == 'finalized' and not any(
+            e['path'].startswith('data/') and e['bytes'] > 0 for e in m['files']):
+        raise ValueError('finalized package needs non-empty browsable data/ deliverables')
     files = [p for p in target.rglob('*') if p.is_file()]
     return {'status': 'finalized' if m['status'] == 'finalized' else 'cleaning', 'path': target.as_posix(),
             'size_bytes': sum(p.stat().st_size for p in files), 'file_count': len(files),

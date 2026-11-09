@@ -22,6 +22,10 @@ interface UserState {
   profileFailed: boolean;
 }
 
+// Startup and admin navigation often ask for the same profile simultaneously.
+// Share only requests for the same store and token; an old response cannot replace a new session.
+const profileRequests = new WeakMap<object, { token: string; promise: Promise<void> }>();
+
 export const useUserStore = defineStore('user', {
   state: (): UserState => ({
     token: localStorage.getItem('token'),
@@ -106,21 +110,34 @@ export const useUserStore = defineStore('user', {
 
     async fetchUserProfile() {
       if (!this.token) return;
-      try {
-        // 确保 header 存在
-        api.defaults.headers.common['Authorization'] = `Bearer ${this.token}`;
-        const response = await api.get('/auth/me');
-        this.user = response.data;
-        this.profileFailed = false;
-      } catch (err: any) {
-        // 仅在明确的 401 未授权时登出
-        // 如果是网络错误（后端重启中）或服务器错误，保留 Token，避免用户被强制登出
-        if (err.response && err.response.status === 401) {
-          this.logout();
-        } else {
-          this.profileFailed = true;
-          console.warn('Failed to fetch user profile (session kept):', err.message || err);
+      const token = this.token;
+      const pending = profileRequests.get(this);
+      if (pending?.token === token) return pending.promise;
+      const promise = (async () => {
+        try {
+          // 确保 header 存在
+          api.defaults.headers.common['Authorization'] = `Bearer ${this.token}`;
+          const response = await api.get('/auth/me');
+          if (this.token !== token) return;
+          this.user = response.data;
+          this.profileFailed = false;
+        } catch (err: any) {
+          if (this.token !== token) return;
+          // 仅在明确的 401 未授权时登出
+          // 如果是网络错误（后端重启中）或服务器错误，保留 Token，避免用户被强制登出
+          if (err.response && err.response.status === 401) {
+            this.logout();
+          } else {
+            this.profileFailed = true;
+            console.warn('Failed to fetch user profile (session kept):', err.message || err);
+          }
         }
+      })();
+      profileRequests.set(this, { token, promise });
+      try {
+        await promise;
+      } finally {
+        if (profileRequests.get(this)?.promise === promise) profileRequests.delete(this);
       }
     },
 

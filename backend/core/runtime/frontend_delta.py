@@ -123,6 +123,19 @@ def apply_frontend_delta(current_path: str, release_path: str, zip_path: str) ->
         archive.extractall(release)
     (release / '.deploy-removed.json').unlink()
     manifest = json.loads((release / '.deploy-manifest.json').read_text(encoding='utf-8'))
+    # nginx 优先使用压缩副本。发布清单未包含的旧副本不能继续覆盖新正文；
+    # 它们可能由服务器预压缩生成，因而不在上一版清单的 removed 中。
+    for name in manifest:
+        if name.endswith(('.gz', '.br')):
+            continue
+        for suffix in ('.gz', '.br'):
+            if name + suffix in manifest:
+                continue
+            target = release / (name + suffix)
+            if not target.resolve().is_relative_to(root):
+                raise ValueError('compressed sidecar escapes the release')
+            if target.is_file() or target.is_symlink():
+                target.unlink()
     bad = [name for name, digest in manifest.items()
            if not (release / name).is_file() or hashlib.sha256((release / name).read_bytes()).hexdigest() != digest]
     if bad:

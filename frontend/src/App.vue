@@ -13,7 +13,7 @@ const routeReady = computed(() => route.matched.length > 0)
 
 const loadingPhaseText = computed(() => {
   if (!routeReady.value) {
-    return '正在匹配当前页面路由。'
+    return '正在准备页面。'
   }
   if (featureAccessStore.loading) {
     return '正在请求功能权限上下文。'
@@ -31,7 +31,7 @@ const loadingDetailText = computed(() => {
   if (routeReady.value) {
     return `路由已匹配：${route.fullPath}`
   }
-  return '等待 vue-router 返回首个匹配结果。'
+  return '首次打开时正在确认访问权限并加载页面。'
 })
 
 onMounted(() => {

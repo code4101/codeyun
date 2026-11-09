@@ -2,6 +2,14 @@ import type { AppPageDefinition } from '@/router/pageRegistryTypes'
 
 export const standardPageRegistry: AppPageDefinition[] = [
   {
+    routeName: 'VideoStudy',
+    permissionKey: 'tools.video-study',
+    canonicalPath: '/tools/video-study',
+    component: () => import('./tools/video-study/page.vue'),
+    requiresAuth: true,
+    pageLayout: 'workspace',
+  },
+  {
     routeName: 'FanxiuSharedGame',
     canonicalPath: '/fanxiu/shared-game',
     component: () => import('./fanxiu/shared-game/page.vue'),

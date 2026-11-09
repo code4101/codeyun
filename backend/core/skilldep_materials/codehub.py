@@ -215,6 +215,12 @@ class CodeHubSkillDep:
         """Per-material page progress by id: ``stage`` (``organize`` = 待整理), ``status``, ``organize_error``."""
         return self._request('GET', PROGRESS_PATH)
 
+    def material_files(self, material_id: str, *, path: str | None = None,
+                       site: str | None = None) -> Any:
+        """List registered deliverable roots or one directory through CodeHub."""
+        params = {k: v for k, v in {'path': path, 'site': site}.items() if v is not None}
+        return self._request('GET', f'{SKILLDEP_PREFIX}/{_segment(material_id, "material_id")}/files', params=params)
+
     def put_finalization(self, material_id: str, root: str, record: dict[str, Any]) -> dict[str, Any]:
         """Upsert the (material, root) finalization; ``root`` is ``cloud`` or ``local`` (staging is never final).
 

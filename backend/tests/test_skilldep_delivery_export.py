@@ -26,6 +26,27 @@ def test_export_removes_data_layer_preserves_contents_and_resumes(tmp_path):
     assert d.build_archive(target, [entry], 'description', receipt_path=receipt) == result
 
 
+def test_independent_batches_do_not_share_remote_operation_or_worker_lock(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from backend.core.baidu_netdisk import automation, automation_config
+    from backend.core.jobs.local_runtime import get_local_job_spec
+    calls = []
+    service = SimpleNamespace(ensure_directory=lambda op, *a, **kw:
+                              calls.append(op) or {'status': 'completed'})
+    monkeypatch.setattr(automation, 'NetdiskAutomation', lambda cfg: service)
+    monkeypatch.setattr(automation_config, 'load_automation_config', lambda: None)
+    keys = []
+    for name in ('baseline', 'supplement'):
+        state = tmp_path/name
+        d.write_json(state/'plan.json', {'output': str(tmp_path/'out'/name), 'items': [],
+                                        'remote_parent': '/delivery/'+name, 'held': []})
+        context = SimpleNamespace(heartbeat=lambda **kw: None)
+        d.run_delivery(context, {'state': str(state)})
+        keys.append(get_local_job_spec('skilldep.delivery-export').resource_key({'state': str(state)}))
+    assert len(set(calls)) == 2
+    assert len(set(keys)) == 2
+
+
 def test_export_refuses_changed_accepted_payload(tmp_path):
     f = tmp_path/'data.txt'; f.write_bytes(b'changed')
     entry = {**file_entry('data/data.txt', b'accepted'), 'source': str(f), 'relative_path': 'data.txt'}

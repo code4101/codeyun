@@ -8,6 +8,7 @@ import postcss from 'postcss'
 import { build } from 'esbuild'
 
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const dist = process.env.CODEYUN_FRONTEND_DIST || path.join(frontend, 'dist')
 const compiled = await build({ entryPoints: [path.join(frontend, 'tooling/publicViewportFallback.ts')], bundle: true, write: false, format: 'cjs', platform: 'node', packages: 'external' })
 const module = { exports: {} }
 new Function('require', 'module', 'exports', compiled.outputFiles[0].text)(createRequire(import.meta.url), module, module.exports)
@@ -38,10 +39,10 @@ test('built iframe entrypoints include compatibility and feedback boot screen ha
   skip: process.env.npm_lifecycle_event !== 'test:viewport-build',
 }, async () => {
   for (const file of ['embed.html', 'plate.html']) {
-    const html = await readFile(path.join(frontend, 'dist/plugins/project-graph', file), 'utf8')
+    const html = await readFile(path.join(dist, 'plugins/project-graph', file), 'utf8')
     assert.ok(html.includes('data-codeyun-viewport-fallback'))
     assert.ok(html.includes('@supports not (height:100dvh)'))
   }
-  const html = await readFile(path.join(frontend, 'dist/attendance-feedback/index.html'), 'utf8')
+  const html = await readFile(path.join(dist, 'attendance-feedback/index.html'), 'utf8')
   assert.match(html, /min-height:\s*100vh;\s*min-height:\s*100dvh/)
 })

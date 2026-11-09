@@ -958,6 +958,49 @@ def unpack_encrypted_archives(target: Path, passwords: dict[str, str], *, reason
             'manifest_sha256': sha256_bytes(mbytes), 'previous_manifest_sha256': old_sha, 'history': hist.as_posix()}
 
 
+def promote_legacy_originals(target: Path) -> dict[str, Any]:
+    """Repair a legacy native-only package with no data/ by one directory rename.
+
+    Only explicitly declared native files qualify; no content is guessed or
+    reclassified. Hashes are checked before and after, relative structure and
+    original bytes stay intact. Accepted packages are protected. Manifest history
+    is retained and failures restore both the directory and the old manifest.
+    """
+    target = Path(target)
+    ensure_not_accepted(target)
+    old_bytes = (target / 'manifest.json').read_bytes()
+    old = json.loads(old_bytes)
+    if (target / 'data').exists():
+        raise ValueError('data/ already exists; explicit repair required')
+    originals = [e for e in old['files'] if e['path'].startswith('originals/')]
+    if not originals or any(not e.get('kind') for e in originals):
+        raise ValueError('Legacy originals are not all declared native deliverables')
+    check = verify_package(target)
+    if check['status'] != 'verified':
+        raise ValueError(f'Legacy package failed verification: {check}')
+    entries = [{**e, 'path': 'data/' + e['path'][len('originals/'):]} if e['path'].startswith('originals/') else e
+               for e in old['files']]
+    new = {**old, 'files': entries, 'content_fingerprint': _fingerprint(entries),
+           'revision': old.get('revision', 0) + 1,
+           'revised_at': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+    history = target / 'manifest-history'
+    history.mkdir(exist_ok=True)
+    (history / f'legacy-originals-{sha256_bytes(old_bytes)[:16]}.json').write_bytes(old_bytes)
+    (target / 'originals').rename(target / 'data')
+    try:
+        tmp = target / 'manifest.json.tmp'
+        tmp.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding='utf-8')
+        tmp.replace(target / 'manifest.json')
+        result = verify_package(target)
+        if result['status'] != 'verified':
+            raise ValueError(f'Promoted package failed verification: {result}')
+        return {**result, 'promoted_files': len(originals)}
+    except BaseException:
+        (target / 'data').rename(target / 'originals')
+        (target / 'manifest.json').write_bytes(old_bytes)
+        raise
+
+
 def verify_package(target: Path) -> dict[str, Any]:
     """Re-read a package from disk (read-only).
 

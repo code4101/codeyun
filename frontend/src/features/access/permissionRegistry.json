@@ -2,6 +2,17 @@
   "version": 2,
   "nodes": [
     {
+      "key": "tools.video-study",
+      "title": "视频研读",
+      "node_type": "feature",
+      "parent_key": "tools",
+      "sort_order": 15,
+      "route_paths": ["/tools/video-study"],
+      "menu_paths": ["/tools/video-study"],
+      "api_scopes": [],
+      "default_anonymous_allow": false
+    },
+    {
       "key": "fanxiu-shared-game",
       "title": "凡修游戏共享",
       "node_type": "feature",

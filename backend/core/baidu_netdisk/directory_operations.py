@@ -3,12 +3,15 @@
 ``DirectoryOperationStore(root)`` keeps one JSON record per ``operation_id``
 under ``root/operations`` (atomic replace, serialised by ``root/.operations.lock``).
 The immutable intent and its fingerprint are claimed *before* any account
-mutation; the public ``web_directories.ensure_directory`` is called at most
-once per operation id, only after ``listing.resolve_remote`` proved the anchor's
+mutation; the public ``web_directories.ensure_directory`` is called only after
+``listing.resolve_remote`` proved the anchor's
 exact id and folder type.  A repeated id never mutates: same fingerprint only
 reconciles (read-back), a different one is a ``conflict``.  Anything uncertain
 after the claim is ``needs_review`` with ``do_not_replay``; there are no
-automatic retries or resets.  The first proven target id is recorded and later
+automatic resets. The explicit ``retry_not_submitted`` permits another attempt
+only when the provider proves account-lock refusal before any action and a
+read-back proves the target absent; uncertain attempts remain non-replayable.
+The first proven target id is recorded and later
 read-backs require that id, so a replacement at the same path is refused.
 Records hold only paths, ids, status/reason codes and whitelisted provider
 cleanup receipts -- never exception text.
@@ -267,6 +270,28 @@ class DirectoryOperationStore:
                       "created_at": now, "updated_at": now}
             self._write(record)
             return "new", record
+
+    def retry_not_submitted(self, operation_id: str, *, context=None, pace=None) -> dict:
+        """Retry only a proven zero-action browser-lock refusal, after absent-target readback.
+
+        Unknown submissions, nonempty steps and existing/replaced targets remain
+        non-replayable. The prior refusal is retained before the new claim.
+        """
+        if not isinstance(operation_id, str) or not _OP_ID.match(operation_id):
+            return {'status': 'invalid', 'reason': 'invalid_operation_id'}
+        with self._lock():
+            record = self._load(operation_id)
+            provider = (record or {}).get('provider') or {}
+            check = (record or {}).get('last_check') or {}
+            if (not record or record.get('phase') != 'submitted' or record.get('target_id') is not None
+                    or provider.get('status') != 'blocked' or provider.get('reason') != 'browser_lock_busy'
+                    or provider.get('steps') != [] or check.get('reason') != 'target_missing'):
+                return {'status': 'needs_review', 'reason': 'not_proven_unsubmitted', 'do_not_replay': True}
+            record.setdefault('refused_attempts', []).append({'provider': provider, 'last_check': check})
+            record.update(phase='retry_claimed', provider=None, last_check=None)
+            self._write(record)
+            intent = record['intent']
+        return self._run_claimed(operation_id, intent, context, pace)
 
     def _prove_anchor(self, intent: dict, context, pace) -> dict:
         anchor, anchor_id = intent["anchor_path"], intent["expected_anchor_id"]

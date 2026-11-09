@@ -61,6 +61,24 @@ def test_probe_parser_ignores_unrelated_uploads():
     assert result['rows']['设计']['bytes_label'] == '1.76 GB/70.92 GB'
 
 
+def test_queued_supplement_tracks_preceding_bytes_and_preserves_canonical_name():
+    domain = 'SkillDep_补充_20261109'
+    def probe(done):
+        return w.transfer_progress(['市场营销', f'{done} GB/168 GB',
+            'SkillDep 补充 20261109', '0B/1.08 GB', '正在排队...'], [domain])
+    old = snapshot(stage='transmitting', transfer=probe(147))
+    old.update(transfer_progress_at=100, verification_progress_at=100)
+    current = snapshot(stage='transmitting', transfer=probe(148))
+    assert current['transfer']['rows'][domain]['queued']
+    assert not w.classify(current, old, 2000)['faults']
+    frozen = snapshot(stage='transmitting', transfer=probe(147))
+    assert '本批可见上传任务连续30分钟没有字节进展' in w.classify(frozen, old, 2000)['faults']
+
+
+def test_ocr_name_collision_is_not_guessed():
+    assert not w.transfer_progress(['A B', '0B/1GB'], ['A_B', 'A B'])['rows']
+
+
 def setup_batch(tmp_path, job_status, submission=None):
     state = tmp_path/'skilldep-delivery'/'batch'; state.mkdir(parents=True)
     output = tmp_path/'export'/'SkillDep'; output.mkdir(parents=True)

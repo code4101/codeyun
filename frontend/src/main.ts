@@ -35,6 +35,11 @@ watch(
   { immediate: true }
 )
 
-markBootPerf('main.before-mount')
-app.mount('#app')
-markBootPerf('main.after-mount')
+// Keep the HTML shell until the first navigation is complete. Mounting earlier
+// briefly renders an empty router-view and replaces it with a second loading screen.
+const mount = () => {
+  markBootPerf('main.before-mount')
+  app.mount('#app')
+  markBootPerf('main.after-mount')
+}
+void router.isReady().then(mount, mount) // Mount the recovery UI on navigation errors too.

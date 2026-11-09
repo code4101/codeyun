@@ -33,14 +33,25 @@ def transfer_progress(texts: list[str], domains: list[str]) -> dict:
     """Keep exact own domain names and rounded byte ratios; speed is diagnostic only."""
     rows = {}
     ratio = re.compile(r'\d+(?:\.\d+)?\s*(?:[KMGT]?B)\s*/\s*\d+(?:\.\d+)?\s*(?:[KMGT]?B)', re.I)
+    # OCR reads the client's underscores as spaces. Accept only a unique
+    # canonical name after that substitution; never guess between collisions.
+    keys: dict[str, list[str]] = {}
+    for domain in domains:
+        keys.setdefault(re.sub(r'[\s_]', '', domain), []).append(domain)
     for i, text in enumerate(texts):
-        if text not in domains:
+        candidates = keys.get(re.sub(r'[\s_]', '', text), [])
+        if len(candidates) != 1:
             continue
         tail = texts[i+1:i+5]
-        rows[text] = {'bytes_label': next((ratio.search(t).group() for t in tail if ratio.search(t)), None),
+        rows[candidates[0]] = {'bytes_label': next((ratio.search(t).group() for t in tail if ratio.search(t)), None),
+                      'queued': any('正在排队' in t for t in tail),
                       'paused': any('已暂停' in t for t in tail),
                       'failure': any(any(k in t for k in ('上传失败', '上传出错', '文件不存在')) for t in tail)}
     return {'status': 'observed', 'rows': rows,
+            # A queued batch can legitimately wait behind an earlier upload.
+            # Its progress clock follows visible preceding byte growth, not speed.
+            'queue_bytes': [m.group() for t in texts if (m := ratio.search(t))]
+                if any(r['queued'] for r in rows.values()) else [],
             'speed_label': next((t for t in texts if '当前进度' in t and '/S' in t.upper()), None),
             'scope': 'visible_own_upload_rows'}
 
@@ -87,7 +98,9 @@ def classify(snapshot: dict, previous: dict, now: float) -> dict:
     old_probe = previous.get('transfer', {})
     probe = snapshot['transfer']
     advanced = probe.get('status') == 'observed' and (
-        old_probe.get('status') != 'observed' or probe.get('rows') != old_probe.get('rows'))
+        old_probe.get('status') != 'observed' or probe.get('rows') != old_probe.get('rows')
+        or (any(r.get('queued') for r in probe.get('rows', {}).values())
+            and probe.get('queue_bytes') != old_probe.get('queue_bytes')))
     transfer_at = now if advanced else previous.get('transfer_progress_at', now)
     verification = snapshot.get('verification_signature')
     verify_advanced = verification != previous.get('verification_signature')

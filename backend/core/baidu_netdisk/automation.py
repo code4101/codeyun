@@ -704,6 +704,11 @@ class NetdiskAutomation:
         with self._guard("inspect_directory"):
             return self.directories.inspect(operation_id)
 
+    def retry_directory_not_submitted(self, operation_id: str, *, context=None, pace=None) -> dict:
+        """Retry a proven zero-action refusal, retaining provider-owned safety checks/history."""
+        with self._guard('retry_directory_not_submitted'):
+            return self.directories.retry_not_submitted(operation_id, context=context, pace=pace)
+
     def reconcile_directory(self, operation_id: str, context: Callable[[], object] | None = None,
                             pace: Callable[[], None] | None = None) -> dict:
         with self._guard("reconcile_directory"):

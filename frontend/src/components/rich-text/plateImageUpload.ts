@@ -1,7 +1,7 @@
 import api from '@/api'
 
 type Poster = (form: FormData) => Promise<{ errno?: number; message?: string; data?: { url?: string } | { url?: string }[] }>
-const defaultPoster: Poster = async form => (await api.post('/upload/image', form)).data
+const defaultPoster: Poster = async form => (await api.post('/upload/image', form, { timeout: 120000 })).data
 
 /** Upload one `data:image/...` URL to the shared attachment store (POST /api/upload/image)
  * and return the stored URL (`/static/attachments/<file>`); Plate values keep only that URL. */

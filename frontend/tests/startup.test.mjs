@@ -201,4 +201,75 @@ test('boot errors remain visible even after the module load event', async () => 
   mounted.emit('codeyun:app-mounted')
   mounted.emit('error', { message: 'later unrelated error' })
   assert.equal(mounted.detail(), '')
+  const navigating = harness()
+  navigating.emit('codeyun:startup-phase', { detail: '正在确认页面访问权限。' })
+  navigating.emit('codeyun:module-loaded')
+  assert.equal(navigating.detail(), '')
+})
+
+test('admin page download overlaps profile verification without mounting the page', async () => {
+  let finishProfile
+  const access = {
+    user: { isAuthenticated: true, user: null, isAdmin: true,
+      fetchUserProfile: () => new Promise(resolve => { finishProfile = resolve }) },
+    feature: { isReady: true, loading: false, isAllowed: () => true },
+    mounted: [],
+  }
+  globalThis.__routeAccessTest = access
+  globalThis.document = { title: '' }
+  try {
+    const { default: router } = await loadRouter({ access })
+    let downloads = 0
+    router.addRoute({ path: '/test-parallel-admin', meta: { requiresAdmin: true, skipFeatureAccess: true },
+      component: () => { downloads++; return Promise.resolve({ render: () => null }) } })
+    const navigation = router.push('/test-parallel-admin')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    assert.equal(downloads, 1, 'download starts before profile verification finishes')
+    assert.deepEqual(access.mounted, [])
+    access.user.user = {}
+    finishProfile()
+    await navigation
+    assert.equal(router.currentRoute.value.path, '/test-parallel-admin')
+  } finally {
+    delete globalThis.__routeAccessTest
+    delete globalThis.document
+  }
+})
+
+test('profile requests coalesce and ignore a response from an old session', async () => {
+  const result = await build({
+    entryPoints: [path.join(root, 'src/store/userStore.ts')], bundle: true, write: false,
+    platform: 'node', format: 'cjs', packages: 'external',
+    plugins: [{ name: 'profile-api', setup(builder) {
+      builder.onResolve({ filter: /^@\/api$/ }, () => ({ path: 'api', namespace: 'stub' }))
+      builder.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export default globalThis.__profileApi', loader: 'js' }))
+    } }],
+  })
+  let finish
+  let calls = 0
+  globalThis.localStorage = { getItem: () => null }
+  globalThis.__profileApi = { defaults: { headers: { common: {} } },
+    get: () => { calls++; return new Promise(resolve => { finish = resolve }) } }
+  try {
+    const module = { exports: {} }
+    new Function('require', 'module', 'exports', result.outputFiles[0].text)(createRequire(path.join(root, 'package.json')), module, module.exports)
+    const require = createRequire(path.join(root, 'package.json'))
+    const store = module.exports.useUserStore(require('pinia').createPinia())
+    store.token = 'first-session'
+    const first = store.fetchUserProfile()
+    const duplicate = store.fetchUserProfile()
+    assert.equal(calls, 1)
+    finish({ data: { username: 'first' } })
+    await Promise.all([first, duplicate])
+    assert.equal(store.user.username, 'first')
+    const stale = store.fetchUserProfile()
+    store.token = 'second-session'
+    store.user = null
+    finish({ data: { username: 'first' } })
+    await stale
+    assert.equal(store.user, null)
+  } finally {
+    delete globalThis.localStorage
+    delete globalThis.__profileApi
+  }
 })

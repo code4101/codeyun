@@ -14,7 +14,7 @@ import { gapIndex, gapNeedsParagraph, isEmptyParagraph, stripTrailingPlaceholder
 import { Plate, PlateElement, type PlateElementProps, useEditorReadOnly, usePlateEditor } from "platejs/react";
 import { getLinkAttributes } from '@platejs/link';
 import { MarkdownKit } from '@/components/editor/plugins/markdown-kit';
-import { insertImageFromFiles } from '@platejs/media';
+import { insertOptimisticImages } from './plateImageUploads';
 import { CollapseKit } from './plateCollapseKit';
 import { ConversationKit } from './plateConversationKit';
 import { organizeEditor } from './plateOrganization';
@@ -101,12 +101,18 @@ export default function PlateDocumentEditor({ value, onChange, readOnly = false,
       if (!node || !editor.api.isVoid(node)) return;
       event.preventDefault();
       editor.tf.insertNodes({ type: 'p', children: [{ text: '' }] } as any, { at: [top + 1], select: true });
+    }} onDrop={event => {
+      if (!readOnly && Array.from(event.dataTransfer.files).some(file => file.type.startsWith('image/'))) {
+        event.preventDefault();
+        insertOptimisticImages(editor, event.dataTransfer.files);
+        return true;
+      }
     }} onPaste={event => {
       const files = event.clipboardData.files;
       if (!readOnly && Array.from(files).some(file => file.type.startsWith('image/'))) {
         // Handle binary clipboard images before text/Markdown deserializers.
         event.preventDefault();
-        insertImageFromFiles(editor, files);
+        insertOptimisticImages(editor, files);
         return true;
       }
     }} /></EditorContainer>

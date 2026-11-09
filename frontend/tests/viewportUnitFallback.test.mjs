@@ -8,6 +8,7 @@ import { parse } from '@vue/compiler-sfc'
 import { build } from 'esbuild'
 
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const dist = process.env.CODEYUN_FRONTEND_DIST || path.join(frontend, 'dist')
 const compiled = await build({ entryPoints: [path.join(frontend, 'tooling/viewportUnitFallback.ts')], bundle: true, write: false, format: 'esm', platform: 'node' })
 export const { viewportUnitFallback, staticViewportValue } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
 export async function viewportDeclarations() {
@@ -50,10 +51,10 @@ test('every current feature using modern viewport units receives a static fallba
 test('production CSS has no ordinary dynamic viewport declarations without fallback', {
   skip: process.env.CODEYUN_VERIFY_BUILD !== '1' && process.env.npm_lifecycle_event !== 'test:viewport-build',
 }, async () => {
-  const files = (await readdir(path.join(frontend, 'dist/assets'))).filter(name => name.endsWith('.css'))
+  const files = (await readdir(path.join(dist, 'assets'))).filter(name => name.endsWith('.css'))
   assert.ok(files.length)
   for (const file of files) {
-    const root = postcss.parse(await readFile(path.join(frontend, 'dist/assets', file), 'utf8'))
+    const root = postcss.parse(await readFile(path.join(dist, 'assets', file), 'utf8'))
     root.walkDecls(declaration => {
       const fallback = staticViewportValue(declaration.value)
       if (fallback === declaration.value || declaration.prop.startsWith('--')) return

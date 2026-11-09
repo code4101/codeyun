@@ -221,6 +221,9 @@ def _is_codex_cli_provider(value: Any) -> bool:
 
 
 def _coerce_app_config_for_app(app_id: str, item: dict[str, Any]) -> dict[str, Any]:
+    provider = str(item.get('provider') or '').strip().lower()
+    if provider == 'custom-hahamodel' or provider.startswith('custom-hahamodel-'):
+        return {**item, 'provider': AI_APP_OPENAI_PROVIDER, 'model': AI_APP_OPENAI_MODEL}
     if app_id in _RETIRED_CC_APP_IDS and item.get('provider') in {'', 'cc', 'custom-hahamodel'}:
         return {**item, 'provider': AI_APP_OPENAI_PROVIDER, 'model': AI_APP_OPENAI_MODEL}
     provider = str(item.get("provider") or "").strip().lower()
