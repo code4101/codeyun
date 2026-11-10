@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChevronIcon from '@lingnet/ChevronIcon.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { readerTreeAncestors, readerTreeRows, type ReaderTreeItem } from './readerTree'
 const props = defineProps<{ items: ReaderTreeItem[]; activeId: string; storageKey: string; expandAll?: boolean }>()
@@ -32,7 +33,7 @@ function toggle(id: string) {
 <template>
   <nav ref="navigation" class="reader-tree" aria-label="全书目录">
     <div v-for="item in rows" :key="item.id" class="reader-tree-row" :class="{ active: item.id === activeId }" :style="{ paddingLeft: `calc(${item.depth} * var(--reader-tree-indent, 12px))` }">
-      <button v-if="item.hasChildren" class="reader-tree-toggle" type="button" :aria-expanded="expandAll || !collapsed.has(item.id)" :aria-label="`${collapsed.has(item.id) ? '展开' : '收起'}${item.title}`" @click="toggle(item.id)">{{ expandAll || !collapsed.has(item.id) ? '▾' : '▸' }}</button>
+      <button v-if="item.hasChildren" class="reader-tree-toggle" type="button" :aria-expanded="expandAll || !collapsed.has(item.id)" :aria-label="`${collapsed.has(item.id) ? '展开' : '收起'}${item.title}`" @click="toggle(item.id)"><ChevronIcon :direction="expandAll || !collapsed.has(item.id) ? 'down' : 'right'" /></button>
       <span v-else-if="hasBranches" class="reader-tree-toggle" />
       <button type="button" class="reader-tree-target" :title="item.title" :aria-current="item.id === activeId ? 'location' : undefined" @click="emit('select', item.id)">
         <span v-if="item.number" class="reader-tree-number">{{ item.number }}</span>{{ item.title }}

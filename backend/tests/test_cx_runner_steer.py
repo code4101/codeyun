@@ -57,7 +57,7 @@ def run(monkeypatch, tmp_path, client, **kw):
     runner = CxRunner(instructions_state=tmp_path / 's.json')
     monkeypatch.setattr(runner, 'app_client', lambda: client)
     sup, events = Supplements(), []
-    result = runner.run_turn(cwd=tmp_path, session_id='old', text='问题', resume=True, supplements=sup,
+    result = runner.run_turn(cwd=tmp_path, session_id=kw.pop('session_id', 't1'), text='问题', resume=True, supplements=sup,
                              on_event=events.append, **kw)
     return result, sup, events
 
@@ -97,3 +97,11 @@ def test_project_app_event_shapes_like_exec():
     assert project_app_event('item/started', {'item': {'type': 'commandExecution', 'command': 'ls'}}) == \
         {'type': 'item.started', 'item': {'type': 'command_execution', 'command': 'ls'}}
     assert project_app_event('thread/tokenUsage', {}) is None
+
+
+def test_resume_refuses_different_thread_before_submitting(monkeypatch, tmp_path):
+    client = FakeClient()
+    result, sup, events = run(monkeypatch, tmp_path, client, session_id='original')
+    assert not result.ok and 'different group session' in result.error
+    assert [method for method, _ in client.calls] == ['thread/resume']
+    assert events == [] and sup.released == 1

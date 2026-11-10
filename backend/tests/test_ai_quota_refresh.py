@@ -13,15 +13,15 @@ def no_provider_balances(monkeypatch):
     monkeypatch.setattr(quota, "collect_provider_balances", lambda: None)
 
 
-def test_hourly_schedule_without_retry():
+def test_two_hour_schedule_without_retry():
     key = quota.AI_QUOTA_REFRESH_TASK_KEY
     spec = scheduler.get_background_task_spec(key)
     assert spec.default_visible
     assert key in scheduler.DEFAULT_ENABLED_TASK_KEYS
     policy = scheduler._default_background_task_schedule_policy(key)
-    assert compute_next_trigger_at(policy, base_time=dt.datetime(2026, 9, 26, 10, 42)) == dt.datetime(2026, 9, 26, 11)
+    assert compute_next_trigger_at(policy, base_time=dt.datetime(2026, 9, 26, 10, 42)) == dt.datetime(2026, 9, 26, 12)
     assert compute_next_trigger_at(policy, base_time=dt.datetime(2026, 9, 26, 11, 7)) == dt.datetime(2026, 9, 26, 12)
-    # A failed run waits for the next hour instead of re-probing every provider.
+    # A failed run waits for the next two-hour slot.
     assert "outcome" not in policy
 
 

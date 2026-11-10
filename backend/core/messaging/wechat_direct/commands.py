@@ -1,7 +1,7 @@
 """直连聊天的工程命令：识别（ingest 事务内）和执行。旧 hook 与未登记聊天沿用 wechat_commands。
 
 群里所有直连命令都要 @ 机器人；私聊不需要。未登记的群里 /bot direct 也要 @。
-/btw、/bot role 需要调用 cc，交给 DirectRuntime 的后台执行器，命令状态由执行器收尾。
+/btw、/bot role 需要调用模型运行时，交给 DirectRuntime 的后台执行器，命令状态由执行器收尾。
 """
 from __future__ import annotations
 
@@ -28,11 +28,11 @@ HELP_TEXT = """直连机器人命令（群里需 @ 我）：
 /full 上一轮回复全文
 /btw 问题 插话提问，不打断主线
 /new 换新会话（仅主人）
-/bot 查看配置；/bot on|off；/bot role 说明；/bot cwd 路径；/bot name 称呼；/bot agent cc|cx|dot（仅主人）
+/bot 查看配置；/bot on|off；/bot role 说明；/bot cwd 路径；/bot name 称呼；/bot agent cx|dot（仅主人）
 /bot mode 点名|跟聊|全收 [跟聊分钟]：触发档位（仅主人）"""
 MODE_USAGE = '用法：/bot mode 点名|跟聊|全收 [跟聊分钟 1–1440]'
 MODE_NAMES = {'点名': 'mention', 'mention': 'mention', '跟聊': 'follow', 'follow': 'follow', '全收': 'all', 'all': 'all'}
-AGENT_USAGE = '用法：/bot agent cc|cx|dot（cc=Claude Code，cx=Codex，dot=Codex Dot）'
+AGENT_USAGE = '用法：/bot agent cx|dot（cx=Codex，dot=Codex Dot）'
 _MENTION = re.compile(r'^@[^\s，,:：]+[\s，,:：]*')
 
 
@@ -141,7 +141,7 @@ def handle(runtime, account_id: str, row: dict):
     sub = args[0].lower() if args else ''
     if not sub:
         return (f"直连机器人：{'已启用' if chat['enabled'] else '已关闭'}\n称呼：{chat['bot_name']}\n"
-                f"智能体：{chat.get('agent', 'cc')}\n工作目录：{chat['cwd']}\n职责：{chat['role'] or '未设'}")
+                f"智能体：{chat.get('agent', 'cx')}\n工作目录：{chat['cwd']}\n职责：{chat['role'] or '未设'}")
     if sub in {'on', 'off'}:
         enabled = sub == 'on'
         if chat['enabled'] == enabled:
@@ -174,10 +174,10 @@ def handle(runtime, account_id: str, row: dict):
 
 
 def split_agent(text: str) -> tuple[str, str]:
-    """/bot direct [cc|cx] [职责说明]：开头是 cc/cx 时取作智能体，其余是职责说明；缺省 cc。"""
+    """/bot direct [cx|dot] [职责说明]：开头是 cx/dot 时取作智能体，其余是职责说明；缺省 cx。"""
     first, _, rest = text.partition(' ')
     from backend.core.messaging.wechat_direct.config import AGENTS
-    return (first.lower(), rest.strip()) if first.lower() in AGENTS else ('cc', text)
+    return (first.lower(), rest.strip()) if first.lower() in AGENTS else ('cx', text)
 
 
 def set_mode(runtime, chat: dict, args: list[str]) -> str:
@@ -198,11 +198,11 @@ def set_mode(runtime, chat: dict, args: list[str]) -> str:
 
 
 def switch_agent(runtime, chat: dict, agent: str) -> str:
-    """切换智能体并换新会话（cc/cx 的会话 id 互不通用）。正在处理的一轮不打断：先拒绝，等它结束或 /new 后再切。"""
+    """切换智能体并换新会话（不同运行时的会话 id 互不通用）。正在处理的一轮不打断：先拒绝，等它结束或 /new 后再切。"""
     from backend.core.messaging.wechat_direct.config import AGENTS
     if agent not in AGENTS:
         return AGENT_USAGE
-    if chat.get('agent', 'cc') == agent:
+    if chat.get('agent', 'cx') == agent:
         return f'已经是 {agent}'
     if runtime.is_busy(chat['key']):
         return '正在处理上一条消息，等它结束后再切换；也可以先发 /new 停掉这一轮'
@@ -229,7 +229,7 @@ _FAILURE_REASONS = [  # (匹配错误文本的正则, 大白话原因)；按顺�
     (re.compile(r'max_output_tokens|output token', re.I), '回复太长，被截断了'),
     (re.compile(r'stalled', re.I), '长时间没有动静，已自动停止'),
     (re.compile(r'\b(499|5\d\d)\b|overloaded|reconnect|econn|timeout|timed out|socket|network|connection',
-                re.I), '接口持续不稳定，自动重试和换会话都没成功'),
+                re.I), '接口持续不稳定，原会话重试未成功'),
     (re.compile(r'FileNotFound|not found|spawn|启动', re.I), '没能启动智能体'),
 ]
 
@@ -247,15 +247,13 @@ def status_lines(chat: dict, latest: dict | None, live: dict | None, *, now: flo
                  wake: dict | None = None) -> list[str]:
     """/status 的业务视图：不显示会话 id、职责预设、续流计数和代数，也不出现原始 JSON。"""
     lines = [f"直连机器人：{chat['title']}（{'已启用' if chat['enabled'] else '已关闭'}）",
-             f"智能体：{chat.get('agent', 'cc')}", f"工作目录：{chat['cwd']}"]
+             f"智能体：{chat.get('agent', 'cx')}", f"工作目录：{chat['cwd']}"]
     if wake is not None:  # 私聊、两人群不显示
         lines.append('唤醒已关闭' if not wake['enabled'] else
                      f"唤醒中，还剩 {wake['remaining_minutes']} 分钟" if wake['remaining_minutes'] > 0 else '未唤醒（@ 唤醒）')
     if live:
         lines.append(f"状态：处理中，已跑 {_minutes(live['elapsed_seconds'])} 分钟，"
                      f"{_minutes(live['idle_seconds'])} 分钟前还有动静")
-        if live.get('generation'):
-            lines.append('已换新会话接着做')
         if live.get('relays'):
             lines.append('接口不稳定，正在续流')
         if live.get('latest'):

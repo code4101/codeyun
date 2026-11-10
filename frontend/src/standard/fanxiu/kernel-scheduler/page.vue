@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChevronIcon from '@lingnet/ChevronIcon.vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -1308,7 +1309,7 @@ onUnmounted(() => {
                 <tr v-if="task" :class="[taskDispatchLevelClass(task), { 'daily-task-row': nested }]" v-context-menu.prevent.stop="($event: MouseEvent) => (openTaskMenu($event, task))">
                   <td>
                     <div class="job-name-line">
-                      <button v-if="task.aggregate" type="button" class="aggregate-toggle" :aria-expanded="expandedTasks.has(task.id)" :aria-label="`${expandedTasks.has(task.id) ? '折叠' : '展开'}${task.label}`" @click.stop="toggleSubtasks(task.id)">{{ expandedTasks.has(task.id) ? '⌄' : '›' }}</button>
+                      <button v-if="task.aggregate" type="button" class="aggregate-toggle" :aria-expanded="expandedTasks.has(task.id)" :aria-label="`${expandedTasks.has(task.id) ? '折叠' : '展开'}${task.label}`" @click.stop="toggleSubtasks(task.id)"><ChevronIcon :direction="expandedTasks.has(task.id) ? 'down' : 'right'" /></button>
                       <span v-else class="aggregate-spacer" />
                       <button type="button" class="job-name" :title="`${taskMetaText(task)} · ${taskDispatchLevel(task)}级`" @click="selectedTaskId = task.id">{{ task.label }}</button>
                       <span v-if="task.aggregate && subtaskTrees[task.id]" class="aggregate-summary" >{{ subtaskLeafCount(subtaskTrees[task.id]!.nodes) }} 项</span>
@@ -1319,7 +1320,7 @@ onUnmounted(() => {
                 </tr>
                 <SubtaskTree v-if="task && expandedTasks.has(task.id)" :tree="subtaskTrees[task.id]" :loading="Boolean(subtaskLoading[task.id])" :error="subtaskErrors[task.id]" :entry-id="entryId" @refresh="refreshSubtasks(task.id)" />
                 <tr v-if="dailyGroup" class="daily-group-row">
-                  <td><div class="job-name-line"><button type="button" class="aggregate-toggle" :aria-expanded="dailyExpanded" aria-label="展开或折叠日常集" @click="dailyExpanded = !dailyExpanded">{{ dailyExpanded ? '⌄' : '›' }}</button><button type="button" class="job-name" @click="dailyExpanded = !dailyExpanded">日常集</button><span class="daily-count">{{ dailyTasks.length }} 项</span></div></td>
+                  <td><div class="job-name-line"><button type="button" class="aggregate-toggle" :aria-expanded="dailyExpanded" aria-label="展开或折叠日常集" @click="dailyExpanded = !dailyExpanded"><ChevronIcon :direction="dailyExpanded ? 'down' : 'right'" /></button><button type="button" class="job-name" @click="dailyExpanded = !dailyExpanded">日常集</button><span class="daily-count">{{ dailyTasks.length }} 项</span></div></td>
                   <td><span v-if="dailyTasks.some(task => task.last_result === 'running')" class="job-status status-running">运行中</span></td>
                   <td :title="dailyNextTask ? nextTriggerTitle(dailyNextTask) : ''">{{ dailyNextTask ? nextTriggerText(dailyNextTask) : '—' }}</td>
                 </tr>

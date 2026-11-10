@@ -12,7 +12,7 @@ import threading
 import time
 import uuid
 
-from backend.core.agents import cc_relay
+from backend.core.agents import session_relay
 from backend.core.messaging.wechat_trigger import auto_trigger
 from backend.core.messaging.wechat_direct import attachments, commands, compose, output
 from backend.core.messaging.wechat_direct import config as direct_config
@@ -53,11 +53,11 @@ class DirectRuntime:
             from backend.core.agents.cx_runner import CxRunner
             from backend.core.agents.dot_relay import DotRelay
             from backend.core.agents.lingnet_relay import LingnetRelay
-            root = get_settings().data_dir / 'cc-relay'
-            relay = {'cc': cc_relay.CcRelay(root=root), 'cx': cc_relay.CcRelay(CxRunner(), root=root),
+            root = get_settings().data_dir / 'session-relay'
+            relay = {'cx': session_relay.SessionRelay(CxRunner(), root=root),
                      'dot': DotRelay(root=get_settings().data_dir / 'dot-relay'),
                      'peer': LingnetRelay(root=get_settings().data_dir / 'lingnet-relay')}
-        self.relay = relay  # 单个 relay，或 {'cc': ..., 'cx': ...}
+        self.relay = relay  # 单个 relay，或 {'cx': ..., 'dot': ...}
         if quote_sender is None and sender is None:  # 与旧版处理器同一个引用发送器（reply_quoting）
             quote_sender = getattr(service, 'quote_sender', None)
         self.quote_sender = quote_sender
@@ -66,7 +66,7 @@ class DirectRuntime:
         self.attachment_sender = attachment_sender
         self.attachment_options: dict = {}  # 测试可注入 verify / wait / retry_delay 等
         self.wake_judge = wake_judge  # None：worker 默认的本地 qwen 判断
-        # 直连专用解析器：附件读取在 vision 拿不到文件时改用 computer-use；旧体系的 service.content 不受影响
+        # 直连专用解析器：附件读取在 vision 拿不到文件时改用 computer-use
         self.content = content or MessageContentResolver(attachment_reader=attachments.direct_attachment_reader)
         self.prompt_dir = agent_root() / 'direct-prompts'
         self.workers: dict[str, DirectWorker] = {}
@@ -144,7 +144,7 @@ class DirectRuntime:
         self.store.skip_through(chat['key'], through)
 
     # ---- 命令 ----
-    def register(self, account_id: str, row: dict, *, role: str = '', agent: str = 'cc') -> str:
+    def register(self, account_id: str, row: dict, *, role: str = '', agent: str = 'cx') -> str:
         from backend.core.messaging.wechat_agent import OWNER_ACCOUNT, ROOT_DIR
         from backend.core.messaging.wechat_group_registration import chat_display_name
         chat_id = row['chat_id']
@@ -198,12 +198,12 @@ class DirectRuntime:
         main = chat['session_id']
         relay = self.relay_for(chat)
         exists = getattr(relay, 'session_exists', None)
-        forkable = exists(chat['cwd'], main) if exists else cc_relay.transcript_path(chat['cwd'], main).exists()
+        forkable = exists(chat['cwd'], main) if exists else False
         prompt_file = self.prompt_dir / f"{chat['key']}.btw.md"
         prompt_file.parent.mkdir(parents=True, exist_ok=True)
         prompt_file.write_text(compose.system_prompt(chat, private=chat['kind'] == 'private'), encoding='utf-8')
         result = self.relay_for(chat).run(cwd=chat['cwd'], session_id=main if forkable else str(uuid.uuid4()), text=question,
-                                resume=forkable, fork=forkable, handoff=False, allowed_tools=BTW_TOOLS,
+                                resume=forkable, fork=forkable, allowed_tools=BTW_TOOLS,
                                 idle_timeout=BTW_IDLE_SECONDS, tool_idle_timeout=BTW_IDLE_SECONDS,
                                 stop_event=self.service.stop_event, system_prompt_file=str(prompt_file))
         items = []
@@ -232,9 +232,9 @@ class DirectRuntime:
         return commands.ASYNC
 
     def run_role(self, chat: dict, row: dict, description: str, reply_prefix: str = ''):
-        result = self.relay_for(chat).run(cwd=chat['cwd'], session_id=str(uuid.uuid4()), resume=False, handoff=False,
+        result = self.relay_for(chat).run(cwd=chat['cwd'], session_id=str(uuid.uuid4()), resume=False,
                                 text=ROLE_PROMPT.format(title=chat['title'], description=description),
-                                allowed_tools=list(cc_relay.READ_ONLY_TOOLS), stop_event=self.service.stop_event)
+                                allowed_tools=list(session_relay.READ_ONLY_TOOLS), stop_event=self.service.stop_event)
         if result.ok and result.text.strip():
             commands.update_chat(chat['key'], role=result.text.strip())
             text = f'{reply_prefix}职责预设已更新（下一轮生效）：\n{result.text.strip()}'

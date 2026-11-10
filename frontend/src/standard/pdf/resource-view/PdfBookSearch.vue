@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChevronIcon from '@lingnet/ChevronIcon.vue'
 import {computed, onBeforeUnmount, ref, watch} from 'vue';
 import api from '@/api';
 export interface SearchScope {title:string; start:number; end:number}
@@ -124,7 +125,7 @@ onBeforeUnmount(() => {version++; clearTimeout(timer); controller?.abort();});
           <b>第 {{ group.page }} 页</b>
           <span class="page-preview" :title="group.snippet"><template v-for="(part, index) in highlightSnippet(group.snippet || '')" :key="index"><mark v-if="part.matched">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></span>
         </button>
-        <button class="page-expand" :aria-expanded="!!openPages[group.page]" :aria-label="`${openPages[group.page] ? '折叠' : '展开'}第 ${group.page} 页匹配`" @click="togglePage(group.page)">{{ group.count }} 处 {{ openPages[group.page] ? '⌄' : '›' }}</button>
+        <button class="page-expand" :aria-expanded="!!openPages[group.page]" :aria-label="`${openPages[group.page] ? '折叠' : '展开'}第 ${group.page} 页匹配`" @click="togglePage(group.page)">{{ group.count }} 处 <ChevronIcon :direction="openPages[group.page] ? 'down' : 'right'" /></button>
       </div>
       <template v-if="openPages[group.page]">
       <button v-for="hit in group.matches.slice(0, visibleCounts[group.page] ?? 5)" :key="hit.occurrence" :disabled="busy" class="search-match"

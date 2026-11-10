@@ -1,6 +1,6 @@
-"""每个直连聊天一个串行 worker：读 inbox → 触发/防抖 → 组装 → cc 续流 → 输出 → 发送状态机。
+"""每个直连聊天一个串行 worker：读 inbox → 触发/防抖 → 组装 → 原会话续流 → 输出 → 发送状态机。
 
-不同聊天各自一个 worker，可以并行。发送、qwen、内容解析、cc 均可注入，测试中没有真实副作用。
+不同聊天各自一个 worker，可以并行。发送、qwen、内容解析、模型运行时均可注入，测试中没有真实副作用。
 空闲时从持久 inbox 领取任务；激活期间新消息进入同一任务的引导流。
 模型接收引导后才提交游标；任务收敛后统一交付，未领取的输入留在队列。
 """
@@ -11,25 +11,24 @@ from pathlib import Path
 import threading
 import time
 
-from backend.core.agents import cc_relay
+from backend.core.agents import session_relay
 from backend.core.messaging.wechat_content import ATTACHMENT_INSTRUCTIONS, attachments_loading
 from backend.core.messaging.wechat_direct import attachments, compose, output, security, wake
 
 logger = logging.getLogger(__name__)
 
 RELAY_NOTICE = '模型响应异常，正在自动重试'
-HANDOFF_NOTICE = '已换新会话接着做'
 FAILURE_NOTICE = '模型处理失败：{error}'
 def select_relay(relay, chat: dict):
-    """relay 可以是单个，或按 agent（cc/cx/dot）分的字典；设了 peer 的聊天转交该设备的同名运行时。"""
+    """relay 可以是单个，或按 agent（cx/dot）分的字典；设了 peer 的聊天转交该设备的同名运行时。"""
     if not isinstance(relay, dict):
         return relay
     if chat.get('peer') and 'peer' in relay:
-        return relay['peer'].bind(chat['peer'], chat.get('agent', 'cc'))
-    return relay[chat.get('agent', 'cc')]
+        return relay['peer'].bind(chat['peer'], chat.get('agent', 'cx'))
+    return relay[chat.get('agent', 'cx')]
 
 
-IDLE_TIMEOUT_SECONDS = cc_relay.IDLE_TIMEOUT_SECONDS  # 无整轮超时；连续无事件才判卡死并续流
+IDLE_TIMEOUT_SECONDS = session_relay.IDLE_TIMEOUT_SECONDS  # 无整轮超时；连续无事件才判卡死并续流
 RUNTIME_PERSIST_SECONDS = 5
 ATTACHMENT_WAIT_SECONDS = 300
 FILE_WAIT_SECONDS = 480  # 普通文件常要 computer-use 兜底（分钟级），单独放宽；图片仍 300 秒
@@ -55,7 +54,7 @@ def default_tools(writer: bool) -> list[str]:
     if writer:
         from backend.core.agents.cli import DEFAULT_TASK_TOOLS
         return list(DEFAULT_TASK_TOOLS)
-    return list(cc_relay.READ_ONLY_TOOLS)
+    return list(session_relay.READ_ONLY_TOOLS)
 
 
 class DirectWorker:
@@ -248,7 +247,9 @@ class DirectWorker:
         session = chat['session_id']
         relay = self.relay_for(chat)
         exists = getattr(relay, 'session_exists', None)
-        resume = exists(chat['cwd'], session) if exists else cc_relay.transcript_path(chat['cwd'], session).exists()
+        resume = exists(chat['cwd'], session) if exists else False
+        if chat.get('agent') == 'cx' and self.store.session_initialized(self.key, session):
+            resume = True  # 缺失本地记录不能成为静默新建群会话的理由。
         turn = self.store.begin_turn(self.key, session_id=session, seqs=[m['seq'] for m in selected],
                                      through_seq=through, prompt=payload['text'], manual_local_id=manual_local_id)
         if manual_local_id is not None and not asked:
@@ -300,14 +301,8 @@ class DirectWorker:
                 notified['relay'] = True
                 self._send(chat, RELAY_NOTICE, kind='notice', turn=turn)
 
-        def on_handoff(old, new, path, generation):
-            runtime.update(relays=0, generation=generation, session_id=new)
-            self.save_session(self.key, old, new)
-            self.store.record_relay(turn, relays=0, generation=generation, session_id=new)
-            self._send(chat, HANDOFF_NOTICE, kind='notice', turn=turn)
-
         turn_stop = self.turn_stop = threading.Event()
-        steerable = getattr(getattr(relay, 'runner', None), 'agent', None) in {'cc', 'cx'}
+        steerable = getattr(getattr(relay, 'runner', None), 'agent', None) == 'cx'
         task = ActiveTask(self, chat, turn, through, private, writer=writer,
                           participants={m['sender_id'] for m in asked}) if manual_local_id is None else None
         supplements = task if steerable else None
@@ -324,7 +319,7 @@ class DirectWorker:
         try:
             result = relay.run(cwd=chat['cwd'], session_id=session, text=payload['text'],
                                     images=payload['images'], resume=resume, stop_event=turn_stop,
-                                    on_relay=on_relay, on_handoff=on_handoff,
+                                    on_relay=on_relay,
                                     on_accepted=lambda: self.store.accept_turn(turn), on_event=on_event,
                                     allowed_tools=self.tools(writer), idle_timeout=self.idle_timeout,
                                     system_prompt_file=str(prompt_file), model=profile['model'] if profile else chat.get('model'),
@@ -343,7 +338,7 @@ class DirectWorker:
                 runtime['phase'] = 'guiding'
                 result = relay.run(cwd=chat['cwd'], session_id=result.session_id or runtime['session_id'],
                     text='上一轮候选尚未发到微信。核实已经产生的操作，不重复执行；结合以下新消息统一给出最终结果。\n' + extra,
-                    images=task.images_for(extra), resume=True, stop_event=turn_stop, on_relay=on_relay, on_handoff=on_handoff,
+                    images=task.images_for(extra), resume=True, stop_event=turn_stop, on_relay=on_relay,
                     on_accepted=lambda extra=extra: task.admitted(extra), on_event=on_event,
                     allowed_tools=self.tools(writer), idle_timeout=self.idle_timeout,
                     system_prompt_file=str(prompt_file), model=profile['model'] if profile else chat.get('model'),
@@ -360,7 +355,7 @@ class DirectWorker:
             self.store.stage_reply(turn, text=result.text, session_id=result.session_id or runtime['session_id'],
                                    context={'payload': payload, 'asked': asked, 'writer': writer, 'private': private})
         if result.session_id and result.session_id != runtime['session_id'] and result.accepted:
-            # cx 的会话 id 由 codex 分配（首轮或接替后）：写回 direct.json，下一轮 resume 它
+            # cx 的会话 id 由 codex 分配（首轮）：写回 direct.json，下一轮 resume 它
             try:
                 self.save_session(self.key, runtime['session_id'], result.session_id)
             except Exception as exc:
@@ -705,11 +700,6 @@ def follow_minutes(chat: dict) -> int:
 
 
 PROGRESS_SNIPPET = 60
-_TOOL_PHRASES = {'Grep': '正在搜索', 'Glob': '正在搜索', 'WebSearch': '正在查资料', 'WebFetch': '正在查资料',
-                 'Agent': '正在派子任务', 'Task': '正在派子任务'}
-_EDIT_TOOLS = {'Edit', 'Write', 'MultiEdit', 'NotebookEdit'}
-
-
 def _snippet(text) -> str:
     text = ' '.join(str(text or '').split())
     return text[:PROGRESS_SNIPPET] + ('…' if len(text) > PROGRESS_SNIPPET else '')
@@ -719,30 +709,8 @@ def _file_name(path) -> str:
     return Path(str(path or '')).name or '文件'
 
 
-def tool_phrase(name: str, arguments: dict | None) -> str:
-    """把一次工具调用翻译成一句大白话（cc 的工具名）。"""
-    arguments = arguments or {}
-    if name == 'Bash':
-        return f"正在运行命令 {_snippet(arguments.get('command'))}"
-    if name == 'Read':
-        return f"正在读文件 {_file_name(arguments.get('file_path') or arguments.get('path'))}"
-    if name in _EDIT_TOOLS:
-        return f"正在修改 {_file_name(arguments.get('file_path') or arguments.get('notebook_path'))}"
-    return _TOOL_PHRASES.get(name) or f'正在使用工具 {name or "未知"}'
-
-
 def progress_text(event: dict) -> str:
-    """最近进展的一句话（cc 的 assistant 事件，或 cx 的 item 事件）；无可说时返回空串。"""
-    if event.get('type') == 'assistant':  # cc
-        latest = ''
-        for block in (event.get('message') or {}).get('content') or []:
-            if not isinstance(block, dict):
-                continue
-            if block.get('type') == 'text' and block.get('text', '').strip():
-                latest = f"正在写：{_snippet(block['text'])}"
-            elif block.get('type') == 'tool_use':
-                latest = tool_phrase(block.get('name', ''), block.get('input'))
-        return latest
+    """最近进展的一句话（Codex item 事件）；无可说时返回空串。"""
     if event.get('type') in {'item.started', 'item.completed'}:  # cx
         item = event.get('item') or {}
         kind = item.get('type')

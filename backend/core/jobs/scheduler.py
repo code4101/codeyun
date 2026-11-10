@@ -239,8 +239,8 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
     if task_key == DESKTOP_LAYOUT_TASK_KEY:
         return _job_schedule_policy({"type": "cron", "expression": "0 * * * *"}, retry_minutes=5)
     if task_key == AI_QUOTA_REFRESH_TASK_KEY:
-        # Hourly is enough: a failed probe just waits for the next hour.
-        return _job_schedule_policy({"type": "cron", "expression": "0 * * * *"})
+        # A failed probe waits for the next two-hour slot; no extra retries.
+        return _job_schedule_policy({"type": "cron", "expression": "0 */2 * * *"})
     if task_key == 'hahamodel_daily_errors':
         return _job_schedule_policy({"type": "daily", "time": "00:00"}, retry_minutes=10)
     if task_key == HAHAMODEL_BALANCE_TASK_KEY:
@@ -781,7 +781,7 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         key=AI_QUOTA_REFRESH_TASK_KEY,
         title="本机 AI 额度自动更新",
         category="AI",
-        description="每小时采集 Codex、OpenCode Go、DeepSeek 和 OpenAI 实际账单余额；OpenAI 同一小时最多自动采集一次。失败等待下一次正常调度，不进行分钟级重试。发现 Codex 额度重置时，由 code4102 发送提醒。",
+        description="每两小时采集 Codex、OpenCode Go、DeepSeek 和 OpenAI 实际账单余额。失败等待下一次正常调度，不进行分钟级重试。发现 Codex 额度重置时，由 code4102 发送提醒。",
         schedule_label="每个整点",
         retry_label="失败后下次调度重试",
         action=_enqueue_ai_quota_refresh,

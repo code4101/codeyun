@@ -4,8 +4,8 @@ import threading
 import time
 import subprocess
 
-from backend.core.agents.cc_relay import CcRelay
-from backend.core.agents.cx_runner import BACKGROUND_UPDATE, CxRunner, rollout_path, rollout_segments
+from backend.core.agents.session_relay import SessionRelay
+from backend.core.agents.cx_runner import BACKGROUND_UPDATE, CxRunner, rollout_path
 
 THREAD = '01a185aa-a9cd-7362-b2f0-d250229883bd'
 
@@ -188,39 +188,28 @@ def test_background_update_prefixed_only_when_instructions_change(tmp_path):
     assert sent[2] == BACKGROUND_UPDATE.format(instructions='你叫小管。\n本群职责：考勤') + '三'
 
 
-def test_rollout_segments_skip_injected_and_continue(tmp_path):
-    path = write_rollout(tmp_path, texts=[('user', '只回复 OK'), ('assistant', 'OK'), ('user', '继续'),
-                                          ('assistant', '做完了')])
-    assert rollout_segments(path) == [('user', '只回复 OK'), ('assistant', 'OK'), ('assistant', '做完了')]
-    assert rollout_path(THREAD, sessions_root=tmp_path / 'sessions') == path
-
-
-def test_relay_with_cx_continues_on_thread_and_hands_off_from_rollout(tmp_path):
+def test_relay_with_cx_continues_on_fixed_thread_until_exhausted(tmp_path):
     write_rollout(tmp_path)
     failed = [*STARTED, ev('turn.failed', error={'message': '503 overloaded'})]
     r, spawn, _ = runner(tmp_path, Proc(failed), Proc(STARTED + DONE))
-    relay = CcRelay(r, root=tmp_path / 'relay', retry_delay=0)
+    relay = SessionRelay(r, root=tmp_path / 'relay', retry_delay=0)
     result = relay.run(cwd=tmp_path, session_id='placeholder', text='干活', resume=False)
     assert result.ok and result.session_id == THREAD and result.relays == 1
     assert spawn.calls[1][-2:] == [THREAD, '-'] and spawn.done[1].stdin.getvalue() == '继续'
     assert relay.session_exists(tmp_path, THREAD) and not relay.session_exists(tmp_path, 'nope')
-    # 3 次续流都失败 → 交接文件来自 rollout
-    r2, spawn2, _ = runner(tmp_path, *[Proc(failed) for _ in range(4)], Proc(STARTED + DONE))
-    handoffs = []
-    out = CcRelay(r2, root=tmp_path / 'relay2', retry_delay=0).run(
-        cwd=tmp_path, session_id=THREAD, text='干活', on_handoff=lambda *a: handoffs.append(a))
-    assert out.ok and out.generation == 1
-    text = handoffs[0][2].read_text(encoding='utf-8')
-    assert text.startswith('# cx 会话交接') and '只回复 OK' in text and 'AGENTS.md' not in text
-    assert 'resume' not in spawn2.calls[4]  # 接替：新会话
+    r2, spawn2, _ = runner(tmp_path, *[Proc(failed) for _ in range(4)])
+    out = SessionRelay(r2, root=tmp_path / 'relay2', retry_delay=0).run(
+        cwd=tmp_path, session_id=THREAD, text='干活')
+    assert out.status == 'exhausted' and out.session_id == THREAD
+    assert len(spawn2.calls) == 4 and not (tmp_path / 'relay2' / 'handoff').exists()
 
 
 def test_cx_fork_retry_reruns_fork_instead_of_continuing_main(tmp_path):
     write_rollout(tmp_path)
     failed = [*STARTED, ev('turn.failed', error={'message': '502'})]
     r, spawn, _ = runner(tmp_path, Proc(failed), Proc(STARTED + DONE))
-    out = CcRelay(r, root=tmp_path / 'relay', retry_delay=0).run(cwd=tmp_path, session_id=THREAD, text='插话',
-                                                                 fork=True, handoff=False)
+    out = SessionRelay(r, root=tmp_path / 'relay', retry_delay=0).run(cwd=tmp_path, session_id=THREAD, text='插话',
+                                                                 fork=True)
     assert out.ok
     assert [p.stdin.getvalue() for p in spawn.done] == ['插话', '插话']  # 绝不在主会话发「继续」
     assert all(call[-2] != THREAD for call in spawn.calls)
@@ -234,6 +223,6 @@ def test_completed_turn_without_agent_message_is_retryable_and_fork_reruns(tmp_p
                       instructions_state=tmp_path / 's.json')
     first = single.run_turn(cwd=tmp_path, session_id=THREAD, text='插话', fork=True)
     assert first.status == 'retryable' and first.error.startswith('empty reply')
-    out = CcRelay(r, root=tmp_path / 'relay', retry_delay=0).run(cwd=tmp_path, session_id=THREAD, text='插话',
-                                                                 fork=True, handoff=False)
+    out = SessionRelay(r, root=tmp_path / 'relay', retry_delay=0).run(cwd=tmp_path, session_id=THREAD, text='插话',
+                                                                 fork=True)
     assert out.ok and out.text == 'OK' and [p.stdin.getvalue() for p in spawn.done] == ['插话', '插话']

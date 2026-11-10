@@ -125,7 +125,7 @@
             :class="{ open: customColorPanelOpen }"
             aria-hidden="true"
           >
-            ▾
+            <ChevronIcon />
           </span>
         </button>
         <ElColorPickerPanel
@@ -149,6 +149,7 @@
 </template>
 
 <script setup lang="ts">
+import ChevronIcon from '@lingnet/ChevronIcon.vue'
 import { computed, ref, watch } from 'vue'
 import { ElColorPickerPanel, ElMessage } from 'element-plus'
 import {

@@ -30,12 +30,6 @@ def _json(path: Path) -> dict:
         return {}
 
 
-def claude_model(settings_path: Path) -> str | None:
-    data = _json(settings_path)
-    model = (data.get('env') or {}).get('ANTHROPIC_MODEL') or data.get('model')
-    return model if isinstance(model, str) and model else None
-
-
 def codex_model(config_path: Path) -> str | None:
     try:
         model = tomllib.loads(config_path.read_text(encoding='utf-8')).get('model')
@@ -44,24 +38,11 @@ def codex_model(config_path: Path) -> str | None:
     return model if isinstance(model, str) and model else None
 
 
-def model_family(agent: str, *, claude: str | None, codex: str | None, override: str | None = None) -> str:
+def model_family(agent: str, *, codex: str | None, override: str | None = None) -> str:
     if agent == 'dot':
         return 'Codex Dot（跟随你的 Dot）'
-    if agent in {'claude', 'cc'}:
-        model = override or claude
-        return f'Claude（{model}）' if model else 'Claude（跟随 cc 默认）'
-    if agent in {'codex', 'cx'}:
-        model = override or codex
-        return f'GPT（{model}）' if model else 'GPT（跟随 codex 默认）'
-    if agent == 'ds':
-        return f'DeepSeek（{override}）' if override else 'DeepSeek'
-    if agent == 'lingnet':
-        return '转交 Mac 灵网'
-    if agent == 'device_agent':
-        return '转交设备主体'
-    if agent in {'dots', 'dot_pull'}:
-        return '规则处理（无模型）'
-    return agent or ''
+    model = override or codex
+    return f'GPT（{model}）' if model else 'GPT（跟随 codex 默认）'
 
 
 def _fmt(ts) -> str:
@@ -99,15 +80,15 @@ def _status(code: str | None, error: str | None) -> str:
     return label
 
 
-def build_rows(root: Path, *, claude_settings: Path, codex_config: Path) -> list[dict]:
-    claude, codex = claude_model(claude_settings), codex_model(codex_config)
+def build_rows(root: Path, *, codex_config: Path) -> list[dict]:
+    codex = codex_model(codex_config)
     direct_db = root / 'direct.sqlite'
     rows = []
     direct = _json(root / 'direct.json')
     for chat in direct.get('chats') or []:
         if not isinstance(chat, dict):
             continue
-        key, agent = chat.get('key', ''), chat.get('agent', 'cc')
+        key, agent = chat.get('key', ''), chat.get('agent', 'cx')
         turn = _query(direct_db, 'SELECT status,error FROM turns WHERE chat_key=? ORDER BY id DESC LIMIT 1', (key,))
         private = chat.get('kind') != 'group'
         mode, minutes = ('all', trigger_settings(chat)[1]) if private else trigger_settings(chat)
@@ -121,8 +102,8 @@ def build_rows(root: Path, *, claude_settings: Path, codex_config: Path) -> list
             'enabled': '是' if chat.get('enabled', True) else '否',
             'status': _status(turn['status'], turn['error']) if turn else ('空闲' if direct_db.exists() else ''),
             'agent': agent,
-            'model': model_family(agent, claude=claude, codex=codex,
-                                  override=direct.get('model') if agent == 'cc' else None),
+            'model': model_family(agent, codex=codex,
+                                  override=direct.get('model') if agent == 'cx' else None),
             'router': f'跟聊判断 qwen3.5:4b（{minutes} 分钟）' if mode == 'follow' else '无',
             'wake': MODE_LABELS[mode] + (f'（{minutes} 分钟）' if mode == 'follow' else ''),
             'cwd': chat.get('cwd') or '',
@@ -146,7 +127,7 @@ def default_rows() -> list[dict]:
         codex_home = resolve_codex_home()
     except Exception:
         codex_home = Path.home() / '.codex'
-    return build_rows(agent_root(), claude_settings=Path.home() / '.claude' / 'settings.json',
+    return build_rows(agent_root(),
                       codex_config=codex_home / 'config.toml')
 
 
@@ -234,7 +215,7 @@ def edit_options() -> dict:
 
 
 _FIELD_DEFAULTS = {'enabled': True, 'trigger_mode': 'mention', 'follow_minutes': 10,
-                   'agent': 'cc', 'peer': '', 'cwd': '', 'group': ''}
+                   'agent': 'cx', 'peer': '', 'cwd': '', 'group': ''}
 
 
 def _file(root: Path, kind: str) -> tuple[Path, str]:
@@ -302,7 +283,7 @@ def update_entry(root: Path, row_id: str, field: str, value, *, reload=None) -> 
         if kind == 'direct' and field in {'agent', 'peer'}:
             if _direct_busy(root, entry['key']):
                 raise EditError('正在处理上一条消息，等它结束后再切换；也可以先在聊天里发 /new 停掉这一轮')
-            changes['session_id'] = str(uuid.uuid4())  # 与 /bot agent 相同：cc/cx、本机/对端会话互不通用
+            changes['session_id'] = str(uuid.uuid4())  # 与 /bot agent 相同：不同运行时、本机/对端会话互不通用
             if field == 'peer' and value and entry.get('agent') == 'dot':
                 raise EditError('Codex Dot 不能转交设备；先把智能体改成 Claude Code 或 Codex')
             if field == 'agent' and value == 'dot':
@@ -409,16 +390,6 @@ def load_group_settings(root: Path) -> dict[str, dict]:
             for g, s in raw.items() if isinstance(g, str) and isinstance(s, dict)}
 
 
-def migrate_group_processors(root: Path) -> None:
-    """Rename legacy group defaults without applying them over per-chat overrides."""
-    def mutate(data):
-        for settings in (data.get('group_settings') or {}).values():
-            if isinstance(settings, dict) and 'processor' in settings:
-                processor = settings.pop('processor')
-                settings.setdefault('agent', 'cc' if processor == 'claude' else 'cx')
-    _update_page_state(root, mutate)
-
-
 def _update_page_state(root: Path, mutate) -> None:
     from filelock import FileLock
     path = _page_state_path(root)
@@ -431,7 +402,7 @@ def _update_page_state(root: Path, mutate) -> None:
 
 def _current_rows(root: Path) -> list[dict]:
     missing = root / '.no-model-settings'
-    return build_rows(root, claude_settings=missing, codex_config=missing)
+    return build_rows(root, codex_config=missing)
 
 
 def _validate_group_name(name) -> str:

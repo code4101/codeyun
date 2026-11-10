@@ -8,7 +8,7 @@ import pytest
 
 from backend.core.messaging.wechat_agent import WechatAgentService, ATTENDANCE_ACCOUNT
 from backend.core.messaging.wechat_wake_policy import is_hard
-from backend.core.messaging.wechat_agent_store import AgentStore, SHANGHAI, should_roll_session
+from backend.core.messaging.wechat_agent_store import AgentStore, SHANGHAI
 from pyxllib.autogui.wechat_updates import mention_ids, committed_wal_frames
 
 
@@ -226,19 +226,6 @@ def test_legacy_pinned_model_is_removed_from_saved_configuration(tmp_path, monke
     assert "codex_model" not in module.load_config()
     module.save_config(config)
     assert "codex_model" not in json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))
-
-
-
-
-def test_daily_sessions_respect_midnight_and_two_hour_boundary():
-    def stamp(text):
-        return datetime.fromisoformat(text).replace(tzinfo=SHANGHAI).timestamp()
-    last = stamp("2026-10-02T23:30:00")
-    assert not should_roll_session("2026-10-02", last, stamp("2026-10-03T00:20:00"))
-    assert not should_roll_session("2026-10-02", last, stamp("2026-10-03T01:29:59"))
-    assert should_roll_session("2026-10-02", last, stamp("2026-10-03T01:30:00"))
-    assert not should_roll_session("2026-10-03", stamp("2026-10-03T08:00:00"), stamp("2026-10-03T18:00:00"))
-
 
 
 

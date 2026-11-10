@@ -10,7 +10,7 @@ import { nodeBodyState, type NodeDocumentAction } from './documentRefs'
 import { createPendingDocument, pendingDraftPrefix } from './pendingDocument'
 /** Optimistic first body: allocate the node's document (idempotent per node) and write a body into it. */
 export interface PendingDocumentHost { graphId: string; create(nodeId: string): Promise<string>; save(documentId: string, value: unknown[]): Promise<void> }
-const props = defineProps<{ node: GraphNodeDetails | null; readOnly?: boolean; pendingHost?: PendingDocumentHost }>()
+const props = defineProps<{ node: GraphNodeDetails | null; readOnly?: boolean; pendingHost?: PendingDocumentHost; warmEditor?: boolean }>()
 const emit = defineEmits<{ change: [id: string, value: unknown[]]; document: [id: string, action: NodeDocumentAction, documentId?: string] }>()
 /** A node body is an independent document (normal path), a legacy inline body
  * (editable until promoted), an unresolved imported reference, or nothing yet.
@@ -69,9 +69,13 @@ const linked = ref<InstanceType<typeof LinkedDocumentPanelType>>()
 // canvas (the workspace warms it on idle); once mounted it stays, so a switch still flushes first.
 const linkedNeeded = ref(false)
 watch(() => documentId.value, id => { if (id) linkedNeeded.value = true }, { immediate: true })
-// The inline editor (its own Plate iframe) is created the first time an inline or pending
-// body is shown, not at startup; it then stays mounted to keep switching instant.
+// Warm the local Plate iframe after the canvas is ready or a blank node is
+// selected; keep it mounted so the first edit does not start a network cold load.
 const inlineNeeded = ref(false)
+/** Warm the actual editable runtime, not just its Vue wrapper. Hidden/read-only
+ * warming neither allocates a document nor creates a pending draft. */
+function warm() { inlineNeeded.value = true }
+watch(() => props.warmEditor || (!!props.node && body.value.kind === 'none'), needed => { if (needed) warm() }, { immediate: true })
 watch(() => !!props.node && (pendingShown.value || body.value.kind === 'inline'), shown => { if (shown) inlineNeeded.value = true }, { immediate: true })
 const linkedNote = ref<NoteNode | null>(null)
 // Document ID whose load finished (note or null); capabilities are unknown before.
@@ -274,7 +278,7 @@ function timeTitle(value?: number | null) {
 // The header owns the document link, promotion, mode switch and timestamps; see GraphWorkspace #details-title/#details-actions.
 /** Sharing belongs to the document's own ACL: only its managers see the entry. */
 const canShare = computed(() => !!documentId.value && !!linkedNote.value?.access?.capabilities?.can_manage_access)
-defineExpose({ canShare, pendingStatus, flush, organize, canOrganize, organizing, toggleMode, canEdit, editing, switching, times, timeLabel, timeTitle, documentId, canPromote, promote })
+defineExpose({ warm, canShare, pendingStatus, flush, organize, canOrganize, organizing, toggleMode, canEdit, editing, switching, times, timeLabel, timeTitle, documentId, canPromote, promote })
 </script>
 <template>
   <div ref="root" class="node-details" @dblclick="readingDblclick($event)" @pointerenter="watchFrames">

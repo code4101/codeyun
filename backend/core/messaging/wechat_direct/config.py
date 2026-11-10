@@ -11,9 +11,9 @@ import uuid
 
 from filelock import FileLock
 
-AGENTS = {'cc', 'cx', 'dot'}  # dot=现有「你的 Dot」，不是 CLI 或新桌面任务
+AGENTS = {'cx', 'dot'}  # dot=现有「你的 Dot」，不是 CLI 或新桌面任务
 CHAT_DEFAULTS = {'role': '', 'aliases': [], 'writers': [], 'summary_limit': 300, 'tell_summary': True,
-                 'debounce_seconds': 4, 'enabled': True, 'agent': 'cc', 'peer': '', 'trigger_mode': 'follow',
+                 'debounce_seconds': 4, 'enabled': True, 'agent': 'cx', 'peer': '', 'trigger_mode': 'follow',
                  'follow_minutes': 10, 'trigger_manual': False,
                  'qwen_rewrite': True, 'diary': None, 'domain': 'general', 'source_key': ''}
 CHAT_FIELDS = {'key', 'account_id', 'chat_id', 'kind', 'title', 'bot_name', 'cwd', 'session_id', *CHAT_DEFAULTS}
@@ -43,7 +43,7 @@ def normalize_chat(chat: dict) -> dict:
 
 
 def create_chat(account_id: str, chat_id: str, title: str, *, bot_name: str, cwd: str,
-                owner: str, role: str = '', agent: str = 'cc', aliases=(), member_count=None) -> dict:
+                owner: str, role: str = '', agent: str = 'cx', aliases=(), member_count=None) -> dict:
     """One registration schema shared by explicit commands and owner group requests."""
     from backend.core.messaging.wechat_trigger import auto_trigger
     private = not chat_id.endswith('@chatroom')
@@ -133,9 +133,9 @@ def validate_config(config: dict, *, legacy_config: dict) -> dict:
         from backend.core.messaging.wechat_trigger import trigger_settings
         trigger_settings(chat)  # trigger_mode / follow_minutes
         if chat['agent'] not in AGENTS:
-            raise ValueError('agent must be cc, cx or dot')
+            raise ValueError('agent must be cx or dot')
         if not isinstance(chat['peer'], str) or chat['peer'] and chat['agent'] == 'dot':
-            raise ValueError('peer must be a LingNet peer id, and only with cc or cx')
+            raise ValueError('peer must be a LingNet peer id, and only with cx')
         if any(type(chat[field]) is not bool for field in ('tell_summary', 'enabled', 'qwen_rewrite')):
             raise ValueError('tell_summary, enabled and qwen_rewrite must be booleans')
         identity = (chat['account_id'], chat['chat_id'])

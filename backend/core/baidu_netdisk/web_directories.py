@@ -31,6 +31,7 @@ import json
 import re
 import sys
 import time
+from contextlib import contextmanager, ExitStack
 from typing import Callable
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -144,6 +145,65 @@ def list_directory(path: str, *, context: Callable[[], object] | None = None,
     except web.WebError:
         return {"status": "blocked", "path": path, "reason": "browser_lock_busy"}
     return {"status": "listed", "path": path, "count": len(entries), "entries": entries}
+
+
+def move_directory(path: str, target_parent: str, expected_id: str, *, context=None) -> dict:
+    """Move one identified folder through the official UI; refuse name collisions.
+
+    Confirm once, then verify both source absence and destination row identity.
+    An uncertain confirmation is never replayed; call listing to reconcile.
+    """
+    path, target_parent = validate_remote_dir(path), validate_remote_dir(target_parent)
+    if path == '/' or not _ID_RE.fullmatch(expected_id):
+        raise ValueError('identified non-root folder required')
+    parent, _, name = path.rpartition('/'); parent = parent or '/'
+    if target_parent == parent or target_parent.startswith(path + '/') or target_parent == path:
+        raise ValueError('invalid move destination')
+    submitted = False
+    with (context or web.owned_context)() as owned, ExitStack() as cleanup:
+        from . import listing
+        @contextmanager
+        def borrowed():
+            yield owned
+        def entries_at(folder):
+            result = listing.list_directory(folder, context=borrowed, seed_navigation_mode='none')
+            if result['status'] != 'listed': raise ListingError('listing_not_verified')
+            return result['entries']
+        target = _by_name(entries_at(target_parent), name)
+        source = _by_name(entries_at(parent), name)
+        if not source:
+            return {'status': 'already_moved' if target and target['id'] == expected_id else 'source_missing'}
+        if source['id'] != expected_id or not source['is_dir']:
+            return {'status': 'id_mismatch'}
+        if target:
+            return {'status': 'target_exists'}
+        tab = owned.browser.new_tab()
+        cleanup.callback(tab.close)
+        tab.set.load_mode.none()
+        try:
+            time.sleep(ACTION_GAP)
+            tab.get(route(parent))
+            row = tab.ele(f'css:tr.wp-s-pan-table__body-row[data-id="{expected_id}"]')
+            time.sleep(ACTION_GAP); row.ele('css:input[type=checkbox]').click(by_js=True)
+            time.sleep(ACTION_GAP); tab.ele('css:button.wp-s-agile-tool-bar__h-more-group--button').click()
+            time.sleep(ACTION_GAP); tab.ele('css:button[title="移动"]').click(by_js=True)
+            current = ''
+            for part in target_parent.strip('/').split('/'):
+                current += '/' + part
+                time.sleep(ACTION_GAP)
+                tab.ele(f'css:.nd-folder-selector-dialog__body tr[data-id="{current}"] a', timeout=10).click(by_js=True)
+            footer = tab.ele('css:.nd-folder-selector-dialog__footer')
+            buttons = [b for b in footer.eles('tag:button') if b.text.strip() == '移动到此']
+            if len(buttons) != 1: raise ListingError('move_confirm_not_unique')
+            time.sleep(ACTION_GAP); submitted = True; buttons[0].click(by_js=True)
+            time.sleep(ACTION_GAP)
+            dest = _by_name(entries_at(target_parent), name)
+            old = _by_name(entries_at(parent), name)
+            if dest and dest['id'] == expected_id and old is None:
+                return {'status': 'moved', 'id': expected_id, 'path': _join(target_parent, name)}
+            return {'status': 'ambiguous'}
+        except Exception as exc:
+            return {'status': 'ambiguous' if submitted else 'not_submitted', 'error': type(exc).__name__}
 
 
 def rename_directory(path: str, new_name: str, expected_id: str | None = None, *,

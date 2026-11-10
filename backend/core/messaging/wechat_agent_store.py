@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 import sqlite3
 import time
-from backend.core.messaging.wechat_sessions import SHANGHAI, should_roll_session  # Public compatibility exports.
+from backend.core.messaging.wechat_sessions import SHANGHAI
 from backend.core.messaging.wechat_task_store import NOT_COMMAND, WechatTaskStore
 
 

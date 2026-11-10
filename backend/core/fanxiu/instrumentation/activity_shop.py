@@ -64,7 +64,8 @@ def _canonical_shop_row(
         return None
     augmented = (
         raw[6] is None
-        and isinstance(raw[7], (int, float))
+        and (isinstance(raw[7], (int, float))
+             or (raw[7] is None and currency_type is not None))
         and isinstance(raw[8], (int, float))
         and (currency_type is None or as_int(raw[8]) == int(currency_type))
     )
@@ -77,6 +78,8 @@ def _canonical_shop_row(
         return None
     if augmented:
         raw.pop(6)
+        if raw[6] is None:
+            raw[6] = 0
         return raw, "reward"
     # Generated config omits a zero price (e.g. free Xianyuan unlock reward).
     # Currency still identifies the compact layout; never shift that row.

@@ -31,8 +31,8 @@ def set_business_agent(business: str, resource: str) -> dict:
             raise ValueError('未知业务')
         if resource not in {'codex', 'cc'}:
             raise ValueError('业务主 agent 须为 codex 或 cc')
-        if business == 'attendance' and resource != 'cc':
-            raise ValueError('考勤目前仅支持 cc')
+        if business == 'attendance' and resource != 'codex':
+            raise ValueError('考勤仅支持 codex')
         config['businesses'][business] = {'main': resource, 'aux': None}
         temporary = CONFIG.with_name(CONFIG.name + '.' + uuid4().hex + '.tmp')
         temporary.write_text(json.dumps(config, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')

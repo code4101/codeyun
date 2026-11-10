@@ -13,7 +13,7 @@ import time
 
 from filelock import FileLock
 
-from backend.core.agents.cc_relay import RelayResult
+from backend.core.agents.session_relay import RelayResult
 
 RUNTIMES = {'cc': 'claude-code', 'cx': 'codex'}
 POLL_SECONDS = 10  # 单次长等待；期间仍可响应停止
@@ -64,7 +64,7 @@ class LingnetRelay:
 
 
 class BoundLingnetRelay:
-    """绑定到某台对端与运行时的 relay，接口与 CcRelay/DotRelay 相同。"""
+    """绑定到某台对端与运行时的 relay，接口与 SessionRelay/DotRelay 相同。"""
 
     def __init__(self, owner: LingnetRelay, peer_id: str, runtime: str):
         self.owner, self.peer_id, self.runtime = owner, peer_id, runtime

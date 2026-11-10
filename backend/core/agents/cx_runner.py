@@ -1,4 +1,4 @@
-"""cx（Codex CLI）的直连 runner：`codex exec --json` 跑一轮，与 CcRunner 同一接口，供 CcRelay 续流/接替共用。
+"""cx（Codex CLI）的直连 runner：`codex exec --json` 跑一轮，实现会话运行契约，供共享重试组件在同一会话续流。
 
 原生用法（见 docs/领域/集成/微信直连机器人.md「cx 接入」）：
 - 新会话 `codex exec --json -s <sandbox> -`，会话 id 由 codex 分配（thread.started.thread_id），调用方需写回；
@@ -21,14 +21,14 @@ import threading
 import time
 import uuid
 
-from backend.core.agents.cc_relay import (CONTINUE_TEXT, FATAL_PATTERN, IDLE_TIMEOUT_SECONDS, RETRYABLE_PATTERN,
+from backend.core.agents.session_relay import (CONTINUE_TEXT, FATAL_PATTERN, IDLE_TIMEOUT_SECONDS, RETRYABLE_PATTERN,
                                           TOOL_IDLE_TIMEOUT_SECONDS, TurnResult, default_kill)
 
 BACKGROUND_UPDATE = '（背景更新：以下设定取代此前的系统背景）\n{instructions}\n\n'
 WRITE_TOOLS = {'Bash', 'Edit', 'Write', 'NotebookEdit'}
 RECONNECT_LIMIT_SECONDS = 300  # codex 断网时无限「Reconnecting...」，持续这么久只有重连错误就判为可续流失败
 TOOL_ITEMS = {'command_execution', 'mcp_tool_call', 'file_change', 'web_search', 'collab_tool_call'}
-_INJECTED_PREFIXES = ('# AGENTS.md instructions', '<environment_context>', '<user_instructions>', '<permissions')
+
 
 
 def codex_home() -> Path:
@@ -39,25 +39,6 @@ def rollout_path(session_id: str, *, sessions_root: Path | None = None) -> Path:
     root = sessions_root or codex_home() / 'sessions'
     found = next(iter(sorted(root.glob(f'*/*/*/rollout-*-{session_id}.jsonl'))), None) if root.exists() else None
     return found or root / f'rollout-missing-{session_id}.jsonl'
-
-
-def rollout_segments(path: Path) -> list[tuple[str, str]]:
-    """rollout 里的 (user|assistant, 文本)；跳过注入的 AGENTS.md/环境块、developer 消息、工具调用和「继续」。"""
-    segments = []
-    for line in path.read_text(encoding='utf-8', errors='replace').splitlines() if path.exists() else []:
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue
-        payload = entry.get('payload') or {}
-        if entry.get('type') != 'response_item' or payload.get('type') != 'message' \
-                or payload.get('role') not in {'user', 'assistant'}:
-            continue
-        text = ''.join(c.get('text', '') for c in payload.get('content') or []
-                       if isinstance(c, dict) and c.get('type') in {'input_text', 'output_text'}).strip()
-        if text and text != CONTINUE_TEXT and not text.startswith(_INJECTED_PREFIXES):
-            segments.append((payload['role'], text))
-    return segments
 
 
 def toml_string(text: str) -> str:
@@ -121,9 +102,6 @@ class CxRunner:
     def transcript_path(self, cwd, session_id: str, *, projects_root: Path | None = None) -> Path:
         return rollout_path(session_id, sessions_root=self.sessions_root)
 
-    def transcript_segments(self, path: Path) -> list[tuple[str, str]]:
-        return rollout_segments(path)
-
     @staticmethod
     def sandbox(allowed_tools) -> str:
         """已授予写工具的轮次使用完全访问，以运行仓库外的本机业务环境。"""
@@ -152,9 +130,9 @@ class CxRunner:
                  system_prompt_file: str | None = None, model: str | None = None, on_accepted=None,
                  on_event=None, reconnect_limit: float | None = RECONNECT_LIMIT_SECONDS,
                  supplements=None) -> TurnResult:
-        """与 CcRunner.run_turn 同一契约。turn.started 视为输入已被接收。
+        """运行一轮并保留原始会话身份。turn.started 视为输入已被接收。
 
-        传入 supplements（与 CcRunner 同一协议）时改走 codex app-server：turn/steer 插话，
+        传入 supplements时改走 codex app-server：turn/steer 插话，
         RPC 确认即 admitted；失败或轮次已结束的补充 release 后退回下一轮。分叉仍走 exec。
         """
         stop_event = stop_event or threading.Event()
@@ -203,6 +181,8 @@ class CxRunner:
                 config = {'config': {'developer_instructions': instructions}} if instructions else {}
                 thread = client.rpc('thread/start', {**params, **config})['thread']
             current = thread['id']
+            if resume and current != session_id:
+                raise RuntimeError('Codex resumed a different group session; refusing to continue')
             if on_event:
                 on_event({'type': 'thread.started', 'thread_id': current})
             with client.lock:

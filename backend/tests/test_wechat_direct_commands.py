@@ -4,7 +4,7 @@ import uuid
 
 import pytest
 
-from backend.core.agents.cc_relay import RelayResult
+from backend.core.agents.session_relay import RelayResult
 from backend.core.messaging import wechat_agent
 from backend.core.messaging.wechat_agent_store import AgentStore
 from backend.core.messaging.wechat_commands import command_matcher, process_commands
@@ -111,7 +111,7 @@ def test_status_help_new_and_permissions(env):
     direct_config.save_config({'chats': [chat], 'model': None}, legacy_config={'hooks': []})
     service.direct.sync()
     reply = service.say('@管家 /status', mention=True)
-    assert reply.split('\n') == ['直连机器人：未来社区（已启用）', '智能体：cc', f'工作目录：{tmp}', '未唤醒（@ 唤醒）',
+    assert reply.split('\n') == ['直连机器人：未来社区（已启用）', '智能体：cx', f'工作目录：{tmp}', '未唤醒（@ 唤醒）',
                                  '状态：空闲，还没有回复过']
     assert chat['session_id'][:8] not in reply and '职责' not in reply and '续流' not in reply
     assert '直连机器人命令' in service.say('@管家 /help', mention=True)
@@ -174,12 +174,11 @@ def test_btw_forks_read_only_never_enters_main_and_is_serial(env, monkeypatch):
     service, relay, tmp = env
     chat = direct_chat(tmp)
     direct_config.save_config({'chats': [chat], 'model': None}, legacy_config={'hooks': []})
-    monkeypatch.setattr(direct_runtime.cc_relay, 'transcript_path',
-                        lambda cwd, sid, **k: type('P', (), {'exists': lambda self: True})())
+    monkeypatch.setattr(relay, 'session_exists', lambda *a: True, raising=False)
     service.say('@管家 /btw 这个文件是做什么的', mention=True)
     assert wait_for(lambda: service.sent)
     call = relay.calls[0]
-    assert call['fork'] is True and call['resume'] is True and call['handoff'] is False
+    assert call['fork'] is True and call['resume'] is True and 'handoff' not in call
     assert call['session_id'] == chat['session_id'] and call['allowed_tools'] == ['Read', 'Grep', 'Glob']
     assert call['idle_timeout'] == 180 and call['text'] == '这个文件是做什么的'
     assert service.sent[-1][1] == '（插话）答复'
@@ -212,15 +211,15 @@ def test_bot_agent_switch_owner_only_mention_required_and_new_session(env):
     count = len(service.sent)
     service.say('@管家 /bot agent cx', mention=True)  # 成员：静默
     service.say('/bot agent cx', sender=OWNER)  # 群里未 @：不是命令
-    assert len(service.sent) == count and direct_config.find_chat(BOT, GROUP)['agent'] == 'cc'
-    assert service.say('@管家 /bot agent gpt', sender=OWNER, mention=True).startswith('用法：/bot agent cc')
+    assert len(service.sent) == count and direct_config.find_chat(BOT, GROUP)['agent'] == 'cx'
+    assert service.say('@管家 /bot agent gpt', sender=OWNER, mention=True).startswith('用法：/bot agent cx')
     assert service.say('@管家 /bot agent', sender=OWNER, mention=True).startswith('用法：')
-    assert service.say('@管家 /bot agent cc', sender=OWNER, mention=True) == '已经是 cc'
-    assert service.say('@管家 /bot agent cx', sender=OWNER, mention=True) == '已切换到 cx，从下一条消息起用新会话'
+    assert service.say('@管家 /bot agent cx', sender=OWNER, mention=True) == '已经是 cx'
+    assert service.say('@管家 /bot agent dot', sender=OWNER, mention=True) == '已切换到 dot，从下一条消息起用新会话'
     switched = direct_config.find_chat(BOT, GROUP)
-    assert switched['agent'] == 'cx' and switched['session_id'] != chat['session_id']  # 会话清空
-    assert '智能体：cx' in service.say('@管家 /status', mention=True)
-    assert '智能体：cx' in service.say('@管家 /bot', sender=OWNER, mention=True)
+    assert switched['agent'] == 'dot' and switched['session_id'] != chat['session_id']  # 会话清空
+    assert '智能体：dot' in service.say('@管家 /status', mention=True)
+    assert '智能体：dot' in service.say('@管家 /bot', sender=OWNER, mention=True)
 
 
 def test_bot_agent_refuses_while_a_turn_is_running(env):
@@ -229,8 +228,8 @@ def test_bot_agent_refuses_while_a_turn_is_running(env):
     direct_config.save_config({'chats': [chat], 'model': None}, legacy_config={'hooks': []})
     service.direct.sync()
     service.direct.workers[chat['key']].runtime = {'turn_id': 1}  # 模拟执行中
-    assert '等它结束后再切换' in service.say('@管家 /bot agent cx', sender=OWNER, mention=True)
-    assert direct_config.find_chat(BOT, GROUP)['agent'] == 'cc'  # 不打断、不切换
+    assert '等它结束后再切换' in service.say('@管家 /bot agent dot', sender=OWNER, mention=True)
+    assert direct_config.find_chat(BOT, GROUP)['agent'] == 'cx'  # 不打断、不切换
 
 
 def test_bot_direct_accepts_agent(env, monkeypatch):
@@ -239,7 +238,7 @@ def test_bot_direct_accepts_agent(env, monkeypatch):
     reply = service.say('@管家 /bot direct cx', sender=OWNER, chat=OTHER_GROUP, mention=True)
     assert reply == '已登记为直连机器人（称呼：管家，智能体：cx）'
     assert direct_config.find_chat(BOT, OTHER_GROUP)['agent'] == 'cx'
-    assert direct_commands.split_agent('负责考勤') == ('cc', '负责考勤')
+    assert direct_commands.split_agent('负责考勤') == ('cx', '负责考勤')
     assert direct_commands.split_agent('CX 负责考勤') == ('cx', '负责考勤')
 
 
@@ -257,12 +256,12 @@ def test_config_agent_field_defaults_to_cc_and_rejects_others(env):
     base = direct_chat(tmp)
     base.pop('agent', None)
     saved = direct_config.save_config({'chats': [base], 'model': None}, legacy_config={'hooks': []})
-    assert saved['chats'][0]['agent'] == 'cc'
+    assert saved['chats'][0]['agent'] == 'cx'
     assert direct_config.save_config({'chats': [{**base, 'agent': 'cx'}], 'model': None},
                                      legacy_config={'hooks': []})['chats'][0]['agent'] == 'cx'
     assert direct_config.save_config({'chats': [{**base, 'agent': 'dot'}], 'model': None},
                                      legacy_config={'hooks': []})['chats'][0]['agent'] == 'dot'
-    with pytest.raises(ValueError, match='agent must be cc, cx or dot'):
+    with pytest.raises(ValueError, match='agent must be cx or dot'):
         direct_config.save_config({'chats': [{**base, 'agent': 'gpt'}], 'model': None}, legacy_config={'hooks': []})
 
 

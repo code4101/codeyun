@@ -8,11 +8,11 @@ def dispatch_agent_task(request: AgentTaskRequest, **kwargs):
     plan = resolve(business=request.business, pair=request.pair)
     if request.approval == 'human' and plan['main'] != 'cc':
         raise ValueError('人工审批（approval=human）仅支持本机 cc 主 agent')
-    if request.business == 'attendance' and (plan['main'] != 'cc' or plan['aux']):
-        raise ValueError('考勤 AI 处理必须使用 cc 单 agent')
+    if request.business == 'attendance' and (plan['main'] != 'codex' or plan['aux']):
+        raise ValueError('考勤 AI 处理必须使用 codex 单 agent')
     if request.business == 'fanxiu' and (plan['main'] not in {'codex', 'cc'} or plan['aux']):
         raise ValueError('凡修 AI 处理必须使用 codex 或 cc 单 agent')
-    if request.business == 'fanxiu' and plan['main'] == 'codex':
+    if request.business in {'fanxiu', 'attendance'} and plan['main'] == 'codex':
         from dataclasses import replace
         from .contracts import required_acceptance_checks
         from .background import dispatch_codex

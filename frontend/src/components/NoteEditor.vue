@@ -9,7 +9,7 @@
           aria-label="展开工具栏"
           @click.stop="toggleToolbarCollapsed"
         >
-          <span class="toolbar-toggle-caret">▸</span>
+          <span class="toolbar-toggle-caret"><ChevronIcon direction="right" /></span>
           <span>工具栏</span>
         </button>
       </template>
@@ -56,7 +56,7 @@
           aria-label="收起工具栏"
           @click.stop="toggleToolbarCollapsed"
         >
-          ▾
+          <ChevronIcon />
         </button>
       </template>
     </div>
@@ -125,6 +125,7 @@
 </template>
 
 <script setup lang="ts">
+import ChevronIcon from '@lingnet/ChevronIcon.vue'
 import '@wangeditor/editor/dist/css/style.css' // 引入 css
 import { computed, onBeforeUnmount, ref, shallowRef, onMounted, watch, toRef } from 'vue'
 import { Editor, Toolbar } from './WangEditorVueAdapter'

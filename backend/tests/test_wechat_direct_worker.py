@@ -2,7 +2,7 @@ import threading
 import time
 import uuid
 
-from backend.core.agents.cc_relay import RelayResult
+from backend.core.agents.session_relay import RelayResult
 from backend.core.messaging.wechat_direct import output, worker as direct_worker
 from backend.core.messaging.wechat_direct.store import DirectStore
 
@@ -192,9 +192,8 @@ def test_runtime_status_tracks_progress_for_status_command(tmp_path):
 
     def hooks(kwargs):
         worker.clock = lambda: 2000.0
-        kwargs['on_event']({'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': '先看日志'}]}})
-        kwargs['on_event']({'type': 'assistant', 'message': {'content': [
-            {'type': 'tool_use', 'name': 'Bash', 'input': {'command': 'ls ' + 'x' * 300}}]}})
+        kwargs['on_event']({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': '先看日志'}})
+        kwargs['on_event']({'type': 'item.started', 'item': {'type': 'command_execution', 'command': 'ls ' + 'x' * 300}})
         kwargs['on_relay'](1, 0, 'stalled')
         worker.clock = lambda: 2000.0 + 600
         seen.update(worker.runtime_status())
@@ -227,22 +226,22 @@ def test_bare_mention_extends_debounce_to_fifteen_seconds(tmp_path):
     assert relay.calls[0]['text'].count('（@你的消息') == 1 and 'iTerm2' in relay.calls[0]['text'].split('只回答这部分')[1]
 
 
-def test_relay_and_handoff_notices_and_session_update(tmp_path):
+def test_retries_keep_session_and_send_one_notice(tmp_path):
     def hooks(kwargs):
         kwargs['on_relay'](1, 0, '502')
         kwargs['on_relay'](2, 0, '502')
-        kwargs['on_handoff'](kwargs['session_id'], 'new-session', tmp_path / 'h.md', 1)
+        assert 'handoff' not in kwargs and 'on_handoff' not in kwargs
     relay = FakeRelay({'status': 'ok', 'text': '接着做完了'}, hooks=hooks)
     worker, inbox, clock, store, sent, sessions, chat = build(
         tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
     inbox.add('@管家 做事', mention=True, sender=OWNER)
     assert worker.step() == 'replied'
-    assert sent == [direct_worker.RELAY_NOTICE, direct_worker.HANDOFF_NOTICE, '接着做完了']
-    assert sessions == [(chat['key'], chat['session_id'], 'new-session')]
+    assert sent == [direct_worker.RELAY_NOTICE, '接着做完了']
+    assert sessions == []
     turn = store.latest_turn(chat['key'])
-    assert turn['generation'] == 1 and turn['session_id'] == 'new-session'
+    assert turn['generation'] == 0 and turn['session_id'] == chat['session_id']
     assert relay.calls[0]['allowed_tools'] == ['WRITE']  # 触发者全是 writers
-    assert [s['kind'] for s in store.sends(turn['id'])] == ['notice', 'notice', 'reply']
+    assert [s['kind'] for s in store.sends(turn['id'])] == ['notice', 'reply']
 
 
 def test_slow_turn_sends_only_summary_reply(tmp_path):
@@ -333,6 +332,8 @@ def test_codex_retry_and_failure_notices_do_not_misidentify_provider(tmp_path):
     inbox.add('@管家 在吗', mention=True)
     assert worker.step() == 'failed'
     assert cc.calls == [] and len(cx.calls) == 1
+    assert 'handoff' not in cx.calls[0]
+    assert 'on_handoff' not in cx.calls[0]
     assert sent == ['模型响应异常，正在自动重试', '模型处理失败：502']
 
 
@@ -389,3 +390,19 @@ def test_qwen_rewrite_applies_to_short_replies_and_can_be_turned_off(tmp_path):
     chat['qwen_rewrite'] = False
     inbox.add('@管家 再查', mention=True)
     assert worker.step() == 'replied' and sent[-1] == '查好了'
+
+
+def test_initialized_codex_thread_resumes_when_local_record_unavailable(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '继续原会话'})
+    relay.session_exists = lambda *args: False
+    worker, inbox, _, store, _, sessions, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0, agent='cx'))
+    store.ensure_chat(chat['key'], 0)
+    old = store.begin_turn(chat['key'], session_id=chat['session_id'], seqs=[1], through_seq=1, prompt='old')
+    store.accept_turn(old)
+    store.finish_turn(old, status='replied', raw_text='old')
+    inbox.add('old')
+    inbox.add('@管家 继续', mention=True)
+    assert worker.step() == 'replied'
+    assert relay.calls[0]['resume'] is True
+    assert relay.calls[0]['session_id'] == chat['session_id'] and not sessions

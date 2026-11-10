@@ -173,7 +173,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import QuotaLineChart from './QuotaLineChart.vue'
-import QuotaStatusDot from './QuotaStatusDot.vue'
+import QuotaStatusDot from '@lingnet/quota/QuotaStatusDot.vue'
 import HahaModelDailyChart from './HahaModelDailyChart.vue'
 import type { LineChartData } from './chartTypes'
 import { percentWindowToChart, balanceWindowToChart, quotaView } from '@lingnet/quota/view'

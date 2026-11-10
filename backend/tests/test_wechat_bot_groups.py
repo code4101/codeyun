@@ -76,9 +76,9 @@ def test_group_change_overwrites_individual_edits_and_can_be_reapplied(root):
 
 def test_only_direct_agent_field_is_editable(root):
     overview.assign_group(root, [rid('direct', 'h1'), rid('direct', 'd1')], '共同组')
-    out = overview.set_group_setting(root, '共同组', 'agent', 'cc')
+    out = overview.set_group_setting(root, '共同组', 'agent', 'cx')
     assert out['failed'] == []
-    assert raw(root, 'direct', 'h1')['agent'] == 'cc'
+    assert raw(root, 'direct', 'h1')['agent'] == 'cx'
     with pytest.raises(overview.EditError):
         overview.set_group_setting(root, '共同组', 'processor', 'codex')
 

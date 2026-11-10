@@ -66,17 +66,20 @@ _AI_APP_DEFAULTS: dict[str, tuple[str, str]] = {
     AI_APP_GIT_COMMIT: (AI_APP_GIT_COMMIT_DEFAULT_PROVIDER, AI_APP_GIT_COMMIT_DEFAULT_MODEL),
     AI_APP_CODEX_DIARY: (AI_APP_CODEX_DIARY_DEFAULT_PROVIDER, AI_APP_CODEX_DIARY_DEFAULT_MODEL),
     AI_APP_CODEX_DAILY_SUMMARY: (AI_APP_OPENAI_PROVIDER, AI_APP_OPENAI_MODEL),
-    AI_APP_NOTE_SHEET_CLOCKIN_LINK_DETECTION: (AI_APP_OPENAI_PROVIDER, AI_APP_OPENAI_MODEL),
-    AI_APP_NOTE_SHEET_EXCEL_IMPORT: (AI_APP_OPENAI_PROVIDER, AI_APP_OPENAI_MODEL),
+    AI_APP_NOTE_SHEET_CLOCKIN_LINK_DETECTION: (AI_APP_CODEX_CLI_PROVIDER, AI_APP_CODEX_DEFAULT_MODEL),
+    AI_APP_NOTE_SHEET_EXCEL_IMPORT: (AI_APP_CODEX_CLI_PROVIDER, AI_APP_CODEX_DEFAULT_MODEL),
     AI_APP_RIME_LINT: (AI_APP_CODEX_CLI_PROVIDER, AI_APP_CODEX_DEFAULT_MODEL),
     AI_APP_FANXIU_PSEUDOCODE: (AI_APP_OPENAI_PROVIDER, AI_APP_OPENAI_MODEL),
     AI_APP_FANXIU_GAME_MACRO_ANNOTATION: (AI_APP_OPENAI_PROVIDER, AI_APP_OPENAI_MODEL),
-    AI_APP_ATTENDANCE_PRECHECK: (AI_APP_OPENAI_PROVIDER, AI_APP_OPENAI_MODEL),
+    AI_APP_ATTENDANCE_PRECHECK: (AI_APP_CODEX_CLI_PROVIDER, AI_APP_CODEX_DEFAULT_MODEL),
     AI_APP_WECHAT_DAILY_SUMMARY: (AI_APP_CODEX_CLI_PROVIDER, AI_APP_CODEX_DEFAULT_MODEL),
     AI_APP_WECHAT_CHAT_BOOK: (AI_APP_CODEX_CLI_PROVIDER, AI_APP_CODEX_DEFAULT_MODEL),
     AI_APP_SKILL_BOOK_TRANSLATION: (AI_APP_OPENAI_PROVIDER, AI_APP_OPENAI_MODEL),
     AI_APP_LIBRARY_QA: (AI_APP_OPENAI_PROVIDER, AI_APP_OPENAI_MODEL),
 }
+_ATTENDANCE_APP_IDS = frozenset({
+    AI_APP_ATTENDANCE_PRECHECK, AI_APP_NOTE_SHEET_EXCEL_IMPORT, AI_APP_NOTE_SHEET_CLOCKIN_LINK_DETECTION,
+})
 _OPENAI_DEFAULT_APP_IDS = frozenset(
     key for key, (provider, _) in _AI_APP_DEFAULTS.items() if provider == AI_APP_OPENAI_PROVIDER
 )
@@ -221,6 +224,8 @@ def _is_codex_cli_provider(value: Any) -> bool:
 
 
 def _coerce_app_config_for_app(app_id: str, item: dict[str, Any]) -> dict[str, Any]:
+    if app_id in _ATTENDANCE_APP_IDS:
+        return {**item, 'provider': AI_APP_CODEX_CLI_PROVIDER, 'model': AI_APP_CODEX_DEFAULT_MODEL}
     provider = str(item.get('provider') or '').strip().lower()
     if provider == 'custom-hahamodel' or provider.startswith('custom-hahamodel-'):
         return {**item, 'provider': AI_APP_OPENAI_PROVIDER, 'model': AI_APP_OPENAI_MODEL}
@@ -434,6 +439,10 @@ def resolve_ai_app_runtime_config(
             if current_user is not None
             else _default_app_config(normalized_app_id)
         )
+        if normalized_app_id in _ATTENDANCE_APP_IDS:
+            return {'app': app_id, 'resource': 'codex', 'provider': AI_APP_CODEX_CLI_PROVIDER,
+                    'model': None, 'api_key': None, 'base_url': None, 'extra_providers': (),
+                    'resource_scope': 'local', 'system_resource_id': None}
         configured_provider = str(app_config.get("provider") or "").strip().lower()
         resolved_provider = (provider or configured_provider or get_default_ai_provider_id()).strip().lower()
         if resolved_provider in {AI_APP_DEEPSEEK_PROVIDER, OPENCODE_GO_PROVIDER_ID}:

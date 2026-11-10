@@ -36,7 +36,7 @@ def test_relay_lines_only_when_relay_happened():
     relaying = render(running=live(relays=2))
     assert '接口不稳定，正在续流' in relaying and '换新会话' not in relaying
     handed = render(running=live(generation=1))
-    assert '已换新会话接着做' in handed and '正在续流' not in handed
+    assert '换新会话' not in handed and '正在续流' not in handed
     for text in (relaying, handed, render(running=live(relays=1, generation=2))):
         assert_business_only(text)
 
@@ -49,7 +49,7 @@ def test_finished_states():
     assert render(stopped).endswith('状态：已停止（10-29 11:04）')
     failed = {'status': 'failed', 'started': T - 60, 'finished': T,
               'error': 'API Error: 502 status code (no body)'}
-    assert render(failed).endswith('状态：失败（10-29 11:04），接口持续不稳定，自动重试和换会话都没成功')
+    assert render(failed).endswith('状态：失败（10-29 11:04），接口持续不稳定，原会话重试未成功')
     uncertain = {'status': 'failed', 'started': T, 'finished': T, 'error': '发送结果不确定，未自动重发'}
     assert render(uncertain).endswith('状态：已完成（10-29 11:04），但回复可能没发出去，没有自动重发')
     cx = render(replied, chat={**CHAT, 'agent': 'cx', 'enabled': False})
@@ -63,28 +63,8 @@ def test_failure_reasons_are_plain_words():
     assert failure_reason('usage limit reached') == '智能体额度用完了'
     assert failure_reason('stalled: no events for 900s') == '长时间没有动静，已自动停止'
     assert failure_reason('reconnecting over 300s: Reconnecting... waiting for network') == \
-        '接口持续不稳定，自动重试和换会话都没成功'
+        '接口持续不稳定，原会话重试未成功'
     assert failure_reason('weird') == '处理出错'
-
-
-def cc_tool(name, **arguments):
-    return {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': name, 'input': arguments}]}}
-
-
-def test_cc_progress_translation():
-    long_command = 'uv run python -m backend.core.skilldep_materials.finalize --stage accepted --all ' + 'x' * 40
-    assert progress_text(cc_tool('Bash', command=long_command)) == f'正在运行命令 {long_command[:60]}…'
-    assert progress_text(cc_tool('Read', file_path=r'C:\home\chenkunze\slns\codeyun\backend\core\a.py')) == '正在读文件 a.py'
-    assert progress_text(cc_tool('Edit', file_path='/x/y/worker.py')) == '正在修改 worker.py'
-    assert progress_text(cc_tool('Write', file_path='C:/t/new.md')) == '正在修改 new.md'
-    assert progress_text(cc_tool('Grep', pattern='def x')) == progress_text(cc_tool('Glob', pattern='*.py')) == '正在搜索'
-    assert progress_text(cc_tool('WebSearch', query='q')) == progress_text(cc_tool('WebFetch', url='u')) == '正在查资料'
-    assert progress_text(cc_tool('Agent', prompt='p')) == progress_text(cc_tool('Task', prompt='p')) == '正在派子任务'
-    assert progress_text(cc_tool('TodoWrite', todos=[])) == '正在使用工具 TodoWrite'
-    text = {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': '先看一下现有的素材目录，' * 10}]}}
-    assert progress_text(text).startswith('正在写：先看一下现有的素材目录') and len(progress_text(text)) <= 4 + 61
-    assert progress_text({'type': 'user', 'message': {'content': [{'type': 'tool_result'}]}}) == ''
-    assert progress_text({'type': 'system', 'subtype': 'init'}) == ''
 
 
 def test_cx_progress_translation():

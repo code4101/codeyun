@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChevronIcon from '@lingnet/ChevronIcon.vue'
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import type { FanxiuSubtaskNode, FanxiuSubtaskTreeResponse } from '@/api/fanxiu/scheduler';
@@ -49,7 +50,7 @@ const openLogs = (node: FanxiuSubtaskNode) => {
   <tr v-for="{ node, depth } in rows" :key="node.id" class="subtask-row" :class="{ 'is-running-leaf': node.kind === 'subtask' && node.status === 'running', 'is-group': node.kind !== 'subtask' }">
     <td class="subtask-name-cell" :style="{ '--tree-depth': depth }">
       <div class="tree-name">
-        <button v-if="node.children.length" type="button" class="tree-toggle" :aria-expanded="isExpanded(node)" :aria-label="`${isExpanded(node) ? '折叠' : '展开'}${node.label}`" @click="expansion[node.id] = !isExpanded(node)">{{ isExpanded(node) ? '⌄' : '›' }}</button>
+        <button v-if="node.children.length" type="button" class="tree-toggle" :aria-expanded="isExpanded(node)" :aria-label="`${isExpanded(node) ? '折叠' : '展开'}${node.label}`" @click="expansion[node.id] = !isExpanded(node)"><ChevronIcon :direction="isExpanded(node) ? 'down' : 'right'" /></button>
         <span v-else class="tree-spacer" />
         <button type="button" class="node-name" @click="selectedId = node.id">{{ node.label }}</button>
         <span v-if="node.kind !== 'subtask'" class="node-count">{{ subtaskLeafCount(node.children) }} 项</span>

@@ -197,7 +197,7 @@ class DirectStore:
             return turn
 
     def accept_turn(self, turn_id: int) -> bool:
-        """cc 已接收本轮输入：游标前移到本轮 through_seq，这些消息永不再提交。幂等。"""
+        """运行时已接收本轮输入：游标前移到本轮 through_seq，这些消息永不再提交。幂等。"""
         with self.transaction() as conn:
             row = conn.execute('SELECT chat_key,through_seq,accepted FROM turns WHERE id=?', (turn_id,)).fetchone()
             if row is None or row['accepted'] is not None:
@@ -209,7 +209,7 @@ class DirectStore:
             return True
 
     def steer_turn(self, turn_id: int, *, seqs: list[int], through_seq: int, prompt: str = '') -> bool:
-        """cc 已回显插进本轮的补充：并入本轮 seqs，游标前移到 through_seq，这些消息不再提交。"""
+        """运行时已确认插进本轮的补充：并入本轮 seqs，游标前移到 through_seq，这些消息不再提交。"""
         with self.transaction() as conn:
             row = conn.execute('SELECT chat_key,seqs,through_seq FROM turns WHERE id=?', (turn_id,)).fetchone()
             if row is None or through_seq <= row['through_seq']:
@@ -296,6 +296,11 @@ class DirectStore:
 
     def latest_turn(self, key: str) -> dict | None:
         return self._one_turn('SELECT * FROM turns WHERE chat_key=? ORDER BY id DESC LIMIT 1', (key,))
+
+    def session_initialized(self, key: str, session_id: str) -> bool:
+        """An accepted persistent thread must resume even if its local file is unavailable."""
+        return self._one_turn('SELECT * FROM turns WHERE chat_key=? AND session_id=? AND accepted IS NOT NULL LIMIT 1',
+                              (key, session_id)) is not None
 
     def running_turn(self, key: str) -> dict | None:
         return self._one_turn("SELECT * FROM turns WHERE chat_key=? AND status='running'", (key,))

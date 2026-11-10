@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChevronIcon from '@lingnet/ChevronIcon.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MessageContent from './MessageContent.vue'
@@ -132,7 +133,7 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer) })
       <template #chats>
         <div class="navigation"><button class="new-chat" @click="newChat()">＋ 新建聊天</button><input v-model="search" aria-label="搜索聊天" placeholder="搜索项目与聊天…" /></div>
         <ResourceExplorer :nodes="nodes" :selected-id="selected" :compact-folders="false" label="项目与聊天" @open="open($event.id)" @toggle="(path, expanded) => path.forEach(node => expanded ? collapsed.delete(node.id) : collapsed.add(node.id))">
-          <template #icon="{ node }"><span v-if="node.kind === 'directory'" class="tree-icon">{{ node.expanded ? '▾' : '▸' }}</span></template>
+          <template #icon="{ node }"><span v-if="node.kind === 'directory'" class="tree-icon"><ChevronIcon :direction="node.expanded ? 'down' : 'right'" /></span></template>
           <template #label="{ row }"><span>{{ row.label }}</span><i v-if="chats.find(chat => chat.id === row.id)?.status === 'active'" class="running" /></template>
           <template #actions="{ node }"><button v-if="node.kind === 'directory' && projectFor(node)" class="project-new" :aria-label="`在 ${node.name} 中新建会话`" :title="`在 ${node.name} 中新建会话`" @click.stop="newChat(projectFor(node)!.projectId)" @keydown.stop>＋</button></template>
         </ResourceExplorer>

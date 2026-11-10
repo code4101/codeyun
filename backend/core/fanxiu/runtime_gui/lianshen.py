@@ -26,9 +26,18 @@ def activate_lianshen_choice(context):
         raise RuntimeError('炼神抉择当前不可升级')
     if before['selected_index'] != 1:
         yield from context.wait_click(774, '左侧分支')
-    selected = read_lianshen_choice()
-    if selected['selected_id'] != target['talent_id'] or selected['can_activate'] is not True:
-        raise RuntimeError('炼神左侧抉择未就绪')
+    # Selection sends one action; the panel updates its selected ID and
+    # _CanActive asynchronously. Observe readiness without resending the click.
+    deadline = time.monotonic() + 10
+    while True:
+        selected = read_lianshen_choice()
+        if selected['candidates'] != before['candidates'] or selected['type'] != before['type']:
+            raise RuntimeError('炼神抉择候选改变，保留现场')
+        if selected['selected_id'] == target['talent_id'] and selected['can_activate'] is True:
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError('炼神左侧抉择未就绪')
+        yield from context.wait_action_settle(.3)
     yield from context.wait_click(774, '激活')
     yield from context.wait_scene([771], wait=15)
     after = read_lianshen_tree(all_tabs=True)
@@ -80,12 +89,39 @@ def _enter_node(context, nodes, target):
             yield from close_lianshen_detail(context)
     box = context.shape(771, '节点窗口').box()
     viewport = (box['x'], box['y'], box['w'], box['h'])
+    icon = context.shape(771, '节点图标参考').box()
+    progress = context.shape(771, '节点进度参考').box()
+    progress_dx = progress['x'] + progress['w']/2 - icon['x'] - icon['w']/2
+    progress_dy = progress['y'] + progress['h']/2 - icon['y'] - icon['h']/2
+    choice_template = context.shape(979, '抉择文字') if any(n['requires_choice'] for n in nodes) else None
 
     def observe():
-        return tree_progress_labels(
+        labels = tree_progress_labels(
             context.full_frame_ocr_tokens(context.cur_frame(update=True)),
-            viewport=viewport, include_choice=True,
+            viewport=viewport,
         )
+        if choice_template is not None:
+            # The diagonal 抉择 glyph is on the icon, not on the numeric
+            # progress baseline; full-frame OCR omits it even in a clear frame.
+            # Supply its image anchor on the same baseline as numeric labels.
+            # This only locates the popup: its native candidate IDs still gate
+            # activation below. A missing glyph is a valid offscreen result.
+            try:
+                cx, cy = context.shape_center_in_box(979, choice_template, box)
+            except RuntimeError as exc:
+                if '浮动 shape 未唯一匹配实时中心' not in str(exc):
+                    raise
+            else:
+                choice_label = {'text': '抉择', 'x': cx + progress_dx - progress['w']/2,
+                                'y': cy + progress_dy - progress['h']/2,
+                                'w': progress['w'], 'h': progress['h']}
+                # Preserve OCR's existing row clustering and left-to-right
+                # ordering; raw y sorting would reverse jittered same-row text.
+                index = next((i for i, label in enumerate(labels)
+                              if label['y'] + label['h']/2 > cy + progress_dy
+                              + max(label['h'], progress['h'])/2), len(labels))
+                labels.insert(index, choice_label)
+        return labels
 
     def scroll(direction):
         yield from context.scroll_shape_content(
@@ -124,8 +160,6 @@ def _enter_node(context, nodes, target):
     label = found['label']
     # OCR 字高受字体、缩放和分数长度影响，不能表示图标到进度的距离。
     # 使用实帧标注的两个控件中心偏移，沿已唯一对齐的当前进度定位图标。
-    icon = context.shape(771, '节点图标参考').box()
-    progress = context.shape(771, '节点进度参考').box()
     click_x = label['x'] + label['w']/2 + icon['x'] + icon['w']/2 - progress['x'] - progress['w']/2
     click_y = label['y'] + label['h']/2 + icon['y'] + icon['h']/2 - progress['y'] - progress['h']/2
     if not (viewport[0] <= click_x <= viewport[0]+viewport[2]

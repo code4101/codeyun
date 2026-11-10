@@ -8,11 +8,11 @@ from backend.core.agents.background import build_incident_prompt
 from backend.core.ai.app_config import resolve_ai_app_runtime_config
 
 
-def test_attendance_defaults_to_single_local_cc():
+def test_attendance_defaults_to_single_local_codex():
     plan = resolve(business='attendance')
-    assert plan['main'] == 'cc' and plan['aux'] is None
-    for pair in ('codex', 'ds', 'cc+ds'):
-        with pytest.raises(ValueError, match='cc'):
+    assert plan['main'] == 'codex' and plan['aux'] is None
+    for pair in ('cc', 'ds', 'cc+ds'):
+        with pytest.raises(ValueError, match='codex'):
             dispatch_agent_task(AgentTaskRequest('test', 'test', 'test', business='attendance', pair=pair))
 
 
@@ -20,7 +20,7 @@ def test_attendance_defaults_to_single_local_cc():
 def test_attendance_app_ignores_historical_provider_and_credentials(app):
     result = resolve_ai_app_runtime_config(session=None, current_user=None, app_id=app,
         provider='deepseek', model='historical-model', base_url='https://example.invalid', api_key='synthetic')
-    assert result['provider'] == 'cc'
+    assert result['provider'] == 'codex-cli'
     assert result['model'] is None and result['api_key'] is None and result['base_url'] is None
     assert result['extra_providers'] == ()
 
@@ -30,3 +30,11 @@ def test_attendance_prompts_and_groups_use_the_attendance_boundary():
                                                   completion_criteria=('formal readback verified',)))
     assert '考勤技能' in prompt and '资金动作' in prompt
     assert 'Kernel/Cell' not in prompt
+
+
+def test_attendance_dispatch_uses_durable_codex_owner(monkeypatch):
+    import backend.core.agents.background as background
+    seen = []
+    monkeypatch.setattr(background, 'dispatch_codex', lambda request, **kw: seen.append(request) or {'provider': 'codex'})
+    result = dispatch_agent_task(AgentTaskRequest('test', 'test', 'test', business='attendance'))
+    assert result['provider'] == 'codex' and len(seen) == 1

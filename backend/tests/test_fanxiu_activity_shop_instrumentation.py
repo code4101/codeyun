@@ -85,3 +85,13 @@ def test_reward_layout_without_currency_filter_is_not_ambiguous():
     row,layout=activity_shop._canonical_shop_row(raw,shop_base_id=620000)
     assert layout=='reward'
     assert (row[6],row[7])==(100,37130501)
+
+
+def test_free_reward_row_requires_matching_currency():
+    raw = [None,41000026,41000018,4001,2009101,1,None,None,19002,2,1,
+           None,'SpecifyTalismanPinLevel|37_54','CL|999',2,1,None,None,63]
+    row, layout = activity_shop._canonical_shop_row(raw,shop_base_id=4001,currency_type=19002)
+    assert layout == 'reward'
+    assert (row[6],row[7],row[9]) == (0,19002,1)
+    assert activity_shop._canonical_shop_row(raw,shop_base_id=4001,currency_type=16001) is None
+    assert activity_shop._canonical_shop_row(raw,shop_base_id=4001) is None

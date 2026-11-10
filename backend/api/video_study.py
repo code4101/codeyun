@@ -13,6 +13,18 @@ from backend.core.video_study import load_study, study_media_path
 router = APIRouter()
 
 
+@router.get("/{video_id}/online")
+def online(video_id: str, refresh: bool = False, user=Depends(get_current_user_from_token)):
+    from backend.core.bilibili_stream import resolve_bilibili_stream
+    try:
+        return resolve_bilibili_stream(video_id, refresh=refresh)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    except Exception:
+        # Browser exceptions can contain signed URLs; never echo them to clients.
+        raise HTTPException(503, "连接 B 站失败，请重新连接或切换本地视频")
+
+
 @router.get("/{video_id}")
 def get_study(video_id: str, user=Depends(get_current_user_from_token)):
     try:

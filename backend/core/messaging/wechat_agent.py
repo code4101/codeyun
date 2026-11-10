@@ -20,7 +20,6 @@ import xml.etree.ElementTree as ET
 
 from filelock import FileLock
 
-from backend.core.codex.wechat_agent import CodexWechatClient
 from backend.core.messaging.wechat_agent_store import AgentStore, is_sqlite_busy, is_sqlite_io_error
 from backend.core.messaging.wechat_agent_memory import WechatAgentMemoryDiagnostics, aggregate_client_event_stats
 from backend.core.messaging.wechat_content import MessageContentResolver, IMAGE_WAIT_INSTRUCTION, is_image_message
@@ -206,16 +205,14 @@ def describe_health(status: dict, config: dict) -> dict:
 
 
 class WechatAgentService:
-    def __init__(self, config: dict, *, store: AgentStore | None = None, source_factory=None, client_factory=CodexWechatClient, sender=None,
-                 image_sender=None, file_sender=None, claude_client_factory=None, quote_sender=None):
+    def __init__(self, config: dict, *, store: AgentStore | None = None, source_factory=None, sender=None,
+                 image_sender=None, file_sender=None, quote_sender=None):
         if config.get('hooks'):
             raise ValueError('旧 hook 已退役，请通过 direct.json 配置聊天')
         config = dict(config)
         self.config = config
         self.store = store or AgentStore(agent_root() / "events.sqlite")
         self.source_factory = source_factory
-        self.client_factory = client_factory
-        self.claude_client_factory = claude_client_factory
         self.sender = sender
         self.image_sender = image_sender
         self.file_sender = file_sender
@@ -232,8 +229,7 @@ class WechatAgentService:
         self.last_error = None
         self.last_poll_at = None
         self.owner_lock = None
-        self.content = MessageContentResolver()
-        self.direct = None  # 直连机器人运行时（wechat_direct），与 hooks 相互独立
+        self.direct = None  # 唯一聊天执行器
         self.memory = WechatAgentMemoryDiagnostics(config.get('memory_diagnostics'))
         for account in config.get('accounts', []):
             cursor = 'group_registration_cursor:' + account
@@ -408,7 +404,6 @@ class WechatAgentService:
         self.stop_event.set()
         if self.direct is not None:
             self.direct.close()
-        self.content.close()
         for thread in self.workers:
             thread.join(timeout=5)
         for client in self.clients:

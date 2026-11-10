@@ -608,10 +608,15 @@ function onStatus(value: string) {
 // Warm the document editor chunk (~270 KB) after the first canvas shows (status precedes it), so it
 // never competes with the canvas plugin for bandwidth; an empty workspace warms it after a while.
 let warmed = false
+const editorWarm = ref(false)
 function warmDocumentEditor() {
   if (warmed) return
   warmed = true
-  const warm = () => void import('./LinkedDocumentPanel.vue').catch(() => {})
+  const warm = () => {
+    editorWarm.value = true
+    detailsTool.value?.warm()
+    void import('./LinkedDocumentPanel.vue').catch(() => {})
+  }
   'requestIdleCallback' in window ? window.requestIdleCallback(warm, { timeout: 5000 }) : setTimeout(warm, 2000)
 }
 onMounted(() => setTimeout(warmDocumentEditor, 15000))
@@ -696,7 +701,7 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
         </div>
       </template>
       <template #details>
-        <NodeDetailsTool :key="documentId" ref="detailsTool" :inert="referenceBusy || undefined" :pending-host="pendingHost" :node="details" :read-only="current?.role === 'viewer'" @change="editDetails" @document="nodeDocument" />
+        <NodeDetailsTool :key="documentId" ref="detailsTool" :warm-editor="editorWarm" :inert="referenceBusy || undefined" :pending-host="pendingHost" :node="details" :read-only="current?.role === 'viewer'" @change="editDetails" @document="nodeDocument" />
       </template>
       <EditorTabs v-show="showWorkbench" :tabs="tabs" :evict="closeTab" :eviction-paused="busy" :active="settingsActive ? 'view:settings' : auxiliary.active ? `aux:${auxiliary.active}` : currentTabId" @activate="activateTab" @close="closeTab" @move="moveTab" @contextmenu="tabContext" />
       <div v-if="leaveFailure && leaveFailure.id !== documentId" class="error" role="alert">「{{ leaveFailure.title }}」未保存：{{ leaveFailure.message }} <button @click="() => { const doc = documents.find(item => item.id === leaveFailure?.id); if (doc) void open(doc) }">切回该图</button></div>

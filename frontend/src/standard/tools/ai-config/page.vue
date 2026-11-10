@@ -814,6 +814,7 @@
 
 <script setup lang="ts">
 import DsPrivacyPanel from './DsPrivacyPanel.vue'
+import { RESOURCE_MODEL_ALIASES } from '@lingnet/modelAliases'
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Hide, Minus, Plus, QuestionFilled, RefreshRight, Setting, View } from '@element-plus/icons-vue'
@@ -1439,9 +1440,6 @@ function resolveResourceVendor(name: string) {
 
 // 只归并 OpenRouter 式厂家前缀（anthropic/claude-opus-4.6）与点/横线写法差异（4.6 与 4-6）
 // 同一模型在不同渠道的叫法，归并到较规范的 id（DS 渠道的 deepseek-flash 即 OpenCode Go 的 deepseek-v4.1-flash）
-const RESOURCE_MODEL_ALIASES: Record<string, string> = {
-  'deepseek-flash': 'deepseek-v4.1-flash',
-}
 
 function parseResourceModel(rawName: string) {
   const plainName = rawName.trim().toLowerCase().replace(/^.*\//, '')

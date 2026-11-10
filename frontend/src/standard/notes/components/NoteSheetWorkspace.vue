@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChevronIcon from '@lingnet/ChevronIcon.vue'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -29281,7 +29282,7 @@ defineExpose({
         v-context-menu.prevent="openSheetWorkspaceViewLinkMenu"
       >
         <span>{{ sheetTitle }}</span>
-        <span class="sheet-name-menu-caret" aria-hidden="true">⌄</span>
+        <span class="sheet-name-menu-caret" aria-hidden="true"><ChevronIcon /></span>
       </button>
       <el-select
         v-if="shouldShowSheetWorkspaceViewSelect"
@@ -29732,7 +29733,7 @@ defineExpose({
                 aria-label="选择文字颜色"
                 @click.stop="toggleRichTextInlineToolbarColorPopover('text_color')"
               >
-                ▾
+                <ChevronIcon />
               </button>
             </span>
           </template>
@@ -29767,7 +29768,7 @@ defineExpose({
                 aria-label="选择背景高亮"
                 @click.stop="toggleRichTextInlineToolbarColorPopover('background_color')"
               >
-                ▾
+                <ChevronIcon />
               </button>
             </span>
           </template>
@@ -30877,7 +30878,7 @@ defineExpose({
                     :aria-label="entry.group.expanded ? '收起分组' : '展开分组'"
                     @click="toggleColumnFilterOptionGroup(entry.group.key)"
                   >
-                    {{ entry.group.expanded ? '▾' : '▸' }}
+                    <ChevronIcon :direction="entry.group.expanded ? 'down' : 'right'" />
                   </button>
                   <label class="sheet-column-filter-option-row sheet-column-filter-option-row-group">
                     <input

@@ -67,6 +67,30 @@ for (const [role, expected] of [['editor', true], ['viewer', false]]) {
 
 const pane = () => document.querySelector('#app')
 
+test('canvas idle warming boots the runtime even before a node is selected', async () => {
+  const previous = typed.type
+  const app = createApp({ setup: () => () => h(Tool, { node: null, warmEditor: true }) })
+  app.mount('#app'); await nextTick()
+  assert.notEqual(typed.type, previous)
+  app.unmount()
+})
+
+test('a blank node warms the local editor before edit or allocation and reuses it', async () => {
+  globalThis.localStorage = dom.window.localStorage; localStorage.clear()
+  let created = 0
+  const host = { graphId: 'warm', create: async () => { created++; return '42' }, save: async () => {} }
+  const node = ref({ id: 'warm1', title: 'N', value: [] }), tool = ref()
+  const app = createApp({ setup: () => () => h(Tool, { ref: tool, node: node.value, pendingHost: host }) })
+  app.mount('#app'); await nextTick()
+  const warmedType = typed.type
+  assert.equal(typeof warmedType, 'function', 'runtime mounted while still reading')
+  assert.equal(tool.value.editing, false)
+  await tool.value.toggleMode(); await nextTick()
+  assert.equal(typed.type, warmedType, 'edit reuses the warmed editor')
+  assert.equal(created, 0); assert.equal(localStorage.length, 0)
+  app.unmount(); localStorage.clear()
+})
+
 test('a blank node reads as an empty pane with no body actions and creates nothing', async () => {
   control.role = 'editor'
   const { app, node, tool, requests } = mountTool()
