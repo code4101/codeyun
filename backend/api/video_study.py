@@ -4,6 +4,7 @@ from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 from jose import JWTError, jwt
+from pydantic import BaseModel, Field
 
 from backend.core.access.auth import (
     ALGORITHM, SECRET_KEY, create_access_token, get_current_user_from_token,
@@ -11,6 +12,50 @@ from backend.core.access.auth import (
 from backend.core.video_study import load_study, study_media_path
 
 router = APIRouter()
+
+
+class SubtitleEdits(BaseModel):
+    revision: int = Field(ge=0)
+    texts: list[str] = Field(max_length=20000)
+
+
+@router.get('/{video_id}/danmaku')
+def danmaku(video_id: str, user=Depends(get_current_user_from_token)):
+    from backend.core.video_study_tools import get_video_danmaku
+    try:
+        return get_video_danmaku(video_id)
+    except Exception:
+        raise HTTPException(503, 'B 站弹幕暂时无法加载，请重试')
+
+
+@router.get('/{video_id}/comments')
+def comments(video_id: str, page: int = Query(1, ge=1), sort: str = Query('hot', pattern='^(hot|new)$'),
+             root: int | None = Query(None, ge=1), user=Depends(get_current_user_from_token)):
+    from backend.core.video_study_tools import get_video_comments
+    try:
+        return get_video_comments(video_id, page, sort, root)
+    except Exception:
+        raise HTTPException(503, '评论加载失败，请稍后重试')
+
+
+@router.get('/{video_id}/my-subtitles')
+def my_subtitles(video_id: str, user=Depends(get_current_user_from_token)):
+    from backend.core.video_study_tools import personal_subtitles
+    try:
+        return personal_subtitles(video_id, user.id)
+    except (ValueError, FileNotFoundError):
+        raise HTTPException(404, '字幕不存在')
+
+
+@router.put('/{video_id}/my-subtitles')
+def save_my_subtitles(video_id: str, body: SubtitleEdits, user=Depends(get_current_user_from_token)):
+    from backend.core.video_study_tools import personal_subtitles
+    try:
+        return personal_subtitles(video_id, user.id, texts=body.texts, revision=body.revision)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+    except FileNotFoundError:
+        raise HTTPException(404, '字幕不存在')
 
 
 @router.get("/{video_id}/online")

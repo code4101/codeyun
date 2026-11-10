@@ -1,8 +1,8 @@
 <template>
-  <div class="temperature-page">
+  <section id="hardware-temperature" class="temperature-section">
     <header class="page-header">
       <div>
-        <h1>设备温度</h1>
+        <h2>设备温度</h2>
         <p>CodeYun 本机采集 · CPU、GPU 与硬盘当前温度</p>
       </div>
       <div class="live-state" :class="snapshotStatusClass">
@@ -60,7 +60,7 @@
     <p v-if="statusNote" class="status-note" :class="snapshotStatusClass">
       {{ statusNote }}
     </p>
-  </div>
+  </section>
 </template>
 
 <script setup lang="ts">
@@ -178,12 +178,10 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.temperature-page {
+.temperature-section {
   box-sizing: border-box;
-  height: 100%;
   min-height: 0;
-  overflow: auto;
-  padding: 24px 28px 36px;
+  padding: 0;
   color: var(--el-text-color-primary);
 }
 
@@ -196,9 +194,9 @@ onBeforeUnmount(() => {
   margin-bottom: 22px;
 }
 
-.page-header h1 {
+.page-header h2 {
   margin: 0;
-  font-size: 24px;
+  font-size: 18px;
   line-height: 1.25;
   font-weight: 650;
 }
@@ -360,7 +358,7 @@ onBeforeUnmount(() => {
 .status-note.is-error { color: var(--el-color-danger); }
 
 @media (max-width: 820px) {
-  .temperature-page { padding: 18px 16px 28px; }
+  .temperature-section { padding: 18px 16px 28px; }
   .page-header { align-items: flex-start; }
   .table-header { display: none; }
   .device-row {

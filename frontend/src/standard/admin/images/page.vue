@@ -32,7 +32,7 @@
                   class="metric-subset"
                   :title="dashboardStats.attachments_path || ''"
                 >
-                  含附件 {{ formatSize(dashboardStats.total_size_bytes) }} / {{ dashboardStats.total_file_count }} 个
+                  含附件 {{ formatSize(dashboardStats.total_size_bytes) }} / {{ formatChineseCompactNumber(dashboardStats.total_file_count) }} 个
                 </span>
               </div>
             </el-card>
@@ -48,7 +48,7 @@
             </el-card>
             <el-card shadow="hover" class="metric-card">
               <template #header><div class="card-header"><span>笔记总数</span></div></template>
-              <div class="metric-value">{{ dashboardStats?.total_note_count || 0 }}</div>
+              <div class="metric-value">{{ formatChineseCompactNumber(dashboardStats?.total_note_count || 0) }}</div>
               <div class="metric-desc">篇笔记</div>
             </el-card>
             <el-card shadow="hover" class="metric-card health-card">
@@ -97,10 +97,10 @@
                 </span>
                 <span><strong>磁盘占用</strong>{{ formatSize(activeUsage.allocated_size_bytes) }}</span>
                 <span><strong>逻辑大小</strong>{{ formatSize(activeUsage.logical_size_bytes) }}</span>
-                <span><strong>文件</strong>{{ activeUsage.file_count }}</span>
-                <span><strong>目录</strong>{{ activeUsage.directory_count }}</span>
+                <span><strong>文件</strong>{{ formatChineseCompactNumber(activeUsage.file_count) }}</span>
+                <span><strong>目录</strong>{{ formatChineseCompactNumber(activeUsage.directory_count) }}</span>
                 <span v-if="activeUsage.inaccessible_count" class="summary-warning">
-                  <strong>跳过</strong>{{ activeUsage.inaccessible_count }}
+                  <strong>跳过</strong>{{ formatChineseCompactNumber(activeUsage.inaccessible_count) }}
                 </span>
                 <span><strong>耗时</strong>{{ formatElapsed(activeUsage.elapsed_ms) }}</span>
                 <span><strong>来源</strong>{{ usageSourceLabel(activeUsage.source) }}</span>
@@ -178,8 +178,12 @@
                 <el-table-column label="逻辑大小" width="120">
                   <template #default="scope">{{ formatSize(scope.row.logical_size_bytes) }}</template>
                 </el-table-column>
-                <el-table-column prop="file_count" label="文件" width="80" />
-                <el-table-column prop="directory_count" label="目录" width="80" />
+                <el-table-column prop="file_count" label="文件" width="80">
+                  <template #default="scope">{{ formatChineseCompactNumber(scope.row.file_count) }}</template>
+                </el-table-column>
+                <el-table-column prop="directory_count" label="目录" width="80">
+                  <template #default="scope">{{ formatChineseCompactNumber(scope.row.directory_count) }}</template>
+                </el-table-column>
                 <el-table-column prop="path" label="路径" min-width="260" show-overflow-tooltip />
               </el-table>
               <el-empty v-else-if="!usageLoading" description="暂无目录统计" />
@@ -290,7 +294,7 @@
               <div class="maintenance-content">
                  <div class="actions-bar">
                     <div class="stats-text" v-if="maintenanceStatus">
-                      发现 <span class="highlight">{{ maintenanceStatus.orphan_count }}</span> 个，
+                      发现 <span class="highlight">{{ formatChineseCompactNumber(maintenanceStatus.orphan_count) }}</span> 个，
                       共 <span class="highlight">{{ formatSize(maintenanceStatus.orphan_size) }}</span>
                     </div>
                     <el-button 
@@ -350,6 +354,7 @@ import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { QuestionFilled } from '@element-plus/icons-vue';
 import AnalysisTable from './components/AnalysisTable.vue';
+import { formatChineseCompactNumber, formatCompactSignificant } from '@/utils/numberFormat';
 import { 
   fetchStorageDashboard,
   fetchWorkspaceUsage,
@@ -437,7 +442,7 @@ const formatSize = (bytes: number) => {
   const k = 1024;
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
   const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k)));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  return formatCompactSignificant(bytes / Math.pow(k, i)) + ' ' + sizes[i];
 };
 
 const formatTime = (timestamp: number) => {

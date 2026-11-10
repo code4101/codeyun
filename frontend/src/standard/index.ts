@@ -414,13 +414,6 @@ export const standardPageRegistry: AppPageDefinition[] = [
     requiresAuth: true,
   },
   {
-    routeName: 'HardwareTemperature',
-    pageLayout: 'workspace',
-    canonicalPath: '/cluster/hardware-temperature',
-    component: () => import('./cluster/hardware-temperature/page.vue'),
-    requiresAuth: true,
-  },
-  {
     routeName: 'DeviceFileBrowser',
     canonicalPath: '/cluster/files',
     component: () => import('./cluster/files/page.vue'),

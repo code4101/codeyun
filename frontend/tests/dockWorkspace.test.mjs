@@ -17,6 +17,8 @@ const compiled = await build({
   plugins: [{ name: 'vue-test', setup(builder) {
     builder.onResolve({ filter: /^element-plus$/ }, () => ({ path: pathToFileURL(path.join(frontend, 'node_modules/element-plus/es/index.mjs')).href, external: true }))
     builder.onResolve({ filter: /^vue$/ }, () => ({ path: vueURL, external: true }))
+    // Host-renderer tests replace DOM registration; contextMenu.test.ts covers the real touch recognizer.
+    builder.onLoad({ filter: /contextMenuDirective\.ts$/ }, () => ({ contents: `export const contextMenuDirective = { mounted(n,b) { n.props.onContextmenu=b.value }, updated(n,b) { n.props.onContextmenu=b.value } }`, loader: 'ts' }))
     builder.onLoad({ filter: /\.vue$/ }, async ({ path: filename }) => {
       const { descriptor, errors } = parse(await readFile(filename, 'utf8'), { filename })
       assert.deepEqual(errors, [])
@@ -72,7 +74,7 @@ test('tool state and mounted instance survive moves, region hiding, switching, r
   } })
   const App = defineComponent({ setup() {
     dock = useDockLayout('test-dock', tools)
-    return () => h(Workspace, { dock, mobileTools: mobileTools.value }, { default: () => h('article', '正文'), toc: () => h('div', '目录内容'), 'toc-title': () => h('a', '#42'), search: () => h(Search), info: () => h('div', '信息内容') })
+    return () => h(Workspace, { dock, mobileTools: mobileTools.value }, { default: () => h('article', '正文'), toc: () => h('div', '目录内容'), 'toc-title': () => h('a', '#42'), search: () => h(Search), info: () => h('div', '信息内容'), 'info-actions': () => h('button', { 'aria-label': '刷新信息' }, '刷新') })
   } })
   const app = renderer.createApp(App)
   app.directive('context-menu', {
@@ -105,6 +107,11 @@ test('tool state and mounted instance survive moves, region hiding, switching, r
     assert.equal(Boolean(heading), position !== 'bottom', 'bottom uses one named tab strip instead of a duplicate heading')
   }
   dock.move('search', 'bottom')
+  dock.move('info', 'bottom')
+  await nextTick()
+  const infoPane = all().find(n => n.props['data-dock-tool'] === 'info')
+  assert.equal(all(infoPane).some(n => n.type === 'strong'), false, 'bottom actions must not restore a duplicate title')
+  assert.ok(all(infoPane).some(n => n.props['aria-label'] === '刷新信息'), 'bottom actions remain available')
   dock.toggleRegion('bottom')
   await nextTick()
   assert.equal(dock.visible('search'), false)

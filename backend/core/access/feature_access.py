@@ -489,10 +489,14 @@ def _build_registry_tree_items(
         disabled_by_ancestor = parent_effective is False
 
         if current_user is not None and current_user.is_superuser:
-            local_decision: FeatureAccessDecision = "inherit"
+            # Superusers default to all features, but honor their explicit choices.
+            local_decision: FeatureAccessDecision = local_overrides.get(key, "inherit")
             inherited_effective_value = None
-            base_value = True
-            source: FeatureAccessSource = "superuser"
+            base_value = local_decision != "deny"
+            source: FeatureAccessSource = (
+                "explicit_deny" if local_decision == "deny" else
+                "explicit_allow" if local_decision == "allow" else "superuser"
+            )
         elif current_user is None:
             local_decision = local_overrides.get(key, "inherit")
             inherited_effective_value = None

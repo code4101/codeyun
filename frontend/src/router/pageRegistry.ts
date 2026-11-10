@@ -120,7 +120,8 @@ export const legacyRouteRedirects: LegacyRouteRedirectDefinition[] = [
   {
     scope: 'main',
     path: '/tools/hardware-temperature',
-    redirect: '/cluster/hardware-temperature',
+    alias: '/cluster/hardware-temperature',
+    redirect: to => ({ path: '/cluster/runtime', query: to.query, hash: '#hardware-temperature' }),
     requiresAuth: true,
     skipFeatureAccess: true,
   },

@@ -94,9 +94,6 @@ export const useFeatureAccessStore = defineStore('feature-access', {
       if (!key || !state.context) {
         return false
       }
-      if (state.context.subject.is_superuser) {
-        return true
-      }
       const item = state.context.flat_items[key]
       return Boolean(item?.effective_value)
     },

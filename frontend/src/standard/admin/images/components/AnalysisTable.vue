@@ -152,6 +152,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { Right } from '@element-plus/icons-vue';
+import { formatCompactSignificant } from '@/utils/numberFormat';
 import { ElMessage } from 'element-plus';
 import { previewOptimizedImage, confirmImageOptimization, OptimizedPreview } from '@/api/admin';
 
@@ -199,7 +200,7 @@ const formatSize = (bytes: number) => {
   const k = 1024;
   const sizes = ['B', 'KB', 'MB', 'GB'];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  return formatCompactSignificant(bytes / Math.pow(k, i)) + ' ' + sizes[i];
 };
 
 const formatTime = (timestamp: number) => {

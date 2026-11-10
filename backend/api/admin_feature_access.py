@@ -106,9 +106,6 @@ def update_user_feature_access_context(
     current_user: User = Depends(get_current_active_superuser),
 ):
     user = _get_target_user_or_404(session, user_id)
-    if user.is_superuser:
-        raise HTTPException(status_code=400, detail="超级管理员无需单独配置功能权限")
-
     save_feature_access_policy_overrides(
         session,
         subject_type=FEATURE_ACCESS_SUBJECT_USER,

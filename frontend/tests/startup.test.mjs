@@ -117,11 +117,13 @@ test('denied routes render 403 at the requested URL without mounting business pa
       ['/attendance-feedback?course=5034#form', '/kq5034/feedback?course=5034#form'],
       ['/attendance/configs?tab=account', '/kq5034/configs?tab=account'],
       ['/standalone/attendance/orders?order=12#detail', '/kq5034/orders?order=12&ui=1#detail'],
+      ['/cluster/hardware-temperature?ui=0', '/cluster/runtime?ui=0#hardware-temperature'],
+      ['/tools/hardware-temperature?ui=0', '/cluster/runtime?ui=0#hardware-temperature'],
     ]) {
       await router.push(legacy)
       assert.equal(router.currentRoute.value.fullPath, canonical)
       assert.ok(router.currentRoute.value.matched.length)
-      assert.equal(router.currentRoute.value.meta.accessDenied, canonical.includes('/configs') || canonical.includes('/orders') || canonical.includes('/notes/center') || canonical.includes('/tools/globe'))
+      assert.equal(router.currentRoute.value.meta.accessDenied, canonical.includes('/configs') || canonical.includes('/orders') || canonical.includes('/notes/center') || canonical.includes('/tools/globe') || canonical.includes('/cluster/runtime'))
     }
     for (const prefix of ['', '/standalone']) {
       await router.push(`${prefix}/system/my-account?tab=storage#usage`)

@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted, nextTick, computed, watch, defineAsyncComponent } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import DocPage from '@/components/DocPage.vue';
+import HardwareTemperatures from './HardwareTemperatures.vue';
 import SortableOrderHandle from '@/components/SortableOrderHandle.vue';
 import api, { getDeviceEntryPath } from '@/api';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -202,6 +203,13 @@ const resolveInitialRuntimeDeviceId = () => {
   return cachedDevice?.id || taskStore.devices[0]?.id || storedDeviceId;
 };
 const currentDeviceId = ref<string>(resolveInitialRuntimeDeviceId());
+// Old temperature links select the collecting host, even if a remote entry was cached.
+watch(() => [route.hash, taskStore.devices.find(device => device.mode === 'local')?.id], async ([hash, localId]) => {
+  if (hash !== '#hardware-temperature' || !localId) return;
+  currentDeviceId.value = localId;
+  await nextTick();
+  document.getElementById('hardware-temperature')?.scrollIntoView({ block: 'start' });
+}, { immediate: true, flush: 'post' });
 const primeRuntimeStatusCache = (deviceId: string) => {
   if (!deviceId || runtimeStatuses.value[deviceId]) {
     return false;
@@ -2202,6 +2210,8 @@ onUnmounted(() => {
         <div class="system-monitor-placeholder-body">滚动到此区域后加载</div>
       </div>
     </section>
+
+    <HardwareTemperatures v-if="currentDevice?.mode === 'local'" class="runtime-section" />
 
     <!-- Create Runtime Command Dialog -->
     <el-dialog v-model="jobCatalogDialogVisible" title="添加作业" width="640px">

@@ -7,6 +7,9 @@ from backend.models import User
 
 
 EXPECTED_DEFAULT_ANONYMOUS_KEYS = {
+    "fanxiu-shared-game",
+    "tools.body-map",
+    "notes.preparation",
     # Account data is an authenticated self-service page; admin siblings retain
     # their own deny defaults and superuser checks.
     "admin-tools",
@@ -248,7 +251,7 @@ def test_admin_feature_access_user_deny_parent_closes_descendants(client, sessio
     assert "cluster.files" not in payload["effective_keys"]
 
 
-def test_admin_feature_access_rejects_superuser_specific_override(client, session):
+def test_admin_feature_access_superuser_can_disable_and_restore_features(client, session):
     member = User(
         username="super-member",
         hashed_password="pw",
@@ -265,15 +268,22 @@ def test_admin_feature_access_rejects_superuser_specific_override(client, sessio
             f"/api/admin/feature-access/subjects/users/{member.id}",
             json={
                 "overrides": {
-                    "cluster.tasks": "allow",
+                    "cluster-tools": "deny",
                 }
             },
         )
+        assert response.status_code == 200
+        items = response.json()['flat_items']
+        assert items['cluster-tools']['effective_value'] is False
+        assert items['cluster.tasks']['effective_value'] is False
+        assert items['home']['effective_value'] is True
+        assert items['home']['source'] == 'superuser'
+        restored = client.put(
+            f"/api/admin/feature-access/subjects/users/{member.id}", json={'overrides': {}})
+        assert restored.status_code == 200
+        assert restored.json()['flat_items']['cluster.tasks']['effective_value'] is True
     finally:
         app.dependency_overrides.pop(get_current_active_superuser, None)
-
-    assert response.status_code == 400
-    assert response.json()["detail"] == "超级管理员无需单独配置功能权限"
 
 
 def test_feature_access_denied_note_api_returns_403(client):

@@ -19,7 +19,7 @@
         <div class="panel-header">
           <div class="panel-header-main">
             <h3 class="panel-title">权限主体</h3>
-            <p class="panel-subtitle">普通用户未单独配置时跟随游客基线，超管始终拥有全部功能权限。</p>
+            <p class="panel-subtitle">普通用户未单独配置时跟随游客基线，超管默认拥有全部功能权限，也可按节点关闭。</p>
           </div>
           <el-button
             :type="selectedSubject.kind === 'anonymous' ? 'primary' : 'default'"
@@ -185,35 +185,13 @@
           请选择要查看的权限主体。
         </div>
 
-        <div v-else-if="isSelectedSubjectReadonly" class="permission-readonly">
-          <el-alert
-            type="info"
-            :closable="false"
-            title="超级管理员恒有全部功能权限"
-            description="超管主体不需要单独配置功能树，这里仅做只读展示。"
-          />
-          <div class="permission-tree">
-            <FeatureAccessTreeNode
-              v-for="item in featureAccessContext.items"
-              :key="item.key"
-              :item="item"
-              :depth="0"
-              :subject-kind="selectedSubject.kind"
-              :collapsed-keys="permissionTreeCollapsedKeys"
-              disabled
-              @change-decision="handleFeatureDecisionChange"
-              @toggle-collapse="togglePermissionCollapse"
-            />
-          </div>
-        </div>
-
         <div v-else class="permission-tree">
           <FeatureAccessTreeNode
             v-for="item in featureAccessContext.items"
             :key="item.key"
             :item="item"
             :depth="0"
-            :subject-kind="selectedSubject.kind"
+            :subject-kind="selectedSubjectAccount?.is_superuser ? 'superuser' : selectedSubject.kind"
             :disabled="featureAccessSaving || directorySaving"
             :collapsed-keys="permissionTreeCollapsedKeys"
             @change-decision="handleFeatureDecisionChange"
@@ -564,7 +542,7 @@ const selectedSubjectSubtitle = computed(() => {
     return '未登录访问时生效的保底权限；未单独配置的普通用户默认跟随它。';
   }
   if (selectedSubjectAccount.value?.is_superuser) {
-    return '超级管理员恒有全部功能权限，当前为只读展示。';
+    return '超管默认全部允许；可在这棵功能树中关闭不需要的项目，恢复默认即可重新启用。';
   }
   return '当前账号未单独配置时跟随游客基线，可对目录树按节点做覆盖。';
 });
@@ -575,10 +553,6 @@ const selectedSubjectTagLabel = computed(() => {
   }
   return selectedSubjectAccount.value?.is_superuser ? '超级管理员' : '普通账号';
 });
-
-const isSelectedSubjectReadonly = computed(
-  () => Boolean(selectedSubjectAccount.value?.is_superuser),
-);
 
 const collectExpandablePermissionKeys = (items: FeatureAccessTreeItem[]): string[] => (
   items.flatMap((item) => (
@@ -776,7 +750,7 @@ const refreshRuntimeFeatureAccessIfNeeded = async () => {
 };
 
 const handleFeatureDecisionChange = async (key: string, decision: FeatureAccessDecision) => {
-  if (!featureAccessContext.value || featureAccessSaving.value || directorySaving.value || isSelectedSubjectReadonly.value) {
+  if (!featureAccessContext.value || featureAccessSaving.value || directorySaving.value) {
     return;
   }
 
@@ -1093,8 +1067,7 @@ onMounted(() => {
   border-bottom: 1px solid #f0f2f5;
 }
 
-.permission-state,
-.permission-readonly {
+.permission-state {
   padding: 16px;
 }
 

@@ -74,3 +74,34 @@ def test_online_api_auth_and_safe_failure(monkeypatch):
     response = client.get('/api/video-study/BV17C4P6CE5f/online')
     assert response.status_code == 503
     assert 'secret' not in response.text
+
+
+def test_personal_subtitles_owner_revision_and_timestamps(tmp_path, monkeypatch):
+    import pytest
+    from backend.core import video_study_tools as tools
+    monkeypatch.setattr(tools, 'study_directory', lambda _: tmp_path)
+    original = [{'start': 1.2, 'end': 3.4, 'text': 'original'}]
+    monkeypatch.setattr(tools, 'load_study', lambda _: {'segments': original})
+    assert tools.personal_subtitles('id', 1)['revision'] == 0
+    result = tools.personal_subtitles('id', 1, texts=['corrected'], revision=0)
+    assert result['segments'] == [{'start': 1.2, 'end': 3.4, 'text': 'corrected'}]
+    assert tools.personal_subtitles('id', 2)['segments'] == original
+    with pytest.raises(ValueError, match='另一个窗口'):
+        tools.personal_subtitles('id', 1, texts=['stale'], revision=0)
+    with pytest.raises(ValueError):
+        tools.personal_subtitles('id', 1, texts=[], revision=1)
+
+
+def test_comment_thread_normalization():
+    from backend.core.video_study_tools import comment_row
+    row = comment_row({'rpid': 1, 'rpid_str': '9007199254740999', 'member': {'uname': 'Author'},
+                       'content': {'message': 'At 20:00'}, 'rcount': 1,
+                       'replies': [{'rpid': 2, 'content': {'message': 'Reply'}}]})
+    assert row['id'] == '9007199254740999'
+    assert row['replies'][0]['text'] == 'Reply'
+
+def test_bilibili_danmaku_mapping():
+    from backend.core.video_study_tools import parse_danmaku
+    rows = parse_danmaku('<i><d p="2,4,25,16777215">底部 &amp; 文本</d><d p="1,1,25,255">滚动</d><d p="3,5,25,1">顶部</d><d p="4,7,25,1">特殊</d></i>')
+    assert [(r['time'], r['type']) for r in rows] == [(1, 0), (2, 2), (3, 1)]
+    assert rows[1]['text'] == '底部 & 文本'

@@ -52,6 +52,38 @@ def next_daily_xuanhuang_time(now: datetime | None = None) -> str:
     ).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def open_xuanhuang_recommended_boss(context: Any, *, view_timeout: float):
+    """Open the details of the boss marked by the live recommendation badge."""
+    deadline = time.monotonic() + view_timeout
+    while True:
+        view = yield from context.wait_scene_exact(
+            [417], timeout=max(0.0, deadline - time.monotonic()),
+            label="日常_玄荒：点击前复核推荐窗口",
+        )
+        match = context.find_ocr_text(
+            417, "推荐", in_shapes=["窗口"],
+            frame_data_url=view.frame_data_url, match_mode="exact",
+        )
+        if match is not None:
+            break
+        # The badge can disappear from OCR between the scrolling search and
+        # the click guard. Sample again without scrolling or reusing old coordinates.
+        if time.monotonic() >= deadline:
+            raise TimeoutError("日常_玄荒：点击前未确认唯一完整推荐标记")
+        yield from context.wait_action_settle(0.5)
+    # The badge is attached to the top right of the portrait on both map
+    # layouts. Clicking under the badge can land on a tier selector instead.
+    click_x, click_y = match.point(anchor="bottom_center", offset=(-1.5, 1.5), offset_unit="height")
+    frame = context.view(417).raw
+    if not (0 <= click_x < frame["width"] and 0 <= click_y < frame["height"]):
+        raise RuntimeError("日常_玄荒：推荐首领点击点超出当前帧，停止")
+    context.click_frame_point(417, click_x, click_y)
+    return (yield from context.wait_scene_exact(
+        [418], timeout=view_timeout, observation_scenes=[417],
+        label="日常_玄荒：等待挑战页 #418",
+    ))
+
+
 def leave_xuanhuang(context: Any, *, view_timeout: float = 60.0, stalled_battle: bool = False):
     """执行已获准的玄荒退出；离开确认统一由弹窗守护处理。
 
@@ -326,7 +358,7 @@ class DailyXuanhuangTaskMixin:
 
         match = yield from context.wait_ocr_any_text(
             417,
-            ("推", "荐"),
+            ("推荐",),
             in_shapes=["窗口"],
             padding=0,
             timeout_seconds=recommend_timeout_seconds,
@@ -342,7 +374,7 @@ class DailyXuanhuangTaskMixin:
             )
             match = yield from context.wait_ocr_any_text(
                 417,
-                ("推", "荐"),
+                ("推荐",),
                 in_shapes=["窗口"],
                 padding=0,
                 timeout_seconds=recommend_timeout_seconds * 3,
@@ -353,22 +385,9 @@ class DailyXuanhuangTaskMixin:
             raise TimeoutError(
                 f"日常_玄荒：3级完整滚动 {recommend_timeout_seconds:g} 秒，"
                 f"2级三轮往返滚动 {recommend_timeout_seconds * 3:g} 秒后"
-                "仍未识别到「推」或「荐」"
+                "仍未识别到完整「推荐」标记"
             )
-        # 推荐标记可能贴左边；x减文字宽度会落到屏幕外。OCR坐标为像素，
-        # 取标记下方首领头像中心，不能混用Shape的归一化坐标。
-        click_x, click_y = match.point(anchor="bottom_center", offset=(0, 0.8), offset_unit="height")
-        frame = context.view(417).raw
-        if not (0 <= click_x < frame["width"] and 0 <= click_y < frame["height"]):
-            raise RuntimeError("日常_玄荒：推荐首领点击点超出当前帧，停止")
-        context.click_frame_point(417, click_x, click_y)
-
-        yield from context.wait_scene_exact(
-            [418],
-            timeout=view_timeout,
-            observation_scenes=[417],
-            label="日常_玄荒：等待挑战页 #418",
-        )
+        yield from open_xuanhuang_recommended_boss(context, view_timeout=view_timeout)
         return "open"
 
     def _daily_xuanhuang_read_remaining(

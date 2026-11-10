@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -2036,15 +2037,24 @@ def register_fanxiu_default_jobs(*, force: bool = False) -> None:
         默认仅每日祈愿；箱子补分尚未真实验收，开关默认关闭，且不采购。
         """
         from backend.core.fanxiu.data_annotation.tasks.resource_daily_execution import internal_component_payload
-        from backend.core.fanxiu.data_annotation.tasks.prayer_sunday_closeout import next_prayer_closeout_time
+        from backend.core.fanxiu.prayer_cycle import PRAYER_CYCLE_TIMEZONE
+        from backend.core.fanxiu.data_annotation.tasks.prayer_sunday_closeout import (
+            next_prayer_closeout_time, prayer_closeout_window_open,
+        )
 
-        from backend.core.fanxiu.data_annotation.effective_time import job_now
-        now = job_now().astimezone()
-        if now.weekday() == 6 and now.hour >= 23:
-            from backend.core.fanxiu.data_annotation.tasks.ranking_lifecycle import read_prayer_exchange_preclose_state
-            prerequisite = read_prayer_exchange_preclose_state(now=now)
-            if not prerequisite['complete']:
-                raise RuntimeError(f"周日22:30兑换前置义务尚未完成，保留祈愿补分现场：{prerequisite['pending']}")
+        task_id = str(payload.get("__scheduler_task_id") or "daily-prayer-closeout")
+        now = datetime.now(PRAYER_CYCLE_TIMEZONE)
+        if not prayer_closeout_window_open(now):
+            next_time = next_prayer_closeout_time(now)
+            runner._persist_scheduler_task_next_time(task_id, next_time)
+            return {"result": "success", "outcome": "outside_window", "opened_count": 0,
+                    "message": f"祈愿周日收尾：当前不在周日23:00至周一00:00窗口，下次 {next_time}"}
+        if job_now(PRAYER_CYCLE_TIMEZONE).date() != now.date():
+            raise RuntimeError("祈愿周日收尾：作业业务日期与实际周日窗口不一致")
+        from backend.core.fanxiu.data_annotation.tasks.ranking_lifecycle import read_prayer_exchange_preclose_state
+        prerequisite = read_prayer_exchange_preclose_state(now=now)
+        if not prerequisite['complete']:
+            raise RuntimeError(f"周日22:30兑换前置义务尚未完成，保留祈愿补分现场：{prerequisite['pending']}")
 
         result = yield from runner._execute_prayer_daily_resource_task(
             ctx, stop_event, internal_component_payload(payload),
@@ -2056,8 +2066,7 @@ def register_fanxiu_default_jobs(*, force: bool = False) -> None:
             result = yield from execute_prayer_box_closeout(runner,ctx,payload,stop_event)
         if not isinstance(result, dict) or result.get("result") != "success":
             raise RuntimeError(f"祈愿周日收尾未取得业务完成终态：{result!r}")
-        task_id = str(payload.get("__scheduler_task_id") or "daily-prayer-closeout")
-        next_time = next_prayer_closeout_time()
+        next_time = next_prayer_closeout_time(datetime.now(PRAYER_CYCLE_TIMEZONE))
         runner._persist_scheduler_task_next_time(task_id, next_time)
         return {**result, "message": f"祈愿周日收尾：{result.get('message', '')}，下次 {next_time}"}
 

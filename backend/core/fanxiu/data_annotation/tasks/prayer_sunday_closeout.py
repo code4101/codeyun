@@ -14,6 +14,7 @@ from typing import Any, Mapping
 
 from backend.core.fanxiu.data_annotation.job_times import next_business_time
 from backend.core.fanxiu.data_annotation.tasks.prayer_task_progress import PrayerRoundTargetRule
+from backend.core.fanxiu.prayer_cycle import PRAYER_CYCLE_TIMEZONE
 
 
 PRAYER_CLOSEOUT_MIN_PROGRESS_PERCENT = 30
@@ -75,8 +76,16 @@ def plan_prayer_closeout(progress: Mapping[str, Any], *, prayer_category: str | 
             "outcome": "current_round_gap", "additional_score": gap}
 
 
+def prayer_closeout_window_open(now: datetime) -> bool:
+    """The last hour of the active prayer week in Shanghai."""
+    local = now.astimezone(PRAYER_CYCLE_TIMEZONE) if now.tzinfo is not None else now
+    return local.weekday() == 6 and local.hour == 23
+
+
 def next_prayer_closeout_time(now: datetime | None = None) -> str:
     """每周日23点；成功后推进到下一周，失败仍由 Scheduler 技术重试。"""
+    if now is not None and now.tzinfo is not None:
+        now = now.astimezone(PRAYER_CYCLE_TIMEZONE).replace(tzinfo=None)
     return next_business_time(("23:00",), weekdays=(6,), now=now)
 
 

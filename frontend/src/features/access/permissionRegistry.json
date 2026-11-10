@@ -425,17 +425,6 @@
       "default_anonymous_allow": true
     },
     {
-      "key": "cluster.hardware-temperature",
-      "title": "设备温度",
-      "node_type": "feature",
-      "parent_key": "cluster-tools",
-      "sort_order": 19,
-      "route_paths": ["/cluster/hardware-temperature"],
-      "menu_paths": ["/cluster/hardware-temperature"],
-      "api_scopes": ["cluster-tools.hardware-temperature"],
-      "default_anonymous_allow": false
-    },
-    {
       "key": "fanxiu.xianqiao",
       "title": "仙窍系统",
       "node_type": "feature",
@@ -1002,9 +991,9 @@
       "node_type": "feature",
       "parent_key": "cluster-tools",
       "sort_order": 10,
-      "route_paths": ["/cluster/runtime", "/cluster/tasks", "/cluster"],
+      "route_paths": ["/cluster/runtime", "/cluster/tasks", "/cluster", "/cluster/hardware-temperature", "/tools/hardware-temperature"],
       "menu_paths": ["/cluster/runtime"],
-      "api_scopes": ["cluster-tools.tasks"],
+      "api_scopes": ["cluster-tools.tasks", "cluster-tools.hardware-temperature"],
       "default_anonymous_allow": false
     },
     {

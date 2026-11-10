@@ -75,7 +75,7 @@ defineOptions({
 const props = defineProps<{
   item: FeatureAccessTreeItem
   depth: number
-  subjectKind: 'anonymous' | 'user'
+  subjectKind: 'anonymous' | 'user' | 'superuser'
   disabled?: boolean
   collapsedKeys: ReadonlySet<string>
 }>()
@@ -124,7 +124,7 @@ const handleDrop = (event: DragEvent) => {
 }
 
 const inheritLabel = computed(() => (
-  props.subjectKind === 'anonymous' ? '默认' : '继承游客'
+  props.subjectKind === 'user' ? '继承游客' : '默认'
 ))
 
 const allowLabel = computed(() => (
@@ -137,15 +137,14 @@ const denyLabel = computed(() => (
 
 const sourceLabel = computed(() => {
   if (props.item.source === 'superuser') {
-    return '超管恒有权限'
+    return '超管默认允许'
   }
   if (props.item.source === 'ancestor_denied') {
     return '受上级关闭影响'
   }
   if (props.item.local_decision === 'inherit') {
-    return props.subjectKind === 'anonymous'
-      ? '使用注册表默认'
-      : '继承游客'
+    return props.subjectKind === 'anonymous' ? '使用注册表默认'
+      : props.subjectKind === 'superuser' ? '超管默认允许' : '继承游客'
   }
   if (props.subjectKind === 'anonymous') {
     return props.item.local_decision === 'allow' ? '本节点默认开放' : '本节点默认关闭'
