@@ -614,7 +614,10 @@ def _execute_family_job(
     # Only a normal business outcome may advance next_time. Technical failures
     # propagate to the Scheduler, which owns engineering retries and AI stops.
     xianmeng_counts: dict[str, int] = {}
+    last_yaochi_rank_refresh: str | None = None
     for checkpoint in due:
+        if checkpoint.checkpoint_kind != DAILY_RECONCILE_KIND:
+            last_yaochi_rank_refresh = None
         if checkpoint.checkpoint_kind == XIANMENG_ACTIVE_KIND:
             xianmeng_counts[checkpoint.business_date] = (
                 xianmeng_counts.get(checkpoint.business_date, 0) + 1
@@ -709,8 +712,18 @@ def _execute_family_job(
                         # 仅做内存对账会在首次进入本期活动前持续失败。
                         if occurrence.activity_type in {"xiling-zhengwu", "lingzhuang-huadao", "lingchong-jingwu", "dandao-wending", "yaochi-flower-festival"} and occurrence.start_at <= now <= occurrence.end_at:
                             from .resource_rank_page import refresh_resource_rank_page
-                            context = runner._behavior_tree_context(ctx, ctx.get("asset_tree_path"), stop_event=stop_event)
-                            yield from refresh_resource_rank_page(context, occurrence=occurrence, now=now)
+                            yaochi_instance = (
+                                occurrence.instance_key
+                                if occurrence.activity_type == "yaochi-flower-festival" else None
+                            )
+                            # Several overdue daily checkpoints can refer to the
+                            # same live occurrence. All use the same complete
+                            # two-scope observation from this Cell; each still
+                            # reconciles and records its own checkpoint.
+                            if yaochi_instance is None or yaochi_instance != last_yaochi_rank_refresh:
+                                context = runner._behavior_tree_context(ctx, ctx.get("asset_tree_path"), stop_event=stop_event)
+                                yield from refresh_resource_rank_page(context, occurrence=occurrence, now=now)
+                                last_yaochi_rank_refresh = yaochi_instance
                         if occurrence.activity_type == "lianti-faxiang":
                             # Runtime 只在客户端打开过榜单页后才加载本期个人榜；
                             # 每日对账前显式加载一次，失败不掩盖既有事实。

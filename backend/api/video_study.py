@@ -9,9 +9,14 @@ from pydantic import BaseModel, Field
 from backend.core.access.auth import (
     ALGORITHM, SECRET_KEY, create_access_token, get_current_user_from_token,
 )
-from backend.core.video_study import load_study, study_media_path
+from backend.core.video_study import list_studies, load_study, study_media_path
 
 router = APIRouter()
+
+
+@router.get("")
+def resources(user=Depends(get_current_user_from_token)):
+    return {"items": list_studies()}
 
 
 class SubtitleEdits(BaseModel):
@@ -21,6 +26,9 @@ class SubtitleEdits(BaseModel):
 
 @router.get('/{video_id}/danmaku')
 def danmaku(video_id: str, user=Depends(get_current_user_from_token)):
+    if video_id.startswith('local-'):
+        load_study(video_id)
+        return {'items': [], 'source': 'local'}
     from backend.core.video_study_tools import get_video_danmaku
     try:
         return get_video_danmaku(video_id)
@@ -31,6 +39,9 @@ def danmaku(video_id: str, user=Depends(get_current_user_from_token)):
 @router.get('/{video_id}/comments')
 def comments(video_id: str, page: int = Query(1, ge=1), sort: str = Query('hot', pattern='^(hot|new)$'),
              root: int | None = Query(None, ge=1), user=Depends(get_current_user_from_token)):
+    if video_id.startswith('local-'):
+        load_study(video_id)
+        return {'items': [], 'page': page, 'total': 0}
     from backend.core.video_study_tools import get_video_comments
     try:
         return get_video_comments(video_id, page, sort, root)
@@ -59,10 +70,12 @@ def save_my_subtitles(video_id: str, body: SubtitleEdits, user=Depends(get_curre
 
 
 @router.get("/{video_id}/online")
-def online(video_id: str, refresh: bool = False, user=Depends(get_current_user_from_token)):
+def online(video_id: str, refresh: bool = False, quality: int = Query(64, ge=1, le=127), user=Depends(get_current_user_from_token)):
+    if video_id.startswith('local-'):
+        raise HTTPException(422, '本地课程使用本地视频源')
     from backend.core.bilibili_stream import resolve_bilibili_stream
     try:
-        return resolve_bilibili_stream(video_id, refresh=refresh)
+        return resolve_bilibili_stream(video_id, refresh=refresh, quality=quality)
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     except Exception:

@@ -1228,6 +1228,7 @@ class BackgroundTaskRunner:
 
     def _run_thread(self) -> None:
         self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+        runner = None
         lock = FileLock(str(self.lock_path))
         try:
             with lock.acquire(timeout=0):
@@ -1235,18 +1236,21 @@ class BackgroundTaskRunner:
                 with self._lock:
                     self._runner = runner
                     self._last_error = None
+                recovery_delay = 5
                 while not self._stop_event.is_set():
                     try:
                         status = runner.run_once()
-                    except Exception as exc:  # pragma: no cover - individual jobs must not kill the runner.
+                    except Exception as exc:
                         self._last_error = str(exc)
-                        self._stop_event.wait(5)
-                        if self._stop_event.is_set():
-                            break
-                        runner = self.build_runner()
-                        with self._lock:
-                            self._runner = runner
+                        # 保留运行器及内存中的重试状态。过去每 5 秒重建会反复
+                        # 注册日志输出，并使未处理异常不断重复执行、放大日志。
+                        # 此处仅为未被任务 Retry 接管的异常兜底，最长等 5 分钟；
+                        # 任务正常返回后恢复初始等待，停止信号可立即中断等待。
+                        self._stop_event.wait(recovery_delay)
+                        recovery_delay = min(recovery_delay * 2, 300)
                         continue
+                    recovery_delay = 5
+                    self._last_error = None
                     if status != Status.RUNNING:
                         self._stop_event.wait(1)
         except Timeout:
@@ -1254,15 +1258,18 @@ class BackgroundTaskRunner:
         except Exception as exc:  # pragma: no cover - runner must not crash app startup.
             self._last_error = str(exc)
         finally:
+            if runner is not None:
+                runner.close()
             with self._lock:
                 self._runner = None
 
-    def build_runner(self) -> _StoppableBehaviorTreeRunner:
+    def build_runner(self, *, trace: int = 1) -> _StoppableBehaviorTreeRunner:
         runner = _StoppableBehaviorTreeRunner(
             self.build_tree(),
             self.state_path,
-            trace=1,
+            trace=trace,
             log_path=self.log_path,
+            log_retention_days=90,
             stop_event=self._stop_event,
             wake_event=self._wake_event,
         )
@@ -1488,7 +1495,7 @@ class BackgroundTaskRunner:
             self._wake_event.set()
 
     def snapshot(self) -> dict[str, Any]:
-        runner = self._runner or self.build_runner()
+        runner = self._runner or self.build_runner(trace=0)
         enabled_by_key = _build_enabled_by_key()
         _sync_runner_enabled_states(runner, enabled_by_key=enabled_by_key)
         next_wake = runner.next_wake()
@@ -1523,7 +1530,7 @@ class BackgroundTaskRunner:
         }
 
     def reset_task(self, task_key: str) -> bool:
-        runner = self._runner or self.build_runner()
+        runner = self._runner or self.build_runner(trace=0)
         changed = _clear_background_task_failure_state(runner, task_key)
         nodes = runner.state.setdefault("nodes", {})
         for path, state in list(nodes.items()):
@@ -1537,7 +1544,7 @@ class BackgroundTaskRunner:
         return changed
 
     def set_task_next_run_at(self, task_key: str, next_run_at: Any) -> str | None:
-        runner = self._runner or self.build_runner()
+        runner = self._runner or self.build_runner(trace=0)
         formatted = _format_datetime(_parse_datetime(next_run_at))
         nodes = runner.state.setdefault("nodes", {})
         changed = False

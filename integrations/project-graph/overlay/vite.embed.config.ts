@@ -254,11 +254,12 @@ export default mergeConfig(upstream, defineConfig({
         return source;
       }
       if (file.endsWith('/shortcutKeysEngine/KeyBindHintEngine.tsx')) {
+        replace('  render() {', '  render() { if (!shouldShowHeldKeyHints(this.project)) { relayShortcutHints([]); return; }');
         replace('if (!Settings.showKeyBindHint || !this.isShowingHint || this.cachedKeyBinds.length === 0) {',
           'if (!Settings.showKeyBindHint || !this.isShowingHint || this.cachedKeyBinds.length === 0) { relayShortcutHints([]);');
         replace('const pageItems = this.cachedKeyBinds.slice(startIndex, endIndex);',
           'const pageItems = this.cachedKeyBinds.slice(startIndex, endIndex); if (relayShortcutHints(pageItems, totalPages > 1 ? `${actualPage + 1}/${totalPages}` : "")) return;');
-        return 'import { relayShortcutHints } from "@/codeyun/sharedKeyboardHints";\n' + source;
+        return 'import { shouldShowHeldKeyHints } from "@/codeyun/keyboardLifecycle";\nimport { relayShortcutHints } from "@/codeyun/sharedKeyboardHints";\n' + source;
       }
       if (file.endsWith('/core/Tab.tsx')) {
         const start = source.indexOf('    const startTime = performance.now();');
@@ -276,8 +277,8 @@ export default mergeConfig(upstream, defineConfig({
         replace('this.project.canvas.ctx.scale(scale, scale);',
           'this.project.canvas.ctx.scale(scale, scale); this.tick_();');
         replace('private renderSpecialKeys() {',
-          'private renderSpecialKeys() { if (relayPressedKeys([...this.project.controller.pressingKeySet])) return;');
-        return 'import { relayPressedKeys } from "@/codeyun/sharedKeyboardHints";\n' + source;
+          'private renderSpecialKeys() { const visible = shouldShowHeldKeyHints(this.project); if (relayPressedKeys(visible ? [...this.project.controller.pressingKeySet] : [])) return; if (!visible) return;');
+        return 'import { shouldShowHeldKeyHints } from "@/codeyun/keyboardLifecycle";\nimport { relayPressedKeys } from "@/codeyun/sharedKeyboardHints";\n' + source;
       }
     },
   }],

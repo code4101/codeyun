@@ -14,6 +14,7 @@ import {
   getMatchedMenuPath,
 } from '@/router/pageRegistry';
 import { useFeatureAccessStore } from '@/store/featureAccessStore';
+import { startAccessContextRecovery } from '@/features/access/accessContextRecovery';
 import { useUserStore } from '@/store/userStore';
 import WorkbenchShell from '@/components/layout/WorkbenchShell.vue';
 import WorkbenchPane from '@/components/layout/WorkbenchPane.vue';
@@ -48,6 +49,19 @@ function hideNavigation() {
 watch(() => route.fullPath, closeNavigationMenu);
 const featureAccessStore = useFeatureAccessStore();
 const userStore = useUserStore();
+let stopAccessRecovery: (() => void) | undefined;
+watch(() => !featureAccessStore.isReady || Boolean(featureAccessStore.error), (needsRecovery) => {
+  if (!needsRecovery) {
+    stopAccessRecovery?.();
+    stopAccessRecovery = undefined;
+  } else if (!stopAccessRecovery && typeof window !== 'undefined') {
+    stopAccessRecovery = startAccessContextRecovery({
+      needsRecovery: () => !featureAccessStore.isReady || Boolean(featureAccessStore.error),
+      reload: () => featureAccessStore.refreshContext(),
+    });
+  }
+}, { immediate: true });
+onBeforeUnmount(() => stopAccessRecovery?.());
 const isCollapse = ref(false);
 const isCompactViewport = ref(false);
 const collapseForcedByCompactViewport = ref(false);
@@ -428,6 +442,9 @@ watch(
               <el-icon v-else><Fold /></el-icon>
             </button>
         </div>
+        <div v-if="!featureAccessStore.isReady" class="navigation-loading" role="status">
+          {{ featureAccessStore.error ? '导航加载失败，正在自动重试…' : '正在加载导航…' }}
+        </div>
         <el-menu
           :key="menuRenderKey"
           :default-active="activeMenu"
@@ -509,6 +526,7 @@ watch(
 </template>
 
 <style scoped>
+.navigation-loading { padding: 16px 12px; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.6; }
 .navigation-context-menu { position: fixed; z-index: 10000; box-sizing: border-box; width: 164px; padding: 4px; border: 1px solid #e4e7ed; border-radius: 6px; background: #fff; box-shadow: 0 4px 16px #0002; }
 .navigation-context-menu button { width: 100%; padding: 8px 12px; border: 0; border-radius: 3px; background: transparent; color: #303133; text-align: left; cursor: pointer; }
 .navigation-context-menu button:hover, .navigation-context-menu button:focus-visible { background: #ecf5ff; color: #409eff; outline: none; }

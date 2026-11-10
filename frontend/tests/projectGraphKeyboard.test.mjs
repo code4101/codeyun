@@ -5,7 +5,31 @@ import { transform } from 'esbuild'
 
 const source = await readFile(new URL('../../integrations/project-graph/overlay/keyboardLifecycle.ts', import.meta.url), 'utf8')
 const { code } = await transform(source, { loader: 'ts', format: 'esm' })
-const { installKeyboardLifecycle } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
+const { installKeyboardLifecycle, shouldShowHeldKeyHints } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
+
+test('held hints expire after 3 seconds without releasing shortcuts; repeats never extend them', context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] })
+  const win = new EventTarget(), doc = new EventTarget(), held = new Set(['control'])
+  let paints = 0
+  const project = { controller: { pressingKeySet: held, resetCountdownTimer() {} }, renderer: { tick() { paints++ } }, loop() {} }
+  const dispose = installKeyboardLifecycle(project, win, doc)
+  const send = (type, props) => win.dispatchEvent(Object.assign(new Event(type), props))
+  send('keydown', { key: 'Control', ctrlKey: true })
+  context.mock.timers.tick(2999)
+  assert.equal(shouldShowHeldKeyHints(project), true)
+  send('keydown', { key: 'Control', ctrlKey: true, repeat: true })
+  context.mock.timers.tick(1)
+  assert.equal(shouldShowHeldKeyHints(project), false)
+  assert.ok(paints > 0, 'deadline repaints even with an idle renderer')
+  assert.ok(held.has('control'), 'actual shortcuts continue to work')
+  context.mock.timers.tick(10000)
+  send('keydown', { key: 'Control', ctrlKey: true, repeat: true })
+  assert.equal(shouldShowHeldKeyHints(project), false)
+  send('keyup', { key: 'Control', ctrlKey: false })
+  held.add('control'); send('keydown', { key: 'Control', ctrlKey: true })
+  assert.equal(shouldShowHeldKeyHints(project), true, 'release and press starts a new hint')
+  dispose()
+})
 
 test('key release and focus loss clear held state and repaint even while the renderer is idle', () => {
   const win = new EventTarget(), doc = new EventTarget()

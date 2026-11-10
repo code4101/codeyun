@@ -127,7 +127,6 @@ export const useFeatureAccessStore = defineStore('feature-access', {
       }
 
       this.loading = true
-      this.error = null
       const request = (async () => {
         let nextContext = await fetchAccessContext()
 
@@ -142,6 +141,7 @@ export const useFeatureAccessStore = defineStore('feature-access', {
         }
 
         this.context = nextContext
+        this.error = null
         this.loaded = true
         writeCachedContext(hashToken(userStore.token), nextContext)
         return nextContext

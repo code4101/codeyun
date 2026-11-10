@@ -1,5 +1,6 @@
 import json
 from datetime import date
+from types import SimpleNamespace
 
 from sqlmodel import Session, SQLModel, create_engine
 
@@ -10,6 +11,37 @@ from backend.core.fanxiu.activity.exchange_event import (
 )
 from backend.core.fanxiu.activity import resource_ranking
 from backend.models import FanxiuPacketBusinessRecord
+
+
+def test_yaochi_reconcile_retains_complete_fact_when_runtime_only_has_first_page(monkeypatch):
+    from backend.core.fanxiu.activity.standard_observation import (
+        read_activity_rank_fact,
+        store_runtime_activity_rank_fact,
+    )
+    from backend.core.fanxiu.instrumentation import activity_rank_runtime
+
+    full = {
+        "ok": True, "complete": True, "rank_activity_id": 42809,
+        "captured_at": "2026-11-10 16:05:00+08:00",
+        "rank_list_size": 2, "loaded_rank_count": 2,
+        "self_ranking": {"rank": -1, "score": 0},
+        "rankings": [{"rank": 1, "score": 5, "key": "a"}, {"rank": 2, "score": 3, "key": "b"}],
+    }
+    partial = {
+        **full, "captured_at": "2026-11-10 16:05:30+08:00",
+        "loaded_rank_count": 1, "rankings": full["rankings"][:1],
+    }
+    monkeypatch.setattr(activity_rank_runtime, "read_activity_rank_runtime_snapshot", lambda _: partial)
+    with _session() as session:
+        store_runtime_activity_rank_fact(session, full, occurrence_runtime_id="32042801400004")
+        session.commit()
+        original = read_activity_rank_fact(session, 42809)
+        status = resource_ranking._refresh_yaochi_rank_runtime_facts(
+            session, SimpleNamespace(evidence={"runtime_id": "32042801400004"}),
+            rank_activity_ids=(42809,),
+        )
+        assert status == {"42809": "retained"}
+        assert read_activity_rank_fact(session, 42809) == original
 
 
 def _session() -> Session:

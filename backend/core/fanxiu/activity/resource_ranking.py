@@ -560,6 +560,10 @@ def _refresh_yaochi_rank_runtime_facts(
     without an occurrence binding are hand-made fixtures and are skipped.
     """
 
+    from backend.core.fanxiu.activity.rank_page_merge import (
+        RankPageMergeError,
+        merge_activity_rank_pages,
+    )
     from backend.core.fanxiu.activity.standard_observation import (
         store_runtime_activity_rank_fact,
     )
@@ -597,9 +601,26 @@ def _refresh_yaochi_rank_runtime_facts(
     refreshed: dict[str, str] = {}
     for rank_id in targets:
         snapshot = snapshots[rank_id]
-        if not snapshot.get("ok") or not snapshot.get("complete"):
+        size = snapshot.get("rank_list_size")
+        # Runtime "complete" can mean one server response decoded fully.
+        # Leaving the personal tab may restore that response to the first 50
+        # rows; never overwrite the full occurrence-bound fact with it.
+        if (
+            not snapshot.get("ok") or not snapshot.get("complete")
+            or type(size) is not int or size < 0
+            or snapshot.get("loaded_rank_count") != size
+            or len(snapshot.get("rankings") or ()) != size
+        ):
             refreshed[str(rank_id)] = "retained"
             continue
+        if size:
+            try:
+                snapshot = merge_activity_rank_pages(
+                    [snapshot], rank_activity_id=rank_id, captured_at=snapshot["captured_at"],
+                )
+            except RankPageMergeError:
+                refreshed[str(rank_id)] = "retained"
+                continue
         store_runtime_activity_rank_fact(
             session,
             snapshot,
@@ -607,6 +628,15 @@ def _refresh_yaochi_rank_runtime_facts(
         )
         refreshed[str(rank_id)] = "updated"
     return refreshed
+
+
+def _require_complete_yaochi_runtime_rank(rank: dict[str, Any], label: str) -> None:
+    if rank.get("protocol") != "runtime_memory_activity_rank":
+        return
+    size = int(rank.get("rank_list_size") or 0)
+    items = rank.get("items") or []
+    if len(items) != size or {item.get("rank") for item in items} != set(range(1, size + 1)):
+        raise ValueError(f"瑶池花会{label} Runtime 榜单覆盖不足，已保留上次快照")
 
 
 def collect_and_store_yaochi_flower_festival_activity(
@@ -647,6 +677,7 @@ def collect_and_store_yaochi_flower_festival_activity(
         world_level=runtime_context["world_level"] or None,
     )
     rank = read_activity_rank_fact(session, personal_rank_activity_id)
+    _require_complete_yaochi_runtime_rank(rank, "个人榜")
     rank_list_size = int(rank.get("rank_list_size") or 0)
     visible_items = [
         item
@@ -719,6 +750,7 @@ def collect_and_store_yaochi_flower_festival_activity(
         except ActivityObservationUnavailable as exc:
             raise ValueError("瑶池花会位面榜尚未加载，已保留上次快照") from exc
     if plane_rank is not None:
+        _require_complete_yaochi_runtime_rank(plane_rank, "位面榜")
         plane_size = int(plane_rank.get("rank_list_size") or 0)
         plane_items = [
             item
@@ -747,6 +779,21 @@ def collect_and_store_yaochi_flower_festival_activity(
                     "has_player": True,
                 }
             )
+
+    rank_by_scope = {"personal": rank, "plane": plane_rank}
+    coverage = {}
+    for scope, fact in rank_by_scope.items():
+        if fact is None:
+            continue
+        size = int(fact.get("rank_list_size") or 0)
+        ranks = [item.get("rank") for item in fact.get("items") or []]
+        coverage[scope] = {
+            "reported_rank_list_size": size,
+            "loaded_player_count": len(ranks),
+            "scope_complete": len(ranks) == size and set(ranks) == set(range(1, size + 1)),
+        }
+    for row in rows:
+        row["raw_data"] = coverage[row["ranking_scope"]]
 
     captured_at = max(
         str(rank["captured_at"]),

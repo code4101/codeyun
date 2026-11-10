@@ -7,9 +7,11 @@ from pathlib import Path
 
 from backend.core.settings import get_settings
 
+STUDY_ID = r"(?:BV[0-9A-Za-z]{10}|local-[0-9a-f]{24})"
+
 
 def study_directory(video_id: str) -> Path:
-    if not re.fullmatch(r"BV[0-9A-Za-z]{10}", video_id):
+    if not re.fullmatch(STUDY_ID, video_id):
         raise ValueError("无效的视频 ID")
     return get_settings().data_dir / "video-study" / video_id
 
@@ -19,8 +21,32 @@ def load_study(video_id: str) -> dict:
     media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
     transcript = json.loads((directory / "subtitles.json").read_text(encoding="utf-8"))
     return {"id": video_id, "title": media["title"], "duration": media["duration"],
-            "source_url": f"https://www.bilibili.com/video/{video_id}/",
+            "source_type": "local" if video_id.startswith("local-") else "bilibili",
+            "source_url": "" if video_id.startswith("local-") else f"https://www.bilibili.com/video/{video_id}/",
             "subtitle_source": transcript["source"], "segments": transcript["segments"]}
+
+
+def list_studies() -> list[dict]:
+    """List imported resources without loading every video's full transcript.
+
+    Incomplete imports remain invisible until their metadata and transcript exist.
+    The resource catalog is derived from assets, rather than a second hardcoded list.
+    """
+    root = get_settings().data_dir / "video-study"
+    result = []
+    if not root.is_dir():
+        return result
+    for directory in sorted(root.iterdir()):
+        if not directory.is_dir() or not re.fullmatch(STUDY_ID, directory.name):
+            continue
+        try:
+            if not (directory / "subtitles.json").is_file():
+                continue
+            media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
+            result.append({"id": directory.name, "title": media["title"], "duration": media["duration"]})
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return result
 
 
 def study_media_path(video_id: str) -> Path:
@@ -28,6 +54,15 @@ def study_media_path(video_id: str) -> Path:
     media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
     path = Path(media["video_path"]).resolve()
     root = directory.parent.resolve()
+    # Only trusted importer metadata can register an external media root. No API
+    # accepts filesystem paths. Keep resolved path containment for junctions too.
+    if video_id.startswith("local-"):
+        root = Path(media["source_root"]).resolve(strict=True)
     if not path.is_relative_to(root) or not path.is_file():
         raise FileNotFoundError("视频文件不存在")
+    if video_id.startswith("local-"):
+        signature = media['signature']
+        stat = path.stat()
+        if (stat.st_size, stat.st_mtime_ns) != (signature['size'], signature['mtime_ns']):
+            raise FileNotFoundError('原视频已改变，需要重新导入以匹配字幕')
     return path

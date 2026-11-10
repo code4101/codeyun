@@ -8,6 +8,28 @@ from backend.core.access.auth import get_current_user_from_token
 from backend.core import video_study
 
 
+def test_resource_catalog_lists_multiple_imports_and_requires_auth(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    root = tmp_path / 'video-study'
+    for video_id, title in [('BV17C4P6CE5f', 'First'), ('BV1234567890', 'Second')]:
+        directory = root / video_id
+        directory.mkdir(parents=True)
+        (directory / 'media.json').write_text(json.dumps({'title': title, 'duration': 10}))
+        # Catalog must not parse or return large transcripts or local media paths.
+        (directory / 'subtitles.json').write_text('')
+    (root / 'BV0000000000').mkdir()  # unfinished import
+    (root / 'not-a-video').mkdir()
+    app = FastAPI()
+    app.include_router(router, prefix='/api/video-study')
+    client = TestClient(app)
+    assert client.get('/api/video-study').status_code == 401
+    app.dependency_overrides[get_current_user_from_token] = lambda: object()
+    items = client.get('/api/video-study').json()['items']
+    assert {item['title'] for item in items} == {'First', 'Second'}
+    assert all(set(item) == {'id', 'title', 'duration'} for item in items)
+
+
 def test_study_stream_ranges_and_scoped_ticket(tmp_path, monkeypatch):
     directory = tmp_path / 'BV17C4P6CE5f'
     directory.mkdir()
@@ -74,6 +96,25 @@ def test_online_api_auth_and_safe_failure(monkeypatch):
     response = client.get('/api/video-study/BV17C4P6CE5f/online')
     assert response.status_code == 503
     assert 'secret' not in response.text
+
+
+def test_dash_manifest_preserves_ranges_and_only_lists_playable_codecs():
+    import time
+    from xml.etree.ElementTree import fromstring
+    from backend.core.bilibili_stream import validate_dash
+    stream = {'baseUrl': f'https://cdn.bilivideo.com/a.m4s?deadline={int(time.time()) + 3600}&x=1',
+              'bandwidth': 1000, 'codecs': 'avc1.640033', 'id': 80, 'width': 1920, 'height': 1080,
+              'SegmentBase': {'Initialization': '0-999', 'indexRange': '1000-2000'}}
+    result = validate_dash({'code': 0, 'data': {'quality': 80, 'timelength': 10000,
+        'accept_quality': [80, 64], 'accept_description': ['1080P', '720P'],
+        'dash': {'video': [stream, {**stream, 'id': 64, 'codecs': 'hvc1'}],
+                 'audio': [{**stream, 'codecs': 'mp4a.40.2'}]}}})
+    assert result['qualities'] == [{'id': 80, 'label': '1080P'}]
+    root = fromstring(result['manifest'])
+    ns = {'d': 'urn:mpeg:dash:schema:mpd:2011'}
+    assert len(root.findall('.//d:AdaptationSet', ns)) == 2
+    assert all(s.attrib['indexRange'] == '1000-2000' for s in root.findall('.//d:SegmentBase', ns))
+    assert root.find('.//d:BaseURL', ns).text == stream['baseUrl']
 
 
 def test_personal_subtitles_owner_revision_and_timestamps(tmp_path, monkeypatch):
