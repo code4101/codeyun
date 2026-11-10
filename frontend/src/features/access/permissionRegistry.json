@@ -1075,11 +1075,11 @@
     },
     {
       "key": "admin.accounts",
-      "title": "账号管理",
+      "title": "用户与权限",
       "node_type": "feature",
       "parent_key": "admin-tools",
       "sort_order": 10,
-      "route_paths": ["/system/accounts"],
+      "route_paths": ["/system/accounts", "/system/permissions"],
       "menu_paths": ["/system/accounts"],
       "api_scopes": ["admin-tools.accounts"],
       "default_anonymous_allow": false

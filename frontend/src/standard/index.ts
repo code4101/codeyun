@@ -585,6 +585,14 @@ export const standardPageRegistry: AppPageDefinition[] = [
     requiresAuth: true,
   },
   {
+    routeName: 'PermissionManager',
+    canonicalPath: '/system/permissions',
+    component: () => import('./admin/accounts/page.vue'),
+    requiresAuth: true,
+    requiresAdmin: true,
+    permissionKey: 'admin.accounts',
+  },
+  {
     routeName: 'AccountManager',
     canonicalPath: '/system/accounts',
     component: () => import('./admin/accounts/page.vue'),

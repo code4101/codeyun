@@ -7,6 +7,6 @@ export default {
     component: () => import('./page.vue'),
     permissionKey: 'cluster.lingnet',
     requiresAuth: true,
-    requiresAdmin: true,
+    requiresAdmin: false,
   }],
 } satisfies PluginFrontendModule

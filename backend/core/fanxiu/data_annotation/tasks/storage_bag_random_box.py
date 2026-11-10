@@ -145,6 +145,7 @@ class StorageBagRandomBoxExecution:
     process_identity: tuple[int, int] | None = None
     ring_inventory_before: Mapping[str, Any] | None = None
     ring_inventory_after: Mapping[str, Any] | None = None
+    unrelated_inventory_gains: tuple[Mapping[str, Any], ...] = ()
 
     def evidence(self) -> dict[str, Any]:
         result = {
@@ -168,6 +169,7 @@ class StorageBagRandomBoxExecution:
         if self.ring_inventory_before is not None:
             result.update(ring_inventory_before=dict(self.ring_inventory_before),
                           ring_inventory_after=dict(self.ring_inventory_after or {}))
+            result["unrelated_inventory_gains"] = list(self.unrelated_inventory_gains)
         return result
 
 
@@ -429,10 +431,14 @@ def plan_current_random_box_click(
         observations=observations,
         known_viewport_start=known_viewport_start,
     )
-    if plan.status in {"insufficient_observations", "ambiguous_offset", "target_quantity_conflict"}:
+    if (plan.status in {"insufficient_observations", "ambiguous_offset", "target_quantity_conflict"}
+            or len(observations) < min(4, len(cells))):
         # The default Chinese-font OCRv4 pass misses small white stack counts.
         # Use OCRv5 at native resolution only for this numeric fallback; its
         # output still needs quantity geometry and exact Runtime matching.
+        # Two sparse counts can accidentally make a wrong offset unique (the
+        # 2026-11-10 frame read a 4 as "C-3"). Enrich that frame before accepting
+        # even a nominally ready plan; the native detail identity still gates use.
         lines = context.ocr_lines_in_shapes(
             STORAGE_BAG_SCENE, ["窗口"], frame_data_url=current_data_url,
             options={"text_det_limit_side_len": max(height, width),
@@ -699,6 +705,41 @@ def record_box_execution(
             runtime_after_fingerprint=execution.delta.after_fingerprint,
             evidence=execution.evidence(),
         )
+
+
+def verify_ring_box_execution(
+    request: StorageBagRandomBoxRequest, *, before, after, ring_before, ring_after,
+    catalog_cards_by_id, detail_observed_name: str, detail_similarity: float, scroll_count: int,
+) -> StorageBagRandomBoxExecution:
+    """Verify a completed ring action, including recovery without replaying input.
+
+    Callers must supply original observed snapshots and detail evidence, never
+    a reconstructed inventory baseline. The same immutable evidence derives the
+    same action key for receipt readback and idempotent persistence.
+    """
+    from .storage_bag_ring import derive_ring_box_open_delta, ring_box_reward_targets
+    identity = _snapshot_process_identity(before)
+    if _snapshot_process_identity(after) != identity:
+        raise StorageBagRandomBoxBlocked("灵环动作前后进程不一致")
+    _target_runtime_item(before, request)
+    targets = ring_box_reward_targets(catalog_cards_by_id[str(request.base_id)], catalog_cards_by_id)
+    delta, unrelated = derive_ring_box_open_delta(before, after,
+        target_base_id=request.base_id, target_instance_id=request.instance_id,
+        catalog_cards_by_id=catalog_cards_by_id, ring_before=ring_before, ring_after=ring_after,
+        targets=targets, process_identity=identity)
+    if not 0 < delta.opened_count <= request.requested_open_count:
+        raise StorageBagRandomBoxBlocked("灵环箱实际消费量不符合本次请求")
+    ids = {request.base_id} | {r["item_id"] for r in (*delta.rewards, *unrelated)}
+    def totals(snapshot):
+        return tuple(sorted((base, sum(row["num"] for row in snapshot["items"]
+            if not row.get("is_padding") and row.get("base_id") == base)) for base in ids))
+    return StorageBagRandomBoxExecution(request=request, delta=delta,
+        action_key=_action_key(request, delta, "random_box"), operation_template="random_box",
+        detail_observed_name=detail_observed_name, detail_similarity=detail_similarity,
+        scroll_count=scroll_count, inventory_before=totals(before), inventory_after=totals(after),
+        observed_at_before=before.get("observed_at"), observed_at_after=after.get("observed_at"),
+        process_identity=identity, ring_inventory_before=ring_before, ring_inventory_after=ring_after,
+        unrelated_inventory_gains=unrelated)
 
 
 class StorageBagRandomBoxGuiAdapter:
@@ -1143,27 +1184,19 @@ class StorageBagRandomBoxGuiAdapter:
             wallet_before, wallet_after, wallet_targets
         )
         ring_after = dict(self.ring_inventory_reader()) if ring_targets else None
-        ring_rewards = []
         if ring_after is not None:
-            remaining = sum(row.get("num", 0) for row in after["items"]
-                            if row.get("instance_id") == request.instance_id and not row.get("is_padding"))
-            actual_opened = request.quantity - remaining
-            if not 0 < actual_opened <= open_count:
-                raise StorageBagRandomBoxBlocked("灵环箱实际消费量不符合本次请求")
-            ring_rewards = verify_ring_reward_delta(ring_before, ring_after, targets=ring_targets,
-                opened_count=actual_opened, process_identity=process_identity)
-
-        delta = derive_storage_bag_open_delta(
-            before,
-            after,
-            target_base_id=request.base_id,
-            target_instance_id=request.instance_id,
-            catalog_cards_by_id=self.catalog_cards_by_id,
-            additional_rewards=[*wallet_rewards, *ring_rewards],
-        )
-        if ring_targets and (any(reward.get("item_id") not in ring_targets for reward in delta.rewards)
-                             or sum(reward["quantity"] for reward in delta.rewards) != delta.opened_count):
-            raise StorageBagRandomBoxBlocked("灵环箱收益发生重复归因或候选之外变化")
+            execution = verify_ring_box_execution(request, before=before, after=after,
+                ring_before=ring_before, ring_after=ring_after,
+                catalog_cards_by_id=self.catalog_cards_by_id, detail_observed_name=detail.observed_name,
+                detail_similarity=detail.similarity, scroll_count=scroll_count)
+            self.recorder(execution)
+            self._reusable_after_snapshot = dict(after)
+            return execution
+        else:
+            delta = derive_storage_bag_open_delta(
+                before, after, target_base_id=request.base_id,
+                target_instance_id=request.instance_id, catalog_cards_by_id=self.catalog_cards_by_id,
+                additional_rewards=wallet_rewards)
         if delta.opened_count <= 0:
             raise StorageBagRandomBoxBlocked("Runtime 没有记录到任何目标实例消耗")
         if delta.opened_count > open_count:

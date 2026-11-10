@@ -87,6 +87,8 @@ def get_openai_credit_usage(*, now: dt.datetime | None = None, path: Path | None
             'balance': latest['value'] if latest else None,
             'grant_amount': grant.get('amount'), 'grant_start': grant.get('start_at', ''),
             'observed_at': latest['at'] if latest else '', 'points': points,
+            'last_attempt_at': state.get('last_attempt_at', ''),
+            'last_error_at': state.get('last_error_at', ''),
             'error': state.get('last_error', '') if config else '尚未配置 OpenAI API 月度额度'}
 
 
@@ -107,7 +109,7 @@ def record_openai_credit_balance(*, balance: float, observed_at: dt.datetime,
         stamp = observed_at.astimezone(BEIJING).isoformat()
         points = [p for p in points if p['at'] < stamp][-2400:]
         points.append({'at': stamp, 'value': balance})
-        state.update(points=points, source_id=source_id, last_error='')
+        state.update(points=points, source_id=source_id, last_error='', last_error_at='')
         if grant is not None:
             state['grant'] = grant
         _write(path, state)
@@ -181,10 +183,20 @@ def collect_openai_credit_snapshot(*, force: bool = False, now: dt.datetime | No
             tab = tabs[0] if tabs else browser.new_tab('about:blank', background=True)
             temporary = not tabs
             tab.listen.start(targets=['https://api.openai.com/v1/dashboard/billing/credit_grants'])
-            tab.get(BILLING_URL, timeout=30)
+            if temporary:
+                tab.get(BILLING_URL, timeout=30, retry=0)
+            else:
+                # Same-URL navigation may reuse the document without issuing
+                # the balance request. Reload once; do not retry a failed read.
+                tab.refresh()
             packet = tab.listen.wait(timeout=25)
             if not packet:
-                raise ValueError('OpenAI 账单未返回额度响应，页面加载或登录状态尚未确认，保留缓存')
+                from urllib.parse import urlsplit
+                page = urlsplit(tab.url)
+                signed_out = page.hostname in {'auth.openai.com', 'auth0.openai.com'} or page.path.startswith(('/auth/', '/login', '/log-in'))
+                if signed_out:
+                    raise ValueError('OpenAI 账单跳转到登录页，需恢复 API Platform 登录；保留上次余额')
+                raise ValueError('OpenAI 账单页面未返回余额接口响应；保留上次余额，等待下个采集周期')
             if packet.response.status == 401:
                 raise ValueError('OpenAI 账单会话已过期，请登录 API Platform 后手动刷新')
             if packet.response.status == 403:
@@ -204,6 +216,16 @@ def collect_openai_credit_snapshot(*, force: bool = False, now: dt.datetime | No
             with FileLock(str(path) + '.lock', timeout=30):
                 state = _read(path)
                 state['last_error'] = message
+                state['last_error_at'] = now.isoformat()
+                # Safe navigation diagnostics make subsequent failures observable
+                # without retaining account DOM, authorization or query strings.
+                if tab is not None:
+                    try:
+                        from urllib.parse import urlsplit
+                        page = urlsplit(tab.url)
+                        state['last_failure_page'] = {'host': page.hostname, 'path': page.path}
+                    except Exception:
+                        pass
                 _write(path, state)
         finally:
             if tab is not None and temporary:

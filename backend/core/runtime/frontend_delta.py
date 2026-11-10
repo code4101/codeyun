@@ -47,7 +47,7 @@ GZIP_SUFFIXES = {'.js', '.mjs', '.css', '.json', '.svg', '.wasm', '.html', '.map
 
 
 def precompress(dist_dir: Path, min_size: int = 1024) -> int:
-    """Write `<file>.gz` (level 9) and `<file>.br` (quality 11) next to every compressible file
+    """Write `<file>.gz` (level 9) and `<file>.br` (quality 5) next to every compressible file
     over `min_size`, for nginx gzip_static / brotli_static. Deterministic bytes (no name, mtime 0) so an unchanged file keeps its digest;
     a .gz whose mtime matches its source is reused; orphans are removed. Returns files written."""
     import gzip
@@ -70,8 +70,8 @@ def precompress(dist_dir: Path, min_size: int = 1024) -> int:
             if suffix == '.gz':
                 with open(target, 'wb') as raw, gzip.GzipFile(filename='', mode='wb', fileobj=raw, compresslevel=9, mtime=0) as packed:
                     packed.write(path.read_bytes())
-            else:  # brotli_static: ~20% smaller than gzip -9 for the large bundles
-                target.write_bytes(brotli.compress(path.read_bytes(), quality=11))
+            else:  # quality 5 keeps publication responsive; quality 11 costs minutes per build.
+                target.write_bytes(brotli.compress(path.read_bytes(), quality=5))
             os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns))
             written += 1
     for target in [*dist_dir.rglob('*.gz'), *dist_dir.rglob('*.br')]:

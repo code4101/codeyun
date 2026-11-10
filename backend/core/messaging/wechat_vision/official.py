@@ -1,4 +1,4 @@
-"""公众号 (official account) pages through the WeChat GUI, read-only.
+"""公众号 (official account) pages through deterministic WeChat OCR/UIA.
 
 * :func:`open_official_profile` reaches a followed account by exact name:
   通讯录 -> 公众号、服务号 -> the unique row -> 查看历史消息. The profile opens in
@@ -9,12 +9,16 @@
 * :func:`open_history_article` clicks one title and returns the article
   document: the mp.weixin.qq.com URL WeChat used and the full page text.
 
-Nothing is followed, unfollowed, liked, shared or messaged. Callers run inside
+``search_official_profile`` also reaches accounts not yet followed;
+``ensure_followed`` accepts an exact verified gh_ ID and confirms one follow.
+No likes, shares or messages are sent. Callers run inside
 ``WeChatWindows.appex_pages()``, which closes every page opened here.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from _ctypes import COMError
+from urllib.parse import urlsplit, parse_qs
 import re
 import time
 import unicodedata
@@ -27,6 +31,7 @@ FOLDER = '公众号、服务号'
 HISTORY = '查看历史消息'
 PROFILE_URL = 'weixin://resourceid/SubscriptionProfile/profile.html'
 ARTICLE_HOST = 'https://mp.weixin.qq.com/'
+SEARCH_URL = 'weixin://resourceid/Search/app.html'
 DATE = re.compile(r'^(?:今天|昨天|前天|星期.|\d{1,2}月\d{1,2}日|\d{4}年\d{1,2}月\d{1,2}日)$')
 DURATION = re.compile(r'^\d{1,2}:\d{2}(?::\d{2})?$')
 STATS = re.compile(r'^阅读\s*([\d.]+万?\+?)(?:\s*赞\s*([\d.]+万?\+?))?')
@@ -38,6 +43,107 @@ KIND_TAGS = {'文章', '视频号', '贴图', '图片', '视频', '音频', '音
 def norm(text: str) -> str:
     """NFKC with every kind of space (UIA keeps \\xa0 and thin spaces) removed."""
     return re.sub(r'\s+', '', unicodedata.normalize('NFKC', str(text or '')))
+
+
+def profile_identity(page: PageText) -> dict:
+    """Identity comes from the observed profile URL, never the search snippet."""
+    query = parse_qs(urlsplit(page.url).query)
+    username = query.get('userName', [''])[0]
+    if not re.fullmatch(r'gh_[A-Za-z0-9]+', username):
+        raise ValueError('公众号资料页缺少唯一 userName')
+    return {'name': page.name, 'username': username,
+            'followed': query.get('subscribed', [''])[0] == '1',
+            'profile_text': [text for _, text in page.controls][:15]}
+
+
+def _uia_controls(hwnd, document):
+    import uiautomation as auto
+    return [c for c, _ in auto.WalkControl(document, maxDepth=60)]
+
+
+def _click_control(context, hwnd, control):
+    point = _client_point(hwnd, control.BoundingRectangle)
+    if point is None:
+        raise SceneNotFound('目标控件不在可点击区域', context.frames)
+    context.windows.appex_click(hwnd, *point)
+
+
+def same_title_bounds(a: tuple, b: tuple) -> bool:
+    """A cover's text and heading overlay: same line, >90% of the smaller rect overlaps."""
+    if max(abs(a[1]-b[1]), abs(a[3]-b[3])) > 4:
+        return False
+    intersection = max(0, min(a[2], b[2])-max(a[0], b[0])) * max(0, min(a[3], b[3])-max(a[1], b[1]))
+    area = min((a[2]-a[0])*(a[3]-a[1]), (b[2]-b[0])*(b[3]-b[1]))
+    return area > 0 and intersection / area >= 0.9
+
+
+@gui_entry
+def search_official_profile(context: WeChatContext, name: str, *, timeout: float = 18) -> PageText:
+    """搜一搜 -> exact named 公众号 card -> observed profile. No model calls or fixed click coordinates."""
+    from . import actions
+    actions.close_popups(context)
+    context.observe()
+    frame = context.main_frame
+    box = actions.search_box_by_text(context.ocr(frame, (0, 0, frame.size[0] // 2, 100)))
+    if box is None:
+        raise SceneNotFound('未识别到微信主窗口搜索框', context.frames)
+    context.click_box(frame, box)
+    context.windows.type_text(context.windows.main_hwnd, name)
+
+    def suggestion(ctx):
+        popup = ctx.is_visible('搜索结果', update=True)
+        if popup is None:
+            return None
+        lines = sorted(ctx.ocr(popup), key=lambda x: x['y'])
+        header = next((x for x in lines if norm(x['text']) == '搜索网络结果'), None)
+        end = next((x['y'] for x in lines if header and x['y'] > header['y']
+                    and norm(x['text']) in (actions.CHAT_SECTIONS | actions.OTHER_SECTIONS)
+                    and norm(x['text']) != '搜索网络结果'), float('inf'))
+        hits = [x for x in lines if norm(x['text']) == norm(name) and header
+                and header['y'] < x['y'] < end]
+        return (popup, hits[0]) if len(hits) == 1 else None
+    popup, row = context.wait_until(suggestion, timeout=timeout, message='未找到唯一搜一搜关键词行')
+    context.click_box(popup, _box(row))
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for hwnd in context.windows.appex_opened():
+            doc = page_document(hwnd, SEARCH_URL)
+            if doc is None:
+                continue
+            try:
+                hits = [c for c in _uia_controls(hwnd, doc) if c.ControlTypeName == 'ButtonControl'
+                        and re.match(r'^' + re.escape(name) + r'\s+公众号(?:\s|$)', str(c.Name or ''))]
+            except COMError:
+                continue  # Chromium 正在替换搜索结果控件树；只重读，不重复点击。
+            if len(hits) > 1:
+                raise SceneNotFound('搜一搜同名公众号不唯一', context.frames)
+            if hits:
+                _click_control(context, hwnd, hits[0])
+                return wait_profile_page(context.windows, name, timeout=timeout)
+        time.sleep(0.3)
+    raise SceneNotFound('未出现唯一公众号搜索结果', context.frames)
+
+
+def ensure_followed(context: WeChatContext, page: PageText, expected_username: str, *, timeout=12) -> dict:
+    """Click 关注 once after exact identity verification; read back UI state, never blind retry."""
+    identity = profile_identity(page)
+    if identity['username'] != expected_username:
+        raise ValueError('公众号 ID 与预期不符，未关注')
+    doc = page_document(page.hwnd, PROFILE_URL)
+    controls = _uia_controls(page.hwnd, doc)
+    if any(norm(c.Name) == '已关注' for c in controls):
+        return {**identity, 'followed': True, 'changed': False}
+    buttons = [c for c in controls if c.ControlTypeName == 'ButtonControl' and norm(c.Name) == '关注']
+    if len(buttons) != 1:
+        raise SceneNotFound('未找到唯一关注按钮', context.frames)
+    _click_control(context, page.hwnd, buttons[0])
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        doc = page_document(page.hwnd, PROFILE_URL)
+        if doc and any(norm(c.Name) == '已关注' for c in _uia_controls(page.hwnd, doc)):
+            return {**identity, 'followed': True, 'changed': True}
+        time.sleep(0.3)
+    return {**identity, 'followed': None, 'changed': None, 'status': 'unconfirmed'}
 
 
 def folder_accounts(lines: list[dict]) -> tuple[dict | None, list[dict]]:
@@ -133,9 +239,12 @@ def _document_url(document) -> str:
 
 def page_document(hwnd: int, prefix: str):
     """The visible UIA document of ``hwnd`` whose URL starts with ``prefix``; None while loading."""
-    for document in _documents(hwnd):
-        if _document_url(document).startswith(prefix) and not document.IsOffscreen:
-            return document
+    try:
+        for document in _documents(hwnd):
+            if _document_url(document).startswith(prefix) and not document.IsOffscreen:
+                return document
+    except COMError:
+        return None  # 页面切换中的旧控件树已失效，由上层有界轮询重新读取。
     return None
 
 
@@ -253,8 +362,16 @@ def open_history_article(context: WeChatContext, page: PageText, title: str, *, 
     """Click the unique history title equal to ``title`` and return the article document."""
     for _ in range(max_scrolls + 1):
         hits = [control for control, text in page.controls if norm(text) == norm(title)]
+        # Chromium may expose the same title twice at identical bounds (cover caption + heading).
+        unique = {}
+        for control in hits:
+            rect = control.BoundingRectangle
+            bounds = (rect.left, rect.top, rect.right, rect.bottom)
+            if not any(same_title_bounds(bounds, previous) for previous in unique):
+                unique[bounds] = control
+        hits = list(unique.values())
         if len(hits) > 1:
-            raise SceneNotFound(f'主页中有 {len(hits)} 篇「{title}」，不猜测', context.frames)
+            raise SceneNotFound(f'主页中有 {len(hits)} 篇「{title}」，位置 {list(unique)}，不猜测', context.frames)
         if hits:
             point = _client_point(page.hwnd, hits[0].BoundingRectangle)
             if point is not None:

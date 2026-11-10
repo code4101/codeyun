@@ -1,11 +1,12 @@
 <# Remove verified temporary frontend builds; preview by default, keep the newest.
    This never deletes repository outputs or follows filesystem links. #>
 [CmdletBinding()]
-param([switch]$Apply)
+param([switch]$Apply, [double]$MinAgeHours = 1)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $env:TEMP 'codeyun')).Path
 $audit = Join-Path $root 'disk-audit'
-$inventory = Get-Content -LiteralPath (Join-Path $audit 'dist-copies.json') -Raw | ConvertFrom-Json
+$inventory = Get-ChildItem -LiteralPath $root -Directory -Force |
+    Where-Object { $_.Name -like '*dist*' -or $_.Name -like '*release*' }
 $eligible = @()
 $skipped = @()
 foreach ($entry in $inventory) {
@@ -13,6 +14,8 @@ foreach ($entry in $inventory) {
     $candidate = Join-Path $root $entry.name
     if (-not (Test-Path -LiteralPath $candidate)) { continue }
     $directory = Get-Item -LiteralPath $candidate -Force
+    # Other tasks may still be producing a build; never touch recent outputs.
+    if ($directory.LastWriteTimeUtc -gt [DateTime]::UtcNow.AddHours(-$MinAgeHours)) { continue }
     $absolute = (Resolve-Path -LiteralPath $candidate).Path
     if ((Split-Path -Parent $absolute) -ne $root -or
         ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Unsafe target: $absolute" }

@@ -2,6 +2,7 @@
 
 节点接口同时挂在 /api/lingnet 与 device-agent v1 的 /api/device-agent，
 其他设备和微信中转仍可带 CodeYun 设备 token 访问本机。
+网页登录账号以 cluster.lingnet 功能权限取得完整灵网管理能力，无需网站超管身份。
 """
 from __future__ import annotations
 
@@ -9,13 +10,28 @@ import re
 from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from lingnet import Host, Lingnet
 from lingnet.errors import LingnetError
+from sqlmodel import Session
+
+from backend.core.access.auth import get_current_active_user
+from backend.core.access.feature_access_guard import ensure_feature_access
+from backend.db import get_session
+from backend.models import User
 
 # 旧 Device Agent 的节点配置；灵网首次启动时沿用为默认值，之后以灵网配置页为准。
 LEGACY_DEVICE_AGENT_CONFIG_KEY = "system:device_agent:config"
 LEGACY_CONFIG_FIELDS = ("enabled", "display_name", "device_role", "local_context", "responsibilities")
+
+
+def require_lingnet_admin(
+    current_user: User = Depends(get_current_active_user),
+    session: Session = Depends(get_session),
+) -> User:
+    """灵网完整管理能力由功能授权决定，独立于网站超管身份；始终要求活跃登录账号。"""
+    ensure_feature_access(session, feature_key="cluster.lingnet", current_user=current_user)
+    return current_user
 
 
 class CodeYunHost(Host):
@@ -27,9 +43,7 @@ class CodeYunHost(Host):
         return get_settings().data_dir
 
     def admin_dependency(self) -> Callable[..., Any]:
-        from backend.core.access.auth import get_current_active_superuser
-
-        return get_current_active_superuser
+        return require_lingnet_admin
 
     def node_id(self) -> str | None:
         from backend.core.devices.device import get_device_id

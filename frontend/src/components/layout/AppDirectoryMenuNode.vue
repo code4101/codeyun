@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Component } from 'vue'
+import { computed, type Component } from 'vue'
 import {
   Box,
   Calendar,
@@ -38,6 +38,11 @@ const iconComponents: Record<FeatureDirectoryMenuIcon, Component> = {
   contact: Message,
 }
 
+// 系统管理使用稳定的齿轮图标，即使菜单元数据未提供图标也不留空。
+const menuIcon = computed(() => props.node.key === 'admin-tools'
+  ? Setting
+  : props.node.icon ? iconComponents[props.node.icon] : undefined)
+
 const handleTitleClick = (event: MouseEvent) => {
   const path = getDirectoryNodeEntryPath(props.node)
   if (path) {
@@ -53,7 +58,7 @@ const handleTitleClick = (event: MouseEvent) => {
       :key="item.path"
       :index="item.path"
     >
-      <el-icon v-if="node.icon"><component :is="iconComponents[node.icon]" /></el-icon>
+      <el-icon v-if="menuIcon" class="directory-menu-icon" aria-hidden="true"><component :is="menuIcon" /></el-icon>
       <template #title>{{ item.title }}</template>
     </el-menu-item>
     <AppDirectoryMenuNode
@@ -66,7 +71,7 @@ const handleTitleClick = (event: MouseEvent) => {
 
   <el-sub-menu v-else-if="isDirectorySubmenu(node)" :index="node.key">
     <template #title>
-      <el-icon v-if="node.icon"><component :is="iconComponents[node.icon]" /></el-icon>
+      <el-icon v-if="menuIcon" class="directory-menu-icon" aria-hidden="true"><component :is="menuIcon" /></el-icon>
       <span
         v-if="getDirectoryNodeEntryPath(node)"
         class="menu-submenu-route-title"
@@ -92,7 +97,12 @@ const handleTitleClick = (event: MouseEvent) => {
   </el-sub-menu>
 
   <el-menu-item v-else-if="node.menuItems[0]" :index="node.menuItems[0].path">
-    <el-icon v-if="node.icon"><component :is="iconComponents[node.icon]" /></el-icon>
+    <el-icon v-if="menuIcon" class="directory-menu-icon" aria-hidden="true"><component :is="menuIcon" /></el-icon>
     <template #title>{{ node.menuItems[0].title }}</template>
   </el-menu-item>
 </template>
+
+
+<style scoped>
+.directory-menu-icon { flex-shrink: 0; }
+</style>

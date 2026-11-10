@@ -5,11 +5,53 @@ parentage, name uniqueness and cycle checks, including concurrent browser edits.
 """
 import json
 import uuid
+import hashlib
+from pathlib import Path
 from filelock import FileLock
 from backend.core.settings import get_settings
 from backend.core.video_study import list_studies
 
 GROUPS = {'bilibili': 'B 站', 'chan': '禅课'}
+
+
+def chan_resource_tree() -> dict:
+    """Project the shared real filesystem listing; never persist a second Chan tree.
+
+    Empty folders and original filenames are retained. Missing files disappear on
+    refresh. New MP4s acquire study metadata and join the existing idle ASR queue.
+    Symlinks outside the configured root are excluded and cycles are not followed.
+    """
+    from backend.api.filesystem import list_directory_items
+    from backend.core.chan_transcription import CHAN_ROOT, reference_chan_video
+    root = CHAN_ROOT.resolve(strict=True)
+    folders, items, visited = [], [], set()
+    stack = [(root, None)]
+    while stack:
+        directory, parent = stack.pop()
+        real = directory.resolve(strict=True)
+        if real in visited or not real.is_relative_to(root):
+            continue
+        visited.add(real)
+        listing = list_directory_items(absolute_path=str(directory))
+        for entry in listing['items']:
+            path = Path(entry['path'])
+            if entry['is_dir']:
+                resolved = path.resolve(strict=True)
+                if resolved in visited or not resolved.is_relative_to(root):
+                    continue
+                folder_id = 'fs-' + hashlib.sha256(str(path).casefold().encode()).hexdigest()[:24]
+                folders.append({'id': folder_id, 'name': entry['name'], 'parent': parent, 'path': str(path)})
+                stack.append((path, folder_id))
+            elif path.suffix.lower() == '.mp4':
+                try:
+                    video_id = reference_chan_video(path, root=root)
+                except (ValueError, OSError):
+                    continue
+                items.append({'id': video_id, 'title': entry['name'], 'parent': parent, 'path': str(path)})
+    folders.sort(key=lambda f: f['path'].casefold())
+    items.sort(key=lambda f: f['path'].casefold())
+    return {'group': 'chan', 'title': '禅课', 'source': 'filesystem', 'root_path': str(root),
+            'folders': folders, 'items': items}
 
 
 def study_group(video_id: str) -> str:
@@ -23,6 +65,10 @@ def library_group(group: str, *, action: str = '', item_id: str = '', name: str 
     """
     if group not in GROUPS:
         raise ValueError('分组不存在')
+    if group == 'chan':
+        if action:
+            raise ValueError('禅课目录由真实文件系统管理，请在共享文件浏览器中操作')
+        return chan_resource_tree()
     path = get_settings().data_dir / 'video-study' / 'library.json'
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(str(path) + '.lock', timeout=10):

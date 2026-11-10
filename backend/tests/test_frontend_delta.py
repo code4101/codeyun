@@ -126,6 +126,52 @@ def test_a_connect_timeout_to_yun_is_retried(monkeypatch, tmp_path):
     assert len(attempts) == 2
 
 
+@pytest.mark.parametrize('upload_fails', [False, True])
+def test_full_fallback_cleans_its_own_archive(monkeypatch, tmp_path, upload_fails):
+    import types
+    from backend.core.runtime import public_frontend_deploy as deploy
+    archive = tmp_path / 'full.zip'
+    def create(release):
+        archive.write_bytes(b'build')
+        return archive
+    class Sftp:
+        def put(self, local, remote):
+            assert archive.is_file()
+            if upload_fails:
+                raise OSError('upload interrupted')
+        def close(self): pass
+    class Client:
+        def set_missing_host_key_policy(self, policy): pass
+        def connect(self, *args, **kwargs): pass
+        def open_sftp(self): return Sftp()
+        def close(self): pass
+    monkeypatch.setitem(sys.modules, 'paramiko', types.SimpleNamespace(SSHClient=Client, AutoAddPolicy=lambda: None))
+    monkeypatch.setattr(deploy, '_ssh_config', lambda: {'host': 'h', 'port': 22, 'username': 'u', 'password': 'p'})
+    monkeypatch.setattr(deploy, '_run_ssh', lambda *a, **k: '')
+    monkeypatch.setattr(deploy, '_upload_delta', lambda *a, **k: False)
+    monkeypatch.setattr(deploy, '_create_dist_zip', create)
+    if upload_fails:
+        with pytest.raises(OSError, match='interrupted'):
+            deploy._deploy_zip_to_yun(None, '1')
+    else:
+        deploy._deploy_zip_to_yun(None, '1')
+    assert not archive.exists()
+
+
+def test_failed_full_packaging_removes_partial_archive(monkeypatch, tmp_path):
+    from backend.core.runtime import public_frontend_deploy as deploy
+    dist = tmp_path / 'dist'
+    build(dist, {'index.html': 'entry', 'assets/app.js': 'app'})
+    monkeypatch.setattr(deploy, '_dist_dir', lambda: dist)
+    monkeypatch.setattr(deploy.tempfile, 'gettempdir', lambda: str(tmp_path))
+    def fail(*args):
+        raise OSError('manifest interrupted')
+    monkeypatch.setattr(deploy, 'dist_manifest', fail)
+    with pytest.raises(OSError, match='interrupted'):
+        deploy._create_dist_zip('partial')
+    assert not list(tmp_path.glob('codeyun-frontend-dist-*.zip'))
+
+
 def test_manifest_cache_rehashes_only_touched_files(tmp_path, monkeypatch):
     import hashlib as real
     from backend.core.runtime import frontend_delta

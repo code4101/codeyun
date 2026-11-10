@@ -21,10 +21,39 @@ def test_group_tree_persistence_cycles_and_group_boundaries(tmp_path, monkeypatc
     assert result['items'][0]['parent'] == b
     with pytest.raises(ValueError):
         library.library_group('bilibili', action='delete', item_id=b)
-    assert library.library_group('chan')['items'][0]['title'] == 'C'
     library.library_group('bilibili', action='move', item_id='BV17C4P6CE5f')
     library.library_group('bilibili', action='delete', item_id=b)
     assert len(library.library_group('bilibili')['folders']) == 1
+
+
+def test_chan_tree_follows_real_folders_and_retains_study_on_move(tmp_path, monkeypatch):
+    import os
+    from backend.core import chan_transcription as chan
+    root = tmp_path / '真实目录'; (root / '2024' / '空目录').mkdir(parents=True)
+    video = root / '2024' / '原文件名.mp4'; video.write_bytes(b'video')
+    os.utime(video, (1, 1))
+    monkeypatch.setattr(chan, 'CHAN_ROOT', root)
+    monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path/'data'))
+    monkeypatch.setattr(chan, 'probe_video', lambda p: {'has_audio':True,'duration':10})
+    tree = library.library_group('chan')
+    assert {f['name'] for f in tree['folders']} == {'2024','空目录'}
+    item = tree['items'][0]; assert item['title'] == video.name
+    assert item['parent'] == next(f['id'] for f in tree['folders'] if f['name']=='2024')
+    directory = video_study.study_directory(item['id'])
+    (directory/'my-subtitles-1.json').write_text('keep corrections')
+    renamed=root/'2024'/'改名后.mp4';video.rename(renamed)
+    tree=library.library_group('chan')
+    assert tree['items'][0]['id'] == item['id']
+    assert tree['items'][0]['title'] == renamed.name
+    assert video_study.study_media_path(item['id']) == renamed
+    assert (directory/'my-subtitles-1.json').read_text() == 'keep corrections'
+    renamed.rename(video)
+    assert library.library_group('chan')['items'][0]['id'] == item['id']
+    assert video_study.study_media_path(item['id']) == video
+    video.unlink()
+    assert library.library_group('chan')['items'] == []
+    with pytest.raises(ValueError,match='真实文件系统'):
+        library.library_group('chan',action='create',name='虚拟目录')
 
 
 @pytest.mark.parametrize('platform_subtitle', [True, False])

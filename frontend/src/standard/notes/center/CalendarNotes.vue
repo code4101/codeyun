@@ -124,7 +124,7 @@
 
     <NoteSplitView
       class="calendar-workspace"
-      :class="{ 'calendar-workspace--calendar-only': !currentNoteId, 'calendar-workspace--month': calendarScale === 'month' }"
+      :class="{ 'calendar-workspace--calendar-only': !currentNoteId, 'calendar-workspace--month': calendarScale === 'month', 'calendar-workspace--expanded': calendarScale === 'month' && calendarLayout === 'expanded' }"
       :top-height="calendarPaneHeight"
       :show-editor="Boolean(currentNoteId)"
       empty-description="请在日历中选择一个节点"
@@ -133,7 +133,8 @@
       @resize-start="startResizing"
     >
       <template #main>
-        <div v-if="calendarScale === 'month'" class="calendar-container">
+        <div v-if="calendarScale === 'month'" class="calendar-container"
+          v-context-menu.prevent.stop="($event: MouseEvent) => openDayContextMenu($event)">
           <div class="weekday-header">
             <div v-for="day in weekDays" :key="day" class="weekday-cell">{{ day }}</div>
           </div>
@@ -501,11 +502,23 @@
     </NoteSplitView>
 
     <div
-      v-if="allowCreate && dayContextMenu.visible"
+      v-if="dayContextMenu.visible"
+      ref="dayContextMenuElement"
       class="day-context-menu"
       :style="{ left: `${dayContextMenu.x}px`, top: `${dayContextMenu.y}px` }"
       @click.stop
+      role="menu"
+      aria-label="日历操作"
     >
+      <div class="day-context-menu-heading">日历排版</div>
+      <button v-for="mode in calendarLayoutModes" :key="mode.value" type="button"
+        class="day-context-menu-item" role="menuitemradio"
+        :aria-checked="calendarLayout === mode.value" :title="mode.description"
+        @click="setCalendarLayout(mode.value)">
+        <span class="layout-check">{{ calendarLayout === mode.value ? '✓' : '' }}</span>{{ mode.label }}
+      </button>
+      <template v-if="allowCreate && dayContextMenu.date">
+      <div class="day-context-menu-divider" />
       <button type="button" class="day-context-menu-item" @click="createNoteFromContextMenu('html')">
         新建 HTML 节点
       </button>
@@ -518,6 +531,7 @@
       >
         添加 Codex 总结日记
       </button>
+      </template>
     </div>
 
   </div>
@@ -846,6 +860,28 @@ const dayContextMenu = ref({
   y: 0,
   date: null as Date | null
 });
+type CalendarLayout = 'weighted' | 'uniform' | 'expanded';
+const calendarLayoutModes: { value: CalendarLayout; label: string; description: string }[] = [
+  { value: 'weighted', label: '按内容分配', description: '内容多的周分配更多高度，日期格内独立滚动' },
+  { value: 'uniform', label: '均匀网格', description: '每周等高，日期格内独立滚动' },
+  { value: 'expanded', label: '完整展开', description: '显示全部条目，仅整个日历滚动' },
+];
+const CALENDAR_LAYOUT_KEY = 'codeyun.notes.calendar-layout.v1';
+const calendarLayout = ref<CalendarLayout>((() => {
+  try {
+    const saved = localStorage.getItem(CALENDAR_LAYOUT_KEY);
+    return calendarLayoutModes.find(mode => mode.value === saved)?.value ?? 'weighted';
+  } catch { return 'weighted'; }
+})());
+const dayContextMenuElement = ref<HTMLElement>();
+function setCalendarLayout(mode: CalendarLayout) {
+  calendarLayout.value = mode;
+  try { localStorage.setItem(CALENDAR_LAYOUT_KEY, mode); } catch { /* 存储不可用时仍可切换。 */ }
+  closeDayContextMenu();
+}
+function handleCalendarMenuKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') closeDayContextMenu();
+}
 const formatDateShort = (value: Date | string | number | null | undefined) => formatNoteDateShort(value);
 const formatDateFull = (value: number) => new Date(value).toLocaleDateString('zh-CN', {
   year: 'numeric',
@@ -995,14 +1031,19 @@ const createNoteForDay = async (date: Date, format: 'html' | 'plate' = 'html') =
   }
 };
 
-const openDayContextMenu = (event: MouseEvent, date: Date) => {
-  if (!allowCreate.value) return;
+const openDayContextMenu = async (event: MouseEvent, date: Date | null = null) => {
   dayContextMenu.value = {
     visible: true,
     x: event.clientX,
     y: event.clientY,
-    date: new Date(date)
+    date: date ? new Date(date) : null
   };
+  await nextTick();
+  const menu = dayContextMenuElement.value;
+  if (menu) {
+    dayContextMenu.value.x = Math.max(4, Math.min(event.clientX, window.innerWidth - menu.offsetWidth - 4));
+    dayContextMenu.value.y = Math.max(4, Math.min(event.clientY, window.innerHeight - menu.offsetHeight - 4));
+  }
 };
 
 const closeDayContextMenu = () => {
@@ -1534,6 +1575,8 @@ const gridTemplateRows = computed(() => {
   if (!days.length) return '';
 
   const rowsCount = days.length / 7;
+  if (calendarLayout.value === 'expanded') return `repeat(${rowsCount}, max-content)`;
+  if (calendarLayout.value === 'uniform') return `repeat(${rowsCount}, ${currentNoteId.value ? 'minmax(0, 1fr)' : '108px'})`;
   const weekRows = Array.from({ length: rowsCount }, (_, i) => days.slice(i * 7, i * 7 + 7));
   const weekNoteCounts = weekRows.map(week => week.reduce((sum, day) => sum + getNotesForDay(day.date).length, 0));
   const maxWeekNoteCount = Math.max(...weekNoteCounts, 0);
@@ -3192,6 +3235,7 @@ onMounted(() => {
     inactiveCalendarRefreshPending = true;
   }
   window.addEventListener('click', closeContextMenus);
+  window.addEventListener('keydown', handleCalendarMenuKeydown);
   window.addEventListener('scroll', closeContextMenus, true);
 });
 
@@ -3205,6 +3249,7 @@ onBeforeUnmount(() => {
     scheduledCodexWorkloadRefreshTimer = null;
   }
   window.removeEventListener('click', closeContextMenus);
+  window.removeEventListener('keydown', handleCalendarMenuKeydown);
   window.removeEventListener('scroll', closeContextMenus, true);
 });
 
@@ -3361,7 +3406,7 @@ watch(isActive, (active) => {
   overflow: hidden;
 }
 
-.calendar-workspace--calendar-only :deep(.note-main-pane) {
+.calendar-workspace--calendar-only:not(.calendar-workspace--expanded) :deep(.note-main-pane) {
   height: auto !important;
   overflow: visible;
 }
@@ -4276,13 +4321,27 @@ watch(isActive, (active) => {
 .day-context-menu {
   position: fixed;
   z-index: 2200;
-  min-width: 168px;
+  width: max-content;
+  max-width: calc(100vw - 8px);
+  max-height: calc(100vh - 8px);
+  overflow: auto;
+  box-sizing: border-box;
   padding: 4px;
   border: 1px solid #dcdfe6;
   border-radius: 6px;
   background: #fff;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
 }
+
+.day-context-menu-heading { padding: 4px 10px; color: #909399; font-size: 12px; }
+.day-context-menu-divider { height: 1px; margin: 4px 0; background: #ebeef5; }
+.layout-check { width: 14px; flex: none; color: #409eff; }
+/* 展开模式让内容决定周高，滚动只发生在日历容器，表头保持可见。 */
+.calendar-workspace.calendar-workspace--expanded .calendar-container { height: 100%; overflow: auto; grid-template-rows: auto max-content; }
+.calendar-workspace--expanded .days-grid { overflow: visible; }
+.calendar-workspace--expanded .day-cell { overflow: visible; min-height: 44px; }
+.calendar-workspace--expanded .day-content { flex: none; overflow: visible; scrollbar-gutter: auto; }
+.calendar-workspace--expanded .weekday-header { position: sticky; top: 0; z-index: 1; }
 
 .day-context-menu-item {
   width: 100%;

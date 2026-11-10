@@ -22,10 +22,10 @@ function layoutOwner() {
 }
 const layoutKey = `codeyun.video-study.dock:${layoutOwner()}`
 const dock = useDockLayout(layoutKey, [
- { id: 'resources', title: 'B 站', icon: 'library', position: 'left', open: true },
- { id: 'chan-resources', title: '禅课', icon: 'library', position: 'left', open: true },
- { id: 'subtitles', title: '字幕', icon: 'document', position: 'right', open: true },
- { id: 'comments', title: '评论', icon: 'info', position: 'bottom' },
+ { id: 'resources', title: 'B 站', icon: 'bilibili', position: 'left', open: true },
+ { id: 'chan-resources', title: '禅课', icon: 'lotus', position: 'left', open: true },
+ { id: 'subtitles', title: '字幕', icon: 'subtitles', position: 'right', open: true },
+ { id: 'comments', title: '评论', icon: 'chat', position: 'bottom' },
 ])
 if (!localStorage.getItem(layoutKey)) dock.resize('right', 420)
 const menus = computed<WorkspaceMenuItem[]>(() => [

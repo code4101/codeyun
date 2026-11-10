@@ -2,41 +2,31 @@
   <div class="account-manager">
     <div class="page-header">
       <div class="page-title-group">
-        <h2 class="page-title">账号管理</h2>
+        <h2 class="page-title">{{ isPermissionPage ? '权限管理' : '用户管理' }}</h2>
         <p class="page-subtitle">
-          查看系统账号，并在下方直接配置游客基线或当前选中账号的功能权限。
+          {{ isPermissionPage ? '选择账号，配置各项功能的访问权限。修改后自动保存。' : '管理账号资料、管理员身份与账号状态。' }}
         </p>
       </div>
-      <div class="header-actions">
+      <div v-if="!isPermissionPage" class="header-actions">
         <el-button type="primary" plain @click="openCreateDialog">
           新增账号
         </el-button>
       </div>
     </div>
 
+    <nav class="management-tabs" aria-label="账号与权限管理">
+      <router-link to="/system/accounts" :class="{ active: !isPermissionPage }">用户管理</router-link>
+      <router-link to="/system/permissions" :class="{ active: isPermissionPage }">权限管理</router-link>
+    </nav>
     <div class="content-stack">
-      <div class="table-panel">
-        <div class="panel-header">
-          <div class="panel-header-main">
-            <h3 class="panel-title">权限主体</h3>
-            <p class="panel-subtitle">普通用户未单独配置时跟随游客基线，超管默认拥有全部功能权限，也可按节点关闭。</p>
-          </div>
-          <el-button
-            :type="selectedSubject.kind === 'anonymous' ? 'primary' : 'default'"
-            plain
-            @click="selectAnonymousSubject"
-          >
-            游客基线
-          </el-button>
-        </div>
-
+      <div v-if="!isPermissionPage" class="table-panel">
+        <div class="panel-header"><h3 class="panel-title">全部用户 · {{ accounts.length }}</h3></div>
         <el-table
           :data="accounts"
           row-key="id"
           v-loading="loading"
           empty-text="暂无账号"
-          @row-click="selectUserSubject"
-          :row-class-name="getAccountRowClassName"
+
         >
           <el-table-column label="账号" width="200">
             <template #default="{ row }">
@@ -48,14 +38,6 @@
                   effect="plain"
                 >
                   当前账号
-                </el-tag>
-                <el-tag
-                  v-if="selectedSubject.kind === 'user' && selectedSubject.userId === row.id"
-                  size="small"
-                  type="primary"
-                  effect="light"
-                >
-                  已选中
                 </el-tag>
                 <el-tag
                   v-if="!row.is_active"
@@ -102,9 +84,10 @@
             </template>
           </el-table-column>
 
-          <el-table-column label="操作" width="108" align="center">
+          <el-table-column label="操作" width="170" align="center">
             <template #default="{ row }">
               <div class="action-cell">
+                <el-button text type="primary" size="small" @click.stop="router.push({ path: '/system/permissions', query: { user: row.id } })">权限</el-button>
                 <el-button
                   text
                   type="primary"
@@ -128,55 +111,28 @@
         </el-table>
       </div>
 
-      <div class="permission-panel">
-        <div class="panel-header">
-          <div class="panel-header-main">
-            <h3 class="panel-title">{{ selectedSubjectTitle }}</h3>
-            <p class="panel-subtitle">{{ selectedSubjectSubtitle }}</p>
+      <div v-if="isPermissionPage" class="permission-panel">
+        <div class="permission-toolbar">
+          <div class="subject-picker">
+            <span>配置对象</span>
+            <el-select :model-value="selectedSubject.kind === 'anonymous' ? 'anonymous' : selectedSubject.userId"
+              filterable :disabled="featureAccessSaving || featureAccessLoading" aria-label="选择权限账号" @change="changePermissionSubject">
+              <el-option label="游客（普通账号的默认权限）" value="anonymous" />
+              <el-option v-for="account in accounts" :key="account.id" :value="account.id"
+                :label="`${account.nickname ? account.nickname + ' · ' : ''}${account.username}${account.is_superuser ? '（超管）' : ''}`" />
+            </el-select>
           </div>
-          <div class="permission-header-actions">
-            <span class="directory-save-status" role="status">{{ directorySaving ? '保存中…' : '' }}</span>
-            <el-button size="small" :disabled="!featureAccessContext || directoryBusy" @click="directoryEditorVisible = true">
-              放大目录
-            </el-button>
-            <el-tag
-              size="small"
-              effect="plain"
-              :type="selectedSubject.kind === 'anonymous' ? 'info' : (selectedSubjectAccount?.is_superuser ? 'danger' : 'primary')"
-            >
-              {{ selectedSubjectTagLabel }}
-            </el-tag>
-            <el-button-group v-if="expandablePermissionKeys.length">
-              <el-button
-                size="small"
-                :disabled="permissionTreeCollapsedKeys.size === 0"
-                @click="expandAllPermissions"
-              >
-                全部展开
-              </el-button>
-              <el-button
-                size="small"
-                :disabled="collapsedExpandablePermissionCount === expandablePermissionKeys.length"
-                @click="collapseAllPermissions"
-              >
-                全部收起
-              </el-button>
-            </el-button-group>
-            <el-button
-              size="small"
-              @click="loadSelectedFeatureAccessContext"
-              :loading="featureAccessLoading"
-            >
-              刷新权限
-            </el-button>
-          </div>
+          <el-input v-model="permissionSearch" clearable placeholder="搜索功能名称" aria-label="搜索权限功能" class="permission-search" />
+          <el-button :disabled="directoryBusy" @click="directoryEditorVisible = true">整理目录</el-button>
+          <el-button :disabled="featureAccessLoading" @click="loadSelectedFeatureAccessContext">刷新</el-button>
         </div>
-
-        <div class="permission-hint">
-          <div>拖动左侧 ⠿：放到任意节点中央成为其子节点，放到上／下边缘与它同级；放到父节点边缘可提升一级。松手自动保存，权限按新父节点继承。</div>
-          <div>{{ permissionHintText }}</div>
+        <div class="permission-summary">
+          <span>{{ selectedSubjectTitle }}</span>
+          <span class="permission-summary-note">{{ selectedSubject.kind === 'anonymous' ? '普通账号未单独配置时，使用这里的权限。' : selectedSubjectAccount?.is_superuser ? '超管默认可用，也可单独禁用。' : '默认跟随游客权限，可单独调整。' }}</span>
+          <span role="status">{{ featureAccessSaving || directorySaving ? '保存中…' : '自动保存' }}</span>
+          <el-button text size="small" @click="expandAllPermissions">展开全部</el-button>
+          <el-button text size="small" @click="collapseAllPermissions">收起全部</el-button>
         </div>
-
         <div v-if="featureAccessLoading" class="permission-state">
           正在加载权限视图...
         </div>
@@ -185,22 +141,25 @@
           请选择要查看的权限主体。
         </div>
 
-        <div v-else class="permission-tree">
+        <div v-else class="permission-tree-scroll">
+        <div class="permission-tree">
           <FeatureAccessTreeNode
-            v-for="item in featureAccessContext.items"
+            v-for="item in filteredPermissionItems"
             :key="item.key"
             :item="item"
             :depth="0"
             :subject-kind="selectedSubjectAccount?.is_superuser ? 'superuser' : selectedSubject.kind"
             :disabled="featureAccessSaving || directorySaving"
-            :collapsed-keys="permissionTreeCollapsedKeys"
+            :collapsed-keys="permissionSearch.trim() ? new Set<string>() : permissionTreeCollapsedKeys"
             @change-decision="handleFeatureDecisionChange"
             @toggle-collapse="togglePermissionCollapse"
           />
         </div>
+        </div>
       </div>
     </div>
 
+    <p v-if="isPermissionPage && featureAccessContext && !filteredPermissionItems.length" class="permission-state">没有匹配的功能</p>
     <FeatureDirectoryEditor
       v-model="directoryEditorVisible"
       :items="featureAccessContext?.items ?? []"
@@ -380,10 +339,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, provide, ref, watch } from 'vue';
-import { directoryDragKey, type DirectoryDrop } from '@/features/access/directoryDrag';
+import { computed, onMounted, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { useRouter } from 'vue-router';
+import { useRouter, useRoute } from 'vue-router';
 
 import FeatureAccessTreeNode from '@/components/admin/FeatureAccessTreeNode.vue';
 import FeatureDirectoryEditor from '@/components/admin/FeatureDirectoryEditor.vue';
@@ -397,7 +355,6 @@ import {
   fetchAdminUserFeatureAccessContext,
   updateAdminAnonymousFeatureAccessContext,
   updateAdminUserFeatureAccessContext,
-  moveFeatureDirectoryNode,
 } from '@/api/adminFeatureAccess';
 import {
   createAdminAccount,
@@ -414,7 +371,7 @@ type FeatureAccessSubjectSelection =
   | { kind: 'anonymous' }
   | { kind: 'user'; userId: number };
 
-const PERMISSION_TREE_COLLAPSED_STORAGE_KEY = 'admin.accounts.permissionTreeCollapsedKeys';
+const PERMISSION_TREE_COLLAPSED_STORAGE_KEY = 'admin.permissions.collapsedKeys.v1';
 
 const loadPermissionTreeCollapsedKeys = () => {
   if (typeof window === 'undefined') {
@@ -437,6 +394,22 @@ const loadPermissionTreeCollapsedKeys = () => {
 const userStore = useUserStore();
 const featureAccessStore = useFeatureAccessStore();
 const router = useRouter();
+const route = useRoute();
+const isPermissionPage = computed(() => route.path === '/system/permissions');
+const permissionSearch = ref('');
+const filterPermissionItems = (items: FeatureAccessTreeItem[], query: string): FeatureAccessTreeItem[] => items.flatMap(item => {
+  if (!query || item.title.toLowerCase().includes(query)) return [item];
+  const children = filterPermissionItems(item.children, query);
+  return children.length ? [{ ...item, children }] : [];
+});
+const filteredPermissionItems = computed(() => filterPermissionItems(featureAccessContext.value?.items ?? [], permissionSearch.value.trim().toLowerCase()));
+const changePermissionSubject = async (value: string | number) => {
+  if (value === 'anonymous') await selectAnonymousSubject();
+  else {
+    const account = accounts.value.find(item => item.id === Number(value));
+    if (account) await selectUserSubject(account);
+  }
+};
 
 const loading = ref(false);
 const accounts = ref<AdminAccountSummary[]>([]);
@@ -446,30 +419,7 @@ const featureAccessLoading = ref(false);
 const featureAccessSaving = ref(false);
 const directoryEditorVisible = ref(false);
 const directorySaving = ref(false);
-const directoryDragSource = ref<FeatureAccessTreeItem | null>(null);
-const directoryDragHover = ref<DirectoryDrop | null>(null);
 const directoryBusy = computed(() => directorySaving.value || featureAccessSaving.value || featureAccessLoading.value);
-
-const moveDirectory = async (drop: DirectoryDrop) => {
-  if (directoryBusy.value) return;
-  directorySaving.value = true;
-  let persisted = false;
-  try {
-    await moveFeatureDirectoryNode(drop.key, drop.targetKey, drop.position);
-    persisted = true;
-    if (drop.position === 'inside') {
-      const collapsed = new Set(permissionTreeCollapsedKeys.value);
-      collapsed.delete(drop.targetKey);
-      permissionTreeCollapsedKeys.value = collapsed;
-    }
-    await handleDirectorySaved();
-  } catch (error: any) {
-    ElMessage.error(persisted ? '目录已保存，刷新失败，请刷新页面' : (error.response?.data?.detail || '目录保存失败，请重试'));
-  } finally {
-    directorySaving.value = false;
-  }
-};
-provide(directoryDragKey, { source: directoryDragSource, hover: directoryDragHover, busy: directoryBusy, move: moveDirectory });
 
 const handleDirectorySaved = async () => {
   // Keep the tree mounted: the explicit refresh action's loading state destroys
@@ -537,23 +487,6 @@ const selectedSubjectTitle = computed(() => {
   return selectedSubjectAccount.value?.username || '账号权限';
 });
 
-const selectedSubjectSubtitle = computed(() => {
-  if (selectedSubject.value.kind === 'anonymous') {
-    return '未登录访问时生效的保底权限；未单独配置的普通用户默认跟随它。';
-  }
-  if (selectedSubjectAccount.value?.is_superuser) {
-    return '超管默认全部允许；可在这棵功能树中关闭不需要的项目，恢复默认即可重新启用。';
-  }
-  return '当前账号未单独配置时跟随游客基线，可对目录树按节点做覆盖。';
-});
-
-const selectedSubjectTagLabel = computed(() => {
-  if (selectedSubject.value.kind === 'anonymous') {
-    return '游客基线';
-  }
-  return selectedSubjectAccount.value?.is_superuser ? '超级管理员' : '普通账号';
-});
-
 const collectExpandablePermissionKeys = (items: FeatureAccessTreeItem[]): string[] => (
   items.flatMap((item) => (
     item.children.length
@@ -567,10 +500,6 @@ const expandablePermissionKeys = computed(() => {
     ? collectExpandablePermissionKeys(featureAccessContext.value.items)
     : [];
 });
-const collapsedExpandablePermissionCount = computed(() => (
-  expandablePermissionKeys.value.filter((key) => permissionTreeCollapsedKeys.value.has(key)).length
-));
-
 watch(permissionTreeCollapsedKeys, (collapsedKeys) => {
   if (typeof window !== 'undefined') {
     try {
@@ -608,13 +537,6 @@ const prunePermissionTreeCollapsedKeys = () => {
     [...permissionTreeCollapsedKeys.value].filter((key) => expandableKeys.has(key)),
   );
 };
-const permissionHintText = computed(() => {
-  if (selectedSubject.value.kind === 'anonymous') {
-    return '左侧勾选表示当前生效权限，右侧可切换“默认 / 开放 / 关闭”。关闭后游客默认不可见，未单独放开的普通用户也会一起关闭。';
-  }
-  return '左侧勾选表示当前生效权限，右侧可切换“继承游客 / 允许 / 禁止”。没有权限则菜单隐藏、路由不可进，对应后端功能也应直接拒绝。';
-});
-
 const formatCreatedAt = (createdAtSeconds: number) =>
   formatNoteDateTime(createdAtSeconds * 1000);
 
@@ -705,21 +627,30 @@ const generateProfileRandomPassword = () => {
   ElMessage.success('已生成随机密码');
 };
 
+let permissionRequestVersion = 0;
+let permissionExpansionInitialized = false;
 const loadSelectedFeatureAccessContext = async () => {
+  const requestVersion = ++permissionRequestVersion;
+  const subject = selectedSubject.value;
   featureAccessLoading.value = true;
   try {
-    if (selectedSubject.value.kind === 'anonymous') {
-      featureAccessContext.value = await fetchAdminAnonymousFeatureAccessContext();
-    } else {
-      featureAccessContext.value = await fetchAdminUserFeatureAccessContext(selectedSubject.value.userId);
+    const context = subject.kind === 'anonymous'
+      ? await fetchAdminAnonymousFeatureAccessContext()
+      : await fetchAdminUserFeatureAccessContext(subject.userId);
+    if (requestVersion !== permissionRequestVersion) return;
+    featureAccessContext.value = context;
+    if (!permissionExpansionInitialized) {
+      if (!window.localStorage.getItem(PERMISSION_TREE_COLLAPSED_STORAGE_KEY)) collapseAllPermissions();
+      permissionExpansionInitialized = true;
     }
     prunePermissionTreeCollapsedKeys();
   } catch (error: any) {
+    if (requestVersion !== permissionRequestVersion) return;
     console.error(error);
     featureAccessContext.value = null;
     ElMessage.error(error.response?.data?.detail || '加载权限视图失败');
   } finally {
-    featureAccessLoading.value = false;
+    if (requestVersion === permissionRequestVersion) featureAccessLoading.value = false;
   }
 };
 
@@ -793,7 +724,11 @@ const loadAccounts = async () => {
     ) {
       selectedSubject.value = { kind: 'anonymous' };
     }
-    await loadSelectedFeatureAccessContext();
+    if (isPermissionPage.value) {
+      const requestedUser = accounts.value.find(account => account.id === Number(route.query.user));
+      if (requestedUser) selectedSubject.value = { kind: 'user', userId: requestedUser.id };
+      await loadSelectedFeatureAccessContext();
+    }
   } catch (error) {
     console.error(error);
     ElMessage.error('加载账号列表失败');
@@ -895,19 +830,29 @@ const confirmDeleteAccount = (account: AdminAccountSummary) => {
   });
 };
 
-const getAccountRowClassName = ({ row }: { row: AdminAccountSummary }) => {
-  if (selectedSubject.value.kind === 'user' && selectedSubject.value.userId === row.id) {
-    return 'is-selected-account-row';
-  }
-  return '';
-};
-
+watch(() => [route.path, route.query.user], async () => {
+  if (!isPermissionPage.value) return;
+  const requestedUser = accounts.value.find(account => account.id === Number(route.query.user));
+  if (requestedUser) selectedSubject.value = { kind: 'user', userId: requestedUser.id };
+  await loadSelectedFeatureAccessContext();
+});
 onMounted(() => {
   loadAccounts();
 });
 </script>
 
 <style scoped>
+.management-tabs { display:flex; gap:24px; border-bottom:1px solid #dcdfe6; }
+.management-tabs a { padding:12px 0; text-decoration:none; color:#606266; border-bottom:2px solid transparent; }
+.management-tabs a.active { color:#409eff; border-color:#409eff; font-weight:600; }
+.permission-toolbar { padding:16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding-bottom:16px; }
+.subject-picker { display:flex; align-items:center; gap:12px; }
+.subject-picker :deep(.el-select) { width:300px; }
+.permission-search { width:240px; }
+.permission-summary { padding:12px 16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; border-top:1px solid #ebeef5; border-bottom:1px solid #ebeef5; font-size:13px; }
+.permission-summary-note { color:#909399; }
+@media (max-width:640px) { .subject-picker, .permission-search { width:100%; } .subject-picker :deep(.el-select) { flex:1; } }
+
 .account-manager {
   min-height: 100%;
   display: flex;
@@ -1042,8 +987,12 @@ onMounted(() => {
 .permission-panel {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
+  max-width: 100%;
+  width: fit-content;
+  align-self: flex-start;
+  box-sizing: border-box;
 }
 
 .permission-header-actions {
@@ -1071,12 +1020,9 @@ onMounted(() => {
   padding: 16px;
 }
 
-.permission-tree {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 0 16px 16px;
-}
+.permission-tree-scroll { overflow: auto; max-width: 100%; padding: 0 16px 16px; }
+/* 列宽由当前可见内容共同决定，不用 1fr 把操作列推到页面另一侧。 */
+.permission-tree { display: table; border-collapse: collapse; width: max-content; }
 
 .profile-form {
   padding-top: 2px;

@@ -83,7 +83,7 @@ function commit() { const i = editing.value; if (i < 0) return; editing.value = 
           </template>
         </div>
       </div>
-      <p v-if="!visible.length">没有匹配的字幕</p>
+      <p v-if="!visible.length">{{ segments.length ? '没有匹配的字幕' : '字幕待补齐，可先播放视频' }}</p>
     </div>
   </section>
 </template>

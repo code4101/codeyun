@@ -2,10 +2,66 @@ import pytest
 
 from backend.core.messaging.wechat_vision import moments, official
 from backend.core.messaging.wechat_vision import window as window_module
+from types import SimpleNamespace
 
 
 def line(text, x, y, w=120, h=16):
     return {'text': text, 'x': x, 'y': y, 'w': w, 'h': h}
+
+
+def test_official_identity_and_follow_are_exact_and_idempotent(monkeypatch):
+    page = official.PageText(1, '新智元', official.PROFILE_URL + '?userName=gh_verified&subscribed=0', [])
+    assert official.profile_identity(page)['username'] == 'gh_verified'
+    context = SimpleNamespace(frames=[])
+    # 身份不符时绝不接触 GUI。
+    with pytest.raises(ValueError, match='ID'):
+        official.ensure_followed(context, page, 'gh_other')
+    monkeypatch.setattr(official, 'page_document', lambda *_: object())
+    monkeypatch.setattr(official, '_uia_controls', lambda *_: [SimpleNamespace(Name='已关注')])
+    monkeypatch.setattr(official, '_click_control', lambda *_: pytest.fail('重复点击关注'))
+    assert official.ensure_followed(context, page, 'gh_verified')['changed'] is False
+
+
+def test_follow_click_once_and_verify_ui(monkeypatch):
+    page = official.PageText(1, '量子位', official.PROFILE_URL + '?userName=gh_test&subscribed=0', [])
+    clicked = []
+    monkeypatch.setattr(official, 'page_document', lambda *_: object())
+    monkeypatch.setattr(official, '_uia_controls', lambda *_: [SimpleNamespace(
+        Name='已关注' if clicked else '关注', ControlTypeName='ButtonControl')])
+    monkeypatch.setattr(official, '_click_control', lambda *_: clicked.append(True))
+    result = official.ensure_followed(SimpleNamespace(frames=[]), page, 'gh_test')
+    assert result['followed'] and result['changed'] and len(clicked) == 1
+
+
+def test_history_ignores_pinned_posts():
+    items = official.parse_history(['全部', '文章', '置顶', '旧文章', '阅读 100',
+                                    '今天', '最新文章', '阅读 20 赞 2'])
+    assert [x['title'] for x in items] == ['最新文章']
+
+
+def test_open_article_merges_overlapping_title_controls(monkeypatch):
+    controls = [SimpleNamespace(BoundingRectangle=SimpleNamespace(
+        left=x, top=y, right=r, bottom=b)) for x, y, r, b in
+        [(1161, 774, 1521, 815), (1161, 775, 1515, 814)]]
+    page = official.PageText(1, '账号', official.PROFILE_URL, [(c, '最新文章') for c in controls])
+    clicked = []
+    ctx = SimpleNamespace(windows=SimpleNamespace(appex_click=lambda *args: clicked.append(args)), frames=[])
+    monkeypatch.setattr(official, '_client_point', lambda *_: (100, 100))
+    monkeypatch.setattr(official, 'wait_article', lambda *args: {'title': '最新文章'})
+    assert official.open_history_article(ctx, page, '最新文章')['title'] == '最新文章'
+    assert len(clicked) == 1
+
+
+def test_page_document_stale_tree_is_retryable(monkeypatch):
+    def stale(*args):
+        raise official.COMError(-2147220991, 'stale', None)
+    monkeypatch.setattr(official, '_documents', stale)
+    assert official.page_document(1, official.ARTICLE_HOST) is None
+
+
+def test_title_overlay_is_not_a_second_article():
+    assert official.same_title_bounds((1161, 834, 1521, 855), (1161, 835, 1469, 854))
+    assert not official.same_title_bounds((1161, 834, 1521, 855), (1161, 934, 1521, 955))
 
 
 def test_parse_history_dates_titles_stats():

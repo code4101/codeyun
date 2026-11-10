@@ -45,7 +45,10 @@ def deploy_incremental(client, dist: Path, manifest: dict[str, str], release_id:
         archive = write_delta_zip(dist, codeyun_temp_root("frontend-delta") / (release_id + ".zip"), manifest, changed, removed)
         print(json.dumps({"changed": len(changed), "removed": len(removed), "upload_bytes": archive.stat().st_size}), flush=True)
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-        sftp.put(str(archive), remote_zip)
+        try:
+            sftp.put(str(archive), remote_zip)
+        finally:
+            archive.unlink(missing_ok=True)
     provider = delta_program(root + "/current", remote_release, remote_zip)
     retention = asset_retention_program(root, remote_release)
     remote = f"""
@@ -185,9 +188,9 @@ print(json.dumps({{'release': str(release), 'previous': str(previous), 'verified
         if stdout.channel.recv_exit_status() != 0:
             raise RuntimeError(f"Deployment failed, previous release remains unless switch completed: {errors}")
         print(result.strip())
-        print(f"Local archive for cleanup: {archive} ({archive.stat().st_size} bytes)")
     finally:
         client.close()
+        archive.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

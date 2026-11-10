@@ -310,12 +310,16 @@ def _create_dist_zip(release_id: str) -> Path:
     if not assets_dir.is_dir() or not any(assets_dir.iterdir()):
         raise PublicFrontendDeployError("前端构建产物缺少 assets，取消上传。")
     zip_path = Path(tempfile.gettempdir()) / f"codeyun-frontend-dist-{release_id}.zip"
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for path in dist_dir.rglob("*"):
-            if path.is_file() and path.name != MANIFEST:
-                archive.write(path, path.relative_to(dist_dir).as_posix())
-        # The next deploy diffs against this release (incremental upload).
-        archive.writestr(MANIFEST, json.dumps(dist_manifest(dist_dir), sort_keys=True))
+    try:
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for path in dist_dir.rglob("*"):
+                if path.is_file() and path.name != MANIFEST:
+                    archive.write(path, path.relative_to(dist_dir).as_posix())
+            # The next deploy diffs against this release (incremental upload).
+            archive.writestr(MANIFEST, json.dumps(dist_manifest(dist_dir), sort_keys=True))
+    except BaseException:
+        zip_path.unlink(missing_ok=True)
+        raise
     return zip_path
 
 
@@ -457,6 +461,7 @@ def _deploy_zip_to_yun(zip_path: Path | None, release_id: str, keep_releases: in
     username = str(config["username"])
     password = str(config["password"])
     direct_socket: socket.socket | None = None
+    owns_zip = zip_path is None
 
     client = paramiko.SSHClient()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
@@ -547,6 +552,10 @@ def _deploy_zip_to_yun(zip_path: Path | None, release_id: str, keep_releases: in
         client.close()
         if direct_socket is not None:
             direct_socket.close()
+        # Full fallback archives are created here, so this scope owns cleanup.
+        # The caller's zip_path stays None and cannot clean this local value.
+        if owns_zip and zip_path is not None:
+            zip_path.unlink(missing_ok=True)
     return remote_release
 
 

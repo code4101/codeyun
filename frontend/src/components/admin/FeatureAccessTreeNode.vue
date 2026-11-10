@@ -2,6 +2,7 @@
   <div class="access-node">
     <div class="node-row" :class="dropClass" @dragover="handleDragOver" @dragleave="handleDragLeave" @drop="handleDrop">
       <div class="node-main" :style="{ paddingLeft: `${depth * 18}px` }">
+        <div class="node-label">
         <span v-if="drag" class="drag-handle" :draggable="!drag.busy.value" title="拖动调整全局目录" aria-label="拖动调整全局目录" @dragstart="handleDragStart" @dragend="clearDrag">⠿</span>
         <button
           v-if="hasChildren"
@@ -15,33 +16,19 @@
           <el-icon><ArrowRight /></el-icon>
         </button>
         <span v-else class="node-toggle-placeholder" aria-hidden="true" />
-        <el-checkbox
-          :model-value="item.effective_value"
-          :disabled="disabled"
-          @change="handleEffectiveToggle"
-        />
-        <span class="node-title">{{ item.title }}</span>
-        <el-tag size="small" effect="plain" :type="item.node_type === 'group' ? 'info' : 'success'">
-          {{ item.node_type === 'group' ? '目录' : hasChildren ? '页面目录' : '页面' }}
-        </el-tag>
-        <el-tag size="small" effect="plain" :type="item.effective_value ? 'success' : 'info'">
-          {{ item.effective_value ? '当前允许' : '当前禁止' }}
-        </el-tag>
-        <span class="node-reason">{{ sourceLabel }}</span>
+        <span class="node-title" :title="sourceLabel">{{ item.title }}</span>
+        <span v-if="item.local_decision === 'inherit' || (item.local_decision === 'allow' && !item.effective_value)" class="node-effective" :class="{ 'is-allowed': item.effective_value }" :title="sourceLabel">{{ item.effective_value ? '可用' : '禁用' }}</span>
         <span v-if="dropClass" class="drop-label">{{ dropLabel }}</span>
+        </div>
       </div>
 
       <div class="node-actions">
-        <el-radio-group
-          size="small"
-          :model-value="item.local_decision"
-          :disabled="disabled"
-          @change="handleDecisionChange"
-        >
-          <el-radio-button value="inherit">{{ inheritLabel }}</el-radio-button>
-          <el-radio-button value="allow">{{ allowLabel }}</el-radio-button>
-          <el-radio-button value="deny">{{ denyLabel }}</el-radio-button>
-        </el-radio-group>
+        <el-select size="small" :model-value="item.local_decision" :disabled="disabled"
+          :aria-label="`${item.title}的权限`" style="width: 150px" @change="handleDecisionChange">
+          <el-option value="inherit" :label="inheritLabel" />
+          <el-option value="allow" label="可用" />
+          <el-option value="deny" label="禁用" />
+        </el-select>
       </div>
     </div>
 
@@ -127,14 +114,6 @@ const inheritLabel = computed(() => (
   props.subjectKind === 'user' ? '继承游客' : '默认'
 ))
 
-const allowLabel = computed(() => (
-  props.subjectKind === 'anonymous' ? '开放' : '允许'
-))
-
-const denyLabel = computed(() => (
-  props.subjectKind === 'anonymous' ? '关闭' : '禁止'
-))
-
 const sourceLabel = computed(() => {
   if (props.item.source === 'superuser') {
     return '超管默认允许'
@@ -159,10 +138,6 @@ const handleDecisionChange = (decision: string | number | boolean | undefined) =
   emit('change-decision', props.item.key, decision)
 }
 
-const handleEffectiveToggle = (checked: string | number | boolean) => {
-  emit('change-decision', props.item.key, checked ? 'allow' : 'deny')
-}
-
 const forwardDecisionChange = (key: string, decision: FeatureAccessDecision) => {
   emit('change-decision', key, decision)
 }
@@ -173,104 +148,24 @@ const forwardToggleCollapse = (key: string) => {
 </script>
 
 <style scoped>
-.access-node {
-  display: flex;
-  flex-direction: column;
-}
-
-.node-row {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: center;
-  min-height: 40px;
-  padding: 6px 0;
-  border-bottom: 1px solid #f0f2f5;
-}
-
+.access-node, .node-children { display: contents; }
+.node-row { position: relative; display: table-row; }
+.node-main, .node-actions { border-bottom: 1px solid #f0f2f5; vertical-align: middle; }
+.node-row:hover { background: #fafbfc; }
+.node-main { display: table-cell; padding-top: 7px; padding-bottom: 7px; }
+.node-label { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.node-title { color: #303133; font-size: 14px; line-height: 20px; }
+.node-effective { font-size: 12px; color: #909399; }
+.node-effective.is-allowed { color: #67a83c; }
+.node-actions { display: table-cell; padding: 5px 0 5px 12px; }
+.node-actions :deep(.el-select) { width: 120px !important; }
+.node-toggle, .node-toggle-placeholder { width: 20px; height: 20px; flex: 0 0 20px; }
+.node-toggle { display: inline-flex; align-items: center; justify-content: center; padding: 0; color: #606266; cursor: pointer; background: transparent; border: 0; border-radius: 4px; }
+.node-toggle:hover, .node-toggle:focus-visible { color: #409eff; background: #ecf5ff; outline: 2px solid #b3d8ff; }
+.node-toggle .el-icon { transition: transform .15s ease; }
+.node-toggle[aria-expanded='true'] .el-icon { transform: rotate(90deg); }
 .drag-handle { cursor: grab; color: #909399; font-size: 20px; user-select: none; }
-.drag-handle[draggable='false'] { cursor: wait; }
-.node-row.drop-before::before, .node-row.drop-after::after {
-  content: ''; position: absolute; left: 0; right: 0; height: 3px; background: #409eff; pointer-events: none;
-}
-.node-row.drop-before::before { top: 0; }
-.node-row.drop-after::after { bottom: 0; }
-.node-row.drop-inside { background: #ecf5ff; outline: 2px solid #409eff; outline-offset: -2px; }
-.drop-label { position: absolute; top: -20px; left: 28px; z-index: 2; background: #409eff; color: white; padding: 2px 8px; border-radius: 4px; font-size: 12px; pointer-events: none; }
-
-.node-main {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.node-title {
-  color: #303133;
-  font-size: 14px;
-}
-
-.node-toggle,
-.node-toggle-placeholder {
-  width: 20px;
-  height: 20px;
-  flex: 0 0 20px;
-}
-
-.node-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  color: #606266;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 4px;
-  transition: color 0.15s ease, background-color 0.15s ease;
-}
-
-.node-toggle:hover,
-.node-toggle:focus-visible {
-  color: #409eff;
-  background: #ecf5ff;
-  outline: none;
-}
-
-.node-toggle .el-icon {
-  transition: transform 0.15s ease;
-}
-
-.node-toggle[aria-expanded='true'] .el-icon {
-  transform: rotate(90deg);
-}
-
-.node-reason {
-  font-size: 12px;
-  color: #909399;
-}
-
-.node-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-}
-
-.node-children {
-  display: flex;
-  flex-direction: column;
-}
-
-@media (max-width: 1080px) {
-  .node-row {
-    grid-template-columns: 1fr;
-  }
-
-  .node-actions {
-    justify-content: flex-start;
-    padding-left: 28px;
-  }
-}
+.node-row.drop-inside { background: #ecf5ff; outline: 2px solid #409eff; }
+.drop-label { color: #409eff; font-size: 12px; }
+@media (max-width: 600px) { .node-actions :deep(.el-select) { width: 96px !important; } }
 </style>

@@ -6,11 +6,13 @@ import ResourceExplorer from '@/components/resource-explorer/ResourceExplorer.vu
 import type { ResourceNode } from '@/components/resource-explorer/resourceTree'
 const props = defineProps<{ selectedId: string; group: 'bilibili' | 'chan' }>()
 const emit = defineEmits<{ open: [id: string] }>()
-type Folder = { id: string; name: string; parent: string | null }
+type Folder = { id: string; name: string; parent: string | null; path?: string }
 type Video = { id: string; title: string; parent: string | null }
 const items = ref<Video[]>([]), folders = ref<Folder[]>([]), expanded = ref(new Set<string>())
 const query = ref(''), error = ref(''), loading = ref(false), importing = ref(false), importMessage = ref('')
 const destination = ref<string | null>(null)
+const rootPath = ref('D:/data/m2311禅课合辑/视频')
+function openFilesystem(parent: string | null) { const path=folders.value.find(f=>f.id===parent)?.path ?? rootPath.value; window.open('/cluster/view-chan-course?entry_id=30b82d72-8a76-4a74-be4b-4fc1591c6ce2&path='+encodeURIComponent(path), '_blank', 'noopener,noreferrer');menu.value=undefined }
 const menu = ref<{ x: number; y: number; parent: string | null }>()
 const nodes = computed<ResourceNode[]>(() => {
  const q = query.value.trim().toLowerCase()
@@ -20,7 +22,7 @@ const nodes = computed<ResourceNode[]>(() => {
  ]
  return build(null)
 })
-function accept(data: {items: Video[]; folders: Folder[]}) { items.value=data.items; folders.value=data.folders }
+function accept(data: {items: Video[]; folders: Folder[]; root_path?: string}) { items.value=data.items; folders.value=data.folders; if(data.root_path)rootPath.value=data.root_path; let p=items.value.find(v=>v.id===props.selectedId)?.parent;while(p){expanded.value.add(p);p=folders.value.find(f=>f.id===p)?.parent} }
 async function load() {
  loading.value=true; error.value=''
  try { accept((await api.get(`/video-study/groups/${props.group}`)).data) }
@@ -38,7 +40,7 @@ async function folder(parent: string | null) {
  try {const {value}=await ElMessageBox.prompt('目录名称','新建目录',{inputPlaceholder:'新建目录',inputValidator:v=>!!v?.trim() || '请输入名称'});if(await change('create','',value,parent)) {if(parent)expanded.value.add(parent)}} catch {}
 }
 async function rename(node:ResourceNode) {
- if(node.kind!=='directory')return
+ if(props.group==='chan'||node.kind!=='directory')return
  try {const {value}=await ElMessageBox.prompt('目录名称','重命名',{inputValue:node.name});await change('rename',node.id,value)}catch{}
 }
 function context(event:MouseEvent,node:ResourceNode|null=null) {
@@ -47,6 +49,7 @@ function context(event:MouseEvent,node:ResourceNode|null=null) {
 }
 async function move(sources:ResourceNode[],target:ResourceNode|null) {for(const source of sources)await change('move',source.id,'',target?.id??null);if(target)expanded.value.add(target.id)}
 function command(command:string,selection:ResourceNode[],target:ResourceNode|null) {
+ if(props.group==='chan')return
  if(command==='new-folder')void folder(parentOf(target))
  if(command==='rename'&&selection[0])void rename(selection[0])
  if(command==='delete')for(const node of selection.filter(n=>n.kind==='directory'))void change('delete',node.id)
@@ -82,12 +85,12 @@ onBeforeUnmount(()=>{alive=false;clearTimeout(timer);document.removeEventListene
   <p v-if="importing" role="status">{{ importMessage }}</p>
   <p v-if="error" role="alert">{{ error }} <button @click="load">刷新</button></p>
   <div class="resource-list" v-context-menu="context" @scroll="closeMenu">
-   <ResourceExplorer :nodes="nodes" :selected-id="selectedId" :compact-folders="false" :label="group==='bilibili'?'B 站视频':'禅课视频'" multi-select :can-drag="()=>true" :can-drop="(source,target)=>source.id!==target?.id" @open="emit('open',$event.id)" @selection="select" @toggle="(path,open)=>path.forEach(n=>open?expanded.add(n.id):expanded.delete(n.id))" @contextmenu="context" @move="move" @command="command">
+   <ResourceExplorer :nodes="nodes" :selected-id="selectedId" :compact-folders="false" :label="group==='bilibili'?'B 站视频':'禅课视频'" multi-select :can-drag="()=>group==='bilibili'" :can-drop="(source,target)=>source.id!==target?.id" @open="emit('open',$event.id)" @selection="select" @toggle="(path,open)=>path.forEach(n=>open?expanded.add(n.id):expanded.delete(n.id))" @contextmenu="context" @move="move" @command="command">
     <template #label="{row}"><span @dblclick.stop="rename(row.node)">{{ row.label }}</span></template>
    </ResourceExplorer>
   </div>
   <footer>{{ items.length }} 个视频</footer>
-  <Teleport to="body"><div v-if="menu" class="video-resource-menu" role="menu" :style="{left:menu.x+'px',top:menu.y+'px'}" @pointerdown.stop><button role="menuitem" @click="folder(menu!.parent)">新建目录</button></div></Teleport>
+  <Teleport to="body"><div v-if="menu" class="video-resource-menu" role="menu" :style="{left:menu.x+'px',top:menu.y+'px'}" @pointerdown.stop><button v-if="group==='bilibili'" role="menuitem" @click="folder(menu!.parent)">新建目录</button><button v-else role="menuitem" @click="openFilesystem(menu!.parent)">在文件浏览器中打开</button></div></Teleport>
  </section>
 </template>
 <style scoped>

@@ -11,7 +11,7 @@
       <el-empty :description="props.emptyText || '未选择内容'" />
     </div>
     <div v-else class="panel-content" :class="`is-${effectiveEditorLayout}`">
-      <div v-if="!props.compact" class="editor-header">
+      <div v-if="!props.compact" class="editor-header" :class="{ 'is-properties-collapsed': !detailedHeaderActive }">
         <div class="header-row primary-row">
           <el-input
             v-if="!readonlyPresentationActive"
@@ -24,6 +24,17 @@
             @blur="endLocalEditHistory"
           />
           <h1 v-else class="readonly-title">{{ currentNote.title || '未命名文档' }}</h1>
+          <button
+            v-if="detailedHeaderAvailable"
+            type="button"
+            class="properties-toggle"
+            :aria-expanded="propertiesExpanded"
+            :title="propertiesExpanded ? '收起属性' : '展开属性'"
+            @click="propertiesExpanded = !propertiesExpanded"
+          >
+            <el-icon><ArrowDown v-if="propertiesExpanded" /><ArrowRight v-else /></el-icon>
+            属性
+          </button>
           <slot name="actions" :note="currentNote" :readonly="effectiveReadonly" />
         </div>
 
@@ -568,7 +579,11 @@ const nodeTypeReadonly = computed(() => effectiveReadonly.value || Boolean(props
 const formReadonly = computed(() => effectiveReadonly.value || Boolean(props.lockNoteForm));
 const resolvedShowPrivateToggle = computed(() => Boolean(props.showPrivateToggle));
 const readonlyPresentationActive = computed(() => Boolean(props.readonlyPresentation) && effectiveReadonly.value);
-const detailedHeaderActive = computed(() => !readonlyPresentationActive.value && !props.compact);
+const detailedHeaderAvailable = computed(() => !readonlyPresentationActive.value && !props.compact);
+// 每次打开节点以正文为主；同一节点的自动保存不改变展开状态。
+const propertiesExpanded = ref(false);
+const detailedHeaderActive = computed(() => detailedHeaderAvailable.value && propertiesExpanded.value);
+watch(() => props.modelValue?.id, () => { propertiesExpanded.value = false; });
 const isReady = computed(() => !!currentNote.value && currentNote.value.content !== undefined);
 const currentPrimaryType = computed(() => derivePrimaryNodeType(
   currentNote.value?.note_categories,
@@ -2044,6 +2059,9 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .panel-content.is-fill{flex:1 0 auto;min-height:100%;overflow:visible}
 .panel-content.is-flow{flex:none;overflow:visible}
 .editor-header{display:flex;flex-direction:column;gap:12px;margin-bottom:20px;padding-bottom:15px;border-bottom:1px solid #f0f0f0}
+.editor-header.is-properties-collapsed{margin-bottom:8px;padding-bottom:0;border-bottom:none}
+.properties-toggle{display:inline-flex;align-items:center;gap:3px;flex:none;padding:3px 5px;border:0;border-radius:3px;background:transparent;color:var(--el-text-color-secondary);font:inherit;font-size:12px;cursor:pointer}
+.properties-toggle:hover{color:var(--el-color-primary);background:var(--el-fill-color-light)}
 .header-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .primary-row{gap:10px}.secondary-row{justify-content:space-between;font-size:12px;color:#909399}
 .title-input{flex:1;font-size:18px}.readonly-title{flex:1;min-width:0;margin:0;color:#1f2933;font-size:22px;font-weight:700;line-height:1.4;word-break:break-word}

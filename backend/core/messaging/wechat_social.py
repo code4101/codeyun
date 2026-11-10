@@ -173,6 +173,57 @@ def comment_moment(author: str, text: str, comment: str, *, sender_account_id: s
 
 # -- 公众号 --------------------------------------------------------------------
 
+def inspect_official_account(name: str, *, sender_account_id: str, max_items: int = 3,
+                             follow_username: str | None = None) -> dict:
+    """Search a public account and read newest history with deterministic OCR/UIA.
+
+    Passing its previously verified gh_ ID explicitly authorizes an idempotent follow.
+    No agent is involved; ambiguous identities fail before clicking 关注.
+    """
+    from backend.core.messaging.wechat_vision import official
+    if not name.strip() or not 1 <= max_items <= 20:
+        raise ValueError('名称必填，max_items 须为 1–20')
+    def action(context):
+        page = official.search_official_profile(context, name)
+        identity = official.profile_identity(page)
+        if follow_username:
+            identity = official.ensure_followed(context, page, follow_username)
+        return {**identity, 'items': official.read_history(context, page, max_items=max_items),
+                'transport': 'wechat-ocr-uia'}
+    return _run_gui(sender_account_id, 'wechat-official-inspect', action, appex=True)
+
+
+def read_latest_official_articles(name: str, *, sender_account_id: str,
+                                  expected_username: str, max_items: int = 3) -> dict:
+    """Read newest article bodies through deterministic GUI, pinning the gh_ identity.
+
+    Each title is opened from its verified profile, full UIA text is cached through
+    the normal article provider. Windows opened by this run are always closed.
+    """
+    from backend.core.messaging.wechat_vision import official
+    from backend.core.messaging.wechat_articles import fetch_url, record_browser_article
+    if not 1 <= max_items <= 10:
+        raise ValueError('max_items 须为 1–10')
+    def action(context):
+        page = official.search_official_profile(context, name)
+        identity = official.profile_identity(page)
+        if identity['username'] != expected_username:
+            raise ValueError('公众号 ID 与预期不符')
+        items = official.read_history(context, page, max_items=max_items)
+        result = []
+        for index, item in enumerate(items):
+            if index:
+                page = official.search_official_profile(context, name)
+                if official.profile_identity(page)['username'] != expected_username:
+                    raise ValueError('公众号身份发生变化')
+            article = official.open_history_article(context, page, item['title'])
+            url = fetch_url(article['observed_url'])
+            saved = record_browser_article(url, article['text'], observed_url=url,
+                                            title=article['title'], scope=sender_account_id)
+            result.append({**item, **saved})
+        return {**identity, 'articles': result, 'transport': 'wechat-ocr-uia'}
+    return _run_gui(sender_account_id, 'wechat-official-latest', action, appex=True)
+
 def read_official_history(name: str, *, sender_account_id: str, max_items: int = 20,
                           stop_event: threading.Event | None = None) -> dict:
     """Latest ``max_items`` entries (date, title, reads, likes) of followed 公众号 ``name``."""

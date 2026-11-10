@@ -1016,3 +1016,11 @@ register_local_job(
 register_local_job(LocalJobSpec(job_type='video_study_import', title='导入 B 站视频',
                                 handler=run_video_study_import, resource_key='video-study-import',
                                 cancellable=False))
+
+def run_chan_transcription(context, payload):
+    from backend.core.chan_transcription import run_chan_transcription_slice
+    return run_chan_transcription_slice()
+
+register_local_job(LocalJobSpec(job_type='chan_transcription', title='禅课闲时字幕补齐',
+                                handler=run_chan_transcription, resource_key='video-study-import',
+                                cancellable=False))

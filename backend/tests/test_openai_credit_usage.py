@@ -73,6 +73,9 @@ def test_refresh_error_preserves_last_success(tmp_path, monkeypatch):
     assert result['available'] is True
     assert result['balance'] == 66
     assert result['error'] and 'secret' not in result['error']
+    assert result['last_attempt_at'] and result['last_error_at']
+    recovered = credits.record_openai_credit_balance(balance=65, observed_at=now + dt.timedelta(minutes=1), source_id='a')
+    assert recovered['last_error_at'] == '' and recovered['error'] == ''
 
 
 def test_dashboard_negative_balance_and_null_grant_dates_are_valid_account_data(tmp_path):
@@ -111,3 +114,22 @@ def test_automatic_failure_does_not_open_more_tabs_within_same_hour(tmp_path, mo
     assert skipped['skipped'] and attempts == [True]
     credits.collect_openai_credit_snapshot(now=now + dt.timedelta(hours=1))
     assert attempts == [True, True]
+
+
+def test_existing_billing_tab_reloads_once_instead_of_same_url_navigation(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import DrissionPage
+    from backend.core import dp_browser
+    path = tmp_path / 'credits.json'
+    monkeypatch.setattr(credits, 'credit_state_path', lambda: path)
+    credits.configure_openai_credit_cycle(monthly_allowance=200, renewal_at='2026-11-08T17:55:16+08:00')
+    calls = []
+    packet = SimpleNamespace(response=SimpleNamespace(status=200, body={'total_available': 72.9}),
+                             request=SimpleNamespace(headers={'openai-organization': 'org-test'}))
+    tab = SimpleNamespace(listen=SimpleNamespace(start=lambda **kw: None, wait=lambda **kw: packet),
+                          refresh=lambda: calls.append('reload'))
+    monkeypatch.setattr(dp_browser, 'resolve_dp_browser_debug_address', lambda: '127.0.0.1:9222')
+    monkeypatch.setattr(DrissionPage, 'Chromium', lambda *args: SimpleNamespace(get_tabs=lambda **kw: [tab]))
+    result = credits.collect_openai_credit_snapshot(force=True)['payload']
+    assert calls == ['reload']
+    assert result['balance'] == 72.9 and result['error'] == ''
