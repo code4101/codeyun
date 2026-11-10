@@ -648,6 +648,27 @@ class MailTaskMixin:
                     )
                     yield from context.wait_action_settle(0.6 if known_top else 1.0)
                     context.clear_frame()
+            if window is None and isinstance(last_mapping_error, _MailWindowAmbiguous) and not known_top:
+                pending_ids = set(target_by_id) - claimed_ids
+                indices = {
+                    str(item.get("id") or item.get("mail_id") or ""): index
+                    for index, item in enumerate(snapshot.get("items") or [])
+                }
+                if pending_ids and pending_ids <= indices.keys():
+                    boundary = last_mapping_error.scroll_boundary_before(
+                        min(indices[mail_id] for mail_id in pending_ids),
+                    )
+                    if boundary is not None:
+                        lower, upper = boundary
+                        self._log(
+                            "info", f"邮件_选择性领取：同名窗口所有可信候选均止于 Runtime #{upper} 之前，"
+                            "待领目标仍在后方；只继续向下滚动，禁止点击邮件",
+                        )
+                        window = {
+                            "runtime_offset": lower,
+                            "mappings": [],
+                            "last_possible_visible_index": upper,
+                        }
             if window is None:
                 if (
                     last_mapping_error is not None
@@ -687,10 +708,11 @@ class MailTaskMixin:
             if visible_targets:
                 mapping = min(visible_targets, key=lambda item: int(item.get("slot_index") or 0))
                 slot_index = int(mapping.get("slot_index") or 0)
+                click_geometry = window.get("click_geometry", geometry)
                 click_x, click_y = self._precise_mail_click_point(
                     image121,
                     list_shape,
-                    geometry,
+                    click_geometry,
                     slot_index=slot_index,
                 )
                 title = str(mapping.get("title") or "")
@@ -722,7 +744,7 @@ class MailTaskMixin:
                         title=geometry_title,
                         observed_title=observed_title,
                         fallback_y=click_y,
-                        geometry=geometry,
+                        geometry=click_geometry,
                         # A drag may stop well between two asset lattice rows.
                         # Runtime already selected the row; OCR only refines
                         # its position on this stable new frame.
@@ -896,7 +918,11 @@ class MailTaskMixin:
                     f"邮件_选择性领取：待领邮件已不在当前 Runtime 快照，需重新建批次：{sorted(missing_ids)}"
                 )
             remaining_indices = [current_indices[mail_id] for mail_id in remaining_ids]
-            last_visible_index = max(int(item.get("runtime_index") or 0) for item in mappings)
+            last_visible_index = (
+                int(window["last_possible_visible_index"])
+                if "last_possible_visible_index" in window
+                else max(int(item.get("runtime_index") or 0) for item in mappings)
+            )
             if min(remaining_indices) <= last_visible_index:
                 raise RuntimeError(
                     "邮件_选择性领取：当前窗口存在应领目标却没有生成点击映射，禁止滚动；"

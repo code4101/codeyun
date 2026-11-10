@@ -12,6 +12,10 @@ _METHODS = frozenset({'LuaFazeMgr', 'InitSingleton', 'CheckIsTalentFaze'})
 
 def _data(reader, address):
     manager = manager_index_fields(reader, address, _METHODS)
+    return _data_from_manager(reader, manager)
+
+
+def _data_from_manager(reader, manager):
     instance = reader.fields(manager.get('inst'))
     model = reader.fields(instance.get('Model'))
     data = reader.fields(model.get('FazeData'))
@@ -31,12 +35,25 @@ def read_faze_runtime_snapshot(*, include_expiry_details=True):
     if type(include_expiry_details) is not bool:
         raise ValueError('法则到期明细读取模式须为布尔值')
     started = time.perf_counter()
-    memory = MumuProcessMemory.discover_cached()
-    reader = LuaJitReader(memory)
-    root, hit = resolve_manager_root(
-        memory, manager_key='faze-state', marker=b'LuaFazeMgr',
-        required_methods=_METHODS, validate=_data)
-    data = _data(reader, root)
+    from .ui_runtime_context import acquire_lua_global_runtime_context
+    try:
+        context = acquire_lua_global_runtime_context({'FazeMgr'})
+        memory, reader = context.memory, context.reader
+        manager = context.loaded_manager_fields('FazeMgr', frozenset())
+        root_ref = table_ref(context.field(context.binding.environment_address, 'FazeMgr'))
+        if root_ref is None:
+            raise FanxiuRuntimeMemoryError('当前 FazeMgr 未加载')
+        root, hit = root_ref.address, False
+        data = _data_from_manager(reader, manager)
+        root_source = 'current_lua_global.FazeMgr'
+    except FanxiuRuntimeMemoryError:
+        memory = MumuProcessMemory.discover_cached()
+        reader = LuaJitReader(memory)
+        root, hit = resolve_manager_root(
+            memory, manager_key='faze-state', marker=b'LuaFazeMgr',
+            required_methods=_METHODS, validate=_data)
+        data = _data(reader, root)
+        root_source = 'marker'
     active, active_count = reader.list_items(data.get('fazeList'))
     infos, info_count = (reader.list_items(data.get('fazeInfoVOS'))
                          if include_expiry_details else ([], None))
@@ -59,7 +76,8 @@ def read_faze_runtime_snapshot(*, include_expiry_details=True):
             'captured_at': datetime.now().astimezone().isoformat(),
             'elapsed_seconds': time.perf_counter() - started,
             'evidence': {'pid': memory.pid, 'process_start_ticks': memory.process_start_ticks,
-                         'root_address': f'0x{root:x}', 'root_cache_hit': hit, 'read_only': True}}
+                         'root_address': f'0x{root:x}', 'root_cache_hit': hit,
+                         'root_source': root_source, 'read_only': True}}
 
 
 def read_faze_definition_snapshot(resource_ids):

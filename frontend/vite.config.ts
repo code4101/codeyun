@@ -101,7 +101,7 @@ export default defineConfig(({ command }) => ({
       '@lingnet': lingnetWeb,
     },
     // 灵网源码在仓库外，第三方依赖一律按宿主的 node_modules 解析。
-    dedupe: ['vue', 'element-plus', 'vue-element-plus-x', 'x-markdown-vue', 'echarts', 'zrender'],
+    dedupe: ['vue', 'element-plus', 'vue-element-plus-x', 'x-markdown-vue', 'mermaid', 'echarts', 'zrender'],
   },
   build: {
     manifest: true,

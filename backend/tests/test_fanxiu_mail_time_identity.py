@@ -223,6 +223,45 @@ def test_ordered_mapping_true_duplicate_dates_stay_ambiguous() -> None:
         )
 
 
+def test_ambiguous_mail_window_can_only_scroll_when_every_candidate_precedes_target() -> None:
+    error = MailWindowAmbiguous(
+        "同名同时间窗口", candidate_offsets=(74, 75, 76, 77), last_visible_slot=3,
+    )
+    assert error.scroll_boundary_before(92) == (74, 81)
+    assert error.scroll_boundary_before(81) is None
+    assert error.scroll_boundary_before(76) is None
+    assert MailWindowAmbiguous("没有候选证据").scroll_boundary_before(92) is None
+
+
+def test_ordered_mapping_recovers_scrolled_row_phase_from_recorded_date_baselines() -> None:
+    image = _image121()
+    for shape, y, h in zip(image["shapes"], (343.333, 533.333, 538.333), (131.667, 131.667, 656.667)):
+        shape.update(y=y / 1600, h=h / 1600)
+    image["shapes"] += [
+        {"title": "邮件模板", "x": 0, "y": 300 / 1600, "w": 1, "h": 200 / 1600},
+        {"title": "标题", "x": 0, "y": 365 / 1600, "w": 1, "h": 0},
+        {"title": "时间", "x": 0, "y": 432.5 / 1600, "w": 1, "h": 0},
+    ]
+    rows = [_item(i, title, _DATE_NEW) for i, title in enumerate(
+        ("旧活动", "未取之宝", "未取之宝", "未取之宝", "洞天福地联盟排行",
+         "洞天福地个人排行", "万仙伐劫位面排行", "万仙伐劫个人排行")
+    )]
+    fragments = [{"text": _DATE_NEW, "y": 335, "h": 17}]
+    for title, title_y, time_y in (
+        ("未取之宝", 468.5, 535),
+        ("洞天福地联盟排行", 660, 727),
+        ("洞天福地个人排行", 852, 919),
+        ("万仙伐劫位面排行", 1044.5, 1111),
+    ):
+        fragments.extend(({"text": title, "y": title_y}, {"text": _DATE_NEW, "y": time_y}))
+    window = map_ordered_mail_window(
+        _snapshot(rows), image, fragments, previous_offset=2, known_top=False,
+    )
+    assert window["runtime_offset"] == 3
+    assert [m["mail_id"] for m in window["mappings"]] == ["m3", "m4", "m5", "m6"]
+    assert window["click_geometry"].row_center_y(0) == pytest.approx(505, abs=3)
+
+
 def test_ordered_mapping_top_branch_vetoes_conflicting_dates() -> None:
     rows = [
         _item(0, "独有邮件", _DATE_NEW),

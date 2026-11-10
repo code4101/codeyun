@@ -3,11 +3,28 @@ import pytest
 from backend.core.fanxiu.data_annotation.tasks.mail_claim_law import (
     MailClaimLawTaskMixin,
     active_law_end_time,
+    active_law_runtime_expiry,
     law_detail_title_texts,
     law_next_time,
     select_claimed_law_from_backpack,
     select_oldest_claimable_law_mail,
 )
+
+
+def test_active_law_expiry_requires_the_exact_active_resource_with_one_future_row():
+    target = {"faze_resource_id": 10060, "end_time": 2000}
+    snapshot = {
+        "complete": True,
+        "expiry_details_read": True,
+        "client_active_resource_ids": [10060, 10061],
+        "resource_info": [{"faze_resource_id": 10061, "end_time": 3000}, target],
+    }
+    assert active_law_runtime_expiry(snapshot, active_faze_id=10060, now_ms=1000) == {
+        "active_faze_id": 10060, "end_time_ms": 2000,
+    }
+    assert active_law_runtime_expiry(snapshot, active_faze_id=10060, now_ms=2000) is None
+    assert active_law_runtime_expiry({**snapshot, "resource_info": [target, target]},
+                                     active_faze_id=10060, now_ms=1000) is None
 
 
 def test_law_detail_title_texts_reads_only_dynamic_title_roi() -> None:

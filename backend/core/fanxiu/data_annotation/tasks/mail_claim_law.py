@@ -169,6 +169,29 @@ def law_next_time(end_time_ms: int) -> str:
     return datetime.fromtimestamp(int(end_time_ms) / 1000).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def active_law_runtime_expiry(
+    snapshot: dict[str, Any], *, active_faze_id: int, now_ms: int | None = None,
+) -> dict[str, Any] | None:
+    """Recover a consumed activation from one exact FazeMgr expiry row."""
+    now = int(now_ms if now_ms is not None else time.time() * 1000)
+    if (
+        not active_faze_id or snapshot.get("complete") is not True
+        or snapshot.get("expiry_details_read") is not True
+        or active_faze_id not in (snapshot.get("client_active_resource_ids") or ())
+    ):
+        return None
+    matches = [
+        row for row in snapshot.get("resource_info") or ()
+        if row.get("faze_resource_id") == active_faze_id
+    ]
+    if len(matches) != 1:
+        return None
+    end_time_ms = matches[0].get("end_time")
+    if type(end_time_ms) is not int or end_time_ms <= now:
+        return None
+    return {"active_faze_id": active_faze_id, "end_time_ms": end_time_ms}
+
+
 def law_detail_title_texts(
     tokens: Iterable[dict[str, Any]],
     *,
@@ -213,7 +236,7 @@ def finish_law_activation(context: Any, transition_timeout: float = 12.0):
     instead opens ``#751`` first-companion selection, then ``#752`` companion
     detail with a ``缔结天契`` action, then ``#753`` success, and finally
     ``#177``.  The only accepted evidence is the scene id returned by the
-    layered ``wait_scene``.  A missing or unexpected landing raises; no action
+    layered ``wait_scene_exact``.  A missing or unexpected landing raises; no action
     is ever repeated at a guessed coordinate.
     """
 
@@ -228,9 +251,11 @@ def finish_law_activation(context: Any, transition_timeout: float = 12.0):
             )
         return scene_id
 
-    match = yield from context.wait_scene(
+    # World notices temporarily cover the #177 title. Its shared background
+    # can then match #785; wait for the explicit successor without reusing Use.
+    match = yield from context.wait_scene_exact(
         [177, 751, 752, 753],
-        wait=timeout,
+        timeout=max(25.0, timeout),
         label="邮件_领法则：等待使用结果",
     )
     scene_id = require(match, (177, 751, 752, 753), "使用后")
@@ -425,15 +450,19 @@ class MailClaimLawTaskMixin:
         remembered = self._remembered_law()
         if active_faze_id:
             yield from context.go_scene(34)
-            if remembered is None:
-                raise RuntimeError(
-                    f"邮件_领法则：RoleMgr 已有法则 {active_faze_id}，但缺少其可靠结束时间"
+            remembered_faze_id = _as_int((remembered or {}).get("active_faze_id"))
+            if remembered is None or remembered_faze_id != active_faze_id:
+                from backend.core.fanxiu.instrumentation.faze_state import read_faze_runtime_snapshot
+                active = active_law_runtime_expiry(
+                    read_faze_runtime_snapshot(), active_faze_id=active_faze_id,
                 )
-            remembered_faze_id = _as_int(remembered.get("active_faze_id"))
-            if remembered_faze_id not in {None, active_faze_id}:
-                raise RuntimeError(
-                    "邮件_领法则：RoleMgr 当前法则与记忆中的法则不一致，拒绝沿用旧结束时间；"
-                    f"current={active_faze_id} remembered={remembered_faze_id}"
+                if active is None or current_role_faze_id() != active_faze_id:
+                    raise RuntimeError(
+                        f"邮件_领法则：RoleMgr 已有法则 {active_faze_id}，但缺少其可靠结束时间"
+                    )
+                return self._schedule_active_law(
+                    active, active_faze_id=active_faze_id, payload=payload,
+                    source="active_runtime_expiry",
                 )
             return self._schedule_active_law(
                 remembered,

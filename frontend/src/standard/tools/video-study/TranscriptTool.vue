@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import api from '@/api'
 import { transcriptParagraphs, segmentSeparator, type Segment } from './transcriptParagraphs'
+import { transcriptSearch } from './transcriptSearch'
 const props = defineProps<{ videoId: string; segments: Segment[]; current: number; editable?: boolean; active?: boolean }>()
 const emit = defineEmits<{ seek: [number] }>()
 const mine = ref<Segment[]>([]), revision = ref(0), query = ref(''), follow = ref(true)
@@ -10,15 +11,30 @@ const saving = ref(false)
 const source = computed(() => props.editable ? mine.value : props.segments)
 // 修改文字不改变段落归属：两份字幕共用原始时间轴上的段落边界。
 const paragraphs = computed(() => transcriptParagraphs(props.segments))
-const currentIndex = computed(() => paragraphs.value.findIndex(p => p.start <= props.current && props.current < p.end))
-const visible = computed(() => paragraphs.value.map((p, i) => ({ ...p, i, parts: source.value.slice(p.first, p.last + 1) })).filter(p => p.parts.map(s => s.text).join('').toLowerCase().includes(query.value.trim().toLowerCase())))
+const currentSentence = computed(() => source.value.findIndex(s => s.start <= props.current && props.current < s.end))
+const visible = computed(() => paragraphs.value.map((p, i) => {
+  const parts = source.value.slice(p.first, p.last + 1)
+  return { ...p, i, parts, chunks: transcriptSearch(parts.map(s => s.text), query.value) }
+}).filter(p => !query.value.trim() || p.chunks.some(chunks => chunks.some(c => c.match))))
 function stamp(t: number) { return `${Math.floor(t / 60).toString().padStart(2, '0')}:${Math.floor(t % 60).toString().padStart(2, '0')}` }
+function clickSentence(start: number) {
+  // A native text drag ends with a click too. Preserve the selection for Ctrl+C,
+  // and keep follow paused so playback cannot scroll the selected text away.
+  const selection = rows.value?.ownerDocument.getSelection()
+  if (selection && !selection.isCollapsed && rows.value &&
+    (rows.value.contains(selection.anchorNode) || rows.value.contains(selection.focusNode))) return
+  follow.value = true
+  emit('seek', start)
+}
 async function scroll() {
   await nextTick()
-  const row = rows.value?.querySelector<HTMLElement>(`[data-index="${currentIndex.value}"]`)
-  if (row && rows.value) rows.value.scrollTo({ top: row.offsetTop - rows.value.clientHeight / 2 + row.clientHeight / 2 })
+  const sentence = rows.value?.querySelector<HTMLElement>(`[data-sentence="${currentSentence.value}"]`)
+  if (sentence && rows.value) {
+    const container = rows.value.getBoundingClientRect(), bounds = sentence.getBoundingClientRect()
+    rows.value.scrollTo({ top: rows.value.scrollTop + bounds.top - container.top - container.height / 2 + bounds.height / 2 })
+  }
 }
-watch([currentIndex, () => props.active], () => { if (follow.value && !query.value && props.active !== false) void scroll() })
+watch([currentSentence, () => props.active], () => { if (follow.value && !query.value && props.active !== false) void scroll() })
 watch(query, () => { if (rows.value) rows.value.scrollTop = 0 })
 async function load() {
   if (!props.editable) return
@@ -41,15 +57,15 @@ function commit() { const i = editing.value; if (i < 0) return; editing.value = 
 <template>
   <section class="transcript-tool">
     <div class="toolbar"><input v-model="query" type="search" placeholder="搜索字幕…" aria-label="搜索字幕"><span>{{ visible.length }} 段</span></div>
-    <div class="toolbar"><small>{{ editable ? '双击文字修改，自动保存' : '段落阅读' }} {{ status }}</small><button @click="follow = true; query = ''; scroll()">{{ follow ? '跟随播放中' : '回到播放位置' }}</button></div>
+    <div class="toolbar"><small>{{ editable ? '双击句子修改，自动保存' : '点击句子定位播放' }} {{ status }}</small><button @click="follow = true; query = ''; scroll()">{{ follow ? '跟随播放中' : '回到播放位置' }}</button></div>
     <p v-if="error" role="alert">{{ error }} <button @click="mine.length ? save() : load()">重试</button></p>
-    <div ref="rows" class="rows" @wheel.passive="follow = false" @touchmove.passive="follow = false">
-      <div v-for="s in visible" :key="s.i" :data-index="s.i" class="subtitle-row" :class="{ active: currentIndex === s.i }">
+    <div ref="rows" class="rows" @wheel.passive="follow = false" @touchmove.passive="follow = false" @selectstart="follow = false">
+      <div v-for="s in visible" :key="s.i" :data-index="s.i" class="subtitle-row">
         <button class="time" :aria-label="`跳转到 ${stamp(s.start)}`" @click="follow = true; emit('seek', s.start)">{{ stamp(s.start) }}</button>
         <div class="paragraph-text">
           <template v-for="(part, j) in s.parts" :key="s.first + j">
             <textarea v-if="editing === s.first + j" v-model="draft" rows="3" aria-label="编辑我的字幕" @click.stop @blur="commit" @keydown.ctrl.enter.stop="commit" @keydown.esc.stop="editing = -1" />
-            <span v-else class="sentence" role="button" tabindex="0" :data-start="part.start" :aria-label="`从 ${stamp(part.start)} 播放：${part.text}`" @click.stop="follow = true; emit('seek', part.start)" @keydown.enter.stop="follow = true; emit('seek', part.start)" @dblclick.stop="editable && edit(s.first + j)">{{ part.text }}{{ segmentSeparator(part.text, s.parts[j + 1]?.text) }}</span>
+            <span v-else class="sentence" :class="{ 'sentence-active': currentSentence === s.first + j }" role="button" tabindex="0" :data-sentence="s.first + j" :data-start="part.start" :aria-current="currentSentence === s.first + j ? 'true' : undefined" :title="`从 ${stamp(part.start)} 播放`" :aria-label="`从 ${stamp(part.start)} 播放：${part.text}`" @click.stop="clickSentence(part.start)" @keydown.enter.stop="follow = true; emit('seek', part.start)" @keydown.space.prevent.stop="follow = true; emit('seek', part.start)" @dblclick.stop="editable && edit(s.first + j)"><template v-for="(chunk, k) in s.chunks[j]" :key="k"><mark v-if="chunk.match" class="search-match">{{ chunk.text }}</mark><template v-else>{{ chunk.text }}</template></template>{{ segmentSeparator(part.text, s.parts[j + 1]?.text) }}</span>
           </template>
         </div>
       </div>
@@ -58,5 +74,5 @@ function commit() { const i = editing.value; if (i < 0) return; editing.value = 
   </section>
 </template>
 <style scoped>
-.transcript-tool{display:flex;flex-direction:column;flex:1;min-height:0;height:100%;color:var(--reader-text)}.toolbar{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:12px}.toolbar small{flex:1;color:var(--reader-muted)}input{flex:1;min-width:0;padding:6px;border:1px solid var(--reader-border);background:var(--reader-content);color:inherit}button{border:0;background:transparent;color:var(--reader-link,#46746e);cursor:pointer;font:inherit}.rows{position:relative;flex:1;min-height:0;overflow:auto;padding:4px}.subtitle-row{display:flex;align-items:baseline;gap:12px;padding:12px 9px;line-height:1.95;font-size:14px;border-left:3px solid transparent}.paragraph-text{flex:1;min-width:0;cursor:pointer;white-space:pre-wrap;overflow-wrap:anywhere;text-align:justify}.paragraph-text textarea{display:block;width:100%;box-sizing:border-box}.subtitle-row.active{background:var(--reader-hover);border-color:var(--reader-link,#46746e)}.time{flex:none;font-size:11px;color:var(--reader-muted);font-variant-numeric:tabular-nums}textarea{flex:1;min-width:0;font:inherit;color:inherit;background:var(--reader-content);border:1px solid var(--reader-border)}p{padding:8px;color:var(--reader-muted);font-size:12px}
+.transcript-tool{display:flex;flex-direction:column;flex:1;min-height:0;height:100%;color:var(--reader-text)}.toolbar{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:12px}.toolbar small{flex:1;color:var(--reader-muted)}input{flex:1;min-width:0;padding:6px;border:1px solid var(--reader-border);background:var(--reader-content);color:inherit}button{border:0;background:transparent;color:var(--reader-link,#46746e);cursor:pointer;font:inherit}.rows{position:relative;flex:1;min-height:0;overflow:auto;padding:4px}.subtitle-row{display:flex;align-items:baseline;gap:12px;padding:12px 9px;line-height:1.95;font-size:14px;}.paragraph-text{flex:1;min-width:0;cursor:text;white-space:pre-wrap;overflow-wrap:anywhere;text-align:justify}.paragraph-text textarea{display:block;width:100%;box-sizing:border-box}.sentence{user-select:text;-webkit-user-select:text;cursor:text;border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}.sentence.sentence-active{background:var(--reader-hover);color:var(--reader-link,#46746e)}.sentence:hover,.sentence:focus-visible{background:var(--reader-active,#dbeafe);color:var(--reader-active-text,#1f5fbe);box-shadow:inset 0 -2px currentColor;outline:none}.search-match{background:#ffe08a;color:#352900;border-radius:2px;padding:0;box-decoration-break:clone;-webkit-box-decoration-break:clone}.time{flex:none;font-size:11px;color:var(--reader-muted);font-variant-numeric:tabular-nums}textarea{flex:1;min-width:0;font:inherit;color:inherit;background:var(--reader-content);border:1px solid var(--reader-border)}p{padding:8px;color:var(--reader-muted);font-size:12px}
 </style>

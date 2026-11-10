@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from statistics import median
 from typing import Any
 
 from . import ocr_name_similarity
 from .mail import (
+    MailWindowGeometry,
     align_mail_window,
     best_mail_time_relation,
     build_mail_visual_observations,
@@ -23,6 +25,60 @@ from .mail import (
 
 class MailWindowAmbiguous(RuntimeError):
     """Identical title/time rows cannot establish a unique mail identity."""
+
+    def __init__(
+        self, message: str, *, candidate_offsets: tuple[int, ...] = (),
+        last_visible_slot: int = 0,
+    ):
+        super().__init__(message)
+        self.candidate_offsets = candidate_offsets
+        self.last_visible_slot = last_visible_slot
+
+    def scroll_boundary_before(self, next_target_index: int) -> tuple[int, int] | None:
+        """Give a forward-only boundary when every plausible window precedes the target."""
+        if not self.candidate_offsets:
+            return None
+        # An unsettled lattice can hide one additional edge row. No candidate
+        # supplies a click mapping, even when all permit continuing the scan.
+        upper = max(self.candidate_offsets) + self.last_visible_slot + 1
+        if next_target_index <= upper:
+            return None
+        return min(self.candidate_offsets), upper
+
+
+def _scrolled_mail_geometry(
+    geometry: MailWindowGeometry, fragments: list[dict[str, Any]],
+) -> MailWindowGeometry | None:
+    """Recover the row phase from multiple date baselines on one settled frame."""
+    pitch = geometry.row_pitch
+    tolerance = min(12.0, pitch * 0.07)
+    centers = sorted(
+        float(f.get("y") or 0) + float(f.get("h") or 0) / 2 - geometry.time_center_offset
+        for f in fragments
+        if re.search(r"\d{4}年\d{1,2}月\d{1,2}日\s*\d{1,2}[:：]\d{2}", str(f.get("text") or ""))
+    )
+    if len(centers) < 3 or geometry.list_bottom <= geometry.list_top:
+        return None
+    origin = centers[0]
+    indices = [round((y - origin) / pitch) for y in centers]
+    if len(set(indices)) < 3:
+        return None
+    phases = [y - index * pitch for y, index in zip(centers, indices)]
+    phase = median(phases)
+    if any(abs(y - phase) > tolerance for y in phases):
+        return None
+    first_full = next(
+        (phase + index * pitch for index in sorted(set(indices))
+         if phase + index * pitch >= geometry.first_center_y - tolerance),
+        None,
+    )
+    # Near the half-row boundary the fixed rounding can put adjacent
+    # title/time baselines on different slots, creating a hole in the sequence.
+    if first_full is None or not (
+        0.35 * pitch <= abs(first_full - geometry.first_center_y) <= 0.65 * pitch
+    ):
+        return None
+    return replace(geometry, first_center_y=first_full, second_center_y=first_full + pitch)
 
 
 def map_first_mail_from_ordered_rows(
@@ -162,6 +218,18 @@ def map_ordered_mail_window(
             geometry,
             visible_slots=visible_slots,
         )
+        shifted = _scrolled_mail_geometry(geometry, fragments)
+        shifted_slots = (
+            [slot for slot in shifted.visible_slot_indices() if slot <= 3]
+            if shifted is not None else []
+        )
+        shifted_observations = (
+            build_mail_visual_observations(fragments, shifted, visible_slots=shifted_slots)
+            if shifted is not None else []
+        )
+        shifted_alignment = align_mail_window(
+            items, shifted_observations, visible_slots=shifted_slots, min_anchor_count=3,
+        ) if shifted is not None else None
         candidates: list[tuple[int, int, list[dict[str, Any]]]] = []
         # Returning from a claimed detail can restore the list at the
         # previous pre-scroll offset, or one row above it after the list
@@ -205,13 +273,25 @@ def map_ordered_mail_window(
                 and any(float(item["title_score"]) >= 0.68 for item in evidence)
             ):
                 candidates.append((len(evidence), offset_candidate, evidence))
-        if candidates:
+        if (
+            shifted is not None
+            and shifted_alignment is not None
+            and shifted_alignment.aligned
+            and shifted_alignment.runtime_offset is not None
+            and shifted_alignment.runtime_offset >= max(0, int(previous_offset) - 1)
+            and shifted_alignment.exact_anchor_count >= 3
+        ):
+            geometry, visible_slots, observations = shifted, shifted_slots, shifted_observations
+            offset, anchor_count = shifted_alignment.runtime_offset, shifted_alignment.anchor_count
+        elif candidates:
             strongest = max(item[0] for item in candidates)
             strongest_candidates = [item for item in candidates if item[0] == strongest]
             if len(strongest_candidates) != 1:
                 raise MailWindowAmbiguous(
                     "邮件_选择性领取：同名同时间窗口存在多个等强序列位置，禁止猜测最小偏移；"
-                    f"offsets={[item[1] for item in strongest_candidates]}"
+                    f"offsets={[item[1] for item in strongest_candidates]}",
+                    candidate_offsets=tuple(item[1] for item in candidates),
+                    last_visible_slot=max(visible_slots),
                 )
             _count, offset, _evidence = strongest_candidates[0]
             anchor_count = strongest
@@ -294,4 +374,5 @@ def map_ordered_mail_window(
         "runtime_offset": offset,
         "anchor_count": anchor_count,
         "mappings": mappings,
+        "click_geometry": geometry,
     }
