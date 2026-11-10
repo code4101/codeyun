@@ -19,7 +19,8 @@ def study_directory(video_id: str) -> Path:
 def load_study(video_id: str) -> dict:
     directory = study_directory(video_id)
     media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
-    transcript = json.loads((directory / "subtitles.json").read_text(encoding="utf-8"))
+    transcript = (json.loads((directory / "subtitles.json").read_text(encoding="utf-8"))
+                  if (directory / "subtitles.json").exists() else {'source': 'pending', 'segments': []})
     return {"id": video_id, "title": media["title"], "duration": media["duration"],
             "source_type": "local" if video_id.startswith("local-") else "bilibili",
             "source_url": "" if video_id.startswith("local-") else f"https://www.bilibili.com/video/{video_id}/",
@@ -40,7 +41,7 @@ def list_studies() -> list[dict]:
         if not directory.is_dir() or not re.fullmatch(STUDY_ID, directory.name):
             continue
         try:
-            if not (directory / "subtitles.json").is_file():
+            if not (directory / "subtitles.json").is_file() and not directory.name.startswith('local-'):
                 continue
             media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
             result.append({"id": directory.name, "title": media["title"], "duration": media["duration"]})
@@ -52,6 +53,8 @@ def list_studies() -> list[dict]:
 def study_media_path(video_id: str) -> Path:
     directory = study_directory(video_id)
     media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
+    if not media.get('video_path'):
+        raise FileNotFoundError('本资源使用 B 站直连')
     path = Path(media["video_path"]).resolve()
     root = directory.parent.resolve()
     # Only trusted importer metadata can register an external media root. No API

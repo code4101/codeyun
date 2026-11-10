@@ -31,7 +31,7 @@ FastTaskRewardReader = Callable[..., dict[str, Any]]
 
 DAILY_TASK_REWARD_GUI = {
     "lundao": {
-        "cover_scene_ids": (296, 549),
+        "cover_scene_ids": (296, 549, 304),
         "entry_shape": "任务",
         "task_scene_id": 550,
         "click_point": (560.0, 365.0),

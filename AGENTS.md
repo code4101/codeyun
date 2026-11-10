@@ -16,6 +16,7 @@
 - 命令默认在仓库根目录 `C:\home\chenkunze\slns\codeyun` 执行。
 - Python 命令优先使用 `uv run`；启动开发环境用 `uv run dev.py`，测试用 `uv run pytest`，临时命令用 `uv run python ...`。
 - 前端依赖安装用 `npm install --prefix frontend`，单独启动用 `npm run dev --prefix frontend`。
+- 前端验证构建统一复用 `frontend/dist`，后一次覆盖前一次；不要按任务或版本在临时目录保存完整 dist 副本。确需隔离并行构建时，任务完成后清理其输出，不能留下历史副本。
 - Windows 后台脚本必须隐藏窗口：Python subprocess 使用 `CREATE_NO_WINDOW`，PowerShell `Start-Process` 使用 `-WindowStyle Hidden`；不要通过 `Win32_Process.Create`/WMI 启动后台脚本，其默认会弹出控制台。
 - 仅在 `uv` 不可用时使用 `.\.venv\Scripts\python.exe`，不要依赖全局 Python 或其他项目的虚拟环境。
 - 根目录只保留项目说明、配置和统一启动入口；可复用维护脚本放 `scripts/`，测试放对应测试目录，一次性探针放系统临时目录，不以 `test_*.py` 命名业务查询脚本。

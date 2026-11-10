@@ -67,10 +67,22 @@ def is_private_like(chat: dict, events: list[dict]) -> bool:
 
 
 def is_conversational(event: dict, chat: dict, command_seqs=frozenset()) -> bool:
-    return (event.get('chat_id') == chat['chat_id'] and event.get('sender_id') != chat['account_id']
+    return (event.get('chat_id') == chat['chat_id']
+            and (event.get('sender_id') != chat['account_id'] or is_self_request(event, chat))
             and event.get('seq') not in command_seqs and str(event.get('message_type')) not in SYSTEM_TYPES
             and bool(event.get('sender_id')) and not is_pat_event(event)
             and security.rejection_reason(event) is None)
+
+
+def is_self_request(event: dict, chat: dict) -> bool:
+    """全局自身交办入口：真实机器人账号的普通文字，以精确 @self + 空白 + 非空任务开头。
+
+    自身身份仅取当前聊天配置 account_id，不绑定 4101/4102 等固定账号或昵称。
+    其他发送者、引用/转发卡片和普通机器人回复不获得此触发语义；权限沿用原发送者。
+    """
+    return (event.get('sender_id') == chat['account_id']
+            and str(event.get('message_type')) == '1'
+            and re.match(r'^@self\s+\S', _body(event)) is not None)
 
 
 def triggers(events: list[dict], chat: dict, command_seqs=frozenset(), implicit=frozenset()) -> list[dict]:
@@ -81,9 +93,9 @@ def triggers(events: list[dict], chat: dict, command_seqs=frozenset(), implicit=
     hook = {'account_id': chat['account_id'], 'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]}
     from backend.core.messaging.wechat_trigger import trigger_settings
     if trigger_settings(chat)[0] == 'all':  # 全收：明确 @/引用别人的除外
-        return [e for e in candidates if not addresses_other(e, hook)]
+        return [e for e in candidates if is_self_request(e, chat) or not addresses_other(e, hook)]
     # 点名：@ 或引用机器人；implicit：跟聊窗口内 qwen 判「是」的消息，完全等同点名
-    return [e for e in candidates if is_hard(e, hook) or e['seq'] in implicit]
+    return [e for e in candidates if is_self_request(e, chat) or is_hard(e, hook) or e['seq'] in implicit]
 
 
 def submit_due(*, first_trigger_at: float, last_message_at: float, now: float, debounce_seconds: float,
@@ -101,7 +113,12 @@ def select_submission(events: list[dict], chat: dict, *, cursor: int, now: float
     它们此后不再提交。
     """
     after = [e for e in events if e['seq'] > cursor and e.get('chat_id') == chat['chat_id']]
-    candidates = [e for e in after if is_conversational(e, chat, command_seqs)]
+    self_through = max((e['seq'] for e in after if is_self_request(e, chat)), default=0)
+    # 自身交办可指向此前由同账号发出的附件；附件仅作背景，不单独触发任务。
+    candidates = [e for e in after if is_conversational(e, chat, command_seqs)
+                  or (e['seq'] < self_through and e.get('sender_id') == chat['account_id']
+                      and e['seq'] not in command_seqs and attachment_kind(e)
+                      and security.rejection_reason(e) is None)]
     recent = sum(1 for e in candidates if now - float(e.get('timestamp') or 0) <= window)
     selected = candidates[-min(limit, max(recent, min_count)):] if candidates else []
     return selected, max((e['seq'] for e in after), default=cursor)
@@ -240,7 +257,7 @@ def render_event(event: dict, images: list[str]) -> str:
 
 def speaker(event: dict, chat: dict) -> str:
     if event.get('sender_id') == chat['account_id']:
-        return chat['bot_name']
+        return '机器人账号交办' if is_self_request(event, chat) else chat['bot_name']
     return ' '.join(str(event.get('sender_name') or event.get('sender_id') or '某人').split()) \
         .replace('[', '［').replace(']', '］')
 

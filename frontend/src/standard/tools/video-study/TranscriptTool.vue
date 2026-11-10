@@ -8,7 +8,8 @@ const emit = defineEmits<{ seek: [number] }>()
 const mine = ref<Segment[]>([]), revision = ref(0), query = ref(''), follow = ref(true)
 const rows = ref<HTMLElement>(), editing = ref(-1), draft = ref(''), status = ref(''), error = ref('')
 const saving = ref(false)
-const source = computed(() => props.editable ? mine.value : props.segments)
+const loaded = ref(false)
+const source = computed(() => props.editable && loaded.value ? mine.value : props.segments)
 // 修改文字不改变段落归属：两份字幕共用原始时间轴上的段落边界。
 const paragraphs = computed(() => transcriptParagraphs(props.segments))
 const currentSentence = computed(() => source.value.findIndex(s => s.start <= props.current && props.current < s.end))
@@ -38,9 +39,11 @@ watch([currentSentence, () => props.active], () => { if (follow.value && !query.
 watch(query, () => { if (rows.value) rows.value.scrollTop = 0 })
 async function load() {
   if (!props.editable) return
+  const videoId = props.videoId
+  loaded.value = false; editing.value = -1; status.value = ''; mine.value = []
   error.value = ''
-  try { const { data } = await api.get(`/video-study/${props.videoId}/my-subtitles`); mine.value = data.segments; revision.value = data.revision }
-  catch { error.value = '我的字幕加载失败'; }
+  try { const { data } = await api.get(`/video-study/${videoId}/my-subtitles`); if (videoId !== props.videoId) return; mine.value = data.segments; revision.value = data.revision; loaded.value = true }
+  catch { if (videoId === props.videoId) error.value = '修订字幕加载失败'; }
 }
 watch(() => props.videoId, load)
 onMounted(load)
@@ -51,21 +54,32 @@ async function save() {
   catch (e: any) { error.value = e.response?.data?.detail || '保存失败，修改仍保留在当前窗口'; status.value = '' }
   finally { saving.value = false }
 }
-function edit(index: number) { if (!saving.value) { editing.value = index; draft.value = source.value[index]!.text } }
+async function edit(index: number) {
+  if (!props.editable || !loaded.value || saving.value) return
+  if (editing.value >= 0 && editing.value !== index) {
+    commit()
+    if (saving.value) return
+  }
+  follow.value = false
+  editing.value = index; draft.value = source.value[index]!.text
+  await nextTick()
+  const input = rows.value?.querySelector('textarea')
+  input?.focus(); input?.select()
+}
 function commit() { const i = editing.value; if (i < 0) return; editing.value = -1; if (mine.value[i]?.text !== draft.value) { mine.value[i] = { ...mine.value[i]!, text: draft.value }; void save() } }
 </script>
 <template>
   <section class="transcript-tool">
     <div class="toolbar"><input v-model="query" type="search" placeholder="搜索字幕…" aria-label="搜索字幕"><span>{{ visible.length }} 段</span></div>
-    <div class="toolbar"><small>{{ editable ? '双击句子修改，自动保存' : '点击句子定位播放' }} {{ status }}</small><button @click="follow = true; query = ''; scroll()">{{ follow ? '跟随播放中' : '回到播放位置' }}</button></div>
+    <div class="toolbar"><small>{{ editable ? '右键句子编辑，自动保存' : '点击句子定位播放' }} {{ status }}</small><button @click="follow = true; query = ''; scroll()">{{ follow ? '跟随播放中' : '回到播放位置' }}</button></div>
     <p v-if="error" role="alert">{{ error }} <button @click="mine.length ? save() : load()">重试</button></p>
     <div ref="rows" class="rows" @wheel.passive="follow = false" @touchmove.passive="follow = false" @selectstart="follow = false">
       <div v-for="s in visible" :key="s.i" :data-index="s.i" class="subtitle-row">
         <button class="time" :aria-label="`跳转到 ${stamp(s.start)}`" @click="follow = true; emit('seek', s.start)">{{ stamp(s.start) }}</button>
         <div class="paragraph-text">
           <template v-for="(part, j) in s.parts" :key="s.first + j">
-            <textarea v-if="editing === s.first + j" v-model="draft" rows="3" aria-label="编辑我的字幕" @click.stop @blur="commit" @keydown.ctrl.enter.stop="commit" @keydown.esc.stop="editing = -1" />
-            <span v-else class="sentence" :class="{ 'sentence-active': currentSentence === s.first + j }" role="button" tabindex="0" :data-sentence="s.first + j" :data-start="part.start" :aria-current="currentSentence === s.first + j ? 'true' : undefined" :title="`从 ${stamp(part.start)} 播放`" :aria-label="`从 ${stamp(part.start)} 播放：${part.text}`" @click.stop="clickSentence(part.start)" @keydown.enter.stop="follow = true; emit('seek', part.start)" @keydown.space.prevent.stop="follow = true; emit('seek', part.start)" @dblclick.stop="editable && edit(s.first + j)"><template v-for="(chunk, k) in s.chunks[j]" :key="k"><mark v-if="chunk.match" class="search-match">{{ chunk.text }}</mark><template v-else>{{ chunk.text }}</template></template>{{ segmentSeparator(part.text, s.parts[j + 1]?.text) }}</span>
+            <textarea v-if="editing === s.first + j" v-model="draft" rows="3" aria-label="编辑此句字幕" maxlength="5000" @click.stop @blur="commit" @keydown.ctrl.enter.prevent.stop="commit" @keydown.esc.prevent.stop="editing = -1" />
+            <span v-else class="sentence" :class="{ 'sentence-active': currentSentence === s.first + j }" role="button" tabindex="0" :data-sentence="s.first + j" :data-start="part.start" :aria-current="currentSentence === s.first + j ? 'true' : undefined" :title="`从 ${stamp(part.start)} 播放`" :aria-label="`从 ${stamp(part.start)} 播放：${part.text}`" @click.stop="clickSentence(part.start)" @keydown.enter.stop="follow = true; emit('seek', part.start)" @keydown.space.prevent.stop="follow = true; emit('seek', part.start)" @dblclick.stop="editable && edit(s.first + j)" v-context-menu.prevent.stop="() => edit(s.first + j)"><template v-for="(chunk, k) in s.chunks[j]" :key="k"><mark v-if="chunk.match" class="search-match">{{ chunk.text }}</mark><template v-else>{{ chunk.text }}</template></template>{{ segmentSeparator(part.text, s.parts[j + 1]?.text) }}</span>
           </template>
         </div>
       </div>

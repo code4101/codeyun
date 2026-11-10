@@ -1,4 +1,10 @@
 from __future__ import annotations
+
+
+def run_video_study_import(context, payload):
+    from backend.core.video_study_bilibili_import import import_bilibili_study
+    return import_bilibili_study(payload['video_id'], parent=payload.get('parent'),
+                                 progress=lambda message: context.heartbeat(message=message))
 from pathlib import Path
 
 import os
@@ -1006,3 +1012,7 @@ register_local_job(
         user_submittable=False,
     )
 )
+
+register_local_job(LocalJobSpec(job_type='video_study_import', title='导入 B 站视频',
+                                handler=run_video_study_import, resource_key='video-study-import',
+                                cancellable=False))

@@ -321,6 +321,37 @@ def test_worker_picks_relay_by_agent(tmp_path):
     assert worker.step() == 'replied' and sent == ['cx'] and cc.calls == [] and len(cx.calls) == 1
 
 
+def test_self_request_executes_once_and_normal_own_reply_does_not_trigger(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '已检查'})
+    worker, inbox, _, store, sent, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0,
+                                       trigger_mode='mention', trigger_manual=True))
+    inbox.add('@self 看下上面的文件', sender=BOT)
+    assert worker.step() == 'replied'
+    assert store.cursor(chat['key']) == 1
+    inbox.add('已检查', sender=BOT)
+    assert worker.step() == 'idle'
+    assert len(relay.calls) == 1 and sent == ['已检查']
+
+
+def test_self_request_waits_for_preceding_own_attachment(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '已读'})
+    worker, inbox, _, _, _, _, _ = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0, trigger_mode='mention'))
+    inbox.add('<msg><appmsg><type>6</type><title>报告.docx</title></appmsg></msg>', sender=BOT)
+    inbox.events[0]['message_type'] = 49
+    assert worker.step() == 'idle'  # 自身附件单独不触发
+    inbox.add('@self 读取上面的文件', sender=BOT)
+    state = {'status': 'loading', 'kind': 'file'}
+    worker.enrich = lambda messages, *args, **kwargs: [
+        {**m, 'attachments': state} if m['seq'] == 1 else m for m in messages]
+    assert worker.step() == 'loading' and relay.calls == []
+    path = str(tmp_path / '报告.docx')
+    state.update(status='loaded', files=[{'path': path}])
+    assert worker.step() == 'replied'
+    assert path in relay.calls[0]['text']
+
+
 def test_codex_retry_and_failure_notices_do_not_misidentify_provider(tmp_path):
     def hooks(kwargs):
         kwargs['on_relay'](1, 0, '502')

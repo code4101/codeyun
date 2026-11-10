@@ -1,5 +1,6 @@
 """Authenticated study metadata and bounded, video-scoped streaming tickets."""
 from datetime import timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, Response
@@ -22,6 +23,63 @@ def resources(user=Depends(get_current_user_from_token)):
 class SubtitleEdits(BaseModel):
     revision: int = Field(ge=0)
     texts: list[str] = Field(max_length=20000)
+
+
+class LibraryEdit(BaseModel):
+    action: Literal['create', 'rename', 'delete', 'move']
+    item_id: str = ''
+    name: str = Field('', max_length=120)
+    parent: str | None = None
+
+
+@router.get('/groups/{group}')
+def group_resources(group: str, user=Depends(get_current_user_from_token)):
+    from backend.core.video_study_library import library_group
+    try:
+        return library_group(group)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
+@router.post('/groups/{group}')
+def edit_group(group: str, body: LibraryEdit, user=Depends(get_current_user_from_token)):
+    from backend.core.video_study_library import library_group
+    try:
+        return library_group(group, **body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
+class VideoImport(BaseModel):
+    url: str = Field(min_length=1, max_length=2000)
+    parent: str | None = None
+
+
+@router.post('/imports')
+def import_video(body: VideoImport, user=Depends(get_current_user_from_token)):
+    from backend.core.jobs.local_runtime import submit_local_job_once, serialize_local_job_run
+    from backend.core.media_download import parse_bvid
+    from backend.core.video_study_library import library_group
+    try:
+        video_id = parse_bvid(body.url)
+        group = library_group('bilibili')
+        if body.parent and body.parent not in {f['id'] for f in group['folders']}:
+            raise ValueError('目标目录不存在')
+        run, _ = submit_local_job_once(job_type='video_study_import',
+                                       payload={'video_id': video_id, 'parent': body.parent},
+                                       user_id=user.id, dedup_key='video-study:' + video_id)
+        return serialize_local_job_run(run)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
+@router.get('/imports/{run_id}')
+def import_status(run_id: str, user=Depends(get_current_user_from_token)):
+    from backend.core.jobs.local_runtime import get_local_job_run, serialize_local_job_run
+    run = get_local_job_run(run_id)
+    if not run or run.user_id != user.id or run.job_type != 'video_study_import':
+        raise HTTPException(404, '导入任务不存在')
+    return serialize_local_job_run(run)
 
 
 @router.get('/{video_id}/danmaku')
@@ -87,11 +145,17 @@ def online(video_id: str, refresh: bool = False, quality: int = Query(64, ge=1, 
 def get_study(video_id: str, user=Depends(get_current_user_from_token)):
     try:
         study = load_study(video_id)
-        study_media_path(video_id)
     except (ValueError, FileNotFoundError):
         raise HTTPException(404, "视频尚未导入")
-    ticket = create_access_token({"scope": "video-study", "video_id": video_id}, timedelta(hours=6))
-    study["media_url"] = f"/api/video-study/{video_id}/media?ticket={ticket}"
+    study['media_url'] = ''
+    try:
+        study_media_path(video_id)
+    except FileNotFoundError:
+        if video_id.startswith('local-'):
+            raise HTTPException(404, '本地视频不存在或已改变')
+    else:
+        ticket = create_access_token({"scope": "video-study", "video_id": video_id}, timedelta(hours=6))
+        study["media_url"] = f"/api/video-study/{video_id}/media?ticket={ticket}"
     return study
 
 

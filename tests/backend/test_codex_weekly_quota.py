@@ -141,7 +141,8 @@ def test_parse_codex_rate_limits_snapshot_accepts_primary_weekly_window():
     )["remaining_percent"] == 17
 
 
-def test_collect_codex_weekly_quota_writes_app_server_snapshot(tmp_path):
+def test_collect_codex_weekly_quota_writes_app_server_snapshot(tmp_path, monkeypatch):
+    monkeypatch.setattr('backend.core.codex.weekly_quota.resolve_codex_executable', lambda: 'installed-cli.exe')
     calls = []
 
     def read_rate_limits(**kwargs):
@@ -159,7 +160,7 @@ def test_collect_codex_weekly_quota_writes_app_server_snapshot(tmp_path):
     assert result["date"] == "2026-08-07"
     assert result["remaining_percent"] == 40
     assert result["source"] == CODEX_WEEKLY_QUOTA_SOURCE
-    assert calls == [{"timeout_seconds": 1, "config_overrides": CODEX_CHATGPT_AUTH_OVERRIDE}]
+    assert calls == [{"timeout_seconds": 1, "executable": "installed-cli.exe", "config_overrides": CODEX_CHATGPT_AUTH_OVERRIDE}]
     snapshot = load_codex_quota_snapshot(path=tmp_path / "snapshot.json")
     assert snapshot["observed_at"] == "2026-08-07T00:00:00"
     assert snapshot["groups"]

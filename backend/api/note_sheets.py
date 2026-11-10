@@ -7718,7 +7718,9 @@ def _attendance_group_sequence_sort_key(
     if group or parsed is not None:
         group_value = (_parse_registration_group_number(group) or group) if group else str(parsed[0])
         member_value = str(parsed[1]) if parsed is not None else _normalize_sheet_text(student_id)
-        return 0, _natural_sort_key(group_value), _natural_sort_key(member_value), source_index
+        # 中心1组与旁听1组是不同班别，不能只提取数字后交错排序。
+        group_family = re.sub(r"[\d\s_\-组第]", "", group)
+        return 0, _natural_sort_key(group_family), _natural_sort_key(group_value), _natural_sort_key(member_value), source_index
     return 1, source_index
 
 

@@ -76,8 +76,8 @@ DAILY_TASK_REWARD_NAVIGATION_SPECS: Mapping[str, DailyTaskRewardNavigationSpec] 
         domain="lundao",
         title_pattern=r"论道",
         target_scene_id=296,
-        # #304 means the player is already seated.  Its labelled Return only
-        # exposes the dojo cover and does not leave/change the seat.  #391 is
+        # #304 is the seated variant of the cover, with its own task tab.
+        # Return leaves this page for the world. #391 is
         # the independently identified kicked notice.
         # #549 is the 22:00-10:00 closed cover.  It exposes the same task
         # entry as #296 and is therefore a valid reward-only landing; do not
@@ -113,7 +113,7 @@ def _scene_id(value: Any) -> int | None:
 
 
 def _finish_lundao_cover(context: Any, scene_id: int) -> Any:
-    """Normalize only known entry blockers to a day/night Lundao cover."""
+    """Accept the open, closed and seated covers without changing seats."""
 
     if scene_id == 391:
         waited = yield from context.wait_click_then_scene(
@@ -124,18 +124,9 @@ def _finish_lundao_cover(context: Any, scene_id: int) -> Any:
             timeout=20.0,
         )
         scene_id = _scene_id(waited)
-    if scene_id == 304:
-        waited = yield from context.wait_click_then_scene(
-            304,
-            "返回",
-            [296, 549, 34, 69],
-            settle_seconds=1.5,
-            timeout=15.0,
-        )
-        scene_id = _scene_id(waited)
-    if scene_id not in {296, 549}:
+    if scene_id not in {296, 549, 304}:
         raise RuntimeError(
-            "日常_任务奖励/论道：安全导航未到达 #296/#549；"
+            "日常_任务奖励/论道：安全导航未到达 #296/#549/#304；"
             f"当前 #{scene_id if scene_id is not None else 'unknown'}，未执行座位业务"
         )
     return scene_id

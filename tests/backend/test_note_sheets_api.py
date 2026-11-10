@@ -4491,6 +4491,15 @@ def test_note_sheet_registration_attendance_sync_allows_attendance_without_user_
     assert next_doc["rows"] == [["2026-05-21 09:46", "124", "赵誉博", "赵玉博", "M20260521", ""]]
 
 
+def test_attendance_group_sort_keeps_center_and_audit_families_separate():
+    columns = ['分组', '学号']
+    rows = [['旁听2组', '旁听2-1'], ['中心2组', '中心2-1'],
+            ['旁听1组', '旁听1-1'], ['中心1组', '中心1-10'], ['中心1组', '中心1-2']]
+    ordered = sorted(enumerate(rows), key=lambda item:
+                     note_sheets_api._attendance_group_sequence_sort_key(item[1], columns, item[0]))
+    assert [row[1] for _, row in ordered] == ['中心1-2', '中心1-10', '中心2-1', '旁听1-1', '旁听2-1']
+
+
 def test_note_sheet_registration_attendance_sync_orders_inserted_group_sequence_rows():
     registration_columns = ["分组", "序号", "提交时间", "姓名", "微信昵称", "商户订单号", "订单金额", "用户ID"]
     attendance_columns = ["分组", "学号", "姓名", "昵称", "商户订单号", "订单金额", "当前应返款"]

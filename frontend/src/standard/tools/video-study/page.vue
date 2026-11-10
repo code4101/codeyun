@@ -22,14 +22,15 @@ function layoutOwner() {
 }
 const layoutKey = `codeyun.video-study.dock:${layoutOwner()}`
 const dock = useDockLayout(layoutKey, [
- { id: 'resources', title: '资源浏览器', icon: 'library', position: 'left', open: true },
+ { id: 'resources', title: 'B 站', icon: 'library', position: 'left', open: true },
+ { id: 'chan-resources', title: '禅课', icon: 'library', position: 'left', open: true },
  { id: 'subtitles', title: '字幕', icon: 'document', position: 'right', open: true },
  { id: 'comments', title: '评论', icon: 'info', position: 'bottom' },
 ])
 if (!localStorage.getItem(layoutKey)) dock.resize('right', 420)
 const menus = computed<WorkspaceMenuItem[]>(() => [
  { id: 'file', label: '文件', children: [...(isLocal.value ? [] : [{ id: 'original', label: '在 B 站打开原视频' }]), { id: 'export', label: '导出字幕 VTT' }] },
- { id: 'playback', label: '播放', children: [{ id: 'play', label: '播放 / 暂停' }, ...(isLocal.value ? [] : [{ id: 'online', label: 'B 站直连' }, { id: 'local', label: '本地视频' }, { id: 'reconnect', label: '重新连接 B 站' }])] },
+ { id: 'playback', label: '播放', children: [{ id: 'play', label: '播放 / 暂停' }, ...(isLocal.value ? [] : [{ id: 'online', label: 'B 站直连' }, ...(study.value?.media_url ? [{ id: 'local', label: '本地视频' }] : []), { id: 'reconnect', label: '重新连接 B 站' }])] },
  { id: 'tools', label: '工具', children: dock.tools.filter(t => !isLocal.value || t.id !== 'comments').map(t => ({ id: `tool:${t.id}`, label: `${dock.visible(t.id) ? '✓ ' : ''}${t.title}` })) },
  { id: 'window', label: '窗口', children: dockWindowMenuItems(dock) },
 ])
@@ -38,7 +39,7 @@ function menuCommand(command: string) {
  if (command.startsWith('tool:')) { dock.open(command.slice(5)); return }
  if (command === 'original') window.open(study.value?.source_url, '_blank', 'noopener,noreferrer')
  if (command === 'export') void exportCaptions()
- if (command === 'online' || command === 'local') source.value = command
+ if (command === 'online' || command === 'local') source.value = command === 'local' && !study.value?.media_url ? 'online' : command
  if (command === 'reconnect') void connectOnline(true)
  if (command === 'play' && video.value) { if (video.value.paused) void video.value.play(); else video.value.pause() }
 }
@@ -145,19 +146,20 @@ onBeforeUnmount(() => { ++generation; ++studyGeneration; if (captionUrl) URL.rev
   <WorkspaceMenu :items="menus" @select="menuCommand" />
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <DockWorkspace :dock="dock" mobile-tools>
-   <template #resources><VideoResourcesTool :selected-id="id" @open="openResource" /></template>
+   <template #chan-resources><VideoResourcesTool group="chan" :selected-id="id" @open="openResource" /></template>
+   <template #resources><VideoResourcesTool group="bilibili" :selected-id="id" @open="openResource" /></template>
    <section v-if="study" class="player-pane">
     <h1>{{ study.title }}</h1>
-    <div v-if="!isLocal" class="source-picker"><label>视频来源 <select v-model="source"><option value="online">B 站直连</option><option value="local">本地视频</option></select></label><label v-if="source === 'online' && qualities.length">清晰度 <select v-model="quality" aria-label="视频清晰度" :disabled="connecting" @change="changeQuality"><option v-for="q in qualities" :key="q.id" :value="q.id">{{ q.label }}</option></select></label><button v-if="source === 'online'" :disabled="connecting" @click="connectOnline(true)">重新连接</button></div>
+    <div v-if="!isLocal" class="source-picker"><label>视频来源 <select v-model="source"><option value="online">B 站直连</option><option v-if="study.media_url" value="local">本地视频</option></select></label><label v-if="source === 'online' && qualities.length">清晰度 <select v-model="quality" aria-label="视频清晰度" :disabled="connecting" @change="changeQuality"><option v-for="q in qualities" :key="q.id" :value="q.id">{{ q.label }}</option></select></label><button v-if="source === 'online'" :disabled="connecting" @click="connectOnline(true)">重新连接</button></div>
     <p v-else class="hint">本机语音转写 · 时间按语音停顿估计，专有名词可能有误</p>
     <p v-if="connecting" class="hint">正在连接 B 站视频…</p>
     <DirectVideo v-if="source === 'local' || onlineUrl" :key="id + source" :video-id="id" :manifest="source === 'online' ? manifest : undefined" v-model:captions="overlayCaptions" :src="source === 'online' ? onlineUrl : study.media_url" @ready="setOnlineMedia" @time="sync" @error="error = '视频加载失败，请重新连接或切换视频来源'" />
    </section>
-   <template #subtitles="{ active: shown }"><TranscriptTool v-if="study" :video-id="id" :segments="study.segments" :current="current" :active="shown" @seek="seek" /></template>
+   <template #subtitles="{ active: shown }"><TranscriptTool v-if="study" :key="id" editable :video-id="id" :segments="study.segments" :current="current" :active="shown" @seek="seek" /></template>
    <template #comments><CommentsTool v-if="study && !isLocal" :key="id" :video-id="id" @seek="seek" /><p v-else class="hint">本地课程暂无评论</p></template>
   </DockWorkspace>
  </main>
 </template>
 <style scoped>
-.study-workspace{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}.player-pane{padding:20px;min-width:0}h1{font-size:20px;margin:0 0 18px;color:var(--reader-text)}video{display:block;width:100%;max-height:65vh;background:#101418;border-radius:8px}.source-picker,.transport{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;margin:12px 0;color:var(--reader-muted)}button{border:0;background:none;color:var(--reader-link);cursor:pointer;font:inherit}select{font:inherit;color:var(--reader-text);background:var(--reader-content);border:1px solid var(--reader-border);padding:4px}.playback-options{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.hint{color:var(--reader-muted);font-size:13px}.error{margin:0;padding:8px 14px;background:#fff0ec;color:#a33725;font-size:12px}
+.study-workspace{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}.player-pane{padding:20px;min-width:0}h1{font-size:20px;margin:0 0 18px;color:var(--reader-text)}video{display:block;width:100%;max-height:65vh;background:#101418;border-radius:8px}.source-picker,.transport{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:12px;font-size:12px;margin:12px 0;color:var(--reader-muted)}button{border:0;background:none;color:var(--reader-link);cursor:pointer;font:inherit}select{font:inherit;color:var(--reader-text);background:var(--reader-content);border:1px solid var(--reader-border);padding:4px}.playback-options{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.hint{color:var(--reader-muted);font-size:13px}.error{margin:0;padding:8px 14px;background:#fff0ec;color:#a33725;font-size:12px}
 </style>

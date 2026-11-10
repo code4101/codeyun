@@ -43,6 +43,25 @@ def test_group_requires_mention_native_or_text():
     assert [e['seq'] for e in compose.triggers([event(5, '@小管 看下')], chat(aliases=['小管']))] == [5]
 
 
+@pytest.mark.parametrize('mode', ['mention', 'follow', 'all'])
+@pytest.mark.parametrize('account', [BOT, OWNER, 'wxid_anotherbot'])
+def test_self_request_is_global_and_sender_bound(mode, account):
+    c = chat(account_id=account, trigger_mode=mode, trigger_manual=True)
+    own = event(1, '@self 看下上面的文件', sender=account)
+    assert compose.triggers([own], c) == [own]
+    selected, through = compose.select_submission([own], c, cursor=0, now=T0)
+    assert selected == [own] and through == 1
+    for text in ['@self', '@self   ', '@selfish 问题', '示例 @self 问题', '正常回复']:
+        assert not compose.is_conversational(event(2, text, sender=account), c)
+    other_account = OWNER if account != OWNER else BOT
+    assert not compose.is_self_request(event(3, '@self 看下', sender=other_account), c)
+    assert not compose.is_self_request(event(4, '@self 看下', sender=account, type_=49), c)
+    # 他人的相同文字仍遵循普通触发档位，不获得特殊语义。
+    other = event(5, '@self 看下', sender=other_account)
+    assert compose.is_conversational(other, c)
+    assert compose.triggers([other], {**c, 'trigger_mode': 'mention'}) == []
+
+
 def test_private_and_two_person_group_trigger_without_mention():
     private = chat(key='direct-' + OWNER, chat_id=OWNER, kind='private', title='代号4101')
     assert [e['seq'] for e in compose.triggers([event(1, '你好', sender=OWNER, chat_id=OWNER)], private)] == [1]

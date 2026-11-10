@@ -63,6 +63,8 @@ assert archive.parent == root
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == {digest!r}
 exec({provider!r})
 exec({retention!r})
+assert (release / 'index.html').is_file(), 'Missing frontend entry; refusing switch'
+assert (release / 'lingnet-version.json').is_file(), 'Missing UI version; refusing switch'
 link = root / ('.current-' + {release_id!r})
 link.symlink_to(release, target_is_directory=True)
 os.replace(link, root / 'current')
@@ -98,6 +100,11 @@ def main() -> None:
         if file.is_symlink():
             raise SystemExit(f"Build contains a symlink: {file}")
         manifest[file.relative_to(dist).as_posix()] = hashlib.sha256(file.read_bytes()).hexdigest()
+    # Another build may clear dist while compression runs. An internally consistent
+    # partial manifest is still not a publishable application.
+    for name in [*required, 'lingnet-version.json']:
+        if name not in manifest or not (dist / name).is_file():
+            raise SystemExit(f"Build changed during packaging: {name}; refusing deploy")
     runtime = json.loads((dist / "offline-library/runtime-manifest.json").read_text(encoding="utf-8"))
     for url in runtime["assets"]:
         if url.lstrip("/") not in manifest:

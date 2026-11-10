@@ -473,12 +473,12 @@ class DirectWorker:
         # 已有明确点名时，之前尚未判定的闲聊只作背景，不必逐条等待本地模型。
         # 从首条点名开始仍按原顺序判断，保留点名后的跟进和多个独立请求。
         first_hard = min((e['seq'] for e in events if compose.is_conversational(e, chat, commands)
-                          and compose.is_hard(e, hook)), default=None)
+                          and (compose.is_self_request(e, chat) or compose.is_hard(e, hook))), default=None)
         for event in events:
             if not compose.is_conversational(event, chat, commands) or event['seq'] in self.judged:
                 continue
             at = float(event.get('timestamp') or 0)
-            if compose.is_hard(event, hook):
+            if compose.is_self_request(event, chat) or compose.is_hard(event, hook):
                 self.judged[event['seq']] = True
                 self.wake.touch(at, minutes)
             elif (first_hard is not None and event['seq'] < first_hard

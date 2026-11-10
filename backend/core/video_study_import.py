@@ -101,7 +101,7 @@ def speech_ranges(samples, sample_rate: int = 16000) -> list[tuple[float, float]
     return ranges
 
 
-def transcribe_local_video(path: Path, model_dir: Path) -> dict:
+def transcribe_local_video(path: Path, model_dir: Path, *, start_seconds: float = 0, duration_seconds: float | None = None) -> dict:
     """Local SenseVoice CPU only. RAM is bounded by the admitted clip duration."""
     import sys
     if sys.platform == 'win32':
@@ -116,7 +116,9 @@ def transcribe_local_video(path: Path, model_dir: Path) -> dict:
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(dir=codeyun_temp_root('video-study-import')) as temp:
         wav_path = Path(temp) / 'audio.wav'
-        subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', str(path), '-vn', '-ac', '1',
+        window = ['-ss', str(start_seconds)] if start_seconds else []
+        limit = ['-t', str(duration_seconds)] if duration_seconds is not None else []
+        subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', *window, '-i', str(path), *limit, '-vn', '-ac', '1',
                         '-ar', '16000', '-c:a', 'pcm_s16le', str(wav_path)],
                        check=True, capture_output=True, timeout=300,
                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
@@ -132,8 +134,8 @@ def transcribe_local_video(path: Path, model_dir: Path) -> dict:
         recognizer.decode_stream(stream)
         text = stream.result.text.strip()
         if text:
-            segments.append({'start': start, 'end': end, 'text': text})
-    if not segments:
+            segments.append({'start': start + start_seconds, 'end': end + start_seconds, 'text': text})
+    if not segments and duration_seconds is None:
         raise ValueError('没有识别出语音，不发布空字幕资源')
     return {'source': 'local-sensevoice-int8:energy-phrases-v1',
             'timing': 'approximate-speech-boundaries', 'segments': segments,

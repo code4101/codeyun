@@ -10,6 +10,7 @@ from typing import Any, Callable
 from filelock import FileLock
 
 from backend.core.codex.app_server import CODEX_RATE_LIMITS_METHOD, read_codex_rate_limits
+from backend.core.codex.escalation import resolve_codex_executable
 from backend.core.settings import get_settings
 
 
@@ -190,6 +191,9 @@ def read_codex_quota_groups(*, timeout_seconds: float = 25.0) -> list[dict[str, 
 
     payload = read_codex_rate_limits(
         timeout_seconds=timeout_seconds,
+        # Account-only collection uses the installed CLI. A desktop-versioned
+        # runtime can have a different/broken HTTP stack; no retry/fallback loop.
+        executable=resolve_codex_executable(),
         config_overrides=CODEX_CHATGPT_AUTH_OVERRIDE,
     )
     return parse_codex_rate_limit_groups(payload)
@@ -650,6 +654,7 @@ def collect_codex_weekly_quota_snapshot(
     observed_at = (now or dt.datetime.now()).replace(microsecond=0)
     payload = rate_limits_reader(
         timeout_seconds=timeout_seconds,
+        executable=resolve_codex_executable(),
         config_overrides=CODEX_CHATGPT_AUTH_OVERRIDE,
     )
     parsed = parse_codex_rate_limits_snapshot(payload)
