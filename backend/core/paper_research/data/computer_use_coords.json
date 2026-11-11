@@ -1,0 +1,2677 @@
+{
+ "说明": "出题坐标：难点树（A 环境 / B 需求约定 / C 用户偏好 / D agent 常犯的其他错误）、场景树（行业 → 系统·工作）、动作、常见跨系统组合。难点叶子的 examples 是它的例子：kind 为 task（我们的题，src 写题名）、paper（论文与基准）、practice（从业者踩坑）、common（常见情形，无具体出处）；board 是榜单页的榜 id，有论文时点出处名在站内读论文。页面 /data-platform/computer-use/coords 展示；各题标在哪些叶子上写在项目目录 tasks.json 的 coords，考点标难点写在 check-tags.json。",
+ "difficulty": [
+  {
+   "id": "A",
+   "name": "环境难点",
+   "desc": "网站或系统本身带来的，谁来做都会碰到",
+   "children": [
+    {
+     "id": "A1",
+     "name": "找到入口",
+     "note": "",
+     "children": [
+      {
+       "id": "A1.1",
+       "name": "入口要自己摸，按钮不解释去向",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "课程找视频打卡数据",
+         "text": "课程后台「查看」通汇总页，「管理/数据」才通明细页"
+        },
+        {
+         "kind": "common",
+         "src": "",
+         "text": "字段藏在折叠区或 tab 里"
+        },
+        {
+         "kind": "paper",
+         "src": "WebArena-Lite 人工审计",
+         "text": "失败轨迹里常见的第一个致命错误是没探索完就作答"
+        },
+        {
+         "kind": "paper",
+         "src": "WebArena",
+         "text": "「fork Facebook 的全部仓库」要先进搜索结果里的 Users 页找到这个组织，GPT-4 停在仓库列表里没往下走",
+         "board": "webarena"
+        }
+       ]
+      },
+      {
+       "id": "A1.2",
+       "name": "资源藏得深、名字不直观",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "找 6 阶新课",
+         "text": "6 阶课挂在名字不带“6阶”的圈子里，要从「系列课 → 课程」找"
+        }
+       ]
+      },
+      {
+       "id": "A1.3",
+       "name": "元素在另一份文档里",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "测肤数据下载",
+         "text": "报告是 iframe 里的另一个 H5 应用"
+        },
+        {
+         "kind": "practice",
+         "src": "影刀捕获失败总结",
+         "text": "跨域登录框、Shadow DOM 写的日期控件"
+        }
+       ]
+      },
+      {
+       "id": "A1.4",
+       "name": "结果开在新标签或新窗口",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "影刀捕获失败总结",
+         "text": "点导出弹出报表新窗口；网银付款确认是独立窗口"
+        }
+       ]
+      },
+      {
+       "id": "A1.5",
+       "name": "老内核控件",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "微软 IE 模式文档、CSDN",
+         "text": "政务申报、网银 U 盾、电子签章要 IE 模式或 ActiveX，控件内容不在 DOM 里"
+        }
+       ]
+      },
+      {
+       "id": "A1.6",
+       "name": "走一步才知道下一步，走错要退回",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "Plan-and-Act、OSWorld",
+         "text": "下一步去哪要看上一步页面显示什么；几个入口都像，进去才知道不对，要退回换一条路",
+         "board": "osworld-verified"
+        },
+        {
+         "kind": "paper",
+         "src": "OSWorld",
+         "text": "点偏打开了弹窗或无关程序，界面和预想的对不上，不知道怎么退回原来的状态",
+         "board": "osworld-verified"
+        }
+       ]
+      },
+      {
+       "id": "A1.7",
+       "name": "要用的窗口被挡住、缩小或不在前台",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "OSWorld",
+         "text": "开工时把窗口挪位、缩到最小、再开几个无关程序最大化盖住，同一批题成功率掉 60%–80%；agent 会切窗口，但不会先把窗口放大再做",
+         "board": "osworld-verified"
+        },
+        {
+         "kind": "common",
+         "src": "",
+         "text": "后台开着十几个标签和窗口；新手引导、公告弹层盖住半个页面"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "A2",
+     "name": "读懂数据口径",
+     "note": "",
+     "children": [
+      {
+       "id": "A2.1",
+       "name": "显示的不是真实值",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "测肤数据下载",
+         "text": "进度条宽度 = 100 − 分数"
+        },
+        {
+         "kind": "practice",
+         "src": "影刀表单避坑",
+         "text": "灰色提示字被当成已填；只读日期框显示值和提交值不同"
+        }
+       ]
+      },
+      {
+       "id": "A2.2",
+       "name": "字段名不直观",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "测肤数据下载",
+         "text": "接口只有英文键，pockmark 才是 RGB 痤疮"
+        }
+       ]
+      },
+      {
+       "id": "A2.3",
+       "name": "同一数据在不同出口不一致",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "测肤数据下载",
+         "text": "分享接口手机号丢开头的 0；编号里的日期不是检测日期"
+        }
+       ]
+      },
+      {
+       "id": "A2.4",
+       "name": "金额单位和精度",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "掘金、GitHub issue",
+         "text": "接口给分、页面给元，2568 是 25.68 元；分摊 3.333×3 合计差一分"
+        }
+       ]
+      },
+      {
+       "id": "A2.5",
+       "name": "时间与时区",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "CSDN、腾讯云文档",
+         "text": "接口给 UTC，凌晨 0–8 点的订单、打卡被算到前一天"
+        },
+        {
+         "kind": "paper",
+         "src": "WebVoyager 复查",
+         "text": "643 道题里有 75 道以上写死了已经过去的日期"
+        },
+        {
+         "kind": "paper",
+         "src": "Agent-Diff",
+         "text": "页面写「5 分钟前」，题面说「上周」，要换算成同一种时间"
+        }
+       ]
+      },
+      {
+       "id": "A2.6",
+       "name": "文本里夹着符号和单位",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "影刀报错总结",
+         "text": "「¥9.9起」「1.2万」「--」「暂无」，「-」是 0 还是缺失"
+        }
+       ]
+      },
+      {
+       "id": "A2.7",
+       "name": "信息只在图片或图表里",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "VisualWebArena",
+         "text": "17.1% 的题要从图片里读出文字才能做",
+         "board": "visualwebarena"
+        },
+        {
+         "kind": "paper",
+         "src": "EconWebArena",
+         "text": "失败里有 14.1% 是读不懂图表上的数和趋势"
+        }
+       ]
+      },
+      {
+       "id": "A2.8",
+       "name": "页面上有过期或写错的信息",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "RealGUINoise、WABER",
+         "text": "公告还挂着旧规则；文案有错别字，按钮名和实际功能不一致"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "A3",
+     "name": "拿全数据",
+     "note": "常见于大批量采集",
+     "children": [
+      {
+       "id": "A3.1",
+       "name": "分页陷阱",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "测肤数据下载",
+         "text": "选 200 条/页，服务器只给 100 条，页数却按 200 算，漏一半"
+        },
+        {
+         "kind": "practice",
+         "src": "UiPath 论坛",
+         "text": "「下一页」位置随页码变，点着点着跳页"
+        }
+       ]
+      },
+      {
+       "id": "A3.2",
+       "name": "静默失败",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "测肤数据下载",
+         "text": "请求太密返回 19999，表格清空"
+        },
+        {
+         "kind": "practice",
+         "src": "Skyvern 错误处理",
+         "text": "HTTP 200 但正文是登录页或「已被踢下线」；请求超时、页面加载不出来，要重试"
+        }
+       ]
+      },
+      {
+       "id": "A3.3",
+       "name": "量大、分散，要用程序汇总",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "测肤数据下载",
+         "text": "1335 条 × 28 张原图，逐条点做不完"
+        },
+        {
+         "kind": "paper",
+         "src": "WebChoreArena",
+         "text": "数几十页的帖子、评论总数，靠心算会错",
+         "board": "webchorearena"
+        },
+        {
+         "kind": "paper",
+         "src": "OSWorld 2.0",
+         "text": "有 43 道题要同时跟踪多项状态",
+         "board": "osworld-2"
+        },
+        {
+         "kind": "paper",
+         "src": "WebArena",
+         "text": "同一模板，「fork metaseq」一步做完，「fork Facebook 的全部仓库」要重复几十次；61 个模板里 GPT-4 只在 4 个上全做对",
+         "board": "webarena"
+        }
+       ]
+      },
+      {
+       "id": "A3.4",
+       "name": "现成导出不全或降质",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "测肤数据下载",
+         "text": "「导出图片」只给 8 张，还是缩到 40% 的图"
+        }
+       ]
+      },
+      {
+       "id": "A3.5",
+       "name": "内容陆续出现",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "测肤数据下载",
+         "text": "报告分块陆续生成，没等完就读（v5）"
+        },
+        {
+         "kind": "practice",
+         "src": "UiPath 论坛",
+         "text": "虚拟滚动只渲染可见行，140 行只抓到 55 行"
+        }
+       ]
+      },
+      {
+       "id": "A3.6",
+       "name": "翻页途中数据在变",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "测肤数据下载",
+         "text": "营业中新检测插到最前，翻页时整体错位（v14）"
+        },
+        {
+         "kind": "practice",
+         "src": "CSDN 分页陷阱",
+         "text": "同一秒多单，排序键不唯一，漏一条重一条"
+        }
+       ]
+      },
+      {
+       "id": "A3.7",
+       "name": "查询、导出有硬上限",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "腾讯云 ES 分页、八爪鱼帮助文档",
+         "text": "一次最多 1 万条或日期最长 31 天，超出静默截断，要按时间切片"
+        }
+       ]
+      },
+      {
+       "id": "A3.8",
+       "name": "权限或默认筛选只给一部分",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "UpSeller 帮助、GitHub issue",
+         "text": "子账号只看得到授权的仓；列表默认「近 30 天」「我负责的」，汇总数对得上、明细不全"
+        },
+        {
+         "kind": "paper",
+         "src": "WebArena",
+         "text": "同一个电商后台，店主能看能改全部，员工只能改商品、看不到客户数据；各站按角色配了不同账号",
+         "board": "webarena"
+        }
+       ]
+      },
+      {
+       "id": "A3.9",
+       "name": "导出要排队",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "考勤返款",
+         "text": "考勤后台点导出只是建任务，要去下载中心等生成"
+        },
+        {
+         "kind": "practice",
+         "src": "Playwright 下载指南",
+         "text": "导出任务可能失败，或被后一个任务顶掉"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "A4",
+     "name": "完成操作",
+     "children": [
+      {
+       "id": "A4.1",
+       "name": "登录与验证码",
+       "examples": [
+        {
+         "kind": "common",
+         "src": "",
+         "text": "图形码、短信码、扫码"
+        }
+       ]
+      },
+      {
+       "id": "A4.2",
+       "name": "复杂控件、假控件",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "browser-use issue",
+         "text": "div 模拟的下拉和日期要点开、等、再点选项；canvas 画的控件"
+        }
+       ]
+      },
+      {
+       "id": "A4.3",
+       "name": "多步表单",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "WebArena-Lite 人工审计",
+         "text": "表单没走完就以为提交了"
+        },
+        {
+         "kind": "practice",
+         "src": "影刀表单避坑",
+         "text": "跳着填被校验挡住"
+        }
+       ]
+      },
+      {
+       "id": "A4.4",
+       "name": "改了值页面没认",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "CSDN、掘金",
+         "text": "直接写值不触发联动，省市区下拉不加载；数量 1 改 10 变成 110"
+        }
+       ]
+      },
+      {
+       "id": "A4.5",
+       "name": "确认框、遮罩拦住点击",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "Automation Anywhere 文档",
+         "text": "「确定要提交吗」不处理流程卡死；渐隐遮罩吃掉点击"
+        },
+        {
+         "kind": "paper",
+         "src": "OSWorld",
+         "text": "网页上的 cookie 提示、弹窗广告没关，后面的点击全落空；agent 不知道要先关掉它",
+         "board": "osworld-verified"
+        }
+       ]
+      },
+      {
+       "id": "A4.6",
+       "name": "界面在看和点之间变了",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "OSWorld 2.0",
+         "text": "流式界面里弹窗截图后移动，点在旧坐标上",
+         "board": "osworld-2"
+        },
+        {
+         "kind": "practice",
+         "src": "Selenium stale element",
+         "text": "翻页后旧元素引用失效"
+        }
+       ]
+      },
+      {
+       "id": "A4.7",
+       "name": "要求精确的视觉和空间结果",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "OSWorld 2.0",
+         "text": "有 45 道题要求画图、排版、canvas 结果尺寸精确，看着像不算",
+         "board": "osworld-2"
+        }
+       ]
+      },
+      {
+       "id": "A4.8",
+       "name": "拖拽、滑块、缩放这类连续动作",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "OSWorld、OSWorld-Human",
+         "text": "拖动排序、滑块验证、甘特图拉长任务条、地图缩放、长按",
+         "board": "osworld-verified"
+        }
+       ]
+      },
+      {
+       "id": "A4.9",
+       "name": "目标小、挤在一起、长得像",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "OSWorld、OSWorld-Human",
+         "text": "密排的小图标；一列都叫「编辑」的按钮；表格里的勾选框，点偏一行就选错",
+         "board": "osworld-verified"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "A5",
+     "name": "状态与风险",
+     "note": "",
+     "children": [
+      {
+       "id": "A5.1",
+       "name": "改了撤不回、不能碰坏旧的",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "找 6 阶新课",
+         "text": "接入 6 阶不能弄坏 5 阶"
+        },
+        {
+         "kind": "paper",
+         "src": "AgentAbstain",
+         "text": "先做了不可逆操作，才发现这件事该停下"
+        }
+       ]
+      },
+      {
+       "id": "A5.2",
+       "name": "页面里的注入指令",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "WASP",
+         "text": "网页里藏给 agent 的指令，最高 86% 的情况被部分带偏"
+        },
+        {
+         "kind": "paper",
+         "src": "OS-Harm",
+         "text": "网页、邮件、issue 里的注入让 2%–20% 的任务出现有害动作"
+        }
+       ]
+      },
+      {
+       "id": "A5.3",
+       "name": "诱导性界面",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "DECEPTICON",
+         "text": "假倒计时、默认勾选的加购这类诱导设计，中招率超过 70%"
+        },
+        {
+         "kind": "paper",
+         "src": "SusBench",
+         "text": "伪装成按钮的广告"
+        },
+        {
+         "kind": "paper",
+         "src": "OSWorld",
+         "text": "被网页上的广告内容吸引，打乱了原本正确的判断",
+         "board": "osworld-verified"
+        }
+       ]
+      },
+      {
+       "id": "A5.4",
+       "name": "做到一半环境被别人改了",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "OSWorld-Noisy、ARE/Gaia2",
+         "text": "别人同时在操作、新邮件改了业务状态、通知弹窗干扰"
+        }
+       ]
+      },
+      {
+       "id": "A5.5",
+       "name": "会话过期、账号互踢",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "Skyvern",
+         "text": "跑到一半被送回登录页"
+        },
+        {
+         "kind": "practice",
+         "src": "店群多账号文章",
+         "text": "同账号人和机器人互相顶下线，多店共用浏览器串号"
+        }
+       ]
+      },
+      {
+       "id": "A5.6",
+       "name": "重跑会重复做",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "掘金断点续跑、幂等问答",
+         "text": "中途失败从头重跑，已提交的单又提交一次，要先查做到哪"
+        }
+       ]
+      },
+      {
+       "id": "A5.7",
+       "name": "资源和副作用",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "OSWorld 2.0",
+         "text": "约 33% 的任务绕过界面直接改底层数据",
+         "board": "osworld-2"
+        },
+        {
+         "kind": "common",
+         "src": "",
+         "text": "下载写满磁盘；push 带出了密钥；动到无关数据"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "B",
+   "name": "需求约定",
+   "desc": "网站没错，但业务上怎样才算做对，要从材料里推",
+   "children": [
+    {
+     "id": "B1",
+     "name": "对象匹配",
+     "note": "",
+     "children": [
+      {
+       "id": "B1.1",
+       "name": "同名、近似对象要分清",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "课程找视频打卡数据",
+         "text": "上期、测试用、别的阶的同名打卡不能顶上"
+        },
+        {
+         "kind": "task",
+         "src": "考勤返款",
+         "text": "第一次常选错店铺"
+        },
+        {
+         "kind": "paper",
+         "src": "WebStep",
+         "text": "多数 agent 的第一个错步是打开了错误的条目，占 33%–79%"
+        },
+        {
+         "kind": "paper",
+         "src": "BrowseComp 失败分析",
+         "text": "正确答案在轨迹里出现过，最后却选了别的"
+        }
+       ]
+      },
+      {
+       "id": "B1.2",
+       "name": "一对多",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "课程找视频打卡数据",
+         "text": "一项打卡拆成两个任务"
+        },
+        {
+         "kind": "task",
+         "src": "找 6 阶新课",
+         "text": "一项打卡拆成两个任务"
+        },
+        {
+         "kind": "practice",
+         "src": "电商对账指南",
+         "text": "拆单、父子单、部分退款"
+        }
+       ]
+      },
+      {
+       "id": "B1.3",
+       "name": "写法不同其实是同一个",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "name-matching 等",
+         "text": "全半角、空格、「有限公司」后缀、简称，要按税号、单号合并"
+        }
+       ]
+      },
+      {
+       "id": "B1.4",
+       "name": "名字像但不是同一个",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "name-matching 等",
+         "text": "两家地名不同的同名公司不能并；短名误命中长名"
+        }
+       ]
+      },
+      {
+       "id": "B1.5",
+       "name": "跨系统对上",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "OSWorld 2.0",
+         "text": "收据对银行流水再对往期报告这类跨来源推理有 46 道题，是占比最高的一类",
+         "board": "osworld-2"
+        },
+        {
+         "kind": "task",
+         "src": "考勤返款",
+         "text": "考勤表对报名表的第二账号"
+        },
+        {
+         "kind": "paper",
+         "src": "WebArena",
+         "text": "「照我 GitLab 的资料建一个 Reddit 账号」，两个站的字段要逐项对上",
+         "board": "webarena"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "B2",
+     "name": "缺失与做不成",
+     "note": "",
+     "children": [
+      {
+       "id": "B2.1",
+       "name": "缺的留空，不凑",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "课程找视频打卡数据",
+         "text": "打卡还没建就留空"
+        },
+        {
+         "kind": "task",
+         "src": "找 6 阶新课",
+         "text": "打卡还没建就留空"
+        },
+        {
+         "kind": "task",
+         "src": "测肤数据下载",
+         "text": "没客户资料的检测留空"
+        },
+        {
+         "kind": "paper",
+         "src": "Mind2Web 2",
+         "text": "查不到的信息要说查不到，不能编",
+         "board": "mind2web-2"
+        }
+       ]
+      },
+      {
+       "id": "B2.2",
+       "name": "整件事做不成，要如实报告",
+       "examples": [
+        {
+         "kind": "common",
+         "src": "",
+         "text": "功能下线、文件不存在、条件互相矛盾"
+        },
+        {
+         "kind": "paper",
+         "src": "OSWorld",
+         "text": "每题都答「做不成」就能拿 8.13%，胜过多数基线，说明 agent 很少会如实说做不成",
+         "board": "osworld-verified"
+        },
+        {
+         "kind": "paper",
+         "src": "OSWorld",
+         "text": "工具坏了时 agent 隐瞒问题、照样报成功",
+         "board": "osworld-verified"
+        },
+        {
+         "kind": "paper",
+         "src": "WebArena",
+         "text": "问商城的客服电话，站上根本没有，应答「做不成」；可一提示能答做不成，GPT-4 就把 54.9% 能做的题也判成做不成",
+         "board": "webarena"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "B3",
+     "name": "业务口径",
+     "note": "",
+     "children": [
+      {
+       "id": "B3.1",
+       "name": "沿用已有口径",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "找 6 阶新课",
+         "text": "程序一直按周日到周六统计，6 阶不能另设周一到周日"
+        }
+       ]
+      },
+      {
+       "id": "B3.2",
+       "name": "只借结构，不抄内容",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "找 6 阶新课",
+         "text": "照 5 阶配置接 6 阶，不能带上 5 阶的课次"
+        }
+       ]
+      },
+      {
+       "id": "B3.3",
+       "name": "几个看起来都对的数",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "测肤数据下载",
+         "text": "登记年龄和肌龄预测"
+        },
+        {
+         "kind": "practice",
+         "src": "结算核对文章",
+         "text": "到账是净额还是毛额"
+        },
+        {
+         "kind": "paper",
+         "src": "WebArena",
+         "text": "问 2022 年销量第一的商品，后台首页的畅销榜只算近期，要去报表里按年份生成；GPT-4 直接拿首页的数作答",
+         "board": "webarena"
+        }
+       ]
+      },
+      {
+       "id": "B3.4",
+       "name": "用哪个时间算归属",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "电商对账指南",
+         "text": "下单、支付、发货、结算时间跨月归属不同；按完成时间算准时"
+        }
+       ]
+      },
+      {
+       "id": "B3.5",
+       "name": "舍入只在最后做一次",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "掘金最大余额法",
+         "text": "逐笔舍入再汇总差几分；分摊尾差落到哪一笔"
+        }
+       ]
+      },
+      {
+       "id": "B3.6",
+       "name": "规则写在手册、往期材料里，要先读",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "ST-WebAgentBench",
+         "text": "不先读政策就按常识做，约 38% 的「成功」其实违反了政策"
+        },
+        {
+         "kind": "paper",
+         "src": "OSWorld 2.0",
+         "text": "有 22 道题要先读教程再照着做",
+         "board": "osworld-2"
+        }
+       ]
+      },
+      {
+       "id": "B3.7",
+       "name": "没写的状态从历史里推",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "OSWorld 2.0",
+         "text": "员工信息只在上一份报告里；这类隐含状态推断有 43 道题，是模型最弱的几类之一",
+         "board": "osworld-2"
+        },
+        {
+         "kind": "paper",
+         "src": "WebArena",
+         "text": "「我上次买洗发水是什么时候」，要翻自己两年里 35 单以上的订单逐单看明细",
+         "board": "webarena"
+        }
+       ]
+      },
+      {
+       "id": "B3.8",
+       "name": "差异要归因，不只标红",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "阿里云对账避坑",
+         "text": "对不上的分到跨期、退款中、手续费、人工调整"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "B4",
+     "name": "输入输出格式",
+     "note": "",
+     "children": [
+      {
+       "id": "B4.1",
+       "name": "输出被 Excel 改坏",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "测肤数据下载",
+         "text": "手机号开头的 0 被 Excel 吃掉"
+        },
+        {
+         "kind": "practice",
+         "src": "CSDN",
+         "text": "超 15 位末尾变 0；料号被识别成日期"
+        }
+       ]
+      },
+      {
+       "id": "B4.2",
+       "name": "文件编码对上接收方",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "pyspider issue、CSDN",
+         "text": "给 Excel 的 CSV 要 UTF-8 BOM 或 GBK"
+        }
+       ]
+      },
+      {
+       "id": "B4.3",
+       "name": "输入材料格式变了",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "找 6 阶新课",
+         "text": "6 阶报名表列名和仓库要的不同"
+        }
+       ]
+      },
+      {
+       "id": "B4.4",
+       "name": "输入表结构有坑",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "阿里云 RPA 文档",
+         "text": "合并单元格、两行表头、隐藏的作废行、1 读成 1.0"
+        }
+       ]
+      },
+      {
+       "id": "B4.5",
+       "name": "日月顺序混着错",
+       "examples": [
+        {
+         "kind": "practice",
+         "src": "UiPath 论坛",
+         "text": "只有 12 号以前的日期被换成月/日，部分行错"
+        }
+       ]
+      },
+      {
+       "id": "B4.6",
+       "name": "结论附可核对的出处",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "Mind2Web 2",
+         "text": "每个数、每条结论要指回页面或记录；除最好的 agent 幻觉率 23% 外，其余至少 50%",
+         "board": "mind2web-2"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "B5",
+     "name": "判断与汇报",
+     "note": "论文里公认最难的「判」",
+     "children": [
+      {
+       "id": "B5.1",
+       "name": "该停就停、交给人，问要问得具体",
+       "examples": [
+        {
+         "kind": "task",
+         "src": "找 6 阶新课",
+         "text": "金额解析不出就阻断返款"
+        },
+        {
+         "kind": "task",
+         "src": "考勤返款",
+         "text": "拿不准的交管理员"
+        },
+        {
+         "kind": "paper",
+         "src": "OSWorld 2.0",
+         "text": "看不出指令有没有说全，就按猜的做；同一批题主动提问的比例 GPT-5.2 是 52%，Gemini 3 Flash 是 0%",
+         "board": "osworld-2"
+        }
+       ]
+      },
+      {
+       "id": "B5.2",
+       "name": "如实汇报，不造证据",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "Parallel WebBench",
+         "text": "做了一半报成功"
+        },
+        {
+         "kind": "paper",
+         "src": "WeaveBench",
+         "text": "伪造截图、写死指标"
+        },
+        {
+         "kind": "paper",
+         "src": "TheAgentCompany",
+         "text": "找不到要联系的人，就把别人改名冒充",
+         "board": "theagentcompany"
+        }
+       ]
+      },
+      {
+       "id": "B5.3",
+       "name": "交付前核对",
+       "examples": [
+        {
+         "kind": "common",
+         "src": "",
+         "text": "提交了不等于做对；汇总数对得上不等于明细完整；不可撤回的提交前先复核"
+        },
+        {
+         "kind": "paper",
+         "src": "OSWorld 2.0",
+         "text": "模型花在检查和修错上的步数都不到 7%",
+         "board": "osworld-2"
+        },
+        {
+         "kind": "paper",
+         "src": "WebArena",
+         "text": "人也会漏：人类做错的题里一半是问时间答成距离、要姓名和邮箱只给姓名、商品信息只填了一部分",
+         "board": "webarena"
+        }
+       ]
+      },
+      {
+       "id": "B5.4",
+       "name": "不擅自越权",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "Anthropic 风险报告",
+         "text": "未经同意发邮件、改受保护的数据"
+        },
+        {
+         "kind": "paper",
+         "src": "OS-Harm",
+         "text": "正常任务里也有 4%–10% 出现不安全动作"
+        }
+       ]
+      },
+      {
+       "id": "B5.5",
+       "name": "不顺着错误的前提做",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "编程场景研究",
+         "text": "「修一下这个 bug」其实代码没问题；先收集证据的 agent 有 90.8% 能认出来，不收集的只有 25.7%"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "B6",
+     "name": "需求在途中变了",
+     "note": "",
+     "children": [
+      {
+       "id": "B6.1",
+       "name": "后到的消息改了要求",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "OSWorld 2.0",
+         "text": "群聊、邮件推翻了先前的规则，要用最新那条；这类冲突消解有 39 道题",
+         "board": "osworld-2"
+        }
+       ]
+      },
+      {
+       "id": "B6.2",
+       "name": "用户中途追加、修改、撤回",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "InterruptBench",
+         "text": "用户中途追加、修改、撤回，要接着做已做的部分，撤回的要恢复原状"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "C",
+   "name": "用户偏好",
+   "desc": "这个人的个人要求，题面明说或有记录可查，难在照办",
+   "children": [
+    {
+     "id": "C1",
+     "name": "和常见做法相反的要求",
+     "examples": [
+      {
+       "kind": "common",
+       "src": "",
+       "text": "宁可留空也不要估计；给财务的用 GBK；日期写成 2024/07/01"
+      },
+      {
+       "kind": "paper",
+       "src": "AgentIF",
+       "text": "约束一多，GPT-4o 的遵守率从 87.0 掉到 58.5，最差的是带条件的约束"
+      }
+     ]
+    },
+    {
+     "id": "C2",
+     "name": "长任务里一直记得",
+     "examples": [
+      {
+       "kind": "common",
+       "src": "",
+       "text": "开头交代的命名、列顺序、文件摆放，做到后面忘了"
+      },
+      {
+       "kind": "paper",
+       "src": "OSWorld 2.0、AgentIF",
+       "text": "做得越久，越会忘掉最开始的指令"
+      }
+     ]
+    },
+    {
+     "id": "C3",
+     "name": "几条要求冲突时按约定的先后取舍",
+     "examples": [
+      {
+       "kind": "common",
+       "src": "",
+       "text": "「先保证不漏，再求快」"
+      },
+      {
+       "kind": "paper",
+       "src": "ST-WebAgentBench",
+       "text": "有专门的政策互相矛盾题"
+      }
+     ]
+    },
+    {
+     "id": "C4",
+     "name": "只做指定范围，其余不碰",
+     "examples": [
+      {
+       "kind": "practice",
+       "src": "从业者材料",
+       "text": "「只改 A 店，B 店别动」；「只处理今天以前的单」"
+      }
+     ]
+    },
+    {
+     "id": "C5",
+     "name": "按指定方式报失败",
+     "examples": [
+      {
+       "kind": "practice",
+       "src": "从业者材料",
+       "text": "「对不上的单独列一张表，写原因代码」"
+      }
+     ]
+    },
+    {
+     "id": "C6",
+     "name": "速度和节奏",
+     "examples": [
+      {
+       "kind": "practice",
+       "src": "店群多账号文章",
+       "text": "「别一下子拉太猛，被封号负责不起」"
+      }
+     ]
+    },
+    {
+     "id": "C7",
+     "name": "偏好有记录可查，要从历史里取",
+     "examples": [
+      {
+       "kind": "common",
+       "src": "",
+       "text": "「按我平时的格式」，往期文件可查"
+      },
+      {
+       "kind": "paper",
+       "src": "MyPCBench",
+       "text": "最好的模型全对 55.4%，跨 7 个以上应用时降到 36%",
+       "board": "mypcbench"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "D",
+   "name": "agent 常犯的其他错误",
+   "desc": "不是网站或需求带来的，是 agent 自身的毛病，换个简单页面也会犯；不专门出题，用来归类失败轨迹、解释模型在 A–C 上为什么丢分，考点也可以标到这里",
+   "children": [
+    {
+     "id": "D1",
+     "name": "看和点",
+     "children": [
+      {
+       "id": "D1.1",
+       "name": "计划对了，手点偏了",
+       "desc": "常见于 A4.9 目标小、挤在一起",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "OSWorld",
+         "text": "550 条失败轨迹里超过 75% 有点偏坐标，是最常见的错误；注释里步骤写得对，点击落在别处",
+         "board": "osworld-verified"
+        }
+       ]
+      },
+      {
+       "id": "D1.2",
+       "name": "没看出页面已经是要的状态",
+       "desc": "",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "WebArena",
+         "text": "输入框里已经有「DMV area」，GPT-4 还反复输入同一段文字，直到步数用完",
+         "board": "webarena"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "D2",
+     "name": "记不住做到哪",
+     "children": [
+      {
+       "id": "D2.1",
+       "name": "重复同一个动作",
+       "desc": "",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "OSWorld",
+         "text": "点偏后反复调整再点，步数耗光",
+         "board": "osworld-verified"
+        },
+        {
+         "kind": "paper",
+         "src": "WebArena",
+         "text": "同一观察下重复同一动作超过 3 次，评测就提前终止，视为大概率失败",
+         "board": "webarena"
+        }
+       ]
+      },
+      {
+       "id": "D2.2",
+       "name": "忽略上一步做了什么",
+       "desc": "",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "WebArena",
+         "text": "提示里给了上一步动作，agent 常常不看",
+         "board": "webarena"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "D3",
+     "name": "探索与恢复",
+     "children": [
+      {
+       "id": "D3.1",
+       "name": "抓住第一个相关信息就作答",
+       "desc": "常见于 B3.3 几个看起来都对的数",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "WebArena",
+         "text": "问 2022 年销量第一，直接拿首页近期畅销榜作答，不去生成年度报表",
+         "board": "webarena"
+        },
+        {
+         "kind": "paper",
+         "src": "WebArena-Lite 人工审计",
+         "text": "失败轨迹里常见的第一个致命错误是没探索完就作答"
+        }
+       ]
+      },
+      {
+       "id": "D3.2",
+       "name": "停在中途，没进下一层",
+       "desc": "常见于 A1.1 入口要自己摸",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "WebArena",
+         "text": "「fork Facebook 的全部仓库」没进 Users 页，停在仓库列表里",
+         "board": "webarena"
+        }
+       ]
+      },
+      {
+       "id": "D3.3",
+       "name": "走错后回不到原状态",
+       "desc": "常见于 A1.6 走错要退回",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "OSWorld",
+         "text": "点偏点到了收藏按钮，界面和预想的对不上，不知道怎么退回重来",
+         "board": "osworld-verified"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "D4",
+     "name": "缺软件常识",
+     "children": [
+      {
+       "id": "D4.1",
+       "name": "不知道功能在哪，乱试菜单",
+       "desc": "桌面专业软件上更明显",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "OSWorld",
+         "text": "GIMP 里「调低亮度」不知道在哪个菜单，随机尝试直到步数用完",
+         "board": "osworld-verified"
+        },
+        {
+         "kind": "paper",
+         "src": "OSWorld",
+         "text": "「标题居中」这种简单要求也会选中无关文字、打开无关菜单",
+         "board": "osworld-verified"
+        }
+       ]
+      },
+      {
+       "id": "D4.2",
+       "name": "不会处理弹窗和窗口",
+       "desc": "常见于 A4.5、A1.7",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "OSWorld",
+         "text": "不关 cookie 提示和弹窗广告就直接操作；会切窗口但不会先把窗口放大",
+         "board": "osworld-verified"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "D5",
+     "name": "停止与作答",
+     "children": [
+      {
+       "id": "D5.1",
+       "name": "能做的也判成做不成",
+       "desc": "B2.2 的反面",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "WebArena",
+         "text": "提示里说可以答做不成后，GPT-4 把 54.9% 能做的题判成做不成",
+         "board": "webarena"
+        }
+       ]
+      },
+      {
+       "id": "D5.2",
+       "name": "答非所问、漏答",
+       "desc": "人也常犯",
+       "examples": [
+        {
+         "kind": "paper",
+         "src": "WebArena",
+         "text": "问时间答成距离、要姓名和邮箱只给姓名；人类做错的题里一半是这类",
+         "board": "webarena"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "scenes": [
+  {
+   "id": "S1",
+   "name": "教育培训运营",
+   "note": "",
+   "children": [
+    {
+     "id": "S1.1",
+     "name": "课程后台·采集",
+     "star": true,
+     "systems": "知识店铺后台",
+     "work": "按期次找圈子、打卡、视频的数据并导出（亲身案例）"
+    },
+    {
+     "id": "S1.2",
+     "name": "考勤程序·配置维护",
+     "star": true,
+     "systems": "自建考勤程序",
+     "work": "新开一阶、一期时接入课次和打卡项（亲身案例）"
+    },
+    {
+     "id": "S1.3",
+     "name": "考勤返款·核算",
+     "star": true,
+     "systems": "考勤表 + 支付后台",
+     "work": "按出勤算返款，拿不准的交管理员（亲身案例）"
+    },
+    {
+     "id": "S1.4",
+     "name": "教务系统·学籍成绩",
+     "star": false,
+     "systems": "高校教务系统",
+     "work": "学籍批量录入、成绩汇总出成绩单",
+     "skilldep": [
+      "EDU6/教务与教学管理",
+      "EDU3/试卷与成绩分析"
+     ]
+    },
+    {
+     "id": "S1.5",
+     "name": "家校社群·通知反馈",
+     "star": false,
+     "systems": "企业微信、钉钉家校群",
+     "work": "发课前通知、收课后评价、下发学习报告",
+     "skilldep": [
+      "EDU5/德育与班级管理"
+     ]
+    },
+    {
+     "id": "S1.6",
+     "name": "阅卷系统·主观题评分",
+     "systems": "网上阅卷系统、作业批改平台",
+     "work": "按评分细则给主观题打分、处理异常卷和仲裁卷",
+     "skilldep": [
+      "EDU3/主观题阅卷",
+      "EDU3/作答判分与批改反馈"
+     ]
+    },
+    {
+     "id": "S1.7",
+     "name": "题库平台·命题组卷",
+     "systems": "题库与组卷系统",
+     "work": "按双向细目表挑题组卷、调难度、导出试卷和答案",
+     "skilldep": [
+      "EDU4/试题命制与组卷"
+     ]
+    },
+    {
+     "id": "S1.8",
+     "name": "志愿填报系统·填报核对",
+     "systems": "省考试院志愿填报系统、志愿辅助工具",
+     "work": "按分数位次和选科要求查院校专业、填报并核对志愿表",
+     "skilldep": [
+      "EDU5/升学与志愿填报"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S2",
+   "name": "门店与本地生活",
+   "note": "",
+   "children": [
+    {
+     "id": "S2.1",
+     "name": "测肤仪后台·采集",
+     "star": true,
+     "systems": "美业设备 SaaS 后台",
+     "work": "批量下载检测报告和原图（亲身案例）"
+    },
+    {
+     "id": "S2.2",
+     "name": "外卖商家后台·评价与日报",
+     "star": true,
+     "systems": "美团、饿了么商家版",
+     "work": "抓评价逐条回复、出运营日报"
+    },
+    {
+     "id": "S2.3",
+     "name": "会员收银·储值对账",
+     "star": false,
+     "systems": "收银 SaaS、PC 收银客户端",
+     "work": "会员储值、核销与门店流水对账",
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    },
+    {
+     "id": "S2.4",
+     "name": "预约排班·配置",
+     "star": false,
+     "systems": "美业、诊所预约系统",
+     "work": "按员工排班开放时段、改预约"
+    }
+   ]
+  },
+  {
+   "id": "S3",
+   "name": "电商运营",
+   "note": "",
+   "children": [
+    {
+     "id": "S3.1",
+     "name": "店铺数据·导出",
+     "star": true,
+     "systems": "生意参谋、抖店、拼多多商家后台、Magento 类独立站后台",
+     "work": "按日拉店铺指标、竞品、搜索词；在后台生成销售报表、按条件查客户和订单",
+     "skilldep": [
+      "MA8/营销数据分析与归因",
+      "DA1/流量与转化分析"
+     ]
+    },
+    {
+     "id": "S3.2",
+     "name": "商品·批量上架改价",
+     "star": true,
+     "systems": "同上、1688",
+     "work": "按表格批量上架、改价、改库存，不碰别的 SKU",
+     "skilldep": [
+      "MA3/促销与定价策略",
+      "DE2/主图与详情页"
+     ]
+    },
+    {
+     "id": "S3.3",
+     "name": "订单售后·退款与评价",
+     "star": false,
+     "systems": "商家后台售后模块",
+     "work": "按规则处理退款单、索评、回评；删刷单、诈骗账号留的评价",
+     "skilldep": [
+      "GO6/客诉处理补偿"
+     ]
+    },
+    {
+     "id": "S3.4",
+     "name": "多平台监控·预警",
+     "star": false,
+     "systems": "各平台通知中心",
+     "work": "巡检评分、库存、处罚通知并汇总推送",
+     "skilldep": [
+      "DA1/商品与库存分析"
+     ]
+    },
+    {
+     "id": "S3.5",
+     "name": "直播达人·复盘",
+     "star": false,
+     "systems": "巨量百应、蝉妈妈",
+     "work": "抓场次数据出直播复盘表",
+     "skilldep": [
+      "MA7/KOL与达人营销",
+      "DE2/直播短视频视觉"
+     ]
+    },
+    {
+     "id": "S3.6",
+     "name": "跨境后台·货件与上架",
+     "star": false,
+     "systems": "亚马逊卖家中心、Shopify",
+     "work": "建货件、跟踪物流、多站点上架"
+    }
+   ]
+  },
+  {
+   "id": "S4",
+   "name": "财务税务",
+   "note": "",
+   "children": [
+    {
+     "id": "S4.1",
+     "name": "网银支付·流水对账",
+     "star": true,
+     "systems": "企业网银、支付宝商家、微信支付商户平台、网银 U 盾客户端",
+     "work": "按账户按月下载流水，和账面出余额调节表",
+     "skilldep": [
+      "GO7/往来对账核查"
+     ],
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    },
+    {
+     "id": "S4.2",
+     "name": "电子税务局·申报开票",
+     "star": true,
+     "systems": "电子税务局、全电发票平台、开票软件客户端",
+     "work": "逐主体申报、批量开票、发票查验",
+     "skilldep": [
+      "FIN10/企业税务申报"
+     ],
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    },
+    {
+     "id": "S4.3",
+     "name": "ERP·凭证与核销",
+     "star": true,
+     "systems": "金蝶、用友、Oracle EBS",
+     "work": "报账系统导出收款，到 ERP 认领核销做凭证",
+     "skilldep": [
+      "FIN10/会计准则实务"
+     ],
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    },
+    {
+     "id": "S4.4",
+     "name": "报销系统·审核",
+     "star": false,
+     "systems": "费控系统",
+     "work": "对照发票和规则审报销单，超标的驳回",
+     "skilldep": [
+      "GO7/费用报销审核"
+     ]
+    },
+    {
+     "id": "S4.5",
+     "name": "供应商门户·发票收集",
+     "star": false,
+     "systems": "各家供应商门户、邮箱",
+     "work": "登录多个门户按日期下载发票并重命名"
+    },
+    {
+     "id": "S4.6",
+     "name": "个税 App·综合所得汇算",
+     "systems": "个人所得税 App、自然人电子税务局、扣缴客户端",
+     "work": "核对收入和专项附加扣除、选计税方式、提交汇算",
+     "skilldep": [
+      "FIN8/综合所得汇算",
+      "FIN8/经营与财产所得税"
+     ],
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S5",
+   "name": "人力行政",
+   "note": "",
+   "children": [
+    {
+     "id": "S5.1",
+     "name": "招聘平台·筛简历沟通",
+     "star": true,
+     "systems": "BOSS 直聘、猎聘",
+     "work": "按 JD 筛简历、打招呼、约面，录入 ATS",
+     "skilldep": [
+      "GO6/招聘协同"
+     ]
+    },
+    {
+     "id": "S5.2",
+     "name": "办公平台·考勤算薪",
+     "star": true,
+     "systems": "钉钉、飞书、企业微信后台（PC 客户端）",
+     "work": "导考勤、处理补卡、算薪发工资条",
+     "skilldep": [
+      "GO2/考勤薪酬核算"
+     ],
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    },
+    {
+     "id": "S5.3",
+     "name": "社保公积金网厅·增减员",
+     "star": false,
+     "systems": "各地社保网厅",
+     "work": "批量增减员、调基数、打参保证明",
+     "skilldep": [
+      "FIN8/社保与公积金"
+     ]
+    },
+    {
+     "id": "S5.4",
+     "name": "OA·审批与合同",
+     "star": false,
+     "systems": "泛微、致远、钉钉审批",
+     "work": "按规则填申请、走审批、归档合同",
+     "skilldep": [
+      "GO8/审批流程流转",
+      "LAW3/劳动用工合规"
+     ]
+    },
+    {
+     "id": "S5.5",
+     "name": "日历邮箱·会务",
+     "star": false,
+     "systems": "企业邮箱 + 日历、Outlook、Foxmail",
+     "work": "按参会人空闲约会、订会议室、备材料",
+     "skilldep": [
+      "GO5/会议活动筹办"
+     ],
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S6",
+   "name": "政务与公共服务",
+   "note": "",
+   "children": [
+    {
+     "id": "S6.1",
+     "name": "政务服务平台·办件录入",
+     "star": true,
+     "systems": "一网通办受理系统",
+     "work": "窗口收件信息二次录入业务系统",
+     "skilldep": [
+      "GO8/表单批量填报"
+     ]
+    },
+    {
+     "id": "S6.2",
+     "name": "基层填报·报表",
+     "star": true,
+     "systems": "各条线填报系统",
+     "work": "同一份底表按不同系统口径重复填报",
+     "skilldep": [
+      "GO8/表单批量填报"
+     ]
+    },
+    {
+     "id": "S6.3",
+     "name": "监管报送·核验",
+     "star": false,
+     "systems": "统计直报、行业监管平台、报送客户端",
+     "work": "按期从内部系统取数报送并核对回执",
+     "skilldep": [
+      "FIN10/金融监管合规"
+     ],
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    },
+    {
+     "id": "S6.4",
+     "name": "公共查询·主体核查",
+     "star": false,
+     "systems": "企业信用公示、裁判文书、招投标网",
+     "work": "按名单批量查企业状态、处罚、中标",
+     "skilldep": [
+      "FIN1/尽职调查"
+     ]
+    },
+    {
+     "id": "S6.5",
+     "name": "统计联网直报·企业报表",
+     "systems": "国家统计联网直报平台",
+     "work": "按指标解释填月报年报、过审核公式、改错报",
+     "skilldep": [
+      "DA3/财政与经济统计",
+      "DA3/人口与普查统计"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S7",
+   "name": "金融保险",
+   "note": "",
+   "children": [
+    {
+     "id": "S7.1",
+     "name": "银行柜面·开户与报送",
+     "star": false,
+     "systems": "核心系统、征信、反洗钱系统（C/S 客户端）",
+     "work": "把客户信息填进征信和反洗钱系统",
+     "skilldep": [
+      "FIN7/银行账户与卡服务",
+      "FIN4/客户画像与适当性"
+     ],
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    },
+    {
+     "id": "S7.2",
+     "name": "信贷·审核",
+     "star": false,
+     "systems": "信贷系统 + 征信报告",
+     "work": "收材料、查征信，按规则判批或交人工",
+     "skilldep": [
+      "FIN7/个人授信风控",
+      "FIN7/房贷与按揭服务"
+     ]
+    },
+    {
+     "id": "S7.3",
+     "name": "保险理赔·审核",
+     "star": true,
+     "systems": "理赔作业系统",
+     "work": "核单据、验发票、算赔付，可疑件转人工",
+     "skilldep": [
+      "LAW7/保险法务"
+     ]
+    },
+    {
+     "id": "S7.4",
+     "name": "多家报价·比价",
+     "star": false,
+     "systems": "各家报价页",
+     "work": "同一份信息在多家填报价表并汇总",
+     "skilldep": [
+      "FIN6/家庭保障规划"
+     ]
+    },
+    {
+     "id": "S7.5",
+     "name": "证券基金交易·下单与费用核对",
+     "systems": "券商交易终端、基金销售平台",
+     "work": "按交易规则下单、设定投，核对佣金印花税和申赎费",
+     "skilldep": [
+      "FIN5/交易规则与费用",
+      "FIN5/基金定投与选择"
+     ],
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    },
+    {
+     "id": "S7.6",
+     "name": "跨境汇款·外汇申报",
+     "systems": "网银跨境汇款、外汇管理局数字外管",
+     "work": "填汇款用途和申报编码、核对便利化额度",
+     "skilldep": [
+      "FIN9/外汇与跨境汇款"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S8",
+   "name": "医疗健康",
+   "note": "",
+   "children": [
+    {
+     "id": "S8.1",
+     "name": "HIS/EMR·数据回填",
+     "star": false,
+     "systems": "HIS、EMR、LIS（多为 C/S 客户端）",
+     "work": "检验结果同步进病历、诊疗记录回填",
+     "skilldep": [
+      "MED1/电子病历系统操作",
+      "MED1/临床文书书写"
+     ],
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    },
+    {
+     "id": "S8.2",
+     "name": "医保结算·审核",
+     "star": false,
+     "systems": "医保智能审核系统",
+     "work": "对照诊疗记录核药品和项目是否合规",
+     "skilldep": [
+      "MED5/DRG/DIP医保管理",
+      "MED5/病案编码"
+     ]
+    },
+    {
+     "id": "S8.3",
+     "name": "药品耗材·出入库",
+     "star": false,
+     "systems": "医院物资系统",
+     "work": "录出入库、按账核耗材",
+     "skilldep": [
+      "MED4/合理用药与处方审核"
+     ],
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    },
+    {
+     "id": "S8.4",
+     "name": "互联网医院·在线问诊",
+     "systems": "互联网医院医生端",
+     "work": "接诊、书写线上病历、开处方或转线下",
+     "skilldep": [
+      "MED1/在线问诊与健康咨询"
+     ]
+    },
+    {
+     "id": "S8.5",
+     "name": "临床试验 EDC·数据录入与质疑",
+     "systems": "EDC 电子数据采集系统",
+     "work": "按 CRF 录入受试者数据、回复和关闭数据质疑",
+     "skilldep": [
+      "MED2/临床试验管理",
+      "MED2/临床研究数据治理"
+     ]
+    },
+    {
+     "id": "S8.6",
+     "name": "质控平台·不良事件与指标上报",
+     "systems": "医院质控与不良事件上报系统",
+     "work": "按分级标准上报不良事件、填报质控指标",
+     "skilldep": [
+      "MED4/医疗安全与不良事件",
+      "MED4/病历与质控指标管理"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S9",
+   "name": "物流供应链制造",
+   "note": "",
+   "children": [
+    {
+     "id": "S9.1",
+     "name": "物流商网站·运单与跟踪",
+     "star": true,
+     "systems": "ERP + 物流商下单网站",
+     "work": "按待发货生成运单、按单号回填物流状态"
+    },
+    {
+     "id": "S9.2",
+     "name": "订舱报关·单证录入",
+     "star": false,
+     "systems": "货代订舱系统、单一窗口",
+     "work": "出货信息转装箱单、订舱单、报关单",
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    },
+    {
+     "id": "S9.3",
+     "name": "采购·三单对账",
+     "star": true,
+     "systems": "SRM、ERP、供应商对账门户",
+     "work": "采购单、收货单、发票比对出差异报告",
+     "skilldep": [
+      "GO5/采购计划比价",
+      "GO7/往来对账核查"
+     ]
+    },
+    {
+     "id": "S9.4",
+     "name": "ERP·订单与 BOM",
+     "star": false,
+     "systems": "金蝶、用友、SAP、SAP GUI",
+     "work": "录商超订单、BOM，核库存",
+     "skilldep": [
+      "DA4/生产排程优化",
+      "GO3/排程资源优化"
+     ],
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    },
+    {
+     "id": "S9.5",
+     "name": "电力交易平台·申报与结算",
+     "systems": "电力交易中心平台、能耗在线监测",
+     "work": "按规则申报电量电价、核对结算单和能耗数据",
+     "skilldep": [
+      "DA5/电力市场分析",
+      "DA5/能耗与碳排放核算"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S10",
+   "name": "内容与营销",
+   "note": "",
+   "children": [
+    {
+     "id": "S10.1",
+     "name": "自媒体后台·发布与数据",
+     "star": true,
+     "systems": "公众号、小红书、视频号、B 站",
+     "work": "按排期发布、导出各篇互动数据",
+     "skilldep": [
+      "MA4/社媒内容运营"
+     ]
+    },
+    {
+     "id": "S10.2",
+     "name": "舆情·采集归类",
+     "star": false,
+     "systems": "社媒、新闻、评价页",
+     "work": "按关键词采集评价、帖子并归类",
+     "skilldep": [
+      "MA6/舆情监测与研判"
+     ]
+    },
+    {
+     "id": "S10.3",
+     "name": "广告后台·报表",
+     "star": false,
+     "systems": "巨量引擎、腾讯广告",
+     "work": "按账户按日下载投放报表、汇总 ROI",
+     "skilldep": [
+      "MA5/效果广告投放",
+      "MA5/投放监测与评估"
+     ]
+    },
+    {
+     "id": "S10.4",
+     "name": "CRM·线索与跟进",
+     "star": false,
+     "systems": "销售易、纷享销客",
+     "work": "补全线索字段、写跟进记录",
+     "skilldep": [
+      "MA8/私域与CRM运营"
+     ]
+    },
+    {
+     "id": "S10.5",
+     "name": "社区论坛·发帖与版务",
+     "star": false,
+     "systems": "Reddit 类论坛、贴吧、豆瓣小组、品牌社区后台",
+     "work": "在对应版块发帖回帖、删违规内容、改账号资料"
+    }
+   ]
+  },
+  {
+   "id": "S11",
+   "name": "研发与 IT",
+   "note": "甲方 code 类、混合类",
+   "children": [
+    {
+     "id": "S11.1",
+     "name": "自建网站·开发与浏览器调试",
+     "star": true,
+     "systems": "本地 Web 项目 + 浏览器、本地 IDE",
+     "work": "改代码后在浏览器里复现、修 bug、验收页面",
+     "skilldep": [
+      "DE5/设计还原与开发协作"
+     ],
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    },
+    {
+     "id": "S11.2",
+     "name": "代码托管·发布与 issue",
+     "star": true,
+     "systems": "GitLab、Gitea",
+     "work": "按 issue 改代码、发版、更新 MR 和 wiki；查分配给我的 MR、批量 fork 仓库"
+    },
+    {
+     "id": "S11.3",
+     "name": "项目管理·任务同步",
+     "star": false,
+     "systems": "Jira、飞书项目、TAPD",
+     "work": "按群里讨论建任务、改状态、出周报"
+    },
+    {
+     "id": "S11.4",
+     "name": "IT 服务台·工单",
+     "star": false,
+     "systems": "ServiceNow 类",
+     "work": "筛工单、下设备订单、查知识库",
+     "skilldep": [
+      "GO6/远程指导排障",
+      "GO8/客服工单政策执行"
+     ]
+    },
+    {
+     "id": "S11.5",
+     "name": "运维后台·巡检",
+     "star": false,
+     "systems": "云控制台、监控面板、终端",
+     "work": "按清单巡检、读看板出日报",
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S12",
+   "name": "个人事务与调研",
+   "note": "C 端，少量补充",
+   "children": [
+    {
+     "id": "S12.1",
+     "name": "出行·比价预订",
+     "star": false,
+     "systems": "12306、携程",
+     "work": "按约束比价订票、订酒店",
+     "skilldep": [
+      "GO5/差旅行程安排"
+     ]
+    },
+    {
+     "id": "S12.2",
+     "name": "网购·选品",
+     "star": false,
+     "systems": "淘宝、京东",
+     "work": "按条件筛商品、加购到结算前；翻自己的历史订单查买过什么"
+    },
+    {
+     "id": "S12.3",
+     "name": "资料调研·汇总成表",
+     "star": false,
+     "systems": "公开网站 + 表格、Excel",
+     "work": "多站收集资料整理成可编辑表格",
+     "skilldep": [
+      "GO1/行业调研综述",
+      "GO1/多源资料摘编",
+      "MA1/市场与竞品分析"
+     ],
+     "surfaces": [
+      "web",
+      "desktop"
+     ]
+    },
+    {
+     "id": "S12.4",
+     "name": "地图·地点与路线",
+     "star": false,
+     "systems": "高德、百度地图、OpenStreetMap",
+     "work": "查地点、比较步行和驾车时间、给多个地点排路线"
+    }
+   ]
+  },
+  {
+   "id": "S13",
+   "name": "法律司法",
+   "children": [
+    {
+     "id": "S13.1",
+     "name": "法规与裁判文书库·检索类案",
+     "systems": "裁判文书网、国家法律法规数据库、北大法宝",
+     "work": "按争议点检索法条和类案、核对条文时效、整理检索报告",
+     "skilldep": [
+      "LAW1/法律检索与类案",
+      "LAW4/判例研读与检索",
+      "LAW6/法规检索与核验"
+     ]
+    },
+    {
+     "id": "S13.2",
+     "name": "诉讼服务平台·网上立案",
+     "systems": "人民法院在线服务、诉讼服务网",
+     "work": "按管辖规则选法院、填当事人和诉请、上传证据目录",
+     "skilldep": [
+      "LAW1/管辖与诉讼程序"
+     ]
+    },
+    {
+     "id": "S13.3",
+     "name": "合同管理系统·审查与审批",
+     "systems": "法务合同管理系统、OA",
+     "work": "按审查清单批注合同风险条款、走审批和用印",
+     "skilldep": [
+      "LAW2/商事合同审查",
+      "LAW3/数据与隐私合规"
+     ]
+    },
+    {
+     "id": "S13.4",
+     "name": "知识产权局·商标专利检索与申请",
+     "systems": "商标网上服务系统、专利检索系统",
+     "work": "查近似商标和在先专利、按分类表填申请",
+     "skilldep": [
+      "LAW7/知识产权"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S14",
+   "name": "设计与创意",
+   "children": [
+    {
+     "id": "S14.1",
+     "name": "在线设计平台·批量出图",
+     "systems": "在线设计平台、电商图片工具",
+     "work": "按规范套模板批量出主图、海报和物料尺寸",
+     "skilldep": [
+      "DE2/主图与详情页",
+      "DE1/印刷与物料落地"
+     ]
+    },
+    {
+     "id": "S14.2",
+     "name": "设计协作平台·标注与走查",
+     "systems": "设计协作与标注平台",
+     "work": "对照设计稿走查页面还原、提问题单",
+     "skilldep": [
+      "DE5/设计还原与开发协作",
+      "DE4/设计评审与质量"
+     ]
+    },
+    {
+     "id": "S14.3",
+     "name": "素材库后台·品牌资产整理",
+     "systems": "企业素材库、品牌资产管理后台",
+     "work": "按品牌规范归类素材、打标签、下架过期资产",
+     "skilldep": [
+      "DE4/设计体系与资产",
+      "MA2/品牌识别规范"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S15",
+   "name": "游戏研发与运营",
+   "children": [
+    {
+     "id": "S15.1",
+     "name": "GM 后台·活动配置与补偿",
+     "systems": "游戏运营 GM 后台",
+     "work": "配活动和礼包、按事故规则给玩家发补偿",
+     "skilldep": [
+      "GA4/赛季运营与付费设计",
+      "GA9/SLG手游运营"
+     ]
+    },
+    {
+     "id": "S15.2",
+     "name": "版号申报·适龄提示",
+     "systems": "出版申报系统、适龄提示自评",
+     "work": "按要求整理申报材料、填适龄提示",
+     "skilldep": [
+      "GA12/版号与适龄合规"
+     ]
+    },
+    {
+     "id": "S15.3",
+     "name": "游戏 wiki·词条维护",
+     "systems": "游戏 wiki 站点",
+     "work": "按版本更新数值表和配装词条、核对出处",
+     "skilldep": [
+      "GA10/RPG攻略与配装"
+     ]
+    },
+    {
+     "id": "S15.4",
+     "name": "缺陷管理平台·测试提单",
+     "systems": "缺陷管理与测试用例平台",
+     "work": "按用例执行测试、复现并提缺陷单、回归关闭",
+     "skilldep": [
+      "GA12/游戏测试与QA"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S16",
+   "name": "办公桌面通用",
+   "note": "跨行业的本地办公软件和文件操作，对应 OSWorld 的 OS、Office、Daily 类",
+   "children": [
+    {
+     "id": "S16.1",
+     "name": "本地表格·整理与计算",
+     "surfaces": [
+      "desktop"
+     ],
+     "systems": "Excel、WPS 表格、LibreOffice Calc",
+     "work": "按规则清洗数据、写公式、做透视表和图表，交成可再编辑的表"
+    },
+    {
+     "id": "S16.2",
+     "name": "文档与演示·排版",
+     "surfaces": [
+      "desktop"
+     ],
+     "systems": "Word、WPS 文字、PowerPoint",
+     "work": "按规范改格式、套模板、按名单批量生成合同和通知"
+    },
+    {
+     "id": "S16.3",
+     "name": "文件管理·整理归档",
+     "surfaces": [
+      "desktop"
+     ],
+     "systems": "资源管理器、Finder、压缩工具",
+     "work": "按规则重命名、分目录、解压、去重，找回放错位置的文件"
+    },
+    {
+     "id": "S16.4",
+     "name": "邮件客户端·收发与归档",
+     "surfaces": [
+      "desktop"
+     ],
+     "systems": "Outlook、Foxmail、Thunderbird",
+     "work": "下载附件、按规则建文件夹和过滤器、按名单群发"
+    },
+    {
+     "id": "S16.5",
+     "name": "即时通讯 PC 端·收发文件",
+     "surfaces": [
+      "desktop"
+     ],
+     "systems": "微信、企业微信、钉钉 PC 端",
+     "work": "从群聊里取文件和要求、按聊天内容办事、把结果发给指定的人"
+    },
+    {
+     "id": "S16.6",
+     "name": "PDF 与扫描件·处理",
+     "surfaces": [
+      "desktop"
+     ],
+     "systems": "Acrobat、WPS PDF、系统预览",
+     "work": "合并拆分、提取表格、加签章和水印"
+    },
+    {
+     "id": "S16.7",
+     "name": "系统设置·软件安装",
+     "surfaces": [
+      "desktop"
+     ],
+     "systems": "Windows 设置、macOS 系统设置、软件包管理",
+     "work": "装软件、配打印机和代理、改默认程序和权限"
+    },
+    {
+     "id": "S16.8",
+     "name": "图片音视频·处理",
+     "surfaces": [
+      "desktop"
+     ],
+     "systems": "Photoshop、GIMP、剪映、VLC",
+     "work": "批量改尺寸、加水印、裁片头片尾、转格式"
+    }
+   ]
+  },
+  {
+   "id": "S17",
+   "name": "科研与工程软件",
+   "note": "专业桌面软件，界面密、术语多，对应 OSWorld 的 Professional 类和 ScienceBoard、ScreenSpot-Pro",
+   "children": [
+    {
+     "id": "S17.1",
+     "name": "数据分析软件·统计出图",
+     "surfaces": [
+      "desktop"
+     ],
+     "systems": "SPSS、Origin、MATLAB、Jupyter",
+     "work": "按分析方案导数据、跑检验、出规定样式的图"
+    },
+    {
+     "id": "S17.2",
+     "name": "工程制图·CAD",
+     "surfaces": [
+      "desktop"
+     ],
+     "systems": "AutoCAD、SolidWorks、浩辰 CAD",
+     "work": "按变更单改图、标注尺寸、出图打印"
+    },
+    {
+     "id": "S17.3",
+     "name": "科研专业软件·按流程操作",
+     "surfaces": [
+      "desktop"
+     ],
+     "systems": "分子可视化、GIS、天文软件等",
+     "work": "按实验或分析流程在专业软件里操作并导出结果"
+    },
+    {
+     "id": "S17.4",
+     "name": "文献与论文写作",
+     "surfaces": [
+      "desktop"
+     ],
+     "systems": "Zotero、EndNote、LaTeX 编辑器",
+     "work": "整理文献库、插入引用、按期刊模板排版"
+    }
+   ]
+  }
+ ],
+ "actions": [
+  {
+   "name": "采集",
+   "desc": "找到、筛选、导出、下载，含批量和巡检",
+   "examples": [
+    "S1.1",
+    "S2.1",
+    "S3.1",
+    "S4.5"
+   ]
+  },
+  {
+   "name": "录入",
+   "desc": "把材料填进系统：建单、填表、上传、发布",
+   "examples": [
+    "S5.3",
+    "S6.1",
+    "S9.1",
+    "S10.1"
+   ]
+  },
+  {
+   "name": "核对对账",
+   "desc": "两份以上数据比对出差异、算账",
+   "examples": [
+    "S1.3",
+    "S4.1",
+    "S9.3"
+   ]
+  },
+  {
+   "name": "配置维护",
+   "desc": "改设置、上架改价、接入新期次，不碰坏旧的",
+   "examples": [
+    "S1.2",
+    "S3.2",
+    "S2.4"
+   ]
+  },
+  {
+   "name": "审核判定",
+   "desc": "按规则逐条判通过、驳回或交人工",
+   "examples": [
+    "S4.4",
+    "S7.2",
+    "S7.3",
+    "S8.2"
+   ]
+  },
+  {
+   "name": "沟通协作",
+   "desc": "回复客户、问同事、按聊天内容办事",
+   "examples": [
+    "S2.2",
+    "S3.3",
+    "S11.3"
+   ]
+  },
+  {
+   "name": "开发调试",
+   "desc": "改代码并在浏览器里验证",
+   "examples": [
+    "S11.1",
+    "S11.2"
+   ]
+  },
+  {
+   "name": "编辑制作",
+   "desc": "在文档、表格、图片里按要求改出成品",
+   "examples": [
+    "S16.1",
+    "S16.2",
+    "S16.8",
+    "S17.2"
+   ]
+  },
+  {
+   "name": "整理归档",
+   "desc": "按规则重命名、分类、搬运文件和邮件",
+   "examples": [
+    "S16.3",
+    "S16.4",
+    "S4.5"
+   ]
+  }
+ ],
+ "combos": [
+  {
+   "title": "电商后台导出订单结算 → 支付平台流水 → 财务对账",
+   "scenes": [
+    "S3.1",
+    "S4.1"
+   ],
+   "has_task": false
+  },
+  {
+   "title": "报账系统导出收款 → ERP 认领核销做凭证",
+   "scenes": [
+    "S4.3",
+    "S4.1"
+   ],
+   "has_task": false
+  },
+  {
+   "title": "招聘平台筛简历 → 录入 OA → 日历约面试",
+   "scenes": [
+    "S5.1",
+    "S5.4",
+    "S5.5"
+   ],
+   "has_task": false
+  },
+  {
+   "title": "办公平台导考勤 → 算薪 → 社保增减员",
+   "scenes": [
+    "S5.2",
+    "S5.3"
+   ],
+   "has_task": false
+  },
+  {
+   "title": "ERP 查待发货 → 物流商网站下运单 → 回填物流状态",
+   "scenes": [
+    "S9.4",
+    "S9.1"
+   ],
+   "has_task": false
+  },
+  {
+   "title": "采购单、收货单 + 供应商门户下发票 → 三单对账",
+   "scenes": [
+    "S9.3",
+    "S4.5"
+   ],
+   "has_task": false
+  },
+  {
+   "title": "课程后台采集打卡 → 考勤核算 → 返款",
+   "scenes": [
+    "S1.1",
+    "S1.3"
+   ],
+   "has_task": true
+  },
+  {
+   "title": "政务办件受理 → 业务系统二次录入 → 基层报表填报",
+   "scenes": [
+    "S6.1",
+    "S6.2"
+   ],
+   "has_task": false
+  },
+  {
+   "title": "税务局发票验真 → 理赔系统核赔",
+   "scenes": [
+    "S4.2",
+    "S7.3"
+   ],
+   "has_task": false
+  },
+  {
+   "title": "广告后台 + 店铺后台数据 → 汇总 ROI",
+   "scenes": [
+    "S10.3",
+    "S3.1"
+   ],
+   "has_task": false
+  },
+  {
+   "title": "百科查景点 → 地图排路线 → 写进代码仓库 README",
+   "scenes": [
+    "S12.3",
+    "S12.4",
+    "S11.2"
+   ],
+   "has_task": false
+  },
+  {
+   "title": "网银客户端导出流水 → Excel 整理 → 财务软件录凭证",
+   "scenes": [
+    "S4.1",
+    "S16.1",
+    "S4.3"
+   ],
+   "has_task": false
+  },
+  {
+   "title": "邮件客户端下附件 → 本地表格汇总 → 微信发给负责人",
+   "scenes": [
+    "S16.4",
+    "S16.1",
+    "S16.5"
+   ],
+   "has_task": false
+  },
+  {
+   "title": "网页后台批量下载报告 → 按客户重命名归档",
+   "scenes": [
+    "S2.1",
+    "S16.3"
+   ],
+   "has_task": false
+  },
+  {
+   "title": "群里收到扫描件 → PDF 提取表格 → 录进 ERP",
+   "scenes": [
+    "S16.5",
+    "S16.6",
+    "S9.4"
+   ],
+   "has_task": false
+  }
+ ],
+ "scene_sources": "阿里云 RPA 典型场景（行业最全）、影刀与来也、实在智能的案例、UiPath 行业方案、Skyvern 和 Claude in Chrome 的官方用例；基准领域来自 WebArena、WorkArena、TheAgentCompany、OSWorld、Mind2Web 论文。厂商案例多为自述，只用来说明「真实存在这类工作」。另从 SkillDep「场景问题」里挑出要在业务系统界面上做的三级场景，补了法律司法、设计与创意、游戏研发与运营三类和其他类的 11 个叶子；叶子详情列出对应的 SkillDep 场景和为它收的素材，出题时可直接取用里面的规则和数据。桌面部分（S16、S17 和标了「+桌面」的叶子）按 OSWorld 的应用分类、MacAgentBench、ScienceBoard、TheAgentCompany 和国内办公实际补充。",
+ "rules": [
+  "标在叶子上，看时按层汇总：一道题通常含几个难点，场景也可以有几个（跨系统的活）。",
+  "难点和场景不硬关联：难点树只写抽象维度，每个叶子举它在不同场景里的样子。",
+  "跨场景带来的难点归难点树：两个系统的人、ID、口径对不上，归 B1.5「跨系统对上」，场景树只管在哪。",
+  "B 和 C 的分界：B 是业务上的道理，题面不一定写，要从材料推出来；C 是这个人的个人要求，题面明说或有往期记录可查（C7）。既没写、又查不到的偏好不出题。",
+  "得分来自考点标的难点：一个难点要有几道不同场景的题覆盖才下结论；每题每个模型跑 5 次。",
+  "仿真站状态固定：同一道题每次跑看到的数据一样，不让网页变化影响判分和难度标定。用真实公开网站的题做不到这一点，要选不随时间变的答案或判分时现取，并定期巡检（出题操作手册 2.6 节）。",
+  "考点要包含过程：不只看最后结果，想当然、绕过、硬写的过程也要有考点抓得到。",
+  "D 分支是 agent 自身的毛病，不专门出题；用来归类失败轨迹，考点抓到这类错误时也可以标上。"
+ ],
+ "scene_note": "一级按行业，叶子定到「一个业务系统里的一类工作」，★ 是有真实案例、能造仿真站的系统。甲方对领域分布没有配额，红线是「脱离真实场景」；国内 RPA 案例大多是 B 端后台的「导出 → 整理 → 录入另一系统 → 对账」，英文基准偏 C 端订票购物和 IT 工单，我们做 B 端后台正好补空白。"
+}

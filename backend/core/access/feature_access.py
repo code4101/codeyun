@@ -647,18 +647,62 @@ def build_feature_access_admin_subject_context(
     return build_feature_access_subject_context(session, current_user=subject_user)
 
 
+def resolve_feature_access_values(
+    session: Session,
+    *,
+    feature_keys: tuple[str, ...],
+    current_user: Optional[User],
+) -> dict[str, bool]:
+    """Resolve requested features and their ancestors without serializing the directory.
+
+    Policies are read for this call, so revocations take effect on the next resource
+    request. Shared ancestors are evaluated once even for a multi-feature guard.
+    The full context remains the presentation API for menus and policy editing.
+    """
+    registry = load_feature_access_registry()
+    keys = tuple(dict.fromkeys(feature_keys))
+    if not any(key in registry.node_map for key in keys):
+        return dict.fromkeys(keys, False)
+    superuser = current_user is not None and current_user.is_superuser
+    anonymous_overrides = {} if superuser else get_feature_access_policy_overrides(
+        session, subject_type=FEATURE_ACCESS_SUBJECT_ANONYMOUS, registry=registry,
+    )
+    user_overrides = {} if current_user is None else get_feature_access_policy_overrides(
+        session, subject_type=FEATURE_ACCESS_SUBJECT_USER,
+        subject_user_id=current_user.id, registry=registry,
+    )
+    anonymous_values: dict[str, bool] = {}
+    user_values: dict[str, bool] = {}
+
+    def anonymous_value(key: str) -> bool:
+        if key not in anonymous_values:
+            node = registry.node_map[key]
+            decision = anonymous_overrides.get(key, "inherit")
+            base = decision == "allow" if decision != "inherit" else node.default_anonymous_allow
+            anonymous_values[key] = bool(base and (not node.parent_key or anonymous_value(node.parent_key)))
+        return anonymous_values[key]
+
+    def user_value(key: str) -> bool:
+        if key not in user_values:
+            node = registry.node_map[key]
+            decision = user_overrides.get(key, "inherit")
+            base = decision == "allow" if decision != "inherit" else (True if superuser else anonymous_value(key))
+            user_values[key] = bool(base and (not node.parent_key or user_value(node.parent_key)))
+        return user_values[key]
+
+    value = anonymous_value if current_user is None else user_value
+    return {key: value(key) if key in registry.node_map else False for key in keys}
+
+
 def is_feature_access_allowed(
     session: Session,
     *,
     feature_key: str,
     current_user: Optional[User],
 ) -> bool:
-    context = build_feature_access_subject_context(session, current_user=current_user)
-    flat_items = context["flat_items"]
-    item = flat_items.get(feature_key)
-    if not item:
-        return False
-    return bool(item["effective_value"])
+    return resolve_feature_access_values(
+        session, feature_keys=(feature_key,), current_user=current_user,
+    )[feature_key]
 
 
 def serialize_feature_access_registry(

@@ -12,6 +12,15 @@ const failedAvatars = ref(new Set<string>())
 function owner(id: string) { return items.value.find(v => v.id === id)?.owner }
 const items = ref<Video[]>([]), folders = ref<Folder[]>([]), expanded = ref(new Set<string>())
 const query = ref(''), error = ref(''), loading = ref(false), importing = ref(false), importMessage = ref('')
+type ChanProgress = {total:number;completed:number;failed:number;processed_seconds:number;total_seconds:number;order:string;current:{title:string;path:string;offset:number;duration:number}|null;folders:{name:string;completed:number;total:number}[]}
+const progress = ref<ChanProgress>()
+let progressTimer: ReturnType<typeof setTimeout> | undefined
+function durationLabel(t:number) { return `${Math.floor(t/3600)}:${String(Math.floor(t/60)%60).padStart(2,'0')}:${String(Math.floor(t)%60).padStart(2,'0')}` }
+async function refreshProgress() {
+ if(props.group!=='chan'||!alive)return
+ try {progress.value=(await api.get('/video-study/groups/chan/transcription-progress')).data} catch { /* Retain the last readable snapshot during restart. */ }
+ if(alive)progressTimer=setTimeout(()=>void refreshProgress(),20000)
+}
 const destination = ref<string | null>(null)
 const rootPath = ref('D:/data/m2311禅课合辑/视频')
 function openFilesystem(parent: string | null) { const path=folders.value.find(f=>f.id===parent)?.path ?? rootPath.value; window.open('/cluster/view-chan-course?entry_id=30b82d72-8a76-4a74-be4b-4fc1591c6ce2&path='+encodeURIComponent(path), '_blank', 'noopener,noreferrer');menu.value=undefined }
@@ -78,8 +87,8 @@ async function add() {
 }
 function closeMenu(){menu.value=undefined}
 function key(event:KeyboardEvent){if(event.key==='Escape')closeMenu()}
-onMounted(()=>{void load();document.addEventListener('pointerdown',closeMenu);document.addEventListener('keydown',key);window.addEventListener('resize',closeMenu);if(props.group==='bilibili'){const run=localStorage.getItem(taskKey);if(run){importing.value=true;void poll(run)}}})
-onBeforeUnmount(()=>{alive=false;clearTimeout(timer);document.removeEventListener('pointerdown',closeMenu);document.removeEventListener('keydown',key);window.removeEventListener('resize',closeMenu)})
+onMounted(()=>{void load();void refreshProgress();document.addEventListener('pointerdown',closeMenu);document.addEventListener('keydown',key);window.addEventListener('resize',closeMenu);if(props.group==='bilibili'){const run=localStorage.getItem(taskKey);if(run){importing.value=true;void poll(run)}}})
+onBeforeUnmount(()=>{alive=false;clearTimeout(timer);clearTimeout(progressTimer);document.removeEventListener('pointerdown',closeMenu);document.removeEventListener('keydown',key);window.removeEventListener('resize',closeMenu)})
 </script>
 <template>
  <section class="video-resources">
@@ -95,11 +104,20 @@ onBeforeUnmount(()=>{alive=false;clearTimeout(timer);document.removeEventListene
     <template #label="{row}"><span @dblclick.stop="rename(row.node)">{{ row.label }}</span></template>
    </ResourceExplorer>
   </div>
-  <footer>{{ items.length }} 个视频</footer>
+  <footer>
+   <template v-if="group==='chan' && progress">
+    <div>字幕 {{ progress.completed }} / {{ progress.total }} · 时长 {{ progress.total_seconds ? (100*progress.processed_seconds/progress.total_seconds).toFixed(1) : 0 }}%<span v-if="progress.failed"> · {{ progress.failed }} 个异常/待重试</span></div>
+    <div class="progress-folders">{{ progress.folders.map(f=>`${f.name} ${f.completed}/${f.total}`).join(' · ') }}</div>
+    <div v-if="progress.current" class="progress-current" :title="progress.current.path">接续：{{ progress.current.path }}<br>{{ durationLabel(progress.current.offset) }} / {{ durationLabel(progress.current.duration) }}</div>
+    <div class="progress-order">{{ progress.order }}；闲时自动补齐，每 20 秒更新</div>
+   </template>
+   <template v-else>{{ items.length }} 个视频</template>
+  </footer>
   <Teleport to="body"><div v-if="menu" class="video-resource-menu" role="menu" :style="{left:menu.x+'px',top:menu.y+'px'}" @pointerdown.stop><button v-if="group==='bilibili'" role="menuitem" @click="folder(menu!.parent)">新建目录</button><button v-else role="menuitem" @click="openFilesystem(menu!.parent)">在文件浏览器中打开</button></div></Teleport>
  </section>
 </template>
 <style scoped>
 .uploader-avatar,.video-icon{width:16px;height:16px;flex:none}.uploader-avatar{border-radius:50%;object-fit:cover}.video-icon{fill:none;stroke:currentColor;stroke-width:1.4}
 .video-resources{display:flex;flex-direction:column;flex:1;min-height:0;height:100%;font-size:12px}.resource-list{flex:1;min-height:0;overflow:auto}.resource-filter{display:flex;gap:4px;padding:7px 8px}.resource-filter input{min-width:0;flex:1;padding:6px;border:1px solid var(--reader-border);background:var(--reader-content);color:var(--reader-text)}button{border:0;background:none;color:var(--reader-link,#46746e);cursor:pointer;font:inherit;white-space:nowrap}footer,p{margin:0;padding:8px;color:var(--reader-muted)}footer{border-top:1px solid var(--reader-border)}.video-resource-menu{position:fixed;z-index:3000;width:max-content;padding:4px;border:1px solid #dce1e8;border-radius:5px;background:var(--reader-content,#fff);box-shadow:0 4px 16px #0002;font-size:13px}.video-resource-menu button{padding:6px 12px}.video-resource-menu button:hover{background:var(--reader-hover,#edf2fa)}
+.progress-folders,.progress-order{font-size:11px;line-height:1.6;margin-top:4px}.progress-current{line-height:1.6;margin-top:5px;overflow-wrap:anywhere;color:var(--reader-text)}
 </style>

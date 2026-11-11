@@ -1042,3 +1042,13 @@ def run_video_study_timing(context, payload):
 
 register_local_job(LocalJobSpec(job_type='video_study_timing', title='细化字幕定位时间轴',
     handler=run_video_study_timing, resource_key='video-study-import', cancellable=False))
+
+
+def run_video_study_archive(context, payload):
+    from backend.core.video_study_archive import archive_video_collection
+    result = archive_video_collection(payload['folder_id'], payload['root_dir'],
+        progress=lambda message: context.heartbeat(message=message))
+    return {'total': result['total'], 'done': len(result['done']), 'failed': len(result['failed']), 'root': result['root']}
+
+register_local_job(LocalJobSpec(job_type='video_study_archive', title='下载视频系列到数据盘',
+    handler=run_video_study_archive, resource_key='video-study-archive', cancellable=False))

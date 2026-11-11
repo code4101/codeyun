@@ -94,6 +94,48 @@ def register_chan_videos(root: Path = CHAN_ROOT) -> dict:
     return {'registered': registered, 'existing': existing, 'errors': errors}
 
 
+def chan_transcription_progress() -> dict:
+    """One ordered queue projection shared by the worker and progress display.
+
+    Traverse real relative paths in natural numeric order (year, directory,
+    filename), regardless of existing checkpoints. Failures remain visible.
+    """
+    import re
+    rows = []
+    for item in list_studies():
+        if not item['id'].startswith('local-'):
+            continue
+        directory = study_directory(item['id'])
+        media = json.loads((directory / 'media.json').read_text(encoding='utf-8'))
+        path = Path(media.get('video_path', item['title']))
+        if not path.is_file():
+            continue
+        try: label = path.relative_to(CHAN_ROOT).as_posix()
+        except ValueError: label = path.name
+        checkpoint = directory / 'transcription.json'
+        state = json.loads(checkpoint.read_text(encoding='utf-8')) if checkpoint.exists() else {}
+        done = (directory / 'subtitles.json').exists()
+        rows.append({**item, 'path': label, 'offset': item['duration'] if done else state.get('offset', 0),
+                     'status': 'completed' if done else 'failed' if state.get('attempts', 0) >= 3
+                     else 'retry' if state.get('retry_at', 0) > time.time() else 'pending'})
+    def natural(row):
+        return tuple((1, int(t)) if t.isdigit() else (0, t.casefold()) for t in re.split(r'(\d+)', row['path']))
+    rows.sort(key=natural)
+    pending = [r for r in rows if r['status'] == 'pending']
+    # Checkpoints affect where recognition resumes, never the lesson order.
+    queue = pending
+    folders = []
+    for name in dict.fromkeys(r['path'].split('/')[0] for r in rows):
+        group = [r for r in rows if r['path'].split('/')[0] == name]
+        folders.append({'name': name, 'total': len(group), 'completed': sum(r['status']=='completed' for r in group)})
+    return {'folders': folders, 'order': '按年份、真实目录和文件名自然顺序逐课补齐',
+            'total': len(rows), 'completed': sum(r['status']=='completed' for r in rows),
+            'failed': sum(r['status'] in ('failed','retry') for r in rows),
+            'processed_seconds': sum(r['offset'] for r in rows), 'total_seconds': sum(r['duration'] for r in rows),
+            'current': queue[0] if queue else None, 'next': queue[1] if len(queue)>1 else None,
+            'items': rows, 'queue': queue}
+
+
 def idle_resources() -> bool:
     """Conservative admission: sampled CPU <35%, >=4 GiB RAM and >=5 GiB temp disk.
 
@@ -126,9 +168,7 @@ def run_chan_transcription_slice(*, budget_seconds: float = 30) -> dict:
     windows, completed = 0, 0
     model = get_settings().data_dir / 'models' / 'wechat-sensevoice-int8-20240717'
     model_hash = json.loads((model / 'manifest.json').read_text(encoding='utf-8'))['files']['model.int8.onnx']
-    for item in list_studies():
-        if not item['id'].startswith('local-'):
-            continue
+    for item in chan_transcription_progress()['queue']:
         directory = study_directory(item['id'])
         if (directory / 'subtitles.json').exists():
             continue

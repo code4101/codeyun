@@ -253,7 +253,6 @@ TAB_ACTIVITY_SCRIPT = r"""(() => {
  }
  const s = window[key];
  return {last_active_at: s.last/1000,
-   active: document.hasFocus() && !document.hidden,
    busy: s.pending > 0 || document.readyState !== 'complete' ||
      [...document.querySelectorAll('video,audio')].some(m => !m.paused && !m.ended)};
 })()"""

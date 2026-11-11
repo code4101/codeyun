@@ -6,6 +6,7 @@ import DirectVideo from './DirectVideo.vue'
 import { setVideoCaptions } from './videoCaptions'
 import { createVideoPlayerPreferences } from './videoPlayerPreferences'
 import TranscriptTool from './TranscriptTool.vue'
+import { activeSeekFragment } from './seekFragments'
 import CommentsTool from './CommentsTool.vue'
 import { useVideoKeyframes } from './useVideoKeyframes'
 import VideoResourcesTool from './VideoResourcesTool.vue'
@@ -110,6 +111,7 @@ const active = computed(() => {
   }
   return found >= 0 && current.value < segments[found]!.end ? found : -1
 })
+const currentFragment = computed(() => activeSeekFragment(study.value?.segments[active.value], current.value))
 function stamp(t: number) { return `${Math.floor(t / 60).toString().padStart(2, '0')}:${Math.floor(t % 60).toString().padStart(2, '0')}` }
 function seek(t: number) {
   if (!video.value) return
@@ -180,7 +182,7 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(assetsTimer); ++generation
     <p v-if="connecting" class="hint">正在连接 B 站视频…</p>
     <DirectVideo v-if="source === 'local' || onlineUrl" :key="id + source" :video-id="id" :owner-id="String(layoutOwner())" :manifest="source === 'online' ? manifest : undefined" v-model:captions="overlayCaptions" :src="source === 'online' ? onlineUrl : study.media_url" @ready="setOnlineMedia" @time="sync" @error="error = '视频加载失败，请重新连接或切换视频来源'" />
    </section>
-   <template #subtitles="{ active: shown }"><TranscriptTool v-if="study" :key="id" editable :video-id="id" :segments="study.segments" :subtitle-status="study.subtitle_status" :current-sentence="active" :active="shown" :frames="frames.items" @delete-frame="frames.change($event, 'delete')" @seek="seek" /></template>
+   <template #subtitles="{ active: shown }"><TranscriptTool v-if="study" :key="id" editable :video-id="id" :segments="study.segments" :subtitle-status="study.subtitle_status" :current-sentence="active" :current-fragment="currentFragment" :active="shown" :frames="frames.items" @delete-frame="frames.change($event, 'delete')" @seek="seek" /></template>
    <template #comments><CommentsTool v-if="study && !isLocal" :key="id" :video-id="id" @seek="seek" /><p v-else class="hint">本地课程暂无评论</p></template>
   </DockWorkspace>
  </main>

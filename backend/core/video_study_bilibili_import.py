@@ -41,8 +41,13 @@ def import_bilibili_study(video_id: str, *, parent: str | None = None, progress=
             library_group('bilibili', action='move', item_id=video_id, parent=parent)
         if not (directory / 'subtitles.json').exists():
             write_asset(directory, 'subtitle-status', {'status': 'pending'})
-            submit_local_job_once(job_type='video_study_subtitles', payload={'video_id': video_id},
-                                  dedup_key='video-subtitles:' + video_id)
+            try:
+                submit_local_job_once(job_type='video_study_subtitles', payload={'video_id': video_id},
+                                      dedup_key='video-subtitles:' + video_id)
+            except Exception:
+                import logging
+                logging.getLogger(__name__).exception('Unable to queue subtitles for %s', video_id)
+                write_asset(directory, 'subtitle-status', {'status': 'failed'})
         return {'id': video_id, 'title': load_study(video_id)['title']}
 
 
@@ -111,3 +116,79 @@ def prepare_bilibili_subtitles(video_id: str, *, progress=lambda message: None) 
             write_asset(directory, 'subtitle-status', {'status': 'failed'})
             raise
         return {'id': video_id}
+
+
+def sync_bilibili_uploader(mid: int, *, parent: str, progress=lambda message: None) -> dict:
+    """Collect every visible upload page and register references without mass downloads.
+
+    Official space pagination supplies BV IDs, titles and durations; requests use
+    the existing logged-in browser. Completion is checked against the displayed
+    count. Existing assets/edits survive; absent uploads are never deleted.
+    """
+    import re
+    import time
+    from backend.core.dp_browser import connect_codeyun_dp_browser
+    tree = library_group('bilibili')
+    if parent not in {f['id'] for f in tree['folders']}:
+        raise ValueError('目标目录不存在')
+    browser = connect_codeyun_dp_browser()
+    tab = browser.new_tab(f'https://space.bilibili.com/{int(mid)}/upload/video', background=True)
+    placements = {v['id']: v['parent'] for v in tree['items']}
+    collected, total = {}, None
+    try:
+        for page in range(1, 501):
+            deadline = time.monotonic() + 40
+            while time.monotonic() < deadline:
+                data = tab.run_js("""const cards=[...document.querySelectorAll('.bili-video-card')];
+                return {text:document.body.innerText.slice(-500),active:document.querySelector('.vui_pagenation--btn-num.vui_button--active')?.textContent,
+                items:cards.map(c=>({url:c.querySelector('a[href*=BV]')?.href,title:c.querySelector('img')?.alt,
+                duration:[...c.querySelectorAll('.bili-cover-card__stat')].at(-1)?.textContent,exclusive:c.textContent.includes('充电专属')}))}""")
+                if data['items'] and str(data['active']).strip() == str(page) and any((re.search(r'BV[0-9A-Za-z]{10}', row.get('url') or '') or [''])[0] not in collected for row in data['items']):
+                    break
+                time.sleep(.3)
+            else:
+                raise ValueError(f'第 {page} 页未加载完成')
+            match = re.search(r'共\s*(\d+)\s*页\s*/\s*(\d+)\s*个', data['text'])
+            if not match:
+                raise ValueError('无法核验投稿总数')
+            pages, total = map(int, match.groups())
+            fresh = 0
+            for row in data['items']:
+                bvid = re.search(r'BV[0-9A-Za-z]{10}', row.get('url') or '')
+                clock = (row.get('duration') or '').strip()
+                if not bvid or not row.get('title') or not re.fullmatch(r'\d+(?::\d{2}){1,2}', clock):
+                    raise ValueError('视频卡片缺少 ID、标题或时长')
+                duration = 0
+                for part in clock.split(':'):
+                    duration = duration * 60 + int(part)
+                if bvid[0] not in collected:
+                    fresh += 1
+                    collected[bvid[0]] = dict(id=bvid[0], title=row['title'], duration=duration, exclusive=row['exclusive'])
+            progress(f'第 {page}/{pages} 页，已读取 {len(collected)}/{total} 个视频')
+            if page == pages:
+                break
+            if not fresh:
+                raise ValueError('分页返回重复内容，停止以免误报完整')
+            tab.run_js("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='下一页').click()")
+        if len(collected) != total:
+            raise ValueError(f'投稿数不一致：读取 {len(collected)}，主页显示 {total}')
+    finally:
+        tab.close()
+    # Fetch one authoritative owner record instead of resolving every video.
+    from backend.core.video_study_tools import read_bilibili_api
+    owner = read_bilibili_api('/x/web-interface/view', {'bvid': next(iter(collected))})['owner']
+    if int(owner['mid']) != int(mid):
+        raise ValueError('UP 主身份不一致')
+    created = 0
+    for entry in collected.values():
+        directory = study_directory(entry['id'])
+        directory.mkdir(parents=True, exist_ok=True)
+        with FileLock(str(directory / 'import.lock'), timeout=30):
+            if not (directory / 'media.json').exists():
+                write_asset(directory, 'media', {k: entry[k] for k in ('title', 'duration', 'exclusive')} | {'owner': owner})
+                write_asset(directory, 'subtitle-status', {'status': 'catalog'})
+                created += 1
+        # Refreshing an uploader must not flatten the user's curated subfolders.
+        if placements.get(entry['id']) is None:
+            library_group('bilibili', action='move', item_id=entry['id'], parent=parent)
+    return {'mid': mid, 'total': total, 'created': created, 'existing': total - created, 'parent': parent}

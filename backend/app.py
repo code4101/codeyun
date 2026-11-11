@@ -20,6 +20,7 @@ from backend.api.services import router as services_router
 from backend.api.resource_leases import router as resource_leases_router
 from backend.api.browser_diagnostics import router as browser_diagnostics_router
 from backend.api.video_study import router as video_study_router
+from backend.api.paper_research import router as paper_research_router
 from backend.core.runtime.browser_diagnostics import BrowserDiagnosticsMiddleware
 from backend.api.task_manager import (
     start_task_manager_services,
@@ -167,6 +168,7 @@ app.add_middleware(BrowserDiagnosticsMiddleware)
 # Include routers with global authentication
 app.include_router(auth_router, prefix="/api/auth", tags=["auth"]) # Public auth
 app.include_router(video_study_router, prefix="/api/video-study", tags=["video-study"])
+app.include_router(paper_research_router, prefix="/api/paper-research", tags=["paper-research"])
 app.include_router(admin_downloads_router, prefix="/api/admin-downloads", tags=["admin-downloads"])
 app.include_router(access_router, prefix="/api/access", tags=["access"])
 app.include_router(services_router, prefix="/api/services", tags=["services"])

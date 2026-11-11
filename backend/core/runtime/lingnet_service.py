@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import os
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -40,7 +43,7 @@ def runtime_health() -> dict | None:
 
 def ensure_runtime() -> dict:
     """复用独立进程；并发启动由运行服务的跨进程锁兜底，绝不回退到嵌入模式。"""
-    from backend.core.services.launcher import popen_python_module_service
+    from backend.core.services.launcher import background_popen_kwargs
     with _lock:
         health = runtime_health()
         if health:
@@ -48,8 +51,11 @@ def ensure_runtime() -> dict:
         log = get_settings().data_dir / 'logs' / 'lingnet-runtime.log'
         log.parent.mkdir(parents=True, exist_ok=True)
         with log.open('ab') as output:
-            proc = popen_python_module_service('backend.services.lingnet_daemon',
-                preferred_root=ROOT_DIR, cwd=ROOT_DIR, stdin=-3, stdout=output, stderr=-2)
+            options = background_popen_kwargs(independent=True)
+            if os.name == 'nt':
+                options['creationflags'] |= subprocess.CREATE_NO_WINDOW
+            proc = subprocess.Popen([sys.executable, '-m', 'backend.services.lingnet_daemon'],
+                cwd=ROOT_DIR, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, **options)
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             health = runtime_health()
@@ -89,6 +95,12 @@ async def proxy_request(request: Request, path: str = ''):
 
 def register_runtime_proxy(app: FastAPI) -> None:
     """宿主不创建 Node，也不 reconcile/stop 运行核心；迁移只在旧宿主退出后进行。"""
+    async def start_runtime():
+        try:
+            await asyncio.to_thread(ensure_runtime)
+        except (RuntimeError, OSError):
+            logging.getLogger(__name__).exception('灵网运行核心启动失败；请求到达时重新检查')
+    app.add_event_handler('startup', start_runtime)
     for prefix in ('/api/lingnet', '/api/device-agent'):
         app.add_api_route(prefix + '/{path:path}', proxy_request,
             methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'], include_in_schema=False)

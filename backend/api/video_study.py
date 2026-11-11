@@ -20,6 +20,15 @@ def resources(user=Depends(get_current_user_from_token)):
     return {"items": list_studies()}
 
 
+@router.get('/groups/chan/transcription-progress')
+def chan_progress(user=Depends(get_current_user_from_token)):
+    from backend.core.chan_transcription import chan_transcription_progress
+    result = chan_transcription_progress()
+    result.pop('queue', None)
+    result.pop('items', None)
+    return result
+
+
 class SubtitleEdits(BaseModel):
     revision: int = Field(ge=0)
     texts: list[str] = Field(max_length=20000)
@@ -190,6 +199,10 @@ def get_study(video_id: str, user=Depends(get_current_user_from_token)):
         study = load_study(video_id)
     except (ValueError, FileNotFoundError):
         raise HTTPException(404, "视频尚未导入")
+    if study.get('subtitle_status') == 'catalog':
+        from backend.core.video_study_bilibili_import import import_bilibili_study
+        import_bilibili_study(video_id)
+        study['subtitle_status'] = 'pending'
     study['media_url'] = ''
     try:
         study_media_path(video_id)

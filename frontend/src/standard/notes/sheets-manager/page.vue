@@ -165,9 +165,7 @@ async function reloadWorkbooks() {
 }
 
 async function initializeLibraryPage() {
-  if (userStore.isAuthenticated && !userStore.user && !userStore.loading) {
-    await userStore.fetchUserProfile()
-  }
+  // Resource requests carry the session; profile loading runs independently in main.ts.
   await reloadWorkbooks()
   opened.value = [...new Set(restoredTabs)].filter(id => workbooks.value.some(book => book.id === id))
   for (const id of opened.value) {

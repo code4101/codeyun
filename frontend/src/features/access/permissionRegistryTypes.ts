@@ -7,6 +7,7 @@ export type FeatureDirectoryMenuIcon =
   | 'attendance'
   | 'game'
   | 'notes'
+  | 'research'
   | 'cluster'
   | 'admin'
   | 'contact'

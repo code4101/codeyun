@@ -3,7 +3,8 @@ import { defineStore } from 'pinia'
 import { fetchAccessContext, type FeatureAccessContext, type FeatureAccessFlatItem } from '@/api/access'
 import { useUserStore } from '@/store/userStore'
 
-let pendingContextRequest: Promise<FeatureAccessContext> | null = null
+// Keep concurrent requests scoped to their store and session.
+const contextRequests = new WeakMap<object, { token: string | null; id: object; promise: Promise<FeatureAccessContext | null> }>()
 const CONTEXT_CACHE_KEY = 'codeyun:feature-access-context:v1'
 const CONTEXT_CACHE_TTL_MS = 60 * 1000
 
@@ -15,6 +16,7 @@ interface FeatureAccessContextCache {
 
 interface FeatureAccessState {
   context: FeatureAccessContext | null
+  contextToken: string | null | undefined
   loading: boolean
   loaded: boolean
   error: string | null
@@ -82,6 +84,7 @@ function clearCachedContext() {
 export const useFeatureAccessStore = defineStore('feature-access', {
   state: (): FeatureAccessState => ({
     context: null,
+    contextToken: undefined,
     loading: false,
     loaded: false,
     error: null,
@@ -89,7 +92,7 @@ export const useFeatureAccessStore = defineStore('feature-access', {
 
   getters: {
     flatItems: (state): Record<string, FeatureAccessFlatItem> => state.context?.flat_items ?? {},
-    isReady: (state) => state.loaded && !!state.context,
+    isReady: (state) => state.loaded && !!state.context && state.contextToken === useUserStore().token,
     isAllowed: (state) => (key: string | null | undefined) => {
       if (!key || !state.context) {
         return false
@@ -106,20 +109,24 @@ export const useFeatureAccessStore = defineStore('feature-access', {
   },
 
   actions: {
-    async loadContext(force = false) {
-      if (this.loading && pendingContextRequest) {
-        return pendingContextRequest
-      }
-      if (this.loaded && !force) {
-        return this.context
+    async loadContext(force = false): Promise<FeatureAccessContext | null> {
+      const userStore = useUserStore()
+      const token = userStore.token
+      const pending = contextRequests.get(this)
+      if (pending?.token === token) return pending.promise
+      if (this.isReady && !force) return this.context
+      if (this.contextToken !== token) {
+        this.context = null
+        this.loaded = false
+        this.error = null
       }
 
-      const userStore = useUserStore()
       const authKey = hashToken(userStore.token)
       if (!force) {
         const cachedContext = readCachedContext(authKey)
         if (cachedContext) {
           this.context = cachedContext
+          this.contextToken = token
           this.loaded = true
           this.error = null
           return cachedContext
@@ -127,40 +134,37 @@ export const useFeatureAccessStore = defineStore('feature-access', {
       }
 
       this.loading = true
-      const request = (async () => {
-        let nextContext = await fetchAccessContext()
+      const requestId = {}
+      const request: Promise<FeatureAccessContext | null> = (async () => {
+        // Invalid credentials return 401 and are repaired by the shared API client.
+        const nextContext = await fetchAccessContext()
 
-        // If a stale/expired access token made the optional-auth endpoint fall back to
-        // anonymous context, try repairing the session through /auth/me first and then
-        // fetch the context again with the refreshed token.
-        if (userStore.isAuthenticated && !nextContext.subject.is_authenticated) {
-          await userStore.fetchUserProfile()
-          if (userStore.isAuthenticated) {
-            nextContext = await fetchAccessContext()
-          }
-        }
-
+        // A refresh or account switch can happen while the request is in flight.
+        // Rejoin the current session's request instead of publishing the old response.
+        if (userStore.token !== token) return this.loadContext()
+        if (contextRequests.get(this)?.id !== requestId) return nextContext
         this.context = nextContext
+        this.contextToken = token
         this.error = null
         this.loaded = true
         writeCachedContext(hashToken(userStore.token), nextContext)
         return nextContext
       })()
-      pendingContextRequest = request
+      contextRequests.set(this, { token, id: requestId, promise: request })
 
       try {
         return await request
       } catch (error: any) {
-        this.error = error?.response?.data?.detail || error?.message || '加载功能权限失败'
-        if (!this.context) {
-          this.loaded = false
+        if (contextRequests.get(this)?.promise === request && userStore.token === token) {
+          this.error = error?.response?.data?.detail || error?.message || '加载功能权限失败'
+          if (!this.context) this.loaded = false
         }
         throw error
       } finally {
-        if (pendingContextRequest === request) {
-          pendingContextRequest = null
+        if (contextRequests.get(this)?.promise === request) {
+          contextRequests.delete(this)
+          this.loading = false
         }
-        this.loading = false
       }
     },
 
@@ -173,6 +177,8 @@ export const useFeatureAccessStore = defineStore('feature-access', {
     },
 
     clearContext() {
+      contextRequests.delete(this)
+      this.contextToken = undefined
       this.context = null
       this.loaded = false
       this.loading = false

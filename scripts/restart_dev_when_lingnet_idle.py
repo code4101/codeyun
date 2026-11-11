@@ -23,11 +23,11 @@ import codeyun_watchdog as watchdog  # noqa: E402
 
 
 def lingnet_busy() -> int:
-    from lingnet import busy_in
+    # Reuse the supervisor's restart boundary: the standalone lingnet core
+    # survives a host restart, so its active turns do not block this operation.
+    from dev import lingnet_busy_count
 
-    from backend.core.settings import get_settings
-
-    return busy_in(get_settings().data_dir / "lingnet")
+    return lingnet_busy_count()
 
 
 def main() -> int:

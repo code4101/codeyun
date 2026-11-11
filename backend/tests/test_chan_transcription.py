@@ -48,3 +48,19 @@ def test_busy_machine_does_not_start_model(monkeypatch):
     monkeypatch.setattr(local_runtime,'find_active_local_job_run',lambda *a:None)
     monkeypatch.setattr(chan,'idle_resources',lambda:False)
     assert chan.run_chan_transcription_slice()['status']=='deferred'
+
+def test_queue_keeps_natural_path_order_even_with_later_checkpoint(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from backend.core import video_study, chan_transcription as chan
+    monkeypatch.setattr(video_study,'get_settings',lambda:SimpleNamespace(data_dir=tmp_path/'data'))
+    monkeypatch.setattr(chan,'CHAN_ROOT',tmp_path/'lessons')
+    for i,name in enumerate(['第10课','第2课','第1课']):
+        path=chan.CHAN_ROOT/'2021'/f'{name}.mp4';path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b'video')
+        d=video_study.study_directory('local-'+str(i)*24);d.mkdir(parents=True)
+        (d/'media.json').write_text(json.dumps({'title':name,'duration':100,'video_path':str(path)}))
+        if i==0:(d/'transcription.json').write_text(json.dumps({'offset':20}))
+    p=chan.chan_transcription_progress()
+    assert [r['title'] for r in p['queue']]==['第1课','第2课','第10课']
+    assert p['total']==3 and p['processed_seconds']==20
+    assert p['folders']==[{'name':'2021','total':3,'completed':0}]

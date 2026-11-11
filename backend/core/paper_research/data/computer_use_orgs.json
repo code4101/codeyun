@@ -1,0 +1,28 @@
+{
+  "_说明": "榜单「出品方」里机构名的悬停解释：names 是文中可能出现的写法（长的先匹配），desc 一句话说明，url 官网。页面 OrgText.vue 按这张表把机构名标成可悬停。",
+  "orgs": [
+    {"names": ["XLANG Lab"], "desc": "香港大学计算机系余涛（Tao Yu）带领的 NLP 实验室，研究让大模型把自然语言变成代码和电脑操作的智能体，OSWorld 系列、Spider（Text-to-SQL）出自这里", "url": "https://xlang.ai"},
+    {"names": ["OSU NLP"], "desc": "俄亥俄州立大学的 NLP 研究组（Yu Su、Huan Sun 等），Mind2Web 系列网页智能体基准出自这里", "url": "https://github.com/OSU-NLP-Group"},
+    {"names": ["THUDM"], "desc": "清华大学知识工程实验室（KEG）与智谱 AI 共用的开源组织名，GLM、CogAgent、AndroidLab 等在这个名下发布", "url": "https://github.com/THUDM"},
+    {"names": ["Tongyi-MAI"], "desc": "阿里巴巴通义实验室在开源平台上的组织名", "url": "https://github.com/Tongyi-MAI"},
+    {"names": ["智谱 AI"], "desc": "北京的大模型公司，源自清华大学知识工程实验室，做 GLM 系列模型", "url": "https://www.zhipuai.cn"},
+    {"names": ["阿里巴巴通义实验室", "阿里通义实验室"], "desc": "阿里巴巴的大模型研究部门，通义千问（Qwen）系列模型出自这里", "url": "https://tongyi.aliyun.com"},
+    {"names": ["上海人工智能实验室", "上海 AI 实验室"], "desc": "上海的新型 AI 科研机构（Shanghai AI Lab），书生（InternLM）系列模型出自这里", "url": "https://www.shlab.org.cn"},
+    {"names": ["Google DeepMind"], "desc": "谷歌的 AI 研究部门，Gemini 系列模型出自这里", "url": "https://deepmind.google"},
+    {"names": ["Google Research"], "desc": "谷歌的综合研究部门", "url": "https://research.google"},
+    {"names": ["Salesforce"], "desc": "美国企业软件公司，这里指它的 AI 研究部门 Salesforce AI Research", "url": "https://www.salesforceairesearch.com"},
+    {"names": ["ServiceNow"], "desc": "美国企业 IT 服务软件公司，它的研究部门 ServiceNow Research 做了 BrowserGym、WorkArena 等网页智能体基准", "url": "https://www.servicenow.com/research/"},
+    {"names": ["Mila"], "desc": "魁北克人工智能研究所，Yoshua Bengio 在蒙特利尔创立的深度学习研究机构", "url": "https://mila.quebec"},
+    {"names": ["Simular"], "desc": "美国 AI 智能体创业公司，做电脑操作智能体 Agent S", "url": "https://www.simular.ai"},
+    {"names": ["AGI Inc."], "desc": "美国 AI 智能体创业公司"},
+    {"names": ["Browser Use"], "desc": "开源浏览器自动化智能体框架 browser-use 背后的公司", "url": "https://browser-use.com"},
+    {"names": ["卡内基梅隆大学", "CMU"], "desc": "美国计算机科学强校（Carnegie Mellon University），WebArena、VisualWebArena、TheAgentCompany 等智能体基准出自这里", "url": "https://www.cmu.edu"},
+    {"names": ["滑铁卢大学"], "desc": "加拿大的大学（University of Waterloo），计算机专业很强", "url": "https://uwaterloo.ca"},
+    {"names": ["马萨诸塞大学阿默斯特分校"], "desc": "美国马萨诸塞州的公立大学（UMass Amherst），NLP 研究较强", "url": "https://www.umass.edu"},
+    {"names": ["新加坡国立大学"], "desc": "新加坡排名第一的大学（National University of Singapore，NUS）", "url": "https://nus.edu.sg"},
+    {"names": ["东京大学"], "desc": "日本排名第一的大学（The University of Tokyo）", "url": "https://www.u-tokyo.ac.jp"},
+    {"names": ["北京大学"], "desc": "中国顶尖综合大学（Peking University）", "url": "https://www.pku.edu.cn"},
+    {"names": ["清华大学"], "desc": "中国顶尖理工科大学（Tsinghua University）", "url": "https://www.tsinghua.edu.cn"},
+    {"names": ["香港大学"], "desc": "香港历史最悠久的大学（The University of Hong Kong，HKU）", "url": "https://www.hku.hk"}
+  ]
+}

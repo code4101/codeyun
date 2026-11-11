@@ -3733,9 +3733,7 @@ async function handleExternalFileDrop(event: DragEvent) {
 }
 
 async function initializeLibraryPage() {
-  if (userStore.isAuthenticated && !userStore.user && !userStore.loading) {
-    await userStore.fetchUserProfile()
-  }
+  // Resource requests carry the session; profile loading runs independently in main.ts.
   try {
     await reloadBookshelves()
     await reloadSelectedBookshelfContents()

@@ -67,6 +67,8 @@ def study_media_path(video_id: str) -> Path:
     root = directory.parent.resolve()
     # Only trusted importer metadata can register an external media root. No API
     # accepts filesystem paths. Keep resolved path containment for junctions too.
+    if media.get("media_root") and not video_id.startswith("local-"):
+        root = Path(media["media_root"]).resolve(strict=True)
     if video_id.startswith("local-"):
         root = Path(media["source_root"]).resolve(strict=True)
     if not path.is_relative_to(root) or not path.is_file():

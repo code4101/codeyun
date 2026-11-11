@@ -254,26 +254,6 @@ router.beforeEach(async (to) => {
     }
   }
 
-  if (to.matched.some((record) => record.meta.requiresAdmin)) {
-    if (!userStore.user) {
-      startupPhase('正在确认登录账号。')
-      await userStore.fetchUserProfile()
-    }
-
-    if (!userStore.isAuthenticated) {
-      return { name: 'Login' }
-    }
-
-    if (!userStore.user) {
-      return true
-    }
-
-    if (!userStore.isAdmin) {
-      to.meta.accessDenied = true
-      return true
-    }
-  }
-
   if (to.matched.some((record) => record.meta.skipFeatureAccess)) {
     markBootPerf('router.beforeEach.skip-feature-access', { path: to.fullPath })
     return true
@@ -295,6 +275,14 @@ router.beforeEach(async (to) => {
     if (!featureAccessStore.isReady) {
       return true
     }
+  }
+
+  // The context already authenticates this request and carries the account role.
+  // Do not serialize /auth/me before the access request just to check superuser.
+  if (featureAccessStore.isReady && to.matched.some((record) => record.meta.requiresAdmin)
+      && !featureAccessStore.context?.subject.is_superuser) {
+    to.meta.accessDenied = true
+    return true
   }
 
   if (featureAccessStore.isReady && !featureAccessStore.isAllowed(permissionKey)) {

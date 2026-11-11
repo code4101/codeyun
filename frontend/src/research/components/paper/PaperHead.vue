@@ -1,0 +1,56 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import PaperBadges from './PaperBadges.vue'
+import type { PaperMetrics } from './paperBadges'
+export interface PaperVenue { name: string; url?: string; source: string; workshop?: boolean }
+/** venue：正式发表位置（fetch_papers.py 的 find_venue 查 OpenReview / Crossref / OpenAlex），null 表示截至 venue_checked 只有 arXiv 预印本。 */
+/** people：作者、单位的中文名（paper_people.py），作者只收网上查到、拼音核对过的，没有就不显示。 */
+export interface PaperPeople { affiliations?: Record<string, string>; authors?: Record<string, { zh: string; url?: string }> }
+export interface PaperMeta { arxiv: string; version: number; published: string; updated: string; title?: string; authors?: string[]; venue?: PaperVenue | null; venue_checked?: string; metrics?: PaperMetrics | null; people?: PaperPeople | null }
+/** 论文标题下的元信息，按论文惯例：作者 → 单位 → 发表位置 → arXiv 号与日期。 */
+const props = defineProps<{
+  meta?: PaperMeta | null
+  affiliations?: string[]
+  url?: string
+  /** 正文语言：只开英文时作者、单位都显示原文 */
+  lang?: 'en' | 'zh' | 'both'
+}>()
+const metrics = computed(() => props.meta?.metrics)
+const zh = computed(() => props.lang !== 'en')
+const people = computed(() => (zh.value && props.meta?.people) || {})
+// arXiv 有的把「DeepSeek-AI: 作者…」拆成了单独一个「:」作者，只有标点的去掉
+const authors = computed(() => (props.meta?.authors ?? []).filter(en => /\w/.test(en)).map(en => ({ en, zh: people.value.authors?.[en] })))
+const affs = computed(() => (props.affiliations ?? []).map(en => ({ en, zh: people.value.affiliations?.[en] })))
+</script>
+
+<template>
+  <div class="head">
+    <p v-if="authors.length" class="authors">
+      <template v-for="(a, i) in authors" :key="a.en"><template v-if="i">, </template><span v-if="a.zh" :title="a.zh.url ? `中文名出处：${a.zh.url}` : undefined">{{ a.zh.zh }} <span class="en">{{ a.en }}</span></span><template v-else>{{ a.en }}</template></template>
+    </p>
+    <p v-if="affs.length" class="affs">
+      <template v-for="(a, i) in affs" :key="a.en"><template v-if="i"> · </template><span :title="a.zh ? a.en : undefined">{{ a.zh || a.en }}</span></template>
+    </p>
+    <p v-if="meta?.venue" class="venue">发表于 <a :href="meta.venue.url" target="_blank" rel="noopener">{{ meta.venue.name }}</a><span v-if="meta.venue.workshop" class="tag">Workshop</span></p>
+    <p v-else-if="meta?.venue_checked" class="venue none">未查到正式发表，目前是 arXiv 预印本（{{ meta.venue_checked }} 查）</p>
+    <PaperBadges v-if="metrics" :metrics="metrics" :venue="meta?.venue" />
+    <p v-if="meta" class="pub">
+      <a :href="url || `https://arxiv.org/abs/${meta.arxiv}`" target="_blank" rel="noopener">arXiv:{{ meta.arxiv }}</a>
+      <span>{{ meta.published }} 首发<template v-if="meta.version > 1">，v{{ meta.version }} 更新于 {{ meta.updated }}</template></span>
+    </p>
+  </div>
+</template>
+
+<style scoped>
+.head { margin: 6px 0 0; font-size: 13.5px; line-height: 1.6; }
+.head p { margin: 0 0 2px; }
+.authors { color: #1f2937; }
+.authors .en { color: #6b7280; font-size: 12.5px; }
+.affs { color: #6b7280; }
+.pub { display: flex; flex-wrap: wrap; gap: 0 12px; color: #6b7280; }
+.pub a { color: #2563eb; }
+.venue { color: #374151; font-weight: 500; }
+.venue a { color: #b45309; }
+.venue .tag { margin-left: 6px; padding: 0 5px; border: 1px solid #d1d5db; border-radius: 3px; font-size: 11.5px; font-weight: 400; color: #6b7280; }
+.venue.none { color: #9ca3af; font-weight: 400; }
+</style>

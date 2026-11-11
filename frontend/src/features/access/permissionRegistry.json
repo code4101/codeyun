@@ -805,6 +805,35 @@
       "default_anonymous_allow": true
     },
     {
+      "key": "paper-research",
+      "title": "论文调研",
+      "node_type": "group",
+      "sort_order": 59,
+      "route_paths": [],
+      "menu_paths": [],
+      "menu_icon": "research",
+      "api_scopes": [
+        "paper-research"
+      ],
+      "default_anonymous_allow": false
+    },
+    {
+      "key": "paper-research.papers",
+      "title": "论文库",
+      "node_type": "feature",
+      "parent_key": "paper-research",
+      "sort_order": 20,
+      "route_paths": [
+        "/paper-research/papers",
+        "/paper-research/papers/:paper?/:sub?/:n?"
+      ],
+      "menu_paths": [
+        "/paper-research/papers"
+      ],
+      "api_scopes": [],
+      "default_anonymous_allow": false
+    },
+    {
       "key": "note-tools",
       "title": "笔记工具",
       "node_type": "group",

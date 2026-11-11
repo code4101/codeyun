@@ -1,0 +1,46 @@
+{
+  "collections": [
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "desc": "DeepSeek（深度求索）以自家团队为主发表的论文，按 arXiv 作者署名 DeepSeek-AI、OpenAlex 机构归属 DeepSeek 和核心作者核对；只在 GitHub 发 PDF 的（如 DeepSeek-V3.2-Exp）不收。",
+      "papers": [
+        {"id": "deepseek-math-shepherd", "arxiv": "2312.08935", "topic": "数学推理"},
+        {"id": "deepseek-llm", "arxiv": "2401.02954", "topic": "基座模型"},
+        {"id": "deepseek-moe", "arxiv": "2401.06066", "topic": "模型架构"},
+        {"id": "deepseek-coder", "arxiv": "2401.14196", "topic": "代码"},
+        {"id": "deepseek-math", "arxiv": "2402.03300", "topic": "数学推理"},
+        {"id": "deepseek-vl", "arxiv": "2403.05525", "topic": "多模态"},
+        {"id": "deepseek-v2", "arxiv": "2405.04434", "topic": "基座模型"},
+        {"id": "deepseek-prover", "arxiv": "2405.14333", "topic": "定理证明"},
+        {"id": "deepseek-coder-v2", "arxiv": "2406.11931", "topic": "代码"},
+        {"id": "deepseek-esft", "arxiv": "2407.01906", "topic": "模型架构"},
+        {"id": "deepseek-prover-v1-5", "arxiv": "2408.08152", "topic": "定理证明"},
+        {"id": "deepseek-fire-flyer", "arxiv": "2408.14158", "topic": "训练基础设施"},
+        {"id": "deepseek-aux-loss-free", "arxiv": "2408.15664", "topic": "模型架构"},
+        {"id": "deepseek-janus", "arxiv": "2410.13848", "topic": "多模态"},
+        {"id": "deepseek-janusflow", "arxiv": "2411.07975", "topic": "多模态"},
+        {"id": "deepseek-vl2", "arxiv": "2412.10302", "topic": "多模态"},
+        {"id": "deepseek-v3", "arxiv": "2412.19437", "topic": "基座模型"},
+        {"id": "deepseek-r1", "arxiv": "2501.12948", "topic": "推理"},
+        {"id": "deepseek-janus-pro", "arxiv": "2501.17811", "topic": "多模态"},
+        {"id": "deepseek-codeio", "arxiv": "2502.07316", "topic": "推理"},
+        {"id": "deepseek-nsa", "arxiv": "2502.11089", "topic": "模型架构"},
+        {"id": "deepseek-grm", "arxiv": "2504.02495", "topic": "奖励模型"},
+        {"id": "deepseek-prover-v2", "arxiv": "2504.21801", "topic": "定理证明"},
+        {"id": "deepseek-v3-insights", "arxiv": "2505.09343", "topic": "训练基础设施"},
+        {"id": "deepseek-ocr", "arxiv": "2510.18234", "topic": "多模态"},
+        {"id": "deepseek-math-v2", "arxiv": "2511.22570", "topic": "数学推理"},
+        {"id": "deepseek-v3-2", "arxiv": "2512.02556", "topic": "基座模型"},
+        {"id": "deepseek-mhc", "arxiv": "2512.24880", "topic": "模型架构"},
+        {"id": "deepseek-engram", "arxiv": "2601.07372", "topic": "模型架构"},
+        {"id": "deepseek-ocr-2", "arxiv": "2601.20552", "topic": "多模态"},
+        {"id": "deepseek-dualpath", "arxiv": "2602.21548", "topic": "推理部署"},
+        {"id": "deepseek-v4", "arxiv": "2606.19348", "topic": "基座模型"},
+        {"id": "deepseek-dspark", "arxiv": "2607.05147", "topic": "推理部署"},
+        {"id": "deepseek-v4-1-flash", "arxiv": "2609.19969", "topic": "基座模型"},
+        {"id": "deepseek-dsec", "arxiv": "2609.22978", "topic": "训练基础设施"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+"""Resource guards must agree with the full menu context, including ancestor denies."""
+import random
+from types import SimpleNamespace
+
+import pytest
+
+from backend.core.access import feature_access as access
+
+
+class PolicySession:
+    def __init__(self, anonymous=None, user=None):
+        self.rows = {
+            key: SimpleNamespace(overrides=value)
+            for key, value in {"anonymous": anonymous, "user:7": user}.items()
+            if value is not None
+        }
+        self.reads = []
+
+    def get(self, model, key):
+        self.reads.append(key)
+        return self.rows.get(key)
+
+
+@pytest.mark.parametrize("subject", ["anonymous", "member", "superuser"])
+def test_targeted_resolution_matches_full_context(subject):
+    user = None if subject == "anonymous" else SimpleNamespace(
+        id=7, username="member", is_superuser=subject == "superuser",
+    )
+    keys = tuple(access.load_feature_access_registry().node_map)
+    rng = random.Random(4101)
+    policies = [(None, None), ({}, {})]
+    for _ in range(15):
+        policies.append(tuple({
+            key: rng.choice(["allow", "deny", "inherit"])
+            for key in rng.sample(keys, min(40, len(keys)))
+        } for _ in range(2)))
+    for anonymous, member in policies:
+        session = PolicySession(anonymous, member)
+        context = access.build_feature_access_subject_context(session, current_user=user)
+        actual = access.resolve_feature_access_values(
+            session, feature_keys=keys + ("unknown",), current_user=user,
+        )
+        assert actual == {
+            **{key: item["effective_value"] for key, item in context["flat_items"].items()},
+            "unknown": False,
+        }
+
+
+def test_guard_reads_current_policy_without_building_directory(monkeypatch):
+    session = PolicySession({"home": "allow"})
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("resource guards must not build the full directory")
+
+    monkeypatch.setattr(access, "build_feature_access_subject_context", unexpected)
+    assert access.is_feature_access_allowed(session, feature_key="home", current_user=None)
+    session.rows["anonymous"].overrides = {"home": "deny"}
+    assert not access.is_feature_access_allowed(session, feature_key="home", current_user=None)
+
+
+def test_multi_feature_guard_loads_each_policy_once():
+    from backend.core.access.feature_access_guard import ensure_any_feature_access
+
+    session = PolicySession()
+    user = SimpleNamespace(id=7, username="member", is_superuser=False)
+    assert ensure_any_feature_access(
+        session, feature_keys=("unknown", "tools.ai-chat", "home"), current_user=user,
+    ) is user
+    assert session.reads == ["anonymous", "user:7"]
+
+
+def test_unknown_feature_never_granted_even_to_superuser():
+    session = PolicySession()
+    user = SimpleNamespace(id=7, is_superuser=True)
+    assert not access.is_feature_access_allowed(session, feature_key="unknown", current_user=user)
+    assert session.reads == []

@@ -1,7 +1,6 @@
 import axios from 'axios'
 
 import api from '@/api'
-import { useUserStore } from '@/store/userStore'
 
 export interface WorkbookRefItem {
   id: number
@@ -494,26 +493,6 @@ type NoteSheetRegistrationUserMatchOptions = NoteSheetResourceRequestOptions & {
   useBrowserFallback?: boolean
 }
 
-function hasStoredAccessToken() {
-  return typeof window !== 'undefined' && !!window.localStorage.getItem('token')
-}
-
-async function retryAfterOptionalAuthRepair<T>(
-  error: unknown,
-  request: () => Promise<T>,
-): Promise<T> {
-  if (!axios.isAxiosError(error) || error.response?.status !== 403 || !hasStoredAccessToken()) {
-    throw error
-  }
-
-  const userStore = useUserStore()
-  await userStore.fetchUserProfile()
-  if (!hasStoredAccessToken()) {
-    throw error
-  }
-  return request()
-}
-
 export function getNoteSheetApiErrorStatus(error: unknown) {
   return axios.isAxiosError(error) ? error.response?.status ?? null : null
 }
@@ -557,7 +536,7 @@ export async function fetchNoteSheet(
     if (axios.isAxiosError(error) && error.response?.status === 404) {
       return null
     }
-    return retryAfterOptionalAuthRepair(error, request)
+    throw error
   }
 }
 
@@ -604,11 +583,7 @@ export async function updateNoteSheet(
     return response.data
   }
 
-  try {
-    return await request()
-  } catch (error) {
-    return retryAfterOptionalAuthRepair(error, request)
-  }
+  return request()
 }
 
 export async function patchNoteSheetCells(
@@ -625,11 +600,7 @@ export async function patchNoteSheetCells(
     return response.data
   }
 
-  try {
-    return await request()
-  } catch (error) {
-    return retryAfterOptionalAuthRepair(error, request)
-  }
+  return request()
 }
 
 export async function patchNoteSheet(
@@ -646,11 +617,7 @@ export async function patchNoteSheet(
     return response.data
   }
 
-  try {
-    return await request()
-  } catch (error) {
-    return retryAfterOptionalAuthRepair(error, request)
-  }
+  return request()
 }
 
 export async function sortNoteSheet(
@@ -1136,7 +1103,7 @@ export async function fetchWorkbook(workbookId: number) {
     if (axios.isAxiosError(error) && error.response?.status === 404) {
       return null
     }
-    return retryAfterOptionalAuthRepair(error, request)
+    throw error
   }
 }
 

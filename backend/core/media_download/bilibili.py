@@ -154,6 +154,7 @@ def download_bilibili_media(
     *,
     root_dir: str | Path,
     browser: Any | None = None,
+    work_dir: str | Path | None = None,
     log: Callable[[str], None] = print,
 ) -> BilibiliDownloadResult:
     """Download the highest stream normally available to the browser session.
@@ -173,7 +174,13 @@ def download_bilibili_media(
     except ImportError as exc:
         raise RuntimeError("缺少 yt-dlp 依赖，请先执行 uv sync") from exc
 
-    work_root = codeyun_temp_root("bilibili-download", bvid)
+    if work_dir is None:
+        work_root = codeyun_temp_root("bilibili-download", bvid)
+    else:
+        work_base = Path(work_dir).expanduser().resolve()
+        work_root = (work_base / bvid).resolve()
+        if not work_root.is_relative_to(work_base) or work_root == work_base:
+            raise ValueError('Invalid download working directory')
     shutil.rmtree(work_root, ignore_errors=True)
     work_root.mkdir(parents=True, exist_ok=True)
     cookie_path = work_root / "cookies.txt"
@@ -204,6 +211,9 @@ def download_bilibili_media(
         "logger": Logger(),
         "http_headers": {"Referer": f"https://www.bilibili.com/video/{bvid}/"},
     }
+    if work_dir is not None:
+        options["cachedir"] = False
+        options["paths"] = {"home": str(work_root), "temp": str(work_root)}
     if cookie_path.exists():
         options["cookiefile"] = str(cookie_path)
     try:

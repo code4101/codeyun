@@ -4,7 +4,7 @@ from fastapi import Depends, HTTPException, status
 from sqlmodel import Session
 
 from backend.core.access.auth import get_optional_current_user_from_token
-from backend.core.access.feature_access import is_feature_access_allowed
+from backend.core.access.feature_access import is_feature_access_allowed, resolve_feature_access_values
 from backend.db import get_session
 from backend.models import User
 
@@ -33,14 +33,9 @@ def ensure_any_feature_access(
     feature_keys: tuple[str, ...],
     current_user: User | None,
 ) -> User | None:
-    if any(
-        is_feature_access_allowed(
-            session,
-            feature_key=feature_key,
-            current_user=current_user,
-        )
-        for feature_key in feature_keys
-    ):
+    if any(resolve_feature_access_values(
+        session, feature_keys=feature_keys, current_user=current_user,
+    ).values()):
         return current_user
 
     raise HTTPException(
