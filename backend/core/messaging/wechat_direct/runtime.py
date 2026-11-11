@@ -66,7 +66,7 @@ class DirectRuntime:
         self.attachment_sender = attachment_sender
         self.attachment_options: dict = {}  # 测试可注入 verify / wait / retry_delay 等
         self.wake_judge = wake_judge  # None：worker 默认的本地 qwen 判断
-        # 直连专用解析器：附件读取在 vision 拿不到文件时改用 computer-use
+        # 直连与公共入口共用原件获取：默认确定性 vision，AI 执行器须显式选择。
         self.content = content or MessageContentResolver(attachment_reader=attachments.direct_attachment_reader)
         self.prompt_dir = agent_root() / 'direct-prompts'
         self.workers: dict[str, DirectWorker] = {}
@@ -137,8 +137,13 @@ class DirectRuntime:
         return bool(worker and (worker.runtime is not None or worker.attempt is not None))
 
     def cancel_turn(self, key: str):
+        # /new and /bot off must also cancel unclaimed classifier recoveries.
+        # Otherwise a recovered old question can revive after the new session starts.
+        self.store.discard_wake_recovery(key)
+        self.store.set_follow_until(key, 0)
         worker = self.workers.get(key)
         if worker:
+            worker.reset_wake(0)
             worker.cancel()
 
     def skip_disabled(self, chat: dict):

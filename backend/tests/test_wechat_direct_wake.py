@@ -25,6 +25,7 @@ def setup(tmp_path, judge, *replies, **chat_values):
     worker, inbox, clock, store, sent, _, chat = build(
         tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0, **chat_values), wake_judge=judge)
     worker.clock = lambda: T0  # 发出回复的时刻也固定，便于验证计满
+    worker.read_turn_inputs = lambda key, turn_id: [e for e in inbox.events if e['seq'] in store.turn(turn_id)['seqs']]
     return worker, inbox, relay, store, sent, chat
 
 
@@ -47,6 +48,30 @@ def test_at_wakes_and_qwen_yes_is_submitted_like_a_mention(tmp_path):
     assert sent == ['一', '二']
 
 
+def test_long_running_task_keeps_participant_quote_and_refreshes_after_delivery(tmp_path):
+    judge = Judge('是')
+    worker, inbox, relay, store, sent, chat = setup(tmp_path, judge, '旧草稿', '统一结果', '继续回复')
+    say(inbox, '@管家 处理一下', T0, mention=True)
+    def during():
+        if len(relay.calls) != 1:
+            return
+        worker.clock = lambda: T0 + 600  # 已超过最初的六分钟跟随窗口。
+        say(inbox, '<msg><appmsg><type>57</type><title>这个还要继续处理</title>'
+            '<refermsg><type>1</type><displayname>童浩</displayname><content>原始资料</content>'
+            '</refermsg></appmsg></msg>', T0 + 600)
+        inbox.events[-1]['message_type'] = 49
+    relay.during = during
+    assert worker.step() == 'replied'
+    assert judge.calls == []  # 当前任务参与者的补充直接进入同一任务。
+    assert sent == ['统一结果'] and len(relay.calls) == 2
+    assert '这个还要继续处理' in relay.calls[1]['text'] and '童浩' in relay.calls[1]['text']
+    assert store.latest_turn(chat['key'])['request_seqs'] == [1, 2]
+    assert worker.wake.until == T0 + 600 + 360  # 从真正交付时重新计时。
+    say(inbox, '我也问下结果', T0 + 610, sender='wxid_other_member')
+    assert worker.step() == 'replied' and len(judge.calls) == 1
+    assert sent == ['统一结果', '继续回复']
+
+
 def test_qwen_no_stays_background_for_next_mention(tmp_path):
     judge = Judge('否')
     worker, inbox, relay, *_ = setup(tmp_path, judge, '一', '二')
@@ -59,6 +84,22 @@ def test_qwen_no_stays_background_for_next_mention(tmp_path):
     worker.step()
     background, focus = relay.calls[1]['text'].split('（@你的消息，只回答这部分）')
     assert '我去吃饭了' in background and '还在吗' in focus
+
+
+def test_first_mention_survives_more_than_fifty_later_background_messages(tmp_path):
+    worker, inbox, relay, store, sent, chat = setup(tmp_path, Judge(), '首问答案', '后问答案')
+    say(inbox, '@管家 第一问', T0, mention=True)
+    for n in range(60):
+        say(inbox, f'普通群聊 {n}', T0 + n + 1, sender='wxid_other_member')
+    assert worker.step() == 'replied'
+    assert sent == ['首问答案'] and len(relay.calls) == 1
+    assert store.latest_turn(chat['key'])['request_seqs'] == [1]
+    assert store.cursor(chat['key']) == 50
+    say(inbox, '@管家 下一问', T0 + 70, mention=True)
+    assert worker.step() == 'replied'
+    assert sent == ['首问答案', '后问答案']
+    assert store.latest_turn(chat['key'])['request_seqs'] == [62]
+    assert store.cursor(chat['key']) == 62
 
 
 def test_wake_expires_and_three_interactions_refresh(tmp_path):

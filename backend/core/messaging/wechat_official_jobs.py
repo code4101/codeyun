@@ -2,7 +2,7 @@
 
 The GUI provider owns identity checks, desktop leases and cleanup. The job
 stores a bounded manifest; full article bodies live once in the article cache.
-Cancellation is checked before GUI and between articles. No subscriptions,
+Cancellation is checked while waiting for the desktop, before GUI input and between articles. No subscriptions,
 messages or generated summaries are produced by this read job.
 """
 from __future__ import annotations

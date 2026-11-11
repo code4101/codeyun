@@ -42,8 +42,8 @@ def pending_attachments(entries: list[dict], resources: dict) -> list[dict]:
                    if str(item.get("data_index")) == str(entry["data_index"])]
         ready = any(asset.get("readable") and asset.get("kind") == kind
                     and asset.get("variant") != "thumbnail"
-                    and (not entry.get("full_md5") or asset.get("md5") == entry["full_md5"])
-                    and (not entry.get("data_size") or asset.get("decoded_size", asset.get("size")) == entry["data_size"])
+                    and (not entry.get("full_md5") or str(asset.get("md5") or '').lower() == str(entry["full_md5"]).lower())
+                    and (entry.get("data_size") is None or asset.get("decoded_size", asset.get("size")) == entry["data_size"])
                     for asset in matches) if kind else False
         if not ready:
             pending.append({"data_index": entry["data_index"], "datatype": entry.get("datatype"),
@@ -51,12 +51,21 @@ def pending_attachments(entries: list[dict], resources: dict) -> list[dict]:
     return pending
 
 
-def prepare_resource_acquisition(account_id: str, chat_id: str, local_id: int) -> dict:
-    """Resolve one archive message and unique visible chat, never recent-message guesses."""
+def prepare_resource_acquisition(account_id: str, chat_id: str, local_id: int, *,
+                                 require_gui_identity: bool = True) -> dict:
+    """Resolve an exact archived message; validate visible chat identity only for GUI.
+
+    An immutable archived record and verified original remain usable offline.
+    Synchronize only when that exact record is absent, never as a prerequisite
+    for reading existing material. GUI callers still require a unique name and
+    independently verify the live account before any desktop action.
+    """
     from pyxllib.autogui.wechat_accounts import get_account_storage
     storage = get_account_storage(account_id)
-    poll_archive(storage)
     rows = storage.list_messages(chat_id, local_id=local_id, limit=1, include_resources=False)["items"]
+    if not rows:
+        poll_archive(storage)
+        rows = storage.list_messages(chat_id, local_id=local_id, limit=1, include_resources=False)["items"]
     if len(rows) != 1 or rows[0]["local_id"] != local_id:
         raise ValueError("没有找到唯一的目标消息")
     message = rows[0]
@@ -66,12 +75,14 @@ def prepare_resource_acquisition(account_id: str, chat_id: str, local_id: int) -
     video = video_message(message)
     if not image and not file and not video and (appmsg.get("app_type") != 19 or not appmsg.get("forwarded_items")):
         raise ValueError("本接口仅接收普通图片、文件、视频或已解析的合并转发记录")
-    chats = [item for item in storage.list_chats(q=chat_id) if item["username"] == chat_id]
-    if len(chats) != 1 or not chats[0].get("name"):
-        raise ValueError("目标聊天身份不唯一")
-    name = chats[0]["name"]
-    if len([item for item in storage.list_chats(q=name) if item["name"] == name]) != 1:
-        raise ValueError("目标聊天名称重复，不能安全进行 GUI 定位")
+    name = None
+    if require_gui_identity:
+        chats = [item for item in storage.list_chats(q=chat_id) if item["username"] == chat_id]
+        if len(chats) != 1 or not chats[0].get("name"):
+            raise ValueError("目标聊天身份不唯一")
+        name = chats[0]["name"]
+        if len([item for item in storage.list_chats(q=name) if item["name"] == name]) != 1:
+            raise ValueError("目标聊天名称重复，不能安全进行 GUI 定位")
     entries = ([{"data_index": "0", "datatype": 4, "data_size": video["length"], "full_md5": video["md5"],
                  "play_length": video["play_length"], "thumb_size": video["thumb_size"]}] if video else
                [{"data_index": "0", "datatype": 2}] if image else
@@ -317,11 +328,13 @@ def acquire_message_resources(account_id: str, chat_id: str, local_id: int, *, a
         raise ValueError("timeout 必须大于 0")
     if executor not in {*GUI_EXECUTORS, 'computer-use'}:
         raise ValueError(f'未知附件执行器：{executor}')
-    plan = prepare_resource_acquisition(account_id, chat_id, int(local_id))
+    plan = prepare_resource_acquisition(account_id, chat_id, int(local_id), require_gui_identity=False)
     storage = get_account_storage(account_id)
     resources = storage.message_resources(chat_id, int(local_id))
     pending = pending_attachments(plan["entries"], resources)
     result = {"account_id": account_id, "chat_id": chat_id, "local_id": int(local_id),
+              "required_resources": [{'data_index': entry['data_index'], 'kind': {2: 'image', 4: 'video', 8: 'file'}[entry['datatype']]}
+                                     for entry in plan['entries'] if entry.get('datatype') in {2, 4, 8}],
               "resources": resources, "pending": pending, "complete": not pending, "transport": "cache"}
     if (not pending and not force_gui) or not allow_gui:
         return result
@@ -340,6 +353,7 @@ def acquire_message_resources(account_id: str, chat_id: str, local_id: int, *, a
         pending = pending_attachments(plan["entries"], resources)
         if not pending and not force_gui:
             return {**result, "resources": resources, "pending": [], "complete": True}
+        plan = prepare_resource_acquisition(account_id, chat_id, int(local_id))
         checked = check_account(account_id, [chat_id])
         if checked["recipients"].get(chat_id) != chat_id:
             raise ValueError("GUI 目标会话 ID 核验不一致")
@@ -368,10 +382,34 @@ def acquire_message_resources(account_id: str, chat_id: str, local_id: int, *, a
                 'executor': executor, 'gui': gui}, ensure_ascii=False))
         # Read back even when GUI reports failure; submitted downloads may have
         # completed and must not be lost/repeated during recovery.
-        poll_archive(storage)
-        resources = storage.message_resources(chat_id, int(local_id))
-        pending = pending_attachments(plan["entries"], resources)
+        readback_errors = []
+        # Archive synchronization and original-file export are independent:
+        # an account disappearing after the click need not make already
+        # downloaded bytes unreadable. Preserve the GUI's first failure too.
+        def failed_readback(phase: str, exc: Exception) -> None:
+            evidence = {"phase": phase, "error_type": type(exc).__name__, "error": str(exc)[:300]}
+            if isinstance(diagnostics := getattr(exc, 'diagnostics', None), dict):
+                evidence['diagnostics'] = diagnostics
+            readback_errors.append(evidence)
+
+        try:
+            poll_archive(storage)
+        except Exception as exc:
+            failed_readback('archive_refresh', exc)
+        readback_verified = False
+        try:
+            resources = storage.message_resources(chat_id, int(local_id))
+            pending = pending_attachments(plan["entries"], resources)
+            readback_verified = True
+        except Exception as exc:
+            failed_readback('resource_export', exc)
+        if readback_errors:
+            logger.warning('WeChat attachment readback failed: %s', json.dumps({
+                'account_id': account_id, 'chat_id': chat_id, 'local_id': int(local_id),
+                'readback_errors': readback_errors}, ensure_ascii=False))
         verified = gui.get("target_verified") is True and gui.get("restored") is True and not stop.is_set()
         return {**result, "resources": resources, "pending": pending,
-                "complete": not pending and verified, "transport": executor if gui_download is None else "injected",
-                "gui": gui, "target_verified": gui.get("target_verified") is True}
+                "complete": not pending and verified and readback_verified,
+                "transport": executor if gui_download is None else "injected",
+                "gui": gui, "target_verified": gui.get("target_verified") is True,
+                **({'readback_errors': readback_errors} if readback_errors else {})}

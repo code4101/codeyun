@@ -1,7 +1,58 @@
 import threading
+import pytest
 
 from backend.core.messaging.wechat_content import MessageContentResolver, attachments_loading, required_material_error
 from backend.core.messaging.wechat_direct.compose import render_event
+
+
+def test_loaded_batch_needs_each_original_identity_not_just_one_readable_file(tmp_path):
+    path = tmp_path / 'one.txt'
+    path.write_text('original', encoding='utf-8')
+    state = {'status': 'loaded', 'kind': 'merged_forward', 'required_resources': [
+        {'data_index': 1, 'kind': 'file'}, {'data_index': 2, 'kind': 'image'}],
+        'files': [{'data_index': '1', 'kind': 'file', 'path': str(path)}]}
+    message = {'attachments': state}
+    assert '清单不完整：2' in required_material_error([message], [])
+    state['files'].append({'data_index': '2', 'kind': 'file', 'path': str(path)})
+    assert required_material_error([message], [])  # Wrong kind cannot satisfy the image.
+    state['files'][-1]['kind'] = 'image'
+    assert required_material_error([message], []) is None
+    state['pending'] = [{'data_index': 3}]
+    assert '未完成' in required_material_error([message], [])
+
+
+def test_preflight_detects_truncated_and_same_size_replaced_original(tmp_path):
+    import hashlib
+    path = tmp_path / 'original.html'
+    original = b'<html>original</html>'
+    path.write_bytes(original)
+    message = {'message_type': 49, 'text': '<msg><appmsg><type>6</type></appmsg></msg>',
+        'attachments': {'kind': 'file', 'status': 'loaded', 'files': [{'path': str(path),
+            'size': len(original), 'md5': hashlib.md5(original).hexdigest()}]}}
+    assert required_material_error([message], []) is None
+    path.write_bytes(b'partial')
+    assert '变化' in required_material_error([message], [])
+    path.write_bytes(b'x' * len(original))
+    assert '变化' in required_material_error([message], [])
+    message['attachments']['files'][0].pop('md5')
+    path.write_bytes(b'partial')
+    assert '大小不符' in required_material_error([message], [])
+
+
+def test_attachment_reader_preserves_readback_failure_without_losing_first_gui_error(monkeypatch):
+    from backend.core.messaging.wechat_content import acquire_attachments
+    from backend.core.messaging import wechat_resource_acquisition
+    errors = [{'phase': 'archive_refresh', 'error': 'refresh unavailable'}]
+    result = {'pending': [{'data_index': '0', 'kind': 'file'}], 'resources': {'items': []},
+              'readback_errors': errors, 'gui': {'error': 'cannot activate',
+                                              'diagnostics': {'reason': 'foreground_refused'}}}
+    monkeypatch.setattr(wechat_resource_acquisition, 'acquire_message_resources', lambda *a, **kw: result)
+    failure = acquire_attachments('account', 'chat', 5)
+    assert failure['status'] == 'failed' and 'cannot activate' in failure['error']
+    assert failure['diagnostics']['reason'] == 'foreground_refused'
+    assert failure['readback_errors'] == errors
+    result['gui'] = {}
+    assert acquire_attachments('account', 'chat', 5)['error'] == 'refresh unavailable'
 
 
 def test_attachment_failure_retains_original_gui_evidence(monkeypatch):
@@ -28,6 +79,29 @@ def test_attachment_exception_retains_failure_time_snapshot(monkeypatch):
     result = content.acquire_attachments('bot', 'room', 42)
     assert result['diagnostics'] == error.diagnostics
     assert result['error'].startswith('[target_window_closed]')
+
+
+def test_async_attachment_reader_exception_keeps_original_diagnostics():
+    evidence = {'reason': 'different_input_desktop', 'observed_at': 123,
+                'input_desktop': 'Winlogon', 'thread_desktop': 'Default'}
+    error = RuntimeError('x' * 500)
+    error.diagnostics = evidence
+    def reader(*identity):
+        raise error
+    message = {'local_id': 42, 'timestamp': 100, 'message_type': 49,
+               'text': '<msg><appmsg><type>6</type><title>a.txt</title></appmsg></msg>'}
+    resolver = MessageContentResolver(clock=lambda: 100, attachment_reader=reader)
+    try:
+        resolver.attach([message], 'bot', 'room')
+        resolver.attachment_jobs[('bot', 'room', 42)][0].result(timeout=3)
+        result = resolver.attach([message], 'bot', 'room')[0]['attachments']
+        assert result['diagnostics'] == evidence
+        assert result['error'].startswith('[different_input_desktop]')
+        assert len(result['error']) == 300
+        assert required_material_error([{**message, 'attachments': result}], [message]).startswith(
+            '[different_input_desktop]')
+    finally:
+        resolver.close()
 
 
 def test_received_video_loads_once_through_shared_attachment_pipeline():
@@ -258,14 +332,16 @@ def test_packed_quote_type_missing_original_blocks_and_new_request_sees_synced_s
         resolver.close()
 
 
-def test_explicit_manual_replay_can_prepare_old_files_and_quotes():
+def test_explicit_manual_replay_can_prepare_old_files_and_quotes(tmp_path):
     file = {'local_id': 5, 'timestamp': 1, 'message_type': 49,
             'text': '<msg><appmsg><type>6</type></appmsg></msg>'}
     quote = {'local_id': 10, 'timestamp': 1, 'message_type': 49,
              'text': '<msg><appmsg><type>57</type><refermsg><svrid>123</svrid>'
                      '</refermsg></appmsg></msg>'}
+    path = tmp_path / 'old.pdf'
+    path.write_bytes(b'original')
     resolver = MessageContentResolver(clock=lambda: 100_000, quote_reader=lambda *_: file,
-        attachment_reader=lambda *_: {'status': 'loaded', 'files': [{'path': 'old.pdf'}]})
+        attachment_reader=lambda *_: {'status': 'loaded', 'files': [{'path': str(path)}]})
     try:
         untouched = resolver.enrich([file], 'bot', 'room', private=False)
         assert '超过6小时' in untouched[0]['attachments']['error']
@@ -416,6 +492,7 @@ def test_fresh_task_retries_failed_original_once_and_old_cancel_cannot_stop_it()
         resolver.enrich([new], 'bot', 'room', private=False)
         assert entered.wait(3)
         resolver.cancel_request('bot', 'room', 'first')
+        resolver.cancel_attachments([message], 'bot', 'room')  # stale unowned compatibility caller
         resolver.cancel_attachments([old], 'bot', 'room')
         resolver.cancel_attachments([{'_attachment_request_id': 'first', 'quoted_source': message}], 'bot', 'room')
         release.set()
@@ -457,10 +534,50 @@ def test_file_preflight_has_no_keyword_bypass_and_checks_real_original(tmp_path)
     assert required_material_error([file], [question])  # 缓存状态成功，但原件已消失。
 
 
-def test_merged_forward_cannot_claim_success_with_missing_file_exports():
+def test_new_task_repairs_stale_success_once_and_reuses_readable_original(tmp_path):
+    path = tmp_path / 'original.html'
+    calls = []
+    def load(*args):
+        calls.append(args)
+        if len(calls) == 2:
+            return {'status': 'failed', 'error': 'temporarily offline'}
+        path.write_text('original', encoding='utf-8')
+        return {'status': 'loaded', 'files': [{'path': str(path)}]}
+    resolver = MessageContentResolver(clock=lambda: 100, attachment_reader=load)
+    base = {'local_id': 5, 'timestamp': 100, 'message_type': 49,
+            'text': '<msg><appmsg><type>6</type></appmsg></msg>'}
+    key = ('bot', 'room', 5)
+    def enrich(owner):
+        return resolver.enrich([{**base, '_attachment_request_id': owner}], 'bot', 'room', private=False)
+    try:
+        enrich('first')
+        resolver.attachment_jobs[key][0].result(timeout=3)
+        assert required_material_error(enrich('first'), []) is None
+        assert required_material_error(enrich('reuse'), []) is None
+        assert len(calls) == 1  # Existing readable material never redownloads.
+        path.unlink()
+        enrich('repair')
+        resolver.attachment_jobs[key][0].result(timeout=3)
+        for _ in range(3):
+            assert 'temporarily offline' in required_material_error(enrich('repair'), [])
+        assert len(calls) == 2  # A failed repair does not spin on each poll.
+        enrich('retry')
+        resolver.attachment_jobs[key][0].result(timeout=3)
+        assert required_material_error(enrich('retry'), []) is None
+        assert len(calls) == 3
+    finally:
+        resolver.close()
+
+
+@pytest.mark.parametrize('datatype', ['2', '4', '8'])
+@pytest.mark.parametrize('nested', [False, True])
+def test_merged_forward_cannot_claim_success_with_missing_file_exports(datatype, nested):
+    from xml.sax.saxutils import escape
+    record = f'<recordinfo><datalist><dataitem datatype="{datatype}"/></datalist></recordinfo>'
+    if nested:
+        record = '<recordinfo><dataitem datatype="17"><recordxml>' + escape(record) + '</recordxml></dataitem></recordinfo>'
     forward = {'message_type': 49, 'text': '<msg><appmsg><type>19</type><recorditem>'
-               '&lt;recordinfo&gt;&lt;datalist&gt;&lt;dataitem datatype="8"/&gt;'
-               '&lt;/datalist&gt;&lt;/recordinfo&gt;</recorditem></appmsg></msg>',
+               + escape(record) + '</recorditem></appmsg></msg>',
                'attachments': {'kind': 'merged_forward', 'status': 'loaded', 'files': []}}
     assert '没有原件路径' in required_material_error([forward], [])
     forward['text'] = '<msg><appmsg><type>19</type></appmsg></msg>'

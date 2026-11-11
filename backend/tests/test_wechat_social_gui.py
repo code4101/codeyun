@@ -29,7 +29,7 @@ def test_follow_click_once_and_verify_ui(monkeypatch):
     monkeypatch.setattr(official, '_uia_controls', lambda *_: [SimpleNamespace(
         Name='已关注' if clicked else '关注', ControlTypeName='ButtonControl')])
     monkeypatch.setattr(official, '_click_control', lambda *_: clicked.append(True))
-    result = official.ensure_followed(SimpleNamespace(frames=[]), page, 'gh_test')
+    result = official.ensure_followed(SimpleNamespace(frames=[], windows=SimpleNamespace()), page, 'gh_test')
     assert result['followed'] and result['changed'] and len(clicked) == 1
 
 

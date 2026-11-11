@@ -103,6 +103,9 @@ class DirectStore:
                 CREATE TABLE IF NOT EXISTS manual_replies(
                     chat_key TEXT NOT NULL, local_id INTEGER NOT NULL, event TEXT NOT NULL,
                     turn_id INTEGER, PRIMARY KEY(chat_key,local_id));
+                CREATE TABLE IF NOT EXISTS deferred_wake(
+                    chat_key TEXT NOT NULL, seq INTEGER NOT NULL, context TEXT NOT NULL,
+                    created REAL NOT NULL, PRIMARY KEY(chat_key,seq));
             """)
             migrations = {'chats': {'awake_until': 'REAL NOT NULL DEFAULT 0'}, 'turns': {
                 'delivery_context': 'TEXT', 'request_seqs': "TEXT NOT NULL DEFAULT '[]'", 'replay_of': 'INTEGER',
@@ -165,6 +168,68 @@ class DirectStore:
             return row[0] if row else 0
 
     # ---- 轮次 ----
+    def defer_wake(self, key: str, seq: int, *, bot_name: str, last_reply: str, recent: list[str],
+                   source_turn_id: int | None = None):
+        """Persist original judgment context, independently of the submission cursor.
+
+        Message content/identity stays in the inbox and is revalidated on recovery.
+        Repeated polls never replace the original context with a later reply.
+        """
+        context = {'bot_name': bot_name, 'last_reply': last_reply, 'recent': recent, 'source_turn_id': source_turn_id}
+        with self.transaction() as conn:
+            conn.execute('INSERT OR IGNORE INTO deferred_wake VALUES(?,?,?,?)',
+                         (key, seq, json.dumps(context), time.time()))
+
+    def deferred_wakes(self, key: str, *, through: int | None = None) -> list[dict]:
+        with self.transaction(write=False) as conn:
+            rows = conn.execute('SELECT seq,context FROM deferred_wake WHERE chat_key=?'
+                                + (' AND seq<=?' if through is not None else '') + ' ORDER BY seq',
+                                (key,) if through is None else (key, through)).fetchall()
+            return [{'seq': r['seq'], **json.loads(r['context'])} for r in rows]
+
+    def discard_deferred_wakes(self, key: str):
+        """Explicitly disabling the bot/follow policy cancels pending judgments."""
+        with self.transaction() as conn:
+            conn.execute('DELETE FROM deferred_wake WHERE chat_key=?', (key,))
+
+    def discard_wake_recovery(self, key: str):
+        """Owner reset cancels unclaimed automatic recoveries, preserving explicit replays."""
+        with self.transaction() as conn:
+            conn.execute('DELETE FROM deferred_wake WHERE chat_key=?', (key,))
+            conn.execute("DELETE FROM manual_replies WHERE chat_key=? AND turn_id IS NULL "
+                         "AND json_extract(event,'$._wake_recovery')=1", (key,))
+
+    def deferred_wake_status(self, key: str) -> dict:
+        """Bounded operational evidence, independent of worker heartbeat; no message/context text."""
+        with self.transaction(write=False) as conn:
+            count, oldest = conn.execute('SELECT COUNT(*),MIN(created) FROM deferred_wake WHERE chat_key=?',
+                                         (key,)).fetchone()
+            seqs = [r[0] for r in conn.execute('SELECT seq FROM deferred_wake WHERE chat_key=? ORDER BY seq LIMIT 20',
+                                              (key,))]
+            return {'count': count, 'oldest_at': oldest, 'seqs': seqs, 'truncated': count > len(seqs)}
+
+    def resolve_deferred_wake(self, key: str, seq: int, *, event: dict | None = None):
+        """Atomically discard a decided candidate or queue its exact recovered request.
+
+        Accepted requests and existing explicit replays are never duplicated or
+        overwritten. A recovered request keeps the original sender's authority.
+        """
+        if event is not None and (event.get('seq') != seq or int(event.get('local_id') or 0) <= 0):
+            raise ValueError('恢复候选消息身份不一致')
+        with self.transaction() as conn:
+            candidate = conn.execute('SELECT context FROM deferred_wake WHERE chat_key=? AND seq=?', (key, seq)).fetchone()
+            if not candidate:
+                return
+            accepted = conn.execute('SELECT 1 FROM turns t,json_each(t.request_seqs) r '
+                'WHERE t.chat_key=? AND t.accepted IS NOT NULL AND r.value=? LIMIT 1', (key, seq)).fetchone()
+            if event is not None and not accepted:
+                recovered = {**event, '_manual_reply_attempt': uuid.uuid4().hex, '_wake_recovery': True}
+                if source := json.loads(candidate['context']).get('source_turn_id'):
+                    recovered['_wake_source_turn_id'] = source
+                conn.execute('INSERT OR IGNORE INTO manual_replies VALUES(?,?,?,NULL)',
+                             (key, int(event['local_id']), json.dumps(recovered)))
+            conn.execute('DELETE FROM deferred_wake WHERE chat_key=? AND seq=?', (key, seq))
+
     def queue_manual_reply(self, key: str, event: dict, *, retry_turn_id: int | None = None) -> dict:
         """Queue a replay; retry_turn_id reopens only that completed attempt, idempotently."""
         local_id = int(event['local_id'])
@@ -443,6 +508,26 @@ class DirectStore:
         return self._one_turn("SELECT * FROM turns WHERE chat_key=? AND status='replied' ORDER BY id DESC LIMIT 1",
                               (key,))
 
+    def last_visible_reply(self, key: str) -> dict | None:
+        """Latest actually delivered reply, including material-failure replies.
+
+        Task success is not delivery evidence. Never anchor a followup to an
+        unsent draft, uncertain segment, operational notice or silent turn.
+        Legacy successful turns without any send receipts retain their old contract.
+        """
+        turn = self._one_turn("SELECT t.* FROM turns t WHERE t.chat_key=? AND EXISTS ("
+            "SELECT 1 FROM sends s WHERE s.turn_id=t.id AND s.kind='reply' AND s.status='sent') "
+            "ORDER BY (SELECT MAX(s.id) FROM sends s WHERE s.turn_id=t.id AND s.kind='reply' "
+            "AND s.status='sent') DESC LIMIT 1", (key,))
+        if turn:
+            text = ''.join(row['text'] for row in self.sends(turn['id'])
+                           if row['kind'] == 'reply' and row['status'] == 'sent')
+            return {'id': turn['id'], 'sent_text': text}
+        turn = self._one_turn("SELECT t.* FROM turns t WHERE t.chat_key=? AND t.status='replied' "
+            "AND trim(COALESCE(t.sent_text,''))!='' AND NOT EXISTS ("
+            "SELECT 1 FROM sends s WHERE s.turn_id=t.id) ORDER BY t.id DESC LIMIT 1", (key,))
+        return {'id': turn['id'], 'sent_text': turn['sent_text']} if turn else None
+
     def previous_summary(self, key: str) -> str | None:
         """上一轮已发出的回复若是转述版，返回实际发出的摘要文本。"""
         turn = self.last_replied_turn(key)
@@ -585,10 +670,12 @@ class DirectStore:
         for chat in chats:
             turn = self.latest_turn(chat['key'])
             delivery = self.delivery_status(chat['key'])
+            pending = self.deferred_wake_status(chat['key'])
             result.append({'key': chat['key'], 'title': chat['title'], 'enabled': chat['enabled'],
                            'turn_id': turn['id'] if turn else None,
                            'turn_started_at': turn['started'] if turn else None,
                            'turn_finished_at': turn['finished'] if turn else None,
                            **delivery,
+                           **({'pending_wake': pending} if pending['count'] else {}),
                            'last_error': ('附件或回复发送失败' if delivery['failed_send_ids'] else turn.get('error') if turn else None)})
         return result

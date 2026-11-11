@@ -197,6 +197,27 @@ def test_context_window_one_hour_padded_to_ten_capped_at_fifty():
     assert len(selected) == 50 and selected[0]['seq'] == 120 and through == 169
 
 
+@pytest.mark.parametrize('implicit', [False, True])
+def test_backlog_cap_never_skips_an_earlier_request(implicit):
+    events = [event(i, '问题' if i in {1, 61} else '群聊背景',
+                    mentions=[BOT] if i in {1, 61} and not implicit else [], ts=T0)
+              for i in range(1, 62)]
+    pending = frozenset({1, 61}) if implicit else frozenset()
+    selected, through = compose.select_submission(events, chat(), cursor=0, now=T0 + 7200,
+                                                   implicit=pending)
+    assert [m['seq'] for m in selected] == list(range(1, 51)) and through == 50
+    selected, through = compose.select_submission(events, chat(), cursor=through, now=T0 + 7200,
+                                                   implicit=pending)
+    assert 61 in [m['seq'] for m in selected] and through == 61
+
+
+@pytest.mark.parametrize('settings', [{'kind': 'private'}, {'trigger_mode': 'all'}])
+def test_private_and_all_mode_backlogs_are_fifo(settings):
+    events = [event(i, f'问题{i}') for i in range(1, 62)]
+    selected, through = compose.select_submission(events, chat(**settings), cursor=0, now=T0)
+    assert [m['seq'] for m in selected] == list(range(1, 51)) and through == 50
+
+
 def test_group_submission_splits_background_and_focus():
     events = [event(1, '今天谁值班', name='甲'), event(2, '@管家 帮我查考勤', name='乙', mentions=[BOT], ts=T0 + 60),
               event(3, '还有上周的', name='乙', ts=T0 + 120)]

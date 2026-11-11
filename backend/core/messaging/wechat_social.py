@@ -57,8 +57,28 @@ def retain_scene_failure(error: Exception, owner: str) -> str | None:
     return str(path)
 
 
+class _CancellationSignal:
+    """Event interface for durable job cancellation, without a polling thread.
+
+    The callback's original exception propagates, preserving the job runtime's
+    cancellation type instead of converting it into a generic GUI failure.
+    """
+    def __init__(self, event, check):
+        self.event, self.check = event, check
+
+    def is_set(self):
+        self.check()
+        return self.event.is_set()
+
+    def wait(self, timeout):
+        if self.is_set():
+            return True
+        self.event.wait(timeout)
+        return self.is_set()
+
+
 def _run_gui(sender_account_id: str, owner: str, action: Callable, *, stop_event: threading.Event | None = None,
-             appex: bool = False) -> Any:
+             appex: bool = False, cancel_check: Callable | None = None) -> Any:
     """``action(context)`` on the verified account's windows; back on the chat tab afterwards."""
     from pyxllib.autogui.wechat_accounts import check_account
     from backend.core.devices.ui_automation import ensure_ui_automation_thread_context
@@ -67,11 +87,13 @@ def _run_gui(sender_account_id: str, owner: str, action: Callable, *, stop_event
     from backend.core.messaging.wechat_vision.window import WeChatWindows
 
     stop = stop_event or threading.Event()
+    if cancel_check:
+        stop = _CancellationSignal(stop, cancel_check)
     with hold_resource(DESKTOP_GUI_RESOURCE, f'{owner}:{sender_account_id}', stop_event=stop) as lease:
         checked = check_account(sender_account_id, [])
         lease.check()
         with ensure_ui_automation_thread_context(), \
-                WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+                WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
             context = WeChatContext(windows)
             try:
                 if appex:
@@ -262,6 +284,11 @@ def read_latest_official_articles(name: str, *, sender_account_id: str,
         if identity['username'] != expected_username:
             raise ValueError('公众号 ID 与预期不符')
         items = official.read_history(context, page, max_items=max_items)
+        if not items:
+            raise ValueError('公众号历史列表未读取到文章，无法确认最新文章')
+        titles = [official.norm(item['title']) for item in items]
+        if len(set(titles)) != len(titles):
+            raise ValueError('历史列表存在同名文章，当前标题定位无法唯一核验，未打开文章')
         result = []
         for index, item in enumerate(items):
             if cancel_check:
@@ -269,18 +296,25 @@ def read_latest_official_articles(name: str, *, sender_account_id: str,
             if progress:
                 progress(index, len(items), item['title'])
             try:
-                if index:
-                    page = official.search_official_profile(context, name)
-                    if official.profile_identity(page)['username'] != expected_username:
-                        raise ValueError('公众号身份发生变化')
+                # read_history may have scrolled/virtualized the initial page.
+                # Reopen even for the first title; never click stale UIA controls.
+                page = official.search_official_profile(context, name)
+                if official.profile_identity(page)['username'] != expected_username:
+                    raise ValueError('公众号身份发生变化')
                 article = official.open_history_article(context, page, item['title'])
                 url = fetch_url(article['observed_url'])
                 saved = record_browser_article(url, article['text'], observed_url=url,
                                                 title=article['title'], scope=sender_account_id)
                 result.append({**item, **saved})
+            except InterruptedError:
+                # Cancellation can originate inside a GUI/read provider, not
+                # only from the explicit checks between articles.
+                raise
             except Exception as exc:
                 if not result:
                     raise
+                if cancel_check:
+                    cancel_check()  # provider/input cancellation must remain job cancellation
                 # Earlier originals are already durably cached. Return their
                 # manifest and stop; never silently claim the batch completed.
                 evidence = None
@@ -297,7 +331,7 @@ def read_latest_official_articles(name: str, *, sender_account_id: str,
             progress(len(items), len(items), '')
         return {**identity, 'articles': result, 'transport': 'wechat-ocr-uia',
                 'complete': True, 'requested_count': max_items, 'pending_titles': []}
-    return _run_gui(sender_account_id, 'wechat-official-latest', action, appex=True)
+    return _run_gui(sender_account_id, 'wechat-official-latest', action, appex=True, cancel_check=cancel_check)
 
 def read_official_history(name: str, *, sender_account_id: str, max_items: int = 20,
                           stop_event: threading.Event | None = None) -> dict:

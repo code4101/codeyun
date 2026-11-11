@@ -96,6 +96,7 @@ def redeem_gameplay_exchange_shop(context, *, refresh_detail, run_date,
         shop_base_id=shop_base_id,
         cost_item_id=cost_item_id,
         offers=offers, reserve=planning['reserved_tokens'],
+        scrolled_rows=True,
         refresh_detail=refresh_detail, wallet_currency_type=wallet_currency_type)
     result = yield from policy.buy_current_shop(context)
     final = refresh_detail()

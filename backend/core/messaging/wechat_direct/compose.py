@@ -106,12 +106,15 @@ def submit_due(*, first_trigger_at: float, last_message_at: float, now: float, d
 
 def select_submission(events: list[dict], chat: dict, *, cursor: int, now: float, command_seqs=frozenset(),
                       window: float = CONTEXT_WINDOW_SECONDS, min_count: int = CONTEXT_MIN_COUNT,
-                      limit: int = SUBMIT_LIMIT) -> tuple[list[dict], int]:
-    """未提交消息中最近 window 秒内的；不足 min_count 条往前补到 min_count；最多 limit 条（留最近的）。
+                      limit: int = SUBMIT_LIMIT, implicit=frozenset()) -> tuple[list[dict], int]:
+    """背景保留最近 window 秒，不足 min_count 条补齐；明确请求按原顺序保留。
 
-    返回 (选中的消息, 本次应推进到的 seq)。推进位置覆盖未选中的更早消息和被排除的命令/自身消息，
-    它们此后不再提交。
+    最多 limit 条。较早请求不能被末尾背景挤掉：从该请求之前的有限背景
+    开始分批，游标只推进到当前批次，余下请求留给后续批次或当前任务续接。
+    已触发请求受此保护；未触发的旧背景仍按窗口裁剪。
     """
+    if limit < 1:
+        raise ValueError('消息批次容量须大于 0')
     after = [e for e in events if e['seq'] > cursor and e.get('chat_id') == chat['chat_id']]
     self_through = max((e['seq'] for e in after if is_self_request(e, chat)), default=0)
     # 自身交办可指向此前由同账号发出的附件；附件仅作背景，不单独触发任务。
@@ -120,8 +123,16 @@ def select_submission(events: list[dict], chat: dict, *, cursor: int, now: float
                       and e['seq'] not in command_seqs and attachment_kind(e)
                       and security.rejection_reason(e) is None)]
     recent = sum(1 for e in candidates if now - float(e.get('timestamp') or 0) <= window)
-    selected = candidates[-min(limit, max(recent, min_count)):] if candidates else []
-    return selected, max((e['seq'] for e in after), default=cursor)
+    start = max(0, len(candidates) - min(limit, max(recent, min_count)))
+    requests = triggers(candidates, chat, command_seqs, implicit)
+    if requests:
+        first = next(i for i, e in enumerate(candidates) if e['seq'] == requests[0]['seq'])
+        if first < start:
+            start = max(0, first - min(max(0, min_count - 1), limit - 1))
+    selected = candidates[start:start + limit]
+    through = (selected[-1]['seq'] if selected and start + len(selected) < len(candidates)
+               else max((e['seq'] for e in after), default=cursor))
+    return selected, through
 
 
 def is_bare_mention(event: dict, chat: dict) -> bool:

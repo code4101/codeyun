@@ -29,6 +29,13 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 
+def raise_if_cancelled(windows) -> None:
+    """Check this operation's event/callback before observation or input; no GUI action."""
+    stop = getattr(windows, 'stop_event', None)
+    if stop is not None and stop.is_set():
+        raise InterruptedError('微信 GUI 任务已取消，未继续操作')
+
+
 def _finish_cleanup(failure, errors):
     """Preserve the first action failure; cleanup failures are secondary evidence."""
     if not errors:
@@ -87,9 +94,15 @@ def process_windows(pid: int, *, include_hidden: bool = False) -> list[int]:
     found: list[int] = []
 
     def collect(hwnd, _):
-        if ((include_hidden or win32gui.IsWindowVisible(hwnd))
-                and win32process.GetWindowThreadProcessId(hwnd)[1] == pid):
-            found.append(hwnd)
+        try:
+            if ((include_hidden or win32gui.IsWindowVisible(hwnd))
+                    and win32process.GetWindowThreadProcessId(hwnd)[1] == pid):
+                found.append(hwnd)
+        except Exception as exc:
+            if not win32gui.IsWindow(hwnd):
+                return True  # EnumWindows snapshot can outlive a closing popup.
+            from backend.core.devices.desktop_input import NativeInputError
+            raise NativeInputError('枚举微信窗口', exc, target_pid=pid, target_hwnd=hwnd) from exc
         return True
     win32gui.EnumWindows(collect, None)
     return found
@@ -511,6 +524,8 @@ class WeChatWindows:
         (``win32ui.error: DeleteDC failed``); each window gets one retry.
         """
         import win32gui
+        raise_if_cancelled(self)
+        from backend.core.devices.desktop_input import NativeInputError
         from backend.core.devices.window_capture_preview import capture_by_printwindow, get_capture_rect, looks_blank
         self._require_owned(self.main_hwnd)
         frames = []
@@ -520,6 +535,7 @@ class WeChatWindows:
             attempts = 4 if hwnd == self.main_hwnd else 2
             for attempt in range(attempts):
                 try:
+                    self._require_owned(hwnd)
                     if win32gui.IsIconic(hwnd):
                         break
                     image = capture_by_printwindow(hwnd, 'client')
@@ -533,7 +549,13 @@ class WeChatWindows:
                                               client=get_capture_rect(hwnd, 'client'),
                                               image=np.ascontiguousarray(image[:, :, :3])))
                     break
+                except NativeInputError:
+                    if hwnd != self.main_hwnd and not win32gui.IsWindow(hwnd):
+                        break  # transient popup closed; main identity remains pinned
+                    raise
                 except Exception:  # pywintypes.error / win32ui.error / OSError
+                    if hwnd == self.main_hwnd:
+                        self._require_owned(hwnd)
                     if not win32gui.IsWindow(hwnd):
                         break  # closed meanwhile: not part of this frame
                     if attempt == attempts - 1:
@@ -555,8 +577,7 @@ class WeChatWindows:
     def _input_gate(self) -> None:
         """Prologue of every input: this process must hold the desktop lease, no AppEx popped."""
         require_gui_lease()
-        if self.stop_event is not None and self.stop_event.is_set():
-            raise InterruptedError('微信 GUI 任务已取消，未继续输入')
+        raise_if_cancelled(self)
         self.guard_appex()
 
     def guard_appex(self) -> None:
@@ -583,11 +604,16 @@ class WeChatWindows:
     def _require_owned(self, hwnd: int) -> None:
         import win32gui
         import win32process
-        if not win32gui.IsWindow(hwnd) or win32process.GetWindowThreadProcessId(hwnd)[1] != self.pid:
-            from backend.core.devices.desktop_input import NativeInputError
-            raise NativeInputError('核验微信窗口',
-                RuntimeError('目标窗口不属于已核验的微信账号进程；原句柄失效或归属变化，须重新核验后重试'),
-                target_pid=self.pid, target_hwnd=hwnd)
+        from backend.core.devices.desktop_input import NativeInputError
+        # IsWindow is only a snapshot: the handle can disappear before querying
+        # its PID. Keep that native exception as the cause and attach evidence.
+        try:
+            if win32gui.IsWindow(hwnd) and win32process.GetWindowThreadProcessId(hwnd)[1] == self.pid:
+                return
+            raise RuntimeError('目标窗口不属于已核验的微信账号进程；原句柄失效或归属变化，须重新核验后重试')
+        except Exception as exc:
+            raise NativeInputError('核验微信窗口', exc,
+                                   target_pid=self.pid, target_hwnd=hwnd) from exc
 
     def _focus(self, hwnd: int) -> None:
         require_gui_lease()

@@ -77,6 +77,23 @@ def input_failure_reason(snapshot: dict) -> str:
     return 'native_input_failed'
 
 
+def desktop_input_status(*, target_pid: int) -> dict:
+    """Read-only preflight evidence; absence of a blocker never proves input works.
+
+    Omit cursor/foreground observations: operational diagnosis needs desktop and
+    session boundaries, not unrelated user activity. No focus/input is performed.
+    """
+    snapshot = input_diagnostics(target_pid=target_pid)
+    reason = snapshot['reason']
+    blocked = reason in {'target_window_closed', 'target_window_reassigned', 'different_windows_session',
+                         'different_input_desktop', 'input_desktop_unavailable'}
+    state = 'blocked' if blocked else 'unknown' if snapshot.get('errors') or reason == 'windows_only' else 'no_blocker_observed'
+    fields = ('observed_at', 'process_id', 'target_pid', 'session_id', 'target_session_id',
+              'thread_desktop', 'input_desktop', 'window_station', 'errors')
+    return {**{k: snapshot[k] for k in fields if k in snapshot}, 'state': state,
+            **({'reason': reason} if blocked else {})}
+
+
 class NativeInputError(RuntimeError):
     """A failed action with read-only evidence, retained by engineering API receipts."""
     def __init__(self, action: str, cause: Exception, *, target_pid=None, target_hwnd=None):

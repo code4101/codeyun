@@ -21,6 +21,9 @@ class ActivityPurchasePolicy:
     dialog_close: str = '关闭详情'
     dialog_confirm: str = '购买'
     current_price_right_ratio: float = 0.5
+    # Scrollable lists retain arbitrary offsets after dialogs close. Their row
+    # Shapes supply scale/columns; each observed title supplies the current y.
+    scrolled_rows: bool = False
 
     def read_snapshot(self):
         from backend.core.fanxiu.instrumentation.activity_shop import collect_activity_shop_runtime
@@ -134,7 +137,8 @@ class ActivityPurchasePolicy:
                     (*lines, *(t for t in tokens if str(t.get('text','')).isdigit())),
                     product_list_box=container,product_row_boxes=boxes,
                     expected_name=row['name'],expected_unit_price=row['token_cost'],
-                    current_price_right_ratio=self.current_price_right_ratio)
+                    current_price_right_ratio=self.current_price_right_ratio,
+                    scrolled_rows=self.scrolled_rows)
             except RuntimeError:
                 # Floating battle/effect text can cover the price without
                 # covering the unique product title. This only opens a
@@ -148,7 +152,7 @@ class ActivityPurchasePolicy:
                     try:
                         return resolve_exchange_shop_item(lines,
                             product_list_box=container, product_row_boxes=boxes,
-                            expected_name=row['name'])
+                            expected_name=row['name'],scrolled_rows=self.scrolled_rows)
                     except RuntimeError:
                         pass
                 if not self.repeated_row_template:

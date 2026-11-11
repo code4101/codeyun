@@ -44,6 +44,35 @@ def test_replay_cursor_and_task_progress_are_atomic_and_recoverable(store):
     assert recovered.get_meta("cursor:" + ATTENDANCE_ACCOUNT) == {"n": 1}
 
 
+def test_listener_partial_sweep_disconnect_resumes_durable_page_without_baseline(store):
+    from backend.core.messaging.wechat_agent import refresh_account_events
+    seen = []
+    class InterruptedSource:
+        def poll_updates(self, cursor):
+            seen.append(cursor)
+            if cursor is None:
+                return {'cursor': {'n': 1}, 'events': [message(1)], 'has_more': True}
+            raise OSError('account temporarily unavailable')
+    with pytest.raises(OSError, match='temporarily unavailable'):
+        refresh_account_events(store, ATTENDANCE_ACCOUNT, InterruptedSource())
+    assert seen == [None, {'n': 1}]
+    assert store.get_meta('cursor:' + ATTENDANCE_ACCOUNT) == {'n': 1}
+    resumed = AgentStore(store.path)
+    class RecoveredSource:
+        def poll_updates(self, cursor):
+            seen.append(cursor)
+            # Repeated source rows cannot duplicate an inbox event; the new
+            # attachment and its follow-up still arrive after a process reload.
+            return {'cursor': {'n': 3}, 'has_more': False, 'events': [message(1),
+                {**message(2, 'file card'), 'message_type': 49},
+                message(3, '@机器人 读一下刚才的文件', mentions=[ATTENDANCE_ACCOUNT])]}
+    assert refresh_account_events(resumed, ATTENDANCE_ACCOUNT, RecoveredSource()) == 2
+    assert seen[-1] == {'n': 1}
+    assert resumed.get_meta('cursor:' + ATTENDANCE_ACCOUNT) == {'n': 3}
+    rows = resumed.messages('test')
+    assert [row['message_id'] for row in rows] == ['123@chatroom:1', '123@chatroom:2', '123@chatroom:3']
+
+
 def test_reply_rejects_unseen_message_and_ignores_self_echo(store):
     ingest(store, message(1))
     ingest(store, message(2, "补充"))

@@ -186,12 +186,18 @@ def test_echo_verdict_matches_image_md5_and_file_name_size(tmp_path):
     img_row = {'sender_username': CHAT['account_id'], 'create_time': 1001, 'local_type_normalized': 3, 'local_id': 1,
                'message_text': f'<msg><img md5="{md5}" length="{size}"/></msg>'}
     file_row = {'sender_username': CHAT['account_id'], 'create_time': 1001, 'local_type_normalized': 49, 'local_id': 2,
-                'message_text': f'<msg><appmsg><title>b.pdf</title><totallen>{doc.stat().st_size}</totallen></appmsg></msg>'}
+                'message_text': f'<msg><appmsg><type>6</type><title>b.pdf</title><appattach><totallen>{doc.stat().st_size}</totallen></appattach></appmsg></msg>'}
     old_row = {**img_row, 'create_time': 900}
     other_sender = {**img_row, 'sender_username': 'wxid_human'}
     verdict = lambda item, rows: attachments.echo_verdict(CHAT, item, since, storage_factory=lambda a: Storage(rows))
     image_item, file_item = {'kind': 'image', 'path': str(image)}, {'kind': 'file', 'path': str(doc)}
     assert verdict(image_item, [img_row]) == 'sent'
+    upper_single_quote = {**img_row, 'message_text': f"<msg><img md5='{md5.upper()}'/></msg>"}
+    assert verdict(image_item, [upper_single_quote]) == 'sent'
+    thumb_only = {**img_row, 'message_text': f'<msg><img cdnthumbmd5="{md5}"/></msg>'}
+    assert verdict(image_item, [thumb_only]) == 'absent'
+    wrong_original = {**img_row, 'message_text': f'<msg><img md5="{"0" * 32}" cdnthumbmd5="{md5}"/></msg>'}
+    assert verdict(image_item, [wrong_original]) == 'absent'
     assert verdict(file_item, [file_row]) == 'sent'
     assert verdict(image_item, [old_row, other_sender]) == 'absent'  # 发送开始之前的、别人发的都不算
     length_only = {**img_row, 'message_text': f'<msg><img md5="{"0" * 32}" length="{size}"/></msg>'}

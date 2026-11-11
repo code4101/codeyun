@@ -107,7 +107,14 @@ def required_material_error(messages: list[dict], requests: list[dict]) -> str |
             continue
         if state.get('status') != 'loaded':
             return state.get('error') or '附件材料尚未完成加载'
+        if state.get('pending'):
+            return '附件仍有未完成加载的原件条目'
         files = state.get('files') or []
+        for required in state.get('required_resources') or []:
+            if not any(str(item.get('data_index')) == str(required['data_index'])
+                       and item.get('kind') == required['kind'] and item.get('variant') != 'thumbnail'
+                       for item in files):
+                return '附件原件清单不完整：' + str(required['data_index'])
         if not files:
             try:
                 needs_file = kind in {'file', 'image', 'video'} or forwarded_file_required(message)
@@ -123,14 +130,28 @@ def required_material_error(messages: list[dict], requests: list[dict]) -> str |
                 if not path:
                     raise OSError('missing path')
                 with Path(path).open('rb') as stream:
-                    stream.read(1)
+                    if item.get('md5'):
+                        import hashlib
+                        digest = hashlib.md5()
+                        size = 0
+                        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                            size += len(chunk)
+                            digest.update(chunk)
+                        if digest.hexdigest() != str(item['md5']).lower():
+                            return '附件原件内容已变化，须重新获取：' + str(path)
+                    else:
+                        import os
+                        size = os.fstat(stream.fileno()).st_size
+                        stream.read(1)
+                    if item.get('size') is not None and size != item['size']:
+                        return '附件原件大小不符，须重新获取：' + str(path)
             except (OSError, ValueError):
                 return '附件原件路径不可读取：' + str(path or '未提供路径')
     return None
 
 
 def forwarded_file_required(message: dict) -> bool:
-    """Prove whether metadata requires a file; incomplete inspection raises.
+    """Prove whether metadata requires original bytes; incomplete inspection raises.
 
     Escaped nested records need separate XML parses. Exhausting the budget or
     malformed metadata cannot prove a forward is text-only.
@@ -151,7 +172,7 @@ def forwarded_file_required(message: dict) -> bool:
             except ET.ParseError as exc:
                 raise ValueError('合并转发元数据无法解析，文件依赖尚未完整核验') from exc
             for node in root.iter():
-                if node.tag == 'dataitem' and node.get('datatype') == '8':
+                if node.tag == 'dataitem' and node.get('datatype') in {'2', '4', '8'}:
                     return True
                 if node.tag in {'recorditem', 'recordxml'} and node.text and node.text.lstrip().startswith('<'):
                     more.append(node.text)
@@ -227,18 +248,27 @@ def acquire_attachments(account: str, chat: str, local_id: int, *, executor: str
     except Exception as exc:
         return attachment_failure(f'{type(exc).__name__}: {exc}', getattr(exc, 'diagnostics', None))
     files = [{'data_index': item.get('data_index'), 'kind': item['export'].get('kind'),
-              'variant': item['export'].get('variant'), 'path': item['export'].get('stored_path')}
+              'variant': item['export'].get('variant'), 'path': item['export'].get('stored_path'),
+              **({key: value for key, value in {
+                  'md5': item['export'].get('md5'),
+                  'size': item['export'].get('decoded_size', item['export'].get('size'))}.items() if value is not None}
+                 if item['export'].get('kind') == 'file' else {})}
              for item in (result.get('resources') or {}).get('items', [])
              if (item.get('export') or {}).get('readable') and item['export'].get('variant') != 'thumbnail']
+    readback = {'readback_errors': result['readback_errors']} if result.get('readback_errors') else {}
+    if 'required_resources' in result:
+        readback['required_resources'] = result['required_resources']
     if result.get('pending'):
         gui = result.get('gui') or {}
         vision = gui.get('vision') or {}
-        error = gui.get('error') or gui.get('detail') or '附件未能下载'
+        error = (gui.get('error') or gui.get('detail') or
+                 next((item.get('error') for item in result.get('readback_errors', []) if item.get('error')), None)
+                 or '附件未能下载')
         if vision.get('error'):
             error = f"{error}；vision: {vision['error']}"
         return {**attachment_failure(error, gui.get('diagnostics')), 'files': files,
-                'pending': result['pending'], 'executor': result.get('transport')}
-    return {'status': 'loaded', 'files': files, 'executor': result.get('transport')}
+                'pending': result['pending'], 'executor': result.get('transport'), **readback}
+    return {'status': 'loaded', 'files': files, 'executor': result.get('transport'), **readback}
 
 
 def is_image_message(message: dict) -> bool:
@@ -352,6 +382,16 @@ class MessageContentResolver:
             request_id = ('task', owner_id)
         job = self.attachment_jobs.get(key)
         requests = self.attachment_requests.setdefault(key, set())
+        if (job is not None and job[0].done() and job[0].result().get('status') == 'loaded'
+                and request_id is not None and request_id not in requests):
+            # A receipt outlives its file when cache cleanup/moves occur. A new
+            # explicit request may repair that material once through the same
+            # cache-first provider; repeated polling must never redownload.
+            cached = {**message, 'attachments': {**job[0].result(), 'kind': kind}}
+            if required_material_error([cached], []):
+                job = None
+            else:
+                requests.add(request_id)
         if (job is not None and job[0].done() and job[0].result().get('status') == 'failed'
                 and (time.monotonic() - job[1] > ATTACHMENT_RETRY_SECONDS
                      or request_id is not None and request_id not in requests)):
@@ -378,7 +418,7 @@ class MessageContentResolver:
                       else self.attachment_reader(*key))
             return {'status': 'failed', 'error': '附件下载已取消'} if stop.is_set() else result
         except Exception as exc:
-            return {'status': 'failed', 'error': f'{type(exc).__name__}: {exc}'[:300]}
+            return attachment_failure(f'{type(exc).__name__}: {exc}', getattr(exc, 'diagnostics', None))
 
     def cancel_attachments(self, messages: list[dict], account: str, chat: str) -> None:
         """Cancel queued originals and interrupt running ones after their task gives up.
@@ -398,7 +438,7 @@ class MessageContentResolver:
                     # Root task ownership also covers its quote dependencies.
                     # A late legacy cleanup must not stop a replacement job.
                     expected = message.get('_attachment_request_id') or owner
-                    if expected and self.attachment_owners.get(key) != expected:
+                    if self.attachment_owners.get(key) != expected:
                         continue
                     self._cancel_attachment_job(key)
 

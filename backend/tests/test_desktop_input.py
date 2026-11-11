@@ -2,6 +2,19 @@
 from backend.core.devices import desktop_input as api
 
 
+def test_readonly_status_never_labels_unattempted_input_as_failure(monkeypatch):
+    snapshot = {'reason': 'native_input_failed', 'target_pid': 12, 'session_id': 2,
+                'target_session_id': 2, 'errors': {}, 'cursor': [1, 2], 'foreground': 9}
+    monkeypatch.setattr(api, 'input_diagnostics', lambda **kw: snapshot)
+    status = api.desktop_input_status(target_pid=12)
+    assert status['state'] == 'no_blocker_observed' and 'reason' not in status
+    assert 'cursor' not in status and 'foreground' not in status
+    snapshot.update(reason='different_windows_session', target_session_id=0)
+    assert api.desktop_input_status(target_pid=12)['state'] == 'blocked'
+    snapshot.update(reason='native_input_failed', errors={'session_id': 'denied'})
+    assert api.desktop_input_status(target_pid=12)['state'] == 'unknown'
+
+
 def test_failure_reason_requires_positive_evidence():
     assert api.input_failure_reason({}) == 'native_input_failed'
     assert api.input_failure_reason({'target_minimized': True}) == 'native_input_failed'

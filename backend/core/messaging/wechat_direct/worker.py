@@ -26,9 +26,14 @@ def select_relay(relay, chat: dict):
     """relay 可以是单个，或按 agent（cx/dot）分的字典；设了 peer 的聊天转交该设备的同名运行时。"""
     if not isinstance(relay, dict):
         return relay
-    if chat.get('peer') and 'peer' in relay:
+    if chat.get('peer'):
+        if 'peer' not in relay:
+            raise RuntimeError('已配置远端执行设备，但远端适配器不可用；未改用本机运行时')
         return relay['peer'].bind(chat['peer'], chat.get('agent', 'cx'))
-    return relay[chat.get('agent', 'cx')]
+    agent = chat.get('agent', 'cx')
+    if agent not in relay:
+        raise RuntimeError(f'配置的运行时 {agent} 不可用；未切换其他运行时')
+    return relay[agent]
 
 
 IDLE_TIMEOUT_SECONDS = session_relay.IDLE_TIMEOUT_SECONDS  # 无整轮超时；连续无事件才判卡死并续流
@@ -93,6 +98,8 @@ class DirectWorker:
         self.attempt: TaskAttempt | None = None
         self.attempt_lock = threading.RLock()
         self.wake = wake.WakeState()
+        self.wake_lock = threading.RLock()
+        self.wake_epoch = 0  # Explicit resets invalidate in-flight classifier results.
         self.wake.until = self.store.follow_until(self.key)
         self.judged: dict[int, bool] = {}  # 已判过的消息（每条只判一次）
         self.wake_retry_after: dict[int, float] = {}  # unavailable is not a negative decision
@@ -120,6 +127,7 @@ class DirectWorker:
             self.stop_event.wait(self.poll_seconds)
 
     def step(self) -> str:
+        admission_epoch = self.wake_epoch
         if self.attempt and self.attempt.owner_cancelled and self.attempt.phase == 'preparing':
             return self._interrupt_preparation(self.attempt)
         chat = self.load_chat(self.key)
@@ -139,6 +147,8 @@ class DirectWorker:
             through = self.latest_seq(chat['account_id'], chat['chat_id'])
             self.store.ensure_chat(self.key, through)
             self.store.skip_through(self.key, through)
+            self.store.discard_deferred_wakes(self.key)
+            self.wake_retry_after.clear()
             self._reset()
             return 'disabled'
         ready = self.store.ready_reply(self.key)
@@ -159,9 +169,24 @@ class DirectWorker:
             self.cursor_ready = True
         cursor = self.store.cursor(self.key)
         manual = self.store.pending_manual_reply(self.key)
+        if self.attempt is None and manual is None:
+            self._recover_deferred_wake(chat, cursor)
+            manual = self.store.pending_manual_reply(self.key)
         if manual:
             selected = [manual]
             replay_error = None
+            if source_turn_id := manual.get('_wake_source_turn_id'):
+                try:
+                    source = self.store.turn(source_turn_id)
+                    if self.read_turn_inputs is None or source is None or source['chat_key'] != self.key:
+                        raise ValueError('恢复追问的原任务材料读取接口或身份无效')
+                    original = self.read_turn_inputs(self.key, source_turn_id)
+                    if {m['seq'] for m in original} != set(source['seqs']):
+                        raise ValueError('恢复追问的原任务消息归档不完整')
+                    selected = [{**m, 'history_only': True, '_manual_reply_attempt': manual['_manual_reply_attempt']}
+                                for m in original if m['seq'] != manual['seq']] + [manual]
+                except ValueError as exc:
+                    replay_error = str(exc)
             if retry_of := manual.get('_retry_turn_id'):
                 try:
                     if self.read_turn_inputs is None:
@@ -179,7 +204,10 @@ class DirectWorker:
             private = compose.is_private_like(chat, selected)
             attempt = self._begin_attempt(chat, selected, cursor, private,
                 identity=('manual', manual.get('_manual_reply_attempt'), manual['local_id']),
-                manual_local_id=int(manual['local_id']), retry_of=manual.get('_retry_turn_id'))
+                manual_local_id=int(manual['local_id']), retry_of=manual.get('_retry_turn_id'),
+                expected_wake_epoch=admission_epoch)
+            if attempt is None:
+                return 'stopped'
             selected = attempt.tag(selected)
             if replay_error:
                 selected = [{**manual, 'attachments': {'status': 'failed', 'kind': 'quote', 'error': replay_error}}]
@@ -218,7 +246,11 @@ class DirectWorker:
             events = admitted
         if events and chat.get('kind') == 'group':
             chat = self._refresh_auto_trigger(chat, events)
+        wake_epoch = self.wake_epoch
         self._judge_wake(chat, events, commands, cursor)
+        if self.wake_epoch != wake_epoch:
+            self._reset()
+            return 'stopped'
         if not compose.triggers(events, chat, commands, self.implicit):
             self._reset()
             return 'idle'
@@ -234,8 +266,11 @@ class DirectWorker:
             return 'debouncing'
         private = compose.is_private_like(chat, events)
         selected, through = compose.select_submission(events, chat, cursor=cursor, now=self.clock(),
-                                                      command_seqs=commands)
-        attempt = self._begin_attempt(chat, selected, through, private, identity=('automatic',))
+                                                      command_seqs=commands, implicit=frozenset(self.implicit))
+        attempt = self._begin_attempt(chat, selected, through, private, identity=('automatic',),
+                                      expected_wake_epoch=admission_epoch)
+        if attempt is None:
+            return 'stopped'
         selected = attempt.tag(selected)
         if self.enrich:
             selected = self.enrich(selected, chat['account_id'], chat['chat_id'], private=private)
@@ -270,13 +305,16 @@ class DirectWorker:
         if not keep_attempt and self.attempt:
             self._end_attempt(self.attempt)
 
-    def _begin_attempt(self, chat, selected, through, private, *, identity, manual_local_id=None, retry_of=None):
+    def _begin_attempt(self, chat, selected, through, private, *, identity, manual_local_id=None, retry_of=None,
+                       expected_wake_epoch=None):
         with self.attempt_lock:
             if self.attempt and self.attempt.owner_cancelled:
                 return self.attempt  # cancellation freezes its exact input boundary
         if self.attempt and self.attempt.identity != identity:
             self._end_attempt(self.attempt)
-        with self.attempt_lock:
+        with self.attempt_lock, self.wake_lock:
+            if expected_wake_epoch is not None and expected_wake_epoch != self.wake_epoch:
+                return None  # Reset raced with selection; no task/material/model has been admitted.
             if self.attempt is None:
                 self.attempt = TaskAttempt(identity=identity, chat=chat, through=through,
                     private=private, manual_local_id=manual_local_id, retry_of=retry_of)
@@ -419,7 +457,9 @@ class DirectWorker:
         if delivery:
             payload['text'] += '\n\n' + delivery
         if manual_local_id is not None:
-            payload['text'] += '\n工程操作：所有者指定补回复上面这一条群消息。按原发言人的权限处理，并直接回复这条。'
+            payload['text'] += ('\n工程恢复：唤醒判断服务已恢复，上面这条曾待判断的追问现已确认对你提问。'
+                                '按原发言人的权限处理，并直接回复这条。' if any(m.get('_wake_recovery') for m in selected)
+                                else '\n工程操作：所有者指定补回复上面这一条群消息。按原发言人的权限处理，并直接回复这条。')
             payload['manual_local_id'] = manual_local_id
         if retry_of is not None:
             payload['text'] += ('\n这是同一任务失败后的恢复：先核验已完成的操作与实际送达，'
@@ -689,8 +729,51 @@ class DirectWorker:
             raise
 
     # ---- 唤醒 ----
+    def _recover_deferred_wake(self, chat: dict, cursor: int):
+        """Recover candidates passed by a later hard mention, one per poll.
+
+        Judge with the original context, but re-read current inbox identity so
+        withdrawn messages and newly recognized commands cannot be resurrected.
+        The ordinary preparation/permission/delivery gates handle a yes result.
+        """
+        epoch = self.wake_epoch
+        if follow_minutes(chat) <= 0:
+            if self.store.deferred_wakes(self.key):
+                self.store.discard_deferred_wakes(self.key)
+            self.wake_retry_after.clear()
+            return
+        if self.monotonic() < self.wake_judge_retry_at:
+            return
+        pending = self.store.deferred_wakes(self.key, through=cursor)
+        if not pending:
+            return
+        new_events, new_commands = self.read_events(chat['account_id'], chat['chat_id'], cursor)
+        accepted = self.store.manually_accepted_seqs(self.key, cursor)
+        new_events = [event for event in new_events if event['seq'] not in accepted]
+        if compose.triggers(new_events, chat, new_commands, frozenset(self.implicit)):
+            return  # An old classifier timeout must not delay a new explicit request.
+        candidate = pending[0]
+        seq = candidate['seq']
+        events, commands = self.read_events(chat['account_id'], chat['chat_id'], seq - 1)
+        event = next((e for e in events if e['seq'] == seq), None)
+        hook = {'account_id': chat['account_id'], 'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]}
+        if event is None or not compose.is_conversational(event, chat, commands) or compose.addresses_other(event, hook):
+            self.store.resolve_deferred_wake(self.key, seq)
+            return
+        yes = wake.ask(self.wake_judge, bot_name=candidate['bot_name'], last_reply=candidate['last_reply'],
+                       recent=candidate['recent'], message=compose.render_event(event, []))
+        with self.wake_lock:
+            if self.wake_epoch != epoch:
+                return
+            if yes is None:
+                self.wake_judge_retry_at = self.monotonic() + wake.WAKE_RETRY_SECONDS
+                return
+            self.store.resolve_deferred_wake(self.key, seq, event=event if yes else None)
+            self.wake_retry_after.pop(seq, None)
+
     def _judge_wake(self, chat: dict, events: list[dict], commands, cursor: int):
         """按消息顺序更新唤醒：真 @ 计满；唤醒期间的其他群消息问 qwen，判「是」的并入触发。"""
+        epoch = self.wake_epoch
         self.judged = {seq: v for seq, v in self.judged.items() if seq > cursor}
         self.wake_retry_after = {seq: at for seq, at in self.wake_retry_after.items() if seq > cursor}
         self.implicit = {seq for seq in self.implicit if seq > cursor}
@@ -700,8 +783,17 @@ class DirectWorker:
             return  # 私聊、两人群每条都触发，不需要唤醒
         hook = {'account_id': chat['account_id'], 'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]}
         context = WakeContext(self, chat, events, commands, cursor)
-        # 已有明确点名时，之前尚未判定的闲聊只作背景，不必逐条等待本地模型。
-        # 从首条点名开始仍按原顺序判断，保留点名后的跟进和多个独立请求。
+        deferred = {item['seq']: item for item in self.store.deferred_wakes(self.key)}
+        def defer(event):
+            previous = self.store.last_visible_reply(self.key) or {}
+            last = previous.get('sent_text') or ''
+            recent = context.before(event['seq'], last_reply=last)
+            with self.wake_lock:
+                if self.wake_epoch == epoch:
+                    self.store.defer_wake(self.key, event['seq'], bot_name=chat['bot_name'], last_reply=last,
+                                          recent=recent, source_turn_id=previous.get('id'))
+        # 明确点名不等待之前的候选；窗口内的候选独立落盘，稍后判断。
+        # 窗口外旧背景和明确对别人说话的消息不获得恢复资格。
         first_hard = min((e['seq'] for e in events if compose.is_conversational(e, chat, commands)
                           and (compose.is_self_request(e, chat) or compose.is_hard(e, hook))), default=None)
         for event in events:
@@ -710,29 +802,40 @@ class DirectWorker:
             at = float(event.get('timestamp') or 0)
             if compose.is_self_request(event, chat) or compose.is_hard(event, hook):
                 self.judged[event['seq']] = True
+                self.store.resolve_deferred_wake(self.key, event['seq'])
                 self.wake.touch(at, minutes)
-            elif (first_hard is not None and event['seq'] < first_hard
-                  or minutes <= 0 or not self.wake.awake(at) or compose.addresses_other(event, hook)):
+            elif minutes <= 0 or not self.wake.awake(at) or compose.addresses_other(event, hook):
                 self.judged[event['seq']] = False
+                self.store.resolve_deferred_wake(self.key, event['seq'])
+            elif first_hard is not None and event['seq'] < first_hard:
+                defer(event)
+                continue  # Same-batch followups survive without delaying the hard request.
             else:
                 if self.monotonic() < self.wake_judge_retry_at:
                     self.wake_retry_after.setdefault(event['seq'], self.wake_judge_retry_at)
+                    defer(event)
                     continue
                 if self.monotonic() < self.wake_retry_after.get(event['seq'], 0):
                     continue
-                last = ((self.store.last_replied_turn(self.key) or {}).get('sent_text') or '')
-                yes = wake.ask(self.wake_judge, bot_name=chat['bot_name'], last_reply=last,
-                               recent=context.before(event['seq'], last_reply=last),
+                saved = deferred.get(event['seq'])
+                last = saved['last_reply'] if saved else ((self.store.last_visible_reply(self.key) or {}).get('sent_text') or '')
+                yes = wake.ask(self.wake_judge, bot_name=saved['bot_name'] if saved else chat['bot_name'], last_reply=last,
+                               recent=saved['recent'] if saved else context.before(event['seq'], last_reply=last),
                                message=compose.render_event(event, []))
-                if yes is None:
-                    self.wake_judge_retry_at = self.monotonic() + wake.WAKE_RETRY_SECONDS
-                    self.wake_retry_after[event['seq']] = self.wake_judge_retry_at
-                    continue
-                self.wake_retry_after.pop(event['seq'], None)
-                self.judged[event['seq']] = yes
-                if yes:
-                    self.implicit.add(event['seq'])
-                    self.wake.touch(at, minutes)
+                with self.wake_lock:
+                    if self.wake_epoch != epoch:
+                        return
+                    if yes is None:
+                        self.wake_judge_retry_at = self.monotonic() + wake.WAKE_RETRY_SECONDS
+                        self.wake_retry_after[event['seq']] = self.wake_judge_retry_at
+                        defer(event)
+                        continue
+                    self.store.resolve_deferred_wake(self.key, event['seq'])
+                    self.wake_retry_after.pop(event['seq'], None)
+                    self.judged[event['seq']] = yes
+                    if yes:
+                        self.implicit.add(event['seq'])
+                        self.wake.touch(at, minutes)
         self.store.set_follow_until(self.key, self.wake.until)
 
     def touch_wake(self, at: float | None = None):
@@ -743,12 +846,18 @@ class DirectWorker:
 
     def reset_wake(self, minutes: int):
         """/bot wake 改时长：0 立即关闭；正在唤醒中则从现在起按新值计满；未唤醒的不变（等下一次 @）。"""
-        now = self.clock()
-        if minutes <= 0:
-            self.wake.until = 0.0
-        elif self.wake.awake(now):
-            self.wake.until = now + minutes * 60
-        self.store.set_follow_until(self.key, self.wake.until)
+        with self.wake_lock:
+            self.wake_epoch += 1
+            now = self.clock()
+            if minutes <= 0:
+                self.wake.until = 0.0
+                self.store.discard_wake_recovery(self.key)
+                self.wake_retry_after.clear()
+                self.judged.clear()
+                self.implicit.clear()
+            elif self.wake.awake(now):
+                self.wake.until = now + minutes * 60
+            self.store.set_follow_until(self.key, self.wake.until)
 
     def wake_status(self, chat: dict) -> dict | None:
         """/status 用；私聊和两人群返回 None（不显示）。"""
@@ -780,10 +889,15 @@ class DirectWorker:
                 return {'phase': 'preparing', 'elapsed_seconds': elapsed,
                         'wait_seconds': self.preparation['wait_seconds'],
                         'latest': '正在定位消息并下载附件原件'}
-            if self.wake_retry_after:
+            pending_count = max(len(self.wake_retry_after), self.store.deferred_wake_status(self.key)['count'])
+            if pending_count:
                 return {'phase': 'judging', 'elapsed_seconds': 0,
+                        'judge_unavailable': self.monotonic() < self.wake_judge_retry_at,
+                        'pending_count': pending_count,
                         'wait_seconds': max(0, self.wake_judge_retry_at - self.monotonic()),
-                        'latest': f'唤醒判断服务暂不可用，{len(self.wake_retry_after)} 条候选消息等待重试'}
+                        'latest': (f'唤醒判断服务暂不可用，{pending_count} 条候选消息等待重试'
+                                   if self.monotonic() < self.wake_judge_retry_at
+                                   else f'{pending_count} 条候选消息等待唤醒判断')}
             return None
         now = self.clock()
         return {'turn_id': runtime['turn_id'], 'session_id': runtime['session_id'],

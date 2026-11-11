@@ -251,6 +251,19 @@ def read_wechat_agent_status():
     return wechat_agent_status()
 
 
+@router.get('/agent/diagnostics')
+def read_wechat_agent_diagnostics(user: User = Depends(get_current_active_user)):
+    """Owner-only operational findings, without roles, prompts or conversation bodies.
+
+    Uses the same read-only contract as ``scripts/wechat_agent.py doctor``;
+    a failed check is an explicit ``ok=false`` report, never a send or repair.
+    """
+    if not user.is_superuser:
+        raise HTTPException(status_code=403, detail='仅项目所有者可查看机器人诊断')
+    from backend.core.messaging.wechat_agent_doctor import diagnose_wechat_agent
+    return diagnose_wechat_agent()
+
+
 @router.post('/agent/direct/sends/{send_id}/resolve')
 def resolve_direct_send(send_id: int, request: WechatAgentReplyResolution,
                         user: User = Depends(get_current_active_user)):

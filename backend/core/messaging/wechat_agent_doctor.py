@@ -38,11 +38,21 @@ def build_diagnostics(status: dict, chats: list[dict]) -> dict:
         if not chat.get('enabled', True):
             continue
         if chat.get('status') in {'failed', 'uncertain'} or chat.get('failed_send_ids'):
-            issue('task_or_delivery_failed', chat.get('last_error') or chat['status'],
-                  chat_key=chat['key'], turn_id=chat.get('turn_id'))
+            issue('task_or_delivery_failed', chat.get('last_error') or chat.get('status') or '附件发送失败',
+                  chat_key=chat['key'], turn_id=chat.get('turn_id'),
+                  failed_send_ids=chat.get('failed_send_ids') or [])
+        if chat.get('uncertain_send_ids'):
+            issue('delivery_unconfirmed', '存在送达未确认的消息或附件；需核验回执，不能直接重发',
+                  chat_key=chat['key'], turn_id=chat.get('turn_id'),
+                  uncertain_send_ids=chat['uncertain_send_ids'])
         if (chat.get('runtime') or {}).get('phase') == 'judging':
-            issue('wake_judge_unavailable', chat['runtime'].get('latest') or '唤醒判断等待重试',
+            issue('wake_judge_unavailable' if chat['runtime'].get('judge_unavailable', True) else 'wake_judge_pending',
+                  chat['runtime'].get('latest') or '唤醒判断等待重试',
                   chat_key=chat['key'])
+        elif (pending := chat.get('pending_wake') or {}).get('count'):
+            issue('wake_judge_pending', '持久化候选尚未完成判断；不依赖工作线程心跳',
+                  chat_key=chat['key'], pending_count=pending['count'], seqs=pending.get('seqs', []),
+                  oldest_at=pending.get('oldest_at'), truncated=pending.get('truncated', False))
     # Preserve provider/service failures that do not belong to a specific chat.
     if status.get('last_error'):
         issue('service_error', status['last_error'])
@@ -60,4 +70,18 @@ def build_diagnostics(status: dict, chats: list[dict]) -> dict:
 def diagnose_wechat_agent() -> dict:
     from backend.core.messaging.wechat_agent import wechat_agent_status
     from backend.core.messaging.wechat_direct.config import load_config
-    return build_diagnostics(wechat_agent_status(), load_config()['chats'])
+    result = build_diagnostics(wechat_agent_status(), load_config()['chats'])
+    from backend.core.devices.desktop_input import desktop_input_status
+    observations = []
+    for pid in result['native_transport'].get('pids', []):
+        try:
+            observations.append(desktop_input_status(target_pid=pid))
+        except Exception as exc:
+            observations.append({'target_pid': pid, 'state': 'unknown', 'error_type': type(exc).__name__})
+    result['desktop_observations'] = observations
+    for observation in observations:
+        if observation['state'] == 'blocked':
+            result['findings'].append({'code': 'desktop_input_blocked', 'detail': observation['reason'],
+                                       'target_pid': observation['target_pid']})
+            result['ok'] = False
+    return result

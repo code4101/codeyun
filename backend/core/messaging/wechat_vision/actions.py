@@ -40,7 +40,7 @@ import win32con
 
 from .context import SceneNotFound, WeChatContext
 from .match import scan_scaled
-from .window import WeChatWindows, require_gui_lease
+from .window import WeChatWindows, require_gui_lease, raise_if_cancelled
 
 CHAT_SECTIONS = {'联系人', '群聊', '功能', '最常使用'}
 OTHER_SECTIONS = {'聊天记录', '聊天文件', '更多', '搜索网络结果', '公众号', '服务号', '小程序', '文章', '视频号', '搜一搜', '订阅号'}
@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 
 
 def gui_entry(action):
-    """Refuse a UI-changing action up front unless this process holds the desktop lease.
+    """Refuse an action without the desktop lease or after operation cancellation.
 
     Window inputs re-check it per event; this gate stops a probe before any
     capture/OCR work. Scripted test contexts (no real WeChatWindows) pass.
@@ -57,6 +57,7 @@ def gui_entry(action):
     def gated(context, *args, **kwargs):
         if isinstance(getattr(context, 'windows', None), WeChatWindows):
             require_gui_lease()
+            raise_if_cancelled(context.windows)
         return action(context, *args, **kwargs)
     return gated
 

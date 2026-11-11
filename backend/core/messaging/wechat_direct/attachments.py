@@ -2,14 +2,13 @@
 
 - 指令须单独一行、写绝对路径；代码块里的不算；重复去重。正文剥掉指令后照常转述/发送。
 - 附件在每个聊天自己的附件线程里逐个发送（send_attachment 内部自取 DESKTOP_GUI_RESOURCE 锁，
-  这里不取锁）；失败记 failed，不重试，也不重发正文。
+  这里不取锁）；只有提供方确认未提交才有限重试，不重发正文。
 - 只读轮次（非 writers 触发、/btw）只能发聊天工作目录内的文件，防止把任意本地文件发出去。
 """
 from __future__ import annotations
 
 import hashlib
 import logging
-import re
 from pathlib import Path
 
 from backend.core.messaging.wechat_media_delivery import FILE_MARKER, IMAGE_MARKER, file_path, image_path
@@ -73,8 +72,48 @@ def failure_reason(exc: BaseException | None, *, uncertain: bool = False) -> str
 
 
 def file_digest(path: Path) -> tuple[int, str]:
-    data = Path(path).read_bytes()
-    return len(data), hashlib.md5(data).hexdigest()
+    """Hash a delivery original with bounded memory, counting the bytes read.
+
+    Counting the same stream avoids pairing a pre-read stat size with a newer
+    file's digest. Multiple chats may verify large files concurrently.
+    """
+    size, digest = 0, hashlib.md5()
+    with Path(path).open('rb') as stream:
+        while chunk := stream.read(1024 * 1024):
+            size += len(chunk)
+            digest.update(chunk)
+    return size, digest.hexdigest()
+
+
+def file_echo_matches(text: str, *, name: str, size: int, md5: str) -> bool:
+    """Match a native file card, decoding XML entities/CDATA before comparing.
+
+    An absent digest may use name/size evidence; a present invalid or different
+    digest must never be treated as absent.
+    """
+    from xml.etree import ElementTree as ET
+    try:
+        root = ET.fromstring(text)
+        app = root if root.tag == 'appmsg' else root.find('./appmsg')
+        if app is None or (app.findtext('type') or '').strip() != '6':
+            return False
+        actual_size = int((app.findtext('./appattach/totallen') or '').strip())
+        digests = [(node.text or '').strip() for node in [*app.findall('md5'), *app.findall('./appattach/md5')]]
+        return (app.findtext('title') == name and actual_size == size
+                and all(not value or value.lower() == md5.lower() for value in digests))
+    except (ET.ParseError, ValueError):
+        return False
+
+
+def image_echo_matches(text: str, *, md5: str) -> bool:
+    """Only the original image's md5 attribute proves delivery, never thumb MD5."""
+    from xml.etree import ElementTree as ET
+    try:
+        root = ET.fromstring(text)
+        node = root if root.tag == 'img' else root.find('./img')
+        return node is not None and (node.get('md5') or '').strip().lower() == md5.lower()
+    except ET.ParseError:
+        return False
 
 
 def echo_verdict(chat: dict, item: dict, since: float, *, storage_factory=None) -> str | None:
@@ -105,12 +144,10 @@ def echo_verdict(chat: dict, item: dict, since: float, *, storage_factory=None) 
                 return 'sent'
             if item['kind'] == 'image' and row.get('local_type_normalized') == 3:
                 # 实测：回显 img 的 md5 与本地原图一致；length 不等于原图字节数，不能用来判断
-                if re.search(rf'md5="{md5}"', text):
+                if image_echo_matches(text, md5=md5):
                     return 'sent'
-            if item['kind'] == 'file' and f'<title>{path.name}</title>' in text and f'<totallen>{size}</totallen>' in text:
-                found_md5 = re.search(r'<md5>([0-9a-f]{32})</md5>', text)
-                if not found_md5 or found_md5.group(1) == md5:
-                    return 'sent'
+            if item['kind'] == 'file' and file_echo_matches(text, name=path.name, size=size, md5=md5):
+                return 'sent'
             resources = storage.message_resources(chat['chat_id'], row['local_id'])
             for export in [i.get('export') or {} for i in resources.get('items', [])]:
                 if not export.get('readable') or not export.get('stored_path'):
@@ -154,14 +191,26 @@ def send_one(chat: dict, item: dict, *, attachment_sender, verify, stop_event, w
         except Exception as exc:
             committed = getattr(exc, 'committed', None)
             entry = {'error': f'{type(exc).__name__}: {exc}'[:300], 'committed': committed}
+            if isinstance(getattr(exc, 'diagnostics', None), dict):
+                entry['diagnostics'] = exc.diagnostics
             attempts.append(entry)
             if committed is not False:  # 已提交或无法判断：一律先回读
-                verdict = verify(chat, item, since)
+                def readback():
+                    # A custom/provider reader can itself fail. Missing evidence
+                    # never proves non-delivery or invalidates other batch items.
+                    try:
+                        return verify(chat, item, since)
+                    except Exception as read_error:
+                        entry.setdefault('readback_errors', []).append(
+                            f'{type(read_error).__name__}: {read_error}'[:300])
+                        logger.warning('wechat attachment readback raised: %s', read_error)
+                        return None
+                verdict = readback()
                 if verdict != 'sent':
                     if wait(stop_event, readback_wait):
                         verdict = None
                     else:
-                        second = verify(chat, item, since)
+                        second = readback()
                         verdict = second if second == 'sent' or (verdict == 'absent' and second == 'absent') else None
                 entry['readback'] = verdict
                 if verdict == 'sent':

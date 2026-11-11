@@ -180,6 +180,7 @@ def _read_stable_store_scan(
 ) -> tuple[str, ActivityStoreRegionScan]:
     deadline = time.monotonic() + max(0.5, float(stability_timeout_seconds))
     previous_scan: ActivityStoreRegionScan | None = None
+    stability_started = False
     while True:
         _wait_scene_match = yield from context.wait_scene([int(scene_id)], label=f'活动商店：识别 #{scene_id}', wait=5.0, required=False)
         (current_scene, score, frame) = (
@@ -194,6 +195,14 @@ def _read_stable_store_scan(
                 padding=0,
             )
             scan = scan_activity_store_region(tokens)
+            # Scene readiness can consume the entire recognition budget (for
+            # example when a purchase toast hides the scene marker). Stability
+            # needs two observations: start its budget at the first valid scan,
+            # not before waiting for that scan. Reset only once so changing
+            # prices or a disappearing page still terminate within a bound.
+            if not stability_started:
+                deadline = time.monotonic() + max(0.5, float(stability_timeout_seconds))
+                stability_started = True
             if _scans_stably_equivalent(previous_scan, scan):
                 return frame, scan
             previous_scan = scan

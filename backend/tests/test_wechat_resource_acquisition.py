@@ -49,6 +49,42 @@ def test_prepare_ordinary_file_keeps_name_size_and_digest(monkeypatch):
                                 "data_size": 1987, "full_md5": "digest"}]
 
 
+def test_cached_original_remains_readable_without_native_or_visible_chat(monkeypatch):
+    """Exercise the real plan builder: mocking it hid a pre-cache native poll."""
+    storage = Mock()
+    storage.list_messages.return_value = {'items': [{'local_id': 5, 'local_type': 49,
+        'appmsg': {'app_type': 6, 'title': 'source.html', 'total_size': 7, 'md5': 'digest'}}]}
+    storage.message_resources.return_value = {'items': [{'data_index': '0', 'export': {
+        'kind': 'file', 'readable': True, 'size': 7, 'md5': 'digest'}}]}
+    storage.poll_updates.side_effect = AssertionError('offline identity must not block cached originals')
+    storage.list_chats.side_effect = AssertionError('cached reads do not need unique visible names')
+    monkeypatch.setattr(wechat_accounts, 'get_account_storage', lambda _: storage)
+    check = Mock(side_effect=AssertionError('no native action for a complete cache'))
+    monkeypatch.setattr(wechat_accounts, 'check_account', check)
+    result = api.acquire_message_resources('account', 'chat', 5, allow_gui=True)
+    assert result['complete'] and result['transport'] == 'cache'
+    storage.poll_updates.assert_not_called()
+    check.assert_not_called()
+    # Missing bytes still require the original GUI identity gate.
+    storage.message_resources.return_value = {'items': []}
+    storage.list_chats.side_effect = None
+    storage.list_chats.return_value = [{'username': 'chat', 'name': 'Duplicate'},
+                                      {'username': 'other', 'name': 'Duplicate'}]
+    with pytest.raises(ValueError, match='名称重复'):
+        api.acquire_message_resources('account', 'chat', 5, allow_gui=True)
+    check.assert_not_called()
+
+
+def test_absent_exact_message_refreshes_once_and_never_substitutes_neighbor(monkeypatch):
+    storage = Mock()
+    storage.list_messages.side_effect = [{'items': []}, {'items': [{'local_id': 6}]}]
+    monkeypatch.setattr(wechat_accounts, 'get_account_storage', lambda _: storage)
+    with pytest.raises(ValueError, match='唯一的目标消息'):
+        api.prepare_resource_acquisition('account', 'chat', 5)
+    storage.poll_updates.assert_called_once_with()
+    assert storage.list_messages.call_count == 2
+
+
 def assets(*, ready=True):
     return {"items": [{"data_index": str(index), "export": {
         "kind": kind, "variant": "standard" if ready else "thumbnail", "readable": True,
@@ -78,7 +114,7 @@ def acquisition(monkeypatch, tmp_path):
     check = Mock(return_value={"sender": {"pid": 42}, "recipients": {"chat": "chat"}})
     monkeypatch.setattr(wechat_accounts, "check_account", check)
     monkeypatch.setattr(api, "account_windows", lambda pid: [123] if pid == 42 else [])
-    monkeypatch.setattr(api, "prepare_resource_acquisition", lambda *args: {
+    monkeypatch.setattr(api, "prepare_resource_acquisition", lambda *args, **kwargs: {
         "account_id": "account", "chat_id": "chat", "local_id": 35, "entries": ENTRIES})
     return storage, check
 
@@ -125,6 +161,34 @@ def test_executor_exception_still_reads_submitted_effects(acquisition):
     assert not value["complete"] and value["pending"] == []
     assert "interrupted" in value["gui"]["error"]
     assert storage.message_resources.call_count == 3
+
+
+@pytest.mark.parametrize('downloaded', [True, False])
+def test_native_refresh_failure_still_exports_downloaded_bytes(acquisition, downloaded):
+    storage, _ = acquisition
+    storage.poll_updates.side_effect = RuntimeError('account disappeared after click')
+    storage.message_resources.side_effect = [assets(ready=False), assets(ready=False), assets(ready=downloaded)]
+    gui = Mock(return_value={'target_verified': True, 'restored': True})
+    result = api.acquire_message_resources('account', 'chat', 35, allow_gui=True, gui_download=gui)
+    assert result['complete'] is downloaded
+    assert bool(result['pending']) is not downloaded
+    assert result['readback_errors'] == [{'phase': 'archive_refresh', 'error_type': 'RuntimeError',
+                                        'error': 'account disappeared after click'}]
+    assert storage.message_resources.call_count == 3 and gui.call_count == 1
+
+
+def test_export_failure_preserves_first_gui_failure_and_pending_identity(acquisition):
+    storage, _ = acquisition
+    storage.message_resources.side_effect = [assets(ready=False), assets(ready=False), OSError('export unavailable')]
+    storage.poll_updates.side_effect = RuntimeError('refresh unavailable')
+    failure = RuntimeError('cannot activate window')
+    failure.diagnostics = {'reason': 'foreground_refused'}
+    result = api.acquire_message_resources('account', 'chat', 35, allow_gui=True,
+                                           gui_download=Mock(side_effect=failure))
+    assert not result['complete'] and len(result['pending']) == 2
+    assert result['gui']['error'] == 'cannot activate window'
+    assert result['gui']['diagnostics'] == failure.diagnostics
+    assert [e['phase'] for e in result['readback_errors']] == ['archive_refresh', 'resource_export']
 
 
 def test_cancelled_before_gui_and_unsupported_types(acquisition):
@@ -232,3 +296,15 @@ def test_large_file_is_complete_only_with_full_size_and_digest(damage):
         export["md5"] = "0" * 32
     pending = api.pending_attachments([SENT_FILE], {"items": [{"data_index": "0", "export": export}]})
     assert pending == ([] if damage is None else [{"data_index": "0", "datatype": 8, "kind": "file"}])
+
+
+def test_original_digest_is_case_insensitive_but_explicit_zero_size_is_required():
+    entry = {'data_index': 1, 'datatype': 8, 'data_size': 0, 'full_md5': 'AB' * 16}
+    resources = {'items': [{'data_index': '1', 'export': {
+        'kind': 'file', 'readable': True, 'size': 0, 'md5': 'ab' * 16}}]}
+    assert api.pending_attachments([entry], resources) == []
+    resources['items'][0]['export']['size'] = 10
+    assert api.pending_attachments([entry], resources)
+    resources['items'][0]['export']['md5'] = 'cd' * 16
+    entry['data_size'] = None
+    assert api.pending_attachments([entry], resources)  # Unknown size cannot waive digest identity.

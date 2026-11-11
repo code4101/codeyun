@@ -25,6 +25,7 @@ import unicodedata
 
 from .actions import NAV_X, NAV_Y, _box, gui_entry
 from .context import SceneNotFound, WeChatContext
+from .window import raise_if_cancelled
 
 LIST_RIGHT = 335  # contacts list column at the standard layout
 FOLDER = '公众号、服务号'
@@ -106,6 +107,7 @@ def search_official_profile(context: WeChatContext, name: str, *, timeout: float
     context.click_box(popup, _box(row))
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        raise_if_cancelled(context.windows)
         for hwnd in context.windows.appex_opened():
             doc = page_document(hwnd, SEARCH_URL)
             if doc is None:
@@ -139,6 +141,7 @@ def ensure_followed(context: WeChatContext, page: PageText, expected_username: s
     _click_control(context, page.hwnd, buttons[0])
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        raise_if_cancelled(context.windows)
         doc = page_document(page.hwnd, PROFILE_URL)
         if doc and any(norm(c.Name) == '已关注' for c in _uia_controls(page.hwnd, doc)):
             return {**identity, 'followed': True, 'changed': True}
@@ -260,6 +263,7 @@ def wait_profile_page(windows, name: str, *, timeout: float = 12.0) -> PageText:
     """The single AppEx page opened in this block showing ``name``'s profile document."""
     deadline = time.monotonic() + timeout
     while True:
+        raise_if_cancelled(windows)
         opened = windows.appex_opened()
         for hwnd in opened:
             document = page_document(hwnd, PROFILE_URL)
@@ -329,9 +333,15 @@ def read_history(context: WeChatContext, page: PageText, *, max_items: int = 20,
             raise SceneNotFound('滚动后公众号主页不见了', context.frames)
         page = page_texts(page.hwnd, document)
         more = parse_history([text for _control, text in page.controls])
-        # two rounds without new items: end of history (or the page stopped loading)
-        stalled = stalled + 1 if len(more) <= len(items) else 0
-        items = max(items, more, key=len)
+        # UIA may expose only the current viewport. Merge identities across
+        # scrolls; comparing page lengths loses equally sized virtual pages.
+        previous_count = len(items)
+        collected = {(item['date'], item['title']): item for item in items}
+        for item in more:
+            key = (item['date'], item['title'])
+            collected[key] = {**collected.get(key, {}), **item}
+        items = list(collected.values())
+        stalled = stalled + 1 if len(items) == previous_count else 0
     return items[:max_items]
 
 
@@ -340,6 +350,7 @@ def wait_article(windows, hwnd: int, title: str, *, timeout: float = 15.0, stabl
     deadline, last, since = time.monotonic() + timeout, None, 0.0
     observed = []
     while True:
+        raise_if_cancelled(windows)
         matches, observed = [], []
         for handle in sorted(set(windows.appex_opened()) | {hwnd}):
             document = page_document(handle, ARTICLE_HOST) or page_document(handle, 'http://mp.weixin.qq.com/')

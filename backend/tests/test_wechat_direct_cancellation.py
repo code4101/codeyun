@@ -6,6 +6,23 @@ import pytest
 from backend.tests.test_wechat_direct_worker import FakeRelay, build, make_chat
 
 
+def test_reset_between_selection_and_task_registration_cannot_admit_old_input(tmp_path, monkeypatch):
+    from backend.core.messaging.wechat_direct import compose
+    relay = FakeRelay()
+    worker, inbox, _, store, sent, _, chat = build(tmp_path, relay,
+        chat=make_chat(tmp_path, debounce_seconds=0))
+    inbox.add('@管家 旧请求', mention=True)
+    original = compose.select_submission
+    def select(*a, **kw):
+        selected = original(*a, **kw)
+        worker.reset_wake(0)
+        return selected
+    monkeypatch.setattr(compose, 'select_submission', select)
+    assert worker.step() == 'stopped'
+    assert worker.attempt is None and not relay.calls and not sent
+    assert store.latest_turn(chat['key']) is None
+
+
 FILE = '<msg><appmsg><type>6</type><title>report.html</title></appmsg></msg>'
 
 

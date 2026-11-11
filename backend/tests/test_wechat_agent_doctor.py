@@ -62,3 +62,58 @@ def test_unrecognized_health_failure_never_becomes_false_healthy(tmp_path):
     state.update(health='degraded', errors=['new provider failure'])
     result = build_diagnostics(state, chats)
     assert not result['ok'] and 'new provider failure' in result['findings'][0]['detail']
+
+
+def test_normal_wake_queue_is_not_reported_as_classifier_outage(tmp_path):
+    state, chats = healthy(tmp_path)
+    state['chats'] = [{'key': 'one', 'runtime': {'phase': 'judging', 'judge_unavailable': False,
+                                               'pending_count': 1, 'latest': '1 条候选消息等待唤醒判断'}}]
+    result = build_diagnostics(state, chats)
+    assert [item['code'] for item in result['findings']] == ['wake_judge_pending']
+
+
+def test_durable_pending_candidates_remain_visible_without_runtime_heartbeat(tmp_path):
+    state, chats = healthy(tmp_path)
+    state['chats'] = [{'key': 'one', 'pending_wake': {'count': 3, 'seqs': [10, 11, 12],
+                                                    'oldest_at': 123.0, 'truncated': False}}]
+    result = build_diagnostics(state, chats)
+    assert result['findings'] == [{'code': 'wake_judge_pending',
+        'detail': '持久化候选尚未完成判断；不依赖工作线程心跳', 'chat_key': 'one',
+        'pending_count': 3, 'seqs': [10, 11, 12], 'oldest_at': 123.0, 'truncated': False}]
+
+
+def test_desktop_observation_reports_blocker_without_masking_account_evidence(tmp_path, monkeypatch):
+    from backend.core.messaging import wechat_agent, wechat_agent_doctor as api
+    from backend.core.messaging.wechat_direct import config
+    from backend.core.devices import desktop_input
+    state, chats = healthy(tmp_path)
+    state['native_transport'].update(pids=[12, 13], unverified_accounts=['bot'])
+    monkeypatch.setattr(wechat_agent, 'wechat_agent_status', lambda: state)
+    monkeypatch.setattr(config, 'load_config', lambda: {'chats': chats})
+    def observe(*, target_pid):
+        if target_pid == 13:
+            raise OSError('diagnostics unavailable')
+        return {'target_pid': target_pid, 'state': 'blocked', 'reason': 'different_windows_session'}
+    monkeypatch.setattr(desktop_input, 'desktop_input_status', observe)
+    result = api.diagnose_wechat_agent()
+    assert {item['code'] for item in result['findings']} == {'account_identity_unverified', 'desktop_input_blocked'}
+    assert result['desktop_observations'][1] == {'target_pid': 13, 'state': 'unknown', 'error_type': 'OSError'}
+
+
+def test_replied_turn_with_unconfirmed_attachment_remains_actionable(tmp_path):
+    state, chats = healthy(tmp_path)
+    state['chats'] = [{'key': 'one', 'status': 'replied', 'turn_id': 12,
+                       'uncertain_send_ids': [34], 'failed_send_ids': []}]
+    result = build_diagnostics(state, chats)
+    assert not result['ok']
+    assert result['findings'] == [{'code': 'delivery_unconfirmed',
+        'detail': '存在送达未确认的消息或附件；需核验回执，不能直接重发',
+        'chat_key': 'one', 'turn_id': 12, 'uncertain_send_ids': [34]}]
+
+
+def test_failed_delivery_identifies_receipts_without_requiring_turn_status(tmp_path):
+    state, chats = healthy(tmp_path)
+    state['chats'] = [{'key': 'one', 'turn_id': 12, 'failed_send_ids': [35]}]
+    result = build_diagnostics(state, chats)
+    assert not result['ok']
+    assert result['findings'][0]['failed_send_ids'] == [35]
