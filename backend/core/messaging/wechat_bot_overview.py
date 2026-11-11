@@ -8,9 +8,12 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import logging
 from pathlib import Path
 import sqlite3
 import tomllib
+
+logger = logging.getLogger(__name__)
 
 STATUS_LABELS = {'idle': '空闲', 'running': '处理中', 'failed': '失败', 'replied': '空闲', 'cancelled': '空闲',
                  'uncertain': '失败', 'preparing': '准备附件', 'ready': '待发送', 'delivering': '发送中',
@@ -131,8 +134,13 @@ def default_rows() -> list[dict]:
         codex_home = resolve_codex_home()
     except Exception:
         codex_home = Path.home() / '.codex'
+    try:
+        live_chats = wechat_agent_status()['chats']
+    except Exception:
+        logger.warning('微信运行状态暂不可读，配置表保留已落盘状态', exc_info=True)
+        live_chats = []
     return build_rows(agent_root(),
-                      codex_config=codex_home / 'config.toml', live_chats=wechat_agent_status()['chats'])
+                      codex_config=codex_home / 'config.toml', live_chats=live_chats)
 
 
 def default_root() -> Path:
@@ -232,6 +240,10 @@ def _read_raw(path: Path) -> dict:
 
 def _write_raw(path: Path, data: dict) -> None:
     """与两体系 save_config 相同的格式与原子替换。"""
+    if path.name == 'direct.json':
+        from backend.core.messaging.wechat_direct.config import replace_config_file
+        replace_config_file(path, data)
+        return
     temp = path.with_suffix('.tmp')
     temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
     temp.replace(path)

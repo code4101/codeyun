@@ -204,7 +204,7 @@ def describe_health(status: dict, config: dict) -> dict:
             # an earlier preparation snapshot before the next heartbeat lands.
             if runtime.get('observed_at', 0) < max(chat['turn_started_at'] or 0, chat['turn_finished_at'] or 0):
                 continue
-            if runtime.get('phase') == 'preparing':
+            if runtime.get('phase') in {'preparing', 'judging'}:
                 chat['runtime'] = runtime
                 if chat['status'] not in {'uncertain', 'delivering'} and not chat['failed_send_ids']:
                     chat['status'] = 'preparing'
@@ -217,7 +217,22 @@ def describe_health(status: dict, config: dict) -> dict:
               if c['enabled'] and c['status'] in {'failed', 'uncertain'}]
     if status.get('last_error'):
         errors.append(status['last_error'])
+    polled = status.get('last_poll_at') or (status.get('listener') or {}).get('last_poll_at') or 0
+    listener_error = status.get('listener_error') or {}
+    if listener_error.get('at', 0) <= polled:
+        status['listener_error'] = None  # a newer successful sweep supersedes it
+    elif listener_error.get('error'):
+        errors.append('微信归档轮询失败：' + listener_error['error'])
+    if status['running'] and polled and time.time() - polled > 75:
+        errors.append('微信归档轮询成功记录已过期；当前无法确认实时收消息')
     errors.extend(f'{name}: worker thread exited' for name, alive in liveness.items() if alive is False)
+    transport = status.get('native_transport') or {}
+    if transport.get('state') == 'absent':
+        errors.append('微信进程未运行，归档可读但无法实时收发')
+    elif transport.get('state') == 'unknown':
+        errors.append('微信进程状态未能核验')
+    if missing := transport.get('unverified_accounts'):
+        errors.append('微信账号在线身份未能核验：' + '、'.join(missing))
     status['health'] = ('stopped' if not status['running'] else 'degraded' if errors
                         else 'busy' if any(c['status'] in {'preparing', 'running', 'ready', 'delivering'} for c in chats) else 'ready')
     status['errors'] = errors
@@ -420,6 +435,7 @@ class WechatAgentService:
                 "poll_mean_seconds": statistics.mean(self.samples) if self.samples else None,
                 "poll_std_seconds": statistics.stdev(self.samples) if len(self.samples) > 1 else 0,
                 "memory": self.memory.last or None,
+                'listener_error': self.store.get_meta('listener_error'),
                 **self.store.status()}, self.config)
 
     def stop(self):
@@ -580,14 +596,45 @@ def request_wechat_agent_reload() -> dict:
         return result
 
 
+_native_transport_cache = None
+_native_transport_lock = threading.Lock()
+
+
+def native_transport_status() -> dict:
+    """Cached mapping evidence, never handle scans or account guesses.
+
+    Process presence alone does not establish a logged-in identity. Configured
+    accounts missing unique evidence remain explicitly unverified.
+    """
+    global _native_transport_cache
+    from pyxllib.autogui.weixin4_instrumentation import observe_live_accounts
+    with _native_transport_lock:
+        now = time.time()
+        if _native_transport_cache is None or now - _native_transport_cache['observed_at'] >= 15:
+            observation = observe_live_accounts()
+            _native_transport_cache = {**observation, 'observed_at': now}
+        observation = _native_transport_cache
+    configured = load_config().get('accounts', [])
+    accounts = observation['accounts']
+    verified = {a['account_id'] for a in accounts
+                if sum(x['account_id'] == a['account_id'] for x in accounts) == 1
+                and sum(x['pid'] == a['pid'] for x in accounts) == 1}
+    missing = sorted(set(configured) - verified)
+    return {**observation, 'state': ('present' if not missing else 'present_identity_unverified')
+            if observation['pids'] else 'unknown' if observation['errors'] else 'absent',
+            'unverified_accounts': missing}
+
+
 def wechat_agent_status() -> dict:
     if _service:
-        return _service.status()
+        return describe_health({**_service.status(), 'native_transport': native_transport_status()}, load_config())
     store = AgentStore(agent_root() / "events.sqlite")
     heartbeat = store.get_meta("service", {})
     import psutil
     running = (not heartbeat.get("stopped", True) and time.time() - heartbeat.get("heartbeat", 0) < 75
                and psutil.pid_exists(heartbeat.get("pid", -1)))
     return describe_health({"running": running, "external_worker": heartbeat, 'reload':store.get_meta('reload'),
+            'native_transport': native_transport_status(),
             "memory": store.get_meta("memory_diagnostics"),
+            'listener_error': store.get_meta('listener_error'),
             "listener": store.get_meta("listener"), **store.status()}, load_config())

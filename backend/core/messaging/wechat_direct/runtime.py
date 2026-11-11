@@ -90,6 +90,7 @@ class DirectRuntime:
                     relay=self.relay, sender=self.sender, prompt_dir=self.prompt_dir, summarize=self.summarize,
                     enrich=self.content.enrich, stop_event=self.service.stop_event,
                     cancel_materials=getattr(self.content, 'cancel_attachments', None),
+                    cancel_request=getattr(self.content, 'cancel_request', None),
                     read_turn_inputs=partial(self.store.turn_input_events, events_path=self.service.store.path),
                     control_reader=self.control_state,
                     attachment_sender=self.attachment_sender,
@@ -133,7 +134,7 @@ class DirectRuntime:
 
     def is_busy(self, key: str) -> bool:
         worker = self.workers.get(key)
-        return bool(worker and worker.runtime is not None)
+        return bool(worker and (worker.runtime is not None or worker.attempt is not None))
 
     def cancel_turn(self, key: str):
         worker = self.workers.get(key)

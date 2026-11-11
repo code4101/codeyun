@@ -4,6 +4,32 @@ from backend.core.messaging.wechat_content import MessageContentResolver, attach
 from backend.core.messaging.wechat_direct.compose import render_event
 
 
+def test_attachment_failure_retains_original_gui_evidence(monkeypatch):
+    from backend.core.messaging import wechat_content as content, wechat_resource_acquisition as provider
+    evidence = {'reason': 'different_input_desktop', 'input_desktop': 'Winlogon', 'thread_desktop': 'Default'}
+    monkeypatch.setattr(provider, 'acquire_message_resources', lambda *a, **k: {
+        'pending': [{'data_index': 1}], 'resources': {'items': []}, 'transport': 'vision',
+        'gui': {'error': 'x' * 500, 'diagnostics': evidence}})
+    result = content.acquire_attachments('bot', 'room', 42)
+    assert result['diagnostics'] == evidence
+    assert result['error'].startswith('[different_input_desktop]') and len(result['error']) == 300
+    message = {'message_type': 49, 'text': '<msg><appmsg><type>6</type></appmsg></msg>',
+               'attachments': {**result, 'kind': 'file'}}
+    assert required_material_error([message], [message]).startswith('[different_input_desktop]')
+
+
+def test_attachment_exception_retains_failure_time_snapshot(monkeypatch):
+    from backend.core.messaging import wechat_content as content, wechat_resource_acquisition as provider
+    error = RuntimeError('activation failed')
+    error.diagnostics = {'reason': 'target_window_closed', 'target_exists': False}
+    def fail(*a, **k):
+        raise error
+    monkeypatch.setattr(provider, 'acquire_message_resources', fail)
+    result = content.acquire_attachments('bot', 'room', 42)
+    assert result['diagnostics'] == error.diagnostics
+    assert result['error'].startswith('[target_window_closed]')
+
+
 def test_received_video_loads_once_through_shared_attachment_pipeline():
     calls, release = [], threading.Event()
     message = {'local_id': 42, 'timestamp': 100, 'message_type': '43',
@@ -329,6 +355,73 @@ def test_receipt_retention_removes_retry_and_stop_state_but_keeps_running_work()
         resolver.attachment_jobs[('bot', 'room', 3)][0].result(timeout=3)
         assert resolver.prune_completed(max_age_seconds=0) == 1
         assert not resolver.attachment_jobs and not resolver.attachment_stops and not resolver.attachment_requests
+    finally:
+        release.set()
+        resolver.close()
+
+
+def test_cancelled_request_rejects_late_quote_material_but_new_task_can_retry(tmp_path):
+    calls, release = [], threading.Event()
+    source = {'local_id': 5, 'timestamp': 1, 'message_type': 49,
+              'text': '<msg><appmsg><type>6</type></appmsg></msg>'}
+    quote = {'local_id': 10, 'timestamp': 100, 'message_type': 49,
+             'text': '<msg><appmsg><type>57</type><refermsg><svrid>123</svrid></refermsg></appmsg></msg>'}
+    path = tmp_path / 'original.html'
+    path.write_text('original', encoding='utf-8')
+    def quote_reader(*args):
+        assert release.wait(3)
+        return source
+    def reader(*args):
+        calls.append(args)
+        return {'status': 'loaded', 'files': [{'path': str(path)}]}
+    resolver = MessageContentResolver(clock=lambda: 100, quote_reader=quote_reader, attachment_reader=reader)
+    try:
+        old = {**quote, '_attachment_request_id': 'cancelled-task'}
+        resolver.enrich([old], 'bot', 'room', private=False)
+        resolver.cancel_request('bot', 'room', 'cancelled-task')
+        release.set()
+        list(resolver.quote_jobs.values())[-1].result(timeout=3)
+        blocked = resolver.enrich([old], 'bot', 'room', private=False)
+        assert '所属任务已取消' in required_material_error(blocked, [old]) and calls == []
+        new = {**quote, '_attachment_request_id': 'new-task'}
+        resolver.enrich([new], 'bot', 'room', private=False)
+        list(resolver.quote_jobs.values())[-1].result(timeout=3)
+        resolver.enrich([new], 'bot', 'room', private=False)
+        list(resolver.attachment_jobs.values())[-1][0].result(timeout=3)
+        assert required_material_error(resolver.enrich([new], 'bot', 'room', private=False), [new]) is None
+        assert len(calls) == 1
+    finally:
+        release.set()
+        resolver.close()
+
+
+def test_fresh_task_retries_failed_original_once_and_old_cancel_cannot_stop_it():
+    calls, entered, release = [], threading.Event(), threading.Event()
+    def load(*args, stop_event=None):
+        calls.append(args)
+        if len(calls) == 1:
+            return {'status': 'failed', 'error': 'temporarily unavailable'}
+        entered.set()
+        assert release.wait(3)
+        assert not stop_event.is_set()
+        return {'status': 'loaded', 'files': []}
+    message = {'local_id': 1, 'timestamp': 100, 'message_type': 43}
+    resolver = MessageContentResolver(clock=lambda: 100, attachment_reader=load)
+    try:
+        old = {**message, '_attachment_request_id': 'first'}
+        resolver.enrich([old], 'bot', 'room', private=False)
+        resolver.attachment_jobs[('bot', 'room', 1)][0].result(timeout=3)
+        assert resolver.enrich([old], 'bot', 'room', private=False)[0]['attachments']['status'] == 'failed'
+        new = {**message, '_attachment_request_id': 'second'}
+        resolver.enrich([new], 'bot', 'room', private=False)
+        assert entered.wait(3)
+        resolver.cancel_request('bot', 'room', 'first')
+        resolver.cancel_attachments([old], 'bot', 'room')
+        resolver.cancel_attachments([{'_attachment_request_id': 'first', 'quoted_source': message}], 'bot', 'room')
+        release.set()
+        resolver.attachment_jobs[('bot', 'room', 1)][0].result(timeout=3)
+        assert resolver.enrich([new], 'bot', 'room', private=False)[0]['attachments']['status'] == 'loaded'
+        assert len(calls) == 2
     finally:
         release.set()
         resolver.close()

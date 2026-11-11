@@ -12,6 +12,8 @@ from backend.tests.test_wechat_direct_worker import build, make_chat, FakeRelay,
 
 @pytest.fixture
 def task(tmp_path, monkeypatch):
+    from backend.core.messaging import wechat_agent
+    monkeypatch.setattr(wechat_agent, 'agent_root', lambda: tmp_path)
     relay = FakeRelay({'status': 'ok', 'text': '原件已读'})
     worker, inbox, clock, store, sent, _, chat = build(tmp_path, relay,
         chat=make_chat(tmp_path, debounce_seconds=0))
@@ -54,6 +56,8 @@ def test_retry_restores_member_file_and_owner_request_without_downgrading_or_rep
     assert successor['seqs'] == [1, 2] and successor['request_seqs'] == [2]
     assert str(path) in task.relay.calls[0]['text']
     assert task.relay.calls[0]['allowed_tools'] == ['WRITE']  # 文件发送者不会变成本轮交办者。
+    assert '[原任务实际投递记录' in task.relay.calls[0]['text']
+    assert task.original['sent_text'] in task.relay.calls[0]['text']
     assert queue(task)['turn_id'] == successor['id']
     assert task.worker.step() == 'idle' and len(task.relay.calls) == 1
 
@@ -66,10 +70,17 @@ def test_retry_does_not_promote_original_member_request_to_owner(task):
     turn = task.store.begin_turn(task.chat['key'], session_id='s', seqs=[3], through_seq=3,
                                  prompt='member task', request_seqs=[3])
     task.store.accept_turn(turn)
+    for text, status in [('已送达的前半段', 'sent'), ('确认未发出的后半段', 'failed')]:
+        send = task.store.begin_send(task.chat['key'], text, kind='reply', turn_id=turn)
+        task.store.finish_send(send, status, {'committed': status == 'sent'})
     task.store.finish_turn(turn, status='failed', error='model unavailable')
     task.store.queue_turn_retry(task.chat['key'], turn, events_path=task.archive.path)
     assert task.worker.step() == 'replied'
     assert task.relay.calls[0]['allowed_tools'] == ['READ']
+    assert '已送达的前半段' in task.relay.calls[0]['text']
+    assert '确认未发出的后半段' in task.relay.calls[0]['text']
+    assert '"status": "sent"' in task.relay.calls[0]['text']
+    assert '"status": "failed"' in task.relay.calls[0]['text']
 
 
 def test_uncertain_delivery_blocks_retry_instead_of_duplicate_sending(task):
@@ -114,6 +125,31 @@ def test_identical_robot_replies_cannot_silently_drop_ambiguous_materials(task):
     task.store.finish_turn(another, status='failed', sent_text=task.original['sent_text'])
     with pytest.raises(ValueError, match='多个历史任务'):
         task.store.reply_inputs(task.chat['key'], task.original['sent_text'], events_path=task.archive.path)
+
+
+def test_quoted_delivered_segment_recovers_whole_task_materials(task):
+    for text in ('第一段实际回复', '第二段实际回复'):
+        send = task.store.begin_send(task.chat['key'], text, kind='reply', turn_id=task.original['id'])
+        task.store.finish_send(send, 'sent', {'ok': True})
+    events = task.store.reply_inputs(task.chat['key'], '第二段实际回复', events_path=task.archive.path)
+    assert {m['seq'] for m in events} == set(task.original['seqs'])
+
+
+def test_unsent_or_notice_segment_cannot_claim_original_materials(task):
+    for kind, status in [('reply', 'failed'), ('reply', 'uncertain'), ('notice', 'sent')]:
+        text = kind + status
+        send = task.store.begin_send(task.chat['key'], text, kind=kind, turn_id=task.original['id'])
+        task.store.finish_send(send, status, {})
+        assert task.store.reply_inputs(task.chat['key'], text, events_path=task.archive.path) == []
+
+
+def test_full_candidate_does_not_claim_delivery_when_receipts_prove_failure(task):
+    turn = task.store.begin_turn(task.chat['key'], session_id='s', seqs=[2], through_seq=3,
+                                 prompt='task', request_seqs=[2])
+    send = task.store.begin_send(task.chat['key'], '未送达候选', kind='reply', turn_id=turn)
+    task.store.finish_send(send, 'failed', {'committed': False})
+    task.store.finish_turn(turn, status='failed', sent_text='未送达候选')
+    assert task.store.reply_inputs(task.chat['key'], '未送达候选', events_path=task.archive.path) == []
 
 
 def test_concurrent_store_startup_serializes_schema_upgrades(tmp_path):

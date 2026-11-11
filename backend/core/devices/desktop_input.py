@@ -63,6 +63,9 @@ def input_failure_reason(snapshot: dict) -> str:
     """Only assert causes supported by the failure-time snapshot."""
     if snapshot.get('target_exists') is False:
         return 'target_window_closed'
+    if (snapshot.get('target_pid') is not None and snapshot.get('target_window_pid') is not None
+            and snapshot['target_pid'] != snapshot['target_window_pid']):
+        return 'target_window_reassigned'
     if (snapshot.get('session_id') is not None and snapshot.get('target_session_id') is not None
             and snapshot['session_id'] != snapshot['target_session_id']):
         return 'different_windows_session'

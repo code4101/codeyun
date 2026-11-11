@@ -34,6 +34,9 @@ def run_official_articles(context, payload: dict) -> dict:
     result = read_latest_official_articles(name, sender_account_id=account,
         expected_username=username, max_items=count,
         cancel_check=context.raise_if_cancelled, progress=progress)
+    if result.get('complete') is False:
+        context.heartbeat(stage='official-partial', message='部分文章已归档；其余读取失败，见结果清单',
+                          progress_current=len(result['articles']), progress_total=count)
     return {**result, 'account_id': account,
             'articles': [{**{k: v for k, v in item.items() if k != 'text'},
                           'text_chars': len(item.get('text') or '')} for item in result['articles']]}

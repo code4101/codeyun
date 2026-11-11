@@ -29,6 +29,34 @@ from backend.core.runtime.resource_leases import DESKTOP_GUI_RESOURCE, hold_reso
 logger = logging.getLogger(__name__)
 
 
+def retain_scene_failure(error: Exception, owner: str) -> str | None:
+    """Save the already observed scene before cleanup; eight bounded rotating slots.
+
+    This performs no fresh GUI observation. Reusing fixed filenames bounds the
+    cache even when repeated failures occur; metadata names only current frames.
+    """
+    frames = getattr(error, 'frames', None)
+    if not frames:
+        return None
+    import json
+    from PIL import Image
+    from backend.core.temp_paths import codeyun_temp_root
+    root = codeyun_temp_root('wechat-gui-failures') / f'slot-{int(time.time()) % 8}'
+    root.mkdir(parents=True, exist_ok=True)
+    items = []
+    for index, frame in enumerate(frames[:4]):
+        image = Image.fromarray(frame.image[:, :, :3][:, :, ::-1])
+        image.thumbnail((1024, 768))
+        path = root / f'frame-{index}.jpg'
+        image.save(path, quality=75)
+        items.append({'hwnd': frame.hwnd, 'title': frame.title, 'class': frame.cls,
+                      'main': frame.main, 'path': str(path)})
+    path = root / 'failure.json'
+    path.write_text(json.dumps({'observed_at': time.time(), 'owner': owner,
+        'error': str(error)[:2000], 'frames': items}, ensure_ascii=False), encoding='utf-8')
+    return str(path)
+
+
 def _run_gui(sender_account_id: str, owner: str, action: Callable, *, stop_event: threading.Event | None = None,
              appex: bool = False) -> Any:
     """``action(context)`` on the verified account's windows; back on the chat tab afterwards."""
@@ -50,6 +78,14 @@ def _run_gui(sender_account_id: str, owner: str, action: Callable, *, stop_event
                     with windows.appex_pages():
                         return action(context)
                 return action(context)
+            except Exception as exc:
+                try:
+                    if evidence := retain_scene_failure(exc, owner):
+                        exc.add_note(f'GUI 失败现场：{evidence}')
+                        logger.warning('微信 GUI 失败现场：%s', evidence)
+                except Exception:
+                    logger.warning('保存微信 GUI 失败现场异常', exc_info=True)
+                raise
             finally:
                 try:
                     actions.leave_moments(context)
@@ -210,6 +246,8 @@ def read_latest_official_articles(name: str, *, sender_account_id: str,
 
     Each title is opened from its verified profile, full UIA text is cached through
     the normal article provider. Windows opened by this run are always closed.
+    After at least one cached article, a later read failure returns complete=False
+    with its error and pending_titles. Initial failures and cancellation still raise.
     """
     from backend.core.messaging.wechat_vision import official
     from backend.core.messaging.wechat_articles import fetch_url, record_browser_article
@@ -230,18 +268,35 @@ def read_latest_official_articles(name: str, *, sender_account_id: str,
                 cancel_check()
             if progress:
                 progress(index, len(items), item['title'])
-            if index:
-                page = official.search_official_profile(context, name)
-                if official.profile_identity(page)['username'] != expected_username:
-                    raise ValueError('公众号身份发生变化')
-            article = official.open_history_article(context, page, item['title'])
-            url = fetch_url(article['observed_url'])
-            saved = record_browser_article(url, article['text'], observed_url=url,
-                                            title=article['title'], scope=sender_account_id)
-            result.append({**item, **saved})
+            try:
+                if index:
+                    page = official.search_official_profile(context, name)
+                    if official.profile_identity(page)['username'] != expected_username:
+                        raise ValueError('公众号身份发生变化')
+                article = official.open_history_article(context, page, item['title'])
+                url = fetch_url(article['observed_url'])
+                saved = record_browser_article(url, article['text'], observed_url=url,
+                                                title=article['title'], scope=sender_account_id)
+                result.append({**item, **saved})
+            except Exception as exc:
+                if not result:
+                    raise
+                # Earlier originals are already durably cached. Return their
+                # manifest and stop; never silently claim the batch completed.
+                evidence = None
+                try:
+                    evidence = retain_scene_failure(exc, 'wechat-official-latest')
+                except Exception:
+                    logger.warning('保存公众号批量读取失败现场异常', exc_info=True)
+                return {**identity, 'articles': result, 'transport': 'wechat-ocr-uia',
+                        'complete': False, 'requested_count': max_items,
+                        'error': f'{type(exc).__name__}: {exc}'[:1000],
+                        'pending_titles': [m['title'] for m in items[index:]],
+                        **({'evidence_path': evidence} if evidence else {})}
         if progress:
             progress(len(items), len(items), '')
-        return {**identity, 'articles': result, 'transport': 'wechat-ocr-uia'}
+        return {**identity, 'articles': result, 'transport': 'wechat-ocr-uia',
+                'complete': True, 'requested_count': max_items, 'pending_titles': []}
     return _run_gui(sender_account_id, 'wechat-official-latest', action, appex=True)
 
 def read_official_history(name: str, *, sender_account_id: str, max_items: int = 20,

@@ -49,6 +49,19 @@ def test_cancelled_job_never_enters_gui(monkeypatch):
         run_official_articles(context, PAYLOAD)
 
 
+def test_partial_job_keeps_success_manifest_and_reports_incomplete(monkeypatch):
+    beats = []
+    context = SimpleNamespace(raise_if_cancelled=lambda: None, heartbeat=lambda **kw: beats.append(kw))
+    monkeypatch.setattr(social, 'read_latest_official_articles', lambda *a, **k: {
+        'complete': False, 'error': 'page timeout', 'pending_titles': ['second'],
+        'articles': [{'title': 'first', 'text': 'cached body', 'stored_path': 'cache.json'}]})
+    result = run_official_articles(context, PAYLOAD)
+    assert result['complete'] is False and result['pending_titles'] == ['second']
+    assert result['articles'][0]['stored_path'] == 'cache.json' and 'text' not in result['articles'][0]
+    assert beats[-1]['stage'] == 'official-partial'
+    assert beats[-1]['progress_current'] == 1 and beats[-1]['progress_total'] == 2
+
+
 def test_different_official_targets_and_counts_have_distinct_job_identity():
     from backend.core.jobs.local_runtime import get_local_job_spec
     spec = get_local_job_spec('wechat.official-articles')

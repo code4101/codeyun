@@ -8,6 +8,7 @@ def test_failure_reason_requires_positive_evidence():
     assert api.input_failure_reason({'thread_desktop': 'Default', 'input_desktop': 'Winlogon'}) == 'different_input_desktop'
     assert api.input_failure_reason({'session_id': 0, 'target_session_id': 2}) == 'different_windows_session'
     assert api.input_failure_reason({'target_exists': False}) == 'target_window_closed'
+    assert api.input_failure_reason({'target_pid': 1, 'target_window_pid': 2}) == 'target_window_reassigned'
     assert api.input_failure_reason({'errors': {'input_desktop': 'Access denied'}}) == 'input_desktop_unavailable'
 
 

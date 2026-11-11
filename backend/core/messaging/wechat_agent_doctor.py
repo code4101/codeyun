@@ -1,0 +1,63 @@
+"""Read-only operational checks: explicit findings, no model, message or GUI action."""
+from pathlib import Path
+import time
+
+
+def build_diagnostics(status: dict, chats: list[dict]) -> dict:
+    findings = []
+    def issue(code, detail, **scope):
+        findings.append({'code': code, 'detail': detail, **scope})
+    if not status.get('running'):
+        issue('service_stopped', '微信机器人服务未运行')
+    if status.get('running'):
+        polled = (status.get('listener') or {}).get('last_poll_at', 0) or 0
+        if time.time() - polled > 75:
+            issue('archive_poll_stale', '归档轮询成功记录超过 75 秒；线程存活不能证明仍在收消息',
+                  last_poll_at=polled or None)
+    transport = status.get('native_transport') or {}
+    if transport.get('state') in {'absent', 'unknown'}:
+        issue('native_transport_unavailable', '原生微信进程不可用或未能核验')
+    for account in transport.get('unverified_accounts', []):
+        issue('account_identity_unverified', '尚未核验到唯一在线账号；先检查登录状态', account_id=account)
+    if not transport:
+        issue('native_transport_unobserved', '尚无原生账号观测，不能据归档成功判定在线')
+    workers = status.get('worker_liveness') or (status.get('external_worker') or {}).get('worker_liveness', {})
+    for name, alive in workers.items():
+        if not alive:
+            issue('worker_exited', '工作线程已退出', worker=name)
+    active = [chat for chat in chats if chat.get('enabled', True)]
+    for chat in active:
+        key = chat['key']
+        if workers.get('wechat-direct-' + key) is not True:
+            issue('direct_worker_unverified', '未核验到对应聊天线程存活', chat_key=key)
+        if chat.get('agent', 'cx') != 'cx':
+            issue('non_codex_route', '当前聊天未使用 Codex', chat_key=key)
+        if not chat.get('cwd') or not Path(chat['cwd']).is_dir():
+            issue('working_directory_missing', '工作目录不存在', chat_key=key)
+    for chat in status.get('chats', []):
+        if not chat.get('enabled', True):
+            continue
+        if chat.get('status') in {'failed', 'uncertain'} or chat.get('failed_send_ids'):
+            issue('task_or_delivery_failed', chat.get('last_error') or chat['status'],
+                  chat_key=chat['key'], turn_id=chat.get('turn_id'))
+        if (chat.get('runtime') or {}).get('phase') == 'judging':
+            issue('wake_judge_unavailable', chat['runtime'].get('latest') or '唤醒判断等待重试',
+                  chat_key=chat['key'])
+    # Preserve provider/service failures that do not belong to a specific chat.
+    if status.get('last_error'):
+        issue('service_error', status['last_error'])
+    listener_error = status.get('listener_error') or {}
+    polled = status.get('last_poll_at') or (status.get('listener') or {}).get('last_poll_at') or 0
+    if listener_error.get('at', 0) > polled and listener_error.get('error'):
+        issue('listener_failed', listener_error['error'])
+    if status.get('health') in {'degraded', 'stopped'} and not findings:
+        issue('service_unhealthy', '；'.join(status.get('errors') or []) or '服务健康检查未通过')
+    return {'ok': not findings, 'observed_at': time.time(), 'health': status.get('health'),
+            'configured_chats': len(chats), 'enabled_chats': len(active),
+            'native_transport': transport, 'findings': findings}
+
+
+def diagnose_wechat_agent() -> dict:
+    from backend.core.messaging.wechat_agent import wechat_agent_status
+    from backend.core.messaging.wechat_direct.config import load_config
+    return build_diagnostics(wechat_agent_status(), load_config()['chats'])

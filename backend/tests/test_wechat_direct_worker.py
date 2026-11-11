@@ -16,6 +16,7 @@ def make_chat(tmp_path, **values):
     return {'key': 'direct-44812733824', 'account_id': BOT, 'chat_id': GROUP, 'kind': 'group', 'title': '未来社区',
             'bot_name': '管家', 'role': '', 'aliases': [], 'cwd': str(tmp_path), 'session_id': str(uuid.uuid4()),
             'writers': [OWNER], 'summary_limit': 300, 'tell_summary': True, 'debounce_seconds': 4,
+            'trigger_mode': 'follow', 'follow_minutes': 10, 'trigger_manual': False,
             'enabled': True, **values}
 
 
@@ -131,7 +132,10 @@ def test_messages_arriving_during_execution_join_same_task_before_delivery(tmp_p
     assert store.latest_turn(chat['key'])['seqs'] == [1, 2] and worker.step() == 'idle' and sent == ['二']
 
 
-def test_manual_reply_runs_once_without_consuming_other_messages(tmp_path):
+def test_manual_reply_runs_once_without_consuming_other_messages(tmp_path, monkeypatch):
+    from backend.core.messaging import wechat_media_delivery
+    monkeypatch.setattr(wechat_media_delivery, 'find_quote_targets',
+                        lambda *a, **k: pytest.fail('silent result must not query live quote targets'))
     relay = FakeRelay({'status': 'ok', 'text': 'CODECLAW_SILENT'}, {'status': 'ok', 'text': '新消息'})
     worker, inbox, _, store, sent, _, chat = build(
         tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
@@ -466,7 +470,7 @@ def test_initialized_codex_thread_resumes_when_local_record_unavailable(tmp_path
         tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0, agent='cx'))
     store.ensure_chat(chat['key'], 0)
     old = store.begin_turn(chat['key'], session_id=chat['session_id'], seqs=[1], through_seq=1, prompt='old')
-    store.accept_turn(old)
+    store.accept_turn(old, model_accepted=True)
     store.finish_turn(old, status='replied', raw_text='old')
     inbox.add('old')
     inbox.add('@管家 继续', mention=True)

@@ -59,9 +59,23 @@ def attachment_kind(message: dict) -> str | None:
     try:
         app = ET.fromstring(body).find('appmsg')
     except ET.ParseError:
-        return None
+        # The transport declaration survives truncated/unparseable XML. It
+        # still requires provider acquisition rather than generic model input.
+        return {6: 'file', 19: 'merged_forward'}.get(app_message_subtype(message))
     kind = (app.findtext('type') or '').strip() if app is not None else ''
+    if not kind:
+        return {6: 'file', 19: 'merged_forward'}.get(app_message_subtype(message))
     return {'6': 'file', '19': 'merged_forward'}.get(kind)
+
+
+def app_message_subtype(message: dict) -> int | None:
+    """Declared archive app subtype, independent of an intact XML body."""
+    if base_message_type(message) != 49:
+        return None
+    try:
+        return (int(message.get('message_type') or 0) >> 32) & 0xFFFFFFFF
+    except (ValueError, TypeError):
+        return None
 
 
 def attachments_loading(messages: list[dict]) -> bool:
@@ -78,7 +92,7 @@ def material_messages(messages: list[dict]):
 
 
 def required_material_error(messages: list[dict], requests: list[dict]) -> str | None:
-    """Fail closed on files already included in this task, without keyword heuristics.
+    """Fail closed on originals already included in this task, without keyword heuristics.
 
     Applies equally to initial, manual and live inputs and their dependencies.
     A successful label alone is insufficient: original paths must exist and be
@@ -89,14 +103,21 @@ def required_material_error(messages: list[dict], requests: list[dict]) -> str |
         kind = state.get('kind') or attachment_kind(message)
         if kind == 'quote' and state.get('status') != 'loaded':
             return state.get('error') or '被引用的原消息尚未完成定位'
-        if kind not in {'file', 'merged_forward'}:
+        if kind not in {'file', 'merged_forward', 'image', 'video'}:
             continue
         if state.get('status') != 'loaded':
-            return state.get('error') or '文件材料尚未完成加载'
+            return state.get('error') or '附件材料尚未完成加载'
         files = state.get('files') or []
-        if not files and (kind == 'file' or forwarded_file_required(message)):
-            return '附件加载返回成功，但没有原件路径'
+        if not files:
+            try:
+                needs_file = kind in {'file', 'image', 'video'} or forwarded_file_required(message)
+            except ValueError as exc:
+                return str(exc)
+            if needs_file:
+                return '附件加载返回成功，但没有原件路径'
         for item in files:
+            if item.get('variant') == 'thumbnail':
+                return '附件仅有缩略图，原件尚未完成加载'
             path = item.get('path')
             try:
                 if not path:
@@ -109,24 +130,36 @@ def required_material_error(messages: list[dict], requests: list[dict]) -> str |
 
 
 def forwarded_file_required(message: dict) -> bool:
-    """Inspect forward metadata, including nested records, without running file content."""
+    """Prove whether metadata requires a file; incomplete inspection raises.
+
+    Escaped nested records need separate XML parses. Exhausting the budget or
+    malformed metadata cannot prove a forward is text-only.
+    """
     body = str(message.get('text') or '')
     if '<msg' not in body:
-        return False
+        raise ValueError('合并转发原始元数据缺失，无法核验文件依赖')
     pending = [body[body.index('<msg'):]]
-    for _ in range(4):
+    inspected = 0
+    for _ in range(16):
         more = []
         for xml in pending:
+            inspected += 1
+            if inspected > 256:
+                raise ValueError('合并转发记录过多，文件依赖尚未完整核验')
             try:
                 root = ET.fromstring(xml)
-            except ET.ParseError:
-                continue
+            except ET.ParseError as exc:
+                raise ValueError('合并转发元数据无法解析，文件依赖尚未完整核验') from exc
             for node in root.iter():
                 if node.tag == 'dataitem' and node.get('datatype') == '8':
                     return True
                 if node.tag in {'recorditem', 'recordxml'} and node.text and node.text.lstrip().startswith('<'):
                     more.append(node.text)
         pending = more
+        if not pending:
+            return False
+    if pending:
+        raise ValueError('合并转发嵌套过深，文件依赖尚未完整核验')
     return False
 
 
@@ -139,27 +172,50 @@ def archived_quote_source(account: str, chat: str, server_id: int, *, max_depth:
     if len(rows) != 1:
         return None
     row = rows[0]
-    result = {'local_id': row['local_id'], 'message_type': int(row['local_type']) & 0xFFFFFFFF,
+    result = {'local_id': row['local_id'], 'message_type': int(row['local_type']),
             'text': row['message_text'], 'sender_id': row.get('sender_username'), 'timestamp': row['create_time']}
+    inputs = [result]
     if result['sender_id'] == account:
         from backend.core.messaging.wechat_agent import agent_root
         from backend.core.messaging.wechat_direct.config import chat_key
         from backend.core.messaging.wechat_direct.store import DirectStore
         inputs = DirectStore(agent_root() / 'direct.sqlite').reply_inputs(
             chat_key(chat), result['text'], events_path=agent_root() / 'events.sqlite')
-        result['related_sources'] = [m for m in inputs if attachment_kind(m) in {'file', 'merged_forward'}]
-        if max_depth > 0:
-            from backend.core.messaging.wechat_agent import model_message
-            for message in inputs:
-                quote = model_message(message).get('quote') or {}
-                ref = str(quote.get('svrid') or '')
-                if ref.isascii() and ref.isdigit() and 0 < int(ref) < 2**63:
-                    nested = archived_quote_source(account, chat, int(ref), max_depth=max_depth-1)
-                    if nested:
-                        result['related_sources'].extend([nested] if attachment_kind(nested) else
-                                                         nested.get('related_sources', []))
-        result['related_sources'] = list({m['local_id']: m for m in result['related_sources']}.values())
+    from backend.core.messaging.wechat_agent import model_message
+    related = [m for m in inputs if m is not result]
+    # A member quoting another member can carry the same original dependency
+    # as a quote of a bot reply. Never silently truncate that chain.
+    for message in inputs:
+        quote = model_message(message).get('quote') or {}
+        if not quote:
+            continue
+        ref = str(quote.get('svrid') or '')
+        if not (ref.isascii() and ref.isdigit() and len(ref) <= 19 and 0 < int(ref) < 2**63):
+            raise ValueError('引用链中的原消息 ID 无效')
+        if max_depth <= 0:
+            raise ValueError('引用链超过解析深度，原附件依赖尚未完整核验')
+        nested = archived_quote_source(account, chat, int(ref), max_depth=max_depth-1)
+        if nested is None:
+            raise ValueError('引用链中的原消息未能定位，附件依赖尚未完整核验')
+        # Keep the complete intermediate message, not just its file dependency.
+        # Flatten sources once so rendering and acquisition do not repeat an
+        # increasingly nested copy of the same historical chain.
+        related.append({k: v for k, v in nested.items() if k != 'related_sources'})
+        related.extend(nested.get('related_sources', []))
+    result['related_sources'] = list({m['local_id']: m for m in related}.values())
     return result
+
+
+def attachment_failure(error, diagnostics=None) -> dict:
+    """Retain failure-time evidence and put its reason before bounded error prose.
+
+    Cleanup may already have restored focus when this receipt is consumed;
+    never replace the provider's original snapshot with a later observation.
+    """
+    diagnostics = diagnostics if isinstance(diagnostics, dict) else {}
+    reason = str(diagnostics.get('reason') or '')[:80]
+    return {'status': 'failed', 'error': (f'[{reason}] ' + str(error) if reason else str(error))[:300],
+            **({'diagnostics': diagnostics} if diagnostics else {})}
 
 
 def acquire_attachments(account: str, chat: str, local_id: int, *, executor: str = 'vision', stop_event=None) -> dict:
@@ -169,7 +225,7 @@ def acquire_attachments(account: str, chat: str, local_id: int, *, executor: str
         result = acquire_message_resources(account, chat, local_id, allow_gui=True, timeout=240,
                                            executor=executor, stop_event=stop_event)
     except Exception as exc:
-        return {'status': 'failed', 'error': f'{type(exc).__name__}: {exc}'[:300]}
+        return attachment_failure(f'{type(exc).__name__}: {exc}', getattr(exc, 'diagnostics', None))
     files = [{'data_index': item.get('data_index'), 'kind': item['export'].get('kind'),
               'variant': item['export'].get('variant'), 'path': item['export'].get('stored_path')}
              for item in (result.get('resources') or {}).get('items', [])
@@ -180,8 +236,8 @@ def acquire_attachments(account: str, chat: str, local_id: int, *, executor: str
         error = gui.get('error') or gui.get('detail') or '附件未能下载'
         if vision.get('error'):
             error = f"{error}；vision: {vision['error']}"
-        return {'status': 'failed', 'files': files, 'pending': result['pending'],
-                'executor': result.get('transport'), 'error': str(error)[:300]}
+        return {**attachment_failure(error, gui.get('diagnostics')), 'files': files,
+                'pending': result['pending'], 'executor': result.get('transport')}
     return {'status': 'loaded', 'files': files, 'executor': result.get('transport')}
 
 
@@ -211,6 +267,8 @@ class MessageContentResolver:
         self.attachment_interruptible = 'stop_event' in inspect.signature(attachment_reader).parameters
         self.attachment_jobs = {}
         self.attachment_stops = {}
+        self.attachment_owners = {}
+        self.cancelled_requests = {}
         self.attachment_requests = {}
         self.quote_reader = quote_reader
         self.quote_jobs = {}
@@ -266,13 +324,23 @@ class MessageContentResolver:
                 self.attachment_jobs.pop(key)
                 self.attachment_stops.pop(key, None)
                 self.attachment_requests.pop(key, None)
+                self.attachment_owners.pop(key, None)
                 removed += 1
+            self.cancelled_requests = {key: at for key, at in self.cancelled_requests.items()
+                                       if now - at <= ATTACHMENT_MAX_AGE_SECONDS}
+            if len(self.cancelled_requests) > 1024:
+                self.cancelled_requests = dict(sorted(self.cancelled_requests.items(),
+                                                       key=lambda item: item[1])[-1024:])
             return removed
 
-    def _attachments(self, message, account, chat, *, explicitly_quoted=False, request_id=None) -> dict | None:
+    def _attachments(self, message, account, chat, *, explicitly_quoted=False, request_id=None, owner_id=None) -> dict | None:
         kind = attachment_kind(message)
         if kind is None or not str(message.get('local_id') or '').isdigit():
             return None
+        owner_id = owner_id or message.get('_attachment_request_id')
+        if owner_id and (account, chat, owner_id) in self.cancelled_requests:
+            return {'status': 'failed', 'kind': kind, 'error': '所属任务已取消，未启动附件下载',
+                    'instruction': ATTACHMENT_INSTRUCTIONS['failed']}
         if (not explicitly_quoted and not message.get('_manual_reply_attempt')
                 and self.clock() - float(message.get('timestamp') or 0) > ATTACHMENT_MAX_AGE_SECONDS):
             return {'status': 'failed', 'kind': kind, 'error': '超过6小时的历史附件不自动加载',
@@ -280,6 +348,8 @@ class MessageContentResolver:
         key = (account, chat, int(message['local_id']))
         if request_id is None and message.get('_manual_reply_attempt'):
             request_id = (message['local_id'], message['_manual_reply_attempt'])
+        if request_id is None and owner_id:
+            request_id = ('task', owner_id)
         job = self.attachment_jobs.get(key)
         requests = self.attachment_requests.setdefault(key, set())
         if (job is not None and job[0].done() and job[0].result().get('status') == 'failed'
@@ -295,6 +365,8 @@ class MessageContentResolver:
             # remains unclaimed until it can actually retry that failed job.
             if request_id is not None:
                 requests.add(request_id)
+        if owner_id:
+            self.attachment_owners[key] = owner_id
         status = job[0].result() if job[0].done() else {'status': 'loading'}
         return {**status, 'kind': kind, 'instruction': ATTACHMENT_INSTRUCTIONS[status['status']]}
 
@@ -316,19 +388,42 @@ class MessageContentResolver:
         are retained even if cancellation raced with download completion.
         """
         with self.lock:
-            for message in material_messages(messages):
-                local_id = str(message.get('local_id') or '')
-                key = (account, chat, int(local_id)) if local_id.isdigit() else None
-                if key not in self.attachment_jobs:
-                    continue
-                job, started = self.attachment_jobs[key]
-                if job.done():
-                    continue
-                self.attachment_stops[key].set()
-                if job.cancel():
-                    failed = Future()
-                    failed.set_result({'status': 'failed', 'error': '附件下载排队已取消'})
-                    self.attachment_jobs[key] = (failed, started)
+            for root in messages:
+                owner = root.get('_attachment_request_id')
+                for message in material_messages([root]):
+                    local_id = str(message.get('local_id') or '')
+                    key = (account, chat, int(local_id)) if local_id.isdigit() else None
+                    if key not in self.attachment_jobs:
+                        continue
+                    # Root task ownership also covers its quote dependencies.
+                    # A late legacy cleanup must not stop a replacement job.
+                    expected = message.get('_attachment_request_id') or owner
+                    if expected and self.attachment_owners.get(key) != expected:
+                        continue
+                    self._cancel_attachment_job(key)
+
+    def _cancel_attachment_job(self, key):
+        job, started = self.attachment_jobs[key]
+        if job.done():
+            return
+        self.attachment_stops[key].set()
+        if job.cancel():
+            failed = Future()
+            failed.set_result({'status': 'failed', 'error': '附件下载排队已取消'})
+            self.attachment_jobs[key] = (failed, started)
+
+    def cancel_request(self, account: str, chat: str, request_id: str) -> None:
+        """Stop this task's running/queued originals and reject its later arrivals.
+
+        Quote lookup may finish after cancellation; the tombstone prevents that
+        result from starting a fresh GUI job. A different task token is free to
+        read cache and retry, and other chats' jobs are untouched.
+        """
+        with self.lock:
+            self.cancelled_requests[(account, chat, request_id)] = time.monotonic()
+            for key, owner in list(self.attachment_owners.items()):
+                if key[:2] == (account, chat) and owner == request_id:
+                    self._cancel_attachment_job(key)
 
     def _quoted_source(self, message, account, chat):
         from backend.core.messaging.wechat_agent import model_message
@@ -341,7 +436,8 @@ class MessageContentResolver:
         if not (server_id.isascii() and server_id.isdigit() and len(server_id) <= 19
                 and 0 < int(server_id) < 2**63):
             return {'attachments': {'status': 'failed', 'kind': 'quote', 'error': '引用消息缺少有效的原消息 ID'}}
-        request_id = (message.get('local_id', message.get('seq')), message.get('_manual_reply_attempt'))
+        owner_id = message.get('_attachment_request_id')
+        request_id = (message.get('local_id', message.get('seq')), message.get('_manual_reply_attempt'), owner_id)
         # A new quote/replay must be able to see a newly synchronized original,
         # rather than inheriting another request's permanently missing result.
         key = (account, chat, int(server_id), request_id)
@@ -360,13 +456,17 @@ class MessageContentResolver:
             source = job.result()
         except ValueError as exc:
             return {'attachments': {'status': 'failed', 'kind': 'quote', 'error': str(exc)[:300]}}
-        except Exception:
-            source = None
+        except Exception as exc:
+            # Transport/archive failures are not evidence of a missing message.
+            # Preserve their cause so retry and maintenance target the provider.
+            return {'attachments': {**attachment_failure(
+                f'引用原消息读取失败：{type(exc).__name__}: {exc}', getattr(exc, 'diagnostics', None)),
+                'kind': 'quote'}}
         if source is None:
             return {'attachments': {'status': 'failed', 'kind': 'quote', 'error': '归档中未能定位被引用的原消息'}}
-        state = self._attachments(source, account, chat, explicitly_quoted=True, request_id=request_id)
+        state = self._attachments(source, account, chat, explicitly_quoted=True, request_id=request_id, owner_id=owner_id)
         related = [{**m, 'attachments': self._attachments(m, account, chat, explicitly_quoted=True,
-                                                        request_id=request_id)}
+                                                        request_id=request_id, owner_id=owner_id)}
                    for m in source.get('related_sources', [])]
         return {**source, **({'attachments': state} if state else {}), 'related_sources': related}
 
@@ -376,7 +476,8 @@ class MessageContentResolver:
             attachments = self._attachments(message, account, chat)
             if attachments is not None:
                 message = {**message, 'attachments': attachments}
-            if base_message_type(message) == 49 and '<refermsg' in str(message.get('text') or ''):
+            if base_message_type(message) == 49 and (app_message_subtype(message) == 57
+                    or '<refermsg' in str(message.get('text') or '')):
                 quoted = self._quoted_source(message, account, chat)
                 if quoted is not None:
                     message = {**message, 'quoted_source': quoted}

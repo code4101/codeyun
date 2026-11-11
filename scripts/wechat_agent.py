@@ -16,6 +16,8 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser('run', help='Run the account listener and direct workers')
     sub.add_parser('status', help='Read listener and chat health')
+    doctor = sub.add_parser('doctor', help='Read-only checks of workers, accounts, routes and delivery')
+    doctor.add_argument('--strict', action='store_true', help='Exit 1 when findings require attention')
     sub.add_parser('reload-when-idle', help='Drain direct workers and reload')
     poll = sub.add_parser("poll", help="Refresh without running agents; baseline does not replay history")
     poll.add_argument("--samples", type=int, default=1)
@@ -25,7 +27,13 @@ def main():
     from backend.core.messaging.wechat_agent import (
         WechatAgentService, load_config, wechat_agent_status, reload_wechat_agent_service_when_idle,
     )
-    if args.command == "status":
+    if args.command == 'doctor':
+        from backend.core.messaging.wechat_agent_doctor import diagnose_wechat_agent
+        report = diagnose_wechat_agent()
+        print(json.dumps(report, ensure_ascii=False))
+        if args.strict and not report['ok']:
+            raise SystemExit(1)
+    elif args.command == "status":
         print(json.dumps(wechat_agent_status(), ensure_ascii=False))
     elif args.command == 'reload-when-idle':
         result = reload_wechat_agent_service_when_idle()

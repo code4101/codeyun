@@ -106,7 +106,7 @@ class DirectStore:
             """)
             migrations = {'chats': {'awake_until': 'REAL NOT NULL DEFAULT 0'}, 'turns': {
                 'delivery_context': 'TEXT', 'request_seqs': "TEXT NOT NULL DEFAULT '[]'", 'replay_of': 'INTEGER',
-                'manual_local_id': 'INTEGER'}}
+                'manual_local_id': 'INTEGER', 'model_accepted': 'INTEGER'}}
             if any(set(fields) - {r[1] for r in conn.execute(f'PRAGMA table_info({table})')}
                    for table, fields in migrations.items()):
                 # Serialize upgrades across the web process, heartbeat reader
@@ -299,8 +299,8 @@ class DirectStore:
                                   (key, manual_local_id)).fetchone() if manual_local_id is not None else None
             replay_of = json.loads(manual['event']).get('_retry_turn_id') if manual else None
             now = time.time()
-            turn = conn.execute('INSERT INTO turns(chat_key,session_id,seqs,through_seq,prompt,status,started,request_seqs,replay_of,manual_local_id) '
-                                "VALUES(?,?,?,?,?,'running',?,?,?,?)",
+            turn = conn.execute('INSERT INTO turns(chat_key,session_id,seqs,through_seq,prompt,status,started,request_seqs,replay_of,manual_local_id,model_accepted) '
+                                "VALUES(?,?,?,?,?,'running',?,?,?,?,0)",
                                 (key, session_id, json.dumps(seqs), through_seq, prompt, now,
                                  json.dumps(request_seqs), replay_of, manual_local_id)).lastrowid
             if manual_local_id is not None and not conn.execute(
@@ -309,11 +309,20 @@ class DirectStore:
                 raise RuntimeError('补回复请求已被领取')
             return turn
 
-    def accept_turn(self, turn_id: int) -> bool:
-        """运行时已接收本轮输入：游标前移到本轮 through_seq，这些消息永不再提交。幂等。"""
+    def accept_turn(self, turn_id: int, *, model_accepted: bool = False) -> bool:
+        """Consume task input once; separately record a model's actual acceptance receipt.
+
+        Preparation failure and owner cancellation are engineering dispositions,
+        not evidence that a native session was ever created. Only the model
+        adapter's on_accepted callback sets model_accepted=True.
+        """
         with self.transaction() as conn:
             row = conn.execute('SELECT chat_key,through_seq,accepted FROM turns WHERE id=?', (turn_id,)).fetchone()
-            if row is None or row['accepted'] is not None:
+            if row is None:
+                return False
+            if model_accepted:
+                conn.execute('UPDATE turns SET model_accepted=1 WHERE id=?', (turn_id,))
+            if row['accepted'] is not None:
                 return False
             now = time.time()
             conn.execute('UPDATE turns SET accepted=? WHERE id=?', (now, turn_id))
@@ -417,8 +426,14 @@ class DirectStore:
         return self._one_turn('SELECT * FROM turns WHERE chat_key=? ORDER BY id DESC LIMIT 1', (key,))
 
     def session_initialized(self, key: str, session_id: str) -> bool:
-        """An accepted persistent thread must resume even if its local file is unavailable."""
-        return self._one_turn('SELECT * FROM turns WHERE chat_key=? AND session_id=? AND accepted IS NOT NULL LIMIT 1',
+        """Resume proven model sessions, never a preparation-only/cancelled attempt.
+
+        NULL is an older receipt whose provenance predates this distinction;
+        preserve its established resume contract rather than invent a reset.
+        New attempts explicitly start at 0 and become 1 only on model receipt.
+        """
+        return self._one_turn('SELECT * FROM turns WHERE chat_key=? AND session_id=? '
+                              'AND (model_accepted=1 OR (model_accepted IS NULL AND accepted IS NOT NULL)) LIMIT 1',
                               (key, session_id)) is not None
 
     def running_turn(self, key: str) -> dict | None:
@@ -552,8 +567,12 @@ class DirectStore:
         reply is linked; unrelated nearby messages never become task dependencies.
         """
         with self.transaction(write=False) as conn:
-            rows = conn.execute('SELECT id FROM turns WHERE chat_key=? AND sent_text=? '
-                                "AND status IN ('replied','failed') ORDER BY id DESC LIMIT 2", (key, text.strip())).fetchall()
+            rows = conn.execute('SELECT t.id FROM turns t WHERE t.chat_key=? '
+                                "AND t.status IN ('replied','failed') AND ((t.sent_text=? AND NOT EXISTS ("
+                                "SELECT 1 FROM sends old WHERE old.turn_id=t.id AND old.kind='reply')) OR EXISTS ("
+                                "SELECT 1 FROM sends s WHERE s.turn_id=t.id AND s.chat_key=t.chat_key "
+                                "AND s.kind='reply' AND s.status='sent' AND trim(s.text)=?)) "
+                                'ORDER BY t.id DESC LIMIT 2', (key, text.strip(), text.strip())).fetchall()
         if not rows:
             return []
         if len(rows) != 1:

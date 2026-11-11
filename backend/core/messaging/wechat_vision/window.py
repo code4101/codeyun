@@ -512,8 +512,7 @@ class WeChatWindows:
         """
         import win32gui
         from backend.core.devices.window_capture_preview import capture_by_printwindow, get_capture_rect, looks_blank
-        if not win32gui.IsWindow(self.main_hwnd):
-            raise RuntimeError('微信主窗口已关闭')
+        self._require_owned(self.main_hwnd)
         frames = []
         for hwnd in process_windows(self.pid):
             # The main window repaints blank for a moment after a popup (转发 dialog,
@@ -585,7 +584,10 @@ class WeChatWindows:
         import win32gui
         import win32process
         if not win32gui.IsWindow(hwnd) or win32process.GetWindowThreadProcessId(hwnd)[1] != self.pid:
-            raise RuntimeError('目标窗口不属于已核验的微信账号进程')
+            from backend.core.devices.desktop_input import NativeInputError
+            raise NativeInputError('核验微信窗口',
+                RuntimeError('目标窗口不属于已核验的微信账号进程；原句柄失效或归属变化，须重新核验后重试'),
+                target_pid=self.pid, target_hwnd=hwnd)
 
     def _focus(self, hwnd: int) -> None:
         require_gui_lease()

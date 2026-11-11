@@ -121,13 +121,44 @@ def test_two_person_group_never_calls_qwen(tmp_path):
     assert worker.wake_status(worker.load_chat(worker.key)) is None  # /status 不显示唤醒行
 
 
-def test_qwen_error_timeout_or_garbage_is_no():
-    for answer in [TimeoutError('15s'), RuntimeError('ollama down'), '不是', 'yes', '', '  否']:
-        assert wake.ask(Judge(answer), bot_name='管家', last_reply='', recent=[], message='x') is False, answer
+def test_qwen_error_timeout_or_garbage_remains_undecided():
+    for answer in [TimeoutError('15s'), RuntimeError('ollama down'), '不是', 'yes', '']:
+        assert wake.ask(Judge(answer), bot_name='管家', last_reply='', recent=[], message='x') is None, answer
+    assert wake.ask(Judge('  否'), bot_name='管家', last_reply='', recent=[], message='x') is False
     assert wake.ask(Judge('是的，他在问你'), bot_name='管家', last_reply='', recent=[], message='x') is True
     judge = Judge('是')
     wake.ask(judge, bot_name='管家', last_reply='长' * 500, recent=[f'第{i}条' for i in range(9)], message='x')
     assert '长' * 201 not in judge.calls[0] and '第3条' not in judge.calls[0] and '第4条' in judge.calls[0]
+
+
+def test_failed_wake_judgment_retries_without_losing_followup(tmp_path):
+    judge = Judge(TimeoutError('offline'), '是')
+    worker, inbox, relay, store, sent, chat = setup(tmp_path, judge, '一', '二')
+    say(inbox, '@管家 在吗', T0, mention=True)
+    assert worker.step() == 'replied'
+    seq = say(inbox, '你还没有读取刚才那个文件啊', T0 + 10)
+    assert worker.step() == 'idle' and seq not in worker.judged
+    assert worker.step() == 'idle' and len(judge.calls) == 1
+    worker.monotonic.now += wake.WAKE_RETRY_SECONDS + 1
+    assert worker.step() == 'replied' and sent == ['一', '二']
+    assert worker.judged[seq] is True and len(judge.calls) == 2
+
+
+def test_judge_outage_does_not_timeout_once_per_backlog_message(tmp_path):
+    judge = Judge(TimeoutError('offline'))
+    worker, inbox, relay, store, sent, chat = setup(tmp_path, judge, '一', '二')
+    say(inbox, '@管家 在吗', T0, mention=True)
+    assert worker.step() == 'replied'
+    for n in range(5):
+        say(inbox, f'追问 {n}', T0 + 10 + n)
+    assert worker.step() == 'idle' and len(judge.calls) == 1
+    live = worker.runtime_status()
+    assert live['phase'] == 'judging' and '5 条候选消息' in live['latest']
+    lines = commands.status_lines(chat, store.latest_turn(chat['key']), live, now=T0)
+    assert any('等待重试' in line for line in lines)
+    # A hard mention continues to work during judge backoff.
+    say(inbox, '@管家 明确的新请求', T0 + 20, mention=True)
+    assert worker.step() == 'replied' and len(judge.calls) == 1
 
 
 def test_mention_mode_disables_window_and_config_validation(tmp_path, monkeypatch):

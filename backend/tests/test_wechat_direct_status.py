@@ -73,6 +73,15 @@ def test_failure_reasons_are_plain_words():
     assert failure_reason('weird') == '处理出错'
 
 
+def test_material_failure_has_actionable_reason_and_task_recovery_command():
+    assert failure_reason('SetCursorPos failed') == '微信桌面操作失败'
+    assert failure_reason('附件原件路径不可读取') == '原消息或附件未准备好'
+    assert failure_reason('resource_busy') == '桌面正被其他任务占用'
+    text = render({'id': 42, 'status': 'failed', 'finished': T, 'request_seqs': [5],
+                   'error': '附件原件路径不可读取'})
+    assert '原消息或附件未准备好' in text and '任务 42；主人可用 /retry 重试' in text
+
+
 def test_cx_progress_translation():
     def item(kind, **fields):
         return {'type': 'item.started', 'item': {'id': 'i', 'type': kind, **fields}}

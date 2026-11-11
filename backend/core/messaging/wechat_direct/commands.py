@@ -231,6 +231,10 @@ def update_chat(key: str, **changes) -> dict:
 
 _FAILURE_REASONS = [  # (匹配错误文本的正则, 大白话原因)；按顺序取第一个命中
     (re.compile(r'发送结果不确定'), '回复可能没发出去，没有自动重发'),
+    (re.compile(r'resource_busy'), '桌面正被其他任务占用'),
+    (re.compile(r'SetCursorPos|native_input_failed|different_windows_session|different_input_desktop|'
+                r'input_desktop_unavailable|激活.*窗口|定位鼠标|定位微信托盘', re.I), '微信桌面操作失败'),
+    (re.compile(r'附件|原件|文件材料|原消息|归档不完整|等待超过|多个历史任务'), '原消息或附件未准备好'),
     (re.compile(r'401|403|authenticat|invalid api key|oauth|log ?in', re.I), '智能体登录或授权失效'),
     (re.compile(r'credit|billing|usage limit|quota|rate limit', re.I), '智能体额度用完了'),
     (re.compile(r'max_output_tokens|output token', re.I), '回复太长，被截断了'),
@@ -259,6 +263,9 @@ def status_lines(chat: dict, latest: dict | None, live: dict | None, *, now: flo
         lines.append('唤醒已关闭' if not wake['enabled'] else
                      f"唤醒中，还剩 {wake['remaining_minutes']} 分钟" if wake['remaining_minutes'] > 0 else '未唤醒（@ 唤醒）')
     if live:
+        if live.get('phase') == 'judging':
+            lines.append('状态：' + live['latest'])
+            return lines
         if live.get('phase') == 'preparing':
             lines.append(f"状态：正在准备附件原件，已等待 {_minutes(live['elapsed_seconds'])} 分钟")
             return lines
@@ -285,4 +292,6 @@ def status_lines(chat: dict, latest: dict | None, live: dict | None, *, now: flo
             lines.append(f"最新进展：{latest['latest']}")
     else:
         lines.append('状态：空闲，还没有回复过')
+    if status in {'failed', 'interrupted'} and latest.get('request_seqs'):
+        lines.append(f"任务 {latest['id']}；主人可用 /retry 重试")
     return lines

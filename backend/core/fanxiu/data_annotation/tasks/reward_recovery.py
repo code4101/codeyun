@@ -25,9 +25,10 @@ def daily_has_recovery_reward(context):
 def finish_submitted_free_recovery(context):
     """Close the result of a known free claim and verify its daily badge."""
     match = yield from context.wait_scene_exact(
-        [794, REWARD_OVERLAY_SCENE], timeout=15, observation_scenes=RECOVERY_SCENES,
+        [REWARD_OVERLAY_SCENE], timeout=15, observation_scenes=RECOVERY_SCENES,
         label="找回：等待免费找回结果",
     )
+    # 免费请求异步回包；原页面 #794 仍可短暂命中，不能作为领取结果。
     if match.scene_id == REWARD_OVERLAY_SCENE:
         match = yield from context.wait_click_then_scene(
             REWARD_OVERLAY_SCENE, "继续", 794, timeout=15,
@@ -48,10 +49,12 @@ def recover_rewards(context):
     不点击任何付费找回按钮；完成后回到 #34 才返回组件凭证。
     """
     match = yield from context.wait_scene(
-        [DAILY_SCENE, *RECOVERY_SCENES, 34], wait=5,
+        [DAILY_SCENE, *RECOVERY_SCENES, REWARD_OVERLAY_SCENE, 34], wait=5,
         label="找回：确认当前页面",
     )
-    if match.scene_id in RECOVERY_SCENES:
+    if match.scene_id == REWARD_OVERLAY_SCENE:
+        yield from finish_submitted_free_recovery(context)
+    elif match.scene_id in RECOVERY_SCENES:
         yield from context.wait_click_then_scene(
             match.scene_id, "返回", DAILY_SCENE, timeout=8,
             label="找回：返回日常并确认落点",

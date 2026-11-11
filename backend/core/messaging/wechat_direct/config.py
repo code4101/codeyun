@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from pathlib import Path
 import re
 import uuid
@@ -17,6 +18,7 @@ CHAT_DEFAULTS = {'role': '', 'aliases': [], 'writers': [], 'summary_limit': 300,
                  'follow_minutes': 10, 'trigger_manual': False,
                  'qwen_rewrite': True, 'diary': None, 'domain': 'general', 'source_key': ''}
 CHAT_FIELDS = {'key', 'account_id', 'chat_id', 'kind', 'title', 'bot_name', 'cwd', 'session_id', *CHAT_DEFAULTS}
+CONFIG_HISTORY_LIMIT = 20
 
 
 def agent_root() -> Path:
@@ -55,7 +57,10 @@ def create_chat(account_id: str, chat_id: str, title: str, *, bot_name: str, cwd
 
 
 def load_config() -> dict:
-    path = config_path()
+    return _read_config_file(config_path())
+
+
+def _read_config_file(path: Path) -> dict:
     config = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {'chats': [], 'model': None}
     return {**config, 'chats': [normalize_chat(c) for c in config.get('chats') or []], 'model': config.get('model')}
 
@@ -157,9 +162,92 @@ def save_config(config: dict, *, expected_config: dict | None = None, legacy_con
     path = config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(str(path.with_suffix('.lock')), timeout=15):
-        if expected_config is not None and load_config() != expected_config:
+        # Compare the exact file whose lock is held, not another public read
+        # adapter or a newly resolved root. A mocked/stale read cannot authorize
+        # replacing a different registry.
+        if expected_config is not None and _read_config_file(path) != expected_config:
             raise RuntimeError('直连配置已被其他操作更新，请重新读取后合并')
-        temp = path.with_suffix('.tmp')
-        temp.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding='utf-8')
-        temp.replace(path)
+        replace_config_file(path, config)
     return config
+
+
+def _snapshot_existing(path: Path) -> dict | None:
+    if not path.exists():
+        return None
+    raw = path.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    folder = path.parent / 'direct-history'
+    folder.mkdir(exist_ok=True)
+    if folder.resolve().parent != path.parent.resolve():
+        raise ValueError('配置历史目录越过机器人数据目录')
+    target = folder / (digest + '.json')
+    if target.exists():
+        if target.is_symlink() or target.read_bytes() != raw:
+            raise ValueError('配置历史记录损坏，保留当前配置')
+        target.touch()
+    else:
+        part = target.with_suffix('.tmp')
+        try:
+            part.write_bytes(raw)
+            part.replace(target)
+        finally:
+            part.unlink(missing_ok=True)
+    # Only this provider's content-addressed records are eligible for retention.
+    history = sorted((p for p in folder.glob('*.json') if re.fullmatch(r'[0-9a-f]{64}\.json', p.name)
+                      and p.is_file() and not p.is_symlink()), key=lambda p: p.stat().st_mtime_ns, reverse=True)
+    for old in history[CONFIG_HISTORY_LIMIT:]:
+        old.unlink()
+    return {'id': digest, 'size': len(raw), 'saved_at': target.stat().st_mtime}
+
+
+def replace_config_file(path: Path, config: dict) -> None:
+    """Provider-side publication, after validation and while holding direct.lock.
+
+    Shared by save_config and management-table edits. Preserve the previous
+    bytes before atomic replacement; a backup failure leaves the original in
+    place. Upper layers use save_config/update_entry rather than this writer.
+    """
+    raw = json.dumps(config, ensure_ascii=False, indent=2).encode('utf-8')
+    if path.exists() and path.read_bytes() == raw:
+        return
+    _snapshot_existing(path)
+    temp = path.with_suffix('.tmp')
+    try:
+        temp.write_bytes(raw)
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def snapshot_config() -> dict | None:
+    """Retain the current registry without changing it; deduplicated and bounded to 20 versions."""
+    path = config_path()
+    if not path.exists():
+        return None
+    with FileLock(str(path.with_suffix('.lock')), timeout=15):
+        return _snapshot_existing(path)
+
+
+def list_config_snapshots() -> list[dict]:
+    folder = config_path().parent / 'direct-history'
+    if folder.resolve().parent != config_path().parent.resolve():
+        raise ValueError('配置历史目录越过机器人数据目录')
+    return sorted([{'id': p.stem, 'size': p.stat().st_size, 'saved_at': p.stat().st_mtime}
+                   for p in folder.glob('*.json') if re.fullmatch(r'[0-9a-f]{64}\.json', p.name)
+                   and p.is_file() and not p.is_symlink()], key=lambda row: row['saved_at'], reverse=True)
+
+
+def restore_config_snapshot(snapshot_id: str, *, expected_config: dict | None = None) -> dict:
+    """Restore an exact retained registry through the normal validator and optimistic lock."""
+    if not re.fullmatch(r'[0-9a-f]{64}', snapshot_id):
+        raise ValueError('配置历史编号无效')
+    folder = config_path().parent / 'direct-history'
+    if folder.resolve().parent != config_path().parent.resolve():
+        raise ValueError('配置历史目录越过机器人数据目录')
+    path = folder / (snapshot_id + '.json')
+    if path.is_symlink():
+        raise ValueError('配置历史记录不能是链接')
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != snapshot_id:
+        raise ValueError('配置历史记录校验失败')
+    return save_config(json.loads(raw), expected_config=expected_config)
