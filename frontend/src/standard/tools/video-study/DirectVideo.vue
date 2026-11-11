@@ -3,8 +3,10 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import playerScript from 'dplayer/dist/DPlayer.min.js?url'
 import dashScript from '../../../../node_modules/dashjs/dist/modern/umd/dash.all.min.js?url'
 import api from '@/api'
-const props = defineProps<{ src: string; videoId: string; captions?: boolean; manifest?: string }>()
+import { createVideoPlayerPreferences } from './videoPlayerPreferences'
+const props = defineProps<{ src: string; videoId: string; ownerId: string; captions?: boolean; manifest?: string }>()
 const emit = defineEmits<{ ready: [HTMLVideoElement]; time: []; error: []; 'update:captions': [boolean] }>()
+const preferences = createVideoPlayerPreferences(props.ownerId)
 const frame = ref<HTMLIFrameElement>()
 let player: any
 let dash: any
@@ -15,6 +17,8 @@ const documentHtml = '<!doctype html><meta name="referrer" content="no-referrer"
 function loadFrame() {
  const doc = frame.value?.contentDocument
  if (!doc) return
+ // Scope only this isolated player's Web Storage; never replace the host page's storage.
+ Object.defineProperty(frame.value!.contentWindow!, 'localStorage', { configurable: true, value: preferences.sdkStorage })
  const script = doc.createElement('script')
  script.src = new URL(playerScript, location.href).href
  script.onerror = () => emit('error')
@@ -28,6 +32,7 @@ function loadFrame() {
   if (!alive || !frame.value?.contentWindow) return
   const DPlayer = (frame.value.contentWindow as any).DPlayer
   player = new DPlayer({ container: doc.querySelector('#player'), lang: 'zh-cn', theme: '#00aeec',
+   loop: preferences.read().loop,
    video: { url: props.src, type: props.manifest ? 'biliDash' : 'normal', customType: {
     biliDash: (video: HTMLVideoElement) => {
      const win = frame.value!.contentWindow as any
@@ -47,6 +52,22 @@ function loadFrame() {
     send: (options: any) => options.error('请到 B 站发送弹幕'),
    },
    contextmenu: props.videoId.startsWith('local-') ? [] : [{ text: '在 B 站打开原视频', link: `https://www.bilibili.com/video/${props.videoId}/` }],
+  })
+  const media: HTMLVideoElement = player.video
+  const saved = preferences.read()
+  media.defaultPlaybackRate = saved.playbackRate
+  player.speed(saved.playbackRate)
+  media.muted = saved.muted
+  player.on('ratechange', () => {
+   if (media.defaultPlaybackRate !== media.playbackRate) media.defaultPlaybackRate = media.playbackRate
+   preferences.update({ playbackRate: media.playbackRate })
+  })
+  player.on('volumechange', () => {
+   preferences.update({ muted: media.muted })
+   preferences.sdkStorage.setItem('dplayer-volume', String(media.volume))
+  })
+  doc.querySelector('.dplayer-setting-loop')?.addEventListener('click', () => {
+   preferences.update({ loop: Boolean(doc.querySelector<HTMLInputElement>('.dplayer-setting-loop input')?.checked) })
   })
   // 使用播放器同一设置面板；不再在画面外堆放字幕控件。
   const captionRow = doc.createElement('div')

@@ -199,3 +199,45 @@ def test_run_supports_dry_run_and_max_close_overrides(tmp_path, monkeypatch):
     assert result["closed_ids"] == []
     assert result["close_errors"] == {}
     assert closed == []
+
+
+def test_default_covers_arbitrary_domains_and_protects_recent_activity():
+    config = DpBrowserTabCleanupConfig()
+    tabs = [_tab('a', 'https://example.org/a'), _tab('b', 'https://example.org/b')]
+    first = plan_dp_browser_tab_cleanup(tabs, {}, now=1000, config=config)
+    assert first.eligible_tabs == 2
+    tabs[0]['last_active_at'] = 4500
+    second = plan_dp_browser_tab_cleanup(tabs, first.state, now=4700, config=config)
+    assert second.close_ids == []
+    assert second.state['tabs']['a']['candidate_since'] is None
+
+
+def test_activity_unknown_busy_and_foreground_are_protected():
+    for flag in ('activity_unknown', 'busy', 'active'):
+        tabs = [_tab('a', 'https://example.org/a'), _tab('b', 'https://example.org/b')]
+        tabs[0][flag] = True
+        first = plan_dp_browser_tab_cleanup(tabs, {}, now=1000)
+        second = plan_dp_browser_tab_cleanup(tabs, first.state, now=10000)
+        assert second.close_ids == []
+
+
+def test_iframe_targets_are_not_treated_as_tabs():
+    tabs = [_tab('a', 'https://example.org/a'), _tab('b', 'https://example.org/b')]
+    tabs[0]['type'] = 'iframe'
+    first = plan_dp_browser_tab_cleanup(tabs, {}, now=1000)
+    second = plan_dp_browser_tab_cleanup(tabs, first.state, now=10000)
+    assert second.close_ids == []
+    assert second.skipped['non_page'] == 1
+
+
+def test_close_rechecks_activity_and_last_domain_survivor(tmp_path, monkeypatch):
+    import backend.core.dp_browser_tab_cleanup as cleanup
+    tabs = [_tab('a', 'https://example.org/a'), _tab('b', 'https://example.org/b')]
+    state = plan_dp_browser_tab_cleanup(tabs, {}, now=1).state
+    for fresh in ([{**tabs[0], 'active': True}, tabs[1]], [tabs[0]]):
+        snapshots = iter([tabs, fresh])
+        monkeypatch.setattr(cleanup, 'fetch_chrome_debug_tabs', lambda cfg: next(snapshots))
+        monkeypatch.setattr(cleanup, '_read_state', lambda path: state)
+        monkeypatch.setattr(cleanup, 'close_chrome_debug_tab', lambda *args: (_ for _ in ()).throw(AssertionError('unsafe close')))
+        result = run_dp_browser_tab_cleanup(state_path=tmp_path / 'state.json')
+        assert result['closed_ids'] == [] and result['close_errors'] == {}

@@ -209,7 +209,7 @@ class DirectStore:
             return True
 
     def steer_turn(self, turn_id: int, *, seqs: list[int], through_seq: int, prompt: str = '') -> bool:
-        """运行时已确认插进本轮的补充：并入本轮 seqs，游标前移到 through_seq，这些消息不再提交。"""
+        """本轮已接收的补充（含工程在模型前判定材料阻塞）：合并 seqs 并推进游标，不重复提交。"""
         with self.transaction() as conn:
             row = conn.execute('SELECT chat_key,seqs,through_seq FROM turns WHERE id=?', (turn_id,)).fetchone()
             if row is None or through_seq <= row['through_seq']:
@@ -425,6 +425,28 @@ class DirectStore:
         if turn and turn['accepted'] and turn['accepted'] >= since and turn['summarized'] and turn['sent_text']:
             lines.append('工程将上一轮候选压缩后发送，实际内容：' + turn['sent_text'])
         return '[交付变更]\n' + '\n'.join(lines) if lines else ''
+
+    def reply_inputs(self, key: str, text: str, *, events_path: Path) -> list[dict]:
+        """Recover exact source events of one quoted robot reply, including background attachments.
+
+        A consumed cursor is not a context boundary. Only a unique exact delivered
+        reply is linked; unrelated nearby messages never become task dependencies.
+        """
+        with self.transaction(write=False) as conn:
+            rows = conn.execute('SELECT seqs FROM turns WHERE chat_key=? AND sent_text=? '
+                                "AND status IN ('replied','failed') ORDER BY id DESC LIMIT 2", (key, text.strip())).fetchall()
+        if len(rows) != 1:
+            return []
+        seqs = json.loads(rows[0]['seqs'])
+        if not seqs:
+            return []
+        from backend.core.messaging.wechat_direct.config import load_config
+        chat = next((c for c in load_config()['chats'] if c['key'] == key), None)
+        if chat is None:
+            return []
+        events, _ = read_inbox(events_path, chat['account_id'], chat['chat_id'], min(seqs)-1,
+                               limit=max(seqs)-min(seqs)+1)
+        return [e for e in events if e['seq'] in seqs]
 
     def chat_status(self, chats: list[dict]) -> list[dict]:
         """Configured direct chats only; archived hook state cannot affect live health."""

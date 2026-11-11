@@ -17,6 +17,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 import threading
 import time
+from pathlib import Path
 
 from backend.core.messaging.wechat_voice import voice_context
 from backend.core.messaging.wechat_articles import article_context, message_links
@@ -58,11 +59,70 @@ def attachment_kind(message: dict) -> str | None:
 
 
 def attachments_loading(messages: list[dict]) -> bool:
-    return any(state.get('status') == 'loading' for m in messages
-               for state in (m.get('attachments') or {}, (m.get('quoted_source') or {}).get('attachments') or {}))
+    return any((m.get('attachments') or {}).get('status') == 'loading' for m in material_messages(messages))
 
 
-def archived_quote_source(account: str, chat: str, server_id: int) -> dict | None:
+def material_messages(messages: list[dict]):
+    """Walk current input and its exact quoted/task dependencies; never infer authority from them."""
+    for message in messages:
+        yield message
+        if source := message.get('quoted_source'):
+            yield from material_messages([source])
+        yield from material_messages(message.get('related_sources') or [])
+
+
+def required_material_error(messages: list[dict], requests: list[dict]) -> str | None:
+    """Fail closed on files already included in this task, without keyword heuristics.
+
+    Applies equally to initial, manual and live inputs and their dependencies.
+    A successful label alone is insufficient: original paths must exist and be
+    readable. Text-only merged forwards legitimately have no exported files.
+    """
+    for message in material_messages(messages):
+        state = message.get('attachments') or {}
+        kind = state.get('kind') or attachment_kind(message)
+        if kind not in {'file', 'merged_forward'}:
+            continue
+        if state.get('status') != 'loaded':
+            return state.get('error') or '文件材料尚未完成加载'
+        files = state.get('files') or []
+        if not files and (kind == 'file' or forwarded_file_required(message)):
+            return '附件加载返回成功，但没有原件路径'
+        for item in files:
+            path = item.get('path')
+            try:
+                if not path:
+                    raise OSError('missing path')
+                with Path(path).open('rb') as stream:
+                    stream.read(1)
+            except (OSError, ValueError):
+                return '附件原件路径不可读取：' + str(path or '未提供路径')
+    return None
+
+
+def forwarded_file_required(message: dict) -> bool:
+    """Inspect forward metadata, including nested records, without running file content."""
+    body = str(message.get('text') or '')
+    if '<msg' not in body:
+        return False
+    pending = [body[body.index('<msg'):]]
+    for _ in range(4):
+        more = []
+        for xml in pending:
+            try:
+                root = ET.fromstring(xml)
+            except ET.ParseError:
+                continue
+            for node in root.iter():
+                if node.tag == 'dataitem' and node.get('datatype') == '8':
+                    return True
+                if node.tag in {'recorditem', 'recordxml'} and node.text and node.text.lstrip().startswith('<'):
+                    more.append(node.text)
+        pending = more
+    return False
+
+
+def archived_quote_source(account: str, chat: str, server_id: int, *, max_depth: int = 3) -> dict | None:
     """Resolve an exact quote in the same account and chat via the archive."""
     from pyxllib.autogui.wechat_accounts import get_account_storage
 
@@ -71,8 +131,27 @@ def archived_quote_source(account: str, chat: str, server_id: int) -> dict | Non
     if len(rows) != 1:
         return None
     row = rows[0]
-    return {'local_id': row['local_id'], 'message_type': int(row['local_type']) & 0xFFFFFFFF,
+    result = {'local_id': row['local_id'], 'message_type': int(row['local_type']) & 0xFFFFFFFF,
             'text': row['message_text'], 'sender_id': row.get('sender_username'), 'timestamp': row['create_time']}
+    if result['sender_id'] == account:
+        from backend.core.messaging.wechat_agent import agent_root
+        from backend.core.messaging.wechat_direct.config import chat_key
+        from backend.core.messaging.wechat_direct.store import DirectStore
+        inputs = DirectStore(agent_root() / 'direct.sqlite').reply_inputs(
+            chat_key(chat), result['text'], events_path=agent_root() / 'events.sqlite')
+        result['related_sources'] = [m for m in inputs if attachment_kind(m) in {'file', 'merged_forward'}]
+        if max_depth > 0:
+            from backend.core.messaging.wechat_agent import model_message
+            for message in inputs:
+                quote = model_message(message).get('quote') or {}
+                ref = str(quote.get('svrid') or '')
+                if ref.isascii() and ref.isdigit() and 0 < int(ref) < 2**63:
+                    nested = archived_quote_source(account, chat, int(ref), max_depth=max_depth-1)
+                    if nested:
+                        result['related_sources'].extend([nested] if attachment_kind(nested) else
+                                                         nested.get('related_sources', []))
+        result['related_sources'] = list({m['local_id']: m for m in result['related_sources']}.values())
+    return result
 
 
 def acquire_attachments(account: str, chat: str, local_id: int, *, executor: str = 'vision') -> dict:
@@ -119,6 +198,7 @@ class MessageContentResolver:
         self.gui_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='wechat-attachments')
         self.attachment_reader = attachment_reader
         self.attachment_jobs = {}
+        self.attachment_requests = {}
         self.quote_reader = quote_reader
         self.quote_jobs = {}
         self.clock = clock
@@ -147,7 +227,7 @@ class MessageContentResolver:
                     if (attachments := self._attachments(message, account, chat)) is not None else message
                     for message in messages]
 
-    def _attachments(self, message, account, chat, *, explicitly_quoted=False) -> dict | None:
+    def _attachments(self, message, account, chat, *, explicitly_quoted=False, request_id=None) -> dict | None:
         kind = attachment_kind(message)
         if kind is None or not str(message.get('local_id') or '').isdigit():
             return None
@@ -157,10 +237,13 @@ class MessageContentResolver:
         key = (account, chat, int(message['local_id']))
         job = self.attachment_jobs.get(key)
         if (job is not None and job[0].done() and job[0].result().get('status') == 'failed'
-                and time.monotonic() - job[1] > ATTACHMENT_RETRY_SECONDS):
+                and (time.monotonic() - job[1] > ATTACHMENT_RETRY_SECONDS
+                     or request_id is not None and self.attachment_requests.get(key) != request_id)):
             job = None  # a failed fetch is retried later, never in a tight loop
         if job is None:
             job = self.attachment_jobs[key] = (self.gui_pool.submit(self.attachment_reader, *key), time.monotonic())
+        if request_id is not None:
+            self.attachment_requests[key] = request_id
         status = job[0].result() if job[0].done() else {'status': 'loading'}
         return {**status, 'kind': kind, 'instruction': ATTACHMENT_INSTRUCTIONS[status['status']]}
 
@@ -192,8 +275,12 @@ class MessageContentResolver:
             source = None
         if source is None:
             return {'attachments': {'status': 'failed', 'error': '归档中未能定位被引用的原消息'}}
-        state = self._attachments(source, account, chat, explicitly_quoted=True)
-        return {**source, 'attachments': state} if state is not None else None
+        request_id = message.get('local_id', message.get('seq'))
+        state = self._attachments(source, account, chat, explicitly_quoted=True, request_id=request_id)
+        related = [{**m, 'attachments': self._attachments(m, account, chat, explicitly_quoted=True,
+                                                        request_id=request_id)}
+                   for m in source.get('related_sources', [])]
+        return {**source, **({'attachments': state} if state else {}), 'related_sources': related}
 
     def _enrich(self, messages, account, chat, *, private):
         output = []

@@ -93,6 +93,23 @@ def test_hard_rules_skip_qwen(tmp_path):
     assert worker.step() == 'idle' and judge.calls == [] and worker.judged[seq] is False
 
 
+@pytest.mark.parametrize('answer, expected', [('是', 'replied'), ('否', 'idle')])
+def test_quote_of_other_member_enters_follow_judgement(tmp_path, answer, expected):
+    judge = Judge(answer)
+    worker, inbox, relay, *_ = setup(tmp_path, judge, '已回复', '已跟进')
+    say(inbox, '@管家 看一下', T0, mention=True)
+    assert worker.step() == 'replied'
+    xml = ('<msg><appmsg><type>57</type><title>你要先打开真实的html先看看，你不触发下载文件的啊？</title>'
+           '<refermsg><type>49</type><chatusr>wxid_other</chatusr>'
+           '<displayname>童浩</displayname><content>聊天记录中的文件</content></refermsg></appmsg></msg>')
+    say(inbox, xml, T0 + 40)
+    inbox.events[-1]['message_type'] = 49
+    assert worker.step() == expected
+    assert len(judge.calls) == 1
+    assert '先打开真实的html' in judge.calls[0] and '童浩' in judge.calls[0]
+    assert len(relay.calls) == (2 if answer == '是' else 1)
+
+
 def test_two_person_group_never_calls_qwen(tmp_path):
     judge = Judge()
     worker, inbox, relay, *_ = setup(tmp_path, judge, '一', '二')

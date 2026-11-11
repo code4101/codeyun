@@ -1,4 +1,4 @@
-export type Segment = { start: number; end: number; text: string }
+export type Segment = { start: number; end: number; text: string; fragments?: { from: number; to: number; start: number; end: number }[] }
 export type Paragraph = { first: number; last: number; start: number; end: number; text: string }
 
 const transition = /^(那(?:么|所以|我|接下来)|但(?:是)?|不过|然而|其实|所以|总之|换句话说|另一方面|接下来|首先|其次|最后|相比之下|给不了解|一是|二是)/

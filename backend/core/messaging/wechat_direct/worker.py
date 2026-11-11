@@ -12,7 +12,8 @@ import threading
 import time
 
 from backend.core.agents import session_relay
-from backend.core.messaging.wechat_content import ATTACHMENT_INSTRUCTIONS, attachments_loading
+from backend.core.messaging.wechat_content import (ATTACHMENT_INSTRUCTIONS, attachments_loading,
+                                                  material_messages, required_material_error)
 from backend.core.messaging.wechat_direct import attachments, compose, output, security, wake
 
 logger = logging.getLogger(__name__)
@@ -192,9 +193,8 @@ class DirectWorker:
         if self.enrich:
             selected = self.enrich(selected, chat['account_id'], chat['chat_id'], private=private)
         if attachments_loading(selected):
-            loading_kinds = {state.get('kind') for m in selected
-                             for state in (m.get('attachments') or {},
-                                           (m.get('quoted_source') or {}).get('attachments') or {})
+            loading_kinds = {state.get('kind') for m in material_messages(selected)
+                             for state in (m.get('attachments') or {},)
                              if state.get('status') == 'loading'}
             wait = max(self.attachment_wait, self.file_wait) if 'file' in loading_kinds else self.attachment_wait
             if now - self.first_trigger_at < wait:
@@ -252,6 +252,12 @@ class DirectWorker:
             resume = True  # 缺失本地记录不能成为静默新建群会话的理由。
         turn = self.store.begin_turn(self.key, session_id=session, seqs=[m['seq'] for m in selected],
                                      through_seq=through, prompt=payload['text'], manual_local_id=manual_local_id)
+        if failure := required_material_error(selected, asked):
+            text = '这次需要先读取原附件，但工程下载未成功：' + failure + '。尚未分析文件内容。'
+            self.store.accept_turn(turn)
+            self._send(chat, text, kind='reply', turn=turn)
+            self.store.finish_turn(turn, status='failed', error=failure, sent_text=text)
+            return 'failed'
         if manual_local_id is not None and not asked:
             self.store.finish_turn(turn, status='failed', error='原消息不能作为机器人请求')
             return 'failed'
@@ -351,6 +357,11 @@ class DirectWorker:
             done.set()
             self.busy = False
             self.runtime = self.turn_stop = None
+        if task and (failure := task.material_error or required_material_error(selected + task.admitted_messages, asked)):
+            text = '这次需要先读取原附件，但工程下载未成功：' + failure + '。尚未分析文件内容。'
+            self._send(chat, text, kind='reply', turn=turn)
+            self.store.finish_turn(turn, status='failed', error=failure, sent_text=text)
+            return 'failed'
         if result.ok:
             self.store.stage_reply(turn, text=result.text, session_id=result.session_id or runtime['session_id'],
                                    context={'payload': payload, 'asked': asked, 'writer': writer, 'private': private})
@@ -590,6 +601,7 @@ class ActiveTask:
         self.writer = writer
         self.participants = set(participants)
         self.waiting_for_resources = False
+        self.material_error = None
         self.resource_wait_started = None
         self.input_images: dict[str, list[str]] = {}
         self.outstanding: dict[str, tuple[list[dict], list[dict], int]] = {}
@@ -648,7 +660,8 @@ class ActiveTask:
             if self.resource_wait_started is None:
                 self.resource_wait_started = w.monotonic()
             wait = max(w.attachment_wait, w.file_wait) if any(
-                (m.get('attachments') or {}).get('kind') == 'file' for m in selected) else w.attachment_wait
+                (m.get('attachments') or {}).get('kind') == 'file'
+                for m in material_messages(selected)) else w.attachment_wait
             if w.monotonic() - self.resource_wait_started < wait:
                 self.waiting_for_resources = include_images
                 return None
@@ -658,6 +671,13 @@ class ActiveTask:
         questions = compose.triggers(selected, chat, commands, implicit)
         if not questions or self.writer != all(m.get('sender_id') in chat['writers'] for m in questions):
             return None  # 不同权限的请求留到下一轮，以各自权限执行，不能借插话扩大权限。
+        if failure := required_material_error(selected, questions):
+            self.material_error = failure
+            # 工程已接收并判定阻塞；不将缺失材料交给模型，也不让同一失败反复接单。
+            if w.store.steer_turn(self.turn, seqs=[m['seq'] for m in selected], through_seq=through,
+                                  prompt='[工程材料阻塞] ' + failure):
+                self.through = through
+            return None
         focus = compose.focus_seq(selected, chat, private=self.private, implicit=implicit)
         payload = compose.format_submission(selected, chat, private=self.private, focus=focus)
         if payload['images'] and not include_images:
@@ -781,6 +801,9 @@ class WakeContext:
 
 
 def _give_up_loading(message: dict, chat: dict, thumbnail_lookup, wait: float) -> dict:
+    if message.get('related_sources'):
+        message = {**message, 'related_sources': [_give_up_loading(m, chat, thumbnail_lookup, wait)
+                                                 for m in message['related_sources']]}
     if source := message.get('quoted_source'):
         message = {**message, 'quoted_source': _give_up_loading(source, chat, thumbnail_lookup, wait)}
     state = message.get('attachments') or {}

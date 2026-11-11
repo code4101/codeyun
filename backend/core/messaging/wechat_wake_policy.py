@@ -1,7 +1,7 @@
 """所有旧版微信处理器共用的消息接入规则，按群三档触发（见 :mod:`.wechat_trigger`）。
 
 点名：只认 @机器人与引用回复机器人；跟聊：点名后 follow_minutes 内由路由层的本地模型判是/否；
-全收：每条都处理，明确 @ 或引用别人的除外。所有者私聊固定全收。机器人自身消息与拍一拍始终不能唤醒。
+全收：每条都处理，明确 @ 别人的除外。引用只标识材料来源。所有者私聊固定全收。
 唤醒与业务权限互相独立；档位每次现读配置，修改即时生效。
 """
 from __future__ import annotations
@@ -37,7 +37,7 @@ def is_hard(event: dict, hook: dict) -> bool:
 
 
 def addresses_other(event: dict, hook: dict) -> bool:
-    """明确 @ 或引用了别人而未点名机器人，不因身份或跟进窗口接管。"""
+    """明确 @ 别人而未点名机器人；引用他人材料仍可交给机器人。"""
     if is_hard(event, hook):
         return False
     return trigger.addressed_to_other(event, hook['account_id'], _aliases(hook))

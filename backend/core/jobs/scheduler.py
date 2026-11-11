@@ -1026,11 +1026,11 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         key=DP_BROWSER_TAB_CLEANUP_TASK_KEY,
         title="DP 浏览器重复标签页清理",
         category="自动化",
-        description="每小时检查 DrissionPage 专用调试浏览器的标签页；同一域名页面连续跨周期重复、观测状态稳定且未被调试器附着时，关闭旧重复页，并为每个域名保留一个最新窗口。",
+        description="每小时清理托管 DP 浏览器的所有域名重复页，每个域名保留一个；最近一小时有交互、导航或网络工作的页面，以及当前焦点、播放媒体和忙碌页面受到保护。首次观测等待一小时，关闭前再次复核。",
         schedule_label="每小时扫描",
         retry_label="失败后下次调度重试",
         action=_enqueue_dp_browser_tab_cleanup,
-        manual_warning="只连接本机 DP 调试端口，默认仅处理白名单域名；登录、扫码、验证码、授权、正在被调试器附着的页面不会关闭。",
+        manual_warning="只连接托管 DP 浏览器；登录验证页、最近一小时活动页和活动探测失败的页面不关闭。iframe 与浏览器内部页不参与域名去重。",
         default_visible=False,
     ),
     BackgroundTaskSpec(

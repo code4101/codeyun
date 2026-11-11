@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import posixpath
+import re
 import shlex
 import socket
 import subprocess
@@ -278,6 +279,10 @@ def _build_frontend(timeout_seconds: float = 300.0) -> None:
     log_path.parent.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
+    # 自动发布不继承手工终端临时设置；大项目的 Vite 构建需要显式堆上限。
+    node_options = env.get('NODE_OPTIONS', '')
+    if not re.search(r'--max[-_]old[-_]space[-_]size(?:[=\s]|$)', node_options):
+        env['NODE_OPTIONS'] = f'{node_options} --max-old-space-size=8192'.strip()
     apply_background_node_env(env, root_dir=ROOT_DIR)
     vite_entry = _frontend_dir() / "node_modules" / "vite" / "bin" / "vite.js"
     if not vite_entry.is_file():
@@ -500,7 +505,7 @@ def _deploy_zip_to_yun(zip_path: Path | None, release_id: str, keep_releases: in
                 client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         _run_ssh(
             client,
-            f"mkdir -p {shlex.quote(remote_base + '/releases')} && chown -R {shlex.quote(username)}:{shlex.quote(username)} {shlex.quote(remote_base)}",
+            f"mkdir -p {shlex.quote(remote_base + '/releases')} && chown {shlex.quote(username)}:{shlex.quote(username)} {shlex.quote(remote_base)} {shlex.quote(remote_base + '/releases')}",
             sudo=True,
             password=password,
         )

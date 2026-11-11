@@ -52,9 +52,17 @@ def test_all_mode_excludes_messages_for_others():
     assert decide(msg('随便说')) == t.TAKE
     assert decide(msg('@张三 你看', mentions=['wxid_b'])) == t.SKIP
     assert decide(msg('@张三 你看')) == t.SKIP
-    assert decide(quote('wxid_b')) == t.SKIP
+    assert decide(quote('wxid_b')) == t.TAKE
     assert decide(quote(BOT)) == t.TAKE
     assert decide(msg('both', mentions=['wxid_b', BOT])) == t.TAKE
+
+
+def test_quote_provenance_does_not_override_follow_semantics():
+    e = quote('wxid_b', '你先打开真实文件看看')
+    assert t.decide(e, mode='follow', bot_id=BOT, awake_until=1600, now=1300) == t.JUDGE
+    assert t.decide(e, mode='follow', bot_id=BOT, awake_until=1200, now=1300) == t.SKIP
+    assert t.decide({**e, 'mentions': ['wxid_b']}, mode='follow', bot_id=BOT,
+                    awake_until=1600, now=1300) == t.SKIP
 
 
 def test_settings_are_read_per_call_so_config_edits_apply_immediately():

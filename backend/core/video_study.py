@@ -21,6 +21,12 @@ def load_study(video_id: str) -> dict:
     media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
     transcript = (json.loads((directory / "subtitles.json").read_text(encoding="utf-8"))
                   if (directory / "subtitles.json").exists() else {'source': 'pending', 'segments': []})
+    timing_path = directory / 'timing.json'
+    if timing_path.exists():
+        timing = json.loads(timing_path.read_text(encoding='utf-8')).get('segments', [])
+        for original, aligned in zip(transcript['segments'], timing):
+            if original['text'] == aligned['text']:
+                original['fragments'] = aligned['fragments']
     return {"id": video_id, "title": media["title"], "duration": media["duration"],
             "source_type": "local" if video_id.startswith("local-") else "bilibili",
             "source_url": "" if video_id.startswith("local-") else f"https://www.bilibili.com/video/{video_id}/",

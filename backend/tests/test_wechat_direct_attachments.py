@@ -145,8 +145,10 @@ def test_waiting_for_attachments_then_placeholder_after_timeout(tmp_path):
     clock.now += 301
     assert worker.step() == 'loading'  # 普通文件放宽到 480 秒
     clock.now += 180
-    assert worker.step() == 'replied'
-    assert '[文件：a.pdf，未能取得原件]' in relay.calls[0]['text']  # 超时不卡住，写占位
+    assert worker.step() == 'failed'
+    assert relay.calls == []  # 文件问题没有原件时，工程直接报告阻塞，禁止模型泛答。
+    assert '工程下载未成功' in sent[0]
+    assert worker.step() == 'idle'  # 已报告的失败不重复刷屏
 
 
 

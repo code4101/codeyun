@@ -168,6 +168,7 @@ def test_manual_reply_waits_for_attachment_before_accepting(tmp_path):
     assert relay.calls == []
     assert store.pending_manual_reply(chat['key']) is not None
     path = str(tmp_path / '报告.docx')
+    (tmp_path / '报告.docx').write_bytes(b'fixture original')
     state.update(status='loaded', files=[{'path': path}])
     assert worker.step() == 'replied'
     assert path in relay.calls[0]['text']
@@ -347,6 +348,7 @@ def test_self_request_waits_for_preceding_own_attachment(tmp_path):
         {**m, 'attachments': state} if m['seq'] == 1 else m for m in messages]
     assert worker.step() == 'loading' and relay.calls == []
     path = str(tmp_path / '报告.docx')
+    (tmp_path / '报告.docx').write_bytes(b'fixture original')
     state.update(status='loaded', files=[{'path': path}])
     assert worker.step() == 'replied'
     assert path in relay.calls[0]['text']
@@ -437,3 +439,35 @@ def test_initialized_codex_thread_resumes_when_local_record_unavailable(tmp_path
     assert worker.step() == 'replied'
     assert relay.calls[0]['resume'] is True
     assert relay.calls[0]['session_id'] == chat['session_id'] and not sessions
+
+
+def test_task_reply_context_recovers_consumed_attachment_inputs(tmp_path, monkeypatch):
+    from backend.core.messaging.wechat_direct import store as store_module
+    from backend.core.messaging.wechat_direct import config
+    chat = make_chat(tmp_path)
+    store = DirectStore(tmp_path / 'direct.sqlite')
+    store.ensure_chat(chat['key'], 0)
+    turn = store.begin_turn(chat['key'], session_id='s', seqs=[10, 11], through_seq=11, prompt='file question')
+    store.accept_turn(turn)
+    store.finish_turn(turn, status='replied', sent_text='实际送达的回复')
+    inputs = [{'seq': 10, 'local_id': 5, 'message_type': 49}, {'seq': 11, 'local_id': 6, 'message_type': 1}]
+    monkeypatch.setattr(config, 'load_config', lambda: {'chats': [chat]})
+    monkeypatch.setattr(store_module, 'read_inbox', lambda *args, **kwargs: (inputs, set()))
+    assert store.reply_inputs(chat['key'], '实际送达的回复', events_path=tmp_path / 'events') == inputs
+    assert store.reply_inputs(chat['key'], '别的回复', events_path=tmp_path / 'events') == []
+
+
+def test_missing_file_in_live_supplement_never_reaches_model(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '尚未发出的候选'})
+    worker, inbox, _, store, sent, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
+    inbox.add('@管家 开始', mention=True)
+    def supplement():
+        inbox.add('<msg><appmsg><type>6</type><title>source.html</title></appmsg></msg>')
+        inbox.events[-1]['message_type'] = 49
+    relay.during = supplement
+    assert worker.step() == 'failed'
+    assert len(relay.calls) == 1 and 'source.html' not in relay.calls[0]['text']
+    assert '工程下载未成功' in sent[0] and '尚未发出的候选' not in sent[0]
+    assert store.latest_turn(chat['key'])['seqs'] == [1, 2]
+    assert worker.step() == 'idle'

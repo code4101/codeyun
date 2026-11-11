@@ -34,7 +34,14 @@ def test_node_npm_command_avoids_npm_cmd_on_windows(monkeypatch, tmp_path):
     assert all(Path(part).name.lower() != "npm.cmd" for part in command)
 
 
-def test_build_frontend_runs_vite_directly_without_npm_script(monkeypatch, tmp_path):
+@pytest.mark.parametrize('node_options,expected', [
+    ('', '--max-old-space-size=8192'),
+    ('--trace-warnings', '--trace-warnings --max-old-space-size=8192'),
+    ('--max-old-space-size=12288', '--max-old-space-size=12288'),
+    ('--max_old_space_size=4096', '--max_old_space_size=4096'),
+])
+def test_build_frontend_runs_vite_directly_without_npm_script(monkeypatch, tmp_path, node_options, expected):
+    monkeypatch.setenv('NODE_OPTIONS', node_options)
     frontend = tmp_path / "frontend"
     vite = frontend / "node_modules" / "vite" / "bin" / "vite.js"
     vite.parent.mkdir(parents=True)
@@ -61,6 +68,7 @@ def test_build_frontend_runs_vite_directly_without_npm_script(monkeypatch, tmp_p
     assert calls
     assert calls[0][0] == ["node.exe", str(vite), "build", "--manifest"]
     assert "npm" not in " ".join(calls[0][0]).lower()
+    assert calls[0][1]["env"]["NODE_OPTIONS"].endswith(expected)
 
 
 def test_ssh_config_reads_direct_interface_index(monkeypatch):

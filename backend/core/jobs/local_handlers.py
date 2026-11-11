@@ -1034,3 +1034,11 @@ register_local_job(LocalJobSpec(job_type='video_study_subtitles', title='后台�
                                 handler=run_video_study_subtitles,
                                 resource_key=lambda p: 'video-study-subtitles:' + p['video_id'],
                                 cancellable=False))
+
+
+def run_video_study_timing(context, payload):
+    from backend.core.video_study_timing import refine_study_timing
+    return refine_study_timing(payload['video_id'], progress=lambda message: context.heartbeat(message=message))
+
+register_local_job(LocalJobSpec(job_type='video_study_timing', title='细化字幕定位时间轴',
+    handler=run_video_study_timing, resource_key='video-study-import', cancellable=False))

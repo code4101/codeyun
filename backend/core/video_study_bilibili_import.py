@@ -79,6 +79,9 @@ def prepare_bilibili_subtitles(video_id: str, *, progress=lambda message: None) 
                 view = read_bilibili_api('/x/web-interface/view', {'bvid': video_id})
                 media.update(aid=view['aid'], cid=view['cid'])
             player = read_bilibili_api('/x/player/wbi/v2', {'aid': media['aid'], 'cid': media['cid']})
+            # Match the official player's endpoint. The legacy /x/player/v2 can
+            # return unrelated subtitle text even when aid/cid match (BV1x2WT6tEfY).
+            # An empty list must not be "repaired" by trusting those legacy tracks.
             choices = player.get('subtitle', {}).get('subtitles', [])
             chosen = next((s for lang in ('zh-CN', 'zh-Hans', 'ai-zh') for s in choices if s.get('lan') == lang), None)
             if chosen:

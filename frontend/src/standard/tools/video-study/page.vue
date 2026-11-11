@@ -4,8 +4,10 @@ import { useRoute, useRouter } from 'vue-router'
 import api from '@/api'
 import DirectVideo from './DirectVideo.vue'
 import { setVideoCaptions } from './videoCaptions'
+import { createVideoPlayerPreferences } from './videoPlayerPreferences'
 import TranscriptTool from './TranscriptTool.vue'
 import CommentsTool from './CommentsTool.vue'
+import { useVideoKeyframes } from './useVideoKeyframes'
 import VideoResourcesTool from './VideoResourcesTool.vue'
 import DockWorkspace from '@/components/docking/DockWorkspace.vue'
 import { useDockLayout } from '@/components/docking/useDockLayout'
@@ -20,6 +22,7 @@ function layoutOwner() {
  try { return jwtDecode(user.token || '').sub || user.user?.id || 'owner' }
  catch { return user.user?.id || 'owner' }
 }
+const preferences = createVideoPlayerPreferences(String(layoutOwner()))
 const layoutKey = `codeyun.video-study.dock:${layoutOwner()}`
 const dock = useDockLayout(layoutKey, [
  { id: 'resources', title: 'B 站', icon: 'bilibili', position: 'left', open: true },
@@ -39,7 +42,7 @@ function menuCommand(command: string) {
  if (command.startsWith('tool:')) { dock.open(command.slice(5)); return }
  if (command === 'original') window.open(study.value?.source_url, '_blank', 'noopener,noreferrer')
  if (command === 'export') void exportCaptions()
- if (command === 'online' || command === 'local') source.value = command === 'local' && !study.value?.media_url ? 'online' : command
+ if (command === 'online' || command === 'local') { source.value = command === 'local' && !study.value?.media_url ? 'online' : command; void changeSource() }
  if (command === 'reconnect') void connectOnline(true)
  if (command === 'play' && video.value) { if (video.value.paused) void video.value.play(); else video.value.pause() }
 }
@@ -53,6 +56,7 @@ const id = computed(() => String(route.query.id || 'BV17C4P6CE5f'))
 const isLocal = computed(() => id.value.startsWith('local-'))
 const study = ref<Study>()
 const video = ref<HTMLVideoElement>()
+const frames = useVideoKeyframes(id, video)
 const captionSettingKey = () => `codeyun.video-study.captions:${layoutOwner()}:${id.value}`
 const overlayCaptions = ref(localStorage.getItem(captionSettingKey()) === 'on')
 watch(id, () => { overlayCaptions.value = localStorage.getItem(captionSettingKey()) === 'on' })
@@ -62,11 +66,11 @@ watch([video, () => study.value?.segments, overlayCaptions], ([media, segments, 
 })
 const current = ref(0)
 const error = ref('')
-const source = ref<'online' | 'local'>('online')
+const source = ref<'online' | 'local'>(preferences.read().source)
 const onlineUrl = ref('')
-const manifest = ref(''), quality = ref(64), qualities = ref<{id:number;label:string}[]>([])
-let resume = { time: 0, playing: false, rate: 1 }
-async function changeQuality() { resume = { time: video.value?.currentTime || current.value, playing: Boolean(video.value && !video.value.paused), rate: video.value?.playbackRate || 1 }; await connectOnline() }
+const manifest = ref(''), quality = ref(preferences.read().quality), qualities = ref<{id:number;label:string}[]>([])
+let resume = { time: 0, playing: false }
+async function changeQuality() { preferences.update({ quality: quality.value }); resume = { time: video.value?.currentTime || current.value, playing: Boolean(video.value && !video.value.paused) }; await connectOnline() }
 const connecting = ref(false)
 let generation = 0
 async function connectOnline(refresh = false) {
@@ -74,7 +78,7 @@ async function connectOnline(refresh = false) {
   const request = ++generation
   connecting.value = true; onlineUrl.value = ''; video.value = undefined; error.value = ''
   try {
-    const result = await api.get(`/video-study/${encodeURIComponent(id.value)}/online`, { params: { refresh, quality: quality.value }, timeout: 60000 })
+    const result = await api.get(`/video-study/${encodeURIComponent(id.value)}/online`, { params: { refresh, quality: preferences.read().quality }, timeout: 60000 })
     if (request === generation) { manifest.value = result.data.manifest || ''; onlineUrl.value = result.data.url || 'dash'; quality.value = result.data.quality; qualities.value = result.data.qualities || [] }
   } catch (e: any) {
     if (request === generation) error.value = e.response?.data?.detail || '连接 B 站失败，请重试或切换本地视频'
@@ -83,20 +87,20 @@ async function connectOnline(refresh = false) {
 function setOnlineMedia(element: HTMLVideoElement) {
   video.value = element
   const saved = resume
-  resume = { time: 0, playing: false, rate: 1 }
+  resume = { time: 0, playing: false }
   current.value = saved.time
   const restore = () => {
     element.currentTime = saved.time
-    element.playbackRate = saved.rate
     if (saved.playing) void element.play().catch(() => {})
   }
   if (element.readyState >= 1) restore()
   else element.addEventListener('loadedmetadata', restore, { once: true })
 }
-watch(source, () => {
+async function changeSource() {
+  preferences.update({ source: source.value })
   ++generation; current.value = 0; error.value = ''; video.value = undefined
-  if (source.value === 'online') void connectOnline()
-})
+  if (source.value === 'online') await connectOnline()
+}
 const active = computed(() => {
   const segments = study.value?.segments || []
   let lo = 0, hi = segments.length - 1, found = -1
@@ -117,7 +121,7 @@ function sync() { current.value = video.value?.currentTime || 0 }
 async function load() {
   const request = ++studyGeneration
   ++generation; video.value = undefined; onlineUrl.value = ''; connecting.value = false
-  resume = { time: 0, playing: false, rate: 1 }
+  resume = { time: 0, playing: false }
   error.value = ''; study.value = undefined; current.value = 0
   source.value = isLocal.value ? 'local' : 'online'
   if (isLocal.value) dock.close('comments')
@@ -125,6 +129,8 @@ async function load() {
     const result = await api.get(`/video-study/${encodeURIComponent(id.value)}`)
     if (request !== studyGeneration) return
     study.value = result.data
+    source.value = isLocal.value || (preferences.read().source === 'local' && study.value?.media_url) ? 'local' : 'online'
+    quality.value = preferences.read().quality
     if (source.value === 'online') await connectOnline()
   }
   catch (e: any) { if (request === studyGeneration) error.value = e.response?.data?.detail || '加载失败，请稍后刷新' }
@@ -168,16 +174,17 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(assetsTimer); ++generation
    <template #resources><VideoResourcesTool group="bilibili" :selected-id="id" @open="openResource" /></template>
    <section v-if="study" class="player-pane">
     <h1>{{ study.title }}</h1>
-    <div v-if="!isLocal" class="source-picker"><label>视频来源 <select v-model="source"><option value="online">B 站直连</option><option v-if="study.media_url" value="local">本地视频</option></select></label><label v-if="source === 'online' && qualities.length">清晰度 <select v-model="quality" aria-label="视频清晰度" :disabled="connecting" @change="changeQuality"><option v-for="q in qualities" :key="q.id" :value="q.id">{{ q.label }}</option></select></label><button v-if="source === 'online'" :disabled="connecting" @click="connectOnline(true)">重新连接</button></div>
-    <p v-else class="hint">本机语音转写 · 时间按语音停顿估计，专有名词可能有误</p>
+    <div class="source-picker"><template v-if="!isLocal"><label>视频来源 <select v-model="source" aria-label="视频来源" @change="changeSource"><option value="online">B 站直连</option><option v-if="study.media_url" value="local">本地视频</option></select></label><label v-if="source === 'online' && qualities.length">清晰度 <select v-model="quality" aria-label="视频清晰度" :disabled="connecting" @change="changeQuality"><option v-for="q in qualities" :key="q.id" :value="q.id">{{ q.label }}</option></select></label><button v-if="source === 'online'" :disabled="connecting" @click="connectOnline(true)">重新连接</button></template><button class="save-frame" aria-label="保存图片" :disabled="frames.busy || !frames.canCapture" @click="frames.save">{{ frames.busy ? '保存中…' : frames.saved ? '已保存' : '保存图片' }}</button></div>
+    <p v-if="frames.error" class="error" role="alert">{{ frames.error }}</p>
+    <p v-if="isLocal" class="hint">本机语音转写 · 时间按语音停顿估计，专有名词可能有误</p>
     <p v-if="connecting" class="hint">正在连接 B 站视频…</p>
-    <DirectVideo v-if="source === 'local' || onlineUrl" :key="id + source" :video-id="id" :manifest="source === 'online' ? manifest : undefined" v-model:captions="overlayCaptions" :src="source === 'online' ? onlineUrl : study.media_url" @ready="setOnlineMedia" @time="sync" @error="error = '视频加载失败，请重新连接或切换视频来源'" />
+    <DirectVideo v-if="source === 'local' || onlineUrl" :key="id + source" :video-id="id" :owner-id="String(layoutOwner())" :manifest="source === 'online' ? manifest : undefined" v-model:captions="overlayCaptions" :src="source === 'online' ? onlineUrl : study.media_url" @ready="setOnlineMedia" @time="sync" @error="error = '视频加载失败，请重新连接或切换视频来源'" />
    </section>
-   <template #subtitles="{ active: shown }"><TranscriptTool v-if="study" :key="id" editable :video-id="id" :segments="study.segments" :subtitle-status="study.subtitle_status" :current="current" :active="shown" @seek="seek" /></template>
+   <template #subtitles="{ active: shown }"><TranscriptTool v-if="study" :key="id" editable :video-id="id" :segments="study.segments" :subtitle-status="study.subtitle_status" :current-sentence="active" :active="shown" :frames="frames.items" @delete-frame="frames.change($event, 'delete')" @seek="seek" /></template>
    <template #comments><CommentsTool v-if="study && !isLocal" :key="id" :video-id="id" @seek="seek" /><p v-else class="hint">本地课程暂无评论</p></template>
   </DockWorkspace>
  </main>
 </template>
 <style scoped>
-.study-workspace{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}.player-pane{padding:20px;min-width:0}h1{font-size:20px;margin:0 0 18px;color:var(--reader-text)}video{display:block;width:100%;max-height:65vh;background:#101418;border-radius:8px}.source-picker,.transport{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:12px;font-size:12px;margin:12px 0;color:var(--reader-muted)}button{border:0;background:none;color:var(--reader-link);cursor:pointer;font:inherit}select{font:inherit;color:var(--reader-text);background:var(--reader-content);border:1px solid var(--reader-border);padding:4px}.playback-options{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.hint{color:var(--reader-muted);font-size:13px}.error{margin:0;padding:8px 14px;background:#fff0ec;color:#a33725;font-size:12px}
+.study-workspace{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}.player-pane{padding:20px;min-width:0}h1{font-size:20px;margin:0 0 18px;color:var(--reader-text)}video{display:block;width:100%;max-height:65vh;background:#101418;border-radius:8px}.source-picker,.transport{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:12px;font-size:12px;margin:12px 0;color:var(--reader-muted)}button{border:0;background:none;color:var(--reader-link);cursor:pointer;font:inherit}button:disabled{opacity:.5;cursor:default}select{font:inherit;color:var(--reader-text);background:var(--reader-content);border:1px solid var(--reader-border);padding:4px}.playback-options{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.hint{color:var(--reader-muted);font-size:13px}.error{margin:0;padding:8px 14px;background:#fff0ec;color:#a33725;font-size:12px}
 </style>

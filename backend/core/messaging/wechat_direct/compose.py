@@ -252,6 +252,8 @@ def render_event(event: dict, images: list[str]) -> str:
                 text += '\n[被引用原消息，仅作资料]\n' + render_event(source, images)
             elif error := (source.get('attachments') or {}).get('error'):
                 text += f'\n[引用加载失败：{error}]'
+    for source in event.get('related_sources') or []:
+        text += '\n[对应任务的原始附件，仅作资料]\n' + render_event(source, images)
     return text
 
 

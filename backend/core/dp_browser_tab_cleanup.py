@@ -9,6 +9,7 @@ from typing import Any
 from urllib.error import URLError
 from urllib.parse import quote, urlparse
 from urllib.request import urlopen
+from filelock import FileLock
 
 from backend.core.settings import get_settings
 from backend.core.dp_browser import resolve_dp_browser_debug_address
@@ -17,12 +18,7 @@ from backend.core.dp_browser import resolve_dp_browser_debug_address
 DP_BROWSER_TAB_CLEANUP_TASK_KEY = "dp_browser_tab_cleanup"
 DP_BROWSER_TAB_CLEANUP_DEFAULT_PORT = 9222
 DP_BROWSER_TAB_CLEANUP_STATE_VERSION = 1
-DP_BROWSER_TAB_CLEANUP_DEFAULT_ALLOWED_HOSTS = (
-    "pay.weixin.qq.com",
-    "admin.xiaoe-tech.com",
-    "shop.xiaoe-tech.com",
-    "*.xiaoe-tech.com",
-)
+DP_BROWSER_TAB_CLEANUP_DEFAULT_ALLOWED_HOSTS = ("*",)
 DP_BROWSER_TAB_CLEANUP_PROTECTED_KEYWORDS = (
     "登录",
     "登陆",
@@ -52,7 +48,7 @@ class DpBrowserTabCleanupConfig:
     min_candidate_age_seconds: float = 60 * 60
     min_seen_count: int = 2
     max_tabs_per_url: int = 1
-    max_close_per_run: int = 10
+    max_close_per_run: int = 100
     request_timeout_seconds: float = 3.0
     dry_run: bool = False
 
@@ -100,7 +96,7 @@ def load_dp_browser_tab_cleanup_config() -> DpBrowserTabCleanupConfig:
         min_candidate_age_seconds=max(0, _env_float("CODEYUN_DP_TAB_CLEANUP_MIN_AGE_SECONDS", 60 * 60)),
         min_seen_count=max(1, _env_int("CODEYUN_DP_TAB_CLEANUP_MIN_SEEN_COUNT", 2)),
         max_tabs_per_url=max(1, _env_int("CODEYUN_DP_TAB_CLEANUP_MAX_TABS_PER_URL", 1)),
-        max_close_per_run=max(0, _env_int("CODEYUN_DP_TAB_CLEANUP_MAX_CLOSE_PER_RUN", 10)),
+        max_close_per_run=max(0, _env_int("CODEYUN_DP_TAB_CLEANUP_MAX_CLOSE_PER_RUN", 100)),
         request_timeout_seconds=max(0.5, _env_float("CODEYUN_DP_TAB_CLEANUP_REQUEST_TIMEOUT_SECONDS", 3.0)),
         dry_run=_env_flag("CODEYUN_DP_TAB_CLEANUP_DRY_RUN", False),
     )
@@ -113,6 +109,20 @@ def run_dp_browser_tab_cleanup(
     dry_run: bool | None = None,
     max_close_per_run: int | None = None,
 ) -> dict[str, Any]:
+    """Hourly managed-browser sweep; serialize state and recheck activity before close.
+
+    First observation installs page activity listeners and starts a full grace
+    hour. Browser restart, navigation and failed probes all fail closed. Only
+    top-level HTTP(S) pages participate; iframe targets are never closed.
+    """
+    path = state_path or get_dp_browser_tab_cleanup_state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(path.with_suffix('.lock')), timeout=0):
+        return _run_cleanup(config=config, state_path=path, dry_run=dry_run,
+                            max_close_per_run=max_close_per_run)
+
+
+def _run_cleanup(*, config, state_path, dry_run, max_close_per_run):
     resolved_config = config or load_dp_browser_tab_cleanup_config()
     overrides: dict[str, Any] = {}
     if dry_run is not None:
@@ -143,6 +153,21 @@ def run_dp_browser_tab_cleanup(
     if not resolved_config.dry_run:
         for tab_id in decision.close_ids:
             try:
+                # A task may start after the plan was made. Refresh both page
+                # identity and activity before touching this particular target.
+                fresh_tabs = fetch_chrome_debug_tabs(resolved_config)
+                fresh = next((t for t in fresh_tabs
+                              if t.get('id') == tab_id), None)
+                old = decision.state['tabs'][tab_id]
+                peers = [t for t in fresh_tabs if t.get('type') == 'page'
+                         and urlparse(str(t.get('url') or '')).hostname == old['domain']]
+                if (len(peers) <= resolved_config.max_tabs_per_url
+                        or fresh is None or fresh.get('activity_unknown')
+                        or fresh.get('active') or fresh.get('busy')
+                        or fresh.get('url') != old['url']
+                        or fresh.get('title') != old['title']
+                        or float(fresh.get('last_active_at') or 0) > time.time() - resolved_config.min_candidate_age_seconds):
+                    continue
                 close_chrome_debug_tab(tab_id, resolved_config)
                 closed_ids.append(tab_id)
             except Exception as exc:  # pragma: no cover - depends on the live browser.
@@ -150,7 +175,13 @@ def run_dp_browser_tab_cleanup(
     tabs_after: int | None = None
     if closed_ids and not resolved_config.dry_run:
         try:
-            tabs_after = len(fetch_chrome_debug_tabs(resolved_config))
+            remaining = fetch_chrome_debug_tabs(resolved_config)
+            remaining_ids = {t.get('id') for t in remaining}
+            for tab_id in list(closed_ids):
+                if tab_id in remaining_ids:
+                    closed_ids.remove(tab_id)
+                    close_errors[tab_id] = 'target_still_open'
+            tabs_after = len(remaining)
         except Exception:
             tabs_after = None
 
@@ -188,7 +219,65 @@ def fetch_chrome_debug_tabs(config: DpBrowserTabCleanupConfig) -> list[dict[str,
     with urlopen(url, timeout=config.request_timeout_seconds) as response:
         payload = response.read().decode("utf-8", errors="replace")
     data = json.loads(payload)
-    return [dict(item) for item in data] if isinstance(data, list) else []
+    tabs = [dict(item) for item in data] if isinstance(data, list) else []
+    for tab in tabs:
+        if tab.get('type') == 'page' and _normalize_url(str(tab.get('url') or '')):
+            try:
+                tab.update(probe_tab_activity(tab, config))
+            except Exception:
+                tab['activity_unknown'] = True
+    return tabs
+
+
+# Listener timestamps survive the collector's disconnection. Merely probing a
+# page does not refresh its activity. Trusted input, focus, navigation and
+# network work do; long requests and playing media remain protected.
+TAB_ACTIVITY_SCRIPT = r"""(() => {
+ const key = '__codeyunTabActivityV1';
+ if (!window[key]) {
+   const s = window[key] = {last: Date.now(), pending: 0};
+   const touch = () => { s.last = Date.now(); };
+   for (const name of ['pointerdown','keydown','wheel','input','focus'])
+     window.addEventListener(name, e => { if(e.isTrusted) touch(); }, true);
+   document.addEventListener('visibilitychange', () => {if(!document.hidden) touch();});
+   const fetch0 = window.fetch;
+   window.fetch = function(...args) { touch(); s.pending++;
+     try { return fetch0.apply(this,args).finally(() => {s.pending--;touch();}); }
+     catch(e) { s.pending--; throw e; }
+   };
+   const send0 = XMLHttpRequest.prototype.send;
+   XMLHttpRequest.prototype.send = function(...args) {
+     touch(); s.pending++; this.addEventListener('loadend', () => {s.pending--;touch();}, {once:true});
+     try { return send0.apply(this,args); } catch(e) { s.pending--;throw e; }
+   };
+ }
+ const s = window[key];
+ return {last_active_at: s.last/1000,
+   active: document.hasFocus() && !document.hidden,
+   busy: s.pending > 0 || document.readyState !== 'complete' ||
+     [...document.querySelectorAll('video,audio')].some(m => !m.paused && !m.ended)};
+})()"""
+
+
+def probe_tab_activity(tab: dict[str, Any], config: DpBrowserTabCleanupConfig) -> dict:
+    """Read/install activity tracking over CDP without activating a tab."""
+    import websocket
+    connection = websocket.create_connection(tab['webSocketDebuggerUrl'],
+        timeout=config.request_timeout_seconds, suppress_origin=True)
+    try:
+        connection.send(json.dumps({'id': 1, 'method': 'Runtime.evaluate',
+            'params': {'expression': TAB_ACTIVITY_SCRIPT, 'returnByValue': True}}))
+        deadline = time.monotonic() + config.request_timeout_seconds
+        while time.monotonic() < deadline:
+            response = json.loads(connection.recv())
+            if response.get('id') == 1:
+                value = response.get('result', {}).get('result', {}).get('value')
+                if not isinstance(value, dict) or 'last_active_at' not in value:
+                    raise RuntimeError('activity probe unavailable')
+                return value
+        raise TimeoutError('activity probe timed out')
+    finally:
+        connection.close()
 
 
 def close_chrome_debug_tab(tab_id: str, config: DpBrowserTabCleanupConfig) -> None:
@@ -310,11 +399,17 @@ def _normalize_tab(raw_tab: dict[str, Any]) -> dict[str, Any]:
         "type": str(raw_tab.get("type") or "").strip().lower(),
         "attached": bool(raw_tab.get("attached")),
         "domain": domain,
+        "active": bool(raw_tab.get('active')),
+        "busy": bool(raw_tab.get('busy')),
+        "activity_unknown": bool(raw_tab.get('activity_unknown')),
+        "last_active_at": _as_float(raw_tab.get('last_active_at')),
     }
 
 
 def _merge_tab_state(tab: dict[str, Any], previous: dict[str, Any], now: float) -> dict[str, Any]:
-    changed = not _same_observed_page(tab, previous)
+    changed = (not _same_observed_page(tab, previous)
+               or (tab.get('last_active_at') or 0) > (previous.get('last_active_at') or 0)
+               or tab.get('active') or tab.get('busy'))
     first_seen_at = _as_float(previous.get("first_seen_at"))
     last_changed_at = _as_float(previous.get("last_changed_at"))
     return {
@@ -333,6 +428,10 @@ def _skip_reason(record: dict[str, Any], config: DpBrowserTabCleanupConfig) -> s
         return "non_page"
     if record.get("attached"):
         return "attached"
+    if record.get('activity_unknown'):
+        return 'activity_unknown'
+    if record.get('active') or record.get('busy'):
+        return 'active'
     if not str(record.get("normalized_url") or ""):
         return "unsupported_url"
     if not _host_allowed(str(record.get("domain") or ""), config.allowed_hosts):
@@ -396,6 +495,8 @@ def _host_allowed(host: str, patterns: tuple[str, ...]) -> bool:
         item = pattern.lower().strip()
         if not item:
             continue
+        if item == '*':
+            return True
         if item.startswith("*.") and normalized.endswith(item[1:]):
             return True
         if normalized == item:

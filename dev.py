@@ -1202,6 +1202,10 @@ FORCED_RESTART_IDLE_WAIT_MAX_SECONDS = 1200.0
 
 def lingnet_busy_count():
     try:
+        from backend.core.runtime.lingnet_service import runtime_health
+        if runtime_health():
+            return 0  # 独立核心不属于宿主的重启边界。
+
         import importlib
 
         import lingnet.store

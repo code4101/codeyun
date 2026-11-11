@@ -25,6 +25,49 @@ class SubtitleEdits(BaseModel):
     texts: list[str] = Field(max_length=20000)
 
 
+class KeyframeEdit(BaseModel):
+    action: Literal['create', 'update', 'delete']
+    frame_id: str = ''
+    time: float = Field(0, ge=0, allow_inf_nan=False)
+    image: str = Field('', max_length=3_000_000)
+    note: str = Field('', max_length=2000)
+
+
+def frame_catalog(video_id, owner_id, **kwargs):
+    from backend.core.video_study_keyframes import keyframe_library
+    try:
+        items = keyframe_library(video_id, owner_id, **kwargs)
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(422, str(exc))
+    token = create_access_token({'scope': 'video-keyframes', 'video_id': video_id, 'owner_id': owner_id}, timedelta(minutes=30))
+    return {'items': [dict(x, image_url=f'/api/video-study/{video_id}/keyframes/{x["id"]}/image?ticket={token}') for x in items]}
+
+
+@router.get('/{video_id}/keyframes')
+def get_keyframes(video_id: str, user=Depends(get_current_user_from_token)):
+    return frame_catalog(video_id, user.id)
+
+
+@router.post('/{video_id}/keyframes')
+def edit_keyframes(video_id: str, body: KeyframeEdit, user=Depends(get_current_user_from_token)):
+    return frame_catalog(video_id, user.id, **body.model_dump())
+
+
+@router.get('/{video_id}/keyframes/{frame_id}/image')
+def keyframe_file(video_id: str, frame_id: str, ticket: str):
+    from backend.core.video_study_keyframes import keyframe_image
+    try:
+        claims = jwt.decode(ticket, SECRET_KEY, algorithms=[ALGORITHM])
+        if claims.get('scope') != 'video-keyframes' or claims.get('video_id') != video_id:
+            raise ValueError('无效的画面凭证')
+        path = keyframe_image(video_id, int(claims['owner_id']), frame_id)
+        if not path.is_file():
+            raise HTTPException(404, '关键画面不存在')
+        return FileResponse(path, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=1200'})
+    except (JWTError, ValueError, KeyError):
+        raise HTTPException(403, '画面凭证无效或已过期')
+
+
 class LibraryEdit(BaseModel):
     action: Literal['create', 'rename', 'delete', 'move']
     item_id: str = ''

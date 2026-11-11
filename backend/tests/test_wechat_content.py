@@ -1,6 +1,6 @@
 import threading
 
-from backend.core.messaging.wechat_content import MessageContentResolver, attachments_loading
+from backend.core.messaging.wechat_content import MessageContentResolver, attachments_loading, required_material_error
 from backend.core.messaging.wechat_direct.compose import render_event
 
 
@@ -97,3 +97,64 @@ def test_slow_article_does_not_block_other_messages_and_can_be_reused():
     finally:
         release.set()
         resolver.close()
+
+
+def test_quote_of_robot_reply_recovers_task_file_and_new_request_retries_failure():
+    calls = []
+    file = {'local_id': 5, 'timestamp': 1, 'message_type': 49,
+            'text': '<msg><appmsg><type>6</type><title>game.html</title></appmsg></msg>'}
+    source = {'local_id': 8, 'timestamp': 100, 'message_type': 1, 'text': '之前的回复',
+              'related_sources': [file]}
+    reply = {'local_id': 10, 'timestamp': 100, 'message_type': 49,
+             'text': '<msg><appmsg><type>57</type><title>请读文件</title>'
+                     '<refermsg><type>1</type><svrid>123</svrid></refermsg></appmsg></msg>'}
+    def load(*identity):
+        calls.append(identity)
+        return ({'status': 'failed', 'error': '桌面暂不可用'} if len(calls) == 1 else
+                {'status': 'loaded', 'files': [{'path': 'game.html'}]})
+    resolver = MessageContentResolver(clock=lambda: 100, attachment_reader=load,
+                                      quote_reader=lambda *_: source)
+    try:
+        def enrich(message):
+            return resolver.enrich([message], 'bot', 'room', private=False)
+        enrich(reply)
+        next(iter(resolver.quote_jobs.values())).result(timeout=3)
+        enrich(reply)
+        next(iter(resolver.attachment_jobs.values()))[0].result(timeout=3)
+        failed = enrich(reply)[0]['quoted_source']['related_sources'][0]['attachments']
+        assert failed['error'] == '桌面暂不可用'
+        assert len(calls) == 1
+        later = {**reply, 'local_id': 11}
+        enrich(later)
+        next(iter(resolver.attachment_jobs.values()))[0].result(timeout=3)
+        ready = enrich(later)
+        assert not attachments_loading(ready)
+        assert 'game.html' in render_event(ready[0], [])
+        assert len(calls) == 2  # 新请求一次；重复轮询不反复触发下载。
+    finally:
+        resolver.close()
+
+
+def test_file_preflight_has_no_keyword_bypass_and_checks_real_original(tmp_path):
+    question = {'message_type': 1, 'text': '这个怎么实现的？'}
+    file = {'message_type': 49, 'text': '<msg><appmsg><type>6</type></appmsg></msg>'}
+    assert required_material_error([file], [question])
+    file['attachments'] = {'kind': 'file', 'status': 'loaded', 'files': []}
+    assert '没有原件路径' in required_material_error([file], [question])
+    path = tmp_path / 'original.html'
+    file['attachments']['files'] = [{'path': str(path)}]
+    assert '不可读取' in required_material_error([file], [question])
+    path.write_text('<html>真实原件</html>', encoding='utf-8')
+    assert required_material_error([file], [question]) is None
+    path.unlink()
+    assert required_material_error([file], [question])  # 缓存状态成功，但原件已消失。
+
+
+def test_merged_forward_cannot_claim_success_with_missing_file_exports():
+    forward = {'message_type': 49, 'text': '<msg><appmsg><type>19</type><recorditem>'
+               '&lt;recordinfo&gt;&lt;datalist&gt;&lt;dataitem datatype="8"/&gt;'
+               '&lt;/datalist&gt;&lt;/recordinfo&gt;</recorditem></appmsg></msg>',
+               'attachments': {'kind': 'merged_forward', 'status': 'loaded', 'files': []}}
+    assert '没有原件路径' in required_material_error([forward], [])
+    forward['text'] = '<msg><appmsg><type>19</type></appmsg></msg>'
+    assert required_material_error([forward], []) is None  # 纯文字转发无需导出原件。

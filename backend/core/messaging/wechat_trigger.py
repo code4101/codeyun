@@ -3,7 +3,7 @@
 - mention（点名）：只认 @机器人，或引用回复机器人发的消息。
 - follow（跟聊）：被点名后 follow_minutes 分钟内的其他消息交给本地模型判断是否在对机器人说话；
   判「是」视同点名并续期，判「否」跳过。模型只做判断，不回答。
-- all（全收）：每条都处理，除非明确 @ 了别人或引用了别人（非机器人）的消息。
+- all（全收）：每条都处理，除非明确 @ 了别人；引用的发送者仅标识材料来源。
 
 机器人自己的消息永远不触发。本模块只做判定与计时，不读写存储、不调模型；
 调用方传入 judge(event) -> bool 与按群保存的 awake_until。
@@ -72,11 +72,10 @@ def addressed_to_bot(event: dict, bot_id: str, aliases=()) -> bool:
 
 
 def addressed_to_other(event: dict, bot_id: str, aliases=()) -> bool:
-    """明确 @ 了别人或引用了别人的消息（且没有同时点名机器人）。"""
+    """明确 @ 了别人且未点名机器人；引用来源不等于请求接收者。"""
     if addressed_to_bot(event, bot_id, aliases):
         return False
-    quoted = quoted_sender(event)
-    return bool(event.get('mentions')) or _body(event).lstrip().startswith('@') or bool(quoted and quoted != bot_id)
+    return bool(event.get('mentions')) or _body(event).lstrip().startswith('@')
 
 
 def decide(event: dict, *, mode: str, bot_id: str, aliases=(), awake_until: float = 0, now: float | None = None) -> str:

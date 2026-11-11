@@ -1,7 +1,7 @@
 """Bounded local-video imports: reference originals, cache local speech recognition.
 
 This is speech transcription, not semantic summarization. Silence boundaries give
-approximate phrase timestamps; they are not forced-aligned word timestamps.
+approximate phrase bounds; CTC character timestamps additionally drive finer seeks.
 Nothing is uploaded, and no LLM is called. One process and two inference threads
 are intentional limits; use a small plan before increasing the budget.
 """
@@ -134,7 +134,12 @@ def transcribe_local_video(path: Path, model_dir: Path, *, start_seconds: float 
         recognizer.decode_stream(stream)
         text = stream.result.text.strip()
         if text:
-            segments.append({'start': start + start_seconds, 'end': end + start_seconds, 'text': text})
+            from backend.core.video_study_timing import timed_fragments
+            tokens = list(stream.result.tokens)
+            timestamps = [float(t) + start + start_seconds for t in stream.result.timestamps]
+            segments.append({'start': start + start_seconds, 'end': end + start_seconds, 'text': text,
+                             'tokens': tokens, 'timestamps': timestamps,
+                             'fragments': timed_fragments(text, tokens, timestamps, end + start_seconds)})
     if not segments and duration_seconds is None:
         raise ValueError('没有识别出语音，不发布空字幕资源')
     return {'source': 'local-sensevoice-int8:energy-phrases-v1',

@@ -558,8 +558,5 @@ def _legacy_device_agent_config() -> dict[str, Any]:
 
 
 def register(app: FastAPI) -> None:
-    lingnet = Lingnet(CodeYunHost())
-    for router in lingnet.routers():
-        app.include_router(router)
-    lingnet.startup()
-    app.state.lingnet = lingnet
+    from backend.core.runtime.lingnet_service import register_runtime_proxy
+    register_runtime_proxy(app)

@@ -1,0 +1,94 @@
+"""CodeYun 只代理 HTTP；运行服务拥有 harness、审批、队列和事件，生命周期独立于宿主。"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import os
+import threading
+import time
+from pathlib import Path
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from starlette.background import BackgroundTask
+from starlette.responses import StreamingResponse
+
+from backend.core.settings import ROOT_DIR, get_settings
+
+PORT = 8792
+BASE = f'http://127.0.0.1:{PORT}'
+_lock = threading.Lock()
+_HOP = {'host', 'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
+        'te', 'trailer', 'transfer-encoding', 'upgrade', 'content-length'}
+
+
+def runtime_identity() -> str:
+    """校验端口属于同一数据目录，不能把 CodeHub 或别的实例当成本机核心。"""
+    return hashlib.sha256(os.path.normcase(str(get_settings().data_dir.resolve())).encode()).hexdigest()
+
+
+def runtime_health() -> dict | None:
+    try:
+        with httpx.Client(trust_env=False, timeout=1) as client:
+            response = client.get(BASE + '/_runtime/health')
+            response.raise_for_status()
+            data = response.json()
+        return data if data.get('identity') == runtime_identity() else None
+    except (httpx.HTTPError, ValueError):
+        return None
+
+
+def ensure_runtime() -> dict:
+    """复用独立进程；并发启动由运行服务的跨进程锁兜底，绝不回退到嵌入模式。"""
+    from backend.core.services.launcher import popen_python_module_service
+    with _lock:
+        health = runtime_health()
+        if health:
+            return health
+        log = get_settings().data_dir / 'logs' / 'lingnet-runtime.log'
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open('ab') as output:
+            proc = popen_python_module_service('backend.services.lingnet_daemon',
+                preferred_root=ROOT_DIR, cwd=ROOT_DIR, stdin=-3, stdout=output, stderr=-2)
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            health = runtime_health()
+            if health:
+                return health
+            if proc.poll() is not None:
+                # 另一个启动者可能已抢到单例锁，继续等它的健康检查。
+                time.sleep(.25)
+            else:
+                time.sleep(.25)
+        raise RuntimeError(f'灵网运行服务未就绪，请查看 {log}')
+
+
+async def proxy_request(request: Request, path: str = ''):
+    """断开 SSE 只关闭观察者，不取消运行，也不重放 POST。事件游标沿用原 API。"""
+    try:
+        await asyncio.to_thread(ensure_runtime)
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(503, detail='灵网运行服务暂时不可用，请稍后重连') from exc
+    client = httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(None, connect=5))
+    url = BASE + request.url.path + ('?' + request.url.query if request.url.query else '')
+    headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP}
+    try:
+        upstream = await client.send(client.build_request(request.method, url, headers=headers,
+                                    content=request.stream()), stream=True)
+    except httpx.HTTPError as exc:
+        await client.aclose()
+        raise HTTPException(503, detail='灵网连接暂时断开，请重新连接原运行') from exc
+
+    async def close():
+        await upstream.aclose()
+        await client.aclose()
+    return StreamingResponse(upstream.aiter_raw(), status_code=upstream.status_code,
+        headers={k: v for k, v in upstream.headers.items() if k.lower() not in _HOP},
+        background=BackgroundTask(close))
+
+
+def register_runtime_proxy(app: FastAPI) -> None:
+    """宿主不创建 Node，也不 reconcile/stop 运行核心；迁移只在旧宿主退出后进行。"""
+    for prefix in ('/api/lingnet', '/api/device-agent'):
+        app.add_api_route(prefix + '/{path:path}', proxy_request,
+            methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'], include_in_schema=False)
