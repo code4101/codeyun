@@ -157,26 +157,39 @@ def test_wrong_target_stops_before_gui(acquisition):
     gui.assert_not_called()
 
 
-@pytest.mark.parametrize('elapsed, fallback_budget', [(7, 3), (10, None)])
-def test_fallback_shares_execution_budget(acquisition, monkeypatch, elapsed, fallback_budget):
+@pytest.mark.parametrize('outcome', ['scene_failure', 'native_failure'])
+def test_engineering_failure_never_silently_starts_ai(acquisition, monkeypatch, outcome, caplog):
     acquisition[0].message_resources.return_value = assets(ready=False)
-    clock = [100.0]
-    monkeypatch.setattr(api.time, 'monotonic', lambda: clock[0])
-
+    evidence = {'reason': 'different_windows_session', 'session_id': 1, 'target_session_id': 2}
     def vision(plan, stop, timeout):
-        assert timeout == 10
-        clock[0] += elapsed
+        if outcome == 'native_failure':
+            failure = RuntimeError('cannot focus')
+            failure.diagnostics = evidence
+            raise failure
         return {'error': 'scene unavailable'}
-
-    fallback = Mock(return_value={'error': 'still unavailable'})
+    fallback = Mock(side_effect=AssertionError('AI execution requires explicit selection'))
     monkeypatch.setitem(api.GUI_EXECUTORS, 'vision', vision)
     monkeypatch.setattr(api, '_computer_use_download', fallback)
-    api.acquire_message_resources('account', 'chat', 35, allow_gui=True, timeout=10)
-    if fallback_budget is None:
-        fallback.assert_not_called()
-    else:
-        assert fallback.call_count == 1
-        assert fallback.call_args.args[2] == fallback_budget
+    result = api.acquire_message_resources('account', 'chat', 35, allow_gui=True, timeout=10)
+    fallback.assert_not_called()
+    assert result['transport'] == 'vision' and not result['complete']
+    if outcome == 'native_failure':
+        assert result['gui']['diagnostics'] == evidence
+        assert 'different_windows_session' in caplog.text
+
+
+def test_ai_executor_can_be_explicitly_selected(acquisition, monkeypatch):
+    acquisition[0].message_resources.side_effect = [assets(ready=False), assets(ready=False), assets()]
+    selected = Mock(return_value={'target_verified': True, 'restored': True})
+    monkeypatch.setattr(api, '_computer_use_download', selected)
+    result = api.acquire_message_resources('account', 'chat', 35, allow_gui=True, executor='computer-use')
+    assert selected.call_count == 1 and result['transport'] == 'computer-use' and result['complete']
+
+
+def test_invalid_executor_rejected_before_archive_or_gui(acquisition):
+    with pytest.raises(ValueError, match='未知附件执行器'):
+        api.acquire_message_resources('account', 'chat', 35, executor='typo')
+    acquisition[0].message_resources.assert_not_called()
 
 
 def test_cancelled_executor_does_not_start_fallback(acquisition, monkeypatch):

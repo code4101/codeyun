@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
-from backend.core.messaging.wechat_content import attachment_kind, is_image_message
+from backend.core.messaging.wechat_content import attachment_kind, base_message_type, is_image_message
 from backend.core.messaging.wechat_pat import is_pat_event, pat_label, parse_pat
 from backend.core.messaging.wechat_sessions import SHANGHAI
 from backend.core.messaging.wechat_wake_policy import addresses_other, is_hard
@@ -87,7 +87,7 @@ def is_self_request(event: dict, chat: dict) -> bool:
 
 def triggers(events: list[dict], chat: dict, command_seqs=frozenset(), implicit=frozenset()) -> list[dict]:
     """能发起一轮的消息：私聊（含两人群）任何新发言；其他群需原生 @ 或文本 @bot_name/别名。"""
-    candidates = [e for e in events if is_conversational(e, chat, command_seqs)]
+    candidates = [e for e in events if not e.get('history_only') and is_conversational(e, chat, command_seqs)]
     if is_private_like(chat, events):
         return candidates
     hook = {'account_id': chat['account_id'], 'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]}
@@ -199,7 +199,7 @@ def _files(event: dict) -> list[str]:
 def render_event(event: dict, images: list[str]) -> str:
     """单条消息的可读内容；图片路径追加到 images 并写成 [图片N]。"""
     from backend.core.messaging.wechat_agent import model_message
-    kind = str(event.get('message_type'))
+    kind = str(base_message_type(event))
     if is_image_message(event):
         paths = _files(event)
         if not paths:

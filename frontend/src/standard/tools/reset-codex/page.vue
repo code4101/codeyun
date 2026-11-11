@@ -508,7 +508,8 @@ let hahamodelPoll: number | undefined
 onMounted(async () => {
   // Read the hourly collector's cache so a tab left open across Monday rolls
   // over without another manual refresh or an extra provider request.
-  hahamodelPoll = window.setInterval(() => { void loadHahamodel(); void loadOpenaiCredits() }, 60_000)
+  // Read persisted snapshots only; collection remains on the two-hour schedule.
+  hahamodelPoll = window.setInterval(() => { void loadQuota(); void loadOpencode(); void loadDeepseek(); void loadHahamodel(); void loadOpenaiCredits() }, 60_000)
   await Promise.allSettled([loadStatus(), loadQuota(), loadOpencode(), loadDeepseek(), loadHahamodel(), loadOpenaiCredits()])
 })
 onUnmounted(() => { window.clearInterval(hahamodelPoll) })

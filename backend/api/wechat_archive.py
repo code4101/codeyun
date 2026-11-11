@@ -138,6 +138,33 @@ class WeChatQuoteReplyRequest(BaseModel):
     sender_account_id: str = Field(min_length=1, max_length=200)
 
 
+class WeChatOfficialArticlesRequest(BaseModel):
+    account_id: str = Field(pattern=r'^wxid_[A-Za-z0-9]+$', max_length=100)
+    name: str = Field(min_length=1, max_length=100)
+    expected_username: str = Field(pattern=r'^gh_[A-Za-z0-9]+$', max_length=100)
+    max_items: int = Field(default=3, ge=1, le=10, strict=True)
+
+
+@router.post('/official-accounts/articles/latest', status_code=202)
+def queue_official_articles(payload: WeChatOfficialArticlesRequest,
+                            user: User = Depends(get_current_active_user)):
+    """Queue a durable, deterministic read; inspect/cancel it through /api/local-jobs/runs.
+
+    The exact gh_ identity must already be verified. This endpoint never
+    follows accounts or publishes anything; article bodies go to scoped cache.
+    """
+    if not user.is_superuser:
+        raise HTTPException(status_code=403, detail='仅项目所有者可操作本机微信公众号')
+    from backend.core.messaging.wechat_social import validate_official_target
+    try:
+        validate_official_target(payload.name, payload.expected_username, payload.max_items)
+        run, created = submit_local_job_once(job_type='wechat.official-articles',
+            payload=payload.model_dump(), user_id=user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {**serialize_local_job_run(run), 'created': created}
+
+
 class WeChatResourceAcquisitionRequest(BaseModel):
     account_id: str = Field(pattern=r"^wxid_[A-Za-z0-9]+$")
     chat_id: str = Field(min_length=1, max_length=200)
@@ -274,6 +301,32 @@ def queue_direct_manual_reply(request: WechatDirectManualReply,
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     turn = store.turn(result['turn_id']) if result['turn_id'] else None
     return {**result, 'status': turn['status'] if turn else 'queued'}
+
+
+class WechatDirectTurnRetry(BaseModel):
+    chat_id: str = Field(min_length=1, max_length=200)
+    sender_account_id: str = Field(pattern=r'^wxid_[A-Za-z0-9]+$', max_length=100)
+
+
+@router.post('/agent/direct/turns/{turn_id}/retry', status_code=202)
+def retry_direct_turn(turn_id: int, request: WechatDirectTurnRetry,
+                       user: User = Depends(get_current_active_user)):
+    """Replay one failed task once, with its original request and material manifest."""
+    if not user.is_superuser:
+        raise HTTPException(status_code=403, detail='仅项目所有者可重试机器人任务')
+    from backend.core.messaging.wechat_agent import agent_root
+    from backend.core.messaging.wechat_direct.config import find_chat
+    from backend.core.messaging.wechat_direct.store import DirectStore
+    chat = find_chat(request.sender_account_id, request.chat_id)
+    if chat is None or not chat.get('enabled', True):
+        raise HTTPException(status_code=404, detail='未找到启用的机器人')
+    store = DirectStore(agent_root() / 'direct.sqlite')
+    try:
+        result = store.queue_turn_retry(chat['key'], turn_id, events_path=agent_root() / 'events.sqlite')
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    successor = store.turn(result['turn_id']) if result['turn_id'] else None
+    return {**result, 'status': successor['status'] if successor else 'queued'}
 
 
 class WechatDirectDeliveryConfirmation(BaseModel):

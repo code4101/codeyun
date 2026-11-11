@@ -13,7 +13,7 @@ const props = defineProps<{
   meta?: PaperMeta | null
   affiliations?: string[]
   url?: string
-  /** 正文语言：只开英文时作者、单位都显示原文 */
+  /** 跟随正文语言：中文用已核实译名，英文用原名；双语模式才同时展示。 */
   lang?: 'en' | 'zh' | 'both'
 }>()
 const metrics = computed(() => props.meta?.metrics)
@@ -28,7 +28,7 @@ const affs = computed(() => (props.affiliations ?? []).map(en => ({ en, zh: peop
 <template>
   <div class="head">
     <p v-if="authors.length" class="authors">
-      <template v-for="(a, i) in authors" :key="a.en"><template v-if="i">, </template><span v-if="a.zh" :title="a.zh.url ? `中文名出处：${a.zh.url}` : undefined">{{ a.zh.zh }} <span class="en">{{ a.en }}</span></span><template v-else>{{ a.en }}</template></template>
+      <template v-for="(a, i) in authors" :key="a.en"><template v-if="i">, </template><span v-if="a.zh" :title="a.zh.url ? `中文名出处：${a.zh.url}` : undefined">{{ a.zh.zh }} <span v-if="lang === 'both'" class="en">{{ a.en }}</span></span><template v-else>{{ a.en }}</template></template>
     </p>
     <p v-if="affs.length" class="affs">
       <template v-for="(a, i) in affs" :key="a.en"><template v-if="i"> · </template><span :title="a.zh ? a.en : undefined">{{ a.zh || a.en }}</span></template>

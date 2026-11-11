@@ -52,20 +52,21 @@ onMounted(() => loadGroup(group.value))
       <button role="tab" :aria-selected="group === 'references'" @click="changeGroup('references')">引用文献 <small>{{ loaded.size ? counts.references : '—' }}</small></button>
     </div></header>
     <div class="tools">
-      <input v-model="query" type="search" aria-label="搜索论文" placeholder="搜索中文 / 英文标题、作者、研究方向…" />
+      <input v-model="query" type="search" aria-label="搜索论文" placeholder="搜索论文…" />
       <select v-model="collection" aria-label="合集"><option value="">全部合集</option><option v-for="[id,name] in collections" :key="id" :value="id">{{ name }}</option></select>
       <select v-model="view" aria-label="显示方式"><option value="list">论文列表</option><option value="table">表格</option></select>
     </div>
     <p v-if="error" role="alert">{{ error }}</p><p v-if="loading" role="status">正在读取论文目录…</p>
     <template v-else>
-      <p class="count">{{ filtered.length }} 篇 · {{ group === 'mine' ? '收藏与计划阅读' : '阅读中发现的文献，加入后可在我的论文中管理' }}</p>
+      <p v-if="query || collection" class="count">{{ filtered.length }} 篇</p>
       <SheetGrid v-if="view === 'table'" :model-value="rows" :columns="['论文','方向','发表于','年份']" :link-columns="{论文: ''}" read-only :min-rows="0" />
       <div v-else class="results">
         <article v-for="p in visible" :key="p.id">
-          <div class="entry"><h2><RouterLink v-if="p.href.startsWith('/')" :to="p.href" :title="p.title">{{ p.title_zh || p.title }}</RouterLink><a v-else-if="p.href" :href="p.href" :title="p.title" target="_blank" rel="noopener">{{ p.title_zh || p.title }}</a><span v-else>{{ p.title_zh || p.title }}</span></h2>
-          <button :disabled="pending === p.id" @click="toggle(p)">{{ p.mine ? '移至引用文献' : '加入我的论文' }}</button></div>
-          <div class="meta"><span>{{ p.meta?.published?.slice(0,4) }}</span><span>{{ p.topic }}</span><span>{{ p.meta?.venue?.name }}</span><span>{{ p.has_html ? '中文阅读' : p.has_pdf ? 'PDF' : '文献线索' }}</span></div>
-          <details v-if="p.cited_by.length"><summary>被 {{ p.cited_by.length }} 篇库内论文引用</summary><RouterLink v-for="from in p.cited_by" :key="from.id" :to="`/paper-research/papers/${from.id}`">{{ from.title }}</RouterLink></details>
+          <h2><RouterLink v-if="p.href.startsWith('/')" :to="p.href">{{ p.title_zh || p.title }}</RouterLink><a v-else-if="p.href" :href="p.href" target="_blank" rel="noopener">{{ p.title_zh || p.title }}</a><span v-else>{{ p.title_zh || p.title }}</span></h2>
+          <span class="year">{{ p.meta?.published?.slice(0,4) }}</span>
+          <span class="venue">{{ p.meta?.venue?.name }}</span>
+          <div class="citations"><details v-if="p.cited_by.length"><summary>被引 {{ p.cited_by.length }}</summary><div class="sources"><RouterLink v-for="from in p.cited_by" :key="from.id" :to="`/paper-research/papers/${from.id}`">{{ from.title }}</RouterLink></div></details></div>
+          <button class="membership" :aria-label="p.mine ? '移至引用文献' : '加入我的论文'" :disabled="pending === p.id" @click="toggle(p)">{{ p.mine ? '移出' : '加入' }}</button>
         </article>
         <p v-if="!filtered.length">没有匹配的论文。</p>
         <div v-if="filtered.length > 30" class="tools"><button :disabled="page === 1" @click="page--">上一页</button><span>{{ page }} / {{ Math.ceil(filtered.length / 30) }}</span><button :disabled="page * 30 >= filtered.length" @click="page++">下一页</button></div>
@@ -74,7 +75,14 @@ onMounted(() => loadGroup(group.value))
   </section>
 </template>
 <style scoped>
-.discovery{max-width:100%;min-width:0;color:var(--el-text-color-primary)}
-header,.groups,.tools,.entry,.meta{display:flex;align-items:center;gap:16px;flex-wrap:wrap}header{margin-bottom:18px}h1{font-size:22px;margin:0}.groups{gap:4px}.groups button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:10px 14px;background:transparent}.groups button[aria-selected=true]{border-color:currentColor;font-weight:600}small,.count,.original,.meta{color:var(--el-text-color-secondary)}
-button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{border:1px solid var(--el-border-color);background:var(--el-bg-color);border-radius:5px;padding:5px 10px}.tools{gap:10px}.tools input{width:min(520px,100%);box-sizing:border-box}.tools input,.tools select{border:1px solid var(--el-border-color);border-radius:6px;background:var(--el-bg-color);padding:9px 12px}.count{font-size:13px;margin:16px 0 0}.results{width:max-content;max-width:100%}.results article{padding:8px 0;border-bottom:1px solid var(--el-border-color-lighter)}h2{font-size:15px;line-height:1.6;margin:0;flex:0 1 auto;min-width:0;overflow-wrap:anywhere}h2 a{color:inherit;text-decoration:none}h2 a:hover{text-decoration:underline}.entry{gap:6px 12px}.entry button{font-size:12px;flex-shrink:0}.original{font-size:12px;margin:4px 0}.meta{font-size:12px;gap:12px;margin-top:4px}.abstract{font-size:14px;line-height:1.85;margin:9px 0 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}details{font-size:12px;margin-top:5px;color:var(--el-text-color-secondary)}details a{display:block;margin:5px 0;color:var(--el-color-primary)}
+.discovery{container-type:inline-size;max-width:100%;min-width:0;color:var(--el-text-color-primary)}
+header,.groups,.tools{display:flex;align-items:center;gap:16px;flex-wrap:wrap}header{margin-bottom:18px}h1{font-size:22px;margin:0}.groups{gap:4px}.groups button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:10px 14px;background:transparent}.groups button[aria-selected=true]{border-color:currentColor;font-weight:600}small,.count,.original,.meta{color:var(--el-text-color-secondary)}
+button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{border:1px solid var(--el-border-color);background:var(--el-bg-color);border-radius:5px;padding:5px 10px}.tools{gap:10px}.tools input{width:min(520px,100%);box-sizing:border-box}.tools input,.tools select{border:1px solid var(--el-border-color);border-radius:6px;background:var(--el-bg-color);padding:9px 12px}.count{font-size:13px;margin:16px 0 0}.results{display:grid;grid-template-columns:minmax(0,max-content) max-content minmax(0,max-content) max-content max-content;width:max-content;max-width:100%;margin-top:12px;column-gap:12px}
+.results article{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;min-width:0;padding:5px 0;border-bottom:1px solid var(--el-border-color-lighter)}
+h2{font-size:14px;font-weight:500;line-height:24px;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}h2 a{color:inherit;text-decoration:none}h2 a:hover{text-decoration:underline}
+.year,.venue,.citations{font-size:12px;color:var(--el-text-color-secondary);white-space:nowrap}.venue{max-width:24ch;overflow:hidden;text-overflow:ellipsis}
+.membership{font-size:12px;padding:2px 6px;white-space:nowrap}
+details{position:relative}summary{cursor:pointer}.sources{position:absolute;right:0;top:100%;z-index:10;width:max-content;max-width:min(480px,80vw);padding:8px 12px;border:1px solid var(--el-border-color);border-radius:5px;background:var(--el-bg-color);box-shadow:var(--el-box-shadow-light);white-space:normal}.sources a{display:block;margin:4px 0;color:var(--el-text-color-primary);line-height:1.6}
+.results>.tools,.results>p{grid-column:1/-1}.results>.tools{margin-top:12px}
+@container(max-width:600px){.results{column-gap:8px}.venue{max-width:10ch}}
 </style>

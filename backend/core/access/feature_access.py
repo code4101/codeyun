@@ -345,23 +345,6 @@ def normalize_feature_access_overrides(
     return normalized
 
 
-def _expand_required_ancestor_allows(
-    overrides: dict[str, FeatureAccessDecision],
-    registry: FeatureAccessRegistry,
-) -> dict[str, FeatureAccessDecision]:
-    expanded = dict(overrides)
-    for key, decision in list(overrides.items()):
-        if decision not in {"allow", "hidden"}:
-            continue
-        current_key = registry.node_map[key].parent_key
-        while current_key:
-            if expanded.get(current_key) == "allow":
-                break
-            expanded[current_key] = "allow"
-            current_key = registry.node_map[current_key].parent_key
-    return expanded
-
-
 def _iter_descendant_keys(
     key: str,
     registry: FeatureAccessRegistry,
@@ -373,19 +356,6 @@ def _iter_descendant_keys(
         descendant_keys.append(current_key)
         pending_keys.extend(registry.children_map.get(current_key, ()))
     return tuple(descendant_keys)
-
-
-def _cascade_required_descendant_denies(
-    overrides: dict[str, FeatureAccessDecision],
-    registry: FeatureAccessRegistry,
-) -> dict[str, FeatureAccessDecision]:
-    cascaded = dict(overrides)
-    for key, decision in list(overrides.items()):
-        if decision != "deny":
-            continue
-        for descendant_key in _iter_descendant_keys(key, registry):
-            cascaded[descendant_key] = "deny"
-    return cascaded
 
 
 def build_default_anonymous_overrides(
@@ -438,11 +408,17 @@ def save_feature_access_policy_overrides(
     overrides: dict[str, Any],
     updated_by_user_id: int | None = None,
     subject_user_id: int | None = None,
+    apply_to_descendants: str | None = None,
 ) -> dict[str, FeatureAccessDecision]:
     registry = load_feature_access_registry()
     normalized = normalize_feature_access_overrides(overrides, registry)
-    normalized = _cascade_required_descendant_denies(normalized, registry)
-    normalized = _expand_required_ancestor_allows(normalized, registry)
+    # Ordinary edits affect one node only. Subtree replacement is an explicit intent.
+    if apply_to_descendants is not None:
+        decision = normalized.get(apply_to_descendants)
+        if decision not in {"allow", "hidden", "deny"}:
+            raise ValueError("应用到子节点需要合法的节点及权限值")
+        for key in _iter_descendant_keys(apply_to_descendants, registry):
+            normalized[key] = decision
 
     row = _get_policy_row(
         session,
@@ -531,6 +507,7 @@ def _build_registry_tree_items(
         visible = local_decision != "hidden"
         if local_decision == "inherit" and current_user is not None and not current_user.is_superuser:
             visible = (anonymous_visibility_map or {}).get(key, True)
+        configured_decision = "hidden" if not visible else "allow" if base_value else "deny"
         visible = parent_visible and visible
         effective_decision = "hidden" if not visible else "allow" if effective_value else "deny"
 
@@ -550,6 +527,7 @@ def _build_registry_tree_items(
             "effective_value": effective_value,
             "visible": visible,
             "effective_decision": effective_decision,
+            "configured_decision": configured_decision,
             "inherited_effective_value": inherited_effective_value,
             "disabled_by_ancestor": disabled_by_ancestor,
             "source": effective_source,

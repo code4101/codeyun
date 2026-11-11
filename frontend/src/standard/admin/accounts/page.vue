@@ -4,7 +4,7 @@
       <div class="page-title-group">
         <h2 class="page-title">{{ isPermissionPage ? '权限管理' : '用户管理' }}</h2>
         <p class="page-subtitle">
-          {{ isPermissionPage ? '选择账号，配置各项功能的访问权限。修改后自动保存。' : '管理账号资料、管理员身份与账号状态。' }}
+          {{ isPermissionPage ? '选择账号，配置各项功能的访问权限。' : '管理账号资料、管理员身份与账号状态。' }}
         </p>
       </div>
       <div v-if="!isPermissionPage" class="header-actions">
@@ -119,19 +119,13 @@
               filterable :disabled="featureAccessSaving || featureAccessLoading" aria-label="选择权限账号" @change="changePermissionSubject">
               <el-option label="游客（普通账号的默认权限）" value="anonymous" />
               <el-option v-for="account in accounts" :key="account.id" :value="account.id"
-                :label="`${account.nickname ? account.nickname + ' · ' : ''}${account.username}${account.is_superuser ? '（超管）' : ''}`" />
+                :label="`${account.nickname?.trim() && account.nickname.trim() !== account.username.trim() ? account.nickname.trim() + ' · ' : ''}${account.username}${account.is_superuser ? '（超管）' : ''}`" />
             </el-select>
           </div>
-          <el-input v-model="permissionSearch" clearable placeholder="搜索功能名称" aria-label="搜索权限功能" class="permission-search" />
-          <el-button :disabled="directoryBusy" @click="directoryEditorVisible = true">整理目录</el-button>
-          <el-button :disabled="featureAccessLoading" @click="loadSelectedFeatureAccessContext">刷新</el-button>
-        </div>
-        <div class="permission-summary">
-          <span>{{ selectedSubjectTitle }}</span>
-          <span class="permission-summary-note">{{ selectedSubject.kind === 'anonymous' ? '普通账号未单独配置时，使用这里的权限。' : selectedSubjectAccount?.is_superuser ? '超管默认可用，可单独隐藏或禁用。' : '默认跟随游客权限，可单独调整。' }}</span>
-          <span role="status">{{ featureAccessSaving || directorySaving ? '保存中…' : '自动保存' }}</span>
-          <el-button text size="small" @click="expandAllPermissions">展开全部</el-button>
-          <el-button text size="small" @click="collapseAllPermissions">收起全部</el-button>
+          <el-button v-if="expandablePermissionKeys.length" text size="small"
+            :disabled="featureAccessLoading" @click="toggleAllPermissions">
+            {{ allPermissionsExpanded ? '收起全部' : '展开全部' }}
+          </el-button>
         </div>
         <div v-if="featureAccessLoading" class="permission-state">
           正在加载权限视图...
@@ -144,13 +138,15 @@
         <div v-else class="permission-tree-scroll">
         <div class="permission-tree">
           <FeatureAccessTreeNode
-            v-for="item in filteredPermissionItems"
+            v-for="item in featureAccessContext.items"
             :key="item.key"
             :item="item"
             :depth="0"
             :subject-kind="selectedSubjectAccount?.is_superuser ? 'superuser' : selectedSubject.kind"
             :disabled="featureAccessSaving || directorySaving"
-            :collapsed-keys="permissionSearch.trim() ? new Set<string>() : permissionTreeCollapsedKeys"
+            :collapsed-keys="permissionTreeCollapsedKeys"
+            :mismatched-keys="mismatchedPermissionKeys"
+            @apply-to-descendants="handleApplyToDescendants"
             @change-decision="handleFeatureDecisionChange"
             @toggle-collapse="togglePermissionCollapse"
           />
@@ -158,13 +154,6 @@
         </div>
       </div>
     </div>
-
-    <p v-if="isPermissionPage && featureAccessContext && !filteredPermissionItems.length" class="permission-state">没有匹配的功能</p>
-    <FeatureDirectoryEditor
-      v-model="directoryEditorVisible"
-      :items="featureAccessContext?.items ?? []"
-      @saved="handleDirectorySaved"
-    />
 
     <el-dialog
       v-model="createDialogVisible"
@@ -339,12 +328,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, provide, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useRouter, useRoute } from 'vue-router';
 
 import FeatureAccessTreeNode from '@/components/admin/FeatureAccessTreeNode.vue';
-import FeatureDirectoryEditor from '@/components/admin/FeatureDirectoryEditor.vue';
+import { directoryDragKey, type DirectoryDrop } from '@/features/access/directoryDrag';
+import { moveFeatureDirectoryNode } from '@/api/adminFeatureAccess';
 import {
   type FeatureAccessContext,
   type FeatureAccessDecision,
@@ -396,13 +386,6 @@ const featureAccessStore = useFeatureAccessStore();
 const router = useRouter();
 const route = useRoute();
 const isPermissionPage = computed(() => route.path === '/system/permissions');
-const permissionSearch = ref('');
-const filterPermissionItems = (items: FeatureAccessTreeItem[], query: string): FeatureAccessTreeItem[] => items.flatMap(item => {
-  if (!query || item.title.toLowerCase().includes(query)) return [item];
-  const children = filterPermissionItems(item.children, query);
-  return children.length ? [{ ...item, children }] : [];
-});
-const filteredPermissionItems = computed(() => filterPermissionItems(featureAccessContext.value?.items ?? [], permissionSearch.value.trim().toLowerCase()));
 const changePermissionSubject = async (value: string | number) => {
   if (value === 'anonymous') await selectAnonymousSubject();
   else {
@@ -417,7 +400,6 @@ const selectedSubject = ref<FeatureAccessSubjectSelection>({ kind: 'anonymous' }
 const featureAccessContext = ref<FeatureAccessContext | null>(null);
 const featureAccessLoading = ref(false);
 const featureAccessSaving = ref(false);
-const directoryEditorVisible = ref(false);
 const directorySaving = ref(false);
 const directoryBusy = computed(() => directorySaving.value || featureAccessSaving.value || featureAccessLoading.value);
 
@@ -438,12 +420,29 @@ const handleDirectorySaved = async () => {
       prunePermissionTreeCollapsedKeys();
     }
   } else {
-    ElMessage.warning('目录已保存，权限同步失败，请点击刷新权限');
+    ElMessage.warning('目录已保存，权限同步失败，请刷新页面');
   }
   if (sidebar.status === 'rejected') {
     ElMessage.warning('目录已保存，侧边栏同步失败，请刷新页面');
   }
 };
+provide(directoryDragKey, {
+  source: ref<FeatureAccessTreeItem | null>(null),
+  hover: ref<DirectoryDrop | null>(null),
+  busy: directoryBusy,
+  move: async ({ key, targetKey, position }) => {
+    if (directoryBusy.value) return;
+    directorySaving.value = true;
+    try {
+      await moveFeatureDirectoryNode(key, targetKey, position);
+      await handleDirectorySaved();
+    } catch (error: any) {
+      ElMessage.error(error.response?.data?.detail || '调整目录失败');
+    } finally {
+      directorySaving.value = false;
+    }
+  },
+});
 const permissionTreeCollapsedKeys = ref<Set<string>>(loadPermissionTreeCollapsedKeys());
 
 const createDialogVisible = ref(false);
@@ -480,13 +479,6 @@ const selectedSubjectAccount = computed(() => {
   return accounts.value.find((account) => account.id === subject.userId) || null;
 });
 
-const selectedSubjectTitle = computed(() => {
-  if (selectedSubject.value.kind === 'anonymous') {
-    return '游客基线';
-  }
-  return selectedSubjectAccount.value?.username || '账号权限';
-});
-
 const collectExpandablePermissionKeys = (items: FeatureAccessTreeItem[]): string[] => (
   items.flatMap((item) => (
     item.children.length
@@ -500,6 +492,13 @@ const expandablePermissionKeys = computed(() => {
     ? collectExpandablePermissionKeys(featureAccessContext.value.items)
     : [];
 });
+const allPermissionsExpanded = computed(() => expandablePermissionKeys.value.every(
+  key => !permissionTreeCollapsedKeys.value.has(key),
+));
+const toggleAllPermissions = () => {
+  if (allPermissionsExpanded.value) collapseAllPermissions();
+  else expandAllPermissions();
+};
 watch(permissionTreeCollapsedKeys, (collapsedKeys) => {
   if (typeof window !== 'undefined') {
     try {
@@ -680,7 +679,30 @@ const refreshRuntimeFeatureAccessIfNeeded = async () => {
   }
 };
 
-const handleFeatureDecisionChange = async (key: string, decision: FeatureAccessDecision) => {
+const configuredDecision = (item: FeatureAccessTreeItem) =>
+  item.configured_decision ?? item.effective_decision ?? (item.effective_value ? 'allow' : 'deny');
+
+// Inspect all descendants, including collapsed branches.
+const mismatchedPermissionKeys = computed(() => {
+  const keys = new Set<string>();
+  const visit = (item: FeatureAccessTreeItem): Set<FeatureAccessDecision> => {
+    const descendants = new Set(item.children.flatMap(child => [...visit(child)]));
+    const decision = configuredDecision(item);
+    if ([...descendants].some(value => value !== decision)) keys.add(item.key);
+    descendants.add(decision);
+    return descendants;
+  };
+  featureAccessContext.value?.items.forEach(visit);
+  return keys;
+});
+
+const handleApplyToDescendants = (key: string) => {
+  const item = featureAccessContext.value?.flat_items[key];
+  if (!item) return;
+  void handleFeatureDecisionChange(key, item.configured_decision ?? item.effective_decision ?? (item.effective_value ? 'allow' : 'deny'), true);
+};
+
+const handleFeatureDecisionChange = async (key: string, decision: FeatureAccessDecision, applyToDescendants = false) => {
   if (!featureAccessContext.value || featureAccessSaving.value || directorySaving.value) {
     return;
   }
@@ -697,11 +719,12 @@ const handleFeatureDecisionChange = async (key: string, decision: FeatureAccessD
   featureAccessSaving.value = true;
   try {
     if (selectedSubject.value.kind === 'anonymous') {
-      featureAccessContext.value = await updateAdminAnonymousFeatureAccessContext(nextOverrides);
+      featureAccessContext.value = await updateAdminAnonymousFeatureAccessContext(nextOverrides, applyToDescendants ? key : undefined);
     } else {
       featureAccessContext.value = await updateAdminUserFeatureAccessContext(
         selectedSubject.value.userId,
         nextOverrides,
+        applyToDescendants ? key : undefined,
       );
     }
     await refreshRuntimeFeatureAccessIfNeeded();
@@ -848,10 +871,7 @@ onMounted(() => {
 .permission-toolbar { padding:16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding-bottom:16px; }
 .subject-picker { display:flex; align-items:center; gap:12px; }
 .subject-picker :deep(.el-select) { width:300px; }
-.permission-search { width:240px; }
-.permission-summary { padding:12px 16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; border-top:1px solid #ebeef5; border-bottom:1px solid #ebeef5; font-size:13px; }
-.permission-summary-note { color:#909399; }
-@media (max-width:640px) { .subject-picker, .permission-search { width:100%; } .subject-picker :deep(.el-select) { flex:1; } }
+@media (max-width:640px) { .subject-picker { width:100%; } .subject-picker :deep(.el-select) { flex:1; } }
 
 .account-manager {
   min-height: 100%;

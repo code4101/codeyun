@@ -23,15 +23,17 @@ export const fetchAdminUserFeatureAccessContext = async (
 
 export const updateAdminAnonymousFeatureAccessContext = async (
   overrides: Record<string, string>,
+  applyToDescendants?: string,
 ): Promise<FeatureAccessContext> => {
-  const response = await api.put('/admin/feature-access/subjects/anonymous', { overrides })
+  const response = await api.put('/admin/feature-access/subjects/anonymous', { overrides, apply_to_descendants: applyToDescendants })
   return response.data
 }
 
 export const updateAdminUserFeatureAccessContext = async (
   userId: number,
   overrides: Record<string, string>,
+  applyToDescendants?: string,
 ): Promise<FeatureAccessContext> => {
-  const response = await api.put(`/admin/feature-access/subjects/users/${userId}`, { overrides })
+  const response = await api.put(`/admin/feature-access/subjects/users/${userId}`, { overrides, apply_to_descendants: applyToDescendants })
   return response.data
 }

@@ -89,6 +89,8 @@ class DirectRuntime:
                     latest_seq=lambda account, chat_id: self.service.store.latest_sequence(account),
                     relay=self.relay, sender=self.sender, prompt_dir=self.prompt_dir, summarize=self.summarize,
                     enrich=self.content.enrich, stop_event=self.service.stop_event,
+                    cancel_materials=getattr(self.content, 'cancel_attachments', None),
+                    read_turn_inputs=partial(self.store.turn_input_events, events_path=self.service.store.path),
                     control_reader=self.control_state,
                     attachment_sender=self.attachment_sender,
                     **({'wake_judge': self.wake_judge} if self.wake_judge else {}),
@@ -180,12 +182,41 @@ class DirectRuntime:
     def status_all(self) -> str:
         return '\n\n'.join(self.status_text(c) for c in direct_config.load_config()['chats']) or '尚未登记机器人'
 
+    def activity_status(self) -> dict:
+        """Bounded live progress for the service heartbeat; no prompts, input bodies or session ids."""
+        with self.lock:
+            workers = list(self.workers.items())
+        activity = {}
+        for key, worker in workers:
+            live = worker.runtime_status()
+            if live:
+                activity[key] = {k: v for k, v in live.items() if k in {
+                    'phase', 'turn_id', 'elapsed_seconds', 'idle_seconds', 'wait_seconds', 'latest'}}
+                activity[key]['observed_at'] = time.time()
+        return activity
+
     def send_full(self, chat: dict, row: dict):
         turn = self.store.latest_turn(chat['key'])
         if not turn or not turn.get('raw_text'):
             return '还没有可以查看全文的回复'
         self._finish_command(row, output.full_parts(turn['raw_text']), kind='full')
         return commands.ASYNC
+
+    def retry_turn(self, chat: dict, turn_id: int | None = None) -> str:
+        """Owner-requested replay uses the failed turn's durable input manifest."""
+        if not chat.get('enabled', True):
+            return '机器人已关闭，请先开启再重试'
+        turn = self.store.turn(turn_id) if turn_id is not None else self.store.latest_turn(chat['key'])
+        if turn is None:
+            return '还没有可重试的任务'
+        try:
+            result = self.store.queue_turn_retry(chat['key'], turn['id'], events_path=self.service.store.path)
+        except ValueError as exc:
+            return str(exc)
+        successor = self.store.turn(result['turn_id']) if result['turn_id'] else None
+        if successor:
+            return f"该任务已建立后续任务 {successor['id']}，可用 /status 查看进度"
+        return f"已排队重试任务 {turn['id']}，将重新准备原消息和附件"
 
     def submit_btw(self, chat: dict, row: dict, question: str):
         pool = self.btw_pools.setdefault(chat['key'], ThreadPoolExecutor(max_workers=1,

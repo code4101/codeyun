@@ -52,6 +52,29 @@ def test_open_article_merges_overlapping_title_controls(monkeypatch):
     assert len(clicked) == 1
 
 
+def test_article_opened_in_new_owned_window_is_read_without_clicking_again(monkeypatch):
+    document = SimpleNamespace(Name='最新文章', GetTextPattern=lambda: SimpleNamespace(
+        DocumentRange=SimpleNamespace(GetText=lambda _: '最新文章\n' + '真实正文' * 100)))
+    monkeypatch.setattr(official, 'page_document', lambda hwnd, prefix: document if hwnd == 2 else None)
+    monkeypatch.setattr(official, '_document_url', lambda _: 'https://mp.weixin.qq.com/s/verified')
+    monkeypatch.setattr(official.time, 'sleep', lambda _: None)
+    windows = SimpleNamespace(appex_opened=lambda: [1, 2])
+    result = official.wait_article(windows, 1, '最新文章', stable=0)
+    assert result['observed_url'].endswith('/verified') and '真实正文' in result['text']
+
+
+def test_article_wait_reports_observed_title_and_rejects_ambiguity(monkeypatch):
+    document = SimpleNamespace(Name='别的文章')
+    monkeypatch.setattr(official, 'page_document', lambda *args: document)
+    windows = SimpleNamespace(appex_opened=lambda: [1])
+    with pytest.raises(TimeoutError, match='实际文章标题：别的文章'):
+        official.wait_article(windows, 1, '目标文章', timeout=0)
+    document.Name = '目标文章'
+    windows.appex_opened = lambda: [1, 2]
+    with pytest.raises(ValueError, match='多篇同名'):
+        official.wait_article(windows, 1, '目标文章', timeout=0)
+
+
 def test_page_document_stale_tree_is_retryable(monkeypatch):
     def stale(*args):
         raise official.COMError(-2147220991, 'stale', None)

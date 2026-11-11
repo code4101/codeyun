@@ -9,6 +9,9 @@ import json
 from pathlib import Path
 import sqlite3
 import time
+import uuid
+
+from filelock import FileLock
 
 TURN_STATUSES = {'running', 'ready', 'replied', 'failed', 'interrupted'}
 SEND_KINDS = {'reply', 'notice', 'full', 'btw', 'image', 'file'}  # 仅 reply 属于对话流
@@ -16,7 +19,7 @@ SEND_STATUSES = {'sending', 'sent', 'uncertain', 'failed'}  # failed：附件发
 
 
 def read_inbox(events_path: Path, account_id: str, chat_id: str, after: int, *,
-               limit: int = 1000, local_id: int | None = None) -> tuple[list[dict], set[int]]:
+               limit: int = 1000, local_id: int | None = None, seqs: list[int] | None = None) -> tuple[list[dict], set[int]]:
     """只读 inbox：返回 seq>after 的事件（含 seq）和其中属于工程命令的 seq。
 
     已撤回的消息不返回：游标之后的都是尚未提交的，防抖期间撤回的不会再提交；已提交的轮次不受影响。
@@ -29,8 +32,10 @@ def read_inbox(events_path: Path, account_id: str, chat_id: str, after: int, *,
                             'FROM inbox i WHERE i.account_id=? AND i.chat_id=? AND i.seq>?'
                             + (' AND NOT EXISTS (SELECT 1 FROM recalled_messages rc WHERE rc.seq=i.seq)' if recalled else '')
                             + (" AND CAST(json_extract(i.data,'$.local_id') AS INTEGER)=?" if local_id is not None else '')
+                            + (' AND i.seq IN (SELECT value FROM json_each(?))' if seqs is not None else '')
                             + ' ORDER BY i.seq LIMIT ?',
-                            (account_id, chat_id, after, *(() if local_id is None else (local_id,)), limit)).fetchall()
+                            (account_id, chat_id, after, *(() if local_id is None else (local_id,)),
+                             *(() if seqs is None else (json.dumps(seqs),)), limit)).fetchall()
     finally:
         conn.close()
     return [{**json.loads(r['data']), 'seq': r['seq']} for r in rows], {r['seq'] for r in rows if r['command']}
@@ -61,6 +66,13 @@ class DirectStore:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        # WAL activation itself may fail immediately under concurrent first
+        # opens, before SQLite's busy timeout can help. Own initialization as
+        # one cross-process operation; callers never need to orchestrate it.
+        with FileLock(str(self.path) + '.schema.lock', timeout=15):
+            self._initialize()
+
+    def _initialize(self):
         # executescript 自带提交，建表不放进显式事务。
         conn = sqlite3.connect(self.path, timeout=15)
         try:
@@ -92,10 +104,21 @@ class DirectStore:
                     chat_key TEXT NOT NULL, local_id INTEGER NOT NULL, event TEXT NOT NULL,
                     turn_id INTEGER, PRIMARY KEY(chat_key,local_id));
             """)
-            if 'awake_until' not in {r[1] for r in conn.execute('PRAGMA table_info(chats)')}:
-                conn.execute('ALTER TABLE chats ADD COLUMN awake_until REAL NOT NULL DEFAULT 0')
-            if 'delivery_context' not in {r[1] for r in conn.execute('PRAGMA table_info(turns)')}:
-                conn.execute('ALTER TABLE turns ADD COLUMN delivery_context TEXT')
+            migrations = {'chats': {'awake_until': 'REAL NOT NULL DEFAULT 0'}, 'turns': {
+                'delivery_context': 'TEXT', 'request_seqs': "TEXT NOT NULL DEFAULT '[]'", 'replay_of': 'INTEGER',
+                'manual_local_id': 'INTEGER'}}
+            if any(set(fields) - {r[1] for r in conn.execute(f'PRAGMA table_info({table})')}
+                   for table, fields in migrations.items()):
+                # Serialize upgrades across the web process, heartbeat reader
+                # and worker. Recheck after taking the write lock; ordinary
+                # already-upgraded readers never acquire it.
+                conn.execute('BEGIN IMMEDIATE')
+                for table, fields in migrations.items():
+                    columns = {r[1] for r in conn.execute(f'PRAGMA table_info({table})')}
+                    for field, declaration in fields.items():
+                        if field not in columns:
+                            conn.execute(f'ALTER TABLE {table} ADD COLUMN {field} {declaration}')
+                conn.commit()
         finally:
             conn.close()
 
@@ -145,6 +168,9 @@ class DirectStore:
     def queue_manual_reply(self, key: str, event: dict, *, retry_turn_id: int | None = None) -> dict:
         """Queue a replay; retry_turn_id reopens only that completed attempt, idempotently."""
         local_id = int(event['local_id'])
+        # Persist one identity per explicit attempt. Polling/restarts reuse it;
+        # retrying a finished turn may refresh failed attachment acquisition.
+        event = {**event, '_manual_reply_attempt': uuid.uuid4().hex}
         with self.transaction() as conn:
             conn.execute('INSERT OR IGNORE INTO manual_replies VALUES(?,?,?,NULL)',
                          (key, local_id, json.dumps(event)))
@@ -156,8 +182,8 @@ class DirectStore:
                                         (retry_turn_id, key)).fetchone()
                 if previous is None or previous['status'] in ('running', 'ready'):
                     raise ValueError('只能重新处理已结束的补回复轮次')
-                conn.execute('UPDATE manual_replies SET turn_id=NULL WHERE chat_key=? AND local_id=?',
-                             (key, local_id))
+                conn.execute('UPDATE manual_replies SET turn_id=NULL,event=? WHERE chat_key=? AND local_id=?',
+                             (json.dumps(event), key, local_id))
                 return {'local_id': local_id, 'turn_id': None}
             return {'local_id': local_id, 'turn_id': row['turn_id']}
 
@@ -167,18 +193,101 @@ class DirectStore:
                                'ORDER BY rowid LIMIT 1', (key,)).fetchone()
             return json.loads(row['event']) if row else None
 
+    def turn_input_events(self, key: str, turn_id: int, *, events_path: Path) -> list[dict]:
+        """Resolve the exact archived inputs of this chat's turn, never a nearby-message guess.
+
+        Withdrawn/missing inputs make replay incomplete. Account/chat boundaries
+        are enforced again when reading the durable inbox.
+        """
+        turn = self.turn(turn_id)
+        if turn is None or turn['chat_key'] != key:
+            raise ValueError('轮次不属于当前聊天')
+        from backend.core.messaging.wechat_direct.config import load_config
+        chat = next((c for c in load_config()['chats'] if c['key'] == key), None)
+        if chat is None:
+            raise ValueError('当前聊天已取消登记')
+        seqs = sorted(set(turn['seqs']))
+        if not seqs:
+            raise ValueError('原任务没有可恢复的消息清单')
+        events, commands = read_inbox(events_path, chat['account_id'], chat['chat_id'], 0,
+                                      seqs=seqs, limit=len(seqs))
+        if {e['seq'] for e in events} != set(seqs) or commands:
+            raise ValueError('原任务消息已撤回或归档不完整，无法原样重试')
+        return events
+
+    def queue_turn_retry(self, key: str, turn_id: int, *, events_path: Path) -> dict:
+        """Explicit, idempotent replay of one failed task, retaining its exact request/material manifest.
+
+        Repeating the same turn id returns its queued/executed successor. To
+        retry that successor after another failure, explicitly name its id.
+        Uncertain outgoing delivery always requires reconciliation first.
+        """
+        if type(turn_id) is not int or not 0 < turn_id < 2**63:
+            raise ValueError('任务编号必须是有效的正整数')
+        turn = self.turn(turn_id)
+        if turn is None or turn['chat_key'] != key:
+            raise ValueError('轮次不属于当前聊天')
+        if turn['status'] not in {'failed', 'interrupted'}:
+            raise ValueError('只能重试已失败或中断的任务')
+        with self.transaction(write=False) as conn:
+            successor = conn.execute('SELECT id FROM turns WHERE chat_key=? AND replay_of=? ORDER BY id DESC LIMIT 1',
+                                     (key, turn_id)).fetchone()
+            if successor:
+                return {'turn_id': successor['id'], 'retry_of': turn_id}
+            if conn.execute('SELECT 1 FROM manual_replies WHERE chat_key=? AND turn_id IS NULL '
+                            "AND json_extract(event,'$._retry_turn_id')=?", (key, turn_id)).fetchone():
+                return {'turn_id': None, 'retry_of': turn_id}
+        requests = turn['request_seqs']
+        if not requests:
+            raise ValueError('旧轮次缺少请求清单，请指定原消息补回复')
+        events = self.turn_input_events(key, turn_id, events_path=events_path)
+        anchor = next((e for e in reversed(events) if e['seq'] in requests), None)
+        if anchor is None:
+            raise ValueError('原任务的请求消息未能恢复')
+        local_id = int(anchor['local_id'])
+        with self.transaction() as conn:
+            successor = conn.execute('SELECT id FROM turns WHERE chat_key=? AND replay_of=? ORDER BY id DESC LIMIT 1',
+                                     (key, turn_id)).fetchone()
+            if successor:
+                return {'turn_id': successor['id'], 'retry_of': turn_id}
+            current = conn.execute('SELECT status FROM turns WHERE chat_key=? AND id=?', (key, turn_id)).fetchone()
+            if current is None or current['status'] not in {'failed', 'interrupted'}:
+                raise ValueError('原任务状态已变化，请重新核对')
+            if conn.execute("SELECT 1 FROM turns WHERE chat_key=? AND status IN ('running','ready')", (key,)).fetchone():
+                raise ValueError('当前聊天仍有正在处理的任务')
+            if conn.execute("SELECT 1 FROM sends WHERE chat_key=? AND status IN ('sending','uncertain')", (key,)).fetchone():
+                raise ValueError('发送结果尚未核验，请先核实送达，避免重复发送')
+            previous = conn.execute('SELECT event,turn_id FROM manual_replies WHERE chat_key=? AND local_id=?',
+                                    (key, local_id)).fetchone()
+            if previous and previous['turn_id'] is None:
+                if json.loads(previous['event']).get('_retry_turn_id') == turn_id:
+                    return {'turn_id': None, 'retry_of': turn_id}
+                raise ValueError('原请求已有待处理的补回复')
+            event = {**anchor, '_retry_turn_id': turn_id, '_manual_reply_attempt': uuid.uuid4().hex}
+            conn.execute('INSERT INTO manual_replies VALUES(?,?,?,NULL) ON CONFLICT(chat_key,local_id) '
+                         'DO UPDATE SET event=excluded.event,turn_id=NULL', (key, local_id, json.dumps(event)))
+        return {'turn_id': None, 'retry_of': turn_id}
+
     def manually_accepted_seqs(self, key: str, after: int) -> set[int]:
-        """Keep manually accepted messages out of later automatic submissions."""
+        """Keep every explicitly accepted task input out of later automatic submissions.
+
+        The queue row points only to the latest attempt; the turn's durable
+        manual marker preserves earlier accepted attempts when it is retried.
+        """
         with self.transaction(write=False) as conn:
             return {r[0] for r in conn.execute(
-                "SELECT json_extract(m.event,'$.seq') FROM manual_replies m JOIN turns t ON t.id=m.turn_id "
-                "WHERE m.chat_key=? AND t.accepted IS NOT NULL AND json_extract(m.event,'$.seq')>?",
+                "SELECT source.value FROM turns t,json_each(t.seqs) source WHERE t.chat_key=? "
+                "AND t.accepted IS NOT NULL AND source.value>? AND (t.manual_local_id IS NOT NULL "
+                "OR EXISTS (SELECT 1 FROM manual_replies m WHERE m.turn_id=t.id))",
                 (key, after))}
 
     def begin_turn(self, key: str, *, session_id: str, seqs: list[int], through_seq: int, prompt: str,
-                   manual_local_id: int | None = None) -> int:
+                   manual_local_id: int | None = None, request_seqs: list[int] | None = None) -> int:
         """登记一轮（不推进游标）；同一聊天同时只允许一轮 running。游标在 accept_turn 时才前移。"""
         with self.transaction() as conn:
+            request_seqs = sorted(set(request_seqs or []))
+            if not set(request_seqs) <= set(seqs):
+                raise ValueError('请求清单必须属于本轮输入消息')
             if conn.execute("SELECT 1 FROM turns WHERE chat_key=? AND status IN ('running','ready')", (key,)).fetchone():
                 raise RuntimeError('该聊天已有正在执行的轮次')
             row = conn.execute('SELECT cursor_seq FROM chats WHERE key=?', (key,)).fetchone()
@@ -186,10 +295,14 @@ class DirectStore:
                 raise RuntimeError('提交游标已变化，请重新选取消息')
             if manual_local_id is not None:
                 through_seq = row[0]
+            manual = conn.execute('SELECT event FROM manual_replies WHERE chat_key=? AND local_id=?',
+                                  (key, manual_local_id)).fetchone() if manual_local_id is not None else None
+            replay_of = json.loads(manual['event']).get('_retry_turn_id') if manual else None
             now = time.time()
-            turn = conn.execute('INSERT INTO turns(chat_key,session_id,seqs,through_seq,prompt,status,started) '
-                                "VALUES(?,?,?,?,?,'running',?)",
-                                (key, session_id, json.dumps(seqs), through_seq, prompt, now)).lastrowid
+            turn = conn.execute('INSERT INTO turns(chat_key,session_id,seqs,through_seq,prompt,status,started,request_seqs,replay_of,manual_local_id) '
+                                "VALUES(?,?,?,?,?,'running',?,?,?,?)",
+                                (key, session_id, json.dumps(seqs), through_seq, prompt, now,
+                                 json.dumps(request_seqs), replay_of, manual_local_id)).lastrowid
             if manual_local_id is not None and not conn.execute(
                     'UPDATE manual_replies SET turn_id=? WHERE chat_key=? AND local_id=? AND turn_id IS NULL',
                     (turn, key, manual_local_id)).rowcount:
@@ -208,15 +321,20 @@ class DirectStore:
                          (row['through_seq'], now, row['chat_key']))
             return True
 
-    def steer_turn(self, turn_id: int, *, seqs: list[int], through_seq: int, prompt: str = '') -> bool:
+    def steer_turn(self, turn_id: int, *, seqs: list[int], through_seq: int, prompt: str = '',
+                   request_seqs: list[int] | None = None) -> bool:
         """本轮已接收的补充（含工程在模型前判定材料阻塞）：合并 seqs 并推进游标，不重复提交。"""
         with self.transaction() as conn:
-            row = conn.execute('SELECT chat_key,seqs,through_seq FROM turns WHERE id=?', (turn_id,)).fetchone()
+            row = conn.execute('SELECT chat_key,seqs,through_seq,request_seqs FROM turns WHERE id=?', (turn_id,)).fetchone()
             if row is None or through_seq <= row['through_seq']:
                 return False
             now = time.time()
             merged = sorted({*json.loads(row['seqs']), *seqs})
-            conn.execute('UPDATE turns SET seqs=?,through_seq=? WHERE id=?', (json.dumps(merged), through_seq, turn_id))
+            requests = sorted({*json.loads(row['request_seqs']), *(request_seqs or [])})
+            if not set(requests) <= set(merged):
+                raise ValueError('请求清单必须属于本轮输入消息')
+            conn.execute('UPDATE turns SET seqs=?,through_seq=?,request_seqs=? WHERE id=?',
+                         (json.dumps(merged), through_seq, json.dumps(requests), turn_id))
             if prompt:
                 conn.execute("UPDATE turns SET prompt=prompt || char(10) || ? WHERE id=?", (prompt, turn_id))
             conn.execute('UPDATE chats SET cursor_seq=MAX(cursor_seq,?),updated=? WHERE key=?',
@@ -289,7 +407,8 @@ class DirectStore:
     def _one_turn(self, sql: str, args: tuple) -> dict | None:
         with self.transaction(write=False) as conn:
             row = conn.execute(sql, args).fetchone()
-            return {**dict(row), 'seqs': json.loads(row['seqs']), 'summarized': bool(row['summarized'])} if row else None
+            return {**dict(row), 'seqs': json.loads(row['seqs']), 'request_seqs': json.loads(row['request_seqs']),
+                    'summarized': bool(row['summarized'])} if row else None
 
     def turn(self, turn_id: int) -> dict | None:
         return self._one_turn('SELECT * FROM turns WHERE id=?', (turn_id,))
@@ -433,20 +552,13 @@ class DirectStore:
         reply is linked; unrelated nearby messages never become task dependencies.
         """
         with self.transaction(write=False) as conn:
-            rows = conn.execute('SELECT seqs FROM turns WHERE chat_key=? AND sent_text=? '
+            rows = conn.execute('SELECT id FROM turns WHERE chat_key=? AND sent_text=? '
                                 "AND status IN ('replied','failed') ORDER BY id DESC LIMIT 2", (key, text.strip())).fetchall()
+        if not rows:
+            return []
         if len(rows) != 1:
-            return []
-        seqs = json.loads(rows[0]['seqs'])
-        if not seqs:
-            return []
-        from backend.core.messaging.wechat_direct.config import load_config
-        chat = next((c for c in load_config()['chats'] if c['key'] == key), None)
-        if chat is None:
-            return []
-        events, _ = read_inbox(events_path, chat['account_id'], chat['chat_id'], min(seqs)-1,
-                               limit=max(seqs)-min(seqs)+1)
-        return [e for e in events if e['seq'] in seqs]
+            raise ValueError('该回复对应多个历史任务，无法唯一恢复原材料')
+        return self.turn_input_events(key, rows[0]['id'], events_path=events_path)
 
     def chat_status(self, chats: list[dict]) -> list[dict]:
         """Configured direct chats only; archived hook state cannot affect live health."""
@@ -455,6 +567,9 @@ class DirectStore:
             turn = self.latest_turn(chat['key'])
             delivery = self.delivery_status(chat['key'])
             result.append({'key': chat['key'], 'title': chat['title'], 'enabled': chat['enabled'],
+                           'turn_id': turn['id'] if turn else None,
+                           'turn_started_at': turn['started'] if turn else None,
+                           'turn_finished_at': turn['finished'] if turn else None,
                            **delivery,
                            'last_error': ('附件或回复发送失败' if delivery['failed_send_ids'] else turn.get('error') if turn else None)})
         return result

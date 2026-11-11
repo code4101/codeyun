@@ -403,6 +403,7 @@ def get_codex_quota(
 ):
     _ensure_codex_setup_access(current_user)
     snapshot = load_codex_quota_snapshot()
+    from backend.core.codex.weekly_quota import codex_quota_snapshot_warning
     groups = snapshot["groups"]
     window = build_codex_general_quota_window(groups, list_codex_weekly_quota_snapshots())
     points = window.get("points") or []
@@ -413,6 +414,7 @@ def get_codex_quota(
         groups=[CodexQuotaGroup(**item) for item in groups],
         general_window=CodexQuotaWindowHistory(**window),
         observed_at=observed_at,
+        error=codex_quota_snapshot_warning(snapshot),
     )
 
 

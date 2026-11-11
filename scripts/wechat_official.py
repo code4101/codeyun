@@ -21,6 +21,7 @@ def main():
     parser.add_argument('--account', required=True, help='操作微信账号 wxid')
     parser.add_argument('--username', help='已核验的公众号 gh_ ID；follow/latest 必填')
     parser.add_argument('--count', type=int, default=3)
+    parser.add_argument('--include-text', action='store_true', help='输出文章全文；默认只输出标题、来源和正文缓存路径')
     args = parser.parse_args()
     if args.action != 'inspect' and not args.username:
         parser.error('follow/latest 必须指定 --username')
@@ -28,6 +29,9 @@ def main():
     if args.action == 'latest':
         result = read_latest_official_articles(args.name, sender_account_id=args.account,
                                               expected_username=args.username, max_items=args.count)
+        if not args.include_text:
+            result = {**result, 'articles': [{**{k: v for k, v in item.items() if k != 'text'},
+                'text_chars': len(item.get('text') or '')} for item in result['articles']]}
     else:
         result = inspect_official_account(args.name, sender_account_id=args.account, max_items=args.count,
                                           follow_username=args.username if args.action == 'follow' else None)

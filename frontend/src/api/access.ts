@@ -25,6 +25,7 @@ export interface FeatureAccessFlatItem {
   local_decision: FeatureAccessDecision
   base_value: boolean
   visible?: boolean
+  configured_decision?: FeatureAccessDecision
   effective_decision?: FeatureAccessDecision
   effective_value: boolean
   inherited_effective_value: boolean | null

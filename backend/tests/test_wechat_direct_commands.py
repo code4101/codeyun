@@ -127,6 +127,21 @@ def test_status_help_new_and_permissions(env):
     assert '称呼：小管' in service.say('@小管 /bot', sender=OWNER, mention=True)
 
 
+def test_retry_command_is_owner_only_and_validates_task_id(env, monkeypatch):
+    service, _, tmp = env
+    direct_config.save_config({'chats': [direct_chat(tmp)], 'model': None}, legacy_config={'hooks': []})
+    service.direct.sync()
+    calls = []
+    monkeypatch.setattr(service.direct, 'retry_turn', lambda chat, turn_id: calls.append(turn_id) or '已排队')
+    service.say('@管家 /retry', mention=True)
+    assert calls == [] and service.sent == []
+    assert service.say('@管家 /retry', sender=OWNER, mention=True) == '已排队'
+    assert service.say('@管家 /retry 123', sender=OWNER, mention=True) == '已排队'
+    for invalid in ['0', '-1', 'abc', '1 2', '9223372036854775808', '9' * 5000]:
+        assert '用法' in service.say('@管家 /retry ' + invalid, sender=OWNER, mention=True)
+    assert calls == [None, 123]
+
+
 def test_full_sends_previous_raw_reply_split_at_800(env):
     service, _, tmp = env
     chat = direct_chat(tmp)

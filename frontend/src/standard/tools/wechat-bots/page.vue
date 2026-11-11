@@ -91,9 +91,9 @@ import {
   type WechatBotRow,
 } from '@/api/wechatBots'
 
-const TRIGGER_HELP = '点名：只认 @机器人或引用机器人的消息；跟聊：被点名后若干分钟内由本地模型判断是否在对机器人说话；全收：每条都处理，明确 @ 或引用别人的除外。改完下一条消息起生效，无需重启。'
-const LOCATION_HELP = '本机：Claude Code、Codex 在本机处理。选灵网设备（如 CodeHub）：本机只负责收发微信，消息转交该设备用所选智能体、在它自己的工作目录里处理，会话接续；目前仅支持文字。Codex Dot 交给你现有的 Dot 处理。'
-const AGENT_HELP = 'Claude Code、Codex：各聊天使用固定会话。Codex Dot：共享你的 Dot，按聊天匹配回复；当前支持文字，不支持图片上传和 /btw 分叉。'
+const TRIGGER_HELP = '点名：@机器人或引用机器人的消息；跟聊：被点名后若干分钟内由本地模型判断是否在对机器人说话，引用群友只是标识资料来源；全收：跳过明确 @ 别人的消息。机器人账号自己发送 @self 加空格和任务也可激活。改完下一条消息起生效。'
+const LOCATION_HELP = '本机：Codex 在本机处理。选灵网设备（如 CodeHub）：本机负责收发微信，消息转交该设备的 Codex，在它自己的工作目录里接续处理；目前仅支持文字。Codex Dot 交给你现有的 Dot 处理。'
+const AGENT_HELP = 'Codex：各聊天使用固定会话。Codex Dot：仅在明确选择时共享你的 Dot，按聊天匹配回复；当前支持文字，不支持图片上传和 /btw 分叉。'
 const COLLAPSED_KEY = 'codeyun.wechat-bots.collapsed-groups'
 
 const rows = ref<WechatBotRow[]>([])

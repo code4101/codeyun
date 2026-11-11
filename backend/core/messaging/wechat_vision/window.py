@@ -21,9 +21,23 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+import logging
 import time
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
+
+
+def _finish_cleanup(failure, errors):
+    """Preserve the first action failure; cleanup failures are secondary evidence."""
+    if not errors:
+        return
+    if failure is None:
+        raise errors[0]
+    for exc in errors:
+        failure.add_note(f'恢复微信窗口状态失败：{exc}')
+        logger.warning('WeChat cleanup failed after %s: %s', type(failure).__name__, exc)
 
 # The single standard for this account's main window, shared with the hourly
 # desktop layout: the right half of the 1920x1152 work area, DWM visible
@@ -115,7 +129,12 @@ def tray_icon_buttons(root, name: str = TRAY_ICON_NAME) -> list:
 def _tray_click(rect) -> None:
     import win32api
     import win32con
-    win32api.SetCursorPos(((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2))
+    require_gui_lease()
+    try:
+        win32api.SetCursorPos(((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2))
+    except Exception as exc:
+        from backend.core.devices.desktop_input import NativeInputError
+        raise NativeInputError('定位微信托盘图标', exc) from exc
     time.sleep(0.05)
     win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
     time.sleep(0.05)
@@ -134,6 +153,7 @@ def restore_from_tray(main: int, *, timeout: float = 3.0) -> None:
     import win32api
     import win32gui
     cursor = win32api.GetCursorPos()
+    failure = None
     try:
         taskbar = auto.ControlFromHandle(win32gui.FindWindow('Shell_TrayWnd', None))
         buttons = tray_icon_buttons(taskbar)
@@ -155,8 +175,15 @@ def restore_from_tray(main: int, *, timeout: float = 3.0) -> None:
             time.sleep(0.2)
         time.sleep(SETTLE_SECONDS)
         close_overflow(taskbar)
+    except BaseException as exc:
+        failure = exc
+        raise
     finally:
-        win32api.SetCursorPos(cursor)
+        try:
+            require_gui_lease()
+            win32api.SetCursorPos(cursor)
+        except Exception as exc:
+            _finish_cleanup(failure, [exc])
 
 
 OVERFLOW_CHEVRON_NAME = '显示隐藏的图标'
@@ -258,14 +285,17 @@ class WeChatWindows:
         self.alignment: dict = {}
         self.appex_baseline: set[int] | None = None  # set by open(); None disables the guard
         self._appex_entry: set[int] | None = None  # AppEx windows before appex_pages(), while inside it
+        self.stop_event = None
 
     @classmethod
     @contextmanager
-    def open(cls, account_id: str, *, pid: int | None = None, standard_size=STANDARD_SIZE):
+    def open(cls, account_id: str, *, pid: int | None = None, standard_size=STANDARD_SIZE, stop_event=None):
         import win32gui
         import win32con
         from backend.core.devices.window_capture_preview import set_dpi_awareness
         require_gui_lease()
+        if stop_event is not None and stop_event.is_set():
+            raise InterruptedError('微信 GUI 任务已取消')
         set_dpi_awareness()
         if pid is None:
             from pyxllib.autogui.wechat_accounts import check_account
@@ -287,21 +317,34 @@ class WeChatWindows:
         if not hidden:
             close_overflow()  # a flyout left open by an earlier restore covers the draft area
         windows = cls(account_id, pid, main)
+        windows.stop_event = stop_event
         windows.appex_baseline = appex_windows()
+        failure = None
         try:
             if standard_size:
                 windows.ensure_aligned(standard_size=standard_size)
             yield windows
             windows.guard_appex()
+        except BaseException as exc:
+            failure = exc
+            raise
         finally:
+            cleanup_errors = []
             try:
                 if foreground and foreground != main and win32gui.IsWindow(foreground):
                     windows._focus(foreground)
-            finally:
+            except Exception as exc:
+                cleanup_errors.append(exc)
+            try:
                 if hidden:
+                    require_gui_lease()
                     win32gui.PostMessage(main, win32con.WM_CLOSE, 0, 0)  # WeChat's own close: back to the tray
                 elif iconic:
+                    require_gui_lease()
                     win32gui.ShowWindow(main, win32con.SW_MINIMIZE)
+            except Exception as exc:
+                cleanup_errors.append(exc)
+            _finish_cleanup(failure, cleanup_errors)
 
     def main_state(self) -> str:
         """'hidden' (closed to the tray), 'iconic' or 'shown'."""
@@ -513,6 +556,8 @@ class WeChatWindows:
     def _input_gate(self) -> None:
         """Prologue of every input: this process must hold the desktop lease, no AppEx popped."""
         require_gui_lease()
+        if self.stop_event is not None and self.stop_event.is_set():
+            raise InterruptedError('微信 GUI 任务已取消，未继续输入')
         self.guard_appex()
 
     def guard_appex(self) -> None:
@@ -532,6 +577,7 @@ class WeChatWindows:
         titles = []
         for hwnd in new:
             titles.append(f'{win32gui.GetClassName(hwnd)}「{win32gui.GetWindowText(hwnd)}」')
+            require_gui_lease()
             win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
         raise AppExWindowOpened(f'GUI 动作中出现 WeChatAppEx 窗口 {"、".join(titles)}，已关闭并中止')
 
@@ -542,8 +588,19 @@ class WeChatWindows:
             raise RuntimeError('目标窗口不属于已核验的微信账号进程')
 
     def _focus(self, hwnd: int) -> None:
+        require_gui_lease()
         from backend.core.devices.window_projection import focus_projection_window
-        focus_projection_window(hwnd)
+        from backend.core.devices.desktop_input import NativeInputError
+        import win32process
+        try:
+            focus_projection_window(hwnd)
+        except Exception as exc:
+            # Exit also restores a different application's original window.
+            try:
+                pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+            except Exception:
+                pid = None
+            raise NativeInputError('激活窗口', exc, target_pid=pid, target_hwnd=hwnd) from exc
 
     def _owned_foreground(self, hwnd: int) -> int:
         """The foreground window if it is this account's, else ``hwnd`` after activating it."""
@@ -572,7 +629,11 @@ class WeChatWindows:
             if not (0 <= x < width and 0 <= y < height):
                 raise ValueError(f'点击坐标越界：({x:.0f},{y:.0f}) 不在 {width}x{height} 内')
             point = pointer_targets(rect, 'click', x / width, y / height, [])[0]
-            _set_cursor(point)
+            try:
+                _set_cursor(point)
+            except Exception as exc:
+                from backend.core.devices.desktop_input import NativeInputError
+                raise NativeInputError('定位鼠标', exc, target_pid=self.pid, target_hwnd=hwnd) from exc
             if _cursor_pos() != tuple(point):
                 raise RuntimeError(f'鼠标未到达目标点 {point}，未点击')
             hit = _root_window_at(point)
@@ -624,6 +685,9 @@ class WeChatWindows:
             _mouse_event(win32con.MOUSEEVENTF_LEFTDOWN)
             time.sleep(0.08)
             for index in range(1, steps + 1):
+                require_gui_lease()
+                if self.stop_event is not None and self.stop_event.is_set():
+                    raise InterruptedError('微信拖动已取消')
                 _set_cursor((round(start[0] + (end[0] - start[0]) * index / steps),
                              round(start[1] + (end[1] - start[1]) * index / steps)))
                 time.sleep(0.02)
@@ -668,16 +732,29 @@ class WeChatWindows:
         import win32gui
         require_gui_lease()
         saved, self._appex_entry, self.appex_baseline = self.appex_baseline, appex_windows(), None
+        failure = None
         try:
             yield
+        except BaseException as exc:
+            failure = exc
+            raise
         finally:
-            opened = appex_windows() - self._appex_entry
-            for hwnd in opened:
-                win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
-            deadline = time.monotonic() + close_timeout
-            while opened & appex_windows() and time.monotonic() < deadline:
-                time.sleep(0.2)
-            self._appex_entry, self.appex_baseline = None, saved
+            errors = []
+            try:
+                opened = appex_windows() - self._appex_entry
+                for hwnd in opened:
+                    require_gui_lease()
+                    win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+                deadline = time.monotonic() + close_timeout
+                while opened & appex_windows() and time.monotonic() < deadline:
+                    time.sleep(0.2)
+                if opened & appex_windows():
+                    raise RuntimeError('本次打开的微信文章窗口未能关闭')
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                self._appex_entry, self.appex_baseline = None, saved
+            _finish_cleanup(failure, errors)
 
     def appex_opened(self) -> list[int]:
         """AppEx windows opened since :meth:`appex_pages` was entered."""
@@ -687,7 +764,7 @@ class WeChatWindows:
 
     def _appex_target(self, hwnd: int) -> None:
         import win32gui
-        require_gui_lease()
+        self._input_gate()
         if hwnd not in self.appex_opened():
             raise RuntimeError('目标不是本次打开的 WeChatAppEx 页面')
         if win32gui.GetForegroundWindow() != hwnd:

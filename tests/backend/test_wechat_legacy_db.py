@@ -337,6 +337,11 @@ def test_wechat_archive_db_devices_select_device(monkeypatch, tmp_path):
     _init_micro_msg(legacy_root / "Msg" / "MicroMsg.db")
     _init_msg(legacy_root / "Msg" / "Multi" / "MSG0.db")
     monkeypatch.setattr(wechat_archive, "get_settings", lambda: SimpleNamespace(data_dir=device_root))
+    # Device-selection behavior is tested against this archive only, not the
+    # developer's running WeChat accounts discovered by the production scan.
+    monkeypatch.setattr(wechat_archive, '_wechat_device_roots', lambda: [device_root])
+    monkeypatch.setenv('CODEYUN_WECHAT_DB_STORAGE', str(device_root / 'wechat_db' / 'missing'))
+    monkeypatch.setenv('CODEYUN_WECHAT_DB_SOURCE', 'auto')
 
     devices = wechat_archive.list_wechat_db_devices()["items"]
     assert devices[0]["id"] == "codepc_test"

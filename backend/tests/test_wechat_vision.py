@@ -538,6 +538,40 @@ def test_open_shows_tray_hidden_main_window_and_restores_state(monkeypatch, visi
 
 
 
+@pytest.mark.parametrize('body_fails', [True, False])
+def test_window_cleanup_keeps_first_failure_and_still_restores_minimized_state(monkeypatch, body_fails):
+    import win32gui
+    from backend.core.messaging.wechat_vision import window as api
+    from backend.core.devices import window_capture_preview
+    monkeypatch.setattr(window_capture_preview, 'set_dpi_awareness', lambda: None)
+    monkeypatch.setattr(api, 'find_main_window', lambda *args, **kwargs: 7)
+    monkeypatch.setattr(api, 'appex_windows', lambda: set())
+    monkeypatch.setattr(api, 'close_overflow', lambda: None)
+    monkeypatch.setattr(api, 'SETTLE_SECONDS', 0)
+    monkeypatch.setattr(win32gui, 'IsWindowVisible', lambda _: True)
+    monkeypatch.setattr(win32gui, 'IsIconic', lambda _: True)
+    monkeypatch.setattr(win32gui, 'IsWindow', lambda _: True)
+    monkeypatch.setattr(win32gui, 'GetForegroundWindow', lambda: 8)
+    shown = []
+    monkeypatch.setattr(win32gui, 'ShowWindow', lambda hwnd, mode: shown.append(mode))
+    def restore_fails(*args):
+        raise RuntimeError('secondary focus failure')
+    monkeypatch.setattr(api.WeChatWindows, '_focus', restore_fails)
+    original = ValueError('original download failure')
+    expected = ValueError if body_fails else RuntimeError
+    with pytest.raises(expected) as captured:
+        with api.WeChatWindows.open('acct', pid=42, standard_size=None):
+            if body_fails:
+                raise original
+    import win32con
+    assert shown == [win32con.SW_SHOWNOACTIVATE, win32con.SW_MINIMIZE]
+    if body_fails:
+        assert captured.value is original
+        assert 'secondary focus failure' in original.__notes__[0]
+    else:
+        assert 'secondary focus failure' in str(captured.value)
+
+
 def test_tray_restore_waits_for_overflow_flyout_to_close(monkeypatch):
     import win32gui
     from backend.core.messaging.wechat_vision import window as window_module

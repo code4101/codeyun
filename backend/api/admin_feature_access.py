@@ -28,6 +28,14 @@ router = APIRouter(
 
 class FeatureAccessPolicyUpdateRequest(BaseModel):
     overrides: dict[str, Any] = Field(default_factory=dict)
+    apply_to_descendants: str | None = None
+
+
+def _validate_subtree_intent(payload: FeatureAccessPolicyUpdateRequest) -> None:
+    key = payload.apply_to_descendants
+    if key is not None and (key not in load_feature_access_registry().node_map
+                            or payload.overrides.get(key) not in {"allow", "hidden", "deny"}):
+        raise HTTPException(status_code=400, detail="应用到子节点需要合法的节点及权限值")
 
 
 class FeatureDirectoryMoveRequest(BaseModel):
@@ -73,10 +81,12 @@ def update_anonymous_feature_access_context(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_superuser),
 ):
+    _validate_subtree_intent(payload)
     save_feature_access_policy_overrides(
         session,
         subject_type=FEATURE_ACCESS_SUBJECT_ANONYMOUS,
         overrides=payload.overrides,
+        apply_to_descendants=payload.apply_to_descendants,
         updated_by_user_id=current_user.id,
     )
     return build_feature_access_admin_subject_context(
@@ -106,11 +116,13 @@ def update_user_feature_access_context(
     current_user: User = Depends(get_current_active_superuser),
 ):
     user = _get_target_user_or_404(session, user_id)
+    _validate_subtree_intent(payload)
     save_feature_access_policy_overrides(
         session,
         subject_type=FEATURE_ACCESS_SUBJECT_USER,
         subject_user_id=user.id,
         overrides=payload.overrides,
+        apply_to_descendants=payload.apply_to_descendants,
         updated_by_user_id=current_user.id,
     )
     return build_feature_access_admin_subject_context(

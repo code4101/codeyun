@@ -31,6 +31,12 @@ def test_processing_status_with_progress():
     assert_business_only(text)
 
 
+def test_preparing_originals_is_visible_before_model_turn_starts():
+    text = render(running={'phase': 'preparing', 'elapsed_seconds': 75})
+    assert text.endswith('状态：正在准备附件原件，已等待 1 分钟')
+    assert_business_only(text)
+
+
 def test_relay_lines_only_when_relay_happened():
     assert '续流' not in render(running=live()) and '换新会话' not in render(running=live())
     relaying = render(running=live(relays=2))

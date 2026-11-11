@@ -13,7 +13,8 @@ import sqlite3
 import tomllib
 
 STATUS_LABELS = {'idle': '空闲', 'running': '处理中', 'failed': '失败', 'replied': '空闲', 'cancelled': '空闲',
-                 'uncertain': '失败'}
+                 'uncertain': '失败', 'preparing': '准备附件', 'ready': '待发送', 'delivering': '发送中',
+                 'interrupted': '已中断'}
 from backend.core.messaging.wechat_trigger import MODE_LABELS, MODES, HOT_FIELDS, trigger_settings
 
 
@@ -80,16 +81,18 @@ def _status(code: str | None, error: str | None) -> str:
     return label
 
 
-def build_rows(root: Path, *, codex_config: Path) -> list[dict]:
+def build_rows(root: Path, *, codex_config: Path, live_chats: list[dict] = ()) -> list[dict]:
     codex = codex_model(codex_config)
     direct_db = root / 'direct.sqlite'
     rows = []
     direct = _json(root / 'direct.json')
+    live_by_key = {chat['key']: chat for chat in live_chats}
     for chat in direct.get('chats') or []:
         if not isinstance(chat, dict):
             continue
         key, agent = chat.get('key', ''), chat.get('agent', 'cx')
         turn = _query(direct_db, 'SELECT status,error FROM turns WHERE chat_key=? ORDER BY id DESC LIMIT 1', (key,))
+        live = live_by_key.get(key)
         private = chat.get('kind') != 'group'
         mode, minutes = ('all', trigger_settings(chat)[1]) if private else trigger_settings(chat)
         rows.append({
@@ -100,7 +103,8 @@ def build_rows(root: Path, *, codex_config: Path) -> list[dict]:
             'name': chat.get('title') or '',
             'chat_type': '群聊' if chat.get('kind') == 'group' else '私聊',
             'enabled': '是' if chat.get('enabled', True) else '否',
-            'status': _status(turn['status'], turn['error']) if turn else ('空闲' if direct_db.exists() else ''),
+            'status': (_status(live['status'], live.get('last_error')) if live else
+                       _status(turn['status'], turn['error']) if turn else ('空闲' if direct_db.exists() else '')),
             'agent': agent,
             'model': model_family(agent, codex=codex,
                                   override=direct.get('model') if agent == 'cx' else None),
@@ -121,14 +125,14 @@ def _group_of(entry: dict) -> str:
 
 
 def default_rows() -> list[dict]:
-    from backend.core.messaging.wechat_agent import agent_root
+    from backend.core.messaging.wechat_agent import agent_root, wechat_agent_status
     try:
         from backend.core.codex.official_setup import resolve_codex_home
         codex_home = resolve_codex_home()
     except Exception:
         codex_home = Path.home() / '.codex'
     return build_rows(agent_root(),
-                      codex_config=codex_home / 'config.toml')
+                      codex_config=codex_home / 'config.toml', live_chats=wechat_agent_status()['chats'])
 
 
 def default_root() -> Path:
@@ -285,7 +289,7 @@ def update_entry(root: Path, row_id: str, field: str, value, *, reload=None) -> 
                 raise EditError('正在处理上一条消息，等它结束后再切换；也可以先在聊天里发 /new 停掉这一轮')
             changes['session_id'] = str(uuid.uuid4())  # 与 /bot agent 相同：不同运行时、本机/对端会话互不通用
             if field == 'peer' and value and entry.get('agent') == 'dot':
-                raise EditError('Codex Dot 不能转交设备；先把智能体改成 Claude Code 或 Codex')
+                raise EditError('Codex Dot 不能转交设备；先把智能体改成 Codex')
             if field == 'agent' and value == 'dot':
                 changes['peer'] = ''
         if kind == 'direct' and field == 'cwd' and not Path(value).is_dir():

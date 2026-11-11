@@ -1,4 +1,4 @@
-"""Account listener -> durable inbox -> direct CC/Codex workers -> verified delivery.
+"""Account listener -> durable inbox -> direct Codex workers -> verified delivery.
 
 Five seconds is a check interval, not a promise of model response latency.
 Polling and model execution are separate workers. Hook filtering is structural;
@@ -189,6 +189,27 @@ def describe_health(status: dict, config: dict) -> dict:
     from backend.core.messaging.wechat_direct.config import load_config as direct_config
     from backend.core.messaging.wechat_direct.store import DirectStore
     chats = DirectStore(agent_root() / 'direct.sqlite').chat_status(direct_config()['chats'])
+    heartbeat = status.get('external_worker') or {}
+    live = status.get('direct_activity')
+    if live is None:
+        live = heartbeat.get('direct_activity', {}) if time.time() - heartbeat.get('heartbeat', 0) < 75 else {}
+    liveness = status.get('worker_liveness') or heartbeat.get('worker_liveness') or {}
+    if status['running']:
+        for chat in chats:
+            runtime = (live or {}).get(chat['key'])
+            if (not runtime or not chat['enabled']
+                    or liveness.get('wechat-direct-' + chat['key']) is False):
+                continue
+            # Heartbeats and turn commits race. A finished/new turn supersedes
+            # an earlier preparation snapshot before the next heartbeat lands.
+            if runtime.get('observed_at', 0) < max(chat['turn_started_at'] or 0, chat['turn_finished_at'] or 0):
+                continue
+            if runtime.get('phase') == 'preparing':
+                chat['runtime'] = runtime
+                if chat['status'] not in {'uncertain', 'delivering'} and not chat['failed_send_ids']:
+                    chat['status'] = 'preparing'
+            elif runtime.get('turn_id') == chat['turn_id']:
+                chat['runtime'] = runtime
     status['chats'] = chats
     for hook in status.get('hooks', []):
         hook['configured'] = False  # Historical receipt recipients only.
@@ -196,10 +217,9 @@ def describe_health(status: dict, config: dict) -> dict:
               if c['enabled'] and c['status'] in {'failed', 'uncertain'}]
     if status.get('last_error'):
         errors.append(status['last_error'])
-    liveness = status.get('worker_liveness') or (status.get('external_worker') or {}).get('worker_liveness') or {}
     errors.extend(f'{name}: worker thread exited' for name, alive in liveness.items() if alive is False)
     status['health'] = ('stopped' if not status['running'] else 'degraded' if errors
-                        else 'busy' if any(c['status'] in {'running', 'ready', 'delivering'} for c in chats) else 'ready')
+                        else 'busy' if any(c['status'] in {'preparing', 'running', 'ready', 'delivering'} for c in chats) else 'ready')
     status['errors'] = errors
     return status
 
@@ -343,6 +363,7 @@ class WechatAgentService:
             {'pid': os.getpid(), 'heartbeat': time.time(), 'stopped': False,
              'worker_liveness': {worker.name: worker.is_alive() for worker in self.workers},
              'worker_liveness_contract': 'named-thread-liveness-v1',
+             'direct_activity': self.direct.activity_status() if self.direct else {},
              'codex_failure_receipt_contract': NATIVE_FAILURE_RECEIPT_CONTRACT})
 
     def _poll_loop(self):
@@ -392,6 +413,7 @@ class WechatAgentService:
 
     def status(self) -> dict:
         return describe_health({"running": bool(self.workers) and not self.stop_event.is_set(),
+                                'direct_activity': self.direct.activity_status() if self.direct else {},
                                 "worker_liveness": {worker.name: worker.is_alive() for worker in self.workers},
                                 "last_poll_at": self.last_poll_at,
                 "last_error": self.last_error, "sample_count": len(self.samples),

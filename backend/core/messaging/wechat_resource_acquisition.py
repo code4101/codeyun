@@ -19,6 +19,7 @@ by every GUI step; record-file clicks get 30s, the recent-image auto-fetch 6s.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 import threading
 import time
@@ -26,6 +27,8 @@ import time
 from backend.core.codex.wechat_agent import CodexWechatClient
 from backend.core.messaging.wechat_media_delivery import account_windows
 from backend.core.runtime.resource_leases import DESKTOP_GUI_RESOURCE, hold_resource, ResourceLease, ResourceLeaseStore
+
+logger = logging.getLogger(__name__)
 
 
 def pending_attachments(entries: list[dict], resources: dict) -> list[dict]:
@@ -230,7 +233,7 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
             raise InterruptedError("附件下载已打断或超时")
         return min(seconds, cap) if cap is not None else seconds
 
-    with WeChatWindows.open(plan["account_id"], pid=plan.get("sender_pid")) as windows:
+    with WeChatWindows.open(plan["account_id"], pid=plan.get("sender_pid"), stop_event=stop) as windows:
         context = WeChatContext(windows)
         try:
             actions.reset(context)
@@ -305,13 +308,15 @@ def acquire_message_resources(account_id: str, chat_id: str, local_id: int, *, a
     never by attachment contents. Unsupported attachment types remain pending.
     force_gui is a local diagnostic for reopening an already-cached sample.
     A failed/interrupted attempt is safe to retry: cache is checked before GUI.
-    Every group provider (Codex or Claude) may request the GUI download.
     ``executor`` is ``vision`` (default) or ``computer-use``; ``gui_download``
-    injects a callable for tests.
+    injects a callable for tests. AI GUI execution is always explicit: a native
+    input/scene failure never silently starts a model turn.
     """
     from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
     if timeout <= 0:
         raise ValueError("timeout 必须大于 0")
+    if executor not in {*GUI_EXECUTORS, 'computer-use'}:
+        raise ValueError(f'未知附件执行器：{executor}')
     plan = prepare_resource_acquisition(account_id, chat_id, int(local_id))
     storage = get_account_storage(account_id)
     resources = storage.message_resources(chat_id, int(local_id))
@@ -328,7 +333,7 @@ def acquire_message_resources(account_id: str, chat_id: str, local_id: int, *, a
         return result
     # The delivery bridge uses this same lock. Downloads cannot steal its focus.
     with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-download:{account_id}:{chat_id}:{local_id}', stop_event=stop) as lease:
-        # 两种执行器共享一次执行预算，降级不再获得完整的新一轮时长。
+        # All steps within the selected executor share one execution budget.
         deadline = time.monotonic() + timeout
         # Another serialized run may have already filled the cache.
         resources = storage.message_resources(chat_id, int(local_id))
@@ -355,19 +360,12 @@ def acquire_message_resources(account_id: str, chat_id: str, local_id: int, *, a
             gui = (gui_download or {**GUI_EXECUTORS, "computer-use": _computer_use_download}[executor])(plan, stop, remaining)
         except Exception as exc:
             gui = {"target_verified": False, "restored": False, "error": str(exc)}
-        if (executor == "vision" and gui_download is None and gui.get("error") and not stop.is_set()
-                and time.monotonic() < deadline
-                and pending_attachments(plan["entries"], storage.message_resources(chat_id, int(local_id)))):
-            # Same fallback as the direct bot: an unannotated screen should not end the fetch.
-            try:
-                lease.check()
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise TimeoutError("附件下载执行预算已耗尽")
-                gui = {**_computer_use_download(plan, stop, remaining), "vision": gui}
-                executor = "computer-use"
-            except Exception as exc:
-                gui = {"target_verified": False, "restored": False, "error": str(exc), "vision": gui}
+            if diagnostics := getattr(exc, 'diagnostics', None):
+                gui['diagnostics'] = diagnostics
+        if gui.get('error'):
+            logger.warning('WeChat attachment acquisition failed: %s', json.dumps({
+                'account_id': account_id, 'chat_id': chat_id, 'local_id': int(local_id),
+                'executor': executor, 'gui': gui}, ensure_ascii=False))
         # Read back even when GUI reports failure; submitted downloads may have
         # completed and must not be lost/repeated during recovery.
         poll_archive(storage)

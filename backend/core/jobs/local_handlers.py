@@ -347,6 +347,15 @@ register_local_job(
 )
 
 
+from backend.core.messaging.wechat_official_jobs import run_official_articles
+
+register_local_job(LocalJobSpec(
+    job_type='wechat.official-articles', title='微信公众号最新文章读取', handler=run_official_articles,
+    resource_key=lambda p: f"resource:wechat-official-articles:{p.get('account_id')}:{p.get('expected_username')}:{p.get('max_items', 3)}",
+    cancellable=True, user_submittable=False,
+))
+
+
 def run_wechat_moments_archive(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
     from backend.core.wechat_moments import run_wechat_moments_sync
 

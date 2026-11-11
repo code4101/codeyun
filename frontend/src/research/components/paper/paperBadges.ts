@@ -38,10 +38,10 @@ export const citeTip = (m?: PaperMetrics | null) => m?.citations == null ? '' :
   `Semantic Scholar 统计的被引次数${m.influential ? `，其中 ${formatChineseCompactNumber(m.influential)} 次是有影响力的引用（引用方在方法或结果上实际用到了这篇）` : ''}，${m.checked} 查`
 
 const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
-/** 拼成 HTML 给引用悬停卡（v-html）用，样式在 PaperBadges.vue */
+/** 引用悬停卡内的指标不再嵌套原生 title 提示；样式在 PaperBadges.vue。 */
 export function badgesHtml(m?: PaperMetrics | null): string {
   const c = citeText(m), bs = paperBadges(m)
   if (!c && !bs.length) return ''
-  return `<div class="pb-badges">${c ? `<span class="pb-cite" title="${esc(citeTip(m))}">${c}</span>` : ''}`
-    + bs.map(b => `<span class="pb-badge ${b.kind}" title="${esc(b.tip)}">${b.kind === 'award' ? '🏆 ' : ''}${esc(b.label)}</span>`).join('') + '</div>'
+  return `<div class="pb-badges">${c ? `<span class="pb-cite">${c}</span>` : ''}`
+    + bs.map(b => `<span class="pb-badge ${b.kind}">${b.kind === 'award' ? '🏆 ' : ''}${esc(b.label)}</span>`).join('') + '</div>'
 }

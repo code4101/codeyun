@@ -25,13 +25,22 @@
 .codeyun-conversation-question.source-collapse>.codeyun-collapse{border:0;margin:0}
 .codeyun-conversation-question.source-collapse>.codeyun-collapse>.codeyun-collapse-heading{display:none}
 .codeyun-conversation-question.source-collapse>.codeyun-collapse>.codeyun-collapse-content{display:block!important;padding:0}
-@media(max-width:420px){.codeyun-conversation-body{grid-template-columns:105px minmax(0,1fr)}.codeyun-conversation-turn{padding:9px}.codeyun-conversation-rounds{padding:4px}.codeyun-conversation-rounds button{padding:7px 5px}}
+@media(max-width:420px){.codeyun-conversation-body{grid-template-columns:105px minmax(0,1fr)}.codeyun-conversation-turn{padding:9px}.codeyun-conversation-rounds{padding:4px}.codeyun-conversation-rounds button{padding:7px 5px}.codeyun-conversation-submit .codeyun-executor-trigger{min-width:98px}}
 .codeyun-conversation.is-new .codeyun-conversation-draft{border-top:0}
 .codeyun-conversation-submit{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;font-size:12px;user-select:none}
-.codeyun-conversation-submit select{font:inherit;color:inherit;background:var(--background);border:1px solid var(--border);border-radius:4px;padding:2px 6px}
 .codeyun-conversation-submit button{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border:1px solid var(--border);border-radius:4px;background:var(--muted);cursor:pointer!important;font:inherit}
 .codeyun-conversation-submit button:hover:not(:disabled){background:var(--accent)}
 .codeyun-conversation-submit button:disabled{opacity:.5;cursor:default!important}
+.codeyun-executor-picker{position:relative;display:inline-flex}
+.codeyun-conversation-submit .codeyun-executor-trigger{justify-content:space-between;min-width:104px;background:var(--background);white-space:nowrap}
+.codeyun-conversation-submit .codeyun-executor-trigger:hover:not(:disabled),.codeyun-conversation-submit .codeyun-executor-trigger[aria-expanded=true]{background:var(--muted)}
+.codeyun-executor-trigger svg{transition:transform .12s ease}
+.codeyun-executor-trigger[aria-expanded=true] svg{transform:rotate(180deg)}
+.codeyun-executor-menu{position:absolute;left:0;bottom:calc(100% + 4px);z-index:11;display:flex;flex-direction:column;min-width:100%;width:max-content;padding:3px;background:var(--background);border:1px solid var(--border);border-radius:5px;box-shadow:0 4px 14px rgb(0 0 0/.14)}
+.codeyun-conversation-submit .codeyun-executor-option{justify-content:flex-start;width:100%;padding:5px 8px;border:0;border-radius:3px;background:transparent;white-space:nowrap}
+.codeyun-conversation-submit .codeyun-executor-option:hover,.codeyun-conversation-submit .codeyun-executor-option:focus-visible{background:var(--muted);outline:0}
+.codeyun-conversation-submit .codeyun-executor-option[aria-checked=true]{background:var(--accent);color:var(--accent-foreground)}
+.codeyun-executor-check{flex:none;width:12px}
 .codeyun-conversation-submit [role=alert]{color:#c4553a;overflow-wrap:anywhere}
 .codeyun-conversation-submit .muted{opacity:.65}
 .codeyun-conversation-draft.is-pending .codeyun-conversation-draft-content{opacity:.6}

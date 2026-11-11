@@ -1,4 +1,5 @@
-import { createContext, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ChevronDown, ChevronRight, CornerDownRight, MessageSquarePlus, Send } from 'lucide-react';
 import { ElementApi, NodeApi, PathApi, RangeApi, type TElement } from 'platejs';
 import { createPlatePlugin, PlateElement, type PlateElementProps, type PlateEditor, useEditorRef, useEditorReadOnly } from 'platejs/react';
@@ -197,6 +198,10 @@ function AnswerBlock(props: PlateElementProps) {
   const contentTab = useContext(ActiveRoundContent);
   return <PlateElement {...props} className="codeyun-conversation-answer" style={{ display: contentTab === 'answer' ? undefined : 'none' }}>{props.children}</PlateElement>;
 }
+const EXECUTORS: readonly { id: Executor; label: string }[] = [
+  { id: 'cc', label: 'Claude Code' },
+  { id: 'codex', label: 'Codex' },
+];
 function DraftBlock(props: PlateElementProps) {
   const editor = useEditorRef(), readOnly = useEditorReadOnly();
   useHostState();
@@ -204,16 +209,57 @@ function DraftBlock(props: PlateElementProps) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [menu, setMenu] = useState(false);
+  const [executorMenu, setExecutorMenu] = useState(false);
+  const executorMenuId = useId();
+  const executorPicker = useRef<HTMLSpanElement>(null);
+  const executorButton = useRef<HTMLButtonElement>(null);
   const executor: Executor = props.element.executor === 'codex' ? 'codex' : 'cc';
+  const executorLabel = EXECUTORS.find(option => option.id === executor)?.label ?? 'Claude Code';
   const path = editor.api.findPath(props.element);
   const conversation = path && path.length > 1 ? editor.api.node(PathApi.parent(path))?.[0] as ConversationElement | undefined : undefined;
   const followUp = conversation?.type === CONVERSATION && rounds(conversation).length > 0;
+  useEffect(() => {
+    if (!executorMenu) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!executorPicker.current?.contains(event.target as Node)) setExecutorMenu(false);
+    };
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setExecutorMenu(false);
+      executorButton.current?.focus();
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true);
+      document.removeEventListener('keydown', close);
+    };
+  }, [executorMenu]);
+  function focusExecutor(value: Executor) {
+    requestAnimationFrame(() => document.getElementById(`${executorMenuId}-${value}`)?.focus());
+  }
+  function onExecutorMenuKeyDown(event: ReactKeyboardEvent<HTMLSpanElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault(); setExecutorMenu(false); executorButton.current?.focus(); return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const options = Array.from(executorPicker.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? []);
+    if (!options.length) return;
+    const current = options.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1
+      : (current + (event.key === 'ArrowUp' ? -1 : 1) + options.length) % options.length;
+    options[next]?.focus();
+  }
   function chooseExecutor(value: Executor) {
     const at = editor.api.findPath(props.element);
     if (at) editor.tf.setNodes({ executor: value }, { at });
+    setExecutorMenu(false);
+    executorButton.current?.focus();
   }
   async function submit(session: SessionMode = 'resume') {
     setMenu(false);
+    setExecutorMenu(false);
     if (busy) return;
     setError(''); setNotice('');
     const at = editor.api.findPath(props.element);
@@ -246,10 +292,25 @@ function DraftBlock(props: PlateElementProps) {
     attributes={{ ...props.attributes, contentEditable: busy ? false : undefined, 'aria-busy': busy || undefined }}>
     <div className="codeyun-conversation-draft-content" data-placeholder={followUp ? '追问…' : '提问…'}>{props.children}</div>
     <div className="codeyun-conversation-submit" contentEditable={false}>
-      <select aria-label="执行者" title="执行者" value={executor} disabled={busy} onChange={event => chooseExecutor(event.currentTarget.value as Executor)}>
-        <option value="cc">Claude Code</option>
-        <option value="codex">Codex</option>
-      </select>
+      <span ref={executorPicker} className="codeyun-executor-picker" onKeyDown={onExecutorMenuKeyDown}>
+        <button ref={executorButton} type="button" className="codeyun-executor-trigger" aria-label="执行者" title="选择执行者"
+          aria-haspopup="menu" aria-expanded={executorMenu} aria-controls={executorMenu ? executorMenuId : undefined} disabled={busy}
+          onMouseDown={event => event.preventDefault()}
+          onClick={() => setExecutorMenu(open => !open)}
+          onKeyDown={event => {
+            if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+            event.preventDefault(); setExecutorMenu(true); focusExecutor(executor);
+          }}>
+          <span>{executorLabel}</span><ChevronDown size={12} aria-hidden="true" />
+        </button>
+        {executorMenu && <span id={executorMenuId} className="codeyun-executor-menu" role="menu" aria-label="选择执行者">
+          {EXECUTORS.map(option => <button key={option.id} id={`${executorMenuId}-${option.id}`} type="button"
+            className="codeyun-executor-option" role="menuitemradio" aria-checked={option.id === executor}
+            onMouseDown={event => event.preventDefault()} onClick={() => chooseExecutor(option.id)}>
+            <span className="codeyun-executor-check" aria-hidden="true">{option.id === executor ? '✓' : ''}</span>{option.label}
+          </button>)}
+        </span>}
+      </span>
       <span className="codeyun-conversation-split">
         <button type="button" disabled={busy || !allowed} onMouseDown={event => event.preventDefault()} onClick={() => void submit()}
           title={allowed ? (followUp ? '在上一轮的会话上续跑' : '保存当前正文并加入任务队列') : '仅本机管理员可提交给本机 Agent'}>

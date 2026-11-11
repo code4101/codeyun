@@ -238,14 +238,12 @@ def cached_thumbnail(account: str, chat: str, local_id: int, *, storage_factory=
     return None
 
 
-def direct_attachment_reader(account: str, chat: str, local_id: int, *, acquire=None, thumbnail=cached_thumbnail) -> dict:
-    """附件获取与执行器降级由提供方统一负责；直连层只补充缓存缩略图。
-
-    不在这里再次降级，否则提供方已执行的 computer-use 会被重复启动。
-    """
+def direct_attachment_reader(account: str, chat: str, local_id: int, *, acquire=None, thumbnail=cached_thumbnail,
+                             stop_event=None) -> dict:
+    """提供方执行确定性原件下载；直连层只补充缓存缩略图，不启动 AI GUI。"""
     if acquire is None:
         from backend.core.messaging.wechat_content import acquire_attachments as acquire
-    result = acquire(account, chat, local_id)
+    result = acquire(account, chat, local_id, **({'stop_event': stop_event} if stop_event is not None else {}))
     if result.get('status') == 'failed' and not result.get('files'):
         thumb = thumbnail(account, chat, local_id)
         if thumb:

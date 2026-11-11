@@ -336,11 +336,24 @@ def read_history(context: WeChatContext, page: PageText, *, max_items: int = 20,
 
 
 def wait_article(windows, hwnd: int, title: str, *, timeout: float = 15.0, stable: float = 1.0) -> dict:
-    """Article document titled ``title`` in ``hwnd``: its URL and full text once the text stops growing."""
+    """Read one exact article, whether the click navigates the profile or opens another owned page."""
     deadline, last, since = time.monotonic() + timeout, None, 0.0
+    observed = []
     while True:
-        document = page_document(hwnd, ARTICLE_HOST)
-        if document is not None and norm(document.Name) == norm(title):
+        matches, observed = [], []
+        for handle in sorted(set(windows.appex_opened()) | {hwnd}):
+            document = page_document(handle, ARTICLE_HOST) or page_document(handle, 'http://mp.weixin.qq.com/')
+            if document is not None:
+                try:
+                    observed.append(str(document.Name or '')[:200])
+                    if norm(document.Name) == norm(title):
+                        matches.append(document)
+                except COMError:
+                    continue  # navigation replaced the control between reads
+        if len(matches) > 1:
+            raise ValueError(f'本次窗口中有多篇同名文章「{title}」，未猜测原文')
+        if matches:
+            document = matches[0]
             try:
                 text = document.GetTextPattern().DocumentRange.GetText(-1)
             except Exception:
@@ -353,7 +366,8 @@ def wait_article(windows, hwnd: int, title: str, *, timeout: float = 15.0, stabl
             if text != last:
                 last, since = text, time.monotonic()
         if time.monotonic() >= deadline:
-            raise TimeoutError(f'文章「{title}」未在 {timeout:.0f} 秒内完整打开')
+            detail = '；实际文章标题：' + '、'.join(observed) if observed else '；未出现可读文章文档'
+            raise TimeoutError(f'文章「{title}」未在 {timeout:.0f} 秒内完整打开{detail}')
         time.sleep(0.4)
 
 

@@ -361,7 +361,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.globe-page { padding: 24px; max-width: 1680px; margin: 0 auto; }
+/* 工作台是纵向 flex 容器；显式占满可用宽度，避免 auto 外边距使页面按内容收缩。 */
+.globe-page { box-sizing: border-box; width: 100%; min-width: 0; padding: 24px; max-width: 1680px; margin: 0 auto; }
 .section-heading { margin-bottom: 14px; }
 h2 { margin: 0; font-size: 18px; line-height: 1.25; color: #17243b; }
 .globe-frame { position: relative; height: clamp(440px, calc(100dvh - 210px), 1000px); overflow: hidden; border: 1px solid #dae3ed; border-radius: 14px; background: radial-gradient(ellipse at center, #e0eaf4, #f5f8fc 75%); }

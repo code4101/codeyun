@@ -1,4 +1,4 @@
-"""直连附件：指令解析与正文剥离、只读轮次路径限制、发送记账与失败、接收侧 computer-use 兜底。"""
+"""直连附件：指令解析、路径限制、发送记账和接收侧原件门禁。"""
 import uuid
 
 from backend.core.agents.session_relay import RelayResult

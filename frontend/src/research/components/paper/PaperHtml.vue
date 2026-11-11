@@ -99,13 +99,14 @@ function paintCitations() {
     const appearance = refAppearance(id)
     a.style.setProperty('color', appearance.color, 'important')
     a.dataset.paperGroup = appearance.group
-    a.title = appearance.title
+    // 引用已有自定义卡片，避免浏览器原生提示再叠一层。
+    a.removeAttribute('title')
   }
 }
 function refTip(id: string) {
   const r = refInfo.value[id]
   const appearance = refAppearance(id)
-  const wrap = (html: string) => `<div class="paper-ref-card" style="color:${appearance.color}" title="${esc(appearance.title)}">${html}</div>`
+  const wrap = (html: string) => `<div class="paper-ref-card" style="color:${appearance.color}">${html}</div>`
   if (mode.value === 'en' || !r?.title_zh) return wrap((refMap.value.get(id) ?? '') + badgesHtml(r?.metrics))
   const src = [r.authors, r.venue, r.year].filter(Boolean).join(' · ')
   const link = refLink(id)

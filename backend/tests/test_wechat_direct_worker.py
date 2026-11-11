@@ -139,6 +139,9 @@ def test_manual_reply_runs_once_without_consuming_other_messages(tmp_path):
     inbox.add('@管家 另一条请求', mention=True)
     key = chat['key']
     assert store.queue_manual_reply(key, inbox.events[0])['turn_id'] is None
+    attempt = store.pending_manual_reply(key)['_manual_reply_attempt']
+    store.queue_manual_reply(key, inbox.events[0])
+    assert store.pending_manual_reply(key)['_manual_reply_attempt'] == attempt
     assert worker.step() == 'replied'
     turn = store.latest_turn(key)
     assert turn['seqs'] == [1]
@@ -149,6 +152,10 @@ def test_manual_reply_runs_once_without_consuming_other_messages(tmp_path):
     assert store.latest_turn(key)['seqs'] == [2]
     assert sent == ['新消息']
     assert store.queue_manual_reply(key, inbox.events[0], retry_turn_id=turn['id'])['turn_id'] is None
+    retry_attempt = store.pending_manual_reply(key)['_manual_reply_attempt']
+    assert retry_attempt != attempt
+    store.queue_manual_reply(key, inbox.events[0], retry_turn_id=turn['id'])
+    assert store.pending_manual_reply(key)['_manual_reply_attempt'] == retry_attempt
     relay.results.append({'status': 'ok', 'text': 'CODECLAW_SILENT'})
     assert worker.step() == 'replied'
     retried = store.latest_turn(key)
@@ -173,6 +180,33 @@ def test_manual_reply_waits_for_attachment_before_accepting(tmp_path):
     assert worker.step() == 'replied'
     assert path in relay.calls[0]['text']
     assert store.pending_manual_reply(chat['key']) is None
+
+
+def test_manual_file_wait_is_visible_and_bounded_then_explicit_retry_gets_new_budget(tmp_path):
+    relay = FakeRelay()
+    cancelled = []
+    worker, inbox, clock, store, sent, _, chat = build(tmp_path, relay, attachment_wait=10, file_wait=20,
+        cancel_materials=lambda messages, account, chat: cancelled.append((messages, account, chat)))
+    inbox.add('<msg><appmsg><type>6</type><title>report.pdf</title></appmsg></msg>')
+    inbox.events[0]['message_type'] = 49
+    worker.enrich = lambda messages, *args, **kwargs: [
+        {**m, 'attachments': {'status': 'loading', 'kind': 'file'}} for m in messages]
+    store.queue_manual_reply(chat['key'], inbox.events[0])
+    assert worker.step() == 'loading'
+    assert worker.runtime_status()['phase'] == 'preparing'
+    clock.now += 19
+    assert worker.step() == 'loading'
+    clock.now += 1
+    assert worker.step() == 'failed'
+    turn = store.latest_turn(chat['key'])
+    assert turn['status'] == 'failed' and relay.calls == []
+    assert len(cancelled) == 1 and cancelled[0][0][0]['local_id'] == 1
+    assert len(sent) == 1 and '20 秒' in sent[0]
+    assert worker.runtime_status() is None
+    assert worker.step() == 'idle'
+    store.queue_manual_reply(chat['key'], inbox.events[0], retry_turn_id=turn['id'])
+    assert worker.step() == 'loading'
+    assert worker.runtime_status()['elapsed_seconds'] == 0
 
 
 def test_unaccepted_failure_keeps_cursor_and_notifies_once(tmp_path):

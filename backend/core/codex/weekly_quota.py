@@ -477,6 +477,8 @@ def save_codex_quota_snapshot(
         "version": 1,
         "observed_at": observed_at.replace(microsecond=0).isoformat(),
         "groups": groups,
+        "last_attempt_at": observed_at.replace(microsecond=0).isoformat(),
+        "last_error": "",
     }
     temp_path = resolved_path.with_suffix(f"{resolved_path.suffix}.{os.getpid()}.tmp")
     temp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -496,7 +498,35 @@ def load_codex_quota_snapshot(*, path: Path | None = None) -> dict[str, Any]:
     return {
         "observed_at": str(payload.get("observed_at") or "") if isinstance(payload, dict) else "",
         "groups": [item for item in groups if isinstance(item, dict)] if isinstance(groups, list) else [],
+        "last_attempt_at": str(payload.get('last_attempt_at') or '') if isinstance(payload, dict) else '',
+        "last_error": str(payload.get('last_error') or '') if isinstance(payload, dict) else '',
     }
+
+
+def record_codex_quota_failure(error: BaseException, *, now: dt.datetime | None = None, path: Path | None = None) -> None:
+    """Persist failed attempts independently of the last successful reading."""
+    path = path or get_codex_quota_snapshot_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(path) + '.lock', timeout=10):
+        snapshot = load_codex_quota_snapshot(path=path)
+        snapshot.update(last_attempt_at=(now or dt.datetime.now()).isoformat(), last_error=describe_codex_quota_error(error))
+        temporary = path.with_suffix(f'.{os.getpid()}.tmp')
+        temporary.write_text(json.dumps(snapshot, ensure_ascii=False), encoding='utf-8')
+        os.replace(temporary, path)
+
+
+def codex_quota_snapshot_warning(snapshot: dict, *, now: dt.datetime | None = None) -> str:
+    """Two-hour schedule gets one hour of grace; cached data never hides failure."""
+    if snapshot.get('last_error'):
+        return snapshot['last_error']
+    try:
+        observed = dt.datetime.fromisoformat(snapshot.get('observed_at', '')).astimezone()
+        current = (now or dt.datetime.now().astimezone()).astimezone()
+        if (current - observed).total_seconds() <= 3 * 3600:
+            return ''
+    except ValueError:
+        pass
+    return '额度已超过三小时未成功更新，当前显示历史快照'
 
 
 def record_codex_general_quota(groups: list[dict[str, Any]], *, now: dt.datetime | None = None) -> bool:
@@ -518,7 +548,11 @@ def record_codex_general_quota(groups: list[dict[str, Any]], *, now: dt.datetime
 def collect_codex_quota_snapshot(*, now: dt.datetime | None = None) -> dict[str, Any]:
     """Read the live quota buckets once and persist them as the latest snapshot."""
 
-    groups = read_codex_quota_groups()
+    try:
+        groups = read_codex_quota_groups()
+    except Exception as exc:
+        record_codex_quota_failure(exc, now=now)
+        raise
     observed_at = (now or dt.datetime.now()).replace(microsecond=0)
     previous = load_codex_quota_snapshot()
     snapshot = save_codex_quota_snapshot(groups, observed_at)

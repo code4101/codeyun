@@ -14,7 +14,8 @@ never decides whether to load them.
 """
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
+import inspect
 import threading
 import time
 from pathlib import Path
@@ -34,17 +35,22 @@ ATTACHMENT_INSTRUCTIONS = {
 }
 
 
+def base_message_type(message: dict) -> int | None:
+    """WeChat app subtypes occupy the high 32 bits in some archive events."""
+    try:
+        return int(message.get('message_type') or 0) & 0xFFFFFFFF
+    except (ValueError, TypeError):
+        return None
+
+
 def attachment_kind(message: dict) -> str | None:
     """Media originals routed to the shared acquisition interface, including type-43 video."""
     if is_image_message(message):
         return 'image'
-    try:
-        message_type = int(message.get('message_type') or 0) & 0xFFFFFFFF
-        if message_type == 43:
-            return 'video'
-        if message_type != 49:
-            return None
-    except (ValueError, TypeError):
+    message_type = base_message_type(message)
+    if message_type == 43:
+        return 'video'
+    if message_type != 49:
         return None
     body = str(message.get('text') or '')
     sender = message.get('sender_id', '')
@@ -81,6 +87,8 @@ def required_material_error(messages: list[dict], requests: list[dict]) -> str |
     for message in material_messages(messages):
         state = message.get('attachments') or {}
         kind = state.get('kind') or attachment_kind(message)
+        if kind == 'quote' and state.get('status') != 'loaded':
+            return state.get('error') or '被引用的原消息尚未完成定位'
         if kind not in {'file', 'merged_forward'}:
             continue
         if state.get('status') != 'loaded':
@@ -154,11 +162,12 @@ def archived_quote_source(account: str, chat: str, server_id: int, *, max_depth:
     return result
 
 
-def acquire_attachments(account: str, chat: str, local_id: int, *, executor: str = 'vision') -> dict:
+def acquire_attachments(account: str, chat: str, local_id: int, *, executor: str = 'vision', stop_event=None) -> dict:
     """Download (if needed) and summarize one message's attachments; never raises."""
     from backend.core.messaging.wechat_resource_acquisition import acquire_message_resources
     try:
-        result = acquire_message_resources(account, chat, local_id, allow_gui=True, timeout=240, executor=executor)
+        result = acquire_message_resources(account, chat, local_id, allow_gui=True, timeout=240,
+                                           executor=executor, stop_event=stop_event)
     except Exception as exc:
         return {'status': 'failed', 'error': f'{type(exc).__name__}: {exc}'[:300]}
     files = [{'data_index': item.get('data_index'), 'kind': item['export'].get('kind'),
@@ -178,7 +187,7 @@ def acquire_attachments(account: str, chat: str, local_id: int, *, executor: str
 
 def is_image_message(message: dict) -> bool:
     """Recognize archive image events, including legacy inputs without a type."""
-    if message.get('message_type') in (3, '3'):
+    if base_message_type(message) == 3:
         return True
     body = str(message.get('text') or '')
     sender = message.get('sender_id', '')
@@ -197,13 +206,18 @@ class MessageContentResolver:
         # GUI downloads share one desktop: one at a time, in arrival order.
         self.gui_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='wechat-attachments')
         self.attachment_reader = attachment_reader
+        # Keep the established three-argument injection contract; providers
+        # declaring stop_event additionally support cooperative cancellation.
+        self.attachment_interruptible = 'stop_event' in inspect.signature(attachment_reader).parameters
         self.attachment_jobs = {}
+        self.attachment_stops = {}
         self.attachment_requests = {}
         self.quote_reader = quote_reader
         self.quote_jobs = {}
         self.clock = clock
         self.jobs = {}
         self.lock = threading.RLock()
+        self.last_cache_prune = 0.0
         self.voice_reader = voice_reader
         self.article_reader = article_reader
 
@@ -218,46 +232,119 @@ class MessageContentResolver:
 
     def enrich(self, messages, account, chat, *, private):
         with self.lock:
+            if time.monotonic() - self.last_cache_prune >= 60:
+                self.prune_completed()
             return self._enrich(messages, account, chat, private=private)
 
     def attach(self, messages, account, chat):
         """Attachments only, no voice/article reads: for history context shown to the AI."""
         with self.lock:
+            if time.monotonic() - self.last_cache_prune >= 60:
+                self.prune_completed()
             return [{**message, 'attachments': attachments}
                     if (attachments := self._attachments(message, account, chat)) is not None else message
                     for message in messages]
+
+    def prune_completed(self, *, max_entries: int = 1024,
+                        max_age_seconds: float = ATTACHMENT_MAX_AGE_SECONDS) -> int:
+        """Bound in-memory acquisition receipts; originals remain in provider cache.
+
+        Never evict queued/running jobs: their stop token must remain reachable.
+        Completed receipts are removed oldest-first, with all associated retry
+        identities and stop tokens. This is retention, never a GUI download.
+        """
+        if max_entries < 1 or max_age_seconds < 0:
+            raise ValueError('缓存容量须大于 0，保留时长须非负')
+        with self.lock:
+            now = self.last_cache_prune = time.monotonic()
+            removed = 0
+            for key, (future, started) in sorted(self.attachment_jobs.items(), key=lambda item: item[1][1]):
+                if not future.done():
+                    continue
+                if len(self.attachment_jobs) <= max_entries and now - started <= max_age_seconds:
+                    continue
+                self.attachment_jobs.pop(key)
+                self.attachment_stops.pop(key, None)
+                self.attachment_requests.pop(key, None)
+                removed += 1
+            return removed
 
     def _attachments(self, message, account, chat, *, explicitly_quoted=False, request_id=None) -> dict | None:
         kind = attachment_kind(message)
         if kind is None or not str(message.get('local_id') or '').isdigit():
             return None
-        if not explicitly_quoted and self.clock() - float(message.get('timestamp') or 0) > ATTACHMENT_MAX_AGE_SECONDS:
+        if (not explicitly_quoted and not message.get('_manual_reply_attempt')
+                and self.clock() - float(message.get('timestamp') or 0) > ATTACHMENT_MAX_AGE_SECONDS):
             return {'status': 'failed', 'kind': kind, 'error': '超过6小时的历史附件不自动加载',
                     'instruction': ATTACHMENT_INSTRUCTIONS['failed']}
         key = (account, chat, int(message['local_id']))
+        if request_id is None and message.get('_manual_reply_attempt'):
+            request_id = (message['local_id'], message['_manual_reply_attempt'])
         job = self.attachment_jobs.get(key)
+        requests = self.attachment_requests.setdefault(key, set())
         if (job is not None and job[0].done() and job[0].result().get('status') == 'failed'
                 and (time.monotonic() - job[1] > ATTACHMENT_RETRY_SECONDS
-                     or request_id is not None and self.attachment_requests.get(key) != request_id)):
+                     or request_id is not None and request_id not in requests)):
+            if time.monotonic() - job[1] > ATTACHMENT_RETRY_SECONDS:
+                requests.clear()
             job = None  # a failed fetch is retried later, never in a tight loop
         if job is None:
-            job = self.attachment_jobs[key] = (self.gui_pool.submit(self.attachment_reader, *key), time.monotonic())
-        if request_id is not None:
-            self.attachment_requests[key] = request_id
+            stop = self.attachment_stops[key] = threading.Event()
+            job = self.attachment_jobs[key] = (self.gui_pool.submit(self._acquire, key, stop), time.monotonic())
+            # A newer request observed while an older acquisition is running
+            # remains unclaimed until it can actually retry that failed job.
+            if request_id is not None:
+                requests.add(request_id)
         status = job[0].result() if job[0].done() else {'status': 'loading'}
         return {**status, 'kind': kind, 'instruction': ATTACHMENT_INSTRUCTIONS[status['status']]}
+
+    def _acquire(self, key, stop):
+        if stop.is_set():
+            return {'status': 'failed', 'error': '附件下载已取消'}
+        try:
+            result = (self.attachment_reader(*key, stop_event=stop) if self.attachment_interruptible
+                      else self.attachment_reader(*key))
+            return {'status': 'failed', 'error': '附件下载已取消'} if stop.is_set() else result
+        except Exception as exc:
+            return {'status': 'failed', 'error': f'{type(exc).__name__}: {exc}'[:300]}
+
+    def cancel_attachments(self, messages: list[dict], account: str, chat: str) -> None:
+        """Cancel queued originals and interrupt running ones after their task gives up.
+
+        Only resources belonging to these exact task inputs are affected. A
+        later explicit retry first rechecks archive cache, so completed bytes
+        are retained even if cancellation raced with download completion.
+        """
+        with self.lock:
+            for message in material_messages(messages):
+                local_id = str(message.get('local_id') or '')
+                key = (account, chat, int(local_id)) if local_id.isdigit() else None
+                if key not in self.attachment_jobs:
+                    continue
+                job, started = self.attachment_jobs[key]
+                if job.done():
+                    continue
+                self.attachment_stops[key].set()
+                if job.cancel():
+                    failed = Future()
+                    failed.set_result({'status': 'failed', 'error': '附件下载排队已取消'})
+                    self.attachment_jobs[key] = (failed, started)
 
     def _quoted_source(self, message, account, chat):
         from backend.core.messaging.wechat_agent import model_message
 
-        if self.clock() - float(message.get('timestamp') or 0) > ATTACHMENT_MAX_AGE_SECONDS:
+        if (not message.get('_manual_reply_attempt')
+                and self.clock() - float(message.get('timestamp') or 0) > ATTACHMENT_MAX_AGE_SECONDS):
             return None
         quote = model_message(message).get('quote') or {}
         server_id = str(quote.get('svrid') or '')
         if not (server_id.isascii() and server_id.isdigit() and len(server_id) <= 19
                 and 0 < int(server_id) < 2**63):
-            return None
-        key = (account, chat, int(server_id))
+            return {'attachments': {'status': 'failed', 'kind': 'quote', 'error': '引用消息缺少有效的原消息 ID'}}
+        request_id = (message.get('local_id', message.get('seq')), message.get('_manual_reply_attempt'))
+        # A new quote/replay must be able to see a newly synchronized original,
+        # rather than inheriting another request's permanently missing result.
+        key = (account, chat, int(server_id), request_id)
         job = self.quote_jobs.get(key)
         if job is None:
             if len(self.quote_jobs) >= 128:
@@ -265,17 +352,18 @@ class MessageContentResolver:
                     if future.done():
                         self.quote_jobs.pop(old)
                 if len(self.quote_jobs) >= 128:
-                    return {'attachments': {'status': 'loading'}}
-            job = self.quote_jobs[key] = self.pool.submit(self.quote_reader, *key)
+                    return {'attachments': {'status': 'loading', 'kind': 'quote'}}
+            job = self.quote_jobs[key] = self.pool.submit(self.quote_reader, account, chat, int(server_id))
         if not job.done():
-            return {'attachments': {'status': 'loading'}}
+            return {'attachments': {'status': 'loading', 'kind': 'quote'}}
         try:
             source = job.result()
+        except ValueError as exc:
+            return {'attachments': {'status': 'failed', 'kind': 'quote', 'error': str(exc)[:300]}}
         except Exception:
             source = None
         if source is None:
-            return {'attachments': {'status': 'failed', 'error': '归档中未能定位被引用的原消息'}}
-        request_id = message.get('local_id', message.get('seq'))
+            return {'attachments': {'status': 'failed', 'kind': 'quote', 'error': '归档中未能定位被引用的原消息'}}
         state = self._attachments(source, account, chat, explicitly_quoted=True, request_id=request_id)
         related = [{**m, 'attachments': self._attachments(m, account, chat, explicitly_quoted=True,
                                                         request_id=request_id)}
@@ -288,11 +376,11 @@ class MessageContentResolver:
             attachments = self._attachments(message, account, chat)
             if attachments is not None:
                 message = {**message, 'attachments': attachments}
-            if str(message.get('message_type')) == '49' and '<refermsg' in str(message.get('text') or ''):
+            if base_message_type(message) == 49 and '<refermsg' in str(message.get('text') or ''):
                 quoted = self._quoted_source(message, account, chat)
                 if quoted is not None:
                     message = {**message, 'quoted_source': quoted}
-            media = message.get('message_type') in (34, '34') or (private and message_links(message))
+            media = base_message_type(message) == 34 or (private and message_links(message))
             if not media:
                 output.append(message)
                 continue
@@ -327,5 +415,8 @@ class MessageContentResolver:
         return output
 
     def close(self):
+        with self.lock:
+            for stop in self.attachment_stops.values():
+                stop.set()
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.gui_pool.shutdown(wait=False, cancel_futures=True)

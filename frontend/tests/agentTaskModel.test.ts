@@ -107,6 +107,10 @@ test('history rounds are editable notes; labels never restate tabs or controls',
   assert.ok(!/contentEditable: (locked|false) \}/.test(kit.slice(kit.indexOf('function QuestionBlock'), kit.indexOf('function DraftBlock'))), 'question and answer stay editable')
   assert.match(kit, /pendingDrafts\.has/)
   assert.match(kit, /aria-label="执行者"/)
+  assert.doesNotMatch(kit, /<select/)
+  assert.match(kit, /className="codeyun-executor-trigger"/)
+  assert.match(kit, /role="menuitemradio"/)
+  assert.match(kit, /onClick=\{\(\) => chooseExecutor\(option\.id\)\}/)
 })
 
 test('a follow-up resumes by default; 新会话提交 is a menu item that sends session new', async () => {

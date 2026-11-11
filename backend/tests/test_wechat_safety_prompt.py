@@ -3,15 +3,18 @@ import numpy as np
 import pytest
 
 from backend.core.messaging.wechat_vision import actions
+from backend.core.messaging.wechat_vision import assets
 from backend.core.messaging.wechat_vision.context import SceneNotFound, WeChatContext
 from backend.core.messaging.wechat_vision.window import WindowFrame
 
 
 class Ctx(WeChatContext):
-    """Real assets and image matching; OCR lines are given per window."""
+    """Isolated annotated scenes and real pixel matching; OCR is given per window."""
+    scene_tree = None
+    scene_root = None
 
     def __init__(self, frames, lines):
-        super().__init__(windows=None)
+        super().__init__(windows=None, tree=self.scene_tree, root=self.scene_root)
         self.frames, self.lines = frames, lines
 
     def ocr(self, frame, box=None, *, pad=4):
@@ -27,10 +30,27 @@ def frame(hwnd, image, *, main=False):
                        client=(0, 0, image.shape[1], image.shape[0]), image=image)
 
 
-@pytest.fixture(scope='module')
-def main_image():
-    ctx = WeChatContext(windows=None)
-    return ctx._reference(ctx.view('主窗口'))
+@pytest.fixture(scope='module', autouse=True)
+def main_image(tmp_path_factory):
+    # Unit tests must not depend on a developer's live annotation directory or
+    # its current data-dir setting. Still exercise the real image matcher.
+    root = tmp_path_factory.mktemp('wechat-safety-scenes')
+    image = np.full((1151, 958, 3), 245, np.uint8)
+    boxes = [(15, 100, 20, 20), (300, 50, 20, 20)]
+    for x, y, w, h in boxes:
+        image[y:y+h, x:x+w] = 20
+    tree = []
+    filename = assets.store_image(image, 1, root)
+    shapes = [assets.make_shape(name, box, (958, 1151)) for name, box in zip(actions.NAV_SHAPES, boxes)]
+    assets.upsert_view(tree, title='主窗口', filename=filename, size=(958, 1151), window='main', shapes=shapes)
+    popup = np.zeros((40, 40, 3), np.uint8)
+    for index, title in enumerate(actions.CONTENT_POPUPS, 2):
+        filename = assets.store_image(popup, index, root)
+        assets.upsert_view(tree, title=title, filename=filename, size=(40, 40), window='popup',
+            shapes=[assets.make_shape('弹窗标识', (5, 5, 20, 20), (40, 40), identity='required')])
+    Ctx.scene_tree, Ctx.scene_root = tree, root
+    yield image
+    Ctx.scene_tree, Ctx.scene_root = None, None
 
 
 def check(frames, lines):
@@ -66,7 +86,7 @@ def test_offline_dialog_window_stops(main_image):
     assert check([frame(1, main_image, main=True), frame(2, dialog)], lines) == '你的账号已在其他设备登录，当前设备已下线'
 
 
-def test_nav_bar_is_found_on_the_real_main_window(main_image):
+def test_nav_bar_is_found_using_annotated_pixels(main_image):
     ctx = Ctx([], {})
     assert actions._has_nav(ctx, frame(1, main_image, main=True))
     assert not actions._has_nav(ctx, frame(1, np.full_like(main_image, 245), main=True))

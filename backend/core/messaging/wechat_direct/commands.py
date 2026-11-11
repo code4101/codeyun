@@ -21,6 +21,7 @@ DIRECT_COMMANDS = {'prefix': '/', 'items': [
     {'name': 'full', 'aliases': [], 'action': 'full', 'allow': 'members'},
     {'name': 'btw', 'aliases': [], 'action': 'btw', 'allow': 'members'},
     {'name': 'new', 'aliases': [], 'action': 'new', 'allow': 'owner'},
+    {'name': 'retry', 'aliases': ['重试'], 'action': 'retry', 'allow': 'owner'},
     {'name': 'bot', 'aliases': [], 'action': 'bot', 'allow': 'owner'},
 ]}
 HELP_TEXT = """直连机器人命令（群里需 @ 我）：
@@ -28,6 +29,7 @@ HELP_TEXT = """直连机器人命令（群里需 @ 我）：
 /full 上一轮回复全文
 /btw 问题 插话提问，不打断主线
 /new 换新会话（仅主人）
+/retry [任务编号] 重新处理失败任务，保留原消息和附件（仅主人）
 /bot 查看配置；/bot on|off；/bot role 说明；/bot cwd 路径；/bot name 称呼；/bot agent cx|dot（仅主人）
 /bot mode 点名|跟聊|全收 [跟聊分钟]：触发档位（仅主人）"""
 MODE_USAGE = '用法：/bot mode 点名|跟聊|全收 [跟聊分钟 1–1440]'
@@ -138,6 +140,11 @@ def handle(runtime, account_id: str, row: dict):
         runtime.cancel_turn(chat['key'])
         update_chat(chat['key'], session_id=str(uuid.uuid4()))
         return '已换新会话，下一条消息起使用新会话'
+    if action == 'retry':
+        if len(args) > 1 or args and (len(args[0]) > 19 or not args[0].isascii()
+                                     or not args[0].isdigit() or not 0 < int(args[0]) < 2**63):
+            return '用法：/retry [失败任务编号]'
+        return runtime.retry_turn(chat, int(args[0]) if args else None)
     sub = args[0].lower() if args else ''
     if not sub:
         return (f"直连机器人：{'已启用' if chat['enabled'] else '已关闭'}\n称呼：{chat['bot_name']}\n"
@@ -252,6 +259,9 @@ def status_lines(chat: dict, latest: dict | None, live: dict | None, *, now: flo
         lines.append('唤醒已关闭' if not wake['enabled'] else
                      f"唤醒中，还剩 {wake['remaining_minutes']} 分钟" if wake['remaining_minutes'] > 0 else '未唤醒（@ 唤醒）')
     if live:
+        if live.get('phase') == 'preparing':
+            lines.append(f"状态：正在准备附件原件，已等待 {_minutes(live['elapsed_seconds'])} 分钟")
+            return lines
         lines.append(f"状态：处理中，已跑 {_minutes(live['elapsed_seconds'])} 分钟，"
                      f"{_minutes(live['idle_seconds'])} 分钟前还有动静")
         if live.get('relays'):

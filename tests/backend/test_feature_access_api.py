@@ -136,7 +136,7 @@ def test_access_context_user_inherits_anonymous_defaults(client, auth_user):
     assert set(payload["effective_keys"]) == EXPECTED_DEFAULT_ANONYMOUS_KEYS
 
 
-def test_admin_feature_access_anonymous_parent_deny_forces_descendants_off(client):
+def test_admin_feature_access_parent_edit_preserves_descendant_configuration(client):
     _override_superuser()
     try:
         response = client.put(
@@ -155,16 +155,17 @@ def test_admin_feature_access_anonymous_parent_deny_forces_descendants_off(clien
     flat_items = payload["flat_items"]
 
     assert payload["overrides"]["note-tools"] == "deny"
-    assert payload["overrides"]["notes.center"] == "deny"
+    assert "notes.center" not in payload["overrides"]
     assert flat_items["note-tools"]["local_decision"] == "deny"
     assert flat_items["note-tools"]["effective_value"] is False
-    assert flat_items["notes.center"]["local_decision"] == "deny"
+    assert flat_items["notes.center"]["local_decision"] == "inherit"
+    assert flat_items["notes.center"]["configured_decision"] == "allow"
     assert flat_items["notes.center"]["effective_value"] is False
     assert flat_items["notes.center"]["source"] == "ancestor_denied"
     assert "notes.center" not in payload["effective_keys"]
 
 
-def test_admin_feature_access_user_allow_child_auto_opens_ancestors(client, session):
+def test_admin_feature_access_child_edit_preserves_ancestor_configuration(client, session):
     member = User(
         username="member",
         hashed_password="pw",
@@ -193,17 +194,17 @@ def test_admin_feature_access_user_allow_child_auto_opens_ancestors(client, sess
     flat_items = payload["flat_items"]
 
     assert payload["overrides"] == {
-        "cluster-tools": "allow",
         "cluster.files": "allow",
     }
-    assert flat_items["cluster-tools"]["local_decision"] == "allow"
-    assert flat_items["cluster-tools"]["effective_value"] is True
+    assert flat_items["cluster-tools"]["local_decision"] == "inherit"
+    assert flat_items["cluster-tools"]["effective_value"] is False
     assert flat_items["cluster.files"]["local_decision"] == "allow"
-    assert flat_items["cluster.files"]["effective_value"] is True
-    assert "cluster.files" in payload["effective_keys"]
+    assert flat_items["cluster.files"]["effective_value"] is False
+    assert flat_items["cluster.files"]["configured_decision"] == "allow"
+    assert "cluster.files" not in payload["effective_keys"]
 
 
-def test_admin_feature_access_user_deny_parent_closes_descendants(client, session):
+def test_admin_feature_access_user_deny_parent_preserves_child_setting(client, session):
     member = User(
         username="member-cascade",
         hashed_password="pw",
@@ -243,10 +244,10 @@ def test_admin_feature_access_user_deny_parent_closes_descendants(client, sessio
     flat_items = payload["flat_items"]
 
     assert payload["overrides"]["cluster-tools"] == "deny"
-    assert payload["overrides"]["cluster.files"] == "deny"
+    assert payload["overrides"]["cluster.files"] == "allow"
     assert flat_items["cluster-tools"]["local_decision"] == "deny"
     assert flat_items["cluster-tools"]["effective_value"] is False
-    assert flat_items["cluster.files"]["local_decision"] == "deny"
+    assert flat_items["cluster.files"]["local_decision"] == "allow"
     assert flat_items["cluster.files"]["effective_value"] is False
     assert "cluster.files" not in payload["effective_keys"]
 
@@ -370,3 +371,29 @@ def test_feature_access_registry_reloads_when_registry_file_changes(tmp_path, mo
 
     reloaded_registry = feature_access_module.load_feature_access_registry()
     assert reloaded_registry.node_map["attendance.orders"].title == "订单"
+
+
+def test_explicit_apply_to_descendants_updates_full_subtree_only(client):
+    _override_superuser()
+    try:
+        for decision in ("hidden", "deny", "allow"):
+            response = client.put(
+                "/api/admin/feature-access/subjects/anonymous",
+                json={"overrides": {"note-tools": decision, "home": "hidden"},
+                      "apply_to_descendants": "note-tools"},
+            )
+            assert response.status_code == 200
+            payload = response.json()
+            def check(item):
+                assert item["configured_decision"] == decision
+                for child in item["children"]:
+                    check(child)
+            check(next(item for item in payload["items"] if item["key"] == "note-tools"))
+            assert payload["overrides"]["home"] == "hidden"
+        invalid = client.put(
+            "/api/admin/feature-access/subjects/anonymous",
+            json={"overrides": {}, "apply_to_descendants": "unknown"},
+        )
+        assert invalid.status_code == 400
+    finally:
+        app.dependency_overrides.pop(get_current_active_superuser, None)

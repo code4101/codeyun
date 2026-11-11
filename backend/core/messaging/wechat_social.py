@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+import re
 import shutil
 import threading
 import time
@@ -173,6 +174,16 @@ def comment_moment(author: str, text: str, comment: str, *, sender_account_id: s
 
 # -- 公众号 --------------------------------------------------------------------
 
+def validate_official_target(name: str, username: str | None, max_items: int, *, limit: int = 10) -> None:
+    """Reject incomplete identities/counts before acquiring the desktop or opening pages."""
+    if not isinstance(name, str) or not name.strip() or len(name) > 100:
+        raise ValueError('公众号名称须为 1–100 个字符')
+    if username is not None and (not isinstance(username, str) or not re.fullmatch(r'gh_[A-Za-z0-9]+', username)):
+        raise ValueError('公众号身份须为已核验的 gh_ ID')
+    if type(max_items) is not int or not 1 <= max_items <= limit:
+        raise ValueError(f'max_items 须为 1–{limit}')
+
+
 def inspect_official_account(name: str, *, sender_account_id: str, max_items: int = 3,
                              follow_username: str | None = None) -> dict:
     """Search a public account and read newest history with deterministic OCR/UIA.
@@ -181,8 +192,7 @@ def inspect_official_account(name: str, *, sender_account_id: str, max_items: in
     No agent is involved; ambiguous identities fail before clicking 关注.
     """
     from backend.core.messaging.wechat_vision import official
-    if not name.strip() or not 1 <= max_items <= 20:
-        raise ValueError('名称必填，max_items 须为 1–20')
+    validate_official_target(name, follow_username, max_items, limit=20)
     def action(context):
         page = official.search_official_profile(context, name)
         identity = official.profile_identity(page)
@@ -194,7 +204,8 @@ def inspect_official_account(name: str, *, sender_account_id: str, max_items: in
 
 
 def read_latest_official_articles(name: str, *, sender_account_id: str,
-                                  expected_username: str, max_items: int = 3) -> dict:
+                                  expected_username: str, max_items: int = 3,
+                                  cancel_check: Callable | None = None, progress: Callable | None = None) -> dict:
     """Read newest article bodies through deterministic GUI, pinning the gh_ identity.
 
     Each title is opened from its verified profile, full UIA text is cached through
@@ -202,8 +213,11 @@ def read_latest_official_articles(name: str, *, sender_account_id: str,
     """
     from backend.core.messaging.wechat_vision import official
     from backend.core.messaging.wechat_articles import fetch_url, record_browser_article
-    if not 1 <= max_items <= 10:
-        raise ValueError('max_items 须为 1–10')
+    validate_official_target(name, expected_username, max_items)
+    if expected_username is None:
+        raise ValueError('读取最新文章必须指定已核验的 gh_ ID')
+    if cancel_check:
+        cancel_check()
     def action(context):
         page = official.search_official_profile(context, name)
         identity = official.profile_identity(page)
@@ -212,6 +226,10 @@ def read_latest_official_articles(name: str, *, sender_account_id: str,
         items = official.read_history(context, page, max_items=max_items)
         result = []
         for index, item in enumerate(items):
+            if cancel_check:
+                cancel_check()
+            if progress:
+                progress(index, len(items), item['title'])
             if index:
                 page = official.search_official_profile(context, name)
                 if official.profile_identity(page)['username'] != expected_username:
@@ -221,6 +239,8 @@ def read_latest_official_articles(name: str, *, sender_account_id: str,
             saved = record_browser_article(url, article['text'], observed_url=url,
                                             title=article['title'], scope=sender_account_id)
             result.append({**item, **saved})
+        if progress:
+            progress(len(items), len(items), '')
         return {**identity, 'articles': result, 'transport': 'wechat-ocr-uia'}
     return _run_gui(sender_account_id, 'wechat-official-latest', action, appex=True)
 

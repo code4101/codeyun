@@ -32,7 +32,7 @@ def select_relay(relay, chat: dict):
 IDLE_TIMEOUT_SECONDS = session_relay.IDLE_TIMEOUT_SECONDS  # 无整轮超时；连续无事件才判卡死并续流
 RUNTIME_PERSIST_SECONDS = 5
 ATTACHMENT_WAIT_SECONDS = 300
-FILE_WAIT_SECONDS = 480  # 普通文件常要 computer-use 兜底（分钟级），单独放宽；图片仍 300 秒
+FILE_WAIT_SECONDS = 480  # 大文件下载单独放宽；图片仍 300 秒
 FAILURE_BACKOFF_SECONDS = 60
 
 
@@ -65,7 +65,8 @@ class DirectWorker:
                  monotonic=time.monotonic, attachment_wait: float = ATTACHMENT_WAIT_SECONDS,
                  idle_timeout: float = IDLE_TIMEOUT_SECONDS, poll_seconds: float = 1,
                  attachment_sender=None, attachment_executor=None, file_wait: float = FILE_WAIT_SECONDS,
-                 thumbnail_lookup=None, wake_judge=wake.qwen_judge, quote_sender=None, control_reader=None):
+                 thumbnail_lookup=None, wake_judge=wake.qwen_judge, quote_sender=None, control_reader=None,
+                 cancel_materials=None, read_turn_inputs=None):
         self.key = key
         self.load_chat, self.store, self.read_events, self.latest_seq = load_chat, store, read_events, latest_seq
         self.relay, self.sender, self.summarize, self.enrich = relay, sender, summarize, enrich
@@ -84,12 +85,15 @@ class DirectWorker:
         self.wake_judge = wake_judge
         self.quote_sender = quote_sender  # None：不引用；群回复由 wechat_media_delivery.reply_quoting 决定是否引用
         self.control_reader = control_reader
+        self.cancel_materials = cancel_materials
+        self.read_turn_inputs = read_turn_inputs
         self.wake = wake.WakeState()
         self.wake.until = self.store.follow_until(self.key)
         self.judged: dict[int, bool] = {}  # 已判过的消息（每条只判一次）
         self.implicit: set[int] = set()  # qwen 判「是」、尚未提交的消息 seq
         self.private_like = False
         self.runtime: dict | None = None  # 正在执行的一轮，供 /status 读取（runtime_status）
+        self.preparation: dict | None = None  # 模型启动前的原件加载，也属于可观察的工作状态
         self.turn_stop: threading.Event | None = None  # /new、/bot off 只停本轮，不停 worker
         self.first_trigger_at = self.last_change_at = None
         self.last_seen_seq = 0
@@ -148,14 +152,41 @@ class DirectWorker:
         manual = self.store.pending_manual_reply(self.key)
         if manual:
             selected = [manual]
-            if self.enrich:
-                selected = self.enrich(selected, chat['account_id'], chat['chat_id'], private=False)
+            replay_error = None
+            if retry_of := manual.get('_retry_turn_id'):
+                try:
+                    if self.read_turn_inputs is None:
+                        raise ValueError('任务重试读取接口未配置')
+                    original = self.store.turn(retry_of)
+                    if original is None or original['chat_key'] != self.key or not original['request_seqs']:
+                        raise ValueError('原任务缺少有效请求清单')
+                    selected = [{**m, 'history_only': m['seq'] not in original['request_seqs'],
+                                 '_manual_reply_attempt': manual['_manual_reply_attempt']}
+                                for m in self.read_turn_inputs(self.key, retry_of)]
+                    if {m['seq'] for m in selected} != set(original['seqs']):
+                        raise ValueError('原任务消息归档不完整，无法原样重试')
+                except ValueError as exc:
+                    replay_error = str(exc)
+            private = compose.is_private_like(chat, selected)
+            if replay_error:
+                selected = [{**manual, 'attachments': {'status': 'failed', 'kind': 'quote', 'error': replay_error}}]
+            elif self.enrich:
+                selected = self.enrich(selected, chat['account_id'], chat['chat_id'], private=private)
             # 补回复与自动接收遵守同一附件门禁；下载完成前保留待办。
-            if attachments_loading(selected):
+            selected = self._prepare_materials(selected, chat, ('manual', manual.get('_manual_reply_attempt'), manual['local_id']))
+            if selected is None:
                 return 'loading'
-            return self._run_turn(chat, selected, cursor, False, manual_local_id=int(manual['local_id']))
+            return self._run_turn(chat, selected, cursor, private, manual_local_id=int(manual['local_id']))
         events, commands = self.read_events(chat['account_id'], chat['chat_id'], cursor)
         manually_accepted = self.store.manually_accepted_seqs(self.key, cursor) if events else set()
+        # Advance only a contiguous handled prefix. Otherwise a page filled
+        # with old explicit replays can hide later unhandled input forever.
+        for event in events:
+            if event['seq'] not in manually_accepted:
+                break
+            cursor = event['seq']
+        if cursor > self.store.cursor(self.key):
+            self.store.skip_through(self.key, cursor)
         events = [e for e in events if e['seq'] not in manually_accepted]
         # Only consume a rejected prefix. A valid question before it must keep
         # its cursor until the model accepts it, including after a failed run.
@@ -192,15 +223,9 @@ class DirectWorker:
                                                       command_seqs=commands)
         if self.enrich:
             selected = self.enrich(selected, chat['account_id'], chat['chat_id'], private=private)
-        if attachments_loading(selected):
-            loading_kinds = {state.get('kind') for m in material_messages(selected)
-                             for state in (m.get('attachments') or {},)
-                             if state.get('status') == 'loading'}
-            wait = max(self.attachment_wait, self.file_wait) if 'file' in loading_kinds else self.attachment_wait
-            if now - self.first_trigger_at < wait:
-                return 'loading'
-            lookup = self.thumbnail_lookup or attachments.cached_thumbnail
-            selected = [_give_up_loading(m, chat, lookup, wait) for m in selected]
+        selected = self._prepare_materials(selected, chat, ('automatic',))
+        if selected is None:
+            return 'loading'
         selected = [e for e in selected if security.rejection_reason(e) is None]
         if not compose.triggers(selected, chat, commands, frozenset(self.implicit)):
             self.store.skip_through(self.key, through)  # 如语音转写后才发现的攻击，不调用模型
@@ -225,12 +250,37 @@ class DirectWorker:
 
     def _reset(self):
         self.first_trigger_at = self.last_change_at = None
+        self.preparation = None
+
+    def _prepare_materials(self, selected: list[dict], chat: dict, identity: tuple) -> list[dict] | None:
+        """Automatic and explicit retries share a bounded, visible original-download gate.
+
+        Start the wait budget at acquisition, not at the earlier debounce. The
+        persisted replay identity keeps polling stable and gives a new explicit
+        retry its own budget. Missing files never fall through to the model.
+        """
+        if not attachments_loading(selected):
+            self.preparation = None
+            return selected
+        if self.preparation is None or self.preparation['identity'] != identity:
+            self.preparation = {'identity': identity, 'started': self.monotonic()}
+        kinds = {state.get('kind') for m in material_messages(selected)
+                 for state in (m.get('attachments') or {},) if state.get('status') == 'loading'}
+        wait = max(self.attachment_wait, self.file_wait) if 'file' in kinds else self.attachment_wait
+        self.preparation['wait_seconds'] = wait
+        if self.monotonic() - self.preparation['started'] < wait:
+            return None
+        if self.cancel_materials:
+            self.cancel_materials(selected, chat['account_id'], chat['chat_id'])
+        return [_give_up_loading(m, chat, self.thumbnail_lookup or attachments.cached_thumbnail, wait)
+                for m in selected]
 
     # ---- 一轮 ----
     def _run_turn(self, chat: dict, selected: list[dict], through: int, private: bool, *,
                   manual_local_id: int | None = None) -> str:
         self._reset()
-        implicit = frozenset(m['seq'] for m in selected) if manual_local_id is not None else frozenset(self.implicit)
+        implicit = (frozenset(m['seq'] for m in selected if not m.get('history_only'))
+                    if manual_local_id is not None else frozenset(self.implicit))
         focus = compose.focus_seq(selected, chat, private=private, implicit=implicit)
         asked = [m for m in compose.triggers(selected, chat, implicit=implicit) if focus is None or m['seq'] >= focus]
         writer = bool(asked) and all(m.get('sender_id') in chat['writers'] for m in asked)
@@ -251,7 +301,8 @@ class DirectWorker:
         if chat.get('agent') == 'cx' and self.store.session_initialized(self.key, session):
             resume = True  # 缺失本地记录不能成为静默新建群会话的理由。
         turn = self.store.begin_turn(self.key, session_id=session, seqs=[m['seq'] for m in selected],
-                                     through_seq=through, prompt=payload['text'], manual_local_id=manual_local_id)
+                                     through_seq=through, prompt=payload['text'], manual_local_id=manual_local_id,
+                                     request_seqs=[m['seq'] for m in asked])
         if failure := required_material_error(selected, asked):
             text = '这次需要先读取原附件，但工程下载未成功：' + failure + '。尚未分析文件内容。'
             self.store.accept_turn(turn)
@@ -542,6 +593,11 @@ class DirectWorker:
         """/status 用：本轮已跑秒数、距最后事件秒数、续流 n/3、第几代、最新进展；空闲时为 None。"""
         runtime = self.runtime
         if runtime is None:
+            if self.preparation:
+                elapsed = max(0, self.monotonic() - self.preparation['started'])
+                return {'phase': 'preparing', 'elapsed_seconds': elapsed,
+                        'wait_seconds': self.preparation['wait_seconds'],
+                        'latest': '正在定位消息并下载附件原件'}
             return None
         now = self.clock()
         return {'turn_id': runtime['turn_id'], 'session_id': runtime['session_id'],
@@ -665,6 +721,8 @@ class ActiveTask:
             if w.monotonic() - self.resource_wait_started < wait:
                 self.waiting_for_resources = include_images
                 return None
+            if w.cancel_materials:
+                w.cancel_materials(selected, chat['account_id'], chat['chat_id'])
             selected = [_give_up_loading(m, chat, w.thumbnail_lookup or attachments.cached_thumbnail, wait)
                         for m in selected]
         implicit = frozenset(w.implicit)
@@ -675,7 +733,7 @@ class ActiveTask:
             self.material_error = failure
             # 工程已接收并判定阻塞；不将缺失材料交给模型，也不让同一失败反复接单。
             if w.store.steer_turn(self.turn, seqs=[m['seq'] for m in selected], through_seq=through,
-                                  prompt='[工程材料阻塞] ' + failure):
+                                  prompt='[工程材料阻塞] ' + failure, request_seqs=[m['seq'] for m in questions]):
                 self.through = through
             return None
         focus = compose.focus_seq(selected, chat, private=self.private, implicit=implicit)
@@ -694,7 +752,7 @@ class ActiveTask:
     def admitted(self, text: str):
         selected, questions, through = self.outstanding.pop(text)
         if self.worker.store.steer_turn(self.turn, seqs=[m['seq'] for m in selected], through_seq=through,
-                                       prompt=text):
+                                       prompt=text, request_seqs=[m['seq'] for m in questions]):
             self.through = through
             self.admitted_messages.extend(selected)
             self.admitted_questions.extend(questions)
