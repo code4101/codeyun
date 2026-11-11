@@ -17,16 +17,16 @@
         </button>
         <span v-else class="node-toggle-placeholder" aria-hidden="true" />
         <span class="node-title" :title="sourceLabel">{{ item.title }}</span>
-        <span v-if="item.local_decision === 'inherit' || (item.local_decision === 'allow' && !item.effective_value)" class="node-effective" :class="{ 'is-allowed': item.effective_value }" :title="sourceLabel">{{ item.effective_value ? '可用' : '禁用' }}</span>
+        <span v-if="item.local_decision === 'inherit' || (item.local_decision === 'allow' && !item.effective_value)" class="node-effective" :class="{ 'is-allowed': item.effective_value }" :title="sourceLabel">{{ item.visible === false ? '隐藏' : item.effective_value ? '可用' : '禁用' }}</span>
         <span v-if="dropClass" class="drop-label">{{ dropLabel }}</span>
         </div>
       </div>
 
       <div class="node-actions">
-        <el-select size="small" :model-value="item.local_decision" :disabled="disabled"
-          :aria-label="`${item.title}的权限`" style="width: 150px" @change="handleDecisionChange">
-          <el-option value="inherit" :label="inheritLabel" />
+        <el-select size="small" :model-value="item.effective_decision ?? (item.effective_value ? 'allow' : 'deny')" :disabled="disabled"
+          :aria-label="`${item.title}的权限`" popper-class="permission-decision-popper" :fit-input-width="true" @change="handleDecisionChange">
           <el-option value="allow" label="可用" />
+          <el-option value="hidden" label="隐藏" />
           <el-option value="deny" label="禁用" />
         </el-select>
       </div>
@@ -110,10 +110,6 @@ const handleDrop = (event: DragEvent) => {
   void drag.move(drop)
 }
 
-const inheritLabel = computed(() => (
-  props.subjectKind === 'user' ? '继承游客' : '默认'
-))
-
 const sourceLabel = computed(() => {
   if (props.item.source === 'superuser') {
     return '超管默认允许'
@@ -132,7 +128,7 @@ const sourceLabel = computed(() => {
 })
 
 const handleDecisionChange = (decision: string | number | boolean | undefined) => {
-  if (decision !== 'inherit' && decision !== 'allow' && decision !== 'deny') {
+  if (decision !== 'hidden' && decision !== 'allow' && decision !== 'deny') {
     return
   }
   emit('change-decision', props.item.key, decision)
@@ -158,7 +154,10 @@ const forwardToggleCollapse = (key: string) => {
 .node-effective { font-size: 12px; color: #909399; }
 .node-effective.is-allowed { color: #67a83c; }
 .node-actions { display: table-cell; padding: 5px 0 5px 12px; }
-.node-actions :deep(.el-select) { width: 120px !important; }
+/* Two-character states size the control; padding and arrow keep their native size. */
+.node-actions :deep(.el-select) { width: max-content; }
+.node-actions :deep(.el-select__selection) { flex: none; width: 2em; }
+:global(.permission-decision-popper .el-select-dropdown__item) { padding-inline: 12px; }
 .node-toggle, .node-toggle-placeholder { width: 20px; height: 20px; flex: 0 0 20px; }
 .node-toggle { display: inline-flex; align-items: center; justify-content: center; padding: 0; color: #606266; cursor: pointer; background: transparent; border: 0; border-radius: 4px; }
 .node-toggle:hover, .node-toggle:focus-visible { color: #409eff; background: #ecf5ff; outline: 2px solid #b3d8ff; }
@@ -167,5 +166,4 @@ const forwardToggleCollapse = (key: string) => {
 .drag-handle { cursor: grab; color: #909399; font-size: 20px; user-select: none; }
 .node-row.drop-inside { background: #ecf5ff; outline: 2px solid #409eff; }
 .drop-label { color: #409eff; font-size: 12px; }
-@media (max-width: 600px) { .node-actions :deep(.el-select) { width: 96px !important; } }
 </style>

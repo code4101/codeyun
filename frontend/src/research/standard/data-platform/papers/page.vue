@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import PaperDiscovery from '@/research/components/paper/PaperDiscovery.vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { errorMessage, http } from '@/research/api/http'
 import SheetGrid, { type SheetRow } from '@/research/components/sheet/SheetGrid.vue'
@@ -21,9 +22,10 @@ const BASE = '/paper-research/papers'
 const route = useRoute()
 const data = ref<Collection[] | null>(null)
 const error = ref('')
-onMounted(async () => {
+watch(() => route.params.paper, async (paper) => {
+  if (!paper) { data.value = []; return }
   try { data.value = (await http.get<{ collections: Collection[] }>(BASE)).data.collections } catch (e) { error.value = errorMessage(e) }
-})
+}, { immediate: true })
 const key = computed(() => String(route.params.paper ?? ''))
 const sub = computed(() => String(route.params.sub ?? ''))
 const refN = computed(() => Number(route.params.n ?? 0))
@@ -69,25 +71,14 @@ const grid = ref<InstanceType<typeof SheetGrid> | null>(null)
           <PaperWorkbench v-else :key="cur.id" :paper="cur.id" :meta="cur.meta" :has-html="cur.has_html" :title="cur.meta?.title || cur.id" :ref-base="`${BASE}/${cur.id}`" />
         </template>
       </template>
-      <div v-else class="list">
-        <nav class="side">
-          <RouterLink v-for="c in data" :key="c.id" :to="{ path: BASE, query: { c: c.id } }" :class="{ on: c.id === coll?.id }">
-            {{ c.name }}<small>{{ c.papers.length }}</small>
-          </RouterLink>
-        </nav>
-        <section v-if="coll" class="detail">
-          <h2>{{ coll.name }}<small>{{ coll.papers.length }} 篇</small></h2>
-          <p v-if="coll.desc" class="desc">{{ coll.desc }}</p>
-          <div class="bar"><button type="button" class="btn" @click="grid?.downloadXlsx(`论文库-${coll.name}.xlsx`, coll.name.slice(0, 30))">下载 xlsx</button></div>
-          <SheetGrid ref="grid" :key="coll.id" :model-value="rows" :columns="COLUMNS" :header-tips="TIPS" :link-columns="{ 论文: '' }" read-only :min-rows="0" />
-        </section>
-      </div>
+      <PaperDiscovery v-else />
     </template>
   </main>
 </template>
 
 <style scoped>
 .papers { box-sizing: border-box; width: 100%; margin: 0; padding: 8px 16px; font-size: 14px; }
+.papers:not(.fill) { height: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .papers.fill { height: 100%; display: flex; flex-direction: column; }
 .papers.fill > * { flex-shrink: 0; }
 .papers.fill > :deep(.read) { flex: 1 1 0; min-height: 0; }

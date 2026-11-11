@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 /**
  * One tool pane: a compact 38px rail with one button per tool plus a collapsible, resizable panel.
  * `tools` ([{id, title, icon}]) defaults to a single tool named `title`; the panel shows the active `tool`
@@ -10,13 +10,14 @@
  * VS Code 式工作台的通用侧栏（数据管理平台、论文阅读页共用）：父容器横排 [左 ToolPane][.center][右 ToolPane]，
  * 父容器要 position: relative（窄屏面板浮在上面）；配色取父级的 --bg / --bg-soft / --line / --active / --accent / --rail，没给就用默认。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, type PropType } from 'vue'
+type Tool = { id: string; title: string; icon: string }
 
 const props = defineProps({
   side: { type: String, required: true },
   title: { type: String, default: '' },
   icon: { type: String, default: '' },
-  tools: { type: Array, default: null },
+  tools: { type: Array as PropType<Tool[]>, default: null },
   tool: { type: String, default: '' },
   /** Narrowest panel width; defaults to 180 (left) / 280 (right). */
   min: { type: Number, default: 0 },
@@ -31,30 +32,30 @@ const active = computed(() => list.value.find(t => t.id === props.tool) || list.
 const minWidth = () => props.min || (props.side === 'left' ? 180 : 280)
 /** The sibling `.center` workspace keeps at least this width; otherwise panes may grow freely. */
 const KEEP = 240
-const root = ref(null)
-const room = () => props.width + (root.value?.parentElement?.querySelector(':scope > .center')?.offsetWidth ?? Infinity) - KEEP
-const resize = (width, max = room()) => emit('update:width', Math.max(minWidth(), Math.round(Math.min(width, max))))
-function choose(item) {
+const root = ref<HTMLElement | null>(null)
+const room = () => props.width + (root.value?.parentElement?.querySelector<HTMLElement>(':scope > .center')?.offsetWidth ?? Infinity) - KEEP
+const resize = (width: number, max = room()) => emit('update:width', Math.max(minWidth(), Math.round(Math.min(width, max))))
+function choose(item: Tool) {
   if (props.open && item.id === active.value.id) emit('update:open', false)
   else { if (item.id !== active.value.id) emit('update:tool', item.id); if (!props.open) emit('update:open', true) }
 }
 
-let drag = null
-function start(event) {
+let drag: { x: number; width: number; max: number } | null = null
+function start(event: PointerEvent) {
   drag = { x: event.clientX, width: props.width, max: room() }
-  event.currentTarget.setPointerCapture(event.pointerId)
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
 }
-function move(event) {
+function move(event: PointerEvent) {
   if (!drag) return
   const delta = event.clientX - drag.x
   resize(drag.width + (props.side === 'left' ? delta : -delta), drag.max)
 }
-function end(event) {
+function end(event: PointerEvent) {
   drag = null
-  event.currentTarget.releasePointerCapture?.(event.pointerId)
+  ;(event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId)
 }
-function nudge(event) {
-  const step = { ArrowLeft: -16, ArrowRight: 16 }[event.key]
+function nudge(event: KeyboardEvent) {
+  const step = ({ ArrowLeft: -16, ArrowRight: 16 } as Record<string, number>)[event.key]
   if (step) resize(props.width + (props.side === 'left' ? step : -step))
 }
 </script>

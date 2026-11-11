@@ -1,6 +1,6 @@
 import api from '@/api'
 
-export type FeatureAccessDecision = 'inherit' | 'allow' | 'deny'
+export type FeatureAccessDecision = 'inherit' | 'allow' | 'hidden' | 'deny'
 export type FeatureAccessNodeType = 'group' | 'feature'
 export type FeatureAccessSource =
   | 'default_allow'
@@ -24,6 +24,8 @@ export interface FeatureAccessFlatItem {
   default_anonymous_allow: boolean
   local_decision: FeatureAccessDecision
   base_value: boolean
+  visible?: boolean
+  effective_decision?: FeatureAccessDecision
   effective_value: boolean
   inherited_effective_value: boolean | null
   disabled_by_ancestor: boolean

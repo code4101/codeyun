@@ -4,6 +4,7 @@ import { errorMessage, http } from '@/research/api/http'
 import PaperReader from './PaperReader.vue'
 import PaperBadges from './PaperBadges.vue'
 import type { PaperMetrics } from './paperBadges'
+import { paperAppearance } from './paperAppearance'
 
 /** 参考文献原文：论文里点引用在新标签打开到这里。上面是中文标题、出处和摘要译文，下面是下载到本地的 PDF（paper_refs.py）。 */
 const props = defineProps<{ paper: string; n: number }>()
@@ -30,7 +31,7 @@ watch(() => [props.paper, props.n], load, { immediate: true })
   <div class="ref">
     <p v-if="error" class="err">{{ error }}</p>
     <header v-if="info">
-      <h1>[{{ info.n }}] {{ zhTitle || info.title }}</h1>
+      <h1 :style="paperAppearance(info.metrics, info.venue, info.year).style" :title="paperAppearance(info.metrics, info.venue, info.year).title">[{{ info.n }}] {{ zhTitle || info.title }}</h1>
       <p v-if="info.title_zh" class="en">{{ info.title }}</p>
       <p class="src">
         {{ [info.authors, info.venue, info.year].filter(Boolean).join(' · ') }}

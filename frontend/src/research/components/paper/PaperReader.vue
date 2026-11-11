@@ -73,7 +73,7 @@ async function draw(n: number) {
   const ratio = window.devicePixelRatio || 1
   const vp = page.getViewport({ scale: scale.value * ratio })
   canvas.width = vp.width; canvas.height = vp.height
-  await page.render({ canvasContext: canvas.getContext('2d')!, viewport: vp }).promise
+  await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport: vp }).promise
 }
 watch([pages, scale], async () => {
   await nextTick()

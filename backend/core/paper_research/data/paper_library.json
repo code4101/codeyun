@@ -41,6 +41,15 @@
         {"id": "deepseek-v4-1-flash", "arxiv": "2609.19969", "topic": "基座模型"},
         {"id": "deepseek-dsec", "arxiv": "2609.22978", "topic": "训练基础设施"}
       ]
+    },
+    {
+      "id": "agent-evaluation",
+      "name": "Agent 评测",
+      "desc": "智能体评测框架、基准与任务格式。Harbor 本体按软件项目引用；这里收录其相关研究论文。",
+      "papers": [
+        {"id": "harbor-index", "arxiv": "2609.04298", "topic": "Harbor 适配器与统一评测"},
+        {"id": "terminal-bench", "arxiv": "2601.11868", "topic": "Terminal-Bench 2.0、Harbor 任务格式"}
+      ]
     }
   ]
 }

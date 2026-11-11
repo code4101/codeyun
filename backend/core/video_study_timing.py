@@ -38,6 +38,11 @@ def timed_fragments(text: str, tokens: list[str], times: list[float], end: float
             if result: result[-1]['to'] = right
             continue
         result.append({'from':left,'to':right,'start':min(matching),'end':min(end,max(matching)+.18)})
+    # An unaligned leading clause must remain visible, attached to the first
+    # genuine speech anchor rather than silently disappearing from the UI.
+    if result:
+        result[0]['from'] = 0
+        result[0]['start'] = min(result[0]['start'], min(times))
     # Browser string offsets use UTF-16 code units (including emoji surrogate pairs).
     for fragment in result:
         for key in ('from', 'to'):

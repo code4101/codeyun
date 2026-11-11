@@ -19,6 +19,7 @@ export interface AppDirectoryNode {
   icon?: FeatureDirectoryMenuIcon
   slot: 'main' | 'footer'
   menuItems: AppDirectoryMenuItem[]
+  disabled?: boolean
   menuItemsInline: boolean
   children: AppDirectoryNode[]
 }
@@ -56,7 +57,7 @@ function projectVisibleNode(
   node: FeaturePermissionTreeNode,
   context: AppDirectoryVisibilityContext,
 ): AppDirectoryNode | null {
-  if (!context.isAllowed(node.key)) {
+  if (context.layout?.[node.key]?.visible === false || (!context.layout?.[node.key] && !context.isAllowed(node.key))) {
     return null
   }
 
@@ -76,6 +77,7 @@ function projectVisibleNode(
 
   return {
     key: node.key,
+    disabled: !context.isAllowed(node.key),
     title: node.title,
     icon: node.menu_icon,
     slot: node.menu_slot ?? 'main',

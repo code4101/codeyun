@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from PIL import Image
 
 from backend.core.access.feature_access_guard import require_feature_access_dependency
@@ -23,6 +23,7 @@ from .settings import get_settings
 from backend.models import User
 
 from .paper_library import UnknownPaper, collections, key_by_arxiv, paper_dir
+from .people import people_for_paper, institution_name
 
 FEATURE_KEY = "paper-research.papers"
 guard = Depends(require_feature_access_dependency(FEATURE_KEY))
@@ -46,7 +47,8 @@ def meta(key: str) -> dict[str, Any] | None:
     m = _json(src / "paper.meta.json")
     if m is not None:
         m["metrics"] = (_json(src / "paper_metrics.json") or {}).get("self")
-        m["people"] = _json(src / "paper_people.json")  # 作者、单位的中文名（paper_people.py）
+        affiliations = (_json(src / 'paper_html' / 'doc.json') or {}).get('affiliations', [])
+        m["people"] = people_for_paper(key, m.get('authors', []), affiliations, _json(src / "paper_people.json"))
     return m
 
 
@@ -99,12 +101,16 @@ def get_zh(key: str, user: Optional[User] = guard) -> FileResponse:
 
 
 @router.get("/{key}/html")
-def get_html(key: str, user: Optional[User] = guard) -> FileResponse:
+def get_html(key: str, user: Optional[User] = guard) -> JSONResponse:
     """网页版拆成的中英对照块（paper_html.py）。"""
     path = sources(key) / "paper_html" / "doc.json"
     if not path.exists():
         raise HTTPException(404, "这篇论文还没转成网页")
-    return FileResponse(path, media_type="application/json", headers={"Cache-Control": "no-cache"})  # 重译后马上生效
+    doc = json.loads(path.read_text('utf-8'))
+    # PDF extraction can mistake author lines and email addresses for institutions.
+    # Filter only the response; the original extraction stays intact on disk.
+    doc['affiliations'] = [name for name in doc.get('affiliations', []) if institution_name(name) is not None]
+    return JSONResponse(doc, headers={"Cache-Control": "no-cache"})
 
 
 DISPLAY_WIDTH = 1600  # 正文栏再宽、再高清的屏也用不到更宽

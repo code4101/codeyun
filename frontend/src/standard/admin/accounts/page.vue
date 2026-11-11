@@ -128,7 +128,7 @@
         </div>
         <div class="permission-summary">
           <span>{{ selectedSubjectTitle }}</span>
-          <span class="permission-summary-note">{{ selectedSubject.kind === 'anonymous' ? '普通账号未单独配置时，使用这里的权限。' : selectedSubjectAccount?.is_superuser ? '超管默认可用，也可单独禁用。' : '默认跟随游客权限，可单独调整。' }}</span>
+          <span class="permission-summary-note">{{ selectedSubject.kind === 'anonymous' ? '普通账号未单独配置时，使用这里的权限。' : selectedSubjectAccount?.is_superuser ? '超管默认可用，可单独隐藏或禁用。' : '默认跟随游客权限，可单独调整。' }}</span>
           <span role="status">{{ featureAccessSaving || directorySaving ? '保存中…' : '自动保存' }}</span>
           <el-button text size="small" @click="expandAllPermissions">展开全部</el-button>
           <el-button text size="small" @click="collapseAllPermissions">收起全部</el-button>

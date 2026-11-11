@@ -80,7 +80,7 @@ def _browser_cookies(browser: Any | None) -> list[dict[str, Any]]:
             return []
     for tab in browser.get_tabs():
         if "bilibili.com" in str(tab.url or "").lower():
-            return list(tab.cookies(all_domains=True))
+            return [c for c in tab.cookies(all_domains=True) if str(c.get('domain', '')).lstrip('.').endswith('bilibili.com')]
     return []
 
 
@@ -212,6 +212,13 @@ def download_bilibili_media(
         "http_headers": {"Referer": f"https://www.bilibili.com/video/{bvid}/"},
     }
     if work_dir is not None:
+        import time
+        last_progress = [0.0]
+        def download_progress(info):
+            if time.monotonic() - last_progress[0] > 15:
+                last_progress[0] = time.monotonic()
+                log(f"{bvid} 已下载 {int(info.get('downloaded_bytes') or 0) // 1048576} MB")
+        options['progress_hooks'] = [download_progress]
         options["cachedir"] = False
         options["paths"] = {"home": str(work_root), "temp": str(work_root)}
     if cookie_path.exists():

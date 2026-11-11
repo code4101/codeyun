@@ -15,7 +15,7 @@ const featureAccessStore = useFeatureAccessStore();
           <el-icon class="link-icon"><Link /></el-icon>
           GitHub
         </el-link>
-        <router-link v-if="featureAccessStore.isAllowed('author-contact')" to="/contact-author" class="home-link contact-link">
+        <router-link v-if="featureAccessStore.isAllowed('author-contact') && featureAccessStore.getItem('author-contact')?.visible !== false" to="/contact-author" class="home-link contact-link">
           <el-icon class="link-icon"><Message /></el-icon>
           联系作者
         </router-link>

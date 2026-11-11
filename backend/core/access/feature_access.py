@@ -15,7 +15,7 @@ from backend.core.settings import ROOT_DIR, get_settings
 from backend.models import FeatureAccessPolicy, User
 
 
-FeatureAccessDecision = Literal["inherit", "allow", "deny"]
+FeatureAccessDecision = Literal["inherit", "allow", "hidden", "deny"]
 FeatureAccessNodeType = Literal["group", "feature"]
 FeatureAccessSource = Literal[
     "default_allow",
@@ -314,7 +314,7 @@ def _normalize_feature_access_decision(value: Any) -> FeatureAccessDecision | No
     if not isinstance(value, str):
         return None
     normalized = value.strip().lower()
-    if normalized in {"inherit", "allow", "deny"}:
+    if normalized in {"inherit", "allow", "hidden", "deny"}:
         return normalized  # type: ignore[return-value]
     return None
 
@@ -351,7 +351,7 @@ def _expand_required_ancestor_allows(
 ) -> dict[str, FeatureAccessDecision]:
     expanded = dict(overrides)
     for key, decision in list(overrides.items()):
-        if decision != "allow":
+        if decision not in {"allow", "hidden"}:
             continue
         current_key = registry.node_map[key].parent_key
         while current_key:
@@ -481,10 +481,11 @@ def _build_registry_tree_items(
     current_user: Optional[User],
     local_overrides: dict[str, FeatureAccessDecision],
     anonymous_effective_map: dict[str, bool] | None = None,
+    anonymous_visibility_map: dict[str, bool] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     flat_items: dict[str, dict[str, Any]] = {}
 
-    def build_node(key: str, parent_effective: bool | None) -> dict[str, Any]:
+    def build_node(key: str, parent_effective: bool | None, parent_visible: bool = True) -> dict[str, Any]:
         node = registry.node_map[key]
         disabled_by_ancestor = parent_effective is False
 
@@ -500,7 +501,7 @@ def _build_registry_tree_items(
         elif current_user is None:
             local_decision = local_overrides.get(key, "inherit")
             inherited_effective_value = None
-            if local_decision == "allow":
+            if local_decision in {"allow", "hidden"}:
                 base_value = True
                 source = "explicit_allow"
             elif local_decision == "deny":
@@ -512,7 +513,7 @@ def _build_registry_tree_items(
         else:
             local_decision = local_overrides.get(key, "inherit")
             inherited_effective_value = bool((anonymous_effective_map or {}).get(key, False))
-            if local_decision == "allow":
+            if local_decision in {"allow", "hidden"}:
                 base_value = True
                 source = "explicit_allow"
             elif local_decision == "deny":
@@ -524,6 +525,14 @@ def _build_registry_tree_items(
 
         effective_value = base_value if parent_effective is None else bool(parent_effective and base_value)
         effective_source: FeatureAccessSource = "ancestor_denied" if disabled_by_ancestor else source
+
+        # Visibility and authorization are independent: hidden features accept direct
+        # access, while denied features remain visible as disabled entries.
+        visible = local_decision != "hidden"
+        if local_decision == "inherit" and current_user is not None and not current_user.is_superuser:
+            visible = (anonymous_visibility_map or {}).get(key, True)
+        visible = parent_visible and visible
+        effective_decision = "hidden" if not visible else "allow" if effective_value else "deny"
 
         flat_item = {
             "key": node.key,
@@ -539,6 +548,8 @@ def _build_registry_tree_items(
             "local_decision": local_decision,
             "base_value": base_value,
             "effective_value": effective_value,
+            "visible": visible,
+            "effective_decision": effective_decision,
             "inherited_effective_value": inherited_effective_value,
             "disabled_by_ancestor": disabled_by_ancestor,
             "source": effective_source,
@@ -546,7 +557,7 @@ def _build_registry_tree_items(
         item = {**flat_item, "children": []}
 
         child_items = [
-            build_node(child_key, effective_value)
+            build_node(child_key, effective_value, visible)
             for child_key in registry.children_map.get(key, ())
         ]
         item["children"] = child_items
@@ -611,6 +622,7 @@ def build_feature_access_subject_context(
         current_user=current_user,
         local_overrides=user_overrides,
         anonymous_effective_map=anonymous_effective_map,
+        anonymous_visibility_map={key: item["visible"] for key, item in anonymous_flat_items.items()},
     )
     return {
         "registry_version": registry.version,
@@ -678,7 +690,7 @@ def resolve_feature_access_values(
         if key not in anonymous_values:
             node = registry.node_map[key]
             decision = anonymous_overrides.get(key, "inherit")
-            base = decision == "allow" if decision != "inherit" else node.default_anonymous_allow
+            base = decision in {"allow", "hidden"} if decision != "inherit" else node.default_anonymous_allow
             anonymous_values[key] = bool(base and (not node.parent_key or anonymous_value(node.parent_key)))
         return anonymous_values[key]
 
@@ -686,7 +698,7 @@ def resolve_feature_access_values(
         if key not in user_values:
             node = registry.node_map[key]
             decision = user_overrides.get(key, "inherit")
-            base = decision == "allow" if decision != "inherit" else (True if superuser else anonymous_value(key))
+            base = decision in {"allow", "hidden"} if decision != "inherit" else (True if superuser else anonymous_value(key))
             user_values[key] = bool(base and (not node.parent_key or user_value(node.parent_key)))
         return user_values[key]
 

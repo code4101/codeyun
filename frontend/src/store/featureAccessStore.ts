@@ -5,7 +5,7 @@ import { useUserStore } from '@/store/userStore'
 
 // Keep concurrent requests scoped to their store and session.
 const contextRequests = new WeakMap<object, { token: string | null; id: object; promise: Promise<FeatureAccessContext | null> }>()
-const CONTEXT_CACHE_KEY = 'codeyun:feature-access-context:v1'
+const CONTEXT_CACHE_KEY = 'codeyun:feature-access-context:v2'
 const CONTEXT_CACHE_TTL_MS = 60 * 1000
 
 interface FeatureAccessContextCache {

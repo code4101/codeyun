@@ -10,6 +10,7 @@ import QaPop from './QaPop.vue'
 import ScrollRuler from './ScrollRuler.vue'
 import { squash, type QuoteThread } from './paperThreads'
 import { badgesHtml, type PaperMetrics } from './paperBadges'
+import { paperAppearance } from './paperAppearance'
 import { anchorOf, paint, stripe, unpaint, type Highlight } from './highlights'
 
 /** 论文网页版中英对照：数据是 arXiv HTML 拆成的块（scripts/computer_use/boards/paper_html.py → /papers/<id>/html）。
@@ -30,6 +31,8 @@ interface Doc { arxiv: string; url: string; affiliations?: string[]; footnotes_z
 
 const doc = ref<Doc | null>(null)
 const error = ref('')
+// The title and venue use one classification and publication-year shade.
+const titleAppearance = computed(() => paperAppearance(props.meta?.metrics, props.meta?.venue, props.meta?.published))
 type Mode = 'zh' | 'both' | 'en'
 /** 显示语言：「英文」「中文」两个开关，都开就是对照；至少留一个开着 */
 const LANGS = [['en', '英文'], ['zh', '中文']] as const
@@ -38,8 +41,8 @@ function toggleLang(l: 'en' | 'zh') {
   if (mode.value === 'both') mode.value = l === 'en' ? 'zh' : 'en'
   else if (mode.value !== l) mode.value = 'both'
 }
-const KEY = 'codehub.paperReader.mode'
-const mode = ref<Mode>((() => { try { return (localStorage.getItem(KEY) as Mode) || 'both' } catch { return 'both' } })())
+const KEY = 'codeyun.paperReader.mode.zh-default'
+const mode = ref<Mode>((() => { try { return (localStorage.getItem(KEY) as Mode) || 'zh' } catch { return 'zh' } })())
 watch(mode, m => { try { localStorage.setItem(KEY, m) } catch { /* 无痕窗口 */ } })
 const opened = ref(new Set<string>())  // 单语模式下点开了另一种语言的段落
 const toggle = (id: string) => {
@@ -85,14 +88,30 @@ function refLink(id: string) {
 const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 // 译名后面括号里重复的英文原题去掉（原题另起一行显示）
 const zhTitle = (r: RefInfo) => (r.title_zh || '').replace(/[（(]([^（）()]*)[）)]\s*$/, (m, en: string) => en.trim().toLowerCase() === (r.title || '').trim().toLowerCase() ? '' : m).trim()
+function refAppearance(id: string) {
+  const r = refInfo.value[id]
+  return paperAppearance(r?.metrics, r?.venue, r?.year)
+}
+/** Decorate the original author/year links after rendering without rewriting citation text or anchors. */
+function paintCitations() {
+  for (const a of paperEl.value?.querySelectorAll<HTMLAnchorElement>('a[href^="#bib"]') ?? []) {
+    const id = decodeURIComponent(a.getAttribute('href')!.slice(1))
+    const appearance = refAppearance(id)
+    a.style.setProperty('color', appearance.color, 'important')
+    a.dataset.paperGroup = appearance.group
+    a.title = appearance.title
+  }
+}
 function refTip(id: string) {
   const r = refInfo.value[id]
-  if (mode.value === 'en' || !r?.title_zh) return (refMap.value.get(id) ?? '') + badgesHtml(r?.metrics)
+  const appearance = refAppearance(id)
+  const wrap = (html: string) => `<div class="paper-ref-card" style="color:${appearance.color}" title="${esc(appearance.title)}">${html}</div>`
+  if (mode.value === 'en' || !r?.title_zh) return wrap((refMap.value.get(id) ?? '') + badgesHtml(r?.metrics))
   const src = [r.authors, r.venue, r.year].filter(Boolean).join(' · ')
   const link = refLink(id)
   const open = link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${r.pdf || r.paper ? '读原文' : '打开出处'}</a>` : ''
-  return `<b>[${r.n}] ${esc(zhTitle(r))}</b><div class="t-en">${esc(r.title || '')}</div>${src ? `<div class="t-src">${esc(src)}</div>` : ''}${badgesHtml(r.metrics)}`
-    + (r.abstract_zh ? `<div class="t-abs">${esc(r.abstract_zh)}</div>` : '') + (open ? `<div class="t-open">${open}</div>` : '')
+  return wrap(`<b>[${r.n}] ${esc(zhTitle(r))}</b><div class="t-en">${esc(r.title || '')}</div>${src ? `<div class="t-src">${esc(src)}</div>` : ''}${badgesHtml(r.metrics)}`
+    + (r.abstract_zh ? `<div class="t-abs">${esc(r.abstract_zh)}</div>` : '') + (open ? `<div class="t-open">${open}</div>` : ''))
 }
 const toc = computed(() => body.value.filter(b => b.t === 'h'))
 // 目录是标题树（各级都在）：子节默认收起，读到哪节自动展开它的各级上级；点三角可手动开合
@@ -234,7 +253,7 @@ onBeforeUnmount(() => { document.removeEventListener('scroll', savePos, { captur
 // 跳转足迹：点正文里的站内链接跳走时记下出发点，「↩ 返回」和滚动条标记可一路退回（JumpTrail）
 const trail = ref<Hop[]>([])
 const scroller = ref<HTMLElement | null>(null)
-const headText = (id: string) => { const h = toc.value.find(x => x.id === id); return h ? (mode.value === 'en' ? h.en : zhOf(h) || h.en || '').replace(/<[^>]+>/g, '') : '开头' }
+const headText = (id: string) => { const h = toc.value.find(x => x.id === id); return h ? ((mode.value === 'en' ? h.en : zhOf(h) || h.en) || '').replace(/<[^>]+>/g, '') : '开头' }
 function hop(a: HTMLElement, target: string) {
   const sc = scrollerEl()
   if (!sc) return
@@ -421,7 +440,7 @@ const rulerVer = ref(0)
 watch([hls, mode], () => nextTick(() => nextTick(() => rulerVer.value++)), { deep: true })
 const rulerSecs = computed(() => toc.value.filter(h => !tocParent.value.has(h.id))
   .map(h => ({ id: h.id, name: (mode.value === 'en' ? h.en : zhOf(h))?.replace(/<[^>]+>/g, '').trim() ?? '' })))
-onUpdated(() => nextTick(paintAll))
+onUpdated(() => nextTick(() => { paintAll(); paintCitations() }))
 watch(hls, () => nextTick(paintAll), { deep: true })
 
 const hasSel = () => !!window.getSelection()?.toString()
@@ -662,8 +681,8 @@ function showRefTip(a: Element, id: string) {
       <p v-if="highlightsOnly && !excerpts.size" class="loading">还没有高亮。在全文中选中文字，点击「高亮」即可收藏重点。</p>
       <template v-for="b in shownBody" :key="b.id">
         <header v-if="b.t === 'title'" :id="b.id" class="title">
-          <h1 v-html="mode === 'en' ? b.en : zhOf(b)" />
-          <p v-if="mode === 'both' && b.zh && b.zh !== b.en" class="sub" v-html="b.en" />
+          <h1 :style="titleAppearance.style" :title="titleAppearance.title" v-html="mode === 'en' ? b.en : zhOf(b)" />
+          <p v-if="mode === 'both' && b.zh && b.zh !== b.en" class="sub" :style="titleAppearance.style" v-html="b.en" />
           <PaperHead :meta="meta" :affiliations="doc.affiliations" :lang="mode" />
         </header>
         <section v-else-if="highlightsOnly && b.t !== 'h' && !contexts.has(b.id)" :id="b.id" class="excerpt"
@@ -678,8 +697,8 @@ function showRefTip(a: Element, id: string) {
         <details v-else-if="b.id === 'bib'" id="bib" class="refs">
           <summary><span v-html="mode === 'en' ? b.en : zhOf(b)" />（{{ refs.length }}）</summary>
           <ol>
-            <li v-for="r in refs" :id="r.id" :key="r.id">
-              <span v-html="r.en" />
+            <li v-for="r in refs" :id="r.id" :key="r.id" :style="refAppearance(r.id).style" :title="refAppearance(r.id).title">
+              <span class="ref-entry" v-html="r.en" />
               <template v-if="mode !== 'en' && refInfo[r.id]?.title_zh"><br><span class="ref-zh">{{ zhTitle(refInfo[r.id]!) }}</span></template>
               <PaperBadges :metrics="refInfo[r.id]?.metrics" small />
               <a v-if="refLink(r.id)" class="ref-open" :href="refLink(r.id)" target="_blank" rel="noopener">{{ refInfo[r.id]?.pdf || refInfo[r.id]?.paper ? '读原文' : '出处' }}</a>
@@ -885,4 +904,8 @@ article :deep(code.verbatim-block) { display: block; margin: 8px 0; padding: 10p
 .w-narrow .toc .ti { display: none; }
 .w-stack.m-both .h, .w-stack.m-both .p, .w-stack.m-both figcaption { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .w-stack.m-both .zh { order: -1; }
+</style>
+
+<style scoped>
+.refs .ref-entry :deep(a), .tip :deep(.paper-ref-card a) { color: inherit; }
 </style>

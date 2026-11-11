@@ -14,34 +14,8 @@ export interface PaperMetrics {
 /** kind 决定配色：award 金、tier 紫（Oral / Spotlight）、cited 红（高被引）、top 蓝（顶会） */
 export interface Badge { kind: 'award' | 'tier' | 'cited' | 'top'; label: string; tip: string }
 
-/** CSRankings 收录的各方向顶级会议（AI、机器学习、视觉、NLP、Web 与检索、数据挖掘、人机交互、软件工程、机器人） */
-const TOP: [string, RegExp][] = [
-  ['NeurIPS', /NeurIPS|Neural Information Processing Systems|\bNIPS\b/i],
-  ['ICML', /\bICML\b|International Conference on Machine Learning/i],
-  ['ICLR', /\bICLR\b|Learning Representations/i],
-  ['AAAI', /\bAAAI\b/],
-  ['IJCAI', /\bIJCAI\b|International Joint Conference on Artificial Intelligence/i],
-  ['CVPR', /\bCVPR\b|Computer Vision and Pattern Recognition/i],
-  ['ICCV', /\bICCV\b|International Conference on Computer Vision(?! (and|Theory|Systems))/i],
-  ['ECCV', /\bECCV\b|European Conference on Computer Vision/i],
-  ['EMNLP', /\bEMNLP\b|Empirical Methods in Natural Language Processing/i],
-  ['NAACL', /\bNAACL\b|North American Chapter of the Association for Computational Linguistics/i],
-  ['ACL', /\bACL\b|Annual Meeting of the Association for Computational Linguistics/i],
-  ['WWW', /\bWWW\b|The Web Conference|World Wide Web Conference/i],
-  ['SIGIR', /\bSIGIR\b/],
-  ['KDD', /\bKDD\b|Knowledge Discovery and Data Mining/i],
-  ['CHI', /\bCHI\b|Human Factors in Computing Systems/i],
-  ['UIST', /\bUIST\b|User Interface Software and Technology/i],
-  ['ICSE', /\bICSE\b|International Conference on Software Engineering/i],
-  ['FSE', /\bFSE\b|Foundations of Software Engineering/i],
-  ['ICRA', /\bICRA\b|International Conference on Robotics and Automation/i],
-  ['RSS', /Robotics: Science and Systems/i],
-]
-
-export function topVenue(v?: PaperVenue | null): string | null {
-  if (!v || v.workshop || /workshop|findings|companion|demo|student/i.test(v.name)) return null
-  return TOP.find(([, re]) => re.test(v.name))?.[0] ?? null
-}
+export { topVenue } from './paperAppearance'
+import { topVenue } from './paperAppearance'
 
 /** venue 给了就用它（正文论文的发表位置在 paper.meta.json），否则用 metrics 里查到的 */
 export function paperBadges(m?: PaperMetrics | null, venue?: PaperVenue | null): Badge[] {

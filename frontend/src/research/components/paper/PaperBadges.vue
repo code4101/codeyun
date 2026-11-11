@@ -4,8 +4,8 @@ import type { PaperVenue } from './PaperHead.vue'
 import { citeText, citeTip, paperBadges, type PaperMetrics } from './paperBadges'
 
 /** 论文的被引次数和勋章（最佳论文、Oral/Spotlight、高被引、顶会），悬停看依据。small：参考文献列表里用的小号。 */
-const props = defineProps<{ metrics?: PaperMetrics | null; venue?: PaperVenue | null; small?: boolean }>()
-const badges = computed(() => paperBadges(props.metrics, props.venue))
+const props = defineProps<{ metrics?: PaperMetrics | null; venue?: PaperVenue | null; small?: boolean; hideVenueBadges?: boolean }>()
+const badges = computed(() => paperBadges(props.metrics, props.venue).filter(b => !props.hideVenueBadges || (b.kind !== 'top' && b.kind !== 'tier')))
 </script>
 
 <template>
@@ -22,8 +22,8 @@ const badges = computed(() => paperBadges(props.metrics, props.venue))
 .pb-cite, a.pb-cite { color: #374151; font-weight: 600; text-decoration: none; }
 a.pb-cite[href]:hover { color: #1d4ed8; text-decoration: underline; }
 .pb-badge { padding: 0 6px; border: 1px solid; border-radius: 9px; white-space: nowrap; cursor: help; }
-.pb-badge.award { color: #92400e; background: #fef3c7; border-color: #f59e0b; font-weight: 600; }
+.pb-badge.award { color: #b91c1c; background: #fee2e2; border-color: #fca5a5; font-weight: 600; }
 .pb-badge.tier { color: #6b21a8; background: #f3e8ff; border-color: #c084fc; }
 .pb-badge.cited { color: #b91c1c; background: #fee2e2; border-color: #fca5a5; }
-.pb-badge.top { color: #1e40af; background: #dbeafe; border-color: #93c5fd; }
+.pb-badge.top { color: #7e22ce; background: #f3e8ff; border-color: #c084fc; }
 </style>

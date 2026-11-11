@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import re
 from pathlib import Path
 
@@ -21,8 +22,15 @@ def load_study(video_id: str) -> dict:
     media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
     transcript = (json.loads((directory / "subtitles.json").read_text(encoding="utf-8"))
                   if (directory / "subtitles.json").exists() else {'source': 'pending', 'segments': []})
+    reviewed = False
+    reviewed_path = directory / 'reviewed-subtitles.json'
+    if reviewed_path.exists() and (directory / 'subtitles.json').exists():
+        candidate = json.loads(reviewed_path.read_text(encoding='utf-8'))
+        if candidate.get('base_sha256') == hashlib.sha256((directory / 'subtitles.json').read_bytes()).hexdigest():
+            transcript = candidate
+            reviewed = True
     timing_path = directory / 'timing.json'
-    if timing_path.exists():
+    if timing_path.exists() and not reviewed:
         timing = json.loads(timing_path.read_text(encoding='utf-8')).get('segments', [])
         for original, aligned in zip(transcript['segments'], timing):
             if original['text'] == aligned['text']:

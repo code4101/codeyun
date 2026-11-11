@@ -104,11 +104,18 @@ def prepare_bilibili_subtitles(video_id: str, *, progress=lambda message: None) 
                 from backend.core.video_study_import import transcribe_local_video
                 from backend.core.settings import get_settings
                 progress('后台补齐字幕：正在下载并本机转写')
-                result = download_bilibili_media(f'https://www.bilibili.com/video/{video_id}/', root_dir=directory,
-                                                 browser=connect_codeyun_dp_browser())
-                media['video_path'] = result.video_path
-                write_asset(directory, 'media', media)
-                transcript = transcribe_local_video(Path(result.video_path), get_settings().data_dir / 'models' / 'wechat-sensevoice-int8-20240717')
+                path = Path(media['video_path']) if media.get('video_path') else None
+                if path is None or not path.is_file():
+                    archive = Path(media['archive_root']) if media.get('archive_root') else None
+                    options = {'work_dir': archive / '.subtitle-work'} if archive else {}
+                    result = download_bilibili_media(f'https://www.bilibili.com/video/{video_id}/',
+                        root_dir=archive or directory, browser=connect_codeyun_dp_browser(), **options)
+                    path = Path(result.video_path)
+                    media['video_path'] = str(path)
+                    if archive:
+                        media['media_root'] = str(archive)
+                    write_asset(directory, 'media', media)
+                transcript = transcribe_local_video(path, get_settings().data_dir / 'models' / 'wechat-sensevoice-int8-20240717')
             if not transcript['segments']:
                 raise ValueError('没有获得可用字幕')
             write_asset(directory, 'subtitles', transcript)

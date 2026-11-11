@@ -84,7 +84,7 @@ def personal_subtitles(video_id: str, owner_id: int, *, texts: list[str] | None 
     with FileLock(str(path) + '.lock', timeout=10):
         saved = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {'revision': 0, 'segments': source}
         if texts is None:
-            return saved
+            return saved if saved['revision'] else {'revision': 0, 'segments': source}
         if revision != saved['revision']:
             raise ValueError('字幕已在另一个窗口更新，请刷新后重新编辑')
         if len(texts) != len(source) or any(len(t) > 5000 for t in texts):

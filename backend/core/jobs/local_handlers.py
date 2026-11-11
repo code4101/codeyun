@@ -1048,6 +1048,21 @@ def run_video_study_archive(context, payload):
     from backend.core.video_study_archive import archive_video_collection
     result = archive_video_collection(payload['folder_id'], payload['root_dir'],
         progress=lambda message: context.heartbeat(message=message))
+    if payload.get('close_session_tab'):
+        import json
+        from pathlib import Path
+        from backend.core.dp_browser import connect_codeyun_dp_browser
+        marker = Path(payload['root_dir']) / 'browser-tab.json'
+        if marker.exists():
+            try:
+                tab = connect_codeyun_dp_browser().get_tab(json.loads(marker.read_text())['tab_id'])
+                if tab and tab.url.startswith('https://www.bilibili.com/'):
+                    tab.close()
+            except Exception:
+                pass
+            marker.unlink(missing_ok=True)
+    if result['failed']:
+        raise RuntimeError(f"完整下载 {len(result['done'])}/{result['total']}，{len(result['failed'])} 项未完成，详见归档状态文件")
     return {'total': result['total'], 'done': len(result['done']), 'failed': len(result['failed']), 'root': result['root']}
 
 register_local_job(LocalJobSpec(job_type='video_study_archive', title='下载视频系列到数据盘',

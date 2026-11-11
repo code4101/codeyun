@@ -46,6 +46,7 @@ const menuIcon = computed(() => props.node.key === 'admin-tools'
   : props.node.icon ? iconComponents[props.node.icon] : undefined)
 
 const handleTitleClick = (event: MouseEvent) => {
+  if (props.node.disabled) return
   const path = getDirectoryNodeEntryPath(props.node)
   if (path) {
     emit('titleNavigate', path, event)
@@ -55,7 +56,7 @@ const handleTitleClick = (event: MouseEvent) => {
 
 <template>
   <template v-if="node.menuItemsInline">
-    <el-menu-item
+    <el-menu-item :disabled="node.disabled"
       v-for="item in node.menuItems"
       :key="item.path"
       :index="item.path"
@@ -71,7 +72,7 @@ const handleTitleClick = (event: MouseEvent) => {
     />
   </template>
 
-  <el-sub-menu v-else-if="isDirectorySubmenu(node)" :index="node.key">
+  <el-sub-menu :disabled="node.disabled" v-else-if="isDirectorySubmenu(node)" :index="node.key">
     <template #title>
       <el-icon v-if="menuIcon" class="directory-menu-icon" aria-hidden="true"><component :is="menuIcon" /></el-icon>
       <span
@@ -83,7 +84,7 @@ const handleTitleClick = (event: MouseEvent) => {
       </span>
       <span v-else>{{ node.title }}</span>
     </template>
-    <el-menu-item
+    <el-menu-item :disabled="node.disabled"
       v-for="item in node.menuItems.length > 1 ? node.menuItems : []"
       :key="item.path"
       :index="item.path"
@@ -98,7 +99,7 @@ const handleTitleClick = (event: MouseEvent) => {
     />
   </el-sub-menu>
 
-  <el-menu-item v-else-if="node.menuItems[0]" :index="node.menuItems[0].path">
+  <el-menu-item :disabled="node.disabled" v-else-if="node.menuItems[0]" :index="node.menuItems[0].path">
     <el-icon v-if="menuIcon" class="directory-menu-icon" aria-hidden="true"><component :is="menuIcon" /></el-icon>
     <template #title>{{ node.menuItems[0].title }}</template>
   </el-menu-item>

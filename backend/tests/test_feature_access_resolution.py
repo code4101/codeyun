@@ -31,7 +31,7 @@ def test_targeted_resolution_matches_full_context(subject):
     policies = [(None, None), ({}, {})]
     for _ in range(15):
         policies.append(tuple({
-            key: rng.choice(["allow", "deny", "inherit"])
+            key: rng.choice(["allow", "hidden", "deny", "inherit"])
             for key in rng.sample(keys, min(40, len(keys)))
         } for _ in range(2)))
     for anonymous, member in policies:
@@ -74,3 +74,33 @@ def test_unknown_feature_never_granted_even_to_superuser():
     user = SimpleNamespace(id=7, is_superuser=True)
     assert not access.is_feature_access_allowed(session, feature_key="unknown", current_user=user)
     assert session.reads == []
+
+
+@pytest.mark.parametrize("subject", ["anonymous", "member", "superuser"])
+def test_hidden_allows_direct_access_and_deny_remains_visible(subject):
+    user = None if subject == "anonymous" else SimpleNamespace(
+        id=7, username="member", is_superuser=subject == "superuser",
+    )
+    policy = {"home": "hidden", "author-contact": "deny"}
+    session = PolicySession(policy, policy if subject == "superuser" else None)
+    context = access.build_feature_access_subject_context(session, current_user=user)
+    hidden = context["flat_items"]["home"]
+    denied = context["flat_items"]["author-contact"]
+    assert hidden["effective_value"] is True
+    assert hidden["visible"] is False
+    assert hidden["effective_decision"] == "hidden"
+    assert denied["effective_value"] is False
+    assert denied["visible"] is True
+    assert denied["effective_decision"] == "deny"
+    assert access.is_feature_access_allowed(session, feature_key="home", current_user=user)
+
+
+def test_hidden_group_hides_descendants_without_revoking_access():
+    session = PolicySession({"tools": "hidden", "tools.password-generator": "allow"})
+    context = access.build_feature_access_subject_context(session, current_user=None)
+    child = context["flat_items"]["tools.password-generator"]
+    assert child["visible"] is False
+    assert child["effective_value"] is True
+    assert access.is_feature_access_allowed(
+        session, feature_key="tools.password-generator", current_user=None,
+    )
