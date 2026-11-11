@@ -294,6 +294,7 @@ class DirectStore:
             raise ValueError('轮次不属于当前聊天')
         if turn['status'] not in {'failed', 'interrupted'}:
             raise ValueError('只能重试已失败或中断的任务')
+        self.retry_delivery_receipts(key, turn_id)  # validate provenance before queueing
         with self.transaction(write=False) as conn:
             successor = conn.execute('SELECT id FROM turns WHERE chat_key=? AND replay_of=? ORDER BY id DESC LIMIT 1',
                                      (key, turn_id)).fetchone()
@@ -486,6 +487,33 @@ class DirectStore:
 
     def turn(self, turn_id: int) -> dict | None:
         return self._one_turn('SELECT * FROM turns WHERE id=?', (turn_id,))
+
+    def retry_delivery_receipts(self, key: str, turn_id: int) -> list[dict]:
+        """Actual sends across a task's replay lineage, oldest attempt first.
+
+        Each retry may fail before sending anything. Looking only at its direct
+        parent would erase earlier successful delivery and invite duplicates.
+        Read one consistent snapshot; reject broken/cross-chat/cyclic provenance
+        rather than quietly returning an incomplete delivery history.
+        """
+        lineage, seen = [], set()
+        with self.transaction(write=False) as conn:
+            current = turn_id
+            while current is not None:
+                if current in seen or len(seen) >= 64:
+                    raise ValueError('重试任务链循环或超过 64 轮，无法完整核验历史送达')
+                seen.add(current)
+                row = conn.execute('SELECT chat_key,replay_of FROM turns WHERE id=?', (current,)).fetchone()
+                if row is None or row['chat_key'] != key:
+                    raise ValueError('重试任务链缺失或不属于当前聊天')
+                lineage.append(current)
+                current = row['replay_of']
+            receipts = []
+            for ancestor in reversed(lineage):
+                receipts.extend(dict(row) for row in conn.execute(
+                    'SELECT id,turn_id,kind,text,status FROM sends WHERE turn_id=? AND chat_key=? ORDER BY id',
+                    (ancestor, key)))
+        return receipts
 
     def latest_turn(self, key: str) -> dict | None:
         return self._one_turn('SELECT * FROM turns WHERE chat_key=? ORDER BY id DESC LIMIT 1', (key,))

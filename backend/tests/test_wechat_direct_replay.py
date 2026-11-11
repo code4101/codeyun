@@ -83,6 +83,47 @@ def test_retry_does_not_promote_original_member_request_to_owner(task):
     assert '"status": "failed"' in task.relay.calls[0]['text']
 
 
+def test_repeated_retry_keeps_delivery_from_first_attempt(task, tmp_path):
+    first = task.original['id']
+    send = task.store.begin_send(task.chat['key'], '首次已发送的成品.html', kind='file', turn_id=first)
+    task.store.finish_send(send, 'sent', {'verified': True})
+    queue(task)
+    assert task.worker.step() == 'failed'  # retry also fails at original-download gate
+    second = task.store.latest_turn(task.chat['key'])['id']
+    assert second != first and task.relay.calls == []
+    path = tmp_path / 'game.html'
+    path.write_text('<html>原件恢复</html>', encoding='utf-8')
+    task.worker.enrich = lambda messages, *a, **kw: [{**m, 'attachments': {
+        'kind': 'file', 'status': 'loaded', 'files': [{'path': str(path)}]}}
+        if m['local_id'] == 1 else m for m in messages]
+    task.store.queue_turn_retry(task.chat['key'], second, events_path=task.archive.path)
+    assert task.worker.step() == 'replied'
+    prompt = task.relay.calls[0]['text']
+    assert '首次已发送的成品.html' in prompt
+    receipts = task.store.retry_delivery_receipts(task.chat['key'], second)
+    assert any(r['id'] == send and r['turn_id'] == first and r['status'] == 'sent' for r in receipts)
+    assert [r['turn_id'] for r in receipts] == sorted(r['turn_id'] for r in receipts)
+    assert task.worker.step() == 'idle' and len(task.relay.calls) == 1
+
+
+def test_retry_history_rejects_missing_or_cross_chat_provenance(task):
+    with pytest.raises(ValueError, match='不属于当前聊天'):
+        task.store.retry_delivery_receipts('other-chat', task.original['id'])
+    with pytest.raises(ValueError, match='缺失'):
+        task.store.retry_delivery_receipts(task.chat['key'], 2**62)
+
+
+def test_corrupt_retry_cycle_never_returns_partial_delivery_history(task):
+    # Simulate persisted corruption; production callers cannot set replay_of.
+    with task.store.transaction() as conn:
+        conn.execute('UPDATE turns SET replay_of=id WHERE id=?', (task.original['id'],))
+    with pytest.raises(ValueError, match='循环'):
+        task.store.retry_delivery_receipts(task.chat['key'], task.original['id'])
+    with pytest.raises(ValueError, match='循环'):
+        queue(task)
+    assert task.store.pending_manual_reply(task.chat['key']) is None
+
+
 def test_uncertain_delivery_blocks_retry_instead_of_duplicate_sending(task):
     send = task.store.begin_send(task.chat['key'], '可能已发出', kind='reply', turn_id=task.original['id'])
     task.store.finish_send(send, 'uncertain')

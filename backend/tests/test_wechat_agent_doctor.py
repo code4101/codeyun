@@ -1,5 +1,6 @@
 from backend.core.messaging.wechat_agent_doctor import build_diagnostics
 import time
+import pytest
 
 
 def healthy(tmp_path):
@@ -86,6 +87,7 @@ def test_desktop_observation_reports_blocker_without_masking_account_evidence(tm
     from backend.core.messaging import wechat_agent, wechat_agent_doctor as api
     from backend.core.messaging.wechat_direct import config
     from backend.core.devices import desktop_input
+    from backend.core.messaging.wechat_vision import window
     state, chats = healthy(tmp_path)
     state['native_transport'].update(pids=[12, 13], unverified_accounts=['bot'])
     monkeypatch.setattr(wechat_agent, 'wechat_agent_status', lambda: state)
@@ -95,6 +97,7 @@ def test_desktop_observation_reports_blocker_without_masking_account_evidence(tm
             raise OSError('diagnostics unavailable')
         return {'target_pid': target_pid, 'state': 'blocked', 'reason': 'different_windows_session'}
     monkeypatch.setattr(desktop_input, 'desktop_input_status', observe)
+    monkeypatch.setattr(window, 'observe_process_windows', lambda pid: {'target_pid': pid, 'windows': [], 'errors': []})
     result = api.diagnose_wechat_agent()
     assert {item['code'] for item in result['findings']} == {'account_identity_unverified', 'desktop_input_blocked'}
     assert result['desktop_observations'][1] == {'target_pid': 13, 'state': 'unknown', 'error_type': 'OSError'}
@@ -117,3 +120,29 @@ def test_failed_delivery_identifies_receipts_without_requiring_turn_status(tmp_p
     result = build_diagnostics(state, chats)
     assert not result['ok']
     assert result['findings'][0]['failed_send_ids'] == [35]
+
+
+@pytest.mark.parametrize('executor_session, expected', [(0, 'different_session'), (2, 'same_session'), (None, 'unknown')])
+def test_executor_session_is_not_inferred_from_diagnostic_caller(tmp_path, monkeypatch, executor_session, expected):
+    from backend.core.messaging import wechat_agent, wechat_agent_doctor as api
+    from backend.core.messaging.wechat_direct import config
+    from backend.core.devices import desktop_input
+    from backend.core.messaging.wechat_vision import window
+    state, chats = healthy(tmp_path)
+    state['external_worker'] = {'pid': 42}
+    state['native_transport']['pids'] = [12]
+    monkeypatch.setattr(wechat_agent, 'wechat_agent_status', lambda: state)
+    monkeypatch.setattr(config, 'load_config', lambda: {'chats': chats})
+    monkeypatch.setattr(desktop_input, 'desktop_input_status', lambda **kw: {
+        'process_id': 99, 'session_id': 2, 'target_pid': 12, 'target_session_id': 2,
+        'state': 'no_blocker_observed'})
+    def executor(pid):
+        assert pid == 42
+        return {'process_id': pid, 'session_id': executor_session}
+    monkeypatch.setattr(desktop_input, 'process_session_status', executor)
+    monkeypatch.setattr(window, 'observe_process_windows', lambda pid: {})
+    result = api.diagnose_wechat_agent()
+    assert result['executor_session']['process_id'] == 42
+    assert result['desktop_observations'][0]['executor_session_state'] == expected
+    assert result['desktop_observations'][0]['scope'] == 'diagnostic_caller'
+    assert [x['code'] for x in result['findings']] == (['executor_session_mismatch'] if executor_session == 0 else [])

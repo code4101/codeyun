@@ -12,6 +12,7 @@ from pathlib import Path
 
 from backend.core.messaging.wechat_media_delivery import reply_attachments, send_image, send_file
 from backend.core.messaging.wechat_reply_groups import reply_groups, quoted_group_text
+from backend.core.messaging.wechat_delivery_receipts import reject_negative_receipt
 
 DEFAULT_REPLY_LIMIT = 800
 
@@ -141,6 +142,7 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
                         raise
                     # 确定没发出：重试用尽也不冻结会话，提示一声后继续发后面的部分
                     result = _unsent_attachment_notice(sender, hook, kind, part, exc)
+            reject_negative_receipt(result)
             receipts.append(result)
             store.set_meta(f'reply_parts:{reply_id}', {'sent':len(receipts), 'total':len(plan.parts), 'sending':None})
         store.finish_reply(reply_id, 'sent', receipts[0] if len(receipts)==1 else {'parts':receipts})
@@ -175,7 +177,7 @@ def _unsent_attachment_notice(sender, hook: dict, kind: str, part: str, exc: Exc
 
 def send_quoted_part(quote_sender, hook: dict, local_id: int, part: str, stop_event, required: bool = False) -> dict | None:
     try:
-        return quote_sender(hook['chat_id'], local_id, part, sender_account_id=hook['account_id'], stop_event=stop_event)
+        return reject_negative_receipt(quote_sender(hook['chat_id'], local_id, part, sender_account_id=hook['account_id'], stop_event=stop_event))
     except Exception as exc:
         if required or getattr(exc, 'committed', None) is not False:
             raise
@@ -192,7 +194,7 @@ def _send_attachment_part(send, hook: dict, path: str, stop_event, retry_delay: 
     stop = stop_event or threading.Event()
     for attempt in range(MAX_RETRIES + 1):
         try:
-            return send(hook['chat_id'], path, sender_account_id=hook['account_id'], stop_event=stop_event)
+            return reject_negative_receipt(send(hook['chat_id'], path, sender_account_id=hook['account_id'], stop_event=stop_event))
         except Exception as exc:
             if (getattr(exc, 'committed', None) is not False or attempt == MAX_RETRIES
                     or stop.wait(RETRY_DELAY_SECONDS if retry_delay is None else retry_delay)):

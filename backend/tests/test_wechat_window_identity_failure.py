@@ -95,3 +95,21 @@ def test_capture_rechecks_enumerated_popup_before_reading_pixels(monkeypatch, po
     else:
         assert len(windows.capture()) == 1
     assert calls == [7]
+def test_readonly_window_inventory_preserves_races_and_omits_captions(monkeypatch):
+    import win32gui
+    from backend.core.messaging.wechat_vision import window as api
+    monkeypatch.setattr(api, 'find_main_window', lambda *a, **kw: 17)
+    monkeypatch.setattr(api, 'process_windows', lambda *a, **kw: [17, 18])
+    def rect(hwnd):
+        if hwnd == 18:
+            raise OSError('closed during observation')
+        return (10, 20, 310, 420)
+    monkeypatch.setattr(win32gui, 'GetWindowRect', rect)
+    monkeypatch.setattr(win32gui, 'GetClassName', lambda hwnd: 'test class')
+    monkeypatch.setattr(win32gui, 'IsWindowVisible', lambda hwnd: True)
+    monkeypatch.setattr(win32gui, 'IsIconic', lambda hwnd: False)
+    monkeypatch.setattr(win32gui, 'GetWindowText', lambda hwnd: (_ for _ in ()).throw(AssertionError('no caption reads')))
+    result = api.observe_process_windows(12)
+    assert result['windows'] == [{'hwnd': 17, 'class_name': 'test class', 'visible': True,
+        'minimized': False, 'width': 300, 'height': 400, 'main_candidate': True}]
+    assert result['errors'] == [{'hwnd': 18, 'phase': 'window_observation', 'error_type': 'OSError'}]

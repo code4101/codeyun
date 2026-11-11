@@ -128,6 +128,30 @@ def find_main_window(pid: int, *, include_hidden: bool = False) -> int:
     return mains[0]
 
 
+def observe_process_windows(pid: int) -> dict:
+    """Read-only window inventory for owner diagnostics; no capture, focus or input.
+
+    Omit captions/chat content. A matching window is only a locator candidate,
+    never proof of login or of an operable WeChat scene.
+    """
+    import win32gui
+    windows, errors = [], []
+    try:
+        main = find_main_window(pid, include_hidden=True)
+    except Exception as exc:
+        main = None
+        errors.append({'phase': 'main_window_identity', 'error_type': type(exc).__name__})
+    for hwnd in process_windows(pid, include_hidden=True):
+        try:
+            left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+            windows.append({'hwnd': hwnd, 'class_name': win32gui.GetClassName(hwnd),
+                'visible': bool(win32gui.IsWindowVisible(hwnd)), 'minimized': bool(win32gui.IsIconic(hwnd)),
+                'width': right - left, 'height': bottom - top, 'main_candidate': hwnd == main})
+        except Exception as exc:
+            errors.append({'hwnd': hwnd, 'phase': 'window_observation', 'error_type': type(exc).__name__})
+    return {'target_pid': pid, 'windows': windows, 'errors': errors}
+
+
 TRAY_ICON_NAME = '微信'
 TRAY_OVERFLOW_CLASS = 'TopLevelWindowForOverflowXamlIsland'
 

@@ -5,6 +5,38 @@ from backend.core.messaging.wechat_content import MessageContentResolver, attach
 from backend.core.messaging.wechat_direct.compose import render_event
 
 
+@pytest.mark.parametrize('failure, expected', [
+    (ValueError('引用链缺少中间消息'), '引用链缺少中间消息'),
+    (OSError('archive unavailable'), '引用原消息读取失败：OSError: archive unavailable'),
+    (None, '归档中未能定位被引用的原消息'),
+])
+def test_quote_resolution_failure_remains_a_material_gate(failure, expected):
+    """A failed quote lookup must not turn into an ordinary text-only question."""
+    def read(*identity):
+        if failure is not None:
+            raise failure
+        return None
+    resolver = MessageContentResolver(clock=lambda: 100, quote_reader=read)
+    question = {'local_id': 10, 'timestamp': 100, 'message_type': 49,
+                'text': '<msg><appmsg><type>57</type><title>分析引用文件</title>'
+                        '<refermsg><svrid>123</svrid></refermsg></appmsg></msg>'}
+    try:
+        resolver.enrich([question], 'bot', 'room', private=False)
+        future = next(iter(resolver.quote_jobs.values()))
+        if failure is None:
+            future.result(timeout=3)
+        else:
+            with pytest.raises(type(failure)):
+                future.result(timeout=3)
+        ready = resolver.enrich([question], 'bot', 'room', private=False)
+        assert not attachments_loading(ready)
+        assert required_material_error(ready, ready) == expected
+        assert ready[0]['quoted_source']['attachments']['status'] == 'failed'
+        assert not resolver.attachment_jobs  # No invented original identity or GUI download.
+    finally:
+        resolver.close()
+
+
 def test_loaded_batch_needs_each_original_identity_not_just_one_readable_file(tmp_path):
     path = tmp_path / 'one.txt'
     path.write_text('original', encoding='utf-8')

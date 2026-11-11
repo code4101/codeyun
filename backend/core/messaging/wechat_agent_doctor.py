@@ -70,12 +70,34 @@ def build_diagnostics(status: dict, chats: list[dict]) -> dict:
 def diagnose_wechat_agent() -> dict:
     from backend.core.messaging.wechat_agent import wechat_agent_status
     from backend.core.messaging.wechat_direct.config import load_config
-    result = build_diagnostics(wechat_agent_status(), load_config()['chats'])
-    from backend.core.devices.desktop_input import desktop_input_status
+    status = wechat_agent_status()
+    result = build_diagnostics(status, load_config()['chats'])
+    from backend.core.devices.desktop_input import desktop_input_status, process_session_status
+    from backend.core.messaging.wechat_vision.window import observe_process_windows
     observations = []
+    executor = process_session_status((status.get('external_worker') or {}).get('pid'))
+    result['executor_session'] = executor
     for pid in result['native_transport'].get('pids', []):
         try:
-            observations.append(desktop_input_status(target_pid=pid))
+            observation = desktop_input_status(target_pid=pid)
+            # Desktop fields belong to the diagnostic caller. Only this separate
+            # comparison describes the real worker, whose thread desktop is unknown.
+            observation['scope'] = 'diagnostic_caller'
+            if executor.get('session_id') is not None and observation.get('target_session_id') is not None:
+                same = executor['session_id'] == observation['target_session_id']
+                observation['executor_session_state'] = 'same_session' if same else 'different_session'
+                if not same:
+                    result['findings'].append({'code': 'executor_session_mismatch',
+                        'detail': '机器人服务与微信处于不同 Windows 会话',
+                        'executor_pid': executor['process_id'], 'target_pid': pid})
+                    result['ok'] = False
+            else:
+                observation['executor_session_state'] = 'unknown'
+            try:
+                observation['window_inventory'] = observe_process_windows(pid)
+            except Exception as exc:
+                observation['window_inventory'] = {'error_type': type(exc).__name__, 'state': 'unknown'}
+            observations.append(observation)
         except Exception as exc:
             observations.append({'target_pid': pid, 'state': 'unknown', 'error_type': type(exc).__name__})
     result['desktop_observations'] = observations

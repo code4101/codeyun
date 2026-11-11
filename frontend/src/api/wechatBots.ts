@@ -52,6 +52,22 @@ export async function listWechatBots(): Promise<WechatBotList> {
   return response.data
 }
 
+export async function wechatTransportWarning(): Promise<string> {
+  const { data } = await api.get<{ findings: { code: string; detail: string }[] }>('/wechat-archive/agent/diagnostics')
+  const labels: Record<string, string> = {
+    service_stopped: '机器人服务未运行，当前无法自动收发微信。',
+    native_transport_unavailable: '微信进程不可用，当前无法实时收发。',
+    account_identity_unverified: '机器人账号在线身份尚未核验，当前无法确认实时收发；请检查该账号的微信登录状态。',
+    listener_failed: '微信消息接收失败：',
+    archive_poll_stale: '微信归档轮询已过期，当前无法确认实时收消息。',
+  }
+  for (const [code, label] of Object.entries(labels)) {
+    const finding = data.findings.find((item) => item.code === code)
+    if (finding) return label + (code === 'listener_failed' ? finding.detail : '')
+  }
+  return ''
+}
+
 export async function saveWechatBotGroupOrder(groups: string[]): Promise<void> {
   await api.put('/wechat-bots/group-order', { groups })
 }

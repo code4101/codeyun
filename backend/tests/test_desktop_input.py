@@ -42,3 +42,15 @@ def test_native_snapshot_is_serializable_and_observes_own_session():
     assert result['process_id'] == os.getpid()
     if os.name == 'nt':
         assert result['target_session_id'] == result['session_id']
+
+
+def test_executor_session_missing_or_stale_pid_stays_unknown(monkeypatch):
+    import os
+    assert api.process_session_status(None)['reason'] == 'process_unobserved'
+    if os.name == 'nt':
+        import win32ts
+        def gone(pid):
+            raise OSError('process exited')
+        monkeypatch.setattr(win32ts, 'ProcessIdToSessionId', gone)
+        result = api.process_session_status(42)
+        assert result == {'process_id': 42, 'state': 'unknown', 'error_type': 'OSError'}

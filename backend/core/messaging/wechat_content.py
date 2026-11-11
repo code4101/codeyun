@@ -184,48 +184,79 @@ def forwarded_file_required(message: dict) -> bool:
     return False
 
 
-def archived_quote_source(account: str, chat: str, server_id: int, *, max_depth: int = 3) -> dict | None:
-    """Resolve an exact quote in the same account and chat via the archive."""
+def archived_quote_source(account: str, chat: str, server_id: int, *, max_depth: int = 16) -> dict | None:
+    """Resolve exact quote dependencies, with cycle detection and shared-node reuse.
+
+    Ordinary multi-turn chains may exceed three replies. Bound independent
+    dimensions: depth, 64 unique archive lookups and 256 material messages.
+    Exceeding any budget fails closed, never drops original-file dependencies.
+    """
+    if type(max_depth) is not int or not 0 <= max_depth <= 64:
+        raise ValueError('引用解析深度须在 0 到 64 之间')
     from pyxllib.autogui.wechat_accounts import get_account_storage
+    storage = get_account_storage(account)
+    resolved, visiting, looked_up, materials = {}, set(), set(), set()
 
-    rows = get_account_storage(account).list_messages(
-        chat, server_id=server_id, limit=2, include_resources=False)['items']
-    if len(rows) != 1:
-        return None
-    row = rows[0]
-    result = {'local_id': row['local_id'], 'message_type': int(row['local_type']),
-            'text': row['message_text'], 'sender_id': row.get('sender_username'), 'timestamp': row['create_time']}
-    inputs = [result]
-    if result['sender_id'] == account:
-        from backend.core.messaging.wechat_agent import agent_root
-        from backend.core.messaging.wechat_direct.config import chat_key
-        from backend.core.messaging.wechat_direct.store import DirectStore
-        inputs = DirectStore(agent_root() / 'direct.sqlite').reply_inputs(
-            chat_key(chat), result['text'], events_path=agent_root() / 'events.sqlite')
-    from backend.core.messaging.wechat_agent import model_message
-    related = [m for m in inputs if m is not result]
-    # A member quoting another member can carry the same original dependency
-    # as a quote of a bot reply. Never silently truncate that chain.
-    for message in inputs:
-        quote = model_message(message).get('quote') or {}
-        if not quote:
-            continue
-        ref = str(quote.get('svrid') or '')
-        if not (ref.isascii() and ref.isdigit() and len(ref) <= 19 and 0 < int(ref) < 2**63):
-            raise ValueError('引用链中的原消息 ID 无效')
-        if max_depth <= 0:
-            raise ValueError('引用链超过解析深度，原附件依赖尚未完整核验')
-        nested = archived_quote_source(account, chat, int(ref), max_depth=max_depth-1)
-        if nested is None:
-            raise ValueError('引用链中的原消息未能定位，附件依赖尚未完整核验')
-        # Keep the complete intermediate message, not just its file dependency.
-        # Flatten sources once so rendering and acquisition do not repeat an
-        # increasingly nested copy of the same historical chain.
-        related.append({k: v for k, v in nested.items() if k != 'related_sources'})
-        related.extend(nested.get('related_sources', []))
-    result['related_sources'] = list({m['local_id']: m for m in related}.values())
-    return result
+    def resolve(server_id, depth):
+        if server_id in visiting:
+            raise ValueError('引用链存在循环，原附件依赖尚未完整核验')
+        if server_id in resolved:
+            result, height = resolved[server_id]
+            if height > depth:
+                raise ValueError('引用链超过解析深度，原附件依赖尚未完整核验')
+            return result, height
+        if len(looked_up) >= 64:
+            raise ValueError('引用链超过 64 条原消息，尚未完整核验')
+        looked_up.add(server_id)
+        visiting.add(server_id)
+        height = 0
+        try:
+            rows = storage.list_messages(
+                chat, server_id=server_id, limit=2, include_resources=False)['items']
+            if len(rows) != 1:
+                return None, 0
+            row = rows[0]
+            result = {'local_id': row['local_id'], 'message_type': int(row['local_type']),
+                    'text': row['message_text'], 'sender_id': row.get('sender_username'), 'timestamp': row['create_time']}
+            from backend.core.messaging.wechat_agent import model_message
+            inputs = [result]
+            if result['sender_id'] == account:
+                from backend.core.messaging.wechat_agent import agent_root
+                from backend.core.messaging.wechat_direct.config import chat_key
+                from backend.core.messaging.wechat_direct.store import DirectStore
+                inputs = [result, *DirectStore(agent_root() / 'direct.sqlite').reply_inputs(
+                    chat_key(chat), model_message(result)['text'], events_path=agent_root() / 'events.sqlite')]
+            related = [m for m in inputs if m is not result]
+            # A member quoting another member can carry the same original dependency
+            # as a quote of a bot reply. Never silently truncate that chain.
+            for message in inputs:
+                quote = model_message(message).get('quote') or {}
+                if not quote:
+                    continue
+                ref = str(quote.get('svrid') or '')
+                if not (ref.isascii() and ref.isdigit() and len(ref) <= 19 and 0 < int(ref) < 2**63):
+                    raise ValueError('引用链中的原消息 ID 无效')
+                if depth <= 0:
+                    raise ValueError('引用链超过解析深度，原附件依赖尚未完整核验')
+                nested, nested_height = resolve(int(ref), depth - 1)
+                height = max(height, nested_height + 1)
+                if nested is None:
+                    raise ValueError('引用链中的原消息未能定位，附件依赖尚未完整核验')
+                # Keep the complete intermediate message, not just its file dependency.
+                # Flatten sources once so rendering and acquisition do not repeat an
+                # increasingly nested copy of the same historical chain.
+                related.append({k: v for k, v in nested.items() if k != 'related_sources'})
+                related.extend(nested.get('related_sources', []))
+            result['related_sources'] = list({m['local_id']: m for m in related}.values())
+            materials.update(m['local_id'] for m in [result, *result['related_sources']])
+            if len(materials) > 256:
+                raise ValueError('引用链原材料超过 256 条，尚未完整核验')
+            resolved[server_id] = (result, height)
+            return result, height
+        finally:
+            visiting.remove(server_id)
 
+    return resolve(server_id, max_depth)[0]
 
 def attachment_failure(error, diagnostics=None) -> dict:
     """Retain failure-time evidence and put its reason before bounded error prose.

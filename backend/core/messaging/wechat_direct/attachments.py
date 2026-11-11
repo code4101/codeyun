@@ -186,11 +186,15 @@ def send_one(chat: dict, item: dict, *, attachment_sender, verify, stop_event, w
         try:
             receipt = attachment_sender(chat['chat_id'], item['path'], sender_account_id=chat['account_id'],
                                         kind=item['kind'], stop_event=stop_event)
+            from backend.core.messaging.wechat_delivery_receipts import reject_negative_receipt
+            reject_negative_receipt(receipt)
             attempts.append({'result': 'sent'})
             return {'status': 'sent', 'receipt': receipt, 'attempts': attempts}
         except Exception as exc:
             committed = getattr(exc, 'committed', None)
             entry = {'error': f'{type(exc).__name__}: {exc}'[:300], 'committed': committed}
+            if isinstance(getattr(exc, 'receipt', None), dict):
+                entry['receipt'] = exc.receipt
             if isinstance(getattr(exc, 'diagnostics', None), dict):
                 entry['diagnostics'] = exc.diagnostics
             attempts.append(entry)

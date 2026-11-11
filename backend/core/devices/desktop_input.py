@@ -11,6 +11,25 @@ import os
 import time
 
 
+def process_session_status(process_id: int | None) -> dict:
+    """Observe an executor's Windows session, independently of this caller.
+
+    Sharing a session does not establish its thread desktop or ability to input.
+    A stale PID or denied query remains unknown instead of implying session 0.
+    """
+    result = {'process_id': process_id, 'state': 'unknown'}
+    if not process_id:
+        return {**result, 'reason': 'process_unobserved'}
+    if os.name != 'nt':
+        return {**result, 'reason': 'windows_only'}
+    try:
+        import win32ts
+        return {**result, 'state': 'observed',
+                'session_id': win32ts.ProcessIdToSessionId(process_id)}
+    except Exception as exc:
+        return {**result, 'error_type': type(exc).__name__}
+
+
 def input_diagnostics(*, target_pid: int | None = None, target_hwnd: int | None = None) -> dict:
     """Best-effort, JSON-safe native input snapshot; diagnostics must never mask the error."""
     result = {'observed_at': time.time(), 'process_id': os.getpid(),

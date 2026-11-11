@@ -158,6 +158,24 @@ def image_event_inbox(inbox):
     inbox.add('@管家 看下这张图', mention=True)
 
 
+def test_download_failure_precedes_unavailable_model_adapter(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '不应调用'})
+    worker, inbox, _, store, sent, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0),
+        enrich=lambda messages, account, chat_id, private: [
+            {**m, 'attachments': {'status': 'failed', 'kind': 'image', 'error': '原图下载失败'}}
+            if m['seq'] == 1 else m for m in messages])
+    def unavailable(chat):
+        raise AssertionError('附件门禁通过前不应选择模型接口')
+    worker.relay_for = unavailable
+    image_event_inbox(inbox)
+    assert worker.step() == 'failed'
+    assert len(sent) == 1 and '工程下载未成功' in sent[0] and '原图下载失败' in sent[0]
+    assert store.latest_turn(chat['key'])['status'] == 'failed'
+    assert worker.step() == 'idle' and len(sent) == 1
+    assert relay.calls == []
+
+
 def test_image_wait_stays_300_but_thumbnail_does_not_bypass_original_gate(tmp_path):
     thumb = tmp_path / 'thumb.jpg'
     thumb.write_bytes(b'jpg')

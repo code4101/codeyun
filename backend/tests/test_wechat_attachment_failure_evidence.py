@@ -2,6 +2,25 @@ from backend.core.messaging.wechat_direct import attachments
 import pytest
 
 
+@pytest.mark.parametrize('committed,expected,calls', [(None, 'uncertain', 1), (False, 'failed', 2)])
+def test_explicit_negative_receipt_never_becomes_sent(committed, expected, calls):
+    from unittest.mock import Mock
+    receipt = {'ok': False, 'verified': False, 'committed': committed, 'reason': 'not confirmed'}
+    sender = Mock(return_value=receipt)
+    result = attachments.send_one({'chat_id': 'room', 'account_id': 'bot'},
+        {'kind': 'file', 'path': 'file'}, attachment_sender=sender, verify=lambda *a: None,
+        stop_event=None, wait=lambda *a: False, max_retries=1)
+    assert result['status'] == expected and sender.call_count == calls
+    assert all(entry['receipt'] == receipt for entry in result['attempts'])
+
+
+def test_negative_receipt_can_only_be_confirmed_by_archive_evidence():
+    result = attachments.send_one({'chat_id': 'room', 'account_id': 'bot'},
+        {'kind': 'file', 'path': 'file'}, attachment_sender=lambda *a, **kw: {'verified': False},
+        verify=lambda *a: 'sent', stop_event=None, wait=lambda *a: False)
+    assert result['status'] == 'sent' and result['receipt'] == {'readback': 'confirmed'}
+
+
 @pytest.mark.parametrize('title', ['a&amp;b.txt', '<![CDATA[a&b.txt]]>'])
 @pytest.mark.parametrize('digest', ['', '<md5>' + 'AB' * 16 + '</md5>'])
 def test_file_echo_decodes_titles_and_accepts_normalized_digest(title, digest):

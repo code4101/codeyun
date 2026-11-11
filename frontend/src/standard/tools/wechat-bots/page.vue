@@ -12,6 +12,8 @@
         </div>
       </transition>
     </div>
+    <el-alert v-if="transportWarning" class="transport-warning" :title="transportWarning" type="warning"
+              :closable="false" show-icon role="status" />
     <div v-loading="!loaded" class="wb-table" :style="controlWidths">
       <div class="wb-grid wb-head">
         <span class="cell">启用</span>
@@ -79,6 +81,7 @@ import {
   deleteWechatBotGroup,
   downloadWechatBotsXlsx,
   listWechatBots,
+  wechatTransportWarning,
   renameWechatBotGroup,
   saveWechatBotGroupOrder,
   saveWechatBotOrder,
@@ -102,6 +105,7 @@ const groupSettings = ref<Record<string, WechatBotGroupSettings>>({})
 const collapsed = ref(new Set<string>(readCollapsed()))
 const options = ref<WechatBotOptions | null>(null)
 const loaded = ref(false)
+const transportWarning = ref('')
 const downloading = ref(false)
 const saving = reactive<Record<string, boolean>>({})
 const listRef = ref<HTMLElement | null>(null)
@@ -184,7 +188,12 @@ function reportApply(result: GroupApplyResult, done: string) {
   }
 }
 
+let transportRead = 0
 async function load() {
+  const read = ++transportRead
+  // Transport availability is shared by all rows; show it once, independently
+  // of task activity and configuration reads. Never hide a failed status read.
+  const warning = wechatTransportWarning().catch(() => '实时收发状态暂不可读取。')
   try {
     const data = await listWechatBots()
     rows.value = data.rows
@@ -196,6 +205,8 @@ async function load() {
   } catch {
     showNotice('error', '读取失败')
   }
+  const status = await warning
+  if (read === transportRead) transportWarning.value = status
 }
 
 /** 执行一次修改；无论成败都重新读取，页面以后端为准。 */
@@ -443,6 +454,12 @@ onUnmounted(() => {
   overflow-x: auto;
   border: 1px solid var(--el-border-color-lighter);
   font-size: 12px;
+}
+
+.transport-warning {
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 8px;
 }
 
 .wb-head {
