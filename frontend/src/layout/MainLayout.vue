@@ -3,6 +3,7 @@ import { ref, computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import type { ComponentPublicInstance } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useUiPresentation } from '@/router/useUiPresentation';
+import { pendingNavigation } from '@/router/navigationPending';
 import {
   buildVisibleAppDirectory,
   findDirectoryNodeByMenuPath,
@@ -511,6 +512,10 @@ watch(
       </template>
       <WorkbenchPane class="page-shell-main" :scroll="route.meta.pageLayout === 'workspace' ? 'hidden' : 'auto'">
         <router-view />
+        <div v-if="pendingNavigation" class="page-navigation-loading" role="status" aria-live="polite">
+          <span class="page-navigation-spinner" aria-hidden="true"></span>
+          <span>正在加载页面…</span>
+        </div>
       </WorkbenchPane>
     </WorkbenchShell>
     <Teleport to="body">
@@ -526,6 +531,11 @@ watch(
 </template>
 
 <style scoped>
+.page-shell-main { position: relative; }
+.page-navigation-loading { position: absolute; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; gap: 10px; background: var(--el-bg-color, #fff); color: var(--el-text-color-secondary, #606266); font-size: 14px; }
+.page-navigation-spinner { width: 20px; height: 20px; border: 2px solid #d7dee8; border-top-color: var(--el-color-primary, #409eff); border-radius: 50%; animation: page-navigation-spin .9s linear infinite; }
+@keyframes page-navigation-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .page-navigation-spinner { animation: none; } }
 .navigation-loading { padding: 16px 12px; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.6; }
 .navigation-context-menu { position: fixed; z-index: 10000; box-sizing: border-box; width: 164px; padding: 4px; border: 1px solid #e4e7ed; border-radius: 6px; background: #fff; box-shadow: 0 4px 16px #0002; }
 .navigation-context-menu button { width: 100%; padding: 8px 12px; border: 0; border-radius: 3px; background: transparent; color: #303133; text-align: left; cursor: pointer; }

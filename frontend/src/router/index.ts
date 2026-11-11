@@ -18,6 +18,7 @@ import { useFeatureAccessStore } from '@/store/featureAccessStore'
 import { useUserStore } from '@/store/userStore'
 import { markBootPerf, markBootPerfAsync } from '@/utils/bootPerf'
 import { installRouteLoadRecovery } from '@/router/routeLoadRecovery'
+import { installNavigationPending } from '@/router/navigationPending'
 
 markBootPerf('router.module')
 
@@ -158,6 +159,7 @@ const router = createRouter({
   history: createWebHistory(),
   routes,
 })
+installNavigationPending(router)
 installRouteLoadRecovery(router)
 markBootPerf('router.after-create')
 

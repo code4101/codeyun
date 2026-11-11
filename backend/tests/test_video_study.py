@@ -15,7 +15,10 @@ def test_resource_catalog_lists_multiple_imports_and_requires_auth(tmp_path, mon
     for video_id, title in [('BV17C4P6CE5f', 'First'), ('BV1234567890', 'Second')]:
         directory = root / video_id
         directory.mkdir(parents=True)
-        (directory / 'media.json').write_text(json.dumps({'title': title, 'duration': 10}))
+        media = {'title': title, 'duration': 10}
+        if title == 'First':
+            media['owner'] = {'mid': 1, 'name': 'Uploader', 'face': 'https://i0.hdslb.com/bfs/face/avatar.jpg'}
+        (directory / 'media.json').write_text(json.dumps(media))
         # Catalog must not parse or return large transcripts or local media paths.
         (directory / 'subtitles.json').write_text('')
     (root / 'BV0000000000').mkdir()  # unfinished import
@@ -27,7 +30,9 @@ def test_resource_catalog_lists_multiple_imports_and_requires_auth(tmp_path, mon
     app.dependency_overrides[get_current_user_from_token] = lambda: object()
     items = client.get('/api/video-study').json()['items']
     assert {item['title'] for item in items} == {'First', 'Second'}
-    assert all(set(item) == {'id', 'title', 'duration'} for item in items)
+    assert all(set(item) == {'id', 'title', 'duration', 'owner'} for item in items)
+    assert next(item for item in items if item['title'] == 'First')['owner']['name'] == 'Uploader'
+    assert next(item for item in items if item['title'] == 'Second')['owner'] is None
 
 
 def test_study_stream_ranges_and_scoped_ticket(tmp_path, monkeypatch):

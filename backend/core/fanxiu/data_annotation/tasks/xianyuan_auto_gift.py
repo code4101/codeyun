@@ -244,13 +244,9 @@ def plan_xianyuan_gift_batch(item: Mapping[str, Any], person: Mapping[str, Any])
             'expected_favor_after': min(track_cap, current + quantity * gain)}
 
 
-def verify_xianyuan_gift_effect(batch, before, after, *, inventory_before, inventory_after,
+def validate_xianyuan_gift_observations(batch, before, after, *, inventory_before, inventory_after,
                                inventory_before_evidence, inventory_after_evidence):
-    """Prove one submitted gift against same-process inventory and native favor.
-
-    A failed observation must be reconciled against the original action; this
-    verifier never authorizes a second submission or accepts a GUI success alone.
-    """
+    """Validate observation provenance before interpreting any gift effect."""
     if batch.get('action') != 'gift' or int(batch.get('quantity') or 0) <= 0:
         raise ValueError('验账需要明确赠送批次')
     prior, current = before.get('runtime_debug', {}), after.get('runtime_debug', {})
@@ -283,6 +279,17 @@ def verify_xianyuan_gift_effect(batch, before, after, *, inventory_before, inven
         if len(people) != 1:
             raise RuntimeError('赠礼前后原生人物身份不符')
         matches.append(people[0])
+    return matches
+
+
+def verify_xianyuan_gift_effect(batch, before, after, *, inventory_before, inventory_after,
+                               inventory_before_evidence, inventory_after_evidence):
+    """Accept exactly the original batch's inventory and favor effect."""
+    matches = validate_xianyuan_gift_observations(batch, before, after,
+        inventory_before=inventory_before, inventory_after=inventory_after,
+        inventory_before_evidence=inventory_before_evidence,
+        inventory_after_evidence=inventory_after_evidence)
+    prior = before['runtime_debug']
     track = batch['progress_track']
     if int(matches[0].get(track, -1)) != batch['favor_before'] or int(matches[1].get(track, -1)) != batch['expected_favor_after']:
         raise RuntimeError('赠礼实际好感与当前批次预期不符，禁止重放')
@@ -424,6 +431,12 @@ def _execute_xianyuan_auto_gift_task(
                 context = runner._behavior_tree_context(ctx, ctx.get('asset_tree_path'), stop_event=stop_event)
                 recovered_rewards = yield from recover_current_npc_rewards(context,
                     task_id=payload.get('__scheduler_task_id') or STANDARD_JOB_ID)
+                if recovered_rewards and recovered_rewards.get('unapplied_action_id'):
+                    yield from leave_selected_npc_without_gifting(context)
+                    return {'ok': True, 'outcome': 'partial',
+                            'message': '原赠礼批次已核验未生效；本次仅结清原 action_id，等待新 attempt',
+                            'action_result': {'ok': True, 'verified': True, 'outcome': 'partial',
+                                'actions': [], 'unapplied_action_id': recovered_rewards['unapplied_action_id']}}
         admission = read_scheduler_batch_admission(
             task_id=payload.get('__scheduler_task_id') or STANDARD_JOB_ID,
             batch_seconds=600, release_seconds=120, protect_all=True,
@@ -491,6 +504,7 @@ __all__ = [
     "build_xianyuan_auto_gift_plan",
     "plan_xianyuan_gift_batch",
     "verify_xianyuan_gift_effect",
+    "validate_xianyuan_gift_observations",
     "xianyuan_auto_gift_next_time",
     "execute_xianyuan_auto_gift_task",
     "merge_xianyuan_job_scope",

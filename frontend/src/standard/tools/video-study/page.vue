@@ -45,7 +45,7 @@ function menuCommand(command: string) {
 }
 
 type Segment = { start: number; end: number; text: string }
-type Study = { title: string; duration: number; media_url: string; source_url: string; subtitle_source: string; segments: Segment[] }
+type Study = { title: string; duration: number; media_url: string; source_url: string; subtitle_source: string; subtitle_status: string; segments: Segment[] }
 const route = useRoute()
 const router = useRouter()
 function openResource(videoId: string) { void router.push({ query: { ...route.query, id: videoId } }) }
@@ -132,6 +132,24 @@ async function load() {
 let studyGeneration = 0
 watch(id, load)
 onMounted(load)
+// Refresh optional assets without reconnecting the player or changing its position.
+let assetsTimer: ReturnType<typeof setTimeout> | undefined
+let disposed = false
+async function refreshAssets() {
+  if (disposed) return
+  const videoId = id.value
+  if (study.value && study.value.subtitle_status !== 'ready') {
+    try {
+      const { data } = await api.get(`/video-study/${encodeURIComponent(videoId)}`)
+      if (!disposed && id.value === videoId && study.value) {
+        study.value = { ...study.value, segments: data.segments, subtitle_source: data.subtitle_source,
+          subtitle_status: data.subtitle_status, media_url: data.media_url }
+      }
+    } catch { /* A temporary connection failure must not interrupt playback. */ }
+  }
+  if (!disposed) assetsTimer = setTimeout(() => void refreshAssets(), 10000)
+}
+onMounted(() => { assetsTimer = setTimeout(() => void refreshAssets(), 10000) })
 let captionUrl = ''
 async function exportCaptions() {
   const result = await api.get(`/video-study/${id.value}/subtitles.vtt`, { responseType: 'blob' })
@@ -139,7 +157,7 @@ async function exportCaptions() {
   captionUrl = URL.createObjectURL(result.data)
   const a = document.createElement('a'); a.href = captionUrl; a.download = `${id.value}.vtt`; a.click()
 }
-onBeforeUnmount(() => { ++generation; ++studyGeneration; if (captionUrl) URL.revokeObjectURL(captionUrl) })
+onBeforeUnmount(() => { disposed = true; clearTimeout(assetsTimer); ++generation; ++studyGeneration; if (captionUrl) URL.revokeObjectURL(captionUrl) })
 </script>
 <template>
  <main class="study-workspace library-reader-theme-dialog is-reader-theme-standard">
@@ -155,7 +173,7 @@ onBeforeUnmount(() => { ++generation; ++studyGeneration; if (captionUrl) URL.rev
     <p v-if="connecting" class="hint">正在连接 B 站视频…</p>
     <DirectVideo v-if="source === 'local' || onlineUrl" :key="id + source" :video-id="id" :manifest="source === 'online' ? manifest : undefined" v-model:captions="overlayCaptions" :src="source === 'online' ? onlineUrl : study.media_url" @ready="setOnlineMedia" @time="sync" @error="error = '视频加载失败，请重新连接或切换视频来源'" />
    </section>
-   <template #subtitles="{ active: shown }"><TranscriptTool v-if="study" :key="id" editable :video-id="id" :segments="study.segments" :current="current" :active="shown" @seek="seek" /></template>
+   <template #subtitles="{ active: shown }"><TranscriptTool v-if="study" :key="id" editable :video-id="id" :segments="study.segments" :subtitle-status="study.subtitle_status" :current="current" :active="shown" @seek="seek" /></template>
    <template #comments><CommentsTool v-if="study && !isLocal" :key="id" :video-id="id" @seek="seek" /><p v-else class="hint">本地课程暂无评论</p></template>
   </DockWorkspace>
  </main>

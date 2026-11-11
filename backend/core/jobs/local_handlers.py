@@ -1014,7 +1014,7 @@ register_local_job(
 )
 
 register_local_job(LocalJobSpec(job_type='video_study_import', title='导入 B 站视频',
-                                handler=run_video_study_import, resource_key='video-study-import',
+                                handler=run_video_study_import, resource_key=lambda p: 'video-study-import:' + p['video_id'],
                                 cancellable=False))
 
 def run_chan_transcription(context, payload):
@@ -1023,4 +1023,14 @@ def run_chan_transcription(context, payload):
 
 register_local_job(LocalJobSpec(job_type='chan_transcription', title='禅课闲时字幕补齐',
                                 handler=run_chan_transcription, resource_key='video-study-import',
+                                cancellable=False))
+
+
+def run_video_study_subtitles(context, payload):
+    from backend.core.video_study_bilibili_import import prepare_bilibili_subtitles
+    return prepare_bilibili_subtitles(payload['video_id'], progress=lambda message: context.heartbeat(message=message))
+
+register_local_job(LocalJobSpec(job_type='video_study_subtitles', title='后台补齐视频字幕',
+                                handler=run_video_study_subtitles,
+                                resource_key=lambda p: 'video-study-subtitles:' + p['video_id'],
                                 cancellable=False))

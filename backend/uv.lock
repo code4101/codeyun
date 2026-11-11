@@ -2607,6 +2607,7 @@ source = { editable = "../../lingnet" }
 dependencies = [
     { name = "claude-agent-sdk" },
     { name = "fastapi" },
+    { name = "filelock" },
     { name = "pyte" },
     { name = "python-multipart" },
     { name = "uvicorn" },
@@ -2616,6 +2617,7 @@ dependencies = [
 requires-dist = [
     { name = "claude-agent-sdk", specifier = ">=0.2.165" },
     { name = "fastapi", specifier = ">=0.110.0" },
+    { name = "filelock", specifier = ">=3.0" },
     { name = "pyte", specifier = ">=0.8.2" },
     { name = "python-multipart", specifier = ">=0.0.9" },
     { name = "uvicorn", specifier = ">=0.30.0" },

@@ -1,4 +1,5 @@
 from backend.core import provider_quota
+import datetime as dt
 
 
 def test_selected_resource_maps_account_and_api_separately(monkeypatch):
@@ -22,3 +23,25 @@ def test_missing_observation_is_stale(monkeypatch):
     result = provider_quota.resource_quota('account:codex', [])
     assert result['stale'] is True
     assert result['scope'] == '账号'
+
+
+def test_manual_switch_reuses_recent_snapshot(monkeypatch):
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    monkeypatch.setattr(provider_quota, 'read_quota_data', lambda _: {'balance': 10, 'observed_at': now})
+    calls = []
+    monkeypatch.setattr('backend.core.openai_credit_usage.collect_openai_credit_snapshot', lambda: calls.append(1))
+    resources = [{'id': 'api-key', 'base_url': 'https://api.openai.com/v1'}]
+    assert provider_quota.refresh_resource_quota('api-key', resources)['data']['balance'] == 10
+    assert calls == []
+
+
+def test_forced_refresh_deduplicates_across_same_provider(monkeypatch):
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    monkeypatch.setattr(provider_quota, 'read_quota_data', lambda _: {'balance': 0, 'observed_at': now})
+    monkeypatch.setattr(provider_quota, '_refresh_attempts', {})
+    calls = []
+    monkeypatch.setattr('backend.core.openai_credit_usage.collect_openai_credit_snapshot', lambda: calls.append(1))
+    resources = [{'id': rid, 'base_url': 'https://api.openai.com/v1'} for rid in ('a', 'b')]
+    provider_quota.refresh_resource_quota('a', resources, force=True)
+    provider_quota.refresh_resource_quota('b', resources, force=True)
+    assert calls == [1]

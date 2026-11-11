@@ -24,13 +24,16 @@ def load_study(video_id: str) -> dict:
     return {"id": video_id, "title": media["title"], "duration": media["duration"],
             "source_type": "local" if video_id.startswith("local-") else "bilibili",
             "source_url": "" if video_id.startswith("local-") else f"https://www.bilibili.com/video/{video_id}/",
-            "subtitle_source": transcript["source"], "segments": transcript["segments"]}
+            "subtitle_source": transcript["source"], "segments": transcript["segments"],
+            "subtitle_status": ('ready' if transcript['source'] != 'pending' else
+                json.loads((directory / 'subtitle-status.json').read_text(encoding='utf-8')).get('status', 'pending')
+                if (directory / 'subtitle-status.json').exists() else 'pending')}
 
 
 def list_studies() -> list[dict]:
     """List imported resources without loading every video's full transcript.
 
-    Incomplete imports remain invisible until their metadata and transcript exist.
+    Metadata alone makes a resource visible; transcripts are optional background assets.
     The resource catalog is derived from assets, rather than a second hardcoded list.
     """
     root = get_settings().data_dir / "video-study"
@@ -41,10 +44,9 @@ def list_studies() -> list[dict]:
         if not directory.is_dir() or not re.fullmatch(STUDY_ID, directory.name):
             continue
         try:
-            if not (directory / "subtitles.json").is_file() and not directory.name.startswith('local-'):
-                continue
             media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
-            result.append({"id": directory.name, "title": media["title"], "duration": media["duration"]})
+            result.append({"id": directory.name, "title": media["title"], "duration": media["duration"],
+                           "owner": media.get('owner')})
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return result

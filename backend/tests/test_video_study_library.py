@@ -76,11 +76,20 @@ def test_bilibili_import_uses_subtitle_or_asr_and_reuses_result(tmp_path, monkey
     monkeypatch.setattr(media_download, 'download_bilibili_media', lambda *a, **kw: calls.append('download') or SimpleNamespace(video_path=str(tmp_path/'video.mp4')))
     monkeypatch.setattr(video_study_import, 'transcribe_local_video', lambda *a: calls.append('asr') or {
         'source':'local-test','segments':[{'start':1,'end':2,'text':'语音'}]})
+    from backend.core.jobs import local_runtime
+    queued=[]
+    monkeypatch.setattr(local_runtime, 'submit_local_job_once', lambda **kw: queued.append(kw))
     result=importer.import_bilibili_study('BV17C4P6CE5f')
+    assert calls == []
+    assert video_study.load_study(result['id'])['segments'] == []
+    assert video_study.list_studies()[0]['id'] == result['id']
+    assert queued[0]['job_type'] == 'video_study_subtitles'
+    importer.prepare_bilibili_subtitles(result['id'])
     assert result['title']=='Example'
     assert calls == ([] if platform_subtitle else ['download','asr'])
     assert video_study.load_study(result['id'])['segments'][0]['start']==1
     importer.import_bilibili_study(result['id'])
+    importer.prepare_bilibili_subtitles(result['id'])
     assert calls == ([] if platform_subtitle else ['download','asr'])
 
 
@@ -92,11 +101,23 @@ def test_group_api_requires_auth_and_remote_only_study_is_playable(tmp_path, mon
     monkeypatch.setattr(video_study,'get_settings',lambda: SimpleNamespace(data_dir=tmp_path))
     directory=video_study.study_directory('BV17C4P6CE5f');directory.mkdir(parents=True)
     (directory/'media.json').write_text(json.dumps({'title':'Remote','duration':10}))
-    (directory/'subtitles.json').write_text(json.dumps({'source':'bilibili:ai-zh','segments':[]}))
     app=FastAPI();app.include_router(router,prefix='/api/video-study');client=TestClient(app)
     assert client.get('/api/video-study/groups/bilibili').status_code==401
     assert client.post('/api/video-study/imports',json={'url':'BV17C4P6CE5f'}).status_code==401
     app.dependency_overrides[get_current_user_from_token]=lambda: SimpleNamespace(id=1)
     result=client.get('/api/video-study/BV17C4P6CE5f')
     assert result.status_code==200 and result.json()['media_url']==''
+    assert result.json()['segments'] == [] and result.json()['subtitle_status'] == 'pending'
     assert client.post('/api/video-study/imports',json={'url':'invalid'}).status_code==422
+
+
+def test_subtitle_failure_does_not_remove_imported_video(tmp_path, monkeypatch):
+    from backend.core import video_study_tools
+    monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    directory=video_study.study_directory('BV17C4P6CE5f');directory.mkdir(parents=True)
+    (directory/'media.json').write_text(json.dumps({'title':'Keep','duration':10,'aid':1,'cid':2}))
+    def fail(*a, **kw): raise RuntimeError('platform unavailable')
+    monkeypatch.setattr(video_study_tools, 'read_bilibili_api', fail)
+    with pytest.raises(RuntimeError): importer.prepare_bilibili_subtitles('BV17C4P6CE5f')
+    assert video_study.list_studies()[0]['title'] == 'Keep'
+    assert video_study.load_study('BV17C4P6CE5f')['subtitle_status'] == 'failed'

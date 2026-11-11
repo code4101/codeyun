@@ -83,6 +83,10 @@ class CodeYunHost(Host):
 
         return resource_quota(resource_id, self.list_resources() or [])
 
+    def refresh_resource_quota(self, resource_id: str, *, force: bool = False) -> dict[str, Any] | None:
+        from backend.core.provider_quota import refresh_resource_quota
+        return refresh_resource_quota(resource_id, self.list_resources() or [], force=force)
+
     def save_resource(self, resource_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
         return _save_model_resource(resource_id, fields)
 

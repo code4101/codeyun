@@ -155,7 +155,7 @@ function keydown(event: KeyboardEvent, row: ResourceRow, index: number) {
         <span class="row-leading">
           <slot name="icon" :node="row.node">
             <svg v-if="row.node.kind === 'directory'" class="chevron" :class="{ expanded: row.expanded }" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
-            <ResourceFileIcon v-else :name="row.node.name" />
+            <slot v-else name="file-icon" :node="row.node"><ResourceFileIcon :name="row.node.name" /></slot>
           </slot>
         </span>
         <span class="row-label"><slot name="label" :row="row">{{ row.label }}</slot></span>

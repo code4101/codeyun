@@ -144,3 +144,52 @@ def settle_xianyuan_gift_action(action_id, after, *, inventory_after, inventory_
                    verified_at=datetime.now().astimezone().isoformat(timespec='seconds'))
         _write(path, rows)
         return row
+
+
+def reconcile_unapplied_xianyuan_gift_action(action_id, after, *, inventory_after,
+        inventory_after_evidence, selected_page, scene_id):
+    """Close an original pending ID with a proven zero effect, never submit it.
+
+    An unchanged inventory alone is insufficient. After a 30 second drain the
+    exact original selection must still be interactive on #759, with unchanged
+    native favor and reward states in the original process. A partial effect,
+    closed page, popup or stale observation keeps the action pending.
+    """
+    import time
+    from backend.core.fanxiu.data_annotation.tasks.xianyuan_auto_gift import validate_xianyuan_gift_observations
+    from backend.core.fanxiu.instrumentation.xianyuan_gift_page import require_xianyuan_gift_selection
+    path = _path()
+    with FileLock(str(path) + '.lock', timeout=5):
+        rows = _read(path)
+        matches = [row for row in rows if row.get('action_id') == action_id]
+        if len(matches) != 1:
+            raise ValueError('赠礼原始回执不存在或不唯一')
+        row = matches[0]
+        if row.get('status') == 'not_applied':
+            return row
+        if row.get('status') != 'pending':
+            raise ValueError('仅未结赠礼可核验零效果')
+        people = validate_xianyuan_gift_observations(row['batch'], row['before'], after,
+            inventory_before=row['inventory_before'], inventory_after=inventory_after,
+            inventory_before_evidence=row['inventory_before_evidence'],
+            inventory_after_evidence=inventory_after_evidence)
+        submitted = datetime.fromisoformat(row['created_at']).timestamp()
+        if (scene_id != 759 or time.time() - submitted < 30
+                or after['runtime_updated_at'] < submitted + 30
+                or inventory_after_evidence['observed_at'] < submitted + 30
+                or selected_page.get('captured_at', 0) < inventory_after_evidence['completed_at']
+                or inventory_after != row['inventory_before']
+                or people[0].get(row['batch']['progress_track']) != row['batch']['favor_before']
+                or any(k not in p for p in people for k in
+                    ['favor', 'reset_favor', 'favor_level', 'reset_favor_level', 'rewards'])
+                or any(people[0].get(k) != people[1].get(k) for k in
+                    ['favor', 'reset_favor', 'favor_level', 'reset_favor_level', 'rewards'])):
+            raise RuntimeError('赠礼零效果证据不完整，保持原批次待核验')
+        require_xianyuan_gift_selection(selected_page, row['batch'],
+            expected_process=row['before']['runtime_debug'])
+        row.update(status='not_applied', after=after, inventory_after=inventory_after,
+            inventory_after_evidence=inventory_after_evidence, selected_page=selected_page,
+            reconciled_at=datetime.now().astimezone().isoformat(timespec='seconds'),
+            effect={'verified': True, 'quantity': 0, 'favor_delta': 0, 'reason': 'selection_retained_without_effect'})
+        _write(path, rows)
+        return row

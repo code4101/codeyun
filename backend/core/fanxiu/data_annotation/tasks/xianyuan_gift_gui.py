@@ -2,6 +2,7 @@
 import time
 from backend.core.fanxiu.activity.xianyuan_gift_receipts import (
     begin_xianyuan_gift_action, read_xianyuan_gift_actions, settle_xianyuan_gift_action,
+    reconcile_unapplied_xianyuan_gift_action,
 )
 from backend.core.fanxiu.instrumentation.backpack import read_backpack_item_counts
 from backend.core.fanxiu.instrumentation.xianyuan_atlas import read_xianyuan_atlas_runtime
@@ -13,6 +14,27 @@ from .storage_bag_auto_claim_policy import SELECTED_RESOURCE_JOB_ORDER
 
 
 SUPPORTED_GIFTS = {37092001: 4005, 37130904: 4013}
+
+
+def reconcile_selected_npc_gift_action(context, original):
+    """Read the original action after popup arbitration; never click Submit."""
+    scene = yield from context.wait_scene([760], wait=30)
+    batch = original['batch']
+    after = read_xianyuan_atlas_runtime(npc_ids=[batch['npc_id']])
+    stock, evidence = read_backpack_item_counts([batch['base_id']], manager_key='npc-gift-effects')
+    try:
+        return settle_xianyuan_gift_action(original['action_id'], after,
+            inventory_after=stock[batch['base_id']], inventory_after_evidence=evidence)
+    except RuntimeError:
+        # Layer fallback can return the original page instead of the requested
+        # result. Only a drained, unchanged exact selection proves no effect.
+        if int(scene) != 759:
+            scene = yield from context.wait_scene([759], wait=8)
+        if int(scene) != 759:
+            raise
+        return reconcile_unapplied_xianyuan_gift_action(original['action_id'], after,
+            inventory_after=stock[batch['base_id']], inventory_after_evidence=evidence,
+            selected_page=read_xianyuan_gift_page_snapshot(), scene_id=int(scene))
 
 
 def remember_verified_npc_gift(progress, receipt, *, base_id, remaining_quantity):
@@ -346,13 +368,29 @@ def claim_individual_selected_npc_rewards(context, before):
         yield from context.wait_scene_exact([762], timeout=10)
         if selected_npc_bag_recipient_reader(before)() is not True:
             raise RuntimeError('逐项领取前人物储物袋身份不符')
-        frame = context.cur_frame(update=True)
-        # The real full-frame OCR reads the decorative first glyph as 呵;
-        # 领取 is the stable action suffix and excludes every 已获取 cell.
-        # Scene recognition's scoped OCR cache omits the reward grid. Request
-        # full-frame tokens explicitly, retaining their actual click geometry.
-        match = select_text_match(find_text_matches(context.full_frame_ocr_tokens(frame),
-            '领取'), '领取', occurrence=0)
+        # The grid clips the third row below its viewport. Native pending state
+        # is not evidence that a claim control is visible. Scroll the annotated
+        # list without consuming anything until the control is fully exposed.
+        match = None
+        for scroll_round in range(5):
+            frame = context.cur_frame(update=True)
+            tokens = context.ocr_tokens_in_shapes(762, ['回礼列表'],
+                frame_data_url=frame, crop=True, padding=0)
+            # The decorative first glyph may read 呵; 领取 is the stable suffix
+            # and excludes 已获取 cells. All geometry belongs to this frame.
+            match = select_text_match(find_text_matches(tokens, '领取'), '领取', occurrence=0)
+            if match is not None:
+                break
+            if scroll_round == 4:
+                break
+            changed = yield from context.scroll_shape_content(762, '回礼列表', direction='down')
+            if observe() != prior:
+                raise RuntimeError('回礼滚动期间原生领取状态变化，停止当前点击意图')
+            yield from context.wait_scene_exact([762], timeout=10)
+            if selected_npc_bag_recipient_reader(before)() is not True:
+                raise RuntimeError('回礼滚动后人物储物袋身份不符')
+            if not changed:
+                break
         if match is None:
             raise RuntimeError('逐项回礼未在当前完整画面找到领取控件')
         context.click_frame_point(762, *match.point())
@@ -680,12 +718,12 @@ def recover_current_npc_rewards(context, *, task_id=STANDARD_JOB_ID):
     if pending:
         original = pending[0]
         batch = original['batch']
-        observed = read_xianyuan_atlas_runtime(npc_ids=[batch['npc_id']])
-        stock, evidence = read_backpack_item_counts([batch['base_id']], manager_key='npc-gift-effects')
-        receipt = settle_xianyuan_gift_action(original['action_id'], observed,
-            inventory_after=stock[batch['base_id']], inventory_after_evidence=evidence)
+        receipt = yield from reconcile_selected_npc_gift_action(context, original)
+        if receipt['status'] == 'not_applied':
+            return {**receipt['after'], 'unapplied_action_id': receipt['action_id']}
+        observed = receipt['after']
         record_verified_npc_gift_progress({'actions': [receipt],
-            'remaining_items': {batch['base_id']: stock[batch['base_id']]}})
+            'remaining_items': {batch['base_id']: receipt['inventory_after']}})
         if int(current) in (760, 761):
             from .theme_npc_gift import ThemeNpcGiftSpec, finish_npc_gift_result
             spec = ThemeNpcGiftSpec(observed['people'][0]['name'], batch['base_id'],
@@ -725,7 +763,8 @@ def execute_xianyuan_selected_gift_adapter(runner, ctx, payload, stop_event, pla
             result.setdefault('remaining_items', [
                 {'base_id': base_id, 'quantity': quantity}
                 for base_id, quantity in progress['remaining_items'].items()])
-            if result['outcome'] == 'complete' or result.get('yield_for_due_job') or payload.get('gift_probe_only'):
+            if (result['outcome'] == 'complete' or result.get('yield_for_due_job')
+                    or result.get('unapplied_action_id') or payload.get('gift_probe_only')):
                 return result
         result['bounded_cycle_limit'] = 32
         context = runner._behavior_tree_context(ctx, ctx.get('asset_tree_path'), stop_event=stop_event)
@@ -768,12 +807,13 @@ def run_xianyuan_selected_gift_adapter(runner, ctx, payload, stop_event, plan, *
         unresolved = [row for row in read_xianyuan_gift_actions() if row['status'] == 'pending']
         if unresolved:
             original = unresolved[0]
-            observed = read_xianyuan_atlas_runtime(npc_ids=[original['batch']['npc_id']])
-            stock, evidence = read_backpack_item_counts([original['batch']['base_id']], manager_key='npc-gift-effects')
-            recovered = settle_xianyuan_gift_action(original['action_id'], observed,
-                inventory_after=stock[original['batch']['base_id']], inventory_after_evidence=evidence)
+            recovered = yield from reconcile_selected_npc_gift_action(context, original)
+            if recovered['status'] == 'not_applied':
+                yield from leave_selected_npc_without_gifting(context)
+                return {'ok': True, 'verified': True, 'outcome': 'partial',
+                        'actions': receipts, 'unapplied_action_id': recovered['action_id']}
             remember_verified_npc_gift(progress, recovered,
-                base_id=original['batch']['base_id'], remaining_quantity=stock[original['batch']['base_id']])
+                base_id=original['batch']['base_id'], remaining_quantity=recovered['inventory_after'])
             record_verified_npc_gift_progress(progress)
         admission = read_scheduler_batch_admission(task_id=task_id,
             batch_seconds=600, release_seconds=120, protect_all=True,
@@ -824,11 +864,13 @@ def run_xianyuan_selected_gift_adapter(runner, ctx, payload, stop_event, plan, *
                 inventory_before=counts[base_id], inventory_before_evidence=before_evidence)
         yield from context.wait_click(759, '赠送', before_click=before_click)
         action = submission['action']
-        yield from context.wait_scene([760], wait=25)
-        after = read_xianyuan_atlas_runtime(npc_ids=[npc_id])
-        stocks, after_evidence = read_backpack_item_counts([base_id], manager_key='npc-gift-effects')
-        receipt = settle_xianyuan_gift_action(action['action_id'], after,
-            inventory_after=stocks[base_id], inventory_after_evidence=after_evidence)
+        receipt = yield from reconcile_selected_npc_gift_action(context, action)
+        if receipt['status'] == 'not_applied':
+            yield from leave_selected_npc_without_gifting(context)
+            return {'ok': True, 'verified': True, 'outcome': 'partial',
+                    'actions': receipts, 'unapplied_action_id': receipt['action_id']}
+        after = receipt['after']
+        stocks = {base_id: receipt['inventory_after']}
         receipts.append(receipt)
         if progress is not None:
             remember_verified_npc_gift(progress, receipt,

@@ -990,10 +990,10 @@ class XianqiaoTrialActions:
         result_settle_seconds: float = 0.2,
         result_confirmation_seconds: float = 3.0,
     ):
-        """识别 #362 战斗中状态并等待仙窍试炼结算画面。
+        """识别 #362/#419 战斗中状态并等待仙窍试炼结算画面。
 
-        #362 是持续数分钟的战斗中间态，不是异常，也不是挑战完成。函数可
-        以从 #362 等待到结算，也可在 Cell 恢复时直接接管 #361/#365。
+        #362 与通用副本 HUD #419 都是战斗中间态。函数可从二者等待到
+        结算，也可在 Cell 恢复时直接接管 #361/#365。
         两种结算都包含“退出”，但成功/失败必须由场景身份区分，不能由共用
         按钮反推结果。
 
@@ -1023,15 +1023,18 @@ class XianqiaoTrialActions:
         # #362 on 2026-09-24). Recognize it in Layer 0 so the battle result
         # watcher can close it before the short result page expires.
         chat_id, chat_list_id = 30, 332
-        candidate_ids = [int(battle.id), int(success.id), int(failure.id), int(world.id), chat_id]
+        # 仙窍战斗也会使用通用副本 HUD #419：2026-11-11 黑凤王实帧
+        # 已确认。它只证明战斗仍在进行，不能当作成功/失败结算。
+        battle_ids = {int(battle.id), 419}
+        candidate_ids = [*sorted(battle_ids), int(success.id), int(failure.id), int(world.id), chat_id]
         result_ids = {int(success.id), int(failure.id)}
 
         def resolved_id(value: View | int) -> int:
             return int(value.id) if isinstance(value, View) else int(value)
 
-        result_view = yield from self.wait_scene(
+        result_view = yield from self.wait_scene_exact(
             candidate_ids,
-            wait=battle_entry_timeout,
+            timeout=battle_entry_timeout,
             label="等待仙窍试炼战斗或直接结算",
         )
         deadline = time.monotonic() + max(1.0, float(battle_timeout))
@@ -1045,27 +1048,30 @@ class XianqiaoTrialActions:
                 self.runner._log("warning", "仙窍试炼战斗期间 #30 聊天窗遮挡，点击标注返回后继续观察")
                 self.click_shape_center(chat_id, "返回")
                 yield from self.wait_action_settle(0.4)
-                result_view = yield from self.wait_scene(
-                    [int(battle.id), int(success.id), int(failure.id), int(world.id), chat_list_id, chat_id],
-                    wait=15.0,
+                result_view = yield from self.wait_scene_exact(
+                    [*candidate_ids, chat_list_id],
+                    timeout=15.0,
                     label="仙窍试炼关闭聊天窗后的实际落点",
                 )
                 if resolved_id(result_view) == chat_list_id:
                     self.click_shape_center(chat_list_id, "返回")
                     yield from self.wait_action_settle(0.4)
-                    result_view = yield from self.wait_scene(
-                        [int(battle.id), int(success.id), int(failure.id), int(world.id), chat_id],
-                        wait=15.0,
+                    result_view = yield from self.wait_scene_exact(
+                        candidate_ids,
+                        timeout=15.0,
                         label="仙窍试炼关闭聊天列表后的实际落点",
                     )
                 continue
-            if result_id == int(battle.id):
+            if result_id in battle_ids:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError("等待仙窍试炼最终结算超时")
-                result_view = yield from self.wait_scene(
+                # Layer-2 的非候选结果只是观测，不能越过结算契约；已知
+                # 战斗 HUD 作为观察候选持续等待，不重放开战动作。
+                result_view = yield from self.wait_scene_exact(
                     [int(success.id), int(failure.id), int(world.id), chat_id],
-                    wait=remaining,
+                    timeout=remaining,
+                    observation_scenes=sorted(battle_ids),
                     label="等待仙窍试炼成功、失败或结算过期",
                 )
                 continue
@@ -1077,19 +1083,26 @@ class XianqiaoTrialActions:
             # wave.  Only a result layer that remains present is terminal;
             # #361 -> #362 means the battle is still running.
             yield from self.wait_action_settle(result_confirmation_seconds)
-            _wait_scene_match = yield from self.wait_scene(candidate_ids, wait=5.0, required=False)
+            # 入场淡入阶段可短暂只识别到通用“离开”HUD #85。它不是
+            # 结算，也不能令短暂的 #361 成为终态；等到明确业务落点再判断。
+            _wait_scene_match = yield from self.wait_scene_exact(
+                candidate_ids,
+                timeout=15.0,
+                observation_scenes=[85],
+                label="仙窍试炼结算稳定性复核",
+            )
             (stable_id, _stable_score, _stable_frame) = (
                 (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
                 if _wait_scene_match is not None else (None, 0.0, self.frame_data_url or "")
             )
             if stable_id == result_id:
                 break
-            if stable_id == int(battle.id):
+            if stable_id in battle_ids:
                 self.runner._log(
                     "detail",
-                    f"仙窍试炼 #{result_id} 为中途结算层，已回 #362，继续等待",
+                    f"仙窍试炼 #{result_id} 为中途结算层，已回 #{stable_id}，继续等待",
                 )
-                result_view = int(battle.id)
+                result_view = int(stable_id)
                 continue
             if stable_id in result_ids or stable_id in {int(world.id), chat_id}:
                 result_view = int(stable_id)

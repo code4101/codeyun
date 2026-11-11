@@ -7,7 +7,9 @@ import type { ResourceNode } from '@/components/resource-explorer/resourceTree'
 const props = defineProps<{ selectedId: string; group: 'bilibili' | 'chan' }>()
 const emit = defineEmits<{ open: [id: string] }>()
 type Folder = { id: string; name: string; parent: string | null; path?: string }
-type Video = { id: string; title: string; parent: string | null }
+type Video = { id: string; title: string; parent: string | null; owner?: { mid: number; name: string; face: string } }
+const failedAvatars = ref(new Set<string>())
+function owner(id: string) { return items.value.find(v => v.id === id)?.owner }
 const items = ref<Video[]>([]), folders = ref<Folder[]>([]), expanded = ref(new Set<string>())
 const query = ref(''), error = ref(''), loading = ref(false), importing = ref(false), importMessage = ref('')
 const destination = ref<string | null>(null)
@@ -60,7 +62,7 @@ async function poll(runId:string) {
  if(!alive)return
  try {
   const {data}=await api.get(`/video-study/imports/${runId}`)
-  importMessage.value=data.message || '正在导入…'
+  importMessage.value=data.stage==='waiting-resource' ? '正在等待导入…' : data.message || '正在读取视频信息…'
   if(data.status==='succeeded') {localStorage.removeItem(taskKey);importing.value=false;importMessage.value='';await load();if(data.result?.id)emit('open',data.result.id);return}
   if(['failed','cancelled','interrupted'].includes(data.status)) {localStorage.removeItem(taskKey);importing.value=false;error.value=data.error || data.message || '导入失败，请重试';return}
  }catch {importMessage.value='连接中，稍后继续查询…'}
@@ -86,6 +88,10 @@ onBeforeUnmount(()=>{alive=false;clearTimeout(timer);document.removeEventListene
   <p v-if="error" role="alert">{{ error }} <button @click="load">刷新</button></p>
   <div class="resource-list" v-context-menu="context" @scroll="closeMenu">
    <ResourceExplorer :nodes="nodes" :selected-id="selectedId" :compact-folders="false" :label="group==='bilibili'?'B 站视频':'禅课视频'" multi-select :can-drag="()=>group==='bilibili'" :can-drop="(source,target)=>source.id!==target?.id" @open="emit('open',$event.id)" @selection="select" @toggle="(path,open)=>path.forEach(n=>open?expanded.add(n.id):expanded.delete(n.id))" @contextmenu="context" @move="move" @command="command">
+    <template #file-icon="{node}">
+     <img v-if="owner(node.id)?.face && !failedAvatars.has(node.id)" class="uploader-avatar" :src="owner(node.id)!.face" :alt="owner(node.id)!.name" :title="owner(node.id)!.name" referrerpolicy="no-referrer" loading="lazy" @error="failedAvatars.add(node.id)">
+     <svg v-else class="video-icon" viewBox="0 0 20 20" aria-label="视频"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="m8 7 5 3-5 3z"/></svg>
+    </template>
     <template #label="{row}"><span @dblclick.stop="rename(row.node)">{{ row.label }}</span></template>
    </ResourceExplorer>
   </div>
@@ -94,5 +100,6 @@ onBeforeUnmount(()=>{alive=false;clearTimeout(timer);document.removeEventListene
  </section>
 </template>
 <style scoped>
+.uploader-avatar,.video-icon{width:16px;height:16px;flex:none}.uploader-avatar{border-radius:50%;object-fit:cover}.video-icon{fill:none;stroke:currentColor;stroke-width:1.4}
 .video-resources{display:flex;flex-direction:column;flex:1;min-height:0;height:100%;font-size:12px}.resource-list{flex:1;min-height:0;overflow:auto}.resource-filter{display:flex;gap:4px;padding:7px 8px}.resource-filter input{min-width:0;flex:1;padding:6px;border:1px solid var(--reader-border);background:var(--reader-content);color:var(--reader-text)}button{border:0;background:none;color:var(--reader-link,#46746e);cursor:pointer;font:inherit;white-space:nowrap}footer,p{margin:0;padding:8px;color:var(--reader-muted)}footer{border-top:1px solid var(--reader-border)}.video-resource-menu{position:fixed;z-index:3000;width:max-content;padding:4px;border:1px solid #dce1e8;border-radius:5px;background:var(--reader-content,#fff);box-shadow:0 4px 16px #0002;font-size:13px}.video-resource-menu button{padding:6px 12px}.video-resource-menu button:hover{background:var(--reader-hover,#edf2fa)}
 </style>

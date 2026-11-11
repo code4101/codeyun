@@ -2,7 +2,59 @@
 from __future__ import annotations
 
 import datetime as dt
+import threading
+import time
 from typing import Any
+
+_refresh_locks: dict[str, threading.Lock] = {}
+_refresh_guard = threading.Lock()
+_refresh_attempts: dict[str, float] = {}
+
+
+def refresh_resource_quota(resource_id: str, resources: list[dict[str, Any]], *, force: bool = False) -> dict[str, Any] | None:
+    """组合供应按需采集目标供应。复用已有采集器；同供应并发合并，一分钟内只尝试一次。"""
+    snapshot = resource_quota(resource_id, resources)
+    if not snapshot:
+        return None
+    provider = snapshot["provider"]
+    # 目标快照足够新鲜时不访问官网。unknown 与 stale 都通过同一公共入口处理。
+    observed = snapshot["data"].get("observed_at")
+    try:
+        stamp = float(observed) if isinstance(observed, (int, float)) else dt.datetime.fromisoformat(str(observed).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        stamp = 0
+    if not force and time.time() - stamp < 300 and not snapshot["data"].get("error"):
+        return snapshot
+    with _refresh_guard:
+        lock = _refresh_locks.setdefault(provider, threading.Lock())
+    with lock:
+        if time.monotonic() - _refresh_attempts.get(provider, -1000) < 60:
+            return resource_quota(resource_id, resources)
+        _refresh_attempts[provider] = time.monotonic()
+        try:
+            if provider == "codex":
+                from backend.core.codex.weekly_quota import collect_codex_quota_snapshot
+                collect_codex_quota_snapshot()
+            elif provider == "opencode":
+                from backend.core.opencode_usage import collect_opencode_usage_snapshot
+                collect_opencode_usage_snapshot()
+            elif provider == "deepseek":
+                from backend.core.ai_quota_refresh import resolve_deepseek_key
+                from backend.core.deepseek_balance import collect_deepseek_balance_snapshot
+                from backend.db import engine
+                from sqlmodel import Session
+                with Session(engine) as session:
+                    collect_deepseek_balance_snapshot(resolve_deepseek_key(session))
+            elif provider == "hahamodel":
+                from backend.core.hahamodel_usage import collect_hahamodel_usage_snapshot
+                collect_hahamodel_usage_snapshot()
+            elif provider == "openai":
+                from backend.core.openai_credit_usage import collect_openai_credit_snapshot
+                collect_openai_credit_snapshot()
+        except Exception:
+            # 查询失败不等于没有额度；由原快照与已有实际失败证据决定。
+            pass
+        return resource_quota(resource_id, resources)
 
 
 def read_quota_data(provider: str) -> dict[str, Any]:

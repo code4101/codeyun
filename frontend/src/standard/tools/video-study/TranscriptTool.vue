@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import api from '@/api'
 import { transcriptParagraphs, segmentSeparator, type Segment } from './transcriptParagraphs'
 import { transcriptSearch } from './transcriptSearch'
-const props = defineProps<{ videoId: string; segments: Segment[]; current: number; editable?: boolean; active?: boolean }>()
+const props = defineProps<{ videoId: string; segments: Segment[]; subtitleStatus?: string; current: number; editable?: boolean; active?: boolean }>()
 const emit = defineEmits<{ seek: [number] }>()
 const mine = ref<Segment[]>([]), revision = ref(0), query = ref(''), follow = ref(true)
 const rows = ref<HTMLElement>(), editing = ref(-1), draft = ref(''), status = ref(''), error = ref('')
@@ -46,6 +46,7 @@ async function load() {
   catch { if (videoId === props.videoId) error.value = '修订字幕加载失败'; }
 }
 watch(() => props.videoId, load)
+watch(() => props.segments.length, (size, previous) => { if (size && !previous) void load() })
 onMounted(load)
 async function save() {
   if (saving.value) return
@@ -83,7 +84,7 @@ function commit() { const i = editing.value; if (i < 0) return; editing.value = 
           </template>
         </div>
       </div>
-      <p v-if="!visible.length">{{ segments.length ? '没有匹配的字幕' : '字幕待补齐，可先播放视频' }}</p>
+      <p v-if="!visible.length">{{ segments.length ? '没有匹配的字幕' : subtitleStatus === 'failed' ? '字幕暂未获取成功，可继续播放；重新导入此视频可重试' : '字幕后台补齐中，可先播放视频' }}</p>
     </div>
   </section>
 </template>

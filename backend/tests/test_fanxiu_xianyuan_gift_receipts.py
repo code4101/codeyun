@@ -1,4 +1,6 @@
 from copy import deepcopy
+from datetime import datetime
+import time
 
 import pytest
 
@@ -54,3 +56,31 @@ def test_stale_snapshot_cannot_settle_consumed_stock(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match='时间'):
         receipts.settle_xianyuan_gift_action(row['action_id'], after, inventory_after=1031, inventory_after_evidence=inventory_evidence(101))
     assert receipts.read_xianyuan_gift_actions()[0]['status'] == 'pending'
+
+
+@pytest.mark.parametrize('consumed', [0, 1])
+def test_zero_effect_requires_retained_selection_and_unchanged_stock(monkeypatch, tmp_path, consumed):
+    batch, before, _ = facts(monkeypatch, tmp_path)
+    before['people'][0].update(favor=12000, favor_level=12, reset_favor_level=4, rewards=[])
+    row = receipts.begin_xianyuan_gift_action(batch, before, inventory_before=1111,
+        inventory_before_evidence=inventory_evidence())
+    # The receipt timestamp is owned by the provider; move only the test clock.
+    moment = datetime.fromisoformat(row['created_at']).timestamp() + 40
+    monkeypatch.setattr(time, 'time', lambda: moment + 1)
+    after = deepcopy(before)
+    after['runtime_updated_at'] = moment
+    page = {'complete': True, 'npc_id': 4005, 'native_npc_id': 4005,
+            'captured_at': moment + .3, 'quantity_modal': None,
+            'selected_items': [{'base_id': 37092001, 'quantity': 80}],
+            'evidence': {'pid': 1, 'process_start_ticks': 2}}
+    args = dict(inventory_after=1111-consumed, inventory_after_evidence=inventory_evidence(moment),
+                selected_page=page, scene_id=759)
+    if consumed:
+        with pytest.raises(RuntimeError, match='零效果'):
+            receipts.reconcile_unapplied_xianyuan_gift_action(row['action_id'], after, **args)
+        assert receipts.read_xianyuan_gift_actions()[0]['status'] == 'pending'
+    else:
+        settled = receipts.reconcile_unapplied_xianyuan_gift_action(row['action_id'], after, **args)
+        assert settled['status'] == 'not_applied'
+        assert settled['effect']['quantity'] == 0
+        assert receipts.reconcile_unapplied_xianyuan_gift_action(row['action_id'], {}, **args) == settled
