@@ -5,6 +5,7 @@ import { errorMessage, http } from '@/research/api/http'
 import PaperImg, { type ImgOcr } from './PaperImg.vue'
 import PaperHead, { type PaperMeta } from './PaperHead.vue'
 import PaperBadges from './PaperBadges.vue'
+import PaperToolActions from './PaperToolActions.vue'
 import JumpTrail, { type Hop } from './JumpTrail.vue'
 import QaPop from './QaPop.vue'
 import ScrollRuler from './ScrollRuler.vue'
@@ -12,15 +13,16 @@ import { squash, type QuoteThread } from './paperThreads'
 import { badgesHtml, type PaperMetrics } from './paperBadges'
 import { paperAppearance } from './paperAppearance'
 import { anchorOf, paint, stripe, unpaint, type Highlight } from './highlights'
+import type { PaperToolAction } from './paperTools'
 
 /** 论文网页版中英对照：数据是 arXiv HTML 拆成的块（scripts/computer_use/boards/paper_html.py → /papers/<id>/html）。
  * 「英文」「中文」两个开关：只开中文（点段落展开原文）、两个都开即对照（每段左英右中同一行）、只开英文（点段落展开译文），按浏览器记住。
  * 左侧目录跟随滚动；引用 [12] 悬停看文献的中文标题和摘要（paper_refs.py → /papers/<id>/refs），点了在新标签读原文（站内 PDF，没下到就开出处）；图表编号互链。 */
 /** refBase：文献阅读页地址前缀（…/<榜>），缺省取当前 /paper 地址的上一级；在文献页里显示别的榜的论文时由外层给 */
 /** tocTo：给了就把目录传送进这个元素（论文工作台的左侧「目录」面板），没给（undefined）就排在正文左边 */
-const props = defineProps<{ paper: string; pdfUrl?: string; meta?: PaperMeta | null; canQuote?: boolean; refBase?: string; tocTo?: HTMLElement | null; threads?: QuoteThread[] }>()
+const props = defineProps<{ paper: string; pdfUrl?: string; meta?: PaperMeta | null; canQuote?: boolean; refBase?: string; tocTo?: HTMLElement | null; threads?: QuoteThread[]; toolActions?: PaperToolAction[] }>()
 /** 选中文字点「引用」：交给外层挂到会话输入框上 */
-const emit = defineEmits<{ quote: [text: string, el: Element]; openThread: [t: QuoteThread] }>()
+const emit = defineEmits<{ quote: [text: string, el: Element]; openThread: [t: QuoteThread]; openTool: [id: string] }>()
 
 interface Block {
   id: string; t: 'title' | 'h' | 'p' | 'fig' | 'table' | 'eq' | 'ref'
@@ -58,11 +60,24 @@ watch([doc, mode], () => {
   const text = (t ? (mode.value === 'en' ? t.en : zhOf(t)) : '')?.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
   if (text) document.title = text
 })
+let loadId = 0
 async function load() {
-  doc.value = null; error.value = ''
-  try { doc.value = (await http.get<Doc>(`/paper-research/papers/${props.paper}/html`)).data } catch (e) { error.value = errorMessage(e) }
-  if (doc.value) void nextTick(restorePos)
-  try { refInfo.value = (await http.get(`/paper-research/papers/${props.paper}/refs`)).data } catch { refInfo.value = {} }
+  const id = ++loadId
+  const paper = encodeURIComponent(props.paper)
+  doc.value = null; error.value = ''; refInfo.value = {}
+  // 正文和文献元数据互不依赖：同时发起；正文一到就先渲染，引用卡片随后补齐。
+  const refsRequest = http.get<Record<string, RefInfo>>(`/paper-research/papers/${paper}/refs`)
+    .then(r => r.data)
+    .catch((): Record<string, RefInfo> => ({}))
+  void refsRequest.then(refs => { if (id === loadId) refInfo.value = refs })
+  try {
+    const loaded = (await http.get<Doc>(`/paper-research/papers/${paper}/html`)).data
+    if (id !== loadId) return
+    doc.value = loaded
+    void nextTick(restorePos)
+  } catch (e) {
+    if (id === loadId) error.value = errorMessage(e)
+  }
 }
 watch(() => props.paper, load)
 onMounted(() => { void load(); void loadHls() })
@@ -112,7 +127,7 @@ function refTip(id: string) {
   const link = refLink(id)
   const open = link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${r.pdf || r.paper ? '读原文' : '打开出处'}</a>` : ''
   return wrap(`<b>[${r.n}] ${esc(zhTitle(r))}</b><div class="t-en">${esc(r.title || '')}</div>${src ? `<div class="t-src">${esc(src)}</div>` : ''}${badgesHtml(r.metrics)}`
-    + ((r.abstract_zh || r.abstract) ? `<div class="t-abs">${esc(r.abstract_zh || r.abstract || '')}</div>` : '') + (open ? `<div class="t-open">${open}</div>` : ''))
+    + `<div class="t-abs">${esc(r.abstract_zh || r.abstract || '暂无公开摘要')}</div>` + (open ? `<div class="t-open">${open}</div>` : ''))
 }
 const toc = computed(() => body.value.filter(b => b.t === 'h'))
 // 目录是标题树（各级都在）：子节默认收起，读到哪节自动展开它的各级上级；点三角可手动开合
@@ -446,14 +461,29 @@ watch(hls, () => nextTick(paintAll), { deep: true })
 
 const hasSel = () => !!window.getSelection()?.toString()
 const selBar = ref<{ x: number; y: number; range: Range } | null>(null)
-function checkSel() {
+const selBarEl = ref<HTMLElement | null>(null)
+/** 鼠标拖选以释放点为锚点；无双击、触屏坐标时退回选区边缘。量到工具条真实尺寸后再决定放右下还是翻到左上。 */
+async function checkSel(pointer?: { x: number; y: number }) {
   const s = window.getSelection()
   const r = s?.rangeCount && !s.isCollapsed ? s.getRangeAt(0) : null
   const box = r && (r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer as Element : r.commonAncestorContainer.parentElement)
   if (box?.closest('.excerpt')) { selBar.value = null; return }
   if (!r || !box || !paperEl.value?.contains(box) || s!.toString().trim().length < 2) { selBar.value = null; return }
   const rect = r.getBoundingClientRect()
-  selBar.value = { x: Math.max(8, Math.min(rect.left, window.innerWidth - 200)), y: rect.bottom + 8 > window.innerHeight - 48 ? rect.top - 40 : rect.bottom + 8, range: r.cloneRange() }
+  const anchor = pointer ?? { x: rect.left, y: rect.bottom }
+  selBar.value = { x: anchor.x, y: anchor.y, range: r.cloneRange() }
+  const bar = selBar.value
+  await nextTick()
+  if (selBar.value !== bar || !selBarEl.value) return
+  const size = selBarEl.value.getBoundingClientRect()
+  const margin = 8, gap = 10
+  const maxX = Math.max(margin, window.innerWidth - size.width - margin)
+  const maxY = Math.max(margin, window.innerHeight - size.height - margin)
+  let x = anchor.x + gap
+  let y = anchor.y + gap
+  if (x > maxX) x = anchor.x - size.width - gap
+  if (y > maxY) y = anchor.y - size.height - gap
+  selBar.value = { ...bar, x: Math.max(margin, Math.min(x, maxX)), y: Math.max(margin, Math.min(y, maxY)) }
 }
 /** 双击选中整句（悬停高亮的那一句），选中后照常弹出引用、高亮条。
  *  在第二次按下时就处理并拦下浏览器的选词：等到 dblclick 再改，浏览器随后又会改回选中的那个词。 */
@@ -472,7 +502,11 @@ function onDblDown(e: MouseEvent) {
   sel?.removeAllRanges(); sel?.addRange(r)
   setTimeout(checkSel)
 }
-function onMouseUp(e: MouseEvent) { if (!(e.target as HTMLElement).closest?.('.sel-bar, .hl-pop')) setTimeout(checkSel) }
+function onMouseUp(e: MouseEvent) {
+  if ((e.target as HTMLElement).closest?.('.sel-bar, .hl-pop')) return
+  const pointer = !touch() && e.detail === 1 ? { x: e.clientX, y: e.clientY } : undefined
+  setTimeout(() => { void checkSel(pointer) })
+}
 let selTimer = 0
 function onSelChange() { if (touch()) { clearTimeout(selTimer); selTimer = window.setTimeout(checkSel, 400) } }
 
@@ -685,6 +719,7 @@ function showRefTip(a: Element, id: string) {
           <h1 :style="titleAppearance.style" :title="titleAppearance.title" v-html="mode === 'en' ? b.en : zhOf(b)" />
           <p v-if="mode === 'both' && b.zh && b.zh !== b.en" class="sub" :style="titleAppearance.style" v-html="b.en" />
           <PaperHead :meta="meta" :affiliations="doc.affiliations" :lang="mode" />
+          <PaperToolActions :tools="toolActions || []" @open="emit('openTool', $event)" />
         </header>
         <section v-else-if="highlightsOnly && b.t !== 'h' && !contexts.has(b.id)" :id="b.id" class="excerpt"
           @click="e => !(e.target as HTMLElement).closest('mark, .excerpt-note') && !hasSel() && expandContext(b.id)">
@@ -749,7 +784,7 @@ function showRefTip(a: Element, id: string) {
     <JumpTrail :scroller="scroller" :trail="trail" @back="back" />
     <QaPop v-if="qa && threadsAt.get(qa.id)" :list="threadsAt.get(qa.id)!" :x="qa.x" :y="qa.y" @open="t => { qa = null; emit('openThread', t) }" />
     <div v-if="tip" ref="tipEl" class="tip" :class="{ card: tip.ref }" :style="{ left: `${tip.x}px`, top: `${tip.y}px`, width: tip.width ? `${tip.width}px` : undefined }" @mouseenter="keepTip" @mouseleave="!touch() && hideTipSoon()" v-html="tip.html" />
-    <div v-if="selBar && (editable || canQuote)" class="sel-bar" :style="{ left: `${selBar.x}px`, top: `${selBar.y}px` }" @mousedown.prevent>
+    <div v-if="selBar && (editable || canQuote)" ref="selBarEl" class="sel-bar" :style="{ left: `${selBar.x}px`, top: `${selBar.y}px` }" @mousedown.prevent>
       <template v-if="editable"><button @click="mark(false)">高亮</button><button @click="mark(true)">笔记</button></template>
       <button v-if="canQuote" @click="quoteSel">引用</button>
     </div>
@@ -867,7 +902,7 @@ article :deep(.jt-flash) { border-radius: 3px; animation: jt-flash 1.6s ease-out
 @keyframes jt-flash { 0%, 40% { background: #fdba74; box-shadow: 0 0 0 3px #fdba74; } 100% { background: transparent; box-shadow: 0 0 0 3px transparent; } }
 article :deep(mark.hl.alt) { background: #bbf7d0; }
 article :deep(mark.hl.has-note) { border-bottom: 2px solid #f59e0b; }
-.sel-bar { position: fixed; z-index: 30; display: flex; overflow: hidden; border-radius: 6px; background: #1f2937; box-shadow: 0 2px 8px rgb(0 0 0 / 20%); }
+.sel-bar { position: fixed; z-index: 30; display: flex; width: max-content; max-width: calc(100vw - 16px); overflow: hidden; border-radius: 6px; background: #1f2937; box-shadow: 0 2px 8px rgb(0 0 0 / 20%); white-space: nowrap; }
 .sel-bar button { padding: 5px 12px; border: 0; background: none; color: #fff; font-size: 13px; cursor: pointer; touch-action: manipulation; }
 .sel-bar button + button { border-left: 1px solid #4b5563; }
 .sel-bar button:hover { background: #374151; }

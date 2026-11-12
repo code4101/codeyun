@@ -55,12 +55,11 @@ const affs = computed(() => (props.affiliations ?? []).map(en => ({ en, zh: peop
 .pub a { color: #2563eb; }
 .venue { color: #374151; font-weight: 500; }
 .publication { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-/* 发表信息沿用红／紫／绿：获奖、顶会、其他发表；获奖优先。 */
-.head .publication a.venue { color: #15803d; text-decoration: none; }
-.head .publication a.venue.top { color: #7e22ce; }
-.head .publication a.venue.award { color: #b91c1c; }
+/* 颜色由共享的 CCF 会议／期刊映射计算；未知发表保持中性灰。 */
+.head .publication a.venue { text-decoration: none; }
 a.venue:hover { text-decoration: underline; }
 .publication :deep(.pb-badges) { margin: 0; }
 .venue .tag { margin-left: 6px; padding: 0 5px; border: 1px solid #d1d5db; border-radius: 3px; font-size: 11.5px; font-weight: 400; color: #6b7280; }
 .venue.none { color: #9ca3af; font-weight: 400; }
 </style>
+

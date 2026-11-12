@@ -25,5 +25,6 @@ a.pb-cite[href]:hover { color: #1d4ed8; text-decoration: underline; }
 .pb-badge.award { color: #b91c1c; background: #fee2e2; border-color: #fca5a5; font-weight: 600; }
 .pb-badge.tier { color: #6b21a8; background: #f3e8ff; border-color: #c084fc; }
 .pb-badge.cited { color: #b91c1c; background: #fee2e2; border-color: #fca5a5; }
-.pb-badge.top { color: #7e22ce; background: #f3e8ff; border-color: #c084fc; }
+.pb-badge.top { color: #991b1b; background: #fee2e2; border-color: #fca5a5; }
 </style>
+

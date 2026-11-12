@@ -17,20 +17,32 @@ interface Paper {
   has_pdf: boolean; has_html: boolean; title_zh: string; meta: PaperMeta | null
 }
 interface Collection { id: string; name: string; desc?: string; papers: Paper[] }
+interface PaperDetail extends Paper { collection: Pick<Collection, 'id' | 'name'> }
 
 const BASE = '/paper-research/papers'
 const route = useRoute()
 const data = ref<Collection[] | null>(null)
+const current = ref<PaperDetail | null>(null)
 const error = ref('')
+let requestId = 0
 watch(() => route.params.paper, async (paper) => {
+  const id = ++requestId
+  error.value = ''
+  current.value = null
   if (!paper) { data.value = []; return }
-  try { data.value = (await http.get<{ collections: Collection[] }>(BASE)).data.collections } catch (e) { error.value = errorMessage(e) }
+  data.value = []
+  try {
+    const detail = (await http.get<PaperDetail>(`${BASE}/${encodeURIComponent(String(paper))}`)).data
+    if (id === requestId) current.value = detail
+  } catch (e) {
+    if (id === requestId) error.value = errorMessage(e)
+  }
 }, { immediate: true })
 const key = computed(() => String(route.params.paper ?? ''))
 const sub = computed(() => String(route.params.sub ?? ''))
 const refN = computed(() => Number(route.params.n ?? 0))
 const all = computed(() => data.value?.flatMap(c => c.papers.map(p => ({ ...p, collection: c }))) ?? [])
-const cur = computed(() => all.value.find(p => p.id === key.value))
+const cur = computed(() => current.value)
 const coll = computed(() => data.value?.find(c => c.id === route.query.c) ?? data.value?.[0])
 
 const COLUMNS = ['论文', '中文标题', '方向', '首发', '发表于', '被引', '可读']
@@ -104,3 +116,4 @@ const grid = ref<InstanceType<typeof SheetGrid> | null>(null)
   .side { position: static; display: flex; flex-wrap: wrap; gap: 4px; }
 }
 </style>
+

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { http, errorMessage } from '@/research/api/http'
 import SheetGrid from '@/research/components/sheet/SheetGrid.vue'
+import { paperAppearance } from './paperAppearance'
 
 interface Paper { id: string; title: string; title_zh: string; abstract: string; abstract_zh: string; topic: string; collection: string; collection_name: string; mine: boolean; href: string; has_pdf: boolean; has_html: boolean; cited_by: { id: string; title: string }[]; meta?: { authors?: string[]; published?: string; venue?: {name: string} } }
 const route = useRoute()
@@ -26,6 +27,7 @@ const filtered = computed(() => items.value.filter(p => p.mine === (group.value 
 const rows = computed(() => filtered.value.map(p => ({论文: `[${p.title_zh || p.title}](${p.href})`, 方向: p.topic || '', 发表于: p.meta?.venue?.name || '', 年份: p.meta?.published || '', 摘要: p.abstract_zh || p.abstract || ''})))
 const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)))
 const visible = computed(() => filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
+const appearances = computed(() => new Map(visible.value.map(p => [p.id, paperAppearance(p.meta?.venue, p.meta?.venue, p.meta?.published)])))
 const minimumResultsHeight = computed(() => `${rowHeight.value * Math.min(10, filtered.value.length) + (filtered.value.length ? 12 : 0)}px`)
 watch([group, query, collection], () => { page.value = 1; scheduleMeasure() })
 watch([page, group, query, collection], () => { root.value?.closest<HTMLElement>('.papers')?.scrollTo({ top: 0 }) })
@@ -114,7 +116,7 @@ onBeforeUnmount(() => {
           <article v-for="p in visible" :key="p.id">
             <h2><RouterLink v-if="p.href.startsWith('/')" :to="p.href">{{ p.title_zh || p.title }}</RouterLink><a v-else-if="p.href" :href="p.href" target="_blank" rel="noopener">{{ p.title_zh || p.title }}</a><span v-else>{{ p.title_zh || p.title }}</span></h2>
             <span class="year">{{ p.meta?.published?.slice(0,4) }}</span>
-            <span class="venue">{{ p.meta?.venue?.name }}</span>
+            <span class="venue" :style="appearances.get(p.id)?.style" :title="appearances.get(p.id)?.title">{{ p.meta?.venue?.name }}</span>
             <div class="citations"><details v-if="p.cited_by.length"><summary>被引 {{ p.cited_by.length }}</summary><div class="sources"><RouterLink v-for="from in p.cited_by" :key="from.id" :to="`/paper-research/papers/${from.id}`">{{ from.title }}</RouterLink></div></details></div>
             <button class="membership" :aria-label="p.mine ? '移至引用文献' : '加入我的论文'" :disabled="pending === p.id" @click="toggle(p)">{{ p.mine ? '移出' : '加入' }}</button>
           </article>
@@ -138,3 +140,5 @@ details{position:relative}summary{cursor:pointer}.sources{position:absolute;righ
 .results>p{grid-column:1/-1}
 @container(max-width:600px){.results{column-gap:8px}.venue{max-width:10ch}}
 </style>
+
+

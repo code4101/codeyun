@@ -11,7 +11,7 @@ export interface PaperMetrics {
   venue?: PaperVenue | null
   award?: string | null
 }
-/** kind 决定配色：award 金、tier 紫（Oral / Spotlight）、cited 红（高被引）、top 蓝（顶会） */
+/** kind 决定配色：award／cited 红、tier 紫、top 红（CCF A 会议或期刊）。 */
 export interface Badge { kind: 'award' | 'tier' | 'cited' | 'top'; label: string; tip: string }
 
 export { topVenue } from './paperAppearance'
@@ -29,7 +29,7 @@ export function paperBadges(m?: PaperMetrics | null, venue?: PaperVenue | null):
     out.push({ kind: 'cited', label: `同年同领域引用前 ${top}%`, tip: `和同一领域、同一年发表的论文比，被引次数超过其中 ${(m.pct * 100).toFixed(1)}% 的论文（OpenAlex 引用百分位；按同年比是因为老论文积累引用时间长，按同领域比是因为各领域引用习惯不同）` })
   }
   const top = topVenue(v)
-  if (top) out.push({ kind: 'top', label: `顶会 ${top}`, tip: `发表于 ${v!.name}，属于 CSRankings 收录的该方向顶级会议` })
+  if (top) out.push({ kind: 'top', label: `顶会 ${top}`, tip: `发表于 ${v!.name}，属于 CCF A 类会议或期刊` })
   return out
 }
 
@@ -45,3 +45,4 @@ export function badgesHtml(m?: PaperMetrics | null): string {
   return `<div class="pb-badges">${c ? `<span class="pb-cite">${c}</span>` : ''}`
     + bs.map(b => `<span class="pb-badge ${b.kind}">${b.kind === 'award' ? '🏆 ' : ''}${esc(b.label)}</span>`).join('') + '</div>'
 }
+

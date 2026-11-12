@@ -6,6 +6,7 @@ import PaperChat from './PaperChat.vue'
 import PaperHead, { type PaperMeta } from './PaperHead.vue'
 import PaperHtml from './PaperHtml.vue'
 import PaperReader from './PaperReader.vue'
+import PaperToolActions from './PaperToolActions.vue'
 import { toolsFor } from './paperTools'
 
 /** 读论文工作台（论文库 /paper-research/papers/<id> 和榜单论文页共用）：VS Code 式，左「目录」、中间正文自己滚、
@@ -55,6 +56,11 @@ const extraTools = computed(() => toolsFor(props.paper))
 const rightTools = computed(() => [{ id: 'chat', title: 'AI 对话', icon: '✦' }, ...extraTools.value])
 const rightTool = computed(() => rightTools.value.find(x => x.id === wb.value.right.tool)?.id ?? 'chat')
 const extraTool = computed(() => extraTools.value.find(x => x.id === rightTool.value))
+function openTool(id: string) {
+  if (!rightTools.value.some(tool => tool.id === id)) return
+  wb.value.right.tool = id
+  wb.value.right.open = true
+}
 // 「AI 对话」面板开着与否（引用时 PaperChat 会把它设成 true：打开右栏并切到对话）
 const chatOpen = computed({
   get: () => wb.value.right.open && rightTool.value === 'chat',
@@ -76,11 +82,12 @@ watch(() => props.hasHtml ? '' : props.meta?.title || props.title, t => { if (t)
       <div ref="tocHost" />
     </ToolPane>
     <div class="center paper-src">
-      <PaperHtml v-if="hasHtml" :paper="paper" :meta="meta" :ref-base="refBase" :can-quote="!!chat?.available" :toc-to="tocHost" :threads="chat?.threads" @quote="(t, el) => chat?.quote(t, el)" @open-thread="t => chat?.openThread(t)" />
+      <PaperHtml v-if="hasHtml" :paper="paper" :meta="meta" :ref-base="refBase" :tool-actions="extraTools" :can-quote="!!chat?.available" :toc-to="tocHost" :threads="chat?.threads" @quote="(t, el) => chat?.quote(t, el)" @open-thread="t => chat?.openThread(t)" @open-tool="openTool" />
       <template v-else>
         <header v-if="meta" class="pdf-head">
           <h1>{{ meta.title || title }}</h1>
           <PaperHead :meta="meta" />
+          <PaperToolActions :tools="extraTools" @open="openTool" />
         </header>
         <PaperReader :paper="paper" :title="title" />
       </template>

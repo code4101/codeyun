@@ -15,6 +15,7 @@ def library(tmp_path, monkeypatch):
     settings = SimpleNamespace(data_dir=tmp_path, projects_dir=tmp_path / 'projects')
     monkeypatch.setattr(paper_library, 'get_settings', lambda: settings)
     monkeypatch.setattr(paper_highlights, 'get_settings', lambda: settings)
+    monkeypatch.setattr(paper_analysis, 'get_settings', lambda: settings)
     key = next(iter(paper_library.papers()))
     src = paper_library.paper_dir(key) / 'sources'
     src.mkdir(parents=True)
@@ -76,6 +77,47 @@ def test_paper_ten_questions_template_and_analysis_file(library):
     assert [item['number'] for item in result['questions']] == list(range(1, 11))
     assert result['questions'][0]['answer'] == '答1'
     assert result['questions'][0]['evidence'] == ['摘要']
+
+
+def test_regenerate_uses_user_highlights_and_keeps_old_result_on_failure(library, monkeypatch):
+    key, src = library
+    user = SimpleNamespace(id=7, username='reader')
+    body = paper_highlights.Highlight(
+        id='focus-1', block='S5.p1.1', lang='zh', text='重点高亮：人类基线明显高于 GPT-4',
+        note='关注实验结果与能力差距',
+    )
+    paper_highlights.put_highlight(key, body.id, body, user)
+    monkeypatch.setattr(paper_analysis, 'paper_text', lambda _key: 'Original paper text and method.')
+
+    captured = {}
+
+    def fake_chat(**kwargs):
+        captured.update(kwargs)
+        answers = {
+            question['id']: {'answer': f"针对{question['question']}的回答。", 'evidence': ['摘要']}
+            for question in paper_analysis.QUESTIONS
+        }
+        return {'content': json.dumps({'answers': answers}, ensure_ascii=False)}
+
+    monkeypatch.setattr(paper_analysis, 'chat_with_provider', fake_chat)
+    result = paper_analysis.regenerate_analysis(key, user)
+
+    prompt = captured['messages'][0]['content']
+    assert '重点高亮：人类基线明显高于 GPT-4' in prompt
+    assert '关注实验结果与能力差距' in prompt
+    assert 'Original paper text and method.' in prompt
+    assert result['available']
+    assert result['used_highlights'] == 1
+    assert '当前用户高亮 1 条' in result['basis']
+    assert paper_analysis.get_analysis(key, user)['questions'][0]['answer'].startswith('针对')
+
+    # 生成失败时，个人分析文件里的上一版必须保持可用。
+    monkeypatch.setattr(paper_analysis, 'chat_with_provider', lambda **_kwargs: {'content': 'not json'})
+    with pytest.raises(HTTPException) as exc:
+        paper_analysis.regenerate_analysis(key, user)
+    assert exc.value.status_code == 502
+    assert paper_analysis.get_analysis(key, user)['questions'][0]['answer'].startswith('针对')
+    assert not (src / paper_analysis.ANALYSIS_FILE).exists()
 
 
 def test_highlights_are_per_user(library):
