@@ -5,7 +5,6 @@ import { errorMessage, http } from '@/research/api/http'
 import PaperImg, { type ImgOcr } from './PaperImg.vue'
 import PaperHead, { type PaperMeta } from './PaperHead.vue'
 import PaperBadges from './PaperBadges.vue'
-import PaperToolActions from './PaperToolActions.vue'
 import JumpTrail, { type Hop } from './JumpTrail.vue'
 import QaPop from './QaPop.vue'
 import ScrollRuler from './ScrollRuler.vue'
@@ -13,16 +12,15 @@ import { squash, type QuoteThread } from './paperThreads'
 import { badgesHtml, type PaperMetrics } from './paperBadges'
 import { paperAppearance } from './paperAppearance'
 import { anchorOf, paint, stripe, unpaint, type Highlight } from './highlights'
-import type { PaperToolAction } from './paperTools'
 
 /** 论文网页版中英对照：数据是 arXiv HTML 拆成的块（scripts/computer_use/boards/paper_html.py → /papers/<id>/html）。
  * 「英文」「中文」两个开关：只开中文（点段落展开原文）、两个都开即对照（每段左英右中同一行）、只开英文（点段落展开译文），按浏览器记住。
  * 左侧目录跟随滚动；引用 [12] 悬停看文献的中文标题和摘要（paper_refs.py → /papers/<id>/refs），点了在新标签读原文（站内 PDF，没下到就开出处）；图表编号互链。 */
 /** refBase：文献阅读页地址前缀（…/<榜>），缺省取当前 /paper 地址的上一级；在文献页里显示别的榜的论文时由外层给 */
 /** tocTo：给了就把目录传送进这个元素（论文工作台的左侧「目录」面板），没给（undefined）就排在正文左边 */
-const props = defineProps<{ paper: string; pdfUrl?: string; meta?: PaperMeta | null; canQuote?: boolean; refBase?: string; tocTo?: HTMLElement | null; threads?: QuoteThread[]; toolActions?: PaperToolAction[] }>()
+const props = defineProps<{ paper: string; pdfUrl?: string; meta?: PaperMeta | null; canQuote?: boolean; refBase?: string; tocTo?: HTMLElement | null; threads?: QuoteThread[] }>()
 /** 选中文字点「引用」：交给外层挂到会话输入框上 */
-const emit = defineEmits<{ quote: [text: string, el: Element]; openThread: [t: QuoteThread]; openTool: [id: string] }>()
+const emit = defineEmits<{ quote: [text: string, el: Element]; openThread: [t: QuoteThread]; ready: [] }>()
 
 interface Block {
   id: string; t: 'title' | 'h' | 'p' | 'fig' | 'table' | 'eq' | 'ref'
@@ -74,9 +72,9 @@ async function load() {
     const loaded = (await http.get<Doc>(`/paper-research/papers/${paper}/html`)).data
     if (id !== loadId) return
     doc.value = loaded
-    void nextTick(restorePos)
+    void nextTick(() => { restorePos(); emit('ready') })
   } catch (e) {
-    if (id === loadId) error.value = errorMessage(e)
+    if (id === loadId) { error.value = errorMessage(e); emit('ready') }
   }
 }
 watch(() => props.paper, load)
@@ -719,7 +717,6 @@ function showRefTip(a: Element, id: string) {
           <h1 :style="titleAppearance.style" :title="titleAppearance.title" v-html="mode === 'en' ? b.en : zhOf(b)" />
           <p v-if="mode === 'both' && b.zh && b.zh !== b.en" class="sub" :style="titleAppearance.style" v-html="b.en" />
           <PaperHead :meta="meta" :affiliations="doc.affiliations" :lang="mode" />
-          <PaperToolActions :tools="toolActions || []" @open="emit('openTool', $event)" />
         </header>
         <section v-else-if="highlightsOnly && b.t !== 'h' && !contexts.has(b.id)" :id="b.id" class="excerpt"
           @click="e => !(e.target as HTMLElement).closest('mark, .excerpt-note') && !hasSel() && expandContext(b.id)">

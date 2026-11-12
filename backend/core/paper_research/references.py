@@ -26,6 +26,7 @@ from filelock import FileLock
 from sqlmodel import Session
 
 from .settings import get_settings
+from .venue_ranks import venue_rank
 
 
 REFERENCE_ENRICH_TASK_KEY = "paper-reference-enrichment"
@@ -399,6 +400,21 @@ def _abstract_from_pdf_bytes(content: bytes) -> str:
 
 
 def _publication_from_source(reference: dict[str, Any], cache: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """优先核验原出处；指标提供的正式录用页可补充失效的 S2 链接。"""
+    venue = str(reference.get("venue") or "")
+    urls = [reference.get("url") or (venue if venue.startswith(("https://", "http://")) else None),
+            *reference.get("source_urls", [])]
+    errors = []
+    for url in dict.fromkeys(url for url in urls if url):
+        candidate, error = _publication_from_source_url({**reference, "url": url}, cache)
+        if candidate:
+            return candidate, None
+        if error:
+            errors.append(error)
+    return None, errors[-1] if errors else None
+
+
+def _publication_from_source_url(reference: dict[str, Any], cache: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
     url = str(reference.get("url") or "")
     if not url and str(reference.get("venue") or "").startswith(("http://", "https://")):
         url = str(reference["venue"]).strip()
@@ -543,21 +559,23 @@ def _merge_file_updates(path: Path, fetched: dict[str, dict[str, Any]], translat
     return changed
 
 
-def _enrichment_priority(group: dict[str, Any]) -> int:
-    """有可核验标识的文献先补，尽量让有限网络额度命中高置信来源。"""
+def _enrichment_priority(group: dict[str, Any]) -> tuple[int, int]:
+    """红色（CCF A）优先，同级内按可核验来源排序；已有摘要先翻译。"""
     reference = group["reference"]
+    red = 0 if group.get("red") else 1
     if reference.get("abstract"):
-        return 0
+        return red, 0
     if _arxiv_id(reference):
-        return 1
+        return red, 1
     if reference.get("doi"):
-        return 2
+        return red, 2
     url = str(reference.get("url") or reference.get("venue") or "")
-    return 3 if url.startswith(("http://", "https://")) else 4
+    return red, 3 if url.startswith(("http://", "https://")) else 4
 
 
-def enrich_references_once(limit: int = REFERENCE_BATCH_SIZE, *, translate: bool = True) -> dict[str, Any]:
-    """补全一批去重后的引用缺口；默认每轮最多查询 48 篇，重复引用只耗一次 API。"""
+def enrich_references_once(limit: int = REFERENCE_BATCH_SIZE, *, translate: bool = True,
+                           paper_key: str | None = None, retry_missing: bool = False) -> dict[str, Any]:
+    """红色优先补全去重引用；可限定论文并显式重试缺失缓存，仍遵守来源 API 冷却。"""
     settings = get_settings()
     cache_root = settings.data_dir / "cache" / "paper-references"
     cache_path = cache_root / "state.json"
@@ -566,7 +584,11 @@ def enrich_references_once(limit: int = REFERENCE_BATCH_SIZE, *, translate: bool
     documents: dict[Path, dict[str, Any]] = {}
     groups: dict[str, dict[str, Any]] = {}
     scanned = 0
-    for path in _ref_files(settings.data_dir):
+    paths = _ref_files(settings.data_dir)
+    if paper_key is not None:
+        from .papers import sources
+        paths = [sources(paper_key) / "paper_html" / "refs.json"]
+    for path in paths:
         try:
             refs = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -574,6 +596,10 @@ def enrich_references_once(limit: int = REFERENCE_BATCH_SIZE, *, translate: bool
         if not isinstance(refs, dict):
             continue
         documents[path] = refs
+        try:
+            metrics = json.loads((path.parent.parent / "paper_metrics.json").read_text(encoding="utf-8")).get("refs") or {}
+        except (OSError, ValueError):
+            metrics = {}
         scanned += len(refs)
         for ref_id, reference in refs.items():
             if not isinstance(reference, dict) or reference.get("abstract_zh"):
@@ -581,8 +607,15 @@ def enrich_references_once(limit: int = REFERENCE_BATCH_SIZE, *, translate: bool
             key = _cache_key(reference)
             group = groups.setdefault(key, {"reference": reference.copy(), "locations": []})
             group["locations"].append((path, ref_id))
+            venue = (metrics.get(ref_id) or {}).get("venue") or reference.get("venue")
+            group["red"] = group.get("red", False) or venue_rank(venue) == "a"
             if reference.get("abstract") and not group["reference"].get("abstract"):
                 group["reference"] = reference.copy()
+            if isinstance(venue, dict) and venue.get("url"):
+                urls = group["reference"].setdefault("source_urls", [])
+                urls.append(venue["url"])
+                if venue["url"].startswith("https://openreview.net/forum?id="):
+                    urls.append(venue["url"].replace("/forum?", "/pdf?"))
 
     changed_files: set[Path] = set()
     translated_groups: dict[str, str] = {}
@@ -598,9 +631,9 @@ def enrich_references_once(limit: int = REFERENCE_BATCH_SIZE, *, translate: bool
             if not result and reference.get("abstract"):
                 result = {"abstract": reference["abstract"], "provider": "existing"}
             retry_at = _parse_time(cached.get("retry_at"))
-            if not result and retry_at and retry_at > _now():
+            if not retry_missing and not result and retry_at and retry_at > _now():
                 continue
-            if not result and cached.get("status") == "not_found":
+            if not retry_missing and not result and cached.get("status") == "not_found":
                 last = _parse_time(cached.get("checked_at"))
                 if last and (_now() - last).total_seconds() < CACHE_TTL_NOT_FOUND:
                     continue

@@ -14,6 +14,7 @@ const vueURL = pathToFileURL(path.join(frontend, 'node_modules/vue/index.mjs')).
 const compiled = await build({
   stdin: { contents: "export { default as Workspace } from './src/components/docking/DockWorkspace.vue'; export { useDockLayout } from './src/components/docking/useDockLayout.ts'", resolveDir: frontend },
   bundle: true, write: false, format: 'esm', platform: 'node',
+  loader: { '.png': 'dataurl' },
   plugins: [{ name: 'vue-test', setup(builder) {
     builder.onResolve({ filter: /^element-plus$/ }, () => ({ path: pathToFileURL(path.join(frontend, 'node_modules/element-plus/es/index.mjs')).href, external: true }))
     builder.onResolve({ filter: /^vue$/ }, () => ({ path: vueURL, external: true }))
@@ -197,27 +198,45 @@ test('tool state and mounted instance survive moves, region hiding, switching, r
   dock.open('search')
   await nextTick()
   const desktopLayout = storage.get('test-dock')
-  mobileTools.value = true
+  mobileTools.value = undefined
   await nextTick()
   const overlay = () => all().find(n => n.props.class === 'mobile-tool-overlay')
   const mobileSearchButton = () => all().find(n => n.props['data-mobile-tool'] === 'search')
   assert.equal(overlay().style.display, 'none', 'mobile starts with the full content area')
+  assert.ok(all().some(n => n.props['aria-label'] === '工作台工具'), 'mobile adaptation is enabled by default')
   mobileSearchButton().props.onClick()
   await nextTick()
   assert.notEqual(overlay().style.display, 'none')
   assert.equal(input.props.value, '保留的搜索词')
-  all().find(n => n.props['aria-label'] === '收起工具，返回阅读').props.onClick()
+  assert.equal(storage.get('test-dock'), desktopLayout, 'touch selection does not change desktop layout')
+  assert.equal(all().find(n => n.props.inert === true)?.type, 'section', 'covered content cannot receive keyboard input')
+  all().find(n => n.props['aria-label'] === '关闭工具').props.onClick()
   await nextTick()
   assert.equal(overlay().style.display, 'none')
   dock.open('search')
   await nextTick()
   assert.notEqual(overlay().style.display, 'none', 'an already-open desktop tool can still summon the mobile panel')
+  all().find(n => n.props.class === 'mobile-tool-backdrop').props.onClick()
+  await nextTick()
+  assert.equal(overlay().style.display, 'none', 'backdrop returns to content')
+  mobileSearchButton().props.onClick()
+  await nextTick()
+  mobileSearchButton().props.onClick()
+  await nextTick()
+  assert.equal(overlay().style.display, 'none', 'pressing the selected tool closes it')
   mobileTools.value = false
   await nextTick()
   assert.equal(storage.get('test-dock'), desktopLayout)
   assert.equal(input.props.value, '保留的搜索词')
   assert.equal(mounts, 1)
   assert.equal(unmounts, 0)
+  mobileTools.value = undefined
+  await nextTick()
+  dock.open('search')
+  await nextTick()
+  dock.close('search')
+  await nextTick()
+  assert.equal(overlay().style.display, 'none', 'business close commands also dismiss the mobile panel')
   app.unmount()
   assert.equal(unmounts, 1)
 })

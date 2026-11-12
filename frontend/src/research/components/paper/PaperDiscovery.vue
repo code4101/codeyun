@@ -27,7 +27,7 @@ const filtered = computed(() => items.value.filter(p => p.mine === (group.value 
 const rows = computed(() => filtered.value.map(p => ({论文: `[${p.title_zh || p.title}](${p.href})`, 方向: p.topic || '', 发表于: p.meta?.venue?.name || '', 年份: p.meta?.published || '', 摘要: p.abstract_zh || p.abstract || ''})))
 const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)))
 const visible = computed(() => filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
-const appearances = computed(() => new Map(visible.value.map(p => [p.id, paperAppearance(p.meta?.venue, p.meta?.venue, p.meta?.published)])))
+const appearances = computed(() => new Map(visible.value.map(p => [p.id, paperAppearance(undefined, p.meta?.venue, p.meta?.published)])))
 const minimumResultsHeight = computed(() => `${rowHeight.value * Math.min(10, filtered.value.length) + (filtered.value.length ? 12 : 0)}px`)
 watch([group, query, collection], () => { page.value = 1; scheduleMeasure() })
 watch([page, group, query, collection], () => { root.value?.closest<HTMLElement>('.papers')?.scrollTo({ top: 0 }) })

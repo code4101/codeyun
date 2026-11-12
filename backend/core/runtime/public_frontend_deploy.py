@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import hashlib
+import io
 import json
 import os
 import posixpath
@@ -216,6 +217,10 @@ def _iter_frontend_inputs() -> list[Path]:
         path = frontend_dir / relative_file
         if path.is_file():
             files.append(path)
+    # 论文配色与后端补全调度共用目录规则；规则变化也必须触发前端重建。
+    venue_policy = frontend_dir.parent / "backend/core/paper_research/data/venue-ranks.json"
+    if venue_policy.is_file():
+        files.append(venue_policy)
     lingnet_web = _lingnet_web_dir()
     if lingnet_web.is_dir():
         for path in lingnet_web.rglob("*"):
@@ -448,6 +453,114 @@ def _run_ssh(client: Any, command: str, *, sudo: bool = False, password: str = "
 
 
 CONNECT_ATTEMPTS, CONNECT_RETRY_SECONDS = 3, 5.0
+UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024
+UPLOAD_CHUNK_ATTEMPTS = 4
+
+
+def _upload_file_chunked(config: dict[str, Any], local_path: Path, remote_path: str) -> None:
+    """Upload a large release in short-lived, verified chunks.
+
+    The yun SSH gateway closes long single-file transfers. Each chunk uses a
+    fresh connection, is retried independently and is removed on failure so a
+    later retry cannot concatenate stale bytes.
+    """
+    import paramiko
+
+    total_size = local_path.stat().st_size
+    offsets = list(range(0, total_size, UPLOAD_CHUNK_BYTES)) or [0]
+    part_paths = [f"{remote_path}.part{index:04d}" for index in range(len(offsets))]
+    assembly_path = f"{remote_path}.assembling"
+
+    def open_client() -> Any:
+        client = paramiko.SSHClient()
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        direct_socket: socket.socket | None = None
+        try:
+            interface_index = config.get("direct_interface_index")
+            if interface_index is not None:
+                direct_socket = _open_direct_socket(
+                    str(config["host"]), int(config["port"]), int(interface_index), timeout=15
+                )
+            client.connect(
+                str(config["host"]),
+                port=int(config["port"]),
+                username=str(config["username"]),
+                password=str(config["password"]),
+                timeout=15,
+                sock=direct_socket,
+            )
+            transport = client.get_transport()
+            if transport is not None:
+                transport.set_keepalive(20)
+            return client
+        except BaseException:
+            client.close()
+            if direct_socket is not None:
+                direct_socket.close()
+            raise
+
+    def clean_remote_temporary() -> None:
+        command = "rm -f " + " ".join(shlex.quote(item) for item in [*part_paths, assembly_path, remote_path])
+        try:
+            client = open_client()
+            try:
+                _run_ssh(client, command, timeout=60)
+            finally:
+                client.close()
+        except Exception:
+            pass
+
+    clean_remote_temporary()
+    try:
+        with local_path.open("rb") as source:
+            for index, offset in enumerate(offsets):
+                source.seek(offset)
+                payload = source.read(min(UPLOAD_CHUNK_BYTES, max(0, total_size - offset)))
+                last_error: Exception | None = None
+                for attempt in range(UPLOAD_CHUNK_ATTEMPTS):
+                    client = None
+                    sftp = None
+                    try:
+                        client = open_client()
+                        sftp = client.open_sftp()
+                        with contextlib.suppress(OSError):
+                            sftp.remove(part_paths[index])
+                        sftp.putfo(io.BytesIO(payload), part_paths[index], file_size=len(payload), confirm=True)
+                        break
+                    except Exception as exc:
+                        last_error = exc
+                        _append_log(
+                            "公网前端分片上传失败，准备重试",
+                            [f"分片 {index + 1}/{len(part_paths)}，第 {attempt + 1} 次：{exc}"],
+                        )
+                        if attempt + 1 < UPLOAD_CHUNK_ATTEMPTS:
+                            time.sleep(CONNECT_RETRY_SECONDS * (attempt + 1))
+                    finally:
+                        if sftp is not None:
+                            sftp.close()
+                        if client is not None:
+                            client.close()
+                else:
+                    raise PublicFrontendDeployError(
+                        f"公网前端分片 {index + 1}/{len(part_paths)} 上传失败：{last_error}"
+                    ) from last_error
+
+        command = " && ".join(
+            [
+                "cat " + " ".join(shlex.quote(item) for item in part_paths) + " > " + shlex.quote(assembly_path),
+                f"test \"$(stat -c%s {shlex.quote(assembly_path)})\" -eq {total_size}",
+                f"mv -f {shlex.quote(assembly_path)} {shlex.quote(remote_path)}",
+                "rm -f " + " ".join(shlex.quote(item) for item in part_paths),
+            ]
+        )
+        client = open_client()
+        try:
+            _run_ssh(client, command, timeout=120)
+        finally:
+            client.close()
+    except BaseException:
+        clean_remote_temporary()
+        raise
 
 
 def _deploy_zip_to_yun(zip_path: Path | None, release_id: str, keep_releases: int = 8, timings: dict[str, float] | None = None) -> str:
@@ -491,6 +604,10 @@ def _deploy_zip_to_yun(zip_path: Path | None, release_id: str, keep_releases: in
                     timeout=15,
                     sock=direct_socket,
                 )
+                get_transport = getattr(client, "get_transport", None)
+                transport = get_transport() if callable(get_transport) else None
+                if transport is not None:
+                    transport.set_keepalive(20)
                 break
             except (OSError, EOFError) as exc:  # socket.timeout is an OSError; paramiko SSHException too
                 if direct_socket is not None:
@@ -512,13 +629,13 @@ def _deploy_zip_to_yun(zip_path: Path | None, release_id: str, keep_releases: in
         timings["connect"] = round(time.monotonic() - connect_started, 1)
         sftp = client.open_sftp()
         try:
-            applied = _upload_delta(client, sftp, remote_base, remote_release, release_id, timings)
+            applied = _upload_delta(client, sftp, config, remote_base, remote_release, release_id, timings)
             if not applied:
                 if zip_path is None:
                     with _step(timings, "zip"):
                         zip_path = _create_dist_zip(release_id)
                 with _step(timings, "upload_full"):
-                    sftp.put(os.fspath(zip_path), remote_zip)
+                    _upload_file_chunked(config, zip_path, remote_zip)
         finally:
             sftp.close()
         extract = "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])"
@@ -564,7 +681,15 @@ def _deploy_zip_to_yun(zip_path: Path | None, release_id: str, keep_releases: in
     return remote_release
 
 
-def _upload_delta(client: Any, sftp: Any, remote_base: str, remote_release: str, release_id: str, timings: dict[str, float]) -> bool:
+def _upload_delta(
+    client: Any,
+    sftp: Any,
+    config: dict[str, Any],
+    remote_base: str,
+    remote_release: str,
+    release_id: str,
+    timings: dict[str, float],
+) -> bool:
     """Changed files only, applied on the host into a hard-linked copy of the live release.
     False (the caller uploads the whole archive) when the live release has no readable
     manifest or the host's verification fails."""
@@ -586,7 +711,7 @@ def _upload_delta(client: Any, sftp: Any, remote_base: str, remote_release: str,
         with _step(timings, "zip_delta"):
             write_delta_zip(dist_dir, zip_path, manifest, changed, removed)
         with _step(timings, "upload_delta"):
-            sftp.put(os.fspath(zip_path), remote_zip)
+            _upload_file_chunked(config, zip_path, remote_zip)
         with _step(timings, "apply_delta"):
             program = delta_program(posixpath.join(remote_base, "current"), remote_release, remote_zip)
             _run_ssh(client, f"python3 -c {shlex.quote(program)}; code=$?; rm -f {shlex.quote(remote_zip)}; exit $code", timeout=300)

@@ -80,7 +80,7 @@ def test_upload_falls_back_to_the_whole_archive_without_a_live_manifest(monkeypa
     monkeypatch.setattr(deploy, '_append_log', lambda title, lines=None: logs.append(title))
     class NoManifest:
         def open(self, path): raise FileNotFoundError(path)
-    assert deploy._upload_delta(object(), NoManifest(), '/var/www/x', '/var/www/x/releases/1', '1', {}) is False
+    assert deploy._upload_delta(object(), NoManifest(), {}, '/var/www/x', '/var/www/x/releases/1', '1', {}) is False
     assert logs == ['增量上传不可用，改为整包上传']
 
 
@@ -89,6 +89,7 @@ def test_failed_delta_apply_falls_back_and_cleans_the_local_zip(monkeypatch, tmp
     dist = tmp_path / 'dist'; build(dist, {'index.html': 'new'})
     monkeypatch.setattr(deploy, '_dist_dir', lambda: dist)
     monkeypatch.setattr(deploy, '_append_log', lambda title, lines=None: None)
+    monkeypatch.setattr(deploy, '_upload_file_chunked', lambda *args: None)
     monkeypatch.setattr(deploy.tempfile, 'gettempdir', lambda: str(tmp_path))
     commands = []
     def failing(client, command, **kwargs):
@@ -99,7 +100,7 @@ def test_failed_delta_apply_falls_back_and_cleans_the_local_zip(monkeypatch, tmp
             import io
             return io.BytesIO(json.dumps({'index.html': 'old'}).encode())
         def put(self, local, remote): self.sent = (local, remote)
-    assert deploy._upload_delta(object(), Sftp(), '/var/www/x', '/var/www/x/releases/2', '2', {}) is False
+    assert deploy._upload_delta(object(), Sftp(), {}, '/var/www/x', '/var/www/x/releases/2', '2', {}) is False
     assert 'apply_frontend_delta' in commands[0] and commands[0].rstrip().endswith('exit $code'), 'remote zip removed either way'
     assert not list(tmp_path.glob('codeyun-frontend-delta-*.zip'))
 
@@ -135,10 +136,6 @@ def test_full_fallback_cleans_its_own_archive(monkeypatch, tmp_path, upload_fail
         archive.write_bytes(b'build')
         return archive
     class Sftp:
-        def put(self, local, remote):
-            assert archive.is_file()
-            if upload_fails:
-                raise OSError('upload interrupted')
         def close(self): pass
     class Client:
         def set_missing_host_key_policy(self, policy): pass
@@ -150,12 +147,60 @@ def test_full_fallback_cleans_its_own_archive(monkeypatch, tmp_path, upload_fail
     monkeypatch.setattr(deploy, '_run_ssh', lambda *a, **k: '')
     monkeypatch.setattr(deploy, '_upload_delta', lambda *a, **k: False)
     monkeypatch.setattr(deploy, '_create_dist_zip', create)
+    def upload(config, local, remote):
+        assert local == archive and archive.is_file()
+        if upload_fails:
+            raise OSError('upload interrupted')
+    monkeypatch.setattr(deploy, '_upload_file_chunked', upload)
     if upload_fails:
         with pytest.raises(OSError, match='interrupted'):
             deploy._deploy_zip_to_yun(None, '1')
     else:
         deploy._deploy_zip_to_yun(None, '1')
     assert not archive.exists()
+
+
+
+def test_chunked_upload_retries_and_verifies_the_assembled_size(monkeypatch, tmp_path):
+    import types
+    from backend.core.runtime import public_frontend_deploy as deploy
+    local = tmp_path / 'release.zip'
+    local.write_bytes(b'abcdefghi')
+    uploaded = []
+    attempts = {'count': 0}
+    commands = []
+    class Sftp:
+        def remove(self, path): pass
+        def putfo(self, payload, remote, *, file_size, confirm):
+            attempts['count'] += 1
+            if attempts['count'] == 2:
+                raise OSError('gateway closed upload')
+            data = payload.read()
+            assert len(data) == file_size and confirm
+            uploaded.append((remote, data))
+        def close(self): pass
+    class Client:
+        def set_missing_host_key_policy(self, policy): pass
+        def connect(self, *args, **kwargs): pass
+        def get_transport(self):
+            return types.SimpleNamespace(set_keepalive=lambda seconds: None)
+        def open_sftp(self): return Sftp()
+        def close(self): pass
+    monkeypatch.setitem(sys.modules, 'paramiko', types.SimpleNamespace(SSHClient=Client, AutoAddPolicy=lambda: None))
+    monkeypatch.setattr(deploy, 'UPLOAD_CHUNK_BYTES', 4)
+    monkeypatch.setattr(deploy, 'CONNECT_RETRY_SECONDS', 0)
+    monkeypatch.setattr(deploy, '_append_log', lambda *args, **kwargs: None)
+    monkeypatch.setattr(deploy, '_run_ssh', lambda client, command, **kwargs: commands.append(command) or ('', ''))
+
+    deploy._upload_file_chunked(
+        {'host': 'h', 'port': 22, 'username': 'u', 'password': 'p'},
+        local,
+        '/tmp/release.zip',
+    )
+
+    assert [data for _remote, data in uploaded] == [b'abcd', b'efgh', b'i']
+    assert '/tmp/release.zip.part0002' in commands[-1]
+    assert 'stat -c%s' in commands[-1] and '-eq 9' in commands[-1]
 
 
 def test_failed_full_packaging_removes_partial_archive(monkeypatch, tmp_path):

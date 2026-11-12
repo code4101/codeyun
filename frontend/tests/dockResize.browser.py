@@ -2,9 +2,13 @@
 Run against the local Vite server: uv run --with playwright python frontend/tests/dockResize.browser.py
 """
 import asyncio,re,urllib.request
+from backend.core.temp_paths import codeyun_temp_root
 from playwright.async_api import async_playwright
 async def main():
     source=urllib.request.urlopen('http://localhost:5173/src/components/docking/DockWorkspace.vue').read().decode()
+    shared=re.search(r'import Shared from "([^"]+)"',source)
+    if shared:
+      source=urllib.request.urlopen('http://localhost:5173'+shared.group(1)).read().decode()
     vue=re.search(r'"([^" ]*/deps/vue.js[^" ]*)"',source).group(1)
     html=f'''<style>html,body,#app{{height:100%;margin:0}}iframe{{border:0;width:100%;height:100%;flex:1}}</style><div id="app"></div><script type="module">
     import {{createApp,h}} from '{vue}';import Dock from '/src/components/docking/DockWorkspace.vue';import {{useDockLayout}} from '/src/components/docking/useDockLayout.ts';
@@ -13,6 +17,7 @@ async def main():
       browser=await p.chromium.launch(channel='chrome',headless=True)
       try:
         page=await browser.new_page(viewport={'width':1400,'height':900})
+        page.on('pageerror',lambda error: print('Browser error:',error))
         await page.route('**/__dock-resize-test',lambda r:r.fulfill(content_type='text/html',body=html))
         await page.goto('http://localhost:5173/__dock-resize-test')
         await page.locator('.dock-edge.left').wait_for()
@@ -72,5 +77,57 @@ async def main():
         after=await page.locator('[data-dock-tool=left1]').bounding_box()
         assert abs(after['height']-before['height']-45)<2, 'internal splitter over iframe'
         print('PASS: repeated drag, release, cancel, lost capture, blur and internal splitter')
+        # The default workspace adapts to its container, including device rotation.
+        for width in (390, 600, 320):
+          await page.set_viewport_size({'width':width,'height':844})
+          await page.locator('.mobile-tools-bar').wait_for(state='visible')
+          buttons=page.locator('[data-mobile-tool]')
+          assert await buttons.count()==4
+          assert not await page.locator('.mobile-tool-overlay').is_visible()
+          await buttons.nth(0).click()
+          panel=page.locator('.mobile-tool-panel')
+          await panel.wait_for(state='visible')
+          if width==390:
+            screenshot=codeyun_temp_root('dock-mobile') / 'mobile-tools.png'
+            await page.screenshot(path=str(screenshot))
+            print('Screenshot:',screenshot)
+          bounds=await panel.bounding_box()
+          assert bounds['width']<=width and bounds['x']>=0
+          assert await page.locator('.reader-content > .workbench-pane').get_attribute('inert') is not None
+          await buttons.nth(1).click()
+          assert await panel.get_attribute('aria-label')=='L2'
+          await page.get_by_role('button',name='关闭工具',exact=True).click()
+          assert not await panel.is_visible()
+          assert await buttons.nth(1).evaluate('(el)=>el===document.activeElement')
+          await buttons.nth(0).click()
+          await page.keyboard.press('Escape')
+          assert not await panel.is_visible()
+          assert await page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+          await page.set_viewport_size({'width':1400,'height':900})
+          await page.locator('.mobile-tools-bar').wait_for(state='detached')
+          assert await page.locator('.dock-region.left').is_visible()
+        print('PASS: default mobile tools at 320/390/600px, switching, close, Escape, focus and rotation')
+        # Exercise the paper assembly with lightweight business content; the real Dock and
+        # PaperWorkbench own all responsive layout, tool visibility and Teleport targets.
+        await page.route('**/src/research/features/feedback/visibility.ts*',lambda r:r.fulfill(content_type='text/javascript',body='export const useHideFeedback=()=>{}'))
+        await page.route('**/src/research/components/paper/PaperHtml.vue*',lambda r:r.fulfill(content_type='text/javascript',body=f"import {{defineComponent,h,onMounted}} from '{vue}';export default defineComponent({{setup(p,{{emit}}){{onMounted(()=>emit('ready'));return()=>h('article','论文正文')}}}})"))
+        await page.route('**/src/research/components/paper/PaperChat.vue*',lambda r:r.fulfill(content_type='text/javascript',body=f"import {{defineComponent,h,Teleport}} from '{vue}';export default defineComponent({{props:['to','open'],setup(p,{{expose}}){{expose({{available:true,threads:[]}});return()=>p.to?h(Teleport,{{to:p.to}},h('input',{{'aria-label':'对话输入'}})):null}}}})"))
+        await page.route('**/src/research/components/paper/paperTools.ts*',lambda r:r.fulfill(content_type='text/javascript',body=f"import {{h}} from '{vue}';export const toolsFor=()=>[{{id:'questions',title:'论文十问',component:()=>h('div','十问内容')}}]"))
+        paper_html=f'''<style>html,body,#app{{height:100%;margin:0}}#app{{display:flex}}</style><div id="app"></div><script type="module">
+        import {{createApp,h}} from '{vue}';import Paper from '/src/research/components/paper/PaperWorkbench.vue';
+        createApp({{render:()=>h(Paper,{{paper:'test',hasHtml:true,title:'论文',refBase:'/test'}})}}).mount('#app');</script>'''
+        await page.route('**/__paper-mobile-test',lambda r:r.fulfill(content_type='text/html',body=paper_html))
+        await page.set_viewport_size({'width':390,'height':844})
+        await page.goto('http://localhost:5173/__paper-mobile-test')
+        await page.get_by_text('论文正文',exact=True).wait_for(timeout=10000)
+        await page.locator('[data-mobile-tool="chat"]').click()
+        await page.get_by_role('textbox',name='对话输入').fill('保留问题')
+        await page.locator('[data-mobile-tool="questions"]').click()
+        await page.get_by_text('十问内容',exact=True).wait_for(state='visible')
+        await page.locator('[data-mobile-tool="chat"]').click()
+        assert await page.get_by_role('textbox',name='对话输入').input_value()=='保留问题'
+        await page.get_by_role('button',name='关闭工具',exact=True).click()
+        assert await page.get_by_text('论文正文',exact=True).is_visible()
+        print('PASS: paper tools share mobile layout and preserve chat input across switching')
       finally:await browser.close()
 asyncio.run(main())

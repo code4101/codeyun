@@ -19,6 +19,9 @@ test('venues use the CCF A/B/C groups and non-main tracks stay neutral', () => {
   assert.equal(venueRank({ name: 'TMLR' }), 'unknown')
   assert.equal(venueRank({ name: 'Findings of ACL 2025' }), 'unknown')
   assert.equal(venueRank({ name: 'ICLR Workshop', workshop: true }), 'unknown')
+  assert.equal(venueRank({ name: 'https://www.anthropic.com/news/example' }), 'unknown')
+  assert.equal(venueRank({ name: 'xlang.ai' }), 'unknown')
+  assert.equal(venueRank({ name: 'Z.ai Technical Blog' }), 'unknown')
   assert.equal(venueRank(), 'unknown')
 })
 test('paper colour follows the venue, not awards or the year', () => {

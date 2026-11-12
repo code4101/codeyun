@@ -1,0 +1,393 @@
+{
+  "rules": [
+    {
+      "group": "a",
+      "label": "AAAI",
+      "pattern": "\\bAAAI\\b|AAAI Conference on Artificial Intelligence"
+    },
+    {
+      "group": "a",
+      "label": "NeurIPS",
+      "pattern": "\\bNeurIPS\\b|\\bNIPS\\b|Conference on Neural Information Processing Systems|Neural Information Processing Systems"
+    },
+    {
+      "group": "a",
+      "label": "ACL",
+      "pattern": "\\bACL\\b|Annual Meeting of the Association for Computational Linguistics"
+    },
+    {
+      "group": "a",
+      "label": "CVPR",
+      "pattern": "\\bCVPR\\b|Computer Vision and Pattern Recognition Conference"
+    },
+    {
+      "group": "a",
+      "label": "ICCV",
+      "pattern": "\\bICCV\\b|International Conference on Computer Vision(?! and)"
+    },
+    {
+      "group": "a",
+      "label": "ICML",
+      "pattern": "\\bICML\\b|International Conference on Machine Learning"
+    },
+    {
+      "group": "a",
+      "label": "ICLR",
+      "pattern": "\\bICLR\\b|International Conference on Learning Representations"
+    },
+    {
+      "group": "a",
+      "label": "WWW",
+      "pattern": "\\bWWW\\b|The Web Conference|International (?:World Wide Web|Web) Conference"
+    },
+    {
+      "group": "a",
+      "label": "SIGMOD",
+      "pattern": "\\bSIGMOD\\b|ACM SIGMOD"
+    },
+    {
+      "group": "a",
+      "label": "KDD",
+      "pattern": "\\bKDD\\b|ACM SIGKDD"
+    },
+    {
+      "group": "a",
+      "label": "SIGIR",
+      "pattern": "\\bSIGIR\\b|ACM SIGIR"
+    },
+    {
+      "group": "a",
+      "label": "VLDB",
+      "pattern": "\\bVLDB\\b|Very Large Data Bases"
+    },
+    {
+      "group": "a",
+      "label": "ICDE",
+      "pattern": "\\bICDE\\b|International Conference on Data Engineering"
+    },
+    {
+      "group": "a",
+      "label": "ACM MM",
+      "pattern": "ACM Multimedia|ACM\\s+MM"
+    },
+    {
+      "group": "a",
+      "label": "SIGGRAPH",
+      "pattern": "\\bSIGGRAPH\\b"
+    },
+    {
+      "group": "a",
+      "label": "CSCW",
+      "pattern": "\\bCSCW\\b|Computer-Supported Cooperative Work"
+    },
+    {
+      "group": "a",
+      "label": "CHI",
+      "pattern": "\\bCHI\\b|Human Factors in Computing Systems"
+    },
+    {
+      "group": "a",
+      "label": "UbiComp",
+      "pattern": "\\bUbiComp\\b|Ubiquitous Computing"
+    },
+    {
+      "group": "a",
+      "label": "UIST",
+      "pattern": "\\bUIST\\b|User Interface Software and Technology"
+    },
+    {
+      "group": "a",
+      "label": "ICSE",
+      "pattern": "\\bICSE\\b|International Conference on Software Engineering"
+    },
+    {
+      "group": "a",
+      "label": "FSE",
+      "pattern": "\\bFSE\\b|Foundations of Software Engineering"
+    },
+    {
+      "group": "a",
+      "label": "ASE",
+      "pattern": "\\bASE\\b|Automated Software Engineering"
+    },
+    {
+      "group": "a",
+      "label": "ISSTA",
+      "pattern": "\\bISSTA\\b|Software Testing and Analysis"
+    },
+    {
+      "group": "b",
+      "label": "COLT",
+      "pattern": "\\bCOLT\\b|Conference on Computational Learning Theory"
+    },
+    {
+      "group": "b",
+      "label": "EMNLP",
+      "pattern": "\\bEMNLP\\b|Empirical Methods in Natural Language Processing"
+    },
+    {
+      "group": "b",
+      "label": "ECAI",
+      "pattern": "\\bECAI\\b|European Conference on Artificial Intelligence"
+    },
+    {
+      "group": "b",
+      "label": "ECCV",
+      "pattern": "\\bECCV\\b|European Conference on Computer Vision"
+    },
+    {
+      "group": "b",
+      "label": "ICRA",
+      "pattern": "\\bICRA\\b|International Conference on Robotics and Automation"
+    },
+    {
+      "group": "b",
+      "label": "ICAPS",
+      "pattern": "\\bICAPS\\b|International Conference on Automated Planning and Scheduling"
+    },
+    {
+      "group": "b",
+      "label": "ICCBR",
+      "pattern": "\\bICCBR\\b|International Conference on Case-Based Reasoning"
+    },
+    {
+      "group": "b",
+      "label": "COLING",
+      "pattern": "\\bCOLING\\b|International Conference on Computational Linguistics"
+    },
+    {
+      "group": "b",
+      "label": "KR",
+      "pattern": "\\bKR\\b|Principles of Knowledge Representation and Reasoning"
+    },
+    {
+      "group": "b",
+      "label": "UAI",
+      "pattern": "\\bUAI\\b|Conference on Uncertainty in Artificial Intelligence"
+    },
+    {
+      "group": "b",
+      "label": "AAMAS",
+      "pattern": "\\bAAMAS\\b|Autonomous Agents and Multi-Agent Systems"
+    },
+    {
+      "group": "b",
+      "label": "PPSN",
+      "pattern": "\\bPPSN\\b|Parallel Problem Solving from Nature"
+    },
+    {
+      "group": "b",
+      "label": "NAACL",
+      "pattern": "\\bNAACL\\b|North American Chapter of the Association for Computational Linguistics"
+    },
+    {
+      "group": "b",
+      "label": "IJCAI",
+      "pattern": "\\bIJCAI\\b|International Joint Conference on Artificial Intelligence"
+    },
+    {
+      "group": "c",
+      "label": "AISTATS",
+      "pattern": "\\bAISTATS\\b|Artificial Intelligence and Statistics"
+    },
+    {
+      "group": "c",
+      "label": "ACCV",
+      "pattern": "\\bACCV\\b|Asian Conference on Computer Vision"
+    },
+    {
+      "group": "c",
+      "label": "ACML",
+      "pattern": "\\bACML\\b|Asian Conference on Machine Learning"
+    },
+    {
+      "group": "c",
+      "label": "BMVC",
+      "pattern": "\\bBMVC\\b|British Machine Vision Conference"
+    },
+    {
+      "group": "c",
+      "label": "NLPCC",
+      "pattern": "\\bNLPCC\\b|Natural Language Processing and Chinese Computing"
+    },
+    {
+      "group": "c",
+      "label": "CoNLL",
+      "pattern": "\\bCoNLL\\b|Conference on Computational Natural Language Learning"
+    },
+    {
+      "group": "c",
+      "label": "GECCO",
+      "pattern": "\\bGECCO\\b|Genetic and Evolutionary Computation Conference"
+    },
+    {
+      "group": "c",
+      "label": "ICTAI",
+      "pattern": "\\bICTAI\\b|Tools with Artificial Intelligence"
+    },
+    {
+      "group": "c",
+      "label": "IROS",
+      "pattern": "\\bIROS\\b|Intelligent Robots and Systems"
+    },
+    {
+      "group": "c",
+      "label": "ALT",
+      "pattern": "\\bALT\\b|Algorithmic Learning Theory"
+    },
+    {
+      "group": "c",
+      "label": "ICANN",
+      "pattern": "\\bICANN\\b|Artificial Neural Networks"
+    },
+    {
+      "group": "c",
+      "label": "FG",
+      "pattern": "\\bFG\\b|Automatic Face and Gesture Recognition"
+    },
+    {
+      "group": "c",
+      "label": "ICDAR",
+      "pattern": "\\bICDAR\\b|Document Analysis and Recognition"
+    },
+    {
+      "group": "c",
+      "label": "ILP",
+      "pattern": "\\bILP\\b|Inductive Logic Programming"
+    },
+    {
+      "group": "c",
+      "label": "KSEM",
+      "pattern": "\\bKSEM\\b|Knowledge Science, Engineering and Management"
+    },
+    {
+      "group": "c",
+      "label": "ICONIP",
+      "pattern": "\\bICONIP\\b|Neural Information Processing"
+    },
+    {
+      "group": "c",
+      "label": "ICPR",
+      "pattern": "\\bICPR\\b|International Conference on Pattern Recognition"
+    },
+    {
+      "group": "c",
+      "label": "IJCB",
+      "pattern": "\\bIJCB\\b|International Joint Conference on Biometrics"
+    },
+    {
+      "group": "c",
+      "label": "IJCNN",
+      "pattern": "\\bIJCNN\\b|International Joint Conference on Neural Networks"
+    },
+    {
+      "group": "c",
+      "label": "PRICAI",
+      "pattern": "\\bPRICAI\\b|Pacific Rim International Conference on Artificial Intelligence"
+    },
+    {
+      "group": "a",
+      "label": "AI",
+      "pattern": "\\bAI\\b|Artificial Intelligence"
+    },
+    {
+      "group": "a",
+      "label": "TPAMI",
+      "pattern": "\\bTPAMI\\b|Transactions on Pattern Analysis and Machine Intelligence"
+    },
+    {
+      "group": "a",
+      "label": "IJCV",
+      "pattern": "\\bIJCV\\b|International Journal of Computer Vision"
+    },
+    {
+      "group": "a",
+      "label": "JMLR",
+      "pattern": "\\bJMLR\\b|Journal of Machine Learning Research"
+    },
+    {
+      "group": "b",
+      "label": "AAMAS",
+      "pattern": "Autonomous Agents and Multi-Agent Systems"
+    },
+    {
+      "group": "b",
+      "label": "Computational Linguistics",
+      "pattern": "Computational Linguistics"
+    },
+    {
+      "group": "b",
+      "label": "CVIU",
+      "pattern": "\\bCVIU\\b|Computer Vision and Image Understanding"
+    },
+    {
+      "group": "b",
+      "label": "DKE",
+      "pattern": "\\bDKE\\b|Data & Knowledge Engineering"
+    },
+    {
+      "group": "b",
+      "label": "TACL",
+      "pattern": "\\bTACL\\b|Transactions of the Association for Computational Linguistics"
+    },
+    {
+      "group": "b",
+      "label": "TASLP",
+      "pattern": "\\bTASLP\\b|Transactions on Audio, Speech and Language Processing"
+    },
+    {
+      "group": "b",
+      "label": "TNNLS",
+      "pattern": "\\bTNNLS\\b|Transactions on Neural Networks and Learning Systems"
+    },
+    {
+      "group": "b",
+      "label": "JAIR",
+      "pattern": "\\bJAIR\\b|Journal of Artificial Intelligence Research"
+    },
+    {
+      "group": "b",
+      "label": "PR",
+      "pattern": "\\bPR\\b|Pattern Recognition"
+    },
+    {
+      "group": "c",
+      "label": "Applied Intelligence",
+      "pattern": "Applied Intelligence"
+    },
+    {
+      "group": "c",
+      "label": "ESWA",
+      "pattern": "\\bESWA\\b|Expert Systems with Applications"
+    },
+    {
+      "group": "c",
+      "label": "KBS",
+      "pattern": "\\bKBS\\b|Knowledge-Based Systems"
+    },
+    {
+      "group": "c",
+      "label": "Neurocomputing",
+      "pattern": "Neurocomputing"
+    },
+    {
+      "group": "c",
+      "label": "IVC",
+      "pattern": "\\bIVC\\b|Image and Vision Computing"
+    },
+    {
+      "group": "c",
+      "label": "NCA",
+      "pattern": "\\bNCA\\b|Neural Computing and Applications"
+    },
+    {
+      "group": "c",
+      "label": "Soft Computing",
+      "pattern": "Soft Computing"
+    }
+  ],
+  "exclusions": [
+    "workshop|findings|companion|demo(?:\\s+track)?|student abstract|doctoral consortium|tutorial",
+    "^(?:https?:\\/\\/|www\\.)|^(?:[a-z0-9-]+\\.)+[a-z]{2,}(?:\\/|\\s|$)|\\b(?:technical blog|blog|product page)\\b"
+  ]
+}

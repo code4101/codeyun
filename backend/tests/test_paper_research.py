@@ -273,3 +273,44 @@ def test_reference_api_cooldown_avoids_repeated_429(monkeypatch):
     assert refs._request_json("semantic_scholar", "https://example.test", cache)[1] == "semantic_scholar:cooldown"
     assert len(calls) == 1
 
+
+
+def test_reference_enrichment_red_priority_uses_reader_venue_policy(tmp_path, monkeypatch):
+    from backend.core.paper_research import references as refs
+    from backend.core.paper_research.venue_ranks import venue_rank
+
+    root = tmp_path / 'projects/demo/sources'
+    path = root / 'paper_html/refs.json'
+    path.parent.mkdir(parents=True)
+    # A venue supplied by metrics takes precedence over a raw arXiv venue.
+    data = {
+        'ordinary': {'title': 'Ordinary', 'year': 2025, 'arxiv': '2501.12345'},
+        'red': {'title': 'Priority', 'year': 2025, 'venue': 'arXiv'},
+    }
+    path.write_text(json.dumps(data), encoding='utf-8')
+    (root / 'paper_metrics.json').write_text(json.dumps({'refs': {'red': {'venue': {'name': 'ICLR 2025'}}}}), encoding='utf-8')
+    monkeypatch.setattr(refs, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    calls = []
+    monkeypatch.setattr(refs, 'fetch_publication', lambda reference, cache: (calls.append(reference['title']) or None, []))
+    refs.enrich_references_once(limit=1, translate=False)
+    assert calls == ['Priority']
+    assert venue_rank('https://example.ai') == 'unknown'
+    assert venue_rank('ICLR Workshop') == 'unknown'
+    assert venue_rank('EMNLP') == 'b'
+    assert venue_rank('AISTATS') == 'c'
+
+
+def test_reference_source_uses_verified_venue_fallback(monkeypatch):
+    from backend.core.paper_research import references as refs
+    calls = []
+    def fetch(reference, cache):
+        calls.append(reference['url'])
+        return ({'abstract': 'Official abstract'} if 'openreview.net/pdf?' in reference['url'] else None), None
+    monkeypatch.setattr(refs, '_publication_from_source_url', fetch)
+    result, error = refs._publication_from_source({
+        'url': 'https://www.semanticscholar.org/paper/example',
+        'source_urls': ['https://openreview.net/forum?id=example', 'https://openreview.net/pdf?id=example'],
+    }, {})
+    assert result['abstract'] == 'Official abstract'
+    assert len(calls) == 3
+    assert error is None

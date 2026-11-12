@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import PaperDiscovery from '@/research/components/paper/PaperDiscovery.vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { errorMessage, http } from '@/research/api/http'
 import SheetGrid, { type SheetRow } from '@/research/components/sheet/SheetGrid.vue'
 import type { PaperMeta } from '@/research/components/paper/PaperHead.vue'
 import PaperWorkbench from '@/research/components/paper/PaperWorkbench.vue'
-import RefPaper from '@/research/components/paper/RefPaper.vue'
+/** 单条文献只在 /ref/ 子路由加载，避免网页版主阅读页带上 PDF 阅读依赖。 */
+const RefPaper = defineAsyncComponent(() => import('@/research/components/paper/RefPaper.vue'))
 import { formatChineseCompactNumber } from '@/research/utils/numberFormat'
 
 /** 论文库：站里所有能读的论文按合集（DeepSeek、Computer Use 榜单…）列成表，点论文进读论文工作台。

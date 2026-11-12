@@ -1,12 +1,12 @@
 <script setup lang="ts">
-/** 正文滚动条旁的概览条：按整篇高度比例，在各章开头画分隔线（悬停看章名），每条高亮画一个黄块；点哪里跳到哪里。
- * 滚动容器取正文最近的可竖滚祖先；概览条 fixed 贴在它的滚动条左边，高度和滚动条轨道一致。 */
+/** 正文滚动条上的概览层：章节线与高亮块覆盖轨道，空白处透传原生滚动操作。
+ * Teleport 到 body，避免滚动容器裁掉位于原生滚动条区域的标记。 */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps<{ root: HTMLElement | null; sections: { id: string; name: string }[]; version: number }>()
 
 interface Mark { id: string; top: number; h: number }
-const box = ref<{ left: number; top: number; height: number } | null>(null)
+const box = ref<{ left: number; top: number; height: number; width: number } | null>(null)
 const secs = ref<(Mark & { name: string })[]>([])
 const hls = ref<Mark[]>([])
 let scroller: HTMLElement | null = null
@@ -24,8 +24,11 @@ function measure() {
     const s = scroller
     if (!s || !props.root || s.scrollHeight <= s.clientHeight) { box.value = null; return }
     const r = s.getBoundingClientRect(), total = s.scrollHeight, track = s.clientHeight
-    const bar = s.offsetWidth - s.clientWidth // 占位滚动条宽度；macOS 浮动滚动条是 0，留出它浮出来的位置
-    box.value = { left: r.right - Math.max(bar, 10) - 8, top: r.top, height: track }
+    const style = getComputedStyle(s)
+    const borderRight = parseFloat(style.borderRightWidth) || 0
+    const bar = s.offsetWidth - s.clientWidth - s.clientLeft - borderRight
+    const width = bar > 0 ? bar : 10 // 浮动滚动条不占布局宽度，覆盖右侧 10px。
+    box.value = { left: r.right - borderRight - width, top: r.top + s.clientTop, height: track, width }
     const y = (el: Element) => (el.getBoundingClientRect().top - r.top + s.scrollTop) / total
     secs.value = props.sections.flatMap(x => {
       const el = props.root!.querySelector(`[id="${CSS.escape(x.id)}"]`)
@@ -45,6 +48,12 @@ function go(id: string, isHl: boolean) {
   el?.scrollIntoView({ block: isHl ? 'center' : 'start' })
 }
 
+function wheel(e: WheelEvent) {
+  // 标记 Teleport 后不再位于滚动容器内，滚轮仍交回原正文容器。
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? scroller?.clientHeight ?? 1 : 1
+  scroller?.scrollBy({ top: e.deltaY * unit, left: e.deltaX * unit })
+}
+
 const ro = new ResizeObserver(measure)
 watch(() => props.root, (el, old) => { if (old) ro.unobserve(old); if (el) { scroller = null; ro.observe(el); measure() } }, { immediate: true })
 watch(() => [props.version, props.sections], measure)
@@ -53,14 +62,16 @@ onBeforeUnmount(() => { ro.disconnect(); window.removeEventListener('resize', me
 </script>
 
 <template>
-  <div v-if="box" class="ruler" :style="{ left: `${box.left}px`, top: `${box.top}px`, height: `${box.height}px` }">
+  <Teleport to="body">
+  <div v-if="box" class="ruler" :style="{ left: `${box.left}px`, top: `${box.top}px`, height: `${box.height}px`, width: `${box.width}px` }" @wheel.prevent="wheel">
     <i v-for="m in hls" :key="m.id" class="hl" :style="{ top: `${m.top * 100}%`, height: `max(3px, ${m.h * 100}%)` }" @click="go(m.id, true)" />
     <i v-for="m in secs" :key="m.id" class="sec" :title="m.name" :style="{ top: `${m.top * 100}%` }" @click="go(m.id, false)" />
   </div>
+  </Teleport>
 </template>
 
 <style scoped>
-.ruler { position: fixed; z-index: 5; width: 8px; pointer-events: none; }
+.ruler { position: fixed; z-index: 30; pointer-events: none; }
 .ruler i { position: absolute; left: 0; right: 0; pointer-events: auto; cursor: pointer; }
 .hl { background: #facc15; border-radius: 1px; }
 .hl:hover { background: #eab308; }

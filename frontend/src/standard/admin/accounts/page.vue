@@ -122,24 +122,26 @@
                 :label="`${account.nickname?.trim() && account.nickname.trim() !== account.username.trim() ? account.nickname.trim() + ' · ' : ''}${account.username}${account.is_superuser ? '（超管）' : ''}`" />
             </el-select>
           </div>
-          <div class="permission-state-filter" role="group" aria-label="筛选权限状态">
-            <button
-              v-for="state in permissionStateOptions"
-              :key="state.value"
-              type="button"
-              :class="[`permission-${state.value}`, { 'is-active': visiblePermissionStates.includes(state.value) }]"
-              :aria-pressed="visiblePermissionStates.includes(state.value)"
-              :disabled="featureAccessLoading || !featureAccessContext"
-              @click="togglePermissionStateFilter(state.value)"
-            >
-              <el-icon aria-hidden="true"><component :is="state.icon" /></el-icon>
-              <span>{{ state.label }}</span>
-            </button>
+          <div class="permission-view-controls">
+            <div class="permission-state-filter" role="group" aria-label="筛选权限状态">
+              <button
+                v-for="state in permissionStateOptions"
+                :key="state.value"
+                type="button"
+                :class="[`permission-${state.value}`, { 'is-active': visiblePermissionStates.includes(state.value) }]"
+                :aria-pressed="visiblePermissionStates.includes(state.value)"
+                :disabled="featureAccessLoading || !featureAccessContext"
+                @click="togglePermissionStateFilter(state.value)"
+              >
+                <el-icon aria-hidden="true"><component :is="state.icon" /></el-icon>
+                <span>{{ state.label }}</span>
+              </button>
+            </div>
+            <el-button v-if="expandablePermissionKeys.length" text size="small"
+              :disabled="featureAccessLoading" @click="toggleAllPermissions">
+              {{ allPermissionsExpanded ? '收起全部' : '展开全部' }}
+            </el-button>
           </div>
-          <el-button v-if="expandablePermissionKeys.length" text size="small"
-            :disabled="featureAccessLoading" @click="toggleAllPermissions">
-            {{ allPermissionsExpanded ? '收起全部' : '展开全部' }}
-          </el-button>
         </div>
         <div v-if="featureAccessLoading" class="permission-state">
           正在加载权限视图...
@@ -919,7 +921,8 @@ onMounted(() => {
 .management-tabs { display:flex; gap:24px; border-bottom:1px solid #dcdfe6; }
 .management-tabs a { padding:12px 0; text-decoration:none; color:#606266; border-bottom:2px solid transparent; }
 .management-tabs a.active { color:#409eff; border-color:#409eff; font-weight:600; }
-.permission-toolbar { padding:16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding-bottom:16px; }
+.permission-toolbar { padding:16px; display:flex; flex-direction:column; align-items:flex-start; gap:12px; }
+.permission-view-controls { display:flex; align-items:center; gap:12px; flex-wrap:wrap; max-width:100%; }
 .subject-picker { display:flex; align-items:center; gap:12px; }
 .subject-picker :deep(.el-select) { width:300px; }
 .permission-state-filter { display:inline-flex; align-items:center; isolation:isolate; }
@@ -942,6 +945,7 @@ onMounted(() => {
 @media (max-width:640px) {
   .subject-picker { width:100%; }
   .subject-picker :deep(.el-select) { flex:1; }
+  .permission-view-controls { width:100%; }
   .permission-state-filter { width:100%; }
   .permission-state-filter button { flex:1; justify-content:center; }
 }
