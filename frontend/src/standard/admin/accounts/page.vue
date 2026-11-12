@@ -122,6 +122,20 @@
                 :label="`${account.nickname?.trim() && account.nickname.trim() !== account.username.trim() ? account.nickname.trim() + ' · ' : ''}${account.username}${account.is_superuser ? '（超管）' : ''}`" />
             </el-select>
           </div>
+          <div class="permission-state-filter" role="group" aria-label="筛选权限状态">
+            <button
+              v-for="state in permissionStateOptions"
+              :key="state.value"
+              type="button"
+              :class="[`permission-${state.value}`, { 'is-active': visiblePermissionStates.includes(state.value) }]"
+              :aria-pressed="visiblePermissionStates.includes(state.value)"
+              :disabled="featureAccessLoading || !featureAccessContext"
+              @click="togglePermissionStateFilter(state.value)"
+            >
+              <el-icon aria-hidden="true"><component :is="state.icon" /></el-icon>
+              <span>{{ state.label }}</span>
+            </button>
+          </div>
           <el-button v-if="expandablePermissionKeys.length" text size="small"
             :disabled="featureAccessLoading" @click="toggleAllPermissions">
             {{ allPermissionsExpanded ? '收起全部' : '展开全部' }}
@@ -135,10 +149,18 @@
           请选择要查看的权限主体。
         </div>
 
+        <div v-else-if="!visiblePermissionStates.length" class="permission-state">
+          请至少选择一种权限状态。
+        </div>
+
+        <div v-else-if="!filteredPermissionTreeItems.length" class="permission-state">
+          没有符合当前筛选的权限项。
+        </div>
+
         <div v-else class="permission-tree-scroll">
         <div class="permission-tree">
           <FeatureAccessTreeNode
-            v-for="item in featureAccessContext.items"
+            v-for="item in filteredPermissionTreeItems"
             :key="item.key"
             :item="item"
             :depth="0"
@@ -334,6 +356,11 @@ import { useRouter, useRoute } from 'vue-router';
 
 import FeatureAccessTreeNode from '@/components/admin/FeatureAccessTreeNode.vue';
 import { directoryDragKey, type DirectoryDrop } from '@/features/access/directoryDrag';
+import {
+  permissionStateOptions,
+  resolvePermissionState,
+  type PermissionViewState,
+} from '@/features/access/permissionState';
 import { moveFeatureDirectoryNode } from '@/api/adminFeatureAccess';
 import {
   type FeatureAccessContext,
@@ -399,6 +426,9 @@ const accounts = ref<AdminAccountSummary[]>([]);
 const selectedSubject = ref<FeatureAccessSubjectSelection>({ kind: 'anonymous' });
 const featureAccessContext = ref<FeatureAccessContext | null>(null);
 const featureAccessLoading = ref(false);
+const visiblePermissionStates = ref<PermissionViewState[]>(
+  permissionStateOptions.map(state => state.value),
+);
 const featureAccessSaving = ref(false);
 const directorySaving = ref(false);
 const directoryBusy = computed(() => directorySaving.value || featureAccessSaving.value || featureAccessLoading.value);
@@ -487,11 +517,23 @@ const collectExpandablePermissionKeys = (items: FeatureAccessTreeItem[]): string
   ))
 );
 
-const expandablePermissionKeys = computed(() => {
-  return featureAccessContext.value
-    ? collectExpandablePermissionKeys(featureAccessContext.value.items)
-    : [];
-});
+const permissionStateFilterSet = computed(() => new Set(visiblePermissionStates.value));
+const filterPermissionTree = (items: FeatureAccessTreeItem[]): FeatureAccessTreeItem[] => (
+  items.flatMap((item) => {
+    const children = filterPermissionTree(item.children);
+    const matchesFilter = permissionStateFilterSet.value.has(resolvePermissionState(item));
+    // Keep ancestors of matching rows so filtered results retain their tree context.
+    return matchesFilter || children.length ? [{ ...item, children }] : [];
+  })
+);
+const filteredPermissionTreeItems = computed(() => (
+  featureAccessContext.value
+    ? filterPermissionTree(featureAccessContext.value.items)
+    : []
+));
+const expandablePermissionKeys = computed(() => (
+  collectExpandablePermissionKeys(filteredPermissionTreeItems.value)
+));
 const allPermissionsExpanded = computed(() => expandablePermissionKeys.value.every(
   key => !permissionTreeCollapsedKeys.value.has(key),
 ));
@@ -528,6 +570,16 @@ const expandAllPermissions = () => {
 
 const collapseAllPermissions = () => {
   permissionTreeCollapsedKeys.value = new Set(expandablePermissionKeys.value);
+};
+
+const togglePermissionStateFilter = (state: PermissionViewState) => {
+  const nextStates = new Set(visiblePermissionStates.value);
+  if (nextStates.has(state)) nextStates.delete(state);
+  else nextStates.add(state);
+  visiblePermissionStates.value = permissionStateOptions
+    .map(option => option.value)
+    .filter(value => nextStates.has(value));
+  expandAllPermissions();
 };
 
 const prunePermissionTreeCollapsedKeys = () => {
@@ -679,8 +731,7 @@ const refreshRuntimeFeatureAccessIfNeeded = async () => {
   }
 };
 
-const configuredDecision = (item: FeatureAccessTreeItem) =>
-  item.configured_decision ?? item.effective_decision ?? (item.effective_value ? 'allow' : 'deny');
+const configuredDecision = (item: FeatureAccessTreeItem) => resolvePermissionState(item);
 
 // Inspect all descendants, including collapsed branches.
 const mismatchedPermissionKeys = computed(() => {
@@ -871,7 +922,29 @@ onMounted(() => {
 .permission-toolbar { padding:16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding-bottom:16px; }
 .subject-picker { display:flex; align-items:center; gap:12px; }
 .subject-picker :deep(.el-select) { width:300px; }
-@media (max-width:640px) { .subject-picker { width:100%; } .subject-picker :deep(.el-select) { flex:1; } }
+.permission-state-filter { display:inline-flex; align-items:center; isolation:isolate; }
+.permission-state-filter button {
+  display:inline-flex; align-items:center; gap:5px; height:32px; padding:0 11px;
+  border:1px solid #dcdfe6; background:#fff; color:#909399;
+  font:inherit; font-size:13px; line-height:1; cursor:pointer;
+  transition:color .15s ease, background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.permission-state-filter button:first-child { border-radius:6px 0 0 6px; }
+.permission-state-filter button:last-child { border-radius:0 6px 6px 0; }
+.permission-state-filter button + button { margin-left:-1px; }
+.permission-state-filter button .el-icon { font-size:14px; }
+.permission-state-filter button:not(.is-active) .el-icon { color:#9ca3af; }
+.permission-state-filter button:hover:not(:disabled) { color:#606266; background:#f5f7fa; }
+.permission-state-filter button.is-active { position:relative; z-index:1; color:var(--permission-color); background:var(--permission-fill); border-color:var(--permission-color); font-weight:600; }
+.permission-state-filter button.is-active:hover:not(:disabled) { color:var(--permission-color); background:var(--permission-fill); }
+.permission-state-filter button:focus-visible { position:relative; z-index:2; outline:2px solid #b3d8ff; outline-offset:1px; }
+.permission-state-filter button:disabled { cursor:not-allowed; opacity:.55; }
+@media (max-width:640px) {
+  .subject-picker { width:100%; }
+  .subject-picker :deep(.el-select) { flex:1; }
+  .permission-state-filter { width:100%; }
+  .permission-state-filter button { flex:1; justify-content:center; }
+}
 
 .account-manager {
   min-height: 100%;

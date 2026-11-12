@@ -26,7 +26,7 @@ interface Block {
   id: string; t: 'title' | 'h' | 'p' | 'fig' | 'table' | 'eq' | 'ref'
   en?: string; zh?: string | null; level?: number; li?: boolean; imgs?: string[]; svgs?: string[]; codes?: string[]; html?: string; html_zh?: string; ocr?: Record<string, ImgOcr>; tag?: string; box?: string
 }
-interface RefInfo { n: number; title?: string; title_zh?: string; authors?: string; year?: number; venue?: string; abstract_zh?: string; url?: string; pdf?: string; paper?: string; metrics?: PaperMetrics | null }
+interface RefInfo { n: number; title?: string; title_zh?: string; authors?: string; year?: number; venue?: string; abstract?: string; abstract_zh?: string; url?: string; pdf?: string; paper?: string; metrics?: PaperMetrics | null }
 interface Doc { arxiv: string; url: string; affiliations?: string[]; footnotes_zh?: Record<string, string>; blocks: Block[] }
 
 const doc = ref<Doc | null>(null)
@@ -112,7 +112,7 @@ function refTip(id: string) {
   const link = refLink(id)
   const open = link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${r.pdf || r.paper ? '读原文' : '打开出处'}</a>` : ''
   return wrap(`<b>[${r.n}] ${esc(zhTitle(r))}</b><div class="t-en">${esc(r.title || '')}</div>${src ? `<div class="t-src">${esc(src)}</div>` : ''}${badgesHtml(r.metrics)}`
-    + (r.abstract_zh ? `<div class="t-abs">${esc(r.abstract_zh)}</div>` : '') + (open ? `<div class="t-open">${open}</div>` : ''))
+    + ((r.abstract_zh || r.abstract) ? `<div class="t-abs">${esc(r.abstract_zh || r.abstract || '')}</div>` : '') + (open ? `<div class="t-open">${open}</div>` : ''))
 }
 const toc = computed(() => body.value.filter(b => b.t === 'h'))
 // 目录是标题树（各级都在）：子节默认收起，读到哪节自动展开它的各级上级；点三角可手动开合

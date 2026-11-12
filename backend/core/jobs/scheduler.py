@@ -20,6 +20,7 @@ from backend.core.ai_quota_refresh import AI_QUOTA_REFRESH_TASK_KEY, HAHAMODEL_B
 from backend.core.runtime.desktop_layout import DESKTOP_LAYOUT_TASK_KEY, DESKTOP_LAYOUT_JOB_TYPE
 from backend.core.jobs.executor import background_task_queue
 from backend.core.jobs.local_runtime import find_active_local_job_run, submit_local_job
+from backend.core.paper_research.references import REFERENCE_ENRICH_TASK_KEY, enrich_references_once
 from backend.core.codex.weekly_quota import (
     CODEX_WEEKLY_QUOTA_RUN_TIME,
     CODEX_WEEKLY_QUOTA_TASK_KEY,
@@ -119,6 +120,7 @@ SCHEDULE_VERSIONED_TASK_KEYS = {
     NOTE_SHEET_PAGE_SNAPSHOT_BACKFILL_TASK_KEY,
     OBJECT_COMMIT_RETENTION_TASK_KEY,
     SEALED_DOCS_CLEANUP_TASK_KEY,
+    REFERENCE_ENRICH_TASK_KEY,
     RIME_CONTEXT_REFRESH_TASK_KEY,
     RIME_CONTEXT_LINT_TASK_KEY,
     DP_BROWSER_TAB_CLEANUP_TASK_KEY,
@@ -152,6 +154,7 @@ DEFAULT_ENABLED_TASK_KEYS: set[str] = {
     AI_QUOTA_REFRESH_TASK_KEY,
     OBJECT_COMMIT_RETENTION_TASK_KEY,
     SEALED_DOCS_CLEANUP_TASK_KEY,
+    REFERENCE_ENRICH_TASK_KEY,
 }
 
 
@@ -337,6 +340,9 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
                                     escalate_after_failures=1)
     if task_key == SKILLDEP_RESUME_TASK_KEY:
         return _job_schedule_policy({"type": "interval", "minutes": 10, "anchor": "last_finish"})
+
+    if task_key == REFERENCE_ENRICH_TASK_KEY:
+        return _job_schedule_policy({'type': 'interval', 'minutes': 60, 'anchor': 'last_finish'}, retry_minutes=30)
     if task_key == PUBLIC_FRONTEND_DEPLOY_TASK_KEY:
         return _job_schedule_policy(
             {
@@ -1102,6 +1108,15 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         action=_enqueue_skilldep_resume,
         manual_warning="会启动后台爬虫进程并向 CodeHub 登记 acquisition；完成后由 SkillDep 自动整理队列接手。",
     ),
+    BackgroundTaskSpec(
+        key=REFERENCE_ENRICH_TASK_KEY,
+        title="论文参考文献摘要补全",
+        category="论文",
+        description="每小时扫描论文库中缺少摘要或中文译文的参考文献，重复引用先去重，每次最多查询 48 篇；按已有 arXiv/DOI、原文网页/PDF、Semantic Scholar、OpenAlex、Crossref 的顺序核对，严格校验题名、年份和第一作者，结果持久缓存并原子写回；人工内容不覆盖。",
+        schedule_label="每小时检查，每次最多查询 48 篇",
+        retry_label="失败或服务限流后 30 分钟重试",
+        action=enrich_references_once,
+    ),
 )
 
 
@@ -1777,3 +1792,5 @@ def set_background_task_next_run_at(task_key: str, next_run_at: Any) -> str | No
 
 def is_background_task_deleted(task_key: str) -> bool:
     return _is_task_deleted(task_key)
+
+

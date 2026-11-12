@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from backend.api.paper_research import router
-from backend.core.paper_research import paper_library, papers, paper_highlights
+from backend.core.paper_research import paper_analysis, paper_library, papers, paper_highlights
 from backend.core.paper_research.settings import get_settings
 
 
@@ -55,6 +55,29 @@ def test_catalog_pdf_and_unknown_id(library):
         assert exc.value.status_code == 404
 
 
+def test_paper_ten_questions_template_and_analysis_file(library):
+    key, src = library
+    empty = paper_analysis.get_analysis(key, None)
+    assert empty['template']['id'] == paper_analysis.TEMPLATE_ID
+    assert len(empty['questions']) == 10
+    assert not empty['available']
+    answers = {
+        item['id']: {'answer': f"答{item['number']}", 'evidence': ['摘要']}
+        for item in empty['questions']
+    }
+    (src / paper_analysis.ANALYSIS_FILE).write_text(json.dumps({
+        'template': paper_analysis.TEMPLATE_ID,
+        'analyzed_at': '2026-11-12',
+        'basis': ['论文全文'],
+        'answers': answers,
+    }, ensure_ascii=False), encoding='utf-8')
+    result = paper_analysis.get_analysis(key, None)
+    assert result['available']
+    assert [item['number'] for item in result['questions']] == list(range(1, 11))
+    assert result['questions'][0]['answer'] == '答1'
+    assert result['questions'][0]['evidence'] == ['摘要']
+
+
 def test_highlights_are_per_user(library):
     key, _ = library
     one = SimpleNamespace(username='reader-one')
@@ -70,6 +93,7 @@ def test_routes_exclude_computer_use_and_require_access():
     app.include_router(router, prefix='/api/paper-research')
     paths = {r.path for r in app.routes}
     assert '/api/paper-research/papers' in paths
+    assert '/api/paper-research/papers/{key}/analysis' in paths
     assert not any('/computer-use' in p for p in paths)
     with TestClient(app) as client:
         assert client.get('/api/paper-research/papers').status_code in (401, 403)
@@ -109,3 +133,101 @@ def test_home_uses_compact_cached_catalog(tmp_path, monkeypatch):
         assert [p['id'] for p in result['items']] == ['main']
         assert result['counts'] == {'mine':1,'references':1}
     assert [p['id'] for p in d.discovery(user, 'references')['items']] == ['ref']
+
+
+def test_reference_enrichment_requires_strict_identity_and_preserves_manual_fields():
+    from backend.core.paper_research import references as refs
+
+    reference = {"title": "World of bits: An open-domain platform for web-based agents", "authors": "Tianlin Shi, Andrej Karpathy", "year": 2017, "abstract": "", "url": "manual"}
+    exact = {"title": "World of Bits: An Open-Domain Platform for Web-Based Agents", "authors": ["Tianlin Shi"], "year": 2017, "abstract": "verified"}
+    wrong_author = {**exact, "authors": ["Marius Pasca"]}
+    assert refs.publication_matches(reference, exact)
+    assert not refs.publication_matches(reference, wrong_author)
+    assert refs._apply_publication(reference, exact)
+    assert reference["abstract"] == "verified"
+    assert reference["url"] == "manual"
+    assert refs._arxiv_id({"url": "https://doi.org/10.48550/arXiv.2310.06825"}) == "2310.06825"
+    assert refs._arxiv_id({"venue": "arXiv preprint arXiv:2401.06209"}) == "2401.06209"
+    expanded = {**exact, "title": "World of Bits: An Open-Domain Platform for Web-Based Agents at Scale", "authors": ["Tianlin Shi"]}
+    assert refs.identified_publication_matches(reference, expanded)
+    assert not refs.identified_publication_matches(reference, {**expanded, "authors": ["Marius Pasca"]})
+
+
+def test_reference_enrichment_deduplicates_across_papers(tmp_path, monkeypatch):
+    from backend.core.paper_research import references as refs
+
+    paths = [tmp_path / "projects" / name / "sources" / "paper_html" / "refs.json" for name in ("one", "two")]
+    for path in paths:
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"same": {
+            "n": 1, "title": "Shared Paper", "authors": "Ada Lovelace",
+            "year": 2024, "abstract": "", "abstract_zh": "",
+        }}), encoding="utf-8")
+    monkeypatch.setattr(refs, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path, projects_dir=tmp_path / "projects"))
+    calls = []
+    def fetch(reference, cache):
+        calls.append(reference["title"])
+        return ({
+            "title": reference["title"], "authors": [reference["authors"]],
+            "year": reference["year"], "abstract": "Shared abstract", "provider": "test",
+        }, [])
+    monkeypatch.setattr(refs, "fetch_publication", fetch)
+    monkeypatch.setattr(refs, "_translate_batch", lambda items: {
+        item["id"]: {"title_zh": "共享论文", "abstract_zh": "共享摘要"} for item in items
+    })
+
+    result = refs.enrich_references_once(limit=10)
+    assert result["network_checked"] == 1
+    assert calls == ["Shared Paper"]
+    for path in paths:
+        reference = json.loads(path.read_text(encoding="utf-8"))["same"]
+        assert reference["abstract"] == "Shared abstract"
+        assert reference["abstract_zh"] == "共享摘要"
+
+
+def test_reference_enrichment_batch_is_bounded_and_idempotent(tmp_path, monkeypatch):
+    from backend.core.paper_research import references as refs
+
+    refs_path = tmp_path / "projects" / "demo" / "sources" / "paper_html" / "refs.json"
+    refs_path.parent.mkdir(parents=True)
+    original = {
+        "ref1": {"n": 1, "title": "Verified Paper", "authors": "Ada Lovelace", "year": 2024, "abstract": "", "abstract_zh": ""},
+        "ref2": {"n": 2, "title": "Manual Paper", "authors": "Grace Hopper", "year": 2023, "abstract": "", "abstract_zh": "人工摘要"},
+    }
+    refs_path.write_text(json.dumps(original, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(refs, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path, projects_dir=tmp_path / "projects"))
+    monkeypatch.setattr(refs, "fetch_publication", lambda reference, cache: ({
+        "title": reference["title"], "authors": [reference["authors"]], "year": reference["year"],
+        "abstract": "Source abstract", "url": "https://example.com/paper", "provider": "test",
+    }, []))
+    def translate(items):
+        return {item["id"]: {"title_zh": "已验证论文", "abstract_zh": "来源摘要"} for item in items}
+    monkeypatch.setattr(refs, "_translate_batch", translate)
+
+    first = refs.enrich_references_once(limit=1)
+    data = json.loads(refs_path.read_text(encoding="utf-8"))
+    assert first["unique_missing"] == 1
+    assert data["ref1"]["abstract"] == "Source abstract"
+    assert data["ref1"]["abstract_zh"] == "来源摘要"
+    assert data["ref2"]["abstract_zh"] == "人工摘要"
+
+    second = refs.enrich_references_once(limit=10)
+    assert second["unique_missing"] == 0
+
+
+def test_reference_api_cooldown_avoids_repeated_429(monkeypatch):
+    from backend.core.paper_research import references as refs
+
+    calls = []
+    class Response:
+        status_code = 429
+        ok = False
+    def get(*args, **kwargs):
+        calls.append((args, kwargs))
+        return Response()
+    monkeypatch.setattr(refs._HTTP, "get", get)
+    cache = {"version": 1, "entries": {}, "provider_cooldowns": {}}
+    assert refs._request_json("semantic_scholar", "https://example.test", cache)[1] == "semantic_scholar:http-429"
+    assert refs._request_json("semantic_scholar", "https://example.test", cache)[1] == "semantic_scholar:cooldown"
+    assert len(calls) == 1
+

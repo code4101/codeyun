@@ -1,4 +1,5 @@
 import type { Component } from 'vue'
+import PaperTenQuestions from './PaperTenQuestions.vue'
 
 /** 论文工作台右侧的工具（VS Code 式图标栏，同数据管理平台的 ToolPane）。「AI 对话」是内置的第一项；
  *  某篇论文要定制小工具就在 PAPER_TOOLS 加一项：papers 限定哪些论文显示（论文 id）（不写就所有论文都有），
@@ -12,6 +13,8 @@ export interface PaperTool {
   papers?: string[]
 }
 
-export const PAPER_TOOLS: PaperTool[] = []
+export const PAPER_TOOLS: PaperTool[] = [
+  { id: 'paper-ten-questions', title: '论文十问', icon: '十', component: PaperTenQuestions },
+]
 
 export const toolsFor = (paper: string) => PAPER_TOOLS.filter(t => !t.papers || t.papers.includes(paper))

@@ -27,7 +27,7 @@
           <template #prefix>
             <el-icon class="permission-state-icon" aria-hidden="true"><component :is="selectedState.icon" /></el-icon>
           </template>
-          <el-option v-for="state in permissionStates" :key="state.value" :value="state.value" :label="state.label"
+          <el-option v-for="state in permissionStateOptions" :key="state.value" :value="state.value" :label="state.label"
             :class="['permission-option', `permission-${state.value}`]">
             <el-icon aria-hidden="true"><component :is="state.icon" /></el-icon>
             <span>{{ state.label }}</span>
@@ -59,9 +59,10 @@
 </template>
 
 <script setup lang="ts">
-import { ArrowRight, CircleCheck, Hide, CircleClose } from '@element-plus/icons-vue'
+import { ArrowRight } from '@element-plus/icons-vue'
 import { computed, inject } from 'vue'
 import { canDropDirectory, directoryDragKey, directoryDropPosition } from '@/features/access/directoryDrag'
+import { permissionStateOptions, resolvePermissionState } from '@/features/access/permissionState'
 
 import type { FeatureAccessDecision, FeatureAccessTreeItem } from '@/api/access'
 
@@ -85,14 +86,10 @@ const emit = defineEmits<{
 }>()
 
 // Match the row appearance to the configured state shown in its select.
-const configuredDecision = computed(() => props.item.configured_decision
-  ?? props.item.effective_decision ?? (props.item.effective_value ? 'allow' : 'deny'))
-const permissionStates = [
-  { value: 'allow', label: '可用', icon: CircleCheck },
-  { value: 'hidden', label: '隐藏', icon: Hide },
-  { value: 'deny', label: '禁用', icon: CircleClose },
-] as const
-const selectedState = computed(() => permissionStates.find(state => state.value === configuredDecision.value) ?? permissionStates[0])
+const configuredDecision = computed(() => resolvePermissionState(props.item))
+const selectedState = computed(() => (
+  permissionStateOptions.find(state => state.value === configuredDecision.value) ?? permissionStateOptions[0]
+))
 const hasChildren = computed(() => props.item.children.length > 0)
 const collapsed = computed(() => props.collapsedKeys.has(props.item.key))
 const drag = inject(directoryDragKey, null)

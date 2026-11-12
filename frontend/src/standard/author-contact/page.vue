@@ -4,10 +4,7 @@
       <h1>联系作者：代号4101</h1>
 
       <div class="contact-copy">
-        <p>
-          如果你想学习如何用 AI 开发 CodeYun 这样的工具网站，
-          欢迎微信交流：<strong>18850340559</strong>。
-        </p>
+        <p>欢迎微信交流：<strong>18850340559</strong>。</p>
       </div>
     </main>
   </div>
