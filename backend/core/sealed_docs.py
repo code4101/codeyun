@@ -36,6 +36,8 @@ PICKUP_CODE_ALPHABET = "".join(ch for ch in SERVICE_TOKEN_ALPHABET if ch.isupper
 PICKUP_CODE_LENGTH = 12
 REDEEM_FAILURE_WINDOW_SECONDS = 600
 REDEEM_FAILURE_LIMIT = 10
+SEALED_DOCS_CLEANUP_TASK_KEY = "sealed_docs_cleanup"
+SEALED_DOCS_CLEANUP_JOB_TYPE = "sealed-docs.cleanup"
 
 
 class SealedDocError(ValueError):
@@ -130,10 +132,45 @@ def put_doc(session: Session, slug: str, *, title: str, content: str, actor: Sea
 
 def delete_doc(session: Session, slug: str) -> None:
     doc = _get_doc(session, slug)
+    _delete_doc_with_codes(session, doc)
+    session.commit()
+
+
+def _delete_doc_with_codes(session: Session, doc: SealedDoc) -> None:
     for code in session.exec(select(SealedDocPickupCode).where(SealedDocPickupCode.doc_id == doc.id)).all():
         session.delete(code)
     session.delete(doc)
+
+
+def cleanup_inactive_resources(session: Session, *, now: float | None = None) -> dict[str, int]:
+    """Delete inactive codes and documents that no longer have a valid pickup code."""
+    cutoff = time.time() if now is None else now
+    inactive_codes = session.exec(
+        select(SealedDocPickupCode).where(
+            (SealedDocPickupCode.used_at.is_not(None))
+            | (SealedDocPickupCode.revoked_at.is_not(None))
+            | (SealedDocPickupCode.expires_at <= cutoff)
+        )
+    ).all()
+    for code in inactive_codes:
+        session.delete(code)
+
+    deleted_docs = 0
+    for doc in session.exec(select(SealedDoc)).all():
+        valid_code = session.exec(
+            select(SealedDocPickupCode.id).where(
+                SealedDocPickupCode.doc_id == doc.id,
+                SealedDocPickupCode.used_at.is_(None),
+                SealedDocPickupCode.revoked_at.is_(None),
+                SealedDocPickupCode.expires_at > cutoff,
+            )
+        ).first()
+        if valid_code is None:
+            _delete_doc_with_codes(session, doc)
+            deleted_docs += 1
+
     session.commit()
+    return {"deleted_codes": len(inactive_codes), "deleted_docs": deleted_docs}
 
 
 def normalize_pickup_code(value: str) -> str:
@@ -222,9 +259,22 @@ def revoke_pickup_code(session: Session, slug: str, code_id: str) -> dict[str, A
     if code.revoked_at is None:
         code.revoked_at = now
         session.add(code)
-        session.commit()
-        session.refresh(code)
-    return _serialize_code(code, now)
+    result = _serialize_code(code, now)
+    valid_code = session.exec(
+        select(SealedDocPickupCode.id).where(
+            SealedDocPickupCode.doc_id == doc.id,
+            SealedDocPickupCode.id != code.id,
+            SealedDocPickupCode.used_at.is_(None),
+            SealedDocPickupCode.revoked_at.is_(None),
+            SealedDocPickupCode.expires_at > now,
+        )
+    ).first()
+    if valid_code is None:
+        _delete_doc_with_codes(session, doc)
+    else:
+        session.delete(code)
+    session.commit()
+    return result
 
 
 def _valid_pickup_code_hash(raw_code: str) -> tuple[str, str] | None:
@@ -250,13 +300,15 @@ def peek_pickup_code(session: Session, raw_code: str) -> dict[str, Any] | None:
 
 
 def redeem_pickup_code(session: Session, raw_code: str, *, client_ip: str) -> str | None:
-    """Atomically consume a valid code and return the body; None for any failure."""
+    """Atomically consume a code, return its body, and delete consumed resources."""
     parsed = _valid_pickup_code_hash(raw_code)
     if parsed is None:
         return None
     _, code_hash = parsed
     now = time.time()
-    # Single conditional UPDATE: concurrent redeems of one code see rowcount 1 exactly once.
+    # The conditional UPDATE claims the code before the body is read. Keep the
+    # transaction open until decryption and cleanup finish so a concurrent
+    # redeem cannot delete the document before this request returns it.
     result = session.exec(
         update(SealedDocPickupCode)
         .where(
@@ -270,12 +322,38 @@ def redeem_pickup_code(session: Session, raw_code: str, *, client_ip: str) -> st
     if result.rowcount != 1:
         session.rollback()
         return None
-    session.commit()
     code = session.exec(select(SealedDocPickupCode).where(SealedDocPickupCode.code_hash == code_hash)).first()
     doc = session.get(SealedDoc, code.doc_id) if code else None
     if doc is None:
+        if code is not None:
+            session.delete(code)
+        session.commit()
         return None
-    return _decrypt_body(doc.content_encrypted)
+    content = _decrypt_body(doc.content_encrypted)
+
+    invalid_codes = session.exec(
+        select(SealedDocPickupCode).where(
+            SealedDocPickupCode.doc_id == doc.id,
+            (SealedDocPickupCode.used_at.is_not(None))
+            | (SealedDocPickupCode.revoked_at.is_not(None))
+            | (SealedDocPickupCode.expires_at <= now),
+        )
+    ).all()
+    valid_code = session.exec(
+        select(SealedDocPickupCode.id).where(
+            SealedDocPickupCode.doc_id == doc.id,
+            SealedDocPickupCode.used_at.is_(None),
+            SealedDocPickupCode.revoked_at.is_(None),
+            SealedDocPickupCode.expires_at > now,
+        )
+    ).first()
+    if valid_code is None:
+        _delete_doc_with_codes(session, doc)
+    else:
+        for invalid_code in invalid_codes:
+            session.delete(invalid_code)
+    session.commit()
+    return content
 
 
 class RedeemFailureLimiter:

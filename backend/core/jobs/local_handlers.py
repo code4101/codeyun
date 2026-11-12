@@ -18,6 +18,7 @@ from backend.core.jobs.local_runtime import (
     register_local_job,
 )
 from backend.core.jobs.resource_keys import device_media_list_resource_key
+from backend.core.sealed_docs import SEALED_DOCS_CLEANUP_JOB_TYPE
 
 
 def run_storage_relocation(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
@@ -662,6 +663,20 @@ def run_note_daily_maintenance(context: LocalJobContext, payload: dict[str, Any]
     )
 
 
+def run_sealed_docs_cleanup(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    del payload
+    from sqlmodel import Session
+
+    from backend.core.sealed_docs import cleanup_inactive_resources
+    from backend.db import engine
+
+    context.raise_if_cancelled()
+    context.heartbeat(stage="sealed-docs-cleanup", message="正在清理密件过期资源")
+    with Session(engine) as session:
+        result = cleanup_inactive_resources(session)
+    return result
+
+
 def run_note_sheet_page_snapshot_backfill(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
     del payload
     from backend.core.jobs.scheduler import _run_note_sheet_page_snapshot_backfill_job
@@ -905,6 +920,7 @@ for _spec in (
     LocalJobSpec("stock.hk-connect-momentum-review", run_hk_connect_momentum_review, "resource:stock", "港股通动量复盘"),
     LocalJobSpec("notes.sheet-page-snapshot-backfill", run_note_sheet_page_snapshot_backfill, "resource:note-sheets", "星云表格快照补齐"),
     LocalJobSpec("collaboration.commit-retention", run_object_commit_retention, "resource:collaboration", "协作提交日志清理"),
+    LocalJobSpec(SEALED_DOCS_CLEANUP_JOB_TYPE, run_sealed_docs_cleanup, "resource:sealed-docs-cleanup", "密件过期资源清理"),
     LocalJobSpec("rime.context-refresh", run_rime_context_refresh, "resource:rime", "Rime 上下文刷新"),
     LocalJobSpec("rime.context-lint", run_rime_context_lint, "resource:rime", "Rime 上下文检查"),
     LocalJobSpec("browser.dp-tab-cleanup", run_dp_tab_cleanup, "resource:browser", "浏览器标签页清理"),

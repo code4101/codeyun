@@ -45,6 +45,24 @@ class CodeYunHost(Host):
     def admin_dependency(self) -> Callable[..., Any]:
         return require_lingnet_admin
 
+    def describe_admin(self, admin: Any) -> dict[str, Any] | None:
+        """登录账号就是灵网用户；分组权限按这个 id 记，超管不写进权限配置。"""
+        if not isinstance(admin, User):
+            return None
+        return {"id": str(admin.id), "name": admin.nickname or admin.username,
+                "superuser": bool(admin.is_superuser)}
+
+    def list_users(self) -> list[dict[str, Any]]:
+        from sqlmodel import select
+
+        from backend.db import engine
+
+        with Session(engine) as session:
+            users = session.exec(select(User).where(User.is_active == True)  # noqa: E712
+                                .order_by(User.is_superuser, User.username)).all()
+        return [{"id": str(user.id), "name": user.nickname or user.username,
+                 "superuser": bool(user.is_superuser)} for user in users]
+
     def node_id(self) -> str | None:
         from backend.core.devices.device import get_device_id
 

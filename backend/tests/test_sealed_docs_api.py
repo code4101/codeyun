@@ -93,9 +93,26 @@ def test_generate_redeem_once_then_404(env):
     assert again.status_code == 404
     assert again.json() == {"detail": "取件码无效或已失效"}
 
-    codes = env["client"].get("/api/sealed-docs/demo/codes", headers=env["admin"]).json()["items"]
-    assert codes[0]["status"] == "used" and codes[0]["used_at"] and codes[0]["used_ip"]
-    assert "code" not in codes[0] and "code_hash" not in codes[0]
+    assert env["session"].exec(select(SealedDoc)).all() == []
+    assert env["session"].exec(select(SealedDocPickupCode)).all() == []
+    assert env["client"].get("/api/sealed-docs/demo", headers=env["admin"]).status_code == 404
+
+
+def test_multiple_codes_keep_doc_until_last_is_redeemed(env):
+    _put(env)
+    first = _code(env)
+    second = _code(env)
+
+    assert _redeem(env, first["code"]).text == BODY
+    remaining = env["client"].get("/api/sealed-docs/demo/codes", headers=env["admin"]).json()["items"]
+    assert [item["id"] for item in remaining] == [second["id"]]
+    assert remaining[0]["status"] == "unused"
+    assert env["client"].get("/api/sealed-docs/demo", headers=env["admin"]).status_code == 200
+
+    assert _redeem(env, second["code"]).text == BODY
+    assert env["session"].exec(select(SealedDoc)).all() == []
+    assert env["session"].exec(select(SealedDocPickupCode)).all() == []
+    assert env["client"].get("/api/sealed-docs/demo", headers=env["admin"]).status_code == 404
 
 
 def test_expired_and_revoked_codes_are_indistinguishable(env):
@@ -111,8 +128,47 @@ def test_expired_and_revoked_codes_are_indistinguishable(env):
     responses = [_redeem(env, expired["code"]), _redeem(env, revoked["code"]), _redeem(env, "AAAA-BBBB-CCCC")]
     assert {r.status_code for r in responses} == {404}
     assert {r.text for r in responses} == {responses[0].text}
-    statuses = {item["id"]: item["status"] for item in env["client"].get("/api/sealed-docs/demo/codes", headers=env["admin"]).json()["items"]}
-    assert statuses == {expired["id"]: "expired", revoked["id"]: "revoked"}
+    assert env["session"].exec(select(SealedDoc)).all() == []
+    assert env["session"].exec(select(SealedDocPickupCode)).all() == []
+
+
+def test_cleanup_deletes_expired_codes_and_docs_without_valid_codes(env):
+    _put(env, slug="orphan")
+    _put(env)
+    orphan_code = _code(env, slug="orphan")
+    expired_code = _code(env)
+    valid_code = _code(env)
+    for code_id in (orphan_code["id"], expired_code["id"]):
+        row = env["session"].get(SealedDocPickupCode, code_id)
+        row.expires_at = time.time() - 1
+        env["session"].add(row)
+    env["session"].commit()
+
+    result = service.cleanup_inactive_resources(env["session"])
+
+    assert result == {"deleted_codes": 2, "deleted_docs": 1}
+    assert env["client"].get("/api/sealed-docs/orphan", headers=env["admin"]).status_code == 404
+    assert env["client"].get("/api/sealed-docs/demo", headers=env["admin"]).status_code == 200
+    rows = env["session"].exec(select(SealedDocPickupCode)).all()
+    assert [row.id for row in rows] == [valid_code["id"]]
+
+
+def test_revoke_last_valid_code_cleans_document_immediately(env):
+    _put(env)
+    first = _code(env)
+    second = _code(env)
+
+    response = env["client"].post(f"/api/sealed-docs/demo/codes/{first['id']}/revoke", headers=env["admin"])
+    assert response.status_code == 200
+    assert env["client"].get("/api/sealed-docs/demo", headers=env["admin"]).status_code == 200
+    remaining = env["client"].get("/api/sealed-docs/demo/codes", headers=env["admin"]).json()["items"]
+    assert [item["id"] for item in remaining] == [second["id"]]
+
+    response = env["client"].post(f"/api/sealed-docs/demo/codes/{second['id']}/revoke", headers=env["admin"])
+    assert response.json()["status"] == "revoked"
+    assert env["session"].exec(select(SealedDoc)).all() == []
+    assert env["session"].exec(select(SealedDocPickupCode)).all() == []
+    assert env["client"].get("/api/sealed-docs/demo", headers=env["admin"]).status_code == 404
 
 
 def test_concurrent_redeem_succeeds_once(tmp_path):
@@ -135,9 +191,39 @@ def test_concurrent_redeem_succeeds_once(tmp_path):
         thread.start()
     for thread in threads:
         thread.join()
-    engine.dispose()
     assert len(results) == 8
     assert [r for r in results if r is not None] == [BODY]
+    with Session(engine) as session:
+        assert session.exec(select(SealedDoc)).all() == []
+        assert session.exec(select(SealedDocPickupCode)).all() == []
+    engine.dispose()
+
+
+def test_concurrent_distinct_codes_each_redeem_once_then_cleanup(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'sealed-multi.db'}", connect_args={"check_same_thread": False, "timeout": 30})
+    SQLModel.metadata.create_all(engine)
+    actor = service.SealedDocActor(kind="user", user_id=None)
+    with Session(engine) as session:
+        service.put_doc(session, "demo", title="", content=BODY, actor=actor)
+        codes = [service.create_pickup_code(session, "demo", actor=actor)["code"] for _ in range(2)]
+    results: list[str | None] = []
+    barrier = threading.Barrier(2)
+
+    def worker(code: str):
+        barrier.wait()
+        with Session(engine) as own:
+            results.append(service.redeem_pickup_code(own, code, client_ip="1.2.3.4"))
+
+    threads = [threading.Thread(target=worker, args=(code,)) for code in codes]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert results == [BODY, BODY]
+    with Session(engine) as session:
+        assert session.exec(select(SealedDoc)).all() == []
+        assert session.exec(select(SealedDocPickupCode)).all() == []
+    engine.dispose()
 
 
 def test_service_token_can_write_but_not_read(env):

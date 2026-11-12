@@ -220,9 +220,9 @@ async def read_health():
     dependencies=[Depends(verify_api_token)],
 )
 async def restart_development_backend(now: bool = False, force: bool = False):
-    """Queue a backend restart. It waits for lingnet to be idle, because a restart also ends
-    every running lingnet turn; ``force=true`` restarts at once. ``now`` is a deprecated
-    alias of the default (it used to skip the wait and kept killing other sessions' turns)."""
+    """Queue a backend restart. An independent LingNet core stays alive and never blocks
+    host reload; legacy embedded runs use the supervisor's bounded idle wait.
+    ``force=true`` skips that legacy wait; ``now`` is a deprecated default alias."""
     if not settings.is_development:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Development endpoint is unavailable")
     request = request_backend_restart(source="api", immediate=force)

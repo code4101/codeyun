@@ -28,9 +28,9 @@ def request_backend_restart(
 ) -> dict[str, Any]:
     """Queue a backend restart for the dev supervisor.
 
-    By default the supervisor waits until lingnet has no active turns/transfers
-    (up to a bounded time) so a restart does not kill other sessions' turns;
-    ``immediate=True`` restarts right away.
+    The independent LingNet core is outside the host restart boundary. Only
+    legacy embedded execution uses a bounded idle wait; ``immediate=True``
+    skips that wait.
     """
     path = backend_restart_request_path(root_dir)
     path.parent.mkdir(parents=True, exist_ok=True)

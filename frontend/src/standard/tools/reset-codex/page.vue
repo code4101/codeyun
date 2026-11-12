@@ -28,7 +28,7 @@
       <button class="refresh" type="button" :disabled="loadingQuota" @click="refreshAll">
         {{ loadingQuota ? '采集中…' : '刷新' }}
       </button>
-      <span class="observed">{{ latestObservedLabel }} · 每个整点自动采集，失败后 5 分钟重试</span>
+      <span class="observed">{{ latestObservedLabel }} · 每个整点自动采集，失败后等下一个整点</span>
     </div>
 
     <p v-if="selectedProvider === 'opencode' && status && !status.opencode_proxy_running" class="hint">

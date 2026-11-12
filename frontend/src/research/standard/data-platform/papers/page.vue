@@ -78,7 +78,8 @@ const grid = ref<InstanceType<typeof SheetGrid> | null>(null)
 
 <style scoped>
 .papers { box-sizing: border-box; width: 100%; margin: 0; padding: 8px 16px; font-size: 14px; }
-.papers:not(.fill) { height: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.papers:not(.fill) { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.papers:not(.fill) > :deep(.discovery) { flex: 1 1 0; min-height: 0; }
 .papers.fill { height: 100%; display: flex; flex-direction: column; }
 .papers.fill > * { flex-shrink: 0; }
 .papers.fill > :deep(.read) { flex: 1 1 0; min-height: 0; }

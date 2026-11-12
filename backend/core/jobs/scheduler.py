@@ -47,6 +47,7 @@ from backend.core.runtime.public_frontend_deploy import (
     PUBLIC_FRONTEND_DEPLOY_TASK_KEY,
     run_public_frontend_deploy_check,
 )
+from backend.core.sealed_docs import SEALED_DOCS_CLEANUP_JOB_TYPE, SEALED_DOCS_CLEANUP_TASK_KEY
 from backend.core.library.ruanyf_weekly_excerpt_book import (
     RUANYF_WEEKLY_EXCERPT_BOOK_RUN_TIME,
     RUANYF_WEEKLY_EXCERPT_BOOK_TASK_KEY,
@@ -92,7 +93,8 @@ OBJECT_COMMIT_RETENTION_TASK_KEY = "object_commit_retention"
 RIME_CONTEXT_LINT_TASK_KEY = "rime_context_lint"
 RUANYF_WEEKLY_START_TIME = "06:00"
 PUBLIC_FRONTEND_DEPLOY_INTERVAL_MINUTES = 5
-BACKGROUND_TASK_SCHEDULE_STATE_VERSION = 20
+SEALED_DOCS_CLEANUP_INTERVAL_MINUTES = 5
+BACKGROUND_TASK_SCHEDULE_STATE_VERSION = 21
 BACKGROUND_QUEUE_POLL_SECONDS = 1.0
 BACKGROUND_TASK_AI_ESCALATION_POLL_SECONDS = 30
 BACKGROUND_TASK_FAILURE_STATE_KEY = "background_task_failures"
@@ -116,6 +118,7 @@ SCHEDULE_VERSIONED_TASK_KEYS = {
     WECHAT_MOMENTS_INCREMENTAL_SYNC_TASK_KEY,
     NOTE_SHEET_PAGE_SNAPSHOT_BACKFILL_TASK_KEY,
     OBJECT_COMMIT_RETENTION_TASK_KEY,
+    SEALED_DOCS_CLEANUP_TASK_KEY,
     RIME_CONTEXT_REFRESH_TASK_KEY,
     RIME_CONTEXT_LINT_TASK_KEY,
     DP_BROWSER_TAB_CLEANUP_TASK_KEY,
@@ -144,7 +147,12 @@ class BackgroundTaskSpec:
     retry_time: Callable[[dt.datetime], dt.datetime] | None = None
 
 
-DEFAULT_ENABLED_TASK_KEYS: set[str] = {NOTE_MAINTENANCE_TASK_KEY, AI_QUOTA_REFRESH_TASK_KEY, OBJECT_COMMIT_RETENTION_TASK_KEY}
+DEFAULT_ENABLED_TASK_KEYS: set[str] = {
+    NOTE_MAINTENANCE_TASK_KEY,
+    AI_QUOTA_REFRESH_TASK_KEY,
+    OBJECT_COMMIT_RETENTION_TASK_KEY,
+    SEALED_DOCS_CLEANUP_TASK_KEY,
+}
 
 
 class _StoppableBehaviorTreeRunner(BehaviorTreeRunner):
@@ -242,8 +250,9 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
     if task_key == DESKTOP_LAYOUT_TASK_KEY:
         return _job_schedule_policy({"type": "cron", "expression": "0 * * * *"}, retry_minutes=5)
     if task_key == AI_QUOTA_REFRESH_TASK_KEY:
-        # A failed probe waits for the next two-hour slot; no extra retries.
-        return _job_schedule_policy({"type": "cron", "expression": "0 */2 * * *"})
+        # Clock-aligned hourly probes. A failure waits for the next HH:00
+        # trigger instead of retrying from the previous finish timestamp.
+        return _job_schedule_policy({"type": "cron", "expression": "0 * * * *"})
     if task_key == 'hahamodel_daily_errors':
         return _job_schedule_policy({"type": "daily", "time": "00:00"}, retry_minutes=10)
     if task_key == HAHAMODEL_BALANCE_TASK_KEY:
@@ -252,6 +261,10 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
         return _job_schedule_policy({"type": "daily", "time": "00:00"}, retry_minutes=10)
     if task_key == OBJECT_COMMIT_RETENTION_TASK_KEY:
         return _job_schedule_policy({"type": "daily", "time": "03:40"}, retry_minutes=30)
+    if task_key == SEALED_DOCS_CLEANUP_TASK_KEY:
+        return _job_schedule_policy(
+            {"type": "interval", "minutes": SEALED_DOCS_CLEANUP_INTERVAL_MINUTES, "anchor": "last_finish"}
+        )
     if task_key == CODEX_WEEKLY_QUOTA_TASK_KEY:
         return _job_schedule_policy(
             {"type": "daily", "time": CODEX_WEEKLY_QUOTA_RUN_TIME},
@@ -645,6 +658,13 @@ def _enqueue_object_commit_retention() -> str | None:
     return submit_local_job(job_type="collaboration.commit-retention", payload={}).id
 
 
+def _enqueue_sealed_docs_cleanup() -> str | None:
+    active = find_active_local_job_run(SEALED_DOCS_CLEANUP_JOB_TYPE)
+    if active is not None:
+        return active.id
+    return submit_local_job(job_type=SEALED_DOCS_CLEANUP_JOB_TYPE, payload={}).id
+
+
 def _enqueue_note_sheet_page_snapshot_backfill() -> str | None:
     active = find_active_local_job_run("notes.sheet-page-snapshot-backfill")
     if active is not None:
@@ -787,7 +807,7 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         key=AI_QUOTA_REFRESH_TASK_KEY,
         title="本机 AI 额度自动更新",
         category="AI",
-        description="每两小时采集 Codex、OpenCode Go、DeepSeek 和 OpenAI 实际账单余额。失败等待下一次正常调度，不进行分钟级重试。发现 Codex 额度重置时，由 code4102 发送提醒。",
+        description="每小时整点采集 Codex、OpenCode Go、DeepSeek 和 OpenAI 实际账单余额。失败等待下一个整点正常调度，不进行分钟级重试。发现 Codex 额度重置时，由 code4102 发送提醒。",
         schedule_label="每个整点",
         retry_label="失败后下次调度重试",
         action=_enqueue_ai_quota_refresh,
@@ -988,6 +1008,16 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         schedule_label="每天 03:40",
         retry_label="失败后 30 分钟重试",
         action=_enqueue_object_commit_retention,
+    ),
+    BackgroundTaskSpec(
+        key=SEALED_DOCS_CLEANUP_TASK_KEY,
+        title="密件过期资源清理",
+        category="本机维护",
+        description="每 5 分钟删除过期、作废或历史已用取件码；密件没有仍有效的取件码时，同时删除正文和全部关联数据。成功兑换与作废最后一个有效码时会立即清理，不等待定时任务。",
+        schedule_label=f"每 {SEALED_DOCS_CLEANUP_INTERVAL_MINUTES} 分钟检查",
+        retry_label="失败后下次调度重试",
+        action=_enqueue_sealed_docs_cleanup,
+        default_visible=False,
     ),
     BackgroundTaskSpec(
         key=NOTE_SHEET_PAGE_SNAPSHOT_BACKFILL_TASK_KEY,

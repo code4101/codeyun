@@ -17,7 +17,6 @@ export const standardPageRegistry: AppPageDefinition[] = [
     component: () => import('./fanxiu/shared-game/page.vue'),
     permissionKey: 'fanxiu-shared-game',
     requiresAuth: true,
-    menuPath: null,
   },
   {
     routeName: 'Home',
@@ -497,14 +496,6 @@ export const standardPageRegistry: AppPageDefinition[] = [
     pageLayout: 'workspace',
     canonicalPath: '/tools/open-score-study',
     component: () => import('./tools/open-score-study/page.vue'),
-  },
-  {
-    routeName: 'SealedDocs',
-    canonicalPath: '/tools/sealed-docs',
-    component: () => import('./tools/sealed-docs/page.vue'),
-    permissionKey: 'tools.sealed-docs',
-    requiresAuth: true,
-    requiresAdmin: true,
   },
   {
     routeName: 'WebOutline',

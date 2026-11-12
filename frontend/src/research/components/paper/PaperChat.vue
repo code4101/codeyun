@@ -18,7 +18,29 @@ provide(API_KEY, api)
 
 const cwd = ref('')
 const backends = ref<ChatInfo[]>([])
-const groups = ref<{ key: string; label: string; items: Session[] }[]>([])
+/** 灵网列表与刚收到 ID、尚未进入列表的新会话分开保存；后者让标题从第一刻就可见。 */
+const activeSessions = ref<Session[]>([])
+const historySessions = ref<Session[]>([])
+const pendingSessions = ref<Session[]>([])
+const sessionKey = (s: Pick<Session, 'ai' | 'id'>) => `${s.ai}/${s.id}`
+const groups = computed(() => {
+  const pending = new Map(pendingSessions.value.map(s => [sessionKey(s), s]))
+  const mergePending = (items: Session[]) => {
+    const rows = items.map(s => {
+      const local = pending.get(sessionKey(s))
+      return local && (!s.name || s.name === s.id) ? { ...s, name: local.name } : s
+    })
+    const seen = new Set(rows.map(sessionKey))
+    return [...pendingSessions.value.filter(s => !seen.has(sessionKey(s))), ...rows].sort((a, b) => b.updated_at - a.updated_at)
+  }
+  const active = mergePending(activeSessions.value)
+  const seen = new Set(active.map(sessionKey))
+  const history = mergePending(historySessions.value).filter(s => !seen.has(sessionKey(s)))
+  return [
+    { key: 'live', label: '进行中', items: active },
+    { key: 'history', label: '历史', items: history },
+  ].filter(g => g.items.length)
+})
 /** 当前会话；id 为 null 是在这个 AI 下新建 */
 const cur = ref<{ ai: string; id: string | null }>({ ai: 'claude-code', id: null })
 const info = computed(() => backends.value.find(b => b.id === cur.value.ai) ?? backends.value.find(b => b.available))
@@ -46,12 +68,22 @@ async function loadSessions() {
   if (!cwd.value) return
   const [live, old] = await Promise.all([api.sessions().catch(() => null), api.sessionHistory(0, 50, cwd.value).catch(() => null)])
   const mine = (list: Session[] = []) => list.filter(s => s.cwd === cwd.value).sort((a, b) => b.updated_at - a.updated_at)
-  const active = mine([...(live?.web ?? []), ...(live?.terminal ?? [])])
-  const seen = new Set(active.map(s => `${s.ai}/${s.id}`))
-  groups.value = [
-    { key: 'live', label: '进行中', items: active },
-    { key: 'history', label: '历史', items: mine(old?.items).filter(s => !seen.has(`${s.ai}/${s.id}`)) },
-  ].filter(g => g.items.length)
+  activeSessions.value = mine([...(live?.web ?? []), ...(live?.terminal ?? [])])
+  historySessions.value = mine(old?.items)
+  const server = new Map([...activeSessions.value, ...historySessions.value].map(s => [sessionKey(s), s]))
+  pendingSessions.value = pendingSessions.value.filter(local => {
+    const remote = server.get(sessionKey(local))
+    return !remote || !remote.name || remote.name === remote.id
+  })
+}
+function rememberSession(id: string, ai: string, title?: string) {
+  const key = `${ai}/${id}`
+  const existing = pendingSessions.value.find(s => sessionKey(s) === key)
+  const next: Session = existing ? { ...existing, name: title || existing.name, updated_at: Date.now() } : {
+    ai: ai as Session['ai'], id, group: 'web', name: title || '未命名会话', cwd: cwd.value,
+    updated_at: Date.now(), status: 'busy', run_id: null, pid: null, control: false,
+  }
+  pendingSessions.value = [next, ...pendingSessions.value.filter(s => sessionKey(s) !== key)]
 }
 /** 这篇论文各会话里的引用提问（正文里标对话图标）：会话列表变了就重新扫一遍全部记录 */
 const threads = ref<QuoteThread[]>([])
@@ -73,7 +105,7 @@ watch(groups, () => void loadThreads())
 /** 正文里点对话图标「在对话中打开」：切到那个会话、打开面板 */
 function openThread(t: QuoteThread) { pick(t.ai, t.session); open.value = true }
 async function load() {
-  cwd.value = ''; groups.value = []
+  cwd.value = ''; activeSessions.value = []; historySessions.value = []; pendingSessions.value = []
   try {
     const [w, b] = await Promise.all([
       http.post<{ cwd: string }>(`/paper-research/papers/${props.paper}/chat/workdir`),
@@ -82,11 +114,16 @@ async function load() {
     backends.value = b
     cwd.value = w.data.cwd
   } catch { return }  // 不是超管或论文没有全文：不显示会话
-  let ai = 'claude-code'
-  try { ai = localStorage.getItem(AI_KEY) || ai } catch { /* 无痕窗口 */ }
+  let preferred = 'claude-code'
+  try { preferred = localStorage.getItem(AI_KEY) || preferred } catch { /* 无痕窗口 */ }
   await loadSessions()
+  const available = backends.value.filter(b => b.available)
+  const ai = available.some(b => b.id === preferred) ? preferred : available[0]?.id || preferred
   const last = groups.value[0]?.items[0]
-  cur.value = recalled() ?? (last ? { ai: last.ai, id: last.id } : { ai, id: null }); gen.value++
+  // 只恢复这篇论文上次的会话；没有就按用户上次选的 AI 新建。不能用目录里最近的
+  // 另一个 AI 会话覆盖选择，否则保存了 Codex 仍会显示成 Claude Code。
+  cur.value = recalled() ?? (last?.ai === ai ? { ai, id: last.id } : { ai, id: null })
+  gen.value++
 }
 watch(() => props.paper, load)
 onMounted(load)
@@ -96,7 +133,12 @@ function startNew(ai: string) {
   try { localStorage.setItem(AI_KEY, ai) } catch { /* 无痕窗口 */ }
 }
 function pick(ai: string, id: string) { cur.value = { ai, id: id || null }; gen.value++; remember() }
-function onSession(id: string) { cur.value = { ...cur.value, id }; remember(); void loadSessions() }
+function onSession(id: string, source: { ai: string; id: string }, initialTitle?: string) {
+  const ai = backends.value.some(b => b.id === source.ai) ? source.ai : cur.value.ai
+  cur.value = { ai, id }
+  rememberSession(id, ai, initialTitle)
+  remember(); void loadSessions()
+}
 
 // 在论文正文里选中文字：浮出「引用」，点了作为一条引用挂到输入框上方（可挂多条），标上出自哪一节
 const sel = ref<{ text: string; source: string; x: number; y: number } | null>(null)
