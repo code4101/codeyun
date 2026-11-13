@@ -5,7 +5,7 @@ import { http, errorMessage } from '@/research/api/http'
 import SheetGrid from '@/research/components/sheet/SheetGrid.vue'
 import { paperAppearance } from './paperAppearance'
 
-interface Paper { id: string; title: string; title_zh: string; abstract: string; abstract_zh: string; topic: string; collection: string; collection_name: string; mine: boolean; href: string; has_pdf: boolean; has_html: boolean; cited_by: { id: string; title: string }[]; meta?: { authors?: string[]; published?: string; venue?: {name: string} } }
+interface Paper { id: string; title: string; title_zh: string; abstract: string; abstract_zh: string; topic: string; collection: string; collection_name: string; mine: boolean; href: string; has_pdf: boolean; has_html: boolean; cited_by: { id: string; title: string }[]; meta?: { authors?: string[]; people?: { authors?: Record<string, { zh?: string | null }> }; published?: string; venue?: {name: string} } }
 const route = useRoute()
 const items = ref<Paper[]>([]), error = ref(''), loading = ref(true)
 const group = ref('mine'), query = ref(''), collection = ref(String(route.query.c || '')), view = ref('list')
@@ -22,7 +22,7 @@ let measureFrame = 0
 const collections = computed(() => [...new Map(items.value.filter(p => p.collection !== 'references').map(p => [p.collection, p.collection_name])).entries()])
 const filtered = computed(() => items.value.filter(p => p.mine === (group.value === 'mine'))
   .filter(p => !collection.value || p.collection === collection.value)
-  .filter(p => !query.value.trim() || [p.title, p.title_zh, p.topic, ...(p.meta?.authors || [])].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()))
+  .filter(p => !query.value.trim() || [p.title, p.title_zh, p.topic, ...(p.meta?.authors || []), ...Object.values(p.meta?.people?.authors || {}).map(a => a.zh || '')].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()))
   .sort((a, b) => (Number.parseInt(b.meta?.published?.slice(0, 4) || '') || 0) - (Number.parseInt(a.meta?.published?.slice(0, 4) || '') || 0)))
 const rows = computed(() => filtered.value.map(p => ({论文: `[${p.title_zh || p.title}](${p.href})`, 方向: p.topic || '', 发表于: p.meta?.venue?.name || '', 年份: p.meta?.published || '', 摘要: p.abstract_zh || p.abstract || ''})))
 const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)))
@@ -101,7 +101,7 @@ onBeforeUnmount(() => {
     <header><h1>论文库</h1><div class="groups" role="tablist" aria-label="论文分组">
       <button role="tab" :aria-selected="group === 'mine'" @click="changeGroup('mine')">我的论文 <small>{{ loaded.size ? counts.mine : '—' }}</small></button>
       <button role="tab" :aria-selected="group === 'references'" @click="changeGroup('references')">引用文献 <small>{{ loaded.size ? counts.references : '—' }}</small></button>
-    </div></header>
+    </div><RouterLink class="authors-link" to="/paper-research/authors">作者库 →</RouterLink></header>
     <div class="tools">
       <input v-model="query" type="search" aria-label="搜索论文" placeholder="搜索论文…" />
       <select v-model="collection" aria-label="合集"><option value="">全部合集</option><option v-for="[id,name] in collections" :key="id" :value="id">{{ name }}</option></select>
@@ -129,7 +129,7 @@ onBeforeUnmount(() => {
 </template>
 <style scoped>
 .discovery{container-type:inline-size;display:flex;flex-direction:column;height:100%;min-height:0;max-width:100%;min-width:0;color:var(--el-text-color-primary)}
-header,.groups,.tools{display:flex;align-items:center;gap:16px;flex-wrap:wrap}header{flex:0 0 auto;margin-bottom:18px}h1{font-size:22px;margin:0}.groups{gap:4px}.groups button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:10px 14px;background:transparent}.groups button[aria-selected=true]{border-color:currentColor;font-weight:600}small,.count,.original,.meta{color:var(--el-text-color-secondary)}
+header,.groups,.tools{display:flex;align-items:center;gap:16px;flex-wrap:wrap}header{justify-content:flex-start}.authors-link{margin-left:auto;color:var(--el-text-color-secondary);text-decoration:none;font-size:13px}.authors-link:hover{color:var(--el-text-color-primary)}header{flex:0 0 auto;margin-bottom:18px}h1{font-size:22px;margin:0}.groups{gap:4px}.groups button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:10px 14px;background:transparent}.groups button[aria-selected=true]{border-color:currentColor;font-weight:600}small,.count,.original,.meta{color:var(--el-text-color-secondary)}
 button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{border:1px solid var(--el-border-color);background:var(--el-bg-color);border-radius:5px;padding:5px 10px}.tools{flex:0 0 auto;gap:10px}.tools input{width:min(520px,100%);box-sizing:border-box}.tools input,.tools select{border:1px solid var(--el-border-color);border-radius:6px;background:var(--el-bg-color);padding:9px 12px}.count{flex:0 0 auto;font-size:13px;margin:16px 0 0}.results{display:grid;grid-template-columns:minmax(0,max-content) max-content minmax(0,max-content) max-content max-content;width:max-content;max-width:100%;margin-top:12px;column-gap:12px}
 .result-view{flex:1 1 0;min-width:0}.result-view.empty{flex-basis:auto}.pager{display:flex;flex:0 0 auto;align-items:center;gap:10px;margin-top:8px}.pager span{font-size:13px;color:var(--el-text-color-secondary)}
 .results article{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;min-width:0;padding:5px 0;border-bottom:1px solid var(--el-border-color-lighter)}

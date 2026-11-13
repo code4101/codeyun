@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "updated_at": "2026-11-14T18:00:00+08:00",
+  "version": 3,
+  "updated_at": "2026-11-14T05:30:00+08:00",
   "authors": [
     {
       "canonical_name_zh": null,
@@ -265,7 +265,7 @@
       ],
       "identity_confidence": "verified",
       "zh_name_status": "not_found",
-      "notes": "XLANG 页面确认 Jiayang 的 Research Assistant 身份与 OSWorld 2.0 关联；未找到本人汉字署名，不能仅按拼音套用“宋佳敏”等同名者。",
+      "notes": "XLANG 页面确认 Jiamin Song 的 Research Assistant 身份与 OSWorld 2.0 关联；未找到本人汉字署名，不能仅按拼音套用“宋佳敏”等同名者。",
       "verified_at": "2026-11-14",
       "paper_patterns": [],
       "papers": [
@@ -658,19 +658,20 @@
       "canonical_name_en": "Qi Zhen"
     },
     {
-      "canonical_name_zh": null,
+      "canonical_name_zh": "王心远",
       "aliases": [],
       "pinyin_variants": [
-        "xinyuan wang"
+        "xinyuan wang",
+        "wang xinyuan"
       ],
       "external_ids": {},
       "homepage": "https://xinyuanwangcs.github.io/",
       "affiliations": [
         "XLANG Lab, The University of Hong Kong"
       ],
-      "identity_confidence": "paper_verified",
-      "zh_name_status": "not_found",
-      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "identity_confidence": "verified",
+      "zh_name_status": "verified",
+      "notes": "个人主页直接给出中英文姓名，机构、导师和 OSWorld 2.0 论文身份一致。",
       "verified_at": "2026-11-14",
       "paper_patterns": [],
       "papers": [
@@ -689,25 +690,33 @@
           "url": "https://osworld-v2.xlang.ai/",
           "quote": "Xinyuan Wang 在论文署名为 XLANG Lab, The University of Hong Kong。",
           "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "homepage",
+          "title": "Xinyuan Wang 个人主页",
+          "url": "https://xinyuanwangcs.github.io/",
+          "quote": "主页原文写有 I am Xinyuan Wang (王心远)，并标明香港大学 XLANG Lab 与导师 Tao Yu。",
+          "checked_at": "2026-11-14"
         }
       ],
       "id": "xinyuan-wang",
       "canonical_name_en": "Xinyuan Wang"
     },
     {
-      "canonical_name_zh": null,
+      "canonical_name_zh": "邓嘉奇",
       "aliases": [],
       "pinyin_variants": [
-        "jiaqi deng"
+        "jiaqi deng",
+        "deng jiaqi"
       ],
       "external_ids": {},
       "homepage": "https://millank0817.github.io/",
       "affiliations": [
         "XLANG Lab, The University of Hong Kong"
       ],
-      "identity_confidence": "paper_verified",
-      "zh_name_status": "not_found",
-      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "identity_confidence": "verified",
+      "zh_name_status": "verified",
+      "notes": "个人主页直接给出中英文姓名，教育与 XLANG 经历和论文身份一致。",
       "verified_at": "2026-11-14",
       "paper_patterns": [],
       "papers": [
@@ -725,6 +734,13 @@
           "title": "OSWorld 2.0 作者页",
           "url": "https://osworld-v2.xlang.ai/",
           "quote": "Jiaqi Deng 在论文署名为 XLANG Lab, The University of Hong Kong。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "homepage",
+          "title": "Jiaqi Deng 个人主页",
+          "url": "https://millank0817.github.io/",
+          "quote": "主页原文写有 I am Jiaqi Deng (邓嘉奇)，并列出 HKU XLANG 与 OSWorld 2.0 经历。",
           "checked_at": "2026-11-14"
         }
       ],
@@ -1176,19 +1192,20 @@
       "canonical_name_en": "Frederic Sala"
     },
     {
-      "canonical_name_zh": null,
+      "canonical_name_zh": "刘大一恒",
       "aliases": [],
       "pinyin_variants": [
-        "dayiheng liu"
+        "dayiheng liu",
+        "liu dayiheng"
       ],
       "external_ids": {},
       "homepage": "https://liudayiheng.github.io/",
       "affiliations": [
         "Alibaba Qwen"
       ],
-      "identity_confidence": "paper_verified",
-      "zh_name_status": "not_found",
-      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "identity_confidence": "verified",
+      "zh_name_status": "verified",
+      "notes": "个人主页直接给出中英文姓名，机构与 OSWorld 2.0 的 Alibaba Qwen 署名一致。",
       "verified_at": "2026-11-14",
       "paper_patterns": [],
       "papers": [
@@ -1207,25 +1224,33 @@
           "url": "https://osworld-v2.xlang.ai/",
           "quote": "Dayiheng Liu 在论文署名为 Alibaba Qwen。",
           "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "homepage",
+          "title": "Dayiheng Liu 个人主页",
+          "url": "https://liudayiheng.github.io/",
+          "quote": "主页原文写有 My name is Dayiheng Liu (刘大一恒)，并列明 Qwen 核心贡献经历。",
+          "checked_at": "2026-11-14"
         }
       ],
       "id": "dayiheng-liu",
       "canonical_name_en": "Dayiheng Liu"
     },
     {
-      "canonical_name_zh": null,
+      "canonical_name_zh": "林俊旸",
       "aliases": [],
       "pinyin_variants": [
-        "junyang lin"
+        "junyang lin",
+        "lin junyang"
       ],
       "external_ids": {},
       "homepage": "https://justinlin610.github.io/",
       "affiliations": [
         "Alibaba Qwen"
       ],
-      "identity_confidence": "paper_verified",
-      "zh_name_status": "not_found",
-      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "identity_confidence": "verified",
+      "zh_name_status": "verified",
+      "notes": "个人主页、Qwen 技术负责人身份与署名机构闭合；中文媒体同时并列林俊旸与 Junyang Lin。",
       "verified_at": "2026-11-14",
       "paper_patterns": [],
       "papers": [
@@ -1244,25 +1269,33 @@
           "url": "https://osworld-v2.xlang.ai/",
           "quote": "Junyang Lin 在论文署名为 Alibaba Qwen。",
           "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "profile",
+          "title": "Qwen 技术负责人离职报道",
+          "url": "https://finance.sina.com.cn/stock/zqgd/2026-03-05/doc-inhpxwvp3157764.shtml",
+          "quote": "报道以“林俊旸（Junyang Lin）”并列中英文名，并称其为通义千问大模型技术负责人。",
+          "checked_at": "2026-11-14"
         }
       ],
       "id": "junyang-lin",
       "canonical_name_en": "Junyang Lin"
     },
     {
-      "canonical_name_zh": null,
+      "canonical_name_zh": "俞舟",
       "aliases": [],
       "pinyin_variants": [
-        "zhou yu"
+        "zhou yu",
+        "yu zhou"
       ],
       "external_ids": {},
-      "homepage": "https://www.cs.columbia.edu/",
+      "homepage": "https://www.cs.columbia.edu/~zhouyu/",
       "affiliations": [
         "Columbia University"
       ],
-      "identity_confidence": "paper_verified",
-      "zh_name_status": "not_found",
-      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "identity_confidence": "verified",
+      "zh_name_status": "verified",
+      "notes": "Columbia 本人主页直接给出中英文姓名，机构与论文署名一致。",
       "verified_at": "2026-11-14",
       "paper_patterns": [],
       "papers": [
@@ -1281,25 +1314,33 @@
           "url": "https://osworld-v2.xlang.ai/",
           "quote": "Zhou Yu 在论文署名为 Columbia University。",
           "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "homepage",
+          "title": "Zhou Yu Columbia 个人主页",
+          "url": "https://www.cs.columbia.edu/~zhouyu/",
+          "quote": "主页标题原文为 Zhou Yu 俞舟，机构为 Columbia University Computer Science。",
+          "checked_at": "2026-11-14"
         }
       ],
       "id": "zhou-yu",
       "canonical_name_en": "Zhou Yu"
     },
     {
-      "canonical_name_zh": null,
+      "canonical_name_zh": "苏煜",
       "aliases": [],
       "pinyin_variants": [
-        "yu su"
+        "yu su",
+        "su yu"
       ],
       "external_ids": {},
       "homepage": "https://ysu1989.github.io/",
       "affiliations": [
         "The Ohio State University"
       ],
-      "identity_confidence": "paper_verified",
-      "zh_name_status": "not_found",
-      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "identity_confidence": "verified",
+      "zh_name_status": "verified",
+      "notes": "个人主页直接给出中英文姓名，机构与论文署名一致。",
       "verified_at": "2026-11-14",
       "paper_patterns": [],
       "papers": [
@@ -1317,6 +1358,13 @@
           "title": "OSWorld 2.0 作者页",
           "url": "https://osworld-v2.xlang.ai/",
           "quote": "Yu Su 在论文署名为 The Ohio State University。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "homepage",
+          "title": "Yu Su 个人主页",
+          "url": "https://ysu1989.github.io/",
+          "quote": "主页标题原文为 Yu Su (苏煜)，机构为 The Ohio State University。",
           "checked_at": "2026-11-14"
         }
       ],
@@ -1398,19 +1446,20 @@
       "canonical_name_en": "Xin Eric Wang"
     },
     {
-      "canonical_name_zh": null,
+      "canonical_name_zh": "齐鹏",
       "aliases": [],
       "pinyin_variants": [
-        "peng qi"
+        "peng qi",
+        "qi peng"
       ],
       "external_ids": {},
       "homepage": "https://qipeng.me/",
       "affiliations": [
         "Uniphore"
       ],
-      "identity_confidence": "paper_verified",
-      "zh_name_status": "not_found",
-      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "identity_confidence": "verified",
+      "zh_name_status": "verified",
+      "notes": "个人主页直接给出汉字姓名，Uniphore 身份与论文署名一致。",
       "verified_at": "2026-11-14",
       "paper_patterns": [],
       "papers": [
@@ -1428,6 +1477,13 @@
           "title": "OSWorld 2.0 作者页",
           "url": "https://osworld-v2.xlang.ai/",
           "quote": "Peng Qi 在论文署名为 Uniphore。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "homepage",
+          "title": "Peng Qi 个人主页",
+          "url": "https://qipeng.me/",
+          "quote": "主页姓名标题为齐鹏，并列出 Uniphore、斯坦福 NLP 与清华经历。",
           "checked_at": "2026-11-14"
         }
       ],
@@ -1522,7 +1578,7 @@
       "canonical_name_en": "Frank F. Xu"
     },
     {
-      "canonical_name_zh": null,
+      "canonical_name_zh": "朱昊",
       "aliases": [],
       "pinyin_variants": [
         "hao zhu",
@@ -1534,8 +1590,8 @@
         "Carnegie Mellon University"
       ],
       "identity_confidence": "verified",
-      "zh_name_status": "not_found",
-      "notes": "CMU/Stanford 同名页面没有汉字署名；其他机构同名“朱浩/朱昊”等未闭合，不合并。",
+      "zh_name_status": "verified",
+      "notes": "中文名来源与该个人主页域名的 CMU、Stanford 经历同时闭合；仅用于这位 Hao Zhu。",
       "verified_at": "2026-11-14",
       "paper_patterns": [],
       "papers": [
@@ -1553,6 +1609,13 @@
           "title": "WebArena 作者与贡献标记",
           "url": "https://webarena.dev/og/",
           "quote": "加号标记 Equal contribution。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "profile",
+          "title": "Hao Zhu 公开研究者索引",
+          "url": "https://aiweekly.co/es/whos-who/person/zhuhao-me",
+          "quote": "索引以 Hao Zhu 朱昊 并列标识，并注明 @zhuhao.me、Stanford NLP Postdoc 与 CMU LTI PhD 经历。",
           "checked_at": "2026-11-14"
         }
       ],

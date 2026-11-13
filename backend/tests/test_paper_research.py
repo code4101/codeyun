@@ -46,6 +46,63 @@ def test_verified_names_are_scoped_and_never_guessed():
     assert institution_name('Unverified Novel Lab') == 'Unverified Novel Lab'
 
 
+def test_author_store_searches_by_chinese_name_affiliation_and_paper(tmp_path, monkeypatch):
+    from backend.core.paper_research import authors as author_store
+
+    settings = SimpleNamespace(data_dir=tmp_path)
+    monkeypatch.setattr(author_store, "get_settings", lambda: settings)
+
+    by_name = author_store.search_authors(query="吴伟铭")
+    assert [item["id"] for item in by_name] == ["weiming-wu"]
+    assert by_name[0]["canonical_name_en"] == "Weiming Wu"
+
+    by_affiliation = author_store.search_authors(affiliation="南京大学", paper_id="osworld-2")
+    assert "weiming-wu" in {item["id"] for item in by_affiliation}
+
+    by_paper = author_store.search_authors(paper_id="webarena")
+    assert {"shuyan-zhou", "frank-f-xu", "graham-neubig"} <= {item["id"] for item in by_paper}
+
+
+def test_identity_requires_a_paper_association_and_never_infers_by_pinyin(tmp_path, monkeypatch):
+    from backend.core.paper_research import authors as author_store
+
+    monkeypatch.setattr(author_store, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    matches = author_store.authors_for_paper("webarena", ["Tao Yu", "Mengqi Yuan", "Hao Zhu"])
+    assert set(matches) == {"Hao Zhu"}
+
+    webarena = author_store.authors_for_paper("webarena", ["Hao Zhu", "Xuhui Zhou"])
+    assert webarena["Hao Zhu"]["id"] == "hao-zhu"
+    assert webarena["Hao Zhu"]["zh"] == '朱昊'
+    assert webarena["Hao Zhu"]["zh_name_status"] == "verified"
+    assert webarena["Xuhui Zhou"]["zh"] is None
+    assert webarena["Xuhui Zhou"]["zh_name_status"] == "not_found"
+
+
+def test_people_display_cleans_stale_bad_affiliation_without_touching_input(tmp_path, monkeypatch):
+    from backend.core.paper_research import authors as author_store
+    from backend.core.paper_research.people import people_for_paper
+
+    monkeypatch.setattr(author_store, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    stale = {
+        "authors": {"Wrong Person": {"zh": "错误姓名"}},
+        "affiliations": {"Hao Zhu": "Hao Zhu", "Carnegie Mellon University": "卡内基梅隆大学"},
+    }
+    original = json.loads(json.dumps(stale, ensure_ascii=False))
+    result = people_for_paper(
+        "osworld-2",
+        ["Mengqi Yuan", "Weiming Wu", "Tao Yu"],
+        ["Hao Zhu", "Carnegie Mellon University"],
+        stale,
+    )
+    assert result["authors"]["Mengqi Yuan"]["id"] == "mengqi-yuan"
+    assert result["authors"]["Mengqi Yuan"]["zh"] is None
+    assert result["authors"]["Weiming Wu"]["zh"] == "吴伟铭"
+    assert result["authors"]["Tao Yu"]["zh"] == "余涛"
+    assert "Wrong Person" not in result["authors"]
+    assert "Hao Zhu" not in result["affiliations"]
+    assert stale == original
+
+
 def test_catalog_pdf_and_unknown_id(library):
     key, src = library
     assert papers.get_paper(key, None)['has_pdf']

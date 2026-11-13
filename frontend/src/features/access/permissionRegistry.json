@@ -818,7 +818,9 @@
       "sort_order": 20,
       "route_paths": [
         "/paper-research/papers",
-        "/paper-research/papers/:paper?/:sub?/:n?"
+        "/paper-research/papers/:paper?/:sub?/:n?",
+        "/paper-research/authors",
+        "/paper-research/authors/:author?"
       ],
       "menu_paths": [
         "/paper-research/papers"

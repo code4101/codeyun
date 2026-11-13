@@ -6,7 +6,8 @@ import { paperAppearance } from './paperAppearance'
 export interface PaperVenue { name: string; url?: string; source: string; workshop?: boolean }
 /** venue：正式发表位置（fetch_papers.py 的 find_venue 查 OpenReview / Crossref / OpenAlex），null 表示截至 venue_checked 只有 arXiv 预印本。 */
 /** people：作者、单位的中文名（paper_people.py），作者只收网上查到、拼音核对过的，没有就不显示。 */
-export interface PaperPeople { affiliations?: Record<string, string>; authors?: Record<string, { zh: string; url?: string }> }
+export interface PaperAuthorLink { id?: string; zh?: string | null; url?: string | null; role?: string | null; checked?: string }
+export interface PaperPeople { affiliations?: Record<string, string>; authors?: Record<string, PaperAuthorLink> }
 export interface PaperMeta { arxiv: string; version: number; published: string; updated: string; title?: string; authors?: string[]; venue?: PaperVenue | null; venue_checked?: string; metrics?: PaperMetrics | null; people?: PaperPeople | null }
 /** 论文标题下的元信息，按论文惯例：作者 → 单位 → arXiv 首发与版本时间 → 发表位置与引用量。 */
 const props = defineProps<{
@@ -28,7 +29,7 @@ const affs = computed(() => (props.affiliations ?? []).map(en => ({ en, zh: peop
 <template>
   <div class="head">
     <p v-if="authors.length" class="authors">
-      <template v-for="(a, i) in authors" :key="a.en"><template v-if="i">, </template><span v-if="a.zh" :title="a.zh.url ? `中文名出处：${a.zh.url}` : undefined">{{ a.zh.zh }} <span v-if="lang === 'both'" class="en">{{ a.en }}</span></span><template v-else>{{ a.en }}</template></template>
+      <template v-for="(a, i) in authors" :key="a.en"><template v-if="i">, </template><RouterLink v-if="a.zh?.id" class="author-link" :to="`/paper-research/authors/${a.zh.id}`" :title="a.zh.checked ? `身份核验于 ${a.zh.checked}` : undefined">{{ a.zh.zh || a.en }} <span v-if="lang === 'both' || !a.zh.zh" class="en">{{ a.en }}</span></RouterLink><span v-else-if="a.zh?.zh" :title="a.zh.url ? `中文名出处：${a.zh.url}` : undefined">{{ a.zh.zh }} <span v-if="lang === 'both'" class="en">{{ a.en }}</span></span><template v-else>{{ a.en }}</template></template>
     </p>
     <p v-if="affs.length" class="affs">
       <template v-for="(a, i) in affs" :key="a.en"><template v-if="i"> · </template><span :title="a.zh ? a.en : undefined">{{ a.zh || a.en }}</span></template>
@@ -49,7 +50,7 @@ const affs = computed(() => (props.affiliations ?? []).map(en => ({ en, zh: peop
 .head { margin: 6px 0 0; font-size: 13.5px; line-height: 1.6; }
 .head p { margin: 0 0 2px; }
 .authors { color: #1f2937; }
-.authors .en { color: #6b7280; font-size: 12.5px; }
+.authors .en { color: #6b7280; font-size: 12.5px; }.authors .author-link { color: inherit; text-decoration: none; }.authors .author-link:hover { text-decoration: underline; }
 .affs { color: #6b7280; }
 .pub { display: flex; flex-wrap: wrap; gap: 0 12px; color: #6b7280; }
 .pub a { color: #2563eb; }

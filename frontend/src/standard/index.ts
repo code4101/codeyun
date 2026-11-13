@@ -2,6 +2,7 @@ import type { AppPageDefinition } from '@/router/pageRegistryTypes'
 
 export const standardPageRegistry: AppPageDefinition[] = [
   { routeName: 'ResearchPapers', canonicalPath: '/paper-research/papers/:paper?/:sub?/:n?', permissionKey: 'paper-research.papers', menuPath: '/paper-research/papers', component: () => import('@/research/standard/data-platform/papers/page.vue'), requiresAuth: true, pageLayout: 'workspace' },
+  { routeName: 'ResearchAuthors', canonicalPath: '/paper-research/authors/:author?', permissionKey: 'paper-research.papers', menuPath: null, component: () => import('@/research/standard/data-platform/authors/page.vue'), requiresAuth: true, pageLayout: 'workspace' },
 
   {
     routeName: 'VideoStudy',
