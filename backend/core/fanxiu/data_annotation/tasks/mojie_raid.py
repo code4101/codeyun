@@ -187,6 +187,16 @@ class MojieRaidTaskMixin:
                 self._log("warning", "日常_奇袭魔界：首次读到剩余次数 0，等待新帧复核后再结束本周")
                 yield from context.wait_action_settle(confirm_seconds)
                 context.clear_frame()
+                # 进攻记录会在 #319 打开后延迟弹出。复核必须重新确认
+                # 当前页面；直接 OCR 会把覆盖次数区域的「确定」当成读数失败。
+                confirmation = yield from context.wait_scene(
+                    [330, 319], wait=5.0, label="日常_奇袭魔界：零次数复核前检查进攻记录",
+                )
+                if confirmation.scene_id == 330:
+                    scene_id = yield from self._confirm_daily_mojie_raid_reward_confirmation(context)
+                    if not payload.get(_REENTERED_AFTER_REWARD_CONFIRMATION):
+                        return (yield from self._reenter_daily_mojie_raid_after_reward_confirmation(
+                            ctx, stop_event, payload, context))
                 remaining, confirm_text = self.read_daily_mojie_raid_remaining(
                     context, payload,
                 )

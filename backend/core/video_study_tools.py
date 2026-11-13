@@ -1,5 +1,6 @@
 """Video study tools: remote comments and owner-scoped subtitle corrections."""
 import json
+from pathlib import Path
 from xml.etree import ElementTree
 from urllib.parse import urlencode
 from filelock import FileLock
@@ -76,21 +77,54 @@ def get_video_comments(video_id: str, page: int, sort: str, root: int | None = N
             'items': [comment_row(r) for r in data.get('replies') or []]}
 
 
+def _subtitle_state(directory, owner_id: int, source: list[dict]) -> tuple[Path, int, dict]:
+    from backend.core.video_study_subtitle_document import load_saved
+    path = directory / f'my-subtitles-{int(owner_id)}.json'
+    saved = json.loads(path.read_text(encoding='utf-8')) if path.exists() else None
+    revision, document = load_saved(saved, source)
+    return path, revision, document
+
+
+def _write_subtitle_state(path: Path, revision: int, document: dict) -> None:
+    saved = {**document, 'revision': int(revision)}
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(saved, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    tmp.replace(path)
+
+
 def personal_subtitles(video_id: str, owner_id: int, *, texts: list[str] | None = None, revision: int = 0) -> dict:
-    """Keep source timestamps; revision prevents two tabs from overwriting corrections."""
+    """Compatibility API plus the structured document used by the visual editor.
+
+    Legacy callers may still submit the complete ``texts`` array. New callers use
+    :func:`edit_personal_subtitles`, whose finite commands preserve stable cue IDs.
+    """
+    from backend.core.video_study_subtitle_document import apply_texts, public_payload
     directory = study_directory(video_id)
     source = load_study(video_id)['segments']
     path = directory / f'my-subtitles-{int(owner_id)}.json'
     with FileLock(str(path) + '.lock', timeout=10):
-        saved = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {'revision': 0, 'segments': source}
+        path, current_revision, document = _subtitle_state(directory, owner_id, source)
         if texts is None:
-            return saved if saved['revision'] else {'revision': 0, 'segments': source}
-        if revision != saved['revision']:
+            return public_payload(document, current_revision)
+        if revision != current_revision:
             raise ValueError('字幕已在另一个窗口更新，请刷新后重新编辑')
-        if len(texts) != len(source) or any(len(t) > 5000 for t in texts):
-            raise ValueError('字幕数量或文本长度不合法')
-        saved = {'revision': revision + 1, 'segments': [{**s, 'text': text} for s, text in zip(source, texts)]}
-        tmp = path.with_suffix('.tmp')
-        tmp.write_text(json.dumps(saved, ensure_ascii=False), encoding='utf-8')
-        tmp.replace(path)
-        return saved
+        document = apply_texts(document, texts)
+        next_revision = current_revision + 1
+        _write_subtitle_state(path, next_revision, document)
+        return public_payload(document, next_revision)
+
+
+def edit_personal_subtitles(video_id: str, owner_id: int, *, revision: int, command: dict) -> dict:
+    """Apply one validated structural command under an optimistic revision lock."""
+    from backend.core.video_study_subtitle_document import apply_command, public_payload
+    directory = study_directory(video_id)
+    source = load_study(video_id)['segments']
+    path = directory / f'my-subtitles-{int(owner_id)}.json'
+    with FileLock(str(path) + '.lock', timeout=10):
+        path, current_revision, document = _subtitle_state(directory, owner_id, source)
+        if revision != current_revision:
+            raise ValueError('字幕已在另一个窗口更新，请刷新后重新编辑')
+        document = apply_command(document, command)
+        next_revision = current_revision + 1
+        _write_subtitle_state(path, next_revision, document)
+        return public_payload(document, next_revision)

@@ -175,11 +175,9 @@ def _deepseek_balance() -> dict[str, Any] | None:
     result = {"text": f"{symbol}{value:.2f}", "low": value < _LOW_CNY, "observed_at": _unix(snapshot.get("observed_at"))}
     # 附上官方闲忙时段，供组合页 DS 卡片直接展示
     try:
-        from backend.core.deepseek_pricing import deepseek_phase
+        from backend.core.deepseek_pricing import deepseek_phase_status
 
-        phase = deepseek_phase()
-        result["phase"] = phase.phase
-        result["phase_label"] = "高峰" if phase.phase == "peak" else "空闲"
+        result.update(deepseek_phase_status())
     except Exception:  # noqa: BLE001 - 闲忙状态失败不影响余额展示
         pass
     return result

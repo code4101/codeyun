@@ -41,7 +41,7 @@ def paper_text(key: str) -> str:
             elif b["t"] == "h":
                 lines.append(f"{'#' * min((b.get('level') or 1) + 1, 5)} {text}")
             elif b["t"] in ("fig", "table"):
-                body = _plain(b.get("html") or "") if b["t"] == "table" else ""
+                body = _plain(b.get("text") or b.get("html") or "") if b["t"] == "table" else ""
                 lines.append(f"[{b.get('tag') or b['t']}] {text}" + (f"\n{body[:3000]}" if body else ""))
             elif b["t"] == "eq":
                 lines.append(_plain(b.get("html") or ""))
@@ -91,3 +91,4 @@ def paper_chat_workdir(key: str, _u: User = Depends(get_current_active_superuser
     for name in ("CLAUDE.md", "AGENTS.md"):
         (work / name).write_text(guide, encoding="utf-8")
     return {"cwd": str(work.resolve()), "title": _title(key)}
+

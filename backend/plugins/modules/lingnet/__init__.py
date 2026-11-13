@@ -229,7 +229,16 @@ def _list_model_resources() -> list[dict[str, Any]]:
     for item in items:
         if item["disabled"]:
             item.update(models=[], default_model="")
-        balance = balances.get(balance_provider_for(item["base_url"]) or "")
+        provider_id = balance_provider_for(item["base_url"])
+        # 闲忙属于官方供应渠道的实时元数据，不依赖余额是否已采集。
+        if provider_id == "deepseek":
+            try:
+                from backend.core.deepseek_pricing import deepseek_phase_status
+
+                item["availability"] = deepseek_phase_status()
+            except Exception:  # noqa: BLE001 - 状态读取失败不影响供应与模型列表
+                pass
+        balance = balances.get(provider_id or "")
         if balance:
             item["balance"] = dict(balance)
     return items

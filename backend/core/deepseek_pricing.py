@@ -59,6 +59,23 @@ def deepseek_phase(now: dt.datetime | None = None) -> DeepSeekPhase:
     return DeepSeekPhase("offpeak", reason, day)
 
 
+def deepseek_phase_status(now: dt.datetime | None = None) -> dict[str, str]:
+    """把闲忙判断投影为供应商选择器使用的稳定展示字段。
+
+    规则与日期仍由 :func:`deepseek_phase` 唯一决定；界面只读取这里给出的
+    状态、短标签和悬浮说明，避免前后端各写一套时段逻辑。
+    """
+    phase = deepseek_phase(now)
+    return {
+        "phase": phase.phase,
+        "phase_label": "忙时" if phase.phase == "peak" else "闲时",
+        "phase_title": (
+            f"{phase.reason}。北京时间工作日 09:00–12:00、14:00–18:00 为忙时；"
+            "其余时段及中国法定节假日为闲时。"
+        ),
+    }
+
+
 if __name__ == "__main__":
     import json
 

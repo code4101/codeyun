@@ -53,6 +53,32 @@ def test_resources_come_from_earliest_superuser_with_keys_and_hide_keys(engine):
     assert host.get_resource("openrouter") is None
 
 
+def test_deepseek_resource_carries_phase_without_balance_snapshot(engine, monkeypatch):
+    with Session(engine) as session:
+        session.add(User(username="admin", hashed_password="x", is_superuser=True, is_active=True, created_at=0))
+        session.commit()
+        save_user_ai_chat_provider_config(
+            session,
+            1,
+            "deepseek",
+            base_url="https://api.deepseek.com/v1",
+            preferred_models=["deepseek-flash"],
+            api_key="sk-deepseek-secret",
+        )
+
+    monkeypatch.setattr(
+        "backend.core.deepseek_pricing.deepseek_phase_status",
+        lambda: {"phase": "peak", "phase_label": "忙时", "phase_title": "工作日高峰时段"},
+    )
+    [item] = CodeYunHost().list_resources()
+    assert item["availability"] == {
+        "phase": "peak",
+        "phase_label": "忙时",
+        "phase_title": "工作日高峰时段",
+    }
+    assert "balance" not in item
+
+
 def test_resources_fail_soft(monkeypatch):
     def broken(*_args, **_kwargs):
         raise RuntimeError("db down")

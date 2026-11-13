@@ -23,6 +23,7 @@ from .settings import get_settings
 from backend.models import User
 
 from .paper_library import UnknownPaper, collections, key_by_arxiv, paper_dir
+from . import pdf_html
 from .people import people_for_paper, institution_name
 
 FEATURE_KEY = "paper-research.papers"
@@ -72,6 +73,39 @@ def list_papers(user: Optional[User] = guard) -> dict[str, Any]:
     for c in collections():
         out.append({**c, "papers": [{**p, **summary(p["id"])} for p in c["papers"]]})
     return {"collections": out}
+
+
+@router.post("/html/build-missing")
+def build_missing_html(force: bool = False, limit: int = 20, user: Optional[User] = guard) -> dict[str, Any]:
+    """补齐 PDF 可读但尚无网页版的论文。
+
+    默认跳过已有 doc.json，避免覆盖更成熟的 arXiv HTML；单次最多处理 100 篇。
+    """
+    return {"items": pdf_html.build_missing(force=force, limit=max(1, min(limit, 100)))}
+
+
+@router.get("/{key}/html/build")
+def get_html_build(key: str, user: Optional[User] = guard) -> dict[str, Any]:
+    """报告 PDF 转网页的缓存与最近一次构建状态。"""
+    source = sources(key)
+    manifest = pdf_html._manifest_path(source / "paper_html")
+    stats = _json(manifest) or {}
+    return {
+        "has_pdf": (source / "paper.pdf").is_file(),
+        "has_html": (source / "paper_html" / "doc.json").is_file(),
+        "manifest": stats,
+    }
+
+
+@router.post("/{key}/html/build")
+def build_html(key: str, force: bool = False, user: Optional[User] = guard) -> dict[str, Any]:
+    """用本地版面解析器把这篇 PDF 转成现有 doc.json。"""
+    try:
+        return pdf_html.build_paper_html(key, force=force)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "这篇论文还没有本地 PDF") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.get("/{key}")
@@ -179,3 +213,4 @@ def get_ref_pdf(key: str, n: int, user: Optional[User] = guard) -> FileResponse:
     if not path.is_file():
         raise HTTPException(404, "这篇文献没有下到 PDF")
     return FileResponse(path, media_type="application/pdf")
+

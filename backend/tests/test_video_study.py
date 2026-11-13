@@ -152,3 +152,96 @@ def test_bilibili_danmaku_mapping():
     rows = parse_danmaku('<i><d p="2,4,25,16777215">底部 &amp; 文本</d><d p="1,1,25,255">滚动</d><d p="3,5,25,1">顶部</d><d p="4,7,25,1">特殊</d></i>')
     assert [(r['time'], r['type']) for r in rows] == [(1, 0), (2, 2), (3, 1)]
     assert rows[1]['text'] == '底部 & 文本'
+
+
+def _structured_source():
+    return [
+        {'start': 0, 'end': 2, 'text': '甲乙', 'fragments': [
+            {'from': 0, 'to': 2, 'start': 0, 'end': 2},
+        ]},
+        {'start': 2, 'end': 4, 'text': '丙丁'},
+        {'start': 4, 'end': 6, 'text': '戊己'},
+    ]
+
+
+def test_structured_subtitle_commands_preserve_cue_timestamps_and_links():
+    from backend.core.video_study_subtitle_document import (
+        apply_command, new_document, public_payload,
+    )
+    document = new_document(_structured_source())
+    block_id = document['blocks'][0]['id']
+    document = apply_command(document, {
+        'action': 'set_block_text', 'block_id': block_id, 'text': '甲乙改丙丁戊己',
+    })
+    assert [cue['text'] for cue in document['cues']] == ['甲乙', '改丙丁', '戊己']
+    assert [cue['fragments'] for cue in document['cues']][0] == [
+        {'from': 0, 'to': 2, 'start': 0, 'end': 2},
+    ]
+
+    document = apply_command(document, {
+        'action': 'split_block', 'block_id': block_id, 'cue_id': 'cue-0002', 'text': None,
+    })
+    assert [block['cueIds'] for block in document['blocks']] == [['cue-0001'], ['cue-0002', 'cue-0003']]
+    second_id = document['blocks'][1]['id']
+    document = apply_command(document, {
+        'action': 'move_block', 'block_id': second_id, 'before_block_id': block_id,
+    })
+    assert [block['cueIds'][0] for block in document['blocks']] == ['cue-0002', 'cue-0001']
+
+    document = apply_command(document, {
+        'action': 'set_cue_text', 'cue_id': 'cue-0002', 'text': '重新编辑',
+    })
+    payload = public_payload(document, 4)
+    assert [(row['start'], row['end']) for row in payload['segments']] == [(0, 2), (2, 4), (4, 6)]
+    assert payload['segments'][0]['fragments'][0]['end'] == 2
+    assert payload['segments'][1]['text'] == '重新编辑'
+    assert 'fragments' not in payload['segments'][1]
+
+
+def test_structured_subtitle_split_at_position_snaps_to_sentence_boundary_api(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from backend.core import video_study_tools as tools
+    monkeypatch.setattr(tools, 'study_directory', lambda _: tmp_path)
+    monkeypatch.setattr(tools, 'load_study', lambda _: {'segments': _structured_source()})
+    app = FastAPI()
+    app.include_router(router, prefix='/api/video-study')
+    app.dependency_overrides[get_current_user_from_token] = lambda: SimpleNamespace(id=1)
+    client = TestClient(app)
+    initial = client.get('/api/video-study/id/my-subtitles').json()
+    assert initial['revision'] == 0 and len(initial['document']['blocks']) == 1
+    block_id = initial['document']['blocks'][0]['id']
+    response = client.post('/api/video-study/id/my-subtitles/commands', json={
+        'revision': 0,
+        'command': {'action': 'split_block', 'block_id': block_id,
+                    'cue_id': 'cue-0002', 'text': '甲乙丙丁戊己'},
+    })
+    assert response.status_code == 200
+    edited = response.json()
+    assert edited['revision'] == 1
+    assert [block['cueIds'] for block in edited['document']['blocks']] == [
+        ['cue-0001'], ['cue-0002', 'cue-0003'],
+    ]
+    conflict = client.post('/api/video-study/id/my-subtitles/commands', json={
+        'revision': 0,
+        'command': {'action': 'reset_blocks'},
+    })
+    assert conflict.status_code == 409
+
+
+def test_legacy_personal_subtitle_revision_migrates_to_structured_document(tmp_path, monkeypatch):
+    from backend.core import video_study_tools as tools
+    monkeypatch.setattr(tools, 'study_directory', lambda _: tmp_path)
+    monkeypatch.setattr(tools, 'load_study', lambda _: {'segments': _structured_source()})
+    (tmp_path / 'my-subtitles-1.json').write_text(json.dumps({
+        'revision': 3,
+        'segments': [
+            {'start': 0, 'end': 2, 'text': '旧一'},
+            {'start': 2, 'end': 4, 'text': '旧二'},
+            {'start': 4, 'end': 6, 'text': '旧三'},
+        ],
+    }, ensure_ascii=False), encoding='utf-8')
+    migrated = tools.personal_subtitles('id', 1)
+    assert migrated['revision'] == 3
+    assert [row['text'] for row in migrated['segments']] == ['旧一', '旧二', '旧三']
+    assert len(migrated['document']['cues']) == 3
+    assert sum(len(block['cueIds']) for block in migrated['document']['blocks']) == 3

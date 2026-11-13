@@ -5,7 +5,7 @@ import pytest
 
 from backend.core import deepseek_pricing
 from backend.core.china_calendar import ChinaDay
-from backend.core.deepseek_pricing import deepseek_phase, is_peak_time
+from backend.core.deepseek_pricing import deepseek_phase, deepseek_phase_status, is_peak_time
 
 
 def _day(**overrides):
@@ -57,6 +57,14 @@ def test_workday_morning_peak(fixed_day):
 def test_workday_night_offpeak(fixed_day):
     phase = deepseek_phase(dt.datetime(2026, 1, 5, 19, 0, tzinfo=deepseek_pricing.CHINA_TZ))
     assert phase.phase == "offpeak"
+
+
+def test_status_projection_uses_busy_and_idle_labels(fixed_day):
+    peak = deepseek_phase_status(dt.datetime(2026, 1, 5, 9, 30, tzinfo=deepseek_pricing.CHINA_TZ))
+    offpeak = deepseek_phase_status(dt.datetime(2026, 1, 5, 19, 0, tzinfo=deepseek_pricing.CHINA_TZ))
+    assert (peak["phase"], peak["phase_label"]) == ("peak", "忙时")
+    assert (offpeak["phase"], offpeak["phase_label"]) == ("offpeak", "闲时")
+    assert "09:00–12:00" in peak["phase_title"]
 
 
 def test_public_holiday_all_day_offpeak(fixed_day):

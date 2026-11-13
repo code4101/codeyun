@@ -43,6 +43,22 @@ class SubtitleEdits(BaseModel):
     texts: list[str] = Field(max_length=20000)
 
 
+class SubtitleCommand(BaseModel):
+    action: Literal['set_block_text', 'set_cue_text', 'split_block', 'join_blocks',
+                    'move_block', 'set_block_kind', 'reset_blocks']
+    block_id: str = Field('', max_length=80)
+    cue_id: str = Field('', max_length=80)
+    target_block_id: str = Field('', max_length=80)
+    before_block_id: str | None = Field(None, max_length=80)
+    kind: Literal['paragraph', 'heading'] = 'paragraph'
+    text: str | None = Field(None, max_length=50000)
+
+
+class SubtitleCommandEdit(BaseModel):
+    revision: int = Field(ge=0)
+    command: SubtitleCommand
+
+
 class KeyframeEdit(BaseModel):
     action: Literal['create', 'update', 'delete']
     frame_id: str = ''
@@ -166,6 +182,19 @@ def comments(video_id: str, page: int = Query(1, ge=1), sort: str = Query('hot',
         return get_video_comments(video_id, page, sort, root)
     except Exception:
         raise HTTPException(503, '评论加载失败，请稍后重试')
+
+
+@router.post('/{video_id}/my-subtitles/commands')
+def command_my_subtitles(video_id: str, body: SubtitleCommandEdit,
+                         user=Depends(get_current_user_from_token)):
+    from backend.core.video_study_tools import edit_personal_subtitles
+    try:
+        return edit_personal_subtitles(video_id, user.id, revision=body.revision,
+                                       command=body.command.model_dump())
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+    except FileNotFoundError:
+        raise HTTPException(404, '字幕不存在')
 
 
 @router.get('/{video_id}/my-subtitles')

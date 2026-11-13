@@ -3,7 +3,7 @@
   "nodes": [
     {
       "key": "tools.video-study",
-      "title": "视频研读",
+      "title": "视频工坊",
       "node_type": "feature",
       "parent_key": "tools",
       "sort_order": 15,
