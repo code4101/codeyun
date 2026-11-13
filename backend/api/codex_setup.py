@@ -55,6 +55,7 @@ from backend.core.hahamodel_usage import (
 )
 from backend.core.opencode_usage import (
     build_opencode_monthly_window,
+    build_opencode_window_histories,
     collect_opencode_usage_snapshot,
     load_opencode_usage_snapshot,
     read_opencode_usage_history,
@@ -178,6 +179,8 @@ class CodexQuotaResponse(BaseModel):
 
 
 class OpenCodeUsageWindow(BaseModel):
+    # Stable source id (rolling/weekly/monthly); older cached snapshots may omit it.
+    id: str = ""
     label: str
     remaining_percent: int
     reset_at: str = ""
@@ -187,6 +190,10 @@ class OpenCodeUsageWindow(BaseModel):
 class OpenCodeUsageResponse(BaseModel):
     available: bool = False
     windows: list[OpenCodeUsageWindow] = Field(default_factory=list)
+    # Keyed by the same stable id as ``windows`` so the selected bottleneck can
+    # supply both the ring percentage and its own even-burn reference.
+    window_histories: dict[str, CodexQuotaWindowHistory] = Field(default_factory=dict)
+    # Kept for older clients; new clients choose by bottleneck id.
     monthly_window: Optional[CodexQuotaWindowHistory] = None
     observed_at: str = ""
     error: str = ""
@@ -446,12 +453,16 @@ def get_opencode_usage(
     failure = {"last_error": snapshot.get("last_error", ""), "last_error_at": snapshot.get("last_error_at", "")}
     if not payload:
         return OpenCodeUsageResponse(error=failure["last_error"] or "尚未采集 opencode 用量，点击刷新", **failure)
-    window = build_opencode_monthly_window(payload, read_opencode_usage_history())
+    histories = build_opencode_window_histories(
+        payload, read_opencode_usage_history(), latest_at=snapshot["observed_at"]
+    )
+    monthly = histories.get("monthly") or build_opencode_monthly_window(payload, [])
     return OpenCodeUsageResponse(
         **{**payload, "error": failure["last_error"] or payload.get("error", "")},
         observed_at=snapshot["observed_at"],
         last_success_at=snapshot["observed_at"] if payload.get("available") else "",
-        monthly_window=CodexQuotaWindowHistory(**window),
+        window_histories={key: CodexQuotaWindowHistory(**value) for key, value in histories.items()},
+        monthly_window=CodexQuotaWindowHistory(**monthly),
         **failure,
     )
 
@@ -474,12 +485,16 @@ def refresh_opencode_usage(
             payload = {**cached_payload, "error": payload.get("error") or cached_payload.get("error", "")}
             observed_at = cached["observed_at"]
             last_success_at = observed_at
-    window = build_opencode_monthly_window(payload, read_opencode_usage_history())
+    histories = build_opencode_window_histories(
+        payload, read_opencode_usage_history(), latest_at=observed_at
+    )
+    monthly = histories.get("monthly") or build_opencode_monthly_window(payload, [])
     return OpenCodeUsageResponse(
         **payload,
         observed_at=observed_at,
         last_success_at=last_success_at,
-        monthly_window=CodexQuotaWindowHistory(**window),
+        window_histories={key: CodexQuotaWindowHistory(**value) for key, value in histories.items()},
+        monthly_window=CodexQuotaWindowHistory(**monthly),
         **failure,
     )
 

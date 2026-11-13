@@ -1072,11 +1072,31 @@ def test_parse_opencode_go_usage_converts_used_to_remaining():
         }
     )
 
-    assert [(item["label"], item["remaining_percent"]) for item in windows] == [
-        ("5 小时", 83),
-        ("每周", 94),
-        ("每月", 97),
+    assert [(item["id"], item["label"], item["remaining_percent"]) for item in windows] == [
+        ("rolling", "5 小时", 83),
+        ("weekly", "每周", 94),
+        ("monthly", "每月", 97),
     ]
+
+
+def test_record_opencode_usage_snapshot_preserves_each_window_reset(tmp_path):
+    history_path = tmp_path / "opencode_usage_history.json"
+    record = opencode_usage.record_opencode_usage_snapshot(
+        {
+            "available": True,
+            "windows": [
+                {"id": "rolling", "remaining_percent": 40, "reset_at": "2026-11-13T18:00:00+08:00"},
+                {"id": "weekly", "remaining_percent": 20, "reset_at": "2026-11-18T00:00:00+08:00"},
+                {"id": "monthly", "remaining_percent": 70, "reset_at": "2026-12-03T09:00:00+08:00"},
+            ],
+        },
+        dt.datetime(2026, 11, 13, 15, 2, tzinfo=dt.timezone.utc),
+        path=history_path,
+    )
+
+    assert record["rolling_reset_at"] == "2026-11-13T18:00:00+08:00"
+    assert record["weekly_reset_at"] == "2026-11-18T00:00:00+08:00"
+    assert record["monthly_reset_at"] == "2026-12-03T09:00:00+08:00"
 
 
 def test_read_opencode_go_key_from_auth_file(tmp_path):
@@ -1156,6 +1176,73 @@ def test_build_opencode_monthly_window_filters_history():
     assert [item["remaining_percent"] for item in window["points"]] == [70, 50]
 
 
+def test_build_opencode_rolling_and_weekly_window_histories_use_their_own_periods():
+    now = dt.datetime(2026, 11, 13, 8, 0, tzinfo=dt.timezone.utc)
+    payload = {
+        "available": True,
+        "windows": [
+            {"id": "rolling", "remaining_percent": 25, "reset_at": "2026-11-13T13:00:00+00:00"},
+            {"id": "weekly", "remaining_percent": 60, "reset_at": "2026-11-18T00:00:00+00:00"},
+            {"id": "monthly", "remaining_percent": 80, "reset_at": "2026-12-03T09:00:00+00:00"},
+        ],
+    }
+    snapshots = [
+        {
+            "observed_at": "2026-11-13T06:00:00+00:00",
+            "rolling": 50,
+            "rolling_reset_at": "2026-11-13T08:00:00+00:00",
+            "weekly": 75,
+            "weekly_reset_at": "2026-11-11T00:00:00+00:00",
+        },
+        {
+            "observed_at": "2026-11-13T07:00:00+00:00",
+            "rolling": 25,
+            "rolling_reset_at": "2026-11-13T13:00:00+00:00",
+            "weekly": 60,
+            "weekly_reset_at": "2026-11-18T00:00:00+00:00",
+        },
+    ]
+
+    histories = opencode_usage.build_opencode_window_histories(payload, snapshots, now=now)
+
+    assert histories["rolling"]["periods"] == [
+        {"start_at": "2026-11-13T03:00:00+00:00", "reset_at": "2026-11-13T08:00:00+00:00"},
+        {"start_at": "2026-11-13T08:00:00+00:00", "reset_at": "2026-11-13T13:00:00+00:00"},
+    ]
+    assert histories["rolling"]["period_minutes"] == 5 * 60
+    assert histories["weekly"]["periods"][-1] == {
+        "start_at": "2026-11-11T00:00:00+00:00",
+        "reset_at": "2026-11-18T00:00:00+00:00",
+    }
+    assert histories["weekly"]["period_minutes"] == 7 * 24 * 60
+
+
+def test_build_opencode_window_history_includes_latest_probe_without_history():
+    now = dt.datetime(2026, 11, 13, 9, 0, tzinfo=dt.timezone.utc)
+    payload = {
+        "available": True,
+        "windows": [
+            {
+                "id": "rolling",
+                "remaining_percent": 25,
+                "reset_at": "2026-11-13T13:00:00+00:00",
+            }
+        ],
+    }
+
+    window = opencode_usage.build_opencode_window_history(
+        payload,
+        [],
+        "rolling",
+        now=now,
+        latest_at="2026-11-13T08:30:00+00:00",
+    )
+
+    assert window["points"] == [
+        {"at": "2026-11-13T08:30:00+00:00", "remaining_percent": 25}
+    ]
+
+
 def test_build_opencode_monthly_window_new_cycle_keeps_previous_cycle():
     payload = {
         "available": True,
@@ -1213,6 +1300,7 @@ def test_api_opencode_usage_serves_stored_snapshot(monkeypatch):
         },
     )
 
+    monkeypatch.setattr(codex_setup_api, "read_opencode_usage_history", lambda: [])
     response = codex_setup_api.get_opencode_usage(current_user=None)
 
     assert response.available is True
@@ -1234,6 +1322,7 @@ def test_api_opencode_usage_refresh_collects(monkeypatch):
         },
     )
 
+    monkeypatch.setattr(codex_setup_api, "read_opencode_usage_history", lambda: [])
     response = codex_setup_api.refresh_opencode_usage(current_user=None)
 
     assert response.available is True

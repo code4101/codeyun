@@ -23,6 +23,19 @@ _OPENCODE_GO_TIMEOUT_SECONDS = 15.0
 
 _WINDOW_ORDER = ("rolling", "weekly", "monthly")
 _WINDOW_LABELS = {"rolling": "5 小时", "weekly": "每周", "monthly": "每月"}
+_WINDOW_PERIOD_MINUTES = {
+    "rolling": 5 * 60,
+    "weekly": 7 * 24 * 60,
+    # OpenCode's calendar-month cycle varies by month. This value remains the
+    # fallback display period; measured reset timestamps define real cycles.
+    "monthly": 30 * 24 * 60,
+}
+_WINDOW_RESET_KEYS = {
+    "rolling": "rolling_reset_at",
+    "weekly": "weekly_reset_at",
+    "monthly": "monthly_reset_at",
+}
+_WINDOW_ID_BY_LABEL = {label: window_id for window_id, label in _WINDOW_LABELS.items()}
 
 
 class OpenCodeUsageError(RuntimeError):
@@ -64,6 +77,7 @@ def parse_opencode_go_usage(payload: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         windows.append(
             {
+                "id": key,
                 "label": _WINDOW_LABELS[key],
                 "remaining_percent": max(0, min(100, 100 - used_percent)),
                 "reset_at": str(window.get("resetsAt") or ""),
@@ -120,6 +134,26 @@ def _window_by_label(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
     }
 
 
+def _window_id(item: dict[str, Any]) -> str:
+    """Resolve the stable window id, including snapshots written before ids existed."""
+
+    raw_id = str(item.get("id") or "").strip()
+    if raw_id in _WINDOW_ORDER:
+        return raw_id
+    return _WINDOW_ID_BY_LABEL.get(str(item.get("label") or ""), "")
+
+
+def _window_by_id(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    result: dict[str, dict[str, Any]] = {}
+    for item in payload.get("windows") or []:
+        if not isinstance(item, dict):
+            continue
+        window_id = _window_id(item)
+        if window_id:
+            result[window_id] = item
+    return result
+
+
 def get_opencode_usage_snapshot_path() -> Path:
     return get_settings().data_dir / "codex" / "opencode_usage.json"
 
@@ -147,19 +181,22 @@ def record_opencode_usage_snapshot(
     path: Path | None = None,
 ) -> dict[str, Any]:
     resolved_path = path or get_opencode_usage_history_path()
-    windows = _window_by_label(payload)
-    monthly = windows.get("每月") or {}
+    windows = _window_by_id(payload)
     observed_text = observed_at.replace(microsecond=0).isoformat()
     bucket = _history_bucket(observed_at)
     record = {
         "date": observed_at.date().isoformat(),
         "observed_at": observed_text,
         "bucket": bucket,
-        "rolling": (windows.get("5 小时") or {}).get("remaining_percent"),
-        "weekly": (windows.get("每周") or {}).get("remaining_percent"),
-        "monthly": monthly.get("remaining_percent"),
-        "monthly_reset_at": str(monthly.get("reset_at") or ""),
+        "rolling": (windows.get("rolling") or {}).get("remaining_percent"),
+        "weekly": (windows.get("weekly") or {}).get("remaining_percent"),
+        "monthly": (windows.get("monthly") or {}).get("remaining_percent"),
     }
+    # Keep the flat fields for existing history files and add each window's reset
+    # independently: the bottleneck can be the rolling or weekly window.
+    for window_id in _WINDOW_ORDER:
+        reset_key = _WINDOW_RESET_KEYS[window_id]
+        record[reset_key] = str((windows.get(window_id) or {}).get("reset_at") or "")
     snapshots = [
         item
         for item in read_opencode_usage_history(path=resolved_path)
@@ -192,26 +229,38 @@ def _month_before(moment: dt.datetime) -> dt.datetime:
 
 # Reset moments of one cycle jitter by seconds between probes; merge them.
 _OPENCODE_RESET_MERGE = dt.timedelta(hours=1)
+# A probe can finish a few seconds before the reset timestamp it reports. Clamp
+# only that narrow boundary case into the newly reset cycle.
+_OPENCODE_POINT_BOUNDARY_MERGE = dt.timedelta(minutes=15)
 
 
-def _build_monthly_periods(
+def _window_cycle_start(window_id: str, reset: dt.datetime) -> dt.datetime:
+    if window_id == "monthly":
+        return _month_before(reset)
+    minutes = _WINDOW_PERIOD_MINUTES[window_id]
+    return reset - dt.timedelta(minutes=minutes)
+
+
+def _build_window_periods(
     snapshots: list[dict[str, Any]],
     end: dt.datetime | None,
+    window_id: str,
 ) -> list[dict[str, str]]:
-    """Recent distinct monthly cycles as ``{start_at, reset_at}``, oldest first.
+    """Recent distinct cycles for one reset window, oldest first.
 
-    The usage API only exposes ``resetsAt``; each cycle's ``start_at`` is its own
-    reset minus one calendar month, so a cycle's end is never reused as the next
-    cycle's start (a lapsed subscription leaves a gap between cycles).
+    The usage API only exposes each window's ``resetsAt``. A rolling/weekly
+    start is its reset minus the fixed window length; a monthly start is the same
+    wall-clock moment one calendar month earlier.
     """
 
     if end is None:
         return []
+    reset_key = _WINDOW_RESET_KEYS[window_id]
     moments: list[dt.datetime] = [end]
     for snapshot in snapshots:
         if not isinstance(snapshot, dict):
             continue
-        moment = _parse_timestamp(snapshot.get("monthly_reset_at"))
+        moment = _parse_timestamp(snapshot.get(reset_key))
         if moment is None or moment > end:
             continue
         if any(abs(moment - known) < _OPENCODE_RESET_MERGE for known in moments):
@@ -220,28 +269,39 @@ def _build_monthly_periods(
     moments.sort()
     moments = moments[-_OPENCODE_MONTHLY_WINDOW_PERIODS:]
     return [
-        {"start_at": _month_before(moment).isoformat(), "reset_at": moment.isoformat()}
+        {"start_at": _window_cycle_start(window_id, moment).isoformat(), "reset_at": moment.isoformat()}
         for moment in moments
     ]
 
 
-def build_opencode_monthly_window(
+def _build_monthly_periods(
+    snapshots: list[dict[str, Any]],
+    end: dt.datetime | None,
+) -> list[dict[str, str]]:
+    return _build_window_periods(snapshots, end, "monthly")
+
+
+def build_opencode_window_history(
     payload: dict[str, Any],
     snapshots: list[dict[str, Any]],
+    window_id: str,
     *,
     now: dt.datetime | None = None,
+    latest_at: str = "",
 ) -> dict[str, Any]:
-    """Plot the monthly plan balance for the current and previous reset cycles.
+    """Plot one quota window's current and previous reset cycles.
 
-    ``periods`` lists each cycle's own ``{start_at, reset_at}`` (calendar month)
-    for the even-burn reference lines; points outside every cycle are dropped and
-    a ``None`` point breaks the line between cycles.  The axis always covers the
-    current moment, so a freshly started cycle with a single point still plots.
+    ``periods`` contains real ``{start_at, reset_at}`` cycles so the even-burn
+    reference follows OpenCode's per-window reset cadence. ``None`` breaks the
+    line between cycles. The axis always covers the current moment, allowing a
+    newly reset window with one sample to render immediately.
     """
 
-    monthly = _window_by_label(payload).get("每月") if isinstance(payload, dict) else None
-    reset = _parse_timestamp(monthly.get("reset_at")) if isinstance(monthly, dict) else None
-    periods = _build_monthly_periods(snapshots, reset)
+    if window_id not in _WINDOW_ORDER:
+        raise ValueError(f"unknown OpenCode quota window: {window_id}")
+    window = _window_by_id(payload).get(window_id)
+    reset = _parse_timestamp(window.get("reset_at")) if isinstance(window, dict) else None
+    periods = _build_window_periods(snapshots, reset, window_id)
     ranges = [
         (dt.datetime.fromisoformat(item["start_at"]), dt.datetime.fromisoformat(item["reset_at"]))
         for item in periods
@@ -252,7 +312,7 @@ def build_opencode_monthly_window(
         if not isinstance(snapshot, dict):
             continue
         try:
-            remaining = int(snapshot.get("monthly"))
+            remaining = int(snapshot.get(window_id))
         except (TypeError, ValueError):
             continue
         moment = _parse_timestamp(snapshot.get("observed_at")) or _parse_timestamp(snapshot.get("date"))
@@ -264,12 +324,40 @@ def build_opencode_monthly_window(
         points_by_range.setdefault(index, []).append(
             {"at": moment.isoformat(), "remaining_percent": max(0, min(100, remaining))}
         )
+
+    # A newly observed window may not have reached the deduplicated history file
+    # yet. Its current percentage and reset are authoritative and let the ring
+    # show an even-burn reference immediately after the first successful probe.
+    latest_moment = _parse_timestamp(latest_at)
+    try:
+        latest_remaining = int(window.get("remaining_percent")) if isinstance(window, dict) else None
+    except (TypeError, ValueError):
+        latest_remaining = None
+    if latest_moment is not None and latest_remaining is not None:
+        index = next((i for i, (start, end) in enumerate(ranges) if start <= latest_moment <= end), -1)
+        point_moment = latest_moment
+        boundary_gap = ranges[-1][0] - latest_moment if ranges else dt.timedelta.max
+        if index < 0 and dt.timedelta(0) <= boundary_gap <= _OPENCODE_POINT_BOUNDARY_MERGE:
+            index = len(ranges) - 1
+            point_moment = ranges[index][0]
+        if not ranges or index >= 0:
+            group = points_by_range.setdefault(index, [])
+            latest_text = point_moment.isoformat()
+            if not any(item["at"] == latest_text for item in group):
+                group.append({
+                    "at": latest_text,
+                    "remaining_percent": max(0, min(100, latest_remaining)),
+                })
+
     points: list[dict[str, Any]] = []
+    previous_end: dt.datetime | None = None
     for index in sorted(points_by_range):
         group = sorted(points_by_range[index], key=lambda item: item["at"])
-        if points and index >= 0:
-            points.append({"at": ranges[index - 1][1].isoformat(), "remaining_percent": None})
+        if points and previous_end is not None:
+            points.append({"at": previous_end.isoformat(), "remaining_percent": None})
         points.extend(group)
+        if index >= 0:
+            previous_end = ranges[index][1]
 
     current = _to_utc(now or dt.datetime.now())
     moments = [current] + [moment for moment, _ in ranges]
@@ -281,16 +369,51 @@ def build_opencode_monthly_window(
     local_tz = dt.datetime.now().astimezone().tzinfo
     start = _floor_to_local_day(raw_start, local_tz)
     axis_end = _ceil_to_local_day(end_for_axis, local_tz)
-
+    label = _WINDOW_LABELS[window_id]
     return {
-        "name": "OpenCode Go 套餐余额",
+        "name": f"OpenCode Go · {label}余额",
         "window_start": start.isoformat(),
         "window_end": axis_end.isoformat(),
         "reset_at": reset.isoformat() if reset else "",
-        "period_minutes": _OPENCODE_MONTHLY_WINDOW_DAYS * 24 * 60,
+        "period_minutes": _WINDOW_PERIOD_MINUTES[window_id],
         "periods": periods,
-        "remaining_percent": monthly.get("remaining_percent") if isinstance(monthly, dict) else None,
+        "remaining_percent": window.get("remaining_percent") if isinstance(window, dict) else None,
         "points": points,
+    }
+
+
+def build_opencode_monthly_window(
+    payload: dict[str, Any],
+    snapshots: list[dict[str, Any]],
+    *,
+    now: dt.datetime | None = None,
+) -> dict[str, Any]:
+    """Compatibility wrapper for callers that only consume the monthly window."""
+
+    return build_opencode_window_history(payload, snapshots, "monthly", now=now)
+
+
+def build_opencode_window_histories(
+    payload: dict[str, Any],
+    snapshots: list[dict[str, Any]],
+    *,
+    now: dt.datetime | None = None,
+    latest_at: str = "",
+) -> dict[str, dict[str, Any]]:
+    """Return every available window history under its stable id."""
+
+    available = _window_by_id(payload)
+    history_ids = {
+        window_id
+        for window_id in _WINDOW_ORDER
+        if window_id in available or any(isinstance(item, dict) and item.get(window_id) is not None for item in snapshots)
+    }
+    return {
+        window_id: build_opencode_window_history(
+            payload, snapshots, window_id, now=now, latest_at=latest_at
+        )
+        for window_id in _WINDOW_ORDER
+        if window_id in history_ids
     }
 
 
@@ -350,10 +473,18 @@ def load_opencode_usage_snapshot(*, path: Path | None = None) -> dict[str, Any]:
         return empty
     if not isinstance(data, dict):
         return empty
-    payload = data.get("payload")
+    payload = {**data.get("payload", {})} if isinstance(data.get("payload"), dict) else {}
+    if payload:
+        # Cached payloads from the first implementation predate stable ids. Fill
+        # them on read so API clients never need label-based identity for new data.
+        payload["windows"] = [
+            {**item, "id": item.get("id") or _window_id(item)}
+            for item in (payload.get("windows") or [])
+            if isinstance(item, dict)
+        ]
     return {
         "observed_at": str(data.get("observed_at") or ""),
-        "payload": payload if isinstance(payload, dict) else {},
+        "payload": payload,
         "last_error": str(data.get("last_error") or ""),
         "last_error_at": str(data.get("last_error_at") or ""),
     }

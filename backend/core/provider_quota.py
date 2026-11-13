@@ -73,12 +73,20 @@ def read_quota_data(provider: str) -> dict[str, Any]:
         from backend.core.openai_credit_usage import get_openai_credit_usage
         return get_openai_credit_usage()
     if provider == "opencode":
-        from backend.core.opencode_usage import load_opencode_usage_snapshot, build_opencode_monthly_window, read_opencode_usage_history
+        from backend.core.opencode_usage import (
+            build_opencode_monthly_window, build_opencode_window_histories,
+            load_opencode_usage_snapshot, read_opencode_usage_history,
+        )
         snapshot = load_opencode_usage_snapshot()
         payload = snapshot["payload"]
+        histories = build_opencode_window_histories(
+            payload, read_opencode_usage_history(), latest_at=snapshot["observed_at"]
+        ) if payload else {}
         return {**payload, "observed_at": snapshot["observed_at"],
                 "error": snapshot.get("last_error") or payload.get("error", ""),
-                "monthly_window": build_opencode_monthly_window(payload, read_opencode_usage_history()) if payload else None}
+                "window_histories": histories,
+                # Legacy field retained until every client uses window_histories.
+                "monthly_window": histories.get("monthly") or (build_opencode_monthly_window(payload, []) if payload else None)}
     if provider == "deepseek":
         from backend.core.deepseek_balance import (
             load_deepseek_balance_snapshot, build_deepseek_balance_window, read_deepseek_balance_history, total_balance_value,

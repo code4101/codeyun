@@ -172,7 +172,17 @@ def _deepseek_balance() -> dict[str, Any] | None:
         return None
     value = float(item.get("total_balance") or 0)
     symbol = "¥" if item.get("currency") == "CNY" else "$"
-    return {"text": f"{symbol}{value:.2f}", "low": value < _LOW_CNY, "observed_at": _unix(snapshot.get("observed_at"))}
+    result = {"text": f"{symbol}{value:.2f}", "low": value < _LOW_CNY, "observed_at": _unix(snapshot.get("observed_at"))}
+    # 附上官方闲忙时段，供组合页 DS 卡片直接展示
+    try:
+        from backend.core.deepseek_pricing import deepseek_phase
+
+        phase = deepseek_phase()
+        result["phase"] = phase.phase
+        result["phase_label"] = "高峰" if phase.phase == "peak" else "空闲"
+    except Exception:  # noqa: BLE001 - 闲忙状态失败不影响余额展示
+        pass
+    return result
 
 
 def _hahamodel_balance() -> dict[str, Any] | None:
