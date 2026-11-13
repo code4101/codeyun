@@ -88,8 +88,7 @@ def build_missing_html(force: bool = False, limit: int = 20, user: Optional[User
 def get_html_build(key: str, user: Optional[User] = guard) -> dict[str, Any]:
     """报告 PDF 转网页的缓存与最近一次构建状态。"""
     source = sources(key)
-    manifest = pdf_html._manifest_path(source / "paper_html")
-    stats = _json(manifest) or {}
+    stats = pdf_html.manifest_for(source / "paper_html")
     return {
         "has_pdf": (source / "paper.pdf").is_file(),
         "has_html": (source / "paper_html" / "doc.json").is_file(),

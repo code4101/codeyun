@@ -1168,16 +1168,21 @@ def test_build_opencode_monthly_window_filters_history():
         {"date": "2026-09-25", "observed_at": "2026-09-25T00:00:00", "monthly": 50},
     ]
 
-    window = opencode_usage.build_opencode_monthly_window(payload, snapshots)
+    now = dt.datetime(2026, 9, 25, 12, 0, tzinfo=dt.timezone.utc)
+    window = opencode_usage.build_opencode_monthly_window(payload, snapshots, now=now)
 
     assert window["reset_at"] == "2026-10-14T14:57:19+00:00"
     assert window["period_minutes"] == 30 * 24 * 60
     assert window["remaining_percent"] == 50
+    assert window["periods"] == [{
+        "start_at": "2026-09-14T14:57:19+00:00",
+        "reset_at": "2026-10-14T14:57:19+00:00",
+    }]
     assert [item["remaining_percent"] for item in window["points"]] == [70, 50]
 
 
-def test_build_opencode_rolling_and_weekly_window_histories_use_their_own_periods():
-    now = dt.datetime(2026, 11, 13, 8, 0, tzinfo=dt.timezone.utc)
+def test_build_opencode_rolling_and_weekly_window_histories_keep_current_periods():
+    now = dt.datetime(2026, 11, 13, 9, 0, tzinfo=dt.timezone.utc)
     payload = {
         "available": True,
         "windows": [
@@ -1188,17 +1193,17 @@ def test_build_opencode_rolling_and_weekly_window_histories_use_their_own_period
     }
     snapshots = [
         {
-            "observed_at": "2026-11-13T06:00:00+00:00",
+            "observed_at": "2026-11-13T07:00:00+00:00",
             "rolling": 50,
             "rolling_reset_at": "2026-11-13T08:00:00+00:00",
             "weekly": 75,
             "weekly_reset_at": "2026-11-11T00:00:00+00:00",
         },
         {
-            "observed_at": "2026-11-13T07:00:00+00:00",
-            "rolling": 25,
+            "observed_at": "2026-11-13T08:30:00+00:00",
+            "rolling": 30,
             "rolling_reset_at": "2026-11-13T13:00:00+00:00",
-            "weekly": 60,
+            "weekly": 65,
             "weekly_reset_at": "2026-11-18T00:00:00+00:00",
         },
     ]
@@ -1206,14 +1211,15 @@ def test_build_opencode_rolling_and_weekly_window_histories_use_their_own_period
     histories = opencode_usage.build_opencode_window_histories(payload, snapshots, now=now)
 
     assert histories["rolling"]["periods"] == [
-        {"start_at": "2026-11-13T03:00:00+00:00", "reset_at": "2026-11-13T08:00:00+00:00"},
         {"start_at": "2026-11-13T08:00:00+00:00", "reset_at": "2026-11-13T13:00:00+00:00"},
     ]
+    assert [item["remaining_percent"] for item in histories["rolling"]["points"]] == [30]
     assert histories["rolling"]["period_minutes"] == 5 * 60
-    assert histories["weekly"]["periods"][-1] == {
+    assert histories["weekly"]["periods"] == [{
         "start_at": "2026-11-11T00:00:00+00:00",
         "reset_at": "2026-11-18T00:00:00+00:00",
-    }
+    }]
+    assert [item["remaining_percent"] for item in histories["weekly"]["points"]] == [65]
     assert histories["weekly"]["period_minutes"] == 7 * 24 * 60
 
 
@@ -1243,7 +1249,7 @@ def test_build_opencode_window_history_includes_latest_probe_without_history():
     ]
 
 
-def test_build_opencode_monthly_window_new_cycle_keeps_previous_cycle():
+def test_build_opencode_monthly_window_new_cycle_removes_previous_cycle():
     payload = {
         "available": True,
         "windows": [{"label": "每月", "remaining_percent": 100, "reset_at": "2026-11-28T11:05:28.000Z"}],
@@ -1260,14 +1266,38 @@ def test_build_opencode_monthly_window_new_cycle_keeps_previous_cycle():
     window = opencode_usage.build_opencode_monthly_window(payload, snapshots, now=now)
 
     # A calendar month back from 11-28 11:05 UTC, not 30 days (which is 10-29).
-    assert window["periods"][-1] == {
+    assert window["periods"] == [{
         "start_at": "2026-10-28T11:05:28+00:00",
         "reset_at": "2026-11-28T11:05:28+00:00",
+    }]
+    assert window["window_start"] == "2026-10-28T11:05:28+00:00"
+    assert window["window_end"] == "2026-11-28T11:05:28+00:00"
+    assert [item["remaining_percent"] for item in window["points"]] == [100]
+
+
+def test_build_opencode_window_infers_only_a_current_cycle():
+    now = dt.datetime(2026, 11, 13, 11, 0, tzinfo=dt.timezone.utc)
+    payload = {
+        "available": True,
+        "windows": [{"id": "monthly", "remaining_percent": 55, "reset_at": ""}],
+        "error": "",
     }
-    assert len(window["periods"]) == 2
-    assert dt.datetime.fromisoformat(window["window_start"]) <= dt.datetime(2026, 9, 15, tzinfo=dt.timezone.utc)
-    assert dt.datetime.fromisoformat(window["window_start"]) <= now <= dt.datetime.fromisoformat(window["window_end"])
-    assert [item["remaining_percent"] for item in window["points"]] == [96, 43, None, 100]
+    current_reset = "2026-11-28T11:05:28+00:00"
+    snapshots = [
+        {"observed_at": "2026-10-01T00:00:00+00:00", "monthly": 88, "monthly_reset_at": "2026-10-14T14:57:19+00:00"},
+        {"observed_at": "2026-11-13T10:00:00+00:00", "monthly": 55, "monthly_reset_at": current_reset},
+    ]
+
+    window = opencode_usage.build_opencode_monthly_window(payload, snapshots, now=now)
+
+    assert window["reset_at"] == current_reset
+    assert window["periods"] == [{"start_at": "2026-10-28T11:05:28+00:00", "reset_at": current_reset}]
+    assert [item["remaining_percent"] for item in window["points"]] == [55]
+
+    stale_payload = {"available": True, "windows": [{"id": "monthly", "remaining_percent": 40, "reset_at": ""}]}
+    stale = opencode_usage.build_opencode_monthly_window(stale_payload, snapshots[:1], now=now)
+    assert stale["periods"] == []
+    assert stale["points"] == []
 
 
 def test_opencode_usage_snapshot_roundtrip(tmp_path):

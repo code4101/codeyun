@@ -33,10 +33,10 @@ import pymupdf
 
 
 PARSER_NAME = "pymupdf-layout"
-PARSER_VERSION = "1.0.0"
+PARSER_VERSION = "1.1.1"
 SCHEMA_VERSION = 1
 CACHE_PREFIX = "pdf-html-v1"
-CAPTION_RE = re.compile(r"^(Figure|Fig\.?|Table|Tab\.?|Algorithm)\s+([A-Z]?\d+(?:\.\d+)*)", re.I)
+CAPTION_RE = re.compile(r"^(Figure|Fig\.?|Table|Tab\.?|Algorithm)\s*([A-Z]?\d+[a-z]?(?:\.\d+)*)(?=\s*(?:[:.\-–—]|$))", re.I)
 NUMBERED_HEADING_RE = re.compile(r"^(?:[A-Z]|\d+)(?:\.\d+)*\.?\s+\S")
 PLAIN_HEADING_RE = re.compile(
     r"^(abstract|introduction|related work|background|method(?:ology)?|approach|experiments?|"
@@ -44,7 +44,7 @@ PLAIN_HEADING_RE = re.compile(
     r"acknowledge?ments?|appendix|appendices|broader impacts?|ethics statement)$",
     re.I,
 )
-REF_START_RE = re.compile(r"(?=^\s*\[(\d+)\])", re.M)
+REF_ITEM_RE = re.compile(r"(?:^|(?<=\s))\[(\d+)\]\s+")
 CITE_RE = re.compile(r"\[(\d+(?:\s*[,–-]\s*\d+)*)\]")
 LIGATURES = str.maketrans({"ﬁ": "fi", "ﬂ": "fl", "ﬀ": "ff", "ﬃ": "ffi", "ﬄ": "ffl", "–": "–", "­": ""})
 
@@ -180,18 +180,74 @@ def _inside_line_key(text: str) -> str:
     return re.sub(r"\d+", "#", _norm(text).lower())
 
 
+def _compact(text: str) -> str:
+    return re.sub(r"\W+", "", _norm(text).lower())
+
+
+def _title_source_lines(lines: list[TextLine], title: str, page_rect: Rect, body_size: float) -> list[TextLine]:
+    """Locate the actual title glyphs instead of linking the whole first page."""
+    ordered = sorted((line for line in lines if line.rect.y0 < page_rect.y1 * 0.52), key=lambda line: (line.rect.y0, line.rect.x0))
+    target = _compact(title)
+    if target:
+        for start in range(len(ordered)):
+            chosen: list[TextLine] = []
+            for line in ordered[start:start + 10]:
+                if chosen and line.rect.y0 - chosen[-1].rect.y1 > page_rect.h * 0.07:
+                    break
+                chosen.append(line)
+                if target in _compact(" ".join(item.text for item in chosen)):
+                    return chosen
+    # Metadata can disagree with the rendered title. In that case keep the
+    # dominant large-font cluster near the top, before authors and abstract.
+    pool = [line for line in ordered if line.size >= body_size * 1.25 and len(line.text) <= 220]
+    if not pool:
+        return []
+    seed = max(pool, key=lambda line: (line.size, len(line.text)))
+    return [line for line in pool if abs(line.rect.cy - seed.rect.cy) <= page_rect.h * 0.1]
+
+
 def _is_noise_line(line: TextLine, page_rect: Rect) -> bool:
     text = _norm(line.text)
     if not text:
         return True
     top = line.rect.y1 < page_rect.y0 + page_rect.h * 0.055
-    bottom = line.rect.y0 > page_rect.y1 - page_rect.h * 0.055
+    bottom = line.rect.y0 > page_rect.y1 - page_rect.h * 0.08
     if (top or bottom) and re.fullmatch(r"(?:page\s*)?\d+(?:\s*/\s*\d+)?", text, re.I):
         return True
     # arXiv 左侧竖排编号条，不是正文。
     if line.rect.w < page_rect.w * 0.08 and line.rect.h > page_rect.h * 0.15:
         return True
     return False
+
+
+def _spans_text(spans: list[dict[str, Any]]) -> str:
+    """Join spans while recovering spaces represented only by layout gaps."""
+    parts: list[str] = []
+    previous: dict[str, Any] | None = None
+    previous_bbox: list[float] | None = None
+    for span in spans:
+        value = str(span.get("text") or "")
+        bbox = span.get("bbox")
+        current_bbox = [float(x) for x in bbox] if bbox else None
+        if (
+            parts
+            and value
+            and not parts[-1].endswith((" ", "\t", "\n"))
+            and not value.startswith((" ", "\t", "\n"))
+            and previous_bbox
+            and current_bbox
+        ):
+            gap = current_bbox[0] - previous_bbox[2]
+            size = min(
+                float(previous.get("size") or 0) if previous else 0,
+                float(span.get("size") or 0),
+            )
+            if gap > max(0.75, size * 0.08):
+                parts.append(" ")
+        parts.append(value)
+        previous = span
+        previous_bbox = current_bbox
+    return _norm("".join(parts))
 
 
 def _extract_lines(page: pymupdf.Page, page_index: int) -> list[TextLine]:
@@ -202,7 +258,7 @@ def _extract_lines(page: pymupdf.Page, page_index: int) -> list[TextLine]:
             continue
         for li, line in enumerate(block.get("lines", [])):
             spans = [s for s in line.get("spans", []) if str(s.get("text") or "").strip()]
-            text = _norm("".join(str(s.get("text") or "") for s in spans))
+            text = _spans_text(spans)
             if not text:
                 continue
             bbox = line.get("bbox") or block.get("bbox")
@@ -220,17 +276,62 @@ def _extract_lines(page: pymupdf.Page, page_index: int) -> list[TextLine]:
                 block_index=bi,
                 line_index=li,
             ))
-    return lines
+    # A visual line can be emitted as several PyMuPDF lines when justified text
+    # moves the final fragment to a separate text run. Merge only adjacent
+    # fragments on the same baseline; separate rows and columns stay distinct.
+    merged: list[TextLine] = []
+    for line in sorted(lines, key=lambda item: (item.block_index, item.rect.cy, item.rect.x0)):
+        if merged:
+            prev = merged[-1]
+            vertical_overlap = min(prev.rect.y1, line.rect.y1) - max(prev.rect.y0, line.rect.y0)
+            same_baseline = prev.block_index == line.block_index and vertical_overlap >= min(prev.rect.h, line.rect.h) * 0.6
+            gap = line.rect.x0 - prev.rect.x1
+            if same_baseline and -1 <= gap <= max(12.0, max(prev.size, line.size) * 2.5):
+                joiner = " " if gap > 0.75 else ""
+                merged[-1] = TextLine(
+                    page_index=page_index,
+                    rect=prev.rect.union(line.rect),
+                    text=_norm(prev.text + joiner + line.text),
+                    size=max(prev.size, line.size),
+                    bold=prev.bold or line.bold,
+                    block_index=prev.block_index,
+                    line_index=min(prev.line_index, line.line_index),
+                )
+                continue
+        merged.append(line)
+    return merged
 
 
-def _repeat_noise(lines: Iterable[TextLine], pages: int) -> set[str]:
+def _repeat_noise(lines: Iterable[TextLine], page_rects: list[Rect]) -> set[tuple[int, int, int]]:
+    """Identify repeated headers and footers by both text and page position.
+
+    Repeated citation fragments inside the body (``arXiv preprint arXiv:...``)
+    are common and must never be treated as furniture merely because their
+    digits normalize to the same string.
+    """
+    margin_lines: list[TextLine] = []
     counts: Counter[str] = Counter()
     for line in lines:
+        page_rect = page_rects[line.page_index] if line.page_index < len(page_rects) else None
+        if page_rect is None:
+            continue
+        in_margin = (
+            line.rect.y0 < page_rect.y0 + page_rect.h * 0.08
+            or line.rect.y1 > page_rect.y1 - page_rect.h * 0.1
+        )
+        if not in_margin:
+            continue
         key = _inside_line_key(line.text)
         if len(key) >= 8:
+            margin_lines.append(line)
             counts[key] += 1
-    threshold = max(3, math.ceil(max(pages, 1) * 0.25))
-    return {key for key, count in counts.items() if count >= threshold and count > 1}
+    threshold = max(3, math.ceil(max(len(page_rects), 1) * 0.25))
+    repeated = {key for key, count in counts.items() if count >= threshold and count > 1}
+    return {
+        (line.page_index, line.block_index, line.line_index)
+        for line in margin_lines
+        if _inside_line_key(line.text) in repeated
+    }
 
 
 def _body_font_size(lines: list[TextLine]) -> float:
@@ -256,13 +357,20 @@ def _heading_level(text: str) -> int | None:
 
 def _is_heading(line: TextLine, body_size: float) -> int | None:
     text = _norm(line.text)
-    if len(text) > 140:
+    if len(text) > 140 or len(text.split()) > 18:
         return None
     level = _heading_level(text)
-    if level is not None and (NUMBERED_HEADING_RE.match(text) or len(text.split()) <= 10):
-        return level
-    # 无编号短标题只接受明显大于正文或粗体的文字，避免把短语误判成章节。
-    if len(text) <= 72 and len(text.split()) <= 10 and (line.size >= body_size * 1.08 or line.bold):
+    if level is not None:
+        # Known structural names are safe. Numbered list items are common in
+        # papers, so number prefixes need corroboration from type size/weight.
+        if PLAIN_HEADING_RE.fullmatch(text.rstrip(".:")) or re.fullmatch(r"(abstract|references|bibliography)", text.rstrip(".:"), re.I):
+            return level
+        numbered = re.match(r"^(?:[A-Z]|\d+)(?:\.\d+)*\.?\s+", text)
+        if numbered and not (":" in text or len(text.split()) > 9) and (line.size >= body_size * 1.04 or line.bold):
+            return level
+    # Unnumbered headings are accepted only when visibly larger. Bold emphasis
+    # alone occurs constantly in code snippets, labels, and paragraph lead-ins.
+    if len(text) <= 72 and len(text.split()) <= 10 and line.size >= body_size * 1.18:
         return 3
     return None
 
@@ -317,7 +425,10 @@ def _stored_order(region: Region) -> tuple[float, float, str]:
 
 def _column_order(page_regions: list[Region], page_rect: Rect, gutter: float) -> list[Region]:
     """按通栏块切带；每个带先左栏后右栏。FULL-WIDTH 图或标题作为天然分隔。"""
-    spans = [r for r in page_regions if r.rect.x0 < gutter < r.rect.x1 and r.rect.w > page_rect.w * 0.55]
+    spans = [
+        r for r in page_regions
+        if r.kind in {"fig", "table"} and r.rect.x0 < gutter < r.rect.x1 and r.rect.w > page_rect.w * 0.55
+    ]
     spans.sort(key=lambda r: (r.rect.y0, _stored_order(r)))
     remaining = [r for r in page_regions if r not in spans]
     ordered: list[Region] = []
@@ -334,7 +445,7 @@ def _column_order(page_regions: list[Region], page_rect: Rect, gutter: float) ->
 
 
 def _reading_order(page_regions: list[Region], page_rect: Rect) -> list[Region]:
-    body = [r for r in page_regions if r.kind in {"p", "h"} and r.rect.w <= page_rect.w * 0.62]
+    body = [r for r in page_regions if r.kind in {"p", "h"} and r.rect.w <= page_rect.w * 0.52]
     if not body:
         return sorted(page_regions, key=lambda r: (r.rect.y0, r.rect.x0, _stored_order(r)))
     intervals: list[list[float]] = []
@@ -361,33 +472,131 @@ def _reading_order(page_regions: list[Region], page_rect: Rect) -> list[Region]:
 
 
 def _caption_kind(line: TextLine) -> str | None:
-    match = CAPTION_RE.match(_norm(line.text))
+    text = _norm(line.text)
+    match = CAPTION_RE.match(text)
     if not match:
+        return None
+    # A sentence such as "Table 9. After switching..." is a body reference,
+    # not a caption. Period-separated captions are retained when the line uses
+    # visibly smaller caption typography.
+    separator = text[match.end():match.end() + 1]
+    if separator == "." and line.size >= 9.8:
         return None
     return "table" if match.group(1).lower().startswith("tab") else "fig"
 
 
-def _caption_for(rect: Rect, captions: list[TextLine], page_rect: Rect) -> TextLine | None:
+def _caption_for(
+    rect: Rect,
+    captions: list[TextLine],
+    page_rect: Rect,
+    *,
+    above_ratio: float = 0.24,
+    below_ratio: float = 0.18,
+) -> TextLine | None:
     candidates: list[tuple[float, TextLine]] = []
     for line in captions:
-        vertical = line.rect.y1 <= rect.y0 + 4 and rect.y0 - line.rect.y1 < page_rect.h * 0.24
-        vertical = vertical or (line.rect.y0 >= rect.y1 - 4 and line.rect.y0 - rect.y1 < page_rect.h * 0.18)
+        vertical = line.rect.y1 <= rect.y0 + 4 and rect.y0 - line.rect.y1 < page_rect.h * above_ratio
+        vertical = vertical or (line.rect.y0 >= rect.y1 - 4 and line.rect.y0 - rect.y1 < page_rect.h * below_ratio)
         horizontal_overlap = min(rect.x1, line.rect.x1) - max(rect.x0, line.rect.x0)
         if vertical and horizontal_overlap > min(rect.w, line.rect.w) * 0.18:
             candidates.append((abs(line.rect.cy - rect.cy), line))
     return min(candidates, key=lambda pair: pair[0])[1] if candidates else None
 
 
-def _table_regions(page: pymupdf.Page, page_index: int, page_rect: Rect) -> list[Region]:
+def _fallback_table_region(
+    page: pymupdf.Page, page_index: int, page_rect: Rect, caption: TextLine, lines: list[TextLine],
+) -> Region | None:
+    """Crop a captioned table that has no detected ruling lines.
+
+    The fallback deliberately uses only nearby content with horizontal overlap
+    and stops at a clear vertical gap. It is more conservative than treating
+    every wide drawing or code block as a table.
+    """
+    if caption.rect.y1 < page_rect.y0 + page_rect.h * 0.75:
+        window_top, window_bottom = caption.rect.y1 + 4, min(page_rect.y1, caption.rect.y1 + page_rect.h * 0.24)
+    else:
+        window_top, window_bottom = max(page_rect.y0, caption.rect.y0 - page_rect.h * 0.24), caption.rect.y0 - 4
+    candidates: list[Rect] = []
+    ordered = sorted(
+        (line for line in lines if line.rect.cy >= window_top and line.rect.cy <= window_bottom),
+        key=lambda line: (line.rect.y0, line.rect.x0),
+    )
+    previous_y: float | None = None
+    for line in ordered:
+        if line is not caption and _caption_kind(line):
+            break
+        overlap = min(caption.rect.x1, line.rect.x1) - max(caption.rect.x0, line.rect.x0)
+        if overlap < min(caption.rect.w, line.rect.w) * 0.08:
+            continue
+        if previous_y is not None and abs(line.rect.y0 - previous_y) > page_rect.h * 0.025:
+            break
+        candidates.append(line.rect)
+        previous_y = line.rect.y0
+    if not candidates:
+        return None
+    content_rect = _union_rects(candidates)
+    drawing_limit = content_rect.pad(10, page_rect)
+    for drawing in _drawing_candidates(page, page_rect):
+        if drawing.intersection(drawing_limit) is not None:
+            candidates.append(drawing)
+    rect = _union_rects(candidates).union(caption.rect).pad(4, page_rect)
+    if rect.h < 20 or rect.area < page_rect.area * 0.003:
+        return None
+    return Region(page_index=page_index, kind="table", rect=rect, raw=caption)
+
+
+def _caption_groups(lines: list[TextLine], page_rect: Rect, body_size: float) -> list[TextLine]:
+    """Merge a caption start with its wrapped lines, excluding prose references."""
+    starts = sorted((line for line in lines if _caption_kind(line)), key=lambda line: (line.rect.y0, line.rect.x0))
+    groups: list[TextLine] = []
+    for start in starts:
+        group = [start]
+        previous = start
+        for line in sorted((item for item in lines if item.rect.y0 > start.rect.y0), key=lambda item: (item.rect.y0, item.rect.x0)):
+            if line.rect.y0 - start.rect.y0 > page_rect.h * 0.12:
+                break
+            if _caption_kind(line):
+                break
+            overlap = min(previous.rect.x1, line.rect.x1) - max(previous.rect.x0, line.rect.x0)
+            if overlap <= min(previous.rect.w, line.rect.w) * 0.2:
+                continue
+            if line.rect.y0 - previous.rect.y1 > max(5.0, body_size * 0.8):
+                break
+            group.append(line)
+            previous = line
+        groups.append(TextLine(
+            page_index=start.page_index,
+            rect=_union_rects(line.rect for line in group),
+            text=_join_lines([line.text for line in group]),
+            size=start.size,
+            bold=start.bold,
+            block_index=start.block_index,
+            line_index=start.line_index,
+        ))
+    return groups
+
+
+def _table_regions(
+    page: pymupdf.Page, page_index: int, page_rect: Rect, captions: list[TextLine], lines: list[TextLine],
+) -> list[Region]:
     try:
         finder = page.find_tables(strategy="lines_strict")
         tables = list(finder.tables)
     except Exception:
         return []
+    table_captions = [line for line in captions if _caption_kind(line) == "table"]
     rects: list[Rect] = []
     for table in tables:
         rect = Rect(*map(float, table.bbox))
-        if rect.area > page_rect.area * 0.0015 and rect.w > 40 and rect.h > 12:
+        if rect.area <= page_rect.area * 0.0015 or rect.w <= 40 or rect.h <= 12:
+            continue
+        captioned = any(
+            min(rect.x1, cap.rect.x1) - max(rect.x0, cap.rect.x0) > rect.w * 0.2
+            and (rect.y0 - cap.rect.y1 < page_rect.h * 0.12 or cap.rect.y0 - rect.y1 < page_rect.h * 0.12)
+            for cap in table_captions
+        )
+        substantial = rect.w >= page_rect.w * 0.28 and rect.area >= page_rect.area * 0.008
+        if captioned or substantial:
             rects.append(rect)
     rects.sort(key=lambda r: (r.y0, r.x0))
     merged: list[Rect] = []
@@ -395,11 +604,30 @@ def _table_regions(page: pymupdf.Page, page_index: int, page_rect: Rect) -> list
         if merged:
             prev = merged[-1]
             same_column = abs(prev.x0 - rect.x0) < 8 and abs(prev.x1 - rect.x1) < 8
-            if same_column and rect.y0 - prev.y1 <= 12:
+            gap = rect.y0 - prev.y1
+            caption_between = any(prev.y1 < cap.rect.cy < rect.y0 for cap in table_captions)
+            # Large tables are often emitted as one band per row group. Merge
+            # those bands while keeping a caption that starts a new table as a
+            # hard boundary.
+            if same_column and 0 <= gap <= page_rect.h * 0.12 and not caption_between:
                 merged[-1] = prev.union(rect)
                 continue
         merged.append(rect)
-    return [Region(page_index=page_index, kind="table", rect=r) for r in merged]
+    regions = [Region(page_index=page_index, kind="table", rect=r) for r in merged]
+    # Some LaTeX tables contain only spacing and text, so find_tables cannot see
+    # their grid. Recover those from their caption instead of dropping them.
+    for caption in table_captions:
+        if any(
+            caption.rect.intersection(region.rect)
+            or _caption_for(region.rect, [caption], page_rect, above_ratio=0.12, below_ratio=0.09) is caption
+            for region in regions
+        ):
+            continue
+        fallback = _fallback_table_region(page, page_index, page_rect, caption, lines)
+        if fallback is not None:
+            regions.append(fallback)
+    regions.sort(key=lambda region: (region.rect.y0, region.rect.x0))
+    return regions
 
 
 def _image_candidates(page: pymupdf.Page, page_rect: Rect) -> list[Rect]:
@@ -414,36 +642,91 @@ def _image_candidates(page: pymupdf.Page, page_rect: Rect) -> list[Rect]:
     return result
 
 
+def _drawing_candidates(page: pymupdf.Page, page_rect: Rect) -> list[Rect]:
+    """Rects for vector-only figures and background/panel containers."""
+    result: list[Rect] = []
+    try:
+        drawings = page.get_drawings()
+    except Exception:
+        return result
+    for drawing in drawings:
+        rect = Rect(*map(float, drawing["rect"]))
+        if rect.w < 32 or rect.h < 22 or rect.area < page_rect.area * 0.001:
+            continue
+        if rect.x1 < page_rect.x0 - 2 or rect.x0 > page_rect.x1 + 2 or rect.y1 < page_rect.y0 - 2 or rect.y0 > page_rect.y1 + 2:
+            continue
+        result.append(Rect(max(page_rect.x0, rect.x0), max(page_rect.y0, rect.y0),
+                           min(page_rect.x1, rect.x1), min(page_rect.y1, rect.y1)))
+    return result
+
+
+def _near_caption(rect: Rect, caption: Rect, page_rect: Rect, *, image: bool = False) -> bool:
+    above_limit = page_rect.h * (0.4 if image else 0.35)
+    below_limit = page_rect.h * (0.3 if image else 0.18)
+    above = caption.y1 <= rect.y0 + 10 and rect.y0 - caption.y1 < above_limit
+    below = rect.y1 <= caption.y0 + 10 and caption.y0 - rect.y1 < below_limit
+    overlap = min(caption.x1, rect.x1) - max(caption.x0, rect.x0)
+    return (above or below) and overlap > min(caption.w, rect.w) * 0.12
+
+
 def _figure_regions(
     page: pymupdf.Page,
     page_index: int,
     page_rect: Rect,
     captions: list[TextLine],
     tables: list[Region],
-    masked_lines: list[TextLine],
+    drawings: list[Rect],
 ) -> list[Region]:
     images = _image_candidates(page, page_rect)
     figures: list[Region] = []
-    used: set[int] = set()
+    used_images: set[int] = set()
+    used_drawings: set[int] = set()
     for caption in (line for line in captions if _caption_kind(line) == "fig"):
-        candidates: list[tuple[float, int, Rect]] = []
-        for index, rect in enumerate(images):
-            if index in used:
-                continue
-            above = caption.rect.y1 <= rect.y0 + 10 and rect.y0 - caption.rect.y1 < page_rect.h * 0.4
-            below = rect.y1 <= caption.rect.y0 + 10 and caption.rect.y0 - rect.y1 < page_rect.h * 0.3
-            horizontal = min(caption.rect.x1, rect.x1) - max(caption.rect.x0, rect.x0) > 0
-            if (above or below) and horizontal:
-                candidates.append((abs(caption.rect.cy - rect.cy), index, rect))
-        nearby = [item for item in candidates if item[0] <= page_rect.h * 0.4]
-        if nearby:
-            for _, index, _ in nearby:
-                used.add(index)
-            visual = _union_rects([item[2] for item in nearby]).pad(7, page_rect)
-            figures.append(Region(page_index=page_index, kind="fig", rect=visual, text=caption.text, raw=caption))
+        nearby_images = [
+            (abs(caption.rect.cy - rect.cy), index, rect)
+            for index, rect in enumerate(images)
+            if index not in used_images and _near_caption(rect, caption.rect, page_rect, image=True)
+        ]
+        nearby_drawings = [
+            (index, rect) for index, rect in enumerate(drawings)
+            if index not in used_drawings
+            and _near_caption(rect, caption.rect, page_rect)
+            and not any(table.rect.intersection(rect) for table in tables)
+        ]
+        # A large nearby box is usually the figure background. Some vector
+        # figures (for example, side-by-side stacked bars) instead expose only
+        # small primitives and let their background span the caption below.
+        # In that case, union the primitives rather than keeping one bar.
+        plot_boxes = [
+            (index, rect) for index, rect in nearby_drawings
+            if rect.area >= page_rect.area * 0.025 and rect.w >= caption.rect.w * 0.35
+        ]
+        primary_drawing = max(plot_boxes, key=lambda item: item[1].area, default=None)
+        if primary_drawing is None and len(nearby_drawings) >= 2:
+            chosen_drawings = list(nearby_drawings)
+        else:
+            primary_drawing = primary_drawing or max(
+                nearby_drawings, key=lambda item: item[1].area, default=None
+            )
+            chosen_drawings: list[tuple[int, Rect]] = []
+            if primary_drawing:
+                primary = primary_drawing[1].pad(5, page_rect)
+                chosen_drawings = [
+                    (index, rect) for index, rect in nearby_drawings
+                    if primary.contains(rect) or (intersection := primary.intersection(rect)) is not None
+                    and intersection.area >= rect.area * 0.55
+                ] or [primary_drawing]
+        rects = [item[2] for item in nearby_images]
+        rects.extend(item[1] for item in chosen_drawings)
+        if rects:
+            for _, index, _ in nearby_images:
+                used_images.add(index)
+            for index, _ in chosen_drawings:
+                used_drawings.add(index)
+            figures.append(Region(page_index=page_index, kind="fig", rect=_union_rects(rects).pad(7, page_rect), text=caption.text, raw=caption))
     # 没有图题的图形只在足够大时保留，避免把图标和装饰线当成论文图。
     for index, rect in enumerate(images):
-        if index in used or rect.area < page_rect.area * 0.012:
+        if index in used_images or rect.area < page_rect.area * 0.012:
             continue
         if any(table.rect.intersection(rect) for table in tables):
             continue
@@ -476,15 +759,53 @@ def _inline_html(text: str, refs: set[int]) -> str:
     return CITE_RE.sub(citation, raw)
 
 
-def _split_references(lines: list[TextLine]) -> list[dict[str, Any]]:
-    text = "\n".join(line.text for line in lines)
-    starts = list(re.finditer(r"(?m)^\s*\[(\d+)\]\s*", text))
+def _split_references(lines: list[TextLine], page_rects: list[Rect]) -> list[dict[str, Any]]:
+    """Group the already-ordered bibliography fragments into reference entries.
+
+    PyMuPDF splits a reference into fragments with two stable margins: a new
+    entry starts at the column margin, while wrapped lines move inward by about
+    10 points. The upstream reading-order pass already handles column and page
+    transitions, so this function must preserve that order. Re-sorting by a
+    guessed column breaks the not-uncommon case where a reference continues at
+    the top of the next column.
+    """
+    if not lines:
+        return []
+
+    def column(line: TextLine) -> int:
+        page = page_rects[line.page_index] if line.page_index < len(page_rects) else Rect(0, 0, 1, 1)
+        # Use the starting margin rather than the centre: wrapped blocks can
+        # have a stale right edge from their preceding text block.
+        return 0 if line.rect.x0 < page.cx else 1
+
+    baselines: dict[tuple[int, int], float] = {}
+    for line in lines:
+        key = (line.page_index, column(line))
+        baselines[key] = min(baselines.get(key, line.rect.x0), line.rect.x0)
+
+    grouped: list[str] = []
+    current: list[str] = []
+    for line in lines:
+        key = (line.page_index, column(line))
+        starts_entry = line.rect.x0 <= baselines[key] + 4
+        if current and starts_entry:
+            grouped.append(_join_lines(current))
+            current = []
+        current.append(line.text)
+    if current:
+        grouped.append(_join_lines(current))
+
     result: list[dict[str, Any]] = []
-    for index, match in enumerate(starts):
-        end = starts[index + 1].start() if index + 1 < len(starts) else len(text)
-        body = _join_lines(text[match.end():end].splitlines())
-        if body:
-            result.append({"n": int(match.group(1)), "text": body})
+    for index, body in enumerate((_norm(item) for item in grouped), 1):
+        if not body:
+            continue
+        match = re.match(r"^\[(\d+)\]\s*", body)
+        number = int(match.group(1)) if match else index
+        result.append({
+            "n": number,
+            "text": body[match.end():] if match else body,
+            "numbered": bool(match),
+        })
     return result
 
 
@@ -514,25 +835,33 @@ def analyze_pdf(
         pages = list(pdf)
         page_rects = [Rect(*map(float, page.rect)) for page in pages]
         all_lines = [_extract_lines(page, index) for index, page in enumerate(pages)]
-        repeated = _repeat_noise((line for lines in all_lines for line in lines), len(pages))
+        repeated = _repeat_noise((line for lines in all_lines for line in lines), page_rects)
         filtered_lines: list[list[TextLine]] = []
         for page_index, lines in enumerate(all_lines):
             page_rect = page_rects[page_index]
-            filtered = [line for line in lines if not _is_noise_line(line, page_rect) and _inside_line_key(line.text) not in repeated]
+            filtered = [
+                line for line in lines
+                if not _is_noise_line(line, page_rect)
+                and (line.page_index, line.block_index, line.line_index) not in repeated
+            ]
             filtered_lines.append(filtered)
         all_filtered = [line for lines in filtered_lines for line in lines]
         body_size = _body_font_size(all_filtered)
         title_text = _resolve_title(pdf, title)
+        title_lines = _title_source_lines(filtered_lines[0], title_text, page_rects[0], body_size) if pages else []
+        title_line_ids = {(line.block_index, line.line_index) for line in title_lines}
+        title_rect = _union_rects(line.rect for line in title_lines) if title_lines else (page_rects[0] if pages else Rect(0, 0, 0, 0))
 
         page_regions: list[list[Region]] = []
-        ref_lines: list[TextLine] = []
+        reference_lines: list[TextLine] = []
         references_seen = False
         for page_index, page in enumerate(pages):
             page_rect = page_rects[page_index]
             lines = filtered_lines[page_index]
-            captions = [line for line in lines if _caption_kind(line)]
-            tables = _table_regions(page, page_index, page_rect) if enable_tables else []
-            figures = _figure_regions(page, page_index, page_rect, captions, tables, lines)
+            captions = _caption_groups(lines, page_rect, body_size)
+            tables = _table_regions(page, page_index, page_rect, captions, lines) if enable_tables else []
+            drawings = _drawing_candidates(page, page_rect)
+            figures = _figure_regions(page, page_index, page_rect, captions, tables, drawings)
             visual_regions = tables + figures
             visual_masks = [region.rect.pad(3, page_rect) for region in visual_regions]
             caption_masks = [line.rect.pad(2, page_rect) for line in captions]
@@ -543,66 +872,90 @@ def analyze_pdf(
                 ) for mask in visual_masks + caption_masks)
 
             texts = [line for line in lines if not masked(line)]
-            # 首页最大的短文本通常是标题；标题由元信息或 PDF metadata 单独生成。
             if page_index == 0:
-                title_key = re.sub(r"\s+", "", title_text.lower())
-                texts = [line for line in texts if re.sub(r"\s+", "", line.text.lower()) != title_key]
-
+                texts = [line for line in texts if (line.block_index, line.line_index) not in title_line_ids]
+                abstract_heading = next(
+                    (line for line in texts if re.fullmatch(r"abstract", _norm(line.text).rstrip(".:"), re.I)),
+                    None,
+                )
+                if abstract_heading is not None:
+                    texts = [line for line in texts if line.rect.y0 >= abstract_heading.rect.y0 - 1]
             by_block: dict[int, list[TextLine]] = defaultdict(list)
             for line in texts:
                 by_block[line.block_index].append(line)
             page_region_list: list[Region] = []
             ordinal = 0
             for block_index in sorted(by_block, key=lambda bi: min(line.rect.y0 for line in by_block[bi])):
+                block_text = _join_lines([line.text for line in by_block[block_index]])
+                if page_index == 0 and re.search(
+                    r"(?:work done during internship|correspondence to:|proceedings of the .*conference|"
+                    r"copyright \d{4} by the author)",
+                    block_text,
+                    re.I,
+                ):
+                    continue
                 for kind, text, rect in _paragraphs_from_block(by_block[block_index], body_size):
                     if not text:
                         continue
                     ordinal += 1
-                    page_region_list.append(Region(page_index, kind, rect, text, meta={"ordinal": ordinal}))
+                    region = Region(page_index, kind, rect, text, meta={"ordinal": ordinal})
+                    page_region_list.append(region)
                     if kind == "h" and re.fullmatch(r"(references|bibliography)", text.rstrip(".:"), re.I):
                         references_seen = True
                     elif kind == "h" and references_seen:
                         references_seen = False
                     elif references_seen and kind == "p":
-                        ref_lines.append(TextLine(page_index, rect, text, body_size, False, block_index, ordinal))
-                        page_region_list.pop()
-            # 参考文献按引用号拆；只对已识别到 References 标题之后的文字执行。
-            for region in visual_regions:
+                        region.meta["reference"] = True
+            # Bind one caption to one visual region. A fallback table already
+            # carries the caption that produced its crop, so it must win over
+            # proximity matching (otherwise a nearby next-table caption can
+            # replace it and duplicate the following table).
+            claimed_captions: set[int] = set()
+            for region in sorted(visual_regions, key=lambda item: (item.rect.y0, item.rect.x0)):
                 ordinal += 1
                 region.meta["ordinal"] = ordinal
-                if region.kind == "table":
-                    caption = _caption_for(region.rect, [line for line in captions if _caption_kind(line) == "table"], page_rect)
-                else:
-                    caption = _caption_for(region.rect, [line for line in captions if _caption_kind(line) == "fig"], page_rect)
-                    if caption is None and region.raw is not None:
-                        caption = region.raw
+                kind = "table" if region.kind == "table" else "fig"
+                caption = region.raw
+                if caption is None:
+                    available = [
+                        line for line in captions
+                        if _caption_kind(line) == kind and id(line) not in claimed_captions
+                    ]
+                    caption = _caption_for(region.rect, available, page_rect)
+                if caption is not None:
+                    claimed_captions.add(id(caption))
                 region.meta["caption"] = caption
                 page_region_list.append(region)
             ordered = _reading_order(page_region_list, page_rect)
+            merged_ordered: list[Region] = []
+            terminal = re.compile(r"[.!?](?:[\"'”’)\]]+)?$")
+            continuation = re.compile(r"^(?:[,;:&)\]…-]|[a-z])")
+            for region in ordered:
+                if merged_ordered and region.kind == "p" and merged_ordered[-1].kind == "p":
+                    prev = merged_ordered[-1]
+                    if not terminal.search(_norm(prev.text)) and continuation.match(_norm(region.text)):
+                        prev.text = _join_lines([prev.text, region.text])
+                        prev.rect = prev.rect.union(region.rect)
+                        continue
+                merged_ordered.append(region)
+            ordered = merged_ordered
             for index, region in enumerate(ordered):
                 region.reading_order = index
+            for region in ordered:
+                if region.meta.get("reference"):
+                    reference_lines.append(TextLine(
+                        page_index, region.rect, region.text, body_size, False,
+                        int(region.meta.get("ordinal") or 0), 0,
+                    ))
             page_regions.append(ordered)
-
-        # 第 0 页作者/单位文字在 title 和 Abstract 之间保留，便于元信息与人员翻译。
-        author_lines: list[TextLine] = []
-        if pages:
-            first = page_rects[0]
-            for line in filtered_lines[0]:
-                if line.rect.y0 < first.y0 + first.h * 0.08 or line.rect.y0 > first.y1 - first.h * 0.1:
-                    continue
-                if re.match(r"(abstract|1[.\s]+introduction)", line.text, re.I):
-                    continue
-            authors = _norm(str((pdf.metadata or {}).get("author") or ""))
 
         blocks: list[dict[str, Any]] = [{
             "id": "title",
             "t": "title",
             "en": html.escape(title_text, quote=False),
             "zh": None,
-            "pdf": {"pageIndex": 0, "bbox": Rect(*map(float, page[0].rect)).to_dict(), "provider": PARSER_NAME},
+            "pdf": {"pageIndex": 0, "bbox": title_rect.to_dict(), "provider": PARSER_NAME},
         }]
-        if authors:
-            blocks.append({"id": "authors", "t": "p", "en": html.escape(authors, quote=False), "zh": None})
         if not pages:
             warnings.append("PDF 没有页面")
 
@@ -619,20 +972,23 @@ def analyze_pdf(
                     "readingOrder": region.reading_order,
                 }
                 if region.kind in {"p", "h"}:
-                    block_id = _base_block_id(page_index, ordinal, region.kind)
+                    if region.meta.get("reference"):
+                        continue
+                    effective_kind = region.kind
                     level = _heading_level(region.text) if region.kind == "h" else None
+                    block_id = _base_block_id(page_index, ordinal, effective_kind)
                     if level == 1 and re.fullmatch(r"(references|bibliography)", region.text.rstrip(".:"), re.I):
                         block_id = "bib"
                     block: dict[str, Any] = {
                         "id": block_id,
-                        "t": region.kind,
+                        "t": effective_kind,
                         "en": "",
                         "zh": None,
                         "pdf": locator,
                     }
-                    if level is not None and region.kind == "h":
+                    if level is not None and effective_kind == "h":
                         block["level"] = level
-                    block["_source"] = _inline_html(region.text, set())
+                    block["_source"] = region.text
                     blocks.append(block)
                 elif region.kind in {"fig", "table"}:
                     caption = region.meta.get("caption")
@@ -654,7 +1010,10 @@ def analyze_pdf(
                         block["imgs"] = [relative]
                         figure_count += 1
                     else:
-                        block["html"] = f'<img src="{html.escape(relative)}" alt="{html.escape(tag)}">'
+                        # Use the same authenticated PaperImg path as figures.
+                        # Raw HTML <img> would resolve against the SPA route and
+                        # fail to load the PDF asset on the paper reader page.
+                        block["imgs"] = [relative]
                         block["text"] = text
                         table_count += 1
                     if isinstance(caption, TextLine):
@@ -664,11 +1023,11 @@ def analyze_pdf(
                     blocks.append(block)
 
         ref_blocks: list[dict[str, Any]] = []
-        refs: list[dict[str, Any]] = _split_references(ref_lines)
+        refs: list[dict[str, Any]] = _split_references(reference_lines, page_rects)
         ref_numbers = {item["n"] for item in refs}
         for item in refs:
             ref_blocks.append({
-                "id": f"bib.bib{item['n']}",
+                "id": f"bib.bib{item['n']}" if item.get("numbered") else f"bib.ref{item['n']}",
                 "t": "ref",
                 "en": _inline_html(item["text"], ref_numbers),
                 "zh": None,
@@ -716,6 +1075,15 @@ def _manifest_path(paper_html: Path) -> Path:
     return paper_html / "pdf_html.manifest.json"
 
 
+def manifest_for(paper_html: Path) -> dict[str, Any]:
+    """Read the last completed build manifest without exposing private paths."""
+    try:
+        value = json.loads(_manifest_path(paper_html).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
 def build_paper_html(key: str, *, force: bool = False) -> dict[str, Any]:
     """为论文库中的单篇 PDF 生成网页版；已有 doc.json 默认原样保留。"""
     from .paper_library import paper_dir
@@ -737,7 +1105,37 @@ def build_paper_html(key: str, *, force: bool = False) -> dict[str, Any]:
             except (OSError, ValueError):
                 manifest = {}
             if manifest.get("cache_key") == key_hash:
-                return {"key": key, "status": "cached", "doc": str(doc_path.resolve()), "manifest": manifest}
+                if manifest.get("translation_complete"):
+                    return {"key": key, "status": "cached", "doc": str(doc_path.resolve()), "manifest": manifest}
+                # Layout and illustrations are already cached. Only retry the
+                # translation cache/model, preserving the existing document.
+                try:
+                    from .paper_translation import translate_document, translation_complete
+
+                    doc = json.loads(doc_path.read_text(encoding="utf-8"))
+                    translation = translate_document(doc)
+                    complete = translation_complete(doc)
+                    if complete:
+                        _atomic_json(doc_path, doc)
+                    manifest.update({
+                        "translation": {**translation, "complete": complete},
+                        "translation_complete": complete,
+                    })
+                    _atomic_json(manifest_path, manifest)
+                    return {
+                        "key": key,
+                        "status": "translated" if complete else "cached",
+                        "doc": str(doc_path.resolve()),
+                        "manifest": manifest,
+                    }
+                except Exception as exc:
+                    return {
+                        "key": key,
+                        "status": "cached",
+                        "doc": str(doc_path.resolve()),
+                        "manifest": manifest,
+                        "translation_error": f"{type(exc).__name__}: {exc}",
+                    }
             return {"key": key, "status": "existing", "doc": str(doc_path.resolve()), "manifest": manifest}
 
         meta_path = sources / "paper.meta.json"
@@ -745,6 +1143,16 @@ def build_paper_html(key: str, *, force: bool = False) -> dict[str, Any]:
         title = meta.get("title")
         source_url = meta.get("url") or meta.get("html_url") or ""
         doc, stats = analyze_pdf(pdf_path, paper_html, title=title, source_url=source_url)
+        translation: dict[str, Any] = {"total": 0, "translated": 0, "complete": False}
+        try:
+            from .paper_translation import translate_document, translation_complete
+
+            translation = translate_document(doc)
+            translation["complete"] = translation_complete(doc)
+            if not translation["complete"]:
+                raise ValueError("仍有译文缺失")
+        except Exception as exc:
+            stats.setdefault("warnings", []).append(f"中文翻译未完成：{type(exc).__name__}: {exc}")
         manifest = {
             "schema_version": SCHEMA_VERSION,
             "parser": PARSER_NAME,
@@ -752,6 +1160,8 @@ def build_paper_html(key: str, *, force: bool = False) -> dict[str, Any]:
             "cache_key": key_hash,
             "pdf_sha256": pdf_sha,
             "generated_at": _now(),
+            "translation": translation,
+            "translation_complete": bool(translation.get("complete")),
             **stats,
         }
         _atomic_json(doc_path, doc)

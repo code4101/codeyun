@@ -30,3 +30,12 @@ test('each successive early reset truncates only its preceding segment', () => {
   assert.deepEqual(result.map(segment => segment[1]![0]), [21, 22, 29].map(n => Date.parse(day(n))))
   assert.ok(result.slice(0, 2).every(segment => Math.abs(segment[1]![1] - 100 * 6 / 7) < 1e-10))
 })
+
+test('parallel window references retain their own endpoints', () => {
+  const result = buildPaceSegments([
+    { ...pace(10, 30), group: 'monthly' },
+    { ...pace(20, 27), group: 'weekly' },
+    { ...pace(26, 28), group: 'rolling' },
+  ])
+  assert.deepEqual(result.map(segment => segment[1]![0]), [30, 27, 28].map(n => Date.parse(day(n))))
+})

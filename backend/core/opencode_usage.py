@@ -88,7 +88,6 @@ def parse_opencode_go_usage(payload: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 _OPENCODE_MONTHLY_WINDOW_DAYS = 30
-_OPENCODE_MONTHLY_WINDOW_PERIODS = 2
 _OPENCODE_HISTORY_DEDUP_MINUTES = 10
 
 
@@ -241,36 +240,76 @@ def _window_cycle_start(window_id: str, reset: dt.datetime) -> dt.datetime:
     return reset - dt.timedelta(minutes=minutes)
 
 
-def _build_window_periods(
-    snapshots: list[dict[str, Any]],
-    end: dt.datetime | None,
+def _is_current_window_reset(
     window_id: str,
-) -> list[dict[str, str]]:
-    """Recent distinct cycles for one reset window, oldest first.
+    reset: dt.datetime,
+    current: dt.datetime,
+) -> bool:
+    """Whether a reset timestamp can describe the cycle containing ``current``."""
 
-    The usage API only exposes each window's ``resetsAt``. A rolling/weekly
-    start is its reset minus the fixed window length; a monthly start is the same
-    wall-clock moment one calendar month earlier.
+    start = _window_cycle_start(window_id, reset)
+    return (
+        start - _OPENCODE_POINT_BOUNDARY_MERGE
+        <= current
+        <= reset + _OPENCODE_POINT_BOUNDARY_MERGE
+    )
+
+
+def _resolve_window_reset(
+    window: dict[str, Any] | None,
+    snapshots: list[dict[str, Any]],
+    window_id: str,
+    current: dt.datetime,
+) -> dt.datetime | None:
+    """Resolve the reset of the current cycle from the probe or its history.
+
+    The live payload is authoritative. If it lacks a reset, the latest sample
+    supplies one only when its observation and reset describe the current cycle.
+    A stale reset from a finished cycle is ignored so old data cannot return.
     """
 
-    if end is None:
-        return []
+    payload_reset = _parse_timestamp(window.get("reset_at")) if isinstance(window, dict) else None
+    if payload_reset is not None and _is_current_window_reset(window_id, payload_reset, current):
+        return payload_reset
+
     reset_key = _WINDOW_RESET_KEYS[window_id]
-    moments: list[dt.datetime] = [end]
+    candidates: list[tuple[dt.datetime, dt.datetime]] = []
     for snapshot in snapshots:
         if not isinstance(snapshot, dict):
             continue
-        moment = _parse_timestamp(snapshot.get(reset_key))
-        if moment is None or moment > end:
+        observed = _parse_timestamp(snapshot.get("observed_at")) or _parse_timestamp(snapshot.get("date"))
+        reset = _parse_timestamp(snapshot.get(reset_key))
+        if observed is None or reset is None:
             continue
-        if any(abs(moment - known) < _OPENCODE_RESET_MERGE for known in moments):
-            continue
-        moments.append(moment)
-    moments.sort()
-    moments = moments[-_OPENCODE_MONTHLY_WINDOW_PERIODS:]
+        start = _window_cycle_start(window_id, reset)
+        observed_in_cycle = (
+            start - _OPENCODE_POINT_BOUNDARY_MERGE
+            <= observed
+            <= reset + _OPENCODE_POINT_BOUNDARY_MERGE
+        )
+        if observed_in_cycle and _is_current_window_reset(window_id, reset, current):
+            candidates.append((observed, reset))
+    return max(candidates, default=(current, None), key=lambda item: item[0])[1]
+
+
+def _build_window_periods(
+    reset: dt.datetime | None,
+    window_id: str,
+) -> list[dict[str, str]]:
+    """The current reset cycle for one window.
+
+    The usage API exposes ``resetsAt``. A rolling/weekly start is its reset minus
+    the fixed window length; a monthly start is one calendar month earlier.
+    Historical cycles stay out of the chart.
+    """
+
+    if reset is None:
+        return []
     return [
-        {"start_at": _window_cycle_start(window_id, moment).isoformat(), "reset_at": moment.isoformat()}
-        for moment in moments
+        {
+            "start_at": _window_cycle_start(window_id, reset).isoformat(),
+            "reset_at": reset.isoformat(),
+        }
     ]
 
 
@@ -278,7 +317,8 @@ def _build_monthly_periods(
     snapshots: list[dict[str, Any]],
     end: dt.datetime | None,
 ) -> list[dict[str, str]]:
-    return _build_window_periods(snapshots, end, "monthly")
+    del snapshots
+    return _build_window_periods(end, "monthly")
 
 
 def build_opencode_window_history(
@@ -289,19 +329,21 @@ def build_opencode_window_history(
     now: dt.datetime | None = None,
     latest_at: str = "",
 ) -> dict[str, Any]:
-    """Plot one quota window's current and previous reset cycles.
+    """Plot one quota window's current reset cycle.
 
-    ``periods`` contains real ``{start_at, reset_at}`` cycles so the even-burn
-    reference follows OpenCode's per-window reset cadence. ``None`` breaks the
-    line between cycles. The axis always covers the current moment, allowing a
-    newly reset window with one sample to render immediately.
+    ``periods`` contains the current ``{start_at, reset_at}`` cycle so the
+    even-burn reference follows OpenCode's cadence. Samples from finished cycles
+    are removed. The axis covers the current cycle when its reset is known and
+    the current moment when it is not, allowing a newly reset window to render
+    from its first successful probe without retaining old data.
     """
 
     if window_id not in _WINDOW_ORDER:
         raise ValueError(f"unknown OpenCode quota window: {window_id}")
     window = _window_by_id(payload).get(window_id)
-    reset = _parse_timestamp(window.get("reset_at")) if isinstance(window, dict) else None
-    periods = _build_window_periods(snapshots, reset, window_id)
+    current = _to_utc(now or dt.datetime.now())
+    reset = _resolve_window_reset(window, snapshots, window_id, current)
+    periods = _build_window_periods(reset, window_id)
     ranges = [
         (dt.datetime.fromisoformat(item["start_at"]), dt.datetime.fromisoformat(item["reset_at"]))
         for item in periods
@@ -319,7 +361,13 @@ def build_opencode_window_history(
         if moment is None:
             continue
         index = next((i for i, (start, end) in enumerate(ranges) if start <= moment <= end), -1)
-        if ranges and index < 0:
+        if not ranges or index < 0:
+            continue
+        snapshot_reset = _parse_timestamp(snapshot.get(_WINDOW_RESET_KEYS[window_id]))
+        if (
+            snapshot_reset is not None
+            and abs(snapshot_reset - ranges[index][1]) >= _OPENCODE_RESET_MERGE
+        ):
             continue
         points_by_range.setdefault(index, []).append(
             {"at": moment.isoformat(), "remaining_percent": max(0, min(100, remaining))}
@@ -333,7 +381,7 @@ def build_opencode_window_history(
         latest_remaining = int(window.get("remaining_percent")) if isinstance(window, dict) else None
     except (TypeError, ValueError):
         latest_remaining = None
-    if latest_moment is not None and latest_remaining is not None:
+    if ranges and latest_moment is not None and latest_remaining is not None:
         index = next((i for i, (start, end) in enumerate(ranges) if start <= latest_moment <= end), -1)
         point_moment = latest_moment
         boundary_gap = ranges[-1][0] - latest_moment if ranges else dt.timedelta.max
@@ -349,26 +397,9 @@ def build_opencode_window_history(
                     "remaining_percent": max(0, min(100, latest_remaining)),
                 })
 
-    points: list[dict[str, Any]] = []
-    previous_end: dt.datetime | None = None
-    for index in sorted(points_by_range):
-        group = sorted(points_by_range[index], key=lambda item: item["at"])
-        if points and previous_end is not None:
-            points.append({"at": previous_end.isoformat(), "remaining_percent": None})
-        points.extend(group)
-        if index >= 0:
-            previous_end = ranges[index][1]
-
-    current = _to_utc(now or dt.datetime.now())
-    moments = [current] + [moment for moment, _ in ranges]
-    moments += [dt.datetime.fromisoformat(item["at"]) for item in points if item["remaining_percent"] is not None]
-    if ranges:
-        moments = [moment for moment in moments if moment >= ranges[0][0]] or moments
-    raw_start = min(moments)
-    end_for_axis = max([current, *(end for _, end in ranges)])
-    local_tz = dt.datetime.now().astimezone().tzinfo
-    start = _floor_to_local_day(raw_start, local_tz)
-    axis_end = _ceil_to_local_day(end_for_axis, local_tz)
+    points = sorted(points_by_range.get(0, []), key=lambda item: item["at"])
+    start = ranges[0][0] if ranges else current
+    axis_end = max(current, ranges[0][1]) if ranges else current
     label = _WINDOW_LABELS[window_id]
     return {
         "name": f"OpenCode Go · {label}余额",

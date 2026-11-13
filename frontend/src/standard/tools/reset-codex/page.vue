@@ -293,7 +293,27 @@ function formatUsd(value: number | undefined) {
 }
 
 const chartData = computed(() => percentWindowToChart(generalWindow.value))
-const opencodeChartData = computed(() => percentWindowToChart(opencode.value.monthly_window))
+const OPENCODE_PACE_LABEL = '当前周期匀速消耗基准'
+// The green line follows the tightest current window. All other window
+// histories contribute parallel reference dashes; a missing period is omitted.
+const opencodeChartData = computed<LineChartData | null>(() => {
+  const chart = quotaView({
+    resource: 'opencode', provider: 'opencode', label: 'OpenCode Go', data: opencode.value,
+  }).chart
+  if (!chart?.points.length) return null
+  const histories = opencode.value.window_histories
+  const sources: [string, CodexQuotaWindowHistory][] = histories
+    ? Object.entries(histories)
+    : opencode.value.monthly_window
+      ? [['monthly', opencode.value.monthly_window]]
+      : []
+  const paces = sources.flatMap(([id, history]) => (
+    percentWindowToChart(history)?.paces?.map(pace => ({
+      ...pace, label: OPENCODE_PACE_LABEL, group: id,
+    })) ?? []
+  ))
+  return { ...chart, paces }
+})
 const deepseekChartData = computed(() => balanceWindowToChart(deepseek.value.total_window))
 const hahamodelWeek = computed(() => hahamodel.value.weekly_window?.weeks?.slice(-1)[0] ?? null)
 

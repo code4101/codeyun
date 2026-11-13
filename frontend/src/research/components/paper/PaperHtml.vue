@@ -14,7 +14,7 @@ import { anchorOf, paint, stripe, unpaint, type Highlight } from './highlights'
 /** 问答浮层只在用户点开某段引用时出现；随它加载 Markdown 渲染器，网页正文首屏不背这部分成本。 */
 const QaPop = defineAsyncComponent(() => import('./QaPop.vue'))
 
-/** 论文网页版中英对照：数据是 arXiv HTML 拆成的块（scripts/computer_use/boards/paper_html.py → /papers/<id>/html）。
+/** 论文网页版中英对照：数据可由 arXiv HTML 拆块或本地 PDF 版面解析生成（paper_html.py / pdf_html.py → /papers/<id>/html）。
  * 「英文」「中文」两个开关：只开中文（点段落展开原文）、两个都开即对照（每段左英右中同一行）、只开英文（点段落展开译文），按浏览器记住。
  * 左侧目录跟随滚动；引用 [12] 悬停看文献的中文标题和摘要（paper_refs.py → /papers/<id>/refs），点了在新标签读原文（站内 PDF，没下到就开出处）；图表编号互链。 */
 /** refBase：文献阅读页地址前缀（…/<榜>），缺省取当前 /paper 地址的上一级；在文献页里显示别的榜的论文时由外层给 */
@@ -25,7 +25,9 @@ const emit = defineEmits<{ quote: [text: string, el: Element]; openThread: [t: Q
 
 interface Block {
   id: string; t: 'title' | 'h' | 'p' | 'fig' | 'table' | 'eq' | 'ref'
-  en?: string; zh?: string | null; level?: number; li?: boolean; imgs?: string[]; svgs?: string[]; codes?: string[]; html?: string; html_zh?: string; ocr?: Record<string, ImgOcr>; tag?: string; box?: string
+  en?: string; zh?: string | null; level?: number; li?: boolean; imgs?: string[]; svgs?: string[]; codes?: string[]
+  html?: string; html_zh?: string | null; text?: string; ocr?: Record<string, ImgOcr>; tag?: string; box?: string
+  pdf?: { pageIndex: number; bbox: unknown }
 }
 interface RefInfo { n: number; title?: string; title_zh?: string; authors?: string; year?: number; venue?: string; abstract?: string; abstract_zh?: string; url?: string; pdf?: string; paper?: string; metrics?: PaperMetrics | null }
 interface Doc { arxiv: string; url: string; affiliations?: string[]; footnotes_zh?: Record<string, string>; blocks: Block[] }
