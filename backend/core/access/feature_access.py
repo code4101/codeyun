@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
@@ -12,7 +13,7 @@ from sqlmodel import Session
 
 from backend.plugins.discovery import iter_plugin_permission_registry_files
 from backend.core.settings import ROOT_DIR, get_settings
-from backend.models import FeatureAccessPolicy, User
+from backend.models import AppSetting, FeatureAccessPolicy, User
 
 
 FeatureAccessDecision = Literal["inherit", "allow", "hidden", "deny"]
@@ -41,6 +42,8 @@ FEATURE_ACCESS_REGISTRY_PATH = (
 _feature_access_registry_cache_lock = threading.RLock()
 _feature_access_registry_cache: "FeatureAccessRegistry | None" = None
 _feature_access_registry_cache_signature: tuple[tuple[str, int, int], ...] | None = None
+FEATURE_ACCESS_REVISION_SETTING_KEY = 'access.feature-context-revision'
+_feature_access_revision_lock = threading.RLock()
 
 
 @dataclass(frozen=True)
@@ -381,6 +384,55 @@ def _get_policy_row(
     )
 
 
+def _read_feature_access_revision_counter(session: Session) -> int:
+    row = session.get(AppSetting, FEATURE_ACCESS_REVISION_SETTING_KEY)
+    if row is None or not isinstance(row.value, dict):
+        return 0
+    try:
+        return max(0, int(row.value.get('revision', 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def get_feature_access_revision(
+    session: Session,
+    *,
+    registry: FeatureAccessRegistry | None = None,
+) -> str:
+    """Return one opaque token for all inputs that change menu access.
+
+    The database counter covers administrator writes. The source fingerprint
+    also catches permission-registry and directory-layout deployments without
+    requiring a second manual version update.
+    """
+    counter = _read_feature_access_revision_counter(session)
+    effective_registry = registry or load_feature_access_registry()
+    signature = _get_feature_access_registry_signature()
+    source = '\n'.join(f'{os.path.basename(name)}:{mtime}:{size}' for name, mtime, size in signature)
+    source_hash = hashlib.sha256(source.encode('utf-8')).hexdigest()[:16]
+    return f'v1:{counter}:{effective_registry.version}:{source_hash}'
+
+
+def bump_feature_access_revision(session: Session) -> str:
+    """Persist the next access revision and return its public token."""
+    with _feature_access_revision_lock:
+        row = session.get(AppSetting, FEATURE_ACCESS_REVISION_SETTING_KEY)
+        current = _read_feature_access_revision_counter(session)
+        now = time.time()
+        if row is None:
+            row = AppSetting(
+                key=FEATURE_ACCESS_REVISION_SETTING_KEY,
+                value={'revision': current + 1},
+                updated_at=now,
+            )
+        else:
+            row.value = {'revision': current + 1}
+            row.updated_at = now
+        session.add(row)
+        session.commit()
+        return get_feature_access_revision(session)
+
+
 def get_feature_access_policy_overrides(
     session: Session,
     *,
@@ -432,6 +484,7 @@ def save_feature_access_policy_overrides(
         if row is not None:
             session.delete(row)
             session.commit()
+            bump_feature_access_revision(session)
         return {}
 
     if row is None:
@@ -448,6 +501,7 @@ def save_feature_access_policy_overrides(
     session.add(row)
     session.commit()
     session.refresh(row)
+    bump_feature_access_revision(session)
     return normalize_feature_access_overrides(row.overrides, registry)
 
 

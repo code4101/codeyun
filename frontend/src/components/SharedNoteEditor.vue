@@ -1,7 +1,7 @@
 <template>
   <div
     class="shared-note-editor"
-    :class="[`is-${effectiveEditorLayout}`, { 'is-readonly-presentation': readonlyPresentationActive }]"
+    :class="[`is-${effectiveEditorLayout}`, { 'is-readonly-presentation': readonlyPresentationActive, 'is-body-reading': bodyReadingActive }]"
     @keydown.capture="handleLocalUndoRedoKeydown"
   >
     <div v-if="props.loading" class="state-line">
@@ -14,7 +14,7 @@
       <div v-if="!props.compact" class="editor-header" :class="{ 'is-properties-collapsed': !detailedHeaderActive }">
         <div class="header-row primary-row">
           <el-input
-            v-if="!readonlyPresentationActive"
+            v-if="!readonlyPresentationActive && !bodyReadingActive"
             v-model="currentNote.title"
             placeholder="节点标题"
             class="title-input"
@@ -372,8 +372,14 @@
         </div>
       </div>
 
+      <NoteBodyTool
+        v-if="bodyReadingActive"
+        :note="currentNote"
+        :editable="!effectiveReadonly"
+        @edit="emit('edit-body')"
+      />
       <div
-        v-if="showSourceHtmlEditor"
+        v-else-if="showSourceHtmlEditor"
         ref="sourceHtmlEditorRef"
         class="source-html-preview"
         :class="`is-${effectiveEditorLayout}`"
@@ -446,6 +452,7 @@ import NoteTypeSelector from './NoteTypeSelector.vue';
 import SortableOrderHandle from './SortableOrderHandle.vue';
 import SmartTimeInput from './SmartTimeInput.vue';
 import MarkdownEditor from './MarkdownEditor.vue';
+import NoteBodyTool from './note-body-tools/NoteBodyTool.vue';
 import { platePlainText, readPlateContent, writePlateContent } from './rich-text/plateDocument';
 import { formatNoteDateTimeDetailed } from '@/utils/noteDate';
 import {
@@ -515,6 +522,9 @@ const props = defineProps<{
   lockNodeType?: boolean;
   lockNoteForm?: boolean;
   readonlyPresentation?: boolean;
+  /** Host-controlled reading view. The original note data stays untouched while
+   * the body is presented as a tool; switching this off mounts the real editor. */
+  bodyReading?: boolean;
   /** Embedded presentation (e.g. a pgraph body panel): body only, the host owns the title;
    * metadata, custom fields and history stay on the standalone document page. */
   compact?: boolean;
@@ -535,6 +545,7 @@ const emit = defineEmits<{
   (e: 'change', note: NoteNode): void;
   (e: 'draft-change', note: NoteNode): void;
   (e: 'dirty-change', dirty: boolean): void;
+  (e: 'edit-body'): void;
 }>();
 
 interface InheritedFieldItem {
@@ -579,7 +590,8 @@ const nodeTypeReadonly = computed(() => effectiveReadonly.value || Boolean(props
 const formReadonly = computed(() => effectiveReadonly.value || Boolean(props.lockNoteForm));
 const resolvedShowPrivateToggle = computed(() => Boolean(props.showPrivateToggle));
 const readonlyPresentationActive = computed(() => Boolean(props.readonlyPresentation) && effectiveReadonly.value);
-const detailedHeaderAvailable = computed(() => !readonlyPresentationActive.value && !props.compact);
+const bodyReadingActive = computed(() => Boolean(props.bodyReading));
+const detailedHeaderAvailable = computed(() => !readonlyPresentationActive.value && !bodyReadingActive.value && !props.compact);
 // 每次打开节点以正文为主；同一节点的自动保存不改变展开状态。
 const propertiesExpanded = ref(false);
 const detailedHeaderActive = computed(() => detailedHeaderAvailable.value && propertiesExpanded.value);
@@ -598,6 +610,7 @@ const isOneNoteImportedNote = computed(() => {
 const showSourceHtmlEditor = computed(() => (
   currentNote.value?.format_type !== 'plate'
   && isOneNoteImportedNote.value
+  && !bodyReadingActive.value
   && !readonlyPresentationActive.value
   && Boolean(currentNote.value?.content)
 ));
@@ -2137,6 +2150,8 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 :global(.draft-diff-value.is-draft){background:#fdf6ec}
 :global(.draft-diff-more),:global(.draft-diff-empty){padding:8px 10px;color:#909399;font-size:12px}
 .shared-note-editor.is-readonly-presentation .editor-header{margin-bottom:8px;padding-bottom:0;border-bottom:none}
+.shared-note-editor.is-body-reading .editor-header{margin-bottom:5px;padding-bottom:0;border-bottom:none}
+.shared-note-editor.is-body-reading .panel-content.is-fill{min-height:0;flex:0 0 auto}
 .shared-note-editor.is-readonly-presentation :deep(.editor-container){border:0;cursor:default}
 .shared-note-editor.is-readonly-presentation :deep(.w-e-text-container){background:transparent !important}
 .shared-note-editor.is-readonly-presentation :deep(.w-e-text-container [data-slate-editor]){padding-top:8px}

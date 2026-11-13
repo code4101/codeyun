@@ -10,6 +10,7 @@ from backend.core.tools.web_outline import (
     number_outline,
     render_markdown,
 )
+from backend.core.tools.reading_web import ReadingWebError, read_webpage_article
 
 
 router = APIRouter()
@@ -42,6 +43,15 @@ class WebOutlineResponse(BaseModel):
     markdown: str
 
 
+class WebArticleResponse(BaseModel):
+    url: str
+    final_url: str
+    title: str
+    format: str
+    content: str
+    truncated: bool = False
+
+
 @router.post("/extract", response_model=WebOutlineResponse)
 def extract_web_outline(
     payload: WebOutlineRequest,
@@ -62,3 +72,15 @@ def extract_web_outline(
         )
     except WebOutlineError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+
+@router.post("/read", response_model=WebArticleResponse)
+def read_web_article(payload: WebOutlineRequest):
+    """把单个公开链接解析为正文工具的 Markdown 或纯文本。"""
+    try:
+        return WebArticleResponse(**read_webpage_article(str(payload.url)))
+    except (ReadingWebError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc

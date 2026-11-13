@@ -51,6 +51,7 @@ watch(() => route.fullPath, closeNavigationMenu);
 const featureAccessStore = useFeatureAccessStore();
 const userStore = useUserStore();
 let stopAccessRecovery: (() => void) | undefined;
+let stopAccessUpdates: (() => void) | undefined;
 watch(() => !featureAccessStore.isReady || Boolean(featureAccessStore.error), (needsRecovery) => {
   if (!needsRecovery) {
     stopAccessRecovery?.();
@@ -375,9 +376,11 @@ onMounted(() => {
   window.addEventListener('resize', closeNavigationMenu);
   window.addEventListener('blur', closeNavigationMenu);
   window.addEventListener('scroll', closeNavigationMenu, true);
+  stopAccessUpdates = featureAccessStore.startContextUpdates();
 });
 
 onBeforeUnmount(() => {
+  stopAccessUpdates?.();
   stopAsideResize();
   if (pendingAsideMeasureFrame) {
     window.cancelAnimationFrame(pendingAsideMeasureFrame);

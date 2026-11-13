@@ -23,9 +23,27 @@ export interface WebOutlineResult {
   markdown: string
 }
 
+export interface WebArticleResult {
+  url: string
+  final_url: string
+  title: string
+  format: 'markdown' | 'plain-text'
+  content: string
+  truncated: boolean
+}
+
 export async function extractWebOutline(url: string) {
   const response = await api.post<WebOutlineResult>(
     '/web-outline/extract',
+    { url },
+    { timeout: 30_000 },
+  )
+  return response.data
+}
+
+export async function readWebArticle(url: string) {
+  const response = await api.post<WebArticleResult>(
+    '/web-outline/read',
     { url },
     { timeout: 30_000 },
   )

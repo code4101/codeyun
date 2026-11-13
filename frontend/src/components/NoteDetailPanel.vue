@@ -7,12 +7,25 @@
       :readonly="currentNote?.can_edit === false"
       :show-private-toggle="true"
       :editor-layout="props.editorLayout"
+      :body-reading="bodyReading"
       :on-save="handleSave"
       :on-save-keepalive="handleSaveKeepalive"
       @draft-change="handleDraftChange"
       @change="handleEditorChange"
+      @edit-body="bodyReading = false"
     >
       <template #actions="{ note, readonly }">
+        <el-button
+          v-if="note && !readonly"
+          size="small"
+          plain
+          class="body-mode-switch"
+          :icon="bodyReading ? EditPen : View"
+          :title="bodyReading ? '切换到编辑模式' : '切换到阅读模式'"
+          @click="bodyReading = !bodyReading"
+        >
+          {{ bodyReading ? '阅读模式' : '编辑模式' }}
+        </el-button>
         <NoteTitleActions
           v-if="note"
           :readonly="readonly"
@@ -93,7 +106,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { MagicStick } from '@element-plus/icons-vue';
+import { EditPen, MagicStick, View } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import axios from 'axios';
 import SharedNoteEditor from './SharedNoteEditor.vue';
@@ -128,6 +141,7 @@ const isFetchingContent = ref(false);
 const showCopyDialog = ref(false);
 const showAccessDialog = ref(false);
 const aiCategorizing = ref(false);
+const bodyReading = ref(true);
 let loadRequestToken = 0;
 
 const hasConnections = computed(() => (currentNote.value?.edge_count ?? 0) > 0);
@@ -174,6 +188,7 @@ const openPlanetaryGraph = (mode: 'planetary' | 'satellite' = 'planetary') => {
 
 const loadNote = async (id: string, requestToken: number) => {
   showCopyDialog.value = false;
+  bodyReading.value = true;
   currentNote.value = undefined;
   isFetchingContent.value = true;
 
@@ -199,6 +214,7 @@ watch(() => props.noteId, async newId => {
 
   if (!newId) {
     currentNote.value = undefined;
+    bodyReading.value = true;
     isFetchingContent.value = false;
     showCopyDialog.value = false;
     return;
@@ -453,4 +469,5 @@ const handleAccessUpdate = (access: NoteDocResourceAccess) => {
 <style scoped>
  .note-detail-panel{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden}
 .graph-link-button{margin-left:10px}
+.body-mode-switch{margin-left:auto;font-size:12px}
 </style>

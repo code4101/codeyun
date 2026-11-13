@@ -90,13 +90,14 @@ def test_pdf_number_uses_pdf_access_policy(workspace_client, monkeypatch):
         calls.append((pdf_id, current_user.id if current_user else None))
         if current_user and current_user.id == 2:
             raise HTTPException(403, 'forbidden')
-        return SimpleNamespace(title='Public PDF')
+        return SimpleNamespace(title='Public PDF', display_title='Curated Public PDF')
     monkeypatch.setattr(pdf_documents, 'get_pdf_document', get_pdf)
     user['id'] = None
     response = client.get('/reader-workspace/resources/58429')
     assert response.status_code == 200
     assert response.json()['kind'] == 'pdf'
     assert response.json()['id'] == '58429'
+    assert response.json()['title'] == 'Curated Public PDF'
     assert calls == [(58429, None)]
     user['id'] = 2
     assert client.get('/reader-workspace/resources/58429').status_code == 403

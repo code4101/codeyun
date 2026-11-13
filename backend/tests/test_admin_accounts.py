@@ -5,7 +5,7 @@ from sqlmodel import Session, create_engine, select
 
 from backend.api import admin as admin_api
 from backend.core.access.auth import verify_password
-from backend.models import User
+from backend.models import AppSetting, User
 
 
 def test_admin_accounts_lists_all_accounts_for_superuser():
@@ -268,6 +268,7 @@ def test_admin_can_update_account_profile():
         poolclass=StaticPool,
     )
     User.__table__.create(engine, checkfirst=True)
+    AppSetting.__table__.create(engine, checkfirst=True)
 
     with Session(engine) as session:
         session.add(

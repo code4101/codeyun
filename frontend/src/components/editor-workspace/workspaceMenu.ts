@@ -1,19 +1,30 @@
 /**
- * CodeYun 工作台（Workbench）——通用 UI 术语与代码入口。
+ * Tool Panel 框架（工具面板框架）——通用 UI 术语与代码入口。
  *
- * 工作台：图书馆、Project Graph 共用的菜单栏、活动栏、可停靠工具面板、中央标签视图框架。
+ * 名称约定：用户在 CodeYun / PGraph 界面语境中说“Tool Panel”，默认指这整套框架，
+ * 包括工具面板、主内容视图、Tab、菜单命令与布局交互；明确说“某个工具面板”时才指局部组件。
+ * 这是项目约定名称，现有“工作台（Workbench）”沿用为同一框架的称呼。
+ *
+ * 核心元素：Tool 是辅助任务的功能单元；Tab 是视图切换入口；Panel 是内容承载与布局单元。
+ * 工具面板（Tool Panel）承载目录、搜索、对话等工具视图，可在周边停靠区组织。
+ * 主内容区承载主要任务，可以采用单视图、标签式多视图或分栏；Tab panel 指标签对应的内容面板。
+ * 菜单栏、标签栏、工具区按场景选用；单视图、无菜单栏等都是同一框架的配置。
+ * 停靠、分栏、浮层和窄屏适配是呈现方式，具体能力以共享组件及业务装配实现为准。
+ *
  * 工作区（Workspace）：按浏览器、账号在本地保存打开资源、活动标签、排列及布局状态；内容数据由服务端保存。
  * 视图（View）：一个内容或功能展示单元；中央标签可承载正文、PG 画布、书架、设置等，
  * 不要求绑定文件。工具视图（Tool View）放在周边停靠区，辅助导航或处理当前内容。
  *
- * 当前工作台由以下组件组合，尚无单一 Workbench.vue：
+ * 当前框架由以下组件组合，尚无单一 Workbench.vue：
  * - 本目录 WorkspaceMenu.vue / EditorTabs.vue：顶层菜单与中央标签。
  * - ../docking/DockWorkspace.vue / useDockLayout.ts：活动栏、工具停靠与分栏布局。
  * - ../resource-explorer/ResourceExplorer.vue：可复用资源目录树。
+ * - DockWorkspace、EditorTabs 等本地组件转接 ../lingnet/lingnet/web/workbench/ 的共享实现
+ *   （路径相对 CodeYun 仓库根目录）；修改交互前同时检查真实实现，宿主声明业务内容。
  * - ../../standard/pdf/library/ReaderWorkspace.vue：图书馆的业务装配入口。
  * - ../../plugins/modules/project-graph/GraphWorkspace.vue：PG 的业务装配入口。
  *
- * 修改“工作台”交互时先定位共享组件，再检查两个业务入口；格式解析、保存与权限归业务层。
+ * 修改框架交互时先定位共享组件，再检查受影响的业务入口；格式解析、保存与权限归业务层。
  * 现有 Editor/Reader/Workspace 命名兼容保留，不代表另有一套 UI；工作台也不是仓库/目录工作区。
  */
 import { dockSides, dockSideLabels } from '@/components/docking/dockLayout'

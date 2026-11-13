@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
@@ -11,11 +11,14 @@ from backend.core.access.feature_access import (
     FEATURE_ACCESS_SUBJECT_ANONYMOUS,
     FEATURE_ACCESS_SUBJECT_USER,
     build_feature_access_admin_subject_context,
+    bump_feature_access_revision,
+    get_feature_access_revision,
     load_feature_access_registry,
     move_feature_directory_node,
     save_feature_access_policy_overrides,
     serialize_feature_access_registry,
 )
+from backend.core.access.feature_access_events import broadcast_feature_access_revision
 from backend.db import get_session
 from backend.models import User
 
@@ -45,12 +48,18 @@ class FeatureDirectoryMoveRequest(BaseModel):
 
 
 @router.post('/directory/move')
-def move_feature_directory(payload: FeatureDirectoryMoveRequest):
+def move_feature_directory(
+    payload: FeatureDirectoryMoveRequest,
+    background_tasks: BackgroundTasks,
+    session: Session = Depends(get_session),
+):
     try:
         move_feature_directory_node(**payload.model_dump())
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {'success': True}
+    revision = bump_feature_access_revision(session)
+    background_tasks.add_task(broadcast_feature_access_revision, revision)
+    return {'success': True, 'revision': revision}
 
 
 def _get_target_user_or_404(session: Session, user_id: int) -> User:
@@ -78,6 +87,7 @@ def get_anonymous_feature_access_context(
 @router.put("/subjects/anonymous")
 def update_anonymous_feature_access_context(
     payload: FeatureAccessPolicyUpdateRequest,
+    background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_superuser),
 ):
@@ -89,10 +99,14 @@ def update_anonymous_feature_access_context(
         apply_to_descendants=payload.apply_to_descendants,
         updated_by_user_id=current_user.id,
     )
-    return build_feature_access_admin_subject_context(
+    revision = get_feature_access_revision(session)
+    background_tasks.add_task(broadcast_feature_access_revision, revision)
+    payload = build_feature_access_admin_subject_context(
         session,
         subject_type=FEATURE_ACCESS_SUBJECT_ANONYMOUS,
     )
+    payload['navigation_revision'] = revision
+    return payload
 
 
 @router.get("/subjects/users/{user_id}")
@@ -112,6 +126,7 @@ def get_user_feature_access_context(
 def update_user_feature_access_context(
     user_id: int,
     payload: FeatureAccessPolicyUpdateRequest,
+    background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_superuser),
 ):
@@ -125,8 +140,12 @@ def update_user_feature_access_context(
         apply_to_descendants=payload.apply_to_descendants,
         updated_by_user_id=current_user.id,
     )
-    return build_feature_access_admin_subject_context(
+    revision = get_feature_access_revision(session)
+    background_tasks.add_task(broadcast_feature_access_revision, revision)
+    payload = build_feature_access_admin_subject_context(
         session,
         subject_type=FEATURE_ACCESS_SUBJECT_USER,
         subject_user=user,
     )
+    payload['navigation_revision'] = revision
+    return payload

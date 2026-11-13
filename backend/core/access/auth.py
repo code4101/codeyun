@@ -189,14 +189,8 @@ async def verify_api_token(
         )
     )
 
-def get_current_user_from_token(
-    token: str = Depends(oauth2_scheme), 
-    session: Session = Depends(get_session)
-):
-    """
-    Authenticate User via JWT.
-    Used for frontend user sessions.
-    """
+def get_user_from_token_value(token: str, session: Session) -> User:
+    """Resolve a frontend JWT for HTTP and WebSocket authentication."""
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -209,11 +203,19 @@ def get_current_user_from_token(
             raise credentials_exception
     except JWTError:
         raise credentials_exception
-    
+
     user = session.get(User, int(subject))
     if user is None:
         raise credentials_exception
     return user
+
+
+def get_current_user_from_token(
+    token: str = Depends(oauth2_scheme),
+    session: Session = Depends(get_session),
+):
+    """Authenticate User via JWT for frontend HTTP sessions."""
+    return get_user_from_token_value(token, session)
 
 
 def get_optional_current_user_from_token(
@@ -222,25 +224,8 @@ def get_optional_current_user_from_token(
 ):
     if not token:
         return None
+    return get_user_from_token_value(token, session)
 
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        subject = payload.get("sub")
-        if payload.get('scope') != 'user-session' or not isinstance(subject, str) or not subject.isdecimal():
-            raise credentials_exception
-    except JWTError:
-        raise credentials_exception
-
-    user = session.get(User, int(subject))
-    if user is None:
-        raise credentials_exception
-    return user
 
 async def get_current_active_user(current_user: User = Depends(get_current_user_from_token)):
     if not current_user.is_active:

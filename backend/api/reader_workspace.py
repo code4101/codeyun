@@ -40,7 +40,7 @@ def resolve_reader_resource(resource_id: int, session: Session = Depends(get_ses
     if identity.resource_type == 'pdf':
         from backend.api.pdf_documents import get_pdf_document
         document = get_pdf_document(resource_id, session, user)
-        return ReaderTab(kind='pdf', id=str(resource_id), publicId=resource_id, title=document.title)
+        return ReaderTab(kind='pdf', id=str(resource_id), publicId=resource_id, title=document.display_title or document.title)
     if identity.resource_type == RESOURCE_TYPE_EBOOK:
         asset = session.get(LibraryBookAsset, identity.legacy_pk)
         if user is not None and asset is not None and asset.owner_user_id == user.id:

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildPaceSegments } from './chartPaces.ts'
+import { buildPaceSegmentItems, buildPaceSegments } from './chartPaces.ts'
 
 const day = (n: number) => `2026-09-${String(n).padStart(2, '0')}T00:00:00Z`
 const pace = (start: number, end: number) => ({
@@ -31,11 +31,13 @@ test('each successive early reset truncates only its preceding segment', () => {
   assert.ok(result.slice(0, 2).every(segment => Math.abs(segment[1]![1] - 100 * 6 / 7) < 1e-10))
 })
 
-test('parallel window references retain their own endpoints', () => {
-  const result = buildPaceSegments([
-    { ...pace(10, 30), group: 'monthly' },
-    { ...pace(20, 27), group: 'weekly' },
-    { ...pace(26, 28), group: 'rolling' },
+test('parallel window references retain their own endpoints and styles', () => {
+  const items = buildPaceSegmentItems([
+    { ...pace(10, 30), group: 'monthly', label: '每月', color: '#7c3aed' },
+    { ...pace(20, 27), group: 'weekly', label: '每周', color: '#d97706' },
+    { ...pace(26, 28), group: 'rolling', label: '5 小时', color: '#64748b' },
   ])
-  assert.deepEqual(result.map(segment => segment[1]![0]), [30, 27, 28].map(n => Date.parse(day(n))))
+  assert.deepEqual(items.map(item => item.data[1]![0]), [30, 27, 28].map(n => Date.parse(day(n))))
+  assert.deepEqual(items.map(item => item.pace.color), ['#7c3aed', '#d97706', '#64748b'])
+  assert.deepEqual(buildPaceSegments(items.map(item => item.pace)), items.map(item => item.data))
 })

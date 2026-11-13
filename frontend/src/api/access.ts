@@ -47,6 +47,7 @@ export interface FeatureAccessContextSubject {
 
 export interface FeatureAccessContext {
   registry_version: number
+  navigation_revision?: string
   subject: FeatureAccessContextSubject
   overrides: Record<string, FeatureAccessDecision>
   items: FeatureAccessTreeItem[]
@@ -56,5 +57,15 @@ export interface FeatureAccessContext {
 
 export const fetchAccessContext = async (): Promise<FeatureAccessContext> => {
   const response = await api.get('/access/context')
+  return response.data
+}
+
+export interface FeatureAccessRevision {
+  revision: string
+  user_id: number
+}
+
+export const fetchAccessContextRevision = async (signal?: AbortSignal): Promise<FeatureAccessRevision> => {
+  const response = await api.get('/access/context/revision', { signal, timeout: 5_000 })
   return response.data
 }

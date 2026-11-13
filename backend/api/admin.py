@@ -5,13 +5,15 @@ import json
 import time
 from pathlib import Path
 from typing import Any, List, Set, Optional, Dict
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlmodel import Session, select, func, text
 from sqlalchemy.exc import IntegrityError
 from pydantic import BaseModel
 
 from backend.db import get_session, engine
 from backend.core.access.auth import get_current_active_superuser, get_password_hash
+from backend.core.access.feature_access import bump_feature_access_revision
+from backend.core.access.feature_access_events import broadcast_feature_access_revision
 from backend.core.ai.auto_git_commit import (
     create_auto_git_commit_run,
     get_auto_git_commit_status,
@@ -685,11 +687,16 @@ def reset_account_password(
 def update_account_profile(
     user_id: int,
     payload: UpdateAccountProfileRequest,
+    background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
 ):
     user = session.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="账号不存在")
+    access_identity_changed = (
+        bool(user.is_superuser) != bool(payload.is_superuser)
+        or bool(user.is_active) != bool(payload.is_active)
+    )
 
     if user.is_superuser and not payload.is_superuser:
         superuser_count = session.exec(
@@ -711,12 +718,16 @@ def update_account_profile(
     session.add(user)
     session.commit()
     session.refresh(user)
+    if access_identity_changed:
+        revision = bump_feature_access_revision(session)
+        background_tasks.add_task(broadcast_feature_access_revision, revision)
     return user
 
 
 @accounts_router.delete("/accounts/{user_id}")
 def delete_account(
     user_id: int,
+    background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
 ):
     user = session.get(User, user_id)
@@ -737,7 +748,9 @@ def delete_account(
         session.rollback()
         raise HTTPException(status_code=400, detail="该账号下存在关联数据，无法直接删除")
 
-    return {"success": True}
+    revision = bump_feature_access_revision(session)
+    background_tasks.add_task(broadcast_feature_access_revision, revision)
+    return {"success": True, "revision": revision}
 
 
 @tasks_router.get("/background-tasks/status", response_model=BackgroundTaskStatusResponse)

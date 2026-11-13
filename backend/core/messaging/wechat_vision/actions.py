@@ -1798,12 +1798,16 @@ def download_file(context: WeChatContext, chat_name: str, file_name: str, comple
     if complete():
         return {'already_downloaded': True}
     try:
-        jump_to_message(context, chat_name, file_name, timeout=min(8, remaining()))
-        panel = context.is_visible('聊天面板', update=True)
-        if panel is None:
-            raise SceneNotFound('定位文件后聊天面板不可见', context.frames)
-        box = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
-        hit = file_card_line(_message_lines(context, panel, box), file_name)
+        # Newest files are already on the current screen. Search their chat
+        # first, then let locate_message scroll older history and only use the
+        # history index as a final fallback. Forcing history search first
+        # incorrectly rejects recent files while WeChat's index is unavailable.
+        panel, _, hit = locate_message(
+            context,
+            lambda lines: file_card_line(lines, file_name),
+            timeout=min(8, remaining()),
+            jump=(chat_name, file_name),
+        )
         if complete():
             return {'already_downloaded': True}
         context.windows.click(panel.hwnd, hit['x'] + hit['w'] / 2, hit['y'] + hit['h'] / 2, button='right')
@@ -1822,22 +1826,70 @@ def download_file(context: WeChatContext, chat_name: str, file_name: str, comple
         close_popups(context)
 
 
-def file_card_line(lines: list[dict], file_name: str) -> dict:
-    """The unique file-card name line for ``file_name`` (WeChat may elide long names with …).
+def _file_card_text_matches(text: str, file_name: str) -> bool:
+    """Match OCR text, including one long filename split across card lines.
 
-    0 hits raise ``MessageNotVisible`` so :func:`locate_message` keeps scrolling up.
+    WeChat wraps the title above its metadata. OCR may also compress a middle
+    segment into a run of dots. Require the visible prefix and suffix, so a
+    different file sharing only a short prefix is not selected.
     """
-    key = _name_key(file_name)
+    wanted = _name_key(file_name)
+    seen = _name_key(text)
+    if seen == wanted:
+        return True
+    ellipsis = re.search(r'(?:\.{3,}|…)+', text)
+    if not ellipsis:
+        return False
+    prefix = _name_key(text[:ellipsis.start()])
+    suffix = _name_key(text[ellipsis.end():])
+    return len(prefix) >= 12 and wanted.startswith(prefix) and (not suffix or wanted.endswith(suffix))
+
+
+def file_card_line(lines: list[dict], file_name: str) -> dict:
+    """The unique file-card target for ``file_name``.
+
+    A long title is commonly wrapped into two adjacent OCR lines; return their
+    union so the caller right-clicks the card rather than only one title line.
+    A title elided with dots is accepted only when the visible prefix is long
+    enough and its final filename suffix also matches. 0 hits raise
+    ``MessageNotVisible`` so :func:`locate_message` keeps scrolling up.
+    """
+    ordered = sorted(lines, key=lambda line: (line['y'], line['x']))
     found = []
-    for line in lines:
-        text = line['text'].strip()
-        head = _name_key(re.sub(r'(\.{3}|…)$', '', text))
-        if _name_key(text) == key or (text.endswith(('...', '…')) and len(head) >= 6 and key.startswith(head)):
-            found.append(line)
-    if len(found) != 1:
-        cls = MessageNotVisible if not found else SceneNotFound
-        raise cls(f'文件卡片「{file_name}」在消息区命中 {len(found)} 处，须恰好 1 处', [])
-    return found[0]
+    for start, first in enumerate(ordered):
+        first_key = _name_key(re.sub(r'(\.{3}|…)+$', '', first['text'].strip()))
+        if first_key and not _name_key(file_name).startswith(first_key):
+            continue
+        selected = [first]
+        for line in ordered[start + 1:start + 4]:
+            previous = selected[-1]
+            same_card = (abs((line['x'] + line['w'] / 2) - (previous['x'] + previous['w'] / 2)) <= 24
+                         and -2 <= line['y'] - (previous['y'] + previous['h']) <= 24)
+            if previous.get('bubble') is not None and line.get('bubble') is not None:
+                same_card = same_card and previous['bubble'] == line['bubble']
+            if not same_card:
+                break
+            selected.append(line)
+            combined = '\n'.join(item['text'].strip() for item in selected)
+            if _file_card_text_matches(combined, file_name):
+                left = min(item['x'] for item in selected)
+                top = min(item['y'] for item in selected)
+                right = max(item['x'] + item['w'] for item in selected)
+                bottom = max(item['y'] + item['h'] for item in selected)
+                found.append({**first, 'x': left, 'y': top, 'w': right - left, 'h': bottom - top,
+                              'text': combined})
+                break
+        else:
+            if _file_card_text_matches(first['text'], file_name):
+                found.append(first)
+    unique = []
+    for item in found:
+        if not any(abs(item['x'] - other['x']) <= 2 and abs(item['y'] - other['y']) <= 2 for other in unique):
+            unique.append(item)
+    if len(unique) != 1:
+        cls = MessageNotVisible if not unique else SceneNotFound
+        raise cls(f'文件卡片「{file_name}」在消息区命中 {len(unique)} 处，须恰好 1 处', [])
+    return unique[0]
 
 
 PREVIEW_PREFIX_CHARS = 20
