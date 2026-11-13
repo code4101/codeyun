@@ -48,7 +48,10 @@ def meta(key: str) -> dict[str, Any] | None:
     m = _json(src / "paper.meta.json")
     if m is not None:
         m["metrics"] = (_json(src / "paper_metrics.json") or {}).get("self")
-        affiliations = (_json(src / 'paper_html' / 'doc.json') or {}).get('affiliations', [])
+        affiliations = [
+            name for name in (_json(src / 'paper_html' / 'doc.json') or {}).get('affiliations', [])
+            if institution_name(name) is not None
+        ]
         m["people"] = people_for_paper(key, m.get('authors', []), affiliations, _json(src / "paper_people.json"))
     return m
 

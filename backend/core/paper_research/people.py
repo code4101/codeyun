@@ -1,17 +1,13 @@
-"""经人工查证的姓名、机构名称；拼音不是身份凭据，不推测缩写和同名者。
+"""作者展示与机构翻译。
 
-作者映射必须带来源和适用论文范围。机构词典只负责名称翻译，不推断作者
-当前雇主；翻译以论文署名为准。原始元信息与已有单篇映射始终保留。
+作者身份、汉字名和论文角色统一来自 authors.py 的版本化作者库。本模块只
+负责把“某篇论文实际出现的英文署名”映射到已核验作者，并翻译机构名称。
+拼音或英文名相同本身不构成作者身份依据。
 """
-from copy import deepcopy
 import re
 
-AUTHORS = {
-    'Daya Guo': ('郭达雅', 'https://sai.sysu.edu.cn/article/545'),
-    'Peiyi Wang': ('王培懿', 'https://aclanthology.org/people/peiyi-wang/'),
-    'Zhihong Shao': ('邵智宏', 'https://zhihongshao.github.io/'),
-    'Runxin Xu': ('许润昕', 'https://runxinxu.github.io/aboutme/'),
-}
+from .authors import authors_for_paper
+
 INSTITUTIONS = {
     'Peking University': '北京大学', 'Tsinghua University': '清华大学',
     'Fudan University': '复旦大学', 'Zhejiang University': '浙江大学',
@@ -60,17 +56,14 @@ def institution_name(original: str) -> str | None:
 
 
 def people_for_paper(key: str, authors: list[str], affiliations: list[str], existing: dict | None) -> dict:
-    result = deepcopy(existing or {})
-    result.setdefault('authors', {})
-    result.setdefault('affiliations', {})
-    if key.startswith('deepseek-'):
-        for name in authors:
-            # Full spelling only; initials such as R. X. Xu stay as written.
-            match = AUTHORS.get(name)
-            if match:
-                zh, url = match
-                result['authors'][name] = {'zh': zh, 'url': url, 'checked': '2026-11-11',
-                    'basis': '作者主页／高校官网／ACL 作者档案，并核对 DeepSeek 研究关联'}
+    """Build display metadata from the author store instead of copying stale caches.
+
+    The SQLite author store and institution_name are the normal display sources,
+    making refresh deterministic and repeatable. A bad cached affiliation can
+    therefore disappear rather than surviving forever through deepcopy.
+    """
+    result = {'authors': {}, 'affiliations': {}}
+    result['authors'].update(authors_for_paper(key, authors))
     for original in affiliations:
         translated = institution_name(original)
         if translated and translated != original:

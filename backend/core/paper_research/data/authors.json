@@ -1,0 +1,2033 @@
+{
+  "version": 1,
+  "updated_at": "2026-11-14T18:00:00+08:00",
+  "authors": [
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "mengqi yuan",
+        "yuan mengqi"
+      ],
+      "external_ids": {},
+      "homepage": "https://yuanmengqi.github.io/",
+      "affiliations": [
+        "香港大学",
+        "XLANG Lab"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "已用个人主页、XLANG 团队成员页、邮箱和 OSWorld 2.0 论文闭合身份；未找到本人汉字署名。CityUHK 管理学同名者“袁梦琪”机构与研究方向均不吻合，已排除。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "lead_contributor",
+          "author_order": 1,
+          "name_as_published": "Mengqi Yuan",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "homepage",
+          "title": "Mengqi Yuan 个人主页",
+          "url": "https://yuanmengqi.github.io/",
+          "quote": "主页显示 USTC 与 HKU XLANG 经历及 yuanmengqi@mail.ustc.edu.cn / yuanmengqi732@gmail.com。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者与贡献标记",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Mengqi Yuan 位于共同第一作者，右上角标 *（equal contribution）。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "mengqi-yuan",
+      "canonical_name_en": "Mengqi Yuan"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "zilong zhou",
+        "zhou zilong"
+      ],
+      "external_ids": {},
+      "homepage": "https://github.com/adlsdztony",
+      "affiliations": [
+        "香港大学",
+        "XLANG Lab"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "已用 GitHub、邮箱和 OSWorld 2.0 共同第一作者标记闭合身份；未找到可靠汉字署名，避免与同名者合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "lead_contributor",
+          "author_order": 2,
+          "name_as_published": "Zilong Zhou",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "github",
+          "title": "adlsdztony GitHub 档案",
+          "url": "https://github.com/adlsdztony",
+          "quote": "公开档案与 HKU XLANG 经历一致，公开邮箱 zzl0712@connect.hku.hk。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者与贡献标记",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Zilong Zhou 位于共同第一作者，右上角标 *（equal contribution）。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "zilong-zhou",
+      "canonical_name_en": "Zilong Zhou"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "xinzhuang xiong",
+        "xiong xinzhuang"
+      ],
+      "external_ids": {},
+      "homepage": "https://thisisxxz.com/",
+      "affiliations": [
+        "香港大学",
+        "香港中文大学",
+        "XLANG Lab"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "已用个人主页、GitHub、CUHK 邮箱和 OSWorld 2.0 共同第一作者标记闭合身份；未找到可靠汉字署名。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "lead_contributor",
+          "author_order": 3,
+          "name_as_published": "Xinzhuang Xiong",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "homepage",
+          "title": "Xinzhuang Xiong 个人主页",
+          "url": "https://thisisxxz.com/",
+          "quote": "主页与 GitHub 显示 HKU → CUHK 的研究经历，CUHK 邮箱为 zzxiong26@cse.cuhk.edu.hk。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者与贡献标记",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Xinzhuang Xiong 位于共同第一作者，右上角标 *（equal contribution）。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "xinzhuang-xiong",
+      "canonical_name_en": "Xinzhuang Xiong"
+    },
+    {
+      "canonical_name_zh": "吴伟铭",
+      "aliases": [],
+      "pinyin_variants": [
+        "weiming wu",
+        "wu weiming"
+      ],
+      "external_ids": {},
+      "homepage": "https://wuwm109.github.io/",
+      "affiliations": [
+        "南京大学",
+        "香港大学",
+        "XLANG Lab"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "verified",
+      "notes": "南大邮箱、南大面试通知汉字姓名与 XLANG/OSWorld 经历相互闭合；“吴伟铭”只用于这位作者。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "core_contributor",
+          "author_order": 4,
+          "name_as_published": "Weiming Wu",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "homepage",
+          "title": "Weiming Wu 个人主页",
+          "url": "https://wuwm109.github.io/",
+          "quote": "主页邮箱 231880297@smail.nju.edu.cn。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "university_notice",
+          "title": "南京大学智能科学与技术学院本科面试通知",
+          "url": "https://dii.nju.edu.cn/b6/49/c8289a636489/page.htm",
+          "quote": "报名号 231880297 对应“吴伟铭”。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者与贡献标记",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Weiming Wu 为 HKU XLANG 作者。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "weiming-wu",
+      "canonical_name_en": "Weiming Wu"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "jiayang sun",
+        "sun jiayang",
+        "jia yang sun"
+      ],
+      "external_ids": {},
+      "homepage": "https://github.com/aurorajy1108",
+      "affiliations": [
+        "香港大学",
+        "XLANG Lab"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "已用 XLANG 团队页、GitHub 和 OSWorld 2.0 闭合香港大学研究助理身份；尚未找到本人汉字署名。苏州大学同名候选的机构与身份未闭合，不能套用“孙嘉阳”。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "core_contributor",
+          "author_order": 5,
+          "name_as_published": "Jiayang Sun",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "team",
+          "title": "XLANG Lab 团队",
+          "url": "https://xlang.ai/team",
+          "quote": "列有 Jiayang Sun。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "github",
+          "title": "aurorajy1108 GitHub 档案",
+          "url": "https://github.com/aurorajy1108/",
+          "quote": "档案说明在 HKU 与 Tao Yu 教授从事 OSWorld 2.0。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Jiayang Sun 为 HKU XLANG 作者。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "jiayang-sun",
+      "canonical_name_en": "Jiayang Sun"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "jiamin song",
+        "song jiamin"
+      ],
+      "external_ids": {},
+      "homepage": null,
+      "affiliations": [
+        "浙江大学",
+        "香港大学",
+        "XLANG Lab"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "XLANG 页面确认 Jiayang 的 Research Assistant 身份与 OSWorld 2.0 关联；未找到本人汉字署名，不能仅按拼音套用“宋佳敏”等同名者。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "core_contributor",
+          "author_order": 6,
+          "name_as_published": "Jiamin Song",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "team",
+          "title": "XLANG Lab 团队",
+          "url": "https://xlang.ai/team",
+          "quote": "团队页列有 Jiamin Song。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Jiamin Song 为 HKU XLANG 作者。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "jiamin-song",
+      "canonical_name_en": "Jiamin Song"
+    },
+    {
+      "canonical_name_zh": "崔凯乾",
+      "aliases": [],
+      "pinyin_variants": [
+        "kaiqian cui",
+        "cui kaiqian"
+      ],
+      "external_ids": {},
+      "homepage": "https://github.com/kaiqiancui",
+      "affiliations": [
+        "中山大学",
+        "香港大学",
+        "XLANG Lab"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "verified",
+      "notes": "GitHub README 明确同时给出中英文姓名，学习与研究经历同 OSWorld 2.0 作者一致。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "core_contributor",
+          "author_order": 7,
+          "name_as_published": "Kaiqian Cui",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "github",
+          "title": "Kaiqian Cui GitHub README",
+          "url": "https://github.com/kaiqiancui",
+          "quote": "README 原文写有“Kaiqian Cui（崔凯乾）”。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Kaiqian Cui 为 HKU XLANG 作者。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "kaiqian-cui",
+      "canonical_name_en": "Kaiqian Cui"
+    },
+    {
+      "canonical_name_zh": "谢天宝",
+      "aliases": [],
+      "pinyin_variants": [
+        "tianbao xie",
+        "xie tianbao"
+      ],
+      "external_ids": {},
+      "homepage": "https://qinlibo-hit.github.io/",
+      "affiliations": [
+        "香港大学",
+        "XLANG Lab"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "verified",
+      "notes": "高校导师页汉字署名与 Tianbao Xie 的 AI 先锋、香港博士奖学金等经历吻合，并与 XLANG/OSWorld 作者身份闭合。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "core_contributor",
+          "author_order": 34,
+          "name_as_published": "Tianbao Xie",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "university_page",
+          "title": "哈尔滨工业大学导师页",
+          "url": "https://qinlibo-hit.github.io/",
+          "quote": "页面明确写有“谢天宝”，学习与获奖经历同 Tianbao Xie 公开主页一致。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Tianbao Xie 为 HKU XLANG 作者。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "tianbao-xie",
+      "canonical_name_en": "Tianbao Xie"
+    },
+    {
+      "canonical_name_zh": "余涛",
+      "aliases": [],
+      "pinyin_variants": [
+        "tao yu",
+        "yu tao"
+      ],
+      "external_ids": {},
+      "homepage": "https://taoyds.github.io/",
+      "affiliations": [
+        "香港大学",
+        "XLANG Lab"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "verified",
+      "notes": "个人主页标题直接给出中英文姓名，身份无歧义。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "corresponding_author",
+          "author_order": 35,
+          "name_as_published": "Tao Yu",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "homepage",
+          "title": "Tao Yu 个人主页",
+          "url": "https://taoyds.github.io/",
+          "quote": "主页标题原文为“Tao Yu (余涛)”，机构为香港大学 XLANG Lab。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Tao Yu 为 HKU XLANG 作者。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "tao-yu",
+      "canonical_name_en": "Tao Yu"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "bowen wang"
+      ],
+      "external_ids": {},
+      "homepage": "https://bowenbryanwang.github.io/",
+      "affiliations": [
+        "XLANG Lab, The University of Hong Kong"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 8,
+          "name_as_published": "Bowen Wang",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Bowen Wang 在论文署名为 XLANG Lab, The University of Hong Kong。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "bowen-wang",
+      "canonical_name_en": "Bowen Wang"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "haoyuan wu"
+      ],
+      "external_ids": {},
+      "homepage": "https://fredwucz.github.io/",
+      "affiliations": [
+        "XLANG Lab, The University of Hong Kong"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 9,
+          "name_as_published": "Haoyuan Wu",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Haoyuan Wu 在论文署名为 XLANG Lab, The University of Hong Kong。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "haoyuan-wu",
+      "canonical_name_en": "Haoyuan Wu"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "yitong li"
+      ],
+      "external_ids": {},
+      "homepage": "https://yitongli14.com/",
+      "affiliations": [
+        "XLANG Lab, The University of Hong Kong"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 10,
+          "name_as_published": "Yitong Li",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Yitong Li 在论文署名为 XLANG Lab, The University of Hong Kong。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "yitong-li",
+      "canonical_name_en": "Yitong Li"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "dunjie lu"
+      ],
+      "external_ids": {},
+      "homepage": null,
+      "affiliations": [
+        "XLANG Lab, The University of Hong Kong"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 11,
+          "name_as_published": "Dunjie Lu",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Dunjie Lu 在论文署名为 XLANG Lab, The University of Hong Kong。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "dunjie-lu",
+      "canonical_name_en": "Dunjie Lu"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "haikong lu"
+      ],
+      "external_ids": {},
+      "homepage": null,
+      "affiliations": [
+        "XLANG Lab, The University of Hong Kong"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 12,
+          "name_as_published": "Haikong Lu",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Haikong Lu 在论文署名为 XLANG Lab, The University of Hong Kong。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "haikong-lu",
+      "canonical_name_en": "Haikong Lu"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "qi zhen"
+      ],
+      "external_ids": {},
+      "homepage": null,
+      "affiliations": [
+        "XLANG Lab, The University of Hong Kong"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 13,
+          "name_as_published": "Qi Zhen",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Qi Zhen 在论文署名为 XLANG Lab, The University of Hong Kong。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "qi-zhen",
+      "canonical_name_en": "Qi Zhen"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "xinyuan wang"
+      ],
+      "external_ids": {},
+      "homepage": "https://xinyuanwangcs.github.io/",
+      "affiliations": [
+        "XLANG Lab, The University of Hong Kong"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 14,
+          "name_as_published": "Xinyuan Wang",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Xinyuan Wang 在论文署名为 XLANG Lab, The University of Hong Kong。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "xinyuan-wang",
+      "canonical_name_en": "Xinyuan Wang"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "jiaqi deng"
+      ],
+      "external_ids": {},
+      "homepage": "https://millank0817.github.io/",
+      "affiliations": [
+        "XLANG Lab, The University of Hong Kong"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 15,
+          "name_as_published": "Jiaqi Deng",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Jiaqi Deng 在论文署名为 XLANG Lab, The University of Hong Kong。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "jiaqi-deng",
+      "canonical_name_en": "Jiaqi Deng"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "yuhao yang"
+      ],
+      "external_ids": {},
+      "homepage": "https://yuhao.page/",
+      "affiliations": [
+        "XLANG Lab, The University of Hong Kong"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 16,
+          "name_as_published": "Yuhao Yang",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Yuhao Yang 在论文署名为 XLANG Lab, The University of Hong Kong。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "yuhao-yang",
+      "canonical_name_en": "Yuhao Yang"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "cheng chen"
+      ],
+      "external_ids": {},
+      "homepage": null,
+      "affiliations": [
+        "University of California, San Diego"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 17,
+          "name_as_published": "Cheng Chen",
+          "affiliation_as_published": "University of California, San Diego"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Cheng Chen 在论文署名为 University of California, San Diego。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "cheng-chen",
+      "canonical_name_en": "Cheng Chen"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "boyuan zheng"
+      ],
+      "external_ids": {},
+      "homepage": null,
+      "affiliations": [
+        "XLANG Lab, The University of Hong Kong"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 18,
+          "name_as_published": "Boyuan Zheng",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Boyuan Zheng 在论文署名为 XLANG Lab, The University of Hong Kong。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "boyuan-zheng",
+      "canonical_name_en": "Boyuan Zheng"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "alex su"
+      ],
+      "external_ids": {},
+      "homepage": null,
+      "affiliations": [
+        "XLANG Lab, The University of Hong Kong"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 19,
+          "name_as_published": "Alex Su",
+          "affiliation_as_published": "XLANG Lab, The University of Hong Kong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Alex Su 在论文署名为 XLANG Lab, The University of Hong Kong。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "alex-su",
+      "canonical_name_en": "Alex Su"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "xiao yu"
+      ],
+      "external_ids": {},
+      "homepage": "https://jasonyux.com/",
+      "affiliations": [
+        "Columbia University"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 20,
+          "name_as_published": "Xiao Yu",
+          "affiliation_as_published": "Columbia University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Xiao Yu 在论文署名为 Columbia University。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "xiao-yu",
+      "canonical_name_en": "Xiao Yu"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "hao zou"
+      ],
+      "external_ids": {},
+      "homepage": "https://haozou-official.github.io/",
+      "affiliations": [
+        "Columbia University"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 21,
+          "name_as_published": "Hao Zou",
+          "affiliation_as_published": "Columbia University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Hao Zou 在论文署名为 Columbia University。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "hao-zou",
+      "canonical_name_en": "Hao Zou"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "saaket agashe"
+      ],
+      "external_ids": {},
+      "homepage": "https://saa1605.github.io/",
+      "affiliations": [
+        "University of California, Santa Barbara"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 22,
+          "name_as_published": "Saaket Agashe",
+          "affiliation_as_published": "University of California, Santa Barbara"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Saaket Agashe 在论文署名为 University of California, Santa Barbara。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "saaket-agashe",
+      "canonical_name_en": "Saaket Agashe"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "xing han lu"
+      ],
+      "external_ids": {},
+      "homepage": "https://xinghanlu.com/",
+      "affiliations": [
+        "Mila - Quebec AI Institute"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 23,
+          "name_as_published": "Xing Han Lu",
+          "affiliation_as_published": "Mila - Quebec AI Institute"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Xing Han Lu 在论文署名为 Mila - Quebec AI Institute。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "xing-han-lu",
+      "canonical_name_en": "Xing Han Lu"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "manpreet kaur"
+      ],
+      "external_ids": {},
+      "homepage": null,
+      "affiliations": [
+        "Uniphore"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 24,
+          "name_as_published": "Manpreet Kaur",
+          "affiliation_as_published": "Uniphore"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Manpreet Kaur 在论文署名为 Uniphore。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "manpreet-kaur",
+      "canonical_name_en": "Manpreet Kaur"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "zhengyang qi"
+      ],
+      "external_ids": {},
+      "homepage": "https://snorkel.ai/",
+      "affiliations": [
+        "Snorkel AI"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 25,
+          "name_as_published": "Zhengyang Qi",
+          "affiliation_as_published": "Snorkel AI"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Zhengyang Qi 在论文署名为 Snorkel AI。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "zhengyang-qi",
+      "canonical_name_en": "Zhengyang Qi"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "vincent sunn chen"
+      ],
+      "external_ids": {},
+      "homepage": "https://vincentsc.com/",
+      "affiliations": [
+        "Snorkel AI"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 26,
+          "name_as_published": "Vincent Sunn Chen",
+          "affiliation_as_published": "Snorkel AI"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Vincent Sunn Chen 在论文署名为 Snorkel AI。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "vincent-sunn-chen",
+      "canonical_name_en": "Vincent Sunn Chen"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "frederic sala"
+      ],
+      "external_ids": {},
+      "homepage": "https://pages.cs.wisc.edu/",
+      "affiliations": [
+        "Snorkel AI"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 27,
+          "name_as_published": "Frederic Sala",
+          "affiliation_as_published": "Snorkel AI"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Frederic Sala 在论文署名为 Snorkel AI。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "frederic-sala",
+      "canonical_name_en": "Frederic Sala"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "dayiheng liu"
+      ],
+      "external_ids": {},
+      "homepage": "https://liudayiheng.github.io/",
+      "affiliations": [
+        "Alibaba Qwen"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 28,
+          "name_as_published": "Dayiheng Liu",
+          "affiliation_as_published": "Alibaba Qwen"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Dayiheng Liu 在论文署名为 Alibaba Qwen。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "dayiheng-liu",
+      "canonical_name_en": "Dayiheng Liu"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "junyang lin"
+      ],
+      "external_ids": {},
+      "homepage": "https://justinlin610.github.io/",
+      "affiliations": [
+        "Alibaba Qwen"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 29,
+          "name_as_published": "Junyang Lin",
+          "affiliation_as_published": "Alibaba Qwen"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Junyang Lin 在论文署名为 Alibaba Qwen。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "junyang-lin",
+      "canonical_name_en": "Junyang Lin"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "zhou yu"
+      ],
+      "external_ids": {},
+      "homepage": "https://www.cs.columbia.edu/",
+      "affiliations": [
+        "Columbia University"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 30,
+          "name_as_published": "Zhou Yu",
+          "affiliation_as_published": "Columbia University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Zhou Yu 在论文署名为 Columbia University。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "zhou-yu",
+      "canonical_name_en": "Zhou Yu"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "yu su"
+      ],
+      "external_ids": {},
+      "homepage": "https://ysu1989.github.io/",
+      "affiliations": [
+        "The Ohio State University"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 31,
+          "name_as_published": "Yu Su",
+          "affiliation_as_published": "The Ohio State University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Yu Su 在论文署名为 The Ohio State University。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "yu-su",
+      "canonical_name_en": "Yu Su"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "siva reddy"
+      ],
+      "external_ids": {},
+      "homepage": "https://sivareddy.in/",
+      "affiliations": [
+        "Mila - Quebec AI Institute"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 32,
+          "name_as_published": "Siva Reddy",
+          "affiliation_as_published": "Mila - Quebec AI Institute"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Siva Reddy 在论文署名为 Mila - Quebec AI Institute。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "siva-reddy",
+      "canonical_name_en": "Siva Reddy"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "xin eric wang"
+      ],
+      "external_ids": {},
+      "homepage": "https://eric-xw.github.io/",
+      "affiliations": [
+        "University of California, Santa Barbara"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 33,
+          "name_as_published": "Xin Eric Wang",
+          "affiliation_as_published": "University of California, Santa Barbara"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Xin Eric Wang 在论文署名为 University of California, Santa Barbara。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "xin-eric-wang",
+      "canonical_name_en": "Xin Eric Wang"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "peng qi"
+      ],
+      "external_ids": {},
+      "homepage": "https://qipeng.me/",
+      "affiliations": [
+        "Uniphore"
+      ],
+      "identity_confidence": "paper_verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-2",
+          "role": "contributor",
+          "author_order": 34,
+          "name_as_published": "Peng Qi",
+          "affiliation_as_published": "Uniphore"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0 作者页",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Peng Qi 在论文署名为 Uniphore。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "peng-qi",
+      "canonical_name_en": "Peng Qi"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "shuyan zhou",
+        "zhou shuyan"
+      ],
+      "external_ids": {},
+      "homepage": "https://www.shuyanzhou.com/",
+      "affiliations": [
+        "Carnegie Mellon University"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "公开中文文章仍以英文名 Shuyan Zhou 称呼，未找到可靠汉字署名；不能用其他同音姓名代填。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "webarena",
+          "role": "lead_contributor",
+          "author_order": 1,
+          "name_as_published": "Shuyan Zhou",
+          "affiliation_as_published": "Carnegie Mellon University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "WebArena 作者与贡献标记",
+          "url": "https://webarena.dev/og/",
+          "quote": "星号标记 Lead contributor；官网还标记 * Lead contributors。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "shuyan-zhou",
+      "canonical_name_en": "Shuyan Zhou"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [
+        "Fangzheng Xu",
+        "Frank Fangzheng Xu",
+        "Frank Xu"
+      ],
+      "pinyin_variants": [
+        "frank f. xu",
+        "xu f. frank"
+      ],
+      "external_ids": {},
+      "homepage": "https://frankxfz.me/",
+      "affiliations": [
+        "Carnegie Mellon University"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "DBLP 与官网确认 Frank Fangzheng Xu 为同一人；未找到可靠的“徐方政/徐方正”等汉字署名，候选不采用。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "webarena",
+          "role": "lead_contributor",
+          "author_order": 2,
+          "name_as_published": "Frank F. Xu",
+          "affiliation_as_published": "Carnegie Mellon University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "WebArena 作者与贡献标记",
+          "url": "https://webarena.dev/og/",
+          "quote": "星号标记 Lead contributor；官方英文全名为 Fangzheng (Frank) Xu。",
+          "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "bibliography",
+          "title": "DBLP: Frank F. Xu",
+          "url": "https://dblp.org/pid/190/4519.html",
+          "quote": "DBLP 将 Frank F. Xu 与 Frank Fangzheng Xu 合并，并标注 CMU LTI。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "frank-f-xu",
+      "canonical_name_en": "Frank F. Xu"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "hao zhu",
+        "zhu hao"
+      ],
+      "external_ids": {},
+      "homepage": "https://www.zhuhao.me/",
+      "affiliations": [
+        "Carnegie Mellon University"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "CMU/Stanford 同名页面没有汉字署名；其他机构同名“朱浩/朱昊”等未闭合，不合并。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "webarena",
+          "role": "core_contributor",
+          "author_order": 3,
+          "name_as_published": "Hao Zhu",
+          "affiliation_as_published": "Carnegie Mellon University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "WebArena 作者与贡献标记",
+          "url": "https://webarena.dev/og/",
+          "quote": "加号标记 Equal contribution。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "hao-zhu",
+      "canonical_name_en": "Hao Zhu"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "xuhui zhou",
+        "zhou xuhui"
+      ],
+      "external_ids": {},
+      "homepage": "https://xuhuiz.com/",
+      "affiliations": [
+        "Carnegie Mellon University"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "公开主页确认 CMU NLP 身份；未找到可靠的汉字署名，其他同名者不采用。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "webarena",
+          "role": "core_contributor",
+          "author_order": 4,
+          "name_as_published": "Xuhui Zhou",
+          "affiliation_as_published": "Carnegie Mellon University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "WebArena 作者与贡献标记",
+          "url": "https://webarena.dev/og/",
+          "quote": "加号标记 Equal contribution。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "xuhui-zhou",
+      "canonical_name_en": "Xuhui Zhou"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "robert lo",
+        "lo robert"
+      ],
+      "external_ids": {},
+      "homepage": "https://robertlo.tech/",
+      "affiliations": [
+        "Carnegie Mellon University"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名与 CMU 机构由论文官网确认；未核到汉字署名。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "webarena",
+          "role": "core_contributor",
+          "author_order": 5,
+          "name_as_published": "Robert Lo",
+          "affiliation_as_published": "Carnegie Mellon University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "WebArena 作者与贡献标记",
+          "url": "https://webarena.dev/og/",
+          "quote": "加号标记 Equal contribution。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "robert-lo",
+      "canonical_name_en": "Robert Lo"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "abishek sridhar",
+        "sridhar abishek"
+      ],
+      "external_ids": {},
+      "homepage": null,
+      "affiliations": [
+        "Carnegie Mellon University"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名与 CMU 机构由论文官网确认；未核到汉字署名。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "webarena",
+          "role": "core_contributor",
+          "author_order": 6,
+          "name_as_published": "Abishek Sridhar",
+          "affiliation_as_published": "Carnegie Mellon University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "WebArena 作者与贡献标记",
+          "url": "https://webarena.dev/og/",
+          "quote": "加号标记 Equal contribution。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "abishek-sridhar",
+      "canonical_name_en": "Abishek Sridhar"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "xianyi cheng",
+        "cheng xianyi"
+      ],
+      "external_ids": {},
+      "homepage": "https://xianyicheng.github.io/",
+      "affiliations": [
+        "Carnegie Mellon University"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "主页、ORCID、CMU Robotics 经历闭合身份；未找到可靠汉字署名。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "webarena",
+          "role": "contributor",
+          "author_order": 7,
+          "name_as_published": "Xianyi Cheng",
+          "affiliation_as_published": "Carnegie Mellon University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "WebArena 作者与贡献标记",
+          "url": "https://webarena.dev/og/",
+          "quote": "官网无 * 或 + 贡献标记。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "xianyi-cheng",
+      "canonical_name_en": "Xianyi Cheng"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "tianyue ou",
+        "ou tianyue"
+      ],
+      "external_ids": {},
+      "homepage": "https://oootttyyy.github.io/",
+      "affiliations": [
+        "Carnegie Mellon University"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "官网的 Xiangyi 链接系明显复制错误，作者应由 Tianyue Ou 个人主页确认；未找到可靠汉字署名。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "webarena",
+          "role": "contributor",
+          "author_order": 8,
+          "name_as_published": "Tianyue Ou",
+          "affiliation_as_published": "Carnegie Mellon University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "WebArena 作者与贡献标记",
+          "url": "https://webarena.dev/og/",
+          "quote": "官网无 * 或 + 贡献标记。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "tianyue-ou",
+      "canonical_name_en": "Tianyue Ou"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "yonatan bisk",
+        "bisk yonatan"
+      ],
+      "external_ids": {},
+      "homepage": "https://yonatanbisk.com/",
+      "affiliations": [
+        "Carnegie Mellon University"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名与 CMU 机构由论文官网确认；未核到汉字署名。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "webarena",
+          "role": "contributor",
+          "author_order": 9,
+          "name_as_published": "Yonatan Bisk",
+          "affiliation_as_published": "Carnegie Mellon University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "WebArena 作者与贡献标记",
+          "url": "https://webarena.dev/og/",
+          "quote": "官网无 * 或 + 贡献标记。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "yonatan-bisk",
+      "canonical_name_en": "Yonatan Bisk"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "daniel fried",
+        "fried daniel"
+      ],
+      "external_ids": {},
+      "homepage": "https://dpfried.github.io/",
+      "affiliations": [
+        "Carnegie Mellon University"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名与 CMU 机构由论文官网确认；未核到汉字署名。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "webarena",
+          "role": "contributor",
+          "author_order": 10,
+          "name_as_published": "Daniel Fried",
+          "affiliation_as_published": "Carnegie Mellon University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "WebArena 作者与贡献标记",
+          "url": "https://webarena.dev/og/",
+          "quote": "官网无 * 或 + 贡献标记。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "daniel-fried",
+      "canonical_name_en": "Daniel Fried"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "uri alon",
+        "alon uri"
+      ],
+      "external_ids": {},
+      "homepage": "https://urialon.ml/",
+      "affiliations": [
+        "Carnegie Mellon University"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名与 CMU 机构由论文官网确认；未核到汉字署名。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "webarena",
+          "role": "contributor",
+          "author_order": 11,
+          "name_as_published": "Uri Alon",
+          "affiliation_as_published": "Carnegie Mellon University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "WebArena 作者与贡献标记",
+          "url": "https://webarena.dev/og/",
+          "quote": "官网无 * 或 + 贡献标记。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "uri-alon",
+      "canonical_name_en": "Uri Alon"
+    },
+    {
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "graham neubig",
+        "neubig graham"
+      ],
+      "external_ids": {},
+      "homepage": "https://www.phontron.com/",
+      "affiliations": [
+        "Carnegie Mellon University"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "notes": "英文署名与 CMU 机构由论文官网确认；未核到汉字署名。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "webarena",
+          "role": "contributor",
+          "author_order": 12,
+          "name_as_published": "Graham Neubig",
+          "affiliation_as_published": "Carnegie Mellon University"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "paper",
+          "title": "WebArena 作者与贡献标记",
+          "url": "https://webarena.dev/og/",
+          "quote": "官网无 * 或 + 贡献标记。",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "graham-neubig",
+      "canonical_name_en": "Graham Neubig"
+    },
+    {
+      "canonical_name_zh": "郭达雅",
+      "aliases": [],
+      "pinyin_variants": [
+        "daya guo",
+        "guo daya"
+      ],
+      "external_ids": {},
+      "homepage": "https://sai.sysu.edu.cn/article/545",
+      "affiliations": [
+        "DeepSeek-AI"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "verified",
+      "notes": "仅在全名署名与 DeepSeek 研究关联同时满足时匹配；首字母缩写不做中文名推断。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [
+        "deepseek-*"
+      ],
+      "papers": [],
+      "evidence": [
+        {
+          "source_type": "homepage",
+          "title": "DeepSeek 作者公开档案",
+          "url": "https://sai.sysu.edu.cn/article/545",
+          "quote": "中山大学人工智能学院人物页确认中文名",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "daya-guo",
+      "canonical_name_en": "Daya Guo"
+    },
+    {
+      "canonical_name_zh": "王培懿",
+      "aliases": [],
+      "pinyin_variants": [
+        "peiyi wang",
+        "wang peiyi"
+      ],
+      "external_ids": {},
+      "homepage": "https://aclanthology.org/people/peiyi-wang/",
+      "affiliations": [
+        "DeepSeek-AI"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "verified",
+      "notes": "仅在全名署名与 DeepSeek 研究关联同时满足时匹配；首字母缩写不做中文名推断。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [
+        "deepseek-*"
+      ],
+      "papers": [],
+      "evidence": [
+        {
+          "source_type": "homepage",
+          "title": "DeepSeek 作者公开档案",
+          "url": "https://aclanthology.org/people/peiyi-wang/",
+          "quote": "ACL 作者档案与论文关联闭合",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "peiyi-wang",
+      "canonical_name_en": "Peiyi Wang"
+    },
+    {
+      "canonical_name_zh": "邵智宏",
+      "aliases": [],
+      "pinyin_variants": [
+        "zhihong shao",
+        "shao zhihong"
+      ],
+      "external_ids": {},
+      "homepage": "https://zhihongshao.github.io/",
+      "affiliations": [
+        "DeepSeek-AI"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "verified",
+      "notes": "仅在全名署名与 DeepSeek 研究关联同时满足时匹配；首字母缩写不做中文名推断。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [
+        "deepseek-*"
+      ],
+      "papers": [],
+      "evidence": [
+        {
+          "source_type": "homepage",
+          "title": "DeepSeek 作者公开档案",
+          "url": "https://zhihongshao.github.io/",
+          "quote": "个人主页确认中文名",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "zhihong-shao",
+      "canonical_name_en": "Zhihong Shao"
+    },
+    {
+      "canonical_name_zh": "许润昕",
+      "aliases": [],
+      "pinyin_variants": [
+        "runxin xu",
+        "xu runxin"
+      ],
+      "external_ids": {},
+      "homepage": "https://runxinxu.github.io/aboutme/",
+      "affiliations": [
+        "DeepSeek-AI"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "verified",
+      "notes": "仅在全名署名与 DeepSeek 研究关联同时满足时匹配；首字母缩写不做中文名推断。",
+      "verified_at": "2026-11-14",
+      "paper_patterns": [
+        "deepseek-*"
+      ],
+      "papers": [],
+      "evidence": [
+        {
+          "source_type": "homepage",
+          "title": "DeepSeek 作者公开档案",
+          "url": "https://runxinxu.github.io/aboutme/",
+          "quote": "个人主页 About me 确认中文名",
+          "checked_at": "2026-11-14"
+        }
+      ],
+      "id": "runxin-xu",
+      "canonical_name_en": "Runxin Xu"
+    }
+  ]
+}

@@ -28,51 +28,48 @@
       />
     </div>
 
-    <NoteSplitView
+    <DockWorkspace
       class="notes-workspace"
-      :top-height="graphHeight"
-      :show-editor="Boolean(currentNoteId)"
-      empty-description="请在上方图表中选择一个节点"
-      @resize-start="startResizing"
+      :dock="graphDock"
+      mobile-tools
+      content-scroll="hidden"
     >
-      <template #main>
-        <div class="graph-section" ref="vueFlowWrapper">
-          <VueFlow
-            v-model="nodes"
-            :edges="edges"
-            :node-types="nodeTypes"
-            :edge-types="edgeTypes"
-            :only-render-visible-elements="shouldOnlyRenderVisibleElements"
-            class="vue-flow-basic"
-            :default-viewport="{ zoom: 1 }"
-            :min-zoom="0.2"
-            :max-zoom="4"
-            :delete-key-code="['Backspace', 'Delete']"
-            :zoom-on-double-click="false"
-            @node-click="onNodeClick"
-            @dblclick="onNativeDblClick"
-            @connect="onConnect"
-          >
-            <Background />
-            <Controls />
-          </VueFlow>
+      <div class="graph-section" ref="vueFlowWrapper">
+        <VueFlow
+          v-model="nodes"
+          :edges="edges"
+          :node-types="nodeTypes"
+          :edge-types="edgeTypes"
+          :only-render-visible-elements="shouldOnlyRenderVisibleElements"
+          class="vue-flow-basic"
+          :default-viewport="{ zoom: 1 }"
+          :min-zoom="0.2"
+          :max-zoom="4"
+          :delete-key-code="['Backspace', 'Delete']"
+          :zoom-on-double-click="false"
+          @node-click="onNodeClick"
+          @dblclick="onNativeDblClick"
+          @connect="onConnect"
+        >
+          <Background />
+          <Controls />
+        </VueFlow>
 
-          <div class="graph-toolbar">
-            <el-button v-if="selectedEdgeId" type="danger" size="small" @click="deleteSelectedEdge">删除选中边</el-button>
-            <el-button size="small" :icon="Refresh" :loading="isGraphUpdating || isRefreshing" @click="relayoutGraph">重新排版</el-button>
-            <NoteCreateButton @create="format => createNewNote(undefined, format)" />
-          </div>
-
-          <div class="mode-indicator" v-if="props.graphMode && props.graphMode !== 'global'">
-            <el-tag effect="dark" :type="props.graphMode === 'satellite' ? 'success' : 'primary'">
-              {{ props.graphMode === 'satellite' ? '卫星图 (Satellite View)' : '行星图 (Planetary View)' }}
-            </el-tag>
-            <el-button link :icon="Refresh" class="mode-refresh-button" @click="refreshGraph">刷新</el-button>
-          </div>
+        <div class="graph-toolbar">
+          <el-button v-if="selectedEdgeId" type="danger" size="small" @click="deleteSelectedEdge">删除选中边</el-button>
+          <el-button size="small" :icon="Refresh" :loading="isGraphUpdating || isRefreshing" @click="relayoutGraph">重新排版</el-button>
+          <NoteCreateButton @create="format => createNewNote(undefined, format)" />
         </div>
-      </template>
 
-      <template #editor>
+        <div class="mode-indicator" v-if="props.graphMode && props.graphMode !== 'global'">
+          <el-tag effect="dark" :type="props.graphMode === 'satellite' ? 'success' : 'primary'">
+            {{ props.graphMode === 'satellite' ? '卫星图 (Satellite View)' : '行星图 (Planetary View)' }}
+          </el-tag>
+          <el-button link :icon="Refresh" class="mode-refresh-button" @click="refreshGraph">刷新</el-button>
+        </div>
+      </div>
+
+      <template #details>
         <AsyncNoteDetailPanel
           :key="`${currentNoteId}:${editorRefreshVersion}`"
           :noteId="currentNoteId"
@@ -82,7 +79,7 @@
           @create="handleNoteCreate"
         />
       </template>
-    </NoteSplitView>
+    </DockWorkspace>
   </div>
 </template>
 
@@ -90,7 +87,8 @@
 import NoteCreateButton from '@/components/NoteCreateButton.vue';
 import { defineAsyncComponent, markRaw, ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { Plus, Refresh } from '@element-plus/icons-vue';
-import NoteSplitView from '@/components/NoteSplitView.vue';
+import DockWorkspace from '@/components/docking/DockWorkspace.vue';
+import { useDockLayout } from '@/components/docking/useDockLayout';
 import { ElMessage } from 'element-plus';
 import NoteProgramBar from '@/components/NoteProgramBar.vue';
 import {
@@ -117,7 +115,6 @@ import CustomNode from '@/components/CustomNode.vue';
 import ElkEdge from '@/components/ElkEdge.vue';
 import { useLayout } from '@/utils/useLayout';
 import { buildOrthogonalSegments, routeOrthogonalEdge } from '@/utils/orthogonalEdgeRouter';
-import { useResizablePane } from '@/utils/useResizablePane';
 import { getNodeDisplayStyle } from '@/utils/nodeConfig';
 import { getNoteWeightScaleFactor } from '@/utils/noteWeight';
 import { resolveCompletionProgressFillRatio } from '@/utils/noteProgress';
@@ -164,35 +161,9 @@ const starPerfEnabled = isBootPerfEnabled();
 const getPerfNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 let lastGraphReadyPerfVersion = '';
 
-const calculateGraphBounds = () => {
-    const vh = window.innerHeight;
-    const vw = window.innerWidth;
-    const isPortrait = vh > vw;
-    const reservedHeight = (!props.graphMode || props.graphMode === 'global') ? 320 : 220;
-    const availableHeight = vh - reservedHeight;
-    const minEditorHeight = 340;
-    const maxGraphHeight = Math.max(200, availableHeight - minEditorHeight);
-    const adaptiveHeight = isPortrait
-        ? Math.min(maxGraphHeight, Math.max(400, Math.floor(availableHeight * 0.7)))
-        : Math.min(maxGraphHeight, Math.max(300, Math.floor(availableHeight * 0.5)));
-
-    return {
-        adaptiveHeight,
-        maxGraphHeight,
-    };
-};
-
-const {
-    paneHeight: graphHeight,
-    startResizing,
-} = useResizablePane({
-    initialHeight: 600,
-    getAdaptiveHeight: () => calculateGraphBounds().adaptiveHeight,
-    getResizeBounds: () => ({
-        min: 200,
-        max: calculateGraphBounds().maxGraphHeight,
-    }),
-});
+const graphDock = useDockLayout('codeyun.notes-center.star-details', [
+    { id: 'details', title: '节点正文', icon: 'document', position: 'right' },
+]);
 
 // Graph state
 const nodes = ref<any[]>([]);
@@ -224,6 +195,9 @@ const currentNoteId = ref<string>('');
 const editorRefreshVersion = ref(0);
 const isRefreshing = ref(false);
 const isGraphUpdating = ref(false);
+watch(currentNoteId, noteId => {
+    if (!noteId) graphDock.close('details');
+}, { immediate: true });
 let graphFilterQueued = false;
 let graphRelayoutQueued = false;
 let inactiveGraphRefreshPending = false;
@@ -1255,6 +1229,7 @@ const syncEdgesFromStore = async () => {
 
 const selectNote = async (noteId: string) => {
   currentNoteId.value = noteId;
+  graphDock.open('details');
 };
 
 const handleNoteUpdate = (note: NoteNode) => {
@@ -1524,6 +1499,7 @@ onEdgeClick((event) => {
 // Handle Pane Click (Deselect)
 onPaneClick(() => {
     selectedEdgeId.value = null;
+    currentNoteId.value = '';
 });
 
 // Delete Selected Edge
@@ -1690,7 +1666,6 @@ watch(
 
 .graph-section {
   height: 100%;
-  border-bottom: 1px solid #e6e6e6;
   position: relative;
   display: flex;
   flex-direction: column;

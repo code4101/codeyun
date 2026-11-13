@@ -97,7 +97,7 @@ def rebuild_discovery_cache():
         item.pop('abstract', None)
         item.pop('abstract_zh', None)
         meta = item.get('meta') or {}
-        item['meta'] = {k: meta[k] for k in ('authors', 'published', 'venue') if k in meta}
+        item['meta'] = {k: meta[k] for k in ('authors', 'people', 'published', 'venue') if k in meta}
     path = get_settings().data_dir / 'discovery-index.json'
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix('.' + uuid4().hex + '.tmp')

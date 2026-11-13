@@ -1848,11 +1848,19 @@ class LundaoTaskMixin:
                     303,
                     375,
                     295,
-                    52],
+                    52,
+                    47],
                     wait=8.0,
                     label=f"论道_座位：第 {attempt}/3 次点击请他让座后确认来源或落点",
                 )
                 start_scene = observed_scene_id(observed)
+                if start_scene == 47:
+                    # A generic guard must not cancel a business confirmation
+                    # or erase a rejection before this transaction consumes it.
+                    raise RuntimeError(
+                        "论道_座位：请离后提示需核验，保留现场："
+                        + context.ocr_text(observed.frame_data_url)
+                    )
                 if start_scene != 371:
                     break
                 self._log("warning", f"论道_座位：第 {attempt}/3 次点击「请他让座」未离开 #371，重新定位后重试")
