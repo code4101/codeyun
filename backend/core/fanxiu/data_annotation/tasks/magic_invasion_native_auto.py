@@ -59,7 +59,9 @@ from backend.core.fanxiu.runtime_gui.integer_count_control import (
 )
 from backend.core.fanxiu.data_annotation.tasks.magic_invasion import (
     MAGIC_INVASION_MAP_SCENE_ID,
+    MAGIC_INVASION_TIANNAN_COMPLETE_SCENE_TITLE,
     MagicInvasionOccurrence,
+    wait_magic_invasion_map_ready,
     _wait_scene,
 )
 from backend.core.fanxiu.data_annotation.tasks.magic_invasion_auto_configurator import (
@@ -174,11 +176,16 @@ def _wallet_snapshot(occurrence: MagicInvasionOccurrence) -> dict[str, Any]:
 def ensure_magic_invasion_map(context: Any) -> Iterator[Any]:
     """Reach #512 through the same #66 entry the exploration flow uses."""
 
+    overlay_view = context.resolve_view_selector(MAGIC_INVASION_TIANNAN_COMPLETE_SCENE_TITLE)
+    overlay = overlay_view.id if overlay_view is not None else None
     match = yield from context.wait_scene(
-        [MAGIC_INVASION_MAP_SCENE_ID, MAGIC_INVASION_AUTO_SETTINGS_SCENE_ID],
+        [*([overlay] if overlay is not None else []),
+         MAGIC_INVASION_MAP_SCENE_ID, MAGIC_INVASION_AUTO_SETTINGS_SCENE_ID],
         wait=5.0, required=False,
     )
     scene = match.scene_id if match is not None else None
+    if scene == MAGIC_INVASION_MAP_SCENE_ID or (overlay is not None and scene == overlay):
+        return (yield from wait_magic_invasion_map_ready(context))
     if int(scene or 0) in (
         MAGIC_INVASION_MAP_SCENE_ID,
         MAGIC_INVASION_AUTO_SETTINGS_SCENE_ID,

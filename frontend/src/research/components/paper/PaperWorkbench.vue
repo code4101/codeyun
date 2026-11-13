@@ -57,8 +57,10 @@ const chatOpen = computed({
 })
 const chat = ref<PaperChatHandle | null>(null)
 /** 对话运行时较重：网页版等正文渲染完再挂；侧栏收起时保持不加载。 */
+const articleReady = ref(!props.hasHtml)
 const chatReady = ref(false)
-watch(chatOpen, open => { if (open) chatReady.value = true }, { immediate: !props.hasHtml })
+/** 对话分包含了灵网运行时；必须等网页正文 ready 后再挂，避免与正文和引用元数据抢首屏带宽。 */
+watch([chatOpen, articleReady], ([open, ready]) => { if (open && ready) chatReady.value = true }, { immediate: true })
 const tocHost = ref<HTMLElement | null>(null)
 const chatHost = ref<HTMLElement | null>(null)
 // 只有 PDF 的论文：网页标题用 arXiv 上的论文标题（网页版由 PaperHtml 按显示语言设）
@@ -68,13 +70,16 @@ watch(() => props.hasHtml ? '' : props.meta?.title || props.title, t => { if (t)
 <template>
   <div class="read">
     <DockWorkspace ref="dockView" :dock="dock" content-scroll="hidden">
+      <template #content-header>
+        <nav v-if="$slots.navigation" class="paper-navigation" aria-label="论文导航"><slot name="navigation" /></nav>
+      </template>
       <template #toc><div ref="tocHost" /></template>
       <template #chat><div ref="chatHost" class="chat-host" /></template>
       <template v-for="tool in extraTools" :key="tool.id" #[tool.id]>
         <component :is="tool.component" :paper="paper" />
       </template>
       <div class="center paper-src">
-        <PaperHtml v-if="hasHtml" :paper="paper" :meta="meta" :ref-base="refBase" :can-quote="!!chat?.available" :toc-to="tocHost" :threads="chat?.threads" @ready="chatReady = chatOpen" @quote="(t, el) => chat?.quote(t, el)" @open-thread="t => chat?.openThread(t)" />
+        <PaperHtml v-if="hasHtml" :paper="paper" :meta="meta" :ref-base="refBase" :can-quote="!!chat?.available" :toc-to="tocHost" :threads="chat?.threads" @ready="articleReady = true" @quote="(t, el) => chat?.quote(t, el)" @open-thread="t => chat?.openThread(t)" />
         <template v-else>
           <header v-if="meta" class="pdf-head">
             <h1>{{ meta.title || title }}</h1>
@@ -89,7 +94,10 @@ watch(() => props.hasHtml ? '' : props.meta?.title || props.title, t => { if (t)
 </template>
 
 <style scoped>
-.read { position: relative; display: flex; flex: 1; min-height: 320px; border: 1px solid #e4e9ef; border-radius: 6px; overflow: hidden; background: #fff; }
+.read { position: relative; display: flex; flex: 1; min-height: 0; overflow: hidden; background: #fff; }
+.paper-navigation { display: flex; align-items: center; min-height: 32px; padding: 0 16px; border-bottom: 1px solid var(--reader-border, #e4e9ef); background: var(--reader-panel, #f7f9fb); font-size: 13px; }
+.paper-navigation :slotted(a) { color: var(--reader-link, #2563eb); text-decoration: none; }
+.paper-navigation :slotted(a:hover) { text-decoration: underline; }
 .center { flex: 1; min-width: 0; min-height: 0; overflow: hidden auto; padding: 12px 16px; }  /* 只竖滚：横向溢出的（宽表、公式）在各自框里横滚 */
 .chat-host { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .pdf-head { margin: 0 0 14px; }

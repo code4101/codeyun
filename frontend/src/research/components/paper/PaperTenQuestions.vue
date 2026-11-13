@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { errorMessage, http } from '@/research/api/http'
+import MarkdownRenderer from '@/research/components/markdown/MarkdownRenderer.vue'
+import '@lingnet/chat/markdown.css'
 
 type Question = { id: string; number: number; question: string; answer: string; evidence: string[] }
 type Group = { id: string; title: string; questions: string[] }
@@ -46,7 +48,10 @@ async function load() {
   loadError.value = ''
   actionError.value = ''
   try {
-    data.value = (await http.get<Analysis>(`/paper-research/papers/${props.paper}/analysis`)).data
+    data.value = (await http.get<Analysis>(
+      `/paper-research/papers/${props.paper}/analysis`,
+      { timeout: 30_000 },
+    )).data
   } catch (value) {
     loadError.value = errorMessage(value)
   } finally {
@@ -113,7 +118,9 @@ watch(() => props.paper, load)
         <h3>{{ group.title }}</h3>
         <article v-for="item in group.items" :key="item.id" class="question">
           <h4><span>{{ item.number }}</span>{{ item.question }}</h4>
-          <p v-if="item.answer">{{ item.answer }}</p>
+          <div v-if="item.answer" class="answer">
+            <MarkdownRenderer class="x-md-renderer lingnet-markdown" :markdown="item.answer" sanitize />
+          </div>
           <p v-else class="empty">这篇论文还没有填写此问。</p>
           <p v-if="item.evidence.length" class="evidence">依据：{{ item.evidence.join(' · ') }}</p>
         </article>
@@ -129,6 +136,6 @@ header{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px}.heading{
 .regenerate{flex:none;min-height:30px;padding:4px 10px;border:1px solid #c4b5fd;border-radius:7px;background:#fff;color:#6d28d9;font:inherit;font-size:12px;font-weight:550;cursor:pointer;transition:background .15s,border-color .15s,box-shadow .15s}.regenerate:hover:not(:disabled){border-color:#8b5cf6;background:#faf5ff}.regenerate:focus-visible{outline:0;box-shadow:0 0 0 3px #ede9fe}.regenerate:disabled{cursor:default;opacity:.65}
 .message{margin:0;color:var(--el-text-color-secondary)}.message.error{color:#b91c1c}.notice{margin:0 0 14px;padding:8px 10px;border:1px solid var(--el-border-color-lighter);border-radius:7px;background:var(--el-fill-color-lighter);color:var(--el-text-color-secondary);font-size:12px}.notice.generating{color:#6d28d9;border-color:#ddd6fe;background:#faf5ff}.notice.success{color:#166534;border-color:#bbf7d0;background:#f0fdf4}.notice.error{color:#b91c1c;border-color:#fecaca;background:#fef2f2}.notice time{white-space:nowrap;font-variant-numeric:tabular-nums}.question-group+.question-group{margin-top:20px}
 h3{margin:0 0 8px;font-size:12px;font-weight:600;letter-spacing:.08em;color:var(--el-text-color-secondary)}
-.question{padding:10px 0;border-top:1px solid var(--el-border-color-lighter)}.question:first-of-type{border-top:0}.question h4{display:grid;grid-template-columns:22px minmax(0,1fr);gap:6px;margin:0 0 6px;font-size:13px;line-height:1.55}.question h4 span{display:grid;place-items:center;align-self:start;width:20px;height:20px;border-radius:50%;background:#f3e8ff;color:#7c3aed;font-size:11px;font-variant-numeric:tabular-nums}.question p{margin:0 0 0 28px}.empty{color:var(--el-text-color-placeholder)}.evidence{margin-top:5px!important;color:var(--el-text-color-secondary);font-size:12px}
+.question{padding:10px 0;border-top:1px solid var(--el-border-color-lighter)}.question:first-of-type{border-top:0}.question h4{display:grid;grid-template-columns:22px minmax(0,1fr);gap:6px;margin:0 0 6px;font-size:13px;line-height:1.55}.question h4 span{display:grid;place-items:center;align-self:start;width:20px;height:20px;border-radius:50%;background:#f3e8ff;color:#7c3aed;font-size:11px;font-variant-numeric:tabular-nums}.question p{margin:0 0 0 28px}.answer{margin-left:28px}.answer :deep(.x-md-renderer){font-size:inherit;line-height:inherit}.answer :deep(p){margin:0 0 6px}.answer :deep(p:last-child){margin-bottom:0}.answer :deep(ul),.answer :deep(ol){margin:4px 0 6px;padding-left:1.45em}.answer :deep(li){margin:2px 0}.answer :deep(li>p){margin:0}.empty{color:var(--el-text-color-placeholder)}.evidence{margin-top:5px!important;color:var(--el-text-color-secondary);font-size:12px}
 footer{margin-top:18px;padding-top:12px;border-top:1px solid var(--el-border-color-lighter);color:var(--el-text-color-secondary);font-size:12px}
 </style>

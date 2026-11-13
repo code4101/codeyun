@@ -1051,6 +1051,16 @@ register_local_job(LocalJobSpec(job_type='chan_transcription', title='禅课闲�
                                 cancellable=False))
 
 
+def run_video_study_ocr(context, payload):
+    from backend.core.video_study_ocr_jobs import run_video_study_ocr_slice
+    return run_video_study_ocr_slice()
+
+
+register_local_job(LocalJobSpec(job_type='video_study_ocr', title='闲时画面字幕校正',
+                                handler=run_video_study_ocr, resource_key='video-study-ocr',
+                                cancellable=False))
+
+
 def run_video_study_subtitles(context, payload):
     from backend.core.video_study_bilibili_import import prepare_bilibili_subtitles
     return prepare_bilibili_subtitles(payload['video_id'], progress=lambda message: context.heartbeat(message=message))

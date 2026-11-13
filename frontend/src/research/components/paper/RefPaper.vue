@@ -18,7 +18,7 @@ const base = computed(() => `/paper-research/papers/${props.paper}`)
 async function load() {
   error.value = ''; info.value = null
   try {
-    const all = (await http.get<Record<string, RefInfo>>(`${base.value}/refs`)).data
+    const all = (await http.get<Record<string, RefInfo>>(`${base.value}/refs`, { timeout: 30_000 })).data
     info.value = Object.values(all).find(r => r.n === props.n) ?? null
     if (!info.value) { error.value = '没有这条参考文献'; return }
     document.title = zhTitle.value || info.value.title || document.title

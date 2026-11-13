@@ -33,7 +33,7 @@ watch(() => route.params.paper, async (paper) => {
   if (!paper) { data.value = []; return }
   data.value = []
   try {
-    const detail = (await http.get<PaperDetail>(`${BASE}/${encodeURIComponent(String(paper))}`)).data
+    const detail = (await http.get<PaperDetail>(`${BASE}/${encodeURIComponent(String(paper))}`, { timeout: 30_000 })).data
     if (id === requestId) current.value = detail
   } catch (e) {
     if (id === requestId) error.value = errorMessage(e)
@@ -75,13 +75,12 @@ const grid = ref<InstanceType<typeof SheetGrid> | null>(null)
       <template v-if="key">
         <p v-if="!cur" class="status">没有这篇论文</p>
         <template v-else>
-          <p class="back">
-            <RouterLink v-if="sub === 'ref'" :to="`${BASE}/${cur.id}`">← 返回论文</RouterLink>
-            <RouterLink v-else :to="{ path: BASE, query: { c: cur.collection.id } }">← 论文库 · {{ cur.collection.name }}</RouterLink>
-          </p>
+          <p v-if="sub === 'ref'" class="back"><RouterLink :to="`${BASE}/${cur.id}`">← 返回论文</RouterLink></p>
           <RefPaper v-if="sub === 'ref'" :paper="cur.id" :n="refN" />
           <p v-else-if="!cur.has_pdf" class="status muted">这篇论文尚无本地 PDF。</p>
-          <PaperWorkbench v-else :key="cur.id" :paper="cur.id" :meta="cur.meta" :has-html="cur.has_html" :title="cur.meta?.title || cur.id" :ref-base="`${BASE}/${cur.id}`" />
+          <PaperWorkbench v-else :key="cur.id" :paper="cur.id" :meta="cur.meta" :has-html="cur.has_html" :title="cur.meta?.title || cur.id" :ref-base="`${BASE}/${cur.id}`">
+            <template #navigation><RouterLink :to="{ path: BASE, query: { c: cur.collection.id } }">← 论文库 · {{ cur.collection.name }}</RouterLink></template>
+          </PaperWorkbench>
         </template>
       </template>
       <PaperDiscovery v-else />

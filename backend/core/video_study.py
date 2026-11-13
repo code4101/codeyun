@@ -29,6 +29,11 @@ def load_study(video_id: str) -> dict:
         if candidate.get('base_sha256') == hashlib.sha256((directory / 'subtitles.json').read_bytes()).hexdigest():
             transcript = candidate
             reviewed = True
+    corrected_path = directory / 'ocr-corrected-subtitles.json'
+    if not reviewed and corrected_path.exists() and (directory / 'subtitles.json').exists():
+        candidate = json.loads(corrected_path.read_text(encoding='utf-8'))
+        if candidate.get('base_sha256') == hashlib.sha256((directory / 'subtitles.json').read_bytes()).hexdigest():
+            transcript = candidate
     timing_path = directory / 'timing.json'
     if timing_path.exists() and not reviewed:
         timing = json.loads(timing_path.read_text(encoding='utf-8')).get('segments', [])
@@ -58,9 +63,20 @@ def list_studies() -> list[dict]:
         if not directory.is_dir() or not re.fullmatch(STUDY_ID, directory.name):
             continue
         try:
-            media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
-            result.append({"id": directory.name, "title": media["title"], "duration": media["duration"],
-                           "owner": media.get('owner')})
+            media_path = directory / "media.json"
+            media = json.loads(media_path.read_text(encoding="utf-8"))
+            published_at = media.get("published_at")
+            result.append({
+                "id": directory.name,
+                "title": media["title"],
+                "duration": media["duration"],
+                "owner": media.get("owner"),
+                # Publication time drives archive grouping. Older local metadata
+                # predates this field, so the metadata file time remains a stable
+                # import-time fallback until a refresh fills the authoritative value.
+                "published_at": int(published_at) if isinstance(published_at, (int, float)) and published_at > 0 else None,
+                "created_at": int(media_path.stat().st_mtime),
+            })
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return result

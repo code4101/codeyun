@@ -69,9 +69,10 @@ const KV = [['desc', '测啥'], ['tasks', '题量'], ['env', '环境'], ['flow',
       </p>
       </template>
       <p v-else-if="sub === 'ref'" class="back"><RouterLink :to="`${BASE}/${sel.id}/paper`">← 返回论文</RouterLink></p>
-      <p v-else class="back"><RouterLink :to="`${BASE}/${sel.id}`">← {{ sel.name }} 榜单与题目</RouterLink><RouterLink v-if="sel.scores" class="tl" :to="{ path: '/paper-research/learning/score-timeline', query: { bench: sel.scores } }">成绩时间轴</RouterLink></p>
       <RefPaper v-if="reading && sub === 'ref'" :paper="sel.bench || sel.id" :n="Number(item)" />
-      <PaperWorkbench v-else-if="reading" :key="sel.id" :paper="sel.bench || sel.id" :meta="sel.paper_meta" :has-html="!!sel.has_paper_html" :title="sel.name" :ref-base="`${BASE}/${sel.id}`" />
+      <PaperWorkbench v-else-if="reading" :key="sel.id" :paper="sel.bench || sel.id" :meta="sel.paper_meta" :has-html="!!sel.has_paper_html" :title="sel.name" :ref-base="`${BASE}/${sel.id}`">
+        <template #navigation><RouterLink :to="`${BASE}/${sel.id}`">← {{ sel.name }} 榜单与题目</RouterLink></template>
+      </PaperWorkbench>
       <template v-else>
       <dl class="kv">
         <template v-for="[k, label] in KV" :key="k"><template v-if="sel[k]"><dt>{{ label }}</dt><dd>{{ sel[k] }}</dd></template></template>

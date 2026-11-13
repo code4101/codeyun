@@ -74,6 +74,7 @@ from backend.plugins.extensions import plugin_values
 
 TaskAction = Callable[[], Any]
 from backend.core.chan_transcription import TASK_KEY as CHAN_TRANSCRIPTION_TASK_KEY, enqueue_chan_transcription
+from backend.core.video_study_ocr_jobs import TASK_KEY as VIDEO_STUDY_OCR_TASK_KEY, enqueue_video_study_ocr
 CODEX_DIARY_RUN_TIME = "00:10"
 ATTENDANCE_SUMMARY_RUN_TIME = "00:00"
 STORAGE_ANALYSIS_RUN_TIME = "01:00"
@@ -150,6 +151,7 @@ class BackgroundTaskSpec:
 
 
 DEFAULT_ENABLED_TASK_KEYS: set[str] = {
+    VIDEO_STUDY_OCR_TASK_KEY,
     NOTE_MAINTENANCE_TASK_KEY,
     AI_QUOTA_REFRESH_TASK_KEY,
     OBJECT_COMMIT_RETENTION_TASK_KEY,
@@ -247,6 +249,8 @@ def _storage_analysis_schedule_policy() -> dict[str, Any]:
 def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | None:
     if task_key == CHAN_TRANSCRIPTION_TASK_KEY:
         return _job_schedule_policy({'type': 'interval', 'minutes': 1, 'anchor': 'last_finish'})
+    if task_key == VIDEO_STUDY_OCR_TASK_KEY:
+        return _job_schedule_policy({'type': 'interval', 'minutes': 2, 'anchor': 'last_finish'})
     for policies in plugin_values("background_task_schedule_policies"):
         if task_key in policies:
             return policies[task_key]
@@ -789,6 +793,10 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
     BackgroundTaskSpec(key=CHAN_TRANSCRIPTION_TASK_KEY, title='禅课闲时字幕补齐', category='媒体',
         description='资源空闲时逐段识别禅课，120 秒音频一个检查点；保留人工修订，可禁用暂停。',
         schedule_label='每分钟检查资源', retry_label='失败后按队列退避', action=enqueue_chan_transcription),
+    BackgroundTaskSpec(key=VIDEO_STUDY_OCR_TASK_KEY, title='闲时画面字幕校正', category='媒体',
+        description='已有字幕的视频在资源空闲时全宽检测画面字幕；只对变化画面 OCR，高置信度自动校正，异常保留待复核。',
+        schedule_label='每两分钟检查资源', retry_label='单视频失败后一小时退避，最多三次',
+        action=enqueue_video_study_ocr),
     BackgroundTaskSpec(
         key=HAHAMODEL_BALANCE_TASK_KEY, title='hahamodel 每日余额检查', category='AI',
         description='每天 00:00 通过账户登录检查余额及停用后新增消耗；失败保留上次结果，次日再查，不连续重试。',

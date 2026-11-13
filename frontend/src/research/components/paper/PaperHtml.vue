@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { errorMessage, http } from '@/research/api/http'
 import PaperImg, { type ImgOcr } from './PaperImg.vue'
 import PaperHead, { type PaperMeta } from './PaperHead.vue'
 import PaperBadges from './PaperBadges.vue'
 import JumpTrail, { type Hop } from './JumpTrail.vue'
-import QaPop from './QaPop.vue'
 import ScrollRuler from './ScrollRuler.vue'
 import { squash, type QuoteThread } from './paperThreads'
 import { badgesHtml, type PaperMetrics } from './paperBadges'
 import { paperAppearance } from './paperAppearance'
 import { anchorOf, paint, stripe, unpaint, type Highlight } from './highlights'
+/** 问答浮层只在用户点开某段引用时出现；随它加载 Markdown 渲染器，网页正文首屏不背这部分成本。 */
+const QaPop = defineAsyncComponent(() => import('./QaPop.vue'))
 
 /** 论文网页版中英对照：数据是 arXiv HTML 拆成的块（scripts/computer_use/boards/paper_html.py → /papers/<id>/html）。
  * 「英文」「中文」两个开关：只开中文（点段落展开原文）、两个都开即对照（每段左英右中同一行）、只开英文（点段落展开译文），按浏览器记住。
@@ -59,26 +60,60 @@ watch([doc, mode], () => {
   if (text) document.title = text
 })
 let loadId = 0
+let refsLoadedFor = -1
+let refsPendingFor = -1
+let refsPromise: Promise<void> | null = null
+let deferredMetadataTimer = 0
+/** 引用卡片按需读取。首屏先只取正文，避免 54 KB（压缩后）的参考文献元数据挤占公网回源带宽。 */
+function ensureRefs(id = loadId): Promise<void> {
+  if (id !== loadId || refsLoadedFor === id) return Promise.resolve()
+  if (refsPendingFor === id && refsPromise) return refsPromise
+  const paper = encodeURIComponent(props.paper)
+  refsPendingFor = id
+  refsPromise = http.get<Record<string, RefInfo>>(
+    `/paper-research/papers/${paper}/refs`,
+    { timeout: 30_000 },
+  ).then(r => {
+    if (id !== loadId) return
+    refInfo.value = r.data
+    refsLoadedFor = id
+    const key = tip.value?.ref
+    if (key) tip.value = { ...tip.value, html: refTip(key) }
+  }).catch(() => {
+    // 参考文献是正文的增强信息；失败时保留已渲染正文和引用原文，不让整页报错。
+  }).finally(() => {
+    if (refsPendingFor === id) { refsPendingFor = -1; refsPromise = null }
+  })
+  return refsPromise
+}
+/** 正文显示后再预取增强数据；悬停或点引用会立即触发，不必等定时器。 */
+function scheduleDeferredMetadata(id: number) {
+  clearTimeout(deferredMetadataTimer)
+  deferredMetadataTimer = window.setTimeout(() => {
+    if (id !== loadId) return
+    void Promise.allSettled([loadHls(), ensureRefs(id)])
+  }, 1_000)
+}
 async function load() {
   const id = ++loadId
   const paper = encodeURIComponent(props.paper)
+  clearTimeout(deferredMetadataTimer)
+  refsPendingFor = -1; refsPromise = null
   doc.value = null; error.value = ''; refInfo.value = {}
-  // 正文和文献元数据互不依赖：同时发起；正文一到就先渲染，引用卡片随后补齐。
-  const refsRequest = http.get<Record<string, RefInfo>>(`/paper-research/papers/${paper}/refs`)
-    .then(r => r.data)
-    .catch((): Record<string, RefInfo> => ({}))
-  void refsRequest.then(refs => { if (id === loadId) refInfo.value = refs })
   try {
-    const loaded = (await http.get<Doc>(`/paper-research/papers/${paper}/html`)).data
+    const loaded = (await http.get<Doc>(
+      `/paper-research/papers/${paper}/html`,
+      { timeout: 30_000 },
+    )).data
     if (id !== loadId) return
     doc.value = loaded
-    void nextTick(() => { restorePos(); emit('ready') })
+    void nextTick(() => { restorePos(); emit('ready'); scheduleDeferredMetadata(id) })
   } catch (e) {
     if (id === loadId) { error.value = errorMessage(e); emit('ready') }
   }
 }
 watch(() => props.paper, load)
-onMounted(() => { void load(); void loadHls() })
+onMounted(() => { void load() })
 
 const body = computed(() => doc.value?.blocks.filter(b => b.t !== 'ref') ?? [])
 const refs = computed(() => doc.value?.blocks.filter(b => b.t === 'ref') ?? [])
@@ -162,7 +197,7 @@ const lazy = new IntersectionObserver(es => es.forEach(async e => {
   const img = e.target as HTMLImageElement
   lazy.unobserve(img)
   try {
-    const url = URL.createObjectURL((await http.get<Blob>(assetUrl(img.dataset.src!), { responseType: 'blob' })).data)
+    const url = URL.createObjectURL((await http.get<Blob>(assetUrl(img.dataset.src!), { responseType: 'blob', timeout: 30_000 })).data)
     blobs.push(url); img.src = url
   } catch { /* 图缺了就留空 */ }
 }), { rootMargin: '800px 0px' })
@@ -399,7 +434,7 @@ function expandContext(id: string) {
   contexts.value = new Set(contexts.value).add(id)
   void nextTick(() => rulerVer.value++)
 }
-watch(() => props.paper, () => { highlightsOnly.value = false; contexts.value = new Set(); hls.value = []; void loadHls() })
+watch(() => props.paper, () => { highlightsOnly.value = false; contexts.value = new Set(); hls.value = []; void load() })
 /** 目录里的重点分布：每节（含各级小节）里正文被高亮的比例，按字数加权；目录标题按比例深浅打上荧光底色 */
 const plain = (h?: string | null) => (h || '').replace(/<[^>]+>/g, '').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, '').length
 const hlShare = computed(() => {
@@ -436,7 +471,10 @@ const tocTip = (h: Block) => {
 }
 const editable = ref(false)
 async function loadHls() {
-  try { const d = (await http.get<{ items: Highlight[]; editable: boolean }>(HL_URL())).data; hls.value = d.items; editable.value = d.editable } catch { hls.value = [] }
+  try {
+    const d = (await http.get<{ items: Highlight[]; editable: boolean }>(HL_URL(), { timeout: 30_000 })).data
+    hls.value = d.items; editable.value = d.editable
+  } catch { hls.value = [] }
 }
 // 按条存：几个标签同时开着也不会互相覆盖；笔记打字时攒一下再存
 const saveTimers = new Map<string, number>()
@@ -444,7 +482,7 @@ function saveHl(h: Highlight, delay = 0) {
   clearTimeout(saveTimers.get(h.id))
   saveTimers.set(h.id, window.setTimeout(() => {
     saveTimers.delete(h.id)
-    void http.put(`${HL_URL()}/${h.id}`, h).catch(e => { error.value = `高亮没存上：${errorMessage(e)}` })
+    void http.put(`${HL_URL()}/${h.id}`, h, { timeout: 30_000 }).catch(e => { error.value = `高亮没存上：${errorMessage(e)}` })
   }, delay))
 }
 function paintAll() { const root = paperEl.value; if (!root) return; for (const h of hls.value) paint(root, h); stripe(root) }
@@ -552,7 +590,7 @@ function removeHl() {
   if (paperEl.value) { unpaint(paperEl.value, id); stripe(paperEl.value) }
   hls.value = hls.value.filter(h => h.id !== id)
   clearTimeout(saveTimers.get(id))
-  void http.delete(`${HL_URL()}/${id}`).catch(e => { error.value = `高亮没删掉：${errorMessage(e)}` })
+  void http.delete(`${HL_URL()}/${id}`, { timeout: 30_000 }).catch(e => { error.value = `高亮没删掉：${errorMessage(e)}` })
 }
 const closeFloats = (e: Event) => {
   if ((e.target as Element)?.closest?.('.hl-pop, .tip')) return
@@ -573,6 +611,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onEsc); clearTimeout(hideTimer)
   document.removeEventListener('pointerdown', dismissReadMenu)
   clearTimeout(selTimer)
+  clearTimeout(deferredMetadataTimer)
 })
 const tip = ref<{ html: string; x: number; y: number; ref?: string; width?: number } | null>(null)
 const tipEl = ref<HTMLElement | null>(null)
@@ -606,15 +645,26 @@ const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') { tip.value = null
 /** 看大图：插图带上图中文字译文放大；表格里的截图直接放大 */
 const zoom = ref<{ src?: string; url?: string; ocr?: ImgOcr | null } | null>(null)
 const touch = () => window.matchMedia('(hover: none)').matches
+function revealOrOpenRef(a: Element, id: string) {
+  const link = refLink(id)
+  if (!link) { jump(id); return }
+  // 触屏没有悬停：第一次点先弹出简介，再点同一个才打开
+  if (touch() && tip.value?.ref !== id) { showRefTip(a, id); return }
+  window.open(link, '_blank', 'noopener')
+}
 function openRef(e: MouseEvent) {
   const a = (e.target as HTMLElement).closest('a[href^="#bib"]')
   const id = a?.getAttribute('href')!.slice(1)
-  const link = id && refLink(id)
-  if (!a || !link) return false
+  if (!a || !id) return false
+  if (refsLoadedFor !== loadId) {
+    e.preventDefault(); e.stopPropagation()
+    void ensureRefs().then(() => revealOrOpenRef(a, id))
+    return true
+  }
+  const link = refLink(id)
+  if (!link) return false
   e.preventDefault(); e.stopPropagation()
-  // 触屏没有悬停：第一次点先弹出简介，再点同一个才打开
-  if (touch() && e.type === 'click' && tip.value?.ref !== id) { showRefTip(a, id); return true }
-  window.open(link, '_blank', 'noopener')
+  revealOrOpenRef(a, id)
   return true
 }
 function onClick(e: MouseEvent) {
@@ -694,6 +744,9 @@ function showRefTip(a: Element, id: string) {
   const html = refTip(id)
   if (!html) { tip.value = null; return }
   void placeCard(a, html, id)
+  void ensureRefs().then(() => {
+    if (tip.value?.ref === id) tip.value = { ...tip.value, html: refTip(id) }
+  })
 }
 </script>
 
@@ -727,7 +780,7 @@ function showRefTip(a: Element, id: string) {
           </template>
           <button class="excerpt-expand" title="展开整段" aria-label="展开整段" @click.stop="expandContext(b.id)">⌄</button>
         </section>
-        <details v-else-if="b.id === 'bib'" id="bib" class="refs">
+        <details v-else-if="b.id === 'bib'" id="bib" class="refs" @click="ensureRefs()">
           <summary><span v-html="mode === 'en' ? b.en : zhOf(b)" />（{{ refs.length }}）</summary>
           <ol>
             <li v-for="r in refs" :id="r.id" :key="r.id" :style="refAppearance(r.id).style" :title="refAppearance(r.id).title">

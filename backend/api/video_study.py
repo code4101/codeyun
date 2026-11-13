@@ -29,6 +29,15 @@ def chan_progress(user=Depends(get_current_user_from_token)):
     return result
 
 
+@router.get('/groups/{group}/ocr-progress')
+def ocr_progress(group: str, user=Depends(get_current_user_from_token)):
+    from backend.core.video_study_ocr_jobs import ocr_progress as read_ocr_progress
+    try:
+        return read_ocr_progress(group)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
 class SubtitleEdits(BaseModel):
     revision: int = Field(ge=0)
     texts: list[str] = Field(max_length=20000)

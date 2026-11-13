@@ -1,5 +1,6 @@
 """Register playable Bilibili resources first; subtitles are an optional durable job."""
 import json
+import time
 import uuid
 from pathlib import Path
 from filelock import FileLock
@@ -35,8 +36,15 @@ def import_bilibili_study(video_id: str, *, parent: str | None = None, progress=
                 raise ValueError('当前仅支持单 P 视频，请选择独立视频')
             if not 0 < view['duration'] <= 7200:
                 raise ValueError('单次导入支持两小时以内的视频')
-            write_asset(directory, 'media', {'title': view['title'], 'duration': view['duration'],
-                                           'aid': view['aid'], 'cid': view['cid'], 'owner': view.get('owner', {})})
+            write_asset(directory, 'media', {
+                'title': view['title'],
+                'duration': view['duration'],
+                'aid': view['aid'],
+                'cid': view['cid'],
+                'owner': view.get('owner', {}),
+                'published_at': int(view['pubdate']) if view.get('pubdate') else None,
+                'imported_at': int(time.time()),
+            })
         if parent:
             library_group('bilibili', action='move', item_id=video_id, parent=parent)
         if not (directory / 'subtitles.json').exists():
@@ -57,10 +65,13 @@ def refresh_bilibili_owner(video_id: str) -> dict:
     directory = study_directory(video_id)
     if not video_id.startswith('BV'):
         raise ValueError('仅 B 站视频有 UP 主信息')
-    owner = read_bilibili_api('/x/web-interface/view', {'bvid': video_id})['owner']
+    view = read_bilibili_api('/x/web-interface/view', {'bvid': video_id})
+    owner = view['owner']
     with FileLock(str(directory / 'import.lock'), timeout=30):
         media = json.loads((directory / 'media.json').read_text(encoding='utf-8'))
         media['owner'] = {k: owner[k] for k in ('mid', 'name', 'face')}
+        if view.get('pubdate'):
+            media['published_at'] = int(view['pubdate'])
         write_asset(directory, 'media', media)
     return media['owner']
 

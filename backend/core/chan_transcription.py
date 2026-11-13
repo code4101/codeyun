@@ -157,7 +157,7 @@ def run_chan_transcription_slice(*, budget_seconds: float = 30) -> dict:
     """
     import psutil
     from backend.core.jobs.local_runtime import find_active_local_job_run
-    if (find_active_local_job_run('video_study_subtitles') is not None
+    if (find_active_local_job_run('video_study_subtitles', 'video_study_ocr') is not None
             or find_active_local_job_run('video_study_import') is not None or not idle_resources()):
         return {'status': 'deferred', 'reason': 'resources-busy'}
     try:

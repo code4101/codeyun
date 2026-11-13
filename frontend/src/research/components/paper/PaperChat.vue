@@ -108,7 +108,7 @@ async function load() {
   cwd.value = ''; activeSessions.value = []; historySessions.value = []; pendingSessions.value = []
   try {
     const [w, b] = await Promise.all([
-      http.post<{ cwd: string }>(`/paper-research/papers/${props.paper}/chat/workdir`),
+      http.post<{ cwd: string }>(`/paper-research/papers/${props.paper}/chat/workdir`, {}, { timeout: 30_000 }),
       api.chatBackends(),
     ])
     backends.value = b

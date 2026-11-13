@@ -30,7 +30,8 @@ def test_resource_catalog_lists_multiple_imports_and_requires_auth(tmp_path, mon
     app.dependency_overrides[get_current_user_from_token] = lambda: object()
     items = client.get('/api/video-study').json()['items']
     assert {item['title'] for item in items} == {'First', 'Second'}
-    assert all(set(item) == {'id', 'title', 'duration', 'owner'} for item in items)
+    assert all(set(item) == {'id', 'title', 'duration', 'owner', 'published_at', 'created_at'} for item in items)
+    assert all(item['published_at'] is None and isinstance(item['created_at'], int) for item in items)
     assert next(item for item in items if item['title'] == 'First')['owner']['name'] == 'Uploader'
     assert next(item for item in items if item['title'] == 'Second')['owner'] is None
 

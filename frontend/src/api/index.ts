@@ -14,6 +14,13 @@ const api = axios.create({
   timeout: 10000,
 });
 
+function timeoutMessage(milliseconds: number | undefined): string {
+  const seconds = Math.max(1, Math.round((milliseconds || 10000) / 1000));
+  if (seconds < 60) return `请求超过 ${seconds} 秒仍未完成，请稍后重试`;
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  return `请求超过 ${minutes} 分钟仍未完成，请稍后重试`;
+}
+
 // Request interceptor for API calls
 api.interceptors.request.use(
   (config) => {
@@ -57,6 +64,9 @@ api.interceptors.response.use(
   async (error) => {
     if (error.response) browserDiagnosticResponse(error.response.headers['x-codeyun-browser-diagnostics']);
     browserDiagnosticRequestFailure(error.config?.url || '', error.code, error.response?.status, browserDiagnosticRequestDuration(error.config));
+    if ((error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') && !error.response) {
+      error.message = timeoutMessage(error.config?.timeout);
+    }
     const originalRequest = error.config;
     
     // Check if error is 401 and request was not a retry

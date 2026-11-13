@@ -382,6 +382,7 @@ def _enter_magic_invasion_map(context: Any) -> Iterator[Any]:
             continue
         clicked_scene = None
         if scene == MAGIC_INVASION_MAP_SCENE_ID:
+            yield from wait_magic_invasion_map_ready(context)
             return
         if scene == MAGIC_INVASION_ROLE_ENTRY_SCENE_ID:
             context.click_shape_center(scene, "进入")
@@ -895,6 +896,47 @@ def _reward_currency_snapshot(occurrence: MagicInvasionOccurrence) -> dict[str, 
     }
 
 
+def wait_magic_invasion_map_ready(context: Any) -> Iterator[Any]:
+    """Wait for the exposed map, consuming its delayed region-detail overlay.
+
+    Entering 天南大陆 can expose #512 before its completed-region detail opens.
+    That later overlay preserves the map beneath it but intercepts switch input;
+    wait for the actual top page before deciding whether to toggle anything.
+    """
+    overlay = _optional_scene_id(context, MAGIC_INVASION_TIANNAN_COMPLETE_SCENE_TITLE)
+    yield from context.wait_action_settle(1.0)
+    match = yield from context.wait_scene(
+        [*([overlay] if overlay is not None else []), MAGIC_INVASION_MAP_SCENE_ID],
+        wait=15.0,
+        label="魔道入侵：确认快速探索可交互页面",
+    )
+    if overlay is not None and match.scene_id == overlay:
+        context.click_shape_center(overlay, "背景")
+        yield from context.wait_scene(
+            [MAGIC_INVASION_MAP_SCENE_ID], wait=15.0,
+            label="魔道入侵：关闭天南详情后等待地图",
+        )
+    return MAGIC_INVASION_MAP_SCENE_ID
+
+
+def ensure_magic_invasion_fast_explore_enabled(context: Any) -> Iterator[Any]:
+    """Enable fast exploration only after the shared map-ready boundary."""
+    yield from wait_magic_invasion_map_ready(context)
+
+    # Result effects can briefly cover the checkmark. Observe fresh frames
+    # before the single toggle; an already enabled switch must stay enabled.
+    for _attempt in range(4):
+        if context.shape_matches(MAGIC_INVASION_MAP_SCENE_ID, "快速探索开启态") is not None:
+            return
+        yield from context.wait_action_settle(0.5)
+    context.click_shape_center(MAGIC_INVASION_MAP_SCENE_ID, "快速探索开关")
+    for _attempt in range(6):
+        yield from context.wait_action_settle(0.5)
+        if context.shape_matches(MAGIC_INVASION_MAP_SCENE_ID, "快速探索开启态") is not None:
+            return
+    raise RuntimeError("魔道入侵快速探索开关未进入开启态")
+
+
 def execute_magic_invasion_explore_job(
     runner: Any,
     ctx: dict[str, Any],
@@ -1031,22 +1073,6 @@ def execute_magic_invasion_explore_job(
                 )
             yield from enter_magic_invasion_challenge_page(context)
 
-    def ensure_fast_explore_enabled() -> Iterator[Any]:
-        # The result animation can briefly cover the checkmark after a batch.
-        # Sample stable fresh frames before deciding that the switch is off.
-        yield from context.wait_action_settle(1.0)
-        for _attempt in range(4):
-            if context.shape_matches(MAGIC_INVASION_MAP_SCENE_ID, "快速探索开启态") is not None:
-                return
-            yield from context.wait_action_settle(0.5)
-
-        context.click_shape_center(MAGIC_INVASION_MAP_SCENE_ID, "快速探索开关")
-        for _attempt in range(6):
-            yield from context.wait_action_settle(0.5)
-            if context.shape_matches(MAGIC_INVASION_MAP_SCENE_ID, "快速探索开启态") is not None:
-                return
-        raise RuntimeError("魔道入侵快速探索开关未进入开启态")
-
     while len(confirmed) < required_batches:
         if stop_event.is_set():
             raise InterruptedError()
@@ -1056,7 +1082,7 @@ def execute_magic_invasion_explore_job(
         evidence = dict(progress.get("transaction_evidence") or progress.get("armed_evidence") or {})
 
         if phase in {"ready", "confirmed"}:
-            yield from ensure_fast_explore_enabled()
+            yield from ensure_magic_invasion_fast_explore_enabled(context)
             available_count = _read_available_explore_count()
             tianyan_before = _read_tianyan_inventory()
             task_before = _compact_task_snapshot(occurrence.activity_id)

@@ -64,7 +64,7 @@ async function loadImage() {
   loading.value = true; failed.value = false
   for (let k = 0; k < 3 && !disposed; k++) {
     try {
-      const response = await http.get<Blob>(props.src, { responseType: 'blob', signal: request.signal, params: props.big ? { full: 1 } : undefined })
+      const response = await http.get<Blob>(props.src, { responseType: 'blob', timeout: 30_000, signal: request.signal, params: props.big ? { full: 1 } : undefined })
       if (!disposed) url.value = URL.createObjectURL(response.data)
       break
     } catch (e) {

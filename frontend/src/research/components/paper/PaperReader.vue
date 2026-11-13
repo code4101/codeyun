@@ -30,8 +30,8 @@ async function load() {
   error.value = ''; pages.value = []; translated.value = false
   try {
     const [blob, zh] = await Promise.all([
-      http.get<Blob>(props.src || `/paper-research/papers/${props.paper}/pdf`, { responseType: 'blob' }).then(r => r.data),
-      props.src ? null : http.get<{ pages: ZhPage[] }>(`/paper-research/papers/${props.paper}/zh`).then(r => r.data).catch(() => null),
+      http.get<Blob>(props.src || `/paper-research/papers/${props.paper}/pdf`, { responseType: 'blob', timeout: 30_000 }).then(r => r.data),
+      props.src ? null : http.get<{ pages: ZhPage[] }>(`/paper-research/papers/${props.paper}/zh`, { timeout: 30_000 }).then(r => r.data).catch(() => null),
     ])
     if (pdfUrl.value) URL.revokeObjectURL(pdfUrl.value)
     pdfUrl.value = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }))

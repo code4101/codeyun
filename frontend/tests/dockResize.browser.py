@@ -2,7 +2,6 @@
 Run against the local Vite server: uv run --with playwright python frontend/tests/dockResize.browser.py
 """
 import asyncio,re,urllib.request
-from backend.core.temp_paths import codeyun_temp_root
 from playwright.async_api import async_playwright
 async def main():
     source=urllib.request.urlopen('http://localhost:5173/src/components/docking/DockWorkspace.vue').read().decode()
@@ -87,10 +86,6 @@ async def main():
           await buttons.nth(0).click()
           panel=page.locator('.mobile-tool-panel')
           await panel.wait_for(state='visible')
-          if width==390:
-            screenshot=codeyun_temp_root('dock-mobile') / 'mobile-tools.png'
-            await page.screenshot(path=str(screenshot))
-            print('Screenshot:',screenshot)
           bounds=await panel.bounding_box()
           assert bounds['width']<=width and bounds['x']>=0
           assert await page.locator('.reader-content > .workbench-pane').get_attribute('inert') is not None

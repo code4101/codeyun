@@ -64,7 +64,7 @@ def test_bilibili_import_uses_subtitle_or_asr_and_reuses_result(tmp_path, monkey
     monkeypatch.setattr(importer, 'library_group', lambda *a, **kw: {})
     def read(path, params):
         if 'web-interface' in path:
-            return {'title':'Example','duration':10,'aid':1,'cid':2,'pages':[{}]}
+            return {'title':'Example','duration':10,'aid':1,'cid':2,'pages':[{}],'pubdate':1700000000}
         return {'subtitle':{'subtitles':[{'lan':'ai-zh','subtitle_url':'https://example.com/sub'}] if platform_subtitle else []}}
     monkeypatch.setattr(video_study_tools, 'read_bilibili_api', read)
     class Tab:
@@ -82,7 +82,9 @@ def test_bilibili_import_uses_subtitle_or_asr_and_reuses_result(tmp_path, monkey
     result=importer.import_bilibili_study('BV17C4P6CE5f')
     assert calls == []
     assert video_study.load_study(result['id'])['segments'] == []
-    assert video_study.list_studies()[0]['id'] == result['id']
+    listed = video_study.list_studies()[0]
+    assert listed['id'] == result['id']
+    assert listed['published_at'] == 1700000000
     assert queued[0]['job_type'] == 'video_study_subtitles'
     importer.prepare_bilibili_subtitles(result['id'])
     assert result['title']=='Example'
