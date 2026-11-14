@@ -346,7 +346,10 @@ async function operate(payload: object, complete?: (data: ClipboardResult)=>Prom
     const previousWindow=windowId.value, previousWidth=canvas.value?.width, previousHeight=canvas.value?.height
     if(captureMode==='screen') await api.post('/desktop-windows/activate',{window_id:requestedWindow},{timeout:15000})
     if(revision!==viewRevision.value) return false
-    if(!await refresh()) return false
+    // Live metadata already carries a signed identity/size token. The input API
+    // validates it again before and after native focus; a second HTTP round trip
+    // per gesture adds latency without strengthening that authoritative fence.
+    if(!liveStream && !await refresh()) return false
     if(revision!==viewRevision.value) return false
     if(previousWindow !== windowId.value || previousWidth !== canvas.value?.width || previousHeight !== canvas.value?.height) { error.value='窗口已变化，画面已刷新，请重新选择操作位置'; return false }
     const {data}=await api.post<ClipboardResult>('/desktop-windows/input',{window_id:requestedWindow,token:inputToken.value,...payload},{timeout:15000})
@@ -565,7 +568,20 @@ function pagePaste(event:ClipboardEvent) {
 function pageKeyboard(event:KeyboardEvent) {
   if(event.target!==canvas.value && isRemoteClipboardTarget(event)) keyboard(event)
 }
-onMounted(async()=>{document.addEventListener('paste',pagePaste); document.addEventListener('keydown',pageKeyboard); document.addEventListener('visibilitychange',visibilityChanged); stageObserver=new ResizeObserver(()=>{cancelAnimationFrame(stageFrame); stageFrame=requestAnimationFrame(fitCanvas)}); if(stage.value) stageObserver.observe(stage.value); try {streamAvailable.value=(await api.get('/desktop-windows/stream/status')).data.available}catch{} await loadWindows(); schedule()})
+onMounted(async()=>{
+  document.addEventListener('paste',pagePaste);document.addEventListener('keydown',pageKeyboard);document.addEventListener('visibilitychange',visibilityChanged)
+  stageObserver=new ResizeObserver(()=>{cancelAnimationFrame(stageFrame);stageFrame=requestAnimationFrame(fitCanvas)})
+  if(stage.value) stageObserver.observe(stage.value)
+  // A backend reload must not permanently hide live mode after one failed GET.
+  for(let attempt=0;attempt<3 && !disposed;attempt++) {
+    try {streamAvailable.value=(await api.get('/desktop-windows/stream/status')).data.available;break}
+    catch {if(attempt<2) await new Promise(resolve=>setTimeout(resolve,750*(attempt+1)))}
+  }
+  if(disposed) return
+  await loadWindows()
+  if(!windows.value.length && error.value && !disposed) {await new Promise(resolve=>setTimeout(resolve,1000));if(!disposed) await loadWindows()}
+  schedule()
+})
 onBeforeUnmount(()=>{disposed=true;stopStream(); observationRevision++; document.removeEventListener('paste',pagePaste); document.removeEventListener('keydown',pageKeyboard); document.removeEventListener('visibilitychange',visibilityChanged); stageObserver?.disconnect(); cancelAnimationFrame(stageFrame); for(const controller of frameControllers.values()) controller.abort(); clearGestures(); clearTimeout(timer); clearTimeout(later)})
 </script>
 <template>

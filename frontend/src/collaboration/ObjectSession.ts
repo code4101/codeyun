@@ -290,7 +290,7 @@ export class ObjectSession {
     if (!this.connected || this.socket?.readyState !== WebSocket.OPEN) return Promise.reject(new Error('协作连接尚未恢复'));
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.requests.delete(id); reject(new Error('协作响应超时，正在重新同步')); this.socket?.close(); }, 10000);
+      const timer = setTimeout(() => { this.requests.delete(id); reject(new Error('协作响应超时，正在重新同步')); this.socket?.close(); }, 30_000);
       this.requests.set(id, { resolve, reject, timer }); this.socket!.send(JSON.stringify({ ...payload, id }));
     });
   }

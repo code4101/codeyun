@@ -8,14 +8,16 @@ export const getDeviceEntryPath = (entryId: string, path = '') => {
   return `/device-entries/${entryId}${normalizedPath}`;
 };
 
-// Default instance (Local Backend)
+export const DEFAULT_API_TIMEOUT_MS = 30_000;
+
+// 公网请求经隧道回源，统一容忍 30 秒传输长尾；耗时任务可单独覆盖。
 const api = axios.create({
   baseURL: '/api', // Proxied to http://127.0.0.1:8000 via Vite proxy or similar
-  timeout: 10000,
+  timeout: DEFAULT_API_TIMEOUT_MS,
 });
 
 function timeoutMessage(milliseconds: number | undefined): string {
-  const seconds = Math.max(1, Math.round((milliseconds || 10000) / 1000));
+  const seconds = Math.max(1, Math.round((milliseconds || DEFAULT_API_TIMEOUT_MS) / 1000));
   if (seconds < 60) return `请求超过 ${seconds} 秒仍未完成，请稍后重试`;
   const minutes = Math.max(1, Math.round(seconds / 60));
   return `请求超过 ${minutes} 分钟仍未完成，请稍后重试`;

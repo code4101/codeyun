@@ -364,11 +364,24 @@ def _should_skip_user_message(text: str) -> bool:
     return normalized.startswith("<environment_context>") and normalized.endswith("</environment_context>")
 
 
+@contextmanager
+def _open_rollout_text(rollout_path: Path):
+    """Stream native plain or Zstandard archived JSONL without unpacking a copy."""
+    if rollout_path.suffix == ".zst":
+        import zstandard
+
+        with zstandard.open(rollout_path, "rt", encoding="utf-8") as handle:
+            yield handle
+    else:
+        with rollout_path.open("r", encoding="utf-8") as handle:
+            yield handle
+
+
 def _iter_rollout_message_entries(rollout_path: Path):
     if not rollout_path.exists():
         raise FileNotFoundError(f"未找到会话 JSONL：{rollout_path}")
 
-    with rollout_path.open("r", encoding="utf-8") as handle:
+    with _open_rollout_text(rollout_path) as handle:
         for raw_line in handle:
             line = raw_line.strip()
             if not line:
@@ -1248,6 +1261,8 @@ def _ensure_codex_text_cache(
     session: Session | None = None,
     *,
     refresh_rollouts: bool | Literal["dirty"] = True,
+    rollouts_updated_after: float | None = None,
+    rollouts_created_before: float | None = None,
 ) -> dict[str, Any]:
     """Stage source data without a write transaction, then publish atomically.
 
@@ -1255,6 +1270,9 @@ def _ensure_codex_text_cache(
     are never flushed, committed or rolled back. Cross-process publication is
     serialized per engine/root. Busy admission and SQLite writer contention are
     bounded and explicit; neither condition silently returns stale data.
+    Daily callers restrict rollout reads by thread lifetime: last activity must
+    reach the day's start and creation must precede its exclusive end. Unknown
+    timestamps remain candidates; later unrestricted reads still refresh them.
     """
     root_path, default_root_dir = _resolve_codex_root_dir(root_dir)
     root_key = _path_match_key(str(root_path)) or str(root_path)
@@ -1313,6 +1331,16 @@ def _ensure_codex_text_cache(
             rollout_signatures = {}
             if refresh_rollouts:
                 for key, row in rows.items():
+                    # A daily read only needs threads that could overlap its day.
+                    # Use last activity, so old threads resumed today stay included.
+                    updated_at = _parse_timestamp_seconds(row.updated_at_source)
+                    if (rollouts_updated_after is not None and updated_at is not None
+                            and updated_at < rollouts_updated_after):
+                        continue
+                    created_at = _parse_timestamp_seconds(row.created_at_source)
+                    if (rollouts_created_before is not None and created_at is not None
+                            and created_at >= rollouts_created_before):
+                        continue
                     if refresh_rollouts == "dirty" and key not in dirty:
                         continue
                     path = Path(row.rollout_path) if row.rollout_path else None
@@ -1326,9 +1354,11 @@ def _ensure_codex_text_cache(
                     turns = _build_thread_turns(summary, _build_group_stub(summary), messages)
                     staged[key] = (sig, messages, turns)
             def verify_sources():
-                if any(_file_signature(paths[name]) != sig for name, sig in signatures.items()) or any(
-                        _file_signature(path) != sig for path, sig in rollout_signatures.items()):
-                    raise CodexCacheSourceChangedError("refresh_source_changed: retry with a new source snapshot")
+                changed = [paths[name].name for name, sig in signatures.items() if _file_signature(paths[name]) != sig]
+                changed.extend(path.name for path, sig in rollout_signatures.items() if _file_signature(path) != sig)
+                if changed:
+                    raise CodexCacheSourceChangedError(
+                        "refresh_source_changed: retry with a new source snapshot: " + ", ".join(changed[:5]))
             verify_sources()
             if not metadata_changed and not staged:
                 return context
@@ -1449,7 +1479,7 @@ def read_codex_completed_turns(thread_id: str, *, root_dir: str | None = None) -
     else:
         _, thread = _resolve_thread_record(root_dir, thread_id)
     results = []
-    with Path(thread['rollout_path']).open(encoding='utf-8') as source:
+    with _open_rollout_text(Path(thread['rollout_path'])) as source:
         for line in source:
             try:
                 event = json.loads(line)
@@ -2018,7 +2048,16 @@ def _collect_codex_daily_summary_source(
     user_id: int | None = None,
     session: Session | None = None,
 ) -> dict[str, Any]:
-    context = _ensure_codex_text_cache(root_dir, session=session)
+    _, _, _, day_start_at, day_end_at = _resolve_codex_daily_summary_range(target_date_text)
+    for attempt in range(3):
+        try:
+            context = _ensure_codex_text_cache(
+                root_dir, session=session, rollouts_updated_after=day_start_at,
+                rollouts_created_before=day_end_at)
+            break
+        except CodexCacheSourceChangedError:
+            if attempt == 2:
+                raise
     return _collect_codex_daily_summary_source_from_context(
         context,
         target_date_text,

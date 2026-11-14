@@ -99,8 +99,11 @@ class LundaoTaskMixin:
             raise RuntimeError("缺少论道_座位资产树路径，无法执行作业")
         context = self._behavior_tree_context(ctx, asset_tree_path, stop_event=stop_event)
 
-        scene_match = yield from context.wait_scene([69, 34, 661, 296, 297, 298, 371, 372, 375, 329, 301, 303, 318, 304, 391, 52, 53], wait=5.0)
+        scene_match = yield from context.wait_scene([69, 34, 661, 296, 297, 298, 371, 372, 375, 329, 301, 303, 318, 304, 391, 52, 53, 47], wait=5.0)
         (scene_id, _score, frame) = (scene_match.scene_id, scene_match.score, scene_match.frame_data_url)
+        scene_id = self._daily_lundao_kick_confirmation_identity(context, scene_id, frame)
+        if scene_id == 47:
+            raise RuntimeError('论道_座位：当前提示不是已核验的请离确认，保留现场：' + context.ocr_text(frame))
         # Candidate-set scoring can project a real world frame onto #69 when
         # current-scene closure candidates are included.  Before treating that broad result as
         # authorization to scroll the daily list, arbitrate #69 vs #34 again
@@ -1533,11 +1536,12 @@ class LundaoTaskMixin:
         # own kick/battle transaction.
         battle_replay = None
         transaction_id = uuid.uuid4().hex
-        _wait_scene_match = yield from context.wait_scene([297, 298, 371, 372, 303, 375], wait=5.0, required=False)
+        _wait_scene_match = yield from context.wait_scene([297, 298, 371, 372, 303, 375, 47], wait=5.0, required=False)
         (scene_id, score, _frame) = (
             (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
             if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
         )
+        scene_id = self._daily_lundao_kick_confirmation_identity(context, scene_id, _frame)
         if scene_id == 297:
             selection = self._select_daily_lundao_kick_target()
             if not selection.get("ok"):
@@ -1815,6 +1819,20 @@ class LundaoTaskMixin:
             f"{DEFAULT_OCR_NAME_SIMILARITY_THRESHOLD:.0%}，已停止且未点击"
         )
 
+    def _daily_lundao_kick_confirmation_identity(self, context: Any, scene_id: int | None, frame: str) -> int | None:
+        """A generic prompt may win visual similarity over a known kick dialog.
+
+        Only this business boundary can interpret it: require #372's dedicated
+        identity on the exact observed frame, never infer permission from #47.
+        This also preserves a visible confirmation across whole-Job reentry.
+        """
+        if scene_id == 47:
+            matched, score, _ = context.match_view(372, frame_data_url=frame)
+            if matched and score >= 100.0:
+                self._log('detail', '论道_座位：通用提示同帧通过 #372 专用请离确认身份 100%')
+                return 372
+        return scene_id
+
     def _confirm_daily_lundao_kick_request(self, context: Any, *, start_scene: int | None = None, transaction_id: str | None = None):
         """忽略过渡帧，依次在 #371 发起请离、在 #372 确认。"""
         if start_scene is None:
@@ -1855,6 +1873,9 @@ class LundaoTaskMixin:
                     label=f"论道_座位：第 {attempt}/3 次点击请他让座后确认来源或落点",
                 )
                 start_scene = observed_scene_id(observed)
+                start_scene = self._daily_lundao_kick_confirmation_identity(
+                    context, start_scene, observed.frame_data_url,
+                )
                 if start_scene == 47:
                     # A generic guard must not cancel a business confirmation
                     # or erase a rejection before this transaction consumes it.

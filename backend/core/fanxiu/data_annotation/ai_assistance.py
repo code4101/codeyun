@@ -49,10 +49,28 @@ def assistance_enabled(settings: dict) -> bool:
     return bool(settings.get('job_group_enabled') and settings.get('behavior_tree_enabled', True))
 
 
+def bound_maintenance_agent(scheduler_settings_path: Path | None = None) -> dict | None:
+    if scheduler_settings_path is not None and Path(scheduler_settings_path).resolve() != _settings_path(None).resolve():
+        return None
+    from backend.core.runtime.maintenance_agent import maintenance_binding
+    return maintenance_binding('凡修')
+
+
 def read_ai_assistance_status(*, scheduler_settings_path: Path | None = None) -> dict:
     """Read persisted handoff diagnostics without launching AI or touching game."""
     path = _settings_path(scheduler_settings_path)
-    return read_data_annotation_json(path.with_name('ai_assistance.json'), {}) or {}
+    state = read_data_annotation_json(path.with_name('ai_assistance.json'), {}) or {}
+    binding = bound_maintenance_agent(scheduler_settings_path)
+    if binding:
+        from backend.core.settings import get_settings
+        from lingnet.store import Store
+        store = Store(get_settings().data_dir / 'lingnet' / 'lingnet.db')
+        owner = store.chat_execution_owner('codex', binding['session_id'])
+        return {**state, 'historical_dispatch': state.get('dispatch'), 'status': 'bound',
+                'agent_status': 'running' if owner else 'idle', 'agent_session_id': binding['session_id'],
+                'dispatch': {'provider': 'codex', 'resource': 'lingnet', 'transport': 'lingnet',
+                             'session_id': binding['session_id']}, 'maintenance_agent': binding}
+    return state
 
 
 def verify_engineering_control_returned(record: dict) -> tuple[bool, str]:
@@ -148,6 +166,8 @@ def refresh_ai_assistance_status(*, scheduler_settings_path: Path | None = None)
     Use after reconnecting the desktop or inspecting a repair. Failed reads
     preserve the owner, expose the transport cause, and do not start cooldown.
     """
+    if bound_maintenance_agent(scheduler_settings_path):
+        return read_ai_assistance_status(scheduler_settings_path=scheduler_settings_path)
     path = _settings_path(scheduler_settings_path)
     with assistance_control_lock(path):
         state = read_ai_assistance_status(scheduler_settings_path=path)
@@ -225,12 +245,15 @@ def request_ai_assistance(
     """
     decision = {} if decision is None else decision
 
-    if scheduler_settings_path is None:
-        from backend.core.runtime.maintenance_agent import maintenance_binding, notify_maintenance_agent
-        if maintenance_binding('凡修'):
-            delivery = notify_maintenance_agent('凡修', _same_session_incident_prompt(request))
-            decision.update(reason='bound_maintenance_agent', retry_after=None, delivery=delivery)
+    binding = bound_maintenance_agent(scheduler_settings_path)
+    if binding:
+        if binding.get('enabled') is False:
+            decision.update(reason='bound_maintenance_paused', retry_after=None)
             return None
+        from backend.core.runtime.maintenance_agent import notify_maintenance_agent
+        delivery = notify_maintenance_agent('凡修', _same_session_incident_prompt(request))
+        decision.update(reason='bound_maintenance_agent', retry_after=None, delivery=delivery)
+        return None
 
     def suppressed(reason: str, retry_after: float | None = None) -> None:
         decision.update(reason=reason, retry_after=retry_after)

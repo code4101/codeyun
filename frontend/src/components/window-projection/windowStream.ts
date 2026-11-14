@@ -97,7 +97,7 @@ export class WindowStream {
       if(crop) {
         this.mismatchSince=0
         if(this.canvas.width!==crop.width || this.canvas.height!==crop.height) {this.canvas.width=crop.width;this.canvas.height=crop.height}
-        this.canvas.getContext('2d')?.drawImage(video,crop.x,crop.y,crop.width,crop.height,0,0,crop.width,crop.height)
+        this.canvas.getContext('2d')?.drawImage(video,crop.x,crop.y,crop.source_width??crop.width,crop.source_height??crop.height,0,0,crop.width,crop.height)
         this.firstFrame=true
         if(this.presentedMetadata!==metadata) {this.presentedMetadata=metadata;this.onMetadata(metadata)}
       } else {

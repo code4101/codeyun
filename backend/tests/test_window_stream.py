@@ -16,6 +16,13 @@ def test_padded_cropped_capture_keeps_client_origin():
     assert (row['x'],row['y'],row['width'],row['height']) == (4,30,960,640)
 
 
+def test_chrome_custom_title_border_does_not_shift_client_input():
+    rows=streams.capture_layouts((10,70,986,830),(18,70,978,822),(17,70,979,823),
+        border_x=4,border_y=4,border_top=1,resizable=True)
+    row=next(r for r in rows if r['frame_width']==976 and r['frame_height']==755)
+    assert (row['x'],row['y'],row['width'],row['height']) == (4,-1,960,752)
+
+
 def test_duplicate_titles_are_rejected_before_native_capture(monkeypatch):
     service=streams.WindowStreamService()
     monkeypatch.setattr(streams,'window_metadata',lambda _: {'title':'same'})

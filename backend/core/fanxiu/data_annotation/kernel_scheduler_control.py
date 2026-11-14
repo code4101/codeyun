@@ -1978,6 +1978,15 @@ def _claim_incident_ai_control(
     if not (isinstance(hold, dict) and hold.get("status") == "active"
             and hold.get("kind") == "runtime_error" and hold.get("engineering_origin") is True):
         return None, "incident_hold_not_active"
+    from .ai_assistance import bound_maintenance_agent
+    if bound_maintenance_agent(scheduler_settings_path):
+        from backend.core.runtime.maintenance_agent import maintenance_caller_identity
+        owner = maintenance_caller_identity('凡修')
+        if owner is None:
+            return None, 'not_bound_maintenance_worker'
+        owner['claimed_at'] = time.time()
+        record_world_discovery(hold_key, {**hold, 'ai_control_owner': owner}, path=world_facts_path)
+        return owner, 'bound_maintenance_owner_claimed'
     dispatch_id = str(hold.get("dispatch_id") or "")
     if hold.get("launch_status") != "launched" or not dispatch_id:
         return None, "incident_dispatch_unbound"
@@ -2809,9 +2818,13 @@ def _higher_level_due_task_for_attempt(
         return None
     if str(running_task.get("last_result") or "") != "running":
         return None
-    # Redpacket card selection through safe world exit has no synchronized
-    # checkpoint. Let the Cell finish before dispatching a higher-level job.
-    if running_task.get("task_type") == "daily_redpacket":
+    # These jobs have no synchronized checkpoint from selection/battle through
+    # verified world exit. Xuanhuang's liveness lease can outlive battle frames
+    # while #86 is still confirming exit. Priority does not make that boundary
+    # safe: drain the bounded whole Job before dispatching the higher-level one.
+    # Lingta starts a native countdown/battle chain that continues after Python
+    # stops; interrupting its observer does not transfer ownership of the game.
+    if running_task.get("task_type") in {"daily_redpacket", "daily_xuanhuang", "lingta_challenge"}:
         return None
     running_level = scheduler_task_dispatch_level(running_task)
     excluded_ids = {
@@ -2850,6 +2863,12 @@ def _task_terminal_payload_from_cell(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def _task_result_from_cell(result: dict[str, Any]) -> tuple[str, str]:
+    # Jupyter reports an interrupt as an error reply with ename=KeyboardInterrupt.
+    # Preserve that native terminal even if the interrupt caller timed out before
+    # recording its acknowledgement; an interrupted attempt restores its trigger
+    # and must not become a runtime-error hold or a technical retry delay.
+    if result.get("status") == "interrupted" or result.get("error_type") == "KeyboardInterrupt":
+        return "interrupted", str(result.get("message") or "Cell 执行已中断")
     if str(result.get("status") or "error") != "success":
         return "error", str(result.get("error") or result.get("message") or "Cell 执行失败")
     payload = _task_terminal_payload_from_cell(result)

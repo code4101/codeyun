@@ -2928,9 +2928,26 @@ class BehaviorTreeContext(XianqiaoTrialActions, AutomationContext):
             if match is not None or time.monotonic() >= deadline:
                 return match
 
+        def observe_search_frame():
+            # OCR must read the owned page, not a notice covering its list.
+            # Use the same scene/popup boundary as navigation and guarded
+            # clicks; reuse its fact frame instead of capturing behind it.
+            # An explicitly supplied frame above remains pure same-frame OCR.
+            if target_view.id is None:
+                return self.cur_frame(update=True)
+            observed = yield from self.wait_scene(
+                [target_view.id], wait=5.0,
+                label=f"OCR 搜索 {normalized_targets[0]} 前页面守护",
+            )
+            if observed.scene_id != target_view.id:
+                raise RuntimeError(
+                    f"OCR 搜索要求 #{target_view.id}，当前 #{observed.scene_id}；未读取或点击目标"
+                )
+            return observed.frame_data_url
+
         if loadable_shape is None:
             while True:
-                frame = self.cur_frame(update=True)
+                frame = yield from observe_search_frame()
                 match = find_in_frame(frame)
                 if match is not None or time.monotonic() >= deadline:
                     return match
@@ -2950,7 +2967,7 @@ class BehaviorTreeContext(XianqiaoTrialActions, AutomationContext):
                 unchanged_before_frame: str | None = None
                 unchanged_observations = 0
                 for scroll_index in range(scroll_limit + 1):
-                    frame = self.cur_frame(update=True)
+                    frame = yield from observe_search_frame()
                     # Even a visually "unchanged" scroll may reveal new rows.
                     # Always search its resulting frame before deciding to turn.
                     match = find_in_frame(frame)

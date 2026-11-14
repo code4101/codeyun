@@ -11,6 +11,57 @@ from backend.models import AppSetting, User
 from backend.plugins.modules.lingnet import CodeYunHost
 
 
+def test_resource_model_catalog_initial_incremental_and_empty_selection(engine):
+    with Session(engine) as session:
+        user = User(username='catalog-owner', hashed_password='x', is_superuser=True, is_active=True)
+        session.add(user)
+        session.commit()
+        save_user_ai_chat_provider_config(session, user.id, 'openai', api_key='fake-key', preferred_models=['gpt-6'])
+    host = CodeYunHost()
+    catalog = ['gpt-6', 'gpt-6.1', 'gpt-6.1-20261101', 'text-embedding-3-large', 'gpt-image-2']
+    saved = host.save_resource('openai', {'discovered_models': catalog})
+    assert set(saved['model_catalog']['available']) == set(catalog)
+    assert len(saved['models']) < len(catalog)
+    assert 'text-embedding-3-large' not in saved['models']
+    host.save_resource('openai', {'models': []})
+    assert next(r for r in host.list_resources() if r['id'] == 'openai')['models'] == []
+    assert host.save_resource('openai', {'discovered_models': catalog})['models'] == []
+    updated = host.save_resource('openai', {'discovered_models': [*catalog, 'gpt-6.2']})
+    assert updated['models'] == ['gpt-6.2']
+    host.save_resource('openai', {'models': []})
+    host.save_resource('openai', {'discovered_models': catalog})
+    assert host.save_resource('openai', {'discovered_models': [*catalog, 'gpt-6.2']})['models'] == []
+    with pytest.raises(ValueError, match='空模型目录'):
+        host.save_resource('openai', {'discovered_models': []})
+    assert len(host.get_resource('openai')['model_catalog']['available']) == len(catalog) + 1
+
+
+def test_initial_resource_models_are_small_and_skip_specialized_snapshots():
+    from backend.core.ai.resource_model_catalog import merge_resource_model_catalog
+    models = ['gpt-6', 'gpt-6.1', 'gpt-6.1-20261101', 'gpt-image-2',
+              'text-embedding-3-large', 'whisper-1', 'claude-opus-4-6', 'deepseek-v4']
+    catalog, enabled = merge_resource_model_catalog({}, models, [])
+    assert set(enabled) == {'gpt-6.1', 'claude-opus-4-6', 'deepseek-v4'}
+    assert set(catalog['available']) == set(models)
+
+
+def test_key_model_catalog_keeps_identity_after_clearing(engine):
+    from backend.core.ai.chat_user_config import update_user_ai_chat_provider_api_key
+    with Session(engine) as session:
+        user = User(username='key-owner', hashed_password='x', is_superuser=True, is_active=True)
+        session.add(user)
+        session.commit()
+        config = save_user_ai_chat_provider_config(session, user.id, 'openai', api_key='fake-key', api_key_label='one')
+        update_user_ai_chat_provider_api_key(session, user.id, 'openai', config['active_key_id'], models=['gpt-6'])
+    h = CodeYunHost()
+    resource = next(r for r in h.list_resources() if r['id'] == 'openai-one')
+    h.save_resource(resource['id'], {'discovered_models': ['gpt-6', 'gpt-6.1']})
+    saved = h.save_resource(resource['id'], {'models': []})
+    assert saved['id'] == resource['id']
+    assert saved['models'] == []
+    assert h.get_resource(resource['id'])['models'] == []
+
+
 @pytest.fixture
 def engine(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)

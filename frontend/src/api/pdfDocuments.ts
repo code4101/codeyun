@@ -488,7 +488,7 @@ export async function fetchPdfOutline(pdfId: number) {
 }
 
 export async function renewPdfReaderLease(pdfId: number) {
-  await api.post(`/pdf-documents/${pdfId}/outline/reader-lease`, {}, {timeout: 10000});
+  await api.post(`/pdf-documents/${pdfId}/outline/reader-lease`, {});
 }
 
 export async function savePdfOutline(pdfId: number, revision: string, entries: PdfOutlineEntry[]) {

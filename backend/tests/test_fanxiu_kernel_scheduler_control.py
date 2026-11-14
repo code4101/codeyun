@@ -24,6 +24,20 @@ def _file_fingerprint(path):
     return hashlib.sha256(payload).hexdigest(), path.stat().st_mtime_ns, len(payload)
 
 
+@pytest.mark.parametrize('terminal', [
+    {'status': 'error', 'error_type': 'KeyboardInterrupt', 'message': 'KeyboardInterrupt: '},
+    {'status': 'interrupted', 'message': 'Cell 已中断'},
+])
+def test_native_interrupt_remains_interrupted_without_preemption_ack(terminal):
+    assert kernel_scheduler_control._task_result_from_cell(terminal) == ('interrupted', terminal['message'])
+
+
+def test_error_text_alone_does_not_claim_native_interrupt():
+    assert kernel_scheduler_control._task_result_from_cell(
+        {'status': 'error', 'error_type': 'RuntimeError', 'error': 'KeyboardInterrupt: upstream text'},
+    ) == ('error', 'KeyboardInterrupt: upstream text')
+
+
 def test_read_scheduler_tasks_projects_repairs_without_persisting(monkeypatch, tmp_path):
     scheduler_path = tmp_path / "scheduler_tasks.json"
     world_facts_path = tmp_path / "world_facts.json"
@@ -1702,9 +1716,10 @@ def test_scheduler_same_level_due_task_does_not_preempt_live_attempt(monkeypatch
     assert candidate is None
 
 
-def test_scheduler_defers_higher_level_preemption_only_for_redpacket(monkeypatch):
+@pytest.mark.parametrize('task_type', ['daily_redpacket', 'daily_xuanhuang', 'lingta_challenge'])
+def test_scheduler_defers_preemption_without_safe_checkpoint(monkeypatch, task_type):
     control = kernel_scheduler_control
-    running = {"id": "running", "task_type": "daily_redpacket", "dispatch_level": 0,
+    running = {"id": "running", "task_type": task_type, "dispatch_level": 0,
                "last_result": "running", "attempt_id": "attempt-a"}
     due = {"id": "due", "task_type": "daily_mozu", "dispatch_level": 1}
     monkeypatch.setattr(control, "read_scheduler_settings", lambda **_: {"job_group_enabled": True, "time_sequence": {}})
@@ -2122,6 +2137,15 @@ def test_scheduler_does_not_trust_terminal_from_previous_kernel_generation(monke
 
 
 def test_scheduler_reconciles_authoritative_execution_failure_as_error(monkeypatch, tmp_path):
+    # Reconciliation also reports detached engineering failures. Isolate that
+    # boundary along with world facts, so this contract test cannot close the
+    # live dispatch gate or wake the production maintainer.
+    settings_path = tmp_path / 'scheduler_settings.json'
+    settings_path.write_text('{"job_group_enabled":true,"behavior_tree_enabled":true}', encoding='utf-8')
+    monkeypatch.setattr(
+        'backend.core.fanxiu.data_annotation.ai_assistance.request_ai_assistance',
+        lambda *_args, **_kwargs: None,
+    )
     class FixedDateTime(real_datetime):
         @classmethod
         def now(cls, tz=None):
@@ -2156,7 +2180,8 @@ def test_scheduler_reconciles_authoritative_execution_failure_as_error(monkeypat
     monkeypatch.setattr(kernel_scheduler_control, "record_scheduler_task_fact", lambda *_args, **_kwargs: None)
 
     assert kernel_scheduler_control.reconcile_stale_scheduler_attempts(
-        tasks, world_facts_path=tmp_path / 'world-facts.json') is True
+        tasks, world_facts_path=tmp_path / 'world-facts.json',
+        scheduler_settings_path=settings_path) is True
     assert tasks[0]["last_result"] == "error"
     assert tasks[0]["last_message"] == "行为树任务超时：超过 600 秒"
     assert tasks[0]["next_time"] == "2026-08-22 13:20:00"

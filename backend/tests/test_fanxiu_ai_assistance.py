@@ -24,6 +24,14 @@ def test_bound_maintainer_notifies_original_conversation_without_cli(monkeypatch
     assert delivered[0][0] == '凡修'
 
 
+def test_paused_bound_maintainer_does_not_fall_back_to_another_cli(monkeypatch):
+    monkeypatch.setattr(assistance, 'bound_maintenance_agent', lambda path=None: {'enabled': False})
+    monkeypatch.setattr(assistance, 'escalate_to_codex', lambda request: pytest.fail('paused means no fallback agent'))
+    decision = {}
+    assert assistance.request_ai_assistance(CodexEscalationRequest('error', 'failed', 'repair'), decision=decision) is None
+    assert decision['reason'] == 'bound_maintenance_paused'
+
+
 @pytest.fixture
 def gate(tmp_path, monkeypatch):
     path = tmp_path / 'settings.json'

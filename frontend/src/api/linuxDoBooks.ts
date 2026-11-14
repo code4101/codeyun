@@ -1,6 +1,6 @@
 import api from './index'
 
-// 整本正文和内嵌资源可能达数 MB，公网或安全浏览器的传输可能超过默认 10 秒。
+// 整本正文和内嵌资源可能达数 MB，公网或安全浏览器的传输可能超过默认 30 秒。
 const EBOOK_READ_TIMEOUT_MS = 60_000
 
 export interface EbookSourceSyncReport {

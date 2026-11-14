@@ -48,6 +48,66 @@ def change_source(root,title='Refreshed'):
         db.execute('UPDATE threads SET title=?',(title,))
 
 
+def test_compressed_archive_preserves_messages_and_native_completion(refresh):
+    import zstandard
+
+    _, root, rollout = refresh
+    compressed = rollout.with_suffix('.jsonl.zst')
+    # Concatenated frames exercise streaming archives, including non-ASCII text.
+    raw = rollout.read_bytes().replace(b'question', '归档问题'.encode('utf-8'))
+    lines = raw.splitlines(keepends=True)
+    compressor = zstandard.ZstdCompressor()
+    compressed.write_bytes(b''.join(compressor.compress(line) for line in lines))
+    with sqlite3.connect(root / 'state_5.sqlite') as db:
+        db.execute('UPDATE threads SET rollout_path=?', (str(compressed),))
+    detail = sessions.build_codex_thread_detail(str(root), 'thread')
+    assert detail['message_count'] == 2
+    assert detail['messages'][0]['text'] == '归档问题'
+    completed = sessions.read_codex_completed_turns('thread', root_dir=str(root))
+    assert completed[0]['turn_id'] == 'turn-native'
+
+
+def test_daily_source_reads_resumed_threads_without_opening_older_archives(refresh):
+    from datetime import datetime, timezone
+
+    _, root, _ = refresh
+    updated = datetime(2026, 10, 10, 2, tzinfo=timezone.utc).timestamp()
+    missing = root / 'unrelated-old.jsonl.zst'
+    # An old archive must not be decoded during today's daily refresh.
+    missing.write_bytes(b'not a zstd stream')
+    with sqlite3.connect(root / 'state_5.sqlite') as db:
+        db.execute('UPDATE threads SET updated_at=?', (updated,))
+        db.execute('INSERT INTO threads VALUES (?,?,?,?,?,?,?,?)',
+                   ('old', str(missing), 50., 99., str(root), 'old', 1, 'old'))
+        db.execute('INSERT INTO threads VALUES (?,?,?,?,?,?,?,?)',
+                   ('future', str(missing), updated + 86400, updated + 86401,
+                    str(root), 'future', 0, 'future'))
+    result = sessions.collect_codex_daily_summary_source(str(root), '2026-10-10')
+    assert result['thread_count'] == 1
+    assert result['turn_count'] == 1
+
+
+@pytest.mark.parametrize('changes', [1, 3])
+def test_daily_source_retries_source_changes_with_a_bound(refresh, monkeypatch, changes):
+    _, root, _ = refresh
+    original = sessions._ensure_codex_text_cache
+    attempts = []
+
+    def refresh_changing_source(*args, **kwargs):
+        attempts.append(None)
+        if len(attempts) <= changes:
+            raise sessions.CodexCacheSourceChangedError('source appended')
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(sessions, '_ensure_codex_text_cache', refresh_changing_source)
+    if changes == 3:
+        with pytest.raises(sessions.CodexCacheSourceChangedError):
+            sessions.collect_codex_daily_summary_source(str(root), '2026-10-10')
+    else:
+        assert sessions.collect_codex_daily_summary_source(str(root), '2026-10-10')['turn_count'] == 0
+    assert len(attempts) == min(changes + 1, 3)
+
+
 def test_original_public_detail_keeps_dirty_caller_and_returns_fresh_cache(refresh):
     bind,root,_=refresh
     first=sessions.build_codex_thread_detail(str(root),'thread')

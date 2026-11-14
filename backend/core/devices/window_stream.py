@@ -65,7 +65,11 @@ def capture_layouts(outer: tuple, client: tuple, extended: tuple, *, border_x: i
     for rect, stride_width in candidates:
         x, y = client[0]-rect[0], client[1]-rect[1]
         width, height = client[2]-client[0], client[3]-client[1]
-        if min(x, y) < 0 or x+width > stride_width or y+height > rect[3]-rect[1]:
+        # Chrome's custom title bar starts at the outer top edge. Upstream
+        # removes that one-pixel border, leaving client y=-1. Canvas clips this
+        # absent border into a one-pixel destination inset, preserving all
+        # native coordinates instead of shifting the entire client image.
+        if min(x, y) < -1 or x+width > stride_width+1 or y+height > rect[3]-rect[1]+1:
             continue
         row = dict(frame_width=stride_width, frame_height=rect[3]-rect[1], x=x, y=y, width=width, height=height)
         if row not in rows:

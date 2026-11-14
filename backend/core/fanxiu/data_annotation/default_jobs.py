@@ -1302,7 +1302,7 @@ def register_fanxiu_default_jobs(*, force: bool = False) -> None:
         context = runner._behavior_tree_context(ctx, stop_event=stop_event)
         current_fact_scene_ids = (
             20, 34, 661, 69, 296, 297, 298, 371, 372, 375, 295,
-            329, 301, 302, 303, 318, 304, 391, 52, 53,
+            329, 301, 302, 303, 318, 304, 391, 52, 53, 47,
         )
         # 弹窗确认后可能短暂出现地图过渡页。等待业务落点，不能依据
         # 单帧兜底结果启动回世界导航，否则随后出现的 #301 会被错误退出。

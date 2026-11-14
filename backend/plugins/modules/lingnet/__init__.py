@@ -41,10 +41,15 @@ class CodeYunHost(Host):
         if name != '凡修':
             return {}
         from backend.core.fanxiu.data_annotation.kernel_scheduler_control import (
-            read_scheduler_settings, active_dispatch_holds)
+            read_scheduler_settings, active_dispatch_holds, kernel_scheduler_status)
         holds = active_dispatch_holds()
-        return {'engineering': bool(read_scheduler_settings().get('job_group_enabled')),
-                'error': '；'.join(str(hold.get('reason') or hold.get('label')) for hold in holds.values())}
+        engineering = bool(read_scheduler_settings().get('job_group_enabled'))
+        error = '；'.join(str(hold.get('reason') or hold.get('label')) for hold in holds.values())
+        if not engineering and not error:
+            status = kernel_scheduler_status()
+            if not status.get('running') and status.get('kernel', {}).get('execution_state') != 'busy':
+                error = '维护会话已空闲，但工程运行权尚未归还：核验原作业终态并完成交接，不能停在无人运行状态。'
+        return {'engineering': engineering, 'error': error}
 
     def data_dir(self) -> Path:
         from backend.core.settings import get_settings
@@ -149,6 +154,7 @@ def _resource_owner_id(session: Any) -> int | None:
 
 
 def _model_resource_items(session: Any, user_id: int) -> list[dict[str, Any]]:
+    from backend.core.ai.resource_model_catalog import read_resource_model_catalog
     from backend.core.ai.chat import list_ai_provider_summaries
     from backend.core.ai.chat_user_config import (
         list_user_ai_chat_custom_provider_configs,
@@ -187,7 +193,11 @@ def _model_resource_items(session: Any, user_id: int) -> list[dict[str, Any]]:
             "_provider_id": provider_id,
             "_key_id": None,
         }
-        if not config.get("has_key_models"):
+        # 勾选清空后仍保持 Key 级资源身份，不能因空清单塌缩成整个供应商。
+        has_key_catalog = any(read_resource_model_catalog(session, user_id,
+            f"{provider_id}-{re.sub(r'[^a-z0-9]+', '-', (key['label'] or key['id']).lower()).strip('-') or key['id']}")
+            for key in config['keys'])
+        if not config.get("has_key_models") and not has_key_catalog:
             items.append(item)
             continue
         # 带 Key 级模型清单的来源按 Key 展开：资源 id = 来源 id-Key 标签
@@ -203,6 +213,13 @@ def _model_resource_items(session: Any, user_id: int) -> list[dict[str, Any]]:
                 "key_hint": key["masked_value"],
                 "_key_id": key["id"],
             })
+    for item in items:
+        catalog = read_resource_model_catalog(session, user_id, item['id'])
+        if catalog:
+            item['model_catalog'] = catalog
+            if catalog.get('empty_selection'):
+                item['models'] = []
+                item['default_model'] = ''
     return items
 
 
@@ -339,6 +356,19 @@ def _save_model_resource(resource_id: str, fields: dict[str, Any]) -> dict[str, 
         user_id = _resource_writer_id(session)
         if user_id is None:
             raise ValueError("本机没有可写入 AI 配置的超级管理员")
+        from backend.core.ai.resource_model_catalog import (
+            read_resource_model_catalog, save_resource_model_catalog, merge_resource_model_catalog)
+        catalog = read_resource_model_catalog(session, user_id, resource_id) if resource_id else {}
+        if fields.get('discovered_models') is not None:
+            current = next((r for r in _model_resource_items(session, user_id) if r['id'] == resource_id), None)
+            if current is None:
+                raise ValueError(f'资源不存在：{resource_id}')
+            catalog, models = merge_resource_model_catalog(catalog, fields['discovered_models'], current['models'])
+        elif models is not None and resource_id:
+            catalog = {**catalog, 'empty_selection': not models}
+            catalog.setdefault('available', list(models))
+            # 手工编辑不伪造接口更新时间；下次打开仍会按需发现完整目录。
+        pending_catalog = catalog if models is not None else None
         try:
             if not resource_id and fields.get("sibling"):
                 return _add_sibling_key(session, user_id, str(fields["sibling"]), str(fields.get("label") or ""), api_key, models)
@@ -394,6 +424,8 @@ def _save_model_resource(resource_id: str, fields: dict[str, Any]) -> dict[str, 
                     update_user_ai_chat_provider_api_key(session, user_id, provider_id, key_id, api_key=api_key)
         except AiChatUserConfigError as exc:
             raise ValueError(str(exc)) from exc
+        if pending_catalog is not None and resource_id:
+            save_resource_model_catalog(session, user_id, resource_id, pending_catalog)
         saved = next((entry for entry in _model_resource_items(session, user_id) if entry["id"] == resource_id), None)
         if saved is None:
             # 按 Key 展开的资源 id 由 Key 标签派生，改动后仍可按来源前缀找回

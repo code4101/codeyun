@@ -368,7 +368,6 @@ export const setFanxiuInfoWindowSettings = (
     .post<FanxiuInfoWindowControlStatus>(
       '/fanxiu/kernel-scheduler/info-window/settings',
       { entry_id: entryId, ...settings },
-      { timeout: 10000 },
     )
     .then(res => res.data);
 };

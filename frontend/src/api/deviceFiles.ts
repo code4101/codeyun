@@ -1,4 +1,4 @@
-import api, { getDeviceEntryPath } from '@/api';
+import api, { DEFAULT_API_TIMEOUT_MS, getDeviceEntryPath } from '@/api';
 import type { GalleryItemKind, GallerySortProgram } from '@/utils/imageGallery';
 import { monitorPolledTask, runLongTask, type LongTaskSnapshot } from '@/utils/longTask';
 import {
@@ -132,9 +132,9 @@ export interface DeviceMediaListing {
 
 const DEVICE_MEDIA_LIST_IDLE_TIMEOUT_MS = 30_000;
 const DEVICE_MEDIA_LIST_FAST_PATH_TIMEOUT_MS = 2_500;
-const DEVICE_MEDIA_LIST_DEFAULT_TIMEOUT_MS = 10_000;
+const DEVICE_MEDIA_LIST_DEFAULT_TIMEOUT_MS = DEFAULT_API_TIMEOUT_MS;
 const DEVICE_MEDIA_LIST_DUPLICATE_CLUSTER_TIMEOUT_MS = 120_000;
-const DEVICE_DIRECTORY_LIST_TIMEOUT_MS = 10_000;
+const DEVICE_DIRECTORY_LIST_TIMEOUT_MS = DEFAULT_API_TIMEOUT_MS;
 const DEVICE_DIRECTORY_LIST_FILESYSTEM_TIMEOUT_MS = 2_500;
 const DEVICE_DIRECTORY_LIST_FALLBACK_TIMEOUT_MS = 30_000;
 const DEVICE_DIRECTORY_LIST_FALLBACK_SORT_PROGRAM: DeviceDirectorySortProgram = {
