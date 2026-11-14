@@ -37,6 +37,15 @@ def require_lingnet_admin(
 class CodeYunHost(Host):
     name = "CodeYun"
 
+    def maintenance_observation(self, name: str) -> dict[str, Any]:
+        if name != '凡修':
+            return {}
+        from backend.core.fanxiu.data_annotation.kernel_scheduler_control import (
+            read_scheduler_settings, active_dispatch_holds)
+        holds = active_dispatch_holds()
+        return {'engineering': bool(read_scheduler_settings().get('job_group_enabled')),
+                'error': '；'.join(str(hold.get('reason') or hold.get('label')) for hold in holds.values())}
+
     def data_dir(self) -> Path:
         from backend.core.settings import get_settings
 

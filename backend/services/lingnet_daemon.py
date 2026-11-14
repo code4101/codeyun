@@ -21,8 +21,9 @@ def run_worker():
     def health():
         return {'identity': runtime_identity(), 'pid': os.getpid(), 'mode': 'independent'}
 
+    # 浏览器 SSE 可以永久保持连接；重启只等待有限时间，随后关闭观察者，独立 worker 仍运行。
     server = uvicorn.Server(uvicorn.Config(service.app, host='127.0.0.1', port=PORT,
-                                         loop='asyncio', access_log=False))
+                                         loop='asyncio', access_log=False, timeout_graceful_shutdown=5))
     service.on_idle_exit = lambda: setattr(server, 'should_exit', True)
     threading.Thread(target=service.watch_restart, daemon=True).start()
     server.run()

@@ -25,11 +25,13 @@ const route = useRoute()
 const data = ref<Collection[] | null>(null)
 const current = ref<PaperDetail | null>(null)
 const error = ref('')
+const loading = ref(false)
 let requestId = 0
 watch(() => route.params.paper, async (paper) => {
   const id = ++requestId
   error.value = ''
   current.value = null
+  loading.value = Boolean(paper)
   if (!paper) { data.value = []; return }
   data.value = []
   try {
@@ -37,6 +39,9 @@ watch(() => route.params.paper, async (paper) => {
     if (id === requestId) current.value = detail
   } catch (e) {
     if (id === requestId) error.value = errorMessage(e)
+  } finally {
+    // 旧请求结束时不能清除新论文的加载状态。
+    if (id === requestId) loading.value = false
   }
 }, { immediate: true })
 const key = computed(() => String(route.params.paper ?? ''))
@@ -70,11 +75,11 @@ const grid = ref<InstanceType<typeof SheetGrid> | null>(null)
 
 <template>
   <main class="papers" :class="{ fill: cur && !sub }">
-    <p v-if="error" class="status">加载失败：{{ error }}</p>
+    <p v-if="loading" class="status muted" role="status">正在加载论文…</p>
+    <p v-else-if="error" class="status" role="alert">加载失败：{{ error }}</p>
     <template v-else-if="data">
       <template v-if="key">
-        <p v-if="!cur" class="status">没有这篇论文</p>
-        <template v-else>
+        <template v-if="cur">
           <p v-if="sub === 'ref'" class="back"><RouterLink :to="`${BASE}/${cur.id}`">← 返回论文</RouterLink></p>
           <RefPaper v-if="sub === 'ref'" :paper="cur.id" :n="refN" />
           <p v-else-if="!cur.has_pdf" class="status muted">这篇论文尚无本地 PDF。</p>

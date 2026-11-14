@@ -9,6 +9,7 @@ import EditorTabs from '@/components/editor-workspace/EditorTabs.vue'
 import { dockWindowMenuItems, executeDockWindowCommand } from '@/components/editor-workspace/workspaceMenu'
 import { canvasPng, imageDataUrl, copyPng, downloadImage } from './imageTransfer'
 import { presentFrame } from './framePresentation'
+import { WindowStream, type StreamMetadata } from './windowStream'
 import '@/standard/pdf/library/readerTheme.css'
 const dock = useDockLayout('codeyun.desktop-windows.dock.v1', [
   { id:'applications', title:'本机应用窗口', icon:'library', position:'left', open:window.innerWidth>760 },
@@ -68,6 +69,7 @@ async function loadWindows() {
 async function selectWindow(id:string) {
   const window=windows.value.find(window=>window.id===id) || openWindows.value.find(window=>window.id===id)
   if(!window) return
+  stopStream()
   if(!openWindows.value.some(tab=>tab.id===id)) openWindows.value.push(window)
   clearGestures()
   const revision=++viewRevision.value
@@ -91,6 +93,7 @@ async function selectWindow(id:string) {
     } catch(e) { if(!temporaryConnectionFailure(e)) throw e }
     if(disposed || revision!==viewRevision.value) return
     await refresh()
+    if(revision===viewRevision.value) startStream()
     if(revision===viewRevision.value) typingInput.value?.focus({preventScroll:true})
     if(notice && revision===viewRevision.value) error.value=notice
   } catch(e) { if(revision===viewRevision.value) error.value=failure(e) }
@@ -101,6 +104,7 @@ async function closeWindowTab(id:string) {
   if(index<0) return
   openWindows.value.splice(index,1)
   if(selected.value!==id) return
+  stopStream()
   const next=openWindows.value[Math.min(index,openWindows.value.length-1)]
   if(next) { await selectWindow(next.id); return }
   clearGestures(); clearTimeout(later)
@@ -118,6 +122,30 @@ function moveWindowTab(id:string, before:string) {
   openWindows.value.splice(openWindows.value.findIndex(tab=>tab.id===before),0,tab!)
 }
 const canvas = ref<HTMLCanvasElement>(), token = ref(''), inputToken = ref(''), windowId = ref(''), error = ref(''), status = ref('等待画面')
+const streamAvailable=ref(false), streamEnabled=ref(true), streamActive=ref(false)
+let liveStream:WindowStream | undefined
+let streamRetry:ReturnType<typeof setTimeout> | undefined
+function stopStream() {clearTimeout(streamRetry);liveStream?.stop();liveStream=undefined;streamActive.value=false}
+function startStream(attempt=0) {
+  if(!streamAvailable.value || !streamEnabled.value || current.value?.read_only || !canvas.value || !selected.value || document.hidden) return
+  stopStream()
+  if(!('requestVideoFrameCallback' in document.createElement('video'))) return
+  const revision=viewRevision.value
+  streamActive.value=true; clearTimeout(timer); clearTimeout(later); observationRevision++
+  status.value='正在连接实时视频…'
+  liveStream=new WindowStream(canvas.value,(data:StreamMetadata)=>{
+    if(disposed || revision!==viewRevision.value) return
+    windowId.value=data.window_id;inputToken.value=data.input_token;captureMode='window';fitCanvas()
+  },text=>{if(revision===viewRevision.value) status.value=text},message=>{
+    if(disposed || revision!==viewRevision.value) return
+    liveStream=undefined;streamActive.value=false;status.value=message
+    if(attempt<1 && streamEnabled.value) streamRetry=setTimeout(()=>{if(!disposed && revision===viewRevision.value) startStream(attempt+1)},1500)
+    else streamEnabled.value=false
+    void refresh();schedule()
+  })
+  void liveStream.start(selected.value)
+}
+watch(streamEnabled,()=>{stopStream();if(streamEnabled.value) startStream();else {void refresh();schedule()}})
 const typingInput = ref<HTMLTextAreaElement>()
 let composing = false, compositionRevision = -1, typedText = '', typingTimer: ReturnType<typeof setTimeout> | undefined
 function flushTyping() {
@@ -249,6 +277,10 @@ async function readFrame(requestedWindow:string, revision:number, previousToken:
 }
 async function refresh(): Promise<boolean> {
   if (disposed || !selected.value) return false
+  if(liveStream) {
+    try {return await liveStream.refreshMetadata()}
+    catch {stopStream();schedule()}
+  }
   const revision=viewRevision.value
   const pending=frameTasks.get(revision)
   if(pending) return pending
@@ -263,7 +295,7 @@ async function capture(requestedWindow:string, revision:number, previousToken:st
   const started=performance.now()
   try {
     const {data} = await readFrame(requestedWindow,revision,previousToken,signal)
-    if (disposed || revision!==viewRevision.value || !canvas.value) return false
+    if (disposed || revision!==viewRevision.value || !canvas.value || liveStream) return false
     const target = canvas.value
     if(!await presentFrame(target,data,()=>!disposed && revision===viewRevision.value && canvas.value===target)) return false
     fitCanvas()
@@ -281,7 +313,7 @@ async function capture(requestedWindow:string, revision:number, previousToken:st
 function schedule() {
   clearTimeout(timer)
   const revision=++observationRevision
-  if(disposed || !selected.value || document.hidden || !autoUpdate.value) return
+  if(disposed || !selected.value || document.hidden || !autoUpdate.value || streamActive.value) return
   const tick=async()=>{
     if(disposed || revision!==observationRevision || document.hidden) return
     const started=performance.now()
@@ -294,9 +326,9 @@ function schedule() {
 }
 watch([autoUpdate,requestedIntervalMs,selected],()=>{resetFramePacing(); schedule()})
 watch(updateOnOperation,enabled=>{if(!enabled) clearTimeout(later)})
-function visibilityChanged() { pageHidden.value=document.hidden; schedule() }
+function visibilityChanged() { pageHidden.value=document.hidden; if(document.hidden) stopStream();else startStream();schedule() }
 function feedback(revision:number) {
-  if(disposed || revision!==viewRevision.value || !updateOnOperation.value) return
+  if(disposed || revision!==viewRevision.value || !updateOnOperation.value || streamActive.value) return
   clearTimeout(later)
   later=setTimeout(async()=>{
     if(disposed || revision!==viewRevision.value || !updateOnOperation.value) return
@@ -533,15 +565,16 @@ function pagePaste(event:ClipboardEvent) {
 function pageKeyboard(event:KeyboardEvent) {
   if(event.target!==canvas.value && isRemoteClipboardTarget(event)) keyboard(event)
 }
-onMounted(async()=>{document.addEventListener('paste',pagePaste); document.addEventListener('keydown',pageKeyboard); document.addEventListener('visibilitychange',visibilityChanged); stageObserver=new ResizeObserver(()=>{cancelAnimationFrame(stageFrame); stageFrame=requestAnimationFrame(fitCanvas)}); if(stage.value) stageObserver.observe(stage.value); await loadWindows(); schedule()})
-onBeforeUnmount(()=>{disposed=true; observationRevision++; document.removeEventListener('paste',pagePaste); document.removeEventListener('keydown',pageKeyboard); document.removeEventListener('visibilitychange',visibilityChanged); stageObserver?.disconnect(); cancelAnimationFrame(stageFrame); for(const controller of frameControllers.values()) controller.abort(); clearGestures(); clearTimeout(timer); clearTimeout(later)})
+onMounted(async()=>{document.addEventListener('paste',pagePaste); document.addEventListener('keydown',pageKeyboard); document.addEventListener('visibilitychange',visibilityChanged); stageObserver=new ResizeObserver(()=>{cancelAnimationFrame(stageFrame); stageFrame=requestAnimationFrame(fitCanvas)}); if(stage.value) stageObserver.observe(stage.value); try {streamAvailable.value=(await api.get('/desktop-windows/stream/status')).data.available}catch{} await loadWindows(); schedule()})
+onBeforeUnmount(()=>{disposed=true;stopStream(); observationRevision++; document.removeEventListener('paste',pagePaste); document.removeEventListener('keydown',pageKeyboard); document.removeEventListener('visibilitychange',visibilityChanged); stageObserver?.disconnect(); cancelAnimationFrame(stageFrame); for(const controller of frameControllers.values()) controller.abort(); clearGestures(); clearTimeout(timer); clearTimeout(later)})
 </script>
 <template>
   <div ref="workspace" class="projection library-reader-theme-dialog is-reader-theme-dark">
     <WorkspaceMenu :items="menus" @select="id=>executeDockWindowCommand(dock,id)">
       <template #actions>
         <button class="menu-refresh" :disabled="busy || !selected" title="刷新画面" @click="refresh">↻ 刷新</button>
-        <div class="update-modes" role="group" aria-label="画面更新方式">
+        <div v-if="streamAvailable" class="period-setting"><select v-model="streamEnabled" aria-label="画面传输方式"><option :value="true">实时视频</option><option :value="false">清晰截图</option></select></div>
+        <div v-if="!streamActive" class="update-modes" role="group" aria-label="画面更新方式">
           <label title="开启后按设置的频率同步画面；关闭后，操作会自动触发更新"><input v-model="autoUpdate" type="checkbox" />自动更新</label>
           <div v-if="autoUpdate" class="period-setting">
             <input v-model.number="rateValue" type="number" :min="rateUnit==='seconds'?1/30:1/3600" :max="rateUnit==='seconds'?3600:30" step="any" aria-label="自动更新频率" @change="normalizeRate" />
@@ -556,7 +589,7 @@ onBeforeUnmount(()=>{disposed=true; observationRevision++; document.removeEventL
           <button :disabled="!selected" :aria-pressed="zoom===1" title="按原始像素显示" @click="changeZoom(1)">100%</button>
           <button :disabled="busy || !token" title="截图并复制" @click="screenshot">截图</button>
         </div>
-        <div class="status-bar" :title="status"><span v-if="autoUpdate" class="sync-stats">{{ pageHidden ? '自动更新已暂停' : `自动 · ${syncStats || '正在同步…'}` }}</span><span title="左／右／中键、双击、横向／纵向滚动；拖拽松手后执行">{{ busy ? '正在执行操作…' : status }}</span></div>
+        <div class="status-bar" :title="status"><span v-if="autoUpdate && !streamActive" class="sync-stats">{{ pageHidden ? '自动更新已暂停' : `自动 · ${syncStats || '正在同步…'}` }}</span><span title="左／右／中键、双击、横向／纵向滚动；拖拽松手后执行">{{ busy ? '正在执行操作…' : status }}</span></div>
       </template>
     </WorkspaceMenu>
     <DockWorkspace :dock="dock" content-scroll="hidden">

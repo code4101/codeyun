@@ -1849,6 +1849,7 @@ class LundaoTaskMixin:
                     375,
                     295,
                     52,
+                    53,
                     47],
                     wait=8.0,
                     label=f"论道_座位：第 {attempt}/3 次点击请他让座后确认来源或落点",
@@ -1866,7 +1867,7 @@ class LundaoTaskMixin:
                 self._log("warning", f"论道_座位：第 {attempt}/3 次点击「请他让座」未离开 #371，重新定位后重试")
             if start_scene == 371:
                 raise RuntimeError("论道_座位：连续 3 次点击「请他让座」仍停留 #371，已停止避免无限重试")
-            if start_scene in {303, 375, 295, 52}:
+            if start_scene in {303, 375, 295, 52, 53}:
                 return (yield from self._advance_daily_lundao_kick_dialogue(context, start_scene=start_scene, transaction_id=transaction_id))
         if start_scene != 372:
             raise RuntimeError(f"论道_座位：请离确认节点只接受 #371/#372，当前 #{start_scene}")

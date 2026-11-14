@@ -9,6 +9,21 @@ from backend.core.fanxiu.data_annotation import ai_assistance as assistance
 from backend.core.fanxiu.data_annotation import kernel_scheduler_control as control
 
 
+def test_bound_maintainer_notifies_original_conversation_without_cli(monkeypatch):
+    from backend.core.runtime import maintenance_agent
+    delivered = []
+    monkeypatch.setattr(maintenance_agent, 'maintenance_binding', lambda name: {'session_id': 'current'})
+    monkeypatch.setattr(maintenance_agent, 'notify_maintenance_agent',
+                        lambda name, reason: delivered.append((name, reason)) or {'session_id': 'current', 'state': 'queued'})
+    monkeypatch.setattr(assistance, 'escalate_to_codex', lambda request: pytest.fail('must not spawn a repair CLI'))
+    decision = {}
+    result = assistance.request_ai_assistance(CodexEscalationRequest('formal error', 'failed', 'repair'), decision=decision)
+    assert result is None
+    assert decision['reason'] == 'bound_maintenance_agent'
+    assert decision['delivery']['session_id'] == 'current'
+    assert delivered[0][0] == '凡修'
+
+
 @pytest.fixture
 def gate(tmp_path, monkeypatch):
     path = tmp_path / 'settings.json'

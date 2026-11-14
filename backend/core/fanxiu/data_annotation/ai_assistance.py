@@ -225,6 +225,13 @@ def request_ai_assistance(
     """
     decision = {} if decision is None else decision
 
+    if scheduler_settings_path is None:
+        from backend.core.runtime.maintenance_agent import maintenance_binding, notify_maintenance_agent
+        if maintenance_binding('凡修'):
+            delivery = notify_maintenance_agent('凡修', _same_session_incident_prompt(request))
+            decision.update(reason='bound_maintenance_agent', retry_after=None, delivery=delivery)
+            return None
+
     def suppressed(reason: str, retry_after: float | None = None) -> None:
         decision.update(reason=reason, retry_after=retry_after)
         return None

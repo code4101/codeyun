@@ -7,7 +7,7 @@ import zipfile
 import pytest
 
 from backend.core.runtime.frontend_delta import (MANIFEST, apply_frontend_delta, delta_program, dist_manifest,
-                                                 manifest_delta, write_delta_zip)
+                                                 manifest_delta, write_delta_zip, available_manifest_program)
 
 
 def build(root, files):
@@ -21,6 +21,23 @@ def test_delta_lists_changed_new_and_removed_files(tmp_path):
     old = build(tmp_path / 'a', {'index.html': '1', 'assets/x.js': 'x', 'assets/gone.js': 'g'})
     new = build(tmp_path / 'b', {'index.html': '2', 'assets/x.js': 'x', 'assets/new.js': 'n'})
     assert manifest_delta(new, old) == (['assets/new.js', 'index.html'], ['assets/gone.js'])
+
+
+def test_missing_unchanged_worker_is_repaired_by_delta(tmp_path):
+    files = {'index.html': 'same', 'assets/map.worker.js': 'worker'}
+    live, dist = tmp_path / 'live', tmp_path / 'dist'
+    old = build(live, files)
+    (live / MANIFEST).write_text(json.dumps(old), encoding='utf-8')
+    (live / 'assets/map.worker.js').unlink()
+    program = available_manifest_program(str(live))
+    result = subprocess.run([sys.executable, '-c', program], check=True, capture_output=True, text=True)
+    actual = json.loads(result.stdout)
+    new = build(dist, files)
+    changed, removed = manifest_delta(new, actual)
+    assert changed == ['assets/map.worker.js']
+    archive = write_delta_zip(dist, tmp_path / 'repair.zip', new, changed, removed)
+    apply_frontend_delta(str(live), str(tmp_path / 'next'), str(archive))
+    assert (tmp_path / 'next/assets/map.worker.js').read_text() == 'worker'
 
 
 def test_apply_builds_the_new_release_without_touching_the_live_one(tmp_path):
@@ -93,6 +110,8 @@ def test_failed_delta_apply_falls_back_and_cleans_the_local_zip(monkeypatch, tmp
     monkeypatch.setattr(deploy.tempfile, 'gettempdir', lambda: str(tmp_path))
     commands = []
     def failing(client, command, **kwargs):
+        if 'available_deployment_manifest' in command:
+            return json.dumps({'index.html': 'old'}), ''
         commands.append(command); raise deploy.PublicFrontendDeployError('verification failed')
     monkeypatch.setattr(deploy, '_run_ssh', failing)
     class Sftp:

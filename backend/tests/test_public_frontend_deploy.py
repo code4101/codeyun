@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import socket
 import threading
 import time
@@ -204,3 +205,22 @@ def test_live_lock_times_out_with_a_clear_error(monkeypatch, lock_env):
         with public_frontend_deploy._deploy_lock(timeout_seconds=0.05):
             pass
     assert lock.exists(), "another owner's lock is never removed"
+
+
+def test_frontend_fingerprint_tracks_contents_not_mtimes(monkeypatch, tmp_path):
+    frontend = tmp_path / "frontend"
+    source = frontend / "src" / "main.ts"
+    source.parent.mkdir(parents=True)
+    source.write_text("same bytes", encoding="utf-8")
+    monkeypatch.setattr(public_frontend_deploy, "_frontend_dir", lambda: frontend)
+    monkeypatch.setattr(public_frontend_deploy, "_iter_frontend_inputs", lambda: [source])
+
+    first = public_frontend_deploy.compute_frontend_fingerprint()
+    stamp = source.stat().st_mtime + 10
+    os.utime(source, (stamp, stamp))
+    touched = public_frontend_deploy.compute_frontend_fingerprint()
+    assert touched["fingerprint"] == first["fingerprint"]
+
+    source.write_text("changed bytes", encoding="utf-8")
+    changed = public_frontend_deploy.compute_frontend_fingerprint()
+    assert changed["fingerprint"] != first["fingerprint"]

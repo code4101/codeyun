@@ -111,6 +111,10 @@ def open_exchange_shop_product(
             lines, product_list_box=product_list.box(),
             product_row_boxes=[row.box() for row in rows],
             expected_name=name, expected_unit_price=unit_price,
+            # A drag leaves titles between the original annotated row bands.
+            # Anchor the price window to the live title, using annotations only
+            # for column bounds/scale, including on a reused current viewport.
+            scrolled_rows=True,
         )
 
     if prefer_current_viewport:

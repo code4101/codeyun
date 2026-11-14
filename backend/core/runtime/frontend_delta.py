@@ -46,6 +46,29 @@ def dist_manifest(dist_dir: Path, cache_path: Path | None = None) -> dict[str, s
 GZIP_SUFFIXES = {'.js', '.mjs', '.css', '.json', '.svg', '.wasm', '.html', '.map', '.txt', '.xml'}
 
 
+def available_deployment_manifest(root_path: str) -> dict[str, str]:
+    """Read the deployed inventory, excluding files lost after publication.
+
+    Missing unchanged files must travel in the next delta rather than repeatedly
+    fail verification and force a full upload. Runs on the static host.
+    """
+    import json
+    from pathlib import Path
+    root = Path(root_path).resolve(strict=True)
+    manifest = json.loads((root / '.deploy-manifest.json').read_text(encoding='utf-8'))
+    if not isinstance(manifest, dict):
+        raise ValueError('manifest is not an object')
+    return {name: digest for name, digest in manifest.items()
+            if (root / name).resolve().is_relative_to(root) and (root / name).is_file()}
+
+
+def available_manifest_program(root: str) -> str:
+    """Generate the identical deployed-inventory reader for the static host."""
+    import inspect
+    return inspect.getsource(available_deployment_manifest) + (
+        f'\nimport json\nprint(json.dumps(available_deployment_manifest({root!r})))\n')
+
+
 def precompress(dist_dir: Path, min_size: int = 1024) -> int:
     """Write `<file>.gz` (level 9) and `<file>.br` (quality 5) next to every compressible file
     over `min_size`, for nginx gzip_static / brotli_static. Deterministic bytes (no name, mtime 0) so an unchanged file keeps its digest;

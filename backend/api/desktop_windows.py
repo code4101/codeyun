@@ -11,6 +11,12 @@ from backend.core.devices import window_projection as projection
 router = APIRouter()
 
 
+class StreamSignal(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    action: Literal['answer', 'candidate']
+    data: dict
+
+
 def require_owner(user: User = Depends(get_current_user_from_token)):
     if not user.is_superuser:
         raise HTTPException(403, '本机窗口操作仅对管理员开放')
@@ -52,6 +58,52 @@ class WindowInput(BaseModel):
 
 class WindowSelection(BaseModel):
     window_id: str = Field(min_length=1, max_length=128)
+
+
+@router.get('/stream/status')
+def stream_status(_: User = Depends(require_owner)):
+    from backend.core.devices.window_stream import window_stream
+    return {'available': window_stream.available()}
+
+
+@router.post('/stream')
+def start_stream(payload: WindowSelection, user: User = Depends(require_owner)):
+    from backend.core.devices.window_stream import window_stream
+    try:
+        return window_stream.create(payload.window_id, int(user.id))
+    except Exception:
+        # Native signalling errors may contain SDP/credentials. Keep them local.
+        raise HTTPException(503, '实时画面无法连接，请使用截图模式或稍后重试') from None
+
+
+@router.get('/stream/{session_id}')
+def poll_stream(session_id: str, user: User = Depends(require_owner)):
+    from backend.core.devices.window_stream import window_stream
+    try:
+        return window_stream.poll(session_id, int(user.id))
+    except Exception:
+        raise HTTPException(409, '实时窗口已变化或连接已结束，请重新连接') from None
+
+
+@router.post('/stream/{session_id}')
+def signal_stream(session_id: str, payload: StreamSignal, user: User = Depends(require_owner)):
+    from backend.core.devices.window_stream import window_stream
+    if len(str(payload.data)) > 100_000:
+        raise HTTPException(413, '信令过大')
+    if payload.action == 'answer' and payload.data.get('type') != 'answer':
+        raise HTTPException(422, '需要视频应答')
+    try:
+        return window_stream.signal(session_id, int(user.id),
+            'setAnswer' if payload.action == 'answer' else 'addIceCandidate', payload.data)
+    except Exception:
+        raise HTTPException(409, '实时连接信令未确认，请重新连接') from None
+
+
+@router.delete('/stream/{session_id}')
+def stop_stream(session_id: str, user: User = Depends(require_owner)):
+    from backend.core.devices.window_stream import window_stream
+    window_stream.close(session_id, int(user.id))
+    return {'closed': True}
 
 
 @router.post('/activate')

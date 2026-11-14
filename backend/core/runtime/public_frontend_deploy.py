@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from backend.core.runtime.frontend_delta import MANIFEST, delta_program, dist_manifest, manifest_delta, precompress, write_delta_zip
+from backend.core.runtime.frontend_delta import MANIFEST, available_manifest_program, delta_program, dist_manifest, manifest_delta, precompress, write_delta_zip
 from backend.core.services.launcher import apply_background_node_env, node_script_command, run_quiet
 from backend.core.settings import ROOT_DIR, get_settings
 
@@ -237,7 +237,12 @@ PLUGIN_PRODUCTS = "public/plugins/"
 
 def compute_frontend_fingerprint(*, exclude_plugins: bool = False) -> dict[str, Any]:
     """`exclude_plugins`: the site sources only (prebuilt plugin products under public/plugins
-    are copied verbatim, so a plugin-only change needs no vite build)."""
+    are copied verbatim, so a plugin-only change needs no vite build).
+
+    Hash file contents rather than mtimes. Build/export tools may rewrite identical
+    plugin products with a new timestamp; treating that as a source change would
+    start another full build immediately after the previous release.
+    """
     frontend_dir = _frontend_dir()
     digest = hashlib.sha256()
     file_count = 0
@@ -250,9 +255,9 @@ def compute_frontend_fingerprint(*, exclude_plugins: bool = False) -> dict[str, 
             continue
         digest.update(relative.encode("utf-8"))
         digest.update(b"\0")
-        digest.update(str(stat.st_mtime_ns).encode("ascii"))
-        digest.update(b"\0")
-        digest.update(str(stat.st_size).encode("ascii"))
+        with path.open("rb") as file:
+            for chunk in iter(lambda: file.read(1024 * 1024), b""):
+                digest.update(chunk)
         digest.update(b"\n")
         file_count += 1
         total_size += int(stat.st_size)
@@ -694,8 +699,9 @@ def _upload_delta(
     False (the caller uploads the whole archive) when the live release has no readable
     manifest or the host's verification fails."""
     try:
-        with sftp.open(posixpath.join(remote_base, "current", MANIFEST)) as file:
-            remote_manifest = json.loads(file.read().decode("utf-8"))
+        inventory = available_manifest_program(posixpath.join(remote_base, "current"))
+        output, _ = _run_ssh(client, 'python3 -c ' + shlex.quote(inventory), timeout=60)
+        remote_manifest = json.loads(output)
         if not isinstance(remote_manifest, dict):
             raise ValueError("manifest is not an object")
     except Exception as exc:
@@ -720,7 +726,7 @@ def _upload_delta(
         timings["delta_mb"] = round(zip_path.stat().st_size / 1e6, 2)
         return True
     except Exception as exc:
-        _append_log("增量发布失败，改为整包上传", [str(exc)[:500]])
+        _append_log("增量发布失败，改为整包上传", [str(exc)[-1000:]])
         return False
     finally:
         zip_path.unlink(missing_ok=True)

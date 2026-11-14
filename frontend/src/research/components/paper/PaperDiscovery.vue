@@ -130,9 +130,20 @@ onBeforeUnmount(() => {
 <style scoped>
 .discovery{container-type:inline-size;display:flex;flex-direction:column;height:100%;min-height:0;max-width:100%;min-width:0;color:var(--el-text-color-primary)}
 header,.groups,.tools{display:flex;align-items:center;gap:16px;flex-wrap:wrap}header{justify-content:flex-start}.authors-link{margin-left:auto;color:var(--el-text-color-secondary);text-decoration:none;font-size:13px}.authors-link:hover{color:var(--el-text-color-primary)}header{flex:0 0 auto;margin-bottom:18px}h1{font-size:22px;margin:0}.groups{gap:4px}.groups button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:10px 14px;background:transparent}.groups button[aria-selected=true]{border-color:currentColor;font-weight:600}small,.count,.original,.meta{color:var(--el-text-color-secondary)}
-button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{border:1px solid var(--el-border-color);background:var(--el-bg-color);border-radius:5px;padding:5px 10px}.tools{flex:0 0 auto;gap:10px}.tools input{width:min(520px,100%);box-sizing:border-box}.tools input,.tools select{border:1px solid var(--el-border-color);border-radius:6px;background:var(--el-bg-color);padding:9px 12px}.count{flex:0 0 auto;font-size:13px;margin:16px 0 0}.results{display:grid;grid-template-columns:minmax(0,max-content) max-content minmax(0,max-content) max-content max-content;width:max-content;max-width:100%;margin-top:12px;column-gap:12px}
+button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{border:1px solid var(--el-border-color);background:var(--el-bg-color);border-radius:5px;padding:5px 10px}.tools{flex:0 0 auto;gap:10px}.tools input{width:min(520px,100%);box-sizing:border-box}.tools input,.tools select{border:1px solid var(--el-border-color);border-radius:6px;background:var(--el-bg-color);padding:9px 12px}.count{flex:0 0 auto;font-size:13px;margin:16px 0 0}.results{margin-top:12px;column-gap:12px}
 .result-view{flex:1 1 0;min-width:0}.result-view.empty{flex-basis:auto}.pager{display:flex;flex:0 0 auto;align-items:center;gap:10px;margin-top:8px}.pager span{font-size:13px;color:var(--el-text-color-secondary)}
-.results article{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;min-width:0;padding:5px 0;border-bottom:1px solid var(--el-border-color-lighter)}
+/* 普通 Grid 是兼容基线；不支持 subgrid 的浏览器仍按五列显示，不能退成逐项堆叠。 */
+.results{display:block;width:100%;max-width:1000px}
+.results article{display:grid;grid-template-columns:minmax(0,1fr) 4ch minmax(0,18ch) 6ch max-content;column-gap:12px;align-items:center;min-width:0;padding:5px 0;border-bottom:1px solid var(--el-border-color-lighter)}
+@supports(grid-template-columns:subgrid){
+  .results{display:grid;grid-template-columns:minmax(0,max-content) max-content minmax(0,max-content) max-content max-content;width:max-content;max-width:100%}
+  .results article{grid-template-columns:subgrid;grid-column:1/-1}
+}
+@supports not (grid-template-columns:subgrid){
+  @media(max-width:1000px){
+    .results article{grid-template-columns:minmax(0,1fr) 4ch minmax(0,10ch) 6ch max-content;column-gap:8px}
+  }
+}
 h2{font-size:14px;font-weight:500;line-height:24px;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}h2 a{color:inherit;text-decoration:none}h2 a:hover{text-decoration:underline}
 .year,.venue,.citations{font-size:12px;color:var(--el-text-color-secondary);white-space:nowrap}.venue{max-width:24ch;overflow:hidden;text-overflow:ellipsis}
 .membership{font-size:12px;padding:2px 6px;white-space:nowrap}

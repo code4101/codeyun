@@ -119,6 +119,7 @@
       </div>
       <p v-else class="quota-empty">{{ opencode.error || '未找到 OpenCode Go 凭证' }}</p>
 
+      <p v-if="opencodeChartData" class="quota-empty">图中纵轴统一按月总额度折算：5 小时满额 = 20%，每周满额 = 50%。</p>
       <QuotaLineChart v-if="opencodeChartData" :data="opencodeChartData" />
     </section>
 
@@ -175,7 +176,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import QuotaLineChart from './QuotaLineChart.vue'
 import QuotaStatusDot from '@lingnet/quota/QuotaStatusDot.vue'
 import HahaModelDailyChart from './HahaModelDailyChart.vue'
-import type { LineChartData, LineChartPace } from './chartTypes'
+import type { LineChartData } from './chartTypes'
+import { opencodeRemainingPace } from './opencodePaces'
 import { percentWindowToChart, balanceWindowToChart, quotaView } from '@lingnet/quota/view'
 
 import {
@@ -192,7 +194,6 @@ import {
   refreshOpenCodeUsage,
   switchCodexSetup,
   type BalanceWindow,
-  type CodexQuotaWindowHistory,
   type DeepSeekBalanceResponse,
   type HahaModelUsageResponse,
   type CodexProviderInfo,
@@ -293,32 +294,6 @@ function formatUsd(value: number | undefined) {
 }
 
 const chartData = computed(() => percentWindowToChart(generalWindow.value))
-const OPENCODE_PACE_META: Record<string, { label: string; color: string }> = {
-  rolling: { label: '5 小时', color: '#0891b2' },
-  weekly: { label: '每周', color: '#d97706' },
-  monthly: { label: '每月', color: '#94a3b8' },
-}
-
-// The monthly chart is the original full-cycle measured line. Its reference keeps
-// the original 100% -> 0% cycle. The shorter windows cannot fit their histories on
-// this month-wide axis, so only their current forecast is overlaid from the latest
-// real remaining value to that window's own reset.
-function opencodeRemainingPace(id: string, history: CodexQuotaWindowHistory): LineChartPace | null {
-  const latest = [...(history.points ?? [])]
-    .filter((point): point is { at: string; remaining_percent: number } => (
-      Number.isFinite(Date.parse(point.at)) && Number.isFinite(point.remaining_percent)
-    ))
-    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-    .slice(-1)[0]
-  const resetAt = history.reset_at || history.periods?.[0]?.reset_at || ''
-  if (!latest || !Number.isFinite(Date.parse(resetAt)) || Date.parse(latest.at) >= Date.parse(resetAt)) return null
-  const meta = OPENCODE_PACE_META[id] ?? { label: id, color: '#94a3b8' }
-  return {
-    startAt: latest.at, endAt: resetAt, startValue: latest.remaining_percent, endValue: 0,
-    label: meta.label, color: meta.color, group: id,
-  }
-}
-
 const opencodeChartData = computed<LineChartData | null>(() => {
   const histories = opencode.value.window_histories
   const monthly = histories?.monthly ?? opencode.value.monthly_window
@@ -326,7 +301,7 @@ const opencodeChartData = computed<LineChartData | null>(() => {
   if (!chart?.points.length) return null
 
   const monthlyPaces = (chart.paces ?? []).map(pace => ({
-    ...pace, ...OPENCODE_PACE_META.monthly, group: 'monthly',
+    ...pace, label: '每月', color: '#94a3b8', group: 'monthly',
   }))
   const currentPaces = Object.entries(histories ?? {}).flatMap(([id, history]) => {
     if (id === 'monthly') return []
