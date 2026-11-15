@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from pathlib import Path
 import sys
 import threading
+import subprocess
 
 import pytest
 
@@ -1824,7 +1825,8 @@ def test_terminate_orphaned_mumu_vm_processes_only_targets_requested_index(monke
     assert calls == [("terminate", 101)]
 
 
-def test_force_restart_cleans_target_process_after_manager_shutdown(monkeypatch, tmp_path):
+@pytest.mark.parametrize('shutdown_timeout', [False, True])
+def test_force_restart_cleans_target_process_after_manager_shutdown(monkeypatch, tmp_path, shutdown_timeout):
     mumu.reset_mumu_device_health_state()
     monkeypatch.setenv(mumu.MUMU_DEVICE_AUTO_RECOVERY_ENV, "1")
     monkeypatch.setattr(mumu, "_mumu_device_recovery_state_path", lambda: tmp_path / "recovery_state.json")
@@ -1856,7 +1858,12 @@ def test_force_restart_cleans_target_process_after_manager_shutdown(monkeypatch,
 
     monkeypatch.setattr(mumu, "_close_mumu_adb_session", lambda: None)
     monkeypatch.setattr(mumu, "_mumu_manager_player_info", fake_player_info)
-    monkeypatch.setattr(mumu, "_mumu_manager_control", lambda *args, **kwargs: controls.append((args, kwargs)) or {})
+    def manager_control(*args, **kwargs):
+        controls.append((args, kwargs))
+        if shutdown_timeout and args[1] == 'shutdown':
+            raise subprocess.TimeoutExpired('MuMuManager shutdown', 15)
+        return {}
+    monkeypatch.setattr(mumu, "_mumu_manager_control", manager_control)
     monkeypatch.setattr(
         mumu,
         "_terminate_orphaned_mumu_vm_processes",
@@ -1877,6 +1884,7 @@ def test_force_restart_cleans_target_process_after_manager_shutdown(monkeypatch,
         (("1", "launch"), {"timeout": 15}),
     ]
     assert result["terminated_orphaned_process_ids"] == [39040]
+    assert bool(result['graceful_shutdown_error']) is shutdown_timeout
 
 
 def test_ensure_mumu_adb_resolution_repairs_wrong_wm_size(monkeypatch):

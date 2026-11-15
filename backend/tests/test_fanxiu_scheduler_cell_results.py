@@ -162,7 +162,7 @@ def test_detached_terminal_recovery_requires_real_cas_before_native_receipt(tmp_
         assert persisted['last_result']=='success' and persisted['attempt_id'] is None
 
 
-@pytest.mark.parametrize('lose_terminal_ownership', [False, True])
+@pytest.mark.parametrize('lose_terminal_ownership', [False, True, 'already_terminal'])
 @pytest.mark.parametrize('task_id', ['legacy-daily-dongtian-clear', 'ranking-lifecycle'])
 def test_terminal_cas_receipt_is_independent_of_real_world_fact_failure(tmp_path, monkeypatch, lose_terminal_ownership, task_id):
     """Use real JSON/CAS/receipt writers; only the Cell transport is replaced."""
@@ -201,6 +201,12 @@ def test_terminal_cas_receipt_is_independent_of_real_world_fact_failure(tmp_path
     def write(tasks, **kwargs):
         writes.append(kwargs)
         if lose_terminal_ownership and len(writes) == 2:
+            if lose_terminal_ownership == 'already_terminal':
+                # A competing terminal reconciler commits the SAME attempt.
+                # The submitting CLI's subsequent CAS must not claim a new
+                # owner or lose access to the original native receipt.
+                real_write(tasks, **kwargs)
+                return real_write(tasks, **kwargs)
             rows = read_data_annotation_json(scheduler, [])
             row = next(r for r in rows if r['id'] == task_id)
             row['attempt_id'] = 'f'*32
@@ -227,7 +233,7 @@ def test_terminal_cas_receipt_is_independent_of_real_world_fact_failure(tmp_path
     attempt = writes[-1]['expected_execution_attempt_ids'][task_id]
     receipt = read_scheduler_cell_result(task_id, attempt, directory=tmp_path / 'terminal-cell-results')
     durable = next(r for r in read_data_annotation_json(scheduler, []) if r['id'] == task_id)
-    if lose_terminal_ownership:
+    if lose_terminal_ownership is True:
         assert report_calls == []
         assert returned['phase'] == 'scheduler_attempt_ownership_lost'
         assert receipt['found'] is False
@@ -235,6 +241,8 @@ def test_terminal_cas_receipt_is_independent_of_real_world_fact_failure(tmp_path
         assert durable['attempt_id'] == 'f'*32
         assert durable.get('last_terminal_attempt') is None
     else:
+        if lose_terminal_ownership == 'already_terminal':
+            assert returned['scheduler_terminal_already_committed'] is True
         if task_id == 'ranking-lifecycle':
             assert len(report_calls) == 1 and report_calls[0]['found']
             assert returned['terminal_reporting_error']['error_type'] == 'OSError'

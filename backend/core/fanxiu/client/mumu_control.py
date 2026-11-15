@@ -1643,7 +1643,7 @@ def recover_mumu_device(*, vmindex: str = "1", reason: str = "device_health", fo
                 for field in (
                     "app_launch", "adb_online", "adb_root", "resolution",
                     "native_display", "window_size", "frame_ready",
-                    "terminated_orphaned_process_ids",
+                    "terminated_orphaned_process_ids", "graceful_shutdown_error",
                 ):
                     _mumu_device_health_state.pop(field, None)
                 _mumu_device_health_state.update({
@@ -1670,9 +1670,19 @@ def recover_mumu_device(*, vmindex: str = "1", reason: str = "device_health", fo
             # screen with no formal Login Job due.
             login_scheduler_intent = _schedule_login_job_after_mumu_restart()
             orphaned_process_ids: list[int] = []
+            graceful_shutdown_error = ""
             if bool((before.get("info") or {}).get("is_process_started")):
-                _mumu_manager_control(str(vmindex or "1"), "shutdown", timeout=15)
-                time.sleep(5)
+                try:
+                    _mumu_manager_control(str(vmindex or "1"), "shutdown", timeout=15)
+                except subprocess.TimeoutExpired as exc:
+                    if not force_restart:
+                        raise
+                    # A hung manager must not bypass the already authorized,
+                    # exact-index cleanup below. Keep the timeout as evidence;
+                    # no other VM or global manager process is terminated.
+                    graceful_shutdown_error = str(exc)
+                else:
+                    time.sleep(5)
             if force_restart or before_status == "stopped":
                 # MuMu Manager can report "stopped" while a stale
                 # MuMuNxDevice.exe -v <index> still owns the VM. In that state
@@ -1729,6 +1739,7 @@ def recover_mumu_device(*, vmindex: str = "1", reason: str = "device_health", fo
                 _mumu_device_health_state["resolution"] = resolution_result
                 _mumu_device_health_state["native_display"] = native_display_result
                 _mumu_device_health_state["frame_ready"] = frame_ready
+                _mumu_device_health_state["graceful_shutdown_error"] = graceful_shutdown_error
                 _mumu_device_health_state["startup_grace_active"] = True
                 _write_mumu_device_recovery_state(_mumu_device_health_state)
             _clear_mumu_adb_failure_cache()
@@ -1739,6 +1750,7 @@ def recover_mumu_device(*, vmindex: str = "1", reason: str = "device_health", fo
             final_state["native_display"] = native_display_result
             final_state["frame_ready"] = frame_ready
             final_state["terminated_orphaned_process_ids"] = orphaned_process_ids
+            final_state["graceful_shutdown_error"] = graceful_shutdown_error
             final_state["recovered"] = True
             final_state["login_scheduler"] = login_scheduler_intent
             _append_mumu_device_health_event(

@@ -3471,6 +3471,7 @@ def _run_scheduler_task_cell_and_record_terminal_owned(
             break
     if not replaced:
         tasks.append(state_task)
+    terminal_already_committed = False
     terminal_written = write_scheduler_tasks(
         tasks,
         scheduler_state_path=scheduler_state_path,
@@ -3478,13 +3479,28 @@ def _run_scheduler_task_cell_and_record_terminal_owned(
         expected_execution_attempt_ids={str(state_task.get("id") or ""): attempt_id},
     )
     if terminal_written is False:
-        return {
-            **result,
-            "status": "running",
-            "phase": "scheduler_attempt_ownership_lost",
-            "message": "attempt 所有权已变化，忽略当前调用方的迟到终态",
-            "attempt_id": attempt_id,
-        }
+        # The idle-Kernel reconciler can commit this very terminal before the
+        # submitting CLI reaches its CAS. That is an idempotent completion,
+        # not a new owner. Never overwrite the durable row or accept a newer
+        # live attempt, a different terminal identity, or a result mismatch.
+        committed = next((row for row in read_scheduler_tasks(
+            scheduler_state_path=scheduler_state_path, world_facts_path=world_facts_path,
+        ) if row.get("id") == state_task.get("id")), None)
+        reference = (committed or {}).get("last_terminal_attempt") or {}
+        if (committed is not None and committed.get("attempt_id") is None
+                and reference.get("attempt_id") == attempt_id
+                and reference.get("scheduler_result") == task_result
+                and committed.get("last_result") == task_result):
+            state_task = committed
+            terminal_already_committed = True
+        else:
+            return {
+                **result,
+                "status": "running",
+                "phase": "scheduler_attempt_ownership_lost",
+                "message": "attempt 所有权已变化，忽略当前调用方的迟到终态",
+                "attempt_id": attempt_id,
+            }
     from backend.core.fanxiu.data_annotation.kernel_scheduler_results import preserve_and_report_scheduler_terminal
     result = preserve_and_report_scheduler_terminal(
         str(state_task["id"]), attempt_id, cell_result=result,
@@ -3494,6 +3510,10 @@ def _run_scheduler_task_cell_and_record_terminal_owned(
         directory=(Path(scheduler_state_path).parent / "terminal-cell-results"
                    if scheduler_state_path is not None else None),
     )
+    if terminal_already_committed:
+        # Keep the native Cell receipt byte-for-byte unchanged; this flag
+        # describes the caller's projection outcome, not the game execution.
+        result = {**result, "scheduler_terminal_already_committed": True}
     # World facts are a secondary projection. Their persistence must neither
     # block the native receipt nor turn committed game effects into a retry.
     try:
