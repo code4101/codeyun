@@ -61,6 +61,31 @@ def test_catalogued_club_tournament_does_not_block_ranking_report(change, ready)
         assert not result["text"]
 
 
+@pytest.mark.parametrize("change,ready", [
+    ({}, True),
+    ({"identity_complete": False}, False),
+    ({"identity_conflict": ["other"]}, False),
+    ({"activityId": 1638002}, False),
+    ({"baseId": 999999}, False),
+    ({"activityType": 99999}, False),
+    ({"name": "未知活动"}, False),
+])
+def test_catalogued_partner_tournament_does_not_block_ranking_report(change, ready):
+    raw = {"id": 1638001400097, "activityId": 1638001, "baseId": 310200,
+           "activityType": 17, "scheduleId": 6400002, "name": "仙缘竞武"}
+    occurrence = {"identity_complete": True,
+                  "start_at": "2026-11-16T10:00:00+08:00",
+                  "end_at": "2026-11-16T22:35:00+08:00", "raw": raw}
+    for key, value in change.items():
+        (occurrence if key.startswith("identity_") else raw)[key] = value
+    result = _report(_plan([occurrence]), _theme_plan(), date(2026, 11, 16))
+    assert result["ready"] is ready
+    if ready:
+        assert result["text"] == "玩法榜：无\n资源榜：无\n主题集：无"
+    else:
+        assert not result["text"]
+
+
 def test_real_worldline_schema_keeps_instances_and_excludes_grace_and_ordinary_events():
     rank = {"name": "灵宠竞武", "cross_count": 16, "schedule_id": 6400002,
             "start_at": "2026-10-08T05:00:05+08:00", "end_at": "2026-10-09T22:00:00+08:00",

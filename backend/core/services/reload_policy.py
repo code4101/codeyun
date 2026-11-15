@@ -34,6 +34,7 @@ class LocalApi:
 LOCAL_FUNCTION_SOURCES = frozenset({
     "backend/core/project_graph/reading_projection.py",
     "backend/core/library/reading_policy.py",
+    "backend/core/fanxiu/activity/daily_activity_projection.py",
 })
 
 LOCAL_APIS = (

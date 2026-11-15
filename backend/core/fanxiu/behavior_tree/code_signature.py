@@ -7,14 +7,19 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _FANXIU_SOURCE_ROOT = _REPO_ROOT / "backend" / "core" / "fanxiu"
 _AGENT_SOURCE_ROOT = _REPO_ROOT / 'backend' / 'core' / 'agents'
+# Only this audited pure projection is owned by LocalFunctions in each process.
+# Its stable facade and all shared providers remain fingerprinted.
+_LOCAL_PROJECTION = "backend/core/fanxiu/activity/daily_activity_projection.py"
+
 _AI_SOURCE_ROOT = _REPO_ROOT / 'backend' / 'core' / 'ai'
 
 
 def _runtime_sources() -> list[Path]:
     # Both the Kernel and external dispatcher import the escalation boundary.
     # A transport change must not leave either process dispatching via old CLI code.
-    return sorted([*_FANXIU_SOURCE_ROOT.rglob('*.py'), *_AGENT_SOURCE_ROOT.rglob('*.py'),
-                   *_AI_SOURCE_ROOT.rglob('*.py')])
+    return sorted(path for path in [*_FANXIU_SOURCE_ROOT.rglob('*.py'),
+                  *_AGENT_SOURCE_ROOT.rglob('*.py'), *_AI_SOURCE_ROOT.rglob('*.py')]
+                  if path.relative_to(_REPO_ROOT).as_posix() != _LOCAL_PROJECTION)
 
 
 def _digest_sources(source_paths: list[Path]) -> str:
