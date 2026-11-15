@@ -239,7 +239,10 @@ def _searchable_fields(author: dict[str, Any], papers: list[dict[str, Any]] | No
             paper.get("paper_id", ""), paper.get("title", ""), paper.get("role_label", ""),
             paper.get("name_as_published", ""), paper.get("affiliation_as_published", ""),
         ])
-    return fields
+    # A paper can identify an author without establishing their affiliation at
+    # publication time. SQLite returns that optional column as None; do not
+    # invent an institution just to make full-text search work.
+    return [str(field) for field in fields if field is not None]
 
 
 def _score(author: dict[str, Any], papers: list[dict[str, Any]], query: str, affiliation: str,

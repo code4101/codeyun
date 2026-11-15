@@ -41,6 +41,7 @@ import win32con
 from .context import SceneNotFound, WeChatContext
 from .match import scan_scaled
 from .window import WeChatWindows, require_gui_lease, raise_if_cancelled
+from .operation import preserve_action_failure, retain_scene_failure
 
 CHAT_SECTIONS = {'联系人', '群聊', '功能', '最常使用'}
 OTHER_SECTIONS = {'聊天记录', '聊天文件', '更多', '搜索网络结果', '公众号', '服务号', '小程序', '文章', '视频号', '搜一搜', '订阅号'}
@@ -55,10 +56,24 @@ def gui_entry(action):
     """
     @functools.wraps(action)
     def gated(context, *args, **kwargs):
-        if isinstance(getattr(context, 'windows', None), WeChatWindows):
-            require_gui_lease()
-            raise_if_cancelled(context.windows)
-        return action(context, *args, **kwargs)
+        try:
+            if isinstance(getattr(context, 'windows', None), WeChatWindows):
+                require_gui_lease()
+                raise_if_cancelled(context.windows)
+            return action(context, *args, **kwargs)
+        except Exception as exc:
+            if not hasattr(exc, 'gui_action'):
+                exc.gui_action = action.__name__
+                try:
+                    if not getattr(exc, 'frames', None):
+                        # Read the cache directly: diagnostics must not invoke
+                        # lazy properties, observations or test sentinel APIs.
+                        exc.frames = vars(context).get('frames')
+                    if evidence := retain_scene_failure(exc, action.__name__):
+                        logger.warning('微信 GUI 失败现场：%s', evidence)
+                except Exception:
+                    logger.warning('保存微信 GUI 失败现场异常', exc_info=True)
+            raise
     return gated
 
 
@@ -127,10 +142,11 @@ def read_panel_announcement(context: WeChatContext, chat_name: str, *, settle: f
         frame = context.is_visible('聊天面板', update=True)
         return announcement_from_panel(context.ocr(frame, (int(width * 0.55), 0, int(width * 0.45), height)))
     finally:
-        context.windows.click(panel.hwnd, *toggle)
-        time.sleep(settle / 2)
+        with preserve_action_failure():
+            context.windows.click(panel.hwnd, *toggle)
+            time.sleep(settle / 2)
 
-def search_rows(context: WeChatContext, popup, name: str) -> list[dict]:
+def search_rows(context: WeChatContext, popup, name: str, *, allow_corporate_suffix: bool = False) -> list[dict]:
     """Exact-name rows inside conversation sections of the search popup, top to bottom."""
     section = None
     rows = []
@@ -138,12 +154,15 @@ def search_rows(context: WeChatContext, popup, name: str) -> list[dict]:
         text = re.sub(r'\s+', '', line['text'])
         if text in CHAT_SECTIONS or text in OTHER_SECTIONS:
             section = text
-        elif section in CHAT_SECTIONS and text == re.sub(r'\s+', '', name):
+        elif section in CHAT_SECTIONS and (text == re.sub(r'\s+', '', name) or
+                (allow_corporate_suffix and section == '联系人' and
+                 text.startswith(re.sub(r'\s+', '', name) + '@'))):
             rows.append({**line, 'section': section})
     return rows
 
 
-def stable_search_row(context: WeChatContext, name: str, *, pause: float = 0.6):
+def stable_search_row(context: WeChatContext, name: str, *, pause: float = 0.6,
+                      allow_corporate_suffix: bool = False):
     """``(popup, row)`` when exactly one exact-name conversation row is shown and stays put.
 
     Two captures ``pause`` apart must agree on the popup size and the row box;
@@ -151,7 +170,8 @@ def stable_search_row(context: WeChatContext, name: str, *, pause: float = 0.6):
     """
     def unique_row(ctx):
         popup = ctx.is_visible('搜索结果', update=True)
-        found = search_rows(ctx, popup, name) if popup is not None else []
+        found = (search_rows(ctx, popup, name, allow_corporate_suffix=True) if allow_corporate_suffix
+                 else search_rows(ctx, popup, name)) if popup is not None else []
         if len(found) > 1:
             raise SceneNotFound(f'搜索结果中有 {len(found)} 个「{name}」，不猜测', ctx.frames)
         return (popup, found[0]) if found else None
@@ -210,8 +230,14 @@ def search_box_by_text(lines: list[dict]) -> tuple | None:
 
 
 @gui_entry
-def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0) -> None:
-    """Make ``name`` the open chat, verified by its title; raises without guessing."""
+def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0,
+              allow_corporate_suffix: bool = False) -> None:
+    """Make ``name`` the open chat, verified by its title; raises without guessing.
+
+    allow_corporate_suffix is only for an archived @openim recipient: match an
+    exact name followed by @company, require a unique stable contact row, then
+    verify its complete displayed name including company in the opened title.
+    """
     context.observe()
     if is_title(chat_title(context), name):
         return
@@ -239,7 +265,8 @@ def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0) -> Non
     # So only a unique exact row that sits at the same place in two consecutive
     # captures is clicked; anything else clears the box and fails. No Enter, ever.
     try:
-        popup, row = context.wait_until(lambda ctx: stable_search_row(ctx, name), timeout=timeout,
+        popup, row = context.wait_until(lambda ctx: stable_search_row(ctx, name, allow_corporate_suffix=True)
+                                        if allow_corporate_suffix else stable_search_row(ctx, name), timeout=timeout,
                                         message=f'搜索结果中没有唯一且稳定的会话「{name}」')
     except Exception:
         close_popups(context)
@@ -248,7 +275,8 @@ def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0) -> Non
     context.wait_for('搜索结果', absent=True, timeout=timeout)
     # The panel re-renders after the popup closes: the old title is still shown briefly.
     try:
-        context.wait_until(lambda ctx: is_title(chat_title(ctx), name), timeout=timeout)
+        expected_title = row['text'] if allow_corporate_suffix else name
+        context.wait_until(lambda ctx: is_title(chat_title(ctx), expected_title), timeout=timeout)
     except SceneNotFound as exc:
         raise SceneNotFound(f'打开的聊天是「{chat_title(context)}」，不是「{name}」', exc.frames) from None
 
@@ -686,7 +714,8 @@ def open_image_original(context: WeChatContext, frame, bubble, *, complete, time
                     pressed = True
             time.sleep(0.8)
     finally:
-        close_window(context, '图片查看器')
+        with preserve_action_failure():
+            close_window(context, '图片查看器')
     return {'original_button_pressed': pressed, 'bubble_score': round(bubble.similarity, 1)}
 
 
@@ -1200,9 +1229,10 @@ def read_group_panel(context: WeChatContext, chat_name: str, *, timeout: float =
         lines = context.ocr(frame, (left, 0, width - left, height))
         result = parse_group_panel(lines, frame.image, switch_x=width - 38)
     finally:
-        if opened and _info_panel_entry(context) is not None:
-            context.windows.click(panel.hwnd, *toggle)
-            time.sleep(settle / 2)
+        with preserve_action_failure():
+            if opened and _info_panel_entry(context) is not None:
+                context.windows.click(panel.hwnd, *toggle)
+                time.sleep(settle / 2)
     return {'chat': chat_name, 'member_count': title_count(title, chat_name), **result}
 
 
@@ -1333,9 +1363,10 @@ def read_group_members(context: WeChatContext, chat_name: str, max_pages: int = 
                 time.sleep(0.15)
             time.sleep(settle)
     finally:
-        if _member_search(context) is not None:
-            context.windows.click(panel.hwnd, *toggle)
-            time.sleep(settle / 2)
+        with preserve_action_failure():
+            if _member_search(context) is not None:
+                context.windows.click(panel.hwnd, *toggle)
+                time.sleep(settle / 2)
     cells = member_cells(grid)
     return {'chat': chat_name, 'member_count': title_count(title, chat_name), 'count': len(cells),
             'captions': [cells[key] for key in sorted(cells)], 'pages': pages, 'complete': complete}
@@ -1823,7 +1854,8 @@ def download_file(context: WeChatContext, chat_name: str, file_name: str, comple
         wait_complete(context, complete, timeout=remaining())
         return {'already_downloaded': False}
     finally:
-        close_popups(context)
+        with preserve_action_failure():
+            close_popups(context)
 
 
 def _file_card_text_matches(text: str, file_name: str) -> bool:
@@ -1859,6 +1891,11 @@ def file_card_line(lines: list[dict], file_name: str) -> dict:
     for start, first in enumerate(ordered):
         first_key = _name_key(re.sub(r'(\.{3}|…)+$', '', first['text'].strip()))
         if first_key and not _name_key(file_name).startswith(first_key):
+            continue
+        # A complete one-line title is already a candidate. Adjacent metadata
+        # (e.g. 13B) must not append to it and make the real file disappear.
+        if _file_card_text_matches(first['text'], file_name):
+            found.append(first)
             continue
         selected = [first]
         for line in ordered[start + 1:start + 4]:
@@ -2230,11 +2267,13 @@ def mention_send(context: WeChatContext, chat_name: str, nickname: str | list[st
 
 
 def wait_file_stable(path: Path, *, timeout: float = 60.0, settle: float = 1.5, poll: float = 0.5,
-                     clock=time.monotonic, sleep=time.sleep) -> int:
+                     clock=time.monotonic, sleep=time.sleep, cancel_check=None) -> int:
     """Wait until ``path`` exists with a nonzero size unchanged for ``settle`` seconds; returns the size."""
     deadline = clock() + timeout
     last, since = None, None
     while True:
+        if cancel_check:
+            cancel_check()
         size = path.stat().st_size if path.exists() else None
         if size and size == last:
             if clock() - since >= settle:
@@ -2276,7 +2315,8 @@ def download_video(context: WeChatContext, chat_name: str, thumbnail: Path, orig
         player = _wait_popup(context, lambda f: f.hwnd not in before or original.exists(), 20)
         if player is None and not original.exists():
             raise SceneNotFound('点击视频气泡后既没有播放窗口也没有开始下载', context.frames)
-        size = wait_file_stable(original, timeout=timeout)
+        size = wait_file_stable(original, timeout=timeout,
+                                cancel_check=lambda: raise_if_cancelled(context.windows))
         return {'already_downloaded': False, 'size': size, 'path': str(original),
                 'player_title': player.title if player is not None and player.hwnd not in before else None,
                 'bubble_score': round(float(bubble.similarity), 3)}
@@ -2706,7 +2746,8 @@ def read_moments(context: WeChatContext, max_pages: int = 5, *, screenshots: Pat
             time.sleep(settle)
             context.observe()
     finally:
-        leave_moments(context)
+        with preserve_action_failure():
+            leave_moments(context)
     return list(posts.values())
 
 
@@ -2785,7 +2826,8 @@ def read_favorites(context: WeChatContext, max_pages: int = 5, *, screenshots: P
             time.sleep(settle)
             context.observe()
     finally:
-        leave_moments(context)
+        with preserve_action_failure():
+            leave_moments(context)
     return list(cards.values())
 
 
@@ -2836,9 +2878,7 @@ def _session_list(context: WeChatContext) -> tuple:
 
 def _scroll_list(context: WeChatContext, notches: int) -> None:
     frame = context.main_frame
-    for _ in range(abs(notches)):
-        context.windows.scroll(frame.hwnd, sum(LIST_X) / 2, frame.size[1] / 2, -120 if notches > 0 else 120)
-        time.sleep(0.15)
+    context.windows.scroll(frame.hwnd, sum(LIST_X) / 2, frame.size[1] / 2, -120 * notches)
     time.sleep(0.8)
     context.observe()
 
@@ -2891,7 +2931,10 @@ def title_matches(title: str, name: str) -> bool:
 @gui_entry
 def clear_unread(context: WeChatContext, targets: list[dict], *, readback, known: list[str],
                  max_chats: int = 10, settle: float = 1.2, readback_seconds: float = 10.0) -> list[dict]:
-    """Single-click each unread session row so WeChat marks it read; never types, sends or opens content.
+    """Open unread sessions to mark them read; never types in the chat draft or sends.
+
+    A session absent from the bounded list scan can be opened through the
+    existing exact, unique contact-search workflow. Text only enters search.
 
     ``targets`` are ``{'username', 'name', 'kind'}`` dicts, kind ``chat`` (verified by
     the chat title) or ``entry`` (折叠的聊天 / 公众号 / 服务号 folders: only the row is
@@ -2908,9 +2951,16 @@ def clear_unread(context: WeChatContext, targets: list[dict], *, readback, known
         results.append(result)
         row = find_list_row(context, name, known)
         if row is None:
-            result['status'] = 'not_visible'
-            continue
-        context.click_box(context.main_frame, _box(row))
+            if target.get('kind', 'chat') != 'chat':
+                result['status'] = 'not_visible'
+                continue
+            if target['username'].endswith('@openim'):
+                open_chat(context, name, allow_corporate_suffix=True)
+            else:
+                open_chat(context, name)
+            result['opened_via'] = 'unique_search'
+        else:
+            context.click_box(context.main_frame, _box(row))
         time.sleep(settle)
         context.observe()
         try:

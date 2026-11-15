@@ -14,7 +14,7 @@ def test_social_gui_forwards_stop_to_per_input_gate(monkeypatch):
     seen = []
     @contextmanager
     def opened(account, *, pid, stop_event):
-        assert account == 'bot' and pid == 42 and stop_event is stop
+        assert account == 'bot' and pid == 42 and stop_event.event is stop
         windows.stop_event = stop_event
         yield windows
     monkeypatch.setattr(window.WeChatWindows, 'open', opened)

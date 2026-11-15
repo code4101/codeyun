@@ -94,10 +94,9 @@ def test_history_merges_virtual_pages_with_equal_lengths(monkeypatch):
     monkeypatch.setattr(window_capture_preview, 'get_capture_rect', lambda *a: (0, 0, 800, 600))
     monkeypatch.setattr(official.time, 'sleep', lambda *a: None)
     def page(title):
-        return SimpleNamespace(hwnd=1, controls=[(None, s) for s in ['全部', '今天', title]])
+        return SimpleNamespace(hwnd=1, name='测试', controls=[(None, s) for s in ['全部', '今天', title]])
     pages = iter([page('second'), page('second'), page('third')])
-    monkeypatch.setattr(official, 'page_document', lambda *a: object())
-    monkeypatch.setattr(official, 'page_texts', lambda *a: next(pages))
+    monkeypatch.setattr(official, 'wait_profile_page', lambda *a: next(pages))
     context = SimpleNamespace(windows=SimpleNamespace(appex_scroll=lambda *a: None))
     items = official.read_history(context, page('first'), max_items=3)
     assert [item['title'] for item in items] == ['first', 'second', 'third']

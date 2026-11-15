@@ -93,6 +93,32 @@ def test_local_job_rejects_oversized_persistent_payload(engine) -> None:
         )
 
 
+def test_job_failure_receipt_keeps_provider_evidence(engine, monkeypatch, tmp_path):
+    from backend.core.jobs import local_runtime
+    error = RuntimeError('original failure')
+    error.diagnostics = {'reason': 'stale_scene', 'evidence_path': str(tmp_path / 'failure.json')}
+    error.add_note('cleanup failed, original outcome retained')
+    run = create_local_job_run(job_type='system.health-check', db_engine=engine)
+    def handler(context, payload):
+        raise error
+    spec = local_runtime.LocalJobSpec('system.health-check', handler)
+    monkeypatch.setattr(local_runtime, 'get_local_job_spec', lambda job_type: spec)
+    assert run_local_job(run.id, db_engine=engine, lock_root=tmp_path / 'locks') == 1
+    saved = get_local_job_run(run.id, db_engine=engine)
+    assert saved.status == 'failed' and saved.error_message == 'RuntimeError: original failure'
+    failure = saved.result_json['failure']
+    assert failure['diagnostics'] == error.diagnostics
+    assert failure['notes'] == error.__notes__
+
+
+def test_failure_evidence_is_bounded_before_durable_storage():
+    from backend.core.jobs.local_runtime import _exception_failure_result
+    error = RuntimeError('failed')
+    error.diagnostics = {'oversized': 'x' * 70000}
+    evidence = _exception_failure_result(error)['failure']['diagnostics']
+    assert evidence['truncated'] is True and len(evidence['summary']) <= 8000
+
+
 def test_submit_local_job_once_reuses_active_run(monkeypatch, tmp_path) -> None:
     active = SimpleNamespace(id="active-1")
     monkeypatch.setattr(

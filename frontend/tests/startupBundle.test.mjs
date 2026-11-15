@@ -11,6 +11,11 @@ const dist = process.env.CODEYUN_FRONTEND_DIST
   : new URL('../dist/', import.meta.url)
 const manifest = JSON.parse(await readFile(new URL('.vite/manifest.json', dist), 'utf8'))
 
+test('lazy/shared chunks do not import the application boot entry for code or CSS', () => {
+  const backwards = Object.entries(manifest).filter(([key, chunk]) => key !== 'index.html' && chunk.imports?.includes('index.html'))
+  assert.deepEqual(backwards.map(([key]) => key), [], 'boot entry imports invalidate unrelated pages')
+})
+
 function staticFiles(entries) {
   const visited = new Set()
   const files = new Set()

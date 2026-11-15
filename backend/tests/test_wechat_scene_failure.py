@@ -10,9 +10,9 @@ def test_scene_failure_retains_original_frames_with_bounded_slots(tmp_path, monk
     monkeypatch.setattr(temp_paths, 'codeyun_temp_root', lambda *a: tmp_path)
     frame = SimpleNamespace(image=np.zeros((100, 200, 3), dtype=np.uint8),
         hwnd=1, title='公众号搜索', cls='WeChat', main=True)
-    error = RuntimeError('missing result')
-    error.frames = [frame] * 10
     for tick in range(20):
+        error = RuntimeError('missing result')
+        error.frames = [frame] * 10
         monkeypatch.setattr(api.time, 'time', lambda: tick)
         path = api.retain_scene_failure(error, 'official-read')
         saved = json.loads(Path(path).read_text(encoding='utf-8'))

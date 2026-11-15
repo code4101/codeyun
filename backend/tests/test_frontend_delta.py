@@ -105,6 +105,7 @@ def test_failed_delta_apply_falls_back_and_cleans_the_local_zip(monkeypatch, tmp
     from backend.core.runtime import public_frontend_deploy as deploy
     dist = tmp_path / 'dist'; build(dist, {'index.html': 'new'})
     monkeypatch.setattr(deploy, '_dist_dir', lambda: dist)
+    monkeypatch.setattr(deploy, '_manifest_cache_path', lambda: tmp_path / 'manifest-cache.json')
     monkeypatch.setattr(deploy, '_append_log', lambda title, lines=None: None)
     monkeypatch.setattr(deploy, '_upload_file_chunked', lambda *args: None)
     monkeypatch.setattr(deploy.tempfile, 'gettempdir', lambda: str(tmp_path))
@@ -122,6 +123,28 @@ def test_failed_delta_apply_falls_back_and_cleans_the_local_zip(monkeypatch, tmp
     assert deploy._upload_delta(object(), Sftp(), {}, '/var/www/x', '/var/www/x/releases/2', '2', {}) is False
     assert 'apply_frontend_delta' in commands[0] and commands[0].rstrip().endswith('exit $code'), 'remote zip removed either way'
     assert not list(tmp_path.glob('codeyun-frontend-delta-*.zip'))
+
+
+def test_small_delta_reuses_the_existing_sftp_connection(monkeypatch, tmp_path):
+    from backend.core.runtime import public_frontend_deploy as deploy
+    dist = tmp_path / 'dist'
+    build(dist, {'index.html': 'new entry', 'assets/page.js': 'new page'})
+    monkeypatch.setattr(deploy, '_dist_dir', lambda: dist)
+    monkeypatch.setattr(deploy, '_manifest_cache_path', lambda: tmp_path / 'cache.json')
+    monkeypatch.setattr(deploy.tempfile, 'gettempdir', lambda: str(tmp_path))
+    monkeypatch.setattr(deploy, '_append_log', lambda *a, **k: None)
+    monkeypatch.setattr(deploy, '_run_ssh', lambda *a, **k: ('{}', ''))
+    def unexpected(*args):
+        raise AssertionError('small delta must not open more SSH connections')
+    monkeypatch.setattr(deploy, '_upload_file_chunked', unexpected)
+    sent = []
+    class Sftp:
+        def put(self, local, remote):
+            sent.append((remote, __import__('pathlib').Path(local).read_bytes()))
+    timings = {}
+    assert deploy._upload_delta(object(), Sftp(), {}, '/var/www/x', '/var/www/x/releases/2', '2', timings)
+    assert len(sent) == 1 and sent[0][1].startswith(b'PK')
+    assert timings['delta_files'] == 2
 
 
 def test_a_connect_timeout_to_yun_is_retried(monkeypatch, tmp_path):
@@ -302,3 +325,27 @@ def test_precompress_is_deterministic_incremental_and_prunes_orphans(tmp_path):
     assert (dist / 'a.js.gz').read_bytes() == first, 'same bytes every time (no name or timestamp in the header)'
     (dist / 'a.js').unlink(); precompress(dist)
     assert not (dist / 'a.js.gz').exists() and not (dist / 'a.js.br').exists()
+
+
+def test_compression_survives_dist_rebuild_only_for_identical_source(tmp_path, monkeypatch):
+    import gzip
+    import brotli
+    from backend.core.runtime.frontend_delta import precompress, capture_frontend_compression
+    dist = tmp_path / 'dist'
+    build(dist, {'stable.js': 'stable' * 2000, 'changed.js': 'old' * 2000})
+    precompress(dist)
+    snapshot = capture_frontend_compression(dist)
+    expected = (dist / 'stable.js.gz').read_bytes()
+    for path in [*dist.glob('*.gz'), *dist.glob('*.br')]:
+        path.unlink()
+    (dist / 'changed.js').write_text('new' * 2000)
+    real = brotli.compress
+    compressed = []
+    def compress(data, **kwargs):
+        compressed.append(data)
+        return real(data, **kwargs)
+    monkeypatch.setattr(brotli, 'compress', compress)
+    precompress(dist, previous=snapshot)
+    assert compressed == [b'new' * 2000], 'unchanged bundles reuse bytes, changed bundles are recompressed'
+    assert (dist / 'stable.js.gz').read_bytes() == expected
+    assert gzip.decompress((dist / 'changed.js.gz').read_bytes()) == b'new' * 2000

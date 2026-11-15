@@ -166,6 +166,19 @@ def lock_env(monkeypatch, tmp_path):
     return tmp_path
 
 
+def test_explicit_rebuild_invalidates_dist_reuse_even_when_sources_are_unchanged(monkeypatch, lock_env, tmp_path):
+    import json
+    state = tmp_path / 'public_frontend_deploy_state.json'
+    state.write_text(json.dumps({'built_source_fingerprint': 'built', 'deployed_fingerprint': 'live'}))
+    def run(*, force=False):
+        current = json.loads(state.read_text())
+        assert force and 'built_source_fingerprint' not in current
+        assert current['deployed_fingerprint'] == 'live'
+        return {'status': 'rebuilt'}
+    monkeypatch.setattr(public_frontend_deploy, '_run_public_frontend_deploy_check', run)
+    assert public_frontend_deploy.run_public_frontend_deploy_check(rebuild=True) == {'status': 'rebuilt'}
+
+
 def test_deploy_runs_are_serialized_and_a_waiter_rechecks_without_force(monkeypatch, lock_env):
     calls, active, overlap = [], [0], []
 

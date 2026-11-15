@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from backend.core.runtime.frontend_delta import MANIFEST, available_manifest_program, delta_program, dist_manifest, manifest_delta, precompress, write_delta_zip
+from backend.core.runtime.frontend_delta import MANIFEST, available_manifest_program, delta_program, dist_manifest, manifest_delta, precompress, write_delta_zip, capture_frontend_compression
 from backend.core.services.launcher import apply_background_node_env, node_script_command, run_quiet
 from backend.core.settings import ROOT_DIR, get_settings
 
@@ -29,6 +29,8 @@ FRONTEND_INCLUDE_ROOTS = (
     "src",
     "attendance-feedback",
     "public",
+    "tooling",
+    "offline-library",
 )
 FRONTEND_INCLUDE_FILES = (
     "index.html",
@@ -136,6 +138,8 @@ def _deploy_lock(timeout_seconds: float | None = None, *, poll_seconds: float | 
                 continue
             if time.monotonic() >= deadline:
                 raise PublicFrontendDeployError(f"另一个公网前端发布仍在进行，等待超时：{path}")
+            if not waited:
+                _append_log('等待当前前端发布结束')
             waited = True
             time.sleep(LOCK_POLL_SECONDS if poll_seconds is None else poll_seconds)
             continue
@@ -235,7 +239,7 @@ def _iter_frontend_inputs() -> list[Path]:
 PLUGIN_PRODUCTS = "public/plugins/"
 
 
-def compute_frontend_fingerprint(*, exclude_plugins: bool = False) -> dict[str, Any]:
+def compute_frontend_fingerprint(*, exclude_plugins: bool = False, include_files: bool = False) -> dict[str, Any]:
     """`exclude_plugins`: the site sources only (prebuilt plugin products under public/plugins
     are copied verbatim, so a plugin-only change needs no vite build).
 
@@ -248,6 +252,7 @@ def compute_frontend_fingerprint(*, exclude_plugins: bool = False) -> dict[str, 
     file_count = 0
     total_size = 0
     newest_mtime = 0.0
+    file_fingerprints = {}
     for path in _iter_frontend_inputs():
         stat = path.stat()
         relative = _frontend_input_key(path, frontend_dir)
@@ -255,14 +260,20 @@ def compute_frontend_fingerprint(*, exclude_plugins: bool = False) -> dict[str, 
             continue
         digest.update(relative.encode("utf-8"))
         digest.update(b"\0")
+        file_digest = hashlib.sha256() if include_files else None
         with path.open("rb") as file:
             for chunk in iter(lambda: file.read(1024 * 1024), b""):
                 digest.update(chunk)
+                if file_digest is not None:
+                    file_digest.update(chunk)
+        if file_digest is not None:
+            file_fingerprints[relative] = file_digest.hexdigest()
         digest.update(b"\n")
         file_count += 1
         total_size += int(stat.st_size)
         newest_mtime = max(newest_mtime, float(stat.st_mtime))
     return {
+        **({'files': file_fingerprints} if include_files else {}),
         "fingerprint": digest.hexdigest(),
         "file_count": file_count,
         "total_size": total_size,
@@ -315,6 +326,20 @@ def _build_frontend(timeout_seconds: float = 300.0) -> None:
             raise PublicFrontendDeployError(f"前端构建失败：{exc}") from exc
     if result.returncode != 0:
         raise PublicFrontendDeployError(f"前端构建失败，退出码 {result.returncode}，请查看日志：{log_path}")
+    _validate_frontend_build()
+
+
+def _validate_frontend_build() -> None:
+    """Do not let a chunking change publish eager feature bundles or invalid CSS."""
+    tests = [path for name in ('startupBundle.test.mjs', 'viewportUnitFallback.test.mjs', 'publicViewportFallback.test.mjs')
+             if (path := _frontend_dir() / 'tests' / name).is_file()]
+    if tests:
+        node = node_script_command(_frontend_dir() / 'node_modules/vite/bin/vite.js')[0]
+        env = os.environ.copy()
+        env.update({'CODEYUN_VERIFY_BUILD': '1', 'npm_lifecycle_event': 'test:viewport-build'})
+        with _log_path().open('ab') as output:
+            run_quiet([node, '--test', *(str(path) for path in tests)], cwd=str(_frontend_dir()),
+                      stdout=output, stderr=subprocess.STDOUT, env=env, check=True, timeout=60)
 
 
 def _create_dist_zip(release_id: str) -> Path:
@@ -495,6 +520,8 @@ def _upload_file_chunked(config: dict[str, Any], local_path: Path, remote_path: 
                 banner_timeout=15,
                 auth_timeout=15,
                 channel_timeout=30,
+                allow_agent=False,
+                look_for_keys=False,
                 sock=direct_socket,
             )
             transport = client.get_transport()
@@ -616,6 +643,8 @@ def _deploy_zip_to_yun(zip_path: Path | None, release_id: str, timings: dict[str
                     banner_timeout=15,
                     auth_timeout=15,
                     channel_timeout=30,
+                    allow_agent=False,
+                    look_for_keys=False,
                     sock=direct_socket,
                 )
                 get_transport = getattr(client, "get_transport", None)
@@ -736,7 +765,17 @@ def _upload_delta(
         with _step(timings, "zip_delta"):
             write_delta_zip(dist_dir, zip_path, manifest, changed, removed)
         with _step(timings, "upload_delta"):
-            _upload_file_chunked(config, zip_path, remote_zip)
+            if zip_path.stat().st_size <= UPLOAD_CHUNK_BYTES:
+                try:
+                    # A normal single-page delta fits one short transfer. Reuse
+                    # the connected SFTP channel instead of three new SSH logins
+                    # for cleanup, one part, and assembly.
+                    sftp.put(str(zip_path), remote_zip)
+                except Exception as exc:
+                    _append_log('短增量上传失败，改为可重试的分片上传', [str(exc)])
+                    _upload_file_chunked(config, zip_path, remote_zip)
+            else:
+                _upload_file_chunked(config, zip_path, remote_zip)
         with _step(timings, "apply_delta"):
             program = delta_program(posixpath.join(remote_base, "current"), remote_release, remote_zip)
             _run_ssh(client, f"python3 -c {shlex.quote(program)}; code=$?; rm -f {shlex.quote(remote_zip)}; exit $code", timeout=300)
@@ -773,6 +812,94 @@ def repair_public_frontend_assets() -> dict[str, Any]:
             direct_socket.close()
 
 
+def benchmark_public_frontend_build(*, include_legacy: bool = True, probes: tuple[int, ...] = (0, 1, 0)) -> dict[str, Any]:
+    """Compare a single-page edit before/after chunk isolation, using the real pipeline.
+
+    Owns the deployment lock throughout. Reuses frontend/dist and keeps only small
+    manifests/metrics; probe builds are never uploaded. The final build is normal
+    production source and is validated before it becomes reusable by deployment.
+    """
+    import statistics
+    from backend.core.temp_paths import codeyun_temp_root
+    if not probes or probes[-1] != 0 or any(probe not in (0, 1) for probe in probes):
+        raise ValueError('Benchmark must finish on normal production source (probe 0)')
+    with _deploy_lock(poll_seconds=0.1):
+        state = _read_json(_state_path())
+        reusable_source = state.pop('built_source_fingerprint', None)
+        _write_json(_state_path(), state)
+        before = compute_frontend_fingerprint(exclude_plugins=True)['fingerprint']
+        env = os.environ.copy()
+        env['NODE_OPTIONS'] = '--max-old-space-size=8192'
+        apply_background_node_env(env, root_dir=ROOT_DIR)
+        rows, previous, previous_sources = [], {}, {}
+        if not include_legacy and reusable_source == before and (_dist_dir() / 'index.html').is_file():
+            previous['candidate'] = dist_manifest(_dist_dir())
+            previous_sources['candidate'] = before
+        restored = False
+        try:
+            with tempfile.TemporaryDirectory(dir=codeyun_temp_root('frontend-benchmark')) as temporary:
+                plan = ([('legacy', 0), ('legacy', 1)] if include_legacy else []) + [('candidate', probe) for probe in probes]
+                for profile, probe in plan:
+                    row: dict[str, Any] = {'profile': profile, 'probe': probe}
+                    round_inputs = compute_frontend_fingerprint(exclude_plugins=True, include_files=True)
+                    round_source = round_inputs['fingerprint']
+                    previous_compression = capture_frontend_compression(_dist_dir()) if profile == 'candidate' else None
+                    with _step(row, 'build'):
+                        with _log_path().open('ab') as output:
+                            run_quiet(node_script_command(ROOT_DIR / 'scripts/benchmark_frontend_build.mjs', profile, str(probe)),
+                                      cwd=str(_frontend_dir()), env=env, stdout=output, stderr=subprocess.STDOUT,
+                                      check=True, timeout=360)
+                    restored = profile == 'candidate' and probe == 0
+                    if profile == 'candidate':
+                        _validate_frontend_build()
+                    after_inputs = compute_frontend_fingerprint(exclude_plugins=True, include_files=True)
+                    row['stable_sources'] = round_source == after_inputs['fingerprint']
+                    if not row['stable_sources']:
+                        row['changed_inputs'] = [name for name in round_inputs['files'].keys() | after_inputs['files'].keys()
+                                                 if round_inputs['files'].get(name) != after_inputs['files'].get(name)]
+                    with _step(row, 'precompress'):
+                        precompress(_dist_dir(), previous=previous_compression)
+                    manifest = dist_manifest(_dist_dir())
+                    vite = _read_json(_dist_dir() / '.vite/manifest.json')
+                    entry = vite.get('index.html', {}).get('file')
+                    row['entry_importers'] = sum('index.html' in chunk.get('imports', []) for chunk in vite.values())
+                    row['entry'] = entry
+                    if profile in previous and row['stable_sources'] and previous_sources.get(profile) == round_source:
+                        changed, removed = manifest_delta(manifest, previous[profile])
+                        archive = write_delta_zip(_dist_dir(), Path(temporary) / 'delta.zip', manifest, changed, removed)
+                        row.update({'delta_files': len(changed), 'delta_mb': round(archive.stat().st_size / 1e6, 3)})
+                        archive.unlink()
+                    previous[profile] = manifest
+                    previous_sources[profile] = round_source if row['stable_sources'] else None
+                    rows.append(row)
+                    print('BUILD_BENCHMARK ' + json.dumps(row), flush=True)
+                    _write_json(get_settings().data_dir / 'deploy/public_frontend_benchmark.json', {'rounds': rows})
+            _validate_frontend_build()
+            after = compute_frontend_fingerprint(exclude_plugins=True)['fingerprint']
+            state = _read_json(_state_path())
+            if rows[-1]['stable_sources'] and previous_sources.get('candidate') == after:
+                state['built_source_fingerprint'] = after
+            _write_json(_state_path(), state)
+            summary = {}
+            for profile in ('legacy', 'candidate'):
+                summary[profile] = {}
+                for field in ('build', 'precompress', 'delta_mb'):
+                    values = [row[field] for row in rows if row['profile'] == profile and field in row and row['stable_sources']]
+                    summary[profile][field] = {'n': len(values), 'mean': round(statistics.mean(values), 3) if values else None,
+                                             'sd': round(statistics.stdev(values), 3) if len(values) > 1 else None}
+            result = {'rounds': rows, 'summary': summary, 'source_changed': before != after}
+            _write_json(get_settings().data_dir / 'deploy/public_frontend_benchmark.json', result)
+            return result
+        finally:
+            if not restored:
+                # Failed/probe output is untrusted; the next deployment must
+                # rebuild normal source. Retrying the same broken config here
+                # would hide the first failure and waste another full build.
+                state = _read_json(_state_path())
+                state.pop('built_source_fingerprint', None)
+                _write_json(_state_path(), state)
+
+
 def maintain_public_frontend_releases(*, dry_run: bool = True) -> dict[str, Any]:
     """Preview or remove accumulated assets/releases; retain current and previous only."""
     import paramiko
@@ -801,15 +928,30 @@ def maintain_public_frontend_releases(*, dry_run: bool = True) -> dict[str, Any]
                 direct_socket.close()
 
 
-def run_public_frontend_deploy_check(*, force: bool = False, project_graph_build_dir: Path | None = None) -> dict[str, Any]:
+def run_public_frontend_deploy_check(*, force: bool = False, rebuild: bool = False,
+                                   project_graph_build_dir: Path | None = None) -> dict[str, Any]:
     """Serialized: a request arriving during another run waits, then decides on
     the latest fingerprint (a forced request does not rebuild what that run just deployed)."""
+    requested = time.monotonic()
     with _deploy_lock() as waited:
+        acquired = time.monotonic()
+        if rebuild:
+            state = _read_json(_state_path())
+            state.pop('built_source_fingerprint', None)
+            _write_json(_state_path(), state)
         if project_graph_build_dir is not None:
             from backend.core.runtime.frontend_asset_inventory import synchronize_frontend_plugin
             result = synchronize_frontend_plugin(project_graph_build_dir, _frontend_dir() / 'public/plugins/project-graph')
             _append_log('同步当前 pgraph 构建，清理历史文件', [json.dumps(result)])
-        return _run_public_frontend_deploy_check(force=force and not waited)
+        result = _run_public_frontend_deploy_check(force=rebuild or (force and not waited))
+        if isinstance(result.get('timings'), dict):
+            result['timings'].update({'lock_wait': round(acquired - requested, 1),
+                                      'execute': round(time.monotonic() - acquired, 1)})
+            state = _read_json(_state_path())
+            state['last_timings'] = result['timings']
+            _write_json(_state_path(), state)
+            _append_log('前端发布耗时（排队与执行分开）', [json.dumps(result['timings'])])
+        return result
 
 
 def _run_public_frontend_deploy_check(*, force: bool = False) -> dict[str, Any]:
@@ -845,18 +987,21 @@ def _run_public_frontend_deploy_check(*, force: bool = False) -> dict[str, Any]:
 
     zip_path: Path | None = None
     timings: dict[str, float] = {}
+    previous_compression = None
     try:
         source = str(compute_frontend_fingerprint(exclude_plugins=True)["fingerprint"])
         if source == state.get("built_source_fingerprint") and (_dist_dir() / "index.html").is_file():
             with _step(timings, "sync_plugins"):
                 timings["plugin_files"] = _sync_plugin_products()
         else:
+            with _step(timings, 'reuse_compression'):
+                previous_compression = capture_frontend_compression(_dist_dir())
             with _step(timings, "build"):
                 _build_frontend()
             state["built_source_fingerprint"] = source
             _write_json(state_path, state)
         with _step(timings, "precompress"):  # served by nginx gzip_static
-            timings["gz_files"] = precompress(_dist_dir())
+            timings["gz_files"] = precompress(_dist_dir(), previous=previous_compression)
         remote_release = _deploy_zip_to_yun(None, release_id, timings=timings)
     except Exception as exc:
         message = str(exc)
@@ -919,6 +1064,7 @@ def build_public_frontend_deploy_log_lines(limit: int = 120) -> list[str]:
     if state.get('last_timings'):
         metrics = state['last_timings']
         lines.append(f"最近发布：目录 {metrics.get('dist_mb', '-')} MB；增量包 {metrics.get('delta_mb', '-')} MB；上传 {metrics.get('upload_delta', '-')} 秒")
+        lines.append(f"最近耗时：排队 {metrics.get('lock_wait', '-')} 秒；构建 {metrics.get('build', '-')} 秒；压缩 {metrics.get('precompress', '-')} 秒；实际执行 {metrics.get('execute', '-')} 秒")
     if state.get("last_error"):
         lines.extend(["", f"最近错误：{state.get('last_error')}"])
     log_path = _log_path()

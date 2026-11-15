@@ -1,5 +1,5 @@
 import type { AppPageDefinition } from '@/router/pageRegistryTypes'
-import type { FeaturePermissionNodeDefinition } from '@/features/access/permissionRegistryTypes'
+export { pluginPermissionNodes } from './permissions'
 
 export interface PluginMenuItem {
   key: string
@@ -22,16 +22,8 @@ export interface PluginFrontendModule {
   menuSections?: PluginMenuSection[]
 }
 
-type PluginPermissionRegistryModule =
-  | FeaturePermissionNodeDefinition[]
-  | { nodes?: FeaturePermissionNodeDefinition[] }
-
 const pluginModuleFiles = import.meta.glob<{ default?: PluginFrontendModule }>(
   './modules/*/index.ts',
-  { eager: true },
-)
-const pluginPermissionFiles = import.meta.glob<{ default: PluginPermissionRegistryModule }>(
-  './modules/*/permissionRegistry.json',
   { eager: true },
 )
 
@@ -61,22 +53,9 @@ function normalizePluginMenuSection(section: PluginMenuSection): PluginMenuSecti
   }
 }
 
-function normalizePluginPermissionModule(
-  moduleValue: PluginPermissionRegistryModule,
-): FeaturePermissionNodeDefinition[] {
-  if (Array.isArray(moduleValue)) {
-    return moduleValue
-  }
-  return moduleValue.nodes ?? []
-}
-
 export const pluginPageRegistry: AppPageDefinition[] = pluginModules.flatMap((module) =>
   (module.pages ?? []).map((page) => normalizePluginPage(page)),
 )
-
-export const pluginPermissionNodes: FeaturePermissionNodeDefinition[] = Object.values(
-  pluginPermissionFiles,
-).flatMap((module) => normalizePluginPermissionModule(module.default))
 
 export const pluginMenuSections: PluginMenuSection[] = pluginModules.flatMap((module) =>
   (module.menuSections ?? []).map((section) => normalizePluginMenuSection(section)),

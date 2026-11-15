@@ -1,6 +1,6 @@
 import rawPermissionRegistry from './permissionRegistry.json'
 import type { FeatureAccessFlatItem } from '@/api/access'
-import { pluginPermissionNodes } from '@/plugins'
+import { pluginPermissionNodes } from '@/plugins/permissions'
 import type {
   FeaturePermissionNodeDefinition,
   FeaturePermissionRegistryDefinition,

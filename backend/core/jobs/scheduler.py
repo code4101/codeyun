@@ -60,6 +60,7 @@ from backend.core.library.x_archive import (
     enqueue_tibo_x_archive_job,
 )
 from backend.core.settings import get_settings
+from backend.core.messaging.wechat_unread_cleanup import TASK_KEY as WECHAT_UNREAD_TASK_KEY, RUN_TIME as WECHAT_UNREAD_RUN_TIME, enqueue_unread_cleanup
 from backend.core.notes.weekly_scheduler import RUANYF_WEEKLY_TASK_NAME, enqueue_ruanyf_weekly_note_job
 from backend.core.notes.maintenance import NOTE_MAINTENANCE_TASK_KEY, enqueue_note_maintenance
 from backend.core.xiaoe_incremental_job import (
@@ -101,6 +102,7 @@ BACKGROUND_QUEUE_POLL_SECONDS = 1.0
 BACKGROUND_TASK_AI_ESCALATION_POLL_SECONDS = 30
 BACKGROUND_TASK_FAILURE_STATE_KEY = "background_task_failures"
 SCHEDULE_VERSIONED_TASK_KEYS = {
+    WECHAT_UNREAD_TASK_KEY,
     DESKTOP_LAYOUT_TASK_KEY,
     AI_QUOTA_REFRESH_TASK_KEY,
     "codex_diary_yesterday_import",
@@ -151,6 +153,7 @@ class BackgroundTaskSpec:
 
 
 DEFAULT_ENABLED_TASK_KEYS: set[str] = {
+    WECHAT_UNREAD_TASK_KEY,
     VIDEO_STUDY_OCR_TASK_KEY,
     NOTE_MAINTENANCE_TASK_KEY,
     AI_QUOTA_REFRESH_TASK_KEY,
@@ -324,6 +327,8 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
             {"type": "interval", "minutes": 120, "anchor": "last_finish"},
             retry_minutes=10,
         )
+    if task_key == WECHAT_UNREAD_TASK_KEY:
+        return _job_schedule_policy({'type': 'daily', 'time': WECHAT_UNREAD_RUN_TIME}, retry_minutes=10)
     if task_key == WECHAT_MOMENTS_INCREMENTAL_SYNC_TASK_KEY:
         return _job_schedule_policy(
             {"type": "interval", "minutes": 360, "anchor": "last_finish"},
@@ -1002,6 +1007,16 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         action=_enqueue_wechat_archive_incremental_sync,
         manual_warning="会只读复制本机微信数据库、解密快照并导出图片等资源；不会修改官方微信原始数据，也不会操作微信窗口。",
         default_visible=False,
+    ),
+    BackgroundTaskSpec(
+        key=WECHAT_UNREAD_TASK_KEY,
+        title='微信未读红点清理',
+        category='微信',
+        description='按机器人配置的主号分批点击未读会话，含公众号与折叠聊天；归档回读确认清理结果，未完成明确失败。',
+        schedule_label=f'每天 {WECHAT_UNREAD_RUN_TIME}',
+        retry_label='失败后 10 分钟重试',
+        action=enqueue_unread_cleanup,
+        manual_warning='会占用桌面逐个打开未读会话并标为已读，不发送消息。',
     ),
     BackgroundTaskSpec(
         key=WECHAT_MOMENTS_INCREMENTAL_SYNC_TASK_KEY,

@@ -24,7 +24,7 @@ from pyxllib.autogui.model import index_images
 
 from . import assets
 from .match import Match, clamp_box, crop, foreground_mask, locate, ocr_lines, text_matches
-from .window import WeChatWindows, WindowFrame
+from .window import WeChatWindows, WindowFrame, raise_if_cancelled
 
 DEFAULT_THRESHOLD = 90.0  # pixel similarity (%) for an image-matched shape
 POLL_SECONDS = 0.25
@@ -329,6 +329,7 @@ class WeChatContext(AutomationContext):
         deadline = time.monotonic() + timeout
         try:
             while True:
+                raise_if_cancelled(self.windows)
                 next(action)
                 if time.monotonic() >= deadline:
                     raise SceneNotFound('行为树动作超时', self.frames)

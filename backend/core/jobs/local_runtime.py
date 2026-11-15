@@ -405,6 +405,27 @@ def _set_terminal_state(
         session.commit()
 
 
+def _exception_failure_result(exc: Exception) -> dict | None:
+    """Preserve bounded provider evidence in the durable receipt, not only stderr.
+
+    Providers attach JSON diagnostics and Python exception notes. Their encoding
+    must never prevent the original job failure from reaching a terminal state.
+    """
+    try:
+        diagnostics = getattr(exc, 'diagnostics', None)
+        notes = [str(note)[:2000] for note in getattr(exc, '__notes__', [])[:8]]
+        if not isinstance(diagnostics, dict) and not notes:
+            return None
+        evidence = json.dumps(diagnostics, ensure_ascii=False, default=str) if isinstance(diagnostics, dict) else '{}'
+        if len(evidence.encode('utf-8')) > 65536:
+            diagnostics = {'truncated': True, 'summary': evidence[:8000]}
+        else:
+            diagnostics = json.loads(evidence)
+        return {'failure': {'error_type': type(exc).__name__, 'diagnostics': diagnostics, 'notes': notes}}
+    except Exception:
+        return None
+
+
 def run_local_job(
     run_id: str,
     *,
@@ -494,6 +515,7 @@ def run_local_job(
             stage="cancelled",
             message="本地任务已取消",
             error=str(exc),
+            result=_exception_failure_result(exc),
             db_engine=db_engine,
         )
         return 0
@@ -504,6 +526,7 @@ def run_local_job(
             stage="failed",
             message="本地任务执行失败",
             error=f"{type(exc).__name__}: {exc}",
+            result=_exception_failure_result(exc),
             db_engine=db_engine,
         )
         return 1

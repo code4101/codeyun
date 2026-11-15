@@ -25,6 +25,9 @@ def main():
     args = parser.parse_args()
     if args.action != 'inspect' and not args.username:
         parser.error('follow/latest 必须指定 --username')
+    from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
+    ensure_attendance_engine_importable()
+    import xlproject.loadenv  # live environment before account/archive provider imports
     from backend.core.messaging.wechat_social import inspect_official_account, read_latest_official_articles
     if args.action == 'latest':
         result = read_latest_official_articles(args.name, sender_account_id=args.account,

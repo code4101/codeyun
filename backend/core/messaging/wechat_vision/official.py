@@ -253,10 +253,18 @@ def page_document(hwnd: int, prefix: str):
 
 def page_texts(hwnd: int, document) -> PageText:
     import uiautomation as auto
-    controls = [(control, str(control.Name or '').strip())
-                for control, _depth in auto.WalkControl(document, maxDepth=60)
-                if control.ControlTypeName == 'TextControl' and str(control.Name or '').strip()]
-    return PageText(hwnd, str(document.Name or ''), _document_url(document), controls)
+    name, url = str(document.Name or ''), _document_url(document)
+    controls = []
+    for control, _depth in auto.WalkControl(document, maxDepth=60):
+        if control.ControlTypeName == 'TextControl':
+            text = str(control.Name or '').strip()
+            if text:
+                controls.append((control, text))
+    # A UIA node is a live proxy, not an immutable page. Reject a tree that
+    # navigated while walking rather than joining controls from two pages.
+    if str(document.Name or '') != name or _document_url(document) != url:
+        raise COMError(-2147220991, '页面在读取期间已切换', None)
+    return PageText(hwnd, name, url, controls)
 
 
 def wait_profile_page(windows, name: str, *, timeout: float = 12.0) -> PageText:
@@ -266,11 +274,14 @@ def wait_profile_page(windows, name: str, *, timeout: float = 12.0) -> PageText:
         raise_if_cancelled(windows)
         opened = windows.appex_opened()
         for hwnd in opened:
-            document = page_document(hwnd, PROFILE_URL)
-            if document is not None and norm(document.Name) == norm(name):
-                page = page_texts(hwnd, document)
-                if any(norm(text) in PROFILE_TABS for _control, text in page.controls):
-                    return page
+            try:
+                document = page_document(hwnd, PROFILE_URL)
+                if document is not None and norm(document.Name) == norm(name):
+                    page = page_texts(hwnd, document)
+                    if any(norm(text) in PROFILE_TABS for _control, text in page.controls):
+                        return page
+            except COMError:
+                continue  # Discard the entire stale tree; next bounded poll reacquires it.
         if time.monotonic() >= deadline:
             raise TimeoutError(f'未出现「{name}」的公众号主页（新 AppEx 窗口 {len(opened)} 个）')
         time.sleep(0.4)
@@ -328,10 +339,7 @@ def read_history(context: WeChatContext, page: PageText, *, max_items: int = 20,
             context.windows.appex_scroll(page.hwnd, (right - left) / 2, (bottom - top) * 0.6, -120)
             time.sleep(0.1)
         time.sleep(settle)
-        document = page_document(page.hwnd, PROFILE_URL)
-        if document is None:
-            raise SceneNotFound('滚动后公众号主页不见了', context.frames)
-        page = page_texts(page.hwnd, document)
+        page = wait_profile_page(context.windows, page.name)
         more = parse_history([text for _control, text in page.controls])
         # UIA may expose only the current viewport. Merge identities across
         # scrolls; comparing page lengths loses equally sized virtual pages.
@@ -366,16 +374,21 @@ def wait_article(windows, hwnd: int, title: str, *, timeout: float = 15.0, stabl
         if matches:
             document = matches[0]
             try:
+                name, url = str(document.Name or ''), _document_url(document)
                 text = document.GetTextPattern().DocumentRange.GetText(-1)
-            except Exception:
-                text = ''
-            text = text.replace('￼', '').strip()
-            if text and text == last and time.monotonic() - since >= stable:
-                # NFKC: UIA keeps \xa0 / thin spaces in titles and text alike
-                return {'title': unicodedata.normalize('NFKC', str(document.Name)).strip(),
-                        'observed_url': _document_url(document), 'text': unicodedata.normalize('NFKC', text)}
-            if text != last:
-                last, since = text, time.monotonic()
+                same_page = norm(document.Name) == norm(name) and _document_url(document) == url
+            except (COMError, AttributeError):
+                text, same_page = '', False
+            if same_page and norm(name) == norm(title) and url.startswith((ARTICLE_HOST, 'http://mp.weixin.qq.com/')):
+                text = text.replace('￼', '').strip()
+                signature = (name, url, text)
+                if text and signature == last and time.monotonic() - since >= stable:
+                    return {'title': unicodedata.normalize('NFKC', name).strip(),
+                            'observed_url': url, 'text': unicodedata.normalize('NFKC', text)}
+                if signature != last:
+                    last, since = signature, time.monotonic()
+            else:
+                last = None
         if time.monotonic() >= deadline:
             detail = '；实际文章标题：' + '、'.join(observed) if observed else '；未出现可读文章文档'
             raise TimeoutError(f'文章「{title}」未在 {timeout:.0f} 秒内完整打开{detail}')

@@ -107,3 +107,32 @@ def test_unread_targets_open_folder_even_when_entry_reads_zero():
     chats = [{'username': 'f@chatroom', 'name': '折叠群', 'is_folded': True}]
     assert [item['name'] for item in unread_targets(chats, {'f@chatroom': 2})] == ['折叠的聊天', '折叠群']
     assert unread_targets(chats, {'f@chatroom': 0}) == []
+
+
+def test_missing_session_uses_unique_search_and_readback(monkeypatch):
+    from types import SimpleNamespace
+    searched = []
+    context = SimpleNamespace(main_frame=None, frames=[], observe=lambda: None,
+        windows=SimpleNamespace(guard_appex=lambda: None))
+    monkeypatch.setattr(actions, 'find_list_row', lambda *args: None)
+    monkeypatch.setattr(actions, 'open_chat', lambda context, name, **kwargs: searched.append((name, kwargs)))
+    monkeypatch.setattr(actions, '_check_list_safe', lambda context: None)
+    monkeypatch.setattr(actions, 'chat_title', lambda context: '移动 晓金')
+    monkeypatch.setattr(actions.time, 'sleep', lambda seconds: None)
+    result = actions.clear_unread(context,
+        [{'username': 'u@openim', 'name': '移动 晓金', 'kind': 'chat'}],
+        readback=lambda username: 0, known=['移动 晓金'])
+    assert searched == [('移动 晓金', {'allow_corporate_suffix': True})]
+    assert result[0]['opened_via'] == 'unique_search'
+    assert result[0]['status'] == 'cleared'
+
+
+def test_corporate_search_requires_exact_name_boundary_and_contact_section():
+    from types import SimpleNamespace
+    rows = [line('联系人', 10, 10), line('移动晓金@江洪营业厅', 70, 40),
+            line('移动晓金二@其他', 70, 70), line('聊天记录', 10, 100),
+            line('移动晓金@聊天记录', 70, 130)]
+    context = SimpleNamespace(ocr=lambda popup: rows)
+    assert actions.search_rows(context, None, '移动 晓金') == []
+    found = actions.search_rows(context, None, '移动 晓金', allow_corporate_suffix=True)
+    assert len(found) == 1 and found[0]['text'] == '移动晓金@江洪营业厅'

@@ -27,6 +27,7 @@ import time
 from backend.core.codex.wechat_agent import CodexWechatClient
 from backend.core.messaging.wechat_media_delivery import account_windows
 from backend.core.runtime.resource_leases import DESKTOP_GUI_RESOURCE, hold_resource, ResourceLease, ResourceLeaseStore
+from backend.core.messaging.wechat_vision.operation import OperationSignal, preserve_action_failure
 
 logger = logging.getLogger(__name__)
 
@@ -222,6 +223,7 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
     from backend.core.messaging.wechat_vision.window import WeChatWindows
     storage = get_account_storage(plan["account_id"])
     deadline = time.monotonic() + timeout
+    stop = OperationSignal(stop, deadline=deadline)
 
     def complete(entries=None) -> bool:
         if stop.is_set() or time.monotonic() > deadline:
@@ -274,7 +276,8 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
                         steps.append(f"clicked {len(clicked)}/{len(files)} files")
                     actions.wait_complete(context, complete, timeout=remaining())
                 finally:
-                    actions.close_record_window(context)
+                    with preserve_action_failure():
+                        actions.close_record_window(context)
             elif plan["message_kind"] == "image":
                 # Showing the chat makes WeChat fetch recent originals by itself.
                 try:
@@ -304,7 +307,8 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
                 raise SceneNotFound('不支持的附件类型', context.frames)
             return {"target_verified": True, "restored": True, "detail": "; ".join(steps)}
         except SceneNotFound as exc:
-            return {"target_verified": False, "restored": True, "detail": "; ".join(steps), "error": str(exc)}
+            return {"target_verified": False, "restored": True, "detail": "; ".join(steps), "error": str(exc),
+                    **({'diagnostics': exc.diagnostics} if hasattr(exc, 'diagnostics') else {})}
 
 
 GUI_EXECUTORS = {"vision": _vision_download}

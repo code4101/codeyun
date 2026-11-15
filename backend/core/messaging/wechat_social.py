@@ -25,56 +25,9 @@ import uuid
 from typing import Any, Callable
 
 from backend.core.runtime.resource_leases import DESKTOP_GUI_RESOURCE, hold_resource
+from backend.core.messaging.wechat_vision.operation import OperationSignal as _CancellationSignal, retain_scene_failure
 
 logger = logging.getLogger(__name__)
-
-
-def retain_scene_failure(error: Exception, owner: str) -> str | None:
-    """Save the already observed scene before cleanup; eight bounded rotating slots.
-
-    This performs no fresh GUI observation. Reusing fixed filenames bounds the
-    cache even when repeated failures occur; metadata names only current frames.
-    """
-    frames = getattr(error, 'frames', None)
-    if not frames:
-        return None
-    import json
-    from PIL import Image
-    from backend.core.temp_paths import codeyun_temp_root
-    root = codeyun_temp_root('wechat-gui-failures') / f'slot-{int(time.time()) % 8}'
-    root.mkdir(parents=True, exist_ok=True)
-    items = []
-    for index, frame in enumerate(frames[:4]):
-        image = Image.fromarray(frame.image[:, :, :3][:, :, ::-1])
-        image.thumbnail((1024, 768))
-        path = root / f'frame-{index}.jpg'
-        image.save(path, quality=75)
-        items.append({'hwnd': frame.hwnd, 'title': frame.title, 'class': frame.cls,
-                      'main': frame.main, 'path': str(path)})
-    path = root / 'failure.json'
-    path.write_text(json.dumps({'observed_at': time.time(), 'owner': owner,
-        'error': str(error)[:2000], 'frames': items}, ensure_ascii=False), encoding='utf-8')
-    return str(path)
-
-
-class _CancellationSignal:
-    """Event interface for durable job cancellation, without a polling thread.
-
-    The callback's original exception propagates, preserving the job runtime's
-    cancellation type instead of converting it into a generic GUI failure.
-    """
-    def __init__(self, event, check):
-        self.event, self.check = event, check
-
-    def is_set(self):
-        self.check()
-        return self.event.is_set()
-
-    def wait(self, timeout):
-        if self.is_set():
-            return True
-        self.event.wait(timeout)
-        return self.is_set()
 
 
 def _run_gui(sender_account_id: str, owner: str, action: Callable, *, stop_event: threading.Event | None = None,
@@ -86,9 +39,8 @@ def _run_gui(sender_account_id: str, owner: str, action: Callable, *, stop_event
     from backend.core.messaging.wechat_vision.context import WeChatContext
     from backend.core.messaging.wechat_vision.window import WeChatWindows
 
-    stop = stop_event or threading.Event()
-    if cancel_check:
-        stop = _CancellationSignal(stop, cancel_check)
+    stop = _CancellationSignal(stop_event or threading.Event(), cancel_check,
+                               deadline=time.monotonic() + 170)
     with hold_resource(DESKTOP_GUI_RESOURCE, f'{owner}:{sender_account_id}', stop_event=stop) as lease:
         checked = check_account(sender_account_id, [])
         lease.check()
@@ -102,9 +54,11 @@ def _run_gui(sender_account_id: str, owner: str, action: Callable, *, stop_event
                 return action(context)
             except Exception as exc:
                 try:
-                    if evidence := retain_scene_failure(exc, owner):
-                        exc.add_note(f'GUI 失败现场：{evidence}')
-                        logger.warning('微信 GUI 失败现场：%s', evidence)
+                    if not getattr(exc, 'gui_diagnostics', None):
+                        if not getattr(exc, 'frames', None):
+                            exc.frames = vars(context).get('frames')
+                        if evidence := retain_scene_failure(exc, owner):
+                            logger.warning('微信 GUI 失败现场：%s', evidence)
                 except Exception:
                     logger.warning('保存微信 GUI 失败现场异常', exc_info=True)
                 raise

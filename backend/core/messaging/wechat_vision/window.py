@@ -338,6 +338,8 @@ class WeChatWindows:
             from pyxllib.autogui.wechat_accounts import check_account
             pid = int(check_account(account_id, [])['sender']['pid'])
         main = find_main_window(pid, include_hidden=True)
+        if stop_event is not None and stop_event.is_set():
+            raise InterruptedError('微信 GUI 任务已取消，未改变窗口状态')
         foreground = win32gui.GetForegroundWindow()
         # Closing the main window only hides it to the tray. A raw ShowWindow
         # paints the native window but Qt still thinks it is hidden: it never
@@ -414,6 +416,7 @@ class WeChatWindows:
         ``force`` (lazy repair after an unexplained scene miss) or an explicit
         ``reason`` (hourly re-check) skips the comparison.
         """
+        raise_if_cancelled(self)
         from . import alignment
         started = time.perf_counter()
         if not force and reason is None:
@@ -442,6 +445,7 @@ class WeChatWindows:
         target = standard_rect(work, size)
         last = None
         for _ in range(4):
+            raise_if_cancelled(self)
             outer = win32gui.GetWindowRect(self.main_hwnd)
             visible = get_extended_frame_bounds(self.main_hwnd)
             if rect_within(visible, target):
@@ -468,6 +472,8 @@ class WeChatWindows:
         return measure_layout(main.image)
 
     def _park_cursor(self) -> None:
+        require_gui_lease()
+        raise_if_cancelled(self)
         import win32gui
         from backend.core.devices.window_capture_preview import get_capture_rect
         from backend.core.devices.window_projection import _set_cursor

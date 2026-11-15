@@ -69,7 +69,27 @@ def available_manifest_program(root: str) -> str:
         f'\nimport json\nprint(json.dumps(available_deployment_manifest({root!r})))\n')
 
 
-def precompress(dist_dir: Path, min_size: int = 1024) -> int:
+def capture_frontend_compression(dist_dir: Path) -> dict[str, tuple[str, dict[str, bytes]]]:
+    """Retain compressed bytes in memory while Vite replaces dist.
+
+    This is per-run reuse, with no backup directory or persistent cache. A digest
+    check below guarantees that a changed source never receives an old sidecar.
+    """
+    names = {path.relative_to(dist_dir).as_posix()[:-3]
+             for path in dist_dir.rglob('*') if path.is_file() and path.suffix in {'.gz', '.br'}}
+    snapshot = {}
+    for name in names:
+        source = dist_dir / name
+        if not source.is_file() or source.suffix not in GZIP_SUFFIXES:
+            continue
+        packed = {suffix: target.read_bytes() for suffix in ('.gz', '.br')
+                  if (target := dist_dir / (name + suffix)).is_file()
+                  and target.stat().st_mtime_ns == source.stat().st_mtime_ns}
+        snapshot[name] = (hashlib.sha256(source.read_bytes()).hexdigest(), packed)
+    return snapshot
+
+
+def precompress(dist_dir: Path, min_size: int = 1024, *, previous: dict | None = None) -> int:
     """Write `<file>.gz` (level 9) and `<file>.br` (quality 5) next to every compressible file
     over `min_size`, for nginx gzip_static / brotli_static. Deterministic bytes (no name, mtime 0) so an unchanged file keeps its digest;
     a .gz whose mtime matches its source is reused; orphans are removed. Returns files written."""
@@ -86,15 +106,24 @@ def precompress(dist_dir: Path, min_size: int = 1024) -> int:
         if path.suffix.lower() not in GZIP_SUFFIXES or path.stat().st_size <= min_size:
             continue
         stat = path.stat()
+        data = None
+        cached = None
         for suffix in ('.gz', '.br') if brotli else ('.gz',):
             target = path.with_name(path.name + suffix)
             if target.is_file() and target.stat().st_mtime_ns == stat.st_mtime_ns:
                 continue
-            if suffix == '.gz':
+            if data is None:
+                data = path.read_bytes()
+                known = (previous or {}).get(path.relative_to(dist_dir).as_posix())
+                if known and known[0] == hashlib.sha256(data).hexdigest():
+                    cached = known[1]
+            if cached and suffix in cached:
+                target.write_bytes(cached[suffix])
+            elif suffix == '.gz':
                 with open(target, 'wb') as raw, gzip.GzipFile(filename='', mode='wb', fileobj=raw, compresslevel=9, mtime=0) as packed:
-                    packed.write(path.read_bytes())
+                    packed.write(data)
             else:  # quality 5 keeps publication responsive; quality 11 costs minutes per build.
-                target.write_bytes(brotli.compress(path.read_bytes(), quality=5))
+                target.write_bytes(brotli.compress(data, quality=5))
             os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns))
             written += 1
     for target in [*dist_dir.rglob('*.gz'), *dist_dir.rglob('*.br')]:

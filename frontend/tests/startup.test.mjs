@@ -41,10 +41,13 @@ async function loadRouter({ access } = {}) {
       builder.onLoad({ filter: /[/\\]router[/\\]index\.ts$/ }, async ({ path: file }) => ({
         contents: (await readFile(file, 'utf8')).replaceAll('createWebHistory', 'createMemoryHistory'), loader: 'ts',
       }))
-      builder.onLoad({ filter: /[/\\]plugins[/\\]index\.ts$/ }, async ({ path: file }) => {
+      builder.onLoad({ filter: /[/\\]plugins[/\\](index|permissions)\.ts$/ }, async ({ path: file }) => {
         let source = await readFile(file, 'utf8')
         const imports = []
-        for (const [variable, filename] of [['pluginModuleFiles', 'index.ts'], ['pluginPermissionFiles', 'permissionRegistry.json']]) {
+        const globs = file.endsWith('permissions.ts')
+          ? [['pluginPermissionFiles', 'permissionRegistry.json']]
+          : [['pluginModuleFiles', 'index.ts']]
+        for (const [variable, filename] of globs) {
           const entries = []
           for (const entry of await readdir(path.join(root, 'src/plugins/modules'), { withFileTypes: true })) {
             if (!entry.isDirectory()) continue

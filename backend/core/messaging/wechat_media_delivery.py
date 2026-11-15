@@ -25,6 +25,7 @@ from PIL import Image, ImageChops, ImageStat
 
 from backend.core.codex.wechat_agent import CodexWechatClient
 from backend.core.runtime.resource_leases import DESKTOP_GUI_RESOURCE, hold_resource
+from backend.core.messaging.wechat_vision.operation import OperationSignal, preserve_action_failure
 
 import logging
 logger = logging.getLogger(__name__)
@@ -266,7 +267,9 @@ def _send_attachment(recipient: str, path: str | Path, *, sender_account_id: str
     if executor not in GUI_EXECUTORS:
         raise ValueError(f"未知 GUI 执行器：{executor}")
     image = sendable_image(image_path(path)) if kind == "image" else file_path(path)
-    stop = stop_event or threading.Event()
+    if timeout <= 0:
+        raise ValueError('timeout 必须大于 0')
+    stop = OperationSignal(stop_event or threading.Event(), deadline=time.monotonic() + timeout)
     with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-send:{sender_account_id}:{recipient}', stop_event=stop) as lease:
         from backend.core.messaging.wechat_resource_acquisition import poll_archive
         from pyxllib.autogui.wechat_db import WeChatDbError
@@ -342,7 +345,7 @@ def _vision_send(account_id: str, pid: int, chat_name: str, path: Path, kind: st
     from backend.core.messaging.wechat_vision.window import WeChatWindows
     if stop.is_set():
         raise InterruptedError("附件发送已取消，未执行 GUI")
-    with WeChatWindows.open(account_id, pid=pid) as windows:
+    with WeChatWindows.open(account_id, pid=pid, stop_event=stop) as windows:
         result = actions.send_attachment(WeChatContext(windows), chat_name, path, kind,
                                          copy_to_clipboard=copy_paths_to_clipboard)
     return {"transport": result["transport"], "preview_similarity": result["preview_similarity"]}
@@ -393,7 +396,7 @@ def send_files(recipient: str, paths: list[str | Path], *, sender_account_id: st
                 raise ValueError("附件发送目标名称重复，GUI不能唯一定位")
             before = {str(row["server_id"]) for row in storage.list_messages(target, limit=30, include_resources=False)["items"]}
             lease.check()
-            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
                 try:
                     receipt = actions.send_files(WeChatContext(windows), name, files,
                                                  copy_to_clipboard=copy_paths_to_clipboard)
@@ -559,7 +562,7 @@ def forward_merged(chat_id: str, picks: list, *, sender_account_id: str, target_
             gui_picks, expects = [gui for gui, _ in resolved], [expect for _, expect in resolved]
             before = {str(row["server_id"]) for row in storage.list_messages(target_id, limit=30, include_resources=False)["items"]}
             lease.check()
-            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
                 try:
                     receipt = actions.forward_merged(WeChatContext(windows), chat_name, gui_picks, target_name, mode=mode)
                 except Exception as exc:
@@ -687,7 +690,7 @@ def send_mention(chat_id: str, member_id: str | list[str], text: str, *, sender_
             nickname = nicknames[0] if isinstance(member_id, str) else nicknames
             before = {str(row["server_id"]) for row in storage.list_messages(chat_id, limit=30, include_resources=False)["items"]}
             lease.check()
-            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
                 try:
                     receipt = actions.mention_send(WeChatContext(windows), found[0]["name"], nickname, text)
                 except Exception as exc:
@@ -795,7 +798,7 @@ def send_text(recipient: str, text: str, *, sender_account_id: str, stop_event: 
                 raise ValueError("聊天名称不唯一，GUI不能唯一定位")
             before = {str(row["server_id"]) for row in storage.list_messages(target, limit=30, include_resources=False)["items"]}
             lease.check()
-            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
                 try:
                     receipt = actions.send_text(WeChatContext(windows), found[0]["name"], text)
                 except Exception as exc:
@@ -866,7 +869,7 @@ def share_link(chat_id: str, source_local_id: int, *, sender_account_id: str, ta
                 names[username] = found[0]["name"]
             before = {str(row["server_id"]) for row in storage.list_messages(target_id, limit=30, include_resources=False)["items"]}
             lease.check()
-            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
                 try:
                     from urllib.parse import urlparse
                     receipt = actions.share_link(WeChatContext(windows), names[chat_id], card["title"], names[target_id],
@@ -923,7 +926,7 @@ def quote_reply(chat_id: str, source_local_id: int, text: str, *, sender_account
                 raise ValueError("聊天名称不唯一，GUI不能唯一定位")
             before = {str(row["server_id"]) for row in storage.list_messages(chat_id, limit=30, include_resources=False)["items"]}
             lease.check()
-            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
                 try:
                     receipt = actions.quote_reply(WeChatContext(windows), found[0]["name"], key, text,
                                                   exact=quote_exact(source, key))
@@ -1239,7 +1242,7 @@ def forward_text(chat_id: str, source_local_id: int, *, sender_account_id: str, 
                 names[username] = found[0]["name"]
             before = {str(row["server_id"]) for row in storage.list_messages(target_id, limit=30, include_resources=False)["items"]}
             lease.check()
-            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
                 try:
                     receipt = actions.forward_text(WeChatContext(windows), names[chat_id], key, names[target_id], text=body)
                 except Exception as exc:
@@ -1351,7 +1354,7 @@ def forward_message(chat_id: str, source_local_id: int, target_id: str | None = 
                 names[username] = found[0]["name"]
             before = {str(row["server_id"]) for row in storage.list_messages(target_id, limit=30, include_resources=False)["items"]}
             lease.check()
-            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
                 context = WeChatContext(windows)
                 try:
                     if kind == "image":
@@ -1481,7 +1484,7 @@ def send_sticker(chat_id: str, index: int | None = None, *, sender_account_id: s
                 raise ValueError("聊天名称不唯一，GUI不能唯一定位")
             before = {str(row["server_id"]) for row in storage.list_messages(chat_id, limit=30, include_resources=False)["items"]}
             lease.check()
-            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
                 try:
                     receipt = actions.send_sticker(WeChatContext(windows), found[0]["name"], index)
                 except Exception as exc:
@@ -1634,6 +1637,7 @@ def read_forward_record(chat_id: str, source_local_id: int, download: bool = Tru
     from backend.core.messaging.wechat_vision.window import WeChatWindows
     stop = stop_event or threading.Event()
     deadline = time.monotonic() + timeout
+    stop = OperationSignal(stop, deadline=deadline)
     with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-read-record:{sender_account_id}:{chat_id}:{source_local_id}',
                        stop_event=stop) as lease:
         checked = check_account(sender_account_id, [chat_id])
@@ -1662,7 +1666,7 @@ def read_forward_record(chat_id: str, source_local_id: int, download: bool = Tru
         first = next((entry["source_time"] for entry in entries if entry.get("source_time")), "")
         downloads = []
         lease.check()
-        with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+        with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
             context = WeChatContext(windows)
             actions.reset(context)
             actions.open_chat(context, found[0]["name"])
@@ -1677,7 +1681,8 @@ def read_forward_record(chat_id: str, source_local_id: int, download: bool = Tru
                         actions.download_record_files(context, record, files, complete, timeout=30)
                     actions.wait_complete(context, complete, timeout=max(5.0, deadline - time.monotonic()))
             finally:
-                actions.close_record_window(context)
+                with preserve_action_failure():
+                    actions.close_record_window(context)
         if download:
             downloads = record_downloads(entries, storage.message_resources(chat_id, int(source_local_id)))
     return {"transport": "wechat-vision", "chat_id": chat_id, "local_id": int(source_local_id),
@@ -1844,7 +1849,7 @@ def recall_message(chat_id: str, source_local_id: int, *, sender_account_id: str
                 raise ValueError("聊天名称不唯一，GUI不能唯一定位")
             before = {str(row["server_id"]) for row in storage.list_messages(chat_id, limit=30, include_resources=False)["items"]}
             lease.check()
-            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+            with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
                 try:
                     receipt = actions.recall_message(WeChatContext(windows), found[0]["name"], key)
                 except Exception as exc:
@@ -1982,7 +1987,7 @@ def read_moments(max_pages: int = 5, *, sender_account_id: str, screenshots: Pat
     with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-read-moments:{sender_account_id}', stop_event=stop) as lease:
         checked = check_account(sender_account_id, [])
         lease.check()
-        with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+        with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
             posts = actions.read_moments(WeChatContext(windows), max_pages, screenshots=screenshots)
     now = time.time()
     synced = sync()
@@ -2028,38 +2033,52 @@ def unread_targets(chats: list[dict], sessions: dict[str, int]) -> list[dict]:
 
 
 def clear_unread(max_chats: int = 10, *, sender_account_id: str, stop_event: threading.Event | None = None,
-                 lease_seconds: float = 170) -> dict:
-    """Clear session-list unread badges of ``sender_account_id`` by single-clicking each unread row.
+                 lease_seconds: float = 170, cancel_check=None, progress=None) -> dict:
+    """Clear session-list unread badges of ``sender_account_id`` by opening unread chats.
 
-    Targets come from the archive's session unread counts; each click is proven
-    by that count reading back 0. Read-only toward chats: nothing is typed, sent
-    or opened inside them. Holds the desktop GUI lease for at most
+    Archive counts seed work; a full visual sweep additionally finds service
+    rows and notifications missing from ordinary history. Success requires
+    visual_verified, not merely an empty filtered archive target list.
+    Missing ordinary list rows use unique contact search;
+    no chat draft is typed, no message is sent and no attachment is opened.
+    Holds the desktop GUI lease for at most
     ``lease_seconds`` worth of targets per call; call again for the rest.
     """
     from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
-    from pyxllib.autogui.wechat_db import WeChatDbError
     from backend.core.messaging.wechat_vision import actions
     from backend.core.messaging.wechat_vision.context import WeChatContext
     from backend.core.messaging.wechat_vision.window import WeChatWindows
+    if max_chats < 1 or lease_seconds <= 0:
+        raise ValueError('max_chats 和 lease_seconds 必须大于 0')
+    stop = OperationSignal(stop_event or threading.Event(), cancel_check)
+    if stop.is_set():
+        raise InterruptedError('微信未读清理已取消')
     storage = get_account_storage(sender_account_id)
 
     def sessions() -> dict[str, int]:
-        try:
-            storage.poll_updates()
-        except WeChatDbError:
-            pass
-        return storage.session_unread()
+        # Badge readback needs a fresh session snapshot, not message delivery or
+        # its listener cursor. Never turn a failed sync into stale success.
+        if stop.is_set():
+            raise InterruptedError('微信未读清理已取消')
+        return storage.session_unread(refresh=True)
 
-    chats = storage.list_chats(limit=100000)
-    before = sessions()
-    targets = unread_targets(chats, before)
-    known = [row['name'] for row in chats if row.get('name')] + list(UNREAD_ENTRIES.values())
-    stop = stop_event or threading.Event()
     started = time.monotonic()
+    before = sessions()
+    identities = [{**row, 'name': UNREAD_ENTRIES.get(row['username'], row['name'])}
+                  for row in storage.list_sessions()]
+    for username, name in UNREAD_ENTRIES.items():
+        if not any(row['username'] == username for row in identities):
+            identities.append({'username': username, 'name': name, 'unread_count': before.get(username, 0)})
+    # Biz children can retain internal counts without showing a list badge.
+    # Their visible rows are handled by the visual sweep, never blanket-skipped.
+    chats = [row for row in identities if not row['username'].startswith('gh_')
+             and not row['username'].endswith('@qy_u')]
+    targets = unread_targets(chats, before)
+    known = [row['name'] for row in identities if row.get('name')]
     with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-clear-unread:{sender_account_id}', stop_event=stop) as lease:
         checked = check_account(sender_account_id, [])
         lease.check()
-        with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"]) as windows:
+        with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
             context = WeChatContext(windows)
             plan = []
             try:
@@ -2068,9 +2087,21 @@ def clear_unread(max_chats: int = 10, *, sender_account_id: str, stop_event: thr
                         break
                     plan += actions.clear_unread(context, [target], readback=lambda user: sessions().get(user, 0),
                                                  known=known, max_chats=1)
+                    if progress:
+                        progress(plan[-1])
+                from backend.core.messaging.wechat_vision.unread import sweep_unread
+                verification = sweep_unread(context, identities,
+                    readback=lambda user: sessions().get(user, 0),
+                    max_chats=max(0, max_chats - len(plan)), deadline=started + lease_seconds,
+                    progress=progress)
+                plan += verification['results']
             finally:
-                actions.leave_moments(context)  # chat nav icon: back to the main session list
+                with preserve_action_failure():
+                    actions.leave_moments(context)  # chat nav icon: back to the main session list
     after = sessions()
     return {'before': sum(1 for value in before.values() if value), 'after': sum(1 for value in after.values() if value),
             'results': plan, 'seconds': round(time.monotonic() - started, 1),
+            'visual_verified': verification['verified'], 'verification': verification,
+            'visible_unread_after': 0 if verification['verified'] else None,
+            'remaining_targets': unread_targets(chats, after),
             'remaining': [name for name, value in after.items() if value]}

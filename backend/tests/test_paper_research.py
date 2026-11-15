@@ -63,6 +63,18 @@ def test_author_store_searches_by_chinese_name_affiliation_and_paper(tmp_path, m
     assert {"shuyan-zhou", "frank-f-xu", "graham-neubig"} <= {item["id"] for item in by_paper}
 
 
+def test_author_search_allows_unknown_paper_affiliation(tmp_path, monkeypatch):
+    from backend.core.paper_research import authors as author_store
+
+    monkeypatch.setattr(author_store, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    matches = author_store.search_authors(query="browsergym")
+    frank = next(item for item in matches if item["id"] == "frank-f-xu")
+    association = next(paper for paper in frank["papers"] if paper["paper_id"] == "browsergym")
+    assert association["affiliation_as_published"] is None
+    assert frank["canonical_name_zh"] == "许方正"
+    assert author_store.search_authors(query="No Such Researcher") == []
+
+
 def test_identity_requires_a_paper_association_and_never_infers_by_pinyin(tmp_path, monkeypatch):
     from backend.core.paper_research import authors as author_store
 

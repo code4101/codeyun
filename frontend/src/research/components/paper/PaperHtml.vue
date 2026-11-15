@@ -370,10 +370,19 @@ const readMenu = ref<{ x: number; y: number } | null>(null)
 const readMenuEl = ref<HTMLElement | null>(null)
 async function openReadMenu(e: MouseEvent) {
   const target = e.target as HTMLElement
-  if (e.shiftKey || hasSel() || target.closest('a, img, input, textarea, button, select, .tbl')) return
+  // Android can dispatch contextmenu before creating its native long-press
+  // selection. Opening/focusing our menu then cancels text selection entirely.
+  if (touchSelection() || (e as PointerEvent).pointerType === 'touch' || fromTouch(e)
+    || e.shiftKey || hasSel() || target.closest('a, img, input, textarea, button, select, .tbl')) {
+    e.stopPropagation() // Preserve the native menu without opening the ancestor workspace menu.
+    return
+  }
   e.preventDefault(); e.stopPropagation()
+  await showReadMenu(e.clientX, e.clientY)
+}
+async function showReadMenu(x: number, y: number) {
   note.value = null; selBar.value = null; tip.value = null
-  readMenu.value = { x: Math.max(8, Math.min(e.clientX, window.innerWidth - 196)), y: Math.max(8, Math.min(e.clientY, window.innerHeight - 190)) }
+  readMenu.value = { x: Math.max(8, Math.min(x, window.innerWidth - 196)), y: Math.max(8, Math.min(y, window.innerHeight - 190)) }
   await nextTick()
   readMenuEl.value?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
 }
@@ -498,7 +507,13 @@ onUpdated(() => nextTick(() => { paintAll(); paintCitations() }))
 watch(hls, () => nextTick(paintAll), { deep: true })
 
 const hasSel = () => !!window.getSelection()?.toString()
-const selBar = ref<{ x: number; y: number; range: Range } | null>(null)
+const fromTouch = (e: MouseEvent) => (e as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities?.firesTouchEvents
+let lastTouchAt = 0
+const touchSelection = () => touch() || Date.now() - lastTouchAt < 2000
+function rememberTouch(e: Event) {
+  if (e.type.startsWith('touch') || (e as PointerEvent).pointerType === 'touch') lastTouchAt = Date.now()
+}
+const selBar = ref<{ x: number; y: number; range: Range; mobile: boolean } | null>(null)
 const selBarEl = ref<HTMLElement | null>(null)
 /** 鼠标拖选以释放点为锚点；无双击、触屏坐标时退回选区边缘。量到工具条真实尺寸后再决定放右下还是翻到左上。 */
 async function checkSel(pointer?: { x: number; y: number }) {
@@ -509,11 +524,21 @@ async function checkSel(pointer?: { x: number; y: number }) {
   if (!r || !box || !paperEl.value?.contains(box) || s!.toString().trim().length < 2) { selBar.value = null; return }
   const rect = r.getBoundingClientRect()
   const anchor = pointer ?? { x: rect.left, y: rect.bottom }
-  selBar.value = { x: anchor.x, y: anchor.y, range: r.cloneRange() }
+  readMenu.value = null
+  selBar.value = { x: anchor.x, y: anchor.y, range: r.cloneRange(), mobile: touchSelection() }
   const bar = selBar.value
   await nextTick()
   if (selBar.value !== bar || !selBarEl.value) return
   const size = selBarEl.value.getBoundingClientRect()
+  if (bar.mobile) {
+    // Keep the native copy menu and selection handles free. visualViewport
+    // also keeps our actions reachable while zoomed or with a keyboard open.
+    const vv = window.visualViewport
+    const left = vv?.offsetLeft ?? 0, top = vv?.offsetTop ?? 0
+    const w = vv?.width ?? window.innerWidth, h = vv?.height ?? window.innerHeight
+    selBar.value = { ...bar, x: left + Math.max(8, (w - size.width) / 2), y: top + Math.max(8, h - size.height - 16) }
+    return
+  }
   const margin = 8, gap = 10
   const maxX = Math.max(margin, window.innerWidth - size.width - margin)
   const maxY = Math.max(margin, window.innerHeight - size.height - margin)
@@ -526,6 +551,7 @@ async function checkSel(pointer?: { x: number; y: number }) {
 /** 双击选中整句（悬停高亮的那一句），选中后照常弹出引用、高亮条。
  *  在第二次按下时就处理并拦下浏览器的选词：等到 dblclick 再改，浏览器随后又会改回选中的那个词。 */
 function onDblDown(e: MouseEvent) {
+  if (touchSelection() || fromTouch(e)) return
   if (e.detail !== 2 || e.button !== 0) return
   const t = e.target as HTMLElement
   if (t.closest?.('a, sup, .tip, .sel-bar, .hl-pop, .qa-pop')) return
@@ -542,11 +568,17 @@ function onDblDown(e: MouseEvent) {
 }
 function onMouseUp(e: MouseEvent) {
   if ((e.target as HTMLElement).closest?.('.sel-bar, .hl-pop')) return
+  clearTimeout(selTimer)
   const pointer = !touch() && e.detail === 1 ? { x: e.clientX, y: e.clientY } : undefined
   setTimeout(() => { void checkSel(pointer) })
 }
 let selTimer = 0
-function onSelChange() { if (touch()) { clearTimeout(selTimer); selTimer = window.setTimeout(checkSel, 400) } }
+function onSelChange() { clearTimeout(selTimer); selTimer = window.setTimeout(checkSel, 150) }
+function onTouchEnd(e: Event) {
+  rememberTouch(e)
+  if ((e.target as Element)?.closest?.('.sel-bar, .hl-pop')) return
+  onSelChange()
+}
 
 const note = ref<{ id: string; x: number; y: number; focus: boolean } | null>(null)
 const noteHl = computed(() => hls.value.find(h => h.id === note.value?.id))
@@ -603,12 +635,18 @@ const closeFloats = (e: Event) => {
 }
 onMounted(() => {
   document.addEventListener('mouseup', onMouseUp); document.addEventListener('selectionchange', onSelChange)
+  document.addEventListener('pointerdown', rememberTouch, { capture: true, passive: true })
+  document.addEventListener('touchstart', rememberTouch, { capture: true, passive: true })
+  document.addEventListener('touchend', onTouchEnd, { passive: true })
   document.addEventListener('scroll', closeFloats, { capture: true, passive: true })
   document.addEventListener('keydown', onEsc)
   document.addEventListener('pointerdown', dismissReadMenu)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('mouseup', onMouseUp); document.removeEventListener('selectionchange', onSelChange)
+  document.removeEventListener('pointerdown', rememberTouch, true)
+  document.removeEventListener('touchstart', rememberTouch, true)
+  document.removeEventListener('touchend', onTouchEnd)
   document.removeEventListener('scroll', closeFloats, { capture: true })
   document.removeEventListener('keydown', onEsc); clearTimeout(hideTimer)
   document.removeEventListener('pointerdown', dismissReadMenu)
@@ -765,7 +803,8 @@ function showRefTip(a: Element, id: string) {
         </div>
       </nav>
     </Teleport>
-    <article tabindex="0" @contextmenu="openReadMenu">
+    <article tabindex="0" data-context-menu-native @contextmenu="openReadMenu">
+      <div class="touch-reading-actions"><button type="button" aria-haspopup="menu" :aria-expanded="!!readMenu" @click.stop="showReadMenu($event.clientX, $event.clientY)">阅读设置</button></div>
       <p v-if="highlightsOnly && !excerpts.size" class="loading">还没有高亮。在全文中选中文字，点击「高亮」即可收藏重点。</p>
       <template v-for="b in shownBody" :key="b.id">
         <header v-if="b.t === 'title'" :id="b.id" class="title">
@@ -836,10 +875,12 @@ function showRefTip(a: Element, id: string) {
     <JumpTrail :scroller="scroller" :trail="trail" @back="back" />
     <QaPop v-if="qa && threadsAt.get(qa.id)" :list="threadsAt.get(qa.id)!" :x="qa.x" :y="qa.y" @open="t => { qa = null; emit('openThread', t) }" />
     <div v-if="tip" ref="tipEl" class="tip" :class="{ card: tip.ref }" :style="{ left: `${tip.x}px`, top: `${tip.y}px`, width: tip.width ? `${tip.width}px` : undefined }" @mouseenter="keepTip" @mouseleave="!touch() && hideTipSoon()" v-html="tip.html" />
-    <div v-if="selBar && (editable || canQuote)" ref="selBarEl" class="sel-bar" :style="{ left: `${selBar.x}px`, top: `${selBar.y}px` }" @mousedown.prevent>
-      <template v-if="editable"><button @click="mark(false)">高亮</button><button @click="mark(true)">笔记</button></template>
-      <button v-if="canQuote" @click="quoteSel">引用</button>
-    </div>
+    <Teleport to="body">
+      <div v-if="selBar && (editable || canQuote)" ref="selBarEl" class="sel-bar" :class="{ mobile: selBar.mobile }" :style="{ left: `${selBar.x}px`, top: `${selBar.y}px` }" @pointerdown.prevent @mousedown.prevent>
+        <template v-if="editable"><button @click="mark(false)">高亮</button><button @click="mark(true)">笔记</button></template>
+        <button v-if="canQuote" @click="quoteSel">引用</button>
+      </div>
+    </Teleport>
     <div v-if="note && noteHl" class="hl-pop" :style="{ left: `${note.x}px`, top: `${note.y}px` }">
       <textarea
         :value="noteHl.note" rows="4" placeholder="写笔记（自动保存）" :autofocus="note.focus"
@@ -876,6 +917,9 @@ function showRefTip(a: Element, id: string) {
 .read-menu button:disabled { cursor: default; }
 .read-menu-separator { height: 1px; margin: 5px 4px; background: #e5e7eb; }
 article:focus-visible { outline: 1px solid #cbd5e1; outline-offset: 4px; }
+.touch-reading-actions { display: none; }
+.touch-reading-actions button { width: max-content; min-height: 44px; padding: 8px 12px; border: 1px solid #e5e7eb; border-radius: 6px; background: #fff; color: #4b5563; font: inherit; font-size: 13px; }
+@media (any-pointer: coarse) { .touch-reading-actions { display: flex; justify-content: flex-end; margin-bottom: 8px; } }
 .excerpt { position: relative; margin: 0 0 10px; padding: 4px 24px 4px 0; scroll-margin-top: 12px; overflow-wrap: anywhere; }
 .excerpt-gap { margin: 0 8px; color: #9ca3af; }
 .excerpt-note { margin: 6px 0; padding-left: 10px; border-left: 2px solid #fbbf24; color: #6b7280; white-space: pre-wrap; font-size: 13px; }
@@ -884,7 +928,9 @@ article:focus-visible { outline: 1px solid #cbd5e1; outline-offset: 4px; }
 .excerpt-expand:hover { background: #f1f5f9; color: #475569; }
 @media (hover: none) { .excerpt-expand { opacity: 1; } }
 /* 右边留出对话图标的位置；段落、文献、图注里超长网址和单词折行（表格不折，宽表在自己框里横滚），正文不出左右滚动条 */
-article { max-width: 760px; font-size: 15px; line-height: 1.8; padding-right: 26px; }
+/* The dock workspace disables selection for dragging; reading text must opt
+   back in explicitly, including WebKit's inherited touch selection rule. */
+article { max-width: 760px; font-size: 15px; line-height: 1.8; padding-right: 26px; -webkit-user-select: text; user-select: text; }
 article .p, article .refs li, article figcaption { overflow-wrap: anywhere; }
 .m-both article { max-width: 1240px; }
 .m-en article { font-family: Georgia, 'Times New Roman', serif; }
@@ -958,6 +1004,7 @@ article :deep(mark.hl.has-note) { border-bottom: 2px solid #f59e0b; }
 .sel-bar button { padding: 5px 12px; border: 0; background: none; color: #fff; font-size: 13px; cursor: pointer; touch-action: manipulation; }
 .sel-bar button + button { border-left: 1px solid #4b5563; }
 .sel-bar button:hover { background: #374151; }
+.sel-bar.mobile button { min-height: 44px; padding: 8px 18px; }
 .hl-pop { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: 6px; width: min(360px, calc(100vw - 16px)); box-sizing: border-box; padding: 8px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; box-shadow: 0 6px 18px rgb(0 0 0 / 12%); }
 .hl-pop textarea { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; font: inherit; font-size: 13.5px; line-height: 1.55; resize: vertical; }
 .hl-acts { display: flex; justify-content: space-between; }

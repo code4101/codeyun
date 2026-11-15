@@ -9,6 +9,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import { offlineLibraryPlugin } from './tooling/offlineLibraryPlugin'
 import { viewportUnitFallback } from './tooling/viewportUnitFallback'
 import { publicViewportFallback } from './tooling/publicViewportFallback'
+import { stableSharedChunks } from './tooling/stableSharedChunks'
 
 const devBackendTarget = process.env.CODEYUN_DEV_BACKEND_TARGET || 'http://127.0.0.1:8000'
 // 灵网前端是独立仓库里的源码组件，与后端 editable 依赖（backend/pyproject.toml）同一份检出。
@@ -105,15 +106,18 @@ export default defineConfig(({ command }) => ({
   },
   build: {
     manifest: true,
+    reportCompressedSize: false,
     chunkSizeWarningLimit: 900,
     rollupOptions: {
       input: {
         main: path.resolve(__dirname, 'index.html'),
         attendanceFeedback: path.resolve(__dirname, 'attendance-feedback/index.html'),
       },
-      // Let Rollup split shared dependencies by their actual import graph.
-      // A catch-all manual vendor chunk joins unrelated lazy features into
-      // the homepage's static dependencies (including editors and viewers).
+      output: {
+        onlyExplicitManualChunks: false,
+        hoistTransitiveImports: false,
+        manualChunks: stableSharedChunks(path.resolve(__dirname, 'index.html')),
+      },
     },
   },
   optimizeDeps: {
