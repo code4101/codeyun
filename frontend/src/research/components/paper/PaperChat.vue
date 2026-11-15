@@ -4,13 +4,25 @@ import ChatView from '@lingnet/chat/ChatView.vue'
 import SessionPicker from '@lingnet/SessionPicker.vue'
 import { API_KEY, createApi, type ChatInfo, type Session } from '@lingnet/api'
 import { http, readStoredToken } from '@/research/api/http'
-import { threadsOf, type QuoteThread } from './paperThreads'
+import { splitQuotes, threadsOf, type QuoteThread } from './paperThreads'
+import type { MessageActionRequest } from '@lingnet/chat/messageActions'
+import type { FaqDraft, FaqSource } from './paperFaq'
 
 /** 读论文时右侧的会话：就是灵网的会话（cc / cx、模型、资源、权限都在输入框底栏选），工作目录是这篇论文的目录，
  *  目录里的 CLAUDE.md / AGENTS.md 交代背景、paper.md 是全文（后端 paper_chat.py 准备）。
  *  在 scope 圈定的论文正文里选中文字，浮出「引用」，挂到输入框上方作为这次提问的上下文（ChatView.addQuote）。灵网会话只有超管能用，别人不显示。 */
 /** to：给了就把会话放进这个元素（论文工作台右侧「AI 对话」面板，铺满面板，开合由工作台管）；为 null 是面板收着 */
 const props = defineProps<{ paper: string; scope: string; to?: HTMLElement | null }>()
+const emit = defineEmits<{ saveFaq: [draft: FaqDraft] }>()
+function onMessageAction(request: MessageActionRequest) {
+  if (request.action !== 'paper-faq') return
+  const original = request.question?.text || ''
+  const question = splitQuotes(original)?.question || original
+  emit('saveFaq', {
+    question, answer: request.item.text, evidence: '',
+    source: { ai: cur.value.ai, session: cur.value.id || '', message_id: request.item.mid || '', question_message_id: request.question?.mid || '' },
+  })
+}
 const open = defineModel<boolean>('open', { default: true })
 
 const api = createApi({ http, authHeaders: () => ({ Authorization: `Bearer ${readStoredToken()}` }) })
@@ -104,6 +116,7 @@ async function loadThreads() {
 watch(groups, () => void loadThreads())
 /** 正文里点对话图标「在对话中打开」：切到那个会话、打开面板 */
 function openThread(t: QuoteThread) { pick(t.ai, t.session); open.value = true }
+function openSource(source: FaqSource) { pick(source.ai, source.session); open.value = true }
 async function load() {
   cwd.value = ''; activeSessions.value = []; historySessions.value = []; pendingSessions.value = []
   try {
@@ -186,7 +199,7 @@ async function shown() {
 async function quote(text: string, el: Element) {
   (await shown())?.addQuote({ text: text.slice(0, 4000), source: sourceOf(el) })
 }
-defineExpose({ quote, threads, openThread, available: computed(() => !!cwd.value && !!info.value) })
+defineExpose({ quote, threads, openThread, openSource, available: computed(() => !!cwd.value && !!info.value) })
 async function quoteSel() {
   if (!sel.value) return
   const { text, source } = sel.value
@@ -229,6 +242,7 @@ watch([open, cwd], () => nextTick(fit))
         <div class="view">
           <ChatView
             ref="view" :key="gen" :info="info" :session-id="cur.id" :cwd="cwd" embedded
+            :message-actions="[{ id: 'paper-faq', label: '存入 FAQ', inline: true }]" @message-action="onMessageAction"
             @session="onSession" @changed="loadSessions"
           />
         </div>

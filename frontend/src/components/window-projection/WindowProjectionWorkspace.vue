@@ -142,7 +142,7 @@ function startStream(attempt=0) {
     if(attempt<1 && streamEnabled.value) streamRetry=setTimeout(()=>{if(!disposed && revision===viewRevision.value) startStream(attempt+1)},1500)
     else streamEnabled.value=false
     void refresh();schedule()
-  })
+  },api)
   void liveStream.start(selected.value)
 }
 watch(streamEnabled,()=>{stopStream();if(streamEnabled.value) startStream();else {void refresh();schedule()}})

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -44,7 +45,7 @@ class CodeYunHost(Host):
             '先检查工程运行权、到期队列、原正式Job和实际业务进展。正常则交回工程；'
             '故障须定位修复并通过原正式Job真实验收、核对next_time和实际派发。'
             '本轮结束后由灵网负责工程持权期间的定时检查，不创建Goal或自动化。')
-        return {'label': '凡修维护',
+        return {'label': '凡修维护', 'exclusive': True,
             'message': '【凡修维护唤醒】工程运行{minutes}分钟兜底检查：核对业务进展，发现静默停摆则接管修复。\n' + instructions,
             'event_template': '【凡修维护唤醒】{reason}\n' + instructions}
 
@@ -135,7 +136,15 @@ class CodeYunHost(Host):
         return refresh_resource_quota(resource_id, self.list_resources() or [], force=force)
 
     def save_resource(self, resource_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
-        return _save_model_resource(resource_id, fields)
+        from backend.core.ai.resource_model_catalog import refresh_resource_model_catalog
+        if fields.get('refresh_models'):
+            return refresh_resource_model_catalog(resource_id, force=bool(fields.get('force_refresh')))
+        from filelock import FileLock
+        from backend.core.settings import get_settings
+        lock = get_settings().data_dir / 'cache' / 'resource-model-catalog' / 'write.lock'
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        with FileLock(str(lock), timeout=60):
+            return _save_model_resource(resource_id, fields)
 
     def delete_resource(self, resource_id: str) -> bool:
         return _delete_model_resource(resource_id)
@@ -169,7 +178,7 @@ def _resource_owner_id(session: Any) -> int | None:
 
 
 def _model_resource_items(session: Any, user_id: int) -> list[dict[str, Any]]:
-    from backend.core.ai.resource_model_catalog import read_resource_model_catalog
+    from backend.core.ai.resource_model_catalog import read_resource_model_catalog, resource_model_families
     from backend.core.ai.chat import list_ai_provider_summaries
     from backend.core.ai.chat_user_config import (
         list_user_ai_chat_custom_provider_configs,
@@ -202,7 +211,7 @@ def _model_resource_items(session: Any, user_id: int) -> list[dict[str, Any]]:
             "default_model": config["preferred_model"] or provider.get("default_model") or "",
             "models": list(config["preferred_models"]) or list(provider.get("models") or []),
             "key_hint": active_key["masked_value"],
-            # 停用的来源仍列出（带标记），但不给模型清单、不给 Key
+            # 停用只禁止运行取 Key；模型目录与配置继续保留。
             "disabled": config["disabled"],
             "disabled_reason": config["disabled_reason"],
             "_provider_id": provider_id,
@@ -235,6 +244,7 @@ def _model_resource_items(session: Any, user_id: int) -> list[dict[str, Any]]:
             if catalog.get('empty_selection'):
                 item['models'] = []
                 item['default_model'] = ''
+        item['model_families'] = resource_model_families(catalog, item['models'])
     return items
 
 
@@ -268,8 +278,6 @@ def _list_model_resources() -> list[dict[str, Any]]:
         items = [_public_resource(item) for item in _model_resource_items(session, user_id)] if user_id is not None else []
     balances = read_provider_balances()
     for item in items:
-        if item["disabled"]:
-            item.update(models=[], default_model="")
         provider_id = balance_provider_for(item["base_url"])
         # 闲忙属于官方供应渠道的实时元数据，不依赖余额是否已采集。
         if provider_id == "deepseek":
@@ -372,18 +380,39 @@ def _save_model_resource(resource_id: str, fields: dict[str, Any]) -> dict[str, 
         if user_id is None:
             raise ValueError("本机没有可写入 AI 配置的超级管理员")
         from backend.core.ai.resource_model_catalog import (
-            read_resource_model_catalog, save_resource_model_catalog, merge_resource_model_catalog)
+            read_resource_model_catalog, save_resource_model_catalog, merge_resource_model_catalog,
+            select_resource_families)
         catalog = read_resource_model_catalog(session, user_id, resource_id) if resource_id else {}
         if fields.get('discovered_models') is not None:
             current = next((r for r in _model_resource_items(session, user_id) if r['id'] == resource_id), None)
             if current is None:
                 raise ValueError(f'资源不存在：{resource_id}')
             catalog, models = merge_resource_model_catalog(catalog, fields['discovered_models'], current['models'])
+            catalog['base_url'] = current['base_url']
+            if fields.get('catalog_source') == 'public':
+                catalog.update(source_status='public', source_url=fields.get('catalog_source_url', ''))
+        elif fields.get('enabled_families') is not None:
+            current = next((r for r in _model_resource_items(session, user_id) if r['id'] == resource_id), None)
+            if current is None:
+                raise ValueError('供应不存在')
+            catalog, models = select_resource_families(catalog, current['models'], fields['enabled_families'])
         elif models is not None and resource_id:
             catalog = {**catalog, 'empty_selection': not models}
             catalog.setdefault('available', list(models))
+            from lingnet.combos import catalog_family_of, normalize_catalog_family
+            catalog['enabled_families'] = sorted({normalize_catalog_family(f) for f in catalog.get('enabled_families', [])} | {catalog_family_of(m) for m in models})
             # 手工编辑不伪造接口更新时间；下次打开仍会按需发现完整目录。
-        pending_catalog = catalog if models is not None else None
+        if fields.get('catalog_error'):
+            catalog.setdefault('available', [])
+            catalog.update(error=str(fields['catalog_error'])[:180], last_attempt_at=time.time(),
+                           source_status='public' if fields.get('catalog_source') == 'public' else 'unavailable')
+        changed_source = bool(catalog and (api_key or (fields.get('base_url') and fields['base_url'] != catalog.get('base_url', fields['base_url']))))
+        if changed_source:
+            catalog.pop('updated_at', None)
+            catalog.pop('last_attempt_at', None)
+            catalog['source_status'] = 'unverified'
+            catalog['error'] = ''
+        pending_catalog = catalog if models is not None or fields.get('catalog_error') or changed_source else None
         try:
             if not resource_id and fields.get("sibling"):
                 return _add_sibling_key(session, user_id, str(fields["sibling"]), str(fields.get("label") or ""), api_key, models)

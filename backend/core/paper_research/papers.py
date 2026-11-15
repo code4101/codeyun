@@ -25,6 +25,7 @@ from backend.models import User
 from .paper_library import UnknownPaper, collections, key_by_arxiv, paper_dir
 from . import pdf_html
 from .people import people_for_paper, institution_name
+from .paper_metadata import enrich_document
 
 FEATURE_KEY = "paper-research.papers"
 guard = Depends(require_feature_access_dependency(FEATURE_KEY))
@@ -49,7 +50,7 @@ def meta(key: str) -> dict[str, Any] | None:
     if m is not None:
         m["metrics"] = (_json(src / "paper_metrics.json") or {}).get("self")
         affiliations = [
-            name for name in (_json(src / 'paper_html' / 'doc.json') or {}).get('affiliations', [])
+            name for name in enrich_document(_json(src / 'paper_html' / 'doc.json') or {}, src / 'paper_html' / 'arxiv.html').get('affiliations', [])
             if institution_name(name) is not None
         ]
         m["people"] = people_for_paper(key, m.get('authors', []), affiliations, _json(src / "paper_people.json"))
@@ -142,7 +143,7 @@ def get_html(key: str, user: Optional[User] = guard) -> JSONResponse:
     path = sources(key) / "paper_html" / "doc.json"
     if not path.exists():
         raise HTTPException(404, "这篇论文还没转成网页")
-    doc = json.loads(path.read_text('utf-8'))
+    doc = enrich_document(json.loads(path.read_text('utf-8')), path.with_name('arxiv.html'))
     # PDF extraction can mistake author lines and email addresses for institutions.
     # Filter only the response; the original extraction stays intact on disk.
     doc['affiliations'] = [name for name in doc.get('affiliations', []) if institution_name(name) is not None]

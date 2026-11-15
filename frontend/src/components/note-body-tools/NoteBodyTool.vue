@@ -8,10 +8,11 @@ import { detectNoteBodyTool } from './noteBodyTool'
 
 const PlateEditor = defineAsyncComponent(() => import('@/components/PlateEditor.vue'))
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   note: NoteNode
   editable?: boolean
-}>()
+  showToolbar?: boolean
+}>(), { showToolbar: true })
 
 const emit = defineEmits<{
   edit: []
@@ -38,11 +39,11 @@ const readerDocument = computed<RichTextDocument>(() => ({
     v-if="tool.kind === 'link'"
     :url="tool.url"
     :note-title="note.title"
-    :editable="editable"
+    :editable="editable && showToolbar"
     @edit="emit('edit')"
   />
   <section v-else class="note-document-body-tool" aria-label="笔记正文工具">
-    <header class="tool-bar">
+    <header v-if="showToolbar" class="tool-bar">
       <span class="tool-name">正文</span>
       <span class="tool-meta">{{ formatLabel }}</span>
       <span class="char-count">{{ (note.content ?? '').length.toLocaleString() }} 字符</span>

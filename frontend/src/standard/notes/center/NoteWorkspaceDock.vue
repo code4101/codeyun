@@ -12,17 +12,29 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, toRef, useSlots } from 'vue';
+import { computed, defineAsyncComponent, defineComponent, h, toRef, useSlots, watch } from 'vue';
+import { useNoteStore } from '@/api/notes';
 import DockWorkspace from '@/components/docking/DockWorkspace.vue';
 import type { DockController } from '@/components/docking/useDockLayout';
 import { provideNoteDetailsWorkspace } from './noteDetailsWorkspace';
 
 const props = defineProps<{ dock: DockController; activeTabId: string }>();
-const NoteDetailPanel = defineAsyncComponent(() => import('@/components/NoteDetailPanel.vue'));
+// The editor is a lazy bundle: keep its loading/failure states visible inside
+// the tool, including when a deployment or interrupted connection breaks it.
+const LoadingPanel = defineComponent(() => () => h('div', { class: 'detail-module-state', role: 'status' }, '加载正文中…'));
+const FailedPanel = defineComponent(() => () => h('div', { class: 'detail-module-state', role: 'alert' }, [
+  '正文组件加载失败 ', h('button', { type: 'button', onClick: () => window.location.reload() }, '重新加载'),
+]));
+const NoteDetailPanel = defineAsyncComponent({
+  loader: () => import('@/components/NoteDetailPanel.vue'),
+  loadingComponent: LoadingPanel, errorComponent: FailedPanel, delay: 0, timeout: 30_000,
+});
 const source = provideNoteDetailsWorkspace(toRef(props, 'activeTabId'), open => {
   if (open) props.dock.open('details'); else props.dock.close('details');
 });
 const noteId = computed(() => source.value?.noteId.value ?? '');
+const noteStore = useNoteStore();
+watch(noteId, id => { if (id) void noteStore.fetchNoteDetail(id, { silent: true }); }, { flush: 'sync' });
 // Bind the originating view's functions to this editor vnode. A late save from
 // an outgoing tab must never be routed through the new active view's callbacks.
 const eventHandlers = computed(() => ({
@@ -30,3 +42,7 @@ const eventHandlers = computed(() => ({
 }));
 const forwardedSlots = Object.keys(useSlots()).filter(name => name !== 'default' && name !== 'details');
 </script>
+
+<style scoped>
+.detail-module-state{padding:32px 12px;text-align:center}
+</style>

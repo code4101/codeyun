@@ -287,6 +287,26 @@ def authorize_lingchong_resource_occurrences(
     return tuple(result)
 
 
+def require_active_ranking_capabilities(
+    occurrences: Iterable[RankingOccurrence], *, now: datetime,
+) -> None:
+    """Reject missing business obligations before capability filtering hides them.
+
+    A disabled executor or an old instance's spending grant is not completion.
+    The formal Job must fail and reach its existing AI escalation path. This
+    check never grants spending permission or replays a completed action.
+    """
+    for item in occurrences:
+        if not item.start_at <= now < item.end_at:
+            continue
+        if item.activity_type == 'beast-abyss' and not {
+            BEAST_ABYSS_INITIALIZATION_KIND, BEAST_ABYSS_FORMAL_KIND,
+        } <= PRODUCTION_BEAST_ABYSS_ACTIVE_KINDS:
+            raise RuntimeError(f'兽渊本期主动挑战尚未通过正式验收，不能跳过后报告成功：{item.instance_key}')
+        if item.activity_type == 'lingchong-jingwu' and not item.pet_resource_use_authorized:
+            raise RuntimeError(f'灵宠本期资源目标没有精确实例授权，不能只领礼包后报告完成：{item.instance_key}')
+
+
 @dataclass(frozen=True)
 class RankingCheckpoint:
     instance_key: str

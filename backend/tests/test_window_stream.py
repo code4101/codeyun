@@ -58,3 +58,54 @@ def test_stream_routes_require_owner_and_do_not_expose_native_errors(monkeypatch
         assert response.status_code==503
         assert 'credential' not in response.text
         assert client.post('/api/desktop-windows/stream/id',json={'action':'answer','data':{'type':'offer'}}).status_code==422
+
+
+def test_startup_long_poll_does_not_block_answer_and_skips_geometry(monkeypatch):
+    import threading,time
+    service=streams.WindowStreamService()
+    service.sessions['peer']={'owner':1,'created':time.monotonic(),'seen':time.monotonic()}
+    polling=threading.Event();answered=threading.Event();results=[]
+    def request(method,action,**kwargs):
+        if action=='setAnswer':answered.set();return {'accepted':True}
+        polling.set()
+        return [{'candidate':'test'}] if answered.is_set() else []
+    monkeypatch.setattr(service,'_request',request)
+    monkeypatch.setattr(streams,'window_metadata',lambda _:pytest.fail('startup must not enumerate windows'))
+    worker=threading.Thread(target=lambda:results.append(service.poll('peer',1,wait_ms=750,include_metadata=False)))
+    worker.start()
+    try:
+        assert polling.wait(1)
+        service.signal('peer',1,'setAnswer',{'type':'answer'})
+        worker.join(1)
+        assert not worker.is_alive()
+        assert results[0]['candidates']==[{'candidate':'test'}]
+        assert results[0]['timings']['relay_tls_ms']==[]
+        assert 'metadata' not in results[0]
+    finally:worker.join(2)
+
+
+def test_relay_tls_hedges_stalled_handshake_and_cancels_loser(monkeypatch):
+    import asyncio
+    attempts=[];cancelled=[]
+    async def connect(*args,**kwargs):
+        attempts.append(kwargs)
+        if len(attempts)==1:
+            try:await asyncio.Event().wait()
+            finally:cancelled.append(True)
+        return 'reader','writer'
+    monkeypatch.setattr(streams.asyncio,'open_connection',connect)
+    async def run():
+        assert await asyncio.wait_for(streams.connect_relay_tls('relay',object(),retry_delay=.001),1)==('reader','writer')
+    asyncio.run(run())
+    assert len(attempts)==2
+    assert all(row['server_hostname']=='relay' and row['ssl'] is not None for row in attempts)
+    assert cancelled==[True]
+
+
+def test_relay_tls_healthy_path_uses_one_connection(monkeypatch):
+    import asyncio
+    attempts=[]
+    async def connect(*args,**kwargs):attempts.append(True);return 'reader','writer'
+    monkeypatch.setattr(streams.asyncio,'open_connection',connect)
+    asyncio.run(streams.connect_relay_tls('relay',object()))
+    assert attempts==[True]

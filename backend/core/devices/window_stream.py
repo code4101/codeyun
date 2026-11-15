@@ -36,6 +36,41 @@ from backend.core.devices.window_capture_preview import get_capture_rect, get_ex
 from backend.core.settings import get_settings
 
 
+async def connect_relay_tls(host: str, context: ssl.SSLContext, *, retry_delay: float = .4):
+    """Hedge a stalled TCP/TLS handshake once, closing the unused connection.
+
+    Public relay handshakes normally take ~100ms but packet loss can delay a
+    fresh TCP connection for seconds. One staggered retry avoids serial TCP
+    retransmission waits without doubling connections on the healthy path.
+    Both attempts use the same verified certificate and relay endpoint.
+    """
+    async def attempt(delay):
+        if delay:
+            await asyncio.sleep(delay)
+        return await asyncio.open_connection(host, 443, ssl=context, server_hostname=host)
+
+    tasks = {asyncio.create_task(attempt(0)), asyncio.create_task(attempt(retry_delay))}
+    winner = None
+    try:
+        async with asyncio.timeout(15):
+            pending = tasks.copy()
+            while pending:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    if not task.cancelled() and task.exception() is None:
+                        winner = task
+                        return task.result()
+                if not pending:
+                    next(iter(done)).result()  # Preserve the actual transport error.
+    finally:
+        for task in tasks:
+            if task is not winner:
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        for task in tasks:
+            if task is not winner and not task.cancelled() and task.exception() is None:
+                task.result()[1].close()
+
 def stream_config_path() -> Path:
     return get_settings().data_dir / 'runtime' / 'window-stream' / 'config.json'
 
@@ -113,6 +148,8 @@ class WindowStreamService:
         self.started_at = 0.0
         self.idle_at = time.monotonic()
         self.reaper_started = False
+        self.tls_context = None
+        self.bridge_timings: list[dict] = []
         self.http = requests.Session()
         self.http.trust_env = False
 
@@ -140,8 +177,11 @@ class WindowStreamService:
             peer = writer.get_extra_info('peername')[0]
             if peer != self.bridge_host:
                 return
-            upstream, other = await asyncio.wait_for(asyncio.open_connection(
-                self.turn_host, 443, ssl=ssl.create_default_context(), server_hostname=self.turn_host), 15)
+            started = time.monotonic()
+            upstream, other = await connect_relay_tls(self.turn_host, self.tls_context)
+            self.bridge_timings.append({'connected_at':time.monotonic(),
+                                        'tls_connect_ms':round((time.monotonic()-started)*1000, 1)})
+            del self.bridge_timings[:-16]
             async def pump(source, destination):
                 while data := await source.read(65536):
                     destination.write(data)
@@ -166,6 +206,7 @@ class WindowStreamService:
             self.stop()
         config = self.config()
         self.turn_host = config.get('turn_host', 'www.code4101.com')
+        self.tls_context = ssl.create_default_context()
         # libwebrtc binds TURN sockets to the physical adapter: loopback targets
         # fail with WSAEADDRNOTAVAIL. Bind the adapter address and gate peers.
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
@@ -222,6 +263,7 @@ class WindowStreamService:
         return response.json()
 
     def create(self, window_id: str, owner: int) -> dict:
+        started = time.monotonic()
         with self.lock:
             metadata = window_metadata(window_id)
             matches = [w for w in projection.list_projection_windows() if w['title'] == metadata['title']]
@@ -236,6 +278,7 @@ class WindowStreamService:
             except Exception:
                 self.stop()
                 raise
+            ready = time.monotonic()
             peer = uuid.uuid4().hex  # Reusing a peer ID can crash upstream.
             try:
                 offer = self._request('get', 'createOffer', peer=peer,
@@ -248,7 +291,9 @@ class WindowStreamService:
             self.sessions[peer] = dict(owner=owner, window_id=window_id, seen=time.monotonic(), created=time.monotonic())
             config = self.config()
             ice = dict(urls=[f"turns:{self.turn_host}:443?transport=tcp"], **turn_credentials(config['turn_secret']))
-            return dict(session_id=peer, offer=offer, ice_servers=[ice], metadata=metadata)
+            return dict(session_id=peer, offer=offer, ice_servers=[ice], metadata=metadata,
+                        timings={'prepare_ms':round((ready-started)*1000, 1),
+                                 'offer_ms':round((time.monotonic()-ready)*1000, 1)})
 
     def session(self, peer: str, owner: int) -> dict:
         row = self.sessions.get(peer)
@@ -266,11 +311,30 @@ class WindowStreamService:
             return self._request('post' if body is not None else 'get', action, peer=peer,
                                  **({'json': body} if body is not None else {}))
 
-    def poll(self, peer: str, owner: int) -> dict:
-        with self.lock:
-            row = self.session(peer, owner)
-            return dict(candidates=self._request('get', 'getIceCandidate', peer=peer),
-                        metadata=window_metadata(row['window_id']))
+    def poll(self, peer: str, owner: int, *, wait_ms: int = 0, include_metadata: bool = True) -> dict:
+        """Wait briefly for ICE without holding the signalling lock while sleeping.
+
+        Startup uses a bounded long poll, so a candidate is delivered as soon as
+        upstream publishes it, rather than waiting for the next one-second tick.
+        Native geometry is refreshed at the normal connected cadence, not 20Hz.
+        """
+        deadline = time.monotonic() + max(0, min(1000, wait_ms))/1000
+        while True:
+            with self.lock:
+                row = self.session(peer, owner)
+                candidates = self._request('get', 'getIceCandidate', peer=peer)
+                if candidates or time.monotonic() >= deadline:
+                    result = {'candidates': candidates}
+                    if not include_metadata:
+                        result['timings'] = {
+                            'candidate_wait_ms':round((time.monotonic()-row['created'])*1000, 1),
+                            'relay_tls_ms':[item['tls_connect_ms'] for item in self.bridge_timings
+                                            if item['connected_at'] >= row['created']],
+                        }
+                    if include_metadata:
+                        result['metadata'] = window_metadata(row['window_id'])
+                    return result
+            time.sleep(min(.025, max(0, deadline-time.monotonic())))
 
     def close(self, peer: str, owner: int):
         with self.lock:

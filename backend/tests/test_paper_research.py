@@ -32,12 +32,13 @@ def test_storage_is_codeyun_owned():
 
 def test_verified_names_are_scoped_and_never_guessed():
     from backend.core.paper_research.people import people_for_paper, institution_name
-    authors = ['Daya Guo', 'Zhihong Shao', 'Peiyi Wang', 'Runxin Xu', 'Qihao Zhu', 'R. X. Xu']
+    authors = ['Daya Guo', 'Zhihong Shao', 'Peiyi Wang', 'Runxin Xu', 'Qihao Zhu', 'Unverified Researcher', 'R. X. Xu']
     before = {'authors': {}, 'affiliations': {}}
     result = people_for_paper('deepseek-r1', authors, ['Tsinghua University'], before)
     assert result['authors']['Zhihong Shao']['zh'] == '邵智宏'
     assert all(entry['url'].startswith('https://') for entry in result['authors'].values())
-    assert 'Qihao Zhu' not in result['authors'] and 'R. X. Xu' not in result['authors']
+    assert result['authors']['Qihao Zhu']['zh'] == '朱琪豪'
+    assert 'Unverified Researcher' not in result['authors'] and 'R. X. Xu' not in result['authors']
     assert not people_for_paper('unrelated-paper', authors, [], None)['authors']
     assert before == {'authors': {}, 'affiliations': {}}
     assert institution_name('Tsinghua University') == '清华大学'
@@ -61,6 +62,28 @@ def test_author_store_searches_by_chinese_name_affiliation_and_paper(tmp_path, m
 
     by_paper = author_store.search_authors(paper_id="webarena")
     assert {"shuyan-zhou", "frank-f-xu", "graham-neubig"} <= {item["id"] for item in by_paper}
+
+
+def test_author_pages_preserve_total_and_reach_every_identity(tmp_path, monkeypatch):
+    from backend.core.paper_research import authors as author_store
+
+    monkeypatch.setattr(author_store, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    first = author_store.search_author_page(limit=200)
+    collected = list(first["items"])
+    while len(collected) < first["total"]:
+        page = author_store.search_author_page(limit=200, offset=len(collected))
+        assert page["items"]
+        assert page["total"] == first["total"]
+        collected.extend(page["items"])
+    assert len({item["id"] for item in collected}) == first["total"]
+    assert author_store.search_author_page(offset=first["total"])["items"] == []
+
+    # Offsets apply after filtering and ranking, while legacy callers still get a list.
+    ranked = author_store.search_authors(paper_id="mind2web-2", limit=200)
+    second = author_store.get_authors(q="", affiliation="", paper="mind2web-2", limit=2, offset=2, user=None)
+    assert second["items"] == ranked[2:4]
+    assert second["total"] == len(ranked)
+    assert second["count"] == 2
 
 
 def test_author_search_allows_unknown_paper_affiliation(tmp_path, monkeypatch):
@@ -187,6 +210,27 @@ def test_regenerate_uses_user_highlights_and_keeps_old_result_on_failure(library
     assert exc.value.status_code == 502
     assert paper_analysis.get_analysis(key, user)['questions'][0]['answer'].startswith('针对')
     assert not (src / paper_analysis.ANALYSIS_FILE).exists()
+
+
+def test_revise_existing_analysis_preserves_sources_and_public_original(library):
+    key, src = library
+    raw = {
+        'template': paper_analysis.TEMPLATE_ID, 'analyzed_at': '2026-11-12',
+        'basis': ['原文', '高亮'], 'used_highlights': 2,
+        'answers': {q['id']: {'answer': '原答案', 'evidence': ['§4']} for q in paper_analysis.QUESTIONS},
+    }
+    path = src / paper_analysis.ANALYSIS_FILE
+    path.write_text(json.dumps(raw, ensure_ascii=False), encoding='utf-8')
+    user = SimpleNamespace(id=17, username='reader')
+    revised = paper_analysis.revise_analysis_answers(key, {'q4': '研究分类：\n\n1. 软件工程\n2. GUI 基准'}, user)
+    assert revised['questions'][3]['answer'].splitlines()[-1] == '2. GUI 基准'
+    assert revised['questions'][3]['evidence'] == ['§4']
+    assert revised['analyzed_at'] == raw['analyzed_at']
+    assert revised['basis'] == raw['basis'] and revised['used_highlights'] == 2
+    assert json.loads(path.read_text(encoding='utf-8')) == raw
+    with pytest.raises(ValueError):
+        paper_analysis.revise_analysis_answers(key, {'q11': '不存在的问题'}, user)
+    assert paper_analysis.get_analysis(key, user)['questions'][0]['answer'] == '原答案'
 
 
 def test_highlights_are_per_user(library):

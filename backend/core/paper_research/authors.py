@@ -279,6 +279,13 @@ def _score(author: dict[str, Any], papers: list[dict[str, Any]], query: str, aff
 
 
 def search_authors(query: str = "", affiliation: str = "", paper_id: str = "", limit: int = 100) -> list[dict[str, Any]]:
+    """Return the first search page; use search_author_page to browse the full registry."""
+    return search_author_page(query, affiliation, paper_id, limit)["items"]
+
+
+def search_author_page(query: str = "", affiliation: str = "", paper_id: str = "",
+                       limit: int = 100, offset: int = 0) -> dict[str, Any]:
+    """Page over the ranked matches without losing the total at the per-request limit."""
     with _database() as connection:
         rows = connection.execute("SELECT * FROM authors").fetchall()
         associations = connection.execute("SELECT * FROM author_papers").fetchall()
@@ -300,7 +307,9 @@ def search_authors(query: str = "", affiliation: str = "", paper_id: str = "", l
         -entry[0], entry[1]["zh_name_status"] != "verified",
         entry[1]["canonical_name_zh"] is None, entry[1]["canonical_name_en"].casefold(),
     ))
-    return [author for _, author in result[:max(1, min(limit, 200))]]
+    limit, offset = max(1, min(limit, 200)), max(0, offset)
+    items = [author for _, author in result[offset:offset + limit]]
+    return {"items": items, "count": len(items), "total": len(result), "offset": offset, "limit": limit}
 
 
 ROLE_LABELS = {
@@ -402,9 +411,9 @@ def find_match_candidates(name: str, affiliation: str = "", paper_id: str = "") 
 @router.get("")
 def get_authors(q: str = Query("", max_length=120), affiliation: str = Query("", max_length=160),
                 paper: str = Query("", max_length=120), limit: int = Query(100, ge=1, le=200),
+                offset: int = Query(0, ge=0),
                 user=guard) -> dict[str, Any]:
-    items = search_authors(q, affiliation, paper, limit)
-    return {"items": items, "count": len(items), "query": q}
+    return {**search_author_page(q, affiliation, paper, limit, offset), "query": q}
 
 
 @router.get("/{author_id}")

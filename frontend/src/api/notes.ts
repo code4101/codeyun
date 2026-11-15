@@ -1,7 +1,9 @@
 import { emptyPlateContent, type NoteBodyFormat } from '@/components/rich-text/plateDocument';
 import api from '@/api';
+import { requestNoteDetail } from '@/utils/noteDetailRequest';
 import axios from 'axios';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { getPresetNoteView, noteWorkspaceOwner, noteWorkspaceStorageKey, restoreNoteWorkspaceTabs } from '@/utils/noteWorkspaceTabs';
 import { defineStore } from 'pinia';
 import { ElMessage } from 'element-plus';
 import { NOTE_WEIGHT_DEFAULT } from '@/utils/noteWeight';
@@ -1469,14 +1471,16 @@ export const useNoteStore = defineStore('notes', () => {
   const edgeRevision = ref(0);
   let noteSyncChannel: BroadcastChannel | null = null;
 
-  const tabs = ref<TabState[]>([
-    { id: 'calendar', label: '日历', type: 'calendar', closable: false },
-    { id: 'timeline', label: '时间轴', type: 'timeline', closable: false },
-    { id: 'galaxy', label: '星系', type: 'galaxy', closable: false },
-    { id: 'list', label: '列表', type: 'list', closable: false }
-  ]);
+  const tabs = ref<TabState[]>([getPresetNoteView('calendar')!]);
   const virtualTabs = ref<Record<string, TabState>>({});
   const activeTabId = ref('calendar');
+  let workspaceStorageKey: string | null = null;
+  watch([tabs, activeTabId], () => {
+    if (!workspaceStorageKey || !canUseLocalStorage()) return;
+    try {
+      window.localStorage.setItem(workspaceStorageKey, JSON.stringify({ version: 1, tabs: tabs.value, activeTabId: activeTabId.value }));
+    } catch { /* A storage failure must not prevent opening or closing a view. */ }
+  }, { deep: true, flush: 'sync' });
 
   const loadPersistedTabViewStates = (): Record<string, Record<string, any>> => {
     if (!canUseLocalStorage()) return {};
@@ -1595,6 +1599,23 @@ export const useNoteStore = defineStore('notes', () => {
   const tabSessions = ref<Record<string, TabSession>>(
     Object.fromEntries(tabs.value.map(tab => [tab.id, createTabSession(tab)]))
   );
+
+  /** The host supplies the account-scoped key; virtual consumers keep their own sessions. */
+  const restoreWorkspace = (storageKey: string, initialViewId = 'calendar') => {
+    if (workspaceStorageKey === storageKey) return;
+    let saved: unknown;
+    try { saved = canUseLocalStorage() ? JSON.parse(window.localStorage.getItem(storageKey) || 'null') : null; } catch { saved = null; }
+    const restored = restoreNoteWorkspaceTabs(saved, initialViewId);
+    workspaceStorageKey = storageKey;
+    const incoming = new Set(restored.tabs.map(tab => tab.id));
+    for (const tab of tabs.value) if (!incoming.has(tab.id)) {
+      delete tabSessions.value[tab.id]; tabNoteListCache.delete(tab.id); tabEdgeListCache.delete(tab.id);
+    }
+    tabs.value = restored.tabs;
+    activeTabId.value = restored.activeTabId;
+    tabs.value.forEach(tab => ensureTabSession(tab.id));
+    pruneCaches();
+  };
 
   const bumpPending = (delta: number) => {
     pendingRequests.value = Math.max(0, pendingRequests.value + delta);
@@ -1976,6 +1997,13 @@ export const useNoteStore = defineStore('notes', () => {
   };
 
   const addTab = (tab: TabState) => {
+    // Document pages may open a graph before the center mounts. Restore first,
+    // so mounting the host cannot overwrite that explicit open request.
+    if (!workspaceStorageKey) {
+      let token: string | null = null;
+      try { token = canUseLocalStorage() ? window.localStorage.getItem('token') : null; } catch { /* Optional storage. */ }
+      restoreWorkspace(noteWorkspaceStorageKey(noteWorkspaceOwner(undefined, token)));
+    }
     const existing = tabs.value.find(t => t.id === tab.id);
     if (existing) {
       activeTabId.value = existing.id;
@@ -2013,13 +2041,11 @@ export const useNoteStore = defineStore('notes', () => {
     delete tabSessions.value[tabId];
     tabNoteListCache.delete(tabId);
     tabEdgeListCache.delete(tabId);
-    removePersistedTabViewState(tabId);
+    // Closing a preset view preserves its filters/date range for reopening.
+    if (!getPresetNoteView(tabId)) removePersistedTabViewState(tabId);
 
     if (activeTabId.value === tabId) {
-      const firstTab = tabs.value[0];
-      if (firstTab) {
-        activeTabId.value = firstTab.id;
-      }
+      activeTabId.value = (tabs.value[index] ?? tabs.value[index - 1])?.id ?? '';
     }
 
     pruneCaches();
@@ -2029,6 +2055,9 @@ export const useNoteStore = defineStore('notes', () => {
     if (tabs.value.find(t => t.id === tabId)) {
       activeTabId.value = tabId;
       ensureTabSession(tabId);
+    } else {
+      const preset = getPresetNoteView(tabId);
+      if (preset) addTab(preset);
     }
   };
 
@@ -2173,6 +2202,9 @@ export const useNoteStore = defineStore('notes', () => {
     });
   };
 
+  // The workspace starts reads alongside the lazy editor import. Its eventual
+  // editor joins the same read instead of issuing a duplicate network request.
+  const noteDetailRequests = new Map<NoteKey, Promise<NoteNode | null>>();
   const fetchNoteDetail = async (id: NoteRef, options: { force?: boolean; silent?: boolean } = {}) => {
     const key = normalizeNoteKey(id);
     const cached = noteDetailMap.value[key];
@@ -2181,18 +2213,25 @@ export const useNoteStore = defineStore('notes', () => {
       return getNoteById(id) || cached;
     }
 
-    bumpPending(1);
-    try {
-      const response = await api.get(`/notes/${encodeURIComponent(noteKey(id))}`);
-      const detailedNote = normalizeNote(response.data);
-      return mergeNoteDetailAndPrune(detailedNote);
-    } catch (error) {
-      console.error('Failed to fetch note detail:', error);
-      if (!options.silent) ElMessage.error('获取节点内容失败');
-      return null;
-    } finally {
-      bumpPending(-1);
-    }
+    const pending = noteDetailRequests.get(key);
+    if (!options.force && pending) return pending;
+    const request = (async () => {
+      bumpPending(1);
+      try {
+        const response = await requestNoteDetail(() => api.get(`/notes/${encodeURIComponent(noteKey(id))}`));
+        const detailedNote = normalizeNote(response.data);
+        return mergeNoteDetailAndPrune(detailedNote);
+      } catch (error) {
+        console.error('Failed to fetch note detail:', error);
+        if (!options.silent) ElMessage.error('获取节点内容失败');
+        return null;
+      } finally {
+        bumpPending(-1);
+      }
+    })();
+    noteDetailRequests.set(key, request);
+    try { return await request; }
+    finally { if (noteDetailRequests.get(key) === request) noteDetailRequests.delete(key); }
   };
 
   const fetchNoteDocDetail = async (noteRef: string, options: { throwOnError?: boolean } = {}) => {
@@ -2674,6 +2713,7 @@ export const useNoteStore = defineStore('notes', () => {
     ensureVirtualTab,
     removeTab,
     setActiveTab,
+    restoreWorkspace,
     getTabSession,
     updateTabViewState,
     applyLocalNoteDraft,

@@ -11,6 +11,7 @@ import { squash, type QuoteThread } from './paperThreads'
 import { badgesHtml, type PaperMetrics } from './paperBadges'
 import { paperAppearance } from './paperAppearance'
 import { anchorOf, paint, stripe, unpaint, type Highlight } from './highlights'
+import { localizeAuthorNames } from './authorNames'
 /** 问答浮层只在用户点开某段引用时出现；随它加载 Markdown 渲染器，网页正文首屏不背这部分成本。 */
 const QaPop = defineAsyncComponent(() => import('./QaPop.vue'))
 
@@ -30,7 +31,7 @@ interface Block {
   pdf?: { pageIndex: number; bbox: unknown }
 }
 interface RefInfo { n: number; title?: string; title_zh?: string; authors?: string; year?: number; venue?: string; abstract?: string; abstract_zh?: string; url?: string; pdf?: string; paper?: string; metrics?: PaperMetrics | null }
-interface Doc { arxiv: string; url: string; affiliations?: string[]; footnotes_zh?: Record<string, string>; blocks: Block[] }
+interface Doc { arxiv: string; url: string; affiliations?: string[]; author_groups?: string[]; footnotes_zh?: Record<string, string>; blocks: Block[] }
 
 const doc = ref<Doc | null>(null)
 const error = ref('')
@@ -190,7 +191,11 @@ const tocShown = computed(() => toc.value.filter(h => { if (highlightsOnly.value
 /** 目录缩进按在树里的深度（有的论文标题级别会跳级） */
 const tocDepth = computed(() => { const m = new Map<string, number>(); for (const h of toc.value) { const p = tocParent.value.get(h.id); m.set(h.id, p ? (m.get(p) ?? 0) + 1 : 0) } return m })
 const assetUrl = (src: string) => `/paper-research/papers/${props.paper}/html/assets/${src}`
-const zhOf = (b: Block) => b.zh || b.en || ''
+// 只装饰中文一侧；按元信息更新整批缓存，避免每次渲染反复解析 HTML。
+const localizedZh = computed(() => new Map((doc.value?.blocks ?? []).map(b => [
+  b.id, localizeAuthorNames(b.zh || b.en || '', props.meta?.people?.authors ?? {}),
+])))
+const zhOf = (b: Block) => localizedZh.value.get(b.id) ?? b.zh ?? b.en ?? ''
 
 // 表格里的图在 html 里是相对地址：改成带登录态取回的本地地址，进入视口才取
 const blobs: string[] = []
@@ -810,7 +815,7 @@ function showRefTip(a: Element, id: string) {
         <header v-if="b.t === 'title'" :id="b.id" class="title">
           <h1 :style="titleAppearance.style" :title="titleAppearance.title" v-html="mode === 'en' ? b.en : zhOf(b)" />
           <p v-if="mode === 'both' && b.zh && b.zh !== b.en" class="sub" :style="titleAppearance.style" v-html="b.en" />
-          <PaperHead :meta="meta" :affiliations="doc.affiliations" :lang="mode" />
+          <PaperHead :meta="meta" :affiliations="doc.affiliations" :author-groups="doc.author_groups" :lang="mode" />
         </header>
         <section v-else-if="highlightsOnly && b.t !== 'h' && !contexts.has(b.id)" :id="b.id" class="excerpt"
           @click="e => !(e.target as HTMLElement).closest('mark, .excerpt-note') && !hasSel() && expandContext(b.id)">
@@ -836,9 +841,9 @@ function showRefTip(a: Element, id: string) {
           <template v-if="mode === 'both'"><div class="en" data-lang="en" v-html="b.en" /><div class="zh" data-lang="zh" v-html="zhOf(b)" /></template>
           <span v-else :data-lang="lang" v-html="mode === 'en' ? b.en : zhOf(b)" />
         </div>
-        <div v-else-if="b.t === 'p'" :id="b.id" class="p" :class="[{ li: b.li, open: opened.has(b.id), asked: threadsAt.has(b.id), same: b.en === b.zh }, boxEdge.get(b.id)]"
+        <div v-else-if="b.t === 'p'" :id="b.id" class="p" :class="[{ li: b.li, open: opened.has(b.id), asked: threadsAt.has(b.id), same: b.en === zhOf(b) }, boxEdge.get(b.id)]"
           @click="e => mode !== 'both' && !(e.target as HTMLElement).closest('a, mark[data-hl], sup.fn') && !hasSel() && toggle(b.id)">
-          <template v-if="mode === 'both' && b.en !== b.zh"><div class="en" data-lang="en" v-html="b.en" /><div class="zh" data-lang="zh" v-html="zhOf(b)" /></template>
+          <template v-if="mode === 'both' && b.en !== zhOf(b)"><div class="en" data-lang="en" v-html="b.en" /><div class="zh" data-lang="zh" v-html="zhOf(b)" /></template>
           <template v-else>
             <div :data-lang="lang" v-html="mode === 'en' ? b.en : zhOf(b)" />
             <div v-if="opened.has(b.id)" class="alt" :data-lang="other" v-html="mode === 'en' ? zhOf(b) : b.en" />

@@ -160,6 +160,25 @@ def test_backend_tests_do_not_trigger_dev_backend_reload(tmp_path):
     assert dev.is_backend_watch_path(os.fspath(root), os.fspath(test_path)) is False
 
 
+def test_polling_and_watch_events_share_module_reload_boundaries(tmp_path):
+    from backend.core.services.reload_policy import LOCAL_APIS
+    excluded = {'backend/tests/test_example.py', *(api.source for api in LOCAL_APIS)}
+    paths = [*excluded, 'backend/api/example.py', 'backend/db.py',
+             'backend/core/runtime/resource_leases.py', 'backend/core/access/auth.py',
+             'pyproject.toml', 'uv.lock']
+    for name in paths:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('# example', encoding='utf-8')
+    watched = set(dev.iter_backend_watch_files(str(tmp_path)))
+    for name in paths:
+        path = str(tmp_path / name)
+        expected = name not in excluded
+        assert dev.is_backend_watch_path(str(tmp_path), path) == expected
+        assert (dev.normalize_path(path) in watched) == expected
+        assert bool(dev.describe_backend_watchfiles_change(str(tmp_path), [('modified', path)])) == expected
+
+
 def test_frontend_health_probe_requires_javascript_response(monkeypatch):
     class Response:
         status = 200

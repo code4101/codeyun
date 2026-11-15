@@ -64,6 +64,12 @@ def _load_plugin_module(module_dir: Path) -> ModuleType:
 
 
 def register_plugin_modules(app: FastAPI, base_dir: Path | None = None) -> tuple[str, ...]:
+    """Startup-only assembly; register(app) may own host state and lifecycles.
+
+    Never replay this entry point for a source update. Audited lifecycle-free HTTP
+    adapters use core.services.local_api_reload separately; service/job runtimes
+    retain their existing owners. A plugin directory is not a hot-reload boundary.
+    """
     modules_dir = base_dir or BACKEND_PLUGIN_MODULES_DIR
     loaded_names: list[str] = []
 

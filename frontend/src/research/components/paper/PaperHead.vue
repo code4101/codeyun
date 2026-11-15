@@ -14,6 +14,7 @@ export interface PaperMeta { arxiv: string; version: number; published: string; 
 const props = defineProps<{
   meta?: PaperMeta | null
   affiliations?: string[]
+  authorGroups?: string[]
   url?: string
   /** 跟随正文语言：中文用已核实译名，英文用原名；双语模式才同时展示。 */
   lang?: 'en' | 'zh' | 'both'
@@ -32,6 +33,7 @@ const counterpart = (en: string, translated?: string | null) => translated && tr
 
 <template>
   <div class="head">
+    <p v-if="authorGroups?.length" class="author-groups">{{ authorGroups.join(' · ') }}</p>
     <p v-if="authors.length" class="authors">
       <template v-for="(a, i) in authors" :key="a.en">
         <template v-if="i">, </template>

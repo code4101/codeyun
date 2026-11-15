@@ -1,4 +1,10 @@
-"""Business-independent resource lease authority shared with workers and CLI."""
+"""Reloadable HTTP adapter for the resource lease authority shared with CLI/workers.
+
+Only request validation and response mapping belong here. Persistence, mutexes,
+expiry and ownership live in core.runtime.resource_leases; replacing these routes
+must neither recreate leases nor start a worker. Authentication is a stable shared
+dependency, retained when the router is rebuilt in a fresh module namespace.
+"""
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 

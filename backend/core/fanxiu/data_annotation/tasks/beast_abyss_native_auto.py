@@ -69,7 +69,9 @@ class BeastAbyssNativeAutoAssets:
     count_slider_thumb: str = "自动探查次数_滑块游标"
     count_slider_left_anchor: str = "自动探查次数_滑轨左端"
     count_slider_right_anchor: str = "自动探查次数_滑轨右端"
-    count_slider_left_center_offset: float = 8.75
+    # The Shape already names the minimum thumb centre. An added 8.75px
+    # clipped negative probes on the 29,891-count live range at 133 counts.
+    count_slider_left_center_offset: float = 0.0
     count_slider_right_center_offset: float = 0.5
     cutscene_scene_id: int = 185
     skip_confirm_scene_id: int = 654
@@ -421,6 +423,10 @@ def _set_count(
         slider_assets,
         int(desired),
         max_adjustments=10,
+        # The live range advances about 67 counts per pixel; the observed
+        # 33-count residual exceeds the generic 30-click budget. Keep m=10
+        # and the exact target, allowing one bounded <=100-tap fine batch.
+        max_button_actions=100,
         count_label="兽渊自动探查次数",
         maximum=live_maximum,
         initial_count=int(live_range["current"]),

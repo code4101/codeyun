@@ -45,6 +45,98 @@ def test_initial_resource_models_are_small_and_skip_specialized_snapshots():
     assert set(catalog['available']) == set(models)
 
 
+def test_supplier_families_use_own_catalog_and_can_be_selected_while_off(engine):
+    with Session(engine) as session:
+        user = User(username='families-owner', hashed_password='x', is_superuser=True, is_active=True)
+        session.add(user)
+        session.commit()
+        save_user_ai_chat_provider_config(session, user.id, 'openai', api_key='fake-key', preferred_models=['gpt-6.1'])
+        save_user_ai_chat_provider_config(session, user.id, 'deepseek', api_key='fake-key', preferred_models=['deepseek-v4'])
+    h = CodeYunHost()
+    item = h.save_resource('openai', {'discovered_models': ['gpt-6.1', 'gpt-6.2', 'gemini-3']})
+    assert {g['family'] for g in item['model_families']} == {'GPT', 'Gemini'}
+    assert next(g for g in item['model_families'] if g['family'] == 'GPT')['enabled'] is True
+    assert next(g for g in item['model_families'] if g['family'] == 'Gemini')['enabled'] is False
+    h.save_resource('openai', {'disabled': True})
+    item = h.save_resource('openai', {'enabled_families': ['Gemini']})
+    assert item['models'] == ['gemini-3'] and item['disabled'] is True
+    item = h.save_resource('openai', {'discovered_models': ['gpt-6.1', 'gemini-3', 'gemini-3.1', 'llama-4']})
+    assert item['models'] == ['gemini-3', 'gemini-3.1']
+    with pytest.raises(ValueError, match='不支持'):
+        h.save_resource('openai', {'enabled_families': ['Qwen']})
+    assert next(r for r in h.list_resources() if r['id'] == 'openai')['disabled'] is True
+
+
+def test_resource_catalog_refresh_is_cached_and_failure_does_not_fabricate_models(engine, monkeypatch):
+    from urllib.error import HTTPError
+    with Session(engine) as session:
+        user = User(username='discovery-owner', hashed_password='x', is_superuser=True, is_active=True)
+        session.add(user)
+        session.commit()
+        save_user_ai_chat_provider_config(session, user.id, 'openai', api_key='fake-key', preferred_models=['gpt-6'])
+    h = CodeYunHost()
+    calls = []
+    def discover(*args):
+        calls.append(True)
+        return ['gpt-6', 'gpt-6.1']
+    monkeypatch.setattr('lingnet.combos.discover_resource_models', discover)
+    item = h.save_resource('openai', {'refresh_models': True})
+    assert item['model_catalog']['source_status'] == 'api'
+    h.save_resource('openai', {'refresh_models': True})
+    assert len(calls) == 1
+    h.save_resource('openai', {'disabled': True})
+    h.save_resource('openai', {'refresh_models': True, 'force_refresh': True})
+    assert len(calls) == 1
+    h.save_resource('openai', {'disabled': False})
+    def denied(*args):
+        calls.append(True)
+        raise HTTPError('https://api.example/models', 401, 'denied', {}, None)
+    monkeypatch.setattr('lingnet.combos.discover_resource_models', denied)
+    failed = h.save_resource('openai', {'refresh_models': True, 'force_refresh': True})
+    assert '401' in failed['model_catalog']['error']
+    assert failed['model_catalog']['available'] == item['model_catalog']['available']
+    h.save_resource('openai', {'refresh_models': True})
+    assert len(calls) == 2
+
+
+def test_public_catalog_only_reads_documented_model_fields():
+    import html
+    import json
+    from backend.core.ai.resource_model_sources import parse_302_public_catalog
+    data = [{'list': [{'model': 'gpt-5.4'}, {'model': 'claude-sonnet-4-6'}, {'model': 'gpt-5.4'}, {'title': 'not-a-model'}]}]
+    page = '<astro-input data-message="' + html.escape(json.dumps(data), quote=True) + '"></astro-input>'
+    assert parse_302_public_catalog(page) == ['claude-sonnet-4-6', 'gpt-5.4']
+    with pytest.raises(ValueError, match='结构'):
+        parse_302_public_catalog('<p>GPT Qwen Gemini</p>')
+
+
+def test_unknown_model_prefixes_do_not_create_supplier_families():
+    from backend.core.ai.resource_model_catalog import resource_model_families, select_resource_families
+    models = ['coding-model-a', 'cc-model-b', 'gpt-6.1']
+    families = resource_model_families({}, models)
+    assert {g['family'] for g in families} == {'GPT', '其他'}
+    with pytest.raises(ValueError, match='不支持'):
+        select_resource_families({}, models, ['Coding'])
+
+
+def test_public_catalog_fallback_keeps_credential_failure_visible(engine, monkeypatch):
+    from urllib.error import HTTPError
+    with Session(engine) as session:
+        user = User(username='fallback-owner', hashed_password='x', is_superuser=True, is_active=True)
+        session.add(user)
+        session.commit()
+        save_user_ai_chat_provider_config(session, user.id, '302ai', api_key='fake-key')
+    def denied(*args):
+        raise HTTPError('https://api.302.ai/v1/models', 401, 'denied', {}, None)
+    monkeypatch.setattr('lingnet.combos.discover_resource_models', denied)
+    monkeypatch.setattr('backend.core.ai.resource_model_sources.discover_public_model_catalog',
+        lambda item: {'models': ['gpt-5.4', 'claude-sonnet-4-6'], 'source_url': 'https://price.302.ai/pricing/'})
+    item = CodeYunHost().save_resource('302ai', {'refresh_models': True, 'force_refresh': True})
+    assert item['model_catalog']['source_status'] == 'public'
+    assert '401' in item['model_catalog']['error']
+    assert {g['family'] for g in item['model_families']} == {'GPT', 'Claude'}
+
+
 def test_key_model_catalog_keeps_identity_after_clearing(engine):
     from backend.core.ai.chat_user_config import update_user_ai_chat_provider_api_key
     with Session(engine) as session:
@@ -277,7 +369,7 @@ def test_disabled_resource_is_listed_but_never_hands_out_its_key(engine):
 
     host = CodeYunHost()
     [item] = host.list_resources()
-    assert (item["id"], item["disabled"], item["models"], item["default_model"]) == (rid, True, [], "")
+    assert (item["id"], item["disabled"], item["models"], item["default_model"]) == (rid, True, ["qwen3.8-max"], "qwen3.8-max")
     assert item["key_hint"].endswith("9999") and "sk-bailian-secret" not in str(item)
     with pytest.raises(LingnetError, match="百炼已停用，须用户同意"):
         host.get_resource(rid)
@@ -290,6 +382,9 @@ def test_disabled_resource_is_listed_but_never_hands_out_its_key(engine):
 
     # 改模型、换 Key 都不会顺带解除停用；Key 本身保留
     host.save_resource(rid, {"models": ["qwen3.8-max", "qwen-flash"], "api_key": "sk-bailian-secret-8888"})
+    [configured] = host.list_resources()
+    assert configured['models'] == ['qwen3.8-max', 'qwen-flash']
+    assert configured['disabled'] is True
     with Session(engine) as session:
         [config] = list_user_ai_chat_provider_configs(session, 1)
         assert config["disabled"] is True and config["key_count"] == 1

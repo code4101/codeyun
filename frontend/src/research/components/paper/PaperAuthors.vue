@@ -46,6 +46,7 @@ const listError = ref('')
 const detailError = ref('')
 const loading = ref(false)
 const detailLoading = ref(false)
+let listRequest = 0
 
 const filtered = computed(() => items.value.filter(author => {
   if (status.value === 'verified') return author.zh_name_status === 'verified'
@@ -56,14 +57,25 @@ const selectedId = computed(() => String(route.params.author || ''))
 const verifiedCount = computed(() => items.value.filter(author => author.zh_name_status === 'verified').length)
 
 async function loadAuthors() {
+  const request = ++listRequest
   loading.value = true
   listError.value = ''
   try {
-    const response = await http.get<{ items: Author[] }>('/paper-research/authors', {
-      params: { q: String(route.query.q || '').trim(), limit: 200 },
-      timeout: 20_000,
-    })
-    items.value = response.data.items
+    const q = String(route.query.q || '').trim()
+    const collected: Author[] = []
+    let total = 0
+    do {
+      const response = await http.get<{ items: Author[]; total?: number }>('/paper-research/authors', {
+        params: { q, limit: 200, offset: collected.length },
+        timeout: 20_000,
+      })
+      if (request !== listRequest) return
+      const page = response.data
+      collected.push(...page.items)
+      total = page.total ?? collected.length
+      if (!page.items.length) break
+    } while (collected.length < total)
+    items.value = collected
     const candidates = status.value === 'verified'
       ? items.value.filter(author => author.zh_name_status === 'verified')
       : items.value.filter(author => author.zh_name_status !== 'verified')
@@ -72,9 +84,9 @@ async function loadAuthors() {
       await router.replace({ path: `/paper-research/authors/${candidates[0].id}`, query: route.query })
     }
   } catch (error) {
-    listError.value = errorMessage(error)
+    if (request === listRequest) listError.value = errorMessage(error)
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 

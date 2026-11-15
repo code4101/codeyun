@@ -82,7 +82,11 @@
         @wheel="handleStageWheel"
         v-context-menu="($event: MouseEvent) => (contextMenu?.open($event))"
       >
-      <div class="pdf-content-toolbar" :class="{ 'details-open': mobileToolsOpen }">
+      <HorizontalToolbar class="pdf-content-toolbar" aria-label="阅读工具" :class="{ 'details-open': mobileToolsOpen }">
+        <div class="reader-view-tabs" role="tablist" aria-label="阅读方式">
+          <button role="tab" :aria-selected="readingView === 'pdf'" :class="{active: readingView === 'pdf'}" @click="readingView = 'pdf'">原始 PDF</button>
+          <button role="tab" :aria-selected="readingView === 'ocr'" :class="{active: readingView === 'ocr'}" @click="readingView = 'ocr'">OCR 文本</button>
+        </div>
         <el-button
           :icon="ArrowLeft"
           aria-label="上一页"
@@ -170,12 +174,7 @@
           分享
         </el-button>
         </div>
-      </div>
-
-        <div class="reader-view-tabs" role="tablist" aria-label="阅读方式">
-          <button role="tab" :aria-selected="readingView === 'pdf'" :class="{active: readingView === 'pdf'}" @click="readingView = 'pdf'">原始 PDF</button>
-          <button role="tab" :aria-selected="readingView === 'ocr'" :class="{active: readingView === 'ocr'}" @click="readingView = 'ocr'">OCR 文本</button>
-        </div>
+      </HorizontalToolbar>
         <PdfPageFind :surface="searchSurface" :enabled="readingView === 'pdf'" :request="pageFindRequest" />
         <PdfSectionReader ref="ocrReader" :entries="outlineEntries" :outline-ids="chapterOutline.items.map(item => item.id)" :scope-id="chapterOutline.scopeId" :total="pageCount || documentDetail?.metadata.page_count || 0" @source="readingView = 'pdf'; goToPage($event)" @location="handleOcrLocation" v-if="documentDetail" v-show="readingView === 'ocr'" :pdf-id="documentDetail.id" :page="currentPage" :active="readingView === 'ocr'" :revision="documentDetail.content_hash || ''" />
         <div v-if="readerErrorText || errorText" v-show="readingView === 'pdf'" class="reader-empty">
@@ -249,6 +248,7 @@
 
 <script setup lang="ts">
 import BookReaderSurface from '../library/BookReaderSurface.vue'
+import HorizontalToolbar from '@/components/HorizontalToolbar.vue'
 import { useReaderDock as useDockLayout, readerTabContext } from '../library/readerWorkspaceContext'
 import { inject } from 'vue'
 const workspaceTab = inject(readerTabContext, null)
@@ -1443,8 +1443,9 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-.pdf-content-toolbar { justify-content: center; flex-wrap: wrap; flex: none; padding: 4px 12px; border-bottom: 1px solid var(--reader-border); background: var(--reader-content); }
-.pdf-extra-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.pdf-content-toolbar { justify-content: flex-start; flex: none; padding: 4px 12px; border-bottom: 1px solid var(--reader-border); background: var(--reader-content); }
+.pdf-content-toolbar :deep(.el-button + .el-button) { margin-left: 0; }
+.pdf-extra-tools { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
 .pdf-tools-toggle { display: none; }
 .outline-empty { font-size: 12px; color: var(--reader-muted); }
 .pdf-canvas, .bootstrap-preview { filter: var(--preview-page-filter); }
@@ -1502,8 +1503,8 @@ onBeforeUnmount(() => {
   padding: var(--reader-content-top-inset, 12px) 24px;
 }
 
-.reader-view-tabs { display: flex; gap: 24px; padding: 0 24px; min-height: 44px; background: var(--reader-content); border-bottom: 1px solid var(--reader-border); }
-.reader-view-tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--reader-muted); padding: 0 2px; font: inherit; cursor: pointer; }
+.reader-view-tabs { display: flex; align-self: stretch; gap: 12px; padding-right: 12px; margin-right: 4px; border-right: 1px solid var(--reader-border); }
+.reader-view-tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--reader-muted); padding: 0 2px; font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
 .reader-view-tabs button.active { color: var(--reader-link); border-bottom-color: var(--reader-link); }
 
 .pdf-page-shell {
@@ -1603,12 +1604,13 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 760px) {
-  .pdf-content-toolbar { justify-content: center; gap: 4px; padding: 4px; }
+  .pdf-content-toolbar { gap: 4px; padding: 4px; }
+  .reader-view-tabs { gap: 8px; padding-right: 8px; margin-right: 0; }
   .pdf-content-toolbar > .el-button { margin: 0; padding: 6px; }
   .page-number-input { width: 56px; }
   .page-total { min-width: 32px; font-size: 12px; white-space: nowrap; }
   .pdf-extra-tools { display: none; }
-  .details-open .pdf-extra-tools { display: flex; flex-basis: 100%; justify-content: center; padding: 4px 0; }
+  .details-open .pdf-extra-tools { display: flex; }
   .pdf-tools-toggle { display: block; min-height: 32px; padding: 4px 8px; border: 1px solid var(--reader-border); border-radius: 4px; background: var(--reader-panel); color: var(--reader-text); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
   .pdf-page-scroll { padding: 12px; }
 }

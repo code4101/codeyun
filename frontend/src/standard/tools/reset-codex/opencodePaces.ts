@@ -3,28 +3,25 @@ import type { LineChartPace } from './chartTypes.ts'
 // All lines share the original monthly percentage axis. OpenCode Go defines
 // the 5-hour cap as 20% of the monthly cap and the weekly cap as 50%:
 // https://opencode.ai/docs/console/go/#usage-limits
-const WINDOWS: Record<string, { label: string; color: string; monthlyShare: number }> = {
-  rolling: { label: '5 小时', color: '#0891b2', monthlyShare: 0.2 },
-  weekly: { label: '每周', color: '#d97706', monthlyShare: 0.5 },
+const WINDOWS: Record<string, { label: string; color: string; capacity: number; hours: number }> = {
+  rolling: { label: '5 小时', color: '#0891b2', capacity: 20, hours: 5 },
+  weekly: { label: '每周', color: '#d97706', capacity: 50, hours: 7 * 24 },
 }
 
-export function opencodeRemainingPace(id: string, history: {
-  points?: { at: string; remaining_percent: number | null }[]
+/** Fixed full-cycle reference, exactly like the monthly 100 -> 0 baseline.
+ * Measurements never change its origin, capacity or slope. */
+export function opencodeBaselinePace(id: string, history: {
   reset_at?: string
-  periods?: { reset_at: string }[]
+  periods?: { start_at: string; reset_at: string }[]
 }): LineChartPace | null {
   const meta = WINDOWS[id]
   if (!meta) return null
-  const latest = [...(history.points ?? [])]
-    .filter((point): point is { at: string; remaining_percent: number } => (
-      Number.isFinite(Date.parse(point.at)) && Number.isFinite(point.remaining_percent)
-    ))
-    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(-1)[0]
   const resetAt = history.reset_at || history.periods?.[0]?.reset_at || ''
-  if (!latest || !Number.isFinite(Date.parse(resetAt)) || Date.parse(latest.at) >= Date.parse(resetAt)) return null
+  const reset = Date.parse(resetAt)
+  if (!Number.isFinite(reset)) return null
+  const startAt = new Date(reset - meta.hours * 3_600_000).toISOString()
   return {
-    startAt: latest.at, endAt: resetAt,
-    startValue: Math.max(0, Math.min(100, latest.remaining_percent)) * meta.monthlyShare,
+    startAt, endAt: resetAt, startValue: meta.capacity,
     endValue: 0, label: meta.label, color: meta.color, group: id,
   }
 }

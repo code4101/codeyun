@@ -1,7 +1,7 @@
 """Owner-only native window tools, independent of Codex sessions."""
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.core.access.auth import get_current_user_from_token
@@ -77,10 +77,10 @@ def start_stream(payload: WindowSelection, user: User = Depends(require_owner)):
 
 
 @router.get('/stream/{session_id}')
-def poll_stream(session_id: str, user: User = Depends(require_owner)):
+def poll_stream(session_id: str, wait_ms: int = Query(default=0,ge=0,le=1000), include_metadata: bool = True, user: User = Depends(require_owner)):
     from backend.core.devices.window_stream import window_stream
     try:
-        return window_stream.poll(session_id, int(user.id))
+        return window_stream.poll(session_id, int(user.id), wait_ms=wait_ms, include_metadata=include_metadata)
     except Exception:
         raise HTTPException(409, '实时窗口已变化或连接已结束，请重新连接') from None
 

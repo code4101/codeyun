@@ -9,6 +9,14 @@ import re
 from .authors import authors_for_paper
 
 INSTITUTIONS = {
+    'XLANG Lab, University of Hong Kong': '香港大学 XLANG 实验室',
+    'University of Hong Kong': '香港大学',
+    'University of California, San Diego': '加利福尼亚大学圣迭戈分校',
+    'University of California, Santa Barbara': '加利福尼亚大学圣巴巴拉分校',
+    'Columbia University': '哥伦比亚大学',
+    'University of Wisconsin – Madison': '威斯康星大学麦迪逊分校',
+    'Mila – Québec AI Institute': 'Mila—魁北克人工智能研究所',
+    'Alibaba Qwen': '阿里巴巴 Qwen',
     'Peking University': '北京大学', 'Tsinghua University': '清华大学',
     'Fudan University': '复旦大学', 'Zhejiang University': '浙江大学',
     'East China Normal University': '华东师范大学',

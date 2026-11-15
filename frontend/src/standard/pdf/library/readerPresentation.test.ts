@@ -2,6 +2,12 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { spreadStart, turnSpread } from './readerPresentation.ts'
 
+test('separately loaded reader modules share the presentation injection key', async () => {
+  const first = await import(new URL('./readerPresentation.ts?workspace', import.meta.url).href)
+  const second = await import(new URL('./readerPresentation.ts?pdf', import.meta.url).href)
+  assert.equal(first.readerPresentationKey, second.readerPresentationKey)
+})
+
 test('switching to facing pages retains both odd and even current pages', () => {
   assert.deepEqual([1, 2, 3, 4, 5].map(page => spreadStart(page - 1, 2) + 1), [1, 1, 3, 3, 5])
 })

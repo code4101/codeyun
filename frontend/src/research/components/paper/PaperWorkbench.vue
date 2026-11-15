@@ -5,6 +5,7 @@ import DockWorkspace from '@/components/docking/DockWorkspace.vue'
 import { useDockLayout } from '@/components/docking/useDockLayout'
 import type { DockTool } from '@/components/docking/dockLayout'
 import type { QuoteThread } from './paperThreads'
+import type { FaqDraft, FaqSource } from './paperFaq'
 
 /** AI 对话含灵网完整运行时；异步取 chunk，先让论文正文和元信息进入渲染。 */
 const PaperChat = defineAsyncComponent(() => import('./PaperChat.vue'))
@@ -13,6 +14,7 @@ interface PaperChatHandle {
   threads: QuoteThread[]
   quote(text: string, el: Element): Promise<void>
   openThread(t: QuoteThread): void
+  openSource(source: FaqSource): void
 }
 import PaperHead, { type PaperMeta } from './PaperHead.vue'
 import PaperHtml from './PaperHtml.vue'
@@ -33,7 +35,7 @@ const extraTools = toolsFor(props.paper)
 const tools: DockTool[] = [
   ...(props.hasHtml ? [{ id: 'toc', title: '目录', icon: 'outline', position: 'left', open: window.innerWidth >= 1400 } as DockTool] : []),
   { id: 'chat', title: 'AI 对话', icon: 'chat', position: 'right', open: window.innerWidth >= 1100 },
-  ...extraTools.map(t => ({ id: t.id, title: t.title, icon: 'document' as const, position: 'right' as const })),
+  ...extraTools.map(t => ({ id: t.id, title: t.title, icon: t.dockIcon || 'document' as const, position: 'right' as const })),
 ]
 const dock = useDockLayout(`${WB_KEY}:dock`, tools)
 // 首次接入共享布局时迁移已有侧栏偏好；旧值保留，便于兼容旧版本。
@@ -56,6 +58,18 @@ const chatOpen = computed({
   set: v => { if (v) dock.open('chat'); else dock.close('chat') },
 })
 const chat = ref<PaperChatHandle | null>(null)
+const faqDraft = ref<FaqDraft | null>(null)
+function saveFaq(draft: FaqDraft) { faqDraft.value = draft; dock.open('paper-faq') }
+const pendingSource = ref<FaqSource | null>(null)
+function openFaqSource(source: FaqSource) {
+  dock.open('chat')
+  if (chat.value?.available) chat.value.openSource(source)
+  else pendingSource.value = source
+}
+watch(() => chat.value?.available, available => {
+  if (available && pendingSource.value) { chat.value?.openSource(pendingSource.value); pendingSource.value = null }
+})
+watch(() => props.paper, () => { faqDraft.value = null; pendingSource.value = null })
 /** 对话运行时较重：网页版等正文渲染完再挂；侧栏收起时保持不加载。 */
 const articleReady = ref(!props.hasHtml)
 const chatReady = ref(false)
@@ -76,7 +90,8 @@ watch(() => props.hasHtml ? '' : props.meta?.title || props.title, t => { if (t)
       <template #toc><div ref="tocHost" /></template>
       <template #chat><div ref="chatHost" class="chat-host" /></template>
       <template v-for="tool in extraTools" :key="tool.id" #[tool.id]>
-        <component :is="tool.component" :paper="paper" />
+        <component v-if="tool.id === 'paper-faq'" :is="tool.component" :paper="paper" :draft="faqDraft" @consumed="faqDraft = null" @open-source="openFaqSource" />
+        <component v-else :is="tool.component" :paper="paper" />
       </template>
       <div class="center paper-src">
         <PaperHtml v-if="hasHtml" :paper="paper" :meta="meta" :ref-base="refBase" :can-quote="!!chat?.available" :toc-to="tocHost" :threads="chat?.threads" @ready="articleReady = true" @quote="(t, el) => chat?.quote(t, el)" @open-thread="t => chat?.openThread(t)" />
@@ -89,7 +104,7 @@ watch(() => props.hasHtml ? '' : props.meta?.title || props.title, t => { if (t)
         </template>
       </div>
     </DockWorkspace>
-    <PaperChat v-if="chatReady" ref="chat" v-model:open="chatOpen" :paper="paper" scope=".paper-src" :to="chatHost" />
+    <PaperChat v-if="chatReady" ref="chat" v-model:open="chatOpen" :paper="paper" scope=".paper-src" :to="chatHost" @save-faq="saveFaq" />
   </div>
 </template>
 

@@ -520,6 +520,12 @@ def _execute_family_job(
         "pet_resource_use_instance_keys": pet_keys,
         "pet_round_rewards_instance_keys": round_keys,
     })
+    from backend.core.fanxiu.activity.ranking_lifecycle import require_active_ranking_capabilities
+    require_active_ranking_capabilities(
+        (item for item in occurrences
+         if payload.get('only_activity_types') is None
+         or item.activity_type in payload['only_activity_types']), now=now,
+    )
     scheduler_task_id = str(ctx.get("scheduler_task_id") or task_id)
     retry_pending_activity_types = payload.get("retry_pending_activity_types", [])
     if not isinstance(retry_pending_activity_types, list) or any(

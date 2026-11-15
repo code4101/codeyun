@@ -1,6 +1,11 @@
 <template>
   <div class="note-detail-panel">
+    <div v-if="loadFailed" class="detail-load-error" role="alert">
+      <span>正文加载失败</span>
+      <el-button size="small" @click="loadNote(props.noteId, ++loadRequestToken)">重试</el-button>
+    </div>
     <SharedNoteEditor
+      v-else
       :model-value="currentNote"
       :loading="Boolean(props.noteId) && isFetchingContent"
       :empty-text="props.noteId ? '节点未就绪' : '未选择节点'"
@@ -18,16 +23,17 @@
         <el-button
           v-if="note && !readonly"
           size="small"
-          plain
+          text
           class="body-mode-switch"
           :icon="bodyReading ? EditPen : View"
           :title="bodyReading ? '切换到编辑模式' : '切换到阅读模式'"
           @click="bodyReading = !bodyReading"
         >
-          {{ bodyReading ? '阅读模式' : '编辑模式' }}
+          {{ bodyReading ? '编辑' : '完成' }}
         </el-button>
         <NoteTitleActions
           v-if="note"
+          compact
           :readonly="readonly"
           :doc-href="resolveDocHref(note)"
           :show-doc-link="userStore.isAuthenticated"
@@ -138,6 +144,7 @@ const noteStore = useNoteStore();
 const userStore = useUserStore();
 const currentNote = ref<NoteNode | undefined>();
 const isFetchingContent = ref(false);
+const loadFailed = ref(false);
 const showCopyDialog = ref(false);
 const showAccessDialog = ref(false);
 const aiCategorizing = ref(false);
@@ -191,13 +198,14 @@ const loadNote = async (id: string, requestToken: number) => {
   bodyReading.value = true;
   currentNote.value = undefined;
   isFetchingContent.value = true;
+  loadFailed.value = false;
 
-  const detailed = await noteStore.fetchNoteDetail(id);
+  const detailed = await noteStore.fetchNoteDetail(id, { silent: true });
   if (requestToken !== loadRequestToken || props.noteId !== id) return;
 
   isFetchingContent.value = false;
   if (!detailed) {
-    ElMessage.error('无法加载节点详情');
+    loadFailed.value = true;
     return;
   }
 
@@ -216,6 +224,7 @@ watch(() => props.noteId, async newId => {
     currentNote.value = undefined;
     bodyReading.value = true;
     isFetchingContent.value = false;
+    loadFailed.value = false;
     showCopyDialog.value = false;
     return;
   }
@@ -469,5 +478,12 @@ const handleAccessUpdate = (access: NoteDocResourceAccess) => {
 <style scoped>
  .note-detail-panel{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden}
 .graph-link-button{margin-left:10px}
-.body-mode-switch{margin-left:auto;font-size:12px}
+.detail-load-error{display:flex;align-items:center;justify-content:center;gap:12px;padding:32px 12px}
+.body-mode-switch{margin-left:0;font-size:12px;padding:4px 6px;height:26px}
+.note-detail-panel{background:var(--el-bg-color,#fff)}
+.note-detail-panel :deep(.shared-note-editor){padding:10px 12px}
+.note-detail-panel :deep(.primary-row){gap:4px;flex-wrap:nowrap;align-items:flex-start}
+.note-detail-panel :deep(.readonly-title){font-size:16px;line-height:1.5;font-weight:600}
+.note-detail-panel :deep(.document-sheet){padding:8px 0 14px}
+.note-detail-panel :deep(.document-sheet .rich-text-document-reader){font-size:13px;line-height:1.6}
 </style>

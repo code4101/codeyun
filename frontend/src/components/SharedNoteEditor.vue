@@ -376,6 +376,7 @@
         v-if="bodyReadingActive"
         :note="currentNote"
         :editable="!effectiveReadonly"
+        :show-toolbar="false"
         @edit="emit('edit-body')"
       />
       <div
@@ -451,7 +452,6 @@ import NodeSelector from './NodeSelector.vue';
 import NoteTypeSelector from './NoteTypeSelector.vue';
 import SortableOrderHandle from './SortableOrderHandle.vue';
 import SmartTimeInput from './SmartTimeInput.vue';
-import MarkdownEditor from './MarkdownEditor.vue';
 import NoteBodyTool from './note-body-tools/NoteBodyTool.vue';
 import { platePlainText, readPlateContent, writePlateContent } from './rich-text/plateDocument';
 import { formatNoteDateTimeDetailed } from '@/utils/noteDate';
@@ -511,6 +511,7 @@ import {
 
 const PlateEditor = defineAsyncComponent(() => import('./PlateEditor.vue'));
 const NoteEditor = defineAsyncComponent(() => import('./NoteEditor.vue'));
+const MarkdownEditor = defineAsyncComponent(() => import('./MarkdownEditor.vue'));
 
 const props = defineProps<{
   modelValue?: NoteNode;

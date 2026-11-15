@@ -18,6 +18,7 @@ from backend.core.access.auth import get_current_active_superuser
 from backend.models import User
 
 from .papers import sources
+from .paper_metadata import enrich_document
 
 MAX_PAPER_CHARS = 400_000
 
@@ -34,10 +35,15 @@ def paper_text(key: str) -> str:
     doc = src / "paper_html" / "doc.json"
     lines: list[str] = []
     if doc.exists():
-        for b in json.loads(doc.read_text(encoding="utf-8"))["blocks"]:
+        document = enrich_document(json.loads(doc.read_text(encoding="utf-8")), doc.with_name("arxiv.html"))
+        for b in document["blocks"]:
             text = _plain(b.get("en") or "")
             if b["t"] == "title":
                 lines.append(f"# {text}")
+                if document.get("author_groups"):
+                    lines.append("署名：" + "；".join(document["author_groups"]))
+                if document.get("affiliations"):
+                    lines.append("作者单位：" + "；".join(document["affiliations"]))
             elif b["t"] == "h":
                 lines.append(f"{'#' * min((b.get('level') or 1) + 1, 5)} {text}")
             elif b["t"] in ("fig", "table"):
@@ -78,6 +84,7 @@ def paper_chat_workdir(key: str, _u: User = Depends(get_current_active_superuser
     work.mkdir(parents=True, exist_ok=True)
     (work / "paper.md").write_text(paper_text(key), encoding="utf-8")
     extra = []
+    extra.append(f"- 精选问答：`../paper_faq.json`（若存在）；回答重复问题前可查阅。用户要求保存 FAQ 时，通过 CodeYun 的 `backend.core.paper_research.paper_faq` 公共接口 `list_entries` / `save_entry` 维护（论文 key：`{key}`），不要直接覆盖整份文件。")
     if (src / "paper.pdf").exists():
         extra.append("- 原版 PDF：`../paper.pdf`")
     if (src / "paper_html").exists():

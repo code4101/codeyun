@@ -27,22 +27,6 @@ const groups = computed(() => data.value?.template.groups.map(group => ({
   items: group.questions.map(id => data.value?.questions.find(item => item.id === id)).filter((item): item is Question => Boolean(item)),
 })) ?? [])
 
-function formatGeneratedAt(value: string): string {
-  if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  const pad = (part: number) => String(part).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-const generatedAt = computed(() => formatGeneratedAt(data.value?.analyzed_at ?? ''))
-const generationSummary = computed(() => {
-  if (!data.value?.available) return ''
-  return data.value.used_highlights
-    ? `已根据论文原文和 ${data.value.used_highlights} 条高亮生成`
-    : '已根据论文原文生成'
-})
-
 async function load() {
   loading.value = true
   loadError.value = ''
@@ -86,14 +70,7 @@ watch(() => props.paper, load)
 <template>
   <div class="ten-questions">
     <header v-if="data">
-      <div class="heading">
-        <div class="title-row">
-          <strong>论文十问</strong>
-          <span v-if="data.available" class="status">{{ answered }} / 10</span>
-          <span v-else class="status pending">尚未分析</span>
-        </div>
-        <p class="intro">{{ data.template.description }}</p>
-      </div>
+      <span v-if="!data.available" class="status pending">{{ answered ? `${answered} / 10` : '尚未分析' }}</span>
       <button
         type="button"
         class="regenerate"
@@ -110,9 +87,6 @@ watch(() => props.paper, load)
     <template v-else-if="data">
       <p v-if="regenerating" class="notice generating" role="status">正在结合论文原文和当前高亮重新梳理，通常需要一到三分钟。</p>
       <p v-else-if="actionError" class="notice error" role="alert">重新生成失败：{{ actionError }}。当前内容已保留。</p>
-      <p v-else-if="generationSummary" class="notice success" role="status">
-        {{ generationSummary }}<template v-if="generatedAt"> · 生成于 <time :datetime="data.analyzed_at">{{ generatedAt }}</time></template>
-      </p>
 
       <section v-for="group in groups" :key="group.id" class="question-group">
         <h3>{{ group.title }}</h3>
@@ -131,11 +105,23 @@ watch(() => props.paper, load)
 </template>
 
 <style scoped>
-.ten-questions{height:100%;min-height:0;box-sizing:border-box;padding:14px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;color:var(--el-text-color-primary);background:var(--el-bg-color);font-size:13px;line-height:1.7}
-header{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px}.heading{flex:1;min-width:0}.title-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.title-row strong{font-size:15px;line-height:1.4}.intro{margin:4px 0 0;color:var(--el-text-color-secondary)}.status{padding:1px 7px;border-radius:999px;background:#f3e8ff;color:#7c3aed;font-size:11px;font-variant-numeric:tabular-nums;line-height:1.6}.status.pending{background:var(--el-fill-color-light);color:var(--el-text-color-secondary)}
-.regenerate{flex:none;min-height:30px;padding:4px 10px;border:1px solid #c4b5fd;border-radius:7px;background:#fff;color:#6d28d9;font:inherit;font-size:12px;font-weight:550;cursor:pointer;transition:background .15s,border-color .15s,box-shadow .15s}.regenerate:hover:not(:disabled){border-color:#8b5cf6;background:#faf5ff}.regenerate:focus-visible{outline:0;box-shadow:0 0 0 3px #ede9fe}.regenerate:disabled{cursor:default;opacity:.65}
-.message{margin:0;color:var(--el-text-color-secondary)}.message.error{color:#b91c1c}.notice{margin:0 0 14px;padding:8px 10px;border:1px solid var(--el-border-color-lighter);border-radius:7px;background:var(--el-fill-color-lighter);color:var(--el-text-color-secondary);font-size:12px}.notice.generating{color:#6d28d9;border-color:#ddd6fe;background:#faf5ff}.notice.success{color:#166534;border-color:#bbf7d0;background:#f0fdf4}.notice.error{color:#b91c1c;border-color:#fecaca;background:#fef2f2}.notice time{white-space:nowrap;font-variant-numeric:tabular-nums}.question-group+.question-group{margin-top:20px}
-h3{margin:0 0 8px;font-size:12px;font-weight:600;letter-spacing:.08em;color:var(--el-text-color-secondary)}
-.question{padding:10px 0;border-top:1px solid var(--el-border-color-lighter)}.question:first-of-type{border-top:0}.question h4{display:grid;grid-template-columns:22px minmax(0,1fr);gap:6px;margin:0 0 6px;font-size:13px;line-height:1.55}.question h4 span{display:grid;place-items:center;align-self:start;width:20px;height:20px;border-radius:50%;background:#f3e8ff;color:#7c3aed;font-size:11px;font-variant-numeric:tabular-nums}.question p{margin:0 0 0 28px}.answer{margin-left:28px}.answer :deep(.x-md-renderer){font-size:inherit;line-height:inherit}.answer :deep(p){margin:0 0 6px}.answer :deep(p:last-child){margin-bottom:0}.answer :deep(ul),.answer :deep(ol){margin:4px 0 6px;padding-left:1.45em}.answer :deep(li){margin:2px 0}.answer :deep(li>p){margin:0}.empty{color:var(--el-text-color-placeholder)}.evidence{margin-top:5px!important;color:var(--el-text-color-secondary);font-size:12px}
-footer{margin-top:18px;padding-top:12px;border-top:1px solid var(--el-border-color-lighter);color:var(--el-text-color-secondary);font-size:12px}
+.ten-questions{height:100%;min-height:0;box-sizing:border-box;padding:8px 10px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;color:var(--el-text-color-primary);background:var(--el-bg-color);font-size:13px;line-height:1.55}
+header{display:flex;align-items:center;gap:8px;margin-bottom:8px}.status{color:var(--el-text-color-secondary);font-size:12px}
+.regenerate{padding:3px 8px;border:1px solid var(--el-border-color);border-radius:4px;background:var(--el-bg-color);color:var(--el-text-color-primary);font:inherit;font-size:12px;cursor:pointer}.regenerate:hover:not(:disabled){background:var(--el-fill-color-light)}.regenerate:focus-visible{outline:2px solid var(--el-color-primary);outline-offset:2px}.regenerate:disabled{cursor:default;opacity:.65}
+.message{margin:0;color:var(--el-text-color-secondary)}.notice{margin:0 0 8px;padding:5px 7px;border-radius:4px;background:var(--el-fill-color-light);font-size:12px}.error{color:#b91c1c}.generating{color:var(--el-color-primary)}
+.question-group+.question-group{margin-top:20px}h3{margin:0 0 8px;font-size:12px;font-weight:600;letter-spacing:.08em;color:var(--el-text-color-secondary)}
+.question{--number-width:22px;--number-gap:6px;display:grid;grid-template-columns:var(--number-width) minmax(0,1fr);column-gap:var(--number-gap);padding:10px 0;border-top:1px solid var(--el-border-color-lighter)}.question:first-of-type{border-top:0}.question h4{grid-column:1/-1;display:grid;grid-template-columns:var(--number-width) minmax(0,1fr);align-items:start;gap:var(--number-gap);margin:0 0 6px;font-size:13px;line-height:1.55}.question h4 span{display:grid;place-items:center;align-self:start;width:20px;height:20px;border-radius:50%;background:#f3e8ff;color:#7c3aed;font-size:11px;font-weight:400;font-variant-numeric:tabular-nums}.answer{min-width:0;margin:0}.empty{margin:0;color:var(--el-text-color-placeholder)}.evidence{margin:4px 0 0;color:var(--el-text-color-secondary);font-size:11px;line-height:1.4}
+/* 题号独占左列；正文、空态与依据共用标题文字列，内部列表只缩进一级。 */
+.answer,.empty,.evidence{grid-column:2;min-width:0}
+/* Markdown 组件给根节点写了内联 16px padding；答案区由面板统一控制留白。 */
+.answer :deep(.x-md-renderer){font-size:inherit;line-height:inherit;padding:0!important}
+.answer :deep(p),.answer :deep(.x-md-paragraph){margin:0 0 4px;text-indent:0;line-height:inherit}
+.answer :deep(p:last-child){margin-bottom:0}
+.answer :deep(ul),.answer :deep(ol){margin:3px 0 5px;padding-left:1.4em}
+.answer :deep(li){margin:1px 0;padding:0;line-height:inherit}.answer :deep(li>p){margin:0}
+.answer :deep(h1),.answer :deep(h2),.answer :deep(h3),.answer :deep(h4){margin:5px 0 3px;font-size:13px;line-height:1.5}
+.answer :deep(table){margin:5px 0;font-size:inherit;line-height:inherit}.answer :deep(th),.answer :deep(td){padding:4px 6px;line-height:1.5}
+.answer :deep(th:first-child),.answer :deep(td:first-child){white-space:nowrap}
+.answer :deep(blockquote){margin:4px 0;padding-left:8px}
+footer{margin-top:8px;padding-top:6px;border-top:1px solid var(--el-border-color-lighter);color:var(--el-text-color-secondary);font-size:11px}
 </style>

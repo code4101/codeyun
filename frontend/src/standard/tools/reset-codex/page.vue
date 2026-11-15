@@ -119,7 +119,7 @@
       </div>
       <p v-else class="quota-empty">{{ opencode.error || '未找到 OpenCode Go 凭证' }}</p>
 
-      <p v-if="opencodeChartData" class="quota-empty">图中纵轴统一按月总额度折算：5 小时满额 = 20%，每周满额 = 50%。</p>
+      <p v-if="opencodeChartData" class="quota-empty">虚线为整周期匀速基准：每月 100%、每周 50%、5 小时 20%，与当前剩余无关。</p>
       <QuotaLineChart v-if="opencodeChartData" :data="opencodeChartData" />
     </section>
 
@@ -141,31 +141,6 @@
       <QuotaLineChart v-if="deepseekChartData" :data="deepseekChartData" />
     </section>
 
-    <section class="quota">
-      <div class="quota-head">
-        <a class="quota-title" :href="HAHAMODEL_PROFILE_URL" target="_blank" rel="noopener noreferrer">hahamodel 消耗</a>
-        <QuotaStatusDot :message="hahamodel.error || (hahamodel.stale ? '每日余额检查未及时更新，当前显示最近一次成功采集' : '')" :has-data="hahamodel.available" />
-      </div>
-      <div v-if="hahamodel.available" class="quota-rows">
-        <div class="quota-row">
-          <span class="quota-name">{{ hahamodel.stale ? '采集当周' : '本周' }}</span>
-          <span class="quota-values">
-            <span class="quota-value"><span class="quota-window">已用</span>{{ formatUsd(hahamodelWeek?.used) }}</span>
-          </span>
-        </div>
-        <div class="quota-row">
-          <span class="quota-name" :title="[hahamodel.observed_at ? `采集 ${formatClock(hahamodel.observed_at)}` : '', hahamodel.source === 'token' ? '仅当前 Key' : '账户全部 Key'].filter(Boolean).join(' · ')">{{ hahamodel.source === 'token' ? '单 key' : '账户' }}</span>
-          <span class="quota-values">
-            <span v-if="hahamodel.balance !== null" class="quota-value"><span class="quota-window">余额</span>{{ formatUsd(hahamodel.balance) }}</span>
-            <span class="quota-value"><span class="quota-window">累计已用</span>{{ formatUsd(hahamodel.used_total) }}</span>
-          </span>
-        </div>
-      </div>
-      <p v-else class="quota-empty">{{ hahamodel.error || '点击「刷新」读取 hahamodel 消耗' }}</p>
-      <HahaModelDailyChart v-if="hahamodel.daily_usage?.length || hahamodel.codehub_errors?.length" :days="hahamodel.daily_usage ?? []" :codehub-errors="hahamodel.codehub_errors ?? []" />
-      <p v-else-if="hahamodel.available" class="quota-empty">尚无按 key 分类的日消耗，刷新后开始采集</p>
-      <p v-if="hahamodel.codehub_errors_error" class="quota-empty">{{ hahamodel.codehub_errors_error }}</p>
-    </section>
   </div>
 </template>
 
@@ -175,9 +150,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 
 import QuotaLineChart from './QuotaLineChart.vue'
 import QuotaStatusDot from '@lingnet/quota/QuotaStatusDot.vue'
-import HahaModelDailyChart from './HahaModelDailyChart.vue'
 import type { LineChartData } from './chartTypes'
-import { opencodeRemainingPace } from './opencodePaces'
+import { opencodeBaselinePace } from './opencodePaces'
 import { percentWindowToChart, balanceWindowToChart, quotaView } from '@lingnet/quota/view'
 
 import {
@@ -186,16 +160,13 @@ import {
   fetchCodexQuota,
   fetchCodexSetupStatus,
   fetchDeepSeekBalance,
-  fetchHahaModelUsage,
   fetchOpenCodeUsage,
   refreshCodexQuota,
   refreshDeepSeekBalance,
-  refreshHahaModelUsage,
   refreshOpenCodeUsage,
   switchCodexSetup,
   type BalanceWindow,
   type DeepSeekBalanceResponse,
-  type HahaModelUsageResponse,
   type CodexProviderInfo,
   type CodexQuotaGroup,
   type CodexQuotaResponse,
@@ -207,10 +178,6 @@ const DOC_URL = 'https://api-docs.deepseek.com/zh-cn/quick_start/agent_integrati
 const CODEX_USAGE_URL = 'https://chatgpt.com/codex/cloud/settings/analytics#usage'
 const DEEPSEEK_PLATFORM_URL = 'https://platform.deepseek.com/usage'
 const OPENCODE_GO_URL = 'https://opencode.ai/zh/go'
-const HAHAMODEL_PROFILE_URL = 'https://hahamodel.com/profile'
-const EMPTY_HAHAMODEL: HahaModelUsageResponse = {
-  configured: true, available: false, balance: 0, used_total: 0, request_count: 0, weekly_window: null, observed_at: '', error: '',
-}
 const FALLBACK_PROVIDERS: CodexProviderInfo[] = [
   { id: 'openai', label: 'OpenAI', models: [] },
   {
@@ -232,7 +199,6 @@ const observedAt = ref('')
 const quotaError = ref('')
 const loadingQuota = ref(false)
 const opencode = ref<OpenCodeUsageResponse>({ available: false, windows: [], monthly_window: null, observed_at: '', error: '' })
-const hahamodel = ref<HahaModelUsageResponse>({ ...EMPTY_HAHAMODEL })
 const openaiCredits = ref<OpenAiApiCredits | null>(null)
 function formatBeijingTime(value: string) {
   return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(value))
@@ -279,7 +245,7 @@ const applyLabel = computed(() => (isReapply.value ? '重新应用当前供应�
 const latestObservedLabel = computed(() => {
   let best = ''
   let bestTime = Number.NEGATIVE_INFINITY
-  for (const value of [observedAt.value, opencode.value.observed_at, deepseek.value.observed_at, hahamodel.value.observed_at, openaiCredits.value?.observed_at ?? '']) {
+  for (const value of [observedAt.value, opencode.value.observed_at, deepseek.value.observed_at, openaiCredits.value?.observed_at ?? '']) {
     const time = new Date(value).getTime()
     if (Number.isFinite(time) && time > bestTime) {
       bestTime = time
@@ -305,7 +271,7 @@ const opencodeChartData = computed<LineChartData | null>(() => {
   }))
   const currentPaces = Object.entries(histories ?? {}).flatMap(([id, history]) => {
     if (id === 'monthly') return []
-    const pace = opencodeRemainingPace(id, history)
+    const pace = opencodeBaselinePace(id, history)
     return pace ? [pace] : []
   })
 
@@ -316,7 +282,6 @@ const opencodeChartData = computed<LineChartData | null>(() => {
   }
 })
 const deepseekChartData = computed(() => balanceWindowToChart(deepseek.value.total_window))
-const hahamodelWeek = computed(() => hahamodel.value.weekly_window?.weeks?.slice(-1)[0] ?? null)
 
 // Collection runs hourly; a snapshot older than two hours (or older than the latest
 // failed probe) means the shown percentages are not from the current round.
@@ -444,14 +409,6 @@ async function loadDeepseek() {
   }
 }
 
-async function loadHahamodel() {
-  try {
-    hahamodel.value = await fetchHahaModelUsage()
-  } catch (error) {
-    hahamodel.value = { ...EMPTY_HAHAMODEL, error: getErrorMessage(error) }
-  }
-}
-
 async function refreshAll() {
   if (loadingQuota.value) {
     return
@@ -480,11 +437,6 @@ async function refreshAll() {
     deepseek.value = await refreshDeepSeekBalance()
   } catch (error) {
     deepseek.value = { available: false, is_available: false, balances: [], total_window: null, observed_at: '', error: getErrorMessage(error) }
-  }
-  try {
-    hahamodel.value = await refreshHahaModelUsage()
-  } catch (error) {
-    hahamodel.value = { ...EMPTY_HAHAMODEL, error: getErrorMessage(error) }
   }
 }
 
@@ -525,15 +477,15 @@ async function applySwitch() {
   }
 }
 
-let hahamodelPoll: number | undefined
+let quotaPoll: number | undefined
 onMounted(async () => {
   // Read the hourly collector's cache so a tab left open across Monday rolls
   // over without another manual refresh or an extra provider request.
   // Read persisted snapshots only; collection remains on the two-hour schedule.
-  hahamodelPoll = window.setInterval(() => { void loadQuota(); void loadOpencode(); void loadDeepseek(); void loadHahamodel(); void loadOpenaiCredits() }, 60_000)
-  await Promise.allSettled([loadStatus(), loadQuota(), loadOpencode(), loadDeepseek(), loadHahamodel(), loadOpenaiCredits()])
+  quotaPoll = window.setInterval(() => { void loadQuota(); void loadOpencode(); void loadDeepseek(); void loadOpenaiCredits() }, 60_000)
+  await Promise.allSettled([loadStatus(), loadQuota(), loadOpencode(), loadDeepseek(), loadOpenaiCredits()])
 })
-onUnmounted(() => { window.clearInterval(hahamodelPoll) })
+onUnmounted(() => { window.clearInterval(quotaPoll) })
 </script>
 
 <style scoped>

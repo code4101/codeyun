@@ -13,6 +13,7 @@ import xlproject.loadenv  # noqa: E402
 from backend.core.paper_research import authors  # noqa: E402
 from backend.core.paper_research.paper_library import papers, paper_dir  # noqa: E402
 from backend.core.paper_research.people import people_for_paper, institution_name  # noqa: E402
+from backend.core.paper_research.paper_metadata import enrich_document  # noqa: E402
 
 
 def _write_json(path: Path, value: object) -> None:
@@ -34,11 +35,12 @@ def refresh() -> None:
             continue
         meta = json.loads(meta_path.read_text("utf-8"))
         doc_path = source / "paper_html" / "doc.json"
-        doc = json.loads(doc_path.read_text("utf-8")) if doc_path.exists() else {}
+        stored_doc = json.loads(doc_path.read_text("utf-8")) if doc_path.exists() else {}
+        doc = enrich_document(stored_doc, doc_path.with_name("arxiv.html"))
         original = doc.get("affiliations_original", doc.get("affiliations", []))
         cleaned = [name for name in original if institution_name(name) is not None]
         if doc_path.exists() and (
-            doc.get("affiliations_original") != original or doc.get("affiliations") != cleaned
+            doc != stored_doc or doc.get("affiliations_original") != original or doc.get("affiliations") != cleaned
         ):
             doc["affiliations_original"] = original
             doc["affiliations"] = cleaned

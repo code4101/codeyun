@@ -1370,8 +1370,16 @@ def _execute_or_recover_auto_batch(
         )
         if current_scene in assets.terminal_scene_ids:
             yield from _close_auto_terminal(context, int(current_scene))
-        yield from context.wait_scene([657], wait=10.0,
+        # A player can defeat us just after the completed-result dialog was
+        # closed. That independent #742 overlay must be consumed before the
+        # original batch ledger is read; it never authorizes another batch.
+        settlement_landing = yield from context.wait_scene([657, 742], wait=10.0,
                                       label="兽渊批次：在探查页读取结算资源")
+        if settlement_landing.scene_id == 742:
+            from .beast_abyss_native_auto import dismiss_beast_abyss_defeat
+            yield from dismiss_beast_abyss_defeat(context)
+            yield from context.wait_scene([657], wait=10.0,
+                                          label="兽渊批次：被击败提示关闭后核对探查页")
         after, after_budget = _read_ledger(activity, detail)
         challenge_config = dict(after_budget["count_configs"][2])
         marker = _seal_auto_batch_after(
@@ -1567,16 +1575,21 @@ def execute_beast_abyss_initialization_checkpoint(
         from backend.core.fanxiu.data_annotation.tasks.beast_abyss_native_auto import (
             dismiss_beast_abyss_defeat,
         )
-        yield from dismiss_beast_abyss_defeat(context)
-        yield from _enter_beast_abyss_occurrence_home(
-            context,
-            occurrence,
-            label="兽渊10:00初始化",
-            anchor=datetime.now().astimezone(),
-        )
-        yield from enter_beast_abyss_explore(
-            context, DEFAULT_BEAST_ABYSS_NATIVE_AUTO_ASSETS
-        )
+        # A failed count configuration has no armed batch and leaves #658
+        # open. It is already a stable entry to the same full batch provider;
+        # do not treat that dialog as an unknown world skin and click 日程.
+        ready = yield from context.wait_scene([657, 658], wait=5.0, required=False)
+        if ready is None:
+            yield from dismiss_beast_abyss_defeat(context)
+            yield from _enter_beast_abyss_occurrence_home(
+                context,
+                occurrence,
+                label="兽渊10:00初始化",
+                anchor=datetime.now().astimezone(),
+            )
+            yield from enter_beast_abyss_explore(
+                context, DEFAULT_BEAST_ABYSS_NATIVE_AUTO_ASSETS
+            )
     measurements = [
         _measurement_from_dict(item)
         for item in initialization.get("measurements") or ()

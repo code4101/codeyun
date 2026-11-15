@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useUiPresentation } from '@/router/useUiPresentation'
 const { showWorkbench } = useUiPresentation()
-import { computed, defineAsyncComponent, provide, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, provide, onMounted, ref, shallowRef, watch, useId } from 'vue'
 import { useRouter } from 'vue-router'
 import BookReaderSurface from './BookReaderSurface.vue'
 import ReaderTabHost from './ReaderTabHost.vue'
@@ -22,6 +22,7 @@ import { useReaderImmersion } from './useReaderImmersion'
 const props = defineProps<{ standalone?: boolean }>()
 const immersionRoot = ref<HTMLElement | null>(null)
 const immersion = useReaderImmersion(immersionRoot)
+const immersionMenuId = useId()
 const workspace = useReaderWorkspace()
 const router = useRouter()
 const contextMenu = ref<InstanceType<typeof ReaderContextMenu>>()
@@ -37,7 +38,7 @@ watch(() => workspace.shelfActive ? '书架' : activeTab.value?.title, title => 
 onMounted(() => { void workspace.initialize() })
 </script>
 <template>
-  <div ref="immersionRoot" class="reader-immersion-root library-reader-theme-dialog" :class="[libraryReaderThemeClass, { 'is-immersive': immersion.active.value, 'controls-visible': immersion.controlsVisible.value }]" @pointermove="immersion.reveal" @pointerdown="immersion.reveal">
+  <div ref="immersionRoot" class="reader-immersion-root library-reader-theme-dialog" :class="[libraryReaderThemeClass, { 'is-immersive': immersion.active.value, 'controls-expanded': immersion.controlsExpanded.value }]" @pointerdown.capture="immersion.dismiss" @wheel.capture="(activeTab?.kind === 'pdf' || activeTab?.kind === 'ebook') && immersion.wheel($event)">
   <BookReaderSurface headerless
     class="reader-workspace library-reader-theme-dialog" :class="libraryReaderThemeClass">
     <div class="workspace-body">
@@ -60,16 +61,28 @@ onMounted(() => { void workspace.initialize() })
     </div>
     <ReaderContextMenu ref="contextMenu" />
   </BookReaderSurface>
-  <div v-if="immersion.active.value" class="immersion-controls" role="toolbar" aria-label="沉浸式阅读" @pointerenter="immersion.reveal">
-    <template v-if="activeTab?.kind !== 'skill'">
-      <button aria-label="上一页" @click="immersion.turn.value?.(-1)">‹</button>
-      <span class="immersion-page-status" aria-live="polite">{{ immersion.status.value }}</span>
-      <button :aria-pressed="immersion.layout.value === 'single'" @click="immersion.layout.value = 'single'">单页</button>
-      <button :aria-pressed="immersion.layout.value === 'double'" title="宽屏并排显示两页；窄屏自动显示单页" @click="immersion.layout.value = 'double'">双页</button>
-      <button aria-label="下一页" @click="immersion.turn.value?.(1)">›</button>
-    </template>
-    <button @click="immersion.exit">退出全屏 <kbd>Esc</kbd></button>
-  </div>
+  <template v-if="immersion.active.value">
+    <button class="immersion-handle" :aria-expanded="immersion.controlsExpanded.value" :aria-controls="immersionMenuId"
+      :aria-label="immersion.controlsExpanded.value ? '收起阅读菜单' : '展开阅读菜单'"
+      :title="immersion.controlsExpanded.value ? '收起阅读菜单' : '展开阅读菜单'"
+      @click="immersion.controlsExpanded.value = !immersion.controlsExpanded.value">
+      <span aria-hidden="true">{{ immersion.controlsExpanded.value ? '›' : '‹' }}</span><span>阅读</span>
+    </button>
+    <div v-show="immersion.controlsExpanded.value" :id="immersionMenuId" class="immersion-controls" role="toolbar" aria-label="沉浸式阅读">
+      <template v-if="activeTab?.kind !== 'skill'">
+        <div class="immersion-control-row">
+          <button aria-label="上一页" @click="immersion.turn.value?.(-1)">‹</button>
+          <span class="immersion-page-status" aria-live="polite">{{ immersion.status.value }}</span>
+          <button aria-label="下一页" @click="immersion.turn.value?.(1)">›</button>
+        </div>
+        <div class="immersion-control-row">
+          <button :aria-pressed="immersion.layout.value === 'single'" @click="immersion.layout.value = 'single'">单页</button>
+          <button :aria-pressed="immersion.layout.value === 'double'" title="宽屏并排显示两页；窄屏自动显示单页" @click="immersion.layout.value = 'double'">双页</button>
+        </div>
+      </template>
+      <button @click="immersion.exit">退出全屏 <kbd>Esc</kbd></button>
+    </div>
+  </template>
   </div>
 </template>
 <style scoped>
@@ -77,8 +90,11 @@ onMounted(() => { void workspace.initialize() })
 .reader-immersion-root.is-immersive { position: fixed; inset: 0; z-index: 5000; background: var(--reader-content, #fff); }
 .reader-immersion-root.is-immersive :deep(.book-reader-page) { height: 100%; }
 .is-immersive :deep(.pdf-content-toolbar), .is-immersive :deep(.reader-view-tabs), .is-immersive :deep(.book-page-controls) { display: none; }
-.immersion-controls { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; width: max-content; gap: 4px; padding: 5px; border: 1px solid #8885; border-radius: 8px; background: var(--reader-surface, #fff); box-shadow: 0 2px 14px #0002; opacity: 0; pointer-events: none; transition: opacity 180ms; z-index: 10; }
-.controls-visible .immersion-controls, .immersion-controls:hover, .immersion-controls:focus-within { opacity: 1; pointer-events: auto; }
+.immersion-handle { position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 11; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 26px; height: 72px; padding: 4px; border: 1px solid var(--reader-border, #8885); border-right: 0; border-radius: 7px 0 0 7px; background: var(--reader-surface, #fff); color: var(--reader-muted, #667085); cursor: pointer; font-size: 12px; }
+.immersion-handle > span:last-child { writing-mode: vertical-rl; letter-spacing: 2px; }
+.immersion-handle:hover, .immersion-handle:focus-visible { color: var(--reader-text, #222); box-shadow: 0 2px 10px #0002; }
+.immersion-controls { position: absolute; right: 34px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; width: max-content; max-width: calc(100% - 48px); gap: 5px; padding: 6px; border: 1px solid #8885; border-radius: 8px; background: var(--reader-surface, #fff); box-shadow: 0 2px 14px #0002; z-index: 10; }
+.immersion-control-row { display: flex; align-items: center; justify-content: center; gap: 5px; }
 .immersion-controls button { border: 0; padding: 7px 12px; border-radius: 5px; background: transparent; color: var(--reader-text, #222); cursor: pointer; white-space: nowrap; }
 .immersion-controls button[aria-pressed="true"] { background: #2563eb; color: #fff; }
 .immersion-controls kbd { font-size: 11px; opacity: .65; }

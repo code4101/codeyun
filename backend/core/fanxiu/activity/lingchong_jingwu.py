@@ -306,21 +306,24 @@ def resolve_loaded_pet_talent_ladder_size(configs, observed_task_ids):
     # retaining tiers 4..14. QuestMgr on 2026-10-08 loaded this exact set;
     # ID-sort alone cannot represent the replacement. Bind the complete
     # exported ID/order/target signature, never a generic mixed ladder.
-    cross_replacement = {
-        1604290165: (1, 50), 1604290166: (2, 100),
-        1604290167: (3, 200),
-        **{1604290150 + order: (order, target) for order, target in
-           enumerate((300, 400, 500, 700, 1000, 1500, 2000,
-                      3000, 4000, 5000, 6000), start=4)},
-    }
-    if set(observed_task_ids) == set(cross_replacement):
-        selected = {int(row['id']): row for row in configs
-                    if int(row['id']) in cross_replacement}
-        if (len(selected) == 14 and all(
-                (int(selected[ident].get('sort') or 0),
-                 _pet_talent_target(selected[ident])) == signature
-                for ident, signature in cross_replacement.items())):
-            matches.append(14)
+    # 2026-11-15 four-server QuestMgr loads the same replacement rule at
+    # 404290165..167 + 404290154..164. Bind each observed export separately;
+    # neither an incomplete ladder nor cross-event ID mixing is admitted.
+    for base in (404290150, 1604290150):
+        cross_replacement = {
+            base + 15: (1, 50), base + 16: (2, 100), base + 17: (3, 200),
+            **{base + order: (order, target) for order, target in
+               enumerate((300, 400, 500, 700, 1000, 1500, 2000,
+                          3000, 4000, 5000, 6000), start=4)},
+        }
+        if set(observed_task_ids) == set(cross_replacement):
+            selected = {int(row['id']): row for row in configs
+                        if int(row['id']) in cross_replacement}
+            if (len(selected) == 14 and all(
+                    (int(selected[ident].get('sort') or 0),
+                     _pet_talent_target(selected[ident])) == signature
+                    for ident, signature in cross_replacement.items())):
+                matches.append(14)
     for rows in groups.values():
         if len(rows) not in (12, 14):
             continue

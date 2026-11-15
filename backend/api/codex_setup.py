@@ -601,6 +601,11 @@ def refresh_hahamodel_usage(
     current_user: Optional[User] = Depends(get_optional_current_user_from_token),
 ):
     _ensure_codex_setup_access(current_user)
+    from backend.core.jobs.scheduler import is_background_task_enabled
+    from backend.core.ai_quota_refresh import HAHAMODEL_BALANCE_TASK_KEY
+    if not is_background_task_enabled(HAHAMODEL_BALANCE_TASK_KEY):
+        # Retired provider: old browser tabs must not restart external collection.
+        return get_hahamodel_usage(current_user=current_user)
     snapshot = collect_hahamodel_usage_snapshot()
     payload = snapshot["payload"]
     observed_at = snapshot["observed_at"]

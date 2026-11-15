@@ -9,7 +9,9 @@ export interface ReaderPresentation {
   enter: () => Promise<void>
   exit: () => Promise<void>
 }
-export const readerPresentationKey: InjectionKey<ReaderPresentation> = Symbol('reader-presentation')
+// 异步阅读器与工作区可能在热更新/发布切换时加载不同模块副本。
+// 标识必须跨副本一致，否则菜单能切双页，阅读器却收不到布局和翻页状态。
+export const readerPresentationKey: InjectionKey<ReaderPresentation> = Symbol.for('codeyun.reader.presentation')
 export const useReaderPresentation = () => inject(readerPresentationKey, null)
 
 /** 页序号从零开始。对齐跨页起点，保证切换模式和最后一组不会漏页。 */
