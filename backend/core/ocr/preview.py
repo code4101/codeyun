@@ -455,6 +455,7 @@ class PaddleOcrServiceManager:
         self._last_loaded_at: float | None = None
         self._last_used_at: float | None = None
         self._last_error: str | None = None
+        self._runtime_diagnostics: dict[str, Any] | None = None
         self._cleanup_stop_event: Event | None = None
         self._cleanup_thread: Thread | None = None
 
@@ -590,9 +591,16 @@ class PaddleOcrServiceManager:
         except Exception as exc:  # pragma: no cover - depends on runtime env
             raise OcrPreviewError(f"PaddleOCR 初始化失败：{exc}") from exc
 
+        # Health reads must never import Paddle or wait for a CUDA query while
+        # holding the pool lock. Refresh diagnostics only after model creation,
+        # outside that lock; status projects the last successful observation.
+        diagnostics = (get_ocr_runtime_diagnostics(config.device)
+                       if 'paddle' in sys.modules else
+                       {'device': config.device, 'diagnostics_pending': True})
         now = time.time()
         with self._condition:
             self._last_loaded_at = now
+            self._runtime_diagnostics = diagnostics
         return _OcrInstanceRecord(
             id=instance_id,
             config=config,
@@ -724,7 +732,9 @@ class PaddleOcrServiceManager:
                 "last_loaded_at": self._last_loaded_at,
                 "last_used_at": self._last_used_at,
                 "last_error": self._last_error,
-                "runtime": get_ocr_runtime_diagnostics(settings.ocr_device),
+                "runtime": dict(self._runtime_diagnostics or {
+                    'device': settings.ocr_device, 'diagnostics_pending': True,
+                }),
                 "options": {
                     "use_doc_orientation_classify": settings.ocr_use_doc_orientation_classify,
                     "use_doc_unwarping": settings.ocr_use_doc_unwarping,

@@ -469,6 +469,8 @@ def _restart_dev_runner(args: argparse.Namespace, log_path: Path, reason: str) -
 
 def run_once(args: argparse.Namespace) -> dict[str, Any]:
     log_path = Path(args.log_path).resolve(strict=False)
+    if getattr(args, 'restart_dev', False):
+        return {'status': 'restarted', **_restart_dev_runner(args, log_path, 'Explicit supervisor maintenance restart')}
     console_host = read_console_host_status(max_age_seconds=max(DEFAULT_CONSOLE_HOST_STALE_SECONDS, float(args.interval) * 2.5))
     health = check_health(args.backend_url, args.frontend_url, args.timeout)
     if console_host.get("running"):
@@ -566,6 +568,7 @@ def build_parser() -> argparse.ArgumentParser:
     group.add_argument("--once", action="store_true", help="Run one health check and exit.")
     group.add_argument("--loop", action="store_true", help="Run forever.")
     group.add_argument("--status", action="store_true", help="Print detected watchdog/dev processes.")
+    group.add_argument("--restart-dev", action="store_true", help="Restart the dev supervisor once to apply supervisor changes.")
     return parser
 
 

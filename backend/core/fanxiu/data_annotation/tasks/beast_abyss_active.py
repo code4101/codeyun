@@ -29,6 +29,7 @@ from backend.core.fanxiu.activity.beast_abyss_challenge_planning import (
 from backend.core.fanxiu.data_annotation.tasks.beast_abyss_native_auto import (
     DEFAULT_BEAST_ABYSS_NATIVE_AUTO_ASSETS,
     BeastAbyssAutoTerminal,
+    BeastAbyssAutoStalled,
     BeastAbyssAutoSettings,
     BeastAbyssNativeAutoRequest,
     enter_beast_abyss_explore,
@@ -37,6 +38,7 @@ from backend.core.fanxiu.data_annotation.tasks.beast_abyss_native_auto import (
     prepare_beast_abyss_native_auto,
     read_beast_abyss_native_auto_settings,
     run_prepared_beast_abyss_native_auto,
+    require_beast_auto_memory_headroom,
 )
 from backend.core.fanxiu.data_annotation.tasks.beast_abyss_task_rewards import (
     claim_beast_abyss_task_rewards,
@@ -51,6 +53,10 @@ BEAST_ABYSS_INITIALIZATION_MAX_BATCHES = 1
 
 class BeastAbyssBatchResourceInsufficient(RuntimeError):
     """A full authorized batch cannot be funded; no smaller batch is started."""
+
+
+class BeastAbyssBatchReplan(RuntimeError):
+    """An unstarted authorization was retired after an external layer change."""
 
 
 class BeastAbyssBatchYield(RuntimeError):
@@ -592,6 +598,41 @@ def validate_beast_abyss_unstarted_ledger(previous: BeastAbyssResourceLedger,
         changed = {k: (asdict(previous)[k], value) for k, value in asdict(current).items()
                    if asdict(previous)[k] != value}
         raise RuntimeError(f"兽渊未启动批次发生非恢复性变化，禁止点击：{changed}")
+
+
+def _retire_unstarted_hierarchy_change(activity_id, marker, previous, current, *, state_key):
+    """Cancel only a never-clicked v2 authorization, keeping its full audit.
+
+    PvP may move the role while count configuration is open. A different
+    hierarchy invalidates that plan; it does not authorize a start or imply
+    consumption. Every other resource/identity field retains its old guard.
+    """
+    from backend.db import engine
+    from backend.core.fanxiu.instrumentation.beast_abyss_runtime import read_beast_abyss_auto_progress_snapshot
+    if (previous.hierarchy == current.hierarchy or int(marker.get('protocol_version') or 0) < 2
+            or marker.get('start_click_intent_at') or marker.get('terminal_confirmed')):
+        raise RuntimeError('兽渊层级重规划缺少明确的未启动边界')
+    validate_beast_abyss_unstarted_ledger(previous, replace(current, hierarchy=previous.hierarchy))
+    native = read_beast_abyss_auto_progress_snapshot()
+    if native['auto_requested']:
+        raise RuntimeError('兽渊仍有原生自动请求，禁止撤销批次')
+    with Session(engine) as session:
+        activity = session.get(FanxiuExchangeActivity, activity_id)
+        data = dict(activity.instance_data or {})
+        state = dict(data.get(state_key) or {})
+        pending = dict(state.get('pending_batch') or {})
+        if pending.get('batch_id') != marker.get('batch_id') or pending.get('start_click_intent_at'):
+            raise RuntimeError('兽渊撤销前启动边界已变化，保留原批次')
+        archived = {**pending, 'terminal_reason': 'unstarted_hierarchy_changed',
+                    'recovery_resources': _jsonable_dataclass(current), 'recovery_progress': native,
+                    'retired_at': datetime.now().astimezone().isoformat()}
+        state.update(pending_batch=None, status='pending', terminal_reason='unstarted_hierarchy_changed',
+                     aborted_batches=[*(state.get('aborted_batches') or []), archived])
+        data[state_key] = state
+        activity.instance_data = data
+        session.add(activity)
+        session.commit()
+    raise BeastAbyssBatchReplan(f'未启动计划层级 {previous.hierarchy}→{current.hierarchy}，旧授权已撤销；按新鲜事实重规划')
 
 
 def _record_auto_batch_start_intent(
@@ -1176,6 +1217,7 @@ def _execute_or_recover_auto_batch(
     observed_duration_seconds: float | None = None
     observed_duration_reliable = False
     if pending is None:
+        runtime_timings['memory_before_configuration'] = require_beast_auto_memory_headroom()
         from backend.core.fanxiu.activity.exchange_challenge_planning import GAMEPLAY_RANK_MINIMUM_BATCH
         if (request.auto_use_explore_items and not request.measurement
                 and request.requested_explores < GAMEPLAY_RANK_MINIMUM_BATCH):
@@ -1219,6 +1261,7 @@ def _execute_or_recover_auto_batch(
         # while no batch identity or start intent has yet been granted.
         if before_arm is not None:
             before_arm()
+        runtime_timings['memory_before_authorization'] = require_beast_auto_memory_headroom()
         marker = _arm_auto_batch(str(activity.id), before, settings, state_key=state_key)
         runtime_timings["prepare_seconds"] = time.perf_counter() - iteration_started
     else:
@@ -1251,6 +1294,8 @@ def _execute_or_recover_auto_batch(
                     before.personal_rank_object_identity
                 ),
             )
+            if before.hierarchy != current.hierarchy:
+                _retire_unstarted_hierarchy_change(str(activity.id), marker, before, current, state_key=state_key)
             validate_beast_abyss_unstarted_ledger(before, current)
             current_settings = read_beast_abyss_native_auto_settings(
                 context, assets, measurement=request.measurement
@@ -1569,8 +1614,21 @@ def execute_beast_abyss_initialization_checkpoint(
         if time.time() >= cutoff - 90:
             return {"status": "unavailable", "outcome": "pass", "achieved": False,
                     "message": "兽渊首次100次快速运行窗口不足，本轮pass"}
-    # A settled sample followed by an interrupted reward claim owns the task
-    # page. Resume claiming there instead of leaving/reentering the activity.
+    # A settled sample authorizes reward reconciliation, not a saved GUI
+    # cursor. Another completed Job may have returned to the world meanwhile.
+    # Keep a currently visible reward page; otherwise enter this occurrence
+    # afresh without buying another measurement batch.
+    if not isinstance(pending, Mapping) and initialization.get("measurements"):
+        reward_entry = yield from context.wait_scene([535, 657, 664], wait=5.0, required=False)
+        if reward_entry is None or int(reward_entry.scene_id or 0) not in {535, 657, 664}:
+            from backend.core.fanxiu.data_annotation.tasks.beast_abyss_native_auto import (
+                dismiss_beast_abyss_defeat,
+            )
+            yield from dismiss_beast_abyss_defeat(context)
+            yield from _enter_beast_abyss_occurrence_home(
+                context, occurrence, label="兽渊初始化奖励续验",
+                anchor=datetime.now().astimezone(),
+            )
     if not isinstance(pending, Mapping) and not initialization.get("measurements"):
         from backend.core.fanxiu.data_annotation.tasks.beast_abyss_native_auto import (
             dismiss_beast_abyss_defeat,
@@ -1620,7 +1678,7 @@ def execute_beast_abyss_initialization_checkpoint(
             first_rewards if isinstance(first_rewards, Mapping) else None
         ),
     )
-    final_rewards = yield from claim_beast_abyss_task_rewards(context)
+    final_rewards = yield from claim_beast_abyss_task_rewards(context, activity_id=occurrence.activity_id)
     state = _persist_initialization_progress(
         activity.id,
         measurements,
@@ -1664,14 +1722,30 @@ def execute_beast_abyss_formal_checkpoint(
     formal_rows = _formal_measurements(activity)
     context = runner._behavior_tree_context(ctx, ctx.get("asset_tree_path"), stop_event=stop_event)
     pending = formal.get("pending_batch")
+    if payload.get('retire_lost_session_batch_id'):
+        # Explicit maintenance recovery through the original Job. Native
+        # counters vanished after process death: the provider proves exact
+        # identity, idle exploration and monotonic same-period resources.
+        # It archives unknown work without manufacturing a completed sample.
+        yield from _enter_beast_abyss_occurrence_home(
+            context, occurrence, label='兽渊进程退出后账本核对', anchor=datetime.now().astimezone())
+        yield from enter_beast_abyss_explore(context, DEFAULT_BEAST_ABYSS_NATIVE_AUTO_ASSETS)
+        receipt = yield from retire_beast_abyss_lost_session_batch(
+            context, str(activity.id), expected_batch_id=str(payload['retire_lost_session_batch_id']))
+        yield from context.go_scene(34)
+        return {'status': 'pending', 'achieved': False, 'phase': 'formal_session_reconciled',
+                'retry_at': datetime.fromtimestamp(time.time() + 30).astimezone().isoformat(),
+                'message': receipt['message'], 'reconciliation': receipt}
     if payload.get("stop_stalled_batch_id"):
         aborted = yield from stop_stalled_beast_abyss_batch(
             context, str(activity.id), expected_batch_id=str(payload["stop_stalled_batch_id"]))
         yield from context.go_scene(34)
-        return {"status": "repaired", "outcome": "pass", "achieved": False,
+        return {"status": "pending", "outcome": "pass", "achieved": False,
+                "retry_at": datetime.fromtimestamp(time.time() + 30).astimezone().isoformat(),
                 "phase": "formal_partial_stop", "aborted_batch": aborted,
                 "message": "停滞部分批次已停止并核对本期余额；未记作完整收益样本，须重新规划缺口"}
     results = []
+    stale_event_recoveries = 0
     # Prefer quick exploration with skipped animation. Ordinary-mode timing
     # research must not override the user's production preference. Already
     # armed batches retain their recorded settings and are settled once.
@@ -1689,6 +1763,11 @@ def execute_beast_abyss_formal_checkpoint(
             try:
                 formal_rows = yield from _execute_or_recover_auto_batch(
                     context, activity, detail, request, pending=pending, state_key=BEAST_ABYSS_FORMAL_KEY)
+            except BeastAbyssBatchReplan as exc:
+                yield from context.go_scene(34)
+                return {'status': 'pending', 'achieved': False, 'phase': 'formal_replan',
+                        'retry_at': datetime.fromtimestamp(time.time() + 30).astimezone().isoformat(),
+                        'message': str(exc)}
             except BeastAbyssBatchResourceInsufficient as exc:
                 if not payload.get("stay_in_activity"):
                     yield from context.go_scene(34)
@@ -1840,6 +1919,33 @@ def execute_beast_abyss_formal_checkpoint(
             formal_rows = yield from _execute_or_recover_auto_batch(
                 context, activity, detail, request, pending=None, state_key=BEAST_ABYSS_FORMAL_KEY,
                 preflight=(before, budget), before_arm=require_current_boundary)
+        except BeastAbyssBatchReplan as exc:
+            yield from context.go_scene(34)
+            return {'status': 'pending', 'achieved': False, 'phase': 'formal_replan',
+                    'retry_at': datetime.fromtimestamp(time.time() + 30).astimezone().isoformat(),
+                    'message': str(exc)}
+        except BeastAbyssAutoStalled:
+            # A dead boss can remain in the client's challenge queue. Seal the
+            # partial batch first; only the exact unique zero-HP/no-CD event
+            # may be reconciled. Replan from the live wallet, never replay n.
+            if stale_event_recoveries >= 2:
+                raise
+            from .beast_abyss_native_auto import clear_stale_beast_monster_event
+            from backend.core.fanxiu.instrumentation.beast_abyss_runtime import read_beast_abyss_auto_progress_snapshot
+            from backend.core.fanxiu.data_annotation.kernel_scheduler_control import record_world_discovery
+            live = read_beast_abyss_auto_progress_snapshot(include_events=True)
+            ids = live.get('last_challenge_ids') or []
+            marker = read_beast_abyss_challenge_state(occurrence)['formal'].get('pending_batch') or {}
+            if len(ids) != 1 or not marker.get('batch_id'):
+                raise
+            aborted = yield from stop_stalled_beast_abyss_batch(
+                context, str(activity.id), expected_batch_id=marker['batch_id'])
+            recovered = yield from clear_stale_beast_monster_event(context, expected_event_id=int(ids[0]))
+            record_world_discovery(f"beast-stale-event:{marker['batch_id']}",
+                {**recovered, 'batch_id': marker['batch_id'], 'partial_batch': aborted})
+            stale_event_recoveries += 1
+            results.append({'partial_batch': aborted, 'stale_event_recovery': recovered})
+            continue
         except BeastAbyssBatchYield as exc:
             state = _persist_formal_progress(activity.id, initial_rows, formal_rows,
                 status="pending", terminal_reason="scheduler_yield", last_plan=plan_payload)
@@ -1927,7 +2033,7 @@ def execute_beast_abyss_reward_checkpoint(runner, ctx, payload, stop_event, *, o
     context = runner._behavior_tree_context(ctx, ctx.get("asset_tree_path"), stop_event=stop_event)
     yield from _enter_beast_abyss_occurrence_home(context, occurrence,
         label="兽渊21:30补查领奖", anchor=datetime.now().astimezone())
-    rewards = yield from claim_beast_abyss_task_rewards(context)
+    rewards = yield from claim_beast_abyss_task_rewards(context, activity_id=occurrence.activity_id)
     if not rewards.get("checked") or rewards.get("remaining_claimable"):
         raise RuntimeError("兽渊21:30补查领奖未收敛")
     yield from context.go_scene(34)

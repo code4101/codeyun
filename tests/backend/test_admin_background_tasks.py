@@ -79,8 +79,8 @@ def test_admin_background_tasks_status_exposes_attendance_local_job(client, sess
 
 
 def test_admin_status_exposes_worker_receipt_for_running_archive(client, monkeypatch):
-    monkeypatch.setattr("backend.api.admin.is_background_task_deleted", lambda key: False)
-    monkeypatch.setattr("backend.api.admin.get_background_task_runner_snapshot", lambda: {
+    monkeypatch.setattr("backend.core.jobs.management.is_background_task_deleted", lambda key: False)
+    monkeypatch.setattr("backend.core.jobs.management.get_background_task_runner_snapshot", lambda: {
         "runner_running": True, "tasks": {"xiaoe_incremental_update": {
             "enabled": True, "active": True,
             "latest_run": {"id": "archive-1", "status": "running"},
@@ -98,9 +98,9 @@ def test_admin_status_exposes_worker_receipt_for_running_archive(client, monkeyp
 
 
 def test_admin_background_tasks_status_exposes_ai_escalation(client, monkeypatch):
-    monkeypatch.setattr("backend.api.admin.is_background_task_deleted", lambda _task_key: False)
+    monkeypatch.setattr("backend.core.jobs.management.is_background_task_deleted", lambda _task_key: False)
     monkeypatch.setattr(
-        "backend.api.admin.get_background_task_runner_snapshot",
+        "backend.core.jobs.management.get_background_task_runner_snapshot",
         lambda: {
             "runner_running": True,
             "next_wake_at": "2026-09-05T11:01:00",
@@ -174,7 +174,7 @@ def test_admin_background_task_catalog_includes_optional_note_sheet_snapshot_bac
 
 def test_admin_background_tasks_can_trigger_storage_job(client, monkeypatch):
     app.dependency_overrides[get_current_active_superuser] = _admin_user
-    monkeypatch.setattr("backend.api.admin.enqueue_storage_analysis_job", lambda: "storage-local-1")
+    monkeypatch.setattr("backend.core.jobs.management.enqueue_storage_analysis_job", lambda: "storage-local-1")
     try:
         response = client.post("/api/admin/background-tasks/storage_analysis/trigger")
     finally:

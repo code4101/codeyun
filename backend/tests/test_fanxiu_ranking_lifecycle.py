@@ -960,7 +960,7 @@ def test_xutian_1000_is_one_occurrence_scoped_checkpoint() -> None:
     assert collection_due[0].instance_key == occurrence.instance_key
 
 
-def test_beast_shop_collection_waits_for_open_while_challenge_stays_unpublished() -> None:
+def test_beast_shop_and_challenge_obligations_wait_for_real_open() -> None:
     occurrence = RankingOccurrence(
         activity_type="beast-abyss",
         family="gameplay_rank",
@@ -977,10 +977,11 @@ def test_beast_shop_collection_waits_for_open_while_challenge_stays_unpublished(
         occurrence,
         business_day=datetime(2026, 8, 24, tzinfo=TZ).date(),
     )
-    assert [(item.checkpoint_kind, item.due_at.strftime("%H:%M")) for item in first_day] == [
-        (DAILY_RECONCILE_KIND, "10:00"),
-        (RANKING_TASK_REWARDS_KIND, "21:30"),
-    ]
+    assert {item.checkpoint_kind: item.due_at.strftime("%H:%M") for item in first_day} == {
+        DAILY_RECONCILE_KIND: "10:00", RANKING_TASK_REWARDS_KIND: "21:30",
+        BEAST_ABYSS_INITIALIZATION_KIND: "10:00", BEAST_ABYSS_FORMAL_KIND: "10:05",
+        BEAST_ABYSS_AUTO_CLEAR_KIND: "20:45", BEAST_ABYSS_MANUAL_CLEAR_KIND: "21:50",
+    }
     assert ranking_checkpoint_is_production(first_day[0])
     assert not due_ranking_checkpoints(
         (occurrence,), now=datetime(2026, 8, 24, 9, 59, tzinfo=TZ)
@@ -995,7 +996,7 @@ def test_beast_shop_collection_waits_for_open_while_challenge_stays_unpublished(
     ]
 
 
-def test_unverified_beast_abyss_active_slots_stay_unpublished_next_day() -> None:
+def test_beast_abyss_slots_keep_auto_window_and_wake_next_day() -> None:
     occurrence = RankingOccurrence(
         activity_type="beast-abyss",
         family="gameplay_rank",
@@ -1020,12 +1021,9 @@ def test_unverified_beast_abyss_active_slots_stay_unpublished_next_day() -> None
     next_day_open = due_ranking_checkpoints(
         (occurrence,), now=datetime(2026, 8, 26, 10, 0, tzinfo=TZ)
     )
-    assert {
-        BEAST_ABYSS_INITIALIZATION_KIND,
-        BEAST_ABYSS_FORMAL_KIND,
-        BEAST_ABYSS_AUTO_CLEAR_KIND,
-        BEAST_ABYSS_MANUAL_CLEAR_KIND,
-    }.isdisjoint(item.checkpoint_kind for item in next_day_open)
+    assert {item.checkpoint_kind for item in next_day_open} == {
+        DAILY_RECONCILE_KIND, BEAST_ABYSS_INITIALIZATION_KIND,
+    }
 
 
 def test_xutian_instance_key_survives_runtime_id_drift() -> None:

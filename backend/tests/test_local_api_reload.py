@@ -9,6 +9,82 @@ from fastapi.testclient import TestClient
 import httpx
 import pytest
 
+
+@pytest.mark.parametrize('path', ['/example/value', '/example/new', '/example/{name}', '/{rest:path}', '/ex{name}'])
+def test_static_route_ownership_rejected_before_loading(tmp_path, monkeypatch, path):
+    from backend.core.services import local_api_reload as reload
+    app = FastAPI()
+    app.add_api_route(path, lambda: 'static')
+    monkeypatch.setattr(reload, 'LOCAL_APIS', (LocalApi('missing.py', '/example', 'example'),))
+    original = app.router.routes
+    with pytest.raises(ValueError, match='归属冲突'):
+        reload.register_local_apis(app, tmp_path)
+    assert app.router.routes is original
+    assert not hasattr(app.state, 'local_api_reload')
+
+
+@pytest.mark.parametrize('prefix', ['/example', '/example/nested'])
+def test_overlapping_module_specs_rejected_before_loading(tmp_path, monkeypatch, prefix):
+    from backend.core.services import local_api_reload as reload
+    monkeypatch.setattr(reload, 'LOCAL_APIS', (
+        LocalApi('a.py', '/example', 'a'), LocalApi('b.py', prefix, 'b')))
+    with pytest.raises(ValueError, match='重叠'):
+        reload.register_local_apis(FastAPI(), tmp_path)
+
+
+def test_same_source_cannot_have_two_owners(tmp_path, monkeypatch):
+    from backend.core.services import local_api_reload as reload
+    monkeypatch.setattr(reload, 'LOCAL_APIS', (
+        LocalApi('api/example.py', '/a', 'a'), LocalApi('API\\EXAMPLE.py', '/b', 'b')))
+    with pytest.raises(ValueError, match='重复来源'):
+        reload.register_local_apis(FastAPI(), tmp_path)
+
+
+def test_failed_batch_restores_static_routes_and_can_retry(tmp_path, monkeypatch):
+    from backend.core.services import local_api_reload as reload
+    app = FastAPI()
+    app.add_api_route('/stable', lambda: 'stable')
+    original_routes, original_schema = app.router.routes, app.openapi()
+    write_source(tmp_path / 'a.py', 'a')
+    (tmp_path / 'b.py').write_text('invalid syntax!', encoding='utf-8')
+    monkeypatch.setattr(reload, 'LOCAL_APIS', (
+        LocalApi('a.py', '/a', 'a'), LocalApi('b.py', '/b', 'b')))
+    with pytest.raises(SyntaxError):
+        reload.register_local_apis(app, tmp_path)
+    assert app.router.routes is original_routes
+    assert app.openapi_schema is original_schema
+    assert not app.user_middleware
+    write_source(tmp_path / 'b.py', 'b')
+    reload.register_local_apis(app, tmp_path)
+    with pytest.raises(ValueError, match='重复注册'):
+        reload.register_local_apis(app, tmp_path)
+    with TestClient(app) as client:
+        assert client.get('/stable').json() == 'stable'
+        assert client.get('/a/value').json() == {'version': 'a'}
+        assert client.get('/b/value').json() == {'version': 'b'}
+
+
+def test_late_foreign_route_blocks_update_without_losing_old_handler(tmp_path):
+    source, app, module = setup_app(tmp_path)
+    app.add_api_route('/example/foreign', lambda: 'foreign', methods=['POST'])
+    before = list(app.routes)
+    write_source(source, 'new')
+    with TestClient(app) as client:
+        assert client.get('/example/value').json() == {'version': 'old'}
+        assert '归属冲突' in module.error
+        assert app.routes == before
+        assert client.post('/example/foreign').json() == 'foreign'
+
+
+def test_mount_ancestor_conflicts_but_sibling_namespace_is_allowed(tmp_path):
+    from backend.core.services.local_api_reload import validate_route_ownership
+    app = FastAPI()
+    app.mount('/example-other', FastAPI())
+    validate_route_ownership(app.routes, '/example')
+    app.mount('/example', FastAPI())
+    with pytest.raises(ValueError, match='归属冲突'):
+        validate_route_ownership(app.routes, '/example/child')
+
 from backend.core.services.local_api_reload import LocalApiReload, LocalApiReloadMiddleware
 from backend.core.services.reload_policy import LocalApi
 
@@ -35,6 +111,46 @@ def setup_app(tmp_path):
     module = LocalApiReload(app, tmp_path, LocalApi('example.py', '/example', 'example'))
     app.add_middleware(LocalApiReloadMiddleware, modules=[module])
     return source, app, module
+
+
+def test_status_distinguishes_disk_attempted_and_active_without_executing(tmp_path):
+    source, app, module = setup_app(tmp_path)
+    before = module.describe()
+    assert before['state'] == 'active'
+    write_source(source, 'next')
+    assert module.describe()['state'] == 'pending'
+    assert module.describe()['active_revision'] == before['active_revision']
+    with TestClient(app) as client:
+        assert client.get('/example/value').json() == {'version': 'next'}
+        active = module.describe()
+        assert active['state'] == 'active'
+        assert active['active_revision'] != before['active_revision']
+        source.write_text('invalid syntax!', encoding='utf-8')
+        assert module.describe()['state'] == 'pending'
+        assert client.get('/example/value').json() == {'version': 'next'}
+        rejected = module.describe()
+        assert rejected['state'] == 'rejected'
+        assert rejected['active_revision'] == active['active_revision']
+        assert rejected['attempted_revision'] == rejected['disk_revision']
+        source.unlink()
+        assert module.describe()['state'] == 'missing'
+        assert client.get('/example/value').json() == {'version': 'next'}
+        write_source(source, 'recovered')
+        assert client.get('/example/value').json() == {'version': 'recovered'}
+        assert module.describe()['state'] == 'active'
+        assert module.describe()['error'] is None
+
+
+def test_restoring_same_active_source_clears_read_failure(tmp_path):
+    source, app, module = setup_app(tmp_path)
+    original = source.read_bytes()
+    source.unlink()
+    module.refresh()
+    assert module.error
+    source.write_bytes(original)
+    module.refresh()
+    assert module.describe()['state'] == 'active'
+    assert module.error is None
 
 
 def test_update_routes_and_schema_without_restarting_and_keep_old_on_bad_source(tmp_path):

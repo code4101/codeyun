@@ -391,7 +391,7 @@ def run_codex_diary_import(context: LocalJobContext, payload: dict[str, Any]) ->
     if not run_id or user_id <= 0 or not isinstance(entry_specs, list) or not isinstance(root_identity, dict):
         raise ValueError("codex_diary_import 参数不完整。")
     context.raise_if_cancelled()
-    context.heartbeat(stage="codex-diary", message="正在导入 Codex 星图日记")
+    context.heartbeat(stage="codex-diary", message="正在导入 灵网任务日记")
     _run_codex_diary_import_worker(
         engine,
         run_id=run_id,
@@ -415,7 +415,7 @@ def run_codex_diary_import(context: LocalJobContext, payload: dict[str, Any]) ->
 register_local_job(
     LocalJobSpec(
         job_type="notes.codex-diary-import",
-        title="Codex 星图日记导入",
+        title="灵网任务日记导入",
         handler=run_codex_diary_import,
         resource_key="resource:codex-diary",
         user_submittable=False,
@@ -428,7 +428,7 @@ def run_codex_diary_auto_import(context: LocalJobContext, payload: dict[str, Any
     from backend.db import engine
 
     context.raise_if_cancelled()
-    context.heartbeat(stage="codex-diary-auto", message="正在导入昨日 Codex 星图日记")
+    context.heartbeat(stage="codex-diary-auto", message="正在导入昨日 灵网任务日记")
     result = run_codex_diary_auto_import_job(
         engine,
         str(payload.get("target_date") or "").strip() or None,
@@ -449,7 +449,7 @@ def run_codex_diary_auto_import(context: LocalJobContext, payload: dict[str, Any
 register_local_job(
     LocalJobSpec(
         job_type="notes.codex-diary-auto-import",
-        title="昨日 Codex 星图日记导入",
+        title="昨日 灵网任务日记导入",
         handler=run_codex_diary_auto_import,
         resource_key="resource:codex-diary",
         user_submittable=False,
@@ -551,7 +551,7 @@ register_local_job(
 
 def run_storage_analysis(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
     del payload
-    from backend.api.admin import scheduled_analysis_job
+    from backend.core.resources.storage_governance import scheduled_analysis_job
 
     context.raise_if_cancelled()
     context.heartbeat(stage="storage-analysis", message="正在执行资源备份存储治理")

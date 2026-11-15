@@ -839,6 +839,12 @@ def _execute_family_job(
                     BEAST_ABYSS_AUTO_CLEAR_KIND,
                     BEAST_ABYSS_MANUAL_CLEAR_KIND,
                 }:
+                    from backend.core.fanxiu.activity.ranking_lifecycle import PRODUCTION_BEAST_ABYSS_ACTIVE_KINDS
+                    if checkpoint.checkpoint_kind not in PRODUCTION_BEAST_ABYSS_ACTIVE_KINDS:
+                        from backend.core.fanxiu.data_annotation.ranking_escalation import RankingCapabilityMissing
+                        raise RankingCapabilityMissing(
+                            f'兽渊到期义务 {checkpoint.checkpoint_kind} 尚未真实验收；'
+                            f'活动结束 {occurrence.end_at.isoformat()}，禁止过滤后报告成功')
                     result = yield from _execute_beast_abyss_checkpoint(
                         runner,
                         ctx,

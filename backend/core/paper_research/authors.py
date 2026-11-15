@@ -233,6 +233,9 @@ def _searchable_fields(author: dict[str, Any], papers: list[dict[str, Any]] | No
     fields = [
         author["id"], author["canonical_name_en"], author.get("canonical_name_zh") or "",
         *author.get("aliases", []), *author.get("pinyin_variants", []), *author.get("affiliations", []),
+        # Account handles and persistent IDs help find the evidence-backed person.
+        # They are search fields only, never aliases for matching paper signatures.
+        *(author.get("external_ids") or {}).values(),
     ]
     for paper in papers or []:
         fields.extend([

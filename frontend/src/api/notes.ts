@@ -622,7 +622,7 @@ const CODEX_DIARY_IMPORT_REQUEST_TIMEOUT_MS = 60_000;
 export const startCodexDiaryImportRun = async (
   payload: CodexDiaryImportRunRequest
 ): Promise<CodexDiaryImportRunResponse> => {
-  const response = await api.post('/notes/codex-diary/import-runs', payload, {
+  const response = await api.post('/notes/diary/import-runs', { ...payload, source_kind: 'lingnet', replace_existing: true }, {
     timeout: CODEX_DIARY_IMPORT_REQUEST_TIMEOUT_MS,
   });
   return normalizeCodexDiaryImportRun(response.data);
@@ -631,7 +631,7 @@ export const startCodexDiaryImportRun = async (
 export const fetchCodexDiaryImportRun = async (
   runId: string
 ): Promise<CodexDiaryImportRunResponse> => {
-  const response = await api.get(`/notes/codex-diary/import-runs/${runId}`, {
+  const response = await api.get(`/notes/diary/import-runs/${runId}`, {
     timeout: CODEX_DIARY_IMPORT_REQUEST_TIMEOUT_MS,
   });
   return normalizeCodexDiaryImportRun(response.data);

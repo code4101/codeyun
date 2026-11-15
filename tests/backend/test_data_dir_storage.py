@@ -4,7 +4,7 @@ from pathlib import Path
 from sqlmodel import SQLModel, Session, create_engine, select
 
 from backend import db as db_module
-from backend.api import admin as admin_module
+from backend.core.resources import storage_governance as governance
 from backend.core.devices import device as device_module
 from backend.models import AppSetting, TaskRuntime
 
@@ -27,7 +27,7 @@ def _patch_data_dir_paths(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(device_module, "MACHINE_STATE_DIR", str(machine_dir))
     monkeypatch.setattr(device_module, "MACHINE_IDENTITY_FILE", str(machine_dir / "device_identity.json"))
     monkeypatch.setattr(
-        admin_module,
+        governance,
         "LEGACY_STORAGE_CONFIG_FILE",
         str(data_dir / "storage_config.json"),
     )
@@ -64,7 +64,7 @@ def test_local_device_imports_legacy_pids_into_database(monkeypatch, tmp_path):
 
 def test_admin_schedule_imports_legacy_storage_config_into_database(monkeypatch, tmp_path):
     _patch_data_dir_paths(monkeypatch, tmp_path)
-    Path(admin_module.LEGACY_STORAGE_CONFIG_FILE).write_text(
+    Path(governance.LEGACY_STORAGE_CONFIG_FILE).write_text(
         json.dumps({"schedule_enabled": True, "cron_expression": "15 2 * * *"}),
         encoding="utf-8",
     )
@@ -74,9 +74,9 @@ def test_admin_schedule_imports_legacy_storage_config_into_database(monkeypatch,
     SQLModel.metadata.create_all(engine)
 
     monkeypatch.setattr(db_module, "engine", engine)
-    monkeypatch.setattr(admin_module, "engine", engine)
+    monkeypatch.setattr(governance, "engine", engine)
 
-    config = admin_module.load_config()
+    config = governance.load_config()
 
     assert config == {
         "schedule_enabled": True,
@@ -84,7 +84,7 @@ def test_admin_schedule_imports_legacy_storage_config_into_database(monkeypatch,
     }
 
     with Session(engine) as session:
-        row = session.get(AppSetting, admin_module.STORAGE_SCHEDULE_SETTING_KEY)
+        row = session.get(AppSetting, governance.STORAGE_SCHEDULE_SETTING_KEY)
 
     assert row is not None
     assert row.value == config

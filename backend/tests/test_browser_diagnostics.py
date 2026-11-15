@@ -2,17 +2,16 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from backend.api import browser_diagnostics as api
 from backend.core.access.auth import get_current_active_superuser, get_current_active_user
-from backend.core.runtime.browser_diagnostics import BrowserDiagnostics, BrowserDiagnosticsMiddleware, HEADER
+from backend.core.runtime.browser_diagnostics import BrowserDiagnostics, install_browser_diagnostics, HEADER
 from backend.models import User
 
 
 def make_client(monkeypatch):
     now = [1000.0]
     store = BrowserDiagnostics(clock=lambda: now[0])
-    monkeypatch.setattr(api, 'diagnostics', store)
     app = FastAPI()
     app.include_router(api.router, prefix='/api/browser-diagnostics')
-    app.add_middleware(BrowserDiagnosticsMiddleware, store=store)
+    install_browser_diagnostics(app, store=store)
     app.dependency_overrides[get_current_active_superuser] = lambda: User(id=2, username='admin', hashed_password='x', is_superuser=True)
     app.dependency_overrides[get_current_active_user] = lambda: User(id=2, username='admin', hashed_password='x')
 

@@ -124,8 +124,8 @@ AI_APP_DEFINITIONS: tuple[dict[str, str], ...] = (
     {
         "id": AI_APP_CODEX_DIARY,
         "group": "星图笔记",
-        "label": "Codex 星图日记",
-        "description": "按日期读取 Codex 会话，按主题拆分后写入星图笔记节点。",
+        "label": "灵网任务日记",
+        "description": "按灵网分组、会话接替链整理每日任务进展，写入星图笔记。",
     },
     {
         "id": AI_APP_CODEX_DAILY_SUMMARY,

@@ -6,7 +6,7 @@ import PdfPageCrop from './PdfPageCrop.vue'
 import type { PageCrop } from './pdfPageCrop'
 import PdfTextAnnotationLayer from './PdfTextAnnotationLayer.vue'
 const props = defineProps<{ document: PDFDocumentProxy; page: number; pdfId: number; revision: string; width: number; height: number; zoom: string; active: boolean; cropEnabled: boolean }>()
-const emit = defineEmits<{ crop: [crop: PageCrop]; size: [size: { width: number; height: number }]; 'text-ready': [root: HTMLElement | null]; scale: [percent: number] }>()
+const emit = defineEmits<{ crop: [crop: PageCrop]; size: [size: { width: number; height: number }]; 'text-ready': [root: HTMLElement | null]; scale: [percent: number]; 'load-error': [reason: unknown] }>()
 const canvas = ref<HTMLCanvasElement>()
 const viewport = shallowRef<PageViewport | null>(null)
 const text = shallowRef<TextContent | null>(null)
@@ -52,12 +52,19 @@ watch(() => [props.document, props.page, props.width, props.height, props.zoom, 
     task = page.render({ canvas: canvas.value, canvasContext: context, viewport: view, transform: outputScale === 1 ? undefined : [outputScale, 0, 0, outputScale, 0, 0] })
     await task.promise
     if (generation !== version) return
-    text.value = await page.getTextContent()
-    if (generation !== version) return
     viewport.value = view; ready.value = true
     if (props.active) emit('scale', Math.round(scale / (96 / 72) * 100))
+    // 文本层是增强功能；提取失败不能把已经绘制的扫描图片也隐藏。
+    try {
+      const content = await page.getTextContent()
+      if (generation === version) text.value = content
+    } catch { /* 保留可见页面，搜索/标注稍后可以重试。 */ }
   } catch (reason) {
-    if (generation === version && (reason as Error).name !== 'RenderingCancelledException') error.value = '页面加载失败'
+    if (generation === version && (reason as Error).name !== 'RenderingCancelledException') {
+      const status = (reason as { status?: number }).status
+      error.value = status ? `页面加载失败（HTTP ${status}）` : '页面加载失败'
+      emit('load-error', reason)
+    }
   }
 }, { immediate: true, flush: 'post' })
 onBeforeUnmount(() => { version++; task?.cancel(); if (canvas.value) { canvas.value.width = 0; canvas.value.height = 0 } })
@@ -65,7 +72,7 @@ onBeforeUnmount(() => { version++; task?.cancel(); if (canvas.value) { canvas.va
 <template>
   <PdfPageCrop :enabled="cropEnabled" :revision="viewport" @crop="emit('crop', $event)">
   <canvas ref="canvas" class="continuous-canvas" :class="{ pending: !ready }" />
-  <PdfTextAnnotationLayer v-if="ready" :pdf-id="pdfId" :page-number="page" :source-revision="revision" :text-content="text" :viewport="viewport" @text-ready="textReady" />
+  <PdfTextAnnotationLayer v-if="ready && text" :pdf-id="pdfId" :page-number="page" :source-revision="revision" :text-content="text" :viewport="viewport" @text-ready="textReady" />
   <div v-if="error" class="page-status">{{ error }} <button @click="retry++">重试</button></div>
   <div v-else-if="!ready" class="page-status">第 {{ page }} 页加载中…</div>
   </PdfPageCrop>

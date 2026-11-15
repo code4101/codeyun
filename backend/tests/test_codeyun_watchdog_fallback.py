@@ -51,6 +51,15 @@ def test_unhealthy_service_restarts_without_source_precheck(tmp_path, monkeypatc
     assert result["started_pid"] == 22
 
 
+def test_explicit_restart_applies_supervisor_changes_without_simulating_a_health_failure(tmp_path, monkeypatch):
+    args = _args(tmp_path, restart_dev=True)
+    monkeypatch.setattr(codeyun_watchdog, "check_health", lambda *_args: (_ for _ in ()).throw(AssertionError("explicit maintenance")))
+    monkeypatch.setattr(codeyun_watchdog, "terminate_dev_processes", lambda *_args: [10])
+    monkeypatch.setattr(codeyun_watchdog, "start_detached_dev", lambda *_args: 22)
+    result = codeyun_watchdog.run_once(args)
+    assert result == {"status": "restarted", "stopped_pids": [10], "started_pid": 22}
+
+
 def test_console_host_reports_unhealthy_while_dev_supervisor_owns_recovery(tmp_path, monkeypatch):
     args = _args(tmp_path)
 

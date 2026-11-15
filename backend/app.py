@@ -14,12 +14,9 @@ from backend.api.access import router as access_router
 from backend.api.auth import router as auth_router
 from backend.api.filesystem import router as filesystem_router
 from backend.api.proxy_traffic_audit import router as proxy_traffic_audit_router
-from backend.api.services import control_router as service_control_router
-from backend.api.services import router as services_router
-from backend.api.browser_diagnostics import router as browser_diagnostics_router
 from backend.api.video_study import router as video_study_router
 from backend.api.paper_research import router as paper_research_router
-from backend.core.runtime.browser_diagnostics import BrowserDiagnosticsMiddleware
+from backend.core.runtime.browser_diagnostics import install_browser_diagnostics
 from backend.api.task_manager import (
     start_task_manager_services,
     stop_task_manager_services,
@@ -161,7 +158,7 @@ app = FastAPI(
 )
 
 app.add_middleware(CORSMiddleware, **cors_kwargs)
-app.add_middleware(BrowserDiagnosticsMiddleware)
+install_browser_diagnostics(app)
 
 # Include routers with global authentication
 app.include_router(auth_router, prefix="/api/auth", tags=["auth"]) # Public auth
@@ -169,14 +166,10 @@ app.include_router(video_study_router, prefix="/api/video-study", tags=["video-s
 app.include_router(paper_research_router, prefix="/api/paper-research", tags=["paper-research"])
 app.include_router(admin_downloads_router, prefix="/api/admin-downloads", tags=["admin-downloads"])
 app.include_router(access_router, prefix="/api/access", tags=["access"])
-app.include_router(services_router, prefix="/api/services", tags=["services"])
-app.include_router(browser_diagnostics_router, prefix="/api/browser-diagnostics", tags=["browser-diagnostics"])
-app.include_router(service_control_router, prefix="/api/service-control", tags=["service-control"])
 app.include_router(filesystem_router, prefix="/api/fs", tags=["filesystem"], dependencies=[Depends(verify_api_token)])
 app.include_router(proxy_traffic_audit_router, prefix="/api/proxy-traffic-audit", tags=["proxy-traffic-audit"])
-from backend.core.services.local_api_reload import register_local_apis
+from backend.core.services.local_api_reload import register_local_apis, local_api_reload_status
 from backend.core.settings import ROOT_DIR
-register_local_apis(app, ROOT_DIR)
 app.include_router(upload_router, prefix="/api/upload", tags=["upload"])
 app.include_router(agent_tasks_router, prefix="/api/agent-tasks", tags=["agent-tasks"])
 app.include_router(fanxiu_game_sharing_router)
@@ -230,6 +223,18 @@ async def restart_development_backend(now: bool = False, force: bool = False):
         "request_id": request["request_id"],
         "message": "Backend restart requested",
     }
+
+
+@app.get('/api/dev/local-api-reload', dependencies=[Depends(verify_api_token)])
+async def read_local_api_reload_status():
+    """Inspect disk/active revisions without loading code or restarting services."""
+    if not settings.is_development:
+        raise HTTPException(status_code=404, detail='Development endpoint is unavailable')
+    return await asyncio.to_thread(local_api_reload_status, app)
+
+
+# Finalize ownership after static/plugin routes and mounts have been assembled.
+register_local_apis(app, ROOT_DIR)
 
 
 if __name__ == "__main__":

@@ -1448,7 +1448,7 @@ def _serialize_builtin_job_item(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def _build_builtin_jobs_status(session: Session) -> dict[str, Any]:
-    from backend.api.admin import get_background_task_status
+    from backend.core.jobs.management import get_background_task_status
 
     status = get_background_task_status(session)
     payload = status.model_dump() if hasattr(status, "model_dump") else dict(status)
@@ -1800,7 +1800,7 @@ def get_runtime_item_logs(
 
 
 def trigger_builtin_runtime_job(task_key: str, session: Session) -> dict[str, Any]:
-    from backend.api.admin import trigger_background_task
+    from backend.core.jobs.management import trigger_background_task
 
     _invalidate_builtin_jobs_status_cache()
     result = trigger_background_task(task_key, session=session)
@@ -1808,14 +1808,14 @@ def trigger_builtin_runtime_job(task_key: str, session: Session) -> dict[str, An
 
 
 def list_builtin_runtime_job_catalog(session: Session) -> dict[str, Any]:
-    from backend.api.admin import get_background_task_catalog
+    from backend.core.jobs.management import get_background_task_catalog
 
     result = get_background_task_catalog(session=session)
     return result.model_dump() if hasattr(result, "model_dump") else dict(result)
 
 
 def add_builtin_runtime_job(task_key: str) -> dict[str, Any]:
-    from backend.api.admin import add_background_task
+    from backend.core.jobs.management import add_background_task
 
     _invalidate_builtin_jobs_status_cache()
     return add_background_task(task_key)
@@ -1958,7 +1958,7 @@ def configure_builtin_runtime_item_autostart(task_key: str, enabled: bool) -> di
 
 
 def toggle_builtin_runtime_job(task_key: str, enabled: bool, session: Session) -> dict[str, Any]:
-    from backend.api.admin import BackgroundTaskToggleRequest, toggle_background_task
+    from backend.core.jobs.management import BackgroundTaskToggleRequest, toggle_background_task
 
     _invalidate_builtin_jobs_status_cache()
     return toggle_background_task(
@@ -1976,7 +1976,7 @@ def configure_builtin_runtime_job_schedule(
     next_run_at: str | None = None,
     next_run_at_provided: bool = False,
 ) -> dict[str, Any]:
-    from backend.api.admin import BackgroundTaskScheduleRequest, configure_background_task_schedule
+    from backend.core.jobs.management import BackgroundTaskScheduleRequest, configure_background_task_schedule
 
     _invalidate_builtin_jobs_status_cache()
     payload: dict[str, Any] = {"schedule_policy": schedule_policy}
@@ -1990,24 +1990,24 @@ def configure_builtin_runtime_job_schedule(
 
 
 def delete_builtin_runtime_job(task_key: str) -> dict[str, Any]:
-    from backend.api.admin import delete_background_task
+    from backend.core.jobs.management import delete_background_task
 
     _invalidate_builtin_jobs_status_cache()
     return delete_background_task(task_key)
 
 
 def delete_builtin_runtime_queue_task(task_id: str) -> dict[str, Any]:
-    from backend.api.admin import delete_background_queue_task
+    from backend.core.jobs.management import delete_background_queue_task
 
     _invalidate_builtin_jobs_status_cache()
     return delete_background_queue_task(task_id)
 
 
 def reset_builtin_runtime_job_schedule(task_key: str) -> dict[str, Any]:
-    from backend.api.admin import reset_background_task_schedule_api
+    from backend.core.jobs.management import reset_managed_job_schedule
 
     _invalidate_builtin_jobs_status_cache()
-    return reset_background_task_schedule_api(task_key)
+    return reset_managed_job_schedule(task_key)
 
 
 def ensure_builtin_source(source: str) -> None:

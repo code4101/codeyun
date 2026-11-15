@@ -2830,6 +2830,26 @@ def read_mumu_adb_runtime_process_file(kind: str, *, pid: int | None = None,
     return data.decode('utf-8', errors='strict').strip(), meta
 
 
+def read_mumu_android_memory_snapshot(*, expected_serial: str | None = None) -> dict[str, Any]:
+    """Read Android's available RAM/swap on one fixed ADB binding; never recover.
+
+    Host free memory does not establish that the Android guest has headroom.
+    Consumers receive byte counts, not shell commands or mutable VM settings.
+    Missing MemAvailable is an unknown observation, never zero pressure.
+    """
+    data, meta = _runtime_readonly_bytes('cat /proc/meminfo', expected_serial=expected_serial,
+                                       timeout_s=8, process_file_cli_fallback=True)
+    fields = {match.group(1): int(match.group(2)) * 1024
+              for match in re.finditer(r'(?m)^(MemTotal|MemAvailable|SwapTotal|SwapFree):\s+(\d+)\s+kB\s*$',
+                                       data.decode('utf-8', errors='strict'))}
+    if not fields.get('MemTotal') or 'MemAvailable' not in fields:
+        raise RuntimeError('Android memory snapshot lacks MemTotal/MemAvailable')
+    return {'read_only': True, 'captured_at': time.time(), 'source': '/proc/meminfo',
+            'total_bytes': fields['MemTotal'], 'available_bytes': fields['MemAvailable'],
+            'swap_total_bytes': fields.get('SwapTotal'), 'swap_free_bytes': fields.get('SwapFree'),
+            'adb_serial': meta.get('adb_serial')}
+
+
 def read_mumu_adb_runtime_memory_blocks(*, pid: int, expected_serial: str,
                                       blocks: list[tuple[int, int]], timeout_s: int = 20,
                                       marker: str | None = None) -> tuple[bytes, dict[str, Any]]:

@@ -8,6 +8,8 @@ from threading import RLock
 import time
 import uuid
 
+from fastapi import FastAPI, Request
+
 from starlette.datastructures import Headers, MutableHeaders
 
 
@@ -68,12 +70,31 @@ class BrowserDiagnostics:
             return True
 
 
-diagnostics = BrowserDiagnostics()
+def get_browser_diagnostics(request: Request) -> BrowserDiagnostics:
+    """Resolve the host-owned store, shared by HTTP adapters and middleware.
+
+    API replacement never creates or configures this instance. State intentionally
+    lasts for this Web host's lifetime; it is not an independent durable service.
+    """
+    return request.app.state.browser_diagnostics
+
+
+def install_browser_diagnostics(app: FastAPI, *, store: BrowserDiagnostics | None = None) -> None:
+    """Assemble one diagnostics store and collector per host, before serving.
+
+    No thread or scheduler is started. Expiry is checked on use. Repeated assembly
+    is rejected so an update cannot silently reset the active run or double-record.
+    """
+    if hasattr(app.state, 'browser_diagnostics'):
+        raise ValueError('Browser diagnostics is already installed')
+    owned = store if store is not None else BrowserDiagnostics()
+    app.add_middleware(BrowserDiagnosticsMiddleware, store=owned)
+    app.state.browser_diagnostics = owned
 
 
 class BrowserDiagnosticsMiddleware:
     """关闭时直接透传 ASGI；开启后才解析 UA、计时和附加诊断响应头。"""
-    def __init__(self, app, store=diagnostics):
+    def __init__(self, app, *, store: BrowserDiagnostics):
         self.app, self.store = app, store
 
     async def __call__(self, scope, receive, send):

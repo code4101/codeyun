@@ -5,7 +5,7 @@ import PdfContinuousPage from './PdfContinuousPage.vue'
 import { spreadStart } from '../library/readerPresentation'
 
 const props = defineProps<{ document: PDFDocumentProxy; pdfId: number; revision: string; page: number; cropEnabled: boolean }>()
-const emit = defineEmits<{ 'text-ready': [root: HTMLElement | null]; scale: [percent: number] }>()
+const emit = defineEmits<{ 'text-ready': [root: HTMLElement | null]; scale: [percent: number]; 'load-error': [reason: unknown] }>()
 const root = ref<HTMLElement>()
 const size = ref({ width: 700, height: 800 })
 const pages = computed(() => {
@@ -26,7 +26,7 @@ onBeforeUnmount(() => resize?.disconnect())
     <div v-for="number in pages" :key="number" class="facing-page" :aria-label="`第 ${number} 页`">
       <PdfContinuousPage :document="document" :page="number" :pdf-id="pdfId" :revision="revision"
         :width="size.width" :height="size.height" zoom="page-fit" :active="number === page" :crop-enabled="cropEnabled"
-        @text-ready="number === page && emit('text-ready', $event)" @scale="number === page && emit('scale', $event)" />
+        @text-ready="number === page && emit('text-ready', $event)" @scale="number === page && emit('scale', $event)" @load-error="emit('load-error', $event)" />
     </div>
   </div>
 </template>

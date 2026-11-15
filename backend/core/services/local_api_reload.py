@@ -17,6 +17,7 @@ import uuid
 
 from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute
+from starlette.routing import Mount
 
 from .reload_policy import LOCAL_APIS, LocalApi
 
@@ -26,6 +27,42 @@ logger = logging.getLogger(__name__)
 # include_router also composes lifespan contexts: conservatively require those
 # modules to stay with startup assembly until their lifecycle is explicitly split.
 _DEFAULT_LIFESPAN_TYPE = type(APIRouter().lifespan_context)
+
+
+def _within(path: str, prefix: str) -> bool:
+    return path == prefix or path.startswith(prefix + '/')
+
+
+def validate_route_ownership(routes, prefix: str) -> None:
+    """Reserve a URL namespace, independent of HTTP method or route order.
+
+    Parameterized ancestor routes are conservatively treated as overlapping;
+    dispatch order must not decide which owner receives a request. Other static
+    routes outside this namespace remain untouched.
+    """
+    for route in routes:
+        path = getattr(route, 'path', '')
+        fixed = (path.split('{', 1)[0].rsplit('/', 1)[0]
+                 if '{' in path else path).rstrip('/')
+        ancestor = isinstance(route, Mount) or '{' in path
+        if (_within(path, prefix) or (ancestor and
+                (not fixed or _within(prefix, fixed) or _within(fixed, prefix)))):
+            raise ValueError(f'局部 API 路径归属冲突: {prefix} 与 {path}')
+
+
+def validate_local_specs(specs) -> None:
+    """One audited source owns one disjoint literal namespace."""
+    sources, prefixes = set(), []
+    for spec in specs:
+        source = spec.source.replace('\\', '/').casefold()
+        prefix = spec.prefix
+        if (not prefix.startswith('/') or prefix == '/' or prefix.endswith('/')
+                or any(c in prefix for c in '{}?#') or '//' in prefix):
+            raise ValueError(f'局部 API 必须声明固定路径前缀: {prefix}')
+        if source in sources or any(_within(prefix, p) or _within(p, prefix) for p in prefixes):
+            raise ValueError(f'局部 API 重复来源或重叠前缀: {spec.source} {prefix}')
+        sources.add(source)
+        prefixes.append(prefix)
 
 
 def validate_local_router(router: APIRouter) -> None:
@@ -47,11 +84,13 @@ def validate_local_router(router: APIRouter) -> None:
 
 class LocalApiReload:
     def __init__(self, app: FastAPI, root: Path, spec: LocalApi):
+        validate_local_specs([spec])
         self.app, self.spec = app, spec
         self.path = root / spec.source
         self.routes = []
         self.signature = None
         self.attempted = None
+        self.active_digest: bytes | None = None
         self.error: str | None = None
         self.lock = threading.Lock()
         # Modules are registered during app assembly, before serving requests.
@@ -72,6 +111,8 @@ class LocalApiReload:
                 digest = hashlib.sha256(source).digest()
                 self.signature = signature
                 if digest == self.attempted:
+                    if digest == self.active_digest:
+                        self.error = None  # e.g. a temporarily missing source was restored
                     return
                 self.attempted = digest
                 # A fresh namespace also isolates old in-flight requests. Compile source
@@ -96,9 +137,11 @@ class LocalApiReload:
                     current = self.app.router.routes
                     index = next((i for i, route in enumerate(current) if id(route) in old_ids), len(current))
                     kept = [route for route in current if id(route) not in old_ids]
+                    validate_route_ownership(kept, self.spec.prefix)
                     # Single publication; already-dispatched requests retain their old handler.
                     self.app.router.routes = kept[:index] + replacement.routes + kept[index:]
                     self.routes = list(replacement.routes)
+                    self.active_digest = digest
                     self.app.openapi_schema = None
                 self.error = None
                 logger.info('Local API loaded: %s', self.spec.source)
@@ -107,6 +150,33 @@ class LocalApiReload:
                 if initial:
                     raise
                 logger.exception('Local API update rejected; previous version retained: %s', self.spec.source)
+
+    def describe(self) -> dict:
+        """Read-only deployment evidence; inspecting status never executes a candidate.
+
+        Disk, attempted and active revisions differ when an update is pending or
+        rejected. A healthy Web process alone does not prove new code is active.
+        """
+        with self.lock:
+            try:
+                disk = hashlib.sha256(self.path.read_bytes()).digest()
+                source_error = None
+            except OSError as exc:
+                disk, source_error = None, type(exc).__name__
+            state = ('missing' if disk is None else 'active' if disk == self.active_digest
+                     else 'rejected' if disk == self.attempted and self.error else 'pending')
+            return {
+                'source': self.spec.source, 'prefix': self.spec.prefix, 'state': state,
+                'active_revision': self.active_digest.hex() if self.active_digest else None,
+                'disk_revision': disk.hex() if disk else None,
+                'attempted_revision': self.attempted.hex() if self.attempted else None,
+                'error': source_error or self.error, 'route_count': len(self.routes),
+            }
+
+
+def local_api_reload_status(app: FastAPI) -> dict:
+    """Report each adapter independently; this is not a shared-dependency health check."""
+    return {'modules': [module.describe() for module in getattr(app.state, 'local_api_reload', ())]}
 
 
 class LocalApiReloadMiddleware:
@@ -124,6 +194,22 @@ class LocalApiReloadMiddleware:
 
 
 def register_local_apis(app: FastAPI, root: Path) -> None:
-    modules = [LocalApiReload(app, root, spec) for spec in LOCAL_APIS]
+    """Finalize startup assembly after all static/plugin routes and mounts.
+
+    Reserve disjoint namespaces before loading sources. A failed batch restores
+    the original routing/schema; it cannot undo import side effects (review is
+    mandatory). Runtime plugins must not register additional routes afterwards.
+    """
+    if hasattr(app.state, 'local_api_reload'):
+        raise ValueError('局部 API 已装配，不能重复注册')
+    validate_local_specs(LOCAL_APIS)
+    for spec in LOCAL_APIS:
+        validate_route_ownership(app.router.routes, spec.prefix)
+    original_routes, original_schema = app.router.routes, app.openapi_schema
+    try:
+        modules = [LocalApiReload(app, root, spec) for spec in LOCAL_APIS]
+        app.add_middleware(LocalApiReloadMiddleware, modules=modules)
+    except Exception:
+        app.router.routes, app.openapi_schema = original_routes, original_schema
+        raise
     app.state.local_api_reload = modules
-    app.add_middleware(LocalApiReloadMiddleware, modules=modules)

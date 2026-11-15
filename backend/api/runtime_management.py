@@ -1,10 +1,15 @@
+"""可替换的运行管理 HTTP 层；作业提交、取消和服务生命周期由 management 持有。"""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
 from sqlmodel import Session
 
 from backend.core.access.auth import verify_api_token
+from backend.core.runtime.contracts import (
+    RuntimeItemAutostartRequest,
+    RuntimeJobScheduleRequest,
+    RuntimeJobToggleRequest,
+)
 from backend.core.runtime.management import (
     add_builtin_runtime_job,
     build_execution_status,
@@ -29,19 +34,6 @@ from backend.core.devices.device import BaseDevice
 
 
 router = APIRouter()
-
-
-class RuntimeJobToggleRequest(BaseModel):
-    enabled: bool
-
-
-class RuntimeJobScheduleRequest(BaseModel):
-    schedule_policy: dict | None = None
-    next_run_at: str | None = None
-
-
-class RuntimeItemAutostartRequest(BaseModel):
-    enabled: bool
 
 
 @router.get("/jobs/catalog")

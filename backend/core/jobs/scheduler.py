@@ -499,7 +499,7 @@ def is_background_task_visible(task_key: str, session: Session | None = None) ->
 
 
 def _enqueue_storage_analysis() -> str:
-    from backend.api.admin import enqueue_storage_analysis_job
+    from backend.core.jobs.management import enqueue_storage_analysis_job
 
     return enqueue_storage_analysis_job()
 
@@ -874,13 +874,13 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
     ),
     BackgroundTaskSpec(
         key="codex_diary_yesterday_import",
-        title="Codex 星图日记",
+        title="灵网任务日记",
         category="AI",
-        description="每天凌晨读取昨日 Codex 会话，复用现有日记导入流程写入星图笔记。",
+        description="每天按灵网个人分组和会话接替链，整理昨日各任务的进展。",
         schedule_label=f"每天 {CODEX_DIARY_RUN_TIME}",
         retry_label="失败后 10 分钟重试",
         action=_enqueue_codex_diary,
-        manual_warning="会调用 AI 配置里的 Codex 星图日记模型生成昨日总结；已导入过的日期会自动跳过。",
+        manual_warning="调用日记模型整理昨日进展；日间预览会补齐，已完成的日报自动跳过。",
     ),
     BackgroundTaskSpec(
         key=RUANYF_WEEKLY_TASK_NAME,

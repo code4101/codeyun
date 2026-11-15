@@ -59,6 +59,13 @@ const chatOpen = computed({
 })
 const chat = ref<PaperChatHandle | null>(null)
 const faqDraft = ref<FaqDraft | null>(null)
+const attachmentDraft = ref<FaqDraft | null>(null)
+const attachmentDragging = ref(false)
+function beginAttachment(draft: FaqDraft, dragging: boolean) {
+  attachmentDraft.value = draft; attachmentDragging.value = dragging
+  if (!dragging && window.innerWidth < 900) dock.close('chat')
+}
+function endAttachmentDrag() { if (attachmentDragging.value) attachmentDraft.value = null; attachmentDragging.value = false }
 function saveFaq(draft: FaqDraft) { faqDraft.value = draft; dock.open('paper-faq') }
 const pendingSource = ref<FaqSource | null>(null)
 function openFaqSource(source: FaqSource) {
@@ -69,7 +76,7 @@ function openFaqSource(source: FaqSource) {
 watch(() => chat.value?.available, available => {
   if (available && pendingSource.value) { chat.value?.openSource(pendingSource.value); pendingSource.value = null }
 })
-watch(() => props.paper, () => { faqDraft.value = null; pendingSource.value = null })
+watch(() => props.paper, () => { faqDraft.value = null; pendingSource.value = null; attachmentDraft.value = null })
 /** 对话运行时较重：网页版等正文渲染完再挂；侧栏收起时保持不加载。 */
 const articleReady = ref(!props.hasHtml)
 const chatReady = ref(false)
@@ -94,7 +101,7 @@ watch(() => props.hasHtml ? '' : props.meta?.title || props.title, t => { if (t)
         <component v-else :is="tool.component" :paper="paper" />
       </template>
       <div class="center paper-src">
-        <PaperHtml v-if="hasHtml" :paper="paper" :meta="meta" :ref-base="refBase" :can-quote="!!chat?.available" :toc-to="tocHost" :threads="chat?.threads" @ready="articleReady = true" @quote="(t, el) => chat?.quote(t, el)" @open-thread="t => chat?.openThread(t)" />
+        <PaperHtml v-if="hasHtml" :paper="paper" :meta="meta" :ref-base="refBase" :can-quote="!!chat?.available" :toc-to="tocHost" :threads="chat?.threads" :attachment-draft="attachmentDraft" :attachment-dragging="attachmentDragging" @attachment-done="attachmentDraft = null" @open-source="openFaqSource" @ready="articleReady = true" @quote="(t, el) => chat?.quote(t, el)" @open-thread="t => chat?.openThread(t)" />
         <template v-else>
           <header v-if="meta" class="pdf-head">
             <h1>{{ meta.title || title }}</h1>
@@ -104,7 +111,7 @@ watch(() => props.hasHtml ? '' : props.meta?.title || props.title, t => { if (t)
         </template>
       </div>
     </DockWorkspace>
-    <PaperChat v-if="chatReady" ref="chat" v-model:open="chatOpen" :paper="paper" scope=".paper-src" :to="chatHost" @save-faq="saveFaq" />
+    <PaperChat v-if="chatReady" ref="chat" v-model:open="chatOpen" :paper="paper" scope=".paper-src" :to="chatHost" :can-attach="hasHtml" @save-faq="saveFaq" @attach="beginAttachment" @attach-drag-end="endAttachmentDrag" />
   </div>
 </template>
 

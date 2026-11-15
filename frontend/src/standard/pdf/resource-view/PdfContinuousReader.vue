@@ -4,7 +4,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { FULL_PAGE, type PageCrop } from './pdfPageCrop'
 import PdfContinuousPage from './PdfContinuousPage.vue'
 const props = defineProps<{ document: PDFDocumentProxy; pdfId: number; revision: string; start: number; end: number; page: number; zoom: string; cropEnabled: boolean }>()
-const emit = defineEmits<{ page: [page: number]; 'text-ready': [root: HTMLElement | null]; scale: [percent: number] }>()
+const emit = defineEmits<{ page: [page: number]; 'text-ready': [root: HTMLElement | null]; scale: [percent: number]; 'load-error': [reason: unknown] }>()
 const root = ref<HTMLElement>()
 const near = ref(new Set<number>())
 const crops = ref<Record<number, PageCrop>>({})
@@ -83,7 +83,7 @@ defineExpose({ scrollToPage })
   <div ref="root" class="pdf-continuous-scroll" @scroll.passive="scroll">
     <section v-for="number in pages" :key="number" :data-page="number" class="continuous-page" :style="style(number)" :aria-label="`第 ${number} 页`">
       <PdfContinuousPage v-if="near.has(number)" :document="document" :page="number" :pdf-id="pdfId" :revision="revision" :width="available.width" :height="available.height" :zoom="zoom" :active="page === number" :crop-enabled="cropEnabled"
-        @crop="crops[number] = $event" @size="setSize(number, $event)" @text-ready="page === number && emit('text-ready', $event)" @scale="emit('scale', $event)" />
+        @crop="crops[number] = $event" @size="setSize(number, $event)" @text-ready="page === number && emit('text-ready', $event)" @scale="emit('scale', $event)" @load-error="emit('load-error', $event)" />
     </section>
   </div>
 </template>

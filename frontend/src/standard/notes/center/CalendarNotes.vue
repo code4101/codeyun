@@ -511,7 +511,7 @@
         :disabled="codexDiaryImporting"
         @click="importCodexDiaryFromContextMenu"
       >
-        添加 Codex 总结日记
+        整理灵网日记
       </button>
       </template>
     </div>
@@ -1041,7 +1041,7 @@ const createNoteFromContextMenu = async (format: 'html' | 'plate' = 'html') => {
 
 const isCodexDiaryImportActive = (status: string | undefined | null) => status === 'pending' || status === 'running';
 const showCodexDiaryImportError = async (message?: string | null) => {
-  await ElMessageBox.alert(message || 'Codex 总结日记导入失败', 'Codex 总结日记导入失败', {
+  await ElMessageBox.alert(message || '灵网日记导入失败', '灵网日记导入失败', {
     confirmButtonText: '知道了',
     type: 'error'
   }).catch(() => undefined);
@@ -1054,7 +1054,7 @@ const waitForCodexDiaryImportRun = async (runId: string): Promise<CodexDiaryImpo
     poll: () => fetchCodexDiaryImportRun(runId),
     isRunning: (run) => isCodexDiaryImportActive(run.status),
     getUpdatedAt: (run) => run.heartbeat_at ?? run.updated_at,
-    getError: (run) => run.status === 'failed' ? (run.error_message || 'Codex 总结日记导入失败') : '',
+    getError: (run) => run.status === 'failed' ? (run.error_message || '灵网日记导入失败') : '',
     pollIntervalMs: CODEX_DIARY_IMPORT_POLL_INTERVAL_MS,
     idleTimeoutMs: CODEX_DIARY_IMPORT_WAIT_TIMEOUT_MS,
   });
@@ -1080,16 +1080,16 @@ const startCodexDiaryImport = async (date: Date, confirmDuplicate = false): Prom
     if (typeof detail === 'object' && detail?.code === 'active_import') {
       const activeRunId = typeof detail.run_id === 'string' ? detail.run_id.trim() : '';
       if (activeRunId) {
-        ElMessage.info(detail.message || 'Codex 总结日记仍在导入中，继续等待当前任务');
+        ElMessage.info(detail.message || '灵网日记仍在导入中，继续等待当前任务');
         return await fetchCodexDiaryImportRun(activeRunId);
       }
-      await showCodexDiaryImportError(detail.message || '该日期的 Codex 总结日记仍在导入中，请稍后再试。');
+      await showCodexDiaryImportError(detail.message || '该日期的 灵网日记仍在导入中，请稍后再试。');
       return null;
     }
     if (maybeError.response?.status === 409 && !confirmDuplicate) {
       const message = typeof detail === 'object' && detail?.message
         ? detail.message
-        : '该日期已导入过 Codex 总结日记，继续会重复生成一批新节点。';
+        : '该日期已导入过 灵网日记，继续会重复生成一批新节点。';
       try {
         await ElMessageBox.confirm(message, '重复导入确认', {
           confirmButtonText: '继续导入',
@@ -1116,18 +1116,18 @@ const importCodexDiaryForDay = async (date: Date) => {
   try {
     const startedRun = await startCodexDiaryImport(targetDate);
     if (!startedRun) return;
-    ElMessage.info('正在导入 Codex 总结日记');
+    ElMessage.info('正在导入 灵网日记');
     const completedRun = await waitForCodexDiaryImportRun(startedRun.id);
     if (completedRun.status === 'failed') {
       await showCodexDiaryImportError(completedRun.error_message);
       return;
     }
     if (isCodexDiaryImportActive(completedRun.status)) {
-      ElMessage.warning('Codex 总结日记仍在运行，请稍后刷新日历查看结果');
+      ElMessage.warning('灵网日记仍在运行，请稍后刷新日历查看结果');
       return;
     }
     if (completedRun.status !== 'completed') {
-      await showCodexDiaryImportError(completedRun.error_message || `Codex 总结日记状态异常：${completedRun.status}`);
+      await showCodexDiaryImportError(completedRun.error_message || `灵网日记状态异常：${completedRun.status}`);
       return;
     }
     clearCalendarQueryCache();
@@ -1137,7 +1137,7 @@ const importCodexDiaryForDay = async (date: Date) => {
       currentNoteId.value = noteKey(completedRun.created_note_ids[0]);
       ElMessage.success(completedRun.stage_label || `已创建 ${completedRun.created_note_ids.length} 个节点`);
     } else {
-      ElMessage.info(completedRun.stage_label || '当天没有可导入的 Codex 会话记录');
+      ElMessage.info(completedRun.stage_label || '当天没有可导入的 灵网任务记录');
     }
   } catch (error) {
     const maybeError = error as {

@@ -1,3 +1,9 @@
+"""Reloadable cluster service adapter: authorization, local dispatch and remote HTTP.
+
+Shared management operations, token storage and runtimes remain stable providers.
+Each request owns its remote call; replacing routes neither retries submissions
+nor starts/stops a worker. Assembly belongs to LOCAL_APIS, not standard.register.
+"""
 from __future__ import annotations
 
 from typing import Any
@@ -7,18 +13,8 @@ import requests
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session
 
-from backend.api.services import (
-    ServiceTokenCreateRequest,
-    ServiceTokenUpdateRequest,
-    build_service_docs_response,
-    build_service_summary_response,
-    control_create_token,
-    control_delete_token,
-    control_list_tokens,
-    control_reveal_token,
-    control_reset_ocr_service,
-    control_update_token,
-)
+from backend.core.services import management
+from backend.core.services.management import ServiceTokenCreateRequest, ServiceTokenUpdateRequest
 from backend.core.access.auth import get_current_user_from_token
 from backend.core.access.feature_access_guard import ensure_feature_access
 from backend.core.devices.http_proxy import REMOTE_DEVICE_DIRECT_PROXIES
@@ -126,7 +122,7 @@ def get_entry_service_summary(
     entry = _get_entry_or_404(session, current_user, entry_id)
     service_keys = _normalize_service_keys(keys)
     if entry.mode == "local":
-        return build_service_summary_response(session, service_keys=service_keys)
+        return management.build_service_summary_response(session, service_keys=service_keys)
     path = "/summary"
     if service_keys:
         path = f"{path}?{urlencode([('keys', key) for key in service_keys])}"
@@ -142,7 +138,7 @@ def reset_entry_ocr_service(
     entry = _get_entry_or_404(session, current_user, entry_id)
     _require_admin(current_user)
     if entry.mode == "local":
-        return control_reset_ocr_service()
+        return management.reset_ocr()
     return _proxy_service_control(entry, "POST", "/ocr/reset")
 
 
@@ -154,7 +150,7 @@ def get_entry_service_docs(
 ):
     entry = _get_entry_or_404(session, current_user, entry_id)
     if entry.mode == "local":
-        return build_service_docs_response()
+        return management.build_service_docs_response()
     return _proxy_service_control(entry, "GET", "/docs")
 
 
@@ -167,7 +163,7 @@ def list_entry_service_tokens(
     entry = _get_entry_or_404(session, current_user, entry_id)
     _require_admin(current_user)
     if entry.mode == "local":
-        return control_list_tokens(session)
+        return management.list_tokens(session)
     return _proxy_service_control(entry, "GET", "/tokens")
 
 
@@ -181,7 +177,7 @@ def create_entry_service_token(
     entry = _get_entry_or_404(session, current_user, entry_id)
     _require_admin(current_user)
     if entry.mode == "local":
-        return control_create_token(req, session)
+        return management.create_token(req, session)
     return _proxy_service_control(entry, "POST", "/tokens", json_body=req.model_dump())
 
 
@@ -195,7 +191,7 @@ def reveal_entry_service_token(
     entry = _get_entry_or_404(session, current_user, entry_id)
     _require_admin(current_user)
     if entry.mode == "local":
-        return control_reveal_token(token_id, session)
+        return management.reveal_token(token_id, session)
     return _proxy_service_control(entry, "GET", f"/tokens/{token_id}/reveal")
 
 
@@ -210,7 +206,7 @@ def update_entry_service_token(
     entry = _get_entry_or_404(session, current_user, entry_id)
     _require_admin(current_user)
     if entry.mode == "local":
-        return control_update_token(token_id, req, session)
+        return management.update_token(token_id, req, session)
     return _proxy_service_control(entry, "PATCH", f"/tokens/{token_id}", json_body=req.model_dump(exclude_unset=True))
 
 
@@ -224,5 +220,5 @@ def delete_entry_service_token(
     entry = _get_entry_or_404(session, current_user, entry_id)
     _require_admin(current_user)
     if entry.mode == "local":
-        return control_delete_token(token_id, session)
+        return management.delete_token(token_id, session)
     return _proxy_service_control(entry, "DELETE", f"/tokens/{token_id}")

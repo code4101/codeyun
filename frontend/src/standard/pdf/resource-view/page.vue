@@ -104,10 +104,10 @@
           :precision="0"
           :controls="false"
           controls-position="right"
-          :disabled="!pdfDocument"
+          :disabled="!canNavigate"
           @change="handlePageInputChange"
         />
-        <span class="page-total">/ {{ pageCount || '--' }}</span>
+        <span class="page-total">/ {{ knownPageCount || '--' }}</span>
         <el-button
           :icon="ArrowRight"
           aria-label="下一页"
@@ -177,7 +177,7 @@
       </HorizontalToolbar>
         <PdfPageFind :surface="searchSurface" :enabled="readingView === 'pdf'" :request="pageFindRequest" />
         <PdfSectionReader ref="ocrReader" :entries="outlineEntries" :outline-ids="chapterOutline.items.map(item => item.id)" :scope-id="chapterOutline.scopeId" :total="pageCount || documentDetail?.metadata.page_count || 0" @source="readingView = 'pdf'; goToPage($event)" @location="handleOcrLocation" v-if="documentDetail" v-show="readingView === 'ocr'" :pdf-id="documentDetail.id" :page="currentPage" :active="readingView === 'ocr'" :revision="documentDetail.content_hash || ''" />
-        <div v-if="readerErrorText || errorText" v-show="readingView === 'pdf'" class="reader-empty">
+        <div v-if="errorText || (readerErrorText && !previewAvailable)" v-show="readingView === 'pdf'" class="reader-empty">
           <el-empty :description="readerErrorText || errorText" />
           <el-button
             v-if="readerErrorText && documentDetail"
@@ -187,19 +187,20 @@
             @click="reloadContentUrl"
           >重新加载</el-button>
         </div>
+        <PdfPreviewReader v-else-if="!pdfDocument && previewAvailable && documentDetail" v-show="readingView === 'pdf'"
+          :pdf-id="documentDetail.id" :page="currentPage" :total="knownPageCount" :columns="pageColumns" :fit="immersive" />
         <PdfFacingPages v-else-if="immersive && pageColumns === 2 && pdfDocument && documentDetail" v-show="readingView === 'pdf'"
           :document="pdfDocument" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''"
           :page="currentPage" :crop-enabled="cropEnabled"
-          @text-ready="searchSurface = $event ? { root: $event } : null" @scale="renderedZoomPercent = $event" />
+          @text-ready="searchSurface = $event ? { root: $event } : null" @scale="renderedZoomPercent = $event" @load-error="handlePdfPageError" />
         <PdfContinuousReader v-else-if="!immersive && sectionRange && pdfDocument && documentDetail" v-show="readingView === 'pdf'" ref="continuousReader"
           :document="pdfDocument" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''"
           :start="sectionRange.start" :end="sectionRange.end" :page="currentPage" :zoom="zoom" :crop-enabled="cropEnabled"
-          @page="handleContinuousPage" @text-ready="searchSurface = $event ? { root: $event } : null" @scale="renderedZoomPercent = $event" />
+          @page="handleContinuousPage" @text-ready="searchSurface = $event ? { root: $event } : null" @scale="renderedZoomPercent = $event" @load-error="handlePdfPageError" />
         <div v-else v-show="readingView === 'pdf'" class="pdf-page-scroll">
           <div class="pdf-page-shell" :class="{ 'is-rendering': pageRendering }">
             <PdfPageCrop :enabled="cropEnabled" :revision="pdfTextViewport">
-            <img v-if="bootstrapPreview && !renderedPage" :src="bootstrapPreview" class="bootstrap-preview" alt="当前页预览" />
-            <canvas v-show="!bootstrapPreview || renderedPage > 0" ref="canvasRef" class="pdf-canvas" />
+            <canvas ref="canvasRef" class="pdf-canvas" />
             <PdfTextAnnotationLayer
               v-if="documentDetail && pdfTextContent && pdfTextViewport"
               :pdf-id="documentDetail.id"
@@ -211,10 +212,13 @@
               @text-ready="searchSurface = $event ? {root: $event} : null"
             />
             </PdfPageCrop>
-            <div v-if="(contentLoading || pageRendering) && !bootstrapPreview" class="reader-loading">
+            <div v-if="contentLoading || pageRendering" class="reader-loading">
               {{ contentLoading ? 'PDF 加载中' : '页面渲染中' }}
             </div>
           </div>
+        </div>
+        <div v-if="readerErrorText && previewAvailable && readingView === 'pdf'" class="pdf-preview-warning" role="status">
+          原文件加载失败，当前以页面预览阅读。<button :disabled="contentLoading" @click="reloadContentUrl">重新加载原文件</button>
         </div>
       </section>
       </template>
@@ -262,6 +266,8 @@ import { useReaderTreeSplit } from '../library/useReaderTreeSplit'
 import { pdfChapterOutline } from './pdfChapterOutline'
 import PdfContinuousReader from './PdfContinuousReader.vue'
 import PdfFacingPages from './PdfFacingPages.vue'
+import PdfPreviewReader from './PdfPreviewReader.vue'
+import { createPdfContentRecovery } from './pdfContentRecovery'
 import { spreadStart, turnSpread, useReaderPresentation } from '../library/readerPresentation'
 import PdfPageCrop from './PdfPageCrop.vue'
 import { pdfSectionRange } from './pdfSectionRange'
@@ -309,7 +315,6 @@ import {
   renewPdfReaderLease,
   savePdfOutline,
 
-  fetchPdfPagePreview,
   type PdfOutlineEntry,
   clearMyPdfPageNotes,
   fetchPdfContentUrl,
@@ -449,8 +454,6 @@ const outlineRevision = ref('');
 const outlineSaving = ref(false);
 const outlineCanEmbed = ref(false);
 const canEditOutline = computed(() => ['editor', 'manager'].includes(documentDetail.value?.access.role || ''));
-const bootstrapPreview = ref('');
-let previewAbort: AbortController | null = null;
 let backgroundLoadTimer: number | null = null;
 let documentLoadVersion = 0;
 const outlineLoading = ref(false);
@@ -496,17 +499,24 @@ function togglePageCrop() {
 const canManageAccess = computed(() => Boolean(documentDetail.value?.access.capabilities.can_manage_access));
 const canUsePageNotes = computed(() => Boolean(documentDetail.value?.access.capabilities.can_update_page_notes));
 const canEditPageNote = computed(() => canUsePageNotes.value && (pageNote.value?.can_edit ?? true));
-const pageInputMax = computed(() => Math.max(pageCount.value || currentPage.value || 1, 1));
-const canGoPrevious = computed(() => Boolean(pdfDocument.value && spreadStart(currentPage.value - 1, pageColumns.value) > 0 && !pageRendering.value));
+const readerUser = useUserStore();
+const contentRecovery = createPdfContentRecovery();
+let contentRenewTimer: ReturnType<typeof setTimeout> | undefined;
+let contentReload: { generation: number; promise: Promise<void> } | undefined;
+const knownPageCount = computed(() => pageCount.value || documentDetail.value?.metadata.page_count || 0);
+const previewAvailable = computed(() => Boolean(readerUser.user?.id && documentDetail.value?.metadata.status === 'ready' && knownPageCount.value));
+const canNavigate = computed(() => Boolean(pdfDocument.value || previewAvailable.value));
+const pageInputMax = computed(() => Math.max(knownPageCount.value || currentPage.value || 1, 1));
+const canGoPrevious = computed(() => Boolean(canNavigate.value && spreadStart(currentPage.value - 1, pageColumns.value) > 0 && !pageRendering.value));
 const canGoNext = computed(() => Boolean(
-  pdfDocument.value
-  && pageCount.value > 0
-  && spreadStart(currentPage.value - 1, pageColumns.value) + pageColumns.value < pageCount.value
+  canNavigate.value
+  && knownPageCount.value > 0
+  && spreadStart(currentPage.value - 1, pageColumns.value) + pageColumns.value < knownPageCount.value
   && !pageRendering.value,
 ));
 const canGoRandomPage = computed(() => Boolean(
-  pdfDocument.value
-  && pageCount.value > 1
+  canNavigate.value
+  && knownPageCount.value > 1
   && !pageRendering.value,
 ));
 const canZoomOut = computed(() => Boolean(
@@ -565,7 +575,7 @@ function formatBytes(value?: number | null) {
 }
 
 function clampPage(value: number) {
-  const upper = Math.max(pageCount.value || value || 1, 1);
+  const upper = Math.max(knownPageCount.value || value || 1, 1);
   return Math.min(Math.max(Math.floor(value || 1), 1), upper);
 }
 
@@ -700,6 +710,16 @@ async function setZoomValue(nextZoom: string, anchor: ZoomAnchor | null = null) 
 
 async function renderCurrentPage(options?: { persist?: boolean }) {
   await nextTick();
+  // 双页由 PdfFacingPages 自己渲染；退出单页时取消旧 canvas 任务，
+  // 避免残留的 busy 状态阻止双页翻页，并继续保存双页阅读进度。
+  if (immersive.value && pageColumns.value === 2) {
+    renderVersion++;
+    renderTask?.cancel();
+    renderTask = null;
+    pageRendering.value = false;
+    if (options?.persist !== false) scheduleReaderStateSave();
+    return;
+  }
   if (sectionRange.value && pdfDocument.value && !immersive.value) {
     await nextTick();
     if (options?.persist !== false) scheduleReaderStateSave();
@@ -749,7 +769,8 @@ async function renderCurrentPage(options?: { persist?: boolean }) {
       viewport: cssViewport,
       transform: outputScale === 1 ? undefined : [outputScale, 0, 0, outputScale, 0, 0],
     });
-    const textContentPromise = page.getTextContent();
+    // 扫描图片渲染与可选文本层独立；文本提取失败不能抹掉已渲染页面。
+    const textContentPromise = page.getTextContent().catch(() => null);
     renderTask = task;
     await task.promise;
     if (version !== renderVersion) return;
@@ -764,6 +785,7 @@ async function renderCurrentPage(options?: { persist?: boolean }) {
     }
   } catch (error) {
     if (version !== renderVersion || error instanceof RenderingCancelledException) return;
+    if (handlePdfPageError(error)) return;
     console.warn('Failed to render PDF page:', error);
     readerErrorText.value = 'PDF 页面渲染失败';
   } finally {
@@ -819,24 +841,6 @@ async function changeOutline(entries: PdfOutlineEntry[]) {
 }
 
 
-function clearBootstrapPreview() {
-  previewAbort?.abort();
-  previewAbort = null;
-  if (bootstrapPreview.value) URL.revokeObjectURL(bootstrapPreview.value);
-  bootstrapPreview.value = '';
-}
-
-function showBootstrapPreview(id: number, page: number) {
-  clearBootstrapPreview();
-  const controller = new AbortController();
-  previewAbort = controller;
-  void fetchPdfPagePreview(id, page, controller.signal).then(blob => {
-    if (!controller.signal.aborted && documentDetail.value?.id === id && !renderedPage.value) {
-      bootstrapPreview.value = URL.createObjectURL(blob);
-    }
-  }).catch(() => { /* Preview is optional; the PDF remains the source of truth. */ });
-}
-
 function pdfCacheKey() {
   const userId = useUserStore().user?.id;
   const detail = documentDetail.value;
@@ -845,12 +849,11 @@ function pdfCacheKey() {
 
 async function loadPdfContent(url: string): Promise<boolean> {
   const generation = documentLoadVersion;
-  await destroyPdfRuntime();
+  // 先同步摘除旧运行时，再独立建立新连接。PDF.js 销毁会等待旧 worker/请求收尾，
+  // 断流时不能让该等待阻塞重连；旧渲染任务已取消且受 renderVersion 隔离。
+  void destroyPdfRuntime();
   if (generation !== documentLoadVersion) return false;
   const cacheKey = pdfCacheKey();
-  if (documentDetail.value && canUsePageNotes.value) {
-    showBootstrapPreview(documentDetail.value.id, currentPage.value);
-  }
   if (!url) return false;
 
   contentLoading.value = true;
@@ -878,7 +881,6 @@ async function loadPdfContent(url: string): Promise<boolean> {
     await nextTick();
     await renderCurrentPage({ persist: false });
     if (generation !== documentLoadVersion) return false;
-    clearBootstrapPreview();
     if (!cached && (documentDetail.value?.size_bytes ?? Infinity) <= 100 * 1024 * 1024) {
       // User-visible page first. PDF.js reuses its range buffers when filling in
       // the rest, then IndexedDB makes subsequent opens independent of signed URLs.
@@ -905,6 +907,8 @@ async function loadPdfContent(url: string): Promise<boolean> {
 }
 
 async function loadPdfDocument() {
+  clearTimeout(contentRenewTimer);
+  contentRecovery.reset();
   bookSearchScope.value = null;
   pageFindRequest.value = null;
   searchNavigationVersion++;
@@ -913,7 +917,6 @@ async function loadPdfDocument() {
   outlineEntries.value = [];
   outlineLoading.value = true;
   outlineErrorText.value = '';
-  clearBootstrapPreview();
   flushPendingPageNoteSave();
   resetPageNoteState();
   if (pdfId.value == null) {
@@ -957,7 +960,30 @@ async function loadPdfDocument() {
   }
 }
 
-async function reloadContentUrl() {
+function reloadContentUrl(): Promise<void> {
+  const generation = documentLoadVersion;
+  if (contentReload?.generation === generation) return contentReload.promise;
+  const promise = loadFreshContent().finally(() => {
+    if (contentReload?.promise === promise) contentReload = undefined;
+  });
+  contentReload = { generation, promise };
+  return promise;
+}
+
+function refreshExpiringContent() {
+  if (document.visibilityState === 'hidden' || (workspaceTab && !workspaceTab.active.value)) return;
+  if (contentRecovery.due()) void reloadContentUrl();
+}
+
+function handlePdfPageError(error: unknown): boolean {
+  if (contentReload || (workspaceTab && !workspaceTab.active.value) || !contentRecovery.recover(error)) return false;
+  // 重启导致的断流、签名过期都要取得新 URL 和新 PDF.js 运行时；重试旧 page 无法修复。
+  void reloadContentUrl();
+  return true;
+}
+
+async function loadFreshContent() {
+  clearTimeout(contentRenewTimer);
   if (!documentDetail.value) return;
   const id = documentDetail.value.id;
   const generation = documentLoadVersion;
@@ -969,8 +995,10 @@ async function reloadContentUrl() {
       const result = await fetchPdfContentUrl(id);
       if (generation !== documentLoadVersion) return;
       contentUrl.value = result.url;
+      contentRecovery.renewed(result.expires_in);
       if (await loadPdfContent(result.url)) {
         contentLoading.value = false;
+        contentRenewTimer = setTimeout(refreshExpiringContent, contentRecovery.delay());
         return;
       }
     } catch (error) {
@@ -1174,8 +1202,18 @@ async function goToPage(page: number) {
     currentPage.value = page; ocrContextPage.value = page;
     await nextTick(); await ocrReader.value?.scrollToPage(page); return;
   }
-  if (!pdfDocument.value) return;
+  if (!canNavigate.value) return;
   const nextPage = clampPage(page);
+  if (!pdfDocument.value) {
+    currentPage.value = nextPage;
+    scheduleReaderStateSave();
+    return;
+  }
+  if (contentRecovery.due()) {
+    currentPage.value = nextPage;
+    await reloadContentUrl();
+    return;
+  }
   if (sectionRange.value && !immersive.value) {
     if (nextPage >= sectionRange.value.start && nextPage <= sectionRange.value.end) {
       currentPage.value = nextPage;
@@ -1194,22 +1232,22 @@ async function goToPage(page: number) {
 
 function goPreviousPage() {
   if (!canGoPrevious.value) return;
-  void goToPage(turnSpread(currentPage.value, pageCount.value, -1, pageColumns.value));
+  void goToPage(turnSpread(currentPage.value, knownPageCount.value, -1, pageColumns.value));
 }
 
 function goNextPage() {
   if (!canGoNext.value) return;
-  void goToPage(turnSpread(currentPage.value, pageCount.value, 1, pageColumns.value));
+  void goToPage(turnSpread(currentPage.value, knownPageCount.value, 1, pageColumns.value));
 }
 
 watch(() => workspaceTab?.active.value ?? true, active => {
   if (active && presentation) presentation.turn.value = direction => direction < 0 ? goPreviousPage() : goNextPage()
 }, { immediate: true });
-watch(() => [currentPage.value, pageCount.value, pageColumns.value, workspaceTab?.active.value], () => {
+watch(() => [currentPage.value, knownPageCount.value, pageColumns.value, workspaceTab?.active.value, contentLoading.value, readerErrorText.value], () => {
   if (!presentation || (workspaceTab && !workspaceTab.active.value)) return;
   const first = spreadStart(currentPage.value - 1, pageColumns.value) + 1;
-  const last = Math.min(pageCount.value, first + pageColumns.value - 1);
-  presentation.status.value = pageCount.value ? `${first === last ? first : `${first}–${last}`} / ${pageCount.value}` : '';
+  const last = Math.min(knownPageCount.value, first + pageColumns.value - 1);
+  presentation.status.value = knownPageCount.value ? `${first === last ? first : `${first}–${last}`} / ${knownPageCount.value}` : readerErrorText.value ? '加载失败' : '正在加载…';
 }, { immediate: true });
 watch(() => [immersive.value, pageColumns.value], async () => {
   if (workspaceTab && !workspaceTab.active.value) return;
@@ -1244,7 +1282,7 @@ function handleReaderKeydown(event: KeyboardEvent) {
 
 function goRandomPage() {
   if (!canGoRandomPage.value) return;
-  const count = Math.max(pageCount.value || 1, 1);
+  const count = Math.max(knownPageCount.value || 1, 1);
   let targetPage = Math.floor(Math.random() * count) + 1;
   if (count > 1 && targetPage === currentPage.value) {
     targetPage = (targetPage % count) + 1;
@@ -1365,7 +1403,7 @@ watch(pdfId, () => {
 
 watch(() => workspaceTab?.active.value, active => {
   if (!workspaceTab) return;
-  if (active) void refreshReaderLayout();
+  if (active) { refreshExpiringContent(); void refreshReaderLayout(); }
   else { void persistReaderState(); flushPendingPageNoteSave(); }
 });
 
@@ -1377,6 +1415,8 @@ function renewReaderLease() {
 onMounted(() => {
   readerLeaseTimer = setInterval(renewReaderLease, 120000);
   window.addEventListener('keydown', handleReaderKeydown);
+  document.addEventListener('visibilitychange', refreshExpiringContent);
+  window.addEventListener('online', refreshExpiringContent);
   resizeObserver = new ResizeObserver(() => {
     if (workspaceTab && !workspaceTab.active.value) return;
     if (stageRef.value?.closest('.is-resizing')) return;
@@ -1393,9 +1433,11 @@ onMounted(() => {
 onBeforeUnmount(() => {
   void persistReaderState();
   clearInterval(readerLeaseTimer);
+  clearTimeout(contentRenewTimer);
   documentLoadVersion += 1;
-  clearBootstrapPreview();
   window.removeEventListener('keydown', handleReaderKeydown);
+  document.removeEventListener('visibilitychange', refreshExpiringContent);
+  window.removeEventListener('online', refreshExpiringContent);
   if (stateSaveTimer != null) {
     window.clearTimeout(stateSaveTimer);
     stateSaveTimer = null;
@@ -1412,7 +1454,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.bootstrap-preview { display: block; max-width: 100%; max-height: calc(100vh - 130px); object-fit: contain; }
 .pdf-resource-page {
   box-sizing: border-box;
   display: flex;
@@ -1448,7 +1489,9 @@ onBeforeUnmount(() => {
 .pdf-extra-tools { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
 .pdf-tools-toggle { display: none; }
 .outline-empty { font-size: 12px; color: var(--reader-muted); }
-.pdf-canvas, .bootstrap-preview { filter: var(--preview-page-filter); }
+.pdf-canvas { filter: var(--preview-page-filter); }
+.pdf-preview-warning { flex: none; padding: 5px 10px; font-size: 12px; color: var(--reader-muted); }
+.pdf-preview-warning button { font: inherit; cursor: pointer; }
 
 .pdf-toolbar-right {
   justify-content: flex-end;

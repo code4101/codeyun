@@ -1334,6 +1334,7 @@ codex_diary_import_scheduler = BackgroundScheduler()
 
 class CodexDiaryImportRunRequest(BaseModel):
     date: str
+    source_kind: Literal['codex', 'lingnet'] = 'codex'
     entry_ids: List[str] = Field(default_factory=list)
     confirm_duplicate: bool = False
     replace_existing: bool = Field(default=False, description="重新生成已有分类的标题和正文，保留节点及进度、时间、阶段等属性")
@@ -1365,6 +1366,10 @@ class CodexDiaryImportRunRead(BaseModel):
     created_at: float
     finished_at: Optional[float] = None
     updated_at: float
+
+
+class DiaryImportRunRequest(CodexDiaryImportRunRequest):
+    source_kind: Literal['codex', 'lingnet'] = 'lingnet'
 
 
 class NoteMetadataFeedbackOptimizationRunRequest(BaseModel):
@@ -1454,6 +1459,9 @@ def _collect_codex_diary_source(
     user_id: int | None,
     session: Session,
 ) -> dict[str, Any]:
+    if root_identity.get('source_kind') == 'lingnet':
+        from backend.core.notes.lingnet_diary import collect_source
+        return collect_source(target_date_text, user_id=user_id)
     return collect_multi_codex_daily_summary_source(
         entry_specs,
         root_identity,
@@ -4082,6 +4090,8 @@ def _build_codex_diary_ai_user_prompt(source: dict[str, Any], blocks: list[dict[
         payload_blocks.append(
             {
                 "block_key": block.get("block_key"),
+                **({'task_title': block['series']['title'], 'folder': block['series']['folder_name']}
+                   if block.get('source_kind') == 'lingnet' else {}),
                 "note_categories": block.get("note_categories"),
                 "category_key": block.get("category_key"),
                 "category_label": block.get("category_label"),
@@ -4142,6 +4152,8 @@ def _draft_codex_diary_blocks_with_ai(
             continue
         evidence = []
         for index, records in enumerate(batches):
+            if report_progress := source.get('_diary_progress'):
+                report_progress(f'提炼 {block["title"]} {index + 1}/{len(batches)}')
             partial = {**block, "block_key": f"{block['block_key']}:part-{index}", "records": records}
             draft = _draft_codex_diary_blocks_once(
                 {**source, "diary_partial": True}, [partial], current_user=current_user, session=session,
@@ -4201,6 +4213,15 @@ def _draft_codex_diary_blocks_once(
         return blocks
     generation_options: dict[str, Any] = {"response_format": "json"}
     system_prompt = _build_codex_diary_ai_system_prompt()
+    if source.get('source_kind') == 'lingnet':
+        system_prompt += ('\n本次按灵网长期任务分组，不是按分类混合事项。每个 block 是一个任务系列当天的进展。'
+                          '标题原样使用输入任务标题，不另起标题。正文优先写当天发生的变化、已经验证的结果、明确遗留。'
+                          '已完成的每条以前缀“完成：”，仍待处理或受阻的以前缀“待续：”，形成判断以前缀“结论：”。'
+                          '不要复述历史交接提示，不把计划、过程播报或没有完成证据的工作写成已完成。'
+                          '不要把同一轮中的所有问题都视为已解决；中断轮次和仅有过程的记录必须保留待核验状态。')
+        system_prompt += 'completed 仅表示该轮回复结束，不代表工作已完成；完成判断必须以正文里的验证证据为准。'
+        system_prompt += ('临时发布包、截图、探针和测试产物的非阻断清理不写入日记。'
+                          '待续只列用户确实要求且仍有未完成证据的事项；永久下线、已经取消或仅供历史说明的内容不另造待办。')
     if str(runtime["provider"]) in LEGACY_DEEPSEEK_PROVIDER_IDS:
         # DS supports required function calls but rejects json_schema response
         # formats. Use a return-only tool to constrain the draft's actual shape.
@@ -4286,7 +4307,8 @@ def _draft_codex_diary_blocks_once(
         draft = draft_by_key.get(block_key)
         if draft is None:
             raise ValueError(f"AI 日记草案缺少 block：{block_key}")
-        title = _normalize_codex_diary_ai_title(draft.get("title"))
+        title = (block['series']['title'] if block.get('source_kind') == 'lingnet'
+                 else _normalize_codex_diary_ai_title(draft.get("title")))
         if not title:
             raise ValueError(f"AI 日记草案标题无效：{block_key}")
         summary_items = _normalize_codex_diary_ai_summary_items(
@@ -4294,7 +4316,7 @@ def _draft_codex_diary_blocks_once(
         )
         if not summary_items:
             raise ValueError(f"AI 日记草案正文为空：{block_key}")
-        block["title"] = title
+        block["title"] = block['series']['title'] if block.get('source_kind') == 'lingnet' else title
         block["summary_items"] = summary_items
         block["lifecycle_stage"] = "done" if draft.get("lifecycle_stage") == "done" else "doing"
     cache[cache_key] = [
@@ -4397,6 +4419,16 @@ def _build_codex_diary_body_html(block: dict[str, Any]) -> str:
     start_text = _format_codex_diary_time(block["start_at"])
     end_text = _format_codex_diary_time(block["end_at"])
     minutes = _codex_diary_duration_minutes(block.get("duration_seconds"))
+    if block.get('source_kind') == 'lingnet':
+        series = block['series']
+        items = block.get('summary_items') or []
+        body = '<ol>' + ''.join(f'<li>{html.escape(str(item))}</li>' for item in items) + '</ol>'
+        # Link uses the same public session route as the workbench, not a local file.
+        href = f'/cluster/lingnet#sessions/{series["ai"]}/{series["session_id"]}'
+        cutoff = f' · 截至 {_format_codex_diary_time(block["snapshot_at"])}' if block.get('partial_day') and block.get('snapshot_at') else ''
+        return (f'<p><strong>{html.escape(series["folder_name"])}</strong></p>{body}'
+                f'<p>灵网 · <a href="{html.escape(href, quote=True)}">原会话</a>'
+                f' · {len(records)} 轮 · {minutes} 分钟 · {start_text}–{end_text}{cutoff}</p>')
     lines = ["<ol>"]
     ai_summary_items = [
         _strip_codex_diary_item_number_prefix(item)
@@ -4728,6 +4760,9 @@ def _codex_diary_note_start_at(run: CodexDiaryImportRun, block: dict[str, Any]) 
 
 def _build_codex_diary_source_result(run: CodexDiaryImportRun, source: dict[str, Any]) -> dict[str, Any]:
     result = {
+        'source_kind': source.get('source_kind', 'codex'),
+        **({k: source.get(k) for k in ('snapshot_at', 'partial_day')} if source.get('source_kind') == 'lingnet' else {}),
+        **({'series': source['series']} if source.get('source_kind') == 'lingnet' else {}),
         "thread_count": run.source_thread_count,
         "turn_count": run.source_turn_count,
         "user_message_count": run.source_user_message_count,
@@ -4743,6 +4778,7 @@ def _build_codex_diary_blocks_result(blocks: list[dict[str, Any]]) -> list[dict[
     return [
         {
             "block_key": block.get("block_key"),
+            **({'series': block['series']} if block.get('source_kind') == 'lingnet' else {}),
             "title": block.get("title"),
             "note_categories": block.get("note_categories"),
             "category_key": block.get("category_key"),
@@ -4823,6 +4859,98 @@ def _mark_codex_diary_import_run_failed(
         pass
 
 
+def _build_lingnet_diary_blocks(source: dict, *, user_id: int, session: Session) -> list[dict]:
+    from backend.core.notes.lingnet_diary import build_blocks
+    palette = _load_note_type_palette_items(user_id, session) or _default_note_type_palette_items()
+    categories = {}
+    colors = ['#409eff', '#67c23a', '#9b6bcc', '#e6a23c', '#36a3a8', '#6979c9']
+    for series in source['series']:
+        folder, label = series['folder_id'], series['folder_name']
+        item = next((p for p in palette if p['key'] == f'lingnet-folder-{folder}'), None)
+        if item is not None:
+            item['label'] = label
+        else:
+            item = next((p for p in palette if p['label'] == label), None)
+        if item is None:
+            item = {'key': f'lingnet-folder-{folder}', 'label': label,
+                    'color': colors[int(hashlib.sha1(folder.encode()).hexdigest()[:8], 16) % len(colors)],
+                    'description': '灵网任务分组', 'order': len(palette), 'builtin': False}
+            palette.append(item)
+        categories[folder] = item['key']
+    if categories:
+        key = build_note_category_palette_setting_key(user_id)
+        row = session.get(AppSetting, key) or AppSetting(key=key)
+        row.value = {'items': _normalize_note_type_palette_items(palette)}
+        row.updated_at = time.time()
+        session.add(row)
+    return build_blocks(source, categories)
+
+
+def _write_lingnet_diary_blocks(session: Session, *, user: User, run: CodexDiaryImportRun, blocks: list[dict]) -> None:
+    """Atomic day replacement; preserve manual notes and snapshot every old report.
+
+    Same-series notes are updated in place. Superseded legacy AI reports are
+    soft archived only after all drafts succeed; their bodies, IDs and edges
+    remain recoverable. Generation failure never partially replaces a day.
+    """
+    from backend.core.notes.lingnet_diary import SOURCE_FIELD, source_metadata
+    _, day_start, day_end = _parse_codex_diary_date(run.diary_date)
+    existing = session.exec(select(NoteNode).where(NoteNode.user_id == user.id, NoteNode.start_at >= day_start,
+                                                  NoteNode.start_at < day_end, _active_note_condition())).all()
+    existing = [n for n in existing if _get_custom_field_value(n.custom_fields, CODEX_DIARY_DATE_FIELD) == run.diary_date]
+    by_series = {_get_custom_field_value(n.custom_fields, SOURCE_FIELD)['id']: n for n in existing
+                 if isinstance(_get_custom_field_value(n.custom_fields, SOURCE_FIELD), dict)}
+    snapshots = [n.model_dump(mode='json', warnings=False) for n in existing]
+    written = []
+    for block in blocks:
+        metadata = source_metadata(block, date=run.diary_date)
+        note = by_series.get(metadata['id'])
+        if note is None:
+            note = _create_codex_diary_note(session, current_user=user, run=run, block=block)
+        else:
+            fields = {'title': block['series']['title'], 'content': _build_codex_diary_body_html(block),
+                      'start_at': _codex_diary_note_start_at(run, block),
+                      **_build_legacy_fields_from_taxonomy(block['note_categories'], block['category_key'],
+                          note.note_form or 'note', note.note_scene or NOTE_SCENE_DEFAULT, block['lifecycle_stage'])}
+            _append_note_history(note, fields, int(time.time()))
+            for key, value in fields.items():
+                setattr(note, key, value)
+            note.version = max(int(note.version or 1), 1) + 1
+        source_threads = sorted({r['thread_id'] for r in block['records']})
+        replacement_fields = {SOURCE_FIELD: ['json', metadata], CODEX_DIARY_RUN_ID_FIELD: ['string', run.id],
+                              CODEX_DIARY_SCOPE_FIELD: ['string', run.scope_key], CODEX_DIARY_BLOCK_FIELD: ['string', block['block_key']],
+                              CODEX_DIARY_SOURCE_THREADS_FIELD: ['json', source_threads],
+                              CODEX_DIARY_WORKLOG_FIELD: ['json', _build_codex_diary_worklog(run, block, source_thread_ids=source_threads)]}
+        note.custom_fields = [f for f in (note.custom_fields or []) if f[0] not in replacement_fields] + [[k, *v] for k, v in replacement_fields.items()]
+        note.custom_fields = _apply_completion_progress_expr_to_note_data(
+            {'custom_fields': note.custom_fields, 'completion_progress_expr': _build_codex_diary_completion_progress_expr(block)}, []
+        )['custom_fields']
+        note.updated_at = time.time()
+        session.add(note)
+        session.flush()
+        written.append(_note_public_id(note))
+    archived = []
+    if run.replace_existing:
+        for note in existing:
+            if _note_public_id(note) not in written:
+                note.deleted_at = time.time()
+                note.deleted_by_user_id = user.id
+                note.updated_at = time.time()
+                note.version = max(int(note.version or 1), 1) + 1
+                session.add(note)
+                archived.append(_note_public_id(note))
+    run.created_note_ids, run.created_note_count = written, len(written)
+    run.result_json = {**(run.result_json or {}), 'source_kind': 'lingnet', 'blocks': _build_codex_diary_blocks_result(blocks),
+                       'previous_reports': snapshots, 'archived_note_ids': archived,
+                       'replaced_note_count': sum(metadata_id in by_series for metadata_id in [b['series']['id'] for b in blocks])}
+    flag_modified(run, 'result_json')
+    run.status, run.stage = 'completed', 'completed'
+    run.stage_label = f'已整理 {len(written)} 个灵网任务，归档 {len(archived)} 个旧报告'
+    run.finished_at = run.updated_at = run.heartbeat_at = time.time()
+    session.add(run)
+    session.commit()
+
+
 def _run_codex_diary_import_worker(
     db_bind: Any,
     *,
@@ -4868,7 +4996,8 @@ def _run_codex_diary_import_worker(
         if run is None or user is None:
             return
         try:
-            _touch_codex_diary_run(session, run, status="running", stage="collecting", stage_label="读取 Codex 来源")
+            is_lingnet = root_identity.get('source_kind') == 'lingnet'
+            _touch_codex_diary_run(session, run, status="running", stage="collecting", stage_label="读取灵网任务来源" if is_lingnet else "读取 Codex 来源")
             source = _collect_codex_diary_source(
                 entry_specs,
                 root_identity,
@@ -4892,17 +5021,21 @@ def _run_codex_diary_import_worker(
                 }
                 run.status = "completed"
                 run.stage = "empty"
-                run.stage_label = "当天没有可导入的 Codex 会话记录"
+                run.stage_label = "当天没有可整理的灵网任务记录" if is_lingnet else "当天没有可导入的 Codex 会话记录"
                 run.finished_at = time.time()
                 run.updated_at = run.finished_at
                 run.heartbeat_at = run.finished_at
                 session.add(run)
+                if is_lingnet and run.replace_existing:
+                    _write_lingnet_diary_blocks(session, user=user, run=run, blocks=[])
+                    return
                 session.commit()
                 return
 
             start_heartbeat()
-            _touch_codex_diary_run(session, run, status="running", stage="splitting", stage_label="按问答事务分类并聚合节点")
-            blocks = _build_codex_diary_blocks(source, user_id=user_id, session=session, current_user=user, run=run)
+            _touch_codex_diary_run(session, run, status="running", stage="splitting", stage_label="按灵网任务系列归并进展" if is_lingnet else "按问答事务分类并聚合节点")
+            blocks = (_build_lingnet_diary_blocks(source, user_id=user_id, session=session) if is_lingnet else
+                      _build_codex_diary_blocks(source, user_id=user_id, session=session, current_user=user, run=run))
 
             draft_runtime = resolve_ai_app_runtime_config(
                 session=session,
@@ -4910,6 +5043,10 @@ def _run_codex_diary_import_worker(
                 app_id=AI_APP_CODEX_DIARY,
             )
             _touch_codex_diary_run(session, run, status="running", stage="drafting", stage_label="调用 AI 生成日记草案")
+            if is_lingnet:
+                source['_diary_progress'] = lambda label: _touch_codex_diary_run(
+                    session, run, status='running', stage='drafting', stage_label=label,
+                )
             blocks = _draft_codex_diary_blocks_in_batches(source, blocks, current_user=user, session=session, run=run)
 
             session.refresh(run)
@@ -4919,15 +5056,15 @@ def _run_codex_diary_import_worker(
             created_note_ids: list[str] = list(run.created_note_ids or [])
             draft_fallback_events = list((run.result_json or {}).get("draft_fallback_events") or [])
             classification_fallback_events = list((run.result_json or {}).get("classification_fallback_events") or [])
-            draft_generator = "category-evidence-json-v2"
+            draft_generator = "lingnet-task-evidence-v1" if is_lingnet else "category-evidence-json-v2"
             run.result_json = {
                 **({"execution": run.result_json["execution"]} if (run.result_json or {}).get("execution") else {}),
                 "prompt_version": CODEX_DIARY_PROMPT_VERSION,
                 "draft_generator": draft_generator,
                 "draft_provider": str(draft_runtime.get("provider") or ""),
                 "draft_model": str(draft_runtime.get("model") or ""),
-                "classification_provider": str(draft_runtime.get("provider") or ""),
-                "classification_model": str(draft_runtime.get("model") or ""),
+                "classification_provider": 'lingnet-folder' if is_lingnet else str(draft_runtime.get("provider") or ""),
+                "classification_model": '' if is_lingnet else str(draft_runtime.get("model") or ""),
                 "classification_fallback_events": classification_fallback_events,
                 "draft_fallback_events": draft_fallback_events,
                 "source": _build_codex_diary_source_result(run, source),
@@ -4938,6 +5075,10 @@ def _run_codex_diary_import_worker(
             run.result_json = {**(run.result_json or {}), "replaced_note_count": 0}
             session.add(run)
             session.commit()
+
+            if is_lingnet:
+                _write_lingnet_diary_blocks(session, user=user, run=run, blocks=blocks)
+                return
 
             total_blocks = len(blocks)
             for index, block in enumerate(blocks, start=1):
@@ -7884,14 +8025,20 @@ def _create_codex_diary_import_run_record(
     replace_existing: bool = False,
     skip_duplicate: bool = False,
     skip_active: bool = False,
+    source_kind: str = 'codex',
 ) -> tuple[CodexDiaryImportRun, list[dict[str, Any]], dict[str, str], bool]:
     diary_date, day_start_at, day_end_at = _parse_codex_diary_date(diary_date_text)
-    entries = _get_codex_diary_entries(session, current_user, entry_ids)
-    if not entries:
-        raise HTTPException(status_code=400, detail="没有可用于导入的设备")
-
-    entry_specs = _snapshot_codex_diary_entries(entries)
-    scope_key, root_identity = _build_codex_diary_scope_identity(entry_specs)
+    if source_kind == 'lingnet':
+        from backend.core.devices.device import get_device_id
+        scope_key = f'lingnet:{get_device_id()}:owner:{current_user.id}'
+        entry_specs = []
+        root_identity = {'root_key': scope_key, 'root_dir': '灵网个人任务会话', 'source_kind': 'lingnet'}
+    else:
+        entries = _get_codex_diary_entries(session, current_user, entry_ids)
+        if not entries:
+            raise HTTPException(status_code=400, detail="没有可用于导入的设备")
+        entry_specs = _snapshot_codex_diary_entries(entries)
+        scope_key, root_identity = _build_codex_diary_scope_identity(entry_specs)
     active_run = session.exec(
         select(CodexDiaryImportRun)
         .where(CodexDiaryImportRun.user_id == current_user.id)
@@ -7925,7 +8072,14 @@ def _create_codex_diary_import_run_record(
     )
 
     now = time.time()
-    if duplicate_note_ids and not confirm_duplicate and not replace_existing:
+    if source_kind == 'lingnet' and skip_duplicate and duplicate_note_ids:
+        from backend.core.notes.lingnet_diary import SOURCE_FIELD
+        previous = load_notes_by_refs(session, current_user.id, duplicate_note_ids)
+        if any((_get_custom_field_value(n.custom_fields, SOURCE_FIELD) or {}).get('partial_day') for n in previous.values()):
+            # A daytime preview is not the final yesterday report. The next
+            # scheduled run must add late work instead of skipping the date.
+            replace_existing = True
+    if duplicate_note_ids and not confirm_duplicate and not replace_existing and (source_kind != 'lingnet' or skip_duplicate):
         if not skip_duplicate:
             raise _build_codex_diary_duplicate_http_error(
                 duplicate_note_ids,
@@ -7991,6 +8145,7 @@ def create_codex_diary_import_run(
         entry_ids=req.entry_ids,
         confirm_duplicate=bool(req.confirm_duplicate),
         replace_existing=bool(req.replace_existing),
+        source_kind=req.source_kind,
     )
 
     if should_run:
@@ -8040,6 +8195,13 @@ def create_codex_diary_import_run(
     return _serialize_codex_diary_import_run(run, current_user=current_user, session=session)
 
 
+@router.post('/diary/import-runs', response_model=CodexDiaryImportRunRead)
+def create_diary_import_run(req: DiaryImportRunRequest, current_user: User = Depends(get_current_active_user),
+                            session: Session = Depends(get_session)):
+    """Default daily report source is Lingnet; the old Codex endpoint stays compatible."""
+    return create_codex_diary_import_run(req, current_user=current_user, session=session)
+
+
 def _codex_diary_yesterday_text(now: datetime | None = None) -> str:
     timezone = ZoneInfo(CODEX_DIARY_TIMEZONE)
     reference = now.astimezone(timezone) if now is not None else datetime.now(timezone)
@@ -8077,9 +8239,13 @@ def run_codex_diary_auto_import_job(
     results: list[dict[str, Any]] = []
 
     with Session(db_bind) as session:
+        from lingnet.diary import diary_owners
+        from backend.core.settings import get_settings
+        owners = diary_owners(get_settings().data_dir / 'lingnet', date=target_date)
         users = session.exec(
             select(User)
             .where(User.is_active == True)  # noqa: E712
+            .where(User.id.in_([int(owner) for owner in owners if owner.isdigit()]))
             .order_by(User.id)
         ).all()
         for user in users:
@@ -8100,6 +8266,7 @@ def run_codex_diary_auto_import_job(
                     confirm_duplicate=False,
                     skip_duplicate=True,
                     skip_active=True,
+                    source_kind='lingnet',
                 )
             except HTTPException as exc:
                 detail = getattr(exc, "detail", None)
@@ -8162,6 +8329,27 @@ def run_codex_diary_auto_import_job(
     }
 
 
+def rebuild_lingnet_diary_day(db_bind: Any, *, user_id: int, date: str) -> dict[str, Any]:
+    """Local maintenance API: generate first, then atomically replace that day's AI reports.
+
+    Manual notes and dates outside the request are untouched. Reruns retain each
+    logical task's node ID. Prior reports remain in the run snapshot and trash.
+    """
+    with Session(db_bind) as session:
+        user = session.get(User, user_id)
+        if user is None or not user.is_active:
+            raise ValueError('日记账号不存在或未启用')
+        run, entries, identity, should_run = _create_codex_diary_import_run_record(
+            session, current_user=user, diary_date_text=date, source_kind='lingnet', replace_existing=True,
+        )
+        run_id = run.id
+    if should_run:
+        _run_codex_diary_import_worker(db_bind, run_id=run_id, user_id=user_id, entry_specs=entries, root_identity=identity)
+    with Session(db_bind) as session:
+        run = session.get(CodexDiaryImportRun, run_id)
+        return _serialize_codex_diary_import_run(run, current_user=session.get(User, user_id), session=session)
+
+
 def maybe_enqueue_codex_diary_yesterday_import(*, trigger_reason: str = "scheduled") -> str | None:
     if _codex_diary_queue_has_active_task():
         return None
@@ -8205,6 +8393,7 @@ def shutdown_codex_diary_import_scheduler() -> None:
         codex_diary_import_scheduler.shutdown(wait=False)
 
 
+@router.get("/diary/import-runs/{run_id}", response_model=CodexDiaryImportRunRead)
 @router.get("/codex-diary/import-runs/{run_id}", response_model=CodexDiaryImportRunRead)
 def get_codex_diary_import_run(
     run_id: str,

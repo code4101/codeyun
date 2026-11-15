@@ -9,7 +9,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from backend.api import services as services_api
+from backend.core.services import management as services_api
+from backend.api import service_ocr as ocr_api
+from backend.db import get_session
 from backend.core.ocr import preview as ocr_preview
 from backend.core.ocr.preview import OcrPreviewError, PaddleOcrServiceManager, _build_runtime_config
 from backend.core.access.service_tokens import SERVICE_SCOPE_OCR_PREDICT, create_service_access_token, list_service_access_tokens
@@ -27,12 +29,12 @@ def _build_session() -> Session:
 
 def _build_client(session: Session) -> TestClient:
     app = FastAPI()
-    app.include_router(services_api.router, prefix="/api/services")
+    app.include_router(ocr_api.router, prefix="/api/services/ocr")
 
     def override_get_session():
         yield session
 
-    app.dependency_overrides[services_api.get_session] = override_get_session
+    app.dependency_overrides[get_session] = override_get_session
     return TestClient(app)
 
 
@@ -63,7 +65,7 @@ def test_service_ocr_api_accepts_authorization_and_legacy_token_headers(monkeypa
             "document": _preview_document(),
         }
 
-    monkeypatch.setattr(services_api, "run_paddle_ocr_preview", fake_preview)
+    monkeypatch.setattr(ocr_api, "run_paddle_ocr_preview", fake_preview)
     client = _build_client(session)
     image = base64.b64encode(b"fake-png").decode("ascii")
 
@@ -87,7 +89,7 @@ def test_service_token_scope_and_enabled_state_are_enforced(monkeypatch: pytest.
     session = _build_session()
     no_scope = create_service_access_token(session, label="status-only", scopes=["services.ocr:status"])
     disabled = create_service_access_token(session, label="disabled", enabled=False)
-    monkeypatch.setattr(services_api, "run_paddle_ocr_preview", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(ocr_api, "run_paddle_ocr_preview", lambda *_args, **_kwargs: {})
     client = _build_client(session)
     image = base64.b64encode(b"fake-png").decode("ascii")
 
@@ -300,7 +302,7 @@ def test_batch_api_scope_order_and_limit(monkeypatch):
     allowed = create_service_access_token(session, label="batch")
     denied = create_service_access_token(session, label="status", scopes=["services.ocr:status"])
     client = _build_client(session)
-    monkeypatch.setattr(services_api, "run_paddle_ocr_batch", lambda paths, **kw:
+    monkeypatch.setattr(ocr_api, "run_paddle_ocr_batch", lambda paths, **kw:
         [{"document": {"value": p.read_bytes().decode()}} for p in paths])
     images = [base64.b64encode(v).decode() for v in (b"first", b"second")]
     headers = {"Authorization": "Bearer " + allowed["plaintext_value"]}

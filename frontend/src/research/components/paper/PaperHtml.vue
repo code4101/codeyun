@@ -12,6 +12,10 @@ import { badgesHtml, type PaperMetrics } from './paperBadges'
 import { paperAppearance } from './paperAppearance'
 import { anchorOf, paint, stripe, unpaint, type Highlight } from './highlights'
 import { localizeAuthorNames } from './authorNames'
+import { usePaperAttachments } from './usePaperAttachments'
+import type { FaqDraft, FaqSource } from './paperFaq'
+import { MESSAGE_ACTION_MIME } from '@lingnet/chat/messageActions'
+const PaperExplanation = defineAsyncComponent(() => import('./PaperExplanation.vue'))
 /** 问答浮层只在用户点开某段引用时出现；随它加载 Markdown 渲染器，网页正文首屏不背这部分成本。 */
 const QaPop = defineAsyncComponent(() => import('./QaPop.vue'))
 
@@ -20,9 +24,60 @@ const QaPop = defineAsyncComponent(() => import('./QaPop.vue'))
  * 左侧目录跟随滚动；引用 [12] 悬停看文献的中文标题和摘要（paper_refs.py → /papers/<id>/refs），点了在新标签读原文（站内 PDF，没下到就开出处）；图表编号互链。 */
 /** refBase：文献阅读页地址前缀（…/<榜>），缺省取当前 /paper 地址的上一级；在文献页里显示别的榜的论文时由外层给 */
 /** tocTo：给了就把目录传送进这个元素（论文工作台的左侧「目录」面板），没给（undefined）就排在正文左边 */
-const props = defineProps<{ paper: string; pdfUrl?: string; meta?: PaperMeta | null; canQuote?: boolean; refBase?: string; tocTo?: HTMLElement | null; threads?: QuoteThread[] }>()
+const props = defineProps<{ paper: string; pdfUrl?: string; meta?: PaperMeta | null; canQuote?: boolean; refBase?: string; tocTo?: HTMLElement | null; threads?: QuoteThread[]; attachmentDraft?: FaqDraft | null; attachmentDragging?: boolean }>()
 /** 选中文字点「引用」：交给外层挂到会话输入框上 */
-const emit = defineEmits<{ quote: [text: string, el: Element]; openThread: [t: QuoteThread]; ready: [] }>()
+const emit = defineEmits<{ quote: [text: string, el: Element]; openThread: [t: QuoteThread]; ready: []; attachmentDone: []; openSource: [source: FaqSource] }>()
+const attachments = usePaperAttachments(() => props.paper)
+const targetBlock = ref('')
+let attachmentScroll = 0
+let attachmentSpeed = 0
+function stopAttachmentScroll() { cancelAnimationFrame(attachmentScroll); attachmentScroll = 0; attachmentSpeed = 0 }
+function attachmentTarget(event: Event): HTMLElement | null {
+  return event.target instanceof Element ? event.target.closest<HTMLElement>('article > .p[id], article > .h[id], article > figure[id]') : null
+}
+async function attachAt(block: string) {
+  const draft = props.attachmentDraft
+  if (!draft || attachments.busy.value) return
+  targetBlock.value = ''
+  stopAttachmentScroll()
+  if (await attachments.attach(draft, block)) emit('attachmentDone')
+}
+function pickAttachment(event: MouseEvent) {
+  if (!props.attachmentDraft || props.attachmentDragging) return
+  const target = attachmentTarget(event)
+  if (!target) return
+  event.preventDefault(); event.stopImmediatePropagation()
+  void attachAt(target.id)
+}
+function scrollForAttachment() {
+  attachmentScroll = 0
+  if (!props.attachmentDraft || !attachmentSpeed) return
+  scrollerEl()?.scrollBy(0, attachmentSpeed)
+  attachmentScroll = requestAnimationFrame(scrollForAttachment)
+}
+function overAttachment(event: DragEvent) {
+  if (!props.attachmentDraft || !event.dataTransfer?.types.includes(MESSAGE_ACTION_MIME)) return
+  event.preventDefault(); event.dataTransfer.dropEffect = 'copy'
+  targetBlock.value = attachmentTarget(event)?.id || ''
+  const box = scrollerEl()?.getBoundingClientRect()
+  if (box) {
+    attachmentSpeed = event.clientY < box.top + 70 ? -12 : event.clientY > box.bottom - 70 ? 12 : 0
+    if (!attachmentScroll && attachmentSpeed) attachmentScroll = requestAnimationFrame(scrollForAttachment)
+  }
+}
+function dropAttachment(event: DragEvent) {
+  if (!props.attachmentDraft || !event.dataTransfer?.types.includes(MESSAGE_ACTION_MIME)) return
+  event.preventDefault(); event.stopPropagation(); stopAttachmentScroll()
+  const target = attachmentTarget(event)
+  if (target) void attachAt(target.id)
+}
+function leaveAttachment(event: DragEvent) {
+  if (!(event.relatedTarget instanceof Node) || !(event.currentTarget as HTMLElement).contains(event.relatedTarget)) { targetBlock.value = ''; stopAttachmentScroll() }
+}
+function cancelAttachment(event: KeyboardEvent) { if (event.key === 'Escape' && props.attachmentDraft) emit('attachmentDone') }
+watch(() => props.attachmentDraft, value => { if (!value) { targetBlock.value = ''; stopAttachmentScroll() } })
+onMounted(() => document.addEventListener('keydown', cancelAttachment))
+onBeforeUnmount(() => { stopAttachmentScroll(); document.removeEventListener('keydown', cancelAttachment) })
 
 interface Block {
   id: string; t: 'title' | 'h' | 'p' | 'fig' | 'table' | 'eq' | 'ref'
@@ -81,7 +136,7 @@ function ensureRefs(id = loadId): Promise<void> {
     refInfo.value = r.data
     refsLoadedFor = id
     const key = tip.value?.ref
-    if (key) tip.value = { ...tip.value, html: refTip(key) }
+    if (key && tip.value) tip.value = { ...tip.value, html: refTip(key) }
   }).catch(() => {
     // 参考文献是正文的增强信息；失败时保留已渲染正文和引用原文，不让整页报错。
   }).finally(() => {
@@ -798,7 +853,12 @@ function showRefTip(a: Element, id: string) {
 <template>
   <p v-if="error" class="status">论文加载失败：{{ error }}</p>
   <p v-else-if="!doc" class="loading">论文加载中…</p>
-  <div v-else ref="paperEl" class="paper" :class="[`m-${mode}`, { 'toc-out': tocTo !== undefined, 'w-narrow': width < 760, 'w-stack': width < 1000 }]" @click="onClick" @auxclick="e => e.button === 1 && openRef(e)" @mousedown="onDblDown" @mouseover="onOver" @mouseleave="!touch() && hideTipSoon(); lightSentence($event.target as HTMLElement)">
+  <div v-else ref="paperEl" class="paper" :class="[`m-${mode}`, { 'toc-out': tocTo !== undefined, 'w-narrow': width < 760, 'w-stack': width < 1000, 'attachment-picking': !!attachmentDraft }]" @click="onClick" @click.capture="pickAttachment" @dragover="overAttachment" @drop="dropAttachment" @dragleave="leaveAttachment" @auxclick="e => e.button === 1 && openRef(e)" @mousedown="onDblDown" @mouseover="onOver" @mouseleave="!touch() && hideTipSoon(); lightSentence($event.target as HTMLElement)">
+    <div v-if="attachmentDraft || attachments.error.value || attachments.undo.value" class="attachment-bar" role="status">
+      <template v-if="attachmentDraft"><span>{{ attachments.busy.value ? '正在保存讲解…' : attachmentDragging ? '拖到目标段落，松手附到正文' : '点击要附到的正文段落' }}</span><button type="button" @click="emit('attachmentDone')">取消</button></template>
+      <template v-else-if="attachments.undo.value"><span>已附到正文</span><button type="button" :disabled="attachments.busy.value" @click="attachments.detach(attachments.undo.value.entry, attachments.undo.value.block)">撤销</button><button type="button" aria-label="关闭提示" @click="attachments.undo.value = null">×</button></template>
+      <span v-if="attachments.error.value" class="attachment-error">{{ attachments.error.value }}</span>
+    </div>
     <ScrollRuler :root="paperEl ?? null" :sections="rulerSecs" :version="rulerVer" />
     <Teleport :to="tocTo || 'body'" :disabled="tocTo === undefined">
       <nav v-if="tocTo !== null" class="toc" :class="{ out: tocTo !== undefined }" @click="tocTo && onClick($event)">
@@ -837,11 +897,11 @@ function showRefTip(a: Element, id: string) {
             </li>
           </ol>
         </details>
-        <div v-else-if="b.t === 'h'" :id="b.id" class="h" :class="`l${b.level}`">
+        <div v-else-if="b.t === 'h'" :id="b.id" class="h" :class="[`l${b.level}`, { 'attachment-target': targetBlock === b.id }]">
           <template v-if="mode === 'both'"><div class="en" data-lang="en" v-html="b.en" /><div class="zh" data-lang="zh" v-html="zhOf(b)" /></template>
           <span v-else :data-lang="lang" v-html="mode === 'en' ? b.en : zhOf(b)" />
         </div>
-        <div v-else-if="b.t === 'p'" :id="b.id" class="p" :class="[{ li: b.li, open: opened.has(b.id), asked: threadsAt.has(b.id), same: b.en === zhOf(b) }, boxEdge.get(b.id)]"
+        <div v-else-if="b.t === 'p'" :id="b.id" class="p" :class="[{ li: b.li, open: opened.has(b.id), asked: threadsAt.has(b.id), same: b.en === zhOf(b), 'attachment-target': targetBlock === b.id }, boxEdge.get(b.id)]"
           @click="e => mode !== 'both' && !(e.target as HTMLElement).closest('a, mark[data-hl], sup.fn') && !hasSel() && toggle(b.id)">
           <template v-if="mode === 'both' && b.en !== zhOf(b)"><div class="en" data-lang="en" v-html="b.en" /><div class="zh" data-lang="zh" v-html="zhOf(b)" /></template>
           <template v-else>
@@ -851,7 +911,7 @@ function showRefTip(a: Element, id: string) {
           <button v-if="threadsAt.has(b.id)" type="button" class="qa-pin" :title="`这段被引用提问过 ${threadsAt.get(b.id)!.length} 次，点开看问答`" @click.stop="openQa(b.id, $event)">💬<span v-if="threadsAt.get(b.id)!.length > 1">{{ threadsAt.get(b.id)!.length }}</span></button>
         </div>
         <div v-else-if="b.t === 'eq'" :id="b.id" class="eq" v-html="b.html" />
-        <figure v-else :id="b.id" class="fig" :class="[{ asked: threadsAt.has(b.id) }, boxEdge.get(b.id)]">
+        <figure v-else :id="b.id" class="fig" :class="[{ asked: threadsAt.has(b.id), 'attachment-target': targetBlock === b.id }, boxEdge.get(b.id)]">
           <button v-if="threadsAt.has(b.id)" type="button" class="qa-pin" :title="`这张图表被引用提问过 ${threadsAt.get(b.id)!.length} 次，点开看问答`" @click.stop="openQa(b.id, $event)">💬<span v-if="threadsAt.get(b.id)!.length > 1">{{ threadsAt.get(b.id)!.length }}</span></button>
           <pre v-for="(c, k) in b.codes" :key="`c${k}`" class="code">{{ c }}</pre>
           <div v-if="b.svgs?.length" class="imgs"><div v-for="(g, k) in b.svgs" :key="k" class="svg" v-html="g" /></div>
@@ -863,6 +923,7 @@ function showRefTip(a: Element, id: string) {
             <div v-else><b>{{ b.tag }}</b> <span :data-lang="lang" v-html="mode === 'en' ? b.en : zhOf(b)" /></div>
           </figcaption>
         </figure>
+        <PaperExplanation v-for="item in attachments.byBlock.value.get(b.id) ?? []" :key="`${b.id}:${item.id}`" :item="item" :editable="attachments.editable.value" :busy="attachments.busy.value" @detach="attachments.detach(item, b.id)" @save="change => attachments.save(item, change)" @promote="attachments.save(item, { in_faq: true })" @source="source => emit('openSource', source)" />
       </template>
     </article>
     <Teleport to="body">
@@ -897,6 +958,7 @@ function showRefTip(a: Element, id: string) {
 </template>
 
 <style scoped>
+.attachment-bar{position:sticky;top:0;z-index:15;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 10px;margin-bottom:10px;border:1px solid #bfdbfe;border-radius:6px;background:#eff6ff;color:#1e40af;font-size:13px;line-height:1.5}.attachment-bar button{font:inherit;border:0;background:transparent;color:#2563eb;cursor:pointer;padding:2px 4px}.attachment-error{color:#b91c1c}.attachment-picking article>.p,.attachment-picking article>.h,.attachment-picking article>figure{cursor:copy;position:relative}.attachment-picking article>.p:hover,.attachment-picking article>.h:hover,.attachment-picking article>figure:hover,.paper article>.attachment-target{outline:2px solid #60a5fa;outline-offset:3px;background:#eff6ff!important}.paper article>.attachment-target::after{content:'放到此段下方';position:absolute;right:0;bottom:-4px;transform:translateY(100%);z-index:12;padding:2px 7px;border-radius:3px;background:#2563eb;color:#fff;font:12px/1.5 sans-serif;pointer-events:none}
 .status { color: #b91c1c; }
 .loading { color: #8a97a8; }
 .paper { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; color: #1f2937; }

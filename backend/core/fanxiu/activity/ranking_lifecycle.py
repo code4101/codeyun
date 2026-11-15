@@ -108,10 +108,13 @@ RANKING_TASK_REWARDS_TIME = time(21, 30)
 RANKING_TASK_REWARDS_ACTIVITY_TYPES = frozenset({
     "beast-abyss", "magic-invasion", "xutian-palace", "tiandi-yiju", "yunmeng-trial",
 })
-# Beast Abyss active execution is still under live R&D.  Keep its checkpoint
-# identities and executors available for explicit AI validation, but do not
-# publish them into the engineering Scheduler until the full branches pass.
-PRODUCTION_BEAST_ABYSS_ACTIVE_KINDS: frozenset[str] = frozenset()
+# Execution admission is separate from discovering a due business obligation.
+# Initialization/formal are candidates under the current AI-owned acceptance;
+# engineering is returned only after the original complete Job verifies them.
+# Unaccepted evening clearing still wakes the owner and escalates before input.
+PRODUCTION_BEAST_ABYSS_ACTIVE_KINDS: frozenset[str] = frozenset({
+    BEAST_ABYSS_INITIALIZATION_KIND, BEAST_ABYSS_FORMAL_KIND,
+})
 XIANMENG_ACTIVE_TIME = time(10, 0)
 TIANDI_YIJU_ACTIVE_TIME = time(10, 5)
 RESOURCE_FREE_GIFT_TIME = time(5, 10)
@@ -146,17 +149,17 @@ RESOURCE_FREE_GIFT_ACTIVITY_TYPES = frozenset({
 RANKING_CAPABILITY_STATUS = {
     "celebration-trade": "implemented_8_cross_native_default_trade",
     "shequn-lianti": "implemented_8_cross_task_goal_and_fourteen_rewards",
-    "beast-abyss": "implemented_exchange_tail_active_still_rnd",
+    "beast-abyss": "initialization_formal_acceptance_evening_clear_rnd",
     "tiandi-yiju": "implemented_active_and_idempotent_exchange_tail",
     # 日程发现与实例化已接入；实时社团榜、任务和资源采集仍待研发。
     "shequn-lingchong": "observed_unhandled",
     "shengxian-hui": "implemented_peak_final_qualifier_still_rnd",
 }
 
-# Production Scheduler allowlist.  Checkpoint definitions outside this list
-# remain available to explicit R&D Cells, but the unified gameplay-ranking Job
-# must never discover or wake for them until live idempotent acceptance has
-# promoted the capability here.
+# Accepted executor registry. Known deadline obligations (Beast Abyss and
+# exchange tails below) stay visible to scheduling even without an executor;
+# the formal owner reports the capability gap before issuing any game input.
+# Other research-only definitions remain outside production discovery.
 PRODUCTION_GAMEPLAY_EXCHANGE_TAIL_ACTIVITY_TYPES = frozenset({
     "xutian-palace",
     "beast-abyss",
@@ -189,6 +192,13 @@ PRODUCTION_GAMEPLAY_CHECKPOINT_KINDS = {
 
 def ranking_checkpoint_is_production(checkpoint: "RankingCheckpoint") -> bool:
     if checkpoint.family == "resource_rank":
+        return True
+    if checkpoint.activity_type == 'beast-abyss' and checkpoint.checkpoint_kind in {
+        BEAST_ABYSS_INITIALIZATION_KIND, BEAST_ABYSS_FORMAL_KIND,
+        BEAST_ABYSS_AUTO_CLEAR_KIND, BEAST_ABYSS_MANUAL_CLEAR_KIND,
+    }:
+        # Missing executors must remain scheduled obligations. The formal
+        # owner checks the execution allowlist and escalates before any input.
         return True
     if checkpoint.checkpoint_kind == RANKING_TASK_REWARDS_KIND:
         return checkpoint.activity_type in RANKING_TASK_REWARDS_ACTIVITY_TYPES
@@ -911,8 +921,6 @@ def checkpoints_for_occurrence(
     )
     if occurrence.activity_type == "beast-abyss":
         for checkpoint_kind, checkpoint_time in beast_checkpoints:
-            if checkpoint_kind not in PRODUCTION_BEAST_ABYSS_ACTIVE_KINDS:
-                continue
             due_at = _at(
                 business_day,
                 checkpoint_time,

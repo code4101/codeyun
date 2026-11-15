@@ -33,6 +33,79 @@ from backend.core.fanxiu.data_annotation.tasks.beast_abyss_task_rewards import (
 _LOGGER = logging.getLogger(__name__)
 
 
+class BeastAbyssAutoStalled(RuntimeError):
+    """Native counters stopped; the owner must stop/seal, never replay start."""
+
+
+def require_beast_auto_memory_headroom() -> dict[str, Any]:
+    """Escalate guest RAM pressure before authorizing any new native batch.
+
+    Android can kill the foreground game while ADB/device health stays green.
+    Keep at least one eighth of guest RAM (minimum 512 MiB) available. This
+    guard never stops/restarts a game or touches an already-running batch.
+    """
+    from backend.core.fanxiu.client.mumu_control import read_mumu_android_memory_snapshot
+    memory = read_mumu_android_memory_snapshot()
+    reserve = max(512 * 1024 * 1024, memory['total_bytes'] // 8)
+    if memory['available_bytes'] < reserve:
+        raise RuntimeError(f"兽渊启动前 Android 内存不足：可用{memory['available_bytes'] // 1048576}MiB，"
+                           f"安全预留{reserve // 1048576}MiB；未授权新批次，需维护恢复")
+    return {**memory, 'reserved_bytes': reserve}
+
+
+def clear_stale_beast_monster_event(context: Any, *, expected_event_id: int) -> Iterator[Any]:
+    """Reconcile one dead, unchallenged native event through its real UI.
+
+    Only a unique event with no previous challenge/CD is supported. The visible
+    detail must independently prove 0% soul HP. Unknown/live monsters remain
+    AI incidents; this never buys explorations or retries a live battle.
+    """
+    from backend.core.fanxiu.instrumentation.beast_abyss_runtime import read_beast_abyss_auto_progress_snapshot
+
+    native_monster: dict[str, Any] = {}
+
+    def event_present():
+        nonlocal native_monster
+        state = read_beast_abyss_auto_progress_snapshot(include_events=True)
+        if state['auto_requested']:
+            raise RuntimeError('陈旧妖兽恢复要求先停止并核对原批次')
+        monsters = state['events'].get('1001.0', state['events'].get('1001', []))
+        if not monsters:
+            return False
+        if (len(monsters) != 1 or monsters[0]['event'].get('id') != expected_event_id
+                or monsters[0].get('challengeTime') != 0 or monsters[0].get('status') != 0):
+            raise RuntimeError('陈旧妖兽恢复缺少唯一、未挑战且无CD的事件身份')
+        native_monster = monsters[0]
+        return True
+
+    if not event_present():
+        return {'status': 'already_cleared', 'event_id': expected_event_id}
+    yield from context.wait_click(657, '发现妖兽')
+    yield from context.wait_action_settle(0.5)
+    page = yield from context.wait_scene([657], wait=5)
+    rows = [row for row in context.ocr_lines(page.frame_data_url)
+            if '级' in str(row.get('text') or '') and 80 <= row['x'] < 590
+            and 430 <= row['y'] < 530]
+    if len(rows) != 1 or not event_present():
+        raise RuntimeError('陈旧妖兽恢复未对齐唯一可见事件行')
+    row = rows[0]
+    context.click_frame_point(657, row['x'] + row['w'] / 2, row['y'] + row['h'] / 2)
+    detail = yield from context.wait_scene([982], wait=5)
+    hp = context.ocr_text_in_shapes(982, ['命魂血量'], frame_data_url=detail.frame_data_url)
+    if (not event_present() or native_monster.get('hpSoul') != 0
+            or not (native_monster.get('hpSoulMax') or 0) > 0
+            or not re.fullmatch(r'命魂血量[：:]0(?:\.0+)?%', re.sub(r'\s+', '', hp))):
+        yield from context.wait_click(982, '稍后处理')
+        raise RuntimeError(f'停滞妖兽并非已死亡陈旧事件，保留调查：{hp}')
+    if not event_present():
+        raise RuntimeError('陈旧妖兽详情身份在动作前发生变化')
+    yield from context.wait_click(982, '前往挑战')
+    yield from context.wait_scene([657], wait=10)
+    if event_present():
+        raise RuntimeError('陈旧妖兽处理后原生事件仍存在，禁止重放')
+    return {'status': 'cleared', 'event_id': expected_event_id, 'visible_hp': hp}
+
+
 class BeastAbyssAutoTerminal(StrEnum):
     COMPLETED = "completed"
     RESOURCE_EXHAUSTED = "resource_exhausted"
@@ -655,7 +728,7 @@ def run_prepared_beast_abyss_native_auto(
                 progress_count, progress_changed_at = count, time.monotonic()
                 _LOGGER.info("兽渊原生自动进度 %s/%s", count, settings.requested_explores)
             elif time.monotonic() - progress_changed_at >= 180:
-                raise RuntimeError(f"兽渊原生自动连续180秒无进展，停在{count}/{settings.requested_explores}；保留现场与未结批次")
+                raise BeastAbyssAutoStalled(f"兽渊原生自动连续180秒无进展，停在{count}/{settings.requested_explores}；保留现场与未结批次")
             continue
         if scene_id == assets.completed_notice_scene_id:
             notice_text = context.ocr_text_in_shapes(

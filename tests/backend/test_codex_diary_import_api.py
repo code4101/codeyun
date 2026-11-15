@@ -1358,7 +1358,7 @@ def test_codex_diary_import_rejects_active_same_scope_run(
         raise AssertionError("expected active Codex diary import to be rejected")
 
 
-def test_codex_diary_auto_import_job_runs_existing_diary_flow_and_skips_duplicates(
+def test_diary_auto_import_job_uses_owned_lingnet_tasks_and_skips_duplicates(
     session: Session,
     engine,
     auth_user,
@@ -1366,16 +1366,24 @@ def test_codex_diary_auto_import_job_runs_existing_diary_flow_and_skips_duplicat
 ):
     entries = _create_device_entries(session, auth_user.id)
     collected_dates: list[str] = []
+    monkeypatch.setattr('lingnet.diary.diary_owners', lambda *a, **kw: {str(auth_user.id)})
+    monkeypatch.setattr('backend.api.notes.resolve_ai_app_runtime_config', lambda **kw: {'provider': 'test', 'model': 'test'})
 
     def fake_collect_source(entry_specs, root_identity, target_date_text, *, user_id, session):
         collected_dates.append(target_date_text)
         start_at = _ts(2026, 5, 4, 1, 30)
         return {
+            'source_kind': 'lingnet',
+            'series': [{'id': 'mf:codex:auto-diary', 'session_id': 'auto-diary', 'ai': 'codex',
+                        'title': '灵网任务日记', 'folder_id': 'docs', 'folder_name': '文档',
+                        'source_session_ids': ['auto-diary']}],
             "date": target_date_text,
             "timezone": ZoneInfo("Asia/Shanghai"),
             "type_items": [],
             "turn_records": [
                 {
+                    'logical_session_id': 'mf:codex:auto-diary', 'folder_id': 'docs', 'folder_name': '文档',
+                    'record_key': 'auto-turn', 'source_message_ids': ['user-message'],
                     "thread_id": f"{entries[0].entry_id}:auto-diary",
                     "thread_title": "后台 Codex 日记",
                     "project_label": "codeyun",

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-"""已验证的领奖列表：点首行安全区，以 OCR 观察条目推进，不读取 Runtime。"""
+"""领奖列表：适配器核准可领取，点击首行安全区并以 OCR 观察推进。"""
 
 import re
 from decimal import Decimal
 from collections.abc import Generator
-from typing import Any
+from typing import Any, Callable
 
 from backend.core.fanxiu.data_annotation.ocr_values import parse_ocr_values
 from backend.core.fanxiu.data_annotation.ocr_spatial import query_ocr_lines
@@ -59,6 +59,7 @@ def claim_task_rows_by_ocr(
     claimed_texts: tuple[str, ...] = ("已领取",),
     require_ratio_separator: bool = False,
     claimable_confirmations: int = 1,
+    progress_observer: Callable[[str], tuple[bool, str] | None] | None = None,
     click_settle_seconds: float = 3.0,
     no_change_confirmations: int = 3, max_clicks: int = 30,
 ) -> Generator[Any, None, dict[str, Any]]:
@@ -78,6 +79,9 @@ def claim_task_rows_by_ocr(
     离场的页面：要求完整比例，并用指定数量的新帧确认相同达标进度。
     progress_ocr_prefer_padded 仅在页面实测证明带上下文的进度裁剪更可靠时
     启用；仍按原进度 ROI、分数和完整比例解析，不扩展点击授权。
+    progress_observer 可由页面适配器提供：必须同时核验当前实例的原生
+    任务状态和画面首行身份，返回 (可领取, 稳定凭证)；未对齐返回 None，
+    继续原 OCR 判据。该回调不能点击，也不能仅按配置顺序猜测可领。
     """
     def task_page_frame():
         # 活动提醒等全局弹窗会盖住列表；经场景识别取帧，由其处理已登记
@@ -115,18 +119,19 @@ def claim_task_rows_by_ocr(
         for attempt in range(max_frames):
             context.clear_frame()
             frame = yield from task_page_frame()
+            native_progress = progress_observer(frame) if progress_observer else None
             # Some pages replace the requirement/progress strip with a badge
             # higher in the row after claiming. Its distinct ROI must not widen
             # numeric parsing to include the task-description text.
             claimed_badge = context.ocr_text_in_shapes(
                 scene_id, (claimed_shape,), padding=0, frame_data_url=frame, crop=True,
             ).strip() if claimed_shape else ""
-            source = "claimed_badge"
-            value = None
-            if claimed_badge in claimed_texts:
+            source = "native_task" if native_progress is not None else "claimed_badge"
+            value, text = native_progress if native_progress is not None else (None, '')
+            if value is None and claimed_badge in claimed_texts:
                 text = claimed_badge
                 value = False
-            elif progress_ocr_prefer_padded and progress_ocr_options is not None:
+            elif value is None and progress_ocr_prefer_padded and progress_ocr_options is not None:
                 text, value = read_padded_progress(frame)
                 source = "padded_progress"
             if value is None and progress_context_shape:
@@ -202,6 +207,10 @@ def claim_task_rows_by_ocr(
         for attempt in range(5):
             context.clear_frame()
             frame = yield from task_page_frame()
+            if progress_observer is not None:
+                observed = progress_observer(frame)
+                if observed is not None:
+                    return str(observed[1])
             if progress_context_shape:
                 # 小字号标题单独裁剪会丢失识别上下文；沿用行区域，
                 # 再按观察区筛选，避免把进度或奖励文字当作标题。

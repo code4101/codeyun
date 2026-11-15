@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { errorMessage, http } from '@/research/api/http'
 import MarkdownRenderer from '@/research/components/markdown/MarkdownRenderer.vue'
-import { emptyFaq, type FaqDraft, type FaqEntry, type FaqSource } from './paperFaq'
+import { emptyFaq, knowledgeChanged, PAPER_KNOWLEDGE_CHANGED, type FaqDraft, type FaqEntry, type FaqSource } from './paperFaq'
 
 const props = defineProps<{ paper: string; draft?: FaqDraft | null }>()
 const emit = defineEmits<{ consumed: []; openSource: [source: FaqSource] }>()
 const items = ref<FaqEntry[]>([])
+const allItems = ref<FaqEntry[]>([])
 const editable = ref(false), loading = ref(false), busy = ref(false)
 const error = ref(''), query = ref(''), expanded = ref('')
 const form = ref<FaqDraft | null>(null)
@@ -24,7 +25,7 @@ async function load() {
   try {
     const { data } = await http.get<{ items: FaqEntry[]; editable: boolean }>(endpoint())
     if (n !== generation) return
-    items.value = data.items; editable.value = data.editable
+    allItems.value = data.items; items.value = data.items.filter(item => item.in_faq !== false); editable.value = data.editable
     if (props.draft && editable.value) begin(props.draft)
   } catch (e) { if (n === generation) error.value = errorMessage(e) }
   finally { if (n === generation) loading.value = false }
@@ -32,11 +33,11 @@ async function load() {
 function begin(draft: FaqDraft = emptyFaq(), entry: FaqEntry | null = null) {
   // 再次操作已收录回答时直接编辑保存的版本，避免重复条目或丢掉用户的整理。
   if (!entry && draft.source.message_id) {
-    entry = items.value.find(item => item.source.message_id === draft.source.message_id
+    entry = allItems.value.find(item => item.source.message_id === draft.source.message_id
       && item.source.ai === draft.source.ai && item.source.session === draft.source.session) ?? null
     if (entry) draft = entry
   }
-  form.value = { question: draft.question, answer: draft.answer, evidence: draft.evidence, source: { ...draft.source } }
+  form.value = { ...draft, source: { ...draft.source }, in_faq: true }
   editing.value = entry; error.value = ''; emit('consumed')
 }
 watch(() => props.paper, () => { items.value = []; expanded.value = ''; query.value = ''; void load() }, { immediate: true })
@@ -52,7 +53,9 @@ async function save() {
       : await http.post<FaqEntry>(base, payload)
     if (props.paper !== paper) return
     items.value = [data, ...items.value.filter(item => item.id !== data.id)]
+    allItems.value = [data, ...allItems.value.filter(item => item.id !== data.id)]
     expanded.value = data.id; query.value = ''; form.value = null; editing.value = null
+    knowledgeChanged(paper)
   } catch (e) { if (props.paper === paper) error.value = errorMessage(e) }
   finally { busy.value = false }
 }
@@ -64,9 +67,15 @@ async function remove(item: FaqEntry) {
   try {
     await http.delete(`${base}/${item.id}`, { params: { base_version: item.version } })
     if (props.paper === paper) items.value = items.value.filter(row => row.id !== item.id)
+    knowledgeChanged(paper)
   } catch (e) { if (props.paper === paper) error.value = errorMessage(e) }
-  finally { busy.value = false }
+  finally { busy.value = false; void load() }
 }
+function onKnowledgeChanged(event: Event) {
+  if ((event as CustomEvent).detail === props.paper && !busy.value && !form.value) void load()
+}
+onMounted(() => window.addEventListener(PAPER_KNOWLEDGE_CHANGED, onKnowledgeChanged))
+onBeforeUnmount(() => window.removeEventListener(PAPER_KNOWLEDGE_CHANGED, onKnowledgeChanged))
 </script>
 
 <template>

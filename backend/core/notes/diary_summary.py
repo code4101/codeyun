@@ -21,6 +21,8 @@ def batch_diary_records(
             key: str(record.get(f"{key}_full", record.get(key)) or "")
             for key in ("user_request", "assistant_result")
         }
+        if not texts['assistant_result'] and record.get('assistant_process'):
+            texts['assistant_process'] = str(record['assistant_process'])
         part_count = max(1, *( (len(text) + text_limit - 1) // text_limit for text in texts.values()))
         for part in range(part_count):
             item = {
@@ -32,6 +34,7 @@ def batch_diary_records(
                 "project": record.get("project_label"),
                 "part": part + 1,
                 "part_count": part_count,
+                **{key: record[key] for key in ('completed', 'logical_session_id') if key in record},
                 **{key: text[part * text_limit:(part + 1) * text_limit] for key, text in texts.items()},
             }
             item_size = len(json.dumps(item, ensure_ascii=False))

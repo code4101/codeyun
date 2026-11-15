@@ -139,11 +139,12 @@ def claim_beast_abyss_task_rewards(
     context: Any,
     *,
     assets: BeastAbyssTaskRewardAssets = DEFAULT_BEAST_ABYSS_TASK_REWARD_ASSETS,
+    activity_id: int | None = None,
     click_settle_seconds: float = 3.0,
     no_change_confirmations: int = 3,
     max_clicks_per_tab: int = 30,
 ) -> Generator[Any, None, dict[str, Any]]:
-    """Claim every visible Beast Abyss reward tab without Runtime task IDs.
+    """Claim each tab, binding optional native facts to its visible first row.
 
     Unmet cultivation tasks navigate out of the activity when clicked. Read
     each first-row progress before clicking; the grey ``已完成`` row is the
@@ -179,12 +180,29 @@ def claim_beast_abyss_task_rewards(
             tab.center_y,
         )
         yield from context.wait_action_settle(0.8)
+        def native_progress(frame, subtype={'榜单': 1, '积分': 2, '修炼': 3}[tab.title]):
+            if activity_id is None:
+                return None
+            from backend.core.fanxiu.activity.beast_abyss_task_state import read_beast_task_head
+            head = read_beast_task_head(int(activity_id), subtype)
+            lines = context.ocr_lines_in_shapes(
+                assets.task_scene_id, [assets.first_row_shape],
+                frame_data_url=frame, crop=True, padding=0,
+            )
+            # 洲/渊 is the observed glyph variant on this verified page.
+            # Keep the entire task name, including its tier numeral, exact.
+            expected = _normalized_ocr_text(head['name']).replace('兽洲', '兽渊')
+            visible = [_normalized_ocr_text(row.get('text')).replace('兽洲', '兽渊') for row in lines]
+            if expected not in visible:
+                return None
+            return bool(head['claimable']), f"task:{head['task_id']}:claimable={head['claimable']}"
         result = yield from claim_task_rows_by_ocr(
             context, scene_id=assets.task_scene_id,
             first_row_shape=assets.first_row_shape, observer_shape=assets.observer_shape,
             progress_shape=assets.progress_shape, claimed_texts=("已完成",),
             claimed_shape=assets.claimed_shape,
             require_ratio_separator=True, claimable_confirmations=2,
+            progress_observer=native_progress if activity_id is not None else None,
             progress_context_shape=assets.first_row_shape,
             progress_ocr_options={'text_det_thresh': 0.2, 'text_det_box_thresh': 0.2},
             progress_ocr_padding=16, progress_ocr_min_score=0.7,

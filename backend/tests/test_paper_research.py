@@ -64,6 +64,21 @@ def test_author_store_searches_by_chinese_name_affiliation_and_paper(tmp_path, m
     assert {"shuyan-zhou", "frank-f-xu", "graham-neubig"} <= {item["id"] for item in by_paper}
 
 
+def test_author_searches_external_ids_without_treating_them_as_paper_names(tmp_path, monkeypatch):
+    from backend.core.paper_research import authors as author_store
+
+    monkeypatch.setattr(author_store, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    for query, author_id in [
+        ("reign12", "jingcheng-hu-deepseek"),
+        ("hu_jing_cheng", "jingcheng-hu-deepseek"),
+        ("0009-0007-6023-3155", "runqian-chen-deepseek"),
+        ("0009000760233155", "runqian-chen-deepseek"),
+    ]:
+        assert [item["id"] for item in author_store.search_authors(query=query)] == [author_id]
+
+    assert author_store.authors_for_paper("deepseek-v4-1-flash", ["REIGN12", "hu_jing_cheng"]) == {}
+
+
 def test_author_pages_preserve_total_and_reach_every_identity(tmp_path, monkeypatch):
     from backend.core.paper_research import authors as author_store
 

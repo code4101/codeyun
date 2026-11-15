@@ -1091,7 +1091,7 @@ def is_top_level_backend_config(root_dir, abs_path):
 
 
 def is_backend_watch_path(root_dir, path):
-    from backend.core.services.reload_policy import locally_reloadable
+    from backend.core.services.reload_policy import locally_reloadable, read_through_data
     abs_path = normalize_path(path)
     root_dir = normalize_path(root_dir)
 
@@ -1107,7 +1107,7 @@ def is_backend_watch_path(root_dir, path):
     if len(parts) >= 2 and parts[0] == "backend" and parts[1] == "tests":
         return False
 
-    if locally_reloadable(rel_path):
+    if locally_reloadable(rel_path) or read_through_data(rel_path):
         return False
 
     if parts[0] == "backend":
@@ -1130,6 +1130,13 @@ def iter_backend_watch_files(root_dir):
 
         if os.path.isfile(abs_target) and is_backend_watch_path(root_dir, abs_target):
             yield normalize_path(abs_target)
+    # Event filtering accepts every root .env variant; polling must notice their
+    # creation/removal too, not only the literal .env in BACKEND_WATCH_TARGETS.
+    for name in os.listdir(root_dir):
+        abs_path = os.path.join(root_dir, name)
+        if (name not in BACKEND_WATCH_TARGETS and os.path.isfile(abs_path)
+                and is_top_level_backend_config(root_dir, abs_path)):
+            yield normalize_path(abs_path)
 
 
 def build_backend_snapshot(root_dir):

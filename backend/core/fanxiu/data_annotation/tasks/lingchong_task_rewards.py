@@ -15,9 +15,11 @@ def claim_lingchong_preliminary_rewards(context, *, activity_id: int):
     from .shequn_lingchong_task_rewards import claim_shequn_lingchong_task_rewards
     from backend.core.fanxiu.data_annotation.ocr_spatial import group_ocr_tokens
 
-    if activity_id not in (1042911, 16042901):
+    preliminary = activity_id in LINGCHONG_PRELIMINARY_RANK_ADAPTER.activity_ids
+    cross = activity_id in LINGCHONG_CROSS_RANK_ADAPTER.activity_ids
+    if not (preliminary or cross):
         raise ValueError('灵宠基础任务奖励尚未绑定本活动布局')
-    adapter = (LINGCHONG_PRELIMINARY_RANK_ADAPTER if activity_id == 1042911
+    adapter = (LINGCHONG_PRELIMINARY_RANK_ADAPTER if preliminary
                else LINGCHONG_CROSS_RANK_ADAPTER)
     snapshot = read_lingchong_task_milestones(activity_id)
     state = snapshot.get('reward_state') or {}
@@ -45,7 +47,7 @@ def claim_lingchong_preliminary_rewards(context, *, activity_id: int):
     page = read_activity_rank_page_snapshot()
     if scene not in adapter.page_scene_ids or not page.get('complete') or page.get('activity_id') != activity_id:
         raise RuntimeError('灵宠领奖入口实例身份不符')
-    if activity_id == 16042901:
+    if cross:
         # 2026-10-08 live #938 -> #747, exact panel/tab identity below.
         yield from context.wait_click(scene, '任务页签')
     else:

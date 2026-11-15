@@ -413,6 +413,12 @@ def read_beast_abyss_auto_progress_snapshot(*, include_events: bool = False) -> 
                     summary["event"][key] = reader.long(event[key])
                 if key in row:
                     summary[key] = reader.long(row[key])
+            # BeastBattleView renders teamVO.hpSoul/hpSoulMax to two decimals.
+            # Preserve exact native zero alongside the rounded UI percentage.
+            team = _fields(reader, row.get('teamVO'))
+            for key in ('hpSoul', 'hpSoulMax'):
+                if key in team:
+                    summary[key] = reader.long(team[key])
             rows.append(summary)
         events[str(kind)] = rows
     return {"captured_at": datetime.now().astimezone().isoformat(timespec="seconds"),
