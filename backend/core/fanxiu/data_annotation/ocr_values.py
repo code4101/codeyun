@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from decimal import Decimal
 from typing import Any, Callable, TypeVar
 
 
@@ -13,6 +14,7 @@ def parse_ocr_values(
     *,
     expected_count: int | None = None,
     allow_extra_numbers: bool = False,
+    scale_units: bool = False,
 ) -> tuple[int, ...] | None:
     r"""Extract an ordered group of integer values from OCR text.
 
@@ -27,6 +29,11 @@ def parse_ocr_values(
     caller wanting every recognized value leaves it unset.  A count mismatch
     returns ``None``.  Proven broad OCR rows may opt into taking the final
     ``expected_count`` values with ``allow_extra_numbers=True``.
+
+    Resource-only ROIs may opt into ``scale_units``: decimal amounts and
+    万/亿/兆 are converted to integer base units. In that mode the whole ROI
+    must contain only amounts and separators; unknown units or fractional
+    base units return None. Never compare a displayed cost of 18万 as 18.
     """
 
     if expected_count is not None and expected_count < 1:
@@ -35,7 +42,17 @@ def parse_ocr_values(
         raise ValueError("allow_extra_numbers requires expected_count")
 
     normalized = unicodedata.normalize("NFKC", str(text or ""))
-    groups = re.findall(r"[0-9]+", normalized)
+    if scale_units:
+        pattern = r"([0-9]+(?:\.[0-9]+)?)\s*([万亿兆]?)"
+        if re.sub(pattern, "", normalized).strip(" /|丨\\\t\r\n"):
+            return None
+        factors = {"": 1, "万": 10**4, "亿": 10**8, "兆": 10**12}
+        amounts = [Decimal(number) * factors[unit] for number, unit in re.findall(pattern, normalized)]
+        if any(value != value.to_integral_value() for value in amounts):
+            return None
+        groups = [int(value) for value in amounts]
+    else:
+        groups = re.findall(r"[0-9]+", normalized)
     if not groups:
         return None
     if expected_count is not None and len(groups) != expected_count:

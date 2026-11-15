@@ -516,7 +516,7 @@ def _enqueue_attendance_summary() -> str:
 
 
 def _enqueue_codex_diary() -> str | None:
-    from backend.api.notes import maybe_enqueue_codex_diary_yesterday_import
+    from backend.core.notes.diary_management import maybe_enqueue_codex_diary_yesterday_import
 
     return maybe_enqueue_codex_diary_yesterday_import(trigger_reason="scheduled")
 

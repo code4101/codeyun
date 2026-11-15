@@ -9,6 +9,7 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from sqlalchemy.pool import StaticPool
 
 from backend.api import pdf_documents, skill_books
+from backend.core.library import skill_book_management as management
 from backend.api.pdf_documents import LIBRARY_BOOKSHELF_RESOURCE_TYPE
 from backend.models import (
     LibraryBookAsset,
@@ -195,7 +196,7 @@ def test_skill_book_scan_cache_reuses_unchanged_sources_and_invalidates_on_edit(
         scan_count += 1
         return real_scan(*args, **kwargs)
 
-    monkeypatch.setattr(skill_books, "_scan_skill_book", counted_scan)
+    monkeypatch.setattr(management, "_scan_skill_book", counted_scan)
     first_catalog, _lookup = skill_books._scan_skill_book_cached(tmp_path)
     second_catalog, _lookup = skill_books._scan_skill_book_cached(tmp_path)
 
@@ -427,7 +428,7 @@ def test_translation_sync_queues_english_chapters_without_editing_source(tmp_pat
     original = source_path.read_text(encoding="utf-8")
     monkeypatch.setenv("CODEYUN_SKILLS_ROOT", str(tmp_path))
     monkeypatch.setattr(
-        skill_books,
+        management,
         "resolve_ai_app_runtime_config",
         lambda **_kwargs: {"provider": "test", "model": "test"},
     )
@@ -437,7 +438,7 @@ def test_translation_sync_queues_english_chapters_without_editing_source(tmp_pat
         captured.update(kwargs)
         return SimpleNamespace(id="translation-task"), True
 
-    monkeypatch.setattr(skill_books, "submit_local_job_once", fake_submit_once)
+    monkeypatch.setattr(management, "submit_local_job_once", fake_submit_once)
     engine = _create_test_engine()
     with Session(engine, expire_on_commit=False) as session:
         owner = User(username="code4101", hashed_password="test")

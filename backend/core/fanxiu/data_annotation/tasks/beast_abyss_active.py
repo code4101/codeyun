@@ -2071,22 +2071,20 @@ def execute_beast_abyss_manual_clear_checkpoint(
     occurrence: Any,
 ) -> Iterator[Any]:
     del payload
-    _load_activity(occurrence)
+    activity = _load_activity(occurrence)
     context = runner._behavior_tree_context(
         ctx,
         ctx.get("asset_tree_path"),
         stop_event=stop_event,
     )
-    yield from _ensure_entry_surface(context)
+    yield from _enter_beast_abyss_occurrence_home(
+        context, occurrence, label="兽渊21:50手动清理", anchor=datetime.now().astimezone())
     yield from enter_beast_abyss_explore(
         context,
         DEFAULT_BEAST_ABYSS_NATIVE_AUTO_ASSETS,
     )
-    return {
-        "status": "blocked",
-        "phase": "manual_clear",
-        "message": "兽渊21:30后手动挑战动作尚缺本期可复验的战斗终态契约",
-    }
+    from .beast_abyss_manual import clear_manual_exploration
+    return (yield from clear_manual_exploration(context, occurrence, activity))
 
 
 def store_beast_abyss_final_rankings(activity_id: str) -> dict[str, Any]:

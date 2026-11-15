@@ -22,6 +22,13 @@ class LocalApi:
 
 
 LOCAL_APIS = (
+    LocalApi("backend/api/note_docs.py", "/api/note-docs", "note-docs"),
+    LocalApi("backend/api/notes.py", "/api/notes", "notes"),
+    LocalApi('backend/api/linux_do_books.py', '/api/linux-do-books', 'linux-do-books'),
+    LocalApi('backend/api/pdf_documents.py', '/api/pdf-documents', 'pdf-documents'),
+    LocalApi('backend/api/library_qa.py', '/api/library-qa', 'library-qa'),
+    LocalApi('backend/api/skill_books.py', '/api/skill-books', 'skill-books'),
+    LocalApi('backend/api/reader_workspace.py', '/api/reader-workspace', 'reader-workspace'),
     LocalApi('backend/api/library_annotations.py', '/api/library-annotations', 'library-annotations'),
     LocalApi('backend/api/library_reading_notes.py', '/api/library-reading-notes', 'library-reading-notes'),
     # Stateless adapters; shared stores, workers and auth retain their owners.

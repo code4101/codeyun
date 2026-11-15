@@ -17,7 +17,7 @@ import uuid
 
 from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute
-from starlette.routing import Mount
+from starlette.routing import Mount, WebSocketRoute
 
 from .reload_policy import LOCAL_APIS, LocalApi
 
@@ -34,13 +34,17 @@ def _within(path: str, prefix: str) -> bool:
 
 
 def validate_route_ownership(routes, prefix: str) -> None:
-    """Reserve a URL namespace, independent of HTTP method or route order.
+    """Reserve an HTTP namespace, independent of HTTP method or route order.
 
     Parameterized ancestor routes are conservatively treated as overlapping;
     dispatch order must not decide which owner receives a request. Other static
     routes outside this namespace remain untouched.
     """
     for route in routes:
+        # WebSocket scopes cannot consume HTTP requests. Keep host connections
+        # untouched; Mount remains ambiguous because it accepts both protocols.
+        if isinstance(route, WebSocketRoute):
+            continue
         path = getattr(route, 'path', '')
         fixed = (path.split('{', 1)[0].rsplit('/', 1)[0]
                  if '{' in path else path).rstrip('/')

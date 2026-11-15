@@ -2226,10 +2226,26 @@ class LundaoTaskMixin:
                     )
                 yield from context.wait_action_settle(0.5)
                 pending = yield from context.wait_scene(
-                    [*LUNDAO_SETTLEMENT_SCENE_IDS, 52, 53, 186, 329, 301, 302, 47], wait=5.0,
+                    [*LUNDAO_SETTLEMENT_SCENE_IDS, 52, 53, 186, 329, 301, 302, 372, 47], wait=5.0,
                     label="论道_座位：等待入座对话或实际入座结果",
                 )
                 scene_id, score = pending.scene_id, pending.score
+                # The dojo background can appear before the server's kick
+                # confirmation. Classify that delayed prompt on its own frame,
+                # using the same dedicated identity as the immediate branch.
+                # Closing generic #47 here used to cancel the kick and leave
+                # the Job waiting for a room change it had itself prevented.
+                scene_id = self._daily_lundao_kick_confirmation_identity(
+                    context, scene_id, pending.frame_data_url,
+                )
+                if scene_id == 372 and not empty_seat_transaction:
+                    dialogue_result = yield from self._confirm_daily_lundao_kick_request(
+                        context, start_scene=372, transaction_id=transaction_id,
+                    )
+                    scene_id, score = int(dialogue_result["scene_id"]), float(dialogue_result["score"])
+                    witness = dialogue_result.get("battle_replay") or {}
+                    battle_lost = battle_lost or replay_proves_defeat(witness, transaction_id)
+                    continue
                 if scene_id in {302, 47}:
                     # A late seat confirmation must be confirmed, not closed.
                     yield from self._handle_daily_lundao_seat_popup(
@@ -2475,8 +2491,9 @@ class LundaoTaskMixin:
         「确定」 only) lacks #302's 「当前道场」 identity and is classified as
         the generic #47 tip.  Layer 0 closes an unowned #47 via 「空白」, which
         cancels the seat while the Job keeps waiting for it.  Confirm only a
-        proven seat prompt; any other tip keeps the previous close action but
-        its text is logged as evidence first.
+        proven seat prompt; preserve any other tip for diagnosis. A generic
+        dismissal may cancel a delayed challenge confirmation or erase a
+        rejection receipt, so it cannot establish a seating result.
         """
         text = context.ocr_text(frame)
         self._log("detail", f"论道_座位：入座后弹窗 #{scene_id if scene_id is not None else 'unknown'}：{text[:160]}")
@@ -2488,8 +2505,6 @@ class LundaoTaskMixin:
         elif self._daily_lundao_text_is_seat_confirm_prompt(text):
             context.click_ocr_text(47, "确定", in_shapes=["确认区域"], frame_data_url=frame, match_mode="exact")
             self._log("action", "论道_座位：确认在该空位入座")
-        elif scene_id == 47:
-            context.click_shape_center(47, "空白")
         else:
             raise RuntimeError(f"论道_座位：#{scene_id} 未证明入座确认语义，保留现场，OCR={text[:160]}")
         yield from context.wait_action_settle(1.5)

@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from backend.api.notes import (
+from backend.core.notes.diary_management import (
     _annotate_codex_diary_record_category,
     _fanxiu_registered_job_identity_terms,
     _ensure_codex_diary_business_summary_coverage,

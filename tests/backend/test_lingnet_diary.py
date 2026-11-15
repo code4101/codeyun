@@ -5,7 +5,7 @@ import json
 import pytest
 from sqlmodel import select
 
-from backend.api import notes
+from backend.core.notes import diary_management as notes
 from backend.core.notes.lingnet_diary import SOURCE_FIELD, build_blocks, apply_grouping_plan, source_metadata, normalize_summary_item, normalize_report_labels
 from backend.models import NoteNode, User
 

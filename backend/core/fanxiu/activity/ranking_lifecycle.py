@@ -114,6 +114,7 @@ RANKING_TASK_REWARDS_ACTIVITY_TYPES = frozenset({
 # Unaccepted evening clearing still wakes the owner and escalates before input.
 PRODUCTION_BEAST_ABYSS_ACTIVE_KINDS: frozenset[str] = frozenset({
     BEAST_ABYSS_INITIALIZATION_KIND, BEAST_ABYSS_FORMAL_KIND,
+    BEAST_ABYSS_MANUAL_CLEAR_KIND,
 })
 XIANMENG_ACTIVE_TIME = time(10, 0)
 TIANDI_YIJU_ACTIVE_TIME = time(10, 5)

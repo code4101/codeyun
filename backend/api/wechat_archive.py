@@ -1767,7 +1767,7 @@ def run_wechat_chat_book_local_job_payload(context, payload: dict[str, Any]) -> 
             end_time=end_time,
             progress_callback=update_progress,
         )
-        from backend.api.linux_do_books import upsert_derived_rich_text_book
+        from backend.core.library.rich_text_management import upsert_derived_rich_text_book
 
         with Session(engine) as task_session:
             task_user = task_session.get(User, user_id)

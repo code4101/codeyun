@@ -13,7 +13,7 @@ from backend.api import device_entries as device_entries_api
 from backend.core.devices import codex_summary as codex_device_summary
 from backend.core.notes.semantics import build_note_category_palette_setting_key
 from backend.core.notes.progress import get_completion_progress_expr
-from backend.api.notes import (
+from backend.core.notes.diary_management import (
     CODEX_DIARY_STALE_HEARTBEAT_SECONDS,
     _build_codex_diary_body_html,
     _build_codex_diary_blocks,
@@ -29,7 +29,7 @@ from backend.api.notes import (
     _normalize_codex_diary_ai_summary_items,
     _normalize_codex_diary_ai_title,
     _repair_codex_diary_body_number_prefixes,
-    _run_codex_diary_import_worker,
+    run_diary_import,
     mark_stale_codex_diary_import_runs,
     maybe_enqueue_codex_diary_yesterday_import,
     run_codex_diary_auto_import_job,
@@ -85,7 +85,7 @@ def test_codex_diary_production_endpoint_submits_local_job(
         lambda: SimpleNamespace(is_test=False),
     )
     monkeypatch.setattr(
-        "backend.api.notes.submit_local_job",
+        "backend.core.notes.diary_management.submit_local_job",
         lambda **kwargs: submitted.append(kwargs) or SimpleNamespace(id="local-diary-1"),
     )
 
@@ -107,10 +107,10 @@ def test_codex_diary_production_endpoint_submits_local_job(
 
 def test_codex_diary_scheduler_submits_local_job(monkeypatch) -> None:
     submitted = []
-    monkeypatch.setattr("backend.api.notes._codex_diary_queue_has_active_task", lambda: False)
-    monkeypatch.setattr("backend.api.notes._codex_diary_yesterday_text", lambda: "2026-08-05")
+    monkeypatch.setattr("backend.core.notes.diary_management._codex_diary_queue_has_active_task", lambda: False)
+    monkeypatch.setattr("backend.core.notes.diary_management._codex_diary_yesterday_text", lambda: "2026-08-05")
     monkeypatch.setattr(
-        "backend.api.notes.submit_local_job",
+        "backend.core.notes.diary_management.submit_local_job",
         lambda **kwargs: submitted.append(kwargs) or SimpleNamespace(id="local-diary-auto-1"),
     )
 
@@ -365,7 +365,7 @@ def test_codex_diary_ai_draft_runs_in_batches(session: Session, auth_user, monke
             block["lifecycle_stage"] = "done"
         return blocks
 
-    monkeypatch.setattr("backend.api.notes._draft_codex_diary_blocks_with_ai", fake_draft)
+    monkeypatch.setattr("backend.core.notes.diary_management._draft_codex_diary_blocks_with_ai", fake_draft)
     blocks = [
         {
             "block_key": f"block-{index}",
@@ -399,8 +399,8 @@ def test_codex_diary_ai_draft_retries_failed_batch_by_splitting(session: Session
             block["lifecycle_stage"] = "done"
         return blocks
 
-    monkeypatch.setattr("backend.api.notes.CODEX_DIARY_DRAFT_BATCH_SIZE", 4)
-    monkeypatch.setattr("backend.api.notes._draft_codex_diary_blocks_with_ai", flaky_draft)
+    monkeypatch.setattr("backend.core.notes.diary_management.CODEX_DIARY_DRAFT_BATCH_SIZE", 4)
+    monkeypatch.setattr("backend.core.notes.diary_management._draft_codex_diary_blocks_with_ai", flaky_draft)
     blocks = [
         {
             "block_key": f"block-{index}",
@@ -431,7 +431,7 @@ def test_codex_diary_ai_draft_failure_does_not_publish_chat_excerpt(session: Ses
         attempts.append(1)
         raise ValueError("Codex CLI 调用失败：in `service_tier`")
 
-    monkeypatch.setattr("backend.api.notes._draft_codex_diary_blocks_with_ai", failing_draft)
+    monkeypatch.setattr("backend.core.notes.diary_management._draft_codex_diary_blocks_with_ai", failing_draft)
     blocks = [
         {
             "block_key": "block-1",
@@ -463,7 +463,7 @@ def test_diary_auto_worker_propagates_business_failure(monkeypatch, status):
     result = {"date": "2026-10-07", "results": [{
         "username": "owner", "status": status, "error_message": "database is locked",
     }]}
-    monkeypatch.setattr("backend.api.notes.run_codex_diary_auto_import_job", lambda *a, **k: result)
+    monkeypatch.setattr("backend.core.notes.diary_management.run_codex_diary_auto_import_job", lambda *a, **k: result)
     context = SimpleNamespace(raise_if_cancelled=lambda: None, heartbeat=lambda **kwargs: None)
     if status == "failed":
         with pytest.raises(RuntimeError, match="2026-10-07.*owner.*database is locked"):
@@ -481,7 +481,7 @@ def test_codex_diary_ai_json_allows_trailing_commas():
 
 
 def test_diary_synthesis_reads_middle_turns_and_full_answer_end(session, auth_user, monkeypatch):
-    from backend.api import notes
+    from backend.core.notes import diary_management as notes
 
     records = [
         {"thread_id": f"thread-{i}", "assistant_result": f"事项 {i}"}
@@ -517,7 +517,7 @@ def test_diary_synthesis_reads_middle_turns_and_full_answer_end(session, auth_us
 
 
 def test_diary_split_retry_reuses_validated_evidence(session, auth_user, monkeypatch):
-    from backend.api import notes
+    from backend.core.notes import diary_management as notes
 
     calls = []
     failed = False
@@ -555,7 +555,7 @@ def test_diary_split_retry_reuses_validated_evidence(session, auth_user, monkeyp
 
 
 def test_diary_ds_uses_required_structured_draft_tool(session, auth_user, monkeypatch):
-    from backend.api import notes
+    from backend.core.notes import diary_management as notes
 
     captured = {}
 
@@ -585,7 +585,7 @@ def test_diary_ds_uses_required_structured_draft_tool(session, auth_user, monkey
 
 
 def test_diary_repairs_only_malformed_draft_before_reusing_evidence(session, auth_user, monkeypatch):
-    from backend.api import notes
+    from backend.core.notes import diary_management as notes
     calls = []
     valid = json.dumps({'blocks': [{'block_key': 'day', 'title': '修复导出',
         'summary_items': ['导出已恢复', '校验尚未完成'], 'lifecycle_stage': 'doing'}]}, ensure_ascii=False)
@@ -612,7 +612,7 @@ def test_diary_repairs_only_malformed_draft_before_reusing_evidence(session, aut
 
 
 def test_diary_keyword_does_not_inject_fabricated_achievement(session, auth_user, monkeypatch):
-    from backend.api import notes
+    from backend.core.notes import diary_management as notes
 
     monkeypatch.setattr(notes, "resolve_ai_app_runtime_config", lambda **kwargs: {
         "provider": "test", "base_url": "", "api_key": "", "model": "test", "extra_providers": [],
@@ -627,7 +627,7 @@ def test_diary_keyword_does_not_inject_fabricated_achievement(session, auth_user
 
 
 def test_diary_failed_synthesis_preserves_existing_notes(session, engine, auth_user, monkeypatch):
-    from backend.api import notes
+    from backend.core.notes import diary_management as notes
 
     entries = _create_device_entries(session, auth_user.id)
     run, entry_specs, root_identity, _ = _create_codex_diary_import_run_record(
@@ -648,7 +648,7 @@ def test_diary_failed_synthesis_preserves_existing_notes(session, engine, auth_u
         raise ValueError("summary provider unavailable")
 
     monkeypatch.setattr(notes, "_draft_codex_diary_blocks_with_ai", fail)
-    _run_codex_diary_import_worker(
+    run_diary_import(
         engine, run_id=run.id, user_id=auth_user.id, entry_specs=entry_specs, root_identity=root_identity,
     )
     session.expire_all()
@@ -662,7 +662,7 @@ def test_diary_failed_synthesis_preserves_existing_notes(session, engine, auth_u
 
 
 def test_diary_metadata_recovery_uses_saved_values_and_keeps_new_prose(session, auth_user):
-    from backend.api.notes import restore_codex_diary_run_metadata
+    from backend.core.notes.diary_management import restore_codex_diary_run_metadata
 
     old = NoteNode(id="old-accounting", user_id=auth_user.id, primary_category="general",
                    title="旧标题", start_at=1234, lifecycle_stage="done", deleted_at=10,
@@ -780,14 +780,14 @@ def test_codex_diary_import_worker_heartbeats_while_drafting(session: Session, e
         assert heartbeat_seen
         return _fake_codex_diary_ai_draft(source, blocks, *args, **kwargs)
 
-    monkeypatch.setattr("backend.api.notes._collect_codex_diary_source", fake_collect_source)
-    monkeypatch.setattr("backend.api.notes._draft_codex_diary_blocks_with_ai", slow_ai_draft)
+    monkeypatch.setattr("backend.core.notes.diary_management._collect_codex_diary_source", fake_collect_source)
+    monkeypatch.setattr("backend.core.notes.diary_management._draft_codex_diary_blocks_with_ai", slow_ai_draft)
     monkeypatch.setattr(
-        "backend.api.notes.resolve_ai_app_runtime_config",
+        "backend.core.notes.diary_management.resolve_ai_app_runtime_config",
         lambda **kwargs: {"provider": "deepseek", "model": "deepseek-v4-pro"},
     )
 
-    _run_codex_diary_import_worker(
+    run_diary_import(
         engine,
         run_id=run.id,
         user_id=auth_user.id,
@@ -870,8 +870,8 @@ def test_codex_diary_import_creates_notes_from_all_active_devices(
             "assistant_message_count": 2,
         }
 
-    monkeypatch.setattr("backend.api.notes.collect_multi_codex_daily_summary_source", fake_collect_source)
-    monkeypatch.setattr("backend.api.notes._draft_codex_diary_blocks_with_ai", _fake_codex_diary_ai_draft)
+    monkeypatch.setattr("backend.core.notes.diary_management.collect_multi_codex_daily_summary_source", fake_collect_source)
+    monkeypatch.setattr("backend.core.notes.diary_management._draft_codex_diary_blocks_with_ai", _fake_codex_diary_ai_draft)
 
     run, entry_specs, root_identity, should_run = _create_codex_diary_import_run_record(
         session,
@@ -882,7 +882,7 @@ def test_codex_diary_import_creates_notes_from_all_active_devices(
     assert run.status == "running"
     assert run.entry_ids == entry_ids
 
-    _run_codex_diary_import_worker(
+    run_diary_import(
         engine,
         run_id=run.id,
         user_id=auth_user.id,
@@ -960,7 +960,7 @@ def test_codex_diary_import_empty_source_creates_no_notes(
             "assistant_message_count": 0,
         }
 
-    monkeypatch.setattr("backend.api.notes._collect_codex_diary_source", fake_collect_source)
+    monkeypatch.setattr("backend.core.notes.diary_management._collect_codex_diary_source", fake_collect_source)
 
     response = client.post(
         "/api/notes/codex-diary/import-runs",
@@ -1014,7 +1014,7 @@ def test_codex_diary_import_continues_when_one_device_unavailable(
     monkeypatch.setattr(codex_device_summary, "ensure_local_codex_entry", lambda entry: None)
     monkeypatch.setattr(codex_device_summary, "collect_codex_daily_summary_source", fake_collect_local_source)
     monkeypatch.setattr(codex_device_summary, "collect_remote_codex_entry_daily_summary_source", fake_collect_remote_source)
-    monkeypatch.setattr("backend.api.notes._draft_codex_diary_blocks_with_ai", _fake_codex_diary_ai_draft)
+    monkeypatch.setattr("backend.core.notes.diary_management._draft_codex_diary_blocks_with_ai", _fake_codex_diary_ai_draft)
 
     run, entry_specs, root_identity, should_run = _create_codex_diary_import_run_record(
         session,
@@ -1023,7 +1023,7 @@ def test_codex_diary_import_continues_when_one_device_unavailable(
     )
     assert should_run is True
 
-    _run_codex_diary_import_worker(
+    run_diary_import(
         engine,
         run_id=run.id,
         user_id=auth_user.id,
@@ -1062,7 +1062,7 @@ def test_codex_diary_import_fails_when_all_devices_unavailable(
     monkeypatch.setattr(codex_device_summary, "ensure_local_codex_entry", lambda entry: None)
     monkeypatch.setattr(codex_device_summary, "collect_codex_daily_summary_source", fake_collect_local_source)
     monkeypatch.setattr(codex_device_summary, "collect_remote_codex_entry_daily_summary_source", fake_collect_remote_source)
-    monkeypatch.setattr("backend.api.notes._draft_codex_diary_blocks_with_ai", _fake_codex_diary_ai_draft)
+    monkeypatch.setattr("backend.core.notes.diary_management._draft_codex_diary_blocks_with_ai", _fake_codex_diary_ai_draft)
 
     response = client.post(
         "/api/notes/codex-diary/import-runs",
@@ -1116,8 +1116,8 @@ def test_codex_diary_import_duplicate_requires_confirmation(
             "assistant_message_count": 1,
         }
 
-    monkeypatch.setattr("backend.api.notes._collect_codex_diary_source", fake_collect_source)
-    monkeypatch.setattr("backend.api.notes._draft_codex_diary_blocks_with_ai", _fake_codex_diary_ai_draft)
+    monkeypatch.setattr("backend.core.notes.diary_management._collect_codex_diary_source", fake_collect_source)
+    monkeypatch.setattr("backend.core.notes.diary_management._draft_codex_diary_blocks_with_ai", _fake_codex_diary_ai_draft)
 
     first_response = client.post(
         "/api/notes/codex-diary/import-runs",
@@ -1292,8 +1292,8 @@ def test_codex_diary_replace_existing_preserves_accounting_and_note_identity(
         blocks.append({**blocks[0], "category_key": "new-category", "block_key": "new-category"})
         return blocks
 
-    monkeypatch.setattr("backend.api.notes._collect_codex_diary_source", fake_collect_source)
-    monkeypatch.setattr("backend.api.notes._draft_codex_diary_blocks_with_ai", fake_draft)
+    monkeypatch.setattr("backend.core.notes.diary_management._collect_codex_diary_source", fake_collect_source)
+    monkeypatch.setattr("backend.core.notes.diary_management._draft_codex_diary_blocks_with_ai", fake_draft)
 
     response = client.post(
         "/api/notes/codex-diary/import-runs",
@@ -1367,7 +1367,7 @@ def test_diary_auto_import_job_uses_owned_lingnet_tasks_and_skips_duplicates(
     entries = _create_device_entries(session, auth_user.id)
     collected_dates: list[str] = []
     monkeypatch.setattr('lingnet.diary.diary_owners', lambda *a, **kw: {str(auth_user.id)})
-    monkeypatch.setattr('backend.api.notes.resolve_ai_app_runtime_config', lambda **kw: {'provider': 'test', 'model': 'test'})
+    monkeypatch.setattr('backend.core.notes.diary_management.resolve_ai_app_runtime_config', lambda **kw: {'provider': 'test', 'model': 'test'})
 
     def fake_collect_source(entry_specs, root_identity, target_date_text, *, user_id, session):
         collected_dates.append(target_date_text)
@@ -1404,8 +1404,8 @@ def test_diary_auto_import_job_uses_owned_lingnet_tasks_and_skips_duplicates(
             "assistant_message_count": 1,
         }
 
-    monkeypatch.setattr("backend.api.notes._collect_codex_diary_source", fake_collect_source)
-    monkeypatch.setattr("backend.api.notes._draft_codex_diary_blocks_with_ai", _fake_codex_diary_ai_draft)
+    monkeypatch.setattr("backend.core.notes.diary_management._collect_codex_diary_source", fake_collect_source)
+    monkeypatch.setattr("backend.core.notes.diary_management._draft_codex_diary_blocks_with_ai", _fake_codex_diary_ai_draft)
 
     result = run_codex_diary_auto_import_job(engine, "2026-05-04", trigger_reason="test")
 
@@ -1521,8 +1521,8 @@ def test_codex_diary_import_does_not_merge_unrelated_same_category_records(
             block["lifecycle_stage"] = "done"
         return blocks
 
-    monkeypatch.setattr("backend.api.notes._collect_codex_diary_source", fake_collect_source)
-    monkeypatch.setattr("backend.api.notes._draft_codex_diary_blocks_with_ai", fake_draft)
+    monkeypatch.setattr("backend.core.notes.diary_management._collect_codex_diary_source", fake_collect_source)
+    monkeypatch.setattr("backend.core.notes.diary_management._draft_codex_diary_blocks_with_ai", fake_draft)
 
     response = client.post(
         "/api/notes/codex-diary/import-runs",

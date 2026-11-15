@@ -22,7 +22,7 @@ import anyio
 from fastapi import HTTPException
 from sqlmodel import Session
 
-from backend.api import note_docs
+from backend.core.notes import documents as note_docs
 from backend.core.project_graph.document_refs import document_ref
 from backend.models import User
 

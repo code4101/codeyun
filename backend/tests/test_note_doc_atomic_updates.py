@@ -266,3 +266,42 @@ def test_notes_endpoint_stale_and_legacy_saves(engine):
     assert save_via_notes(engine, 203, 2, content="<p>editor</p>")[0] == 404
     note = current(engine, 203)
     assert (note.title, note.content, note.version) == ("no-version caller", "<p>first</p>", 4)
+
+
+def test_shared_mutation_claim_miss_has_no_side_records(engine, monkeypatch):
+    from backend.core.notes import mutations
+    add_doc(engine, 301)
+    with Session(engine) as session:
+        note = session.exec(select(NoteNode).where(NoteNode.numeric_id == 301)).one()
+        monkeypatch.setattr(mutations, "claim_note_version", lambda *args: False)
+        result = mutations.stage_note_update(session, note, NoteUpdate(content="<p>new</p>"), source_kind="test")
+        assert result is None
+        assert note.content == "<p>base</p>" and note.version == 1
+        assert not note.history
+        assert not session.new and not session.dirty
+        session.rollback()
+
+
+def test_document_side_record_failure_rolls_back_shared_body_save(engine):
+    from backend.api import note_docs
+    add_doc(engine, 302)
+    with Session(engine) as session:
+        note = session.exec(select(NoteNode).where(NoteNode.numeric_id == 302)).one()
+        def fail_stage(db):
+            assert note.content == "<p>new</p>" and note.version == 2
+            raise RuntimeError("side record failed")
+        with pytest.raises(RuntimeError, match="side record failed"):
+            note_docs.apply_note_doc_update(session, note,
+                NoteDocUpdateRequest(content="<p>new</p>"), session.get(User, 1), stage=fail_stage)
+    saved = current(engine, 302)
+    assert saved.content == "<p>base</p>" and saved.version == 1
+    assert not saved.history
+
+
+def test_note_document_no_longer_imports_note_http_application():
+    import ast
+    from pathlib import Path
+    for filename in ("backend/api/note_docs.py", "backend/core/notes/mutations.py"):
+        tree = ast.parse(Path(filename).read_text(encoding="utf-8"))
+        imports = [node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
+        assert "backend.api.notes" not in imports

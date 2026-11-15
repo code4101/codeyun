@@ -222,7 +222,7 @@ async def collect_sources(session, user, *, note_limit: int = 5000) -> tuple[lis
     Only owned PG files are included; shared files are outside this research scope.
     """
     from backend.api.project_graph_files import list_entries, read_entry
-    from backend.api.notes import read_notes, read_note
+    from backend.core.notes.queries import list_notes as read_notes, get_note as read_note
     from backend.core.project_graph.codec import import_prg
     sources, errors = [], []
     graph_count = 0

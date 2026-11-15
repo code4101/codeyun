@@ -1,3 +1,4 @@
+from backend.core.library import pdf_storage
 from types import SimpleNamespace
 
 import pymupdf
@@ -21,7 +22,7 @@ def book(tmp_path, monkeypatch):
         pdf.save(source)
     from backend.api import pdf_documents as api
     from backend.core.library import pdf_outline_sync
-    monkeypatch.setattr(api, "_resolve_hosted_pdf_path", lambda doc: source)
+    monkeypatch.setattr(pdf_storage, "resolve_hosted_pdf_path", lambda doc: source)
     monkeypatch.setattr(pdf_outline_sync, "renew_outline_reader", lambda id: None)
     clock = [10000.0]
     monkeypatch.setattr(jobs, "time", SimpleNamespace(time=lambda: clock[0], monotonic=lambda: clock[0]))

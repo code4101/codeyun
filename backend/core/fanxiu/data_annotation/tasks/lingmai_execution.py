@@ -618,12 +618,18 @@ class LingmaiTaskMixin:
 
         task_label = "灵脉_清体力"
         context = self._behavior_tree_context(ctx, asset_tree_path, stop_event=stop_event)
-        _wait_scene_match = yield from context.wait_scene([589, 315, 314, 313, 312, 285, 69, 34], wait=5.0, required=False)
+        _wait_scene_match = yield from context.wait_scene([983, 589, 315, 314, 313, 312, 285, 69, 34], wait=5.0, required=False)
         (scene_id, score, frame) = (
             (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
             if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
         )
         text = context.ocr_text(frame)
+        if scene_id == 983:
+            # A prior insufficient-resource click opens this material source,
+            # not an upgrade receipt. Close only its verified background and
+            # re-evaluate the current cost; never replay the previous click.
+            yield from context.wait_click_then_scene(983, "背景关闭", 589)
+            scene_id = 589
         if scene_id == 589:
             return (yield from self._continue_daily_lingmai_clear_from_zaohua(
                 context,
@@ -786,7 +792,7 @@ class LingmaiTaskMixin:
             )
         values, resource_text = context.ocr_value_in_shapes(
             589, ("凝神资源",),
-            parse_value=lambda text: parse_ocr_values(text, expected_count=2),
+            parse_value=lambda text: parse_ocr_values(text, expected_count=2, scale_units=True),
         )
         if values is None:
             self._log(
@@ -832,7 +838,7 @@ class LingmaiTaskMixin:
         )
         after_values, after_text = context.ocr_value_in_shapes(
             589, ("凝神资源",),
-            parse_value=lambda text: parse_ocr_values(text, expected_count=2),
+            parse_value=lambda text: parse_ocr_values(text, expected_count=2, scale_units=True),
         )
         if after_values is None or after_values[0] != available - cost:
             raise RuntimeError(

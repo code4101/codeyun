@@ -40,7 +40,7 @@ class ReadingQuestion(BaseModel):
 def load_reading_context(payload: ReadingQuestion, session: Session, user: User) -> dict:
     """复用阅读器公共读取契约；权限拒绝发生在任何模型调用之前。"""
     if payload.resource_type == "rich-text":
-        from backend.api.linux_do_books import get_book
+        from backend.core.library.rich_text_reading import read_rich_text_book as get_book
         book = get_book(payload.resource_id, session, user)
         toc = [row if isinstance(row, dict) else asdict(row) if is_dataclass(row) else row.model_dump() for row in book.toc]
         passages = html_passages(book.content_html, toc)
@@ -64,10 +64,10 @@ def load_reading_context(payload: ReadingQuestion, session: Session, user: User)
                               toc=" / ".join(row["title"] for row in toc))
 
     if payload.resource_type == "skill-book":
-        from backend.api.skill_books import get_local_skill_book_catalog, get_local_skill_book_chapter
+        from backend.core.library.skill_book_management import get_local_skill_book_catalog, get_local_skill_book_chapter
         if not payload.bookshelf_id:
             raise HTTPException(422, "请选择技能书所在书柜")
-        catalog = get_local_skill_book_catalog(Response(), payload.bookshelf_id, session, user)
+        catalog = get_local_skill_book_catalog(payload.bookshelf_id, session, user)
         if payload.resource_id != catalog.asset_id:
             raise HTTPException(404, "图书不存在")
         chapters = [chapter for skill in catalog.skills for chapter in skill.chapters]
@@ -82,13 +82,13 @@ def load_reading_context(payload: ReadingQuestion, session: Session, user: User)
         selected = ([current] if current else []) + [chapter for chapter in related if relevance(Passage(chapter.title + " " + chapter.relative_path, ""), terms)][:3]
         passages = []
         for chapter in selected:
-            content = get_local_skill_book_chapter(chapter.id, Response(), session, user)
+            content = get_local_skill_book_chapter(chapter.id, session, user)
             passages.append(Passage(chapter.title, content.markdown, chapter.id))
         return select_context(catalog.title, current.title if current else "正文", passages,
                               {current.id} if current else set(), payload.question,
                               toc=" / ".join(chapter.title for chapter in chapters))
 
-    from backend.api.pdf_documents import get_pdf_document, get_pdf_outline, get_pdf_reading_pages, search_pdf_document
+    from backend.core.library.pdf_reading import read_pdf_document as get_pdf_document, get_pdf_outline, get_pdf_reading_pages, search_pdf_document
     try:
         pdf_id = int(payload.resource_id)
     except ValueError as exc:
@@ -225,6 +225,7 @@ def save_conversation(payload: ConversationWrite, session: Session = Depends(get
 @router.post("/ask", response_model=ReadingAnswer)
 def ask_reading_question(payload: ReadingQuestion, session: Session = Depends(get_session),
                          current_user: User = Depends(get_current_active_user)):
+    """依据已授权正文回答；缺少可读正文时返回提示，不启动 OCR 或调用模型。"""
     from backend.core.ai.app_config import AI_APP_LIBRARY_QA, AiAppConfigError, get_user_ai_app_config, resolve_ai_app_runtime_config
     from backend.core.ai.chat import OllamaClientError
     context = load_reading_context(payload, session, current_user)

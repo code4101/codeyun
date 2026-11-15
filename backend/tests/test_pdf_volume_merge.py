@@ -1,3 +1,4 @@
+from backend.core.library import pdf_storage, storage as library_storage
 from types import SimpleNamespace
 
 import pymupdf
@@ -15,6 +16,8 @@ def test_merge_preserves_pages_notes_progress_and_removes_sources(tmp_path, monk
     for model in models:
         model.__table__.create(engine)
     monkeypatch.setattr(api, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setattr(pdf_storage, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setattr(library_storage, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
     with Session(engine) as session:
         user = User(id=2, username="reader", hashed_password="test")
         session.add(user)

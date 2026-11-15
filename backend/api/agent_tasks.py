@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
-from backend.api.note_docs import get_note_doc, note_doc_access, public_note_doc_id, serialize_note_doc
+from backend.core.notes.documents import get_note_doc, note_doc_access, public_note_doc_id, serialize_note_doc
 from backend.core.access.auth import get_current_active_user
 from backend.core.task_pool import store, submissions
 from backend.db import get_session

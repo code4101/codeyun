@@ -176,7 +176,7 @@ def test_locks_all_or_none_and_release(engine):
 
 
 def test_stage_hook_failure_rolls_back_document_body(tmp_path):
-    from backend.api.note_docs import NoteDocUpdateRequest, apply_note_doc_update
+    from backend.core.notes.documents import NoteDocUpdateRequest, apply_note_doc_update
     from backend.models import NoteNode, User
 
     engine = make_engine(tmp_path / 'docs.db', tables=None)

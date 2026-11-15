@@ -1,4 +1,14 @@
+from backend.core.library import rich_text_management as management
 import pytest
+from types import SimpleNamespace
+from backend.core.library import storage as library_storage
+
+
+@pytest.fixture(autouse=True)
+def isolated_library_files(tmp_path, monkeypatch):
+    """Keep disk writes isolated even when implementation moves between modules."""
+    monkeypatch.setattr(library_storage, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+
 from bs4 import BeautifulSoup
 from fastapi import HTTPException
 from sqlmodel import Session, SQLModel, create_engine
@@ -94,6 +104,7 @@ def test_owner_can_delete_dynamic_book_and_related_library_rows(monkeypatch, tmp
         session.add(state)
         session.commit()
         monkeypatch.setattr(linux_do_books, "_asset_storage_dir", lambda _asset: tmp_path / "book-cache")
+        monkeypatch.setattr(management, "_asset_storage_dir", linux_do_books._asset_storage_dir)
 
         response = linux_do_books.delete_book(asset.id, session, owner)
 
@@ -240,6 +251,7 @@ def test_linux_do_book_metadata_updates_only_visible_fields(monkeypatch):
             estimated_page_count=20,
         )
         monkeypatch.setattr(linux_do_books, "_read_document", lambda _asset: document)
+        monkeypatch.setattr(management, "_read_document", linux_do_books._read_document)
 
         asset.metadata_json = {"thickness_mm_override": 6.5}
         updated = linux_do_books.update_book_metadata(
@@ -341,6 +353,7 @@ def test_book_list_uses_metadata_only_and_filters_bookshelf_in_query(monkeypatch
             "_read_document",
             lambda _asset: pytest.fail("列表接口不应读取正文"),
         )
+        monkeypatch.setattr(management, "_read_document", linux_do_books._read_document)
 
         summaries = linux_do_books.list_books(first_shelf.id, session, owner)
 
@@ -469,11 +482,13 @@ def test_brainstorm_article_can_update_html_with_revision_check(monkeypatch):
             imported_at=1.0,
         )
         monkeypatch.setattr(linux_do_books, "_read_document", lambda _asset: document)
+        monkeypatch.setattr(management, "_read_document", linux_do_books._read_document)
         monkeypatch.setattr(
             linux_do_books,
             "_write_document",
             lambda _user_id, next_document: written_documents.append(next_document),
         )
+        monkeypatch.setattr(management, "_write_document", linux_do_books._write_document)
 
         updated = linux_do_books.update_html_book_article(
             asset.id,
@@ -519,7 +534,9 @@ def test_article_collection_appends_articles_and_keeps_sections_inside_article(m
         return stored_documents[asset.owner_user_id]
 
     monkeypatch.setattr(linux_do_books, "_write_document", write_document)
+    monkeypatch.setattr(management, "_write_document", linux_do_books._write_document)
     monkeypatch.setattr(linux_do_books, "_read_document", read_document)
+    monkeypatch.setattr(management, "_read_document", linux_do_books._read_document)
 
     with Session(engine) as session:
         owner = User(username="collection-owner", hashed_password="test")
@@ -628,7 +645,9 @@ def test_owned_text_ebook_source_can_be_read_and_rebuilt(monkeypatch, tmp_path):
             imported_at=1.0,
         )
         monkeypatch.setattr(linux_do_books, "_asset_storage_dir", lambda _asset: storage_dir)
+        monkeypatch.setattr(management, "_asset_storage_dir", linux_do_books._asset_storage_dir)
         monkeypatch.setattr(linux_do_books, "_read_document", lambda _asset: document)
+        monkeypatch.setattr(management, "_read_document", linux_do_books._read_document)
         monkeypatch.setattr(
             linux_do_books,
             "_write_imported_ebook",
@@ -636,6 +655,7 @@ def test_owned_text_ebook_source_can_be_read_and_rebuilt(monkeypatch, tmp_path):
                 (next_document, source_path.read_bytes().decode("utf-8")),
             ),
         )
+        monkeypatch.setattr(management, "_write_imported_ebook", linux_do_books._write_imported_ebook)
 
         source = linux_do_books.get_ebook_source(asset.id, session, owner)
         assert source.content == "旧正文"

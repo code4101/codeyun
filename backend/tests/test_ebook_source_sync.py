@@ -91,7 +91,11 @@ def test_source_sync_api_preserves_reader_data_and_assets(monkeypatch, tmp_path)
     path.write_text(source(), encoding='utf8')
     (storage / 'resources').mkdir()
     (storage / 'resources' / 'cover.jpg').write_bytes(b'cover-preserved')
+    from backend.core.library import rich_text_reading
+    from backend.core.library import rich_text_management
+    monkeypatch.setattr(rich_text_management, '_storage_path', lambda *args: storage / 'document.json')
     monkeypatch.setattr(api, '_storage_path', lambda *args: storage / 'document.json')
+    monkeypatch.setattr(rich_text_reading, '_storage_path', lambda *args: storage / 'document.json')
     upstream = {URL: '旧文'}
     monkeypatch.setattr(source_sync, 'fetch_sources', lambda content: (dict(upstream), {URL: '第一章'}, {}))
     with Session(engine) as session:

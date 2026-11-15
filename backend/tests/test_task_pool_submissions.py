@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy import event
 from sqlmodel import Session, SQLModel, create_engine, func, select
 
-from backend.api.note_docs import NoteDocUpdateRequest, apply_note_doc_update, plate_value
+from backend.core.notes.documents import NoteDocUpdateRequest, apply_note_doc_update, plate_value
 from backend.core.project_graph import conversations as conv
 from backend.core.task_pool import store, submissions
 from backend.models import NoteNode, ResourceAccessGrant, TaskPoolEvent, TaskPoolItem, User

@@ -1,4 +1,34 @@
 from __future__ import annotations
+from backend.core.library import pdf_uploads
+from starlette.concurrency import run_in_threadpool
+from backend.core.library.pdf_uploads import (
+    PDF_UPLOAD_CHUNK_BYTES,
+    PDF_UPLOAD_MAX_BYTES,
+    PDF_UPLOAD_SESSION_MAX_AGE_SECONDS,
+    PdfUploadSessionCreateRequest,
+    PdfUploadSessionPayload,
+    _basename,
+    _cleanup_stale_pdf_upload_sessions,
+    _delete_pdf_upload_session,
+    _load_pdf_upload_session,
+    _looks_like_pdf,
+    _pdf_upload_session_paths,
+)
+from backend.core.library.pdf_titles import (
+    PDF_TITLE_NAMING_MODEL,
+    PDF_TITLE_NAMING_PROVIDER_ID,
+    _extract_pdf_title_naming_payload,
+    _generate_pdf_display_titles,
+    run_pdf_title_generation as _generate_pdf_display_titles_in_background,
+    _prepare_pdf_display_title_generation,
+    schedule_pdf_title_generation as _schedule_pdf_display_title_generation,
+)
+from backend.core.library.pdf_storage import (
+    _hosted_pdf_root,
+    _sha256_file,
+    copy_pdf_to_hosted_storage as _copy_pdf_to_hosted_storage,
+)
+from backend.core.library import pdf_reading
 
 import mimetypes
 import os
@@ -88,18 +118,48 @@ from backend.core.library.resource_access import (
     resolve_pdf_resource_access as _resolve_pdf_resource_access,
     _resolve_subject_grant_role,
 )
+
+from backend.core.library.pdf_reading import (
+    PDF_METADATA_SCHEMA_VERSION,
+    PDF_TITLE_NAMING_SCHEMA_VERSION,
+    PdfBookAppearancePayload,
+    PdfBookshelfPlacementPayload,
+    PdfDocumentDetail,
+    PdfDocumentMetadata,
+    PdfUserStatePayload,
+    _ensure_pdf_metadata,
+    _fallback_pdf_display_title,
+    _get_bookshelf_placement,
+    _get_pdf_by_numeric_id_or_404,
+    _get_pdf_document_or_404,
+    _get_user_state,
+    _is_relative_to,
+    _materialize_pdf_for_metadata,
+    _normalize_manual_pdf_display_title,
+    _pdf_display_author,
+    _pdf_display_title,
+    _pdf_display_title_status,
+    _pdf_metadata_needs_scan,
+    _pdf_metadata_source_fingerprint,
+    _pdf_title_source_fingerprint,
+    _read_pdf_cover_average_color,
+    _read_pdf_metadata,
+    _require_resource_access,
+    _resolve_hosted_pdf_path,
+    _resource_role_allows,
+    _sanitize_pdf_display_author,
+    _sanitize_pdf_display_title,
+    _serialize_pdf_detail,
+    _serialize_pdf_metadata,
+    _serialize_user_state,
+    _strip_pdf_title_display_noise,
+    read_pdf_document,
+)
 PDF_HOSTED_DEVICE_ID = "codeyun-pdf-store"
 PDF_CONTENT_TOKEN_SCOPE = "pdf-document-content"
 PDF_CONTENT_TOKEN_EXPIRE_MINUTES = 15
-PDF_METADATA_SCHEMA_VERSION = 3
-PDF_TITLE_NAMING_SCHEMA_VERSION = 2
-PDF_TITLE_NAMING_MODEL = "gpt-5.3-codex-spark"
-PDF_TITLE_NAMING_PROVIDER_ID = "codex-cli"
 PDF_PAGE_PREVIEW_MAX_WIDTH = 1280
 PDF_PAGE_PREVIEW_RENDER_VERSION = 2
-PDF_UPLOAD_MAX_BYTES = 1024 * 1024 * 1024
-PDF_UPLOAD_CHUNK_BYTES = 512 * 1024
-PDF_UPLOAD_SESSION_MAX_AGE_SECONDS = 24 * 60 * 60
 DEFAULT_PDF_BOOKSHELF_NAMES = ("1", "2", "4", "5")
 
 
@@ -114,23 +174,8 @@ class PdfLocalImportRequest(BaseModel):
     absolute_path: str
 
 
-class PdfUploadSessionCreateRequest(BaseModel):
-    filename: str = Field(min_length=1, max_length=512)
-    size_bytes: int = Field(ge=1, le=PDF_UPLOAD_MAX_BYTES)
 
 
-class PdfUploadSessionPayload(BaseModel):
-    upload_id: str
-    chunk_size: int = PDF_UPLOAD_CHUNK_BYTES
-    received_bytes: int = 0
-
-
-class PdfUserStatePayload(BaseModel):
-    current_page: int = 1
-    zoom: str = "auto"
-    sidebar_open: bool = True
-    state_json: dict[str, Any] = Field(default_factory=dict)
-    updated_at: float | None = None
 
 
 class PdfUserStateUpdateRequest(BaseModel):
@@ -138,24 +183,6 @@ class PdfUserStateUpdateRequest(BaseModel):
     zoom: str = "auto"
     sidebar_open: bool = True
     state_json: dict[str, Any] = Field(default_factory=dict)
-
-
-class PdfDocumentMetadata(BaseModel):
-    status: Literal["pending", "ready", "error"] = "pending"
-    page_count: int | None = None
-    page_width_points: float | None = None
-    page_height_points: float | None = None
-    cover_average_color: str | None = None
-    unit: Literal["pt"] = "pt"
-    scanned_at: float | None = None
-
-
-class PdfBookshelfPlacementPayload(BaseModel):
-    pdf_id: int = Field(ge=1)
-    shelf_index: int = Field(ge=0, le=9999)
-    position_index: int = Field(ge=0, le=999999)
-    orientation: Literal["spine_vertical", "spine_horizontal", "cover_front"] = "spine_vertical"
-    folder_id: str | None = None
 
 
 class PdfBookshelfLayoutUpdateRequest(BaseModel):
@@ -223,10 +250,6 @@ class PdfMetadataUpdateRequest(BaseModel):
         return normalize_book_start_date(value)
 
 
-class PdfBookAppearancePayload(BaseModel):
-    cover_color_override: str | None = None
-
-
 class PdfBookCopyRequest(BaseModel):
     target_bookshelf_id: str = Field(min_length=1, max_length=64)
     shelf_index: int = Field(default=0, ge=0, le=9999)
@@ -266,35 +289,6 @@ class LibraryFolderPayload(BaseModel):
     position_index: int = 0
     orientation: Literal["spine_vertical", "spine_horizontal", "cover_front"] = "spine_vertical"
     member_count: int = 0
-
-
-class PdfDocumentDetail(BaseModel):
-    id: int
-    title: str
-    display_title: str
-    display_author: str = ""
-    start_date: str = ""
-    display_subtitle: str = ""
-    display_translator: str = ""
-    display_edition: str = ""
-    display_volume: str = ""
-    imported_filename: str = ""
-    description: str = ""
-    tags: list[str] = Field(default_factory=list)
-    appearance: PdfBookAppearancePayload = Field(default_factory=PdfBookAppearancePayload)
-    display_title_status: Literal["pending", "ready"] = "ready"
-    owner_user_id: int | None = None
-    source_device_id: str = ""
-    source_absolute_path: str = ""
-    mime_type: str
-    size_bytes: int | None = None
-    content_hash: str | None = None
-    metadata: PdfDocumentMetadata = Field(default_factory=PdfDocumentMetadata)
-    bookshelf_placement: PdfBookshelfPlacementPayload | None = None
-    created_at: float
-    updated_at: float
-    access: PdfResourceAccess
-    my_state: PdfUserStatePayload | None = None
 
 
 class PdfDocumentSummary(PdfDocumentDetail):
@@ -373,43 +367,6 @@ def _normalize_bookshelf_name(value: Any) -> str:
     if len(name) > 80:
         raise HTTPException(status_code=400, detail="书柜名称不能超过 80 个字符")
     return name
-
-
-def _resource_role_allows(role: str | None, required_role: Literal["viewer", "editor", "manager"]) -> bool:
-    normalized_role = _normalize_resource_role(role)
-    if normalized_role is None:
-        return False
-    return RESOURCE_ACCESS_ROLE_RANK[normalized_role] >= RESOURCE_ACCESS_ROLE_RANK[required_role]
-
-
-def _require_resource_access(
-    access: PdfResourceAccess,
-    required_role: Literal["viewer", "editor", "manager"],
-) -> None:
-    if not _resource_role_allows(access.role, required_role):
-        raise HTTPException(status_code=403, detail="没有该资源权限")
-
-
-def _get_pdf_by_numeric_id_or_404(session: Session, pdf_id: int) -> PdfDocument:
-    document = session.exec(
-        select(PdfDocument).where(PdfDocument.numeric_id == pdf_id)
-    ).first()
-    if document is None:
-        raise HTTPException(status_code=404, detail="PDF 不存在")
-    return document
-
-
-def _get_pdf_document_or_404(
-    session: Session,
-    current_user: User | None,
-    pdf_id: int,
-    *,
-    required_role: Literal["viewer", "editor", "manager"] = "viewer",
-) -> tuple[PdfDocument, PdfResourceAccess]:
-    document = _get_pdf_by_numeric_id_or_404(session, pdf_id)
-    access = _resolve_pdf_resource_access(session, document, current_user)
-    _require_resource_access(access, required_role)
-    return document, access
 
 
 def _list_accessible_pdf_documents(
@@ -736,116 +693,6 @@ def _serialize_library_folder(session: Session, folder: LibraryFolder) -> Librar
     )
 
 
-def _serialize_user_state(state: PdfUserState | None) -> PdfUserStatePayload | None:
-    if state is None:
-        return None
-    return PdfUserStatePayload(
-        current_page=max(int(state.current_page or 1), 1),
-        zoom=state.zoom or "auto",
-        sidebar_open=bool(state.sidebar_open),
-        state_json=dict(state.state_json or {}),
-        updated_at=state.updated_at,
-    )
-
-
-def _get_user_state(session: Session, document: PdfDocument, current_user: User | None) -> PdfUserState | None:
-    if current_user is None:
-        return None
-    state = session.exec(
-        select(PdfUserState)
-        .where(PdfUserState.pdf_document_id.in_(_pdf_document_ref_candidates(document)))
-        .where(PdfUserState.user_id == current_user.id)
-    ).first()
-    public_ref = _pdf_resource_id(document)
-    if state is not None and state.pdf_document_id != public_ref:
-        state.pdf_document_id = public_ref
-        session.add(state)
-        session.commit()
-        session.refresh(state)
-    return state
-
-
-def _get_bookshelf_placement(
-    session: Session,
-    document: PdfDocument,
-    current_user: User | None,
-    *,
-    placement_user_id: int | None = None,
-) -> PdfBookshelfPlacement | None:
-    resolved_user_id = placement_user_id if placement_user_id is not None else (current_user.id if current_user else None)
-    if resolved_user_id is None:
-        return None
-    placement = session.exec(
-        select(PdfBookshelfPlacement)
-        .where(PdfBookshelfPlacement.pdf_document_id.in_(_pdf_document_ref_candidates(document)))
-        .where(PdfBookshelfPlacement.user_id == resolved_user_id)
-    ).first()
-    public_ref = _pdf_resource_id(document)
-    if placement is not None and placement.pdf_document_id != public_ref:
-        placement.pdf_document_id = public_ref
-        session.add(placement)
-        session.commit()
-        session.refresh(placement)
-    return placement
-
-
-def _serialize_pdf_detail(
-    session: Session,
-    document: PdfDocument,
-    *,
-    current_user: User | None,
-    access: PdfResourceAccess,
-    placement_user_id: int | None = None,
-) -> PdfDocumentDetail:
-    bookshelf_placement = _get_bookshelf_placement(
-        session,
-        document,
-        current_user,
-        placement_user_id=placement_user_id,
-    )
-    can_see_source = access.capabilities.can_manage_access
-    metadata_json = dict(document.metadata_json or {})
-    naming = dict(metadata_json.get("title_naming") or {})
-    appearance = dict(metadata_json.get("library_appearance") or {})
-    imported_filename = str(metadata_json.get("imported_filename") or document.title or "未命名 PDF")
-    return PdfDocumentDetail(
-        id=_require_pdf_numeric_id(document),
-        title=document.title or "未命名 PDF",
-        display_title=_pdf_display_title(document),
-        display_author=_pdf_display_author(document),
-        start_date=str(metadata_json.get("start_date") or ""),
-        display_subtitle=str(naming.get("display_subtitle") or ""),
-        display_translator=str(naming.get("display_translator") or ""),
-        display_edition=str(naming.get("display_edition") or ""),
-        display_volume=str(naming.get("display_volume") or ""),
-        imported_filename=imported_filename,
-        description=str(metadata_json.get("library_description") or ""),
-        tags=[str(tag) for tag in (metadata_json.get("library_tags") or []) if str(tag).strip()],
-        appearance=PdfBookAppearancePayload(
-            cover_color_override=(str(appearance.get("cover_color_override") or "").strip() or None),
-        ),
-        display_title_status=_pdf_display_title_status(document),
-        owner_user_id=document.owner_user_id,
-        source_device_id=(document.source_device_id or "") if can_see_source else "",
-        source_absolute_path=(document.source_absolute_path or "") if can_see_source else "",
-        mime_type=document.mime_type or "application/pdf",
-        size_bytes=document.size_bytes,
-        content_hash=document.content_hash,
-        metadata=_serialize_pdf_metadata(document),
-        bookshelf_placement=PdfBookshelfPlacementPayload(
-            pdf_id=_require_pdf_numeric_id(document),
-            shelf_index=max(int(bookshelf_placement.shelf_index or 0), 0),
-            position_index=max(int(bookshelf_placement.position_index or 0), 0),
-            orientation=bookshelf_placement.orientation or "spine_vertical",
-            folder_id=bookshelf_placement.folder_id,
-        ) if bookshelf_placement is not None else None,
-        created_at=document.created_at,
-        updated_at=document.updated_at,
-        access=access,
-        my_state=_serialize_user_state(_get_user_state(session, document, current_user)),
-    )
-
-
 def _serialize_pdf_summary(
     session: Session,
     document: PdfDocument,
@@ -915,435 +762,22 @@ def _serialize_page_note(
     )
 
 
-def _basename(path: str) -> str:
-    value = str(path or "").strip()
-    return re.split(r"[\\/]", value)[-1] or "未命名 PDF"
 
 
-def _looks_like_pdf(path: str, mime_type: str | None = None) -> bool:
-    normalized_mime = (mime_type or "").strip().lower()
-    return normalized_mime == "application/pdf" or _basename(path).lower().endswith(".pdf")
 
 
-def _is_relative_to(path: Path, parent: Path) -> bool:
-    try:
-        path.relative_to(parent)
-        return True
-    except ValueError:
-        return False
 
 
-def _hosted_pdf_root(user_id: int) -> Path:
-    root = library_owner_roots(user_id)[0]
-    root.mkdir(parents=True, exist_ok=True)
-    return root
 
 
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as file:
-        for chunk in iter(lambda: file.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
-def _pdf_metadata_source_fingerprint(document: PdfDocument) -> str:
-    content_hash = str(document.content_hash or "").strip()
-    if content_hash:
-        return f"{document.hash_algorithm or 'sha256'}:{content_hash}"
-    return "|".join((
-        str(document.source_device_id or ""),
-        str(document.source_absolute_path or ""),
-        str(document.size_bytes or ""),
-    ))
 
 
-def _pdf_title_source_fingerprint(document: PdfDocument) -> str:
-    return hashlib.sha256(str(document.title or "").strip().encode("utf-8")).hexdigest()
 
 
-def _strip_pdf_title_display_noise(value: Any) -> str:
-    title = str(value or "")
-    return re.sub(
-        r"([（(])\s*原书\s*(?=(?:第\s*)?[0-9一二三四五六七八九十百千万]+\s*版)",
-        r"\1",
-        title,
-    )
 
 
-def _fallback_pdf_display_title(source_title: str) -> str:
-    title = re.sub(r"\.pdf$", "", _strip_pdf_title_display_noise(source_title).strip(), flags=re.I)
-    title = re.sub(r"^[\d_-]{6,}(?:\s+|(?=[\u4e00-\u9fff]))", "", title)
-    noisy_group = re.compile(
-        r"\s*[\(（\[【][^\)）\]】]*(?:z-?lib|1lib|下载|公众号|微信|电子书|扫描版|影印版|校对版|精校版)[^\)）\]】]*[\)）\]】]",
-        re.I,
-    )
-    title = noisy_group.sub("", title)
-    title = re.sub(r"\s*[-_—]+\s*(?:来自|下载自|整理自).*$", "", title, flags=re.I)
-    title = re.sub(r"\s+", " ", title).strip(" ._-—")
-    return title or "未命名"
-
-
-def _pdf_display_title(document: PdfDocument) -> str:
-    naming = dict((document.metadata_json or {}).get("title_naming") or {})
-    if (
-        int(naming.get("schema_version") or 0) == PDF_TITLE_NAMING_SCHEMA_VERSION
-        and naming.get("source_fingerprint") == _pdf_title_source_fingerprint(document)
-        and str(naming.get("display_title") or "").strip()
-    ):
-        if naming.get("source") == "manual":
-            return _normalize_manual_pdf_display_title(naming["display_title"])
-        # Older cached AI results may still contain a filename batch number.
-        # Normalize on read so existing books benefit without another AI call.
-        return _sanitize_pdf_display_title(naming["display_title"], document.title or "")
-    return _fallback_pdf_display_title(document.title or "")
-
-
-def _normalize_manual_pdf_display_title(value: Any) -> str:
-    title = re.sub(r"\s+", " ", _strip_pdf_title_display_noise(value).strip())
-    return title[:80].rstrip()
-
-
-def _sanitize_pdf_display_author(value: Any) -> str:
-    author = re.sub(r"\s+", " ", str(value or "").strip())
-    author = re.sub(r"^(?:作者|著者|编者|主编)\s*[：:]\s*", "", author)
-    if len(author) > 60:
-        author = author[:60].rstrip(" ._-—")
-    return author
-
-
-def _pdf_display_author(document: PdfDocument) -> str:
-    metadata = dict(document.metadata_json or {})
-    naming = dict(metadata.get("title_naming") or {})
-    if (
-        int(naming.get("schema_version") or 0) == PDF_TITLE_NAMING_SCHEMA_VERSION
-        and naming.get("source_fingerprint") == _pdf_title_source_fingerprint(document)
-    ):
-        named_author = _sanitize_pdf_display_author(naming.get("display_author"))
-        if named_author or naming.get("source") == "manual":
-            return named_author
-    return _sanitize_pdf_display_author(metadata.get("pdf_author"))
-
-
-def _pdf_display_title_status(document: PdfDocument) -> Literal["pending", "ready"]:
-    naming = dict((document.metadata_json or {}).get("title_naming") or {})
-    if (
-        naming.get("source_fingerprint") == _pdf_title_source_fingerprint(document)
-        and naming.get("status") == "pending"
-    ):
-        return "pending"
-    return "ready"
-
-
-def _sanitize_pdf_display_title(value: Any, source_title: str) -> str:
-    raw_title = str(value or "").strip()
-    title = _fallback_pdf_display_title(raw_title) if raw_title else _fallback_pdf_display_title(source_title)
-    if len(title) > 80:
-        title = title[:80].rstrip(" ._-—")
-    return title or _fallback_pdf_display_title(source_title)
-
-
-def _extract_pdf_title_naming_payload(text: str) -> dict[int, dict[str, str]]:
-    stripped = str(text or "").strip()
-    try:
-        payload = json.loads(stripped)
-    except json.JSONDecodeError:
-        match = re.search(r"\{.*\}", stripped, re.S)
-        if not match:
-            return {}
-        try:
-            payload = json.loads(match.group())
-        except json.JSONDecodeError:
-            return {}
-    if not isinstance(payload, dict) or not isinstance(payload.get("titles"), list):
-        return {}
-    result: dict[int, dict[str, str]] = {}
-    for item in payload["titles"]:
-        if not isinstance(item, dict):
-            continue
-        try:
-            pdf_id = int(item.get("id"))
-        except (TypeError, ValueError):
-            continue
-        title = str(item.get("title") or "").strip()
-        if title:
-            result[pdf_id] = {
-                "title": title,
-                "author": _sanitize_pdf_display_author(item.get("author")),
-            }
-    return result
-
-
-def _generate_pdf_display_titles(documents: list[PdfDocument]) -> tuple[dict[int, Any], str]:
-    source_items = [
-        {
-            "id": _require_pdf_numeric_id(document),
-            "filename": document.title or "",
-            "pdf_author": str((document.metadata_json or {}).get("pdf_author") or ""),
-        }
-        for document in documents
-    ]
-    prompt = (
-        "请把下面的 PDF 原始文件名整理成真正图书馆书脊上会出现的精髓书名。\n"
-        "规则：去掉 .pdf 等文件类型后缀；去掉网站、下载来源、ISBN、哈希、日期批次、上传者、扫描/精校身份等标识；"
-        "去掉不属于书名的作者/译者/出版社尾注；保留卷册、上中下册、全几卷等属于书名辨识所必需的信息；"
-        "不要擅自改写作品名。另提取作者：优先使用 PDF 元数据或文件名中明确出现的作者；"
-        "对《资本论》这类作者唯一且高度确定的知名作品可补充作者，不能确定则返回空字符串。\n"
-        "只返回 JSON：{\"titles\":[{\"id\":整数,\"title\":\"标准书名\",\"author\":\"作者\"}]}。\n"
-        f"输入：{json.dumps(source_items, ensure_ascii=False)}"
-    )
-    response = chat_with_provider(
-        provider_id=PDF_TITLE_NAMING_PROVIDER_ID,
-        model=PDF_TITLE_NAMING_MODEL,
-        messages=[{"role": "user", "content": prompt}],
-        system_prompt="你是电子书图书馆编目员，只输出符合要求的 JSON。",
-        response_format="json",
-        timeout_seconds=120,
-    )
-    return (
-        _extract_pdf_title_naming_payload(str(response.get("content") or "")),
-        str(response.get("model") or PDF_TITLE_NAMING_MODEL),
-    )
-
-
-def _prepare_pdf_display_title_generation(session: Session, documents: list[PdfDocument]) -> list[int]:
-    pending: list[PdfDocument] = []
-    upgraded: list[PdfDocument] = []
-    for document in documents:
-        naming = dict((document.metadata_json or {}).get("title_naming") or {})
-        is_current = (
-            int(naming.get("schema_version") or 0) == PDF_TITLE_NAMING_SCHEMA_VERSION
-            and naming.get("source_fingerprint") == _pdf_title_source_fingerprint(document)
-            and bool(str(naming.get("display_title") or "").strip())
-        )
-        if is_current and naming.get("status") in {"pending", "ready"}:
-            continue
-        if is_current:
-            metadata = dict(document.metadata_json or {})
-            naming["status"] = "ready"
-            metadata["title_naming"] = naming
-            document.metadata_json = metadata
-            session.add(document)
-            upgraded.append(document)
-            continue
-        pending.append(document)
-
-    if upgraded:
-        session.commit()
-        for document in upgraded:
-            session.refresh(document)
-    if not pending:
-        return []
-
-    now = time.time()
-    pdf_ids: list[int] = []
-    for document in pending:
-        numeric_id = _require_pdf_numeric_id(document)
-        pdf_ids.append(numeric_id)
-        metadata = dict(document.metadata_json or {})
-        metadata["title_naming"] = {
-            "schema_version": PDF_TITLE_NAMING_SCHEMA_VERSION,
-            "source_fingerprint": _pdf_title_source_fingerprint(document),
-            "display_title": _fallback_pdf_display_title(document.title or ""),
-            "status": "pending",
-            "source": "fallback",
-            "model": None,
-            "generated_at": now,
-        }
-        document.metadata_json = metadata
-        session.add(document)
-    session.commit()
-    for document in pending:
-        session.refresh(document)
-    return pdf_ids
-
-
-def _generate_pdf_display_titles_in_background(bind: Any, pdf_ids: list[int]) -> None:
-    with Session(bind) as session:
-        documents = list(session.exec(
-            select(PdfDocument).where(PdfDocument.numeric_id.in_(pdf_ids))
-        ).all())
-        if not documents:
-            return
-
-        generated: dict[int, Any] = {}
-        model = PDF_TITLE_NAMING_MODEL
-        source = "fallback"
-        error = ""
-        try:
-            generated, model = _generate_pdf_display_titles(documents)
-            source = "ai"
-        except Exception as exc:
-            error = f"{type(exc).__name__}: {str(exc)[:240]}"
-
-        now = time.time()
-        for document in documents:
-            numeric_id = _require_pdf_numeric_id(document)
-            generated_entry = generated.get(numeric_id)
-            if isinstance(generated_entry, dict):
-                generated_title = generated_entry.get("title")
-                generated_author = generated_entry.get("author")
-            else:
-                # Keep compatibility with older callers and cached test doubles.
-                generated_title = generated_entry
-                generated_author = ""
-            metadata = dict(document.metadata_json or {})
-            metadata["title_naming"] = {
-                "schema_version": PDF_TITLE_NAMING_SCHEMA_VERSION,
-                "source_fingerprint": _pdf_title_source_fingerprint(document),
-                "display_title": _sanitize_pdf_display_title(generated_title, document.title or ""),
-                "display_author": _sanitize_pdf_display_author(
-                    generated_author or metadata.get("pdf_author")
-                ),
-                "status": "ready",
-                "source": source if numeric_id in generated else "fallback",
-                "model": model if numeric_id in generated else None,
-                "generated_at": now,
-                **({"error": error} if error else {}),
-            }
-            document.metadata_json = metadata
-            session.add(document)
-        session.commit()
-
-
-def _schedule_pdf_display_title_generation(
-    background_tasks: BackgroundTasks,
-    session: Session,
-    documents: list[PdfDocument],
-) -> list[int]:
-    pdf_ids = _prepare_pdf_display_title_generation(session, documents)
-    if pdf_ids:
-        if get_settings().is_test:
-            background_tasks.add_task(
-                _generate_pdf_display_titles_in_background,
-                session.get_bind(),
-                pdf_ids,
-            )
-            return pdf_ids
-        from backend.core.jobs.local_runtime import submit_local_job
-
-        submit_local_job(
-            job_type="pdf.display-title-generation",
-            payload={"pdf_ids": pdf_ids},
-        )
-    return pdf_ids
-
-
-def _serialize_pdf_metadata(document: PdfDocument) -> PdfDocumentMetadata:
-    metadata = dict(document.metadata_json or {})
-    status = str(metadata.get("status") or "pending")
-    if status not in {"pending", "ready", "error"}:
-        status = "pending"
-    return PdfDocumentMetadata(
-        status=status,  # type: ignore[arg-type]
-        page_count=int(metadata["page_count"]) if metadata.get("page_count") is not None else None,
-        page_width_points=float(metadata["page_width_points"])
-        if metadata.get("page_width_points") is not None else None,
-        page_height_points=float(metadata["page_height_points"])
-        if metadata.get("page_height_points") is not None else None,
-        cover_average_color=str(metadata["cover_average_color"])
-        if metadata.get("cover_average_color") else None,
-        scanned_at=float(metadata["scanned_at"]) if metadata.get("scanned_at") is not None else None,
-    )
-
-
-def _pdf_metadata_needs_scan(document: PdfDocument) -> bool:
-    metadata = dict(document.metadata_json or {})
-    return not (
-        int(metadata.get("schema_version") or 0) == PDF_METADATA_SCHEMA_VERSION
-        and metadata.get("source_fingerprint") == _pdf_metadata_source_fingerprint(document)
-        and metadata.get("status") in {"ready", "error"}
-    )
-
-
-@contextmanager
-def _materialize_pdf_for_metadata(session: Session, document: PdfDocument) -> Iterator[Path]:
-    if document.source_entry_id == PDF_HOSTED_ENTRY_ID:
-        yield _resolve_hosted_pdf_path(document)
-        return
-
-    entry = session.get(UserDevice, document.source_entry_id)
-    if entry is None:
-        raise RuntimeError("PDF 来源设备入口不存在")
-    if entry.mode == "local":
-        yield Path(document.source_absolute_path).expanduser().resolve(strict=True)
-        return
-    if not entry.server_url:
-        raise RuntimeError("PDF 来源设备入口没有地址")
-
-    temp_path = codeyun_temp_root("pdf_metadata") / f"{_require_pdf_numeric_id(document)}-{uuid.uuid4().hex}.pdf"
-    response = requests.get(
-        f"{entry.server_url.rstrip('/')}/api/fs/content",
-        params={"absolute_path": document.source_absolute_path},
-        headers={"Authorization": f"Bearer {entry.token}", "X-Device-Token": entry.token},
-        timeout=60,
-        stream=True,
-    )
-    try:
-        response.raise_for_status()
-        with temp_path.open("wb") as output:
-            for chunk in response.iter_content(chunk_size=1024 * 1024):
-                if chunk:
-                    output.write(chunk)
-        yield temp_path
-    finally:
-        response.close()
-        temp_path.unlink(missing_ok=True)
-
-
-def _read_pdf_metadata(path: Path) -> dict[str, Any]:
-    reader = PdfReader(os.fspath(path), strict=False)
-    if reader.is_encrypted:
-        decrypt_result = reader.decrypt("")
-        if not decrypt_result:
-            raise ValueError("PDF 已加密，无法读取页面尺寸")
-    page_count = len(reader.pages)
-    if page_count <= 0:
-        raise ValueError("PDF 没有页面")
-
-    page_sizes: Counter[tuple[float, float]] = Counter()
-    for page in reader.pages:
-        width = abs(float(page.mediabox.width))
-        height = abs(float(page.mediabox.height))
-        rotation = int(page.get("/Rotate", 0) or 0) % 360
-        if rotation in {90, 270}:
-            width, height = height, width
-        if width > 0 and height > 0:
-            page_sizes[(round(width, 2), round(height, 2))] += 1
-    if not page_sizes:
-        raise ValueError("PDF 页面尺寸无效")
-
-    (page_width, page_height), _count = page_sizes.most_common(1)[0]
-    pdf_author = _sanitize_pdf_display_author(getattr(reader.metadata, "author", ""))
-    return {
-        "page_count": page_count,
-        "page_width_points": page_width,
-        "page_height_points": page_height,
-        "pdf_author": pdf_author,
-    }
-
-
-def _read_pdf_cover_average_color(path: Path) -> str:
-    pdf = pdfium.PdfDocument(os.fspath(path))
-    try:
-        if len(pdf) <= 0:
-            raise ValueError("PDF 没有封面页")
-        page = pdf[0]
-        try:
-            page_width, page_height = page.get_size()
-            scale = max(0.08, min(1.0, 96 / max(float(page_width), float(page_height), 1.0)))
-            bitmap = page.render(scale=scale, rev_byteorder=True)
-            try:
-                image = bitmap.to_pil().convert("RGB")
-                average = image.resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
-            finally:
-                bitmap.close()
-        finally:
-            page.close()
-    finally:
-        pdf.close()
-    red, green, blue = (int(channel) for channel in average)
-    return f"#{red:02x}{green:02x}{blue:02x}"
 
 
 def _pdf_page_preview_cache_path(
@@ -1427,99 +861,6 @@ def _render_pdf_page_preview_with_pdfium(
         pdf.close()
 
 
-def _ensure_pdf_metadata(session: Session, documents: list[PdfDocument]) -> None:
-    changed_documents: list[PdfDocument] = []
-    for document in documents:
-        path_changed = False
-        if document.source_entry_id == PDF_HOSTED_ENTRY_ID:
-            try:
-                hosted_path = _resolve_hosted_pdf_path(document)
-            except HTTPException:
-                pass  # Preserve metadata/listing even when the source is unavailable.
-            else:
-                if hosted_path.is_file() and document.source_absolute_path != os.fspath(hosted_path):
-                    document.source_absolute_path = os.fspath(hosted_path)
-                    path_changed = True
-        if not _pdf_metadata_needs_scan(document):
-            if path_changed:
-                session.add(document)
-                changed_documents.append(document)
-            continue
-        scanned_at = time.time()
-        metadata: dict[str, Any] = {
-            **dict(document.metadata_json or {}),
-            "schema_version": PDF_METADATA_SCHEMA_VERSION,
-            "source_fingerprint": _pdf_metadata_source_fingerprint(document),
-            "scanned_at": scanned_at,
-        }
-        try:
-            with _materialize_pdf_for_metadata(session, document) as pdf_path:
-                metadata.update(_read_pdf_metadata(pdf_path))
-                try:
-                    metadata["cover_average_color"] = _read_pdf_cover_average_color(pdf_path)
-                    metadata.pop("cover_color_error", None)
-                except Exception as exc:
-                    metadata["cover_average_color"] = None
-                    metadata["cover_color_error"] = f"{type(exc).__name__}: {str(exc)[:160]}"
-            metadata["status"] = "ready"
-        except Exception as exc:
-            metadata["status"] = "error"
-            metadata["error"] = f"{type(exc).__name__}: {str(exc)[:240]}"
-        document.metadata_json = metadata
-        session.add(document)
-        changed_documents.append(document)
-
-    if not changed_documents:
-        return
-    session.commit()
-    for document in changed_documents:
-        session.refresh(document)
-
-
-def _copy_pdf_to_hosted_storage(source_path: Path, current_user: User) -> tuple[str, int, str]:
-    if not source_path.exists():
-        raise HTTPException(status_code=404, detail="PDF 文件不存在")
-    if not source_path.is_file():
-        raise HTTPException(status_code=400, detail="PDF 来源不是文件")
-    # Chunked uploads are intentionally stored as `.part` until completion.
-    # Validate the actual file signature instead of requiring the temporary
-    # server-side path to retain the user's `.pdf` suffix.
-    try:
-        with source_path.open("rb") as source:
-            has_pdf_header = b"%PDF-" in source.read(1024)
-    except OSError as exc:
-        raise HTTPException(status_code=400, detail="无法读取 PDF 文件") from exc
-    if not has_pdf_header:
-        raise HTTPException(status_code=400, detail="只能导入 PDF 文件")
-
-    resolved_source = source_path.resolve(strict=True)
-    content_hash = _sha256_file(resolved_source)
-    target_path = _hosted_pdf_root(current_user.id) / f"{content_hash}.pdf"
-    if not target_path.exists():
-        temp_path = target_path.with_suffix(".pdf.tmp")
-        shutil.copy2(os.fspath(resolved_source), os.fspath(temp_path))
-        temp_path.replace(target_path)
-    return os.fspath(target_path.resolve(strict=False)), target_path.stat().st_size, content_hash
-
-
-def _resolve_hosted_pdf_path(document: PdfDocument) -> Path:
-    """Resolve content-addressed storage against the current deployment root.
-
-    Stored absolute paths are legacy location hints: moving the data directory
-    must not break uploaded books. Never transplant arbitrary old path suffixes.
-    """
-    data_dir = get_settings().data_dir.resolve(strict=False)
-    content_hash = str(document.content_hash or "")
-    if re.fullmatch(r"[0-9a-f]{64}", content_hash) and document.hash_algorithm in (None, "", "sha256"):
-        canonical_path = (
-            data_dir / "pdf-documents" / f"user_{document.owner_user_id}" / f"{content_hash}.pdf"
-        ).resolve(strict=False)
-        if _is_relative_to(canonical_path, data_dir) and canonical_path.is_file():
-            return canonical_path
-    target_path = Path(document.source_absolute_path).expanduser().resolve(strict=False)
-    if not _is_relative_to(target_path, data_dir):
-        raise HTTPException(status_code=400, detail="PDF 托管路径不在数据目录内")
-    return target_path
 
 
 def _load_device_file(session: Session, device_id: str, absolute_path: str) -> DeviceFile | None:
@@ -1690,42 +1031,12 @@ def _create_or_update_hosted_pdf_document(
     return document
 
 
-def _pdf_upload_session_paths(upload_id: str) -> tuple[Path, Path]:
-    if not re.fullmatch(r"[0-9a-f]{32}", upload_id):
-        raise HTTPException(status_code=404, detail="上传任务不存在")
-    session_root = codeyun_temp_root("pdf_upload_sessions")
-    return session_root / f"{upload_id}.json", session_root / f"{upload_id}.part"
 
 
-def _cleanup_stale_pdf_upload_sessions() -> None:
-    session_root = codeyun_temp_root("pdf_upload_sessions")
-    cutoff = time.time() - PDF_UPLOAD_SESSION_MAX_AGE_SECONDS
-    for metadata_path in session_root.glob("*.json"):
-        try:
-            if metadata_path.stat().st_mtime >= cutoff:
-                continue
-            upload_id = metadata_path.stem
-            metadata_path.unlink(missing_ok=True)
-            (session_root / f"{upload_id}.part").unlink(missing_ok=True)
-        except OSError:
-            continue
 
 
-def _load_pdf_upload_session(upload_id: str, current_user: User) -> tuple[dict[str, Any], Path, Path]:
-    metadata_path, content_path = _pdf_upload_session_paths(upload_id)
-    try:
-        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
-        raise HTTPException(status_code=404, detail="上传任务不存在") from None
-    if metadata.get("user_id") != current_user.id:
-        raise HTTPException(status_code=404, detail="上传任务不存在")
-    return metadata, metadata_path, content_path
 
 
-def _delete_pdf_upload_session(upload_id: str, current_user: User) -> None:
-    _metadata, metadata_path, content_path = _load_pdf_upload_session(upload_id, current_user)
-    metadata_path.unlink(missing_ok=True)
-    content_path.unlink(missing_ok=True)
 
 
 def _save_resource_access_grants(
@@ -2090,26 +1401,7 @@ def create_pdf_upload_session(
     payload: PdfUploadSessionCreateRequest,
     current_user: User = Depends(get_current_active_user),
 ):
-    filename = _basename(payload.filename)
-    if not _looks_like_pdf(filename, "application/pdf"):
-        raise HTTPException(status_code=400, detail="只能上传 PDF 文件")
-    _cleanup_stale_pdf_upload_sessions()
-    upload_id = uuid.uuid4().hex
-    metadata_path, content_path = _pdf_upload_session_paths(upload_id)
-    metadata_path.write_text(
-        json.dumps(
-            {
-                "user_id": current_user.id,
-                "filename": filename,
-                "size_bytes": payload.size_bytes,
-                "created_at": time.time(),
-            },
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
-    content_path.touch(exist_ok=False)
-    return PdfUploadSessionPayload(upload_id=upload_id)
+    return pdf_uploads.create(payload, current_user)
 
 
 @router.put("/upload-sessions/{upload_id}/chunk", response_model=PdfUploadSessionPayload)
@@ -2119,27 +1411,9 @@ async def append_pdf_upload_chunk(
     offset: int = Query(ge=0),
     current_user: User = Depends(get_current_active_user),
 ):
-    metadata, _metadata_path, content_path = _load_pdf_upload_session(upload_id, current_user)
+    await run_in_threadpool(pdf_uploads.check_access, upload_id, current_user)
     chunk = await request.body()
-    if not chunk:
-        raise HTTPException(status_code=400, detail="上传分片不能为空")
-    if len(chunk) > PDF_UPLOAD_CHUNK_BYTES:
-        raise HTTPException(status_code=413, detail="上传分片过大")
-    received_bytes = content_path.stat().st_size
-    if offset != received_bytes:
-        raise HTTPException(
-            status_code=409,
-            detail={"message": "上传偏移不一致", "received_bytes": received_bytes},
-        )
-    expected_bytes = int(metadata["size_bytes"])
-    if received_bytes + len(chunk) > expected_bytes:
-        raise HTTPException(status_code=400, detail="上传内容超过声明大小")
-    with content_path.open("ab") as output:
-        output.write(chunk)
-    return PdfUploadSessionPayload(
-        upload_id=upload_id,
-        received_bytes=received_bytes + len(chunk),
-    )
+    return await run_in_threadpool(pdf_uploads.append, upload_id, chunk, offset, current_user)
 
 
 @router.post("/upload-sessions/{upload_id}/complete", response_model=PdfDocumentDetail)
@@ -2149,40 +1423,38 @@ def complete_pdf_upload_session(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
 ):
-    metadata, metadata_path, content_path = _load_pdf_upload_session(upload_id, current_user)
-    expected_bytes = int(metadata["size_bytes"])
-    received_bytes = content_path.stat().st_size
-    if received_bytes != expected_bytes:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "message": "文件尚未上传完整",
-                "received_bytes": received_bytes,
-                "expected_bytes": expected_bytes,
-            },
-        )
-    with content_path.open("rb") as source:
-        if b"%PDF-" not in source.read(1024):
-            raise HTTPException(status_code=400, detail="文件内容不是有效的 PDF")
+    with pdf_uploads.completing(upload_id, current_user) as (metadata, metadata_path, content_path):
+        expected_bytes = int(metadata["size_bytes"])
+        received_bytes = content_path.stat().st_size
+        if received_bytes != expected_bytes:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "文件尚未上传完整",
+                    "received_bytes": received_bytes,
+                    "expected_bytes": expected_bytes,
+                },
+            )
+        with content_path.open("rb") as source:
+            if b"%PDF-" not in source.read(1024):
+                raise HTTPException(status_code=400, detail="文件内容不是有效的 PDF")
 
-    hosted_path, size_bytes, content_hash = _copy_pdf_to_hosted_storage(content_path, current_user)
-    document = _create_or_update_hosted_pdf_document(
-        session,
-        current_user=current_user,
-        title=str(metadata["filename"]),
-        hosted_path=hosted_path,
-        size_bytes=size_bytes,
-        content_hash=content_hash,
-    )
-    session.commit()
-    session.refresh(document)
-    _ensure_pdf_metadata(session, [document])
-    _schedule_pdf_display_title_generation(background_tasks, session, [document])
-    access = _resolve_pdf_resource_access(session, document, current_user)
-    result = _serialize_pdf_detail(session, document, current_user=current_user, access=access)
-    metadata_path.unlink(missing_ok=True)
-    content_path.unlink(missing_ok=True)
-    return result
+        hosted_path, size_bytes, content_hash = _copy_pdf_to_hosted_storage(content_path, current_user)
+        document = _create_or_update_hosted_pdf_document(
+            session,
+            current_user=current_user,
+            title=str(metadata["filename"]),
+            hosted_path=hosted_path,
+            size_bytes=size_bytes,
+            content_hash=content_hash,
+        )
+        session.commit()
+        session.refresh(document)
+        _ensure_pdf_metadata(session, [document])
+        _schedule_pdf_display_title_generation(background_tasks, session, [document])
+        access = _resolve_pdf_resource_access(session, document, current_user)
+        result = _serialize_pdf_detail(session, document, current_user=current_user, access=access)
+        return result
 
 
 @router.delete("/upload-sessions/{upload_id}", status_code=204)
@@ -2190,7 +1462,7 @@ def cancel_pdf_upload_session(
     upload_id: str,
     current_user: User = Depends(get_current_active_user),
 ):
-    _delete_pdf_upload_session(upload_id, current_user)
+    pdf_uploads.cancel(upload_id, current_user)
 
 
 @router.get("/bookshelves", response_model=list[PdfLibraryBookshelfPayload])
@@ -3101,9 +2373,8 @@ def get_pdf_document(
     session: Session = Depends(get_session),
     current_user: User | None = Depends(get_optional_current_user_from_token),
 ):
-    document, access = _get_pdf_document_or_404(session, current_user, pdf_id, required_role="viewer")
-    _ensure_pdf_metadata(session, [document])
-    return _serialize_pdf_detail(session, document, current_user=current_user, access=access)
+    """读取已授权 PDF 的详情；共享读取提供方负责元数据补全与兼容迁移。"""
+    return read_pdf_document(pdf_id, session, current_user)
 
 
 @router.post("/{pdf_id}/content-url", response_model=PdfContentUrlResponse)
@@ -3243,16 +2514,7 @@ def search_pdf_document(pdf_id: int, q: str = Query(default="", max_length=120),
                         start: int = Query(default=1, ge=1), end: int | None = Query(default=None, ge=1),
                         offset: int = Query(default=0, ge=0), session: Session = Depends(get_session),
                         current_user: User | None = Depends(get_optional_current_user_from_token)):
-    from backend.core.library.pdf_search import search_pdf_ocr
-    from backend.core.library.pdf_ocr import pdf_visual_revision
-    document, _ = _get_pdf_document_or_404(session, current_user, pdf_id)
-    if document.source_entry_id != PDF_HOSTED_ENTRY_ID:
-        raise HTTPException(422, "全书搜索暂支持已上传 PDF 的已识别文字")
-    count = int(document.metadata_json.get("page_count") or 0)
-    finish = min(end or count, count)
-    if start > finish:
-        raise HTTPException(422, "搜索页码范围无效")
-    return search_pdf_ocr(_resolve_hosted_pdf_path(document), pdf_visual_revision(document), q, start, finish, offset)
+    return pdf_reading.search_pdf_document(pdf_id, q, start, end, offset, session, current_user)
 
 
 @router.get("/{pdf_id}/ocr-job")
@@ -3287,9 +2549,7 @@ def get_pdf_outline(
     pdf_id: int, session: Session = Depends(get_session),
     current_user: User | None = Depends(get_optional_current_user_from_token),
 ):
-    from backend.core.library.pdf_outline import read_outline
-    document, _ = _get_pdf_document_or_404(session, current_user, pdf_id)
-    return read_outline(session, document)
+    return pdf_reading.get_pdf_outline(pdf_id, session, current_user)
 
 
 @router.get("/{pdf_id}/offline-metadata", response_model=PdfOfflineMetadataPayload)
@@ -3476,18 +2736,10 @@ def update_pdf_access(
 def get_pdf_reading_pages(pdf_id: int, start: int = Query(ge=1), end: int = Query(ge=1),
                           session: Session = Depends(get_session),
                           current_user: User | None = Depends(get_optional_current_user_from_token)):
-    from backend.core.library.pdf_ocr import read_cached_pdf_reading_pages, pdf_visual_revision
-    if end < start or end - start >= 24:
-        raise HTTPException(status_code=422, detail="每次最多读取24页")
-    document, _ = _get_pdf_document_or_404(session, current_user, pdf_id)
-    with _materialize_pdf_for_metadata(session, document) as path:
-        return read_cached_pdf_reading_pages(path, pdf_visual_revision(document), start, end)
+    return pdf_reading.get_pdf_reading_pages(pdf_id, start, end, session, current_user)
 
 
 @router.get("/{pdf_id}/ocr-text-stats")
 def get_pdf_document_text_stats(pdf_id: int, session: Session = Depends(get_session),
                                 current_user: User | None = Depends(get_optional_current_user_from_token)):
-    from backend.core.library.pdf_ocr import get_pdf_ocr_text_stats, pdf_visual_revision
-    document, _ = _get_pdf_document_or_404(session, current_user, pdf_id)
-    with _materialize_pdf_for_metadata(session, document) as path:
-        return get_pdf_ocr_text_stats(path, pdf_visual_revision(document))
+    return pdf_reading.get_pdf_document_text_stats(pdf_id, session, current_user)

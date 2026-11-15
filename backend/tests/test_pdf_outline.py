@@ -1,3 +1,4 @@
+from backend.core.library import pdf_storage, storage as library_storage
 from types import SimpleNamespace
 
 import pymupdf
@@ -15,7 +16,11 @@ def book(tmp_path, monkeypatch):
     engine = create_engine("sqlite://")
     for model in (User, PdfDocument, LibraryAnnotation):
         model.__table__.create(engine)
+    from backend.core.library import pdf_reading
     monkeypatch.setattr(api, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setattr(pdf_storage, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setattr(library_storage, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setattr(pdf_reading, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
     path = tmp_path / "source.pdf"
     with pymupdf.open() as pdf:
         for i in range(3):

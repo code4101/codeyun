@@ -7,7 +7,9 @@ from typing import Any
 
 WEEKLY_SHENGZU_WEEKDAY = 6  # Python weekday: Sunday
 WEEKLY_SHENGZU_TRIGGER_TIME = dt_time(20, 0)
-WEEKLY_SHENGZU_WINDOW_END = dt_time(20, 5)
+# The in-game schedule explicitly opens Sunday 20:00–20:30. The previous
+# five-minute admission window incorrectly discarded recoverable failures.
+WEEKLY_SHENGZU_WINDOW_END = dt_time(20, 30)
 
 
 def _now() -> datetime:
@@ -32,8 +34,19 @@ def _weekly_shengzu_in_window(now: datetime) -> bool:
     )
 
 
+def weekly_shengzu_boss_is_finished(snapshot: dict[str, Any], now: datetime) -> bool:
+    """Only this week's positively dead native boss can close this obligation.
+
+    Next-refresh identity rejects a stale previous week's cached dead VO.
+    The caller must first prove the real #385 Saint Ancestor entrance page.
+    """
+    return (_weekly_shengzu_in_window(now) and snapshot.get("complete") is True and snapshot.get("is_big_boss") is True
+            and snapshot.get("is_dead") is True and snapshot.get("hp") == 0
+            and snapshot.get("next_refresh_epoch_ms") == int(_next_weekly_shengzu_trigger(now).timestamp() * 1000))
+
+
 class WeeklyShengzuTaskMixin:
-    """执行周日 20:00-20:05 的“周常_圣祖”闭环。"""
+    """执行周日 20:00-20:30 的“周常_圣祖”闭环。"""
 
     def weekly_shengzu_admission(self, payload: dict[str, Any] | None = None) -> dict[str, Any] | None:
         payload = dict(payload or {})
@@ -42,7 +55,7 @@ class WeeklyShengzuTaskMixin:
             return None
         return self._persist_admission_decision(payload, {
             "result": "success",
-            "message": "周常_圣祖：当前不在周日 20:00:00-20:05:00 窗口，未执行游戏操作",
+            "message": "周常_圣祖：当前不在周日 20:00:00-20:30:00 窗口，未执行游戏操作",
             "next_time": _next_weekly_shengzu_trigger(now).strftime("%Y-%m-%d %H:%M:%S"),
             "current_scene": None,
         })
@@ -120,16 +133,27 @@ class WeeklyShengzuTaskMixin:
             # navigating back into the challenge a second time.
             return 338
         if scene_id == 385:
-            return
+            return 385
         if scene_id == 383:
-            yield from context.go_scene(385)
-            return
+            # The live announcement can enter combat directly. Consume that
+            # landing once; navigating back to #385 would replay the entrance.
+            landed = yield from context.wait_click_then_scene(
+                383, "前往", [338, 385, 85], timeout=transition_timeout,
+                label="周常_圣祖：从降临公告核对真实落点")
+            return getattr(landed, "id", landed)
         if scene_id != 384:
             yield from self._open_weekly_shengzu_from_daily(
                 context,
                 max_scrolls=max_scrolls,
                 transition_timeout=transition_timeout,
             )
+        # A defeated weekly boss leaves a silhouette/unknown card, with no
+        # live "前往" control. Never click that old fixed button position.
+        yield from context.wait_scene_exact([384], timeout=transition_timeout)
+        from backend.core.fanxiu.instrumentation.cross_big_boss import read_cross_big_boss_snapshot
+        boss = read_cross_big_boss_snapshot()
+        if weekly_shengzu_boss_is_finished(boss, _now()):
+            return 384
         yield from context.click_shape_center_then_scene(
             384,
             "前往",
@@ -163,6 +187,22 @@ class WeeklyShengzuTaskMixin:
         )
         completed_view = entry_scene_id
         if entry_scene_id != 338:
+            yield from context.wait_scene_exact(
+                [entry_scene_id if entry_scene_id in {384, 85} else 385], timeout=transition_timeout)
+            from backend.core.fanxiu.instrumentation.cross_big_boss import read_cross_big_boss_snapshot
+            boss = read_cross_big_boss_snapshot()
+            if not boss.get("complete"):
+                raise RuntimeError("周常_圣祖：入口已打开但原生 Boss 状态不完整，未提交挑战")
+            if weekly_shengzu_boss_is_finished(boss, _now()):
+                yield from context.go_scene(34)
+                yield from context.wait_scene_exact([34], timeout=transition_timeout)
+                context.set_next_time(next_time)
+                message = "周常_圣祖：本期 Boss 已被击败，本次未完成参战；不补打，下周再运行"
+                context.set_completion_message(message)
+                return {"result": "success", "business_status": "unavailable", "achieved": False,
+                        "message": message, "boss_observation": boss, "current_scene": 34}
+            if entry_scene_id == 85:
+                raise RuntimeError("周常_圣祖：入口已执行，但普通战斗画面尚未证明圣祖参战；保留落点，禁止重放入口")
             completed_view = yield from context.wait_click_then_scene(
                 385,
                 "前往挑战",
@@ -171,6 +211,11 @@ class WeeklyShengzuTaskMixin:
                 label="周常_圣祖：等待挑战落点",
             )
         completed_scene_id = getattr(completed_view, "id", completed_view)
+        if completed_scene_id == 338:
+            combat = yield from context.wait_scene_exact([338], timeout=10.0)
+            title = context.ocr_text_in_shapes(338, ["圣祖战斗身份"], frame_data_url=combat.frame_data_url)
+            if "圣祖" not in title:
+                raise RuntimeError(f"周常_圣祖：共用战斗页尚未证明圣祖身份：{title!r}")
         yield from context.wait_action_settle(challenge_wait_seconds)
         if completed_scene_id == 338:
             # The shared combat exit is an annotated icon. Floating effects

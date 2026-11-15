@@ -142,7 +142,7 @@ def _without_queue(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def get_background_task_status(session: Session):
-    from backend.api.notes import (
+    from backend.core.notes.diary_management import (
         CODEX_DIARY_AUTO_IMPORT_TASK_NAME,
         get_codex_diary_auto_import_status,
     )
@@ -335,7 +335,7 @@ def trigger_background_task(
         )
 
     if normalized_key == "codex_diary_yesterday_import":
-        from backend.api.notes import get_codex_diary_auto_import_status, maybe_enqueue_codex_diary_yesterday_import
+        from backend.core.notes.diary_management import get_codex_diary_auto_import_status, maybe_enqueue_codex_diary_yesterday_import
 
         queue_task_id = maybe_enqueue_codex_diary_yesterday_import(trigger_reason="manual_admin")
         if queue_task_id is None:

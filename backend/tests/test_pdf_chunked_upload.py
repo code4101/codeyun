@@ -1,3 +1,4 @@
+from pathlib import Path
 import asyncio
 
 import pytest
@@ -5,6 +6,7 @@ from fastapi import HTTPException
 from starlette.requests import Request
 
 from backend.api import pdf_documents
+from backend.core.library import pdf_uploads
 from backend.models import User
 
 
@@ -27,7 +29,7 @@ def test_chunked_pdf_upload_stays_below_proxy_limit_and_is_user_scoped(tmp_path,
         target.mkdir(parents=True, exist_ok=True)
         return target
 
-    monkeypatch.setattr(pdf_documents, "codeyun_temp_root", temp_root)
+    monkeypatch.setattr(pdf_uploads, "codeyun_temp_root", temp_root)
     owner = User(id=7, username="owner", hashed_password="test")
     other_user = User(id=8, username="other", hashed_password="test")
     content = b"%PDF-1.7\n" + b"x" * (pdf_documents.PDF_UPLOAD_CHUNK_BYTES + 17)
@@ -70,7 +72,7 @@ def test_chunked_pdf_upload_rejects_wrong_offset(tmp_path, monkeypatch):
         target.mkdir(parents=True, exist_ok=True)
         return target
 
-    monkeypatch.setattr(pdf_documents, "codeyun_temp_root", temp_root)
+    monkeypatch.setattr(pdf_uploads, "codeyun_temp_root", temp_root)
     owner = User(id=7, username="owner", hashed_password="test")
     upload = pdf_documents.create_pdf_upload_session(
         pdf_documents.PdfUploadSessionCreateRequest(filename="book.pdf", size_bytes=12),
@@ -90,7 +92,8 @@ def test_chunked_pdf_upload_rejects_wrong_offset(tmp_path, monkeypatch):
 def test_hosted_copy_accepts_completed_chunk_file_with_part_suffix(tmp_path, monkeypatch):
     hosted_root = tmp_path / "hosted"
     hosted_root.mkdir()
-    monkeypatch.setattr(pdf_documents, "_hosted_pdf_root", lambda _user_id: hosted_root)
+    from backend.core.library import pdf_storage
+    monkeypatch.setattr(pdf_storage, "_hosted_pdf_root", lambda _user_id: hosted_root)
     owner = User(id=7, username="owner", hashed_password="test")
     content_path = tmp_path / "completed-upload.part"
     content_path.write_bytes(b"%PDF-1.7\nchunked upload")
@@ -100,6 +103,7 @@ def test_hosted_copy_accepts_completed_chunk_file_with_part_suffix(tmp_path, mon
         owner,
     )
 
+    assert Path(hosted_path).parent == hosted_root
     assert hosted_path.endswith(f"{content_hash}.pdf")
     assert size_bytes == content_path.stat().st_size
     assert pdf_documents.Path(hosted_path).read_bytes() == content_path.read_bytes()

@@ -42,7 +42,7 @@ def test_plate_envelope_without_images_is_untouched_and_bad_data_is_kept(session
 
 
 def test_new_plate_document_stores_images_by_url(session, monkeypatch):
-    from backend.api import note_docs
+    from backend.core.notes import documents as note_docs
     from backend.models import User
     user = User(id=1, username='u', hashed_password='x', is_active=True)
     session.add(user); session.commit()
@@ -54,12 +54,12 @@ def test_new_plate_document_stores_images_by_url(session, monkeypatch):
 
 
 def test_only_server_side_writers_rewrite_images():
-    from backend.api import note_docs
+    from backend.core.notes import documents as note_docs
     assert note_docs.EXTERNALIZE_IMAGE_SOURCES == {'agent', 'task_answer'}
 
 
 def test_agent_document_write_stores_images_by_url_but_editor_saves_are_untouched(session):
-    from backend.api import note_docs
+    from backend.core.notes import documents as note_docs
     from backend.models import User
     user = User(id=1, username='u', hashed_password='x', is_active=True, is_superuser=True)
     session.add(user); session.commit()

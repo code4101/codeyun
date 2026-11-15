@@ -1,15 +1,20 @@
+from backend.core.library import pdf_storage, storage as library_storage
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 
 from backend.api import pdf_documents as pdf
+from backend.core.library import pdf_reading
 from backend.models import PdfDocument
 
 
 def relocated_document(tmp_path, monkeypatch):
     root = tmp_path / "current-data"
     monkeypatch.setattr(pdf, "get_settings", lambda: SimpleNamespace(data_dir=root))
+    monkeypatch.setattr(pdf_storage, "get_settings", lambda: SimpleNamespace(data_dir=root))
+    monkeypatch.setattr(library_storage, "get_settings", lambda: SimpleNamespace(data_dir=root))
+    monkeypatch.setattr(pdf_reading, "get_settings", lambda: SimpleNamespace(data_dir=root))
     document = PdfDocument(
         owner_user_id=2,
         title="book.pdf",

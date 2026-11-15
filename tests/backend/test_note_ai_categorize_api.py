@@ -133,7 +133,7 @@ def test_ai_categorize_note_updates_note_taxonomy(client, session, auth_user):
     session.commit()
 
     with patch(
-        "backend.api.notes.chat_with_provider",
+        "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
             "content": '{"primary_category":"custom_codeyun_general","note_form":"note","lifecycle_stage":"doing","reason":"这是 CodeYun 系统配置修复","confidence":0.96}',
@@ -206,7 +206,7 @@ def test_ai_categorize_note_forces_fanxiu_for_zhenxie_title(client, session, aut
     session.commit()
 
     with patch(
-        "backend.api.notes.chat_with_provider",
+        "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
             "content": '{"primary_category":"custom_pyxllib","note_form":"note","lifecycle_stage":"done"}',
@@ -263,7 +263,7 @@ def test_ai_categorize_note_forces_fanxiu_for_runtime_business_title(
     session.commit()
 
     with patch(
-        "backend.api.notes.chat_with_provider",
+        "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
             "content": '{"primary_category":"custom_codeyun_note","note_form":"note","lifecycle_stage":"done"}',
@@ -345,7 +345,7 @@ def test_ai_categorize_diary_note_reaggregates_same_date_category(client, sessio
     session.commit()
 
     with patch(
-        "backend.api.notes.chat_with_provider",
+        "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
             "content": '{"primary_category":"custom_codeyun_note","note_form":"note","lifecycle_stage":"done"}',
@@ -447,7 +447,7 @@ def test_ai_categorize_note_forces_zaohua_domain_over_codeyun_note(client, sessi
     session.commit()
 
     with patch(
-        "backend.api.notes.chat_with_provider",
+        "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
             "content": '{"primary_category":"custom_codeyun_note","note_form":"note","lifecycle_stage":"done"}',
@@ -505,7 +505,7 @@ def test_ai_categorize_reference_samples_are_balanced_by_taxonomy_combo(client, 
     session.commit()
 
     with patch(
-        "backend.api.notes.chat_with_provider",
+        "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
             "content": '{"primary_category":"custom_codeyun_general","note_form":"note","lifecycle_stage":"doing"}',
@@ -549,7 +549,7 @@ def test_ai_categorize_note_filters_blocked_custom_category_labels(client, sessi
     session.commit()
 
     with patch(
-        "backend.api.notes.chat_with_provider",
+        "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
             "content": '{"primary_category":"general","note_form":"note","lifecycle_stage":"idea"}',
@@ -595,7 +595,7 @@ def test_ai_categorize_note_rejects_unknown_category(client, session, auth_user)
     session.commit()
 
     with patch(
-        "backend.api.notes.chat_with_provider",
+        "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
             "content": '{"primary_category":"unknown-category","note_form":"note","lifecycle_stage":"idea"}',
@@ -619,7 +619,7 @@ def test_ai_categorize_note_rejects_blocked_builtin_category(client, session, au
     session.commit()
 
     with patch(
-        "backend.api.notes.chat_with_provider",
+        "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
             "content": '{"primary_category":"task","note_form":"note","lifecycle_stage":"doing"}',
@@ -658,7 +658,7 @@ def test_ai_categorize_note_requires_title_even_when_content_exists(client, sess
     session.add(note)
     session.commit()
 
-    with patch("backend.api.notes.chat_with_provider") as mock_chat:
+    with patch("backend.core.ai.chat.chat_with_provider") as mock_chat:
         response = client.post(
             f"/api/notes/{note.numeric_id}/ai-categorize",
             json={

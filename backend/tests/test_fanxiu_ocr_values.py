@@ -44,6 +44,22 @@ def test_parse_ocr_values_reports_no_numeric_evidence() -> None:
     assert parse_ocr_values("今日已完成") is None
 
 
+@pytest.mark.parametrize("text,expected", [
+    ("4685/18万", (4685, 180000)),
+    ("18万/4685", (180000, 4685)),
+    ("１．５万／１８万", (15000, 180000)),
+    ("0.01亿丨1.2兆", (1000000, 1200000000000)),
+    ("4685\n18 万", (4685, 180000)),
+    ("180001 / 180000", (180001, 180000)),
+    ("4685/18千", None),
+    ("4685/18万金币", None),
+    ("1.5/18", None),
+    ("1/2/3", None),
+])
+def test_resource_amounts_preserve_units_and_reject_ambiguous_roi(text, expected):
+    assert parse_ocr_values(text, expected_count=2, scale_units=True) == expected
+
+
 def test_parse_ocr_values_rejects_invalid_contract() -> None:
     with pytest.raises(ValueError):
         parse_ocr_values("1", expected_count=0)

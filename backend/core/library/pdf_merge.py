@@ -62,13 +62,14 @@ def _without_placeholder_branch(toc, branch_title):
 
 
 def _edit_pdf_outline(session, user, pdf_id, *, branch_title="", volume_titles=()):
-    from backend.api import pdf_documents as api
+    from backend.core.library import pdf_reading as api
+    from backend.core.library import pdf_storage as storage
 
     with _merge_lock:
         document = api._get_pdf_by_numeric_id_or_404(session, pdf_id)
         if document.owner_user_id != user.id or document.source_entry_id != api.PDF_HOSTED_ENTRY_ID:
             raise HTTPException(403, "只能修改自己的托管 PDF")
-        source_path = api._resolve_hosted_pdf_path(document)
+        source_path = storage.resolve_hosted_pdf_path(document)
         temporary = codeyun_temp_root("pdf_outline") / f"{uuid.uuid4().hex}.pdf"
         try:
             with pymupdf.open(source_path) as source:
@@ -97,7 +98,7 @@ def _edit_pdf_outline(session, user, pdf_id, *, branch_title="", volume_titles=(
                         raise ValueError("页面或批注校验失败，保留原文件")
                 if edited.get_toc() != [row[:3] for row in kept]:
                     raise ValueError("书签校验失败")
-            path, size, digest = api._copy_pdf_to_hosted_storage(temporary, user)
+            path, size, digest = storage.copy_pdf_to_hosted_storage(temporary, user)
         finally:
             temporary.unlink(missing_ok=True)
         document.source_absolute_path = path
@@ -132,7 +133,8 @@ def merge_hosted_pdf_volumes(session: Session, user: User, pdf_ids: list[int],
     notes and text annotations retain their IDs. Explicit sharing must match.
     Returns any old file that could not be deleted, rather than hiding failures.
     """
-    from backend.api import pdf_documents as api
+    from backend.core.library import pdf_reading as api
+    from backend.core.library import pdf_storage as storage
 
     if len(pdf_ids) < 2 or len(set(pdf_ids)) != len(pdf_ids) or len(volume_titles) != len(pdf_ids):
         raise HTTPException(400, "至少需要两本不同的 PDF，并提供对应分册名")
@@ -148,7 +150,7 @@ def merge_hosted_pdf_volumes(session: Session, user: User, pdf_ids: list[int],
         documents = [primary] + [api._get_pdf_by_numeric_id_or_404(session, i) for i in pdf_ids[1:]]
         if any(d.owner_user_id != user.id or d.source_entry_id != api.PDF_HOSTED_ENTRY_ID for d in documents):
             raise HTTPException(400, "合并仅支持自己拥有的托管 PDF")
-        paths = [api._resolve_hosted_pdf_path(d) for d in documents]
+        paths = [storage.resolve_hosted_pdf_path(d) for d in documents]
         refs = [api._pdf_document_ref_candidates(d) for d in documents]
         grants = [session.exec(select(ResourceAccessGrant).where(
             ResourceAccessGrant.resource_type == "pdf", ResourceAccessGrant.resource_id.in_(r))).all() for r in refs]
@@ -184,7 +186,7 @@ def merge_hosted_pdf_volumes(session: Session, user: User, pdf_ids: list[int],
                             if len(list(page.annots() or [])) != len(list(target.annots() or [])):
                                 raise ValueError("PDF 批注数量不一致，保留原文件")
                 outline_count = len(merged.get_toc())
-            hosted_path, size, digest = api._copy_pdf_to_hosted_storage(output, user)
+            hosted_path, size, digest = storage.copy_pdf_to_hosted_storage(output, user)
         finally:
             writer.close()
             output.unlink(missing_ok=True)
@@ -263,7 +265,7 @@ def merge_hosted_pdf_volumes(session: Session, user: User, pdf_ids: list[int],
         referenced = set()
         for document in session.exec(select(PdfDocument).where(PdfDocument.source_entry_id == api.PDF_HOSTED_ENTRY_ID)).all():
             try:
-                referenced.add(api._resolve_hosted_pdf_path(document))
+                referenced.add(storage.resolve_hosted_pdf_path(document))
             except HTTPException:
                 continue
         for path in set(paths) - referenced:

@@ -1,6 +1,6 @@
 {
-  "version": 130,
-  "updated_at": "2026-11-15T19:58:21+08:00",
+  "version": 151,
+  "updated_at": "2026-11-15T21:59:45+08:00",
   "authors": [
     {
       "canonical_name_zh": null,
@@ -563,17 +563,24 @@
       "canonical_name_zh": null,
       "aliases": [],
       "pinyin_variants": [
-        "bowen wang"
+        "bowen wang",
+        "wang bowen"
       ],
-      "external_ids": {},
-      "homepage": "https://bowenbryanwang.github.io/",
+      "external_ids": {
+        "linkedin": "bowenwangnlp"
+      },
+      "homepage": "https://bowenwang.me/",
       "affiliations": [
-        "XLANG Lab, The University of Hong Kong"
+        "XLANG Lab, The University of Hong Kong",
+        "清华大学",
+        "Apple AI/ML（研究实习）",
+        "Alibaba Qwen（研究实习）",
+        "Moonshot AI（研究实习）"
       ],
-      "identity_confidence": "paper_verified",
+      "identity_confidence": "verified",
       "zh_name_status": "not_found",
-      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
-      "verified_at": "2026-11-14",
+      "notes": "2026-11-15本轮沿本人旧站显式迁移链接核验新域名bowenwang.me，更新主页并补齐个人来源。新站完整OSWorld2署名、港大Tao Yu导师、清华本科及公开学术邮箱闭合英文身份；本人LinkedIn超链接为bowenwangnlp。原始论文机构仍保留XLANG Lab/HKU，不被当前或历史实习机构覆盖。Apple、Qwen、Moonshot均明确为研究实习。中文名仍待本人或机构可靠对应，不猜王博文/王博闻等，不合并同名演员、其他学校研究者或其他领英账号。",
+      "verified_at": "2026-11-15",
       "paper_patterns": [],
       "papers": [
         {
@@ -591,6 +598,34 @@
           "url": "https://osworld-v2.xlang.ai/",
           "quote": "Bowen Wang 在论文署名为 XLANG Lab, The University of Hong Kong。",
           "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "homepage_redirect",
+          "title": "作者旧站明确迁移至新域名",
+          "url": "https://bowenbryanwang.github.io/",
+          "quote": "实际读取作者旧站，页面标题Moved to Bowen Wang’s website，唯一继续链接为https://bowenwang.me/。沿原始作者链接核验迁移，不依据同英文名另找网站后替换。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "homepage",
+          "title": "Bowen Wang本人新站：OSWorld2、导师、教育及研究实习",
+          "url": "https://bowenwang.me/",
+          "quote": "实际GET新站200并解析正文：Bowen Wang，港大2024年起博士，导师Tao Yu，清华2020—2024计算机本科；本人完整论文表列OSWorld2.0及该篇第八署名。自列Apple AI/ML自2026.07研究科学实习、Qwen 2025.12—2026.07研究科学实习、Moonshot AI 2025.02—2025.12研究实习，均按原文保留实习性质。没有可靠中文姓名，不能据Bowen拼音猜汉字。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "homepage_account_link",
+          "title": "本人新站直接链接领英bowenwangnlp",
+          "url": "https://bowenwang.me/",
+          "quote": "实际读取新站DOM中LinkedIn href为https://www.linkedin.com/in/bowenwangnlp/，用于登记本人外部账号。没有把kyriewang、国家市场监督管理总局等同英文名领英资料并入。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "OSWorld 2.0: Benchmarking Computer Use Agents on Long-Horizon Real-World Tasks",
+          "url": "https://arxiv.org/abs/2606.29537",
+          "quote": "原始论文署名Bowen Wang；本人新主页完整论文表自列OSWorld2.0，与原始第八作者及港大Tao Yu组身份对应。中文名继续待核实，保留原始署名机构。",
+          "checked_at": "2026-11-15"
         }
       ],
       "id": "bowen-wang",
@@ -704,15 +739,19 @@
       "pinyin_variants": [
         "dunjie lu"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "github": "ludunjie1219"
+      },
       "homepage": "https://ludunjie1219.github.io/",
       "affiliations": [
-        "XLANG Lab, The University of Hong Kong"
+        "XLANG Lab, The University of Hong Kong",
+        "中山大学",
+        "Alibaba Qwen Team"
       ],
-      "identity_confidence": "paper_verified",
+      "identity_confidence": "verified",
       "zh_name_status": "not_found",
-      "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。 2026-11-15补查：发现中山大学2021级卢敦杰候选，但专业记录存在差异，暂不确认对应关系。",
-      "verified_at": "2026-11-14",
+      "notes": "英文身份已由本人简历、学术主页与同邮箱GitHub账号闭合，补入本人自述中山大学本科和Qwen研究合作。卢敦杰是中大2021级及计算机学院BlockChainShield项目的中文候选；新记录补充了计算机学院关联，但仍缺同一邮箱、账号、本人双语署名或明确专业轨迹连接，中文保持待核，未据姓名拼音自动合并。Qwen为研究合作，不推断全职雇佣。",
+      "verified_at": "2026-11-15",
       "paper_patterns": [],
       "papers": [
         {
@@ -743,6 +782,27 @@
           "title": "中山大学同届候选记录：尚未闭合中英身份",
           "url": "https://ise.sysu.edu.cn/docs/2022-07/20220712144253198977.pdf",
           "quote": "2021级智能工程学院卢敦杰是待核实候选；本人英文简历称计算机专业，尚缺直接中英署名、同邮箱或明确转专业证据，不确认汉字。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "cv",
+          "title": "Dunjie Lu本人英文简历",
+          "url": "https://ludunjie1219.github.io/resume.pdf",
+          "quote": "本人简历明确中山大学2021-09至2025-06计算机本科、港大2025-06起Tao Yu博士、2025-05起Qwen研究合作；列2022国家奖学金及OSWorld2、OpenCUA等本人论文。未见汉字署名。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "author_profile",
+          "title": "Dunjie Lu本人GitHub与主页身份互证",
+          "url": "https://github.com/ludunjie1219",
+          "quote": "账号本人README署Dunjie Lu，港大Tao Yu博士与VLM-agent研究，学术联系邮箱与个人主页简历相同；正式登记GitHub ludunjie1219，中文继续待核。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "identity_candidate",
+          "title": "中山大学计算机学院候选项目记录",
+          "url": "https://cse.sysu.edu.cn/sites/default/files/2024-07/计算机学院拟推荐2024年大学生创新训练计划项目排序结果.pdf",
+          "quote": "校方PDF搜索索引完整表行列：BlockChainShield项目负责人卢敦杰，导师吴嘉婧，成员马梓培、李涛、熊蔚然。原站PDF直取403，已明确此为索引可读证据；与本人账号或英文署名尚无直接连接，仅留候选，不认定转专业或确认中文。",
           "checked_at": "2026-11-15"
         }
       ],
@@ -7592,12 +7652,16 @@
     {
       "id": "huanqi-cao",
       "canonical_name_en": "Huanqi Cao",
-      "aliases": [],
+      "aliases": [
+        "Elevator14B"
+      ],
       "pinyin_variants": [
         "huanqi cao",
         "cao huanqi"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "github": "Elevator14B"
+      },
       "papers": [
         {
           "paper_id": "deepseek-v3-2",
@@ -7686,6 +7750,20 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "论文署名 Huanqi Cao；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_project_identity",
+          "title": "TileLang原始合入记录与TileKernels同邮箱连接账号",
+          "url": "https://github.com/tile-ai/tilelang/pull/3308",
+          "quote": "原始PR3308共同作者Elevator14B对应caohuanqi@deepseek.com；官方TileKernels pyproject.toml中完整姓名Huanqi Cao对应同一精确邮箱，因此确认账号Elevator14B属于已核实的曹焕琦。不是从昵称猜姓名。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_project_authorship",
+          "title": "TileKernels完整姓名和邮箱复核",
+          "url": "https://github.com/deepseek-ai/TileKernels/blob/main/pyproject.toml",
+          "quote": "本轮实际读取原始配置：Huanqi Cao，caohuanqi@deepseek.com；与PR3308完全一致。保留既有清华学位论文中文名证据及五篇原始论文顺序。",
+          "checked_at": "2026-11-15"
         }
       ],
       "paper_patterns": [],
@@ -7694,7 +7772,7 @@
       "identity_confidence": "verified",
       "homepage": "https://pacman.cs.tsinghua.edu.cn/~cwg/author/huanqi-cao/",
       "verified_at": "2026-11-15",
-      "notes": "Mat2Stencil同成果、导师及论文中英署名链确认；不与天津理工钙钛矿材料方向曹焕奇混并。",
+      "notes": "Mat2Stencil同成果、导师及论文中英署名链确认；不与天津理工钙钛矿材料方向曹焕奇混并。 本轮补齐GitHub账号Elevator14B：官方TileLang PR3308与TileKernels完整姓名记录共用caohuanqi@deepseek.com，形成精确邮箱身份桥梁。",
       "affiliations": [
         "清华大学",
         "中国科学技术大学",
@@ -11431,7 +11509,7 @@
     {
       "id": "qiushi-sun-hku",
       "canonical_name_en": "Qiushi Sun",
-      "canonical_name_zh": null,
+      "canonical_name_zh": "孙秋实",
       "aliases": [],
       "pinyin_variants": [
         "qiushi sun",
@@ -11449,7 +11527,7 @@
         "Google Research（学生研究实习）"
       ],
       "identity_confidence": "verified",
-      "zh_name_status": "not_found",
+      "zh_name_status": "verified",
       "verified_at": "2026-11-15",
       "paper_patterns": [],
       "papers": [
@@ -11466,7 +11544,7 @@
           "name_as_published": "Qiushi Sun"
         }
       ],
-      "notes": "目标作者香港大学2024年起博士、导师Ben Kao及Lingpeng Kong，2022—2024新加坡国立大学硕士、2018—2022华东师大本科；本人主页明确ScienceBoard与OS-Atlas作品。中文名暂待本人或高校确切对应，不能因孙秋实同音匹配而确认。西湖大学同名博士研究员与本目标教育履历尚未闭合，不合并；也不导入电池/化工专利同名人。",
+      "notes": "2026-11-15本轮核实孙秋实：ModelScope原始ScienceBoard直播嘉宾介绍直接给出中文姓名及qiushisun.github.io确切主页；同场HF Papers页面DOM也给出该本人链接，主页完整英文名、港大/NUS教育和ScienceBoard研究闭合。同场两条发布仅计作同一活动依据。原西湖大学同名条目仍待区分，不自动合并；重庆大学电池/BMS同中文同英文作者和化工、医学、地学同名者均分离。保留本人研究与实习的原有机构性质，不把Google学生研究实习写成全职。",
       "evidence": [
         {
           "source_type": "homepage",
@@ -11487,6 +11565,48 @@
           "title": "西湖大学同名双语记录待区分",
           "url": "https://cis.westlake.edu.cn/kydw/yjy.htm",
           "quote": "西湖名单列孙秋实／Qiushi Sun博士、汤超实验室研究员；没有连接到目标港大在读博士的证据，不据同名及相近智能体方向合并。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "event_organizer",
+          "title": "ModelScope直播嘉宾原始介绍：孙秋实及本人主页",
+          "url": "https://modelscope.csdn.net/68787382a6db534ba2b99c93.html",
+          "quote": "实际通过网页工具读取魔搭ModelScope社区2025-07-17的AI for Science专场活动正文：ScienceBoard分享嘉宾明确为孙秋实，港大博士、NUS数据科学硕士，并直接给出个人主页https://qiushisun.github.io/。中文姓名、确切主页、学校及同一论文闭合，非按拼音推测；本机requests存在TLS失败，不声称该路径取到正文。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "event_organizer",
+          "title": "同场HF Papers活动发布页：中文嘉宾与个人主页链接",
+          "url": "https://www.cnblogs.com/huggingface/p/18988697",
+          "quote": "实际GET原始活动发布页200，并读取DOM超链接：孙秋实嘉宾介绍下个人主页href为https://qiushisun.github.io/，分享ScienceBoard，港大博士、NUS数据科学硕士。与魔搭页面是同一场2025-07-17活动的发布记录，不把转载或同场发布重复计算成多个独立身份来源。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "homepage",
+          "title": "本人英文主页：Qiushi Sun及ScienceBoard、学校和GitHub",
+          "url": "https://qiushisun.github.io/",
+          "quote": "实际读取本人主页，完整署名Qiushi Sun，港大Ben Kao指导并与Lingpeng Kong合作，NUS硕士与华东师大本科；列ScienceBoard和OS-Atlas、OS-Genesis研究。主页GitHub直接链接QiushiSun，与中文活动介绍的确切主页一致。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "identity_exclusion",
+          "title": "重庆大学同中文英文名电池研究者需分离",
+          "url": "https://faculty.cqu.edu.cn/sunqiushi/zh_CN/index.htm",
+          "quote": "重庆大学原始教师资料为孙秋实，浙江大学2022博士、清华博士后，研究电池机理与BMS。与港大2024起博士/NUS硕士/计算机智能体轨迹不同，即使同中文英文姓名也不合并；不导入该教师学位、专利及机构。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "ScienceBoard: Evaluating Multimodal Autonomous Agents in Realistic Scientific Workflows",
+          "url": "https://arxiv.org/abs/2505.19897",
+          "quote": "论文署名 Qiushi Sun；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "OS-ATLAS: A Foundation Action Model for Generalist GUI Agents",
+          "url": "https://arxiv.org/abs/2410.23218",
+          "quote": "论文署名 Qiushi Sun；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
           "checked_at": "2026-11-15"
         }
       ]
@@ -22317,19 +22437,25 @@
     {
       "id": "hongxuan-tang-deepseek",
       "canonical_name_en": "Hongxuan Tang",
-      "canonical_name_zh": null,
-      "aliases": [],
+      "canonical_name_zh": "唐泓煊",
+      "aliases": [
+        "Geoffrey Tang"
+      ],
       "pinyin_variants": [
         "hongxuan tang",
         "tang hongxuan"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "github": "jeffswt",
+        "linkedin": "hongxuan-tang-4608601b4"
+      },
       "homepage": "https://cn.linkedin.com/in/hongxuan-tang-4608601b4",
       "affiliations": [
-        "DeepSeek-AI"
+        "DeepSeek-AI",
+        "哈尔滨工业大学"
       ],
       "identity_confidence": "verified",
-      "zh_name_status": "not_found",
+      "zh_name_status": "verified",
       "verified_at": "2026-11-15",
       "paper_patterns": [],
       "papers": [
@@ -22364,7 +22490,7 @@
           "name_as_published": "Hongxuan Tang"
         }
       ],
-      "notes": "已确认DeepSeek/DSec方向英文身份，中文仍待核实，不采用机翻唐宏轩/唐鸿轩等。本人领英DeepSeek、DSec、哈工大威海2018—2022；聚合站指向ORCID 0009-0000-3150-0671，原始公开档案实际为浙农林/内蒙古/大连理工电池材料研究者，与本人履历/方向不符，禁止导入。也不与苏州大学/百度阅读理解同名作者合并。jeffswt关联由原始论文联系方式和本人置顶项目补强，但没有本人DeepSeek直接链接时暂不写为外部ID。",
+      "notes": "中文名核实为唐泓煊，依据本人网站仓库中英简历的直接姓名对应；DeepSeek身份采用本人领英，与简历同一英文名、哈工大威海2018—2022、ACM/ICPC、北京经历及Python/Dart技术轨迹交叉判定。FunCoder原文jeffswt邮箱和官方竞赛同队陈靖昌进一步闭合学术账号与合作链。这是多项原始资料的身份交叉判断，未声称领英直接互链GitHub，也未从社区贡献推断雇佣。正式保存本人简历直链账号jeffswt。排除电池材料ORCID0009-0000-3150-0671及苏大/百度同名作者，不猜唐宏轩/唐鸿轩。",
       "evidence": [
         {
           "source_type": "author_profile",
@@ -22384,35 +22510,70 @@
           "source_type": "paper",
           "title": "DeepSeek-Prover-V2: Advancing Formal Mathematical Reasoning via Reinforcement Learning for Subgoal Decomposition",
           "url": "https://arxiv.org/abs/2504.21801",
-          "quote": "DeepSeek原文英文署名Hongxuan Tang；只关联明确机构与系列合作群，中文名待核实。",
+          "quote": "DeepSeek原文英文署名Hongxuan Tang；本人中英简历核实唐泓煊，结合领英的哈工大同届/竞赛经历和FunCoder学术邮箱、合作链交叉关联，保留原始署名顺序。",
           "checked_at": "2026-11-15"
         },
         {
           "source_type": "paper",
           "title": "DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models",
           "url": "https://arxiv.org/abs/2512.02556",
-          "quote": "DeepSeek原文英文署名Hongxuan Tang；只关联明确机构与系列合作群，中文名待核实。",
+          "quote": "DeepSeek原文英文署名Hongxuan Tang；本人中英简历核实唐泓煊，结合领英的哈工大同届/竞赛经历和FunCoder学术邮箱、合作链交叉关联，保留原始署名顺序。",
           "checked_at": "2026-11-15"
         },
         {
           "source_type": "paper",
           "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
           "url": "https://arxiv.org/abs/2606.19348",
-          "quote": "DeepSeek原文英文署名Hongxuan Tang；只关联明确机构与系列合作群，中文名待核实。",
+          "quote": "DeepSeek原文英文署名Hongxuan Tang；本人中英简历核实唐泓煊，结合领英的哈工大同届/竞赛经历和FunCoder学术邮箱、合作链交叉关联，保留原始署名顺序。",
           "checked_at": "2026-11-15"
         },
         {
           "source_type": "paper",
           "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
           "url": "https://arxiv.org/abs/2609.19969",
-          "quote": "DeepSeek原文英文署名Hongxuan Tang；只关联明确机构与系列合作群，中文名待核实。",
+          "quote": "DeepSeek原文英文署名Hongxuan Tang；本人中英简历核实唐泓煊，结合领英的哈工大同届/竞赛经历和FunCoder学术邮箱、合作链交叉关联，保留原始署名顺序。",
           "checked_at": "2026-11-15"
         },
         {
           "source_type": "paper",
           "title": "DeepSeek Elastic Compute (DSec): A Sandbox Infrastructure for Effective Agentic Training at Scale",
           "url": "https://arxiv.org/abs/2609.22978",
-          "quote": "DeepSeek原文英文署名Hongxuan Tang；只关联明确机构与系列合作群，中文名待核实。",
+          "quote": "DeepSeek原文英文署名Hongxuan Tang；本人中英简历核实唐泓煊，结合领英的哈工大同届/竞赛经历和FunCoder学术邮箱、合作链交叉关联，保留原始署名顺序。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "author_cv",
+          "title": "本人中文简历：唐泓煊",
+          "url": "https://github.com/jeffswt/jeffswt.github.io/blob/master/resume_zh.pdf",
+          "quote": "本人网站仓库中文简历原件已下载内存解析并渲染核读，姓名为唐泓煊，直链GitHub jeffswt；哈工大威海信息安全本科2018—2022，列CCSP2020金奖、CCPC2020绵阳及秦皇岛银奖。未导入个人电话等非必要信息。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "author_cv",
+          "title": "本人英文简历：Hongxuan Tang及相同教育和项目",
+          "url": "https://github.com/jeffswt/jeffswt.github.io/blob/master/resume_en.pdf",
+          "quote": "同一网站仓库英文简历署Hongxuan Tang，直链jeffswt，哈工大威海2018—2022、人大附中2012—2018、Python/Dart与2020北京后端经历对应；与DeepSeek领英的姓名、同一学校/本科年份、ACM/ICPC及技术栈交叉闭合。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper_identity",
+          "title": "NeurIPS2024 FunCoder原文：本人学术邮箱与合作者",
+          "url": "https://proceedings.neurips.cc/paper_files/paper/2024/file/7bc4f74e35bcfe8cfe43b0a860786d6a-Paper-Conference.pdf",
+          "quote": "原文共同一作Hongxuan Tang使用jeffswt@outlook.com，机构哈工大，与Jingchang Chen共同署名；账号置顶FunCoder及本人简历学校一致。此原文只证明学术账号身份，不单独将开源贡献解释为DeepSeek雇佣。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "competition_record",
+          "title": "CCPC2020绵阳官方获奖表：唐泓煊与陈靖昌",
+          "url": "https://ccpc.io/uploads/20201102/4867898a4946354bd069b2ba5ecee421.pdf",
+          "quote": "官方原表第34名：哈工大威海三鸽战队，陈靖昌、吴家铭、唐泓煊，银奖。与本人中英文简历赛事年份奖项和FunCoder共同作者Jingchang Chen相互印证。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "university_page",
+          "title": "哈工大校方报道：威海ACM成员唐泓煊",
+          "url": "https://www.cs.hit.edu.cn/2021/0331/c11270a252375/page.htm",
+          "quote": "校方2021年报道唐泓煊作为威海校区ACM竞赛队学生代表发言，旁证本人简历的学校、时间与竞赛身份。",
           "checked_at": "2026-11-15"
         }
       ]
@@ -23914,12 +24075,16 @@
     {
       "id": "weilin-zhao-deepseek",
       "canonical_name_en": "Weilin Zhao",
-      "aliases": [],
+      "aliases": [
+        "William"
+      ],
       "pinyin_variants": [
         "weilin zhao",
         "zhao weilin"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "github": "Achazwl"
+      },
       "papers": [
         {
           "paper_id": "deepseek-v4",
@@ -23939,28 +24104,28 @@
           "source_type": "employer_project",
           "title": "TileKernels官方Weilin Zhao作者登记",
           "url": "https://github.com/deepseek-ai/TileKernels/blob/main/pyproject.toml",
-          "quote": "官方pyproject.toml列Weilin Zhao，邮箱zhaoweilin@deepseek.com。核实该英文作者的DeepSeek项目身份；尚未找到把此完整机构邮箱与个人双语主页连接的直接证据。",
+          "quote": "官方pyproject.toml列Weilin Zhao、机构邮箱zhaoweilin@deepseek.com。本轮以本人双语主页和GitHub互链，再结合TileLang官方Ascend开发者名单明确Achazwl来自DeepSeek，闭合该英文作者身份；不再仅靠同英文名候选匹配。",
           "checked_at": "2026-11-15"
         },
         {
           "source_type": "candidate_identity",
           "title": "候选本人双语主页：Weilin Zhao / 赵威霖",
           "url": "https://weilin-zhao.com",
-          "quote": "浏览器实际读取到Weilin Zhao赵威霖双语个人页，清华THUNLP博士，互链GitHub Achazwl，列高效LLM/InfLLM-V2、FR-Spec等论文。此学术人物的汉字身份明确，但尚未与DeepSeek官方邮箱/账号直接互链，故作为候选保留而不填主记录中文。",
+          "quote": "浏览器实际读取到Weilin Zhao赵威霖双语个人页，清华THUNLP博士，互链GitHub Achazwl，列高效LLM/InfLLM-V2、FR-Spec等论文。此学术人物的汉字身份明确，但尚未与DeepSeek官方邮箱/账号直接互链，故作为候选保留而不填主记录中文。 本轮已通过TileLang官方Ascend后端开发者名单明确Achazwl来自DeepSeek的原始记录补齐机构桥梁，此条保留为此前检索过程，现身份已核实。",
           "checked_at": "2026-11-15"
         },
         {
           "source_type": "candidate_identity",
           "title": "候选本人Notion主页原入口",
           "url": "https://brawny-college-5b2.notion.site/Weilin-Zhao-11d20b7deb8280388213d5f5ed072992",
-          "quote": "个人主页原Notion入口并列Weilin Zhao赵威霖、清华学术邮箱与GitHub Achazwl；与独立域名内容一致。用于核实候选学术身份，不单凭同英文全名和研究方向就确认DeepSeek同人。",
+          "quote": "个人主页原Notion入口并列Weilin Zhao赵威霖、清华学术邮箱与GitHub Achazwl；与独立域名内容一致。用于核实候选学术身份，不单凭同英文全名和研究方向就确认DeepSeek同人。 本轮已通过TileLang官方Ascend后端开发者名单明确Achazwl来自DeepSeek的原始记录补齐机构桥梁，此条保留为此前检索过程，现身份已核实。",
           "checked_at": "2026-11-15"
         },
         {
           "source_type": "candidate_identity",
           "title": "候选学术GitHub账号与个人站互链",
           "url": "https://github.com/Achazwl",
-          "quote": "实际读取账号自述Weilin Zhao、清华THUNLP博士、高效LLM，互链weilin-zhao.com。此次检查DeepSeek TileKernels按Achazwl筛选的提交历史为空；这不证明非同人，也不能据此认定任职。",
+          "quote": "实际读取账号自述Weilin Zhao、清华THUNLP博士、高效LLM，互链weilin-zhao.com。此次检查DeepSeek TileKernels按Achazwl筛选的提交历史为空；这不证明非同人，也不能据此认定任职。 本轮已通过TileLang官方Ascend后端开发者名单明确Achazwl来自DeepSeek的原始记录补齐机构桥梁，此条保留为此前检索过程，现身份已核实。",
           "checked_at": "2026-11-15"
         },
         {
@@ -23976,17 +24141,39 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "论文署名 Weilin Zhao；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_project_identity",
+          "title": "TileLang官方Ascend后端名单明确Achazwl来自DeepSeek",
+          "url": "https://github.com/tile-ai/tilelang/blob/main/tilelang/ascend/README.md",
+          "quote": "实际读取tile-ai/tilelang原始README与raw源码，Acknowledgements明确将Achazwl列入TileLang Ascend 950后端初始开发者，整个名单明确标注from DeepSeek AI，并直接链接https://github.com/Achazwl。这是此前学术账号到DeepSeek缺失的直接项目机构桥梁，不是从收藏、点赞或个人研究方向推断。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "homepage",
+          "title": "本人Notion双语署名与GitHub直接链接",
+          "url": "https://brawny-college-5b2.notion.site/Weilin-Zhao-11d20b7deb8280388213d5f5ed072992",
+          "quote": "本轮实际通过网页工具读取原始个人页：标题Weilin Zhao 赵威霖，公开清华学术邮箱zwl23，Github直接链接Achazwl，自述THUNLP博士及高效LLM研究，列InfLLM-V2、FR-Spec、OpenPrompt等论文。本人与官方开发者名单通过同一GitHub账号闭合。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "author_profile",
+          "title": "Achazwl本人账号与学术主页互链",
+          "url": "https://github.com/Achazwl",
+          "quote": "本轮实际读取GitHub原始个人页，README自署Weilin Zhao、THUNLP博士，账号展示名William，个人站为weilin-zhao.com，方向Efficient LLM。与双语主页反向链接、TileLang官方账号链接及TileKernels完整英文作者对应。",
+          "checked_at": "2026-11-15"
         }
       ],
       "paper_patterns": [],
-      "canonical_name_zh": null,
-      "zh_name_status": "not_found",
+      "canonical_name_zh": "赵威霖",
+      "zh_name_status": "verified",
       "identity_confidence": "verified",
-      "homepage": null,
+      "homepage": "https://weilin-zhao.com/",
       "verified_at": "2026-11-15",
-      "notes": "DeepSeek英文作者由官方TileKernels登记及本库明确署名核实。赵威霖是已找到的双语学术候选，其本人主页/GitHub互链闭合清华身份，但缺少与zhaoweilin@deepseek.com或DeepSeek工作账号的直接桥梁；中文保持空，不把候选清华履历/GitHub导入正式字段。避免与Weilun Zhao及同拼音不同汉字人员混合；论文署名保持原序。",
+      "notes": "2026-11-15本轮核实赵威霖：本人双语Notion页直接连接GitHub Achazwl，GitHub自署Weilin Zhao且反链个人域名；新找到的TileLang官方Ascend后端Acknowledgements明确Achazwl来自DeepSeek AI，补上此前缺失的项目机构桥梁。再以DeepSeek TileKernels作者登记Weilin Zhao/公司邮箱与本库V4、V4.1-Flash英文署名闭合。清华本科2019—2023、博士2023起以本人主页为准，不据第三年自述推断毕业时间或兼职全职。不得与同篇论文中的Weilun Zhao混合，也不合并中学生、演员及其他同汉字者。",
       "affiliations": [
-        "DeepSeek-AI"
+        "DeepSeek-AI",
+        "清华大学"
       ]
     },
     {
@@ -24828,6 +25015,20 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "论文署名 Yongqi Zhuo；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "lab_page",
+          "title": "高鸣宇导师原始学生名单：Yongqi Zhuo",
+          "url": "https://people.iiis.tsinghua.edu.cn/~gaomy/students.html",
+          "quote": "导师英文学生页现列Yongqi Zhuo为博士生，校友同时列其2025本科毕业后继续清华，吻合本人英文主页及领英教育轨迹。未出现中文名，不能单独将候选卓永祺升级为核实。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "identity_exclusion",
+          "title": "安徽信息工程学院公示：同汉字卓永祺为视传专业",
+          "url": "https://students.aiit.edu.cn/uploads/255/file/public/202310/20231017142308_y178c6v9b1.pdf",
+          "quote": "实际读取院校2023年原始公示PDF，第20、31页列卓永祺（视传2203），与2021清华计算机类候选及2025清华本科毕业轨迹不同。明确不合并，也不把视觉传达专业写入英文研究者机构履历。",
+          "checked_at": "2026-11-15"
         }
       ],
       "paper_patterns": [],
@@ -24836,7 +25037,7 @@
       "identity_confidence": "verified",
       "homepage": "https://github.com/Yongqi-Zhuo",
       "verified_at": "2026-11-15",
-      "notes": "本人GitHub全英文名及清华IDEAL/DeepSeek实习信息闭合，建立可检索英文作者档案，关联本库实际DeepSeek署名。卓永祺为待确认汉字候选：上海教育考试院原始清华计算机类2021拟录取记录吻合本科时间，但尚缺本人双语署名、同一邮箱或更直接导师资料，因此canonical_name_zh保持空、状态待核实。NVIDIA仅保存本人自述过往机构，不把实习写成正式全职。原始Syno论文邮箱为zhuoyq21@mails.tsinghua.edu.cn，可继续用作后续交叉核验。",
+      "notes": "本人GitHub全英文名及清华IDEAL/DeepSeek实习信息闭合，建立可检索英文作者档案，关联本库实际DeepSeek署名。卓永祺为待确认汉字候选：上海教育考试院原始清华计算机类2021拟录取记录吻合本科时间，但尚缺本人双语署名、同一邮箱或更直接导师资料，因此canonical_name_zh保持空、状态待核实。NVIDIA仅保存本人自述过往机构，不把实习写成正式全职。原始Syno论文邮箱为zhuoyq21@mails.tsinghua.edu.cn，可继续用作后续交叉核验。 本轮补充导师原始学生页，确认2025本科毕业后继续清华博士的英文身份轨迹；另实际核读安徽原始PDF建立视觉传达同汉字者排除依据，中文名继续待核实。",
       "affiliations": [
         "DeepSeek-AI",
         "清华大学",
@@ -26323,7 +26524,7 @@
           "source_type": "author_profile",
           "title": "本人LinkedIn：Haohua Liu，DeepSeek及中山大学",
           "url": "https://cn.linkedin.com/in/liuhaohua/en",
-          "quote": "本人英文主页直接给出的同一LinkedIn路径当前显示Haohua Liu、DeepSeek、杭州、中山大学、Backend Development/Docker/Kubernetes，语言为粤语普通话母语及英语流利，与英文主页一致；无汉字署名，不反推中文名。",
+          "quote": "同一本人领英档案英文/en公开索引署Haohua Liu、DeepSeek、杭州、中山大学、系统软件与容器技术；中文版本同路径署刘皓铧，学校和语言轨迹一致。两语言版本硕士起始年份有差异，未将该细节写作确定履历。",
           "checked_at": "2026-11-15"
         },
         {
@@ -26344,17 +26545,31 @@
           "source_type": "paper",
           "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
           "url": "https://arxiv.org/abs/2609.19969",
-          "quote": "本库DeepSeek-V4.1-Flash完整署名Haohua Liu；与本人英文主页直链的DeepSeek LinkedIn身份闭合，中文姓名仍待本人或校方证据。",
+          "quote": "本库DeepSeek-V4.1-Flash完整署名Haohua Liu；本人英文主页直链DeepSeek领英身份，且同一档案中文版本署刘皓铧，核实中英文名并按原文署名顺序关联。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "author_profile",
+          "title": "本人领英中文档案：刘皓铧，DeepSeek",
+          "url": "https://cn.linkedin.com/in/liuhaohua",
+          "quote": "本人原始领英中文档案的搜索索引明确署名刘皓铧、DeepSeek、杭州、中山大学及Infra/DistSys/Docker/Kubernetes；路径liuhaohua与本人英文主页直链、同档案/en英文名Haohua Liu完全一致。原页直取999，核验依据为原始档案公开索引，不将目录按拼音命中当作确证。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "homepage_source",
+          "title": "本人主页源码：英文实名和同一领英账号",
+          "url": "https://github.com/howardlau1999/howardlau1999.github.io/blob/master/_data/authors.yml",
+          "quote": "本人主页authors.yml并列Howard Lau (Haohua Liu)，直接链接GitHub howardlau1999、LinkedIn /in/liuhaohua、中文博客与本人知乎；与中文领英刘皓铧为同一确切档案路径，完成中英文身份闭合。",
           "checked_at": "2026-11-15"
         }
       ],
       "paper_patterns": [],
-      "canonical_name_zh": null,
-      "zh_name_status": "not_found",
+      "canonical_name_zh": "刘皓铧",
+      "zh_name_status": "verified",
       "identity_confidence": "verified",
       "homepage": "https://liuhaohua.com/about/",
       "verified_at": "2026-11-15",
-      "notes": "英文身份由本人主页Howard Lau (Haohua Liu)直链LinkedIn liuhaohua（当前DeepSeek）、中山大学及系统软件背景闭合，中文名仍待核。正式保存本人明确链接的GitHub及LinkedIn账号以便后续检索；本人中文博客和知乎均使用howard，尚未见汉字署名，因此不猜刘浩华/刘昊华/刘灏华。自建sysu-thesis-typst模板中的张三是占位例子，不能当作作者真实姓名。排除北大课程项目账号haohua-liu、东北林大同英文ORCID0009-0007-1362-8090、合肥工大机器人刘豪华、蚂蚁同名资料及其他Howard Lau。仅关联本库DeepSeek-V4.1-Flash。",
+      "notes": "中文名核实为刘皓铧：本人学术主页及源码明确Howard Lau (Haohua Liu)并直链LinkedIn liuhaohua；该同一档案的中文公开索引署刘皓铧，英文/en版本署Haohua Liu，DeepSeek、中大、系统软件及粤语/普通话轨迹一致。证据是确切本人账号跨语言署名，不是同拼音猜字。中文为皓、铧，勿写浩华/昊华/灏华。中大硕士起始年份在中英文索引有2020/2021差异，不据此新增确定时间线。排除北大课程项目haohua-liu、东北林大同名ORCID、合肥工大机器人刘豪华和蚂蚁同名资料。",
       "affiliations": [
         "DeepSeek-AI",
         "中山大学"
@@ -27383,6 +27598,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "论文署名 Ruilin Geng；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "source_audit",
+          "title": "本人账号下RelaxWeb版权为另一英文姓名，不据仓库所有权导入",
+          "url": "https://github.com/grllll/relaxweb/blob/main/LICENSE",
+          "quote": "实际读取grllll名下RelaxWeb原始LICENSE，版权署名LuHongYi，并非Ruilin Geng。仓库所有权与版权作者不必相同；没有身份桥梁，不能把LuHongYi认作该研究者别名或据此推断中文姓名。",
+          "checked_at": "2026-11-15"
         }
       ],
       "paper_patterns": [],
@@ -27391,7 +27613,7 @@
       "identity_confidence": "verified",
       "homepage": "https://github.com/grllll",
       "verified_at": "2026-11-15",
-      "notes": "英文身份已通过本人grllll账号、南京大学资料及官方Harness中grllll@deepseek.com的Ruilin Geng署名闭合；仅绑定本库V4.1-Flash实际完整署名。中文名仍待核，不据拼音猜写耿瑞林/耿睿林/耿瑞霖/耿睿霖；南京大学同拼音名单只有候选价值，尚缺同一邮箱或账号连接。",
+      "notes": "英文身份已通过本人grllll账号、南京大学资料及官方Harness中grllll@deepseek.com的Ruilin Geng署名闭合；仅绑定本库V4.1-Flash实际完整署名。中文名仍待核，不据拼音猜写耿瑞林/耿睿林/耿瑞霖/耿睿霖；南京大学同拼音名单只有候选价值，尚缺同一邮箱或账号连接。 本轮审计其账号下RelaxWeb原始LICENSE，版权为LuHongYi，缺同人桥梁，未导入为别名或中文身份线索。",
       "affiliations": [
         "DeepSeek-AI",
         "南京大学"
@@ -28055,12 +28277,16 @@
     {
       "id": "jingchang-chen-deepseek",
       "canonical_name_en": "Jingchang Chen",
-      "aliases": [],
+      "aliases": [
+        "cometeme"
+      ],
       "pinyin_variants": [
         "jingchang chen",
         "chen jingchang"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "github": "cometeme"
+      },
       "papers": [
         {
           "paper_id": "deepseek-v3",
@@ -28104,7 +28330,7 @@
           "source_type": "candidate_publication",
           "title": "待核学术候选：ACL Anthology未验证作者条目",
           "url": "https://aclanthology.org/people/jingchang-chen/unverified/",
-          "quote": "ACL条目路径明确unverified，列TimeBench、CoT Survey、SmartTrim等论文及Zheng Chu、Ming Liu、Bing Qin等合作者；只能证明论文存在该英文署名，不能把哈工大、账号或中文名自动合并到DeepSeek作者。",
+          "quote": "ACL条目路径明确unverified，列TimeBench、CoT Survey、SmartTrim等论文及Zheng Chu、Ming Liu、Bing Qin等合作者；只能证明论文存在该英文署名，不能把哈工大、账号或中文名自动合并到DeepSeek作者。 本轮已用校方同题中文作者表、ACL单篇原始论文及本人DeepSeek/SCIR账号另行完成交叉核验；此聚合页本身仍不作为身份确认依据。",
           "checked_at": "2026-11-15"
         },
         {
@@ -28118,54 +28344,97 @@
           "source_type": "paper",
           "title": "DeepSeek-V3 Technical Report",
           "url": "https://arxiv.org/abs/2412.19437",
-          "quote": "本库DeepSeek系列实际完整英文署名Jingchang Chen，保留该篇原始署名顺序。候选中文身份尚未闭合，不将同英文名校外论文、学校或账号自动合并。",
+          "quote": "本库DeepSeek系列实际完整英文署名Jingchang Chen，保留该篇原始署名顺序。中文名陈靖昌通过校方与ACL同题论文确认；本人cometeme的SCIR毕业及Deepseek自述、FunCoder版权和共同作者链提供跨机构身份依据。",
           "checked_at": "2026-11-15"
         },
         {
           "source_type": "paper",
           "title": "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning",
           "url": "https://arxiv.org/abs/2501.12948",
-          "quote": "本库DeepSeek系列实际完整英文署名Jingchang Chen，保留该篇原始署名顺序。候选中文身份尚未闭合，不将同英文名校外论文、学校或账号自动合并。",
+          "quote": "本库DeepSeek系列实际完整英文署名Jingchang Chen，保留该篇原始署名顺序。中文名陈靖昌通过校方与ACL同题论文确认；本人cometeme的SCIR毕业及Deepseek自述、FunCoder版权和共同作者链提供跨机构身份依据。",
           "checked_at": "2026-11-15"
         },
         {
           "source_type": "paper",
           "title": "DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models",
           "url": "https://arxiv.org/abs/2512.02556",
-          "quote": "本库DeepSeek系列实际完整英文署名Jingchang Chen，保留该篇原始署名顺序。候选中文身份尚未闭合，不将同英文名校外论文、学校或账号自动合并。",
+          "quote": "本库DeepSeek系列实际完整英文署名Jingchang Chen，保留该篇原始署名顺序。中文名陈靖昌通过校方与ACL同题论文确认；本人cometeme的SCIR毕业及Deepseek自述、FunCoder版权和共同作者链提供跨机构身份依据。",
           "checked_at": "2026-11-15"
         },
         {
           "source_type": "paper",
           "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
           "url": "https://arxiv.org/abs/2606.19348",
-          "quote": "本库DeepSeek系列实际完整英文署名Jingchang Chen，保留该篇原始署名顺序。候选中文身份尚未闭合，不将同英文名校外论文、学校或账号自动合并。",
+          "quote": "本库DeepSeek系列实际完整英文署名Jingchang Chen，保留该篇原始署名顺序。中文名陈靖昌通过校方与ACL同题论文确认；本人cometeme的SCIR毕业及Deepseek自述、FunCoder版权和共同作者链提供跨机构身份依据。",
           "checked_at": "2026-11-15"
         },
         {
           "source_type": "paper",
           "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
           "url": "https://arxiv.org/abs/2609.19969",
-          "quote": "本库DeepSeek系列实际完整英文署名Jingchang Chen，保留该篇原始署名顺序。候选中文身份尚未闭合，不将同英文名校外论文、学校或账号自动合并。",
+          "quote": "本库DeepSeek系列实际完整英文署名Jingchang Chen，保留该篇原始署名顺序。中文名陈靖昌通过校方与ACL同题论文确认；本人cometeme的SCIR毕业及Deepseek自述、FunCoder版权和共同作者链提供跨机构身份依据。",
           "checked_at": "2026-11-15"
         },
         {
           "source_type": "paper",
           "title": "DeepSeek Elastic Compute (DSec): A Sandbox Infrastructure for Effective Agentic Training at Scale",
           "url": "https://arxiv.org/abs/2609.22978",
-          "quote": "本库DeepSeek系列实际完整英文署名Jingchang Chen，保留该篇原始署名顺序。候选中文身份尚未闭合，不将同英文名校外论文、学校或账号自动合并。",
+          "quote": "本库DeepSeek系列实际完整英文署名Jingchang Chen，保留该篇原始署名顺序。中文名陈靖昌通过校方与ACL同题论文确认；本人cometeme的SCIR毕业及Deepseek自述、FunCoder版权和共同作者链提供跨机构身份依据。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "university_page",
+          "title": "哈工大ACL2025录用新闻：同题中文作者陈靖昌",
+          "url": "https://ir.hit.edu.cn/2025/0528/c19589a371071/page.htm",
+          "quote": "实际读取校方原始新闻。第23项Self-Critique Guided Iterative Reasoning for Multi-hop Question Answering列初征、范会明、陈靖昌等中文作者；第27项推理综述亦列陈靖昌。按完整论文题目及逐位共同作者与ACL原始记录交叉确认中文名，不依赖ACL未验证作者聚合页。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "ACL原始论文记录：同题第三作者Jingchang Chen",
+          "url": "https://aclanthology.org/2025.findings-acl.123/",
+          "quote": "ACL出版方原始记录Self-Critique Guided Iterative Reasoning for Multi-hop Question Answering第三作者为Jingchang Chen，前两位Zheng Chu、Huiming Fan，与校方同题初征、范会明、陈靖昌顺序一致；后续共同作者亦对应。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "university_page",
+          "title": "哈工大SCIR历届毕业生：2022级硕士陈靖昌",
+          "url": "https://ir.hit.edu.cn/2024/1023/c19599a356822/page.htm",
+          "quote": "实际读取原始实验室毕业生名录，2022级硕士生中列陈靖昌(KM)，与知识挖掘方向、ACL论文的刘铭和秦兵合作链吻合；该条不等同于具体毕业年份或学位完成日期。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "author_profile",
+          "title": "本人GitHub cometeme：哈工大SCIR毕业及Deepseek",
+          "url": "https://github.com/cometeme",
+          "quote": "实际读取本人公开GitHub与公共API，账号cometeme的company为Deepseek，bio明确Graduated from @HIT-SCIR，个人主页直接链接cometeme.github.io。拥有FunCoder官方实现，作为哈工大作者与DeepSeek身份的本人自述桥梁。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "project_authorship",
+          "title": "本人FunCoder仓库原始版权署名",
+          "url": "https://github.com/cometeme/funcoder/blob/master/LICENSE",
+          "quote": "实际读取该原始仓库LICENSE，版权明确并列Jingchang Chen、Hongxuan Tang，README引用同名作者的FunCoder论文；原始提交由已核实的Hongxuan Tang本人jeffswt账号发布。共同作者、机构和研究方向闭合，非仅凭仓库收藏或同名账号推断。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "FunCoder原始论文：首页英文署名与哈工大邮箱",
+          "url": "https://arxiv.org/abs/2405.20092",
+          "quote": "实际读取arXiv原始PDF首页，Jingchang Chen为共同第一作者，机构Harbin Institute of Technology，邮箱jcchen@ir.hit.edu.cn；另一共同第一作者Hongxuan Tang邮箱jeffswt@outlook.com，与已核实的本人账号和竞赛队友轨迹一致。",
           "checked_at": "2026-11-15"
         }
       ],
       "paper_patterns": [],
-      "canonical_name_zh": null,
-      "zh_name_status": "not_found",
-      "identity_confidence": "supported",
-      "homepage": null,
+      "canonical_name_zh": "陈靖昌",
+      "zh_name_status": "verified",
+      "identity_confidence": "verified",
+      "homepage": "https://cometeme.github.io/",
       "verified_at": "2026-11-15",
-      "notes": "本库V3、R1、V3.2、V4、V4.1-Flash和DSec均有完整署名Jingchang Chen，按原文实际顺序关联。哈工大NLP候选和眼科同英文作者在聚合站混合，未找到本人跨机构/邮箱/官方账号桥梁；中文、主页、学校和ORCID保持待核，不猜陈景畅/陈景昌/陈静嫦。",
+      "notes": "2026-11-15本轮核实中文名陈靖昌：校方ACL2025同题中文作者表与出版方原始英文论文按题目、第三署名顺序及全部共同作者交叉确认，SCIR2022级KM硕士名录提供机构补证。哈工大英文作者到DeepSeek的桥梁为拥有FunCoder官方实现的cometeme本人账号，自列Deepseek及HIT-SCIR毕业；仓库版权明确Jingchang Chen/Hongxuan Tang且由唐泓煊jeffswt提交，原始论文邮箱闭合。保持眼科陈静嫦及其他同英文名者分离，不导入无桥梁的医学论文、ORCID或别人的领英。Baidu仅见聚合站，未据此新增任职。",
       "affiliations": [
-        "DeepSeek-AI"
+        "DeepSeek-AI",
+        "哈尔滨工业大学"
       ]
     },
     {
@@ -30624,7 +30893,10 @@
         "zhean xu",
         "xu zhean"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "github": "zheanxu",
+        "x": "zheanxu"
+      },
       "papers": [
         {
           "paper_id": "deepseek-v3",
@@ -30753,6 +31025,187 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库论文实际完整英文署名Zhean Xu，逐篇保留作者顺序；中文及候选个人账号仍待直接身份核实，不按拼音或同形账号自动合并。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_paper",
+          "title": "算法论文原文：Zhean Xu的清华邮箱",
+          "url": "https://arxiv.org/abs/2308.11307",
+          "quote": "实际读取Simple and Faster Algorithms for Knapsack原始PDF首页，Zhean Xu与Qizheng He合作，机构Tsinghua University，邮箱xuza21@mails.tsinghua.edu.cn。与本人DeepSeek/清华2021—2025领英履历相容，但此论文没有中文，不把徐哲安提升为已核实。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_identity_registry",
+          "title": "ORCID本人公开档案仅英文，无中文别名",
+          "url": "https://orcid.org/0009-0007-8787-3259",
+          "quote": "实际查询ORCID公共v3 person API，given-names为Zhean、family-name为Xu；other-names、researcher-urls、external-identifiers为空，biography为空。该记录未提供汉字或链接，不能以聚合库收录此ID作为中文确认依据。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "personal_post",
+          "title": "本人原始毕业帖：2025年清华本科毕业",
+          "url": "https://x.com/zheanxu/status/1936415893103485017",
+          "quote": "通过X官方cdn.syndication.twimg.com/tweet-result接口实际取回原始帖子：id 1936415893103485017，作者Zhean Xu / zheanxu，发表于2025-06-21 13:28:20 UTC；本人明确称已从清华本科毕业、毕业旅行后回杭州。帖子无附图与汉字署名，不声称从毕业证读到徐哲安。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "personal_post",
+          "title": "本人原始发布帖直链DeepGEMM-Ascend官方仓库",
+          "url": "https://x.com/zheanxu/status/2105119944556110265",
+          "quote": "通过X官方嵌入接口实际取回原始作者Zhean Xu / zheanxu、固定用户ID 1710816723874795520，发布时间2026-09-30 02:18:00 UTC；本人宣布DeepGEMM Ascend开源，原始链接expanded_url明确为github.com/deepseek-ai/DeepGEMM-Ascend。与毕业帖为同一固定用户ID，不以转载账户作为本人来源。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_project_identity",
+          "title": "官方DeepGEMM-Ascend贡献名录：Zhean Xu领导及具体内核职责",
+          "url": "https://github.com/deepseek-ai/DeepGEMM-Ascend",
+          "quote": "官方Contributors列Project Leads为Kexing Zhou、Zhean Xu、Chenggang Zhao，并列Zhean Xu参与GEMM、MQA Logits及MegaMoE，引用署名同一英文名。与本人发布帖的直接项目认领交叉闭合DeepSeek工程身份，而非仅因谈论或点赞DeepSeek产品绑定。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_account",
+          "title": "GitHub本人英文全名与官方工程提交账号",
+          "url": "https://github.com/zheanxu",
+          "quote": "GitHub个人页直接自署Zhean Xu / zheanxu；官方DeepGEMM原始Atom提交记录将多次MegaMoE改动关联同一github.com/zheanxu账号。姓名、官方项目及账号与本人发布帖相互补强。中文仍无直接署名，不据此确认同形HF或OJ账号。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "verified",
+      "homepage": "https://github.com/zheanxu",
+      "verified_at": "2026-11-15",
+      "notes": "英文身份已由官方DeepGEMM账号实名、DeepGEMM-Ascend领导/内核贡献名录与本人原始发布帖的直接项目认领闭合，正式登记GitHub zheanxu及X zheanxu。X官方嵌入接口返回同一固定用户ID的2025-06-21毕业帖与2026-09-30项目发布帖，确认清华本科2025毕业，不依赖转载或图片猜读。中文仍待核：徐哲安的清华竞赛/入学时间虽与此经历相容，但缺中英姓名、同一邮箱或账号的直接桥梁，canonical_name_zh保持空。清华算法论文xuza21与同形HF CyanicX等仍按各自证据保留，不把相同昵称跨站自动认领；港大/美团同名轨迹继续区分。",
+      "affiliations": [
+        "DeepSeek-AI",
+        "清华大学"
+      ]
+    },
+    {
+      "id": "jiasheng-ye-deepseek",
+      "canonical_name_en": "Jiasheng Ye",
+      "aliases": [],
+      "pinyin_variants": [
+        "jiasheng ye",
+        "ye jiasheng"
+      ],
+      "external_ids": {
+        "github": "yegcjs"
+      },
+      "papers": [
+        {
+          "paper_id": "deepseek-v4",
+          "role": "contributor",
+          "author_order": 66,
+          "name_as_published": "Jiasheng Ye"
+        },
+        {
+          "paper_id": "deepseek-dspark",
+          "role": "contributor",
+          "author_order": 10,
+          "name_as_published": "Jiasheng Ye"
+        },
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 101,
+          "name_as_published": "Jiasheng Ye"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "supervisor_page",
+          "title": "导师本人学生名录：2023级硕士叶家升（DeepSeek）",
+          "url": "https://xpqiu.github.io/students.html",
+          "quote": "导师邱锡鹏本人中文学生名录在2023年硕士生组明确列叶家升（DeepSeek）。中文姓名、复旦导师与毕业去向均为原始记录；不是从英文拼音翻译。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper_identity",
+          "title": "AnyGPT原文：Jiasheng Ye的复旦邮箱及导师",
+          "url": "https://arxiv.org/abs/2402.12226",
+          "quote": "实际读取arXiv原始PDF首页：Jiasheng Ye为共同第一作者、Fudan University，通讯作者Xipeng Qiu，邮箱jsye23@m.fudan.edu.cn。与导师2023年硕士名单的姓名拼音、学校、导师及DeepSeek去向交叉确认叶家升。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "personal_account",
+          "title": "本人GitHub邮箱与AnyGPT原文一致",
+          "url": "https://github.com/yegcjs",
+          "quote": "本人GitHub yegcjs公开jsye23@m.fudan.edu.cn，与AnyGPT原文Jiasheng Ye的邮箱完全相同；置顶mixinglaws、DINOISER和DiffusionLLM属于同一研究轨迹。确认账号属于此英文作者，不借用首都师范物理同名者的档案。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
+          "url": "https://arxiv.org/abs/2606.19348",
+          "quote": "论文署名 Jiasheng Ye；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation",
+          "url": "https://arxiv.org/abs/2607.05147",
+          "quote": "论文署名 Jiasheng Ye；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "论文署名 Jiasheng Ye；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": "叶家升",
+      "zh_name_status": "verified",
+      "identity_confidence": "verified",
+      "homepage": "https://github.com/yegcjs",
+      "verified_at": "2026-11-15",
+      "notes": "中文名依据导师邱锡鹏原始学生名录2023级硕士叶家升（DeepSeek），与AnyGPT原文Jiasheng Ye的复旦机构、导师Xipeng Qiu及2023学生邮箱交叉确认。GitHub yegcjs邮箱与原文完全相同，确认个人账号。关联库内V4、DSpark、V4.1-Flash三篇实际完整英文署名。不与首都师范大学物理/太赫兹Jiasheng Ye或其他姓叶同音者合并；未导入聚合站所推南京大学履历。",
+      "affiliations": [
+        "复旦大学",
+        "DeepSeek-AI"
+      ]
+    },
+    {
+      "id": "shufan-gong-deepseek",
+      "canonical_name_en": "Shufan Gong",
+      "aliases": [],
+      "pinyin_variants": [
+        "shufan gong",
+        "gong shufan"
+      ],
+      "external_ids": {},
+      "papers": [
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 241,
+          "name_as_published": "Shufan Gong"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "candidate_paper",
+          "title": "武大本人软件工程论文署名与邮箱",
+          "url": "https://qixin5.github.io/files/pdf/research/tosem26program.pdf",
+          "quote": "原始TOSEM论文Program Debloating via Multi-Granularity Stochastic Optimization首页列Shufan Gong，武汉大学计算机学院、sfgong@whu.edu.cn，合作者Jinran Tang、Hao Chen、Qi Xin、Xiaoyuan Xie、Jifeng Xuan；没有DeepSeek任职说明，暂作候选。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_chinese_name",
+          "title": "武大代码仓库中的龚书帆/Gong Shufan署名",
+          "url": "https://cslabcg.whu.edu.cn/vdir/Gitlab/2020302111137/azure/-/commits/1bcfef396575a77c902017b88a0c3b650c97b2c1",
+          "quote": "学校原站公开索引的同一项目提交时间线同时出现龚书帆和Gong Shufan，提供武大计算机中文候选。当前直接请求单条提交被403拦截，尚未核对两类署名的邮箱，也无到DeepSeek的账号桥梁，不能确认中文规范名。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "DeepSeek-V4.1-Flash实际完整英文署名Shufan Gong；保留署名顺序，中文和武大候选身份仍待直接核实。",
+          "checked_at": "2026-11-15"
         }
       ],
       "paper_patterns": [],
@@ -30761,8 +31214,1966 @@
       "identity_confidence": "supported",
       "homepage": null,
       "verified_at": "2026-11-15",
-      "notes": "本库V3、R1、V3.2、mHC、V4、DSpark、V4.1-Flash实际署名Zhean Xu共7篇。本人领英列DeepSeek/清华2021—2025，HuggingFace CyanicX认领四篇系列论文，官方DeepGEMM账号zheanxu显示同一英文全名。清华官方竞赛有徐哲安，机构时间相容，但还缺中英直接署名或账号桥梁，中文暂保留待核；不采用机器翻译或转载推断。与HKU/美团同名者分开，HF和GitHub同形Cyanicx也不能默认同人。",
+      "notes": "本库V4.1-Flash完整署名Shufan Gong，中文待核。找到武大软件工程原始论文及学校代码库中文候选龚书帆，但缺候选到DeepSeek的直接任职、邮箱或论文认领桥梁。中文、学校、主页与个人ID不自动导入；不将同项目中两种作者显示名直接视为已核验同人。",
       "affiliations": [
+        "DeepSeek-AI"
+      ]
+    },
+    {
+      "id": "xuanyu-wang-deepseek",
+      "canonical_name_en": "Xuanyu Wang",
+      "aliases": [],
+      "pinyin_variants": [
+        "xuanyu wang",
+        "wang xuanyu"
+      ],
+      "external_ids": {},
+      "papers": [
+        {
+          "paper_id": "deepseek-v4",
+          "role": "contributor",
+          "author_order": 212,
+          "name_as_published": "Xuanyu Wang"
+        },
+        {
+          "paper_id": "deepseek-dspark",
+          "role": "contributor",
+          "author_order": 22,
+          "name_as_published": "Xuanyu Wang"
+        },
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 317,
+          "name_as_published": "Xuanyu Wang"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "candidate_lab_page",
+          "title": "北大DAIR原始成员页与失效的个人链接",
+          "url": "https://pkudair.github.io/people/",
+          "quote": "原始成员页列Xuanyu Wang，2023年起硕士生，ML System；该卡片链接mi-iro.github.io，现场访问404。该链接本身不能建立个人账号身份，尤其不能据同名北大学生自动认领其他账号。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_paper",
+          "title": "北大系统论文原文LobRA的Xuanyu Wang邮箱",
+          "url": "https://www.vldb.org/pvldb/vol18/p2616-fu.pdf",
+          "quote": "原文首页列Xuanyu Wang、Peking University、wyzx0001@pku.edu.cn，与Sheng Lin、Fangcheng Fu、Haoyang Li、Hao Ge、Jiawen Niu、Bin Cui合作。建立系统方向候选轨迹；未包含DeepSeek任职或中文姓名。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_project_identity",
+          "title": "Hetu原始维护者名录：tarccy＝Xuanyu Wang",
+          "url": "https://github.com/PKU-DAIR/Hetu/blob/main/COMMITTERS.md",
+          "quote": "项目官方COMMITTERS.md明确tarccy - Xuanyu Wang。与Elastor相关PR由tarccy提交，确认北大Hetu英文作者候选账号，不把失效mi-iro链接或其他同名账号自动合并。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_personal_source",
+          "title": "候选本人主页源码：北大2019—2023本科、2023起硕士",
+          "url": "https://github.com/tarccy/tarccy.github.io/blob/master/_pages/about.md",
+          "quote": "实际读取本人原始主页about.md：Peking University、Prof. Bin Cui、PKU-DAIR Hetu团队、2023本科毕业；_config.yml自署Xuanyu Wang，cv.md列2019—2023本科/2023起硕士。与项目英文名录闭合，但没有中文自署或DeepSeek论文认领。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "另一同名本人主页：西交/城大王轩宇",
+          "url": "https://xuanyu-wang.github.io/",
+          "quote": "本人直接并列Xuanyu WANG 王轩宇，西安交大与香港城市大学双博士、2014—2018西交本科、2025起西交助理教授，研究AR/VR/HCI。与北大Hetu系统候选履历不同；不能导入王轩宇及西交/城大机构。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
+          "url": "https://arxiv.org/abs/2606.19348",
+          "quote": "本库DeepSeek论文实际英文署名Xuanyu Wang，逐篇保留原始作者顺序；中文、候选学校与账号仍待直接身份核实。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation",
+          "url": "https://arxiv.org/abs/2607.05147",
+          "quote": "本库DeepSeek论文实际英文署名Xuanyu Wang，逐篇保留原始作者顺序；中文、候选学校与账号仍待直接身份核实。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "本库DeepSeek论文实际英文署名Xuanyu Wang，逐篇保留原始作者顺序；中文、候选学校与账号仍待直接身份核实。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "supported",
+      "homepage": null,
+      "verified_at": "2026-11-15",
+      "notes": "本库V4、DSpark、V4.1-Flash实际英文署名Xuanyu Wang共3篇，中文待核。北大系统候选通过LobRA原文、Hetu维护者名录tarccy及本人主页源码的崔斌/2019—2023本科/2023硕士轨迹相互补强；仍缺其到DeepSeek论文的直接认领、邮箱或任职桥梁。DAIR原页所链mi-iro主页现404，不以该失效链接断言跨账号同人。王煊宇目前仅为待取原始证明的中文线索，不作别名；西交/城大本人王轩宇明确为另一路身份。",
+      "affiliations": [
+        "DeepSeek-AI"
+      ]
+    },
+    {
+      "id": "letian-gao-deepseek",
+      "canonical_name_en": "Letian Gao",
+      "aliases": [],
+      "pinyin_variants": [
+        "letian gao",
+        "gao letian"
+      ],
+      "external_ids": {},
+      "papers": [
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 149,
+          "name_as_published": "Letian Gao"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "candidate_paper",
+          "title": "清华音频论文原文：Letian Gao及glt23邮箱",
+          "url": "https://openreview.net/pdf?id=gQ0UYiSJKK",
+          "quote": "原始STASE: A Spatialized Text-to-Audio Synthesis Engine for Music Generation首页列Letian Gao、Tsinghua University、glt23@mails.tsinghua.edu.cn，合作者Tutti Chi/Yixiao Zhang；未出现DeepSeek任职或中文。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_lab_publications",
+          "title": "清华陆志本人教师页中的Letian Gao成果",
+          "url": "https://life.tsinghua.edu.cn/lifeen/info/1034/1083.htm",
+          "quote": "清华官方教师页列Hongli Ma、Letian Gao等的2025 RNA–ligand interaction scoring via data perturbation and augmentation modeling，研究RNA与药物设计。该候选不能因也使用生成模型就与DeepSeek合并。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "同济学报原文：车辆工程高乐天/GAO Letian",
+          "url": "https://tjxb.ijournals.cn/html/2018/05/17339.htm",
+          "quote": "同济大学学报2018论文轮边电机驱动差动转向车辆动力学控制直接并列高乐天/GAO Letian，合作者余卓平、章仁燮、熊璐。证明车辆方向的汉字对应，不证明其为DeepSeek作者，不导入该中文或机构。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "同济车辆作者本人论文简历与清华候选区分",
+          "url": "https://xishunliao.github.io/static/uploads/PublicationPDF/Foundation_Intelligence_for_Smart_Infrastructure_Services_in_Transportation_5.0.pdf",
+          "quote": "原始作者版本Letian Gao简历列同济2016学士/2021博士、UCLA博后、2019—2020 Waterloo访问、SAIC Volkswagen经历，与车辆定位控制研究一致。与清华glt23学生/RNA候选并非同一条已闭合轨迹；均未直接认领DeepSeek论文。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "本库DeepSeek论文实际英文署名Letian Gao，逐篇保留原始作者顺序；中文、候选学校与账号仍待直接身份核实。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "supported",
+      "homepage": null,
+      "verified_at": "2026-11-15",
+      "notes": "本库V4.1-Flash实际署名Letian Gao，中文待核。至少存在同济车辆/UCLA履历和清华glt23学生/音频、RNA生成模型资料。车辆方向原始双语论文能证高乐天，但不足以认定DeepSeek作者汉字；清华两种研究资料也需同一邮箱或本人链接确认后才能互相合并。规范中文、学校、个人主页和外部ID暂留空，不按同拼音或研究大类套用。",
+      "affiliations": [
+        "DeepSeek-AI"
+      ]
+    },
+    {
+      "id": "jiaxin-xu-deepseek",
+      "canonical_name_en": "Jiaxin Xu",
+      "aliases": [],
+      "pinyin_variants": [
+        "jiaxin xu",
+        "xu jiaxin"
+      ],
+      "external_ids": {},
+      "papers": [
+        {
+          "paper_id": "deepseek-v3-2",
+          "role": "contributor",
+          "author_order": 44,
+          "name_as_published": "Jiaxin Xu"
+        },
+        {
+          "paper_id": "deepseek-v4",
+          "role": "contributor",
+          "author_order": 68,
+          "name_as_published": "Jiaxin Xu"
+        },
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 103,
+          "name_as_published": "Jiaxin Xu"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "candidate_homepage",
+          "title": "检索方向本人双语主页：Jiaxin Xu 许佳鑫",
+          "url": "https://cosylsine.github.io/",
+          "quote": "现场直接HTTP读取本人双语主页：Jiaxin Xu / 许佳鑫，哈工大深圳2021—2025计算机本科、2025起计算机技术硕士，导师张梅山；列AOEB、KaLM-Reranker-V1、LMEB。能核实该检索方向候选的汉字，未列DeepSeek任职或DeepSeek论文认领，不能导入规范中文。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_account",
+          "title": "候选Hugging Face账号cosyy与检索项目",
+          "url": "https://huggingface.co/cosyy",
+          "quote": "本人账号署Jiaxin Xu，更新KaLM-Embedding重排序模型、认领/参与LMEB与KaLM-Reranker论文。可作为检索方向候选账号线索，未见DeepSeek身份桥梁；不导入DeepSeek作者的外部ID。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_paper",
+          "title": "LMEB原始PDF中的哈工大深圳作者",
+          "url": "https://arxiv.org/abs/2603.12572",
+          "quote": "现场读取原始v7首页：Jiaxin Xu标注Harbin Institute of Technology (Shenzhen)，合作者Xinping Zhao、Xinshuo Hu、Danyu Tang、Xin Zhang、Meishan Zhang、Baotian Hu等；无该作者个人邮箱或DeepSeek任职声明。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_paper",
+          "title": "KaLM-Reranker最新原文已更名Lychee-Reranker",
+          "url": "https://arxiv.org/abs/2606.22807",
+          "quote": "现场读取v5原始PDF首页，标题Lychee-Reranker，注明旧称KaLM-Reranker-V1；Jiaxin Xu署Harbin Institute of Technology (Shenzhen)，与LMEB同组。记录版本差异，避免把检索摘要旧题目当作另一篇论文。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "另一同名本人ORCID：Notre Dame聚合物方向",
+          "url": "https://orcid.org/0000-0001-9830-3189",
+          "quote": "ORCID本人条目有已验证nd.edu域名，2020—2025 Notre Dame航空机械博士轨迹，列Tengfei Luo、Meng Jiang合作者的聚合物材料论文。不能把Jiaxin-Xu账号的POINT2、聚合物研究或此ORCID自动并入DeepSeek/哈工大检索作者。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "聚合物方向本人GitHub：Jiaxin-Xu",
+          "url": "https://github.com/Jiaxin-Xu",
+          "quote": "GitHub自署Jiaxin Xu，置顶POINT2聚合物数据库、PolyGasPerm-GREA、PolymerBlendTC-ActiveLearning；与哈工大检索候选cosylsine不是已闭合的同人，不因英文同名合并。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models",
+          "url": "https://arxiv.org/abs/2512.02556",
+          "quote": "本库DeepSeek论文实际英文署名Jiaxin Xu，保留逐篇原始作者顺序；中文、候选机构及账号尚待直接身份桥梁确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
+          "url": "https://arxiv.org/abs/2606.19348",
+          "quote": "本库DeepSeek论文实际英文署名Jiaxin Xu，保留逐篇原始作者顺序；中文、候选机构及账号尚待直接身份桥梁确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "本库DeepSeek论文实际英文署名Jiaxin Xu，保留逐篇原始作者顺序；中文、候选机构及账号尚待直接身份桥梁确认。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "supported",
+      "homepage": null,
+      "verified_at": "2026-11-15",
+      "notes": "本库V3.2、V4、V4.1-Flash实际署名Jiaxin Xu共3篇，中文待核。原始检索论文与本人双语主页可证哈工大深圳候选为许佳鑫；仍缺候选到DeepSeek署名的任职、论文认领或邮箱桥梁。Notre Dame聚合物方向另有本人ORCID及Jiaxin-Xu账号，禁止把跨方向聚合页面当作同人证明。候选许佳鑫不作规范名或别名，学校/主页/外部ID暂不导入。",
+      "affiliations": [
+        "DeepSeek-AI"
+      ]
+    },
+    {
+      "id": "jingli-zhou-deepseek",
+      "canonical_name_en": "Jingli Zhou",
+      "aliases": [],
+      "pinyin_variants": [
+        "jingli zhou",
+        "zhou jingli"
+      ],
+      "external_ids": {},
+      "papers": [
+        {
+          "paper_id": "deepseek-v4",
+          "role": "contributor",
+          "author_order": 74,
+          "name_as_published": "Jingli Zhou"
+        },
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 111,
+          "name_as_published": "Jingli Zhou"
+        },
+        {
+          "paper_id": "deepseek-dsec",
+          "role": "contributor",
+          "author_order": 8,
+          "name_as_published": "Jingli Zhou"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "disambiguation",
+          "title": "深圳大学原始教师页中的周敬利/Jingli Zhou合作论文",
+          "url": "https://nhpcc.szu.edu.cn/info/1015/1131.htm",
+          "quote": "原始罗秋明教师页同时列中文周敬利、余胜生及英文Jingli Zhou、Shengsheng Yu，含2003 Stereo matching and occlusion detection论文。证明老一代华中科技大学计算机合作轨迹中的中文对应；不能据同名将DeepSeek DSec作者认作周敬利。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "早期原始论文作者简历：华科教授Jingli Zhou",
+          "url": "https://www.cai.sk/ojs/index.php/cai/article/download/453/361/1427",
+          "quote": "原始期刊论文作者简历称Jingli Zhou为华中科技大学计算机系教授、博士生导师；与余胜生合作的早期轨迹相符。未直接认领DeepSeek论文，不能沿聚合数据库自动扩展其到2026 DeepSeek。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_profile",
+          "title": "另一同名本人职业资料：UC San Diego学生",
+          "url": "https://nz.linkedin.com/in/jingli-zhou-071375260",
+          "quote": "本人职业页显示Jingli Zhou，UC San Diego Math–CS 2023—2027、AI Racing Tech经历。与华科老教授轨迹不同，也未直接表明DeepSeek任职；仅作另一路候选，不导入学校或账号。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
+          "url": "https://arxiv.org/abs/2606.19348",
+          "quote": "本库DeepSeek论文实际英文署名Jingli Zhou，保留逐篇原始作者顺序；中文、候选机构及账号尚待直接身份桥梁确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "本库DeepSeek论文实际英文署名Jingli Zhou，保留逐篇原始作者顺序；中文、候选机构及账号尚待直接身份桥梁确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek Elastic Compute (DSec): A Sandbox Infrastructure for Effective Agentic Training at Scale",
+          "url": "https://arxiv.org/abs/2609.22978",
+          "quote": "本库DeepSeek论文实际英文署名Jingli Zhou，保留逐篇原始作者顺序；中文、候选机构及账号尚待直接身份桥梁确认。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "supported",
+      "homepage": null,
+      "verified_at": "2026-11-15",
+      "notes": "本库V4、V4.1-Flash和DSec实际署名Jingli Zhou共3篇，中文待核。DSec第8位署名按原文保留。已有周敬利的双语高校论文轨迹，但缺DeepSeek直接桥梁；另有UCSD学生同名候选。聚合页将跨年代、跨机构论文汇集并不能确认身份，规范中文、主页、学校与外部ID暂留空。",
+      "affiliations": [
+        "DeepSeek-AI"
+      ]
+    },
+    {
+      "id": "muyang-chen-deepseek",
+      "canonical_name_en": "Muyang Chen",
+      "aliases": [],
+      "pinyin_variants": [
+        "muyang chen",
+        "chen muyang"
+      ],
+      "external_ids": {},
+      "papers": [
+        {
+          "paper_id": "deepseek-dspark",
+          "role": "contributor",
+          "author_order": 23,
+          "name_as_published": "Muyang Chen"
+        },
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 178,
+          "name_as_published": "Muyang Chen"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "candidate_homepage",
+          "title": "同名技术博客本人双语署名：陈沐阳/Muyang Chen",
+          "url": "https://muyangchen.me/about/",
+          "quote": "本人About明确Muyang Chen（陈沐阳），技术文章涉及C++、hikyuu与Agent工具；联系页链woleigegg账号。未见本人列DeepSeek任职、DSpark论文认领或可对应的机构邮箱，技术兴趣相近不足以确认DeepSeek作者汉字。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_account",
+          "title": "同名博客联系页链接woleigegg",
+          "url": "https://muyangchen.me/contact/",
+          "quote": "本人联系页直接链接GitHub woleigegg与LinkedIn Chen Muyang，闭合博客与账号；不代表该账号已与DeepSeek论文闭合，不导入正式外部ID。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "另一同名本人学术主页：北大国际关系副教授Muyang Chen",
+          "url": "https://muyangchen.com/",
+          "quote": "本人主页为北大国际关系学院长聘副教授，华盛顿大学国际研究博士、伯克利亚洲研究硕士、北大/早稻田双本科，研究发展融资与国际政治；与技术博客及DeepSeek作者不能按同名合并。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "北大国际关系学院中文教师页：陈沐阳",
+          "url": "https://www.sis.pku.edu.cn/teachers/chenmuyang/",
+          "quote": "高校原始教师页中文陈沐阳，列2018华盛顿大学博士、2013伯克利硕士、2011北大/早稻田学士及Muyang Chen的国际发展专著；明确是一条国际政治学者轨迹，不能套给DSpark作者。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation",
+          "url": "https://arxiv.org/abs/2607.05147",
+          "quote": "本库DeepSeek论文实际英文署名Muyang Chen，保留逐篇原始作者顺序；中文、候选机构及账号尚待直接身份桥梁确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "本库DeepSeek论文实际英文署名Muyang Chen，保留逐篇原始作者顺序；中文、候选机构及账号尚待直接身份桥梁确认。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "supported",
+      "homepage": null,
+      "verified_at": "2026-11-15",
+      "notes": "本库DSpark第23位、V4.1-Flash第178位实际署名Muyang Chen，中文待核。已找到本人双语技术博客陈沐阳及其账号互链，也找到北大国际关系同名学者，但均缺到DeepSeek论文的直接邮箱/任职/论文认领。不得因博客提到使用DeepSeek模型便当作模型作者；中文与候选机构、主页、ID暂不导入。",
+      "affiliations": [
+        "DeepSeek-AI"
+      ]
+    },
+    {
+      "id": "zhuoshu-li-deepseek",
+      "canonical_name_en": "Zhuoshu Li",
+      "aliases": [],
+      "pinyin_variants": [
+        "zhuoshu li",
+        "li zhuoshu"
+      ],
+      "external_ids": {},
+      "papers": [
+        {
+          "paper_id": "deepseek-vl",
+          "role": "contributor",
+          "author_order": 9,
+          "name_as_published": "Zhuoshu Li"
+        },
+        {
+          "paper_id": "deepseek-v2",
+          "role": "contributor",
+          "author_order": 153,
+          "name_as_published": "Zhuoshu Li"
+        },
+        {
+          "paper_id": "deepseek-esft",
+          "role": "contributor",
+          "author_order": 5,
+          "name_as_published": "Zhuoshu Li"
+        },
+        {
+          "paper_id": "deepseek-v3",
+          "role": "contributor",
+          "author_order": 192,
+          "name_as_published": "Zhuoshu Li"
+        },
+        {
+          "paper_id": "deepseek-r1",
+          "role": "contributor",
+          "author_order": 18,
+          "name_as_published": "Zhuoshu Li"
+        },
+        {
+          "paper_id": "deepseek-v3-2",
+          "role": "contributor",
+          "author_order": 202,
+          "name_as_published": "Zhuoshu Li"
+        },
+        {
+          "paper_id": "deepseek-v4",
+          "role": "contributor",
+          "author_order": 306,
+          "name_as_published": "Zhuoshu Li"
+        },
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 449,
+          "name_as_published": "Zhuoshu Li"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "official_project",
+          "title": "DeepSeek-VL官方原始项目中的Zhuoshu Li署名",
+          "url": "https://github.com/deepseek-ai/DeepSeek-VL",
+          "quote": "官方项目明确列Zhuoshu Li，与Haoyu Lu、Wen Liu、Bo Zhang、Bingxuan Wang、Kai Dong等共同署名，提供DeepSeek英文作者身份依据；未见中文姓名或个人账号直链。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "publisher_paper",
+          "title": "ACL原始ESFT论文：Zhuoshu Li署DeepSeek AI",
+          "url": "https://aclanthology.org/2024.emnlp-main.46/",
+          "quote": "出版方原文列Zihan Wang、Deli Chen、Damai Dai、Runxin Xu、Zhuoshu Li、Yu Wu；Zhuoshu Li机构DeepSeek AI。仅第一作者另有Northwestern University，不将其他作者机构转给Zhuoshu Li；文中联系邮箱为其他作者，不能分配给此人。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "候选ORCID原始档案：浙大机构但无论文/汉字/个人链接",
+          "url": "https://orcid.org/0009-0000-3327-1622",
+          "quote": "实际读取ORCID公共v3 API：本人来源只列Zhejiang University机构，education与works均空；person只有Zhuoshu Li，other-names、researcher-urls为空、biography为空。不能把聚合站声称该ID为DeepSeek员工当作原始身份确认，不导入正式external_ids。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "另一ORCID原始档案只列FBG测量论文",
+          "url": "https://orcid.org/0000-0002-2168-7986",
+          "quote": "实际读取ORCID公共v3 API：person只有zhuoshu li，机构与教育空，作品为Crossref导入的Measurement of Residual Stress Based on a Ring FBG Array、Accuracy Improvement of Residual Stress Measurement by Chirp Compensation of FBG、FBG Smart Bolts and Their Application in Power Grids。无DeepSeek作品或中文，不能由混合聚合页面绑定此ID。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "光纤测量原始双语期刊论文中的李卓枢",
+          "url": "https://www.jas.shu.edu.cn/CN/lexeme/showArticleByLexeme.do?articleID=16800",
+          "quote": "原始期刊同页列李卓枢/LI Zhuoshu，2019基于相位敏感光时域反射技术的导线舞动状态监测，与郝伟博、赵衍双、谢凯、邢键、张建中、苑立波合作。这是光纤测量中文候选的原始对应，不能套给DeepSeek作者，也不足以单独确定上述ORCID。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_profile",
+          "title": "另一同名本人职业页：Google与Washington University轨迹",
+          "url": "https://www.linkedin.com/in/zhuoshu-li",
+          "quote": "本人职业页列Google Pittsburgh/Los Angeles、大规模机器学习、Washington University in St. Louis 2013—2018。与DeepSeek及浙大HCI的同名记录缺直接本人桥梁，不导入Google/美国高校履历。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "另一原始双语化学论文中的李卓舒",
+          "url": "https://cjche.cip.com.cn/CN/Y2000/V8/I4/366",
+          "quote": "化工学报原始2000年论文新型香豆素系荧光染料同页列李卓舒/LI Zhuoshu，与赵德丰、修景海合作，大连理工染料精细化工方向。中文汉字与光纤测量李卓枢不同；两者均不能据同拼音认作DeepSeek作者。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-VL: Towards Real-World Vision-Language Understanding",
+          "url": "https://arxiv.org/abs/2403.05525",
+          "quote": "本库DeepSeek论文实际英文署名Zhuoshu Li，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model",
+          "url": "https://arxiv.org/abs/2405.04434",
+          "quote": "本库DeepSeek论文实际英文署名Zhuoshu Li，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "Let the Expert Stick to His Last: Expert-Specialized Fine-Tuning for Sparse Architectural Large Language Models",
+          "url": "https://arxiv.org/abs/2407.01906",
+          "quote": "本库DeepSeek论文实际英文署名Zhuoshu Li，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V3 Technical Report",
+          "url": "https://arxiv.org/abs/2412.19437",
+          "quote": "本库DeepSeek论文实际英文署名Zhuoshu Li，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning",
+          "url": "https://arxiv.org/abs/2501.12948",
+          "quote": "本库DeepSeek论文实际英文署名Zhuoshu Li，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models",
+          "url": "https://arxiv.org/abs/2512.02556",
+          "quote": "本库DeepSeek论文实际英文署名Zhuoshu Li，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
+          "url": "https://arxiv.org/abs/2606.19348",
+          "quote": "本库DeepSeek论文实际英文署名Zhuoshu Li，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "本库DeepSeek论文实际英文署名Zhuoshu Li，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "supported",
+      "homepage": null,
+      "verified_at": "2026-11-15",
+      "notes": "本库8篇DeepSeek实际完整署名Zhuoshu Li，中文待核。官方DeepSeek-VL项目及ACL原始ESFT论文确认英文DeepSeek作者，逐篇保留署名顺序。聚合页面混有浙大HCI、Google/WashU、FBG测量与历史化学资料；原始ORCID核查未能提供DeepSeek身份桥梁。李卓枢、李卓舒分别有原始双语论文，但均不写规范中文或别名；学校、主页及外部ID暂不导入，不从性别/研究大类猜同人。",
+      "affiliations": [
+        "DeepSeek-AI"
+      ]
+    },
+    {
+      "id": "junjie-qiu-deepseek",
+      "canonical_name_en": "Junjie Qiu",
+      "aliases": [],
+      "pinyin_variants": [
+        "junjie qiu",
+        "qiu junjie"
+      ],
+      "external_ids": {},
+      "papers": [
+        {
+          "paper_id": "deepseek-llm",
+          "role": "contributor",
+          "author_order": 45,
+          "name_as_published": "Junjie Qiu"
+        },
+        {
+          "paper_id": "deepseek-v2",
+          "role": "contributor",
+          "author_order": 37,
+          "name_as_published": "Junjie Qiu"
+        },
+        {
+          "paper_id": "deepseek-fire-flyer",
+          "role": "contributor",
+          "author_order": 26,
+          "name_as_published": "Junjie Qiu"
+        },
+        {
+          "paper_id": "deepseek-v3",
+          "role": "contributor",
+          "author_order": 43,
+          "name_as_published": "Junjie Qiu"
+        },
+        {
+          "paper_id": "deepseek-r1",
+          "role": "contributor",
+          "author_order": 54,
+          "name_as_published": "Junjie Qiu"
+        },
+        {
+          "paper_id": "deepseek-v3-2",
+          "role": "contributor",
+          "author_order": 53,
+          "name_as_published": "Junjie Qiu"
+        },
+        {
+          "paper_id": "deepseek-v4",
+          "role": "contributor",
+          "author_order": 84,
+          "name_as_published": "Junjie Qiu"
+        },
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 126,
+          "name_as_published": "Junjie Qiu"
+        },
+        {
+          "paper_id": "deepseek-dsec",
+          "role": "contributor",
+          "author_order": 41,
+          "name_as_published": "Junjie Qiu"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "candidate_homepage",
+          "title": "本人双语主页候选：邱俊杰/Junjie Qiu",
+          "url": "https://jayjunjieqiu.github.io/zh/?lang=zh",
+          "quote": "本人中文页标题邱俊杰，英文版与论文使用Junjie Qiu；2021—2025南方科技大学数据科学本科、2026起港科大广州智能交通博士，导师梁宇轩，2025—2026研究助理，列FactoST时序模型论文及华为实习。未自列DeepSeek任职或系列论文，不将该中文和教育履历导入DeepSeek主记录。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_supervisor_page",
+          "title": "另一导师原始成员页也有邱俊杰/Junjie Qiu",
+          "url": "https://mee-jieling.github.io/students.html",
+          "quote": "导师Jie Ling原始学生页直接并列邱俊杰/Junjie Qiu，列2026年9月起硕士生。与港科广候选的同期博士轨迹不同，不能因同英文同汉字或入学同年合并；也没有DeepSeek任职证明。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "复旦纳米晶体团队原始双语成员名录",
+          "url": "https://nanocrystal.fudan.edu.cn/28117/list.htm",
+          "quote": "复旦Angang Dong Group原始成员名录列Junjie Qiu（邱俊杰），研究组为纳米晶体材料方向；无本人认领DeepSeek或相同邮箱，不将复旦学校/中文姓名套给DeepSeek作者。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "Wageningen原始个人页：农业经济方向同名者",
+          "url": "https://www.wur.nl/en/persons/j-junjie-qiu",
+          "quote": "学校原始J (Junjie) Qiu页面列Guest researcher、农业经济/政策、粮食安全、土壤物理与土地管理部门；与DeepSeek缺直接身份关系，不能沿同名聚合履历导入。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek LLM: Scaling Open-Source Language Models with Longtermism",
+          "url": "https://arxiv.org/abs/2401.02954",
+          "quote": "本库DeepSeek论文实际英文署名Junjie Qiu，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model",
+          "url": "https://arxiv.org/abs/2405.04434",
+          "quote": "本库DeepSeek论文实际英文署名Junjie Qiu，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "Fire-Flyer AI-HPC: A Cost-Effective Software-Hardware Co-Design for Deep Learning",
+          "url": "https://arxiv.org/abs/2408.14158",
+          "quote": "本库DeepSeek论文实际英文署名Junjie Qiu，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V3 Technical Report",
+          "url": "https://arxiv.org/abs/2412.19437",
+          "quote": "本库DeepSeek论文实际英文署名Junjie Qiu，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning",
+          "url": "https://arxiv.org/abs/2501.12948",
+          "quote": "本库DeepSeek论文实际英文署名Junjie Qiu，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models",
+          "url": "https://arxiv.org/abs/2512.02556",
+          "quote": "本库DeepSeek论文实际英文署名Junjie Qiu，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
+          "url": "https://arxiv.org/abs/2606.19348",
+          "quote": "本库DeepSeek论文实际英文署名Junjie Qiu，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "本库DeepSeek论文实际英文署名Junjie Qiu，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek Elastic Compute (DSec): A Sandbox Infrastructure for Effective Agentic Training at Scale",
+          "url": "https://arxiv.org/abs/2609.22978",
+          "quote": "本库DeepSeek论文实际英文署名Junjie Qiu，保留原始作者顺序；中文、候选机构和个人标识尚待直接身份确认。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "supported",
+      "homepage": null,
+      "verified_at": "2026-11-15",
+      "notes": "本库LLM、V2、Fire-Flyer、V3、R1、V3.2、V4、V4.1-Flash、DSec实际完整署名Junjie Qiu共9篇。中文仍待本人/DeepSeek/高校对应核实。港科广时序方向本人邱俊杰有完整双语主页，但没有DeepSeek论文认领；另有Jie Ling组同期硕士、复旦材料和WUR农业同名候选。聚合站把DeepSeek与港科广论文列在一起不能当身份证明，规范中文、候选学校、主页和外部ID留空。",
+      "affiliations": [
+        "DeepSeek-AI"
+      ]
+    },
+    {
+      "id": "zekai-zhang-deepseek",
+      "canonical_name_en": "Zekai Zhang",
+      "aliases": [],
+      "pinyin_variants": [
+        "zekai zhang",
+        "zhang zekai"
+      ],
+      "external_ids": {},
+      "papers": [
+        {
+          "paper_id": "deepseek-v3-2",
+          "role": "contributor",
+          "author_order": 261,
+          "name_as_published": "Zekai Zhang"
+        },
+        {
+          "paper_id": "deepseek-v4",
+          "role": "contributor",
+          "author_order": 288,
+          "name_as_published": "Zekai Zhang"
+        },
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 583,
+          "name_as_published": "Zekai Zhang"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "candidate_profile",
+          "title": "本人职业页索引：Zekai Zhang / DeepSeek AI",
+          "url": "https://cn.linkedin.com/in/zekai-zhang-08a0831a8",
+          "quote": "领英原始个人页索引标题Zekai Zhang - DeepSeek AI；原始目录列厦门、DeepSeek AI。现场直连999、Chrome进入authwall，未能读取完整履历或核实汉字，不能把标题检索结果写作已读完整个人档案。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_name",
+          "title": "原始领英目录的中文候选：张泽锴 / high flyer",
+          "url": "https://www.linkedin.com/pub/dir/%E6%B3%BD%E9%94%B4/%E5%BC%A0",
+          "quote": "领英原始中文姓名目录索引列张泽锴、Xiamen、high flyer；英文Zekai Zhang目录也收录此中文项，并另列DeepSeek AI的Zekai Zhang。机构沿革及城市相容，但尚未取到两项链接对应的同一个人ID；不据相邻项或目录召回自动确认中文。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper_role",
+          "title": "V3.2原始作者附录：商务与合规组",
+          "url": "https://arxiv.org/html/2512.02556v1#A5",
+          "quote": "原始Author List中Zekai Zhang位于Business & Compliance组，而非Research & Engineering组。保留论文署名关联但不描述为模型算法研究员，不自动关联同名Qwen/扩散模型论文。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper_role",
+          "title": "V4原始作者附录：商务与合规组",
+          "url": "https://arxiv.org/html/2606.19348v1#A1",
+          "quote": "原始A.1 Author List的Business & Compliance组含Zekai Zhang；本库扁平作者顺序保留，但研究岗位、学校、技术项目不由该署名推断。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper_role",
+          "title": "V4.1-Flash原始作者附录：商务与合规组",
+          "url": "https://arxiv.org/html/2609.19969v1#A1",
+          "quote": "原始附录Business & Compliance组含Zekai Zhang。三篇均为同一署名组别，不将聚合站的Qwen-Image、Michigan扩散模型或其他同名技术履历并入。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "另一同名本人职业资料：密歇根2024起博士",
+          "url": "https://www.linkedin.com/in/zekai-zhang-091581330",
+          "quote": "本人职业页索引列Ann Arbor、University of Michigan 2024—2029与扩散模型研究活动。账号与DeepSeek个人页不同，无直接身份桥梁，不将其学校/研究论文移植给DeepSeek商务与合规作者。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models",
+          "url": "https://arxiv.org/abs/2512.02556",
+          "quote": "本库DeepSeek论文实际完整署名Zekai Zhang，保留元数据原序；中文和候选个人资料仍待直接身份确认。原始论文将其列入商务与合规组，不据此推断为算法研究岗位。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
+          "url": "https://arxiv.org/abs/2606.19348",
+          "quote": "本库DeepSeek论文实际完整署名Zekai Zhang，保留元数据原序；中文和候选个人资料仍待直接身份确认。原始论文将其列入商务与合规组，不据此推断为算法研究岗位。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "本库DeepSeek论文实际完整署名Zekai Zhang，保留元数据原序；中文和候选个人资料仍待直接身份确认。原始论文将其列入商务与合规组，不据此推断为算法研究岗位。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "supported",
+      "homepage": null,
+      "verified_at": "2026-11-15",
+      "notes": "本库V3.2、V4、V4.1-Flash实际完整署名Zekai Zhang共3篇，均在原文Business & Compliance（商务与合规）组，不据作者署名声称其为算法研究员。中文候选张泽锴见原始领英目录的厦门/high flyer项，与DeepSeek厦门英文个人页尚未闭合同一档案ID；canonical_name_zh保持空。领英现场需登录，未取得完整中文自署；主页、外部ID、学校暂不导入，不合并Qwen或Michigan同名作者。",
+      "affiliations": [
+        "DeepSeek-AI"
+      ]
+    },
+    {
+      "id": "yuanfan-xu-deepseek",
+      "canonical_name_en": "Yuanfan Xu",
+      "aliases": [],
+      "pinyin_variants": [
+        "yuanfan xu",
+        "xu yuanfan"
+      ],
+      "external_ids": {},
+      "papers": [
+        {
+          "paper_id": "deepseek-v3-2",
+          "role": "contributor",
+          "author_order": 175,
+          "name_as_published": "Yuanfan Xu"
+        },
+        {
+          "paper_id": "deepseek-v4",
+          "role": "contributor",
+          "author_order": 260,
+          "name_as_published": "Yuanfan Xu"
+        },
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 383,
+          "name_as_published": "Yuanfan Xu"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "candidate_profile",
+          "title": "本人职业页：DeepSeek、北大2023—2026教育轨迹",
+          "url": "https://cn.linkedin.com/in/yuanfan-xu-29920b390",
+          "quote": "领英原始个人资料索引列yuanfan xu、DeepSeek AI、中国浙江省，北京大学2023—2026教育经历，另一教育阶段2019—2023但学校名未显示。现场直连999；只保存可见字段，不补本科院校、岗位类型或汉字。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "清华原始实验室论文名录中的同名系统/机器人作者",
+          "url": "https://nicsefc.ee.tsinghua.edu.cn/publications.html",
+          "quote": "清华NICS原始论文表列Yuanfan Xu与Jincheng Yu、Suquan Zhang、Yunfei Xiang、Yu Wang等的2024 DAC无人机软硬件协同设计，以及2025机器人论文。与北大2023—2026职业页不是已闭合轨迹，不能因聚合站列同英文自动导入清华机构。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_name",
+          "title": "原始职业目录存在徐远帆/Huawei Noah候选",
+          "url": "https://www.linkedin.com/pub/dir/Yuanfan/Xu",
+          "quote": "原始领英目录同时列Yuanfan Xu（浙江DeepSeek AI）与徐远帆（海淀Huawei Noah's Ark lab）；没有两项为同一档案的直接链接/邮箱证据。目录另有许远帆、许远凡、徐元凡等汉字，不能直接按拼音指定徐远帆。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models",
+          "url": "https://arxiv.org/abs/2512.02556",
+          "quote": "本库DeepSeek论文实际完整署名Yuanfan Xu，保留元数据原序；中文和候选个人资料仍待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
+          "url": "https://arxiv.org/abs/2606.19348",
+          "quote": "本库DeepSeek论文实际完整署名Yuanfan Xu，保留元数据原序；中文和候选个人资料仍待直接身份确认。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "本库DeepSeek论文实际完整署名Yuanfan Xu，保留元数据原序；中文和候选个人资料仍待直接身份确认。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "supported",
+      "homepage": null,
+      "verified_at": "2026-11-15",
+      "notes": "本库V3.2、V4、V4.1-Flash实际完整署名Yuanfan Xu共3篇，中文待核。本人职业资料索引显示DeepSeek AI与北大2023—2026教育轨迹，但缺原始汉字或论文认领/邮箱连接。清华NICS机器人同名作者、领英Huawei候选徐远帆均不自动合并；其他机构、规范中文、个人主页和外部ID保留空，不采用机器翻译徐元帆。",
+      "affiliations": [
+        "DeepSeek-AI"
+      ]
+    },
+    {
+      "id": "kexin-huang-deepseek",
+      "canonical_name_en": "Kexin Huang",
+      "aliases": [],
+      "pinyin_variants": [
+        "kexin huang",
+        "huang kexin"
+      ],
+      "external_ids": {},
+      "papers": [
+        {
+          "paper_id": "deepseek-v3",
+          "role": "contributor",
+          "author_order": 50,
+          "name_as_published": "Kexin Huang"
+        },
+        {
+          "paper_id": "deepseek-r1",
+          "role": "contributor",
+          "author_order": 64,
+          "name_as_published": "Kexin Huang"
+        },
+        {
+          "paper_id": "deepseek-v3-2",
+          "role": "contributor",
+          "author_order": 59,
+          "name_as_published": "Kexin Huang"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "candidate_homepage",
+          "title": "本人双语主页候选：中科大Kexin Huang / 黄科鑫",
+          "url": "https://kexinhuang02.github.io/",
+          "quote": "本人主页直接并列Kexin Huang与黄科鑫，列中科大2019—2023本科、2023起博士，导师何向南/王翔，研究LLM后训练；列2023.04—2026.01 Alibaba Tongyi实习及FIPO、ARMOR等论文。未认领DeepSeek论文或任职，不将黄科鑫套给DeepSeek作者。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_account",
+          "title": "中科大候选本人Hugging Face直链主页",
+          "url": "https://huggingface.co/737443h",
+          "quote": "本人账号显示Kexin Huang，直链kexinhuang02.github.io，并提交/认领FIPO等论文；形成该中科大候选的账号桥梁，但没有DeepSeek系列论文身份认领，不导入正式外部ID。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_homepage",
+          "title": "复旦同名候选本人主页：Kexin (Caasi) HUANG",
+          "url": "https://kexinhuang19.github.io/",
+          "quote": "本人主页列复旦计算机本科与2027预期毕业硕士、导师邱锡鹏，上海人工智能实验室RA经历、语音/多模态LLM研究，列InstructTTSEval与WESR。与中科大候选教育轨迹不同；未直接列DeepSeek，中文名不由拼音猜。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_account",
+          "title": "复旦候选Hugging Face CaasiHUANG原始资料",
+          "url": "https://huggingface.co/CaasiHUANG",
+          "quote": "本人账号直链kexinhuang19.github.io与KexinHUANG19，使用SpeechLLM兴趣标签，列语音模型成果。点赞DeepSeek-V4-Pro只证明用户活动，不证明其为DeepSeek作者或员工。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "disambiguation",
+          "title": "斯坦福同名本人主页：生物医学AI研究",
+          "url": "https://www.kexinhuang.com/about-copy",
+          "quote": "本人主页列Stanford CS博士、导师Jure Leskovec，先前NYU数学/CS/艺术本科、Harvard Health Data Science硕士，研究生物医药AI；与上述中科大/复旦轨迹不同，没有DeepSeek身份桥梁，不导入该学校或履历。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper_role",
+          "title": "原始V3.2作者列表保留Kexin Huang离组标记",
+          "url": "https://arxiv.org/html/2512.02556v1",
+          "quote": "原文研究与工程组列Kexin Huang*，说明星号为已离开团队；该标记只说明作者在该报告中的团队状态，不推断其现雇主或将阿里/复旦候选任职自动接续。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V3 Technical Report",
+          "url": "https://arxiv.org/abs/2412.19437",
+          "quote": "本库DeepSeek论文实际完整英文署名Kexin Huang，保留逐篇作者原序；中文和候选机构/账号仍待直接身份核实。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning",
+          "url": "https://arxiv.org/abs/2501.12948",
+          "quote": "本库DeepSeek论文实际完整英文署名Kexin Huang，保留逐篇作者原序；中文和候选机构/账号仍待直接身份核实。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models",
+          "url": "https://arxiv.org/abs/2512.02556",
+          "quote": "本库DeepSeek论文实际完整英文署名Kexin Huang，保留逐篇作者原序；中文和候选机构/账号仍待直接身份核实。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "supported",
+      "homepage": null,
+      "verified_at": "2026-11-15",
+      "notes": "本库V3、R1、V3.2实际完整署名Kexin Huang共3篇，中文待核。中科大本人双语候选是黄科鑫；复旦Caasi语音作者、斯坦福生物医学作者各有不同学位/导师及自列论文，不能同名合并。没有候选到DeepSeek的直接机构邮箱、本人任职或论文认领桥梁；规范中文、学校、主页和外部ID保持空。原文V3.2标注其已离组，不擅自推断去向，不用机翻黄可欣替代证据。",
+      "affiliations": [
+        "DeepSeek-AI"
+      ]
+    },
+    {
+      "id": "jiaqi-zhu-deepseek",
+      "canonical_name_en": "Jiaqi Zhu",
+      "aliases": [],
+      "pinyin_variants": [
+        "jiaqi zhu",
+        "zhu jiaqi"
+      ],
+      "external_ids": {},
+      "papers": [
+        {
+          "paper_id": "deepseek-dspark",
+          "role": "contributor",
+          "author_order": 7,
+          "name_as_published": "Jiaqi Zhu"
+        },
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 99,
+          "name_as_published": "Jiaqi Zhu"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "candidate_paper",
+          "title": "APNet原始论文：北大Jiaqi Zhu与个人邮箱",
+          "url": "https://conferences.sigcomm.org/events/apnet2021/papers/apnet2021-5.pdf",
+          "quote": "原始A Sketch Algorithm to Monitor High Packet Delay in Network Traffic首页列Jiaqi Zhu、Peking University、zhu_jiaqi@pku.edu.cn，合作者Kai Zhang、Qun Huang。确认北大网络系统方向候选及其原文邮箱，但没有中文名或到DeepSeek任职的直接桥梁，学校/邮箱不导入规范字段。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_coauthor",
+          "title": "网络系统合作候选：本人列RDMA论文",
+          "url": "https://jokerwyt.github.io/",
+          "quote": "已核实DeepSeek作者吴永彤本人主页列RB2: Narrow the Gap between RDMA Abstraction and Performance via a Middle Layer，合作者包含Jiaqi Zhu、Yixuan Tan、Qun Huang、Haifeng Sun等。构成学术候选的合作线索，但共同作者就业不能自动转归Jiaqi Zhu，也未见汉字署名。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_homepage",
+          "title": "另一同名本人技术主页：Zhu Jiaqi",
+          "url": "https://zjq.me/",
+          "quote": "本人主页列Zhu Jiaqi、Born 1986、全栈Python/Go开发，链GitHub zhujiaqi。虽技术博客涉及DeepSeek Harness，未自列DSpark论文或DeepSeek任职，不因讨论/使用模型便绑定为论文作者。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DSpark原始署名与DeepSeek机构",
+          "url": "https://arxiv.org/abs/2607.05147",
+          "quote": "原始DSpark首页Jiaqi Zhu第7位署名，机构标2即DeepSeek-AI；联系邮箱只列共同第一作者，不能据相邻位置给Jiaqi Zhu分配其邮箱。中文及候选账号仍待核。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "本库DeepSeek论文实际完整英文署名Jiaqi Zhu，保留逐篇作者原序；中文和候选机构/账号仍待直接身份核实。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "supported",
+      "homepage": null,
+      "verified_at": "2026-11-15",
+      "notes": "本库DSpark第7位及V4.1-Flash第99位实际完整署名Jiaqi Zhu，共2篇，中文待核。北大网络测量/RDMA系统候选有原始邮箱、合作者证据，与DeepSeek合作团队的若干人重合，但缺本人任职/账号/邮箱直连。另一zjq.me开发者页面谈DeepSeek Harness并非雇佣证明；不导入候选学校、主页或个人标识，也不从Jiaqi猜朱嘉琦/朱佳琪。",
+      "affiliations": [
+        "DeepSeek-AI"
+      ]
+    },
+    {
+      "id": "junkang-zhou-deepseek",
+      "canonical_name_en": "Junkang Zhou",
+      "aliases": [
+        "lx_zjk",
+        "lxazjk"
+      ],
+      "pinyin_variants": [
+        "junkang zhou",
+        "zhou junkang"
+      ],
+      "external_ids": {
+        "github": "lxazjk",
+        "huggingface": "lxazjk",
+        "zhihu": "lx_zjk"
+      },
+      "papers": [
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 127,
+          "name_as_published": "Junkang Zhou"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "homepage",
+          "title": "Junkang Zhou 本人学术主页及实习轨迹",
+          "url": "https://lxazjk.me/",
+          "quote": "本人使用 Junkang Zhou / lx_zjk，直链GitHub lxazjk；浙江大学2023级计算机本科，2025-11至2026-07字节Seed实习，2026-08起DeepSeek多模态系统实习，列FlashAR论文。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "author_signature",
+          "title": "本人个人介绍仓库中的中文署名提交",
+          "url": "https://github.com/lxazjk/lxazjk/commit/2a5dfd18f60f901b36721f72c544c06385d16776",
+          "quote": "GitHub原始commit API返回author.login=lxazjk，commit.author.name=周俊康，字节公司邮箱；本人修改个人介绍README，同次新增浙大计算机本科、Seed Speech实习、ZIP Lab及浙大学术邮箱，与互链英文主页闭合。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "lab_page",
+          "title": "ZIP Lab校友名录确认DeepSeek实习与本人主页",
+          "url": "https://ziplab.co/people/",
+          "quote": "实验室校友条目 Junkang Zhou 直链 lxazjk.me，列Research Assistant、浙大本科及Intern @ DeepSeek；导师Bohan Zhuang与本人FlashAR论文共同作者一致。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "university_course",
+          "title": "浙大超算队课程中周俊康中文署名",
+          "url": "https://hpc101.zjusct.io/",
+          "quote": "浙大超算队HPC101课程原始日程列2026-07-16下午机器学习基础讲师周俊康；本人GitHub明确ZJUSCT成员。作为中文署名旁证，主要身份依据仍为同一账号的个人介绍提交。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "论文署名 Junkang Zhou；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": "周俊康",
+      "zh_name_status": "verified",
+      "identity_confidence": "verified",
+      "homepage": "https://lxazjk.me/",
+      "verified_at": "2026-11-15",
+      "notes": "中文名由本人互链GitHub lxazjk的原始个人介绍提交直接核实：账号关联周俊康中文署名、字节邮箱及浙大/ZIP Lab履历，当前本人主页和实验室名录共同确认DeepSeek实习。仅关联本库DeepSeek完整实际英文署名，不把实习描述为全职任职；排除中科大电化学周骏康、中南大学医学周俊康、清华/剑桥影视方向及其他同名者，不导入聚合站混合ORCID。",
+      "affiliations": [
+        "DeepSeek-AI",
+        "浙江大学",
+        "ByteDance Seed",
+        "ZIP Lab"
+      ]
+    },
+    {
+      "id": "kangdong-yuan-deepseek",
+      "canonical_name_en": "Kangdong Yuan",
+      "aliases": [],
+      "pinyin_variants": [
+        "kangdong yuan",
+        "yuan kangdong"
+      ],
+      "external_ids": {
+        "linkedin": "kd-yuan"
+      },
+      "papers": [
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 137,
+          "name_as_published": "Kangdong Yuan"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "author_profile",
+          "title": "Kangdong Yuan本人领英：加入DeepSeek基础设施团队",
+          "url": "https://cn.linkedin.com/in/kd-yuan",
+          "quote": "本人公开领英搜索索引可读：宣布开始DeepSeek Senior Infrastructure and SRE Engineer职位，列Texas A&M University 2022—2024，并分享terraform-openclaw。原页直取999，因此证据明确限于本人原始页面索引，不采用员工聚合站的联系方式或推测履历。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_identity",
+          "title": "公开求职简历：yedkk的TAMU与云计算轨迹",
+          "url": "https://www.nowcoder.com/feed/main/detail/d3bde390f23d4f389aa5fcd01a9f3d14",
+          "quote": "已通过浏览器实际读取yedkk本人2023-10-04帖子及附图：TAMU计算机硕士2022—2024、Penn State数据科学本科2017—2021、Halliburton云计算实习。简历姓名和联系信息已由发布者遮盖，不能据图恢复汉字；与领英轨迹相符但账号暂只记候选，未导入Penn State或个人联系方式。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_identity",
+          "title": "领英分享项目的原始代码提交署名",
+          "url": "https://github.com/yedkk/terraform-openclaw",
+          "quote": "公开commit API显示此项目提交署名kangdong yuan，关联账号kyuan-art及Liblib机构邮箱；本人领英分享该项目。尚未找到直接主页互链或同邮箱连接，yedkk及kyuan-art保留候选，不将分享项目自动视为账号确证。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "论文实际完整英文署名 Kangdong Yuan；仅关联本库对应DeepSeek系列报告，中文保持待核。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "supported",
+      "homepage": "https://cn.linkedin.com/in/kd-yuan",
+      "verified_at": "2026-11-15",
+      "notes": "本库V4.1-Flash完整英文署名Kangdong Yuan；本人领英明确DeepSeek基础设施/SRE职位与TAMU经历，建立独立可检索档案。中文待核，不从拼音猜袁康东/袁康栋。公开简历已遮盖姓名，尊重该遮盖，不尝试恢复；不与公务员面试或其他学校同名名单合并。yedkk与kyuan-art仅留候选证据，不导入正式外部ID或额外学校。",
+      "affiliations": [
+        "DeepSeek-AI",
+        "Texas A&M University"
+      ]
+    },
+    {
+      "id": "kaige-gao-deepseek",
+      "canonical_name_en": "Kaige Gao",
+      "aliases": [],
+      "pinyin_variants": [
+        "kaige gao",
+        "gao kaige"
+      ],
+      "external_ids": {},
+      "papers": [
+        {
+          "paper_id": "deepseek-llm",
+          "role": "contributor",
+          "author_order": 14,
+          "name_as_published": "Kaige Gao"
+        },
+        {
+          "paper_id": "deepseek-v2",
+          "role": "contributor",
+          "author_order": 40,
+          "name_as_published": "Kaige Gao"
+        },
+        {
+          "paper_id": "deepseek-v3",
+          "role": "contributor",
+          "author_order": 48,
+          "name_as_published": "Kaige Gao"
+        },
+        {
+          "paper_id": "deepseek-r1",
+          "role": "contributor",
+          "author_order": 62,
+          "name_as_published": "Kaige Gao"
+        },
+        {
+          "paper_id": "deepseek-v3-2",
+          "role": "contributor",
+          "author_order": 57,
+          "name_as_published": "Kaige Gao"
+        },
+        {
+          "paper_id": "deepseek-v4",
+          "role": "contributor",
+          "author_order": 89,
+          "name_as_published": "Kaige Gao"
+        },
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 135,
+          "name_as_published": "Kaige Gao"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "excluded_identity",
+          "title": "同名管理学教授：原始大学教师资料",
+          "url": "https://www.binghamton.edu/som/research/profile.html?id=kgao13",
+          "quote": "大学原始教师页列Kaige (Mia) Gao，管理学院助理教授、CWRU博士、马里兰硕士、中山本科；不能因聚合站混入DeepSeek技术报告就将此履历并入DeepSeek作者。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_identity",
+          "title": "之江实验室高凯戈候选：领英姓名目录",
+          "url": "https://www.linkedin.com/pub/dir/Kaige/Gao",
+          "quote": "目录搜索索引出现Kaige Gao/之江实验室及中文高凯戈/之江实验室的条目；仅为候选线索，未找到与DeepSeek署名的本人账号、同邮箱或具体论文认领桥梁，不能确认汉字或导入之江机构。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "excluded_identity",
+          "title": "同名芝加哥独立开发者本人主页",
+          "url": "https://www.kaigegao777.com/",
+          "quote": "本人主页Kaige Gao，芝加哥AI Agent/Cloud独立开发者，链接KaigeGao1110；没有与DeepSeek论文同人证明，不导入该主页、账号或芝加哥机构。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek LLM: Scaling Open-Source Language Models with Longtermism",
+          "url": "https://arxiv.org/abs/2401.02954",
+          "quote": "论文实际完整英文署名 Kaige Gao；仅关联本库对应DeepSeek系列报告，中文保持待核。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model",
+          "url": "https://arxiv.org/abs/2405.04434",
+          "quote": "论文实际完整英文署名 Kaige Gao；仅关联本库对应DeepSeek系列报告，中文保持待核。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V3 Technical Report",
+          "url": "https://arxiv.org/abs/2412.19437",
+          "quote": "论文实际完整英文署名 Kaige Gao；仅关联本库对应DeepSeek系列报告，中文保持待核。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning",
+          "url": "https://arxiv.org/abs/2501.12948",
+          "quote": "论文实际完整英文署名 Kaige Gao；仅关联本库对应DeepSeek系列报告，中文保持待核。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models",
+          "url": "https://arxiv.org/abs/2512.02556",
+          "quote": "论文实际完整英文署名 Kaige Gao；仅关联本库对应DeepSeek系列报告，中文保持待核。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
+          "url": "https://arxiv.org/abs/2606.19348",
+          "quote": "论文实际完整英文署名 Kaige Gao；仅关联本库对应DeepSeek系列报告，中文保持待核。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "论文实际完整英文署名 Kaige Gao；仅关联本库对应DeepSeek系列报告，中文保持待核。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "paper_verified",
+      "homepage": null,
+      "verified_at": "2026-11-15",
+      "notes": "本库LLM、V2、V3、R1、V3.2、V4、V4.1-Flash的实际完整英文署名Kaige Gao，共7篇按原文顺序关联。中文待核；高凯戈是之江实验室相关候选，尚未闭合DeepSeek身份。不得采信翻译稿的汉字，不将Binghamton管理学教授、扬州材料学者或芝加哥独立开发者的学校/主页/账号混入。",
+      "affiliations": [
+        "DeepSeek-AI"
+      ]
+    },
+    {
+      "id": "fangzhou-yuan-deepseek",
+      "canonical_name_en": "Fangzhou Yuan",
+      "aliases": [],
+      "pinyin_variants": [
+        "fangzhou yuan",
+        "yuan fangzhou"
+      ],
+      "external_ids": {},
+      "papers": [
+        {
+          "paper_id": "deepseek-v4",
+          "role": "contributor",
+          "author_order": 29,
+          "name_as_published": "Fangzhou Yuan"
+        },
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 38,
+          "name_as_published": "Fangzhou Yuan"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "university_page",
+          "title": "清华交叉信息院：Embryo Labs中文硕士生名单",
+          "url": "https://iiis.tsinghua.edu.cn/kxyj/ktzjs/Embryo_Labs.htm",
+          "quote": "原始院系课题组页面明确PI为Huanchen Zhang、研究方向为数据库和AI数据底座，硕士生列袁方舟；同页直接链接该导师英文主页。实际读取正文。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "lab_page",
+          "title": "Huanchen Zhang英文主页：Fangzhou Yuan硕士及数据库论文",
+          "url": "https://people.iiis.tsinghua.edu.cn/~huanchen/",
+          "quote": "与中文课题组页互链的导师主页列Fangzhou Yuan (M.S.)，并列出HotRAP、EcoTune和Group Caching论文。中文页仍称在读，较新的英文页已列校友，不据旧页认定当前在读。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "EcoTune原始论文：英文署名与清华邮箱",
+          "url": "https://people.iiis.tsinghua.edu.cn/~huanchen/publications/ecotune-sigmod25.pdf",
+          "quote": "实际读取原始PDF第一页，Fangzhou Yuan署名清华大学，公开学术邮箱yfz23@mails.tsinghua.edu.cn；合作者为Hengrui Wang、Jiansheng Qiu、Huanchen Zhang。用于闭合中文课题组名单中的硕士生身份。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "HotRAP原始论文：同一邮箱及导师合作链",
+          "url": "https://www.usenix.org/system/files/atc25-qiu.pdf",
+          "quote": "实际读取USENIX原始论文，Fangzhou Yuan隶属清华交叉信息院，同一yfz23学术邮箱，与Jiansheng Qiu、Mingyu Gao、Huanchen Zhang合作。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "coauthor_homepage",
+          "title": "Hengrui Wang本人主页：DeepSeek Infra与共同论文",
+          "url": "https://hengrui1230.github.io/",
+          "quote": "本人主页明确DeepSeek Infra研究员身份，列出DeepSeek-V4.1-Flash以及与Fangzhou Yuan合作的EcoTune和Group Caching。作为本库DeepSeek署名跨来源匹配的共同作者线索，不单独视为Fangzhou Yuan的雇佣证明。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "identity_exclusion",
+          "title": "京都艺博会：另一位艺术家袁方洲",
+          "url": "https://artists-fair.kyoto/2023/artists/fangzhou-yuan/",
+          "quote": "主办方原始双语艺术家资料列袁方洲 / Fangzhou Yuan，清华美术学院工艺专业2018毕业、后赴东京艺术大学。与数据库系统硕士研究轨迹不同，明确不合并；不能只凭英文全名和清华大学同时相同就认定同人。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
+          "url": "https://arxiv.org/abs/2606.19348",
+          "quote": "论文原始署名Fangzhou Yuan；按数据库系统研究方向与Hengrui Wang共同作者链作跨来源关联，身份置信为supported；不是本人任职证明，保留后续核验空间。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "论文原始署名Fangzhou Yuan；按数据库系统研究方向与Hengrui Wang共同作者链作跨来源关联，身份置信为supported；不是本人任职证明，保留后续核验空间。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": "袁方舟",
+      "zh_name_status": "verified",
+      "identity_confidence": "supported",
+      "homepage": null,
+      "verified_at": "2026-11-15",
+      "notes": "中文名通过清华院系课题组中文名单及其直接链接的导师英文名单交叉确认，硕士身份、导师和原始数据库论文邮箱闭合。与本库DeepSeek-V4及V4.1-Flash同名署名的关联为研究方向和共同作者链支持的跨来源匹配，identity_confidence保留supported，尚无本人雇佣声明，不据论文署名添加DeepSeek任职。艺术家袁方洲以及其他学校同汉字袁方舟均不自动合并；竞赛同名记录未作正式身份依据。",
+      "affiliations": [
+        "清华大学"
+      ]
+    },
+    {
+      "id": "ni-shentu-deepseek",
+      "canonical_name_en": "Ni Shentu",
+      "aliases": [],
+      "pinyin_variants": [
+        "ni shentu",
+        "shentu ni"
+      ],
+      "external_ids": {
+        "linkedin": "ni-shentu-268396241"
+      },
+      "papers": [
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 179,
+          "name_as_published": "Ni Shentu"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "author_profile",
+          "title": "Ni Shentu本人领英：DeepSeek AI经历",
+          "url": "https://www.linkedin.com/in/ni-shentu-268396241",
+          "quote": "实际读取此本人原始领英页面的公开搜索索引，完整显示Ni Shentu、DeepSeek AI经历以及前端/数据分析方向自述；同时列Microsoft Global Hackathon 2023认证。直接页面返回999，未声称取得登录后的完整履历。只据同一全名和明确公司建立supported关联，不猜学校、岗位名称或就职时间。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_account",
+          "title": "同英文名Substack：尚未找到与领英互链",
+          "url": "https://ni1shentu.substack.com/",
+          "quote": "实际GET本人Substack页面200，标题Ni Shentu，自述PM @ Converge AI，发布中文agent产品研究文章。尚无账号互链、同一邮箱或其他直接桥梁连接DeepSeek领英，暂仅保存为候选，不绑定Substack账号、不导入Converge AI任职、不认定两份资料存在履历冲突。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "本库原始论文完整署名Ni Shentu，按原始作者顺序关联；本人领英公开索引同名且列DeepSeek AI，身份置信supported，中文名保持待核实。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "supported",
+      "homepage": "https://www.linkedin.com/in/ni-shentu-268396241",
+      "verified_at": "2026-11-15",
+      "notes": "本库DeepSeek-V4.1-Flash原始完整署名Ni Shentu，与本人领英公开索引明确DeepSeek AI经历作supported匹配，先建立可检索英文人员档案。中文名仍待可靠本人署名；不据复姓或拼音自行补汉字，也不猜性别和学历。另有同英文名Substack作者自述PM @ Converge AI，未找到直接账号桥梁，仅记录候选来源，不合并其雇主、账号或中文文章。",
+      "affiliations": [
+        "DeepSeek-AI"
+      ]
+    },
+    {
+      "id": "guanglin-li-deepseek",
+      "canonical_name_en": "Guanglin Li",
+      "aliases": [
+        "liguanglin"
+      ],
+      "pinyin_variants": [
+        "guanglin li",
+        "li guanglin"
+      ],
+      "external_ids": {
+        "github": "liguanglin"
+      },
+      "papers": [
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 42,
+          "name_as_published": "Guanglin Li"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "author_course_report",
+          "title": "本人浙大图形学课程报告：首页中文署名李广林",
+          "url": "https://github.com/liguanglin/Hierarchical_zBuffer/blob/master/reports/report.pdf",
+          "quote": "实际下载本人账号课程仓库的原始report.pdf，读取并渲染首页逐字核验：层次ZBUFFER实验报告，署名李广林，CAD&CG State Key Lab，公开学术邮箱liguanglin@zju.edu.cn，2022-01-15。与同账号英文姓名和浙大自述闭合，未按拼音猜字；不保存学号。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "author_profile",
+          "title": "本人GitHub：Guanglin Li及浙大本科硕士",
+          "url": "https://github.com/liguanglin",
+          "quote": "实际读取原始GitHub个人页，完整英文名Guanglin Li，bio为cs student at zju (b.eng. & m.s.)，机构Zhejiang University；固定本人课程项目与CoRL2022 gCasp，和中文课程报告邮箱账号一致。学位及当前就读状态仍按本人旧简介理解，不推断确切入学或毕业年月。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_project_identity",
+          "title": "TileLang官方Ascend后端名单：liguanglin来自DeepSeek",
+          "url": "https://github.com/tile-ai/tilelang/blob/main/tilelang/ascend/README.md",
+          "quote": "实际读取官方仓库Acknowledgements，liguanglin被列为Ascend950后端初始开发者，名单明确from DeepSeek AI，账号链接直接指向github.com/liguanglin。将本人中文课程报告及学术英文名与DeepSeek项目身份连接，而非从同名推定。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_project_authorship",
+          "title": "DeepGEMM-Ascend官方贡献署名Guanglin Li",
+          "url": "https://github.com/deepseek-ai/DeepGEMM-Ascend",
+          "quote": "实际读取官方README Contributors及Citation，SF Layout Kernels负责人为Guanglin Li，完整英文姓名也出现在正式引用作者表。结合TileLang明确本人账号的DeepSeek机构桥梁，关联本库V4.1-Flash同一全名署名。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "lab_project",
+          "title": "浙大gCasp原始项目：首位作者直接链接本人账号",
+          "url": "https://zju3dv.github.io/gCasp/",
+          "quote": "实际GET项目原页200并解析DOM，CoRL2022论文首位作者Guanglin Li的超链接直接为github.com/liguanglin；机构列浙大CAD&CG与ByteDance AI Lab，合作者Zhaopeng Cui、Guofeng Zhang。该项目用于支持学术身份，不由论文署名推定字节全职任职。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "identity_exclusion",
+          "title": "西南大学同英文名农业工程教授需分离",
+          "url": "https://gcjsxy.swu.edu.cn/info/1164/4251.htm",
+          "quote": "学校原始教师条目为李光林，农业信息感知与智能装备方向，学术邮箱liguanglin@swu.edu.cn；与本人的李广林、浙大CAD&CG邮箱及课程报告不同，不导入该教授中文名、履历、农业论文或外部ID。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "论文署名 Guanglin Li；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": "李广林",
+      "zh_name_status": "verified",
+      "identity_confidence": "verified",
+      "homepage": "https://github.com/liguanglin",
+      "verified_at": "2026-11-15",
+      "notes": "中文姓名李广林由本人GitHub课程仓库原始PDF首页及浙大邮箱直接确认，并已渲染核对汉字。账号完整英文名Guanglin Li与gCasp首位作者直链闭合；TileLang官方将同一liguanglin账号列为DeepSeek AI开发者，DeepGEMM-Ascend官方亦按全名列内核职责，支持本库V4.1-Flash署名匹配。浙大本科/硕士只保留本人公开简介，不猜年份。CCSP浙大同汉字记录未作为身份确证；华为同名领英缺直接互链，未导入。西南大学李光林农业教授、陕西师大生命科学同名教授、深圳生医工程同名者及上理工眼动研究作者均不自动合并。",
+      "affiliations": [
+        "DeepSeek-AI",
+        "浙江大学"
+      ]
+    },
+    {
+      "id": "yuhao-meng-deepseek",
+      "canonical_name_en": "Yuhao Meng",
+      "aliases": [
+        "Meng Yuhao",
+        "AutumnKite"
+      ],
+      "pinyin_variants": [
+        "yuhao meng",
+        "meng yuhao"
+      ],
+      "external_ids": {
+        "github": "AutumnKite"
+      },
+      "papers": [
+        {
+          "paper_id": "deepseek-v4",
+          "role": "contributor",
+          "author_order": 266,
+          "name_as_published": "Yuhao Meng"
+        },
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 391,
+          "name_as_published": "Yuhao Meng"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "author_profile",
+          "title": "本人GitHub：Meng Yuhao、北京大学与AutumnKite博客",
+          "url": "https://github.com/AutumnKite",
+          "quote": "原始账号完整英文名Meng Yuhao，自述Peking University Computer Science，账号拥有AutumnKite.github.io博客仓库。以完整姓名、大学和本人竞赛经历多点对应，不仅凭同一昵称认定。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "university_page",
+          "title": "北大原始香港站冠军报道：孟煜皓与两位队友",
+          "url": "https://eecs.pku.edu.cn/info/1040/6743.htm",
+          "quote": "2024-12-27学院原始报道：香港站冠军为罗思远、孟煜皓、葛子越，均为23级本科；孟煜皓毕业中学浙江省诸暨中学。与同一届香港站主办方英文名单的Siyuan Luo、Yuhao Meng、Ziyue Ge三人及大学对应，核验汉字。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_contest_roster",
+          "title": "香港理工大学2024 ICPC香港站原始英文名单",
+          "url": "https://icpc2024.comp.polyu.edu.hk/resources/files/Guidance.pdf",
+          "quote": "实际下载并读取原始6页PDF，第3页92号北大队Merry Christmas, Mr You，三人为Siyuan Luo、Ziyue Ge、Yuhao Meng。与北大同场中文冠军报道的三名队员对应，支持中英文身份，非任意同拼音配对。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_contest_roster",
+          "title": "北大托管49届ICPC EC-Final中文名单",
+          "url": "https://icpc.pku.edu.cn/docs/20250313164218706132.pdf",
+          "quote": "实际下载读取10页PDF，第1页31号北大银奖队，罗思远、孟煜皓、葛子越再次同队；作为三人身份组合的复核。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "author_blog",
+          "title": "本人NOI2021游记：508分及绍一经历",
+          "url": "https://autumnkite.github.io/noi2021/",
+          "quote": "实际读取本人原文，Day1为100+100+36=236，Day2为100+40+32=172，另笔试100，总分508，并称进入国家集训队；自述绍一。不能误把Day1算为336，508已含笔试分。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_contest_result",
+          "title": "CCF NOI2021原始获奖名单",
+          "url": "https://www.noi.cn/upload/resources/file/2021/07/29/164583.html",
+          "quote": "实际读取原始HTML，孟煜皓、浙江省诸暨中学高一、实际总分508、无加分、进入集训队，与本人游记年份及分数对应。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "author_blog",
+          "title": "本人NOI2022游记：两日成绩与绍一",
+          "url": "https://autumnkite.github.io/noi2022/",
+          "quote": "实际读取原文，两日成绩分别125和213，合计338为机试分；不能直接与官方含笔试的438分视为冲突。博客继续自述绍一经历。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_contest_result",
+          "title": "CCF NOI2022原始名单：孟煜皓438分",
+          "url": "https://www.noi.cn/upload/resources/file/2022/08/26/204544.htm",
+          "quote": "CCF原始名单列孟煜皓、浙江省诸暨中学高二、438分无加分、进入集训队。与前一年及本人两日机试总338的时间链共同佐证；不将官方438改写成338。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_identity_bridge",
+          "title": "CCF APIO2020学校并列记录，解释绍一与诸暨差异",
+          "url": "https://www.noi.cn/ccf/file/do?attach=n&fid=NmYJghB3",
+          "quote": "原始APIO2020中国区金牌名单明确孟煜皓，浙江，初三，学校字段为诸暨中学、绍兴一中。该原始并列记录解释本人博客绍一与国赛诸暨中学两种机构标签；不猜测具体转学或借读安排。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_project_identity",
+          "title": "TileLang官方将AutumnKite列为DeepSeek开发者",
+          "url": "https://github.com/tile-ai/tilelang/blob/main/tilelang/ascend/README.md",
+          "quote": "官方Acknowledgements原文将AutumnKite直接链接至该GitHub账号，列为Ascend950后端初始开发者，名单明确from DeepSeek AI。连接本人完整英文姓名与DeepSeek项目身份，支持本库V4、V4.1-Flash署名关联。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
+          "url": "https://arxiv.org/abs/2606.19348",
+          "quote": "论文署名 Yuhao Meng；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "论文署名 Yuhao Meng；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_project_identity",
+          "title": "官方合入记录进一步核实AutumnKite公司邮箱",
+          "url": "https://github.com/tile-ai/tilelang/pull/3308",
+          "quote": "原始PR3308共同作者AutumnKite对应mengyuhao@deepseek.com，与本人完整英文名孟煜皓既有学校/赛事证据相互支持，补强DeepSeek机构与账号桥梁。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": "孟煜皓",
+      "zh_name_status": "verified",
+      "identity_confidence": "verified",
+      "homepage": "https://github.com/AutumnKite",
+      "verified_at": "2026-11-15",
+      "notes": "中文名孟煜皓由北大原始中文香港站报道与香港理工主办方英文名单的完整三人组合闭合，再以本人GitHub全名/北大、自有博客2021及2022竞赛经历交叉核验。高中机构表面差异已由CCF APIO2020原始学校字段诸暨中学、绍兴一中并列记录解释，不猜转学原因。2021博客Day1实际236而非336；总分508已含笔试100。2022机试338与官方总分438须区分。TileLang官方账号直链明确DeepSeek机构，逐篇保留原始论文作者顺序。未将HKUST、McGill材料、医学及金属薄膜方向的同名Yuhao Meng合并，也未仅凭昵称把其他平台账号设为外部ID。",
+      "affiliations": [
+        "DeepSeek-AI",
+        "北京大学"
+      ]
+    },
+    {
+      "id": "yuxuan-zhou-deepseek",
+      "canonical_name_en": "Yuxuan Zhou",
+      "aliases": [
+        "timetraveler314",
+        "AsyncTrivializer"
+      ],
+      "pinyin_variants": [
+        "yuxuan zhou",
+        "zhou yuxuan"
+      ],
+      "external_ids": {
+        "github": "timetraveler314"
+      },
+      "papers": [
+        {
+          "paper_id": "deepseek-v4",
+          "role": "contributor",
+          "author_order": 281,
+          "name_as_published": "Yuxuan Zhou"
+        },
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 412,
+          "name_as_published": "Yuxuan Zhou"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "official_project_identity",
+          "title": "TileLang原始合入记录：timetraveler314与公司邮箱",
+          "url": "https://github.com/tile-ai/tilelang/pull/3308",
+          "quote": "实际读取原始PR3308共同作者段，timetraveler314对应yzhou@deepseek.com；Contributors列其参与Layout Inference and Conversion、Copy Lowering and Out-of-Bounds Padding。与官方TileKernels同一精确邮箱连接完整姓名Yuxuan Zhou，非由昵称或邮箱前缀猜名。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_project_authorship",
+          "title": "TileKernels原始配置：完整姓名与同一邮箱",
+          "url": "https://github.com/deepseek-ai/TileKernels/blob/main/pyproject.toml",
+          "quote": "实际读取官方原始pyproject.toml，authors明确name=Yuxuan Zhou，email=yzhou@deepseek.com，与官方TileLang PR的timetraveler314共同作者邮箱完全一致。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "author_profile",
+          "title": "本人账号：北大计算机与程序语言研究",
+          "url": "https://github.com/timetraveler314",
+          "quote": "原始GitHub自述Junior @ Peking Univ. EECS | Carnegie Mellon；直链sys.haskell.run。该域本轮TLS/读取失败，保留可访问GitHub为主页，不把CMU短语推定为正式学位或任职。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "author_course_note",
+          "title": "本人课程笔记仍使用昵称，未发现实名",
+          "url": "https://github.com/timetraveler314/Note/blob/main/25Spring/Compiler/main.typ",
+          "quote": "实际读取本人Compiler Principles Honor Track、Operating Systems及数学笔记源文件，作者字段仅timetraveler314；affiliation为玩笑式University of Genshin，不将其导入正式机构。未找到原始汉字署名，中文主字段留空。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_identity",
+          "title": "候选超算赛英文队员：北大Yuxuan Zhou",
+          "url": "https://sc26.supercomputing.org/wp-content/uploads/2026/03/24_poster_peking_o.pdf",
+          "quote": "SC24北大原始海报列Yuxuan Zhou，Sophomore，Programming Language/Program Synthesis，学术邮箱zyx_pku。学校、方向和年级与本人旧简介相近，但缺少到timetraveler314账号的直链，不将该邮箱、SC24论文及队员经历正式合并。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_identity",
+          "title": "候选中文名周宇轩：北大高性能计算新生奖",
+          "url": "https://news.pku.edu.cn/info/7921/2823721.htm",
+          "quote": "北大原始竞赛报道列新生特别奖周宇轩。仅为中文候选；同校还存在文档识别方向研究生等同英文名人物，未取得本人汉字自署或精确账号/学术邮箱桥梁前，不将周宇轩填为正式中文名。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
+          "url": "https://arxiv.org/abs/2606.19348",
+          "quote": "原始DeepSeek论文署名Yuxuan Zhou；通过官方项目完整姓名与公司邮箱、账号闭合英文身份，中文姓名仍待核实。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "原始DeepSeek论文署名Yuxuan Zhou；通过官方项目完整姓名与公司邮箱、账号闭合英文身份，中文姓名仍待核实。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": null,
+      "zh_name_status": "not_found",
+      "identity_confidence": "verified",
+      "homepage": "https://github.com/timetraveler314",
+      "verified_at": "2026-11-15",
+      "notes": "完整英文身份Yuxuan Zhou已由两个DeepSeek相关官方项目中同一精确公司邮箱闭合到timetraveler314，并按V4、V4.1原始署名顺序关联。中文仍待核：本人课程源码只用昵称；北大超算赛海报及中文周宇轩获奖报道为候选，缺少到本人账号的直接桥梁，不按拼音自动认字。本人简介CMU未说明具体身份，不写学位。与北大王选所文档识别方向同名研究生、清华/华科网络安全方向、曼海姆/百度方向、武大测绘及生物医学同名者区分，不导入聚合站混合ORCID或论文。",
+      "affiliations": [
+        "DeepSeek-AI",
+        "北京大学"
+      ]
+    },
+    {
+      "id": "yuanhang-sun-deepseek",
+      "canonical_name_en": "Yuanhang Sun",
+      "aliases": [
+        "Sun Yuanhang",
+        "leavelet"
+      ],
+      "pinyin_variants": [
+        "yuanhang sun",
+        "sun yuanhang"
+      ],
+      "external_ids": {
+        "github": "leavelet"
+      },
+      "papers": [
+        {
+          "paper_id": "deepseek-v4-1-flash",
+          "role": "contributor",
+          "author_order": 384,
+          "name_as_published": "Yuanhang Sun"
+        }
+      ],
+      "evidence": [
+        {
+          "source_type": "university_page",
+          "title": "北大超算队中文本人条目：孙远航直链leavelet",
+          "url": "https://hpc.pku.edu.cn/pkusc/zh-cn/members/2021/sunyuanhang/",
+          "quote": "实际读取校方原始中文成员页，姓名孙远航、2021级、队长、北大在读硕士，GitHub超链接精确为github.com/leavelet。中文名直接来自本人条目的账户连接，不从拼音猜字。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "university_page",
+          "title": "同一成员英文条目与中文页互链",
+          "url": "https://hpc.pku.edu.cn/pkusc/en/members/2021/sunyuanhang/",
+          "quote": "实际读取同一原始英文成员页Sun Yuanhang、Class of2021、Master candidate，并与中文页互链及链接相同leavelet账号。用于交叉核实人名顺序。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "author_profile",
+          "title": "本人GitHub全名Yuanhang Sun及中英个人介绍",
+          "url": "https://github.com/leavelet",
+          "quote": "原始个人页完整英文名Yuanhang Sun，个人介绍明确北大21级本科、计算机学院25硕士、2022—2023 Linux俱乐部前社长及2023—2025超算队前队长，与校方中文条目闭合。个人域www.leavelet.io本轮502，不作为访问成功证据。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_project_identity",
+          "title": "DeepSeek FlashMLA原始提交：leavelet与公司邮箱",
+          "url": "https://github.com/deepseek-ai/FlashMLA/commit/2e5429fc5653bab6e081f09477126f731882a6a9",
+          "quote": "实际读取原始commit页面与.patch署名头，leavelet与Shengyu Liu共同署名2026-09-30 Ascend950开源发布；贡献说明把NVIDIA融合norm/rope/attn/cast内核优化归于leavelet，明确sunyh@deepseek.com。连接已核实中文的同一账号与DeepSeek项目身份，不把fork本身视为任职证据。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "official_project_authorship",
+          "title": "FlashMLA官方引用完整作者姓名",
+          "url": "https://github.com/deepseek-ai/FlashMLA",
+          "quote": "实际读取官方当前README Citation，作者为Jiashi Li、Shengyu Liu、Yuanhang Sun；同一官方项目提交又明确leavelet及公司邮箱，与本人英文全名和北大双语条目互证，支持V4.1-Flash原始署名关联。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "university_news",
+          "title": "北大部署实践中文报道：孙远航",
+          "url": "https://sce.pku.edu.cn/xwzx/xyrd/27bjdxjxjyxy386248.html",
+          "quote": "北大2025-03-13原始报道将孙远航列为北大学生，参与联合华为的DeepSeek推理部署；仅作为汉字和系统研究经历旁证，不因部署使用DeepSeek模型推断DeepSeek任职。",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "paper",
+          "title": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+          "url": "https://arxiv.org/abs/2609.19969",
+          "quote": "论文署名 Yuanhang Sun；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "paper_patterns": [],
+      "canonical_name_zh": "孙远航",
+      "zh_name_status": "verified",
+      "identity_confidence": "verified",
+      "homepage": "https://github.com/leavelet",
+      "verified_at": "2026-11-15",
+      "notes": "中文名孙远航通过北大中英文同一成员条目直链leavelet、本人GitHub完整英文全名与年级队长经历直接闭合。DeepSeek FlashMLA原始提交2e5429f明确同一账号与公司邮箱、内核贡献，官方项目引用亦完整列Yuanhang Sun，支持关联本库V4.1-Flash署名。保留北大硕士在读与2021本科/2025硕士自述；不推定DeepSeek全职或实习类型及起始日期。不将fork当作任职证明，不把北大联合华为部署文章当作其雇主证明。未导入聚合站的额外论文/ORCID；个人域502时使用可访问的原始GitHub作为主页。",
+      "affiliations": [
+        "北京大学",
         "DeepSeek-AI"
       ]
     }

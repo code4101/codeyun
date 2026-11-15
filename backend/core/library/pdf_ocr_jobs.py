@@ -47,7 +47,7 @@ def get_book_ocr_job(session, document):
 
 def control_book_ocr_job(session, document, action: str):
     """Idempotent controls; caller must authorize document manager access."""
-    from backend.api.pdf_documents import _resolve_hosted_pdf_path
+    from backend.core.library.pdf_storage import resolve_hosted_pdf_path as _resolve_hosted_pdf_path
     if action not in {"start", "pause", "resume", "cancel"}:
         raise HTTPException(422, "无效的 OCR 操作")
     if document.source_entry_id != "codeyun-pdf-store":
@@ -81,7 +81,7 @@ def control_book_ocr_job(session, document, action: str):
 
 def process_book_ocr_page(db_engine) -> float:
     """One resumable unit of work; return the minimum delay before the next page."""
-    from backend.api.pdf_documents import _resolve_hosted_pdf_path
+    from backend.core.library.pdf_storage import resolve_hosted_pdf_path as _resolve_hosted_pdf_path
     from backend.core.library.pdf_outline_sync import renew_outline_reader
     with _lock, Session(db_engine) as session:
         rows = session.exec(select(AppSetting).where(AppSetting.key.startswith(PREFIX),

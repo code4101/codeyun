@@ -225,6 +225,8 @@ async def read_local_api_reload_status():
 
 # Finalize ownership after static/plugin routes and mounts have been assembled.
 register_local_apis(app, ROOT_DIR)
+from backend.core.services.openapi_delivery import install_openapi_delivery
+install_openapi_delivery(app)
 
 
 if __name__ == "__main__":

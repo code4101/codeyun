@@ -23,7 +23,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlmodel import Session, select
 
-from backend.api import note_docs
+from backend.core.notes import documents as note_docs
 from backend.core.access.auth import get_current_active_user
 from backend.core.collaboration.objects import ObjectHead, Peer, read_objects, rooms
 from backend.core.notes.document_formats import validate_note_body

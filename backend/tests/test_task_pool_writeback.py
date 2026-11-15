@@ -132,7 +132,7 @@ def test_stage_fence_rolls_back_and_defers(engine):
 
 def _real_provider():
     submissions = pytest.importorskip('backend.core.task_pool.submissions')
-    from backend.api import note_docs
+    from backend.core.notes import documents as note_docs
     if 'stage' not in inspect.signature(note_docs.apply_note_doc_update).parameters:
         pytest.skip('note-docs stage hook not present in this checkout')
     return submissions, note_docs

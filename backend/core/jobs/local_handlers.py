@@ -110,7 +110,7 @@ def run_pdf_display_title_generation(
     context: LocalJobContext,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    from backend.api.pdf_documents import _generate_pdf_display_titles_in_background
+    from backend.core.library.pdf_titles import run_pdf_title_generation
     from backend.db import engine
 
     pdf_ids = [int(item) for item in payload.get("pdf_ids") or [] if int(item) > 0]
@@ -118,7 +118,7 @@ def run_pdf_display_title_generation(
         raise ValueError("PDF 标题生成缺少文档 ID。")
     context.raise_if_cancelled()
     context.heartbeat(stage="pdf-display-titles", message=f"正在生成 {len(pdf_ids)} 份 PDF 标题")
-    _generate_pdf_display_titles_in_background(engine, pdf_ids)
+    run_pdf_title_generation(engine, pdf_ids)
     return {"pdf_ids": pdf_ids, "processed_count": len(pdf_ids)}
 
 
@@ -307,7 +307,7 @@ register_local_job(
 
 
 def run_skill_book_translation(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from backend.api.skill_books import run_skill_book_translation_local_job_payload
+    from backend.core.library.skill_book_management import run_skill_book_translation_local_job_payload
 
     user_id = int(payload.get("user_id") or 0)
     if user_id <= 0:
@@ -396,7 +396,7 @@ register_local_job(
 def run_codex_diary_import(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
     from sqlmodel import Session
 
-    from backend.api.notes import _run_codex_diary_import_worker
+    from backend.core.notes.diary_management import run_diary_import
     from backend.db import engine
     from backend.models import CodexDiaryImportRun
 
@@ -408,7 +408,7 @@ def run_codex_diary_import(context: LocalJobContext, payload: dict[str, Any]) ->
         raise ValueError("codex_diary_import 参数不完整。")
     context.raise_if_cancelled()
     context.heartbeat(stage="codex-diary", message="正在导入 灵网任务日记")
-    _run_codex_diary_import_worker(
+    run_diary_import(
         engine,
         run_id=run_id,
         user_id=user_id,
@@ -440,7 +440,7 @@ register_local_job(
 
 
 def run_codex_diary_auto_import(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from backend.api.notes import run_codex_diary_auto_import_job
+    from backend.core.notes.diary_management import run_codex_diary_auto_import_job
     from backend.db import engine
 
     context.raise_if_cancelled()

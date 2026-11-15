@@ -103,7 +103,7 @@ def test_independent_create_supports_explicit_format(api):
 
 def test_provider_update_enforces_editor_access_on_the_first_attempt(api):
     from fastapi import HTTPException
-    from backend.api import note_docs
+    from backend.core.notes import documents as note_docs
     _, _, engine = api
     doc_id = existing_note(engine, 1, 'html', HTML, '仅所有者')
     with Session(engine) as db:

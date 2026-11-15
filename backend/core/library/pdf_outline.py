@@ -47,7 +47,7 @@ def _read_outline(path, size, mtime):
 
 
 def read_outline(session, document):
-    from backend.api import pdf_documents as api
+    from backend.core.library import pdf_reading as api
     custom = document.metadata_json.get("editable_outline")
     if custom is not None:
         entries = custom
@@ -91,7 +91,8 @@ def save_outline(session, document, payload):
 
 
 def embed_outline(session, document, revision, user):
-    from backend.api import pdf_documents as api
+    from backend.core.library import pdf_reading as api
+    from backend.core.library import pdf_storage as storage
     from backend.core.library.pdf_merge import _merge_lock
     with _merge_lock:
         session.refresh(document)
@@ -102,7 +103,7 @@ def embed_outline(session, document, revision, user):
         entries = document.metadata_json.get("editable_outline")
         if entries is None:
             return read_outline(session, document)
-        source = api._resolve_hosted_pdf_path(document)
+        source = storage.resolve_hosted_pdf_path(document)
         temporary = codeyun_temp_root("pdf_outline") / f"{uuid.uuid4().hex}.pdf"
         toc = [[e["level"] + 1, e["title"], e["page"] if e["page"] is not None else -1] for e in entries]
         try:
@@ -113,7 +114,7 @@ def embed_outline(session, document, revision, user):
             with pymupdf.open(temporary) as pdf:
                 if len(pdf) != page_count or pdf.get_toc() != toc:
                     raise HTTPException(422, "目录写入校验失败")
-            path, size, digest = api._copy_pdf_to_hosted_storage(temporary, user)
+            path, size, digest = storage.copy_pdf_to_hosted_storage(temporary, user)
         finally:
             temporary.unlink(missing_ok=True)
         old = document.metadata_json

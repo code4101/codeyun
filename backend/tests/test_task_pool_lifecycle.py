@@ -15,7 +15,7 @@ from functools import partial
 import pytest
 from sqlmodel import Session, SQLModel, create_engine
 
-from backend.api.note_docs import (NoteDocUpdateRequest, apply_note_doc_update, get_note_doc, plate_envelope,
+from backend.core.notes.documents import (NoteDocUpdateRequest, apply_note_doc_update, get_note_doc, plate_envelope,
                                    plate_value)
 from backend.api.notes import build_note_node
 from backend.core.project_graph import conversations as conv

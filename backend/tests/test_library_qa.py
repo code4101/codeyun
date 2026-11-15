@@ -58,11 +58,11 @@ def test_history_is_bounded_and_roles_are_validated():
 
 
 def test_book_context_is_server_loaded_and_stale_chapter_rejected(monkeypatch):
-    from backend.api import linux_do_books
+    from backend.core.library import rich_text_reading as linux_do_books
     from backend.core.library.linux_do_book import LinuxDoTocItem
     book = NS(title="真实书名", content_html='<article id="chapter"><p>服务端内容</p></article>',
               toc=[LinuxDoTocItem(title="章节", anchor="chapter", number="1", level=0)])
-    monkeypatch.setattr(linux_do_books, "get_book", lambda *args: book)
+    monkeypatch.setattr(linux_do_books, "read_rich_text_book", lambda *args: book)
     context = api.load_reading_context(question(chapter_id="chapter", question="解释"), None, None)
     assert "服务端内容" in context["text"]
     with pytest.raises(HTTPException) as error:
@@ -71,8 +71,8 @@ def test_book_context_is_server_loaded_and_stale_chapter_rejected(monkeypatch):
 
 
 def test_pdf_missing_ocr_never_calls_model(monkeypatch):
-    from backend.api import pdf_documents
-    monkeypatch.setattr(pdf_documents, "get_pdf_document", lambda *args: NS(title="PDF", metadata=NS(page_count=10)))
+    from backend.core.library import pdf_reading as pdf_documents
+    monkeypatch.setattr(pdf_documents, "read_pdf_document", lambda *args: NS(title="PDF", metadata=NS(page_count=10)))
     monkeypatch.setattr(pdf_documents, "get_pdf_outline", lambda *args: {"entries": []})
     monkeypatch.setattr(pdf_documents, "get_pdf_reading_pages", lambda _id, start, end, *_: [
         {"page": page, "available": False, "blocks": []} for page in range(start, end + 1)])
@@ -85,8 +85,8 @@ def test_pdf_missing_ocr_never_calls_model(monkeypatch):
 
 
 def test_pdf_current_page_and_remote_search_source(monkeypatch):
-    from backend.api import pdf_documents
-    monkeypatch.setattr(pdf_documents, "get_pdf_document", lambda *args: NS(title="PDF", metadata=NS(page_count=100)))
+    from backend.core.library import pdf_reading as pdf_documents
+    monkeypatch.setattr(pdf_documents, "read_pdf_document", lambda *args: NS(title="PDF", metadata=NS(page_count=100)))
     monkeypatch.setattr(pdf_documents, "get_pdf_outline", lambda *args: {"entries": [{"title": "植物", "page": 4, "level": 0}]})
     monkeypatch.setattr(pdf_documents, "get_pdf_reading_pages", lambda _id, start, end, *_: [
         {"page": page, "available": True, "blocks": [{"text": "photosynthesis光合作用"}]} for page in range(start, end + 1)])
@@ -209,7 +209,7 @@ def test_search_failure_keeps_book_answer_and_does_not_invent_web_sources(monkey
 
 
 def test_skill_context_checks_book_identity_and_reads_only_relevant_chapters(monkeypatch):
-    from backend.api import skill_books
+    from backend.core.library import skill_book_management as skill_books
     chapters = [NS(id="a", title="当前章", relative_path="a.md"), NS(id="b", title="photosynthesis", relative_path="b.md"),
                 NS(id="c", title="无关章", relative_path="c.md")]
     monkeypatch.setattr(skill_books, "get_local_skill_book_catalog", lambda *args: NS(asset_id="skill", title="技能书", skills=[NS(chapters=chapters)]))

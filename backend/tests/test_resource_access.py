@@ -4,7 +4,7 @@ import itertools
 import pytest
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from backend.api import note_docs
+from backend.core.notes import documents as note_docs
 from backend.core.access import resource_access as access
 from backend.core.resources.catalog import resource_role
 from backend.models import NoteNode, ResourceAccessGrant, User

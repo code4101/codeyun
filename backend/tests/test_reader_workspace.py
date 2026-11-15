@@ -12,8 +12,8 @@ from backend.models import User, ResourceIdentity, LibraryBookAsset
 
 
 @pytest.fixture
-def workspace_client():
-    engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+def workspace_client(tmp_path):
+    engine = create_engine(f'sqlite:///{tmp_path / "reader.sqlite"}', connect_args={'check_same_thread': False})
     ResourceIdentity.__table__.create(engine)
     LibraryBookAsset.__table__.create(engine)
     with Session(engine) as seed:
@@ -79,7 +79,7 @@ def test_resource_numbers_are_stable_and_resolve_with_access_control(workspace_c
 def test_pdf_number_uses_pdf_access_policy(workspace_client, monkeypatch):
     from fastapi import HTTPException
     from types import SimpleNamespace
-    from backend.api import pdf_documents
+    from backend.core.library import pdf_reading
     client, user = workspace_client
     session_factory = client.app.dependency_overrides[get_session]
     with next(session_factory()) as session:
@@ -91,7 +91,7 @@ def test_pdf_number_uses_pdf_access_policy(workspace_client, monkeypatch):
         if current_user and current_user.id == 2:
             raise HTTPException(403, 'forbidden')
         return SimpleNamespace(title='Public PDF', display_title='Curated Public PDF')
-    monkeypatch.setattr(pdf_documents, 'get_pdf_document', get_pdf)
+    monkeypatch.setattr(pdf_reading, 'read_pdf_document', get_pdf)
     user['id'] = None
     response = client.get('/reader-workspace/resources/58429')
     assert response.status_code == 200

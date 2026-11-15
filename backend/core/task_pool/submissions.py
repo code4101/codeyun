@@ -151,7 +151,7 @@ def require_execution_authority(user: User | None) -> User:
 def _replay(session: Session, task: TaskPoolItem, digest: str, user: User) -> dict:
     if (task.input_json or {}).get('fingerprint') != digest:
         raise HTTPException(409, '同一提交键的请求内容、执行者或文档引用不一致')
-    from backend.api.note_docs import get_note_doc, note_doc_access
+    from backend.core.notes.documents import get_note_doc, note_doc_access
     note = None
     try:
         candidate = get_note_doc(session, task.document_id or '')
@@ -200,7 +200,7 @@ def submit(session: Session, user: User | None, *, document_id: Any, conversatio
     was removed; the same key with another request, executor or reference is
     409. Commits (through the note-docs provider) or raises HTTPException.
     """
-    from backend.api.note_docs import (
+    from backend.core.notes.documents import (
         NoteDocUpdateRequest, apply_note_doc_update, plate_envelope, plate_value, require_note_doc,
     )
 
@@ -340,7 +340,7 @@ def write_answer(session: Session, task: TaskPoolItem, summary: str, details: st
       ``conversation_ambiguous``, ``round_missing``, ``empty_answer``, ``conflict``
       (only ``conflict`` is ``retryable``).
     """
-    from backend.api.note_docs import (
+    from backend.core.notes.documents import (
         NoteDocUpdateRequest, apply_note_doc_update, get_note_doc, note_doc_access, plate_envelope, plate_value,
     )
 
