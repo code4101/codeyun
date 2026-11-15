@@ -58,6 +58,12 @@ function syncPopups() {
   }
 }
 function schedule() { if (!frame) frame = requestAnimationFrame(syncPopups) }
+function onScroll() {
+  // Focus/scrollIntoView can still scroll an overflow-hidden axis. Menus live
+  // in the top layer; the toolbar itself must always stay on its one row.
+  if (root.value?.scrollTop) root.value.scrollTop = 0
+  schedule()
+}
 onMounted(() => {
   observer = new MutationObserver(schedule)
   observer.observe(root.value!, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] })
@@ -80,14 +86,20 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="root" class="horizontal-toolbar" role="toolbar" aria-label="编辑工具"
-    @wheel="wheel" @pointerover="schedule" @pointerleave="schedule" @click="schedule">
+    @wheel="wheel" @scroll="onScroll" @pointerover="schedule" @pointerleave="schedule" @click="schedule">
     <slot />
   </div>
 </template>
 
 <style scoped>
-.horizontal-toolbar { display: flex; align-items: center; flex-wrap: nowrap; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+/* With X:auto, the default Y:visible computes to auto. Dropdown geometry must
+   never turn that into a second scrollbar or scroll the buttons out of view. */
+.horizontal-toolbar { display: flex; align-items: center; flex-wrap: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; }
 .horizontal-toolbar > :deep(*) { flex-shrink: 0; }
 .horizontal-toolbar :deep(.w-e-toolbar) { flex-wrap: nowrap; width: max-content; }
 .horizontal-toolbar :deep(.w-e-bar-item), .horizontal-toolbar :deep(.w-e-bar-divider) { flex-shrink: 0; }
+/* Native title/aria-label above replace these off-row pseudo tooltips. Even
+   invisible pseudo elements otherwise enlarge the toolbar's scrollable area. */
+.horizontal-toolbar :deep(.w-e-menu-tooltip-v5::before),
+.horizontal-toolbar :deep(.w-e-menu-tooltip-v5::after) { display: none !important; }
 </style>

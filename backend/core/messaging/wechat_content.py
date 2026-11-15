@@ -82,13 +82,15 @@ def attachments_loading(messages: list[dict]) -> bool:
     return any((m.get('attachments') or {}).get('status') == 'loading' for m in material_messages(messages))
 
 
-def material_messages(messages: list[dict]):
+def material_messages(messages: list[dict], *, dependency=False):
     """Walk current input and its exact quoted/task dependencies; never infer authority from them."""
     for message in messages:
+        if message.get('_material_background') and not dependency:
+            continue
         yield message
         if source := message.get('quoted_source'):
-            yield from material_messages([source])
-        yield from material_messages(message.get('related_sources') or [])
+            yield from material_messages([source],dependency=True)
+        yield from material_messages(message.get('related_sources') or [],dependency=True)
 
 
 def required_material_error(messages: list[dict], requests: list[dict]) -> str | None:
@@ -544,6 +546,9 @@ class MessageContentResolver:
     def _enrich(self, messages, account, chat, *, private):
         output = []
         for message in messages:
+            if message.get('_material_background'):
+                output.append({k:v for k,v in message.items() if k not in {'attachments','quoted_source'}})
+                continue
             attachments = self._attachments(message, account, chat)
             if attachments is not None:
                 message = {**message, 'attachments': attachments}

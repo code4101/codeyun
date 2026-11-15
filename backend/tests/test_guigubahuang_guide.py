@@ -32,7 +32,10 @@ def test_guigubahuang_guide_has_verified_wudao_and_xianci_catalogs() -> None:
 
 def test_guigubahuang_guide_api_is_read_only_and_registered() -> None:
     app = FastAPI()
-    register(app)
+    register(app)  # Compatibility entry no longer owns HTTP routes.
+    from backend.core.services.local_api_reload import LocalApiReload
+    from backend.core.services.reload_policy import LOCAL_APIS
+    LocalApiReload(app, ROOT, next(s for s in LOCAL_APIS if s.prefix == '/api/guigubahuang'))
     client = TestClient(app)
 
     response = client.get("/api/guigubahuang/guide")

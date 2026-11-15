@@ -212,6 +212,7 @@ class DirectWorker:
             if replay_error:
                 selected = [{**manual, 'attachments': {'status': 'failed', 'kind': 'quote', 'error': replay_error}}]
             elif self.enrich:
+                selected = compose.scope_materials(selected,chat,private=private,implicit=frozenset(self.implicit))
                 selected = self.enrich(selected, chat['account_id'], chat['chat_id'], private=private)
             # 补回复与自动接收遵守同一附件门禁；下载完成前保留待办。
             selected = self._prepare_materials(selected, chat, ('manual', manual.get('_manual_reply_attempt'), manual['local_id']))
@@ -273,6 +274,7 @@ class DirectWorker:
             return 'stopped'
         selected = attempt.tag(selected)
         if self.enrich:
+            selected = compose.scope_materials(selected,chat,private=private,implicit=frozenset(self.implicit))
             selected = self.enrich(selected, chat['account_id'], chat['chat_id'], private=private)
         selected = self._prepare_materials(selected, chat, ('automatic',))
         if selected is None:
@@ -1019,6 +1021,7 @@ class ActiveTask:
         if w.turn_stop and w.turn_stop.is_set():
             return None
         if w.enrich:
+            selected = compose.scope_materials(selected,chat,private=self.private,implicit=frozenset(w.implicit))
             selected = w.enrich(selected, chat['account_id'], chat['chat_id'], private=self.private)
         if w.turn_stop and w.turn_stop.is_set():
             return None

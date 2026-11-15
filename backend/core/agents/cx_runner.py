@@ -176,7 +176,8 @@ class CxRunner:
             sandbox = self.sandbox(allowed_tools)
             params = {'cwd': str(cwd), 'approvalPolicy': 'never', 'sandbox': sandbox}
             if resume:
-                thread = client.rpc('thread/resume', {**params, 'threadId': session_id})['thread']
+                from backend.core.codex.wechat_agent import resume_codex_thread
+                thread = resume_codex_thread(client, session_id, params)['thread']
             else:
                 config = {'config': {'developer_instructions': instructions}} if instructions else {}
                 thread = client.rpc('thread/start', {**params, **config})['thread']

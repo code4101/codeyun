@@ -15,8 +15,8 @@ import type { FaqDraft, FaqSource } from './paperFaq'
 const props = defineProps<{ paper: string; scope: string; to?: HTMLElement | null; canAttach?: boolean }>()
 const emit = defineEmits<{ saveFaq: [draft: FaqDraft]; attach: [draft: FaqDraft, dragging: boolean]; attachDragEnd: [] }>()
 const messageActions = computed(() => [
-  { id: 'paper-faq', label: '存入 FAQ', inline: true },
-  ...(props.canAttach ? [{ id: 'paper-attach', label: '附到正文', inline: true, draggable: true }] : []),
+  { id: 'paper-faq', label: '存入 FAQ', shortLabel: '存', description: '将这条问答收录到当前论文的 FAQ，可整理后保存。', inline: true },
+  ...(props.canAttach ? [{ id: 'paper-attach', label: '附到正文', shortLabel: '附', description: '拖到正文段落即可关联；也可点击后选择段落。', inline: true, draggable: true }] : []),
 ])
 function messageDraft(request: MessageActionRequest): FaqDraft {
   const original = request.question?.text || ''

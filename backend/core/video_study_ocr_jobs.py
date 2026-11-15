@@ -40,16 +40,20 @@ def _read_json(path: Path, default=None):
         return default
 
 
-def _source_signature(video_id: str, directory: Path, media_path: Path) -> dict:
+def _source_signature(video_id: str, directory: Path, media_path: Path | None) -> dict:
     subtitle_path = directory / 'subtitles.json'
-    stat = media_path.stat()
-    return {
+    stat = media_path.stat() if media_path else None
+    result = {
         'video_id': video_id,
-        'video_size': stat.st_size,
-        'video_mtime_ns': stat.st_mtime_ns,
+        'video_size': stat.st_size if stat else None,
+        'video_mtime_ns': stat.st_mtime_ns if stat else None,
         'subtitle_sha256': hashlib.sha256(subtitle_path.read_bytes()).hexdigest(),
         'algorithm': ALGORITHM,
     }
+    if media_path is None:
+        media = _read_json(directory / 'media.json', {}) or {}
+        result['remote_source'] = {'provider': 'bilibili', 'cid': media.get('cid')}
+    return result
 
 
 def _natural_key(value: str):
@@ -57,8 +61,8 @@ def _natural_key(value: str):
                  for part in re.split(r'(\d+)', value))
 
 
-def _row_path_label(video_id: str, title: str, media_path: Path) -> str:
-    if video_id.startswith('local-'):
+def _row_path_label(video_id: str, title: str, media_path: Path | None) -> str:
+    if video_id.startswith('local-') and media_path is not None:
         try:
             return media_path.relative_to(CHAN_ROOT).as_posix()
         except ValueError:
@@ -81,7 +85,11 @@ def ocr_candidate_rows(group: str | None = None) -> list[dict]:
             continue
         try:
             media_path = study_media_path(item['id'])
-        except (FileNotFoundError, ValueError):
+        except FileNotFoundError:
+            if not item['id'].startswith('BV'):
+                continue
+            media_path = None  # Signed playback URLs resolve only in the worker.
+        except ValueError:
             continue
         signature = _source_signature(item['id'], directory, media_path)
         stored = _read_json(directory / 'ocr-status.json', {}) or {}
@@ -110,6 +118,7 @@ def ocr_candidate_rows(group: str | None = None) -> list[dict]:
         rows.append({
             **item,
             'group': item_group,
+            'media_source': 'local' if media_path else 'bilibili-stream',
             'path': _row_path_label(item['id'], item['title'], media_path),
             'status': status,
             'lifecycle': lifecycle,
@@ -120,7 +129,7 @@ def ocr_candidate_rows(group: str | None = None) -> list[dict]:
             'retry_at': retry_at,
             'source_signature': signature,
         })
-    rows.sort(key=lambda row: _natural_key(row['path']))
+    rows.sort(key=lambda row: (row['group'] != 'bilibili', _natural_key(row['path'])))
     return rows
 
 
@@ -130,7 +139,7 @@ def ocr_progress(group: str | None = None) -> dict:
     current = pending[0] if pending else None
     return {
         'group': group or 'all',
-        'order': '按真实路径和文件名自然顺序逐视频扫描',
+        'order': 'B 站待校对视频优先，其余按真实路径和文件名自然顺序扫描',
         'total': len(rows),
         'checked': sum(row['lifecycle'] == 'checked' for row in rows),
         'corrected': sum(row['status'] == 'corrected' for row in rows),

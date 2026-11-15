@@ -8,12 +8,9 @@ from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from backend.api.admin_feature_access import router as admin_feature_access_router
-from backend.api.admin_downloads import router as admin_downloads_router
 from backend.api.access import router as access_router
 from backend.api.auth import router as auth_router
 from backend.api.filesystem import router as filesystem_router
-from backend.api.proxy_traffic_audit import router as proxy_traffic_audit_router
 from backend.api.video_study import router as video_study_router
 from backend.api.paper_research import router as paper_research_router
 from backend.core.runtime.browser_diagnostics import install_browser_diagnostics
@@ -164,20 +161,13 @@ install_browser_diagnostics(app)
 app.include_router(auth_router, prefix="/api/auth", tags=["auth"]) # Public auth
 app.include_router(video_study_router, prefix="/api/video-study", tags=["video-study"])
 app.include_router(paper_research_router, prefix="/api/paper-research", tags=["paper-research"])
-app.include_router(admin_downloads_router, prefix="/api/admin-downloads", tags=["admin-downloads"])
 app.include_router(access_router, prefix="/api/access", tags=["access"])
 app.include_router(filesystem_router, prefix="/api/fs", tags=["filesystem"], dependencies=[Depends(verify_api_token)])
-app.include_router(proxy_traffic_audit_router, prefix="/api/proxy-traffic-audit", tags=["proxy-traffic-audit"])
 from backend.core.services.local_api_reload import register_local_apis, local_api_reload_status
 from backend.core.settings import ROOT_DIR
 app.include_router(upload_router, prefix="/api/upload", tags=["upload"])
 app.include_router(agent_tasks_router, prefix="/api/agent-tasks", tags=["agent-tasks"])
 app.include_router(fanxiu_game_sharing_router)
-app.include_router(
-    admin_feature_access_router,
-    prefix="/api/admin/feature-access",
-    tags=["admin-feature-access"],
-)
 register_standard_modules(app)
 register_plugin_modules(app)
 

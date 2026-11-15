@@ -118,6 +118,22 @@ AGENT_INSTRUCTIONS += '\n' + OPERATIONAL_REPLY_INSTRUCTIONS
 OWNER_INSTRUCTIONS += '\n' + OPERATIONAL_REPLY_INSTRUCTIONS
 
 
+def resume_codex_thread(client, thread_id: str, params: dict) -> dict:
+    """Resume the same conversation, restoring an archived thread when required.
+
+    Both native agent entry points share this lifecycle recovery. Other errors
+    propagate; an unavailable conversation must never silently become a new one.
+    """
+    payload = {**params, 'threadId': thread_id}
+    try:
+        return client.rpc('thread/resume', payload)
+    except RuntimeError as exc:
+        if f'session {thread_id} is archived.' not in str(exc):
+            raise
+        client.rpc('thread/unarchive', {'threadId': thread_id})
+        return client.rpc('thread/resume', payload)
+
+
 class CodexWechatClient:
     def __init__(self):
         self.model = None  # Last effective model, for diagnostics; never a pinned preference.
@@ -313,7 +329,7 @@ class CodexWechatClient:
             self.rpc('thread/name/set', {'threadId': actual, 'name': title})
             return actual
         try:
-            result = self.rpc(method, params)
+            result = resume_codex_thread(self, thread_id, params) if thread_id else self.rpc(method, params)
         except RuntimeError as exc:
             if thread_id and f'thread {thread_id} already has an active writer' in str(exc):
                 # A desktop writer may still be doing business work after a
@@ -335,7 +351,7 @@ class CodexWechatClient:
             # an exact rejection, preserving existing valid fast/flex values,
             # model/provider preferences and the user's shared config file.
             params["config"]["service_tier"] = aliases[alias]
-            result = self.rpc(method, params)
+            result = resume_codex_thread(self, thread_id, params) if thread_id else self.rpc(method, params)
         actual = result["thread"]["id"]
         if not thread_id:
             self.rpc("thread/name/set", {"threadId": actual, "name": title})

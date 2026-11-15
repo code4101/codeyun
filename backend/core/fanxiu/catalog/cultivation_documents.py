@@ -176,7 +176,7 @@ def load_cultivation_document_bundle(
     from backend.core.settings import get_settings
 
     if owner_user_id is None:
-        from backend.api.admin import list_accounts
+        from backend.core.access.account_management import list_accounts
         owners = [user for user in list_accounts(session=session)
                   if user.username == "凡修手游"]
         if len(owners) > 1:

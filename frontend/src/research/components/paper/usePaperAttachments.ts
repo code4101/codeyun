@@ -5,7 +5,6 @@ import { knowledgeChanged, PAPER_KNOWLEDGE_CHANGED, type FaqDraft, type FaqEntry
 /** 正文讲解和 FAQ 引用同一条目，写入统一走服务端事务接口。 */
 export function usePaperAttachments(paper: () => string) {
   const items = ref<FaqEntry[]>([]), editable = ref(false), busy = ref(false), error = ref('')
-  const undo = ref<{ entry: FaqEntry; block: string } | null>(null)
   const endpoint = () => `/paper-research/papers/${encodeURIComponent(paper())}`
   let revision = 0
   async function load() {
@@ -30,12 +29,10 @@ export function usePaperAttachments(paper: () => string) {
     if (busy.value) return false
     const key = paper(), base = endpoint()
     busy.value = true; error.value = ''
-    const exists = items.value.some(item => item.source.message_id && item.source.message_id === draft.source.message_id
-      && item.source.session === draft.source.session && item.source.ai === draft.source.ai && item.anchors?.some(a => a.block === block))
     try {
       const { data } = await http.post<FaqEntry>(`${base}/attachments`, { entry: { ...draft, in_faq: false, anchors: [] }, block })
       if (paper() !== key) return false
-      replace(data); undo.value = exists ? null : { entry: data, block }; knowledgeChanged(key)
+      replace(data); knowledgeChanged(key)
       return true
     } catch (e) { if (paper() === key) error.value = errorMessage(e); return false }
     finally { busy.value = false }
@@ -49,7 +46,7 @@ export function usePaperAttachments(paper: () => string) {
       if (paper() !== key) return
       items.value = items.value.filter(row => row.id !== item.id)
       if (data.id) replace(data as FaqEntry)
-      undo.value = null; knowledgeChanged(key)
+      knowledgeChanged(key)
     } catch (e) { if (paper() === key) error.value = errorMessage(e) }
     finally { busy.value = false }
   }
@@ -60,15 +57,15 @@ export function usePaperAttachments(paper: () => string) {
     try {
       const { data } = await http.put<FaqEntry>(`${base}/faq/${item.id}`, { ...item, ...change, base_version: item.version })
       if (paper() !== key) return
-      replace(data); undo.value = null; knowledgeChanged(key)
+      replace(data); knowledgeChanged(key)
     } catch (e) { if (paper() === key) error.value = errorMessage(e) }
     finally { busy.value = false }
   }
   function changed(event: Event) {
-    if ((event as CustomEvent).detail === paper() && !busy.value) { undo.value = null; void load() }
+    if ((event as CustomEvent).detail === paper() && !busy.value) void load()
   }
-  watch(paper, () => { revision++; items.value = []; undo.value = null; void load() }, { immediate: true })
+  watch(paper, () => { revision++; items.value = []; void load() }, { immediate: true })
   onMounted(() => window.addEventListener(PAPER_KNOWLEDGE_CHANGED, changed))
   onBeforeUnmount(() => { revision++; window.removeEventListener(PAPER_KNOWLEDGE_CHANGED, changed) })
-  return { byBlock, editable, busy, error, undo, attach, detach, save }
+  return { byBlock, editable, busy, error, attach, detach, save }
 }

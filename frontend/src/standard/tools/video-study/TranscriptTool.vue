@@ -34,6 +34,12 @@ let commandChain: Promise<unknown> = Promise.resolve()
 
 const source = computed(() => props.editable && loaded.value ? mine.value : props.segments)
 const cueIndex = computed(() => new Map((document.value?.cues || []).map((cue, index) => [cue.id, index])))
+// Platform cues are timed fragments, often without punctuation. Keep a readable
+// word boundary until contextual punctuation is ready; use real text for copying.
+function cueSeparator(parts: BlockPart[], index: number) {
+  const left = parts[index]?.text ?? '', right = parts[index + 1]?.text ?? ''
+  return /[\p{L}\p{N}]$/u.test(left) && /^[\p{L}\p{N}]/u.test(right) ? ' ' : ''
+}
 const blockViews = computed<BlockView[]>(() => {
   if (!document.value) return []
   const view = document.value.blocks.map((block, index) => {
@@ -49,7 +55,7 @@ const blockViews = computed<BlockView[]>(() => {
     return { ...block, number: index + 1,
       start: first?.start ?? 0,
       end: last?.end ?? 0,
-      parts, text: parts.map(part => part.text).join(''),
+      parts, text: parts.map((part, j) => part.text + cueSeparator(parts, j)).join(''),
       chunks: transcriptSearch(parts.map(part => part.text), query.value), frames: [] as Keyframe[] }
   })
   // Keyframes follow the cue's position on the real timeline, even when the
@@ -317,6 +323,7 @@ watch(query, () => { if (rows.value) rows.value.scrollTop = 0 })
             <template v-for="(part, j) in s.parts" :key="part.cueId">
               <textarea v-if="editing === part.index" v-model="draft" class="sentence-editor" rows="3" aria-label="编辑此句字幕" maxlength="5000" @click.stop @blur="commitSentence" @keydown.ctrl.enter.prevent.stop="commitSentence" @keydown.esc.prevent.stop="editing = -1" />
               <span v-else class="sentence" :data-sentence="part.index" v-context-menu.prevent.stop="() => editSentence(part.index)"><span v-for="fragment in seekFragments(part, source[part.index]!, s.chunks[j] || [])" :key="fragment.from" class="seek-fragment" :class="{ 'fragment-active': currentSentence === part.index && currentFragment >= 0 && (part.text !== source[part.index]!.text || currentFragment === fragment.from) }" :data-active-fragment="currentSentence === part.index && currentFragment >= 0 && (part.text !== source[part.index]!.text || currentFragment === fragment.from) ? 'true' : undefined" role="button" tabindex="0" :data-start="fragment.start" :aria-label="`从 ${stamp(fragment.start)} 播放：${fragment.chunks.map(chunk => chunk.text).join('')}`" @click.stop="clickSentence(fragment.start)" @keydown.enter.stop="clickSentence(fragment.start)" @keydown.space.prevent.stop="clickSentence(fragment.start)"><template v-for="(chunk, k) in fragment.chunks" :key="k"><mark v-if="chunk.match" class="search-match">{{ chunk.text }}</mark><template v-else>{{ chunk.text }}</template></template></span></span>
+              {{ cueSeparator(s.parts, j) }}
             </template>
             <figure v-for="frame in s.frames" :key="frame.id" class="transcript-frame">
               <button class="frame-image" v-context-menu.prevent.stop="(event: MouseEvent) => openFrameMenu(event, frame)" :aria-label="`播放 ${stamp(frame.time)} 保存的画面`" @click="follow = true; emit('seek', frame.time)" @keydown.delete.prevent.stop="emit('deleteFrame', frame)"><img :src="frame.image_url" :alt="`视频画面 ${stamp(frame.time)}`" loading="lazy"><span>{{ stamp(frame.time) }}</span></button>

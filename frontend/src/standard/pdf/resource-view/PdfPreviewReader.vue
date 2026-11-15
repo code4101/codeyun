@@ -1,38 +1,31 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { fetchPdfPagePreview } from '@/api/pdfDocuments'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
+import PdfPagePreview from './PdfPagePreview.vue'
 import { spreadStart } from '../library/readerPresentation'
 
 // 原文件经公网加载较慢时，页面预览也遵循相同的双页和页序契约。
 // 每次换组取消旧请求并回收 object URL，不能把初始单页图片当成完整阅读器。
-const props = defineProps<{ pdfId: number; page: number; total: number; columns: number; fit: boolean }>()
+const props = defineProps<{ pdfId: number; revision: string; page: number; total: number; columns: number; fit: boolean }>()
+const emit = defineEmits<{ 'text-ready': [root: HTMLElement | null] }>()
+const root = ref<HTMLElement>()
+const size = ref({ width: 700, height: 800 })
+let resize: ResizeObserver | undefined
+onMounted(() => {
+  resize = new ResizeObserver(() => {
+    if (root.value) size.value = { width: Math.max(240, (root.value.clientWidth - 40 - 16 * (props.columns - 1)) / props.columns), height: Math.max(240, root.value.clientHeight - 24) }
+  })
+  resize.observe(root.value!)
+})
+onBeforeUnmount(() => resize?.disconnect())
 const pages = computed(() => {
   const first = spreadStart(props.page - 1, props.columns) + 1
   return Array.from({ length: Math.min(props.columns, props.total - first + 1) }, (_, i) => first + i)
 })
-const images = ref<Record<number, string>>({})
-const errors = ref<Record<number, boolean>>({})
-const retry = ref(0)
-watch(() => [props.pdfId, pages.value, retry.value] as const, ([id, numbers], _, cleanup) => {
-  const controller = new AbortController()
-  const urls: string[] = []
-  images.value = {}; errors.value = {}
-  cleanup(() => { controller.abort(); urls.forEach(url => URL.revokeObjectURL(url)) })
-  for (const number of numbers) {
-    void fetchPdfPagePreview(id, number, controller.signal).then(blob => {
-      if (controller.signal.aborted) return
-      const url = URL.createObjectURL(blob)
-      urls.push(url); images.value[number] = url
-    }).catch(() => { if (!controller.signal.aborted) errors.value[number] = true })
-  }
-}, { immediate: true })
 </script>
 <template>
-  <div class="pdf-preview-reader" :class="{ 'is-fit': fit }" :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }" :aria-label="columns === 2 ? '双页预览阅读' : '单页预览阅读'">
+  <div ref="root" class="pdf-preview-reader" :class="{ 'is-fit': fit }" :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }" :aria-label="columns === 2 ? '双页预览阅读' : '单页预览阅读'">
     <div v-for="number in pages" :key="number" class="preview-page" :aria-label="`第 ${number} 页`">
-      <img v-if="images[number]" :src="images[number]" :alt="`第 ${number} 页预览`" />
-      <span v-else-if="errors[number]" class="preview-status" role="alert">第 {{ number }} 页加载失败 <button @click="retry++">重试</button></span>
-      <span v-else class="preview-status" role="status">第 {{ number }} 页加载中…</span>
+      <PdfPagePreview :pdf-id="pdfId" :revision="revision" :page="number" :width="size.width" :height="size.height" :zoom="fit ? 'page-fit' : 'page-width'" @text-ready="number === page && emit('text-ready', $event)" />
     </div>
   </div>
 </template>

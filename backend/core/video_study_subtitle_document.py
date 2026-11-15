@@ -186,7 +186,8 @@ def _rebase(old: dict, segments: list[dict]) -> dict:
         match = next((row for row in old_cues if row.get('id') == cue['id']), None)
         if match is None and index < len(old_cues):
             match = old_cues[index]
-        if isinstance(match, dict) and isinstance(match.get('text'), str) and len(match['text']) <= 5000:
+        if (isinstance(match, dict) and isinstance(match.get('text'), str) and len(match['text']) <= 5000
+                and match.get('text') != match.get('sourceText')):
             cue['text'] = match['text']
             cue['fragments'] = [] if cue['text'] != cue['sourceText'] else deepcopy(cue['sourceFragments'])
     if len(old_cues) == len(fresh['cues']):

@@ -14,7 +14,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
-from backend.api.library_annotations import require_library_resource_access
+from backend.core.library.reading_access import require_library_resource_access
 from backend.core.access.auth import get_current_active_user
 from backend.db import get_session
 from backend.models import LibraryReadingNote, User

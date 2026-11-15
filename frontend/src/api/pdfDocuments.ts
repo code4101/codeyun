@@ -1,6 +1,7 @@
 import axios from 'axios';
 
 import api from '@/api';
+import { createPdfResourceCache } from './pdfResourceCache';
 
 export interface PdfPageOcr {
   geometry: { width: number; height: number; rotation: number };
@@ -25,8 +26,11 @@ export interface PdfOcrBlock {
   box: number[];
 }
 
-export async function getPdfPageOcr(pdfId: number, page: number, signal?: AbortSignal) {
-  return (await api.post<PdfPageOcr>(`/pdf-documents/${pdfId}/pages/${page}/ocr`, {}, { signal, timeout: 300000 })).data;
+const pageOcrCache = createPdfResourceCache<PdfPageOcr>();
+export async function getPdfPageOcr(pdfId: number, page: number, signal?: AbortSignal, revision = '') {
+  const key = `${localStorage.getItem('token') || ''}:${pdfId}:${revision}:${page}`;
+  return pageOcrCache(key, async () =>
+    (await api.post<PdfPageOcr>(`/pdf-documents/${pdfId}/pages/${page}/ocr`, {}, { timeout: 300000 })).data, signal);
 }
 
 export interface PdfBookOcrJob {

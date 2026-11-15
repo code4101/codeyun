@@ -36,8 +36,7 @@ def host(tmp_path, monkeypatch):
         yield
         lifecycle.append('stop')
     app=FastAPI(lifespan=lifespan)
-    app.include_router(admin.accounts_router,prefix='/api/admin',tags=['admin'])
-    app.include_router(admin.images_router,prefix='/api/admin',tags=['admin'])
+    app.include_router(admin.device_control_router,prefix='/api/admin',tags=['admin'])
     static=tuple(app.routes)
     app.dependency_overrides[get_current_user_from_token]=lambda:actor
     app.dependency_overrides[get_session]=lambda:None

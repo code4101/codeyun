@@ -423,8 +423,10 @@ def read_beast_abyss_auto_progress_snapshot(*, include_events: bool = False) -> 
         events[str(kind)] = rows
     return {"captured_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             "source": "runtime_memory", "read_only": True, "auto_fields": fields,
-            # OpenAutoCheck (999) is the running request; _IsOpenAutoState
-            # merely records that the native automation feature is unlocked.
+            # OpenAutoCheck (999) is a server-persisted request flag; it can
+            # survive process death without counters or a running UI timer.
+            # _IsOpenAutoState only records that the feature is unlocked.
+            # Neither flag alone proves a live batch in this client session.
             "auto_requested": 999 in selected_ids,
             "requested_explores": as_int(data.get("_MaxAutoExploreNum")),
             "dispatched_explores": as_int(data.get("_AutoExploreNum")),

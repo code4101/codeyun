@@ -22,6 +22,27 @@ class LocalApi:
 
 
 LOCAL_APIS = (
+    LocalApi('backend/api/library_annotations.py', '/api/library-annotations', 'library-annotations'),
+    LocalApi('backend/api/library_reading_notes.py', '/api/library-reading-notes', 'library-reading-notes'),
+    # Stateless adapters; shared stores, workers and auth retain their owners.
+    LocalApi('backend/api/admin_downloads.py', '/api/admin-downloads', 'admin-downloads'),
+    LocalApi('backend/api/admin_feature_access.py', '/api/admin/feature-access', 'admin-feature-access'),
+    LocalApi('backend/api/proxy_traffic_audit.py', '/api/proxy-traffic-audit', 'proxy-traffic-audit'),
+    LocalApi('backend/api/local_jobs.py', '/api/local-jobs', 'local-jobs'),
+    LocalApi('backend/api/desktop_windows.py', '/api/desktop-windows', 'desktop-windows'),
+    LocalApi('backend/api/resources.py', '/api/resources', 'resources'),
+    LocalApi('backend/api/hardware_temperature.py', '/api/hardware-temperatures', 'hardware-temperatures'),
+    LocalApi('backend/api/web_outline.py', '/api/web-outline', 'web-outline'),
+    LocalApi('backend/api/notes_preparation.py', '/api/notes-preparation', 'notes-preparation'),
+    LocalApi('backend/api/mystia.py', '/api/mystia', 'mystia'),
+    LocalApi('backend/api/guigubahuang.py', '/api/guigubahuang', 'guigubahuang'),
+    LocalApi('backend/api/volcano_princess.py', '/api/volcano-princess', 'volcano-princess'),
+    LocalApi('backend/api/project_graph_runtime.py', '/api/project-graph/runtime', 'project-graph-runtime'),
+    LocalApi('backend/api/common_sites.py', '/api/common-sites', 'common-sites'),
+    LocalApi('backend/api/wechat_bots.py', '/api/wechat-bots', 'wechat-bots'),
+    LocalApi('backend/api/admin_accounts.py', '/api/admin/accounts', 'admin'),
+    LocalApi('backend/api/admin_images.py', '/api/admin/images', 'admin'),
+    LocalApi('backend/api/admin_storage.py', '/api/admin/storage', 'admin'),
     LocalApi('backend/api/admin_jobs.py', '/api/admin/background-tasks', 'admin'),
     # Request DTOs and job/service owners stay in core.runtime; only HTTP moves.
     LocalApi('backend/api/runtime_management.py', '/api/runtime', 'runtime'),

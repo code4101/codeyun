@@ -15,6 +15,16 @@ def write_asset(directory: Path, name: str, data: dict) -> None:
     temporary.replace(directory / (name + '.json'))
 
 
+def queue_readable_subtitles(video_id: str) -> None:
+    """Punctuation failure must never roll back an available source transcript."""
+    try:
+        from backend.core.video_study_punctuation import enqueue_subtitle_punctuation
+        enqueue_subtitle_punctuation(video_id)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception('Unable to queue punctuation for %s', video_id)
+
+
 def import_bilibili_study(video_id: str, *, parent: str | None = None, progress=lambda message: None) -> dict:
     """Import metadata and placement without waiting for subtitles or downloads.
 
@@ -56,6 +66,8 @@ def import_bilibili_study(video_id: str, *, parent: str | None = None, progress=
                 import logging
                 logging.getLogger(__name__).exception('Unable to queue subtitles for %s', video_id)
                 write_asset(directory, 'subtitle-status', {'status': 'failed'})
+        if (directory / 'subtitles.json').exists():
+            queue_readable_subtitles(video_id)
         return {'id': video_id, 'title': load_study(video_id)['title']}
 
 
@@ -85,6 +97,7 @@ def prepare_bilibili_subtitles(video_id: str, *, progress=lambda message: None) 
     directory = study_directory(video_id)
     with FileLock(str(directory.parent / 'bilibili-subtitles.lock')), FileLock(str(directory / 'subtitle.lock')):
         if (directory / 'subtitles.json').exists():
+            queue_readable_subtitles(video_id)
             return {'id': video_id}
         try:
             from backend.core.video_study_tools import read_bilibili_api
@@ -133,6 +146,7 @@ def prepare_bilibili_subtitles(video_id: str, *, progress=lambda message: None) 
         except Exception:
             write_asset(directory, 'subtitle-status', {'status': 'failed'})
             raise
+        queue_readable_subtitles(video_id)
         return {'id': video_id}
 
 

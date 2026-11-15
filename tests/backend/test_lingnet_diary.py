@@ -1,17 +1,21 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
+import json
 
 import pytest
 from sqlmodel import select
 
 from backend.api import notes
-from backend.core.notes.lingnet_diary import SOURCE_FIELD, build_blocks
+from backend.core.notes.lingnet_diary import SOURCE_FIELD, build_blocks, apply_grouping_plan, source_metadata, normalize_summary_item, normalize_report_labels
 from backend.models import NoteNode, User
 
 
 @pytest.fixture(autouse=True)
 def isolated_runtime(monkeypatch):
-    monkeypatch.setattr(notes, 'resolve_ai_app_runtime_config', lambda **kw: {'provider': 'test', 'model': 'test'})
+    monkeypatch.setattr(notes, 'resolve_ai_app_runtime_config', lambda **kw: {'provider': 'test', 'model': 'test',
+        'base_url': 'https://example.invalid', 'api_key': 'test', 'extra_providers': []})
+    monkeypatch.setattr(notes, 'chat_with_provider', lambda **kw: {'content': json.dumps({'groups': [
+        {'members': [b['key']]} for b in json.loads(kw['messages'][0]['content'])]})})
 
 
 def source():
@@ -46,6 +50,85 @@ def test_model_input_retains_failed_turn_status_and_process_evidence():
     packed = batch_diary_records([record])[0][0]
     assert packed['completed'] is False
     assert packed['assistant_process'] == '测试中断，尚未验收'
+
+
+def drafted_blocks():
+    blocks = build_blocks(source(), {'f': 'docs'})
+    for b in blocks:
+        b['summary_items'] = ['完成：正文工具的小幅交互调整已核验']
+    return blocks
+
+
+def merged_plan(blocks):
+    return [{'members': [b['block_key'] for b in blocks], 'title': '正文工具交互细节优化', 'reason': '两个小事项都在改同一正文工具的交互细节'}]
+
+
+def test_semantic_merge_preserves_all_provenance_and_unions_runtime():
+    blocks = drafted_blocks()
+    merged = apply_grouping_plan(blocks, merged_plan(blocks))
+    assert len(merged) == 1
+    assert merged[0]['title'] == '正文工具交互细节优化'
+    assert merged[0]['duration_seconds'] == 120
+    metadata = source_metadata(merged[0], date='2026-11-13')
+    assert len(metadata['members']) == len(metadata['record_keys']) == len(metadata['source_message_ids']) == 2
+    assert metadata['source_session_ids'] == ['s1', 's2']
+
+
+@pytest.mark.parametrize('plan', [[], [{'members': ['missing']}], [{'members': ['duplicate', 'duplicate']}]])
+def test_invalid_grouping_cannot_drop_or_duplicate_records(plan):
+    with pytest.raises(ValueError):
+        apply_grouping_plan(drafted_blocks(), plan)
+
+
+def test_separate_major_tasks_cannot_be_forced_into_one_bucket():
+    blocks = drafted_blocks()
+    for b in blocks:
+        b['summary_items'] *= 3
+    with pytest.raises(ValueError, match='多个独立大任务'):
+        apply_grouping_plan(blocks, merged_plan(blocks))
+
+
+def test_shared_folder_does_not_force_aggregation():
+    blocks = drafted_blocks()
+    assert len(apply_grouping_plan(blocks, [{'members': [b['block_key']]} for b in blocks])) == 2
+
+
+def test_default_state_labels_are_omitted_but_exceptions_and_facts_remain():
+    assert normalize_summary_item('完成：正文显示已核验') == '正文显示已核验'
+    assert normalize_summary_item('结论：按实际事项归并') == '按实际事项归并'
+    for text in ['待续：缺少截图证据', '受阻：连接中断', '待核验：线上效果', '完成率：80%']:
+        assert normalize_summary_item(text) == text
+    html = '<ol><li>完成：正文已核验</li><li><span>结论：保留原会话</span></li><li>待续：截图验收</li></ol>'
+    expected = '<ol><li>正文已核验</li><li><span>保留原会话</span></li><li>待续：截图验收</li></ol>'
+    assert normalize_report_labels(html) == expected
+    assert normalize_report_labels(expected) == expected
+
+
+@pytest.mark.parametrize(('minutes', 'display'), [(0, '0分钟'), (59, '59分钟'), (60, '1小时'),
+    (61, '1小时1分钟'), (120, '2小时'), (474, '7小时54分钟')])
+def test_diary_duration_switches_units_at_one_hour(minutes, display):
+    from backend.core.notes.diary_summary import format_diary_duration
+    assert format_diary_duration(minutes) == display
+
+
+def test_duration_repair_preserves_prose_links_and_is_idempotent():
+    from backend.core.notes.diary_summary import normalize_report_durations
+    original = '<ol><li>474 分钟的性能样本</li></ol><p>灵网 · <a href="/source">60分钟观察</a> · 22 轮 · 运行 474 分钟 · 10:33–20:35</p>'
+    expected = original.replace('运行 474 分钟', '运行 7小时54分钟')
+    assert normalize_report_durations(original) == expected
+    assert normalize_report_durations(expected) == expected
+    assert normalize_report_durations('<p><strong>来源</strong>：mf；2 轮；约 120 分钟；10:00 - 12:00</p>') == '<p><strong>来源</strong>：mf；2 轮；约 2小时；10:00 - 12:00</p>'
+
+
+def test_generated_title_can_describe_work_instead_of_copying_session(session, monkeypatch):
+    from types import SimpleNamespace
+    block = drafted_blocks()[0]
+    monkeypatch.setattr(notes, 'chat_with_provider', lambda **kw: {'content': json.dumps({'blocks': [{
+        'block_key': block['block_key'], 'title': '正文加载性能优化',
+        'summary_items': ['完成：正文加载和实际显示已核验'], 'lifecycle_stage': 'done'}]})})
+    result = notes._draft_codex_diary_blocks_once(source(), [block], current_user=SimpleNamespace(id=2), session=session)
+    assert result[0]['title'] == '正文加载性能优化'
+    assert result[0]['series']['title'] == '星图日记'
 
 
 def test_new_api_defaults_to_lingnet_without_device_selection(client, auth_user, monkeypatch):
@@ -113,6 +196,50 @@ def test_generation_failure_keeps_old_day_intact(session, monkeypatch):
     session.expire_all()
     assert session.get(NoteNode, 'old').deleted_at is None
     assert len(session.exec(select(NoteNode).where(NoteNode.user_id == user.id)).all()) == 2
+
+
+def test_label_repair_changes_only_generated_reports_in_requested_dates(session):
+    user, manual, _ = setup_user_and_reports(session)
+    original = '<ol><li>完成：正文已核验</li><li>待续：截图验收</li></ol>'
+    manual.content = original
+    generated = NoteNode(id='generated', numeric_id=1003, user_id=user.id, title='日记', content=original,
+        start_at=manual.start_at, custom_fields=[[SOURCE_FIELD, 'json', {'id': 'mf:s1'}]])
+    outside = NoteNode(id='outside', numeric_id=1004, user_id=user.id, title='范围外', content=original,
+        start_at=manual.start_at-86400, custom_fields=[[SOURCE_FIELD, 'json', {'id': 'mf:s2'}]])
+    session.add_all([manual, generated, outside]);session.commit()
+    result = notes.normalize_lingnet_diary_labels(session.get_bind(), user_id=user.id, start_date='2026-11-13', end_date='2026-11-13')
+    assert result['changed_count'] == 1
+    session.expire_all()
+    assert session.get(NoteNode, 'manual').content == original
+    assert session.get(NoteNode, 'outside').content == original
+    repaired = session.get(NoteNode, 'generated')
+    assert '<li>正文已核验</li>' in repaired.content
+    assert '<li>待续：截图验收</li>' in repaired.content
+    assert repaired.history
+    assert notes.normalize_lingnet_diary_labels(session.get_bind(), user_id=user.id, start_date='2026-11-13', end_date='2026-11-13')['changed_count'] == 0
+
+
+def test_merge_then_split_reuses_anchor_without_duplicate_active_notes(session, monkeypatch):
+    user, _, _ = setup_user_and_reports(session)
+    monkeypatch.setattr('backend.core.notes.lingnet_diary.collect_source', lambda *a, **kw: source())
+    monkeypatch.setattr(notes, '_draft_codex_diary_blocks_in_batches', draft)
+    first = notes.rebuild_lingnet_diary_day(session.get_bind(), user_id=user.id, date='2026-11-13')
+    monkeypatch.setattr(notes, 'aggregate_lingnet_diary_fragments',
+        lambda _s, blocks, **kw: apply_grouping_plan(blocks, merged_plan(blocks)))
+    second = notes.rebuild_lingnet_diary_day(session.get_bind(), user_id=user.id, date='2026-11-13')
+    assert second['status'] == 'completed', second.get('error_message')
+    assert len(second['created_note_ids']) == 1
+    assert second['created_note_ids'][0] in first['created_note_ids']
+    fields = {f[0]: f[2] for f in second['created_notes'][0]['custom_fields']}
+    assert len(fields[SOURCE_FIELD]['members']) == 2
+    monkeypatch.setattr(notes, 'aggregate_lingnet_diary_fragments', lambda _s, blocks, **kw: blocks)
+    third = notes.rebuild_lingnet_diary_day(session.get_bind(), user_id=user.id, date='2026-11-13')
+    assert third['status'] == 'completed', third.get('error_message')
+    assert len(third['created_note_ids']) == 2
+    assert second['created_note_ids'][0] in third['created_note_ids']
+    session.expire_all()
+    active = session.exec(select(NoteNode).where(NoteNode.user_id == user.id, NoteNode.deleted_at.is_(None))).all()
+    assert len(active) == 3  # two reports plus the untouched manual diary
 
 
 def test_moving_task_to_another_folder_preserves_id_and_syncs_taxonomy(session, monkeypatch):

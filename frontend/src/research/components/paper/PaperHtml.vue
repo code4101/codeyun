@@ -854,9 +854,8 @@ function showRefTip(a: Element, id: string) {
   <p v-if="error" class="status">论文加载失败：{{ error }}</p>
   <p v-else-if="!doc" class="loading">论文加载中…</p>
   <div v-else ref="paperEl" class="paper" :class="[`m-${mode}`, { 'toc-out': tocTo !== undefined, 'w-narrow': width < 760, 'w-stack': width < 1000, 'attachment-picking': !!attachmentDraft }]" @click="onClick" @click.capture="pickAttachment" @dragover="overAttachment" @drop="dropAttachment" @dragleave="leaveAttachment" @auxclick="e => e.button === 1 && openRef(e)" @mousedown="onDblDown" @mouseover="onOver" @mouseleave="!touch() && hideTipSoon(); lightSentence($event.target as HTMLElement)">
-    <div v-if="attachmentDraft || attachments.error.value || attachments.undo.value" class="attachment-bar" role="status">
+    <div v-if="attachmentDraft || attachments.error.value" class="attachment-bar" role="status">
       <template v-if="attachmentDraft"><span>{{ attachments.busy.value ? '正在保存讲解…' : attachmentDragging ? '拖到目标段落，松手附到正文' : '点击要附到的正文段落' }}</span><button type="button" @click="emit('attachmentDone')">取消</button></template>
-      <template v-else-if="attachments.undo.value"><span>已附到正文</span><button type="button" :disabled="attachments.busy.value" @click="attachments.detach(attachments.undo.value.entry, attachments.undo.value.block)">撤销</button><button type="button" aria-label="关闭提示" @click="attachments.undo.value = null">×</button></template>
       <span v-if="attachments.error.value" class="attachment-error">{{ attachments.error.value }}</span>
     </div>
     <ScrollRuler :root="paperEl ?? null" :sections="rulerSecs" :version="rulerVer" />

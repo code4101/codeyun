@@ -17,4 +17,5 @@ def get_proxy_traffic_audit_summary(
     group_by: str = Query(default="host", pattern="^(host|rule|process|chain)$"),
     _token_device: BaseDevice = Depends(verify_api_token),
 ):
+    """设备 Token 验证后读取审计汇总；采集与存储由共享提供方管理。"""
     return summarize_proxy_traffic(hours=hours, limit=limit, group_by=group_by)

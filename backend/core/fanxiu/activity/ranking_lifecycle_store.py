@@ -14,6 +14,7 @@ from sqlalchemy.engine import Engine
 from sqlmodel import Session, select
 
 from backend.core.fanxiu.activity.ranking_lifecycle import (
+    BEAST_ABYSS_FORMAL_KIND,
     RankingCheckpoint,
     RankingOccurrence,
 )
@@ -21,6 +22,20 @@ from backend.models import FanxiuRankingLifecycleCheckpoint
 
 
 TERMINAL_CHECKPOINT_STATUSES = frozenset({"completed", "retained", "unavailable"})
+
+
+def ranking_checkpoint_result_is_terminal(checkpoint_kind: str, status: str, result: Mapping[str, Any] | None) -> bool:
+    """An explicitly unfinished Beast formal target remains an obligation.
+
+    Historical bounded-round receipts used retained/achieved=False. Preserve
+    those receipts and consumed batches, but never suppress the next formal
+    attempt because of that invalid completion marker. Unavailable and other
+    checkpoint families retain their own terminal semantics.
+    """
+    return (status in TERMINAL_CHECKPOINT_STATUSES and not (
+        checkpoint_kind == BEAST_ABYSS_FORMAL_KIND
+        and status in {"completed", "retained"}
+        and (result or {}).get("achieved") is False))
 
 
 def read_ranking_occurrence_isolation(session: Session, occurrence: RankingOccurrence) -> dict | None:
@@ -138,6 +153,7 @@ def completed_ranking_checkpoint_keys(
     return {
         (row.instance_key, row.checkpoint_kind, row.business_date)
         for row in rows
+        if ranking_checkpoint_result_is_terminal(row.checkpoint_kind, row.status, row.result)
     }
 
 
@@ -216,6 +232,10 @@ def record_ranking_checkpoint_result(
     allowed = {*TERMINAL_CHECKPOINT_STATUSES, "pending", "blocked", "error"}
     if normalized not in allowed:
         raise ValueError(f"未知榜单 checkpoint 状态：{status}")
+    if normalized in TERMINAL_CHECKPOINT_STATUSES and not ranking_checkpoint_result_is_terminal(
+        checkpoint.checkpoint_kind, normalized, result
+    ):
+        raise ValueError("兽渊正式目标明确未完成，必须记录 pending 和重试时间，不能关闭 checkpoint")
     if retry_at is not None and retry_at.tzinfo is None:
         raise ValueError("榜单 checkpoint retry_at 必须带时区")
     if completed_at is not None and completed_at.tzinfo is None:

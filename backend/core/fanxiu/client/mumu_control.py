@@ -1574,6 +1574,21 @@ def read_mumu_android_logcat(*, lines: int = 600, expected_serial: str | None = 
     return {"read_only": True, "output": data.decode('utf-8', errors='replace'), "adb": meta}
 
 
+def read_mumu_android_display_diagnostics(*, expected_serial: str | None = None) -> dict[str, Any]:
+    """Read power/window service facts for a black or unresponsive game frame.
+
+    Fixed, bounded diagnostics on the current device only. Never wake the
+    display, change focus, launch an app, reconnect or recover a device.
+    """
+    result: dict[str, Any] = {"read_only": True, "captured_at": time.time()}
+    for name, command in (("power", "dumpsys power"), ("window", "dumpsys window windows")):
+        data, meta = _runtime_readonly_bytes(command, expected_serial=expected_serial,
+                                           timeout_s=8, process_file_cli_fallback=True)
+        result[name] = data.decode("utf-8", errors="replace")[:100000]
+        result["adb"] = meta
+    return result
+
+
 def recover_mumu_device(*, vmindex: str = "1", reason: str = "device_health", force_restart: bool = False) -> dict[str, Any]:
     if remote_device_active():
         return call_remote_device("recover", {"reason": reason, "force_restart": force_restart}, timeout_s=35)
@@ -1687,7 +1702,7 @@ def recover_mumu_device(*, vmindex: str = "1", reason: str = "device_health", fo
             adb_online = wait_mumu_adb_online(vmindex=str(vmindex or "1"), timeout_s=45)
             adb_root = ensure_mumu_adb_root(vmindex=str(vmindex or "1"), timeout_s=20)
             try:
-                resolution_result = ensure_mumu_adb_resolution(vmindex=str(vmindex or "1"))
+                resolution_result = ensure_mumu_adb_resolution(vmindex=str(vmindex or "1"), ready_timeout_s=60)
             except Exception as exc:
                 resolution_result = {"ok": False, "error": str(exc)}
                 raise RuntimeError(f"MuMu 恢复后分辨率未对齐 900x1600：{exc}") from exc
@@ -2480,7 +2495,14 @@ def configure_mumu_display(
     return result
 
 
-def ensure_mumu_adb_resolution(*, vmindex: str = "1") -> dict[str, Any]:
+def ensure_mumu_adb_resolution(*, vmindex: str = "1", ready_timeout_s: float = 0) -> dict[str, Any]:
+    """Align display only after both WindowManager queries are available.
+
+    ADB boot_completed can precede the window service after a VM restart.
+    Recovery may explicitly grant a bounded readiness wait; failed reads never
+    authorize a display write or another restart. Ordinary callers keep the
+    existing immediate failure behavior.
+    """
     expected_width = int(DEFAULT_FIXED_WIDTH)
     expected_height = int(DEFAULT_FIXED_HEIGHT)
     expected_dpi = int(DEFAULT_FIXED_DPI)
@@ -2490,8 +2512,19 @@ def ensure_mumu_adb_resolution(*, vmindex: str = "1") -> dict[str, Any]:
     }
     preferred_serials = _mumu_adb_serial_candidates()
 
-    size_text, meta = _run_mumu_adb_shell_text("wm size", timeout_s=5, preferred_serials=preferred_serials)
-    density_text, _ = _run_mumu_adb_shell_text("wm density", timeout_s=5, preferred_serials=preferred_serials)
+    ready_deadline = time.monotonic() + max(0.0, min(60.0, float(ready_timeout_s)))
+    while True:
+        try:
+            size_text, meta = _run_mumu_adb_shell_text("wm size", timeout_s=5, preferred_serials=preferred_serials)
+            density_text, _ = _run_mumu_adb_shell_text("wm density", timeout_s=5, preferred_serials=preferred_serials)
+            if _parse_wm_size_text(size_text) is None or _parse_wm_density_text(density_text) is None:
+                raise RuntimeError("Android WindowManager 尚未返回有效尺寸与密度")
+            break
+        except Exception:
+            remaining = ready_deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            time.sleep(min(2.0, remaining))
     result["adb"] = meta
     result["before"] = {"size": size_text, "density": density_text}
 

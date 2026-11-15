@@ -26,8 +26,7 @@
             :busy="outlineLoading || outlineSaving"
             :error="outlineErrorText"
             :can-embed="outlineCanEmbed && canManageAccess"
-            @navigate="goToPage"
-            @select-section="selectPdfSection"
+            @select-section="navigatePdfOutline"
             @change="changeOutline"
 
             @reload="loadPdfOutline"
@@ -187,19 +186,24 @@
             @click="reloadContentUrl"
           >重新加载</el-button>
         </div>
+        <PdfContinuousReader v-else-if="!immersive && documentDetail && (pdfDocument || previewAvailable)" v-show="readingView === 'pdf'" ref="continuousReader"
+          :document="pdfDocument" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''"
+          :page-size="{ width: documentDetail.metadata.page_width_points || 612, height: documentDetail.metadata.page_height_points || 792 }"
+          :start="1" :end="knownPageCount" :page="currentPage" :zoom="zoom" :crop-enabled="cropEnabled"
+          @page="handleContinuousPage" @text-ready="searchSurface = $event ? { root: $event } : null" @scale="renderedZoomPercent = $event" @load-error="handlePdfPageError" />
         <PdfPreviewReader v-else-if="!pdfDocument && previewAvailable && documentDetail" v-show="readingView === 'pdf'"
-          :pdf-id="documentDetail.id" :page="currentPage" :total="knownPageCount" :columns="pageColumns" :fit="immersive" />
+          :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''" :page="currentPage" :total="knownPageCount" :columns="pageColumns" :fit="immersive"
+          @text-ready="searchSurface = $event ? { root: $event } : null" />
         <PdfFacingPages v-else-if="immersive && pageColumns === 2 && pdfDocument && documentDetail" v-show="readingView === 'pdf'"
           :document="pdfDocument" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''"
           :page="currentPage" :crop-enabled="cropEnabled"
           @text-ready="searchSurface = $event ? { root: $event } : null" @scale="renderedZoomPercent = $event" @load-error="handlePdfPageError" />
-        <PdfContinuousReader v-else-if="!immersive && sectionRange && pdfDocument && documentDetail" v-show="readingView === 'pdf'" ref="continuousReader"
-          :document="pdfDocument" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''"
-          :start="sectionRange.start" :end="sectionRange.end" :page="currentPage" :zoom="zoom" :crop-enabled="cropEnabled"
-          @page="handleContinuousPage" @text-ready="searchSurface = $event ? { root: $event } : null" @scale="renderedZoomPercent = $event" @load-error="handlePdfPageError" />
         <div v-else v-show="readingView === 'pdf'" class="pdf-page-scroll">
           <div class="pdf-page-shell" :class="{ 'is-rendering': pageRendering }">
-            <PdfPageCrop :enabled="cropEnabled" :revision="pdfTextViewport">
+            <PdfPagePreview v-if="documentDetail && pageRendering && previewAvailable" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''" :page="currentPage"
+              :width="getStageAvailableSize().width" :height="getStageAvailableSize().height" :zoom="immersive ? 'page-fit' : zoom"
+              @text-ready="searchSurface = $event ? { root: $event } : null" />
+            <PdfPageCrop v-show="!pageRendering" :enabled="cropEnabled" :revision="pdfTextViewport">
             <canvas ref="canvasRef" class="pdf-canvas" />
             <PdfTextAnnotationLayer
               v-if="documentDetail && pdfTextContent && pdfTextViewport"
@@ -212,7 +216,7 @@
               @text-ready="searchSurface = $event ? {root: $event} : null"
             />
             </PdfPageCrop>
-            <div v-if="contentLoading || pageRendering" class="reader-loading">
+            <div v-if="(contentLoading || pageRendering) && !previewAvailable" class="reader-loading">
               {{ contentLoading ? 'PDF 加载中' : '页面渲染中' }}
             </div>
           </div>
@@ -270,7 +274,7 @@ import PdfPreviewReader from './PdfPreviewReader.vue'
 import { createPdfContentRecovery } from './pdfContentRecovery'
 import { spreadStart, turnSpread, useReaderPresentation } from '../library/readerPresentation'
 import PdfPageCrop from './PdfPageCrop.vue'
-import { pdfSectionRange } from './pdfSectionRange'
+import { pdfOutlineTarget } from './pdfOutlineTarget'
 import ReaderLayout from '../library/ReaderDockLayout.vue'
 import ReaderNotesPanel from '../library/ReaderNotesPanel.vue'
 import ReaderQaPanel from '../library/ReaderQaPanel.vue'
@@ -307,7 +311,9 @@ import PdfBookSearch, {type SearchScope} from './PdfBookSearch.vue';
 import PdfBookOcrControl from './PdfBookOcrControl.vue';
 import { useUserStore } from '@/store/userStore';
 import { readPdfBinary, writePdfBinary, deletePdfBinary } from './pdfBinaryCache';
+import { cacheDownloadedPdf } from './pdfDownloadCache';
 import PdfTextAnnotationLayer from './PdfTextAnnotationLayer.vue';
+import PdfPagePreview from './PdfPagePreview.vue';
 import {
   getPdfOcrTextStats,
   fetchPdfAccess,
@@ -422,20 +428,12 @@ const notesChapterId = computed(() => {
   const preceding=outlineEntries.value.filter(entry=>entry.page!=null && entry.page<=page);
   return preceding[preceding.length-1]?.id || '';
 });
-const selectedSectionId = ref('');
 const continuousReader = ref<InstanceType<typeof PdfContinuousReader>>();
-const sectionRange = computed(() => pdfSectionRange(outlineEntries.value, selectedSectionId.value, pageCount.value || documentDetail.value?.metadata.page_count || 0));
-function selectPdfSection(id: string) {
-  selectedSectionId.value = id;
-  renderVersion++; renderTask?.cancel(); renderTask = null; pageRendering.value = false;
-  pdfTextContent.value = null; pdfTextViewport.value = null; searchSurface.value = null;
-  const range = sectionRange.value;
-  if (range) {
-    currentPage.value = range.start;
-    if (readingView.value === 'ocr') ocrContextPage.value = range.start;
-    void nextTick(() => continuousReader.value?.scrollToPage(range.start));
-    scheduleReaderStateSave();
-  }
+function navigatePdfOutline(id: string) {
+  // A bookmark supplies a location, never a boundary for the original PDF.
+  // Groups without their own page jump to their first located descendant.
+  const page = pdfOutlineTarget(outlineEntries.value, id, knownPageCount.value);
+  if (page !== null) void goToPage(page);
 }
 function handleContinuousPage(page: number) {
   if (readingView.value !== 'pdf') return;
@@ -454,7 +452,6 @@ const outlineRevision = ref('');
 const outlineSaving = ref(false);
 const outlineCanEmbed = ref(false);
 const canEditOutline = computed(() => ['editor', 'manager'].includes(documentDetail.value?.access.role || ''));
-let backgroundLoadTimer: number | null = null;
 let documentLoadVersion = 0;
 const outlineLoading = ref(false);
 const outlineErrorText = ref('');
@@ -586,7 +583,6 @@ function isPdfSidebarTab(value: unknown): value is PdfSidebarTab {
 function applyUserState(state?: PdfUserState | null) {
   currentPage.value = Math.max(1, Math.floor(state?.current_page || 1));
   zoom.value = state?.zoom && state.zoom !== 'auto' ? state.zoom : 'page-width';
-  selectedSectionId.value = typeof state?.state_json?.section_id === 'string' ? state.state_json.section_id : '';
   const savedSidebarTab = state?.state_json?.sidebar_tab;
   const legacyTool = isPdfSidebarTab(savedSidebarTab) && savedSidebarTab !== 'outline' ? savedSidebarTab : 'toc';
   dock.importLegacy(legacyTool, state?.sidebar_open ?? true);
@@ -606,8 +602,6 @@ function clearCanvas() {
 }
 
 async function destroyPdfRuntime() {
-  if (backgroundLoadTimer != null) window.clearTimeout(backgroundLoadTimer);
-  backgroundLoadTimer = null;
   renderVersion += 1;
   if (renderTask) {
     renderTask.cancel();
@@ -720,7 +714,7 @@ async function renderCurrentPage(options?: { persist?: boolean }) {
     if (options?.persist !== false) scheduleReaderStateSave();
     return;
   }
-  if (sectionRange.value && pdfDocument.value && !immersive.value) {
+  if (pdfDocument.value && !immersive.value) {
     await nextTick();
     if (options?.persist !== false) scheduleReaderStateSave();
     return;
@@ -869,7 +863,7 @@ async function loadPdfContent(url: string): Promise<boolean> {
       // before PDF.js can resolve the cross-reference table and first page.
       disableStream: true,
       disableAutoFetch: true,
-      rangeChunkSize: 1024 * 1024,
+      rangeChunkSize: 256 * 1024,
       useSystemFonts: true,
       wasmUrl: PDFJS_WASM_URL,
     });
@@ -881,16 +875,10 @@ async function loadPdfContent(url: string): Promise<boolean> {
     await nextTick();
     await renderCurrentPage({ persist: false });
     if (generation !== documentLoadVersion) return false;
-    if (!cached && (documentDetail.value?.size_bytes ?? Infinity) <= 100 * 1024 * 1024) {
-      // User-visible page first. PDF.js reuses its range buffers when filling in
-      // the rest, then IndexedDB makes subsequent opens independent of signed URLs.
-      backgroundLoadTimer = window.setTimeout(() => {
-        backgroundLoadTimer = null;
-        if (pdfDocument.value !== documentProxy) return;
-        void documentProxy.getData().then(data => {
-          if (cacheKey && pdfDocument.value === documentProxy) return writePdfBinary(cacheKey, data);
-        }).catch(() => { /* Closing a reader cancels background transfer. */ });
-      }, 1500);
+    if (!cached && cacheKey && (documentDetail.value?.size_bytes ?? Infinity) <= 100 * 1024 * 1024) {
+      void cacheDownloadedPdf(documentProxy, () => pdfDocument.value === documentProxy,
+        data => writePdfBinary(cacheKey, data))
+        .catch(() => { /* Closing a reader cancels passive download observation. */ });
     }
     return true;
   } catch (error) {
@@ -1031,10 +1019,8 @@ async function persistReaderState() {
   if (workspaceTab && !workspaceTab.canPersist()) return
   if (!documentDetail.value?.access.capabilities.can_update_state) return;
   try {
-    const stateJson = {
-      ...(documentDetail.value.my_state?.state_json || {}),
-      section_id: selectedSectionId.value,
-    };
+    const stateJson = { ...(documentDetail.value.my_state?.state_json || {}) };
+    delete stateJson.section_id; // Retire the old per-section PDF reading restriction.
     const state = await updatePdfUserState(documentDetail.value.id, {
       current_page: clampPage(currentPage.value),
       zoom: zoom.value || 'page-width',
@@ -1206,6 +1192,10 @@ async function goToPage(page: number) {
   const nextPage = clampPage(page);
   if (!pdfDocument.value) {
     currentPage.value = nextPage;
+    if (!immersive.value) {
+      await nextTick();
+      continuousReader.value?.scrollToPage(nextPage);
+    }
     scheduleReaderStateSave();
     return;
   }
@@ -1214,16 +1204,12 @@ async function goToPage(page: number) {
     await reloadContentUrl();
     return;
   }
-  if (sectionRange.value && !immersive.value) {
-    if (nextPage >= sectionRange.value.start && nextPage <= sectionRange.value.end) {
-      currentPage.value = nextPage;
-      await nextTick();
-      continuousReader.value?.scrollToPage(nextPage);
-      scheduleReaderStateSave();
-      return;
-    }
-    selectedSectionId.value = '';
+  if (!immersive.value) {
+    currentPage.value = nextPage;
     await nextTick();
+    continuousReader.value?.scrollToPage(nextPage);
+    scheduleReaderStateSave();
+    return;
   }
   if (nextPage === currentPage.value && renderedPage.value === nextPage && canvasRef.value?.width && canvasRef.value?.height) return;
   currentPage.value = nextPage;
@@ -1271,10 +1257,10 @@ function handleReaderKeydown(event: KeyboardEvent) {
     || isTextInputTarget(event.target)
   ) return;
 
-  if (event.key === 'ArrowLeft' && canGoPrevious.value) {
+  if ((event.key === 'ArrowLeft' || event.key === 'ArrowUp') && canGoPrevious.value) {
     event.preventDefault();
     goPreviousPage();
-  } else if (event.key === 'ArrowRight' && canGoNext.value) {
+  } else if ((event.key === 'ArrowRight' || event.key === 'ArrowDown') && canGoNext.value) {
     event.preventDefault();
     goNextPage();
   }

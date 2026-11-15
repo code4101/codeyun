@@ -209,3 +209,75 @@ def test_short_video_with_one_burned_cue_stays_visible_for_review(tmp_path,monke
     assert result['status']=='review-required'
     candidate=json.loads((d/'ocr-candidate-subtitles.json').read_text())
     assert candidate['segments'][0]['text']=='经行'
+
+
+def test_remote_bilibili_transcript_is_queued_ahead_of_local_courses(tmp_path, monkeypatch):
+    from backend.core import video_study_ocr_jobs as jobs
+    remote = 'BV1kZWX62ENY'
+    local = 'local-' + 'd'*24
+    for vid in [remote, local]:
+        root = tmp_path/vid
+        root.mkdir()
+        (root/'subtitles.json').write_text(json.dumps({'segments':[{'text':'字幕'}]}))
+        (root/'media.json').write_text(json.dumps({'cid':123}))
+    source = tmp_path/'course.mp4'
+    source.write_bytes(b'video')
+    def media(vid):
+        if vid == remote:
+            raise FileNotFoundError(vid)
+        return source
+    monkeypatch.setattr(jobs, 'study_media_path', media)
+    monkeypatch.setattr(jobs, 'study_directory', lambda vid: tmp_path/vid)
+    monkeypatch.setattr(jobs, 'list_studies', lambda: [
+        {'id':local,'title':'A','duration':5}, {'id':remote,'title':'Z','duration':5}])
+    rows = jobs.ocr_candidate_rows()
+    assert [r['id'] for r in rows] == [remote, local]
+    assert rows[0]['media_source'] == 'bilibili-stream'
+    assert rows[0]['source_signature']['remote_source'] == {'provider':'bilibili','cid':123}
+
+
+@pytest.mark.parametrize('next_frame', [0, 8])
+def test_eof_completes_near_end_but_missing_initial_frames_is_failure(tmp_path, monkeypatch, next_frame):
+    import subprocess
+    root = tmp_path/'study'
+    root.mkdir()
+    source = tmp_path/'video.mp4'
+    source.write_bytes(b'video')
+    (root/'media.json').write_text(json.dumps({'duration':5}))
+    (root/'ocr-observations-gated.json').write_text(json.dumps({
+        'signature':[source.stat().st_size,source.stat().st_mtime_ns], 'fps':2,
+        'crop':[0,37,100,13], 'observations':[{'time':i/2,'lines':[]} for i in range(next_frame)],
+        'next_frame':next_frame,'total_frames':10,'complete':False}))
+    monkeypatch.setattr(ocr, 'study_directory', lambda _:root)
+    monkeypatch.setattr(ocr, 'study_media_path', lambda _:source)
+    monkeypatch.setattr(subprocess, 'run', lambda command,**kwargs: SimpleNamespace(
+        stdout=json.dumps({'streams':[{'width':100,'height':50}]}).encode()))
+    if next_frame == 0:
+        with pytest.raises(ValueError, match='不能判定'):
+            ocr.scan_burned_subtitles('unused')
+    else:
+        result = ocr.scan_burned_subtitles('unused')
+        assert result['complete'] and result['total_frames'] == 8
+        assert json.loads((root/'ocr-observations-gated.json').read_text())['complete']
+
+
+def test_stale_incomplete_flag_cannot_keep_completed_scan_in_queue(tmp_path, monkeypatch):
+    import subprocess
+    root = tmp_path/'study'
+    root.mkdir()
+    source = tmp_path/'video.mp4'
+    source.write_bytes(b'video')
+    (root/'media.json').write_text(json.dumps({'duration':5}))
+    (root/'ocr-observations-gated.json').write_text(json.dumps({
+        'signature':[source.stat().st_size,source.stat().st_mtime_ns], 'fps':2,
+        'crop':[0,37,100,13], 'observations':[],
+        'next_frame':8,'total_frames':8,'complete':False}))
+    monkeypatch.setattr(ocr, 'study_directory', lambda _:root)
+    monkeypatch.setattr(ocr, 'study_media_path', lambda _:source)
+    commands = []
+    def run(command,**kwargs):
+        commands.append(command[0])
+        return SimpleNamespace(stdout=json.dumps({'streams':[{'width':100,'height':50}]}).encode())
+    monkeypatch.setattr(subprocess, 'run', run)
+    assert ocr.scan_burned_subtitles('unused')['complete']
+    assert commands == ['ffprobe']

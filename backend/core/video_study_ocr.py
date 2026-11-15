@@ -16,6 +16,31 @@ from backend.core.temp_paths import codeyun_temp_root
 from backend.core.video_study_bilibili_import import write_asset
 
 
+def bilibili_ocr_input(video_id: str) -> dict:
+    """Resolve video-only range input for OCR; never persist signed URLs/cookies.
+
+    Only short windows of subtitle-band images are decoded. Full video downloads
+    are unnecessary, and the existing logged-in playback provider owns access.
+    """
+    from xml.etree import ElementTree
+    from backend.core.bilibili_stream import resolve_bilibili_stream
+    result = resolve_bilibili_stream(video_id, quality=80)
+    ns = {'d': 'urn:mpeg:dash:schema:mpd:2011'}
+    root = ElementTree.fromstring(result['manifest'])
+    video = root.find('.//d:AdaptationSet[@contentType="video"]/d:Representation', ns)
+    if video is None:
+        raise ValueError('B 站没有返回可用于画面校对的视频流')
+    url = video.findtext('d:BaseURL', namespaces=ns)
+    width, height = int(video.get('width', 0)), int(video.get('height', 0))
+    if not url or min(width, height) <= 0 or max(width, height) > 8192:
+        raise ValueError('B 站画面尺寸或视频流无效')
+    media = json.loads((study_directory(video_id) / 'media.json').read_text(encoding='utf-8'))
+    return {'source': url, 'width': width, 'height': height,
+            'signature': ['bilibili', video_id, media.get('cid'), result['quality'], width, height],
+            'options': ['-rw_timeout', '20000000', '-headers',
+                        'Referer: https://www.bilibili.com/\r\nUser-Agent: Mozilla/5.0\r\n']}
+
+
 def full_width_subtitle_band(width: int, height: int, crop=None) -> tuple[int,int,int,int]:
     """Never truncate long lines horizontally; unknown layouts reserve bottom 25%."""
     if crop is None:
@@ -76,12 +101,22 @@ def scan_burned_subtitles(video_id: str, *, fps: float = 2, crop=None, skip_unch
     from backend.core.ocr.spatial_document import extract_ocr_spatial_document
     directory=study_directory(video_id)
     if not .5 <= fps <= 4: raise ValueError('OCR sampling rate out of bounds')
-    source=study_media_path(video_id)
     flags=getattr(subprocess,'CREATE_NO_WINDOW',0)
-    probe=subprocess.run(['ffprobe','-v','error','-select_streams','v:0','-show_entries','stream=width,height','-of','json',str(source)],check=True,capture_output=True,timeout=30,creationflags=flags)
-    dimensions=json.loads(probe.stdout)['streams'][0]
+    input_options=[];remote=False
+    try:
+        source=study_media_path(video_id)
+    except FileNotFoundError:
+        if not video_id.startswith('BV'):
+            raise
+        remote=True
+        resolved=bilibili_ocr_input(video_id)
+        source=resolved['source'];input_options=resolved['options']
+        dimensions=resolved;signature=resolved['signature']
+    else:
+        probe=subprocess.run(['ffprobe','-v','error','-select_streams','v:0','-show_entries','stream=width,height','-of','json',str(source)],check=True,capture_output=True,timeout=30,creationflags=flags)
+        dimensions=json.loads(probe.stdout)['streams'][0]
+        signature=[source.stat().st_size,source.stat().st_mtime_ns]
     crop=full_width_subtitle_band(dimensions['width'],dimensions['height'],crop)
-    signature=[source.stat().st_size,source.stat().st_mtime_ns]
     name='ocr-observations-gated' if skip_unchanged else 'ocr-observations'
     cache=directory/(name+'.json')
     state=json.loads(cache.read_text(encoding='utf-8')) if cache.exists() else {'signature':signature,'fps':fps,'crop':list(crop),'observations':[],'ocr_frames':0,'gate_version':'glyph-edges-v1'}
@@ -93,10 +128,11 @@ def scan_burned_subtitles(video_id: str, *, fps: float = 2, crop=None, skip_unch
     total_frames=math.ceil(duration*fps)
     state.setdefault('total_frames',total_frames)
     state.setdefault('next_frame',len(state['observations']))
-    state.setdefault('complete',state['next_frame']>=state['total_frames'])
+    state['complete']=state['next_frame']>=state['total_frames']
     state['yielded']=False
     started=time.perf_counter();x,y,w,h=crop
     if state['complete']:
+        write_asset(directory,name,state)
         return state
     def recognize(paths):
         results=run_paddle_ocr_batch(paths,shape_type='rectangle',options={'use_doc_orientation_classify':False,'use_doc_unwarping':False,'use_textline_orientation':False})
@@ -121,14 +157,23 @@ def scan_burned_subtitles(video_id: str, *, fps: float = 2, crop=None, skip_unch
         frame_count=min(window_frames,state['total_frames']-first_frame)
         with tempfile.TemporaryDirectory(dir=codeyun_temp_root('video-ocr-scan')) as temporary:
             root=Path(temporary)
-            subprocess.run([
-                'ffmpeg','-nostdin','-v','error','-ss',f'{first_frame/fps:.9f}',
-                '-i',str(source),'-t',f'{frame_count/fps:.9f}',
-                '-vf',f'fps={fps},crop={w}:{h}:{x}:{y}',
-                str(root/'%06d.png')],check=True,capture_output=True,timeout=300,creationflags=flags)
+            try:
+                subprocess.run([
+                    'ffmpeg','-nostdin','-v','error',*input_options,'-ss',f'{first_frame/fps:.9f}',
+                    '-i',str(source),'-t',f'{frame_count/fps:.9f}',
+                    '-vf',f'fps={fps},crop={w}:{h}:{x}:{y}',
+                    str(root/'%06d.png')],check=True,capture_output=True,timeout=300,creationflags=flags)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                if remote:
+                    raise RuntimeError('B 站画面取样失败或超时，保留进度等待重试') from None
+                raise
             frames=sorted(root.glob('*.png'))
             if not frames:
+                if first_frame/fps < duration-1.5:
+                    raise ValueError('视频提前结束或没有取到画面，不能判定画面无字幕')
                 state['total_frames']=first_frame
+                state['complete']=True
+                write_asset(directory,name,state)
                 break
             groups=(plan_subtitle_ocr_frames(frames,verify_frames=max(1,round(3*fps)))
                     if skip_unchanged else [[i] for i in range(len(frames))])
@@ -215,6 +260,8 @@ def reconcile_burned_subtitles(raw: dict, observations: list[dict], *, fps: floa
         text=''.join(item[1] for item in selected) if selected else str(segment['text'])
         if selected and (not text.strip() or not .25<=len(text)/max(1,len(str(segment['text'])))<=2.5):
             text=str(segment['text']);selected=[]
+        from backend.core.video_study_punctuation import preserve_source_punctuation
+        text=preserve_source_punctuation(str(segment['text']),text)
         updated={**segment,'text':text}
         tokens=updated.get('tokens',[]);timestamps=updated.get('timestamps',[])
         updated['fragments']=(timed_fragments(text,tokens,timestamps,float(updated['end']))

@@ -63,9 +63,31 @@ from backend.core.library.pdf_outline import OutlineUpdate
 
 router = APIRouter()
 
-PDF_RESOURCE_TYPE = "pdf"
-LIBRARY_BOOKSHELF_RESOURCE_TYPE = "library-bookshelf"
 from backend.core.library.storage import PDF_HOSTED_ENTRY_ID, library_owner_roots
+
+from backend.core.library.resource_access import (
+    LIBRARY_BOOKSHELF_RESOURCE_TYPE,
+    PDF_RESOURCE_TYPE,
+    PdfAccessCapabilities,
+    PdfResourceAccess,
+    RESOURCE_ACCESS_ROLE_RANK,
+    RESOURCE_ACCESS_SUBJECT_ANONYMOUS,
+    RESOURCE_ACCESS_SUBJECT_USER,
+    _bookshelf_owner_can_reshare_pdf,
+    _build_resource_access,
+    _build_resource_subject_key,
+    _current_user_subject_keys,
+    _fetch_resource_grants,
+    _is_superuser_or_owner,
+    _normalize_resource_role,
+    _pdf_document_ref_candidates,
+    _pdf_resource_id,
+    _require_pdf_numeric_id,
+    resolve_bookshelf_resource_access as _resolve_bookshelf_resource_access,
+    _resolve_direct_pdf_resource_access,
+    resolve_pdf_resource_access as _resolve_pdf_resource_access,
+    _resolve_subject_grant_role,
+)
 PDF_HOSTED_DEVICE_ID = "codeyun-pdf-store"
 PDF_CONTENT_TOKEN_SCOPE = "pdf-document-content"
 PDF_CONTENT_TOKEN_EXPIRE_MINUTES = 15
@@ -79,14 +101,6 @@ PDF_UPLOAD_MAX_BYTES = 1024 * 1024 * 1024
 PDF_UPLOAD_CHUNK_BYTES = 512 * 1024
 PDF_UPLOAD_SESSION_MAX_AGE_SECONDS = 24 * 60 * 60
 DEFAULT_PDF_BOOKSHELF_NAMES = ("1", "2", "4", "5")
-RESOURCE_ACCESS_SUBJECT_ANONYMOUS = "anonymous"
-RESOURCE_ACCESS_SUBJECT_USER = "user"
-RESOURCE_ACCESS_ROLE_RANK = {
-    "deny": 0,
-    "viewer": 1,
-    "editor": 2,
-    "manager": 3,
-}
 
 
 class PdfFileSelector(BaseModel):
@@ -109,19 +123,6 @@ class PdfUploadSessionPayload(BaseModel):
     upload_id: str
     chunk_size: int = PDF_UPLOAD_CHUNK_BYTES
     received_bytes: int = 0
-
-
-class PdfAccessCapabilities(BaseModel):
-    can_read: bool = False
-    can_update_state: bool = False
-    can_update_page_notes: bool = False
-    can_copy_to_library: bool = False
-    can_manage_access: bool = False
-
-
-class PdfResourceAccess(BaseModel):
-    role: Literal["none", "deny", "viewer", "editor", "manager"] = "none"
-    capabilities: PdfAccessCapabilities = Field(default_factory=PdfAccessCapabilities)
 
 
 class PdfUserStatePayload(BaseModel):
@@ -365,25 +366,6 @@ def _get_next_pdf_numeric_id(session: Session, legacy_pk: str) -> int:
     return allocate_resource_id(session, RESOURCE_TYPE_PDF, legacy_pk)
 
 
-def _require_pdf_numeric_id(document: PdfDocument) -> int:
-    numeric_id = int(document.numeric_id or 0)
-    if numeric_id <= 0:
-        raise HTTPException(status_code=500, detail="PDF 编号缺失")
-    return numeric_id
-
-
-def _pdf_resource_id(document: PdfDocument) -> str:
-    return str(_require_pdf_numeric_id(document))
-
-
-def _pdf_document_ref_candidates(document: PdfDocument) -> list[str]:
-    refs = [_pdf_resource_id(document)]
-    legacy_id = str(getattr(document, "legacy_id", None) or "").strip()
-    if legacy_id and legacy_id not in refs:
-        refs.append(legacy_id)
-    return refs
-
-
 def _normalize_bookshelf_name(value: Any) -> str:
     name = re.sub(r"\s+", " ", str(value or "")).strip()
     if not name:
@@ -393,161 +375,11 @@ def _normalize_bookshelf_name(value: Any) -> str:
     return name
 
 
-def _normalize_resource_role(value: Any) -> Literal["deny", "viewer", "editor", "manager"] | None:
-    role = str(value or "").strip()
-    if role in RESOURCE_ACCESS_ROLE_RANK:
-        return role  # type: ignore[return-value]
-    return None
-
-
-def _build_resource_access(role: str | None, current_user: User | None) -> PdfResourceAccess:
-    normalized_role = _normalize_resource_role(role) if role else None
-    if normalized_role is None:
-        return PdfResourceAccess(role="none")
-    rank = RESOURCE_ACCESS_ROLE_RANK[normalized_role]
-    can_read = rank >= RESOURCE_ACCESS_ROLE_RANK["viewer"]
-    return PdfResourceAccess(
-        role=normalized_role,
-        capabilities=PdfAccessCapabilities(
-            can_read=can_read,
-            can_update_state=can_read and current_user is not None,
-            can_update_page_notes=can_read and current_user is not None,
-            can_copy_to_library=can_read and current_user is not None,
-            can_manage_access=rank >= RESOURCE_ACCESS_ROLE_RANK["manager"],
-        ),
-    )
-
-
 def _resource_role_allows(role: str | None, required_role: Literal["viewer", "editor", "manager"]) -> bool:
     normalized_role = _normalize_resource_role(role)
     if normalized_role is None:
         return False
     return RESOURCE_ACCESS_ROLE_RANK[normalized_role] >= RESOURCE_ACCESS_ROLE_RANK[required_role]
-
-
-def _build_resource_subject_key(subject_type: str, subject_user_id: int | None = None) -> str:
-    if subject_type == RESOURCE_ACCESS_SUBJECT_ANONYMOUS:
-        return RESOURCE_ACCESS_SUBJECT_ANONYMOUS
-    if subject_type == RESOURCE_ACCESS_SUBJECT_USER and subject_user_id is not None:
-        return f"user:{subject_user_id}"
-    raise HTTPException(status_code=400, detail="非法权限主体")
-
-
-def _current_user_subject_keys(current_user: User | None) -> list[str]:
-    if current_user is None:
-        return [RESOURCE_ACCESS_SUBJECT_ANONYMOUS]
-    return [
-        _build_resource_subject_key(RESOURCE_ACCESS_SUBJECT_USER, current_user.id),
-        RESOURCE_ACCESS_SUBJECT_ANONYMOUS,
-    ]
-
-
-def _fetch_resource_grants(
-    session: Session,
-    resource_id: str,
-    *,
-    resource_type: str = PDF_RESOURCE_TYPE,
-) -> list[ResourceAccessGrant]:
-    return list(session.exec(
-        select(ResourceAccessGrant)
-        .where(ResourceAccessGrant.resource_type == resource_type)
-        .where(ResourceAccessGrant.resource_id == resource_id)
-    ).all())
-
-
-def _resolve_subject_grant_role(
-    grants: list[ResourceAccessGrant],
-    current_user: User | None,
-) -> str | None:
-    grant_map = {grant.subject_key: grant for grant in grants}
-    for subject_key in _current_user_subject_keys(current_user):
-        grant = grant_map.get(subject_key)
-        if grant is not None:
-            return _normalize_resource_role(grant.role)
-    return None
-
-
-def _is_superuser_or_owner(current_user: User | None, owner_user_id: int | None) -> bool:
-    return bool(
-        current_user is not None
-        and (current_user.is_superuser or owner_user_id == current_user.id)
-    )
-
-
-def _resolve_direct_pdf_resource_access(
-    session: Session,
-    document: PdfDocument,
-    current_user: User | None,
-) -> PdfResourceAccess:
-    if _is_superuser_or_owner(current_user, document.owner_user_id):
-        return _build_resource_access("manager", current_user)
-    role = _resolve_subject_grant_role(_fetch_resource_grants(session, _pdf_resource_id(document)), current_user)
-    return _build_resource_access(role, current_user)
-
-
-def _resolve_bookshelf_resource_access(
-    session: Session,
-    bookshelf: PdfLibraryBookshelf,
-    current_user: User | None,
-) -> PdfResourceAccess:
-    if _is_superuser_or_owner(current_user, bookshelf.user_id):
-        return _build_resource_access("manager", current_user)
-    role = _resolve_subject_grant_role(
-        _fetch_resource_grants(
-            session,
-            bookshelf.id,
-            resource_type=LIBRARY_BOOKSHELF_RESOURCE_TYPE,
-        ),
-        current_user,
-    )
-    return _build_resource_access(role, current_user)
-
-
-def _bookshelf_owner_can_reshare_pdf(
-    session: Session,
-    bookshelf: PdfLibraryBookshelf,
-    document: PdfDocument,
-) -> bool:
-    if bookshelf.user_id == document.owner_user_id:
-        return True
-    owner = session.get(User, bookshelf.user_id)
-    if owner is None:
-        return False
-    owner_access = _resolve_direct_pdf_resource_access(session, document, owner)
-    return owner_access.capabilities.can_manage_access
-
-
-def _resolve_pdf_resource_access(
-    session: Session,
-    document: PdfDocument,
-    current_user: User | None,
-) -> PdfResourceAccess:
-    direct_access = _resolve_direct_pdf_resource_access(session, document, current_user)
-    if direct_access.role == "deny" or direct_access.capabilities.can_read:
-        return direct_access
-
-    placements = session.exec(
-        select(PdfBookshelfPlacement).where(
-            PdfBookshelfPlacement.pdf_document_id.in_(_pdf_document_ref_candidates(document))
-        )
-    ).all()
-    if not placements:
-        return direct_access
-    bookshelf_ids = {placement.bookshelf_id for placement in placements if placement.bookshelf_id}
-    if not bookshelf_ids:
-        return direct_access
-    bookshelves = session.exec(
-        select(PdfLibraryBookshelf).where(PdfLibraryBookshelf.id.in_(bookshelf_ids))
-    ).all()
-    bookshelf_map = {bookshelf.id: bookshelf for bookshelf in bookshelves}
-    for placement in placements:
-        bookshelf = bookshelf_map.get(placement.bookshelf_id or "")
-        if bookshelf is None or not _bookshelf_owner_can_reshare_pdf(session, bookshelf, document):
-            continue
-        shelf_access = _resolve_bookshelf_resource_access(session, bookshelf, current_user)
-        if shelf_access.capabilities.can_read:
-            return _build_resource_access("viewer", current_user)
-    return direct_access
 
 
 def _require_resource_access(

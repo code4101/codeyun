@@ -42,7 +42,7 @@ except ImportError:
     dotenv_values = None
 
 
-BACKEND_RELOAD_MODES = ("outer", "off")
+BACKEND_RELOAD_MODES = ("outer", "off", "staged")
 BACKEND_RELOAD_MODE_ENV = "CODEYUN_DEV_BACKEND_RELOAD_MODE"
 CHECK_INTERVAL_ENV = "CODEYUN_DEV_CHECK_INTERVAL_SECONDS"
 BACKEND_RELOAD_COOLDOWN_ENV = "CODEYUN_DEV_BACKEND_RELOAD_COOLDOWN_SECONDS"
@@ -687,12 +687,13 @@ def parse_args(argv):
     )
 
     parser = argparse.ArgumentParser(description="CodeYun development supervisor")
+    parser.add_argument("--backend-release-status", action="store_true", help="Read staged release status without starting or restarting services.")
     parser.add_argument(
         "--backend-reload-mode",
         choices=BACKEND_RELOAD_MODES,
         default=default_reload_mode,
         help=(
-            "Backend reload strategy. "
+            "Backend reload strategy: outer=automatic; staged=detect changes and publish via --restart-backend; off=no detection. "
             f"Defaults to {default_reload_mode!r} and can be overridden via "
             f"{BACKEND_RELOAD_MODE_ENV}."
         ),
@@ -928,6 +929,8 @@ def start_backend(root_dir, env, python_executable, reload_mode, backend_host, b
 
     if reload_mode == "outer":
         log("Launching backend with uvicorn (outer-supervised delayed reload) ...")
+    elif reload_mode == "staged":
+        log("Launching backend with uvicorn (explicit batch publication) ...")
     else:
         log("Launching backend with uvicorn (reload disabled) ...")
 
@@ -1194,9 +1197,12 @@ def backend_reload_trigger(
     quiet_seconds,
     max_wait_seconds,
     force_requested=False,
+    automatic=True,
 ):
     if force_requested:
         return "manual force request"
+    if not automatic:
+        return None
     if last_change_at is not None and now - last_change_at >= quiet_seconds:
         return f"{quiet_seconds:.1f}s quiet period"
     if first_change_at is not None and now - first_change_at >= max_wait_seconds:
@@ -1308,6 +1314,10 @@ def main():
     supervisor_started_at = time.time()
     args = parse_args(sys.argv[1:])
     root_dir = os.path.dirname(os.path.abspath(__file__))
+    if args.backend_release_status:
+        from scripts.backend_release_state import read_status
+        print(json.dumps(read_status(root_dir), ensure_ascii=False, indent=2))
+        return
     if args.restart_backend:
         request = request_backend_restart(source="cli", root_dir=root_dir, immediate=args.force)
         if args.force:
@@ -1350,6 +1360,8 @@ def main():
     backend_proc = None
     frontend_proc = None
     backend_watcher = None
+    from scripts.backend_release_state import ReleaseState
+    release = ReleaseState(root_dir, iter_backend_watch_files) if config.backend_reload_mode == "staged" else None
     backend_pending_change = False
     backend_first_change_at = None
     backend_last_change_at = None
@@ -1373,6 +1385,8 @@ def main():
     frontend_healthy = None
 
     try:
+        if release:
+            release.begin()
         backend_proc = start_backend(
             root_dir,
             env,
@@ -1383,7 +1397,7 @@ def main():
         )
         process_guard.register(backend_proc)
 
-        if config.backend_reload_mode == "outer":
+        if config.backend_reload_mode in {"outer", "staged"}:
             backend_watcher = BackendChangeWatcher(root_dir, config.check_interval_seconds)
             log(f"Outer backend watcher: {backend_watcher.strategy}")
 
@@ -1416,6 +1430,8 @@ def main():
                 backend_last_change_at = now
                 backend_last_change_reason = change_reason
                 log(
+                    f"Backend change detected ({change_reason}); pending explicit publication."
+                    if release else
                     "Backend change detected "
                     f"({change_reason}); waiting {config.backend_reload_cooldown_seconds:.1f}s "
                     "of quiet time before restart."
@@ -1439,6 +1455,8 @@ def main():
             force_restart_requested = forced_restart_pending_since is not None
 
             backend_code = backend_proc.poll()
+            if release and backend_code is not None:
+                release.record_failure("process_exit", backend_proc.pid, backend_code)
             reload_trigger = backend_reload_trigger(
                 now=now,
                 first_change_at=backend_first_change_at,
@@ -1446,6 +1464,7 @@ def main():
                 quiet_seconds=config.backend_reload_cooldown_seconds,
                 max_wait_seconds=config.backend_reload_max_wait_seconds,
                 force_requested=force_restart_requested,
+                automatic=config.backend_reload_mode != "staged",
             )
             if reload_trigger is not None and force_restart_requested and not forced_restart_immediate:
                 lingnet_busy = lingnet_busy_count()
@@ -1484,6 +1503,8 @@ def main():
             if reload_trigger is not None:
                 reason = backend_last_change_reason or "no pending file change"
                 log(f"Backend reload triggered by {reload_trigger} after {reason}; restarting backend ...")
+                if release:
+                    release.begin()
                 backend_proc = restart_backend(
                     root_dir,
                     env,
@@ -1506,7 +1527,7 @@ def main():
                 forced_restart_immediate = False
                 forced_restart_wait_logged = False
             elif backend_code is not None:
-                if backend_pending_change:
+                if backend_pending_change and release is None:
                     if not backend_exit_reported:
                         log(
                             f"Backend exited with code {backend_code} while files are changing; "
@@ -1515,6 +1536,8 @@ def main():
                         backend_exit_reported = True
                 else:
                     log(f"Backend exited with code {backend_code}. Restarting backend ...")
+                    if release:
+                        release.begin()
                     backend_proc = restart_backend(
                         root_dir,
                         env,
@@ -1543,13 +1566,17 @@ def main():
                         f"Backend health probe failed ({backend_health_failure_count}/"
                         f"{BACKEND_HEALTH_FAILURE_LIMIT}): {BACKEND_HEALTH_PATH}"
                     )
-                    if backend_health_failure_count == BACKEND_HEALTH_FAILURE_LIMIT and backend_pending_change:
+                    if backend_health_failure_count == BACKEND_HEALTH_FAILURE_LIMIT and backend_pending_change and release is None:
                         log(
                             "Backend is unhealthy while files are changing; waiting for the quiet period "
                             "or maximum wait before restart."
                         )
-                    elif backend_health_failure_count >= BACKEND_HEALTH_FAILURE_LIMIT and not backend_pending_change:
+                    elif backend_health_failure_count >= BACKEND_HEALTH_FAILURE_LIMIT and (not backend_pending_change or release is not None):
+                        if release:
+                            release.record_failure("health_failure_limit", backend_proc.pid)
                         log("Backend process is alive but HTTP service is unhealthy. Restarting backend ...")
+                        if release:
+                            release.begin()
                         backend_proc = restart_backend(
                             root_dir,
                             env,
@@ -1562,6 +1589,12 @@ def main():
                             backend_watcher.refresh()
                         backend_health_failure_count = 0
                         backend_healthy = None
+
+            if release:
+                try:
+                    release.observe(backend_proc.pid, backend_healthy, backend_proc.poll())
+                except OSError as exc:
+                    log(f"Release status unavailable: {type(exc).__name__}; service supervision continues.")
 
             frontend_code = frontend_proc.poll()
             if frontend_code is not None:

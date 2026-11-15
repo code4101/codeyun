@@ -78,6 +78,28 @@ def test_steer_failure_returns_supplement(monkeypatch, tmp_path):
     assert result.ok and sup.ok == [] and sup.released == 1
 
 
+def test_archived_group_restored_before_turn_submission(monkeypatch, tmp_path):
+    class ArchivedClient(FakeClient):
+        archived = True
+
+        def rpc(self, method, params, timeout=45):
+            if method == 'thread/resume' and self.archived:
+                self.calls.append((method, params))
+                raise RuntimeError('session t1 is archived. Run codex unarchive')
+            if method == 'thread/unarchive':
+                self.calls.append((method, params))
+                self.archived = False
+                return {'thread': {'id': 't1'}}
+            return super().rpc(method, params, timeout)
+
+    client = ArchivedClient()
+    result, _, _ = run(monkeypatch, tmp_path, client)
+    assert result.ok and result.session_id == 't1'
+    assert [c[0] for c in client.calls] == [
+        'thread/resume', 'thread/unarchive', 'thread/resume', 'turn/start', 'turn/steer']
+    assert client.calls[0][1] == client.calls[2][1]
+
+
 def test_writer_turn_overrides_resumed_thread_policy(monkeypatch, tmp_path):
     client = FakeClient()
     result, _, _ = run(monkeypatch, tmp_path, client, allowed_tools=['Bash'])

@@ -51,11 +51,11 @@ function looseVideos(query: string, labelMatchesAll = false): ResourceNode[] {
   months.set(month.month, [...(months.get(month.month) ?? []), video])
   buckets.set(month.year, months)
  }
- return [...buckets.entries()].sort(([a], [b]) => b - a).flatMap(([year, months]) => {
+ return [...buckets.entries()].sort(([a], [b]) => a - b).flatMap(([year, months]) => {
   const yearLabel = `${year} 年`, yearMatches = Boolean(query && yearLabel.toLowerCase().includes(query))
-  const monthNodes = [...months.entries()].sort(([a], [b]) => b - a).flatMap(([month, videos]) => {
+  const monthNodes = [...months.entries()].sort(([a], [b]) => a - b).flatMap(([month, videos]) => {
    const monthLabel = `${String(month).padStart(2, '0')} 月`, labelMatch = labelMatchesAll || yearMatches || Boolean(query && monthLabel.toLowerCase().includes(query))
-   const matched = videos.filter(video => labelMatch || videoMatches(video, query)).sort((a, b) => (b.published_at ?? b.created_at ?? 0) - (a.published_at ?? a.created_at ?? 0) || a.title.localeCompare(b.title, 'zh-CN'))
+   const matched = videos.filter(video => labelMatch || videoMatches(video, query)).sort((a, b) => (a.published_at ?? a.created_at ?? 0) - (b.published_at ?? b.created_at ?? 0) || a.title.localeCompare(b.title, 'zh-CN'))
    if (!matched.length) return []
    return [{ id: timeGroupId(year, month), name: monthLabel, kind: 'directory' as const, children: matched.map(videoNode), expanded: Boolean(query) || expanded.value.has(timeGroupId(year, month)), compact: false }]
   })

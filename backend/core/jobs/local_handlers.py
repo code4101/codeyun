@@ -5,6 +5,22 @@ def run_video_study_import(context, payload):
     from backend.core.video_study_bilibili_import import import_bilibili_study
     return import_bilibili_study(payload['video_id'], parent=payload.get('parent'),
                                  progress=lambda message: context.heartbeat(message=message))
+
+
+def run_video_study_subscriptions(context, payload):
+    from backend.core.video_study_subscriptions import check_subscriptions
+    return check_subscriptions(progress=lambda message: context.heartbeat(message=message))
+
+
+def run_video_study_punctuation(context, payload):
+    from backend.core.video_study_punctuation import restore_subtitle_punctuation
+    return restore_subtitle_punctuation(payload['video_id'],
+        progress=lambda message: context.heartbeat(message=message))
+
+
+def run_video_study_punctuation_library(context, payload):
+    from backend.core.video_study_punctuation import restore_library_punctuation
+    return restore_library_punctuation(progress=lambda message: context.heartbeat(message=message))
 from pathlib import Path
 
 import os
@@ -1049,6 +1065,17 @@ register_local_job(LocalJobSpec(job_type='video_study_import', title='导入 B �
                                 handler=run_video_study_import, resource_key=lambda p: 'video-study-import:' + p['video_id'],
                                 cancellable=False))
 
+register_local_job(LocalJobSpec(job_type='video_study_punctuation', title='整理字幕标点',
+    handler=run_video_study_punctuation, resource_key=lambda p: 'video-punctuation:' + p['video_id'],
+    cancellable=False))
+
+register_local_job(LocalJobSpec(job_type='video_study_punctuation_library', title='全库字幕标点检查补齐',
+    handler=run_video_study_punctuation_library, resource_key='video-punctuation-library', cancellable=False))
+
+register_local_job(LocalJobSpec(job_type='video_study_subscriptions', title='视频工坊 UP 主更新',
+                                handler=run_video_study_subscriptions,
+                                resource_key='video-study-subscriptions', cancellable=False))
+
 def run_chan_transcription(context, payload):
     from backend.core.chan_transcription import run_chan_transcription_slice
     return run_chan_transcription_slice()
@@ -1060,7 +1087,11 @@ register_local_job(LocalJobSpec(job_type='chan_transcription', title='禅课闲�
 
 def run_video_study_ocr(context, payload):
     from backend.core.video_study_ocr_jobs import run_video_study_ocr_slice
-    return run_video_study_ocr_slice()
+    result = run_video_study_ocr_slice()
+    if result.get('status') == 'corrected' and result.get('video_id'):
+        from backend.core.video_study_bilibili_import import queue_readable_subtitles
+        queue_readable_subtitles(result['video_id'])
+    return result
 
 
 register_local_job(LocalJobSpec(job_type='video_study_ocr', title='闲时画面字幕校正',

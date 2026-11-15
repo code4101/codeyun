@@ -27,7 +27,7 @@ from backend.core.codex.sessions import (
 )
 from backend.core.devices.device import BaseDevice
 from backend.db import get_session
-from backend.api.desktop_windows import WindowInput
+from backend.core.devices.window_contracts import WindowInput
 
 
 router = APIRouter()

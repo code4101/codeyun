@@ -9,7 +9,6 @@ from pydantic import BaseModel, Field
 from backend.core.access.auth import get_current_user_from_token
 from backend.core.access.feature_access_guard import require_feature_access_dependency
 from backend.core.messaging import wechat_bot_overview as overview
-from backend.core.messaging.wechat_bot_overview import default_rows, rows_to_xlsx
 from backend.models import User
 
 
@@ -65,7 +64,7 @@ def list_wechat_bots() -> dict:
     """直连聊天配置表；组头设置直接批量写入成员，不存在额外继承状态。"""
     root = overview.default_root()
     settings = overview.load_group_settings(root)
-    return {"rows": default_rows(), "options": overview.edit_options(),
+    return {"rows": overview.default_rows(), "options": overview.edit_options(),
             "group_order": overview.load_group_order(root), "group_settings": settings}
 
 
@@ -122,7 +121,7 @@ def delete_wechat_bot_group(name: str) -> dict:
 @router.get("/xlsx")
 def download_wechat_bots_xlsx() -> Response:
     return Response(
-        rows_to_xlsx(overview.grouped_rows(default_rows(), overview.load_group_order(overview.default_root()))),
+        overview.rows_to_xlsx(overview.grouped_rows(overview.default_rows(), overview.load_group_order(overview.default_root()))),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename*=UTF-8''wechat-bots.xlsx"},
     )

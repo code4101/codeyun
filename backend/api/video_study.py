@@ -20,6 +20,33 @@ def resources(user=Depends(get_current_user_from_token)):
     return {"items": list_studies()}
 
 
+class UploaderSubscription(BaseModel):
+    enabled: bool = True
+
+
+@router.get('/subscriptions')
+def list_subscriptions(user=Depends(get_current_user_from_token)):
+    from backend.core.video_study_subscriptions import subscriptions
+    return {'items': subscriptions()}
+
+
+@router.put('/subscriptions/{mid}')
+def follow_uploader(mid: int, body: UploaderSubscription, user=Depends(get_current_user_from_token)):
+    from backend.core.video_study_subscriptions import subscriptions, enqueue_subscription_check
+    try:
+        items = subscriptions(mid=mid, enabled=body.enabled)
+        run_id = enqueue_subscription_check() if body.enabled else ''
+        return {'items': items, 'run_id': run_id}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
+@router.delete('/subscriptions/{mid}')
+def unfollow_uploader(mid: int, user=Depends(get_current_user_from_token)):
+    from backend.core.video_study_subscriptions import subscriptions
+    return {'items': subscriptions(mid=mid, remove=True)}
+
+
 @router.get('/groups/chan/transcription-progress')
 def chan_progress(user=Depends(get_current_user_from_token)):
     from backend.core.chan_transcription import chan_transcription_progress

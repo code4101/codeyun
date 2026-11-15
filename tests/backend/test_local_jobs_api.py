@@ -23,7 +23,7 @@ def test_local_job_api_rejects_privileged_internal_job(client, auth_user) -> Non
 def test_local_job_api_submits_whitelisted_job(client, auth_user, monkeypatch) -> None:
     calls = []
     monkeypatch.setattr(
-        "backend.api.local_jobs.submit_local_job",
+        "backend.core.jobs.local_runtime.submit_local_job",
         lambda **kwargs: calls.append(kwargs)
         or LocalJobRun(
             id="local-api-1",

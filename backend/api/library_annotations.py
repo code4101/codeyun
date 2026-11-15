@@ -11,16 +11,17 @@ from backend.core.access.auth import get_current_active_user
 from backend.db import get_session
 from backend.models import LibraryAnnotation, LibraryBookAsset, User
 
-
-router = APIRouter()
-RICH_TEXT_RESOURCE_TYPE = "rich-text"
-SKILL_BOOK_RESOURCE_TYPE = "skill-book"
-PDF_RESOURCE_TYPE = "pdf"
-SUPPORTED_RESOURCE_TYPES = {
+from backend.core.library.reading_access import (
+    PDF_RESOURCE_TYPE,
     RICH_TEXT_RESOURCE_TYPE,
     SKILL_BOOK_RESOURCE_TYPE,
-    PDF_RESOURCE_TYPE,
-}
+    SUPPORTED_RESOURCE_TYPES,
+    require_library_user_id as _require_user_id,
+    require_library_resource_access,
+)
+
+
+router = APIRouter()
 ANNOTATION_COLORS = {"yellow", "green", "blue", "pink"}
 
 
@@ -68,54 +69,6 @@ class LibraryAnnotationPayload(BaseModel):
     position_json: dict[str, Any]
     created_at: float
     updated_at: float
-
-
-def _require_user_id(current_user: User) -> int:
-    if current_user.id is None:
-        raise HTTPException(status_code=403, detail="当前用户无效")
-    return current_user.id
-
-
-def require_library_resource_access(
-    session: Session,
-    current_user: User,
-    resource_type: str,
-    resource_id: str,
-) -> None:
-    if resource_type not in SUPPORTED_RESOURCE_TYPES:
-        raise HTTPException(status_code=400, detail="当前资源类型暂不支持批注")
-    if resource_type == SKILL_BOOK_RESOURCE_TYPE:
-        from backend.api.skill_books import (
-            SKILL_BOOK_ASSET_ID,
-            _get_local_skill_book_context,
-        )
-
-        if resource_id != SKILL_BOOK_ASSET_ID:
-            raise HTTPException(status_code=404, detail="图书不存在")
-        _get_local_skill_book_context(session, current_user)
-        return
-    if resource_type == PDF_RESOURCE_TYPE:
-        from backend.api.pdf_documents import _resolve_pdf_resource_access
-        from backend.models import PdfDocument
-
-        try:
-            pdf_id = int(resource_id)
-        except ValueError as exc:
-            raise HTTPException(status_code=404, detail="PDF 不存在") from exc
-        document = session.get(PdfDocument, pdf_id)
-        if (
-            document is None
-            or not _resolve_pdf_resource_access(
-                session,
-                document,
-                current_user,
-            ).capabilities.can_read
-        ):
-            raise HTTPException(status_code=404, detail="PDF 不存在")
-        return
-    asset = session.get(LibraryBookAsset, resource_id)
-    if asset is None or asset.owner_user_id != _require_user_id(current_user):
-        raise HTTPException(status_code=404, detail="图书不存在")
 
 
 def _normalize_color(value: str) -> str:

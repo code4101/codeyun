@@ -104,6 +104,24 @@ def submit_due(*, first_trigger_at: float, last_message_at: float, now: float, d
     return now - last_message_at >= debounce_seconds or now - first_trigger_at >= max_wait
 
 
+def scope_materials(events: list[dict], chat: dict, *, private: bool, implicit=frozenset()) -> list[dict]:
+    """Separate old conversational background from mandatory task materials.
+
+    Age is relative to the original request, preserving historical replays.
+    Exact quoted dependencies remain mandatory regardless of age; neighbouring
+    recent media retain their existing readiness checks, without keyword guesses.
+    """
+    from backend.core.messaging.wechat_content import ATTACHMENT_MAX_AGE_SECONDS
+    requests = triggers(events,chat,implicit=implicit)
+    if not requests:
+        return events
+    first = min(float(e.get('timestamp') or 0) for e in requests)
+    asked = {e['seq'] for e in requests}
+    return [{**e,'_material_background':True} if e['seq'] not in asked
+            and float(e.get('timestamp') or 0) < first-ATTACHMENT_MAX_AGE_SECONDS else e
+            for e in events]
+
+
 def select_submission(events: list[dict], chat: dict, *, cursor: int, now: float, command_seqs=frozenset(),
                       window: float = CONTEXT_WINDOW_SECONDS, min_count: int = CONTEXT_MIN_COUNT,
                       limit: int = SUBMIT_LIMIT, implicit=frozenset()) -> tuple[list[dict], int]:

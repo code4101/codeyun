@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { useUserStore } from '@/store/userStore'
 import type { PDFDocumentProxy, RenderTask, PageViewport } from 'pdfjs-dist'
 import type { TextContent } from 'pdfjs-dist/types/src/display/api'
 import PdfPageCrop from './PdfPageCrop.vue'
 import type { PageCrop } from './pdfPageCrop'
 import PdfTextAnnotationLayer from './PdfTextAnnotationLayer.vue'
+import PdfPagePreview from './PdfPagePreview.vue'
 const props = defineProps<{ document: PDFDocumentProxy; page: number; pdfId: number; revision: string; width: number; height: number; zoom: string; active: boolean; cropEnabled: boolean }>()
 const emit = defineEmits<{ crop: [crop: PageCrop]; size: [size: { width: number; height: number }]; 'text-ready': [root: HTMLElement | null]; scale: [percent: number]; 'load-error': [reason: unknown] }>()
 const canvas = ref<HTMLCanvasElement>()
@@ -12,6 +14,8 @@ const viewport = shallowRef<PageViewport | null>(null)
 const text = shallowRef<TextContent | null>(null)
 const error = ref('')
 const ready = ref(false)
+const user = useUserStore()
+const canPreview = computed(() => Boolean(user.user?.id))
 const selectionRoot = shallowRef<HTMLElement | null>(null)
 function textReady(root: HTMLElement | null) {
   selectionRoot.value = root
@@ -71,14 +75,14 @@ onBeforeUnmount(() => { version++; task?.cancel(); if (canvas.value) { canvas.va
 </script>
 <template>
   <PdfPageCrop :enabled="cropEnabled" :revision="viewport" @crop="emit('crop', $event)">
-  <canvas ref="canvas" class="continuous-canvas" :class="{ pending: !ready }" />
+  <PdfPagePreview v-if="!ready && canPreview" :pdf-id="pdfId" :page="page" :revision="revision" :width="width" :height="height" :zoom="zoom" @text-ready="textReady" />
+  <canvas ref="canvas" v-show="ready" class="continuous-canvas" />
   <PdfTextAnnotationLayer v-if="ready && text" :pdf-id="pdfId" :page-number="page" :source-revision="revision" :text-content="text" :viewport="viewport" @text-ready="textReady" />
   <div v-if="error" class="page-status">{{ error }} <button @click="retry++">重试</button></div>
-  <div v-else-if="!ready" class="page-status">第 {{ page }} 页加载中…</div>
+  <div v-else-if="!ready && !canPreview" class="page-status">第 {{ page }} 页加载中…</div>
   </PdfPageCrop>
 </template>
 <style scoped>
 .continuous-canvas { display: block; filter: var(--preview-page-filter); }
-.pending { visibility: hidden; }
 .page-status { position: absolute; top: 16px; left: 16px; color: var(--reader-muted); font-size: 12px; }
 </style>

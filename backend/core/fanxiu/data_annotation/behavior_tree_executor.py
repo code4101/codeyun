@@ -5154,28 +5154,13 @@ class BehaviorTreeExecutor(
             except Exception as exc:
                 if entry.mode != "local":
                     raise
-                state = record_mumu_adb_failure(exc, recover=True)
-                recovered = bool(state.get("recovered"))
+                # Capture is an observation inside a live Cell. A restart here
+                # destroys its GUI transaction and any pending native effect.
+                # End the attempt first; Scheduler/AI owns explicit recovery.
+                state = record_mumu_adb_failure(exc, recover=False)
                 with self._lock:
                     self._status["device_health"] = state
-                    if recovered:
-                        self._log_locked(
-                            "warning",
-                            "ADB 持续取帧失败后已恢复 MuMu 安卓容器；当前 GUI 事务作废",
-                            scope="guard",
-                            item_id="device_health",
-                        )
                     self._sync_guard_status_locked()
-                if recovered:
-                    raise FanxiuEmulatorRestartRequired(
-                        "ADB 持续取帧失败；已完整重启 MuMu，当前业务尝试作废",
-                        evidence={
-                            "reason": "adb_frame_recovery",
-                            "device_health": state,
-                            "error": str(exc),
-                        },
-                        recovery_succeeded=True,
-                    ) from exc
                 if state.get("recovery_deferred") != "frame_unusable_observation_window":
                     raise
                 elapsed = max(0.0, float(state.get("frame_unusable_elapsed_seconds") or 0.0))

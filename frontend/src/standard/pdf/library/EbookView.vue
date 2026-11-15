@@ -1238,11 +1238,11 @@ function handleReaderKeydown(event: KeyboardEvent) {
     || event.altKey
   ) return
   const target = event.target as HTMLElement | null
-  if (target?.closest('input, textarea, [contenteditable="true"]')) return
-  if (event.key === 'ArrowLeft') {
+  if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
     event.preventDefault()
     navigatePage(-1)
-  } else if (event.key === 'ArrowRight') {
+  } else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
     event.preventDefault()
     navigatePage(1)
   }

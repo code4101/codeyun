@@ -33,6 +33,36 @@ def event(seq, text, *, sender=None, name='影蕴', chat_id=GROUP, mentions=(), 
             'mentions': list(mentions), 'message_type': type_, **extra}
 
 
+def test_old_background_picture_does_not_block_a_new_text_request():
+    from backend.core.messaging.wechat_content import MessageContentResolver, required_material_error
+    old = event(1,'',type_=3,ts=T0-3*86400)
+    current = event(2,'@管家 修改这段通知说明',ts=T0)
+    selected=compose.scope_materials([old,current],chat(),private=False)
+    assert selected[0]['_material_background']
+    resolver=MessageContentResolver(clock=lambda:T0,
+        attachment_reader=lambda *a,**k:(_ for _ in ()).throw(AssertionError('不应下载历史背景图')))
+    try:
+        prepared=resolver.enrich(selected,BOT,GROUP,private=False)
+        assert not resolver.attachment_jobs
+        assert required_material_error(prepared,[current]) is None
+    finally:
+        resolver.close()
+
+
+def test_explicit_quote_keeps_original_required_even_when_it_is_old_background():
+    from backend.core.messaging.wechat_content import required_material_error
+    old=event(1,'',type_=3,ts=T0-3*86400,_material_background=True,
+              attachments={'status':'failed','kind':'image','error':'原图尚未取得'})
+    current=event(2,'@管家 分析这张引用图片',quoted_source=old)
+    assert required_material_error([current],[current])=='原图尚未取得'
+
+
+def test_historical_replay_keeps_files_from_its_original_task_window():
+    old=event(1,'附件',type_=49,ts=T0-30*86400)
+    asked=event(2,'@管家 看下这个文件',ts=T0-30*86400+30)
+    assert not any(e.get('_material_background') for e in compose.scope_materials([old,asked],chat(),private=False))
+
+
 def test_group_requires_mention_native_or_text():
     c = chat()
     assert compose.triggers([event(1, '大家好')], c) == []

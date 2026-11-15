@@ -71,7 +71,7 @@ def test_build_rows_tolerates_missing_files(tmp_path):
 
 def test_wechat_bots_api_requires_admin(client, tmp_path, monkeypatch):
     root, codex = _root(tmp_path, monkeypatch)
-    monkeypatch.setattr(wechat_bots, 'default_rows', lambda: overview.build_rows(root, codex_config=codex))
+    monkeypatch.setattr(overview, 'default_rows', lambda: overview.build_rows(root, codex_config=codex))
     with _user():
         response = client.get('/api/wechat-bots')
         xlsx = client.get('/api/wechat-bots/xlsx')

@@ -25,8 +25,9 @@ const props = defineProps<{
   pageNumber: number
   sourceRevision: string
   preferOcr?: boolean
+  imageAligned?: boolean
   textContent: TextContent | null
-  viewport: PageViewport | null
+  viewport: PageViewport | Pick<PageViewport, 'width' | 'height' | 'rotation'> | null
 }>()
 const emit = defineEmits<{ 'text-ready': [root: HTMLElement | null] }>()
 
@@ -72,7 +73,7 @@ function beginSelection(event: MouseEvent) {
     gesture = {x: event.clientX, y: event.clientY, moved: false}
     const root = layerRef.value
     if (event.detail <= 1 && root && ocrResult && props.viewport && root.querySelector('.ocr-selectable-text')) {
-      hitTest = createOcrHitTest(root, ocrResult.geometry, props.viewport)
+      hitTest = createOcrHitTest(root, ocrResult.geometry, ocrViewport(props.viewport, ocrResult))
       const caret = hitTest(event.clientX, event.clientY)
       if (caret) {
         event.preventDefault()
@@ -241,6 +242,11 @@ function applyAnnotations() {
   }
 }
 
+function ocrViewport(viewport: Pick<PageViewport, 'width' | 'height' | 'rotation'>, result: PdfPageOcr) {
+  // Server-rendered previews and OCR already share the rotated image coordinates.
+  return props.imageAligned ? { width: viewport.width, height: viewport.height, rotation: result.geometry.rotation } : viewport
+}
+
 async function renderLayer() {
   clearTimeout(retryTimer)
   if (ownsSelection()) window.getSelection()?.removeAllRanges()
@@ -267,11 +273,11 @@ async function renderLayer() {
     ocrController = controller
     ocrStatus.value = 'loading'
     try {
-      const result = key === ocrKey && ocrResult ? ocrResult : await getPdfPageOcr(props.pdfId, props.pageNumber, controller.signal)
+      const result = key === ocrKey && ocrResult ? ocrResult : await getPdfPageOcr(props.pdfId, props.pageNumber, controller.signal, props.sourceRevision)
       if (sequence !== renderSequence) return
       ocrKey = key
       ocrResult = result
-      renderOcrSelection(root, result, viewport)
+      renderOcrSelection(root, result, ocrViewport(viewport, result))
       ocrStatus.value = 'idle'
       retryAttempts = 0
       applyAnnotations()
@@ -291,6 +297,7 @@ async function renderLayer() {
   }
   ocrController?.abort()
   ocrStatus.value = 'idle'
+  if (!('clone' in viewport)) return
   const nextLayer = new TextLayer({
     textContentSource: content,
     container: root,
@@ -530,8 +537,8 @@ onBeforeUnmount(() => {
       :x="rect.x" :y="rect.y" :width="rect.width" :height="rect.height" />
   </svg>
   <div v-if="ocrStatus !== 'idle'" class="pdf-ocr-status">
-    <span v-if="ocrStatus === 'loading'">正在准备可选文字…</span>
-    <button v-else type="button" @click="renderLayer">文字识别失败，重试</button>
+    <span v-if="ocrStatus === 'loading'">文字层加载中…</span>
+    <button v-else type="button" @click="renderLayer">文字层加载失败，重试</button>
   </div>
   <Teleport to="body">
     <div

@@ -76,6 +76,7 @@ from backend.plugins.extensions import plugin_values
 TaskAction = Callable[[], Any]
 from backend.core.chan_transcription import TASK_KEY as CHAN_TRANSCRIPTION_TASK_KEY, enqueue_chan_transcription
 from backend.core.video_study_ocr_jobs import TASK_KEY as VIDEO_STUDY_OCR_TASK_KEY, enqueue_video_study_ocr
+from backend.core.video_study_subscriptions import TASK_KEY as VIDEO_SUBSCRIPTIONS_TASK_KEY, enqueue_subscription_check
 CODEX_DIARY_RUN_TIME = "00:10"
 ATTENDANCE_SUMMARY_RUN_TIME = "00:00"
 STORAGE_ANALYSIS_RUN_TIME = "01:00"
@@ -153,6 +154,7 @@ class BackgroundTaskSpec:
 
 
 DEFAULT_ENABLED_TASK_KEYS: set[str] = {
+    VIDEO_SUBSCRIPTIONS_TASK_KEY,
     WECHAT_UNREAD_TASK_KEY,
     VIDEO_STUDY_OCR_TASK_KEY,
     NOTE_MAINTENANCE_TASK_KEY,
@@ -250,6 +252,8 @@ def _storage_analysis_schedule_policy() -> dict[str, Any]:
 
 
 def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | None:
+    if task_key == VIDEO_SUBSCRIPTIONS_TASK_KEY:
+        return _job_schedule_policy({'type': 'daily', 'time': '00:00'}, retry_minutes=30)
     if task_key == CHAN_TRANSCRIPTION_TASK_KEY:
         return _job_schedule_policy({'type': 'interval', 'minutes': 1, 'anchor': 'last_finish'})
     if task_key == VIDEO_STUDY_OCR_TASK_KEY:
@@ -795,6 +799,9 @@ def enqueue_desktop_layout_alignment() -> str:
 
 
 BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
+    BackgroundTaskSpec(key=VIDEO_SUBSCRIPTIONS_TASK_KEY, title='视频工坊 UP 主更新', category='媒体',
+        description='检查已订阅 UP 主的新投稿，增量导入视频工坊；保留当前观看位置和手工目录。',
+        schedule_label='每天 00:00', retry_label='失败后 30 分钟重试', action=enqueue_subscription_check),
     BackgroundTaskSpec(key=CHAN_TRANSCRIPTION_TASK_KEY, title='禅课闲时字幕补齐', category='媒体',
         description='资源空闲时逐段识别禅课，120 秒音频一个检查点；保留人工修订，可禁用暂停。',
         schedule_label='每分钟检查资源', retry_label='失败后按队列退避', action=enqueue_chan_transcription),

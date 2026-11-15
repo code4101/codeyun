@@ -183,7 +183,7 @@ def conversation_identity(user_id: int, scope: ConversationScope) -> str:
 @router.get("/conversation", response_model=ConversationPage)
 def read_conversation(scope: ConversationScope = Depends(), session: Session = Depends(get_session),
                       current_user: User = Depends(get_current_active_user)):
-    from backend.api.library_annotations import require_library_resource_access
+    from backend.core.library.reading_access import require_library_resource_access
     from backend.models import LibraryQaConversation
     require_library_resource_access(session, current_user, scope.resource_type, scope.resource_id)
     row = session.get(LibraryQaConversation, conversation_identity(current_user.id, scope))
@@ -198,7 +198,7 @@ def save_conversation(payload: ConversationWrite, session: Session = Depends(get
     import time
     from sqlalchemy import update
     from sqlalchemy.exc import IntegrityError
-    from backend.api.library_annotations import require_library_resource_access
+    from backend.core.library.reading_access import require_library_resource_access
     from backend.models import LibraryQaConversation
     require_library_resource_access(session, current_user, payload.resource_type, payload.resource_id)
     identity = conversation_identity(current_user.id, payload)

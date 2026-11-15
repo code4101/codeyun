@@ -2,10 +2,8 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from .accounts import register as register_admin_accounts_standard_feature
-from .images import register as register_admin_images_standard_feature
+from backend.api.admin import device_control_router
 
 
 def register(app: FastAPI) -> None:
-    register_admin_accounts_standard_feature(app)
-    register_admin_images_standard_feature(app)
+    app.include_router(device_control_router, prefix="/api/admin", tags=["admin"])

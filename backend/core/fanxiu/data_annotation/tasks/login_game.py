@@ -166,7 +166,24 @@ class LoginGameTaskMixin:
             # Login is also the post-restart cleanup transaction. Use the
             # canonical layered recognizer so ordinary popup nodes are handled
             # and recognition repeats before the login state machine proceeds.
-            _wait_scene_match = yield from context.wait_scene(self.login_game_scene_ids, label='登录游戏：识别当前场景', wait=5.0, required=False)
+            try:
+                _wait_scene_match = yield from context.wait_scene(self.login_game_scene_ids, label='登录游戏：识别当前场景', wait=5.0, required=False)
+            except Exception as exc:
+                # A verified restart can briefly render a completely black
+                # startup-video frame. It is neither a login terminal nor
+                # evidence for another VM restart. Keep the original bounded
+                # progress budget and let the Scheduler own app recovery.
+                if ("ADB截图疑似黑屏" not in str(exc)
+                        or not mumu_device_startup_grace_state().get("login_required")):
+                    raise
+                elapsed = progress.observe("startup_black_frame", time.monotonic())
+                if elapsed >= loading_timeout:
+                    raise FanxiuLoginStalled(
+                        f"登录游戏：重启后连续 {elapsed:.0f}s 黑屏；结束 Cell 后按持久化预算恢复游戏"
+                    ) from exc
+                self._log("wait", f"登录游戏：等待启动黑帧恢复 {elapsed:.0f}/{loading_timeout:.0f}s")
+                yield from context.wait_action_settle(loading_poll)
+                continue
             (scene_id, score, frame) = (
                 (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
                 if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")

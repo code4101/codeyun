@@ -149,6 +149,29 @@ def test_unrelated_codex_configuration_error_is_not_silently_overridden(monkeypa
         client.open_thread(None, "daily")
 
 
+def test_archived_configured_thread_is_unarchived_then_resumed_in_place(monkeypatch):
+    from backend.core.codex.wechat_agent import CodexWechatClient
+    client, calls = CodexWechatClient(), []
+    monkeypatch.setattr(client,'start',lambda:None)
+    def rpc(method,params):
+        calls.append((method,dict(params)))
+        if len(calls)==1:
+            raise RuntimeError("Codex thread/resume: session old is archived. Run codex unarchive old")
+        return {'thread':{'id':'old'}}
+    monkeypatch.setattr(client,'rpc',rpc)
+    assert client.open_thread('old','群机器人')=='old'
+    assert [m for m,_ in calls]==['thread/resume','thread/unarchive','thread/resume']
+    assert calls[1][1]=={'threadId':'old'} and calls[0][1]==calls[2][1]
+
+
+def test_archive_error_for_another_thread_does_not_restore_it(monkeypatch):
+    from backend.core.codex.wechat_agent import CodexWechatClient
+    client=CodexWechatClient();monkeypatch.setattr(client,'start',lambda:None)
+    monkeypatch.setattr(client,'rpc',lambda *a,**k:(_ for _ in ()).throw(RuntimeError('session other is archived.')))
+    with pytest.raises(RuntimeError,match='other'):
+        client.open_thread('old','群机器人')
+
+
 def test_desktop_writer_conflict_forks_history_instead_of_retrying_resume(monkeypatch):
     from backend.core.codex.wechat_agent import CodexWechatClient
     client, calls = CodexWechatClient(), []

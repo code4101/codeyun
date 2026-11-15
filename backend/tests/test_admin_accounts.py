@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine, select
 
-from backend.api import admin as admin_api
+from backend.api import admin_accounts as admin_api
 from backend.core.access.auth import verify_password
 from backend.models import AppSetting, User
 
@@ -65,7 +65,7 @@ def test_admin_accounts_lists_all_accounts_for_superuser():
         session.commit()
 
     app = FastAPI()
-    app.include_router(admin_api.router, prefix="/api/admin")
+    app.include_router(admin_api.router, prefix="/api/admin/accounts")
 
     def override_get_session():
         with Session(engine) as session:
@@ -139,7 +139,7 @@ def test_admin_can_create_account():
     User.__table__.create(engine, checkfirst=True)
 
     app = FastAPI()
-    app.include_router(admin_api.router, prefix="/api/admin")
+    app.include_router(admin_api.router, prefix="/api/admin/accounts")
 
     def override_get_session():
         with Session(engine) as session:
@@ -222,7 +222,7 @@ def test_admin_can_reset_account_password_and_plaintext():
         session.commit()
 
     app = FastAPI()
-    app.include_router(admin_api.router, prefix="/api/admin")
+    app.include_router(admin_api.router, prefix="/api/admin/accounts")
 
     def override_get_session():
         with Session(engine) as session:
@@ -288,7 +288,7 @@ def test_admin_can_update_account_profile():
         session.commit()
 
     app = FastAPI()
-    app.include_router(admin_api.router, prefix="/api/admin")
+    app.include_router(admin_api.router, prefix="/api/admin/accounts")
 
     def override_get_session():
         with Session(engine) as session:
@@ -368,7 +368,7 @@ def test_admin_cannot_remove_last_superuser_role():
         session.commit()
 
     app = FastAPI()
-    app.include_router(admin_api.router, prefix="/api/admin")
+    app.include_router(admin_api.router, prefix="/api/admin/accounts")
 
     def override_get_session():
         with Session(engine) as session:

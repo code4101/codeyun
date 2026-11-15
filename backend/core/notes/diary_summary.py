@@ -1,7 +1,28 @@
 """Bound diary model inputs without discarding turns or the ends of answers."""
 
 import json
+import re
 from typing import Any
+
+
+def format_diary_duration(minutes: int) -> str:
+    """Use hours from 60 minutes onward, retaining the exact minute remainder."""
+    minutes = max(0, int(minutes))
+    hours, remaining = divmod(minutes, 60)
+    if not hours:
+        return f'{minutes}分钟'
+    return f'{hours}小时' + (f'{remaining}分钟' if remaining else '')
+
+
+def normalize_report_durations(content: str) -> str:
+    """Repair generated source footers only; durations inside prose stay intact."""
+    def footer(match):
+        text = match[0]
+        split = text.rfind('</a>') + len('</a>') if '</a>' in text else 0
+        tail = re.sub(r'(轮\s*[·；;]\s*(?:运行\s*|约\s*)?)(\d+)\s*分钟',
+                      lambda m: m[1] + format_diary_duration(int(m[2])), text[split:])
+        return text[:split] + tail
+    return re.sub(r'<p>\s*(?:灵网\s*[·；]|<strong>来源</strong>).*?</p>', footer, content, flags=re.S)
 
 
 def batch_diary_records(

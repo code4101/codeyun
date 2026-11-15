@@ -174,6 +174,7 @@ def test_watchdog_fallback_uses_pythonw_dev_on_windows(monkeypatch, tmp_path):
 
 
 def test_watchdog_detached_dev_defaults_to_outer_backend_reload(tmp_path, monkeypatch):
+    monkeypatch.setattr(codeyun_watchdog, "PROJECT_ROOT", tmp_path)
     captured = {}
 
     class FakeProcess:
@@ -213,7 +214,7 @@ def test_codeyun_instance_summary_avoids_duplicate_state_fields():
     }
 
 
-def test_terminate_dev_processes_keeps_watchdog_child(tmp_path, monkeypatch):
+def test_terminate_dev_processes_keeps_independent_children(tmp_path, monkeypatch):
     class FakeProcess:
         def __init__(self, pid, children=None, watchdog=False):
             self.pid = pid
@@ -233,19 +234,61 @@ def test_terminate_dev_processes_keeps_watchdog_child(tmp_path, monkeypatch):
 
     backend_child = FakeProcess(101)
     watchdog_child = FakeProcess(102, watchdog=True)
-    dev_proc = FakeProcess(100, [backend_child, watchdog_child])
+    runtime_child = FakeProcess(103)
+    dev_proc = FakeProcess(100, [backend_child, watchdog_child, runtime_child])
 
     monkeypatch.setattr(codeyun_watchdog, "list_dev_component_processes", lambda: [{"pid": 100}])
     monkeypatch.setattr(codeyun_watchdog.psutil, "Process", lambda pid: dev_proc)
-    monkeypatch.setattr(codeyun_watchdog.psutil, "wait_procs", lambda processes, timeout: (list(processes), []))
-    monkeypatch.setattr(codeyun_watchdog, "_matches_watchdog", lambda proc: bool(getattr(proc, "watchdog", False)))
+    monkeypatch.setattr(codeyun_watchdog.psutil, "wait_procs", lambda processes, timeout: ([], list(processes)))
+    monkeypatch.setattr(codeyun_watchdog, "_matches_codeyun_dev", lambda proc: proc.pid in {100, 101})
 
     stopped = codeyun_watchdog.terminate_dev_processes(0.1, tmp_path / "watchdog.log")
 
     assert stopped == [100]
     assert backend_child.terminated is True
     assert watchdog_child.terminated is False
+    assert runtime_child.terminated is False
+    assert runtime_child.killed is False
+    assert watchdog_child.killed is False
+    assert backend_child.killed is True
     assert dev_proc.terminated is True
+
+
+def test_real_independent_child_survives_host_cleanup(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    import time
+
+    marker = tmp_path / "child.pid"
+    worker = '''import subprocess,sys,time
+from pathlib import Path
+child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)'],
+    stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+    creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+Path(sys.argv[1]).write_text(str(child.pid))
+time.sleep(60)
+'''
+    # Bypass the Windows venv launcher so the test owns exactly these two PIDs.
+    host = subprocess.Popen([getattr(sys, "_base_executable", sys.executable), "-c", worker, str(marker)],
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    child = None
+    try:
+        deadline = time.monotonic() + 10
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(.05)
+        child = codeyun_watchdog.psutil.Process(int(marker.read_text()))
+        assert child.ppid() == host.pid
+        monkeypatch.setattr(codeyun_watchdog, "list_dev_component_processes", lambda: [{"pid": host.pid}])
+        codeyun_watchdog.terminate_dev_processes(2, tmp_path / "watch.log")
+        host.wait(timeout=5)
+        assert child.is_running()
+    finally:
+        if host.poll() is None:
+            host.terminate()
+        host.wait(timeout=5)
+        if child is not None and child.is_running():
+            child.terminate()
+            child.wait(timeout=5)
 
 
 def test_terminate_dev_processes_ignores_vanished_pid(tmp_path, monkeypatch):

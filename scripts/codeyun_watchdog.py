@@ -305,6 +305,12 @@ def summarize_codeyun_dev_instance(dev_component_processes: list[dict[str, Any]]
 
 
 def terminate_dev_processes(timeout: float, log_path: Path) -> list[int]:
+    """Stop Web components only; ancestry does not imply lifecycle ownership.
+
+    Independent services can retain a Web process as their OS parent even after
+    breaking out of its Windows job. Never terminate those descendants merely
+    because a supervisor is being replaced.
+    """
     if psutil is None:
         _log(log_path, "psutil is unavailable; cannot clean stale dev processes.")
         return []
@@ -322,7 +328,7 @@ def terminate_dev_processes(timeout: float, log_path: Path) -> list[int]:
         try:
             stopped.append(int(proc.pid))
             for child in proc.children(recursive=True):
-                if _matches_watchdog(child):
+                if not _matches_codeyun_dev(child):
                     continue
                 try:
                     child.terminate()
@@ -336,7 +342,7 @@ def terminate_dev_processes(timeout: float, log_path: Path) -> list[int]:
     for proc in alive:
         try:
             for child in proc.children(recursive=True):
-                if _matches_watchdog(child):
+                if not _matches_codeyun_dev(child):
                     continue
                 try:
                     child.kill()
@@ -377,7 +383,13 @@ def start_detached_dev(log_path: Path, stdout_path: Path, stderr_path: Path) -> 
     env = os.environ.copy()
     env.setdefault("PYTHONUTF8", "1")
     env.setdefault("PYTHONIOENCODING", "utf-8")
-    env["CODEYUN_DEV_BACKEND_RELOAD_MODE"] = os.getenv(WATCHDOG_BACKEND_RELOAD_MODE_ENV, "outer").strip() or "outer"
+    # Persist the watchdog's own launch policy in .env; do not inherit an
+    # unrelated caller's DEV mode. Recovery must not silently undo staged mode.
+    from dotenv import dotenv_values
+    configured_mode = os.getenv(WATCHDOG_BACKEND_RELOAD_MODE_ENV)
+    if configured_mode is None:
+        configured_mode = dotenv_values(PROJECT_ROOT / ".env").get(WATCHDOG_BACKEND_RELOAD_MODE_ENV)
+    env["CODEYUN_DEV_BACKEND_RELOAD_MODE"] = str(configured_mode or "outer").strip() or "outer"
     with stdout_path.open("ab") as stdout_file, stderr_path.open("ab") as stderr_file:
         stdout_file.write(f"\n[{_now()}] CodeYun watchdog detached start: {' '.join(command)}\n".encode("utf-8"))
         proc = popen_service(

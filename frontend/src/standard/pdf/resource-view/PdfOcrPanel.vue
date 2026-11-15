@@ -144,7 +144,7 @@ async function load(): Promise<void> {
   result.value = null
 
   try {
-    const data = await getPdfPageOcr(props.pdfId, props.page, ctrl.signal)
+    const data = await getPdfPageOcr(props.pdfId, props.page, ctrl.signal, props.revision)
     if (gen !== generation) return
     cacheSet(key, data)
     result.value = data

@@ -1036,9 +1036,11 @@ def _close_auto_terminal(context: Any, scene_id: int | None) -> Iterator[Any]:
             (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
             if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
         )
-        if observed == 657:
+        if observed in {657, 742}:
+            # The result mask has closed even when a new defeat notice wins
+            # the next frame. Settlement owns that independent interruption.
             return
-    raise RuntimeError("兽渊#382完成页点击关闭后仍未离开")
+    raise RuntimeError(f"兽渊完成页关闭后未到达探查页：实际场景#{observed}；保留已完成批次，禁止重放")
 
 
 def stop_stalled_beast_abyss_batch(context: Any, activity_id: str, *, expected_batch_id: str) -> Iterator[Any]:
@@ -1146,9 +1148,17 @@ def retire_beast_abyss_lost_session_batch(context: Any, activity_id: str, *, exp
             raise RuntimeError("兽渊存在可恢复结算或停止证据，应使用原恢复入口")
         after, budget = _read_ledger(activity, _load_detail(activity_id))
     progress = read_beast_abyss_auto_progress_snapshot()
-    if (progress.get("auto_requested") or progress.get("requested_explores") is not None
+    if (progress.get("requested_explores") is not None
             or progress.get("dispatched_explores") is not None):
         raise RuntimeError("兽渊原生批次计数仍存在或正在运行，不能归档为会话丢失")
+    # OpenAutoCheck (999) is server-persisted and survives process death;
+    # the client counters/timers do not. HelpView creates a fresh run only
+    # after setting both counters and explicitly opening StopAutoView. An
+    # orphaned flag is not a live batch. Require the real idle page and no
+    # visible stop control as independent proof; never toggle native memory.
+    idle = yield from context.wait_scene_exact([657], timeout=10.0)
+    if context.shape_visible(657, '停止自动').check(context, idle.frame_data_url).matched:
+        raise RuntimeError('兽渊仍有可见停止自动控件，保留未结批次')
     before = _ledger_from_dict(marker["before"])
     if (after.activity_instance_id != before.activity_instance_id
             or after.cumulative_currency < before.cumulative_currency
@@ -1156,6 +1166,7 @@ def retire_beast_abyss_lost_session_batch(context: Any, activity_id: str, *, exp
         raise RuntimeError("兽渊会话恢复的实例或累计事实不一致")
     archived = {**marker, "terminal_reason": "session_counters_lost",
                 "completed_explores": None, "recovery_progress": progress,
+                "orphaned_auto_flag": bool(progress.get('auto_requested')),
                 "recovery_resources": _jsonable_dataclass(after),
                 "recovery_wallet": budget["baseline"]["wallet"]}
     with Session(engine) as session:
@@ -1418,12 +1429,12 @@ def _execute_or_recover_auto_batch(
         # A player can defeat us just after the completed-result dialog was
         # closed. That independent #742 overlay must be consumed before the
         # original batch ledger is read; it never authorizes another batch.
-        settlement_landing = yield from context.wait_scene([657, 742], wait=10.0,
+        settlement_landing = yield from context.wait_scene_exact([657, 742], timeout=10.0,
                                       label="兽渊批次：在探查页读取结算资源")
         if settlement_landing.scene_id == 742:
             from .beast_abyss_native_auto import dismiss_beast_abyss_defeat
             yield from dismiss_beast_abyss_defeat(context)
-            yield from context.wait_scene([657], wait=10.0,
+            yield from context.wait_scene_exact([657], timeout=10.0,
                                           label="兽渊批次：被击败提示关闭后核对探查页")
         after, after_budget = _read_ledger(activity, detail)
         challenge_config = dict(after_budget["count_configs"][2])
@@ -1756,6 +1767,16 @@ def execute_beast_abyss_formal_checkpoint(
             raise InterruptedError()
         detail = _load_detail(activity.id)
         if pending:
+            if pending.get("terminal_confirmed") and pending.get("after") is None:
+                # A process/UI recovery can discard the result page after its
+                # native completion was durably sealed. Re-enter this exact
+                # occurrence to read its ledger; never configure/start again.
+                landing = yield from context.wait_scene([657, 382, 742], wait=5.0, required=False)
+                if landing is None or landing.scene_id not in {657, 382, 742}:
+                    yield from _enter_beast_abyss_occurrence_home(
+                        context, occurrence, label="兽渊已完成批次：恢复结算页面",
+                        anchor=datetime.now().astimezone())
+                    yield from enter_beast_abyss_explore(context, DEFAULT_BEAST_ABYSS_NATIVE_AUTO_ASSETS)
             request = BeastAbyssNativeAutoRequest(auto_use_explore_items=True, measurement=False,
                 fast_auto=bool(dict(pending.get("settings") or {}).get("fast_auto", True)),
                 skip_animation=bool(dict(pending.get("settings") or {}).get("skip_animation", True)),
@@ -1973,7 +1994,8 @@ def execute_beast_abyss_formal_checkpoint(
                     "message": "普通模式单次原子批次已真实结算；下一档缺口仍待按新实测重算"}
     if not payload.get("stay_in_activity"):
         yield from context.go_scene(34)
-    return {"status": "retained", "outcome": "pass", "achieved": False,
+    return {"status": "pending", "outcome": "pass", "achieved": False,
+            "retry_at": datetime.fromtimestamp(time.time() + 30).astimezone().isoformat(),
             "message": "兽渊本次逐档轮数达到安全上限，保留完整批次后重规划"}
 
 

@@ -71,7 +71,7 @@ async function recognize(page:number) {
   const version = generation
   recognizing.value = page
   try {
-    await getPdfPageOcr(props.pdfId, page, controller?.signal)
+    await getPdfPageOcr(props.pdfId, page, controller?.signal, props.revision)
     const [result] = await getPdfReadingPages(props.pdfId, page, page, controller?.signal)
     if (version === generation) pages.value = pages.value.map(p => p.page === page ? result : p)
   } catch { if (version === generation) error.value = '识别失败，请稍后重试' }

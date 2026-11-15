@@ -17,7 +17,7 @@ def study_directory(video_id: str) -> Path:
     return get_settings().data_dir / "video-study" / video_id
 
 
-def load_study(video_id: str) -> dict:
+def load_study(video_id: str, *, readable: bool = True) -> dict:
     directory = study_directory(video_id)
     media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
     transcript = (json.loads((directory / "subtitles.json").read_text(encoding="utf-8"))
@@ -40,6 +40,9 @@ def load_study(video_id: str) -> dict:
         for original, aligned in zip(transcript['segments'], timing):
             if original['text'] == aligned['text']:
                 original['fragments'] = aligned['fragments']
+    if readable:
+        from backend.core.video_study_punctuation import apply_punctuation
+        transcript = {**transcript, 'segments': apply_punctuation(directory, transcript['segments'])}
     return {"id": video_id, "title": media["title"], "duration": media["duration"],
             "source_type": "local" if video_id.startswith("local-") else "bilibili",
             "source_url": "" if video_id.startswith("local-") else f"https://www.bilibili.com/video/{video_id}/",

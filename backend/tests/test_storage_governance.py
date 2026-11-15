@@ -8,7 +8,7 @@ from sqlmodel import SQLModel, Session, create_engine, select
 from sqlalchemy.pool import StaticPool
 
 from backend import db
-from backend.api import admin
+from backend.api import admin_storage
 from backend.core.access.auth import get_current_user_from_token
 from backend.core.resources import storage_governance as governance
 from backend.core.jobs import scheduler
@@ -27,7 +27,7 @@ def host(monkeypatch,tmp_path):
     cleanups=[]
     monkeypatch.setattr(governance,'run_resource_backup_storage_cleanup',lambda **kw:cleanups.append(kw) or {'ok':True})
     actor=SimpleNamespace(is_active=True,is_superuser=True)
-    app=FastAPI();app.include_router(admin.images_router,prefix='/admin')
+    app=FastAPI();app.include_router(admin_storage.router,prefix='/admin/storage')
     app.dependency_overrides[get_current_user_from_token]=lambda:actor
     with Session(engine) as session:
         app.dependency_overrides[db.get_session]=lambda:session
