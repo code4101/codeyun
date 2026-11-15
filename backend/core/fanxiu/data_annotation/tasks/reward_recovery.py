@@ -32,6 +32,7 @@ def finish_submitted_free_recovery(context):
     if match.scene_id == REWARD_OVERLAY_SCENE:
         match = yield from context.wait_click_then_scene(
             REWARD_OVERLAY_SCENE, "继续", 794, timeout=15,
+            allow_already_at_target=True,
             label="找回：关闭奖励过场并确认结果页",
         )
     yield from context.wait_click_then_scene(

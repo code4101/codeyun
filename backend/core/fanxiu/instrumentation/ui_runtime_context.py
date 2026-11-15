@@ -956,14 +956,20 @@ def read_ui_runtime_snapshot(
             # cannot observe a panel allocated outside the cached regions.
             cause: BaseException | None = exc
             seen: set[int] = set()
-            unmapped = False
+            refresh_maps = False
             while cause is not None and id(cause) not in seen:
                 seen.add(id(cause))
-                if isinstance(cause, FanxiuRuntimeMemoryError) and cause.code == "memory_address_unmapped":
-                    unmapped = True
+                if isinstance(cause, FanxiuRuntimeMemoryError) and cause.code in {
+                    "memory_address_unmapped", "memory_read_failed",
+                }:
+                    refresh_maps = True
                     break
                 cause = cause.__cause__
-            if unmapped:
+            # A cached mapping may still contain the requested address while
+            # a prefetched 64 KiB block is no longer fully readable. That is a
+            # short read, not an address-lookup miss. Refresh maps before the
+            # existing single retry; discard all first-observation bytes.
+            if refresh_maps:
                 _refresh_context_maps(context)
         finally:
             _LOGGER.debug(

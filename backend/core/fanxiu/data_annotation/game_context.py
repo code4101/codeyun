@@ -977,6 +977,7 @@ class BehaviorTreeContext(XianqiaoTrialActions, AutomationContext):
         checking its window.
         """
         before_click = options.pop("before_click", None)
+        already_at_target_ids = tuple(options.pop("_already_at_target_ids", ()))
         if before_click is not None and not callable(before_click):
             raise TypeError("before_click must be callable")
         source_info = options.pop("_source_info", None)
@@ -1000,11 +1001,16 @@ class BehaviorTreeContext(XianqiaoTrialActions, AutomationContext):
         # caller's expected source view never owns an overlapping popup ID;
         # Layer 0 must clear interruptions before this click may proceed.
         guarded_match = yield from self.wait_scene(
-            [view],
+            [view, *already_at_target_ids],
             wait=timeout,
             label=f"{label}：点击前守护",
         )
         guarded_scene_id = int(getattr(guarded_match, "id", guarded_match))
+        if guarded_scene_id in already_at_target_ids:
+            # Explicitly requested only by wait_click_then_scene: a transient
+            # source may disappear during the mandatory fresh click guard.
+            # No click or before_click submission is made at the destination.
+            return
         if guarded_scene_id != int(view.id):
             raise SceneClickMismatch(
                 f"{label}：点击前场景为 #{guarded_scene_id}，不是预期 #{view.id}，拒绝点击",
@@ -1216,6 +1222,7 @@ class BehaviorTreeContext(XianqiaoTrialActions, AutomationContext):
         wait_leave: bool = False,
         retry_if_source_remains: bool = True,
         max_clicks: int = 2,
+        allow_already_at_target: bool = False,
         **options: Any,
     ) -> View:
         """Click ``shape`` on ``frame`` then wait for one exact declared target.
@@ -1227,6 +1234,12 @@ class BehaviorTreeContext(XianqiaoTrialActions, AutomationContext):
         so they are recognized cheaply instead of falling to global L2. A
         limited re-click only happens after the wait budget expires and a fresh
         observation still confirms the source scene.
+
+        ``allow_already_at_target`` is for dismissing transient receipts: if
+        the mandatory pre-click guard already sees a declared destination,
+        skip the obsolete click and still verify that exact destination. It
+        does not prove any preceding purchase/claim; the caller must verify
+        its business effect separately. Defaults to strict source matching.
         """
         source_view = self.resolve_view_selector(frame)
         if source_view is None:
@@ -1261,6 +1274,10 @@ class BehaviorTreeContext(XianqiaoTrialActions, AutomationContext):
             target_ids = list(declared_target_ids)
         if not target_ids and not wait_leave:
             raise RuntimeError(f"点击 #{source_view.id or '?'}「{self._shape_path(target_shape)}」后缺少目标场景；请显式传入目标或补 sceneJumpTarget")
+        if allow_already_at_target:
+            if not target_ids or options.get("before_click") is not None:
+                raise ValueError("allow_already_at_target requires explicit destinations and no action submission guard")
+            options["_already_at_target_ids"] = tuple(target_ids)
         wait_label = label or (
             f"点击后等待离开 #{source_view.id or '?'}"
             if wait_leave and not target_ids

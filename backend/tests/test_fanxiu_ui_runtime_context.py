@@ -277,7 +277,8 @@ def test_projection_retry_is_bounded_and_does_not_swallow_programming_error(monk
 
 
 @pytest.mark.parametrize("concurrent_observation", [False, True])
-def test_snapshot_mapping_recovery_replaces_only_maps_and_observation(monkeypatch, concurrent_observation):
+@pytest.mark.parametrize("failure_code", ["memory_address_unmapped", "memory_read_failed"])
+def test_snapshot_mapping_recovery_replaces_only_maps_and_observation(monkeypatch, concurrent_observation, failure_code):
     binding = _binding()
     first = UiRuntimeContext(_fresh_memory(binding), object(), binding, {}, "hot")
     fresh_regions = (MemoryRegion(0x1000, 0x3000, "r--p", "x"),)
@@ -308,7 +309,7 @@ def test_snapshot_mapping_recovery_replaces_only_maps_and_observation(monkeypatc
                 ui_runtime_context._binding_cache = replace(
                     binding, key_addresses={**binding.key_addresses, "concurrent_key": 0x1234},
                 )
-            raise FanxiuRuntimeMemoryError("new hash nodes", code="memory_address_unmapped")
+            raise FanxiuRuntimeMemoryError("mapping miss or short prefetch", code=failure_code)
         assert context.binding.components_address == binding.components_address
         assert context.memory.regions == fresh_regions
         assert context.memory._read_cache == {}
