@@ -188,7 +188,11 @@
             @click="reloadContentUrl"
           >重新加载</el-button>
         </div>
-        <PdfContinuousReader v-else-if="sectionRange && pdfDocument && documentDetail" v-show="readingView === 'pdf'" ref="continuousReader"
+        <PdfFacingPages v-else-if="immersive && pageColumns === 2 && pdfDocument && documentDetail" v-show="readingView === 'pdf'"
+          :document="pdfDocument" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''"
+          :page="currentPage" :crop-enabled="cropEnabled"
+          @text-ready="searchSurface = $event ? { root: $event } : null" @scale="renderedZoomPercent = $event" />
+        <PdfContinuousReader v-else-if="!immersive && sectionRange && pdfDocument && documentDetail" v-show="readingView === 'pdf'" ref="continuousReader"
           :document="pdfDocument" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''"
           :start="sectionRange.start" :end="sectionRange.end" :page="currentPage" :zoom="zoom" :crop-enabled="cropEnabled"
           @page="handleContinuousPage" @text-ready="searchSurface = $event ? { root: $event } : null" @scale="renderedZoomPercent = $event" />
@@ -257,6 +261,8 @@ import { libraryReaderThemeClass } from '../library/readerTheme'
 import { useReaderTreeSplit } from '../library/useReaderTreeSplit'
 import { pdfChapterOutline } from './pdfChapterOutline'
 import PdfContinuousReader from './PdfContinuousReader.vue'
+import PdfFacingPages from './PdfFacingPages.vue'
+import { spreadStart, turnSpread, useReaderPresentation } from '../library/readerPresentation'
 import PdfPageCrop from './PdfPageCrop.vue'
 import { pdfSectionRange } from './pdfSectionRange'
 import ReaderLayout from '../library/ReaderDockLayout.vue'
@@ -326,6 +332,10 @@ import {
 GlobalWorkerOptions.workerSrc = `${pdfWorkerUrl}?module-mime=1`;
 
 const route = useRoute();
+const presentation = useReaderPresentation()
+const immersive = computed(() => presentation?.active.value ?? false)
+const pageColumns = computed(() => presentation?.columns.value ?? 1)
+
 const props = defineProps<{ documentId?: number }>();
 const PDFJS_WASM_URL = '/pdfjs/wasm/';
 const VALID_SIDEBAR_TABS = ['outline', 'info', 'search', 'ocr'] as const;
@@ -487,11 +497,11 @@ const canManageAccess = computed(() => Boolean(documentDetail.value?.access.capa
 const canUsePageNotes = computed(() => Boolean(documentDetail.value?.access.capabilities.can_update_page_notes));
 const canEditPageNote = computed(() => canUsePageNotes.value && (pageNote.value?.can_edit ?? true));
 const pageInputMax = computed(() => Math.max(pageCount.value || currentPage.value || 1, 1));
-const canGoPrevious = computed(() => Boolean(pdfDocument.value && currentPage.value > 1 && !pageRendering.value));
+const canGoPrevious = computed(() => Boolean(pdfDocument.value && spreadStart(currentPage.value - 1, pageColumns.value) > 0 && !pageRendering.value));
 const canGoNext = computed(() => Boolean(
   pdfDocument.value
   && pageCount.value > 0
-  && currentPage.value < pageCount.value
+  && spreadStart(currentPage.value - 1, pageColumns.value) + pageColumns.value < pageCount.value
   && !pageRendering.value,
 ));
 const canGoRandomPage = computed(() => Boolean(
@@ -617,12 +627,12 @@ function getStageAvailableSize() {
 // PDF uses 72 points/inch; CSS uses 96 pixels/inch. DPR only controls sharpness.
 const PDF_TO_CSS_UNITS = 96 / 72;
 function resolvePageScale(baseWidth: number, baseHeight: number) {
-  if (/^\d+$/.test(zoom.value)) {
+  if (!immersive.value && /^\d+$/.test(zoom.value)) {
     return PDF_TO_CSS_UNITS * Math.max(0.25, Math.min(Number(zoom.value) / 100, 4));
   }
   const available = getStageAvailableSize();
   const widthScale = available.width / baseWidth;
-  if (zoom.value === 'page-fit') {
+  if (immersive.value || zoom.value === 'page-fit') {
     return Math.max(.25 * PDF_TO_CSS_UNITS, Math.min(widthScale, available.height / baseHeight, 4 * PDF_TO_CSS_UNITS));
   }
   return Math.max(.25 * PDF_TO_CSS_UNITS, Math.min(widthScale, 4 * PDF_TO_CSS_UNITS));
@@ -690,7 +700,7 @@ async function setZoomValue(nextZoom: string, anchor: ZoomAnchor | null = null) 
 
 async function renderCurrentPage(options?: { persist?: boolean }) {
   await nextTick();
-  if (sectionRange.value && pdfDocument.value) {
+  if (sectionRange.value && pdfDocument.value && !immersive.value) {
     await nextTick();
     if (options?.persist !== false) scheduleReaderStateSave();
     return;
@@ -1166,7 +1176,7 @@ async function goToPage(page: number) {
   }
   if (!pdfDocument.value) return;
   const nextPage = clampPage(page);
-  if (sectionRange.value) {
+  if (sectionRange.value && !immersive.value) {
     if (nextPage >= sectionRange.value.start && nextPage <= sectionRange.value.end) {
       currentPage.value = nextPage;
       await nextTick();
@@ -1184,13 +1194,28 @@ async function goToPage(page: number) {
 
 function goPreviousPage() {
   if (!canGoPrevious.value) return;
-  void goToPage(currentPage.value - 1);
+  void goToPage(turnSpread(currentPage.value, pageCount.value, -1, pageColumns.value));
 }
 
 function goNextPage() {
   if (!canGoNext.value) return;
-  void goToPage(currentPage.value + 1);
+  void goToPage(turnSpread(currentPage.value, pageCount.value, 1, pageColumns.value));
 }
+
+watch(() => workspaceTab?.active.value ?? true, active => {
+  if (active && presentation) presentation.turn.value = direction => direction < 0 ? goPreviousPage() : goNextPage()
+}, { immediate: true });
+watch(() => [currentPage.value, pageCount.value, pageColumns.value, workspaceTab?.active.value], () => {
+  if (!presentation || (workspaceTab && !workspaceTab.active.value)) return;
+  const first = spreadStart(currentPage.value - 1, pageColumns.value) + 1;
+  const last = Math.min(pageCount.value, first + pageColumns.value - 1);
+  presentation.status.value = pageCount.value ? `${first === last ? first : `${first}–${last}`} / ${pageCount.value}` : '';
+}, { immediate: true });
+watch(() => [immersive.value, pageColumns.value], async () => {
+  if (workspaceTab && !workspaceTab.active.value) return;
+  await nextTick();
+  void renderCurrentPage({ persist: false });
+});
 
 function isTextInputTarget(target: EventTarget | null) {
   if (!(target instanceof HTMLElement)) return false;

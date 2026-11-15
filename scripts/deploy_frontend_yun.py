@@ -24,7 +24,8 @@ sys.path.insert(0, str(ROOT))
 def deploy_incremental(client, dist: Path, manifest: dict[str, str], release_id: str) -> None:
     """Reuse the shared delta provider; verify before switching the live symlink."""
     from backend.core.runtime.frontend_delta import delta_program, manifest_delta, write_delta_zip
-    from backend.core.runtime.frontend_asset_retention import asset_retention_program
+    from backend.core.runtime.frontend_asset_retention import asset_retention_program, prune_frontend_releases
+    import inspect
     from backend.core.temp_paths import codeyun_temp_root
 
     root = "/var/www/codeyun-frontend"
@@ -51,6 +52,7 @@ def deploy_incremental(client, dist: Path, manifest: dict[str, str], release_id:
             archive.unlink(missing_ok=True)
     provider = delta_program(root + "/current", remote_release, remote_zip)
     retention = asset_retention_program(root, remote_release)
+    cleanup = inspect.getsource(prune_frontend_releases) + f'\nprune_frontend_releases({root!r}, {remote_release!r})\n'
     remote = f"""
 import hashlib, os
 from pathlib import Path
@@ -71,6 +73,7 @@ assert (release / 'lingnet-version.json').is_file(), 'Missing UI version; refusi
 link = root / ('.current-' + {release_id!r})
 link.symlink_to(release, target_is_directory=True)
 os.replace(link, root / 'current')
+exec({cleanup!r})
 archive.unlink()
 print('Verified and switched: ' + str(release))
 """
@@ -152,8 +155,10 @@ def main() -> None:
         # symlink. It never resets repositories, restarts backend or deletes
         # previous deployments. Every extracted path stays in the new release.
         parameters = {"release": release, "archive": remote_archive, "sha": sha}
-        from backend.core.runtime.frontend_asset_retention import asset_retention_program
+        from backend.core.runtime.frontend_asset_retention import asset_retention_program, prune_frontend_releases
+        import inspect
         retain_program = asset_retention_program('/var/www/codeyun-frontend', '/var/www/codeyun-frontend/releases/' + release)
+        cleanup = inspect.getsource(prune_frontend_releases) + f'\nprune_frontend_releases("/var/www/codeyun-frontend", {("/var/www/codeyun-frontend/releases/" + release)!r})\n'
         remote = f"""
 import hashlib, json, os, pathlib, shutil, tarfile
 p = json.loads({json.dumps(json.dumps(parameters))})
@@ -180,6 +185,7 @@ exec({retain_program!r})
 link = root / ('.current-' + p['release'])
 link.symlink_to(release, target_is_directory=True)
 os.replace(link, root / 'current')
+exec({cleanup!r})
 archive.unlink()
 print(json.dumps({{'release': str(release), 'previous': str(previous), 'verified_files': len(manifest)}}))
 """

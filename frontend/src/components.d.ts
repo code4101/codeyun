@@ -91,6 +91,7 @@ declare module 'vue' {
     GallerySortProgramBar: typeof import('./components/GallerySortProgramBar.vue')['default']
     GenericFileViewer: typeof import('./components/GenericFileViewer.vue')['default']
     HelloWorld: typeof import('./components/HelloWorld.vue')['default']
+    HorizontalToolbar: typeof import('./components/HorizontalToolbar.vue')['default']
     ImageGallerySidebarPanel: typeof import('./components/ImageGallerySidebarPanel.vue')['default']
     ImageGalleryWorkspace: typeof import('./components/ImageGalleryWorkspace.vue')['default']
     LinkBodyTool: typeof import('./components/note-body-tools/LinkBodyTool.vue')['default']

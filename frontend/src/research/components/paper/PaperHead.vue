@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import PaperBadges from './PaperBadges.vue'
 import type { PaperMetrics } from './paperBadges'
 import { paperAppearance } from './paperAppearance'
@@ -20,19 +21,32 @@ const props = defineProps<{
 const metrics = computed(() => props.meta?.metrics)
 const appearance = computed(() => paperAppearance(metrics.value, props.meta?.venue, props.meta?.published))
 const zh = computed(() => props.lang !== 'en')
-const people = computed(() => (zh.value && props.meta?.people) || {})
+// 配对信息在两种语言下都保留；显示语言只决定哪一侧作为正文。
+const people = computed(() => props.meta?.people || {})
 // arXiv 有的把「DeepSeek-AI: 作者…」拆成了单独一个「:」作者，只有标点的去掉
 const authors = computed(() => (props.meta?.authors ?? []).filter(en => /\w/.test(en)).map(en => ({ en, zh: people.value.authors?.[en] })))
 const affs = computed(() => (props.affiliations ?? []).map(en => ({ en, zh: people.value.affiliations?.[en] })))
+const counterpart = (en: string, translated?: string | null) => translated && translated !== en
+  ? (zh.value ? en : translated) : undefined
 </script>
 
 <template>
   <div class="head">
     <p v-if="authors.length" class="authors">
-      <template v-for="(a, i) in authors" :key="a.en"><template v-if="i">, </template><RouterLink v-if="a.zh?.id" class="author-link" :to="`/paper-research/authors/${a.zh.id}`" :title="a.zh.checked ? `身份核验于 ${a.zh.checked}` : undefined">{{ a.zh.zh || a.en }} <span v-if="lang === 'both' || !a.zh.zh" class="en">{{ a.en }}</span></RouterLink><span v-else-if="a.zh?.zh" :title="a.zh.url ? `中文名出处：${a.zh.url}` : undefined">{{ a.zh.zh }} <span v-if="lang === 'both'" class="en">{{ a.en }}</span></span><template v-else>{{ a.en }}</template></template>
+      <template v-for="(a, i) in authors" :key="a.en">
+        <template v-if="i">, </template>
+        <component :is="a.zh?.id ? RouterLink : 'span'" :class="{ 'author-link': a.zh?.id }" :to="a.zh?.id ? `/paper-research/authors/${a.zh.id}` : undefined">
+          <span :title="counterpart(a.en, a.zh?.zh)">{{ zh && a.zh?.zh ? a.zh.zh : a.en }}</span>
+          <span v-if="lang === 'both' && a.zh?.zh && a.zh.zh !== a.en" class="en" :title="a.zh.zh"> {{ a.en }}</span>
+        </component>
+      </template>
     </p>
     <p v-if="affs.length" class="affs">
-      <template v-for="(a, i) in affs" :key="a.en"><template v-if="i"> · </template><span :title="a.zh ? a.en : undefined">{{ a.zh || a.en }}</span></template>
+      <template v-for="(a, i) in affs" :key="a.en">
+        <template v-if="i"> · </template>
+        <span :title="counterpart(a.en, a.zh)">{{ zh && a.zh ? a.zh : a.en }}</span>
+        <span v-if="lang === 'both' && a.zh && a.zh !== a.en" class="en" :title="a.zh"> {{ a.en }}</span>
+      </template>
     </p>
     <p v-if="meta" class="pub">
       <a :href="url || `https://arxiv.org/abs/${meta.arxiv}`" target="_blank" rel="noopener">arXiv:{{ meta.arxiv }}</a>

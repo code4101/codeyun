@@ -163,7 +163,8 @@ def test_full_fallback_cleans_its_own_archive(monkeypatch, tmp_path, upload_fail
         def close(self): pass
     monkeypatch.setitem(sys.modules, 'paramiko', types.SimpleNamespace(SSHClient=Client, AutoAddPolicy=lambda: None))
     monkeypatch.setattr(deploy, '_ssh_config', lambda: {'host': 'h', 'port': 22, 'username': 'u', 'password': 'p'})
-    monkeypatch.setattr(deploy, '_run_ssh', lambda *a, **k: '')
+    monkeypatch.setattr(deploy, '_run_ssh', lambda *a, **k: ('', ''))
+    monkeypatch.setattr(deploy, '_append_log', lambda *a, **k: None)
     monkeypatch.setattr(deploy, '_upload_delta', lambda *a, **k: False)
     monkeypatch.setattr(deploy, '_create_dist_zip', create)
     def upload(config, local, remote):
@@ -188,7 +189,10 @@ def test_chunked_upload_retries_and_verifies_the_assembled_size(monkeypatch, tmp
     uploaded = []
     attempts = {'count': 0}
     commands = []
+    timeouts = []
     class Sftp:
+        def get_channel(self):
+            return types.SimpleNamespace(settimeout=lambda seconds: timeouts.append(seconds))
         def remove(self, path): pass
         def putfo(self, payload, remote, *, file_size, confirm):
             attempts['count'] += 1
@@ -218,6 +222,7 @@ def test_chunked_upload_retries_and_verifies_the_assembled_size(monkeypatch, tmp
     )
 
     assert [data for _remote, data in uploaded] == [b'abcd', b'efgh', b'i']
+    assert timeouts and set(timeouts) == {30}, 'a stalled SFTP request must time out before retrying'
     assert '/tmp/release.zip.part0002' in commands[-1]
     assert 'stat -c%s' in commands[-1] and '-eq 9' in commands[-1]
 
@@ -263,7 +268,7 @@ def test_retention_scans_only_the_newest_earlier_releases(tmp_path):
         os.utime(releases / name, ns=(int(name) * 10**9, int(name) * 10**9))
     result = retain_frontend_assets(str(tmp_path), str(releases / '004'))
     kept = sorted(p.name for p in (releases / '004' / 'assets').iterdir())
-    assert kept == ['002.js', '003.js', '004.js'] and result['retained_assets'] == 2
+    assert kept == ['003.js', '004.js'] and result['retained_assets'] == 1
 
 
 def test_plugin_only_changes_are_synced_without_a_vite_build(tmp_path, monkeypatch):

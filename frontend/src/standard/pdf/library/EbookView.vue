@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
+import { spreadStart, useReaderPresentation } from './readerPresentation'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -242,9 +243,11 @@ const isSourceEditableBook = computed(() => book.value?.capabilities.edit_mode =
 const isArticleBook = computed(() => Boolean(book.value))
 const isEditingArticle = computed(() => Boolean(editingArticleId.value))
 const isEditingContent = computed(() => isEditingArticle.value || sourceEditing.value)
-const isPaginated = computed(() => props.readingMode === 'paginated' && !isEditingContent.value)
-const hasPreviousPage = computed(() => activePageIndex.value > 0)
-const hasNextPage = computed(() => activePageIndex.value < activePageCount.value - 1)
+const presentation = useReaderPresentation()
+const pageColumns = computed(() => presentation?.active.value ? presentation.columns.value : 1)
+const isPaginated = computed(() => (presentation?.active.value || props.readingMode === 'paginated') && !isEditingContent.value)
+const hasPreviousPage = computed(() => activePageIndex.value > 0 || (presentation?.active.value && activeArticleIndex.value > 0))
+const hasNextPage = computed(() => activePageIndex.value + pageColumns.value < activePageCount.value || (presentation?.active.value && activeArticleIndex.value < displayedToc.value.length - 1))
 
 function orderWeeklyToc(toc: LinuxDoBookTocItem[]) {
   const anchors = new Set(toc.map(item => item.anchor))
@@ -459,11 +462,12 @@ function applyPageGeometry() {
   if (!viewport) return
   const width = Math.max(
     280,
-    Math.min(readerReadingMaxWidth.value, viewport.clientWidth - READER_PAGE_SIDE_PADDING * 2),
+    Math.min(readerReadingMaxWidth.value, (viewport.clientWidth - READER_PAGE_SIDE_PADDING * 2 - (pageColumns.value - 1) * READER_PAGE_COLUMN_GAP) / pageColumns.value),
   )
   readerPageWidth.value = width
   readerPageHeight.value = Math.max(240, viewport.clientHeight - 56)
-  readerPageInset.value = Math.max(READER_PAGE_SIDE_PADDING, (viewport.clientWidth - width) / 2)
+  const spreadWidth = width * pageColumns.value + READER_PAGE_COLUMN_GAP * (pageColumns.value - 1)
+  readerPageInset.value = Math.max(READER_PAGE_SIDE_PADDING, (viewport.clientWidth - spreadWidth) / 2)
   readerPageStep.value = width + READER_PAGE_COLUMN_GAP
 }
 
@@ -506,7 +510,7 @@ async function refreshPagination(localOffset?: number) {
     Math.ceil((root.scrollWidth + READER_PAGE_COLUMN_GAP - 1) / readerPageStep.value),
   )
   if (localOffset != null) activePageIndex.value = pageIndexAtLocalOffset(localOffset)
-  activePageIndex.value = Math.min(activePageIndex.value, activePageCount.value - 1)
+  activePageIndex.value = spreadStart(Math.min(activePageIndex.value, activePageCount.value - 1), pageColumns.value)
   viewport.scrollTo({ left: activePageIndex.value * readerPageStep.value, top: 0, behavior: 'auto' })
   updateActiveHeading()
 }
@@ -520,11 +524,22 @@ function elementPageIndex(element: HTMLElement) {
   ))
 }
 
-function navigatePage(delta: number) {
-  if (!isPaginated.value) return
+async function navigatePage(delta: number) {
+  if (!isPaginated.value || loading.value || chapterTransitioning.value) return
+  if (presentation?.active.value && (delta < 0 ? activePageIndex.value === 0 : activePageIndex.value + pageColumns.value >= activePageCount.value)) {
+    const adjacent = displayedToc.value[activeArticleIndex.value + Math.sign(delta)]
+    if (!adjacent) return
+    await navigateTo(adjacent.anchor)
+    if (delta < 0) {
+      activePageIndex.value = spreadStart(activePageCount.value - 1, pageColumns.value)
+      viewportRef.value?.scrollTo({ left: activePageIndex.value * readerPageStep.value, top: 0, behavior: 'auto' })
+      persistPosition()
+    }
+    return
+  }
   activePageIndex.value = Math.max(
     0,
-    Math.min(activePageCount.value - 1, activePageIndex.value + Math.sign(delta)),
+    Math.min(spreadStart(activePageCount.value - 1, pageColumns.value), activePageIndex.value + Math.sign(delta) * pageColumns.value),
   )
   viewportRef.value?.scrollTo({
     left: activePageIndex.value * readerPageStep.value,
@@ -534,6 +549,15 @@ function navigatePage(delta: number) {
   updateActiveHeading()
   persistPosition()
 }
+watch(() => workspaceTab?.active.value ?? true, active => {
+  if (active && presentation) presentation.turn.value = navigatePage
+}, { immediate: true })
+watch(() => [activePageIndex.value, activePageCount.value, pageColumns.value, workspaceTab?.active.value], () => {
+  if (!presentation || (workspaceTab && !workspaceTab.active.value)) return
+  const first = activePageIndex.value + 1
+  const last = Math.min(activePageCount.value, first + pageColumns.value - 1)
+  presentation.status.value = `${first === last ? first : `${first}–${last}`} / ${activePageCount.value}`
+}, { immediate: true })
 
 function visibleContentOffset() {
   const viewport = viewportRef.value
@@ -1309,6 +1333,14 @@ watch(() => props.readingMode, async () => {
   if (isPaginated.value) await refreshPagination()
 })
 
+watch(() => [presentation?.active.value, pageColumns.value], async () => {
+  if (workspaceTab && !workspaceTab.active.value) return
+  pendingRestoreCharacterOffset = lastKnownCharacterOffset
+  await nextTick()
+  if (!isPaginated.value) viewportRef.value?.scrollTo({ left: 0, top: 0, behavior: 'auto' })
+  restorePendingPosition()
+})
+
 watch(() => [
   props.bookId,
   props.logicalPageTargetCharacters,
@@ -1531,7 +1563,7 @@ onBeforeUnmount(() => {
 .book-document { overflow-anchor: none; }
 .book-document.is-loading { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
 .book-document { position: relative; flex: 1; min-height: 0; margin: 0; padding: var(--reader-content-top-inset, 12px) 24px 64px; background: var(--reader-content); overflow: auto; }
-.book-document.is-paginated { padding: var(--reader-content-top-inset, 12px) 0; overflow: hidden; }
+.book-document.is-paginated { padding: var(--reader-content-top-inset, 12px) 0; overflow: hidden; clip-path: inset(0 var(--reader-page-inset)); }
 .reader-standard-layer { display: contents; }
 .book-page-controls { display: flex; flex: 0 0 48px; align-items: center; justify-content: center; gap: 18px; border-top: 1px solid var(--reader-border); background: var(--reader-surface); }
 .book-page-controls button { min-width: 56px; border: 0; background: transparent; padding: 7px 8px; color: var(--reader-text); font: inherit; cursor: pointer; }

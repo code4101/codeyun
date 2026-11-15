@@ -48,7 +48,7 @@
         <button class="note-card" :class="{ selected: selected === String(item.note.id) }"
           :style="{ left: `${item.left}px`, top: `${item.axisY + 24 + item.lane * rowHeight}px`, borderTopColor: color(item.note) }"
           :title="`${item.note.title}\n${formatDate(item.note.start_at)} · 权重 ${item.note.weight}`"
-          @pointerdown.stop @click="selected = String(item.note.id)">
+          @pointerdown.stop @click="selectNote(String(item.note.id))">
           <strong>{{ item.note.title || '无标题' }}</strong>
         </button>
       </div>
@@ -58,20 +58,17 @@
       <div class="scale-caption">{{ Math.max(1, Math.round(span / DAY)) }} 天视野</div>
       </div>
     </div>
-    <el-drawer v-model="detailOpen" title="节点详情" size="min(680px, 95vw)" append-to-body destroy-on-close>
-      <NoteDetailPanel v-if="selected" :note-id="selected" editor-layout="fill" @delete="selected = ''" />
-    </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useNoteDetailsSource } from './noteDetailsWorkspace';
 import { buildScanNoteProgramRequest, createIncludeAllProgram, useNoteStore, type NoteNode } from '@/api/notes';
 import { ensureNoteTypePaletteLoaded, getNodeTheme, getNodeTypeConfig, getNoteFormConfig } from '@/utils/nodeConfig';
 import { adaptiveTimelineLanes, denseTimelineWindow, labelTimelineTicks, layoutTimeline, splitTimelineTracks, timelineTrackHeight } from '@/utils/noteTimeline';
 
 const props = defineProps<{ tabId: string; active?: boolean }>();
-const NoteDetailPanel = defineAsyncComponent(() => import('@/components/NoteDetailPanel.vue'));
 const store = useNoteStore();
 const DAY = 86400000;
 const axisY = 110;
@@ -92,7 +89,10 @@ const loading = ref(false);
 const failed = ref(false);
 const total = ref(0);
 const selected = ref('');
-const detailOpen = computed({ get: () => Boolean(selected.value), set: value => { if (!value) selected.value = ''; } });
+const detailsTool = useNoteDetailsSource(props.tabId, {
+  noteId: selected, remove: () => { selected.value = ''; },
+});
+function selectNote(id: string) { selected.value = id; detailsTool.open(); }
 const notes = computed(() => store.getTabNotes(props.tabId).filter(n => Number.isFinite(n.start_at)));
 const start = computed(() => center.value - span.value / 2);
 const inRange = computed(() => notes.value.filter(n => n.start_at >= start.value && n.start_at <= start.value + span.value).length);

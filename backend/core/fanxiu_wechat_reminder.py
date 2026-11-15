@@ -97,7 +97,7 @@ def is_fanxiu_wechat_reminder_allowed_host(task_key: str | None = None) -> bool:
     allowed_hosts = (
         os.getenv("CODEYUN_FANXIU_WECHAT_REMINDER_ALLOWED_HOSTS")
         or ("codepc_mf,codepc-mf,mf" if task_key == FANXIU_WECHAT_SHENGZU_REMINDER_TASK_KEY
-            else "codepc_mi15,codepc-mi15,mi15")
+            else "")
     ).strip()
     if allowed_hosts == "*":
         return True
@@ -187,7 +187,7 @@ def run_fanxiu_wechat_reminder_worker(
             stage="wrong_host",
             stage_label="当前机器未启用凡修微信群提醒",
             finished_at=_now_ts(),
-            result_text=f"当前任务默认只允许在 {'codepc_mf/mf' if local_wechat else 'codepc_mi15/mi15'} 运行；可用 CODEYUN_FANXIU_WECHAT_REMINDER_ALLOWED_HOSTS 覆盖。",
+            result_text="当前主机未在任务的允许列表中；可用 CODEYUN_FANXIU_WECHAT_REMINDER_ALLOWED_HOSTS 配置。",
         )
         return run
 

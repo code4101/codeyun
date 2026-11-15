@@ -2933,7 +2933,13 @@ class BehaviorTreeContext(XianqiaoTrialActions, AutomationContext):
             # Use the same scene/popup boundary as navigation and guarded
             # clicks; reuse its fact frame instead of capturing behind it.
             # An explicitly supplied frame above remains pure same-frame OCR.
-            if target_view.id is None:
+            # Some Views are OCR/click coordinate templates, not recognizable
+            # scenes (e.g. #248's shop tab strip). Requiring their identity
+            # would turn a valid template search into persistent unknown.
+            if target_view.id is None or not any(
+                bool(shape.get("isSceneIdentity"))
+                for shape in target_view.raw.get("shapes", [])
+            ):
                 return self.cur_frame(update=True)
             observed = yield from self.wait_scene(
                 [target_view.id], wait=5.0,

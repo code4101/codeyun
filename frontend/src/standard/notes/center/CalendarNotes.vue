@@ -122,17 +122,9 @@
       </div>
     </Teleport>
 
-    <NoteSplitView
-      class="calendar-workspace"
-      :class="{ 'calendar-workspace--calendar-only': !currentNoteId, 'calendar-workspace--month': calendarScale === 'month', 'calendar-workspace--expanded': calendarScale === 'month' && calendarLayout === 'expanded' }"
-      :top-height="calendarPaneHeight"
-      :show-editor="Boolean(currentNoteId)"
-      empty-description="请在日历中选择一个节点"
-      editor-mode="flow"
-      :editor-min-height="currentNoteId ? 400 : 0"
-      @resize-start="startResizing"
-    >
-      <template #main>
+    <div class="calendar-workspace"
+      :class="{ 'calendar-workspace--month': calendarScale === 'month', 'calendar-workspace--expanded': calendarScale === 'month' && calendarLayout === 'expanded' }">
+      <div class="calendar-main-view">
         <div v-if="calendarScale === 'month'" class="calendar-container"
           v-context-menu.prevent.stop="($event: MouseEvent) => openDayContextMenu($event)">
           <div class="weekday-header">
@@ -488,18 +480,8 @@
             </div>
           </div>
         </div>
-      </template>
-
-      <template #editor>
-        <NoteDetailPanel
-          :noteId="currentNoteId"
-          editor-layout="flow"
-          @update="handleNoteUpdate"
-          @delete="handleNoteDelete"
-          @create="handleNoteCreate"
-        />
-      </template>
-    </NoteSplitView>
+      </div>
+    </div>
 
     <div
       v-if="dayContextMenu.visible"
@@ -540,7 +522,7 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch, toRaw, defineAsyncComponent, defineComponent, h } from 'vue';
 import { useRouter } from 'vue-router';
-import NoteSplitView from '@/components/NoteSplitView.vue';
+import { useNoteDetailsSource } from './noteDetailsWorkspace';
 import {
   useNoteStore,
   type NoteNode,
@@ -575,14 +557,12 @@ import { noteTypePaletteItemsState } from '@/utils/noteTypePaletteState';
 import NoteFormBadge from '@/components/NoteFormBadge.vue';
 import { formatNoteDateShort } from '@/utils/noteDate';
 import { getNoteWeightScaleFactor, NOTE_WEIGHT_DEFAULT } from '@/utils/noteWeight';
-import { useResizablePane } from '@/utils/useResizablePane';
 import { resolveCompletionProgressFillRatio } from '@/utils/noteProgress';
 import { monitorPolledTask } from '@/utils/longTask';
 
 const router = useRouter();
 const noteStore = useNoteStore();
 const userStore = useUserStore();
-const NoteDetailPanel = defineAsyncComponent(() => import('@/components/NoteDetailPanel.vue'));
 const props = withDefaults(defineProps<{
   tabId: string;
   /** 工作台仅迁移筛选 UI，查询与视图状态仍由日历实例管理。 */
@@ -594,7 +574,6 @@ const props = withDefaults(defineProps<{
   showFrontFilter?: boolean;
   allowCreate?: boolean;
   showCodexWorkload?: boolean;
-  splitPaneStorageKey?: string;
 }>(), {
   allowCreate: true,
   showFrontFilter: true,
@@ -661,7 +640,6 @@ type CalendarVolumeRange = CalendarVolumeDefinition & {
   endTs: number;
 };
 
-const YEAR_VIEW_MIN_PANE_HEIGHT = 900;
 const YEAR_MONTH_VISIBLE_LIMIT_DEFAULT = 15;
 const VOLUME_MONTH_VISIBLE_LIMIT_DEFAULT = 4;
 const ERA_YEAR_VISIBLE_LIMIT_DEFAULT = 4;
@@ -1576,7 +1554,7 @@ const gridTemplateRows = computed(() => {
 
   const rowsCount = days.length / 7;
   if (calendarLayout.value === 'expanded') return `repeat(${rowsCount}, max-content)`;
-  if (calendarLayout.value === 'uniform') return `repeat(${rowsCount}, ${currentNoteId.value ? 'minmax(0, 1fr)' : '108px'})`;
+  if (calendarLayout.value === 'uniform') return `repeat(${rowsCount}, 108px)`;
   const weekRows = Array.from({ length: rowsCount }, (_, i) => days.slice(i * 7, i * 7 + 7));
   const weekNoteCounts = weekRows.map(week => week.reduce((sum, day) => sum + getNotesForDay(day.date).length, 0));
   const maxWeekNoteCount = Math.max(...weekNoteCounts, 0);
@@ -1586,9 +1564,6 @@ const gridTemplateRows = computed(() => {
     const effectiveCount = isCurrentWeekRow(week) ? Math.max(weekNoteCount, maxWeekNoteCount) : weekNoteCount;
     const level = getWeekLevelFromCount(effectiveCount);
     const weight = Number((WEEK_BASE_WEIGHT + level).toFixed(3));
-    if (currentNoteId.value) {
-      return `minmax(0, ${weight}fr)`;
-    }
     const height = Math.min(
       MONTH_WEEK_ROW_MAX_HEIGHT,
       Math.max(MONTH_WEEK_ROW_MIN_HEIGHT, Math.round(weight * MONTH_WEEK_ROW_UNIT_HEIGHT))
@@ -1703,6 +1678,7 @@ const getNotesForDay = (date: Date) => {
 
 const openNote = (note: NoteNode) => {
   currentNoteId.value = noteKey(note.id);
+  detailsTool.open();
 };
 
 type NoteRenderMeta = {
@@ -3186,26 +3162,9 @@ const handleNoteCreate = (note: NoteNode) => {
   currentNoteId.value = noteKey(note.id);
 };
 
-const {
-    paneHeight: calendarHeight,
-    startResizing,
-} = useResizablePane({
-    initialHeight: 600,
-    getAdaptiveHeight: () => {
-        const vh = window.innerHeight;
-        const reservedHeight = 100;
-        return Math.max(400, Math.floor((vh - reservedHeight) * 0.6));
-    },
-    getResizeBounds: () => ({
-        min: 300,
-    }),
-    storageKey: props.splitPaneStorageKey || 'notes:center:calendar:split-pane-height',
+const detailsTool = useNoteDetailsSource(props.tabId, {
+  noteId: currentNoteId, update: handleNoteUpdate, remove: handleNoteDelete, create: handleNoteCreate,
 });
-const calendarPaneHeight = computed(() => (
-  calendarScale.value !== 'month'
-    ? Math.max(calendarHeight.value, YEAR_VIEW_MIN_PANE_HEIGHT)
-    : calendarHeight.value
-));
 
 onMounted(() => {
   logCalendarPerfSinceStart('mounted');
@@ -3393,27 +3352,14 @@ watch(isActive, (active) => {
 }
 
 .calendar-workspace {
+  flex: 1;
   min-height: 0;
-  overflow: visible;
+  overflow: auto;
 }
 
-.calendar-workspace--month :deep(.note-main-pane) {
+.calendar-workspace--month .calendar-main-view {
   width: fit-content;
   max-width: 100%;
-}
-
-.calendar-workspace:not(.calendar-workspace--calendar-only) :deep(.note-main-pane) {
-  overflow: hidden;
-}
-
-.calendar-workspace--calendar-only:not(.calendar-workspace--expanded) :deep(.note-main-pane) {
-  height: auto !important;
-  overflow: visible;
-}
-
-.calendar-workspace--calendar-only :deep(.note-main-resizer),
-.calendar-workspace--calendar-only :deep(.note-editor-pane) {
-  display: none;
 }
 
 .backend-filter-panel {
@@ -3508,22 +3454,6 @@ watch(isActive, (active) => {
   min-height: 0;
 }
 
-.calendar-workspace:not(.calendar-workspace--calendar-only) .calendar-container,
-.calendar-workspace:not(.calendar-workspace--calendar-only) .year-container,
-.calendar-workspace:not(.calendar-workspace--calendar-only) .volume-container,
-.calendar-workspace:not(.calendar-workspace--calendar-only) .era-container {
-  height: 100%;
-  overflow: auto;
-}
-
-.calendar-workspace:not(.calendar-workspace--calendar-only) .calendar-container {
-  overflow: hidden;
-}
-
-.calendar-workspace:not(.calendar-workspace--calendar-only) .days-grid {
-  flex: 1;
-  min-height: 0;
-}
 
 .year-container,
 .volume-container,
@@ -4337,7 +4267,7 @@ watch(isActive, (active) => {
 .day-context-menu-divider { height: 1px; margin: 4px 0; background: #ebeef5; }
 .layout-check { width: 14px; flex: none; color: #409eff; }
 /* 展开模式让内容决定周高，滚动只发生在日历容器，表头保持可见。 */
-.calendar-workspace.calendar-workspace--expanded .calendar-container { height: 100%; overflow: auto; grid-template-rows: auto max-content; }
+.calendar-workspace.calendar-workspace--expanded .calendar-container { grid-template-rows: auto max-content; }
 .calendar-workspace--expanded .days-grid { overflow: visible; }
 .calendar-workspace--expanded .day-cell { overflow: visible; min-height: 44px; }
 .calendar-workspace--expanded .day-content { flex: none; overflow: visible; scrollbar-gutter: auto; }

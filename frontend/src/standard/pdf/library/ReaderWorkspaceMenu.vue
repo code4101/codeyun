@@ -6,8 +6,10 @@ import { dockWindowMenuItems, executeDockWindowCommand, type WorkspaceMenuItem }
 import { useReaderWorkspace } from './useReaderWorkspace'
 import { readerSurfaceContext } from './readerWorkspaceContext'
 import { LIBRARY_READER_THEME_OPTIONS, libraryReaderTheme } from './readerTheme'
+import { useReaderPresentation } from './readerPresentation'
 
 const workspace = useReaderWorkspace()
+const presentation = useReaderPresentation()
 const surface = inject(readerSurfaceContext, null)
 const checked = (label: string, selected: boolean) => `${selected ? '✓ ' : ''}${label}`
 // 菜单只编排已有工作区命令；以后按阅读器能力补充正文操作。
@@ -20,11 +22,13 @@ const items = computed<WorkspaceMenuItem[]>(() => [
     { id: 'theme', label: '阅读主题', children: LIBRARY_READER_THEME_OPTIONS.map(theme => ({ id: `theme:${theme.value}`, label: checked(theme.label, theme.value === libraryReaderTheme.value) })) },
   ] },
   { id: 'window', label: '窗口', children: [
+    { id: 'immersive', label: '沉浸式全屏', disabled: !presentation || workspace.shelfActive || workspace.settingsActive || !workspace.state.active },
     ...dockWindowMenuItems(workspace.dock),
     { id: 'open-standalone', label: '单独打开本页', disabled: !surface?.pageHref.value },
   ] },
 ])
 function select(id: string) {
+  if (id === 'immersive') { void presentation?.enter(); return }
   if (executeDockWindowCommand(workspace.dock, id)) return
   if (id === 'shelf') workspace.openShelf()
   else if (id === 'open-settings') workspace.openSettings()

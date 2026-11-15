@@ -27,11 +27,6 @@ from backend.db import engine  # noqa: E402
 from backend.models import UserDevice  # noqa: E402
 
 
-DEFAULT_TARGET_NAME = "codepc_mi15"
-DEFAULT_TARGET_RIME_DIR_BY_NAME = {
-    "codepc_mi15": r"C:\Users\chen\AppData\Roaming\Rime",
-}
-
 SYNC_FILES = [
     "rime.lua",
     "codeyun_symbols.yaml",
@@ -164,6 +159,8 @@ def resolve_source_dir(value: str | None) -> Path:
 
 
 def find_target_entry(name: str | None, entry_id: str | None) -> UserDevice:
+    if not name and not entry_id:
+        raise SyncError("请通过 --target-name 或 --target-entry-id 明确指定同步目标设备。")
     with Session(engine) as db:
         if entry_id:
             entry = db.get(UserDevice, entry_id)
@@ -171,7 +168,7 @@ def find_target_entry(name: str | None, entry_id: str | None) -> UserDevice:
                 return entry
             raise SyncError(f"没有找到目标设备 entry_id={entry_id}。")
 
-        target_name = name or DEFAULT_TARGET_NAME
+        target_name = name
         entry = db.exec(
             select(UserDevice).where(
                 UserDevice.name == target_name,
@@ -206,19 +203,15 @@ def resolve_target_rime_dir(
         if rime_dir and unavailable_status not in {"rime_missing", "unsupported_platform"}:
             return rime_dir
 
-    by_name = DEFAULT_TARGET_RIME_DIR_BY_NAME.get(entry.name or "")
-    if by_name:
-        return by_name
-
     raise SyncError(
         "无法自动判断目标 Rime 目录。请传入 --target-rime-dir，例如 "
-        r'C:\Users\chen\AppData\Roaming\Rime。'
+        r'C:\Users\<用户名>\AppData\Roaming\Rime。'
     )
 
 
 def sync_rime_config_to_target(
     *,
-    target_name: str | None = DEFAULT_TARGET_NAME,
+    target_name: str | None = None,
     target_entry_id: str | None = None,
     target_rime_dir: str | None = None,
     source_dir: str | Path | None = None,
@@ -581,7 +574,7 @@ def sync_files(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="增量同步主设备的小狼毫共享配置到辅助设备。")
-    parser.add_argument("--target-name", default=DEFAULT_TARGET_NAME, help="目标设备名称，默认 codepc_mi15。")
+    parser.add_argument("--target-name", default="", help="目标设备名称；须明确指定名称或 entry_id。")
     parser.add_argument("--target-entry-id", default="", help="目标设备 entry_id；传入后优先于 target-name。")
     parser.add_argument("--target-rime-dir", default="", help="目标设备 Rime 用户目录；留空时优先通过接口识别。")
     parser.add_argument("--source-dir", default="", help="主设备 Rime 用户目录；默认使用 APPDATA/Rime。")

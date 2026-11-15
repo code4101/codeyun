@@ -861,11 +861,11 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         key=PUBLIC_FRONTEND_DEPLOY_TASK_KEY,
         title="公网前端发布",
         category="部署",
-        description=f"每 {PUBLIC_FRONTEND_DEPLOY_INTERVAL_MINUTES} 分钟检查前端源文件指纹，有变化才构建 dist；只有构建、上传和 yun 软链接切换全部成功后，公网才更新到新版本。",
+        description=f"每 {PUBLIC_FRONTEND_DEPLOY_INTERVAL_MINUTES} 分钟检查前端源文件指纹，有变化才构建；只上传变化文件，校验后切换公网版本，最多保留当前和上一版。",
         schedule_label=f"每 {PUBLIC_FRONTEND_DEPLOY_INTERVAL_MINUTES} 分钟检查",
         retry_label="失败后 5 分钟重试",
         action=_enqueue_public_frontend_deploy,
-        manual_warning="会执行前端生产构建，并在成功后把 dist 上传到 yun 的静态站点目录；失败不会影响当前公网版本。",
+        manual_warning="会构建前端并向 yun 增量上传变化文件，成功后切换版本、清理更早版本；失败保留当前公网版本。",
     ),
     BackgroundTaskSpec(
         key="codex_diary_yesterday_import",

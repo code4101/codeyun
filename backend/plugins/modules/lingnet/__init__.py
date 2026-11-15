@@ -37,6 +37,17 @@ def require_lingnet_admin(
 class CodeYunHost(Host):
     name = "CodeYun"
 
+    def maintenance_defaults(self, name: str) -> dict[str, Any]:
+        if name != '凡修':
+            return {}
+        instructions = ('继续由本逻辑维护会话独占处理；不要启动其他修复agent。'
+            '先检查工程运行权、到期队列、原正式Job和实际业务进展。正常则交回工程；'
+            '故障须定位修复并通过原正式Job真实验收、核对next_time和实际派发。'
+            '本轮结束后由灵网负责工程持权期间的定时检查，不创建Goal或自动化。')
+        return {'label': '凡修维护',
+            'message': '【凡修维护唤醒】工程运行{minutes}分钟兜底检查：核对业务进展，发现静默停摆则接管修复。\n' + instructions,
+            'event_template': '【凡修维护唤醒】{reason}\n' + instructions}
+
     def maintenance_observation(self, name: str) -> dict[str, Any]:
         if name != '凡修':
             return {}
@@ -45,6 +56,10 @@ class CodeYunHost(Host):
         holds = active_dispatch_holds()
         engineering = bool(read_scheduler_settings().get('job_group_enabled'))
         error = '；'.join(str(hold.get('reason') or hold.get('label')) for hold in holds.values())
+        if not engineering:
+            from backend.core.fanxiu.behavior_tree.jupyter_kernel import fanxiu_kernel_manager_status
+            if fanxiu_kernel_manager_status().get('execution_state') == 'busy':
+                return {'engineering': False, 'busy': True}
         if not engineering and not error:
             status = kernel_scheduler_status()
             if not status.get('running') and status.get('kernel', {}).get('execution_state') != 'busy':
@@ -376,7 +391,7 @@ def _save_model_resource(resource_id: str, fields: dict[str, Any]) -> dict[str, 
                 item = next((entry for entry in _model_resource_items(session, user_id) if entry["id"] == resource_id), None)
                 if item is None:
                     raise ValueError(f"资源不存在：{resource_id}")
-                # 灵网搭配页的开关：停用即时生效；启用由页面先让用户本人确认
+                # 点击灵网供应开关即为明确的启停操作，直接写回共享配置。
                 set_user_ai_chat_provider_disabled(
                     session, user_id, item["_provider_id"], bool(fields["disabled"]),
                     reason="在灵网搭配页停用" if fields["disabled"] else None,

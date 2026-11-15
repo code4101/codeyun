@@ -48,6 +48,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import zipfile
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -102,7 +103,9 @@ def main():
     subprocess.run([*pnpm, 'exec', 'vite', 'build', '--config', 'vite.embed.config.ts'], cwd=app, check=True)
     output = ROOT / 'frontend/public/plugins/project-graph'
     output.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(app / 'dist-codeyun', output, dirs_exist_ok=True)
+    sys.path.insert(0, str(ROOT))
+    from backend.core.runtime.frontend_asset_inventory import synchronize_frontend_plugin
+    synchronize_frontend_plugin(app / 'dist-codeyun', output)
     shutil.copy2(app / 'LICENSE', output / 'LICENSE.txt')
     # Stable host URL; keep the file icon aligned with the pinned upstream release.
     shutil.copy2(app / 'src/assets/icon.png', output / 'icon.png')

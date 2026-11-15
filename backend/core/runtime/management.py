@@ -1362,7 +1362,7 @@ def _build_game_window_service_log_lines(item: dict[str, Any]) -> list[str]:
             )
 
     lines.append("")
-    lines.append("这个运行单元只负责守护 codepc_mf 本机的 MuMu/凡修窗口画面流；凡修 data-annotation 不再使用 mi15 旧云手机画面流。")
+    lines.append("这个运行单元只负责守护 codepc_mf 本机的 MuMu/凡修窗口画面流。")
     return lines
 
 

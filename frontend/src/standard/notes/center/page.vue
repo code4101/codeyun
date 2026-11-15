@@ -1,13 +1,13 @@
 <template>
   <div class="notes-center">
     <WorkspaceMenu :items="workspaceMenus" @select="selectMenu" />
-    <DockWorkspace :dock="dock" mobile-tools content-scroll="hidden">
+    <NoteWorkspaceDock :dock="dock" :active-tab-id="activeTabId">
       <template #content-header>
         <EditorTabs :tabs="workspaceTabs" :active="activeTabId" label="日记视图"
           @activate="noteStore.setActiveTab" @close="noteStore.removeTab" @move="moveTab">
           <template #actions>
             <el-button class="filter-toggle" size="small" text :icon="Filter"
-              :disabled="activeTab?.type !== 'calendar'" @click="dock.toggle('filters')">筛选</el-button>
+              :disabled="activeTab?.type === 'timeline'" @click="dock.toggle('filters')">筛选</el-button>
           </template>
         </EditorTabs>
       </template>
@@ -20,14 +20,14 @@
         </nav>
       </template>
       <template #filters>
-        <p v-if="activeTab?.type !== 'calendar'" class="tool-hint">切换到日历视图后，可在这里调整筛选。</p>
-        <div ref="filterTarget" class="calendar-filter-tool" v-show="activeTab?.type === 'calendar'" />
+        <p v-if="activeTab?.type === 'timeline'" class="tool-hint">时间轴的范围、密度和分组可在视图工具栏调整。</p>
+        <div ref="filterTarget" class="calendar-filter-tool" />
       </template>
       <div v-for="tab in mountedTabs" v-show="activeTabId === tab.id" :key="tab.id"
         class="notes-view" role="tabpanel" :aria-label="tab.label">
         <component :is="getTabComponent(tab.type)" v-bind="getTabProps(tab)" />
       </div>
-    </DockWorkspace>
+    </NoteWorkspaceDock>
   </div>
 </template>
 
@@ -37,7 +37,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { Delete, Filter } from '@element-plus/icons-vue';
 import { useNoteStore, type NoteProgramRule, type TabState } from '@/api/notes';
-import DockWorkspace from '@/components/docking/DockWorkspace.vue';
+import NoteWorkspaceDock from './NoteWorkspaceDock.vue';
 import { useDockLayout } from '@/components/docking/useDockLayout';
 import EditorTabs from '@/components/editor-workspace/EditorTabs.vue';
 import WorkspaceMenu from '@/components/editor-workspace/WorkspaceMenu.vue';
@@ -70,10 +70,17 @@ const route = useRoute();
 const router = useRouter();
 const noteStore = useNoteStore();
 const { tabs, activeTabId } = storeToRefs(noteStore);
-const dock = useDockLayout(`codeyun.notes-center.dock:${useUserStore().user?.id ?? 'local'}`, [
+// This workspace replaces the old per-view split layouts. Start its reading
+// tool at a usable width once; subsequent visits preserve user docking sizes.
+const dockKey = `codeyun.notes-center.workspace.v2:${useUserStore().user?.id ?? 'local'}`;
+let hasSavedLayout = false;
+try { hasSavedLayout = Boolean(localStorage.getItem(dockKey)); } catch { /* Storage is optional. */ }
+const dock = useDockLayout(dockKey, [
   { id: 'views', title: '视图导航', icon: 'calendar', position: 'left' },
-  { id: 'filters', title: '日历筛选', icon: 'search', position: 'right' },
+  { id: 'filters', title: '筛选', icon: 'search', position: 'right' },
+  { id: 'details', title: '节点正文', icon: 'document', position: 'right' },
 ]);
+if (!hasSavedLayout) dock.resize('right', 460);
 const filterTarget = ref<HTMLElement | null>(null);
 const activeTab = computed(() => tabs.value.find(tab => tab.id === activeTabId.value));
 const workspaceTabs = computed(() => tabs.value.map(tab => ({ id: tab.id, title: tab.label, closable: tab.closable })));
@@ -85,7 +92,8 @@ const workspaceMenus = computed<WorkspaceMenuItem[]>(() => [
   { id: 'views', label: '视图', children: tabs.value.map(tab => ({ id: `view:${tab.id}`, label: `${activeTabId.value === tab.id ? '✓ ' : ''}${tab.label}` })) },
   { id: 'window', label: '窗口', children: [
     { id: 'tool:views', label: '视图导航' },
-    { id: 'tool:filters', label: '日历筛选' },
+    { id: 'tool:filters', label: '筛选' },
+    { id: 'tool:details', label: '节点正文' },
     ...dockWindowMenuItems(dock),
   ] },
 ]);
@@ -126,6 +134,7 @@ const excludeWechatDailyRules: NoteProgramRule[] = [
 const getTabProps = (tab: TabState) => {
   const baseProps = {
     tabId: tab.id,
+    filterTarget: filterTarget.value,
     active: activeTabId.value === tab.id
   };
 

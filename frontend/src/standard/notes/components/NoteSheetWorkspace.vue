@@ -13907,10 +13907,10 @@ function getCellActionTitle(action: SheetCellAction) {
     return '按微信支付订单号补全订单日期、商户订单号、订单金额和已返款'
   }
   if (action.type === SHEET_CELL_ACTION_REGISTRATION_USER_MATCH) {
-    return '本地用户库优先，未命中时可用 codepc_mi15 小鹅通兜底'
+    return '本地用户库优先，未命中时可用小鹅通回查'
   }
   if (action.type === SHEET_CELL_ACTION_REGISTRATION_COMPOSITE_UPDATE) {
-    return '补齐订单信息和用户ID，本地未命中时用 codepc_mi15 实时回查，并把新学员同步到考勤表'
+    return '补齐订单信息和用户ID，本地未命中时用小鹅通实时回查，并把新学员同步到考勤表'
   }
   if (action.type === SHEET_CELL_ACTION_ATTENDANCE_EXPORT) {
     return '导出考勤表，导出文件会按报名表学号把手机号补到昵称后面'
@@ -29933,7 +29933,7 @@ defineExpose({
             未命中时回查小鹅通
           </el-checkbox>
           <div class="sheet-excel-import-hint">
-            先查本地用户库；保持勾选时，未命中会调用 codepc_mi15 打开小鹅通用户列表逐行兜底。
+            先查本地用户库；保持勾选时，未命中会使用本机小鹅通登录态回查。
           </div>
         </div>
         <div v-if="userMatchRunSummary" class="sheet-action-run-status">

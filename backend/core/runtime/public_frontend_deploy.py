@@ -117,7 +117,7 @@ def _lock_is_stale(path: Path) -> bool:
 
 
 @contextlib.contextmanager
-def _deploy_lock(timeout_seconds: float | None = None):
+def _deploy_lock(timeout_seconds: float | None = None, *, poll_seconds: float | None = None):
     """Exclusive build+deploy: concurrent vite builds share frontend/dist and the
     remote release switch. Yields True when it had to wait for another run."""
     path = _lock_path()
@@ -137,7 +137,7 @@ def _deploy_lock(timeout_seconds: float | None = None):
             if time.monotonic() >= deadline:
                 raise PublicFrontendDeployError(f"另一个公网前端发布仍在进行，等待超时：{path}")
             waited = True
-            time.sleep(LOCK_POLL_SECONDS)
+            time.sleep(LOCK_POLL_SECONDS if poll_seconds is None else poll_seconds)
             continue
         with os.fdopen(fd, "w", encoding="utf-8") as file:
             json.dump({"pid": os.getpid(), "token": token, "acquired_at": _now_text()}, file)
@@ -492,6 +492,9 @@ def _upload_file_chunked(config: dict[str, Any], local_path: Path, remote_path: 
                 username=str(config["username"]),
                 password=str(config["password"]),
                 timeout=15,
+                banner_timeout=15,
+                auth_timeout=15,
+                channel_timeout=30,
                 sock=direct_socket,
             )
             transport = client.get_transport()
@@ -528,6 +531,9 @@ def _upload_file_chunked(config: dict[str, Any], local_path: Path, remote_path: 
                     try:
                         client = open_client()
                         sftp = client.open_sftp()
+                        get_channel = getattr(sftp, 'get_channel', None)
+                        if callable(get_channel):
+                            get_channel().settimeout(30)
                         with contextlib.suppress(OSError):
                             sftp.remove(part_paths[index])
                         sftp.putfo(io.BytesIO(payload), part_paths[index], file_size=len(payload), confirm=True)
@@ -568,7 +574,7 @@ def _upload_file_chunked(config: dict[str, Any], local_path: Path, remote_path: 
         raise
 
 
-def _deploy_zip_to_yun(zip_path: Path | None, release_id: str, keep_releases: int = 8, timings: dict[str, float] | None = None) -> str:
+def _deploy_zip_to_yun(zip_path: Path | None, release_id: str, timings: dict[str, float] | None = None) -> str:
     """Upload a release: only changed files when the live release has a manifest (hard-linked from
     it on the host and verified there), else the whole archive (`zip_path`, built on demand)."""
     timings = {} if timings is None else timings
@@ -607,6 +613,9 @@ def _deploy_zip_to_yun(zip_path: Path | None, release_id: str, keep_releases: in
                     username=username,
                     password=password,
                     timeout=15,
+                    banner_timeout=15,
+                    auth_timeout=15,
+                    channel_timeout=30,
                     sock=direct_socket,
                 )
                 get_transport = getattr(client, "get_transport", None)
@@ -633,6 +642,9 @@ def _deploy_zip_to_yun(zip_path: Path | None, release_id: str, keep_releases: in
         )
         timings["connect"] = round(time.monotonic() - connect_started, 1)
         sftp = client.open_sftp()
+        get_channel = getattr(sftp, 'get_channel', None)
+        if callable(get_channel):
+            get_channel().settimeout(30)
         try:
             applied = _upload_delta(client, sftp, config, remote_base, remote_release, release_id, timings)
             if not applied:
@@ -667,14 +679,12 @@ def _deploy_zip_to_yun(zip_path: Path | None, release_id: str, keep_releases: in
             timeout=180,
         )
         timings["extract_retain_switch"] = round(time.monotonic() - switch_started, 1)
-        _run_ssh(
-            client,
-            (
-                f"cd {shlex.quote(remote_base + '/releases')} && "
-                f"ls -1dt */ 2>/dev/null | tail -n +{max(2, int(keep_releases) + 1)} | xargs -r rm -rf"
-            ),
-            timeout=60,
-        )
+        from backend.core.runtime.frontend_asset_retention import prune_frontend_releases
+        import inspect
+        cleanup = inspect.getsource(prune_frontend_releases) + (
+            f'\nimport json\nprint(json.dumps(prune_frontend_releases({remote_base!r}, {remote_release!r})))\n')
+        cleanup_out, _ = _run_ssh(client, 'python3 -c ' + shlex.quote(cleanup), timeout=120)
+        _append_log('清理历史前端版本（只保留当前和上一版）', [cleanup_out.strip()])
     finally:
         client.close()
         if direct_socket is not None:
@@ -714,6 +724,15 @@ def _upload_delta(
         with _step(timings, "manifest"):
             manifest = dist_manifest(dist_dir, _manifest_cache_path())
             changed, removed = manifest_delta(manifest, remote_manifest)
+            timings['dist_mb'] = round(sum((dist_dir / name).stat().st_size for name in manifest) / 1e6, 2)
+            timings['changed_mb'] = round(sum((dist_dir / name).stat().st_size for name in changed) / 1e6, 2)
+            groups: dict[str, dict[str, Any]] = {}
+            for name in changed:
+                group = 'project-graph' if name.startswith('plugins/project-graph/') else name.split('/')[0]
+                row = groups.setdefault(group, {'files': 0, 'bytes': 0})
+                row['files'] += 1
+                row['bytes'] += (dist_dir / name).stat().st_size
+            _append_log('本次增量上传组成', [json.dumps(groups, ensure_ascii=False)])
         with _step(timings, "zip_delta"):
             write_delta_zip(dist_dir, zip_path, manifest, changed, removed)
         with _step(timings, "upload_delta"):
@@ -754,10 +773,42 @@ def repair_public_frontend_assets() -> dict[str, Any]:
             direct_socket.close()
 
 
-def run_public_frontend_deploy_check(*, force: bool = False) -> dict[str, Any]:
+def maintain_public_frontend_releases(*, dry_run: bool = True) -> dict[str, Any]:
+    """Preview or remove accumulated assets/releases; retain current and previous only."""
+    import paramiko
+    from backend.core.runtime.frontend_asset_retention import asset_retention_program
+    # Maintenance should win the next gap between already queued builds.
+    with _deploy_lock(poll_seconds=0.1):
+        config = _ssh_config()
+        client = paramiko.SSHClient()
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        direct_socket = None
+        try:
+            if config.get('direct_interface_index') is not None:
+                direct_socket = _open_direct_socket(str(config['host']), int(config['port']), int(config['direct_interface_index']))
+            client.connect(str(config['host']), port=int(config['port']), username=str(config['username']),
+                           password=str(config['password']), timeout=20, sock=direct_socket,
+                           allow_agent=False, look_for_keys=False)
+            program = asset_retention_program('/var/www/codeyun-frontend', '/var/www/codeyun-frontend/current',
+                                              dry_run=dry_run, prune_releases=True)
+            out, _ = _run_ssh(client, 'python3 -c ' + shlex.quote(program), timeout=180)
+            result = json.loads(out)
+            _append_log('前端历史资源维护', [json.dumps(result, ensure_ascii=False)])
+            return result
+        finally:
+            client.close()
+            if direct_socket is not None:
+                direct_socket.close()
+
+
+def run_public_frontend_deploy_check(*, force: bool = False, project_graph_build_dir: Path | None = None) -> dict[str, Any]:
     """Serialized: a request arriving during another run waits, then decides on
     the latest fingerprint (a forced request does not rebuild what that run just deployed)."""
     with _deploy_lock() as waited:
+        if project_graph_build_dir is not None:
+            from backend.core.runtime.frontend_asset_inventory import synchronize_frontend_plugin
+            result = synchronize_frontend_plugin(project_graph_build_dir, _frontend_dir() / 'public/plugins/project-graph')
+            _append_log('同步当前 pgraph 构建，清理历史文件', [json.dumps(result)])
         return _run_public_frontend_deploy_check(force=force and not waited)
 
 
@@ -834,6 +885,7 @@ def _run_public_frontend_deploy_check(*, force: bool = False) -> dict[str, Any]:
         "last_result": "deployed",
         "last_message": message,
         "last_error": "",
+        "last_timings": timings,
     })
     _write_json(state_path, state)
     _append_log("公网前端发布成功", [f"release={remote_release}", f"fingerprint={current}",
@@ -864,6 +916,9 @@ def build_public_frontend_deploy_log_lines(limit: int = 120) -> list[str]:
     ]
     if state.get("last_message"):
         lines.append(f"消息：{state.get('last_message')}")
+    if state.get('last_timings'):
+        metrics = state['last_timings']
+        lines.append(f"最近发布：目录 {metrics.get('dist_mb', '-')} MB；增量包 {metrics.get('delta_mb', '-')} MB；上传 {metrics.get('upload_delta', '-')} 秒")
     if state.get("last_error"):
         lines.extend(["", f"最近错误：{state.get('last_error')}"])
     log_path = _log_path()

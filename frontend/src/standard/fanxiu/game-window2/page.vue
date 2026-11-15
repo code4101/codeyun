@@ -3340,11 +3340,8 @@ const chooseDefaultEntryId = () => {
   if (queryEntryId) return queryEntryId;
   const savedEntryId = window.localStorage.getItem(DEVICE_STORAGE_KEY) || '';
   if (savedEntryId && devices.value.some((device) => device.id === savedEntryId)) return savedEntryId;
-  const mi15 = devices.value.find((device) => {
-    const haystack = `${device.id} ${device.device_id} ${device.name}`.toLowerCase();
-    return haystack.includes('mi15');
-  });
-  return mi15?.id || devices.value[0]?.id || '';
+  const local = devices.value.find((device) => device.mode === 'local');
+  return local?.id || devices.value[0]?.id || '';
 };
 
 const chooseDefaultWindowKey = (): WindowSceneKey => {

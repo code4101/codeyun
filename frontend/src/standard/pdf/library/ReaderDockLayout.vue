@@ -7,6 +7,8 @@ import ReaderTabs from './ReaderTabs.vue'
 import { computed, inject, onBeforeUnmount, shallowRef, useSlots, watchPostEffect } from 'vue'
 import { readerCentralViewContext, readerTabContext } from './readerWorkspaceContext'
 import { useReaderWorkspace } from './useReaderWorkspace'
+import { useReaderPresentation } from './readerPresentation'
+const presentation = useReaderPresentation()
 const workspaceTab = inject(readerTabContext, null)
 const centralView = inject(readerCentralViewContext, null)
 const workspace = useReaderWorkspace()
@@ -33,10 +35,10 @@ const showSettings = computed(() => (workspaceTab !== null || centralView !== nu
   && workspace.settingsActive)
 </script>
 <template>
-  <DockWorkspace :dock="dock" mobile-tools :content-only="!showWorkbench" @resized="emit('resized')" @context-menu="emit('contextMenu', $event)">
+  <DockWorkspace :dock="dock" mobile-tools :content-only="!showWorkbench || presentation?.active.value" @resized="emit('resized')" @context-menu="emit('contextMenu', $event)">
     <template v-for="name in Object.keys($slots).filter(name => !['default', 'settings', 'content-header'].includes(name))" #[name]="scope"><slot :name="name" v-bind="scope ?? {}" /></template>
     <template #content-header>
-      <ReaderTabs v-if="workspaceTab || centralView" v-show="showWorkbench" />
+      <ReaderTabs v-if="workspaceTab || centralView" v-show="showWorkbench && !presentation?.active.value" />
     </template>
     <template #default>
       <div v-if="centralView" ref="shelfTarget" v-show="centralView.shelfActive.value" class="reader-functional-content" />

@@ -4,23 +4,29 @@
       <h2>聊天数据</h2>
       <span>微信 / TIM 等聊天归档生成的日总结节点</span>
     </div>
+    <NoteWorkspaceDock :dock="dock" active-tab-id="chat-data-calendar">
     <CalendarNotes
       tab-id="chat-data-calendar"
       :data-filter-rules="chatDataFilterRules"
       :allow-create="false"
       :show-codex-workload="false"
       :fixed-view-filter-rules="chatDataFilterRules"
-      split-pane-storage-key="notes:chat-data:calendar:split-pane-height"
     />
+    </NoteWorkspaceDock>
   </div>
 </template>
 
 <script setup lang="ts">
 import { onBeforeMount } from 'vue'
 import CalendarNotes from '../center/CalendarNotes.vue'
+import NoteWorkspaceDock from '../center/NoteWorkspaceDock.vue'
+import { useDockLayout } from '@/components/docking/useDockLayout'
 import { useNoteStore, type NoteProgramRule } from '@/api/notes'
 
 const noteStore = useNoteStore()
+const dock = useDockLayout('codeyun.chat-data.dock', [
+  { id: 'details', title: '节点正文', icon: 'document', position: 'right' },
+])
 
 const chatDataFilterRules: NoteProgramRule[] = [
   {

@@ -166,7 +166,6 @@ def _build_slimming_prompt(
             "",
             "上下文：",
             "- 凡修脚本已经迁移到 codepc_mf 本机运行；data-annotation、Kernel 调度器和资产树均以 mf 为准。",
-            "- codepc_mi15 的旧凡修运行数据不再作为运行事实来源，不要再把结果同步回 mi15。",
             f"- 数据目录：{_safe_path_text(data_dir)}",
             f"- 源码目录：{_safe_path_text(source_dir)}",
             f"- 安全时间线：只能自动处理最后修改时间早于 {cutoff_text} 的文件或目录。",

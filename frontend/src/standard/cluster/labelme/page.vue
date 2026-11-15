@@ -921,7 +921,7 @@ const getFirstQueryString = (keys: string[]) => {
 };
 
 // External launch protocol:
-// /cluster/labelme?device=codepc_mi15&path=C:\...\dir&image=target.jpg
+// /cluster/labelme?device=<device-name>&path=C:\...\dir&image=target.jpg
 // /fanxiu/labelme?image=C:\home\chenkunze\data\...\shot.jpg
 const getRouteDeviceSelector = () => getFirstQueryString(['entry_id', 'device_id', 'device']);
 const getRouteTargetImage = () => getFirstQueryString(['image', 'image_path', 'file', 'absolute_path']);

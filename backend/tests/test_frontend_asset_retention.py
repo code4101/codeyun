@@ -6,31 +6,31 @@ import pytest
 from backend.core.runtime.frontend_asset_retention import retain_frontend_assets, asset_retention_program
 
 
-def test_old_tabs_survive_multiple_releases_and_current_entry_is_preserved(tmp_path):
+def test_only_previous_release_assets_survive_and_current_entry_is_preserved(tmp_path):
     releases = tmp_path / 'releases'
-    for name in ('first', 'middle', 'current'):
+    for name in ('001', '002', '003'):
         (releases / name / 'assets').mkdir(parents=True)
         (releases / name / 'index.html').write_text(name)
-    (releases / 'first/assets/pdf-old.js').write_text('old PDF module')
-    (releases / 'middle/assets/book-old.js').write_text('old book module')
-    (releases / 'middle/assets/common.js').write_text('old common')
-    (releases / 'current/assets/common.js').write_text('current common')
-    target = releases / 'current'
+    (releases / '001/assets/pdf-old.js').write_text('old PDF module')
+    (releases / '002/assets/book-old.js').write_text('old book module')
+    (releases / '002/assets/common.js').write_text('old common')
+    (releases / '003/assets/common.js').write_text('current common')
+    target = releases / '003'
     program = asset_retention_program(str(tmp_path), str(target))
     result = subprocess.run([sys.executable, '-c', program], check=True, capture_output=True, text=True)
-    assert json.loads(result.stdout)['retained_assets'] == 2
-    assert (target / 'assets/pdf-old.js').read_text() == 'old PDF module'
+    assert json.loads(result.stdout)['retained_assets'] == 1
+    assert not (target / 'assets/pdf-old.js').exists()
     assert (target / 'assets/book-old.js').read_text() == 'old book module'
     assert (target / 'assets/common.js').read_text() == 'current common'
-    assert (target / 'index.html').read_text() == 'current'
+    assert (target / 'index.html').read_text() == '003'
     assert retain_frontend_assets(str(tmp_path), str(target))['retained_assets'] == 0
 
 
 def test_nested_viewer_assets_and_path_boundary(tmp_path):
-    old = tmp_path / 'releases/old/plugins/project-graph/assets'
+    old = tmp_path / 'releases/001/plugins/project-graph/assets'
     old.mkdir(parents=True)
     (old / 'module.js').write_text('module')
-    target = tmp_path / 'releases/new'
+    target = tmp_path / 'releases/002'
     target.mkdir()
     retain_frontend_assets(str(tmp_path), str(target))
     assert (target / 'plugins/project-graph/assets/module.js').read_text() == 'module'
@@ -40,8 +40,8 @@ def test_nested_viewer_assets_and_path_boundary(tmp_path):
 
 def test_vite_manifests_bound_retention_and_prune_copied_stale_assets(tmp_path):
     releases = tmp_path / 'releases'
-    old = releases / 'old'
-    current = releases / 'current'
+    old = releases / '001'
+    current = releases / '002'
     for release in (old, current):
         (release / '.vite').mkdir(parents=True)
         (release / 'assets').mkdir()

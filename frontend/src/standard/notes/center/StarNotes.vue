@@ -1,5 +1,7 @@
 <template>
   <div class="task-manager-layout">
+    <Teleport v-if="filterTarget" :to="filterTarget">
+    <div v-show="active !== false && isGlobalGraph">
     <div class="filter-section" v-if="isGlobalGraph">
       <NoteProgramBar
         v-model="dataProgram"
@@ -28,12 +30,9 @@
       />
     </div>
 
-    <DockWorkspace
-      class="notes-workspace"
-      :dock="graphDock"
-      mobile-tools
-      content-scroll="hidden"
-    >
+    </div>
+    </Teleport>
+    <div class="notes-workspace">
       <div class="graph-section" ref="vueFlowWrapper">
         <VueFlow
           v-model="nodes"
@@ -65,30 +64,19 @@
           <el-tag effect="dark" :type="props.graphMode === 'satellite' ? 'success' : 'primary'">
             {{ props.graphMode === 'satellite' ? '卫星图 (Satellite View)' : '行星图 (Planetary View)' }}
           </el-tag>
-          <el-button link :icon="Refresh" class="mode-refresh-button" @click="refreshGraph">刷新</el-button>
+          <el-button link :icon="Refresh" class="mode-refresh-button" @click="refreshGraph()">刷新</el-button>
         </div>
       </div>
 
-      <template #details>
-        <AsyncNoteDetailPanel
-          :key="`${currentNoteId}:${editorRefreshVersion}`"
-          :noteId="currentNoteId"
-          editor-layout="fill"
-          @update="handleNoteUpdate"
-          @delete="handleNoteDelete"
-          @create="handleNoteCreate"
-        />
-      </template>
-    </DockWorkspace>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import NoteCreateButton from '@/components/NoteCreateButton.vue';
-import { defineAsyncComponent, markRaw, ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { markRaw, ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { Plus, Refresh } from '@element-plus/icons-vue';
-import DockWorkspace from '@/components/docking/DockWorkspace.vue';
-import { useDockLayout } from '@/components/docking/useDockLayout';
+import { useNoteDetailsSource } from './noteDetailsWorkspace';
 import { ElMessage } from 'element-plus';
 import NoteProgramBar from '@/components/NoteProgramBar.vue';
 import {
@@ -131,7 +119,6 @@ import '@vue-flow/core/dist/style.css';
 import '@vue-flow/core/dist/theme-default.css';
 import '@vue-flow/controls/dist/style.css';
 
-const AsyncNoteDetailPanel = defineAsyncComponent(() => import('@/components/NoteDetailPanel.vue'));
 const NOTES_STAR_GRAPH_QUERY_CACHE_KEY = 'codeyun:notes:star-graph-query-cache:v1';
 const NOTES_STAR_GRAPH_SHARED_QUERY_CACHE_KEY = 'codeyun:notes:star-graph-query-cache-shared:v1';
 const NOTES_STAR_GRAPH_QUERY_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -139,6 +126,7 @@ const NOTES_STAR_GRAPH_QUERY_CACHE_TTL_MS = 5 * 60 * 1000;
 const props = defineProps<{
     tabId: string;
     active?: boolean;
+    filterTarget?: HTMLElement | null;
     targetNoteId?: string;
     graphMode?: 'global' | 'planetary' | 'satellite';
 }>();
@@ -161,9 +149,6 @@ const starPerfEnabled = isBootPerfEnabled();
 const getPerfNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 let lastGraphReadyPerfVersion = '';
 
-const graphDock = useDockLayout('codeyun.notes-center.star-details', [
-    { id: 'details', title: '节点正文', icon: 'document', position: 'right' },
-]);
 
 // Graph state
 const nodes = ref<any[]>([]);
@@ -192,12 +177,8 @@ let pendingDragEdgeIds = new Set<string>();
 
 // Editor state
 const currentNoteId = ref<string>('');
-const editorRefreshVersion = ref(0);
 const isRefreshing = ref(false);
 const isGraphUpdating = ref(false);
-watch(currentNoteId, noteId => {
-    if (!noteId) graphDock.close('details');
-}, { immediate: true });
 let graphFilterQueued = false;
 let graphRelayoutQueued = false;
 let inactiveGraphRefreshPending = false;
@@ -1229,7 +1210,7 @@ const syncEdgesFromStore = async () => {
 
 const selectNote = async (noteId: string) => {
   currentNoteId.value = noteId;
-  graphDock.open('details');
+  detailsTool.open();
 };
 
 const handleNoteUpdate = (note: NoteNode) => {
@@ -1290,6 +1271,11 @@ const handleNoteDelete = (noteId: string) => {
         currentNoteId.value = '';
     }
 };
+
+const detailsTool = useNoteDetailsSource(props.tabId, {
+  noteId: currentNoteId,
+  update: handleNoteUpdate, remove: handleNoteDelete, create: handleNoteCreate,
+});
 
 watch(sourceEdgesVersion, async () => {
     if (!isActive.value) {

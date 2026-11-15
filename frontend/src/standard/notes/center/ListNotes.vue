@@ -1,5 +1,7 @@
 <template>
   <div class="list-notes-layout">
+    <Teleport v-if="filterTarget" :to="filterTarget">
+    <div v-show="active !== false">
     <div class="filter-section">
       <div v-if="!backendFilterExpanded" class="front-filter-collapsed">
         <div class="front-filter-collapsed__meta">
@@ -47,6 +49,8 @@
       />
     </div>
 
+    </div>
+    </Teleport>
     <div class="toolbar-section">
       <div v-if="selectedCount > 0" class="bulk-actions">
         <el-tag type="info">已选 {{ selectedCount }} 项</el-tag>
@@ -61,14 +65,7 @@
       </div>
     </div>
 
-    <NoteSplitView
-      class="notes-workspace"
-      :top-height="listHeight"
-      :show-editor="Boolean(currentNoteId)"
-      empty-description="请选择一个节点进行编辑"
-      @resize-start="startResizing"
-    >
-      <template #main>
+    <div class="notes-workspace">
         <div class="list-container">
           <div class="list-summary-bar">
             <span>共 {{ filteredNotes.length }} 条</span>
@@ -84,6 +81,7 @@
             table-layout="fixed"
             highlight-current-row
             @current-change="handleCurrentChange"
+            @row-click="handleCurrentChange"
             @selection-change="handleSelectionChange"
             row-key="id"
             border
@@ -170,18 +168,7 @@
             />
           </div>
         </div>
-      </template>
-
-      <template #editor>
-        <NoteDetailPanel
-          :noteId="currentNoteId"
-          editor-layout="fill"
-          @update="handleNoteUpdate"
-          @delete="handleNoteDelete"
-          @create="handleNoteCreate"
-        />
-      </template>
-    </NoteSplitView>
+    </div>
 
     <BatchNoteEditDialog
       v-if="batchEditVisible"
@@ -198,6 +185,9 @@ import { defineAsyncComponent, ref, computed, onMounted, watch, nextTick } from 
 import {
   useNoteStore,
   type NoteNode,
+  type NoteProgramChannel,
+  type NoteProgramRequest,
+  type NoteProgramResponse,
   applyNoteProgramChannelLocally,
   buildScanNoteProgramRequest,
   cloneNoteProgramChannel,
@@ -209,19 +199,17 @@ import {
 } from '@/api/notes';
 import { Plus, Refresh } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
-import NoteSplitView from '@/components/NoteSplitView.vue';
+import { useNoteDetailsSource } from './noteDetailsWorkspace';
 import StandardPagination from '@/components/StandardPagination.vue';
 import { ensureNoteTypePaletteLoaded, getNodeDisplayStyleFromTheme, getNodeTheme, getNodeTypeConfig, getNodeStatusConfig, getNoteFormConfig } from '@/utils/nodeConfig';
 import { isBootPerfEnabled, markBootPerf } from '@/utils/bootPerf';
 import { formatNoteDateTime } from '@/utils/noteDate';
-import { useResizablePane } from '@/utils/useResizablePane';
 import { resolveCompletionProgressFillRatio } from '@/utils/noteProgress';
 import { getStableBadgeStyle } from '@/utils/stableVisualColor';
 
 const noteStore = useNoteStore();
 markBootPerf('notes-list.module');
 const NoteProgramBar = defineAsyncComponent(() => import('@/components/NoteProgramBar.vue'));
-const NoteDetailPanel = defineAsyncComponent(() => import('@/components/NoteDetailPanel.vue'));
 const BatchNoteEditDialog = defineAsyncComponent(() => import('@/components/BatchNoteEditDialog.vue'));
 const NOTES_LIST_QUERY_CACHE_KEY = 'codeyun:notes:list-query-cache:v1';
 const NOTES_LIST_SHARED_QUERY_CACHE_KEY = 'codeyun:notes:list-query-cache-shared:v1';
@@ -230,6 +218,7 @@ const NOTES_LIST_QUERY_CACHE_SKIP_REFRESH_MS = 30 * 1000;
 const props = defineProps<{
   tabId: string;
   active?: boolean;
+  filterTarget?: HTMLElement | null;
 }>();
 
 const session = computed(() => noteStore.getTabSession(props.tabId));
@@ -545,6 +534,7 @@ const createNewNote = async (format: 'html' | 'plate' = 'html') => {
 const handleCurrentChange = (val: NoteNode | undefined) => {
   if (val) {
     currentNoteId.value = noteKey(val.id);
+    detailsTool.open();
   }
 };
 
@@ -587,6 +577,10 @@ const handleNoteCreate = (note: NoteNode) => {
   noteStore.addNoteToTab(props.tabId, note.id);
   currentNoteId.value = noteKey(note.id);
 };
+
+const detailsTool = useNoteDetailsSource(props.tabId, {
+  noteId: currentNoteId, update: handleNoteUpdate, remove: handleNoteDelete, create: handleNoteCreate,
+});
 
 // Helpers
 const formatDate = (ts: number) => {
@@ -691,30 +685,6 @@ const buildRowUi = (note: NoteNode) => {
     privateLevelClass: note.private_level > 0 ? 'is-danger' : 'is-info',
   };
 };
-
-const calculateListBounds = () => {
-    const vh = window.innerHeight;
-    const reservedHeight = 260;
-    const availableHeight = vh - reservedHeight;
-    const minEditorHeight = 200;
-
-    return {
-        adaptiveHeight: Math.max(300, Math.floor(availableHeight * 0.5)),
-        maxHeight: Math.max(200, availableHeight - minEditorHeight),
-    };
-};
-
-const {
-    paneHeight: listHeight,
-    startResizing,
-} = useResizablePane({
-    initialHeight: 400,
-    getAdaptiveHeight: () => calculateListBounds().adaptiveHeight,
-    getResizeBounds: () => ({
-        min: 200,
-        max: calculateListBounds().maxHeight,
-    }),
-});
 
 const currentListQueryIncludesCustomFields = () => {
   const lastQuery = session.value?.lastQuery as { result?: { include_custom_fields?: boolean } } | null | undefined;

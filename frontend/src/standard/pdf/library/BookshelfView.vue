@@ -5498,6 +5498,14 @@ onBeforeUnmount(() => {
   transform: translateX(-0.13em);
 }
 
+/* 作者姓名中的空格也不能把一条竖排作者栏折成多列。 */
+.book-item.orientation-spine-vertical .book-spine-author {
+  max-height: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .book-item.orientation-spine-horizontal .book-spine {
   flex-direction: column;
   justify-content: center;
