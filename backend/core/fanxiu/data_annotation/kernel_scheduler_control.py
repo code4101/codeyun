@@ -75,7 +75,7 @@ from backend.core.fanxiu.data_annotation.kernel_scheduler_incidents import (
     list_scheduler_incidents,
     record_scheduler_incident,
 )
-from backend.core.fanxiu.data_annotation.runner import create_behavior_tree_executor
+from backend.core.fanxiu.data_annotation.runner import create_behavior_tree_control
 from backend.core.fanxiu.data_annotation.state import (
     append_kernel_scheduler_log_once,
     kernel_scheduler_task_state,
@@ -2421,7 +2421,7 @@ def scheduler_blocking_overlays(
     if entry is None:
         entry = type("LocalFanxiuEntry", (), {"entry_id": str(entry_id or ""), "name": "codepc_mf"})()
     try:
-        runner = create_behavior_tree_executor()
+        runner = create_behavior_tree_control()
         tree = runner._load_asset_tree(asset_tree_path)
         ctx = {
             "entry": entry,

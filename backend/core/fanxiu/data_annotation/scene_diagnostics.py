@@ -307,12 +307,12 @@ def render_stored_frame_scene_diagnostics(failure_frame, scenes, *, entry_id=Non
     resolution and image indexing stay inside this provider; no device, Cell,
     recognition action or asset mutation is performed.
     """
-    from .runner import create_behavior_tree_executor
+    from .runner import create_behavior_tree_control
     from .navigation_planning import load_asset_tree_snapshot
     from backend.core.fanxiu.behavior_tree.kernel_scheduler import resolve_fanxiu_entry
     entry = resolve_fanxiu_entry() if entry_id is None else resolve_fanxiu_entry(entry_id)
     path, snapshot = load_asset_tree_snapshot(entry.entry_id)
-    runner = create_behavior_tree_executor()
+    runner = create_behavior_tree_control()
     tree = runner._resolved_asset_tree(snapshot.tree)
     ctx = {'entry': entry, 'asset_tree': tree, 'images': runner._index_images(tree),
            'asset_tree_path': path, 'asset_tree_revision': snapshot.revision,

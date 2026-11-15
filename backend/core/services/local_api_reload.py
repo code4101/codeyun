@@ -1,4 +1,4 @@
-"""受控单文件 API 热替换：先构建，再发布，不修改旧模块的 globals。
+"""受控 HTTP 更新单元热替换：先构建，再发布，不修改旧模块的 globals。
 
 请求到达该模块时检查文件版本；失败记录日志并继续使用上次成功版本。
 没有文件监控线程、后台执行器或通用递归 reload。模块只可引用稳定的共享
@@ -55,17 +55,17 @@ def validate_route_ownership(routes, prefix: str) -> None:
 
 
 def validate_local_specs(specs) -> None:
-    """One audited source owns one disjoint literal namespace."""
+    """One audited source group owns one disjoint literal namespace."""
     sources, prefixes = set(), []
     for spec in specs:
-        source = spec.source.replace('\\', '/').casefold()
+        source_names = [source.replace('\\', '/').casefold() for source in spec.sources]
         prefix = spec.prefix
         if (not prefix.startswith('/') or prefix == '/' or prefix.endswith('/')
                 or any(c in prefix for c in '{}?#') or '//' in prefix):
             raise ValueError(f'局部 API 必须声明固定路径前缀: {prefix}')
-        if source in sources or any(_within(prefix, p) or _within(p, prefix) for p in prefixes):
+        if len(set(source_names)) != len(source_names) or sources.intersection(source_names) or any(_within(prefix, p) or _within(p, prefix) for p in prefixes):
             raise ValueError(f'局部 API 重复来源或重叠前缀: {spec.source} {prefix}')
-        sources.add(source)
+        sources.update(source_names)
         prefixes.append(prefix)
 
 
@@ -91,6 +91,7 @@ class LocalApiReload:
         validate_local_specs([spec])
         self.app, self.spec = app, spec
         self.path = root / spec.source
+        self.paths = tuple(root / source for source in spec.sources)
         self.routes = []
         self.signature = None
         self.attempted = None
@@ -107,33 +108,45 @@ class LocalApiReload:
     def refresh(self, *, initial: bool = False) -> None:
         with self.lock:
             try:
-                stat = self.path.stat()
-                signature = (stat.st_mtime_ns, stat.st_size)
+                signature = tuple((p.stat().st_mtime_ns, p.stat().st_size) for p in self.paths)
                 if not initial and signature == self.signature:
                     return
-                source = self.path.read_bytes()
-                digest = hashlib.sha256(source).digest()
+                sources = tuple(p.read_bytes() for p in self.paths)
+                digest = self.digest(sources)
                 self.signature = signature
                 if digest == self.attempted:
                     if digest == self.active_digest:
-                        self.error = None  # e.g. a temporarily missing source was restored
+                        self.error = None
                     return
                 self.attempted = digest
-                # A fresh namespace also isolates old in-flight requests. Compile source
-                # directly: timestamp/size based .pyc caches can miss rapid same-size edits.
-                package = '.'.join(Path(self.spec.source).parts[:-1])
-                name = f'{package}._live_{self.path.stem}_{uuid.uuid4().hex}'
-                module = types.ModuleType(name)
-                module.__file__, module.__package__ = str(self.path), package
-                sys.modules[name] = module
-                try:
-                    exec(compile(source, str(self.path), 'exec', dont_inherit=True), module.__dict__)
-                    router = module.router
-                    validate_local_router(router)
-                    replacement = APIRouter(dependency_overrides_provider=self.app)
-                    replacement.include_router(router, prefix=self.spec.prefix, tags=[self.spec.tag])
-                finally:
-                    sys.modules.pop(name, None)
+                replacement = APIRouter(dependency_overrides_provider=self.app)
+                # Every explicitly declared peer gets fresh globals; no cross-peer API
+                # imports are allowed by review. Shared providers stay in sys.modules.
+                for path, source_path, source in zip(self.paths, self.spec.sources, sources):
+                    package = '.'.join(Path(source_path).parts[:-1])
+                    name = f'{package}._live_{path.stem}_{uuid.uuid4().hex}'
+                    module = types.ModuleType(name)
+                    module.__file__, module.__package__ = str(path), package
+                    sys.modules[name] = module
+                    try:
+                        exec(compile(source, str(path), 'exec', dont_inherit=True), module.__dict__)
+                        validate_local_router(module.router)
+                        replacement.include_router(module.router, prefix=self.spec.prefix, tags=[self.spec.tag])
+                    finally:
+                        sys.modules.pop(name, None)
+                seen = set()
+                for route in replacement.routes:
+                    for method in route.methods:
+                        key = (method, route.path_format)
+                        if key in seen:
+                            raise ValueError(f'局部 API 组内路由重复: {method} {route.path_format}')
+                        seen.add(key)
+                # Reject edits made during candidate construction; don't publish a
+                # mixture of file versions or silently label it as current.
+                if tuple(p.read_bytes() for p in self.paths) != sources:
+                    self.signature = None
+                    self.attempted = None
+                    raise ValueError('局部 API 构建期间源码变化，保留旧版并等待重试')
                 with self.publish_lock:
                     old_ids = {id(route) for route in self.routes}
                     # Read inside the shared lock: another module may have published
@@ -155,6 +168,16 @@ class LocalApiReload:
                     raise
                 logger.exception('Local API update rejected; previous version retained: %s', self.spec.source)
 
+    @staticmethod
+    def digest(sources) -> bytes:
+        if len(sources) == 1:
+            return hashlib.sha256(sources[0]).digest()
+        digest = hashlib.sha256()
+        for source in sources:
+            digest.update(len(source).to_bytes(8, 'big'))
+            digest.update(source)
+        return digest.digest()
+
     def describe(self) -> dict:
         """Read-only deployment evidence; inspecting status never executes a candidate.
 
@@ -163,14 +186,14 @@ class LocalApiReload:
         """
         with self.lock:
             try:
-                disk = hashlib.sha256(self.path.read_bytes()).digest()
+                disk = self.digest(tuple(p.read_bytes() for p in self.paths))
                 source_error = None
             except OSError as exc:
                 disk, source_error = None, type(exc).__name__
             state = ('missing' if disk is None else 'active' if disk == self.active_digest
                      else 'rejected' if disk == self.attempted and self.error else 'pending')
             return {
-                'source': self.spec.source, 'prefix': self.spec.prefix, 'state': state,
+                'source': self.spec.source, 'sources': list(self.spec.sources), 'prefix': self.spec.prefix, 'state': state,
                 'active_revision': self.active_digest.hex() if self.active_digest else None,
                 'disk_revision': disk.hex() if disk else None,
                 'attempted_revision': self.attempted.hex() if self.attempted else None,
@@ -180,7 +203,9 @@ class LocalApiReload:
 
 def local_api_reload_status(app: FastAPI) -> dict:
     """Report each adapter independently; this is not a shared-dependency health check."""
-    return {'modules': [module.describe() for module in getattr(app.state, 'local_api_reload', ())]}
+    from .local_functions import local_function_status
+    return {'modules': [module.describe() for module in getattr(app.state, 'local_api_reload', ())],
+            'functions': local_function_status()}
 
 
 class LocalApiReloadMiddleware:

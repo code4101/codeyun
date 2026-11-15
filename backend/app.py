@@ -97,7 +97,7 @@ async def lifespan(app: FastAPI):
     if not settings.is_test:
         start_outline_sync()
         start_book_ocr_worker()
-    from backend.api.project_graph_agents import scheduler_loop
+    from backend.core.runtime.project_graph import scheduler_loop
     from backend.core.task_pool.store import ensure_schema as ensure_task_pool_schema
     ensure_task_pool_schema(engine)
     # Legacy loop only recovers/finishes already-created GAI work; new work

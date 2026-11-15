@@ -28,3 +28,9 @@ def get_behavior_tree_executor_class() -> type[Any]:
 def create_behavior_tree_executor() -> Any:
     return get_behavior_tree_executor_class()()
 
+
+
+def create_behavior_tree_control() -> Any:
+    """Web/dispatcher state and recognition support, without gameplay imports."""
+    from .behavior_tree_executor import BehaviorTreeSupport
+    return BehaviorTreeSupport()

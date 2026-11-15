@@ -405,3 +405,48 @@ def test_candidate_keeps_its_own_annotation_semantics(tmp_path):
     write_source(source, 'new', "assert value.__annotations__ == {}\ndef typed(x: int): pass\nassert typed.__annotations__['x'] is int")
     module.refresh()
     assert module.error is None
+
+def test_group_rejects_duplicate_sources_and_routes(tmp_path):
+    from backend.core.services.local_api_reload import validate_local_specs
+    spec = LocalApi('backend/api/first.py', '/example', 'group', ('backend/api/second.py',))
+    with pytest.raises(ValueError):
+        validate_local_specs([spec, LocalApi('backend/api/second.py', '/other', 'other')])
+    source = "from fastapi import APIRouter\nrouter=APIRouter()\n@router.get('/value')\ndef value(): return 1\n"
+    for name in spec.sources:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding='utf-8')
+    app = FastAPI()
+    before = list(app.routes)
+    with pytest.raises(ValueError, match='组内路由重复'):
+        LocalApiReload(app, tmp_path, spec)
+    assert app.routes == before
+
+
+def test_group_construction_race_retries(tmp_path, monkeypatch):
+    import backend.core.services.local_api_reload as loader
+    spec = LocalApi('backend/api/first.py', '/example', 'group', ('backend/api/second.py',))
+    for i, name in enumerate(spec.sources):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"from fastapi import APIRouter\nrouter=APIRouter()\n@router.get('/value{i}')\ndef value(): return 1\n", encoding='utf-8')
+    app = FastAPI()
+    module = LocalApiReload(app, tmp_path, spec)
+    old = list(module.routes)
+    first, second = module.paths
+    first.write_text(first.read_text().replace('return 1','return 2'), encoding='utf-8')
+    original = loader.validate_local_router
+    touched = []
+    def validate(router):
+        original(router)
+        if not touched:
+            touched.append(1)
+            second.write_text(second.read_text().replace('return 1','return 3'), encoding='utf-8')
+    monkeypatch.setattr(loader,'validate_local_router',validate)
+    module.refresh()
+    assert module.routes == old and module.error
+    module.refresh()
+    assert module.describe()['state'] == 'active'
+    with TestClient(app) as client:
+        assert client.get('/example/value0').json() == 2
+        assert client.get('/example/value1').json() == 3

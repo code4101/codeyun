@@ -69,6 +69,8 @@ def open_exchange_shop_product(
     dialog_scene: int = COMMON_SHOP_DIALOG_SCENE,
     label: str = "兑换宝阁",
     prefer_current_viewport: bool = False,
+    traversal_ratio: float = SHOP_TRAVERSAL_RATIO,
+    traversal_duration_seconds: float = SHOP_TRAVERSAL_DURATION_SECONDS,
 ):
     """Find the next planned product by live row identity before clicking it.
 
@@ -81,6 +83,9 @@ def open_exchange_shop_product(
     row geometry under CodeYun's temp directory; the exception names that file.
     This preserves origin-page evidence instead of reporting only the last miss.
     """
+
+    if not 0 < traversal_ratio <= 1 or traversal_duration_seconds <= 0:
+        raise ValueError("商品滚动比例须在(0,1]，时长须为正数")
 
     view = context.view(shop_scene)
     product_list = view.get_shape(product_list_shape)
@@ -147,8 +152,8 @@ def open_exchange_shop_product(
             shop_scene,
             product_list_shape,
             direction="up",
-            ratio=SHOP_TRAVERSAL_RATIO,
-            duration=SHOP_TRAVERSAL_DURATION_SECONDS,
+            ratio=traversal_ratio,
+            duration=traversal_duration_seconds,
             unchanged_confirmations=2,
         )
         if not changed:
@@ -230,8 +235,8 @@ def open_exchange_shop_product(
             shop_scene,
             product_list_shape,
             direction="down",
-            ratio=SHOP_TRAVERSAL_RATIO,
-            duration=SHOP_TRAVERSAL_DURATION_SECONDS,
+            ratio=traversal_ratio,
+            duration=traversal_duration_seconds,
             unchanged_confirmations=2,
         )
         if not changed:

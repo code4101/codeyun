@@ -66,7 +66,7 @@ def migrate_one(engine, resource_id: int, dry_run: bool) -> dict[str, Any]:
             row = audit_graph(resource_id, entry.content, None)
             ok = row.get('migratable') and row.get('roundTrip') == 'ok'
             return {'status': 'would-migrate' if ok else 'would-fail', 'audit': row}
-        from backend.api.project_graph_collaboration import migrate_graph
+        from backend.core.project_graph.storage import migrate_graph
         try:
             result = asyncio.run(migrate_graph(session, resource_id))
         except HTTPException as exc:

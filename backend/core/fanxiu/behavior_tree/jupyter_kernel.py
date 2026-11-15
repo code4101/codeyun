@@ -742,7 +742,7 @@ def bootstrap_fanxiu_jupyter_kernel(entry_id: str) -> dict[str, Any]:
     install_child_process_no_window_default()
     from backend.core.fanxiu.behavior_tree.kernel_scheduler import (
         data_annotation_asset_tree_path,
-        get_behavior_tree_executor,
+        ensure_kernel_execution_runner,
         resolve_fanxiu_entry,
         ensure_behavior_tree_jobs_registered,
     )
@@ -753,7 +753,7 @@ def bootstrap_fanxiu_jupyter_kernel(entry_id: str) -> dict[str, Any]:
     resolved_entry_id = str(entry_id)
     entry = resolve_fanxiu_entry(resolved_entry_id)
     asset_tree_path = data_annotation_asset_tree_path(resolved_entry_id)
-    runner = get_behavior_tree_executor()
+    runner = ensure_kernel_execution_runner()
     ensure_behavior_tree_jobs_registered()
     from sqlmodel import Session
 

@@ -187,6 +187,11 @@ def execute_beast_abyss_exchange(
             shop_scene=BEAST_ABYSS_SHOP_SCENE,
             max_scrolls=len(detail.shop_items) // 4 + 2, label=label,
             prefer_current_viewport=True,
+            # #536's inertia moves >6 rows with the shared #519 .9/.8s
+            # gesture, skipping whole products between 5-row viewports.
+            # Slow half-page drags retain overlapping rows for name+price
+            # matching; keep the other shop variants' proven gesture intact.
+            traversal_ratio=0.5, traversal_duration_seconds=1.5,
         )
         identity = read_common_shop_buy_dialog_snapshot()
         if (not identity.get("complete") or not identity.get("identity_complete")

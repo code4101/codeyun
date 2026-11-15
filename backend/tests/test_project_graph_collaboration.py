@@ -1,3 +1,4 @@
+from backend.core.project_graph import storage as storage_app
 """Public HTTP/WebSocket acceptance with real JWTs and an isolated SQLite DB."""
 import base64
 import copy
@@ -12,7 +13,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlmodel import Session, create_engine
 
-from backend.api.project_graph_files import router
+from backend.api.project_graph import router
 from backend.core.access.auth import create_user_access_token
 from backend.core.collaboration import objects as collaboration
 from backend.core.project_graph.codec import stage_to_objects, objects_to_stage, import_prg, export_prg
@@ -37,7 +38,7 @@ def prg():
 
 
 @pytest.fixture
-def api(tmp_path, monkeypatch):
+def api(tmp_path, monkeypatch, request):
     collaboration.rooms.clear()
     # Externalized attachments never reach the real attachment directory or index.
     from backend.core.project_graph import attachments
@@ -54,7 +55,24 @@ def api(tmp_path, monkeypatch):
         db.commit()
         tokens = {user.id: create_user_access_token(user) for user in users}
     app = FastAPI()
-    app.include_router(router, prefix='/files')
+    if getattr(request, 'param', False):
+        from pathlib import Path
+        from dataclasses import replace
+        from backend.core.services.reload_policy import LOCAL_APIS
+        from backend.core.services.local_api_reload import LocalApiReload, LocalApiReloadMiddleware
+        from backend.core.runtime.project_graph import router as connections
+        spec = replace(next(x for x in LOCAL_APIS if x.prefix == '/api/project-graph/files'), prefix='/files')
+        root = Path(__file__).resolve().parents[2]
+        for source in spec.sources:
+            path = tmp_path / source
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((root / source).read_bytes())
+        app.include_router(connections, prefix='/files')
+        module = LocalApiReload(app, tmp_path, spec)
+        app.add_middleware(LocalApiReloadMiddleware, modules=[module])
+        app.state.graph_reload = module
+    else:
+        app.include_router(router, prefix='/files')
     def sessions():
         with Session(engine) as db:
             yield db
@@ -324,12 +342,12 @@ def test_storage_migrate_is_idempotent_verified_and_keeps_the_original_prg(api, 
 
     # A failed round trip lands nothing and keeps the revision.
     real = module.attachment_bytes
-    monkeypatch.setattr(module, 'attachment_bytes', lambda value: b'corrupt' if '$attachment' in value else real(value))
+    monkeypatch.setattr(storage_app, 'attachment_bytes', lambda value: b'corrupt' if '$attachment' in value else real(value))
     failed = c.post(f'/files/{rid}/storage/migrate', headers=headers(tokens), json={})
     assert failed.status_code == 422 and '往返校验失败' in failed.json()['detail']
     head = c.get(f'/files/{rid}/head', headers=headers(tokens)).json()
     assert head['collaborative'] is False and head['revision'] == revision
-    monkeypatch.setattr(module, 'attachment_bytes', real)
+    monkeypatch.setattr(storage_app, 'attachment_bytes', real)
 
     done = c.post(f'/files/{rid}/storage/migrate', headers=headers(tokens), json={'expectedRevision': revision}).json()
     assert done['migrated'] is True and done['revision'] == revision + 1 and done['attachments'] == 1
@@ -453,7 +471,7 @@ def test_new_graphs_are_written_to_object_storage_in_the_creating_transaction(ap
 
     def refuse(*_args, **_kwargs):
         raise HTTPException(422, '往返校验失败：测试')
-    monkeypatch.setattr(module, 'migration_objects', refuse)
+    monkeypatch.setattr(storage_app, 'migration_objects', refuse)
     fallback = c.post('/files', headers=headers(tokens), json={'title': '回落', 'content': upload}).json()
     assert fallback['storage'] == 'prg'
     assert c.get(f'/files/{fallback["id"]}/head', headers=headers(tokens)).json()['collaborative'] is False
@@ -554,6 +572,8 @@ def test_document_graphs_lists_readable_graphs_that_reference_a_document(api, mo
     from types import SimpleNamespace
     from backend.api import project_graph_agent_view
     monkeypatch.setattr(documents, 'readable_document', lambda session, user, target: SimpleNamespace(format_type='plate'))
+    from backend.core.project_graph import documents as document_app
+    monkeypatch.setattr(document_app, 'readable_document', documents.readable_document)
     linked = c.post('/files', headers=headers(tokens), json={'title': '引用图', 'content': base64.b64encode(prg()).decode()}).json()
     c.post('/files', headers=headers(tokens), json={'title': '无关图', 'content': base64.b64encode(prg()).decode()})
     attach = c.post(f'/files/{linked["id"]}/ops', headers=headers(tokens), json={'opId': 'ref', 'ops': [

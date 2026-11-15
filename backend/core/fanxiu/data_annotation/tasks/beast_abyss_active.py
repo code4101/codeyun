@@ -1534,7 +1534,8 @@ def read_beast_abyss_challenge_state(occurrence: Any) -> dict[str, Any]:
         activity = validate_beast_abyss_occurrence(occurrence, activities)
         data = dict(activity.instance_data or {})
         return {"initialization": dict(data.get(BEAST_ABYSS_INITIALIZATION_KEY) or {}),
-                "formal": dict(data.get(BEAST_ABYSS_FORMAL_KEY) or {})}
+                "formal": dict(data.get(BEAST_ABYSS_FORMAL_KEY) or {}),
+                "manual": dict(data.get("beast_abyss_manual_clear") or {})}
 
 
 def read_beast_abyss_initialization_state(occurrence: Any) -> dict[str, Any]:
@@ -2077,6 +2078,9 @@ def execute_beast_abyss_manual_clear_checkpoint(
         ctx.get("asset_tree_path"),
         stop_event=stop_event,
     )
+    if datetime.now().astimezone() >= occurrence.end_at:
+        from .beast_abyss_manual import clear_manual_exploration
+        return (yield from clear_manual_exploration(context, occurrence, activity))
     yield from _enter_beast_abyss_occurrence_home(
         context, occurrence, label="兽渊21:50手动清理", anchor=datetime.now().astimezone())
     yield from enter_beast_abyss_explore(

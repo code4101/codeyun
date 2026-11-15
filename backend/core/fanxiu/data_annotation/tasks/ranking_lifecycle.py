@@ -44,6 +44,7 @@ from backend.core.fanxiu.activity.ranking_lifecycle import (
     YUANDING_GIFT_KIND,
     YUANDING_RESOURCE_UNIT_KIND_SET,
     RankingFamily,
+    RankingCheckpoint,
     discover_ranking_occurrences,
     due_ranking_checkpoints,
     next_ranking_lifecycle_time,
@@ -589,6 +590,23 @@ def _execute_family_job(
         # if discovery/planning admission stops producing its checkpoint.
         planned_keys = {checkpoint.key for checkpoint in planned_due}
         checkpoint_rows = list_ranking_checkpoint_rows(session, instance_keys=by_instance)
+        # An errored manual clear must not vanish at scoring endTime. Settle
+        # the missed obligation explicitly as unavailable through its executor;
+        # the expired branch sends no game input and preserves pending effects.
+        expired_manual = []
+        for row in checkpoint_rows:
+            occurrence = by_instance.get(row.instance_key)
+            if (row.checkpoint_kind == BEAST_ABYSS_MANUAL_CLEAR_KIND
+                    and row.status in {"error", "pending", "blocked"}
+                    and occurrence is not None and now > occurrence.end_at
+                    and (only_activity_types is None or row.activity_type in only_activity_types)
+                    and (row.instance_key, row.checkpoint_kind, row.business_date) not in planned_keys):
+                expired_manual.append(RankingCheckpoint(
+                    instance_key=row.instance_key, activity_type=row.activity_type,
+                    family=row.family, runtime_id=row.runtime_id, activity_id=row.activity_id,
+                    checkpoint_kind=row.checkpoint_kind, business_date=row.business_date,
+                    due_at=_parse_retry_at(row.due_at) or occurrence.end_at))
+        due = (*due, *expired_manual)
         for row in checkpoint_rows:
             if only_activity_types is not None and row.activity_type not in only_activity_types:
                 continue
@@ -840,7 +858,11 @@ def _execute_family_job(
                     BEAST_ABYSS_MANUAL_CLEAR_KIND,
                 }:
                     from backend.core.fanxiu.activity.ranking_lifecycle import PRODUCTION_BEAST_ABYSS_ACTIVE_KINDS
-                    if checkpoint.checkpoint_kind not in PRODUCTION_BEAST_ABYSS_ACTIVE_KINDS:
+                    expired_manual_receipt = (
+                        checkpoint.checkpoint_kind == BEAST_ABYSS_MANUAL_CLEAR_KIND
+                        and datetime.now().astimezone() >= occurrence.end_at)
+                    if (checkpoint.checkpoint_kind not in PRODUCTION_BEAST_ABYSS_ACTIVE_KINDS
+                            and not expired_manual_receipt):
                         from backend.core.fanxiu.data_annotation.ranking_escalation import RankingCapabilityMissing
                         raise RankingCapabilityMissing(
                             f'兽渊到期义务 {checkpoint.checkpoint_kind} 尚未真实验收；'

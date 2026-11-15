@@ -29,6 +29,7 @@ from backend.core.fanxiu.data_annotation.debug_eval import register_fanxiu_data_
 from backend.core.fanxiu.data_annotation.default_jobs import register_fanxiu_default_jobs
 from backend.core.fanxiu.data_annotation.runner import (
     create_behavior_tree_executor,
+    create_behavior_tree_control,
     get_behavior_tree_executor_class,
     register_behavior_tree_executor_class,
 )
@@ -276,9 +277,18 @@ def create_and_register_behavior_tree_executor(runner_cls: type[Any] | None = No
 
 
 def get_behavior_tree_executor() -> Any:
+    """Return this process's registered runner; Web defaults to control only."""
     global _BEHAVIOR_TREE_EXECUTOR
     if _BEHAVIOR_TREE_EXECUTOR is None:
-        _BEHAVIOR_TREE_EXECUTOR = create_behavior_tree_executor()
+        _BEHAVIOR_TREE_EXECUTOR = create_behavior_tree_control()
+    return _BEHAVIOR_TREE_EXECUTOR
+
+
+def ensure_kernel_execution_runner() -> Any:
+    """Explicit Kernel bootstrap boundary; retain an already registered runner."""
+    global _BEHAVIOR_TREE_EXECUTOR
+    if _BEHAVIOR_TREE_EXECUTOR is None or getattr(_BEHAVIOR_TREE_EXECUTOR, "supports_gameplay", True) is False:
+        return create_and_register_behavior_tree_executor()
     return _BEHAVIOR_TREE_EXECUTOR
 
 

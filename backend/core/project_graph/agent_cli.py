@@ -15,8 +15,8 @@ import urllib.parse
 def read_graph(doc_id: int, render):
     """`render(entry, objects, collaborative, created, body)` under the graph owner's view."""
     from sqlmodel import Session
-    from backend.api.project_graph_agent_view import body_reader
-    from backend.api.project_graph_documents import graph_objects
+    from backend.core.project_graph.edits import body_reader
+    from backend.core.project_graph.documents import graph_objects
     from backend.db import engine
     from backend.models import GraphResource, ResourceIdentity, User
     with Session(engine) as session:
@@ -31,11 +31,11 @@ def read_graph(doc_id: int, render):
 
 
 def write_graph(doc_id: int, call):
-    """`await call(api, session, owner)` with one agent write endpoint as the graph owner."""
+    """`await call(api, session, owner)` with the shared application as the graph owner."""
     import asyncio
     from fastapi import HTTPException
     from sqlmodel import Session
-    from backend.api import project_graph_agent_view as api
+    from backend.core.project_graph import edits as api
     from backend.db import engine
     from backend.models import GraphResource, User
     with Session(engine) as session:
@@ -127,7 +127,7 @@ def main():
         print(json.dumps(result, ensure_ascii=False))
         return
 
-    from backend.api.project_graph_agent_view import API_PREFIX, image_address
+    from backend.core.project_graph.edits import API_PREFIX, image_address
     from backend.core.project_graph import agent_view as view
 
     def render(entry, objects, collaborative, created, body):

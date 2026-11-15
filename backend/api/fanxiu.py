@@ -392,7 +392,7 @@ from backend.core.fanxiu.data_annotation.behavior_tree_container import (
 )
 from backend.core.fanxiu.behavior_tree.kernel_scheduler import (
     DEFAULT_FANXIU_ENTRY_ID,
-    create_behavior_tree_executor,
+    create_behavior_tree_control,
     data_annotation_asset_tree_path as _core_data_annotation_asset_tree_path,
     fanxiu_data_annotation_dir as _core_data_annotation_dir,
     fanxiu_kernel_scheduler_dir as _core_behavior_tree_executor_dir,
@@ -1248,7 +1248,7 @@ class _BehaviorTreeExecutorProxy:
 
     def resolve(self) -> Any:
         if self._runner is None:
-            self._runner = create_behavior_tree_executor()
+            self._runner = create_behavior_tree_control()
         return self._runner
 
     def __getattr__(self, name: str) -> Any:

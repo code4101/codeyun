@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from backend.api.note_docs import router as note_docs_router
-from backend.api.project_graph_files import router as files_router
+from backend.api.project_graph import router as files_router
 from backend.core.access.auth import get_current_active_user, get_optional_current_user_from_token
 from backend.core.collaboration import objects as collaboration
 from backend.core.project_graph import document_refs as refs

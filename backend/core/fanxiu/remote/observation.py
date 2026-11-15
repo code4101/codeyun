@@ -58,12 +58,12 @@ def plan_remote_observation(
             normalized.save(output, format="PNG")
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise ValueError("无法解码截图") from exc
-    from backend.core.fanxiu.data_annotation.behavior_tree_executor import BehaviorTreeExecutor
+    from backend.core.fanxiu.data_annotation.behavior_tree_executor import BehaviorTreeSupport
 
     frame = "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii")
     # A dedicated executor per request isolates mutable frame/asset/OCR state
     # from local jobs and from other accounts; only immutable assets are shared.
-    result = BehaviorTreeExecutor().analyze_external_frame(
+    result = BehaviorTreeSupport().analyze_external_frame(
         frame, frame_width=geometry.reference_width, frame_height=geometry.reference_height,
         target_scene_id=target_scene_id if job_id == "navigate" else None,
         sampling_size=(width, height),

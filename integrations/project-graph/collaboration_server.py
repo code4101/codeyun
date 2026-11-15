@@ -33,7 +33,7 @@ def main():
     from fastapi.staticfiles import StaticFiles
     from sqlmodel import Session
     import uvicorn
-    from backend.api.project_graph_files import router
+    from backend.api.project_graph import router
     from backend.core.access.auth import create_user_access_token
     from backend.core.collaboration.objects import ObjectHead, ObjectValue, ObjectCommit
     from backend.db import engine

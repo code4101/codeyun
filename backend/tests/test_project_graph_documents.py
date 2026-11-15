@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from backend.api.note_docs import router as note_docs_router
-from backend.api.project_graph_files import router as files_router
+from backend.api.project_graph import router as files_router
 from backend.core.access.auth import get_current_active_user, get_optional_current_user_from_token
 from backend.core.collaboration import objects as collaboration
 from backend.core.project_graph import document_refs as refs
@@ -188,7 +188,7 @@ def test_failed_promotion_preserves_inline_body_and_leaves_no_document(api):
 def test_lost_graph_cas_rolls_back_new_document(api, monkeypatch):
     client, _, engine = api
     rid = graph(client, [text_node(A, copy.deepcopy(RICH))])
-    from backend.api import project_graph_documents as module
+    from backend.core.project_graph import documents as module
     original, attempts = module.graph_objects, []
     def racing_read(session, entry):
         # Another writer commits after our read; our CAS write must fail, roll

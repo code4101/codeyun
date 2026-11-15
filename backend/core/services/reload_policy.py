@@ -1,6 +1,8 @@
 """更新边界的唯一清单，由 Web 装配与开发文件监听共同使用。
 
-仅审查过的无后台任务、无可变全局状态的单文件 API 可局部替换。
+仅审查过的无后台任务、无可变全局状态的 API 可局部替换。
+同域多个适配文件须显式列入 sources，全部构建成功后原子切换；禁止互相导入
+API 或依赖未声明的子路由刷新，共享逻辑应引用稳定提供方。
 共享依赖、数据库模型、鉴权与启动代码仍需整进程更新，不能仅为减少
 重启而忽略它们。每迁入一个模块，须验证失败保留旧版与在途请求隔离。
 
@@ -19,9 +21,26 @@ class LocalApi:
     source: str
     prefix: str
     tag: str
+    companions: tuple[str, ...] = ()
 
+    @property
+    def sources(self) -> tuple[str, ...]:
+        """Explicit HTTP peers sharing one namespace; never recursively reload imports."""
+        return (self.source, *self.companions)
+
+
+# Pure reading projections behind stable Python facades. State, helper contracts,
+# transactions and lifecycle implementations are deliberately excluded.
+LOCAL_FUNCTION_SOURCES = frozenset({
+    "backend/core/project_graph/reading_projection.py",
+    "backend/core/library/reading_policy.py",
+})
 
 LOCAL_APIS = (
+    LocalApi("backend/api/project_graph_files.py", "/api/project-graph/files", "project-graph-files", (
+        "backend/api/project_graph_collaboration.py", "backend/api/project_graph_agents.py",
+        "backend/api/project_graph_documents.py", "backend/api/project_graph_agent_view.py",
+    )),
     LocalApi("backend/api/note_docs.py", "/api/note-docs", "note-docs"),
     LocalApi("backend/api/notes.py", "/api/notes", "notes"),
     LocalApi('backend/api/linux_do_books.py', '/api/linux-do-books', 'linux-do-books'),
@@ -65,7 +84,7 @@ LOCAL_APIS = (
 
 
 def locally_reloadable(relative_path: str) -> bool:
-    return relative_path.replace('\\', '/').casefold() in {api.source.casefold() for api in LOCAL_APIS}
+    return relative_path.replace('\\', '/').casefold() in ({source.casefold() for api in LOCAL_APIS for source in api.sources} | LOCAL_FUNCTION_SOURCES)
 
 
 def read_through_data(relative_path: str) -> bool:
@@ -74,3 +93,16 @@ def read_through_data(relative_path: str) -> bool:
     作者库在每次连接时读取种子并核对版本；资料编辑不应中断 PDF 流等在途请求。
     """
     return relative_path.replace('\\', '/').casefold() == 'backend/core/paper_research/data/authors.json'
+
+
+def independently_updated_source(relative_path: str) -> bool:
+    """Audited Kernel-only source; Scheduler fingerprints and replaces idle Kernel.
+
+    Web control/recognition does not import this gameplay implementation. A busy
+    Kernel finishes its current Cell before the existing scheduler code-current
+    gate loads the new generation. This is process replacement, not Python reload.
+    Other tasks include Web-shared contracts and must not be broadly excluded.
+    """
+    return relative_path.replace("\\", "/").casefold() == (
+        "backend/core/fanxiu/data_annotation/tasks/prayer_soul_upgrade.py"
+    )

@@ -1094,7 +1094,7 @@ def is_top_level_backend_config(root_dir, abs_path):
 
 
 def is_backend_watch_path(root_dir, path):
-    from backend.core.services.reload_policy import locally_reloadable, read_through_data
+    from backend.core.services.reload_policy import independently_updated_source, locally_reloadable, read_through_data
     abs_path = normalize_path(path)
     root_dir = normalize_path(root_dir)
 
@@ -1110,7 +1110,7 @@ def is_backend_watch_path(root_dir, path):
     if len(parts) >= 2 and parts[0] == "backend" and parts[1] == "tests":
         return False
 
-    if locally_reloadable(rel_path) or read_through_data(rel_path):
+    if locally_reloadable(rel_path) or read_through_data(rel_path) or independently_updated_source(rel_path):
         return False
 
     if parts[0] == "backend":

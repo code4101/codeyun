@@ -183,7 +183,7 @@ def test_kernel_manager_service_uses_hidden_console_python(monkeypatch, tmp_path
 
     monkeypatch.setattr(jupyter_kernel, "fanxiu_kernel_manager_status", lambda **_kwargs: next(statuses))
     monkeypatch.setattr(kernel_scheduler, "resolve_python", lambda **_kwargs: r"C:\Python\python.exe")
-    monkeypatch.setattr(kernel_scheduler, "popen_service", fake_popen)
+    monkeypatch.setattr("backend.core.services.ownership.popen_independent_service", fake_popen)
     monkeypatch.setattr(kernel_scheduler, "codeyun_temp_root", lambda _name: tmp_path)
 
     result = kernel_scheduler._start_external_fanxiu_kernel_scheduler_service_unlocked(

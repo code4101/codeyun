@@ -8,8 +8,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import Session, create_engine
 
-import backend.api.project_graph_files as files_api
-from backend.api.project_graph_files import router
+import backend.core.project_graph.files as files_api
+from backend.api.project_graph import router
 from backend.core.access.auth import get_current_active_user
 from backend.core.collaboration.objects import ObjectCommit, ObjectHead, ObjectValue
 from backend.core.project_graph.codec import import_prg

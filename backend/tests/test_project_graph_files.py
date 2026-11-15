@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import Session, create_engine
 
-from backend.api.project_graph_files import router
+from backend.api.project_graph import router
 from backend.core.access.auth import get_current_active_user
 from backend.db import get_session
 from backend.models import AppSetting, GraphResource, ResourceIdentity, ResourceAccessGrant, User

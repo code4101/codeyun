@@ -83,7 +83,7 @@ def resolve_live(graph_id: int, decision: dict, now: datetime, send=None) -> dic
 
 async def tick(now: datetime | None = None) -> dict:
     from sqlmodel import Session
-    from backend.api.project_graph_agent_view import commit_objects, load, ops_build
+    from backend.core.project_graph.edits import commit_objects, load, ops_build
     from backend.core.project_graph import agent_view as view, todos, todo_scheduler
     from backend.db import engine
     from backend.models import GraphResource, User

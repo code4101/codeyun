@@ -161,9 +161,9 @@ def test_backend_tests_do_not_trigger_dev_backend_reload(tmp_path):
 
 
 def test_polling_and_watch_events_share_module_reload_boundaries(tmp_path):
-    from backend.core.services.reload_policy import LOCAL_APIS
-    excluded = {'backend/tests/test_example.py', 'backend/core/paper_research/data/authors.json',
-                *(api.source for api in LOCAL_APIS)}
+    from backend.core.services.reload_policy import LOCAL_APIS, LOCAL_FUNCTION_SOURCES
+    excluded = {*LOCAL_FUNCTION_SOURCES, 'backend/tests/test_example.py', 'backend/core/paper_research/data/authors.json',
+                *(source for api in LOCAL_APIS for source in api.sources)}
     paths = [*excluded, 'backend/api/example.py', 'backend/db.py',
              'backend/core/runtime/resource_leases.py', 'backend/core/access/auth.py',
              'backend/core/runtime/browser_diagnostics.py', 'backend/core/paper_research/data/settings.json',

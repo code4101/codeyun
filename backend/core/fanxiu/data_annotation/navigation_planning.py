@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from backend.core.fanxiu.data_annotation.runner import create_behavior_tree_executor
+from backend.core.fanxiu.data_annotation.runner import create_behavior_tree_control
 from backend.core.fanxiu.data_annotation.storage import (
     DEFAULT_FANXIU_DATA_ANNOTATION_ENTRY_ID,
     FanxiuDataAnnotationAssetTreeSnapshot,
@@ -54,7 +54,7 @@ def plan_scene_navigation(
     route; it is not a calibrated success rate.
     """
 
-    runner = planner if planner is not None else create_behavior_tree_executor()
+    runner = planner if planner is not None else create_behavior_tree_control()
     return runner.plan_scene_navigation(
         tree,
         source_scene_id,

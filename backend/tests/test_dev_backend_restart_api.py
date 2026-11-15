@@ -61,7 +61,8 @@ def test_local_reload_status_matches_full_app_assembly_and_is_read_only(monkeypa
         assert view['state'] == 'active'
         assert view['active_revision'] == view['disk_revision']
         assert all(route in routes for route in module.routes)
-        assert sum(r.path == module.spec.prefix or r.path.startswith(module.spec.prefix + '/') for r in routes) == len(module.routes)
+        from fastapi.routing import APIRoute
+        assert sum(isinstance(r, APIRoute) and (r.path == module.spec.prefix or r.path.startswith(module.spec.prefix + '/')) for r in routes) == len(module.routes)
     assert app_module.app.routes == routes
 
 

@@ -37,7 +37,7 @@ async def transform_source(doc_id: int, node_id: str, session: Session, owner: U
     Preparation and reply use the same operation. Retries re-read and re-merge;
     a changed reference never redirects a task into a different document.
     """
-    from backend.api.project_graph_files import read_entry, write_content, WriteContent
+    from backend.core.project_graph.files import read_entry, write_content, WriteContent
     from backend.core.project_graph.codec import import_prg, export_prg
     from backend.core.collaboration.objects import ObjectHead, Peer, rooms
     from backend.core.project_graph.collaboration import GraphRoom
@@ -78,7 +78,7 @@ async def transform_source(doc_id: int, node_id: str, session: Session, owner: U
                 objects[node_id] = after
                 data = await asyncio.to_thread(export_prg, base64.b64decode(entry['content']), objects)
                 write_content(doc_id, WriteContent(content=base64.b64encode(data).decode(),
-                    expectedRevision=entry['revision']), session, owner)
+                    expectedRevision=entry['revision']), session=session, user=owner)
             return True
         except HTTPException as exc:
             session.rollback()

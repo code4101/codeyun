@@ -405,91 +405,12 @@ def _data_annotation_task_payload_with_meta(task: dict[str, Any]) -> dict[str, A
     return scheduled_task_payload_with_meta(task)
 
 
-from backend.core.fanxiu.data_annotation.tasks.daily_activity_list_sync import DailyActivityListSyncTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.daily_challenge import DailyChallengeTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.daily_redpacket import DailyRedpacketTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.daily_experience import DailyExperienceTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.daily_signin import DailySigninTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.daily_xuanhuang import DailyXuanhuangTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.daofa import DaofaTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.daozu_challenge import DaozuChallengeTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.daily_task_rewards import DailyTaskRewardsTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.daily_foundation import DailyFoundationTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.daily_resources import DailyResourceTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.gift_code import GiftCodeTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.jianling import JianlingTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.xianyan import XianyanTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.login_game import LoginGameTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.maintenance import MaintenanceTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.mail import MailTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.mail_claim_law import MailClaimLawTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.misc_actions import MiscActionTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.mozu import MozuTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.moyu_signup import MoyuSignupTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.moyu_challenge import MoyuChallengeTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.signup_misc import SignupMiscTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.xianfu import XianfuTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.yihuo import 日常异火任务Mixin
-from backend.core.fanxiu.data_annotation.tasks.zhenxie import ZhenxieTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.xianqiao_trial import XianqiaoTrialTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.weekly_hanli import WeeklyHanliTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.weekly_wanxian import WeeklyWanxianTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.bubble_claim_pills import BubbleClaimPillsTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.bubble_hide import BubbleHideTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.bubble_lifecycle import BubbleLifecycleTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.weekly_shengzu import WeeklyShengzuTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.lingquan import LingquanTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.lingta_challenge import LingtaChallengeTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.prayer_daily_resource import PrayerDailyResourceTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.resource_rank_daily_gift import ResourceRankDailyGiftTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.dandao_task_rewards import DandaoTaskRewardsTaskMixin
-from backend.core.fanxiu.data_annotation.tasks.yuanding_sansheng_run import YuandingSanshengRunMixin
-from backend.core.fanxiu.data_annotation.tasks.xianshi_exchange import XianshiExchangeTaskMixin
 
 
-class BehaviorTreeExecutor(
-    SceneInterruptionMixin,
-    MaintenanceTaskMixin,
-    DaofaTaskMixin,
-    DaozuChallengeTaskMixin,
-    DailyTaskRewardsTaskMixin,
-    MozuTaskMixin,
-    ZhenxieTaskMixin,
-    日常异火任务Mixin,
-    JianlingTaskMixin,
-    XianyanTaskMixin,
-    LoginGameTaskMixin,
-    DailyFoundationTaskMixin,
-    DailyResourceTaskMixin,
-    DailyActivityListSyncTaskMixin,
-    DailyChallengeTaskMixin,
-    DailyRedpacketTaskMixin,
-    DailyExperienceTaskMixin,
-    DailySigninTaskMixin,
-    DailyXuanhuangTaskMixin,
-    BubbleLifecycleTaskMixin,
-    BubbleClaimPillsTaskMixin,
-    BubbleHideTaskMixin,
-    WeeklyHanliTaskMixin,
-    WeeklyShengzuTaskMixin,
-    WeeklyWanxianTaskMixin,
-    LingquanTaskMixin,
-    LingtaChallengeTaskMixin,
-    XianqiaoTrialTaskMixin,
-    XianfuTaskMixin,
-    MoyuSignupTaskMixin,
-    MoyuChallengeTaskMixin,
-    SignupMiscTaskMixin,
-    GiftCodeTaskMixin,
-    MiscActionTaskMixin,
-    MailTaskMixin,
-    MailClaimLawTaskMixin,
-    PrayerDailyResourceTaskMixin,
-    ResourceRankDailyGiftTaskMixin,
-    DandaoTaskRewardsTaskMixin,
-    YuandingSanshengRunMixin,
-    XianshiExchangeTaskMixin,
-):
+class BehaviorTreeSupport(SceneInterruptionMixin):
+    """Shared control, state and recognition; deliberately has no gameplay Task mixins."""
+
+    supports_gameplay = False
     default_guard_enabled = False
     default_guard_interval_seconds = 2.0
     engineering_idle_guard_interval_seconds = 60.0
@@ -8613,3 +8534,11 @@ class BehaviorTreeExecutor(
         )
         ctx.pop("_navigation_incident_recorder", None)
         raise RuntimeError(f"场景移动超过最大重规划步数，未到达 #{target_scene_id}")
+
+
+def __getattr__(name: str):
+    """Legacy explicit execution imports retain the full Kernel executor."""
+    if name == "BehaviorTreeExecutor":
+        from .task_executor import BehaviorTreeExecutor
+        return BehaviorTreeExecutor
+    raise AttributeError(name)

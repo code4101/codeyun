@@ -60,7 +60,7 @@ def _select(context: Any, soul: str):
     context.click_frame_point(SCENE, *MAIN_TAB)
     yield from context.wait_action_settle(0.5)
     context.click_frame_point(SCENE, *SOUL_BUTTONS[soul])
-    for _ in range(12):
+    for _ in range(3):
         yield from context.wait_action_settle(0.4)
         frame = context.cur_frame(update=True)
         fragments = context.ocr_fragments(frame)
@@ -76,6 +76,30 @@ def _select(context: Any, soul: str):
             ))
         if level is not None:
             return level
+    # Selected badges glow and can hide their +N from text detection. Read the
+    # same badge while another soul is selected, then restore and verify the
+    # requested selection. Switching tabs spends nothing and cannot change N.
+    observer = "天" if soul != "天" else "地"
+    context.click_frame_point(SCENE, *SOUL_BUTTONS[observer])
+    level = None
+    for _ in range(6):
+        yield from context.wait_action_settle(0.4)
+        frame = context.cur_frame(update=True)
+        if not _selected_soul(context, frame, context.ocr_fragments(frame), observer):
+            continue
+        level = soul_badge_level(context.ocr_fragments_in_shapes(
+            SCENE, [f"{soul}魂等级"], frame_data_url=frame, padding=6, crop=True,
+        ))
+        if level is not None:
+            break
+    context.click_frame_point(SCENE, *SOUL_BUTTONS[soul])
+    for _ in range(6):
+        yield from context.wait_action_settle(0.4)
+        frame = context.cur_frame(update=True)
+        if _selected_soul(context, frame, context.ocr_fragments(frame), soul):
+            if level is not None:
+                return level
+            break
     raise RuntimeError(f"祈愿铸魂：{soul}魂当前等级无法确认")
 
 
