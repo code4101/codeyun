@@ -73,6 +73,64 @@ def test_listener_partial_sweep_disconnect_resumes_durable_page_without_baseline
     assert [row['message_id'] for row in rows] == ['123@chatroom:1', '123@chatroom:2', '123@chatroom:3']
 
 
+def test_live_registry_admission_does_not_wait_for_other_group(store, monkeypatch):
+    from types import SimpleNamespace
+    from backend.core.messaging import wechat_agent as agent
+    from backend.core.messaging.wechat_direct import runtime
+    svc = WechatAgentService({'accounts': [ATTENDANCE_ACCOUNT], 'hooks': []}, store=store,
+                            source_factory=lambda _: object())
+    active_thread = object()
+    svc.owner_lock = object()
+    svc.workers = [active_thread]
+    calls = []
+    monkeypatch.setattr(agent, 'refresh_account_events', lambda *a, **kw: 0)
+    monkeypatch.setattr(runtime, 'ensure_direct_runtime',
+                        lambda service: SimpleNamespace(sync=lambda: calls.append(service)))
+    svc.poll_once()
+    assert calls == [svc]
+    assert svc.workers == [active_thread]
+    assert not svc.stop_event.is_set()
+
+
+def test_registry_failure_does_not_stop_listener(store, monkeypatch):
+    from backend.core.messaging import wechat_agent as agent
+    from backend.core.messaging.wechat_direct import runtime
+    svc = WechatAgentService({'accounts': [ATTENDANCE_ACCOUNT], 'hooks': []}, store=store,
+                            source_factory=lambda _: object())
+    svc.owner_lock, svc.workers = object(), [object()]
+    monkeypatch.setattr(agent, 'refresh_account_events', lambda *a, **kw: 0)
+    def fail(service):
+        raise ValueError('invalid new registry')
+    monkeypatch.setattr(runtime, 'ensure_direct_runtime', fail)
+    svc.poll_once()
+    assert svc.last_error is None
+    assert store.get_meta('direct_registry_error')['error'] == 'invalid new registry'
+
+
+def test_initial_runtime_is_published_before_registry_listener_starts(store, monkeypatch):
+    from types import SimpleNamespace
+    from backend.core.messaging import wechat_agent as agent
+    from backend.core.messaging.wechat_direct import runtime
+    svc = WechatAgentService({'accounts': [ATTENDANCE_ACCOUNT], 'hooks': []}, store=store)
+    direct = SimpleNamespace()
+    monkeypatch.setattr(svc, 'poll_once', lambda: None)
+    monkeypatch.setattr(runtime, 'start_direct_runtime', lambda service: direct)
+    class Thread:
+        def __init__(self, **kwargs):
+            self.name = kwargs['name']
+        def start(self):
+            assert svc.direct is direct
+    monkeypatch.setattr(agent.threading, 'Thread', Thread)
+    try:
+        svc.start()
+        assert len(svc.workers) == 3
+    finally:
+        if svc.storage_anchor:
+            svc.storage_anchor.close()
+        if svc.owner_lock:
+            svc.owner_lock.release()
+
+
 def test_reply_rejects_unseen_message_and_ignores_self_echo(store):
     ingest(store, message(1))
     ingest(store, message(2, "补充"))

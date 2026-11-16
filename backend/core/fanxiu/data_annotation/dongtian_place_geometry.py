@@ -17,6 +17,32 @@ def normalize_dongtian_place_name(value: Any) -> str:
     return re.sub(r"\s+", "", re.sub(r"^[\[【][^\]】]+[\]】]", "", str(value or "")))
 
 
+def locate_dongtian_toolbar_merged_label(line, tokens, target):
+    """Separate the observed fixed-toolbar prefix using same-line word boxes.
+
+    Real Paddle line: 灵台妙境[洞天]璇霄崖. Require an exact complete
+    bracketed name and word boxes linked to that line. Never join UI lines or
+    infer a click from geometry; the caller still verifies its map projection.
+    """
+    text = re.sub(r'\s+', '', str(line.get('text') or ''))
+    prefix = '灵台妙境'
+    if not text.startswith(prefix):
+        return None
+    label = text[len(prefix):]
+    if not re.fullmatch(r'\[(?:洞天|福地)\][^\[\]]+', label):
+        return None
+    if normalize_dongtian_place_name(label) != normalize_dongtian_place_name(target):
+        return None
+    line_id = line.get('line_id')
+    if line_id is None:
+        return None
+    linked = [t for t in tokens if t.get('parent_line_id') == line_id]
+    if ''.join(str(t.get('text') or '') for t in sorted(linked, key=lambda t: t.get('order', 0))) != text:
+        return None
+    from .ocr_spatial import locate_text_box
+    return locate_text_box(linked, label)
+
+
 def resolve_dongtian_ocr_name(value: Any, names: Sequence[str]) -> str | None:
     """Unique standalone name with at most one OCR edit; ambiguity rejects.
 
@@ -145,4 +171,5 @@ def dongtian_geometry_scroll_direction(
 __all__ = [
     "estimate_dongtian_target_center", "dongtian_geometry_scroll_direction",
     "normalize_dongtian_place_name", "resolve_dongtian_ocr_name", "dongtian_label_positions",
+    "locate_dongtian_toolbar_merged_label",
 ]

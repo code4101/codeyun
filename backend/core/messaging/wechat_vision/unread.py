@@ -47,7 +47,7 @@ def badge_components(image: np.ndarray) -> dict:
     return result
 
 
-def visible_badges(context, identities: list[dict]) -> dict:
+def visible_badges(context, identities: list[dict] | None) -> dict:
     actions._check_list_safe(context)
     frame = context.main_frame
     if frame.size != tuple(STANDARD_LAYOUT['client_size']):
@@ -63,6 +63,15 @@ def visible_badges(context, identities: list[dict]) -> dict:
             unresolved.append({**mark, 'reason': 'badge_without_unique_row'})
             continue
         key = actions.list_row_key(anchors[0]['text'])
+        if identities is None:
+            # A pure GUI sweep identifies the visible row, not a database ID.
+            # Clicking this row only opens it; no send/search/write is involved.
+            if not key or sum(actions.list_row_key(line['text']) == key for line in names) != 1:
+                unresolved.append({**mark, 'reason': 'row_identity_not_unique'})
+                continue
+            rows.append({'username': 'visual:' + key, 'name': key, 'kind': 'visible',
+                         'visual_row': anchors[0], 'visual_badge': mark, 'unread': 1})
+            continue
         matches = [row for row in identities if actions.key_matches(key, row['name']) or
                    (row['username'].endswith('@openim') and key.startswith(actions.list_row_key(row['name']) + '@'))]
         if len(matches) != 1:
@@ -77,6 +86,31 @@ def visible_badges(context, identities: list[dict]) -> dict:
     return {'rows': rows, 'unresolved': unresolved, 'navigation': marks['navigation']}
 
 
+@gui_entry
+def clear_visible_row(context, target: dict) -> dict:
+    """Open exactly the currently observed badged row; prove disappearance in UI."""
+    from .window import AppExWindowOpened, appex_windows
+    context.observe()
+    marks = visible_badges(context, None)
+    matches = [row for row in marks['rows'] if row['username'] == target['username']]
+    if len(matches) != 1:
+        return {**target, 'status': 'not_visible'}
+    row = matches[0]['visual_row']
+    context.click_box(context.main_frame, (row['x'], row['y'], row['w'], row['h']))
+    time.sleep(1.2)
+    context.observe()
+    try:
+        context.windows.guard_appex()
+    except AppExWindowOpened:
+        context.windows.appex_baseline = appex_windows()
+    actions.leave_moments(context)
+    context.observe()
+    after = visible_badges(context, None)
+    remaining = any(r['username'] == target['username'] for r in after['rows'])
+    return {**target, 'status': 'still_unread' if remaining else 'cleared',
+            'unread_after': int(remaining), 'verification_source': 'screenshot'}
+
+
 def _proof_image(context) -> dict:
     from backend.core.temp_paths import codeyun_temp_root
     name = str(getattr(context.windows, 'account_id', 'unknown'))
@@ -89,7 +123,7 @@ def _proof_image(context) -> dict:
 
 
 @gui_entry
-def sweep_unread(context, identities: list[dict], *, readback, max_chats: int,
+def sweep_unread(context, identities: list[dict] | None, *, readback=None, max_chats: int,
                  deadline: float, progress=None, max_pages: int = 80) -> dict:
     """Sweep all list pages and the discovery notification, then verify at the top.
 
@@ -99,17 +133,17 @@ def sweep_unread(context, identities: list[dict], *, readback, max_chats: int,
     exact verification time instead of promising permanent zero unread.
     """
     results, pages, previous, at_bottom = [], 0, None, False
-    known = [row['name'] for row in identities]
+    known = [row['name'] for row in identities or []]
     remaining, reason = [], 'scan_budget_exhausted'
     verified = False
 
     def top():
         nonlocal previous, at_bottom
         actions.leave_moments(context)
-        actions._scroll_list(context, -40)
+        actions._scroll_list(context, -5 if identities is None else -40)
         first = context.main_frame.image[:, 58:335].copy()
         for _ in range(4):
-            actions._scroll_list(context, -40)
+            actions._scroll_list(context, -5 if identities is None else -40)
             current = context.main_frame.image[:, 58:335]
             if not actions.frame_moved(first, current):
                 previous, at_bottom = None, False
@@ -132,7 +166,8 @@ def sweep_unread(context, identities: list[dict], *, readback, max_chats: int,
                     reason = 'batch_limit'
                     break
                 target = marks['rows'][0]
-                result = actions.clear_unread(context, [target], readback=readback, known=known, max_chats=1)[0]
+                result = (clear_visible_row(context, target) if identities is None else
+                          actions.clear_unread(context, [target], readback=readback, known=known, max_chats=1)[0])
                 results.append(result)
                 if progress:
                     progress(result)

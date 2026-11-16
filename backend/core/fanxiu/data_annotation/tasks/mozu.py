@@ -84,6 +84,18 @@ def mozu_post_participation_exit(scene_id: int | None) -> str | None:
     return None
 
 
+def observe_mozu_safe_exit_scene(context: Any):
+    """Observe a fresh permitted exit state through transient battle effects.
+
+    Used by both participation and its formal idempotent finish-only attempt.
+    No entry/leave action is issued; generic #85 never grants exit authority.
+    """
+    return (yield from context.wait_scene_exact(
+        [338, 557, 20, 34, 339], timeout=30.0,
+        label="日常_魔祖：参战完成后复核安全离场场景",
+    ))
+
+
 def plan_daily_mozu_admission(now: datetime) -> dict[str, Any] | None:
     """Pure entry-window decision; a normal skip never proves participation.
 
@@ -119,14 +131,15 @@ class MozuTaskMixin:
         世界页只证明收尾已完成，允许退出成功后写回失败的幂等复验，
         不以此推断参与或奖励成功。
         """
-        view = yield from context.wait_scene([338, 557, 34], wait=30.0)
+        view = yield from observe_mozu_safe_exit_scene(context)
         scene_id = view.scene_id
-        if scene_id not in {338, 557, 34}:
+        if mozu_post_participation_exit(scene_id) is None:
             raise RuntimeError("日常_魔祖：仅收尾要求已确认的魔祖战场")
-        if scene_id != 34:
+        if scene_id in _MOZU_BATTLEFIELD_SCENES:
             yield from context.wait_click_then_scene(
                 scene_id, "离开", [186, 339, 34], timeout=60.0, settle_seconds=1.5
             )
+        if scene_id != 34:
             yield from context.go_scene(34)
         landed = yield from context.wait_scene([34], wait=15.0)
         if landed.scene_id != 34:
@@ -204,8 +217,12 @@ class MozuTaskMixin:
         # 活动战场本身可能持续二十多分钟；完成最低参战时间后使用已有
         # 安全离开图标主动退出，不能把“等整场结束”当收尾。通用 #85 或
         # 未知落点不得凭此盲目离场，保留现场失败。
-        _wait_scene_match = yield from context.wait_scene([338, 557, 20, 34, 339], wait=5.0, required=False)
-        scene_id = _wait_scene_match.scene_id if _wait_scene_match is not None else None
+        # Spell effects/overlays can transiently hide a battlefield identity
+        # after the participation timer. Observe fresh allowed scenes within
+        # one bounded deadline; one unknown tick is not an exit decision.
+        # Generic battle #85 still grants no permission to click Leave.
+        _wait_scene_match = yield from observe_mozu_safe_exit_scene(context)
+        scene_id = _wait_scene_match.scene_id
         exit_action = mozu_post_participation_exit(scene_id)
         if exit_action == "leave":
             transition = yield from context.wait_click_then_scene(

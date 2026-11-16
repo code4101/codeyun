@@ -36,6 +36,29 @@ def test_read_only_turn_cannot_send_files_outside_cwd(tmp_path):
     assert attachments.guard_paths(items, cwd=str(tmp_path / 'sub'), writer=True)[0]['error'] is None
 
 
+def test_read_only_turn_can_deliver_only_its_own_generated_images(tmp_path, monkeypatch):
+    from backend.core.agents import cx_runner
+    monkeypatch.setattr(cx_runner, 'codex_home', lambda: tmp_path / 'codex')
+    session = str(uuid.uuid4())
+    folder = tmp_path / 'codex' / 'generated_images' / session
+    folder.mkdir(parents=True)
+    image, doc = files(folder)
+    own = {'kind': 'image', 'path': str(image), 'error': None}
+    guard = lambda items, sid: attachments.guard_paths(items, cwd=str(tmp_path / 'workspace'),
+                                                       writer=False, session_id=sid)
+    assert guard([own], session)[0]['error'] is None
+    assert guard([own], str(uuid.uuid4()))[0]['error']
+    assert guard([own], None)[0]['error']
+    assert guard([{'kind': 'file', 'path': str(doc), 'error': None}], session)[0]['error']
+    # Even an image directive may not smuggle a linked external original.
+    link = folder / 'linked.png'
+    try:
+        link.symlink_to(image)
+    except OSError:
+        return  # Windows may lack symlink privileges; other boundaries still ran.
+    assert guard([{**own, 'path': str(link)}], session)[0]['error']
+
+
 class SyncExecutor:
     def submit(self, fn, *args, **kwargs):
         fn(*args, **kwargs)

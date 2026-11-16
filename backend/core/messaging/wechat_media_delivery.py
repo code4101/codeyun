@@ -924,7 +924,9 @@ def quote_reply(chat_id: str, source_local_id: int, text: str, *, sender_account
             if len(found) != 1 or not found[0].get("name") or len(
                     [row for row in storage.list_chats(q=found[0]["name"]) if row["name"] == found[0]["name"]]) != 1:
                 raise ValueError("聊天名称不唯一，GUI不能唯一定位")
-            before = {str(row["server_id"]) for row in storage.list_messages(chat_id, limit=30, include_resources=False)["items"]}
+            before_rows = storage.list_messages(chat_id, limit=30, include_resources=False)["items"]
+            before = {str(row["server_id"]) for row in before_rows}
+            before_local_ids = {int(row['local_id']) for row in before_rows}
             lease.check()
             with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
                 try:
@@ -935,7 +937,8 @@ def quote_reply(chat_id: str, source_local_id: int, text: str, *, sender_account
                     raise
             sent = True
         message = wait_quote(storage, chat_id, sender_account_id, before, text, key, stop, readback_seconds,
-                             source_server_id=source["server_id"])
+                             source_server_id=source["server_id"], before_local_ids=before_local_ids,
+                             source_sender_id=source.get('sender_username'))
         return {**receipt, "verified": True, "server_id": str(message["server_id"]), "local_id": message["local_id"],
                 "refer": message["appmsg"].get("refer")}
     except Exception as exc:
@@ -1062,7 +1065,7 @@ def explicit_quote_sender(sender=None, quote=None):
             return (quote or quote_reply)(chat_id, local_id, text, sender_account_id=sender_account_id,
                                           stop_event=stop_event)
         except Exception as exc:
-            if getattr(exc, "committed", None) is not False:
+            if getattr(exc, 'quote_draft_pending', False) or getattr(exc, "committed", None) is not False:
                 raise
             if sender is None:
                 from pyxllib.autogui.weixin4_instrumentation import send_text as plain
@@ -1177,7 +1180,8 @@ def quote_text_matches(actual: str, expected: str) -> bool:
 
 
 def wait_quote(storage, chat_id: str, sender_account_id: str, before: set, text: str, key: str,
-               stop: threading.Event, seconds: float, *, source_server_id=None) -> dict:
+               stop: threading.Event, seconds: float, *, source_server_id=None,
+               before_local_ids: set[int] | None = None, source_sender_id: str | None = None) -> dict:
     """The new quote message by this sender: app_type 57, title ``text``, quoting the source.
 
     When the refer carries ``svrid`` it must equal ``source_server_id``
@@ -1194,15 +1198,21 @@ def wait_quote(storage, chat_id: str, sender_account_id: str, before: set, text:
             continue
         for row in storage.list_messages(chat_id, limit=30, include_resources=False)["items"]:
             appmsg = row.get("appmsg") or {}
-            if str(row["server_id"]) in before or row.get("sender_username") != sender_account_id:
+            server_id = str(row.get('server_id') or '0')
+            known = (int(row['local_id']) in before_local_ids
+                     if server_id == '0' and before_local_ids is not None else server_id in before)
+            if known or row.get("sender_username") != sender_account_id:
                 continue
             if appmsg.get("app_type") == 57 and quote_text_matches(appmsg.get("title") or '', text):
                 quoted = refer_server_id(row)
-                if source_server_id is not None and quoted is not None:
+                if source_server_id is not None and str(source_server_id) != '0' and quoted is not None:
                     if quoted != str(source_server_id):
                         raise RuntimeError(f"新引用消息引的是 server_id={quoted}，不是所选 {source_server_id}")
                 elif key not in html.unescape(str((appmsg.get("refer") or {}).get("content") or "")):
                     raise RuntimeError(f"新引用消息引的不是所选消息：{appmsg.get('refer')}")
+                refer_sender = (appmsg.get('refer') or {}).get('chat_user')
+                if source_sender_id and refer_sender and refer_sender != source_sender_id:
+                    raise RuntimeError('新引用消息的原发送者与所选消息不一致')
                 return row
         stop.wait(1)
     raise TimeoutError("未确认引用回复送达；不得盲目重发")
@@ -2033,75 +2043,37 @@ def unread_targets(chats: list[dict], sessions: dict[str, int]) -> list[dict]:
 
 
 def clear_unread(max_chats: int = 10, *, sender_account_id: str, stop_event: threading.Event | None = None,
-                 lease_seconds: float = 170, cancel_check=None, progress=None) -> dict:
-    """Clear session-list unread badges of ``sender_account_id`` by opening unread chats.
+                 lease_seconds: float = 60, cancel_check=None, progress=None) -> dict:
+    """Clear visible unread badges using screenshots and ordinary GUI clicks only.
 
-    Archive counts seed work; a full visual sweep additionally finds service
-    rows and notifications missing from ordinary history. Success requires
-    visual_verified, not merely an empty filtered archive target list.
-    Missing ordinary list rows use unique contact search;
-    no chat draft is typed, no message is sent and no attachment is opened.
-    Holds the desktop GUI lease for at most
-    ``lease_seconds`` worth of targets per call; call again for the rest.
+    No archive/session DB, decryption, DLL layout or native send preflight is
+    used. Account pinning reads OS process ownership metadata, not unread data.
+    Ambiguous rows, window changes and incomplete scans fail visibly. Daily
+    scheduling remains an independent opt-in policy; this call never retries.
     """
-    from pyxllib.autogui.wechat_accounts import check_account, get_account_storage
+    from pyxllib.autogui.weixin4_instrumentation import resolve_sender
     from backend.core.messaging.wechat_vision import actions
+    from backend.core.messaging.wechat_vision.unread import sweep_unread
     from backend.core.messaging.wechat_vision.context import WeChatContext
     from backend.core.messaging.wechat_vision.window import WeChatWindows
-    if max_chats < 1 or lease_seconds <= 0:
-        raise ValueError('max_chats 和 lease_seconds 必须大于 0')
+    if max_chats < 1 or not 0 < lease_seconds <= 120:
+        raise ValueError('max_chats 必须大于 0，lease_seconds 必须在 0–120 秒之间')
     stop = OperationSignal(stop_event or threading.Event(), cancel_check)
     if stop.is_set():
         raise InterruptedError('微信未读清理已取消')
-    storage = get_account_storage(sender_account_id)
-
-    def sessions() -> dict[str, int]:
-        # Badge readback needs a fresh session snapshot, not message delivery or
-        # its listener cursor. Never turn a failed sync into stale success.
-        if stop.is_set():
-            raise InterruptedError('微信未读清理已取消')
-        return storage.session_unread(refresh=True)
-
     started = time.monotonic()
-    before = sessions()
-    identities = [{**row, 'name': UNREAD_ENTRIES.get(row['username'], row['name'])}
-                  for row in storage.list_sessions()]
-    for username, name in UNREAD_ENTRIES.items():
-        if not any(row['username'] == username for row in identities):
-            identities.append({'username': username, 'name': name, 'unread_count': before.get(username, 0)})
-    # Biz children can retain internal counts without showing a list badge.
-    # Their visible rows are handled by the visual sweep, never blanket-skipped.
-    chats = [row for row in identities if not row['username'].startswith('gh_')
-             and not row['username'].endswith('@qy_u')]
-    targets = unread_targets(chats, before)
-    known = [row['name'] for row in identities if row.get('name')]
     with hold_resource(DESKTOP_GUI_RESOURCE, f'wechat-clear-unread:{sender_account_id}', stop_event=stop) as lease:
-        checked = check_account(sender_account_id, [])
+        sender = resolve_sender(sender_account_id)
         lease.check()
-        with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
+        with WeChatWindows.open(sender_account_id, pid=sender['pid'], stop_event=stop) as windows:
             context = WeChatContext(windows)
-            plan = []
             try:
-                for target in targets[:max_chats]:
-                    if time.monotonic() - started > lease_seconds:
-                        break
-                    plan += actions.clear_unread(context, [target], readback=lambda user: sessions().get(user, 0),
-                                                 known=known, max_chats=1)
-                    if progress:
-                        progress(plan[-1])
-                from backend.core.messaging.wechat_vision.unread import sweep_unread
-                verification = sweep_unread(context, identities,
-                    readback=lambda user: sessions().get(user, 0),
-                    max_chats=max(0, max_chats - len(plan)), deadline=started + lease_seconds,
-                    progress=progress)
-                plan += verification['results']
+                verification = sweep_unread(context, None, max_chats=max_chats,
+                    deadline=started + lease_seconds, max_pages=12, progress=progress)
             finally:
                 with preserve_action_failure():
-                    actions.leave_moments(context)  # chat nav icon: back to the main session list
-    after = sessions()
-    return {'before': sum(1 for value in before.values() if value), 'after': sum(1 for value in after.values() if value),
-            'results': plan, 'seconds': round(time.monotonic() - started, 1),
-            'visual_verified': verification['verified'], 'verification': verification,
-            'visible_unread_after': 0 if verification['verified'] else None,
-            'remaining_targets': unread_targets(chats, after),
-            'remaining': [name for name, value in after.items() if value]}
+                    actions.leave_moments(context)
+    return {'results': verification['results'], 'seconds': round(time.monotonic() - started, 1),
+            'verification_source': 'screenshot', 'visual_verified': verification['verified'],
+            'verification': verification, 'visible_unread_after': 0 if verification['verified'] else None,
+            'remaining_targets': verification['remaining'], 'remaining': verification['remaining']}

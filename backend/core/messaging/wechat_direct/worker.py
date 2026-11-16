@@ -154,12 +154,8 @@ class DirectWorker:
         ready = self.store.ready_reply(self.key)
         if ready:
             from types import SimpleNamespace
-            if any(s['kind'] in {'reply', 'image', 'file'} for s in self.store.sends(ready['id'])):
-                self.store.finish_turn(ready['id'], status='failed', raw_text=ready['raw_text'],
-                                       error='回复投递曾被中断；保留原文待核验，不重复发送')
-                return 'failed'
             context = ready['delivery_context']
-            return self._finish_result(chat, SimpleNamespace(text=ready['raw_text']), ready['id'],
+            return self._finish_result(chat, SimpleNamespace(text=ready['raw_text'], session_id=ready['session_id']), ready['id'],
                                        context['payload'], context['asked'], context['writer'], context['private'])
         now = self.monotonic()
         if now < self.retry_after:
@@ -651,6 +647,27 @@ class DirectWorker:
         return 'failed'
 
     def _finish_result(self, chat, result, turn, payload, asked, writer, private):
+        # A ready result is visible to recovery before its first send. Claim
+        # delivery across threads/processes, not only through worker.busy.
+        from filelock import FileLock, Timeout
+        lock = FileLock(str(self.store.path) + f'.delivery-{self.key}.lock', timeout=0)
+        try:
+            lock.acquire()
+        except Timeout:
+            return 'delivering'
+        try:
+            current = self.store.turn(turn)
+            if current['status'] != 'ready':
+                return current['status']
+            if any(s['kind'] in {'reply', 'image', 'file'} for s in self.store.sends(turn)):
+                self.store.finish_turn(turn, status='failed', raw_text=current['raw_text'],
+                                       error='回复投递曾被中断；保留原文待核验，不重复发送')
+                return 'failed'
+            return self._deliver_result(chat, result, turn, payload, asked, writer, private)
+        finally:
+            lock.release()
+
+    def _deliver_result(self, chat, result, turn, payload, asked, writer, private):
         self.unaccepted_notified = False
         from backend.core.messaging.wechat_reply_policy import extract_operational_notes
         from backend.core.messaging.wechat_media_delivery import extract_quote_directive, find_quote_targets
@@ -682,7 +699,8 @@ class DirectWorker:
             text = f'（未能引用指定的历史消息：{quote_error}）\n{text}'
             quote_id = None
         body, items = attachments.split_attachments('' if silent else text)
-        items = attachments.guard_paths(items, cwd=chat['cwd'], writer=writer)
+        items = attachments.guard_paths(items, cwd=chat['cwd'], writer=writer,
+                                        session_id=result.session_id)
         rendered = output.render_reply(body, limit=chat['summary_limit'], question=payload['text'],
                                        summarize=self.summarize, rewrite=chat.get('qwen_rewrite', True)) \
             if body else {'mode': 'raw', 'text': ''}

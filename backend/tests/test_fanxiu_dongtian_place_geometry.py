@@ -4,11 +4,27 @@ from backend.core.fanxiu.data_annotation.dongtian_place_geometry import (
     resolve_dongtian_ocr_name,
     dongtian_label_positions,
     normalize_dongtian_place_name,
+    locate_dongtian_toolbar_merged_label,
 )
 
 
 def _normalize(value):
     return str(value or "").replace("[洞天]", "").replace("[福地]", "")
+
+
+def test_real_toolbar_merged_label_keeps_only_same_line_target_word_boxes():
+    line = {'line_id': 'line-25', 'text': '灵台妙境[洞天]璇霄崖'}
+    # Real word boundaries from unmatched-f226ca58 (2026-11-16).
+    bounds = [(8,27),(35,31),(67,31),(98,32),(130,4),(130,32),
+              (157,32),(193,5),(198,32),(225,32),(252,28)]
+    tokens = [dict(text=c,x=x,y=725,w=w,h=27,parent_line_id='line-25',order=i)
+              for i,(c,(x,w)) in enumerate(zip(line['text'],bounds))]
+    box = locate_dongtian_toolbar_merged_label(line,tokens,'璇霄崖')
+    assert box == {'x':130.0,'y':725.0,'w':150.0,'h':27.0}
+    assert locate_dongtian_toolbar_merged_label(line,tokens,'月虹梁') is None
+    assert locate_dongtian_toolbar_merged_label(line,[], '璇霄崖') is None
+    assert locate_dongtian_toolbar_merged_label(
+        {**line,'line_id':'other'},tokens,'璇霄崖') is None
 
 
 def test_fixed_map_geometry_projects_occluded_month_rainbow_from_visible_neighbors():

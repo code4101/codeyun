@@ -1107,8 +1107,17 @@ class DongtianTaskMixin:
                 ]
                 estimates = [point for point in estimates if point is not None]
                 scroll_direction = direction
+                scroll_ratio = 0.5
                 if len(estimates) == 1:
                     predicted_x, predicted_y = estimates[0]
+                    # A full-window gesture overshoots the narrow visible band
+                    # below the fixed roster (real y608 -> y1339 -> y608).
+                    # Near the viewport, use a short observation gesture;
+                    # geometry still grants no click/occupation authority.
+                    window_top = float(window_box['y'])
+                    window_bottom = window_top + float(window_box['h'])
+                    if window_top - 55 <= predicted_y <= window_bottom + 55:
+                        scroll_ratio = 0.2
                     # 目标几何位置已进入地图、实际名称却仍未匹配，是首个
                     # 需要解释的矛盾。继续滚动前留一份真实帧与同帧OCR，
                     # 避免超时后只剩最后报错，或为取证重跑整单扫描。
@@ -1140,10 +1149,10 @@ class DongtianTaskMixin:
                         f"OCR 未安全露出；只用于调整滚动，不授权点击",
                     )
                 direction_text = "向下" if scroll_direction == "down" else "向上"
-                self._log("action", f"{task_label}：当前窗口未安全识别目标，{direction_text}小幅滚动 {scroll_index + 1}/{max_scrolls}")
-                # 统一使用框架默认滚动手势（ratio 0.5、duration 1.5s）；几何推断只
-                # 用于选择方向，不参与换算滚动步长。
-                changed = yield from context.scroll_shape_content(view279, window_shape, direction=scroll_direction)
+                self._log("action", f"{task_label}：当前窗口未安全识别目标，{direction_text}滚动 {scroll_index + 1}/{max_scrolls}，ratio={scroll_ratio}")
+                changed = yield from context.scroll_shape_content(
+                    view279, window_shape, direction=scroll_direction, ratio=scroll_ratio,
+                )
                 if not changed:
                     break
             if direction_index + 1 < len(directions):
@@ -1254,6 +1263,10 @@ class DongtianTaskMixin:
             return None
 
         if compact_location != compact_target:
+            from backend.core.fanxiu.data_annotation.dongtian_place_geometry import locate_dongtian_toolbar_merged_label
+            merged = locate_dongtian_toolbar_merged_label(line, tokens, target)
+            if merged is not None:
+                return merged
             from backend.core.fanxiu.data_annotation.dongtian_place_geometry import resolve_dongtian_ocr_name
             from backend.core.fanxiu.instrumentation.dongtian import read_dongtian_place_catalog
             names = [self._daily_dongtian_normalize_place_name(p["name"]) for p in read_dongtian_place_catalog()["places"]]

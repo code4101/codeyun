@@ -313,6 +313,19 @@ class WechatAgentService:
                                         {'at':time.time(), 'error':str(exc)})
                     logger.warning('WeChat group registration: %s', exc)
             elapsed = time.perf_counter() - started
+            # Registry changes from the management API are independent of
+            # active conversations. Admit only missing workers in place;
+            # never drain/restart all chats just to register one new group.
+            # During start(), workers are not published yet: its ordinary
+            # start_direct_runtime below owns that initial construction.
+            if self.owner_lock is not None and self.workers:
+                try:
+                    from backend.core.messaging.wechat_direct.runtime import ensure_direct_runtime
+                    ensure_direct_runtime(self).sync()
+                    self.store.set_meta('direct_registry_error', None)
+                except Exception as exc:
+                    self.store.set_meta('direct_registry_error', {'at': time.time(), 'error': str(exc)})
+                    logger.warning('WeChat direct registry admission: %s', exc)
             self.samples.append(elapsed)
             self.last_poll_at = time.time()
             self.last_error = None
@@ -336,6 +349,13 @@ class WechatAgentService:
                 # until a successful account sweep establishes freshness.
                 self.last_error = str(exc)
                 logger.warning("WeChat listener starts in degraded state: %s", exc)
+            # Publish the initial runtime before the registry-watching listener
+            # starts. Otherwise startup and the first poll can each create one.
+            try:
+                from backend.core.messaging.wechat_direct.runtime import start_direct_runtime
+                self.direct = start_direct_runtime(self)
+            except Exception:
+                raise RuntimeError('WeChat direct workers failed to start')
             specs = [(self._poll_loop, (), "wechat-account-listener")]
             specs.append((self._codex_results_loop, (), "wechat-codex-results"))
             specs.append((self._memory_loop, (), "wechat-memory-diagnostics"))
@@ -343,11 +363,6 @@ class WechatAgentService:
                 thread = threading.Thread(target=target, args=args, name=name, daemon=True)
                 thread.start()
                 self.workers.append(thread)
-            try:
-                from backend.core.messaging.wechat_direct.runtime import start_direct_runtime
-                self.direct = start_direct_runtime(self)
-            except Exception:
-                raise RuntimeError('WeChat direct workers failed to start')
         except BaseException:
             if getattr(self, 'storage_anchor', None) is not None:
                 self.storage_anchor.close()

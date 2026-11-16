@@ -179,7 +179,7 @@ def send_quoted_part(quote_sender, hook: dict, local_id: int, part: str, stop_ev
     try:
         return reject_negative_receipt(quote_sender(hook['chat_id'], local_id, part, sender_account_id=hook['account_id'], stop_event=stop_event))
     except Exception as exc:
-        if required or getattr(exc, 'committed', None) is not False:
+        if required or getattr(exc, 'quote_draft_pending', False) or getattr(exc, 'committed', None) is not False:
             raise
         import logging
         logging.getLogger(__name__).warning('引用回复未发出，改普通发送：%s: %s', type(exc).__name__, exc)

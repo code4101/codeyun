@@ -121,6 +121,33 @@ def test_group_turn_debounces_splits_focus_and_moves_cursor_on_accept(tmp_path):
     assert worker.step() == 'idle'  # 已提交的永不再提交
 
 
+def test_ready_result_delivery_is_claimed_before_first_send(tmp_path):
+    entered, release = threading.Event(), threading.Event()
+    sent, outcomes = [], []
+    def sender(account, chat_id, text):
+        sent.append(text)
+        entered.set()
+        assert release.wait(5)
+        return {'ok': True}
+    relay = FakeRelay({'status': 'ok', 'text': '只发一次'})
+    worker, inbox, _, store, _, _, chat = build(tmp_path, relay,
+        chat=make_chat(tmp_path, debounce_seconds=0), sender=sender)
+    inbox.add('@管家 调研', mention=True)
+    first = threading.Thread(target=lambda: outcomes.append(worker.step()))
+    first.start()
+    try:
+        assert entered.wait(5)
+        # Simulate a competing ready-result recovery while the original worker
+        # is still sending. It must neither resend nor fail the live owner.
+        assert worker.step() == 'delivering'
+        assert store.latest_turn(chat['key'])['status'] == 'ready'
+    finally:
+        release.set()
+        first.join(5)
+    assert outcomes == ['replied'] and sent == ['只发一次']
+    assert worker.step() == 'idle'
+
+
 def test_messages_arriving_during_execution_join_same_task_before_delivery(tmp_path):
     relay = FakeRelay({'status': 'ok', 'text': '一'}, {'status': 'ok', 'text': '二'})
     worker, inbox, clock, store, sent, _, chat = build(tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))

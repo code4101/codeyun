@@ -3,7 +3,9 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
-from backend.core.fanxiu.data_annotation.tasks.dongtian_seating_job import classify_dongtian_empty_master_target
+from backend.core.fanxiu.data_annotation.tasks.dongtian_seating_job import (
+    classify_dongtian_empty_master_target, classify_dongtian_empty_target,
+)
 
 
 def snapshot():
@@ -54,3 +56,17 @@ def test_changed_ownership_revokes_vacancy_intention():
     state['mines'][0]['cross_union_id'] += 1
     assert classify_dongtian_empty_master_target(state, TARGET) == {
         'status': 'changed', 'reason': 'mine_owner_changed'}
+
+
+def test_attendant_vacancy_uses_exact_quality_and_seat():
+    state = snapshot()
+    mine = state['mines'][0]
+    mine['seats'] = [s for s in mine['seats'] if s['quality'] == 1]
+    mine['seats'].append({'quality': 2, 'id': 8, 'complete': True, 'empty': False})
+    target = {'mine_id': 1, 'quality': 2, 'seat_id': 8}
+    assert classify_dongtian_empty_target(state, target) == {
+        'status': 'changed', 'reason': 'target_occupied', 'empty_ids': []}
+    mine['seats'][-1]['empty'] = True
+    assert classify_dongtian_empty_target(state, target) == {'status': 'ready', 'empty_ids': [8]}
+    mine['seats'][-1]['complete'] = False
+    assert classify_dongtian_empty_target(state, target)['status'] == 'incomplete'

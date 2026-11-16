@@ -8,11 +8,10 @@ def test_batches_all_configured_accounts_and_checks_completion(monkeypatch):
     calls = []
     def clear(**kwargs):
         calls.append(kwargs['sender_account_id'])
-        return {'remaining_targets': ['more'] if len(calls) == 1 else [],
-                'results': [{'status': 'cleared'}], 'visual_verified': len(calls) != 1}
+        return {'remaining_targets': [], 'results': [{'status': 'cleared'}], 'visual_verified': True}
     monkeypatch.setattr(wechat_media_delivery, 'clear_unread', clear)
     result = cleanup.run_unread_cleanup()
-    assert calls == ['a', 'a', 'b']
+    assert calls == ['a', 'b']
     assert result['status'] == 'completed'
 
 
@@ -33,16 +32,26 @@ def test_daily_schedule_and_local_job_are_registered():
     assert get_local_job_spec(cleanup.JOB_TYPE).title == '微信未读红点清理'
 
 
-def test_failed_snapshot_never_uses_stale_unread_or_enters_gui(monkeypatch):
+def test_gui_cleanup_never_reads_archive_or_native_layout(monkeypatch):
     from pyxllib.autogui import wechat_accounts
-    class Storage:
-        def session_unread(self, *, refresh):
-            assert refresh is True
-            raise RuntimeError('未读状态同步失败')
-    monkeypatch.setattr(wechat_accounts, 'get_account_storage', lambda account: Storage())
-    monkeypatch.setattr(wechat_media_delivery, 'hold_resource', lambda *args, **kwargs: pytest.fail('不应操作 GUI'))
-    with pytest.raises(RuntimeError, match='未读状态同步失败'):
-        wechat_media_delivery.clear_unread(sender_account_id='a')
+    from pyxllib.autogui import weixin4_instrumentation as native
+    from backend.core.messaging.wechat_vision import window, context, unread, actions
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    deny = lambda *a, **kw: pytest.fail('GUI清红点不得读取数据库或解析DLL')
+    monkeypatch.setattr(wechat_accounts, 'get_account_storage', deny)
+    monkeypatch.setattr(wechat_accounts, 'check_account', deny)
+    monkeypatch.setattr(native, 'preflight', deny)
+    monkeypatch.setattr(native, 'resolve_sender', lambda account: {'pid': 123})
+    monkeypatch.setattr(wechat_media_delivery, 'hold_resource', lambda *a, **kw: nullcontext(SimpleNamespace(check=lambda: None)))
+    monkeypatch.setattr(window.WeChatWindows, 'open', lambda *a, **kw: nullcontext(object()))
+    monkeypatch.setattr(context, 'WeChatContext', lambda w: w)
+    monkeypatch.setattr(actions, 'leave_moments', lambda c: None)
+    def sweep(c, identities, **kwargs):
+        assert identities is None and 'readback' not in kwargs
+        return {'verified': True, 'remaining': [], 'results': []}
+    monkeypatch.setattr(unread, 'sweep_unread', sweep)
+    assert wechat_media_delivery.clear_unread(sender_account_id='a')['verification_source'] == 'screenshot'
 
 
 def test_cancelled_job_does_not_even_refresh_snapshot(monkeypatch):

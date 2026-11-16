@@ -50,6 +50,75 @@ def test_uncommitted_quote_falls_back_to_normal_send(tmp_path):
     assert outcome == 'sent' and sent == [part for _, part in plan.parts]
 
 
+def test_prepared_quote_draft_blocks_plain_fallback(tmp_path):
+    exc = committed_error(False)
+    exc.quote_draft_pending = True
+    outcome, sent, quoted, _ = run(tmp_path, exc)
+    assert outcome == 'uncertain' and sent == [] and len(quoted) == 1
+
+
+def test_explicit_quote_does_not_bypass_a_pending_gui_draft():
+    exc = committed_error(False)
+    exc.quote_draft_pending = True
+    def quote(*a, **kw):
+        raise exc
+    send = media.explicit_quote_sender(sender=lambda *a, **kw: pytest.fail('plain fallback'), quote=quote)
+    with pytest.raises(RuntimeError) as caught:
+        send('room', 1, 'reply', sender_account_id='bot')
+    assert caught.value is exc
+
+
+@pytest.mark.parametrize('preview', [True, False])
+def test_gui_quote_locates_history_and_checks_preview_before_typing(monkeypatch, preview):
+    entered, typed, located = [], [], []
+    panel = SimpleNamespace(hwnd=1)
+    hit = {'text': '源消息关键字', 'x': 10, 'y': 10, 'w': 100, 'h': 20}
+    menu = SimpleNamespace(hwnd=2)
+    ctx = SimpleNamespace(frames=[], windows=SimpleNamespace(main_hwnd=1,
+        click=lambda *a, **kw: None, key=lambda *a, **kw: entered.append(1)),
+        observe=lambda: None, ocr=lambda frame: [dict(hit, text='引用')])
+    def wait(predicate, **kwargs):
+        if not predicate(ctx):
+            raise SceneNotFound(kwargs.get('message', 'not ready'), [])
+        return True
+    ctx.wait_until = wait
+    monkeypatch.setattr(actions, 'open_chat', lambda *a, **kw: None)
+    monkeypatch.setattr(actions, 'scroll_to_latest', lambda *a: None)
+    monkeypatch.setattr(actions, 'draft_is_empty', lambda c: not typed or bool(entered))
+    monkeypatch.setattr(actions, 'chat_title', lambda c: '测试群')
+    monkeypatch.setattr(actions, '_wait_popup', lambda *a: menu)
+    def locate(c, predicate, **kwargs):
+        located.append(kwargs)
+        return panel, (0, 0, 10, 10), predicate([hit])
+    monkeypatch.setattr(actions, 'locate_message', locate)
+    monkeypatch.setattr(actions, 'quote_draft_matches', lambda c, key: preview)
+    monkeypatch.setattr(actions, 'type_lines', lambda c, text: typed.append(text))
+    if preview:
+        assert actions.quote_reply(ctx, '测试群', '源消息关键字', '答复')['committed']
+        assert typed == ['答复'] and len(entered) == 1
+    else:
+        with pytest.raises(SceneNotFound) as caught:
+            actions.quote_reply(ctx, '测试群', '源消息关键字', '答复')
+        assert caught.value.committed is False and caught.value.quote_draft_pending
+        assert not typed and not entered
+    assert located[0]['jump'] == ('测试群', '源消息关键字')
+
+
+def test_quote_readback_distinguishes_local_messages_without_server_id():
+    import threading
+    row = lambda local: {'server_id': 0, 'local_id': local, 'sender_username': 'bot',
+        'appmsg': {'app_type': 57, 'title': '答复',
+                   'refer': {'content': '源消息', 'chat_user': 'alice', 'svrid': '123'}}}
+    storage = SimpleNamespace(poll_updates=lambda: None,
+        list_messages=lambda *a, **kw: {'items': [row(10), row(11)]})
+    result = media.wait_quote(storage, 'room', 'bot', {'0'}, '答复', '源消息', threading.Event(), 1,
+                              source_server_id=0, before_local_ids={10}, source_sender_id='alice')
+    assert result['local_id'] == 11
+    with pytest.raises(RuntimeError, match='原发送者'):
+        media.wait_quote(storage, 'room', 'bot', {'0'}, '答复', '源消息', threading.Event(), 1,
+                          source_server_id=0, before_local_ids={10}, source_sender_id='bob')
+
+
 @pytest.mark.parametrize('committed', [True, None])
 def test_possibly_sent_quote_is_never_resent(tmp_path, committed):
     exc = committed_error(committed) if committed is not None else RuntimeError('unknown')

@@ -332,7 +332,9 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
             retry_minutes=10,
         )
     if task_key == WECHAT_UNREAD_TASK_KEY:
-        return _job_schedule_policy({'type': 'daily', 'time': WECHAT_UNREAD_RUN_TIME}, retry_minutes=10)
+        # GUI maintenance is one bounded daily attempt; account/window failures
+        # must not hammer a newly logged-out account every ten minutes.
+        return _job_schedule_policy({'type': 'daily', 'time': WECHAT_UNREAD_RUN_TIME})
     if task_key == WECHAT_MOMENTS_INCREMENTAL_SYNC_TASK_KEY:
         return _job_schedule_policy(
             {"type": "interval", "minutes": 360, "anchor": "last_finish"},

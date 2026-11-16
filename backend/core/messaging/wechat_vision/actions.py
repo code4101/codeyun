@@ -2173,7 +2173,7 @@ def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: st
     ``committed`` follows the single Enter; the caller proves delivery by
     readback (app_type 57, same title, refer content contains the key).
     """
-    send = SendOnce()
+    send, prepared = SendOnce(), False
     try:
         if not text.strip():
             raise ValueError('引用回复正文须为非空文本')
@@ -2184,7 +2184,9 @@ def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: st
             raise RuntimeError(f'「{chat_name}」输入框已有草稿，未引用、未发送')
         pick = lambda lines: [line for line in bubble_starts(lines, quote_key)
                               if not exact or compact(line['text']) == compact(quote_key)]
-        panel, box, hit = locate_latest(context, lambda lines: unique_message_line(pick(lines), quote_key))
+        panel, box, hit = locate_message(context, lambda lines: unique_message_line(pick(lines), quote_key),
+                                         attempts=2, max_pages=3, timeout=12,
+                                         jump=(chat_name, quote_key))
         context.windows.click(panel.hwnd, hit['x'] + hit['w'] / 2, hit['y'] + hit['h'] / 2, button='right')
         is_quote = lambda line: compact(line['text']) == '引用'
         menu = _wait_popup(context, lambda f: any(is_quote(l) for l in context.ocr(f)), timeout)
@@ -2194,6 +2196,9 @@ def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: st
         if len(items) != 1:
             raise SceneNotFound(f'菜单里「引用」有 {len(items)} 项', context.frames)
         context.windows.click(menu.hwnd, items[0]['x'] + items[0]['w'] / 2, items[0]['y'] + items[0]['h'] / 2)
+        prepared = True
+        context.wait_until(lambda ctx: quote_draft_matches(ctx, quote_key), timeout=timeout,
+                           message='输入框未出现匹配的引用预览，未输入正文、未发送')
         type_lines(context, text)
         context.wait_until(lambda ctx: not draft_is_empty(ctx), timeout=timeout,
                            message='引用后正文未进入输入框，未发送')
@@ -2204,7 +2209,17 @@ def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: st
         return {'transport': 'wechat-vision', 'committed': True, 'chat_name': chat_name, 'quoted': hit['text']}
     except Exception as exc:
         exc.committed = send.clicked
+        # A quote selected into the draft is GUI state. Native plain-send
+        # fallback would leave it behind and pretend this was a normal reply.
+        exc.quote_draft_pending = prepared and not send.clicked
         raise
+
+
+def quote_draft_matches(context: WeChatContext, key: str) -> bool:
+    """Read the quote preview before typing, so reply text cannot satisfy it."""
+    frame, box = _draft_region(context)
+    lines = context.ocr(frame, box)
+    return bool(compact(key)) and compact(key) in compact(''.join(line['text'] for line in lines))
 
 
 def mention_rows(lines: list[dict], nickname: str) -> list[dict]:

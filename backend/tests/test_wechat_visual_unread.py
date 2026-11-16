@@ -37,6 +37,30 @@ def test_unknown_visible_badge_is_explicitly_unresolved(monkeypatch):
     assert len(marks['unresolved']) == 2 and marks['rows'] == []
 
 
+def test_pure_gui_badges_use_visible_rows_without_archive_identities(monkeypatch):
+    monkeypatch.setattr(actions, '_check_list_safe', lambda context: None)
+    marks = unread.visible_badges(scene(), None)
+    assert [r['name'] for r in marks['rows']] == ['懒人信息转发服务', '未来社微信分部']
+    assert all(r['username'].startswith('visual:') for r in marks['rows'])
+    assert marks['unresolved'] == []
+
+
+def test_pure_gui_click_requires_badge_to_disappear(monkeypatch):
+    monkeypatch.setattr(actions, '_check_list_safe', lambda context: None)
+    monkeypatch.setattr(actions, 'leave_moments', lambda context: None)
+    monkeypatch.setattr(unread.time, 'sleep', lambda seconds: None)
+    ctx = scene()
+    ctx.windows.guard_appex = lambda: None
+    target = unread.visible_badges(ctx, None)['rows'][0]
+    ctx.click_box = lambda frame, box: None
+    assert unread.clear_visible_row(ctx, target)['status'] == 'still_unread'
+    def click(frame, box):
+        assert box[:2] == (115, 159)
+        frame.image[150:168, 99:116] = 240
+    ctx.click_box = click
+    assert unread.clear_visible_row(ctx, target)['status'] == 'cleared'
+
+
 def test_zero_archive_count_cannot_overrule_a_persistent_visual_badge(monkeypatch):
     ctx = scene()
     monkeypatch.setattr(actions, '_check_list_safe', lambda context: None)
