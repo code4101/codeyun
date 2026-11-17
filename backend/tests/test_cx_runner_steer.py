@@ -6,6 +6,21 @@ from backend.core.agents import cx_runner
 from backend.core.agents.cx_runner import CxRunner, project_app_event
 
 
+def test_mcp_transport_compaction_error_is_retryable_without_stderr_pollution():
+    error = ('Error running remote compact task: workspace routing discovery failed '
+             'initialize request: Send message error Transport: HTTP request failed: '
+             'http/request failed: error sending request for url (https://chatgpt.com/backend-api/ps/mcp)')
+    status, detail = cx_runner.classify_cx(False, error, None, 'unrelated startup warning: 401 unauthorized')
+    assert status == 'retryable' and detail == error
+    assert cx_runner.classify_cx(False,
+        'Error running remote compact task: workspace routing discovery failed', None, '')[0] == 'retryable'
+    assert cx_runner.classify_cx(False, 'no access', None, '', error_info='unauthorized')[0] == 'fatal'
+    assert cx_runner.classify_cx(False, 'upstream failed', None, '',
+        error_info={'httpConnectionFailed': {'httpStatusCode': 503}})[0] == 'retryable'
+    assert cx_runner.classify_cx(False, 'upstream failed', None, '',
+        error_info={'httpConnectionFailed': {'httpStatusCode': 401}})[0] == 'fatal'
+
+
 class FakeClient:
     def __init__(self, steer_error=None):
         self.lock, self.run_threads, self.events, self.stderr = threading.Lock(), {}, queue.Queue(), []

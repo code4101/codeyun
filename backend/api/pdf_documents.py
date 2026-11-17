@@ -300,6 +300,24 @@ class PdfContentUrlResponse(BaseModel):
     expires_in: int
 
 
+class PdfReadingManifestPayload(BaseModel):
+    mode: Literal["original", "segments"]
+    page_count: int = Field(ge=0)
+    revision: str
+    block_pages: int = Field(ge=1, le=32)
+    target_bytes: int = Field(ge=1)
+    max_bytes: int = Field(ge=1)
+
+
+class PdfReadingSegmentPayload(BaseModel):
+    start: int = Field(ge=1)
+    end: int = Field(ge=1)
+    size_bytes: int = Field(ge=1)
+    oversized_page: bool
+    revision: str
+    url: str
+
+
 class PdfAccessGrantItem(BaseModel):
     subject_type: Literal["anonymous", "user"]
     subject_key: str
@@ -2377,7 +2395,7 @@ def get_pdf_document(
     return read_pdf_document(pdf_id, session, current_user)
 
 
-@router.get("/{pdf_id}/reading-manifest")
+@router.get("/{pdf_id}/reading-manifest", response_model=PdfReadingManifestPayload)
 def get_pdf_reading_manifest(
     pdf_id: int, session: Session = Depends(get_session),
     current_user: User | None = Depends(get_optional_current_user_from_token),
@@ -2385,7 +2403,7 @@ def get_pdf_reading_manifest(
     return pdf_reading.get_pdf_reading_manifest(pdf_id, session, current_user)
 
 
-@router.get("/{pdf_id}/reading-segments")
+@router.get("/{pdf_id}/reading-segments", response_model=list[PdfReadingSegmentPayload])
 def get_pdf_reading_segments(
     pdf_id: int, page: int = Query(ge=1), session: Session = Depends(get_session),
     current_user: User | None = Depends(get_optional_current_user_from_token),
@@ -2403,7 +2421,7 @@ def get_pdf_reading_segment_content(
 ):
     path = pdf_reading.get_pdf_reading_segment_content(pdf_id, start, end, revision, session, current_user)
     return FileResponse(path=os.fspath(path), media_type="application/pdf",
-                        headers={"Cache-Control": "private, max-age=2592000"})
+                        headers={"Cache-Control": "private, max-age=2592000", "ETag": f'"{path.stem}"'})
 
 
 @router.post("/{pdf_id}/content-url", response_model=PdfContentUrlResponse)

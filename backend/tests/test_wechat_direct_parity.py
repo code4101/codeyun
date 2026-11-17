@@ -110,7 +110,8 @@ def test_malformed_internal_directive_finishes_turn_as_failed(tmp_path):
     inbox.add('@管家 查询', mention=True)
     assert worker.step() == 'failed'
     assert store.latest_turn(chat['key'])['status'] == 'failed'
-    assert len(sent) == 1 and '回复处理失败' in sent[0]
+    assert sent == []
+    assert '回复处理失败' in store.latest_turn(chat['key'])['error']
 
 
 def test_staged_model_result_survives_restart_without_reexecution(tmp_path):

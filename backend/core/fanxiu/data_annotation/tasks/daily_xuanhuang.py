@@ -15,14 +15,16 @@ from backend.core.fanxiu.data_annotation.ocr_values import parse_ocr_values
 # these scenes proves settlement; only #420 ends the battle wait.
 XUANHUANG_BATTLE_SCENES = frozenset({85, 186, 419, 678})
 XUANHUANG_DAILY_TASK_ID = 1049
+XUANHUANG_DAILY_RUN_TARGET = 2
 
 
 def xuanhuang_daily_target_complete(snapshot: dict[str, Any]) -> bool:
-    """只接受当前 Quest 日常任务的完整事实；缺失不能当作已完成。
+    """按用户策略每天完成两次玄荒；Quest 奖励档位不扩大自动化目标。
 
-    ActiveTask 1049 的 GodSoulTowerKillNum 是击杀参与目标；服务器的
-    targetTurn 可以覆盖静态 timesLimit，不能写死每天 1 次或 3 次。
+    Quest1049 的 targetTurn 是游戏任务奖励门槛，可能显示三次；保留原生
+    事实用于诊断，但两次已满足本作业，不为第三次要求额外奖励次数或购买。
     finishTasks 是原生已完成集合，完成后任务条目可被移除。
+    仍要求事实完整，缺失或错误任务身份不能当作已完成。
     """
     if (snapshot.get("complete") is not True
             or snapshot.get("task_id") != XUANHUANG_DAILY_TASK_ID
@@ -33,7 +35,7 @@ def xuanhuang_daily_target_complete(snapshot: dict[str, Any]) -> bool:
         if (type(turn) is not int or type(target) is not int
                 or turn < 0 or target <= 0 or turn > target):
             raise RuntimeError("日常_玄荒：日常任务1049参与进度不完整或矛盾")
-    return snapshot.get("done") is True
+    return snapshot.get("done") is True or snapshot["turn"] >= XUANHUANG_DAILY_RUN_TARGET
 
 
 def _now() -> datetime:
@@ -200,11 +202,10 @@ class DailyXuanhuangTaskMixin:
         return snapshot
 
     def _daily_xuanhuang_finish_reward_clear(self, context: Any, rounds_completed: int):
-        """奖励耗尽只结束奖励挑战；日常缺口独立报告，避免无效无奖励战斗。
+        """核对每天两次的用户目标并结束奖励挑战。
 
-        2026-10-11 实机：无奖励进入后首领停在20%，客户端提示次数已满，
-        无法对血量20%以下的首领造成伤害，Quest1049保持2/3。
-        因而缺口需奖励次数补给能力，不能靠确认无奖励进入补足。
+        原生 Quest 的三次奖励档位不属于本作业义务；两次完成即正常收尾。
+        无奖励进入存在20%伤害限制，少于两次时才报告真实参与缺口。
         """
         daily = self._daily_xuanhuang_target_snapshot()
         done = xuanhuang_daily_target_complete(daily)
@@ -213,7 +214,7 @@ class DailyXuanhuangTaskMixin:
             "updated_at": time.time(),
             "scheduler_task_id": "daily-xuanhuang", "business_complete": done,
             "daily_target": daily, "reward_chances_remaining": 0,
-            "reason": "日常击杀目标已完成" if done else "奖励次数耗尽，需补给，日常目标未满",
+            "reason": "每日两次目标已完成" if done else "奖励次数耗尽，每日两次目标未满",
         })
         context.set_next_time(next_daily_xuanhuang_time())
         yield from context.go_scene(34)
@@ -225,9 +226,10 @@ class DailyXuanhuangTaskMixin:
             "completion_scope": "daily_target_and_reward_chances" if done else "reward_chances",
             "reward_chances_remaining": 0, "daily_task_id": XUANHUANG_DAILY_TASK_ID,
             "daily_target_complete": done, "daily_target": daily,
+            "daily_run_target": XUANHUANG_DAILY_RUN_TARGET,
             "rounds_completed": rounds_completed, "current_scene": 34,
-            "message": ("日常_玄荒：日常击杀目标已完成且奖励次数耗尽" if done else
-                        f"日常_玄荒：奖励次数耗尽，日常击杀仍为{daily['turn']}/{daily['target_turn']}；"
+            "message": ("日常_玄荒：每日两次已完成，奖励次数已用完" if done else
+                        f"日常_玄荒：奖励次数耗尽，每日参与仍为{daily['turn']}/{XUANHUANG_DAILY_RUN_TARGET}；"
                         "无奖励进入受20%血量伤害上限限制，需补充奖励次数，未完成日常目标"),
         }
 
@@ -249,7 +251,7 @@ class DailyXuanhuangTaskMixin:
                        datetime.strptime(next_daily_xuanhuang_time(), "%Y-%m-%d %H:%M:%S"))
         next_time = retry_at.strftime("%Y-%m-%d %H:%M:%S")
         message = (f"日常_玄荒：连续 {stalled_entries} 次进入战斗无个人伤害推进，已安全回 #34；"
-                   f"原生奖励次数 {counter.get('remaining')}，日常击杀 {daily.get('turn')}/{daily.get('target_turn')}，"
+                   f"原生奖励次数 {counter.get('remaining')}，每日参与 {daily.get('turn')}/{XUANHUANG_DAILY_RUN_TARGET}，"
                    f"未完成日常目标，{next_time} 重试")
         from backend.core.fanxiu.data_annotation.kernel_scheduler_control import record_world_discovery
         record_world_discovery("daily_xuanhuang", {
@@ -267,6 +269,7 @@ class DailyXuanhuangTaskMixin:
             "reward_chances_remaining": counter.get("remaining"),
             "daily_task_id": XUANHUANG_DAILY_TASK_ID,
             "daily_target_complete": done, "daily_target": daily,
+            "daily_run_target": XUANHUANG_DAILY_RUN_TARGET,
             "rounds_completed": rounds_completed, "stalled_entries": stalled_entries,
             "current_scene": 34, "message": message,
         }

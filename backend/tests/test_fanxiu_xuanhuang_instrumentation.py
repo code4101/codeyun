@@ -84,10 +84,11 @@ def test_xuanhuang_data_requires_page_counter(monkeypatch):
         raise AssertionError("缺少 leftChangeTimes 时必须不可判定")
 
 
-def test_daily_target_requires_quest_progress_independent_of_reward_counter():
+def test_daily_target_uses_two_runs_independent_of_quest_reward_threshold():
     progress = {"complete": True, "task_id": 1049, "present": True,
                 "turn": 2, "target_turn": 3, "done": False}
-    assert xuanhuang_daily_target_complete(progress) is False
+    assert xuanhuang_daily_target_complete({**progress, "turn": 1}) is False
+    assert xuanhuang_daily_target_complete(progress) is True
     assert xuanhuang_daily_target_complete({**progress, "turn": 3, "done": True}) is True
     # The client can remove a completed entry but retain its finishTasks ID.
     assert xuanhuang_daily_target_complete({"complete": True, "task_id": 1049,

@@ -432,8 +432,8 @@ class DirectWorker:
             error = f'{type(exc).__name__}: {exc}'[:2000]
             self.store.finish_turn(attempt.turn_id, status='interrupted' if cancelled else 'failed', error=error)
             if not cancelled:
-                if turn['accepted'] is not None or not self.unaccepted_notified:
-                    self._send(chat, FAILURE_NOTICE.format(error=error[:120]), kind='notice', turn=attempt.turn_id)
+                self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                    message=f'任务 {attempt.turn_id} 执行异常（未向微信发送错误）：{error}'[:2000])
                 if turn['accepted'] is None:
                     self.unaccepted_notified = True
                     self.retry_after = self.monotonic() + FAILURE_BACKOFF_SECONDS
@@ -548,7 +548,8 @@ class DirectWorker:
             self.store.record_relay(turn, relays=relays, generation=generation)
             if not notified['relay']:
                 notified['relay'] = True
-                self._send(chat, RELAY_NOTICE, kind='notice', turn=turn)
+                self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                    message=f'任务 {turn} 自动续流重试：{error}'[:1000])
 
         turn_stop = attempt.stop
         steerable = getattr(getattr(relay, 'runner', None), 'agent', None) == 'cx'
@@ -632,14 +633,13 @@ class DirectWorker:
             except Exception as exc:
                 error = f'回复处理失败：{type(exc).__name__}: {exc}'[:500]
                 self.store.finish_turn(turn, status='failed', raw_text=result.text, error=error)
-                self._send(chat, error, kind='notice', turn=turn)
+                self.store.record_operational_notice(self.key, category='routine_housekeeping', message=error)
                 return 'failed'
         if result.status == 'stopped':
             self.store.finish_turn(turn, status='interrupted', error='stopped')
             return 'stopped'
-        notice = FAILURE_NOTICE.format(error=result.error[:120])
-        if result.accepted or not self.unaccepted_notified:
-            self._send(chat, notice, kind='notice', turn=turn)
+        self.store.record_operational_notice(self.key, category='routine_housekeeping',
+            message=f'任务 {turn} 未完成（未向微信发送错误，重试 {result.relays} 次）：{result.error}'[:2000])
         self.store.finish_turn(turn, status='failed', raw_text=result.text or None, error=result.error[:2000])
         if not result.accepted:
             self.unaccepted_notified = True

@@ -33,3 +33,23 @@ def test_codex_thread_created_before_input_acceptance_is_reused(tmp_path):
     assert result.ok and len(runner.calls) == 2
     assert runner.calls[1]['session_id'] == 'assigned' and runner.calls[1]['resume'] is True
     assert runner.calls[1]['text'] == 'question'
+
+
+def test_remote_compaction_transport_failure_recovers_in_same_thread(tmp_path):
+    from backend.core.agents.cx_runner import classify_cx
+    class Runner:
+        agent = 'cx'
+        def __init__(self): self.calls = []
+        def run_turn(self, **kwargs):
+            self.calls.append(kwargs)
+            kwargs['on_accepted']()
+            if len(self.calls) == 1:
+                status, error = classify_cx(False, 'Error running remote compact task: Send message error Transport', None, '')
+                return session_relay.TurnResult(status, error=error, session_id='original', accepted=True)
+            return session_relay.TurnResult('ok', text='恢复后的唯一答复', session_id='original', accepted=True)
+    runner = Runner()
+    result = SessionRelay(runner, root=tmp_path, retry_delay=0).run(
+        cwd=tmp_path, session_id='original', text='真实任务')
+    assert result.ok and result.relays == 1 and len(runner.calls) == 2
+    assert runner.calls[1]['session_id'] == 'original'
+    assert runner.calls[1]['text'] == session_relay.CONTINUE_TEXT

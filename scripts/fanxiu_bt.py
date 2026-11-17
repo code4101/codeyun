@@ -520,7 +520,7 @@ def _build_maintenance_summary(report: dict[str, Any]) -> dict[str, Any]:
     # 当成当前事实，制造长期假告警并掩盖当日真实丢失，因此过期快照不参与判级。
     audit_stale = audit_updated_dt is not None and audit_updated_dt.date() != now_dt.date()
     # A successful Scheduler trigger can legitimately leave a business goal
-    # unfinished (e.g. Xuanhuang rewards exhausted at2/3). Keep its fresh
+    # unfinished. Keep its fresh
     # explicit Runtime outcome independent of older visual-audit watermarks.
     business_incomplete_tasks = []
     for fact in report.get("business_facts") or []:

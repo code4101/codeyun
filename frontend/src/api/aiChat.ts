@@ -123,6 +123,7 @@ export interface AiChatAppConfig {
   description: string
   enabled: boolean
   provider: string
+  task_models?: Record<string, string>
   model: string
   updated_at?: number | null
 }
@@ -135,6 +136,7 @@ export interface AiChatAppConfigsResponse {
 export interface AiChatSaveAppConfigRequest {
   enabled: boolean
   provider: string
+  task_models?: Record<string, string>
   model: string
 }
 

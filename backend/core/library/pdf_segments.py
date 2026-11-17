@@ -23,8 +23,10 @@ import pymupdf
 @dataclass(frozen=True)
 class PdfSegmentPolicy:
     threshold_bytes: int = 32 * 1024 * 1024
-    target_bytes: int = 4 * 1024 * 1024
-    max_bytes: int = 8 * 1024 * 1024
+    # On the public tunnel, multi-megabyte PDFs cause several sequential range
+    # round trips before a page can render. Favor a small directly readable unit.
+    target_bytes: int = 256 * 1024
+    max_bytes: int = 512 * 1024
     max_pages: int = 32
 
     def page_span(self, size_bytes: int, page_count: int) -> int:
@@ -75,11 +77,10 @@ class PdfSegmentStore:
                 self._prune({plan.name, *(part["filename"] for part in parts)})
             else:
                 now = time.time()
-                for name in [plan.name, *(part["filename"] for part in parts)]:
-                    try:
-                        os.utime(self.root / name, (now, now))
-                    except FileNotFoundError:
-                        pass  # An evicted asset will be regenerated on its content request.
+                # Asset timestamps participate in HTTP ETag/If-Range. Updating
+                # them on access turns later byte ranges into whole-file 200s.
+                # Recency belongs to the plan, never to the immutable PDFs.
+                os.utime(plan, (now, now))
             return [{**part, "path": self.root / part["filename"]} for part in parts]
 
     def _read_plan(self, plan, key, first, last):
@@ -135,7 +136,9 @@ class PdfSegmentStore:
                     continue
                 try:
                     stat = path.stat()
-                    files.append((stat.st_mtime, stat.st_size, path))
+                    plan = self.root / f"{path.name[:64]}.json"
+                    recency = plan.stat().st_mtime if plan.exists() else stat.st_mtime
+                    files.append((recency, stat.st_size, path))
                 except FileNotFoundError:
                     continue
             total = sum(size for _, size, _ in files)

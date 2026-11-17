@@ -85,7 +85,9 @@
         <div class="reader-view-tabs" role="tablist" aria-label="阅读方式">
           <button role="tab" :aria-selected="readingView === 'pdf'" :class="{active: readingView === 'pdf'}" @click="readingView = 'pdf'">原始 PDF</button>
           <button role="tab" :aria-selected="readingView === 'ocr'" :class="{active: readingView === 'ocr'}" @click="readingView = 'ocr'">OCR 文本</button>
+          <button role="tab" :aria-selected="readingView === 'structured'" :class="{active: readingView === 'structured'}" @click="readingView = 'structured'">结构化阅读</button>
         </div>
+        <template v-if="readingView !== 'structured'">
         <el-button
           :icon="ArrowLeft"
           aria-label="上一页"
@@ -173,8 +175,13 @@
           分享
         </el-button>
         </div>
+        </template>
       </HorizontalToolbar>
         <PdfPageFind :surface="searchSurface" :enabled="readingView === 'pdf'" :request="pageFindRequest" />
+        <PdfStructuredReader v-if="documentDetail" v-show="readingView === 'structured'" ref="structuredReader"
+          :pdf-id="documentDetail.id" :title="documentDetail.display_title || documentDetail.title" :author="documentDetail.display_author || ''"
+          :total="knownPageCount" :entries="outlineEntries" :revision="documentDetail.content_hash || ''" :active="readingView === 'structured'"
+          @source="readingView = 'pdf'; goToPage($event)" @location="currentPage = $event" />
         <PdfSectionReader ref="ocrReader" :entries="outlineEntries" :outline-ids="chapterOutline.items.map(item => item.id)" :scope-id="chapterOutline.scopeId" :total="pageCount || documentDetail?.metadata.page_count || 0" @source="readingView = 'pdf'; goToPage($event)" @location="handleOcrLocation" v-if="documentDetail" v-show="readingView === 'ocr'" :pdf-id="documentDetail.id" :page="currentPage" :active="readingView === 'ocr'" :revision="documentDetail.content_hash || ''" />
         <div v-if="errorText || (readerErrorText && !previewAvailable)" v-show="readingView === 'pdf'" class="reader-empty">
           <el-empty :description="readerErrorText || errorText" />
@@ -305,6 +312,7 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import PdfOutlinePanel from './PdfOutlinePanel.vue';
 import {formatCharacterCount} from './formatCharacterCount';
 import PdfSectionReader from './PdfSectionReader.vue';
+import PdfStructuredReader from './PdfStructuredReader.vue';
 import PdfPageFind from './PdfPageFind.vue';
 import PdfBookSearch, {type SearchScope} from './PdfBookSearch.vue';
 import PdfBookOcrControl from './PdfBookOcrControl.vue';
@@ -382,7 +390,18 @@ const contextMenu = ref<InstanceType<typeof ReaderContextMenu>>();
 const textStats = ref<{characters:number; recognized_pages:number} | null>(null);
 const textStatsError = ref('');
 let textStatsVersion = 0;
-const readingView = ref<'pdf' | 'ocr'>('pdf');
+function initialReadingView(): 'pdf' | 'ocr' | 'structured' {
+  if (Number(route.query.id) === props.documentId && route.query.reading === 'structured') return 'structured';
+  try { const saved = localStorage.getItem(`codeyun.pdf.reading-view.${props.documentId}`); if (saved === 'structured' || saved === 'ocr') return saved; } catch { /* Session defaults. */ }
+  return 'pdf';
+}
+const readingView = ref<'pdf' | 'ocr' | 'structured'>(initialReadingView());
+const structuredReader = ref<InstanceType<typeof PdfStructuredReader>>();
+watch(readingView, view => {
+  try { localStorage.setItem(`codeyun.pdf.reading-view.${props.documentId}`, view); } catch { /* Session only. */ }
+  if (view === 'pdf' && documentDetail.value && !pdfDocument.value) void reloadContentUrl();
+});
+watch(() => route.query.reading, view => { if (view === 'structured' && Number(route.query.id) === props.documentId) readingView.value = 'structured'; });
 const ocrReader = ref<InstanceType<typeof PdfSectionReader>>();
 const ocrContextPage = ref(1);
 const ocrActiveId = ref('');
@@ -432,6 +451,7 @@ const notesChapterId = computed(() => {
 });
 const continuousReader = ref<InstanceType<typeof PdfContinuousReader>>();
 function navigatePdfOutline(id: string) {
+  if (readingView.value === 'structured') { structuredReader.value?.select(id); return; }
   // A bookmark supplies a location, never a boundary for the original PDF.
   // Groups without their own page jump to their first located descendant.
   const page = pdfOutlineTarget(outlineEntries.value, id, knownPageCount.value);
@@ -446,6 +466,7 @@ function handleContinuousPage(page: number) {
 }
 const chapterOutline = computed(() => pdfChapterOutline(outlineEntries.value, readingView.value === 'ocr' ? ocrContextPage.value : currentPage.value, outlineLevel.value));
 function navigateChapterOutline(id: string) {
+  if (readingView.value === 'structured') { structuredReader.value?.select(id); return; }
   if (readingView.value === 'ocr') { void ocrReader.value?.scrollToSection(id); return; }
   const entry = outlineEntries.value.find(item => item.id === id);
   if (entry?.page) void goToPage(entry.page);
@@ -944,7 +965,7 @@ async function loadPdfDocument() {
     applyUserState(detail.my_state);
     void loadPdfOutline();
     loading.value = false;
-    await reloadContentUrl();
+    if (readingView.value === 'pdf') await reloadContentUrl();
   } catch (error) {
     if (generation !== documentLoadVersion) return;
     console.warn('Failed to load PDF document:', error);
@@ -1214,6 +1235,10 @@ async function clearAllMyNotes() {
 }
 
 async function goToPage(page: number) {
+  if (readingView.value === 'structured') {
+    currentPage.value = page;
+    await nextTick(); structuredReader.value?.navigate(page); return;
+  }
   if (readingView.value === 'ocr') {
     currentPage.value = page; ocrContextPage.value = page;
     await nextTick(); await ocrReader.value?.scrollToPage(page); return;

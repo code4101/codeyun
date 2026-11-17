@@ -2256,6 +2256,26 @@ def update_calendar_year_month_memos(
     return {"memos": memos, "year_titles": year_titles, "updated_at": now}
 
 
+def _submit_calendar_title(period: str, current_user: User):
+    from backend.core.jobs.local_runtime import submit_local_job_once, serialize_local_job_run
+    if not re.fullmatch(r"[0-9]{4}(?:-(?:0[1-9]|1[0-2]))?", period) or not 1 <= int(period[:4]) <= 9998:
+        raise HTTPException(422, "日期格式不正确")
+    run, _ = submit_local_job_once(job_type="notes.calendar-title", user_id=current_user.id,
+        payload={"user_id": current_user.id, "period": period},
+        dedup_key=f"calendar-title:{current_user.id}:{period}")
+    return serialize_local_job_run(run)
+
+
+@router.post("/calendar/months/{month}/regenerate-title")
+def regenerate_calendar_month_title(month: str, current_user: User = Depends(get_current_active_user)):
+    return _submit_calendar_title(month, current_user)
+
+
+@router.post("/calendar/years/{year}/regenerate-title")
+def regenerate_calendar_year_title(year: str, current_user: User = Depends(get_current_active_user)):
+    return _submit_calendar_title(year, current_user)
+
+
 @router.post("/{note_id}/ai-categorize", response_model=AiNoteCategorizeResponse)
 def ai_categorize_note(
     note_id: str,

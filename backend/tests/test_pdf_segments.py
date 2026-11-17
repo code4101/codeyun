@@ -76,7 +76,7 @@ def test_manifest_and_segments_enforce_existing_book_permissions(tmp_path, monke
         manifest = pdf_reading.get_pdf_reading_manifest(101, session, viewer)
         assert manifest["mode"] == "segments"
         assert 1 <= manifest["block_pages"] <= 32
-        assert manifest["target_bytes"] == 4 * 1024**2
+        assert manifest["target_bytes"] == 256 * 1024
         for user in [outsider, None]:
             with pytest.raises(HTTPException):
                 pdf_reading.get_pdf_reading_manifest(101, session, user)
@@ -86,9 +86,33 @@ def test_manifest_and_segments_enforce_existing_book_permissions(tmp_path, monke
 
 def test_policy_uses_book_density_and_rejects_invalid_pages(tmp_path):
     policy = PdfSegmentPolicy()
-    assert policy.page_span(145 * 1024**2, 542) == 14
+    assert policy.page_span(145 * 1024**2, 542) == 1
     assert policy.page_span(1024, 500) == 32
     assert policy.page_span(10**9, 1) == 1
     source = make_book(tmp_path)
     with pytest.raises(ValueError):
         PdfSegmentStore(tmp_path / "assets").prepare(source, "a", 12, 13)
+
+
+def test_cached_segment_if_range_remains_partial_across_reads(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from backend.api import pdf_documents
+    source = make_book(tmp_path)
+    store = PdfSegmentStore(tmp_path / "assets", policy=PdfSegmentPolicy(target_bytes=10**8, max_pages=4))
+    def materialize(*_):
+        return store.prepare(source, "a", 12, 7)[0]["path"]
+    monkeypatch.setattr(pdf_reading, "get_pdf_reading_segment_content", materialize)
+    app = FastAPI()
+    @app.get("/segment")
+    def serve():
+        return pdf_documents.get_pdf_reading_segment_content(1, 5, 8, "a", None, None)
+    client = TestClient(app)
+    first = client.get("/segment")
+    path = materialize()
+    before = path.stat().st_mtime_ns
+    again = client.get("/segment", headers={"Range": "bytes=200-399", "If-Range": first.headers["etag"]})
+    assert again.status_code == 206
+    assert again.content == first.content[200:400]
+    assert again.headers["etag"] == first.headers["etag"]
+    assert path.stat().st_mtime_ns == before

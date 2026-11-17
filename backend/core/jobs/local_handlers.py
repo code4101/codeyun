@@ -1147,3 +1147,11 @@ def run_video_study_archive(context, payload):
 
 register_local_job(LocalJobSpec(job_type='video_study_archive', title='下载视频系列到数据盘',
     handler=run_video_study_archive, resource_key='video-study-archive', cancellable=False))
+
+
+def run_diary_calendar_title(context, payload):
+    from backend.core.notes.month_titles import run_calendar_title_job
+    return run_calendar_title_job(context, payload)
+
+register_local_job(LocalJobSpec(job_type="notes.calendar-title", title="生成日记月份或年份标题",
+    handler=run_diary_calendar_title, resource_key=lambda payload: f"diary-title:{payload['user_id']}:{payload['period']}", cancellable=True))

@@ -5,5 +5,5 @@ import { createPdfResourceCache } from '@/api/pdfResourceCache'
 const readPreview = createPdfResourceCache<Blob>(32)
 export function getPagePreview(pdfId: number, page: number, revision: string, signal: AbortSignal) {
   const key = `${localStorage.getItem('token') || ''}:${pdfId}:${revision}:${page}`
-  return readPreview(key, () => fetchPdfPagePreview(pdfId, page), signal)
+  return readPreview(key, () => fetchPdfPagePreview(pdfId, page, undefined, revision), signal)
 }

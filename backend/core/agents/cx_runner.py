@@ -76,10 +76,21 @@ def project_app_event(method: str, params: dict) -> dict | None:
     return {'type': names[method], 'item': item}
 
 
-def classify_cx(completed: bool, failure: str, exit_code: int | None, stderr: str) -> tuple[str, str]:
+def classify_cx(completed: bool, failure: str, exit_code: int | None, stderr: str, *, error_info=None) -> tuple[str, str]:
     if completed and not failure and exit_code in (0, None):
         return 'ok', ''
-    text = ' '.join(p for p in (failure, stderr[-2000:]) if p).strip() or f'exit {exit_code}'
+    # A terminal protocol error is authoritative. Startup stderr can contain
+    # unrelated auth warnings, URLs and timestamps; do not let them reclassify
+    # an actual transport failure or leak a raw log into the user response.
+    text = failure.strip() or stderr[-2000:].strip() or f'exit {exit_code}'
+    if error_info in ('unauthorized', 'usageLimitExceeded', 'badRequest', 'sandboxError', 'contextWindowExceeded'):
+        return 'fatal', text[:2000]
+    if isinstance(error_info, dict) and 'httpConnectionFailed' in error_info:
+        code = (error_info['httpConnectionFailed'] or {}).get('httpStatusCode')
+        if code in (400, 401, 403):
+            return 'fatal', text[:2000]
+        if code is None or code == 429 or isinstance(code, int) and code >= 500:
+            return 'retryable', text[:2000]
     if FATAL_PATTERN.search(text):
         return 'fatal', text[:2000]
     if RETRYABLE_PATTERN.search(text):
@@ -171,6 +182,7 @@ class CxRunner:
         counts: dict = {}
         current = session_id if resume else ''
         accepted, completed, last_text, failure, status, steers = False, False, '', '', None, []
+        failure_info = None
         try:
             client.start()
             sandbox = self.sandbox(allowed_tools)
@@ -257,9 +269,11 @@ class CxRunner:
                         completed = True
                     else:
                         failure = str((turn.get('error') or {}).get('message') or turn.get('status'))
+                        failure_info = (turn.get('error') or {}).get('codexErrorInfo')
                     break
                 elif method == 'error' and not ev.get('willRetry'):
                     failure = str((ev.get('error') or {}).get('message') or 'error')
+                    failure_info = (ev.get('error') or {}).get('codexErrorInfo')
             if status in {'stopped', 'timeout', 'stalled'}:
                 try:
                     client.rpc('turn/interrupt', {'threadId': current, 'turnId': turn_id}, timeout=10)
@@ -277,7 +291,7 @@ class CxRunner:
             return TurnResult('retryable', last_text, 'stalled: no events', current, None, summary, accepted)
         if status:
             return TurnResult(status, last_text, status, current, None, summary, accepted)
-        result, error = classify_cx(completed, failure, None, ''.join(client.stderr[-20:]))
+        result, error = classify_cx(completed, failure, None, ''.join(client.stderr[-20:]), error_info=failure_info)
         if result == 'ok' and not last_text.strip():
             result, error = 'retryable', 'empty reply: turn completed without agent_message'
         return TurnResult(result, last_text, error, current, None, summary, accepted)

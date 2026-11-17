@@ -3181,6 +3181,7 @@ def _classify_codex_diary_records_with_ai(
         session=session,
         current_user=current_user,
         app_id=AI_APP_CODEX_DIARY,
+        task="taxonomy",
     )
     total_batches = (len(records) + CODEX_DIARY_CLASSIFICATION_BATCH_SIZE - 1) // CODEX_DIARY_CLASSIFICATION_BATCH_SIZE
     for batch_index, offset in enumerate(range(0, len(records), CODEX_DIARY_CLASSIFICATION_BATCH_SIZE), start=1):

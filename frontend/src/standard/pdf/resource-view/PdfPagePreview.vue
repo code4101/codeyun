@@ -5,7 +5,7 @@ import PdfTextAnnotationLayer from './PdfTextAnnotationLayer.vue'
 import { getPagePreview } from './pdfPagePreview'
 
 const props = defineProps<{ pdfId: number; page: number; revision: string; width: number; height: number; zoom: string }>()
-const emit = defineEmits<{ 'text-ready': [root: HTMLElement | null] }>()
+const emit = defineEmits<{ 'text-ready': [root: HTMLElement | null]; ready: [] }>()
 const image = ref(''), error = ref(false), retry = ref(0)
 const naturalSize = ref({ width: 0, height: 0 })
 const emptyText: TextContent = { items: [], styles: {}, lang: null }
@@ -27,6 +27,7 @@ watch(() => [props.pdfId, props.page, props.revision, retry.value], (_, __, clea
 function loaded(event: Event) {
   const element = event.target as HTMLImageElement
   naturalSize.value = { width: element.naturalWidth, height: element.naturalHeight }
+  emit('ready')
 }
 </script>
 <template>

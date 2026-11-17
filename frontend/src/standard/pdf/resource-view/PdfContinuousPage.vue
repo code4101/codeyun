@@ -15,6 +15,8 @@ const viewport = shallowRef<PageViewport | null>(null)
 const text = shallowRef<TextContent | null>(null)
 const error = ref('')
 const ready = ref(false)
+const previewLoaded = ref(false)
+watch(() => [props.pdfId, props.page, props.revision], () => { previewLoaded.value = false })
 const user = useUserStore()
 const canPreview = computed(() => Boolean(user.user?.id))
 const selectionRoot = shallowRef<HTMLElement | null>(null)
@@ -42,6 +44,15 @@ watch(() => [props.document, props.page, props.width, props.height, props.zoom, 
   releasePage?.(); releasePage = undefined
   ready.value = false; error.value = ''; text.value = null; viewport.value = null
   try {
+    // Visible content owns bandwidth first. Starting PDF range transfers beside
+    // the preview can starve the small image on the public tunnel.
+    if (canPreview.value && !previewLoaded.value) {
+      await new Promise<void>(resolve => {
+        const stop = watch(previewLoaded, loaded => { if (loaded) { clearTimeout(timer); stop(); resolve() } })
+        const timer = setTimeout(() => { stop(); resolve() }, 3000)
+      })
+      if (generation !== version) return
+    }
     const source = props.document, number = props.page
     const pending = source.getPage(number)
     let held = true
@@ -73,6 +84,7 @@ watch(() => [props.document, props.page, props.width, props.height, props.zoom, 
     } catch { /* 保留可见页面，搜索/标注稍后可以重试。 */ }
   } catch (reason) {
     if (generation === version && (reason as Error).name !== 'RenderingCancelledException') {
+      console.warn('Failed to render PDF book page', props.page, reason)
       const status = (reason as { status?: number }).status
       error.value = status ? `页面加载失败（HTTP ${status}）` : '页面加载失败'
       emit('load-error', reason)
@@ -83,7 +95,7 @@ onBeforeUnmount(() => { version++; task?.cancel(); releasePage?.(); if (canvas.v
 </script>
 <template>
   <PdfPageCrop :enabled="cropEnabled" :revision="viewport" @crop="emit('crop', $event)">
-  <PdfPagePreview v-if="!ready && canPreview" :pdf-id="pdfId" :page="page" :revision="revision" :width="width" :height="height" :zoom="zoom" @text-ready="textReady" />
+  <PdfPagePreview v-if="!ready && canPreview" :pdf-id="pdfId" :page="page" :revision="revision" :width="width" :height="height" :zoom="zoom" @ready="previewLoaded = true" @text-ready="textReady" />
   <canvas ref="canvas" v-show="ready" class="continuous-canvas" />
   <PdfTextAnnotationLayer v-if="ready && text" :pdf-id="pdfId" :page-number="page" :source-revision="revision" :text-content="text" :viewport="viewport" @text-ready="textReady" />
   <div v-if="error" class="page-status">{{ error }} <button @click="retry++">重试</button></div>

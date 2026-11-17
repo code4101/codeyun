@@ -464,13 +464,13 @@ export async function fetchPdfReadingSegments(pdfId: number, page: number) {
     `/pdf-documents/${pdfId}/reading-segments`, { params: { page } })).data;
 }
 
-export async function fetchPdfPagePreview(pdfId: number, pageNumber: number, signal?: AbortSignal) {
+export async function fetchPdfPagePreview(pdfId: number, pageNumber: number, signal?: AbortSignal, revision = '') {
   const response = await api.get<Blob>(`/pdf-documents/${pdfId}/pages/${pageNumber}/preview`, {
     responseType: 'blob',
     signal,
-    // The library owns a short-lived object-URL cache. Bypass the browser's longer HTTP
-    // cache here so a server-side renderer upgrade cannot keep serving an old broken page.
-    params: { preview_request: Date.now() },
+    // Versioned reader images are immutable. Keep the old bypass only for legacy
+    // callers that cannot identify their source revision.
+    params: revision ? { preview_version: 3, revision } : { preview_request: Date.now() },
   });
   return response.data;
 }

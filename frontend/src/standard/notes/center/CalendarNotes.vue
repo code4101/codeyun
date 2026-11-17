@@ -226,6 +226,9 @@
                 <span v-if="getYearTitle(currentYearTitleKey)">{{ getYearTitle(currentYearTitleKey) }}</span>
                 <span v-else class="year-title-placeholder">写标题</span>
               </button>
+              <button type="button" class="year-title-regenerate" :disabled="generatingYearTitles.has(currentYearTitleKey)"
+                title="根据月份标题生成年度标题，缺失月份自动补齐" aria-label="重新生成年度标题"
+                @click.stop="regenerateYearTitle(currentYearTitleKey)">{{ generatingYearTitles.has(currentYearTitleKey) ? '生成中' : '↻' }}</button>
             </div>
             <div class="year-summary-meta">
               {{ yearVisibleNoteCount }} 条节点
@@ -233,7 +236,7 @@
             </div>
           </div>
 
-          <div class="year-month-table">
+          <div class="year-month-table" :style="{ '--month-label-width': `${monthLabelWidth}px` }">
             <div
               v-for="month in yearMonthSummaries"
               :key="month.monthIndex"
@@ -257,6 +260,11 @@
                   >
                     {{ formatCodexHours(month.codexSeconds) }}
                   </span>
+                  <button type="button" class="month-title-regenerate"
+                    :disabled="generatingMonthTitles.has(month.memoKey)" title="根据当月日记重新生成标题"
+                    :aria-label="`重新生成${month.monthLabel}标题`" @click.stop="regenerateMonthTitle(month.memoKey)">
+                    {{ generatingMonthTitles.has(month.memoKey) ? '生成中' : '↻' }}
+                  </button>
                 </div>
 
                 <textarea
@@ -284,6 +292,12 @@
                   <span v-if="getYearMonthMemo(month.memoKey)">{{ getYearMonthMemo(month.memoKey) }}</span>
                   <span v-else class="year-month-memo-placeholder">写总结</span>
                 </button>
+                <div class="month-label-resizer" role="separator" aria-label="调整月份标题列宽度" aria-orientation="vertical"
+                  tabindex="0" :aria-valuenow="Math.round(monthLabelWidth)" :aria-valuemin="80" :aria-valuemax="600"
+                  title="拖拽调整列宽，双击恢复默认"
+                  @pointerdown.stop.prevent="startMonthLabelResize" @pointermove="moveMonthLabelResize"
+                  @pointerup="finishMonthLabelResize" @pointercancel="finishMonthLabelResize" @lostpointercapture="finishMonthLabelResize"
+                  @dblclick.stop="resetMonthLabelWidth" @keydown.left.prevent="adjustMonthLabelWidth(-8)" @keydown.right.prevent="adjustMonthLabelWidth(8)" />
               </div>
 
               <div class="year-month-events" :class="{ 'is-sparse': month.isSparse }">
@@ -550,11 +564,14 @@ import {
   normalizeNoteProgramChannel,
   startCodexDiaryImportRun,
   fetchCodexDiaryImportRun,
+  regenerateCalendarYearTitle,
+  regenerateCalendarMonthTitle,
   fetchCalendarYearMonthMemos,
   noteKey,
   saveCalendarYearMonthMemos
 } from '@/api/notes';
 import { useUserStore } from '@/store/userStore';
+import { noteWorkspaceOwner } from '@/utils/noteWorkspaceTabs';
 import { fetchCodexWorkloadForEntry, fetchLocalCodexWorkload, type CodexWorkloadResponse, type CodexWorkloadTurn } from '@/api/codexSessions';
 import { taskStore, type Device } from '@/store/taskStore';
 import { ArrowLeft, ArrowRight, DArrowLeft, DArrowRight, Refresh } from '@element-plus/icons-vue';
@@ -798,6 +815,29 @@ const normalizeYearTitles = (value: unknown): YearTitleMap => {
 };
 
 const calendarScale = ref<CalendarScale>(normalizeCalendarScale(session.value?.viewState.calendarScale));
+const monthLabelWidthKey = `codeyun.notes.month-label-width.v1:${noteWorkspaceOwner(userStore.user?.id, userStore.token)}`;
+const monthLabelWidth = ref((() => {
+  try { const saved = Number(localStorage.getItem(monthLabelWidthKey)); return saved >= 80 && saved <= 600 ? saved : 118; }
+  catch { return 118; }
+})());
+let monthLabelResize: { x: number; width: number; maximum: number } | null = null;
+const persistMonthLabelWidth = () => { try { localStorage.setItem(monthLabelWidthKey, String(monthLabelWidth.value)); } catch { /* 当前页面仍可调整。 */ } };
+const startMonthLabelResize = (event: PointerEvent) => {
+  if (event.button !== 0) return;
+  const handle = event.currentTarget as HTMLElement;
+  const label = handle.parentElement!;
+  const table = label.closest('.year-month-table') as HTMLElement;
+  monthLabelResize = { x: event.clientX, width: label.getBoundingClientRect().width, maximum: Math.min(600, table.clientWidth / 2) };
+  handle.setPointerCapture(event.pointerId);
+};
+const moveMonthLabelResize = (event: PointerEvent) => {
+  if (!monthLabelResize) return;
+  monthLabelWidth.value = Math.max(80, Math.min(monthLabelResize.maximum, monthLabelResize.width + event.clientX - monthLabelResize.x));
+};
+const finishMonthLabelResize = () => { if (monthLabelResize) { monthLabelResize = null; persistMonthLabelWidth(); } };
+const resetMonthLabelWidth = () => { monthLabelWidth.value = 118; persistMonthLabelWidth(); };
+const adjustMonthLabelWidth = (delta: number) => { monthLabelWidth.value = Math.max(80, Math.min(600, monthLabelWidth.value + delta)); persistMonthLabelWidth(); };
+
 const calendarScaleOptions = [
   { label: '月', value: 'month' },
   { label: '年', value: 'year' },
@@ -2403,6 +2443,33 @@ const persistCalendarTextSettings = (errorMessage: string) => {
   });
 };
 
+const generatingYearTitles = ref(new Set<string>());
+const regenerateYearTitle = async (year: string) => {
+  if (generatingYearTitles.value.has(year)) return;
+  generatingYearTitles.value.add(year);
+  try {
+    const result = await regenerateCalendarYearTitle(year);
+    yearTitles.value = { ...yearTitles.value, ...result.year_titles };
+    yearMonthMemos.value = { ...yearMonthMemos.value, ...result.memos };
+    noteStore.updateTabViewState(props.tabId, { yearTitles: { ...yearTitles.value }, yearMonthMemos: { ...yearMonthMemos.value } });
+    ElMessage.success('年度标题已更新');
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.detail || error?.message || '生成失败，原标题已保留');
+  } finally { generatingYearTitles.value.delete(year); }
+};
+const generatingMonthTitles = ref(new Set<string>());
+const regenerateMonthTitle = async (month: string) => {
+  if (generatingMonthTitles.value.has(month)) return;
+  generatingMonthTitles.value.add(month);
+  try {
+    const result = await regenerateCalendarMonthTitle(month);
+    yearMonthMemos.value = { ...yearMonthMemos.value, [month]: result.title };
+    noteStore.updateTabViewState(props.tabId, { yearMonthMemos: { ...yearMonthMemos.value } });
+    ElMessage.success('月份标题已更新');
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.detail || error?.message || '生成失败，原标题已保留');
+  } finally { generatingMonthTitles.value.delete(month); }
+};
 const persistYearMonthMemos = () => persistCalendarTextSettings('保存月总结失败');
 const persistYearTitles = () => persistCalendarTextSettings('保存年标题失败');
 
@@ -3902,7 +3969,7 @@ watch(isActive, (active) => {
 
 .year-month-row {
   display: grid;
-  grid-template-columns: 118px minmax(0, 1fr);
+  grid-template-columns: min(var(--month-label-width, 118px), 50%) minmax(0, 1fr);
   min-height: 68px;
   border-bottom: 1px solid #ebeef5;
 }
@@ -3911,11 +3978,14 @@ watch(isActive, (active) => {
   border-bottom: none;
 }
 
+.month-label-resizer{position:absolute;right:0;top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none;user-select:none;z-index:1}
+.month-label-resizer:hover,.month-label-resizer:focus-visible{background:#409eff44;outline:none}
 .year-month-row.is-current-month .year-month-label {
   background: #ecf5ff;
 }
 
 .year-month-label {
+  position:relative;
   border-right: 1px solid #dcdfe6;
   background: #f8fafc;
   color: #303133;
@@ -3944,6 +4014,9 @@ watch(isActive, (active) => {
   color: #409eff;
 }
 
+.year-title-regenerate,.month-title-regenerate{border:0;background:transparent;color:#7b8492;cursor:pointer;padding:2px 4px;visibility:hidden;font-size:14px}
+.year-summary-heading:hover .year-title-regenerate,.year-summary-heading:focus-within .year-title-regenerate,.year-title-regenerate:disabled,.year-month-label:hover .month-title-regenerate,.year-month-label:focus-within .month-title-regenerate,.month-title-regenerate:focus-visible,.month-title-regenerate:disabled{visibility:visible}
+@media (hover:none){.month-title-regenerate{visibility:visible}}
 .year-month-heading {
   display: inline-flex;
   align-items: baseline;

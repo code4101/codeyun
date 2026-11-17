@@ -23,7 +23,7 @@ import UserAvatar from '@/components/UserAvatar.vue';
 import AuthorContactDialog from '@/components/author-contact/AuthorContactDialog.vue';
 import { openAuthorContact } from '@/components/author-contact/useAuthorContact';
 import { measureMenuEntryWidth } from './measureMenuEntryWidth';
-import { ArrowRight, Expand, Fold, SwitchButton, User, Message, Setting, Postcard } from '@element-plus/icons-vue';
+import { ArrowRight, Expand, Fold, SwitchButton, User, Message, Setting } from '@element-plus/icons-vue';
 
 const route = useRoute();
 const { showAppNavigation, ui } = useUiPresentation();
@@ -251,7 +251,6 @@ const handleLogin = () => {
 
 function handleAccountCommand(command: string) {
   if (command === 'contact-author') openAuthorContact();
-  else if (command === 'about-author' && userStore.isAdmin) void router.push('/about-author');
   else if (command === 'settings') void router.push('/system/my-account');
   else if (command === 'login') handleLogin();
   else if (command === 'logout') handleLogout();
@@ -516,7 +515,6 @@ watch(
                 <el-dropdown-item v-if="userStore.isAuthenticated" command="settings" :icon="Setting">用户配置</el-dropdown-item>
                 <el-dropdown-item v-else command="login" :icon="User">登录</el-dropdown-item>
                 <el-dropdown-item command="contact-author" :icon="Message">联系作者</el-dropdown-item>
-                <el-dropdown-item v-if="userStore.isAdmin" command="about-author" :icon="Postcard">自我介绍</el-dropdown-item>
                 <el-dropdown-item v-if="userStore.isAuthenticated" command="logout" divided :icon="SwitchButton">退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>

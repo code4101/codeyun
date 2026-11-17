@@ -58,8 +58,8 @@ AI_APP_GIT_COMMIT_DEFAULT_MODEL = AI_APP_OLLAMA_GIT_COMMIT_MODEL
 _OPENAI_RESOURCE = load_agent_config()['resources']['openai']
 AI_APP_OPENAI_PROVIDER = _OPENAI_RESOURCE['system_provider_id']
 AI_APP_OPENAI_MODEL = _OPENAI_RESOURCE['primary']['model']
-AI_APP_CODEX_DIARY_DEFAULT_PROVIDER = AI_APP_OPENAI_PROVIDER
-AI_APP_CODEX_DIARY_DEFAULT_MODEL = AI_APP_OPENAI_MODEL
+AI_APP_CODEX_DIARY_DEFAULT_PROVIDER = AI_APP_CODEX_CLI_PROVIDER
+AI_APP_CODEX_DIARY_DEFAULT_MODEL = AI_APP_CODEX_DEFAULT_MODEL
 _CODEX_CLI_PROVIDER_ALIASES = {"codex", "codex-cli", "custom-codex-cli"}
 _AI_APP_DEFAULTS: dict[str, tuple[str, str]] = {
     AI_APP_NOTE_TAXONOMY: (AI_APP_CODEX_CLI_PROVIDER, AI_APP_CODEX_DEFAULT_MODEL),
@@ -124,8 +124,8 @@ AI_APP_DEFINITIONS: tuple[dict[str, str], ...] = (
     {
         "id": AI_APP_CODEX_DIARY,
         "group": "星图笔记",
-        "label": "灵网任务日记",
-        "description": "按灵网分组、会话接替链整理每日任务进展，写入星图笔记。",
+        "label": "日记",
+        "description": "日记总结、笔记分类和月份标题共用 AI 来源；可按任务设置模型。",
     },
     {
         "id": AI_APP_CODEX_DAILY_SUMMARY,
@@ -214,6 +214,7 @@ def _normalize_app_config_item(value: Any) -> dict[str, Any]:
         "enabled": item.get("enabled") is not False,
         "provider": str(item.get("provider") or item.get("provider_id") or "").strip().lower(),
         "model": str(item.get("model") or "").strip(),
+        "task_models": {str(k): str(v).strip() for k, v in (item.get("task_models") or {}).items() if k in {"summary", "taxonomy", "month-title", "year-title"} and isinstance(v, str)},
         "updated_at": float(updated_at) if isinstance(updated_at, (int, float)) else None,
     }
 
@@ -374,7 +375,7 @@ def list_user_ai_app_configs(session: Session, user_id: int) -> list[dict[str, A
             **definition,
             **get_user_ai_app_config(session, user_id, definition["id"]),
         }
-        for definition in AI_APP_DEFINITIONS
+        for definition in AI_APP_DEFINITIONS if definition["id"] != AI_APP_NOTE_TAXONOMY
     ]
 
 
@@ -386,11 +387,14 @@ def save_user_ai_app_config(
     enabled: bool = True,
     provider: str = "",
     model: str = "",
+    task_models: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     normalized_app_id = _normalize_app_id(app_id)
     apps = _load_app_config_map(session, user_id)
     now = time.time()
+    previous = apps.get(normalized_app_id, {})
     apps[normalized_app_id] = {
+        "task_models": {k: str(v).strip() for k, v in (task_models if task_models is not None else previous.get("task_models", {})).items() if k in {"summary", "taxonomy", "month-title", "year-title"}},
         "enabled": bool(enabled),
         "provider": provider.strip().lower(),
         "model": model.strip(),
@@ -431,8 +435,11 @@ def resolve_ai_app_runtime_config(
     base_url: str | None = None,
     api_key: str | None = None,
     model: str | None = None,
+    task: str | None = None,
 ) -> dict[str, Any]:
     try:
+        if app_id == AI_APP_NOTE_TAXONOMY:
+            app_id, task = AI_APP_CODEX_DIARY, "taxonomy"
         normalized_app_id = _normalize_app_id(app_id)
         app_config = (
             get_user_ai_app_config(session, current_user.id, normalized_app_id)
@@ -443,6 +450,10 @@ def resolve_ai_app_runtime_config(
             return {'app': app_id, 'resource': 'codex', 'provider': AI_APP_CODEX_CLI_PROVIDER,
                     'model': None, 'api_key': None, 'base_url': None, 'extra_providers': (),
                     'resource_scope': 'local', 'system_resource_id': None}
+        if normalized_app_id == AI_APP_CODEX_DIARY:
+            task_model = (app_config.get("task_models") or {}).get(task or "summary")
+            if task_model:
+                app_config = {**app_config, "model": task_model}
         configured_provider = str(app_config.get("provider") or "").strip().lower()
         resolved_provider = (provider or configured_provider or get_default_ai_provider_id()).strip().lower()
         if resolved_provider in {AI_APP_DEEPSEEK_PROVIDER, OPENCODE_GO_PROVIDER_ID}:

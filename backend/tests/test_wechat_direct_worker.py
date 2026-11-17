@@ -240,7 +240,7 @@ def test_manual_file_wait_is_visible_and_bounded_then_explicit_retry_gets_new_bu
     assert worker.runtime_status()['elapsed_seconds'] == 0
 
 
-def test_unaccepted_failure_keeps_cursor_and_notifies_once(tmp_path):
+def test_unaccepted_failure_keeps_cursor_and_retries_without_error_messages(tmp_path):
     relay = FakeRelay({'status': 'fatal', 'error': 'spawn failed'}, {'status': 'fatal', 'error': 'spawn failed'},
                       accept=False)
     worker, inbox, clock, store, sent, _, chat = build(tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
@@ -250,7 +250,9 @@ def test_unaccepted_failure_keeps_cursor_and_notifies_once(tmp_path):
     clock.now += 61
     assert worker.step() == 'failed'
     assert relay.calls[0]['text'] == relay.calls[1]['text']  # 未接收的消息重新带上
-    assert sent == ['模型处理失败：spawn failed']
+    assert sent == []
+    assert store.latest_turn(chat['key'])['error'] == 'spawn failed'
+    assert store.operational_notices(chat['key'])
 
 
 def test_runtime_status_tracks_progress_for_status_command(tmp_path):
@@ -292,7 +294,7 @@ def test_bare_mention_extends_debounce_to_fifteen_seconds(tmp_path):
     assert relay.calls[0]['text'].count('（@你的消息') == 1 and 'iTerm2' in relay.calls[0]['text'].split('只回答这部分')[1]
 
 
-def test_retries_keep_session_and_send_one_notice(tmp_path):
+def test_retries_keep_session_and_only_send_final_answer(tmp_path):
     def hooks(kwargs):
         kwargs['on_relay'](1, 0, '502')
         kwargs['on_relay'](2, 0, '502')
@@ -302,12 +304,12 @@ def test_retries_keep_session_and_send_one_notice(tmp_path):
         tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
     inbox.add('@管家 做事', mention=True, sender=OWNER)
     assert worker.step() == 'replied'
-    assert sent == [direct_worker.RELAY_NOTICE, '接着做完了']
+    assert sent == ['接着做完了']
     assert sessions == []
     turn = store.latest_turn(chat['key'])
     assert turn['generation'] == 0 and turn['session_id'] == chat['session_id']
     assert relay.calls[0]['allowed_tools'] == ['WRITE']  # 触发者全是 writers
-    assert [s['kind'] for s in store.sends(turn['id'])] == ['notice', 'reply']
+    assert [s['kind'] for s in store.sends(turn['id'])] == ['reply']
 
 
 def test_slow_turn_sends_only_summary_reply(tmp_path):
@@ -419,7 +421,7 @@ def test_self_request_waits_for_preceding_own_attachment(tmp_path):
     assert path in relay.calls[0]['text']
 
 
-def test_codex_retry_and_failure_notices_do_not_misidentify_provider(tmp_path):
+def test_codex_retry_and_failure_stay_in_diagnostics(tmp_path):
     def hooks(kwargs):
         kwargs['on_relay'](1, 0, '502')
     cc = FakeRelay()
@@ -432,7 +434,7 @@ def test_codex_retry_and_failure_notices_do_not_misidentify_provider(tmp_path):
     assert cc.calls == [] and len(cx.calls) == 1
     assert 'handoff' not in cx.calls[0]
     assert 'on_handoff' not in cx.calls[0]
-    assert sent == ['模型响应异常，正在自动重试', '模型处理失败：502']
+    assert sent == []
 
 
 def test_legacy_summary_with_old_suffix_is_quoted_without_it(tmp_path):

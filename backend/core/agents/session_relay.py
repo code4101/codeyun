@@ -19,7 +19,9 @@ FATAL_PATTERN = re.compile(r'401|403|authenticat|invalid api key|oauth|log ?in|c
                            r'rate limit reached for|max_output_tokens|output token maximum|permission|denied|'
                            r'interrupt|aborted by user|cancel', re.I)
 RETRYABLE_PATTERN = re.compile(r'\b(499|5\d\d)\b|overloaded|econnreset|econnrefused|enotfound|etimedout|timeout|'
-                               r'timed out|socket|network|fetch failed|connection|api error|unable to connect', re.I)
+                               r'timed out|socket|network|fetch failed|connection|api error|unable to connect|'
+                               r'http(?:/| )request failed|error sending request|send message error transport|'
+                               r'workspace routing discovery failed|app-server exited|serverShuttingDown', re.I)
 
 
 @dataclass

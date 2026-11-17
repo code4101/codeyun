@@ -20,6 +20,7 @@ export interface AiAppDefinition {
 export interface AiAppRuntimeConfig {
   enabled: boolean
   provider: string
+  task_models?: Record<string, string>
   model: string
   updatedAt: number | null
 }
@@ -27,6 +28,7 @@ export interface AiAppRuntimeConfig {
 interface LocalAiAppConfigItem {
   enabled?: boolean
   provider?: string
+  task_models?: Record<string, string>
   model?: string
   updated_at?: number | null
 }
@@ -85,6 +87,7 @@ function normalizeAppConfigItem(value: unknown, appId?: AiAppId): AiAppRuntimeCo
     : {}
   const fallback = buildDefaultAppConfig(appId)
   return {
+    task_models: item.task_models || {},
     enabled: item.enabled !== false,
     provider: typeof item.provider === 'string' ? item.provider.trim() : fallback.provider,
     model: typeof item.model === 'string' ? item.model.trim() : fallback.model,
@@ -141,6 +144,7 @@ function persistLocalAppConfigs(configs: Partial<Record<AiAppId, AiAppRuntimeCon
     result[definition.id] = {
       enabled: config.enabled,
       provider: config.provider.trim(),
+      task_models: config.task_models || {},
       model: config.model.trim(),
       updated_at: config.updatedAt,
     }
@@ -157,6 +161,7 @@ function persistLocalAppConfigs(configs: Partial<Record<AiAppId, AiAppRuntimeCon
 
 function appConfigFromApi(item: AiChatAppConfig): AiAppRuntimeConfig {
   return {
+    task_models: item.task_models || {},
     enabled: item.enabled !== false,
     provider: item.provider.trim(),
     model: item.model.trim(),
@@ -248,6 +253,7 @@ export const useAiAppStore = defineStore('aiApp', {
       const saved = await saveAiChatAppConfig(appId, {
         enabled: config.enabled,
         provider: config.provider.trim(),
+        task_models: config.task_models || {},
         model: config.model.trim(),
       })
       this.applyAppConfig(saved)

@@ -30,7 +30,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
     canonicalPath: '/about-author',
     component: () => import('./author-contact/page.vue'),
     permissionKey: 'author-contact',
-    menuPath: null,
+    menuPath: '/about-author',
     requiresAuth: true,
     requiresAdmin: true,
   },

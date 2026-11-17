@@ -682,6 +682,22 @@ const normalizeCalendarYearMonthMemosResponse = (raw: any): CalendarYearMonthMem
   updated_at: normalizeNullableApiTimestamp(raw?.updated_at)
 });
 
+interface CalendarTitleResult { period: string; title: string; memos: Record<string, string>; year_titles: Record<string, string> }
+async function regenerateCalendarTitle(kind: 'months' | 'years', period: string): Promise<CalendarTitleResult> {
+  const response = await api.post(`/notes/calendar/${kind}/${encodeURIComponent(period)}/regenerate-title`, {});
+  const id = response.data.id;
+  if (!id) throw new Error('生成任务未能创建');
+  // AI 在后台执行，HTTP 只提交与查询，避免穿透/代理的长连接超时。
+  for (;;) {
+    const { data } = await api.get(`/local-jobs/runs/${id}`);
+    if (data.status === 'succeeded') return data.result;
+    if (['failed', 'cancelled', 'interrupted'].includes(data.status)) throw new Error(data.error || data.message || '标题生成中断');
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+}
+export const regenerateCalendarMonthTitle = (month: string) => regenerateCalendarTitle('months', month);
+export const regenerateCalendarYearTitle = (year: string) => regenerateCalendarTitle('years', year);
+
 export const fetchCalendarYearMonthMemos = async (): Promise<CalendarYearMonthMemosResponse> => {
   const response = await api.get('/notes/calendar/year-month-memos');
   return normalizeCalendarYearMonthMemosResponse(response.data);

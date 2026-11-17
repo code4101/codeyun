@@ -378,3 +378,4 @@ def test_codex_diary_manual_provider_selection_is_preserved():
         assert app_config["model"] == "gpt-5.5"
         assert runtime["provider"] == "custom-codex-cli"
         assert runtime["model"] == "gpt-5.5"
+

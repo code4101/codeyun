@@ -741,6 +741,15 @@
                 </el-button>
               </div>
             </el-form-item>
+            <template v-if="selectedAppId === 'codex-diary'">
+              <el-form-item v-for="task in diaryTasks" :key="task.id" :label="task.label">
+                <el-select :model-value="currentAppConfig.task_models?.[task.id] || ''"
+                  filterable allow-create default-first-option clearable placeholder="跟随上方默认模型"
+                  @update:model-value="value => setDiaryTaskModel(task.id, value)">
+                  <el-option v-for="name in currentAppModelOptions" :key="name" :label="name" :value="name" />
+                </el-select>
+              </el-form-item>
+            </template>
           </el-form>
 
           <el-alert
@@ -1238,6 +1247,12 @@ const currentAppProviderId = computed({
     })
   },
 })
+const diaryTasks = [{ id: 'summary', label: '日记总结模型' }, { id: 'taxonomy', label: '笔记分类模型' }, { id: 'month-title', label: '月份标题模型' }, { id: 'year-title', label: '年度标题模型' }]
+const setDiaryTaskModel = (task: string, model: string) => {
+  void aiAppStore.updateAppConfig(selectedAppId.value, {
+    task_models: { ...currentAppConfig.value.task_models, [task]: model || '' },
+  })
+}
 const currentAppModel = computed({
   get: () => currentAppConfig.value.model,
   set: (value: string) => {
@@ -1251,7 +1266,8 @@ const currentAppModelOptions = computed(() => (
     : []
 ))
 const currentAppEffectiveModel = computed(() => currentAppConfig.value.model.trim() || currentAppModelOptions.value[0] || '')
-const currentAppIsReady = computed(() => (
+const followsAccountModel = (providerId: string) => ['codex', 'codex-cli', 'custom-codex-cli'].includes(providerId)
+const currentAppIsReady = computed(() => followsAccountModel(resolvedCurrentAppProviderId.value) || (
   Boolean(resolvedCurrentAppProviderId.value)
   && Boolean(currentAppEffectiveModel.value)
   && aiProviderStore.hasEffectiveConnection(resolvedCurrentAppProviderId.value)
@@ -1773,7 +1789,7 @@ function getAppSummaryModel(appId: string) {
     return resolvedModel || '未绑定来源'
   }
   if (!resolvedModel) {
-    return `${provider.label} / 未选模型`
+    return `${provider.label} / ${followsAccountModel(providerId) ? '跟随账号默认模型' : '未选模型'}`
   }
   return `${provider.label} / ${resolvedModel}`
 }
@@ -1809,7 +1825,7 @@ function getAppStateLabel(appId: string) {
   }
   const providerId = config.provider.trim() || aiProviderStore.defaultProviderId || providers.value[0]?.id || ''
   const modelName = config.model.trim() || (providerId ? aiProviderStore.getEffectiveModel(providerId) : '')
-  if (providerId && modelName && aiProviderStore.hasEffectiveConnection(providerId)) {
+  if (followsAccountModel(providerId) || providerId && modelName && aiProviderStore.hasEffectiveConnection(providerId)) {
     return '已就绪'
   }
   return '待配置'

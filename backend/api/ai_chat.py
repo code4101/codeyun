@@ -242,6 +242,7 @@ class AiChatAppConfig(BaseModel):
     description: str = ""
     enabled: bool = True
     provider: str = ""
+    task_models: dict[str, str] = Field(default_factory=dict)
     model: str = ""
     updated_at: Optional[float] = None
 
@@ -254,6 +255,7 @@ class AiChatAppConfigsResponse(BaseModel):
 class AiChatSaveAppConfigRequest(BaseModel):
     enabled: bool = True
     provider: str = ""
+    task_models: dict[str, str] = Field(default_factory=dict)
     model: str = ""
 
 
@@ -778,6 +780,7 @@ def put_ai_chat_app_config(
             enabled=payload.enabled,
             provider=payload.provider,
             model=payload.model,
+            task_models=payload.task_models,
         )
         definition = next(
             (item for item in list_user_ai_app_configs(session, current_user.id) if item["id"] == saved["id"]),
