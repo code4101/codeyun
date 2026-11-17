@@ -34,8 +34,8 @@ const previewStyle = computed(() => ({
   '--shape-color': props.color,
   '--shape-columns': String(Math.max(1, props.shape?.width || 1)),
   '--shape-rows': String(Math.max(1, props.shape?.height || 1)),
-  '--shape-width': `${Math.max(1, props.shape?.width || 1) * 52}px`,
-  '--shape-height': `${Math.max(1, props.shape?.height || 1) * 52}px`,
+  '--shape-width': `calc(${Math.max(1, props.shape?.width || 1)} * var(--zaohua-shape-cell-size, 32px))`,
+  '--shape-height': `calc(${Math.max(1, props.shape?.height || 1)} * var(--zaohua-shape-cell-size, 32px))`,
 }))
 </script>
 
@@ -60,8 +60,8 @@ const previewStyle = computed(() => ({
 
 .shape-grid {
   display: grid;
-  grid-template-columns: repeat(var(--shape-columns), 52px);
-  grid-template-rows: repeat(var(--shape-rows), 52px);
+  grid-template-columns: repeat(var(--shape-columns), var(--zaohua-shape-cell-size, 32px));
+  grid-template-rows: repeat(var(--shape-rows), var(--zaohua-shape-cell-size, 32px));
 }
 
 .shape-grid span {

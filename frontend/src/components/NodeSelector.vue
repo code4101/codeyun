@@ -24,7 +24,7 @@
           <div v-if="mode === 'form'" class="trigger-form-content">
             <NoteFormBadge :form="modelValue || 'note'" :show-label="true" text-color="#303133" />
           </div>
-          <div v-else-if="mode === 'status' && useSplitCurrentPreview" class="trigger-status-content trigger-status-content--split">
+          <div v-else-if="mode === 'status' && useSplitCurrentPreview && appearance !== 'field'" class="trigger-status-content trigger-status-content--split">
             <span class="trigger-status-layer" :style="getCurrentStatusLayerStyle('fill')">{{ currentLabel }}</span>
             <span class="trigger-status-layer" :style="getCurrentStatusLayerStyle('empty')">{{ currentLabel }}</span>
           </div>
@@ -72,6 +72,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { selectorFieldStyle } from '@/utils/selectorPresentation';
 import { QuestionFilled, ArrowDown } from '@element-plus/icons-vue';
 import NoteFormBadge from './NoteFormBadge.vue';
 import { 
@@ -100,6 +101,7 @@ const props = defineProps<{
   showLabel?: boolean;
   showHelpIcon?: boolean;
   triggerMinWidth?: string | number | null;
+  appearance?: 'node' | 'field';
   disabled?: boolean;
 }>();
 
@@ -196,7 +198,7 @@ const getStatusItemLayerStyle = (item: NodeTypeItem | NodeStatusItem | NoteFormI
 };
 
 // Trigger Style (The button itself)
-const triggerStyle = computed(() => {
+const nodeTriggerStyle = computed(() => {
   const minWidth = props.triggerMinWidth == null
     ? undefined
     : (typeof props.triggerMinWidth === 'number' ? `${props.triggerMinWidth}px` : props.triggerMinWidth);
@@ -239,6 +241,7 @@ const triggerStyle = computed(() => {
 });
 
 // Item Style (In the dropdown)
+const triggerStyle = computed(() => selectorFieldStyle(nodeTriggerStyle.value, props.appearance === 'field' && props.mode !== 'form'));
 const getItemStyle = (item: NodeTypeItem | NodeStatusItem | NoteFormItem) => {
   if (props.mode === 'type') {
     const i = item as NodeTypeItem;

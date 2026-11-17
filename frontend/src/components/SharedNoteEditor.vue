@@ -24,6 +24,8 @@
             @blur="endLocalEditHistory"
           />
           <h1 v-else class="readonly-title">{{ currentNote.title || '未命名文档' }}</h1>
+        </div>
+        <div class="header-row editor-actions-row">
           <button
             v-if="detailedHeaderAvailable"
             type="button"
@@ -35,13 +37,13 @@
             <el-icon><ArrowDown v-if="propertiesExpanded" /><ArrowRight v-else /></el-icon>
             属性
           </button>
-          <slot name="actions" :note="currentNote" :readonly="effectiveReadonly" />
+          <div class="title-actions-group"><slot name="actions" :note="currentNote" :readonly="effectiveReadonly" /></div>
         </div>
 
         <div v-if="detailedHeaderActive" class="header-row secondary-row">
           <div class="meta-group">
-            <span class="time-tag">
-              <el-icon><Calendar /></el-icon> 起始:
+            <span class="time-tag start-time-tag">
+              <span class="property-label"><el-icon><Calendar /></el-icon> 起始:</span>
               <el-date-picker
                 v-model="startDateProxy"
                 type="date"
@@ -60,35 +62,20 @@
                 @change="handleTimeChange"
               />
             </span>
-            <span class="time-tag">
-              <el-icon><Clock /></el-icon> 更新: {{ formatDateDetailed(currentNote.updated_at) }}
+            <span class="time-tag updated-time-tag">
+              <span class="property-label"><el-icon><Clock /></el-icon> 更新:</span>
+              {{ formatDateDetailed(currentNote.updated_at) }}
             </span>
-            <div class="meta-actions-slot">
-              <slot name="meta-actions" :note="currentNote" :readonly="effectiveReadonly" />
-            </div>
           </div>
           <div v-if="effectiveReadonly" class="save-status">
             <span class="status-readonly">只读</span>
           </div>
         </div>
 
-        <div v-if="detailedHeaderActive" class="header-row tertiary-row">
-          <div class="inline-control weight-control">
-            <span class="label">权重:</span>
-            <el-input-number
-              v-model="currentNote.weight"
-              :min="NOTE_WEIGHT_MIN"
-              :step="1"
-              size="small"
-              controls-position="right"
-              class="weight-value-input"
-              :disabled="effectiveReadonly"
-              @change="onWeightChange"
-              @blur="onWeightBlur"
-            />
-          </div>
-
+        <div v-if="detailedHeaderActive" class="header-row tertiary-row property-grid">
           <NoteTypeSelector
+            class="property-field category-field"
+            appearance="field"
             :model-value="currentNote.note_categories"
             :legacy-type="currentNote.primary_category"
             :legacy-color="currentNote.color"
@@ -101,6 +88,8 @@
           />
 
           <NodeSelector
+            class="property-field form-field"
+            appearance="field"
             mode="form"
             v-model="currentNote.note_form"
             :related-type="currentPrimaryType"
@@ -115,6 +104,8 @@
           />
 
           <NodeSelector
+            class="property-field stage-field"
+            appearance="field"
             mode="status"
             v-model="currentNote.lifecycle_stage"
             :related-type="currentPrimaryType"
@@ -129,13 +120,32 @@
             @change="handleLifecycleStageChange"
           />
 
-          <div v-if="showCompletionProgressControl" class="inline-control progress-control">
+          <div class="inline-control property-field weight-control">
+            <span class="label">权重:</span>
+            <el-input-number
+              v-model="currentNote.weight" :min="NOTE_WEIGHT_MIN" :step="1" size="small"
+              controls-position="right" class="weight-value-input" :disabled="effectiveReadonly"
+              @change="onWeightChange" @blur="onWeightBlur"
+            />
+          </div>
+
+          <div v-if="resolvedShowPrivateToggle" class="inline-control property-field private-control">
+            <span class="label">私密:</span>
+            <el-input-number
+              v-model="currentNote.private_level" :min="0" :step="1" size="small"
+              controls-position="right" class="private-level-control" :disabled="effectiveReadonly"
+              @change="onPrivateLevelChange" @blur="onPrivateLevelBlur"
+            />
+          </div>
+
+          <div v-if="showCompletionProgressControl" class="inline-control property-field progress-control">
             <span class="label">进度:</span>
             <el-input
               :model-value="completionProgressExpr"
               size="small"
               class="progress-expr-input"
               placeholder="完成默认 1.00；可填写 0.41、41/83"
+              title="完成默认 1.00；可填写 0.41、41/83"
               :readonly="effectiveReadonly"
               @focus="beginLocalEditHistory('completion-progress')"
               @update:model-value="handleCompletionProgressExprChange"
@@ -143,21 +153,10 @@
             />
           </div>
 
-          <div v-if="resolvedShowPrivateToggle" class="inline-control private-control">
-            <span class="label">私密:</span>
-            <el-input-number
-              v-model="currentNote.private_level"
-              :min="0"
-              :step="1"
-              size="small"
-              controls-position="right"
-              class="private-level-control"
-              :disabled="effectiveReadonly"
-              @change="onPrivateLevelChange"
-              @blur="onPrivateLevelBlur"
-            />
-          </div>
+        </div>
 
+        <div v-if="detailedHeaderActive && $slots['meta-actions']" class="meta-actions-slot">
+          <slot name="meta-actions" :note="currentNote" :readonly="effectiveReadonly" />
         </div>
 
         <div v-if="detailedHeaderActive" class="custom-fields-row" :class="{ 'is-collapsed': customFieldsCollapsed }">
@@ -578,7 +577,7 @@ const CUSTOM_FIELD_KEY_WIDTH_MAX = 360;
 const CUSTOM_FIELD_KEY_WIDTH_PADDING = 32;
 const CUSTOM_FIELDS_COLLAPSED_KEY = 'codeyun.note-editor.custom-fields-collapsed.v1';
 const CUSTOM_FIELDS_COLLAPSED_EVENT = 'codeyun:note-editor-custom-fields-collapsed';
-const smartTimeInputStyle = { width: '100px', marginLeft: '5px' } as const;
+const smartTimeInputStyle = { width: '88px' } as const;
 
 const currentNote = ref<NoteNode | undefined>();
 const saveStatus = ref<'saved' | 'saving' | 'unsaved'>('saved');
@@ -2072,23 +2071,50 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .panel-content{display:flex;flex-direction:column;flex:1;min-height:0}
 .panel-content.is-fill{flex:1 0 auto;min-height:100%;overflow:visible}
 .panel-content.is-flow{flex:none;overflow:visible}
-.editor-header{display:flex;flex-direction:column;gap:12px;margin-bottom:20px;padding-bottom:15px;border-bottom:1px solid #f0f0f0}
-.editor-header.is-properties-collapsed{margin-bottom:8px;padding-bottom:0;border-bottom:none}
+.editor-header{display:flex;flex-direction:column;gap:10px;margin-bottom:12px;padding-bottom:0;container-type:inline-size;container-name:note-properties}
+.editor-header.is-properties-collapsed{gap:4px;margin-bottom:8px}
 .properties-toggle{display:inline-flex;align-items:center;gap:3px;flex:none;padding:3px 5px;border:0;border-radius:3px;background:transparent;color:var(--el-text-color-secondary);font:inherit;font-size:12px;cursor:pointer}
 .properties-toggle:hover{color:var(--el-color-primary);background:var(--el-fill-color-light)}
 .header-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.primary-row{gap:10px}.secondary-row{justify-content:space-between;font-size:12px;color:#909399}
-.title-input{flex:1;font-size:18px}.readonly-title{flex:1;min-width:0;margin:0;color:#1f2933;font-size:22px;font-weight:700;line-height:1.4;word-break:break-word}
+.primary-row{gap:0}.secondary-row{font-size:12px;color:#87909c;border-top:1px solid #e8ebef;padding-top:10px}
+.title-input{width:100%;min-width:0;font-size:14px}.title-input :deep(.el-input__wrapper){min-height:32px}
+.readonly-title{flex:1;min-width:0;margin:0;color:#303642;font-size:18px;font-weight:600;line-height:1.4;word-break:break-word}
+.editor-actions-row{flex-wrap:nowrap;min-height:24px;gap:4px}
+.title-actions-group{display:flex;align-items:center;gap:4px;margin-left:auto}
+.title-actions-group :deep(.el-button + .el-button){margin-left:0}
 .meta-group,.meta-actions-slot,.inline-control,.save-status,.time-tag{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .weight-control,.private-control{flex-wrap:nowrap}
-.weight-value-input{width:68px}.private-level-control{width:58px}.progress-control{flex-wrap:nowrap}.progress-expr-input{width:136px}.label,.custom-fields-label .label{font-size:12px;color:#606266;white-space:nowrap}
-.history-toggle{margin-left:auto}.start-date-picker{width:130px;margin-left:5px}
-.custom-fields-row{display:flex;flex-direction:column;gap:4px;margin-top:5px}.custom-fields-row.is-collapsed{gap:0}.custom-fields-label{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:24px}
+.weight-value-input,.private-level-control{width:80px;max-width:100%}.progress-control{flex-wrap:nowrap}.progress-expr-input{width:100%;min-width:0}.label,.custom-fields-label .label{font-size:12px;color:#7b8492;white-space:nowrap}
+.history-toggle{margin-left:auto}
+.secondary-row .meta-group{width:100%;flex-direction:column;align-items:flex-start;gap:6px}
+.property-label{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;color:#7b8492}
+.secondary-row .start-time-tag{display:grid;grid-template-columns:52px 124px max-content;gap:8px;max-width:100%}
+.updated-time-tag{display:grid;grid-template-columns:52px auto;gap:8px;font-size:11px}
+/* 日期组件根节点不携带宿主 scope，通过容器穿透，覆盖其默认的 220px。 */
+.start-time-tag :deep(.start-date-picker.el-date-editor){width:124px;flex:0 0 124px;margin-left:0}
+.property-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+.property-field{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;align-items:center;min-width:0}
+.category-field,.progress-control{grid-column:1 / -1}
+.property-field :deep(.label-row){gap:4px;min-width:0}
+.property-field :deep(.field-label){color:#7b8492}
+.property-field :deep(.selector-trigger){min-width:0;box-sizing:border-box;width:100%;height:26px;padding:0 8px}
+.property-grid :deep(.el-input__wrapper){min-height:26px;box-sizing:border-box}
+.property-grid :deep(.el-input-number){height:26px;line-height:24px}
+.meta-actions-slot{flex-wrap:nowrap;gap:6px;border-top:1px solid #e8ebef;padding-top:10px}
+.meta-actions-slot :deep(.el-button){margin-left:0;height:26px;padding:0 9px;font-size:12px}
+.custom-fields-row{display:flex;flex-direction:column;gap:4px;margin-top:0;border-top:1px solid #e8ebef;padding-top:8px}.custom-fields-row.is-collapsed{gap:0}.custom-fields-label{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:26px}
+.history-toggle :deep(.el-button){height:24px;padding:0 8px}
+@container note-properties (max-width:300px){
+  .property-grid{grid-template-columns:minmax(0,1fr)}
+  .secondary-row .start-time-tag{grid-template-columns:52px minmax(0,1fr)}
+  .start-time-tag :deep(.smart-time-input){grid-column:2}
+  .meta-actions-slot{flex-wrap:wrap}
+}
 .custom-fields-main{display:flex;align-items:center;gap:5px;min-width:0}
 .custom-fields-toggle{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:transparent;color:#606266;cursor:pointer}
 .custom-fields-toggle:hover .label,.custom-fields-toggle:focus-visible .label{color:#409eff}.custom-fields-toggle:focus-visible{outline:1px solid #a0cfff;outline-offset:2px;border-radius:3px}
 .custom-fields-toggle-icon{font-size:12px;color:#909399}.custom-fields-count{color:#909399;font-size:12px;white-space:nowrap}.custom-fields-count.is-empty{color:#c0c4cc}
-.custom-fields-container{width:100%;display:flex;flex-direction:column;border:1px solid #f2f2f2;border-radius:4px;overflow:hidden}
+.custom-fields-container{width:100%;box-sizing:border-box;display:flex;flex-direction:column;border:1px solid #f2f2f2;border-radius:4px;overflow:hidden}
 .custom-fields-list{display:flex;flex-direction:column}
 .custom-field-item{display:flex;align-items:center;gap:6px;padding:4px 8px;border-bottom:1px solid #f2f2f2}
 .custom-field-item:last-child{border-bottom:none}

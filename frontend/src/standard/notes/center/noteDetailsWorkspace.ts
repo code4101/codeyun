@@ -14,19 +14,61 @@ interface NoteDetailsHost {
 }
 const hostKey: InjectionKey<NoteDetailsHost> = Symbol('note-details-workspace');
 
-export function provideNoteDetailsWorkspace(activeTabId: Ref<string>, toggle: (open: boolean) => void) {
+interface SelectionPreferences {
+  storageKey: string;
+  storage?: Pick<Storage, 'getItem' | 'setItem'>;
+}
+
+export function provideNoteDetailsWorkspace(activeTabId: Ref<string>, toggle: (open: boolean) => void,
+                                            preferences?: SelectionPreferences) {
   const sources = shallowReactive(new Map<string, NoteDetailsSource>());
   const source = computed(() => sources.get(activeTabId.value));
+  const read = (): Record<string, string> => {
+    try {
+      const storage = preferences?.storage ?? globalThis.localStorage;
+      const value = preferences ? JSON.parse(storage.getItem(preferences.storageKey) || '{}') : {};
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+      return Object.fromEntries(Object.entries(value).filter(([, id]) => typeof id === 'string')) as Record<string, string>;
+    } catch { return {}; }
+  };
+  const remember = (tabId: string, id: string) => {
+    if (!preferences) return;
+    try {
+      const storage = preferences.storage ?? globalThis.localStorage;
+      // Merge the current store: another tab or workspace may have saved meanwhile.
+      storage.setItem(preferences.storageKey, JSON.stringify({ ...read(), [tabId]: id }));
+    } catch { /* Optional browser storage must not block selection. */ }
+  };
+  let pendingActivation: string | undefined;
+  watch(activeTabId, tabId => {
+    pendingActivation = tabId;
+    const next = sources.get(tabId);
+    if (next) {
+      pendingActivation = undefined;
+      if (next.noteId.value) toggle(true);
+    }
+  }, { flush: 'sync' });
   provide(hostKey, {
     register(tabId, value) {
+      // Hydration restores content only. Dock visibility already came from saved layout.
+      // Do this before watching: a restored selection must not reopen a manually closed tool.
+      if (!value.noteId.value) value.noteId.value = read()[tabId] || '';
       sources.set(tabId, value);
-      return () => { if (sources.get(tabId) === value) sources.delete(tabId); };
+      if (value.noteId.value) remember(tabId, value.noteId.value);
+      const stop = watch(value.noteId, id => {
+        remember(tabId, id);
+        if (tabId === activeTabId.value && id) toggle(true);
+      }, { flush: 'sync' });
+      if (pendingActivation === tabId && activeTabId.value === tabId) {
+        pendingActivation = undefined;
+        if (value.noteId.value) toggle(true);
+      }
+      return () => { stop(); if (sources.get(tabId) === value) sources.delete(tabId); };
     },
     open(tabId) { if (tabId === activeTabId.value) toggle(true); },
   });
-  // A hidden view must never hijack the active tab's tool. Manual closure stays
-  // closed until another selection, tab activation, or an explicit repeat click.
-  watch([activeTabId, () => source.value?.noteId.value ?? ''], ([, id]) => toggle(Boolean(id)), { immediate: true });
+  // Empty content and async view registration never close a user's open Tool.
+  // Only an actual selection, tab activation, or repeat click may request opening it.
   return source;
 }
 

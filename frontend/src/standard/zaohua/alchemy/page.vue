@@ -17,7 +17,7 @@ import {
 import StandardPagination from '@/components/StandardPagination.vue'
 import { mixWeightedColors, toHex } from '@/utils/colorMath'
 import { formatChineseCompactNumber } from '@/utils/numberFormat'
-import { useResizablePane } from '@/utils/useResizablePane'
+import CatalogWorkspace from '../components/CatalogWorkspace.vue'
 import GradeMeter from '../components/GradeMeter.vue'
 import AlchemyFormulaDiagram from '../components/AlchemyFormulaDiagram.vue'
 import '../catalog-inspector.css'
@@ -41,6 +41,7 @@ const loadStoredViewMode = (): 'matrix' | 'list' => {
   }
 }
 
+const catalogWorkspace = ref<InstanceType<typeof CatalogWorkspace>>()
 const route = useRoute()
 const router = useRouter()
 const loading = ref(false)
@@ -220,20 +221,6 @@ const restoreCachedSolverResult = () => {
   else solveResult.value = null
 }
 
-const {
-  paneHeight: listPaneHeight,
-  isResizing,
-  startResizing,
-} = useResizablePane({
-  initialHeight: 430,
-  getAdaptiveHeight: () => Math.floor(Math.max(500, window.innerHeight - 220) * 0.56),
-  getResizeBounds: () => ({
-    min: 250,
-    max: Math.max(340, window.innerHeight - 390),
-  }),
-  storageKey: 'zaohua:alchemy:list-pane-height',
-})
-const listPaneStyle = computed(() => ({ height: `${listPaneHeight.value}px` }))
 
 const hideBrokenImage = (event: Event) => {
   const image = event.currentTarget as HTMLImageElement | null
@@ -352,6 +339,7 @@ const sortMark = (field: 'number' | 'grade') => sortBy.value === field
   : '↕'
 
 const selectRecipe = async (recipe: ZaohuaAlchemyRecipe, updateRoute = true) => {
+  if (updateRoute) catalogWorkspace.value?.openDetails()
   selected.value = recipe
   if (updateRoute) {
     await router.replace({
@@ -511,7 +499,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="alchemy-page zaohua-catalog-page" :class="{ resizing: isResizing }">
+  <main class="alchemy-page zaohua-catalog-page">
     <header class="page-head">
       <div>
         <h1>造化仙缘 · 丹药</h1>
@@ -519,6 +507,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
+    <CatalogWorkspace ref="catalogWorkspace" catalog="alchemy" detail-title="丹药详情">
     <section class="toolbar">
       <el-select v-model="viewMode" size="small" class="view-mode-select" aria-label="丹药视图">
         <el-option label="归纳表" value="matrix" />
@@ -561,7 +550,7 @@ onBeforeUnmount(() => {
       </el-select>
     </section>
 
-    <section class="list-pane" :style="listPaneStyle" v-loading="viewMode === 'matrix' ? matrixLoading : loading">
+    <section class="list-pane" v-loading="viewMode === 'matrix' ? matrixLoading : loading">
       <div v-if="viewMode === 'matrix'" class="table-scroll">
         <table class="recipe-matrix zaohua-catalog-table">
           <thead>
@@ -675,9 +664,7 @@ onBeforeUnmount(() => {
       />
     </section>
 
-    <div class="pane-resizer" @mousedown="startResizing">
-      <span></span>
-    </div>
+    <template #details>
 
     <section v-if="selected" class="detail-pane">
       <header class="detail-head">
@@ -889,27 +876,22 @@ onBeforeUnmount(() => {
       </details>
     </section>
     <section v-else class="detail-empty">选择一种丹药查看详情</section>
+    </template>
+    </CatalogWorkspace>
   </main>
 </template>
 
 <style scoped>
 .alchemy-page {
-  --zaohua-row-height: 28px;
-  --zaohua-header-height: 28px;
-  --zaohua-cell-padding-y: 3px;
-  --zaohua-cell-padding-x: 9px;
-
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   height: 100%;
   min-height: 0;
-  padding: 12px 14px 16px;
+  padding: var(--zaohua-page-padding);
   overflow: hidden;
   color: #272b2f;
   background: #f6f7f5;
-  font-size: 13px;
-  line-height: 1.4;
 }
 
 .page-head {
@@ -925,7 +907,7 @@ onBeforeUnmount(() => {
 }
 
 .page-head h1 {
-  font-size: 18px;
+  font-size: var(--zaohua-title-size);
 }
 
 .page-head p,
@@ -1230,27 +1212,6 @@ onBeforeUnmount(() => {
   padding: 28px;
   color: #8a9094;
   text-align: center;
-}
-
-.pane-resizer {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  height: 12px;
-  cursor: row-resize;
-}
-
-.pane-resizer span {
-  width: 48px;
-  height: 3px;
-  border-radius: 2px;
-  background: #cfd4d0;
-}
-
-.pane-resizer:hover span,
-.alchemy-page.resizing .pane-resizer span {
-  background: #698663;
 }
 
 .detail-pane {

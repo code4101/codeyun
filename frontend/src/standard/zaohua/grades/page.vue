@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../catalog-inspector.css'
 interface GradeTier {
   range: string
   realm: string
@@ -18,7 +19,7 @@ const tiers: GradeTier[] = [
 </script>
 
 <template>
-  <main class="grade-reference-page">
+  <main class="grade-reference-page zaohua-catalog-page">
     <header class="page-head">
       <h1>造化仙缘 · 品阶对照</h1>
       <p>不同类别共用同一套 1–15 档品阶权重；可按境界每提升一阶开放三档，作为自我限制参考。</p>
@@ -56,23 +57,23 @@ const tiers: GradeTier[] = [
   box-sizing: border-box;
   height: 100%;
   min-height: 0;
-  padding: 18px 22px 28px;
+  padding: var(--zaohua-page-padding);
   overflow: auto;
   color: #272b2f;
   background: #f6f7f5;
 }
 
 .page-head {
-  margin-bottom: 18px;
+  margin-bottom: 8px;
 }
 
 .page-head h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: var(--zaohua-title-size);
 }
 
 .page-head p {
-  margin: 6px 0 0;
+  margin: 3px 0 0;
   color: #6c7379;
 }
 
@@ -83,7 +84,7 @@ const tiers: GradeTier[] = [
 
 table {
   width: max-content;
-  min-width: 760px;
+  min-width: 620px;
   max-width: 100%;
   border-collapse: collapse;
   background: #fff;
@@ -91,15 +92,16 @@ table {
 
 th,
 td {
-  height: 52px;
-  padding: 7px 18px;
+  box-sizing: border-box;
+  height: var(--zaohua-row-height);
+  padding: 4px 10px;
   border-bottom: 1px solid #e5e8e5;
   text-align: left;
   white-space: nowrap;
 }
 
 th {
-  height: 36px;
+  height: var(--zaohua-header-height);
   color: #555d61;
   background: #eef1ee;
   font-size: 13px;
@@ -126,12 +128,12 @@ tbody tr:hover {
 }
 
 .qualities {
-  margin-left: 10px;
+  margin-left: 6px;
   color: #737a7e;
 }
 
 .footnote {
-  margin: 14px 0 0;
+  margin: 8px 0 0;
   color: #747b7f;
   font-size: 13px;
 }

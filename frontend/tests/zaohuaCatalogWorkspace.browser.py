@@ -1,0 +1,119 @@
+"""Catalog selection, docking persistence and mobile details on the managed DP browser.
+
+Run: uv run python frontend/tests/zaohuaCatalogWorkspace.browser.py
+Set ZAOHUA_WORKSPACE_URL to an origin (e.g. https://code4101.com) for release verification.
+Uses a temporary tab and restores the browser's layout/view preferences in finally.
+"""
+import json
+import os
+import time
+
+import xlproject.loadenv
+from DrissionPage import Chromium, ChromiumOptions
+from DrissionPage.errors import ContextLostError
+
+from backend.core.dp_browser import resolve_dp_browser_debug_address
+
+
+def main():
+    browser = Chromium(ChromiumOptions(read_file=False)
+                       .set_address(resolve_dp_browser_debug_address()).existing_only())
+    origin = os.environ.get('ZAOHUA_WORKSPACE_URL', 'http://localhost:5173').rstrip('/')
+    tab = browser.new_tab(origin)
+    keys = [f'zaohua:{name}:workspace' for name in ('alchemy', 'furnaces', 'herbs')]
+    keys += ['zaohua:alchemy:view-mode', 'zaohua:alchemy:grade-filter']
+    saved = tab.run_js('return Object.fromEntries(JSON.parse(arguments[0]).map(k=>[k,localStorage.getItem(k)]))', json.dumps(keys))
+
+    def wait(js):
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            try:
+                if tab.run_js('return Boolean(' + js + ')'):
+                    return
+            except ContextLostError:
+                pass  # A real reload replaces the JavaScript execution context.
+            time.sleep(.05)
+        raise AssertionError(js)
+
+    def viewport(width, height):
+        tab.run_cdp('Emulation.setDeviceMetricsOverride', width=width, height=height,
+                    deviceScaleFactor=1, mobile=False)
+
+    def visit(path):
+        tab.get(origin + '/zaohua/' + path)
+        wait("document.querySelector('[data-dock-tool=details] h2')")
+        wait("![...document.querySelectorAll('.el-loading-mask')].some(e=>e.getBoundingClientRect().height>0)")
+
+    try:
+        tab.run_js('JSON.parse(arguments[0]).forEach(k=>localStorage.removeItem(k))', json.dumps(keys))
+        viewport(1600, 1000)
+        visit('furnaces?item_id=992471')
+        assert tab.ele('css:[data-dock-tool=details] h2').text == '青木炉'
+        rail = tab.ele('css:.dock-region.right .dock-rail button')
+        rail.click()
+        wait("document.querySelector('.dock-region.right button').getAttribute('aria-pressed')==='false'")
+        # Clicking the already-selected row must reopen the tool.
+        tab.ele('css:.catalog-list tr.selected').click()
+        wait("document.querySelector('.dock-region.right button').getAttribute('aria-pressed')==='true'")
+        second = tab.ele('css:.catalog-list tbody tr:nth-child(2)')
+        expected = second.ele('css:.grade-meter').text
+        second.click()
+        wait(f"document.querySelector('[data-dock-tool=details] h2').innerText==={expected!r}")
+        assert 'item_id=' in tab.url
+
+        # Exercise the shared HTML drag/drop handlers, without changing controller state directly.
+        tab.run_js("""window.catalogDrag = new DataTransfer();
+          document.querySelector('.dock-region.right button').dispatchEvent(
+            new DragEvent('dragstart',{bubbles:true,dataTransfer:window.catalogDrag}));""")
+        wait("document.querySelector('.dock-region.bottom .dock-drop-zones')")
+        tab.run_js("""document.querySelector('.dock-region.bottom .dock-drop-zones').dispatchEvent(
+          new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:window.catalogDrag}));
+          delete window.catalogDrag;""")
+        wait("document.querySelector('.dock-region.bottom button[aria-pressed=true]')")
+        edge = tab.ele('css:.dock-edge.bottom')
+        before = int(edge.attr('aria-valuenow'))
+        edge.run_js("this.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}))")
+        wait(f"document.querySelector('.dock-edge.bottom').getAttribute('aria-valuenow')==='{before + 20}'")
+        tab.refresh()
+        wait("document.querySelector('.dock-region.bottom button[aria-pressed=true]')")
+        assert int(tab.ele('css:.dock-edge.bottom').attr('aria-valuenow')) == before + 20
+
+        # A new portrait workspace defaults to the bottom, with independently scrolling content.
+        viewport(900, 1200)
+        visit('herbs')
+        assert tab.ele('css:.dock-region.bottom button').attr('aria-pressed') == 'true'
+        tab.ele('css:.matrix-herb').click()
+        wait("new URL(location.href).searchParams.has('item_id')")
+        assert tab.run_js("return document.querySelector('.catalog-list').getBoundingClientRect().height>200")
+
+        viewport(1600, 1000)
+        tab.run_js("localStorage.setItem('zaohua:alchemy:view-mode','list')")
+        visit('alchemy')
+        tab.ele('css:.recipe-table tbody tr:nth-child(2)').click()
+        wait("new URL(location.href).searchParams.has('recipe_id')")
+        assert tab.ele('css:.dock-region.right button').attr('aria-pressed') == 'true'
+
+        # Phone presentation uses the framework's overlay; selecting reopens it after dismissal.
+        viewport(480, 900)
+        visit('furnaces')
+        wait("document.querySelector('.is-mobile-tools')")
+        tab.ele('css:.catalog-list tbody tr').click()
+        wait("document.querySelector('.mobile-tool-overlay').getBoundingClientRect().height>0")
+        tab.ele('css:.mobile-tool-close').click()
+        wait("document.querySelector('.mobile-tool-overlay').getBoundingClientRect().height===0")
+        tab.ele('css:.catalog-list tr.selected').click()
+        wait("document.querySelector('.mobile-tool-overlay').getBoundingClientRect().height>0")
+        print('PASS: selection/deep links, reopen, drag to bottom, resize, restore, portrait and phone overlay')
+    finally:
+        try:
+            wait("document.readyState !== 'loading'")
+            tab.run_js('''for(const [k,v] of Object.entries(JSON.parse(arguments[0]))) {
+              if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)
+            }''', json.dumps(saved))
+            tab.run_cdp('Emulation.clearDeviceMetricsOverride')
+        finally:
+            tab.close()
+
+
+if __name__ == '__main__':
+    main()

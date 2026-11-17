@@ -122,8 +122,8 @@
       </div>
     </Teleport>
 
-    <div class="calendar-workspace"
-      :class="{ 'calendar-workspace--month': calendarScale === 'month', 'calendar-workspace--expanded': calendarScale === 'month' && calendarLayout === 'expanded' }">
+    <div ref="calendarWorkspaceElement" class="calendar-workspace"
+      :class="{ 'calendar-workspace--month': calendarScale === 'month', 'calendar-workspace--expanded': calendarScale === 'month' && calendarLayout === 'expanded', 'calendar-workspace--compact': calendarScale === 'month' && compactEntries }">
       <div class="calendar-main-view">
         <div v-if="calendarScale === 'month'" class="calendar-container"
           v-context-menu.prevent.stop="($event: MouseEvent) => openDayContextMenu($event)">
@@ -170,20 +170,21 @@
                   </span>
                 </div>
               </div>
-              <div class="day-content">
+              <div class="day-content" :style="getCompactDayStyle(day.dateStr)">
                 <div
                   v-for="note in getNotesForDay(day.date)"
                   :key="note.id"
                   class="note-item"
-                  :style="getNoteStyle(note)"
+                  :style="getNoteStyle(note, day.dateStr)"
+                  @mouseenter="showClippedNoteTitle($event, note)"
                   @click.stop="openNote(note)"
                 >
                   <span v-if="useSplitNoteTitle(note)" class="note-title note-title--split" :style="getNoteTitleStyle(note)">
-                    <span class="note-title-layer" :style="getNoteSplitLayerStyle(note, 'fill')">
+                    <span class="note-title-layer" :style="getNoteSplitLayerStyle(note, 'fill', day.dateStr)">
                       <NoteFormBadge :form="note.note_form" compact />
                       <span class="note-title-text" :style="getNoteTitleTextStyle(note, true, true)">{{ note.title }}</span>
                     </span>
-                    <span class="note-title-layer" :style="getNoteSplitLayerStyle(note, 'empty')">
+                    <span class="note-title-layer" :style="getNoteSplitLayerStyle(note, 'empty', day.dateStr)">
                       <NoteFormBadge :form="note.note_form" compact />
                       <span class="note-title-text" :style="getNoteTitleTextStyle(note, true, true)">{{ note.title }}</span>
                     </span>
@@ -492,12 +493,18 @@
       role="menu"
       aria-label="日历操作"
     >
-      <div class="day-context-menu-heading">日历排版</div>
+      <div class="day-context-menu-heading">周高</div>
       <button v-for="mode in calendarLayoutModes" :key="mode.value" type="button"
         class="day-context-menu-item" role="menuitemradio"
         :aria-checked="calendarLayout === mode.value" :title="mode.description"
         @click="setCalendarLayout(mode.value)">
         <span class="layout-check">{{ calendarLayout === mode.value ? '✓' : '' }}</span>{{ mode.label }}
+      </button>
+      <div class="day-context-menu-divider" />
+      <div class="day-context-menu-heading">条目排列</div>
+      <button type="button" class="day-context-menu-item" role="menuitemcheckbox"
+        :aria-checked="compactEntries" @click="setCompactEntries(!compactEntries)">
+        <span class="layout-check">{{ compactEntries ? '✓' : '' }}</span>紧凑排布
       </button>
       <template v-if="allowCreate && dayContextMenu.date">
       <div class="day-context-menu-divider" />
@@ -523,6 +530,7 @@
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch, toRaw, defineAsyncComponent, defineComponent, h } from 'vue';
 import { useRouter } from 'vue-router';
 import { useNoteDetailsSource } from './noteDetailsWorkspace';
+import { compactCalendarWeek, compactProgress, type CompactPlacement } from './compactCalendarLayout';
 import {
   useNoteStore,
   type NoteNode,
@@ -845,17 +853,54 @@ const calendarLayoutModes: { value: CalendarLayout; label: string; description: 
   { value: 'expanded', label: '完整展开', description: '显示全部条目，仅整个日历滚动' },
 ];
 const CALENDAR_LAYOUT_KEY = 'codeyun.notes.calendar-layout.v1';
+const CALENDAR_COMPACT_KEY = 'codeyun.notes.calendar-compact.v1';
+const compactEntries = ref((() => {
+  try {
+    const saved = localStorage.getItem(CALENDAR_COMPACT_KEY);
+    return saved === null ? localStorage.getItem(CALENDAR_LAYOUT_KEY) === 'compact' : saved === 'true';
+  } catch { return false; }
+})());
+const calendarWorkspaceElement = ref<HTMLElement>();
+const compactDayWidth = ref(180);
+let calendarResizeObserver: ResizeObserver | undefined;
+function measureCompactDayWidth() {
+  const element = calendarWorkspaceElement.value;
+  if (!element) return;
+  const content = element.querySelector<HTMLElement>('.day-content');
+  const width = content ? content.getBoundingClientRect().width - 2 : (element.clientWidth - 2) / 7 - 8;
+  if (width > 0 && Math.abs(width - compactDayWidth.value) > .5) compactDayWidth.value = width;
+}
+watch(calendarWorkspaceElement, element => {
+  calendarResizeObserver?.disconnect();
+  if (!element) return;
+  calendarResizeObserver = new ResizeObserver(measureCompactDayWidth);
+  calendarResizeObserver.observe(element);
+}, { flush: 'post' });
 const calendarLayout = ref<CalendarLayout>((() => {
   try {
     const saved = localStorage.getItem(CALENDAR_LAYOUT_KEY);
+    // 兼容首版混合选项；迁移后周高与条目排列各自独立持久化。
+    if (saved === 'compact') return 'expanded';
     return calendarLayoutModes.find(mode => mode.value === saved)?.value ?? 'weighted';
   } catch { return 'weighted'; }
 })());
+watch([calendarLayout, compactEntries], async () => { await nextTick(); measureCompactDayWidth(); });
 const dayContextMenuElement = ref<HTMLElement>();
 function setCalendarLayout(mode: CalendarLayout) {
   calendarLayout.value = mode;
-  try { localStorage.setItem(CALENDAR_LAYOUT_KEY, mode); } catch { /* 存储不可用时仍可切换。 */ }
+  persistCalendarPresentation();
   closeDayContextMenu();
+}
+function setCompactEntries(enabled: boolean) {
+  compactEntries.value = enabled;
+  persistCalendarPresentation();
+  closeDayContextMenu();
+}
+function persistCalendarPresentation() {
+  try {
+    localStorage.setItem(CALENDAR_LAYOUT_KEY, calendarLayout.value);
+    localStorage.setItem(CALENDAR_COMPACT_KEY, String(compactEntries.value));
+  } catch { /* 存储不可用时仍可切换。 */ }
 }
 function handleCalendarMenuKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') closeDayContextMenu();
@@ -1773,6 +1818,44 @@ const getNoteRenderMeta = (note: NoteNode): NoteRenderMeta => {
   pruneNoteRenderMetaCache();
   return meta;
 };
+
+const compactMonthPlans = computed(() => {
+  const result = new Map<string, { height: number; items: Map<string, CompactPlacement> }>();
+  if (!compactEntries.value || calendarScale.value !== 'month') return result;
+  const days = gridDays.value;
+  for (let i = 0; i < days.length; i += 7) {
+    const week = days.slice(i, i + 7);
+    const plans = compactCalendarWeek(week.map(day => getNotesForDay(day.date).map(note => {
+      const meta = getNoteRenderMeta(note);
+      return { id: String(note.id), title: note.title || '', height: meta.height, fontSize: meta.fontSize,
+        badge: ['document', 'memo', 'music', 'video', 'game', 'book'].includes(note.note_form || '') };
+    })), compactDayWidth.value);
+    week.forEach((day, index) => result.set(day.dateStr, {
+      height: plans[index].height, items: new Map(plans[index].items.map(item => [item.id, item])),
+    }));
+  }
+  return result;
+});
+const getCompactDayStyle = (date: string) => {
+  const plan = compactMonthPlans.value.get(date);
+  return plan ? { height: `${plan.height}px` } : undefined;
+};
+const getCompactPlacement = (note: NoteNode, date: string) => compactMonthPlans.value.get(date)?.items.get(String(note.id));
+const getMonthNoteVisualStyle = (note: NoteNode, date: string) => {
+  const meta = getNoteRenderMeta(note);
+  const placement = getCompactPlacement(note, date);
+  if (!placement || meta.displayStyle.partialFillRatio === null || meta.progressRatio === null) return meta.displayStyle;
+  const raw = toRaw(note);
+  return getNodeDisplayStyle(raw.primary_category ?? raw.node_type, raw.lifecycle_stage ?? raw.node_status,
+    raw.color, raw.note_categories ?? raw.note_types, compactProgress(meta.progressRatio, placement.width / compactDayWidth.value));
+};
+function showClippedNoteTitle(event: MouseEvent, note: NoteNode) {
+  const element = event.currentTarget as HTMLElement;
+  const clipped = [...element.querySelectorAll<HTMLElement>('.note-title-text')]
+    .some(text => text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight);
+  if (clipped) element.title = note.title || '';
+  else element.removeAttribute('title');
+}
 
 const clearCalendarRenderCaches = () => {
   noteRenderMetaCache.clear();
@@ -2774,9 +2857,10 @@ const getYearEventProgressStyle = (note: NoteNode) => {
   };
 };
 
-const getNoteStyle = (note: NoteNode) => {
+const getNoteStyle = (note: NoteNode, date: string) => {
   const meta = getNoteRenderMeta(note);
-  const style = meta.displayStyle;
+  const style = getMonthNoteVisualStyle(note, date);
+  const placement = getCompactPlacement(note, date);
 
     return {
       marginBottom: '2px',
@@ -2792,7 +2876,9 @@ const getNoteStyle = (note: NoteNode) => {
       overflow: 'hidden',
     height: `${meta.height}px`,
     display: 'flex',
-    alignItems: 'center'
+    alignItems: 'center',
+    ...(placement ? { position: 'absolute', left: `${placement.x}px`, top: `${placement.y}px`,
+      width: `${placement.width}px`, marginBottom: 0 } : {})
   } as any;
 };
 
@@ -2829,12 +2915,12 @@ const getNoteTitleTextStyle = (note: NoteNode, singleLine: boolean = false, inhe
       display: 'block',
       whiteSpace: 'nowrap',
       overflow: 'hidden',
-      textOverflow: 'ellipsis',
+      textOverflow: 'clip',
       wordBreak: 'normal'
     } : {
-      display: '-webkit-box',
-      WebkitBoxOrient: 'vertical',
-      WebkitLineClamp: meta.maxLines,
+      // 直接裁切保留的行，避免 line-clamp 用省略号占用标题空间。
+      display: 'block',
+      maxHeight: `${meta.maxLines * 1.25}em`,
       overflow: 'hidden',
       wordBreak: 'break-all'
     })
@@ -2846,8 +2932,8 @@ const useSplitNoteTitle = (note: NoteNode) => {
   return typeof ratio === 'number' && ratio > 0 && ratio < 1;
 };
 
-const getNoteSplitLayerStyle = (note: NoteNode, mode: 'fill' | 'empty') => {
-  const style = getNoteRenderMeta(note).displayStyle;
+const getNoteSplitLayerStyle = (note: NoteNode, mode: 'fill' | 'empty', date: string) => {
+  const style = getMonthNoteVisualStyle(note, date);
   const ratio = style.partialFillRatio ?? 0;
   return {
     color: mode === 'fill' ? style.fillTextColor : style.emptyTextColor,
@@ -3199,6 +3285,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  calendarResizeObserver?.disconnect();
   if (scheduledCalendarRefreshTimer !== null) {
     clearTimeout(scheduledCalendarRefreshTimer);
     scheduledCalendarRefreshTimer = null;
@@ -3358,8 +3445,7 @@ watch(isActive, (active) => {
 }
 
 .calendar-workspace--month .calendar-main-view {
-  width: fit-content;
-  max-width: 100%;
+  width: 100%;
 }
 
 .backend-filter-panel {
@@ -3440,13 +3526,11 @@ watch(isActive, (active) => {
 
 .calendar-container {
   height: auto;
-  /* 表头与日期共享内容列宽；宽屏按需收窄，窄屏共同压缩。 */
+  /* 宽度交给工作台分栏；表头与日期共享七个等宽列。 */
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, max-content));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   grid-template-rows: auto minmax(0, 1fr);
-  width: fit-content;
-  max-width: 100%;
-  align-self: flex-start;
+  width: 100%;
   box-sizing: border-box;
   border: 1px solid #ebeef5;
   border-radius: 4px;
@@ -3967,7 +4051,7 @@ watch(isActive, (active) => {
 .year-event-title {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
@@ -4039,7 +4123,6 @@ watch(isActive, (active) => {
 
 .day-cell {
   min-width: 0;
-  max-width: 200px;
   box-sizing: border-box;
   border-right: 1px solid #ebeef5;
   border-bottom: 1px solid #ebeef5;
@@ -4272,6 +4355,8 @@ watch(isActive, (active) => {
 .calendar-workspace--expanded .day-cell { overflow: visible; min-height: 44px; }
 .calendar-workspace--expanded .day-content { flex: none; overflow: visible; scrollbar-gutter: auto; }
 .calendar-workspace--expanded .weekday-header { position: sticky; top: 0; z-index: 1; }
+.calendar-workspace--compact .day-content { position: relative; }
+.calendar-workspace--compact .note-item { transition: box-shadow .2s, transform .2s; }
 
 .day-context-menu-item {
   width: 100%;

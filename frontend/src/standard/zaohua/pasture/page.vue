@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../catalog-inspector.css'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -348,29 +349,29 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="pasture-page">
+  <div class="pasture-page zaohua-catalog-page">
     <header class="page-header">
       <h1>洞天求解</h1>
       <div class="config-row">
-        <el-select :model-value="realm" class="realm-select" @update:model-value="selectRealm">
+        <el-select size="small" :model-value="realm" class="realm-select" @update:model-value="selectRealm">
           <el-option v-for="item in REALMS" :key="item.label" :label="`${item.label} · ${item.count}格`" :value="item.label" />
         </el-select>
         <label class="special-label">特殊格子</label>
-        <el-input-number v-model="specialCellCount" class="special-count" :min="0" :max="plotCount" controls-position="right" aria-label="特殊格子数量" />
+        <el-input-number size="small" v-model="specialCellCount" class="special-count" :min="0" :max="plotCount" controls-position="right" aria-label="特殊格子数量" />
       </div>
       <div class="config-row">
-        <el-select v-model="productionType" class="production-select" aria-label="生产类型">
+        <el-select size="small" v-model="productionType" class="production-select" aria-label="生产类型">
           <el-option label="灵田布局" value="herb" />
           <el-option label="灵池布局" value="pool" />
         </el-select>
         <div v-for="building in bonusBuildings" :key="building.build_id" class="bonus-toggle">
           <span>{{ building.name }}</span>
-          <el-switch :model-value="enabledBonusIds.includes(building.build_id)" :aria-label="`${building.name}允许使用`" @update:model-value="toggleBonus(building.build_id, Boolean($event))" />
+          <el-switch size="small" :model-value="enabledBonusIds.includes(building.build_id)" :aria-label="`${building.name}允许使用`" @update:model-value="toggleBonus(building.build_id, Boolean($event))" />
         </div>
       </div>
       <div class="action-row">
-        <el-button type="primary" :loading="solving" @click="solve">求解</el-button>
-        <el-button :disabled="!solution" @click="saveCurrentPlan">保存方案</el-button>
+        <el-button size="small" type="primary" :loading="solving" @click="solve">求解</el-button>
+        <el-button size="small" :disabled="!solution" @click="saveCurrentPlan">保存方案</el-button>
       </div>
     </header>
 
@@ -386,8 +387,8 @@ onMounted(() => {
           v-if="solution"
           class="board"
           :style="{
-            gridTemplateColumns: `repeat(${resultBounds.maxX - resultBounds.minX + 1}, 88px)`,
-            gridTemplateRows: `repeat(${resultBounds.maxY - resultBounds.minY + 1}, 88px)`,
+            gridTemplateColumns: `repeat(${resultBounds.maxX - resultBounds.minX + 1}, var(--zaohua-plot-size))`,
+            gridTemplateRows: `repeat(${resultBounds.maxY - resultBounds.minY + 1}, var(--zaohua-plot-size))`,
           }"
         >
           <div
@@ -435,17 +436,17 @@ onMounted(() => {
             <span></span>
           </div>
           <div v-for="(row, index) in strategyRows" :key="index" class="strategy-row">
-            <el-select v-model="row.grade" class="grade-select" placeholder="品级" @change="row.herbId = ''">
+            <el-select size="small" v-model="row.grade" class="grade-select" placeholder="品级" @change="row.herbId = ''">
               <el-option v-for="grade in herbMeta?.grades || []" :key="grade.grade_id" :label="grade.name" :value="grade.name" />
             </el-select>
-            <el-select v-model="row.herbId" class="herb-select" filterable placeholder="药材">
+            <el-select size="small" v-model="row.herbId" class="herb-select" filterable placeholder="药材">
               <el-option v-for="herb in herbsForGrade(row.grade)" :key="herb.item_id" :label="herb.name" :value="herb.item_id">
                 <span class="herb-option"><img :src="herb.icon_url" alt="" />{{ herb.name }}</span>
               </el-option>
             </el-select>
-            <el-input-number v-model="row.demand" class="demand-input" :min="1" :max="999" controls-position="right" aria-label="需求数量" />
-            <el-input class="ratio-input" :model-value="strategyRatio(row.herbId)" readonly aria-label="相对产出比例" />
-            <el-button class="remove-row" text type="danger" :aria-label="`删除第${index + 1}行`" @click="removeStrategyRow(index)">−</el-button>
+            <el-input-number size="small" v-model="row.demand" class="demand-input" :min="1" :max="999" controls-position="right" aria-label="需求数量" />
+            <el-input size="small" class="ratio-input" :model-value="strategyRatio(row.herbId)" readonly aria-label="相对产出比例" />
+            <el-button size="small" class="remove-row" text type="danger" :aria-label="`删除第${index + 1}行`" @click="removeStrategyRow(index)">−</el-button>
           </div>
           <small v-if="strategyRows.length && !strategyPlan" class="strategy-hint">选择药材后，会在布局中标注对应的种植位置。</small>
         </section>
@@ -468,10 +469,10 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.pasture-page { box-sizing: border-box; height: 100%; min-height: 0; overflow: hidden; padding: 18px 22px; display: flex; flex-direction: column; gap: 16px; }
-.page-header { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
-.page-header h1 { margin: 0; font-size: 22px; }
-.config-row, .action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; min-height: 32px; }
+.pasture-page { --zaohua-plot-size: 68px; box-sizing: border-box; height: 100%; min-height: 0; overflow: hidden; padding: var(--zaohua-page-padding); display: flex; flex-direction: column; gap: 10px; }
+.page-header { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.page-header h1 { margin: 0; font-size: var(--zaohua-title-size); }
+.config-row, .action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-height: 24px; }
 .config-row label { color: var(--el-text-color-regular); white-space: nowrap; }
 .config-row :deep(.el-input-number) { width: 112px; }
 .config-row :deep(.special-count) { width: 72px; }
@@ -483,17 +484,17 @@ onMounted(() => {
 .count-summary.invalid { color: var(--el-color-danger); }
 .section-title { display: flex; align-items: baseline; gap: 8px; font-weight: 600; margin-bottom: 8px; }
 .section-title small { margin-left: 8px; color: var(--el-text-color-secondary); font-weight: 400; }
-.workspace { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(420px, 1fr); gap: 20px; }
+.workspace { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(420px, 1fr); gap: 12px; }
 .workspace.has-saved-plans { grid-template-columns: minmax(420px, 1fr) 280px; }
 .board-panel { min-height: 0; height: 100%; overflow: auto; }
-.board { display: grid; gap: 8px; width: max-content; padding: 2px; }
-.plot-cell { width: 88px; height: 88px; box-sizing: border-box; border: 1px solid var(--el-border-color); background: #eef5e8; color: var(--el-text-color-primary); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.board { display: grid; gap: 5px; width: max-content; padding: 2px; }
+.plot-cell { width: var(--zaohua-plot-size); height: var(--zaohua-plot-size); box-sizing: border-box; border: 1px solid var(--el-border-color); background: #eef5e8; color: var(--el-text-color-primary); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
 .plot-cell.building { background: var(--el-fill-color-light); }
-.plot-cell img { width: 56px; height: 48px; object-fit: contain; }
-.plot-cell .crop-icon { width: 30px; height: 30px; }
+.plot-cell img { width: 40px; height: 34px; object-fit: contain; }
+.plot-cell .crop-icon { width: 24px; height: 24px; }
 .plot-title { display: flex; align-items: baseline; gap: 4px; }
 .plot-cell small { color: var(--el-color-success); }
-.strategy-panel { width: max-content; min-width: 520px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--el-border-color-lighter); }
+.strategy-panel { width: max-content; min-width: 520px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--el-border-color-lighter); }
 .strategy-title { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-weight: 600; }
 .strategy-title strong { margin-left: 8px; color: var(--el-color-success); font-weight: 500; }
 .strategy-columns { display: grid; grid-template-columns: 120px 170px 88px 68px 28px; gap: 8px; margin-bottom: 5px; color: var(--el-text-color-secondary); font-size: 12px; }
@@ -508,13 +509,13 @@ onMounted(() => {
 .strategy-hint { color: var(--el-text-color-secondary); }
 .herb-option { display: inline-flex; align-items: center; gap: 6px; }
 .herb-option img { width: 22px; height: 22px; object-fit: contain; }
-.saved-plans { min-height: 0; overflow: auto; border-left: 1px solid var(--el-border-color-lighter); padding-left: 16px; }
+.saved-plans { min-height: 0; overflow: auto; border-left: 1px solid var(--el-border-color-lighter); padding-left: 10px; }
 .saved-plans-title { margin-bottom: 8px; font-weight: 600; }
-.saved-plan-row { width: 100%; border: 0; border-bottom: 1px solid var(--el-border-color-lighter); background: transparent; display: flex; align-items: center; gap: 8px; padding: 10px 4px; text-align: left; color: inherit; cursor: pointer; }
+.saved-plan-row { width: 100%; border: 0; border-bottom: 1px solid var(--el-border-color-lighter); background: transparent; display: flex; align-items: center; gap: 8px; padding: 6px 4px; text-align: left; color: inherit; cursor: pointer; }
 .saved-plan-row:hover, .saved-plan-row.active { background: var(--el-fill-color-light); }
 .saved-plan-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
 .saved-plan-info b, .saved-plan-info small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .saved-plan-info small { color: var(--el-text-color-secondary); }
-.saved-plan-delete { flex: none; color: var(--el-color-danger); font-size: 18px; padding: 2px 6px; }
+.saved-plan-delete { flex: none; color: var(--el-color-danger); font-size: var(--zaohua-title-size); padding: 2px 6px; }
 @media (max-width: 900px) { .workspace.has-saved-plans { grid-template-columns: 1fr; } .board-panel { height: auto; } .saved-plans { border-left: 0; border-top: 1px solid var(--el-border-color-lighter); padding: 14px 0 0; } }
 </style>

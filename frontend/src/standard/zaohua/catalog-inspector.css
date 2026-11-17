@@ -1,7 +1,14 @@
 .zaohua-catalog-page {
-  --zaohua-cell-padding-y: 4px;
-  --zaohua-cell-padding-x: 11px;
-  --zaohua-icon-size: 32px;
+  /* Shared density for every Zaohua reference page and solver. */
+  --zaohua-page-padding: 12px 14px 16px;
+  --zaohua-title-size: 18px;
+  --zaohua-row-height: 28px;
+  --zaohua-header-height: 28px;
+  font-size: 13px;
+  line-height: 1.4;
+  --zaohua-cell-padding-y: 3px;
+  --zaohua-cell-padding-x: 9px;
+  --zaohua-icon-size: 24px;
 }
 
 .zaohua-catalog-page .zaohua-catalog-table {
@@ -14,7 +21,7 @@
 .zaohua-catalog-page .zaohua-catalog-table th,
 .zaohua-catalog-page .zaohua-catalog-table td {
   box-sizing: border-box;
-  height: var(--zaohua-row-height, 40px);
+  height: var(--zaohua-row-height);
   padding: var(--zaohua-cell-padding-y) var(--zaohua-cell-padding-x);
   border-bottom: 1px solid #eceeec;
   text-align: left;
@@ -25,7 +32,7 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  height: var(--zaohua-header-height, 32px);
+  height: var(--zaohua-header-height);
   background: #f0f2ef;
   color: #555d61;
   font-size: 13px;

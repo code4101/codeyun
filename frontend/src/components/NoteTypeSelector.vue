@@ -102,6 +102,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { selectorFieldStyle } from '@/utils/selectorPresentation';
 import { ArrowDown, Close, Plus, QuestionFilled } from '@element-plus/icons-vue';
 import NoteTypeManagerDialog from './NoteTypeManagerDialog.vue';
 import {
@@ -125,6 +126,7 @@ const props = defineProps<{
   showLabel?: boolean;
   showHelpIcon?: boolean;
   disabled?: boolean;
+  appearance?: 'node' | 'field';
 }>();
 
 const emit = defineEmits<{
@@ -188,7 +190,7 @@ const replaceDropdownStyle = computed(() => {
   };
 });
 
-const triggerStyle = computed(() => {
+const nodeTriggerStyle = computed(() => {
   const color = mixedColorHex.value;
   if (!hasColorContribution.value) {
     return {
@@ -207,6 +209,8 @@ const triggerStyle = computed(() => {
     borderStyle: 'solid'
   };
 });
+
+const triggerStyle = computed(() => selectorFieldStyle(nodeTriggerStyle.value, props.appearance === 'field'));
 
 const emitValue = (value: NoteTypeAssignment[]) => {
   emit('update:modelValue', value);

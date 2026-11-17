@@ -1,7 +1,7 @@
 <template>
   <div class="wb-grid chat-row" :class="{ disabled: !row.values.enabled }">
     <span class="cell">
-      <el-checkbox :model-value="row.values.enabled" :disabled="saving" title="启用"
+      <el-checkbox :model-value="row.values.enabled" :disabled="saving" aria-label="启用"
                    @change="(v: unknown) => emit('save', 'enabled', Boolean(v))" />
     </span>
     <span class="cell">
@@ -47,7 +47,7 @@
     <span class="cell activity">
       <span v-if="row.status && row.status !== '空闲'" class="clip" :title="row.status"
             :class="{ failed: row.status.startsWith('失败') }">{{ row.status }}</span>
-      <time v-if="row.last_reply_at" class="reply-time" :title="`最近回复：${row.last_reply_at}`">{{ row.last_reply_at }}</time>
+      <time v-if="row.last_reply_at" class="reply-time">{{ row.last_reply_at }}</time>
       <span v-else-if="!row.status || row.status === '空闲'" class="reply-time">暂无回复</span>
     </span>
   </div>

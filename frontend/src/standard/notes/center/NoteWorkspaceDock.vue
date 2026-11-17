@@ -14,6 +14,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, defineComponent, h, toRef, useSlots, watch } from 'vue';
 import { useNoteStore } from '@/api/notes';
+import { useUserStore } from '@/store/userStore';
+import { noteWorkspaceOwner } from '@/utils/noteWorkspaceTabs';
 import DockWorkspace from '@/components/docking/DockWorkspace.vue';
 import type { DockController } from '@/components/docking/useDockLayout';
 import { provideNoteDetailsWorkspace } from './noteDetailsWorkspace';
@@ -29,9 +31,11 @@ const NoteDetailPanel = defineAsyncComponent({
   loader: () => import('@/components/NoteDetailPanel.vue'),
   loadingComponent: LoadingPanel, errorComponent: FailedPanel, delay: 0, timeout: 30_000,
 });
+const userStore = useUserStore();
+const owner = noteWorkspaceOwner(userStore.user?.id, userStore.token);
 const source = provideNoteDetailsWorkspace(toRef(props, 'activeTabId'), open => {
   if (open) props.dock.open('details'); else props.dock.close('details');
-});
+}, { storageKey: `codeyun.notes.details-selection.v1:${owner}` });
 const noteId = computed(() => source.value?.noteId.value ?? '');
 const noteStore = useNoteStore();
 watch(noteId, id => { if (id) void noteStore.fetchNoteDetail(id, { silent: true }); }, { flush: 'sync' });

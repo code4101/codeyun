@@ -622,14 +622,24 @@ class DirectStore:
             sends = conn.execute('SELECT * FROM sends WHERE turn_id=? ORDER BY id', (turn_id,)).fetchall()
             answers = [r for r in sends if r['kind'] == 'reply']
             compact = lambda text: ''.join((text or '').split())
+            expected = turn['sent_text'] if turn else None
+            # Historical competing recovery could mark a staged result failed
+            # while its original sender completed, before sent_text was saved.
+            # Recover only an exact deterministic rendering of that full result;
+            # a partial/rewritten reply must still fail this confirmation gate.
+            staged_recovery = bool(turn and expected is None and turn['raw_text'] and
+                turn['error'] == '回复投递曾被中断；保留原文待核验，不重复发送')
+            if staged_recovery:
+                from backend.core.messaging.wechat_direct.output import plain_text
+                expected = plain_text(turn['raw_text'])
             if (not turn or turn['status'] != 'failed' or not answers
                     or any(r['status'] != 'sent' for r in sends)
-                    or compact(''.join(r['text'] for r in answers)) != compact(turn['sent_text'])):
+                    or not expected or compact(''.join(r['text'] for r in answers)) != compact(expected)):
                 raise ValueError('该轮完整投递尚未核验，不能清除失败状态')
             context = json.loads(turn['delivery_context'] or '{}')
             context['delivery_confirmation'] = {'evidence': evidence, 'at': time.time()}
-            conn.execute("UPDATE turns SET status='replied',error=NULL,delivery_context=? WHERE id=?",
-                         (json.dumps(context, ensure_ascii=False), turn_id))
+            conn.execute("UPDATE turns SET status='replied',error=NULL,sent_text=?,delivery_context=? WHERE id=?",
+                         (expected, json.dumps(context, ensure_ascii=False), turn_id))
 
     def operational_notices(self, key: str) -> list[dict]:
         with self.transaction(write=False) as conn:

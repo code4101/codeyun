@@ -234,6 +234,14 @@ def get_background_task_status(session: Session):
         or _queue_task_is_active(queue, FANXIU_WECHAT_SHENGZU_REMINDER_TASK_KEY),
     })
 
+    # 汇率作业和调度条目共享同一执行记录，手动验证也在运行管理中可追溯。
+    from backend.core.reference_data.exchange_rates import TASK_KEY as fx_key, JOB_TYPE as fx_job_type
+    fx_runs = list_local_job_runs(job_type=fx_job_type, limit=1)
+    if fx_runs:
+        fx_run = serialize_local_job_run(fx_runs[0])
+        latest_by_key[fx_key] = fx_run
+        active_by_key[fx_key] = fx_run['running']
+
     desktop_runs = list_local_job_runs(job_type=DESKTOP_LAYOUT_JOB_TYPE, limit=1)
     if desktop_runs:
         desktop_run = serialize_local_job_run(desktop_runs[0])

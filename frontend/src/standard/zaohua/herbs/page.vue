@@ -14,11 +14,12 @@ import {
 import StandardPagination from '@/components/StandardPagination.vue'
 import { mixWeightedColors, toHex } from '@/utils/colorMath'
 import { formatChineseCompactNumber } from '@/utils/numberFormat'
-import { useResizablePane } from '@/utils/useResizablePane'
+import CatalogWorkspace from '../components/CatalogWorkspace.vue'
 import GradeMeter from '../components/GradeMeter.vue'
 import HerbShapePreview from '../components/HerbShapePreview.vue'
 import '../catalog-inspector.css'
 
+const catalogWorkspace = ref<InstanceType<typeof CatalogWorkspace>>()
 const route = useRoute()
 const router = useRouter()
 const loading = ref(false)
@@ -208,20 +209,6 @@ const matrixRows = computed(() => {
   return rows
 })
 
-const {
-  paneHeight: listPaneHeight,
-  isResizing,
-  startResizing,
-} = useResizablePane({
-  initialHeight: 430,
-  getAdaptiveHeight: () => Math.floor(Math.max(500, window.innerHeight - 220) * 0.56),
-  getResizeBounds: () => ({
-    min: 250,
-    max: Math.max(340, window.innerHeight - 390),
-  }),
-  storageKey: 'zaohua:herbs:list-pane-height',
-})
-const listPaneStyle = computed(() => ({ height: `${listPaneHeight.value}px` }))
 
 type GradeVisual = { grade_color_hex?: string; color_hex?: string }
 const gradeStyle = (item: GradeVisual) => ({
@@ -329,6 +316,7 @@ const hideBrokenImage = (event: Event) => {
 }
 
 const selectHerb = async (herb: ZaohuaHerb, updateRoute = true) => {
+  if (updateRoute) catalogWorkspace.value?.openDetails()
   selected.value = herb
   if (updateRoute) {
     await router.replace({ query: { ...route.query, item_id: String(herb.item_id) } })
@@ -423,7 +411,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
 </script>
 
 <template>
-  <main class="herb-page zaohua-catalog-page" :class="{ resizing: isResizing }">
+  <main class="herb-page zaohua-catalog-page">
     <header class="page-head">
       <div>
         <h1>造化仙缘 · 药材</h1>
@@ -431,12 +419,14 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
       </div>
     </header>
 
+    <CatalogWorkspace ref="catalogWorkspace" catalog="herbs" detail-title="药材详情">
     <section class="toolbar">
-      <el-select v-model="viewMode" class="view-mode-select" aria-label="药材视图">
+      <el-select size="small" v-model="viewMode" class="view-mode-select" aria-label="药材视图">
         <el-option label="归纳表" value="matrix" />
         <el-option label="明细" value="list" />
       </el-select>
       <el-select
+        size="small"
         v-if="viewMode === 'matrix'"
         v-model="matrixGroup"
         class="matrix-group-select"
@@ -455,6 +445,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
         title="种效 = 炼丹属性绝对值总和 ÷ 种植日数 × 30；格效 = 炼丹属性绝对值总和 ÷ 占格数。单元格按“种效 / 格效”显示。"
       ><b>单元格第3行：种效 / 格效</b><small>每30日属性 / 每格属性</small></span>
       <el-input
+        size="small"
         v-if="viewMode === 'list'"
         v-model="query"
         class="search-input"
@@ -462,7 +453,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
         :prefix-icon="Search"
         placeholder="搜索药材、描述或丹药"
       />
-      <el-select v-if="viewMode === 'list'" v-model="grade" class="grade-select" aria-label="品阶筛选" placeholder="全部品阶" clearable>
+      <el-select size="small" v-if="viewMode === 'list'" v-model="grade" class="grade-select" aria-label="品阶筛选" placeholder="全部品阶" clearable>
         <template #label="{ value }">
           <span v-if="gradeOptionByName(String(value || ''))" class="grade-filter-selection">
             <span class="grade-rank">{{ gradeOptionByName(String(value || ''))?.order }}</span>
@@ -483,7 +474,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
           </span>
         </el-option>
       </el-select>
-      <el-select v-if="viewMode === 'list'" v-model="element" class="element-select" placeholder="全部所属五行" clearable>
+      <el-select size="small" v-if="viewMode === 'list'" v-model="element" class="element-select" placeholder="全部所属五行" clearable>
         <template #label="{ value }">
           <span v-if="elementOptionByKey(String(value || ''))" class="element-text" :style="elementStyle(String(value || ''))">
             {{ elementLabel(String(value || ''), elementOptionByKey(String(value || ''))?.name || '') }}
@@ -498,7 +489,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
       </el-select>
     </section>
 
-    <section class="list-pane" :style="listPaneStyle" v-loading="viewMode !== 'list' ? matrixLoading : loading">
+    <section class="list-pane" v-loading="viewMode !== 'list' ? matrixLoading : loading">
       <div v-if="viewMode !== 'list'" class="matrix-scroll">
         <table class="herb-matrix">
           <thead>
@@ -684,7 +675,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
       />
     </section>
 
-    <div class="pane-resizer" @mousedown="startResizing"><span></span></div>
+    <template #details>
 
     <section v-if="selected" class="detail-pane">
       <header class="detail-head">
@@ -773,16 +764,18 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
       </details>
     </section>
     <section v-else class="detail-empty">选择一种药材查看详情</section>
+    </template>
+    </CatalogWorkspace>
   </main>
 </template>
 
 <style scoped>
-.herb-page { display: flex; flex-direction: column; box-sizing: border-box; height: 100%; min-height: 0; padding: 18px 22px 28px; overflow: hidden; color: #272b2f; background: #f6f7f5; }
-.page-head { margin-bottom: 14px; }
+.herb-page { display: flex; flex-direction: column; box-sizing: border-box; height: 100%; min-height: 0; padding: var(--zaohua-page-padding); overflow: hidden; color: #272b2f; background: #f6f7f5; }
+.page-head { margin-bottom: 8px; }
 .page-head h1, .detail-head h2 { margin: 0; }
-.page-head h1 { font-size: 22px; }
-.page-head p, .detail-head p { margin: 5px 0 0; color: #6c7379; }
-.toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.page-head h1 { font-size: var(--zaohua-title-size); }
+.page-head p, .detail-head p { margin: 3px 0 0; color: #6c7379; }
+.toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
 .search-input { width: 330px; }
 .grade-select { width: 202px; }
 .element-select { width: 142px; }
@@ -796,10 +789,10 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
 .grade-rank { min-width: 2ch; color: #687076; font-variant-numeric: tabular-nums; text-align: right; }
 .grade-label i { display: inline-block; flex: none; width: 8px; height: 8px; border: 1px solid color-mix(in srgb, var(--grade-color) 78%, #000); border-radius: 50%; background: var(--grade-color); }
 .grade-filter-selection { display: inline-flex; gap: 6px; align-items: center; min-width: 0; }
-.grade-filter-meter { width: 108px; height: 25px; }
+.grade-filter-meter { width: 94px; height: 20px; }
 .grade-filter-option { gap: 10px; }
 .element-text { color: var(--element-color); font-weight: 600; white-space: nowrap; }
-.herb-grade-meter { width: 128px; height: 23px; }
+.herb-grade-meter { width: 112px; height: 20px; }
 .crafting-attributes { display: inline-flex; gap: 10px; white-space: nowrap; }
 .crafting-attribute { color: var(--element-color); font-weight: 600; }
 .crafting-attribute.negative { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
@@ -814,14 +807,14 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
 .herb-matrix thead tr:nth-child(2) th { top: 29px; }
 .herb-matrix .sticky-grade-rank { left: 0; min-width: 48px; width: 48px; z-index: 5; text-align: right; }
 .herb-matrix .sticky-grade-name { left: 48px; min-width: 92px; width: 92px; padding-right: 3px; padding-left: 3px; z-index: 5; background: #f7f8f6; white-space: nowrap; }
-.matrix-grade-meter { width: 100%; height: 24px; }
+.matrix-grade-meter { width: 100%; height: 20px; }
 .herb-matrix .matrix-price { width: 64px; padding-right: 5px; padding-left: 5px; white-space: nowrap; }
 .herb-matrix thead .sticky-grade-rank, .herb-matrix thead .sticky-grade-name { background: #f0f2ef; }
 .matrix-price-entry { display: block; }
 .matrix-price-entry small { display: block; overflow: hidden; color: #788086; font-size: 10px; text-overflow: ellipsis; }
-.shop-pool-cell { padding: 8px 10px !important; text-align: center !important; vertical-align: middle !important; background: #fff; }
+.shop-pool-cell { padding: 5px 7px !important; text-align: center !important; vertical-align: middle !important; background: #fff; }
 .shop-pool-cell strong, .shop-pool-cell span, .shop-pool-cell small { display: block; }
-.shop-pool-cell strong { color: #324d62; font-size: 14px; font-variant-numeric: tabular-nums; }
+.shop-pool-cell strong { color: #324d62; font-size: 13px; font-variant-numeric: tabular-nums; }
 .shop-pool-cell span { margin-top: 2px; color: #626b70; }
 .shop-pool-cell small { margin-top: 4px; color: #8a6a32; font-size: 10px; }
 .shop-pool-cell.empty { color: #a3a9a5; background: #fafbfa; }
@@ -844,33 +837,30 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
 .matrix-efficiency-line em { font-style: normal; }
 .matrix-efficiency-line i { color: #9aa09d; font-size: 10px; font-style: normal; font-weight: 400; }
 .herb-table { width: 100%; border-collapse: collapse; table-layout: auto; white-space: nowrap; }
-.herb-table th, .herb-table td { padding: 4px 11px; border-bottom: 1px solid #eceeec; text-align: left; vertical-align: middle; }
+.herb-table th, .herb-table td { padding: var(--zaohua-cell-padding-y) var(--zaohua-cell-padding-x); border-bottom: 1px solid #eceeec; text-align: left; vertical-align: middle; }
 .herb-table th { position: sticky; top: 0; z-index: 1; background: #f0f2ef; color: #555d61; font-size: 13px; font-weight: 600; }
 .sort-button { display: inline-flex; gap: 4px; align-items: center; padding: 0; border: 0; color: inherit; font: inherit; background: transparent; cursor: pointer; }
 .sort-button.active, .sort-button:hover { color: #356a91; }
 .sort-mark { width: 12px; color: #899095; text-align: center; }
 .sort-button.active .sort-mark { color: #356a91; }
-.herb-table tbody tr { cursor: pointer; font-size: 14px; }
+.herb-table tbody tr { cursor: pointer; font-size: 13px; }
 .herb-table tbody tr:hover { background: #f6f8f4; }
 .herb-table tbody tr.selected { background: #e9f1e7; }
 .herb-table .number-cell { text-align: right; font-variant-numeric: tabular-nums; }
 .number-column { width: 48px; text-align: right !important; }
 .icon-column, .icon-cell { width: 42px; padding: 2px 6px !important; text-align: center !important; }
-.icon-cell img { display: block; width: 32px; height: 32px; object-fit: contain; }
+.icon-cell img { display: block; width: 24px; height: 24px; object-fit: contain; }
 .fill-column { width: 100%; padding: 0 !important; }
-.pagination { flex: none; padding: 9px 10px; border-top: 1px solid #eceeec; }
+.pagination { flex: none; padding: 5px 8px; border-top: 1px solid #eceeec; }
 .empty-state, .detail-empty { padding: 28px; color: #8a9094; text-align: center; }
-.pane-resizer { display: flex; flex: none; align-items: center; justify-content: center; height: 18px; cursor: row-resize; }
-.pane-resizer span { width: 48px; height: 3px; border-radius: 2px; background: #cfd4d0; }
-.pane-resizer:hover span, .herb-page.resizing .pane-resizer span { background: #698663; }
-.detail-pane { flex: 1; min-height: 0; padding: 16px 18px; overflow: auto; border: 1px solid #d9ddda; background: #fff; }
-.detail-head { padding-bottom: 12px; border-bottom: 1px solid #eceeec; }
-.detail-head h2 { font-size: 19px; }
-.detail-title { display: flex; gap: 12px; align-items: center; }
-.detail-title > img { flex: none; width: 56px; height: 56px; object-fit: contain; }
-.detail-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); margin: 0; padding-top: 15px; }
-.detail-fields > dt, .detail-fields > dd { margin: 0; padding: 9px 0; border-bottom: 1px solid #eceeec; }
-.detail-fields > dt { padding-right: 28px; color: #4b524f; font-size: 14px; font-weight: 600; }
+.detail-pane { flex: 1; min-height: 0; padding: 10px 12px; overflow: auto; border: 1px solid #d9ddda; background: #fff; }
+.detail-head { padding-bottom: 7px; border-bottom: 1px solid #eceeec; }
+.detail-head h2 { font-size: 16px; }
+.detail-title { display: flex; gap: 8px; align-items: center; }
+.detail-title > img { flex: none; width: 40px; height: 40px; object-fit: contain; }
+.detail-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); margin: 0; padding-top: 6px; }
+.detail-fields > dt, .detail-fields > dd { margin: 0; padding: 6px 0; border-bottom: 1px solid #eceeec; }
+.detail-fields > dt { padding-right: 18px; color: #4b524f; font-size: 12px; font-weight: 600; }
 .efficiency-detail { display: flex; gap: 14px; align-items: baseline; }
 .efficiency-detail strong { min-width: 3ch; color: #324d62; font-variant-numeric: tabular-nums; }
 .efficiency-detail span { color: #747c80; font-size: 12px; }
@@ -880,7 +870,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
 .shape-name { color: #687076; }
 .recipe-links a { color: #356a91; text-decoration: none; }
 .recipe-links a:hover { text-decoration: underline; }
-.source-evidence { margin-top: 16px; padding-top: 11px; border-top: 1px solid #eceeec; color: #68706c; }
+.source-evidence { margin-top: 10px; padding-top: 7px; border-top: 1px solid #eceeec; color: #68706c; }
 .source-evidence summary { cursor: pointer; }
 .source-evidence dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 10px 0 0; font-size: 12px; }
 .source-evidence dt { color: #737a7e; }

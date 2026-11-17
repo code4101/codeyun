@@ -206,16 +206,7 @@ watch(activeTabId, id => {
 .notes-center :deep(.backend-filter-controls .el-button.is-circle) { width: 24px; padding: 0; }
 /* 覆盖分栏组件的 fill / flow 边距，避免其异步加载后恢复为 20px。 */
 .notes-center .notes-view :deep(.note-editor-pane .note-editor-content) { padding: 8px; }
-.notes-center :deep(.editor-header) { gap: 6px; margin-bottom: 8px; padding-bottom: 6px; }
-.notes-center :deep(.header-row) { gap: 6px; }
-.notes-center :deep(.title-input) { font-size: 15px; }
-.notes-center :deep(.readonly-title) { font-size: 18px; }
-.notes-center :deep(.meta-group),
-.notes-center :deep(.meta-actions-slot),
-.notes-center :deep(.inline-control),
-.notes-center :deep(.time-tag) { gap: 4px; }
-.notes-center :deep(.meta-actions-slot .el-button + .el-button) { margin-left: 0; }
-.notes-center :deep(.custom-fields-row) { margin-top: 0; }
+/* 正文属性区的间距与字段布局由 SharedNoteEditor 统一维护。 */
 .notes-center :deep(.year-event),
 .notes-center :deep(.year-more) { height: 20px; font-size: 11px; }
 .calendar-filter-tool { padding: 8px; min-width: 0; }

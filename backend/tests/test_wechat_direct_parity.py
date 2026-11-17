@@ -167,3 +167,26 @@ def test_delivery_confirmation_requires_all_parts_and_never_resends(tmp_path):
     store.reconcile_send(send['id'], sent=True, evidence='unique native source and text match')
     store.confirm_delivered_turn(turn['id'], evidence='complete body and attachments verified')
     assert store.turn(turn['id'])['status'] == 'replied' and len(relay.calls) == 1
+
+
+@pytest.mark.parametrize('body,allowed', [('结果\n• 完整', True), ('结果', False),
+                                        ('结果\n• 完整\n结果\n• 完整', False)])
+def test_confirm_staged_reply_after_historical_delivery_race(tmp_path, body, allowed):
+    from backend.core.messaging.wechat_direct.store import DirectStore
+    store = DirectStore(tmp_path / 'direct.sqlite')
+    store.ensure_chat('group', 0)
+    turn = store.begin_turn('group', session_id='session', seqs=[1], through_seq=1, prompt='request')
+    store.stage_reply(turn, text='结果\n- 完整', session_id='session', context={})
+    send = store.begin_send('group', body, kind='reply', turn_id=turn)
+    store.finish_turn(turn, status='failed', raw_text='结果\n- 完整',
+                      error='回复投递曾被中断；保留原文待核验，不重复发送')
+    store.finish_send(send, 'sent', {'server_id': 'verified'})
+    if allowed:
+        store.confirm_delivered_turn(turn, evidence='archive full body verified')
+        assert store.turn(turn)['status'] == 'replied'
+        assert store.turn(turn)['sent_text'] == body
+        assert len(store.sends(turn)) == 1
+    else:
+        with pytest.raises(ValueError):
+            store.confirm_delivered_turn(turn, evidence='not a complete unique delivery')
+        assert store.turn(turn)['status'] == 'failed'
