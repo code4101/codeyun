@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useUserStore } from '@/store/userStore'
-import type { PDFDocumentProxy, RenderTask, PageViewport } from 'pdfjs-dist'
+import type { RenderTask, PageViewport } from 'pdfjs-dist'
+import type { PdfReaderDocument } from './pdfSegmentDocument'
 import type { TextContent } from 'pdfjs-dist/types/src/display/api'
 import PdfPageCrop from './PdfPageCrop.vue'
 import type { PageCrop } from './pdfPageCrop'
 import PdfTextAnnotationLayer from './PdfTextAnnotationLayer.vue'
 import PdfPagePreview from './PdfPagePreview.vue'
-const props = defineProps<{ document: PDFDocumentProxy; page: number; pdfId: number; revision: string; width: number; height: number; zoom: string; active: boolean; cropEnabled: boolean }>()
+const props = defineProps<{ document: PdfReaderDocument; page: number; pdfId: number; revision: string; width: number; height: number; zoom: string; active: boolean; cropEnabled: boolean }>()
 const emit = defineEmits<{ crop: [crop: PageCrop]; size: [size: { width: number; height: number }]; 'text-ready': [root: HTMLElement | null]; scale: [percent: number]; 'load-error': [reason: unknown] }>()
 const canvas = ref<HTMLCanvasElement>()
 const viewport = shallowRef<PageViewport | null>(null)
@@ -31,16 +32,23 @@ watch(() => props.active, active => {
 const retry = ref(0)
 let version = 0
 let task: RenderTask | undefined
+let releasePage: (() => void) | undefined
 watch(() => [props.document, props.page, props.width, props.height, props.zoom, retry.value], async () => {
   const generation = ++version
   const previous = task
   previous?.cancel()
   if (previous) await previous.promise.catch(() => undefined)
   if (generation !== version) return
+  releasePage?.(); releasePage = undefined
   ready.value = false; error.value = ''; text.value = null; viewport.value = null
   try {
-    const page = await props.document.getPage(props.page)
-    if (generation !== version) return
+    const source = props.document, number = props.page
+    const pending = source.getPage(number)
+    let held = true
+    const release = () => { if (held) { held = false; source.releasePage?.(number) } }
+    releasePage = release
+    const page = await pending
+    if (generation !== version) { release(); return }
     const base = page.getViewport({ scale: 1 })
     emit('size', { width: base.width, height: base.height })
     const scale = /^\d+$/.test(props.zoom) ? Math.max(.25, Math.min(4, Number(props.zoom) / 100)) * 96 / 72
@@ -71,7 +79,7 @@ watch(() => [props.document, props.page, props.width, props.height, props.zoom, 
     }
   }
 }, { immediate: true, flush: 'post' })
-onBeforeUnmount(() => { version++; task?.cancel(); if (canvas.value) { canvas.value.width = 0; canvas.value.height = 0 } })
+onBeforeUnmount(() => { version++; task?.cancel(); releasePage?.(); if (canvas.value) { canvas.value.width = 0; canvas.value.height = 0 } })
 </script>
 <template>
   <PdfPageCrop :enabled="cropEnabled" :revision="viewport" @crop="emit('crop', $event)">

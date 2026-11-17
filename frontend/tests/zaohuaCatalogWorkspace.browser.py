@@ -1,4 +1,4 @@
-"""Catalog selection, docking persistence and mobile details on the managed DP browser.
+"""Catalog selection, docking persistence and real content allocation at every width.
 
 Run: uv run python frontend/tests/zaohuaCatalogWorkspace.browser.py
 Set ZAOHUA_WORKSPACE_URL to an origin (e.g. https://code4101.com) for release verification.
@@ -49,9 +49,11 @@ def main():
         viewport(1600, 1000)
         visit('furnaces?item_id=992471')
         assert tab.ele('css:[data-dock-tool=details] h2').text == '青木炉'
+        opened_width = tab.run_js("return document.querySelector('.catalog-list').getBoundingClientRect().width")
         rail = tab.ele('css:.dock-region.right .dock-rail button')
         rail.click()
         wait("document.querySelector('.dock-region.right button').getAttribute('aria-pressed')==='false'")
+        wait(f"document.querySelector('.catalog-list').getBoundingClientRect().width>{opened_width + 300}")
         # Clicking the already-selected row must reopen the tool.
         tab.ele('css:.catalog-list tr.selected').click()
         wait("document.querySelector('.dock-region.right button').getAttribute('aria-pressed')==='true'")
@@ -93,17 +95,21 @@ def main():
         wait("new URL(location.href).searchParams.has('recipe_id')")
         assert tab.ele('css:.dock-region.right button').attr('aria-pressed') == 'true'
 
-        # Phone presentation uses the framework's overlay; selecting reopens it after dismissal.
+        # Narrow catalogs stay docked: closing details gives height back to the list.
         viewport(480, 900)
         visit('furnaces')
-        wait("document.querySelector('.is-mobile-tools')")
+        assert not tab.run_js("return Boolean(document.querySelector('.is-mobile-tools'))")
         tab.ele('css:.catalog-list tbody tr').click()
-        wait("document.querySelector('.mobile-tool-overlay').getBoundingClientRect().height>0")
-        tab.ele('css:.mobile-tool-close').click()
-        wait("document.querySelector('.mobile-tool-overlay').getBoundingClientRect().height===0")
+        wait("document.querySelector('.dock-region.bottom button[aria-pressed=true]')")
+        opened_height = tab.run_js("return document.querySelector('.catalog-list').getBoundingClientRect().height")
+        assert tab.run_js('''const content=document.querySelector('.catalog-list').getBoundingClientRect();
+          const tool=document.querySelector('[data-dock-tool=details]').getBoundingClientRect();
+          return content.bottom<=tool.top && tool.height>100''')
+        tab.ele('css:.dock-region.bottom .dock-rail button').click()
+        wait(f"document.querySelector('.catalog-list').getBoundingClientRect().height>{opened_height + 100}")
         tab.ele('css:.catalog-list tr.selected').click()
-        wait("document.querySelector('.mobile-tool-overlay').getBoundingClientRect().height>0")
-        print('PASS: selection/deep links, reopen, drag to bottom, resize, restore, portrait and phone overlay')
+        wait(f"Math.abs(document.querySelector('.catalog-list').getBoundingClientRect().height-{opened_height})<1")
+        print('PASS: selection/deep links, reopen, drag, resize, restore, desktop width and narrow-screen height allocation')
     finally:
         try:
             wait("document.readyState !== 'loading'")

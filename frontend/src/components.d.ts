@@ -17,6 +17,7 @@ declare module 'vue' {
     AppDirectoryMenuNode: typeof import('./components/layout/AppDirectoryMenuNode.vue')['default']
     AttendanceFeedbackFormCard: typeof import('./components/attendance/AttendanceFeedbackFormCard.vue')['default']
     AttendanceFeedbackHistoryList: typeof import('./components/attendance/AttendanceFeedbackHistoryList.vue')['default']
+    AuthorContactDialog: typeof import('./components/author-contact/AuthorContactDialog.vue')['default']
     BatchNoteEditDialog: typeof import('./components/BatchNoteEditDialog.vue')['default']
     CustomNode: typeof import('./components/CustomNode.vue')['default']
     DockIcon: typeof import('./components/docking/DockIcon.vue')['default']

@@ -1,7 +1,7 @@
 <template>
   <div
     class="shared-note-editor"
-    :class="[`is-${effectiveEditorLayout}`, { 'is-readonly-presentation': readonlyPresentationActive, 'is-body-reading': bodyReadingActive }]"
+    :class="[`is-${effectiveEditorLayout}`, { 'is-readonly-presentation': readonlyPresentationActive, 'is-body-reading': bodyReadingActive, 'has-workspace-header': Boolean(props.headerTargets?.title && props.headerTargets?.actions) }]"
     @keydown.capture="handleLocalUndoRedoKeydown"
   >
     <div v-if="props.loading" class="state-line">
@@ -11,20 +11,25 @@
       <el-empty :description="props.emptyText || '未选择内容'" />
     </div>
     <div v-else class="panel-content" :class="`is-${effectiveEditorLayout}`">
-      <div v-if="!props.compact" class="editor-header" :class="{ 'is-properties-collapsed': !detailedHeaderActive }">
-        <div class="header-row primary-row">
+      <div v-if="!props.compact" class="editor-header" :class="{ 'is-properties-collapsed': !detailedHeaderActive, 'is-header-external': Boolean(props.headerTargets?.title && props.headerTargets?.actions), 'has-properties': detailedHeaderActive }">
+        <Teleport :to="props.headerTargets?.title || 'body'" :disabled="!props.headerTargets?.title">
+        <div class="header-row primary-row" :class="{ 'is-tool-title': Boolean(props.headerTargets?.title) }">
           <el-input
-            v-if="!readonlyPresentationActive && !bodyReadingActive"
+            v-if="props.headerTargets?.title ? toolTitleEditing : !readonlyPresentationActive && !bodyReadingActive"
+            ref="titleInput"
             v-model="currentNote.title"
             placeholder="节点标题"
             class="title-input"
             :readonly="titleReadonly"
             @focus="beginLocalEditHistory('title')"
             @input="handleTitleInput"
-            @blur="endLocalEditHistory"
+            @blur="finishTitleEdit"
+            @keydown.enter.prevent="finishTitleEdit"
           />
-          <h1 v-else class="readonly-title">{{ currentNote.title || '未命名文档' }}</h1>
+          <h1 v-else class="readonly-title" @mouseenter="showClippedHeaderTitle" @dblclick.stop="editToolTitle">{{ currentNote.title || '未命名文档' }}</h1>
         </div>
+        </Teleport>
+        <Teleport :to="props.headerTargets?.actions || 'body'" :disabled="!props.headerTargets?.actions">
         <div class="header-row editor-actions-row">
           <button
             v-if="detailedHeaderAvailable"
@@ -39,6 +44,7 @@
           </button>
           <div class="title-actions-group"><slot name="actions" :note="currentNote" :readonly="effectiveReadonly" /></div>
         </div>
+        </Teleport>
 
         <div v-if="detailedHeaderActive" class="header-row secondary-row">
           <div class="meta-group">
@@ -120,6 +126,24 @@
             @change="handleLifecycleStageChange"
           />
 
+          <div v-if="showCompletionProgressControl" class="inline-control property-field progress-control">
+            <span class="label">进度:</span>
+            <el-input
+              :model-value="completionProgressExpr"
+              size="small"
+              class="progress-expr-input"
+              placeholder="完成默认 1.00；可填写 0.41、41/83"
+              title="完成默认 1.00；可填写 0.41、41/83"
+              :readonly="effectiveReadonly"
+              @focus="beginLocalEditHistory('completion-progress')"
+              @update:model-value="handleCompletionProgressExprChange"
+              @blur="handleCompletionProgressExprEditBlur"
+            />
+          </div>
+
+        </div>
+
+        <div v-if="detailedHeaderActive" class="property-grid secondary-properties">
           <div class="inline-control property-field weight-control">
             <span class="label">权重:</span>
             <el-input-number
@@ -135,21 +159,6 @@
               v-model="currentNote.private_level" :min="0" :step="1" size="small"
               controls-position="right" class="private-level-control" :disabled="effectiveReadonly"
               @change="onPrivateLevelChange" @blur="onPrivateLevelBlur"
-            />
-          </div>
-
-          <div v-if="showCompletionProgressControl" class="inline-control property-field progress-control">
-            <span class="label">进度:</span>
-            <el-input
-              :model-value="completionProgressExpr"
-              size="small"
-              class="progress-expr-input"
-              placeholder="完成默认 1.00；可填写 0.41、41/83"
-              title="完成默认 1.00；可填写 0.41、41/83"
-              :readonly="effectiveReadonly"
-              @focus="beginLocalEditHistory('completion-progress')"
-              @update:model-value="handleCompletionProgressExprChange"
-              @blur="handleCompletionProgressExprEditBlur"
             />
           </div>
 
@@ -442,7 +451,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, h, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ArrowDown, ArrowRight, Calendar, Clock, Close, List, Loading, Plus } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import type { NoteNode } from '@/api/notes';
@@ -490,6 +499,9 @@ import {
   stripNoteSystemCustomFields,
 } from '@/utils/noteProgress';
 import { NOTE_WEIGHT_DEFAULT, NOTE_WEIGHT_MIN, normalizeNoteWeight } from '@/utils/noteWeight';
+import { noteWorkspaceOwner } from '@/utils/noteWorkspaceTabs';
+import { useUiBooleanPreference } from '@/utils/uiBooleanPreference';
+import type { NoteEditorHeaderTargets } from '@/utils/noteEditorHeader';
 import { useAutoSave, type AutoSaveDraftCandidate } from '@/utils/useAutoSave';
 import { submitConversationDraft } from '@/api/agentTasks';
 import { adoptSubmittedConversation, requestErrorText, type PlateDraftSubmission } from './agent-tasks/agentTaskModel';
@@ -514,6 +526,7 @@ const MarkdownEditor = defineAsyncComponent(() => import('./MarkdownEditor.vue')
 
 const props = defineProps<{
   modelValue?: NoteNode;
+  headerTargets?: NoteEditorHeaderTargets;
   loading?: boolean;
   readonly?: boolean;
   emptyText?: string;
@@ -580,22 +593,43 @@ const CUSTOM_FIELDS_COLLAPSED_EVENT = 'codeyun:note-editor-custom-fields-collaps
 const smartTimeInputStyle = { width: '88px' } as const;
 
 const currentNote = ref<NoteNode | undefined>();
+function showClippedHeaderTitle(event: MouseEvent) {
+  const element = event.currentTarget as HTMLElement;
+  if (element.scrollWidth > element.clientWidth) element.title = currentNote.value?.title || '';
+  else element.removeAttribute('title');
+}
 const saveStatus = ref<'saved' | 'saving' | 'unsaved'>('saved');
 const showHistory = ref(false);
 const showHelpDialog = ref(false);
 const historyButtonType = computed<'primary' | undefined>(() => showHistory.value ? 'primary' : undefined);
 const effectiveReadonly = computed(() => Boolean(props.readonly) || currentNote.value?.can_edit === false);
 const titleReadonly = computed(() => effectiveReadonly.value || Boolean(props.lockTitle));
+const toolTitleEditing = ref(false);
+const titleInput = ref<{ focus: () => void; select: () => void } | null>(null);
+async function editToolTitle() {
+  if (!props.headerTargets?.title || titleReadonly.value) return;
+  toolTitleEditing.value = true;
+  await nextTick();
+  titleInput.value?.focus();
+  titleInput.value?.select();
+}
+function finishTitleEdit() {
+  endLocalEditHistory();
+  toolTitleEditing.value = false;
+}
+// 草稿使用字符串 ID，保存响应可能返回数字；同一文档的保存回写不能结束改名。
+watch(() => String(props.modelValue?.id ?? ''), () => { toolTitleEditing.value = false; });
 const nodeTypeReadonly = computed(() => effectiveReadonly.value || Boolean(props.lockNodeType));
 const formReadonly = computed(() => effectiveReadonly.value || Boolean(props.lockNoteForm));
 const resolvedShowPrivateToggle = computed(() => Boolean(props.showPrivateToggle));
 const readonlyPresentationActive = computed(() => Boolean(props.readonlyPresentation) && effectiveReadonly.value);
 const bodyReadingActive = computed(() => Boolean(props.bodyReading));
-const detailedHeaderAvailable = computed(() => !readonlyPresentationActive.value && !bodyReadingActive.value && !props.compact);
-// 每次打开节点以正文为主；同一节点的自动保存不改变展开状态。
-const propertiesExpanded = ref(false);
+const detailedHeaderAvailable = computed(() => !readonlyPresentationActive.value && !props.compact);
+let preferenceOwner = 'local';
+try { preferenceOwner = noteWorkspaceOwner(undefined, globalThis.localStorage.getItem('token')); } catch { /* Local-only fallback. */ }
+// 展开是用户偏好，不随节点、编辑器重建或正文阅读模式自动重置。
+const propertiesExpanded = useUiBooleanPreference(`codeyun.note-editor.properties-expanded.v1:${preferenceOwner}`);
 const detailedHeaderActive = computed(() => detailedHeaderAvailable.value && propertiesExpanded.value);
-watch(() => props.modelValue?.id, () => { propertiesExpanded.value = false; });
 const isReady = computed(() => !!currentNote.value && currentNote.value.content !== undefined);
 const currentPrimaryType = computed(() => derivePrimaryNodeType(
   currentNote.value?.note_categories,
@@ -2073,6 +2107,13 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .panel-content.is-flow{flex:none;overflow:visible}
 .editor-header{display:flex;flex-direction:column;gap:10px;margin-bottom:12px;padding-bottom:0;container-type:inline-size;container-name:note-properties}
 .editor-header.is-properties-collapsed{gap:4px;margin-bottom:8px}
+.editor-header.is-header-external{margin:0;padding:0;border:0}
+.editor-header.is-header-external.has-properties{margin-bottom:12px}
+.editor-header.is-header-external .secondary-row{border-top:0;padding-top:0}
+.primary-row.is-tool-title{width:100%;max-width:100%;min-width:0;overflow:hidden;flex-wrap:nowrap}
+.is-tool-title .readonly-title{font-size:13px;font-weight:600;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:clip}
+.is-tool-title .title-input{font-size:13px}
+.is-tool-title .title-input :deep(.el-input__wrapper){min-height:26px}
 .properties-toggle{display:inline-flex;align-items:center;gap:3px;flex:none;padding:3px 5px;border:0;border-radius:3px;background:transparent;color:var(--el-text-color-secondary);font:inherit;font-size:12px;cursor:pointer}
 .properties-toggle:hover{color:var(--el-color-primary);background:var(--el-fill-color-light)}
 .header-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -2092,20 +2133,29 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .updated-time-tag{display:grid;grid-template-columns:52px auto;gap:8px;font-size:11px}
 /* 日期组件根节点不携带宿主 scope，通过容器穿透，覆盖其默认的 220px。 */
 .start-time-tag :deep(.start-date-picker.el-date-editor){width:124px;flex:0 0 124px;margin-left:0}
-.property-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
-.property-field{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;align-items:center;min-width:0}
-.category-field,.progress-control{grid-column:1 / -1}
+.property-grid{display:grid;grid-template-columns:repeat(4,max-content);justify-content:start;gap:6px 12px;max-width:100%}
+.secondary-properties{grid-template-columns:repeat(2,max-content)}
+.property-field{display:flex;gap:6px;align-items:center;min-width:0;flex-wrap:nowrap}
+.property-grid .progress-expr-input{width:76px}
+.property-grid .weight-value-input,.property-grid .private-level-control{width:72px}
 .property-field :deep(.label-row){gap:4px;min-width:0}
 .property-field :deep(.field-label){color:#7b8492}
-.property-field :deep(.selector-trigger){min-width:0;box-sizing:border-box;width:100%;height:26px;padding:0 8px}
+.property-field :deep(.selector-trigger){min-width:0;box-sizing:border-box;width:max-content;max-width:132px;height:26px;padding:0 8px;gap:6px}
+.property-field :deep(.label-row){flex:none}
+.property-field :deep(.trigger-text){margin-right:0}
 .property-grid :deep(.el-input__wrapper){min-height:26px;box-sizing:border-box}
 .property-grid :deep(.el-input-number){height:26px;line-height:24px}
 .meta-actions-slot{flex-wrap:nowrap;gap:6px;border-top:1px solid #e8ebef;padding-top:10px}
 .meta-actions-slot :deep(.el-button){margin-left:0;height:26px;padding:0 9px;font-size:12px}
 .custom-fields-row{display:flex;flex-direction:column;gap:4px;margin-top:0;border-top:1px solid #e8ebef;padding-top:8px}.custom-fields-row.is-collapsed{gap:0}.custom-fields-label{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:26px}
 .history-toggle :deep(.el-button){height:24px;padding:0 8px}
+@container note-properties (max-width:540px){
+  .property-grid:not(.secondary-properties){grid-template-columns:repeat(2,max-content)}
+}
+@container note-properties (max-width:320px){
+  .property-grid:not(.secondary-properties){grid-template-columns:max-content}
+}
 @container note-properties (max-width:300px){
-  .property-grid{grid-template-columns:minmax(0,1fr)}
   .secondary-row .start-time-tag{grid-template-columns:52px minmax(0,1fr)}
   .start-time-tag :deep(.smart-time-input){grid-column:2}
   .meta-actions-slot{flex-wrap:wrap}
@@ -2178,7 +2228,7 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 :global(.draft-diff-more),:global(.draft-diff-empty){padding:8px 10px;color:#909399;font-size:12px}
 .shared-note-editor.is-readonly-presentation .editor-header{margin-bottom:8px;padding-bottom:0;border-bottom:none}
 .shared-note-editor.is-body-reading .editor-header{margin-bottom:5px;padding-bottom:0;border-bottom:none}
-.shared-note-editor.is-body-reading .panel-content.is-fill{min-height:0;flex:0 0 auto}
+.shared-note-editor.is-body-reading .panel-content.is-fill{min-height:0;flex:1 0 auto}
 .shared-note-editor.is-readonly-presentation :deep(.editor-container){border:0;cursor:default}
 .shared-note-editor.is-readonly-presentation :deep(.w-e-text-container){background:transparent !important}
 .shared-note-editor.is-readonly-presentation :deep(.w-e-text-container [data-slate-editor]){padding-top:8px}

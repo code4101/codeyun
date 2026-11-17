@@ -1,5 +1,5 @@
 /** Calendar-only presentation: ordered packing and optical progress, never stored data. */
-export interface CompactItem { id: string; title: string; height: number; fontSize: number; badge: boolean }
+export interface CompactItem { id: string; title: string; height: number; fontSize: number; badge: boolean; weight?: number }
 export interface CompactPlacement { id: string; x: number; y: number; width: number; height: number }
 interface Plan { height: number; loss: number; compressed: number; items: CompactPlacement[] }
 const GAP = 3;
@@ -28,6 +28,8 @@ function packDay(items: CompactItem[], width: number, penalty: number): Plan {
     let best: Step | undefined;
     for (let count = 1; count <= Math.min(6, items.length - i); count++) {
       if (!Number.isFinite(penalty) && count > 1) break;
+      // 有权重的项目保留完整一行；只在相邻的零权重碎片之间合排。
+      if (count > 1 && items.slice(i, i + count).some(item => (item.weight ?? 0) > 0)) break;
       const group = metrics.slice(i, i + count);
       const available = width - GAP * (count - 1);
       const minimum = group.reduce((sum, item) => sum + item.minimum, 0);

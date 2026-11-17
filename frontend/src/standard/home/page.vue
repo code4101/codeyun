@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { Link, Message } from '@element-plus/icons-vue';
-import { useFeatureAccessStore } from '@/store/featureAccessStore';
-
-const featureAccessStore = useFeatureAccessStore();
+import { openAuthorContact } from '@/components/author-contact/useAuthorContact';
 </script>
 
 <template>
@@ -15,10 +13,10 @@ const featureAccessStore = useFeatureAccessStore();
           <el-icon class="link-icon"><Link /></el-icon>
           GitHub
         </el-link>
-        <router-link v-if="featureAccessStore.isAllowed('author-contact') && featureAccessStore.getItem('author-contact')?.visible !== false" to="/contact-author" class="home-link contact-link">
+        <button type="button" class="home-link contact-link" @click="openAuthorContact">
           <el-icon class="link-icon"><Message /></el-icon>
           联系作者
-        </router-link>
+        </button>
       </div>
       <p class="disclaimer">免责声明：本站为个人实验项目，不对数据隐私及备份安全负责。请勿存储敏感信息，并定期自行备份。</p>
     </div>
@@ -67,6 +65,11 @@ const featureAccessStore = useFeatureAccessStore();
 }
 
 .contact-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
   color: var(--el-color-primary);
   text-decoration: none;
 }

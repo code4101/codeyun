@@ -4,12 +4,7 @@
     <NoteWorkspaceDock :dock="dock" :active-tab-id="activeTabId">
       <template #content-header>
         <EditorTabs :tabs="workspaceTabs" :active="activeTabId" label="日记视图"
-          @activate="noteStore.setActiveTab" @close="noteStore.removeTab" @move="moveTab">
-          <template #actions>
-            <el-button class="filter-toggle" size="small" text :icon="Filter"
-              :disabled="!activeTab || activeTab.type === 'timeline'" @click="dock.toggle('filters')">筛选</el-button>
-          </template>
-        </EditorTabs>
+          @activate="noteStore.setActiveTab" @close="noteStore.removeTab" @move="moveTab" />
       </template>
       <template #views>
         <nav class="view-launcher" aria-label="打开视图">
@@ -37,7 +32,6 @@
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
-import { Filter } from '@element-plus/icons-vue';
 import { useNoteStore, type NoteProgramRule, type TabState } from '@/api/notes';
 import NoteWorkspaceDock from './NoteWorkspaceDock.vue';
 import { useDockLayout } from '@/components/docking/useDockLayout';
@@ -197,7 +191,6 @@ watch(activeTabId, id => {
   overflow: hidden; background: var(--reader-content);
 }
 .notes-view { display: flex; flex-direction: column; flex: 1; height: 100%; min-height: 0; min-width: 0; overflow: hidden; }
-.filter-toggle { margin: 2px 6px; }
 .notes-center :deep(.workspace-menu) { --el-menu-horizontal-height: 26px; }
 .notes-center :deep(.workspace-menu .el-sub-menu__title),
 .notes-center :deep(.workspace-menu .el-menu-item) { height: 26px; line-height: 26px; font-size: 12px; }

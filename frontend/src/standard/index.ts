@@ -26,10 +26,13 @@ export const standardPageRegistry: AppPageDefinition[] = [
     permissionKey: 'home',
   },
   {
-    routeName: 'AuthorContact',
-    canonicalPath: '/contact-author',
+    routeName: 'AuthorIntroduction',
+    canonicalPath: '/about-author',
     component: () => import('./author-contact/page.vue'),
     permissionKey: 'author-contact',
+    menuPath: null,
+    requiresAuth: true,
+    requiresAdmin: true,
   },
   {
     routeName: 'FanxiuWiki',

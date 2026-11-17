@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { PDFDocumentProxy } from 'pdfjs-dist'
+import type { PdfReaderDocument } from './pdfSegmentDocument'
 import { FULL_PAGE, type PageCrop } from './pdfPageCrop'
 import PdfContinuousPage from './PdfContinuousPage.vue'
 import PdfPagePreview from './PdfPagePreview.vue'
 import PdfPageCrop from './PdfPageCrop.vue'
-const props = defineProps<{ document: PDFDocumentProxy | null; pdfId: number; revision: string; start: number; end: number; page: number; zoom: string; cropEnabled: boolean; pageSize?: { width: number; height: number } }>()
+const props = defineProps<{ document: PdfReaderDocument | null; pdfId: number; revision: string; start: number; end: number; page: number; zoom: string; cropEnabled: boolean; pageSize?: { width: number; height: number } }>()
 const emit = defineEmits<{ page: [page: number]; 'text-ready': [root: HTMLElement | null]; scale: [percent: number]; 'load-error': [reason: unknown] }>()
 const root = ref<HTMLElement>()
 const near = ref(new Set<number>())

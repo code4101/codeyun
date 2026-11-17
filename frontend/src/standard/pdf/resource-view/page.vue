@@ -297,7 +297,6 @@ import {
   type PageViewport,
   getDocument,
   type PDFDocumentLoadingTask,
-  type PDFDocumentProxy,
   type RenderTask,
 } from 'pdfjs-dist';
 import type { TextContent } from 'pdfjs-dist/types/src/display/api';
@@ -312,6 +311,7 @@ import PdfBookOcrControl from './PdfBookOcrControl.vue';
 import { useUserStore } from '@/store/userStore';
 import { readPdfBinary, writePdfBinary, deletePdfBinary } from './pdfBinaryCache';
 import { cacheDownloadedPdf } from './pdfDownloadCache';
+import { createPdfSegmentDocument, type PdfReaderDocument } from './pdfSegmentDocument';
 import PdfTextAnnotationLayer from './PdfTextAnnotationLayer.vue';
 import PdfPagePreview from './PdfPagePreview.vue';
 import {
@@ -324,6 +324,8 @@ import {
   type PdfOutlineEntry,
   clearMyPdfPageNotes,
   fetchPdfContentUrl,
+  fetchPdfReadingManifest,
+  fetchPdfReadingSegments,
   fetchPdfDocument,
   fetchPdfPageNote,
   updatePdfAccess,
@@ -467,13 +469,14 @@ const accessInfo = ref<PdfAccessResponse | null>(null);
 const publicShareEnabled = ref(false);
 const stageRef = ref<HTMLElement | null>(null);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
-const pdfDocument = shallowRef<PDFDocumentProxy | null>(null);
+const pdfDocument = shallowRef<PdfReaderDocument | null>(null);
 const pdfTextContent = shallowRef<TextContent | null>(null);
 const pdfTextViewport = shallowRef<PageViewport | null>(null);
 
 let resizeObserver: ResizeObserver | null = null;
 let loadingTask: PDFDocumentLoadingTask | null = null;
 let renderTask: RenderTask | null = null;
+let releaseRenderedPage: (() => void) | undefined;
 let renderVersion = 0;
 let outlineLoadVersion = 0;
 let pageNoteLoadVersion = 0;
@@ -607,6 +610,7 @@ async function destroyPdfRuntime() {
     renderTask.cancel();
     renderTask = null;
   }
+  releaseRenderedPage?.(); releaseRenderedPage = undefined;
   const oldTask = loadingTask;
   const oldDocument = pdfDocument.value;
   loadingTask = null;
@@ -704,6 +708,8 @@ async function setZoomValue(nextZoom: string, anchor: ZoomAnchor | null = null) 
 
 async function renderCurrentPage(options?: { persist?: boolean }) {
   await nextTick();
+  // Whole-file and segmented sources share the same global page lifecycle.
+  releaseRenderedPage?.(); releaseRenderedPage = undefined;
   // 双页由 PdfFacingPages 自己渲染；退出单页时取消旧 canvas 任务，
   // 避免残留的 busy 状态阻止双页翻页，并继续保存双页阅读进度。
   if (immersive.value && pageColumns.value === 2) {
@@ -737,7 +743,12 @@ async function renderCurrentPage(options?: { persist?: boolean }) {
   pdfTextContent.value = null;
   pdfTextViewport.value = null;
   try {
-    const page = await documentProxy.getPage(targetPage);
+    const requested = documentProxy.getPage(targetPage);
+    let held = true;
+    const release = () => { if (held) { held = false; documentProxy.releasePage?.(targetPage); } };
+    releaseRenderedPage = release;
+    const page = await requested;
+    if (version !== renderVersion) { release(); return; }
     if (version !== renderVersion) return;
 
     const baseViewport = page.getViewport({ scale: 1 });
@@ -980,6 +991,25 @@ async function loadFreshContent() {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       if (generation !== documentLoadVersion) return;
+      const manifest = await fetchPdfReadingManifest(id);
+      if (generation !== documentLoadVersion) return;
+      if (manifest.mode === 'segments') {
+        void destroyPdfRuntime();
+        contentRecovery.reset();
+        contentUrl.value = '';
+        pdfDocument.value = createPdfSegmentDocument(manifest.page_count, manifest.block_pages,
+          page => fetchPdfReadingSegments(id, page),
+          segment => getDocument({ url: segment.url,
+            httpHeaders: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+            disableStream: true, disableAutoFetch: true, rangeChunkSize: 256 * 1024,
+            useSystemFonts: true, wasmUrl: PDFJS_WASM_URL,
+          }));
+        pageCount.value = manifest.page_count;
+        currentPage.value = clampPage(currentPage.value);
+        contentLoading.value = false;
+        await renderCurrentPage({ persist: false });
+        return;
+      }
       const result = await fetchPdfContentUrl(id);
       if (generation !== documentLoadVersion) return;
       contentUrl.value = result.url;

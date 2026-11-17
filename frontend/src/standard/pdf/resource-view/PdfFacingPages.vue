@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import type { PDFDocumentProxy } from 'pdfjs-dist'
+import type { PdfReaderDocument } from './pdfSegmentDocument'
 import PdfContinuousPage from './PdfContinuousPage.vue'
 import { spreadStart } from '../library/readerPresentation'
 
-const props = defineProps<{ document: PDFDocumentProxy; pdfId: number; revision: string; page: number; cropEnabled: boolean }>()
+const props = defineProps<{ document: PdfReaderDocument; pdfId: number; revision: string; page: number; cropEnabled: boolean }>()
 const emit = defineEmits<{ 'text-ready': [root: HTMLElement | null]; scale: [percent: number]; 'load-error': [reason: unknown] }>()
 const root = ref<HTMLElement>()
 const size = ref({ width: 700, height: 800 })

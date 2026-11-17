@@ -452,6 +452,18 @@ export async function fetchPdfContentUrl(pdfId: number) {
   return response.data;
 }
 
+export interface PdfReadingManifest {
+  mode: 'original' | 'segments'; page_count: number; revision: string;
+  block_pages: number; target_bytes: number; max_bytes: number;
+}
+export async function fetchPdfReadingManifest(pdfId: number) {
+  return (await api.get<PdfReadingManifest>(`/pdf-documents/${pdfId}/reading-manifest`)).data;
+}
+export async function fetchPdfReadingSegments(pdfId: number, page: number) {
+  return (await api.get<import('@/standard/pdf/resource-view/pdfSegmentDocument').PdfReadingSegment[]>(
+    `/pdf-documents/${pdfId}/reading-segments`, { params: { page } })).data;
+}
+
 export async function fetchPdfPagePreview(pdfId: number, pageNumber: number, signal?: AbortSignal) {
   const response = await api.get<Blob>(`/pdf-documents/${pdfId}/pages/${pageNumber}/preview`, {
     responseType: 'blob',

@@ -552,3 +552,47 @@ def get_pdf_document_text_stats(pdf_id: int, session: Session, current_user: Use
         return get_pdf_ocr_text_stats(path, pdf_visual_revision(document))
 
 
+def get_pdf_reading_manifest(pdf_id: int, session: Session, current_user: User | None) -> dict:
+    """Resolve a reading source without opening/downloading the archive in the client."""
+    from backend.core.library.pdf_segments import PdfSegmentPolicy
+    from backend.core.library.pdf_ocr import pdf_visual_revision
+    document, _ = _get_pdf_document_or_404(session, current_user, pdf_id)
+    _ensure_pdf_metadata(session, [document])
+    count = int(document.metadata_json.get("page_count") or 0)
+    policy = PdfSegmentPolicy()
+    size = int(document.size_bytes or 0)
+    segmented = document.source_entry_id == PDF_HOSTED_ENTRY_ID and size >= policy.threshold_bytes and count > 1
+    return {"mode": "segments" if segmented else "original", "page_count": count,
+            "revision": pdf_visual_revision(document), "block_pages": policy.page_span(size, count),
+            "target_bytes": policy.target_bytes, "max_bytes": policy.max_bytes}
+
+
+def get_pdf_reading_segments(pdf_id: int, page: int, session: Session, current_user: User | None) -> list[dict]:
+    """Authorize and lazily materialize the capacity-based block around a global page."""
+    from backend.core.library.pdf_segments import PdfSegmentStore
+    from backend.core.library.pdf_ocr import pdf_visual_revision
+    document, _ = _get_pdf_document_or_404(session, current_user, pdf_id)
+    if document.source_entry_id != PDF_HOSTED_ENTRY_ID:
+        raise HTTPException(422, "阅读分片暂仅支持已上传的 PDF")
+    _ensure_pdf_metadata(session, [document])
+    count = int(document.metadata_json.get("page_count") or 0)
+    if not 1 <= page <= count:
+        raise HTTPException(404, "PDF 页面不存在")
+    revision = pdf_visual_revision(document)
+    store = PdfSegmentStore(get_settings().data_dir / "library-reading" / "pdf-segments-v1")
+    parts = store.prepare(_resolve_hosted_pdf_path(document), revision, count, page)
+    return [{**part, "revision": revision} for part in parts]
+
+
+def get_pdf_reading_segment_content(pdf_id: int, start: int, end: int, revision: str,
+                                    session: Session, current_user: User | None) -> Path:
+    """Return only a segment from the provider's validated plan, never arbitrary slices."""
+    parts = get_pdf_reading_segments(pdf_id, start, session, current_user)
+    if parts[0]["revision"] != revision:
+        raise HTTPException(409, "PDF 内容已变化，请重新打开图书")
+    part = next((p for p in parts if p["start"] == start and p["end"] == end), None)
+    if part is None:
+        raise HTTPException(404, "PDF 阅读分片不存在")
+    return part["path"]
+
+

@@ -23,7 +23,9 @@ defineExpose({ openDetails: () => dock.open('details') })
 </script>
 
 <template>
-  <DockWorkspace class="catalog-workspace" :dock="dock" content-scroll="hidden">
+  <!-- Catalogs keep list and details in the same layout even on narrow screens.
+       The default portrait placement is bottom; saved docking choices remain authoritative. -->
+  <DockWorkspace class="catalog-workspace" :dock="dock" :mobile-tools="false" content-scroll="hidden">
     <div class="catalog-list"><slot /></div>
     <template #details><div class="catalog-detail"><slot name="details" /></div></template>
   </DockWorkspace>

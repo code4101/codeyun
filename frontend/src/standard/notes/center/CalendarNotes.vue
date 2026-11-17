@@ -1827,7 +1827,7 @@ const compactMonthPlans = computed(() => {
     const week = days.slice(i, i + 7);
     const plans = compactCalendarWeek(week.map(day => getNotesForDay(day.date).map(note => {
       const meta = getNoteRenderMeta(note);
-      return { id: String(note.id), title: note.title || '', height: meta.height, fontSize: meta.fontSize,
+      return { id: String(note.id), title: note.title || '', weight: Number(note.weight ?? 0), height: meta.height, fontSize: meta.fontSize,
         badge: ['document', 'memo', 'music', 'video', 'game', 'book'].includes(note.note_form || '') };
     })), compactDayWidth.value);
     week.forEach((day, index) => result.set(day.dateStr, {

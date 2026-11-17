@@ -9,7 +9,7 @@
 
     <el-popover
       placement="bottom-start"
-      :width="456"
+      :width="340"
       trigger="click"
       popper-class="note-type-selector-popper"
       v-model:visible="popoverVisible"
@@ -28,19 +28,12 @@
       </template>
 
       <div class="selector-panel">
-        <div class="selector-caption">每行选择一个分类并设置权重。</div>
-        <div class="mix-preview" :title="mixedColorTooltip">
-          <span class="mix-preview-label">混色映射</span>
-          <div class="mix-preview-value">
-            <span class="mix-preview-swatch" :style="{ backgroundColor: mixedColorHex }" />
-            <div class="mix-preview-text">
-              <span class="mix-preview-primary">{{ mixedColorPrimaryText }}</span>
-              <span class="mix-preview-secondary">{{ mixedColorSecondaryText }}</span>
-            </div>
-          </div>
+        <div v-if="showCategoryPicker" class="category-options" role="group" aria-label="选择类别">
+          <button v-for="option in pickerOptions" :key="option.id" type="button"
+            class="category-option" :style="getChipStyle(option.id)"
+            @click="selectCategory(option.id)">{{ option.label }}</button>
         </div>
-
-        <div class="selected-list">
+        <div v-if="!isUncategorized" class="selected-list">
           <div v-for="item in sortedValue" :key="item.key" class="selected-row">
             <el-select
               :model-value="item.key"
@@ -75,13 +68,12 @@
           </div>
         </div>
 
-        <div class="add-section">
+        <div v-if="!isUncategorized && !addingCategory" class="add-section">
           <el-button
             size="small"
             plain
             :icon="Plus"
             :disabled="!canAddCategory"
-            :title="canAddCategory ? '添加一条未分类' : '请先为现有的未分类行选择类别'"
             class="add-type-button"
             @click="addCategory"
           >
@@ -90,7 +82,11 @@
         </div>
 
         <div class="panel-footer">
-          <span>未分类没有颜色；其他分类颜色按权重混合。</span>
+          <span v-if="!isUncategorized" class="mix-preview" :title="mixedColorTooltip">
+            <span class="mix-preview-swatch" :style="{ backgroundColor: mixedColorHex }" />
+            <span class="mix-preview-primary">{{ mixedColorPrimaryText }}</span>
+            <span v-if="hasColorContribution" class="mix-preview-secondary">{{ mixedColorHex }}</span>
+          </span>
           <el-button size="small" plain @click="managerVisible = true">管理分类</el-button>
         </div>
       </div>
@@ -137,6 +133,7 @@ const emit = defineEmits<{
 
 const popoverVisible = ref(false);
 const managerVisible = ref(false);
+const addingCategory = ref(false);
 const replaceDropdownColumns = ref(1);
 const options = computed(() => getOrderedNodeTypes());
 const fallbackType = computed(() => NOTE_CATEGORY_UNCATEGORIZED);
@@ -147,8 +144,11 @@ const sortedValue = computed(() => normalizedValue.value
     if (right.weight !== left.weight) return right.weight - left.weight;
     return left.originalIndex - right.originalIndex;
   }));
-const availableOptions = computed(() => options.value.filter(item => !isSelected(item.id)));
-const canAddCategory = computed(() => availableOptions.value.some(item => item.id === NOTE_CATEGORY_UNCATEGORIZED));
+// “未分类”是空态；只有已有真实分类时，才进入权重与多分类编辑。
+const isUncategorized = computed(() => normalizedValue.value.every(item => item.key === NOTE_CATEGORY_UNCATEGORIZED));
+const pickerOptions = computed(() => options.value.filter(item => item.id !== NOTE_CATEGORY_UNCATEGORIZED && !isSelected(item.id)));
+const canAddCategory = computed(() => pickerOptions.value.length > 0);
+const showCategoryPicker = computed(() => isUncategorized.value || addingCategory.value);
 const hasColorContribution = computed(() => normalizedValue.value.some(item => (
   item.key !== NOTE_CATEGORY_UNCATEGORIZED && item.weight > 0
 )));
@@ -166,13 +166,6 @@ const mixedColorHex = computed(() => (
 ));
 const mixedStandardColor = computed(() => resolveMappedStandardColor(mixedColorHex.value, { range: 2, method: 'cie76' }));
 const mixedColorPrimaryText = computed(() => hasColorContribution.value ? mixedStandardColor.value.displayName : '无颜色');
-const mixedColorSecondaryText = computed(() => (
-  !hasColorContribution.value
-    ? '未分类'
-    : mixedStandardColor.value.hex === mixedColorHex.value
-    ? mixedColorHex.value
-    : `${mixedColorHex.value} -> ${mixedStandardColor.value.hex}`
-));
 const mixedColorTooltip = computed(() => {
   if (!hasColorContribution.value) return '当前分类没有颜色';
   const color = mixedStandardColor.value;
@@ -224,7 +217,7 @@ onMounted(() => {
 });
 
 watch(popoverVisible, value => {
-  if (!value) return;
+  if (!value) { addingCategory.value = false; return; }
   // The backend palette is authoritative. Refresh when the user opens the
   // selector so every currently available category and its latest color show.
   ensureNoteTypePaletteLoaded(true).catch(error => {
@@ -282,9 +275,17 @@ const getChipSelectStyle = (typeKey: string) => {
 
 const addCategory = () => {
   if (props.disabled || !canAddCategory.value) return;
-  const next = [...normalizedValue.value];
-  next.push({ key: NOTE_CATEGORY_UNCATEGORIZED, weight: 100 });
+  addingCategory.value = true;
+};
+
+const selectCategory = (key: string) => {
+  if (props.disabled || !pickerOptions.value.some(item => item.id === key)) return;
+  const firstCategory = isUncategorized.value;
+  const next = normalizedValue.value.filter(item => item.key !== NOTE_CATEGORY_UNCATEGORIZED);
+  next.push({ key, weight: 100 });
   emitValue(normalizeNoteTypeAssignments(next, fallbackType.value));
+  addingCategory.value = false;
+  if (firstCategory) popoverVisible.value = false;
 };
 
 const updateWeight = (typeKey: string, value: unknown) => {
@@ -329,20 +330,21 @@ const handleReplaceSelectVisibleChange = (currentKey: string, visible: boolean) 
 .selector-trigger{display:flex;align-items:center;justify-content:space-between;padding:0 10px;height:28px;border-radius:4px;cursor:pointer;font-size:12px;min-width:150px;transition:all .2s;user-select:none}
 .selector-trigger:hover{filter:brightness(.97)}.selector-trigger.is-disabled{cursor:not-allowed;opacity:.6}.selector-trigger.is-disabled:hover{filter:none}
 .trigger-text{margin-right:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.selector-panel{display:flex;flex-direction:column;gap:12px}
-.selector-caption{font-size:12px;color:#909399;line-height:1.4}
-.mix-preview{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid #ebeef5;border-radius:8px;background:#f8fafc}
-.mix-preview-label{flex:none;font-size:12px;color:#7a8799;white-space:nowrap}
-.mix-preview-value{display:flex;align-items:center;gap:8px;min-width:0}
-.mix-preview-swatch{flex:none;width:16px;height:16px;border-radius:999px;border:1px solid rgba(15,23,42,.12);box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
-.mix-preview-text{display:flex;flex-direction:column;gap:2px;min-width:0}
-.mix-preview-primary,.mix-preview-secondary{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mix-preview-primary{font-size:12px;line-height:1.25;color:#243046;font-weight:600}
-.mix-preview-secondary{font-size:11px;line-height:1.2;color:#7a8799}
+.selector-panel{display:flex;flex-direction:column;gap:8px}
+.category-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-height:320px;overflow-y:auto}
+.category-option{min-width:0;padding:6px 8px;border-radius:4px;text-align:left;font:inherit;font-size:12px;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:clip}
+.category-option:hover{filter:brightness(.96)}
+.category-option:focus-visible{outline:2px solid var(--el-color-primary);outline-offset:-2px}
+.mix-preview{display:inline-flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
+.mix-preview-swatch{flex:none;width:12px;height:12px;border-radius:50%;border:1px solid #0f172a20}
+.mix-preview-primary{font-size:12px;color:#606266}
+.mix-preview-secondary{font-size:11px;color:#909399}
+:global(.note-type-selector-popper){max-width:calc(100vw - 24px)}
 .add-section{display:flex;flex-direction:column;gap:8px}
 .add-type-button{width:100%}
 .selected-list{display:flex;flex-direction:column;gap:8px}
-.selected-row{display:grid;grid-template-columns:minmax(0,1fr) 110px 28px;align-items:center;gap:8px}
+.selected-row{display:grid;grid-template-columns:minmax(0,1fr) 88px 24px;align-items:center;gap:8px}
+.selected-row > .el-button{width:24px;min-width:0;padding:0}
 .selected-type-select{width:100%}
 .selected-type-select:deep(.el-select__wrapper){
   background:var(--chip-bg-color,#fff);
@@ -355,9 +357,9 @@ const handleReplaceSelectVisibleChange = (currentKey: string, visible: boolean) 
   color:var(--chip-text-color,#606266);
 }
 .replace-option-chip{display:flex;align-items:center;justify-content:center;min-height:26px;padding:0 8px;border-radius:6px;font-size:12px}
-.weight-input{width:110px}
+.weight-input{width:100%;min-width:0}
 .panel-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;color:#909399;line-height:1.4}
-:deep(.note-type-selector-popper.el-popper){width:min(456px, calc(100vw - 32px)) !important;max-width:calc(100vw - 32px) !important}
+.panel-footer > .el-button:last-child{margin-left:auto}
 :deep(.note-type-replace-popper.el-popper){width:min(var(--replace-option-dropdown-width, 320px), calc(100vw - 48px)) !important;max-width:calc(100vw - 48px) !important;min-width:min(var(--replace-option-dropdown-width, 320px), calc(100vw - 48px)) !important}
 :deep(.note-type-replace-popper .el-select-dropdown__wrap){max-height:none !important}
 :deep(.note-type-replace-popper .el-select-dropdown__list),

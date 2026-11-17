@@ -20,8 +20,10 @@ import { useUserStore } from '@/store/userStore';
 import WorkbenchShell from '@/components/layout/WorkbenchShell.vue';
 import WorkbenchPane from '@/components/layout/WorkbenchPane.vue';
 import UserAvatar from '@/components/UserAvatar.vue';
+import AuthorContactDialog from '@/components/author-contact/AuthorContactDialog.vue';
+import { openAuthorContact } from '@/components/author-contact/useAuthorContact';
 import { measureMenuEntryWidth } from './measureMenuEntryWidth';
-import { ArrowRight, Expand, Fold, SwitchButton, User } from '@element-plus/icons-vue';
+import { ArrowRight, Expand, Fold, SwitchButton, User, Message, Setting, Postcard } from '@element-plus/icons-vue';
 
 const route = useRoute();
 const { showAppNavigation, ui } = useUiPresentation();
@@ -246,6 +248,22 @@ const handleLogout = () => {
 const handleLogin = () => {
   router.push('/login');
 };
+
+function handleAccountCommand(command: string) {
+  if (command === 'contact-author') openAuthorContact();
+  else if (command === 'about-author' && userStore.isAdmin) void router.push('/about-author');
+  else if (command === 'settings') void router.push('/system/my-account');
+  else if (command === 'login') handleLogin();
+  else if (command === 'logout') handleLogout();
+}
+
+// 兼容旧联系页链接：落到首页后打开弹窗，关闭不会留下空白页面。
+watch(() => route.query.contact, (contact) => {
+  if (contact !== 'author') return;
+  openAuthorContact();
+  const { contact: _, ...query } = route.query;
+  void router.replace({ path: route.path, query, hash: route.hash });
+}, { immediate: true });
 
 const buildMenuRouteLocation = (path: string) => {
   const currentEntryId = Array.isArray(route.query.entry_id) ? route.query.entry_id[0] : route.query.entry_id;
@@ -486,23 +504,23 @@ watch(
         </el-menu>
         
         <div class="aside-account" :class="{ 'collapsed': isCollapse }">
-          <el-dropdown v-if="userStore.isAuthenticated" trigger="click" placement="right-end" @command="handleLogout">
-            <button type="button" class="account-button" :aria-label="`账号：${userStore.user?.username || '用户'}`" :title="userStore.user?.username || '用户'">
-              <UserAvatar :user="userStore.user" :size="28" />
-              <span v-if="!isCollapse" class="account-name">{{ userStore.user?.username || '用户' }}</span>
+          <el-dropdown trigger="click" placement="right-end" @command="handleAccountCommand">
+            <button type="button" class="account-button" :aria-label="userStore.isAuthenticated ? `账号：${userStore.user?.username || '用户'}` : '用户菜单'">
+              <UserAvatar v-if="userStore.isAuthenticated" :user="userStore.user" :size="28" />
+              <span v-else class="account-avatar"><el-icon><User /></el-icon></span>
+              <span v-if="!isCollapse" class="account-name">{{ userStore.isAuthenticated ? userStore.user?.username || '用户' : '用户' }}</span>
               <el-icon v-if="!isCollapse" class="account-chevron"><ArrowRight /></el-icon>
             </button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item disabled>{{ userStore.user?.username || '用户' }}</el-dropdown-item>
-                <el-dropdown-item command="logout" divided :icon="SwitchButton">退出登录</el-dropdown-item>
+                <el-dropdown-item v-if="userStore.isAuthenticated" command="settings" :icon="Setting">用户配置</el-dropdown-item>
+                <el-dropdown-item v-else command="login" :icon="User">登录</el-dropdown-item>
+                <el-dropdown-item command="contact-author" :icon="Message">联系作者</el-dropdown-item>
+                <el-dropdown-item v-if="userStore.isAdmin" command="about-author" :icon="Postcard">自我介绍</el-dropdown-item>
+                <el-dropdown-item v-if="userStore.isAuthenticated" command="logout" divided :icon="SwitchButton">退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <button v-else type="button" class="account-button" aria-label="登录" title="登录" @click="handleLogin">
-            <span class="account-avatar"><el-icon><User /></el-icon></span>
-            <span v-if="!isCollapse" class="account-name">登录</span>
-          </button>
         </div>
         <div
           v-if="!isCollapse"
@@ -521,6 +539,7 @@ watch(
         </div>
       </WorkbenchPane>
     </WorkbenchShell>
+    <AuthorContactDialog />
     <Teleport to="body">
       <div v-if="navigationMenu" ref="navigationMenuRef" class="navigation-context-menu"
         role="menu" aria-label="导航栏菜单"

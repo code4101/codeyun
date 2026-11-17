@@ -85,9 +85,10 @@ test('tool state and mounted instance survive moves, region hiding, switching, r
   app.mount(root)
   await nextTick()
   assert.equal(mounts, 0, 'closed tools load lazily')
-  // A title slot replaces the visible tool title; the title stays as a tooltip only.
+  // A resource title replaces the visible tool name; the host owns its tooltip.
   const titled = all().find(n => n.type === 'span' && n.props.class === 'dock-tool-title')
-  assert.equal(titled.props.title, '目录')
+  assert.equal(titled.props.title, undefined)
+  assert.ok(all(titled).some(n => n.type === 'a' && n.text === '#42'))
   assert.ok(!titled.parent.children.some(n => n.type === 'strong'), 'no visible "目录" heading next to the slot')
   const searchButton = all().find(n => n.type === 'button' && n.props['aria-label'] === '搜索')
   searchButton.props.onClick({ ctrlKey: true })
@@ -129,6 +130,8 @@ test('tool state and mounted instance survive moves, region hiding, switching, r
   for (const side of ['left', 'right', 'bottom']) {
     for (const id of ['toc', 'search', 'info']) dock.move(id, side)
     await nextTick()
+    const titledPane = all().find(n => n.props['data-dock-tool'] === 'toc')
+    assert.ok(all(titledPane).some(n => n.type === 'a' && n.text === '#42'), 'resource titles survive every dock position')
     assert.equal(dock.state.value.regions[side].active.length, 3)
     const click = (title, ctrlKey = false) => all().find(n => n.type === 'button' && n.props['aria-label'] === title).props.onClick({ ctrlKey })
     click('目录', true)

@@ -2377,6 +2377,35 @@ def get_pdf_document(
     return read_pdf_document(pdf_id, session, current_user)
 
 
+@router.get("/{pdf_id}/reading-manifest")
+def get_pdf_reading_manifest(
+    pdf_id: int, session: Session = Depends(get_session),
+    current_user: User | None = Depends(get_optional_current_user_from_token),
+):
+    return pdf_reading.get_pdf_reading_manifest(pdf_id, session, current_user)
+
+
+@router.get("/{pdf_id}/reading-segments")
+def get_pdf_reading_segments(
+    pdf_id: int, page: int = Query(ge=1), session: Session = Depends(get_session),
+    current_user: User | None = Depends(get_optional_current_user_from_token),
+):
+    parts = pdf_reading.get_pdf_reading_segments(pdf_id, page, session, current_user)
+    return [{k: v for k, v in part.items() if k not in {"path", "filename"}} | {
+        "url": f"/api/pdf-documents/{pdf_id}/reading-segments/{part['start']}-{part['end']}/content?revision={part['revision']}"
+    } for part in parts]
+
+
+@router.get("/{pdf_id}/reading-segments/{start}-{end}/content")
+def get_pdf_reading_segment_content(
+    pdf_id: int, start: int, end: int, revision: str, session: Session = Depends(get_session),
+    current_user: User | None = Depends(get_optional_current_user_from_token),
+):
+    path = pdf_reading.get_pdf_reading_segment_content(pdf_id, start, end, revision, session, current_user)
+    return FileResponse(path=os.fspath(path), media_type="application/pdf",
+                        headers={"Cache-Control": "private, max-age=2592000"})
+
+
 @router.post("/{pdf_id}/content-url", response_model=PdfContentUrlResponse)
 def get_pdf_content_url(
     pdf_id: int,

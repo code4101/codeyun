@@ -27,6 +27,11 @@ export const pageRegistry: AppPageDefinition[] = [
 export const legacyRouteRedirects: LegacyRouteRedirectDefinition[] = [
   {
     scope: 'main',
+    path: '/contact-author',
+    redirect: '/?contact=author',
+  },
+  {
+    scope: 'main',
     path: '/tools/window-projection',
     redirect: to => ({ path: '/cluster/window-control', query: to.query, hash: to.hash }),
   },

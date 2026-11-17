@@ -7,6 +7,7 @@
     <SharedNoteEditor
       v-else
       :model-value="currentNote"
+      :header-targets="props.headerTargets"
       :loading="Boolean(props.noteId) && isFetchingContent"
       :empty-text="props.noteId ? '节点未就绪' : '未选择节点'"
       :readonly="currentNote?.can_edit === false"
@@ -116,6 +117,7 @@ import { EditPen, MagicStick, View } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import axios from 'axios';
 import SharedNoteEditor from './SharedNoteEditor.vue';
+import type { NoteEditorHeaderTargets } from '@/utils/noteEditorHeader';
 import NoteCopyDialog from './NoteCopyDialog.vue';
 import NoteDocAccessDialog from './NoteDocAccessDialog.vue';
 import NoteTitleActions from './NoteTitleActions.vue';
@@ -128,6 +130,7 @@ import TurndownService from 'turndown';
 
 const props = withDefaults(defineProps<{
   noteId: string;
+  headerTargets?: NoteEditorHeaderTargets;
   editorLayout?: 'fill' | 'flow';
 }>(), {
   editorLayout: 'fill'
@@ -482,8 +485,17 @@ const handleAccessUpdate = (access: NoteDocResourceAccess) => {
 .body-mode-switch{margin-left:0;font-size:12px;padding:4px 6px;height:26px}
 .note-detail-panel{background:var(--el-bg-color,#fff)}
 .note-detail-panel :deep(.shared-note-editor){padding:10px 12px}
+.note-detail-panel :deep(.shared-note-editor.has-workspace-header){padding-top:4px}
 .note-detail-panel :deep(.primary-row){gap:4px;flex-wrap:nowrap;align-items:flex-start}
 .note-detail-panel :deep(.readonly-title){font-size:16px;line-height:1.5;font-weight:600}
-.note-detail-panel :deep(.document-sheet){padding:8px 0 14px}
+.note-detail-panel :deep(.is-body-reading .editor-header:not(.is-header-external)){display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:0 8px;align-items:start}
+.note-detail-panel :deep(.is-body-reading .editor-header > .secondary-row),
+.note-detail-panel :deep(.is-body-reading .editor-header > .property-grid),
+.note-detail-panel :deep(.is-body-reading .editor-header > .meta-actions-slot),
+.note-detail-panel :deep(.is-body-reading .editor-header > .custom-fields-row),
+.note-detail-panel :deep(.is-body-reading .editor-header > .history-panel){grid-column:1 / -1}
+.note-detail-panel :deep(.is-body-reading .primary-row){min-width:0}
+.note-detail-panel :deep(.is-body-reading .editor-actions-row){justify-self:end;min-height:24px}
+.note-detail-panel :deep(.document-sheet){padding:4px 0 10px}
 .note-detail-panel :deep(.document-sheet .rich-text-document-reader){font-size:13px;line-height:1.6}
 </style>

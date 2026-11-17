@@ -35,6 +35,21 @@ test('uses full rows for uncompressible significant long titles', () => {
   assert.equal(plan.items[0].width, 180);
 });
 
+test('weighted projects keep exclusive full rows while neighboring fragments can still pack', () => {
+  const notes = Array.from({ length: 15 }, (_, i) => ({ ...item(String(i)), weight: [0, 7, 14].includes(i) ? .01 : 0 }));
+  for (const width of [60, 180, 340]) {
+    const [plan] = compactCalendarWeek([notes], width);
+    assert.deepEqual(plan.items.map(entry => entry.id), notes.map(entry => entry.id));
+    for (const index of [0, 7, 14]) {
+      const entry = plan.items[index];
+      assert.equal(entry.x, 0);
+      assert.equal(entry.width, width);
+      assert.equal(plan.items.filter(other => other.y === entry.y).length, 1);
+    }
+    assert.ok(plan.items.some(entry => entry.width < width));
+  }
+});
+
 test('does not squeeze a lone active day of long titles into one-character chips', () => {
   const notes = Array.from({ length: 6 }, (_, i) => item(String(i), '重要项目完整任务标题'));
   const [plan] = compactCalendarWeek([notes, [], [], [], [], [], []], 180);
