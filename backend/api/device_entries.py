@@ -82,7 +82,8 @@ from backend.api.git_tools import (
     GitToolReductionInputRequest,
     GitToolReductionInputResponse,
 )
-from backend.api.task_manager import CreateTaskRequest, UpdateTaskRequest, task_manager
+from backend.core.services.task_contracts import CreateTaskRequest, UpdateTaskRequest
+from backend.core.services.task_runtime import task_manager
 from backend.core.runtime.contracts import RuntimeJobScheduleRequest, RuntimeJobToggleRequest
 from backend.core.ai.git_commit import (
     AiGitCommitError,

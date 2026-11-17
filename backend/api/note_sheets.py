@@ -43,7 +43,7 @@ from backend.core.access.auth import (
     get_optional_current_user_from_token,
     validate_api_token_value,
 )
-from backend.api.websocket_manager import manager as ws_manager
+from backend.core.runtime.websocket_connections import manager as ws_manager
 from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
 
 ensure_attendance_engine_importable()

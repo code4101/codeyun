@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from backend.api.websocket_manager import manager
+from backend.core.runtime.websocket_connections import manager
 
 FEATURE_ACCESS_REVISION_ROOM = 'feature-access'
 

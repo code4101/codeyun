@@ -14,7 +14,7 @@ from backend.api.filesystem import router as filesystem_router
 from backend.api.video_study import router as video_study_router
 from backend.api.paper_research import router as paper_research_router
 from backend.core.runtime.browser_diagnostics import install_browser_diagnostics
-from backend.api.task_manager import (
+from backend.core.services.task_runtime import (
     start_task_manager_services,
     stop_task_manager_services,
 )

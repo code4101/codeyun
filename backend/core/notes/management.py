@@ -16,7 +16,7 @@ from backend.models import NoteNode, User
 from backend.schemas import NoteUpdate
 from backend.core.notes.semantics import NOTE_CATEGORY_DEFAULT
 from backend.core.notes.refs import note_public_id
-from backend.api.websocket_manager import manager as ws_manager
+from backend.core.runtime.websocket_connections import manager as ws_manager
 import time
 
 def _is_numeric_note_ref(value: str) -> bool:

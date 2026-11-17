@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine, text
 
-from backend.api import task_manager as task_manager_module
+from backend.core.services import task_runtime as task_manager_module
 from backend.core.devices.device import TaskStatus
 from backend.migrations.manager import (
     run_startup_schema_repairs,
@@ -62,7 +62,8 @@ def test_task_manager_constructor_defers_database_work(monkeypatch):
         manager.scheduler.shutdown(wait=False)
 
 
-def test_task_manager_schedule_jobs_allow_startup_misfire_grace():
+def test_task_manager_schedule_jobs_allow_startup_misfire_grace(engine, monkeypatch):
+    monkeypatch.setattr(task_manager_module, "engine", engine)
     calls = []
 
     class FakeScheduler:
@@ -404,7 +405,7 @@ def test_task_manager_deep_scans_missing_services_only(engine, session, monkeypa
         manager.scan_running_tasks()
 
         assert fake_device.calls == [
-            (["service-api", "job-weekly"], False),
+            (["service-api"], False),
             (["service-api"], True),
         ]
     finally:

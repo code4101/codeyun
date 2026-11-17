@@ -4,7 +4,7 @@ The existing websocket manager remains the single connection registry. Preserve
 its current protocol and access behavior; no worker or scheduler starts here.
 """
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from backend.api.websocket_manager import manager as ws_manager
+from backend.core.runtime.websocket_connections import manager as ws_manager
 
 router = APIRouter()
 

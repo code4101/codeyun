@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect
 from sqlmodel import Session
 
-from backend.api.websocket_manager import manager as ws_manager
+from backend.core.runtime.websocket_connections import manager as ws_manager
 from backend.core.access.auth import (
     get_current_active_user,
     get_optional_current_user_from_token,

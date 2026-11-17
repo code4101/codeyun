@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from sqlmodel import Session, select
 from pyxllib.prog.schedule_policy import schedule_policy_label
 
-from backend.api.task_manager import task_manager
+from backend.core.services.task_runtime import task_manager
 from backend.db import engine
 from backend.core.jobs.executor import background_task_queue
 from backend.core.devices.device import TaskStatus, device_manager, get_device_id

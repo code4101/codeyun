@@ -13,11 +13,34 @@ def parse_upgrade_material_count(text, *, numerator_only=False):
     return int(found[1]) if found else None
 
 
+def settle_artifact_upgrade_result_steps(context):
+    """升阶可延迟弹出结果/激活页；回收当前结果后才能读背景数量或切页签。
+
+    材料读到零不能证明结果链已结束。只点击已识别结果页的正式继续/确认
+    Shape，不补点升阶按钮；同一次升阶可能连续出现解锁属性和效果激活。
+    """
+    for _ in range(6):
+        match = yield from context.wait_scene(
+            [720, 721, 718, 719, *ARTIFACT_TAB_SCENES], wait=5)
+        scene = match.scene_id
+        if scene in (720, 721):
+            yield from context.wait_click(scene, '点击屏幕继续')
+        elif scene in (718, 719):
+            yield from context.wait_click(scene, '确认')
+        elif scene in ARTIFACT_TAB_SCENES:
+            return scene
+        else:
+            raise RuntimeError(f'灵器结果链遇到 #{scene}，保留现场')
+        yield from context.wait_action_settle(1.2)
+    raise RuntimeError('灵器结果链六层后仍未结束，保留现场')
+
+
 def use_visible_upgrade_materials(context, execute, *, scene_id=717,
                                   count_shape='材料分子', action_shape='执行升阶'):
     """当前每次消耗一件：OCR 仅读分子，一批用完；回读处理漏点。"""
     total = 0
     for _ in range(5):
+        execute(settle_artifact_upgrade_result_steps(context))
         fraction = None
         for _ in range(3):
             frame = context.cur_frame(update=True)
@@ -74,6 +97,7 @@ def select_artifact_tab_steps(context, label, *, optional=False):
     from ..ocr_spatial import find_text_matches, select_text_match
     band = context.shape_box(667, '升阶页签')
     for attempt in range(2):
+        yield from settle_artifact_upgrade_result_steps(context)
         tokens = [t for t in context.full_frame_ocr_tokens(update=True)
                   if band['y'] <= t['y'] + t['h'] / 2 <= band['y'] + band['h']]
         def find(text):

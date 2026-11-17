@@ -3,7 +3,7 @@ import datetime as dt
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from backend.api import task_manager as task_manager_module
+from backend.core.services import task_runtime as task_manager_module
 from backend.models import Task
 from tests.task_manager_schedule_assertions import assert_schedule_next_run_synced
 

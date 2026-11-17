@@ -383,7 +383,7 @@ from backend.core.notes.identity import allocate_new_note_identity
 from backend.core.resources.identity import RESOURCE_TYPE_NOTE
 from backend.core.notes.document_formats import validate_note_body
 from backend.core.optimistic_mutation import changed_fields_from_request, stale_field_conflicts
-from backend.api.websocket_manager import manager as ws_manager
+from backend.core.runtime.websocket_connections import manager as ws_manager
 import time
 import uuid
 

@@ -1,6 +1,6 @@
 from sqlmodel import Session, SQLModel, create_engine
 
-from backend.api import task_manager as task_manager_module
+from backend.core.services import task_runtime as task_manager_module
 from backend.core.devices.device import TaskStatus
 from backend.core.runtime import management
 from backend.models import Task

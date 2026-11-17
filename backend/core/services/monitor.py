@@ -10,7 +10,7 @@ from typing import Any, Callable
 from pyxllib.prog import process_runtime
 from sqlmodel import Session, select
 
-from backend.api.task_manager import task_manager
+from backend.core.services.task_runtime import task_manager
 from backend.core.devices.device import device_manager, get_device_id
 from backend.db import engine
 from backend.models import Task as TaskModel
