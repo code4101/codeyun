@@ -70,6 +70,7 @@ from backend.core.xiaoe_incremental_job import (
     enqueue_xiaoe_incremental_update_job,
 )
 from backend.models import AppSetting
+from backend.core.reference_data.exchange_rates import TASK_KEY as EXCHANGE_RATES_TASK_KEY
 from backend.plugins.extensions import plugin_values
 
 
@@ -154,6 +155,7 @@ class BackgroundTaskSpec:
 
 
 DEFAULT_ENABLED_TASK_KEYS: set[str] = {
+    EXCHANGE_RATES_TASK_KEY,
     VIDEO_SUBSCRIPTIONS_TASK_KEY,
     WECHAT_UNREAD_TASK_KEY,
     VIDEO_STUDY_OCR_TASK_KEY,
@@ -252,6 +254,8 @@ def _storage_analysis_schedule_policy() -> dict[str, Any]:
 
 
 def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | None:
+    if task_key == EXCHANGE_RATES_TASK_KEY:
+        return _job_schedule_policy({'type': 'weekly', 'weekdays': [1], 'time': '06:00'}, retry_minutes=1440)
     if task_key == VIDEO_SUBSCRIPTIONS_TASK_KEY:
         return _job_schedule_policy({'type': 'daily', 'time': '00:00'}, retry_minutes=30)
     if task_key == CHAN_TRANSCRIPTION_TASK_KEY:
@@ -800,7 +804,15 @@ def enqueue_desktop_layout_alignment() -> str:
     return submit_local_job(job_type=DESKTOP_LAYOUT_JOB_TYPE, payload={}).id
 
 
+def enqueue_exchange_rates_refresh() -> str:
+    active = find_active_local_job_run('reference.exchange-rates-refresh')
+    return active.id if active else submit_local_job(job_type='reference.exchange-rates-refresh', payload={}).id
+
+
 BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
+    BackgroundTaskSpec(key=EXCHANGE_RATES_TASK_KEY, title='参考汇率周更', category='基础数据',
+        description='更新 ECB 同日多币种参考汇率，供费用估算等模块复用；失败保留最后有效快照。',
+        schedule_label='每周一 06:00', retry_label='失败后 24 小时重试', action=enqueue_exchange_rates_refresh),
     BackgroundTaskSpec(key=VIDEO_SUBSCRIPTIONS_TASK_KEY, title='视频工坊 UP 主更新', category='媒体',
         description='检查已订阅 UP 主的新投稿，增量导入视频工坊；保留当前观看位置和手工目录。',
         schedule_label='每天 00:00', retry_label='失败后 30 分钟重试', action=enqueue_subscription_check),

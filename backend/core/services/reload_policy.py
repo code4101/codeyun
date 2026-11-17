@@ -38,6 +38,7 @@ LOCAL_FUNCTION_SOURCES = frozenset({
 })
 
 LOCAL_APIS = (
+    LocalApi("backend/api/exchange_rates.py", "/api/exchange-rates", "reference-data"),
     LocalApi("backend/api/project_graph_files.py", "/api/project-graph/files", "project-graph-files", (
         "backend/api/project_graph_collaboration.py", "backend/api/project_graph_agents.py",
         "backend/api/project_graph_documents.py", "backend/api/project_graph_agent_view.py",

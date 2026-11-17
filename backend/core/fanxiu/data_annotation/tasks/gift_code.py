@@ -398,9 +398,13 @@ class GiftCodeTaskMixin:
         # The large settings sheet is still visible behind #78. Its whole-
         # frame OCR can miss the modal's guide after the placeholder is gone.
         # Re-read only the existing modal ROI before accepting that background.
-        cropped = self._ocr_text(self._ocr_fragments_in_shapes(
-            frame, image, ['请输入兑换码的标识', '兑换'],
-        ))
+        # The guide and button are far apart. Cropping their union includes
+        # the filled input and a large blank sheet, which can suppress the
+        # small guide during OCR. Read the two existing semantic ROIs apart;
+        # a populated field must not make an open modal disappear logically.
+        cropped = ''.join(self._ocr_text(self._ocr_fragments_in_shapes(
+            frame, image, [title], padding=24,
+        )) for title in ('请输入兑换码的标识', '兑换'))
         ready = self._gift_page_text_ready(cropped)
         if ready:
             self._log('detail', f'礼包窗口局部回读确认：whole={text} crop={cropped}')
@@ -598,6 +602,7 @@ class GiftCodeTaskMixin:
         plain_gift_since = 0.0
         last_seen = ""
         accepted_result_seen = False
+        settings_reads = 0
         while time.time() < deadline:
             self._raise_if_stopped(stop_event)
             frame = self._screencap(ctx)
@@ -619,6 +624,14 @@ class GiftCodeTaskMixin:
             key, score = self._identify_scene(ctx, frame, ["settings", "gift"])
             gift_ready = self._is_gift_page_ready(ctx, frame)
             if key == "settings" and self._scene_matches(key, score) and not gift_ready:
+                settings_reads += 1
+                if settings_reads < 2:
+                    # One missed guide cannot prove that the modal closed.
+                    # Require a second fresh observation after settling, with
+                    # no click between them, before committing a receipt.
+                    self._clear_tick_frame(ctx)
+                    time.sleep(0.8)
+                    continue
                 # Native SettingNetLogic.SM_DrawCdkeyFun closes SetCdKeyView
                 # only on msg.code == 0, before rendering rewardResults.
                 # This loop owns a verified field + one redeem click and has
@@ -628,6 +641,7 @@ class GiftCodeTaskMixin:
                 # #78 is still visible remains insufficient.
                 self._log('success', f'{code}：本次兑换后 #78 消失且 #49 成立，原生 code=0 关闭契约')
                 return {'proof': 'native_success_close', 'code': code}
+            settings_reads = 0
             if (
                 key == "gift" and self._scene_matches(key, score)
             ) or gift_ready:

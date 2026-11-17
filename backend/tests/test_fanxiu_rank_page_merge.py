@@ -56,6 +56,26 @@ def _page(
     }
 
 
+def test_complete_empty_board_preserves_unranked_self() -> None:
+    page = _page([], total=0, declared=0, loaded=0, self_rank=-1, self_score=0)
+    merged = merge_activity_rank_pages([page], rank_activity_id=RANK_ACTIVITY_ID, captured_at=CAPTURE)
+    assert merged['complete'] is True
+    assert merged['rankings'] == []
+    assert merged['self_ranking']['rank'] == -1
+
+
+@pytest.mark.parametrize('change', [
+    {'ok': False}, {'complete': False}, {'rank_list_size': None},
+    {'declared_rank_count': 1}, {'loaded_rank_count': False},
+    {'self_ranking': _row(1, 'self', 10)}, {'evidence': {}},
+])
+def test_empty_board_rejects_missing_or_conflicting_evidence(change) -> None:
+    page = _page([], total=0, declared=0, loaded=0, self_rank=-1, self_score=0)
+    page.update(change)
+    with pytest.raises(RankPageMergeError):
+        merge_activity_rank_pages([page], rank_activity_id=RANK_ACTIVITY_ID, captured_at=CAPTURE)
+
+
 def test_merge_sixty_from_fifty_plus_ten() -> None:
     first = _page(
         [_row(rank, f"k{rank}", 1000 - rank) for rank in range(1, 51)],

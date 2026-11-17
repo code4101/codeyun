@@ -56,6 +56,23 @@ def _coerce_row(
     }
 
 
+def is_complete_empty_activity_rank(snapshot: Mapping[str, Any]) -> bool:
+    """Accept an observed empty board, never a failed read's default zeros.
+
+    The loaded local board can legitimately have no entrants. Its server total,
+    loaded/declared counts, own unranked row and process identity must all agree.
+    """
+    own = snapshot.get('self_ranking') or {}
+    evidence = snapshot.get('evidence') or {}
+    return (snapshot.get('ok') is True and snapshot.get('complete') is True
+            and all(type(snapshot.get(k)) is int and snapshot[k] == 0
+                    for k in ('rank_list_size', 'loaded_rank_count', 'declared_rank_count'))
+            and snapshot.get('rankings') == []
+            and isinstance(own, Mapping) and own.get('rank') in (-1, 0)
+            and own.get('score') == 0 and bool(own.get('role_key') or own.get('key'))
+            and bool(evidence.get('pid')) and bool(evidence.get('process_start_ticks')))
+
+
 def _page_identity(page: Any, *, index: int, rank_activity_id: int) -> tuple[int, tuple[Any, Any]]:
     if not isinstance(page, Mapping):
         raise RankPageMergeError(f"第 {index} 页不是快照对象：{page!r}")
@@ -76,7 +93,7 @@ def _page_identity(page: Any, *, index: int, rank_activity_id: int) -> tuple[int
             f"第 {index} 页绑定榜身份不一致：page={page_id}，expected={int(rank_activity_id)}"
         )
     total = int(page.get("rank_list_size") or 0)
-    if total <= 0:
+    if total < 0 or (total == 0 and not is_complete_empty_activity_rank(page)):
         raise RankPageMergeError(f"第 {index} 页总人数无效：{total}")
     evidence = page.get("evidence") if isinstance(page.get("evidence"), Mapping) else {}
     pid = evidence.get("pid")
@@ -205,5 +222,6 @@ def merge_activity_rank_pages(
 
 __all__ = [
     "RankPageMergeError",
+    "is_complete_empty_activity_rank",
     "merge_activity_rank_pages",
 ]

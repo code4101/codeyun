@@ -4,12 +4,14 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 import re
+import sqlite3
 import time
 from typing import Any, Callable
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from sqlmodel import Session, select
+from sqlalchemy.exc import OperationalError
 
 from backend.core.ai.chat import AiProviderConfig
 from backend.core.ai.git_commit import AiGitCommitError, resolve_ai_git_commit_runtime_config as resolve_ai_runtime_config
@@ -419,6 +421,13 @@ def create_auto_git_commit_run(
     trigger_reason: str = "manual",
     enqueue: bool = True,
 ) -> AutoGitCommitRun:
+    """Persist one run, retrying only transient SQLite write conflicts.
+
+    A failed transaction must be rolled back before retrying (also releases a
+    stale WAL read snapshot). Retain the same run/id across attempts; this is
+    not a second business run. SQLite's configured busy timeout applies to
+    each attempt; three attempts bound contention without hiding other errors.
+    """
     now_ts = time.time()
     run = AutoGitCommitRun(
         status="pending",
@@ -430,8 +439,20 @@ def create_auto_git_commit_run(
         updated_at=now_ts,
         heartbeat_at=now_ts,
     )
-    session.add(run)
-    session.commit()
+    for attempt in range(3):
+        session.add(run)
+        try:
+            session.commit()
+            break
+        except OperationalError as exc:
+            session.rollback()
+            code = getattr(exc.orig, 'sqlite_errorcode', 0) or 0
+            locked = isinstance(exc.orig, sqlite3.OperationalError) and (code & 0xff) in {
+                sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED,
+            }
+            if not locked or attempt == 2:
+                raise
+            time.sleep(0.2 * (attempt + 1))
     session.refresh(run)
 
     if enqueue:

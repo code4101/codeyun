@@ -429,6 +429,9 @@ def _lianti_rank_snapshot_is_complete(snapshot: dict[str, Any]) -> bool:
     1..total rank set.
     """
 
+    from .rank_page_merge import is_complete_empty_activity_rank
+    if is_complete_empty_activity_rank(snapshot):
+        return True
     total = int(snapshot.get("rank_list_size") or 0)
     if total <= 0:
         return False

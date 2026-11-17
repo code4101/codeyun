@@ -776,6 +776,12 @@ def run_hahamodel_balance(context: LocalJobContext, payload: dict[str, Any]) -> 
                                  message='正在检查 hahamodel 账户余额', action=collect_hahamodel_daily_balance)
 
 
+def run_exchange_rates_refresh(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from backend.core.reference_data.exchange_rates import refresh_exchange_rates
+    return _run_parameterless_job(context, stage='exchange-rates', message='正在更新参考汇率',
+                                  action=lambda: refresh_exchange_rates(force=True))
+
+
 def run_public_frontend_deploy(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
     del payload
     from backend.core.runtime.public_frontend_deploy import run_public_frontend_deploy_check
@@ -949,6 +955,7 @@ for _spec in (
     LocalJobSpec("ai.quota-refresh", run_ai_quota_refresh, "resource:codex-cli", "本机 AI 额度自动更新"),
     LocalJobSpec('ai.hahamodel-errors', run_hahamodel_errors, 'resource:hahamodel-browser', 'hahamodel 每日错误统计'),
     LocalJobSpec('ai.hahamodel-balance', run_hahamodel_balance, 'resource:hahamodel-browser', 'hahamodel 每日余额检查'),
+    LocalJobSpec("reference.exchange-rates-refresh", run_exchange_rates_refresh, "resource:exchange-rates", "参考汇率周更"),
     LocalJobSpec("frontend.public-deploy-check", run_public_frontend_deploy, "resource:repo", "公共前端发布检查"),
     LocalJobSpec("desktop.layout-alignment", run_desktop_layout_alignment, "resource:desktop-layout", "桌面布局对齐"),
     LocalJobSpec('wechat.clear-unread', run_wechat_unread_cleanup, 'resource:wechat-unread', '微信未读红点清理'),

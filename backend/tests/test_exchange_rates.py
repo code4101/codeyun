@@ -1,0 +1,106 @@
+from concurrent.futures import ThreadPoolExecutor
+import time
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backend.core.reference_data.exchange_rates import ExchangeRateStore, ExchangeRateUnavailable, WEEK, RETRY
+
+
+def rows(rate=6.6665, day='2026-11-16'):
+    return [{'base': 'USD', 'quote': key, 'rate': value, 'date': day} for key, value in [('CNY', rate), ('EUR', .86)]]
+
+
+def test_weekly_cache_and_same_day_cross_rates(tmp_path):
+    now, calls = [1_000_000_000], []
+    store = ExchangeRateStore(tmp_path / 'rates.json', fetch=lambda: calls.append(1) or rows(), clock=lambda: now[0])
+    store.refresh()
+    assert store.snapshot()['rates']['CNY'] == 6.6665
+    assert store.snapshot('CNY')['rates']['USD'] == pytest.approx(1 / 6.6665)
+    assert store.snapshot('EUR')['rates']['CNY'] == pytest.approx(6.6665 / .86)
+    now[0] += WEEK - 1
+    assert not store.due()
+    assert store.refresh()['status'] == 'cached'
+    assert len(calls) == 1  # 常规读取和一周内复查不访问外部源
+    now[0] += 2
+    assert store.snapshot()['stale'] is True
+    store.refresh()
+    assert len(calls) == 2 and not store.snapshot()['stale']
+
+
+def test_failed_refresh_preserves_good_snapshot_and_retries_next_day(tmp_path):
+    now = [1_000_000_000]
+    store = ExchangeRateStore(tmp_path / 'rates.json', fetch=rows, clock=lambda: now[0])
+    store.refresh()
+    before = store.snapshot()
+    now[0] += WEEK + 1
+    store.fetch = lambda: (_ for _ in ()).throw(RuntimeError('offline'))
+    with pytest.raises(ExchangeRateUnavailable):
+        store.refresh()
+    after = store.snapshot()
+    assert after['rates'] == before['rates'] and after['updated_at'] == before['updated_at']
+    assert after['stale'] and not store.due()
+    now[0] += RETRY + 1
+    assert store.due()
+
+
+def test_first_failure_is_also_backed_off(tmp_path):
+    store = ExchangeRateStore(tmp_path / 'rates.json', fetch=lambda: [], clock=lambda: 1_000_000_000)
+    with pytest.raises(ExchangeRateUnavailable):
+        store.refresh()
+    assert not store.due()
+    with pytest.raises(ExchangeRateUnavailable):
+        store.snapshot()
+
+
+@pytest.mark.parametrize('bad', [rows(float('nan')), rows(-1), rows(6.7, '2026-11-15'), [rows()[0], rows(day='2026-11-14')[1]]])
+def test_invalid_or_older_data_never_replaces_good_rates(tmp_path, bad):
+    store = ExchangeRateStore(tmp_path / 'rates.json', fetch=rows)
+    store.refresh()
+    store.fetch = lambda: bad
+    with pytest.raises(ExchangeRateUnavailable):
+        store.refresh(force=True)
+    assert store.snapshot()['rates']['CNY'] == 6.6665
+    assert store.snapshot()['rate_date'] == '2026-11-16'
+
+
+def test_concurrent_refresh_fetches_once(tmp_path):
+    calls = []
+    def fetch():
+        calls.append(1)
+        time.sleep(.08)
+        return rows()
+    store = ExchangeRateStore(tmp_path / 'rates.json', fetch=fetch)
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        list(pool.map(lambda _: store.refresh(), range(5)))
+    assert len(calls) == 1
+
+
+def test_http_base_conversion_and_initial_background_fill(tmp_path, monkeypatch):
+    from backend.api import exchange_rates as api
+    store = ExchangeRateStore(tmp_path / 'rates.json', fetch=rows)
+    monkeypatch.setattr(api, 'exchange_rate_store', lambda: store)
+    monkeypatch.setattr(api, 'get_exchange_rates', store.snapshot)
+    monkeypatch.setattr(api, 'refresh_exchange_rates_if_due', store.refresh)
+    app = FastAPI()
+    app.include_router(api.router, prefix='/api/exchange-rates')
+    with TestClient(app) as client:
+        assert client.get('/api/exchange-rates').status_code == 503
+        response = client.get('/api/exchange-rates?base=CNY')
+        assert response.status_code == 200
+        assert response.json()['rates']['USD'] == pytest.approx(1 / 6.6665)
+        assert client.get('/api/exchange-rates?base=ZZZ').status_code == 404
+        assert client.get('/api/exchange-rates?base=BADINPUT').status_code == 422
+
+
+def test_weekly_job_is_managed_and_enabled_by_default():
+    from backend.core.jobs import scheduler
+    from backend.core.jobs.local_runtime import get_local_job_spec
+    from backend.core.reference_data.exchange_rates import JOB_TYPE, TASK_KEY
+    assert TASK_KEY in scheduler.DEFAULT_ENABLED_TASK_KEYS
+    spec = next(item for item in scheduler.BACKGROUND_TASK_SPECS if item.key == TASK_KEY)
+    assert spec.schedule_label == '每周一 06:00'
+    policy = scheduler._default_background_task_schedule_policy(TASK_KEY)
+    assert policy['trigger'] == {'type': 'weekly', 'weekdays': [1], 'time': '06:00'}
+    assert get_local_job_spec(JOB_TYPE).resource_key == 'resource:exchange-rates'

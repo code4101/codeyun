@@ -14,7 +14,7 @@
 .zaohua-catalog-page .zaohua-catalog-table th,
 .zaohua-catalog-page .zaohua-catalog-table td {
   box-sizing: border-box;
-  height: 40px;
+  height: var(--zaohua-row-height, 40px);
   padding: var(--zaohua-cell-padding-y) var(--zaohua-cell-padding-x);
   border-bottom: 1px solid #eceeec;
   text-align: left;
@@ -25,7 +25,7 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  height: 32px;
+  height: var(--zaohua-header-height, 32px);
   background: #f0f2ef;
   color: #555d61;
   font-size: 13px;

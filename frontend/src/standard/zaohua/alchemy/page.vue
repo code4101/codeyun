@@ -520,19 +520,20 @@ onBeforeUnmount(() => {
     </header>
 
     <section class="toolbar">
-      <el-select v-model="viewMode" class="view-mode-select" aria-label="丹药视图">
+      <el-select v-model="viewMode" size="small" class="view-mode-select" aria-label="丹药视图">
         <el-option label="归纳表" value="matrix" />
         <el-option label="明细" value="list" />
       </el-select>
       <el-input
         v-if="viewMode === 'list'"
         v-model="query"
+        size="small"
         class="search-input"
         clearable
         :prefix-icon="Search"
         placeholder="搜索丹药、药材或规则"
       />
-      <el-select v-if="viewMode === 'list'" v-model="grade" class="grade-select" placeholder="全部品阶" clearable>
+      <el-select v-if="viewMode === 'list'" v-model="grade" size="small" class="grade-select" placeholder="全部品阶" clearable>
         <template #label="{ value }">
           <span v-if="gradeOptionByName(String(value || ''))" class="grade-filter-selection">
             <span class="grade-rank">{{ gradeOptionByName(String(value || ''))?.order }}</span>
@@ -765,6 +766,7 @@ onBeforeUnmount(() => {
         <dd>
           <el-select
             v-model="selectedFurnaceId"
+            size="small"
             class="furnace-select"
             filterable
             placeholder="选择丹炉"
@@ -892,22 +894,29 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .alchemy-page {
+  --zaohua-row-height: 28px;
+  --zaohua-header-height: 28px;
+  --zaohua-cell-padding-y: 3px;
+  --zaohua-cell-padding-x: 9px;
+
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   height: 100%;
   min-height: 0;
-  padding: 18px 22px 28px;
+  padding: 12px 14px 16px;
   overflow: hidden;
   color: #272b2f;
   background: #f6f7f5;
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 .page-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 14px;
+  margin-bottom: 8px;
 }
 
 .page-head h1,
@@ -916,20 +925,20 @@ onBeforeUnmount(() => {
 }
 
 .page-head h1 {
-  font-size: 22px;
+  font-size: 18px;
 }
 
 .page-head p,
 .detail-head p {
-  margin: 5px 0 0;
+  margin: 3px 0 0;
   color: #6c7379;
 }
 
 .toolbar {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .search-input {
@@ -959,8 +968,8 @@ onBeforeUnmount(() => {
 }
 
 .grade-filter-meter {
-  width: 108px;
-  height: 25px;
+  width: 94px;
+  height: 20px;
 }
 
 .grade-label {
@@ -1002,8 +1011,8 @@ onBeforeUnmount(() => {
 }
 
 .output-grade-meter {
-  width: 119px;
-  height: 23px;
+  width: 104px;
+  height: 20px;
 }
 
 .element-list {
@@ -1065,7 +1074,7 @@ onBeforeUnmount(() => {
 
 .recipe-matrix th,
 .recipe-matrix td {
-  padding: 7px 14px;
+  padding: var(--zaohua-cell-padding-y) var(--zaohua-cell-padding-x);
   border-bottom: 1px solid #eceeec;
   text-align: left;
   vertical-align: middle;
@@ -1082,13 +1091,13 @@ onBeforeUnmount(() => {
 }
 
 .matrix-grade-meter {
-  width: 108px;
-  height: 24px;
+  width: 94px;
+  height: 20px;
 }
 
 .recipe-table th,
 .recipe-table td {
-  padding: 4px 11px;
+  padding: var(--zaohua-cell-padding-y) var(--zaohua-cell-padding-x);
   border-bottom: 1px solid #eceeec;
   text-align: left;
   vertical-align: middle;
@@ -1133,7 +1142,7 @@ onBeforeUnmount(() => {
 
 .recipe-table tbody tr {
   cursor: pointer;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .recipe-table tbody tr:hover {
@@ -1163,8 +1172,8 @@ onBeforeUnmount(() => {
 
 .icon-cell img {
   display: block;
-  width: 32px;
-  height: 32px;
+  width: 24px;
+  height: 24px;
   object-fit: contain;
 }
 
@@ -1201,8 +1210,8 @@ onBeforeUnmount(() => {
 }
 
 .ingredient-grade-meter {
-  width: 97px;
-  height: 23px;
+  width: 86px;
+  height: 20px;
 }
 
 .recipe-table .fill-column {
@@ -1212,7 +1221,7 @@ onBeforeUnmount(() => {
 
 .pagination {
   flex: none;
-  padding: 9px 10px;
+  padding: 5px 8px;
   border-top: 1px solid #eceeec;
 }
 
@@ -1228,7 +1237,7 @@ onBeforeUnmount(() => {
   flex: none;
   align-items: center;
   justify-content: center;
-  height: 18px;
+  height: 12px;
   cursor: row-resize;
 }
 
@@ -1250,24 +1259,24 @@ onBeforeUnmount(() => {
   overflow: auto;
   border: 1px solid #d9ddda;
   background: #fff;
-  padding: 16px 18px;
+  padding: 10px 12px;
 }
 
 .detail-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  padding-bottom: 12px;
+  padding-bottom: 7px;
   border-bottom: 1px solid #eceeec;
 }
 
 .detail-head h2 {
-  font-size: 19px;
+  font-size: 16px;
 }
 
 .detail-title {
   display: flex;
-  gap: 12px;
+  gap: 8px;
   align-items: center;
 }
 
@@ -1283,8 +1292,8 @@ onBeforeUnmount(() => {
 
 .detail-title > img {
   flex: none;
-  width: 56px;
-  height: 56px;
+  width: 40px;
+  height: 40px;
   object-fit: contain;
 }
 
@@ -1292,20 +1301,20 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   margin: 0;
-  padding-top: 15px;
+  padding-top: 6px;
 }
 
 .detail-fields > dt,
 .detail-fields > dd {
   margin: 0;
-  padding: 10px 0;
+  padding: 6px 0;
   border-bottom: 1px solid #eceeec;
 }
 
 .detail-fields > dt {
-  padding-right: 28px;
+  padding-right: 18px;
   color: #4b524f;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1327,7 +1336,7 @@ onBeforeUnmount(() => {
 .detail-element-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 22px;
+  gap: 4px 16px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1335,7 +1344,7 @@ onBeforeUnmount(() => {
 
 .detail-element-list li {
   display: inline-flex;
-  gap: 10px;
+  gap: 6px;
 }
 
 .furnace-select {
@@ -1575,7 +1584,7 @@ onBeforeUnmount(() => {
 .plain-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 24px;
+  gap: 5px 16px;
 }
 
 .plain-list li {
@@ -1590,7 +1599,7 @@ onBeforeUnmount(() => {
 
 .ingredient-name {
   display: inline-flex;
-  gap: 8px;
+  gap: 5px;
   align-items: center;
 }
 
@@ -1603,8 +1612,8 @@ onBeforeUnmount(() => {
 
 .ingredient-name img {
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 24px;
+  height: 24px;
   object-fit: contain;
 }
 
@@ -1613,9 +1622,9 @@ onBeforeUnmount(() => {
 }
 
 .source-evidence {
-  margin-top: 16px;
+  margin-top: 10px;
   border-top: 1px solid #eceeec;
-  padding-top: 11px;
+  padding-top: 7px;
   color: #68706c;
 }
 

@@ -123,6 +123,7 @@ def collect_lianti_rank_page(
     """
 
     from backend.core.fanxiu.activity.rank_page_merge import (
+        is_complete_empty_activity_rank,
         merge_activity_rank_pages,
     )
     from backend.core.fanxiu.instrumentation.activity_rank_page import (
@@ -187,11 +188,12 @@ def collect_lianti_rank_page(
             and int(page.get("activity_id") or 0) == int(activity_id)
             and page.get("tab_index") == LIANTI_FAXIANG_PERSONAL_TAB_INDEX
         )
+        empty_board = is_complete_empty_activity_rank(snapshot)
         rank_ok = bool(
             snapshot.get("ok")
             and int(snapshot.get("rank_activity_id") or 0) == int(rank_activity_id)
-            and int(snapshot.get("rank_list_size") or 0) > 0
-            and int(snapshot.get("loaded_rank_count") or 0) > 0
+            and (empty_board or (int(snapshot.get("rank_list_size") or 0) > 0
+                                 and int(snapshot.get("loaded_rank_count") or 0) > 0))
         )
         if not (page_complete and rank_ok):
             yield from context.wait_action_settle(
@@ -208,7 +210,7 @@ def collect_lianti_rank_page(
             if isinstance(row, dict)
         ]
         ranks = sorted(rank for rank, _role_key, _score in rows)
-        if not ranks:
+        if not ranks and not empty_board:
             yield from context.wait_action_settle(
                 LIANTI_FAXIANG_RANK_READ_RETRY_SECONDS
             )
