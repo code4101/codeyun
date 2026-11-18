@@ -3,9 +3,10 @@
     {
       "id": "college",
       "startDate": "2011/9",
-      "title": "开始大学生活",
+      "endDate": "2011/9",
+      "title": "大一开始",
       "paragraphs": [
-        "进入厦门理工学院，读数学与应用数学（统计方向）。从 9 月 3 日起写大一日记，这一年当选学习委员。"
+        "大一开始。在厦门理工学院读数学与应用数学（统计方向）。"
       ],
       "sourceNoteIds": [
         15297,
@@ -13,8 +14,21 @@
       ]
     },
     {
+      "id": "college-year-2",
+      "startDate": "2012/9/10",
+      "endDate": "2012/9/10",
+      "title": "大二开始",
+      "paragraphs": [
+        "大二开始。"
+      ],
+      "sourceNoteIds": [
+        15241
+      ]
+    },
+    {
       "id": "campus-programming-win",
       "startDate": "2012/12/23",
+      "endDate": "2012/12/23",
       "title": "校程序设计比赛第一名",
       "paragraphs": [
         "获得厦门理工学院第四届程序设计比赛第一名。"
@@ -26,6 +40,7 @@
     {
       "id": "marathon",
       "startDate": "2013/1/5",
+      "endDate": "2013/1/5",
       "title": "参加全程马拉松",
       "paragraphs": [
         "参加全程马拉松。前一年日记记的是半程。"
@@ -37,6 +52,7 @@
     {
       "id": "acm-team",
       "startDate": "2013/1/22",
+      "endDate": "2013/1/22",
       "title": "组建 ACM 参赛队",
       "paragraphs": [
         "接到 ACM 比赛通知，当天找到队友组队。"
@@ -48,6 +64,7 @@
     {
       "id": "ellipse",
       "startDate": "2013/9/12",
+      "endDate": "2013/9/12",
       "title": "用 MATLAB 画椭圆",
       "paragraphs": [
         "同学问我怎么画椭圆，我就用 MATLAB 试了起来。这是我开始接触图像处理的契机。"
@@ -58,20 +75,35 @@
       ]
     },
     {
+      "id": "college-year-3",
+      "startDate": "2013/9/16",
+      "endDate": "2013/9/16",
+      "title": "大三开始",
+      "paragraphs": [
+        "大三开始。"
+      ],
+      "sourceNoteIds": [
+        15250
+      ]
+    },
+    {
       "id": "assessment-vba",
       "startDate": "2013/10/4",
+      "endDate": "2013/10",
       "title": "用 VBA 自动生成综测成绩表",
       "paragraphs": [
-        "开始用 VBA 自动生成学院综测成绩表，当月做完，也为此写了第一篇 CSDN 博客。"
+        "用 VBA 自动生成学院综测成绩表，也为此写了第一篇 CSDN 博客。"
       ],
       "sourceNoteIds": [
         15557,
-        1415
+        1415,
+        15313
       ]
     },
     {
       "id": "assessment-reform",
       "startDate": "2013/11/16",
+      "endDate": "2013/11/16",
       "title": "参与学院综测改革",
       "paragraphs": [
         "参与学院综测改革。"
@@ -84,6 +116,7 @@
     {
       "id": "first-latex",
       "startDate": "2014/2/21",
+      "endDate": "2014/2/21",
       "title": "读《LaTeX 入门》",
       "paragraphs": [
         "读刘海洋的《LaTeX 入门》，后来用 LaTeX 排版公交项目的论文。"
@@ -96,6 +129,7 @@
     {
       "id": "bus-defense",
       "startDate": "2014/5/15",
+      "endDate": "2014/5/15",
       "title": "公交查询项目答辩",
       "paragraphs": [
         "完成公交查询项目答辩：把换乘问题建模为最短路，用 C++ 编写求解程序。"
@@ -108,6 +142,7 @@
     {
       "id": "modeling-contest",
       "startDate": "2014/6/15",
+      "endDate": "2014/6/15",
       "title": "完成基因拼接建模校赛",
       "paragraphs": [
         "完成校数学建模赛的基因拼接题，同天整理了 C++ 线性方程组求解模板。"
@@ -117,8 +152,21 @@
       ]
     },
     {
+      "id": "college-year-4",
+      "startDate": "2014/9/15",
+      "endDate": "2014/9/15",
+      "title": "大四开始",
+      "paragraphs": [
+        "大四开始。"
+      ],
+      "sourceNoteIds": [
+        15262
+      ]
+    },
+    {
       "id": "acm-fujian",
       "startDate": "2014/11/30",
+      "endDate": "2014/11/30",
       "title": "福建省大学生程序设计赛银奖",
       "paragraphs": [
         "在福建农林大学参加第五届福建省大学生程序设计赛，获银奖。"
@@ -130,6 +178,7 @@
     {
       "id": "acm-shanghai",
       "startDate": "2014/12/7",
+      "endDate": "2014/12/7",
       "title": "ACM 区域赛上海站铜奖",
       "paragraphs": [
         "在上海大学参加 ACM/ICPC 亚洲区域赛，获铜奖。比赛前一天第一次坐飞机。"
@@ -142,6 +191,7 @@
     {
       "id": "skin-smoothing",
       "startDate": "2015/2/28",
+      "endDate": "2015/2/28",
       "title": "完成磨皮算法优化",
       "paragraphs": [
         "完成 BEEPS 磨皮算法的优化，把开发过程整理成 TeX 文档。"
@@ -168,6 +218,7 @@
     {
       "id": "lanqiao",
       "startDate": "2015/4/11",
+      "endDate": "2015/4/11",
       "title": "蓝桥杯 B 组福建省第三名",
       "paragraphs": [
         "参加蓝桥杯，获 B 组福建省第三名。"
@@ -194,6 +245,7 @@
     {
       "id": "graduation",
       "startDate": "2015/7/1",
+      "endDate": "2015/7/1",
       "title": "大学毕业",
       "paragraphs": [
         "从厦门理工学院数学与应用数学专业毕业。"
@@ -246,9 +298,10 @@
     {
       "id": "tools",
       "startDate": "2020/6/29",
-      "title": "回实验室团队的过渡周",
+      "endDate": "2020/6/29",
+      "title": "回实验室团队，开始了解文字项目",
       "paragraphs": [
-        "回厦门理工学院实验室团队的过渡周，开始了解文字项目。之后做文字识别数据处理和可视化，积累 pyxllib、pyxlpr。正式报到日未确认。"
+        "回厦门理工学院实验室团队，开始了解文字识别项目。之后做数据处理和可视化，积累 pyxllib、pyxlpr。"
       ],
       "sourceNoteIds": [
         15062
@@ -257,6 +310,7 @@
     {
       "id": "sensetime-contract",
       "startDate": "2022/2/14",
+      "endDate": "2022/2/14",
       "title": "与商汤签合作合同",
       "paragraphs": [
         "与商汤签约，正式入职日期未确认。"
@@ -268,6 +322,7 @@
     {
       "id": "sensetime-excel",
       "startDate": "2023/7/10",
+      "endDate": "2023/7/10",
       "title": "在商汤现场开始 ExcelGPT 项目",
       "paragraphs": [
         "在北京商汤现场开始做 ExcelGPT。7 月 6 日接到 Excel 自动化项目，9 日赴京；同期仍协助实验室项目。"
@@ -282,6 +337,7 @@
     {
       "id": "reuse",
       "startDate": "2020/6/29",
+      "endDate": "2020/6/29",
       "title": "解决一次，也让后来的人少走一步",
       "paragraphs": [
         "把做过的数据处理和可视化写成工具、记成文档，让后来的人少花时间摸索。"
@@ -308,6 +364,7 @@
     {
       "id": "curiosity",
       "startDate": "2014/5/15",
+      "endDate": "2014/5/15",
       "title": "把数学模型写成程序",
       "paragraphs": [
         "公交项目让我看到，建模只是一步：还要写出能跑的程序，验证结果，再把过程讲清楚。"

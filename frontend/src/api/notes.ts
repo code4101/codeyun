@@ -693,7 +693,11 @@ const normalizeCalendarYearMonthMemosResponse = (raw: any): CalendarYearMonthMem
   updated_at: normalizeNullableApiTimestamp(raw?.updated_at)
 });
 
-export async function fetchLingnetWorkload(): Promise<{ source: 'lingnet'; day_seconds: Record<string, number> }> {
+export async function fetchLingnetWorkload(): Promise<{
+  day_seconds: Record<string, number>;
+  codex_history_days?: string[];
+  lingnet_available?: boolean;
+}> {
   return (await api.get('/notes/calendar/workload')).data;
 }
 

@@ -559,6 +559,30 @@ def _aggregate_workload_turn_by_local_day(
         current = next_day
 
 
+def read_cached_codex_calendar_days(
+    session: Session, *, device_entry_id: str | None, end_at: float,
+) -> dict[str, float]:
+    """Aggregate already cached workload turns without refreshing a Codex source."""
+    from lingnet.workload import workload_days
+
+    root_key = CodexTextCacheTurn.root_key
+    if device_entry_id is None:
+        root_filter = root_key == _path_match_key(str(_default_codex_root_dir()))
+    else:
+        prefix = build_remote_codex_cache_root_key(device_entry_id, None).removesuffix("default")
+        root_filter = root_key.startswith(prefix, autoescape=True)
+    rows = session.exec(
+        select(CodexTextCacheTurn.thread_id, CodexTextCacheTurn.start_at, CodexTextCacheTurn.end_at)
+        .where(root_filter, CodexTextCacheTurn.start_at < end_at)
+        .distinct()
+    ).all()
+    spans = (
+        {"id": (thread_id, start, stop), "start_at": start, "end_at": stop}
+        for thread_id, start, stop in rows
+    )
+    return workload_days(spans, now=end_at)
+
+
 def _build_compact_codex_workload(
     context: dict[str, Any],
     session: Session | None,

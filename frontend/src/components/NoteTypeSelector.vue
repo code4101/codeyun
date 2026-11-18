@@ -18,7 +18,7 @@
       <template #reference>
         <div
           class="selector-trigger"
-          :class="{ 'is-disabled': disabled }"
+          :class="{ 'is-disabled': disabled, 'is-inline-selector': appearance === 'inline' }"
           :style="triggerStyle"
           :title="mixedColorTooltip"
           @mouseenter="updateTriggerTooltip"
@@ -123,7 +123,7 @@ const props = defineProps<{
   showLabel?: boolean;
   showHelpIcon?: boolean;
   disabled?: boolean;
-  appearance?: 'node' | 'field';
+  appearance?: 'node' | 'field' | 'inline';
 }>();
 
 const emit = defineEmits<{
@@ -210,7 +210,7 @@ const updateTriggerTooltip = (event: MouseEvent) => {
   trigger.title = [text && text.scrollWidth > text.clientWidth ? summaryText.value : '', mixedColorTooltip.value].filter(Boolean).join('\n');
 };
 
-const triggerStyle = computed(() => selectorFieldStyle(nodeTriggerStyle.value, props.appearance === 'field'));
+const triggerStyle = computed(() => selectorFieldStyle(nodeTriggerStyle.value, props.appearance === 'field' || props.appearance === 'inline', props.appearance === 'inline'));
 
 const emitValue = (value: NoteTypeAssignment[]) => {
   emit('update:modelValue', value);

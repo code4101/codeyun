@@ -27,7 +27,7 @@
             @keydown.enter.prevent="finishTitleEdit"
           />
           <h1 v-else class="readonly-title" @mouseenter="showClippedHeaderTitle" @dblclick.stop="editToolTitle">{{ currentNote.title || '未命名文档' }}</h1>
-          <span class="header-updated-at" :title="`更新时间：${new Date(currentNote.updated_at).toLocaleString()}`">{{ formatDateDetailed(currentNote.updated_at) }}</span>
+          <span class="header-updated-at" :title="`更新时间：${formatNoteDateTime(currentNote.updated_at)}`">{{ formatNoteDateTimeDetailed(currentNote.updated_at, 'minute') }}</span>
         </div>
         </Teleport>
         <Teleport :to="props.headerTargets?.actions || 'body'" :disabled="!props.headerTargets?.actions">
@@ -87,10 +87,10 @@
         </div>
 
         <div v-if="detailedHeaderActive" ref="propertyGridRef" class="header-row tertiary-row property-grid"
-          :style="{ gridTemplateColumns: `repeat(${propertyColumns}, max-content)` }">
+          :style="{ gridTemplateColumns: propertyTracks }">
           <NoteTypeSelector
             class="property-field category-field"
-            appearance="field"
+            appearance="inline"
             :model-value="currentNote.note_categories"
             :legacy-type="currentNote.primary_category"
             :legacy-color="currentNote.color"
@@ -104,7 +104,7 @@
 
           <NodeSelector
             class="property-field form-field"
-            appearance="field"
+            appearance="inline"
             mode="form"
             v-model="currentNote.note_form"
             :related-type="currentPrimaryType"
@@ -119,7 +119,7 @@
 
           <NodeSelector
             class="property-field stage-field"
-            appearance="field"
+            appearance="inline"
             mode="status"
             v-model="currentNote.lifecycle_stage"
             :related-type="currentPrimaryType"
@@ -152,10 +152,12 @@
           </div>
         </Teleport>
 
-        <div v-if="detailedHeaderActive" class="custom-fields-row" :class="{ 'is-collapsed': customFieldsCollapsed }">
+        <div v-if="detailedHeaderActive && (customFieldsTotalCount > 0 || !effectiveReadonly)" class="custom-fields-row"
+          :class="{ 'is-collapsed': customFieldsCollapsed, 'is-empty': customFieldsTotalCount === 0 }">
           <div class="custom-fields-label">
             <div class="custom-fields-main">
               <button
+                v-if="customFieldsTotalCount > 0"
                 type="button"
                 class="custom-fields-toggle"
                 :aria-expanded="String(!customFieldsCollapsed)"
@@ -166,11 +168,12 @@
                   <ArrowDown v-else />
                 </el-icon>
                 <span class="label">自定义属性</span>
-                <span class="custom-fields-count" :class="{ 'is-empty': customFieldsTotalCount === 0 }">
+                <span class="custom-fields-count">
                   {{ customFieldsSummary }}
                 </span>
               </button>
-              <el-button link type="primary" size="small" :disabled="effectiveReadonly" @click="addCustomField">
+              <el-button class="add-custom-field" link type="primary" size="small" :disabled="effectiveReadonly"
+                aria-label="添加自定义属性" title="添加自定义属性" @click="addCustomField">
                 <el-icon><Plus /></el-icon>
               </el-button>
             </div>
@@ -181,7 +184,7 @@
             </div>
           </div>
 
-          <div v-show="!customFieldsCollapsed" class="custom-fields-container" :style="customFieldColumnStyle">
+          <div v-show="customFieldsTotalCount > 0 && !customFieldsCollapsed" class="custom-fields-container" :style="customFieldColumnStyle">
             <div ref="ownCustomFieldsListRef" class="custom-fields-list">
               <div
                 v-for="(item, index) in customFieldsList"
@@ -452,7 +455,7 @@ import NoteBodyTool from './note-body-tools/NoteBodyTool.vue';
 import InlineEditableValue from './InlineEditableValue.vue';
 import { notePropertyColumns } from '@/utils/notePropertyLayout';
 import { platePlainText, readPlateContent, writePlateContent } from './rich-text/plateDocument';
-import { formatNoteDateTimeDetailed } from '@/utils/noteDate';
+import { formatNoteDateTime, formatNoteDateTimeDetailed } from '@/utils/noteDate';
 import {
   applyEditableNoteSnapshot,
   areEditableNoteSnapshotsEqual,
@@ -628,7 +631,7 @@ const currentPrimaryType = computed(() => derivePrimaryNodeType(
 const showCompletionProgressControl = computed(() => getNodeStatusConfig(currentNote.value?.lifecycle_stage ?? NOTE_LIFECYCLE_STAGE_DEFAULT).id === 'done');
 
 const propertyGridRef = ref<HTMLElement | null>(null);
-const propertyColumns = ref(4);
+const propertyTracks = ref('minmax(0, max-content)');
 let propertyLayoutObserver: ResizeObserver | null = null;
 const observePropertyLayout = () => {
   propertyLayoutObserver?.disconnect();
@@ -639,16 +642,24 @@ const observePropertyLayout = () => {
   const update = () => {
     if (!grid.clientWidth) return; // A closed Tool has no measurable width.
     const widths = fields.map(field => {
-      // Grid cells stretch in a 2x2 layout. Measure the label and value instead
-      // of that stretched cell so switching back to one row has no hysteresis.
+      // Choose the row layout using compact widths. Grid then distributes
+      // spare width up to each column's natural content width.
       const children = Array.from(field.children).filter(child => {
         const style = getComputedStyle(child);
         return child.getBoundingClientRect().width > 0 && style.position !== 'absolute' && style.position !== 'fixed';
       });
-      return children.reduce((sum, child) => sum + child.getBoundingClientRect().width, 0)
+      return children.reduce((sum, child) => sum + (child.classList.contains('is-inline-selector')
+        ? parseFloat(getComputedStyle(child).minWidth)
+        : child.getBoundingClientRect().width), 0)
         + Math.max(0, children.length - 1) * (parseFloat(getComputedStyle(field).columnGap) || 0);
     });
-    propertyColumns.value = notePropertyColumns(widths, grid.clientWidth, parseFloat(getComputedStyle(grid).columnGap) || 0);
+    const columns = notePropertyColumns(widths, grid.clientWidth, parseFloat(getComputedStyle(grid).columnGap) || 0);
+    const minimums = Array<number>(columns).fill(0);
+    widths.forEach((width, index) => {
+      const column = index % columns;
+      minimums[column] = Math.max(minimums[column], width);
+    });
+    propertyTracks.value = minimums.map(width => `minmax(min(${width}px, 100%), max-content)`).join(' ');
   };
   propertyLayoutObserver = new ResizeObserver(update);
   [grid, ...fields, ...fields.flatMap(field => Array.from(field.children))].forEach(element => propertyLayoutObserver!.observe(element));
@@ -789,7 +800,7 @@ const inheritedCustomFieldCount = computed(() => (
 ));
 const customFieldsTotalCount = computed(() => customFieldsList.value.length + inheritedCustomFieldCount.value);
 const customFieldsSummary = computed(() => {
-  if (customFieldsTotalCount.value === 0) return '暂无';
+  if (customFieldsTotalCount.value === 0) return '';
   if (inheritedCustomFieldCount.value > 0) {
     return `${customFieldsTotalCount.value} 项，含继承 ${inheritedCustomFieldCount.value}`;
   }
@@ -2139,6 +2150,7 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .editor-header.is-properties-collapsed{gap:4px;margin-bottom:8px}
 .editor-header.is-header-external{margin:0;padding:0;border:0}
 .editor-header.is-header-external.has-properties{margin-bottom:12px}
+.editor-header.has-properties{border-bottom:1px solid var(--el-border-color-lighter, #e8ebef);padding-bottom:8px}
 .editor-header.is-header-external .secondary-row{border-top:0;padding-top:0}
 .primary-row.is-tool-title{width:100%;max-width:100%;min-width:0;overflow:hidden;flex-wrap:nowrap}
 .is-tool-title .readonly-title{font-size:13px;font-weight:600;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:clip}
@@ -2159,7 +2171,7 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .history-toggle{margin-left:auto}
 .secondary-row .meta-group{width:100%;gap:4px 12px}
 .secondary-row .meta-group > *{flex:none}
-.secondary-row .start-time-tag{display:inline-flex;flex-wrap:nowrap;gap:0;max-width:100%;margin-right:6px}
+.secondary-row .start-time-tag{display:inline-flex;flex-wrap:nowrap;gap:0;max-width:100%}
 .start-time-tag > .property-label{margin-right:6px}
 .start-time-tag > :last-child{margin-left:4px}
 .header-updated-at{flex:0 1000 auto;min-width:0;overflow:hidden;white-space:nowrap;font-size:11px;font-weight:400;color:#87909c}
@@ -2169,12 +2181,12 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .start-inline-input:focus{border-color:var(--el-color-primary)}
 .start-inline-input[aria-invalid="true"]{border-color:var(--el-color-danger)}
 .start-date-input{width:10ch}.start-time-input{width:8ch}
-.property-grid{display:grid;justify-content:start;gap:6px 12px;max-width:100%}
+.property-grid{display:grid;justify-content:start;gap:4px 8px;max-width:100%;font-size:12px}
 .property-field{display:flex;gap:6px;align-items:center;min-width:0;flex-wrap:nowrap}
 .property-field :deep(.label-row){gap:4px;min-width:0}
 .property-field :deep(.field-label){color:#7b8492}
-.property-field :deep(.selector-trigger){min-width:60px;box-sizing:border-box;width:60px;max-width:60px;height:26px;padding:0 8px;gap:6px}
-.property-field :deep(.selector-trigger > .el-icon){flex:none}
+.property-field :deep(.selector-trigger){min-width:44px;box-sizing:border-box;width:max-content;height:22px;padding:0 3px;gap:4px;border-radius:3px;transition:filter .2s}
+.property-field :deep(.selector-trigger > .el-icon){flex:none;font-size:10px;width:10px;height:10px}
 .property-field :deep(.trigger-text),.property-field :deep(.trigger-form-content){flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:clip}
 .property-field :deep(.label-row){flex:none}
 .property-field :deep(.trigger-text),.property-field :deep(.trigger-form-content),.property-field :deep(.trigger-status-content){margin-right:0}
@@ -2182,7 +2194,10 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .property-grid :deep(.el-input-number){height:26px;line-height:24px}
 .meta-actions-slot{flex-wrap:nowrap;gap:6px;border-top:1px solid #e8ebef;padding-top:10px}
 .meta-actions-slot :deep(.el-button){margin-left:0;height:26px;padding:0 9px;font-size:12px}
-.custom-fields-row{display:flex;flex-direction:column;gap:4px;margin-top:0;border-top:1px solid #e8ebef;padding-top:8px}.custom-fields-row.is-collapsed{gap:0}.custom-fields-label{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:26px}
+.custom-fields-row{display:flex;flex-direction:column;gap:4px;margin-top:0}.custom-fields-row.is-collapsed{gap:0}.custom-fields-label{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:22px}
+.custom-fields-row.is-empty{display:none}
+.editor-header:hover .custom-fields-row.is-empty,.editor-header:focus-within .custom-fields-row.is-empty{display:flex}
+@media (hover:none){.custom-fields-row.is-empty{display:flex}}
 .history-toggle :deep(.el-button){height:24px;padding:0 8px}
 @container note-properties (max-width:300px){
   .meta-actions-slot{flex-wrap:wrap}
@@ -2190,7 +2205,7 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .custom-fields-main{display:flex;align-items:center;gap:5px;min-width:0}
 .custom-fields-toggle{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:transparent;color:#606266;cursor:pointer}
 .custom-fields-toggle:hover .label,.custom-fields-toggle:focus-visible .label{color:#409eff}.custom-fields-toggle:focus-visible{outline:1px solid #a0cfff;outline-offset:2px;border-radius:3px}
-.custom-fields-toggle-icon{font-size:12px;color:#909399}.custom-fields-count{color:#909399;font-size:12px;white-space:nowrap}.custom-fields-count.is-empty{color:#c0c4cc}
+.custom-fields-toggle-icon{font-size:12px;color:#909399}.custom-fields-count{color:#909399;font-size:12px;white-space:nowrap}
 .custom-fields-container{width:100%;box-sizing:border-box;display:flex;flex-direction:column;border:1px solid #f2f2f2;border-radius:4px;overflow:hidden}
 .custom-fields-list{display:flex;flex-direction:column}
 .custom-field-item{display:flex;align-items:center;gap:6px;padding:4px 8px;border-bottom:1px solid #f2f2f2}
@@ -2255,6 +2270,7 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 :global(.draft-diff-more),:global(.draft-diff-empty){padding:8px 10px;color:#909399;font-size:12px}
 .shared-note-editor.is-readonly-presentation .editor-header{margin-bottom:8px;padding-bottom:0;border-bottom:none}
 .shared-note-editor.is-body-reading .editor-header{margin-bottom:5px;padding-bottom:0;border-bottom:none}
+.shared-note-editor .editor-header.has-properties{border-bottom:1px solid var(--el-border-color-lighter, #e8ebef);padding-bottom:8px}
 .shared-note-editor.is-body-reading .panel-content.is-fill{min-height:0;flex:1 0 auto}
 .shared-note-editor.is-readonly-presentation :deep(.editor-container){border:0;cursor:default}
 .shared-note-editor.is-readonly-presentation :deep(.w-e-text-container){background:transparent !important}

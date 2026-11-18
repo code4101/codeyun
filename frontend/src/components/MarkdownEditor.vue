@@ -1,10 +1,16 @@
 <template>
   <div class="markdown-editor-container">
     <MdEditor 
+      ref="editor"
       v-model="internalValue" 
       :preview="!readOnly" 
       :readOnly="readOnly"
+      :auto-focus="autoFocus"
+      :toolbars="toolbars"
+      :footers="toolbars ? [] : undefined"
+      :sanitize="sanitize"
       :formatCopiedText="formatCopiedText"
+      @onUploadImg="onUploadImage"
       @onChange="handleChange"
       @onSave="handleSave"
       theme="light"
@@ -14,8 +20,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue';
-import { MdEditor } from 'md-editor-v3';
+import { ref, watch } from 'vue';
+import { MdEditor, type ExposeParam, type ToolbarNames, type UploadImgEvent } from 'md-editor-v3';
 import 'md-editor-v3/lib/style.css';
 
 const formatCopiedText = (text: string) => {
@@ -25,6 +31,10 @@ const formatCopiedText = (text: string) => {
 const props = defineProps<{
   modelValue: string;
   readOnly?: boolean;
+  autoFocus?: boolean;
+  toolbars?: ToolbarNames[];
+  sanitize?: (html: string) => string;
+  uploadImage?: UploadImgEvent;
 }>();
 
 const emit = defineEmits<{
@@ -34,6 +44,9 @@ const emit = defineEmits<{
 }>();
 
 const internalValue = ref(props.modelValue || '');
+const editor = ref<ExposeParam>();
+const onUploadImage: UploadImgEvent = (files, insert) => props.uploadImage?.(files, insert);
+defineExpose({ rerender: () => editor.value?.rerender() });
 
 watch(() => props.modelValue, (newVal) => {
   if (newVal !== internalValue.value) {

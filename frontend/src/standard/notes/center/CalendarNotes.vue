@@ -142,7 +142,6 @@
                   <span
                     v-if="showLingnetWorkload && shouldShowLingnetDailyMetric(day.date)"
                     class="lingnet-hours"
-                    :title="getLingnetDailyMetricTitle(day.date)"
                   >
                     {{ formatLingnetDailyMetric(day.date) }}
                   </span>
@@ -258,7 +257,6 @@
                   <span
                     v-if="showLingnetWorkload && shouldShowLingnetHours(month.lingnetSeconds)"
                     class="lingnet-hours year-month-lingnet-hours"
-                    :title="getLingnetHoursTitle(month.lingnetSeconds)"
                   >
                     {{ formatLingnetHours(month.lingnetSeconds) }}
                   </span>
@@ -871,7 +869,6 @@ const currentNoteId = ref('');
 const loading = ref(false);
 const lingnetDiaryImporting = ref(false);
 const lingnetHistoricalSecondsByDay = ref<LingnetWorkloadDaySeconds>({});
-const lingnetWorkloadLoaded = ref(false);
 const lingnetWorkloadError = ref('');
 const LINGNET_DIARY_IMPORT_POLL_INTERVAL_MS = 1500;
 const LINGNET_DIARY_IMPORT_WAIT_TIMEOUT_MS = 16 * 60 * 1000;
@@ -1250,8 +1247,11 @@ const refreshLingnetWorkloadStats = async () => {
   try {
     const response = await fetchLingnetWorkload();
     if (requestId !== latestLingnetWorkloadRequestId) return;
-    lingnetHistoricalSecondsByDay.value = response.day_seconds;
-    lingnetWorkloadLoaded.value = true;
+    const available = response.lingnet_available !== false;
+    lingnetHistoricalSecondsByDay.value = available
+      ? response.day_seconds
+      : { ...lingnetHistoricalSecondsByDay.value, ...response.day_seconds };
+    if (!available) lingnetWorkloadError.value = '读取灵网统计失败';
   } catch (error: any) {
     if (requestId !== latestLingnetWorkloadRequestId) return;
     lingnetWorkloadError.value = error?.response?.data?.detail || error?.message || '读取灵网统计失败';
@@ -1887,14 +1887,8 @@ const getLingnetSecondsForYearMonth = (year: number, monthIndex: number) => (
 
 const shouldShowLingnetHours = (seconds: number) => Math.round(seconds / LINGNET_WORKLOAD_HOUR_SECONDS) > 0;
 const formatLingnetHours = (seconds: number) => `${Math.round(seconds / LINGNET_WORKLOAD_HOUR_SECONDS)}h`;
-const getLingnetHoursTitle = (seconds: number) => {
-  const minutes = Math.round(seconds / 60);
-  const sourceText = lingnetWorkloadLoaded.value ? '来自灵网运行记录' : '正在读取灵网运行记录';
-  return `灵网运行约 ${formatLingnetHours(seconds)}（${minutes} 分钟，${sourceText}）`;
-};
 const shouldShowLingnetDailyMetric = (date: Date) => shouldShowLingnetHours(getLingnetSecondsForDate(date));
 const formatLingnetDailyMetric = (date: Date) => formatLingnetHours(getLingnetSecondsForDate(date));
-const getLingnetDailyMetricTitle = (date: Date) => getLingnetHoursTitle(getLingnetSecondsForDate(date));
 const lingnetWorkloadStatusText = computed(() => {
   if (!showLingnetWorkload.value) return '';
   if (lingnetWorkloadError.value) {

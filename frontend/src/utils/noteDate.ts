@@ -15,7 +15,7 @@ export const formatNoteDateTime = (timestamp: number) => {
   }));
 };
 
-export const formatNoteDateTimeDetailed = (timestamp: number) => {
+export const formatNoteDateTimeDetailed = (timestamp: number, precision: 'minute' | 'second' = 'second') => {
   if (!timestamp) return '-';
 
   const date = new Date(timestamp);
@@ -26,9 +26,12 @@ export const formatNoteDateTimeDetailed = (timestamp: number) => {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-    second: '2-digit',
     hour12: false,
   };
+
+  if (precision === 'second') {
+    options.second = '2-digit';
+  }
 
   if (!isCurrentYear) {
     options.year = 'numeric';

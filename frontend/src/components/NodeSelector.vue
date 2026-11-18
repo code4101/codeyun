@@ -18,14 +18,14 @@
       <template #reference>
         <div
           class="selector-trigger"
-          :class="{ 'is-disabled': disabled, 'is-form-selector': mode === 'form' }"
+          :class="{ 'is-disabled': disabled, 'is-form-selector': mode === 'form', 'is-inline-selector': appearance === 'inline' }"
           :style="triggerStyle"
           @mouseenter="updateTriggerTooltip"
         >
           <div v-if="mode === 'form'" class="trigger-form-content">
             <NoteFormBadge :form="modelValue || 'note'" :show-label="true" text-color="#303133" />
           </div>
-          <div v-else-if="mode === 'status' && useSplitCurrentPreview && appearance !== 'field'" class="trigger-status-content trigger-status-content--split">
+          <div v-else-if="mode === 'status' && useSplitCurrentPreview && appearance !== 'field' && appearance !== 'inline'" class="trigger-status-content trigger-status-content--split">
             <span class="trigger-status-layer" :style="getCurrentStatusLayerStyle('fill')">{{ currentLabel }}</span>
             <span class="trigger-status-layer" :style="getCurrentStatusLayerStyle('empty')">{{ currentLabel }}</span>
           </div>
@@ -102,7 +102,7 @@ const props = defineProps<{
   showLabel?: boolean;
   showHelpIcon?: boolean;
   triggerMinWidth?: string | number | null;
-  appearance?: 'node' | 'field';
+  appearance?: 'node' | 'field' | 'inline';
   disabled?: boolean;
 }>();
 
@@ -248,7 +248,13 @@ const updateTriggerTooltip = (event: MouseEvent) => {
   trigger.title = text && text.scrollWidth > text.clientWidth ? currentLabel.value : '';
 };
 
-const triggerStyle = computed(() => selectorFieldStyle(nodeTriggerStyle.value, props.appearance === 'field' && props.mode !== 'form'));
+const triggerStyle = computed(() => {
+  if (props.appearance === 'inline' && props.mode === 'form') return {
+    ...nodeTriggerStyle.value, borderWidth: '0', backgroundColor: 'var(--el-fill-color-light, #f5f7fa)',
+  };
+  return selectorFieldStyle(nodeTriggerStyle.value,
+    (props.appearance === 'field' && props.mode !== 'form') || props.appearance === 'inline', props.appearance === 'inline');
+});
 const getItemStyle = (item: NodeTypeItem | NodeStatusItem | NoteFormItem) => {
   if (props.mode === 'type') {
     const i = item as NodeTypeItem;
@@ -340,7 +346,7 @@ const selectItem = (id: string) => {
   filter: none;
 }
 
-.selector-trigger.is-form-selector,
+.selector-trigger.is-form-selector:not(.is-inline-selector),
 .item-preview.is-form-selector {
   color: #303133 !important;
   background: #ffffff !important;

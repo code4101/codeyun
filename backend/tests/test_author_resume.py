@@ -1,6 +1,9 @@
+from io import BytesIO
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from backend.api.author_resume import router
 from backend.core.access.auth import get_current_user_from_token
@@ -36,8 +39,12 @@ def test_superuser_receives_private_uncached_resume():
     response = client_for(superuser=True).get('/api/admin/author-resume')
     assert response.status_code == 200
     content = response.json()
-    assert content['experiences']
-    assert content['thoughts']
+    for lane in ('experiences', 'thoughts'):
+        assert content[lane]
+        assert all(row['startDate'] and row['endDate'] for row in content[lane])
+    starts = {row['id']: row for row in content['experiences']}
+    for item in ('college', 'college-year-2', 'college-year-3', 'college-year-4'):
+        assert starts[item]['startDate'] == starts[item]['endDate']
     assert content['portrait'].startswith('data:image/jpeg;base64,')
     assert response.headers['cache-control'] == 'private, no-store'
     assert response.headers['vary'] == 'Authorization'
@@ -57,7 +64,9 @@ def resume_path(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(('superuser', 'status'), [(None, 401), (False, 400)])
 def test_only_superuser_can_edit_resume(resume_path, superuser, status):
-    res = client_for(superuser=superuser).patch(EDIT_MEITU, json={'startDate': '2015', 'body': 'Edited'})
+    res = client_for(superuser=superuser).patch(EDIT_MEITU, json={
+        'startDate': '2015', 'endDate': '2015', 'body': 'Edited',
+    })
     assert res.status_code == status
     assert not resume_path.exists()
 
@@ -66,13 +75,12 @@ def test_resume_edit_persists_date_and_body(resume_path):
     initial = client_for(superuser=True).get(RESUME_API).json()
     assert not resume_path.exists()
     res = client_for(superuser=True).patch(EDIT_MEITU, json={
-        'startDate': '2015/03/14', 'endDate': None, 'body': '第一段\n\n第二段',
+        'startDate': '2015/03/14', 'endDate': '2015/03/14', 'body': '第一段\n\n第二段',
     })
     assert res.status_code == 200
     assert res.headers['cache-control'] == 'private, no-store'
     updated = res.json()
-    assert 'endDate' not in updated
-    assert updated['startDate'] == '2015/3/14'
+    assert updated['startDate'] == updated['endDate'] == '2015/3/14'
     assert updated['paragraphs'] == ['第一段', '第二段']
     assert resume_path.is_file()
     persisted = client_for(superuser=True).get(RESUME_API).json()
@@ -81,13 +89,59 @@ def test_resume_edit_persists_date_and_body(resume_path):
 
 
 @pytest.mark.parametrize('patch', [
-    {'startDate': '2015/2/29', 'body': 'Invalid day'},
+    {'startDate': '2015/2/29', 'endDate': '2015/3', 'body': 'Invalid day'},
     {'startDate': '2015/3/13', 'endDate': '2015/3/12', 'body': 'Reversed range'},
-    {'startDate': '2015', 'body': '   '},
+    {'startDate': '2015/4/1', 'endDate': '2015/3', 'body': 'Reversed month'},
+    {'startDate': '2015', 'endDate': '2015', 'body': '   '},
+    {'startDate': '2015', 'body': 'Missing end'},
+    {'startDate': '2015', 'endDate': None, 'body': 'Missing end'},
 ])
 def test_invalid_resume_edit_does_not_write(resume_path, patch):
     assert client_for(superuser=True).patch(EDIT_MEITU, json=patch).status_code == 422
     assert not resume_path.exists()
+
+
+def test_month_end_preserves_precision(resume_path):
+    response = client_for(superuser=True).patch(EDIT_MEITU, json={
+        'startDate': '2015/03/14', 'endDate': '2015/03', 'body': 'Worked during March.',
+    })
+    assert response.status_code == 200
+    assert response.json()['endDate'] == '2015/3'
+
+
+def test_resume_markdown_and_private_image_round_trip(resume_path):
+    image = BytesIO()
+    Image.new('RGB', (2, 2), 'blue').save(image, format='PNG')
+    image_bytes = image.getvalue()
+    endpoint = RESUME_API + '/images'
+    upload = {'file': ('photo.png', image_bytes, 'image/png')}
+    assert client_for(superuser=None).post(endpoint, files=upload).status_code == 401
+    assert client_for(superuser=False).post(endpoint, files=upload).status_code == 400
+    admin = client_for(superuser=True)
+    result = admin.post(endpoint, files=upload)
+    assert result.status_code == 201
+    url = result.json()['url']
+    assert admin.post(endpoint, files=upload).json()['url'] == url
+    assert client_for(superuser=None).get(url).status_code == 401
+    assert client_for(superuser=False).get(url).status_code == 400
+    downloaded = admin.get(url)
+    assert downloaded.content == image_bytes
+    assert downloaded.headers['content-type'] == 'image/png'
+    assert downloaded.headers['cache-control'] == 'private, no-store'
+
+    markdown = f'**实习记录**\n\n![照片]({url})\n\n```txt\n第一行\n\n第三行\n```'
+    payload = {'startDate': '2015/3/13', 'endDate': '2015/3/23', 'body': markdown}
+    assert admin.patch(EDIT_MEITU, json=payload).status_code == 200
+    entries = admin.get(RESUME_API).json()['experiences']
+    assert '\n\n'.join(next(row for row in entries if row['id'] == 'meitu')['paragraphs']) == markdown
+
+
+def test_resume_image_requires_actual_raster_content(resume_path):
+    response = client_for(superuser=True).post(RESUME_API + '/images', files={
+        'file': ('fake.png', b'not a bitmap', 'image/png'),
+    })
+    assert response.status_code == 422
+    assert not (resume_path.parent / 'images').exists()
 
 
 @pytest.mark.parametrize('suffix', ['', '/2015/pages/1', '/2015/pages/1?size=preview', '/2015/source'])

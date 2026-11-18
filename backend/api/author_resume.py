@@ -1,15 +1,19 @@
 """超管私有履历文档及其 LaTeX 归档。"""
 import base64
+import hashlib
 import json
 import re
+from calendar import monthrange
 from datetime import date
+from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 from filelock import FileLock, Timeout
+from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.core.access.auth import get_current_active_superuser
@@ -24,6 +28,8 @@ LATEX_VERSIONS = {
 }
 RESUME_SEED_DIR = Path(__file__).resolve().parents[1] / 'core' / 'author_resume'
 RESUME_LANES = {'experience': 'experiences', 'thought': 'thoughts'}
+RESUME_IMAGE_LIMIT = 10 * 1024 * 1024
+RESUME_IMAGE_TYPES = {'JPEG': 'jpeg', 'PNG': 'png', 'WEBP': 'webp', 'GIF': 'gif'}
 
 
 def resume_document_path() -> Path:
@@ -32,9 +38,15 @@ def resume_document_path() -> Path:
 
 def _read_resume(path: Path) -> dict:
     try:
-        return json.loads(path.read_text(encoding='utf-8'))
+        document = json.loads(path.read_text(encoding='utf-8'))
     except FileNotFoundError:
-        return json.loads((RESUME_SEED_DIR / 'resume.json').read_text(encoding='utf-8'))
+        document = json.loads((RESUME_SEED_DIR / 'resume.json').read_text(encoding='utf-8'))
+    # 已保存的旧版正文照常读出；旧版单点在新区间模型中两端相同。
+    for key in RESUME_LANES.values():
+        for entry in document[key]:
+            if not entry.get('endDate'):
+                entry['endDate'] = entry['startDate']
+    return document
 
 
 def _write_resume(path: Path, document: dict) -> None:
@@ -59,24 +71,74 @@ def _date_parts(value: str) -> tuple[int, ...]:
     return parts
 
 
-def _date_coordinate(parts: tuple[int, ...]) -> date:
-    return date(parts[0], parts[1] if len(parts) > 1 else 1, parts[2] if len(parts) > 2 else 1)
+def _date_coordinate(parts: tuple[int, ...], *, latest: bool = False) -> date:
+    year = parts[0]
+    month = parts[1] if len(parts) > 1 else (12 if latest else 1)
+    day = parts[2] if len(parts) > 2 else (monthrange(year, month)[1] if latest else 1)
+    return date(year, month, day)
 
 
 class ResumeEntryEdit(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     startDate: str
-    endDate: str | None = None
+    endDate: str
     body: str = Field(min_length=1, max_length=20000)
 
     @field_validator('startDate', 'endDate')
     @classmethod
-    def normalize_date(cls, value: str | None) -> str | None:
-        return '/'.join(map(str, _date_parts(value))) if value is not None else None
+    def normalize_date(cls, value: str) -> str:
+        return '/'.join(map(str, _date_parts(value)))
 
 
 def latex_archive_root() -> Path:
     return get_settings().data_dir / 'author-resume' / 'latex'
+
+
+def resume_images_root() -> Path:
+    return resume_document_path().parent / 'images'
+
+
+@router.post('/author-resume/images', status_code=201)
+def upload_resume_image(file: UploadFile = File(...)) -> dict:
+    """Store raster images separately; only the private URL goes in Markdown."""
+    content = file.file.read(RESUME_IMAGE_LIMIT + 1)
+    if len(content) > RESUME_IMAGE_LIMIT:
+        raise HTTPException(413, '图片不能超过 10 MB')
+    try:
+        with Image.open(BytesIO(content)) as image:
+            extension = RESUME_IMAGE_TYPES.get(image.format or '')
+            if not extension or image.width * image.height > 25_000_000:
+                raise ValueError
+            image.verify()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise HTTPException(422, '请上传有效的 PNG、JPEG、WebP 或 GIF 图片（不超过 2500 万像素）') from exc
+    name = f'{hashlib.sha256(content).hexdigest()}.{extension}'
+    root = resume_images_root()
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / name
+    if not path.exists():
+        temp = None
+        try:
+            with NamedTemporaryFile(dir=root, delete=False) as output:
+                temp = Path(output.name)
+                output.write(content)
+            temp.replace(path)
+        finally:
+            if temp is not None:
+                temp.unlink(missing_ok=True)
+    return {'url': f'/api/admin/author-resume/images/{name}'}
+
+
+@router.get('/author-resume/images/{name}')
+def get_resume_image(name: str) -> FileResponse:
+    match = re.fullmatch(r'[0-9a-f]{64}\.(jpeg|png|webp|gif)', name)
+    if not match:
+        raise HTTPException(404)
+    path = resume_images_root() / name
+    if not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path, media_type=f'image/{match[1]}',
+                        headers={**PRIVATE_HEADERS, 'X-Content-Type-Options': 'nosniff'})
 
 
 @router.get('/author-resume')
@@ -94,7 +156,7 @@ def get_author_resume(response: Response) -> dict:
 def edit_resume_entry(
     lane: Literal['experience', 'thought'], entry_id: str, edit: ResumeEntryEdit, response: Response,
 ) -> dict:
-    if edit.endDate and _date_coordinate(_date_parts(edit.endDate)) < _date_coordinate(_date_parts(edit.startDate)):
+    if _date_coordinate(_date_parts(edit.endDate), latest=True) < _date_coordinate(_date_parts(edit.startDate)):
         raise HTTPException(422, '结束时间不能早于开始时间')
     path = resume_document_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -105,11 +167,10 @@ def edit_resume_entry(
             if entry is None:
                 raise HTTPException(404, '找不到这条简历')
             before = entry.copy()
-            entry.update(startDate=edit.startDate, paragraphs=edit.body.replace('\r\n', '\n').split('\n\n'))
-            if edit.endDate is None:
-                entry.pop('endDate', None)
-            else:
-                entry['endDate'] = edit.endDate
+            # Keep the existing document format. Joining with the same separator
+            # reconstructs the full Markdown source, including blank lines in code.
+            entry.update(startDate=edit.startDate, endDate=edit.endDate,
+                         paragraphs=edit.body.replace('\r\n', '\n').split('\n\n'))
             if entry != before:
                 _write_resume(path, document)
     except Timeout as exc:

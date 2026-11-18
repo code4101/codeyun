@@ -4,12 +4,11 @@ import api from '@/api'
 import { useUserStore } from '@/store/userStore'
 import ResumeCard from './ResumeCard.vue'
 import ResumeScrollRail from './ResumeScrollRail.vue'
-import { buildResumeTimeline, resumeAxisDateLabel, resumeDateLabel, type ResumeEntry, type ResumeLane, type ResumeOrder } from './resume'
+import { buildResumeTimeline, type ResumeEntry, type ResumeLane, type ResumeOrder } from './resume'
 interface ResumeContent {
   experiences: ResumeEntry[]
   thoughts: ResumeEntry[]
 }
-const active = ref({ experience: '', thought: '' })
 const userStore = useUserStore()
 const resumeData = ref<ResumeContent | null>(null)
 const loading = ref(false)
@@ -27,8 +26,10 @@ watch(() => [userStore.isAdmin, userStore.token, retry.value] as const, async ([
   try {
     const response = await api.get<ResumeContent>('/admin/author-resume', { signal: controller.signal })
     if (controller.signal.aborted) return
-    active.value = { experience: response.data.experiences[0]?.id ?? '', thought: response.data.thoughts[0]?.id ?? '' }
-    resumeData.value = response.data
+    const { experiences, thoughts } = response.data
+    // The public frontend and local API can update independently during deployment.
+    for (const row of [...experiences, ...thoughts]) row.endDate ??= row.startDate
+    resumeData.value = { experiences, thoughts }
   } catch {
     if (!controller.signal.aborted) error.value = true
   } finally {
@@ -50,12 +51,10 @@ function isLaneEnabled(lane: Lane) {
 
 const shownLanes = computed(() => lanes.value.filter(lane => isLaneEnabled(lane.key)))
 const timeline = computed(() => buildResumeTimeline(shownLanes.value, order.value))
-const rowTracks = computed(() => timeline.value.rows.map((row, index, rows) => {
-  const next = rows[index + 1]
-  const days = next ? Math.abs(row.date - next.date) / 86_400_000 : 0
-  // 按时间差留出最小间距，实际行高随同日正文增长。
-  return `minmax(${Math.min(92, Math.max(26, Math.round(days / 6)))}px, auto)`
-}).join(' '))
+// One shared calendar track per endpoint. The row can grow with Markdown content.
+const rowTracks = computed(() => timeline.value.gaps
+  .map(gap => `minmax(18px, auto) ${gap}px`).join(' '))
+const dateTrack = (row: number) => 2 * row + 1
 
 function switchLane(lane: Lane) {
   // 单栏时只允许打开另一栏，始终保留至少一栏。
@@ -78,33 +77,20 @@ function cardId(lane: Lane, id: string) {
   return `resume-${lane}-${id}`
 }
 
-function select(lane: Lane, id: string) {
-  active.value[lane] = id
-  document.getElementById(cardId(lane, id))?.scrollIntoView({ block: 'start' })
-}
-
 async function updateEntry(lane: Lane, entry: ResumeEntry) {
   if (!resumeData.value) return
   const entries = lane === 'experience' ? resumeData.value.experiences : resumeData.value.thoughts
   const index = entries.findIndex(item => item.id === entry.id)
   if (index < 0) return
-  const moved = entries[index]?.startDate !== entry.startDate
+  const previous = entries[index]
+  const moved = previous?.startDate !== entry.startDate || previous?.endDate !== entry.endDate
   entries[index] = entry
   if (moved) {
     await nextTick()
-    select(lane, entry.id)
+    document.getElementById(cardId(lane, entry.id))?.scrollIntoView({ block: 'nearest' })
   }
 }
 
-function selectShared(labels: (typeof timeline.value.rows)[number]['shared'][number]['labels']) {
-  const first = labels.find(label => label.endpoint === 'start') ?? labels[0]
-  if (!first) return
-  for (const lane of shownLanes.value) {
-    const item = (first.item.lane === lane.key ? first : labels.find(label => label.item.lane === lane.key))?.item
-    if (item) active.value[lane.key] = item.entry.id
-  }
-  select(first.item.lane, first.item.entry.id)
-}
 </script>
 <template>
   <main v-if="userStore.isAdmin && resumeData" class="author-page">
@@ -127,33 +113,17 @@ function selectShared(labels: (typeof timeline.value.rows)[number]['shared'][num
 
         <ResumeScrollRail />
         <div id="resume-timeline" ref="timelineRoot" class="resume-timeline" :style="{ '--date-tracks': rowTracks }">
-          <div v-for="lane in shownLanes" :key="lane.key" class="axis-line" :class="lane.key" aria-hidden="true"></div>
-          <button v-for="{ item, top, bottom } in timeline.ranges" :key="`${item.lane}:${item.entry.id}`"
-            class="axis-range" :class="[item.lane, { selected: active[item.lane] === item.entry.id }]"
-            :style="{ gridRow: `${top} / ${bottom}` }" type="button"
-            :aria-label="`${item.entry.title}，${resumeDateLabel(item.entry)}`" :title="item.entry.title"
-            @click="select(item.lane, item.entry.id)"></button>
-
-          <div v-for="(row, index) in timeline.rows" :key="row.date" class="date-row"
-            :data-date="row.date" :style="{ '--date-row': index + 1 }">
-            <div v-for="lane in shownLanes" :key="`date:${lane.key}`" class="axis-labels" :class="lane.key">
-              <template v-if="lane.key === 'experience'">
-                <button v-for="{ text, labels } in row.shared" :key="text" type="button" class="axis-date shared"
-                  :class="{ selected: labels.some(({ item }) => active[item.lane] === item.entry.id) }"
-                  :aria-label="`${text}，${labels.map(({ item }) => item.entry.title).join('、')}`"
-                  @click="selectShared(labels)">{{ resumeAxisDateLabel(text) }}</button>
-              </template>
-              <button v-for="{ item, text, endpoint } in row.labels.filter(label => label.item.lane === lane.key)"
-                :key="`${item.entry.id}:${endpoint}`" type="button" class="axis-date"
-                :class="{ selected: active[item.lane] === item.entry.id }"
-                :aria-label="`${text}，${item.entry.title}`" @click="select(item.lane, item.entry.id)">{{ resumeAxisDateLabel(text) }}</button>
-            </div>
-            <div v-for="lane in shownLanes" :key="`cards:${lane.key}`" class="resume-cards" :class="lane.key">
-              <ResumeCard v-for="item in row.starts.filter(item => item.lane === lane.key)"
-                :id="cardId(item.lane, item.entry.id)" :key="item.entry.id" :entry="item.entry"
-                :lane="item.lane" @saved="updateEntry(item.lane, $event)" />
-            </div>
-          </div>
+          <section v-for="item in timeline.items" :key="`${item.lane}:${item.entry.id}`"
+            class="timeline-item" :class="[item.lane, { 'has-range': item.lastDate, 'overlaps': item.slots > 1 }]"
+            :style="{
+              gridRow: `${dateTrack(item.top)} / ${dateTrack(item.bottom) + 1}`,
+              '--slot': item.slot, '--slots': item.slots, '--range-space': `${item.rangeSpace}px`,
+            }">
+            <time class="axis-date">{{ item.firstDate }}</time>
+            <ResumeCard :id="cardId(item.lane, item.entry.id)" :entry="item.entry" :lane="item.lane"
+              @saved="updateEntry(item.lane, $event)" />
+            <time v-if="item.lastDate" class="axis-date">{{ item.lastDate }}</time>
+          </section>
         </div>
       </div>
     </div>
@@ -165,8 +135,10 @@ function selectShared(labels: (typeof timeline.value.rows)[number]['shared'][num
   </main>
 </template>
 <style scoped>
-:global(.pane-body:has(.resume-scroll-rail-ready)) { scrollbar-width: none; }
-:global(.pane-body:has(.resume-scroll-rail-ready)::-webkit-scrollbar) { display: none; }
+@media (min-width: 761px) {
+  :global(.pane-body:has(.resume-scroll-rail-ready)) { scrollbar-width: none; }
+  :global(.pane-body:has(.resume-scroll-rail-ready)::-webkit-scrollbar) { display: none; }
+}
 .public-contact { min-height: 100%; box-sizing: border-box; padding: 40px; background: #f6f8fb; color: #334155; }
 .public-contact h1 { margin: 0 0 24px; color: #111827; font-size: 32px; line-height: 1.25; letter-spacing: normal; font-weight: 700; }
 .public-contact p { font-size: 16px; line-height: 1.85; margin: 0; }
@@ -180,6 +152,7 @@ function selectShared(labels: (typeof timeline.value.rows)[number]['shared'][num
   --resume-background: #f8fafc;
   --resume-heading-height: 57px;
   --resume-heading-gap: 16px;
+  --resume-line-height: 26px;
   min-height: 100%;
   box-sizing: border-box;
   padding: 0 clamp(20px, 3vw, 56px) 22px;
@@ -191,9 +164,9 @@ button { font: inherit; cursor: pointer; }
 button:focus-visible { outline: 2px solid #356d98; outline-offset: 3px; }
 .experience { --lane-color: var(--experience-color); }
 .thought { --lane-color: var(--thought-color); }
-.resume-layout { --lane-columns: minmax(0, 1fr) 84px 84px minmax(0, 1fr); }
-.resume-layout.view-experience { --lane-columns: minmax(0, 1fr) 84px 0px 0px; }
-.resume-layout.view-thought { --lane-columns: 0px 0px 84px minmax(0, 1fr); }
+.resume-layout { --lane-columns: minmax(0, 1fr) 24px minmax(0, 1fr); }
+.resume-layout.view-experience { --lane-columns: minmax(0, 1fr) 24px 0px; }
+.resume-layout.view-thought { --lane-columns: 0px 24px minmax(0, 1fr); }
 .lane-headings {
   position: sticky;
   top: 0;
@@ -222,48 +195,57 @@ button:focus-visible { outline: 2px solid #356d98; outline-offset: 3px; }
 .lane-headings .timeline-order:hover { background: #eaf0f6; }
 .timeline-order svg { width: 19px; height: 19px; }
 .resume-timeline { display: grid; grid-template-columns: var(--lane-columns); grid-template-rows: var(--date-tracks); scroll-margin-top: 64px; overflow-anchor: none; }
-.date-row { display: contents; }
-.resume-cards, .axis-labels { grid-row: var(--date-row); min-width: 0; }
-.resume-cards.experience { grid-column: 1; padding-inline-end: 20px; }
-.resume-cards.thought { grid-column: 4; padding-inline-start: 20px; }
-.axis-line.experience, .axis-range.experience, .axis-labels.experience { grid-column: 2; }
-.axis-line.thought, .axis-range.thought, .axis-labels.thought { grid-column: 3; }
-.axis-line, .axis-range { transform: translateY(8px); justify-self: start; margin-inline-start: 8px; }
-.axis-line.experience, .axis-range.experience { justify-self: end; margin-inline: 0 8px; }
-.axis-line { grid-row: 1 / -1; width: 1px; background: color-mix(in srgb, var(--lane-color) 30%, white); }
-.axis-range {
-  z-index: 1;
-  width: 5px;
-  margin-inline-start: 6px;
-  border: 0;
-  border-radius: 3px;
-  padding: 0;
-  background: var(--lane-color);
-  opacity: .55;
+.timeline-item {
+  --slot-width: calc(100% / var(--slots));
+  display: grid;
+  grid-template-rows: auto auto;
+  align-self: start;
+  min-width: 0;
+  width: calc(var(--slot-width) - 6px);
+  box-sizing: border-box;
 }
-.axis-range.experience { margin-inline: 0 6px; }
-.axis-range:hover, .axis-range.selected, .axis-range:focus-visible { opacity: 1; }
-.axis-labels { z-index: 2; align-self: start; display: grid; justify-items: start; padding-inline-start: 18px; }
-.axis-labels.experience { justify-items: end; padding-inline: 0 18px; }
+.timeline-item.has-range { align-self: stretch; grid-template-rows: auto 1fr auto; }
+.timeline-item.has-range > :deep(.entry) { align-self: center; min-width: 0; }
+.timeline-item.has-range.overlaps { position: relative; }
+.timeline-item.has-range.overlaps::before {
+  content: '';
+  position: absolute;
+  inset-block: 8px;
+  width: 1px;
+  background: color-mix(in srgb, var(--lane-color) 48%, var(--resume-background));
+  pointer-events: none;
+}
+.timeline-item.experience::before { inset-inline-end: 0; }
+.timeline-item.thought::before { inset-inline-start: 0; }
+.timeline-item.experience {
+  grid-column: 1;
+  justify-self: end;
+  margin-inline-end: calc(var(--slot) * var(--slot-width) + 6px);
+  text-align: end;
+}
+.timeline-item.thought {
+  grid-column: 3;
+  justify-self: start;
+  margin-inline-start: calc(var(--slot) * var(--slot-width) + 6px);
+  text-align: start;
+}
+.timeline-item.experience.has-range.overlaps { padding-inline-end: 9px; }
+.timeline-item.thought.has-range.overlaps { padding-inline-start: 9px; }
 .axis-date {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: #526176;
-  white-space: nowrap;
-  font-size: 11px;
-  line-height: 16px;
+  display: block;
+  color: var(--lane-color);
+  font-size: 12px;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
-.axis-date:hover, .axis-date.selected { color: var(--lane-color); text-decoration: underline; text-underline-offset: 2px; }
-.axis-date.shared { --lane-color: #526176; }
 @media (max-width: 760px) {
   .author-page { padding-inline: 16px; }
-  .resume-timeline { display: block; }
-  .date-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
-  .axis-line, .axis-range, .resume-cards:empty, .axis-labels:empty { display: none; }
-  .axis-labels.experience, .axis-labels.thought { grid-row: 1; grid-column: 1; justify-items: start; padding: 0; }
-  .axis-labels.thought { grid-column: 2; justify-items: end; }
-  .resume-cards.experience, .resume-cards.thought { grid-row: auto; grid-column: 1 / -1; padding: 0; }
+  .resume-timeline { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 12px; }
+  .timeline-item.experience, .timeline-item.thought {
+    grid-column: 1; grid-row: auto !important; width: 100%; margin: 0;
+  }
+  .timeline-item.has-range { min-height: calc(36px + var(--resume-line-height) + var(--range-space)); }
+  .timeline-item.has-range.overlaps::before { content: none; }
+  .timeline-item.experience.has-range.overlaps, .timeline-item.thought.has-range.overlaps { padding-inline: 0; }
 }
 </style>

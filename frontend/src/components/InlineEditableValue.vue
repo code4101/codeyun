@@ -52,8 +52,7 @@ watch(() => props.readonly, value => { if (value) cancel(); });
 </template>
 
 <style scoped>
-.inline-editable-value{display:inline-flex;align-items:center;width:2em;min-width:2ch;vertical-align:middle}
-.inline-editable-value.is-editing{width:auto}
+.inline-editable-value{display:inline-flex;align-items:center;width:auto;min-width:0;max-width:16ch;vertical-align:middle}
 .inline-property-value{flex:1;min-width:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;line-height:24px;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:clip;cursor:text}
 .inline-property-value:disabled{opacity:1;cursor:default}
 .inline-property-input{box-sizing:content-box;min-width:2ch;padding:1px 2px;border:1px solid var(--el-color-primary);border-radius:3px;color:inherit;font:inherit;outline:none}

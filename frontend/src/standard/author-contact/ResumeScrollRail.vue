@@ -27,8 +27,11 @@ function sync() {
   maximum.value = Math.max(0, pane.scrollHeight - viewport.value)
   position.value = Math.max(0, Math.min(maximum.value, pane.scrollTop))
   if (!dragging.value) return
-  const dates = Array.from(pane.querySelectorAll<HTMLElement>('.date-row .axis-date'))
-  const current = dates.slice().reverse().find(button => button.getBoundingClientRect().top <= top + 8) ?? dates[0]
+  const dates = Array.from(pane.querySelectorAll<HTMLElement>('.timeline-item .axis-date'))
+  const current = dates.reduce<HTMLElement | undefined>((nearest, label) => {
+    const y = label.getBoundingClientRect().top
+    return y <= top + 8 && (!nearest || y > nearest.getBoundingClientRect().top) ? label : nearest
+  }, undefined) ?? dates[0]
   date.value = current?.textContent ?? ''
 }
 
@@ -64,7 +67,9 @@ function startDrag(event: PointerEvent) {
   const grip = offset >= 0 && offset <= thumbHeight.value ? offset / thumbHeight.value : .5
   pointer = { id: event.pointerId, grip }
   dragging.value = true
-  track.value.focus({ preventScroll: true })
+  // Preventing pointerdown also prevents native focus. Leave focus to Tab,
+  // so dragging cannot inherit a keyboard focus ring.
+  track.value.blur()
   track.value.setPointerCapture(event.pointerId)
   seek(event.clientY, grip)
 }
@@ -124,12 +129,14 @@ function scrollByKey(event: KeyboardEvent) {
 .rail-track {
   position: relative;
   grid-column: 2;
-  justify-self: end;
+  justify-self: center;
   width: 12px;
-  margin-inline-end: -6px;
   pointer-events: auto;
   touch-action: none;
   cursor: pointer;
+}
+@media (max-width: 760px) {
+  .resume-scroll-rail { display: none; }
 }
 .rail-track::before {
   content: '';
@@ -150,7 +157,10 @@ function scrollByKey(event: KeyboardEvent) {
 .rail-track:hover .rail-thumb, .rail-track:focus-visible .rail-thumb { background: #50647e; }
 .rail-track.dragging, .dragging .rail-thumb { cursor: grabbing; }
 .rail-track:focus-visible { outline: none; }
-.rail-track:focus-visible .rail-thumb { outline: 2px solid #356d98; outline-offset: 1px; }
+.rail-track:focus-visible .rail-thumb { background: #233449; }
+@media (forced-colors: active) {
+  .rail-track:focus-visible .rail-thumb { forced-color-adjust: none; background: Highlight; }
+}
 .rail-date {
   position: absolute;
   left: 50%;

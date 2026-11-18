@@ -2197,11 +2197,17 @@ def batch_update_notes(
 
 
 @router.get("/calendar/workload")
-def get_calendar_workload(current_user: User = Depends(get_current_active_user)):
-    """日历只从灵网读取运行元数据，历史 Codex 扫描不再参与。"""
-    from lingnet.workload import export_workload
+def get_calendar_workload(
+    current_user: User = Depends(get_current_active_user),
+    session: Session = Depends(get_session),
+):
+    """展示已归档的 Codex 工时，新增数据由灵网提供。"""
+    from backend.core.notes.calendar_workload import calendar_workload
     from backend.core.settings import get_settings
-    return export_workload(get_settings().data_dir / "lingnet", owner_id=str(current_user.id))
+
+    return calendar_workload(
+        session, owner_id=current_user.id, lingnet_directory=get_settings().data_dir / "lingnet",
+    )
 
 
 @router.get("/calendar/year-month-memos", response_model=CalendarYearMonthMemosRead)
