@@ -99,9 +99,21 @@ class LundaoTaskMixin:
             raise RuntimeError("缺少论道_座位资产树路径，无法执行作业")
         context = self._behavior_tree_context(ctx, asset_tree_path, stop_event=stop_event)
 
-        scene_match = yield from context.wait_scene([69, 34, 661, 296, 297, 298, 371, 372, 375, 329, 301, 303, 318, 304, 391, 52, 53, 47], wait=5.0)
+        entry_scenes = [69, 34, 661, 296, 297, 298, 371, 372, 375, 329, 301, 303, 318, 304, 391, 52, 53, 47]
+        scene_match = yield from context.wait_scene(entry_scenes, wait=5.0)
         (scene_id, _score, frame) = (scene_match.scene_id, scene_match.score, scene_match.frame_data_url)
         scene_id = self._daily_lundao_kick_confirmation_identity(context, scene_id, frame)
+        if scene_id == 47 and self._is_fengmosha_signup_reminder(context.ocr_text(frame)):
+            def require_same_reminder() -> None:
+                if not self._is_fengmosha_signup_reminder(context.ocr_text(update=True)):
+                    raise RuntimeError("论道_座位：点击前封魔杀报名提醒已变化，保留现场")
+
+            yield from context.wait_click(47, "空白", before_click=require_same_reminder)
+            yield from context.wait_action_settle(1.0)
+            scene_match = yield from context.wait_scene(entry_scenes, wait=5.0)
+            scene_id, _score, frame = scene_match.scene_id, scene_match.score, scene_match.frame_data_url
+            scene_id = self._daily_lundao_kick_confirmation_identity(context, scene_id, frame)
+            self._log("detail", f"论道_座位：关闭封魔杀报名提醒后重新识别 #{scene_id}")
         if scene_id == 47:
             raise RuntimeError('论道_座位：当前提示不是已核验的请离确认，保留现场：' + context.ocr_text(frame))
         # Candidate-set scoring can project a real world frame onto #69 when
@@ -1818,6 +1830,13 @@ class LundaoTaskMixin:
             f"{fallback_similarity:.0%}，低于姓名可信阈值 "
             f"{DEFAULT_OCR_NAME_SIMILARITY_THRESHOLD:.0%}，已停止且未点击"
         )
+
+    @staticmethod
+    def _is_fengmosha_signup_reminder(text: str) -> bool:
+        return re.sub(r"[\[\]【】？?：:]", "", _sanitize_ocr_text(text)) in {
+            "提示活动封魔杀即将停止报名是否前往查看",
+            "活动封魔杀即将停止报名是否前往查看",
+        }
 
     def _daily_lundao_kick_confirmation_identity(self, context: Any, scene_id: int | None, frame: str) -> int | None:
         """A generic prompt may win visual similarity over a known kick dialog.

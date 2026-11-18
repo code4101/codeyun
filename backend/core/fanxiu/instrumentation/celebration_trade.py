@@ -81,9 +81,12 @@ def read_celebration_trade_main_panel(*, expected_activity_id: int,
         money = c.reader.long(field(world, 'coinValue')) if world else None
         last_time = c.reader.long(field(world, 'lastTime')) if world else None
         recover_ms = as_int(field(instance, '_LicenseRecoverTime'))
+        # Natural recovery stops at this maximum. Task rewards can leave the
+        # server-reported balance above it (e.g. 41/30 after reward delivery).
+        # The native auto settings separately bound a new trade batch.
         resources_complete = (all(type(v) is int and v > 0 for v in
                                   (license_id, money_id, maximum))
-                              and type(count) is int and 0 <= count <= maximum
+                              and type(count) is int and count >= 0
                               and type(money) is int and money >= 0)
         resources = dict(complete=resources_complete, license_item_id=license_id,
             money_item_id=money_id, license_count=count, license_maximum=maximum,

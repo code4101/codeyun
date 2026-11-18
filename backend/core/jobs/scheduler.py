@@ -588,7 +588,7 @@ def _enqueue_market_quote_refresh() -> str | None:
 
 
 def _run_market_intraday_persist_job() -> dict:
-    from backend.api.eastmoney import run_market_intraday_persist_snapshot_job
+    from backend.core.stock.market_queries import run_market_intraday_persist_snapshot_job
 
     payload = run_market_intraday_persist_snapshot_job()
     print(

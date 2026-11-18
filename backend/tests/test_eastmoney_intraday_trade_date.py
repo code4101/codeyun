@@ -3,7 +3,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from backend.api import eastmoney
+from backend.core.stock import market_queries as eastmoney
 from backend.core.stock.akshare_market import AkshareEtfIntraday, AkshareEtfIntradayRow
 from backend.core.stock.market_data import ensure_market_data_schema
 

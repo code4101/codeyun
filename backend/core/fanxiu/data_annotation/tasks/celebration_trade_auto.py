@@ -147,9 +147,10 @@ def execute_celebration_trade_auto(context, *, activity_id: int, runtime_id: int
             entry['native_snapshot'] = read_celebration_trade_main_panel(
                 expected_activity_id=activity_id, expected_runtime_id=runtime_id)
         resources = entry['native_snapshot']['resources']
-        if (not resources['complete'] or resources['license_item_id'] != 51
-                or resources['money_item_id'] != 50):
-            raise RuntimeError('商盟消费资源未符合已验收的古银币50/文书51白名单')
+        if not resources['complete']:
+            raise RuntimeError(f'商盟消费资源余额或配置未完整读取：{resources}')
+        if resources['license_item_id'] != 51 or resources['money_item_id'] != 50:
+            raise RuntimeError(f'商盟消费资源未符合古银币50/文书51白名单：{resources}')
         if resources['license_count'] == 0:
             receipt = None
             after = dict(completed_count=0, license_count=0)

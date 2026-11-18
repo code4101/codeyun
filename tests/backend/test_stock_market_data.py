@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from sqlmodel import SQLModel, Session, create_engine
 
-from backend.api import eastmoney as eastmoney_api
+from backend.core.stock import market_queries as eastmoney_api
 from backend.core.stock.akshare_market import (
     AkshareStockHistory,
     AkshareStockHistoryRow,

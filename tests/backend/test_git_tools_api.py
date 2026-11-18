@@ -632,7 +632,7 @@ def test_git_reduction_production_path_submits_secret_free_local_job(
         lambda: SimpleNamespace(is_test=False),
     )
     monkeypatch.setattr(
-        "backend.api.device_entries.submit_local_job",
+        "backend.core.ai.git_reduction_service.submit_local_job",
         lambda **kwargs: submitted.append(kwargs) or SimpleNamespace(id="local-git-reduction-1"),
     )
 

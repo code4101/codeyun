@@ -17,6 +17,9 @@ from fastapi import HTTPException
 
 from backend.core.settings import get_settings
 
+# Shared device-id namespace used by HTTP routing and local-only applications.
+REMOTE_WECHAT_DEVICE_PREFIX = "entry:"
+
 def _settings_wechat_db_storage_path() -> Path:
     env_path = (os.environ.get("CODEYUN_WECHAT_DB_STORAGE") or "").strip()
     if env_path:

@@ -288,7 +288,7 @@ for _attendance_spec in (
 
 
 def run_wechat_chat_book(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from backend.api.wechat_archive import run_wechat_chat_book_local_job_payload
+    from backend.core.library.wechat_chat_book_service import run_wechat_chat_book_local_job_payload
 
     context.raise_if_cancelled()
     context.heartbeat(stage="wechat-chat-book", message="正在准备整理群聊")
@@ -474,7 +474,7 @@ register_local_job(
 
 
 def run_git_reduction(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from backend.api.device_entries import run_git_reduction_local_job_payload
+    from backend.core.ai.git_reduction_service import run_git_reduction_local_job_payload
 
     run_id = str(payload.get("run_id") or "").strip()
     user_id = int(payload.get("user_id") or 0)
