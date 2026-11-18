@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { groupReadingFigures, structuredBook, structuredPages, structuredPatternGroups } from './structuredBook.ts'
+import { groupReadingFigures, structuredPageBlocks, structuredPatternGroups } from './structuredBook.ts'
 import { readingFlow } from './ocrReadingFlow.ts'
 
 const entries = [
@@ -24,32 +24,17 @@ test('the pattern index retains same-page entries and excludes ordinary outline 
     chapter: group.chapter.id, ids: group.patterns.map(entry => entry.id),
   })), [{ chapter: 'chapter', ids: ['pattern', 'next'] }])
 })
-test('outline hierarchy preserves global sources and optional internal headings', () => {
-  const book = structuredBook(entries, 542)
-  assert.equal(book[2]!.chapter!.id, 'chapter')
-  assert.deepEqual(book[2]!.path.map(item => item.id), ['chapter', 'section', 'pattern'])
-  assert.equal(book[2]!.end, 38)
-  assert.equal(book[0]!.extent, 50)
-})
-test('an unmatched OCR heading keeps its content instead of showing an empty article', () => {
-  const section = structuredBook(entries, 542)[2]!
-  const page = { page: 37, available: true, blocks: [{ kind: 'paragraph', text: '正常正文' }] } as any
-  assert.equal(structuredPages([page], section)[0]!.blocks[0]!.text, '正常正文')
-  const boundary = { page: 38, available: true, blocks: [{ kind: 'paragraph', text: '本节结尾' }, { kind: 'heading', text: '即时满足' }, { kind: 'paragraph', text: '下一节' }] } as any
-  assert.deepEqual(structuredPages([boundary], section)[0]!.blocks.map(b => b.text), ['本节结尾'])
-})
-
-test('real headings in the OCR margin band survive and prevent cross-page prose merging', () => {
-  const section = structuredBook(entries, 542)[2]!
+test('one PDF page keeps text on both sides of an OCR heading', () => {
   const page = { page: 37, available: true, blocks: [
     { kind: 'marginal', text: '2.2模式 39', space_before_em: 0 },
+    { kind: 'paragraph', text: '上节结尾。' },
     { kind: 'marginal', text: '如何使用', space_before_em: 2 },
     { kind: 'paragraph', text: '原始正文内容会紧接在识别出的标题下方并保留在阅读视图中', space_before_em: 0 },
     { kind: 'heading', text: 'Save', space_before_em: 0.65 },
     { kind: 'heading', text: '图8-26 Visual Studio', space_before_em: 2 },
   ] } as any
-  const blocks = structuredPages([page], section)[0]!.blocks
-  assert.deepEqual(blocks.map(b => b.kind), ['heading', 'paragraph', 'paragraph', 'paragraph'])
+  const blocks = structuredPageBlocks(page)
+  assert.deepEqual(blocks.map(b => b.kind), ['paragraph', 'heading', 'paragraph', 'paragraph', 'paragraph'])
 })
 
 test('figure captions group short OCR fragments while keeping adjacent prose and source anchors', () => {

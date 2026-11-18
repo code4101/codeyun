@@ -123,4 +123,12 @@ def process_group_registrations(service, account_id: str) -> list[str]:
         if len(rows)<100:
             service.store.set_meta(name, max(through, after))
             break
+    # Contact metadata also repairs names missed while offline. Publish them
+    # into direct.json itself; the management page is not a separate registry.
+    source = service.source(account_id)
+    if reader := getattr(source, 'group_names', None):
+        from backend.core.messaging.wechat_direct import config as direct
+        ids = [c['chat_id'] for c in direct.load_config()['chats']
+               if c['account_id'] == account_id and c['kind'] == 'group']
+        direct.sync_group_names(account_id, reader(ids))
     return created

@@ -94,7 +94,8 @@
 
       <el-form-item label="内容">
         <div class="editor-wrapper">
-            <PlateEditor v-if="props.sourceNote.format_type === 'plate'" v-model="form.content" />
+            <PlateEditor v-if="props.sourceNote.format_type === 'plate' || props.sourceNote.format_type === 'markdown'"
+              ref="plateEditor" v-model="form.content" :markdown="props.sourceNote.format_type === 'markdown'" />
             <NoteEditor v-else
               v-model="form.content"
               mode="simple"
@@ -133,6 +134,7 @@ import {
 
 const NoteEditor = defineAsyncComponent(() => import('./NoteEditor.vue'));
 const PlateEditor = defineAsyncComponent(() => import('./PlateEditor.vue'));
+const plateEditor = ref<{ flush: () => Promise<void>; waitForImages: () => Promise<void> }>();
 
 const props = defineProps<{
   modelValue: boolean;
@@ -256,6 +258,8 @@ const handleLifecycleStageChange = (value: string) => {
 const handleCopy = async () => {
     loading.value = true;
     try {
+        await plateEditor.value?.waitForImages();
+        await plateEditor.value?.flush();
         // Combine date and time
         const finalDate = new Date(form.startDate);
         const [h, m, s] = form.startTime.split(':').map(Number);

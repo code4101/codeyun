@@ -1,7 +1,7 @@
 import { BasicBlocksKit } from "@/components/editor/plugins/basic-blocks-kit";
 import { BasicMarksKit } from "@/components/editor/plugins/basic-marks-kit";
 import { CodeBlockKit } from "@/components/editor/plugins/code-block-kit";
-import { BodyImageKit, BodyToolbarKit } from './plateImageKit';
+import { BodyImageKit, BodyToolbarKit, MarkdownBodyToolbarKit } from './plateImageKit';
 import { FloatingToolbarKit } from "@/components/editor/plugins/floating-toolbar-kit";
 import { FontKit } from "@/components/editor/plugins/font-kit";
 import { LinkKit } from "@/components/editor/plugins/link-kit";
@@ -14,7 +14,8 @@ import { gapIndex, gapNeedsParagraph, isEmptyParagraph, stripTrailingPlaceholder
 import { Plate, PlateElement, type PlateElementProps, useEditorReadOnly, usePlateEditor } from "platejs/react";
 import { getLinkAttributes } from '@platejs/link';
 import { MarkdownKit } from '@/components/editor/plugins/markdown-kit';
-import { insertOptimisticImages } from './plateImageUploads';
+import { CodeYunMarkdownKit, readMarkdownDocument } from './plateMarkdownKit';
+import { insertOptimisticImages, waitForImageUploads } from './plateImageUploads';
 import { CollapseKit } from './plateCollapseKit';
 import { ConversationKit } from './plateConversationKit';
 import { organizeEditor } from './plateOrganization';
@@ -26,7 +27,7 @@ function BodyLink(props: PlateElementProps<TLinkElement>) {
   // Resolve browser-relative URLs before Plate's scheme validation; the stored
   // document stays unchanged and unsafe schemes still lose their href.
   let url = props.element.url;
-  try { url = new URL(url, location.href).href; } catch { /* Plate rejects invalid URLs. */ }
+  try { url = new URL(url, document.baseURI).href; } catch { /* Plate rejects invalid URLs. */ }
   const attributes = getLinkAttributes(props.editor, { ...props.element, url });
   return <PlateElement {...props} as="a"
     className="text-primary decoration-primary font-medium underline underline-offset-4"
@@ -49,17 +50,16 @@ const BodyLinkKit = LinkKit.map(plugin => plugin.configure({
 /** Shared body editor: no project, node identity, filesystem or save queue.
  * Both PG nodes and Notes supply their own content and persistence callbacks.
  * Reuses upstream plugin kits; verify this small composition when upgrading PG. */
-export default function PlateDocumentEditor({ value, onChange, readOnly = false, onReady }: {
-  value: Value; onChange: (value: Value) => void; readOnly?: boolean;
-  onReady?: (getValue: () => Value, organize: () => { changed: boolean; organized: number; skipped: number }) => void;
+export default function PlateDocumentEditor({ value, onChange, readOnly = false, onReady, markdown = false }: {
+  value: Value | string; onChange: (value: Value) => void; readOnly?: boolean; markdown?: boolean;
+  onReady?: (getValue: () => Value, organize: () => { changed: boolean; organized: number; skipped: number }, getMarkdown: () => string, waitForImages: () => Promise<void>) => void;
 }) {
   const editor = usePlateEditor({
     plugins: [
       ...FloatingToolbarKit,
-      ...BodyToolbarKit,
+      ...(markdown ? MarkdownBodyToolbarKit : BodyToolbarKit),
       ...BodyImageKit,
-      ...CollapseKit,
-      ...ConversationKit,
+      ...(markdown ? [] : [...CollapseKit, ...ConversationKit]),
       // Upstream insert/convert toolbar transforms call withoutSuggestions,
       // even when suggestion mode is off. Supply that public API dependency.
       SuggestionPlugin,
@@ -71,13 +71,19 @@ export default function PlateDocumentEditor({ value, onChange, readOnly = false,
       ...CodeBlockKit,
       ...ListKit,
       ...BodyLinkKit,
-      ...MarkdownKit,
+      ...(markdown ? CodeYunMarkdownKit : MarkdownKit),
       // A final image/table/equation always has an editable line after it.
       TrailingBlockPlugin.configure({ options: { type: 'p' } }),
     ],
-    value,
+    value: typeof value === 'string' ? editor => readMarkdownDocument(editor, value) : value,
   });
-  useLayoutEffect(() => { onReady?.(() => stripTrailingPlaceholder(editor.children as any) as Value, () => { if (readOnly) throw new Error('当前正文为只读'); return organizeEditor(editor); }); }, [editor, onReady, readOnly]);
+  useLayoutEffect(() => {
+    const getValue = () => stripTrailingPlaceholder(editor.children as Value) as Value;
+    onReady?.(getValue, () => {
+      if (readOnly) throw new Error('当前正文为只读');
+      return organizeEditor(editor);
+    }, () => editor.api.markdown.serialize({ value: getValue() }), () => waitForImageUploads(editor));
+  }, [editor, onReady, readOnly]);
   return <Plate editor={editor} readOnly={readOnly} onValueChange={({ value }) => { if (!readOnly) onChange(stripTrailingPlaceholder(value as any) as Value); }}>
     {/* The iframe viewport bounds the container, so it scrolls and the sticky toolbar stays pinned. */}
     <EditorContainer className="h-dvh"><Editor variant="nodeDetails" onMouseDown={event => {

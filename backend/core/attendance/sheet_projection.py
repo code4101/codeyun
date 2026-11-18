@@ -10,6 +10,12 @@ import re
 from typing import Any
 
 from fastapi import HTTPException
+
+from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
+
+# Core consumers do not pass through note_sheets' HTTP import bootstrap.
+ensure_attendance_engine_importable()
+
 from xlsln.kq5034.engine.monthly_template_rules import (
     NOTE_SHEET_REGISTRATION_FROZEN_AT_COLUMN,
     NOTE_SHEET_REGISTRATION_TRACKING_DEADLINE_COLUMN,

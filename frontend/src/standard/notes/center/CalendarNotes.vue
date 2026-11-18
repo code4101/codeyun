@@ -619,7 +619,7 @@ const isActive = computed(() => props.active !== false);
 const session = computed(() => noteStore.getTabSession(props.tabId));
 const cacheOwner = computed(() => noteWorkspaceOwner(userStore.user?.id, userStore.token));
 let calendarQueryCache = createCalendarDataCache<CalendarQueryCacheEntry>(`notes.calendar.data.v5:${cacheOwner.value}`);
-let calendarSummaryCache = createCalendarDataCache<CalendarSummaryCacheEntry>(`notes.calendar.summary.v5:${cacheOwner.value}`);
+let calendarSummaryCache = createCalendarDataCache<CalendarSummaryCacheEntry>(`notes.calendar.summary.v6:${cacheOwner.value}`);
 const calendarSummaryInFlight = new Map<string, Promise<CalendarSummaryCacheEntry['response']>>();
 let latestCalendarLoad = 0;
 let calendarCacheRevision = 0;
@@ -676,7 +676,6 @@ const CALENDAR_VOLUME_QUERY_LIMIT = 10000;
 const CALENDAR_ERA_QUERY_LIMIT = 30000;
 const CALENDAR_QUERY_CACHE_TTL_MS = 120_000;
 const NOTE_RENDER_META_CACHE_LIMIT = 40000;
-const NOTE_SCORE_META_CACHE_LIMIT = 40000;
 const CALENDAR_REFRESH_DEBOUNCE_MS = 120;
 const MONTH_WEEK_ROW_MIN_HEIGHT = 44;
 const MONTH_WEEK_ROW_UNIT_HEIGHT = 16;
@@ -1670,15 +1669,7 @@ type NoteRenderMeta = {
   maxLines: number;
 };
 
-type NoteScoreMeta = {
-  signature: string;
-  sourceKind: string;
-  yearScore: number;
-  volumeScore: number;
-};
-
 const noteRenderMetaCache = new Map<string, NoteRenderMeta>();
-const noteScoreMetaCache = new Map<string, NoteScoreMeta>();
 
 const buildNoteRenderSignature = (note: NoteNode) => {
   const rawNote = toRaw(note);
@@ -1701,14 +1692,6 @@ const pruneNoteRenderMetaCache = () => {
     const firstKey = noteRenderMetaCache.keys().next().value;
     if (!firstKey) break;
     noteRenderMetaCache.delete(firstKey);
-  }
-};
-
-const pruneNoteScoreMetaCache = () => {
-  while (noteScoreMetaCache.size > NOTE_SCORE_META_CACHE_LIMIT) {
-    const firstKey = noteScoreMetaCache.keys().next().value;
-    if (!firstKey) break;
-    noteScoreMetaCache.delete(firstKey);
   }
 };
 
@@ -1792,7 +1775,6 @@ function showClippedNoteTitle(event: MouseEvent, note: NoteNode) {
 
 const clearCalendarRenderCaches = () => {
   noteRenderMetaCache.clear();
-  noteScoreMetaCache.clear();
 };
 
 const getNoteDisplayTheme = (note: NoteNode) => getNoteRenderMeta(note).displayStyle;
@@ -1805,69 +1787,6 @@ const getNoteProgressPercent = (note: NoteNode) => {
   return getNoteRenderMeta(note).progressPercent;
 };
 
-
-const getNoteCustomFieldRawValue = (note: NoteNode, key: string) => {
-  const fields = toRaw(note).custom_fields;
-  if (!Array.isArray(fields)) return undefined;
-  for (const item of fields) {
-    if (Array.isArray(item) && item[0] === key) return item[2];
-    if (item && typeof item === 'object' && (item as any).key === key) return (item as any).value;
-  }
-  return undefined;
-};
-
-const getNoteCustomFieldValue = (note: NoteNode, key: string) => {
-  const value = getNoteCustomFieldRawValue(note, key);
-  return value == null ? '' : String(value).trim();
-};
-
-const buildNoteScoreSignature = (note: NoteNode) => {
-  const rawNote = toRaw(note);
-  return JSON.stringify([
-    rawNote.weight ?? 0,
-    rawNote.edge_count ?? 0,
-    rawNote.out_degree ?? 0,
-    rawNote.lifecycle_stage ?? rawNote.node_status ?? '',
-    rawNote.completion_progress ?? null,
-    rawNote.completion_progress_expr ?? null,
-    rawNote.custom_fields ?? null,
-    rawNote.note_form ?? '',
-  ]);
-};
-
-const getNoteScoreMeta = (note: NoteNode): NoteScoreMeta => {
-  const rawNote = toRaw(note);
-  const key = noteKey(rawNote.id);
-  const signature = buildNoteScoreSignature(rawNote);
-  const cached = noteScoreMetaCache.get(key);
-  if (cached?.signature === signature) return cached;
-
-  const weight = Number.isFinite(Number(rawNote.weight)) ? Number(rawNote.weight) : 0;
-  const relationCount = Number(rawNote.edge_count || 0) + Number(rawNote.out_degree || 0);
-  const relationScore = Math.min(4, Math.log2(relationCount + 1));
-  const progress = getNoteRenderMeta(rawNote).progressRatio;
-  const progressScore = typeof progress === 'number' ? Math.min(1, Math.max(0, progress)) * 2 : 0;
-  const stage = String(rawNote.lifecycle_stage ?? rawNote.node_status ?? '').toLowerCase();
-  const stageScore = stage === 'done' || stage === 'predone' ? 1 : stage === 'doing' ? 0.8 : stage === 'todo' ? 0.4 : 0;
-  const sourceKind = getNoteCustomFieldValue(rawNote, 'source_kind');
-  let sourceBoost = 0;
-  if (sourceKind.includes('chapter') || sourceKind.includes('section')) sourceBoost = 80;
-  else if (sourceKind.includes('week')) sourceBoost = 50;
-  else if (sourceKind.includes('child')) sourceBoost = 35;
-  else if (sourceKind.includes('day_group')) sourceBoost = 16;
-
-  const formBoost = rawNote.note_form === 'document' ? 8 : 0;
-  const yearScore = weight * 10 + relationScore + progressScore + stageScore;
-  const meta: NoteScoreMeta = {
-    signature,
-    sourceKind,
-    yearScore,
-    volumeScore: yearScore + weight * 12 + sourceBoost + formBoost,
-  };
-  noteScoreMetaCache.set(key, meta);
-  pruneNoteScoreMetaCache();
-  return meta;
-};
 
 const lingnetSecondsByDay = computed(() => new Map<string, number>(Object.entries(lingnetHistoricalSecondsByDay.value)));
 
@@ -1905,52 +1824,28 @@ const lingnetWorkloadStatusType = computed(() => (
 type RepresentativeBucket = {
   totalCount: number;
   rankedNotes: NoteNode[];
-  preferredCount: number;
-  preferredRankedNotes: NoteNode[];
-  documentCount: number;
-  documentRankedNotes: NoteNode[];
 };
 
 const createRepresentativeBucket = (): RepresentativeBucket => ({
   totalCount: 0,
   rankedNotes: [],
-  preferredCount: 0,
-  preferredRankedNotes: [],
-  documentCount: 0,
-  documentRankedNotes: []
 });
 
 const compareNoteTimeAsc = (a: NoteNode, b: NoteNode) => getNoteTime(a) - getNoteTime(b);
 
 const compareYearRepresentativePriority = (a: NoteNode, b: NoteNode) => Number(b.weight || 0) - Number(a.weight || 0);
-const compareVolumeRepresentativePriority = compareYearRepresentativePriority;
+const CALENDAR_SUMMARY_MIN_WEIGHT = 0;
 
-const isPreferredVolumeNote = (note: NoteNode) => (
-  Number(toRaw(note).weight || 0) > 0 || Boolean(getNoteScoreMeta(note).sourceKind)
-);
-
-const addRepresentativeNote = (
-  bucket: RepresentativeBucket,
-  note: NoteNode,
-  _compare: (a: NoteNode, b: NoteNode) => number,
-  options: { preferred?: boolean; document?: boolean } = {}
-) => {
-  if (Number(note.weight || 0) < 1) return;
+const addRepresentativeNote = (bucket: RepresentativeBucket, note: NoteNode) => {
+  if (Number(note.weight ?? 0) < CALENDAR_SUMMARY_MIN_WEIGHT) return;
   bucket.totalCount += 1;
-  // 先保留轻量候选；最终统一取样，避免预裁剪丢失后期节点。
   bucket.rankedNotes.push(note);
-  if (options.preferred) {
-    bucket.preferredCount += 1;
-    bucket.preferredRankedNotes.push(note);
-  }
-  if (options.document) {
-    bucket.documentCount += 1;
-    bucket.documentRankedNotes.push(note);
-  }
 };
 
-const takeRepresentativeNotes = (notes: NoteNode[], limit: number, compare = compareYearRepresentativePriority) => (
-  selectCalendarRepresentatives(notes, limit, compare, compareNoteTimeAsc, getNoteTime)
+const takeRepresentativeNotes = (notes: NoteNode[], key: string, pageSize: number) => (
+  selectCalendarRepresentatives(
+    notes, bucketVisibleLimit(key, pageSize), compareYearRepresentativePriority, compareNoteTimeAsc, getNoteTime, pageSize,
+  )
 );
 
 const monthLabels = Array.from({ length: 12 }, (_, index) => `${index + 1}月`);
@@ -2124,7 +2019,7 @@ const yearMonthRepresentativeBuckets = computed(() => {
     if (!ts || ts < start || ts >= end) continue;
     const date = new Date(ts);
     const bucket = buckets[date.getMonth()];
-    if (bucket) addRepresentativeNote(bucket, note, compareYearRepresentativePriority);
+    if (bucket) addRepresentativeNote(bucket, note);
   }
   return buckets;
 });
@@ -2137,7 +2032,7 @@ const yearMonthSummaries = computed<YearMonthSummary[]>(() => {
     return Array.from({ length: 12 }, (_, monthIndex) => {
       const summaryBucket = getCalendarSummaryBucket(getYearSummaryBucketKey(currentYear.value, monthIndex));
       const totalCount = summaryBucket?.total_nodes ?? 0;
-      const visible = takeRepresentativeNotes(summaryBucket?.nodes || [], Math.max(yearMonthVisibleLimit.value, summaryBucket?.nodes.length || 0));
+      const visible = (summaryBucket?.nodes || []).slice().sort(compareNoteTimeAsc);
       return {
         monthIndex,
         monthLabel: monthLabels[monthIndex] || `${monthIndex + 1}月`,
@@ -2153,7 +2048,7 @@ const yearMonthSummaries = computed<YearMonthSummary[]>(() => {
   }
   return yearMonthRepresentativeBuckets.value.map((bucket, monthIndex) => {
     const totalCount = bucket.totalCount;
-    const visible = takeRepresentativeNotes(bucket.rankedNotes, bucketVisibleLimit(getYearSummaryBucketKey(currentYear.value, monthIndex), yearMonthVisibleLimit.value));
+    const visible = takeRepresentativeNotes(bucket.rankedNotes, getYearSummaryBucketKey(currentYear.value, monthIndex), yearMonthVisibleLimit.value);
 
     return {
       monthIndex,
@@ -2289,11 +2184,7 @@ const volumeYearMonthRepresentativeBuckets = computed(() => {
       bucketsByYear.set(year, buckets);
     }
     const bucket = buckets[monthIndex];
-    if (bucket) {
-      addRepresentativeNote(bucket, note, compareVolumeRepresentativePriority, {
-        preferred: isPreferredVolumeNote(note)
-      });
-    }
+    if (bucket) addRepresentativeNote(bucket, note);
   }
 
   return bucketsByYear;
@@ -2304,7 +2195,7 @@ const buildVolumeMonthSummaries = (monthBuckets: RepresentativeBucket[], year: n
     if (bucket.totalCount === 0) return [];
 
     const source = bucket.rankedNotes;
-    const visibleNotes = takeRepresentativeNotes(source, bucketVisibleLimit(getVolumeSummaryBucketKey(currentVolume.value.id, year, monthIndex), volumeMonthVisibleLimit.value), compareVolumeRepresentativePriority);
+    const visibleNotes = takeRepresentativeNotes(source, getVolumeSummaryBucketKey(currentVolume.value.id, year, monthIndex), volumeMonthVisibleLimit.value);
 
     if (visibleNotes.length === 0) return [];
     return [{
@@ -2335,7 +2226,7 @@ const volumeYearSummaries = computed<VolumeYearSummary[]>(() => {
         ? Array.from({ length: 12 }, (_, monthIndex) => {
           const summaryBucket = getCalendarSummaryBucket(getVolumeSummaryBucketKey(currentVolume.value.id, year, monthIndex));
           if (!summaryBucket?.total_nodes) return null;
-          const visibleNotes = takeRepresentativeNotes(summaryBucket.nodes, Math.max(volumeMonthVisibleLimit.value, summaryBucket.nodes.length), compareVolumeRepresentativePriority);
+          const visibleNotes = summaryBucket.nodes.slice().sort(compareNoteTimeAsc);
           if (visibleNotes.length === 0) return null;
           return {
             monthIndex,
@@ -2389,9 +2280,7 @@ const eraVolumeYearRepresentativeBuckets = computed(() => {
       bucket = createRepresentativeBucket();
       yearMap.set(year, bucket);
     }
-    addRepresentativeNote(bucket, note, compareVolumeRepresentativePriority, {
-      document: note.note_form === 'document'
-    });
+    addRepresentativeNote(bucket, note);
   }
 
   return bucketsByVolumeYear;
@@ -2418,8 +2307,8 @@ const eraVolumeSummaries = computed<EraVolumeSummary[]>(() => {
       const source = bucket?.rankedNotes || [];
       const candidateCount = totalCount;
       const visibleYearNotes = summaryBucket
-        ? takeRepresentativeNotes(summaryBucket.nodes, Math.max(eraYearVisibleLimit.value, summaryBucket.nodes.length), compareVolumeRepresentativePriority)
-        : takeRepresentativeNotes(source, bucketVisibleLimit(getEraSummaryBucketKey(volume.id, year), eraYearVisibleLimit.value), compareVolumeRepresentativePriority);
+        ? summaryBucket.nodes.slice().sort(compareNoteTimeAsc)
+        : takeRepresentativeNotes(source, getEraSummaryBucketKey(volume.id, year), eraYearVisibleLimit.value);
 
       years.push({
         year,
@@ -2611,7 +2500,7 @@ const buildCalendarProgram = () => {
     ...base,
     rules: [
       ...base.rules,
-      ...(calendarScale.value !== 'month' ? [{ action: 'filter' as const, matcher: { kind: 'field' as const, field: 'weight', op: 'gte', value: 1 } }] : []),
+      ...(calendarScale.value !== 'month' ? [{ action: 'filter' as const, matcher: { kind: 'field' as const, field: 'weight', op: 'gte', value: CALENDAR_SUMMARY_MIN_WEIGHT } }] : []),
       ...fixedRules
     ]
   };
@@ -2658,11 +2547,10 @@ const buildCalendarSummaryRequest = (query: NoteProgramRequest): NoteCalendarSum
     },
   };
   const limit = activeMonthVisibleLimit.value;
+  const summaryOptions = { query: summaryQuery, min_weight: CALENDAR_SUMMARY_MIN_WEIGHT, include_flat_nodes: false, compact: true };
   if (calendarScale.value === 'year') {
     return {
-      query: summaryQuery,
-      include_flat_nodes: false,
-      compact: true,
+      ...summaryOptions,
       buckets: Array.from({ length: 12 }, (_, monthIndex) => {
         const start = new Date(currentYear.value, monthIndex, 1).getTime();
         const end = new Date(currentYear.value, monthIndex + 1, 1).getTime() - 1;
@@ -2678,9 +2566,7 @@ const buildCalendarSummaryRequest = (query: NoteProgramRequest): NoteCalendarSum
   }
   if (calendarScale.value === 'volume') {
     return {
-      query: summaryQuery,
-      include_flat_nodes: false,
-      compact: true,
+      ...summaryOptions,
       buckets: volumeYears.value.flatMap(year => (
         Array.from({ length: 12 }, (_, monthIndex) => {
           const monthStart = new Date(year, monthIndex, 1).getTime();
@@ -2700,9 +2586,7 @@ const buildCalendarSummaryRequest = (query: NoteProgramRequest): NoteCalendarSum
     };
   }
   return {
-    query: summaryQuery,
-    include_flat_nodes: false,
-    compact: true,
+    ...summaryOptions,
     buckets: calendarVolumeRanges.value.flatMap(volume => {
       const start = new Date(volume.startTs);
       const end = new Date(volume.endTs - 1);
@@ -2727,8 +2611,8 @@ const buildCalendarSummaryRequest = (query: NoteProgramRequest): NoteCalendarSum
 };
 
 const loadingMoreBuckets = ref(new Set<string>());
-const expandedBucketLimits = ref<Record<string, number>>({});
-const bucketVisibleLimit = (key: string, base: number) => Math.max(base, expandedBucketLimits.value[key] || 0);
+const fallbackBucketPages = ref<Record<string, number>>({});
+const bucketVisibleLimit = (key: string, pageSize: number) => pageSize * (fallbackBucketPages.value[key] ?? 1);
 
 /** 只请求当前分组未展示的下一批；已有节点保持不变，展开结果一起进入缓存。 */
 const loadMoreCalendarBucket = async (bucketKey: string) => {
@@ -2737,15 +2621,18 @@ const loadMoreCalendarBucket = async (bucketKey: string) => {
   const bucket = request?.buckets.find(item => item.key === bucketKey);
   const current = getCalendarSummaryBucket(bucketKey);
   if (!request) {
-    expandedBucketLimits.value[bucketKey] = bucketVisibleLimit(bucketKey, activeMonthVisibleLimit.value) + activeMonthVisibleLimit.value;
+    fallbackBucketPages.value[bucketKey] = (fallbackBucketPages.value[bucketKey] ?? 1) + 1;
     return;
   }
-  if (!bucket || !current) return;
+  if (!bucket || !current || current.nodes.length >= current.total_nodes) return;
+  const target = Math.min(current.total_nodes, (Math.floor(current.nodes.length / bucket.limit) + 1) * bucket.limit);
   const key = calendarSummaryKey.value;
+  if (key !== getCalendarSummaryCacheKey(request)) return;
   const revision = calendarCacheRevision;
   loadingMoreBuckets.value.add(bucketKey);
   try {
     const response = await fetchNoteCalendarSummary({ ...request, buckets: [{ ...bucket,
+      limit: target - current.nodes.length,
       exclude_ids: current.nodes.map(note => note.id),
     }] });
     if (revision !== calendarCacheRevision || calendarSummaryKey.value !== key) return;
@@ -2821,7 +2708,10 @@ const refreshData = async (options: CalendarRefreshOptions = {}) => {
       if (cached) {
         applyCalendarSummaryBuckets(cacheKey, cached.response.buckets);
         usedCache = true;
-        if (Date.now() - cached.cachedAt > CALENDAR_QUERY_CACHE_TTL_MS) queueCalendarBackgroundRefresh(cacheKey);
+        const hasMorePages = cached.response.buckets.some(bucket => bucket.nodes.length > activeMonthVisibleLimit.value);
+        if (!hasMorePages && Date.now() - cached.cachedAt > CALENDAR_QUERY_CACHE_TTL_MS) {
+          queueCalendarBackgroundRefresh(cacheKey);
+        }
         return;
       }
       if (!options.background) loading.value = true;
@@ -2834,6 +2724,9 @@ const refreshData = async (options: CalendarRefreshOptions = {}) => {
       try { response = await pending; }
       finally { if (calendarSummaryInFlight.get(cacheKey) === pending) calendarSummaryInFlight.delete(cacheKey); }
       if (revision !== calendarCacheRevision) return;
+      if (options.background && calendarSummaryKey.value === cacheKey && summaryRequest.buckets.some(bucket => (
+        loadingMoreBuckets.value.has(bucket.key) || (getCalendarSummaryBucket(bucket.key)?.nodes.length ?? 0) > bucket.limit
+      ))) return;
       rememberCalendarSummary(cacheKey, summaryRequest, response);
       if (token !== latestCalendarLoad) return;
       applyCalendarSummaryBuckets(cacheKey, response.buckets);
@@ -2867,7 +2760,8 @@ watch(cacheOwner, owner => {
   ++calendarCacheRevision;
   calendarSummaryInFlight.clear();
   calendarQueryCache = createCalendarDataCache<CalendarQueryCacheEntry>(`notes.calendar.data.v5:${owner}`);
-  calendarSummaryCache = createCalendarDataCache<CalendarSummaryCacheEntry>(`notes.calendar.summary.v5:${owner}`);
+  calendarSummaryCache = createCalendarDataCache<CalendarSummaryCacheEntry>(`notes.calendar.summary.v6:${owner}`);
+  fallbackBucketPages.value = {};
   clearCalendarSummary();
   scheduleCalendarRefresh();
 });

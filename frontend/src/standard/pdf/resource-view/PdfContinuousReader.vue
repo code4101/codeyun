@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch, watchEffect } from 'vue'
 import type { PdfReaderDocument } from './pdfSegmentDocument'
 import { FULL_PAGE, type PageCrop } from './pdfPageCrop'
 import PdfContinuousPage from './PdfContinuousPage.vue'
@@ -7,6 +7,7 @@ import PdfPagePreview from './PdfPagePreview.vue'
 import PdfPageCrop from './PdfPageCrop.vue'
 const props = defineProps<{ document: PdfReaderDocument | null; pdfId: number; revision: string; start: number; end: number; page: number; zoom: string; cropEnabled: boolean; pageSize?: { width: number; height: number } }>()
 const emit = defineEmits<{ page: [page: number]; 'text-ready': [root: HTMLElement | null]; scale: [percent: number]; 'load-error': [reason: unknown] }>()
+const slots = useSlots()
 const root = ref<HTMLElement>()
 const near = ref(new Set<number>())
 const crops = ref<Record<number, PageCrop>>({})
@@ -33,13 +34,23 @@ function setSize(page: number, size: { width: number; height: number }) {
     })
   }
 }
-function style(page: number) {
-  const size = sizes.value[page] ?? props.pageSize ?? { width: 612, height: 792 }
-  const scale = /^\d+$/.test(props.zoom) ? Math.max(.25, Math.min(4, Number(props.zoom) / 100)) * 96 / 72
-    : Math.max(1 / 3, Math.min(available.value.width / size.width, props.zoom === 'page-fit' ? available.value.height / size.height : Infinity, 16 / 3))
-  const crop = props.cropEnabled ? crops.value[page] ?? FULL_PAGE : FULL_PAGE
-  return { width: `${size.width * scale * (1 - crop.left - crop.right)}px`, height: `${size.height * scale * (1 - crop.top - crop.bottom)}px` }
+function sizeFor(page: number) {
+  return sizes.value[page] ?? props.pageSize ?? { width: 612, height: 792 }
 }
+function scaleFor(size: { width: number; height: number }) {
+  return /^\d+$/.test(props.zoom) ? Math.max(.25, Math.min(4, Number(props.zoom) / 100)) * 96 / 72
+    : Math.max(1 / 3, Math.min(available.value.width / size.width, props.zoom === 'page-fit' ? available.value.height / size.height : Infinity, 16 / 3))
+}
+watchEffect(() => {
+  if (slots.page) emit('scale', Math.round(scaleFor(sizeFor(props.page)) / (96 / 72) * 100))
+})
+function dimensions(page: number) {
+  const size = sizeFor(page)
+  const scale = scaleFor(size)
+  const crop = props.cropEnabled ? crops.value[page] ?? FULL_PAGE : FULL_PAGE
+  return { width: size.width * scale * (1 - crop.left - crop.right), height: size.height * scale * (1 - crop.top - crop.bottom) }
+}
+const pageDimensions = computed(() => pages.value.map(dimensions))
 function scrollToPage(page: number) {
   const element = root.value?.querySelector<HTMLElement>(`[data-page="${page}"]`)
   if (element && root.value) root.value.scrollTop += element.getBoundingClientRect().top - root.value.getBoundingClientRect().top - 12
@@ -84,8 +95,11 @@ defineExpose({ scrollToPage })
 </script>
 <template>
   <div ref="root" class="pdf-continuous-scroll" @scroll.passive="scroll">
-    <section v-for="number in pages" :key="number" :data-page="number" class="continuous-page" :style="style(number)" :aria-label="`第 ${number} 页`">
-      <PdfContinuousPage v-if="near.has(number) && document" :document="document" :page="number" :pdf-id="pdfId" :revision="revision" :width="available.width" :height="available.height" :zoom="zoom" :active="page === number" :crop-enabled="cropEnabled"
+    <section v-for="(number, index) in pages" :key="number" :data-page="number" class="continuous-page"
+      :style="{ width: `${pageDimensions[index]!.width}px`, height: `${pageDimensions[index]!.height}px` }" :aria-label="`第 ${number} 页`">
+      <slot v-if="near.has(number) && $slots.page" name="page" :number="number" :active="page === number"
+        v-bind="pageDimensions[index]!" />
+      <PdfContinuousPage v-else-if="near.has(number) && document" :document="document" :page="number" :pdf-id="pdfId" :revision="revision" :width="available.width" :height="available.height" :zoom="zoom" :active="page === number" :crop-enabled="cropEnabled"
         @crop="crops[number] = $event" @size="setSize(number, $event)" @text-ready="page === number && emit('text-ready', $event)" @scale="emit('scale', $event)" @load-error="emit('load-error', $event)" />
       <PdfPageCrop v-else-if="near.has(number)" :enabled="cropEnabled" :revision="[available, zoom]" @crop="crops[number] = $event">
         <PdfPagePreview :pdf-id="pdfId" :page="number" :revision="revision" :width="available.width" :height="available.height" :zoom="zoom"

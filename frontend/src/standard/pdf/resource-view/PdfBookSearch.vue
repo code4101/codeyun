@@ -5,7 +5,7 @@ import api from '@/api';
 import type { PdfOutlineEntry } from '@/api/pdfDocuments';
 import { structuredPatternGroups } from './structuredBook';
 export interface SearchScope {title:string; start:number; end:number}
-const props = defineProps<{pdfId:number; scope:SearchScope | null; outline?: PdfOutlineEntry[]; activeEntry?: string}>();
+const props = defineProps<{pdfId:number; scope:SearchScope | null; outline?: PdfOutlineEntry[]}>();
 const emit = defineEmits<{navigate:[hit:{page:number; occurrence:number; query:string; block?:number}]; clearScope:[]; selectEntry:[id:string]}>();
 const query = ref('');
 const mode = ref<'text' | 'patterns'>('text');
@@ -152,7 +152,6 @@ onBeforeUnmount(() => {version++; clearTimeout(timer); controller?.abort();});
       <section v-for="group in filteredPatterns" :key="group.chapter.id" class="pattern-group">
         <h3 v-if="!chapter">{{ group.chapter.title }}</h3>
         <button v-for="entry in group.patterns" :key="entry.id" type="button" class="pattern-entry"
-          :aria-current="entry.id === activeEntry ? 'location' : undefined"
           @click="emit('selectEntry', entry.id)">
           <span>{{ entry.title }}</span><small>{{ entry.page }}</small>
         </button>
@@ -203,7 +202,6 @@ onBeforeUnmount(() => {version++; clearTimeout(timer); controller?.abort();});
 .pattern-group h3 { margin: 0 0 4px; font-size: 12px; line-height: 1.45; color: var(--reader-muted); }
 .book-search .pattern-entry { display: flex; width: 100%; justify-content: space-between; gap: 8px; padding: 5px 6px; text-align: left; color: var(--reader-text); border-radius: 4px; overflow-wrap: anywhere; }
 .pattern-entry:hover { background: var(--reader-hover); }
-.book-search .pattern-entry[aria-current] { background: var(--reader-active); color: var(--reader-active-text); }
 .pattern-entry small { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .title-matches { display: flex; flex-direction: column; gap: 4px; }
 .title-matches button { padding: 5px 0; text-align: left; overflow-wrap: anywhere; }

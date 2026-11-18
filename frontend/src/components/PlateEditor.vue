@@ -10,10 +10,12 @@ import { imageUploadFailureMessage, uploadDataImage } from './rich-text/plateIma
  * (explicit user action, correlated by request id); `agentCapability` says
  * whether this editor may invoke local agents at all. Without both the frame
  * shows conversations but offers no submit. */
-const props = defineProps<{ modelValue: string; readOnly?: boolean; contentKey?: string
+const props = defineProps<{ modelValue: string; readOnly?: boolean; contentKey?: string;
+  markdown?: boolean; autoFocus?: boolean; imagePreviews?: Record<string, string>; imageUploader?: (dataUrl: string) => Promise<string>;
   submitDraft?: (submission: PlateDraftSubmission) => Promise<{ notice?: string } | void>; agentCapability?: () => Promise<boolean | null> }>()
-const emit = defineEmits<{ 'update:modelValue': [value: string]; change: [value: string]; 'scoped-change': [key: string, value: string] }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string]; change: [value: string]; 'scoped-change': [key: string, value: string]; save: []; cancel: []; ready: [root: HTMLElement] }>()
 const frame = ref<HTMLIFrameElement>(), error = ref(''), presented = ref(false)
+const pendingImages = ref(0)
 const session = crypto.randomUUID(), channel = 'codeyun.plate'
 const src = `/plugins/project-graph/plate.html?session=${session}`
 const organizations = new Map<string, { resolve: (result: { changed: boolean; organized: number; skipped: number }) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; contentKey: string; loadId: number }>()
@@ -37,14 +39,35 @@ function syncTheme() {
  * plateEntry.tsx) and handle it like a change message. Unload handlers and
  * flushes cannot wait for postMessage; this runs in the same task, so the
  * caller's draft/autosave engine records the final keystroke immediately. */
-function pullSnapshot() {
-  if (!ready || props.readOnly) return
-  let snapshot: { value?: unknown; contentKey?: string; loadId?: number } | null = null
+type Snapshot = { value?: unknown; contentKey?: string; loadId?: number; markdown?: string }
+type FrameWindow = Window & {
+  codeyunPlateSnapshot?: (session: string) => Snapshot | null
+  codeyunPlateWaitForImages?: (session: string) => Promise<void>
+}
+function snapshotValue() {
+  if (!ready || props.readOnly) return null
+  let snapshot: Snapshot | null = null
   try {
-    const read = (frame.value?.contentWindow as (Window & { codeyunPlateSnapshot?: (session: string) => typeof snapshot }) | null)?.codeyunPlateSnapshot
+    const read = (frame.value?.contentWindow as FrameWindow | null)?.codeyunPlateSnapshot
     snapshot = read ? read(session) : null
-  } catch { return } // Cross-origin or torn-down frame: the async path still applies.
+  } catch { return null } // Cross-origin or torn-down frame.
+  return snapshot
+}
+async function waitForImages() {
+  await (frame.value?.contentWindow as FrameWindow | null)?.codeyunPlateWaitForImages?.(session)
+}
+function pullSnapshot() {
+  const snapshot = snapshotValue()
   if (snapshot) acceptChange(snapshot)
+}
+function snapshotMarkdown() {
+  const snapshot = snapshotValue()
+  if (snapshot?.loadId === loadId && typeof snapshot.markdown === 'string') return snapshot.markdown
+}
+function getMarkdown() {
+  const markdown = snapshotMarkdown()
+  if (markdown === undefined) throw new Error('正文编辑器尚未就绪')
+  return markdown
 }
 function captureOnHide() { if (document.visibilityState !== 'visible') pullSnapshot() }
 async function flush() {
@@ -72,26 +95,36 @@ function focus() {
   if (ready && !props.readOnly) post('focus')
   else focusPending = true
 }
-defineExpose({ flush, organize, focus })
-let ready = false, lastContent = '', loadId = 0, timer: ReturnType<typeof setTimeout>, focusPending = false
+defineExpose({ flush, organize, focus, getMarkdown, snapshotMarkdown, pendingImages, waitForImages })
+let ready = false, lastContent = '', loadId = 0, timer: ReturnType<typeof setTimeout>, focusPending = props.autoFocus === true
 const latestLoads = new Map<string, number>()
 function load(content = props.modelValue) {
   if (!ready) return
   try {
     const focus = focusPending && !props.readOnly
     if (focus) focusPending = false
-    const value = readPlateContent(content)
+    const body = props.markdown ? { markdown: content } : { value: readPlateContent(content) }
     lastContent = content
     latestLoads.set(props.contentKey ?? '', ++loadId)
-    frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'load', payload: { value, readOnly: !!props.readOnly, contentKey: props.contentKey ?? '', loadId, focus } }, location.origin)
+    post('load', { ...body, readOnly: !!props.readOnly, contentKey: props.contentKey ?? '', loadId, focus,
+      baseUrl: props.markdown ? location.href : undefined })
     error.value = ''
   } catch (reason) { error.value = String(reason) }
 }
 function onMessage(event: MessageEvent) {
   const message = event.data
   if (event.source !== frame.value?.contentWindow || event.origin !== location.origin || message?.channel !== channel || message.version !== 1 || message.session !== session) return
-  if (message.type === 'ready') { clearTimeout(timer); ready = true; syncTheme(); syncAgentStatus(); load() }
-  else if (message.type === 'presented') presented.value = true
+  if (message.type === 'ready') { clearTimeout(timer); ready = true; syncTheme(); syncAgentStatus(); syncImagePreviews(); load() }
+  else if (message.type === 'presented' && (message.payload?.loadId ?? loadId) === loadId) {
+    presented.value = true
+    const root = frame.value?.contentDocument?.querySelector<HTMLElement>('[data-slate-editor="true"]')
+    if (root) emit('ready', root)
+  }
+  else if (message.type === 'save-markdown' && props.markdown && !props.readOnly) {
+    pullSnapshot()
+    emit('save')
+  }
+  else if (message.type === 'cancel-markdown' && props.markdown && !props.readOnly) emit('cancel')
   else if (message.type === 'flushed') {
     const pending = flushes.get(message.id)
     if (pending) { clearTimeout(pending.timer); flushes.delete(message.id); pending.resolve() }
@@ -112,6 +145,10 @@ function onMessage(event: MessageEvent) {
   else if (message.type === 'change') acceptChange(message.payload)
 }
 const post = (type: string, payload?: unknown, id?: string) => frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type, id, payload }, location.origin)
+function syncImagePreviews() {
+  if (ready && props.imagePreviews) post('image-previews', props.imagePreviews)
+}
+watch(() => props.imagePreviews, syncImagePreviews)
 /** null = could not be determined (network/backend restart); the frame then
  * offers a retry instead of treating it as a permission denial. */
 async function replyCapability() {
@@ -138,18 +175,22 @@ async function submitFromFrame(id: string, payload: (Omit<PlateDraftSubmission, 
 }
 /** Frame images go to the shared attachment store (POST /upload/image); the value keeps only the URL. */
 async function uploadFromFrame(id: string, payload: { dataUrl?: unknown } | undefined) {
+  pendingImages.value += 1
   try {
     if (props.readOnly) throw new Error('当前正文为只读')
-    post('image-uploaded', { url: await uploadDataImage(String(payload?.dataUrl ?? '')) }, id)
+    post('image-uploaded', { url: await (props.imageUploader ?? uploadDataImage)(String(payload?.dataUrl ?? '')) }, id)
   } catch (reason) {
     post('image-uploaded', { error: reason instanceof Error ? reason.message : String(reason) }, id)
+  } finally {
+    pendingImages.value -= 1
   }
 }
-function acceptChange(payload: { value?: unknown; contentKey?: string; loadId?: number } | undefined) {
-  if (error.value || !Array.isArray(payload?.value)) return
+function acceptChange(payload: Snapshot | undefined) {
+  if (error.value || !payload) return
   const key = payload.contentKey ?? ''
   if (latestLoads.get(key) !== payload.loadId) return
-  const content = writePlateContent(payload.value)
+  const content = props.markdown ? payload.markdown : Array.isArray(payload.value) ? writePlateContent(payload.value) : undefined
+  if (content === undefined) return
   // A queued edit belongs to the object that produced it, even after selection
   // changed. Never let it become the new object's model value.
   if (key !== (props.contentKey ?? '')) { emit('scoped-change', key, content); return }
@@ -163,7 +204,7 @@ watch([() => props.contentKey, () => props.modelValue, () => props.readOnly], (v
   if (value[0] !== old[0] || (value[1] !== old[1] && value[1] !== lastContent)) load()
   // PG intentionally does not echo its own edits back as modelValue. A mode
   // switch must retain the latest bridge value, rather than reload that stale prop.
-  else if (value[2] !== old[2]) load(lastContent || props.modelValue)
+  else if (value[2] !== old[2]) load(ready ? lastContent : props.modelValue)
   if (value[2] !== old[2] && ready) void replyCapability()
 })
 onMounted(() => {

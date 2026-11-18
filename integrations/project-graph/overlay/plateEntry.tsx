@@ -8,6 +8,7 @@ import { store } from '@/state';
 import PlateDocumentEditor from './PlateDocumentEditor';
 import { connectConversationHost, publishAgentCapability, publishConversationStatuses } from './plateConversationKit';
 import { setImageUploader } from './plateImageKit';
+import { setHostImagePreviews } from './plateImageUploads';
 import '@/css/index.css';
 
 const channel = 'codeyun.plate';
@@ -18,6 +19,7 @@ let generation = 0;
 let flushValue: (() => void) | undefined;
 let organizeValue: ((identity: { contentKey?: string; loadId?: number }) => { changed: boolean; organized: number; skipped: number }) | undefined;
 let readSnapshot: (() => PlateSnapshot | null) | undefined;
+let waitForImages: (() => Promise<void>) | undefined;
 let identity: { contentKey: string; loadId: number; readonly: boolean } | undefined;
 /** Explicit draft submissions awaiting the host's correlated 'submit-result'. */
 const submissions = new Map<string, { resolve: (result: { notice?: string }) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
@@ -48,13 +50,17 @@ setImageUploader(dataUrl => new Promise<string>((resolve, reject) => {
  * `window.codeyunPlateSnapshot(session)` and gets the full current Plate tree
  * with the load identity it belongs to; a wrong session or a read-only load
  * yields null. The value is a JSON copy, never a live editor object. */
-interface PlateSnapshot { value: unknown[]; contentKey: string; loadId: number }
-(window as unknown as { codeyunPlateSnapshot: (requestSession: string) => PlateSnapshot | null }).codeyunPlateSnapshot =
-  requestSession => (requestSession && requestSession === session ? readSnapshot?.() ?? null : null);
+interface PlateSnapshot { value: unknown[]; contentKey: string; loadId: number; markdown?: string }
+const frameApi = window as Window & {
+  codeyunPlateSnapshot?: (requestSession: string) => PlateSnapshot | null;
+  codeyunPlateWaitForImages?: (requestSession: string) => Promise<void> | undefined;
+};
+frameApi.codeyunPlateSnapshot = requestSession => requestSession === session ? readSnapshot?.() ?? null : null;
+frameApi.codeyunPlateWaitForImages = requestSession => requestSession === session ? waitForImages?.() : undefined;
 // A ready bridge is not a painted editor. Reveal only after the themed content
 // commits, so a freshly mounted iframe cannot expose its default light surface.
-function Presented({ children }: { children: ReactNode }) {
-  useLayoutEffect(() => { send('presented'); }, []);
+function Presented({ children, loadId }: { children: ReactNode; loadId: number }) {
+  useLayoutEffect(() => { send('presented', { loadId }); }, [loadId]);
   return children;
 }
 async function boot() {
@@ -79,6 +85,10 @@ async function boot() {
     }
     if (message.type === 'gai-status') {
       publishConversationStatuses(Array.isArray(message.payload) ? message.payload : []);
+      return;
+    }
+    if (message.type === 'image-previews') {
+      setHostImagePreviews(message.payload ?? {});
       return;
     }
     if (message.type === 'agent-capability') {
@@ -124,31 +134,54 @@ async function boot() {
     if (message.type === 'focus') { focusStart(generation); return; }
     if (message.type !== 'load') return;
     try {
-      const { value, readOnly, contentKey, loadId, focus } = message.payload;
-      if (!Array.isArray(value) || !value.length) throw new Error('Plate 正文格式无效');
+      const { value, markdown, readOnly, contentKey, loadId, focus, baseUrl } = message.payload;
+      const markdownMode = typeof markdown === 'string';
+      // Resolve Markdown links and images as they would on the host's document page.
+      document.querySelector('base')?.remove();
+      if (markdownMode && typeof baseUrl === 'string' && new URL(baseUrl).origin === location.origin) {
+        const base = document.createElement('base');
+        base.href = baseUrl;
+        document.head.prepend(base);
+      }
+      document.documentElement.classList.toggle('codeyun-markdown-body', markdownMode);
+      if (!markdownMode && (!Array.isArray(value) || !value.length)) throw new Error('Plate 正文格式无效');
       const readonly = Boolean(readOnly);
       let lastValue = JSON.stringify(value);
+      let serializeMarkdown: (() => string) | undefined;
       const currentGeneration = ++generation;
       flushValue = undefined;
       organizeValue = undefined;
       readSnapshot = undefined;
+      waitForImages = undefined;
       identity = { contentKey, loadId, readonly };
       const emitValue = (next: Value) => {
-        if (currentGeneration !== generation) return;
+        if (readonly || currentGeneration !== generation) return;
         const serialized = JSON.stringify(next);
-        if (readonly || serialized === lastValue) return;
+        if (serialized === lastValue) return;
         lastValue = serialized;
-        send('change', { value: next, contentKey, loadId });
+        send('change', { ...(markdownMode ? { markdown: serializeMarkdown?.() } : { value: next }), contentKey, loadId });
       };
-      root.render(<Provider store={store}><Presented key={currentGeneration}><PlateDocumentEditor value={value as Value} readOnly={readonly}
-        onReady={(getValue, organize) => {
+      root.render(<Provider store={store}><Presented key={currentGeneration} loadId={loadId}><PlateDocumentEditor value={markdownMode ? markdown : value as Value} markdown={markdownMode} readOnly={readonly}
+        onReady={(getValue, organize, getMarkdown, waitForImageUploads) => {
+          if (!readonly) waitForImages = waitForImageUploads;
+          const baseline = markdownMode ? getMarkdown() : undefined;
+          if (markdownMode) {
+            lastValue = JSON.stringify(getValue());
+            serializeMarkdown = () => {
+              const current = getMarkdown();
+              return current === baseline ? markdown : current;
+            };
+          }
           organizeValue = identity => {
             if (currentGeneration !== generation || readonly || identity.contentKey !== contentKey || identity.loadId !== loadId) throw new Error('正文已切换或不可编辑');
             return organize();
           };
           flushValue = () => emitValue(getValue());
-          readSnapshot = () => currentGeneration !== generation || readonly ? null
-            : { value: JSON.parse(JSON.stringify(getValue())), contentKey, loadId };
+          readSnapshot = () => {
+            if (currentGeneration !== generation || readonly) return null;
+            return { value: markdownMode ? [] : JSON.parse(JSON.stringify(getValue())), contentKey, loadId,
+              markdown: serializeMarkdown?.() };
+          };
         }} onChange={emitValue} /></Presented></Provider>);
       // Host asked for the caret (entering edit mode): focus the editor at its first block start.
       if (focus && !readonly) focusStart(currentGeneration);
@@ -159,6 +192,14 @@ async function boot() {
   // autosave sees it; timers, not animation frames, because hidden or
   // background frames may never paint. Unloads use the synchronous snapshot.
   let inputTimer: ReturnType<typeof setTimeout> | undefined;
+  document.addEventListener('keydown', event => {
+    if (!document.documentElement.classList.contains('codeyun-markdown-body') || event.isComposing) return;
+    if (event.key === 'Escape' && !event.defaultPrevented) send('cancel-markdown');
+    if ((event.ctrlKey || event.metaKey) && (event.key === 'Enter' || event.key.toLowerCase() === 's')) {
+      event.preventDefault();
+      send('save-markdown');
+    }
+  });
   const publishInput = () => {
     clearTimeout(inputTimer);
     inputTimer = setTimeout(() => flushValue?.(), 30);

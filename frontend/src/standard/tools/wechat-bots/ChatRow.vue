@@ -45,10 +45,10 @@
       </el-popover>
     </span>
     <span class="cell activity">
-      <span v-if="row.status && row.status !== '空闲'" class="clip" :title="row.status"
-            :class="{ failed: row.status.startsWith('失败') }">{{ row.status }}</span>
       <time v-if="row.last_reply_at" class="reply-time">{{ row.last_reply_at }}</time>
       <span v-else-if="!row.status || row.status === '空闲'" class="reply-time">暂无回复</span>
+      <span v-if="row.status && row.status !== '空闲'" class="clip" :title="row.status"
+            :class="{ failed: row.status.startsWith('失败') }">{{ row.status }}</span>
     </span>
   </div>
 </template>
@@ -116,6 +116,7 @@ function saveCwd() {
 }
 
 .reply-time {
+  flex-shrink: 0;
   color: var(--el-text-color-secondary);
   font-size: 11px;
 }

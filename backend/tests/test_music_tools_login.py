@@ -5,7 +5,8 @@ from fastapi.testclient import TestClient
 from backend.api import music_tools
 
 
-def test_music_tool_writes_require_login_and_reads_stay_public():
+def test_music_tool_writes_require_login_and_reads_stay_public(monkeypatch, tmp_path):
+    monkeypatch.setattr(music_tools.service, "_storage_root", lambda: tmp_path)
     app = FastAPI()
     app.include_router(music_tools.router, prefix='/api/music-tools')
     client = TestClient(app)

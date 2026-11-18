@@ -4,9 +4,9 @@
       "id": "college",
       "startDate": "2011/9",
       "endDate": "2011/9",
-      "title": "大一开始",
+      "title": "大一",
       "paragraphs": [
-        "大一开始。在厦门理工学院读数学与应用数学（统计方向）。"
+        "大一。在厦门理工学院读数学与应用数学（统计方向）。从 9 月 3 日起写大一日记，这一年当选学习委员。"
       ],
       "sourceNoteIds": [
         15297,
@@ -17,12 +17,13 @@
       "id": "college-year-2",
       "startDate": "2012/9/10",
       "endDate": "2012/9/10",
-      "title": "大二开始",
+      "title": "大二",
       "paragraphs": [
-        "大二开始。"
+        "大二。在 FOJ 练习程序设计，参加浙工大邀请赛。"
       ],
       "sourceNoteIds": [
-        15241
+        15241,
+        15313
       ]
     },
     {
@@ -78,12 +79,13 @@
       "id": "college-year-3",
       "startDate": "2013/9/16",
       "endDate": "2013/9/16",
-      "title": "大三开始",
+      "title": "大三",
       "paragraphs": [
-        "大三开始。"
+        "大三。完成了 58 道「啊哈挑战」题，开始学 Python，也参加了蓝桥杯初赛。"
       ],
       "sourceNoteIds": [
-        15250
+        15250,
+        15313
       ]
     },
     {
@@ -155,12 +157,23 @@
       "id": "college-year-4",
       "startDate": "2014/9/15",
       "endDate": "2014/9/15",
-      "title": "大四开始",
+      "title": "大四",
       "paragraphs": [
-        "大四开始。"
+        "大四。写了《在 Word 中排出漂亮的代码》，整理学校 OJ 题目，也做了 ACM 入门引导。"
       ],
       "sourceNoteIds": [
-        15262
+        15262,
+        15313
+      ]
+    },
+    {
+      "id": "latex-2015",
+      "startDate": "2014/10/22",
+      "endDate": "2014/10/22",
+      "title": "LaTeX 简历：毕业求职版",
+      "paragraphs": [
+        "大学期间用 LaTeX 制作的求职简历。",
+        "![LaTeX 简历：毕业求职版](/api/admin/author-resume/latex/2015/pages/1)"
       ]
     },
     {
@@ -281,6 +294,16 @@
       ]
     },
     {
+      "id": "latex-2017",
+      "startDate": "2017/7/19",
+      "endDate": "2017/7/19",
+      "title": "LaTeX 简历：入职快乐前",
+      "paragraphs": [
+        "去快乐学习前准备的简历。",
+        "![LaTeX 简历：入职快乐前](/api/admin/author-resume/latex/2017/pages/1)"
+      ]
+    },
+    {
       "id": "publishing",
       "startDate": "2017/8/10",
       "endDate": "2020/6",
@@ -305,6 +328,16 @@
       ],
       "sourceNoteIds": [
         15062
+      ]
+    },
+    {
+      "id": "latex-later",
+      "startDate": "2021/6/5",
+      "endDate": "2021/6/5",
+      "title": "LaTeX 简历：实验室工作版",
+      "paragraphs": [
+        "更新了快乐学习的经历和回实验室后的研发工作。",
+        "![LaTeX 简历：实验室工作版](/api/admin/author-resume/latex/later/pages/1)"
       ]
     },
     {

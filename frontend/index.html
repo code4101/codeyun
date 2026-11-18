@@ -175,6 +175,18 @@
         background: #e5eaf2;
       }
 
+      .app-shell-loading__phase {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0 10px;
+        margin-top: 3px;
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      .app-shell-loading__phase > p { margin: 0; }
+
       .app-shell-loading__progress::before {
         content: "";
         display: block;
@@ -224,9 +236,11 @@
           <div class="app-shell-loading__mark" aria-hidden="true"></div>
           <div>
             <p class="app-shell-loading__title">CodeYun 正在连接</p>
-            <p id="app-shell-loading-text" class="app-shell-loading__text">正在加载核心资源。</p>
+            <div class="app-shell-loading__phase">
+              <p id="app-shell-loading-text" class="app-shell-loading__text">正在加载核心资源。</p>
+              <p id="app-shell-loading-elapsed" aria-live="off">总等待 0 秒</p>
+            </div>
             <div class="app-shell-loading__progress" aria-hidden="true"></div>
-            <p id="app-shell-loading-elapsed" class="app-shell-loading__meta" aria-live="off">总等待 0 秒</p>
             <p id="app-shell-loading-meta" class="app-shell-loading__meta">正在监听资源加载。</p>
             <p id="app-shell-loading-detail" class="app-shell-loading__detail"></p>
           </div>

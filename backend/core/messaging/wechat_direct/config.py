@@ -75,6 +75,26 @@ def find_chat(account_id: str, chat_id: str, config: dict | None = None) -> dict
     return next((c for c in config['chats'] if c['account_id'] == account_id and c['chat_id'] == chat_id), None)
 
 
+def sync_group_names(account_id: str, names: dict[str, str]) -> list[str]:
+    """Refresh display names in the same registry used by workers and the table.
+
+    Account/chat ID is the identity. Renames never register another bot, change
+    a trigger, enable a disabled chat, or replace its conversation session.
+    Optimistic publication preserves concurrent management-table edits.
+    """
+    current = load_config()
+    chats, changed = [], []
+    for chat in current['chats']:
+        name = names.get(chat['chat_id']) if chat['account_id'] == account_id and chat['kind'] == 'group' else None
+        if isinstance(name, str) and name.strip() and name != chat['chat_id'] and name.strip() != chat['title']:
+            chat = {**chat, 'title': name.strip()}
+            changed.append(chat['key'])
+        chats.append(chat)
+    if changed:
+        save_config({**current, 'chats': chats}, expected_config=current)
+    return changed
+
+
 def legacy_conflicts(chats: list[dict], legacy_config: dict) -> list[str]:
     """直连 key 中与旧 hook 共用同一 account/chat 的部分。"""
     legacy = {(h.get('account_id'), h.get('chat_id')) for h in legacy_config.get('hooks') or []}

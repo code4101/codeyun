@@ -48,7 +48,6 @@ const devOptimizedDeps = [
   'jwt-decode',
   'lunar-javascript',
   'marked',
-  'md-editor-v3',
   'pdfjs-dist',
   'pinia',
   'sortablejs',

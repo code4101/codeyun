@@ -4,7 +4,7 @@ import type { OutlineItem } from './OutlineTree.vue'
 import { documentHeadings } from './documentHeadings'
 
 /** 正文标题 → 目录大纲：收集标题、按滚动位置高亮当前标题、点击平滑跳转。
- * 渲染器分批输出、编辑器随输入变化，都用 MutationObserver 跟上；编辑器里的 DOM 归 ProseMirror 管，不能写 id，所以按标题序号定位。
+ * 用 MutationObserver 跟踪分批渲染和编辑，标题按序号定位。
  * 不是 h1–h6 的标题（如 Word 预览里的段落）用 levelOf / titleOf 给出级别和文字。
  * onCollect 在每次重新收集时先调用（如给表格套列宽）。jumpToTitle 打开后跳到指定标题，标题渲染出来前先挂起。 */
 export function useHeadingOutline(docEl: Ref<HTMLElement | undefined>, options: { selector?: string; onCollect?: () => void; levelOf?: (el: HTMLElement) => number; titleOf?: (el: HTMLElement) => string } = {}) {
@@ -56,9 +56,18 @@ export function useHeadingOutline(docEl: Ref<HTMLElement | undefined>, options: 
     if (event.target instanceof Element && event.target.closest('.outline')) return
     endJump()
   }
-  watch(docEl, el => {
+  watch(docEl, (el, _, onCleanup) => {
     observer?.disconnect()
-    if (!el) return
+    if (!el) { collect(); return }
+    const owner = el.ownerDocument
+    if (owner !== document) {
+      owner.addEventListener('scroll', trackActive, { capture: true, passive: true })
+      owner.addEventListener('scrollend', onScrollEnd, { capture: true, passive: true })
+      onCleanup(() => {
+        owner.removeEventListener('scroll', trackActive, true)
+        owner.removeEventListener('scrollend', onScrollEnd, true)
+      })
+    }
     observer = new MutationObserver(collect)
     observer.observe(el, { childList: true, subtree: true, characterData: true })
     void nextTick(collect)

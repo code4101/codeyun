@@ -43,3 +43,16 @@ test('time sampling balances sparse periods despite dense early activity', () =>
   const tied = selectCalendarRepresentatives(identical,6,()=>0,(a,b)=>a.id-b.id,n=>n.day);
   assert.equal(new Set(tied).size,6);
 });
+
+test('load more preserves existing selections and uses each remaining weight group before falling back', () => {
+  const notes = Array.from({ length: 50 }, (_, day) => ({ day, weight: day < 4 ? 2 : day < 20 ? 1 : 0 }));
+  const pick = (target: number) => selectCalendarRepresentatives(notes, target,
+    (a, b) => b.weight - a.weight, (a, b) => a.day - b.day, n => n.day, 15);
+  const pages = [pick(15), pick(30), pick(45)];
+  assert.deepEqual(pages.map(page => page.length), [15, 30, 45]);
+  assert.ok(pages[0].every(note => pages[1].includes(note)));
+  assert.ok(pages[1].every(note => pages[2].includes(note)));
+  assert.ok(pages[0].every(note => note.weight > 0));
+  assert.equal(pages[1].filter(note => note.weight === 0).length, 10);
+  assert.deepEqual(pick(60), notes);
+});

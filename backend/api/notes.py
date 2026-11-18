@@ -1,3 +1,6 @@
+from bisect import bisect_left
+from math import ceil
+
 from backend.core.ai import chat as ai_chat
 from backend.core.notes.queries import (
     _note_edge_ref_set,
@@ -423,12 +426,7 @@ NOTE_LIST_LOAD_FIELD_NAMES = {column.key for column in NOTE_LIST_LOAD_COLUMNS}
 NOTE_CALENDAR_SCORE_COLUMNS = (
     NoteNode.id,
     NoteNode.numeric_id,
-    NoteNode.user_id,
     NoteNode.weight,
-    NoteNode.note_form,
-    NoteNode.node_status,
-    NoteNode.lifecycle_stage,
-    NoteNode.custom_fields,
     NoteNode.start_at,
 )
 NOTE_AI_APP_ID = "note-taxonomy"
@@ -1676,25 +1674,34 @@ def _select_calendar_summary_candidates(candidates, limit):
     """
     groups = {}
     for item in candidates:
-        groups.setdefault(float(item[2].get("weight") or 0), []).append(item)
+        groups.setdefault(item[0], []).append(item)
     selected = []
     for weight in sorted(groups, reverse=True):
-        group = sorted(groups[weight], key=lambda item: (item[1], str(item[2].get("id") or "")))
+        group = groups[weight]
         remaining = limit - len(selected)
         if remaining <= 0:
             break
         if len(group) <= remaining:
             selected.extend(group)
             continue
-        first, last = group[0][1], group[-1][1]
+        group.sort(key=lambda item: (item[1], str(item[2].get("id") or "")))
+        times = [item[1] for item in group]
+        first, last = times[0], times[-1]
         lower = 0
         for slot in range(remaining):
             # 单个名额取时间中点；多个名额覆盖首尾。相同时间退化为均匀序号。
             fraction = slot / (remaining - 1) if remaining > 1 else 0.5
-            target = first + (last - first) * fraction
             upper = len(group) - (remaining - slot)
-            index = min(range(lower, upper + 1), key=lambda i:
-                (abs(group[i][1] - target) if last > first else abs(i - (len(group)-1)*fraction), i))
+            if first == last:
+                index = min(upper, max(lower, ceil((len(group) - 1) * fraction - 0.5)))
+            else:
+                target = first + (last - first) * fraction
+                index = bisect_left(times, target, lower, upper + 1)
+                if index == upper + 1 or (
+                    index > lower and target - times[index - 1] <= times[index] - target
+                ):
+                    # Prefer the first occurrence when timestamps or distances tie.
+                    index = bisect_left(times, times[index - 1], lower, index)
             selected.append(group[index])
             lower = index + 1
         break
@@ -1751,7 +1758,12 @@ def _try_execute_note_calendar_summary_sql_scan(
         return {"buckets": [], "nodes": [], "total_nodes": 0}
     sorted_buckets = sorted(buckets, key=lambda bucket: (bucket.start_at, bucket.end_at))
 
-    query = select(NoteNode).where(NoteNode.user_id == user_id).where(_active_note_condition()).where(NoteNode.weight >= request.min_weight)
+    query = select(NoteNode).where(
+        NoteNode.user_id == user_id,
+        _active_note_condition(),
+        NoteNode.weight >= request.min_weight,
+        NoteNode.start_at.between(sorted_buckets[0].start_at, max(bucket.end_at for bucket in buckets)),
+    )
     query, handled = _apply_sql_rule(query, first_filter)
     if not handled:
         return None
@@ -1760,11 +1772,15 @@ def _try_execute_note_calendar_summary_sql_scan(
         if not handled:
             return None
 
+    score_columns = NOTE_CALENDAR_SCORE_COLUMNS
+    if python_exclude_filters:
+        score_columns += (NoteNode.custom_fields,)
     rows = session.execute(
         query
-        .with_only_columns(*NOTE_CALENDAR_SCORE_COLUMNS)
+        .with_only_columns(*score_columns)
         .order_by(NoteNode.start_at.asc())
-    ).all()
+        .execution_options(yield_per=1024)
+    )
 
     bucket_states: dict[str, dict[str, Any]] = {
         bucket.key: {
@@ -1797,32 +1813,31 @@ def _try_execute_note_calendar_summary_sql_scan(
         if str(note.get("numeric_id")) in state["excluded"] or str(note.get("id")) in state["excluded"]:
             continue
         score = float(note.get("weight") or 0)
-        item = (score, ts, note)
+        item = (score, ts, {"id": note["id"], "numeric_id": note["numeric_id"]})
         state["ranked"].append(item)
 
+    rows.close()
     for state in bucket_states.values():
         limit = max(1, min(200, int(state["request"].limit or 100)))
-        for name in ("ranked",):
-            state[name] = _select_calendar_summary_candidates(state[name], limit)
+        state["ranked"] = _select_calendar_summary_candidates(state["ranked"], limit)
 
     candidate_numeric_ids: list[int] = []
     candidate_legacy_ids: list[str] = []
     candidate_seen: set[tuple[str, Any]] = set()
     for state in bucket_states.values():
-        for source in (state["ranked"],):
-            for _score, _ts, note in source:
-                numeric_id = int(note.get("numeric_id") or 0)
-                candidate_key: tuple[str, Any]
-                if numeric_id > 0:
-                    candidate_key = ("numeric", numeric_id)
-                    if candidate_key not in candidate_seen:
-                        candidate_numeric_ids.append(numeric_id)
-                else:
-                    legacy_id = str(note.get("id") or "")
-                    candidate_key = ("id", legacy_id)
-                    if legacy_id and candidate_key not in candidate_seen:
-                        candidate_legacy_ids.append(legacy_id)
-                candidate_seen.add(candidate_key)
+        for _score, _ts, note in state["ranked"]:
+            numeric_id = int(note.get("numeric_id") or 0)
+            candidate_key: tuple[str, Any]
+            if numeric_id > 0:
+                candidate_key = ("numeric", numeric_id)
+                if candidate_key not in candidate_seen:
+                    candidate_numeric_ids.append(numeric_id)
+            else:
+                legacy_id = str(note.get("id") or "")
+                candidate_key = ("id", legacy_id)
+                if legacy_id and candidate_key not in candidate_seen:
+                    candidate_legacy_ids.append(legacy_id)
+            candidate_seen.add(candidate_key)
 
     full_note_by_key: dict[tuple[str, Any], Any] = {}
     if candidate_numeric_ids or candidate_legacy_ids:
@@ -1845,10 +1860,8 @@ def _try_execute_note_calendar_summary_sql_scan(
     flat_nodes_by_id: dict[Any, dict[str, Any]] = {} if request.include_flat_nodes else {}
     for bucket in buckets:
         state = bucket_states[bucket.key]
-        source = state["ranked"]
-        sorted_items = sorted(source, key=lambda item: item[1])
         full_notes = []
-        for _score, _ts, note in sorted_items:
+        for _score, _ts, note in state["ranked"]:
             numeric_id = int(note.get("numeric_id") or 0)
             full_note = full_note_by_key.get(("numeric", numeric_id)) if numeric_id > 0 else None
             if full_note is None:

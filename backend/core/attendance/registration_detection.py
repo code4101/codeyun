@@ -11,6 +11,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 from sqlmodel import Session
+
+from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
+
+# Resolve the configured external provider before importing its contracts.
+ensure_attendance_engine_importable()
+
 from xlsln.kq5034.engine.monthly_template_rules import NOTE_SHEET_REGISTRATION_SEQUENCE_COLUMN
 
 from backend.db import engine

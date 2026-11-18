@@ -4,13 +4,27 @@ import { useRoute } from 'vue-router'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import 'dayjs/locale/zh-cn'
 import { useFeatureAccessStore } from '@/store/featureAccessStore'
+import { useUserStore } from '@/store/userStore'
+import { routeAccessStatus } from '@/router/routeAccess'
 import { reloadCurrentPage, routeLoadError } from '@/router/routeLoadRecovery'
 import Forbidden from '@/views/Forbidden.vue'
 import AppLoadingElapsed from '@/components/AppLoadingElapsed.vue'
 
 const route = useRoute()
 const featureAccessStore = useFeatureAccessStore()
+const userStore = useUserStore()
 const routeReady = computed(() => route.matched.length > 0)
+const pageAccess = computed(() => routeReady.value ? routeAccessStatus(route, userStore, featureAccessStore) : null)
+const retryingAccess = ref(false)
+let accessAttempt = 0
+
+async function retryAccess() {
+  const attempt = ++accessAttempt
+  retryingAccess.value = true
+  try { await featureAccessStore.ensureVerified() }
+  catch { /* The access store exposes the failure state. */ }
+  finally { if (accessAttempt === attempt) retryingAccess.value = false }
+}
 // 首次加载与 HTML 壳共用导航起点；后续页面加载从当前路由切换起算。
 const loadingStartedAt = ref(0)
 watch(() => route.fullPath, () => { loadingStartedAt.value = performance.now() }, { flush: 'sync' })
@@ -19,12 +33,7 @@ const loadingPhaseText = computed(() => {
   if (!routeReady.value) {
     return '正在准备页面。'
   }
-  if (featureAccessStore.loading) {
-    return '正在请求功能权限上下文。'
-  }
-  if (featureAccessStore.error) {
-    return '权限上下文请求失败，正在尝试进入页面。'
-  }
+  if (pageAccess.value === 'unverified') return '正在确认页面访问权限。'
   return '正在准备页面组件。'
 })
 
@@ -39,6 +48,10 @@ const loadingDetailText = computed(() => {
 })
 
 onMounted(() => {
+  watch(() => userStore.token, (_token, previous, onCleanup) => {
+    onCleanup(featureAccessStore.startContextUpdates())
+    if (pageAccess.value === 'unverified' && (previous !== undefined || !featureAccessStore.error)) void retryAccess()
+  }, { immediate: true })
   window.dispatchEvent(new Event('codeyun:app-mounted'))
 })
 </script>
@@ -52,8 +65,16 @@ onMounted(() => {
         <button class="app-route-loading__retry" type="button" @click="reloadCurrentPage">重新加载</button>
       </div>
     </div>
-    <Forbidden v-else-if="route.meta.accessDenied" />
-    <router-view v-else-if="routeReady" v-slot="{ Component }">
+    <Forbidden v-else-if="pageAccess === 'denied'" />
+    <div v-else-if="pageAccess === 'unverified' && featureAccessStore.error && !retryingAccess"
+      class="app-route-loading app-route-loading--error" role="alert">
+      <div>
+        <p class="app-route-loading__title">暂时无法确认页面访问权限</p>
+        <p class="app-route-loading__text">请检查网络连接后重试。</p>
+        <button class="app-route-loading__retry" type="button" @click="retryAccess">重试</button>
+      </div>
+    </div>
+    <router-view v-else-if="pageAccess === 'allowed'" v-slot="{ Component }">
       <suspense>
         <component :is="Component" />
         <template #fallback>
@@ -61,9 +82,11 @@ onMounted(() => {
             <div class="app-route-loading__mark" aria-hidden="true"></div>
             <div>
               <p class="app-route-loading__title">CodeYun 正在连接</p>
-              <p class="app-route-loading__text">正在加载页面资源。</p>
+              <div class="app-route-loading__phase">
+                <p class="app-route-loading__text">正在加载页面资源。</p>
+                <AppLoadingElapsed :started-at="loadingStartedAt" />
+              </div>
               <div class="app-route-loading__progress" aria-hidden="true"></div>
-              <AppLoadingElapsed class="app-route-loading__meta" :started-at="loadingStartedAt" />
               <p class="app-route-loading__meta">{{ loadingDetailText }}</p>
             </div>
           </div>
@@ -74,9 +97,11 @@ onMounted(() => {
       <div class="app-route-loading__mark" aria-hidden="true"></div>
       <div>
         <p class="app-route-loading__title">CodeYun 正在连接</p>
-        <p class="app-route-loading__text">{{ loadingPhaseText }}</p>
+        <div class="app-route-loading__phase">
+          <p class="app-route-loading__text">{{ loadingPhaseText }}</p>
+          <AppLoadingElapsed :started-at="loadingStartedAt" />
+        </div>
         <div class="app-route-loading__progress" aria-hidden="true"></div>
-        <AppLoadingElapsed class="app-route-loading__meta" :started-at="loadingStartedAt" />
         <p class="app-route-loading__meta">{{ loadingDetailText }}</p>
       </div>
     </div>
@@ -125,6 +150,18 @@ body {
   font-size: 13px;
   line-height: 1.45;
 }
+
+.app-route-loading__phase {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.app-route-loading__phase > p { margin: 0; }
 
 .app-route-loading__progress {
   width: min(260px, 66vw);

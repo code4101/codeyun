@@ -19,7 +19,7 @@ export interface NoteArticle { slug: string; group: string; title: string; markd
 
 const props = defineProps<{ space: string; slug: string; anchor?: string; hrefOf?: (slug: string) => string }>()
 const emit = defineEmits<{ open: [slug: string] }>()
-const NoteEditor = import.meta.env.MODE === 'offline' ? null : defineAsyncComponent(() => import('./NoteEditor.vue'))
+const NoteEditor = import.meta.env.MODE === 'offline' ? null : defineAsyncComponent(() => import('@/components/PlateEditor.vue'))
 
 const articles = ref<NoteArticle[]>([])
 const folders = ref<string[]>([])
@@ -60,7 +60,7 @@ async function openArticle(slug: string) {
 const group = ref('')
 let baseUpdatedAt: number | undefined
 const note = (slug: string) => `${api.value}/${slug.split('/').map(encodeURIComponent).join('/')}`
-const { editing, draft, saveError, creating, status, begin, stop, flush, onEditorReady } = useNoteDraft({
+const { editing, draft, saveError, creating, status, begin, stop, save, flush } = useNoteDraft({
   persist: async (slug, markdown) => {
     const { data } = slug
       ? await http.put<NoteArticle>(note(slug), { markdown, base_updated_at: baseUpdatedAt })
@@ -171,7 +171,10 @@ async function renameFolder(path: string) {
 const draftTitle = computed(() => draft.value.match(/^#{1,6}\s+(.+)$/m)?.[1]?.trim() || current.value?.title || '笔记')
 
 const docEl = ref<HTMLElement>()
-const { outline, activeId, jump, jumpToTitle } = useHeadingOutline(docEl, { selector: 'h2, h3' })
+const editorRoot = ref<HTMLElement>()
+watch(() => editing.value?.session, () => { editorRoot.value = undefined }, { flush: 'sync' })
+const outlineRoot = computed(() => editing.value ? editorRoot.value : docEl.value)
+const { outline, activeId, jump, jumpToTitle } = useHeadingOutline(outlineRoot, { selector: 'h2, h3' })
 watch(() => current.value?.slug, () => void nextTick(() => docEl.value?.scrollIntoView({ block: 'start' })))
 watch([() => props.anchor, loading], ([anchor]) => { if (anchor && !loading.value) void nextTick(() => jumpToTitle(anchor)) }, { immediate: true })
 </script>
@@ -208,8 +211,8 @@ watch([() => props.anchor, loading], ([anchor]) => { if (anchor && !loading.valu
       </div>
       <div ref="docEl" :key="editing ? `edit-${editing.session}` : current?.slug" class="md" :class="{ editing }">
         <component
-          :is="NoteEditor" v-if="editing && NoteEditor" ref="noteEditor" :markdown="editing.base"
-          @ready="onEditorReady" @change="draft = $event"
+          :is="NoteEditor" v-if="editing && NoteEditor" ref="noteEditor" v-model="draft" markdown auto-focus
+          @save="save" @ready="editorRoot = $event"
         />
         <MarkdownRenderer v-else-if="current" :markdown="current.markdown" allow-html sanitize />
       </div>
@@ -235,7 +238,8 @@ watch([() => props.anchor, loading], ([anchor]) => { if (anchor && !loading.valu
 .toolbar .group { width: 180px; }
 .md { line-height: 1.75; overflow-x: auto; scroll-margin-top: 16px; }
 .md.editing { background: #fff; border: 1px solid #e3e9f0; border-radius: 6px; }
-.md :deep(h1), .md :deep(.note-editor .milkdown .ProseMirror h1) { margin: 6px 0 12px; font-size: 24px; font-weight: 500; }
+.md :deep(h1) { margin: 6px 0 12px; font-size: 24px; font-weight: 500; }
+.md.editing :deep(.plate-body-editor) { height: min(72vh, 900px); }
 .md :deep(h2), .md :deep(h3) { scroll-margin-top: 48px; }
 .md:not(.editing) :deep(table) { border-collapse: collapse; margin: 10px 0; font-size: 13px; }
 .md:not(.editing) :deep(th), .md:not(.editing) :deep(td) { padding: 6px 10px; border: 1px solid #e5e5e5; vertical-align: top; }

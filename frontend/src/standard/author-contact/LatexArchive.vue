@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import api from '@/api'
+import ResumeImageDialog from './ResumeImageDialog.vue'
 
 interface Version {
   id: string
@@ -17,12 +18,7 @@ const listRequest = new AbortController()
 const listError = ref(false)
 const previews = ref<Record<number, string>>({})
 const previewError = ref(false)
-const originalDialog = ref<HTMLDialogElement | null>(null)
-const originalPreview = ref('')
-const originalUrl = ref('')
-const originalError = ref(false)
-let originalRequest: AbortController | undefined
-let originalObjectUrl = ''
+const originalDialog = ref<InstanceType<typeof ResumeImageDialog> | null>(null)
 const sourceOpen = ref(false)
 const source = ref<string | null>(null)
 const sourceError = ref(false)
@@ -36,43 +32,13 @@ onMounted(async () => {
     if (!listRequest.signal.aborted) listError.value = true
   }
 })
-onUnmounted(() => {
-  listRequest.abort()
-  releaseOriginal()
-})
+onUnmounted(() => listRequest.abort())
 
-function releaseOriginal() {
-  originalRequest?.abort()
-  if (originalObjectUrl) URL.revokeObjectURL(originalObjectUrl)
-  originalObjectUrl = ''
-  originalPreview.value = ''
-  originalUrl.value = ''
-  originalError.value = false
-}
-
-async function showOriginal(page: number) {
+function showOriginal(page: number) {
   const version = active.value
-  const preview = previews.value[page]
-  if (!version || !preview || !originalDialog.value) return
-  releaseOriginal()
-  originalPreview.value = preview
-  originalDialog.value.showModal()
-  originalDialog.value.querySelector('.original-scroll')?.scrollTo(0, 0)
-  const request = new AbortController()
-  originalRequest = request
-  try {
-    const { data } = await api.get<Blob>(`${endpoint}/${version.id}/pages/${page}`, {
-      responseType: 'blob', signal: request.signal,
-    })
-    if (request.signal.aborted) return
-    originalObjectUrl = URL.createObjectURL(data)
-    const image = new Image()
-    image.src = originalObjectUrl
-    await image.decode()
-    if (!request.signal.aborted) originalUrl.value = image.src
-  } catch {
-    if (!request.signal.aborted) originalError.value = true
-  }
+  if (!version) return
+  void originalDialog.value?.show(`${endpoint}/${version.id}/pages/${page}`, previews.value[page] ?? '',
+    `${version.title} · 第 ${page} 页`)
 }
 
 function showVersion(id: string) {
@@ -179,16 +145,7 @@ const tokens = computed(() => {
         </aside>
       </div>
     </template>
-    <dialog ref="originalDialog" class="original-dialog" aria-label="高清原图" @close="releaseOriginal">
-      <form method="dialog" class="original-toolbar">
-        <span v-if="originalError" role="alert">高清图加载失败，当前显示预览</span>
-        <span v-else role="status">{{ originalUrl ? '' : '正在加载高清图…' }}</span>
-        <button type="submit" class="original-close" autofocus>关闭</button>
-      </form>
-      <div class="original-scroll" tabindex="0" aria-label="简历图片">
-        <img v-if="originalPreview" :src="originalUrl || originalPreview" :alt="active?.title ?? '简历'" decoding="async">
-      </div>
-    </dialog>
+    <ResumeImageDialog ref="originalDialog" />
   </main>
 </template>
 
@@ -214,14 +171,6 @@ nav button[aria-pressed='true'] { border-color: #2c658e; color: #245c85; font-we
 .preview-sheet p { margin: 12px; }
 .preview-button { display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
 .preview-button img { display: block; width: 100%; height: auto; }
-.original-dialog { box-sizing: border-box; width: min(calc(100% - 24px), 1100px); max-width: none; height: 94dvh; max-height: none; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: white; }
-.original-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
-.original-dialog::backdrop { background: #172a3d99; }
-.original-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px 6px 14px; border-bottom: 1px solid #dce4ed; color: #526376; font-size: 13px; }
-.original-close { flex: none; padding: 5px 9px; border: 0; border-radius: 4px; background: transparent; color: #203044; cursor: pointer; font: inherit; }
-.original-close:hover, .original-close:focus-visible { background: #edf2f7; }
-.original-scroll { overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.original-dialog img { display: block; width: 100%; height: auto; }
 .source-panel { min-width: 0; background: #f7f9fc; border: 1px solid #dce4ed; border-radius: 6px; }
 .source-panel h2 { font-size: 13px; margin: 0; padding: 10px 12px; border-bottom: 1px solid #dce4ed; }
 .source-panel p { margin: 12px; }

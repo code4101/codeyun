@@ -1,28 +1,31 @@
 <script setup lang="ts">
 import { isAxiosError } from 'axios'
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import type { ToolbarNames, UploadImgCallBack } from 'md-editor-v3'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { uploadDataImage } from '@/components/rich-text/plateImageUpload'
 import api from '@/api'
 import { renderRichTextDocument } from '@/components/rich-text/document'
 import type { ResumeEntry, ResumeLane } from './resume'
-import { uploadResumeImage, useResumeImages } from './resumeImages'
+import { postResumeImage, useResumeImages } from './resumeImages'
+import ResumeImageDialog from './ResumeImageDialog.vue'
 
-const MarkdownEditor = defineAsyncComponent(() => import('@/components/MarkdownEditor.vue'))
-const toolbars: ToolbarNames[] = ['bold', 'italic', 'strikeThrough', 'unorderedList', 'orderedList', 'code', 'link', 'image', 'preview']
+const PlateEditor = defineAsyncComponent(() => import('@/components/PlateEditor.vue'))
 
 const props = defineProps<{ entry: ResumeEntry; lane: ResumeLane['key'] }>()
 const emit = defineEmits<{ saved: [entry: ResumeEntry] }>()
 const card = ref<HTMLElement | null>(null)
-const editor = ref<{ rerender: () => void } | null>(null)
+const originalDialog = ref<InstanceType<typeof ResumeImageDialog> | null>(null)
+const editor = ref<{ getMarkdown: () => string } | null>(null)
 const draft = ref<{ startDate: string; endDate: string; body: string } | null>(null)
 const error = ref('')
 const saving = ref(false)
 const uploading = ref(false)
 let request: AbortController | undefined
-let imageUpload: AbortController | undefined
+const imageUploads = new Set<AbortController>()
+let observer: IntersectionObserver | undefined
 onBeforeUnmount(() => {
+  observer?.disconnect()
   request?.abort()
-  imageUpload?.abort()
+  imageUploads.forEach(request => request.abort())
 })
 
 const bodyMarkdown = computed(() => props.entry.paragraphs.join('\n\n'))
@@ -33,28 +36,81 @@ function render(content: string) {
   })
 }
 const bodyHtml = computed(() => render(bodyMarkdown.value))
-const draftImages = computed(() => draft.value?.body.includes('/author-resume/images/') ? render(draft.value.body) : '')
-const images = useResumeImages(() => editor.value?.rerender())
-watch([bodyHtml, draftImages], ([body, editing]) => images.sync(body, editing), { immediate: true })
-
-async function uploadImage(files: File[], insert: UploadImgCallBack) {
-  if (!draft.value || saving.value || uploading.value) return
-  error.value = ''
-  uploading.value = true
-  const controller = new AbortController()
-  imageUpload = controller
-  try {
-    const urls = await Promise.all(files.map(file => uploadResumeImage(file, controller.signal)))
-    if (!controller.signal.aborted) insert(urls)
-  } catch (failure) {
-    if (controller.signal.aborted) return
-    const detail = isAxiosError(failure) ? failure.response?.data?.detail : null
-    error.value = typeof detail === 'string' ? detail : '图片上传失败，请重试。'
-  } finally {
-    if (imageUpload === controller) {
-      uploading.value = false
-      imageUpload = undefined
+// Segment only the display copy. Inline spans keep Chinese words together
+// while leaving textContent, Markdown formatting, and explicit breaks intact.
+const { Segmenter } = Intl as typeof Intl & {
+  Segmenter?: new (locale: string, options: { granularity: 'word' }) => {
+    segment: (text: string) => Iterable<{ segment: string }>
+  }
+}
+const segmenter = Segmenter ? new Segmenter('zh-CN', { granularity: 'word' }) : null
+const readingHtml = computed(() => {
+  if (!segmenter) return bodyHtml.value
+  const template = document.createElement('template')
+  template.innerHTML = bodyHtml.value
+  const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT)
+  const nodes: Text[] = []
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text
+    if (node.parentElement?.closest('p, li') && !node.parentElement.closest('pre, code, .katex, button')
+        && /\p{Script=Han}/u.test(node.data)) nodes.push(node)
+  }
+  for (const node of nodes) {
+    const fragment = document.createDocumentFragment()
+    for (const { segment } of segmenter.segment(node.data)) {
+      if (/^\p{Script=Han}{2,8}$/u.test(segment)) {
+        const word = document.createElement('span')
+        word.className = 'reading-word'
+        word.textContent = segment
+        fragment.append(word)
+      } else {
+        fragment.append(segment)
+      }
     }
+    node.replaceWith(fragment)
+  }
+  return template.innerHTML
+})
+const hasLatex = computed(() => bodyHtml.value.includes('/api/admin/author-resume/latex/'))
+const loadLatex = ref(false)
+onMounted(() => {
+  if (!hasLatex.value || !card.value || typeof IntersectionObserver === 'undefined') {
+    loadLatex.value = true
+    return
+  }
+  observer = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return
+    loadLatex.value = true
+    observer?.disconnect()
+  }, { rootMargin: '220px' })
+  observer.observe(card.value)
+})
+const images = useResumeImages()
+const editing = computed(() => !!draft.value)
+watch([bodyHtml, editing, loadLatex], ([body, edit, visible]) => images.sync(body, edit || visible), { immediate: true })
+function openImage(event: MouseEvent) {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('.latex-zoom')
+  const path = button?.dataset.latexPage
+  if (!button || !path || !images.isLatexPage(path)) return
+  const image = button.querySelector('img')
+  void originalDialog.value?.show(path, image?.getAttribute('src') ?? '', image?.alt ?? '')
+}
+
+function editBody(event: MouseEvent) {
+  if (!(event.target as HTMLElement).closest('button, a')) edit()
+}
+
+async function uploadImage(dataUrl: string) {
+  const controller = new AbortController()
+  imageUploads.add(controller)
+  uploading.value = true
+  try {
+    return await uploadDataImage(dataUrl, async form => ({
+      errno: 0, data: { url: await postResumeImage(form, controller.signal) },
+    }))
+  } finally {
+    imageUploads.delete(controller)
+    uploading.value = imageUploads.size > 0
   }
 }
 
@@ -70,9 +126,7 @@ function edit() {
 
 async function cancel() {
   if (saving.value) return
-  imageUpload?.abort()
-  imageUpload = undefined
-  uploading.value = false
+  imageUploads.forEach(request => request.abort())
   draft.value = null
   await nextTick()
   card.value?.focus({ preventScroll: true })
@@ -82,8 +136,15 @@ async function save() {
   if (!draft.value || saving.value || uploading.value) return
   const startDate = draft.value.startDate.trim()
   const endDate = draft.value.endDate.trim()
-  const body = draft.value.body.trim()
-  if (!startDate || !endDate || !body) {
+  let body: string
+  try {
+    if (!editor.value) throw new Error('正文编辑器尚未就绪')
+    body = editor.value.getMarkdown()
+  } catch (failure) {
+    error.value = failure instanceof Error ? failure.message : '读取正文失败'
+    return
+  }
+  if (!startDate || !endDate || !body.trim()) {
     error.value = '请填写开始时间、结束时间和正文。'
     return
   }
@@ -122,7 +183,7 @@ async function save() {
 <template>
   <article ref="card" class="entry" :tabindex="draft ? undefined : 0"
     @keydown.enter.self.prevent="edit" @keydown.f2.self.prevent="edit">
-    <div v-if="!draft" class="entry-text" @dblclick="edit" v-html="images.display(bodyHtml)"></div>
+    <div v-if="!draft" class="entry-text" @click="openImage" @dblclick="editBody" v-html="images.display(readingHtml)"></div>
     <form v-else class="entry-form" @submit.prevent="save" @keydown.esc.stop.prevent="cancel"
       @keydown.ctrl.enter.prevent="save" @keydown.meta.enter.prevent="save">
       <div class="entry-dates">
@@ -130,9 +191,9 @@ async function save() {
         <span aria-hidden="true">—</span>
         <input v-model="draft.endDate" aria-label="结束时间" placeholder="结束时间" required maxlength="10" :disabled="saving">
       </div>
-      <div class="entry-editor">
-        <MarkdownEditor ref="editor" v-model="draft.body" auto-focus :read-only="saving"
-          :toolbars="toolbars" :upload-image="uploadImage" :sanitize="images.preview" @save="save" />
+      <div class="entry-editor" :inert="saving">
+        <PlateEditor ref="editor" :model-value="draft.body" markdown auto-focus
+          :image-uploader="uploadImage" :image-previews="images.previews.value" @save="save" />
       </div>
       <p v-if="error" class="entry-error" role="alert">{{ error }}</p>
       <div class="entry-actions">
@@ -140,6 +201,7 @@ async function save() {
         <button type="button" :disabled="saving" @click="cancel">取消</button>
       </div>
     </form>
+    <ResumeImageDialog v-if="hasLatex" ref="originalDialog" />
   </article>
 </template>
 <style scoped>
@@ -147,9 +209,21 @@ async function save() {
 .entry-text { font-size: 15px; line-height: var(--resume-line-height); color: #233449; overflow-wrap: anywhere; }
 .entry-text > :deep(*) { margin-block: 0; }
 .entry-text > :deep(* + *) { margin-block-start: 6px; }
+/* Browser-only wrapping: keep authored Markdown and explicit breaks intact. */
+.entry-text :deep(p), .entry-text :deep(li) {
+  line-break: strict;
+  word-break: auto-phrase;
+  text-wrap: pretty;
+  text-wrap: balance;
+}
+.entry-text :deep(.reading-word) { white-space: nowrap; }
 .entry-text :deep(img) { max-width: 100%; height: auto; vertical-align: middle; }
+.entry-text :deep(.latex-zoom) { display: inline-block; width: min(100%, 112px); padding: 0; border: 1px solid #dce4ed; background: white; cursor: zoom-in; }
+.entry-text :deep(.latex-thumbnail) { display: block; width: 100%; aspect-ratio: 210 / 297; object-fit: contain; }
+.entry-text :deep(.latex-thumbnail:not([src])) { visibility: hidden; }
 .entry-text :deep(pre) { overflow-x: auto; white-space: pre; }
-.entry-editor { height: 324px; min-width: 0; }
+.entry-editor { height: 220px; min-width: 0; border: 1px solid #dce4ed; }
+.entry-editor :deep(.plate-body-editor), .entry-editor :deep(iframe) { min-height: 0; }
 .entry:focus-visible { outline: 2px solid var(--lane-color); outline-offset: 4px; }
 .entry-form { display: grid; gap: 6px; text-align: start; }
 .entry-dates, .entry-actions { display: flex; align-items: center; gap: 6px; }

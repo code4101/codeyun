@@ -80,6 +80,11 @@
               label="私密" :readonly="effectiveReadonly" :validate="isValidPrivateValue" inputmode="numeric"
               @commit="value => onPrivateLevelChange(Number(value))" />
           </div>
+          <el-button v-if="customFieldsTotalCount === 0 && !effectiveReadonly"
+            class="add-custom-field add-empty-custom-field" link type="primary" size="small"
+            aria-label="添加自定义属性" title="添加自定义属性" @click="addCustomField">
+            <el-icon><Plus /></el-icon>
+          </el-button>
           </div>
           <div v-if="effectiveReadonly" class="save-status">
             <span class="status-readonly">只读</span>
@@ -152,12 +157,11 @@
           </div>
         </Teleport>
 
-        <div v-if="detailedHeaderActive && (customFieldsTotalCount > 0 || !effectiveReadonly)" class="custom-fields-row"
+        <div v-if="detailedHeaderActive && (customFieldsTotalCount > 0 || (!props.toolTargets && !effectiveReadonly))" class="custom-fields-row"
           :class="{ 'is-collapsed': customFieldsCollapsed, 'is-empty': customFieldsTotalCount === 0 }">
           <div class="custom-fields-label">
-            <div class="custom-fields-main">
+            <div v-if="customFieldsTotalCount > 0" class="custom-fields-main">
               <button
-                v-if="customFieldsTotalCount > 0"
                 type="button"
                 class="custom-fields-toggle"
                 :aria-expanded="String(!customFieldsCollapsed)"
@@ -391,28 +395,24 @@
         @blur="handleSourceHtmlEditBlur"
       ></div>
       <PlateEditor
-        v-else-if="currentNote.format_type === 'plate'"
+        v-else-if="currentNote.format_type === 'plate' || currentNote.format_type === 'markdown'"
         ref="plateEditorRef"
-        :key="currentNote.id"
+        :key="`${currentNote.id}:${currentNote.format_type}`"
         :model-value="currentNote.content ?? ''"
+        :markdown="currentNote.format_type === 'markdown'"
         @update:model-value="currentNote.content = $event"
         :read-only="effectiveReadonly"
         :submit-draft="agentDocumentActive ? submitPlateDraft : undefined"
         :agent-capability="agentDocumentActive ? agentCapability : undefined"
         @change="handleContentChange"
-      />
-      <MarkdownEditor
-        v-else-if="currentNote.format_type === 'markdown'"
-        :key="currentNote.id || 'new-md'"
-        v-model="currentNote.content"
-        :readOnly="effectiveReadonly"
-        @change="handleContentChange"
+        @save="flush"
       />
       <NoteEditor
         v-else
         :key="currentNote.id || 'new'"
         v-model="currentNote.content"
         :layout="effectiveEditorLayout"
+        :embedded="Boolean(props.headerTargets)"
         :readOnly="effectiveReadonly"
         :show-toolbar="!readonlyPresentationActive"
         :show-wrap-toggle="!readonlyPresentationActive"
@@ -515,7 +515,6 @@ import {
 
 const PlateEditor = defineAsyncComponent(() => import('./PlateEditor.vue'));
 const NoteEditor = defineAsyncComponent(() => import('./NoteEditor.vue'));
-const MarkdownEditor = defineAsyncComponent(() => import('./MarkdownEditor.vue'));
 
 const props = defineProps<{
   modelValue?: NoteNode;
@@ -2171,6 +2170,9 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .history-toggle{margin-left:auto}
 .secondary-row .meta-group{width:100%;gap:4px 12px}
 .secondary-row .meta-group > *{flex:none}
+.add-empty-custom-field{opacity:0;pointer-events:none;margin-left:0}
+.editor-header:hover .add-empty-custom-field,.editor-header:focus-within .add-empty-custom-field{opacity:1;pointer-events:auto}
+@media (hover:none){.add-empty-custom-field{opacity:1;pointer-events:auto}}
 .secondary-row .start-time-tag{display:inline-flex;flex-wrap:nowrap;gap:0;max-width:100%}
 .start-time-tag > .property-label{margin-right:6px}
 .start-time-tag > :last-child{margin-left:4px}

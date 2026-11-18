@@ -1,5 +1,7 @@
 <template>
-  <div ref="editorContainerRef" class="editor-container" :class="`is-${layout}`" :style="editorStyle" @click="handleContainerClick">
+  <div ref="editorContainerRef" class="editor-container"
+    :class="[`is-${layout}`, { 'is-embedded': embedded }]"
+    :style="editorStyle" @click="handleContainerClick">
     <HorizontalToolbar v-if="isEditorReady && toolbarAvailable" class="editor-toolbar-row">
       <Toolbar
         v-if="showToolbar && !readOnly"
@@ -119,6 +121,7 @@ const props = defineProps({
     type: Boolean,
     default: true
   },
+  embedded: Boolean,
   minHeight: {
     type: Number,
     default: undefined
@@ -748,6 +751,18 @@ const confirmInsertMergedImage = () => {
     display: flex;
     flex-direction: column;
     min-width: 0;
+}
+
+.editor-container.is-embedded {
+    border: 0;
+}
+
+.editor-container.is-embedded :deep([data-slate-editor]) {
+    padding-inline: 0;
+}
+
+.editor-container.is-embedded .editor-toolbar-row {
+    border-bottom-color: var(--el-border-color-lighter, #e8ebef);
 }
 
 .editor-container.is-fill {

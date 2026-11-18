@@ -1,13 +1,22 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import PlateEditor from '@/components/PlateEditor.vue'
 import MarkdownRenderer from '@/research/components/markdown/MarkdownRenderer.vue'
 import type { FaqEntry, FaqSource } from './paperFaq'
 
 const props = defineProps<{ item: FaqEntry; editable: boolean; busy: boolean }>()
 const emit = defineEmits<{ detach: []; save: [change: { question: string; answer: string }]; promote: []; source: [source: FaqSource] }>()
 const editing = ref(false), question = ref(''), answer = ref('')
+const editor = ref<InstanceType<typeof PlateEditor>>()
 function edit() { question.value = props.item.question; answer.value = props.item.answer; editing.value = true }
-function save() { emit('save', { question: question.value.trim(), answer: answer.value.trim() }) }
+async function save() {
+  const current = editor.value
+  await current?.waitForImages()
+  if (!editing.value || props.busy || current !== editor.value) return
+  const title = question.value.trim()
+  const body = (current?.snapshotMarkdown() ?? answer.value).trim()
+  if (title && body) emit('save', { question: title, answer: body })
+}
 watch(() => props.item.version, () => { editing.value = false })
 </script>
 
@@ -17,7 +26,7 @@ watch(() => props.item.version, () => { editing.value = false })
     <div class="explanation-body">
       <form v-if="editing" @submit.prevent="save">
         <label>标题<input v-model="question" maxlength="4000" required :disabled="busy" /></label>
-        <label>讲解<textarea v-model="answer" rows="8" maxlength="100000" required :disabled="busy" /></label>
+        <div>讲解<PlateEditor ref="editor" v-model="answer" markdown :read-only="busy" @save="save" /></div>
         <div class="actions"><button type="submit" :disabled="busy || !question.trim() || !answer.trim()">保存</button><button type="button" @click="editing = false">取消</button></div>
       </form>
       <template v-else>

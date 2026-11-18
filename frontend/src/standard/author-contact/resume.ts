@@ -58,7 +58,7 @@ export function buildResumeTimeline(lanes: ResumeLane[], order: ResumeOrder = 'a
       const startRow = calendarIndex.get(start)!
       const endRow = calendarIndex.get(end)!
       return {
-        entry, lane, top: Math.min(startRow, endRow), bottom: Math.max(startRow, endRow),
+        entry, lane, start, duration: end - start, top: Math.min(startRow, endRow), bottom: Math.max(startRow, endRow),
         firstDate: startRow <= endRow ? entry.startDate : entry.endDate,
         lastDate: entry.startDate === entry.endDate ? null : startRow <= endRow ? entry.endDate : entry.startDate,
         rangeSpace: Math.max(0, resumeDateGap(start, end) - 20),
@@ -66,24 +66,29 @@ export function buildResumeTimeline(lanes: ResumeLane[], order: ResumeOrder = 'a
       }
     }).sort((a, b) => a.top - b.top || b.bottom - a.bottom)
     let groupStart = 0
-    let slotEnds: number[] = []
+    let groupEnd = -1
     function finishGroup(until: number) {
-      for (let i = groupStart; i < until; i++) {
-        const item = ordered[i]!
-        item.slots = slotEnds.length
-        // The first available track is reused. Put long enclosing intervals
-        // on the outside, leaving the inner tracks closer to the main axis.
-        item.slot = item.slots - 1 - item.slot
+      const priority = ordered.slice(groupStart, until).sort((a, b) =>
+        b.duration - a.duration || a.start - b.start || a.entry.id.localeCompare(b.entry.id))
+      let slots = 1
+      for (const [index, item] of priority.entries()) {
+        // Every higher-priority interval it touches must be closer to the axis.
+        // Disjoint intervals may reuse a slot even within the same group.
+        for (let i = 0; i < index; i++) {
+          const previous = priority[i]!
+          if (previous.top <= item.bottom && item.top <= previous.bottom) {
+            item.slot = Math.max(item.slot, previous.slot + 1)
+          }
+        }
+        slots = Math.max(slots, item.slot + 1)
       }
+      for (const item of priority) item.slots = slots
       groupStart = until
-      slotEnds = []
+      groupEnd = -1
     }
     ordered.forEach((item, index) => {
-      const free = slotEnds.findIndex(end => end < item.top)
-      if (free < 0) item.slot = slotEnds.length
-      else if (slotEnds.every(end => end < item.top)) finishGroup(index)
-      else item.slot = free
-      slotEnds[item.slot] = item.bottom
+      if (item.top > groupEnd) finishGroup(index)
+      groupEnd = Math.max(groupEnd, item.bottom)
     })
     finishGroup(ordered.length)
     return ordered

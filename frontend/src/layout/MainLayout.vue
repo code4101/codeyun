@@ -53,7 +53,6 @@ watch(() => route.fullPath, closeNavigationMenu);
 const featureAccessStore = useFeatureAccessStore();
 const userStore = useUserStore();
 let stopAccessRecovery: (() => void) | undefined;
-let stopAccessUpdates: (() => void) | undefined;
 watch(() => !featureAccessStore.isReady || Boolean(featureAccessStore.error), (needsRecovery) => {
   if (!needsRecovery) {
     stopAccessRecovery?.();
@@ -393,11 +392,9 @@ onMounted(() => {
   window.addEventListener('resize', closeNavigationMenu);
   window.addEventListener('blur', closeNavigationMenu);
   window.addEventListener('scroll', closeNavigationMenu, true);
-  stopAccessUpdates = featureAccessStore.startContextUpdates();
 });
 
 onBeforeUnmount(() => {
-  stopAccessUpdates?.();
   stopAsideResize();
   if (pendingAsideMeasureFrame) {
     window.cancelAnimationFrame(pendingAsideMeasureFrame);
@@ -530,7 +527,17 @@ watch(
       </el-aside>
       </template>
       <WorkbenchPane class="page-shell-main" :scroll="route.meta.pageLayout === 'workspace' ? 'hidden' : 'auto'">
-        <router-view />
+        <router-view v-slot="{ Component }">
+          <Suspense :timeout="0">
+            <component :is="Component" />
+            <template #fallback>
+              <div class="page-navigation-loading" role="status">
+                <span class="page-navigation-spinner" aria-hidden="true"></span>
+                <span>正在加载页面内容…</span>
+              </div>
+            </template>
+          </Suspense>
+        </router-view>
         <div v-if="pendingNavigation" class="page-navigation-loading" role="status" aria-live="polite">
           <span class="page-navigation-spinner" aria-hidden="true"></span>
           <span>正在加载页面…</span>

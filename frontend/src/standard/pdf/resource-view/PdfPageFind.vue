@@ -17,7 +17,7 @@ function paint(scroll: boolean) {
   const root = props.surface?.root;
   if (!root || !opened.value || !props.enabled) return;
   const bounds = root.getBoundingClientRect();
-  const scroller = root.closest<HTMLElement>('.pdf-page-scroll');
+  const scroller = root.closest<HTMLElement>('.pdf-page-scroll, .pdf-continuous-scroll');
   const target = rects.value[active.value]?.[0];
   if (scroll && scroller && target) {
     const view = scroller.getBoundingClientRect();

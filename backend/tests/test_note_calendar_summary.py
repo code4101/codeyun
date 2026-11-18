@@ -219,7 +219,7 @@ def test_summary_default_weight_scope_and_load_more_exclusions():
     try:
         for i in range(12):
             session.add(NoteNode(id=f"weighted-{i}", numeric_id=300+i, user_id=1,
-                title=f"weighted-{i}", start_at=i*8, weight=1))
+                title=f"weighted-{i}", start_at=i*8, weight=2 if i < 3 else 1))
         session.add(NoteNode(id="negative",numeric_id=500,user_id=1,title="negative",start_at=5,weight=-1))
         session.commit()
         request = _summary_request()
@@ -227,16 +227,27 @@ def test_summary_default_weight_scope_and_load_more_exclusions():
         request.buckets[0].mode = "year"
         request.buckets[0].limit = 5
         seen = set()
-        for expected in (5,5,2,0):
+        for expected_weights in ([1, 1, 2, 2, 2], [1]*5, [0, 0, 0, 1, 1], []):
             request.buckets[0].exclude_ids = list(seen)
             result = _try_execute_note_calendar_summary_sql_scan(request,current_user=user,user_id=user.id,session=session)
             bucket = result["buckets"][0]
-            assert bucket["total_nodes"] == result["total_nodes"] == 12
-            assert len(bucket["nodes"]) == expected
+            assert bucket["total_nodes"] == result["total_nodes"] == 15
+            assert sorted(n["weight"] for n in bucket["nodes"]) == expected_weights
             ids = {str(n["id"]) for n in bucket["nodes"]}
             assert not ids & seen
-            assert all(n["weight"] >= 1 for n in bucket["nodes"])
             seen |= ids
-        assert len(seen) == 12
+        assert len(seen) == 15
     finally:
         session.close()
+
+
+def test_calendar_summary_fills_initial_limit_from_zero_weight_group():
+    from backend.api.notes import _select_calendar_summary_candidates
+
+    high = [(2, 92, {"id": "high"})]
+    medium = [(1, 16 + i, {"id": f"medium-{i}"}) for i in range(4)]
+    zero = [(0, i, {"id": f"zero-{i}"}) for i in range(19)]
+    picked = _select_calendar_summary_candidates(high + medium + zero, 15)
+    assert [weight for weight, _, _ in picked].count(2) == 1
+    assert [weight for weight, _, _ in picked].count(1) == 4
+    assert [ts for weight, ts, _ in picked if weight == 0] == list(range(0, 19, 2))

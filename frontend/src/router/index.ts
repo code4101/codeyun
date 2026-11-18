@@ -6,7 +6,7 @@ import {
   type RouteRecordRaw,
 } from 'vue-router'
 
-import { buildPermissionTitleSegments, findPermissionKeyByRoutePath } from '@/features/access/permissionRegistry'
+import { buildPermissionTitleSegments } from '@/features/access/permissionRegistry'
 import MainLayout from '@/layout/MainLayout.vue'
 import {
   buildLegacyRedirectRoutes,
@@ -19,6 +19,7 @@ import { useUserStore } from '@/store/userStore'
 import { markBootPerf, markBootPerfAsync } from '@/utils/bootPerf'
 import { installRouteLoadRecovery } from '@/router/routeLoadRecovery'
 import { installNavigationPending } from '@/router/navigationPending'
+import { getMatchedPermissionKey, routeAccessStatus } from '@/router/routeAccess'
 
 markBootPerf('router.module')
 
@@ -163,20 +164,6 @@ installNavigationPending(router)
 installRouteLoadRecovery(router)
 markBootPerf('router.after-create')
 
-function getMatchedPermissionKey(to: Pick<RouteLocationNormalized, 'matched' | 'path'>): string | null {
-  const matchedPermissionKey = [...to.matched]
-    .reverse()
-    .map((record) => {
-      const permissionKey = record.meta.permissionKey
-      return typeof permissionKey === 'string' && permissionKey ? permissionKey : null
-    })
-    .find((permissionKey) => permissionKey !== null)
-  if (matchedPermissionKey) {
-    return matchedPermissionKey
-  }
-  return findPermissionKeyByRoutePath(to.path)
-}
-
 function getDocumentTitleSegments(to: RouteLocationNormalized): string[] {
   const permissionKey = getMatchedPermissionKey(to)
   if (!permissionKey) {
@@ -230,6 +217,28 @@ function startupPhase(text: string) {
   }
 }
 
+const routeLoaders = new WeakSet<Function>()
+
+function preloadRouteComponents(to: RouteLocationNormalized) {
+  for (const record of to.matched) {
+    const components = record.components
+    if (!components) continue
+    for (const [name, component] of Object.entries(components)) {
+      if (typeof component !== 'function' || 'displayName' in component || 'props' in component || '__vccOpts' in component) continue
+      if (!routeLoaders.has(component)) {
+        let pending: Promise<unknown> | undefined
+        const load = () => pending ??= Promise.resolve().then(component as () => Promise<unknown>).catch(error => {
+          pending = undefined
+          throw error
+        })
+        routeLoaders.add(load)
+        components[name] = load as typeof component
+      }
+      void (components[name] as () => Promise<unknown>)().catch(() => undefined)
+    }
+  }
+}
+
 router.beforeEach(async (to) => {
   // 状态只属于本次导航，不修改共享的路由记录；保留目标 URL 展示拒绝访问页。
   to.meta.accessDenied = false
@@ -241,55 +250,21 @@ router.beforeEach(async (to) => {
     return { name: 'Home' }
   }
 
-  if (to.matched.some((record) => record.meta.requiresAuth) && !userStore.isAuthenticated) {
+  if (to.matched.some((record) => record.meta.requiresAuth || record.meta.requiresAdmin) && !userStore.isAuthenticated) {
     return { name: 'Login' }
   }
 
-  // Download the target while account/access checks run, including on a warm
-  // permission cache. Imports only load code; business components mount after authorization.
-  for (const record of to.matched) {
-    for (const component of Object.values(record.components ?? {})) {
-      if (typeof component === 'function' && !('displayName' in component || 'props' in component || '__vccOpts' in component))
-        void (component as () => Promise<unknown>)().catch(() => {})
+  if (routeAccessStatus(to, userStore, featureAccessStore) === 'unverified') {
+    preloadRouteComponents(to)
+    startupPhase('正在确认页面访问权限。')
+    try {
+      await featureAccessStore.ensureVerified()
+    } catch (error) {
+      console.warn('Failed to verify feature access context:', error)
     }
   }
 
-  if (to.matched.some((record) => record.meta.skipFeatureAccess)) {
-    markBootPerf('router.beforeEach.skip-feature-access', { path: to.fullPath })
-    return true
-  }
-
-  const permissionKey = getMatchedPermissionKey(to)
-  if (!permissionKey) {
-    to.meta.accessDenied = true
-    return true
-  }
-
-  try {
-    if (featureAccessStore.loading || !featureAccessStore.isReady) {
-      startupPhase('正在确认页面访问权限。')
-      await featureAccessStore.ensureLoaded()
-    }
-  } catch (error) {
-    console.warn('Failed to ensure feature access context:', error)
-    if (!featureAccessStore.isReady) {
-      return true
-    }
-  }
-
-  // The context already authenticates this request and carries the account role.
-  // Do not serialize /auth/me before the access request just to check superuser.
-  if (featureAccessStore.isReady && to.matched.some((record) => record.meta.requiresAdmin)
-      && !featureAccessStore.context?.subject.is_superuser) {
-    to.meta.accessDenied = true
-    return true
-  }
-
-  if (featureAccessStore.isReady && !featureAccessStore.isAllowed(permissionKey)) {
-    to.meta.accessDenied = true
-    return true
-  }
-
+  to.meta.accessDenied = routeAccessStatus(to, userStore, featureAccessStore) === 'denied'
   markBootPerf('router.beforeEach.end', { path: to.fullPath })
   startupPhase('正在准备页面。')
   return true

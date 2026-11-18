@@ -50,6 +50,7 @@ const FailedPanel = defineComponent(() => () => h('div', { class: 'detail-module
   '正文组件加载失败 ', h('button', { type: 'button', onClick: () => window.location.reload() }, '重新加载'),
 ]));
 const NoteDetailPanel = defineAsyncComponent({
+  suspensible: false,
   loader: () => import('@/components/NoteDetailPanel.vue'),
   loadingComponent: LoadingPanel, errorComponent: FailedPanel, delay: 0, timeout: 30_000,
 });

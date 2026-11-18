@@ -587,7 +587,7 @@ register_local_job(
 
 
 def run_music_process(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from backend.api.music_tools import run_music_local_job_payload
+    from backend.core.music.service import run_music_local_job_payload
 
     context.raise_if_cancelled()
     context.heartbeat(stage="music", message="正在执行音乐处理")

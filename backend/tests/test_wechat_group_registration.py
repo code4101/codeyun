@@ -161,3 +161,28 @@ def test_cold_start_does_not_register_historical_join_notices(setup, monkeypatch
     assert direct.load_config()['chats'] == []
 
 
+def test_group_rename_updates_real_config_and_table_without_changing_identity(setup, monkeypatch):
+    from backend.core.messaging.wechat_direct import config as direct
+    from backend.core.messaging.wechat_bot_overview import build_rows
+    store, _, source = setup
+    monkeypatch.setattr(agent, 'agent_root', lambda: store.path.parent)
+    register_group(join_event(seq=1), ATTENDANCE_ACCOUNT, source, store)
+    current = direct.load_config()
+    current['chats'][0].update(enabled=False, trigger_mode='mention', trigger_manual=True)
+    direct.save_config(current)
+    original = direct.load_config()['chats'][0]
+    rows_before = build_rows(store.path.parent, codex_config=store.path.parent / 'missing.toml')
+    # A listener refresh after an offline rename must work without replaying
+    # the old system notice, and without matching the previous display name.
+    source.group_names = lambda ids: {'12345@chatroom': '新群名', '99999@chatroom': '不应注册'}
+    service = SimpleNamespace(store=store, source=lambda account: source)
+    assert process_group_registrations(service, ATTENDANCE_ACCOUNT) == []
+    updated = direct.load_config()['chats'][0]
+    assert updated == {**original, 'title': '新群名'}
+    rows_after = build_rows(store.path.parent, codex_config=store.path.parent / 'missing.toml')
+    assert rows_after[0]['id'] == rows_before[0]['id'] and rows_after[0]['name'] == '新群名'
+    assert len(rows_after) == 1 and rows_after[0]['values']['trigger_mode'] == 'mention'
+    assert direct.sync_group_names('wxid_otherbot', {'12345@chatroom': '不应串号'}) == []
+    assert direct.sync_group_names(ATTENDANCE_ACCOUNT, {'12345@chatroom': ''}) == []
+
+

@@ -30,6 +30,17 @@ function store(editor: SlateEditor) {
   if (!value) { value = new Uploads(); stores.set(editor, value); }
   return value;
 }
+export function waitForImageUploads(editor: SlateEditor): Promise<void> {
+  const state = store(editor);
+  if (!state.tasks.some(task => task.busy)) return Promise.resolve();
+  return new Promise(resolve => {
+    const stop = state.subscribe(() => {
+      if (state.tasks.some(task => task.busy)) return;
+      stop();
+      resolve();
+    });
+  });
+}
 const dataUrl = (file: File) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve(String(reader.result));
@@ -72,7 +83,20 @@ export function insertOptimisticImages(editor: SlateEditor, files: FileList) {
     state.tasks.push(task); state.publish(); void run();
   }
 }
-export function localImagePreview(editor: SlateEditor, url: string) { return store(editor).previews.get(url) ?? url; }
+let hostPreviews: Record<string, string> = {};
+const previewListeners = new Set<() => void>();
+function subscribePreviews(listener: () => void) {
+  previewListeners.add(listener);
+  return () => { previewListeners.delete(listener); };
+}
+export function setHostImagePreviews(previews: Record<string, string>) {
+  hostPreviews = previews;
+  previewListeners.forEach(listener => listener());
+}
+export function useLocalImagePreview(editor: SlateEditor, url: string) {
+  const previews = useSyncExternalStore(subscribePreviews, () => hostPreviews);
+  return store(editor).previews.get(url) ?? previews[url] ?? url;
+}
 
 /** Mounted once per shared document editor; the card remains visible even when
  * the caret scrolls away. Switching documents disposes pending insertions. */

@@ -29,7 +29,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useNoteStore, type NoteProgramRule, type TabState } from '@/api/notes';
@@ -41,9 +41,10 @@ import { dockWindowMenuItems, executeDockWindowCommand, type WorkspaceMenuItem }
 import { useUserStore } from '@/store/userStore';
 import { NOTE_VIEW_CATALOG, noteWorkspaceOwner, noteWorkspaceStorageKey } from '@/utils/noteWorkspaceTabs';
 import { markBootPerf, markBootPerfAsync } from '@/utils/bootPerf';
+import { asyncWorkspaceComponent } from './asyncWorkspaceComponent';
 
-const StarNotes = defineAsyncComponent(() => import('./StarNotes.vue'));
-const TimelineNotes = defineAsyncComponent(() => import('./TimelineNotes.vue'));
+const StarNotes = asyncWorkspaceComponent(() => import('./StarNotes.vue'), '星系视图');
+const TimelineNotes = asyncWorkspaceComponent(() => import('./TimelineNotes.vue'), '时间轴视图');
 markBootPerf('notes-center.module');
 const loadCalendarNotes = async () => {
   const perfEnabled = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('perf');
@@ -60,8 +61,8 @@ const loadCalendarNotes = async () => {
   }
   return component;
 };
-const CalendarNotes = defineAsyncComponent(loadCalendarNotes);
-const ListNotes = defineAsyncComponent(() => markBootPerfAsync('notes-center.list.import', () => import('./ListNotes.vue')));
+const CalendarNotes = asyncWorkspaceComponent(loadCalendarNotes, '日历视图');
+const ListNotes = asyncWorkspaceComponent(() => markBootPerfAsync('notes-center.list.import', () => import('./ListNotes.vue')), '列表视图');
 
 const route = useRoute();
 const router = useRouter();

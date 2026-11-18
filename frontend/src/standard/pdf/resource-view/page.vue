@@ -16,7 +16,6 @@
       <template #toc>
         <ReaderNavigationPanel v-if="documentDetail">
           <PdfOutlinePanel
-            v-if="readingView !== 'structured'"
             :entries="outlineEntries"
             :outline-level="outlineLevel"
             :split-level="chapterOutline.level"
@@ -33,14 +32,11 @@
             @reload="loadPdfOutline"
             @search-section="openSectionSearch"
           />
-          <ReaderTocTree v-else :items="structuredToc" :active-id="structuredReader?.selected || ''"
-            :storage-key="`codeyun.pdf.structured-toc.${documentDetail.id}`" :default-expand-depth="0"
-            @select="navigatePdfOutline" />
         </ReaderNavigationPanel>
       </template>
       <template #search>
         <PdfBookSearch v-if="documentDetail" :key="documentDetail.id" :pdf-id="documentDetail.id" :scope="bookSearchScope"
-          :outline="readingView === 'structured' ? outlineEntries : undefined" :active-entry="structuredReader?.selected"
+          :outline="readingView === 'structured' ? outlineEntries : undefined"
           @clear-scope="bookSearchScope = null" @navigate="navigateSearchResult"
           @select-entry="navigateSearchEntry" />
       </template>
@@ -93,7 +89,6 @@
           <button role="tab" :aria-selected="readingView === 'ocr'" :class="{active: readingView === 'ocr'}" @click="readingView = 'ocr'">OCR 文本</button>
           <button role="tab" :aria-selected="readingView === 'structured'" :class="{active: readingView === 'structured'}" @click="readingView = 'structured'">结构化阅读</button>
         </div>
-        <template v-if="readingView !== 'structured'">
         <el-button
           :icon="ArrowLeft"
           aria-label="上一页"
@@ -145,7 +140,7 @@
             v-model="zoom"
             size="small"
             class="zoom-select"
-            :disabled="!pdfDocument"
+            :disabled="!pdfDocument && readingView !== 'structured'"
             @change="handleZoomChange"
           >
             <el-option label="适合宽度" value="page-width" />
@@ -170,7 +165,7 @@
           text
           :disabled="!documentDetail"
           :loading="contentLoading"
-          @click="reloadContentUrl"
+          @click="refreshContent"
         />
         <el-button
           v-if="canManageAccess"
@@ -181,15 +176,20 @@
           分享
         </el-button>
         </div>
-        </template>
       </HorizontalToolbar>
-        <PdfPageFind :surface="searchSurface" :enabled="readingView === 'pdf'" :request="pageFindRequest" />
-        <PdfStructuredReader v-if="documentDetail" v-show="readingView === 'structured'" ref="structuredReader"
-          :pdf-id="documentDetail.id"
-          :total="knownPageCount" :entries="outlineEntries" :revision="documentDetail.content_hash || ''" :active="readingView === 'structured'"
-          @source="readingView = 'pdf'; goToPage($event)" @location="currentPage = $event" />
+        <PdfPageFind :surface="searchSurface" :enabled="readingView !== 'ocr'" :request="pageFindRequest" />
+        <PdfContinuousReader v-if="readingView === 'structured' && documentDetail && knownPageCount" ref="structuredReader"
+          :key="structuredReload" class="structured-page-scroll" :document="null" :pdf-id="documentDetail.id"
+          :revision="documentDetail.content_hash || ''" :start="1" :end="knownPageCount" :page="currentPage"
+          :page-size="pdfPageSize" :zoom="zoom" :crop-enabled="false" @page="handleStructuredPage" @scale="renderedZoomPercent = $event">
+          <template #page="{ number, active, width, height }">
+            <PdfStructuredPage :pdf-id="documentDetail.id" :page="number" :revision="documentDetail.content_hash || ''" :active="active"
+              :width="width" :height="height" :cover="coverPages.has(number)"
+              @source="readingView = 'pdf'; goToPage($event)" @text-ready="searchSurface = $event ? { root: $event } : null" />
+          </template>
+        </PdfContinuousReader>
         <PdfSectionReader ref="ocrReader" :entries="outlineEntries" :outline-ids="chapterOutline.items.map(item => item.id)" :scope-id="chapterOutline.scopeId" :total="pageCount || documentDetail?.metadata.page_count || 0" @source="readingView = 'pdf'; goToPage($event)" @location="handleOcrLocation" v-if="documentDetail" v-show="readingView === 'ocr'" :pdf-id="documentDetail.id" :page="currentPage" :active="readingView === 'ocr'" :revision="documentDetail.content_hash || ''" />
-        <div v-if="errorText || (readerErrorText && !previewAvailable)" v-show="readingView === 'pdf'" class="reader-empty">
+        <div v-if="readingView === 'pdf' && (errorText || (readerErrorText && !previewAvailable))" class="reader-empty">
           <el-empty :description="readerErrorText || errorText" />
           <el-button
             v-if="readerErrorText && documentDetail"
@@ -199,19 +199,19 @@
             @click="reloadContentUrl"
           >重新加载</el-button>
         </div>
-        <PdfContinuousReader v-else-if="!immersive && documentDetail && (pdfDocument || previewAvailable)" v-show="readingView === 'pdf'" ref="continuousReader"
+        <PdfContinuousReader v-else-if="readingView === 'pdf' && !immersive && documentDetail && (pdfDocument || previewAvailable)" ref="continuousReader"
           :document="pdfDocument" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''"
-          :page-size="{ width: documentDetail.metadata.page_width_points || 612, height: documentDetail.metadata.page_height_points || 792 }"
+          :page-size="pdfPageSize"
           :start="1" :end="knownPageCount" :page="currentPage" :zoom="zoom" :crop-enabled="cropEnabled"
           @page="handleContinuousPage" @text-ready="searchSurface = $event ? { root: $event } : null" @scale="renderedZoomPercent = $event" @load-error="handlePdfPageError" />
-        <PdfPreviewReader v-else-if="!pdfDocument && previewAvailable && documentDetail" v-show="readingView === 'pdf'"
+        <PdfPreviewReader v-else-if="readingView === 'pdf' && !pdfDocument && previewAvailable && documentDetail"
           :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''" :page="currentPage" :total="knownPageCount" :columns="pageColumns" :fit="immersive"
           @text-ready="searchSurface = $event ? { root: $event } : null" />
-        <PdfFacingPages v-else-if="immersive && pageColumns === 2 && pdfDocument && documentDetail" v-show="readingView === 'pdf'"
+        <PdfFacingPages v-else-if="readingView === 'pdf' && immersive && pageColumns === 2 && pdfDocument && documentDetail"
           :document="pdfDocument" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''"
           :page="currentPage" :crop-enabled="cropEnabled"
           @text-ready="searchSurface = $event ? { root: $event } : null" @scale="renderedZoomPercent = $event" @load-error="handlePdfPageError" />
-        <div v-else v-show="readingView === 'pdf'" class="pdf-page-scroll">
+        <div v-else-if="readingView === 'pdf'" class="pdf-page-scroll">
           <div class="pdf-page-shell" :class="{ 'is-rendering': pageRendering }">
             <PdfPagePreview v-if="documentDetail && pageRendering && previewAvailable" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''" :page="currentPage"
               :width="getStageAvailableSize().width" :height="getStageAvailableSize().height" :zoom="immersive ? 'page-fit' : zoom"
@@ -244,14 +244,7 @@
       <template #notes="{ active }"><ReaderNotesPanel v-if="documentDetail" resource-type="pdf" :resource-id="String(documentDetail.id)" :book-title="documentDetail.title" :chapter-id="notesChapterId" :items="notesTree" :active="active" /></template>
       <template #outline>
         <ReaderNavigationPanel>
-          <template v-if="readingView === 'structured'">
-            <ReaderTocTree v-if="structuredOutline.length" :items="structuredOutline"
-              :active-id="structuredReader?.activeHeading ? `heading:${structuredReader.activeHeading}` : structuredReader?.selected || ''"
-              :storage-key="`codeyun.pdf.structured-outline.${documentDetail?.id}.${structuredChapter}`"
-              label="当前章大纲" @select="navigateStructuredOutline" />
-            <p v-else class="outline-empty">该条目没有子标题</p>
-          </template>
-          <ReaderTocTree v-else-if="chapterOutline.items.length" :items="chapterOutline.items" :active-id="readingView === 'ocr' ? ocrActiveId : chapterOutline.activeId" :storage-key="`codeyun.pdf.chapter-outline.${documentDetail?.id}`" @select="navigateChapterOutline" />
+          <ReaderTocTree v-if="chapterOutline.items.length" :items="chapterOutline.items" :active-id="readingView === 'ocr' ? ocrActiveId : chapterOutline.activeId" :storage-key="`codeyun.pdf.chapter-outline.${documentDetail?.id}`" @select="navigateChapterOutline" />
           <p v-else class="outline-empty">当前页暂无章节大纲</p>
         </ReaderNavigationPanel>
       </template>
@@ -284,7 +277,6 @@ import { pdfDockTools } from '../library/readerDockTools'
 import ReaderSettingsPanel from '../library/ReaderSettingsPanel.vue'
 import ReaderContextMenu from '../library/ReaderContextMenu.vue'
 import ReaderTocTree from '../library/ReaderTocTree.vue'
-import { appendReaderHeadings, readerTreeAncestors } from '../library/readerTree'
 import ReaderNavigationPanel from '../library/ReaderNavigationPanel.vue'
 import { libraryReaderThemeClass } from '../library/readerTheme'
 import { useReaderTreeSplit } from '../library/useReaderTreeSplit'
@@ -326,7 +318,7 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import PdfOutlinePanel from './PdfOutlinePanel.vue';
 import {formatCharacterCount} from './formatCharacterCount';
 import PdfSectionReader from './PdfSectionReader.vue';
-import PdfStructuredReader from './PdfStructuredReader.vue';
+import PdfStructuredPage from './PdfStructuredPage.vue';
 import PdfPageFind from './PdfPageFind.vue';
 import PdfBookSearch, {type SearchScope} from './PdfBookSearch.vue';
 import PdfBookOcrControl from './PdfBookOcrControl.vue';
@@ -411,12 +403,15 @@ function initialReadingView(): 'pdf' | 'ocr' | 'structured' {
   return 'pdf';
 }
 const readingView = ref<'pdf' | 'ocr' | 'structured'>(initialReadingView());
-const structuredReader = ref<InstanceType<typeof PdfStructuredReader>>();
+const structuredReader = ref<InstanceType<typeof PdfContinuousReader>>();
+const structuredReload = ref(0);
 watch(readingView, view => {
+  searchSurface.value = null;
+  pageFindRequest.value = null;
   try { localStorage.setItem(`codeyun.pdf.reading-view.${props.documentId}`, view); } catch { /* Session only. */ }
   if (Number(route.query.id) === props.documentId) void router.replace({ query: {
     ...route.query, reading: view === 'structured' ? 'structured' : undefined,
-    entry: view === 'structured' ? route.query.entry ?? (structuredReader.value?.selected || undefined) : undefined,
+    entry: view === 'structured' ? route.query.entry : undefined,
   } });
   if (view === 'pdf' && documentDetail.value && !pdfDocument.value) void reloadContentUrl();
 });
@@ -450,7 +445,8 @@ let searchNavigationVersion = 0;
 async function navigateSearchResult(hit:{page:number; occurrence:number; query:string; block?:number}) {
   if (readingView.value === 'structured') {
     closeCompactTool('search');
-    await structuredReader.value?.navigateMatch(hit);
+    await goToPage(hit.page);
+    pageFindRequest.value = { query: hit.query, occurrence: hit.occurrence };
     return;
   }
   const version = ++searchNavigationVersion;
@@ -460,6 +456,9 @@ async function navigateSearchResult(hit:{page:number; occurrence:number; query:s
 }
 const { outlineLevel, setOutlineLevel } = useReaderTreeSplit(() => `pdf:${props.documentId}`);
 const outlineEntries = ref<PdfOutlineEntry[]>([]);
+const coverPages = computed(() => new Set(outlineEntries.value
+  .filter(entry => entry.page !== null && /^(封面|cover)$/i.test(entry.title.trim()))
+  .map(entry => entry.page)));
 const notesTree = computed(() => {
   const parents: PdfOutlineEntry[] = [];
   return outlineEntries.value.map(entry => {
@@ -468,46 +467,22 @@ const notesTree = computed(() => {
     parents.push(entry); return item;
   });
 });
-const structuredToc = computed(() => notesTree.value.map((item, index) => ({
-  ...item, number: outlineEntries.value[index]?.page?.toString(),
-})));
-const structuredChapter = computed(() => {
-  const id = structuredReader.value?.selected || '';
-  const parents = readerTreeAncestors(structuredToc.value, id);
-  return parents[parents.length - 1] ?? id;
-});
-const structuredOutline = computed(() => {
-  const chapter = structuredChapter.value;
-  if (!chapter) return [];
-  const items = structuredToc.value.filter(item => item.id === chapter || readerTreeAncestors(structuredToc.value, item.id).includes(chapter));
-  return appendReaderHeadings(items, structuredReader.value?.selected || '', structuredReader.value?.headings ?? []);
-});
 function closeCompactTool(id: string) {
   // The compact overlay consumes this request without changing desktop docking.
   dock.toolRequest.value = { id, action: 'close' };
 }
 function navigateSearchEntry(id: string) {
   closeCompactTool('search');
-  structuredReader.value?.select(id);
-}
-function navigateStructuredOutline(id: string) {
-  closeCompactTool('outline');
-  if (id.startsWith('heading:')) void nextTick(() => structuredReader.value?.jumpToHeading(id.slice(8)));
-  else structuredReader.value?.select(id);
+  navigatePdfOutline(id);
 }
 const notesChapterId = computed(() => {
-  if (readingView.value === 'structured') return structuredReader.value?.selected || '';
   const page=readingView.value === 'ocr' ? ocrContextPage.value : currentPage.value;
   const preceding=outlineEntries.value.filter(entry=>entry.page!=null && entry.page<=page);
   return preceding[preceding.length-1]?.id || '';
 });
 const continuousReader = ref<InstanceType<typeof PdfContinuousReader>>();
 function navigatePdfOutline(id: string) {
-  if (readingView.value === 'structured') {
-    closeCompactTool('toc');
-    structuredReader.value?.select(id);
-    return;
-  }
+  if (readingView.value === 'structured') closeCompactTool('toc');
   // A bookmark supplies a location, never a boundary for the original PDF.
   // Groups without their own page jump to their first located descendant.
   const page = pdfOutlineTarget(outlineEntries.value, id, knownPageCount.value);
@@ -520,9 +495,16 @@ function handleContinuousPage(page: number) {
   renderedPage.value = page;
   scheduleReaderStateSave();
 }
+function handleStructuredPage(page: number) {
+  if (readingView.value !== 'structured' || page === currentPage.value) return;
+  currentPage.value = page;
+  renderedPage.value = page;
+  clearLegacyEntry(page);
+  scheduleReaderStateSave();
+}
 const chapterOutline = computed(() => pdfChapterOutline(outlineEntries.value, readingView.value === 'ocr' ? ocrContextPage.value : currentPage.value, outlineLevel.value));
 function navigateChapterOutline(id: string) {
-  if (readingView.value === 'structured') { structuredReader.value?.select(id); return; }
+  if (readingView.value === 'structured') closeCompactTool('outline');
   if (readingView.value === 'ocr') { void ocrReader.value?.scrollToSection(id); return; }
   const entry = outlineEntries.value.find(item => item.id === id);
   if (entry?.page) void goToPage(entry.page);
@@ -581,14 +563,31 @@ const contentRecovery = createPdfContentRecovery();
 let contentRenewTimer: ReturnType<typeof setTimeout> | undefined;
 let contentReload: { generation: number; promise: Promise<void> } | undefined;
 const knownPageCount = computed(() => pageCount.value || documentDetail.value?.metadata.page_count || 0);
+const pdfPageSize = computed(() => ({
+  width: documentDetail.value?.metadata.page_width_points || 612,
+  height: documentDetail.value?.metadata.page_height_points || 792,
+}));
+const legacyStructuredPage = computed(() => {
+  const { entry, id } = route.query;
+  if (readingView.value !== 'structured' || Number(id) !== props.documentId
+    || typeof entry !== 'string' || !knownPageCount.value) return null;
+  return pdfOutlineTarget(outlineEntries.value, entry, knownPageCount.value);
+});
+watch(legacyStructuredPage, page => { if (page !== null) void goToPage(page); });
+function clearLegacyEntry(page: number) {
+  if (legacyStructuredPage.value !== null && legacyStructuredPage.value !== page) {
+    void router.replace({ query: { ...route.query, entry: undefined } });
+  }
+}
 const previewAvailable = computed(() => Boolean(readerUser.user?.id && documentDetail.value?.metadata.status === 'ready' && knownPageCount.value));
-const canNavigate = computed(() => Boolean(pdfDocument.value || previewAvailable.value));
+const canNavigate = computed(() => readingView.value === 'structured' ? knownPageCount.value > 0 : Boolean(pdfDocument.value || previewAvailable.value));
+const navigationColumns = computed(() => readingView.value === 'structured' ? 1 : pageColumns.value);
 const pageInputMax = computed(() => Math.max(knownPageCount.value || currentPage.value || 1, 1));
-const canGoPrevious = computed(() => Boolean(canNavigate.value && spreadStart(currentPage.value - 1, pageColumns.value) > 0 && !pageRendering.value));
+const canGoPrevious = computed(() => Boolean(canNavigate.value && spreadStart(currentPage.value - 1, navigationColumns.value) > 0 && !pageRendering.value));
 const canGoNext = computed(() => Boolean(
   canNavigate.value
   && knownPageCount.value > 0
-  && spreadStart(currentPage.value - 1, pageColumns.value) + pageColumns.value < knownPageCount.value
+  && spreadStart(currentPage.value - 1, navigationColumns.value) + navigationColumns.value < knownPageCount.value
   && !pageRendering.value,
 ));
 const canGoRandomPage = computed(() => Boolean(
@@ -597,12 +596,12 @@ const canGoRandomPage = computed(() => Boolean(
   && !pageRendering.value,
 ));
 const canZoomOut = computed(() => Boolean(
-  pdfDocument.value
+  (pdfDocument.value || readingView.value === 'structured')
   && renderedZoomPercent.value > ZOOM_PERCENT_OPTIONS[0]
   && !pageRendering.value,
 ));
 const canZoomIn = computed(() => Boolean(
-  pdfDocument.value
+  (pdfDocument.value || readingView.value === 'structured')
   && renderedZoomPercent.value < ZOOM_PERCENT_OPTIONS[ZOOM_PERCENT_OPTIONS.length - 1]
   && !pageRendering.value,
 ));
@@ -775,6 +774,11 @@ function restoreZoomAnchor(anchor: ZoomAnchor | null) {
 }
 
 async function setZoomValue(nextZoom: string, anchor: ZoomAnchor | null = null) {
+  if (readingView.value === 'structured') {
+    zoom.value = nextZoom;
+    scheduleReaderStateSave();
+    return;
+  }
   if (!pdfDocument.value) return;
   zoom.value = nextZoom;
   await nextTick();
@@ -1292,8 +1296,14 @@ async function clearAllMyNotes() {
 
 async function goToPage(page: number) {
   if (readingView.value === 'structured') {
-    currentPage.value = page;
-    await nextTick(); structuredReader.value?.navigate(page); return;
+    const nextPage = clampPage(page);
+    currentPage.value = nextPage;
+    renderedPage.value = nextPage;
+    await nextTick();
+    structuredReader.value?.scrollToPage(nextPage);
+    clearLegacyEntry(nextPage);
+    scheduleReaderStateSave();
+    return;
   }
   if (readingView.value === 'ocr') {
     currentPage.value = page; ocrContextPage.value = page;
@@ -1329,12 +1339,12 @@ async function goToPage(page: number) {
 
 function goPreviousPage() {
   if (!canGoPrevious.value) return;
-  void goToPage(turnSpread(currentPage.value, knownPageCount.value, -1, pageColumns.value));
+  void goToPage(turnSpread(currentPage.value, knownPageCount.value, -1, navigationColumns.value));
 }
 
 function goNextPage() {
   if (!canGoNext.value) return;
-  void goToPage(turnSpread(currentPage.value, knownPageCount.value, 1, pageColumns.value));
+  void goToPage(turnSpread(currentPage.value, knownPageCount.value, 1, navigationColumns.value));
 }
 
 watch(() => workspaceTab?.active.value ?? true, active => {
@@ -1393,6 +1403,10 @@ function handlePageInputChange() {
 
 async function handleZoomChange() {
   await setZoomValue(zoom.value);
+}
+function refreshContent() {
+  if (readingView.value === 'structured') structuredReload.value++;
+  else void reloadContentUrl();
 }
 
 function zoomOutPage() {

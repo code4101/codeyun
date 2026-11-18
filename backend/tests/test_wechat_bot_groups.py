@@ -127,7 +127,7 @@ def test_api_routes_group_operations(root, monkeypatch):
     from fastapi.testclient import TestClient
     from backend.api import wechat_bots as api
     monkeypatch.setattr(overview, 'default_root', lambda: root)
-    monkeypatch.setattr(api, 'default_rows', lambda: overview._current_rows(root))
+    monkeypatch.setattr(overview, 'default_rows', lambda: overview._current_rows(root))
     app = FastAPI()
     app.include_router(api.router, prefix='/api/wechat-bots')
     for dep in api.router.dependencies:

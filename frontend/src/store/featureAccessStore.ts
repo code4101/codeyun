@@ -31,6 +31,7 @@ interface FeatureAccessState {
   loading: boolean
   refreshing: boolean
   loaded: boolean
+  verified: boolean
   error: string | null
   stale: boolean
 }
@@ -89,8 +90,10 @@ function writeCachedContext(authKey: string, context: FeatureAccessContext) {
 
 function clearCachedContext() {
   if (typeof window === 'undefined') return
-  window.localStorage.removeItem(CONTEXT_CACHE_KEY)
-  window.localStorage.removeItem(LEGACY_CONTEXT_CACHE_KEY)
+  try {
+    window.localStorage.removeItem(CONTEXT_CACHE_KEY)
+    window.localStorage.removeItem(LEGACY_CONTEXT_CACHE_KEY)
+  } catch { return }
 }
 
 function isUnauthorized(error: any) {
@@ -106,6 +109,7 @@ export const useFeatureAccessStore = defineStore('feature-access', {
     loading: false,
     refreshing: false,
     loaded: false,
+    verified: false,
     error: null,
     stale: false,
   }),
@@ -113,6 +117,7 @@ export const useFeatureAccessStore = defineStore('feature-access', {
   getters: {
     flatItems: (state): Record<string, FeatureAccessFlatItem> => state.context?.flat_items ?? {},
     isReady: (state) => state.loaded && !!state.context && state.contextToken === useUserStore().token,
+    isVerified(): boolean { return this.isReady && this.verified },
     isAllowed: (state) => (key: string | null | undefined) => {
       if (!key || !state.context) return false
       const item = state.context.flat_items[key]
@@ -125,12 +130,13 @@ export const useFeatureAccessStore = defineStore('feature-access', {
   },
 
   actions: {
-    applyContext(context: FeatureAccessContext, token: string | null) {
+    applyContext(context: FeatureAccessContext, token: string | null, verified = true) {
       this.context = context
       this.contextToken = token
       this.revision = context.navigation_revision ?? null
       this.error = null
       this.loaded = true
+      this.verified = verified
       this.stale = false
     },
 
@@ -144,6 +150,7 @@ export const useFeatureAccessStore = defineStore('feature-access', {
         this.context = null
         this.revision = null
         this.loaded = false
+        this.verified = false
         this.error = null
         this.stale = false
       }
@@ -152,7 +159,7 @@ export const useFeatureAccessStore = defineStore('feature-access', {
       if (!force && !this.context) {
         const cachedContext = readCachedContext(authKey)
         if (cachedContext) {
-          this.applyContext(cachedContext, token)
+          this.applyContext(cachedContext, token, false)
           return cachedContext
         }
       }
@@ -162,8 +169,13 @@ export const useFeatureAccessStore = defineStore('feature-access', {
       const requestId = {}
       const request: Promise<FeatureAccessContext | null> = (async () => {
         const nextContext = await fetchAccessContext()
-        if (userStore.token !== token) return this.loadContext()
+        if (userStore.token !== token) return null
         if (contextRequests.get(this)?.id !== requestId) return nextContext
+        if (token && !nextContext.subject.is_authenticated) {
+          this.invalidateContext()
+          this.error = '当前会话无法通过权限验证'
+          return null
+        }
         this.applyContext(nextContext, token)
         writeCachedContext(hashToken(userStore.token), nextContext)
         return nextContext
@@ -175,17 +187,14 @@ export const useFeatureAccessStore = defineStore('feature-access', {
       } catch (error: any) {
         if (contextRequests.get(this)?.promise === request && userStore.token === token) {
           if (isUnauthorized(error)) {
-            clearCachedContext()
-            this.context = null
-            this.loaded = false
+            this.invalidateContext()
           }
-          if (this.context) {
+          if (this.isVerified) {
             // A usable snapshot should keep navigation available during a slow
             // public-network request. The next version or visibility check retries.
             this.stale = true
             this.error = null
           } else {
-            this.loaded = false
             this.error = error?.response?.data?.detail || error?.message || '加载功能权限失败'
           }
         }
@@ -210,17 +219,20 @@ export const useFeatureAccessStore = defineStore('feature-access', {
       request = (async () => {
         try {
           const remote = await fetchAccessContextRevision()
-          if (userStore.token !== token) return
-          if (!this.revision || !this.context?.navigation_revision || this.revision !== remote.revision) {
+          if (userStore.token !== token || revisionRequests.get(this)?.promise !== request) return
+          if (!this.revision || this.revision !== remote.revision || this.context?.subject.user_id !== remote.user_id) {
+            this.verified = false
             await this.loadContext(true)
             return
           }
+          this.verified = true
           this.stale = false
           this.error = null
         } catch (error) {
-          if (userStore.token === token && this.context) {
-            this.stale = true
-            this.error = null
+          if (userStore.token === token) {
+            if (isUnauthorized(error)) this.invalidateContext()
+            this.stale = this.isVerified
+            this.error = this.isVerified ? null : '暂时无法确认页面访问权限'
           }
           throw error
         } finally {
@@ -239,6 +251,26 @@ export const useFeatureAccessStore = defineStore('feature-access', {
 
     async ensureLoaded() {
       return this.loadContext(false)
+    },
+
+    async ensureVerified() {
+      const token = useUserStore().token
+      const context = await this.ensureLoaded()
+      if (!context || useUserStore().token !== token || this.isVerified) return
+      if (token && context.navigation_revision) await this.revalidateContext()
+      else await this.loadContext(true)
+    },
+
+    invalidateContext() {
+      clearCachedContext()
+      contextRequests.delete(this)
+      revisionRequests.delete(this)
+      this.context = null
+      this.revision = null
+      this.loading = false
+      this.refreshing = false
+      this.loaded = false
+      this.verified = false
     },
 
     startContextUpdates() {
@@ -273,12 +305,12 @@ export const useFeatureAccessStore = defineStore('feature-access', {
         socket = nextSocket
         nextSocket.onopen = () => {
           reconnectDelay = 1000
-          check()
         }
         nextSocket.onmessage = (event) => {
           try {
             const message = JSON.parse(String(event.data)) as { type?: string; revision?: string }
-            if (message.type === 'access-context-changed' || message.type === 'access-context-revision') check()
+            if ((message.type === 'access-context-changed' || message.type === 'access-context-revision')
+                && (!this.isVerified || message.revision !== this.revision)) check()
           } catch {
             // Ignore malformed event payloads; periodic revision checks still work.
           }
@@ -287,7 +319,11 @@ export const useFeatureAccessStore = defineStore('feature-access', {
         nextSocket.onclose = (event) => {
           if (socket !== nextSocket) return
           socket = null
-          if (!stopped && userStore.token === token && event.code !== 4401 && event.code !== 4403) scheduleReconnect()
+          if (stopped || userStore.token !== token) return
+          if (event.code === 4401 || event.code === 4403) {
+            this.invalidateContext()
+            this.error = '当前会话无法通过权限验证'
+          } else scheduleReconnect()
         }
       }
       const resume = () => {
@@ -299,7 +335,6 @@ export const useFeatureAccessStore = defineStore('feature-access', {
         }
       }
 
-      this.revalidateContext().catch(() => undefined)
       connect()
       const interval = window.setInterval(check, REVISION_CHECK_INTERVAL_MS)
       window.addEventListener('online', resume)
@@ -326,6 +361,7 @@ export const useFeatureAccessStore = defineStore('feature-access', {
       this.context = null
       this.revision = null
       this.loaded = false
+      this.verified = false
       this.loading = false
       this.refreshing = false
       this.error = null

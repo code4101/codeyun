@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { errorMessage, http } from '@/research/api/http'
+import PlateEditor from '@/components/PlateEditor.vue'
 import MarkdownRenderer from '@/research/components/markdown/MarkdownRenderer.vue'
 import { emptyFaq, knowledgeChanged, PAPER_KNOWLEDGE_CHANGED, type FaqDraft, type FaqEntry, type FaqSource } from './paperFaq'
 
@@ -13,6 +14,7 @@ const editable = ref(false), loading = ref(false), busy = ref(false)
 const error = ref(''), query = ref(''), expanded = ref('')
 const form = ref<FaqDraft | null>(null)
 const editing = ref<FaqEntry | null>(null)
+const editor = ref<InstanceType<typeof PlateEditor>>()
 const endpoint = () => `/paper-research/papers/${encodeURIComponent(props.paper)}/faq`
 const shown = computed(() => {
   const term = query.value.trim().toLocaleLowerCase()
@@ -44,10 +46,16 @@ watch(() => props.paper, () => { items.value = []; expanded.value = ''; query.va
 watch(() => props.draft, value => { if (value && editable.value && !loading.value) begin(value) })
 async function save() {
   if (!form.value || busy.value) return
+  const draft = form.value
+  const current = editor.value
+  await current?.waitForImages()
+  if (draft !== form.value || current !== editor.value || busy.value) return
+  const answer = current?.snapshotMarkdown() ?? draft.answer
+  if (!draft.question.trim() || !answer.trim()) return
   const paper = props.paper, base = endpoint(), previous = editing.value
   busy.value = true; error.value = ''
   try {
-    const payload = { ...form.value, base_version: previous?.version }
+    const payload = { ...draft, answer, base_version: previous?.version }
     const { data } = previous
       ? await http.put<FaqEntry>(`${base}/${previous.id}`, payload)
       : await http.post<FaqEntry>(base, payload)
@@ -85,7 +93,7 @@ onBeforeUnmount(() => window.removeEventListener(PAPER_KNOWLEDGE_CHANGED, onKnow
     <p v-if="error" class="error" role="alert">{{ error }} <button v-if="!form" type="button" @click="load">重试</button></p>
     <form v-if="form" @submit.prevent="save">
       <label>问题<input v-model="form.question" required maxlength="4000" :disabled="busy" /></label>
-      <label>回答<textarea v-model="form.answer" required maxlength="100000" rows="12" :disabled="busy" placeholder="支持 Markdown" /></label>
+      <div>回答<PlateEditor ref="editor" v-model="form.answer" markdown :read-only="busy" @save="save" /></div>
       <label>论文依据<input v-model="form.evidence" maxlength="4000" :disabled="busy" placeholder="例如 §3.1、附录 C.2（选填）" /></label>
       <div class="actions"><button type="submit" :disabled="busy || !form.question.trim() || !form.answer.trim()">{{ busy ? '保存中…' : editing ? '保存修改' : '保存' }}</button><button type="button" :disabled="busy" @click="form = null; editing = null">取消</button></div>
     </form>

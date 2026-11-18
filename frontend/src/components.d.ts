@@ -98,7 +98,6 @@ declare module 'vue' {
     ImageGalleryWorkspace: typeof import('./components/ImageGalleryWorkspace.vue')['default']
     InlineEditableValue: typeof import('./components/InlineEditableValue.vue')['default']
     LinkBodyTool: typeof import('./components/note-body-tools/LinkBodyTool.vue')['default']
-    MarkdownEditor: typeof import('./components/MarkdownEditor.vue')['default']
     ModelViewer3D: typeof import('./components/ModelViewer3D.vue')['default']
     NodeHelpDialog: typeof import('./components/NodeHelpDialog.vue')['default']
     NodeSelector: typeof import('./components/NodeSelector.vue')['default']

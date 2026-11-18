@@ -397,7 +397,7 @@ class NoteCalendarSummaryBucketRequest(BaseModel):
 
 
 class NoteCalendarSummaryRequest(BaseModel):
-    min_weight: float = 1  # 汇总默认仅纳入有明确权重的节点。
+    min_weight: float = 0  # 零权重参与补足名额，负权重默认不纳入。
     query: NoteProgramRequest
     buckets: List[NoteCalendarSummaryBucketRequest] = Field(default_factory=list)
     include_flat_nodes: bool = True

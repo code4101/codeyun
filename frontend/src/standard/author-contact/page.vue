@@ -114,7 +114,7 @@ async function updateEntry(lane: Lane, entry: ResumeEntry) {
         <ResumeScrollRail />
         <div id="resume-timeline" ref="timelineRoot" class="resume-timeline" :style="{ '--date-tracks': rowTracks }">
           <section v-for="item in timeline.items" :key="`${item.lane}:${item.entry.id}`"
-            class="timeline-item" :class="[item.lane, { 'has-range': item.lastDate, 'overlaps': item.slots > 1 }]"
+            class="timeline-item" :class="[item.lane, { 'has-range': item.lastDate }]"
             :style="{
               gridRow: `${dateTrack(item.top)} / ${dateTrack(item.bottom) + 1}`,
               '--slot': item.slot, '--slots': item.slots, '--range-space': `${item.rangeSpace}px`,
@@ -197,6 +197,7 @@ button:focus-visible { outline: 2px solid #356d98; outline-offset: 3px; }
 .resume-timeline { display: grid; grid-template-columns: var(--lane-columns); grid-template-rows: var(--date-tracks); scroll-margin-top: 64px; overflow-anchor: none; }
 .timeline-item {
   --slot-width: calc(100% / var(--slots));
+  position: relative;
   display: grid;
   grid-template-rows: auto auto;
   align-self: start;
@@ -206,8 +207,8 @@ button:focus-visible { outline: 2px solid #356d98; outline-offset: 3px; }
 }
 .timeline-item.has-range { align-self: stretch; grid-template-rows: auto 1fr auto; }
 .timeline-item.has-range > :deep(.entry) { align-self: center; min-width: 0; }
-.timeline-item.has-range.overlaps { position: relative; }
-.timeline-item.has-range.overlaps::before {
+/* Each stroke belongs to one item, including single-date entries. */
+.timeline-item::before {
   content: '';
   position: absolute;
   inset-block: 8px;
@@ -222,15 +223,15 @@ button:focus-visible { outline: 2px solid #356d98; outline-offset: 3px; }
   justify-self: end;
   margin-inline-end: calc(var(--slot) * var(--slot-width) + 6px);
   text-align: end;
+  padding-inline-end: 9px;
 }
 .timeline-item.thought {
   grid-column: 3;
   justify-self: start;
   margin-inline-start: calc(var(--slot) * var(--slot-width) + 6px);
   text-align: start;
+  padding-inline-start: 9px;
 }
-.timeline-item.experience.has-range.overlaps { padding-inline-end: 9px; }
-.timeline-item.thought.has-range.overlaps { padding-inline-start: 9px; }
 .axis-date {
   display: block;
   color: var(--lane-color);
@@ -245,7 +246,5 @@ button:focus-visible { outline: 2px solid #356d98; outline-offset: 3px; }
     grid-column: 1; grid-row: auto !important; width: 100%; margin: 0;
   }
   .timeline-item.has-range { min-height: calc(36px + var(--resume-line-height) + var(--range-space)); }
-  .timeline-item.has-range.overlaps::before { content: none; }
-  .timeline-item.experience.has-range.overlaps, .timeline-item.thought.has-range.overlaps { padding-inline: 0; }
 }
 </style>

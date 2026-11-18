@@ -3,11 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from backend.api import music_tools
+from backend.core.music import service as music_tools
 from backend.core.jobs.local_runtime import create_local_job_run
 
 
-def test_music_tools_accepts_mp4_and_extracts_audio(client, tmp_path, monkeypatch):
+def test_music_tools_accepts_mp4_and_extracts_audio(client, auth_user, tmp_path, monkeypatch):
     captured: dict[str, Any] = {}
 
     def fake_storage_root() -> Path:
@@ -62,7 +62,7 @@ def test_music_tools_accepts_mp4_and_extracts_audio(client, tmp_path, monkeypatc
     assert captured["metadata"]["files"][0]["filename"] == "original.mp3"
 
 
-def test_music_tools_rejects_unknown_extension(client, tmp_path, monkeypatch):
+def test_music_tools_rejects_unknown_extension(client, auth_user, tmp_path, monkeypatch):
     started = False
 
     def fake_storage_root() -> Path:
@@ -89,6 +89,7 @@ def test_music_tools_rejects_unknown_extension(client, tmp_path, monkeypatch):
 
 def test_music_tools_submits_persistent_local_job_and_projects_task_api(
     client,
+    auth_user,
     session,
     tmp_path,
     monkeypatch,
@@ -126,6 +127,7 @@ def test_music_tools_submits_persistent_local_job_and_projects_task_api(
 
 def test_music_task_cancel_is_persistent_command_not_immediate_terminal(
     client,
+    auth_user,
     session,
     monkeypatch,
 ):
@@ -154,3 +156,28 @@ def test_music_task_cancel_is_persistent_command_not_immediate_terminal(
     saved = get_local_job_run(run.id, db_engine=session.get_bind())
     assert saved.cancel_requested_at is not None
     assert saved.status == "queued"
+
+
+def test_music_downloads_preserve_content_headers_and_missing_errors(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(music_tools, "_storage_root", lambda: tmp_path)
+    job_id = "download-test"
+    music_tools._upsert_job({"job_id": job_id, "status": "completed", "engine": "demucs"})
+    directory = music_tools._job_dir(job_id)
+    (directory / "original.mp3").write_bytes(b"ID3 temporary")
+    (directory / "demucs.log").write_text("temporary log", encoding="utf-8")
+
+    audio = client.get(f"/api/music-tools/jobs/{job_id}/audio/original")
+    assert audio.status_code == 200
+    assert audio.content == b"ID3 temporary"
+    assert audio.headers["content-type"] == "audio/mpeg"
+    assert "original.mp3" in audio.headers["content-disposition"]
+    log = client.get(f"/api/music-tools/jobs/{job_id}/log")
+    assert log.status_code == 200
+    assert log.text == "temporary log"
+    assert log.headers["content-type"].startswith("text/plain")
+    missing = client.get(f"/api/music-tools/jobs/{job_id}/audio/vocals")
+    assert missing.status_code == 404
+    assert missing.json()["detail"] == "Audio file not found"
+    missing_job = client.get("/api/music-tools/jobs/no-such-job/audio/original")
+    assert missing_job.status_code == 404
+    assert missing_job.json()["detail"] == "Music job not found"

@@ -105,7 +105,7 @@ test('all registered routes pass the real startup permission check', async () =>
 test('denied routes render 403 at the requested URL without mounting business pages', async () => {
   const access = {
     user: { isAuthenticated: true, user: {}, isAdmin: false },
-    feature: { isReady: true, loading: false, isAllowed: () => false },
+    feature: { isVerified: true, context: { subject: { is_superuser: false } }, isAllowed: () => false },
     mounted: [],
   }
   globalThis.__routeAccessTest = access
@@ -245,29 +245,44 @@ test('startup shell preserves errors and tracks total wait independently of reso
   assert.equal(failed.elapsed(), '总等待 2 秒', 'terminal failures stop their clock')
 })
 
-test('admin page download overlaps profile verification without mounting the page', async () => {
-  let finishProfile
+test('admin page downloads once in parallel with permission verification and fails closed', async () => {
+  let finishVerification
   const access = {
-    user: { isAuthenticated: true, user: null, isAdmin: true,
-      fetchUserProfile: () => new Promise(resolve => { finishProfile = resolve }) },
-    feature: { isReady: true, loading: false, isAllowed: () => true },
+    user: { isAuthenticated: true },
+    feature: { isVerified: false, context: { subject: { is_superuser: true } }, isAllowed: () => true,
+      ensureVerified: () => new Promise(resolve => { finishVerification = resolve }) },
     mounted: [],
   }
   globalThis.__routeAccessTest = access
   globalThis.document = { title: '' }
   try {
-    const { default: router } = await loadRouter({ access })
+    const { default: router, App } = await loadRouter({ access })
     let downloads = 0
     router.addRoute({ path: '/test-parallel-admin', meta: { requiresAdmin: true, skipFeatureAccess: true },
-      component: () => { downloads++; return Promise.resolve({ render: () => null }) } })
+      component: () => { downloads++; return Promise.resolve({ setup() { access.mounted.push('admin'); return () => 'admin-page' } }) } })
     const navigation = router.push('/test-parallel-admin')
     await new Promise(resolve => setTimeout(resolve, 0))
-    assert.equal(downloads, 1, 'download starts before profile verification finishes')
+    assert.equal(downloads, 1, 'download starts before permission verification finishes')
     assert.deepEqual(access.mounted, [])
-    access.user.user = {}
-    finishProfile()
+    access.feature.error = 'network error'
+    finishVerification()
     await navigation
     assert.equal(router.currentRoute.value.path, '/test-parallel-admin')
+    assert.equal(downloads, 1, 'Vue Router reuses the in-flight preload')
+    const render = () => {
+      const app = createSSRApp(App)
+      app.use(router)
+      app.component('el-config-provider', { template: '<slot />' })
+      app.component('el-button', { template: '<button><slot /></button>' })
+      return renderToString(app)
+    }
+    assert.match(await render(), /暂时无法确认页面访问权限/)
+    assert.deepEqual(access.mounted, [])
+    access.feature.isVerified = true
+    assert.match(await render(), /admin-page/)
+    access.feature.context.subject.is_superuser = false
+    assert.doesNotMatch(await render(), /admin-page/)
+    assert.deepEqual(access.mounted, ['admin'])
   } finally {
     delete globalThis.__routeAccessTest
     delete globalThis.document

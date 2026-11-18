@@ -7,7 +7,7 @@ import { FixedToolbar } from '@/components/ui/fixed-toolbar';
 import { FixedToolbarButtons } from '@/components/ui/fixed-toolbar-buttons';
 import { ToolbarButton } from '@/components/ui/toolbar';
 import { CollapseButton } from './plateCollapseKit';
-import { uploadImage, insertOptimisticImages, ImageUploadPreviews, localImagePreview } from './plateImageUploads';
+import { uploadImage, insertOptimisticImages, ImageUploadPreviews, useLocalImagePreview } from './plateImageUploads';
 export { setImageUploader } from './plateImageUploads';
 import { OrganizeButton } from './plateOrganization';
 import { ConversationButton } from './plateConversationKit';
@@ -17,6 +17,7 @@ import { ConversationButton } from './plateConversationKit';
 // host uploads it to the attachment store and the value keeps only its URL.
 function BodyImage(props: PlateElementProps<TImageElement>) {
   const editor = useEditorRef();
+  const src = useLocalImagePreview(editor, props.element.url);
   const selected = useSelected();
   const readOnly = useEditorReadOnly();
   const width = typeof props.element.width === 'number' || typeof props.element.width === 'string' ? props.element.width : undefined;
@@ -61,7 +62,7 @@ function BodyImage(props: PlateElementProps<TImageElement>) {
   };
   return <PlateElement {...props}>
     <span contentEditable={false} style={{ display: 'inline-block', position: 'relative', maxWidth: '100%', verticalAlign: 'top' }}>
-      <img ref={image} src={localImagePreview(editor, props.element.url)} alt={props.element.name as string || ''} draggable={false}
+      <img ref={image} src={src} alt={props.element.name as string || ''} draggable={false}
         style={{ display: 'block', width: previewWidth ?? width, maxWidth: '100%', height: 'auto' }} />
       {/* Inset overlay keeps both contrasting rings above the image, even at
           clipped editor edges or beside another image, without changing layout. */}
@@ -107,4 +108,8 @@ function BodyToolbar() {
 export const BodyToolbarKit = [createPlatePlugin({
   key: 'fixed-toolbar',
   render: { beforeEditable: BodyToolbar, afterEditable: ImageUploadPreviews },
+})];
+export const MarkdownBodyToolbarKit = [createPlatePlugin({
+  key: 'fixed-toolbar',
+  render: { beforeEditable: () => <FixedToolbar><ImageButton /></FixedToolbar>, afterEditable: ImageUploadPreviews },
 })];

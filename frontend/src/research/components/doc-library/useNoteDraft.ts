@@ -21,7 +21,7 @@ export function useNoteDraft(options: {
   const draft = ref('')
   const saving = ref(false)
   const saveError = ref('')
-  const editor = useTemplateRef<{ getMarkdown: () => string | undefined; pendingImages?: number; waitForImages?: () => Promise<void> }>('noteEditor')
+  const editor = useTemplateRef<{ snapshotMarkdown: () => string | undefined; pendingImages?: number; waitForImages?: () => Promise<void> }>('noteEditor')
   const uploading = computed(() => !!editor.value?.pendingImages)
   const dirty = computed(() => editing.value !== null && (draft.value !== editing.value.base || !!options.extraDirty?.()))
   const creating = computed(() => editing.value !== null && editing.value.slug === null)
@@ -50,7 +50,7 @@ export function useNoteDraft(options: {
     await editor.value?.waitForImages?.()
     while (inflight) await inflight
     // 内容变更通知有延迟，直接取编辑器里的最新正文
-    const latest = editor.value?.getMarkdown()
+    const latest = editor.value?.snapshotMarkdown()
     if (latest !== undefined) draft.value = latest
     if (!editing.value || !dirty.value) return true
     // 空白新文章不落盘（编辑器把空行存成 <br />，也算空白）
@@ -79,7 +79,7 @@ export function useNoteDraft(options: {
   /** 导出时读取编辑器即时内容，也等待尚未完成的图片，避免防抖草稿漏掉最后输入。 */
   async function exportMarkdown(): Promise<string> {
     await editor.value?.waitForImages?.()
-    return editor.value?.getMarkdown() ?? draft.value
+    return editor.value?.snapshotMarkdown() ?? draft.value
   }
   async function flush() {
     if (await save()) return true
@@ -93,12 +93,6 @@ export function useNoteDraft(options: {
       return false
     }
   }
-  // 编辑器加载后的规范化正文作为未修改基准，光打开不会触发保存
-  function onEditorReady(markdown: string) {
-    if (!editing.value || draft.value !== editing.value.base) return
-    editing.value = { ...editing.value, base: markdown }
-    draft.value = markdown
-  }
   const status = computed(() => uploading.value ? '图片上传中…' : saving.value ? '正在保存…' : saveError.value ? `保存失败：${saveError.value}` : dirty.value ? '有修改，稍后自动保存' : editing.value?.slug ? '已保存' : '')
 
   function onKeydown(event: KeyboardEvent) {
@@ -108,6 +102,8 @@ export function useNoteDraft(options: {
     }
   }
   function guardUnload(event: BeforeUnloadEvent) {
+    const latest = editor.value?.snapshotMarkdown()
+    if (latest !== undefined) draft.value = latest
     if (dirty.value || uploading.value) {
       void save()
       event.preventDefault()
@@ -125,5 +121,5 @@ export function useNoteDraft(options: {
     document.removeEventListener('keydown', onKeydown, { capture: true })
   })
 
-  return { editing, draft, saving, saveError, dirty, creating, status, begin, stop, save, flush, onEditorReady, exportMarkdown }
+  return { editing, draft, saving, saveError, dirty, creating, status, begin, stop, save, flush, exportMarkdown }
 }

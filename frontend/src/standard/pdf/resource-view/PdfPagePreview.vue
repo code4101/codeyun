@@ -4,7 +4,7 @@ import type { TextContent } from 'pdfjs-dist/types/src/display/api'
 import PdfTextAnnotationLayer from './PdfTextAnnotationLayer.vue'
 import { getPagePreview } from './pdfPagePreview'
 
-const props = defineProps<{ pdfId: number; page: number; revision: string; width: number; height: number; zoom: string }>()
+const props = withDefaults(defineProps<{ pdfId: number; page: number; revision: string; width: number; height: number; zoom: string; textLayer?: boolean }>(), { textLayer: true })
 const emit = defineEmits<{ 'text-ready': [root: HTMLElement | null]; ready: [] }>()
 const image = ref(''), error = ref(false), retry = ref(0)
 const naturalSize = ref({ width: 0, height: 0 })
@@ -33,7 +33,7 @@ function loaded(event: Event) {
 <template>
   <div class="page-preview" :style="viewport ? { width: `${viewport.width}px`, height: `${viewport.height}px` } : { width: `${width}px`, minHeight: `${Math.min(height, 300)}px` }">
     <img v-if="image" :src="image" :alt="`第 ${page} 页`" @load="loaded" @error="error = true" />
-    <PdfTextAnnotationLayer v-if="viewport" :pdf-id="pdfId" :page-number="page" :source-revision="revision"
+    <PdfTextAnnotationLayer v-if="viewport && textLayer" :pdf-id="pdfId" :page-number="page" :source-revision="revision"
       :text-content="emptyText" :viewport="viewport" image-aligned @text-ready="emit('text-ready', $event)" />
     <span v-if="error" class="preview-status" role="alert">第 {{ page }} 页加载失败 <button @click="retry++">重试</button></span>
     <span v-else-if="!viewport" class="preview-status" role="status">第 {{ page }} 页加载中…</span>
