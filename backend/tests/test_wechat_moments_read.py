@@ -86,7 +86,7 @@ def test_read_moments_prefers_fresh_archive_without_gui(monkeypatch):
 
 def test_moments_sync_uses_account_archive_not_device_default(monkeypatch, tmp_path):
     import pyxllib.autogui.wechat_accounts as accounts
-    import backend.api.wechat_archive as archive
+    from backend.core.messaging import wechat_archive_storage as archive
     import backend.core.wechat_moments as moments
 
     class Storage:
@@ -95,7 +95,7 @@ def test_moments_sync_uses_account_archive_not_device_default(monkeypatch, tmp_p
     bot, personal = Storage('bot'), Storage('personal')
     monkeypatch.setattr(accounts, 'list_account_archive_roots', lambda: [tmp_path / 'wxid_bot'])
     monkeypatch.setattr(accounts, 'get_account_storage', lambda account: bot)
-    monkeypatch.setattr(archive, '_open_wechat_db_storage', lambda: personal)
+    monkeypatch.setattr(archive, 'open_wechat_db_storage', lambda: personal)
     synced = []
     monkeypatch.setattr(moments, 'sync_account_moments', lambda storage, **kw: synced.append(storage) or {'moments': {}})
     assert [item['db_storage'] for item in moments.run_wechat_moments_sync({'account_id': 'wxid_bot'})['accounts']] \

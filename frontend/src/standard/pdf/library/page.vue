@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import ReaderWorkspace from './ReaderWorkspace.vue'
-import { useReaderWorkspace } from './useReaderWorkspace'
-const workspace = useReaderWorkspace()
-workspace.enterLibrary()
+import ReaderWorkspacePage from '../workspace/page.vue'
 </script>
-<template><ReaderWorkspace standalone /></template>
+<template><ReaderWorkspacePage library /></template>

@@ -46,6 +46,7 @@ const mocks = {
 const compiled = await build({
   stdin: { contents: `export {route} from 'vue-router'; export {default as Workspace} from './src/standard/pdf/library/ReaderWorkspace.vue'; export {useReaderWorkspace} from './src/standard/pdf/library/useReaderWorkspace.ts'; export {useUserStore} from '@/store/userStore'; export {mock} from 'api';`, resolveDir: frontend },
   bundle: true, write: false, format: 'esm', platform: 'node',
+  loader: { '.png': 'dataurl' },
   plugins: [{ name: 'workspace-test', setup(builder) {
     builder.onResolve({ filter: /\/WorkspaceMenu\.vue$/ }, () => ({ namespace: 'mock', path: 'menu' }))
     builder.onResolve({ filter: /^(vue|pinia)$/ }, args => ({ path: pathToFileURL(path.join(frontend, args.path === 'vue' ? 'node_modules/vue/index.mjs' : 'node_modules/pinia/dist/pinia.mjs')).href, external: true }))
@@ -69,10 +70,11 @@ beforeEach(() => { localStorage.clear(); mock.calls.length = 0; mock.mounts = 0;
 const savedWorkspace = (owner = 1) => JSON.parse(localStorage.getItem(`codeyun.reader-workspace:${owner}`))
 
 test('library entry retains the active reader or settings and defaults to shelf only for empty workspaces', async () => {
-  localStorage.setItem('codeyun.reader-workspace:1', JSON.stringify({version:1,tabs:[{kind:'ebook',id:'last'}],active:'ebook:last',shelfOpen:true,shelfActive:false}))
+  localStorage.setItem('codeyun.reader-workspace:1', JSON.stringify({version:1,tabs:[{kind:'ebook',id:'last'}],active:'ebook:last',shelfOpen:false,shelfActive:false}))
   setActivePinia(createPinia())
   const store = useReaderWorkspace()
   store.enterLibrary()
+  assert.equal(store.shelfOpen, true, 'library always offers a way back to its shelf')
   assert.equal(store.shelfActive, false)
   assert.equal(store.state.active, 'ebook:last')
   store.openSettings()

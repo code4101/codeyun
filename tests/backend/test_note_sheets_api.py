@@ -13,6 +13,7 @@ from openpyxl import Workbook, load_workbook
 from sqlmodel import Session, select
 
 from backend.api import note_sheets as note_sheets_api
+from backend.core.attendance import registration_detection
 from backend.app import app
 from backend.core.access.auth import get_current_user_from_token, get_optional_current_user_from_token
 from backend.core.access.feature_access import FEATURE_ACCESS_SUBJECT_USER, save_feature_access_policy_overrides
@@ -4150,7 +4151,7 @@ def test_note_sheet_registration_user_id_detection_replaces_stale_primary_id(cli
     _override_user(user)
     rebuild_calls: list[str] = []
 
-    monkeypatch.setattr(note_sheets_api, "_query_registration_detection_user_ids_by_phone", lambda phone: ["u_real"])
+    monkeypatch.setattr(registration_detection, "_query_registration_detection_user_ids_by_phone", lambda phone: ["u_real"])
 
     def fake_rebuild(_session, *, attendance, course_name):
         rebuild_calls.append(course_name)
@@ -4227,7 +4228,7 @@ def test_note_sheet_registration_user_id_detection_adds_alias_when_primary_has_p
     _override_user(user)
     rebuild_calls: list[str] = []
 
-    monkeypatch.setattr(note_sheets_api, "_query_registration_detection_user_ids_by_phone", lambda phone: ["u_alias"])
+    monkeypatch.setattr(registration_detection, "_query_registration_detection_user_ids_by_phone", lambda phone: ["u_alias"])
 
     def fake_rebuild(_session, *, attendance, course_name):
         rebuild_calls.append(course_name)
@@ -8743,9 +8744,9 @@ def test_registration_user_id_detection_ignores_unparticipated_video_rows_and_pr
             "rows": [["u_active", "中和"]],
         },
     )
-    monkeypatch.setattr(note_sheets_api, "_query_registration_detection_user_ids_by_phone", lambda phone: [])
+    monkeypatch.setattr(registration_detection, "_query_registration_detection_user_ids_by_phone", lambda phone: [])
     monkeypatch.setattr(
-        note_sheets_api,
+        registration_detection,
         "_query_registration_detection_user_ids_by_names",
         lambda names: ["u_active"],
     )

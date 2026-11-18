@@ -4,6 +4,7 @@ import json
 from datetime import date
 
 from backend.api import note_sheets
+from backend.core.attendance import registration_detection
 from backend.core.attendance.course_data_sheet_storage import make_table_document_from_dicts
 from backend.core.attendance.fanbei_course_sheets import (
     _build_step2_column_map,
@@ -17,8 +18,8 @@ def _document(columns: list[str], rows: list[dict[str, object]]) -> dict[str, ob
 
 
 def test_course_progress_reads_forwarded_clockin_identity_and_group(monkeypatch):
-    monkeypatch.setattr(note_sheets, "_query_registration_detection_user_ids_by_phone", lambda _phone: [])
-    monkeypatch.setattr(note_sheets, "_query_registration_detection_user_ids_by_names", lambda _names: [])
+    monkeypatch.setattr(registration_detection, "_query_registration_detection_user_ids_by_phone", lambda _phone: [])
+    monkeypatch.setattr(registration_detection, "_query_registration_detection_user_ids_by_names", lambda _names: [])
     clockin = _document(
         ["user_id2", "nickname", "extra"],
         [{
@@ -41,8 +42,8 @@ def test_course_progress_reads_forwarded_clockin_identity_and_group(monkeypatch)
 
 
 def test_plan_repairs_only_empty_wrong_primary_id(monkeypatch):
-    monkeypatch.setattr(note_sheets, "_query_registration_detection_user_ids_by_phone", lambda _phone: [])
-    monkeypatch.setattr(note_sheets, "_query_registration_detection_user_ids_by_names", lambda _names: [])
+    monkeypatch.setattr(registration_detection, "_query_registration_detection_user_ids_by_phone", lambda _phone: [])
+    monkeypatch.setattr(registration_detection, "_query_registration_detection_user_ids_by_names", lambda _names: [])
     progress = {
         "correct-id": {
             "video_count": 4,
@@ -78,8 +79,8 @@ def test_plan_repairs_only_empty_wrong_primary_id(monkeypatch):
 
 
 def test_plan_does_not_guess_between_multiple_high_confidence_ids(monkeypatch):
-    monkeypatch.setattr(note_sheets, "_query_registration_detection_user_ids_by_phone", lambda _phone: [])
-    monkeypatch.setattr(note_sheets, "_query_registration_detection_user_ids_by_names", lambda _names: [])
+    monkeypatch.setattr(registration_detection, "_query_registration_detection_user_ids_by_phone", lambda _phone: [])
+    monkeypatch.setattr(registration_detection, "_query_registration_detection_user_ids_by_names", lambda _names: [])
     progress = {
         "candidate-a": {"video_count": 1, "clockin_count": 1, "labels": {"同名"}, "groups": {"第一组"}},
         "candidate-b": {"video_count": 2, "clockin_count": 1, "labels": {"同名"}, "groups": {"第一组"}},

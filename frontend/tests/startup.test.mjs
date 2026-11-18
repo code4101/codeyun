@@ -175,24 +175,38 @@ test('denied routes render 403 at the requested URL without mounting business pa
   }
 })
 
-test('boot errors remain visible even after the module load event', async () => {
+test('startup shell preserves errors and tracks total wait independently of resource timings', async () => {
   const html = await readFile(path.join(root, 'index.html'), 'utf8')
   const source = [...html.matchAll(/<script>\s*([\s\S]*?)<\/script>/g)]
     .map(match => match[1]).find(script => script.includes('const resourceState'))
   function harness() {
     const handlers = new Map()
     const elements = new Map()
-    const window = { addEventListener(name, callback) {
+    const timers = new Map()
+    let now = 0, observeResources
+    class PerformanceObserver {
+      constructor(callback) { observeResources = callback }
+      observe() {}
+      disconnect() {}
+    }
+    const window = { PerformanceObserver, location: { href: 'https://example.test/' }, addEventListener(name, callback) {
       handlers.set(name, [...(handlers.get(name) ?? []), callback])
     } }
     const document = { getElementById(id) {
       if (!elements.has(id)) elements.set(id, { textContent: '' })
       return elements.get(id)
     } }
-    new Function('window', 'document', 'Element', source)(window, document, class {})
+    new Function('window', 'document', 'Element', 'performance', 'setInterval', 'clearInterval', 'PerformanceObserver', source)(
+      window, document, class {}, { now: () => now },
+      callback => { timers.set(1, callback); return 1 }, id => timers.delete(id), PerformanceObserver,
+    )
     return {
       emit: (name, event = {}) => handlers.get(name)?.forEach(callback => callback(event)),
       detail: () => elements.get('app-shell-loading-detail').textContent,
+      elapsed: () => elements.get('app-shell-loading-elapsed').textContent,
+      advance: value => { now = value; timers.forEach(callback => callback()) },
+      resource: entry => observeResources({ getEntries: () => [entry] }),
+      timerCount: () => timers.size,
     }
   }
   const sync = harness()
@@ -210,6 +224,25 @@ test('boot errors remain visible even after the module load event', async () => 
   navigating.emit('codeyun:startup-phase', { detail: '正在确认页面访问权限。' })
   navigating.emit('codeyun:module-loaded')
   assert.equal(navigating.detail(), '')
+  const waiting = harness()
+  waiting.advance(5000)
+  assert.equal(waiting.elapsed(), '总等待 5.0 秒', 'no resource completion is needed to update the clock')
+  waiting.resource({ name: 'https://example.test/assets/main.js', initiatorType: 'script', duration: 1500, transferSize: 5120 })
+  assert.match(waiting.detail(), /单项耗时 1\.5 秒/)
+  assert.equal(waiting.elapsed(), '总等待 5.0 秒')
+  waiting.emit('codeyun:startup-phase', { detail: '正在确认页面访问权限。' })
+  waiting.advance(8000)
+  assert.equal(waiting.elapsed(), '总等待 8.0 秒', 'phase transitions retain the original navigation clock')
+  waiting.emit('codeyun:app-mounted')
+  assert.equal(waiting.timerCount(), 0)
+  waiting.advance(10000)
+  assert.equal(waiting.elapsed(), '总等待 8.0 秒')
+  const failed = harness()
+  failed.advance(2500)
+  failed.emit('error', { message: 'startup failed' })
+  assert.equal(failed.timerCount(), 0)
+  failed.advance(9000)
+  assert.equal(failed.elapsed(), '总等待 2.5 秒', 'terminal failures stop their clock')
 })
 
 test('admin page download overlaps profile verification without mounting the page', async () => {

@@ -2,10 +2,33 @@
 import ChevronIcon from '@lingnet/ChevronIcon.vue'
 import {computed, onBeforeUnmount, ref, watch} from 'vue';
 import api from '@/api';
+import type { PdfOutlineEntry } from '@/api/pdfDocuments';
+import { structuredPatternGroups } from './structuredBook';
 export interface SearchScope {title:string; start:number; end:number}
-const props = defineProps<{pdfId:number; scope:SearchScope | null}>();
-const emit = defineEmits<{navigate:[hit:{page:number; occurrence:number; query:string}]; clearScope:[]}>();
+const props = defineProps<{pdfId:number; scope:SearchScope | null; outline?: PdfOutlineEntry[]; activeEntry?: string}>();
+const emit = defineEmits<{navigate:[hit:{page:number; occurrence:number; query:string; block?:number}]; clearScope:[]; selectEntry:[id:string]}>();
 const query = ref('');
+const mode = ref<'text' | 'patterns'>('text');
+const chapter = ref('');
+const patternQuery = ref('');
+const patternGroups = computed(() => structuredPatternGroups(props.outline ?? []));
+const showPatterns = computed(() => mode.value === 'patterns' && patternGroups.value.length > 0);
+const filteredPatterns = computed(() => {
+  const term = patternQuery.value.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+  return patternGroups.value
+    .filter(group => !chapter.value || group.chapter.id === chapter.value)
+    .map(group => ({
+      ...group,
+      patterns: group.patterns.filter(entry => entry.title.normalize('NFKC').toLowerCase().replace(/\s+/g, '').includes(term)),
+    }))
+    .filter(group => group.patterns.length);
+});
+const titleMatches = computed(() => {
+  const term = query.value.trim().toLowerCase();
+  if (!term) return [];
+  return (props.outline ?? []).filter(entry => entry.page != null && entry.title.toLowerCase().includes(term)
+    && (!props.scope || (entry.page >= props.scope.start && entry.page <= props.scope.end)));
+});
 const visibleCounts = ref<Record<number, number>>({});
 const pageSummaries = ref<Array<{page:number; count:number; snippet:string}>>([]);
 const openPages = ref<Record<number, boolean>>({});
@@ -104,8 +127,10 @@ async function search() {
     if (current === version) error.value = e.response?.data?.detail || '搜索暂不可用，请重试';
   } finally {if (current === version) busy.value = false;}
 }
-watch(() => [query.value, props.pdfId, props.scope] as const, () => {
+watch([query, () => props.pdfId, () => props.scope, showPatterns], () => {
   version++; controller?.abort(); clearTimeout(timer); visibleCounts.value = {}; pageSummaries.value = []; openPages.value = {}; pageBusy.value = {}; pageErrors.value = {}; hits.value = []; total.value = 0;
+  error.value = '';
+  if (showPatterns.value || !query.value.trim()) { busy.value = false; return; }
   busy.value = true;
   timer = setTimeout(search, 300);
 }, {immediate:true});
@@ -113,9 +138,35 @@ onBeforeUnmount(() => {version++; clearTimeout(timer); controller?.abort();});
 </script>
 <template>
   <div class="book-search">
+    <div v-if="patternGroups.length" class="lookup-mode" role="group" aria-label="查阅方式">
+      <button type="button" :aria-pressed="!showPatterns" @click="mode = 'text'">全书搜索</button>
+      <button type="button" :aria-pressed="showPatterns" @click="mode = 'patterns'">模式索引</button>
+    </div>
+    <template v-if="showPatterns">
+      <input v-model="patternQuery" type="search" placeholder="筛选模式名称" aria-label="筛选模式名称" />
+      <select v-model="chapter" aria-label="按章节筛选模式">
+        <option value="">全部章节</option>
+        <option v-for="group in patternGroups" :key="group.chapter.id" :value="group.chapter.id">{{ group.chapter.title }}</option>
+      </select>
+      <p v-if="!filteredPatterns.length" role="status">没有符合条件的模式</p>
+      <section v-for="group in filteredPatterns" :key="group.chapter.id" class="pattern-group">
+        <h3 v-if="!chapter">{{ group.chapter.title }}</h3>
+        <button v-for="entry in group.patterns" :key="entry.id" type="button" class="pattern-entry"
+          :aria-current="entry.id === activeEntry ? 'location' : undefined"
+          @click="emit('selectEntry', entry.id)">
+          <span>{{ entry.title }}</span><small>{{ entry.page }}</small>
+        </button>
+      </section>
+    </template>
+    <template v-else>
     <div class="search-scope"><span>{{ scope ? `该节：${scope.title}` : '全书' }}</span><button v-if="scope" @click="emit('clearScope')">切换全书</button></div>
     <small v-if="scope">第 {{ scope.start }}–{{ scope.end }} 页</small>
     <input v-model="query" type="search" maxlength="120" placeholder="输入关键词" aria-label="搜索书中文字" />
+    <section v-if="titleMatches.length" class="title-matches" aria-label="目录匹配">
+      <strong>目录匹配</strong>
+      <button v-for="entry in titleMatches" :key="entry.id" type="button"
+        @click="emit('selectEntry', entry.id)">{{ entry.title }} <small>第 {{ entry.page }} 页</small></button>
+    </section>
     <p v-if="error" role="alert">{{ error }} <button @click="search">重试</button></p>
     <div v-else-if="busy" class="search-progress" role="status"><span>搜索中…</span><progress aria-label="搜索进度"></progress></div>
     <p v-else-if="query.trim()">{{ total ? `${total} 处匹配` : '已识别页面中没有匹配' }}</p>
@@ -135,6 +186,7 @@ onBeforeUnmount(() => {version++; clearTimeout(timer); controller?.abort();});
       <button v-if="pageErrors[group.page]" @click="loadPage(group.page)">{{ pageErrors[group.page] }}</button>
       </template>
     </section>
+    </template>
   </div>
 </template>
 <style scoped>
@@ -144,6 +196,18 @@ onBeforeUnmount(() => {version++; clearTimeout(timer); controller?.abort();});
 .book-search small { color:#64748b; line-height:1.6; }
 .book-search button { border:0; background:transparent; color:#2563eb; cursor:pointer; font:inherit; }
 .book-search button:disabled { opacity:.5; cursor:default; }
+.lookup-mode { display: flex; gap: 14px; border-bottom: 1px solid var(--reader-border); }
+.lookup-mode button { padding: 4px 0 6px; color: var(--reader-muted); }
+.lookup-mode [aria-pressed=true] { color: var(--reader-link); border-bottom: 2px solid currentColor; }
+.book-search select { width: 100%; min-width: 0; padding: 6px 8px; color: var(--reader-text); background: var(--reader-content); border: 1px solid var(--reader-border); border-radius: 5px; font: inherit; }
+.pattern-group h3 { margin: 0 0 4px; font-size: 12px; line-height: 1.45; color: var(--reader-muted); }
+.book-search .pattern-entry { display: flex; width: 100%; justify-content: space-between; gap: 8px; padding: 5px 6px; text-align: left; color: var(--reader-text); border-radius: 4px; overflow-wrap: anywhere; }
+.pattern-entry:hover { background: var(--reader-hover); }
+.book-search .pattern-entry[aria-current] { background: var(--reader-active); color: var(--reader-active-text); }
+.pattern-entry small { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.title-matches { display: flex; flex-direction: column; gap: 4px; }
+.title-matches button { padding: 5px 0; text-align: left; overflow-wrap: anywhere; }
+.title-matches small { white-space: nowrap; }
 .book-search .search-result { display:flex; flex-direction:column; gap:6px; text-align:left; padding:10px; background:#f8fafc; border-radius:6px; color:#334155; line-height:1.6; overflow-wrap:anywhere; }
 .search-result b { font-weight:500; color:#2563eb; }
 .book-search .search-match { color:inherit; text-align:left; line-height:inherit; padding:6px 0; border-radius:3px; }

@@ -15,16 +15,20 @@ from urllib.parse import urlencode
 
 from sqlmodel import Session, select
 
-from backend.api.note_sheets import (
-    _delete_document_column,
-    _excel_column_label,
-    _extract_document_rows,
-    _insert_document_column,
-    _is_formula_expression,
-    _normalize_document_columns,
-    _normalize_document_data_start_row,
-    _order_attendance_rows_by_dynamic_expiration,
-    _replace_document_data_rows,
+from backend.core.notes.sheet_document import (
+    delete_document_column as _delete_document_column,
+    excel_column_label as _excel_column_label,
+    extract_document_rows as _extract_document_rows,
+    insert_document_column as _insert_document_column,
+    is_formula_expression as _is_formula_expression,
+    normalize_document_columns as _normalize_document_columns,
+    normalize_document_data_start_row as _normalize_document_data_start_row,
+    replace_document_data_rows as _replace_document_data_rows,
+)
+from backend.core.attendance.sheet_projection import (
+    order_attendance_rows_by_dynamic_expiration as _order_attendance_rows_by_dynamic_expiration,
+)
+from xlsln.kq5034.engine.monthly_template_rules import (
     NOTE_SHEET_REGISTRATION_OVERSEAS_COLUMN,
 )
 from backend.core.attendance.progress_style import (

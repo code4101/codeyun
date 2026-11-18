@@ -9,13 +9,15 @@ from typing import Any
 
 from sqlmodel import Session
 
-from backend.api.note_sheets import (
-    _append_registration_detection_note,
-    _build_registration_user_id_detection_candidates,
-    _collect_registration_course_user_progress,
-    _extract_document_rows,
-    _normalize_document_columns,
-    _replace_document_data_rows,
+from backend.core.attendance.registration_detection import (
+    append_registration_detection_note as _append_registration_detection_note,
+    build_registration_user_id_detection_candidates as _build_registration_user_id_detection_candidates,
+    collect_registration_course_user_progress as _collect_registration_course_user_progress,
+)
+from backend.core.notes.sheet_document import (
+    extract_document_rows as _extract_document_rows,
+    normalize_document_columns as _normalize_document_columns,
+    replace_document_data_rows as _replace_document_data_rows,
 )
 from backend.core.attendance.course_data_sheet_storage import (
     CourseSheetSpec,

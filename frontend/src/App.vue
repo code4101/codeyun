@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import 'dayjs/locale/zh-cn'
 import { useFeatureAccessStore } from '@/store/featureAccessStore'
 import { reloadCurrentPage, routeLoadError } from '@/router/routeLoadRecovery'
 import Forbidden from '@/views/Forbidden.vue'
+import AppLoadingElapsed from '@/components/AppLoadingElapsed.vue'
 
 const route = useRoute()
 const featureAccessStore = useFeatureAccessStore()
 const routeReady = computed(() => route.matched.length > 0)
+// 首次加载与 HTML 壳共用导航起点；后续页面加载从当前路由切换起算。
+const loadingStartedAt = ref(0)
+watch(() => route.fullPath, () => { loadingStartedAt.value = performance.now() }, { flush: 'sync' })
 
 const loadingPhaseText = computed(() => {
   if (!routeReady.value) {
@@ -59,6 +63,7 @@ onMounted(() => {
               <p class="app-route-loading__title">CodeYun 正在连接</p>
               <p class="app-route-loading__text">正在加载页面资源。</p>
               <div class="app-route-loading__progress" aria-hidden="true"></div>
+              <AppLoadingElapsed class="app-route-loading__meta" :started-at="loadingStartedAt" />
               <p class="app-route-loading__meta">{{ loadingDetailText }}</p>
             </div>
           </div>
@@ -71,6 +76,7 @@ onMounted(() => {
         <p class="app-route-loading__title">CodeYun 正在连接</p>
         <p class="app-route-loading__text">{{ loadingPhaseText }}</p>
         <div class="app-route-loading__progress" aria-hidden="true"></div>
+        <AppLoadingElapsed class="app-route-loading__meta" :started-at="loadingStartedAt" />
         <p class="app-route-loading__meta">{{ loadingDetailText }}</p>
       </div>
     </div>

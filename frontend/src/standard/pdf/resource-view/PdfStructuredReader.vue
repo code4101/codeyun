@@ -1,120 +1,274 @@
 <script setup lang="ts">
-import { computed, ref, watch, onBeforeUnmount } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import api from '@/api'
 import { getPdfReadingPages, type PdfReadingPage, type PdfOutlineEntry } from '@/api/pdfDocuments'
-import { structuredBook, structuredPages } from './structuredBook'
+import { groupReadingFigures, structuredBook, structuredPages } from './structuredBook'
 import { readingFlow } from './ocrReadingFlow'
 import PdfPagePreview from './PdfPagePreview.vue'
 
-const props = defineProps<{ pdfId: number; title: string; author: string; total: number; entries: PdfOutlineEntry[]; revision: string; active: boolean }>()
+const props = defineProps<{ pdfId: number; total: number; entries: PdfOutlineEntry[]; revision: string; active: boolean }>()
 const emit = defineEmits<{ source: [page: number]; location: [page: number] }>()
+const route = useRoute()
+const router = useRouter()
 const book = computed(() => structuredBook(props.entries, props.total))
-const chapters = computed(() => book.value.filter(item => item.level === 0 && /^第\d+章/.test(item.title)))
-const patterns = computed(() => book.value.filter(item => item.level >= 2))
-const route = useRoute(), router = useRouter()
-const selected = ref(Number(route.query.id) === props.pdfId && typeof route.query.entry === 'string' ? route.query.entry : ''), query = ref(''), chapter = ref(''), mode = ref('chapters')
+const selected = ref('')
 const current = computed(() => book.value.find(item => item.id === selected.value))
-const cards = computed(() => (mode.value === 'patterns' ? patterns.value : chapters.value).filter(item => (mode.value !== 'patterns' || !chapter.value || item.chapter?.id === chapter.value) && (!query.value || item.title.toLowerCase().includes(query.value.toLowerCase()))))
-const children = computed(() => current.value ? book.value.filter(item => item.parentId === current.value!.id) : [])
-const pages = ref<PdfReadingPage[]>([]), busy = ref(false), error = ref(''), next = ref(1)
-const flow = computed(() => current.value ? readingFlow(structuredPages(pages.value, current.value)) : [])
-const scroll = ref<HTMLElement>(), figures = ref(false), figurePage = ref(1)
-const hits = ref<Array<{ page: number; snippet: string }>>([]), searching = ref(false), searchError = ref('')
-const visibleHits = ref(20)
-let controller: AbortController | undefined, searchController: AbortController | undefined, searchTimer: ReturnType<typeof setTimeout> | undefined
-let generation = 0
-const cache = new Map<string, PdfReadingPage[]>()
-async function loadMore() {
-  const item = current.value
-  if (!item || busy.value || next.value > item.end) return
-  const version = generation, start = next.value, end = Math.min(item.end, start + 23)
-  busy.value = true; error.value = ''
-  try {
-    const key = `${props.pdfId}:${props.revision}:${start}:${end}`
-    const batch = cache.get(key) || await getPdfReadingPages(props.pdfId, start, end, controller?.signal)
-    if (version !== generation) return
-    cache.set(key, batch)
-    while (cache.size > 24) cache.delete(cache.keys().next().value!)
-    pages.value.push(...batch); next.value = end + 1
-  } catch { if (version === generation) error.value = '正文读取失败，请重试' }
-  finally { if (version === generation) busy.value = false }
-}
-function select(id: string) {
-  selected.value = id
-  const item = book.value.find(node => node.id === id)
-  if (item) emit('location', item.page)
-}
-function navigate(page: number) {
-  const target = [...book.value].reverse().find(item => item.page <= page)
-  if (target) select(target.id)
-}
-defineExpose({ navigate, select })
-watch(() => [selected.value, current.value?.id, props.pdfId, props.revision, props.active], () => {
-  generation++; controller?.abort(); controller = new AbortController()
-  pages.value = []; busy.value = false; error.value = ''; figures.value = false
-  next.value = current.value?.page ?? 1; figurePage.value = next.value
-  scroll.value?.scrollTo(0, 0)
-  if (props.active && current.value) void loadMore()
-})
-watch(selected, id => {
-  if (!props.active || Number(route.query.id) !== props.pdfId) return
-  const nextQuery = { ...route.query, reading: 'structured', entry: id || undefined }
-  void router.replace({ query: nextQuery })
-})
-watch(() => route.query.entry, id => {
-  if (props.active && Number(route.query.id) === props.pdfId) selected.value = typeof id === 'string' ? id : ''
-})
-watch(query, value => {
-  clearTimeout(searchTimer); searchController?.abort(); hits.value = []; visibleHits.value = 20; searching.value = false; searchError.value = ''
-  if (value.trim().length < 2) return
-  searchTimer = setTimeout(async () => {
-    const ctrl = new AbortController(); searchController = ctrl; searching.value = true
-    try {
-      const { data } = await api.get(`/pdf-documents/${props.pdfId}/search`, { params: { q: value.trim() }, signal: ctrl.signal })
-      if (!ctrl.signal.aborted) hits.value = data.pages.map((hit: any) => ({ page: hit.page, snippet: hit.snippet }))
-    } catch { if (!ctrl.signal.aborted) searchError.value = '全文搜索暂不可用，请重试' }
-    finally { if (!ctrl.signal.aborted) searching.value = false }
-  }, 300)
-})
 const index = computed(() => book.value.findIndex(item => item.id === selected.value))
-onBeforeUnmount(() => { controller?.abort(); searchController?.abort(); clearTimeout(searchTimer) })
+const previous = computed(() => book.value[index.value - 1])
+const following = computed(() => book.value[index.value + 1])
+const pages = ref<PdfReadingPage[]>([])
+const busy = ref(false)
+const error = ref('')
+const next = ref(1)
+const flow = computed(() => current.value ? readingFlow(structuredPages(pages.value, current.value)) : [])
+const groups = computed(() => groupReadingFigures(flow.value))
+const headings = computed(() => flow.value.filter(item => item.block?.kind === 'heading')
+  .map(item => ({ id: item.key, title: item.block!.text, level: 2 })))
+const scroll = ref<HTMLElement>()
+const activeHeading = ref('')
+const matchKey = ref('')
+const pendingMatch = ref<{ page: number; blockId?: string }>()
+const figures = ref(false)
+const openFigures = ref<Record<string, boolean>>({})
+const figurePage = ref(1)
+let controller: AbortController | undefined
+let navigation = 0
+const cache = new Map<string, PdfReadingPage[]>()
+
+async function readPages(start: number, end: number, signal?: AbortSignal) {
+  const key = JSON.stringify([props.pdfId, props.revision, start, end])
+  const cached = cache.get(key)
+  if (cached) return cached
+  const batch = await getPdfReadingPages(props.pdfId, start, end, signal)
+  cache.set(key, batch)
+  if (cache.size > 24) cache.delete(cache.keys().next().value!)
+  return batch
+}
+
+async function loadMore() {
+  if (!current.value || busy.value || next.value > current.value.end) return
+  const request = controller
+  const start = next.value
+  const end = Math.min(current.value.end, start + 23)
+  busy.value = true
+  error.value = ''
+  try {
+    const batch = await readPages(start, end, request?.signal)
+    if (request !== controller) return
+    pages.value.push(...batch)
+    next.value = end + 1
+  } catch {
+    if (request === controller) error.value = '正文读取失败'
+  } finally {
+    if (request === controller) busy.value = false
+  }
+}
+
+function select(id: string) {
+  navigation++
+  pendingMatch.value = undefined
+  matchKey.value = ''
+  const item = book.value.find(node => node.id === id) ?? book.value.find(node => node.path.some(parent => parent.id === id))
+  if (!item) return
+  selected.value = item.id
+  if (Number(route.query.id) === props.pdfId) {
+    void router.replace({ query: { ...route.query, reading: 'structured', entry: item.id } })
+  }
+}
+
+watch([() => route.query.entry, () => route.query.id, () => props.active, book], ([entry, id, active], previousRoute) => {
+  if (!active || !book.value.length) return
+  if (Number(id) === props.pdfId && typeof entry === 'string' && book.value.some(item => item.id === entry)) {
+    if (selected.value !== entry) {
+      navigation++
+      pendingMatch.value = undefined
+      selected.value = entry
+    }
+  } else if (!selected.value || (Number(id) === props.pdfId && previousRoute?.[1] !== id)) {
+    selected.value = (book.value.find(item => item.level === 0 && /^第\s*\d+\s*章/.test(item.title)) ?? book.value[0])!.id
+  }
+}, { immediate: true })
+
+watch([current, () => props.active, () => props.revision], ([item, active]) => {
+  controller?.abort()
+  controller = new AbortController()
+  pages.value = []
+  busy.value = false
+  error.value = ''
+  activeHeading.value = ''
+  matchKey.value = ''
+  figures.value = false
+  openFigures.value = {}
+  next.value = item?.page ?? 1
+  figurePage.value = next.value
+  scroll.value?.scrollTo(0, 0)
+  if (!active) return
+  if (item) {
+    emit('location', item.page)
+    void loadMore()
+  }
+}, { immediate: true })
+
+function blockElement(key: string) {
+  return Array.from(scroll.value?.querySelectorAll<HTMLElement>('[data-reading-block]') ?? [])
+    .find(element => element.dataset.readingBlock === key)
+}
+
+function jumpToHeading(id: string) {
+  blockElement(id)?.scrollIntoView({ block: 'start' })
+  activeHeading.value = id
+}
+
+function updateActiveHeading() {
+  if (!scroll.value) return
+  const threshold = scroll.value.getBoundingClientRect().top + 40
+  let visibleHeading = ''
+  for (const element of scroll.value.querySelectorAll<HTMLElement>('h2[data-reading-block]')) {
+    if (element.getBoundingClientRect().top > threshold) break
+    visibleHeading = element.dataset.readingBlock ?? ''
+  }
+  activeHeading.value = visibleHeading
+}
+
+function navigate(page: number) {
+  const item = [...book.value].reverse().find(entry => entry.page <= page)
+  if (item) select(item.id)
+}
+
+const normalize = (text: string) => text.toLowerCase().replace(/\s+/g, '')
+async function navigateMatch(hit: { page: number; occurrence: number; query: string; block?: number }) {
+  const version = ++navigation
+  let page: PdfReadingPage | undefined
+  try {
+    page = (await readPages(hit.page, hit.page))[0]
+  } catch {
+    // The section loader owns the retry and error state.
+  }
+  if (version !== navigation || !props.active) return
+  const term = normalize(hit.query)
+  let occurrence = hit.occurrence
+  const indexed = hit.block === undefined ? undefined : page?.blocks[hit.block]
+  const block = indexed && normalize(indexed.text).includes(term) ? indexed : page?.blocks.find(item => {
+    if (!term) return false
+    occurrence -= normalize(item.text).split(term).length - 1
+    return occurrence < 0
+  })
+  const candidates = book.value.filter(item => item.page <= hit.page && hit.page <= item.end)
+  const heading = block && candidates.find(item => item.page === hit.page && normalize(item.title) === normalize(block.text))
+  const owner = heading || (page && block ? candidates.find(item => structuredPages([page], item)[0]?.blocks.some(candidate => candidate.id === block.id)) : undefined)
+  const target = owner ?? candidates[candidates.length - 1]
+  if (!target) return
+  select(target.id)
+  const selectedVersion = navigation
+  await nextTick()
+  // An unusually long section may put the hit beyond the first reading batch.
+  if (selectedVersion !== navigation || !props.active) return
+  if (hit.page >= next.value && hit.page >= target.page + 24 && page && current.value?.id === target.id) {
+    controller?.abort()
+    controller = new AbortController()
+    busy.value = false
+    pages.value = [page]
+    next.value = hit.page + 1
+  }
+  if (!heading) pendingMatch.value = { page: hit.page, blockId: block?.id }
+}
+
+watch([flow, pendingMatch], ([items, match]) => {
+  if (!match || !pages.value.some(page => page.page === match.page)) return
+  const item = items.find(item => item.sources.some(source => source.page === match.page && source.block.id === match.blockId))
+  pendingMatch.value = undefined
+  if (item) {
+    matchKey.value = item.key
+    const element = blockElement(item.key)
+    const figure = element?.closest<HTMLDetailsElement>('details')
+    if (figure && element?.tagName !== 'SUMMARY') figure.open = true
+    element?.scrollIntoView({ block: 'center' })
+  } else {
+    scroll.value?.querySelector(`[data-source-page="${match.page}"]`)?.scrollIntoView({ block: 'start' })
+  }
+}, { flush: 'post' })
+
+defineExpose({ selected, headings, activeHeading, select, navigate, navigateMatch, jumpToHeading })
+onBeforeUnmount(() => { navigation++; controller?.abort() })
 </script>
 
 <template>
-  <div ref="scroll" class="structured-reader">
-    <div class="structured-toolbar">
-      <button v-if="current" @click="selected = ''">← 全书索引</button>
-      <label class="book-search"><span>搜索</span><input v-model="query" placeholder="查找章节、模式或正文" aria-label="搜索本书" /><button v-if="query" @click="query = ''">清除</button></label>
-    </div>
-    <div v-if="query" class="search-results">
-      <h2>目录匹配</h2>
-      <button v-for="item in book.filter(item => item.title.toLowerCase().includes(query.toLowerCase()))" :key="item.id" class="result" @click="select(item.id); query = ''">{{ item.title }} <small>第 {{ item.page }} 页</small></button>
-      <h2>正文匹配 <small v-if="searching">搜索中…</small></h2>
-      <p v-if="searchError" role="alert">{{ searchError }}</p>
-      <button v-for="hit in hits.slice(0, visibleHits)" :key="hit.page" class="result" @click="navigate(hit.page); query = ''"><small>第 {{ hit.page }} 页</small><span>{{ hit.snippet }}</span></button>
-      <button v-if="hits.length > visibleHits" @click="visibleHits += 20">显示更多结果（共 {{ hits.length }} 页）</button>
-      <p v-if="!searching && !hits.length && !searchError">暂无正文匹配</p>
-    </div>
-    <template v-else-if="!current">
-      <header class="book-hero"><span class="eyebrow">结构化阅读 · {{ chapters.length }} 章 · {{ patterns.length }} 个模式</span><h1>{{ title }}</h1><p>{{ author }}</p></header>
-      <div class="index-controls"><div role="tablist" aria-label="索引方式"><button :aria-selected="mode === 'chapters'" role="tab" @click="mode = 'chapters'">章节</button><button :aria-selected="mode === 'patterns'" role="tab" @click="mode = 'patterns'">模式索引</button></div><select v-if="mode === 'patterns'" v-model="chapter" aria-label="按章节筛选"><option value="">全部章节</option><option v-for="item in chapters" :key="item.id" :value="item.id">{{ item.title }}</option></select></div>
-      <div class="book-cards"><button v-for="item in cards" :key="item.id" class="book-card" @click="select(item.id)"><small>{{ mode === 'patterns' ? item.chapter?.title : `第 ${item.page}—${item.extent} 页` }}</small><h2>{{ item.title }}</h2><span>{{ mode === 'chapters' ? `${book.filter(node => node.level >= 2 && node.chapter?.id === item.id).length} 个模式` : `第 ${item.page} 页` }} →</span></button></div>
-    </template>
-    <article v-else class="structured-article">
-      <nav class="breadcrumbs" aria-label="当前位置"><template v-for="(item, i) in current.path.slice(0, -1)" :key="item.id"><span v-if="i">/</span><button @click="select(item.id)">{{ item.title }}</button></template></nav>
-      <header><h1>{{ current.title }}</h1><div class="article-meta"><span>原书第 {{ current.page }} 页起</span><button @click="emit('source', current.page)">打开原始 PDF ↗</button></div></header>
-      <nav v-if="children.length" class="child-links" aria-label="本节内容"><button v-for="item in children" :key="item.id" @click="select(item.id)">{{ item.title }}</button></nav>
+  <div ref="scroll" class="structured-reader" @scroll.passive="updateActiveHeading">
+    <article v-if="current" :key="current.id" class="structured-article">
+      <nav v-if="current.path.length > 1" class="breadcrumb" aria-label="当前位置">
+        <template v-for="item in current.path.slice(0, -1)" :key="item.id">
+          <button type="button" @click="select(item.id)">{{ item.title }}</button><span aria-hidden="true">/</span>
+        </template>
+      </nav>
+      <header>
+        <h1>{{ current.title }}</h1>
+        <button class="source" type="button" @click="emit('source', current.page)">查看 PDF 第 {{ current.page }} 页 ↗</button>
+      </header>
       <p v-if="busy && !pages.length" role="status">正在读取正文…</p>
-      <template v-for="item in flow" :key="item.key"><p v-if="!item.block" class="missing">第 {{ item.page }} 页暂无文字 <button @click="emit('source', item.page)">查看原页</button></p><component v-else :is="item.block.kind === 'heading' ? 'h2' : 'p'" :data-source-page="item.page" :style="{ textIndent: item.block.kind === 'paragraph' ? `${item.block.indent_em || 0}em` : '0' }">{{ item.block.text }}</component></template>
+      <template v-for="group in groups" :key="group.kind === 'text' ? group.item.key : group.caption.key">
+        <template v-if="group.kind === 'text'">
+          <p v-if="!group.item.block" :data-source-page="group.item.page">第 {{ group.item.page }} 页暂无文字 <button @click="emit('source', group.item.page)">查看原页</button></p>
+          <component v-else :is="group.item.block.kind === 'heading' ? 'h2' : 'p'"
+            :data-source-page="group.item.page" :data-reading-block="group.item.key"
+            :class="{ 'search-match': group.item.key === matchKey }"
+            :style="{ textIndent: group.item.block.kind === 'paragraph' ? `${group.item.block.indent_em || 0}em` : undefined }">
+            {{ group.item.block.text }}
+          </component>
+        </template>
+        <details v-else class="reading-figure" @toggle="openFigures[group.caption.key] = ($event.target as HTMLDetailsElement).open">
+          <summary :data-source-page="group.caption.page" :data-reading-block="group.caption.key" :class="{ 'search-match': group.caption.key === matchKey }">
+            {{ group.caption.block?.text }}
+          </summary>
+          <PdfPagePreview v-if="openFigures[group.caption.key]" :pdf-id="pdfId" :page="group.caption.page" :revision="revision"
+            :width="Math.max(100, Math.min((scroll?.clientWidth ?? 700) - 90, 680))" :height="1000" zoom="page-width" />
+          <div v-if="group.fragments.length" class="figure-text" aria-label="图中文字">
+            <p v-for="fragment in group.fragments" :key="fragment.key" :data-reading-block="fragment.key"
+              :class="{ 'search-match': fragment.key === matchKey }">{{ fragment.block?.text }}</p>
+          </div>
+        </details>
+      </template>
       <p v-if="error" role="alert">{{ error }} <button @click="loadMore">重试</button></p>
-      <button v-if="next <= current.end" class="load-more" :disabled="busy" @click="loadMore">{{ busy ? '读取中…' : '继续阅读本节' }}</button>
-      <details class="figure-panel" @toggle="figures = ($event.target as HTMLDetailsElement).open"><summary>查看原页与图例</summary><template v-if="figures"><div class="figure-controls"><button :disabled="figurePage <= current.page" @click="figurePage--">上一页</button><span>第 {{ figurePage }} 页</span><button :disabled="figurePage >= current.end" @click="figurePage++">下一页</button><button @click="emit('source', figurePage)">在 PDF 中查看 ↗</button></div><PdfPagePreview :pdf-id="pdfId" :page="figurePage" :revision="revision" :width="Math.min(scroll?.clientWidth ? scroll.clientWidth - 64 : 700, 720)" :height="1000" zoom="page-width" /></template></details>
-      <footer class="article-navigation"><button :disabled="index <= 0" @click="select(book[index - 1]!.id)">← 上一节</button><button :disabled="index >= book.length - 1" @click="select(book[index + 1]!.id)">下一节 →</button></footer>
+      <button v-else-if="next <= current.end && pages.length" :disabled="busy" @click="loadMore">{{ busy ? '读取中…' : '继续阅读本节' }}</button>
+      <details class="figure-panel" @toggle="figures = ($event.target as HTMLDetailsElement).open">
+        <summary>查看原页与图例</summary>
+        <template v-if="figures">
+          <div class="figure-controls">
+            <button :disabled="figurePage <= current.page" @click="figurePage--">上一页</button>
+            <span>第 {{ figurePage }} 页</span>
+            <button :disabled="figurePage >= current.end" @click="figurePage++">下一页</button>
+          </div>
+          <PdfPagePreview :pdf-id="pdfId" :page="figurePage" :revision="revision"
+            :width="Math.max(100, Math.min((scroll?.clientWidth ?? 700) - 40, 720))" :height="1000" zoom="page-width" />
+        </template>
+      </details>
+      <footer class="section-navigation">
+        <button v-if="previous" @click="select(previous.id)">← {{ previous.title }}</button>
+        <button v-if="following" @click="select(following.id)">{{ following.title }} →</button>
+      </footer>
     </article>
+    <p v-else class="empty-reader">暂无可阅读的目录条目</p>
   </div>
 </template>
 
 <style scoped>
-.structured-reader{flex:1;min-height:0;overflow:auto;background:var(--reader-content,#fbfaf7);color:var(--reader-text,#292929);padding:24px clamp(18px,4vw,56px) 56px;font:16px/1.85 system-ui,sans-serif}.structured-toolbar,.index-controls,.figure-controls,.article-meta,.article-navigation,.breadcrumbs{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.structured-toolbar{border-bottom:1px solid var(--reader-border,#ddd);padding-bottom:16px}.book-search{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.book-search input{width:min(340px,60vw);border:1px solid var(--reader-border,#ccc);border-radius:6px;padding:9px 12px;background:var(--reader-content);color:inherit;font:inherit}button,select{font:inherit;color:var(--reader-link,#4d5d8b)}button{cursor:pointer;border:0;background:transparent;text-align:left}button:disabled{opacity:.35;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #68619c;outline-offset:3px}.book-hero{padding:32px 0 24px}.eyebrow{color:var(--reader-muted,#777);font-size:13px;letter-spacing:.08em}h1{font-size:clamp(26px,3vw,38px);line-height:1.4;margin:10px 0 12px}.book-hero p{color:var(--reader-muted);margin:0}.index-controls{margin-bottom:24px}.index-controls [role=tablist]{display:flex;gap:20px}.index-controls [aria-selected=true]{border-bottom:2px solid currentColor;color:var(--reader-text);font-weight:600}select{padding:5px;border:1px solid var(--reader-border);background:var(--reader-content);max-width:100%}.book-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px;max-width:1100px}.book-card{border:1px solid var(--reader-border,#ddd);border-radius:10px;padding:20px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;background:var(--reader-content);transition:border-color .15s}.book-card:hover{border-color:#8071a3;background:color-mix(in srgb,var(--reader-content) 94%,#8970ad)}.book-card h2{font-size:19px;line-height:1.5;margin:0;color:var(--reader-text)}small,.book-card span{font-size:12px;color:var(--reader-muted,#777)}.structured-article,.search-results{max-width:780px;margin:24px auto}.breadcrumbs{font-size:12px;gap:8px;color:var(--reader-muted)}.breadcrumbs button{padding:0}.structured-article>header{margin:20px 0 30px}.article-meta{font-size:12px;color:var(--reader-muted)}.structured-article>p{margin:0 0 1em;line-height:1.95}.structured-article>h2{font-size:1.2em;margin:1.7em 0 .8em}.child-links{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 26px;padding:18px;background:var(--reader-hover,#f2f0f5);border-radius:8px}.child-links button{font-size:14px}.figure-panel{margin:32px 0;border-top:1px solid var(--reader-border);padding-top:16px;overflow:auto}.figure-panel summary{cursor:pointer;font-size:14px}.figure-controls{font-size:13px;margin:16px 0}.article-navigation{justify-content:space-between;border-top:1px solid var(--reader-border);padding-top:18px;margin-top:32px}.result{display:flex;flex-direction:column;gap:4px;padding:14px 0;border-bottom:1px solid var(--reader-border);width:100%;line-height:1.7}.result span{color:var(--reader-text);font-size:14px}.load-more{padding:12px 0}.missing{color:var(--reader-muted)}@media(max-width:600px){.structured-reader{padding:16px 16px 36px}.book-search input{width:55vw}.structured-article{margin-top:16px}.book-card{padding:16px}}
+.structured-reader { flex: 1; min-width: 0; min-height: 0; overflow: auto; background: var(--reader-content); color: var(--reader-text); overscroll-behavior: contain; }
+.structured-article { box-sizing: border-box; max-width: 820px; margin: 0 auto; padding: 24px clamp(16px, 4vw, 44px) 40px; font-size: 16px; line-height: 1.85; overflow-wrap: anywhere; }
+.structured-article header { margin: 0 0 22px; }
+.structured-article h1 { margin: 4px 0 6px; font-size: clamp(22px, 3vw, 30px); line-height: 1.45; }
+.structured-article h2 { margin: 1.35em 0 .4em; font-size: 1.18em; }
+.structured-article p { margin: 0 0 .85em; }
+[data-reading-block] { scroll-margin: 16px; }
+.search-match { background: var(--reader-active, #fff1c2); outline: 3px solid var(--reader-link, #b88d32); outline-offset: 4px; border-radius: 2px; }
+.breadcrumb, .figure-controls, .section-navigation { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; }
+.breadcrumb, .source, .figure-controls { font-size: 13px; color: var(--reader-muted); }
+button { border: 0; padding: 0; background: transparent; color: var(--reader-link); text-align: left; font: inherit; cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+.figure-panel, .section-navigation { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--reader-border); }
+.figure-panel summary { font-size: 13px; cursor: pointer; }
+.figure-controls { margin: 10px 0; }
+.reading-figure { margin: 0 0 16px; border: 1px solid var(--reader-border); border-radius: 5px; padding: 6px 10px; overflow: auto; }
+.reading-figure summary { cursor: pointer; color: var(--reader-link); font-size: 13px; }
+.figure-text { margin: 8px 0; color: var(--reader-muted); font-size: 13px; }
+.figure-text p { margin: 0; }
+.empty-reader { padding: 16px; color: var(--reader-muted); }
 </style>

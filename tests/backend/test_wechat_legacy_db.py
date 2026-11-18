@@ -332,14 +332,17 @@ def test_wechat_legacy_storage_exports_image_and_emoji_resources(monkeypatch, tm
 
 
 def test_wechat_archive_db_devices_select_device(monkeypatch, tmp_path):
+    from backend.core.messaging import wechat_archive_storage as storage_provider
     device_root = tmp_path / "codepc_test"
     legacy_root = device_root / "wechat_legacy" / "decrypted"
     _init_micro_msg(legacy_root / "Msg" / "MicroMsg.db")
     _init_msg(legacy_root / "Msg" / "Multi" / "MSG0.db")
     monkeypatch.setattr(wechat_archive, "get_settings", lambda: SimpleNamespace(data_dir=device_root))
+    monkeypatch.setattr(storage_provider, "get_settings", lambda: SimpleNamespace(data_dir=device_root))
     # Device-selection behavior is tested against this archive only, not the
     # developer's running WeChat accounts discovered by the production scan.
     monkeypatch.setattr(wechat_archive, '_wechat_device_roots', lambda: [device_root])
+    monkeypatch.setattr(storage_provider, '_wechat_device_roots', lambda: [device_root])
     monkeypatch.setenv('CODEYUN_WECHAT_DB_STORAGE', str(device_root / 'wechat_db' / 'missing'))
     monkeypatch.setenv('CODEYUN_WECHAT_DB_SOURCE', 'auto')
 
@@ -385,12 +388,14 @@ def test_wechat_message_api_merges_live_fragments_into_public_items():
 
 
 def test_wechat_archive_db_devices_include_extra_roots(monkeypatch, tmp_path):
+    from backend.core.messaging import wechat_archive_storage as storage_provider
     current_root = tmp_path / "codepc_current"
     extra_root = tmp_path / "archives" / "codepc_extra"
     legacy_root = extra_root / "wechat_legacy" / "decrypted"
     _init_micro_msg(legacy_root / "Msg" / "MicroMsg.db")
     _init_msg(legacy_root / "Msg" / "Multi" / "MSG0.db")
     monkeypatch.setattr(wechat_archive, "get_settings", lambda: SimpleNamespace(data_dir=current_root))
+    monkeypatch.setattr(storage_provider, "get_settings", lambda: SimpleNamespace(data_dir=current_root))
     monkeypatch.setenv("CODEYUN_WECHAT_DEVICE_ROOTS", str(extra_root))
 
     devices = wechat_archive.list_wechat_db_devices()["items"]
@@ -405,11 +410,12 @@ def test_wechat_archive_db_devices_include_extra_roots(monkeypatch, tmp_path):
 
 
 def test_wechat_live_process_device_roots_reads_cmdline_without_wmi(monkeypatch, tmp_path):
+    from backend.core.messaging import wechat_archive_storage as storage_provider
     live_root = tmp_path / "wechat files"
     wechat_archive._wechat_live_process_device_roots.cache_clear()
     monkeypatch.setattr(wechat_archive.os, "name", "nt")
     monkeypatch.setattr(
-        wechat_archive.psutil,
+        storage_provider.psutil,
         "process_iter",
         lambda _attrs: [
             _FakeProcess("Weixin.exe", ["Weixin.exe", f'--wechat-files-path="{live_root}"']),

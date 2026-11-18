@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Grid, List, Plus, Search } from '@element-plus/icons-vue'
 
@@ -79,7 +79,7 @@ import {
   type CommonSite,
 } from './commonSites'
 
-type PdfViewMode = 'bookshelf' | 'list'
+type PdfViewMode = 'bookshelf' | 'list' | 'structured'
 type ArticleReadingMode = 'scroll' | 'paginated'
 type ArticleReadingModeOverride = ArticleReadingMode | 'inherit'
 
@@ -1818,7 +1818,7 @@ function setViewMode(mode: PdfViewMode) {
 
 function restoreViewMode() {
   const savedMode = localStorage.getItem(PDF_LIBRARY_VIEW_MODE_KEY)
-  if (savedMode === 'bookshelf' || savedMode === 'list') {
+  if (savedMode === 'bookshelf' || savedMode === 'list' || savedMode === 'structured') {
     viewMode.value = savedMode
   }
 }
@@ -3072,6 +3072,12 @@ function openPdfReader(document: PdfDocumentSummary) {
   void readerWorkspace.open({ kind: 'pdf', id: String(document.id), title: document.display_title || document.title, bookshelfId: selectedBookshelfId.value }).catch(() => undefined)
 }
 
+function structuredReadingLocation(document: PdfDocumentSummary) {
+  return { name: 'PdfDocumentLibrary', query: {
+    id: String(document.id), bookshelf: selectedBookshelfId.value, reading: 'structured', ui: '2',
+  } }
+}
+
 function handleShelfDragOver(shelfIndex: number) {
   if (draggingPdfId.value == null) {
     return
@@ -3833,6 +3839,9 @@ onBeforeUnmount(() => {
           placeholder="搜索图书"
         />
         <div class="view-switch" role="group" aria-label="视图方式">
+          <button type="button" class="view-switch-button structured-view-button"
+            :class="{ active: viewMode === 'structured' }" :aria-pressed="viewMode === 'structured'"
+            @click="setViewMode('structured')">结构化阅读</button>
           <button
             type="button"
             class="view-switch-button"
@@ -3901,8 +3910,21 @@ onBeforeUnmount(() => {
       <div v-if="externalFileDragActive" class="pdf-drop-indicator" role="status">
         松开导入到{{ externalDropShelfLabel }}
       </div>
+      <div v-if="viewMode === 'structured'" class="structured-library" aria-label="结构化阅读藏书">
+        <h2>结构化阅读</h2>
+        <p>按章节阅读、搜索正文，随时对照原书。</p>
+        <div class="structured-library-books">
+          <RouterLink v-for="document in filteredDocuments" :key="document.id"
+            :to="structuredReadingLocation(document)" class="structured-library-book">
+            <strong>{{ document.display_title || document.title }}</strong>
+            <span v-if="document.display_author">{{ document.display_author }}</span>
+            <small>进入结构化阅读 →</small>
+          </RouterLink>
+        </div>
+        <p v-if="!loading && !filteredDocuments.length">当前书柜没有匹配的 PDF 图书。</p>
+      </div>
       <div
-        v-if="viewMode === 'bookshelf' && selectedBookshelfId"
+        v-else-if="viewMode === 'bookshelf' && selectedBookshelfId"
         ref="bookshelfScrollRef"
         class="bookshelf-scroll"
         @scroll="handleBookshelfScroll"
@@ -4932,6 +4954,17 @@ onBeforeUnmount(() => {
   gap: 16px;
 }
 
+.view-switch .structured-view-button { width: auto; white-space: nowrap; padding-inline: 12px; font-size: 13px; }
+.structured-library { overflow: auto; padding: 24px; }
+.structured-library h2 { margin: 0 0 8px; font-size: 20px; }
+.structured-library p { margin: 0 0 20px; color: var(--reader-muted); font-size: 13px; }
+.structured-library-books { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 16px; }
+.structured-library-book { display: flex; flex-direction: column; gap: 12px; padding: 20px; border: 1px solid var(--reader-border); border-radius: 8px; color: var(--reader-text); text-decoration: none; }
+.structured-library-book:hover, .structured-library-book:focus-visible { border-color: var(--el-color-primary); }
+.structured-library-book strong { font-size: 18px; overflow-wrap: anywhere; }
+.structured-library-book span { color: var(--reader-muted); font-size: 13px; }
+.structured-library-book small { color: var(--el-color-primary); margin-top: auto; }
+
 .library-actions {
   display: flex;
   align-items: center;
@@ -4975,6 +5008,7 @@ onBeforeUnmount(() => {
 
 .view-switch {
   display: inline-flex;
+  flex-shrink: 0;
   height: 32px;
   border: 1px solid var(--reader-border);
   border-radius: 6px;

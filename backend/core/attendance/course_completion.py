@@ -303,7 +303,9 @@ def _refresh_summary_money_fields_from_attendance_sheet(
     rows[row_index] = row
 
     try:
-        from backend.api.note_sheets import _replace_document_data_rows
+        from backend.core.notes.sheet_document import (
+            replace_document_data_rows as _replace_document_data_rows,
+        )
 
         next_document = _replace_document_data_rows({**next_document, "columns": columns}, rows)
     except Exception:
@@ -365,7 +367,9 @@ def _archive_due_summary_rows(
     *,
     today: dt.date,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
-    from backend.api.note_sheets import _set_attendance_summary_row_completed
+    from backend.core.attendance.sheet_projection import (
+        set_attendance_summary_row_completed as _set_attendance_summary_row_completed,
+    )
 
     next_document = dict(document)
     columns = _columns(next_document)

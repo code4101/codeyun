@@ -387,6 +387,8 @@ class NoteProgramResponse(BaseModel):
 
 
 class NoteCalendarSummaryBucketRequest(BaseModel):
+    # 加载更多时排除已展示项；total_nodes 仍统计全部合格节点。
+    exclude_ids: List[int | str] = Field(default_factory=list)
     key: str
     start_at: float
     end_at: float
@@ -395,9 +397,11 @@ class NoteCalendarSummaryBucketRequest(BaseModel):
 
 
 class NoteCalendarSummaryRequest(BaseModel):
+    min_weight: float = 1  # 汇总默认仅纳入有明确权重的节点。
     query: NoteProgramRequest
     buckets: List[NoteCalendarSummaryBucketRequest] = Field(default_factory=list)
     include_flat_nodes: bool = True
+    compact: bool = False  # 日历预览不携带业务自定义属性与历史记录。
 
 
 class NoteCalendarSummaryBucketResponse(BaseModel):

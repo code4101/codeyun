@@ -2522,7 +2522,7 @@ def _submitted_refund_month_dir_names(attendance_document: SheetDocument | None 
 
 
 def _load_submitted_refund_amounts_from_csv(attendance_document: SheetDocument | None = None) -> dict[str, float]:
-    from backend.core.attendance_behavior_tree_service import get_attendance_work_root
+    from backend.core.attendance.behavior_tree_service import get_attendance_work_root
 
     roots = [get_attendance_work_root() / "返款表"]
 

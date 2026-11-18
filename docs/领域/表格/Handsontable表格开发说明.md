@@ -31,11 +31,11 @@
 
 目前仓库内已经有一套可直接复用的 `Handsontable` 落地样板，入口在：
 
-- [frontend/src/standard/attendance/orders/page.vue](D:/home/chenkunze/slns/codeyun/frontend/src/standard/attendance/orders/page.vue:5)
+- [frontend/src/standard/attendance/orders/page.vue](../../../frontend/src/standard/attendance/orders/page.vue)
 
 依赖声明在：
 
-- [frontend/package.json](D:/home/chenkunze/slns/codeyun/frontend/package.json:13)
+- [frontend/package.json](../../../frontend/package.json)
 
 实际依赖：
 

@@ -43,7 +43,7 @@ def test_send_wechat_text_passes_explicit_sender(monkeypatch):
 
 def test_default_archive_precedes_official_and_tim_roots(monkeypatch, tmp_path):
     from types import SimpleNamespace
-    from backend.api import wechat_archive as api
+    from backend.core.messaging import wechat_archive_storage as api
 
     data = tmp_path / "codepc_mf"
     (data / "tim_legacy").mkdir(parents=True)
@@ -59,7 +59,7 @@ def test_default_archive_precedes_official_and_tim_roots(monkeypatch, tmp_path):
 
 
 def test_implicit_archive_uses_4102_and_does_not_fall_back(monkeypatch, tmp_path):
-    from backend.api import wechat_archive as api
+    from backend.core.messaging import wechat_archive_storage as api
 
     bot = tmp_path / ATTENDANCE_ACCOUNT
     legacy = tmp_path / "legacy"

@@ -421,9 +421,9 @@ def _moments_storages(account_id: str | None) -> list[Any]:
         return [get_account_storage(account_id)]
     storages = [get_account_storage(path.name) for path in list_account_archive_roots()]
     try:
-        from backend.api.wechat_archive import _open_wechat_db_storage
+        from backend.core.messaging.wechat_archive_storage import open_wechat_db_storage
 
-        storages.append(_open_wechat_db_storage())
+        storages.append(open_wechat_db_storage())
     except Exception:
         pass
     unique: dict[str, Any] = {}

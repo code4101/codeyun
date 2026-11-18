@@ -243,6 +243,7 @@ export interface NoteProgramResponse {
 export type NoteCalendarSummaryBucketMode = 'year' | 'volume' | 'era';
 
 export interface NoteCalendarSummaryBucketRequest {
+  exclude_ids?: Array<number | string>;
   key: string;
   start_at: number;
   end_at: number;
@@ -251,9 +252,11 @@ export interface NoteCalendarSummaryBucketRequest {
 }
 
 export interface NoteCalendarSummaryRequest {
+  min_weight?: number;
   query: NoteProgramRequest;
   buckets: NoteCalendarSummaryBucketRequest[];
   include_flat_nodes?: boolean;
+  compact?: boolean;
 }
 
 export interface NoteCalendarSummaryBucketResponse {
@@ -280,6 +283,14 @@ const collectCalendarSummaryNodes = (data: NoteCalendarSummaryResponse): NoteNod
   }
   return data.nodes || [];
 };
+
+/** 独立日历预览，不将精简属性合入完整笔记/正文缓存。 */
+export async function fetchNoteCalendarSummary(request: NoteCalendarSummaryRequest): Promise<NoteCalendarSummaryResponse> {
+  const data = (await api.post('/notes/query-program/calendar-summary', request)).data as NoteCalendarSummaryResponse;
+  return { ...data, nodes: (data.nodes || []).map(normalizeNote),
+    buckets: (data.buckets || []).map(bucket => ({ ...bucket, nodes: (bucket.nodes || []).map(normalizeNote) })) };
+
+}
 
 export interface NoteBatchUpdateRequest {
   ids: NoteRef[];
@@ -681,6 +692,10 @@ const normalizeCalendarYearMonthMemosResponse = (raw: any): CalendarYearMonthMem
   year_titles: normalizeCalendarYearTitles(raw?.year_titles),
   updated_at: normalizeNullableApiTimestamp(raw?.updated_at)
 });
+
+export async function fetchLingnetWorkload(): Promise<{ source: 'lingnet'; day_seconds: Record<string, number> }> {
+  return (await api.get('/notes/calendar/workload')).data;
+}
 
 interface CalendarTitleResult { period: string; title: string; memos: Record<string, string>; year_titles: Record<string, string> }
 async function regenerateCalendarTitle(kind: 'months' | 'years', period: string): Promise<CalendarTitleResult> {

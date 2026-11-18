@@ -350,7 +350,7 @@ def _collect_directory_usage_from_treesize(
 
     started_at = time.time()
     try:
-        from backend.api.filesystem import list_directory_items
+        from backend.core.resources.filesystem_directory import list_directory_items
 
         listing = list_directory_items(
             absolute_path=os.fspath(root),

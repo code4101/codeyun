@@ -37,13 +37,12 @@
     },
     {
       "key": "author-contact",
-      "title": "来路与思考",
+      "title": "我的简历",
       "node_type": "feature",
       "parent_key": "note-tools",
       "sort_order": 15,
       "route_paths": ["/about-author"],
       "menu_paths": ["/about-author"],
-      "menu_icon": "contact",
       "api_scopes": [],
       "default_anonymous_allow": false
     },

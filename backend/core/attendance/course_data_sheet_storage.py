@@ -9,9 +9,9 @@ from typing import Any, Iterable
 
 from sqlmodel import Session, select
 
-from backend.api.note_sheets import (
-    _extract_document_rows,
-    _normalize_document_columns,
+from backend.core.notes.sheet_document import (
+    extract_document_rows as _extract_document_rows,
+    normalize_document_columns as _normalize_document_columns,
 )
 from backend.core.attendance.progress_style import sheet_text
 from backend.core.notes import sheet_inline_links as note_sheet_inline_links

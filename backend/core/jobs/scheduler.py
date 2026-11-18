@@ -82,6 +82,7 @@ CODEX_DIARY_RUN_TIME = "00:10"
 ATTENDANCE_SUMMARY_RUN_TIME = "00:00"
 STORAGE_ANALYSIS_RUN_TIME = "01:00"
 MARKET_QUOTE_REFRESH_TASK_KEY = "market_quote_refresh"
+GIT_MAINTENANCE_TASK_KEY = "git_maintenance"
 MARKET_INTRADAY_PERSIST_TASK_KEY = "market_intraday_persist"
 MARKET_INTRADAY_PERSIST_RUN_TIME = "16:30"
 HK_CONNECT_MOMENTUM_REVIEW_TASK_KEY = "hk_connect_momentum_review"
@@ -254,6 +255,8 @@ def _storage_analysis_schedule_policy() -> dict[str, Any]:
 
 
 def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | None:
+    if task_key == GIT_MAINTENANCE_TASK_KEY:
+        return _job_schedule_policy({"type": "cron", "expression": "0 */2 * * *"})
     if task_key == EXCHANGE_RATES_TASK_KEY:
         return _job_schedule_policy({'type': 'weekly', 'weekdays': [1], 'time': '06:00'}, retry_minutes=1440)
     if task_key == VIDEO_SUBSCRIPTIONS_TASK_KEY:
@@ -786,6 +789,11 @@ def _enqueue_ai_quota_refresh() -> str:
     return submit_local_job(job_type="ai.quota-refresh", payload={}).id
 
 
+def _enqueue_git_maintenance() -> str:
+    active = find_active_local_job_run("git.maintenance")
+    return active.id if active else submit_local_job(job_type="git.maintenance", payload={}).id
+
+
 def enqueue_hahamodel_errors() -> str:
     active = find_active_local_job_run('ai.hahamodel-errors')
     return active.id if active else submit_local_job(job_type='ai.hahamodel-errors', payload={}).id
@@ -851,6 +859,16 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         schedule_label="每个整点",
         retry_label="失败后下次调度重试",
         action=_enqueue_ai_quota_refresh,
+    ),
+    BackgroundTaskSpec(
+        key=GIT_MAINTENANCE_TASK_KEY,
+        title="Git 维护",
+        category="本机维护",
+        description="检查三个仓库的提交和推送，保存结果，新异常交由灵网维护会话处理。",
+        schedule_label="每两个小时的整点",
+        retry_label="下个整点复查",
+        action=_enqueue_git_maintenance,
+        default_visible=False,
     ),
     BackgroundTaskSpec(
         key=NOTE_MAINTENANCE_TASK_KEY,

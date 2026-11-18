@@ -87,7 +87,7 @@ register_local_job(
 
 
 def run_filesystem_media_list(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from backend.api.filesystem import run_filesystem_media_list_local_job
+    from backend.core.resources.filesystem_media import run_filesystem_media_list_local_job
 
     context.raise_if_cancelled()
     context.heartbeat(stage="filesystem-media-list", message="正在扫描本机媒体文件")
@@ -668,6 +668,12 @@ def run_hk_connect_momentum_review(context: LocalJobContext, payload: dict[str, 
     )
 
 
+def run_git_maintenance_job(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from backend.core.maintenance.git_maintenance_schedule import run_scheduled_git_maintenance
+
+    return run_scheduled_git_maintenance(progress=lambda message: context.heartbeat(message=message))
+
+
 def run_note_daily_maintenance(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
     from backend.core.notes.maintenance import run_note_maintenance
 
@@ -942,6 +948,7 @@ for _spec in (
     LocalJobSpec("skilldep.resume", run_skilldep_resume, "resource:skilldep-resume", "SkillDep 续采队列"),
     LocalJobSpec("skilldep.auto-finalize", run_skilldep_auto_finalize, "resource:skilldep-finalize", "SkillDep 自动整理队列"),
     LocalJobSpec("notes.daily-maintenance", run_note_daily_maintenance, "resource:note-maintenance", "星图笔记每日整理"),
+    LocalJobSpec("git.maintenance", run_git_maintenance_job, "resource:git-maintenance", "Git 维护", cancellable=False),
     LocalJobSpec("attendance.summary-templates", run_attendance_summary_templates, "resource:attendance-sheets", "考勤月度模板"),
     LocalJobSpec("stock.market-quote-refresh", run_market_quote_refresh, "resource:stock", "市场行情刷新"),
     LocalJobSpec("stock.market-intraday-persist", run_market_intraday_persist, "resource:stock", "盘中行情快照"),

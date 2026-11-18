@@ -49,6 +49,7 @@ def _summary_request(*tail_rules: NoteProgramRule) -> NoteCalendarSummaryRequest
     request.result.order_desc = False
     request.result.limit = 100
     return NoteCalendarSummaryRequest(
+        min_weight=0,
         query=request,
         buckets=[NoteCalendarSummaryBucketRequest(key="all", start_at=0, end_at=100, mode="era", limit=10)],
     )
@@ -155,5 +156,87 @@ def test_calendar_summary_can_skip_flat_nodes_payload():
         assert result["nodes"] == []
         assert result["buckets"][0]["total_nodes"] == 3
         assert {node["title"] for node in result["buckets"][0]["nodes"]} == {"public a", "private", "public b"}
+    finally:
+        session.close()
+
+
+def test_compact_calendar_summary_keeps_progress_and_priority_without_bulk_attributes():
+    session, user = _session_with_notes()
+    try:
+        note = session.get(NoteNode, "n3")
+        note.weight = 2
+        note.lifecycle_stage = "done"
+        note.custom_fields = [["source_kind", "string", "week_group"], ["__completion_progress_expr", "string", "41/83"], ["bulk", "string", "x"*30000]]
+        session.add(note); session.commit()
+        request = _summary_request()
+        request.compact = True
+        request.buckets[0].mode = "year"
+        request.buckets[0].limit = 1
+        result = _try_execute_note_calendar_summary_sql_scan(request,current_user=user,user_id=user.id,session=session)
+        bucket = result["buckets"][0]
+        assert bucket["total_nodes"] == 3
+        assert len(bucket["nodes"]) == 1
+        selected = bucket["nodes"][0]
+        assert selected["weight"] == 2
+        assert selected["completion_progress_expr"] == "41/83"
+        assert abs(selected["completion_progress"]-41/83)<.0001
+        assert {f[0] for f in selected["custom_fields"]} == {"source_kind", "__completion_progress_expr"}
+        session.refresh(note)
+        assert len(note.custom_fields[2][2]) == 30000
+    finally: session.close()
+
+
+def test_calendar_summary_samples_same_weight_across_entire_period():
+    session, user = _session_with_notes()
+    try:
+        session.add_all([NoteNode(id=f"sample-{i}", numeric_id=200+i, user_id=1,
+            title=f"month-{i}", start_at=i*8, weight=1) for i in range(12)])
+        session.commit()
+        request = _summary_request()
+        request.buckets[0].mode = "year"
+        request.buckets[0].limit = 6
+        result = _try_execute_note_calendar_summary_sql_scan(request,current_user=user,user_id=user.id,session=session)
+        assert [n["title"] for n in result["buckets"][0]["nodes"]] == [f"month-{i}" for i in (0,2,4,7,9,11)]
+        request.buckets[0].limit = 1
+        result = _try_execute_note_calendar_summary_sql_scan(request,current_user=user,user_id=user.id,session=session)
+        assert result["buckets"][0]["nodes"][0]["weight"] == 1
+    finally:
+        session.close()
+
+
+def test_temporal_sampler_does_not_overrepresent_dense_early_days():
+    from backend.api.notes import _select_calendar_summary_candidates
+    times = [i/100 for i in range(100)] + [30,60,90]
+    candidates = [(0,t,{"id":str(i),"weight":0}) for i,t in enumerate(times)]
+    assert [v[1] for v in _select_calendar_summary_candidates(candidates,4)] == [0,30,60,90]
+    assert _select_calendar_summary_candidates(candidates,0) == []
+    tied = [(0,0,{"id":str(i),"weight":0}) for i in range(12)]
+    assert len({v[2]["id"] for v in _select_calendar_summary_candidates(tied,6)}) == 6
+
+
+def test_summary_default_weight_scope_and_load_more_exclusions():
+    session, user = _session_with_notes()
+    try:
+        for i in range(12):
+            session.add(NoteNode(id=f"weighted-{i}", numeric_id=300+i, user_id=1,
+                title=f"weighted-{i}", start_at=i*8, weight=1))
+        session.add(NoteNode(id="negative",numeric_id=500,user_id=1,title="negative",start_at=5,weight=-1))
+        session.commit()
+        request = _summary_request()
+        request.min_weight = NoteCalendarSummaryRequest(query=request.query).min_weight
+        request.buckets[0].mode = "year"
+        request.buckets[0].limit = 5
+        seen = set()
+        for expected in (5,5,2,0):
+            request.buckets[0].exclude_ids = list(seen)
+            result = _try_execute_note_calendar_summary_sql_scan(request,current_user=user,user_id=user.id,session=session)
+            bucket = result["buckets"][0]
+            assert bucket["total_nodes"] == result["total_nodes"] == 12
+            assert len(bucket["nodes"]) == expected
+            ids = {str(n["id"]) for n in bucket["nodes"]}
+            assert not ids & seen
+            assert all(n["weight"] >= 1 for n in bucket["nodes"])
+            seen |= ids
+        assert len(seen) == 12
     finally:
         session.close()

@@ -58,10 +58,11 @@ export const useReaderWorkspace = defineStore('reader-workspace', () => {
     restoring = false
   }
   function openShelf() { shelfOpen.value = true; shelfActive.value = true; settingsActive.value = false; visible.value = true }
-  /** 普通入口恢复上次现场；只有空工作区才默认打开书架。身份待定时等待账号恢复。 */
+  /** 图书馆保留书架入口并恢复上次现场；空工作区默认显示书架。 */
   function enterLibrary() {
     libraryEntered = true
     visible.value = true
+    shelfOpen.value = true
     if (owner.value !== 'pending' && !state.value.tabs.length && !settingsActive.value) openShelf()
   }
   function openSettings() { settingsOpen.value = true; settingsActive.value = true; shelfActive.value = false; visible.value = true }

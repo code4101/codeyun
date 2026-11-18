@@ -16,6 +16,7 @@
       <template #toc>
         <ReaderNavigationPanel v-if="documentDetail">
           <PdfOutlinePanel
+            v-if="readingView !== 'structured'"
             :entries="outlineEntries"
             :outline-level="outlineLevel"
             :split-level="chapterOutline.level"
@@ -32,11 +33,16 @@
             @reload="loadPdfOutline"
             @search-section="openSectionSearch"
           />
-
+          <ReaderTocTree v-else :items="structuredToc" :active-id="structuredReader?.selected || ''"
+            :storage-key="`codeyun.pdf.structured-toc.${documentDetail.id}`" :default-expand-depth="0"
+            @select="navigatePdfOutline" />
         </ReaderNavigationPanel>
       </template>
       <template #search>
-        <PdfBookSearch v-if="documentDetail" :key="documentDetail.id" :pdf-id="documentDetail.id" :scope="bookSearchScope" @clear-scope="bookSearchScope = null" @navigate="navigateSearchResult" />
+        <PdfBookSearch v-if="documentDetail" :key="documentDetail.id" :pdf-id="documentDetail.id" :scope="bookSearchScope"
+          :outline="readingView === 'structured' ? outlineEntries : undefined" :active-entry="structuredReader?.selected"
+          @clear-scope="bookSearchScope = null" @navigate="navigateSearchResult"
+          @select-entry="navigateSearchEntry" />
       </template>
       <template #ocr="{ active }">
         <PdfBookOcrControl v-if="documentDetail" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''" :active="active" :can-control="canManageAccess" />
@@ -179,7 +185,7 @@
       </HorizontalToolbar>
         <PdfPageFind :surface="searchSurface" :enabled="readingView === 'pdf'" :request="pageFindRequest" />
         <PdfStructuredReader v-if="documentDetail" v-show="readingView === 'structured'" ref="structuredReader"
-          :pdf-id="documentDetail.id" :title="documentDetail.display_title || documentDetail.title" :author="documentDetail.display_author || ''"
+          :pdf-id="documentDetail.id"
           :total="knownPageCount" :entries="outlineEntries" :revision="documentDetail.content_hash || ''" :active="readingView === 'structured'"
           @source="readingView = 'pdf'; goToPage($event)" @location="currentPage = $event" />
         <PdfSectionReader ref="ocrReader" :entries="outlineEntries" :outline-ids="chapterOutline.items.map(item => item.id)" :scope-id="chapterOutline.scopeId" :total="pageCount || documentDetail?.metadata.page_count || 0" @source="readingView = 'pdf'; goToPage($event)" @location="handleOcrLocation" v-if="documentDetail" v-show="readingView === 'ocr'" :pdf-id="documentDetail.id" :page="currentPage" :active="readingView === 'ocr'" :revision="documentDetail.content_hash || ''" />
@@ -238,7 +244,14 @@
       <template #notes="{ active }"><ReaderNotesPanel v-if="documentDetail" resource-type="pdf" :resource-id="String(documentDetail.id)" :book-title="documentDetail.title" :chapter-id="notesChapterId" :items="notesTree" :active="active" /></template>
       <template #outline>
         <ReaderNavigationPanel>
-          <ReaderTocTree v-if="chapterOutline.items.length" :items="chapterOutline.items" :active-id="readingView === 'ocr' ? ocrActiveId : chapterOutline.activeId" :storage-key="`codeyun.pdf.chapter-outline.${documentDetail?.id}`" @select="navigateChapterOutline" />
+          <template v-if="readingView === 'structured'">
+            <ReaderTocTree v-if="structuredOutline.length" :items="structuredOutline"
+              :active-id="structuredReader?.activeHeading ? `heading:${structuredReader.activeHeading}` : structuredReader?.selected || ''"
+              :storage-key="`codeyun.pdf.structured-outline.${documentDetail?.id}.${structuredChapter}`"
+              label="当前章大纲" @select="navigateStructuredOutline" />
+            <p v-else class="outline-empty">该条目没有子标题</p>
+          </template>
+          <ReaderTocTree v-else-if="chapterOutline.items.length" :items="chapterOutline.items" :active-id="readingView === 'ocr' ? ocrActiveId : chapterOutline.activeId" :storage-key="`codeyun.pdf.chapter-outline.${documentDetail?.id}`" @select="navigateChapterOutline" />
           <p v-else class="outline-empty">当前页暂无章节大纲</p>
         </ReaderNavigationPanel>
       </template>
@@ -271,6 +284,7 @@ import { pdfDockTools } from '../library/readerDockTools'
 import ReaderSettingsPanel from '../library/ReaderSettingsPanel.vue'
 import ReaderContextMenu from '../library/ReaderContextMenu.vue'
 import ReaderTocTree from '../library/ReaderTocTree.vue'
+import { appendReaderHeadings, readerTreeAncestors } from '../library/readerTree'
 import ReaderNavigationPanel from '../library/ReaderNavigationPanel.vue'
 import { libraryReaderThemeClass } from '../library/readerTheme'
 import { useReaderTreeSplit } from '../library/useReaderTreeSplit'
@@ -287,7 +301,7 @@ import ReaderNotesPanel from '../library/ReaderNotesPanel.vue'
 import ReaderQaPanel from '../library/ReaderQaPanel.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 const mobileToolsOpen = ref(false)
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import {
   ArrowLeft,
@@ -353,6 +367,7 @@ import {
 GlobalWorkerOptions.workerSrc = `${pdfWorkerUrl}?module-mime=1`;
 
 const route = useRoute();
+const router = useRouter();
 const presentation = useReaderPresentation()
 const immersive = computed(() => presentation?.active.value ?? false)
 const pageColumns = computed(() => presentation?.columns.value ?? 1)
@@ -399,9 +414,13 @@ const readingView = ref<'pdf' | 'ocr' | 'structured'>(initialReadingView());
 const structuredReader = ref<InstanceType<typeof PdfStructuredReader>>();
 watch(readingView, view => {
   try { localStorage.setItem(`codeyun.pdf.reading-view.${props.documentId}`, view); } catch { /* Session only. */ }
+  if (Number(route.query.id) === props.documentId) void router.replace({ query: {
+    ...route.query, reading: view === 'structured' ? 'structured' : undefined,
+    entry: view === 'structured' ? route.query.entry ?? (structuredReader.value?.selected || undefined) : undefined,
+  } });
   if (view === 'pdf' && documentDetail.value && !pdfDocument.value) void reloadContentUrl();
 });
-watch(() => route.query.reading, view => { if (view === 'structured' && Number(route.query.id) === props.documentId) readingView.value = 'structured'; });
+watch(() => [route.query.reading, route.query.id], ([view]) => { if (view === 'structured' && Number(route.query.id) === props.documentId) readingView.value = 'structured'; });
 const ocrReader = ref<InstanceType<typeof PdfSectionReader>>();
 const ocrContextPage = ref(1);
 const ocrActiveId = ref('');
@@ -428,7 +447,12 @@ function openSectionSearch(id:string) {
   dock.open('search');
 }
 let searchNavigationVersion = 0;
-async function navigateSearchResult(hit:{page:number; occurrence:number; query:string}) {
+async function navigateSearchResult(hit:{page:number; occurrence:number; query:string; block?:number}) {
+  if (readingView.value === 'structured') {
+    closeCompactTool('search');
+    await structuredReader.value?.navigateMatch(hit);
+    return;
+  }
   const version = ++searchNavigationVersion;
   readingView.value = 'pdf';
   await goToPage(hit.page);
@@ -444,14 +468,46 @@ const notesTree = computed(() => {
     parents.push(entry); return item;
   });
 });
+const structuredToc = computed(() => notesTree.value.map((item, index) => ({
+  ...item, number: outlineEntries.value[index]?.page?.toString(),
+})));
+const structuredChapter = computed(() => {
+  const id = structuredReader.value?.selected || '';
+  const parents = readerTreeAncestors(structuredToc.value, id);
+  return parents[parents.length - 1] ?? id;
+});
+const structuredOutline = computed(() => {
+  const chapter = structuredChapter.value;
+  if (!chapter) return [];
+  const items = structuredToc.value.filter(item => item.id === chapter || readerTreeAncestors(structuredToc.value, item.id).includes(chapter));
+  return appendReaderHeadings(items, structuredReader.value?.selected || '', structuredReader.value?.headings ?? []);
+});
+function closeCompactTool(id: string) {
+  // The compact overlay consumes this request without changing desktop docking.
+  dock.toolRequest.value = { id, action: 'close' };
+}
+function navigateSearchEntry(id: string) {
+  closeCompactTool('search');
+  structuredReader.value?.select(id);
+}
+function navigateStructuredOutline(id: string) {
+  closeCompactTool('outline');
+  if (id.startsWith('heading:')) void nextTick(() => structuredReader.value?.jumpToHeading(id.slice(8)));
+  else structuredReader.value?.select(id);
+}
 const notesChapterId = computed(() => {
+  if (readingView.value === 'structured') return structuredReader.value?.selected || '';
   const page=readingView.value === 'ocr' ? ocrContextPage.value : currentPage.value;
   const preceding=outlineEntries.value.filter(entry=>entry.page!=null && entry.page<=page);
   return preceding[preceding.length-1]?.id || '';
 });
 const continuousReader = ref<InstanceType<typeof PdfContinuousReader>>();
 function navigatePdfOutline(id: string) {
-  if (readingView.value === 'structured') { structuredReader.value?.select(id); return; }
+  if (readingView.value === 'structured') {
+    closeCompactTool('toc');
+    structuredReader.value?.select(id);
+    return;
+  }
   // A bookmark supplies a location, never a boundary for the original PDF.
   // Groups without their own page jump to their first located descendant.
   const page = pdfOutlineTarget(outlineEntries.value, id, knownPageCount.value);

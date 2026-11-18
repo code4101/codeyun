@@ -201,7 +201,7 @@ watch(activeTabId, id => {
 .notes-center .notes-view :deep(.note-editor-pane .note-editor-content) { padding: 8px; }
 /* 正文属性区的间距与字段布局由 SharedNoteEditor 统一维护。 */
 .notes-center :deep(.year-event),
-.notes-center :deep(.year-more) { height: 20px; font-size: 11px; }
+.notes-center :deep(.year-more) { height: 22px; min-height: 22px; line-height: 1.4; font-size: 11px; }
 .calendar-filter-tool { padding: 8px; min-width: 0; }
 .view-launcher { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
 .view-launcher > button { text-align: left; padding: 8px 12px; border: 0; border-radius: 4px; background: transparent; color: var(--reader-text); font: inherit; cursor: pointer; }

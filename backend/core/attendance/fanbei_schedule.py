@@ -90,7 +90,9 @@ def _apply_step2_data_to_attendance_sheet(
     sheet_id: int,
     step2_data: dict[str, Any],
 ) -> dict[str, int]:
-    from backend.api.note_sheets import _replace_document_data_rows
+    from backend.core.notes.sheet_document import (
+        replace_document_data_rows as _replace_document_data_rows,
+    )
 
     document = session.exec(
         select(SheetDocument).where(SheetDocument.numeric_id == int(sheet_id))
@@ -353,7 +355,10 @@ def _apply_fanbei_attendance_step3_to_sheet(
     today: date | None = None,
     commit: bool = True,
 ) -> dict[str, Any]:
-    from backend.api.note_sheets import _insert_document_column, _replace_document_data_rows
+    from backend.core.notes.sheet_document import (
+        insert_document_column as _insert_document_column,
+        replace_document_data_rows as _replace_document_data_rows,
+    )
 
     document = session.exec(
         select(SheetDocument).where(SheetDocument.numeric_id == int(sheet_id))

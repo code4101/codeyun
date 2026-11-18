@@ -2,22 +2,27 @@
 import ChevronIcon from '@lingnet/ChevronIcon.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { readerTreeAncestors, readerTreeRows, type ReaderTreeItem } from './readerTree'
-const props = defineProps<{ items: ReaderTreeItem[]; activeId: string; storageKey: string; expandAll?: boolean }>()
+const props = defineProps<{ items: ReaderTreeItem[]; activeId: string; storageKey: string; expandAll?: boolean; defaultExpandDepth?: number; label?: string }>()
 const emit = defineEmits<{ select: [id: string] }>()
-const collapsed = ref(new Set<string>())
+const saved = ref<Set<string> | null>(null)
 const navigation = ref<HTMLElement>()
 watch(() => props.storageKey, key => {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(key) || '[]')
-    collapsed.value = new Set(Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [])
-  } catch { collapsed.value = new Set() }
+    const value: unknown = JSON.parse(localStorage.getItem(key) || 'null')
+    saved.value = Array.isArray(value) ? new Set(value.filter((id): id is string => typeof id === 'string')) : null
+  } catch { saved.value = null }
 }, { immediate: true })
-function save() { try { localStorage.setItem(props.storageKey, JSON.stringify([...collapsed.value])) } catch { /* Session-only preference. */ } }
-watch(() => [props.activeId, props.items] as const, () => {
-  const next = new Set(collapsed.value)
-  for (const id of readerTreeAncestors(props.items, props.activeId)) next.delete(id)
-  collapsed.value = next
-  save()
+const defaults = computed(() => new Set(props.defaultExpandDepth === undefined ? [] :
+  readerTreeRows(props.items, new Set()).filter(row => row.hasChildren && row.depth >= props.defaultExpandDepth!).map(row => row.id)))
+const collapsed = computed(() => saved.value ?? defaults.value)
+watch([() => props.activeId, () => props.items], ([id]) => {
+  if (!id) return
+  const ancestors = readerTreeAncestors(props.items, id)
+  if (ancestors.some(parent => collapsed.value.has(parent))) {
+    const next = new Set(collapsed.value)
+    for (const parent of ancestors) next.delete(parent)
+    saved.value = next
+  }
   void nextTick(() => navigation.value?.querySelector('[aria-current="location"]')?.scrollIntoView?.({ block: 'nearest' }))
 }, { immediate: true })
 const rows = computed(() => readerTreeRows(props.items, props.expandAll ? new Set() : collapsed.value))
@@ -26,12 +31,13 @@ const hasBranches = computed(() => rows.value.some(item => item.hasChildren))
 function toggle(id: string) {
   const next = new Set(collapsed.value)
   if (next.has(id)) next.delete(id); else next.add(id)
-  collapsed.value = next; save()
+  saved.value = next
+  try { localStorage.setItem(props.storageKey, JSON.stringify([...next])) } catch { /* Session-only preference. */ }
 }
 </script>
 
 <template>
-  <nav ref="navigation" class="reader-tree" aria-label="全书目录">
+  <nav ref="navigation" class="reader-tree" :aria-label="label || '全书目录'">
     <div v-for="item in rows" :key="item.id" class="reader-tree-row" :class="{ active: item.id === activeId }" :style="{ paddingLeft: `calc(${item.depth} * var(--reader-tree-indent, 12px))` }">
       <button v-if="item.hasChildren" class="reader-tree-toggle" type="button" :aria-expanded="expandAll || !collapsed.has(item.id)" :aria-label="`${collapsed.has(item.id) ? '展开' : '收起'}${item.title}`" @click="toggle(item.id)"><ChevronIcon :direction="expandAll || !collapsed.has(item.id) ? 'down' : 'right'" /></button>
       <span v-else-if="hasBranches" class="reader-tree-toggle" />

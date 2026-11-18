@@ -87,18 +87,18 @@
           <div class="backend-filter-tags">
             <el-tag type="success">加载: {{ formatDateShort(periodStartTs) }} - {{ formatDateShort(periodEndTs - 1) }}</el-tag>
             <el-tag
-              v-if="codexWorkloadStatusText"
-              :type="codexWorkloadStatusType"
-              :title="codexWorkloadError || undefined"
+              v-if="lingnetWorkloadStatusText"
+              :type="lingnetWorkloadStatusType"
+              :title="lingnetWorkloadError || undefined"
             >
-              {{ codexWorkloadStatusText }}
+              {{ lingnetWorkloadStatusText }}
             </el-tag>
             <el-button
-              v-if="codexWorkloadError"
+              v-if="lingnetWorkloadError"
               size="small"
               text
               :icon="Refresh"
-              @click="refreshCodexWorkloadStats"
+              @click="refreshLingnetWorkloadStats"
             >
               重试
             </el-button>
@@ -143,11 +143,11 @@
                 <div class="day-left">
                   <span class="solar-day" :class="{ 'is-rest-text': day.isRest }">{{ day.dayNum }}</span>
                   <span
-                    v-if="showCodexWorkload && shouldShowCodexDailyMetric(day.date)"
-                    class="codex-hours"
-                    :title="getCodexDailyMetricTitle(day.date)"
+                    v-if="showLingnetWorkload && shouldShowLingnetDailyMetric(day.date)"
+                    class="lingnet-hours"
+                    :title="getLingnetDailyMetricTitle(day.date)"
                   >
-                    {{ formatCodexDailyMetric(day.date) }}
+                    {{ formatLingnetDailyMetric(day.date) }}
                   </span>
                   <span v-if="isToday(day.date)" class="today-tag">今天</span>
                   <span v-if="day.holidayName" class="holiday-marker" :class="{ 'is-rest': day.isRest === true, 'is-work': day.isRest === false }">
@@ -231,12 +231,17 @@
                 @click.stop="regenerateYearTitle(currentYearTitleKey)">{{ generatingYearTitles.has(currentYearTitleKey) ? '生成中' : '↻' }}</button>
             </div>
             <div class="year-summary-meta">
-              {{ yearVisibleNoteCount }} 条节点
-              <span v-if="yearHiddenNoteCount > 0"> · 折叠 {{ yearHiddenNoteCount }} 条</span>
+              {{ yearDisplayedNoteCount }}/{{ yearVisibleNoteCount }} 个节点
             </div>
           </div>
 
-          <div class="year-month-table" :style="{ '--month-label-width': `${monthLabelWidth}px` }">
+          <div class="year-month-table" :class="{ 'is-resizing': isResizingMonthLabel }" :style="{ '--month-label-width': `${monthLabelWidth}px` }">
+                <div class="month-label-resizer" role="separator" aria-label="调整月份标题列宽度" aria-orientation="vertical"
+                  tabindex="0" :aria-valuenow="Math.round(monthLabelWidth)" :aria-valuemin="80" :aria-valuemax="600"
+                  title="拖拽调整列宽，双击恢复默认"
+                  @pointerdown.stop.prevent="startMonthLabelResize" @pointermove="moveMonthLabelResize"
+                  @pointerup="finishMonthLabelResize" @pointercancel="finishMonthLabelResize" @lostpointercapture="finishMonthLabelResize"
+                  @dblclick.stop="resetMonthLabelWidth" @keydown.left.prevent="adjustMonthLabelWidth(-8)" @keydown.right.prevent="adjustMonthLabelWidth(8)" />
             <div
               v-for="month in yearMonthSummaries"
               :key="month.monthIndex"
@@ -254,11 +259,11 @@
                     {{ month.monthLabel }}
                   </button>
                   <span
-                    v-if="showCodexWorkload && shouldShowCodexHours(month.codexSeconds)"
-                    class="codex-hours year-month-codex-hours"
-                    :title="getCodexHoursTitle(month.codexSeconds)"
+                    v-if="showLingnetWorkload && shouldShowLingnetHours(month.lingnetSeconds)"
+                    class="lingnet-hours year-month-lingnet-hours"
+                    :title="getLingnetHoursTitle(month.lingnetSeconds)"
                   >
-                    {{ formatCodexHours(month.codexSeconds) }}
+                    {{ formatLingnetHours(month.lingnetSeconds) }}
                   </span>
                   <button type="button" class="month-title-regenerate"
                     :disabled="generatingMonthTitles.has(month.memoKey)" title="根据当月日记重新生成标题"
@@ -292,12 +297,7 @@
                   <span v-if="getYearMonthMemo(month.memoKey)">{{ getYearMonthMemo(month.memoKey) }}</span>
                   <span v-else class="year-month-memo-placeholder">写总结</span>
                 </button>
-                <div class="month-label-resizer" role="separator" aria-label="调整月份标题列宽度" aria-orientation="vertical"
-                  tabindex="0" :aria-valuenow="Math.round(monthLabelWidth)" :aria-valuemin="80" :aria-valuemax="600"
-                  title="拖拽调整列宽，双击恢复默认"
-                  @pointerdown.stop.prevent="startMonthLabelResize" @pointermove="moveMonthLabelResize"
-                  @pointerup="finishMonthLabelResize" @pointercancel="finishMonthLabelResize" @lostpointercapture="finishMonthLabelResize"
-                  @dblclick.stop="resetMonthLabelWidth" @keydown.left.prevent="adjustMonthLabelWidth(-8)" @keydown.right.prevent="adjustMonthLabelWidth(8)" />
+
               </div>
 
               <div class="year-month-events" :class="{ 'is-sparse': month.isSparse }">
@@ -323,8 +323,9 @@
                   v-if="month.hiddenCount > 0"
                   type="button"
                   class="year-more"
-                  :title="`进入${month.monthLabel}查看全部节点`"
-                  @click="openMonthFromYear(month.monthIndex)"
+                  :title="`加载更多（剩余 ${month.hiddenCount} 条）`"
+                  :disabled="loadingMoreBuckets.has(getYearSummaryBucketKey(currentYear, month.monthIndex))"
+                  @click="loadMoreCalendarBucket(getYearSummaryBucketKey(currentYear, month.monthIndex))"
                 >
                   +{{ month.hiddenCount }}
                 </button>
@@ -412,6 +413,11 @@
                         <span :style="getYearEventProgressStyle(note)" />
                       </span>
                     </button>
+                    <button v-if="month.hiddenCount > 0" type="button" class="year-more"
+                      :title="`加载更多（剩余 ${month.hiddenCount} 条）`"
+                      :disabled="loadingMoreBuckets.has(getVolumeSummaryBucketKey(currentVolume.id, year.year, month.monthIndex))"
+                      @click="loadMoreCalendarBucket(getVolumeSummaryBucketKey(currentVolume.id, year.year, month.monthIndex))"
+                    >+{{ month.hiddenCount }}</button>
                   </div>
                 </div>
               </div>
@@ -484,8 +490,9 @@
                       v-if="year.hiddenCount > 0"
                       type="button"
                       class="year-more"
-                      :title="`进入${year.year}年查看全部节点`"
-                      @click="openYearFromVolume(year.year)"
+                      :title="`加载更多（剩余 ${year.hiddenCount} 条）`"
+                      :disabled="loadingMoreBuckets.has(getEraSummaryBucketKey(volume.id, year.year))"
+                      @click="loadMoreCalendarBucket(getEraSummaryBucketKey(volume.id, year.year))"
                     >
                       +{{ year.hiddenCount }}
                     </button>
@@ -529,8 +536,8 @@
       <button
         type="button"
         class="day-context-menu-item"
-        :disabled="codexDiaryImporting"
-        @click="importCodexDiaryFromContextMenu"
+        :disabled="lingnetDiaryImporting"
+        @click="importLingnetDiaryFromContextMenu"
       >
         整理灵网日记
       </button>
@@ -544,6 +551,8 @@
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch, toRaw, defineAsyncComponent, defineComponent, h } from 'vue';
 import { useRouter } from 'vue-router';
 import { useNoteDetailsSource } from './noteDetailsWorkspace';
+import { createCalendarDataCache } from './calendarDataCache';
+import { selectCalendarRepresentatives } from './selectCalendarRepresentatives';
 import { compactCalendarWeek, compactProgress, type CompactPlacement } from './compactCalendarLayout';
 import {
   useNoteStore,
@@ -554,7 +563,8 @@ import {
   type NoteProgramResponse,
   type NoteCalendarSummaryBucketResponse,
   type NoteCalendarSummaryRequest,
-  type CodexDiaryImportRunResponse,
+  fetchNoteCalendarSummary,
+  type CodexDiaryImportRunResponse as LingnetDiaryImportRunResponse,
   applyNoteProgramChannelLocally,
   buildScanNoteProgramRequest,
   cloneNoteProgramChannel,
@@ -562,8 +572,8 @@ import {
   createIncludeAllProgram,
   normalizeNoteProgramRule,
   normalizeNoteProgramChannel,
-  startCodexDiaryImportRun,
-  fetchCodexDiaryImportRun,
+  startCodexDiaryImportRun as startLingnetDiaryImportRun,
+  fetchCodexDiaryImportRun as fetchLingnetDiaryImportRun,
   regenerateCalendarYearTitle,
   regenerateCalendarMonthTitle,
   fetchCalendarYearMonthMemos,
@@ -572,8 +582,7 @@ import {
 } from '@/api/notes';
 import { useUserStore } from '@/store/userStore';
 import { noteWorkspaceOwner } from '@/utils/noteWorkspaceTabs';
-import { fetchCodexWorkloadForEntry, fetchLocalCodexWorkload, type CodexWorkloadResponse, type CodexWorkloadTurn } from '@/api/codexSessions';
-import { taskStore, type Device } from '@/store/taskStore';
+import { fetchLingnetWorkload } from '@/api/notes';
 import { ArrowLeft, ArrowRight, DArrowLeft, DArrowRight, Refresh } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Solar, HolidayUtil } from 'lunar-javascript';
@@ -598,21 +607,25 @@ const props = withDefaults(defineProps<{
   fixedViewFilterRules?: NoteProgramRule[];
   showFrontFilter?: boolean;
   allowCreate?: boolean;
-  showCodexWorkload?: boolean;
+  showLingnetWorkload?: boolean;
 }>(), {
   allowCreate: true,
   showFrontFilter: true,
-  showCodexWorkload: true,
+  showLingnetWorkload: true,
 });
 
 const showFrontFilter = computed(() => props.showFrontFilter !== false);
 const allowCreate = computed(() => props.allowCreate !== false);
-const showCodexWorkload = computed(() => props.showCodexWorkload !== false);
+const showLingnetWorkload = computed(() => props.showLingnetWorkload !== false);
 const isActive = computed(() => props.active !== false);
 
 const session = computed(() => noteStore.getTabSession(props.tabId));
-const calendarQueryCache = new Map<string, CalendarQueryCacheEntry>();
-const calendarSummaryCache = new Map<string, CalendarSummaryCacheEntry>();
+const cacheOwner = computed(() => noteWorkspaceOwner(userStore.user?.id, userStore.token));
+let calendarQueryCache = createCalendarDataCache<CalendarQueryCacheEntry>(`notes.calendar.data.v5:${cacheOwner.value}`);
+let calendarSummaryCache = createCalendarDataCache<CalendarSummaryCacheEntry>(`notes.calendar.summary.v5:${cacheOwner.value}`);
+const calendarSummaryInFlight = new Map<string, Promise<CalendarSummaryCacheEntry['response']>>();
+let latestCalendarLoad = 0;
+let calendarCacheRevision = 0;
 const calendarBackgroundRefreshKeys = new Set<string>();
 const calendarSummaryKey = ref('');
 const calendarSummaryBuckets = ref<Record<string, CalendarSummaryBucketState>>({});
@@ -620,7 +633,7 @@ const calendarSummaryBuckets = ref<Record<string, CalendarSummaryBucketState>>({
 type CalendarScale = 'month' | 'year' | 'volume' | 'era';
 type YearMonthMemoMap = Record<string, string>;
 type YearTitleMap = Record<string, string>;
-type CodexWorkloadDaySeconds = Record<string, number>;
+type LingnetWorkloadDaySeconds = Record<string, number>;
 type CalendarQueryCacheEntry = {
   request: NoteProgramRequest;
   response: NoteProgramResponse;
@@ -644,16 +657,6 @@ type CalendarRefreshOptions = {
   skipCache?: boolean;
   background?: boolean;
 };
-type CodexWorkloadDeviceStatsCache = {
-  cachedThrough: string;
-  days: CodexWorkloadDaySeconds;
-  updatedAt: number;
-};
-type CodexWorkloadStatsCache = {
-  version: number;
-  timezone: string;
-  devices: Record<string, CodexWorkloadDeviceStatsCache>;
-};
 type CalendarVolumeDefinition = {
   id: string;
   label: string;
@@ -674,7 +677,6 @@ const YEAR_MONTH_SPARSE_TOTAL_LIMIT = 4;
 const CALENDAR_QUERY_LIMIT_DEFAULT = 5000;
 const CALENDAR_VOLUME_QUERY_LIMIT = 10000;
 const CALENDAR_ERA_QUERY_LIMIT = 30000;
-const CALENDAR_QUERY_CACHE_LIMIT = 8;
 const CALENDAR_QUERY_CACHE_TTL_MS = 120_000;
 const NOTE_RENDER_META_CACHE_LIMIT = 40000;
 const NOTE_SCORE_META_CACHE_LIMIT = 40000;
@@ -682,13 +684,8 @@ const CALENDAR_REFRESH_DEBOUNCE_MS = 120;
 const MONTH_WEEK_ROW_MIN_HEIGHT = 44;
 const MONTH_WEEK_ROW_UNIT_HEIGHT = 16;
 const MONTH_WEEK_ROW_MAX_HEIGHT = 200;
-const CODEX_WORKLOAD_DEVICE_CACHE_MS = 60_000;
-const CODEX_WORKLOAD_AUTO_REFRESH_COOLDOWN_MS = 60_000;
-const CODEX_WORKLOAD_HOUR_SECONDS = 3600;
-const CODEX_WORKLOAD_STATS_CACHE_KEY = 'codeyun:notes:calendar:codex-workload-days:v2';
-const CODEX_WORKLOAD_STATS_CACHE_VERSION = 2;
-const CODEX_LOCAL_WORKLOAD_CACHE_DEVICE_ID = '__local_codex__';
-const CODEX_WORKLOAD_INITIAL_REFRESH_DELAY_MS = 3_000;
+const LINGNET_WORKLOAD_AUTO_REFRESH_COOLDOWN_MS = 60_000;
+const LINGNET_WORKLOAD_HOUR_SECONDS = 3600;
 
 const calendarPerfEnabled = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('perf');
 const calendarPerfStart = calendarPerfEnabled ? performance.now() : 0;
@@ -820,13 +817,15 @@ const monthLabelWidth = ref((() => {
   try { const saved = Number(localStorage.getItem(monthLabelWidthKey)); return saved >= 80 && saved <= 600 ? saved : 118; }
   catch { return 118; }
 })());
+const isResizingMonthLabel = ref(false);
 let monthLabelResize: { x: number; width: number; maximum: number } | null = null;
 const persistMonthLabelWidth = () => { try { localStorage.setItem(monthLabelWidthKey, String(monthLabelWidth.value)); } catch { /* 当前页面仍可调整。 */ } };
 const startMonthLabelResize = (event: PointerEvent) => {
   if (event.button !== 0) return;
   const handle = event.currentTarget as HTMLElement;
-  const label = handle.parentElement!;
-  const table = label.closest('.year-month-table') as HTMLElement;
+  const table = handle.parentElement!;
+  const label = table.querySelector('.year-month-label') as HTMLElement;
+  isResizingMonthLabel.value = true;
   monthLabelResize = { x: event.clientX, width: label.getBoundingClientRect().width, maximum: Math.min(600, table.clientWidth / 2) };
   handle.setPointerCapture(event.pointerId);
 };
@@ -834,7 +833,7 @@ const moveMonthLabelResize = (event: PointerEvent) => {
   if (!monthLabelResize) return;
   monthLabelWidth.value = Math.max(80, Math.min(monthLabelResize.maximum, monthLabelResize.width + event.clientX - monthLabelResize.x));
 };
-const finishMonthLabelResize = () => { if (monthLabelResize) { monthLabelResize = null; persistMonthLabelWidth(); } };
+const finishMonthLabelResize = () => { if (monthLabelResize) { monthLabelResize = null; isResizingMonthLabel.value = false; persistMonthLabelWidth(); } };
 const resetMonthLabelWidth = () => { monthLabelWidth.value = 118; persistMonthLabelWidth(); };
 const adjustMonthLabelWidth = (delta: number) => { monthLabelWidth.value = Math.max(80, Math.min(600, monthLabelWidth.value + delta)); persistMonthLabelWidth(); };
 
@@ -871,15 +870,14 @@ const setYearTitleInputRef = (el: unknown) => {
 const weekDays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 const currentNoteId = ref('');
 const loading = ref(false);
-const codexDiaryImporting = ref(false);
-const codexWorkloadTurns = ref<CodexWorkloadTurn[]>([]);
-const codexHistoricalSecondsByDay = ref<CodexWorkloadDaySeconds>({});
-const codexWorkloadLoaded = ref(false);
-const codexWorkloadError = ref('');
-const CODEX_DIARY_IMPORT_POLL_INTERVAL_MS = 1500;
-const CODEX_DIARY_IMPORT_WAIT_TIMEOUT_MS = 16 * 60 * 1000;
-let latestCodexWorkloadRequestId = 0;
-let scheduledCodexWorkloadRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+const lingnetDiaryImporting = ref(false);
+const lingnetHistoricalSecondsByDay = ref<LingnetWorkloadDaySeconds>({});
+const lingnetWorkloadLoaded = ref(false);
+const lingnetWorkloadError = ref('');
+const LINGNET_DIARY_IMPORT_POLL_INTERVAL_MS = 1500;
+const LINGNET_DIARY_IMPORT_WAIT_TIMEOUT_MS = 16 * 60 * 1000;
+let latestLingnetWorkloadRequestId = 0;
+let scheduledLingnetWorkloadRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 const dayContextMenu = ref({
   visible: false,
   x: 0,
@@ -1038,7 +1036,7 @@ const monthVisibleLimitTitle = computed(() => {
 const backendFilterHelp = computed(() => {
   if (calendarScale.value === 'era') return '纪视图按全部分卷时间范围从后端加载节点；按卷和年份展示代表性文档节点。';
   if (calendarScale.value === 'volume') return '卷视图按当前卷的时间范围从后端加载节点；每月按配置数量展示高价值节点。';
-  if (calendarScale.value === 'year') return '年视图按当前年份从后端加载节点；每月按配置数量展示高价值节点，其余折叠后可下钻查看。';
+  if (calendarScale.value === 'year') return '年视图仅统计权重≥1的节点；每月按配置数量展示，其余可原位加载更多。';
   return '日历按当前月视图可见日期范围从后端加载节点；切换月份会立即重载并保存。';
 });
 const frontFilterHelp = computed(() => {
@@ -1048,7 +1046,7 @@ const frontFilterHelp = computed(() => {
   return '基于当前月份已加载的节点实时筛选并渲染日历，修改后立即生效并保存。';
 });
 
-const requireLoginForCodexDiary = () => {
+const requireLoginForLingnetDiary = () => {
   if (!userStore.isAuthenticated) {
     ElMessageBox.confirm('该功能需要登录账号后才可用。是否前往登录？', '提示', {
       confirmButtonText: '前往登录',
@@ -1124,30 +1122,30 @@ const createNoteFromContextMenu = async (format: 'html' | 'plate' = 'html') => {
   await createNoteForDay(date, format);
 };
 
-const isCodexDiaryImportActive = (status: string | undefined | null) => status === 'pending' || status === 'running';
-const showCodexDiaryImportError = async (message?: string | null) => {
+const isLingnetDiaryImportActive = (status: string | undefined | null) => status === 'pending' || status === 'running';
+const showLingnetDiaryImportError = async (message?: string | null) => {
   await ElMessageBox.alert(message || '灵网日记导入失败', '灵网日记导入失败', {
     confirmButtonText: '知道了',
     type: 'error'
   }).catch(() => undefined);
 };
 
-const waitForCodexDiaryImportRun = async (runId: string): Promise<CodexDiaryImportRunResponse> => {
-  const initial = await fetchCodexDiaryImportRun(runId);
-  return monitorPolledTask<CodexDiaryImportRunResponse>({
+const waitForLingnetDiaryImportRun = async (runId: string): Promise<LingnetDiaryImportRunResponse> => {
+  const initial = await fetchLingnetDiaryImportRun(runId);
+  return monitorPolledTask<LingnetDiaryImportRunResponse>({
     initial,
-    poll: () => fetchCodexDiaryImportRun(runId),
-    isRunning: (run) => isCodexDiaryImportActive(run.status),
+    poll: () => fetchLingnetDiaryImportRun(runId),
+    isRunning: (run) => isLingnetDiaryImportActive(run.status),
     getUpdatedAt: (run) => run.heartbeat_at ?? run.updated_at,
     getError: (run) => run.status === 'failed' ? (run.error_message || '灵网日记导入失败') : '',
-    pollIntervalMs: CODEX_DIARY_IMPORT_POLL_INTERVAL_MS,
-    idleTimeoutMs: CODEX_DIARY_IMPORT_WAIT_TIMEOUT_MS,
+    pollIntervalMs: LINGNET_DIARY_IMPORT_POLL_INTERVAL_MS,
+    idleTimeoutMs: LINGNET_DIARY_IMPORT_WAIT_TIMEOUT_MS,
   });
 };
 
-const startCodexDiaryImport = async (date: Date, confirmDuplicate = false): Promise<CodexDiaryImportRunResponse | null> => {
+const startLingnetDiaryImport = async (date: Date, confirmDuplicate = false): Promise<LingnetDiaryImportRunResponse | null> => {
   try {
-    return await startCodexDiaryImportRun({
+    return await startLingnetDiaryImportRun({
       date: toDateStr(date),
       confirm_duplicate: confirmDuplicate
     });
@@ -1166,9 +1164,9 @@ const startCodexDiaryImport = async (date: Date, confirmDuplicate = false): Prom
       const activeRunId = typeof detail.run_id === 'string' ? detail.run_id.trim() : '';
       if (activeRunId) {
         ElMessage.info(detail.message || '灵网日记仍在导入中，继续等待当前任务');
-        return await fetchCodexDiaryImportRun(activeRunId);
+        return await fetchLingnetDiaryImportRun(activeRunId);
       }
-      await showCodexDiaryImportError(detail.message || '该日期的 灵网日记仍在导入中，请稍后再试。');
+      await showLingnetDiaryImportError(detail.message || '该日期的 灵网日记仍在导入中，请稍后再试。');
       return null;
     }
     if (maybeError.response?.status === 409 && !confirmDuplicate) {
@@ -1184,9 +1182,9 @@ const startCodexDiaryImport = async (date: Date, confirmDuplicate = false): Prom
       } catch {
         return null;
       }
-      return startCodexDiaryImport(date, true);
+      return startLingnetDiaryImport(date, true);
     }
-    await showCodexDiaryImportError(
+    await showLingnetDiaryImportError(
       (typeof maybeError.response?.data?.detail === 'string' && maybeError.response.data.detail)
       || maybeError.message
     );
@@ -1194,25 +1192,25 @@ const startCodexDiaryImport = async (date: Date, confirmDuplicate = false): Prom
   }
 };
 
-const importCodexDiaryForDay = async (date: Date) => {
-  if (!requireLoginForCodexDiary() || codexDiaryImporting.value) return;
-  codexDiaryImporting.value = true;
+const importLingnetDiaryForDay = async (date: Date) => {
+  if (!requireLoginForLingnetDiary() || lingnetDiaryImporting.value) return;
+  lingnetDiaryImporting.value = true;
   const targetDate = new Date(date);
   try {
-    const startedRun = await startCodexDiaryImport(targetDate);
+    const startedRun = await startLingnetDiaryImport(targetDate);
     if (!startedRun) return;
     ElMessage.info('正在导入 灵网日记');
-    const completedRun = await waitForCodexDiaryImportRun(startedRun.id);
+    const completedRun = await waitForLingnetDiaryImportRun(startedRun.id);
     if (completedRun.status === 'failed') {
-      await showCodexDiaryImportError(completedRun.error_message);
+      await showLingnetDiaryImportError(completedRun.error_message);
       return;
     }
-    if (isCodexDiaryImportActive(completedRun.status)) {
+    if (isLingnetDiaryImportActive(completedRun.status)) {
       ElMessage.warning('灵网日记仍在运行，请稍后刷新日历查看结果');
       return;
     }
     if (completedRun.status !== 'completed') {
-      await showCodexDiaryImportError(completedRun.error_message || `灵网日记状态异常：${completedRun.status}`);
+      await showLingnetDiaryImportError(completedRun.error_message || `灵网日记状态异常：${completedRun.status}`);
       return;
     }
     clearCalendarQueryCache();
@@ -1229,171 +1227,48 @@ const importCodexDiaryForDay = async (date: Date) => {
       response?: { data?: { detail?: string; message?: string } };
       message?: string;
     };
-    await showCodexDiaryImportError(
+    await showLingnetDiaryImportError(
       maybeError.response?.data?.detail
       || maybeError.response?.data?.message
       || maybeError.message
     );
   } finally {
-    codexDiaryImporting.value = false;
+    lingnetDiaryImporting.value = false;
   }
 };
 
-const importCodexDiaryFromContextMenu = async () => {
+const importLingnetDiaryFromContextMenu = async () => {
   const date = dayContextMenu.value.date;
   closeDayContextMenu();
   if (!date) return;
-  await importCodexDiaryForDay(date);
+  await importLingnetDiaryForDay(date);
 };
 
-const extractCodexWorkloadErrorMessage = (error: any, fallback: string) => {
-  const detail = error?.response?.data?.detail;
-  const message = typeof detail === 'string' ? detail : error?.message;
-  return typeof message === 'string' && message.trim() ? message : fallback;
-};
-
-const refreshCodexWorkloadStats = async () => {
-  const perfStartedAt = calendarPerfEnabled ? performance.now() : 0;
-  const requestId = ++latestCodexWorkloadRequestId;
-  codexWorkloadError.value = '';
-  const cache = loadCodexWorkloadStatsCache();
-  applyCachedCodexWorkloadSnapshot(cache);
+const refreshLingnetWorkloadStats = async () => {
+  if (!showLingnetWorkload.value || !userStore.isAuthenticated) return;
+  const requestId = ++latestLingnetWorkloadRequestId;
+  lingnetWorkloadError.value = '';
   try {
-    if (!taskStore.devices.length || Date.now() - taskStore.lastDeviceFetch > CODEX_WORKLOAD_DEVICE_CACHE_MS) {
-      await taskStore.fetchDevices();
-    }
-    const todayStartMs = getCodexTodayStartMs();
-    if (requestId !== latestCodexWorkloadRequestId) return;
-
-    if (taskStore.lastDeviceFetchError) {
-      try {
-        await refreshStandaloneCodexWorkloadStats(cache, todayStartMs);
-        return;
-      } catch (error) {
-        if (requestId !== latestCodexWorkloadRequestId) return;
-        codexWorkloadTurns.value = [];
-        codexWorkloadLoaded.value = true;
-        codexWorkloadError.value = taskStore.lastDeviceFetchError
-          || extractCodexWorkloadErrorMessage(error, '读取 Codex workload 失败');
-        return;
-      }
-    }
-    const devices = taskStore.devices.slice();
-    if (requestId !== latestCodexWorkloadRequestId) return;
-    if (!devices.length) {
-      await refreshStandaloneCodexWorkloadStats(cache, todayStartMs);
-      return;
-    }
-
-    const includeStandaloneLocal = shouldIncludeStandaloneLocalCodex(devices);
-    codexHistoricalSecondsByDay.value = collectCachedCodexDaySecondsWithLocal(cache, devices);
-    const yesterdayKey = toDateStr(new Date(todayStartMs - 1));
-
-    const deviceResultsPromise = Promise.allSettled(
-      devices.map(async (device) => {
-        const requestStartMs = resolveCodexCacheRequestStartAt(cache.devices[device.id], todayStartMs);
-        return {
-          device,
-          requestStartMs,
-          workload: await fetchCodexWorkloadForEntry(
-            device.id,
-            {
-              startAt: requestStartMs === undefined ? undefined : requestStartMs / 1000,
-              compact: true,
-              includeSegments: false,
-              historicalDaySummaryBefore: todayStartMs / 1000,
-            }
-          ),
-        };
-      })
-    );
-    const localResultPromise = includeStandaloneLocal
-      ? Promise.allSettled([refreshStandaloneCodexWorkloadSource(cache, todayStartMs)])
-      : Promise.resolve([]);
-    const [results, localResult] = await Promise.all([
-      deviceResultsPromise,
-      localResultPromise,
-    ]);
-    if (requestId !== latestCodexWorkloadRequestId) return;
-
-    const fulfilled = results
-      .filter((item): item is PromiseFulfilledResult<{
-        device: Device;
-        requestStartMs: number | undefined;
-        workload: CodexWorkloadResponse;
-      }> => item.status === 'fulfilled')
-      .map(item => item.value);
-    for (const { device, requestStartMs, workload } of fulfilled) {
-      const deviceCache = cache.devices[device.id] ?? {
-        cachedThrough: '',
-        days: {},
-        updatedAt: 0,
-      };
-      cache.devices[device.id] = deviceCache;
-      const historicalDays = extractHistoricalCodexWorkloadDays(workload, requestStartMs, todayStartMs);
-      mergeCodexHistoricalDeviceDays(deviceCache, historicalDays, requestStartMs, todayStartMs, yesterdayKey);
-    }
-    saveCodexWorkloadStatsCache(cache);
-    codexHistoricalSecondsByDay.value = collectCachedCodexDaySecondsWithLocal(cache, devices);
-    const localFulfilled = localResult[0]?.status === 'fulfilled' ? localResult[0].value : null;
-    const localActiveTurns = localFulfilled
-      ? (localFulfilled.workload.turns || [])
-        .filter(turn => isCodexTurnActiveAfter(turn, todayStartMs))
-        .map(turn => ({
-          ...turn,
-          id: `${CODEX_LOCAL_WORKLOAD_CACHE_DEVICE_ID}:${turn.id}`,
-        }))
-      : [];
-    codexWorkloadTurns.value = [
-      ...fulfilled.flatMap(({ device, workload }) => (
-      (workload.turns || [])
-        .filter(turn => isCodexTurnActiveAfter(turn, todayStartMs))
-        .map(turn => ({
-          ...turn,
-          id: `${device.id}:${turn.id}`,
-        }))
-      )),
-      ...localActiveTurns,
-    ];
-    codexWorkloadLoaded.value = true;
-
-    if (!fulfilled.length && !localFulfilled) {
-      const firstRejected = results.find((item): item is PromiseRejectedResult => item.status === 'rejected');
-      const localRejected = localResult[0]?.status === 'rejected' ? localResult[0] : null;
-      codexWorkloadError.value = extractCodexWorkloadErrorMessage(
-        firstRejected?.reason || localRejected?.reason,
-        '读取 Codex workload 失败'
-      );
-    }
-  } catch (error) {
-    if (requestId !== latestCodexWorkloadRequestId) return;
-    codexWorkloadTurns.value = [];
-    codexWorkloadLoaded.value = true;
-    codexWorkloadError.value = extractCodexWorkloadErrorMessage(error, '读取 Codex workload 失败');
+    const response = await fetchLingnetWorkload();
+    if (requestId !== latestLingnetWorkloadRequestId) return;
+    lingnetHistoricalSecondsByDay.value = response.day_seconds;
+    lingnetWorkloadLoaded.value = true;
+  } catch (error: any) {
+    if (requestId !== latestLingnetWorkloadRequestId) return;
+    lingnetWorkloadError.value = error?.response?.data?.detail || error?.message || '读取灵网统计失败';
   } finally {
-    logCalendarPerf('refreshCodexWorkloadStats', perfStartedAt);
-  }
-};
-
-const maybeRefreshCodexWorkloadStats = (cache?: CodexWorkloadStatsCache) => {
-  const nextCache = cache ?? loadCodexWorkloadStatsCache();
-  // Rapid calendar re-entry does not need to immediately re-fetch multi-megabyte workload payloads.
-  if (hasFreshCodexWorkloadStatsCache(nextCache)) return;
-  void refreshCodexWorkloadStats();
-};
-
-const scheduleCodexWorkloadRefresh = (cache?: CodexWorkloadStatsCache) => {
-  if (scheduledCodexWorkloadRefreshTimer !== null) {
-    clearTimeout(scheduledCodexWorkloadRefreshTimer);
-  }
-  scheduledCodexWorkloadRefreshTimer = setTimeout(() => {
-    scheduledCodexWorkloadRefreshTimer = null;
-    if (!isActive.value) {
-      inactiveCalendarRefreshPending = true;
-      return;
+    if (requestId === latestLingnetWorkloadRequestId && isActive.value && userStore.isAuthenticated) {
+      scheduleLingnetWorkloadRefresh(LINGNET_WORKLOAD_AUTO_REFRESH_COOLDOWN_MS);
     }
-    maybeRefreshCodexWorkloadStats(cache);
-  }, CODEX_WORKLOAD_INITIAL_REFRESH_DELAY_MS);
+  }
+};
+const scheduleLingnetWorkloadRefresh = (delay = 300) => {
+  if (scheduledLingnetWorkloadRefreshTimer !== null) clearTimeout(scheduledLingnetWorkloadRefreshTimer);
+  scheduledLingnetWorkloadRefreshTimer = setTimeout(() => {
+    scheduledLingnetWorkloadRefreshTimer = null;
+    if (isActive.value) void refreshLingnetWorkloadStats();
+    else inactiveCalendarRefreshPending = true;
+  }, delay);
 };
 
 let scheduledCalendarRefreshToken = 0;
@@ -1912,9 +1787,6 @@ const getNoteProgressPercent = (note: NoteNode) => {
   return getNoteRenderMeta(note).progressPercent;
 };
 
-const getYearNoteScore = (note: NoteNode) => {
-  return getNoteScoreMeta(note).yearScore;
-};
 
 const getNoteCustomFieldRawValue = (note: NoteNode, key: string) => {
   const fields = toRaw(note).custom_fields;
@@ -1979,339 +1851,44 @@ const getNoteScoreMeta = (note: NoteNode): NoteScoreMeta => {
   return meta;
 };
 
-const toEpochMs = (value?: number | string | null) => {
-  if (value == null || value === '') return 0;
-  const numeric = Number(value);
-  if (Number.isFinite(numeric)) return Math.abs(numeric) < 1_000_000_000_000 ? numeric * 1000 : numeric;
-  const parsed = new Date(value).getTime();
-  return Number.isNaN(parsed) ? 0 : parsed;
-};
+const lingnetSecondsByDay = computed(() => new Map<string, number>(Object.entries(lingnetHistoricalSecondsByDay.value)));
 
-const startOfLocalDayMs = (value: number) => {
-  const date = new Date(value);
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-};
-
-const addLocalDaysMs = (value: number, days = 1) => {
-  const date = new Date(value);
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days).getTime();
-};
-
-const parseLocalDateKeyMs = (dateKey: string) => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
-  if (!match) return 0;
-  const [, year, month, day] = match;
-  const value = new Date(Number(year), Number(month) - 1, Number(day)).getTime();
-  return Number.isNaN(value) ? 0 : value;
-};
-
-const normalizeCodexWorkloadDaySeconds = (value: unknown): CodexWorkloadDaySeconds => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>)
-      .filter(([dateKey, seconds]) => /^\d{4}-\d{2}-\d{2}$/.test(dateKey) && Number(seconds) > 0)
-      .map(([dateKey, seconds]) => [dateKey, Number(seconds)])
-  );
-};
-
-const canUseCodexWorkloadStatsCache = () => (
-  typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'
-);
-
-const createEmptyCodexWorkloadStatsCache = (): CodexWorkloadStatsCache => ({
-  version: CODEX_WORKLOAD_STATS_CACHE_VERSION,
-  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
-  devices: {},
-});
-
-const loadCodexWorkloadStatsCache = (): CodexWorkloadStatsCache => {
-  if (!canUseCodexWorkloadStatsCache()) return createEmptyCodexWorkloadStatsCache();
-  try {
-    const raw = window.localStorage.getItem(CODEX_WORKLOAD_STATS_CACHE_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    if (!parsed || parsed.version !== CODEX_WORKLOAD_STATS_CACHE_VERSION || typeof parsed.devices !== 'object') {
-      return createEmptyCodexWorkloadStatsCache();
-    }
-    return {
-      version: CODEX_WORKLOAD_STATS_CACHE_VERSION,
-      timezone: typeof parsed.timezone === 'string' ? parsed.timezone : '',
-      devices: Object.fromEntries(
-        Object.entries(parsed.devices as Record<string, any>).map(([deviceId, item]) => [
-          deviceId,
-          {
-            cachedThrough: typeof item?.cachedThrough === 'string' ? item.cachedThrough : '',
-            days: normalizeCodexWorkloadDaySeconds(item?.days),
-            updatedAt: Number(item?.updatedAt || 0),
-          },
-        ])
-      ),
-    };
-  } catch {
-    return createEmptyCodexWorkloadStatsCache();
-  }
-};
-
-const saveCodexWorkloadStatsCache = (cache: CodexWorkloadStatsCache) => {
-  if (!canUseCodexWorkloadStatsCache()) return;
-  try {
-    window.localStorage.setItem(CODEX_WORKLOAD_STATS_CACHE_KEY, JSON.stringify(cache));
-  } catch {
-    // 缓存失败不影响页面实时统计。
-  }
-};
-
-const hasFreshCodexWorkloadStatsCache = (
-  cache: CodexWorkloadStatsCache,
-  nowMs = Date.now(),
-) => {
-  const deviceCaches = Object.values(cache.devices);
-  if (!deviceCaches.length) return false;
-  const freshAfterMs = nowMs - CODEX_WORKLOAD_AUTO_REFRESH_COOLDOWN_MS;
-  return deviceCaches.every((item) => Number.isFinite(item.updatedAt) && item.updatedAt >= freshAfterMs);
-};
-
-const collectCachedCodexDaySeconds = (
-  cache: CodexWorkloadStatsCache,
-  devices: Device[],
-): CodexWorkloadDaySeconds => {
-  const days: CodexWorkloadDaySeconds = {};
-  for (const device of devices) {
-    const deviceCache = cache.devices[device.id];
-    if (!deviceCache) continue;
-    for (const [dateKey, seconds] of Object.entries(deviceCache.days)) {
-      days[dateKey] = (days[dateKey] || 0) + seconds;
-    }
-  }
-  return days;
-};
-
-const collectAllCachedCodexDaySeconds = (cache: CodexWorkloadStatsCache): CodexWorkloadDaySeconds => {
-  const days: CodexWorkloadDaySeconds = {};
-  for (const deviceCache of Object.values(cache.devices)) {
-    for (const [dateKey, seconds] of Object.entries(deviceCache.days)) {
-      days[dateKey] = (days[dateKey] || 0) + seconds;
-    }
-  }
-  return days;
-};
-
-const collectStandaloneCachedCodexDaySeconds = (cache: CodexWorkloadStatsCache): CodexWorkloadDaySeconds => {
-  const deviceCache = cache.devices[CODEX_LOCAL_WORKLOAD_CACHE_DEVICE_ID];
-  return deviceCache ? { ...deviceCache.days } : collectAllCachedCodexDaySeconds(cache);
-};
-
-const shouldIncludeStandaloneLocalCodex = (devices: Device[]) => !devices.some((device) => device.mode === 'local');
-
-const collectCachedCodexDaySecondsWithLocal = (
-  cache: CodexWorkloadStatsCache,
-  devices: Device[],
-): CodexWorkloadDaySeconds => {
-  const days = collectCachedCodexDaySeconds(cache, devices);
-  if (!shouldIncludeStandaloneLocalCodex(devices)) return days;
-  const localCache = cache.devices[CODEX_LOCAL_WORKLOAD_CACHE_DEVICE_ID];
-  if (!localCache) return days;
-  for (const [dateKey, seconds] of Object.entries(localCache.days)) {
-    days[dateKey] = (days[dateKey] || 0) + seconds;
-  }
-  return days;
-};
-
-const aggregateCodexTurnsByDay = (
-  turns: CodexWorkloadTurn[],
-  rangeStartMs = Number.NEGATIVE_INFINITY,
-  rangeEndMs = Number.POSITIVE_INFINITY,
-) => {
+const lingnetSecondsByMonth = computed(() => {
   const map = new Map<string, number>();
-  for (const turn of turns) {
-    const startMs = toEpochMs(turn.start_at);
-    const rawEndMs = toEpochMs(turn.end_at);
-    const durationMs = Math.max(0, Number(turn.duration_seconds || 0) * 1000);
-    const endMs = rawEndMs > startMs ? rawEndMs : startMs + durationMs;
-    const clippedStartMs = Math.max(startMs, rangeStartMs);
-    const clippedEndMs = Math.min(endMs, rangeEndMs);
-    if (!startMs || clippedEndMs <= clippedStartMs) continue;
-
-    for (
-      let dayStartMs = startOfLocalDayMs(clippedStartMs);
-      dayStartMs < clippedEndMs;
-      dayStartMs = addLocalDaysMs(dayStartMs)
-    ) {
-      const dayEndMs = addLocalDaysMs(dayStartMs);
-      const overlapMs = Math.max(0, Math.min(clippedEndMs, dayEndMs) - Math.max(clippedStartMs, dayStartMs));
-      if (!overlapMs) continue;
-      const dateKey = toDateStr(new Date(dayStartMs));
-      map.set(dateKey, (map.get(dateKey) || 0) + overlapMs / 1000);
-    }
-  }
-  return map;
-};
-
-const getCodexTodayStartMs = () => startOfLocalDayMs(Date.now());
-
-const mapToCodexWorkloadDaySeconds = (map: Map<string, number>): CodexWorkloadDaySeconds => (
-  Object.fromEntries(Array.from(map.entries()).filter(([, seconds]) => seconds > 0))
-);
-
-const isCodexTurnActiveAfter = (turn: CodexWorkloadTurn, startMs: number) => {
-  const turnStartMs = toEpochMs(turn.start_at);
-  const rawEndMs = toEpochMs(turn.end_at);
-  const durationMs = Math.max(0, Number(turn.duration_seconds || 0) * 1000);
-  const turnEndMs = rawEndMs > turnStartMs ? rawEndMs : turnStartMs + durationMs;
-  return turnEndMs > startMs;
-};
-
-const resolveCodexCacheRequestStartAt = (
-  deviceCache: CodexWorkloadDeviceStatsCache | undefined,
-  todayStartMs: number,
-) => {
-  if (!deviceCache?.cachedThrough) return undefined;
-  const cachedThroughMs = parseLocalDateKeyMs(deviceCache.cachedThrough);
-  if (!cachedThroughMs) return undefined;
-  const nextMissingDayMs = addLocalDaysMs(cachedThroughMs);
-  return Math.min(nextMissingDayMs, todayStartMs);
-};
-
-const mergeCodexHistoricalDeviceDays = (
-  deviceCache: CodexWorkloadDeviceStatsCache,
-  days: CodexWorkloadDaySeconds,
-  rangeStartMs: number | undefined,
-  todayStartMs: number,
-  cachedThroughKey: string,
-) => {
-  if (rangeStartMs === undefined) {
-    deviceCache.days = days;
-  } else if (rangeStartMs < todayStartMs) {
-    for (const dateKey of Object.keys(deviceCache.days)) {
-      const dateMs = parseLocalDateKeyMs(dateKey);
-      if (dateMs >= rangeStartMs && dateMs < todayStartMs) {
-        delete deviceCache.days[dateKey];
-      }
-    }
-    Object.assign(deviceCache.days, days);
-  }
-  deviceCache.cachedThrough = cachedThroughKey;
-  deviceCache.updatedAt = Date.now();
-};
-
-const extractHistoricalCodexWorkloadDays = (
-  workload: CodexWorkloadResponse,
-  requestStartMs: number | undefined,
-  todayStartMs: number,
-) => {
-  const daySeconds = normalizeCodexWorkloadDaySeconds(workload.day_seconds);
-  if (Object.keys(daySeconds).length > 0) {
-    return daySeconds;
-  }
-  return mapToCodexWorkloadDaySeconds(
-    aggregateCodexTurnsByDay(workload.turns || [], requestStartMs ?? Number.NEGATIVE_INFINITY, todayStartMs)
-  );
-};
-
-const applyCachedCodexWorkloadSnapshot = (cache: CodexWorkloadStatsCache) => {
-  codexHistoricalSecondsByDay.value = taskStore.devices.length
-    ? collectCachedCodexDaySecondsWithLocal(cache, taskStore.devices)
-    : collectStandaloneCachedCodexDaySeconds(cache);
-  codexWorkloadLoaded.value = true;
-};
-
-const refreshStandaloneCodexWorkloadStats = async (
-  cache: CodexWorkloadStatsCache,
-  todayStartMs: number,
-) => {
-  const { deviceCache, workload } = await refreshStandaloneCodexWorkloadSource(cache, todayStartMs);
-  saveCodexWorkloadStatsCache(cache);
-  codexHistoricalSecondsByDay.value = { ...deviceCache.days };
-  codexWorkloadTurns.value = (workload.turns || []).filter(turn => isCodexTurnActiveAfter(turn, todayStartMs));
-  codexWorkloadLoaded.value = true;
-};
-
-const refreshStandaloneCodexWorkloadSource = async (
-  cache: CodexWorkloadStatsCache,
-  todayStartMs: number,
-) => {
-  const deviceCache = cache.devices[CODEX_LOCAL_WORKLOAD_CACHE_DEVICE_ID] ?? {
-    cachedThrough: '',
-    days: {},
-    updatedAt: 0,
-  };
-  cache.devices[CODEX_LOCAL_WORKLOAD_CACHE_DEVICE_ID] = deviceCache;
-  const requestStartMs = resolveCodexCacheRequestStartAt(deviceCache, todayStartMs);
-  const workload = await fetchLocalCodexWorkload(
-    {
-      startAt: requestStartMs === undefined ? undefined : requestStartMs / 1000,
-      compact: true,
-      includeSegments: false,
-      historicalDaySummaryBefore: todayStartMs / 1000,
-    }
-  );
-  const historicalDays = extractHistoricalCodexWorkloadDays(workload, requestStartMs, todayStartMs);
-  mergeCodexHistoricalDeviceDays(
-    deviceCache,
-    historicalDays,
-    requestStartMs,
-    todayStartMs,
-    toDateStr(new Date(todayStartMs - 1))
-  );
-  return {
-    deviceCache,
-    workload,
-  };
-};
-
-const codexDynamicSecondsByDay = computed(() => (
-  aggregateCodexTurnsByDay(codexWorkloadTurns.value, getCodexTodayStartMs())
-));
-
-const codexSecondsByDay = computed(() => {
-  const map = new Map<string, number>(
-    Object.entries(codexHistoricalSecondsByDay.value)
-  );
-  for (const [dateKey, seconds] of codexDynamicSecondsByDay.value.entries()) {
-    map.set(dateKey, (map.get(dateKey) || 0) + seconds);
-  }
-  return map;
-});
-
-const codexSecondsByMonth = computed(() => {
-  const map = new Map<string, number>();
-  for (const [dateKey, seconds] of codexSecondsByDay.value.entries()) {
+  for (const [dateKey, seconds] of lingnetSecondsByDay.value.entries()) {
     const monthKey = dateKey.slice(0, 7);
     map.set(monthKey, (map.get(monthKey) || 0) + seconds);
   }
   return map;
 });
 
-const getCodexSecondsForDate = (date: Date) => codexSecondsByDay.value.get(toDateStr(date)) || 0;
-const getCodexSecondsForYearMonth = (year: number, monthIndex: number) => (
-  codexSecondsByMonth.value.get(`${year}-${pad2(monthIndex + 1)}`) || 0
+const getLingnetSecondsForDate = (date: Date) => lingnetSecondsByDay.value.get(toDateStr(date)) || 0;
+const getLingnetSecondsForYearMonth = (year: number, monthIndex: number) => (
+  lingnetSecondsByMonth.value.get(`${year}-${pad2(monthIndex + 1)}`) || 0
 );
 
-const shouldShowCodexHours = (seconds: number) => Math.round(seconds / CODEX_WORKLOAD_HOUR_SECONDS) > 0;
-const formatCodexHours = (seconds: number) => `${Math.round(seconds / CODEX_WORKLOAD_HOUR_SECONDS)}h`;
-const getCodexHoursTitle = (seconds: number) => {
+const shouldShowLingnetHours = (seconds: number) => Math.round(seconds / LINGNET_WORKLOAD_HOUR_SECONDS) > 0;
+const formatLingnetHours = (seconds: number) => `${Math.round(seconds / LINGNET_WORKLOAD_HOUR_SECONDS)}h`;
+const getLingnetHoursTitle = (seconds: number) => {
   const minutes = Math.round(seconds / 60);
-  const sourceText = codexWorkloadLoaded.value ? '来自 Codex workload' : '正在读取 Codex workload';
-  return `Codex 工作约 ${formatCodexHours(seconds)}（${minutes} 分钟，${sourceText}）`;
+  const sourceText = lingnetWorkloadLoaded.value ? '来自灵网运行记录' : '正在读取灵网运行记录';
+  return `灵网运行约 ${formatLingnetHours(seconds)}（${minutes} 分钟，${sourceText}）`;
 };
-const shouldShowCodexDailyMetric = (date: Date) => shouldShowCodexHours(getCodexSecondsForDate(date));
-const formatCodexDailyMetric = (date: Date) => formatCodexHours(getCodexSecondsForDate(date));
-const getCodexDailyMetricTitle = (date: Date) => getCodexHoursTitle(getCodexSecondsForDate(date));
-const codexWorkloadStatusText = computed(() => {
-  if (!showCodexWorkload.value) return '';
-  if (codexWorkloadError.value) {
-    return userStore.isAuthenticated ? 'Codex统计读取失败' : '登录后显示Codex统计';
+const shouldShowLingnetDailyMetric = (date: Date) => shouldShowLingnetHours(getLingnetSecondsForDate(date));
+const formatLingnetDailyMetric = (date: Date) => formatLingnetHours(getLingnetSecondsForDate(date));
+const getLingnetDailyMetricTitle = (date: Date) => getLingnetHoursTitle(getLingnetSecondsForDate(date));
+const lingnetWorkloadStatusText = computed(() => {
+  if (!showLingnetWorkload.value) return '';
+  if (lingnetWorkloadError.value) {
+    return userStore.isAuthenticated ? '灵网统计读取失败' : '登录后显示灵网统计';
   }
   return '';
 });
-const codexWorkloadStatusType = computed(() => (
-  codexWorkloadError.value && userStore.isAuthenticated ? 'warning' : 'info'
+const lingnetWorkloadStatusType = computed(() => (
+  lingnetWorkloadError.value && userStore.isAuthenticated ? 'warning' : 'info'
 ));
 
-const getVolumeNoteScore = (note: NoteNode) => {
-  return getNoteScoreMeta(note).volumeScore;
-};
 
-const REPRESENTATIVE_POOL_LIMIT = 100;
 
 type RepresentativeBucket = {
   totalCount: number;
@@ -2333,57 +1910,35 @@ const createRepresentativeBucket = (): RepresentativeBucket => ({
 
 const compareNoteTimeAsc = (a: NoteNode, b: NoteNode) => getNoteTime(a) - getNoteTime(b);
 
-const compareYearRepresentativePriority = (a: NoteNode, b: NoteNode) => {
-  const scoreDiff = getYearNoteScore(b) - getYearNoteScore(a);
-  if (scoreDiff !== 0) return scoreDiff;
-  return compareNoteTimeAsc(a, b);
-};
-
-const compareVolumeRepresentativePriority = (a: NoteNode, b: NoteNode) => {
-  const scoreDiff = getVolumeNoteScore(b) - getVolumeNoteScore(a);
-  if (scoreDiff !== 0) return scoreDiff;
-  return compareNoteTimeAsc(a, b);
-};
+const compareYearRepresentativePriority = (a: NoteNode, b: NoteNode) => Number(b.weight || 0) - Number(a.weight || 0);
+const compareVolumeRepresentativePriority = compareYearRepresentativePriority;
 
 const isPreferredVolumeNote = (note: NoteNode) => (
   Number(toRaw(note).weight || 0) > 0 || Boolean(getNoteScoreMeta(note).sourceKind)
 );
 
-const insertRepresentativeCandidate = (
-  rankedNotes: NoteNode[],
-  note: NoteNode,
-  compare: (a: NoteNode, b: NoteNode) => number,
-  limit = REPRESENTATIVE_POOL_LIMIT
-) => {
-  const insertAt = rankedNotes.findIndex(existing => compare(note, existing) < 0);
-  if (insertAt >= 0) {
-    rankedNotes.splice(insertAt, 0, note);
-    if (rankedNotes.length > limit) rankedNotes.pop();
-    return;
-  }
-  if (rankedNotes.length < limit) rankedNotes.push(note);
-};
-
 const addRepresentativeNote = (
   bucket: RepresentativeBucket,
   note: NoteNode,
-  compare: (a: NoteNode, b: NoteNode) => number,
+  _compare: (a: NoteNode, b: NoteNode) => number,
   options: { preferred?: boolean; document?: boolean } = {}
 ) => {
+  if (Number(note.weight || 0) < 1) return;
   bucket.totalCount += 1;
-  insertRepresentativeCandidate(bucket.rankedNotes, note, compare);
+  // 先保留轻量候选；最终统一取样，避免预裁剪丢失后期节点。
+  bucket.rankedNotes.push(note);
   if (options.preferred) {
     bucket.preferredCount += 1;
-    insertRepresentativeCandidate(bucket.preferredRankedNotes, note, compare);
+    bucket.preferredRankedNotes.push(note);
   }
   if (options.document) {
     bucket.documentCount += 1;
-    insertRepresentativeCandidate(bucket.documentRankedNotes, note, compare);
+    bucket.documentRankedNotes.push(note);
   }
 };
 
-const takeRepresentativeNotes = (rankedNotes: NoteNode[], limit: number) => (
-  rankedNotes.slice(0, limit).sort(compareNoteTimeAsc)
+const takeRepresentativeNotes = (notes: NoteNode[], limit: number, compare = compareYearRepresentativePriority) => (
+  selectCalendarRepresentatives(notes, limit, compare, compareNoteTimeAsc, getNoteTime)
 );
 
 const monthLabels = Array.from({ length: 12 }, (_, index) => `${index + 1}月`);
@@ -2542,7 +2097,7 @@ type YearMonthSummary = {
   totalCount: number;
   visibleNotes: NoteNode[];
   hiddenCount: number;
-  codexSeconds: number;
+  lingnetSeconds: number;
   isCurrentMonth: boolean;
   isSparse: boolean;
 };
@@ -2570,7 +2125,7 @@ const yearMonthSummaries = computed<YearMonthSummary[]>(() => {
     return Array.from({ length: 12 }, (_, monthIndex) => {
       const summaryBucket = getCalendarSummaryBucket(getYearSummaryBucketKey(currentYear.value, monthIndex));
       const totalCount = summaryBucket?.total_nodes ?? 0;
-      const visible = (summaryBucket?.nodes || []).slice(0, yearMonthVisibleLimit.value);
+      const visible = takeRepresentativeNotes(summaryBucket?.nodes || [], Math.max(yearMonthVisibleLimit.value, summaryBucket?.nodes.length || 0));
       return {
         monthIndex,
         monthLabel: monthLabels[monthIndex] || `${monthIndex + 1}月`,
@@ -2578,7 +2133,7 @@ const yearMonthSummaries = computed<YearMonthSummary[]>(() => {
         totalCount,
         visibleNotes: visible,
         hiddenCount: Math.max(0, totalCount - visible.length),
-        codexSeconds: getCodexSecondsForYearMonth(currentYear.value, monthIndex),
+        lingnetSeconds: getLingnetSecondsForYearMonth(currentYear.value, monthIndex),
         isCurrentMonth: currentYear.value === now.getFullYear() && monthIndex === now.getMonth(),
         isSparse: totalCount > 0 && totalCount <= YEAR_MONTH_SPARSE_TOTAL_LIMIT
       };
@@ -2586,7 +2141,7 @@ const yearMonthSummaries = computed<YearMonthSummary[]>(() => {
   }
   return yearMonthRepresentativeBuckets.value.map((bucket, monthIndex) => {
     const totalCount = bucket.totalCount;
-    const visible = takeRepresentativeNotes(bucket.rankedNotes, yearMonthVisibleLimit.value);
+    const visible = takeRepresentativeNotes(bucket.rankedNotes, bucketVisibleLimit(getYearSummaryBucketKey(currentYear.value, monthIndex), yearMonthVisibleLimit.value));
 
     return {
       monthIndex,
@@ -2595,7 +2150,7 @@ const yearMonthSummaries = computed<YearMonthSummary[]>(() => {
       totalCount,
       visibleNotes: visible,
       hiddenCount: Math.max(0, totalCount - visible.length),
-      codexSeconds: getCodexSecondsForYearMonth(currentYear.value, monthIndex),
+      lingnetSeconds: getLingnetSecondsForYearMonth(currentYear.value, monthIndex),
       isCurrentMonth: currentYear.value === now.getFullYear() && monthIndex === now.getMonth(),
       isSparse: totalCount > 0 && totalCount <= YEAR_MONTH_SPARSE_TOTAL_LIMIT
     };
@@ -2604,9 +2159,9 @@ const yearMonthSummaries = computed<YearMonthSummary[]>(() => {
 
 const yearVisibleNoteCount = computed(() => yearMonthSummaries.value.reduce((sum, month) => sum + month.totalCount, 0));
 const yearDisplayedNoteCount = computed(() => yearMonthSummaries.value.reduce((sum, month) => sum + month.visibleNotes.length, 0));
-const yearHiddenNoteCount = computed(() => Math.max(0, yearVisibleNoteCount.value - yearDisplayedNoteCount.value));
 
 type VolumeMonthSummary = {
+  hiddenCount: number;
   monthIndex: number;
   monthLabel: string;
   visibleNotes: NoteNode[];
@@ -2732,17 +2287,18 @@ const volumeYearMonthRepresentativeBuckets = computed(() => {
   return bucketsByYear;
 });
 
-const buildVolumeMonthSummaries = (monthBuckets: RepresentativeBucket[]) => (
+const buildVolumeMonthSummaries = (monthBuckets: RepresentativeBucket[], year: number) => (
   monthBuckets.flatMap((bucket, monthIndex) => {
     if (bucket.totalCount === 0) return [];
 
-    const source = bucket.preferredCount > 0 ? bucket.preferredRankedNotes : bucket.rankedNotes;
-    const visibleNotes = takeRepresentativeNotes(source, volumeMonthVisibleLimit.value);
+    const source = bucket.rankedNotes;
+    const visibleNotes = takeRepresentativeNotes(source, bucketVisibleLimit(getVolumeSummaryBucketKey(currentVolume.value.id, year, monthIndex), volumeMonthVisibleLimit.value), compareVolumeRepresentativePriority);
 
     if (visibleNotes.length === 0) return [];
     return [{
       monthIndex,
       monthLabel: `${pad2(monthIndex + 1)}月`,
+      hiddenCount: Math.max(0, bucket.totalCount - visibleNotes.length),
       visibleNotes
     }];
   })
@@ -2767,15 +2323,16 @@ const volumeYearSummaries = computed<VolumeYearSummary[]>(() => {
         ? Array.from({ length: 12 }, (_, monthIndex) => {
           const summaryBucket = getCalendarSummaryBucket(getVolumeSummaryBucketKey(currentVolume.value.id, year, monthIndex));
           if (!summaryBucket?.total_nodes) return null;
-          const visibleNotes = summaryBucket.nodes.slice(0, volumeMonthVisibleLimit.value);
+          const visibleNotes = takeRepresentativeNotes(summaryBucket.nodes, Math.max(volumeMonthVisibleLimit.value, summaryBucket.nodes.length), compareVolumeRepresentativePriority);
           if (visibleNotes.length === 0) return null;
           return {
             monthIndex,
             monthLabel: `${pad2(monthIndex + 1)}月`,
+            hiddenCount: Math.max(0, summaryBucket.total_nodes - visibleNotes.length),
             visibleNotes,
           };
         }).filter((month): month is VolumeMonthSummary => Boolean(month))
-        : buildVolumeMonthSummaries(monthBuckets || []),
+        : buildVolumeMonthSummaries(monthBuckets || [], year),
       isCurrentYear: year === now.getFullYear()
     };
   });
@@ -2846,11 +2403,11 @@ const eraVolumeSummaries = computed<EraVolumeSummary[]>(() => {
       const totalCount = summaryBucket?.total_nodes ?? bucket?.totalCount ?? 0;
       if (!title && !totalCount) continue;
 
-      const source = bucket && bucket.documentCount > 0 ? bucket.documentRankedNotes : (bucket?.rankedNotes || []);
-      const candidateCount = summaryBucket?.total_nodes ?? (bucket && bucket.documentCount > 0 ? bucket.documentCount : (bucket?.totalCount || 0));
+      const source = bucket?.rankedNotes || [];
+      const candidateCount = totalCount;
       const visibleYearNotes = summaryBucket
-        ? summaryBucket.nodes.slice(0, eraYearVisibleLimit.value)
-        : takeRepresentativeNotes(source, eraYearVisibleLimit.value);
+        ? takeRepresentativeNotes(summaryBucket.nodes, Math.max(eraYearVisibleLimit.value, summaryBucket.nodes.length), compareVolumeRepresentativePriority)
+        : takeRepresentativeNotes(source, bucketVisibleLimit(getEraSummaryBucketKey(volume.id, year), eraYearVisibleLimit.value), compareVolumeRepresentativePriority);
 
       years.push({
         year,
@@ -2886,17 +2443,9 @@ const formatYearEventTitle = (note: NoteNode) => {
   return title.replace(/^w\d{6}\s*[:：]\s*/i, '').trim() || title;
 };
 
-const getYearEventTitle = (note: NoteNode) => {
-  const date = new Date(getNoteTime(note));
-  const progress = getNoteProgressPercent(note);
-  const parts = [
-    `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`,
-    note.title || '无标题',
-    `权重 ${note.weight || 0}`
-  ];
-  if (progress !== null) parts.push(`进度 ${progress}%`);
-  return parts.join(' · ');
-};
+const getYearEventTitle = (note: NoteNode) => (
+  `${note.title?.trim() || '无标题'}\n权重：${note.weight || 0}`
+);
 
 const getYearEventStyle = (note: NoteNode) => {
   const style = getNoteRenderMeta(note).displayStyle;
@@ -3050,6 +2599,7 @@ const buildCalendarProgram = () => {
     ...base,
     rules: [
       ...base.rules,
+      ...(calendarScale.value !== 'month' ? [{ action: 'filter' as const, matcher: { kind: 'field' as const, field: 'weight', op: 'gte', value: 1 } }] : []),
       ...fixedRules
     ]
   };
@@ -3095,11 +2645,12 @@ const buildCalendarSummaryRequest = (query: NoteProgramRequest): NoteCalendarSum
       },
     },
   };
-  const limit = REPRESENTATIVE_POOL_LIMIT;
+  const limit = activeMonthVisibleLimit.value;
   if (calendarScale.value === 'year') {
     return {
       query: summaryQuery,
       include_flat_nodes: false,
+      compact: true,
       buckets: Array.from({ length: 12 }, (_, monthIndex) => {
         const start = new Date(currentYear.value, monthIndex, 1).getTime();
         const end = new Date(currentYear.value, monthIndex + 1, 1).getTime() - 1;
@@ -3117,6 +2668,7 @@ const buildCalendarSummaryRequest = (query: NoteProgramRequest): NoteCalendarSum
     return {
       query: summaryQuery,
       include_flat_nodes: false,
+      compact: true,
       buckets: volumeYears.value.flatMap(year => (
         Array.from({ length: 12 }, (_, monthIndex) => {
           const monthStart = new Date(year, monthIndex, 1).getTime();
@@ -3138,6 +2690,7 @@ const buildCalendarSummaryRequest = (query: NoteProgramRequest): NoteCalendarSum
   return {
     query: summaryQuery,
     include_flat_nodes: false,
+    compact: true,
     buckets: calendarVolumeRanges.value.flatMap(volume => {
       const start = new Date(volume.startTs);
       const end = new Date(volume.endTs - 1);
@@ -3161,6 +2714,42 @@ const buildCalendarSummaryRequest = (query: NoteProgramRequest): NoteCalendarSum
   };
 };
 
+const loadingMoreBuckets = ref(new Set<string>());
+const expandedBucketLimits = ref<Record<string, number>>({});
+const bucketVisibleLimit = (key: string, base: number) => Math.max(base, expandedBucketLimits.value[key] || 0);
+
+/** 只请求当前分组未展示的下一批；已有节点保持不变，展开结果一起进入缓存。 */
+const loadMoreCalendarBucket = async (bucketKey: string) => {
+  if (loadingMoreBuckets.value.has(bucketKey)) return;
+  const request = buildCalendarSummaryRequest(buildCalendarQueryRequest());
+  const bucket = request?.buckets.find(item => item.key === bucketKey);
+  const current = getCalendarSummaryBucket(bucketKey);
+  if (!request) {
+    expandedBucketLimits.value[bucketKey] = bucketVisibleLimit(bucketKey, activeMonthVisibleLimit.value) + activeMonthVisibleLimit.value;
+    return;
+  }
+  if (!bucket || !current) return;
+  const key = calendarSummaryKey.value;
+  const revision = calendarCacheRevision;
+  loadingMoreBuckets.value.add(bucketKey);
+  try {
+    const response = await fetchNoteCalendarSummary({ ...request, buckets: [{ ...bucket,
+      exclude_ids: current.nodes.map(note => note.id),
+    }] });
+    if (revision !== calendarCacheRevision || calendarSummaryKey.value !== key) return;
+    const extra = response.buckets[0];
+    if (!extra) return;
+    const nodes = new Map(current.nodes.map(note => [String(note.id), note]));
+    for (const note of extra.nodes) nodes.set(String(note.id), note);
+    calendarSummaryBuckets.value[bucketKey] = { total_nodes: extra.total_nodes, nodes: [...nodes.values()] };
+    const buckets = Object.entries(calendarSummaryBuckets.value).map(([key, bucket]) => ({key, ...bucket}));
+    rememberCalendarSummary(key, request, { buckets, nodes: [], total_nodes: buckets.reduce((sum,b) => sum+b.total_nodes,0) });
+  } catch (error) {
+    console.error('加载更多日历节点失败', error);
+    ElMessage.error('加载失败，请重试');
+  } finally { loadingMoreBuckets.value.delete(bucketKey); }
+};
+
 const getCalendarQueryCacheKey = (request: NoteProgramRequest) => JSON.stringify({
   scale: calendarScale.value,
   request,
@@ -3171,35 +2760,17 @@ const getCalendarSummaryCacheKey = (request: NoteCalendarSummaryRequest) => JSON
   request,
 });
 
-const rememberCalendarQuery = (
-  key: string,
-  request: NoteProgramRequest,
-  response: NoteProgramResponse,
-) => {
-  if (calendarQueryCache.has(key)) calendarQueryCache.delete(key);
+const rememberCalendarQuery = (key: string, request: NoteProgramRequest, response: NoteProgramResponse) => {
   calendarQueryCache.set(key, { request, response, cachedAt: Date.now() });
-  while (calendarQueryCache.size > CALENDAR_QUERY_CACHE_LIMIT) {
-    const firstKey = calendarQueryCache.keys().next().value;
-    if (!firstKey) break;
-    calendarQueryCache.delete(firstKey);
-  }
 };
-
-const rememberCalendarSummary = (
-  key: string,
-  request: NoteCalendarSummaryRequest,
-  response: CalendarSummaryCacheEntry['response'],
-) => {
-  if (calendarSummaryCache.has(key)) calendarSummaryCache.delete(key);
+const rememberCalendarSummary = (key: string, request: NoteCalendarSummaryRequest, response: CalendarSummaryCacheEntry['response']) => {
   calendarSummaryCache.set(key, { request, response, cachedAt: Date.now() });
-  while (calendarSummaryCache.size > CALENDAR_QUERY_CACHE_LIMIT) {
-    const firstKey = calendarSummaryCache.keys().next().value;
-    if (!firstKey) break;
-    calendarSummaryCache.delete(firstKey);
-  }
 };
 
 const clearCalendarQueryCache = () => {
+  ++calendarCacheRevision;
+  ++latestCalendarLoad;
+  calendarSummaryInFlight.clear();
   calendarQueryCache.clear();
   calendarSummaryCache.clear();
   calendarBackgroundRefreshKeys.clear();
@@ -3214,6 +2785,9 @@ const queueCalendarBackgroundRefresh = (key: string) => {
   calendarBackgroundRefreshKeys.add(key);
   void nextTick(async () => {
     try {
+      const current = buildCalendarQueryRequest();
+      const summary = buildCalendarSummaryRequest(current);
+      if ((summary ? getCalendarSummaryCacheKey(summary) : getCalendarQueryCacheKey(current)) !== key) return;
       await refreshData({ silent: true, skipCache: true, background: true });
     } finally {
       calendarBackgroundRefreshKeys.delete(key);
@@ -3222,72 +2796,70 @@ const queueCalendarBackgroundRefresh = (key: string) => {
 };
 
 const refreshData = async (options: CalendarRefreshOptions = {}) => {
+  const token = ++latestCalendarLoad;
+  const revision = calendarCacheRevision;
   const perfStartedAt = calendarPerfEnabled ? performance.now() : 0;
   const request = buildCalendarQueryRequest();
-  const cacheKey = getCalendarQueryCacheKey(request);
   const summaryRequest = buildCalendarSummaryRequest(request);
+  const cacheKey = summaryRequest ? getCalendarSummaryCacheKey(summaryRequest) : getCalendarQueryCacheKey(request);
   let usedCache = false;
-  if (!options.background) {
-    loading.value = true;
-  }
   try {
     if (summaryRequest) {
-      const summaryCacheKey = getCalendarSummaryCacheKey(summaryRequest);
-      const cachedSummary = calendarSummaryCache.get(summaryCacheKey);
-      if (!options.skipCache && cachedSummary) {
-        if (Date.now() - cachedSummary.cachedAt <= CALENDAR_QUERY_CACHE_TTL_MS) {
-          noteStore.applyQueryResponseToTab(props.tabId, cachedSummary.request.query, {
-            nodes: cachedSummary.response.nodes,
-            edges: [],
-            total_nodes: cachedSummary.response.total_nodes,
-            total_edges: 0,
-          });
-          applyCalendarSummaryBuckets(summaryCacheKey, cachedSummary.response.buckets);
-          usedCache = true;
-          queueCalendarBackgroundRefresh(summaryCacheKey);
-          return;
-        }
-        calendarSummaryCache.delete(summaryCacheKey);
-      }
-
-      const summaryResult = await noteStore.queryNoteCalendarSummaryForTab(props.tabId, summaryRequest);
-      if (summaryResult?.data) {
-        rememberCalendarSummary(summaryCacheKey, summaryRequest, summaryResult.data);
-        applyCalendarSummaryBuckets(summaryCacheKey, summaryResult.data.buckets);
-        if (!options.silent) {
-          ElMessage.success('已刷新');
-        }
-        return;
-      }
-    }
-
-    const cached = calendarQueryCache.get(cacheKey);
-    if (!options.skipCache && cached) {
-      if (Date.now() - cached.cachedAt <= CALENDAR_QUERY_CACHE_TTL_MS) {
-        noteStore.applyQueryResponseToTab(props.tabId, cached.request, cached.response);
-        clearCalendarSummary();
+      const cached = options.skipCache ? undefined : calendarSummaryCache.get(cacheKey);
+      if (cached) {
+        applyCalendarSummaryBuckets(cacheKey, cached.response.buckets);
         usedCache = true;
-        queueCalendarBackgroundRefresh(cacheKey);
+        if (Date.now() - cached.cachedAt > CALENDAR_QUERY_CACHE_TTL_MS) queueCalendarBackgroundRefresh(cacheKey);
         return;
       }
-      calendarQueryCache.delete(cacheKey);
+      if (!options.background) loading.value = true;
+      let pending = calendarSummaryInFlight.get(cacheKey);
+      if (!pending) {
+        pending = fetchNoteCalendarSummary(summaryRequest);
+        calendarSummaryInFlight.set(cacheKey, pending);
+      }
+      let response: CalendarSummaryCacheEntry['response'];
+      try { response = await pending; }
+      finally { if (calendarSummaryInFlight.get(cacheKey) === pending) calendarSummaryInFlight.delete(cacheKey); }
+      if (revision !== calendarCacheRevision) return;
+      rememberCalendarSummary(cacheKey, summaryRequest, response);
+      if (token !== latestCalendarLoad) return;
+      applyCalendarSummaryBuckets(cacheKey, response.buckets);
+    } else {
+      const cached = options.skipCache ? undefined : calendarQueryCache.get(cacheKey);
+      if (cached) {
+        noteStore.applyQueryResponseToTab(props.tabId, cached.request, cached.response);
+        clearCalendarSummary(); usedCache = true;
+        if (Date.now() - cached.cachedAt > CALENDAR_QUERY_CACHE_TTL_MS) queueCalendarBackgroundRefresh(cacheKey);
+        return;
+      }
+      if (!options.background) loading.value = true;
+      const result = await noteStore.queryNoteProgramForTab(props.tabId, request);
+      if (result?.data) {
+        rememberCalendarQuery(cacheKey, request, result.data);
+        if (token === latestCalendarLoad) clearCalendarSummary();
+      }
     }
-
-    const result = await noteStore.queryNoteProgramForTab(props.tabId, request);
-    if (result?.data) {
-      clearCalendarSummary();
-      rememberCalendarQuery(cacheKey, request, result.data);
-    }
-    if (!options.silent) {
-      ElMessage.success('已刷新');
-    }
+    if (!options.silent && token === latestCalendarLoad) ElMessage.success('已刷新');
+  } catch (error) {
+    if (token === latestCalendarLoad && !options.background) ElMessage.error('日历加载失败，请稍后重试');
+    console.warn('Calendar query failed', error);
   } finally {
-    if (!options.background) {
-      loading.value = false;
-    }
+    if (token === latestCalendarLoad) loading.value = false;
     logCalendarPerf(usedCache ? 'refreshData(cache-hit)' : 'refreshData(query-program)', perfStartedAt);
   }
 };
+
+watch(cacheOwner, owner => {
+  ++latestCalendarLoad;
+  ++calendarCacheRevision;
+  calendarSummaryInFlight.clear();
+  calendarQueryCache = createCalendarDataCache<CalendarQueryCacheEntry>(`notes.calendar.data.v5:${owner}`);
+  calendarSummaryCache = createCalendarDataCache<CalendarSummaryCacheEntry>(`notes.calendar.summary.v5:${owner}`);
+  clearCalendarSummary();
+  scheduleCalendarRefresh();
+});
+watch(activeMonthVisibleLimit, () => { if (calendarScale.value !== 'month') scheduleCalendarRefresh(); });
 
 const applyViewProgram = () => {
   viewProgram.value = cloneNoteProgramChannel(viewProgram.value);
@@ -3300,6 +2872,7 @@ const resetViewProgram = () => {
 const handleNoteUpdate = () => {
   clearCalendarQueryCache();
   clearCalendarRenderCaches();
+  if (calendarScale.value !== 'month') scheduleCalendarRefresh();
 };
 
 const handleNoteDelete = (noteId: string) => {
@@ -3332,11 +2905,9 @@ onMounted(() => {
   if (calendarScale.value !== 'month') {
     void loadYearMonthMemos();
   }
-  if (showCodexWorkload.value) {
-    const codexWorkloadCache = loadCodexWorkloadStatsCache();
-    applyCachedCodexWorkloadSnapshot(codexWorkloadCache);
+  if (showLingnetWorkload.value) {
     if (isActive.value) {
-      scheduleCodexWorkloadRefresh(codexWorkloadCache);
+      scheduleLingnetWorkloadRefresh();
     } else {
       inactiveCalendarRefreshPending = true;
     }
@@ -3357,9 +2928,9 @@ onBeforeUnmount(() => {
     clearTimeout(scheduledCalendarRefreshTimer);
     scheduledCalendarRefreshTimer = null;
   }
-  if (scheduledCodexWorkloadRefreshTimer !== null) {
-    clearTimeout(scheduledCodexWorkloadRefreshTimer);
-    scheduledCodexWorkloadRefreshTimer = null;
+  if (scheduledLingnetWorkloadRefreshTimer !== null) {
+    clearTimeout(scheduledLingnetWorkloadRefreshTimer);
+    scheduledLingnetWorkloadRefreshTimer = null;
   }
   window.removeEventListener('click', closeContextMenus);
   window.removeEventListener('keydown', handleCalendarMenuKeydown);
@@ -3407,32 +2978,33 @@ watch(viewProgram, (value) => {
   noteStore.updateTabViewState(props.tabId, {
     viewProgram: normalizeNoteProgramChannel(value)
   });
+  if (calendarScale.value !== 'month') scheduleCalendarRefresh();
 }, { deep: true });
 
 watch(() => userStore.isAuthenticated, (isAuthenticated) => {
-  if (!showCodexWorkload.value) return;
+  if (!showLingnetWorkload.value) return;
   if (!isActive.value) {
     inactiveCalendarRefreshPending = true;
     return;
   }
   if (isAuthenticated) {
-    scheduleCodexWorkloadRefresh();
+    scheduleLingnetWorkloadRefresh();
   } else {
-    if (scheduledCodexWorkloadRefreshTimer !== null) {
-      clearTimeout(scheduledCodexWorkloadRefreshTimer);
-      scheduledCodexWorkloadRefreshTimer = null;
+    if (scheduledLingnetWorkloadRefreshTimer !== null) {
+      clearTimeout(scheduledLingnetWorkloadRefreshTimer);
+      scheduledLingnetWorkloadRefreshTimer = null;
     }
-    codexWorkloadTurns.value = [];
-    applyCachedCodexWorkloadSnapshot(loadCodexWorkloadStatsCache());
-    codexWorkloadError.value = '';
+    latestLingnetWorkloadRequestId += 1;
+    lingnetHistoricalSecondsByDay.value = {};
+    lingnetWorkloadError.value = '';
   }
 });
 
 watch(isActive, (active) => {
   if (!active) {
-    if (scheduledCodexWorkloadRefreshTimer !== null) {
-      clearTimeout(scheduledCodexWorkloadRefreshTimer);
-      scheduledCodexWorkloadRefreshTimer = null;
+    if (scheduledLingnetWorkloadRefreshTimer !== null) {
+      clearTimeout(scheduledLingnetWorkloadRefreshTimer);
+      scheduledLingnetWorkloadRefreshTimer = null;
     }
     return;
   }
@@ -3442,8 +3014,8 @@ watch(isActive, (active) => {
   } else if (noteStore.getTabNotes(props.tabId).length === 0) {
     void refreshData({ silent: true });
   }
-  if (showCodexWorkload.value && !codexWorkloadLoaded.value) {
-    scheduleCodexWorkloadRefresh();
+  if (showLingnetWorkload.value) {
+    scheduleLingnetWorkloadRefresh();
   }
 });
 
@@ -3961,6 +3533,7 @@ watch(isActive, (active) => {
 }
 
 .year-month-table {
+  position: relative;
   flex: none;
   min-height: 0;
   overflow: visible;
@@ -3978,8 +3551,10 @@ watch(isActive, (active) => {
   border-bottom: none;
 }
 
-.month-label-resizer{position:absolute;right:0;top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none;user-select:none;z-index:1}
-.month-label-resizer:hover,.month-label-resizer:focus-visible{background:#409eff44;outline:none}
+.month-label-resizer{position:absolute;left:min(var(--month-label-width,118px),50%);transform:translateX(-100%);top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none;user-select:none;z-index:1}
+.month-label-resizer:hover,.month-label-resizer:focus-visible,.year-month-table.is-resizing .month-label-resizer{background:#409eff44;outline:none}
+.month-label-resizer::after{content:"";position:absolute;right:0;top:0;bottom:0;width:2px;background:var(--el-color-primary,#409eff);opacity:0}
+.month-label-resizer:hover::after,.month-label-resizer:focus-visible::after,.year-month-table.is-resizing .month-label-resizer::after{opacity:1}
 .year-month-row.is-current-month .year-month-label {
   background: #ecf5ff;
 }
@@ -4100,7 +3675,7 @@ watch(isActive, (active) => {
   padding: 0 5px;
   cursor: pointer;
   overflow: hidden;
-  line-height: 1;
+  line-height: 1.4;
   font-size: 12px;
   font-family: inherit;
 }
@@ -4126,16 +3701,15 @@ watch(isActive, (active) => {
   overflow: hidden;
   text-overflow: clip;
   white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  height: 100%;
+  display: block;
+  line-height: 1.4;
 }
 
 .year-event-progress {
   position: absolute;
   left: 6px;
   right: 6px;
-  bottom: 3px;
+  bottom: 0;
   height: 2px;
   background: rgba(144, 147, 153, 0.18);
 }
@@ -4282,7 +3856,7 @@ watch(isActive, (active) => {
   max-width: calc(100% - 34px);
 }
 
-.codex-hours {
+.lingnet-hours {
   flex: none;
   color: #168466;
   font-size: 11px;
@@ -4291,7 +3865,7 @@ watch(isActive, (active) => {
   white-space: nowrap;
 }
 
-.year-month-codex-hours {
+.year-month-lingnet-hours {
   font-size: 12px;
 }
 

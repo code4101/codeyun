@@ -1669,52 +1669,36 @@ def _matches_mapping_rule(note: Any, rule: NoteFilterRule) -> bool:
     return True
 
 
-def _score_note_calendar_mapping(note: Any, *, volume: bool) -> float:
-    weight = float(note.get("weight") or 0)
-    stage = str(note.get("lifecycle_stage") or note.get("node_status") or "").lower()
-    stage_score = 1.0 if stage in {"done", "predone"} else 0.8 if stage == "doing" else 0.4 if stage == "todo" else 0.0
-    year_score = weight * 10 + stage_score
-    if not volume:
-        return year_score
+def _select_calendar_summary_candidates(candidates, limit):
+    """权重优先；溢出的同权重组按时间跨度均匀取样，不截断年初数据。
 
-    source_kind = str(_get_note_mapping_custom_field(note, "source_kind") or "")
-    source_boost = 0
-    if "chapter" in source_kind or "section" in source_kind:
-        source_boost = 80
-    elif "week" in source_kind:
-        source_boost = 50
-    elif "child" in source_kind:
-        source_boost = 35
-    elif "day_group" in source_kind:
-        source_boost = 16
-    form_boost = 8 if note.get("note_form") == "document" else 0
-    return year_score + weight * 12 + source_boost + form_boost
-
-
-def _is_preferred_calendar_mapping(note: Any) -> bool:
-    return float(note.get("weight") or 0) > 0 or bool(_get_note_mapping_custom_field(note, "source_kind"))
-
-
-def _insert_calendar_summary_candidate(
-    candidates: list[tuple[float, float, Any]],
-    item: tuple[float, float, Any],
-    *,
-    limit: int,
-) -> None:
-    score, start_at, _note = item
-    insert_at = next(
-        (
-            index for index, (existing_score, existing_start_at, _existing_note) in enumerate(candidates)
-            if score > existing_score or (score == existing_score and start_at < existing_start_at)
-        ),
-        -1,
-    )
-    if insert_at >= 0:
-        candidates.insert(insert_at, item)
-        if len(candidates) > limit:
-            candidates.pop()
-    elif len(candidates) < limit:
-        candidates.append(item)
+    只保留扫描阶段的轻量映射，确定代表项后才加载完整节点。
+    """
+    groups = {}
+    for item in candidates:
+        groups.setdefault(float(item[2].get("weight") or 0), []).append(item)
+    selected = []
+    for weight in sorted(groups, reverse=True):
+        group = sorted(groups[weight], key=lambda item: (item[1], str(item[2].get("id") or "")))
+        remaining = limit - len(selected)
+        if remaining <= 0:
+            break
+        if len(group) <= remaining:
+            selected.extend(group)
+            continue
+        first, last = group[0][1], group[-1][1]
+        lower = 0
+        for slot in range(remaining):
+            # 单个名额取时间中点；多个名额覆盖首尾。相同时间退化为均匀序号。
+            fraction = slot / (remaining - 1) if remaining > 1 else 0.5
+            target = first + (last - first) * fraction
+            upper = len(group) - (remaining - slot)
+            index = min(range(lower, upper + 1), key=lambda i:
+                (abs(group[i][1] - target) if last > first else abs(i - (len(group)-1)*fraction), i))
+            selected.append(group[index])
+            lower = index + 1
+        break
+    return sorted(selected, key=lambda item: (item[1], str(item[2].get("id") or "")))
 
 
 def _try_execute_note_calendar_summary_sql_scan(
@@ -1767,7 +1751,7 @@ def _try_execute_note_calendar_summary_sql_scan(
         return {"buckets": [], "nodes": [], "total_nodes": 0}
     sorted_buckets = sorted(buckets, key=lambda bucket: (bucket.start_at, bucket.end_at))
 
-    query = select(NoteNode).where(NoteNode.user_id == user_id).where(_active_note_condition())
+    query = select(NoteNode).where(NoteNode.user_id == user_id).where(_active_note_condition()).where(NoteNode.weight >= request.min_weight)
     query, handled = _apply_sql_rule(query, first_filter)
     if not handled:
         return None
@@ -1787,8 +1771,7 @@ def _try_execute_note_calendar_summary_sql_scan(
             "request": bucket,
             "total_nodes": 0,
             "ranked": [],
-            "preferred": [],
-            "documents": [],
+            "excluded": {str(value) for value in bucket.exclude_ids},
         }
         for bucket in buckets
     }
@@ -1811,20 +1794,22 @@ def _try_execute_note_calendar_summary_sql_scan(
         state = bucket_states[matched_bucket.key]
         state["total_nodes"] += 1
         total_nodes += 1
-        limit = max(1, min(200, int(matched_bucket.limit or 100)))
-        score = _score_note_calendar_mapping(note, volume=matched_bucket.mode in {"volume", "era"})
+        if str(note.get("numeric_id")) in state["excluded"] or str(note.get("id")) in state["excluded"]:
+            continue
+        score = float(note.get("weight") or 0)
         item = (score, ts, note)
-        _insert_calendar_summary_candidate(state["ranked"], item, limit=limit)
-        if _is_preferred_calendar_mapping(note):
-            _insert_calendar_summary_candidate(state["preferred"], item, limit=limit)
-        if note.get("note_form") == "document":
-            _insert_calendar_summary_candidate(state["documents"], item, limit=limit)
+        state["ranked"].append(item)
+
+    for state in bucket_states.values():
+        limit = max(1, min(200, int(state["request"].limit or 100)))
+        for name in ("ranked",):
+            state[name] = _select_calendar_summary_candidates(state[name], limit)
 
     candidate_numeric_ids: list[int] = []
     candidate_legacy_ids: list[str] = []
     candidate_seen: set[tuple[str, Any]] = set()
     for state in bucket_states.values():
-        for source in (state["ranked"], state["preferred"], state["documents"]):
+        for source in (state["ranked"],):
             for _score, _ts, note in source:
                 numeric_id = int(note.get("numeric_id") or 0)
                 candidate_key: tuple[str, Any]
@@ -1861,10 +1846,6 @@ def _try_execute_note_calendar_summary_sql_scan(
     for bucket in buckets:
         state = bucket_states[bucket.key]
         source = state["ranked"]
-        if bucket.mode == "volume" and state["preferred"]:
-            source = state["preferred"]
-        elif bucket.mode == "era" and state["documents"]:
-            source = state["documents"]
         sorted_items = sorted(source, key=lambda item: item[1])
         full_notes = []
         for _score, _ts, note in sorted_items:
@@ -1875,6 +1856,12 @@ def _try_execute_note_calendar_summary_sql_scan(
             if full_note is not None:
                 full_notes.append(full_note)
         nodes = [note_list_mapping_to_response_dict(note, current_user) for note in full_notes]
+        if request.compact:
+            for node in nodes:
+                # 进度已由序列化器计算成独立字段；仅保留代表节点排序需要的来源类别。
+                node["custom_fields"] = [field for field in node.get("custom_fields", [])
+                    if field and field[0] in {"source_kind", "__completion_progress_expr"}]
+                node.pop("history", None)
         if request.include_flat_nodes:
             for node in nodes:
                 flat_nodes_by_id[node["id"]] = node
@@ -2207,6 +2194,14 @@ def batch_update_notes(
         "updated_count": len(updated_notes),
         "notes": [_serialize_note_list(note, current_user) for note in updated_notes],
     }
+
+
+@router.get("/calendar/workload")
+def get_calendar_workload(current_user: User = Depends(get_current_active_user)):
+    """日历只从灵网读取运行元数据，历史 Codex 扫描不再参与。"""
+    from lingnet.workload import export_workload
+    from backend.core.settings import get_settings
+    return export_workload(get_settings().data_dir / "lingnet", owner_id=str(current_user.id))
 
 
 @router.get("/calendar/year-month-memos", response_model=CalendarYearMonthMemosRead)

@@ -6,6 +6,10 @@
 - 仅在 `uv` 不可用时使用 `.\.venv\Scripts\python.exe dev.py`，不要依赖全局 Python。
 - 后台诊断日志写入 `%TEMP%\codeyun\...`，并分离 stdout/stderr；不得把服务日志写进仓库。
 
+## 后端发布
+
+当前宿主采用 staged：先执行 `uv run dev.py --backend-release-status` 核对待发布项与并发编辑，验证后用 `uv run dev.py --restart-backend` 合并发布，再核验 `active`、健康与实际接口。局部更新清单由 `backend/core/services/reload_policy.py` 维护；磁盘改动不等于已生效。
+
 ## 启动核查
 
 先检查端口和受控进程，不使用 WMI 扫描进程命令行：
@@ -28,7 +32,7 @@ Get-Process python,node,uv -ErrorAction SilentlyContinue | Select-Object Id,Proc
 
 ## 部署现状
 
-- 公网静态前端由 yun 的 `/var/www/codeyun-frontend/current` 提供，API 回源本机。使用 `uv run python scripts/deploy_frontend_yun.py` 发布已验证构建；旧哈希资源保留供已打开的页面继续加载。
+- 公网静态前端由 yun 的 `/var/www/codeyun-frontend/current` 提供，API 回源本机。通过 `backend.core.runtime.public_frontend_deploy.run_public_frontend_deploy_check(force=True)` 串行构建与发布，复用自动发布器的跨进程锁。不要同时手工构建 `frontend/dist` 或绕过锁调用底层上传脚本；旧哈希资源保留供已打开的页面继续加载。
 - yun 的 `/etc/nginx/sites-available/code4101.com` 对 JavaScript、CSS、JSON、SVG 和 WASM 启用 gzip（`gzip_types`，压缩等级 5）；`/assets/`、`/plugins/project-graph/assets/`（文件名带哈希）与 `/static/attachments/`（内容寻址，nginx 以 `proxy_hide_header` 覆盖后端头）保持一年 `public, max-age=31536000, immutable` 缓存，HTML（含 `plate.html`、`embed.html`）使用 `no-cache`。验收时请求须携带 `Accept-Encoding: gzip` 并检查 `Content-Encoding: gzip`，仅有全局 `gzip on` 会遗漏 JavaScript 和 CSS。
 - 仓库内 GitHub Actions 自动部署链路已于 `2026-04-16` 移除；恢复旧方案只参考 [自动部署恢复档案](../../归档/自动部署恢复档案.md)。
 - 服务器历史运行口径是系统级 `systemd` 服务 `codeyun-backend`，不是 `systemctl --user`；相关模板当前不在仓库中。

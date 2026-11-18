@@ -1,9 +1,9 @@
 <template>
   <div class="note-type-selector-wrapper" :style="replaceDropdownStyle">
     <div class="label-row" v-if="showLabel">
-      <span class="field-label">{{ label }}:</span>
-      <el-tooltip v-if="showHelpIcon" content="点击查看分类说明" placement="top">
-        <el-icon class="help-icon" @click="emit('showHelp')"><QuestionFilled /></el-icon>
+      <el-tooltip content="分类用于业务归类并决定节点颜色；支持多分类，按各分类权重混色。" placement="top">
+        <button v-if="showHelpIcon" type="button" class="field-label help-label" @click="emit('showHelp')">{{ label }}:</button>
+        <span v-else class="field-label">{{ label }}:</span>
       </el-tooltip>
     </div>
 
@@ -99,7 +99,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { selectorFieldStyle } from '@/utils/selectorPresentation';
-import { ArrowDown, Close, Plus, QuestionFilled } from '@element-plus/icons-vue';
+import { ArrowDown, Close, Plus } from '@element-plus/icons-vue';
 import NoteTypeManagerDialog from './NoteTypeManagerDialog.vue';
 import {
   ensureNoteTypePaletteLoaded,
@@ -326,7 +326,7 @@ const handleReplaceSelectVisibleChange = (currentKey: string, visible: boolean) 
 .note-type-selector-wrapper{display:flex;align-items:center;gap:8px}
 .label-row{display:flex;align-items:center;gap:4px}
 .field-label{font-size:12px;color:#606266;white-space:nowrap}
-.help-icon{font-size:14px;color:#909399;cursor:help}
+.help-label{border:0;padding:0;margin:0;background:transparent;font-family:inherit;line-height:inherit;cursor:help}
 .selector-trigger{display:flex;align-items:center;justify-content:space-between;padding:0 10px;height:28px;border-radius:4px;cursor:pointer;font-size:12px;min-width:150px;transition:all .2s;user-select:none}
 .selector-trigger:hover{filter:brightness(.97)}.selector-trigger.is-disabled{cursor:not-allowed;opacity:.6}.selector-trigger.is-disabled:hover{filter:none}
 .trigger-text{margin-right:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -201,37 +201,39 @@ class DailyXuanhuangTaskMixin:
         xuanhuang_daily_target_complete(snapshot)
         return snapshot
 
-    def _daily_xuanhuang_finish_reward_clear(self, context: Any, rounds_completed: int):
-        """核对每天两次的用户目标并结束奖励挑战。
-
-        原生 Quest 的三次奖励档位不属于本作业义务；两次完成即正常收尾。
-        无奖励进入存在20%伤害限制，少于两次时才报告真实参与缺口。
-        """
+    def _daily_xuanhuang_finish_daily_target(
+        self, context: Any, rounds_completed: int, *, reward_chances_remaining: int | None,
+    ):
+        """按每日两次收尾；奖励剩余次数只是事实，不增加每日参与义务。"""
         daily = self._daily_xuanhuang_target_snapshot()
         done = xuanhuang_daily_target_complete(daily)
         from backend.core.fanxiu.data_annotation.kernel_scheduler_control import record_world_discovery
+        reason = "每日两次目标已完成" if done else "奖励次数耗尽，每日两次目标未满"
         record_world_discovery("daily_xuanhuang", {
-            "updated_at": time.time(),
-            "scheduler_task_id": "daily-xuanhuang", "business_complete": done,
-            "daily_target": daily, "reward_chances_remaining": 0,
-            "reason": "每日两次目标已完成" if done else "奖励次数耗尽，每日两次目标未满",
+            "updated_at": time.time(), "scheduler_task_id": "daily-xuanhuang",
+            "business_complete": done, "daily_target": daily,
+            "daily_run_target": XUANHUANG_DAILY_RUN_TARGET,
+            "reward_chances_remaining": reward_chances_remaining, "reason": reason,
         })
         context.set_next_time(next_daily_xuanhuang_time())
         yield from context.go_scene(34)
         return {
-            # Scheduler success means this trigger finished normally. Actual
-            # business completion remains explicit in outcome/daily_target.
             "result": "success",
-            "outcome": "daily_target_and_rewards_complete" if done else "reward_supply_required",
-            "completion_scope": "daily_target_and_reward_chances" if done else "reward_chances",
-            "reward_chances_remaining": 0, "daily_task_id": XUANHUANG_DAILY_TASK_ID,
+            "outcome": "daily_target_complete" if done else "reward_supply_required",
+            "completion_scope": "daily_two_runs" if done else "reward_chances",
+            "reward_chances_remaining": reward_chances_remaining,
+            "daily_task_id": XUANHUANG_DAILY_TASK_ID,
             "daily_target_complete": done, "daily_target": daily,
             "daily_run_target": XUANHUANG_DAILY_RUN_TARGET,
             "rounds_completed": rounds_completed, "current_scene": 34,
-            "message": ("日常_玄荒：每日两次已完成，奖励次数已用完" if done else
-                        f"日常_玄荒：奖励次数耗尽，每日参与仍为{daily['turn']}/{XUANHUANG_DAILY_RUN_TARGET}；"
-                        "无奖励进入受20%血量伤害上限限制，需补充奖励次数，未完成日常目标"),
+            "message": ("日常_玄荒：每日两次已完成，保留剩余奖励次数，今日不再进入" if done else
+                        f"日常_玄荒：奖励次数耗尽，每日参与仍为{daily['turn']}/{XUANHUANG_DAILY_RUN_TARGET}，未完成每日目标"),
         }
+
+    def _daily_xuanhuang_finish_reward_clear(self, context: Any, rounds_completed: int):
+        """奖励耗尽时同样按每日两次判据收尾，不要求三次任务奖励档位。"""
+        return (yield from self._daily_xuanhuang_finish_daily_target(
+            context, rounds_completed, reward_chances_remaining=0))
 
     def _daily_xuanhuang_defer_zero_damage(
         self, context: Any, rounds_completed: int, stalled_entries: int, retry_minutes: float,
@@ -754,6 +756,13 @@ class DailyXuanhuangTaskMixin:
                 yield from context.go_scene(34)
 
         while True:
+            # 每日两次是用户目标。不能等奖励次数耗尽才检查，否则有额外
+            # 奖励次数时会无端再入场；正在进行的战斗仍先安全完成/离场。
+            if resume_battle_scene is None and xuanhuang_daily_target_complete(
+                    self._daily_xuanhuang_target_snapshot()):
+                remaining = xuanhuang_verified_remaining(self._daily_xuanhuang_runtime_snapshot(payload))
+                return (yield from self._daily_xuanhuang_finish_daily_target(
+                    context, rounds_completed, reward_chances_remaining=remaining))
             # A settled round has already loaded this period's counter. The
             # final round can remove its daily-list entry, so navigating back
             # through open_daily_entry first needlessly scans the whole list

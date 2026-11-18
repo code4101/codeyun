@@ -9,6 +9,8 @@ import { readerTabKey, type ReaderTab } from '../library/readerWorkspaceState'
 const route = useRoute()
 const router = useRouter()
 const workspace = useReaderWorkspace()
+const props = defineProps<{ library?: boolean }>()
+if (props.library) workspace.enterLibrary()
 const routeError = ref('')
 let navigation = 0
 let applyingRoute = false
@@ -17,8 +19,14 @@ function syncAddress() {
   const tab = workspace.state.tabs.find(tab => readerTabKey(tab) === workspace.state.active)
   if (!workspace.shelfActive && tab && tab.kind !== 'pdf' && !tab.publicId) return
   const chapter = readerChapterTarget(route.query, tab?.publicId)
-  const location = workspace.shelfActive ? { name: 'ReaderWorkspace', query: { view: 'bookshelf' } } : readerLocation(tab, chapter ? { chapter } : {})
-  const target = { ...location, query: { ...location.query, ui: route.query.ui }, hash: route.hash }
+  // 章节定位属于当前书；切换标签时不能把另一册的定位参数带过来。
+  const sameBook = readerTarget(route.query) === (tab?.publicId ?? (tab?.kind === 'pdf' ? Number(tab.id) : undefined))
+  const location = workspace.shelfActive ? { name: 'ReaderWorkspace', query: { view: 'bookshelf' } } : readerLocation(tab, {
+    ...(chapter ? { chapter } : {}),
+    ...(sameBook ? { reading: route.query.reading, entry: route.query.entry } : {}),
+  })
+  const target = { ...location, name: props.library ? 'PdfDocumentLibrary' : location.name,
+    query: { ...location.query, ui: props.library && route.query.reading === 'structured' && route.query.ui === '0' ? '2' : route.query.ui }, hash: route.hash }
   if (router.resolve(target).fullPath !== route.fullPath) void router.replace(target)
 }
 async function applyRoute() {
@@ -47,7 +55,8 @@ async function applyRoute() {
   } finally { if (version === navigation) applyingRoute = false }
   if (version === navigation) syncAddress()
 }
-watch(() => route.fullPath, applyRoute, { immediate: true })
+// 正文条目切换只改变 entry；无需重新解析书籍或重建工作区。
+watch([() => route.query.id, () => route.query.view, () => route.query.bookshelf, () => route.query.mode, () => route.query.pageSize], applyRoute, { immediate: true })
 watch(() => [workspace.shelfActive, workspace.state.active, workspace.state.tabs.find(tab => readerTabKey(tab) === workspace.state.active)?.publicId], syncAddress)
 </script>
 <template>

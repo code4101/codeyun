@@ -7,12 +7,14 @@ from typing import Any
 
 from sqlmodel import Session, select
 
-from backend.api.note_sheets import (
-    _extract_document_rows,
-    _normalize_document_columns,
-    _normalize_document_data_start_row,
-    _order_attendance_rows_by_dynamic_expiration,
-    _replace_document_data_rows,
+from backend.core.notes.sheet_document import (
+    extract_document_rows as _extract_document_rows,
+    normalize_document_columns as _normalize_document_columns,
+    normalize_document_data_start_row as _normalize_document_data_start_row,
+    replace_document_data_rows as _replace_document_data_rows,
+)
+from backend.core.attendance.sheet_projection import (
+    order_attendance_rows_by_dynamic_expiration as _order_attendance_rows_by_dynamic_expiration,
 )
 from backend.core.attendance.progress_style import (
     PercentageRefundRule,

@@ -21,7 +21,7 @@ def chan_resource_tree() -> dict:
     refresh. New MP4s acquire study metadata and join the existing idle ASR queue.
     Symlinks outside the configured root are excluded and cycles are not followed.
     """
-    from backend.api.filesystem import list_directory_items
+    from backend.core.resources.filesystem_directory import list_directory_items
     from backend.core.chan_transcription import CHAN_ROOT, reference_chan_video
     root = CHAN_ROOT.resolve(strict=True)
     folders, items, visited = [], [], set()

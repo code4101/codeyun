@@ -28,6 +28,7 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue';
+import { expandSmartTime } from '@/utils/smartTime';
 import { QuestionFilled } from '@element-plus/icons-vue';
 
 const props = defineProps({
@@ -72,7 +73,7 @@ const handleCommit = () => {
       return;
   }
 
-  const expanded = smartTimeExpand(val);
+  const expanded = expandSmartTime(val);
   if (expanded) {
     displayValue.value = expanded;
     emit('update:modelValue', expanded);
@@ -83,70 +84,6 @@ const handleCommit = () => {
   }
 };
 
-const smartTimeExpand = (input: string): string | null => {
-    input = input.trim();
-    if (!input) return null;
-    
-    // Replace Chinese colon
-    let s = input.replace(/：/g, ':');
-    
-    // Check if it's standard HH:mm or HH:mm:ss
-    if (s.includes(':')) {
-        const parts = s.split(':');
-        if (parts.length === 2) {
-             // 14:30 -> 14:30:00
-             const h = parseInt(parts[0]);
-             const m = parseInt(parts[1]);
-             if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
-                 return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`;
-             }
-        } else if (parts.length === 3) {
-             // 14:30:15 -> 14:30:15 (Normalization)
-             const h = parseInt(parts[0]);
-             const m = parseInt(parts[1]);
-             const sec = parseInt(parts[2]);
-             if (h >= 0 && h <= 23 && m >= 0 && m <= 59 && sec >= 0 && sec <= 59) {
-                 return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
-             }
-        }
-        return null; // Invalid colon format
-    }
-    
-    // Pure numbers
-    if (/^\d+$/.test(s)) {
-        const len = s.length;
-        let h = -1, m = 0, sec = 0;
-        
-        if (len >= 1 && len <= 2) {
-            // H or HH -> HH:00:00
-            h = parseInt(s);
-        } else if (len === 3) {
-            // Hmm -> H:mm:00 (e.g. 930 -> 09:30:00)
-            h = parseInt(s.substring(0, 1));
-            m = parseInt(s.substring(1));
-        } else if (len === 4) {
-            // HHmm -> HH:mm:00
-            h = parseInt(s.substring(0, 2));
-            m = parseInt(s.substring(2));
-        } else if (len === 5) {
-            // Hmmss -> H:mm:ss
-            h = parseInt(s.substring(0, 1));
-            m = parseInt(s.substring(1, 3));
-            sec = parseInt(s.substring(3));
-        } else if (len === 6) {
-            // HHmmss -> HH:mm:ss
-            h = parseInt(s.substring(0, 2));
-            m = parseInt(s.substring(2, 4));
-            sec = parseInt(s.substring(4));
-        }
-        
-        if (h >= 0 && h <= 23 && m >= 0 && m <= 59 && sec >= 0 && sec <= 59) {
-            return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
-        }
-    }
-
-    return null;
-};
 </script>
 
 <style scoped>

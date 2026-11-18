@@ -27,6 +27,7 @@
             @keydown.enter.prevent="finishTitleEdit"
           />
           <h1 v-else class="readonly-title" @mouseenter="showClippedHeaderTitle" @dblclick.stop="editToolTitle">{{ currentNote.title || '未命名文档' }}</h1>
+          <span class="header-updated-at" :title="`更新时间：${new Date(currentNote.updated_at).toLocaleString()}`">{{ formatDateDetailed(currentNote.updated_at) }}</span>
         </div>
         </Teleport>
         <Teleport :to="props.headerTargets?.actions || 'body'" :disabled="!props.headerTargets?.actions">
@@ -49,28 +50,22 @@
         <div v-if="detailedHeaderActive" class="header-row secondary-row">
           <div class="meta-group">
             <span class="time-tag start-time-tag">
-              <span class="property-label"><el-icon><Calendar /></el-icon> 起始:</span>
-              <el-date-picker
-                v-model="startDateProxy"
-                type="date"
-                placeholder="日期"
-                size="small"
-                :clearable="false"
-                format="YYYY/MM/DD"
-                class="start-date-picker"
-                :disabled="effectiveReadonly"
-              />
-              <SmartTimeInput
-                v-model="timeInputString"
-                size="small"
-                :input-style="smartTimeInputStyle"
-                :disabled="effectiveReadonly"
-                @change="handleTimeChange"
-              />
-            </span>
-            <span class="time-tag updated-time-tag">
-              <span class="property-label"><el-icon><Clock /></el-icon> 更新:</span>
-              {{ formatDateDetailed(currentNote.updated_at) }}
+              <span class="property-label">起始：</span>
+              <input v-if="startEditingPart === 'date'" ref="startDateTimeInput" v-model="startDateTimeDraft"
+                class="start-inline-input start-date-input" type="text" aria-label="起始日期" :aria-invalid="startDateTimeInvalid"
+                @input="startDateTimeInvalid = false" @blur="commitStartDateTime"
+                @keydown.enter.stop.prevent="commitStartDateTime" @keydown.esc.stop.prevent="cancelStartDateTime" />
+              <button v-else type="button" class="start-inline-value" :disabled="effectiveReadonly"
+                :title="formatStartDate(true)" @dblclick.stop="editStartDateTime('date')"
+                @keydown.enter.stop.prevent="editStartDateTime('date')">{{ formatStartDate(false) }}</button>
+              <input v-if="startEditingPart === 'time'" ref="startDateTimeInput" v-model="startDateTimeDraft"
+                class="start-inline-input start-time-input" type="text" aria-label="起始时间" :aria-invalid="startDateTimeInvalid"
+                @input="startDateTimeInvalid = false" @blur="commitStartDateTime"
+                @keydown.enter.stop.prevent="commitStartDateTime" @keydown.esc.stop.prevent="cancelStartDateTime" />
+              <button v-else type="button" class="start-inline-value" :disabled="effectiveReadonly"
+                :title="`${localTimeText(currentNote.start_at)}；双击编辑，支持1610等简写，未输入部分保留原值`"
+                @dblclick.stop="editStartDateTime('time')" @keydown.enter.stop.prevent="editStartDateTime('time')"
+              >{{ localTimeText(currentNote.start_at).slice(0, 5) }}</button>
             </span>
           </div>
           <div v-if="effectiveReadonly" class="save-status">
@@ -452,14 +447,14 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { ArrowDown, ArrowRight, Calendar, Clock, Close, List, Loading, Plus } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowRight, Close, List, Loading, Plus } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import type { NoteNode } from '@/api/notes';
 import NodeHelpDialog from './NodeHelpDialog.vue';
 import NodeSelector from './NodeSelector.vue';
 import NoteTypeSelector from './NoteTypeSelector.vue';
 import SortableOrderHandle from './SortableOrderHandle.vue';
-import SmartTimeInput from './SmartTimeInput.vue';
+import { localTimeText, replaceLocalDate, replaceLocalTime } from '@/utils/smartTime';
 import NoteBodyTool from './note-body-tools/NoteBodyTool.vue';
 import { platePlainText, readPlateContent, writePlateContent } from './rich-text/plateDocument';
 import { formatNoteDateTimeDetailed } from '@/utils/noteDate';
@@ -590,7 +585,6 @@ const CUSTOM_FIELD_KEY_WIDTH_MAX = 360;
 const CUSTOM_FIELD_KEY_WIDTH_PADDING = 32;
 const CUSTOM_FIELDS_COLLAPSED_KEY = 'codeyun.note-editor.custom-fields-collapsed.v1';
 const CUSTOM_FIELDS_COLLAPSED_EVENT = 'codeyun:note-editor-custom-fields-collapsed';
-const smartTimeInputStyle = { width: '88px' } as const;
 
 const currentNote = ref<NoteNode | undefined>();
 function showClippedHeaderTitle(event: MouseEvent) {
@@ -671,7 +665,10 @@ const customFieldsCollapsed = ref(readCustomFieldsCollapsed());
 const inheritedDirectFields = ref<Record<string, InheritedFieldItem>>({});
 const inheritedAncestorFields = ref<Record<string, InheritedFieldItem>>({});
 const inheritedFieldSource = ref<NoteNode['inherited_fields'] | null>(null);
-const timeInputString = ref('');
+const startEditingPart = ref<'date' | 'time' | null>(null);
+const startDateTimeDraft = ref('');
+const startDateTimeInvalid = ref(false);
+const startDateTimeInput = ref<HTMLInputElement | null>(null);
 const currentDraftKey = ref<string | null>(null);
 const legacyDraftKey = ref<string | null>(null);
 let customFieldKeyResizePointerId: number | null = null;
@@ -984,21 +981,40 @@ const handleSourceHtmlEditBlur = () => {
   endLocalEditHistory();
 };
 
-const startDateProxy = computed<Date | undefined>({
-  get: () => currentNote.value ? new Date(currentNote.value.start_at) : undefined,
-  set: value => {
-    if (!currentNote.value || !value || effectiveReadonly.value) return;
-    const original = new Date(currentNote.value.start_at);
-    const previousTime = original.getTime();
-    original.setFullYear(value.getFullYear());
-    original.setMonth(value.getMonth());
-    original.setDate(value.getDate());
-    if (original.getTime() === previousTime) return;
-    pushLocalUndoSnapshot('start-date');
-    currentNote.value.start_at = original.getTime();
+const formatStartDate = (full: boolean) => {
+  const date = new Date(currentNote.value?.start_at || 0);
+  const parts = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')];
+  return (full ? parts : parts.slice(1)).join('/');
+};
+const cancelStartDateTime = () => {
+  startEditingPart.value = null;
+  startDateTimeInvalid.value = false;
+};
+const editStartDateTime = async (part: 'date' | 'time') => {
+  if (!currentNote.value || effectiveReadonly.value) return;
+  startDateTimeDraft.value = part === 'date' ? formatStartDate(true) : localTimeText(currentNote.value.start_at);
+  startDateTimeInvalid.value = false;
+  startEditingPart.value = part;
+  await nextTick();
+  startDateTimeInput.value?.focus();
+  startDateTimeInput.value?.select();
+};
+const commitStartDateTime = () => {
+  if (!startEditingPart.value || !currentNote.value || effectiveReadonly.value) return;
+  const previous = currentNote.value.start_at;
+  const value = startEditingPart.value === 'date'
+    ? replaceLocalDate(previous, startDateTimeDraft.value)
+    : replaceLocalTime(previous, startDateTimeDraft.value);
+  if (value === null) { startDateTimeInvalid.value = true; return; }
+  if (value !== previous) {
+    pushLocalUndoSnapshot(`start-${startEditingPart.value}`);
+    currentNote.value.start_at = value;
     queueMetaAutoSave();
   }
-});
+  cancelStartDateTime();
+};
+// 同一节点自动保存回写不重置编辑；切换到别的节点才退出。
+watch(() => String(currentNote.value?.id ?? ''), cancelStartDateTime);
 
 const buildStoredCustomFields = () => mergeEditableCustomFieldsWithSystemFields(
   currentNote.value?.custom_fields,
@@ -1705,15 +1721,6 @@ watch(
   { immediate: true }
 );
 
-watch(() => currentNote.value?.start_at, value => {
-  if (!value) {
-    timeInputString.value = '';
-    return;
-  }
-  const d = new Date(value);
-  timeInputString.value = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
-}, { immediate: true });
-
 onMounted(() => {
   customFieldsCollapsed.value = readCustomFieldsCollapsed();
   window.addEventListener('storage', handleCustomFieldsCollapsedStorage);
@@ -1881,19 +1888,6 @@ const onPrivateLevelChange = (value: number | undefined) => {
 };
 
 const onPrivateLevelBlur = () => { if (currentNote.value) onPrivateLevelChange(currentNote.value.private_level); };
-
-const handleTimeChange = (value: string) => {
-  if (!value || !currentNote.value || effectiveReadonly.value) return;
-  const d = new Date(currentNote.value.start_at);
-  const [h, m, s] = value.split(':').map(Number);
-  if (d.getHours() === h && d.getMinutes() === m && d.getSeconds() === s) return;
-  d.setHours(h);
-  d.setMinutes(m);
-  d.setSeconds(s);
-  pushLocalUndoSnapshot('start-time');
-  currentNote.value.start_at = d.getTime();
-  queueMetaAutoSave();
-};
 
 const syncLegacyFieldsFromTaxonomy = () => {
   if (!currentNote.value) return;
@@ -2117,9 +2111,9 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .properties-toggle{display:inline-flex;align-items:center;gap:3px;flex:none;padding:3px 5px;border:0;border-radius:3px;background:transparent;color:var(--el-text-color-secondary);font:inherit;font-size:12px;cursor:pointer}
 .properties-toggle:hover{color:var(--el-color-primary);background:var(--el-fill-color-light)}
 .header-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.primary-row{gap:0}.secondary-row{font-size:12px;color:#87909c;border-top:1px solid #e8ebef;padding-top:10px}
+.primary-row{gap:8px;flex-wrap:nowrap;overflow:hidden}.secondary-row{font-size:12px;color:#87909c;border-top:1px solid #e8ebef;padding-top:10px}
 .title-input{width:100%;min-width:0;font-size:14px}.title-input :deep(.el-input__wrapper){min-height:32px}
-.readonly-title{flex:1;min-width:0;margin:0;color:#303642;font-size:18px;font-weight:600;line-height:1.4;word-break:break-word}
+.readonly-title{flex:0 1 auto;min-width:0;margin:0;color:#303642;font-size:18px;font-weight:600;line-height:1.4;word-break:break-word}
 .editor-actions-row{flex-wrap:nowrap;min-height:24px;gap:4px}
 .title-actions-group{display:flex;align-items:center;gap:4px;margin-left:auto}
 .title-actions-group :deep(.el-button + .el-button){margin-left:0}
@@ -2127,12 +2121,15 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .weight-control,.private-control{flex-wrap:nowrap}
 .weight-value-input,.private-level-control{width:80px;max-width:100%}.progress-control{flex-wrap:nowrap}.progress-expr-input{width:100%;min-width:0}.label,.custom-fields-label .label{font-size:12px;color:#7b8492;white-space:nowrap}
 .history-toggle{margin-left:auto}
-.secondary-row .meta-group{width:100%;flex-direction:column;align-items:flex-start;gap:6px}
-.property-label{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;color:#7b8492}
-.secondary-row .start-time-tag{display:grid;grid-template-columns:52px 124px max-content;gap:8px;max-width:100%}
-.updated-time-tag{display:grid;grid-template-columns:52px auto;gap:8px;font-size:11px}
-/* 日期组件根节点不携带宿主 scope，通过容器穿透，覆盖其默认的 220px。 */
-.start-time-tag :deep(.start-date-picker.el-date-editor){width:124px;flex:0 0 124px;margin-left:0}
+.secondary-row .meta-group{width:100%;gap:6px}
+.secondary-row .start-time-tag{display:inline-flex;flex-wrap:nowrap;gap:5px;max-width:100%}
+.header-updated-at{flex:0 1000 auto;min-width:0;overflow:hidden;white-space:nowrap;font-size:11px;font-weight:400;color:#87909c}
+.start-inline-value{padding:0;border:0;background:transparent;color:#50627a;font:inherit;line-height:24px;white-space:nowrap;cursor:text}
+.start-inline-value:disabled{opacity:1;cursor:default}
+.start-inline-input{box-sizing:content-box;height:22px;padding:0 3px;border:1px solid var(--el-border-color);border-radius:3px;font:inherit;color:#50627a;outline:none}
+.start-inline-input:focus{border-color:var(--el-color-primary)}
+.start-inline-input[aria-invalid="true"]{border-color:var(--el-color-danger)}
+.start-date-input{width:10ch}.start-time-input{width:8ch}
 .property-grid{display:grid;grid-template-columns:repeat(4,max-content);justify-content:start;gap:6px 12px;max-width:100%}
 .secondary-properties{grid-template-columns:repeat(2,max-content)}
 .property-field{display:flex;gap:6px;align-items:center;min-width:0;flex-wrap:nowrap}
@@ -2156,8 +2153,6 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
   .property-grid:not(.secondary-properties){grid-template-columns:max-content}
 }
 @container note-properties (max-width:300px){
-  .secondary-row .start-time-tag{grid-template-columns:52px minmax(0,1fr)}
-  .start-time-tag :deep(.smart-time-input){grid-column:2}
   .meta-actions-slot{flex-wrap:wrap}
 }
 .custom-fields-main{display:flex;align-items:center;gap:5px;min-width:0}

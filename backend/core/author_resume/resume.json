@@ -2,9 +2,7 @@
   "experiences": [
     {
       "id": "tools",
-      "time": 2020.5,
-      "date": "2020.07 起 · 旧简历记录",
-      "tick": "2020.07",
+      "startDate": "2020/7",
       "title": "把研究工作，积累成工具",
       "context": "厦门理工实验室 · 研发工程师",
       "paragraphs": [
@@ -19,9 +17,8 @@
     },
     {
       "id": "publishing",
-      "time": 2017.5833333333333,
-      "date": "2017.08 — 2020.06",
-      "tick": "2017.08",
+      "startDate": "2017/8",
+      "endDate": "2020/6",
       "title": "从零搭建编校体系",
       "context": "编校主管 · 技术与团队建设",
       "paragraphs": [
@@ -41,9 +38,8 @@
     },
     {
       "id": "cas",
-      "time": 2017.0833333333333,
-      "date": "2017.02 — 2017.06",
-      "tick": "2017.02",
+      "startDate": "2017/2",
+      "endDate": "2017/6",
       "title": "走近深度学习与文字检测",
       "context": "北京中科院 · 访问学习",
       "paragraphs": [
@@ -57,9 +53,7 @@
     },
     {
       "id": "assistant",
-      "time": 2016,
-      "date": "2016",
-      "tick": "2016",
+      "startDate": "2016",
       "title": "从算法走向模式识别",
       "context": "厦门理工学院 · 科研助理",
       "paragraphs": [
@@ -73,9 +67,8 @@
     },
     {
       "id": "tower",
-      "time": 2015.3333333333333,
-      "date": "2015.05 — 2015.12",
-      "tick": "2015.05",
+      "startDate": "2015/5",
+      "endDate": "2015/12",
       "title": "让重复的数据工作自动运行",
       "context": "中国铁塔厦门分公司 · 数据处理",
       "paragraphs": [
@@ -89,9 +82,8 @@
     },
     {
       "id": "college",
-      "time": 2014,
-      "date": "大学期间 · 2015 届毕业",
-      "tick": "大学",
+      "startDate": "2011",
+      "endDate": "2015",
       "title": "从数学出发，遇见编程",
       "context": "厦门理工学院 · 数学与应用数学（统计方向）",
       "paragraphs": [
@@ -112,9 +104,7 @@
   "thoughts": [
     {
       "id": "reuse",
-      "time": 2020,
-      "date": "2020 起的工作 · 回顾",
-      "tick": "2020",
+      "startDate": "2020/7",
       "title": "解决一次，也让后来的人少走一步",
       "context": "从工具库与新人培养中提炼",
       "paragraphs": [
@@ -128,9 +118,8 @@
     },
     {
       "id": "team",
-      "time": 2019,
-      "date": "2017 — 2020 的经历 · 回顾",
-      "tick": "2017–20",
+      "startDate": "2017/8",
+      "endDate": "2020/6",
       "title": "技术与管理，可以相互成就",
       "context": "从编校体系建设中提炼",
       "paragraphs": [
@@ -144,9 +133,8 @@
     },
     {
       "id": "automation",
-      "time": 2015.75,
-      "date": "2015 的工作 · 回顾",
-      "tick": "2015",
+      "startDate": "2015/5",
+      "endDate": "2015/12",
       "title": "重复劳动，是可以重新设计的",
       "context": "从 Excel 与 VBA 工作中提炼",
       "paragraphs": [
@@ -159,9 +147,8 @@
     },
     {
       "id": "curiosity",
-      "time": 2014.4,
-      "date": "大学经历 · 回顾",
-      "tick": "大学",
+      "startDate": "2011",
+      "endDate": "2015",
       "title": "好奇心，让数学变成可以运行的东西",
       "context": "从数学、编程与公交项目中提炼",
       "paragraphs": [

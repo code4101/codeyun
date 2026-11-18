@@ -65,7 +65,7 @@ def test_collect_directory_usage_prefers_treesize_listing(monkeypatch, tmp_path)
             ],
         }
 
-    monkeypatch.setattr("backend.api.filesystem.list_directory_items", fake_list_directory_items)
+    monkeypatch.setattr("backend.core.resources.filesystem_directory.list_directory_items", fake_list_directory_items)
 
     summary = collect_directory_usage(root, top_limit=10)
 
