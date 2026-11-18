@@ -64,28 +64,25 @@
               />
             </div>
             <el-button v-if="calendarScale === 'month'" @click="goToToday">今天</el-button>
-            <label
+            <div
               v-if="calendarScale === 'year' || calendarScale === 'volume' || calendarScale === 'era'"
               class="period-limit-control"
               :title="monthVisibleLimitTitle"
             >
               <span>{{ activeVisibleLimitLabel }}</span>
-              <el-input-number
-                :model-value="activeMonthVisibleLimit"
-                :min="MONTH_VISIBLE_LIMIT_MIN"
-                :max="MONTH_VISIBLE_LIMIT_MAX"
-                :step="1"
-                step-strictly
-                controls-position="right"
-                size="small"
-                @change="setActiveMonthVisibleLimit"
-              />
+              <input v-if="visibleLimitEditing" ref="visibleLimitInput" v-model="visibleLimitDraft"
+                type="text" inputmode="numeric" class="period-limit-input" aria-label="显示条数"
+                :style="{ width: `${Math.max(1, visibleLimitDraft.length)}ch` }"
+                @blur="commitVisibleLimit" @keydown.enter.stop.prevent="commitVisibleLimit"
+                @keydown.esc.stop.prevent="visibleLimitEditing = false" />
+              <button v-else type="button" class="period-limit-value" title="双击编辑显示条数"
+                @dblclick.stop="editVisibleLimit" @keydown.enter.stop.prevent="editVisibleLimit"
+              >{{ activeMonthVisibleLimit }}</button>
               <span>条</span>
-            </label>
+            </div>
           </div>
 
-          <div class="backend-filter-tags">
-            <el-tag type="success">加载: {{ formatDateShort(periodStartTs) }} - {{ formatDateShort(periodEndTs - 1) }}</el-tag>
+          <div v-if="lingnetWorkloadStatusText || lingnetWorkloadError" class="backend-filter-tags">
             <el-tag
               v-if="lingnetWorkloadStatusText"
               :type="lingnetWorkloadStatusType"
@@ -310,10 +307,9 @@
                   :title="getYearEventTitle(note)"
                   @click.stop="openNote(note)"
                 >
-                  <span v-if="shouldShowYearEventDay(month.visibleNotes, noteIndex)" class="year-event-day">
-                    {{ formatYearEventDay(note) }}
-                  </span>
-                  <span class="year-event-title">{{ formatYearEventTitle(note) }}</span>
+                  <CalendarRepresentativeLabel :title="formatYearEventTitle(note)"
+                    :day="shouldShowYearEventDay(month.visibleNotes, noteIndex) ? formatYearEventDay(note) : undefined"
+                    :fill-ratio="getNoteDisplayTheme(note).partialFillRatio" :fill-text-color="getNoteDisplayTheme(note).fillTextColor" />
                   <span v-if="getNoteProgressPercent(note) !== null" class="year-event-progress">
                     <span :style="getYearEventProgressStyle(note)" />
                   </span>
@@ -408,7 +404,8 @@
                       :title="getYearEventTitle(note)"
                       @click.stop="openNote(note)"
                     >
-                      <span class="year-event-title">{{ formatYearEventTitle(note) }}</span>
+                      <CalendarRepresentativeLabel :title="formatYearEventTitle(note)"
+                        :fill-ratio="getNoteDisplayTheme(note).partialFillRatio" :fill-text-color="getNoteDisplayTheme(note).fillTextColor" />
                       <span v-if="getNoteProgressPercent(note) !== null" class="year-event-progress">
                         <span :style="getYearEventProgressStyle(note)" />
                       </span>
@@ -481,7 +478,8 @@
                       :title="getYearEventTitle(note)"
                       @click.stop="openNote(note)"
                     >
-                      <span class="year-event-title">{{ formatYearEventTitle(note) }}</span>
+                      <CalendarRepresentativeLabel :title="formatYearEventTitle(note)"
+                        :fill-ratio="getNoteDisplayTheme(note).partialFillRatio" :fill-text-color="getNoteDisplayTheme(note).fillTextColor" />
                       <span v-if="getNoteProgressPercent(note) !== null" class="year-event-progress">
                         <span :style="getYearEventProgressStyle(note)" />
                       </span>
@@ -589,6 +587,7 @@ import { Solar, HolidayUtil } from 'lunar-javascript';
 import { ensureNoteTypePaletteLoaded, getNodeDisplayStyle } from '@/utils/nodeConfig';
 import { noteTypePaletteItemsState } from '@/utils/noteTypePaletteState';
 import NoteFormBadge from '@/components/NoteFormBadge.vue';
+import CalendarRepresentativeLabel from './CalendarRepresentativeLabel.vue';
 import { formatNoteDateShort } from '@/utils/noteDate';
 import { getNoteWeightScaleFactor, NOTE_WEIGHT_DEFAULT } from '@/utils/noteWeight';
 import { resolveCompletionProgressFillRatio } from '@/utils/noteProgress';
@@ -1386,6 +1385,25 @@ const openMonthFromVolume = (year: number, monthIndex: number) => {
   calendarScale.value = 'month';
   scheduleCalendarRefresh();
 };
+
+const visibleLimitEditing = ref(false);
+const visibleLimitDraft = ref('');
+const visibleLimitInput = ref<HTMLInputElement | null>(null);
+const editVisibleLimit = async () => {
+  visibleLimitDraft.value = String(activeMonthVisibleLimit.value);
+  visibleLimitEditing.value = true;
+  await nextTick();
+  visibleLimitInput.value?.focus();
+  visibleLimitInput.value?.select();
+};
+const commitVisibleLimit = () => {
+  if (!visibleLimitEditing.value) return;
+  visibleLimitEditing.value = false;
+  const text = visibleLimitDraft.value.trim();
+  // 草稿期间不加载数据；提交后沿用原有范围校验、视图偏好和查询缓存。
+  if (/^\d+$/.test(text)) setActiveMonthVisibleLimit(Number(text));
+};
+watch(calendarScale, () => { visibleLimitEditing.value = false; });
 
 const setYearMonthVisibleLimit = (value: number | undefined) => {
   yearMonthVisibleLimit.value = normalizeYearMonthVisibleLimit(value);
@@ -3155,9 +3173,9 @@ watch(isActive, (active) => {
   white-space: nowrap;
 }
 
-.period-limit-control :deep(.el-input-number) {
-  width: 92px;
-}
+.period-limit-value,.period-limit-input{font:inherit;font-variant-numeric:tabular-nums;color:inherit}
+.period-limit-value{padding:0;border:0;background:transparent;cursor:text}
+.period-limit-input{box-sizing:content-box;min-width:1ch;padding:1px 2px;border:1px solid var(--el-color-primary);border-radius:3px;outline:none}
 
 .volume-picker {
   width: 280px;
@@ -3687,22 +3705,6 @@ watch(isActive, (active) => {
 .year-event:hover {
   transform: translateY(-1px);
   box-shadow: 0 2px 5px rgba(15, 23, 42, 0.12);
-}
-
-.year-event-day {
-  flex: none;
-  color: inherit;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.year-event-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: clip;
-  white-space: nowrap;
-  display: block;
-  line-height: 1.4;
 }
 
 .year-event-progress {

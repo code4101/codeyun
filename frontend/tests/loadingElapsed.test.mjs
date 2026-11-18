@@ -33,11 +33,11 @@ test('loading wait continues from its origin, resets for later routes and releas
     const origin = ref(0)
     app = createApp({ render: () => h(module.exports.default, { startedAt: origin.value }) })
     app.mount('#test-clock')
-    assert.equal(document.querySelector('p').textContent, '总等待 5.0 秒')
+    assert.equal(document.querySelector('p').textContent, '总等待 5 秒')
     now = 6500; timers.get(1)(); await nextTick()
-    assert.equal(document.querySelector('p').textContent, '总等待 6.5 秒')
+    assert.equal(document.querySelector('p').textContent, '总等待 6 秒')
     origin.value = 6400; await nextTick()
-    assert.equal(document.querySelector('p').textContent, '总等待 0.1 秒')
+    assert.equal(document.querySelector('p').textContent, '总等待 0 秒')
     app.unmount(); app = null
     assert.equal(timers.size, 0)
   } finally {

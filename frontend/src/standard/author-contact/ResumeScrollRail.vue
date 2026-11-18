@@ -12,7 +12,7 @@ const date = ref('')
 const dragging = ref(false)
 let pane: HTMLElement | null = null
 let observer: ResizeObserver | undefined
-let pointer: { id: number; y: number; position: number; scrollPerPixel: number } | undefined
+let pointer: { id: number; grip: number } | undefined
 
 const progress = computed(() => maximum.value > 0 ? position.value / maximum.value : 0)
 const thumbHeight = computed(() => Math.min(height.value, Math.max(30, height.value * viewport.value / (viewport.value + maximum.value))))
@@ -61,24 +61,16 @@ function seek(clientY: number, grip: number) {
 function startDrag(event: PointerEvent) {
   if (!pane || !track.value || event.button !== 0 || pointer) return
   const offset = event.clientY - track.value.getBoundingClientRect().top - thumbTop.value
+  const grip = offset >= 0 && offset <= thumbHeight.value ? offset / thumbHeight.value : .5
+  pointer = { id: event.pointerId, grip }
   dragging.value = true
   track.value.focus({ preventScroll: true })
   track.value.setPointerCapture(event.pointerId)
-  if (offset < 0 || offset > thumbHeight.value) seek(event.clientY, .5)
-  // 固定本次拖动的换算比例，避免滑轨吸顶时改变高度导致位置跳动。
-  pointer = {
-    id: event.pointerId,
-    y: event.clientY,
-    position: pane.scrollTop,
-    scrollPerPixel: maximum.value / Math.max(1, height.value - thumbHeight.value),
-  }
-  sync()
+  seek(event.clientY, grip)
 }
 
 function moveDrag(event: PointerEvent) {
-  if (!pane || pointer?.id !== event.pointerId) return
-  pane.scrollTop = pointer.position + (event.clientY - pointer.y) * pointer.scrollPerPixel
-  sync()
+  if (pointer?.id === event.pointerId) seek(event.clientY, pointer.grip)
 }
 
 function endDrag(event: PointerEvent) {
@@ -122,7 +114,7 @@ function scrollByKey(event: KeyboardEvent) {
 <style scoped>
 .resume-scroll-rail {
   position: sticky;
-  top: 69px;
+  top: calc(var(--resume-heading-height) + var(--resume-heading-gap));
   z-index: 2;
   height: 0;
   display: grid;
@@ -157,7 +149,8 @@ function scrollByKey(event: KeyboardEvent) {
 }
 .rail-track:hover .rail-thumb, .rail-track:focus-visible .rail-thumb { background: #50647e; }
 .rail-track.dragging, .dragging .rail-thumb { cursor: grabbing; }
-.rail-track:focus-visible { outline: 2px solid #356d98; border-radius: 5px; }
+.rail-track:focus-visible { outline: none; }
+.rail-track:focus-visible .rail-thumb { outline: 2px solid #356d98; outline-offset: 1px; }
 .rail-date {
   position: absolute;
   left: 50%;

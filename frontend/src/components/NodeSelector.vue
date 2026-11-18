@@ -20,6 +20,7 @@
           class="selector-trigger"
           :class="{ 'is-disabled': disabled, 'is-form-selector': mode === 'form' }"
           :style="triggerStyle"
+          @mouseenter="updateTriggerTooltip"
         >
           <div v-if="mode === 'form'" class="trigger-form-content">
             <NoteFormBadge :form="modelValue || 'note'" :show-label="true" text-color="#303133" />
@@ -241,6 +242,12 @@ const nodeTriggerStyle = computed(() => {
 });
 
 // Item Style (In the dropdown)
+const updateTriggerTooltip = (event: MouseEvent) => {
+  const trigger = event.currentTarget as HTMLElement;
+  const text = trigger.querySelector<HTMLElement>('.trigger-text, .trigger-form-content');
+  trigger.title = text && text.scrollWidth > text.clientWidth ? currentLabel.value : '';
+};
+
 const triggerStyle = computed(() => selectorFieldStyle(nodeTriggerStyle.value, props.appearance === 'field' && props.mode !== 'form'));
 const getItemStyle = (item: NodeTypeItem | NodeStatusItem | NoteFormItem) => {
   if (props.mode === 'type') {

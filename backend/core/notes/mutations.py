@@ -487,7 +487,22 @@ def stage_note_update(session: Session, note: NoteNode, request: Any, *, source_
     updates = changed_fields_from_request(request.model_dump(exclude_unset=True))
     version = int(note.version or 1)
     if request.expected_fields is not None or (request.base_version is not None and version != int(request.base_version)):
-        conflicts = stale_field_conflicts(note, updates, request.expected_fields)
+        guarded_updates = dict(updates)
+        expected_fields = request.expected_fields
+        if "completion_progress_expr" in guarded_updates:
+            # Progress is a public semantic field stored inside custom_fields,
+            # not an ORM attribute. Guard its actual storage before preparing it.
+            has_custom_fields = "custom_fields" in guarded_updates
+            expr = guarded_updates.pop("completion_progress_expr")
+            guarded_updates["custom_fields"] = set_completion_progress_expr(
+                guarded_updates.get("custom_fields", note.custom_fields), expr)
+            if expected_fields is not None:
+                expected_fields = dict(expected_fields)
+                if "completion_progress_expr" in expected_fields and not has_custom_fields:
+                    expected_fields.setdefault("custom_fields", set_completion_progress_expr(
+                        note.custom_fields, expected_fields["completion_progress_expr"]))
+                expected_fields.pop("completion_progress_expr", None)
+        conflicts = stale_field_conflicts(note, guarded_updates, expected_fields)
         if conflicts:
             session.rollback()
             raise HTTPException(status_code=409, detail={

@@ -305,3 +305,33 @@ def test_note_document_no_longer_imports_note_http_application():
         tree = ast.parse(Path(filename).read_text(encoding="utf-8"))
         imports = [node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
         assert "backend.api.notes" not in imports
+
+
+@pytest.mark.parametrize("saver", [save, save_via_notes])
+def test_progress_clear_uses_the_custom_fields_concurrency_guard(engine, saver):
+    from backend.core.notes.progress import get_completion_progress_expr
+    add_doc(engine, 401)
+    fields = [["url", "string", "example"], ["__completion_progress_expr", "string", "41/83"]]
+    with Session(engine) as session:
+        note = session.exec(select(NoteNode).where(NoteNode.numeric_id == 401)).one()
+        note.custom_fields = fields
+        note.lifecycle_stage = "done"
+        session.add(note); session.commit()
+    assert saver(engine,401,1,base_version=1,expected_fields={"custom_fields":fields},
+        custom_fields=fields[:1],completion_progress_expr=None)[0] == 200
+    note = current(engine,401)
+    assert get_completion_progress_expr(note.custom_fields) is None
+    assert note.custom_fields == fields[:1]
+    # An older editor still cannot replace a concurrently changed progress value.
+    assert saver(engine,401,1,base_version=1,expected_fields={"custom_fields":fields},
+        custom_fields=fields[:1],completion_progress_expr="1/2")[0] == 409
+
+
+def test_semantic_progress_guard_preserves_unrelated_custom_fields(engine):
+    from backend.core.notes.progress import get_completion_progress_expr
+    add_doc(engine,402)
+    assert save_via_notes(engine,402,1,base_version=1,
+        expected_fields={"completion_progress_expr":None},completion_progress_expr="1/2")[0] == 200
+    assert save_via_notes(engine,402,1,base_version=1,
+        expected_fields={"completion_progress_expr":None},completion_progress_expr=None)[0] == 409
+    assert get_completion_progress_expr(current(engine,402).custom_fields) == "1/2"

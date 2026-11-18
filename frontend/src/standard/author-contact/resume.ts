@@ -3,10 +3,7 @@ export interface ResumeEntry {
   startDate: string
   endDate?: string
   title: string
-  context: string
   paragraphs: string[]
-  highlights?: string[]
-  tags: string[]
 }
 
 /** A missing month or day uses the first of the period for plotting only. */
@@ -16,7 +13,16 @@ export function resumeDateCoordinate(date: string): number {
 }
 
 export function resumeDateLabel({ startDate, endDate }: ResumeEntry): string {
-  return endDate ? `${startDate} — ${endDate}` : startDate
+  return endDate ? `${detailDate(startDate)} — ${detailDate(endDate)}` : detailDate(startDate)
+}
+
+function detailDate(date: string): string {
+  const [year, month = '??', day = '??'] = date.split('/')
+  return `${year}/${month}/${day}`
+}
+
+export function resumeAxisDateLabel(date: string): string {
+  return date.split('/').slice(0, 2).join('/')
 }
 
 export interface ResumeLane {
@@ -35,7 +41,7 @@ export function buildResumeTimeline(lanes: ResumeLane[], order: ResumeOrder = 'a
     entry,
     start: resumeDateCoordinate(entry.startDate),
     end: entry.endDate ? resumeDateCoordinate(entry.endDate) : undefined,
-  })).sort((a, b) => direction * (a.start - b.start)).map((item, index) => ({ ...item, index })))
+  })).sort((a, b) => direction * (a.start - b.start)))
   const dates = new Map<number, {
     date: number
     starts: typeof entries
@@ -62,5 +68,23 @@ export function buildResumeTimeline(lanes: ResumeLane[], order: ResumeOrder = 'a
     if (start === undefined || end === undefined || start === end) return []
     return [{ item, top: Math.min(start, end), bottom: Math.max(start, end) }]
   })
-  return { rows, ranges }
+  return {
+    rows: rows.map(row => {
+      const groups = new Map<string, typeof row.labels>()
+      for (const label of row.labels) {
+        const group = groups.get(label.text) ?? []
+        group.push(label)
+        groups.set(label.text, group)
+      }
+      // Compare the source date, not its month label or plotting coordinate.
+      const shared = [...groups].filter(([, labels]) => new Set(labels.map(label => label.item.lane)).size > 1)
+      const sharedDates = new Set(shared.map(([text]) => text))
+      return {
+        ...row,
+        labels: row.labels.filter(label => !sharedDates.has(label.text)),
+        shared: shared.map(([text, labels]) => ({ text, labels })),
+      }
+    }),
+    ranges,
+  }
 }

@@ -489,6 +489,18 @@ class AgentStore(WechatTaskStore):
                                 (account_id, sender_id, after, limit)).fetchall()
             return [{**json.loads(row['data']), 'seq':row['seq']} for row in rows]
 
+    def registration_messages(self, account_id: str, owner_id: str, after: int, *, limit: int = 100) -> list[dict]:
+        """Ordered admission candidates: owner requests and native system notices.
+
+        The registration provider validates self-join semantics; arbitrary member
+        text never obtains system-event authority. One cursor covers both kinds.
+        """
+        with self.transaction(write=False) as conn:
+            rows = conn.execute('SELECT i.seq,i.data FROM inbox i WHERE i.account_id=? AND i.seq>? '
+                "AND (i.sender_id=? OR CAST(json_extract(i.data,'$.message_type') AS TEXT)='10000')"
+                + NOT_COMMAND + ' ORDER BY i.seq LIMIT ?', (account_id, after, owner_id, limit)).fetchall()
+            return [{**json.loads(row['data']), 'seq': row['seq']} for row in rows]
+
     def ensure_hook(self, key: str, account_id: str, chat_id: str, *, start_message_id: str | None = None):
         """Baseline manual registrations; retain the explicit creation request for automatic ones."""
         with self.transaction() as conn:

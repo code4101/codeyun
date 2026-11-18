@@ -21,6 +21,7 @@
           :class="{ 'is-disabled': disabled }"
           :style="triggerStyle"
           :title="mixedColorTooltip"
+          @mouseenter="updateTriggerTooltip"
         >
           <span class="trigger-text">{{ summaryText }}</span>
           <el-icon><ArrowDown /></el-icon>
@@ -202,6 +203,12 @@ const nodeTriggerStyle = computed(() => {
     borderStyle: 'solid'
   };
 });
+
+const updateTriggerTooltip = (event: MouseEvent) => {
+  const trigger = event.currentTarget as HTMLElement;
+  const text = trigger.querySelector<HTMLElement>('.trigger-text');
+  trigger.title = [text && text.scrollWidth > text.clientWidth ? summaryText.value : '', mixedColorTooltip.value].filter(Boolean).join('\n');
+};
 
 const triggerStyle = computed(() => selectorFieldStyle(nodeTriggerStyle.value, props.appearance === 'field'));
 

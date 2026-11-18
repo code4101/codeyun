@@ -8,6 +8,7 @@ from backend.core.messaging.wechat_agent import ATTENDANCE_ACCOUNT, OWNER_ACCOUN
 from backend.core.messaging.wechat_agent_store import AgentStore
 from backend.core.messaging import wechat_agent as agent
 from backend.core.messaging.wechat_group_registration import registration_scope, register_group, process_group_registrations
+from backend.core.messaging.wechat_group_registration import is_self_join_notice
 
 
 def event(identity='create', **changes):
@@ -60,5 +61,103 @@ def test_retired_runtime_registers_only_direct_and_keeps_creation_message(setup,
     assert chat['agent'] == 'cx' and chat['trigger_mode'] == 'follow'
     assert DirectStore(store.path.parent / 'direct.sqlite').cursor(chat['key']) == 41
     assert not register_group(event(seq=42), ATTENDANCE_ACCOUNT, source, store)['created']
+
+
+def join_event(**changes):
+    return event('join', **{'sender_id': '', 'message_type': 10000, 'timestamp': 1000,
+        'text': '"群友"邀请你加入了群聊，群聊参与人还有：甲、乙', **changes})
+
+
+@pytest.mark.parametrize('text', [
+    '"群友"邀请你加入了群聊，群聊参与人还有：甲、乙',
+    '你通过扫描"群友"分享的二维码加入群聊',
+    '12345@chatroom:\n<sysmsg type="sysmsgtemplate"><sysmsgtemplate><content_template>'
+    '<template><![CDATA["$username$"邀请你加入了群聊，群聊参与人还有：$others$]]></template>'
+    '</content_template></sysmsgtemplate></sysmsg>',
+])
+def test_native_self_join_formats(text):
+    assert is_self_join_notice(join_event(text=text))
+
+
+@pytest.mark.parametrize('changes', [
+    {'message_type': 1}, {'message_type': 49}, {'message_type': 10002},
+    {'chat_id': OWNER_ACCOUNT}, {'text': '你邀请"甲"加入了群聊'},
+    {'text': '"甲"通过扫描你分享的二维码加入群聊'},
+    {'text': '"甲"邀请"乙"加入了群聊'}, {'text': '<sysmsg>broken'},
+    {'text': '"群友"修改群名为“邀请你加入了群聊”'},
+])
+def test_non_join_events_do_not_register(changes):
+    assert not is_self_join_notice(join_event(**changes))
+
+
+def test_join_pins_follow_and_preserves_subsequent_input_for_any_configured_account(setup, monkeypatch):
+    from backend.core.messaging.wechat_direct import config as direct
+    from backend.core.messaging.wechat_direct.store import DirectStore
+    store, _, source = setup
+    monkeypatch.setattr(agent, 'agent_root', lambda: store.path.parent)
+    account = 'wxid_otherbot'
+    result = register_group(join_event(seq=42, source='<membercount>2</membercount>'), account, source, store)
+    chat = result['hook']
+    assert result['created'] and chat['enabled'] and chat['agent'] == 'cx'
+    assert chat['trigger_mode'] == 'follow' and chat['trigger_manual'] is True
+    state = DirectStore(store.path.parent / 'direct.sqlite')
+    assert state.cursor(chat['key']) == 42 and state.follow_until(chat['key']) == 1600
+    # A duplicate/rejoin must not undo explicit disable or another trigger mode.
+    current = direct.load_config()
+    current['chats'][0].update(enabled=False, trigger_mode='mention')
+    direct.save_config(current)
+    assert not register_group(join_event(seq=43), account, source, store)['created']
+    existing = direct.find_chat(account, chat['chat_id'])
+    assert not existing['enabled'] and existing['trigger_mode'] == 'mention'
+
+
+def test_listener_registers_join_and_starts_worker_in_same_sweep(setup, monkeypatch):
+    from backend.core.messaging.wechat_direct import runtime, config as direct
+    from backend.core.messaging.wechat_direct.store import DirectStore
+    store, _, source = setup
+    monkeypatch.setattr(agent, 'agent_root', lambda: store.path.parent)
+    service = SimpleNamespace(store=store, source=lambda account: source)
+    key = 'group_registration_cursor:' + ATTENDANCE_ACCOUNT
+    store.set_meta(key, 0)
+    store.ingest(ATTENDANCE_ACCOUNT, {'cursor': {}, 'events': [join_event(),
+        event('question', sender_id='member', text='@机器人 帮我看看这个文件')]})
+    synced = []
+    monkeypatch.setattr(runtime, 'ensure_direct_runtime',
+        lambda svc: SimpleNamespace(sync=lambda: synced.append(svc)))
+    assert process_group_registrations(service, ATTENDANCE_ACCOUNT) == ['direct-12345']
+    chat = direct.find_chat(ATTENDANCE_ACCOUNT, '12345@chatroom')
+    assert synced == [service]
+    assert DirectStore(store.path.parent / 'direct.sqlite').cursor(chat['key']) == 1
+    assert store.get_meta(key) == 2
+    assert process_group_registrations(service, ATTENDANCE_ACCOUNT) == []
+
+
+def test_join_publication_failure_retries_without_consuming_notice(setup, monkeypatch):
+    from backend.core.messaging.wechat_direct import runtime, config as direct
+    store, _, source = setup
+    monkeypatch.setattr(agent, 'agent_root', lambda: store.path.parent)
+    service = SimpleNamespace(store=store, source=lambda account: source)
+    key = 'group_registration_cursor:' + ATTENDANCE_ACCOUNT
+    store.set_meta(key, 0)
+    store.ingest(ATTENDANCE_ACCOUNT, {'cursor': {}, 'events': [join_event()]})
+    save = direct.save_config
+    monkeypatch.setattr(direct, 'save_config', lambda *a, **kw: (_ for _ in ()).throw(OSError('publication busy')))
+    with pytest.raises(OSError, match='publication busy'):
+        process_group_registrations(service, ATTENDANCE_ACCOUNT)
+    assert store.get_meta(key) == 0 and direct.load_config()['chats'] == []
+    monkeypatch.setattr(direct, 'save_config', save)
+    monkeypatch.setattr(runtime, 'ensure_direct_runtime', lambda svc: SimpleNamespace(sync=lambda: None))
+    assert process_group_registrations(service, ATTENDANCE_ACCOUNT) == ['direct-12345']
+    assert store.get_meta(key) == 1 and len(direct.load_config()['chats']) == 1
+
+
+def test_cold_start_does_not_register_historical_join_notices(setup, monkeypatch):
+    from backend.core.messaging.wechat_direct import config as direct
+    store, config, source = setup
+    monkeypatch.setattr(agent, 'agent_root', lambda: store.path.parent)
+    store.ingest(ATTENDANCE_ACCOUNT, {'cursor': {}, 'events': [join_event()]})
+    service = WechatAgentService(config, store=store, source_factory=lambda account: source)
+    assert process_group_registrations(service, ATTENDANCE_ACCOUNT) == []
+    assert direct.load_config()['chats'] == []
 
 

@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ArrowDown, ArrowUp } from '@element-plus/icons-vue'
 import api from '@/api'
 import { useUserStore } from '@/store/userStore'
 import ResumeCard from './ResumeCard.vue'
 import ResumeScrollRail from './ResumeScrollRail.vue'
-import { buildResumeTimeline, resumeDateLabel, type ResumeEntry, type ResumeLane, type ResumeOrder } from './resume'
+import { buildResumeTimeline, resumeAxisDateLabel, resumeDateLabel, type ResumeEntry, type ResumeLane, type ResumeOrder } from './resume'
 interface ResumeContent {
-  name: string; summary: string; portrait: string
-  experiences: ResumeEntry[]; thoughts: ResumeEntry[]
+  experiences: ResumeEntry[]
+  thoughts: ResumeEntry[]
 }
 const active = ref({ experience: '', thought: '' })
 const userStore = useUserStore()
@@ -45,7 +44,11 @@ const lanes = computed<ResumeLane[]>(() => [
   { key: 'experience', label: '历练', entries: resumeData.value?.experiences ?? [] },
   { key: 'thought', label: '想法', entries: resumeData.value?.thoughts ?? [] },
 ])
-const shownLanes = computed(() => lanes.value.filter(lane => view.value === 'both' || view.value === lane.key))
+function isLaneEnabled(lane: Lane) {
+  return view.value === 'both' || view.value === lane
+}
+
+const shownLanes = computed(() => lanes.value.filter(lane => isLaneEnabled(lane.key)))
 const timeline = computed(() => buildResumeTimeline(shownLanes.value, order.value))
 const rowTracks = computed(() => timeline.value.rows.map((row, index, rows) => {
   const next = rows[index + 1]
@@ -55,7 +58,13 @@ const rowTracks = computed(() => timeline.value.rows.map((row, index, rows) => {
 }).join(' '))
 
 function switchLane(lane: Lane) {
-  view.value = view.value === lane ? 'both' : lane
+  // 单栏时只允许打开另一栏，始终保留至少一栏。
+  if (view.value === lane) return
+  if (view.value === 'both') {
+    view.value = lane === 'experience' ? 'thought' : 'experience'
+  } else {
+    view.value = 'both'
+  }
 }
 
 async function toggleOrder() {
@@ -73,26 +82,45 @@ function select(lane: Lane, id: string) {
   active.value[lane] = id
   document.getElementById(cardId(lane, id))?.scrollIntoView({ block: 'start' })
 }
+
+async function updateEntry(lane: Lane, entry: ResumeEntry) {
+  if (!resumeData.value) return
+  const entries = lane === 'experience' ? resumeData.value.experiences : resumeData.value.thoughts
+  const index = entries.findIndex(item => item.id === entry.id)
+  if (index < 0) return
+  const moved = entries[index]?.startDate !== entry.startDate
+  entries[index] = entry
+  if (moved) {
+    await nextTick()
+    select(lane, entry.id)
+  }
+}
+
+function selectShared(labels: (typeof timeline.value.rows)[number]['shared'][number]['labels']) {
+  const first = labels.find(label => label.endpoint === 'start') ?? labels[0]
+  if (!first) return
+  for (const lane of shownLanes.value) {
+    const item = (first.item.lane === lane.key ? first : labels.find(label => label.item.lane === lane.key))?.item
+    if (item) active.value[lane.key] = item.entry.id
+  }
+  select(first.item.lane, first.item.entry.id)
+}
 </script>
 <template>
   <main v-if="userStore.isAdmin && resumeData" class="author-page">
     <div class="resume-sheet">
-      <header class="profile">
-        <img class="portrait" :src="resumeData.portrait" :alt="`${resumeData.name}的证件照`" width="70" height="98">
-        <div class="profile-copy">
-          <h1>{{ resumeData.name }}</h1>
-          <p class="profile-summary">{{ resumeData.summary }}</p>
-        </div>
-      </header>
       <div class="resume-layout" :class="`view-${view}`">
         <header class="lane-headings" aria-label="简历分类">
           <template v-for="lane in lanes" :key="lane.key">
-            <button type="button" :class="lane.key" :aria-pressed="view === lane.key"
-              :aria-label="view === lane.key ? '恢复展示历练和想法' : `只看${lane.label}`"
+            <button type="button" :class="lane.key" :aria-pressed="isLaneEnabled(lane.key)"
+              :aria-disabled="view === lane.key" :title="view === lane.key ? '至少保留一个模块' : undefined"
               @click="switchLane(lane.key)">{{ lane.label }}</button>
             <button v-if="lane.key === 'experience'" type="button" class="timeline-order"
               :aria-label="orderLabel" :title="orderLabel" @click="toggleOrder">
-              <component :is="order === 'asc' ? ArrowUp : ArrowDown" aria-hidden="true" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path :d="order === 'asc' ? 'M12 21V3 M6 9l6-6 6 6' : 'M12 3v18 M6 15l6 6 6-6'" />
+              </svg>
             </button>
           </template>
         </header>
@@ -109,14 +137,21 @@ function select(lane: Lane, id: string) {
           <div v-for="(row, index) in timeline.rows" :key="row.date" class="date-row"
             :data-date="row.date" :style="{ '--date-row': index + 1 }">
             <div v-for="lane in shownLanes" :key="`date:${lane.key}`" class="axis-labels" :class="lane.key">
+              <template v-if="lane.key === 'experience'">
+                <button v-for="{ text, labels } in row.shared" :key="text" type="button" class="axis-date shared"
+                  :class="{ selected: labels.some(({ item }) => active[item.lane] === item.entry.id) }"
+                  :aria-label="`${text}，${labels.map(({ item }) => item.entry.title).join('、')}`"
+                  @click="selectShared(labels)">{{ resumeAxisDateLabel(text) }}</button>
+              </template>
               <button v-for="{ item, text, endpoint } in row.labels.filter(label => label.item.lane === lane.key)"
                 :key="`${item.entry.id}:${endpoint}`" type="button" class="axis-date"
                 :class="{ selected: active[item.lane] === item.entry.id }"
-                :aria-label="`${text}，${item.entry.title}`" @click="select(item.lane, item.entry.id)">{{ text }}</button>
+                :aria-label="`${text}，${item.entry.title}`" @click="select(item.lane, item.entry.id)">{{ resumeAxisDateLabel(text) }}</button>
             </div>
             <div v-for="lane in shownLanes" :key="`cards:${lane.key}`" class="resume-cards" :class="lane.key">
               <ResumeCard v-for="item in row.starts.filter(item => item.lane === lane.key)"
-                :id="cardId(item.lane, item.entry.id)" :key="item.entry.id" :entry="item.entry" :index="item.index" />
+                :id="cardId(item.lane, item.entry.id)" :key="item.entry.id" :entry="item.entry"
+                :lane="item.lane" @saved="updateEntry(item.lane, $event)" />
             </div>
           </div>
         </div>
@@ -143,18 +178,15 @@ function select(lane: Lane, id: string) {
   --experience-color: #356d98;
   --thought-color: #96713c;
   --resume-background: #f8fafc;
+  --resume-heading-height: 57px;
+  --resume-heading-gap: 16px;
   min-height: 100%;
   box-sizing: border-box;
-  padding: 34px clamp(20px, 3vw, 56px) 22px;
+  padding: 0 clamp(20px, 3vw, 56px) 22px;
   background: var(--resume-background);
   color: #233449;
 }
 .resume-sheet { max-width: 1380px; margin: 0 auto; }
-.profile { display: flex; align-items: center; gap: 24px; padding: 0 0 28px; border-bottom: 1px solid #dce2e9; }
-.portrait { object-fit: cover; flex: 0 0 auto; border: 4px solid #fff; box-shadow: 0 2px 8px #2334490d; }
-.profile-copy { min-width: 0; }
-h1 { margin: 0; font-size: 32px; letter-spacing: .06em; font-weight: 600; line-height: 1.4; }
-.profile-summary { font-size: 13px; line-height: 1.9; color: #65758a; margin: 10px 0 0; }
 button { font: inherit; cursor: pointer; }
 button:focus-visible { outline: 2px solid #356d98; outline-offset: 3px; }
 .experience { --lane-color: var(--experience-color); }
@@ -170,13 +202,15 @@ button:focus-visible { outline: 2px solid #356d98; outline-offset: 3px; }
   justify-content: center;
   align-items: center;
   gap: 16px;
-  padding: 16px 0 12px;
+  height: var(--resume-heading-height);
+  box-sizing: border-box;
   border-bottom: 1px solid #dce2e9;
-  margin-bottom: 20px;
+  margin-bottom: var(--resume-heading-gap);
   background: var(--resume-background);
 }
 .lane-headings button { padding: 0; border: 0; color: var(--lane-color); background: transparent; font-size: 18px; font-weight: 600; }
-.lane-headings button[aria-pressed='true'] { text-decoration: underline; text-underline-offset: 5px; }
+.lane-headings button[aria-pressed='false'] { color: #687585; }
+.lane-headings button[aria-disabled='true'] { cursor: default; }
 .lane-headings .timeline-order {
   display: grid;
   place-items: center;
@@ -186,7 +220,7 @@ button:focus-visible { outline: 2px solid #356d98; outline-offset: 3px; }
   color: #526176;
 }
 .lane-headings .timeline-order:hover { background: #eaf0f6; }
-.timeline-order svg { width: 15px; height: 15px; }
+.timeline-order svg { width: 19px; height: 19px; }
 .resume-timeline { display: grid; grid-template-columns: var(--lane-columns); grid-template-rows: var(--date-tracks); scroll-margin-top: 64px; overflow-anchor: none; }
 .date-row { display: contents; }
 .resume-cards, .axis-labels { grid-row: var(--date-row); min-width: 0; }
@@ -222,12 +256,9 @@ button:focus-visible { outline: 2px solid #356d98; outline-offset: 3px; }
   font-variant-numeric: tabular-nums;
 }
 .axis-date:hover, .axis-date.selected { color: var(--lane-color); text-decoration: underline; text-underline-offset: 2px; }
+.axis-date.shared { --lane-color: #526176; }
 @media (max-width: 760px) {
-  .author-page { padding: 20px 16px; }
-  .profile { gap: 16px; padding-bottom: 18px; }
-  .portrait { width: 50px; height: 70px; }
-  h1 { font-size: 25px; }
-  .profile-summary { display: none; }
+  .author-page { padding-inline: 16px; }
   .resume-timeline { display: block; }
   .date-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
   .axis-line, .axis-range, .resume-cards:empty, .axis-labels:empty { display: none; }

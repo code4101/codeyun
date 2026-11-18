@@ -7,14 +7,26 @@
     </template>
     <template #details-actions><div ref="actionsTarget" class="detail-actions-target" /></template>
     <template #details>
-      <NoteDetailPanel v-if="noteId" :key="`${activeTabId}:${noteId}`"
-        :note-id="noteId" editor-layout="fill"
-        :header-targets="{ title: titleTarget, actions: actionsTarget }"
-        v-on="eventHandlers" />
-      <el-empty v-else description="请选择一个节点" />
+      <div ref="bodyTarget" class="detail-body-target" />
+      <el-empty v-if="!noteId" description="请选择一个节点" />
+    </template>
+    <template #node-tools>
+      <div ref="utilitiesTarget" class="node-utilities-target" />
+      <el-empty v-if="!noteId" description="请选择一个节点" />
     </template>
     <slot />
   </DockWorkspace>
+  <!-- One editor survives Tool switches. Its body may stay hidden while auxiliary
+       actions/history are teleported into their own independent Tool Panel. -->
+  <div class="detail-editor-staging">
+    <Teleport :to="bodyTarget || 'body'" :disabled="!bodyTarget">
+      <NoteDetailPanel v-if="noteId && (bodyTarget || utilitiesTarget)" :key="`${activeTabId}:${noteId}`"
+        :note-id="noteId" editor-layout="fill"
+        :header-targets="{ title: titleTarget, actions: actionsTarget }"
+        :tool-targets="{ utilities: utilitiesTarget }"
+        v-on="eventHandlers" />
+    </Teleport>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -27,6 +39,8 @@ import type { DockController } from '@/components/docking/useDockLayout';
 import { provideNoteDetailsWorkspace } from './noteDetailsWorkspace';
 
 const props = defineProps<{ dock: DockController; activeTabId: string }>();
+const bodyTarget = ref<HTMLElement | null>(null);
+const utilitiesTarget = ref<HTMLElement | null>(null);
 const titleTarget = ref<HTMLElement | null>(null);
 const actionsTarget = ref<HTMLElement | null>(null);
 // The editor is a lazy bundle: keep its loading/failure states visible inside
@@ -53,10 +67,14 @@ watch(noteId, id => { if (id) void noteStore.fetchNoteDetail(id, { silent: true 
 const eventHandlers = computed(() => ({
   update: source.value?.update, delete: source.value?.remove, create: source.value?.create,
 }));
-const forwardedSlots = Object.keys(useSlots()).filter(name => !['default', 'details', 'details-title', 'details-actions'].includes(name));
+const forwardedSlots = Object.keys(useSlots()).filter(name => !['default', 'details', 'details-title', 'details-actions', 'node-tools'].includes(name));
 </script>
 
 <style scoped>
+.detail-editor-staging{display:none}
+.detail-body-target{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
+.node-utilities-target{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
+
 .detail-module-state{padding:32px 12px;text-align:center}
 .detail-title-target{display:flex;flex:1 1 0%;width:0;max-width:100%;min-width:0;overflow:hidden}
 .detail-title-target:empty{display:none}

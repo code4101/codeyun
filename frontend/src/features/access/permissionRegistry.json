@@ -47,6 +47,17 @@
       "default_anonymous_allow": false
     },
     {
+      "key": "author-contact.latex",
+      "title": "LaTeX 简历",
+      "node_type": "feature",
+      "parent_key": "author-contact",
+      "sort_order": 10,
+      "route_paths": ["/about-author/latex"],
+      "menu_paths": ["/about-author/latex"],
+      "api_scopes": [],
+      "default_anonymous_allow": false
+    },
+    {
       "key": "tools",
       "title": "综合工具",
       "node_type": "group",

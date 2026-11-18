@@ -50,7 +50,7 @@
         <div v-if="detailedHeaderActive" class="header-row secondary-row">
           <div class="meta-group">
             <span class="time-tag start-time-tag">
-              <span class="property-label">起始：</span>
+              <span class="property-label">起始:</span>
               <input v-if="startEditingPart === 'date'" ref="startDateTimeInput" v-model="startDateTimeDraft"
                 class="start-inline-input start-date-input" type="text" aria-label="起始日期" :aria-invalid="startDateTimeInvalid"
                 @input="startDateTimeInvalid = false" @blur="commitStartDateTime"
@@ -67,13 +67,27 @@
                 @dblclick.stop="editStartDateTime('time')" @keydown.enter.stop.prevent="editStartDateTime('time')"
               >{{ localTimeText(currentNote.start_at).slice(0, 5) }}</button>
             </span>
+          <div class="inline-control property-field weight-control">
+            <span class="label">权重:</span>
+            <InlineEditableValue :model-value="currentNote.weight ?? 0" :identity="String(currentNote.id)"
+              label="权重" :readonly="effectiveReadonly" :validate="isValidWeightValue" inputmode="numeric"
+              @commit="value => onWeightChange(Number(value))" />
+          </div>
+
+          <div v-if="resolvedShowPrivateToggle" class="inline-control property-field private-control">
+            <span class="label">私密:</span>
+            <InlineEditableValue :model-value="currentNote.private_level ?? 0" :identity="String(currentNote.id)"
+              label="私密" :readonly="effectiveReadonly" :validate="isValidPrivateValue" inputmode="numeric"
+              @commit="value => onPrivateLevelChange(Number(value))" />
+          </div>
           </div>
           <div v-if="effectiveReadonly" class="save-status">
             <span class="status-readonly">只读</span>
           </div>
         </div>
 
-        <div v-if="detailedHeaderActive" class="header-row tertiary-row property-grid">
+        <div v-if="detailedHeaderActive" ref="propertyGridRef" class="header-row tertiary-row property-grid"
+          :style="{ gridTemplateColumns: `repeat(${propertyColumns}, max-content)` }">
           <NoteTypeSelector
             class="property-field category-field"
             appearance="field"
@@ -99,7 +113,6 @@
             label="形态"
             :show-label="true"
             :show-help-icon="false"
-            trigger-min-width="72px"
             :disabled="formReadonly"
             @change="handleNoteFormChange"
           />
@@ -116,52 +129,28 @@
             label="阶段"
             :show-label="true"
             :show-help-icon="false"
-            trigger-min-width="72px"
             :disabled="effectiveReadonly"
             @change="handleLifecycleStageChange"
           />
 
           <div v-if="showCompletionProgressControl" class="inline-control property-field progress-control">
             <span class="label">进度:</span>
-            <el-input
-              :model-value="completionProgressExpr"
-              size="small"
-              class="progress-expr-input"
-              placeholder="完成默认 1.00；可填写 0.41、41/83"
-              title="完成默认 1.00；可填写 0.41、41/83"
-              :readonly="effectiveReadonly"
-              @focus="beginLocalEditHistory('completion-progress')"
-              @update:model-value="handleCompletionProgressExprChange"
-              @blur="handleCompletionProgressExprEditBlur"
-            />
+            <InlineEditableValue class="progress-expr-input"
+              :model-value="completionProgressExpr" :identity="String(currentNote.id)" label="进度"
+              :readonly="effectiveReadonly" :validate="isValidProgressValue" hint="默认1；支持小数、百分比或分数"
+              @edit="beginLocalEditHistory('completion-progress')" @cancel="endLocalEditHistory"
+              @commit="commitProgressValue" />
           </div>
 
         </div>
 
-        <div v-if="detailedHeaderActive" class="property-grid secondary-properties">
-          <div class="inline-control property-field weight-control">
-            <span class="label">权重:</span>
-            <el-input-number
-              v-model="currentNote.weight" :min="NOTE_WEIGHT_MIN" :step="1" size="small"
-              controls-position="right" class="weight-value-input" :disabled="effectiveReadonly"
-              @change="onWeightChange" @blur="onWeightBlur"
-            />
+
+        <Teleport :to="props.toolTargets?.utilities || 'body'" :disabled="!props.toolTargets?.utilities">
+          <div v-if="$slots['meta-actions'] && (props.toolTargets ? props.toolTargets.utilities : detailedHeaderActive)"
+            class="meta-actions-slot" :class="{ 'is-tool': Boolean(props.toolTargets) }">
+            <slot name="meta-actions" :note="currentNote" :readonly="effectiveReadonly" />
           </div>
-
-          <div v-if="resolvedShowPrivateToggle" class="inline-control property-field private-control">
-            <span class="label">私密:</span>
-            <el-input-number
-              v-model="currentNote.private_level" :min="0" :step="1" size="small"
-              controls-position="right" class="private-level-control" :disabled="effectiveReadonly"
-              @change="onPrivateLevelChange" @blur="onPrivateLevelBlur"
-            />
-          </div>
-
-        </div>
-
-        <div v-if="detailedHeaderActive && $slots['meta-actions']" class="meta-actions-slot">
-          <slot name="meta-actions" :note="currentNote" :readonly="effectiveReadonly" />
-        </div>
+        </Teleport>
 
         <div v-if="detailedHeaderActive" class="custom-fields-row" :class="{ 'is-collapsed': customFieldsCollapsed }">
           <div class="custom-fields-label">
@@ -185,7 +174,7 @@
                 <el-icon><Plus /></el-icon>
               </el-button>
             </div>
-            <div class="history-toggle">
+            <div v-if="!props.toolTargets" class="history-toggle">
               <el-button size="small" :type="historyButtonType" :icon="List" @click="showHistory = !showHistory">
                 操作日志
               </el-button>
@@ -361,7 +350,10 @@
           </div>
         </div>
 
-        <div v-if="detailedHeaderActive && showHistory" class="history-panel">
+        <Teleport :to="props.toolTargets?.utilities || 'body'" :disabled="!props.toolTargets?.utilities">
+        <section v-if="props.toolTargets ? props.toolTargets.utilities : detailedHeaderActive && showHistory"
+          class="history-panel" :class="{ 'is-tool': Boolean(props.toolTargets) }" aria-label="操作日志">
+          <h3 v-if="props.toolTargets" class="history-heading">操作日志</h3>
           <div v-if="!currentNote.history || currentNote.history.length === 0" class="state-line">暂无操作记录</div>
           <div v-else class="history-list">
             <div v-for="(entry, index) in sortedHistory" :key="index" class="history-item">
@@ -372,7 +364,8 @@
               </span>
             </div>
           </div>
-        </div>
+        </section>
+        </Teleport>
       </div>
 
       <NoteBodyTool
@@ -456,6 +449,8 @@ import NoteTypeSelector from './NoteTypeSelector.vue';
 import SortableOrderHandle from './SortableOrderHandle.vue';
 import { localTimeText, replaceLocalDate, replaceLocalTime } from '@/utils/smartTime';
 import NoteBodyTool from './note-body-tools/NoteBodyTool.vue';
+import InlineEditableValue from './InlineEditableValue.vue';
+import { notePropertyColumns } from '@/utils/notePropertyLayout';
 import { platePlainText, readPlateContent, writePlateContent } from './rich-text/plateDocument';
 import { formatNoteDateTimeDetailed } from '@/utils/noteDate';
 import {
@@ -493,10 +488,10 @@ import {
   resolveCompletionProgressFillRatio,
   stripNoteSystemCustomFields,
 } from '@/utils/noteProgress';
-import { NOTE_WEIGHT_DEFAULT, NOTE_WEIGHT_MIN, normalizeNoteWeight } from '@/utils/noteWeight';
+import { NOTE_WEIGHT_DEFAULT, normalizeNoteWeight } from '@/utils/noteWeight';
 import { noteWorkspaceOwner } from '@/utils/noteWorkspaceTabs';
 import { useUiBooleanPreference } from '@/utils/uiBooleanPreference';
-import type { NoteEditorHeaderTargets } from '@/utils/noteEditorHeader';
+import type { NoteEditorHeaderTargets, NoteEditorToolTargets } from '@/utils/noteEditorHeader';
 import { useAutoSave, type AutoSaveDraftCandidate } from '@/utils/useAutoSave';
 import { submitConversationDraft } from '@/api/agentTasks';
 import { adoptSubmittedConversation, requestErrorText, type PlateDraftSubmission } from './agent-tasks/agentTaskModel';
@@ -522,6 +517,7 @@ const MarkdownEditor = defineAsyncComponent(() => import('./MarkdownEditor.vue')
 const props = defineProps<{
   modelValue?: NoteNode;
   headerTargets?: NoteEditorHeaderTargets;
+  toolTargets?: NoteEditorToolTargets;
   loading?: boolean;
   readonly?: boolean;
   emptyText?: string;
@@ -630,6 +626,37 @@ const currentPrimaryType = computed(() => derivePrimaryNodeType(
   currentNote.value?.primary_category ?? (currentNote.value?.note_categories?.length ? NOTE_CATEGORY_DEFAULT : null)
 ));
 const showCompletionProgressControl = computed(() => getNodeStatusConfig(currentNote.value?.lifecycle_stage ?? NOTE_LIFECYCLE_STAGE_DEFAULT).id === 'done');
+
+const propertyGridRef = ref<HTMLElement | null>(null);
+const propertyColumns = ref(4);
+let propertyLayoutObserver: ResizeObserver | null = null;
+const observePropertyLayout = () => {
+  propertyLayoutObserver?.disconnect();
+  propertyLayoutObserver = null;
+  const grid = propertyGridRef.value;
+  if (!grid) return;
+  const fields = Array.from(grid.children) as HTMLElement[];
+  const update = () => {
+    if (!grid.clientWidth) return; // A closed Tool has no measurable width.
+    const widths = fields.map(field => {
+      // Grid cells stretch in a 2x2 layout. Measure the label and value instead
+      // of that stretched cell so switching back to one row has no hysteresis.
+      const children = Array.from(field.children).filter(child => {
+        const style = getComputedStyle(child);
+        return child.getBoundingClientRect().width > 0 && style.position !== 'absolute' && style.position !== 'fixed';
+      });
+      return children.reduce((sum, child) => sum + child.getBoundingClientRect().width, 0)
+        + Math.max(0, children.length - 1) * (parseFloat(getComputedStyle(field).columnGap) || 0);
+    });
+    propertyColumns.value = notePropertyColumns(widths, grid.clientWidth, parseFloat(getComputedStyle(grid).columnGap) || 0);
+  };
+  propertyLayoutObserver = new ResizeObserver(update);
+  [grid, ...fields, ...fields.flatMap(field => Array.from(field.children))].forEach(element => propertyLayoutObserver!.observe(element));
+  update();
+};
+watch(propertyGridRef, observePropertyLayout, { flush: 'post' });
+watch(showCompletionProgressControl, () => { void nextTick(observePropertyLayout); });
+onUnmounted(() => propertyLayoutObserver?.disconnect());
 const isOneNoteImportedNote = computed(() => {
   const source = String(getStoredCustomFieldValue(currentNote.value?.custom_fields, 'source') ?? '');
   const sourceKind = String(getStoredCustomFieldValue(currentNote.value?.custom_fields, 'source_kind') ?? '');
@@ -723,7 +750,12 @@ const handleCustomFieldsCollapsedEvent = (event: Event) => {
 };
 
 const sortedHistory = computed(() => currentNote.value?.history ? [...currentNote.value.history].sort((a, b) => b.ts - a.ts) : []);
-const completionProgressExpr = computed(() => normalizeCompletionProgressExpr(currentNote.value?.completion_progress_expr));
+// 完成阶段的默认值直接显示为1；只由用户覆盖时存储表达式。
+const completionProgressExpr = computed(() => {
+  const expr = normalizeCompletionProgressExpr(currentNote.value?.completion_progress_expr);
+  const stage = currentNote.value?.lifecycle_stage;
+  return expr || (stage === 'done' || stage === 'predone' ? '1' : '');
+});
 const currentCompletionProgress = computed(() => resolveCompletionProgressFillRatio({
   lifecycleStage: currentNote.value?.lifecycle_stage,
   completionProgress: currentNote.value?.completion_progress,
@@ -1166,7 +1198,7 @@ const shouldLetFocusedEditorHandleUndoRedo = (target: EventTarget | null) => {
     return true;
   }
   const tagName = target.tagName.toLowerCase();
-  if (tagName === 'textarea' || target.isContentEditable) return true;
+  if (tagName === 'input' || tagName === 'textarea' || target.isContentEditable) return true;
   return false;
 };
 
@@ -1861,7 +1893,6 @@ const onWeightChange = (value: number | undefined) => {
   if (hasChangedFromBaseline) queueMetaAutoSave();
 };
 
-const onWeightBlur = () => { if (currentNote.value) onWeightChange(currentNote.value.weight); };
 
 const normalizePrivateLevel = (value: number) => Math.max(0, Math.trunc(value));
 
@@ -1887,7 +1918,6 @@ const onPrivateLevelChange = (value: number | undefined) => {
   if (hasChangedFromBaseline) queueMetaAutoSave({ immediate: true });
 };
 
-const onPrivateLevelBlur = () => { if (currentNote.value) onPrivateLevelChange(currentNote.value.private_level); };
 
 const syncLegacyFieldsFromTaxonomy = () => {
   if (!currentNote.value) return;
@@ -1978,7 +2008,13 @@ const handleCompletionProgressExprBlur = () => {
   syncCustomFields({ immediate: true });
 };
 
-const handleCompletionProgressExprEditBlur = () => {
+const isValidProgressValue = (value: string) => !value || evaluateCompletionProgressExpr(value) !== null;
+const isValidWeightValue = (value: string) => /^[+-]?\d+$/.test(value) && Number.isSafeInteger(Number(value));
+const isValidPrivateValue = (value: string) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value));
+const commitProgressValue = (value: string) => {
+  const stage = currentNote.value?.lifecycle_stage;
+  const expr = (stage === 'done' || stage === 'predone') && isDefaultFullCompletionProgressExpr(value) ? '' : value;
+  handleCompletionProgressExprChange(expr);
   handleCompletionProgressExprBlur();
   endLocalEditHistory();
 };
@@ -2119,10 +2155,13 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .title-actions-group :deep(.el-button + .el-button){margin-left:0}
 .meta-group,.meta-actions-slot,.inline-control,.save-status,.time-tag{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .weight-control,.private-control{flex-wrap:nowrap}
-.weight-value-input,.private-level-control{width:80px;max-width:100%}.progress-control{flex-wrap:nowrap}.progress-expr-input{width:100%;min-width:0}.label,.custom-fields-label .label{font-size:12px;color:#7b8492;white-space:nowrap}
+.progress-control{flex-wrap:nowrap}.label,.custom-fields-label .label{font-size:12px;color:#7b8492;white-space:nowrap}
 .history-toggle{margin-left:auto}
-.secondary-row .meta-group{width:100%;gap:6px}
-.secondary-row .start-time-tag{display:inline-flex;flex-wrap:nowrap;gap:5px;max-width:100%}
+.secondary-row .meta-group{width:100%;gap:4px 12px}
+.secondary-row .meta-group > *{flex:none}
+.secondary-row .start-time-tag{display:inline-flex;flex-wrap:nowrap;gap:0;max-width:100%;margin-right:6px}
+.start-time-tag > .property-label{margin-right:6px}
+.start-time-tag > :last-child{margin-left:4px}
 .header-updated-at{flex:0 1000 auto;min-width:0;overflow:hidden;white-space:nowrap;font-size:11px;font-weight:400;color:#87909c}
 .start-inline-value{padding:0;border:0;background:transparent;color:#50627a;font:inherit;line-height:24px;white-space:nowrap;cursor:text}
 .start-inline-value:disabled{opacity:1;cursor:default}
@@ -2130,28 +2169,21 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .start-inline-input:focus{border-color:var(--el-color-primary)}
 .start-inline-input[aria-invalid="true"]{border-color:var(--el-color-danger)}
 .start-date-input{width:10ch}.start-time-input{width:8ch}
-.property-grid{display:grid;grid-template-columns:repeat(4,max-content);justify-content:start;gap:6px 12px;max-width:100%}
-.secondary-properties{grid-template-columns:repeat(2,max-content)}
+.property-grid{display:grid;justify-content:start;gap:6px 12px;max-width:100%}
 .property-field{display:flex;gap:6px;align-items:center;min-width:0;flex-wrap:nowrap}
-.property-grid .progress-expr-input{width:76px}
-.property-grid .weight-value-input,.property-grid .private-level-control{width:72px}
 .property-field :deep(.label-row){gap:4px;min-width:0}
 .property-field :deep(.field-label){color:#7b8492}
-.property-field :deep(.selector-trigger){min-width:0;box-sizing:border-box;width:max-content;max-width:132px;height:26px;padding:0 8px;gap:6px}
+.property-field :deep(.selector-trigger){min-width:60px;box-sizing:border-box;width:60px;max-width:60px;height:26px;padding:0 8px;gap:6px}
+.property-field :deep(.selector-trigger > .el-icon){flex:none}
+.property-field :deep(.trigger-text),.property-field :deep(.trigger-form-content){flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:clip}
 .property-field :deep(.label-row){flex:none}
-.property-field :deep(.trigger-text){margin-right:0}
+.property-field :deep(.trigger-text),.property-field :deep(.trigger-form-content),.property-field :deep(.trigger-status-content){margin-right:0}
 .property-grid :deep(.el-input__wrapper){min-height:26px;box-sizing:border-box}
 .property-grid :deep(.el-input-number){height:26px;line-height:24px}
 .meta-actions-slot{flex-wrap:nowrap;gap:6px;border-top:1px solid #e8ebef;padding-top:10px}
 .meta-actions-slot :deep(.el-button){margin-left:0;height:26px;padding:0 9px;font-size:12px}
 .custom-fields-row{display:flex;flex-direction:column;gap:4px;margin-top:0;border-top:1px solid #e8ebef;padding-top:8px}.custom-fields-row.is-collapsed{gap:0}.custom-fields-label{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:26px}
 .history-toggle :deep(.el-button){height:24px;padding:0 8px}
-@container note-properties (max-width:540px){
-  .property-grid:not(.secondary-properties){grid-template-columns:repeat(2,max-content)}
-}
-@container note-properties (max-width:320px){
-  .property-grid:not(.secondary-properties){grid-template-columns:max-content}
-}
 @container note-properties (max-width:300px){
   .meta-actions-slot{flex-wrap:wrap}
 }
@@ -2227,4 +2259,10 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .shared-note-editor.is-readonly-presentation :deep(.editor-container){border:0;cursor:default}
 .shared-note-editor.is-readonly-presentation :deep(.w-e-text-container){background:transparent !important}
 .shared-note-editor.is-readonly-presentation :deep(.w-e-text-container [data-slate-editor]){padding-top:8px}
+</style>
+
+<style scoped>
+.meta-actions-slot.is-tool{flex:none;flex-wrap:wrap;gap:5px;padding:8px 10px;border-top:0;border-bottom:1px solid var(--el-border-color-lighter)}
+.history-panel.is-tool{flex:1;min-height:0;max-height:none;margin:0;padding:8px 10px;border:0;border-radius:0;background:transparent;overflow:auto}
+.history-heading{margin:0 0 8px;font-size:12px;font-weight:600;color:var(--el-text-color-secondary)}
 </style>

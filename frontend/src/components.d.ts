@@ -96,6 +96,7 @@ declare module 'vue' {
     HorizontalToolbar: typeof import('./components/HorizontalToolbar.vue')['default']
     ImageGallerySidebarPanel: typeof import('./components/ImageGallerySidebarPanel.vue')['default']
     ImageGalleryWorkspace: typeof import('./components/ImageGalleryWorkspace.vue')['default']
+    InlineEditableValue: typeof import('./components/InlineEditableValue.vue')['default']
     LinkBodyTool: typeof import('./components/note-body-tools/LinkBodyTool.vue')['default']
     MarkdownEditor: typeof import('./components/MarkdownEditor.vue')['default']
     ModelViewer3D: typeof import('./components/ModelViewer3D.vue')['default']

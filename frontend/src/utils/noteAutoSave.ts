@@ -1,3 +1,4 @@
+import { getCompletionProgressExprFromCustomFields } from './noteProgress';
 import type { NoteNode } from '@/api/notes';
 import type { NoteTypeAssignment } from './nodeConfig';
 import {
@@ -63,6 +64,7 @@ export interface EditableNotePatch {
   color?: string | null;
   private_level?: number;
   custom_fields?: NoteCustomFieldTuple[];
+  completion_progress_expr?: string | null;
 }
 
 export type EditableNoteExpectedFields = Partial<Omit<EditableNoteSnapshot, 'id'>>;
@@ -285,7 +287,8 @@ export const buildEditableNotePatch = (
       lifecycle_stage: snapshot.lifecycle_stage,
       color: snapshot.color,
       private_level: snapshot.private_level,
-      custom_fields: snapshot.custom_fields
+      custom_fields: snapshot.custom_fields,
+      completion_progress_expr: getCompletionProgressExprFromCustomFields(snapshot.custom_fields) || null
     };
   }
 
@@ -303,6 +306,11 @@ export const buildEditableNotePatch = (
   if (snapshot.private_level !== baseline.private_level) patch.private_level = snapshot.private_level;
   if (JSON.stringify(snapshot.custom_fields) !== JSON.stringify(baseline.custom_fields)) {
     patch.custom_fields = snapshot.custom_fields;
+    const previousExpr = getCompletionProgressExprFromCustomFields(baseline.custom_fields);
+    const nextExpr = getCompletionProgressExprFromCustomFields(snapshot.custom_fields);
+    // The API preserves omitted system fields. Clearing progress must therefore
+    // be explicit; custom_fields remains the single concurrency-guarded field.
+    if (previousExpr !== nextExpr) patch.completion_progress_expr = nextExpr || null;
   }
 
   return patch;
@@ -315,6 +323,7 @@ export const buildEditableNoteExpectedFields = (
   if (!baseline) return {};
   const expected: EditableNoteExpectedFields = {};
   for (const fieldName of Object.keys(patch) as Array<keyof EditableNotePatch>) {
+    if (fieldName === 'completion_progress_expr') continue;
     (expected as Record<string, unknown>)[fieldName] = cloneEditableNoteSnapshot(baseline)[fieldName];
   }
   return expected;

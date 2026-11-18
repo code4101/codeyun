@@ -8,6 +8,7 @@
       v-else
       :model-value="currentNote"
       :header-targets="props.headerTargets"
+      :tool-targets="props.toolTargets"
       :loading="Boolean(props.noteId) && isFetchingContent"
       :empty-text="props.noteId ? '节点未就绪' : '未选择节点'"
       :readonly="currentNote?.can_edit === false"
@@ -117,7 +118,7 @@ import { EditPen, MagicStick, View } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import axios from 'axios';
 import SharedNoteEditor from './SharedNoteEditor.vue';
-import type { NoteEditorHeaderTargets } from '@/utils/noteEditorHeader';
+import type { NoteEditorHeaderTargets, NoteEditorToolTargets } from '@/utils/noteEditorHeader';
 import NoteCopyDialog from './NoteCopyDialog.vue';
 import NoteDocAccessDialog from './NoteDocAccessDialog.vue';
 import NoteTitleActions from './NoteTitleActions.vue';
@@ -131,6 +132,7 @@ import TurndownService from 'turndown';
 const props = withDefaults(defineProps<{
   noteId: string;
   headerTargets?: NoteEditorHeaderTargets;
+  toolTargets?: NoteEditorToolTargets;
   editorLayout?: 'fill' | 'flow';
 }>(), {
   editorLayout: 'fill'

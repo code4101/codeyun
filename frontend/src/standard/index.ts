@@ -35,6 +35,15 @@ export const standardPageRegistry: AppPageDefinition[] = [
     requiresAdmin: true,
   },
   {
+    routeName: 'AuthorLatexResume',
+    canonicalPath: '/about-author/latex',
+    component: () => import('./author-contact/LatexArchive.vue'),
+    permissionKey: 'author-contact.latex',
+    menuPath: '/about-author/latex',
+    requiresAuth: true,
+    requiresAdmin: true,
+  },
+  {
     routeName: 'FanxiuWiki',
     pageLayout: 'workspace',
     canonicalPath: '/fanxiu/wiki',

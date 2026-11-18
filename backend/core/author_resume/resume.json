@@ -1,162 +1,320 @@
 {
   "experiences": [
     {
-      "id": "tools",
-      "startDate": "2020/7",
-      "title": "把研究工作，积累成工具",
-      "context": "厦门理工实验室 · 研发工程师",
+      "id": "college",
+      "startDate": "2011/9",
+      "title": "开始大学生活",
       "paragraphs": [
-        "协助文字领域深度学习相关的数据处理与可视化工作，积累 pyxllib、pyxlpr 工具库，编写技术文档，并培养、带领研究生等新人入门。"
+        "进入厦门理工学院，读数学与应用数学（统计方向）。从 9 月 3 日起写大一日记，这一年当选学习委员。"
       ],
-      "tags": [
-        "Python",
-        "数据处理",
-        "可视化",
-        "工具库"
+      "sourceNoteIds": [
+        15297,
+        15313
       ]
     },
     {
-      "id": "publishing",
-      "startDate": "2017/8",
-      "endDate": "2020/6",
-      "title": "从零搭建编校体系",
-      "context": "编校主管 · 技术与团队建设",
+      "id": "campus-programming-win",
+      "startDate": "2012/12/23",
+      "title": "校程序设计比赛第一名",
       "paragraphs": [
-        "搭建 LaTeX 教材从线下录入、校对、改错、排版，到线上导入、导出重排、再更新的自动化流程。",
-        "按业务线组织团队，协调 Python、LaTeX 与兼职团队的分工和协作。"
+        "获得厦门理工学院第四届程序设计比赛第一名。"
       ],
-      "highlights": [
-        "近 10 万行 Python 代码",
-        "覆盖教材编校完整流程"
-      ],
-      "tags": [
-        "LaTeX",
-        "自动化",
-        "流程设计",
-        "团队协作"
+      "sourceNoteIds": [
+        15313
       ]
     },
     {
-      "id": "cas",
-      "startDate": "2017/2",
-      "endDate": "2017/6",
-      "title": "走近深度学习与文字检测",
-      "context": "北京中科院 · 访问学习",
+      "id": "marathon",
+      "startDate": "2013/1/5",
+      "title": "参加全程马拉松",
       "paragraphs": [
-        "在刘成林研究员组里学习深度学习相关知识，协助文字检测工作，实现高效的 C++ 后处理程序。"
+        "参加全程马拉松。前一年日记记的是半程。"
       ],
-      "tags": [
-        "深度学习",
-        "文字检测",
-        "C++"
+      "sourceNoteIds": [
+        15313
       ]
     },
     {
-      "id": "assistant",
-      "startDate": "2016",
-      "title": "从算法走向模式识别",
-      "context": "厦门理工学院 · 科研助理",
+      "id": "acm-team",
+      "startDate": "2013/1/22",
+      "title": "组建 ACM 参赛队",
       "paragraphs": [
-        "担任王大寒副研究员的科研助理，学习机器学习，使用 C++ 完成自然场景文字检测，以及气表、门牌号数字识别等项目。"
+        "接到 ACM 比赛通知，当天找到队友组队。"
       ],
-      "tags": [
-        "机器学习",
-        "模式识别",
-        "C++"
+      "sourceNoteIds": [
+        15513
+      ]
+    },
+    {
+      "id": "ellipse",
+      "startDate": "2013/9/12",
+      "title": "用 MATLAB 画椭圆",
+      "paragraphs": [
+        "同学问我怎么画椭圆，我就用 MATLAB 试了起来。这是我开始接触图像处理的契机。"
+      ],
+      "sourceNoteIds": [
+        15549,
+        15313
+      ]
+    },
+    {
+      "id": "assessment-vba",
+      "startDate": "2013/10/4",
+      "title": "用 VBA 自动生成综测成绩表",
+      "paragraphs": [
+        "开始用 VBA 自动生成学院综测成绩表，当月做完，也为此写了第一篇 CSDN 博客。"
+      ],
+      "sourceNoteIds": [
+        15557,
+        1415
+      ]
+    },
+    {
+      "id": "assessment-reform",
+      "startDate": "2013/11/16",
+      "title": "参与学院综测改革",
+      "paragraphs": [
+        "参与学院综测改革。"
+      ],
+      "sourceNoteIds": [
+        15565,
+        1415
+      ]
+    },
+    {
+      "id": "first-latex",
+      "startDate": "2014/2/21",
+      "title": "读《LaTeX 入门》",
+      "paragraphs": [
+        "读刘海洋的《LaTeX 入门》，后来用 LaTeX 排版公交项目的论文。"
+      ],
+      "sourceNoteIds": [
+        15313,
+        15644
+      ]
+    },
+    {
+      "id": "bus-defense",
+      "startDate": "2014/5/15",
+      "title": "公交查询项目答辩",
+      "paragraphs": [
+        "完成公交查询项目答辩：把换乘问题建模为最短路，用 C++ 编写求解程序。"
+      ],
+      "sourceNoteIds": [
+        15644,
+        15313
+      ]
+    },
+    {
+      "id": "modeling-contest",
+      "startDate": "2014/6/15",
+      "title": "完成基因拼接建模校赛",
+      "paragraphs": [
+        "完成校数学建模赛的基因拼接题，同天整理了 C++ 线性方程组求解模板。"
+      ],
+      "sourceNoteIds": [
+        15663
+      ]
+    },
+    {
+      "id": "acm-fujian",
+      "startDate": "2014/11/30",
+      "title": "福建省大学生程序设计赛银奖",
+      "paragraphs": [
+        "在福建农林大学参加第五届福建省大学生程序设计赛，获银奖。"
+      ],
+      "sourceNoteIds": [
+        15716
+      ]
+    },
+    {
+      "id": "acm-shanghai",
+      "startDate": "2014/12/7",
+      "title": "ACM 区域赛上海站铜奖",
+      "paragraphs": [
+        "在上海大学参加 ACM/ICPC 亚洲区域赛，获铜奖。比赛前一天第一次坐飞机。"
+      ],
+      "sourceNoteIds": [
+        15720,
+        15313
+      ]
+    },
+    {
+      "id": "skin-smoothing",
+      "startDate": "2015/2/28",
+      "title": "完成磨皮算法优化",
+      "paragraphs": [
+        "完成 BEEPS 磨皮算法的优化，把开发过程整理成 TeX 文档。"
+      ],
+      "sourceNoteIds": [
+        1399,
+        15313
+      ]
+    },
+    {
+      "id": "meitu",
+      "startDate": "2015/3/13",
+      "endDate": "2015/3/23",
+      "title": "美图实习",
+      "paragraphs": [
+        "在美图实习。开始和离开当天都有日记记录。"
+      ],
+      "sourceNoteIds": [
+        15786,
+        15796,
+        15313
+      ]
+    },
+    {
+      "id": "lanqiao",
+      "startDate": "2015/4/11",
+      "title": "蓝桥杯 B 组福建省第三名",
+      "paragraphs": [
+        "参加蓝桥杯，获 B 组福建省第三名。"
+      ],
+      "sourceNoteIds": [
+        15809,
+        15313
       ]
     },
     {
       "id": "tower",
-      "startDate": "2015/5",
-      "endDate": "2015/12",
-      "title": "让重复的数据工作自动运行",
-      "context": "中国铁塔厦门分公司 · 数据处理",
+      "startDate": "2015/4/15",
+      "endDate": "2015/12/4",
+      "title": "在中国铁塔用 VBA 做数据处理",
       "paragraphs": [
-        "负责 Excel 数据处理，使用 VBA 编写程序，将大量重复工作自动化，为资产稽核等项目提供 IT 支持。"
+        "在中国铁塔厦门分公司从兼职开始，用 Excel 和 VBA 处理数据、协助资产稽核。"
       ],
-      "tags": [
-        "Excel",
-        "VBA",
-        "自动化"
+      "sourceNoteIds": [
+        15811,
+        1417,
+        15290
       ]
     },
     {
-      "id": "college",
-      "startDate": "2011",
-      "endDate": "2015",
-      "title": "从数学出发，遇见编程",
-      "context": "厦门理工学院 · 数学与应用数学（统计方向）",
+      "id": "graduation",
+      "startDate": "2015/7/1",
+      "title": "大学毕业",
       "paragraphs": [
-        "参与“公交查询系统的最佳乘车方案”项目，负责数学模型、算法与 C++ 求解程序，并用 LaTeX 完成论文。"
+        "从厦门理工学院数学与应用数学专业毕业。"
       ],
-      "highlights": [
-        "2014 ACM/ICPC 亚洲区域赛上海站铜奖",
-        "福建省大学生程序设计大赛银奖",
-        "校程序设计大赛冠军 · 数学建模一等奖"
+      "sourceNoteIds": [
+        15837
+      ]
+    },
+    {
+      "id": "assistant",
+      "startDate": "2016/1/18",
+      "endDate": "2017/2/8",
+      "title": "开始做模式识别",
+      "paragraphs": [
+        "在厦门理工学院做科研助理，跟王大寒老师学习模式识别。赴京前做过自然场景文字检测和数字识别。"
       ],
-      "tags": [
-        "数学建模",
-        "算法竞赛",
-        "C++"
+      "sourceNoteIds": [
+        4954,
+        6381
+      ]
+    },
+    {
+      "id": "cas",
+      "startDate": "2017/2/9",
+      "endDate": "2017/6/10",
+      "title": "在中科院做文字检测",
+      "paragraphs": [
+        "赴北京中国科学院访问，在刘成林老师组里学习深度学习，编写文字检测的 C++ 后处理程序。结束日期是返回厦门当天。"
+      ],
+      "sourceNoteIds": [
+        6382,
+        6503
+      ]
+    },
+    {
+      "id": "publishing",
+      "startDate": "2017/8/10",
+      "endDate": "2020/6",
+      "title": "在快乐学习开始做 LaTeX 教材",
+      "paragraphs": [
+        "在快乐学习做 LaTeX 教材编校，推进 Word 转 LaTeX 和编校自动化，协调团队分工。2020 年 6 月下旬收尾。"
+      ],
+      "sourceNoteIds": [
+        5550,
+        1400,
+        15061,
+        15062
+      ]
+    },
+    {
+      "id": "tools",
+      "startDate": "2020/6/29",
+      "title": "回实验室团队的过渡周",
+      "paragraphs": [
+        "回厦门理工学院实验室团队的过渡周，开始了解文字项目。之后做文字识别数据处理和可视化，积累 pyxllib、pyxlpr。正式报到日未确认。"
+      ],
+      "sourceNoteIds": [
+        15062
+      ]
+    },
+    {
+      "id": "sensetime-contract",
+      "startDate": "2022/2/14",
+      "title": "与商汤签合作合同",
+      "paragraphs": [
+        "与商汤签约，正式入职日期未确认。"
+      ],
+      "sourceNoteIds": [
+        7055
+      ]
+    },
+    {
+      "id": "sensetime-excel",
+      "startDate": "2023/7/10",
+      "title": "在商汤现场开始 ExcelGPT 项目",
+      "paragraphs": [
+        "在北京商汤现场开始做 ExcelGPT。7 月 6 日接到 Excel 自动化项目，9 日赴京；同期仍协助实验室项目。"
+      ],
+      "sourceNoteIds": [
+        14869,
+        14863
       ]
     }
   ],
   "thoughts": [
     {
       "id": "reuse",
-      "startDate": "2020/7",
+      "startDate": "2020/6/29",
       "title": "解决一次，也让后来的人少走一步",
-      "context": "从工具库与新人培养中提炼",
       "paragraphs": [
-        "一次数据处理、一个可视化工具，除了完成眼前任务，也可以积累成可复用的能力。",
-        "把方法写成工具和文档，让新人能更快进入问题，团队的经验才能继续生长。"
-      ],
-      "tags": [
-        "复用",
-        "知识积累"
+        "把做过的数据处理和可视化写成工具、记成文档，让后来的人少花时间摸索。"
       ]
     },
     {
       "id": "team",
-      "startDate": "2017/8",
+      "startDate": "2017/8/10",
       "endDate": "2020/6",
       "title": "技术与管理，可以相互成就",
-      "context": "从编校体系建设中提炼",
       "paragraphs": [
-        "既要有自己的优秀产出和带头作用，也要带动整个团队的热情。",
-        "技术和管理都需要搭建体系、梳理流程；让每个人发挥所长，让协作产生更大的力量。"
-      ],
-      "tags": [
-        "团队",
-        "体系与流程"
+        "做教材编校时，自己做好一份工作的同时，也要把流程理顺、把分工讲清楚，让团队能接着做。"
       ]
     },
     {
       "id": "automation",
-      "startDate": "2015/5",
-      "endDate": "2015/12",
+      "startDate": "2015/4/15",
+      "endDate": "2015/12/4",
       "title": "重复劳动，是可以重新设计的",
-      "context": "从 Excel 与 VBA 工作中提炼",
       "paragraphs": [
-        "当同一件事需要反复处理，就值得思考能否交给程序。编程的价值，也体现在为具体的人省下时间。"
-      ],
-      "tags": [
-        "自动化",
-        "实际问题"
+        "同一件事反复用 Excel 做，就值得试试交给程序。省下来的时间，最后是给具体的人用的。"
       ]
     },
     {
       "id": "curiosity",
-      "startDate": "2011",
-      "endDate": "2015",
-      "title": "好奇心，让数学变成可以运行的东西",
-      "context": "从数学、编程与公交项目中提炼",
+      "startDate": "2014/5/15",
+      "title": "把数学模型写成程序",
       "paragraphs": [
-        "从数学模型到 C++ 求解，再到 LaTeX 写作，把一个问题完整地做出来，是学习与实践相遇的地方。"
+        "公交项目让我看到，建模只是一步：还要写出能跑的程序，验证结果，再把过程讲清楚。"
       ],
-      "tags": [
-        "好奇心",
-        "动手实践"
+      "sourceNoteIds": [
+        15644,
+        15313
       ]
     }
   ],

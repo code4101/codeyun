@@ -1,12 +1,34 @@
 import re as _re
 from backend.core.messaging.wechat_trigger import auto_trigger
-"""Owner @ requests admit new groups; ordinary conversation never calls a model.
+"""Self-join notices and owner @ requests admit groups without model calls.
 
 The creation message is durable input for the normal group worker. Config keeps
 its identity so a crash between saving config and making the hook cannot lose
 that request or replay older group history. No separate reply sender is used.
 """
 import re
+
+
+def is_self_join_notice(event: dict) -> bool:
+    """Only native self-join system notices, never member text or others joining."""
+    if str(event.get('message_type')) != '10000' or not re.fullmatch(r'\d+@chatroom', event.get('chat_id', '')):
+        return False
+    text = str(event.get('text') or '').strip()
+    prefix = event['chat_id'] + ':\n'
+    if text.startswith(prefix):
+        text = text[len(prefix):].lstrip()
+    if text.startswith('<'):
+        from xml.etree import ElementTree as ET
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError:
+            return False
+        # Names live in link_list; only the system template describes the event.
+        nodes = root.findall('.//content_template/template') + root.findall('.//content_template/plain')
+        text = '\n'.join(node.text or '' for node in nodes).strip()
+    return bool(re.match(r'^(?:"[^"\n]+"|“[^”\n]+”|[^"\n“”]{1,80})邀请你加入了?群聊(?:[，。,\s]|$)', text) or
+                re.match(r'^你通过[^\n]{0,160}(?:二维码|邀请链接)[^\n]{0,40}加入(?:了)?群聊', text) or
+                re.match(r'^你(?:已)?加入了?群聊(?:[，。\s]|$)', text))
 
 
 def registration_scope(event: dict, account_id: str) -> str | None:
@@ -50,8 +72,9 @@ def event_member_count(event: dict) -> int | None:
 def register_group(event: dict, account_id: str, source, store) -> dict | None:
     """Validate real sender/group, then idempotently persist one scoped hook."""
     from backend.core.messaging.wechat_agent import ATTENDANCE_ACCOUNT
+    joined = is_self_join_notice(event)
     scope = registration_scope(event, account_id)
-    if account_id != ATTENDANCE_ACCOUNT or scope is None:
+    if not joined and (account_id != ATTENDANCE_ACCOUNT or scope is None):
         return None
     from backend.core.messaging.wechat_direct import config as direct
     from backend.core.messaging.wechat_direct.store import DirectStore
@@ -62,22 +85,32 @@ def register_group(event: dict, account_id: str, source, store) -> dict | None:
         return {'created': False, 'hook': chat, 'direct': True}
     from backend.core.messaging.wechat_agent import ATTENDANCE_MENTION_ALIASES
     chat = direct.create_chat(account_id, event['chat_id'], chat_display_name(source, event['chat_id']),
-                bot_name=ATTENDANCE_MENTION_ALIASES[0], aliases=ATTENDANCE_MENTION_ALIASES[1:],
-                cwd=str(ROOT_DIR), owner=OWNER_ACCOUNT, role=scope, agent='cx', member_count=event_member_count(event))
-    DirectStore(agent_root() / 'direct.sqlite').ensure_chat(chat['key'], event['seq'] - 1)
+                bot_name='机器人' if joined else ATTENDANCE_MENTION_ALIASES[0],
+                aliases=['管家'] if joined else ATTENDANCE_MENTION_ALIASES[1:],
+                cwd=str(ROOT_DIR), owner=OWNER_ACCOUNT,
+                role=scope or '本群通用助理，结合上下文处理交办。仅所有者可授权写操作，普通成员发言不授予账号或工程操作权限。',
+                agent='cx', member_count=event_member_count(event))
+    if joined:
+        # User policy explicitly pins follow even for tiny groups. Join notices
+        # are not tasks; subsequent messages in the same poll must remain input.
+        chat.update(trigger_mode='follow', trigger_manual=True, follow_minutes=10, qwen_rewrite=False)
+    state = DirectStore(agent_root() / 'direct.sqlite')
+    state.ensure_chat(chat['key'], event['seq'] if joined else event['seq'] - 1)
+    if joined:
+        state.set_follow_until(chat['key'], float(event['timestamp']) + chat['follow_minutes'] * 60)
     direct.save_config({**current, 'chats': [*current['chats'], chat]}, expected_config=current)
     return {'created': True, 'hook': chat, 'direct': True}
 
 
 def process_group_registrations(service, account_id: str) -> list[str]:
-    """Scan durable new owner messages; publication failures do not advance admission."""
+    """Scan owner requests and self-joins; failed publication never advances admission."""
     from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
     name = 'group_registration_cursor:' + account_id
     through = service.store.latest_sequence(account_id)
     after = service.store.get_meta(name, through)
     created = []
     while True:
-        rows = service.store.owner_messages(account_id, OWNER_ACCOUNT, after)
+        rows = service.store.registration_messages(account_id, OWNER_ACCOUNT, after)
         for event in rows:
             result = register_group(event, account_id, service.source(account_id), service.store)
             if result and result.get('direct'):
@@ -88,6 +121,6 @@ def process_group_registrations(service, account_id: str) -> list[str]:
             after = event['seq']
             service.store.set_meta(name, after)
         if len(rows)<100:
-            service.store.set_meta(name, through)
+            service.store.set_meta(name, max(through, after))
             break
     return created

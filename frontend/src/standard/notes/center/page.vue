@@ -80,6 +80,7 @@ const dock = useDockLayout(dockKey, [
   { id: 'views', title: '打开视图', icon: 'calendar', position: 'left' },
   { id: 'filters', title: '筛选', icon: 'search', position: 'right' },
   { id: 'details', title: '节点正文', icon: 'document', position: 'right' },
+  { id: 'node-tools', title: '节点工具', icon: 'settings', position: 'right' },
 ]);
 if (!hasSavedLayout) dock.resize('right', 460);
 const filterTarget = ref<HTMLElement | null>(null);
@@ -95,6 +96,7 @@ const workspaceMenus = computed<WorkspaceMenuItem[]>(() => [
     { id: 'tool:views', label: '打开视图' },
     { id: 'tool:filters', label: '筛选' },
     { id: 'tool:details', label: '节点正文' },
+    { id: 'tool:node-tools', label: '节点工具' },
     ...dockWindowMenuItems(dock),
   ] },
 ]);
