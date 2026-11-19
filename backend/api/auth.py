@@ -1,5 +1,6 @@
+from backend.core.access.profiles import _RESET_VERDICTS, _password_needs_reset, user_profile
+from backend.core.access.user_directory import list_account_user_options as query_account_user_options
 from datetime import timedelta
-import hashlib
 import time
 import re
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -32,39 +33,6 @@ from ..schemas import (
 )
 
 router = APIRouter()
-
-
-# bcrypt verification costs ~170ms; /auth/me runs on every page load, so the verdict
-# is cached per user and password state (keyed by digests, never the plaintext).
-_RESET_VERDICTS: dict[tuple[int | None, str], bool | None] = {}
-
-
-def _password_needs_reset(user: User) -> bool | None:
-    # Legacy records may not have a known password. Never report these as safe,
-    # nor evaluate a stale plaintext value that no longer matches the login hash.
-    if not user.password_plain or user.password_plain == '未知':
-        return None
-    digest = hashlib.sha256(f'{user.username}|{user.password_plain}|{user.hashed_password}'.encode()).hexdigest()
-    key = (user.id, digest)
-    if key in _RESET_VERDICTS:
-        return _RESET_VERDICTS[key]
-    needs_reset = None
-    try:
-        if verify_password(user.password_plain, user.hashed_password):
-            needs_reset = not assess_password(user.password_plain, user.username)['accepted']
-    except (ValueError, TypeError):
-        pass
-    if len(_RESET_VERDICTS) > 4096:
-        _RESET_VERDICTS.clear()
-    _RESET_VERDICTS[key] = needs_reset
-    return needs_reset
-
-
-def user_profile(user: User) -> UserRead:
-    needs_reset = _password_needs_reset(user)
-    return UserRead.model_validate(user).model_copy(update={
-        'avatar_url': avatar_url(user.id), 'password_needs_reset': needs_reset,
-    })
 
 
 @router.post('/me/avatar', response_model=UserRead)
@@ -291,28 +259,4 @@ def list_account_user_options(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
 ):
-    query_text = q.strip()
-    statement = (
-        select(User)
-        .where(User.is_active == True)  # noqa: E712
-        .where(User.id != current_user.id)
-    )
-    if query_text:
-        pattern = f"%{query_text}%"
-        statement = statement.where(
-            or_(User.username.like(pattern), User.nickname.like(pattern))
-        )
-    users = session.exec(
-        statement.order_by(User.username.asc(), User.id.asc()).limit(limit)
-    ).all()
-    return AccountUserOptionsResponse(
-        users=[
-            AccountUserOption(
-                id=user.id or 0,
-                username=user.username,
-                nickname=user.nickname or "",
-            )
-            for user in users
-            if user.id is not None
-        ]
-    )
+    return query_account_user_options(q=q, limit=limit, session=session, current_user=current_user)

@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT))
 
 from sqlmodel import Session, select  # noqa: E402
 
-from backend.api import note_docs  # noqa: E402
+from backend.core.notes import documents as note_docs  # noqa: E402
 from backend.core.access.auth import create_user_access_token  # noqa: E402
 from backend.core.resources.inline_images import externalize_blocks  # noqa: E402
 from backend.db import engine  # noqa: E402

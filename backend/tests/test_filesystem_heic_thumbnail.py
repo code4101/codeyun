@@ -5,13 +5,14 @@ import io
 from PIL import Image
 
 from backend.api import filesystem
+from backend.core.resources import filesystem_thumbnails
 
 
 def test_heic_thumbnail_is_decoded_to_browser_native_jpeg(monkeypatch, tmp_path) -> None:
     source_path = tmp_path / "sample.heic"
     Image.new("RGB", (640, 480), color=(32, 96, 160)).save(source_path, format="HEIF")
     monkeypatch.setattr(
-        filesystem,
+        filesystem_thumbnails,
         "resolve_request_path",
         lambda *_args, **_kwargs: (source_path, {"root": "test", "path": source_path.name}),
     )

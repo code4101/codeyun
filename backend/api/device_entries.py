@@ -15,13 +15,13 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 from sqlmodel import Session, select
 
-from backend.api.codex_sessions import (
-    _translate_codex_error,
+from backend.api.codex_http import translate_codex_error as _translate_codex_error
+from backend.core.codex.session_contracts import (
     CodexDailySummaryGenerateRequest,
     CodexDailySummaryRunRead,
     CodexDailySummaryRunRequest,
 )
-from backend.api.filesystem import (
+from backend.core.resources.filesystem_contracts import (
     DEFAULT_MEDIA_SCAN_LIMIT,
     DeleteEntryRequest,
     DirectoryListRequest,
@@ -35,17 +35,14 @@ from backend.api.filesystem import (
     OcrPreviewRequest,
     RootScopedRequest,
     TextFileWriteRequest,
-    build_ocr_preview_response,
-    build_file_response,
-    build_thumbnail_response,
-    list_available_roots,
-    list_directory_items,
-    list_image_entries,
-    list_media_entries,
-    open_scoped_file_in_local_browser,
-    reveal_scoped_entry,
-    resolve_request_path,
 )
+from backend.api.filesystem_http import build_file_response
+from backend.core.resources.filesystem_paths import list_available_roots, resolve_request_path
+from backend.core.resources.filesystem_directory import list_directory_items
+from backend.core.resources.filesystem_media import list_image_entries, list_media_entries
+from backend.core.resources.filesystem_desktop import reveal_scoped_entry, open_scoped_file_in_local_browser
+from backend.core.ocr.file_preview import preview_file_ocr as build_ocr_preview_response
+from backend.core.resources.filesystem_thumbnails import generate_thumbnail
 from backend.core.resources.filesystem_text import read_text_file, write_text_file
 from backend.core.resources.labelme_files import rename_labelme_annotation_pair
 from backend.core.resources.filesystem_delete import (
@@ -3514,14 +3511,14 @@ def get_file_thumbnail_for_entry(
         return cached_response
 
     if entry.mode == "local":
-        generated_response = build_thumbnail_response(
+        generated_response = generate_thumbnail(
             root,
             path,
             absolute_path=absolute_path,
             max_edge=max_edge,
             quality=quality,
         )
-        cover_bytes = generated_response.body
+        cover_bytes = generated_response.content
         media_type = generated_response.media_type or "image/jpeg"
     else:
         params = {"path": path, "max_edge": max_edge, "quality": quality}

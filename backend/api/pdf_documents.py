@@ -57,7 +57,7 @@ from pypdf import PdfReader
 from sqlmodel import Session, select
 from starlette.background import BackgroundTask
 
-from backend.api.filesystem import resolve_request_path
+from backend.core.resources.filesystem_paths import resolve_request_path
 from backend.core.access.auth import (
     ALGORITHM,
     SECRET_KEY,

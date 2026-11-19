@@ -13,7 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from backend.api.note_sheets import _normalize_document_columns
+from backend.core.notes.sheet_document import normalize_document_columns as _normalize_document_columns
 from backend.db import engine
 from backend.models import SheetDocument
 

@@ -11,6 +11,7 @@ export interface NoteDetailsSource {
 interface NoteDetailsHost {
   register: (tabId: string, source: NoteDetailsSource) => () => void;
   open: (tabId: string) => void;
+  select: (tabId: string, id: string, additive: boolean) => void;
 }
 const hostKey: InjectionKey<NoteDetailsHost> = Symbol('note-details-workspace');
 
@@ -19,7 +20,7 @@ interface SelectionPreferences {
   storage?: Pick<Storage, 'getItem' | 'setItem'>;
 }
 
-export function provideNoteDetailsWorkspace(activeTabId: Ref<string>, toggle: (open: boolean) => void,
+export function provideNoteDetailsWorkspace(activeTabId: Ref<string>, toggle: (open: boolean, exclusive?: boolean) => void,
                                             preferences?: SelectionPreferences) {
   const sources = shallowReactive(new Map<string, NoteDetailsSource>());
   const source = computed(() => sources.get(activeTabId.value));
@@ -40,6 +41,7 @@ export function provideNoteDetailsWorkspace(activeTabId: Ref<string>, toggle: (o
     } catch { /* Optional browser storage must not block selection. */ }
   };
   let pendingActivation: string | undefined;
+  let explicitSelection: NoteDetailsSource | undefined;
   watch(activeTabId, tabId => {
     pendingActivation = tabId;
     const next = sources.get(tabId);
@@ -57,7 +59,7 @@ export function provideNoteDetailsWorkspace(activeTabId: Ref<string>, toggle: (o
       if (value.noteId.value) remember(tabId, value.noteId.value);
       const stop = watch(value.noteId, id => {
         remember(tabId, id);
-        if (tabId === activeTabId.value && id) toggle(true);
+        if (tabId === activeTabId.value && id && explicitSelection !== value) toggle(true);
       }, { flush: 'sync' });
       if (pendingActivation === tabId && activeTabId.value === tabId) {
         pendingActivation = undefined;
@@ -66,6 +68,13 @@ export function provideNoteDetailsWorkspace(activeTabId: Ref<string>, toggle: (o
       return () => { stop(); if (sources.get(tabId) === value) sources.delete(tabId); };
     },
     open(tabId) { if (tabId === activeTabId.value) toggle(true); },
+    select(tabId, id, additive) {
+      const next = sources.get(tabId);
+      if (tabId !== activeTabId.value || !next) return;
+      explicitSelection = next;
+      try { next.noteId.value = id; } finally { explicitSelection = undefined; }
+      toggle(true, !additive);
+    },
   });
   // Empty content and async view registration never close a user's open Tool.
   // Only an actual selection, tab activation, or repeat click may request opening it.
@@ -76,5 +85,8 @@ export function useNoteDetailsSource(tabId: string, source: NoteDetailsSource) {
   const host = inject(hostKey);
   if (!host) throw new Error('Note views must be mounted inside NoteWorkspaceDock');
   onScopeDispose(host.register(tabId, source));
-  return { open: () => host.open(tabId) };
+  return {
+    open: () => host.open(tabId),
+    select: (id: string, additive = false) => host.select(tabId, id, additive),
+  };
 }

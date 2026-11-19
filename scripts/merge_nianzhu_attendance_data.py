@@ -17,15 +17,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from backend.api.note_sheets import (
-    _build_table_text_grid,
-    _extract_document_grid_rows,
-    _extract_document_rows,
-    _normalize_document_columns,
-    _normalize_document_data_start_row,
-    _normalize_sheet_row,
-    _remap_formula_value_references,
-)
+from backend.core.notes.sheet_formulas import _build_table_text_grid
+from backend.core.notes.sheet_document import _extract_document_grid_rows
+from backend.core.notes.sheet_document import extract_document_rows as _extract_document_rows
+from backend.core.notes.sheet_document import normalize_document_columns as _normalize_document_columns
+from backend.core.notes.sheet_document import normalize_document_data_start_row as _normalize_document_data_start_row
+from backend.core.notes.sheet_document import _normalize_sheet_row
+from backend.core.notes.sheet_document import _remap_formula_value_references
 from backend.db import engine
 from backend.models import SheetDocument, WorkbookDocument, WorkbookSheetLink
 from scripts.apply_nianzhu_attendance_progress_styles import apply_nianzhu_course_progress_styles_to_document

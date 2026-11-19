@@ -9,9 +9,9 @@
     
     <el-popover
       placement="bottom-start"
-      :width="mode === 'type' ? 320 : mode === 'form' ? 200 : 160"
+      :width="mode === 'type' ? 320 : 'max-content'"
       trigger="click"
-      popper-class="node-selector-popper"
+      :popper-class="mode === 'type' ? 'node-selector-popper' : 'node-selector-popper node-list-selector-popper'"
       v-model:visible="popoverVisible"
       :disabled="disabled"
     >
@@ -399,6 +399,16 @@ const selectItem = (id: string) => {
 }
 
 /* Dropdown Options */
+:global(.el-popover.el-popper.node-list-selector-popper) {
+  min-width: 0;
+  --el-popover-padding: 5px;
+}
+
+.selector-options.is-list .item-preview {
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
 .selector-options {
   padding: 5px;
 }

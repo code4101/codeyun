@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from PIL import Image
 
 from backend.api import filesystem as filesystem_api
-from backend.core.ocr import preview as ocr_preview
+from backend.core.ocr import file_preview, preview as ocr_preview
 from backend.core.ocr.preview import OcrPreviewError, build_ocr_labelme_document_from_payload
 
 
@@ -103,7 +103,7 @@ def test_build_ocr_preview_response_wraps_preview_document(tmp_path: Path, monke
             "document": preview_document,
         }
 
-    monkeypatch.setattr(filesystem_api, "run_paddle_ocr_preview", _fake_preview)
+    monkeypatch.setattr(file_preview, "run_paddle_ocr_preview", _fake_preview)
 
     payload = filesystem_api.build_ocr_preview_response(
         absolute_path=str(image_path),
@@ -129,7 +129,7 @@ def test_build_ocr_preview_response_maps_runtime_failure_to_http_503(
     def _raise_preview(_target_path: Path, *, shape_type: str = "polygon") -> dict:
         raise OcrPreviewError("PaddleOCR 不可用")
 
-    monkeypatch.setattr(filesystem_api, "run_paddle_ocr_preview", _raise_preview)
+    monkeypatch.setattr(file_preview, "run_paddle_ocr_preview", _raise_preview)
 
     with pytest.raises(HTTPException) as exc_info:
         filesystem_api.build_ocr_preview_response(absolute_path=str(image_path))

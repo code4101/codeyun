@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 from backend.api import attendance, note_sheets
 from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
+from backend.core.attendance import wjx_sheet_sync
 from fastapi import HTTPException
 import pytest
 
@@ -91,7 +92,7 @@ def test_codeyun_sheet_shell_reconciles_independent_questionnaire_before_read(mo
 
     calls = []
     monkeypatch.setattr(
-        attendance,
+        wjx_sheet_sync,
         "reconcile_independent_attendance_wjx_course_fields",
         lambda: calls.append("reconciled"),
     )

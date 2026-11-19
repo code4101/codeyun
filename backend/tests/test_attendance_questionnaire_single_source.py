@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from sqlmodel import Session
 
 from backend.api import attendance
+from backend.core.attendance import wjx_sheet_sync
 from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
 
 
@@ -63,7 +64,7 @@ def test_public_status_update_preserves_neighbor_and_rebinds_entities(monkeypatc
         assert changed
         return SimpleNamespace(document_json=result)
 
-    monkeypatch.setattr(attendance, "_mutate_independent_attendance_wjx_sheet", mutate)
+    monkeypatch.setattr(wjx_sheet_sync, "_mutate_independent_attendance_wjx_sheet", mutate)
     result = attendance.update_independent_attendance_wjx_status(
         seq=750, process_status="已处理：账号已关联",
     ).document_json
@@ -224,8 +225,8 @@ def test_questionnaire_course_field_reconciliation_updates_current_courses_only(
             updated_at=2.0,
         )
 
-    monkeypatch.setattr(attendance, "_load_independent_attendance_sheet", load_sheet)
-    monkeypatch.setattr(attendance, "_mutate_independent_attendance_wjx_sheet", mutate)
+    monkeypatch.setattr(wjx_sheet_sync, "_load_independent_attendance_sheet", load_sheet)
+    monkeypatch.setattr(wjx_sheet_sync, "_mutate_independent_attendance_wjx_sheet", mutate)
 
     result = attendance.reconcile_independent_attendance_wjx_course_fields()
     normalized = attendance._normalize_attendance_wjx_sheet_document(result.document_json)
@@ -328,7 +329,7 @@ def test_course_correction_rebuilds_owner_and_link(monkeypatch):
         "version": 1,
     }
     monkeypatch.setattr(
-        attendance,
+        wjx_sheet_sync,
         "_get_feedback_course_maps_from_summary_sheet",
         lambda _session: (
             {"修道班11期3阶": "/workbook/15?sheet=60339"},
@@ -348,7 +349,7 @@ def test_course_correction_rebuilds_owner_and_link(monkeypatch):
             updated_at=2.0,
         )
 
-    monkeypatch.setattr(attendance, "_mutate_independent_attendance_wjx_sheet", mutate)
+    monkeypatch.setattr(wjx_sheet_sync, "_mutate_independent_attendance_wjx_sheet", mutate)
 
     result = attendance.correct_independent_attendance_wjx_course(
         seq=740,

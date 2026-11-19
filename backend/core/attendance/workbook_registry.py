@@ -168,3 +168,22 @@ def _register_attendance_workbook_sheets(session: Session, *, workbook_id: int) 
         session.add(link)
     session.flush()
     return added
+
+
+def run_attendance_summary_template_job() -> tuple[int, int]:
+    """Generate next-month courses through attendance, then project registry metadata.
+
+    The independent attendance provider owns course creation and its transaction;
+    CodeYun only reconciles resource navigation/access afterward. A registry error
+    propagates after course creation, so callers retry through the same provider.
+    No scheduler or secondary monthly-generation state is created here.
+    """
+    from datetime import date
+    from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
+    ensure_attendance_engine_importable()
+    from xlsln.kq5034.engine.client import LocalAttendanceSheetClient
+    from xlsln.kq5034.engine.monthly_courses import ensure_monthly_courses, next_month
+    LocalAttendanceSheetClient()
+    result = ensure_monthly_courses(target_month=next_month(date.today()))
+    reconcile_monthly_course_registry()
+    return len(result["generated"]), len(result["skipped"])

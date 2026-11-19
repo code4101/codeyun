@@ -7,6 +7,24 @@ This mixed router remains outside LOCAL_APIS; shared changes use staged publicat
 """
 from __future__ import annotations
 
+from backend.api.filesystem_http import build_file_response
+
+from backend.core.ocr.file_preview import preview_file_ocr as build_ocr_preview_response
+from backend.core.resources.filesystem_thumbnails import generate_thumbnail
+from backend.core.resources.filesystem_media import (
+    serialize_media_list_task as _serialize_filesystem_media_list_local_run,
+    submit_media_list_task,
+    get_media_list_task as read_media_list_task,
+)
+
+from backend.core.resources.filesystem_desktop import (
+    _has_desktop_session,
+    _launch_path_in_file_manager,
+    _launch_file_in_local_browser,
+    reveal_scoped_entry,
+    open_scoped_file_in_local_browser,
+)
+
 from backend.core.resources.filesystem_text import read_text_file, write_text_file
 
 from backend.core.resources.labelme_files import _paths_equal, rename_labelme_annotation_pair
@@ -381,196 +399,8 @@ def _sort_supported_media_entries(
     return normalized_rules
 
 
-def _has_desktop_session() -> bool:
-    if sys.platform in {"win32", "darwin"}:
-        return True
-    return bool(
-        os.environ.get("DISPLAY")
-        or os.environ.get("WAYLAND_DISPLAY")
-        or os.environ.get("DESKTOP_SESSION")
-        or os.environ.get("XDG_CURRENT_DESKTOP")
-    )
 
 
-def _launch_path_in_file_manager(target_path: Path) -> tuple[bool, bool, str, str]:
-    normalized_target_path = target_path.resolve(strict=False)
-
-    try:
-        if sys.platform == "win32":
-            command = (
-                ["explorer", os.fspath(normalized_target_path)]
-                if normalized_target_path.is_dir()
-                else ["explorer", "/select,", os.fspath(normalized_target_path)]
-            )
-            popen_service(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True, True, "explorer", ""
-
-        if sys.platform == "darwin":
-            command = (
-                ["open", os.fspath(normalized_target_path)]
-                if normalized_target_path.is_dir()
-                else ["open", "-R", os.fspath(normalized_target_path)]
-            )
-            popen_service(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True, True, "open", ""
-
-        if not _has_desktop_session():
-            return False, False, "", "当前设备没有可用的桌面文件管理器"
-
-        opener = shutil.which("xdg-open")
-        if not opener:
-            return False, False, "", "当前设备没有可用的桌面文件管理器"
-
-        open_path = normalized_target_path if normalized_target_path.is_dir() else normalized_target_path.parent
-        popen_service([opener, os.fspath(open_path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return True, True, "xdg-open", ""
-    except OSError as exc:
-        return False, False, "", str(exc)
-
-
-def _launch_file_in_local_browser(target_path: Path) -> tuple[bool, bool, str, str]:
-    normalized_target_path = target_path.resolve(strict=False)
-    if not normalized_target_path.is_file():
-        return False, False, "", "目标不是文件"
-
-    if not _has_desktop_session():
-        return False, False, "", "当前设备没有可用的桌面浏览器"
-
-    file_url = normalized_target_path.as_uri()
-    try:
-        if sys.platform == "win32":
-            try:
-                os.startfile(file_url)  # type: ignore[attr-defined]
-                return True, True, "startfile", ""
-            except OSError as exc:
-                try:
-                    popen_service(
-                        ["rundll32.exe", "url.dll,FileProtocolHandler", file_url],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                    )
-                    return True, True, "rundll32", ""
-                except OSError:
-                    pass
-                opened = webbrowser.open_new_tab(file_url)
-                return bool(opened), True, "webbrowser", "" if opened else str(exc)
-
-        if sys.platform == "darwin":
-            popen_service(["open", file_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True, True, "open", ""
-
-        opener = shutil.which("xdg-open")
-        if opener:
-            popen_service([opener, file_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True, True, "xdg-open", ""
-
-        opened = webbrowser.open_new_tab(file_url)
-        return bool(opened), True, "webbrowser", "" if opened else "浏览器未接受打开请求"
-    except OSError as exc:
-        return False, True, "", str(exc)
-
-
-def reveal_scoped_entry(
-    root_key: Optional[str] = None,
-    rel_path: str = "",
-    *,
-    absolute_path: str = "",
-) -> dict:
-    target_path, resolved = resolve_request_path(root_key, rel_path, absolute_path=absolute_path)
-    if not target_path.exists():
-        raise HTTPException(status_code=404, detail="Path not found")
-
-    directory_path = target_path if target_path.is_dir() else target_path.parent
-    launched, supported, method, detail = _launch_path_in_file_manager(target_path)
-    return RevealEntryResponse(
-        ok=launched,
-        supported=supported,
-        launched=launched,
-        method=method,
-        detail=detail,
-        root=resolved["root"],
-        path=resolved["path"],
-        absolute_path=resolved["absolute_path"],
-        target_path=os.fspath(target_path.resolve(strict=False)),
-        directory_path=os.fspath(directory_path.resolve(strict=False)),
-    ).model_dump()
-
-
-def open_scoped_file_in_local_browser(
-    root_key: Optional[str] = None,
-    rel_path: str = "",
-    *,
-    absolute_path: str = "",
-) -> dict:
-    target_path, resolved = resolve_request_path(root_key, rel_path, absolute_path=absolute_path)
-    if not target_path.exists():
-        raise HTTPException(status_code=404, detail="Path not found")
-    if not target_path.is_file():
-        raise HTTPException(status_code=400, detail="Path is not a file")
-
-    launched, supported, method, detail = _launch_file_in_local_browser(target_path)
-    return RevealEntryResponse(
-        ok=launched,
-        supported=supported,
-        launched=launched,
-        method=method,
-        detail=detail,
-        root=resolved["root"],
-        path=resolved["path"],
-        absolute_path=resolved["absolute_path"],
-        target_path=os.fspath(target_path.resolve(strict=False)),
-        directory_path=os.fspath(target_path.parent.resolve(strict=False)),
-    ).model_dump()
-
-
-def build_file_response(root_key: Optional[str] = None, rel_path: str = "", *, absolute_path: str = "") -> FileResponse:
-    target_path, _ = resolve_request_path(root_key, rel_path, absolute_path=absolute_path)
-    if not target_path.exists():
-        raise HTTPException(status_code=404, detail="Path not found")
-    if not target_path.is_file():
-        raise HTTPException(status_code=400, detail="Path is not a file")
-
-    media_type, _ = mimetypes.guess_type(os.fspath(target_path))
-    return FileResponse(
-        path=os.fspath(target_path),
-        media_type=media_type or "application/octet-stream",
-        filename=target_path.name,
-        content_disposition_type="inline",
-    )
-
-
-def build_ocr_preview_response(
-    root_key: Optional[str] = None,
-    rel_path: str = "",
-    *,
-    absolute_path: str = "",
-    shape_type: OcrShapeType = "polygon",
-    options: dict[str, Any] | None = None,
-) -> dict:
-    target_path, resolved = resolve_request_path(root_key, rel_path, absolute_path=absolute_path)
-    if not target_path.exists():
-        raise HTTPException(status_code=404, detail="Path not found")
-    if not target_path.is_file():
-        raise HTTPException(status_code=400, detail="Path is not a file")
-
-    try:
-        if options:
-            preview = run_paddle_ocr_preview(target_path, shape_type=shape_type, options=options)
-        else:
-            preview = run_paddle_ocr_preview(target_path, shape_type=shape_type)
-    except OcrPreviewError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-    return {
-        "ok": True,
-        "root": resolved["root"],
-        "path": resolved["path"],
-        "absolute_path": os.fspath(target_path.resolve(strict=False)),
-        "engine": preview["engine"],
-        "shape_type": preview["shape_type"],
-        "shape_count": preview["shape_count"],
-        "document": preview["document"],
-    }
 
 
 def build_thumbnail_response(
@@ -581,96 +411,13 @@ def build_thumbnail_response(
     max_edge: int = 360,
     quality: int = 82,
 ) -> Response:
-    target_path, _ = resolve_request_path(root_key, rel_path, absolute_path=absolute_path)
-    if not target_path.exists():
-        raise HTTPException(status_code=404, detail="Path not found")
-    if not target_path.is_file():
-        raise HTTPException(status_code=400, detail="Path is not a file")
-    media_info = _resolve_media_kind(target_path)
-    if not media_info:
-        raise HTTPException(status_code=400, detail="Path is not a supported media file")
-
-    clamped_edge = max(64, min(max_edge, 2048))
-    clamped_quality = max(40, min(quality, 95))
-    kind, _ = media_info
-    if kind == "video":
-        ffmpeg_bin = shutil.which("ffmpeg")
-        if not ffmpeg_bin:
-            raise HTTPException(status_code=501, detail="Video thumbnail generation requires ffmpeg")
-
-        try:
-            result = run_quiet(
-                [
-                    ffmpeg_bin,
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-ss",
-                    "0.2",
-                    "-i",
-                    os.fspath(target_path),
-                    "-frames:v",
-                    "1",
-                    "-vf",
-                    f"scale=w={clamped_edge}:h={clamped_edge}:force_original_aspect_ratio=decrease",
-                    "-f",
-                    "image2pipe",
-                    "-vcodec",
-                    "mjpeg",
-                    "pipe:1",
-                ],
-                capture_output=True,
-                check=True,
-                timeout=8,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise HTTPException(status_code=504, detail="Timed out generating video thumbnail") from exc
-        except subprocess.CalledProcessError as exc:
-            detail = exc.stderr.decode("utf-8", errors="ignore").strip() or "Failed to generate video thumbnail"
-            raise HTTPException(status_code=500, detail=detail) from exc
-
-        return Response(
-            content=result.stdout,
-            media_type="image/jpeg",
-            headers={"Cache-Control": "private, max-age=300"},
-        )
-
-    resampling = getattr(Image, "Resampling", Image).LANCZOS
-
-    try:
-        with Image.open(target_path) as source_image:
-            preview_image = ImageOps.exif_transpose(source_image)
-            preview_image.thumbnail((clamped_edge, clamped_edge), resampling)
-
-            has_alpha = (
-                preview_image.mode in {"RGBA", "LA"}
-                or (preview_image.mode == "P" and "transparency" in preview_image.info)
-            )
-            buffer = io.BytesIO()
-
-            if has_alpha:
-                if preview_image.mode not in {"RGBA", "LA"}:
-                    preview_image = preview_image.convert("RGBA")
-                preview_image.save(buffer, format="PNG", optimize=True)
-                media_type = "image/png"
-            else:
-                preview_image = preview_image.convert("RGB")
-                preview_image.save(
-                    buffer,
-                    format="JPEG",
-                    quality=clamped_quality,
-                    optimize=True,
-                    progressive=True,
-                )
-                media_type = "image/jpeg"
-    except UnidentifiedImageError as exc:
-        raise HTTPException(status_code=400, detail="Failed to decode image") from exc
-    except OSError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-
+    """Legacy HTTP adapter; thumbnail generation belongs to the core provider."""
+    thumbnail = generate_thumbnail(
+        root_key, rel_path, absolute_path=absolute_path, max_edge=max_edge, quality=quality,
+    )
     return Response(
-        content=buffer.getvalue(),
-        media_type=media_type,
+        content=thumbnail.content,
+        media_type=thumbnail.media_type,
         headers={"Cache-Control": "private, max-age=300"},
     )
 
@@ -754,48 +501,16 @@ def list_media(req: MediaListRequest, session: Session = Depends(get_session)):
     )
 
 
-def _serialize_filesystem_media_list_local_run(run) -> dict[str, Any]:
-    payload = serialize_local_job_run(run)
-    status_map = {"succeeded": "completed", "interrupted": "failed"}
-    result = {
-        **payload,
-        "task_id": run.id,
-        "kind": "fs-media-list",
-        "status": status_map.get(run.status, run.status),
-        "running": run.status in {"queued", "running"},
-        "created_at": run.queued_at,
-        "metadata": dict((run.input_json or {}).get("metadata") or {}),
-        "elapsed_ms": int(round(((run.finished_at or time.time()) - run.queued_at) * 1000)),
-    }
-    if run.status == "succeeded":
-        large_result = read_local_job_result_snapshot(run.id)
-        if large_result is not None:
-            result["result"] = large_result
-    return result
 
 
 @router.post("/media/list/tasks")
 def start_media_list_task(req: MediaListRequest):
-    metadata = {
-            "root": req.root,
-            "path": req.path,
-            "absolute_path": req.absolute_path,
-            "recursive": req.recursive,
-            "scan_limit": req.scan_limit,
-        }
-    local_run = submit_local_job(
-        job_type="filesystem.media-list",
-        payload={"request": req.model_dump(mode="json"), "metadata": metadata},
-    )
-    return _serialize_filesystem_media_list_local_run(local_run)
+    return submit_media_list_task(req)
 
 
 @router.get("/media/list/tasks/{task_id}")
 def get_media_list_task(task_id: str):
-    run = get_local_job_run(task_id)
-    if run is None or run.job_type != "filesystem.media-list":
-        raise HTTPException(status_code=404, detail="Media list task not found")
-    return _serialize_filesystem_media_list_local_run(run)
+    return read_media_list_task(task_id)
 
 
 @router.post("/duplicates")

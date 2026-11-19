@@ -5,12 +5,15 @@ the same implementation so structural edits preserve entity ids and references."
 
 from __future__ import annotations
 
-from datetime import date, datetime
 import re
 import uuid
+from backend.core.notes import sheet_inline_links as note_sheet_inline_links
+from datetime import (
+    date,
+    datetime,
+)
 from typing import Any
 
-from backend.core.notes import sheet_inline_links as note_sheet_inline_links
 
 # Spreadsheet syntax belongs to the document model, independently of attendance.
 EXCEL_DATE_UNIX_EPOCH_SERIAL = 25569
@@ -745,3 +748,224 @@ def _coerce_formula_number(value: Any) -> float | None:
     except ValueError:
         return None
 
+
+_extract_document_rows = extract_document_rows
+_normalize_document_columns = normalize_document_columns
+_normalize_document_data_start_row = normalize_document_data_start_row
+
+NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_WIDTH = 132
+
+
+NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_HEADER_BACKGROUND = "#E5E7EB"
+
+
+NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_HEADER_TEXT = "#4B5563"
+
+
+NATURAL_SORT_SPLIT_RE = re.compile(r"(\d+)")
+
+
+def _with_inline_cell_link(value: Any, url: str) -> Any:
+    if not url:
+        return value
+    return note_sheet_inline_links.with_inline_cell_link(value, {"url": url})
+
+
+def _new_sheet_row_id() -> str:
+    return f"row_{uuid.uuid4().hex[:12]}"
+
+
+def _shift_merged_cell_rows_for_delete(merged_cells: Any, delete_index: int, *, row_offset: int = 0) -> list[Any]:
+    if not isinstance(merged_cells, list):
+        return []
+    effective_delete_index = delete_index + row_offset
+    shifted: list[Any] = []
+    for cell in merged_cells:
+        if not isinstance(cell, dict):
+            continue
+        row = int(cell.get("row") or 0)
+        col = int(cell.get("col") or 0)
+        rowspan = max(int(cell.get("rowspan") or 1), 1)
+        colspan = max(int(cell.get("colspan") or 1), 1)
+        if row <= effective_delete_index < row + rowspan:
+            rowspan -= 1
+        elif row > effective_delete_index:
+            row -= 1
+        if rowspan > 1 or colspan > 1:
+            shifted.append({"row": row, "col": col, "rowspan": rowspan, "colspan": colspan})
+    return shifted
+
+
+def _shift_cell_meta_rows_for_delete(cell_meta: Any, delete_index: int, *, row_offset: int = 0) -> dict[str, Any]:
+    if not isinstance(cell_meta, dict):
+        return {}
+    shifted: dict[str, Any] = {}
+    effective_delete_index = delete_index + row_offset
+    for key, meta in cell_meta.items():
+        parsed = _parse_cell_meta_key(key)
+        if parsed is None:
+            shifted[str(key)] = meta
+            continue
+        row_index, column_index = parsed
+        if row_index == effective_delete_index:
+            continue
+        next_row_index = row_index - 1 if row_index > effective_delete_index else row_index
+        shifted[f"{next_row_index}:{column_index}"] = meta
+    return shifted
+
+
+def _delete_document_entity_data_rows(
+    document_json: dict[str, Any],
+    deleted_data_indexes: set[int],
+) -> dict[str, Any]:
+    if not deleted_data_indexes:
+        return document_json
+
+    current_entity_rows = _extract_document_entity_rows(document_json)
+    current_entity_cells = _extract_document_entity_cells(document_json)
+    if not current_entity_rows and not current_entity_cells:
+        return document_json
+
+    data_start_row = _normalize_document_data_start_row(document_json)
+    next_entity_rows: list[Any] = []
+    removed_row_ids: set[str] = set()
+    for row_index, row in enumerate(current_entity_rows):
+        data_index = row_index - data_start_row
+        if data_index >= 0 and data_index in deleted_data_indexes:
+            row_id = _get_document_entity_row_id(row)
+            if row_id:
+                removed_row_ids.add(row_id)
+            continue
+        next_entity_rows.append(row)
+
+    next_document = dict(document_json)
+    if current_entity_rows:
+        next_document["entity_rows"] = next_entity_rows
+    if current_entity_cells:
+        next_entity_cells = dict(current_entity_cells)
+        for row_id in removed_row_ids:
+            next_entity_cells.pop(row_id, None)
+        next_document["entity_cells"] = next_entity_cells
+    return next_document
+
+
+def _get_excel_import_field_row_index(document_json: dict[str, Any], data_start_row: int) -> int:
+    try:
+        index = int(document_json.get("field_row_index") or 0)
+    except (TypeError, ValueError):
+        index = 0
+    if 0 <= index < data_start_row:
+        return index
+    return max(data_start_row - 1, 0)
+
+
+def _append_document_extra_columns_for_excel_import(
+    document_json: dict[str, Any],
+    extra_columns: list[str],
+) -> tuple[dict[str, Any], list[str]]:
+    normalized = _normalize_document_json(document_json)
+    columns = _normalize_document_columns(normalized)
+    appended_columns: list[str] = []
+    used_keys = {_normalize_import_record_key(column) for column in columns}
+    for header in extra_columns:
+        _append_excel_import_extra_column_header(appended_columns, used_keys, header)
+
+    if not appended_columns:
+        return normalized, []
+
+    extra_count = len(appended_columns)
+    next_columns = [*columns, *appended_columns]
+    next_document = {
+        **normalized,
+        "columns": next_columns,
+    }
+
+    next_document["rows"] = [
+        [*_normalize_sheet_row(row, len(columns)), *([""] * extra_count)]
+        for row in _extract_document_rows(normalized)
+    ]
+
+    source_widths = normalized.get("column_widths")
+    if isinstance(source_widths, list):
+        next_document["column_widths"] = [
+            *source_widths[:len(columns)],
+            *([NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_WIDTH] * extra_count),
+        ]
+    else:
+        next_document["column_widths"] = [NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_WIDTH] * len(next_columns)
+
+    grid_rows = _extract_document_grid_rows(normalized)
+    if grid_rows:
+        data_start_row = min(_normalize_document_data_start_row(normalized), len(grid_rows))
+        field_row_index = _get_excel_import_field_row_index(normalized, data_start_row)
+        next_grid_rows: list[list[Any]] = []
+        for row_index, row in enumerate(grid_rows):
+            suffix = appended_columns if row_index == field_row_index else [""] * extra_count
+            next_grid_rows.append([*_normalize_sheet_row(row, len(columns)), *suffix])
+        next_document["grid_rows"] = next_grid_rows
+
+    source_configs = normalized.get("column_configs")
+    next_configs = dict(source_configs) if isinstance(source_configs, dict) else {}
+    for header in appended_columns:
+        current = next_configs.get(header)
+        config = dict(current) if isinstance(current, dict) else {}
+        config.setdefault("header_background_color", NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_HEADER_BACKGROUND)
+        config.setdefault("header_text_color", NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_HEADER_TEXT)
+        next_configs[header] = config
+    next_document["column_configs"] = next_configs
+
+    if "header_groups" in normalized:
+        next_document["header_groups"] = _insert_columns_into_header_groups(
+            normalized.get("header_groups"),
+            len(columns),
+            extra_count,
+        )
+
+    return next_document, appended_columns
+
+
+def _normalize_import_record_key(value: Any) -> str:
+    return re.sub(r"\s+", "", str(value or "")).lower()
+
+
+def _normalize_excel_import_extra_column_header(value: Any) -> str:
+    header = _normalize_sheet_text(value)
+    header = re.sub(r"[\r\n\t]+", " ", header)
+    header = re.sub(r"\s{2,}", " ", header).strip()
+    return header[:60].strip()
+
+
+def _append_excel_import_extra_column_header(
+    headers: list[str],
+    used_keys: set[str],
+    value: Any,
+) -> None:
+    header = _normalize_excel_import_extra_column_header(value)
+    if not header:
+        return
+    key = _normalize_import_record_key(header)
+    if not key or key in used_keys:
+        return
+    headers.append(header)
+    used_keys.add(key)
+
+
+def _find_column_index(columns: list[Any], header: str) -> int | None:
+    for index, column in enumerate(columns):
+        if _normalize_sheet_text(column) == header:
+            return index
+    return None
+
+
+def _natural_sort_key(value: str) -> tuple[tuple[int, Any], ...]:
+    normalized = value.casefold()
+    parts = NATURAL_SORT_SPLIT_RE.split(normalized)
+    key: list[tuple[int, Any]] = []
+    for part in parts:
+        if not part:
+            continue
+        if part.isdigit():
+            key.append((0, int(part)))
+        else:
+            key.append((1, part))
+    return tuple(key)

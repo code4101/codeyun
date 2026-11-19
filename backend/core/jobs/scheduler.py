@@ -652,7 +652,7 @@ def _enqueue_wechat_moments_incremental_sync() -> str | None:
 
 
 def _run_note_sheet_page_snapshot_backfill_job() -> dict[str, Any]:
-    from backend.api.note_sheets import backfill_default_sheet_page_snapshots
+    from backend.core.notes.sheet_read import backfill_default_sheet_page_snapshots
     from backend.db import engine
 
     with Session(engine) as session:

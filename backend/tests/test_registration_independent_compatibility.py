@@ -6,6 +6,8 @@ from fastapi import HTTPException
 from sqlmodel import Session
 
 from backend.api import note_sheets as api
+from backend.core.attendance import registration_matching
+from backend.core.notes import sheet_access, sheet_events
 from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
 from backend.core.attendance.registration_actions import run_independent_registration_action
 
@@ -34,11 +36,12 @@ def setup_roster(monkeypatch, tmp_path):
                                document_json={"columns": ["旧副本"], "rows": [["不能改"]]})
               for sid, title in [(991, "报名表"), (992, "考勤表")]]
     access = SimpleNamespace(capabilities=SimpleNamespace(can_edit_data=True, can_run_sheet_actions=True))
-    monkeypatch.setattr(api, "_resolve_registration_attendance_sheet", lambda *a: (shells[1], None))
+    monkeypatch.setattr(registration_matching, "_resolve_registration_attendance_sheet", lambda *a: (shells[1], None))
+    monkeypatch.setattr(registration_matching, "_resolve_sheet_resource_access", lambda *a, **kw: access)
     monkeypatch.setattr(api, "_resolve_sheet_resource_access", lambda *a, **kw: access)
-    monkeypatch.setattr(api, "_resolve_registration_shop_id", lambda *a: 1)
-    monkeypatch.setattr(api, "_get_registration_course_name", lambda *a: "测试梵呗")
-    monkeypatch.setattr(api, "_broadcast_sheet_resource_update", lambda *a, **kw: None)
+    monkeypatch.setattr(registration_matching, "_resolve_registration_shop_id", lambda *a: 1)
+    monkeypatch.setattr(registration_matching, "_get_registration_course_name", lambda *a: "测试梵呗")
+    monkeypatch.setattr(registration_matching, "_broadcast_sheet_resource_update", lambda *a, **kw: None)
     monkeypatch.setattr(LocalAttendanceSheetClient, "lookup_registration_user", lambda *a, **kw: ("u_test", 90))
     monkeypatch.setattr(LocalAttendanceSheetClient, "lookup_payment_order", lambda *a, **kw: {})
     # A legacy DB session must never be asked to persist independent sheet data.
@@ -75,7 +78,7 @@ def test_cancelled_action_does_not_write_either_sheet(setup_roster):
 
 def test_attendance_permission_is_checked_before_any_write(setup_roster, monkeypatch):
     client, shells, args = setup_roster
-    monkeypatch.setattr(api, "_resolve_sheet_resource_access", lambda *a, **kw:
+    monkeypatch.setattr(registration_matching, "_resolve_sheet_resource_access", lambda *a, **kw:
                         SimpleNamespace(capabilities=SimpleNamespace(can_edit_data=False)))
     with pytest.raises(HTTPException) as exc:
         run_independent_registration_action(**args, action="registration_composite_update", sync_attendance=True)
@@ -115,10 +118,12 @@ def http_client(monkeypatch, setup_roster):
     app.dependency_overrides[api.get_session] = lambda: args["session"]
     app.dependency_overrides[api.get_current_active_user] = lambda: args["current_user"]
     monkeypatch.setattr(api, "_get_note_sheet_or_404", lambda *a, **kw: (shells[0], args["access"], None))
-    monkeypatch.setattr(api, "_serialize_note_sheet_action_detail", lambda *a, **kw:
+    monkeypatch.setattr(registration_matching, "_get_note_sheet_or_404", lambda *a, **kw: (shells[0], args["access"], None))
+    monkeypatch.setattr(registration_matching, "_serialize_note_sheet_action_detail", lambda *a, **kw:
         api.NoteSheetDetailResponse(id=991, title="报名表", engine="handsontable", scope="notes",
                                     version=client.get_table(SimpleNamespace(sheet_id=991))["version"],
                                     created_at=1, updated_at=1, owner_type="", owner_key="", sheet_key=""))
+    monkeypatch.setattr(api, "_serialize_note_sheet_action_detail", registration_matching._serialize_note_sheet_action_detail)
     return TestClient(app)
 
 

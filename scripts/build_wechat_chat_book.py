@@ -11,8 +11,8 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from backend.api.linux_do_books import upsert_derived_rich_text_book
-from backend.api.wechat_archive import _open_wechat_db_storage
+from backend.core.library.rich_text_management import upsert_derived_rich_text_book
+from backend.core.messaging.wechat_archive_storage import open_wechat_db_storage as _open_wechat_db_storage
 from backend.core.ai.app_config import AI_APP_WECHAT_CHAT_BOOK, resolve_ai_app_runtime_config
 from backend.core.library.wechat_chat_book import (
     book_cache_key,

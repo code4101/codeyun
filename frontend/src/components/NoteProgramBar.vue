@@ -1,9 +1,10 @@
 <template>
   <div class="program-bar" :class="{ 'is-inline-rules': inlineRules }">
-    <div v-if="title || helpText || caption" class="program-header">
+    <div v-if="title || helpText || caption || inlineRules" class="program-header">
       <div class="program-meta">
         <div class="program-title-row">
           <div v-if="title" class="program-title">{{ title }}</div>
+          <el-button v-if="inlineRules" size="small" @click="$emit('reset')">{{ resetText }}</el-button>
           <div v-if="helpText" class="program-inline-help">{{ helpText }}</div>
         </div>
         <div v-if="caption" class="program-caption">{{ caption }}</div>
@@ -13,7 +14,27 @@
     <div v-if="hintText" class="program-hint">{{ hintText }}</div>
 
     <div v-if="visibleRules.length" ref="ruleListRef" class="rule-list">
-      <div v-for="(rule, visibleIndex) in visibleRules" :key="`${getActualRuleIndex(visibleIndex)}-${rule.matcher.kind}`" class="rule-row">
+      <div v-for="(rule, visibleIndex) in visibleRules" :key="`${getActualRuleIndex(visibleIndex)}-${rule.matcher.kind}`"
+        class="rule-row" :class="{ 'is-disabled-rule': rule.enabled === false }">
+        <SortableOrderHandle
+          v-if="visibleRules.length > 1"
+          :index="visibleIndex"
+          :total="visibleRules.length"
+          label="⠿"
+          size="xs"
+          title="拖动排序，也可用上下方向键"
+          :aria-label="`调整第 ${visibleIndex + 1} 条规则的顺序`"
+          @keydown.up.prevent="moveRule(visibleIndex, visibleIndex - 1)"
+          @keydown.down.prevent="moveRule(visibleIndex, visibleIndex + 1)"
+        />
+        <input
+          v-if="inlineRules"
+          type="checkbox"
+          class="rule-enabled"
+          :aria-label="`启用第 ${visibleIndex + 1} 条规则`"
+          :checked="rule.enabled !== false"
+          @change="event => setRuleEnabled(getActualRuleIndex(visibleIndex), (event.target as HTMLInputElement).checked)"
+        />
         <div class="rule-fields">
         <el-select
           size="small"
@@ -269,25 +290,14 @@
         </div>
 
         <div class="row-actions">
-          <SortableOrderHandle
-            v-if="visibleRules.length > 1"
-            :index="visibleIndex"
-            :total="visibleRules.length"
-            label="⠿"
-            size="xs"
-            title="拖动排序，也可用上下方向键"
-            :aria-label="`调整第 ${visibleIndex + 1} 条规则的顺序`"
-            @keydown.up.prevent="moveRule(visibleIndex, visibleIndex - 1)"
-            @keydown.down.prevent="moveRule(visibleIndex, visibleIndex + 1)"
-          />
-          <el-button size="small" text type="danger" :icon="Delete" aria-label="删除规则" @click="removeRule(getActualRuleIndex(visibleIndex))" />
+          <el-button size="small" text :icon="Close" aria-label="删除规则" @click="removeRule(getActualRuleIndex(visibleIndex))" />
         </div>
       </div>
 
       <div class="add-row">
         <el-button size="small" type="primary" plain :icon="Plus" @click="addRule">添加</el-button>
-        <el-button size="small" type="primary" :loading="loading" @click="$emit('apply')">{{ applyText }}</el-button>
-        <el-button size="small" @click="$emit('reset')">{{ resetText }}</el-button>
+        <el-button v-if="applyText" size="small" type="primary" :loading="loading" @click="$emit('apply')">{{ applyText }}</el-button>
+        <el-button v-if="!inlineRules" size="small" @click="$emit('reset')">{{ resetText }}</el-button>
       </div>
     </div>
 
@@ -295,8 +305,8 @@
       {{ emptyTextValue }}
       <div class="add-row is-empty">
         <el-button size="small" type="primary" plain :icon="Plus" @click="addRule">添加</el-button>
-        <el-button size="small" type="primary" :loading="loading" @click="$emit('apply')">{{ applyText }}</el-button>
-        <el-button size="small" @click="$emit('reset')">{{ resetText }}</el-button>
+        <el-button v-if="applyText" size="small" type="primary" :loading="loading" @click="$emit('apply')">{{ applyText }}</el-button>
+        <el-button v-if="!inlineRules" size="small" @click="$emit('reset')">{{ resetText }}</el-button>
       </div>
     </div>
   </div>
@@ -304,7 +314,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
-import { Delete, Plus } from '@element-plus/icons-vue';
+import { Close, Plus } from '@element-plus/icons-vue';
 import SortableOrderHandle from './SortableOrderHandle.vue';
 import { useSortableList } from '@/utils/useSortableList';
 import {
@@ -598,6 +608,7 @@ const replaceRuleTemplate = (index: number, template: RuleTemplateValue) => {
     const previousRule = draft.rules[index];
     const nextRule = createRuleFromTemplate(template);
     nextRule.action = previousRule?.action ?? nextRule.action;
+    if (previousRule?.enabled === false) nextRule.enabled = false;
     applyPrivateLevelConveniencePreset(nextRule);
     draft.rules[index] = nextRule;
   });
@@ -614,6 +625,10 @@ const patchRule = (index: number, updater: (rule: NoteProgramRule) => void) => {
   updateChannel(draft => {
     updater(draft.rules[index]);
   });
+};
+
+const setRuleEnabled = (index: number, enabled: boolean) => {
+  patchRule(index, rule => { rule.enabled = enabled; });
 };
 
 const moveRule = (from: number, to: number) => {
@@ -1096,6 +1111,13 @@ const updateTimeExprBoundary = (index: number, value: string, rangeIndex?: numbe
 .is-inline-rules { container: inline-filter / inline-size; }
 .is-inline-rules .rule-list { gap: 4px; min-width: 0; }
 .rule-fields { display: contents; }
+.rule-enabled {
+  flex: none;
+  margin: 0;
+  accent-color: var(--el-color-primary);
+  cursor: pointer;
+}
+.is-disabled-rule .rule-fields { opacity: .55; }
 .is-inline-rules .rule-row { gap: 4px; padding: 4px 6px; border-radius: 4px; overflow: visible; }
 .is-inline-rules .rule-fields {
   display: flex;

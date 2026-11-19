@@ -1,3 +1,9 @@
+from backend.core.devices.projection import (
+    read_device_entry as _entry_read,
+    _device_read,
+    _entry_type,
+    _client_visible_server_url,
+)
 import ipaddress
 import socket
 import time
@@ -30,14 +36,8 @@ def _get_next_order_index(session: Session, user_id: int) -> int:
     return last_link.order_index + 1
 
 
-def _entry_type(user_device: UserDevice) -> str:
-    return "LocalDevice" if user_device.mode == "local" else "RemoteDevice"
 
 
-def _client_visible_server_url(user_device: UserDevice) -> Optional[str]:
-    if user_device.mode == "local":
-        return None
-    return user_device.server_url
 
 
 def _effective_entry_token(user_device: UserDevice) -> str:
@@ -61,32 +61,8 @@ def _sync_local_entry_token(session: Session, user_device: UserDevice) -> None:
     session.refresh(user_device)
 
 
-def _device_read(user_device: UserDevice) -> DeviceRead:
-    return DeviceRead(
-        id=user_device.device_id,
-        name=user_device.name,
-        type=_entry_type(user_device),
-        server_url=_client_visible_server_url(user_device),
-        order_index=user_device.order_index,
-        created_at=user_device.created_at,
-        updated_at=user_device.updated_at,
-    )
 
 
-def _entry_read(user_device: UserDevice) -> UserDeviceRead:
-    return UserDeviceRead(
-        id=user_device.entry_id,
-        user_id=user_device.user_id,
-        device_id=user_device.device_id,
-        mode=user_device.mode,
-        alias=user_device.name,
-        name=user_device.name,
-        server_url=_client_visible_server_url(user_device),
-        is_active=user_device.is_active,
-        created_at=user_device.created_at,
-        updated_at=user_device.updated_at,
-        device=_device_read(user_device),
-    )
 
 
 def _normalize_remote_server_url(raw_url: Optional[str]) -> str:

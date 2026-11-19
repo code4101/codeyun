@@ -56,8 +56,8 @@ const NoteDetailPanel = defineAsyncComponent({
 });
 const userStore = useUserStore();
 const owner = noteWorkspaceOwner(userStore.user?.id, userStore.token);
-const source = provideNoteDetailsWorkspace(toRef(props, 'activeTabId'), open => {
-  if (open) props.dock.open('details'); else props.dock.close('details');
+const source = provideNoteDetailsWorkspace(toRef(props, 'activeTabId'), (open, exclusive) => {
+  if (open) props.dock.open('details', { exclusive }); else props.dock.close('details');
 }, { storageKey: `codeyun.notes.details-selection.v1:${owner}` });
 const noteId = computed(() => source.value?.noteId.value ?? '');
 const noteStore = useNoteStore();

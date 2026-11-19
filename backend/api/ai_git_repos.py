@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
-from backend.api.git_tools import GitToolInspectRequest, GitToolInspectResponse
+from backend.core.ai.git_contracts import GitToolInspectRequest, GitToolInspectResponse
 from backend.core.ai.git_repos import (
     get_user_ai_git_commit_config,
     list_user_ai_git_repos,

@@ -3,11 +3,12 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from backend.api import note_sheets
+from backend.core.attendance import sheet_job_state
 
 
 def test_registration_run_state_survives_memory_cache_reset(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(
-        note_sheets,
+        sheet_job_state,
         "get_settings",
         lambda: SimpleNamespace(data_dir=tmp_path),
     )
@@ -33,7 +34,7 @@ def test_registration_run_state_survives_memory_cache_reset(tmp_path, monkeypatc
 
 def test_clockin_run_updates_are_persisted(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(
-        note_sheets,
+        sheet_job_state,
         "get_settings",
         lambda: SimpleNamespace(data_dir=tmp_path),
     )

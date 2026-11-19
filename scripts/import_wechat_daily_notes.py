@@ -20,7 +20,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from backend.api.wechat_archive import _settings_wechat_db_storage_path
+from backend.core.messaging.wechat_archive_storage import _settings_wechat_db_storage_path
 from backend.core.ai.app_config import AI_APP_WECHAT_DAILY_SUMMARY, resolve_ai_app_runtime_config
 from backend.core.ai.chat import OllamaClientError, chat_with_provider
 from backend.core.notes.identity import allocate_new_note_identity

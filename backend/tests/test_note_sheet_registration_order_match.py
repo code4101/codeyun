@@ -1,4 +1,5 @@
 from backend.api import note_sheets
+from backend.core.attendance import registration_matching
 
 
 def test_normalize_registration_order_month_value_from_datetime_text():
@@ -17,7 +18,7 @@ def test_registration_order_match_repairs_completed_row_order_date(monkeypatch):
     def fail_lookup_order(*_args, **_kwargs):
         raise AssertionError("completed rows with only malformed order date should not hit order lookup")
 
-    monkeypatch.setattr(note_sheets, "_load_attendance_order_lookup_provider", lambda: fail_lookup_order)
+    monkeypatch.setattr(registration_matching, "_load_attendance_order_lookup_provider", lambda: fail_lookup_order)
 
     document = {
         "columns": ["姓名", "微信支付订单号", "订单日期", "商户订单号", "订单金额", "已返款"],
@@ -41,7 +42,7 @@ def test_registration_order_match_repairs_completed_row_order_date(monkeypatch):
 
 def test_registration_order_match_adds_hidden_refund_field(monkeypatch):
     monkeypatch.setattr(
-        note_sheets,
+        registration_matching,
         "_load_attendance_order_lookup_provider",
         lambda: lambda *_args, **_kwargs: {
             "微信支付订单号": "4200003220202607029854445793",

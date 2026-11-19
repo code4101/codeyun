@@ -12,7 +12,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from sqlmodel import Session
 
-from backend.api.note_sheets import backfill_default_sheet_page_snapshots
+from backend.core.notes.sheet_read import backfill_default_sheet_page_snapshots
 from backend.db import engine, migrate_db
 
 

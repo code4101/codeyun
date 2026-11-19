@@ -188,7 +188,17 @@ def _run_attendance_sheet_business_job(
 ) -> dict[str, Any]:
     import threading
 
-    from backend.api import note_sheets
+    from backend.core.attendance.sheet_job_state import NOTE_SHEET_CELL_ACTION_REGISTRATION_COMPOSITE_UPDATE
+    from backend.core.attendance.sheet_job_state import NOTE_SHEET_CELL_ACTION_REGISTRATION_ORDER_MATCH
+    from backend.core.attendance.sheet_job_state import NOTE_SHEET_CELL_ACTION_REGISTRATION_USER_MATCH
+    from backend.core.attendance.sheet_job_state import get_clockin_link_detection_run_snapshot as _get_clockin_link_detection_run_snapshot
+    from backend.core.attendance.sheet_job_state import get_registration_match_run_snapshot as _get_registration_match_run_snapshot
+    from backend.core.attendance.sheet_job_state import request_cancel_clockin_link_detection_run as _request_cancel_clockin_link_detection_run
+    from backend.core.attendance.sheet_job_state import request_cancel_registration_match_run as _request_cancel_registration_match_run
+    from backend.core.attendance.clockin_detection import run_clockin_link_detection_job as _run_clockin_link_detection_background
+    from backend.core.attendance.registration_matching import run_registration_composite_update_job as _run_registration_composite_update_background
+    from backend.core.attendance.registration_matching import run_registration_order_match_job as _run_registration_order_match_background
+    from backend.core.attendance.registration_matching import run_registration_user_match_job as _run_registration_user_match_background
 
     run_id = str(payload.get("run_id") or "").strip()
     if not run_id:
@@ -196,15 +206,15 @@ def _run_attendance_sheet_business_job(
     if kind == "registration-match":
         action = str(payload.get("action") or "")
         targets = {
-            note_sheets.NOTE_SHEET_CELL_ACTION_REGISTRATION_USER_MATCH: note_sheets._run_registration_user_match_background,
-            note_sheets.NOTE_SHEET_CELL_ACTION_REGISTRATION_ORDER_MATCH: note_sheets._run_registration_order_match_background,
-            note_sheets.NOTE_SHEET_CELL_ACTION_REGISTRATION_COMPOSITE_UPDATE: note_sheets._run_registration_composite_update_background,
+            NOTE_SHEET_CELL_ACTION_REGISTRATION_USER_MATCH: _run_registration_user_match_background,
+            NOTE_SHEET_CELL_ACTION_REGISTRATION_ORDER_MATCH: _run_registration_order_match_background,
+            NOTE_SHEET_CELL_ACTION_REGISTRATION_COMPOSITE_UPDATE: _run_registration_composite_update_background,
         }
         target = targets.get(action)
         if target is None:
             raise ValueError(f"未知考勤表综合更新动作：{action}")
-        snapshot_getter = note_sheets._get_registration_match_run_snapshot
-        cancel_business = note_sheets._request_cancel_registration_match_run
+        snapshot_getter = _get_registration_match_run_snapshot
+        cancel_business = _request_cancel_registration_match_run
         kwargs = {
             "run_id": run_id,
             "sheet_id": int(payload.get("sheet_id") or 0),
@@ -213,9 +223,9 @@ def _run_attendance_sheet_business_job(
             "use_browser_fallback": bool(payload.get("use_browser_fallback")),
         }
     else:
-        target = note_sheets._run_clockin_link_detection_background
-        snapshot_getter = note_sheets._get_clockin_link_detection_run_snapshot
-        cancel_business = note_sheets._request_cancel_clockin_link_detection_run
+        target = _run_clockin_link_detection_background
+        snapshot_getter = _get_clockin_link_detection_run_snapshot
+        cancel_business = _request_cancel_clockin_link_detection_run
         kwargs = {
             "run_id": run_id,
             "sheet_id": int(payload.get("sheet_id") or 0),
@@ -622,7 +632,7 @@ def _run_parameterless_job(
 
 def run_attendance_summary_templates(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
     del payload
-    from backend.api.note_sheets import run_attendance_summary_template_job
+    from backend.core.attendance.workbook_registry import run_attendance_summary_template_job
 
     return _run_parameterless_job(
         context,

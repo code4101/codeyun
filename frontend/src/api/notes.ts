@@ -205,6 +205,7 @@ export interface NoteProgramMatcher {
 export interface NoteProgramRule {
   action: NoteProgramRuleAction;
   matcher: NoteProgramMatcher;
+  enabled?: boolean;
 }
 
 export interface NoteProgramChannel {
@@ -972,8 +973,12 @@ export const createNoteProgramRule = (
 
 export const normalizeNoteProgramRule = (value?: Partial<NoteProgramRule> | null): NoteProgramRule => ({
   action: value?.action === 'exclude' || value?.action === 'filter' ? value.action : 'include',
-  matcher: normalizeNoteProgramMatcher(value?.matcher)
+  matcher: normalizeNoteProgramMatcher(value?.matcher),
+  ...(value?.enabled === false ? { enabled: false } : {}),
 });
+
+export const getEnabledNoteProgramRules = (channel: NoteProgramChannel) =>
+  channel.rules.filter(rule => rule.enabled !== false);
 
 export const createEmptyNoteProgramChannel = (defaultDecision: boolean = false): NoteProgramChannel => ({
   default: defaultDecision,
@@ -1302,11 +1307,12 @@ export const applyNoteProgramChannelLocally = (
   channel?: Partial<NoteProgramChannel> | null
 ): NoteNode[] => {
   const normalizedChannel = normalizeNoteProgramChannel(channel);
+  const rules = getEnabledNoteProgramRules(normalizedChannel);
 
   return notes.filter(note => {
     let decision = normalizedChannel.default;
 
-    for (const rule of normalizedChannel.rules) {
+    for (const rule of rules) {
       const matched = matchNoteProgramMatcherLocally(note, rule.matcher);
       if (rule.action === 'include') {
         if (!decision && matched) decision = true;
@@ -1325,7 +1331,7 @@ export const noteProgramChannelNeedsCustomFieldsLocally = (
   channel?: Partial<NoteProgramChannel> | null
 ): boolean => {
   const normalizedChannel = normalizeNoteProgramChannel(channel);
-  return normalizedChannel.rules.some(rule => {
+  return getEnabledNoteProgramRules(normalizedChannel).some(rule => {
     const matcher = normalizeNoteProgramMatcher(rule.matcher);
     if (matcher.kind === 'full_text_contains') return true;
     return matcher.kind === 'field' && typeof matcher.field === 'string' && matcher.field.startsWith('custom_fields.');
@@ -1349,7 +1355,7 @@ export const buildScanNoteProgramRequest = (
   program: {
     select: {
       default: normalizeNoteProgramChannel(channel).default,
-      rules: normalizeNoteProgramChannel(channel).rules.map(rule => ({
+      rules: getEnabledNoteProgramRules(normalizeNoteProgramChannel(channel)).map(rule => ({
         action: rule.action,
         matcher: normalizeMatcherForApi(rule.matcher)
       }))

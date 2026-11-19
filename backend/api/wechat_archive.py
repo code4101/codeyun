@@ -930,7 +930,7 @@ def list_wechat_storage_directory(
     if not target.is_dir():
         raise HTTPException(status_code=400, detail="路径不是目录")
 
-    from backend.api.filesystem import list_directory_items
+    from backend.core.resources.filesystem_directory import list_directory_items
 
     payload = list_directory_items(
         absolute_path=os.fspath(target.resolve(strict=False)),

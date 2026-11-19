@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from backend.api import filesystem
 from backend.core.jobs import result_store
+from backend.core.resources import filesystem_media
 
 
 def test_large_local_job_result_uses_external_snapshot(tmp_path, monkeypatch) -> None:
@@ -33,12 +34,12 @@ def test_filesystem_media_list_start_submits_serializable_local_job(monkeypatch)
         finished_at=None,
     )
     monkeypatch.setattr(
-        filesystem,
+        filesystem_media,
         "submit_local_job",
         lambda **kwargs: submitted.append(kwargs) or queued,
     )
     monkeypatch.setattr(
-        filesystem,
+        filesystem_media,
         "serialize_local_job_run",
         lambda _run: {"stage": "queued", "message": "等待执行"},
     )

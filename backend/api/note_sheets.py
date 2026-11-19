@@ -1,5 +1,372 @@
 from __future__ import annotations
 
+# Legacy names remain aliases of their domain-owned implementations.
+from backend.core.notes.sheet_access import (
+    ATTENDANCE_WJX_DATA_OWNER_KEY,
+    ATTENDANCE_WJX_DATA_OWNER_TYPE,
+    ATTENDANCE_WJX_DATA_PUBLIC_EDITABLE_COLUMN_INDEXES,
+    ATTENDANCE_WJX_DATA_SHEET_KEY,
+    NoteSheetAccessCapabilities,
+    NoteSheetResourceAccess,
+    RESOURCE_ACCESS_ROLE_RANK,
+    RESOURCE_ACCESS_SUBJECT_ANONYMOUS,
+    RESOURCE_ACCESS_SUBJECT_USER,
+    RESOURCE_TYPE_SHEET,
+    RESOURCE_TYPE_WORKBOOK,
+    _active_sheet_condition,
+    _active_workbook_condition,
+    _apply_sheet_specific_access_capabilities,
+    _build_resource_access,
+    _build_resource_subject_key,
+    _current_user_subject_keys,
+    _fetch_resource_grants,
+    _get_note_sheet_or_404,
+    _get_sheet_by_numeric_id_or_404,
+    _get_workbook_by_numeric_id_or_404,
+    _get_workbooks_for_sheet,
+    _highest_resource_role,
+    _is_attendance_wjx_data_sheet,
+    _is_sheet_resource_principal,
+    _is_superuser_or_user_id,
+    _is_workbook_resource_principal,
+    _normalize_resource_role,
+    _record_note_sheet_timing,
+    _require_resource_access,
+    _require_sheet_numeric_id,
+    _require_workbook_numeric_id,
+    _resolve_sheet_resource_access,
+    _resolve_subject_grant_role,
+    _resolve_workbook_resource_access,
+    _resource_role_allows,
+    _sheet_owner_key_user_id,
+    _sheet_resource_id,
+    _workbook_resource_id,
+)
+
+from backend.core.notes.sheet_events import (
+    _broadcast_sheet_resource_update,
+    _sheet_resource_update_room,
+)
+
+from backend.core.notes.sheet_defined_names import (
+    NOTE_SHEET_WORKBOOK_DEFINED_NAMES_SETTING_PREFIX,
+    NoteSheetDefinedNameItem,
+    R1C1_REFERENCE_RE,
+    _build_sheet_defined_names_context,
+    _defined_name_literal_value,
+    _get_effective_defined_name_literal,
+    _get_sheet_defined_names,
+    _get_workbook_defined_names,
+    _is_attendance_zen_stage_context,
+    _is_defined_name_valid,
+    _merge_effective_defined_names,
+    _normalize_attendance_refund_defined_names_for_context,
+    _normalize_defined_name_formula,
+    _normalize_defined_names,
+    _normalize_zen_stage_refund_name_formula,
+    _workbook_defined_names_setting_key,
+)
+
+from backend.core.attendance.sheet_normalization import (
+    NOTE_SHEET_REGISTRATION_LINKED_USER_ID_NOTE,
+    NOTE_SHEET_REGISTRATION_STANDARD_HEADER_BACKGROUND,
+    _apply_course_attendance_header_links_for_response,
+    _apply_registration_standard_order_column_visibility,
+    _apply_registration_standard_user_id_column_styles,
+    _attendance_clockin_rules_by_column,
+    _attendance_incentive_policy_disabled,
+    _attendance_row_has_identity_payload,
+    _attendance_video_progress_column_indexes,
+    _build_attendance_clockin_refund_formula,
+    _build_attendance_completed_video_formula,
+    _build_attendance_current_refund_formula,
+    _build_attendance_dual_clockin_refund_formula,
+    _build_attendance_refund_config_formula,
+    _build_attendance_total_refund_formula,
+    _build_attendance_zen_guest_formula,
+    _extract_attendance_clockin_refund_period_reference,
+    _find_attendance_standard_order_amount,
+    _format_registration_match_cell,
+    _formula_row_ranges,
+    _is_attendance_clockin_count_column,
+    _is_attendance_video_progress_column,
+    _is_legacy_nianzhu_zen_guest_formula,
+    _is_registration_append_sheet,
+    _is_registration_sheet,
+    _normalize_attendance_current_refund_config_note,
+    _normalize_attendance_current_refund_note,
+    _normalize_attendance_dual_clockin_refund_formulas,
+    _normalize_attendance_dual_clockin_refund_formulas_persisted,
+    _normalize_attendance_managed_refund_formulas,
+    _normalize_attendance_managed_refund_formulas_persisted,
+    _normalize_attendance_refund_config_row,
+    _normalize_registration_sheet_header_document,
+    _normalize_registration_sheet_header_persisted,
+    _parse_number_sort_value,
+    _set_document_entity_cell_value,
+)
+
+from backend.core.attendance.sheet_browser import (
+    NOTE_SHEET_CLOCKIN_LINK_DETECTION_TIMEOUT_SECONDS,
+    NOTE_SHEET_REGISTRATION_USER_BROWSER_DEVICE_NAME,
+    NOTE_SHEET_REGISTRATION_USER_BROWSER_TIMEOUT_SECONDS,
+    _build_remote_device_headers,
+    _clockin_link_detection_timeout_seconds,
+    _detect_clockin_links_with_attendance_browser,
+    _detect_clockin_links_with_remote_python_run,
+    _lookup_registration_orders_with_attendance_browser,
+    _lookup_registration_users_with_attendance_browser,
+    _registration_user_browser_timeout_seconds,
+    _resolve_registration_browser_device,
+)
+
+from backend.core.attendance.sheet_binding import (
+    _bind_independent_attendance_document,
+    _replace_independent_attendance_summary_document,
+)
+
+from backend.core.notes.sheet_serialization import (
+    NoteSheetDetailResponse,
+    NoteSheetSummaryResponse,
+    WorkbookRefItem,
+    _get_parent_workbook_id_for_sheet,
+    _get_sheet_workbook_context,
+    _list_parent_workbook_ids_for_sheet_ids,
+    _list_workbook_refs_for_sheet_ids,
+    _load_sheet_summaries_by_refs,
+    _serialize_note_sheet_action_detail,
+    _serialize_sheet_detail,
+    _serialize_sheet_summary,
+    _serialize_sheet_timestamp,
+)
+
+from backend.core.notes.sheet_document import (
+    NATURAL_SORT_SPLIT_RE,
+    NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_HEADER_BACKGROUND,
+    NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_HEADER_TEXT,
+    NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_WIDTH,
+    _append_document_extra_columns_for_excel_import,
+    _append_excel_import_extra_column_header,
+    _delete_document_entity_data_rows,
+    _find_column_index,
+    _get_excel_import_field_row_index,
+    _natural_sort_key,
+    _new_sheet_row_id,
+    _normalize_excel_import_extra_column_header,
+    _normalize_import_record_key,
+    _shift_cell_meta_rows_for_delete,
+    _shift_merged_cell_rows_for_delete,
+    _with_inline_cell_link,
+)
+
+from backend.core.attendance.registration_rows import (
+    CHINESE_INTEGER_DIGITS,
+    NOTE_SHEET_ATTENDANCE_FEEDBACK_TEXT,
+    NOTE_SHEET_ATTENDANCE_FEEDBACK_URL,
+    NOTE_SHEET_ATTENDANCE_GROUP_IDENTITY_BACKGROUND_COLORS,
+    NOTE_SHEET_ATTENDANCE_GROUP_IDENTITY_END_COLUMNS,
+    NOTE_SHEET_ATTENDANCE_INITIAL_ZERO_COLUMNS,
+    NOTE_SHEET_ATTENDANCE_REGISTRATION_AUTHORITATIVE_COLUMNS,
+    NOTE_SHEET_ATTENDANCE_SOURCE_OVERLAY_COLUMNS,
+    NOTE_SHEET_ATTENDANCE_TRAILING_META_COLUMNS,
+    NOTE_SHEET_CELL_ACTION_ATTENDANCE_EXPORT,
+    NOTE_SHEET_CELL_ACTION_SHEET_EXPORT,
+    NOTE_SHEET_INLINE_LINK_STYLE,
+    REGISTRATION_GROUP_SEQUENCE_RE,
+    _apply_attendance_group_identity_backgrounds,
+    _apply_attendance_template_cell_meta,
+    _attendance_cell_meta_template_column_limit,
+    _attendance_group_background_key,
+    _attendance_group_color_for_key,
+    _attendance_group_identity_end_column_index,
+    _attendance_group_sequence_sort_key,
+    _attendance_progress_style_column_range,
+    _attendance_progress_style_start_column,
+    _attendance_row_has_archived_cell_meta,
+    _attendance_row_has_archived_entity_cell_meta,
+    _attendance_row_has_empty_progress_cell_meta,
+    _attendance_row_has_empty_progress_entity_cell_meta,
+    _attendance_row_needs_registration_meta_repair,
+    _build_attendance_row_from_registration,
+    _build_attendance_row_from_template,
+    _build_registration_match_summary,
+    _cell_meta_has_archived_attendance_style,
+    _cell_meta_has_style,
+    _entity_cell_has_archived_attendance_style,
+    _find_attendance_row_template_index,
+    _find_registration_attendance_existing_index,
+    _format_registration_attendance_submitted_at,
+    _get_attendance_append_insert_index,
+    _is_archived_registration_row,
+    _is_refunded_registration_row,
+    _merge_attendance_registration_defaults,
+    _normalize_attendance_feedback_link,
+    _order_attendance_rows_by_group_sequence,
+    _parse_chinese_integer,
+    _parse_registration_group_number,
+    _parse_registration_group_sequence,
+    _registration_attendance_row_identity,
+    _registration_row_has_identity_payload,
+    _registration_rows_have_group_scoped_sequences,
+    _remove_attendance_row_entity_cell_styles,
+    _remove_empty_attendance_identity_rows,
+    _remove_withdrawn_registration_rows_from_attendance,
+    _repair_attendance_group_column_configs,
+    _repair_attendance_note_row_style,
+    _repair_attendance_student_id_column_config,
+    _repair_group_scoped_sequence_column_config,
+    _set_cell_meta_background,
+    _set_entity_cell_background,
+    _set_header_grid_cell_inline_link,
+    _sync_registration_rows_to_attendance_document,
+)
+
+from backend.core.attendance.registration_matching import (
+    NOTE_SHEET_REGISTRATION_DEFAULT_SHOP_ID,
+    NOTE_SHEET_REGISTRATION_ORDER_ACTION_OPTIONAL_COLUMNS,
+    NOTE_SHEET_REGISTRATION_ORDER_COLUMNS,
+    NOTE_SHEET_REGISTRATION_ORDER_LOOKUP_MODE,
+    NOTE_SHEET_REGISTRATION_ORDER_OPTIONAL_COLUMNS,
+    NOTE_SHEET_REGISTRATION_USER_LOOKUP_COLUMNS,
+    NoteSheetRegistrationMatchResponse,
+    _REGISTRATION_REFUND_AUDIT_NOTE_PREFIXES,
+    _apply_registration_order_info_to_row,
+    _clear_registration_order_lookup_error_value,
+    _clear_registration_order_optional_refund_value,
+    _count_registration_order_match_targets,
+    _count_registration_user_match_targets,
+    _derive_registration_order_month,
+    _find_registration_column_indexes,
+    _find_required_registration_column_indexes,
+    _format_registration_attendance_sync_message,
+    _format_registration_composite_update_message,
+    _format_registration_match_clause,
+    _format_registration_order_match_message,
+    _format_registration_refund_audit_note,
+    _format_registration_user_match_message,
+    _get_registration_course_name,
+    _get_workbook_sheet_by_key_or_title,
+    _is_valid_registration_user_id,
+    _load_attendance_order_lookup_provider,
+    _load_attendance_user_lookup_provider,
+    _normalize_registration_order_lookup_mode,
+    _normalize_registration_order_month_cell,
+    _normalize_registration_order_month_value,
+    _order_info_has_fill_values,
+    _registration_order_amount_from_row_or_info,
+    _registration_order_lookup_id,
+    _registration_refunded_amount_from_row_or_info,
+    _registration_row_has_completed_refund_remark,
+    _registration_row_needs_refund_payment_audit,
+    _resolve_registration_attendance_sheet,
+    _resolve_registration_shop_id,
+    _run_independent_registration_background,
+    _run_registration_composite_update_background,
+    _run_registration_match_action,
+    _run_registration_order_match_background,
+    _run_registration_user_match_background,
+    _save_registration_match_row,
+    _set_registration_refund_audit_note,
+    _update_registration_order_match_document,
+    _update_registration_user_match_document,
+)
+
+from backend.core.attendance.clockin_detection import (
+    _apply_clockin_link_detection_results,
+    _clockin_config_column_indexes,
+    _extract_clockin_detection_targets,
+    _normalize_clockin_target_name,
+    _run_clockin_link_detection_background,
+)
+
+from backend.core.attendance.sheet_questionnaire import (
+    _attendance_questionnaire_sync_cache,
+    _attendance_questionnaire_sync_cache_lock,
+    _get_attendance_questionnaire_sync_signature,
+    _is_attendance_questionnaire_data_sheet,
+    _sync_attendance_questionnaire_course_links,
+    _sync_attendance_questionnaire_entry_statuses,
+    _sync_attendance_questionnaire_sheet_document,
+    _sync_attendance_questionnaire_sheet_document_if_needed,
+)
+
+from backend.core.notes.sheet_read import (
+    MAX_NOTE_SHEET_PAGE_SIZE,
+    _build_note_sheet_detail_payload,
+    _build_paged_document,
+    _ensure_sheet_document_identity,
+    _ensure_sheet_document_identity_persisted,
+    _get_document_pagination_settings,
+    _get_normalized_document_pagination_settings,
+    _normalize_page_size,
+    _normalize_sheet_identity_list,
+    _prewarm_default_sheet_page_snapshot,
+    _sheet_identity_list_is_complete,
+    _slice_paged_document_row_metadata,
+    backfill_default_sheet_page_snapshots,
+)
+
+from backend.core.notes.sheet_formulas import (
+    FORMULA_CELL_REFERENCE_ONLY_RE,
+    FORMULA_DEFINED_NAME_CACHE_KEY,
+    _build_table_text_grid,
+    _evaluate_formula_arithmetic,
+    _evaluate_formula_comparison,
+    _evaluate_table_formula_expr,
+    _evaluate_table_formula_text_value,
+    _format_formula_number,
+    _get_formula_defined_name_cache,
+    _get_formula_grid_cell,
+    _get_formula_grid_range,
+    _parse_formula_function,
+    _parse_formula_string_literal,
+    _parse_table_formula_cell_reference,
+    _parse_table_formula_range_reference,
+    _split_formula_args,
+    _split_formula_top_level,
+    _split_formula_top_level_operators,
+    _strip_formula_outer_parentheses,
+)
+
+from backend.core.attendance.workbook_registry import run_attendance_summary_template_job
+from backend.core.attendance.sheet_job_state import (
+    NOTE_SHEET_CELL_ACTION_REGISTRATION_ORDER_MATCH,
+    NOTE_SHEET_CELL_ACTION_REGISTRATION_USER_MATCH,
+    NOTE_SHEET_CELL_ACTION_REGISTRATION_COMPOSITE_UPDATE,
+    NOTE_SHEET_REGISTRATION_BACKGROUND_ACTIONS,
+    _REGISTRATION_MATCH_RUN_LOCK,
+    _REGISTRATION_MATCH_RUNS,
+    _REGISTRATION_MATCH_ACTIVE_BY_KEY,
+    _REGISTRATION_MATCH_TERMINAL_STATUSES,
+    _REGISTRATION_MATCH_ACTIVE_STATUSES,
+    _CLOCKIN_LINK_DETECTION_RUN_LOCK,
+    _CLOCKIN_LINK_DETECTION_RUNS,
+    _CLOCKIN_LINK_DETECTION_ACTIVE_BY_SHEET,
+    _CLOCKIN_LINK_DETECTION_TERMINAL_STATUSES,
+    _CLOCKIN_LINK_DETECTION_ACTIVE_STATUSES,
+    _note_sheet_run_state_path,
+    _read_note_sheet_run_state,
+    _write_note_sheet_run_state,
+    _list_note_sheet_run_states,
+    _registration_match_run_key,
+    _is_registration_match_run_active,
+    get_registration_match_run_snapshot as _get_registration_match_run_snapshot,
+    get_active_registration_match_run_snapshot as _get_active_registration_match_run_snapshot,
+    get_conflicting_registration_match_runs as _get_conflicting_registration_match_runs,
+    update_registration_match_run as _update_registration_match_run,
+    request_cancel_registration_match_run as _request_cancel_registration_match_run,
+    is_registration_match_run_current as _is_registration_match_run_current,
+    finish_registration_match_run as _finish_registration_match_run,
+    _is_clockin_link_detection_run_active,
+    get_clockin_link_detection_run_snapshot as _get_clockin_link_detection_run_snapshot,
+    get_active_clockin_link_detection_run_snapshot as _get_active_clockin_link_detection_run_snapshot,
+    update_clockin_link_detection_run as _update_clockin_link_detection_run,
+    request_cancel_clockin_link_detection_run as _request_cancel_clockin_link_detection_run,
+    is_clockin_link_detection_run_current as _is_clockin_link_detection_run_current,
+    finish_clockin_link_detection_run as _finish_clockin_link_detection_run,
+)
+
+
 # Cache ownership is shared; these aliases preserve existing imports and callers.
 from backend.core.notes.sheet_page_cache import (
     NOTE_SHEET_DOCUMENT_JSON_CACHE_TTL_SECONDS,
@@ -299,7 +666,6 @@ from backend.core.resources.sheet_refs import (
 
 router = APIRouter()
 
-MAX_NOTE_SHEET_PAGE_SIZE = 1000
 NOTE_SHEET_EXCEL_IMPORT_PROVIDER_ID = 'cc'
 NOTE_SHEET_EXCEL_IMPORT_MODEL = ''
 NOTE_SHEET_EXCEL_IMPORT_TIMEOUT_SECONDS = 900
@@ -310,21 +676,10 @@ NOTE_SHEET_EXCEL_IMPORT_MAX_SHEETS = 12
 NOTE_SHEET_EXCEL_IMPORT_MAX_ROWS_PER_SHEET = 600
 NOTE_SHEET_EXCEL_IMPORT_MAX_COLS_PER_SHEET = 60
 NOTE_SHEET_EXCEL_IMPORT_MAX_NONEMPTY_ROWS = 900
-NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_WIDTH = 132
-NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_HEADER_BACKGROUND = "#E5E7EB"
-NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_HEADER_TEXT = "#4B5563"
 NOTE_SHEET_CELL_ACTION_EXCEL_IMPORT_RESET = "excel_import_reset"
-NOTE_SHEET_CELL_ACTION_REGISTRATION_ORDER_MATCH = "registration_order_match"
-NOTE_SHEET_CELL_ACTION_REGISTRATION_USER_MATCH = "registration_user_match"
-NOTE_SHEET_CELL_ACTION_REGISTRATION_COMPOSITE_UPDATE = "registration_composite_update"
-NOTE_SHEET_CELL_ACTION_SHEET_EXPORT = "sheet_export"
-NOTE_SHEET_CELL_ACTION_ATTENDANCE_EXPORT = "attendance_export"
 NOTE_SHEET_CELL_ACTION_CLOCKIN_LINK_DETECT = "clockin_link_detect"
 NOTE_SHEET_ATTENDANCE_REFUND_FAQ_TEXT = "考勤返款常见问题解答"
 NOTE_SHEET_ATTENDANCE_REFUND_FAQ_URL = "https://kdocs.cn/l/cmMznDf1i3ye"
-NOTE_SHEET_ATTENDANCE_FEEDBACK_TEXT = "反馈问题"
-NOTE_SHEET_ATTENDANCE_FEEDBACK_URL = "/kq5034/feedback"
-NOTE_SHEET_INLINE_LINK_STYLE = {"text_color": "#0000FF", "underline": True}
 NOTE_SHEET_ATTENDANCE_REFUND_FAQ_LINK_STYLE = {"text_color": "#FF0000", "underline": True}
 NOTE_SHEET_ATTENDANCE_PUBLIC_FINANCE_UI_HIDDEN_META_KEY = "public_finance_ui_hidden"
 NOTE_SHEET_ATTENDANCE_PUBLIC_FINANCE_COLUMNS = (
@@ -339,17 +694,6 @@ NOTE_SHEET_ATTENDANCE_PUBLIC_PROGRESS_GROUP_TEXT = "学习完成情况"
 NOTE_SHEET_ATTENDANCE_PUBLIC_PROGRESS_NOTE = "完成视频数按各课视频完成标准累计。"
 NOTE_SHEET_ATTENDANCE_PUBLIC_CLOCKIN_NOTE = "按课程规则累计有效打卡次数。"
 NOTE_SHEET_EXCEL_IMPORT_ACTION_TOKENS = ("导入excel", "导入Excel", "导入EXCEL")
-NOTE_SHEET_REGISTRATION_ORDER_OPTIONAL_COLUMNS = ["已返款"]
-NOTE_SHEET_REGISTRATION_ORDER_ACTION_OPTIONAL_COLUMNS = [*NOTE_SHEET_REGISTRATION_ORDER_OPTIONAL_COLUMNS, "备注"]
-NOTE_SHEET_REGISTRATION_ORDER_COLUMNS = [
-    *NOTE_SHEET_REGISTRATION_ORDER_REQUIRED_COLUMNS,
-    *NOTE_SHEET_REGISTRATION_ORDER_OPTIONAL_COLUMNS,
-]
-NOTE_SHEET_REGISTRATION_USER_LOOKUP_COLUMNS = ["姓名", "微信昵称", "手机号", "错误手机号", "用户ID", "匹配得分"]
-NOTE_SHEET_REGISTRATION_STANDARD_HEADER_BACKGROUND = "#9DC3E6"
-NOTE_SHEET_REGISTRATION_LINKED_USER_ID_NOTE = (
-    "有的用户账号数据源不统一，这里可以逗号隔开填写其他相关id，会合并到主id数据中汇总进度"
-)
 NOTE_SHEET_REGISTRATION_REFUNDED_NOTE = "仅看数据库已有情况，如果需要实时性需要用订单工具"
 NOTE_SHEET_REGISTRATION_BASE_COLUMN_WIDTHS = {
     "分组": 88,
@@ -371,117 +715,15 @@ NOTE_SHEET_REGISTRATION_BASE_COLUMN_WIDTHS = {
     NOTE_SHEET_REGISTRATION_LINKED_USER_ID_COLUMN: 138,
 }
 NOTE_SHEET_LEGACY_TEXT_PREFIX_STRIP_COLUMNS = {"微信支付订单号", "商户订单号", "手机号", "错误手机号", "微信号"}
-NOTE_SHEET_REGISTRATION_DEFAULT_SHOP_ID = 1
-NOTE_SHEET_REGISTRATION_ORDER_LOOKUP_MODE = os.environ.get("CODEYUN_NOTE_SHEET_ORDER_LOOKUP_MODE", "db_only")
 NOTE_SHEET_REGISTRATION_USER_BROWSER_FALLBACK_DEFAULT = True
-NOTE_SHEET_REGISTRATION_BACKGROUND_ACTIONS = {
-    NOTE_SHEET_CELL_ACTION_REGISTRATION_ORDER_MATCH,
-    NOTE_SHEET_CELL_ACTION_REGISTRATION_USER_MATCH,
-    NOTE_SHEET_CELL_ACTION_REGISTRATION_COMPOSITE_UPDATE,
-}
-NOTE_SHEET_REGISTRATION_USER_BROWSER_DEVICE_NAME = os.environ.get(
-    "CODEYUN_NOTE_SHEET_USER_BROWSER_DEVICE_NAME",
-    "codepc_mf",
-)
-NOTE_SHEET_REGISTRATION_USER_BROWSER_TIMEOUT_SECONDS = os.environ.get(
-    "CODEYUN_NOTE_SHEET_USER_BROWSER_TIMEOUT_SECONDS",
-    "900",
-)
 NOTE_SHEET_CLOCKIN_LINK_DETECTION_PROVIDER_ID = 'cc'
 NOTE_SHEET_CLOCKIN_LINK_DETECTION_MODEL = ''
-NOTE_SHEET_CLOCKIN_LINK_DETECTION_TIMEOUT_SECONDS = os.environ.get(
-    "CODEYUN_NOTE_SHEET_CLOCKIN_LINK_TIMEOUT_SECONDS",
-    "600",
-)
-NOTE_SHEET_WORKBOOK_DEFINED_NAMES_SETTING_PREFIX = "note_sheets.workbook.defined_names."
-NOTE_SHEET_ATTENDANCE_INITIAL_ZERO_COLUMNS = {
-    "禅客",
-    "优秀学员评分",
-    "完成视频数",
-    "视频应返款",
-    "打卡应返款",
-    "总应返款",
-    "已返款",
-    "当前应返款",
-}
-NOTE_SHEET_ATTENDANCE_SOURCE_OVERLAY_COLUMNS = {
-    "报名日期",
-    "学号",
-    "分组",
-    "组号",
-    "姓名",
-    "昵称",
-    "微信昵称",
-    "手机号",
-    "微信支付订单号",
-    "订单日期",
-    "商户订单号",
-    "订单金额",
-    "用户ID",
-    NOTE_SHEET_REGISTRATION_LINKED_USER_ID_COLUMN,
-    "匹配得分",
-    "规则版本",
-    NOTE_SHEET_REGISTRATION_TRACKING_STATUS_COLUMN,
-    NOTE_SHEET_REGISTRATION_TRACKING_GROUP_COLUMN,
-    NOTE_SHEET_REGISTRATION_TRACKING_DEADLINE_COLUMN,
-}
-NOTE_SHEET_ATTENDANCE_REGISTRATION_AUTHORITATIVE_COLUMNS = {
-    "报名日期",
-    "学号",
-    "分组",
-    "组号",
-    "姓名",
-    "昵称",
-    "微信昵称",
-    "手机号",
-    "微信支付订单号",
-    "订单日期",
-    "商户订单号",
-    "订单金额",
-    "已返款",
-    "用户ID",
-    NOTE_SHEET_REGISTRATION_LINKED_USER_ID_COLUMN,
-    "匹配得分",
-}
-NOTE_SHEET_ATTENDANCE_GROUP_IDENTITY_BACKGROUND_COLORS = [
-    "#DDEBF7",
-    "#FCE4D6",
-    "#E2F0D9",
-    "#FFF2CC",
-    "#E4DFEC",
-    "#DAEEF3",
-    "#F4CCCC",
-    "#EADCF8",
-]
-NOTE_SHEET_ATTENDANCE_GROUP_IDENTITY_END_COLUMNS = (
-    "禅客",
-    "优秀学员评分",
-    "用户ID",
-    "商户订单号",
-    "昵称",
-)
-NOTE_SHEET_ATTENDANCE_TRAILING_META_COLUMNS = {
-    "规则版本",
-    NOTE_SHEET_REGISTRATION_TRACKING_GROUP_COLUMN,
-    NOTE_SHEET_REGISTRATION_TRACKING_STATUS_COLUMN,
-    NOTE_SHEET_REGISTRATION_TRACKING_DEADLINE_COLUMN,
-    NOTE_SHEET_REGISTRATION_FROZEN_AT_COLUMN,
-}
 NOTE_SHEET_PERF_LOG_MAX_ENTRIES_PER_BATCH = 200
 NOTE_SHEET_PERF_LOG_DIRNAME = "debug"
 NOTE_SHEET_PERF_LOG_FILENAME = "note-sheet-perf.jsonl"
 RESOURCE_ACCESS_ROLES = ("deny", "viewer", "editor", "manager")
-RESOURCE_ACCESS_ROLE_RANK = {"deny": 0, "viewer": 1, "editor": 2, "manager": 3}
-RESOURCE_ACCESS_SUBJECT_ANONYMOUS = "anonymous"
-RESOURCE_ACCESS_SUBJECT_USER = "user"
-RESOURCE_TYPE_WORKBOOK = "workbook"
-RESOURCE_TYPE_SHEET = "sheet"
 ATTENDANCE_SUMMARY_WORKBOOK_ID = 2
 ATTENDANCE_SUMMARY_SHEET_ID = 4
-ATTENDANCE_WJX_DATA_OWNER_TYPE = "attendance_questionnaire"
-ATTENDANCE_WJX_DATA_OWNER_KEY = "wjx-data"
-ATTENDANCE_WJX_DATA_SHEET_KEY = "data"
-ATTENDANCE_WJX_DATA_PUBLIC_EDITABLE_COLUMN_INDEXES = (9,)
 ATTENDANCE_TEMPLATE_ODD_MONTH_SOURCE_COURSES = ("梵呗初阶",)
 ATTENDANCE_TEMPLATE_EVEN_MONTH_SOURCE_COURSES = ("梵呗增益",)
 ATTENDANCE_TEMPLATE_FANBEI_SOURCE_COURSES = (
@@ -541,10 +783,6 @@ ATTENDANCE_COURSE_SCRIPT_FILE_EXTENSION_RE = re.compile(
     r"\.(?:xlsx|xlsm|xlsb|xls|et|ett|csv|py)$",
     re.IGNORECASE,
 )
-NATURAL_SORT_SPLIT_RE = re.compile(r"(\d+)")
-R1C1_REFERENCE_RE = re.compile(r"^[Rr]\d*[Cc]\d*$")
-FORMULA_DEFINED_NAME_CACHE_KEY = (-1, -1)
-FORMULA_CELL_REFERENCE_ONLY_RE = re.compile(r"^\$?([A-Za-z]{1,3})\$?(\d+)$")
 NOTE_SHEET_EXCEL_IMPORT_SYSTEM_PROMPT = """你是 CodeYun 星云表格的 Excel 导入标准化代理。
 
 你的任务是把用户上传的 Excel 工作簿标准化为当前目标 sheet 的数据行。你只做数据抽取和字段映射，不修改文件，不调用外部系统。
@@ -589,54 +827,6 @@ NOTE_SHEET_EXCEL_IMPORT_SYSTEM_PROMPT = """你是 CodeYun 星云表格的 Excel 
 }
 """
 attendance_summary_scheduler = BackgroundScheduler()
-
-
-class WorkbookRefItem(BaseModel):
-    id: int
-    title: str
-
-
-class NoteSheetAccessCapabilities(BaseModel):
-    can_read: bool = False
-    can_use_local_view: bool = False
-    can_edit_data: bool = False
-    editable_data_columns: list[int] = Field(default_factory=list)
-    can_edit_config: bool = False
-    can_run_sheet_actions: bool = False
-    can_manage_access: bool = False
-
-
-class NoteSheetResourceAccess(BaseModel):
-    role: Literal["none", "deny", "viewer", "editor", "manager"] = "none"
-    capabilities: NoteSheetAccessCapabilities = Field(default_factory=NoteSheetAccessCapabilities)
-
-
-class NoteSheetSummaryResponse(BaseModel):
-    id: int
-    title: str
-    engine: str
-    scope: str
-    version: int = 1
-    owner_user_id: Optional[int] = None
-    created_by_user_id: Optional[int] = None
-    updated_by_user_id: Optional[int] = None
-    created_at: float
-    updated_at: float
-    deleted_at: Optional[float] = None
-    deleted_by_user_id: Optional[int] = None
-    parent_workbook_id: Optional[int] = None
-    workbook_items: list[WorkbookRefItem] = Field(default_factory=list)
-    access: Optional[NoteSheetResourceAccess] = None
-
-
-class NoteSheetDetailResponse(NoteSheetSummaryResponse):
-    owner_type: str
-    owner_key: str
-    sheet_key: str
-    version: int
-    document_json: dict[str, Any] = Field(default_factory=dict)
-    pagination: Optional["NoteSheetPaginationResponse"] = None
-    defined_names_context: Optional[dict[str, Any]] = None
 
 
 class NoteSheetColumnOptionItemResponse(BaseModel):
@@ -845,16 +1035,6 @@ class NoteSheetExcelImportResponse(BaseModel):
     mapping_notes: list[str] = Field(default_factory=list)
 
 
-class NoteSheetRegistrationMatchResponse(BaseModel):
-    sheet: NoteSheetDetailResponse
-    action: str
-    updated_count: int = 0
-    skipped_count: int = 0
-    error_count: int = 0
-    warning_count: int = 0
-    message: str = ""
-
-
 class NoteSheetRegistrationMatchRunRequest(BaseModel):
     action: Literal["registration_order_match", "registration_user_match", "registration_composite_update"]
     use_browser_fallback: bool | None = None
@@ -888,8 +1068,6 @@ class NoteSheetRegistrationMatchRunResponse(BaseModel):
 class NoteSheetRegistrationUserIdDetectionRequest(BaseModel):
     row_index: int = Field(ge=0)
     base_version: int | None = Field(default=None, ge=1)
-
-
 
 
 class NoteSheetRegistrationUserIdDetectionResponse(BaseModel):
@@ -1125,13 +1303,6 @@ class NoteSheetAccessUserOptionsResponse(BaseModel):
     users: list[NoteSheetAccessUserOption] = Field(default_factory=list)
 
 
-class NoteSheetDefinedNameItem(BaseModel):
-    name: str = ""
-    formula: str = ""
-    comment: str = ""
-    scope: Literal["workbook", "worksheet"] | None = None
-
-
 class NoteSheetDefinedNameWorksheetScope(BaseModel):
     sheet_id: int
     sheet_title: str = ""
@@ -1187,79 +1358,10 @@ class AttendanceCourseWorkbookActivationResponse(BaseModel):
     errors: list[str] = Field(default_factory=list)
 
 
-
-
-
-
 def _normalize_created_document_json(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict) or not value:
         return _create_default_sheet_document()
     return _canonicalize_sheet_document_links(dict(value), migrate_legacy_links=True)
-
-
-def _is_registration_sheet(document: SheetDocument) -> bool:
-    return (
-        _normalize_sheet_text(document.sheet_key) == "registration"
-        or _normalize_sheet_text(document.title) == "报名表"
-    )
-
-
-def _normalize_registration_sheet_header_document(document_json: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-    normalized = _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    next_document = dict(normalized)
-    changed = False
-
-    if NOTE_SHEET_REGISTRATION_OVERSEAS_COLUMN not in columns and _is_registration_append_sheet(columns):
-        remark_index = _get_column_index(columns, "备注")
-        insert_index = (remark_index + 1) if remark_index >= 0 else min(2, len(columns))
-        next_document = _insert_document_column(
-            next_document,
-            insert_index=insert_index,
-            header=NOTE_SHEET_REGISTRATION_OVERSEAS_COLUMN,
-            width=72,
-        )
-        columns = _normalize_document_columns(next_document)
-        changed = True
-
-    if next_document.get("header_groups") != []:
-        next_document["header_groups"] = []
-        changed = True
-    if next_document.get("merged_cells") != []:
-        next_document["merged_cells"] = []
-        changed = True
-
-    data_start_row = _normalize_document_data_start_row(next_document)
-    if data_start_row <= 0:
-        data_start_row = 1
-        next_document["data_start_row"] = data_start_row
-        changed = True
-    field_row_index = next_document.get("field_row_index")
-    if not isinstance(field_row_index, int) or field_row_index < 0 or field_row_index >= data_start_row:
-        next_document["field_row_index"] = 0
-        changed = True
-
-    grid_rows = _extract_document_grid_rows(next_document)
-    if not grid_rows:
-        grid_rows = [list(columns)]
-        changed = True
-    else:
-        grid_rows = [_normalize_sheet_row(row, len(columns)) for row in grid_rows]
-        if grid_rows[0] != columns:
-            grid_rows[0] = list(columns)
-            changed = True
-    while len(grid_rows) < data_start_row:
-        grid_rows.append([""] * len(columns))
-        changed = True
-    if next_document.get("grid_rows") != grid_rows:
-        next_document["grid_rows"] = grid_rows
-        changed = True
-
-    next_document, style_changed = _apply_registration_standard_user_id_column_styles(next_document)
-    changed = changed or style_changed
-    next_document, order_visibility_changed = _apply_registration_standard_order_column_visibility(next_document)
-    changed = changed or order_visibility_changed
-    return next_document, changed
 
 
 def _rename_registration_group_column(document_json: dict[str, Any]) -> tuple[dict[str, Any], bool]:
@@ -1450,326 +1552,12 @@ def _normalize_registration_sheet_protocol_document(document_json: dict[str, Any
     return next_document, changed or next_document != document_json
 
 
-def _normalize_registration_sheet_header_persisted(
-    session: Session,
-    document: SheetDocument,
-    document_json: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    source_document = dict(document_json if document_json is not None else (document.document_json or {}))
-    if not _is_registration_sheet(document):
-        return source_document if document_json is not None else _normalize_document_json(source_document)
-    next_document, changed = _normalize_registration_sheet_header_document(source_document)
-    if changed:
-        document.document_json = next_document
-        document.version = max(int(document.version or 1), 1) + 1
-        document.updated_at = time.time()
-        session.add(document)
-        session.commit()
-        session.refresh(document)
-        _broadcast_sheet_resource_update(document)
-    return dict(document.document_json or next_document)
-
-
-def _apply_registration_standard_user_id_column_styles(document_json: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-    normalized = _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    target_indexes = [
-        index
-        for index, header in enumerate(columns)
-        if header in {"用户ID", NOTE_SHEET_REGISTRATION_LINKED_USER_ID_COLUMN, NOTE_SHEET_REGISTRATION_OVERSEAS_COLUMN}
-    ]
-    if not target_indexes:
-        return normalized, False
-
-    next_document = dict(normalized)
-    changed = False
-
-    column_configs = dict(next_document.get("column_configs")) if isinstance(next_document.get("column_configs"), dict) else {}
-    for header in ("用户ID", NOTE_SHEET_REGISTRATION_LINKED_USER_ID_COLUMN, NOTE_SHEET_REGISTRATION_OVERSEAS_COLUMN):
-        if header not in columns:
-            continue
-        config = dict(column_configs.get(header)) if isinstance(column_configs.get(header), dict) else {}
-        previous_config = dict(config)
-        config["header_background_color"] = NOTE_SHEET_REGISTRATION_STANDARD_HEADER_BACKGROUND
-        config.setdefault("width_mode", "fixed")
-        if header == "用户ID":
-            config.setdefault("font_family", "monospace")
-            config.setdefault("duplicate_value_highlight", True)
-        if header == NOTE_SHEET_REGISTRATION_LINKED_USER_ID_COLUMN:
-            config.setdefault("font_family", "monospace")
-            config.setdefault("note", NOTE_SHEET_REGISTRATION_LINKED_USER_ID_NOTE)
-        if header == NOTE_SHEET_REGISTRATION_OVERSEAS_COLUMN:
-            config.setdefault("note", "海外/时差学员填“是”后，考勤重建会按课程规则将回放天数前移一档")
-        if config != previous_config:
-            changed = True
-        column_configs[header] = config
-    next_document["column_configs"] = column_configs
-
-    field_row_index = normalized.get("field_row_index")
-    header_rows = [0] if not isinstance(field_row_index, int) else [field_row_index]
-    if isinstance(field_row_index, int) and field_row_index > 0:
-        header_rows.insert(0, 0)
-
-    cell_meta = dict(next_document.get("cell_meta")) if isinstance(next_document.get("cell_meta"), dict) else {}
-    for row_index in header_rows:
-        if row_index < 0:
-            continue
-        for column_index in target_indexes:
-            key = f"{row_index}:{column_index}"
-            meta = dict(cell_meta.get(key)) if isinstance(cell_meta.get(key), dict) else {}
-            style = dict(meta.get("style")) if isinstance(meta.get("style"), dict) else {}
-            previous_style = dict(style)
-            style["background_color"] = NOTE_SHEET_REGISTRATION_STANDARD_HEADER_BACKGROUND
-            meta["style"] = style
-            if not cell_meta.get(key) or style != previous_style:
-                changed = True
-            cell_meta[key] = meta
-    next_document["cell_meta"] = cell_meta
-
-    entity_rows = _extract_document_entity_rows(next_document)
-    entity_columns = _extract_document_entity_columns(next_document)
-    entity_cells = _extract_document_entity_cells(next_document)
-    if entity_rows and entity_columns and entity_cells:
-        target_index_set = set(target_indexes)
-        next_entity_cells = dict(entity_cells)
-        for row_index in header_rows:
-            if row_index < 0 or row_index >= len(entity_rows):
-                continue
-            row_id = _get_document_entity_row_id(entity_rows[row_index])
-            if not row_id:
-                continue
-            source_row_cells = next_entity_cells.get(row_id)
-            next_row_cells = dict(source_row_cells) if isinstance(source_row_cells, dict) else {}
-            row_changed = False
-            for column_index in target_index_set:
-                if column_index < 0 or column_index >= len(entity_columns):
-                    continue
-                column_id = _get_document_entity_column_id(entity_columns[column_index])
-                if not column_id:
-                    continue
-                source_cell = next_row_cells.get(column_id)
-                next_cell = dict(source_cell) if isinstance(source_cell, dict) else {}
-                style = dict(next_cell.get("style")) if isinstance(next_cell.get("style"), dict) else {}
-                previous_style = dict(style)
-                style["background_color"] = NOTE_SHEET_REGISTRATION_STANDARD_HEADER_BACKGROUND
-                next_cell["style"] = style
-                if next_cell != source_cell or style != previous_style:
-                    next_row_cells[column_id] = next_cell
-                    row_changed = True
-            if row_changed:
-                next_entity_cells[row_id] = next_row_cells
-                changed = True
-        if changed:
-            next_document["entity_cells"] = next_entity_cells
-
-    return next_document, changed
-
-
-def _apply_registration_standard_order_column_visibility(document_json: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-    normalized = _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    if not any(header in columns for header in NOTE_SHEET_REGISTRATION_ORDER_REQUIRED_COLUMNS):
-        return normalized, False
-
-    column_configs = dict(normalized.get("column_configs")) if isinstance(normalized.get("column_configs"), dict) else {}
-    if not column_configs:
-        return normalized, False
-
-    next_configs = dict(column_configs)
-    changed = False
-    for header in NOTE_SHEET_REGISTRATION_ORDER_REQUIRED_COLUMNS:
-        config = next_configs.get(header)
-        if not isinstance(config, dict) or config.get("hidden") is not True:
-            continue
-        next_config = dict(config)
-        next_config.pop("hidden", None)
-        if next_config:
-            next_configs[header] = next_config
-        else:
-            next_configs.pop(header, None)
-        changed = True
-
-    if not changed:
-        return normalized, False
-    next_document = dict(normalized)
-    next_document["column_configs"] = next_configs
-    return next_document, True
-
-
-
-
 def _coerce_inline_cell_object(value: Any) -> dict[str, Any] | None:
     return note_sheet_inline_links.coerce_inline_cell_object(value)
 
 
 def _inline_cell_link_url(value: Any) -> str:
     return note_sheet_inline_links.inline_cell_link_url(value)
-
-
-def _with_inline_cell_link(value: Any, url: str) -> Any:
-    if not url:
-        return value
-    return note_sheet_inline_links.with_inline_cell_link(value, {"url": url})
-
-
-def _is_defined_name_valid(name: str) -> bool:
-    text = str(name or "").strip()
-    if not text:
-        return False
-    first_char = text[0]
-    if not (first_char == "_" or first_char.isalpha()):
-        return False
-    if not all(char == "_" or char == "." or char.isalnum() for char in text[1:]):
-        return False
-    if A1_CELL_REFERENCE_RE.match(text):
-        return False
-    return not R1C1_REFERENCE_RE.match(text)
-
-
-def _normalize_defined_name_formula(value: Any) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return ""
-    return text if text.startswith("=") else f"={text}"
-
-
-def _normalize_defined_names(
-    value: Any,
-    *,
-    scope: Literal["workbook", "worksheet"] | None = None,
-    strict: bool = False,
-) -> list[dict[str, Any]]:
-    if not isinstance(value, list):
-        if strict and value not in (None, ""):
-            raise HTTPException(status_code=400, detail="名称管理器数据必须是列表")
-        return []
-
-    normalized: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for raw_item in value:
-        if isinstance(raw_item, NoteSheetDefinedNameItem):
-            raw = raw_item.model_dump()
-        elif isinstance(raw_item, dict):
-            raw = raw_item
-        else:
-            if strict:
-                raise HTTPException(status_code=400, detail="名称管理器条目必须是对象")
-            continue
-
-        name = str(raw.get("name") or "").strip()
-        formula = _normalize_defined_name_formula(raw.get("formula"))
-        comment = str(raw.get("comment") or "").strip()
-        if not name and not formula and not comment:
-            continue
-        if not name:
-            if strict:
-                raise HTTPException(status_code=400, detail="名称不能为空")
-            continue
-        if not _is_defined_name_valid(name):
-            if strict:
-                raise HTTPException(status_code=400, detail=f"名称不合法: {name}")
-            continue
-        key = name.lower()
-        if key in seen:
-            if strict:
-                raise HTTPException(status_code=400, detail=f"名称重复: {name}")
-            continue
-        seen.add(key)
-        item = {
-            "name": name,
-            "formula": formula,
-            "comment": comment,
-        }
-        if scope is not None:
-            item["scope"] = scope
-        normalized.append(item)
-    return normalized
-
-
-def _workbook_defined_names_setting_key(workbook: WorkbookDocument | int) -> str:
-    workbook_id = workbook if isinstance(workbook, int) else _require_workbook_numeric_id(workbook)
-    return f"{NOTE_SHEET_WORKBOOK_DEFINED_NAMES_SETTING_PREFIX}{int(workbook_id)}"
-
-
-def _get_workbook_defined_names(session: Session, workbook: WorkbookDocument | None) -> list[dict[str, Any]]:
-    if workbook is None:
-        return []
-    setting = session.get(AppSetting, _workbook_defined_names_setting_key(workbook))
-    value = setting.value if setting is not None and isinstance(setting.value, dict) else {}
-    return _normalize_attendance_refund_defined_names_for_context(
-        _normalize_defined_names(value.get("names"), scope="workbook"),
-        context_text=workbook.title,
-    )
-
-
-def _is_attendance_zen_stage_context(text: str) -> bool:
-    normalized = _normalize_sheet_text(text)
-    return "禅宗" in normalized or "修道班" in normalized
-
-
-def _normalize_zen_stage_refund_name_formula(name: str, formula: str) -> str:
-    normalized_name = name.lower()
-    if normalized_name == NOTE_SHEET_ATTENDANCE_REFUND_PERIOD_NAME.lower():
-        # 修道班在每个完整周期结束后才触发该周返款。
-        # `第几周` 表示正在进行的自然周次，不能用作返款周期；
-        # 例如开课后第 10 天正在第 2 周，但只完成了 1 个返款周期。
-        return "=INT(第几天/7)"
-    if normalized_name == "返款id后缀":
-        return re.sub(r"_day", "_week", formula, flags=re.I)
-    if normalized_name == "返款说明":
-        return (
-            formula
-            .replace('天返款"', '周返款"')
-            .replace('&"天"', '&"周"')
-            .replace('&"天返款"', '&"周返款"')
-        )
-    return formula
-
-
-def _normalize_attendance_refund_defined_names_for_context(
-    names: list[dict[str, Any]],
-    *,
-    context_text: str,
-) -> list[dict[str, Any]]:
-    if not names or not _is_attendance_zen_stage_context(context_text):
-        return names
-
-    normalized: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    has_day_index_name = any(str(item.get("name") or "").strip() == "第几天" for item in names)
-    has_week_index_name = any(str(item.get("name") or "").strip() == "第几周" for item in names)
-    inserted_week_index_name = False
-
-    for item in names:
-        name = str(item.get("name") or "").strip()
-        key = name.lower()
-
-        next_item = dict(item)
-        formula = _normalize_defined_name_formula(next_item.get("formula"))
-        if formula:
-            next_item["formula"] = _normalize_zen_stage_refund_name_formula(name, formula)
-        normalized.append(next_item)
-        seen.add(key)
-
-        if name == "第几天" and not has_week_index_name:
-            week_item = {
-                "name": "第几周",
-                "formula": "=INT((第几天-1)/7)+1",
-                "comment": "禅宗修道班当前自然周次",
-            }
-            if item.get("scope"):
-                week_item["scope"] = item.get("scope")
-            normalized.append(week_item)
-            seen.add("第几周".lower())
-            inserted_week_index_name = True
-
-    if has_day_index_name and not has_week_index_name and not inserted_week_index_name:
-        normalized.append({
-            "name": "第几周",
-            "formula": "=INT((第几天-1)/7)+1",
-            "comment": "禅宗修道班当前自然周次",
-        })
-    return normalized
 
 
 def _set_workbook_defined_names(
@@ -1809,10 +1597,6 @@ def _adapt_course_template_workbook_defined_names(
             item["formula"] = '=课程标题&"第"&返款周期&"周返款"'
         result.append(item)
     return _normalize_attendance_refund_defined_names_for_context(result, context_text=target_title)
-
-
-def _get_sheet_defined_names(document_json: dict[str, Any]) -> list[dict[str, Any]]:
-    return _normalize_defined_names(document_json.get(NOTE_SHEET_DEFINED_NAMES_KEY), scope="worksheet")
 
 
 def _list_workbook_defined_name_worksheets(
@@ -1857,23 +1641,6 @@ def _replace_sheet_defined_names(document_json: dict[str, Any], names: list[dict
     else:
         next_document.pop(NOTE_SHEET_DEFINED_NAMES_KEY, None)
     return next_document
-
-
-def _merge_effective_defined_names(
-    workbook_names: list[dict[str, Any]],
-    worksheet_names: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    by_key: dict[str, dict[str, Any]] = {}
-    order: list[str] = []
-    for item in [*workbook_names, *worksheet_names]:
-        name = str(item.get("name") or "").strip()
-        if not name:
-            continue
-        key = name.lower()
-        if key not in by_key:
-            order.append(key)
-        by_key[key] = dict(item)
-    return [by_key[key] for key in order]
 
 
 def _defined_names_for_formula(
@@ -1943,18 +1710,6 @@ def _write_note_sheet_perf_log_batch(
     return NoteSheetPerfLogResponse(stored_count=len(entries), path=os.fspath(log_path))
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 def _row_has_meaningful_cell(row: Any) -> bool:
     if isinstance(row, list):
         return any(str(cell or "").strip() for cell in row)
@@ -2018,89 +1773,6 @@ def _is_default_blank_document(document_json: dict[str, Any]) -> bool:
 def _reject_default_blank_overwrite(current_document: dict[str, Any], incoming_document: dict[str, Any]) -> None:
     if _document_has_meaningful_content(current_document) and _is_default_blank_document(incoming_document):
         raise HTTPException(status_code=409, detail="拒绝使用默认空表覆盖已有表格数据")
-
-
-def _normalize_page_size(value: int | None) -> int:
-    numeric = int(value or DEFAULT_NOTE_SHEET_PAGE_SIZE)
-    return min(max(numeric, 1), MAX_NOTE_SHEET_PAGE_SIZE)
-
-
-
-
-def _new_sheet_row_id() -> str:
-    return f"row_{uuid.uuid4().hex[:12]}"
-
-
-
-
-def _normalize_sheet_identity_list(source: Any, *, count: int, prefix: str) -> tuple[list[str], bool]:
-    raw_values = list(source) if isinstance(source, list) else []
-    ids: list[str] = []
-    seen: set[str] = set()
-    changed = not isinstance(source, list) or len(raw_values) != count
-    generator = _new_sheet_row_id if prefix == "row" else _new_sheet_column_id
-
-    for index in range(count):
-        candidate = str(raw_values[index]).strip() if index < len(raw_values) else ""
-        if not candidate or candidate in seen:
-            candidate = generator()
-            changed = True
-        seen.add(candidate)
-        ids.append(candidate)
-    return ids, changed
-
-
-def _sheet_identity_list_is_complete(source: Any, *, count: int) -> bool:
-    if not isinstance(source, list) or len(source) != count:
-        return False
-    seen: set[str] = set()
-    for value in source:
-        identity = str(value).strip()
-        if not identity or identity in seen:
-            return False
-        seen.add(identity)
-    return True
-
-
-def _ensure_sheet_document_identity(document_json: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-    normalized = _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    rows = _extract_document_rows(normalized)
-    row_ids, row_changed = _normalize_sheet_identity_list(normalized.get("row_ids"), count=len(rows), prefix="row")
-    column_ids, column_changed = _normalize_sheet_identity_list(
-        normalized.get("column_ids"),
-        count=len(columns),
-        prefix="column",
-    )
-    if not row_changed and not column_changed:
-        return normalized, False
-    return {
-        **normalized,
-        "row_ids": row_ids,
-        "column_ids": column_ids,
-    }, True
-
-
-def _ensure_sheet_document_identity_persisted(session: Session, document: SheetDocument) -> dict[str, Any]:
-    source_document = dict(document.document_json or {})
-    if isinstance(source_document, dict):
-        columns = _normalize_document_columns(source_document)
-        rows = _extract_document_rows(source_document)
-        if (
-            _sheet_identity_list_is_complete(source_document.get("row_ids"), count=len(rows))
-            and _sheet_identity_list_is_complete(source_document.get("column_ids"), count=len(columns))
-        ):
-            return source_document
-
-    next_document, changed = _ensure_sheet_document_identity(source_document)
-    if changed:
-        document.document_json = next_document
-        document.updated_at = time.time()
-        session.add(document)
-        session.commit()
-        session.refresh(document)
-        return dict(document.document_json or {})
-    return next_document
 
 
 def _find_sheet_identity_index(ids: list[str], value: str | None, *, detail: str) -> int:
@@ -2178,45 +1850,6 @@ def _shift_merged_cell_rows_for_insert(merged_cells: Any, insert_index: int, amo
             row += amount
         if rowspan > 1 or colspan > 1:
             shifted.append({"row": row, "col": col, "rowspan": rowspan, "colspan": colspan})
-    return shifted
-
-
-def _shift_merged_cell_rows_for_delete(merged_cells: Any, delete_index: int, *, row_offset: int = 0) -> list[Any]:
-    if not isinstance(merged_cells, list):
-        return []
-    effective_delete_index = delete_index + row_offset
-    shifted: list[Any] = []
-    for cell in merged_cells:
-        if not isinstance(cell, dict):
-            continue
-        row = int(cell.get("row") or 0)
-        col = int(cell.get("col") or 0)
-        rowspan = max(int(cell.get("rowspan") or 1), 1)
-        colspan = max(int(cell.get("colspan") or 1), 1)
-        if row <= effective_delete_index < row + rowspan:
-            rowspan -= 1
-        elif row > effective_delete_index:
-            row -= 1
-        if rowspan > 1 or colspan > 1:
-            shifted.append({"row": row, "col": col, "rowspan": rowspan, "colspan": colspan})
-    return shifted
-
-
-def _shift_cell_meta_rows_for_delete(cell_meta: Any, delete_index: int, *, row_offset: int = 0) -> dict[str, Any]:
-    if not isinstance(cell_meta, dict):
-        return {}
-    shifted: dict[str, Any] = {}
-    effective_delete_index = delete_index + row_offset
-    for key, meta in cell_meta.items():
-        parsed = _parse_cell_meta_key(key)
-        if parsed is None:
-            shifted[str(key)] = meta
-            continue
-        row_index, column_index = parsed
-        if row_index == effective_delete_index:
-            continue
-        next_row_index = row_index - 1 if row_index > effective_delete_index else row_index
-        shifted[f"{next_row_index}:{column_index}"] = meta
     return shifted
 
 
@@ -2921,25 +2554,6 @@ def _validate_note_sheet_patch_access(
             raise HTTPException(status_code=403, detail="没有该资源权限")
 
 
-def _get_document_pagination_settings(document_json: dict[str, Any]) -> tuple[bool, int]:
-    normalized = _normalize_document_json(document_json)
-    return _get_normalized_document_pagination_settings(normalized)
-
-
-def _get_normalized_document_pagination_settings(normalized: dict[str, Any]) -> tuple[bool, int]:
-    view_settings = normalized.get("view_settings")
-    if not isinstance(view_settings, dict):
-        return False, DEFAULT_NOTE_SHEET_PAGE_SIZE
-
-    pagination = view_settings.get("pagination")
-    if not isinstance(pagination, dict):
-        return False, DEFAULT_NOTE_SHEET_PAGE_SIZE
-
-    enabled = pagination.get("enabled") is True
-    page_size = _normalize_page_size(pagination.get("page_size"))
-    return enabled, page_size
-
-
 def _reject_paginated_document_truncation(
     current_document: dict[str, Any],
     incoming_document: dict[str, Any],
@@ -2958,248 +2572,6 @@ def _reject_paginated_document_truncation(
         status_code=409,
         detail="分页工作表不能用局部文档覆盖整表，请携带 page_patch 保存当前页",
     )
-
-
-def _is_attendance_questionnaire_data_sheet(document: SheetDocument) -> bool:
-    return (
-        document.owner_type == ATTENDANCE_WJX_DATA_OWNER_TYPE
-        and document.owner_key == ATTENDANCE_WJX_DATA_OWNER_KEY
-        and document.sheet_key == ATTENDANCE_WJX_DATA_SHEET_KEY
-    )
-
-
-def _sync_attendance_questionnaire_course_links(
-    session: Session,
-    document_json: dict[str, Any],
-) -> tuple[dict[str, Any], bool]:
-    from backend.api.attendance import _sync_attendance_wjx_sheet_course_links
-
-    return _sync_attendance_wjx_sheet_course_links(session, document_json)
-
-
-def _sync_attendance_questionnaire_entry_statuses(
-    session: Session,
-    document_json: dict[str, Any],
-) -> int:
-    from backend.api.attendance import _sync_attendance_wjx_entries_from_sheet_document
-
-    return _sync_attendance_wjx_entries_from_sheet_document(session, document_json)
-
-
-_attendance_questionnaire_sync_cache_lock = threading.Lock()
-_attendance_questionnaire_sync_cache: dict[str, tuple[Any, ...]] = {}
-
-
-def _get_attendance_questionnaire_sync_signature(
-    session: Session,
-    document: SheetDocument,
-) -> tuple[Any, ...] | None:
-    if not _is_attendance_questionnaire_data_sheet(document):
-        return None
-
-    from backend.api.attendance import (
-        FEEDBACK_COURSE_SOURCE_SHEET_ID,
-        FIXED_WJX_TEMPLATE_ACTIVITY_ID,
-        LOCAL_FEEDBACK_ACTIVITY_ID,
-    )
-    from backend.models import AttendanceWjxDataEntry
-
-    activity_ids = [FIXED_WJX_TEMPLATE_ACTIVITY_ID, LOCAL_FEEDBACK_ACTIVITY_ID]
-    entry_stats = session.exec(
-        select(
-            func.count(AttendanceWjxDataEntry.id),
-            func.max(AttendanceWjxDataEntry.updated_at),
-            func.max(AttendanceWjxDataEntry.synced_at),
-        ).where(AttendanceWjxDataEntry.activity_id.in_(activity_ids))
-    ).one()
-    course_source_stats = session.exec(
-        select(SheetDocument.version, SheetDocument.updated_at)
-        .where(SheetDocument.numeric_id == FEEDBACK_COURSE_SOURCE_SHEET_ID)
-    ).first()
-    return (
-        str(document.id),
-        int(document.version or 0),
-        float(document.updated_at or 0.0),
-        int(entry_stats[0] or 0),
-        float(entry_stats[1] or 0.0),
-        float(entry_stats[2] or 0.0),
-        int(course_source_stats[0] or 0) if course_source_stats else 0,
-        float(course_source_stats[1] or 0.0) if course_source_stats else 0.0,
-    )
-
-
-def _sync_attendance_questionnaire_sheet_document_if_needed(
-    session: Session,
-    document: SheetDocument,
-    *,
-    sync_entry_statuses: bool = False,
-) -> None:
-    signature = _get_attendance_questionnaire_sync_signature(session, document)
-    if signature is None:
-        return
-
-    cache_key = str(document.id)
-    with _attendance_questionnaire_sync_cache_lock:
-        if _attendance_questionnaire_sync_cache.get(cache_key) == signature:
-            return
-
-    _sync_attendance_questionnaire_sheet_document(
-        session,
-        document,
-        sync_entry_statuses=sync_entry_statuses,
-    )
-
-    next_signature = _get_attendance_questionnaire_sync_signature(session, document)
-    if next_signature is not None:
-        with _attendance_questionnaire_sync_cache_lock:
-            _attendance_questionnaire_sync_cache[cache_key] = next_signature
-
-
-def _sync_attendance_questionnaire_sheet_document(
-    session: Session,
-    document: SheetDocument,
-    *,
-    sync_entry_statuses: bool = False,
-) -> None:
-    if not _is_attendance_questionnaire_data_sheet(document):
-        return
-
-    current_document = deepcopy(dict(document.document_json or {}))
-    from backend.api.attendance import _sync_attendance_wjx_sheet_rows_from_entries
-
-    next_document, rows_changed = _sync_attendance_wjx_sheet_rows_from_entries(
-        session,
-        deepcopy(current_document),
-    )
-    next_document, links_changed = _sync_attendance_questionnaire_course_links(
-        session,
-        deepcopy(next_document),
-    )
-    changed = rows_changed or links_changed
-    if changed and next_document != current_document:
-        document.document_json = next_document
-        document.version = max(int(document.version or 1), 1) + 1
-        document.updated_at = time.time()
-        session.add(document)
-        session.commit()
-        session.refresh(document)
-        _broadcast_sheet_resource_update(document)
-        next_document = dict(document.document_json or {})
-
-    if sync_entry_statuses:
-        _sync_attendance_questionnaire_entry_statuses(session, next_document)
-
-
-def _build_paged_document(
-    document_json: dict[str, Any],
-    *,
-    page: int,
-    page_size: int,
-    assume_normalized: bool = False,
-) -> tuple[dict[str, Any], NoteSheetPaginationResponse]:
-    normalized = document_json if assume_normalized else _normalize_document_json(document_json)
-    all_rows = _extract_document_rows(normalized)
-    safe_page_size = _normalize_page_size(page_size)
-    actual_page_count = max(1, ceil(len(all_rows) / safe_page_size) if all_rows else 1)
-    safe_page = min(max(int(page or 1), 1), actual_page_count)
-    row_offset = min((safe_page - 1) * safe_page_size, len(all_rows))
-    page_rows = all_rows[row_offset: row_offset + safe_page_size]
-    page_document = _slice_paged_document_row_metadata(
-        normalized,
-        page_rows=page_rows,
-        page_data_indexes=list(range(row_offset, row_offset + len(page_rows))),
-    )
-    grid_rows = _extract_document_grid_rows(normalized)
-    if grid_rows:
-        data_start_row = min(_normalize_document_data_start_row(normalized), len(grid_rows))
-        page_document["grid_rows"] = [*grid_rows[:data_start_row], *page_rows]
-
-    return (
-        page_document,
-        NoteSheetPaginationResponse(
-            page=safe_page,
-            page_size=safe_page_size,
-            total_rows=len(all_rows),
-            page_count=actual_page_count,
-            row_offset=row_offset,
-            loaded_row_count=len(page_rows),
-        ),
-    )
-
-
-def _slice_paged_document_row_metadata(
-    normalized: dict[str, Any],
-    *,
-    page_rows: list[Any],
-    page_data_indexes: list[int],
-) -> dict[str, Any]:
-    """裁剪分页文档里的行级元数据。
-
-    ``rows`` 本身只返回当前页，但历史实现会继续把整表的
-    ``cell_meta``、``entity_rows`` 和 ``entity_cells`` 一并带回前端。
-    这些字段在大表里可能远大于可见数据，所以分页响应只保留：
-
-    - 表头区，也就是 ``data_start_row`` 之前的文档行；
-    - 当前页实际包含的数据行，行号仍使用完整文档里的绝对行号；
-    - 当前页实体行引用到的实体单元格。
-
-    ``merged_cells`` 等结构字段暂时保持完整返回，因为分页保存合并仍依赖
-    客户端把结构配置原样带回，贸然裁剪会有丢失未加载结构的风险。
-    """
-    page_document = {
-        **normalized,
-        "rows": page_rows,
-    }
-    data_start_row = _normalize_document_data_start_row(normalized)
-    page_document_rows = {data_start_row + index for index in page_data_indexes if index >= 0}
-
-    row_ids = normalized.get("row_ids")
-    if isinstance(row_ids, list):
-        page_document["row_ids"] = [
-            row_ids[index]
-            for index in page_data_indexes
-            if 0 <= index < len(row_ids)
-        ]
-
-    cell_meta = normalized.get("cell_meta")
-    if isinstance(cell_meta, dict):
-        next_cell_meta: dict[str, Any] = {}
-        for key, value in cell_meta.items():
-            position = _parse_cell_meta_key(key)
-            if position is None:
-                next_cell_meta[str(key)] = value
-                continue
-            row_index, _column_index = position
-            if row_index < data_start_row or row_index in page_document_rows:
-                next_cell_meta[str(key)] = value
-        page_document["cell_meta"] = next_cell_meta
-
-    entity_rows = _extract_document_entity_rows(normalized)
-    if entity_rows:
-        next_entity_rows = [
-            entity_rows[index]
-            for index in range(min(data_start_row, len(entity_rows)))
-        ]
-        for data_index in page_data_indexes:
-            entity_index = data_start_row + data_index
-            if 0 <= entity_index < len(entity_rows):
-                next_entity_rows.append(entity_rows[entity_index])
-        page_document["entity_rows"] = next_entity_rows
-
-        entity_cells = normalized.get("entity_cells")
-        if isinstance(entity_cells, dict):
-            visible_row_ids = {
-                row_id
-                for row_id in (_get_document_entity_row_id(row) for row in next_entity_rows)
-                if row_id
-            }
-            page_document["entity_cells"] = {
-                row_id: cells
-                for row_id, cells in entity_cells.items()
-                if str(row_id) in visible_row_ids
-            }
-
-    return page_document
 
 
 def _normalize_filter_text(value: Any) -> str:
@@ -3664,14 +3036,6 @@ def _build_workspace_pagination(
     )
 
 
-
-
-
-
-
-
-
-
 def _remove_orphan_document_entity_cells(document_json: dict[str, Any]) -> dict[str, Any]:
     entity_cells = _extract_document_entity_cells(document_json)
     if not entity_cells:
@@ -3693,8 +3057,6 @@ def _remove_orphan_document_entity_cells(document_json: dict[str, Any]) -> dict[
     next_document = dict(document_json)
     next_document["entity_cells"] = next_entity_cells
     return next_document
-
-
 
 
 def _coerce_document_entity_row(row: Any, *, fallback_id: str, kind: str) -> dict[str, Any]:
@@ -3796,41 +3158,6 @@ def _merge_paged_entity_model(
 
     next_document["entity_rows"] = merged_entity_rows
     next_document["entity_cells"] = next_entity_cells
-
-
-def _delete_document_entity_data_rows(
-    document_json: dict[str, Any],
-    deleted_data_indexes: set[int],
-) -> dict[str, Any]:
-    if not deleted_data_indexes:
-        return document_json
-
-    current_entity_rows = _extract_document_entity_rows(document_json)
-    current_entity_cells = _extract_document_entity_cells(document_json)
-    if not current_entity_rows and not current_entity_cells:
-        return document_json
-
-    data_start_row = _normalize_document_data_start_row(document_json)
-    next_entity_rows: list[Any] = []
-    removed_row_ids: set[str] = set()
-    for row_index, row in enumerate(current_entity_rows):
-        data_index = row_index - data_start_row
-        if data_index >= 0 and data_index in deleted_data_indexes:
-            row_id = _get_document_entity_row_id(row)
-            if row_id:
-                removed_row_ids.add(row_id)
-            continue
-        next_entity_rows.append(row)
-
-    next_document = dict(document_json)
-    if current_entity_rows:
-        next_document["entity_rows"] = next_entity_rows
-    if current_entity_cells:
-        next_entity_cells = dict(current_entity_cells)
-        for row_id in removed_row_ids:
-            next_entity_cells.pop(row_id, None)
-        next_document["entity_cells"] = next_entity_cells
-    return next_document
 
 
 def _extract_document_cell_meta(document_json: dict[str, Any]) -> dict[str, Any]:
@@ -4273,19 +3600,6 @@ def _extract_row_cell_value(row: Any, column_index: int, columns: list[Any]) -> 
     return ""
 
 
-
-
-
-
-def _parse_number_sort_value(value: Any) -> float | None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return float(value)
-    text = "" if value is None else str(value).strip()
-    if re.fullmatch(r"[-+]?(?:\d+(?:\.\d+)?|\.\d+)", text):
-        return float(text)
-    return None
-
-
 def _parse_percent_sort_value(value: Any) -> float | None:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
@@ -4294,27 +3608,6 @@ def _parse_percent_sort_value(value: Any) -> float | None:
     if percent_match:
         return float(percent_match.group(1)) / 100
     return _parse_number_sort_value(value)
-
-
-def _parse_table_formula_cell_reference(value: str) -> tuple[int, int] | None:
-    match = FORMULA_CELL_REFERENCE_ONLY_RE.fullmatch(value.strip())
-    if not match:
-        return None
-    column_index = _excel_column_index(match.group(1))
-    row_number = int(match.group(2))
-    if column_index is None or row_number < 1:
-        return None
-    return row_number - 1, column_index
-
-
-
-
-
-
-
-
-
-
 
 
 def _remap_patch_rows_formula_references(
@@ -4338,14 +3631,6 @@ def _remap_patch_rows_formula_references(
     ]
 
 
-
-
-
-
-
-
-
-
 def _course_workbook_sheet_order(sheet_key: Any, fallback: int) -> int:
     return COURSE_WORKBOOK_SHEET_ORDER.get(_normalize_sheet_text(sheet_key), int(fallback))
 
@@ -4362,8 +3647,6 @@ def _normalize_excel_import_cell(value: Any) -> str:
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value).strip()
-
-
 
 
 def _normalize_excel_import_cell_for_column(column: str, value: Any) -> str:
@@ -4518,81 +3801,6 @@ def _filter_merged_cells_for_document_row_prefix(merged_cells: Any, *, max_docum
     return filtered
 
 
-def _get_excel_import_field_row_index(document_json: dict[str, Any], data_start_row: int) -> int:
-    try:
-        index = int(document_json.get("field_row_index") or 0)
-    except (TypeError, ValueError):
-        index = 0
-    if 0 <= index < data_start_row:
-        return index
-    return max(data_start_row - 1, 0)
-
-
-def _append_document_extra_columns_for_excel_import(
-    document_json: dict[str, Any],
-    extra_columns: list[str],
-) -> tuple[dict[str, Any], list[str]]:
-    normalized = _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    appended_columns: list[str] = []
-    used_keys = {_normalize_import_record_key(column) for column in columns}
-    for header in extra_columns:
-        _append_excel_import_extra_column_header(appended_columns, used_keys, header)
-
-    if not appended_columns:
-        return normalized, []
-
-    extra_count = len(appended_columns)
-    next_columns = [*columns, *appended_columns]
-    next_document = {
-        **normalized,
-        "columns": next_columns,
-    }
-
-    next_document["rows"] = [
-        [*_normalize_sheet_row(row, len(columns)), *([""] * extra_count)]
-        for row in _extract_document_rows(normalized)
-    ]
-
-    source_widths = normalized.get("column_widths")
-    if isinstance(source_widths, list):
-        next_document["column_widths"] = [
-            *source_widths[:len(columns)],
-            *([NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_WIDTH] * extra_count),
-        ]
-    else:
-        next_document["column_widths"] = [NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_WIDTH] * len(next_columns)
-
-    grid_rows = _extract_document_grid_rows(normalized)
-    if grid_rows:
-        data_start_row = min(_normalize_document_data_start_row(normalized), len(grid_rows))
-        field_row_index = _get_excel_import_field_row_index(normalized, data_start_row)
-        next_grid_rows: list[list[Any]] = []
-        for row_index, row in enumerate(grid_rows):
-            suffix = appended_columns if row_index == field_row_index else [""] * extra_count
-            next_grid_rows.append([*_normalize_sheet_row(row, len(columns)), *suffix])
-        next_document["grid_rows"] = next_grid_rows
-
-    source_configs = normalized.get("column_configs")
-    next_configs = dict(source_configs) if isinstance(source_configs, dict) else {}
-    for header in appended_columns:
-        current = next_configs.get(header)
-        config = dict(current) if isinstance(current, dict) else {}
-        config.setdefault("header_background_color", NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_HEADER_BACKGROUND)
-        config.setdefault("header_text_color", NOTE_SHEET_EXCEL_IMPORT_EXTRA_COLUMN_HEADER_TEXT)
-        next_configs[header] = config
-    next_document["column_configs"] = next_configs
-
-    if "header_groups" in normalized:
-        next_document["header_groups"] = _insert_columns_into_header_groups(
-            normalized.get("header_groups"),
-            len(columns),
-            extra_count,
-        )
-
-    return next_document, appended_columns
-
-
 def _replace_document_rows_for_excel_import(
     document_json: dict[str, Any],
     import_rows: list[list[Any]],
@@ -4639,18 +3847,6 @@ def _replace_document_rows_for_excel_import(
     if _is_registration_append_sheet(columns):
         next_document = _repair_registration_sequence_column_config(next_document)
     return next_document, len(preserved_rows)
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def _apply_registration_tracking_values_to_row(
@@ -4705,24 +3901,6 @@ def _apply_registration_tracking_values_to_row(
     return changed
 
 
-def _is_registration_append_sheet(columns: list[str]) -> bool:
-    required = {
-        NOTE_SHEET_REGISTRATION_SEQUENCE_COLUMN,
-        NOTE_SHEET_REGISTRATION_GROUP_COLUMN,
-        NOTE_SHEET_REGISTRATION_SUBMITTED_AT_COLUMN,
-        "姓名",
-    }
-    return required.issubset(set(columns))
-
-
-def _is_archived_registration_row(row: list[Any], columns: list[str], *, now: date | None = None) -> bool:
-    submitted_at_index = _get_column_index(columns, NOTE_SHEET_REGISTRATION_SUBMITTED_AT_COLUMN)
-    if submitted_at_index < 0:
-        return False
-    submitted_at = _parse_registration_submitted_at_datetime(row[submitted_at_index])
-    return submitted_at is not None and submitted_at.date() < _registration_cutoff_date(now)
-
-
 def _registration_submitted_at_sort_parts(value: Any) -> tuple[int, int] | None:
     submitted_at = _parse_registration_submitted_at_datetime(value)
     if submitted_at is None:
@@ -4754,8 +3932,6 @@ def _registration_dynamic_group_sort_key(
     if day >= _registration_cutoff_date(now).toordinal():
         return 0, 0, day, second, source_index
     return 1, 0, -day, -second, source_index
-
-
 
 
 def _apply_registration_archived_row_styles(
@@ -4814,8 +3990,6 @@ def _apply_registration_archived_row_styles(
     next_document = dict(normalized)
     next_document["cell_meta"] = cell_meta
     return next_document
-
-
 
 
 def _order_registration_rows_by_dynamic_expiration(
@@ -4882,74 +4056,6 @@ def _get_registration_active_row_count(rows: list[list[Any]], columns: list[str]
     return sum(1 for row in rows if not _is_archived_registration_row(row, columns))
 
 
-CHINESE_INTEGER_DIGITS = {
-    "零": 0,
-    "〇": 0,
-    "一": 1,
-    "二": 2,
-    "两": 2,
-    "三": 3,
-    "四": 4,
-    "五": 5,
-    "六": 6,
-    "七": 7,
-    "八": 8,
-    "九": 9,
-}
-REGISTRATION_GROUP_SEQUENCE_RE = re.compile(
-    r"^\s*(?P<group>\d{1,3})\s*(?:[_\-－–—]|组)\s*(?P<number>\d{1,4})\s*(?:号)?\s*$"
-)
-
-
-def _parse_chinese_integer(value: str) -> int | None:
-    text = value.strip()
-    if not text:
-        return None
-    if text.isdigit():
-        return int(text)
-    if any(char not in (set(CHINESE_INTEGER_DIGITS) | {"十"}) for char in text):
-        return None
-    if "十" in text:
-        left, _sep, right = text.partition("十")
-        tens = 1 if not left else CHINESE_INTEGER_DIGITS.get(left)
-        ones = 0 if not right else CHINESE_INTEGER_DIGITS.get(right)
-        if tens is None or ones is None:
-            return None
-        return tens * 10 + ones
-    if len(text) == 1:
-        return CHINESE_INTEGER_DIGITS.get(text)
-    digits = [CHINESE_INTEGER_DIGITS.get(char) for char in text]
-    if any(digit is None for digit in digits):
-        return None
-    return int("".join(str(digit) for digit in digits if digit is not None))
-
-
-def _parse_registration_group_number(value: Any) -> str | None:
-    text = _normalize_sheet_text(value)
-    if not text:
-        return None
-    match = re.search(r"(?:第\s*)?(\d{1,3})\s*(?:小组|组)", text)
-    if match:
-        return str(int(match.group(1)))
-    match = re.search(r"(?:第\s*)?([零〇一二两三四五六七八九十]{1,4})\s*(?:小组|组)", text)
-    if match:
-        number = _parse_chinese_integer(match.group(1))
-        return str(number) if number and number > 0 else None
-    return None
-
-
-def _parse_registration_group_sequence(value: Any) -> tuple[str, int, int] | None:
-    text = _normalize_sheet_text(value)
-    if not text:
-        return None
-    match = REGISTRATION_GROUP_SEQUENCE_RE.fullmatch(text)
-    if not match:
-        return None
-    member_text = match.group("number")
-    member = int(member_text)
-    return str(int(match.group("group"))), member, max(len(member_text), 2)
-
-
 def _parse_registration_plain_sequence(value: Any) -> int | None:
     text = _normalize_sheet_text(value)
     if not text:
@@ -4961,15 +4067,6 @@ def _parse_registration_plain_sequence(value: Any) -> int | None:
 
 def _format_registration_group_sequence(group_number: str, member_number: int, *, width: int = 2) -> str:
     return f"{int(group_number)}_{int(member_number):0{max(width, 2)}d}"
-
-
-def _registration_rows_have_group_scoped_sequences(rows: list[list[Any]], sequence_index: int) -> bool:
-    if sequence_index < 0:
-        return False
-    return any(
-        _parse_registration_group_sequence(row[sequence_index] if sequence_index < len(row) else "") is not None
-        for row in rows
-    )
 
 
 def _registration_import_has_group_sequence_reset(
@@ -5189,118 +4286,11 @@ def _filter_duplicate_excel_import_payment_order_rows(
     return filtered_rows, skipped_count
 
 
-def _repair_group_scoped_sequence_column_config(document_json: dict[str, Any], column_name: str) -> dict[str, Any]:
-    normalized = _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-
-    sequence_index = _get_column_index(columns, column_name)
-    if sequence_index < 0:
-        return document_json
-
-    rows = [_normalize_sheet_row(row, len(columns)) for row in _extract_document_rows(normalized)]
-    if not _registration_rows_have_group_scoped_sequences(rows, sequence_index):
-        return document_json
-
-    configs = normalized.get("column_configs")
-    if not isinstance(configs, dict):
-        return document_json
-
-    current = configs.get(column_name)
-    if not isinstance(current, dict) or "value_type" not in current:
-        return document_json
-
-    next_config = dict(current)
-    next_config.pop("value_type", None)
-    next_configs = dict(configs)
-    if next_config:
-        next_configs[column_name] = next_config
-    else:
-        next_configs.pop(column_name, None)
-
-    next_document = dict(normalized)
-    next_document["column_configs"] = next_configs
-    return next_document
-
-
 def _repair_registration_sequence_column_config(document_json: dict[str, Any]) -> dict[str, Any]:
     normalized = _normalize_document_json(document_json)
     if not _is_registration_append_sheet(_normalize_document_columns(normalized)):
         return document_json
     return _repair_group_scoped_sequence_column_config(normalized, NOTE_SHEET_REGISTRATION_SEQUENCE_COLUMN)
-
-
-def _repair_attendance_student_id_column_config(document_json: dict[str, Any]) -> dict[str, Any]:
-    return _repair_group_scoped_sequence_column_config(document_json, "学号")
-
-
-def _repair_attendance_group_column_configs(document_json: dict[str, Any]) -> dict[str, Any]:
-    normalized = _normalize_document_json(document_json)
-    configs = normalized.get("column_configs")
-    if not isinstance(configs, dict):
-        return normalized
-    next_configs = dict(configs)
-    changed = False
-    for column_name in (NOTE_SHEET_REGISTRATION_GROUP_COLUMN, "组号"):
-        current = next_configs.get(column_name)
-        if not isinstance(current, dict) or "value_type" not in current:
-            continue
-        next_config = dict(current)
-        next_config.pop("value_type", None)
-        next_configs[column_name] = next_config
-        changed = True
-    if changed:
-        normalized["column_configs"] = next_configs
-    return normalized
-
-
-def _repair_attendance_note_row_style(document_json: dict[str, Any]) -> dict[str, Any]:
-    """Keep the attendance note row visually consistent with the sheet standard.
-
-    Excel export is a workbook/sheet menu capability, so legacy in-cell export
-    buttons are removed while normal note-row links remain intact.
-    """
-    normalized = _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    note_row_index = int(normalized.get("data_start_row") or 1) - 1
-    if not columns or note_row_index < 0:
-        return normalized
-    source_meta = normalized.get("cell_meta")
-    next_meta = dict(source_meta) if isinstance(source_meta, dict) else {}
-    for column_index in range(len(columns)):
-        key = f"{note_row_index}:{column_index}"
-        cell = dict(next_meta.get(key) or {})
-        style = dict(cell.get("style") or {})
-        style["background_color"] = "#D8D8D8"
-        cell["style"] = style
-        next_meta[key] = cell
-    export_key = f"{note_row_index}:0"
-    export_cell = dict(next_meta.get(export_key) or {})
-    export_action = export_cell.get("action")
-    if isinstance(export_action, dict) and export_action.get("type") in {
-        NOTE_SHEET_CELL_ACTION_SHEET_EXPORT,
-        NOTE_SHEET_CELL_ACTION_ATTENDANCE_EXPORT,
-    }:
-        export_cell.pop("action", None)
-    next_meta[export_key] = export_cell
-    grid_rows = normalized.get("grid_rows")
-    if isinstance(grid_rows, list) and note_row_index < len(grid_rows):
-        next_grid_rows = [list(row) if isinstance(row, list) else row for row in grid_rows]
-        note_row = list(next_grid_rows[note_row_index])
-        while len(note_row) < len(columns):
-            note_row.append("")
-        if _normalize_sheet_text(note_row[0]).lower() == "导出excel":
-            note_row[0] = ""
-        next_grid_rows[note_row_index] = note_row
-        normalized["grid_rows"] = next_grid_rows
-    # The merged FAQ anchor follows the legacy template's emphasized near-grey.
-    faq_key = f"{note_row_index}:1"
-    faq_cell = dict(next_meta.get(faq_key) or {})
-    faq_style = dict(faq_cell.get("style") or {})
-    faq_style["background_color"] = "#D9D9D9"
-    faq_cell["style"] = faq_style
-    next_meta[faq_key] = faq_cell
-    normalized["cell_meta"] = next_meta
-    return _normalize_attendance_feedback_link(normalized)
 
 
 def _insert_document_data_rows_for_excel_import(
@@ -5363,1439 +4353,6 @@ def _append_document_rows_for_excel_import(
     )
 
 
-def _load_attendance_order_lookup_provider():
-    try:
-        from backend.core.attendance.master_data import lookup_payment_order
-
-        return lookup_payment_order
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"无法加载订单匹配工具：{exc}") from exc
-
-
-def _load_attendance_user_lookup_provider():
-    try:
-        from backend.core.attendance.master_data import lookup_registration_user
-
-        return lookup_registration_user
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"无法加载用户匹配工具：{exc}") from exc
-
-
-def _format_registration_match_cell(value: Any) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
-    return str(value).strip()
-
-
-def _is_valid_registration_user_id(value: Any) -> bool:
-    """Return whether a registration identity is a Xiaoe user id.
-
-    Questionnaire response numbers and other imported source identifiers must
-    not block the standard user matching action merely because the cell is
-    non-empty.
-    """
-
-    return _strip_legacy_text_prefix(_normalize_sheet_text(value)).startswith("u_")
-
-
-def _find_required_registration_column_indexes(columns: list[str], required_columns: list[str]) -> dict[str, int]:
-    indexes: dict[str, int] = {}
-    missing: list[str] = []
-    for header in required_columns:
-        index = _find_column_index(columns, header)
-        if index is None:
-            missing.append(header)
-        else:
-            indexes[header] = index
-    if missing:
-        raise HTTPException(status_code=400, detail=f"报名表缺少字段：{', '.join(missing)}")
-    return indexes
-
-
-def _find_registration_column_indexes(
-    columns: list[str],
-    required_columns: list[str],
-    *,
-    optional_columns: list[str] | tuple[str, ...] = (),
-) -> dict[str, int]:
-    indexes = _find_required_registration_column_indexes(columns, required_columns)
-    for header in optional_columns:
-        index = _find_column_index(columns, header)
-        if index is not None:
-            indexes[header] = index
-    return indexes
-
-
-def _normalize_registration_order_lookup_mode() -> str:
-    value = str(NOTE_SHEET_REGISTRATION_ORDER_LOOKUP_MODE or "").strip().lower()
-    return value if value in {"hybrid", "db_only", "browser_only"} else "db_only"
-
-
-def _build_registration_match_summary(**overrides: int) -> dict[str, int]:
-    summary = {
-        "target_count": 0,
-        "updated_count": 0,
-        "skipped_count": 0,
-        "error_count": 0,
-        "warning_count": 0,
-        "matched_count": 0,
-        "unmatched_count": 0,
-        "invalid_count": 0,
-        "already_complete_count": 0,
-    }
-    for key, value in overrides.items():
-        summary[key] = int(value or 0)
-    return summary
-
-
-def _format_registration_match_clause(
-    label: str,
-    action: str,
-    summary: dict[str, int],
-    *,
-    zero_text: str,
-    unmatched_text: str,
-) -> str:
-    target_count = int(summary.get("target_count") or 0)
-    matched_count = int(summary.get("matched_count") or 0)
-    updated_count = int(summary.get("updated_count") or 0)
-    if target_count <= 0:
-        return f"{label}：{zero_text}"
-
-    details: list[str] = []
-    unmatched_count = int(summary.get("unmatched_count") or 0)
-    error_count = int(summary.get("error_count") or 0)
-    if unmatched_count:
-        details.append(f"{unmatched_count} 条{unmatched_text}")
-    if error_count:
-        details.append(f"{error_count} 条异常")
-    suffix = f"（{'，'.join(details)}）" if details else ""
-    if matched_count:
-        return f"{label}：{action} {matched_count}/{target_count}{suffix}"
-    return f"{label}：{action} 0/{target_count}，更新 {updated_count} 行{suffix}"
-
-
-def _format_registration_order_match_message(summary: dict[str, int]) -> str:
-    return _format_registration_match_clause(
-        "订单匹配",
-        "补全",
-        summary,
-        zero_text="没有待补全订单",
-        unmatched_text="本地订单库未命中",
-    )
-
-
-def _format_registration_user_match_message(summary: dict[str, int]) -> str:
-    return _format_registration_match_clause(
-        "用户匹配",
-        "命中",
-        summary,
-        zero_text="没有待匹配用户",
-        unmatched_text="未命中用户",
-    )
-
-
-def _format_registration_attendance_sync_message(summary: dict[str, int]) -> str:
-    updated_count = int(summary.get("updated_count") or 0)
-    inserted_count = int(summary.get("inserted_count") if "inserted_count" in summary else updated_count)
-    repaired_count = int(summary.get("repaired_count") or 0)
-    skipped_count = int(summary.get("skipped_count") or 0)
-    error_count = int(summary.get("error_count") or 0)
-    details: list[str] = []
-    if skipped_count:
-        details.append(f"{skipped_count} 条已存在或缺少用户ID")
-    if error_count:
-        details.append(f"{error_count} 条异常")
-    suffix = f"（{'，'.join(details)}）" if details else ""
-    if repaired_count:
-        return f"考勤同步：新增 {inserted_count} 行，修复 {repaired_count} 行{suffix}"
-    return f"考勤新增 {inserted_count} 行{suffix}"
-
-
-def _format_registration_composite_update_message(
-    order_summary: dict[str, int],
-    user_summary: dict[str, int],
-    attendance_summary: dict[str, int],
-) -> str:
-    return "综合更新完成：" + "；".join([
-        _format_registration_order_match_message(order_summary),
-        _format_registration_user_match_message(user_summary),
-        _format_registration_attendance_sync_message(attendance_summary),
-    ])
-
-
-def _registration_attendance_row_identity(row: list[Any], columns: list[str]) -> tuple[str, str, str]:
-    user_id_index = _get_column_index(columns, "用户ID")
-    student_id_index = _get_column_index(columns, NOTE_SHEET_REGISTRATION_SEQUENCE_COLUMN)
-    if student_id_index < 0:
-        student_id_index = _get_column_index(columns, "学号")
-    merchant_order_index = _get_column_index(columns, "商户订单号")
-    user_id = _normalize_sheet_text(row[user_id_index]) if user_id_index >= 0 else ""
-    student_id = _normalize_sheet_text(row[student_id_index]) if student_id_index >= 0 else ""
-    merchant_order_id = (
-        _strip_legacy_text_prefix(row[merchant_order_index])
-        if merchant_order_index >= 0
-        else ""
-    )
-    return user_id, student_id, merchant_order_id
-
-
-def _find_registration_attendance_existing_index(
-    *,
-    user_id: str,
-    student_id: str,
-    merchant_order_id: str,
-    existing_user_id_rows: dict[str, int],
-    existing_student_id_rows: dict[str, int],
-    existing_merchant_order_id_rows: dict[str, int],
-) -> int | None:
-    existing_index = existing_user_id_rows.get(user_id) if user_id else None
-    if existing_index is None and student_id:
-        existing_index = existing_student_id_rows.get(student_id)
-    if existing_index is None and merchant_order_id:
-        existing_index = existing_merchant_order_id_rows.get(merchant_order_id)
-    return existing_index
-
-
-def _registration_user_browser_timeout_seconds() -> float:
-    try:
-        return max(float(NOTE_SHEET_REGISTRATION_USER_BROWSER_TIMEOUT_SECONDS), 1.0)
-    except (TypeError, ValueError):
-        return 900.0
-
-
-def _build_remote_device_headers(entry: UserDevice) -> dict[str, str]:
-    return {
-        "Authorization": f"Bearer {entry.token}",
-        "X-Device-Token": entry.token,
-    }
-
-
-def _resolve_registration_browser_device(
-    session: Session,
-    current_user: User,
-) -> UserDevice:
-    config = get_or_create_attendance_service_config(session)
-    data_flow_config = get_attendance_course_data_flow_config(session)
-    configured_entry_id = _normalize_sheet_text(
-        get_attendance_course_data_step_effective_device_entry_id(
-            config,
-            data_flow_config,
-            1,
-        )
-    )
-    if configured_entry_id:
-        entry = session.get(UserDevice, configured_entry_id)
-        if entry is None:
-            raise HTTPException(status_code=400, detail="考勤配置的执行设备不存在，请在考勤配置页重新选择")
-        if not entry.is_active:
-            raise HTTPException(status_code=400, detail="考勤配置的执行设备已停用，请在考勤配置页重新选择")
-    else:
-        target_name = _normalize_sheet_text(NOTE_SHEET_REGISTRATION_USER_BROWSER_DEVICE_NAME)
-        statement = select(UserDevice).where(
-            UserDevice.user_id == current_user.id,
-            UserDevice.is_active == True,  # noqa: E712
-        )
-        entry = next(
-            (
-                item
-                for item in session.exec(statement).all()
-                if item.name == target_name or item.device_id == target_name
-            ),
-            None,
-        )
-        if entry is None:
-            raise HTTPException(status_code=400, detail=f"未找到可用的考勤浏览器设备：{target_name}")
-
-    if entry.mode not in {"local", "remote"} or not _normalize_sheet_text(entry.server_url):
-        raise HTTPException(status_code=400, detail="考勤浏览器设备缺少可调用的 CodeYun 地址，请选择 codepc_mf")
-    if not _normalize_sheet_text(entry.token):
-        raise HTTPException(status_code=400, detail="考勤浏览器设备缺少访问令牌，请检查设备清单配置")
-    return entry
-
-
-def _lookup_registration_users_with_attendance_browser(
-    session: Session,
-    current_user: User,
-    *,
-    course_name: str,
-    shop_id: int,
-    items: list[dict[str, Any]],
-) -> dict[str, dict[str, Any]]:
-    if not items:
-        return {}
-
-    entry = _resolve_registration_browser_device(session, current_user)
-    server_url = _normalize_sheet_text(entry.server_url).rstrip("/")
-    payload = {
-        "course_name": course_name,
-        "course_product_name": "",
-        "shop_id": shop_id,
-        "close_browser": True,
-        "items": [
-            {
-                "key": _normalize_sheet_text(item.get("key")),
-                "names": [text for text in item.get("names", []) if _normalize_sheet_text(text)],
-                "phones": [text for text in item.get("phones", []) if _normalize_sheet_text(text)],
-            }
-            for item in items
-        ],
-    }
-
-    try:
-        import requests
-
-        with requests.Session() as request_session:
-            request_session.trust_env = False
-            response = request_session.post(
-                f"{server_url}/api/device-control/attendance/user-match/lookup",
-                json=payload,
-                headers=_build_remote_device_headers(entry),
-                timeout=_registration_user_browser_timeout_seconds(),
-            )
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"调用 {entry.name} 小鹅通回查失败：{exc}") from exc
-
-    if response.status_code >= 400:
-        try:
-            detail = response.json().get("detail")
-        except Exception:
-            detail = response.text.strip()
-        raise HTTPException(status_code=502, detail=detail or f"{entry.name} 小鹅通回查失败，HTTP {response.status_code}")
-
-    try:
-        data = response.json()
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"{entry.name} 小鹅通回查返回了无法解析的响应") from exc
-
-    result_map: dict[str, dict[str, Any]] = {}
-    result_items = data.get("results") if isinstance(data, dict) else []
-    if not isinstance(result_items, list):
-        result_items = []
-    for item in result_items:
-        if not isinstance(item, dict):
-            continue
-        key = _normalize_sheet_text(item.get("key"))
-        if key:
-            result_map[key] = item
-    return result_map
-
-
-def _lookup_registration_orders_with_attendance_browser(
-    session: Session,
-    current_user: User,
-    *,
-    order_ids: list[str],
-) -> list[dict[str, Any]]:
-    if not order_ids:
-        return []
-
-    entry = _resolve_registration_browser_device(session, current_user)
-    server_url = _normalize_sheet_text(entry.server_url).rstrip("/")
-    extra_config = get_attendance_service_extra_config(session)
-    payload = {
-        "action": "inspect",
-        "rows": [{"微信支付订单号": order_id, "商户订单号": order_id} for order_id in order_ids],
-        "login_users": list(extra_config.get("scan_reminder_users") or []),
-        "lookup_mode": "browser_only",
-    }
-
-    try:
-        import requests
-
-        with requests.Session() as request_session:
-            request_session.trust_env = False
-            response = request_session.post(
-                f"{server_url}/api/device-control/attendance/order/execute",
-                json=payload,
-                headers=_build_remote_device_headers(entry),
-                timeout=600,
-            )
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"调用 {entry.name} 实时查单失败：{exc}") from exc
-
-    if response.status_code >= 400:
-        try:
-            detail = response.json().get("detail")
-        except Exception:
-            detail = response.text.strip()
-        raise HTTPException(status_code=502, detail=detail or f"{entry.name} 实时查单失败，HTTP {response.status_code}")
-
-    try:
-        data = response.json()
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"{entry.name} 实时查单返回了无法解析的响应") from exc
-
-    rows = data.get("rows") if isinstance(data, dict) else []
-    if not isinstance(rows, list):
-        rows = []
-    result_rows: list[dict[str, Any]] = []
-    for index in range(len(order_ids)):
-        row = rows[index] if index < len(rows) else {}
-        result_rows.append(dict(row) if isinstance(row, dict) else {})
-    return result_rows
-
-
-def _clockin_link_detection_timeout_seconds() -> float:
-    try:
-        return max(float(NOTE_SHEET_CLOCKIN_LINK_DETECTION_TIMEOUT_SECONDS), 30.0)
-    except (TypeError, ValueError):
-        return 600.0
-
-
-def _defined_name_literal_value(formula: Any) -> str:
-    text = _normalize_defined_name_formula(formula)
-    if text.startswith("="):
-        text = text[1:].strip()
-    return _unquote_formula_string(text).strip()
-
-
-def _get_effective_defined_name_literal(
-    session: Session,
-    document: SheetDocument,
-    workbook: WorkbookDocument | None,
-    name: str,
-) -> str:
-    target_key = _normalize_sheet_text(name).lower()
-    source = getattr(document, "_attendance_source", None)
-    context = source.get("defined_names_context") if source else None
-    names = context["effective"] if context else _merge_effective_defined_names(
-        _get_workbook_defined_names(session, workbook),
-        _get_sheet_defined_names(dict(document.document_json or {})),
-    )
-    for item in reversed(names):
-        if _normalize_sheet_text(item.get("name")).lower() == target_key:
-            return _defined_name_literal_value(item.get("formula"))
-    return ""
-
-
-def _normalize_clockin_target_name(value: Any) -> str:
-    text = re.sub(r"\s+", "", _normalize_sheet_text(value))
-    for suffix in ("打卡链接", "打卡数据", "打卡"):
-        if text.endswith(suffix):
-            text = text[: -len(suffix)]
-    return text
-
-
-def _clockin_config_column_indexes(columns: list[str]) -> dict[str, int]:
-    required = ["name", "url"]
-    missing: list[str] = []
-    indexes: dict[str, int] = {}
-    for header in required:
-        index = _find_column_index(columns, header)
-        if index is None:
-            missing.append(header)
-        else:
-            indexes[header] = index
-    if missing:
-        raise HTTPException(status_code=400, detail=f"打卡配置缺少字段：{', '.join(missing)}")
-    for optional in ("start_date", "end_date", "days", "clockin_user_num", "total_user_num"):
-        index = _find_column_index(columns, optional)
-        if index is not None:
-            indexes[optional] = index
-    return indexes
-
-
-def _extract_clockin_detection_targets(document_json: dict[str, Any]) -> list[dict[str, Any]]:
-    normalized = _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    indexes = _clockin_config_column_indexes(columns)
-    rows = [_normalize_sheet_row(row, len(columns)) for row in _extract_document_rows(normalized)]
-    result: list[dict[str, Any]] = []
-    for row_index, row in enumerate(rows):
-        name = _normalize_sheet_text(row[indexes["name"]])
-        target = _normalize_clockin_target_name(name)
-        if not target:
-            continue
-        result.append({
-            "row_index": row_index,
-            "name": name,
-            "target": target,
-        })
-    return result
-
-
-def _detect_clockin_links_with_attendance_browser(
-    session: Session,
-    current_user: User,
-    *,
-    root_url: str,
-    targets: list[str],
-    provider_id: str,
-    model: str,
-) -> dict[str, Any]:
-    entry = _resolve_registration_browser_device(session, current_user)
-    server_url = _normalize_sheet_text(entry.server_url).rstrip("/")
-    payload = {
-        "root_url": root_url,
-        "targets": targets,
-        "provider_id": provider_id,
-        "model": model,
-        "close_tabs": True,
-    }
-    try:
-        import requests
-
-        with requests.Session() as request_session:
-            request_session.trust_env = False
-            response = request_session.post(
-                f"{server_url}/api/device-control/attendance/clockin-links/detect",
-                json=payload,
-                headers=_build_remote_device_headers(entry),
-                timeout=_clockin_link_detection_timeout_seconds(),
-            )
-    except Exception as exc:
-        try:
-            return _detect_clockin_links_with_remote_python_run(
-                entry,
-                root_url=root_url,
-                targets=targets,
-                provider_id=provider_id,
-                model=model,
-            )
-        except HTTPException as fallback_exc:
-            raise HTTPException(
-                status_code=502,
-                detail=f"调用 {entry.name} 自动检测打卡链接失败：{exc}；python-run 兜底也失败：{fallback_exc.detail}",
-            ) from exc
-
-    if response.status_code in {404, 405}:
-        return _detect_clockin_links_with_remote_python_run(
-            entry,
-            root_url=root_url,
-            targets=targets,
-            provider_id=provider_id,
-            model=model,
-        )
-
-    if response.status_code >= 400:
-        try:
-            detail = response.json().get("detail")
-        except Exception:
-            detail = response.text.strip()
-        raise HTTPException(status_code=502, detail=detail or f"{entry.name} 自动检测打卡链接失败，HTTP {response.status_code}")
-
-    try:
-        data = response.json()
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"{entry.name} 自动检测打卡链接返回了无法解析的响应") from exc
-    return dict(data) if isinstance(data, dict) else {}
-
-
-def _detect_clockin_links_with_remote_python_run(
-    entry: UserDevice,
-    *,
-    root_url: str,
-    targets: list[str],
-    provider_id: str,
-    model: str,
-) -> dict[str, Any]:
-    detector_path = Path(__file__).resolve().parents[1] / "core" / "clockin_link_detector.py"
-    try:
-        detector_source = detector_path.read_text(encoding="utf-8")
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"无法读取打卡链接探测脚本：{exc}") from exc
-
-    script = (
-        "import json\n"
-        f"_source = {json.dumps(detector_source)}\n"
-        "_ns = {}\n"
-        "exec(_source, _ns)\n"
-        "result = _ns['detect_clockin_links_browser'](\n"
-        f"    root_url={json.dumps(root_url, ensure_ascii=False)},\n"
-        f"    targets={json.dumps(targets, ensure_ascii=False)},\n"
-        f"    provider_id={json.dumps(provider_id, ensure_ascii=False)},\n"
-        f"    model={json.dumps(model, ensure_ascii=False)},\n"
-        "    close_tabs=True,\n"
-        ")\n"
-        "print(json.dumps(result, ensure_ascii=False))\n"
-    )
-    server_url = _normalize_sheet_text(entry.server_url).rstrip("/")
-    try:
-        import requests
-
-        with requests.Session() as request_session:
-            request_session.trust_env = False
-            response = request_session.post(
-                f"{server_url}/api/device-control/python-runs",
-                json={
-                    "mode": "script",
-                    "script": script,
-                    "timeout": int(_clockin_link_detection_timeout_seconds()),
-                },
-                headers=_build_remote_device_headers(entry),
-                timeout=_clockin_link_detection_timeout_seconds() + 30,
-            )
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"调用 {entry.name} python-run 检测打卡链接失败：{exc}") from exc
-
-    if response.status_code >= 400:
-        try:
-            detail = response.json().get("detail")
-        except Exception:
-            detail = response.text.strip()
-        raise HTTPException(status_code=502, detail=detail or f"{entry.name} python-run 检测打卡链接失败，HTTP {response.status_code}")
-
-    try:
-        payload = response.json()
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"{entry.name} python-run 返回了无法解析的响应") from exc
-    if payload.get("status") != "completed" or payload.get("returncode") not in (0, None):
-        error = _normalize_sheet_text(payload.get("error")) or _normalize_sheet_text(payload.get("stderr"))
-        raise HTTPException(status_code=502, detail=error or f"{entry.name} python-run 检测打卡链接未成功")
-    stdout = _normalize_sheet_text(payload.get("stdout"))
-    try:
-        return json.loads(stdout)
-    except Exception as exc:
-        match = re.search(r"\{.*\}", stdout, re.S)
-        if match:
-            try:
-                return json.loads(match.group(0))
-            except Exception:
-                pass
-        raise HTTPException(status_code=502, detail=f"{entry.name} python-run 检测结果不是有效 JSON") from exc
-
-
-def _apply_clockin_link_detection_results(
-    document_json: dict[str, Any],
-    targets: list[dict[str, Any]],
-    detection_result: dict[str, Any],
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    normalized = _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    indexes = _clockin_config_column_indexes(columns)
-    rows = [_normalize_sheet_row(row, len(columns)) for row in _extract_document_rows(normalized)]
-    result_items = detection_result.get("results") if isinstance(detection_result.get("results"), list) else []
-    result_by_target = {
-        _normalize_clockin_target_name(item.get("target")): item
-        for item in result_items
-        if isinstance(item, dict) and _normalize_clockin_target_name(item.get("target"))
-    }
-
-    updated_count = 0
-    skipped_count = 0
-    error_count = 0
-    warnings: list[str] = []
-    written: list[dict[str, Any]] = []
-
-    for target in targets:
-        row_index = int(target["row_index"])
-        row = rows[row_index] if 0 <= row_index < len(rows) else None
-        if row is None:
-            skipped_count += 1
-            continue
-        target_name = _normalize_clockin_target_name(target.get("target"))
-        item = result_by_target.get(target_name)
-        if not item:
-            error_count += 1
-            warnings.append(f"未检测到 {target.get('name') or target_name} 的打卡链接")
-            continue
-        url = _normalize_sheet_text(item.get("url"))
-        if not url:
-            error_count += 1
-            warnings.append(f"{target.get('name') or target_name} 的检测结果没有 URL")
-            continue
-
-        before = list(row)
-        row[indexes["url"]] = url
-        for field in ("start_date", "end_date", "days"):
-            if field in indexes and item.get(field) not in (None, ""):
-                row[indexes[field]] = item.get(field)
-        if row != before:
-            updated_count += 1
-            rows[row_index] = row
-        else:
-            skipped_count += 1
-        written.append({
-            "row_index": row_index,
-            "name": target.get("name"),
-            "target": target_name,
-            "url": url,
-        })
-
-    next_document = _replace_document_data_rows(normalized, rows)
-    remote_warnings = [str(item) for item in (detection_result.get("warnings") or [])]
-    return next_document, {
-        "updated_count": updated_count,
-        "skipped_count": skipped_count,
-        "error_count": error_count,
-        "warning_count": len(warnings) + len(remote_warnings),
-        "warnings": [*warnings, *remote_warnings],
-        "written": written,
-    }
-
-
-def _order_info_has_fill_values(order_info: Any, fill_columns: list[str] | None = None) -> bool:
-    if not isinstance(order_info, dict):
-        return False
-    return any(
-        _normalize_sheet_text(order_info.get(column))
-        for column in (fill_columns or NOTE_SHEET_REGISTRATION_ORDER_COLUMNS[1:])
-    )
-
-
-def _derive_registration_order_month(order_id: Any) -> str:
-    normalized = _strip_legacy_text_prefix(order_id)
-    if not normalized:
-        return ""
-    merchant_timestamp_match = re.search(r"\bMA(20\d{2})(\d{2})(\d{2})", normalized, re.I)
-    if merchant_timestamp_match:
-        year = int(merchant_timestamp_match.group(1))
-        month = int(merchant_timestamp_match.group(2))
-        day = int(merchant_timestamp_match.group(3))
-        if 1 <= month <= 12 and 1 <= day <= 31:
-            with contextlib.suppress(ValueError):
-                candidate = date(year, month, day)
-                if date(2010, 1, 1) <= candidate <= date.today() + timedelta(days=1):
-                    return candidate.strftime("%Y%m%d")
-
-    def parse_date_token(value: str) -> date | None:
-        with contextlib.suppress(ValueError):
-            candidate = date(int(value[:4]), int(value[4:6]), int(value[6:8]))
-            if date(2010, 1, 1) <= candidate <= date.today() + timedelta(days=1):
-                return candidate
-        return None
-
-    # 微信支付交易单号的支付日期位于第 11–18 位。优先使用协议位置，
-    # 避免把前缀与流水号拼出的 20320920 一类“伪日期”识别为订单日期。
-    if normalized.isdigit() and len(normalized) >= 18:
-        protocol_date = parse_date_token(normalized[10:18])
-        if protocol_date is not None:
-            return protocol_date.strftime("%Y%m%d")
-
-    # 非标准/历史单号兜底时使用重叠匹配，并优先最后一个有效日期片段。
-    candidates = [
-        candidate
-        for match in re.finditer(r"(?=(20\d{6}))", normalized)
-        if (candidate := parse_date_token(match.group(1))) is not None
-    ]
-    if candidates:
-        return candidates[-1].strftime("%Y%m%d")
-    return ""
-
-
-def _normalize_registration_order_month_value(value: Any, order_id: Any = "") -> str:
-    current = _normalize_sheet_text(value)
-    derived = _derive_registration_order_month(order_id)
-    if re.fullmatch(r"20\d{6}", current):
-        with contextlib.suppress(ValueError):
-            current_date = date(int(current[:4]), int(current[4:6]), int(current[6:8]))
-            if date(2010, 1, 1) <= current_date <= date.today() + timedelta(days=1):
-                return current_date.strftime("%Y%m%d")
-    if re.fullmatch(r"20\d{2}(0[1-9]|1[0-2])", current):
-        with contextlib.suppress(ValueError):
-            current_month = date(int(current[:4]), int(current[4:6]), 1)
-            future_limit = date.today().replace(day=1) + timedelta(days=32)
-            future_limit = future_limit.replace(day=1)
-            if current_month > future_limit and derived:
-                return derived
-            if derived.startswith(current):
-                return derived
-        return current
-
-    date_match = re.search(
-        r"\b(20\d{2})\s*[-/.年]\s*(0?[1-9]|1[0-2])(?:\s*[-/.月]\s*(0?[1-9]|[12]\d|3[01]))?",
-        current,
-    )
-    if date_match:
-        year = int(date_match.group(1))
-        month = int(date_match.group(2))
-        day_text = date_match.group(3)
-        if day_text:
-            with contextlib.suppress(ValueError):
-                candidate = date(year, month, int(day_text))
-                if date(2010, 1, 1) <= candidate <= date.today() + timedelta(days=1):
-                    return candidate.strftime("%Y%m%d")
-        if derived.startswith(f"{year:04d}{month:02d}"):
-            return derived
-        return f"{year:04d}{month:02d}"
-
-    return derived
-
-
-def _normalize_registration_order_month_cell(row: list[Any], indexes: dict[str, int], order_id: Any = "") -> bool:
-    order_date_index = indexes.get("订单日期")
-    if order_date_index is None or order_date_index >= len(row):
-        return False
-    normalized = _normalize_registration_order_month_value(row[order_date_index], order_id)
-    if not normalized or _normalize_sheet_text(row[order_date_index]) == normalized:
-        return False
-    row[order_date_index] = normalized
-    return True
-
-
-def _registration_order_lookup_id(row: list[Any], indexes: dict[str, int]) -> str:
-    for column in ("微信支付订单号", "商户订单号"):
-        index = indexes.get(column)
-        if index is None or index >= len(row):
-            continue
-        value = _strip_legacy_text_prefix(row[index])
-        if value:
-            return value
-    return ""
-
-
-def _registration_row_has_identity_payload(row: list[Any], columns: list[str]) -> bool:
-    """Return whether a registration row contains real learner/source data.
-
-    Order fields alone are not enough to make a row active: blank template rows
-    can accidentally retain merchant order ids or amounts. Those rows must not
-    be sent through order matching or attendance synchronization.
-    """
-
-    indexes = {column: index for index, column in enumerate(columns)}
-    identity_columns = (
-        "序号",
-        "提交时间",
-        "姓名",
-        "微信昵称",
-        "手机号",
-        "错误手机号",
-        "用户ID",
-        NOTE_SHEET_REGISTRATION_LINKED_USER_ID_COLUMN,
-    )
-    for column in identity_columns:
-        index = indexes.get(column)
-        if index is not None and index < len(row) and _normalize_sheet_text(row[index]):
-            return True
-    return False
-
-
-def _registration_row_has_completed_refund_remark(row: list[Any], indexes: dict[str, int]) -> bool:
-    remark_index = indexes.get("备注")
-    if remark_index is None or remark_index >= len(row):
-        return False
-    remark = _normalize_sheet_text(row[remark_index])
-    if not remark:
-        return False
-    return bool(re.search(r"(?:已\s*退\s*(?:费|款|课)|退款\s*成功|退费\s*完成|退款\s*完成)", remark))
-
-
-def _registration_order_amount_from_row_or_info(
-    row: list[Any],
-    indexes: dict[str, int],
-    order_info: Any = None,
-) -> float | None:
-    if isinstance(order_info, dict):
-        amount = _parse_number_sort_value(order_info.get("订单金额"))
-        if amount is not None:
-            return amount
-    amount_index = indexes.get("订单金额")
-    if amount_index is not None and amount_index < len(row):
-        return _parse_number_sort_value(row[amount_index])
-    return None
-
-
-def _registration_refunded_amount_from_row_or_info(
-    row: list[Any],
-    indexes: dict[str, int],
-    order_info: Any = None,
-) -> float | None:
-    if isinstance(order_info, dict):
-        refunded = _parse_number_sort_value(order_info.get("已返款"))
-        if refunded is not None:
-            return refunded
-    refunded_index = indexes.get("已返款")
-    if refunded_index is not None and refunded_index < len(row):
-        return _parse_number_sort_value(row[refunded_index])
-    return None
-
-
-def _registration_row_needs_refund_payment_audit(
-    row: list[Any],
-    indexes: dict[str, int],
-    *,
-    order_info: Any = None,
-) -> bool:
-    if not _registration_row_has_completed_refund_remark(row, indexes):
-        return False
-    refunded = _registration_refunded_amount_from_row_or_info(row, indexes, order_info)
-    amount = _registration_order_amount_from_row_or_info(row, indexes, order_info)
-    if refunded is None:
-        return True
-    if amount is not None and amount > 0:
-        return refunded + 1e-9 < amount
-    return refunded <= 0
-
-
-_REGISTRATION_REFUND_AUDIT_NOTE_PREFIXES = (
-    "支付复核异常：",
-    "支付复核待确认：",
-)
-
-
-def _set_registration_refund_audit_note(row: list[Any], indexes: dict[str, int], note: str | None) -> bool:
-    remark_index = indexes.get("备注")
-    if remark_index is None or remark_index >= len(row):
-        return False
-    current = _normalize_sheet_text(row[remark_index])
-    parts = [
-        part.strip()
-        for part in re.split(r"[;；]", current)
-        if part.strip() and not part.strip().startswith(_REGISTRATION_REFUND_AUDIT_NOTE_PREFIXES)
-    ]
-    if note:
-        parts.append(note)
-    next_value = "；".join(parts)
-    if next_value == current:
-        return False
-    row[remark_index] = next_value
-    return True
-
-
-def _format_registration_refund_audit_note(row: list[Any], indexes: dict[str, int], *, prefix: str) -> str:
-    refunded = _registration_refunded_amount_from_row_or_info(row, indexes)
-    amount = _registration_order_amount_from_row_or_info(row, indexes)
-    if refunded is not None and amount is not None and amount > 0:
-        refunded_text = _format_registration_match_cell(refunded)
-        amount_text = _format_registration_match_cell(amount)
-        return f"{prefix}源表标退费完成，但支付侧已返款{refunded_text}/{amount_text}"
-    if refunded is not None:
-        return f"{prefix}源表标退费完成，但支付侧已返款{_format_registration_match_cell(refunded)}"
-    return f"{prefix}源表标退费完成，但支付侧未确认已返款"
-
-
-def _apply_registration_order_info_to_row(
-    row: list[Any],
-    indexes: dict[str, int],
-    order_info: dict[str, Any],
-) -> None:
-    for column in NOTE_SHEET_REGISTRATION_ORDER_COLUMNS:
-        if column not in indexes:
-            continue
-        value = order_info.get(column) if isinstance(order_info, dict) else ""
-        if value is not None and value != "":
-            formatted_value = _format_registration_match_cell(value)
-            if column == "微信支付订单号":
-                formatted_value = _strip_legacy_text_prefix(formatted_value)
-            row[indexes[column]] = formatted_value
-    _normalize_registration_order_month_cell(row, indexes, row[indexes["微信支付订单号"]])
-
-
-def _clear_registration_order_optional_refund_value(row: list[Any], indexes: dict[str, int]) -> None:
-    refunded_index = indexes.get("已返款")
-    if refunded_index is not None:
-        row[refunded_index] = ""
-
-
-def _clear_registration_order_lookup_error_value(row: list[Any], indexes: dict[str, int]) -> bool:
-    amount_index = indexes.get("订单金额")
-    if amount_index is None or amount_index >= len(row):
-        return False
-    current = _normalize_sheet_text(row[amount_index])
-    if not current or not any(
-        token in current
-        for token in (
-            "调用 codepc_",
-            "实时查单失败",
-            "HTTPConnectionPool(",
-            "ConnectTimeoutError(",
-        )
-    ):
-        return False
-    row[amount_index] = ""
-    return True
-
-
-def _update_registration_order_match_document(
-    document_json: dict[str, Any],
-    *,
-    session: Session | None = None,
-    current_user: User | None = None,
-    use_browser_fallback: bool = False,
-    lookup_provider: Any = None,
-) -> tuple[dict[str, Any], dict[str, int]]:
-    normalized = _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    if "已返款" not in columns:
-        normalized, _ = _append_document_extra_columns_for_excel_import(normalized, ["已返款"])
-        column_configs = dict(normalized.get("column_configs") or {})
-        refunded_config = dict(column_configs.get("已返款") or {})
-        refunded_config["hidden"] = True
-        refunded_config.setdefault("note", "订单匹配衍生字段；隐藏保存并同步到考勤表")
-        column_configs["已返款"] = refunded_config
-        normalized["column_configs"] = column_configs
-    columns = _normalize_document_columns(normalized)
-    indexes = _find_registration_column_indexes(
-        columns,
-        NOTE_SHEET_REGISTRATION_ORDER_REQUIRED_COLUMNS,
-        optional_columns=NOTE_SHEET_REGISTRATION_ORDER_ACTION_OPTIONAL_COLUMNS,
-    )
-    rows = [_normalize_sheet_row(row, len(columns)) for row in _extract_document_rows(normalized)]
-    if not rows:
-        return normalized, _build_registration_match_summary()
-
-    lookup_order = lookup_provider or _load_attendance_order_lookup_provider()
-    lookup_mode = _normalize_registration_order_lookup_mode()
-
-    updated_count = 0
-    skipped_count = 0
-    error_count = 0
-    warning_count = 0
-    target_count = 0
-    matched_count = 0
-    unmatched_count = 0
-    invalid_count = 0
-    already_complete_count = 0
-    next_rows: list[list[Any]] = []
-    browser_candidates: list[dict[str, Any]] = []
-    fill_columns = [column for column in NOTE_SHEET_REGISTRATION_ORDER_COLUMNS if column in indexes]
-    required_completeness_columns = [column for column in NOTE_SHEET_REGISTRATION_ORDER_COLUMNS[1:] if column in indexes]
-    completeness_columns = fill_columns[1:]
-
-    for source_row in rows:
-        row = list(source_row)
-        if not _registration_row_has_identity_payload(row, columns):
-            skipped_count += 1
-            invalid_count += 1
-            next_rows.append(row)
-            continue
-        order_id = _registration_order_lookup_id(row, indexes)
-        if len(order_id) < 8:
-            skipped_count += 1
-            invalid_count += 1
-            next_rows.append(row)
-            continue
-
-        needs_refund_audit = _registration_row_needs_refund_payment_audit(row, indexes)
-        before_order_month_normalize = list(row)
-        normalized_order_month = _normalize_registration_order_month_cell(row, indexes, order_id)
-        has_complete_order_info = all(_normalize_sheet_text(row[indexes[column]]) for column in required_completeness_columns)
-        if has_complete_order_info and not needs_refund_audit:
-            if normalized_order_month:
-                target_count += 1
-                updated_count += 1
-                matched_count += 1
-            else:
-                skipped_count += 1
-                already_complete_count += 1
-            next_rows.append(row)
-            continue
-
-        target_count += 1
-        before = before_order_month_normalize
-        if (
-            not _normalize_sheet_text(row[indexes["订单日期"]])
-            and all(_normalize_sheet_text(row[indexes[column]]) for column in completeness_columns if column != "订单日期")
-            and not needs_refund_audit
-        ):
-            derived_order_month = _derive_registration_order_month(order_id)
-            if derived_order_month:
-                row[indexes["订单日期"]] = derived_order_month
-                updated_count += 1
-                matched_count += 1
-                next_rows.append(row)
-                continue
-
-        try:
-            order_info = lookup_order(
-                order_id,
-                session=session,
-                lookup_mode=lookup_mode,
-                use_browser=lookup_mode != "db_only",
-            )
-        except Exception:
-            _clear_registration_order_lookup_error_value(row, indexes)
-            _clear_registration_order_optional_refund_value(row, indexes)
-            error_count += 1
-            next_rows.append(row)
-            if row != before:
-                updated_count += 1
-            continue
-
-        if not order_info:
-            _clear_registration_order_lookup_error_value(row, indexes)
-            if use_browser_fallback and session is not None and current_user is not None:
-                browser_candidates.append({
-                    "row_position": len(next_rows),
-                    "order_id": order_id,
-                    "audit": needs_refund_audit,
-                    "already_matched": False,
-                })
-            else:
-                skipped_count += 1
-                unmatched_count += 1
-                warning_count += 1
-                if needs_refund_audit:
-                    if _set_registration_refund_audit_note(
-                        row,
-                        indexes,
-                        _format_registration_refund_audit_note(row, indexes, prefix="支付复核待确认："),
-                    ):
-                        updated_count += 1
-            next_rows.append(row)
-            continue
-        if isinstance(order_info, dict) and "error" in order_info:
-            row[indexes["订单金额"]] = _format_registration_match_cell(order_info.get("error") or "订单不存在")
-            _clear_registration_order_optional_refund_value(row, indexes)
-            error_count += 1
-            next_rows.append(row)
-            if row != before:
-                updated_count += 1
-            continue
-
-        _apply_registration_order_info_to_row(row, indexes, order_info)
-        matched_count += 1
-        needs_refund_audit = _registration_row_needs_refund_payment_audit(row, indexes, order_info=order_info)
-        if needs_refund_audit:
-            if use_browser_fallback and session is not None and current_user is not None:
-                browser_candidates.append({
-                    "row_position": len(next_rows),
-                    "order_id": order_id,
-                    "audit": True,
-                    "already_matched": True,
-                })
-            else:
-                warning_count += 1
-                _set_registration_refund_audit_note(
-                    row,
-                    indexes,
-                    _format_registration_refund_audit_note(row, indexes, prefix="支付复核异常："),
-                )
-        elif _registration_row_has_completed_refund_remark(row, indexes):
-            _set_registration_refund_audit_note(row, indexes, None)
-        if row != before:
-            updated_count += 1
-        next_rows.append(row)
-
-    if browser_candidates:
-        try:
-            browser_rows = _lookup_registration_orders_with_attendance_browser(
-                session,
-                current_user,
-                order_ids=[str(candidate["order_id"]) for candidate in browser_candidates],
-            )
-        except Exception as exc:
-            error_text = str(exc.detail if isinstance(exc, HTTPException) else exc)
-            for candidate in browser_candidates:
-                row = next_rows[int(candidate["row_position"])]
-                before = list(row)
-                if candidate.get("audit"):
-                    _set_registration_refund_audit_note(
-                        row,
-                        indexes,
-                        _format_registration_refund_audit_note(row, indexes, prefix="支付复核待确认："),
-                    )
-                    warning_count += 1
-                    if row != before:
-                        updated_count += 1
-                    continue
-                row[indexes["订单金额"]] = error_text
-                _clear_registration_order_optional_refund_value(row, indexes)
-                error_count += 1
-                if row != before:
-                    updated_count += 1
-        else:
-            for candidate, order_info in zip(browser_candidates, browser_rows, strict=False):
-                row = next_rows[int(candidate["row_position"])]
-                before = list(row)
-                if isinstance(order_info, dict) and _normalize_sheet_text(order_info.get("error")):
-                    if candidate.get("audit"):
-                        _set_registration_refund_audit_note(
-                            row,
-                            indexes,
-                            _format_registration_refund_audit_note(row, indexes, prefix="支付复核待确认："),
-                        )
-                        warning_count += 1
-                        if row != before:
-                            updated_count += 1
-                        continue
-                    row[indexes["订单金额"]] = _normalize_sheet_text(order_info.get("error"))
-                    _clear_registration_order_optional_refund_value(row, indexes)
-                    error_count += 1
-                    if row != before:
-                        updated_count += 1
-                    continue
-                if not _order_info_has_fill_values(order_info, completeness_columns):
-                    if candidate.get("audit"):
-                        _set_registration_refund_audit_note(
-                            row,
-                            indexes,
-                            _format_registration_refund_audit_note(row, indexes, prefix="支付复核待确认："),
-                        )
-                        warning_count += 1
-                        if row != before:
-                            updated_count += 1
-                    else:
-                        skipped_count += 1
-                        unmatched_count += 1
-                        warning_count += 1
-                    continue
-
-                _apply_registration_order_info_to_row(row, indexes, order_info)
-                if not candidate.get("already_matched"):
-                    matched_count += 1
-                if _registration_row_needs_refund_payment_audit(row, indexes, order_info=order_info):
-                    warning_count += 1
-                    _set_registration_refund_audit_note(
-                        row,
-                        indexes,
-                        _format_registration_refund_audit_note(row, indexes, prefix="支付复核异常："),
-                    )
-                elif _registration_row_has_completed_refund_remark(row, indexes):
-                    _set_registration_refund_audit_note(row, indexes, None)
-                if row != before:
-                    updated_count += 1
-
-    return _replace_document_data_rows(normalized, next_rows), _build_registration_match_summary(
-        target_count=target_count,
-        updated_count=updated_count,
-        skipped_count=skipped_count,
-        error_count=error_count,
-        warning_count=warning_count,
-        matched_count=matched_count,
-        unmatched_count=unmatched_count,
-        invalid_count=invalid_count,
-        already_complete_count=already_complete_count,
-    )
-
-
-def _count_registration_order_match_targets(document_json: dict[str, Any]) -> int:
-    normalized = _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    indexes = _find_registration_column_indexes(
-        columns,
-        NOTE_SHEET_REGISTRATION_ORDER_REQUIRED_COLUMNS,
-        optional_columns=NOTE_SHEET_REGISTRATION_ORDER_ACTION_OPTIONAL_COLUMNS,
-    )
-    rows = [_normalize_sheet_row(row, len(columns)) for row in _extract_document_rows(normalized)]
-    count = 0
-    completeness_columns = [
-        column
-        for column in NOTE_SHEET_REGISTRATION_ORDER_COLUMNS[1:]
-        if column in indexes
-    ]
-    for row in rows:
-        order_id = _registration_order_lookup_id(row, indexes)
-        if len(order_id) < 8:
-            continue
-        has_complete_order_info = all(_normalize_sheet_text(row[indexes[column]]) for column in completeness_columns)
-        if has_complete_order_info and not _registration_row_needs_refund_payment_audit(row, indexes):
-            continue
-        count += 1
-    return count
-
-
-def _get_registration_course_name(document: SheetDocument, workbook: WorkbookDocument | None) -> str:
-    def normalize_course_name(value: str) -> str:
-        text = _normalize_sheet_text(value)
-        text = re.sub(r"\.[^.]+$", "", text)
-        text = re.sub(r"^\d{2}(\d{6})", r"d\1", text)
-        return text.replace(".", "点").replace(",", "")
-
-    if workbook is not None and _normalize_sheet_text(workbook.title):
-        return normalize_course_name(workbook.title)
-    return normalize_course_name(document.title)
-
-
-def _resolve_registration_shop_id(
-    session: Session,
-    document: SheetDocument,
-    workbook: WorkbookDocument | None,
-) -> int:
-    for name in ("店铺ID", "店铺编号", "shop_id"):
-        raw_value = _get_effective_defined_name_literal(session, document, workbook, name)
-        if raw_value:
-            try:
-                shop_id = int(float(raw_value))
-            except (TypeError, ValueError):
-                continue
-            if shop_id in {1, 2}:
-                return shop_id
-
-    shop_name = _get_effective_defined_name_literal(session, document, workbook, "店铺名")
-    if shop_name == "宗门学府":
-        return 2
-    if shop_name == "5034山中薪":
-        return 1
-
-    text = " ".join(
-        item
-        for item in [
-            _get_registration_course_name(document, workbook),
-            _normalize_sheet_text(workbook.title if workbook is not None else ""),
-            _normalize_sheet_text(document.title),
-        ]
-        if item
-    )
-    if "禅宗" in text or "修道班" in text:
-        return 2
-    return NOTE_SHEET_REGISTRATION_DEFAULT_SHOP_ID
-
-
-def _update_registration_user_match_document(
-    document_json: dict[str, Any],
-    *,
-    session: Session,
-    current_user: User,
-    course_name: str,
-    shop_id: int,
-    use_browser_fallback: bool,
-    lookup_provider: Any = None,
-) -> tuple[dict[str, Any], dict[str, int]]:
-    normalized = _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    indexes = _find_required_registration_column_indexes(columns, NOTE_SHEET_REGISTRATION_USER_LOOKUP_COLUMNS)
-    rows = [_normalize_sheet_row(row, len(columns)) for row in _extract_document_rows(normalized)]
-    if not rows:
-        return normalized, _build_registration_match_summary()
-
-    lookup_user = lookup_provider or _load_attendance_user_lookup_provider()
-
-    updated_count = 0
-    skipped_count = 0
-    error_count = 0
-    warning_count = 0
-    target_count = 0
-    matched_count = 0
-    unmatched_count = 0
-    already_complete_count = 0
-    invalid_count = 0
-    next_rows: list[list[Any]] = []
-    browser_candidates: list[dict[str, Any]] = []
-    updated_row_positions: set[int] = set()
-
-    def mark_updated(row_position: int) -> None:
-        nonlocal updated_count
-        if row_position in updated_row_positions:
-            return
-        updated_row_positions.add(row_position)
-        updated_count += 1
-
-    for source_row in rows:
-        row = list(source_row)
-        if _is_valid_registration_user_id(row[indexes["用户ID"]]):
-            skipped_count += 1
-            already_complete_count += 1
-            next_rows.append(row)
-            continue
-        row[indexes["用户ID"]] = ""
-        row[indexes["匹配得分"]] = ""
-
-        names = [
-            _normalize_sheet_text(row[indexes["姓名"]]),
-            _normalize_sheet_text(row[indexes["微信昵称"]]),
-        ]
-        phones = [
-            _strip_legacy_text_prefix(row[indexes["手机号"]]),
-            _strip_legacy_text_prefix(row[indexes["错误手机号"]]),
-        ]
-        names = [item for item in names if item]
-        phones = [item for item in phones if item and item.lower() != "none"]
-        if not names and not phones:
-            skipped_count += 1
-            invalid_count += 1
-            next_rows.append(row)
-            continue
-
-        target_count += 1
-        before = list(row)
-        try:
-            user_id, weight = lookup_user(
-                names,
-                phones,
-                course_name=course_name,
-                course_product_name="",
-                shop_id=shop_id,
-                return_mode=1,
-                session=session,
-            )
-        except Exception as exc:
-            row[indexes["匹配得分"]] = str(exc)
-            error_count += 1
-            next_rows.append(row)
-            if row != before:
-                updated_count += 1
-            continue
-
-        row[indexes["用户ID"]] = _format_registration_match_cell(user_id)
-        row[indexes["匹配得分"]] = _format_registration_match_cell(weight) if weight is not None else ""
-        row_position = len(next_rows)
-        initial_changed = row != before
-        if initial_changed and (user_id or not use_browser_fallback):
-            mark_updated(row_position)
-        if user_id:
-            matched_count += 1
-        elif not use_browser_fallback:
-            unmatched_count += 1
-            warning_count += 1
-        next_rows.append(row)
-        if not user_id and use_browser_fallback:
-            browser_candidates.append(
-                {
-                    "key": str(len(browser_candidates)),
-                    "row_position": row_position,
-                    "initial_changed": initial_changed,
-                    "names": names,
-                    "phones": phones,
-                }
-            )
-
-    if use_browser_fallback and browser_candidates:
-        try:
-            browser_results = _lookup_registration_users_with_attendance_browser(
-                session,
-                current_user,
-                course_name=course_name,
-                shop_id=shop_id,
-                items=[
-                    {
-                        "key": candidate["key"],
-                        "names": candidate["names"],
-                        "phones": candidate["phones"],
-                    }
-                    for candidate in browser_candidates
-                ],
-            )
-        except Exception as exc:
-            if isinstance(exc, HTTPException):
-                error_text = str(exc.detail)
-            else:
-                error_text = str(exc)
-            for candidate in browser_candidates:
-                row = next_rows[int(candidate["row_position"])]
-                before = list(row)
-                row[indexes["匹配得分"]] = error_text
-                error_count += 1
-                if row != before:
-                    mark_updated(int(candidate["row_position"]))
-        else:
-            for candidate in browser_candidates:
-                result = browser_results.get(str(candidate["key"]), {})
-                row = next_rows[int(candidate["row_position"])]
-                before = list(row)
-                result_error = _normalize_sheet_text(result.get("error"))
-                remote_user_id = _normalize_sheet_text(result.get("user_id"))
-                if result_error:
-                    row[indexes["匹配得分"]] = result_error
-                    error_count += 1
-                elif remote_user_id:
-                    row[indexes["用户ID"]] = remote_user_id
-                    row[indexes["匹配得分"]] = "95"
-                    matched_count += 1
-                else:
-                    unmatched_count += 1
-                    warning_count += 1
-                if row != before or bool(candidate.get("initial_changed")):
-                    mark_updated(int(candidate["row_position"]))
-
-    return _replace_document_data_rows(normalized, next_rows), _build_registration_match_summary(
-        target_count=target_count,
-        updated_count=updated_count,
-        skipped_count=skipped_count,
-        error_count=error_count,
-        warning_count=warning_count,
-        matched_count=matched_count,
-        unmatched_count=unmatched_count,
-        invalid_count=invalid_count,
-        already_complete_count=already_complete_count,
-    )
-
-
-
-
 def _ensure_registration_linked_user_id_column(document_json: dict[str, Any]) -> tuple[dict[str, Any], int]:
     normalized = _normalize_document_json(document_json)
     columns = _normalize_document_columns(normalized)
@@ -6817,28 +4374,6 @@ def _ensure_registration_linked_user_id_column(document_json: dict[str, Any]) ->
     next_document, _style_changed = _apply_registration_standard_user_id_column_styles(next_document)
     next_columns = _normalize_document_columns(next_document)
     return next_document, next_columns.index(NOTE_SHEET_REGISTRATION_LINKED_USER_ID_COLUMN)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def _format_registration_detection_candidate_summary(
@@ -6938,561 +4473,6 @@ def _rebuild_registration_attendance_after_user_id_detection(
     )
 
 
-def _format_registration_attendance_submitted_at(value: Any) -> str:
-    parsed = _parse_registration_submitted_at_datetime(value)
-    if parsed is None:
-        return _normalize_sheet_text(value)
-    if parsed.hour or parsed.minute or parsed.second:
-        return parsed.strftime("%Y-%m-%d %H:%M")
-    return parsed.strftime("%Y-%m-%d")
-
-
-def _get_workbook_sheet_by_key_or_title(
-    session: Session,
-    workbook: WorkbookDocument,
-    *,
-    sheet_key: str,
-    title: str,
-) -> SheetDocument | None:
-    links = session.exec(
-        select(WorkbookSheetLink)
-        .where(WorkbookSheetLink.workbook_id.in_(workbook_ref_aliases(workbook)))
-        .order_by(WorkbookSheetLink.order_index, WorkbookSheetLink.created_at)
-    ).all()
-    if not links:
-        return None
-    sheet_map = load_sheets_by_refs(session, [link.sheet_id for link in links])
-    for link in links:
-        sheet = sheet_map.get(str(link.sheet_id))
-        if sheet is None or sheet.scope != "notes":
-            continue
-        if _normalize_sheet_text(sheet.sheet_key) == sheet_key or _normalize_sheet_text(sheet.title) == title:
-            return sheet
-    return None
-
-
-def _resolve_registration_attendance_sheet(
-    session: Session,
-    registration_document: SheetDocument,
-    workbook: WorkbookDocument | None,
-) -> tuple[SheetDocument | None, WorkbookDocument | None]:
-    target_workbook = workbook
-    if target_workbook is None:
-        workbooks = _get_workbooks_for_sheet(session, registration_document)
-        target_workbook = workbooks[0] if workbooks else None
-    if target_workbook is None:
-        return None, None
-    return (
-        _get_workbook_sheet_by_key_or_title(
-            session,
-            target_workbook,
-            sheet_key="attendance",
-            title="考勤表",
-        ),
-        target_workbook,
-    )
-
-
-
-
-def _attendance_row_has_identity_payload(row: list[Any], columns: list[str]) -> bool:
-    indexes = {column: index for index, column in enumerate(columns)}
-    identity_columns = (
-        "报名日期",
-        "分组",
-        "学号",
-        "姓名",
-        "昵称",
-        "用户ID",
-        NOTE_SHEET_REGISTRATION_LINKED_USER_ID_COLUMN,
-        "商户订单号",
-    )
-    for column in identity_columns:
-        index = indexes.get(column)
-        if index is not None and index < len(row) and _normalize_sheet_text(row[index]):
-            return True
-    return False
-
-
-def _remove_empty_attendance_identity_rows(document_json: dict[str, Any]) -> tuple[dict[str, Any], int]:
-    normalized = _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    rows = [
-        _normalize_sheet_row(row, len(columns))
-        for row in _extract_document_rows(normalized)
-    ]
-    if not rows:
-        return normalized, 0
-    next_rows: list[list[Any]] = []
-    removed_count = 0
-    for row in rows:
-        if not _is_archived_attendance_row(row, columns) and not _attendance_row_has_identity_payload(row, columns):
-            removed_count += 1
-            continue
-        next_rows.append(row)
-    if removed_count <= 0:
-        return normalized, 0
-    return _replace_document_data_rows(normalized, next_rows), removed_count
-
-
-
-
-
-
-
-
-
-
-
-
-def _attendance_group_sequence_sort_key(
-    row: list[Any],
-    columns: list[str],
-    source_index: int,
-) -> tuple[Any, ...]:
-    student_id_index = _get_column_index(columns, "学号")
-    student_id = row[student_id_index] if student_id_index >= 0 else ""
-    parsed = _parse_registration_group_sequence(student_id)
-    group_index = _get_column_index(columns, "分组")
-    group = _normalize_sheet_text(row[group_index]) if group_index >= 0 else ""
-    # 明确分组优先；普通数字学号也按组内自然顺序排列。
-    if group or parsed is not None:
-        group_value = (_parse_registration_group_number(group) or group) if group else str(parsed[0])
-        member_value = str(parsed[1]) if parsed is not None else _normalize_sheet_text(student_id)
-        # 中心1组与旁听1组是不同班别，不能只提取数字后交错排序。
-        group_family = re.sub(r"[\d\s_\-组第]", "", group)
-        return 0, _natural_sort_key(group_family), _natural_sort_key(group_value), _natural_sort_key(member_value), source_index
-    return 1, source_index
-
-
-def _order_attendance_rows_by_group_sequence(document_json: dict[str, Any]) -> tuple[dict[str, Any], int]:
-    normalized = _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    if _is_attendance_tracking_sheet(columns):
-        return normalized, 0
-    if _get_column_index(columns, "学号") < 0:
-        return normalized, 0
-
-    rows = [
-        _normalize_sheet_row(row, len(columns))
-        for row in _extract_document_rows(normalized)
-    ]
-    if not rows:
-        return normalized, 0
-    group_index = _get_column_index(columns, "分组")
-    if not any(
-        (group_index >= 0 and _normalize_sheet_text(row[group_index]))
-        or _parse_registration_group_sequence(row[_get_column_index(columns, "学号")]) is not None
-        for row in rows
-    ):
-        return normalized, 0
-
-    ordered_source_indexes = sorted(
-        range(len(rows)),
-        key=lambda index: _attendance_group_sequence_sort_key(rows[index], columns, index),
-    )
-    if ordered_source_indexes == list(range(len(rows))):
-        return normalized, 0
-
-    row_index_map = {
-        source_index: target_index
-        for target_index, source_index in enumerate(ordered_source_indexes)
-    }
-    formula_row_offset = _get_formula_reference_row_offset(normalized)
-    next_rows = [
-        _remap_row_formula_cell_references(
-            rows[source_index],
-            columns=columns,
-            row_index_map=row_index_map,
-            row_index_offset=formula_row_offset,
-        )
-        for source_index in ordered_source_indexes
-    ]
-    next_document = _replace_document_data_rows({
-        **normalized,
-        "columns": columns,
-    }, next_rows)
-    row_ids = normalized.get("row_ids")
-    if isinstance(row_ids, list) and len(row_ids) == len(rows):
-        next_document["row_ids"] = [row_ids[source_index] for source_index in ordered_source_indexes]
-    elif isinstance(row_ids, list) and len(row_ids) == len(rows) + _normalize_document_data_start_row(normalized):
-        offset = _normalize_document_data_start_row(normalized)
-        next_document["row_ids"] = [
-            *row_ids[:offset],
-            *(row_ids[offset + source_index] for source_index in ordered_source_indexes),
-        ]
-    if isinstance(normalized.get("cell_meta"), dict):
-        next_document["cell_meta"] = _remap_cell_meta_rows(
-            normalized.get("cell_meta"),
-            row_index_map,
-            row_offset=_normalize_document_data_start_row(normalized),
-        )
-    next_document = _remap_document_entity_data_rows(
-        next_document,
-        normalized,
-        row_index_map=row_index_map,
-        data_row_count=len(rows),
-    )
-    return next_document, 1
-
-
-def _is_refunded_registration_row(row: list[Any], columns: list[str]) -> bool:
-    remark_index = _get_column_index(columns, "备注")
-    if remark_index < 0:
-        return False
-    remark = _normalize_sheet_text(row[remark_index])
-    if not remark:
-        return False
-    return bool(
-        re.search(
-            r"(?:退\s*课|已\s*退\s*(?:费|款)|退款\s*成功|退费\s*完成|退款\s*完成)",
-            remark,
-        )
-    )
-
-
-def _remove_withdrawn_registration_rows_from_attendance(
-    registration_rows: list[list[Any]],
-    registration_columns: list[str],
-    attendance_document: dict[str, Any],
-) -> tuple[dict[str, Any], int]:
-    excluded_user_ids: set[str] = set()
-    excluded_student_ids: set[str] = set()
-    excluded_merchant_order_ids: set[str] = set()
-    active_user_ids: set[str] = set()
-    active_student_ids: set[str] = set()
-    active_merchant_order_ids: set[str] = set()
-    for row in registration_rows:
-        user_id, student_id, merchant_order_id = _registration_attendance_row_identity(row, registration_columns)
-        if _is_refunded_registration_row(row, registration_columns):
-            if user_id:
-                excluded_user_ids.add(user_id)
-            if student_id:
-                excluded_student_ids.add(student_id)
-            if merchant_order_id:
-                excluded_merchant_order_ids.add(merchant_order_id)
-        else:
-            if user_id:
-                active_user_ids.add(user_id)
-            if student_id:
-                active_student_ids.add(student_id)
-            if merchant_order_id:
-                active_merchant_order_ids.add(merchant_order_id)
-
-    columns = _normalize_document_columns(attendance_document)
-    reconcile_fixed_course_roster = (
-        not _is_attendance_tracking_sheet(columns)
-        and _get_column_index(columns, "分组") >= 0
-        and _get_column_index(columns, "学号") >= 0
-    )
-    if (
-        not reconcile_fixed_course_roster
-        and not excluded_user_ids
-        and not excluded_student_ids
-        and not excluded_merchant_order_ids
-    ):
-        return attendance_document, 0
-
-    rows = [
-        _normalize_sheet_row(row, len(columns))
-        for row in _extract_document_rows(attendance_document)
-    ]
-    deleted_indexes: set[int] = set()
-    for row_index, row in enumerate(rows):
-        user_id, student_id, merchant_order_id = _registration_attendance_row_identity(row, columns)
-        is_withdrawn = (
-            (user_id and user_id in excluded_user_ids)
-            or (student_id and student_id in excluded_student_ids)
-            or (merchant_order_id and merchant_order_id in excluded_merchant_order_ids)
-        )
-        is_current_registration = (
-            (user_id and user_id in active_user_ids)
-            or (student_id and student_id in active_student_ids)
-            or (merchant_order_id and merchant_order_id in active_merchant_order_ids)
-        )
-        if is_withdrawn or (reconcile_fixed_course_roster and not is_current_registration):
-            deleted_indexes.add(row_index)
-
-    if not deleted_indexes:
-        return attendance_document, 0
-
-    next_document = _replace_document_data_rows(
-        attendance_document,
-        [row for row_index, row in enumerate(rows) if row_index not in deleted_indexes],
-    )
-    data_start_row = _normalize_document_data_start_row(attendance_document)
-    next_cell_meta = attendance_document.get("cell_meta")
-    next_merged_cells = attendance_document.get("merged_cells")
-    for row_index in sorted(deleted_indexes, reverse=True):
-        if isinstance(next_cell_meta, dict):
-            next_cell_meta = _shift_cell_meta_rows_for_delete(
-                next_cell_meta,
-                row_index,
-                row_offset=data_start_row,
-            )
-        if isinstance(next_merged_cells, list):
-            next_merged_cells = _shift_merged_cell_rows_for_delete(
-                next_merged_cells,
-                row_index,
-                row_offset=data_start_row,
-            )
-    if isinstance(next_cell_meta, dict):
-        next_document["cell_meta"] = next_cell_meta
-    if isinstance(next_merged_cells, list):
-        next_document["merged_cells"] = next_merged_cells
-    row_ids = attendance_document.get("row_ids")
-    if isinstance(row_ids, list):
-        next_document["row_ids"] = [
-            row_id for row_index, row_id in enumerate(row_ids) if row_index not in deleted_indexes
-        ]
-    next_document = _delete_document_entity_data_rows(next_document, deleted_indexes)
-    return next_document, len(deleted_indexes)
-
-
-def _get_attendance_append_insert_index(rows: list[list[Any]], columns: list[str]) -> int:
-    for index, row in enumerate(rows):
-        if _is_archived_attendance_row(row, columns):
-            return index
-    return len(rows)
-
-
-def _find_attendance_row_template_index(
-    rows: list[list[Any]],
-    columns: list[str],
-    target_index: int,
-) -> int | None:
-    before_limit = max(0, min(target_index, len(rows)))
-    for index in range(before_limit - 1, -1, -1):
-        if not _is_archived_attendance_row(rows[index], columns):
-            return index
-    for index, row in enumerate(rows):
-        if index == target_index:
-            continue
-        if not _is_archived_attendance_row(row, columns):
-            return index
-    return None
-
-
-def _build_attendance_row_from_template(
-    attendance_columns: list[str],
-    *,
-    template_row: list[Any] | None = None,
-    template_row_index: int | None = None,
-    target_row_index: int | None = None,
-) -> list[Any]:
-    next_row = [""] * len(attendance_columns)
-    if template_row is None:
-        for index, header in enumerate(attendance_columns):
-            if header in NOTE_SHEET_ATTENDANCE_INITIAL_ZERO_COLUMNS:
-                next_row[index] = "0"
-        return next_row
-
-    normalized_template = _normalize_sheet_row(template_row, len(attendance_columns))
-    row_delta = (
-        target_row_index - template_row_index
-        if template_row_index is not None and target_row_index is not None
-        else 0
-    )
-    for index, header in enumerate(attendance_columns):
-        template_value = normalized_template[index]
-        if _is_formula_expression(template_value):
-            next_row[index] = _shift_formula_value_references(template_value, row_delta=row_delta)
-        elif header in NOTE_SHEET_ATTENDANCE_INITIAL_ZERO_COLUMNS:
-            next_row[index] = "0"
-    return next_row
-
-
-def _build_attendance_row_from_registration(
-    registration_row: list[Any],
-    registration_columns: list[str],
-    attendance_columns: list[str],
-    *,
-    template_row: list[Any] | None = None,
-    template_row_index: int | None = None,
-    target_row_index: int | None = None,
-) -> list[Any]:
-    source = dict(zip(registration_columns, _normalize_sheet_row(registration_row, len(registration_columns))))
-
-    def source_value(*headers: str) -> str:
-        for header in headers:
-            text = _normalize_sheet_text(source.get(header))
-            if text:
-                return text
-        return ""
-
-    def source_order_amount() -> str:
-        merchant_order = _strip_legacy_text_prefix(source_value("商户订单号"))
-        amount = _parse_number_sort_value(source.get("订单金额"))
-        if merchant_order and amount is not None and amount > 0:
-            return _format_registration_match_cell(amount)
-        return "0"
-
-    submitted_at = _format_registration_attendance_submitted_at(source.get(NOTE_SHEET_REGISTRATION_SUBMITTED_AT_COLUMN))
-    next_row = _build_attendance_row_from_template(
-        attendance_columns,
-        template_row=template_row,
-        template_row_index=template_row_index,
-        target_row_index=target_row_index,
-    )
-    for index, header in enumerate(attendance_columns):
-        if header == "报名日期":
-            next_row[index] = submitted_at
-        elif header == "学号":
-            next_row[index] = source_value(NOTE_SHEET_REGISTRATION_SEQUENCE_COLUMN)
-        elif header in {"分组", "组号"}:
-            next_row[index] = source_value(NOTE_SHEET_REGISTRATION_GROUP_COLUMN)
-        elif header == "姓名":
-            next_row[index] = source_value("姓名")
-        elif header in {"昵称", "微信昵称"}:
-            next_row[index] = source_value("微信昵称", "昵称")
-        elif header == "手机号":
-            next_row[index] = source_value("手机号")
-        elif header == "微信支付订单号":
-            next_row[index] = source_value("微信支付订单号")
-        elif header == "商户订单号":
-            next_row[index] = source_value("商户订单号")
-        elif header == "订单日期":
-            next_row[index] = source_value("订单日期")
-        elif header == "订单金额":
-            next_row[index] = source_order_amount()
-        elif header == "已返款" and not _is_formula_expression(next_row[index]):
-            next_row[index] = source_value("已返款") or "0"
-        elif header == "用户ID":
-            next_row[index] = source_value("用户ID")
-        elif header == NOTE_SHEET_REGISTRATION_LINKED_USER_ID_COLUMN:
-            next_row[index] = source_value(NOTE_SHEET_REGISTRATION_LINKED_USER_ID_COLUMN)
-        elif header == "匹配得分":
-            next_row[index] = source_value("匹配得分")
-        elif header == "规则版本":
-            next_row[index] = "当前规则"
-        elif header == NOTE_SHEET_REGISTRATION_TRACKING_STATUS_COLUMN:
-            next_row[index] = "追踪中"
-        elif header == NOTE_SHEET_REGISTRATION_TRACKING_GROUP_COLUMN:
-            next_row[index] = source_value(NOTE_SHEET_REGISTRATION_GROUP_COLUMN)
-    return next_row
-
-
-def _extract_attendance_clockin_refund_period_reference(formula: Any) -> str:
-    text = _normalize_sheet_text(formula)
-    if NOTE_SHEET_ATTENDANCE_REFUND_PERIOD_NAME in text:
-        return NOTE_SHEET_ATTENDANCE_REFUND_PERIOD_NAME
-    match = re.search(r",\s*(\$?[A-Za-z]{1,3}\$?\d+)\s*\)\s*\*", text, re.I)
-    if match:
-        candidate = match.group(1).strip()
-        if candidate:
-            return candidate
-    return "$J$3"
-
-
-def _build_attendance_dual_clockin_refund_formula(
-    document_json: dict[str, Any],
-    columns: list[str],
-    *,
-    row_number: int,
-    period_reference: str,
-) -> str | None:
-    try:
-        from backend.core.attendance.nianzhu_course_sheets import (
-            _attendance_refund_period_count_expression,
-            _attendance_zen_clockin_refund_formula,
-        )
-
-        formula, _refund_limit = _attendance_zen_clockin_refund_formula(
-            document_json,
-            columns,
-            row_number=row_number,
-            colearn_period_reference=_attendance_refund_period_count_expression(document_json, columns),
-        )
-        return formula
-    except ValueError:
-        # Older dual-clock-in sheets may not yet have parseable row-3 rule notes.
-        # Keep their existing compatibility path until their configuration is migrated.
-        pass
-
-    study_index = _get_column_index(columns, "共学打卡")
-    practice_index = _get_column_index(columns, "共修打卡")
-    if study_index < 0 or practice_index < 0:
-        return None
-    study_ref = f"{_excel_column_label(study_index)}{row_number}"
-    practice_ref = f"{_excel_column_label(practice_index)}{row_number}"
-    period_ref = period_reference.strip() or "$J$3"
-    return (
-        f"=MIN(IFERROR(VALUE({study_ref}),0),{period_ref})*5"
-        f"+MIN(IFERROR(VALUE({practice_ref}),0),{period_ref})*5"
-    )
-
-
-def _build_attendance_total_refund_formula(
-    columns: list[str],
-    *,
-    row_number: int,
-    standard_amount_row_number: int,
-) -> str | None:
-    video_index = _get_column_index(columns, "视频应返款")
-    clockin_index = _get_column_index(columns, "打卡应返款")
-    order_amount_index = _get_column_index(columns, "订单金额")
-    if video_index < 0 or clockin_index < 0 or order_amount_index < 0:
-        return None
-    video_ref = f"{_excel_column_label(video_index)}{row_number}"
-    clockin_ref = f"{_excel_column_label(clockin_index)}{row_number}"
-    order_ref = f"{_excel_column_label(order_amount_index)}{row_number}"
-    standard_amount_ref = f"${_excel_column_label(order_amount_index)}${standard_amount_row_number}"
-    computed_refund = f"IFERROR({video_ref}+{clockin_ref}+{order_ref}-IF({standard_amount_ref}>0,{standard_amount_ref},{order_ref}),0)"
-    return f"=IF({order_ref}>0,MIN(MAX({computed_refund},0),{order_ref}),0)"
-
-
-def _build_attendance_zen_guest_formula(columns: list[str], *, row_number: int) -> str | None:
-    completed_video_index = _get_column_index(columns, "完成视频数")
-    clockin_index = _get_column_index(columns, "打卡数")
-    if completed_video_index < 0 or clockin_index < 0:
-        return None
-    completed_video_ref = f"{_excel_column_label(completed_video_index)}{row_number}"
-    clockin_ref = f"{_excel_column_label(clockin_index)}{row_number}"
-    return f'=IF(AND({completed_video_ref}>=11,{clockin_ref}>=7),"是","")'
-
-
-def _formula_row_ranges(column_indexes: list[int], row_number: int) -> list[str]:
-    sorted_indexes = sorted({index for index in column_indexes if index >= 0})
-    if not sorted_indexes:
-        return []
-
-    ranges: list[str] = []
-    start = previous = sorted_indexes[0]
-    for index in sorted_indexes[1:]:
-        if index == previous + 1:
-            previous = index
-            continue
-        start_ref = f"{_excel_column_label(start)}{row_number}"
-        previous_ref = f"{_excel_column_label(previous)}{row_number}"
-        ranges.append(start_ref if start == previous else f"{start_ref}:{previous_ref}")
-        start = previous = index
-    start_ref = f"{_excel_column_label(start)}{row_number}"
-    previous_ref = f"{_excel_column_label(previous)}{row_number}"
-    ranges.append(start_ref if start == previous else f"{start_ref}:{previous_ref}")
-    return ranges
-
-
-def _attendance_video_progress_column_indexes(columns: list[str]) -> list[int]:
-    return [
-        index
-        for index, header in enumerate(columns)
-        if _is_attendance_video_progress_column(header)
-    ]
-
-
-def _build_attendance_completed_video_formula(
-    columns: list[str],
-    *,
-    row_number: int,
-) -> str | None:
-    ranges = _formula_row_ranges(_attendance_video_progress_column_indexes(columns), row_number)
-    if not ranges:
-        return None
-    parts = [f'COUNTIF({range_ref},"*完成*")' for range_ref in ranges]
-    parts.extend(f'COUNTIF({range_ref},"*回放*")' for range_ref in ranges)
-    return "=" + "+".join(parts)
-
-
 def _build_attendance_video_refund_formula(
     document_json: dict[str, Any],
     columns: list[str],
@@ -7514,677 +4494,6 @@ def _build_attendance_video_refund_formula(
         amount_text = _format_registration_match_cell(amount)
         parts.extend(f'COUNTIF({range_ref},"*{key}*")*{amount_text}' for range_ref in ranges)
     return "=" + "+".join(parts)
-
-
-def _build_attendance_clockin_refund_formula(
-    document_json: dict[str, Any],
-    columns: list[str],
-    *,
-    row_number: int,
-) -> str | None:
-    clockin_index = _get_column_index(columns, "打卡数")
-    refund_index = _get_column_index(columns, "打卡应返款")
-    if clockin_index < 0 or refund_index < 0:
-        return None
-    rules = _attendance_clockin_rules_by_column(document_json, columns).get(clockin_index)
-    if not rules:
-        grid_rows = _extract_document_grid_rows(document_json)
-        data_start_row = _normalize_document_data_start_row(document_json)
-        for raw_row in reversed(grid_rows[:data_start_row]):
-            row = _normalize_sheet_row(raw_row, len(columns))
-            rules = parse_threshold_refund_rules(row[refund_index])
-            if rules:
-                break
-    if not rules:
-        return None
-    clockin_ref = f"{_excel_column_label(clockin_index)}{row_number}"
-    parts: list[str] = []
-    for rule in sorted(rules, key=lambda item: item.threshold, reverse=True):
-        parts.extend([
-            f"{clockin_ref}>={_format_registration_match_cell(rule.threshold)}",
-            _format_registration_match_cell(rule.refund_amount),
-        ])
-    parts.append("0")
-    return "=SWITCH(TRUE," + ",".join(parts) + ")"
-
-
-def _build_attendance_current_refund_formula(columns: list[str], *, row_number: int) -> str | None:
-    total_index = _get_column_index(columns, "总应返款")
-    refunded_index = _get_column_index(columns, "已返款")
-    order_amount_index = _get_column_index(columns, "订单金额")
-    if total_index < 0 or refunded_index < 0 or order_amount_index < 0:
-        return None
-    total_ref = f"{_excel_column_label(total_index)}{row_number}"
-    refunded_ref = f"{_excel_column_label(refunded_index)}{row_number}"
-    order_ref = f"{_excel_column_label(order_amount_index)}{row_number}"
-    return f"=IF({order_ref}>0,MAX({total_ref}-{refunded_ref},0),0)"
-
-
-def _build_attendance_refund_config_formula(columns: list[str], *, row_number: int) -> str | None:
-    merchant_order_index = _get_column_index(columns, "商户订单号")
-    current_refund_index = _get_column_index(columns, "当前应返款")
-    if merchant_order_index < 0 or current_refund_index < 0:
-        return None
-    merchant_order_ref = f"{_excel_column_label(merchant_order_index)}{row_number}"
-    current_refund_ref = f"{_excel_column_label(current_refund_index)}{row_number}"
-    period_ref = f"${_excel_column_label(current_refund_index)}$1"
-    return (
-        f'=IF({current_refund_ref}>0,TEXTJOIN(",",TRUE,{merchant_order_ref},{current_refund_ref},'
-        f'"念住闯关每日返款",{merchant_order_ref}&"_day"&{period_ref}),"")'
-    )
-
-
-def _normalize_attendance_managed_refund_formulas(
-    document_json: dict[str, Any],
-    *,
-    assume_normalized: bool = False,
-) -> tuple[dict[str, Any], int]:
-    normalized = dict(document_json) if assume_normalized else _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    formula_builders = {
-        "禅客": lambda row_number: _build_attendance_zen_guest_formula(columns, row_number=row_number),
-        "完成视频数": lambda row_number: _build_attendance_completed_video_formula(columns, row_number=row_number),
-        "打卡应返款": lambda row_number: _build_attendance_clockin_refund_formula(normalized, columns, row_number=row_number),
-        "总应返款": lambda row_number: _build_attendance_total_refund_formula(
-            columns,
-            row_number=row_number,
-            standard_amount_row_number=standard_amount_row_number,
-        ),
-        "当前应返款": lambda row_number: _build_attendance_current_refund_formula(columns, row_number=row_number),
-        "返款配置": lambda row_number: _build_attendance_refund_config_formula(columns, row_number=row_number),
-    }
-    target_column_indexes = {
-        _get_column_index(columns, header)
-        for header in formula_builders
-    }
-    target_column_indexes.discard(-1)
-    if not target_column_indexes:
-        return document_json, 0
-
-    rows = [
-        _normalize_sheet_row(row, len(columns))
-        for row in _extract_document_rows(normalized)
-    ]
-    if not rows:
-        return document_json, 0
-
-    row_reference_offset = _get_formula_reference_row_offset(normalized)
-    standard_amount_row_number = row_reference_offset if row_reference_offset > 0 else 3
-    changed_cells: list[tuple[int, int]] = []
-    for row_index, row in enumerate(rows):
-        if _is_archived_attendance_row(row, columns) or not _attendance_row_has_identity_payload(row, columns):
-            continue
-        row_number = row_reference_offset + row_index + 1
-        for header, builder in formula_builders.items():
-            column_index = _get_column_index(columns, header)
-            if column_index not in target_column_indexes:
-                continue
-            formula = builder(row_number)
-            if not formula:
-                continue
-            if row[column_index] != formula:
-                row[column_index] = formula
-                changed_cells.append((row_index, column_index))
-
-    if not changed_cells:
-        return document_json, 0
-
-    next_document = _replace_document_data_rows(normalized, rows)
-    data_start_row = _normalize_document_data_start_row(normalized)
-    for row_index, column_index in changed_cells:
-        next_document = _set_document_entity_cell_value(
-            next_document,
-            document_row=data_start_row + row_index,
-            column_index=column_index,
-            value=rows[row_index][column_index],
-        )
-    return next_document, len(changed_cells)
-
-
-def _is_legacy_nianzhu_zen_guest_formula(value: Any) -> bool:
-    text = _normalize_sheet_text(value)
-    if not _is_formula_expression(text):
-        return False
-    compact = re.sub(r"\s+", "", text).upper()
-    return ">=11" in compact and ">=7" in compact and (
-        compact.startswith("=AND(")
-        or compact.startswith("=IF(AND(")
-    )
-
-
-def _find_attendance_standard_order_amount(rows: list[list[Any]], columns: list[str]) -> str:
-    order_amount_index = _get_column_index(columns, "订单金额")
-    if order_amount_index < 0:
-        return ""
-    for row in rows:
-        amount = _parse_number_sort_value(row[order_amount_index] if order_amount_index < len(row) else "")
-        if amount is not None and amount > 0:
-            return _format_registration_match_cell(amount)
-    return ""
-
-
-def _set_document_entity_cell_value(
-    document_json: dict[str, Any],
-    *,
-    document_row: int,
-    column_index: int,
-    value: Any,
-) -> dict[str, Any]:
-    entity_rows = _extract_document_entity_rows(document_json)
-    entity_columns = _extract_document_entity_columns(document_json)
-    if (
-        document_row < 0
-        or column_index < 0
-        or document_row >= len(entity_rows)
-        or column_index >= len(entity_columns)
-    ):
-        return document_json
-    row_id = _get_document_entity_row_id(entity_rows[document_row])
-    column_id = _get_document_entity_column_id(entity_columns[column_index])
-    if not row_id or not column_id:
-        return document_json
-
-    entity_cells = _extract_document_entity_cells(document_json)
-    row_cells = entity_cells.get(row_id)
-    next_row_cells = dict(row_cells) if isinstance(row_cells, dict) else {}
-    source_cell = next_row_cells.get(column_id)
-    next_cell = dict(source_cell) if isinstance(source_cell, dict) else {}
-    next_cell["value"] = value
-    if _is_formula_expression(value):
-        next_cell.pop("rich_text", None)
-        if next_cell.get("cell_type") == "rich_text":
-            next_cell.pop("cell_type", None)
-    if next_cell == source_cell:
-        return document_json
-
-    next_row_cells[column_id] = next_cell
-    next_entity_cells = dict(entity_cells)
-    next_entity_cells[row_id] = next_row_cells
-    next_document = dict(document_json)
-    next_document["entity_cells"] = next_entity_cells
-    return next_document
-
-
-def _normalize_attendance_current_refund_note(value: Any) -> str:
-    text = _normalize_sheet_text(value)
-    if not text:
-        return text
-    should_normalize = "返款" in text or "最近运行更新时间" in text
-    if not should_normalize:
-        return text
-    timestamp_match = re.search(
-        r"\d{4}/\d{1,2}/\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?(?:,\d+)?",
-        text,
-    )
-    if timestamp_match:
-        return timestamp_match.group(0)
-    if "待首次同步" in text:
-        return "待首次同步"
-    normalized = re.sub(
-        r"^\s*[^\r\n]*返款\s*(?:[\r\n]+|(?=最近运行更新时间\s*[:：]?))",
-        "",
-        text,
-        count=1,
-    ).strip()
-    normalized = re.sub(
-        r"^\s*最近运行更新时间\s*[:：]?\s*",
-        "",
-        normalized,
-        count=1,
-    ).strip()
-    if normalized != text:
-        return normalized
-    if re.fullmatch(r"\s*[^\r\n]*返款\s*", text):
-        return ""
-    return text
-
-
-def _normalize_attendance_refund_config_row(
-    document_json: dict[str, Any],
-    columns: list[str],
-) -> tuple[dict[str, Any], int]:
-    grid_rows = _extract_document_grid_rows(document_json)
-    config_row_index = _normalize_document_data_start_row(document_json) - 1
-    field_row_index = int(document_json.get("field_row_index") or 0)
-    period_display_index = _get_column_index(columns, "已返款")
-    order_amount_index = _get_column_index(columns, "订单金额")
-    current_refund_index = _get_column_index(columns, "当前应返款")
-    if not grid_rows or config_row_index < 0 or config_row_index >= len(grid_rows) or config_row_index <= field_row_index:
-        return document_json, 0
-
-    next_grid_rows = [list(row) if isinstance(row, list) else [] for row in grid_rows]
-    config_row = _normalize_sheet_row(next_grid_rows[config_row_index], len(columns))
-    config_changed_cells: list[int] = []
-    if period_display_index >= 0:
-        period_label_formula = f'="第"&{NOTE_SHEET_ATTENDANCE_REFUND_PERIOD_NAME}&"周"'
-        current_period_label = _normalize_sheet_text(config_row[period_display_index])
-        current_period_label_compact = re.sub(r"\s+", "", current_period_label)
-        legacy_day_label_formula = f'="第"&{NOTE_SHEET_ATTENDANCE_REFUND_PERIOD_NAME}&"天"'
-        if (
-            not current_period_label
-            or current_period_label_compact == legacy_day_label_formula
-        ):
-            config_row[period_display_index] = period_label_formula
-            config_changed_cells.append(period_display_index)
-    standard_amount = _find_attendance_standard_order_amount(
-        [_normalize_sheet_row(row, len(columns)) for row in _extract_document_rows(document_json)],
-        columns,
-    )
-    if (
-        order_amount_index >= 0
-        and standard_amount
-        and (
-            not _normalize_sheet_text(config_row[order_amount_index])
-            or _is_formula_expression(config_row[order_amount_index])
-        )
-    ):
-        config_row[order_amount_index] = standard_amount
-        config_changed_cells.append(order_amount_index)
-    if current_refund_index >= 0:
-        current_refund_note = _normalize_attendance_current_refund_note(config_row[current_refund_index])
-        if current_refund_note != _normalize_sheet_text(config_row[current_refund_index]):
-            config_row[current_refund_index] = current_refund_note
-            config_changed_cells.append(current_refund_index)
-    if not config_changed_cells:
-        return document_json, 0
-
-    next_grid_rows[config_row_index] = config_row
-    next_document = dict(document_json)
-    next_document["grid_rows"] = next_grid_rows
-    for column_index in config_changed_cells:
-        next_document = _set_document_entity_cell_value(
-            next_document,
-            document_row=config_row_index,
-            column_index=column_index,
-            value=config_row[column_index],
-        )
-    return next_document, len(config_changed_cells)
-
-
-def _normalize_attendance_current_refund_config_note(
-    document_json: dict[str, Any],
-    columns: list[str],
-) -> tuple[dict[str, Any], int]:
-    grid_rows = _extract_document_grid_rows(document_json)
-    config_row_index = _normalize_document_data_start_row(document_json) - 1
-    field_row_index = int(document_json.get("field_row_index") or 0)
-    current_refund_index = _get_column_index(columns, "当前应返款")
-    if (
-        current_refund_index < 0
-        or not grid_rows
-        or config_row_index < 0
-        or config_row_index >= len(grid_rows)
-        or config_row_index <= field_row_index
-    ):
-        return document_json, 0
-
-    next_grid_rows = [list(row) if isinstance(row, list) else [] for row in grid_rows]
-    config_row = _normalize_sheet_row(next_grid_rows[config_row_index], len(columns))
-    current_refund_note = _normalize_attendance_current_refund_note(config_row[current_refund_index])
-    if current_refund_note == _normalize_sheet_text(config_row[current_refund_index]):
-        return document_json, 0
-
-    config_row[current_refund_index] = current_refund_note
-    next_grid_rows[config_row_index] = config_row
-    next_document = dict(document_json)
-    next_document["grid_rows"] = next_grid_rows
-    next_document = _set_document_entity_cell_value(
-        next_document,
-        document_row=config_row_index,
-        column_index=current_refund_index,
-        value=current_refund_note,
-    )
-    return next_document, 1
-
-
-def _attendance_incentive_policy_disabled(document_json: dict[str, Any]) -> bool:
-    """与考勤重算一致：source_meta.incentive_policy 关闭表示免费课程，无促学金。"""
-    source_meta = document_json.get("source_meta")
-    if not isinstance(source_meta, dict):
-        return False
-    return str(source_meta.get("incentive_policy") or "").strip().lower() in {"disabled", "disabled_hidden", "none"}
-
-
-def _normalize_attendance_dual_clockin_refund_formulas(
-    document_json: dict[str, Any],
-    *,
-    assume_normalized: bool = False,
-) -> tuple[dict[str, Any], int]:
-    normalized = dict(document_json) if assume_normalized else _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    normalized, note_changed_count = _normalize_attendance_current_refund_config_note(normalized, columns)
-    refund_index = _get_column_index(columns, "打卡应返款")
-    total_index = _get_column_index(columns, "总应返款")
-    zen_guest_index = _get_column_index(columns, "禅客")
-    has_dual_clockin_refund = (
-        refund_index >= 0
-        and _get_column_index(columns, "共学打卡") >= 0
-        and _get_column_index(columns, "共修打卡") >= 0
-        # 免费课程返款恒为 =0，不能被兼容规范化改回收费公式；收费课程保持原算法。
-        and not _attendance_incentive_policy_disabled(normalized)
-    )
-    config_row_changed_count = 0
-    if has_dual_clockin_refund:
-        normalized, config_row_changed_count = _normalize_attendance_refund_config_row(normalized, columns)
-
-    if zen_guest_index < 0 and not has_dual_clockin_refund:
-        changed_count = note_changed_count + config_row_changed_count
-        return (normalized, changed_count) if changed_count else (document_json, 0)
-
-    rows = [
-        _normalize_sheet_row(row, len(columns))
-        for row in _extract_document_rows(normalized)
-    ]
-    changed_formula_cells: list[tuple[int, int]] = []
-    row_reference_offset = _get_formula_reference_row_offset(normalized)
-    standard_amount_row_number = row_reference_offset if row_reference_offset > 0 else 3
-    for row_index, row in enumerate(rows):
-        row_number = row_reference_offset + row_index + 1
-        if zen_guest_index >= 0 and _is_legacy_nianzhu_zen_guest_formula(row[zen_guest_index]):
-            next_zen_guest_formula = _build_attendance_zen_guest_formula(columns, row_number=row_number)
-            if next_zen_guest_formula and next_zen_guest_formula != row[zen_guest_index]:
-                row[zen_guest_index] = next_zen_guest_formula
-                changed_formula_cells.append((row_index, zen_guest_index))
-
-        current_formula = row[refund_index] if has_dual_clockin_refund else ""
-        if has_dual_clockin_refund and _is_formula_expression(current_formula):
-            next_formula = _build_attendance_dual_clockin_refund_formula(
-                normalized,
-                columns,
-                row_number=row_number,
-                period_reference=_extract_attendance_clockin_refund_period_reference(current_formula),
-            )
-            if next_formula and next_formula != current_formula:
-                row[refund_index] = next_formula
-                changed_formula_cells.append((row_index, refund_index))
-
-        if has_dual_clockin_refund and total_index >= 0 and _is_formula_expression(row[total_index]):
-            next_total_formula = _build_attendance_total_refund_formula(
-                columns,
-                row_number=row_number,
-                standard_amount_row_number=standard_amount_row_number,
-            )
-            if next_total_formula and next_total_formula != row[total_index]:
-                row[total_index] = next_total_formula
-                changed_formula_cells.append((row_index, total_index))
-
-    changed_count = note_changed_count + config_row_changed_count
-    next_document = normalized
-    if changed_formula_cells:
-        next_document = _replace_document_data_rows(next_document, rows)
-        data_start_row = _normalize_document_data_start_row(normalized)
-        for row_index, column_index in changed_formula_cells:
-            next_document = _set_document_entity_cell_value(
-                next_document,
-                document_row=data_start_row + row_index,
-                column_index=column_index,
-                value=rows[row_index][column_index],
-            )
-        changed_count += len(changed_formula_cells)
-
-    if has_dual_clockin_refund:
-        next_document, next_config_row_changed_count = _normalize_attendance_refund_config_row(next_document, columns)
-        changed_count += next_config_row_changed_count
-
-    if changed_count <= 0:
-        return document_json, 0
-    return next_document, changed_count
-
-
-def _normalize_attendance_dual_clockin_refund_formulas_persisted(
-    session: Session,
-    document: SheetDocument,
-    document_json: dict[str, Any],
-) -> dict[str, Any]:
-    next_document, changed_count = _normalize_attendance_dual_clockin_refund_formulas(
-        document_json,
-        assume_normalized=True,
-    )
-    if not changed_count:
-        return next_document
-    document.document_json = next_document
-    document.updated_at = time.time()
-    session.add(document)
-    session.commit()
-    session.refresh(document)
-    return dict(document.document_json or {})
-
-
-def _normalize_attendance_managed_refund_formulas_persisted(
-    session: Session,
-    document: SheetDocument,
-    document_json: dict[str, Any],
-) -> dict[str, Any]:
-    next_document, changed_count = _normalize_attendance_managed_refund_formulas(
-        document_json,
-        assume_normalized=True,
-    )
-    if not changed_count:
-        return next_document
-    document.document_json = next_document
-    document.updated_at = time.time()
-    session.add(document)
-    session.commit()
-    session.refresh(document)
-    return dict(document.document_json or {})
-
-
-def _merge_attendance_registration_defaults(
-    current_row: list[Any],
-    candidate_row: list[Any],
-    attendance_columns: list[str],
-) -> tuple[list[Any], bool]:
-    next_row = _normalize_sheet_row(current_row, len(attendance_columns))
-    candidate = _normalize_sheet_row(candidate_row, len(attendance_columns))
-    changed = False
-    for index, header in enumerate(attendance_columns):
-        candidate_value = candidate[index]
-        if _normalize_sheet_text(candidate_value) == "":
-            continue
-        current_value = next_row[index]
-        current_text = _normalize_sheet_text(current_value)
-        should_fill = False
-        if _is_formula_expression(candidate_value):
-            should_fill = not current_text or not _is_formula_expression(current_value)
-        elif header == "已返款":
-            candidate_amount = _parse_number_sort_value(candidate_value)
-            current_amount = _parse_number_sort_value(current_value)
-            should_fill = candidate_amount is not None and (
-                current_amount is None or abs(candidate_amount - current_amount) > 1e-9
-            )
-        elif header in NOTE_SHEET_ATTENDANCE_INITIAL_ZERO_COLUMNS:
-            should_fill = not current_text
-        elif header == "报名日期":
-            candidate_datetime = _parse_registration_submitted_at_datetime(candidate_value)
-            should_fill = candidate_datetime is not None and (
-                not current_text
-                or _parse_registration_submitted_at_datetime(current_value) is None
-                or _format_registration_attendance_submitted_at(current_value) != current_text
-            )
-        elif header == "订单金额":
-            candidate_amount = _parse_number_sort_value(candidate_value)
-            current_amount = _parse_number_sort_value(current_value)
-            if candidate_amount is not None:
-                should_fill = (
-                    not current_text
-                    or current_amount is None
-                    or abs(candidate_amount - current_amount) > 1e-9
-                )
-        elif header in NOTE_SHEET_ATTENDANCE_SOURCE_OVERLAY_COLUMNS:
-            should_fill = (
-                not current_text
-                or (
-                    header in NOTE_SHEET_ATTENDANCE_REGISTRATION_AUTHORITATIVE_COLUMNS
-                    and current_value != candidate_value
-                )
-            )
-        if should_fill and current_value != candidate_value:
-            next_row[index] = candidate_value
-            changed = True
-    return next_row, changed
-
-
-def _attendance_progress_style_start_column(columns: list[str]) -> int:
-    candidate_indexes = [
-        index
-        for header in ("打卡数", "共学打卡", "共修打卡")
-        for index in [_get_column_index(columns, header)]
-        if index >= 0
-    ]
-    if candidate_indexes:
-        return min(candidate_indexes)
-
-    current_refund_index = _get_column_index(columns, "当前应返款")
-    if current_refund_index >= 0:
-        return min(current_refund_index + 1, len(columns))
-    return len(columns)
-
-
-def _attendance_cell_meta_template_column_limit(columns: list[str]) -> int:
-    return _attendance_progress_style_start_column(columns)
-
-
-def _attendance_group_identity_end_column_index(columns: list[str]) -> int:
-    for header in NOTE_SHEET_ATTENDANCE_GROUP_IDENTITY_END_COLUMNS:
-        index = _get_column_index(columns, header)
-        if index >= 0:
-            return index
-    return -1
-
-
-def _attendance_group_background_key(row: list[Any], columns: list[str]) -> str:
-    group_index = _get_column_index(columns, NOTE_SHEET_REGISTRATION_GROUP_COLUMN)
-    group_number = _parse_registration_group_number(row[group_index] if group_index >= 0 else "")
-    if group_number:
-        return group_number
-
-    student_id_index = _get_column_index(columns, "学号")
-    parsed_sequence = _parse_registration_group_sequence(row[student_id_index] if student_id_index >= 0 else "")
-    if parsed_sequence is not None:
-        return parsed_sequence[0]
-
-    return _normalize_sheet_text(row[group_index] if group_index >= 0 else "")
-
-
-def _attendance_group_color_for_key(group_key: str, color_by_group: dict[str, str]) -> str:
-    if group_key not in color_by_group:
-        palette = NOTE_SHEET_ATTENDANCE_GROUP_IDENTITY_BACKGROUND_COLORS
-        color_by_group[group_key] = palette[len(color_by_group) % len(palette)]
-    return color_by_group[group_key]
-
-
-def _set_cell_meta_background(
-    cell_meta: dict[str, Any],
-    *,
-    document_row: int,
-    column_index: int,
-    color: str,
-) -> bool:
-    key = f"{document_row}:{column_index}"
-    previous_meta = cell_meta.get(key)
-    next_meta = dict(previous_meta) if isinstance(previous_meta, dict) else {}
-    style = dict(next_meta.get("style")) if isinstance(next_meta.get("style"), dict) else {}
-    previous_color = style.get("background_color")
-    style["background_color"] = color
-    next_meta["style"] = style
-    cell_meta[key] = next_meta
-    return previous_color != color
-
-
-def _set_entity_cell_background(
-    document_json: dict[str, Any],
-    *,
-    document_row: int,
-    column_index: int,
-    color: str,
-) -> bool:
-    entity_rows = _extract_document_entity_rows(document_json)
-    entity_columns = _extract_document_entity_columns(document_json)
-    if document_row < 0 or document_row >= len(entity_rows) or column_index < 0 or column_index >= len(entity_columns):
-        return False
-
-    row_id = _get_document_entity_row_id(entity_rows[document_row])
-    column_id = _get_document_entity_column_id(entity_columns[column_index])
-    if not row_id or not column_id:
-        return False
-
-    entity_cells = _extract_document_entity_cells(document_json)
-    row_cells = dict(entity_cells.get(row_id)) if isinstance(entity_cells.get(row_id), dict) else {}
-    previous_cell = row_cells.get(column_id)
-    next_cell = dict(previous_cell) if isinstance(previous_cell, dict) else {}
-    style = dict(next_cell.get("style")) if isinstance(next_cell.get("style"), dict) else {}
-    previous_color = style.get("background_color")
-    style["background_color"] = color
-    next_cell["style"] = style
-    row_cells[column_id] = next_cell
-    entity_cells[row_id] = row_cells
-    document_json["entity_cells"] = entity_cells
-    return previous_color != color
-
-
-
-
-
-
-
-
-def _apply_attendance_group_identity_backgrounds(
-    document_json: dict[str, Any],
-    rows: list[list[Any]],
-    columns: list[str],
-) -> tuple[dict[str, Any], int]:
-    end_column_index = _attendance_group_identity_end_column_index(columns)
-    if end_column_index < 0:
-        return document_json, 0
-
-    next_document = dict(document_json)
-    cell_meta = dict(next_document.get("cell_meta")) if isinstance(next_document.get("cell_meta"), dict) else {}
-    row_offset = _normalize_document_data_start_row(next_document) if _extract_document_grid_rows(next_document) else 0
-    changed_rows: set[int] = set()
-    color_by_group: dict[str, str] = {}
-    for row_index, row in enumerate(rows):
-        normalized_row = _normalize_sheet_row(row, len(columns))
-        if _is_archived_attendance_row(normalized_row, columns):
-            continue
-        group_key = _attendance_group_background_key(normalized_row, columns)
-        if not group_key:
-            continue
-        color = _attendance_group_color_for_key(group_key, color_by_group)
-        document_row = row_offset + row_index
-        for column_index in range(0, min(end_column_index + 1, len(columns))):
-            legacy_changed = _set_cell_meta_background(
-                cell_meta,
-                document_row=document_row,
-                column_index=column_index,
-                color=color,
-            )
-            entity_changed = _set_entity_cell_background(
-                next_document,
-                document_row=document_row,
-                column_index=column_index,
-                color=color,
-            )
-            if legacy_changed or entity_changed:
-                changed_rows.add(row_index)
-
-    next_document["cell_meta"] = cell_meta
-    return next_document, len(changed_rows)
-
-
-def _attendance_progress_style_column_range(columns: list[str]) -> tuple[int, int]:
-    start_index = _attendance_progress_style_start_column(columns)
-    if start_index >= len(columns):
-        return len(columns), len(columns)
-    end_index = len(columns)
-    for column_index in range(start_index + 1, len(columns)):
-        if columns[column_index] in NOTE_SHEET_ATTENDANCE_TRAILING_META_COLUMNS:
-            end_index = column_index
-            break
-    return start_index, end_index
-
-
-def _is_attendance_video_progress_column(header: str) -> bool:
-    return re.search(r"第\s*0*\d+\s*课", _normalize_sheet_text(header)) is not None
 
 
 def _attendance_video_refund_rules(document_json: dict[str, Any]) -> dict[str, int]:
@@ -8261,645 +4570,6 @@ def _attendance_video_refund_rules(document_json: dict[str, Any]) -> dict[str, i
     return {}
 
 
-def _is_attendance_clockin_count_column(header: str) -> bool:
-    return _normalize_sheet_text(header) in {"打卡数", "共学打卡", "共修打卡"}
-
-
-def _attendance_clockin_rules_by_column(document_json: dict[str, Any], columns: list[str]) -> dict[int, Any]:
-    grid_rows = _extract_document_grid_rows(document_json)
-    if not grid_rows:
-        return {}
-
-    data_start_row = _normalize_document_data_start_row(document_json)
-    header_rows = [
-        _normalize_sheet_row(row, len(columns))
-        for row in grid_rows[:data_start_row]
-    ]
-    if not header_rows:
-        return {}
-
-    rules_by_column: dict[int, Any] = {}
-    for column_index, header in enumerate(columns):
-        if not _is_attendance_clockin_count_column(header):
-            continue
-        candidates = [
-            row[column_index]
-            for row in header_rows
-            if column_index < len(row)
-        ]
-        for candidate in reversed(candidates):
-            rules = parse_threshold_refund_rules(candidate)
-            if rules:
-                rules_by_column[column_index] = rules
-                break
-    return rules_by_column
-
-
-def _apply_course_attendance_header_links_for_response(
-    session: Session,
-    document: SheetDocument,
-    document_json: dict[str, Any],
-) -> tuple[dict[str, Any], int]:
-    next_document = document_json
-    total_count = 0
-    try:
-        from backend.core.attendance.nianzhu_course_sheets import apply_course_attendance_header_links_for_response as apply_nianzhu_links
-    except Exception:
-        apply_nianzhu_links = None
-    if apply_nianzhu_links is not None:
-        next_document, count = apply_nianzhu_links(
-            session,
-            attendance=document,
-            document_json=next_document,
-        )
-        total_count += count
-
-    try:
-        from backend.core.attendance.fanbei_course_sheets import apply_course_attendance_header_links_for_response as apply_fanbei_links
-    except Exception:
-        apply_fanbei_links = None
-    if apply_fanbei_links is not None:
-        next_document, count = apply_fanbei_links(
-            session,
-            attendance=document,
-            document_json=next_document,
-        )
-        total_count += count
-
-    return next_document, total_count
-
-
-def _cell_meta_has_style(meta: Any) -> bool:
-    return isinstance(meta, dict) and isinstance(meta.get("style"), dict) and bool(meta.get("style"))
-
-
-def _cell_meta_has_archived_attendance_style(meta: Any) -> bool:
-    if not isinstance(meta, dict):
-        return False
-    style = meta.get("style")
-    if not isinstance(style, dict):
-        return False
-    background_color = _normalize_sheet_text(style.get("background_color")).upper()
-    text_color = _normalize_sheet_text(style.get("text_color")).upper()
-    return background_color == "#F2F2F2" and text_color == "#6B7280"
-
-
-def _attendance_row_has_archived_cell_meta(
-    cell_meta: Any,
-    *,
-    document_row: int,
-    column_limit: int,
-) -> bool:
-    if not isinstance(cell_meta, dict):
-        return False
-    for column_index in range(max(column_limit, 0)):
-        if _cell_meta_has_archived_attendance_style(cell_meta.get(f"{document_row}:{column_index}")):
-            return True
-    return False
-
-
-def _attendance_row_has_empty_progress_cell_meta(
-    row: list[Any],
-    cell_meta: Any,
-    *,
-    document_row: int,
-    start_column: int,
-    end_column: int,
-) -> bool:
-    if not isinstance(cell_meta, dict) or start_column >= end_column:
-        return False
-    if any(_normalize_sheet_text(row[column_index]) for column_index in range(start_column, min(end_column, len(row)))):
-        return False
-    for column_index in range(start_column, end_column):
-        if _cell_meta_has_style(cell_meta.get(f"{document_row}:{column_index}")):
-            return True
-    return False
-
-
-def _apply_attendance_template_cell_meta(
-    cell_meta: Any,
-    *,
-    template_document_row: int | None,
-    target_document_row: int,
-    column_limit: int,
-) -> dict[str, Any]:
-    if not isinstance(cell_meta, dict):
-        return {}
-    next_meta: dict[str, Any] = {}
-    for key, meta in cell_meta.items():
-        parsed = _parse_cell_meta_key(key)
-        if parsed is None:
-            next_meta[str(key)] = meta
-            continue
-        row_index, _column_index = parsed
-        if row_index != target_document_row:
-            next_meta[str(key)] = meta
-
-    if template_document_row is None:
-        return next_meta
-    for column_index in range(max(column_limit, 0)):
-        meta = cell_meta.get(f"{template_document_row}:{column_index}")
-        if meta is not None:
-            next_meta[f"{target_document_row}:{column_index}"] = deepcopy(meta)
-    return next_meta
-
-
-def _entity_cell_has_archived_attendance_style(cells: Any, column_id: str) -> bool:
-    if not isinstance(cells, dict) or not column_id:
-        return False
-    return _cell_meta_has_archived_attendance_style(cells.get(column_id))
-
-
-def _attendance_row_has_archived_entity_cell_meta(
-    document_json: dict[str, Any],
-    *,
-    document_row: int,
-    column_limit: int,
-) -> bool:
-    entity_rows = _extract_document_entity_rows(document_json)
-    entity_columns = _extract_document_entity_columns(document_json)
-    if document_row < 0 or document_row >= len(entity_rows):
-        return False
-    row_id = _get_document_entity_row_id(entity_rows[document_row])
-    row_cells = _extract_document_entity_cells(document_json).get(row_id)
-    if not isinstance(row_cells, dict):
-        return False
-    for column_index in range(min(max(column_limit, 0), len(entity_columns))):
-        column_id = _get_document_entity_column_id(entity_columns[column_index])
-        if _entity_cell_has_archived_attendance_style(row_cells, column_id):
-            return True
-    return False
-
-
-def _attendance_row_has_empty_progress_entity_cell_meta(
-    row: list[Any],
-    document_json: dict[str, Any],
-    *,
-    document_row: int,
-    start_column: int,
-    end_column: int,
-) -> bool:
-    if start_column >= end_column:
-        return False
-    if any(_normalize_sheet_text(row[column_index]) for column_index in range(start_column, min(end_column, len(row)))):
-        return False
-
-    entity_rows = _extract_document_entity_rows(document_json)
-    entity_columns = _extract_document_entity_columns(document_json)
-    if document_row < 0 or document_row >= len(entity_rows):
-        return False
-    row_id = _get_document_entity_row_id(entity_rows[document_row])
-    row_cells = _extract_document_entity_cells(document_json).get(row_id)
-    if not isinstance(row_cells, dict):
-        return False
-    for column_index in range(start_column, min(end_column, len(entity_columns))):
-        column_id = _get_document_entity_column_id(entity_columns[column_index])
-        if column_id and _cell_meta_has_style(row_cells.get(column_id)):
-            return True
-    return False
-
-
-def _attendance_row_needs_registration_meta_repair(
-    row: list[Any],
-    document_json: dict[str, Any],
-    *,
-    document_row: int,
-    column_limit: int,
-    progress_style_start_column: int,
-    progress_style_end_column: int,
-) -> bool:
-    cell_meta = document_json.get("cell_meta")
-    return (
-        _attendance_row_has_archived_cell_meta(
-            cell_meta,
-            document_row=document_row,
-            column_limit=column_limit,
-        )
-        or _attendance_row_has_archived_entity_cell_meta(
-            document_json,
-            document_row=document_row,
-            column_limit=column_limit,
-        )
-        or _attendance_row_has_empty_progress_cell_meta(
-            row,
-            cell_meta,
-            document_row=document_row,
-            start_column=progress_style_start_column,
-            end_column=progress_style_end_column,
-        )
-        or _attendance_row_has_empty_progress_entity_cell_meta(
-            row,
-            document_json,
-            document_row=document_row,
-            start_column=progress_style_start_column,
-            end_column=progress_style_end_column,
-        )
-    )
-
-
-def _remove_attendance_row_entity_cell_styles(
-    document_json: dict[str, Any],
-    *,
-    target_document_row: int,
-) -> dict[str, Any]:
-    entity_rows = _extract_document_entity_rows(document_json)
-    if target_document_row < 0 or target_document_row >= len(entity_rows):
-        return document_json
-    target_row_id = _get_document_entity_row_id(entity_rows[target_document_row])
-    if not target_row_id:
-        return document_json
-    entity_cells = _extract_document_entity_cells(document_json)
-    target_cells = entity_cells.get(target_row_id)
-    if not isinstance(target_cells, dict):
-        return document_json
-
-    next_target_cells: dict[str, Any] = {}
-    changed = False
-    for column_id, cell in target_cells.items():
-        if not isinstance(cell, dict) or "style" not in cell:
-            next_target_cells[column_id] = cell
-            continue
-        next_cell = dict(cell)
-        next_cell.pop("style", None)
-        changed = True
-        if next_cell:
-            next_target_cells[column_id] = next_cell
-    if not changed:
-        return document_json
-
-    next_document = dict(document_json)
-    next_entity_cells = dict(entity_cells)
-    if next_target_cells:
-        next_entity_cells[target_row_id] = next_target_cells
-    else:
-        next_entity_cells.pop(target_row_id, None)
-    next_document["entity_cells"] = next_entity_cells
-    return next_document
-
-
-def _sync_registration_rows_to_attendance_document(
-    registration_json: dict[str, Any],
-    attendance_json: dict[str, Any],
-) -> tuple[dict[str, Any], dict[str, int]]:
-    registration_document = _normalize_document_json(registration_json)
-    attendance_document = _normalize_document_json(attendance_json)
-    registration_columns = _normalize_document_columns(registration_document)
-    attendance_columns = _normalize_document_columns(attendance_document)
-    if "用户ID" not in registration_columns:
-        return attendance_document, _build_registration_match_summary(error_count=1)
-
-    attendance_document, empty_attendance_rows_removed = _remove_empty_attendance_identity_rows(attendance_document)
-    attendance_columns = _normalize_document_columns(attendance_document)
-    registration_rows = [
-        _normalize_sheet_row(row, len(registration_columns))
-        for row in _extract_document_rows(registration_document)
-    ]
-    attendance_document, withdrawn_attendance_rows_removed = _remove_withdrawn_registration_rows_from_attendance(
-        registration_rows,
-        registration_columns,
-        attendance_document,
-    )
-    attendance_rows = [
-        _normalize_sheet_row(row, len(attendance_columns))
-        for row in _extract_document_rows(attendance_document)
-    ]
-    attendance_document, formula_repaired_count = _normalize_attendance_dual_clockin_refund_formulas(attendance_document)
-    attendance_document, managed_formula_repaired_count = _normalize_attendance_managed_refund_formulas(attendance_document)
-    formula_repaired_count += managed_formula_repaired_count
-    attendance_document, tracking_repaired_count = _order_attendance_rows_by_dynamic_expiration(attendance_document)
-    attendance_rows = [
-        _normalize_sheet_row(row, len(attendance_columns))
-        for row in _extract_document_rows(attendance_document)
-    ]
-    user_id_index = _get_column_index(attendance_columns, "用户ID")
-    student_id_index = _get_column_index(attendance_columns, "学号")
-    merchant_order_index = _get_column_index(attendance_columns, "商户订单号")
-    existing_user_id_rows = {
-        _normalize_sheet_text(row[user_id_index]): index
-        for index, row in enumerate(attendance_rows)
-        if user_id_index >= 0 and _normalize_sheet_text(row[user_id_index])
-    }
-    existing_student_id_rows = {
-        _normalize_sheet_text(row[student_id_index]): index
-        for index, row in enumerate(attendance_rows)
-        if student_id_index >= 0 and _normalize_sheet_text(row[student_id_index])
-    }
-    existing_merchant_order_id_rows = {
-        _strip_legacy_text_prefix(row[merchant_order_index]): index
-        for index, row in enumerate(attendance_rows)
-        if merchant_order_index >= 0 and _strip_legacy_text_prefix(row[merchant_order_index])
-    }
-    existing_user_ids = set(existing_user_id_rows)
-    existing_student_ids = set(existing_student_id_rows)
-    existing_merchant_order_ids = set(existing_merchant_order_id_rows)
-
-    skipped_count = 0
-    repaired_count = empty_attendance_rows_removed + withdrawn_attendance_rows_removed
-    repair_meta_targets: list[tuple[int, int | None]] = []
-    pending_registration_rows: list[list[Any]] = []
-    cell_meta_row_offset = _normalize_document_data_start_row(attendance_document) if _extract_document_grid_rows(attendance_document) else 0
-    cell_meta_column_limit = _attendance_cell_meta_template_column_limit(attendance_columns)
-    progress_style_start_column, progress_style_end_column = _attendance_progress_style_column_range(attendance_columns)
-    attendance_uses_dynamic_expiration = _is_attendance_tracking_sheet(attendance_columns)
-    for row in registration_rows:
-        if not _registration_row_has_identity_payload(row, registration_columns):
-            skipped_count += 1
-            continue
-        if attendance_uses_dynamic_expiration and _is_archived_registration_row(row, registration_columns):
-            skipped_count += 1
-            continue
-        if _is_refunded_registration_row(row, registration_columns):
-            skipped_count += 1
-            continue
-        user_id, student_id, merchant_order_id = _registration_attendance_row_identity(row, registration_columns)
-        if not user_id and not student_id and not merchant_order_id:
-            skipped_count += 1
-            continue
-
-        existing_index = _find_registration_attendance_existing_index(
-            user_id=user_id,
-            student_id=student_id,
-            merchant_order_id=merchant_order_id,
-            existing_user_id_rows=existing_user_id_rows,
-            existing_student_id_rows=existing_student_id_rows,
-            existing_merchant_order_id_rows=existing_merchant_order_id_rows,
-        )
-        if existing_index is not None:
-            if 0 <= existing_index < len(attendance_rows) and not _is_archived_attendance_row(
-                attendance_rows[existing_index],
-                attendance_columns,
-            ):
-                template_index = _find_attendance_row_template_index(attendance_rows, attendance_columns, existing_index)
-                candidate_row = _build_attendance_row_from_registration(
-                    row,
-                    registration_columns,
-                    attendance_columns,
-                    template_row=attendance_rows[template_index] if template_index is not None else None,
-                    template_row_index=template_index,
-                    target_row_index=existing_index,
-                )
-                repaired_row, changed = _merge_attendance_registration_defaults(
-                    attendance_rows[existing_index],
-                    candidate_row,
-                    attendance_columns,
-                )
-                needs_meta_repair = _attendance_row_needs_registration_meta_repair(
-                    attendance_rows[existing_index],
-                    attendance_document,
-                    document_row=cell_meta_row_offset + existing_index,
-                    column_limit=cell_meta_column_limit,
-                    progress_style_start_column=progress_style_start_column,
-                    progress_style_end_column=progress_style_end_column,
-                )
-                if changed:
-                    attendance_rows[existing_index] = repaired_row
-                if changed or needs_meta_repair:
-                    repaired_count += 1
-                    repair_meta_targets.append((existing_index, template_index))
-            skipped_count += 1
-            continue
-        if student_id and student_id in existing_student_ids:
-            skipped_count += 1
-            continue
-        if merchant_order_id and merchant_order_id in existing_merchant_order_ids:
-            skipped_count += 1
-            continue
-
-        pending_registration_rows.append(row)
-        pending_row_index = len(attendance_rows) + len(pending_registration_rows) - 1
-        if user_id:
-            existing_user_ids.add(user_id)
-            existing_user_id_rows[user_id] = pending_row_index
-        if student_id:
-            existing_student_ids.add(student_id)
-            existing_student_id_rows[student_id] = pending_row_index
-        if merchant_order_id:
-            existing_merchant_order_ids.add(merchant_order_id)
-            existing_merchant_order_id_rows[merchant_order_id] = pending_row_index
-
-    insert_index = _get_attendance_append_insert_index(attendance_rows, attendance_columns)
-    template_index = _find_attendance_row_template_index(attendance_rows, attendance_columns, insert_index)
-    inserted_rows = [
-        _build_attendance_row_from_registration(
-            row,
-            registration_columns,
-            attendance_columns,
-            template_row=attendance_rows[template_index] if template_index is not None else None,
-            template_row_index=template_index,
-            target_row_index=insert_index + offset,
-        )
-        for offset, row in enumerate(pending_registration_rows)
-    ]
-
-    if not inserted_rows and repaired_count <= 0 and formula_repaired_count <= 0 and tracking_repaired_count <= 0:
-        ordered_document, group_sequence_ordered_count = _order_attendance_rows_by_group_sequence(attendance_document)
-        ordered_rows = [_normalize_sheet_row(row, len(attendance_columns)) for row in _extract_document_rows(ordered_document)]
-        styled_document, group_style_repaired_count = _apply_attendance_group_identity_backgrounds(
-            ordered_document,
-            ordered_rows,
-            attendance_columns,
-        )
-        if group_style_repaired_count + group_sequence_ordered_count > 0:
-            return styled_document, _build_registration_match_summary(
-                updated_count=group_style_repaired_count + group_sequence_ordered_count,
-                matched_count=group_style_repaired_count + group_sequence_ordered_count,
-                skipped_count=skipped_count,
-                inserted_count=0,
-                repaired_count=group_style_repaired_count + group_sequence_ordered_count,
-            )
-        return attendance_document, _build_registration_match_summary(skipped_count=skipped_count)
-
-    if inserted_rows:
-        formula_row_offset = _get_formula_reference_row_offset(attendance_document)
-        existing_rows = _remap_existing_rows_for_insert(
-            attendance_rows,
-            columns=attendance_columns,
-            insert_index=insert_index,
-            amount=len(inserted_rows),
-            row_index_offset=formula_row_offset,
-        )
-    else:
-        existing_rows = attendance_rows
-    next_rows = [
-        *existing_rows[:insert_index],
-        *inserted_rows,
-        *existing_rows[insert_index:],
-    ]
-    next_document = _replace_document_data_rows(attendance_document, next_rows)
-    if inserted_rows:
-        existing_row_ids = attendance_document.get("row_ids")
-        if isinstance(existing_row_ids, list) and len(existing_row_ids) == len(attendance_rows):
-            next_document["row_ids"] = [
-                *existing_row_ids[:insert_index],
-                *[_new_sheet_row_id() for _ in inserted_rows],
-                *existing_row_ids[insert_index:],
-            ]
-        next_document = _filter_entity_model_for_document_row_prefix(
-            next_document,
-            max_document_row=_normalize_document_data_start_row(next_document),
-        )
-    else:
-        for target_index, _source_template_index in repair_meta_targets:
-            next_document = _remove_attendance_row_entity_cell_styles(
-                next_document,
-                target_document_row=cell_meta_row_offset + target_index,
-            )
-    if isinstance(attendance_document.get("cell_meta"), dict):
-        row_offset = cell_meta_row_offset
-        column_limit = cell_meta_column_limit
-        next_cell_meta = attendance_document.get("cell_meta")
-        for target_index, source_template_index in repair_meta_targets:
-            next_cell_meta = _apply_attendance_template_cell_meta(
-                next_cell_meta,
-                template_document_row=row_offset + source_template_index if source_template_index is not None else None,
-                target_document_row=row_offset + target_index,
-                column_limit=column_limit,
-            )
-        if inserted_rows and insert_index < len(attendance_rows):
-            next_cell_meta = _shift_cell_meta_rows_for_insert(
-                next_cell_meta,
-                insert_index,
-                len(inserted_rows),
-                row_offset=row_offset,
-            )
-        for offset in range(len(inserted_rows)):
-            target_index = insert_index + offset
-            shifted_template_index = template_index
-            if shifted_template_index is not None and shifted_template_index >= insert_index:
-                shifted_template_index += len(inserted_rows)
-            next_cell_meta = _apply_attendance_template_cell_meta(
-                next_cell_meta,
-                template_document_row=row_offset + shifted_template_index if shifted_template_index is not None else None,
-                target_document_row=row_offset + target_index,
-                column_limit=column_limit,
-            )
-        next_document["cell_meta"] = next_cell_meta
-    next_document = _repair_attendance_student_id_column_config(next_document)
-    next_document = _repair_attendance_group_column_configs(next_document)
-    next_document = _repair_attendance_note_row_style(next_document)
-    next_document, managed_formula_repaired_count = _normalize_attendance_managed_refund_formulas(next_document)
-    if managed_formula_repaired_count:
-        next_rows = [
-            _normalize_sheet_row(row, len(attendance_columns))
-            for row in _extract_document_rows(next_document)
-        ]
-    next_document, group_sequence_ordered_count = _order_attendance_rows_by_group_sequence(next_document)
-    if group_sequence_ordered_count:
-        next_rows = [
-            _normalize_sheet_row(row, len(attendance_columns))
-            for row in _extract_document_rows(next_document)
-        ]
-    next_document, group_style_repaired_count = _apply_attendance_group_identity_backgrounds(
-        next_document,
-        next_rows,
-        attendance_columns,
-    )
-    return next_document, _build_registration_match_summary(
-        updated_count=len(inserted_rows) + repaired_count + formula_repaired_count + tracking_repaired_count + managed_formula_repaired_count + group_sequence_ordered_count + group_style_repaired_count,
-        matched_count=len(inserted_rows) + repaired_count + formula_repaired_count + tracking_repaired_count + managed_formula_repaired_count + group_sequence_ordered_count + group_style_repaired_count,
-        skipped_count=skipped_count,
-        inserted_count=len(inserted_rows),
-        repaired_count=repaired_count + formula_repaired_count + tracking_repaired_count + managed_formula_repaired_count + group_sequence_ordered_count + group_style_repaired_count,
-    )
-
-
-def _serialize_note_sheet_action_detail(
-    session: Session,
-    document: SheetDocument,
-    access: NoteSheetResourceAccess,
-    current_user: User | None,
-) -> NoteSheetDetailResponse:
-    _bind_independent_attendance_document(
-        document, sheet_id=_require_sheet_numeric_id(document),
-    )
-    workbook_items = _list_workbook_refs_for_sheet_ids(session, [document.id], current_user).get(document.id, [])
-    parent_workbook_id = _get_parent_workbook_id_for_sheet(session, document)
-    return NoteSheetDetailResponse.model_validate(
-        _serialize_sheet_detail(
-            document,
-            workbook_items=workbook_items,
-            parent_workbook_id=parent_workbook_id,
-            document_json=dict(document.document_json or {}),
-            access=access,
-        ),
-    )
-
-
-def _run_registration_match_action(
-    *,
-    sheet_id: int,
-    action: str,
-    workbook_id: int | None,
-    session: Session,
-    current_user: User,
-    use_browser_fallback: bool = False,
-) -> NoteSheetRegistrationMatchResponse:
-    document, access, workbook = _get_note_sheet_or_404(
-        session,
-        current_user,
-        sheet_id,
-        required_role="editor",
-        workbook_id=workbook_id,
-    )
-    from backend.core.attendance.registration_actions import run_independent_registration_action
-    result = run_independent_registration_action(
-        session=session, current_user=current_user, document=document, access=access,
-        workbook=workbook, workbook_id=workbook_id, action=action,
-        use_browser_fallback=use_browser_fallback,
-    )
-    if result is not None:
-        return NoteSheetRegistrationMatchResponse(
-            sheet=_serialize_note_sheet_action_detail(session, document, access, current_user),
-            action=action, **{k: result[k] for k in
-                ("updated_count", "skipped_count", "error_count", "warning_count", "message")},
-        )
-    if not access.capabilities.can_edit_data or not access.capabilities.can_run_sheet_actions:
-        raise HTTPException(status_code=403, detail="没有执行报名表动作的权限")
-
-    current_document = _normalize_document_json(dict(document.document_json or {}))
-    if action == NOTE_SHEET_CELL_ACTION_REGISTRATION_ORDER_MATCH:
-        next_document, summary = _update_registration_order_match_document(
-            current_document,
-            session=session,
-            current_user=current_user,
-            use_browser_fallback=use_browser_fallback,
-        )
-        message = _format_registration_order_match_message(summary)
-    elif action == NOTE_SHEET_CELL_ACTION_REGISTRATION_USER_MATCH:
-        registration_shop_id = _resolve_registration_shop_id(session, document, workbook)
-        next_document, summary = _update_registration_user_match_document(
-            current_document,
-            session=session,
-            current_user=current_user,
-            course_name=_get_registration_course_name(document, workbook),
-            shop_id=registration_shop_id,
-            use_browser_fallback=use_browser_fallback,
-        )
-        message = _format_registration_user_match_message(summary)
-    else:
-        raise HTTPException(status_code=400, detail="不支持的报名表动作")
-
-    if current_document != next_document:
-        document.document_json = next_document
-        document.version = max(int(document.version or 1), 1) + 1
-        document.updated_by_user_id = current_user.id
-        document.updated_at = time.time()
-        session.add(document)
-        session.commit()
-        session.refresh(document)
-        _broadcast_sheet_resource_update(document)
-
-    return NoteSheetRegistrationMatchResponse(
-        sheet=_serialize_note_sheet_action_detail(session, document, access, current_user),
-        action=action,
-        updated_count=summary["updated_count"],
-        skipped_count=summary["skipped_count"],
-        error_count=summary["error_count"],
-        warning_count=summary["warning_count"],
-        message=message,
-    )
-
-
 def _default_registration_match_browser_fallback(action: str) -> bool:
     if action in {
         NOTE_SHEET_CELL_ACTION_REGISTRATION_ORDER_MATCH,
@@ -8907,52 +4577,6 @@ def _default_registration_match_browser_fallback(action: str) -> bool:
     }:
         return True
     return bool(NOTE_SHEET_REGISTRATION_USER_BROWSER_FALLBACK_DEFAULT)
-
-
-_REGISTRATION_MATCH_RUN_LOCK = threading.RLock()
-_REGISTRATION_MATCH_RUNS: dict[str, dict[str, Any]] = {}
-_REGISTRATION_MATCH_ACTIVE_BY_KEY: dict[tuple[int, str], str] = {}
-_REGISTRATION_MATCH_TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
-_REGISTRATION_MATCH_ACTIVE_STATUSES = {"pending", "running"}
-
-
-def _note_sheet_run_state_path(kind: str, run_id: str) -> Path:
-    root = get_settings().data_dir / "local-jobs" / "business-state" / kind
-    root.mkdir(parents=True, exist_ok=True)
-    return root / f"{run_id}.json"
-
-
-def _read_note_sheet_run_state(kind: str, run_id: str) -> dict[str, Any] | None:
-    try:
-        payload = json.loads(_note_sheet_run_state_path(kind, run_id).read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
-        return None
-    return payload if isinstance(payload, dict) else None
-
-
-def _write_note_sheet_run_state(kind: str, run: dict[str, Any]) -> None:
-    path = _note_sheet_run_state_path(kind, str(run.get("run_id") or ""))
-    temporary = path.with_suffix(f".{os.getpid()}.{time.time_ns()}.tmp")
-    temporary.write_text(json.dumps(run, ensure_ascii=False, default=str), encoding="utf-8")
-    os.replace(temporary, path)
-
-
-def _list_note_sheet_run_states(kind: str) -> list[dict[str, Any]]:
-    root = _note_sheet_run_state_path(kind, "placeholder").parent
-    runs = [
-        payload
-        for path in root.glob("*.json")
-        if (payload := _read_note_sheet_run_state(kind, path.stem)) is not None
-    ]
-    return sorted(runs, key=lambda item: float(item.get("queued_at") or 0), reverse=True)
-
-
-def _registration_match_run_key(sheet_id: int, action: str) -> tuple[int, str]:
-    return int(sheet_id), str(action)
-
-
-def _is_registration_match_run_active(run: dict[str, Any] | None) -> bool:
-    return bool(run and run.get("status") in _REGISTRATION_MATCH_ACTIVE_STATUSES and not run.get("cancel_requested"))
 
 
 def _serialize_registration_match_run(
@@ -8994,659 +4618,6 @@ def _serialize_registration_match_run(
         error_message=run.get("error_message"),
         sheet=sheet,
     )
-
-
-def _get_registration_match_run_snapshot(run_id: str) -> dict[str, Any] | None:
-    with _REGISTRATION_MATCH_RUN_LOCK:
-        run = _read_note_sheet_run_state("registration-match", run_id) or _REGISTRATION_MATCH_RUNS.get(run_id)
-        return dict(run) if run else None
-
-
-def _get_active_registration_match_run_snapshot(sheet_id: int, action: str | None = None) -> dict[str, Any] | None:
-    actions = {str(action)} if action else set(NOTE_SHEET_REGISTRATION_BACKGROUND_ACTIONS)
-    return next(
-        (
-            dict(run)
-            for run in _list_note_sheet_run_states("registration-match")
-            if int(run.get("sheet_id") or 0) == int(sheet_id)
-            and str(run.get("action") or "") in actions
-            and _is_registration_match_run_active(run)
-        ),
-        None,
-    )
-
-
-def _get_conflicting_registration_match_runs(sheet_id: int) -> list[dict[str, Any]]:
-    return [
-        dict(run)
-        for run in _list_note_sheet_run_states("registration-match")
-        if int(run.get("sheet_id") or 0) == int(sheet_id) and _is_registration_match_run_active(run)
-    ]
-
-
-def _update_registration_match_run(run_id: str, **updates: Any) -> dict[str, Any] | None:
-    with _REGISTRATION_MATCH_RUN_LOCK:
-        run = _read_note_sheet_run_state("registration-match", run_id) or _REGISTRATION_MATCH_RUNS.get(run_id)
-        if run is None:
-            return None
-        run.update(updates)
-        _REGISTRATION_MATCH_RUNS[run_id] = run
-        _write_note_sheet_run_state("registration-match", run)
-        return dict(run)
-
-
-def _request_cancel_registration_match_run(run_id: str) -> None:
-    now = time.time()
-    with _REGISTRATION_MATCH_RUN_LOCK:
-        run = _read_note_sheet_run_state("registration-match", run_id) or _REGISTRATION_MATCH_RUNS.get(run_id)
-        if run is None or run.get("status") in _REGISTRATION_MATCH_TERMINAL_STATUSES:
-            return
-        run["cancel_requested"] = True
-        run["status"] = "cancelled"
-        run["finished_at"] = now
-        run["message"] = "已请求停止并准备重新开始"
-        key = _registration_match_run_key(int(run.get("sheet_id") or 0), str(run.get("action") or ""))
-        if _REGISTRATION_MATCH_ACTIVE_BY_KEY.get(key) == run_id:
-            _REGISTRATION_MATCH_ACTIVE_BY_KEY.pop(key, None)
-        _REGISTRATION_MATCH_RUNS[run_id] = run
-        _write_note_sheet_run_state("registration-match", run)
-        if run.get("local_job_id"):
-            try:
-                request_local_job_cancel(str(run["local_job_id"]))
-            except (KeyError, RuntimeError):
-                pass
-
-
-def _is_registration_match_run_current(run_id: str) -> bool:
-    with _REGISTRATION_MATCH_RUN_LOCK:
-        run = _read_note_sheet_run_state("registration-match", run_id) or _REGISTRATION_MATCH_RUNS.get(run_id)
-        if not run or run.get("cancel_requested"):
-            return False
-        return run.get("status") in _REGISTRATION_MATCH_ACTIVE_STATUSES
-
-
-def _finish_registration_match_run(run_id: str, status: str, *, message: str = "", error_message: str | None = None) -> None:
-    now = time.time()
-    with _REGISTRATION_MATCH_RUN_LOCK:
-        run = _read_note_sheet_run_state("registration-match", run_id) or _REGISTRATION_MATCH_RUNS.get(run_id)
-        if run is None:
-            return
-        if run.get("status") == "cancelled" and status != "failed":
-            status = "cancelled"
-        run["status"] = status
-        run["finished_at"] = now
-        if message:
-            run["message"] = message
-        if error_message:
-            run["error_message"] = error_message
-        key = _registration_match_run_key(int(run.get("sheet_id") or 0), str(run.get("action") or ""))
-        if _REGISTRATION_MATCH_ACTIVE_BY_KEY.get(key) == run_id:
-            _REGISTRATION_MATCH_ACTIVE_BY_KEY.pop(key, None)
-        _REGISTRATION_MATCH_RUNS[run_id] = run
-        _write_note_sheet_run_state("registration-match", run)
-
-
-def _count_registration_user_match_targets(document_json: dict[str, Any]) -> int:
-    normalized = _normalize_document_json(document_json)
-    columns = _normalize_document_columns(normalized)
-    indexes = _find_required_registration_column_indexes(columns, NOTE_SHEET_REGISTRATION_USER_LOOKUP_COLUMNS)
-    rows = [_normalize_sheet_row(row, len(columns)) for row in _extract_document_rows(normalized)]
-    count = 0
-    for row in rows:
-        if _is_valid_registration_user_id(row[indexes["用户ID"]]):
-            continue
-        names = [
-            _normalize_sheet_text(row[indexes["姓名"]]),
-            _normalize_sheet_text(row[indexes["微信昵称"]]),
-        ]
-        phones = [
-            _strip_legacy_text_prefix(row[indexes["手机号"]]),
-            _strip_legacy_text_prefix(row[indexes["错误手机号"]]),
-        ]
-        if any(names) or any(phone and phone.lower() != "none" for phone in phones):
-            count += 1
-    return count
-
-
-def _save_registration_match_row(
-    *,
-    session: Session,
-    sheet_id: int,
-    row_position: int,
-    row: list[Any],
-    current_user_id: int | None,
-    run_id: str,
-) -> bool:
-    if not _is_registration_match_run_current(run_id):
-        return False
-    document = _get_sheet_by_numeric_id_or_404(session, sheet_id)
-    current_document = _normalize_document_json(dict(document.document_json or {}))
-    columns = _normalize_document_columns(current_document)
-    current_rows = [_normalize_sheet_row(item, len(columns)) for item in _extract_document_rows(current_document)]
-    if row_position < 0 or row_position >= len(current_rows):
-        return False
-    next_row = _normalize_sheet_row(row, len(columns))
-    if current_rows[row_position] == next_row:
-        return False
-    current_rows[row_position] = next_row
-    document.document_json = _replace_document_data_rows(current_document, current_rows)
-    document.version = max(int(document.version or 1), 1) + 1
-    document.updated_by_user_id = current_user_id
-    document.updated_at = time.time()
-    session.add(document)
-    session.commit()
-    session.refresh(document)
-    _broadcast_sheet_resource_update(document)
-    return True
-
-
-def _run_independent_registration_background(*, run_id: str, **kwargs: Any) -> bool:
-    """Keep the existing job protocol while dispatching storage on the server."""
-    from backend.core.attendance.registration_actions import run_independent_registration_action
-    result = run_independent_registration_action(
-        **kwargs, is_current=lambda: _is_registration_match_run_current(run_id),
-    )
-    if result is None:
-        return False
-    if result["cancelled"]:
-        _finish_registration_match_run(run_id, "cancelled", message="匹配任务已停止，未写入")
-    else:
-        _update_registration_match_run(
-            run_id, processed_count=1, total_count=1,
-            **{k: result[k] for k in ("updated_count", "skipped_count", "error_count", "warning_count")},
-        )
-        _finish_registration_match_run(run_id, "completed", message=result["message"])
-    return True
-
-
-def _run_registration_order_match_background(
-    *,
-    run_id: str,
-    sheet_id: int,
-    workbook_id: int | None,
-    current_user_snapshot: dict[str, Any],
-    use_browser_fallback: bool,
-) -> None:
-    _ = use_browser_fallback
-    try:
-        _update_registration_match_run(
-            run_id,
-            status="running",
-            phase=NOTE_SHEET_CELL_ACTION_REGISTRATION_ORDER_MATCH,
-            started_at=time.time(),
-            message="正在更新订单匹配",
-        )
-        with Session(engine) as session:
-            current_user = User(
-                id=int(current_user_snapshot.get("id") or 0),
-                username=str(current_user_snapshot.get("username") or ""),
-                hashed_password="",
-                is_active=True,
-                is_superuser=bool(current_user_snapshot.get("is_superuser")),
-            )
-            document, access, workbook = _get_note_sheet_or_404(
-                session,
-                current_user,
-                sheet_id,
-                required_role="editor",
-                workbook_id=workbook_id,
-            )
-            if _run_independent_registration_background(
-                run_id=run_id, session=session, current_user=current_user,
-                document=document, access=access, workbook=workbook, workbook_id=workbook_id,
-                action=NOTE_SHEET_CELL_ACTION_REGISTRATION_ORDER_MATCH,
-                use_browser_fallback=use_browser_fallback, sync_attendance=True,
-            ):
-                return
-            if not access.capabilities.can_edit_data or not access.capabilities.can_run_sheet_actions:
-                raise HTTPException(status_code=403, detail="没有执行报名表动作的权限")
-
-            current_document = _normalize_document_json(dict(document.document_json or {}))
-            total_count = _count_registration_order_match_targets(current_document)
-            _update_registration_match_run(run_id, total_count=total_count)
-            if not _is_registration_match_run_current(run_id):
-                _finish_registration_match_run(run_id, "cancelled", message="订单匹配已停止")
-                return
-
-            next_document, summary = _update_registration_order_match_document(
-                current_document,
-                session=session,
-                current_user=current_user,
-                use_browser_fallback=use_browser_fallback,
-            )
-            if current_document != next_document:
-                document.document_json = next_document
-                document.version = max(int(document.version or 1), 1) + 1
-                document.updated_by_user_id = current_user.id
-                document.updated_at = time.time()
-                session.add(document)
-                session.commit()
-                _broadcast_sheet_resource_update(document)
-            attendance_summary = _build_registration_match_summary()
-            attendance, _attendance_workbook = _resolve_registration_attendance_sheet(session, document, workbook)
-            if attendance is not None:
-                registration_document = _normalize_document_json(dict(document.document_json or {}))
-                attendance_document = _normalize_document_json(dict(attendance.document_json or {}))
-                next_attendance_document, attendance_summary = _sync_registration_rows_to_attendance_document(
-                    registration_document,
-                    attendance_document,
-                )
-                if attendance_document != next_attendance_document:
-                    attendance.document_json = next_attendance_document
-                    attendance.version = max(int(attendance.version or 1), 1) + 1
-                    attendance.updated_by_user_id = current_user.id
-                    attendance.updated_at = time.time()
-                    session.add(attendance)
-                    session.commit()
-            _update_registration_match_run(
-                run_id,
-                processed_count=total_count,
-                updated_count=summary["updated_count"] + attendance_summary["updated_count"],
-                skipped_count=summary["skipped_count"] + attendance_summary["skipped_count"],
-                error_count=summary["error_count"] + attendance_summary["error_count"],
-                warning_count=summary["warning_count"] + attendance_summary["warning_count"],
-            )
-            _finish_registration_match_run(
-                run_id,
-                "completed",
-                message=(
-                    f"{_format_registration_order_match_message(summary)}；"
-                    f"{_format_registration_attendance_sync_message(attendance_summary)}"
-                ),
-            )
-    except Exception as exc:
-        _finish_registration_match_run(
-            run_id,
-            "failed",
-            message="订单匹配任务失败",
-            error_message=str(exc.detail if isinstance(exc, HTTPException) else exc),
-        )
-
-
-def _run_registration_user_match_background(
-    *,
-    run_id: str,
-    sheet_id: int,
-    workbook_id: int | None,
-    current_user_snapshot: dict[str, Any],
-    use_browser_fallback: bool,
-) -> None:
-    updated_positions: set[int] = set()
-    try:
-        _update_registration_match_run(
-            run_id,
-            status="running",
-            phase=NOTE_SHEET_CELL_ACTION_REGISTRATION_USER_MATCH,
-            started_at=time.time(),
-            message="正在匹配用户",
-        )
-        with Session(engine) as session:
-            current_user_id = int(current_user_snapshot.get("id") or 0)
-            current_user = User(
-                id=current_user_id,
-                username=str(current_user_snapshot.get("username") or ""),
-                hashed_password="",
-                is_active=True,
-                is_superuser=bool(current_user_snapshot.get("is_superuser")),
-            )
-            document, access, workbook = _get_note_sheet_or_404(
-                session,
-                current_user,
-                sheet_id,
-                required_role="editor",
-                workbook_id=workbook_id,
-            )
-            if _run_independent_registration_background(
-                run_id=run_id, session=session, current_user=current_user,
-                document=document, access=access, workbook=workbook, workbook_id=workbook_id,
-                action=NOTE_SHEET_CELL_ACTION_REGISTRATION_USER_MATCH,
-                use_browser_fallback=use_browser_fallback, sync_attendance=False,
-            ):
-                return
-            if not access.capabilities.can_edit_data or not access.capabilities.can_run_sheet_actions:
-                raise HTTPException(status_code=403, detail="没有执行报名表动作的权限")
-
-            normalized = _normalize_document_json(dict(document.document_json or {}))
-            columns = _normalize_document_columns(normalized)
-            indexes = _find_required_registration_column_indexes(columns, NOTE_SHEET_REGISTRATION_USER_LOOKUP_COLUMNS)
-            rows = [_normalize_sheet_row(row, len(columns)) for row in _extract_document_rows(normalized)]
-            course_name = _get_registration_course_name(document, workbook)
-            registration_shop_id = _resolve_registration_shop_id(session, document, workbook)
-            total_count = _count_registration_user_match_targets(normalized)
-            _update_registration_match_run(run_id, total_count=total_count)
-
-            lookup_user = _load_attendance_user_lookup_provider()
-
-            processed_count = 0
-            skipped_count = 0
-            error_count = 0
-            warning_count = 0
-            matched_count = 0
-            unmatched_count = 0
-
-            def mark_updated(row_position: int) -> None:
-                updated_positions.add(row_position)
-                _update_registration_match_run(run_id, updated_count=len(updated_positions))
-
-            for row_position, source_row in enumerate(rows):
-                if not _is_registration_match_run_current(run_id):
-                    _finish_registration_match_run(run_id, "cancelled", message="用户匹配已停止")
-                    return
-
-                row = list(source_row)
-                if _is_valid_registration_user_id(row[indexes["用户ID"]]):
-                    skipped_count += 1
-                    _update_registration_match_run(run_id, skipped_count=skipped_count)
-                    continue
-                row[indexes["用户ID"]] = ""
-                row[indexes["匹配得分"]] = ""
-
-                names = [
-                    _normalize_sheet_text(row[indexes["姓名"]]),
-                    _normalize_sheet_text(row[indexes["微信昵称"]]),
-                ]
-                phones = [
-                    _strip_legacy_text_prefix(row[indexes["手机号"]]),
-                    _strip_legacy_text_prefix(row[indexes["错误手机号"]]),
-                ]
-                names = [item for item in names if item]
-                phones = [item for item in phones if item and item.lower() != "none"]
-                if not names and not phones:
-                    skipped_count += 1
-                    _update_registration_match_run(run_id, skipped_count=skipped_count)
-                    continue
-
-                before = list(row)
-                try:
-                    user_id, weight = lookup_user(
-                        names,
-                        phones,
-                        course_name=course_name,
-                        course_product_name="",
-                        shop_id=registration_shop_id,
-                        return_mode=1,
-                        session=session,
-                    )
-                    row[indexes["用户ID"]] = _format_registration_match_cell(user_id)
-                    row[indexes["匹配得分"]] = _format_registration_match_cell(weight) if weight is not None else ""
-                    if user_id:
-                        matched_count += 1
-                    elif not use_browser_fallback:
-                        unmatched_count += 1
-                        warning_count += 1
-                    if _save_registration_match_row(
-                        session=session,
-                        sheet_id=sheet_id,
-                        row_position=row_position,
-                        row=row,
-                        current_user_id=current_user_id,
-                        run_id=run_id,
-                    ) or row != before:
-                        mark_updated(row_position)
-
-                    if not user_id and use_browser_fallback:
-                        result_map = _lookup_registration_users_with_attendance_browser(
-                            session,
-                            current_user,
-                            course_name=course_name,
-                            shop_id=registration_shop_id,
-                            items=[{"key": "0", "names": names, "phones": phones}],
-                        )
-                        result = result_map.get("0", {})
-                        row_before_remote = list(row)
-                        result_error = _normalize_sheet_text(result.get("error"))
-                        remote_user_id = _normalize_sheet_text(result.get("user_id"))
-                        if result_error:
-                            row[indexes["匹配得分"]] = result_error
-                            error_count += 1
-                        elif remote_user_id:
-                            row[indexes["用户ID"]] = remote_user_id
-                            row[indexes["匹配得分"]] = "95"
-                            matched_count += 1
-                        else:
-                            unmatched_count += 1
-                            warning_count += 1
-                        if _save_registration_match_row(
-                            session=session,
-                            sheet_id=sheet_id,
-                            row_position=row_position,
-                            row=row,
-                            current_user_id=current_user_id,
-                            run_id=run_id,
-                        ) or row != row_before_remote:
-                            mark_updated(row_position)
-                except Exception as exc:
-                    row[indexes["匹配得分"]] = str(exc.detail if isinstance(exc, HTTPException) else exc)
-                    error_count += 1
-                    if _save_registration_match_row(
-                        session=session,
-                        sheet_id=sheet_id,
-                        row_position=row_position,
-                        row=row,
-                        current_user_id=current_user_id,
-                        run_id=run_id,
-                    ) or row != before:
-                        mark_updated(row_position)
-                finally:
-                    processed_count += 1
-                    _update_registration_match_run(
-                        run_id,
-                        processed_count=processed_count,
-                        skipped_count=skipped_count,
-                        error_count=error_count,
-                        warning_count=warning_count,
-                        message=f"已处理 {processed_count}/{total_count} 行用户匹配",
-                    )
-
-            summary = _build_registration_match_summary(
-                target_count=total_count,
-                updated_count=len(updated_positions),
-                skipped_count=skipped_count,
-                error_count=error_count,
-                warning_count=warning_count,
-                matched_count=matched_count,
-                unmatched_count=unmatched_count,
-            )
-            _finish_registration_match_run(
-                run_id,
-                "completed",
-                message=_format_registration_user_match_message(summary),
-            )
-    except Exception as exc:
-        _finish_registration_match_run(
-            run_id,
-            "failed",
-            message="用户匹配任务失败",
-            error_message=str(exc.detail if isinstance(exc, HTTPException) else exc),
-        )
-
-
-def _run_registration_composite_update_background(
-    *,
-    run_id: str,
-    sheet_id: int,
-    workbook_id: int | None,
-    current_user_snapshot: dict[str, Any],
-    use_browser_fallback: bool,
-) -> None:
-    try:
-        _update_registration_match_run(
-            run_id,
-            status="running",
-            phase=NOTE_SHEET_CELL_ACTION_REGISTRATION_ORDER_MATCH,
-            started_at=time.time(),
-            total_count=3,
-            processed_count=0,
-            message="正在更新订单匹配",
-        )
-        with Session(engine) as session:
-            current_user = User(
-                id=int(current_user_snapshot.get("id") or 0),
-                username=str(current_user_snapshot.get("username") or ""),
-                hashed_password="",
-                is_active=True,
-                is_superuser=bool(current_user_snapshot.get("is_superuser")),
-            )
-            document, access, workbook = _get_note_sheet_or_404(
-                session,
-                current_user,
-                sheet_id,
-                required_role="editor",
-                workbook_id=workbook_id,
-            )
-            if _run_independent_registration_background(
-                run_id=run_id, session=session, current_user=current_user,
-                document=document, access=access, workbook=workbook, workbook_id=workbook_id,
-                action=NOTE_SHEET_CELL_ACTION_REGISTRATION_COMPOSITE_UPDATE,
-                use_browser_fallback=use_browser_fallback, sync_attendance=True,
-            ):
-                return
-            if not access.capabilities.can_edit_data or not access.capabilities.can_run_sheet_actions:
-                raise HTTPException(status_code=403, detail="没有执行报名表动作的权限")
-
-            updated_count = 0
-            skipped_count = 0
-            error_count = 0
-            warning_count = 0
-            attendance_summary = _build_registration_match_summary()
-
-            if not _is_registration_match_run_current(run_id):
-                _finish_registration_match_run(run_id, "cancelled", message="综合更新已停止")
-                return
-            current_document = _normalize_document_json(dict(document.document_json or {}))
-            next_document, order_summary = _update_registration_order_match_document(
-                current_document,
-                session=session,
-                current_user=current_user,
-                use_browser_fallback=use_browser_fallback,
-            )
-            if current_document != next_document:
-                document.document_json = next_document
-                document.version = max(int(document.version or 1), 1) + 1
-                document.updated_by_user_id = current_user.id
-                document.updated_at = time.time()
-                session.add(document)
-                session.commit()
-                session.refresh(document)
-                _broadcast_sheet_resource_update(document)
-            updated_count += order_summary["updated_count"]
-            skipped_count += order_summary["skipped_count"]
-            error_count += order_summary["error_count"]
-            warning_count += order_summary.get("warning_count", 0)
-            _update_registration_match_run(
-                run_id,
-                processed_count=1,
-                updated_count=updated_count,
-                skipped_count=skipped_count,
-                error_count=error_count,
-                warning_count=warning_count,
-                phase=NOTE_SHEET_CELL_ACTION_REGISTRATION_USER_MATCH,
-                message="正在更新用户匹配",
-            )
-
-            if not _is_registration_match_run_current(run_id):
-                _finish_registration_match_run(run_id, "cancelled", message="综合更新已停止")
-                return
-            current_document = _normalize_document_json(dict(document.document_json or {}))
-            next_document, user_summary = _update_registration_user_match_document(
-                current_document,
-                session=session,
-                current_user=current_user,
-                course_name=_get_registration_course_name(document, workbook),
-                shop_id=_resolve_registration_shop_id(session, document, workbook),
-                use_browser_fallback=use_browser_fallback,
-            )
-            if current_document != next_document:
-                document.document_json = next_document
-                document.version = max(int(document.version or 1), 1) + 1
-                document.updated_by_user_id = current_user.id
-                document.updated_at = time.time()
-                session.add(document)
-                session.commit()
-                session.refresh(document)
-                _broadcast_sheet_resource_update(document)
-            updated_count += user_summary["updated_count"]
-            skipped_count += user_summary["skipped_count"]
-            error_count += user_summary["error_count"]
-            warning_count += user_summary.get("warning_count", 0)
-            _update_registration_match_run(
-                run_id,
-                processed_count=2,
-                updated_count=updated_count,
-                skipped_count=skipped_count,
-                error_count=error_count,
-                warning_count=warning_count,
-                phase="registration_attendance_sync",
-                message="正在同步考勤表",
-            )
-
-            if not _is_registration_match_run_current(run_id):
-                _finish_registration_match_run(run_id, "cancelled", message="综合更新已停止")
-                return
-            attendance, attendance_workbook = _resolve_registration_attendance_sheet(session, document, workbook)
-            if attendance is None:
-                skipped_count += 1
-                error_count += 1
-                attendance_summary = _build_registration_match_summary(
-                    skipped_count=1,
-                    error_count=1,
-                )
-                _update_registration_match_run(
-                    run_id,
-                    processed_count=3,
-                    updated_count=updated_count,
-                    skipped_count=skipped_count,
-                    error_count=error_count,
-                    warning_count=warning_count,
-                    message="未找到同工作簿的考勤表",
-                )
-            else:
-                attendance_access = _resolve_sheet_resource_access(
-                    session,
-                    attendance,
-                    current_user,
-                    workbook=attendance_workbook,
-                )
-                if not attendance_access.capabilities.can_edit_data:
-                    raise HTTPException(status_code=403, detail="没有编辑考勤表的权限")
-                registration_document = _normalize_document_json(dict(document.document_json or {}))
-                attendance_document = _normalize_document_json(dict(attendance.document_json or {}))
-                next_attendance_document, attendance_summary = _sync_registration_rows_to_attendance_document(
-                    registration_document,
-                    attendance_document,
-                )
-                if attendance_document != next_attendance_document:
-                    attendance.document_json = next_attendance_document
-                    attendance.version = max(int(attendance.version or 1), 1) + 1
-                    attendance.updated_by_user_id = current_user.id
-                    attendance.updated_at = time.time()
-                    session.add(attendance)
-                    session.commit()
-                updated_count += attendance_summary["updated_count"]
-                skipped_count += attendance_summary["skipped_count"]
-                error_count += attendance_summary["error_count"]
-                warning_count += attendance_summary.get("warning_count", 0)
-                _update_registration_match_run(
-                    run_id,
-                    processed_count=3,
-                    updated_count=updated_count,
-                    skipped_count=skipped_count,
-                    error_count=error_count,
-                    warning_count=warning_count,
-                )
-
-            _finish_registration_match_run(
-                run_id,
-                "completed",
-                message=_format_registration_composite_update_message(order_summary, user_summary, attendance_summary),
-            )
-    except Exception as exc:
-        _finish_registration_match_run(
-            run_id,
-            "failed",
-            message="综合更新任务失败",
-            error_message=str(exc.detail if isinstance(exc, HTTPException) else exc),
-        )
 
 
 def _start_registration_match_run(
@@ -9725,17 +4696,6 @@ def _start_registration_match_run(
     return _serialize_registration_match_run(_get_registration_match_run_snapshot(run_id))
 
 
-_CLOCKIN_LINK_DETECTION_RUN_LOCK = threading.Lock()
-_CLOCKIN_LINK_DETECTION_RUNS: dict[str, dict[str, Any]] = {}
-_CLOCKIN_LINK_DETECTION_ACTIVE_BY_SHEET: dict[int, str] = {}
-_CLOCKIN_LINK_DETECTION_TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
-_CLOCKIN_LINK_DETECTION_ACTIVE_STATUSES = {"pending", "running"}
-
-
-def _is_clockin_link_detection_run_active(run: dict[str, Any] | None) -> bool:
-    return bool(run and run.get("status") in _CLOCKIN_LINK_DETECTION_ACTIVE_STATUSES and not run.get("cancel_requested"))
-
-
 def _serialize_clockin_link_detection_run(
     run: dict[str, Any] | None,
     *,
@@ -9776,211 +4736,6 @@ def _serialize_clockin_link_detection_run(
         warnings=list(run.get("warnings") or []),
         sheet=sheet,
     )
-
-
-def _get_clockin_link_detection_run_snapshot(run_id: str) -> dict[str, Any] | None:
-    with _CLOCKIN_LINK_DETECTION_RUN_LOCK:
-        run = _read_note_sheet_run_state("clockin-link-detection", run_id) or _CLOCKIN_LINK_DETECTION_RUNS.get(run_id)
-        return dict(run) if run else None
-
-
-def _get_active_clockin_link_detection_run_snapshot(sheet_id: int) -> dict[str, Any] | None:
-    return next(
-        (
-            dict(run)
-            for run in _list_note_sheet_run_states("clockin-link-detection")
-            if int(run.get("sheet_id") or 0) == int(sheet_id)
-            and _is_clockin_link_detection_run_active(run)
-        ),
-        None,
-    )
-
-
-def _update_clockin_link_detection_run(run_id: str, **updates: Any) -> dict[str, Any] | None:
-    with _CLOCKIN_LINK_DETECTION_RUN_LOCK:
-        run = _read_note_sheet_run_state("clockin-link-detection", run_id) or _CLOCKIN_LINK_DETECTION_RUNS.get(run_id)
-        if run is None:
-            return None
-        run.update(updates)
-        _CLOCKIN_LINK_DETECTION_RUNS[run_id] = run
-        _write_note_sheet_run_state("clockin-link-detection", run)
-        return dict(run)
-
-
-def _request_cancel_clockin_link_detection_run(run_id: str) -> None:
-    now = time.time()
-    with _CLOCKIN_LINK_DETECTION_RUN_LOCK:
-        run = _read_note_sheet_run_state("clockin-link-detection", run_id) or _CLOCKIN_LINK_DETECTION_RUNS.get(run_id)
-        if run is None or run.get("status") in _CLOCKIN_LINK_DETECTION_TERMINAL_STATUSES:
-            return
-        run["cancel_requested"] = True
-        run["status"] = "cancelled"
-        run["finished_at"] = now
-        run["message"] = "已请求停止并准备重新开始"
-        sheet_id = int(run.get("sheet_id") or 0)
-        if _CLOCKIN_LINK_DETECTION_ACTIVE_BY_SHEET.get(sheet_id) == run_id:
-            _CLOCKIN_LINK_DETECTION_ACTIVE_BY_SHEET.pop(sheet_id, None)
-        _CLOCKIN_LINK_DETECTION_RUNS[run_id] = run
-        _write_note_sheet_run_state("clockin-link-detection", run)
-        if run.get("local_job_id"):
-            try:
-                request_local_job_cancel(str(run["local_job_id"]))
-            except (KeyError, RuntimeError):
-                pass
-
-
-def _is_clockin_link_detection_run_current(run_id: str) -> bool:
-    with _CLOCKIN_LINK_DETECTION_RUN_LOCK:
-        run = _read_note_sheet_run_state("clockin-link-detection", run_id) or _CLOCKIN_LINK_DETECTION_RUNS.get(run_id)
-        if not run or run.get("cancel_requested"):
-            return False
-        return run.get("status") in _CLOCKIN_LINK_DETECTION_ACTIVE_STATUSES
-
-
-def _finish_clockin_link_detection_run(
-    run_id: str,
-    status: str,
-    *,
-    message: str = "",
-    error_message: str | None = None,
-) -> None:
-    now = time.time()
-    with _CLOCKIN_LINK_DETECTION_RUN_LOCK:
-        run = _read_note_sheet_run_state("clockin-link-detection", run_id) or _CLOCKIN_LINK_DETECTION_RUNS.get(run_id)
-        if run is None:
-            return
-        if run.get("status") == "cancelled" and status != "failed":
-            status = "cancelled"
-        run["status"] = status
-        run["finished_at"] = now
-        if message:
-            run["message"] = message
-        if error_message:
-            run["error_message"] = error_message
-        sheet_id = int(run.get("sheet_id") or 0)
-        if _CLOCKIN_LINK_DETECTION_ACTIVE_BY_SHEET.get(sheet_id) == run_id:
-            _CLOCKIN_LINK_DETECTION_ACTIVE_BY_SHEET.pop(sheet_id, None)
-        _CLOCKIN_LINK_DETECTION_RUNS[run_id] = run
-        _write_note_sheet_run_state("clockin-link-detection", run)
-
-
-def _run_clockin_link_detection_background(
-    *,
-    run_id: str,
-    sheet_id: int,
-    workbook_id: int | None,
-    current_user_snapshot: dict[str, Any],
-    provider_id: str,
-    model: str,
-) -> None:
-    try:
-        _update_clockin_link_detection_run(
-            run_id,
-            status="running",
-            phase="read_config",
-            started_at=time.time(),
-            message="正在读取打卡配置",
-        )
-        with Session(engine) as session:
-            current_user = User(
-                id=int(current_user_snapshot.get("id") or 0),
-                username=str(current_user_snapshot.get("username") or ""),
-                hashed_password="",
-                is_active=True,
-                is_superuser=bool(current_user_snapshot.get("is_superuser")),
-            )
-            document, access, workbook = _get_note_sheet_or_404(
-                session,
-                current_user,
-                sheet_id,
-                required_role="editor",
-                workbook_id=workbook_id,
-            )
-            if not access.capabilities.can_edit_data or not access.capabilities.can_run_sheet_actions:
-                raise HTTPException(status_code=403, detail="没有执行打卡链接检测的权限")
-
-            independent_source = _bind_independent_attendance_document(
-                document, sheet_id=sheet_id, workbook_id=workbook_id,
-            )
-            current_document = _normalize_document_json(dict(document.document_json or {}))
-            root_url = _get_effective_defined_name_literal(session, document, workbook, "打卡根目录")
-            if not root_url:
-                raise HTTPException(status_code=400, detail="名称管理器缺少“打卡根目录”")
-            if not root_url.startswith(("http://", "https://")):
-                raise HTTPException(status_code=400, detail="“打卡根目录”不是有效 URL")
-
-            targets = _extract_clockin_detection_targets(current_document)
-            if not targets:
-                raise HTTPException(status_code=400, detail="打卡配置表没有可检测的打卡行")
-            _update_clockin_link_detection_run(
-                run_id,
-                total_count=len(targets),
-                phase="browser_detect",
-                message=f"正在调用 codepc_mf 检测 {len(targets)} 个打卡链接",
-            )
-            if not _is_clockin_link_detection_run_current(run_id):
-                _finish_clockin_link_detection_run(run_id, "cancelled", message="自动检测打卡链接已停止")
-                return
-
-            detection_result = _detect_clockin_links_with_attendance_browser(
-                session,
-                current_user,
-                root_url=root_url,
-                targets=[str(item["target"]) for item in targets],
-                provider_id=provider_id,
-                model=model,
-            )
-            result_items = detection_result.get("results") if isinstance(detection_result.get("results"), list) else []
-            _update_clockin_link_detection_run(
-                run_id,
-                processed_count=len(result_items),
-                results=[dict(item) for item in result_items if isinstance(item, dict)],
-                warnings=[str(item) for item in (detection_result.get("warnings") or [])],
-                phase="write_sheet",
-                message="正在写回打卡配置",
-            )
-            if not _is_clockin_link_detection_run_current(run_id):
-                _finish_clockin_link_detection_run(run_id, "cancelled", message="自动检测打卡链接已停止")
-                return
-
-            next_document, summary = _apply_clockin_link_detection_results(
-                current_document,
-                targets,
-                detection_result,
-            )
-            if independent_source is not None:
-                _replace_independent_attendance_summary_document(
-                    document, independent_source, next_document,
-                    sheet_id=sheet_id, workbook_id=workbook_id,
-                )
-            elif next_document != current_document:
-                document.document_json = next_document
-                document.version = max(int(document.version or 1), 1) + 1
-                document.updated_by_user_id = current_user.id
-                document.updated_at = time.time()
-                session.add(document)
-                session.commit()
-                _broadcast_sheet_resource_update(document)
-            _update_clockin_link_detection_run(
-                run_id,
-                processed_count=len(targets),
-                updated_count=summary["updated_count"],
-                skipped_count=summary["skipped_count"],
-                error_count=summary["error_count"],
-                warning_count=summary["warning_count"],
-                warnings=summary["warnings"],
-            )
-            message = f"自动检测打卡链接完成：写入 {summary['updated_count']} 条"
-            if summary["error_count"]:
-                message += f"，{summary['error_count']} 条异常"
-            _finish_clockin_link_detection_run(run_id, "completed", message=message)
-    except Exception as exc:
-        _finish_clockin_link_detection_run(
-            run_id,
-            "failed",
-            message="自动检测打卡链接失败",
-            error_message=str(exc.detail if isinstance(exc, HTTPException) else exc),
-        )
 
 
 def _start_clockin_link_detection_run(
@@ -10200,32 +4955,6 @@ def _parse_note_sheet_excel_import_json(content: str) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise HTTPException(status_code=502, detail="DeepSeek 返回 JSON 必须是对象")
     return payload
-
-
-def _normalize_import_record_key(value: Any) -> str:
-    return re.sub(r"\s+", "", str(value or "")).lower()
-
-
-def _normalize_excel_import_extra_column_header(value: Any) -> str:
-    header = _normalize_sheet_text(value)
-    header = re.sub(r"[\r\n\t]+", " ", header)
-    header = re.sub(r"\s{2,}", " ", header).strip()
-    return header[:60].strip()
-
-
-def _append_excel_import_extra_column_header(
-    headers: list[str],
-    used_keys: set[str],
-    value: Any,
-) -> None:
-    header = _normalize_excel_import_extra_column_header(value)
-    if not header:
-        return
-    key = _normalize_import_record_key(header)
-    if not key or key in used_keys:
-        return
-    headers.append(header)
-    used_keys.add(key)
 
 
 def _extract_note_sheet_excel_import_extra_columns(
@@ -10775,13 +5504,6 @@ def _run_note_sheet_excel_import_deepseek(
     )
 
 
-def _find_column_index(columns: list[Any], header: str) -> int | None:
-    for index, column in enumerate(columns):
-        if _normalize_sheet_text(column) == header:
-            return index
-    return None
-
-
 def _normalize_table_field_token(value: Any) -> str:
     return re.sub(r"\s+", "", _normalize_sheet_text(value)).lower()
 
@@ -10840,26 +5562,6 @@ def _find_bound_column_index(columns: list[Any], header: str, fallback_index: in
     if fallback_index is not None and 0 <= fallback_index < len(columns):
         return fallback_index
     return None
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def _get_attendance_link_count_field_insert_index(columns: list[Any], field_key: str) -> int:
@@ -11045,14 +5747,6 @@ def _read_attendance_template_skip_course_types(session: Session, target_date: d
     return _normalize_attendance_template_skip_course_types(row.value.get(month_key))
 
 
-
-
-
-
-
-
-
-
 def _build_attendance_template_detail_response(
     session: Session,
     document: SheetDocument,
@@ -11100,17 +5794,6 @@ def _is_attendance_summary_document(session: Session, document: SheetDocument) -
         .where(WorkbookSheetLink.sheet_id.in_(sheet_ref_aliases(document)))
     ).first()
     return link is not None
-
-
-def run_attendance_summary_template_job() -> tuple[int, int]:
-    """Compatibility manual action; monthly scheduling belongs to attendance."""
-    from xlsln.kq5034.engine.client import LocalAttendanceSheetClient
-    from xlsln.kq5034.engine.monthly_courses import ensure_monthly_courses, next_month
-    from backend.core.attendance.workbook_registry import reconcile_monthly_course_registry
-    LocalAttendanceSheetClient()
-    result = ensure_monthly_courses(target_month=next_month(date.today()))
-    reconcile_monthly_course_registry()
-    return len(result["generated"]), len(result["skipped"])
 
 
 def _repair_attendance_summary_cell_meta(document_json: dict[str, Any]) -> tuple[dict[str, Any], bool]:
@@ -11580,76 +6263,6 @@ def _hide_attendance_public_finance_ui(document_json: dict[str, Any]) -> dict[st
     return next_document
 
 
-def _set_header_grid_cell_inline_link(
-    document_json: dict[str, Any],
-    *,
-    row_index: int,
-    column_index: int,
-    text: str,
-    url: str,
-    style: dict[str, Any] | None = None,
-) -> tuple[dict[str, Any], bool]:
-    columns = _normalize_document_columns(document_json)
-    if row_index < 0 or column_index < 0 or column_index >= len(columns):
-        return document_json, False
-
-    next_document = deepcopy(document_json)
-    grid_rows = _extract_document_grid_rows(next_document)
-    if row_index >= len(grid_rows):
-        return next_document, False
-
-    changed = False
-    next_grid_rows = [list(row) if isinstance(row, list) else [] for row in grid_rows]
-    target_row = _normalize_sheet_row(next_grid_rows[row_index], len(columns))
-    source_grid_cell = target_row[column_index]
-    linked_cell = _with_inline_cell_link(text, url)
-    link_style = style or NOTE_SHEET_INLINE_LINK_STYLE
-    if isinstance(linked_cell, dict):
-        source_style = source_grid_cell.get("style") if isinstance(source_grid_cell, dict) else None
-        linked_cell["style"] = {
-            **(source_style if isinstance(source_style, dict) else {}),
-            **link_style,
-        }
-    if target_row[column_index] != linked_cell:
-        target_row[column_index] = linked_cell
-        next_grid_rows[row_index] = target_row
-        next_document = dict(next_document)
-        next_document["grid_rows"] = next_grid_rows
-        changed = True
-
-    entity_rows = _extract_document_entity_rows(next_document)
-    entity_columns = _extract_document_entity_columns(next_document)
-    entity_cells = _extract_document_entity_cells(next_document)
-    if (
-        entity_rows
-        and entity_columns
-        and row_index < len(entity_rows)
-        and column_index < len(entity_columns)
-    ):
-        row_id = _get_document_entity_row_id(entity_rows[row_index])
-        column_id = _get_document_entity_column_id(entity_columns[column_index])
-        if row_id and column_id:
-            next_entity_cells = dict(entity_cells)
-            row_cells = dict(next_entity_cells.get(row_id) or {})
-            source_entry = row_cells.get(column_id)
-            next_entry = dict(source_entry) if isinstance(source_entry, dict) else {}
-            next_entry["value"] = text
-            next_entry["link"] = {"url": url}
-            source_style = next_entry.get("style")
-            next_entry["style"] = {
-                **(source_style if isinstance(source_style, dict) else {}),
-                **link_style,
-            }
-            if next_entry != source_entry:
-                row_cells[column_id] = next_entry
-                next_entity_cells[row_id] = row_cells
-                next_document = dict(next_document)
-                next_document["entity_cells"] = next_entity_cells
-                changed = True
-
-    return next_document, changed
-
-
 def _normalize_attendance_refund_faq_link(document_json: dict[str, Any]) -> dict[str, Any]:
     next_document = deepcopy(document_json)
     columns = _normalize_document_columns(next_document)
@@ -11681,25 +6294,6 @@ def _normalize_attendance_refund_faq_link(document_json: dict[str, Any]) -> dict
         text=NOTE_SHEET_ATTENDANCE_REFUND_FAQ_TEXT,
         url=NOTE_SHEET_ATTENDANCE_REFUND_FAQ_URL,
         style=NOTE_SHEET_ATTENDANCE_REFUND_FAQ_LINK_STYLE,
-    )
-    return next_document if changed else document_json
-
-
-def _normalize_attendance_feedback_link(document_json: dict[str, Any]) -> dict[str, Any]:
-    next_document = deepcopy(document_json)
-    columns = _normalize_document_columns(next_document)
-    total_refund_index = _get_column_index(columns, "总应返款")
-    config_row_index = _normalize_document_data_start_row(next_document) - 1
-    field_row_index = int(next_document.get("field_row_index") or 0)
-    if total_refund_index < 0 or config_row_index < 0 or config_row_index <= field_row_index:
-        return next_document
-
-    next_document, changed = _set_header_grid_cell_inline_link(
-        next_document,
-        row_index=config_row_index,
-        column_index=total_refund_index,
-        text=NOTE_SHEET_ATTENDANCE_FEEDBACK_TEXT,
-        url=NOTE_SHEET_ATTENDANCE_FEEDBACK_URL,
     )
     return next_document if changed else document_json
 
@@ -13385,20 +7979,6 @@ def _organize_attendance_course_scripts(
     return NoteSheetAttendanceCourseScriptOrganizeResponse(moved=moved, skipped=skipped)
 
 
-def _natural_sort_key(value: str) -> tuple[tuple[int, Any], ...]:
-    normalized = value.casefold()
-    parts = NATURAL_SORT_SPLIT_RE.split(normalized)
-    key: list[tuple[int, Any]] = []
-    for part in parts:
-        if not part:
-            continue
-        if part.isdigit():
-            key.append((0, int(part)))
-        else:
-            key.append((1, part))
-    return tuple(key)
-
-
 def _get_column_config(document_json: dict[str, Any], column_index: int, columns: list[Any]) -> dict[str, Any]:
     column_configs = document_json.get("column_configs")
     if not isinstance(column_configs, dict) or column_index < 0 or column_index >= len(columns):
@@ -13456,10 +8036,6 @@ def _build_sort_key(value: Any, value_type: str) -> tuple[int, Any]:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return 0, float(value)
     return 1, _natural_sort_key("" if value is None else str(value).strip())
-
-
-
-
 
 
 def _sort_sheet_document_rows(
@@ -13567,28 +8143,6 @@ def _ensure_workbook_identity(session: Session, workbook: WorkbookDocument) -> i
     )
 
 
-def _require_sheet_numeric_id(document: SheetDocument) -> int:
-    numeric_id = int(document.numeric_id or 0)
-    if numeric_id <= 0:
-        raise HTTPException(status_code=500, detail="表格编号缺失")
-    return numeric_id
-
-
-def _require_workbook_numeric_id(workbook: WorkbookDocument) -> int:
-    numeric_id = int(workbook.numeric_id or 0)
-    if numeric_id <= 0:
-        raise HTTPException(status_code=500, detail="工作簿编号缺失")
-    return numeric_id
-
-
-def _sheet_resource_id(document: SheetDocument) -> str:
-    return sheet_public_id(document)
-
-
-def _workbook_resource_id(workbook: WorkbookDocument) -> str:
-    return workbook_public_id(workbook)
-
-
 def _sheet_link_ref(document: SheetDocument) -> str:
     return _sheet_resource_id(document)
 
@@ -13597,96 +8151,8 @@ def _workbook_link_ref(workbook: WorkbookDocument) -> str:
     return _workbook_resource_id(workbook)
 
 
-def _normalize_resource_role(value: Any) -> Literal["deny", "viewer", "editor", "manager"] | None:
-    role = str(value or "").strip()
-    if role in RESOURCE_ACCESS_ROLE_RANK:
-        return role  # type: ignore[return-value]
-    return None
-
-
-def _build_resource_access(role: str | None) -> NoteSheetResourceAccess:
-    normalized_role = _normalize_resource_role(role) if role else None
-    if normalized_role is None:
-        return NoteSheetResourceAccess(role="none")
-
-    rank = RESOURCE_ACCESS_ROLE_RANK[normalized_role]
-    return NoteSheetResourceAccess(
-        role=normalized_role,
-        capabilities=NoteSheetAccessCapabilities(
-            can_read=rank >= RESOURCE_ACCESS_ROLE_RANK["viewer"],
-            can_use_local_view=rank >= RESOURCE_ACCESS_ROLE_RANK["viewer"],
-            can_edit_data=rank >= RESOURCE_ACCESS_ROLE_RANK["editor"],
-            can_edit_config=rank >= RESOURCE_ACCESS_ROLE_RANK["editor"],
-            can_run_sheet_actions=rank >= RESOURCE_ACCESS_ROLE_RANK["editor"],
-            can_manage_access=rank >= RESOURCE_ACCESS_ROLE_RANK["manager"],
-        ),
-    )
-
-
-def _is_attendance_wjx_data_sheet(document: SheetDocument) -> bool:
-    return (
-        document.scope == "notes"
-        and document.owner_type == ATTENDANCE_WJX_DATA_OWNER_TYPE
-        and document.owner_key == ATTENDANCE_WJX_DATA_OWNER_KEY
-        and document.sheet_key == ATTENDANCE_WJX_DATA_SHEET_KEY
-    )
-
-
-def _apply_sheet_specific_access_capabilities(
-    access: NoteSheetResourceAccess,
-    document: SheetDocument,
-) -> NoteSheetResourceAccess:
-    if (
-        access.capabilities.can_read
-        and not access.capabilities.can_edit_data
-        and _is_attendance_wjx_data_sheet(document)
-    ):
-        access.capabilities.editable_data_columns = list(ATTENDANCE_WJX_DATA_PUBLIC_EDITABLE_COLUMN_INDEXES)
-    return access
-
-
-def _resource_role_allows(role: str | None, required_role: Literal["viewer", "editor", "manager"]) -> bool:
-    normalized_role = _normalize_resource_role(role)
-    if normalized_role is None:
-        return False
-    return RESOURCE_ACCESS_ROLE_RANK[normalized_role] >= RESOURCE_ACCESS_ROLE_RANK[required_role]
-
-
-def _active_sheet_condition():
-    return or_(SheetDocument.deleted_at.is_(None), SheetDocument.deleted_at <= 0)
-
-
 def _deleted_sheet_condition():
     return SheetDocument.deleted_at > 0
-
-
-def _sheet_resource_update_room(sheet_id: int) -> str:
-    return f"resource:sheet:{sheet_id}"
-
-
-def _broadcast_sheet_resource_update(
-    document: SheetDocument,
-    *,
-    mutation_id: str | None = None,
-    client_instance_id: str | None = None,
-    source_kind: str = "system",
-) -> None:
-    message = {
-        "type": "resource-updated",
-        "resource_type": "sheet",
-        "resource_id": str(_require_sheet_numeric_id(document)),
-        "version": int(document.version or 1),
-        "updated_at": float(document.updated_at or time.time()),
-        "updated_by_user_id": document.updated_by_user_id,
-        "mutation_id": mutation_id,
-        "client_instance_id": client_instance_id,
-        "source_kind": source_kind,
-    }
-    try:
-        anyio.from_thread.run(ws_manager.broadcast, _sheet_resource_update_room(_require_sheet_numeric_id(document)), message)
-    except RuntimeError:
-        # No active AnyIO worker context, which can happen in unit tests or direct script calls.
-        pass
 
 
 def _check_sheet_base_version(document: SheetDocument, base_version: int | None) -> None:
@@ -13694,47 +8160,8 @@ def _check_sheet_base_version(document: SheetDocument, base_version: int | None)
         raise HTTPException(status_code=409, detail="工作表数据已由其他页面或系统任务更新，请刷新后重试")
 
 
-def _active_workbook_condition():
-    return or_(WorkbookDocument.deleted_at.is_(None), WorkbookDocument.deleted_at <= 0)
-
-
 def _deleted_workbook_condition():
     return WorkbookDocument.deleted_at > 0
-
-
-def _highest_resource_role(left: str | None, right: str | None) -> str | None:
-    left_role = _normalize_resource_role(left) if left else None
-    right_role = _normalize_resource_role(right) if right else None
-    if left_role is None:
-        return right_role
-    if right_role is None:
-        return left_role
-    return left_role if RESOURCE_ACCESS_ROLE_RANK[left_role] >= RESOURCE_ACCESS_ROLE_RANK[right_role] else right_role
-
-
-def _build_resource_subject_key(subject_type: str, subject_user_id: int | None = None) -> str:
-    if subject_type == RESOURCE_ACCESS_SUBJECT_ANONYMOUS:
-        return RESOURCE_ACCESS_SUBJECT_ANONYMOUS
-    if subject_type == RESOURCE_ACCESS_SUBJECT_USER and subject_user_id is not None:
-        return f"user:{subject_user_id}"
-    raise HTTPException(status_code=400, detail="非法权限主体")
-
-
-def _current_user_subject_keys(current_user: User | None) -> list[str]:
-    if current_user is None:
-        return [RESOURCE_ACCESS_SUBJECT_ANONYMOUS]
-    return [
-        _build_resource_subject_key(RESOURCE_ACCESS_SUBJECT_USER, current_user.id),
-        RESOURCE_ACCESS_SUBJECT_ANONYMOUS,
-    ]
-
-
-def _fetch_resource_grants(session: Session, resource_type: str, resource_id: str) -> list[ResourceAccessGrant]:
-    return list(session.exec(
-        select(ResourceAccessGrant)
-        .where(ResourceAccessGrant.resource_type == resource_type)
-        .where(ResourceAccessGrant.resource_id == resource_id)
-    ).all())
 
 
 def _delete_resource_access_grants(
@@ -13795,90 +8222,6 @@ def _get_sheet_ids_owned_only_by_workbook(
     ]
 
 
-def _resolve_subject_grant_role(
-    grants: list[ResourceAccessGrant],
-    current_user: User | None,
-) -> str | None:
-    grant_map = {grant.subject_key: grant for grant in grants}
-    for subject_key in _current_user_subject_keys(current_user):
-        grant = grant_map.get(subject_key)
-        if grant is not None:
-            return _normalize_resource_role(grant.role)
-    return None
-
-
-def _get_workbooks_for_sheet(session: Session, document: SheetDocument) -> list[WorkbookDocument]:
-    links = session.exec(
-        select(WorkbookSheetLink).where(WorkbookSheetLink.sheet_id.in_(sheet_ref_aliases(document)))
-    ).all()
-    workbook_ids = [link.workbook_id for link in links]
-    if not workbook_ids:
-        return []
-    workbook_map = load_workbooks_by_refs(session, workbook_ids)
-    return list({str(workbook.id): workbook for workbook in workbook_map.values()}.values())
-
-
-def _get_workbook_by_numeric_id_or_404(
-    session: Session,
-    workbook_id: int,
-    *,
-    include_deleted: bool = False,
-) -> WorkbookDocument:
-    query = select(WorkbookDocument).where(WorkbookDocument.numeric_id == workbook_id)
-    if not include_deleted:
-        query = query.where(_active_workbook_condition())
-    workbook = session.exec(query).first()
-    if workbook is None:
-        from backend.core.attendance.workbook_registry import reconcile_monthly_course_registry
-        reconcile_monthly_course_registry()
-        workbook = session.exec(query).first()
-    if workbook is None:
-        raise HTTPException(status_code=404, detail="工作簿不存在")
-    return workbook
-
-
-def _get_sheet_by_numeric_id_or_404(
-    session: Session,
-    sheet_id: int,
-    *,
-    include_deleted: bool = False,
-    include_document_json: bool = True,
-) -> SheetDocument:
-    query = select(SheetDocument).where(SheetDocument.numeric_id == sheet_id)
-    if not include_document_json:
-        query = query.options(
-            load_only(
-                SheetDocument.id,
-                SheetDocument.numeric_id,
-                SheetDocument.legacy_id,
-                SheetDocument.scope,
-                SheetDocument.owner_type,
-                SheetDocument.owner_key,
-                SheetDocument.sheet_key,
-                SheetDocument.title,
-                SheetDocument.engine,
-                SheetDocument.version,
-                SheetDocument.owner_user_id,
-                SheetDocument.created_by_user_id,
-                SheetDocument.updated_by_user_id,
-                SheetDocument.created_at,
-                SheetDocument.updated_at,
-                SheetDocument.deleted_at,
-                SheetDocument.deleted_by_user_id,
-            ),
-        )
-    if not include_deleted:
-        query = query.where(_active_sheet_condition())
-    document = session.exec(query).first()
-    if document is None:
-        from backend.core.attendance.workbook_registry import reconcile_monthly_course_registry
-        reconcile_monthly_course_registry()
-        document = session.exec(query).first()
-    if document is None or document.scope != "notes":
-        raise HTTPException(status_code=404, detail="表格不存在")
-    return document
-
-
 def _serialize_sheet_detail_from_page_snapshot(
     document: SheetDocument,
     snapshot: SheetPageSnapshot,
@@ -13910,273 +8253,8 @@ def _serialize_sheet_detail_from_page_snapshot(
     )
 
 
-def _prewarm_default_sheet_page_snapshot(
-    session: Session,
-    document: SheetDocument,
-    *,
-    access: NoteSheetResourceAccess,
-    workbook: WorkbookDocument | None,
-    current_user: User | None,
-    document_json: dict[str, Any] | None = None,
-) -> None:
-    if not _is_sheet_page_snapshot_enabled(document):
-        return
-    if document_json is not None:
-        attributes.set_committed_value(document, "document_json", dict(document_json))
-    with contextlib.suppress(Exception):
-        payload = _build_note_sheet_detail_payload(
-            session,
-            document,
-            access=access,
-            workbook=workbook,
-            current_user=current_user,
-            page=1,
-            page_size=None,
-            paginate=None,
-            include_workbook_context=False,
-        )
-        _store_sheet_page_snapshot(
-            session,
-            document,
-            workbook=workbook,
-            page=1,
-            page_size=None,
-            paginate=None,
-            include_workbook_context=False,
-            payload=payload,
-        )
-
-
-def backfill_default_sheet_page_snapshots(
-    session: Session,
-    *,
-    sheet_ids: list[int] | None = None,
-    limit: int = 20,
-    min_document_json_bytes: int = 1_000_000,
-    include_existing: bool = False,
-) -> dict[str, Any]:
-    safe_limit = max(1, min(int(limit or 20), 200))
-    query = (
-        select(SheetDocument)
-        .where(SheetDocument.scope == "notes")
-        .where(_active_sheet_condition())
-        .where(SheetDocument.sheet_key != "attendance")
-        .order_by(SheetDocument.updated_at.desc(), SheetDocument.numeric_id.desc())
-        .limit(safe_limit)
-    )
-    if sheet_ids:
-        query = query.where(SheetDocument.numeric_id.in_([int(item) for item in sheet_ids]))
-    elif min_document_json_bytes > 0:
-        query = query.where(func.length(SheetDocument.document_json) >= int(min_document_json_bytes))
-
-    documents = session.exec(query).all()
-    access = NoteSheetResourceAccess(role="manager", capabilities=NoteSheetAccessCapabilities(
-        can_read=True,
-        can_edit_metadata=True,
-        can_edit_data=True,
-        can_edit_config=True,
-        can_run_sheet_actions=True,
-        can_manage_access=True,
-    ))
-    processed: list[dict[str, Any]] = []
-    skipped: list[dict[str, Any]] = []
-    created = 0
-    refreshed = 0
-
-    for document in documents:
-        if not _is_sheet_page_snapshot_enabled(document):
-            skipped.append({"sheet_id": document.numeric_id, "reason": "snapshot_disabled"})
-            continue
-        document_json = dict(document.document_json or {})
-        paginate_enabled, _page_size = _get_document_pagination_settings(document_json)
-        if not paginate_enabled:
-            skipped.append({"sheet_id": document.numeric_id, "reason": "pagination_disabled"})
-            continue
-
-        workbooks = _get_workbooks_for_sheet(session, document)
-        workbook_targets: list[WorkbookDocument | None] = workbooks or [None]
-        sheet_created = 0
-        sheet_refreshed = 0
-        for workbook in workbook_targets:
-            existing = _get_sheet_page_snapshot(
-                session,
-                document,
-                workbook=workbook,
-                page=1,
-                page_size=None,
-                paginate=None,
-                include_workbook_context=False,
-            )
-            if existing is not None and not include_existing:
-                continue
-            _prewarm_default_sheet_page_snapshot(
-                session,
-                document,
-                access=access,
-                workbook=workbook,
-                current_user=None,
-                document_json=document_json,
-            )
-            if existing is None:
-                sheet_created += 1
-            else:
-                sheet_refreshed += 1
-
-        created += sheet_created
-        refreshed += sheet_refreshed
-        processed.append({
-            "sheet_id": document.numeric_id,
-            "title": document.title,
-            "workbook_count": len(workbook_targets),
-            "created": sheet_created,
-            "refreshed": sheet_refreshed,
-        })
-
-    return {
-        "candidate_count": len(documents),
-        "processed": processed,
-        "skipped": skipped,
-        "created": created,
-        "refreshed": refreshed,
-    }
-
-
-def _is_superuser_or_user_id(current_user: User | None, *user_ids: int | None) -> bool:
-    if current_user is None:
-        return False
-    if current_user.is_superuser:
-        return True
-    return any(user_id == current_user.id for user_id in user_ids if user_id is not None)
-
-
-def _is_workbook_resource_principal(current_user: User | None, workbook: WorkbookDocument) -> bool:
-    return _is_superuser_or_user_id(
-        current_user,
-        workbook.owner_user_id,
-        workbook.created_by_user_id,
-    )
-
-
-def _sheet_owner_key_user_id(document: SheetDocument) -> int | None:
-    if document.owner_type != "user":
-        return None
-    try:
-        return int(str(document.owner_key).strip())
-    except (TypeError, ValueError):
-        return None
-
-
-def _is_sheet_resource_principal(current_user: User | None, document: SheetDocument) -> bool:
-    return _is_superuser_or_user_id(
-        current_user,
-        document.owner_user_id,
-        document.created_by_user_id,
-        _sheet_owner_key_user_id(document),
-    )
-
-
-def _resolve_workbook_resource_access(
-    session: Session,
-    workbook: WorkbookDocument,
-    current_user: User | None,
-) -> NoteSheetResourceAccess:
-    if _is_workbook_resource_principal(current_user, workbook):
-        return _build_resource_access("manager")
-
-    role = _resolve_subject_grant_role(
-        _fetch_resource_grants(session, RESOURCE_TYPE_WORKBOOK, _workbook_resource_id(workbook)),
-        current_user,
-    )
-    return _build_resource_access(role)
-
-
-def _resolve_sheet_resource_access(
-    session: Session,
-    document: SheetDocument,
-    current_user: User | None,
-    *,
-    workbook: WorkbookDocument | None = None,
-    workbook_access: NoteSheetResourceAccess | None = None,
-) -> NoteSheetResourceAccess:
-    if _is_sheet_resource_principal(current_user, document):
-        return _apply_sheet_specific_access_capabilities(_build_resource_access("manager"), document)
-    if workbook is not None and _is_workbook_resource_principal(current_user, workbook):
-        return _apply_sheet_specific_access_capabilities(_build_resource_access("manager"), document)
-    if workbook is None and any(
-        _is_workbook_resource_principal(current_user, item)
-        for item in _get_workbooks_for_sheet(session, document)
-    ):
-        return _apply_sheet_specific_access_capabilities(_build_resource_access("manager"), document)
-
-    direct_role = _resolve_subject_grant_role(
-        _fetch_resource_grants(session, RESOURCE_TYPE_SHEET, _sheet_resource_id(document)),
-        current_user,
-    )
-    if direct_role == "deny":
-        return _apply_sheet_specific_access_capabilities(_build_resource_access(direct_role), document)
-
-    inherited_role: str | None = None
-    if workbook is not None:
-        inherited_role = (
-            workbook_access.role
-            if workbook_access is not None
-            else _resolve_workbook_resource_access(session, workbook, current_user).role
-        )
-    else:
-        for candidate in _get_workbooks_for_sheet(session, document):
-            candidate_access = _resolve_workbook_resource_access(session, candidate, current_user)
-            inherited_role = _highest_resource_role(inherited_role, candidate_access.role)
-    return _apply_sheet_specific_access_capabilities(_build_resource_access(
-        _highest_resource_role(direct_role, inherited_role),
-    ), document)
-
-
-def _require_resource_access(
-    access: NoteSheetResourceAccess,
-    required_role: Literal["viewer", "editor", "manager"],
-) -> None:
-    if not _resource_role_allows(access.role, required_role):
-        raise HTTPException(status_code=403, detail="没有该资源权限")
-
-
 def _require_note_sheets_feature(session: Session, current_user: User) -> None:
     ensure_feature_access(session, feature_key="notes.sheets", current_user=current_user)
-
-
-def _get_note_sheet_or_404(
-    session: Session,
-    current_user: User | None,
-    sheet_id: int,
-    *,
-    required_role: Literal["viewer", "editor", "manager"] = "viewer",
-    workbook_id: int | None = None,
-    include_document_json: bool = True,
-    timings: list[tuple[str, float]] | None = None,
-) -> tuple[SheetDocument, NoteSheetResourceAccess, WorkbookDocument | None]:
-    checkpoint = time.perf_counter()
-    document = _get_sheet_by_numeric_id_or_404(
-        session,
-        sheet_id,
-        include_document_json=include_document_json,
-    )
-    checkpoint = _record_note_sheet_timing(timings, checkpoint, "resolve_sheet")
-    workbook = _get_workbook_by_numeric_id_or_404(session, workbook_id) if workbook_id is not None else None
-    checkpoint = _record_note_sheet_timing(timings, checkpoint, "resolve_workbook")
-    if workbook is not None:
-        link = session.exec(
-            select(WorkbookSheetLink)
-            .where(WorkbookSheetLink.workbook_id.in_(workbook_ref_aliases(workbook)))
-            .where(WorkbookSheetLink.sheet_id.in_(sheet_ref_aliases(document)))
-        ).first()
-        if link is None:
-            raise HTTPException(status_code=404, detail="工作簿中不存在该工作表")
-    checkpoint = _record_note_sheet_timing(timings, checkpoint, "resolve_link")
-
-    access = _resolve_sheet_resource_access(session, document, current_user, workbook=workbook)
-    checkpoint = _record_note_sheet_timing(timings, checkpoint, "resolve_access")
-    _require_resource_access(access, required_role)
-    _record_note_sheet_timing(timings, checkpoint, "resolve_require")
-    return document, access, workbook
 
 
 def _get_optional_trusted_device(
@@ -14247,337 +8325,11 @@ def _get_workbook_or_404(
     return workbook, access
 
 
-def _list_workbook_refs_for_sheet_ids(
-    session: Session,
-    sheet_ids: list[str],
-    current_user: User | None,
-    *,
-    include_deleted: bool = False,
-    sheet_map: dict[str, SheetDocument] | None = None,
-) -> dict[str, list[WorkbookRefItem]]:
-    if not sheet_ids:
-        return {}
-
-    if sheet_map is None:
-        sheet_map = _load_sheet_summaries_by_refs(session, sheet_ids, include_deleted=include_deleted)
-    unique_sheets = {str(sheet.id): sheet for sheet in sheet_map.values()}.values()
-    sheet_refs = sorted({ref for sheet in unique_sheets for ref in sheet_ref_aliases(sheet)})
-    if not sheet_refs:
-        return {sheet_id: [] for sheet_id in sheet_ids}
-    links = session.exec(
-        select(WorkbookSheetLink)
-        .where(WorkbookSheetLink.sheet_id.in_(sheet_refs))
-        .order_by(WorkbookSheetLink.order_index, WorkbookSheetLink.created_at)
-    ).all()
-    if not links:
-        return {}
-
-    workbook_ids = sorted({link.workbook_id for link in links})
-    workbook_map = load_workbooks_by_refs(session, workbook_ids, include_deleted=include_deleted)
-    workbook_readable_cache: dict[str, bool] = {}
-
-    result: dict[str, list[WorkbookRefItem]] = {sheet_id: [] for sheet_id in sheet_ids}
-    for link in links:
-        workbook = workbook_map.get(str(link.workbook_id))
-        sheet = sheet_map.get(str(link.sheet_id))
-        if workbook is None or sheet is None:
-            continue
-        workbook_key = str(workbook.id)
-        can_read_workbook = workbook_readable_cache.get(workbook_key)
-        if can_read_workbook is None:
-            can_read_workbook = _resolve_workbook_resource_access(
-                session,
-                workbook,
-                current_user,
-            ).capabilities.can_read
-            workbook_readable_cache[workbook_key] = can_read_workbook
-        if not can_read_workbook:
-            continue
-        result.setdefault(str(sheet.id), []).append(
-            WorkbookRefItem(id=_require_workbook_numeric_id(workbook), title=workbook.title),
-        )
-    return result
-
-
-def _list_parent_workbook_ids_for_sheet_ids(
-    session: Session,
-    sheet_ids: list[str],
-    *,
-    include_deleted: bool = False,
-) -> dict[str, int]:
-    if not sheet_ids:
-        return {}
-
-    sheet_map = load_sheets_by_refs(session, sheet_ids, include_deleted=include_deleted)
-    unique_sheets = {str(sheet.id): sheet for sheet in sheet_map.values()}.values()
-    sheet_refs = sorted({ref for sheet in unique_sheets for ref in sheet_ref_aliases(sheet)})
-    if not sheet_refs:
-        return {}
-    links = session.exec(
-        select(WorkbookSheetLink)
-        .where(WorkbookSheetLink.sheet_id.in_(sheet_refs))
-        .order_by(WorkbookSheetLink.order_index, WorkbookSheetLink.created_at)
-    ).all()
-    if not links:
-        return {}
-
-    workbook_map = load_workbooks_by_refs(session, sorted({link.workbook_id for link in links}), include_deleted=include_deleted)
-    result: dict[str, int] = {}
-    for link in links:
-        sheet = sheet_map.get(str(link.sheet_id))
-        workbook = workbook_map.get(str(link.workbook_id))
-        if sheet is None or workbook is None:
-            continue
-        result.setdefault(str(sheet.id), _require_workbook_numeric_id(workbook))
-    return result
-
-
-def _get_parent_workbook_id_for_sheet(session: Session, document: SheetDocument) -> int | None:
-    return _list_parent_workbook_ids_for_sheet_ids(session, [document.id]).get(str(document.id))
-
-
-def _get_sheet_workbook_context(
-    session: Session,
-    document: SheetDocument,
-    current_user: User | None,
-    *,
-    workbook: WorkbookDocument | None = None,
-    include_workbook_context: bool = True,
-) -> tuple[list[WorkbookRefItem], int | None]:
-    if not include_workbook_context:
-        if workbook is None:
-            return [], None
-        numeric_workbook_id = _require_workbook_numeric_id(workbook)
-        return [WorkbookRefItem(id=numeric_workbook_id, title=workbook.title)], numeric_workbook_id
-
-    sheet_refs = sheet_ref_aliases(document)
-    if not sheet_refs:
-        return [], _require_workbook_numeric_id(workbook) if workbook is not None else None
-
-    links = session.exec(
-        select(WorkbookSheetLink)
-        .where(WorkbookSheetLink.sheet_id.in_(sheet_refs))
-        .order_by(WorkbookSheetLink.order_index, WorkbookSheetLink.created_at)
-    ).all()
-    parent_workbook_id = _require_workbook_numeric_id(workbook) if workbook is not None else None
-    if not links:
-        return [], parent_workbook_id
-
-    workbook_map = load_workbooks_by_refs(session, sorted({link.workbook_id for link in links}))
-    workbook_readable_cache: dict[str, bool] = {}
-    workbook_items: list[WorkbookRefItem] = []
-    seen_workbook_ids: set[int] = set()
-    for link in links:
-        linked_workbook = workbook_map.get(str(link.workbook_id))
-        if linked_workbook is None:
-            continue
-        numeric_workbook_id = _require_workbook_numeric_id(linked_workbook)
-        if parent_workbook_id is None:
-            parent_workbook_id = numeric_workbook_id
-        workbook_key = str(linked_workbook.id)
-        can_read_workbook = workbook_readable_cache.get(workbook_key)
-        if can_read_workbook is None:
-            can_read_workbook = _resolve_workbook_resource_access(
-                session,
-                linked_workbook,
-                current_user,
-            ).capabilities.can_read
-            workbook_readable_cache[workbook_key] = can_read_workbook
-        if numeric_workbook_id in seen_workbook_ids:
-            continue
-        # Generated attendance sheets are intentionally public (anonymous
-        # viewer). Their parent course workbook title is intrinsic course
-        # metadata for the sheet, so it must stay available even when the
-        # viewer has no read access to the workbook itself.
-        if not can_read_workbook and not is_generated_attendance_sheet(document):
-            continue
-        seen_workbook_ids.add(numeric_workbook_id)
-        workbook_items.append(WorkbookRefItem(id=numeric_workbook_id, title=linked_workbook.title))
-    return workbook_items, parent_workbook_id
-
-
-def _serialize_sheet_summary(
-    document: SheetDocument,
-    *,
-    workbook_items: list[WorkbookRefItem] | None = None,
-    parent_workbook_id: int | None = None,
-    access: NoteSheetResourceAccess | None = None,
-) -> dict[str, Any]:
-    return {
-        "id": _require_sheet_numeric_id(document),
-        "title": document.title,
-        "engine": document.engine,
-        "scope": document.scope,
-        "version": int(document.version or 1),
-        "owner_user_id": document.owner_user_id,
-        "created_by_user_id": document.created_by_user_id,
-        "updated_by_user_id": document.updated_by_user_id,
-        "created_at": _serialize_sheet_timestamp(document.created_at),
-        "updated_at": _serialize_sheet_timestamp(document.updated_at),
-        "deleted_at": document.deleted_at,
-        "deleted_by_user_id": document.deleted_by_user_id,
-        "parent_workbook_id": parent_workbook_id,
-        "workbook_items": workbook_items or [],
-        "access": access,
-    }
-
-
-def _serialize_sheet_timestamp(value: Any) -> float:
-    if value in (None, ""):
-        return 0.0
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        pass
-    if isinstance(value, str):
-        normalized = value.strip().replace("T", " ")
-        for pattern in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
-            try:
-                return datetime.strptime(normalized, pattern).timestamp()
-            except ValueError:
-                continue
-    return 0.0
-
-
-def _serialize_sheet_detail(
-    document: SheetDocument,
-    *,
-    workbook_items: list[WorkbookRefItem] | None = None,
-    parent_workbook_id: int | None = None,
-    document_json: dict[str, Any] | None = None,
-    pagination: NoteSheetPaginationResponse | None = None,
-    access: NoteSheetResourceAccess | None = None,
-    defined_names_context: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    return {
-        **_serialize_sheet_summary(
-            document,
-            workbook_items=workbook_items,
-            parent_workbook_id=parent_workbook_id,
-            access=access,
-        ),
-        "owner_type": document.owner_type,
-        "owner_key": document.owner_key,
-        "sheet_key": document.sheet_key,
-        "version": int(document.version or 1),
-        "document_json": dict(document_json if document_json is not None else (document.document_json or {})),
-        "pagination": pagination,
-        "defined_names_context": defined_names_context,
-    }
-
-
-def _record_note_sheet_timing(
-    timings: list[tuple[str, float]] | None,
-    previous: float,
-    name: str,
-) -> float:
-    now = time.perf_counter()
-    if timings is not None:
-        timings.append((name, (now - previous) * 1000))
-    return now
-
-
 def _format_note_sheet_server_timing(timings: list[tuple[str, float]]) -> str:
     return ", ".join(
         f"{name};dur={duration_ms:.1f}"
         for name, duration_ms in timings
     )
-
-
-def _build_note_sheet_detail_payload(
-    session: Session,
-    document: SheetDocument,
-    *,
-    access: NoteSheetResourceAccess,
-    workbook: WorkbookDocument | None,
-    current_user: User | None,
-    page: int = 1,
-    page_size: int | None = None,
-    paginate: bool | None = None,
-    include_workbook_context: bool = True,
-    timings: list[tuple[str, float]] | None = None,
-) -> dict[str, Any]:
-    checkpoint = time.perf_counter()
-    _sync_attendance_questionnaire_sheet_document_if_needed(session, document)
-    checkpoint = _record_note_sheet_timing(timings, checkpoint, "sync")
-    stored_document = _ensure_sheet_document_identity_persisted(session, document)
-    checkpoint = _record_note_sheet_timing(timings, checkpoint, "identity")
-    stored_document = _normalize_registration_sheet_header_persisted(session, document, stored_document)
-    checkpoint = _record_note_sheet_timing(timings, checkpoint, "registration")
-    stored_document = _normalize_attendance_dual_clockin_refund_formulas_persisted(session, document, stored_document)
-    checkpoint = _record_note_sheet_timing(timings, checkpoint, "dual")
-    stored_document = _normalize_attendance_managed_refund_formulas_persisted(session, document, stored_document)
-    checkpoint = _record_note_sheet_timing(timings, checkpoint, "managed")
-    workbook_items, parent_workbook_id = _get_sheet_workbook_context(
-        session,
-        document,
-        current_user,
-        workbook=workbook,
-        include_workbook_context=include_workbook_context,
-    )
-    checkpoint = _record_note_sheet_timing(timings, checkpoint, "workbook")
-    full_document = dict(stored_document)
-    full_document, _header_link_count = _apply_course_attendance_header_links_for_response(session, document, full_document)
-    if _header_link_count:
-        full_document = _normalize_document_json(full_document)
-    checkpoint = _record_note_sheet_timing(timings, checkpoint, "links")
-    # A/B/C attendance cell styles are Step3 output. Read paths must preserve
-    # the persisted styles instead of deriving colors from progress text.
-    document_paginate_enabled, document_page_size = _get_normalized_document_pagination_settings(full_document)
-    effective_paginate = document_paginate_enabled if paginate is None else paginate
-
-    if effective_paginate:
-        page_document, pagination = _build_paged_document(
-            full_document,
-            page=page,
-            page_size=page_size if page_size is not None else document_page_size,
-            assume_normalized=True,
-        )
-    else:
-        page_document = full_document
-        pagination = None
-    checkpoint = _record_note_sheet_timing(timings, checkpoint, "paginate")
-
-    defined_names_context = _build_sheet_defined_names_context(
-        session,
-        document,
-        workbook,
-    )
-    checkpoint = _record_note_sheet_timing(timings, checkpoint, "names")
-    return _serialize_sheet_detail(
-        document,
-        workbook_items=workbook_items,
-        parent_workbook_id=parent_workbook_id,
-        document_json=page_document,
-        pagination=pagination,
-        access=access,
-        defined_names_context=defined_names_context,
-    )
-
-
-def _build_sheet_defined_names_context(
-    session: Session,
-    document: SheetDocument,
-    workbook: WorkbookDocument | None,
-) -> dict[str, Any] | None:
-    if workbook is None:
-        return None
-    workbook_names = _get_workbook_defined_names(session, workbook)
-    worksheet_names = _get_sheet_defined_names(dict(document.document_json or {}))
-    return {
-        "workbook_id": _require_workbook_numeric_id(workbook),
-        "sheet_id": _require_sheet_numeric_id(document),
-        "sheet_version": int(document.version or 1),
-        "workbook": workbook_names,
-        "worksheet": worksheet_names,
-        "worksheets": [{
-            "sheet_id": _require_sheet_numeric_id(document),
-            "sheet_title": document.title or "未命名工作表",
-            "sheet_version": int(document.version or 1),
-            "names": worksheet_names,
-        }],
-        "effective": _merge_effective_defined_names(workbook_names, worksheet_names),
-    }
 
 
 def _parse_table_cell_reference(cell: str) -> tuple[int, int]:
@@ -14613,605 +8365,6 @@ def _table_row_to_mapping(
     for column_index, column in enumerate(columns):
         item[str(column)] = values[column_index] if column_index < len(values) else ""
     return item
-
-
-def _split_formula_top_level(value: str, separator: str) -> list[str]:
-    parts: list[str] = []
-    current: list[str] = []
-    depth = 0
-    in_string = False
-    index = 0
-    while index < len(value):
-        char = value[index]
-        if char == '"':
-            current.append(char)
-            if in_string and index + 1 < len(value) and value[index + 1] == '"':
-                current.append(value[index + 1])
-                index += 2
-                continue
-            in_string = not in_string
-            index += 1
-            continue
-        if not in_string:
-            if char == "(":
-                depth += 1
-            elif char == ")":
-                depth = max(depth - 1, 0)
-            elif char == separator and depth == 0:
-                parts.append("".join(current).strip())
-                current = []
-                index += 1
-                continue
-        current.append(char)
-        index += 1
-    parts.append("".join(current).strip())
-    return parts
-
-
-def _split_formula_top_level_operators(value: str, operators: set[str]) -> tuple[list[str], list[str]]:
-    parts: list[str] = []
-    found_operators: list[str] = []
-    current: list[str] = []
-    depth = 0
-    in_string = False
-    for index, char in enumerate(value):
-        if char == '"':
-            in_string = not in_string
-        if not in_string:
-            if char == "(":
-                depth += 1
-            elif char == ")":
-                depth = max(depth - 1, 0)
-            elif char in operators and depth == 0 and current:
-                if char in "+-":
-                    previous = value[index - 1] if index > 0 else ""
-                    if previous in "+-*/(":
-                        current.append(char)
-                        continue
-                parts.append("".join(current).strip())
-                found_operators.append(char)
-                current = []
-                continue
-        current.append(char)
-    if found_operators:
-        parts.append("".join(current).strip())
-    return parts, found_operators
-
-
-def _strip_formula_outer_parentheses(value: str) -> str:
-    text = value.strip()
-    while text.startswith("(") and text.endswith(")"):
-        depth = 0
-        in_string = False
-        balanced_outer = True
-        for index, char in enumerate(text):
-            if char == '"':
-                in_string = not in_string
-                continue
-            if in_string:
-                continue
-            if char == "(":
-                depth += 1
-            elif char == ")":
-                depth -= 1
-                if depth == 0 and index != len(text) - 1:
-                    balanced_outer = False
-                    break
-        if not balanced_outer or depth != 0:
-            return text
-        text = text[1:-1].strip()
-    return text
-
-
-def _split_formula_args(value: str) -> list[str]:
-    return _split_formula_top_level(value, ",")
-
-
-def _parse_formula_function(value: str) -> tuple[str, list[str]] | None:
-    match = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)\s*$", value, re.S)
-    if not match:
-        return None
-    return match.group(1).upper(), _split_formula_args(match.group(2))
-
-
-
-
-def _format_formula_number(value: float) -> int | float:
-    rounded = round(value)
-    if abs(value - rounded) < 1e-9:
-        return int(rounded)
-    return value
-
-
-def _parse_formula_string_literal(value: str) -> str | None:
-    text = value.strip()
-    if len(text) < 2 or not (text.startswith('"') and text.endswith('"')):
-        return None
-    return text[1:-1].replace('""', '"')
-
-
-def _parse_table_formula_range_reference(value: str) -> tuple[int, int, int, int] | None:
-    match = re.match(
-        r"^\s*\$?([A-Za-z]{1,3})\$?(\d+)\s*:\s*\$?([A-Za-z]{1,3})\$?(\d+)\s*$",
-        value,
-    )
-    if not match:
-        return None
-    start_column = _excel_column_index(match.group(1))
-    end_column = _excel_column_index(match.group(3))
-    if start_column is None or end_column is None:
-        return None
-    start_row = int(match.group(2)) - 1
-    end_row = int(match.group(4)) - 1
-    return (
-        min(start_row, end_row),
-        min(start_column, end_column),
-        max(start_row, end_row),
-        max(start_column, end_column),
-    )
-
-
-def _get_formula_defined_name_cache(cache: dict[tuple[int, int], Any]) -> dict[str, Any]:
-    value = cache.get(FORMULA_DEFINED_NAME_CACHE_KEY)
-    if isinstance(value, dict):
-        return value
-    value = {}
-    cache[FORMULA_DEFINED_NAME_CACHE_KEY] = value
-    return value
-
-
-def _get_formula_grid_cell(
-    grid_rows: list[list[Any]],
-    row_index: int,
-    column_index: int,
-    cache: dict[tuple[int, int], Any],
-    defined_names: dict[str, str] | None = None,
-) -> Any:
-    if row_index < 0 or column_index < 0 or row_index >= len(grid_rows):
-        return ""
-    row = grid_rows[row_index]
-    if column_index >= len(row):
-        return ""
-    return _evaluate_table_formula_text_value(
-        row[column_index],
-        grid_rows=grid_rows,
-        row_index=row_index,
-        column_index=column_index,
-        cache=cache,
-        defined_names=defined_names,
-    )
-
-
-def _get_formula_grid_range(
-    grid_rows: list[list[Any]],
-    range_ref: tuple[int, int, int, int],
-    cache: dict[tuple[int, int], Any],
-    defined_names: dict[str, str] | None = None,
-) -> list[Any]:
-    start_row, start_col, end_row, end_col = range_ref
-    values: list[Any] = []
-    for row_index in range(start_row, end_row + 1):
-        for column_index in range(start_col, end_col + 1):
-            values.append(_get_formula_grid_cell(grid_rows, row_index, column_index, cache, defined_names))
-    return values
-
-
-def _evaluate_formula_comparison(
-    expr: str,
-    *,
-    grid_rows: list[list[Any]],
-    cache: dict[tuple[int, int], Any],
-    defined_names: dict[str, str] | None = None,
-    name_stack: tuple[str, ...] = (),
-) -> bool | None:
-    text = expr.strip()
-    in_string = False
-    depth = 0
-    operators = (">=", "<=", "<>", "=", ">", "<")
-    index = 0
-    while index < len(text):
-        char = text[index]
-        if char == '"':
-            in_string = not in_string
-            index += 1
-            continue
-        if in_string:
-            index += 1
-            continue
-        if char == "(":
-            depth += 1
-            index += 1
-            continue
-        if char == ")":
-            depth = max(depth - 1, 0)
-            index += 1
-            continue
-        if depth == 0:
-            for operator in operators:
-                if text.startswith(operator, index):
-                    left = _evaluate_table_formula_expr(
-                        text[:index],
-                        grid_rows=grid_rows,
-                        cache=cache,
-                        defined_names=defined_names,
-                        name_stack=name_stack,
-                    )
-                    right = _evaluate_table_formula_expr(
-                        text[index + len(operator):],
-                        grid_rows=grid_rows,
-                        cache=cache,
-                        defined_names=defined_names,
-                        name_stack=name_stack,
-                    )
-                    left_number = _coerce_formula_number(left)
-                    right_number = _coerce_formula_number(right)
-                    if left_number is not None and right_number is not None:
-                        left_value: Any = left_number
-                        right_value: Any = right_number
-                    else:
-                        left_value = str(left or "")
-                        right_value = str(right or "")
-                    if operator == ">=":
-                        return left_value >= right_value
-                    if operator == "<=":
-                        return left_value <= right_value
-                    if operator == "<>":
-                        return left_value != right_value
-                    if operator == "=":
-                        return left_value == right_value
-                    if operator == ">":
-                        return left_value > right_value
-                    if operator == "<":
-                        return left_value < right_value
-        index += 1
-    return None
-
-
-def _evaluate_formula_arithmetic(
-    expr: str,
-    *,
-    grid_rows: list[list[Any]],
-    cache: dict[tuple[int, int], Any],
-    defined_names: dict[str, str] | None = None,
-    name_stack: tuple[str, ...] = (),
-) -> Any | None:
-    terms, operators = _split_formula_top_level_operators(expr, {"+", "-"})
-    if operators:
-        first = _evaluate_table_formula_expr(
-            terms[0],
-            grid_rows=grid_rows,
-            cache=cache,
-            defined_names=defined_names,
-            name_stack=name_stack,
-        )
-        result = _coerce_formula_number(first)
-        if result is None:
-            return None
-        for operator, term in zip(operators, terms[1:]):
-            value = _evaluate_table_formula_expr(
-                term,
-                grid_rows=grid_rows,
-                cache=cache,
-                defined_names=defined_names,
-                name_stack=name_stack,
-            )
-            number = _coerce_formula_number(value)
-            if number is None:
-                return None
-            result = result + number if operator == "+" else result - number
-        return _format_formula_number(result)
-
-    multiply_parts, multiply_operators = _split_formula_top_level_operators(expr, {"*", "/"})
-    if multiply_operators:
-        first = _evaluate_table_formula_expr(
-            multiply_parts[0],
-            grid_rows=grid_rows,
-            cache=cache,
-            defined_names=defined_names,
-            name_stack=name_stack,
-        )
-        result = _coerce_formula_number(first)
-        if result is None:
-            return None
-        for operator, part in zip(multiply_operators, multiply_parts[1:]):
-            value = _evaluate_table_formula_expr(
-                part,
-                grid_rows=grid_rows,
-                cache=cache,
-                defined_names=defined_names,
-                name_stack=name_stack,
-            )
-            number = _coerce_formula_number(value)
-            if number is None:
-                return None
-            if operator == "*":
-                result *= number
-            else:
-                if number == 0:
-                    return None
-                result /= number
-        return _format_formula_number(result)
-    return None
-
-
-def _evaluate_table_formula_expr(
-    expr: str,
-    *,
-    grid_rows: list[list[Any]],
-    cache: dict[tuple[int, int], Any],
-    defined_names: dict[str, str] | None = None,
-    name_stack: tuple[str, ...] = (),
-) -> Any:
-    text = _strip_formula_outer_parentheses(expr)
-    if not text:
-        return ""
-
-    concat_parts = _split_formula_top_level(text, "&")
-    if len(concat_parts) > 1:
-        return "".join(str(_evaluate_table_formula_expr(
-            part,
-            grid_rows=grid_rows,
-            cache=cache,
-            defined_names=defined_names,
-            name_stack=name_stack,
-        )) for part in concat_parts)
-
-    literal = _parse_formula_string_literal(text)
-    if literal is not None:
-        return literal
-
-    upper = text.upper()
-    if upper in {"TRUE", "TRUE()"}:
-        return True
-    if upper in {"FALSE", "FALSE()"}:
-        return False
-    if upper == "TODAY()":
-        return date.today()
-    if upper == "NOW()":
-        return datetime.now()
-
-    cell_ref = _parse_table_formula_cell_reference(text)
-    if cell_ref is not None:
-        return _get_formula_grid_cell(grid_rows, cell_ref[0], cell_ref[1], cache, defined_names)
-
-    range_ref = _parse_table_formula_range_reference(text)
-    if range_ref is not None:
-        return _get_formula_grid_range(grid_rows, range_ref, cache, defined_names)
-
-    try:
-        numeric = float(text)
-    except ValueError:
-        numeric = None
-    if numeric is not None:
-        return _format_formula_number(numeric)
-
-    name_key = text.lower()
-    if defined_names and name_key in defined_names and name_key not in name_stack:
-        name_cache = _get_formula_defined_name_cache(cache)
-        if name_key in name_cache:
-            return name_cache[name_key]
-        name_formula = defined_names[name_key]
-        result = _evaluate_table_formula_expr(
-            name_formula[1:] if name_formula.startswith("=") else name_formula,
-            grid_rows=grid_rows,
-            cache=cache,
-            defined_names=defined_names,
-            name_stack=(*name_stack, name_key),
-        )
-        name_cache[name_key] = result
-        return result
-
-    comparison = _evaluate_formula_comparison(
-        text,
-        grid_rows=grid_rows,
-        cache=cache,
-        defined_names=defined_names,
-        name_stack=name_stack,
-    )
-    if comparison is not None:
-        return comparison
-
-    arithmetic = _evaluate_formula_arithmetic(
-        text,
-        grid_rows=grid_rows,
-        cache=cache,
-        defined_names=defined_names,
-        name_stack=name_stack,
-    )
-    if arithmetic is not None:
-        return arithmetic
-
-    func = _parse_formula_function(text)
-    if func is not None:
-        name, args = func
-        if name == "IF" and len(args) >= 2:
-            condition = bool(_evaluate_table_formula_expr(
-                args[0],
-                grid_rows=grid_rows,
-                cache=cache,
-                defined_names=defined_names,
-                name_stack=name_stack,
-            ))
-            return _evaluate_table_formula_expr(
-                args[1] if condition else (args[2] if len(args) > 2 else ""),
-                grid_rows=grid_rows,
-                cache=cache,
-                defined_names=defined_names,
-                name_stack=name_stack,
-            )
-        if name == "IFERROR" and args:
-            try:
-                return _evaluate_table_formula_expr(
-                    args[0],
-                    grid_rows=grid_rows,
-                    cache=cache,
-                    defined_names=defined_names,
-                    name_stack=name_stack,
-                )
-            except Exception:
-                return _evaluate_table_formula_expr(
-                    args[1] if len(args) > 1 else "",
-                    grid_rows=grid_rows,
-                    cache=cache,
-                    defined_names=defined_names,
-                    name_stack=name_stack,
-                )
-        if name == "AND":
-            return all(bool(_evaluate_table_formula_expr(
-                arg,
-                grid_rows=grid_rows,
-                cache=cache,
-                defined_names=defined_names,
-                name_stack=name_stack,
-            )) for arg in args)
-        if name == "OR":
-            return any(bool(_evaluate_table_formula_expr(
-                arg,
-                grid_rows=grid_rows,
-                cache=cache,
-                defined_names=defined_names,
-                name_stack=name_stack,
-            )) for arg in args)
-        if name == "LEN" and args:
-            return len(str(_evaluate_table_formula_expr(
-                args[0],
-                grid_rows=grid_rows,
-                cache=cache,
-                defined_names=defined_names,
-                name_stack=name_stack,
-            ) or ""))
-        if name == "INT" and args:
-            value = _evaluate_table_formula_expr(args[0], grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack)
-            number = _coerce_formula_number(value)
-            return floor(number) if number is not None else text
-        if name == "VALUE" and args:
-            value = _evaluate_table_formula_expr(args[0], grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack)
-            number = _coerce_formula_number(value)
-            return _format_formula_number(number) if number is not None else text
-        if name == "DATE" and len(args) >= 3:
-            year = int(_coerce_formula_number(_evaluate_table_formula_expr(args[0], grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack)) or 0)
-            month = int(_coerce_formula_number(_evaluate_table_formula_expr(args[1], grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack)) or 0)
-            day = int(_coerce_formula_number(_evaluate_table_formula_expr(args[2], grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack)) or 0)
-            return date(year, month, day)
-        if name in {"TEXTJOIN", "TEXTJOIN_COMPAT"} and len(args) >= 3:
-            delimiter = str(_evaluate_table_formula_expr(args[0], grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack))
-            ignore_empty = bool(_evaluate_table_formula_expr(args[1], grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack))
-            values = [
-                _evaluate_table_formula_expr(arg, grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack)
-                for arg in args[2:]
-            ]
-            parts = [str(value) for value in values if not ignore_empty or str(value) != ""]
-            return delimiter.join(parts)
-        if name in {"DATEDIF", "DATEDIF_COMPAT"} and len(args) >= 3:
-            start_value = _evaluate_table_formula_expr(args[0], grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack)
-            end_value = _evaluate_table_formula_expr(args[1], grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack)
-            unit = str(_evaluate_table_formula_expr(args[2], grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack)).lower()
-            start_date = date.fromisoformat(str(start_value))
-            if isinstance(end_value, date):
-                end_date = end_value
-            else:
-                end_date = date.fromisoformat(str(end_value))
-            if unit == "d":
-                return (end_date - start_date).days
-            return text
-        if name == "COUNTIF" and len(args) >= 2:
-            values = _evaluate_table_formula_expr(args[0], grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack)
-            pattern = str(_evaluate_table_formula_expr(args[1], grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack))
-            needle = pattern.strip("*")
-            if not isinstance(values, list):
-                values = [values]
-            if pattern.startswith("*") and pattern.endswith("*"):
-                return sum(1 for value in values if needle in str(value or ""))
-            return sum(1 for value in values if str(value or "") == pattern)
-        if name in {"MIN", "MAX", "SUM"} and args:
-            numbers: list[float] = []
-            for arg in args:
-                value = _evaluate_table_formula_expr(arg, grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack)
-                values = value if isinstance(value, list) else [value]
-                for item in values:
-                    number = _coerce_formula_number(item)
-                    if number is not None:
-                        numbers.append(number)
-            if not numbers:
-                return 0
-            if name == "MIN":
-                return _format_formula_number(min(numbers))
-            if name == "MAX":
-                return _format_formula_number(max(numbers))
-            return _format_formula_number(sum(numbers))
-        if name == "SWITCH" and len(args) >= 3:
-            target = _evaluate_table_formula_expr(args[0], grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack)
-            pairs = args[1:]
-            default_value = None
-            if len(pairs) % 2 == 1:
-                default_value = pairs[-1]
-                pairs = pairs[:-1]
-            for condition_expr, value_expr in zip(pairs[0::2], pairs[1::2]):
-                condition = _evaluate_table_formula_expr(condition_expr, grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack)
-                if condition == target:
-                    return _evaluate_table_formula_expr(value_expr, grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack)
-            return _evaluate_table_formula_expr(default_value, grid_rows=grid_rows, cache=cache, defined_names=defined_names, name_stack=name_stack) if default_value is not None else ""
-
-    return text
-
-
-def _evaluate_table_formula_text_value(
-    value: Any,
-    *,
-    grid_rows: list[list[Any]],
-    row_index: int,
-    column_index: int,
-    cache: dict[tuple[int, int], Any],
-    defined_names: dict[str, str] | None = None,
-) -> Any:
-    if not _is_formula_expression(value):
-        return value
-    key = (row_index, column_index)
-    if key in cache:
-        return cache[key]
-    cache[key] = ""
-    try:
-        result = _evaluate_table_formula_expr(
-            str(value)[1:],
-            grid_rows=grid_rows,
-            cache=cache,
-            defined_names=defined_names,
-        )
-    except Exception:
-        result = value
-    cache[key] = result
-    return result
-
-
-def _build_table_text_grid(
-    normalized: dict[str, Any],
-    *,
-    columns: list[str],
-    rows: list[Any],
-    defined_names: dict[str, str] | None = None,
-) -> list[list[Any]]:
-    data_start_row = _normalize_document_data_start_row(normalized)
-    raw_grid_rows = _extract_document_grid_rows(normalized)
-    prefix_rows = raw_grid_rows[:data_start_row] if raw_grid_rows else [[""] * len(columns) for _ in range(data_start_row)]
-    source_grid = [
-        _normalize_sheet_row(row, len(columns))
-        for row in [*prefix_rows, *rows]
-    ]
-    cache: dict[tuple[int, int], Any] = {}
-    return [
-        [
-            _evaluate_table_formula_text_value(
-                cell,
-                grid_rows=source_grid,
-                row_index=row_index,
-                column_index=column_index,
-                cache=cache,
-                defined_names=defined_names,
-            )
-            for column_index, cell in enumerate(row)
-        ]
-        for row_index, row in enumerate(source_grid)
-    ]
 
 
 def _build_table_defined_name_values(
@@ -16518,57 +9671,6 @@ def _serialize_workbook_summary(
     }
 
 
-def _load_sheet_summaries_by_refs(
-    session: Session,
-    refs: list[str],
-    *,
-    include_deleted: bool = False,
-) -> dict[str, SheetDocument]:
-    normalized_refs = {str(ref or "").strip() for ref in refs}
-    normalized_refs.discard("")
-    if not normalized_refs:
-        return {}
-
-    legacy_refs = [ref for ref in normalized_refs if not ref.isdecimal()]
-    numeric_refs = [int(ref) for ref in normalized_refs if ref.isdecimal()]
-    conditions = []
-    if legacy_refs:
-        conditions.append(SheetDocument.id.in_(legacy_refs))
-        conditions.append(SheetDocument.legacy_id.in_(legacy_refs))
-    if numeric_refs:
-        conditions.append(SheetDocument.numeric_id.in_(numeric_refs))
-    if not conditions:
-        return {}
-
-    query = select(SheetDocument).options(load_only(
-        SheetDocument.id,
-        SheetDocument.numeric_id,
-        SheetDocument.legacy_id,
-        SheetDocument.scope,
-        SheetDocument.owner_type,
-        SheetDocument.owner_key,
-        SheetDocument.sheet_key,
-        SheetDocument.title,
-        SheetDocument.engine,
-        SheetDocument.version,
-        SheetDocument.owner_user_id,
-        SheetDocument.created_by_user_id,
-        SheetDocument.updated_by_user_id,
-        SheetDocument.created_at,
-        SheetDocument.updated_at,
-        SheetDocument.deleted_at,
-        SheetDocument.deleted_by_user_id,
-    ))
-    if not include_deleted:
-        query = query.where(_active_sheet_condition())
-    query = query.where(or_(*conditions) if len(conditions) > 1 else conditions[0])
-    return {
-        ref: document
-        for document in session.exec(query).all()
-        for ref in sheet_ref_aliases(document)
-    }
-
-
 def _independent_workbook_defined_names(workbook_id: int) -> list[dict[str, Any]] | None:
     from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
 
@@ -16993,48 +10095,6 @@ def create_note_sheet(
     )
 
 
-def _bind_independent_attendance_document(
-    document: SheetDocument,
-    *,
-    sheet_id: int,
-    workbook_id: int | None = None,
-) -> dict[str, Any] | None:
-    """Bind the one attendance-owned document after CodeYun access checks.
-
-    CodeYun owns the page, access policy and API shell. Attendance sheet data
-    itself lives only in ``attendance.sqlite3``; the legacy CodeYun copy must
-    never be served or mutated as a fallback once that database owns a sheet.
-    """
-    from types import SimpleNamespace
-
-    from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
-
-    ensure_attendance_engine_importable()
-    from xlsln.kq5034.engine.client import AttendanceStorageError, LocalAttendanceSheetClient
-
-    try:
-        from backend.api.attendance import (
-            is_independent_attendance_wjx_sheet_reference,
-            reconcile_independent_attendance_wjx_course_fields,
-        )
-
-        if is_independent_attendance_wjx_sheet_reference(sheet_id, workbook_id):
-            reconcile_independent_attendance_wjx_course_fields()
-        payload = LocalAttendanceSheetClient().get_document(
-            SimpleNamespace(sheet_id=sheet_id, workbook_id=workbook_id)
-        )
-    except AttendanceStorageError:
-        return None
-
-    attributes.set_committed_value(document, "title", payload["title"])
-    attributes.set_committed_value(document, "engine", payload["engine"])
-    attributes.set_committed_value(document, "version", payload["version"])
-    attributes.set_committed_value(document, "updated_at", payload["updated_at"])
-    attributes.set_committed_value(document, "document_json", payload["document_json"])
-    document._attendance_source = payload
-    return payload
-
-
 def _build_independent_attendance_detail_payload(
     session: Session,
     document: SheetDocument,
@@ -17108,52 +10168,6 @@ def _build_independent_attendance_detail_payload(
     result["version"] = source["version"]
     result["updated_at"] = source["updated_at"]
     return result
-
-
-def _replace_independent_attendance_summary_document(
-    document: SheetDocument,
-    source: dict[str, Any],
-    next_document: dict[str, Any],
-    *,
-    sheet_id: int,
-    workbook_id: int | None,
-) -> dict[str, Any]:
-    """Persist a summary mutation to the attendance-owned source of truth."""
-    from types import SimpleNamespace
-
-    from xlsln.kq5034.engine.client import (
-        AttendanceStorageError,
-        AttendanceVersionConflict,
-        LocalAttendanceSheetClient,
-    )
-
-    try:
-        result = LocalAttendanceSheetClient().replace_document(
-            SimpleNamespace(sheet_id=sheet_id, workbook_id=workbook_id),
-            next_document,
-            expected_version=max(int(source.get("version") or 1), 1),
-        )
-    except AttendanceVersionConflict as exc:
-        raise HTTPException(status_code=409, detail="工作表数据已更新，请刷新后重试") from exc
-    except AttendanceStorageError as exc:
-        raise HTTPException(status_code=503, detail=f"独立考勤工作表不可用：{exc}") from exc
-
-    # ``replace_document`` intentionally returns only the mutable document
-    # fields. Keep immutable display metadata from the authoritative read
-    # payload instead of assuming the write response repeats it.
-    authoritative_result = {
-        **source,
-        **result,
-        "title": result.get("title") or source.get("title") or document.title,
-        "engine": result.get("engine") or source.get("engine") or document.engine,
-    }
-    attributes.set_committed_value(document, "title", authoritative_result["title"])
-    attributes.set_committed_value(document, "engine", authoritative_result["engine"])
-    attributes.set_committed_value(document, "version", int(authoritative_result["version"]))
-    attributes.set_committed_value(document, "updated_at", float(authoritative_result["updated_at"]))
-    attributes.set_committed_value(document, "document_json", authoritative_result["document_json"])
-    _broadcast_sheet_resource_update(document)
-    return authoritative_result
 
 
 def _persist_attendance_summary_mutation(

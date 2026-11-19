@@ -33,7 +33,7 @@ def main():
     from backend.core.note_preparation import PreparationStore, collect_sources
     store = PreparationStore(args.owner_id)
     if args.action == "snapshot":
-        from backend.api.auth import list_account_user_options
+        from backend.core.access.user_directory import list_account_user_options
         from backend.db import engine
         from backend.models import User
         from sqlmodel import Session

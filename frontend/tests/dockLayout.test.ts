@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createDockLayout, dockSides, isDockToolVisible, locateTool, moveDockTool, openDockTool, selectDockTool, restoreDockLayout, type DockTool } from '../src/components/docking/dockLayout.ts'
+
+test('exclusive programmatic open replaces peers without toggling itself closed', () => {
+  const layout = createDockLayout([
+    { id: 'body', title: 'Body', icon: 'document', position: 'right' },
+    { id: 'filters', title: 'Filters', icon: 'search', position: 'right' },
+  ])
+  openDockTool(layout, 'filters')
+  openDockTool(layout, 'body', true)
+  openDockTool(layout, 'body', true)
+  assert.deepEqual(layout.regions.right.active, ['body'])
+})
 import { dockGeometry, dockPanelLimit } from '../src/components/docking/dockGeometry.ts'
 const tools: DockTool[] = [
   { id: 'toc', title: '目录', icon: 'document', position: 'left', open: true },

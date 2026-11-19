@@ -125,9 +125,8 @@
           :help-text="workbench ? '' : frontFilterHelp"
           :inline-rules="workbench"
           hint-text=""
-          apply-text="即时生效"
+          apply-text=""
           reset-text="默认配置"
-          @apply="applyViewProgram"
           @reset="resetViewProgram"
         />
       </div>
@@ -187,7 +186,7 @@
                   class="note-item"
                   :style="getNoteStyle(note, day.dateStr)"
                   @mouseenter="showClippedNoteTitle($event, note)"
-                  @click.stop="openNote(note)"
+                  @click.stop="openNote(note, $event)"
                 >
                   <span v-if="useSplitNoteTitle(note)" class="note-title note-title--split" :style="getNoteTitleStyle(note)">
                     <span class="note-title-layer" :style="getNoteSplitLayerStyle(note, 'fill', day.dateStr)">
@@ -317,7 +316,7 @@
                   class="year-event"
                   :style="getYearEventStyle(note)"
                   :title="getYearEventTitle(note)"
-                  @click.stop="openNote(note)"
+                  @click.stop="openNote(note, $event)"
                 >
                   <CalendarRepresentativeLabel :title="formatYearEventTitle(note)"
                     :day="shouldShowYearEventDay(month.visibleNotes, noteIndex) ? formatYearEventDay(note) : undefined"
@@ -414,7 +413,7 @@
                       class="year-event volume-event"
                       :style="getYearEventStyle(note)"
                       :title="getYearEventTitle(note)"
-                      @click.stop="openNote(note)"
+                      @click.stop="openNote(note, $event)"
                     >
                       <CalendarRepresentativeLabel :title="formatYearEventTitle(note)"
                         :fill-ratio="getNoteDisplayTheme(note).partialFillRatio" :fill-text-color="getNoteDisplayTheme(note).fillTextColor" />
@@ -488,7 +487,7 @@
                       class="year-event era-event"
                       :style="getYearEventStyle(note)"
                       :title="getYearEventTitle(note)"
-                      @click.stop="openNote(note)"
+                      @click.stop="openNote(note, $event)"
                     >
                       <CalendarRepresentativeLabel :title="formatYearEventTitle(note)"
                         :fill-ratio="getNoteDisplayTheme(note).partialFillRatio" :fill-text-color="getNoteDisplayTheme(note).fillTextColor" />
@@ -582,6 +581,7 @@ import {
   createIncludeAllProgram,
   normalizeNoteProgramRule,
   normalizeNoteProgramChannel,
+  getEnabledNoteProgramRules,
   startCodexDiaryImportRun as startLingnetDiaryImportRun,
   fetchCodexDiaryImportRun as fetchLingnetDiaryImportRun,
   regenerateCalendarYearTitle,
@@ -1598,9 +1598,10 @@ const isIncludeAllMatcher = (matcher: NoteProgramRule['matcher']) => normalizeNo
 }).matcher.kind === 'all';
 
 const isAllVisibleProgram = (program: NoteProgramChannel) => {
-  if (program.default && program.rules.length === 0) return true;
-  if (!program.default && program.rules.length === 1) {
-    const [rule] = program.rules;
+  const rules = getEnabledNoteProgramRules(program);
+  if (program.default && rules.length === 0) return true;
+  if (!program.default && rules.length === 1) {
+    const [rule] = rules;
     return rule?.action === 'include' && isIncludeAllMatcher(rule.matcher);
   }
   return false;
@@ -1627,7 +1628,7 @@ const isSummaryPushdownRule = (rule: NoteProgramRule) => {
 
 const getSummaryPushdownRules = (program: NoteProgramChannel) => {
   if (isAllVisibleProgram(program)) return [];
-  const normalizedRules = program.rules.map(rule => normalizeNoteProgramRule(rule));
+  const normalizedRules = getEnabledNoteProgramRules(program).map(rule => normalizeNoteProgramRule(rule));
   const [first, ...rest] = normalizedRules;
   if (!program.default && !(first?.action === 'include' && isIncludeAllMatcher(first.matcher))) return null;
   const rules = program.default ? normalizedRules : rest;
@@ -1675,9 +1676,8 @@ const getNotesForDay = (date: Date) => {
   return notesByDay.value.get(toDateStr(date)) || [];
 };
 
-const openNote = (note: NoteNode) => {
-  currentNoteId.value = noteKey(note.id);
-  detailsTool.open();
+const openNote = (note: NoteNode, event: MouseEvent) => {
+  detailsTool.select(noteKey(note.id), event.ctrlKey || event.metaKey);
 };
 
 type NoteRenderMeta = {
@@ -2521,7 +2521,8 @@ const buildCalendarProgram = () => {
   const [range] = base.rules;
   const dataProgram = appliedDataProgram.value;
   const fixedRules = (props.dataFilterRules || []).map(rule => normalizeNoteProgramRule(rule));
-  const [first, ...rest] = dataProgram.rules;
+  const enabledRules = getEnabledNoteProgramRules(dataProgram);
+  const [first, ...rest] = enabledRules;
   const startsWithAll = first?.action === 'include' && isIncludeAllMatcher(first.matcher);
   // A leading "all" means the current period. For general programs, clamp
   // again after includes so an added match cannot escape the calendar period.
@@ -2529,7 +2530,7 @@ const buildCalendarProgram = () => {
     ? [range, ...dataSummaryRules.value]
     : [
         ...(dataProgram.default || startsWithAll ? [range] : []),
-        ...(startsWithAll ? rest : dataProgram.rules),
+        ...(startsWithAll ? rest : enabledRules),
         { ...range, action: 'filter' },
       ];
   return {
@@ -2815,10 +2816,6 @@ const applyDataProgram = () => {
 const resetDataProgram = () => {
   dataProgramDraft.value = createIncludeAllProgram();
   applyDataProgram();
-};
-
-const applyViewProgram = () => {
-  viewProgram.value = cloneNoteProgramChannel(viewProgram.value);
 };
 
 const resetViewProgram = () => {

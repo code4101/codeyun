@@ -30,7 +30,8 @@ from sqlmodel import Session, select
 from backend.core.devices.device import get_device_id
 from backend.core.devices.files import get_device_file_public_id
 from backend.core.services.launcher import run_quiet
-from backend.core.jobs.result_store import write_local_job_result_snapshot
+from backend.core.jobs.local_runtime import get_local_job_run, serialize_local_job_run, submit_local_job
+from backend.core.jobs.result_store import read_local_job_result_snapshot, write_local_job_result_snapshot
 from backend.db import engine
 from backend.models import DeviceFile
 from backend.core.resources.filesystem_contracts import (
@@ -2084,4 +2085,58 @@ def run_filesystem_media_list_local_job(context, payload: dict[str, Any]) -> dic
         "snapshot_id": result.get("snapshot_id"),
     }
 
+
+
+
+def serialize_media_list_task(run) -> dict[str, Any]:
+    """Project a Local Job using the legacy media-task status and result contract.
+
+    Successful runs read the existing durable result store; other states keep the
+    queue result. Queue state, timestamps and cancellation remain owned by Local Job."""
+    payload = serialize_local_job_run(run)
+    status_map = {"succeeded": "completed", "interrupted": "failed"}
+    result = {
+        **payload,
+        "task_id": run.id,
+        "kind": "fs-media-list",
+        "status": status_map.get(run.status, run.status),
+        "running": run.status in {"queued", "running"},
+        "created_at": run.queued_at,
+        "metadata": dict((run.input_json or {}).get("metadata") or {}),
+        "elapsed_ms": int(round(((run.finished_at or time.time()) - run.queued_at) * 1000)),
+    }
+    if run.status == "succeeded":
+        large_result = read_local_job_result_snapshot(run.id)
+        if large_result is not None:
+            result["result"] = large_result
+    return result
+
+
+def submit_media_list_task(req: MediaListRequest):
+    """Submit a serializable media listing request through the existing Local Job queue.
+
+    The queue owns deduplication, resource arbitration and worker lifetime. This
+    application preserves request metadata and never starts a second executor."""
+    metadata = {
+            "root": req.root,
+            "path": req.path,
+            "absolute_path": req.absolute_path,
+            "recursive": req.recursive,
+            "scan_limit": req.scan_limit,
+        }
+    local_run = submit_local_job(
+        job_type="filesystem.media-list",
+        payload={"request": req.model_dump(mode="json"), "metadata": metadata},
+    )
+    return serialize_media_list_task(local_run)
+
+
+def get_media_list_task(task_id: str):
+    """Read a filesystem media task, rejecting missing runs and other job types.
+
+    This retains the legacy 404 contract and performs no scan or job submission."""
+    run = get_local_job_run(task_id)
+    if run is None or run.job_type != "filesystem.media-list":
+        raise HTTPException(status_code=404, detail="Media list task not found")
+    return serialize_media_list_task(run)
 
