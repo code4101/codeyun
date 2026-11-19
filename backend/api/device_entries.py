@@ -104,6 +104,24 @@ from backend.core.devices.http_proxy import (
     extract_remote_json_detail as _extract_remote_json_detail,
     raise_remote_json_error as _raise_remote_json_error,
 )
+from backend.core.devices import media_service as _device_media_service
+from backend.core.devices.access import get_entry_or_404 as _get_entry_or_404
+from backend.core.devices.files import (
+    normalize_scoped_path as _normalize_scoped_path,
+    resolve_device_file_identity as _resolve_device_file_identity,
+)
+from backend.core.resources.filesystem_contracts import filesystem_payload as _filesystem_payload
+from backend.core.devices.http_proxy import request_remote_json_direct as _request_remote_json_direct
+from backend.core.devices.media_service import (
+    REMOTE_MEDIA_LIST_TIMEOUT_SECONDS,
+    _index_device_media_payload,
+    _media_task_progress_callback,
+    _run_local_media_list_task,
+    _run_remote_media_list_task,
+    _run_remote_media_list_sync_task,
+    run_device_media_list_local_job,
+    _serialize_device_media_list_local_run,
+)
 from backend.core.services.task_contracts import CreateTaskRequest, UpdateTaskRequest
 from backend.core.services.task_runtime import task_manager
 from backend.core.runtime.contracts import RuntimeJobScheduleRequest, RuntimeJobToggleRequest
@@ -223,7 +241,6 @@ from backend.models import User, UserDevice
 router = APIRouter()
 MEDIA_STREAM_TOKEN_SCOPE = "device-media-stream"
 MEDIA_STREAM_TOKEN_EXPIRE_HOURS = 12
-REMOTE_MEDIA_LIST_TIMEOUT_SECONDS = 15 * 60
 
 
 class CodexDailySummaryMultiRunRequest(BaseModel):
@@ -295,15 +312,6 @@ class RimeWeightCompareAdjustRequest(BaseModel):
     candidates: List[str] = Field(default_factory=list)
     source: str = "snapshot"
     limit: int = Field(default=20, ge=1, le=100)
-
-
-def _get_entry_or_404(session: Session, current_user: User, entry_id: str) -> UserDevice:
-    entry = session.get(UserDevice, entry_id)
-    if not entry or entry.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Device entry not found")
-    if not entry.is_active:
-        raise HTTPException(status_code=400, detail="Device entry is inactive")
-    return entry
 
 
 def _get_entry_with_feature_or_404(
@@ -379,43 +387,6 @@ def _proxy_response(resp: requests.Response, *, stream_response: bool = False) -
     )
 
 
-def _filesystem_payload(
-    req: DirectoryListRequest | RootScopedRequest | MediaListRequest | DuplicateListRequest | DeleteEntryRequest | DeviceFileSyncRequest | DeviceFileScanRequest | TextFileWriteRequest | LabelmeRenameRequest | OcrPreviewRequest
-) -> Dict[str, Any]:
-    payload = req.model_dump(exclude_none=True)
-    if not payload.get("absolute_path"):
-        payload.pop("absolute_path", None)
-    if payload.get("recursive") is False:
-        payload.pop("recursive", None)
-    if not payload.get("sort_program", {}).get("rules"):
-        payload.pop("sort_program", None)
-    if not payload.get("excluded_directory_names"):
-        payload.pop("excluded_directory_names", None)
-    if payload.get("recursive_stats_source") == "indexed":
-        payload.pop("recursive_stats_source", None)
-    if payload.get("sort_mode") == "path":
-        payload.pop("sort_mode", None)
-    if not payload.get("snapshot_id"):
-        payload.pop("snapshot_id", None)
-    if int(payload.get("scan_limit") or DEFAULT_MEDIA_SCAN_LIMIT) == DEFAULT_MEDIA_SCAN_LIMIT:
-        payload.pop("scan_limit", None)
-    if int(payload.get("offset") or 0) <= 0:
-        payload.pop("offset", None)
-    if int(payload.get("limit") or 0) <= 0:
-        payload.pop("limit", None)
-    if payload.get("layout_mode") in {None, "", "none"}:
-        payload.pop("layout_mode", None)
-    if int(payload.get("layout_columns") or 0) <= 0:
-        payload.pop("layout_columns", None)
-    if int(payload.get("layout_column_width") or 0) <= 0:
-        payload.pop("layout_column_width", None)
-    if int(payload.get("layout_gap") or 0) <= 0:
-        payload.pop("layout_gap", None)
-    if not payload.get("layout_column_heights"):
-        payload.pop("layout_column_heights", None)
-    return payload
-
-
 def _create_media_stream_token(current_user: User, entry_id: str, payload: Dict[str, Any]) -> str:
     return create_access_token(
         {
@@ -460,32 +431,6 @@ def _decode_media_stream_token(session: Session, entry_id: str, token: str) -> t
         "path": payload.get("path", ""),
         "absolute_path": payload.get("absolute_path", ""),
     }
-
-
-def _normalize_scoped_path(path: str) -> str:
-    return (path or "").strip().replace("\\", "/").lstrip("/")
-
-
-def _resolve_device_file_identity(
-    entry: UserDevice,
-    root: Optional[str],
-    path: str,
-    absolute_path: str,
-) -> str:
-    normalized_absolute = (absolute_path or "").strip()
-    if normalized_absolute:
-        return normalized_absolute
-
-    if entry.mode == "local":
-        target_path, _ = resolve_request_path(root, path, absolute_path="")
-        return str(target_path)
-
-    normalized_path = _normalize_scoped_path(path)
-    if root:
-        return f"root://{root}/{normalized_path}" if normalized_path else f"root://{root}"
-    if normalized_path:
-        return normalized_path
-    raise HTTPException(status_code=400, detail="Either absolute_path or root/path is required")
 
 
 def _get_cached_cover_response(
@@ -574,281 +519,6 @@ def _raise_codex_http_error(exc: Exception) -> None:
     # Local and device-entry routes expose the same Codex error contract.
     # Remote routes forward the original response without retry or translation.
     raise _translate_codex_error(exc) from exc
-
-
-def _index_device_media_payload(
-    session: Session,
-    entry: UserDevice,
-    root: Optional[str],
-    payload: Dict[str, Any],
-    *,
-    response_key: str,
-) -> None:
-    raw_items = payload.get(response_key)
-    if not isinstance(raw_items, list):
-        return
-
-    snapshots: list[DeviceFileMetadataSnapshot] = []
-    for item in raw_items:
-        if not isinstance(item, dict):
-            continue
-
-        item_path = str(item.get("path") or "")
-        item_absolute_path = str(item.get("absolute_path") or "")
-        try:
-            file_identity = _resolve_device_file_identity(entry, root, item_path, item_absolute_path)
-        except HTTPException:
-            continue
-
-        snapshots.append(
-            DeviceFileMetadataSnapshot(
-                absolute_path=file_identity,
-                last_known_path=file_identity,
-                file_size=item.get("size"),
-                modified_at_ms=item.get("modified_at"),
-                content_hash=item.get("content_hash"),
-                hash_algorithm=item.get("hash_algorithm") or "sha256",
-                visual_hash=item.get("visual_hash"),
-                visual_hash_algorithm=item.get("visual_hash_algorithm") or "dhash-8",
-                duration_ms=item.get("duration_ms"),
-                width_px=item.get("width"),
-                height_px=item.get("height"),
-                media_kind=item.get("kind"),
-                mime_type=item.get("mime_type"),
-            )
-        )
-
-    if snapshots:
-        upsert_device_file_metadata_batch(session, entry.device_id, snapshots)
-
-
-def _media_task_progress_callback(context):
-    def heartbeat(progress: dict[str, Any]) -> None:
-        context.heartbeat(
-            stage=str(progress.get("stage") or "running"),
-            message=str(progress.get("message") or "运行中"),
-            progress_current=progress.get("progress_current"),
-            progress_total=progress.get("progress_total"),
-        )
-
-    return heartbeat
-
-
-def _run_local_media_list_task(entry_id: str, req: MediaListRequest, context) -> dict:
-    with Session(engine) as task_session:
-        entry = task_session.get(UserDevice, entry_id)
-        if entry is None:
-            raise HTTPException(status_code=404, detail="Device entry not found")
-        payload = list_media_entries(
-            req.root,
-            req.path,
-            absolute_path=req.absolute_path,
-            recursive=req.recursive,
-            scan_limit=req.scan_limit,
-            session=task_session,
-            sort_mode=req.sort_mode,
-            sort_program=req.sort_program,
-            snapshot_id=req.snapshot_id,
-            offset=req.offset,
-            limit=req.limit,
-            layout_mode=req.layout_mode,
-            layout_columns=req.layout_columns,
-            layout_column_width=req.layout_column_width,
-            layout_gap=req.layout_gap,
-            layout_column_heights=req.layout_column_heights,
-            progress_callback=_media_task_progress_callback(context),
-        )
-        _index_device_media_payload(task_session, entry, req.root, payload, response_key="media")
-        return payload
-
-
-def _request_remote_json_direct(
-    base_url: str,
-    headers: dict[str, str],
-    method: str,
-    path: str,
-    *,
-    params: dict[str, Any] | None = None,
-    json_body: Any = None,
-    timeout: int | float | None = 30,
-) -> tuple[dict[str, Any], requests.Response | None]:
-    try:
-        resp = requests.request(
-            method=method,
-            url=f"{base_url}/api{path}",
-            headers=headers,
-            params=params,
-            json=json_body,
-            proxies=REMOTE_DEVICE_DIRECT_PROXIES.copy(),
-            timeout=timeout,
-        )
-    except requests.RequestException as exc:
-        raise HTTPException(status_code=502, detail=f"Failed to reach remote device: {exc}") from exc
-
-    if resp.status_code >= 400:
-        return {}, resp
-
-    content_type = resp.headers.get("content-type", "")
-    if "application/json" not in content_type.lower():
-        raise HTTPException(status_code=502, detail="Remote device returned a non-JSON task response")
-    payload = resp.json()
-    return payload if isinstance(payload, dict) else {}, None
-
-
-def _run_remote_media_list_task(
-    entry_id: str,
-    root: str | None,
-    remote_base_url: str,
-    headers: dict[str, str],
-    req_payload: dict[str, Any],
-    context,
-) -> dict:
-    start_payload, start_error = _request_remote_json_direct(
-        remote_base_url,
-        headers,
-        "POST",
-        "/fs/media/list/tasks",
-        json_body=req_payload,
-        timeout=30,
-    )
-    if start_error is not None:
-        if start_error.status_code == 404:
-            return _run_remote_media_list_sync_task(
-                entry_id,
-                root,
-                remote_base_url,
-                headers,
-                req_payload,
-                context,
-            )
-        _raise_remote_json_error(start_error)
-
-    remote_task_id = str(start_payload.get("task_id") or "")
-    if not remote_task_id:
-        raise HTTPException(status_code=502, detail="Remote device did not return a media task id")
-
-    last_remote_updated_at = None
-    while True:
-        task_payload, task_error = _request_remote_json_direct(
-            remote_base_url,
-            headers,
-            "GET",
-            f"/fs/media/list/tasks/{remote_task_id}",
-            timeout=30,
-        )
-        if task_error is not None:
-            _raise_remote_json_error(task_error)
-        remote_updated_at = task_payload.get("updated_at")
-        task_running = bool(task_payload.get("running"))
-        if remote_updated_at != last_remote_updated_at or not task_running:
-            context.heartbeat(
-                stage=str(task_payload.get("stage") or task_payload.get("status") or "running"),
-                message=str(task_payload.get("message") or "远程媒体列表运行中"),
-                progress_current=task_payload.get("progress_current"),
-                progress_total=task_payload.get("progress_total"),
-                metadata={
-                    "remote_task_id": remote_task_id,
-                    "remote_updated_at": remote_updated_at,
-                },
-            )
-            last_remote_updated_at = remote_updated_at
-        if not task_running:
-            status = str(task_payload.get("status") or "")
-            if status == "completed":
-                result = task_payload.get("result")
-                if not isinstance(result, dict):
-                    raise HTTPException(status_code=502, detail="Remote media task completed without a result")
-                with Session(engine) as task_session:
-                    entry = task_session.get(UserDevice, entry_id)
-                    if entry is not None:
-                        _index_device_media_payload(task_session, entry, root, result, response_key="media")
-                return result
-            raise HTTPException(
-                status_code=int(task_payload.get("error_status_code") or 502),
-                detail=str(task_payload.get("error") or task_payload.get("message") or "Remote media task failed"),
-            )
-        time.sleep(1.0)
-
-
-def _run_remote_media_list_sync_task(
-    entry_id: str,
-    root: str | None,
-    remote_base_url: str,
-    headers: dict[str, str],
-    req_payload: dict[str, Any],
-    context,
-) -> dict:
-    context.heartbeat(stage="remote-sync", message="远程设备暂不支持任务心跳，正在等待媒体列表返回")
-    payload, error_response = _request_remote_json_direct(
-        remote_base_url,
-        headers,
-        "POST",
-        "/fs/media/list",
-        json_body=req_payload,
-        timeout=REMOTE_MEDIA_LIST_TIMEOUT_SECONDS,
-    )
-    if error_response is not None:
-        _raise_remote_json_error(error_response)
-    with Session(engine) as task_session:
-        entry = task_session.get(UserDevice, entry_id)
-        if entry is not None:
-            _index_device_media_payload(task_session, entry, root, payload, response_key="media")
-    return payload
-
-
-def run_device_media_list_local_job(context, payload: dict[str, Any]) -> dict[str, Any]:
-    entry_id = str(payload.get("entry_id") or "").strip()
-    user_id = int(payload.get("user_id") or 0)
-    request_payload = payload.get("request")
-    if not entry_id or user_id <= 0 or not isinstance(request_payload, dict):
-        raise ValueError("设备媒体扫描参数不完整。")
-    req = MediaListRequest.model_validate(request_payload)
-    with Session(engine) as session:
-        user = session.get(User, user_id)
-        if user is None:
-            raise HTTPException(status_code=404, detail="User not found")
-        entry = _get_entry_or_404(session, user, entry_id)
-        entry_mode = entry.mode
-        if entry_mode != "local":
-            remote_base_url = _remote_base_url(entry)
-            headers = _proxy_headers(entry)
-    if entry_mode == "local":
-        result = _run_local_media_list_task(entry_id, req, context)
-    else:
-        result = _run_remote_media_list_task(
-            entry_id,
-            req.root,
-            remote_base_url,
-            headers,
-            _filesystem_payload(req),
-            context,
-        )
-    write_local_job_result_snapshot(context.run_id, result)
-    return {
-        "result_snapshot_id": context.run_id,
-        "media_count": len(result.get("media") or []),
-        "snapshot_id": result.get("snapshot_id"),
-    }
-
-
-def _serialize_device_media_list_local_run(run) -> dict[str, Any]:
-    payload = serialize_local_job_run(run)
-    status_map = {"succeeded": "completed", "interrupted": "failed"}
-    result = {
-        **payload,
-        "task_id": run.id,
-        "kind": "device-media-list",
-        "status": status_map.get(run.status, run.status),
-        "running": run.status in {"queued", "running"},
-        "created_at": run.queued_at,
-        "metadata": dict((run.input_json or {}).get("metadata") or {}),
-        "elapsed_ms": int(round(((run.finished_at or time.time()) - run.queued_at) * 1000)),
-    }
-    if run.status == "succeeded":
-        large_result = read_local_job_result_snapshot(run.id)
-        if large_result is not None:
-            result["result"] = large_result
-    return result
 
 
 def _mirror_scanned_device_files_to_cache(
@@ -1492,9 +1162,6 @@ def reset_runtime_job_schedule_for_entry(
     if _is_local_runtime_entry(entry):
         return reset_builtin_runtime_job_schedule(job_key)
     return _proxy_request(entry, "POST", f"/runtime/jobs/{job_key}/reset-schedule")
-
-
-
 
 
 @router.post("/{entry_id}/git/inspect", response_model=GitToolInspectResponse)
@@ -3331,31 +2998,9 @@ def start_media_list_for_entry_task(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user_from_token),
 ):
-    entry = _get_entry_or_404(session, current_user, entry_id)
-    metadata = {
-        "entry_id": entry.entry_id,
-        "device_id": entry.device_id,
-        "user_id": current_user.id,
-        "root": req.root,
-        "path": req.path,
-        "absolute_path": req.absolute_path,
-        "recursive": req.recursive,
-        "scan_limit": req.scan_limit,
-    }
-
-    job_payload = {
-        "entry_id": entry.entry_id,
-        "user_id": current_user.id,
-        "request": req.model_dump(mode="json"),
-        "metadata": metadata,
-    }
-    local_run = submit_local_job(
-        job_type="device.media-list",
-        user_id=current_user.id,
-        resource_key=device_media_list_resource_key(job_payload),
-        payload=job_payload,
+    return _device_media_service.start_media_list_for_entry_task(
+        entry_id, req, session=session, current_user=current_user,
     )
-    return _serialize_device_media_list_local_run(local_run)
 
 
 @router.get("/{entry_id}/files/media/list/tasks/{task_id}")
@@ -3365,17 +3010,9 @@ def get_media_list_for_entry_task(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user_from_token),
 ):
-    _get_entry_or_404(session, current_user, entry_id)
-    run = get_local_job_run(task_id)
-    inputs = run.input_json if run is not None else {}
-    if (
-        run is None
-        or run.job_type != "device.media-list"
-        or run.user_id != current_user.id
-        or inputs.get("entry_id") != entry_id
-    ):
-        raise HTTPException(status_code=404, detail="Media list task not found")
-    return _serialize_device_media_list_local_run(run)
+    return _device_media_service.get_media_list_for_entry_task(
+        entry_id, task_id, session=session, current_user=current_user,
+    )
 
 
 @router.post("/{entry_id}/files/duplicates")

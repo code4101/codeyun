@@ -14,12 +14,34 @@ def open_world_menu_function(
     *,
     expected_scene_ids: Iterable[int],
     timeout_seconds: float = 20.0,
+    retry_if_menu_dismissed: bool = False,
 ):
-    """Read the live menu, align its target to this frame, click and verify."""
+    """Open a menu function and return only a verified destination.
+
+    A menu click may merely dismiss a tip and leave the world visible.
+    For navigation that opts in, rebuild the menu from fresh evidence once
+    after that landing. Never retry from an unrelated page.
+    """
 
     expected = tuple(dict.fromkeys(int(value) for value in expected_scene_ids))
     if not expected:
         raise ValueError("下拉菜单导航必须声明独立后继场景")
+    for attempt in range(2 if retry_if_menu_dismissed else 1):
+        yield from _click_world_menu_function(context, target, expected, timeout_seconds)
+        match = yield from context.wait_scene(
+            expected, wait=timeout_seconds,
+            label=f"下拉菜单：等待功能 {target} 后继",
+        )
+        if match.scene_id in expected:
+            return match
+        if not (retry_if_menu_dismissed and attempt == 0 and match.scene_id == 34):
+            expected_text = "/".join(f"#{scene}" for scene in expected)
+            raise RuntimeError(
+                f"下拉菜单功能 {target} 未就绪：期望 {expected_text}，实际 #{match.scene_id}"
+            )
+
+
+def _click_world_menu_function(context, target, expected, timeout_seconds):
     # #34's shared world artwork also matches an already expanded #35.
     # Re-entry must establish the more specific state before toggling it.
     if not context.match_view(35, frame_data_url=context.cur_frame(update=True))[0]:
@@ -55,13 +77,6 @@ def open_world_menu_function(
     if not plan.ready or plan.point is None:
         raise RuntimeError(f"下拉菜单目标无法安全定位：{plan.reason}")
     context.click_frame_point(35, *plan.point)
-    return (
-        yield from context.wait_scene(
-            expected,
-            wait=timeout_seconds,
-            label=f"下拉菜单：等待功能 {target} 后继",
-        )
-    )
 
 
 __all__ = ["open_world_menu_function"]

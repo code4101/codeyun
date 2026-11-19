@@ -150,7 +150,7 @@ def test_calculator_quote_sync_reuses_one_minute_database_cache(session, monkeyp
             "fetched_at": time.time(),
         })
 
-    monkeypatch.setattr("backend.api.eastmoney._fetch_eastmoney_calculator_quote", fake_fetch)
+    monkeypatch.setattr("backend.core.stock.calculator_service._fetch_eastmoney_calculator_quote", fake_fetch)
     monkeypatch.setattr("backend.core.stock.market_data.get_market_data_db_path", lambda: tmp_path / "quotes.sqlite")
     first = sync_eastmoney_calculator_market_quotes(session=session, current_user=user)
     second = sync_eastmoney_calculator_market_quotes(session=session, current_user=user)

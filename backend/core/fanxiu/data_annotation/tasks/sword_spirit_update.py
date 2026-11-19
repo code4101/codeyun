@@ -112,10 +112,11 @@ def update_sword_spirit(context, *, max_batches: int = 50):
         raise ValueError('剑灵更新需要正的批次数上限')
     yield from open_world_menu_function(
         context, 1600000, expected_scene_ids=(829,), timeout_seconds=30,
+        retry_if_menu_dismissed=True,
     )
-    context.click_shape_center(829, '剑纹背包')
-    if (yield from context.wait_scene([830], wait=15)).scene_id != 830:
-        raise RuntimeError('剑纹背包 #830 未就绪')
+    yield from context.wait_click_then_scene(
+        829, '剑纹背包', 830, timeout=15, label='剑纹背包就绪',
+    )
     yield from _choose_quality(context)
 
     batches = 0

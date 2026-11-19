@@ -31,6 +31,9 @@ from backend.db import engine
 from backend.models import AutoGitCommitRun, User
 
 PUSH_MIN_COMMITS = 10
+# Push includes local hooks, which may scan all reachable history before sending.
+# Leave room for that scan to return its diagnostics under normal host load.
+PUSH_TIMEOUT_SECONDS = 300
 
 
 def _redact(value: str) -> str:
@@ -131,7 +134,7 @@ def push_git_repository_if_eligible(cwd: str, *, min_commits: int = PUSH_MIN_COM
         row['pushed_head'] = head
         attempted = True
         row['push_output'] = _git(cwd, 'push', '--porcelain', plan['remote'],
-                                  'HEAD:' + plan['target_ref'], timeout=180)
+                                  'HEAD:' + plan['target_ref'], timeout=PUSH_TIMEOUT_SECONDS)
         lines = _git(cwd, 'ls-remote', '--exit-code', plan['remote'], plan['target_ref'], timeout=90).splitlines()
         if len(lines) != 1 or lines[0].split()[0] != head:
             raise RuntimeError('push 返回后远端 HEAD 未核验为本次提交')

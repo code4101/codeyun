@@ -607,7 +607,7 @@ def _enqueue_market_intraday_persist() -> str | None:
 
 
 def _run_hk_connect_momentum_review_job() -> dict:
-    from backend.api.eastmoney import run_hk_connect_momentum_review_snapshot_job
+    from backend.core.stock.strategy_service import run_hk_connect_momentum_review_snapshot_job
 
     payload = run_hk_connect_momentum_review_snapshot_job()
     print(
@@ -627,7 +627,7 @@ def _enqueue_hk_connect_momentum_review() -> str | None:
 
 
 def _enqueue_wechat_archive_incremental_sync() -> str | None:
-    from backend.api.wechat_archive import _enqueue_wechat_db_live_sync
+    from backend.core.messaging.wechat_archive_sync import _enqueue_wechat_db_live_sync
 
     try:
         return _enqueue_wechat_db_live_sync({

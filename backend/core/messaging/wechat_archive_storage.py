@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import os
 import re
+import sqlite3
+from typing import Any
 from functools import lru_cache
 from pathlib import Path
 
@@ -319,3 +321,64 @@ def open_wechat_db_storage(device_id: str | None = None):
 
 # Preserve old HTTP imports while all callers share this provider's state.
 _open_wechat_db_storage = open_wechat_db_storage
+
+
+# Legacy archive connection and statistics are shared by HTTP and sync tasks.
+def _settings_archive_db_path() -> Path:
+    settings = get_settings()
+    env_path = (os.environ.get("CODEYUN_WECHAT_ARCHIVE_DB") or "").strip()
+    if env_path:
+        return Path(env_path).expanduser()
+
+    default_path = settings.data_dir / "wechat_archive" / "archive.sqlite"
+    legacy_probe = Path(r"C:\home\chenkunze\data\wechat_archive\archive.sqlite")
+    if legacy_probe.exists():
+        return legacy_probe
+    return default_path
+
+
+def _connect_archive(readonly: bool = True):
+    db_path = _settings_archive_db_path()
+    if readonly:
+        if not db_path.exists():
+            raise FileNotFoundError(db_path)
+        uri = "{}?mode=ro".format(db_path.resolve().as_uri())
+        conn = sqlite3.connect(uri, uri=True)
+    else:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _archive_status_payload() -> dict[str, Any]:
+    db_path = _settings_archive_db_path()
+    payload: dict[str, Any] = {
+        "db_path": os.fspath(db_path),
+        "exists": db_path.exists(),
+        "accounts": 0,
+        "chats": 0,
+        "messages": 0,
+        "latest_collected_at": None,
+    }
+    if not db_path.exists():
+        return payload
+
+    conn = _connect_archive(readonly=True)
+    try:
+        payload["accounts"] = conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
+        payload["chats"] = conn.execute("SELECT COUNT(*) FROM chats").fetchone()[0]
+        payload["messages"] = conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
+        payload["latest_collected_at"] = conn.execute("SELECT MAX(collected_at) FROM messages").fetchone()[0]
+        return payload
+    finally:
+        conn.close()
+
+
+def _ensure_archive_schema_if_exists() -> None:
+    db_path = _settings_archive_db_path()
+    if not db_path.exists():
+        return
+    from pyxllib.autogui.wechat_archive import WeChatArchive
+
+    WeChatArchive(db_path)

@@ -456,7 +456,9 @@ def test_wechat_archive_job_chains_freebill_incremental_sync(monkeypatch, tmp_pa
         captured.update(kwargs)
         return {"inserted": 2, "scanned": 3}
 
-    monkeypatch.setattr(wechat_archive, "_open_wechat_db_storage", lambda: FakeStorage())
+    from backend.core.messaging import wechat_archive_sync
+
+    monkeypatch.setattr(wechat_archive_sync, "_open_wechat_db_storage", lambda: FakeStorage())
     monkeypatch.setattr(wechat_local_db, "sync_wechat_local_db_to_freebill", fake_freebill_sync)
 
     result = wechat_archive._run_wechat_db_live_sync_job(

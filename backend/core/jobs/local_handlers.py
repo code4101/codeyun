@@ -68,7 +68,7 @@ register_local_job(
 
 
 def run_device_media_list(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from backend.api.device_entries import run_device_media_list_local_job
+    from backend.core.devices.media_service import run_device_media_list_local_job
 
     context.raise_if_cancelled()
     context.heartbeat(stage="device-media-list", message="正在扫描设备媒体文件")
@@ -135,7 +135,7 @@ register_local_job(
 
 
 def run_stock_strategy_job(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from backend.api.eastmoney import (
+    from backend.core.stock.strategy_service import (
         run_hk_connect_momentum_review_local_job,
         run_hk_pool_rotation_strategy_search_local_job,
         run_hk_pool_strategy_search_local_job,
@@ -340,7 +340,7 @@ register_local_job(
 
 
 def run_wechat_archive_sync(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from backend.api.wechat_archive import (
+    from backend.core.messaging.wechat_archive_sync import (
         _run_wechat_archive_sync_job,
         _run_wechat_db_live_sync_job,
     )
@@ -497,7 +497,7 @@ register_local_job(
 
 
 def run_hk_pool_backtest(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from backend.api.eastmoney import run_hk_pool_backtest_local_job_payload
+    from backend.core.stock.strategy_service import run_hk_pool_backtest_local_job_payload
 
     def progress(result: Any) -> None:
         context.raise_if_cancelled()

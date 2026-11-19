@@ -221,3 +221,40 @@ class DeviceFileScanRequest(BaseModel):
     mark_missing_as_dangling: bool = True
 
 
+
+
+def filesystem_payload(
+    req: DirectoryListRequest | RootScopedRequest | MediaListRequest | DuplicateListRequest | DeleteEntryRequest | DeviceFileSyncRequest | DeviceFileScanRequest | TextFileWriteRequest | LabelmeRenameRequest | OcrPreviewRequest
+) -> dict[str, Any]:
+    payload = req.model_dump(exclude_none=True)
+    if not payload.get("absolute_path"):
+        payload.pop("absolute_path", None)
+    if payload.get("recursive") is False:
+        payload.pop("recursive", None)
+    if not payload.get("sort_program", {}).get("rules"):
+        payload.pop("sort_program", None)
+    if not payload.get("excluded_directory_names"):
+        payload.pop("excluded_directory_names", None)
+    if payload.get("recursive_stats_source") == "indexed":
+        payload.pop("recursive_stats_source", None)
+    if payload.get("sort_mode") == "path":
+        payload.pop("sort_mode", None)
+    if not payload.get("snapshot_id"):
+        payload.pop("snapshot_id", None)
+    if int(payload.get("scan_limit") or DEFAULT_MEDIA_SCAN_LIMIT) == DEFAULT_MEDIA_SCAN_LIMIT:
+        payload.pop("scan_limit", None)
+    if int(payload.get("offset") or 0) <= 0:
+        payload.pop("offset", None)
+    if int(payload.get("limit") or 0) <= 0:
+        payload.pop("limit", None)
+    if payload.get("layout_mode") in {None, "", "none"}:
+        payload.pop("layout_mode", None)
+    if int(payload.get("layout_columns") or 0) <= 0:
+        payload.pop("layout_columns", None)
+    if int(payload.get("layout_column_width") or 0) <= 0:
+        payload.pop("layout_column_width", None)
+    if int(payload.get("layout_gap") or 0) <= 0:
+        payload.pop("layout_gap", None)
+    if not payload.get("layout_column_heights"):
+        payload.pop("layout_column_heights", None)
+    return payload

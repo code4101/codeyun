@@ -107,9 +107,23 @@
     <Teleport v-if="showFrontFilter && (!workbench || filterTarget)" :to="filterTarget || 'body'" :disabled="!workbench">
       <div v-show="!workbench || active !== false" class="filter-section front-filter-section" :class="{ 'workbench-filter': workbench }">
         <AsyncNoteProgramBar
+          v-if="workbench"
+          v-model="dataProgramDraft"
+          title="取数筛选"
+          hint-text=""
+          apply-text="执行"
+          reset-text="默认配置"
+          inline-rules
+          enable-full-text
+          :loading="loading"
+          @apply="applyDataProgram"
+          @reset="resetDataProgram"
+        />
+        <AsyncNoteProgramBar
           v-model="viewProgram"
           :title="workbench ? '显示筛选' : '前端筛选'"
-          :help-text="frontFilterHelp"
+          :help-text="workbench ? '' : frontFilterHelp"
+          :inline-rules="workbench"
           hint-text=""
           apply-text="即时生效"
           reset-text="默认配置"
@@ -845,6 +859,10 @@ const currentMonth = ref<Date>(
 const viewProgram = ref(normalizeNoteProgramChannel(
   session.value?.viewState.viewProgram ?? createIncludeAllProgram()
 ));
+const appliedDataProgram = ref(normalizeNoteProgramChannel(
+  session.value?.viewState.dataProgram ?? createIncludeAllProgram()
+));
+const dataProgramDraft = ref(cloneNoteProgramChannel(appliedDataProgram.value));
 const yearMonthVisibleLimit = ref(normalizeYearMonthVisibleLimit(session.value?.viewState.yearMonthVisibleLimit));
 const volumeMonthVisibleLimit = ref(normalizeVolumeMonthVisibleLimit(session.value?.viewState.volumeMonthVisibleLimit));
 const eraYearVisibleLimit = ref(normalizeEraYearVisibleLimit(session.value?.viewState.eraYearVisibleLimit));
@@ -900,7 +918,8 @@ function measureCompactDayWidth() {
   const element = calendarWorkspaceElement.value;
   if (!element) return;
   const content = element.querySelector<HTMLElement>('.day-content');
-  const width = content ? content.getBoundingClientRect().width - 2 : (element.clientWidth - 2) / 7 - 8;
+  // clientWidth excludes the reserved scrollbar gutter in fixed-height weeks.
+  const width = content ? content.clientWidth - 2 : (element.clientWidth - 2) / 7 - 8;
   if (width > 0 && Math.abs(width - compactDayWidth.value) > .5) compactDayWidth.value = width;
 }
 watch(calendarWorkspaceElement, element => {
@@ -917,7 +936,7 @@ const calendarLayout = ref<CalendarLayout>((() => {
     return calendarLayoutModes.find(mode => mode.value === saved)?.value ?? 'weighted';
   } catch { return 'weighted'; }
 })());
-watch([calendarLayout, compactEntries], async () => { await nextTick(); measureCompactDayWidth(); });
+watch([calendarScale, calendarLayout, compactEntries], async () => { await nextTick(); measureCompactDayWidth(); });
 const dayContextMenuElement = ref<HTMLElement>();
 function setCalendarLayout(mode: CalendarLayout) {
   calendarLayout.value = mode;
@@ -1608,10 +1627,13 @@ const isSummaryPushdownRule = (rule: NoteProgramRule) => {
 
 const getSummaryPushdownRules = (program: NoteProgramChannel) => {
   if (isAllVisibleProgram(program)) return [];
-  if (!program.default) return null;
   const normalizedRules = program.rules.map(rule => normalizeNoteProgramRule(rule));
-  return normalizedRules.every(isSummaryPushdownRule) ? normalizedRules : null;
+  const [first, ...rest] = normalizedRules;
+  if (!program.default && !(first?.action === 'include' && isIncludeAllMatcher(first.matcher))) return null;
+  const rules = program.default ? normalizedRules : rest;
+  return rules.every(isSummaryPushdownRule) ? rules : null;
 };
+const dataSummaryRules = computed(() => getSummaryPushdownRules(appliedDataProgram.value));
 
 const applyCalendarViewProgram = (notes: NoteNode[], program: NoteProgramChannel) => (
   isAllVisibleProgram(program) ? notes : applyNoteProgramChannelLocally(notes, program)
@@ -1736,7 +1758,7 @@ const getNoteRenderMeta = (note: NoteNode): NoteRenderMeta => {
 };
 
 const compactMonthPlans = computed(() => {
-  const result = new Map<string, { height: number; items: Map<string, CompactPlacement> }>();
+  const result = new Map<string, { height: number; weekHeight: number; items: Map<string, CompactPlacement> }>();
   if (!compactEntries.value || calendarScale.value !== 'month') return result;
   const days = gridDays.value;
   for (let i = 0; i < days.length; i += 7) {
@@ -1747,14 +1769,15 @@ const compactMonthPlans = computed(() => {
         badge: ['document', 'memo', 'music', 'video', 'game', 'book'].includes(note.note_form || '') };
     })), compactDayWidth.value);
     week.forEach((day, index) => result.set(day.dateStr, {
-      height: plans[index].height, items: new Map(plans[index].items.map(item => [item.id, item])),
+      height: plans[index].height, weekHeight: plans[index].weekHeight,
+      items: new Map(plans[index].items.map(item => [item.id, item])),
     }));
   }
   return result;
 });
 const getCompactDayStyle = (date: string) => {
   const plan = compactMonthPlans.value.get(date);
-  return plan ? { height: `${plan.height}px` } : undefined;
+  return plan ? { height: `${calendarLayout.value === 'expanded' ? plan.weekHeight : plan.height}px` } : undefined;
 };
 const getCompactPlacement = (note: NoteNode, date: string) => compactMonthPlans.value.get(date)?.items.get(String(note.id));
 const getMonthNoteVisualStyle = (note: NoteNode, date: string) => {
@@ -2495,11 +2518,24 @@ const clearCalendarSummary = () => {
 
 const buildCalendarProgram = () => {
   const base = createFixedRangeProgram(periodStartTs.value, periodEndTs.value - 1, 'start_at');
+  const [range] = base.rules;
+  const dataProgram = appliedDataProgram.value;
   const fixedRules = (props.dataFilterRules || []).map(rule => normalizeNoteProgramRule(rule));
+  const [first, ...rest] = dataProgram.rules;
+  const startsWithAll = first?.action === 'include' && isIncludeAllMatcher(first.matcher);
+  // A leading "all" means the current period. For general programs, clamp
+  // again after includes so an added match cannot escape the calendar period.
+  const rules: NoteProgramRule[] = dataSummaryRules.value !== null
+    ? [range, ...dataSummaryRules.value]
+    : [
+        ...(dataProgram.default || startsWithAll ? [range] : []),
+        ...(startsWithAll ? rest : dataProgram.rules),
+        { ...range, action: 'filter' },
+      ];
   return {
     ...base,
     rules: [
-      ...base.rules,
+      ...rules,
       ...(calendarScale.value !== 'month' ? [{ action: 'filter' as const, matcher: { kind: 'field' as const, field: 'weight', op: 'gte', value: CALENDAR_SUMMARY_MIN_WEIGHT } }] : []),
       ...fixedRules
     ]
@@ -2520,6 +2556,7 @@ const buildCalendarQueryRequest = () => buildScanNoteProgramRequest(buildCalenda
 
 const canUseCalendarSummaryQuery = () => (
   calendarScale.value !== 'month'
+  && dataSummaryRules.value !== null
   && getSummaryPushdownRules({
     default: true,
     rules: (props.dataFilterRules || []).map(rule => normalizeNoteProgramRule(rule)),
@@ -2762,10 +2799,23 @@ watch(cacheOwner, owner => {
   calendarQueryCache = createCalendarDataCache<CalendarQueryCacheEntry>(`notes.calendar.data.v5:${owner}`);
   calendarSummaryCache = createCalendarDataCache<CalendarSummaryCacheEntry>(`notes.calendar.summary.v6:${owner}`);
   fallbackBucketPages.value = {};
+  appliedDataProgram.value = normalizeNoteProgramChannel(session.value?.viewState.dataProgram ?? createIncludeAllProgram());
+  dataProgramDraft.value = cloneNoteProgramChannel(appliedDataProgram.value);
   clearCalendarSummary();
   scheduleCalendarRefresh();
 });
 watch(activeMonthVisibleLimit, () => { if (calendarScale.value !== 'month') scheduleCalendarRefresh(); });
+
+const applyDataProgram = () => {
+  appliedDataProgram.value = normalizeNoteProgramChannel(dataProgramDraft.value);
+  noteStore.updateTabViewState(props.tabId, { dataProgram: appliedDataProgram.value });
+  void refreshData({ skipCache: true, silent: true });
+};
+
+const resetDataProgram = () => {
+  dataProgramDraft.value = createIncludeAllProgram();
+  applyDataProgram();
+};
 
 const applyViewProgram = () => {
   viewProgram.value = cloneNoteProgramChannel(viewProgram.value);
@@ -2935,13 +2985,10 @@ watch(isActive, (active) => {
 .is-workbench .backend-filter-controls { gap: 6px; }
 .is-workbench .backend-filter-tags { gap: 4px; }
 .is-workbench .backend-filter-controls :deep(.el-date-editor) { width: 140px; }
-.workbench-filter { margin-bottom: 0; }
-.workbench-filter :deep(.program-bar) { padding: 8px; border: 0; border-radius: 0; background: transparent; }
-.workbench-filter :deep(.rule-row) { flex-wrap: wrap; padding: 8px; overflow: visible; }
-.workbench-filter :deep(.rule-row > *) { max-width: 100%; }
+.workbench-filter { margin-bottom: 0; display: grid; gap: 8px; min-width: 0; }
+.workbench-filter > :deep(.program-bar + .program-bar) { border-top: 1px solid var(--el-border-color-lighter); padding-top: 10px; }
+.workbench-filter :deep(.program-bar) { padding: 4px 0; border: 0; border-radius: 0; background: transparent; }
 .workbench-filter :deep(.add-row) { flex-wrap: wrap; }
-.workbench-filter :deep(.add-row .el-button + .el-button) { margin-left: 0; }
-.workbench-filter :deep(.time-range), .workbench-filter :deep(.time-point-group), .workbench-filter :deep(.range-point-editor) { flex-wrap: wrap; min-width: 0; }
 
 .calendar-notes-layout {
   display: flex;

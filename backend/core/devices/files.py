@@ -9,7 +9,10 @@ from sqlmodel import Session, select
 from sqlalchemy import or_
 
 from backend.core.resources.identity import RESOURCE_TYPE_DEVICE_FILE, allocate_resource_id
-from backend.models import DeviceFile
+from typing import Optional
+from fastapi import HTTPException
+from backend.core.resources.filesystem_paths import resolve_request_path
+from backend.models import DeviceFile, UserDevice
 
 
 MATCH_STATUS_MATCHED = "matched"
@@ -812,3 +815,29 @@ def reconcile_tiered_media_weight_aliases(
         "restored_positive_count": restored_positive_count,
         "restored_negative_count": restored_negative_count,
     }
+
+
+def normalize_scoped_path(path: str) -> str:
+    return (path or "").strip().replace("\\", "/").lstrip("/")
+
+
+def resolve_device_file_identity(
+    entry: UserDevice,
+    root: Optional[str],
+    path: str,
+    absolute_path: str,
+) -> str:
+    normalized_absolute = (absolute_path or "").strip()
+    if normalized_absolute:
+        return normalized_absolute
+
+    if entry.mode == "local":
+        target_path, _ = resolve_request_path(root, path, absolute_path="")
+        return str(target_path)
+
+    normalized_path = normalize_scoped_path(path)
+    if root:
+        return f"root://{root}/{normalized_path}" if normalized_path else f"root://{root}"
+    if normalized_path:
+        return normalized_path
+    raise HTTPException(status_code=400, detail="Either absolute_path or root/path is required")

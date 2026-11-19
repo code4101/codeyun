@@ -1,9 +1,9 @@
 <template>
-  <div class="program-bar">
-    <div class="program-header">
+  <div class="program-bar" :class="{ 'is-inline-rules': inlineRules }">
+    <div v-if="title || helpText || caption" class="program-header">
       <div class="program-meta">
         <div class="program-title-row">
-          <div class="program-title">{{ title }}</div>
+          <div v-if="title" class="program-title">{{ title }}</div>
           <div v-if="helpText" class="program-inline-help">{{ helpText }}</div>
         </div>
         <div v-if="caption" class="program-caption">{{ caption }}</div>
@@ -12,8 +12,9 @@
 
     <div v-if="hintText" class="program-hint">{{ hintText }}</div>
 
-    <div v-if="visibleRules.length" class="rule-list">
+    <div v-if="visibleRules.length" ref="ruleListRef" class="rule-list">
       <div v-for="(rule, visibleIndex) in visibleRules" :key="`${getActualRuleIndex(visibleIndex)}-${rule.matcher.kind}`" class="rule-row">
+        <div class="rule-fields">
         <el-select
           size="small"
           :model-value="rule.action"
@@ -151,6 +152,7 @@
                     <el-input-number
                       size="small"
                       :model-value="getTimeExprOffset(rule, rangeIndex)"
+                      :controls="!inlineRules"
                       controls-position="right"
                       class="w-100"
                       @update:model-value="value => updateTimeExprOffset(getActualRuleIndex(visibleIndex), value, rangeIndex)"
@@ -214,6 +216,7 @@
                 <el-input-number
                   size="small"
                   :model-value="getTimeExprOffset(rule)"
+                  :controls="!inlineRules"
                   controls-position="right"
                   class="w-100"
                   @update:model-value="value => updateTimeExprOffset(getActualRuleIndex(visibleIndex), value)"
@@ -237,6 +240,7 @@
               <el-input-number
                 size="small"
                 :model-value="getRangeValue(rule.matcher.values, 0)"
+                :controls="!inlineRules"
                 controls-position="right"
                 class="w-130"
                 @update:model-value="value => updateNumberRange(getActualRuleIndex(visibleIndex), 0, value)"
@@ -245,6 +249,7 @@
               <el-input-number
                 size="small"
                 :model-value="getRangeValue(rule.matcher.values, 1)"
+                :controls="!inlineRules"
                 controls-position="right"
                 class="w-130"
                 @update:model-value="value => updateNumberRange(getActualRuleIndex(visibleIndex), 1, value)"
@@ -254,17 +259,28 @@
               size="small"
               v-else
               :model-value="Number(rule.matcher.value ?? 0)"
+              :controls="!inlineRules"
               controls-position="right"
               class="w-150"
               @update:model-value="value => patchRule(getActualRuleIndex(visibleIndex), draft => { draft.matcher.value = value ?? 0; draft.matcher.values = []; })"
             />
           </template>
         </template>
+        </div>
 
         <div class="row-actions">
-          <el-button size="small" text :icon="ArrowUp" :disabled="visibleIndex === 0" @click="moveRule(getActualRuleIndex(visibleIndex), -1)" />
-          <el-button size="small" text :icon="ArrowDown" :disabled="visibleIndex === visibleRules.length - 1" @click="moveRule(getActualRuleIndex(visibleIndex), 1)" />
-          <el-button size="small" text type="danger" :icon="Delete" @click="removeRule(getActualRuleIndex(visibleIndex))" />
+          <SortableOrderHandle
+            v-if="visibleRules.length > 1"
+            :index="visibleIndex"
+            :total="visibleRules.length"
+            label="⠿"
+            size="xs"
+            title="拖动排序，也可用上下方向键"
+            :aria-label="`调整第 ${visibleIndex + 1} 条规则的顺序`"
+            @keydown.up.prevent="moveRule(visibleIndex, visibleIndex - 1)"
+            @keydown.down.prevent="moveRule(visibleIndex, visibleIndex + 1)"
+          />
+          <el-button size="small" text type="danger" :icon="Delete" aria-label="删除规则" @click="removeRule(getActualRuleIndex(visibleIndex))" />
         </div>
       </div>
 
@@ -287,8 +303,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
-import { ArrowDown, ArrowUp, Delete, Plus } from '@element-plus/icons-vue';
+import { computed, nextTick, ref } from 'vue';
+import { Delete, Plus } from '@element-plus/icons-vue';
+import SortableOrderHandle from './SortableOrderHandle.vue';
+import { useSortableList } from '@/utils/useSortableList';
 import {
   cloneNoteProgramChannel,
   createAbsoluteTimePoint,
@@ -341,6 +359,7 @@ const props = withDefaults(defineProps<{
   emptyText?: string;
   hiddenLeadingRuleCount?: number;
   enableFullText?: boolean;
+  inlineRules?: boolean;
   applyText?: string;
   resetText?: string;
   loading?: boolean;
@@ -353,6 +372,7 @@ const props = withDefaults(defineProps<{
   emptyText: '',
   hiddenLeadingRuleCount: 0,
   enableFullText: false,
+  inlineRules: false,
   applyText: '应用程序',
   resetText: '恢复默认',
   loading: false
@@ -367,6 +387,21 @@ const emit = defineEmits<{
 const channelValue = computed(() => normalizeNoteProgramChannel(props.modelValue ?? createEmptyNoteProgramChannel(false)));
 const visibleRuleStartIndex = computed(() => Math.min(Math.max(0, props.hiddenLeadingRuleCount), channelValue.value.rules.length));
 const visibleRules = computed(() => channelValue.value.rules.slice(visibleRuleStartIndex.value));
+const ruleListRef = ref<HTMLElement | null>(null);
+useSortableList({
+  listRef: ruleListRef,
+  getDeps: () => [ruleListRef.value, visibleRules.value.length],
+  isEnabled: () => visibleRules.value.length > 1,
+  draggable: '.rule-row',
+  onReorder: (from, to) => {
+    const list = ruleListRef.value;
+    const moved = list?.children[to];
+    if (!list || !moved) return;
+    // Restore the position-keyed DOM before Vue applies the updated rule order.
+    list.insertBefore(moved, list.children[from + (from > to ? 1 : 0)] ?? null);
+    moveRule(from, to);
+  },
+});
 const emptyTextValue = computed(() => props.emptyText || (props.hiddenLeadingRuleCount > 0
   ? '当前没有附加规则，当前视图会显示全部已加载结果。'
   : '当前没有附加规则，筛选链会从空结果开始。'));
@@ -581,13 +616,16 @@ const patchRule = (index: number, updater: (rule: NoteProgramRule) => void) => {
   });
 };
 
-const moveRule = (index: number, delta: number) => {
+const moveRule = (from: number, to: number) => {
+  if (to < 0 || to >= visibleRules.value.length || from === to) return;
+  const wasFocused = ruleListRef.value?.children[from]?.contains(document.activeElement);
   updateChannel(draft => {
-    const nextIndex = index + delta;
-    if (nextIndex < 0 || nextIndex >= draft.rules.length) return;
-    const [rule] = draft.rules.splice(index, 1);
-    draft.rules.splice(nextIndex, 0, rule);
+    const [rule] = draft.rules.splice(getActualRuleIndex(from), 1);
+    draft.rules.splice(getActualRuleIndex(to), 0, rule);
   });
+  if (wasFocused) {
+    void nextTick(() => ruleListRef.value?.children[to]?.querySelector<HTMLElement>('.sortable-order-handle')?.focus());
+  }
 };
 
 const removeRule = (index: number) => {
@@ -1054,4 +1092,66 @@ const updateTimeExprBoundary = (index: number, value: string, rangeIndex?: numbe
 .w-200 { width: 200px; flex: 0 0 200px; }
 .w-280 { width: 280px; flex: 0 0 280px; }
 .w-320 { width: 320px; flex: 0 0 320px; }
+
+.is-inline-rules { container: inline-filter / inline-size; }
+.is-inline-rules .rule-list { gap: 4px; min-width: 0; }
+.rule-fields { display: contents; }
+.is-inline-rules .rule-row { gap: 4px; padding: 4px 6px; border-radius: 4px; overflow: visible; }
+.is-inline-rules .rule-fields {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+/* Range editors remain in the same flex line so each control can shrink independently. */
+.is-inline-rules :is(.time-range, .number-range, .time-point-group, .range-point-editor) {
+  display: contents;
+}
+
+.is-inline-rules .rule-row :deep(:is(.el-select, .el-input, .el-input-number, .el-date-editor)) {
+  width: max-content;
+  min-width: 24px;
+  flex: 0 1 auto;
+}
+
+.is-inline-rules .rule-row :deep(.el-select) { min-width: 30px; }
+.is-inline-rules .rule-row :deep(.el-input-number .el-input) { width: 100%; }
+.is-inline-rules .rule-row :deep(:is(.el-select__wrapper, .el-input__wrapper)) {
+  min-width: 0;
+  min-height: 24px;
+  gap: 3px;
+  padding-inline: 5px;
+}
+.is-inline-rules .rule-row :deep(.el-input-number .el-input__wrapper) { min-height: 24px; }
+
+/* Single-select labels normally use absolute positioning, which hides their intrinsic width from flexbox. */
+.is-inline-rules .rule-row :deep(.el-select__placeholder) {
+  position: static;
+  transform: none;
+  width: auto;
+  min-width: 0;
+  z-index: auto;
+}
+
+.is-inline-rules .rule-row :deep(.el-input__inner) {
+  field-sizing: content;
+  width: auto;
+  min-width: 1ch;
+  max-width: 100%;
+}
+
+.is-inline-rules .rule-row :deep(.el-date-editor .el-input__prefix) { display: none; }
+.is-inline-rules .row-actions { margin-left: 0; }
+.is-inline-rules :deep(.row-actions .el-button) {
+  margin-left: 0;
+  width: 20px;
+  padding-inline: 0;
+}
+.is-inline-rules :deep(.add-row .el-button + .el-button) { margin-left: 0; }
+
+@container inline-filter (max-width: 330px) {
+  .is-inline-rules .row-actions { display: none; }
+}
 </style>

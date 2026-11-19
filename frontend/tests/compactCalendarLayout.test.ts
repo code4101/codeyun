@@ -13,6 +13,32 @@ test('packs the weekly bottleneck without needlessly compressing quieter days', 
   assert.equal(plans[2].height, 0);
 });
 
+test('compresses both busy days without losing whole-row notes or undoing packing on a small resize', () => {
+  const titles = (lengths: number[], weighted = 0) => lengths.map((length, index) => ({
+    ...item(String(index), '事'.repeat(length), index < weighted ? 28 : 20),
+    fontSize: 11,
+    weight: index < weighted ? 1 : 0,
+  }));
+  const quiet = titles([9, 11, 12, 10, 8, 13]);
+  const tuesday = titles([12, 9, 15, 14, 11, 13, 11, 10, 12, 11, 15, 10, 10, 7, 12, 12, 15, 13]);
+  const wednesday = titles([10, 19, 17, 10, 13, 7, 14, 10, 12, 15, 17, 12, 10, 7, 8], 2);
+  const days = [quiet, tuesday, wednesday, [], [], [], []];
+  let previousHeight = Infinity;
+  for (let width = 55; width <= 350; width += 1) {
+    const plans = compactCalendarWeek(days, width);
+    assert.ok(plans[0].weekHeight <= previousHeight, `week grew at ${width}px`);
+    assert.ok(plans.every(plan => plan.height <= plans[0].weekHeight));
+    previousHeight = plans[0].weekHeight;
+  }
+  for (const width of [186, 190, 195]) {
+    const [monday, tue, wed] = compactCalendarWeek(days, width);
+    assert.ok(Math.max(tue.height, wed.height) <= 250);
+    assert.ok(tue.compressed >= 12 && wed.compressed >= 10);
+    assert.ok(monday.items.every(entry => entry.width === width));
+    assert.ok(wed.items.slice(0, 2).every(entry => entry.x === 0 && entry.width === width));
+  }
+});
+
 test('preserves row-major order, selectable widths and nonoverlap at different pane widths', () => {
   const notes = Array.from({ length: 19 }, (_, i) => ({ ...item(String(i), i % 4 ? '项目工作进展' : '-', i % 3 ? 20 : 28), badge: i % 2 === 0 }));
   for (const width of [60, 120, 193, 340]) {

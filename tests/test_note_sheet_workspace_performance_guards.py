@@ -5,6 +5,7 @@ import re
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE_COMPONENT = REPO_ROOT / "frontend/src/standard/notes/components/NoteSheetWorkspace.vue"
 NOTE_SHEETS_API = REPO_ROOT / "backend/api/note_sheets.py"
+SHEET_PAGE_CACHE = REPO_ROOT / "backend/core/notes/sheet_page_cache.py"
 BACKEND_MODELS = REPO_ROOT / "backend/models.py"
 MIGRATION_MANAGER = REPO_ROOT / "backend/migrations/manager.py"
 SNAPSHOT_BACKFILL_SCRIPT = REPO_ROOT / "scripts/backfill_note_sheet_page_snapshots.py"
@@ -280,6 +281,7 @@ def test_note_sheet_get_path_reuses_normalized_document_for_attendance_sheets():
 
 def test_note_sheet_get_path_avoids_large_document_json_during_access_resolve():
     source = _note_sheets_api_source()
+    cache_source = SHEET_PAGE_CACHE.read_text(encoding="utf-8")
     get_start = source.index("def get_note_sheet(")
     get_end = source.index("\n\n@router.post(\"/sheets/{sheet_id}/query\")", get_start)
     get_body = source[get_start:get_end]
@@ -287,8 +289,8 @@ def test_note_sheet_get_path_avoids_large_document_json_during_access_resolve():
     resolver_end = source.index("\n\ndef _get_optional_trusted_device", resolver_start)
     resolver_body = source[resolver_start:resolver_end]
 
-    assert "NOTE_SHEET_DOCUMENT_JSON_CACHE_TTL_SECONDS = 300" in source
-    assert "_NOTE_SHEET_DOCUMENT_JSON_CACHE: OrderedDict" in source
+    assert "NOTE_SHEET_DOCUMENT_JSON_CACHE_TTL_SECONDS = 300" in cache_source
+    assert "_NOTE_SHEET_DOCUMENT_JSON_CACHE: OrderedDict" in cache_source
     assert "include_document_json: bool = True" in source
     assert "include_document_json=False" in get_body
     assert "document_json = _get_cached_sheet_document_json(session, document)" in get_body
@@ -299,14 +301,14 @@ def test_note_sheet_get_path_avoids_large_document_json_during_access_resolve():
 
 def test_note_sheet_get_path_uses_page_snapshot_before_large_document_json():
     source = _note_sheets_api_source()
+    cache_source = SHEET_PAGE_CACHE.read_text(encoding="utf-8")
     models_source = _backend_models_source()
     migration_source = _migration_manager_source()
     get_start = source.index("def get_note_sheet(")
     get_end = source.index("\n\n@router.post(\"/sheets/{sheet_id}/query\")", get_start)
     get_body = source[get_start:get_end]
-    snapshot_start = source.index("def _store_sheet_page_snapshot(")
-    snapshot_end = source.index("\n\ndef _is_superuser_or_user_id", snapshot_start)
-    snapshot_body = source[snapshot_start:snapshot_end]
+    snapshot_start = cache_source.index("def store_sheet_page_snapshot(")
+    snapshot_body = cache_source[snapshot_start:]
 
     assert "class SheetPageSnapshot(SQLModel, table=True):" in models_source
     assert "UniqueConstraint(\n            \"sheet_id\"" in models_source
@@ -322,7 +324,7 @@ def test_note_sheet_get_path_uses_page_snapshot_before_large_document_json():
     assert "snapshot_store" in get_body
     assert get_body.index("build_payload") < get_body.index("snapshot_store")
     assert "if pagination is None:\n        return" in snapshot_body
-    assert "return _normalize_sheet_text(document.sheet_key) != \"attendance\"" in source
+    assert "return _normalize_sheet_text(document.sheet_key) != \"attendance\"" in cache_source
 
 
 def test_note_sheet_write_paths_keep_incremental_patches_lazy_and_prewarm_explicit_replacements():
@@ -1012,7 +1014,7 @@ def test_workbook_prefetch_skips_duplicate_workbook_context_for_initial_sheet_de
 def test_note_sheet_detail_serializes_embedded_defined_names_context():
     source = _note_sheets_api_source()
     detail_start = source.index("class NoteSheetDetailResponse(")
-    detail_end = source.index("\n\nclass NoteSheetPaginationResponse", detail_start)
+    detail_end = source.index("\n\nclass NoteSheetColumnOptionItemResponse", detail_start)
     detail_body = source[detail_start:detail_end]
     serialize_start = source.index("def _serialize_sheet_detail(")
     serialize_end = source.index("\n\ndef _build_sheet_defined_names_context", serialize_start)

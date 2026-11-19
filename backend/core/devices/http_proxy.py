@@ -97,3 +97,36 @@ def extract_remote_json_detail(resp: requests.Response) -> str:
 def raise_remote_json_error(resp: requests.Response) -> None:
     detail = extract_remote_json_detail(resp)
     raise HTTPException(status_code=resp.status_code, detail=detail)
+
+
+def request_remote_json_direct(
+    base_url: str,
+    headers: dict[str, str],
+    method: str,
+    path: str,
+    *,
+    params: dict[str, Any] | None = None,
+    json_body: Any = None,
+    timeout: int | float | None = 30,
+) -> tuple[dict[str, Any], requests.Response | None]:
+    try:
+        resp = requests.request(
+            method=method,
+            url=f"{base_url}/api{path}",
+            headers=headers,
+            params=params,
+            json=json_body,
+            proxies=REMOTE_DEVICE_DIRECT_PROXIES.copy(),
+            timeout=timeout,
+        )
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to reach remote device: {exc}") from exc
+
+    if resp.status_code >= 400:
+        return {}, resp
+
+    content_type = resp.headers.get("content-type", "")
+    if "application/json" not in content_type.lower():
+        raise HTTPException(status_code=502, detail="Remote device returned a non-JSON task response")
+    payload = resp.json()
+    return payload if isinstance(payload, dict) else {}, None

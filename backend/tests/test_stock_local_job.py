@@ -29,9 +29,9 @@ def _payload() -> dict:
 
 def test_hk_pool_background_backtest_submits_local_job(monkeypatch, tmp_path) -> None:
     submitted = []
-    monkeypatch.setattr("backend.api.eastmoney.find_active_local_job_run", lambda *_args: None)
+    monkeypatch.setattr("backend.core.stock.strategy_service.find_active_local_job_run", lambda *_args: None)
     monkeypatch.setattr(
-        "backend.api.eastmoney.submit_local_job",
+        "backend.core.stock.strategy_service.submit_local_job",
         lambda **kwargs: submitted.append(kwargs) or SimpleNamespace(id="stock-local-1"),
     )
     payload = _payload()
@@ -60,11 +60,11 @@ def test_hk_pool_local_job_executes_and_reports_compact_result(monkeypatch, tmp_
         source="computed:test",
     )
     monkeypatch.setattr(
-        "backend.api.eastmoney._hk_pool_backtest_cache_paths",
+        "backend.core.stock.strategy_service._hk_pool_backtest_cache_paths",
         lambda _cache_key: (tmp_path / "cache.json", tmp_path / "progress.json"),
     )
     monkeypatch.setattr(
-        "backend.api.eastmoney._write_hk_pool_backtest_cache",
+        "backend.core.stock.strategy_service._write_hk_pool_backtest_cache",
         lambda path, key, result: written.append((path, key, result)),
     )
 
@@ -73,7 +73,7 @@ def test_hk_pool_local_job_executes_and_reports_compact_result(monkeypatch, tmp_
         kwargs["progress_callback"](fake_result)
         return fake_result
 
-    monkeypatch.setattr("backend.api.eastmoney.backtest_hk_pool_one_lot_score", fake_backtest)
+    monkeypatch.setattr("backend.core.stock.strategy_service.backtest_hk_pool_one_lot_score", fake_backtest)
 
     result = run_hk_pool_backtest_local_job_payload(
         _payload(),
@@ -103,7 +103,7 @@ def test_hk_pool_strategy_search_submits_serializable_local_job(monkeypatch, tmp
         cost_rate=0.01,
     )
     monkeypatch.setattr(
-        "backend.api.eastmoney.submit_local_job_once",
+        "backend.core.stock.strategy_service.submit_local_job_once",
         lambda **kwargs: (submitted.append(kwargs) or SimpleNamespace(id="strategy-local-1"), True),
     )
 
