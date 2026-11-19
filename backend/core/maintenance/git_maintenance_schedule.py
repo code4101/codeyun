@@ -17,12 +17,22 @@ JOB_TYPE = 'git.maintenance'
 TRIGGER_NAME = 'git-maintenance'
 
 
+def _signature(label: str, detail: object) -> str:
+    return hashlib.sha256(json.dumps([label, detail], sort_keys=True).encode()).hexdigest()
+
+
+def _publication_failure(row: dict) -> list[tuple[str, str, str]]:
+    return sorted(
+        (issue['issue_type'], issue.get('path') or '', issue.get('object') or '')
+        for issue in row.get('precheck_issues') or []
+    )
+
+
 def _failures(report: dict) -> dict[str, str]:
     signatures = {}
 
     def add(label: str, detail: object) -> None:
-        key = hashlib.sha256(json.dumps([label, detail], sort_keys=True).encode()).hexdigest()
-        signatures[key] = label
+        signatures[_signature(label, detail)] = label
 
     commit_rows = ((report.get('commit') or {}).get('result') or {}).get('repos', [])
     for row in commit_rows:
@@ -33,10 +43,7 @@ def _failures(report: dict) -> dict[str, str]:
     for row in report.get('pushes', []):
         if row['status'] not in {'failed', 'blocked'}:
             continue
-        issues = sorted(
-            (issue['issue_type'], issue.get('path') or '', issue.get('object') or '')
-            for issue in row.get('precheck_issues') or []
-        )
+        issues = _publication_failure(row)
         add(f"{row['name']} 推送受阻", issues or (row.get('error') or row.get('reason')))
     if report.get('error'):
         add('维护流程异常', str(report['error']).strip().splitlines()[-1])
@@ -82,29 +89,45 @@ def run_scheduled_git_maintenance(*, progress: Callable[[str], None] | None = No
     directory.mkdir(parents=True, exist_ok=True)
     state_path = directory / 'scheduled-alerts.json'
 
-    def save(keys: set[str]) -> None:
+    def save(keys: set[str], publication: dict[str, str]) -> None:
         temporary = state_path.with_suffix('.tmp')
-        temporary.write_text(json.dumps(sorted(keys)), encoding='utf-8')
+        temporary.write_text(json.dumps(dict(active=sorted(keys), publication=publication)), encoding='utf-8')
         temporary.replace(state_path)
 
+    previous = get_git_maintenance_status()
     if state_path.exists():
-        delivered = set(json.loads(state_path.read_text(encoding='utf-8')))
+        state = json.loads(state_path.read_text(encoding='utf-8'))
+        delivered = set(state if isinstance(state, list) else state['active'])
+        publication = {} if isinstance(state, list) else state['publication']
     else:
-        previous = get_git_maintenance_status()
         publication_blocks = [
             row for row in previous.get('pushes', []) if row.get('precheck_issues')
         ]
         delivered = set(_failures({'pushes': publication_blocks}))
-        save(delivered)
+        publication = {}
+    # Recover known publication evidence when upgrading the old flat state.
+    for row in previous.get('pushes', []):
+        issues = _publication_failure(row)
+        if issues:
+            key = _signature(f"{row['name']} 推送受阻", issues)
+            if key in delivered:
+                publication.setdefault(row['name'], key)
+    save(delivered, publication)
 
     report = run_git_maintenance(trigger_reason='scheduled_git_maintenance', progress=progress)
     summary = summarize_git_maintenance_report(report)
     if report['status'] == 'skipped':
         return {**summary, 'alert': 'skipped'}
     current = _failures(report)
-    pending = current.keys() - delivered
+    pending = current.keys() - delivered - set(publication.values())
     if pending:
         labels = '、'.join(sorted({current[key] for key in pending}))
         _wake_git_maintenance(f"{labels}。读取本轮报告 {report['report_path']}。")
-    save(set(current))
+    for row in report.get('pushes', []):
+        issues = _publication_failure(row)
+        if issues:
+            publication[row['name']] = _signature(f"{row['name']} 推送受阻", issues)
+        elif row['status'] == 'pushed' or (row['status'] == 'skipped' and row.get('after', {}).get('ahead') == 0):
+            publication.pop(row['name'], None)
+    save(set(current), publication)
     return {**summary, 'alert': 'queued' if pending else 'unchanged' if current else 'none'}

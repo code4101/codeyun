@@ -19,12 +19,16 @@ def test_only_new_faults_wake_lingnet_and_recovery_rearms(tmp_path, monkeypatch)
     assert schedule.run_scheduled_git_maintenance()['alert'] == 'unchanged'
     pushes[0]['after']['ahead'] += 1
     assert schedule.run_scheduled_git_maintenance()['alert'] == 'unchanged'
+    report['pushes'] = [{'name': 'codeyun', 'status': 'failed', 'error': 'git push 超时'}]
+    assert schedule.run_scheduled_git_maintenance()['alert'] == 'queued'
+    report['pushes'] = pushes
+    assert schedule.run_scheduled_git_maintenance()['alert'] == 'unchanged'
     pushes[0]['precheck_issues'][0]['object'] = 'new'
     assert schedule.run_scheduled_git_maintenance()['alert'] == 'queued'
     assert schedule.run_scheduled_git_maintenance()['alert'] == 'unchanged'
 
-    report.update(status='completed', needs_attention=False, pushes=[])
+    report.update(status='completed', needs_attention=False, pushes=[{'name': 'codeyun', 'status': 'pushed'}])
     assert schedule.run_scheduled_git_maintenance()['alert'] == 'none'
     report.update(status='partial', needs_attention=True, pushes=pushes)
     assert schedule.run_scheduled_git_maintenance()['alert'] == 'queued'
-    assert len(delivered) == 2
+    assert len(delivered) == 3

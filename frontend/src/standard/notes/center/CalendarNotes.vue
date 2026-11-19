@@ -109,7 +109,7 @@
         <AsyncNoteProgramBar
           v-if="workbench"
           v-model="dataProgramDraft"
-          title="取数筛选"
+          title="加载筛选"
           hint-text=""
           apply-text="执行"
           reset-text="默认配置"

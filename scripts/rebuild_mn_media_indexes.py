@@ -14,7 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backend.api.filesystem import DeviceFileScanRequest, _resolve_media_kind, scan_device_file_records
+from backend.core.resources.filesystem_contracts import DeviceFileScanRequest
+from backend.core.resources.filesystem_media import _resolve_media_kind
+from backend.core.devices.file_catalog import scan_device_file_records
 from backend.core.devices.device import get_device_id
 from backend.db import engine
 

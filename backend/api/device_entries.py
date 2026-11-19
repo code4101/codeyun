@@ -38,26 +38,31 @@ from backend.api.filesystem import (
     build_ocr_preview_response,
     build_file_response,
     build_thumbnail_response,
-    delete_scoped_entry,
-    enqueue_delete_scoped_entry,
-    get_delete_task_snapshot,
-    get_duplicate_analysis_task_snapshot,
     list_available_roots,
-    list_delete_task_snapshots,
     list_directory_items,
-    list_duplicate_file_groups,
     list_image_entries,
     list_media_entries,
     open_scoped_file_in_local_browser,
-    read_text_file,
-    rename_labelme_annotation_pair,
     reveal_scoped_entry,
     resolve_request_path,
-    scan_device_file_records,
-    start_duplicate_file_analysis,
+)
+from backend.core.resources.filesystem_text import read_text_file, write_text_file
+from backend.core.resources.labelme_files import rename_labelme_annotation_pair
+from backend.core.resources.filesystem_delete import (
+    delete_scoped_entry,
+    enqueue_delete_scoped_entry,
+    get_delete_task_snapshot,
+    list_delete_task_snapshots,
+)
+from backend.core.devices.file_catalog import (
     sync_device_file_records,
+    scan_device_file_records,
     update_device_file_weight_for_request,
-    write_text_file,
+)
+from backend.core.resources.filesystem_duplicates import (
+    get_duplicate_analysis_task_snapshot,
+    list_duplicate_file_groups,
+    start_duplicate_file_analysis,
 )
 from backend.core.ai.git_contracts import (
     GitToolCommitResponse,
