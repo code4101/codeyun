@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from scripts import codeyun_popup_audit
-from scripts.codeyun_popup_audit import is_codeyun_event
-from scripts.codeyun_popup_audit import is_codeyun_workspace_event
+from scripts.runtime import codeyun_popup_audit
+from scripts.runtime.codeyun_popup_audit import is_codeyun_event
+from scripts.runtime.codeyun_popup_audit import is_codeyun_workspace_event
 
 
 def test_codex_app_shell_tool_chain_is_not_counted_as_codeyun_service_event():
@@ -314,7 +314,7 @@ def test_fanxiu_watch_doctor_terminal_is_codeyun_service_event():
                 "name": "python.exe",
                 "cmdline": [
                     "D:\\home\\chenkunze\\slns\\codeyun\\.venv\\Scripts\\python.exe",
-                    "scripts/fanxiu_bt.py",
+                    "scripts/fanxiu/fanxiu_bt.py",
                     "watch-doctor",
                     "--max-iterations",
                     "1",

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from backend.core.tools.web_outline import (
+from backend.core.web_content.outline import (
     SourceHeading,
     WebOutlineError,
     _canonical_article_url,

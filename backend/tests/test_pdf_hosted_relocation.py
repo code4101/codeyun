@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from backend.api import pdf_documents as pdf
+from backend.api.routes.library import pdf_documents as pdf
 from backend.core.library import pdf_reading
 from backend.models import PdfDocument
 

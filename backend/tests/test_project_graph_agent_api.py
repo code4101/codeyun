@@ -10,15 +10,15 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, create_engine
 
-from backend.api.note_docs import router as note_docs_router
-from backend.api.project_graph import router as files_router
+from backend.api.routes.notes.note_docs import router as note_docs_router
+from backend.api.routes.project_graph.project_graph import router as files_router
 from backend.core.access.auth import get_current_active_user, get_optional_current_user_from_token
 from backend.core.collaboration import objects as collaboration
 from backend.core.project_graph import agent_view as view
 from backend.core.project_graph.codec import import_prg
 from backend.db import get_session
 from fastapi import HTTPException
-from backend.api import project_graph_agent_view as agent_api
+from backend.api.routes.project_graph import project_graph_agent_view as agent_api
 from backend.models import User
 
 A, B, C, D, I = (f'{n}{n}{n}{n}{n}{n}{n}{n}-0000-4000-8000-000000000000' for n in '12345')

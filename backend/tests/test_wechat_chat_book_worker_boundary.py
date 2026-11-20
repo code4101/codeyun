@@ -119,7 +119,7 @@ def test_failure_snapshot_preserves_progress_and_next_call_remains_usable(worker
 
 
 def test_legacy_exports_share_worker_and_request_contract():
-    from backend.api import wechat_archive
+    from backend.api.routes.messaging import wechat_archive
 
     assert wechat_archive.run_wechat_chat_book_local_job_payload is service.run_wechat_chat_book_local_job_payload
     assert wechat_archive.WeChatChatBookStartRequest is service.WeChatChatBookStartRequest

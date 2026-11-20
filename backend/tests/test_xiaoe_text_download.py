@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from scripts.download_xiaoe_text import (
-    _close_task_tab_without_stopping_browser,
+from scripts.media.download_xiaoe_text import (
+    _cleanup_xiaoe_incremental_tabs,
     _get_or_open_text_list_tab,
     _new_full_state,
     _next_cursor,
@@ -24,9 +24,12 @@ def test_text_full_state_resumes_failed_cursor(tmp_path: Path) -> None:
     assert state["archived_count"] == 12
 
 
-def test_text_cleanup_keeps_shared_browser_last_tab() -> None:
+def test_text_cleanup_keeps_other_business_tabs() -> None:
     class Tab:
         closed = False
+
+        def __init__(self, url):
+            self.url = url
 
         def close(self):
             self.closed = True
@@ -38,12 +41,13 @@ def test_text_cleanup_keeps_shared_browser_last_tab() -> None:
         def get_tabs(self):
             return self.tabs
 
-    only = Tab()
-    _close_task_tab_without_stopping_browser(Browser([only]), only)
+    only = Tab("https://example.com/other-business")
+    _cleanup_xiaoe_incremental_tabs(Browser([only]))
     assert only.closed is False
 
-    extra = Tab()
-    _close_task_tab_without_stopping_browser(Browser([only, extra]), extra)
+    extra = Tab("https://admin.xiaoe-tech.com/t/course/text/list")
+    _cleanup_xiaoe_incremental_tabs(Browser([only, extra]))
+    assert only.closed is False
     assert extra.closed is True
 
 

@@ -259,7 +259,7 @@ def test_backtest_reuses_active_job_before_submission(monkeypatch):
 
 
 def test_legacy_helpers_share_the_single_core_owner():
-    from backend.api import eastmoney as api
+    from backend.api.routes.stock import eastmoney as api
 
     names = (
         "_hk_pool_backtest_cache_key", "_hk_pool_backtest_cache_paths", "_start_hk_pool_backtest_job",

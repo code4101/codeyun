@@ -10,7 +10,8 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from backend.api import filesystem as fs, device_entries as devices
+from backend.api.routes.resources import filesystem as fs
+from backend.api.routes.devices import device_entries as devices
 from backend.core.devices import file_catalog as core
 from backend.core.resources.filesystem_contracts import (
     DeviceFileSyncRequest, DeviceFileScanRequest, DeviceFileWeightUpdateRequest, filesystem_payload,
@@ -120,7 +121,7 @@ def test_core_aliases_and_maintenance_import_contract():
     for _, _, name, _, _ in CASES:
         assert getattr(fs, name) is getattr(core, name)
         assert getattr(devices, name) is getattr(core, name)
-    script = Path(__file__).resolve().parents[2] / 'scripts/rebuild_mn_media_indexes.py'
+    script = Path(__file__).resolve().parents[2] / 'scripts/resources/rebuild_mn_media_indexes.py'
     tree = ast.parse(script.read_text(encoding='utf-8'))
     imports = [node.module for node in tree.body if isinstance(node, ast.ImportFrom)]
     assert not any(name.startswith('backend.api') for name in imports)
@@ -138,7 +139,7 @@ class NoApi(importlib.abc.MetaPathFinder):
             raise AssertionError(fullname)
 sys.meta_path.insert(0, NoApi())
 with patch.object(Engine, 'connect', side_effect=AssertionError('database opened')), patch.object(threading.Thread, 'start', side_effect=AssertionError('thread started')), patch.object(subprocess, 'Popen', side_effect=AssertionError('process started')):
-    namespace = runpy.run_path('scripts/rebuild_mn_media_indexes.py', run_name='catalog_import_probe')
+    namespace = runpy.run_path('scripts/resources/rebuild_mn_media_indexes.py', run_name='catalog_import_probe')
     from backend.core.devices.file_catalog import scan_device_file_records
     assert namespace['scan_device_file_records'] is scan_device_file_records
     assert callable(namespace['main'])

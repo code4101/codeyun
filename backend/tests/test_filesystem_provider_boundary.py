@@ -38,7 +38,7 @@ def test_directory_scope_sort_and_recursive_stats(tmp_path, monkeypatch):
 
 
 def test_legacy_http_imports_share_contracts_and_media_snapshot(tmp_path, monkeypatch):
-    from backend.api import filesystem as api
+    from backend.api.routes.resources import filesystem as api
     from backend.core.resources import filesystem_contracts as contracts
     monkeypatch.setattr(media, 'get_device_id', lambda: 'isolated-test')
     Image.new('RGB', (4, 3)).save(tmp_path / 'a.png')
@@ -117,7 +117,7 @@ print(json.dumps({
 
 
 def test_http_and_core_share_prewarm_deduplication_and_release_failed_submission(monkeypatch):
-    from backend.api import filesystem as api
+    from backend.api.routes.resources import filesystem as api
     calls = []
     active_keys = set()
     monkeypatch.setattr(media, '_visual_hash_prewarm_active_keys', active_keys)
@@ -141,7 +141,7 @@ def test_http_and_core_share_prewarm_deduplication_and_release_failed_submission
 def test_http_adapters_use_core_listing_and_shared_snapshot(tmp_path, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from backend.api import filesystem as api
+    from backend.api.routes.resources import filesystem as api
 
     root = tmp_path / 'listing'
     root.mkdir()

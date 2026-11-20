@@ -230,7 +230,7 @@ def test_start_normalizes_chat_names_and_keeps_disabled_modes(monkeypatch):
 
 
 def test_legacy_exports_and_last_result_have_one_owner(monkeypatch):
-    from backend.api import wechat_archive as api
+    from backend.api.routes.messaging import wechat_archive as api
 
     for name in ("WeChatArchiveSyncStartRequest", "_chat_names_from_payload", "_wechat_sync_queue_projection",
                  "_run_wechat_archive_sync_job", "_run_wechat_db_live_sync_job", "_enqueue_wechat_archive_sync", "_enqueue_wechat_db_live_sync"):

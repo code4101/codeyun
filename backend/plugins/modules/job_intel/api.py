@@ -12,7 +12,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
-from backend.core.auth import get_current_active_superuser
+from backend.core.access.auth import get_current_active_superuser
 
 from . import profile as profile_store
 from . import scheduled, storage

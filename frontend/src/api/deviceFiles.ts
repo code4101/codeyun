@@ -1,10 +1,10 @@
 import api, { DEFAULT_API_TIMEOUT_MS, getDeviceEntryPath } from '@/api';
-import type { GalleryItemKind, GallerySortProgram } from '@/utils/imageGallery';
+import type { GalleryItemKind, GallerySortProgram } from '@/features/media/imageGallery';
 import { monitorPolledTask, runLongTask, type LongTaskSnapshot } from '@/utils/longTask';
 import {
   shouldAttemptDeviceMediaSync,
   usesDuplicateClusterSort,
-} from '@/utils/deviceMediaListPolicy';
+} from '@/features/devices/deviceMediaListPolicy';
 
 export type DeviceMediaSortMode = 'path' | 'modified-desc' | 'size-desc' | 'weight-desc';
 export type DeviceDirectorySortField =

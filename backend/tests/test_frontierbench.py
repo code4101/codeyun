@@ -3,7 +3,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from backend.core.frontierbench import collect_snapshot, list_all, rejection_rows
+from backend.core.benchmarks.frontierbench import collect_snapshot, list_all, rejection_rows
 
 
 def item(**changes):
@@ -103,13 +103,13 @@ def test_list_pagination_rejects_incomplete_or_duplicated_results(pages, message
 
 
 def test_publish_rejects_external_destination_before_loading_credentials():
-    from scripts.frontierbench_sync import publish
+    from scripts.paper_research.frontierbench_sync import publish
     with pytest.raises(ValueError, match="同源"):
         publish({}, peer_name="CodeHub", api_path="https://another.example/api/import")
 
 
 def test_publish_requires_paired_identity_and_does_not_retry_write(monkeypatch, tmp_path):
-    from scripts import frontierbench_sync as cli
+    from scripts.paper_research import frontierbench_sync as cli
     from lingnet import config, peers
 
     calls = []

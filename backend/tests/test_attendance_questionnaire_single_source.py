@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from sqlmodel import Session
 
-from backend.api import attendance
+from backend.api.routes.attendance import attendance
 from backend.core.attendance import wjx_sheet_sync
 from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
 

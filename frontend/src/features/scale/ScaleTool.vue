@@ -6,7 +6,7 @@
 </template>
 
 <script setup lang="ts">
-import type { ScaleSystem } from '@/utils/scale'
+import type { ScaleSystem } from '@/features/scale/scale'
 
 import ScaleBoard from '@/features/scale/ScaleBoard.vue'
 

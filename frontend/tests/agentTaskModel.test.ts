@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import {
   STATE_LABELS, adoptSubmittedConversation, requestErrorText, submitWithStableKey, taskActions, waitReasonText,
-} from '../src/components/agent-tasks/agentTaskModel.ts'
+} from '../src/features/agent-tasks/agentTaskModel.ts'
 import { draftHasContent, newConversation, roundSessionHint, roundStatusLabel } from '../../integrations/project-graph/overlay/plateConversationModel.ts'
 
 const body = {

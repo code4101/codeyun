@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.api import fanxiu
+from backend.api.routes.fanxiu import fanxiu
 from backend.core.fanxiu.behavior_tree import kernel_scheduler as fanxiu_behavior_tree
 from backend.core.fanxiu.data_annotation import default_jobs as data_annotation_default_jobs
 from backend.core.fanxiu.data_annotation import kernel_scheduler_plan as scheduler_core

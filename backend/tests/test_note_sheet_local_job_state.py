@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from backend.api import note_sheets
+from backend.api.routes.notes import note_sheets
 from backend.core.attendance import sheet_job_state
 
 

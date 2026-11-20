@@ -95,8 +95,8 @@ def test_character_read_merges_only_detached_view_and_update_performs_migration(
 def test_character_get_does_not_create_owner_or_synchronize_credentials():
     import pytest
     from fastapi import HTTPException
-    from backend.api.fanxiu_access import FANXIU_USERNAME
-    from backend.api.fanxiu_notes import read_char, read_chars, XIANZHOU_RACE_CHAR_NAMES
+    from backend.api.routes.fanxiu.fanxiu_access import FANXIU_USERNAME
+    from backend.api.routes.fanxiu.fanxiu_notes import read_char, read_chars, XIANZHOU_RACE_CHAR_NAMES
 
     engine = create_engine("sqlite:///:memory:")
     SQLModel.metadata.create_all(engine)

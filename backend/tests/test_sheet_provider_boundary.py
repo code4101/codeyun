@@ -82,7 +82,7 @@ def test_generic_sheet_document_needs_neither_attendance_nor_http(isolated_envir
 
 
 def test_legacy_exports_keep_same_provider_objects():
-    from backend.api import note_sheets
+    from backend.api.routes.notes import note_sheets
     from backend.core.notes import sheet_document
     from backend.core.attendance import sheet_projection, registration_detection
 

@@ -8,7 +8,7 @@ from backend.core.windows_overlay.anchor_tracking import (
     PerceptualFrameGate,
     TemplateAnchorTracker,
 )
-from scripts.windows_overlay_translation_demo import build_title_scene
+from scripts.runtime.windows_overlay_translation_demo import build_title_scene
 
 
 def _frame(*, anchor_x: int, anchor_y: int) -> np.ndarray:

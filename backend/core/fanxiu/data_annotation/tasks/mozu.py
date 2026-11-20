@@ -20,6 +20,11 @@ _MOZU_PARTICIPATION_SECONDS = 30.0
 # World can be a transient transfer landing; keep observing the SAME request.
 # This budget never authorizes another entry or treats missing counters as zero.
 _MOZU_LANDING_OBSERVE_SECONDS = 180.0
+# On 2026-11-20 three complete recognition passes consumed the 30-second
+# exit budget while combat effects were active. A later frame matched #338
+# with its existing identity markers. Allow more fresh observations without
+# relaxing which scenes can authorize a leave action.
+_MOZU_EXIT_OBSERVE_SECONDS = 90.0
 _MOZU_BATTLEFIELD_SCENES = frozenset({338, 557})
 
 
@@ -91,7 +96,7 @@ def observe_mozu_safe_exit_scene(context: Any):
     No entry/leave action is issued; generic #85 never grants exit authority.
     """
     return (yield from context.wait_scene_exact(
-        [338, 557, 20, 34, 339], timeout=30.0,
+        [338, 557, 20, 34, 339], timeout=_MOZU_EXIT_OBSERVE_SECONDS,
         label="日常_魔祖：参战完成后复核安全离场场景",
     ))
 

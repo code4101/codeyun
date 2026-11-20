@@ -1,5 +1,7 @@
 from types import SimpleNamespace
-from backend.core import video_study, video_study_library, video_study_bilibili_import as importer
+from backend.core.video import study as video_study
+from backend.core.video import library as video_study_library
+from backend.core.video import bilibili_import as importer
 
 
 def test_sync_all_pages_preserves_existing_assets(tmp_path, monkeypatch):
@@ -20,7 +22,8 @@ def test_sync_all_pages_preserves_existing_assets(tmp_path, monkeypatch):
             return {'text':'共 2 页 / 2 个','active':str(self.page),'items':[{'url':'https://www.bilibili.com/video/'+ids[self.page-1], 'title':'Title', 'duration':'01:00','exclusive':False}]}
         def close(self):self.closed=True
     tab=Tab()
-    from backend.core import dp_browser, video_study_tools
+    from backend.core.devices import dp_browser
+    from backend.core.video import tools as video_study_tools
     monkeypatch.setattr(dp_browser, 'connect_codeyun_dp_browser', lambda:SimpleNamespace(new_tab=lambda *a,**k:tab))
     monkeypatch.setattr(video_study_tools, 'read_bilibili_api', lambda *a,**k:{'owner':{'mid':1,'name':'UP'}})
     result=importer.sync_bilibili_uploader(1,parent=folder)

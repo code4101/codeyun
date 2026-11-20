@@ -161,7 +161,7 @@ def test_missing_path_and_directory_rating_errors(session, sample):
 
 
 def test_legacy_exports_are_same_owner():
-    from backend.api import filesystem as api
+    from backend.api.routes.resources import filesystem as api
     for name in ('_iter_scan_files', '_guess_scan_file_metadata', '_should_hash_scanned_file',
                  '_collect_device_file_scan_items', '_load_device_file_scan_context',
                  'sync_device_file_records', 'scan_device_file_records', 'update_device_file_weight_for_request'):

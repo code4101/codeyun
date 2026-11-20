@@ -67,7 +67,7 @@ def desktop_transport_error(exc: BaseException) -> str:
         return "; ".join(desktop_transport_error(child) for child in exc.exceptions)
     message = f"{type(exc).__name__}: {exc}"
     if "connect ENOENT" in str(exc):
-        message += "；Codex 桌面连接已失效，请从当前桌面会话执行 uv run python scripts/codex_desktop.py bind"
+        message += "；Codex 桌面连接已失效，请从当前桌面会话执行 uv run python scripts/codex/codex_desktop.py bind"
     return message
 
 

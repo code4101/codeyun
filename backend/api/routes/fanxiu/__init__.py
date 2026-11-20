@@ -1,0 +1,1 @@
+"""fanxiu adapters."""

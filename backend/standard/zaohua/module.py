@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from backend.api.zaohua import router as zaohua_router
+from backend.api.routes.zaohua.zaohua import router as zaohua_router
 
 
 def register(app: FastAPI) -> None:

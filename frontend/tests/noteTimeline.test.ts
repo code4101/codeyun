@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { adaptiveTimelineLanes, denseTimelineWindow, labelTimelineTicks, layoutTimeline, splitTimelineTracks, timelineImportance, timelineTrackHeight } from '../src/utils/noteTimeline.ts';
+import { adaptiveTimelineLanes, denseTimelineWindow, labelTimelineTicks, layoutTimeline, splitTimelineTracks, timelineImportance, timelineTrackHeight } from '../src/features/notes/noteTimeline.ts';
 
 test('date ruler prints a year once and restores it across a year boundary', () => {
   const labels = labelTimelineTicks([new Date(2022, 11, 20).getTime(), new Date(2022, 11, 25).getTime(), new Date(2023, 0, 2).getTime()], 30 * 86400000);

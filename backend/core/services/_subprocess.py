@@ -218,7 +218,7 @@ def apply_node_windows_hide_env(env: dict[str, str], *, root_dir: str | Path | N
         if os.path.normcase(os.path.abspath(node_dir)) not in normalized:
             env["PATH"] = os.pathsep.join([node_dir, *path_parts])
     root = Path(root_dir).resolve(strict=False) if root_dir is not None else _repo_root_from_runtime()
-    preload = (root / "scripts" / "node_windows_hide_child_processes.cjs").resolve(strict=False)
+    preload = (root / "scripts" / "runtime/node_windows_hide_child_processes.cjs").resolve(strict=False)
     if not preload.is_file():
         return env
     option = f"--require={preload.as_posix()}"

@@ -3,7 +3,7 @@ import pytest
 from fastapi import HTTPException
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from backend.api.fanxiu_access import FANXIU_USERNAME, ensure_fanxiu_write_permission
+from backend.api.routes.fanxiu.fanxiu_access import FANXIU_USERNAME, ensure_fanxiu_write_permission
 from backend.models import User
 
 

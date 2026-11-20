@@ -11,7 +11,7 @@ sys.path.insert(0, str(REPO.parent / 'xlproject/src'))
 import xlproject.loadenv
 import requests, msgpack
 from DrissionPage import Chromium, ChromiumOptions
-from backend.core.dp_browser import resolve_dp_browser_debug_address
+from backend.core.devices.dp_browser import resolve_dp_browser_debug_address
 from backend.core.project_graph.codec import import_prg
 manifest=Path(sys.argv[1]).resolve()
 root=manifest.parent

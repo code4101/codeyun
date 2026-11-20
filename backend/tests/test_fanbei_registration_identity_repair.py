@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from datetime import date
 
-from backend.api import note_sheets
+from backend.api.routes.notes import note_sheets
 from backend.core.attendance import registration_detection
 from backend.core.attendance.course_data_sheet_storage import make_table_document_from_dicts
 from backend.core.attendance.fanbei_course_sheets import (

@@ -460,7 +460,7 @@ export async function fetchPdfReadingManifest(pdfId: number) {
   return (await api.get<PdfReadingManifest>(`/pdf-documents/${pdfId}/reading-manifest`)).data;
 }
 export async function fetchPdfReadingSegments(pdfId: number, page: number) {
-  return (await api.get<import('@/standard/pdf/resource-view/pdfSegmentDocument').PdfReadingSegment[]>(
+  return (await api.get<import('@/standard/library/resource-view/pdfSegmentDocument').PdfReadingSegment[]>(
     `/pdf-documents/${pdfId}/reading-segments`, { params: { page } })).data;
 }
 

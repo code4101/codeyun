@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { build } from 'esbuild';
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const out = await build({ entryPoints: [path.join(frontend,'src/utils/noteAutoSave.ts')], bundle:true, write:false, format:'esm', platform:'node' });
+const out = await build({ entryPoints: [path.join(frontend,'src/features/notes/noteAutoSave.ts')], bundle:true, write:false, format:'esm', platform:'node' });
 const { buildEditableNotePatch, buildEditableNoteExpectedFields } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);
 const baseline = { id:'1', title:'test', content:'', weight:1, start_at:0, note_categories:[], primary_category:null,
   note_form:'note', lifecycle_stage:'done', color:null, private_level:0, custom_fields:[['__completion_progress_expr','string','41/83']] };

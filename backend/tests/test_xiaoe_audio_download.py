@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from scripts.download_xiaoe_audio import (
+from scripts.media.download_xiaoe_audio import (
     _audio_info_is_empty,
     _audio_download_error_reason,
     _new_full_state,

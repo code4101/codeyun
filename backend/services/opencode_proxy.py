@@ -23,7 +23,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from backend.core.opencode_usage import read_opencode_go_key
+from backend.core.ai.providers.opencode_usage import read_opencode_go_key
 from backend.core.agents.policy import select_ds_route, read_official_ds_key, load_config
 
 

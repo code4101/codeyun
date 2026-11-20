@@ -106,7 +106,7 @@ def test_inflight_submission_completes_once_with_old_handler(host, monkeypatch):
 @pytest.mark.parametrize('payload,provided', [({}, False), ({'next_run_at': None}, True),
     ({'next_run_at': '2026-12-01T10:00:00'}, True)])
 def test_schedule_contract_shared_by_device_entry_and_live_api(host, monkeypatch, payload, provided):
-    from backend.api import device_entries
+    from backend.api.routes.devices import device_entries
     assert device_entries.RuntimeJobScheduleRequest is contracts.RuntimeJobScheduleRequest
     host.source.write_text(revised(host.original), encoding='utf-8')
     assert host.client.post('/api/runtime/jobs/test/schedule', json=payload).status_code == 200

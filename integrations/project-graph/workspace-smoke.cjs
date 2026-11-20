@@ -13,7 +13,7 @@ async function main(){
  const vue=(await import(pathToFileURL(frontendRequire.resolve('@vitejs/plugin-vue')).href)).default;
 
  const source=`import {createApp,h} from 'vue';import {createPinia} from 'pinia';import {createRouter,createWebHistory,RouterView} from 'vue-router';
- import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import '/src/style.css';import '/src/standard/pdf/library/readerTheme.css';
+ import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import '/src/style.css';import '/src/standard/library/library/readerTheme.css';
  import GraphWorkspace from '/src/plugins/modules/project-graph/GraphWorkspace.vue';import {useUserStore} from '/src/store/userStore.ts';
  import {contextMenuDirective} from '/src/directives/contextMenu.ts';import '/src/directives/contextMenu.css';
  const user=Number(new URLSearchParams(location.search).get('user')||1),tokens=await fetch('/fixture/sessions').then(r=>r.json());

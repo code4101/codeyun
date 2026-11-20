@@ -108,7 +108,7 @@ def test_restore_native_script_refuses_accepted(tmp_path, pkg, monkeypatch):
     from pathlib import Path
 
     spec = importlib.util.spec_from_file_location(
-        'skilldep_restore_native', Path(__file__).resolve().parents[2] / 'scripts' / 'skilldep_restore_native.py')
+        'skilldep_restore_native', Path(__file__).resolve().parents[2] / "scripts" / "resources/skilldep_restore_native.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     lock(monkeypatch, [MID])

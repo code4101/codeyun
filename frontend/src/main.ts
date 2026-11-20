@@ -10,7 +10,7 @@ import App from './App.vue'
 import router from './router'
 import { useUserStore } from '@/store/userStore'
 import { markBootPerf } from '@/utils/bootPerf'
-import { resetNoteTypePaletteState } from '@/utils/noteTypePaletteState'
+import { resetNoteTypePaletteState } from '@/features/notes/noteTypePaletteState'
 
 markBootPerf('main.module')
 const app = createApp(App)

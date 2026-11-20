@@ -9,11 +9,11 @@ import type {
   FanxiuInventoryType,
 } from '@/api/fanxiu/inventory';
 import NoteSplitView from '@/components/NoteSplitView.vue';
-import UniversalNoteEditor from '@/components/UniversalNoteEditor.vue';
+import UniversalNoteEditor from '@/features/notes/components/UniversalNoteEditor.vue';
 import { useUserStore } from '@/store/userStore';
 import { useAutoSave } from '@/utils/useAutoSave';
 import { putJsonKeepalive } from '@/utils/keepaliveRequest';
-import type { EditableNotePatch } from '@/utils/noteAutoSave';
+import type { EditableNotePatch } from '@/features/notes/noteAutoSave';
 import { useResizablePane } from '@/utils/useResizablePane';
 
 interface SectionDefinition {

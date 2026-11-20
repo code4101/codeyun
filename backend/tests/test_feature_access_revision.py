@@ -53,7 +53,7 @@ def test_access_events_authenticate_and_send_initial_revision():
     from fastapi.testclient import TestClient
     from sqlalchemy.pool import StaticPool
 
-    from backend.api import access as access_api
+    from backend.api.routes.access import access as access_api
     from backend.core.access.auth import create_user_access_token
     from backend.models import User
 

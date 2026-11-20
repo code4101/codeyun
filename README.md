@@ -42,14 +42,30 @@ npm run check --prefix frontend
 ## 代码结构
 
 ```text
-backend/       后端 API、业务逻辑与测试
-frontend/      前端页面、共享组件与工具模块
-integrations/  外部项目集成
-scripts/       维护与检查脚本
-tests/         项目测试
-docs/          项目文档
-dev.py         开发环境启动入口
+backend/
+  api/routes/       按领域组织的 HTTP / WebSocket 适配
+  api/protocols/    无路由的协议转换
+  core/            领域应用、共享基础设施与状态所有者
+  models/ schemas/ 数据表模型与公共请求/响应类型
+  standard/        标准功能装配
+  plugins/         插件装配与外部运行时适配
+  services/        独立服务启动入口
+  assets/ static/  私有种子资源 / 公开静态资源
+  tests/           单元与集成测试
+frontend/src/
+  standard/        按领域组织的标准页面
+  features/        可跨页面复用的领域能力
+  components/      通用 UI 与工作台框架
+  layout/ router/  布局与路由装配
+  plugins/         插件页面装配
+integrations/      外部项目集成与构建适配
+scripts/           按领域组织的维护命令；根部保留外部调用入口
+tests/             跨项目验收、共享夹具与手工验证
+docs/              项目文档
+dev.py             统一启动与发布入口
 ```
+
+依赖方向为“页面 / API / 作业 → 领域能力 → 基础设施”；`standard` 和 `plugins` 负责装配。旧 Python 导入集中在 `api/_compat` 与 `core/_compat`，与新路径共享同一模块、缓存和锁；新增代码直接引用领域提供方。运行数据位于仓库外，历史探针在 `scripts/archive` 中以不可执行文本保留。
 
 项目文档统一从 [文档中心](docs/文档中心.md) 进入，开发约定见 [AGENTS.md](AGENTS.md)。设计与实现细节以相关代码、类型和测试为准。
 

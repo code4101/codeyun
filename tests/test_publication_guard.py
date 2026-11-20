@@ -1,6 +1,6 @@
 import subprocess
 
-from scripts.check_publication import check
+from scripts.deploy.check_publication import check
 
 
 def test_deleted_content_and_commit_messages_remain_blocked(tmp_path, monkeypatch):

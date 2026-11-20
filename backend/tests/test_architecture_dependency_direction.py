@@ -2,8 +2,9 @@
 
 Inspect syntax without importing application code. FastAPI's legacy exception
 types remain allowed; HTTP adapters may also share protocol helpers or assemble
-facades. Only dependencies pointing from core/services/scripts into backend.api
-are forbidden here. External linked repositories retain their own contracts.
+facades. Core providers also cannot depend on standard/plugin assembly: generic
+plugin discovery and policy dispatch live in core.plugins. External linked
+repositories retain their own contracts.
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ def _source_files(root: Path):
     for directory, names, files in os.walk(root, followlinks=False):
         names[:] = sorted(
             name for name in names
-            if not name.startswith(".") and name != "__pycache__"
+            if not name.startswith(".") and name not in {"__pycache__", "_compat"}
             and not (Path(directory) / name).is_symlink()
             and not getattr(Path(directory) / name, "is_junction", lambda: False)()
         )
@@ -115,10 +116,10 @@ from fastapi import HTTPException
 from backend.core.resources import filesystem_paths
 from ...api import filesystem
 from backend import api
-import backend.api.device as device
+import backend.api.routes.devices.device as device
 import importlib as modules
 from importlib import import_module as load_module
-modules.import_module("backend.api.notes")
+modules.import_module("backend.api.routes.notes.notes")
 load_module("...api.auth", __package__)
 load_module(name=".note_sheets", package="backend.api")
 __import__("backend.api.codex")
@@ -127,7 +128,23 @@ description = "import backend.api.prose_only"
 ''')
     targets = {module for _, module in _api_dependencies(tree, "backend.core.example")}
     assert targets == {
-        "backend.api", "backend.api.filesystem", "backend.api.device",
-        "backend.api.notes", "backend.api.auth", "backend.api.note_sheets",
+        "backend.api", "backend.api.filesystem", "backend.api.routes.devices.device",
+        "backend.api.routes.notes.notes", "backend.api.auth", "backend.api.note_sheets",
         "backend.api.codex",
     }
+
+
+def test_core_does_not_import_host_or_plugin_assembly():
+    violations = []
+    for path in _source_files(REPO_ROOT / "backend/core"):
+        relative = path.relative_to(REPO_ROOT)
+        package = ".".join(relative.parent.parts)
+        tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(relative))
+        for line, module in _imports(tree, package):
+            if any(module == root or module.startswith(root + ".")
+                   for root in ("backend.plugins", "backend.standard", "backend.app")):
+                violations.append(f"{relative.as_posix()}:{line}: {module}")
+    assert not violations, (
+        "Core must use domain providers or core.plugins infrastructure, not host assembly:\n"
+        + "\n".join(sorted(set(violations)))
+    )

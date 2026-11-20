@@ -2,7 +2,7 @@ import pytest
 import requests
 from fastapi import HTTPException
 
-from backend.api.fanxiu import (
+from backend.api.routes.fanxiu.fanxiu import (
     _remote_game_window2_match_image,
     _remote_game_window2_screenshot_image,
 )

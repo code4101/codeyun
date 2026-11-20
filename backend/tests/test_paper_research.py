@@ -5,7 +5,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from backend.api.paper_research import router
+from backend.api.routes.research.paper_research import router
 from backend.core.paper_research import paper_analysis, paper_library, papers, paper_highlights
 from backend.core.paper_research.settings import get_settings
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import deque
 
-from scripts.generate_zaohua_lianqi_map import (
+from scripts.games.generate_zaohua_lianqi_map import (
     MAP_SIZE,
     TERRAIN_BRIDGE,
     TERRAIN_CITY,

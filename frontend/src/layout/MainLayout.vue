@@ -10,18 +10,18 @@ import {
   getDirectoryOpenKeys,
   isDirectorySubmenu,
 } from '@/features/access/appDirectory';
-import AppDirectoryMenuNode from '@/components/layout/AppDirectoryMenuNode.vue';
+import AppDirectoryMenuNode from '@/layout/components/AppDirectoryMenuNode.vue';
 import {
   getMatchedMenuPath,
 } from '@/router/pageRegistry';
 import { useFeatureAccessStore } from '@/store/featureAccessStore';
 import { startAccessContextRecovery } from '@/features/access/accessContextRecovery';
 import { useUserStore } from '@/store/userStore';
-import WorkbenchShell from '@/components/layout/WorkbenchShell.vue';
-import WorkbenchPane from '@/components/layout/WorkbenchPane.vue';
+import WorkbenchShell from '@/layout/components/WorkbenchShell.vue';
+import WorkbenchPane from '@/layout/components/WorkbenchPane.vue';
 import UserAvatar from '@/components/UserAvatar.vue';
-import AuthorContactDialog from '@/components/author-contact/AuthorContactDialog.vue';
-import { openAuthorContact } from '@/components/author-contact/useAuthorContact';
+import AuthorContactDialog from '@/features/author-contact/AuthorContactDialog.vue';
+import { openAuthorContact } from '@/features/author-contact/useAuthorContact';
 import { measureMenuEntryWidth } from './measureMenuEntryWidth';
 import { ArrowRight, Expand, Fold, SwitchButton, User, Message, Setting } from '@element-plus/icons-vue';
 

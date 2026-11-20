@@ -284,7 +284,7 @@ def escalate_to_codex(
             '```javascript\n'
             'const r = await tools.update_goal({status: "complete"});\n'
             'const quoted = "\'" + JSON.stringify(r).replaceAll("\'", "\'\'") + "\'";\n'
-            f'const saved = await tools.exec_command({{cmd: "uv run python scripts/codex_desktop.py record-goal {dispatch_id} " + quoted}});\n'
+            f'const saved = await tools.exec_command({{cmd: "uv run python scripts/codex/codex_desktop.py record-goal {dispatch_id} " + quoted}});\n'
             'text(saved);\n'
             '```\n'
             '创建 Goal 时同样把 r 原样交给这条 record-goal 命令。'

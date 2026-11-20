@@ -27,8 +27,8 @@ import EditorTabs from '@/components/editor-workspace/EditorTabs.vue'
 import WorkspaceMenu from '@/components/editor-workspace/WorkspaceMenu.vue'
 import type { WorkspaceMenuItem } from '@/components/editor-workspace/workspaceMenu'
 import ResourceExplorer from '@/components/resource-explorer/ResourceExplorer.vue'
-import ReaderSettingsPanel from '@/standard/pdf/library/ReaderSettingsPanel.vue'
-import { LIBRARY_READER_THEME_OPTIONS, type LibraryReaderTheme } from '@/standard/pdf/library/readerTheme'
+import ReaderSettingsPanel from '@/features/reader/ReaderSettingsPanel.vue'
+import { LIBRARY_READER_THEME_OPTIONS, type LibraryReaderTheme } from '@/features/reader/readerTheme'
 const WorkbookEditorHost = defineAsyncComponent(() => import('./WorkbookEditorHost.vue').then(module => module.default))
 
 type WorkbookFilter = 'all' | 'mine' | 'other'

@@ -96,7 +96,7 @@ def test_old_and_new_requests_share_one_allocation_lock(host,monkeypatch):
 
 
 def test_providers_do_not_import_http_and_pdf_handler_delegates(monkeypatch):
-    from backend.api import pdf_documents
+    from backend.api.routes.library import pdf_documents
     seen=[]
     monkeypatch.setattr(pdf_documents,'read_pdf_document',lambda *args:seen.append(args) or 'detail')
     assert pdf_documents.get_pdf_document(7,None,None)=='detail'

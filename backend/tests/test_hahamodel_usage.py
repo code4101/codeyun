@@ -2,7 +2,7 @@ import datetime as dt
 
 import pytest
 
-from backend.core import hahamodel_usage as haha
+from backend.core.ai.providers import hahamodel_usage as haha
 
 TZ = dt.timezone(dt.timedelta(hours=8))
 
@@ -163,7 +163,7 @@ def test_token_collector_preserves_hourly_history_and_records_real_samples(monke
 
 
 def test_token_response_keeps_original_weekly_chart(monkeypatch, tmp_path):
-    from backend.api import codex_setup as api
+    from backend.api.routes.codex import codex_setup as api
     monkeypatch.setattr(haha, 'get_hahamodel_token_history_path', lambda: tmp_path / 'history.json')
     original = hours((at(29, 10), 30.0))
     monkeypatch.setattr(haha, 'read_hahamodel_history', lambda: dict(original))
@@ -381,7 +381,7 @@ def test_refresh_server_error_does_not_replace_login(monkeypatch, tmp_path):
 
 
 def test_cached_response_estimate_and_curve_stop_at_observation(monkeypatch):
-    from backend.api import codex_setup as api
+    from backend.api.routes.codex import codex_setup as api
 
     observed = at(30, 9)
     history = hours((at(29, 10), 30.0))
@@ -395,7 +395,7 @@ def test_cached_response_estimate_and_curve_stop_at_observation(monkeypatch):
 
 
 def test_missing_observation_does_not_invent_a_live_curve(monkeypatch):
-    from backend.api import codex_setup as api
+    from backend.api.routes.codex import codex_setup as api
 
     monkeypatch.setattr(api, 'read_hahamodel_history', lambda: hours((at(29, 10), 30.0)))
     response = api._hahamodel_response({'configured': True, 'available': True}, '')
@@ -421,8 +421,8 @@ def test_browser_worker_timeout_preserves_snapshot_and_releases_lock(monkeypatch
 def test_browser_worker_reuses_page_and_cleans_connections(monkeypatch, fail_details, existing_page, expired):
     import sys
     from types import SimpleNamespace
-    from backend.core import hahamodel_browser as worker
-    monkeypatch.setattr('backend.core.dp_browser.resolve_dp_browser_debug_address', lambda: '127.0.0.1:9333')
+    from backend.core.ai.providers import hahamodel_browser as worker
+    monkeypatch.setattr('backend.core.devices.dp_browser.resolve_dp_browser_debug_address', lambda: '127.0.0.1:9333')
     events = []
     def restore(tab):
         events.append('login')
@@ -480,7 +480,7 @@ def test_browser_worker_reuses_page_and_cleans_connections(monkeypatch, fail_det
 
 
 def test_key_rotation_updates_mask_without_changing_account_history(monkeypatch):
-    from backend.api import codex_setup as api
+    from backend.api.routes.codex import codex_setup as api
 
     observed = at(30, 9)
     history = hours((at(29, 10), 30.0))
@@ -499,7 +499,7 @@ def test_key_rotation_updates_mask_without_changing_account_history(monkeypatch)
 
 
 def test_daily_balance_freshness_allows_daily_interval(monkeypatch):
-    from backend.api import codex_setup as api
+    from backend.api.routes.codex import codex_setup as api
 
     monkeypatch.setattr(api, 'read_hahamodel_history', lambda: {})
     monkeypatch.setattr(api, 'read_hahamodel_token_config', lambda: {})
@@ -511,7 +511,7 @@ def test_daily_balance_freshness_allows_daily_interval(monkeypatch):
 
 
 def test_monday_refresh_rolls_account_window_without_losing_previous_week(monkeypatch, tmp_path):
-    from backend.api import codex_setup as api
+    from backend.api.routes.codex import codex_setup as api
 
     monkeypatch.setattr(haha, 'get_hahamodel_snapshot_path', lambda: tmp_path / 'snapshot.json')
     monkeypatch.setattr(haha, 'get_hahamodel_history_path', lambda: tmp_path / 'hours.json')
@@ -575,7 +575,7 @@ def test_worker_auth_diagnostic_is_safe_and_actionable(monkeypatch, tmp_path):
 @pytest.mark.parametrize('failure', ['profile_timeout', 'authentication_expired'])
 def test_profile_failure_classification(monkeypatch, failure):
     from types import SimpleNamespace
-    from backend.core import hahamodel_browser as worker
+    from backend.core.ai.providers import hahamodel_browser as worker
     tab = SimpleNamespace(url='https://hahamodel.com/sign-in' if failure == 'authentication_expired'
                           else 'https://hahamodel.com/profile',
                           listen=SimpleNamespace(wait=lambda **kw: None))
@@ -587,7 +587,7 @@ def test_profile_failure_classification(monkeypatch, failure):
 @pytest.mark.parametrize('result', ['success', 'rejected', 'timeout', '2fa', 'missing', 'limited'])
 def test_browser_login_submission_and_verification(monkeypatch, result):
     from types import SimpleNamespace
-    from backend.core import hahamodel_browser as worker
+    from backend.core.ai.providers import hahamodel_browser as worker
     events = []
     monkeypatch.setattr(haha, 'read_hahamodel_credentials', lambda: ('u', 'p') if result != 'missing' else ('', ''))
     body = {'success': result != 'rejected', 'data': {'require_2fa': result == '2fa'}}
@@ -616,7 +616,7 @@ def test_browser_login_submission_and_verification(monkeypatch, result):
 
 def test_server_error_on_sign_in_does_not_trigger_login():
     from types import SimpleNamespace
-    from backend.core import hahamodel_browser as worker
+    from backend.core.ai.providers import hahamodel_browser as worker
     tab = SimpleNamespace(url='https://hahamodel.com/sign-in', listen=SimpleNamespace(
         wait=lambda **kw: SimpleNamespace(response=SimpleNamespace(status=503))))
     with pytest.raises(worker.BrowserCollectionError) as exc:
@@ -626,7 +626,7 @@ def test_server_error_on_sign_in_does_not_trigger_login():
 
 def test_profile_allows_frontend_to_refresh_expired_access_token():
     from types import SimpleNamespace
-    from backend.core import hahamodel_browser as worker
+    from backend.core.ai.providers import hahamodel_browser as worker
     expired = SimpleNamespace(response=SimpleNamespace(status=401))
     renewed = SimpleNamespace(response=SimpleNamespace(status=200))
     packets = iter([expired, renewed])

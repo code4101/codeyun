@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { lazyOpen, LAZY_SNAPSHOT_MS } from '../src/collaboration/lazyOpen.ts'
+import { lazyOpen, LAZY_SNAPSHOT_MS } from '../src/features/collaboration/lazyOpen.ts'
 
 test('lazy open uses the snapshot when it arrives in time', async () => {
   let full = 0
@@ -61,9 +61,10 @@ test('entering edit mode (or the hand-over to a new document) focuses the body t
   assert.match(host, /const focus = focusPending && !props\.readOnly/)
   assert.doesNotMatch(host, /old\[2\] === true/, 'a read-only flip alone never steals focus')
   const tool = await readFile(new URL('../src/plugins/modules/project-graph/NodeDetailsTool.vue', import.meta.url), 'utf8')
-  assert.match(tool, /watch\(editing, \(value, old\) => \{ if \(value && !old\) void nextTick\(\(\) => focusBody\(\)\) \}\)/)
+  // Entry/handoff focus is exercised by projectGraphNodeDetailsTool.test.mjs;
+  // a double-click may instead place the caret at the user's selected point.
   assert.match(tool, /watch\(handoff, [\s\S]*?focusBody\(\)/)
-  for (const file of ['../src/plugins/modules/project-graph/LinkedDocumentPanel.vue', '../src/components/NoteDocumentEditor.vue', '../src/components/SharedNoteEditor.vue'])
+  for (const file of ['../src/plugins/modules/project-graph/LinkedDocumentPanel.vue', '../src/features/notes/components/NoteDocumentEditor.vue', '../src/features/notes/components/SharedNoteEditor.vue'])
     assert.match(await readFile(new URL(file, import.meta.url), 'utf8'), /focus/)
   const frame = await readFile(new URL('../../integrations/project-graph/overlay/plateEntry.tsx', import.meta.url), 'utf8')
   assert.match(frame, /message\.type === 'focus'\) \{ focusStart\(generation\)/)

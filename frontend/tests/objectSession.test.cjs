@@ -7,10 +7,18 @@ const fs = require('node:fs'), path = require('node:path'), vm = require('node:v
 const ts = require('typescript');
 
 function fixture(initial = {}, provider = {}) {
-  const storage = new Map(), sockets = [], events = [];
+  const storage = new Map(), tabStorage = new Map(), sockets = [], events = [];
   let working = structuredClone(initial), server = structuredClone(initial), revision = 0, editable = false, rejectLease = false, hold = false;
   const held = [], log = [], auths = [];
-  const storageAPI = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) };
+  const memoryStorage = data => ({
+    get length() { return data.size; },
+    key: index => [...data.keys()][index] ?? null,
+    getItem: key => data.get(String(key)) ?? null,
+    setItem: (key, value) => data.set(String(key), String(value)),
+    removeItem: key => data.delete(String(key)),
+    clear: () => data.clear(),
+  });
+  const storageAPI = memoryStorage(storage), sessionStorageAPI = memoryStorage(tabStorage);
   class Socket {
     static OPEN = 1;
     readyState = 1;
@@ -49,17 +57,22 @@ function fixture(initial = {}, provider = {}) {
     close() { this.readyState = 3; queueMicrotask(() => this.onclose?.()); }
   }
   const context = { console, structuredClone, crypto, setTimeout, clearTimeout, setInterval, clearInterval,
-    sessionStorage: storageAPI, navigator: {onLine: true}, window: new EventTarget(), WebSocket: Socket };
+    sessionStorage: sessionStorageAPI, localStorage: storageAPI,
+    navigator: {onLine: true}, window: new EventTarget(), WebSocket: Socket };
   function load(name, dependencies = {}) {
-    const file = path.resolve(__dirname, '../src/collaboration', name);
+    const file = path.resolve(__dirname, '../src/features/collaboration', name);
     const source = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: {
       target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS,
     }}).outputText;
     const module = { exports: {} };
-    vm.runInNewContext(source, { ...context, module, exports: module.exports, require: id => dependencies[id] }, {filename: file});
+    vm.runInNewContext(source, { ...context, module, exports: module.exports, require: id => {
+      if (!(id in dependencies)) throw new Error('Unprovided VM dependency: ' + id);
+      return dependencies[id];
+    } }, {filename: file});
     return module.exports;
   }
-  const state = load('objectState.ts'), {ObjectSession} = load('ObjectSession.ts', {'./objectState.ts': state});
+  const state = load('objectState.ts'), drafts = load('draftStore.ts');
+  const {ObjectSession} = load('ObjectSession.ts', {'./objectState.ts': state, './draftStore.ts': drafts});
   class ParagraphSession extends ObjectSession {
     // This is the provider's explicit "export draft and resync" action.
     discardAfterExport() { this.resetFromServer(); }
@@ -70,7 +83,9 @@ function fixture(initial = {}, provider = {}) {
       setEditable: value => { editable = value; }, setSaveState() {},
       ...provider,
     });
-  return { session, storage, events, sockets, log, auths, working: () => working, server: () => server, editable: () => editable,
+  return { session, storage, events, sockets, log, auths,
+    draft: () => JSON.parse(storageAPI.getItem('paragraph-draft#' + sessionStorageAPI.getItem('codeyun.collaboration.tab')) || 'null'),
+    working: () => working, server: () => server, editable: () => editable,
     edit: (key, text) => { working[key] = {...working[key], text}; session.markDirty(); }, rejectLease: value => { rejectLease = value; },
     remote: (key, text) => {
       const change = {id: key, before: server[key], after: {text}}; server[key] = change.after;
@@ -113,7 +128,7 @@ test('provider history metadata is committed once and becomes the next redo prec
     assert.deepEqual(f.server().node, {text: 'new', createdAt: 10, updatedAt: 24});
     await f.session.flush();
     assert.equal(f.server().node.updatedAt, 24, 'no metadata echo after ACK');
-    assert.equal(f.storage.size, 0);
+    assert.equal(f.draft(), null);
   } finally { f.session.dispose(); }
 });
 
@@ -124,7 +139,7 @@ test('empty paragraph document supports save and own undo without graph metadata
     assert.deepEqual(f.server(), {'paragraph-1': {text: 'hello'}});
     await f.session.undo(); assert.deepEqual(f.server(), {});
     await f.session.redo(); assert.deepEqual(f.server(), {'paragraph-1': {text: 'hello'}});
-    assert.equal(f.storage.size, 0);
+    assert.equal(f.draft(), null);
   } finally { f.session.dispose(); }
 });
 
@@ -133,13 +148,13 @@ test('conflict recovery exports draft then actually resets rather than recreatin
   try {
     await until(f.editable); f.rejectLease(true); f.edit('paragraph-1', 'draft');
     await assert.rejects(f.session.flush(), /他人正在编辑/);
-    assert.ok(f.storage.size); assert.equal(f.editable(), false);
+    assert.ok(f.draft()); assert.equal(f.editable(), false);
     const exported = structuredClone(f.working()); // Provider successfully preserves its format first.
     f.rejectLease(false); f.session.discardAfterExport();
     await until(() => f.sockets.length > 1 && f.editable());
     assert.equal(exported['paragraph-1'].text, 'draft');
     assert.equal(f.working()['paragraph-1'].text, 'server');
-    assert.equal(f.storage.size, 0);
+    assert.equal(f.draft(), null);
   } finally { f.session.dispose(); }
 });
 
@@ -271,7 +286,7 @@ test('firstSnapshot settles on the first joined snapshot, or rejects when the co
 
 test('edits travel as field patches; creations stay whole; both wire forms apply', () => {
   const state = (() => { const ts = require('typescript'), fs = require('node:fs'), vm = require('node:vm'), path = require('node:path');
-    const file = path.resolve(__dirname, '../src/collaboration/objectState.ts'); const module = { exports: {} };
+    const file = path.resolve(__dirname, '../src/features/collaboration/objectState.ts'); const module = { exports: {} };
     vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, { module, exports: module.exports });
     return module.exports; })();
   const plain = value => JSON.parse(JSON.stringify(value));  // Values come from another VM realm.

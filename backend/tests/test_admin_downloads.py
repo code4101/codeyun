@@ -7,7 +7,7 @@ import pytest
 from sqlmodel import Session, SQLModel, create_engine
 from sqlalchemy.pool import StaticPool
 
-from backend.api.admin_downloads import COOKIE_NAME, router
+from backend.api.routes.admin.admin_downloads import COOKIE_NAME, router
 from backend.core.access.auth import create_user_access_token
 from backend.core.resources import admin_downloads as bundles
 from backend.db import get_session

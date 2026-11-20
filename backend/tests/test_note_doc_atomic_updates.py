@@ -10,9 +10,9 @@ from fastapi import HTTPException
 from sqlalchemy import event
 from sqlmodel import Session, SQLModel, create_engine, func, select
 
-from backend.api.note_docs import NoteDocUpdateRequest, read_note_doc, update_note_doc
+from backend.api.routes.notes.note_docs import NoteDocUpdateRequest, read_note_doc, update_note_doc
 from backend.core.notes.metadata_feedback import NoteMetadataFeedback
-from backend.api.notes import update_note
+from backend.api.routes.notes.notes import update_note
 from backend.models import NoteNode, ResourceAccessGrant, User
 from backend.schemas import NoteUpdate
 
@@ -283,7 +283,7 @@ def test_shared_mutation_claim_miss_has_no_side_records(engine, monkeypatch):
 
 
 def test_document_side_record_failure_rolls_back_shared_body_save(engine):
-    from backend.api import note_docs
+    from backend.api.routes.notes import note_docs
     add_doc(engine, 302)
     with Session(engine) as session:
         note = session.exec(select(NoteNode).where(NoteNode.numeric_id == 302)).one()
@@ -301,10 +301,10 @@ def test_document_side_record_failure_rolls_back_shared_body_save(engine):
 def test_note_document_no_longer_imports_note_http_application():
     import ast
     from pathlib import Path
-    for filename in ("backend/api/note_docs.py", "backend/core/notes/mutations.py"):
+    for filename in ("backend/api/routes/notes/note_docs.py", "backend/core/notes/mutations.py"):
         tree = ast.parse(Path(filename).read_text(encoding="utf-8"))
         imports = [node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
-        assert "backend.api.notes" not in imports
+        assert "backend.api.routes.notes.notes" not in imports
 
 
 @pytest.mark.parametrize("saver", [save, save_via_notes])

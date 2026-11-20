@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException
 from sqlmodel import Session, create_engine
 
-from backend.api import pdf_documents as api
+from backend.api.routes.library import pdf_documents as api
 from backend.core.library.pdf_outline import OutlineEntry, OutlineUpdate, read_outline, save_outline, embed_outline
 from backend.models import PdfDocument, User, LibraryAnnotation
 

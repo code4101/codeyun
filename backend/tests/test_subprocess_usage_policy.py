@@ -14,10 +14,10 @@ ALLOWED_SUBPROCESS_UTILS_IMPORTS = {PROCESS_LAUNCHER}
 PROCESS_SUPERVISOR_BOUNDARIES = {BACKEND / "core" / "jobs" / "local_runtime.py"}
 LOCAL_RUNTIME_SCRIPTS = [
     ROOT / "dev.py",
-    ROOT / "scripts" / "codeyun_watchdog.py",
-    ROOT / "scripts" / "codeyun_popup_audit.py",
-    ROOT / "scripts" / "codeyun_visible_console_monitor.py",
-    ROOT / "scripts" / "codeyun_stability_check.py",
+    ROOT / "scripts" / "runtime/codeyun_watchdog.py",
+    ROOT / "scripts" / "runtime/codeyun_popup_audit.py",
+    ROOT / "scripts" / "runtime/codeyun_visible_console_monitor.py",
+    ROOT / "scripts" / "runtime/codeyun_stability_check.py",
 ]
 SERVICE_ENTRYPOINTS_REQUIRING_NO_WINDOW_DEFAULT = {
     BACKEND / "services" / "ocr_daemon.py",

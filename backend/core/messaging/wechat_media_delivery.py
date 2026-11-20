@@ -1978,7 +1978,7 @@ def read_moments(max_pages: int = 5, *, sender_account_id: str, screenshots: Pat
     from backend.core.messaging.wechat_vision import actions
     from backend.core.messaging.wechat_vision.context import WeChatContext
     from backend.core.messaging.wechat_vision.window import WeChatWindows
-    from backend.core.wechat_moments import sync_account_moments
+    from backend.core.messaging.wechat_moments import sync_account_moments
 
     def sync() -> dict:
         try:
@@ -2043,13 +2043,14 @@ def unread_targets(chats: list[dict], sessions: dict[str, int]) -> list[dict]:
 
 
 def clear_unread(max_chats: int = 10, *, sender_account_id: str, stop_event: threading.Event | None = None,
-                 lease_seconds: float = 60, cancel_check=None, progress=None) -> dict:
+                 lease_seconds: float = 60, cancel_check=None, progress=None, normal_only: bool = False) -> dict:
     """Clear visible unread badges using screenshots and ordinary GUI clicks only.
 
     No archive/session DB, decryption, DLL layout or native send preflight is
     used. Account pinning reads OS process ownership metadata, not unread data.
     Ambiguous rows, window changes and incomplete scans fail visibly. Daily
     scheduling remains an independent opt-in policy; this call never retries.
+    With normal_only, skip muted dots, folded chats and sidebar notifications.
     """
     from pyxllib.autogui.weixin4_instrumentation import resolve_sender
     from backend.core.messaging.wechat_vision import actions
@@ -2069,7 +2070,8 @@ def clear_unread(max_chats: int = 10, *, sender_account_id: str, stop_event: thr
             context = WeChatContext(windows)
             try:
                 verification = sweep_unread(context, None, max_chats=max_chats,
-                    deadline=started + lease_seconds, max_pages=12, progress=progress)
+                    deadline=started + lease_seconds, max_pages=32 if normal_only else 12,
+                    progress=progress, normal_only=normal_only)
             finally:
                 with preserve_action_failure():
                     actions.leave_moments(context)

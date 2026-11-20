@@ -11,7 +11,7 @@ from typing import Any, Literal, Optional
 
 from sqlmodel import Session
 
-from backend.plugins.discovery import iter_plugin_permission_registry_files
+from backend.core.plugins.discovery import iter_plugin_permission_registry_files
 from backend.core.settings import ROOT_DIR, get_settings
 from backend.models import AppSetting, FeatureAccessPolicy, User
 

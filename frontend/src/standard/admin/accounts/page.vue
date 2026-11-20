@@ -356,7 +356,7 @@ import { computed, onMounted, provide, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useRouter, useRoute } from 'vue-router';
 
-import FeatureAccessTreeNode from '@/components/admin/FeatureAccessTreeNode.vue';
+import FeatureAccessTreeNode from '@/features/access/components/FeatureAccessTreeNode.vue';
 import { directoryDragKey, type DirectoryDrop } from '@/features/access/directoryDrag';
 import {
   permissionStateOptions,
@@ -384,7 +384,7 @@ import {
 } from '@/api/admin';
 import { useFeatureAccessStore } from '@/store/featureAccessStore';
 import { useUserStore } from '@/store/userStore';
-import { formatNoteDateTime } from '@/utils/noteDate';
+import { formatNoteDateTime } from '@/utils/dateFormat';
 
 type FeatureAccessSubjectSelection =
   | { kind: 'anonymous' }

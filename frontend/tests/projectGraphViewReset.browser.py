@@ -26,7 +26,7 @@ async def main():
     import Workspace from '/src/plugins/modules/project-graph/GraphWorkspace.vue';
     import {useUserStore} from '/src/store/userStore.ts';
     import {contextMenuDirective} from '/src/directives/contextMenu.ts';
-    import '/src/standard/pdf/library/readerTheme.css';
+    import '/src/standard/library/library/readerTheme.css';
     import '/node_modules/element-plus/dist/index.css';
     const app=createApp({render:()=>h(RouterView)});app.use(createPinia());
     const user=useUserStore();user.setTokens('fixture.'+btoa(JSON.stringify({sub:'1',scope:'user-session'}))+'.fixture',null);

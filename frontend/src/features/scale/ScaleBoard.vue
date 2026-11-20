@@ -62,7 +62,7 @@ import {
   type ChainGroup,
   type NamedValue,
   type ScaleSystem,
-} from '@/utils/scale'
+} from '@/features/scale/scale'
 
 const props = defineProps<{ system: ScaleSystem }>()
 

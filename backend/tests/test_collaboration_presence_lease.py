@@ -23,7 +23,7 @@ def test_holder_reports_another_peers_lease_with_time_left():
 
 
 def test_agent_commit_waits_then_names_the_editor():
-    from backend.api import project_graph_agent_view as view
+    from backend.api.routes.project_graph import project_graph_agent_view as view
     assert view.LEASE_WAIT_SECONDS == 20.0
     source = inspect.getsource(view.commit_objects)
     assert "正在编辑节点" in source and 'asyncio.sleep(min(max(busy.remaining, 0.2), LEASE_POLL_SECONDS, left))' in source

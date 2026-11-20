@@ -482,7 +482,7 @@ def stage_note_update(session: Session, note: NoteNode, request: Any, *, source_
     Attachments, diary aggregation and other side records remain in that same
     transaction; this operation never executes them or repeats external work.
     """
-    from backend.core.optimistic_mutation import changed_fields_from_request, stale_field_conflicts
+    from backend.core.resources.optimistic_mutation import changed_fields_from_request, stale_field_conflicts
 
     updates = changed_fields_from_request(request.model_dump(exclude_unset=True))
     version = int(note.version or 1)

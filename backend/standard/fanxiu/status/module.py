@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from backend.api.fanxiu import service_router as fanxiu_service_router
-from backend.api.fanxiu import status_router as fanxiu_status_router
-from backend.api.fanxiu_remote import router as fanxiu_remote_router
+from backend.api.routes.fanxiu.fanxiu import service_router as fanxiu_service_router
+from backend.api.routes.fanxiu.fanxiu import status_router as fanxiu_status_router
+from backend.api.routes.fanxiu.fanxiu_remote import router as fanxiu_remote_router
 
 
 def register(app: FastAPI) -> None:

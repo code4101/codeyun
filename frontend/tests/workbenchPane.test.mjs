@@ -14,7 +14,7 @@ test('Vite preserves workbench content, named slots and pane attributes', async 
     server: { middlewareMode: true, watch: null, hmr: false },
   })
   try {
-    const { default: Pane } = await server.ssrLoadModule('/src/components/layout/WorkbenchPane.vue')
+    const { default: Pane } = await server.ssrLoadModule('/src/layout/components/WorkbenchPane.vue')
     const html = await renderToString(createSSRApp({
       render: () => h(Pane, { scroll: 'hidden', class: 'runtime-pane' }, {
         header: () => h('h2', '运行管理'),

@@ -82,7 +82,7 @@ def read_openai_resource_key(resource: dict) -> str:
     """Resolve the existing system-owned provider through its public credential API."""
     from sqlmodel import Session
     from backend.db import engine
-    from backend.core.system_ai_resources import resolve_system_ai_resource
+    from backend.core.ai.system_resources import resolve_system_ai_resource
     with Session(engine) as session:
         runtime = resolve_system_ai_resource(session=session, provider_id=resource['system_provider_id'])
     if runtime.get('base_url') != resource['primary']['base_url']:
@@ -102,8 +102,9 @@ def opencode_external_dirs() -> list[str]:
 
 def opencode_permission_environment(env: dict, directories: list[str] | None = None) -> dict:
     """Allow external_directory only under the listed roots (both slash styles, any case); everything else
-    outside --dir stays denied. Edit/bash/webfetch keep OpenCode's default "allow"; existing inline
-    options are preserved. Last matching rule wins, so the "*" deny goes first."""
+    outside --dir stays denied. Explicit wildcard/tool restrictions are preserved;
+    ordinary unrestricted calls keep OpenCode's default "allow". Last matching
+    directory rule wins, so the "*" deny goes first."""
     rules = {"*": "deny"}
     for root in directories if directories is not None else opencode_external_dirs():
         base = root.rstrip("\\/")
@@ -113,9 +114,14 @@ def opencode_permission_environment(env: dict, directories: list[str] | None = N
             rules[f"{variant}{sep}*"] = "allow"
     inline = json.loads(env.get("OPENCODE_CONFIG_CONTENT") or "{}")
     permission = inline.setdefault("permission", {})
-    permission["external_directory"] = {**rules, **(permission.get("external_directory") or {})}
+    default = permission.get("*", "allow")
+    external = permission.get("external_directory")
+    if isinstance(external, dict):
+        permission["external_directory"] = {**(rules if default == "allow" else {"*": default}), **external}
+    elif external is None:
+        permission["external_directory"] = rules if default == "allow" else default
     for key in ("edit", "bash", "webfetch", "websearch"):
-        permission.setdefault(key, "allow")
+        permission.setdefault(key, default)
     return {**env, "OPENCODE_CONFIG_CONTENT": json.dumps(inline, ensure_ascii=False)}
 
 

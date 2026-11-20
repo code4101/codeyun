@@ -12,7 +12,7 @@ from bs4 import BeautifulSoup, Tag
 from curl_cffi import requests
 from markdownify import markdownify as html_to_markdown
 
-from backend.core.tools.web_outline import SourceHeading, build_rule_outline, number_outline
+from backend.core.web_content.outline import SourceHeading, build_rule_outline, number_outline
 from backend.core.library.dynamic_book_pagination import dynamic_book_html_page_count
 
 

@@ -1,1 +1,1 @@
-export * from '@/utils/lengthScale'
+export * from '@/features/scale/lengthScale'

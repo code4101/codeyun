@@ -496,7 +496,7 @@ def start_wechat_agent_service() -> dict:
             store.set_meta('stop_requested', 0)
             log_path = codeyun_temp_root('wechat-agent') / 'worker.log'
             with log_path.open('ab') as log_file:
-                process = popen_service(python_script_service_command(ROOT_DIR / 'scripts/wechat_agent.py', 'run',
+                process = popen_service(python_script_service_command(ROOT_DIR / 'scripts/messaging/wechat_agent.py', 'run',
                                         preferred_root=ROOT_DIR), cwd=str(ROOT_DIR), stdin=subprocess.DEVNULL,
                                         stdout=log_file, stderr=log_file)
             deadline = time.monotonic() + 15
@@ -603,7 +603,7 @@ def request_wechat_agent_reload() -> dict:
             return current
         log = codeyun_temp_root('wechat-agent')/'reload.log'
         with log.open('ab') as output:
-            process = popen_service(python_script_service_command(ROOT_DIR/'scripts/wechat_agent.py', 'reload-when-idle',
+            process = popen_service(python_script_service_command(ROOT_DIR/'scripts/messaging/wechat_agent.py', 'reload-when-idle',
                                     preferred_root=ROOT_DIR), cwd=str(ROOT_DIR), stdin=subprocess.DEVNULL,
                                     stdout=output, stderr=output)
         result = {'status':'scheduled','maintenance_pid':process.pid,'requested_at':time.time(),'log_path':str(log)}

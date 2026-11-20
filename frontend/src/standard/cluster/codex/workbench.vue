@@ -11,7 +11,7 @@ import { dockWindowMenuItems, executeDockWindowCommand } from '@/components/edit
 import EditorTabs from '@/components/editor-workspace/EditorTabs.vue'
 import ResourceExplorer from '@/components/resource-explorer/ResourceExplorer.vue'
 import type { ResourceNode } from '@/components/resource-explorer/resourceTree'
-import '@/standard/pdf/library/readerTheme.css'
+import '@/features/reader/readerTheme.css'
 
 interface Chat { id: string; title: string; cwd?: string; hostId?: string; kind?: string; status?: string }
 interface Project { projectId: string; label: string; path?: string; hostId?: string }

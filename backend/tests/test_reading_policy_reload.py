@@ -46,7 +46,7 @@ def test_shared_imports_failure_recovery_and_contracts(policy):
 
 def test_inflight_answer_pins_prompt_and_does_not_replay_model_or_tools(policy,monkeypatch):
     from backend.core.ai import chat
-    from backend.core.tools import reading_web
+    from backend.core.web_content import reading as reading_web
     loader,path,original=policy
     entered,release=threading.Event(),threading.Event()
     prompts=[]; searches=[]

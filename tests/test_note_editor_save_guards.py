@@ -5,9 +5,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_note_editors_send_expected_fields_and_do_not_prejudge_websocket_conflicts():
-    shared_editor = (REPO_ROOT / "frontend/src/components/SharedNoteEditor.vue").read_text(encoding="utf-8")
+    shared_editor = (REPO_ROOT / "frontend/src/features/notes/components/SharedNoteEditor.vue").read_text(encoding="utf-8")
     doc_page = (REPO_ROOT / "frontend/src/standard/notes/doc-view/page.vue").read_text(encoding="utf-8")
-    detail_panel = (REPO_ROOT / "frontend/src/components/NoteDetailPanel.vue").read_text(encoding="utf-8")
+    detail_panel = (REPO_ROOT / "frontend/src/features/notes/components/NoteDetailPanel.vue").read_text(encoding="utf-8")
 
     assert "buildEditableNoteExpectedFields" in shared_editor
     assert "expected_fields: expectedFields" in doc_page
@@ -42,8 +42,8 @@ def test_note_editor_draft_is_immediately_durable_and_dirty_state_is_reactive():
 
 def test_note_editor_network_failures_are_quiet_and_back_off_without_duplicate_hide_saves():
     auto_save = (REPO_ROOT / "frontend/src/utils/useAutoSave.ts").read_text(encoding="utf-8")
-    shared_editor = (REPO_ROOT / "frontend/src/components/SharedNoteEditor.vue").read_text(encoding="utf-8")
-    detail_panel = (REPO_ROOT / "frontend/src/components/NoteDetailPanel.vue").read_text(encoding="utf-8")
+    shared_editor = (REPO_ROOT / "frontend/src/features/notes/components/SharedNoteEditor.vue").read_text(encoding="utf-8")
+    detail_panel = (REPO_ROOT / "frontend/src/features/notes/components/NoteDetailPanel.vue").read_text(encoding="utf-8")
 
     handle_page_hide = auto_save.split("const handlePageHide =", 1)[1].split("const handleVisibilityChange =", 1)[0]
 

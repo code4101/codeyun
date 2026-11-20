@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from backend.api import cluster_services
+from backend.api.routes.runtime import cluster_services
 from backend.core.access.auth import verify_api_token, get_current_user_from_token
 from backend.core.access import feature_access_guard
 from backend.core.services import management

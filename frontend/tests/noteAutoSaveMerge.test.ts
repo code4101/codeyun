@@ -5,7 +5,7 @@ import {
   areEditableNoteSnapshotsEqual,
   mergeEditableNoteDraft,
   type MergeableEditableNoteSnapshot,
-} from '../src/utils/noteDraftMerge.ts'
+} from '../src/features/notes/noteDraftMerge.ts'
 
 type EditableNoteSnapshot = MergeableEditableNoteSnapshot & {
   title: string

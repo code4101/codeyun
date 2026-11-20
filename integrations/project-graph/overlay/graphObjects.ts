@@ -1,6 +1,6 @@
 /** Protocol 1 values; identical archive boundary to backend/core/project_graph/codec.py. */
-import { equal, rebaseChange, type Objects, type Change } from '../../../frontend/src/collaboration/objectState.ts';
-export { equal, differences, changed, type Objects, type Change } from '../../../frontend/src/collaboration/objectState.ts';
+import { equal, rebaseChange, type Objects, type Change } from '../../../frontend/src/features/collaboration/objectState.ts';
+export { equal, differences, changed, type Objects, type Change } from '../../../frontend/src/features/collaboration/objectState.ts';
 /** Rebase independent insert/delete operations on the shared drawing order.
  * Existing-object reorder wins over an unchanged order; two incompatible
  * reorders remain a visible conflict. Object content merges field by field

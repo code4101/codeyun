@@ -19,7 +19,7 @@ from backend.core.settings import ROOT_DIR, get_settings
 CODEYUN_WATCHDOG_SERVICE_KEY = "codeyun-watchdog"
 CODEYUN_WATCHDOG_TITLE = "CodeYun 本机守护"
 CODEYUN_WATCHDOG_STARTUP_TASK_NAME = "CodeYun Watchdog"
-WATCHDOG_SCRIPT = ROOT_DIR / "scripts" / "codeyun_watchdog.py"
+WATCHDOG_SCRIPT = ROOT_DIR / "scripts" / "runtime/codeyun_watchdog.py"
 PYTHON_PROCESS_NAMES = {"py.exe", "py", "python.exe", "python", "pythonw.exe", "pythonw"}
 
 

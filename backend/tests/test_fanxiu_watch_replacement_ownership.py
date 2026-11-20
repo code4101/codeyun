@@ -12,7 +12,7 @@ from backend.core.fanxiu.data_annotation import kernel_scheduler_control as cont
 def test_api_preserves_live_dispatcher_until_terminal_receipt_writer_finishes(tmp_path, monkeypatch, heartbeat_active, owner):
     actions = []
     process = SimpleNamespace(is_running=lambda: True,
-        cmdline=lambda: ['python', 'scripts/fanxiu_bt.py', 'watch-doctor'],
+        cmdline=lambda: ['python', 'scripts/fanxiu/fanxiu_bt.py', 'watch-doctor'],
         terminate=lambda: actions.append('terminate'), wait=lambda **kw: actions.append('wait'))
     monkeypatch.setattr(control.psutil, 'Process', lambda pid: process)
     monkeypatch.setattr(control, 'read_scheduler_settings', lambda: {'job_group_enabled':True})
@@ -46,7 +46,7 @@ def test_idle_replacement_holds_real_dispatch_lane_during_process_termination(tm
                 pass
         actions.append('terminate')
     process = SimpleNamespace(is_running=lambda: True,
-        cmdline=lambda: ['python', 'scripts/fanxiu_bt.py', 'watch-doctor'],
+        cmdline=lambda: ['python', 'scripts/fanxiu/fanxiu_bt.py', 'watch-doctor'],
         terminate=terminate, wait=lambda **kw: actions.append('wait'))
     monkeypatch.setattr(control.psutil, 'Process', lambda pid: process)
     monkeypatch.setattr(control, 'read_scheduler_settings', lambda: {'job_group_enabled':True})

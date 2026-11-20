@@ -127,7 +127,7 @@ def test_concurrent_processes_have_one_winner_and_crash_expires(tmp_path):
 
 
 def test_api_uses_same_authority_and_rejects_invalid_renewal(clocked, monkeypatch):
-    from backend.api import resource_leases as api
+    from backend.api.routes.runtime import resource_leases as api
     store, now = clocked
     monkeypatch.setattr(api, 'ResourceLeaseStore', lambda: store)
     app = FastAPI()

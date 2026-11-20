@@ -13,7 +13,7 @@ import { attachmentCache } from './attachmentRefs';
 import { bodyWriters, collaborationPanelVisible, peerMarks } from './collaborationPresence';
 import { detailsTarget } from './selectionDetails';
 import { retainedLeaseIds } from './leaseRetention';
-import { ObjectSession, type Credentials } from '../../../frontend/src/collaboration/ObjectSession.ts';
+import { ObjectSession, type Credentials } from '../../../frontend/src/features/collaboration/ObjectSession.ts';
 
 /** Own operations are undone with their object preconditions. Native whole-file
  * history is deliberately replaced so undo cannot erase somebody else's edit. */

@@ -104,10 +104,10 @@ def test_inflight_body_save_not_replayed(host,monkeypatch):
 def test_application_callers_do_not_import_http():
     root=Path(__file__).resolve().parents[2]
     for path in ("backend/core/notes/documents.py","backend/core/task_pool/submissions.py",
-                 "backend/core/project_graph/agent_sources.py","backend/api/project_graph_documents.py",
-                 "backend/api/project_graph_agent_view.py","backend/api/agent_tasks.py"):
+                 "backend/core/project_graph/agent_sources.py","backend/api/routes/project_graph/project_graph_documents.py",
+                 "backend/api/routes/project_graph/project_graph_agent_view.py","backend/api/routes/agents/agent_tasks.py"):
         tree=ast.parse((root/path).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node,ast.ImportFrom):
-                assert node.module!="backend.api.note_docs"
+                assert node.module!="backend.api.routes.notes.note_docs"
                 assert not (node.module=="backend.api" and any(a.name=="note_docs" for a in node.names))

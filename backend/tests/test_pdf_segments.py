@@ -97,7 +97,7 @@ def test_policy_uses_book_density_and_rejects_invalid_pages(tmp_path):
 def test_cached_segment_if_range_remains_partial_across_reads(tmp_path, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from backend.api import pdf_documents
+    from backend.api.routes.library import pdf_documents
     source = make_book(tmp_path)
     store = PdfSegmentStore(tmp_path / "assets", policy=PdfSegmentPolicy(target_bytes=10**8, max_pages=4))
     def materialize(*_):

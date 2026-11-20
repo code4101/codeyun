@@ -4,7 +4,7 @@ import argparse
 import os
 from pathlib import Path
 
-from scripts import codeyun_stability_check
+from scripts.runtime import codeyun_stability_check
 
 
 def _args(**overrides):

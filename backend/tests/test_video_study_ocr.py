@@ -2,7 +2,8 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 import pytest
-from backend.core import video_study,video_study_ocr as ocr
+from backend.core.video import study as video_study
+from backend.core.video import ocr
 
 
 def test_track_retains_blank_gaps_and_exact_character_disagreements():
@@ -28,7 +29,7 @@ def test_review_is_version_bound_and_preserves_original_and_user_revision(tmp_pa
     assert video_study.load_study(vid)['subtitle_source']=='asr'
 
 def test_unaligned_leading_clause_is_still_visible():
-    from backend.core.video_study_timing import timed_fragments
+    from backend.core.video.timing import timed_fragments
     text='这样，你去买菜的时候，你要有控制。'
     raw='所以你去买菜的时候你要有控制'
     parts=timed_fragments(text,list(raw),[234+i*.2 for i in range(len(raw))],238)
@@ -110,7 +111,7 @@ def test_ocr_derivative_is_source_bound_and_reviewed_final_wins(tmp_path,monkeyp
 
 
 def test_transcript_without_ocr_status_enters_natural_queue(tmp_path,monkeypatch):
-    from backend.core import video_study_ocr_jobs as jobs
+    from backend.core.video import ocr_jobs as jobs
     vid='local-'+'c'*24;d=tmp_path/'study';d.mkdir()
     media=tmp_path/'2021'/'第2课.mp4';media.parent.mkdir();media.write_bytes(b'video')
     (d/'subtitles.json').write_text(json.dumps({'segments':[{'start':1,'end':2,'text':'字幕'}]}))
@@ -136,7 +137,7 @@ def test_transcript_without_ocr_status_enters_natural_queue(tmp_path,monkeypatch
 
 
 def test_completed_scan_without_burned_text_is_marked_checked(tmp_path,monkeypatch):
-    from backend.core import video_study_ocr_jobs as jobs
+    from backend.core.video import ocr_jobs as jobs
     d=tmp_path/'study';d.mkdir()
     (d/'subtitles.json').write_text(json.dumps({'segments':[{'start':1,'end':2,'text':'语音'}]}))
     (d/'media.json').write_text(json.dumps({'duration':4}))
@@ -197,7 +198,7 @@ def test_ocr_is_registered_as_default_idle_background_job():
 
 
 def test_short_video_with_one_burned_cue_stays_visible_for_review(tmp_path,monkeypatch):
-    from backend.core import video_study_ocr_jobs as jobs
+    from backend.core.video import ocr_jobs as jobs
     d=tmp_path/'study';d.mkdir()
     (d/'subtitles.json').write_text(json.dumps({'segments':[{'start':1,'end':2,'text':'经行'}]}))
     (d/'media.json').write_text(json.dumps({'duration':3}))
@@ -212,7 +213,7 @@ def test_short_video_with_one_burned_cue_stays_visible_for_review(tmp_path,monke
 
 
 def test_remote_bilibili_transcript_is_queued_ahead_of_local_courses(tmp_path, monkeypatch):
-    from backend.core import video_study_ocr_jobs as jobs
+    from backend.core.video import ocr_jobs as jobs
     remote = 'BV1kZWX62ENY'
     local = 'local-' + 'd'*24
     for vid in [remote, local]:

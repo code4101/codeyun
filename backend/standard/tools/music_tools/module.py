@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from backend.api.music_tools import router as music_tools_router
+from backend.api.routes.music.music_tools import router as music_tools_router
 
 
 def register(app: FastAPI) -> None:

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { appendReaderHeadings, chapterOutlineHeadings, firstTocArticle, withTocGroups, splitReaderTree, readerTreeAncestors, readerTreeRows } from '../src/standard/pdf/library/readerTree.ts'
+import { appendReaderHeadings, chapterOutlineHeadings, firstTocArticle, withTocGroups, splitReaderTree, readerTreeAncestors, readerTreeRows } from '../src/standard/library/library/readerTree.ts'
 
 test('split level hides deep TOC nodes and scopes the outline to the active branch without page numbers', () => {
   const tree = [

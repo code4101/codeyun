@@ -164,7 +164,7 @@ def _resolve_deletable_entry(
 def _find_permanent_media_library_root(path: Path) -> Path | None:
     """Return the owning ``1、平台`` root for a permanent-library path."""
 
-    from backend.plugins.extensions import plugin_values
+    from backend.core.plugins.extensions import plugin_values
 
     permanent_root_names = {name.casefold() for group in plugin_values("permanent_media_root_names") for name in group}
     resolved = path.expanduser().resolve(strict=False)

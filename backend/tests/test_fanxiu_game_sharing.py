@@ -6,7 +6,7 @@ from sqlmodel import SQLModel, Session, create_engine
 
 from backend.models import User
 from backend.core.fanxiu.game import sharing
-from backend.api.fanxiu_game_sharing import InputRequest
+from backend.api.routes.fanxiu.fanxiu_game_sharing import InputRequest
 
 
 def test_grant_uses_account_id_and_can_revoke_without_elevation(tmp_path,monkeypatch):

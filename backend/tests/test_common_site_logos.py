@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from backend.api import common_sites
+from backend.api.routes.reference_data import common_sites
 
 
 class _LogoResponse:

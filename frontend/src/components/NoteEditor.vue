@@ -94,8 +94,8 @@ import { type IDomEditor, SlateEditor, SlateElement } from '@wangeditor/editor'
 import { ElMessage } from 'element-plus'
 import { Upload } from '@element-plus/icons-vue'
 import api from '@/api'
-import { mergeImagesToPngDataUrl } from '@/utils/imageMerge'
-import { decreaseExpandedSelectionIndent, registerWangEditorPlugins } from '@/utils/wangEditorPlugins'
+import { mergeImagesToPngDataUrl } from '@/features/media/imageMerge'
+import { decreaseExpandedSelectionIndent, registerWangEditorPlugins } from '@/components/rich-text/wangEditorPlugins'
 
 // 注册 WangEditor 插件
 registerWangEditorPlugins()

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from backend.api import filesystem
+from backend.api.routes.resources import filesystem
 from backend.core.jobs import result_store
 from backend.core.resources import filesystem_media
 

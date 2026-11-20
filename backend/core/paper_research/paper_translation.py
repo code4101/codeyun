@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from backend.core.ai.chat import OllamaClientError, chat_with_provider
-from backend.core.system_ai_resources import resolve_system_ai_resource
+from backend.core.ai.system_resources import resolve_system_ai_resource
 from backend.db import engine
 from sqlmodel import Session
 

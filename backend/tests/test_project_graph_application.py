@@ -18,7 +18,7 @@ def test_shared_room_registry_and_no_http_dependency():
     assert files.rooms is documents.rooms is edits.rooms is storage.rooms is objects.rooms
     for module in (files, documents, edits, storage):
         tree=ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
-        assert not any(isinstance(n,ast.ImportFrom) and (n.module or "").startswith("backend.api.project_graph") for n in ast.walk(tree))
+        assert not any(isinstance(n,ast.ImportFrom) and (n.module or "").startswith("backend.api.routes.project_graph.project_graph") for n in ast.walk(tree))
         assert not hasattr(module,"router")
 
 

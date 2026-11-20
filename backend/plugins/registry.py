@@ -9,7 +9,7 @@ from types import ModuleType
 
 from fastapi import FastAPI
 
-from .discovery import BACKEND_PLUGIN_MODULES_DIR, iter_backend_plugin_module_dirs
+from backend.core.plugins.discovery import BACKEND_PLUGIN_MODULES_DIR, iter_backend_plugin_module_dirs
 
 
 logger = logging.getLogger(__name__)

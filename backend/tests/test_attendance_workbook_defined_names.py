@@ -1,4 +1,4 @@
-from backend.api.note_sheets import _adapt_course_template_workbook_defined_names
+from backend.api.routes.notes.note_sheets import _adapt_course_template_workbook_defined_names
 
 
 def test_clone_rebinds_zen_refund_names_to_target_course():

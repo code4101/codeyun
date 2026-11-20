@@ -8,7 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import StandardPagination from '@/components/StandardPagination.vue'
 import { useUserStore } from '@/store/userStore'
 import { markBootPerf, markBootPerfAsync } from '@/utils/bootPerf'
-import { formatNoteDateTimeDetailed } from '@/utils/noteDate'
+import { formatNoteDateTimeDetailed } from '@/utils/dateFormat'
 
 import {
   executeAttendanceOrder,
@@ -151,7 +151,7 @@ const loadHotTableComponent = async () => {
     hotTableComponentLoader = markBootPerfAsync('attendance-orders.hot.import', async () => {
       const [, { registerAttendanceOrderHandsontableModules }, handsontableVue3] = await Promise.all([
         loadHotTableAssets(),
-        import('@/utils/handsontableOrderSetup'),
+        import('@/features/attendance/handsontableOrderSetup'),
         import('@handsontable/vue3'),
       ])
       markBootPerf('attendance-orders.hot.modules-loaded')

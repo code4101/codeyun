@@ -92,7 +92,7 @@ def test_inflight_edit_and_new_generation_share_file_lock_and_revision(host,monk
 
 
 def test_shared_application_does_not_import_http():
-    from backend.api import linux_do_books
+    from backend.api.routes.library import linux_do_books
     assert linux_do_books.upsert_derived_rich_text_book is management.upsert_derived_rich_text_book
     for node in ast.walk(ast.parse(Path(management.__file__).read_text(encoding='utf-8'))):
         if isinstance(node,ast.ImportFrom):assert not (node.module or '').startswith('backend.api')

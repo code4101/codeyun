@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.api.fanxiu_resources import router as fanxiu_resources_router
+from backend.api.routes.fanxiu.fanxiu_resources import router as fanxiu_resources_router
 from backend.core.fanxiu.catalog.resources import FANXIU_RESOURCE_EXPORT_ROOT_ENV
 from backend.db import get_session
 
@@ -72,8 +72,8 @@ def test_fanxiu_item_card_routes_do_not_rebuild_catalog_on_read(monkeypatch):
         calls.append(("detail", {"item_id": item_id, **kwargs}))
         return {"card": {"id": item_id, "name": "测试道具"}}
 
-    monkeypatch.setattr("backend.api.fanxiu_resources.search_fanxiu_item_cards", fake_search_fanxiu_item_cards)
-    monkeypatch.setattr("backend.api.fanxiu_resources.get_fanxiu_item_card", fake_get_fanxiu_item_card)
+    monkeypatch.setattr("backend.api.routes.fanxiu.fanxiu_resources.search_fanxiu_item_cards", fake_search_fanxiu_item_cards)
+    monkeypatch.setattr("backend.api.routes.fanxiu.fanxiu_resources.get_fanxiu_item_card", fake_get_fanxiu_item_card)
 
     list_response = client.get("/api/fanxiu/resources/items/cards", params={"type_key": "46"})
     detail_response = client.get("/api/fanxiu/resources/items/card", params={"item_id": "30060000"})
@@ -94,7 +94,7 @@ def test_fanxiu_item_cards_by_ids_batches_card_reads(monkeypatch):
         calls.append((item_id, kwargs))
         return {"catalog_path": "catalog.json", "card": {"id": item_id, "name": f"道具{item_id}"}}
 
-    monkeypatch.setattr("backend.api.fanxiu_resources.get_fanxiu_item_card", fake_get_fanxiu_item_card)
+    monkeypatch.setattr("backend.api.routes.fanxiu.fanxiu_resources.get_fanxiu_item_card", fake_get_fanxiu_item_card)
 
     response = client.get(
         "/api/fanxiu/resources/items/cards/by-ids",
@@ -122,7 +122,7 @@ def test_fanxiu_item_icon_quality_review_route_forwards_threshold(monkeypatch):
             "total": 1,
         }
 
-    monkeypatch.setattr("backend.api.fanxiu_resources.load_item_icon_quality_review", fake_load_item_icon_quality_review)
+    monkeypatch.setattr("backend.api.routes.fanxiu.fanxiu_resources.load_item_icon_quality_review", fake_load_item_icon_quality_review)
 
     response = client.get(
         "/api/fanxiu/resources/items/icon-quality-review",

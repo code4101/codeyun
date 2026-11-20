@@ -48,7 +48,7 @@ def test_watch_snapshot_persistent_lock_preserves_last_complete_value(monkeypatc
     assert json.loads(target.read_text(encoding='utf-8')) == {'old': True}
     assert not list(tmp_path.glob('*.tmp'))
 
-from scripts import fanxiu_bt
+from scripts.fanxiu import fanxiu_bt
 
 
 def _file_fingerprint(path):

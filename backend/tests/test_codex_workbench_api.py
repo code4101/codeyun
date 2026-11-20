@@ -5,7 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.api import codex_sessions as api
+from backend.api.routes.codex import codex_sessions as api
 
 
 @pytest.fixture

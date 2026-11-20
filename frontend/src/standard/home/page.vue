@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Link, Message } from '@element-plus/icons-vue';
-import { openAuthorContact } from '@/components/author-contact/useAuthorContact';
+import { openAuthorContact } from '@/features/author-contact/useAuthorContact';
 </script>
 
 <template>

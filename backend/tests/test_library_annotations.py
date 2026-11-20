@@ -2,7 +2,7 @@ from fastapi import HTTPException
 from sqlmodel import Session, SQLModel, create_engine
 from sqlalchemy.pool import StaticPool
 
-from backend.api import library_annotations
+from backend.api.routes.library import library_annotations
 from backend.models import LibraryAnnotation, LibraryBookAsset, User
 
 

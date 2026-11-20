@@ -68,8 +68,8 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
-import ImageGalleryWorkspace from '@/components/ImageGalleryWorkspace.vue';
-import { getFolderPath, type GalleryImage, type GalleryItemKind } from '@/utils/imageGallery';
+import ImageGalleryWorkspace from '@/features/media/components/ImageGalleryWorkspace.vue';
+import { getFolderPath, type GalleryImage, type GalleryItemKind } from '@/features/media/imageGallery';
 import { useUserStore } from '@/store/userStore';
 
 type HandlePermissionMode = 'read' | 'readwrite';

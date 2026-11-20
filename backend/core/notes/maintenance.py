@@ -34,7 +34,7 @@ def maintain_notes(session: Session) -> dict[str, Any]:
     并发改过的笔记留待下一次整理，重复执行不会刷新未变更笔记的时间。
     """
     counts = {}
-    from backend.plugins.extensions import plugin_values
+    from backend.core.plugins.extensions import plugin_values
 
     rules = (*PRIVACY_RULES, *(rule for group in plugin_values("note_privacy_rules") for rule in group))
     for rule in rules:

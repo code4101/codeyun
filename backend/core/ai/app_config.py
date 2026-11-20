@@ -23,7 +23,7 @@ from backend.core.ai.chat_user_config import (
 )
 from backend.core.ai.ollama_access_keys import ensure_ollama_access_key_allowed
 from backend.core.agents.policy import load_config as load_agent_config, read_official_ds_key
-from backend.core.system_ai_resources import (
+from backend.core.ai.system_resources import (
     SystemAiResourceError,
     resolve_system_ai_resource,
 )
@@ -377,6 +377,30 @@ def list_user_ai_app_configs(session: Session, user_id: int) -> list[dict[str, A
         }
         for definition in AI_APP_DEFINITIONS if definition["id"] != AI_APP_NOTE_TAXONOMY
     ]
+
+
+def get_user_ai_app_selection(session: Session, user_id: int, app_id: str) -> dict[str, Any]:
+    """Project configuration and supported harness choices without resolving secrets.
+
+    Presentation adapters use this public contract instead of private provider
+    aliases or retired CC-only application sets. Attendance's fixed Codex policy
+    remains owned by this module; other applications can select API or Codex.
+    """
+    config = get_user_ai_app_config(session, user_id, app_id)
+    return {
+        **config,
+        "custom": config["id"] in _load_app_config_map(session, user_id),
+        "harness": "codex" if _is_codex_cli_provider(config["provider"]) else "api",
+        "harnesses": ["codex"] if config["id"] in _ATTENDANCE_APP_IDS else ["api", "codex"],
+    }
+
+
+def reset_user_ai_app_config(session: Session, user_id: int, app_id: str) -> None:
+    """Remove an explicit selection, preserving the existing legacy/default fallback."""
+    normalized_app_id = _normalize_app_id(app_id)
+    apps = _load_app_config_map(session, user_id)
+    if apps.pop(normalized_app_id, None) is not None:
+        _save_app_config_map(session, user_id, apps)
 
 
 def save_user_ai_app_config(

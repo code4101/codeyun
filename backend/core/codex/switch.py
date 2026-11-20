@@ -28,7 +28,7 @@ from backend.core.codex.official_setup import (
     resolve_codex_home,
     switch_codex_mode,
 )
-from backend.core.opencode_usage import read_opencode_go_key
+from backend.core.ai.providers.opencode_usage import read_opencode_go_key
 from backend.core.runtime.opencode_proxy_runtime import get_opencode_proxy_base_url
 
 

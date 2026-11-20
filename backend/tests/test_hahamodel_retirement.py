@@ -2,11 +2,11 @@ import datetime as dt
 
 import pytest
 
-from backend.core import hahamodel_retirement as monitor
+from backend.core.ai.providers import hahamodel_retirement as monitor
 
 
 def test_zero_usage_is_observed_and_new_charges_fail_without_rewriting_history(tmp_path, monkeypatch):
-    from backend.core import hahamodel_usage as usage
+    from backend.core.ai.providers import hahamodel_usage as usage
     monkeypatch.setattr(monitor, 'retirement_path', lambda: tmp_path / 'retirement.json')
     monkeypatch.setattr(usage, 'load_hahamodel_snapshot', lambda: {
         'observed_at': '2026-11-08T12:00:00+08:00',
@@ -31,7 +31,7 @@ def test_zero_usage_is_observed_and_new_charges_fail_without_rewriting_history(t
 
 
 def test_expired_monitor_does_not_contact_provider(tmp_path, monkeypatch):
-    from backend.core import hahamodel_usage as usage
+    from backend.core.ai.providers import hahamodel_usage as usage
     monkeypatch.setattr(monitor, 'retirement_path', lambda: tmp_path / 'retirement.json')
     monitor._save({'until': '2026-11-15T00:00:00+08:00'})
     monkeypatch.setattr(usage, 'load_hahamodel_snapshot', lambda: {'payload': {'available': True}})

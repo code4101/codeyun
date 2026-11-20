@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, create_engine
 from sqlalchemy.pool import StaticPool
 
-from backend.api import device as api
+from backend.api.routes.devices import device as api
 from backend.models import UserDevice
 from backend.core.devices.projection import read_device_entry
 
@@ -58,5 +58,5 @@ def test_device_http_list_keeps_user_filter_and_order():
 
 
 def test_old_device_and_attendance_views_share_one_provider():
-    from backend.api import attendance
+    from backend.api.routes.attendance import attendance
     assert api._entry_read is attendance._entry_read is read_device_entry

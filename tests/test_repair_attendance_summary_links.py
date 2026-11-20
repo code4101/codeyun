@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from scripts.repair_attendance_summary_links import _build_expected_links, _normalize_stem
+from scripts.attendance.repair_attendance_summary_links import _build_expected_links, _normalize_stem
 
 
 def test_repair_attendance_summary_links_matches_chinese_month_titles(tmp_path: Path):

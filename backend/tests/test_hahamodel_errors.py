@@ -2,7 +2,7 @@ import datetime as dt
 
 import pytest
 
-from backend.core import hahamodel_errors as errors
+from backend.core.ai.providers import hahamodel_errors as errors
 
 TZ = dt.timezone(dt.timedelta(hours=8))
 START = dt.datetime(2026, 11, 3, tzinfo=TZ)
@@ -186,7 +186,7 @@ def test_usage_api_exposes_two_distinct_measures(monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from types import SimpleNamespace
-    from backend.api import codex_setup as api
+    from backend.api.routes.codex import codex_setup as api
     app = FastAPI()
     app.include_router(api.router, prefix='/api/codex-setup')
     app.dependency_overrides[api.get_optional_current_user_from_token] = lambda: SimpleNamespace(is_superuser=True)

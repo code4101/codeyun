@@ -106,7 +106,7 @@ class BrowserFetcher:
     def _ensure_tab(self) -> Any:
         if self._tab is None:
             if self._factory is None:
-                from backend.core.dp_browser import connect_codeyun_dp_browser
+                from backend.core.devices.dp_browser import connect_codeyun_dp_browser
 
                 self._factory = connect_codeyun_dp_browser
             self._browser = self._factory()

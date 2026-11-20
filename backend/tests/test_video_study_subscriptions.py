@@ -2,13 +2,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.core import video_study_subscriptions as service
+from backend.core.video import subscriptions as service
 
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     monkeypatch.setattr(service, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
-    monkeypatch.setattr('backend.core.video_study.list_studies', lambda: [])
+    monkeypatch.setattr('backend.core.video.study.list_studies', lambda: [])
     return tmp_path
 
 
@@ -25,7 +25,7 @@ def test_initial_only_latest_and_repeated_check_idempotent(store, monkeypatch):
     monkeypatch.setattr(service, 'import_bilibili_study', lambda bvid, **kw: calls.append(bvid))
     service.subscriptions(mid=520155988)
     service.check_subscriptions()
-    monkeypatch.setattr('backend.core.video_study.list_studies', lambda: [{'id': 'BV1Jos36cEPy'}])
+    monkeypatch.setattr('backend.core.video.study.list_studies', lambda: [{'id': 'BV1Jos36cEPy'}])
     service.check_subscriptions()
     assert calls == ['BV1Jos36cEPy']
     assert queries[0]['latest_only'] is True
@@ -105,7 +105,7 @@ def test_repeated_cursor_is_failure_not_partial_success(monkeypatch):
 def test_subscription_api_requires_auth_and_queues_without_waiting(store, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from backend.api.video_study import router
+    from backend.api.routes.video.video_study import router
     from backend.core.access.auth import get_current_user_from_token
     app = FastAPI()
     app.include_router(router, prefix='/api/video-study')

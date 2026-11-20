@@ -11,9 +11,11 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ValidationError
 
-from backend.api import codex_sessions as codex, device_entries as devices, filesystem as fs
-from backend.api.codex_http import translate_codex_error
-from backend.api.filesystem_http import build_file_response
+from backend.api.routes.codex import codex_sessions as codex
+from backend.api.routes.devices import device_entries as devices
+from backend.api.routes.resources import filesystem as fs
+from backend.api.protocols.codex import translate_codex_error
+from backend.api.protocols.filesystem import build_file_response
 from backend.core.ai.chat import OllamaClientError
 from backend.core.codex import session_contracts as contracts
 from backend.models import UserDevice
@@ -184,7 +186,8 @@ def test_device_permission_precedes_shared_adapters(boundary, monkeypatch, owner
 
 
 def test_nontransport_consumers_import_original_core_providers():
-    from backend.api import ai_git_repos, pdf_documents
+    from backend.api.routes.ai import ai_git_repos
+    from backend.api.routes.library import pdf_documents
     from backend.core.ai.git_contracts import GitToolInspectRequest, GitToolInspectResponse
     from backend.core.resources.filesystem_paths import resolve_request_path
     assert ai_git_repos.GitToolInspectRequest is GitToolInspectRequest
@@ -206,7 +209,7 @@ class Guard(importlib.abc.MetaPathFinder):
   if MODE=='contracts':
    blocked=fullname=='backend.api' or fullname.startswith('backend.api.') or fullname in ('backend.db','backend.core.codex.sessions')
   else:
-   blocked=fullname in ('backend.api.filesystem','backend.api.codex_sessions','backend.api.git_tools')
+   blocked=fullname in ('backend.api.routes.resources.filesystem','backend.api.routes.codex.codex_sessions','backend.api.routes.ai.git_tools')
   if blocked:raise AssertionError(fullname)
 sys.meta_path.insert(0,Guard())
 with patch.object(threading.Thread,'start',side_effect=AssertionError('thread')),patch.object(subprocess,'Popen',side_effect=AssertionError('process')):

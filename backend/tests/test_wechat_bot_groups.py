@@ -125,7 +125,7 @@ def test_invalid_group_setting_rejected(root):
 def test_api_routes_group_operations(root, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from backend.api import wechat_bots as api
+    from backend.api.routes.messaging import wechat_bots as api
     monkeypatch.setattr(overview, 'default_root', lambda: root)
     monkeypatch.setattr(overview, 'default_rows', lambda: overview._current_rows(root))
     app = FastAPI()

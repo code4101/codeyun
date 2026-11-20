@@ -15,10 +15,10 @@ FULL_ROUTE = os.getenv('CODEYUN_BROWSER_TEST_ROUTE')
 
 
 async def main():
-    source = '' if FULL_ROUTE else urllib.request.urlopen(ORIGIN + '/src/components/window-projection/WindowProjectionWorkspace.vue').read().decode()
+    source = '' if FULL_ROUTE else urllib.request.urlopen(ORIGIN + '/src/features/devices/window-projection/WindowProjectionWorkspace.vue').read().decode()
     vue = '' if FULL_ROUTE else re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = f'''<!doctype html><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,#app{{height:100%;margin:0;overflow:hidden}}</style><div id="app"></div><script type="module">
-    import {{createApp,h}} from '{vue}'; import Projection from '/src/components/window-projection/WindowProjectionWorkspace.vue';
+    import {{createApp,h}} from '{vue}'; import Projection from '/src/features/devices/window-projection/WindowProjectionWorkspace.vue';
     import '/src/style.css';const app=createApp({{render:()=>h(Projection)}});app.directive('context-menu',{{}});app.mount('#app');</script>'''
     inputs = []
     frame_width = 1600

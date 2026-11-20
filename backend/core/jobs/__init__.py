@@ -1,6 +1,6 @@
-"""In-process CodeYun job scheduling and execution.
+"""Durable Python jobs, scheduling and attempt execution.
 
-Jobs are Python callables executed by the backend.  Process lifecycle belongs
-to :mod:`backend.core.services`, never to this package.
+LocalJob owns queue state and may run attempts in an isolated worker process.
+Independent service lifecycle belongs to core.services; user task planning and
+answer writeback belong to core.task_pool.
 """
-

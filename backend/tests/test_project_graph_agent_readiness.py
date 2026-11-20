@@ -63,7 +63,7 @@ def test_grouping_and_answer_arrival_do_not_reset_but_pending_question_edits_do(
 
 
 def test_scan_never_claims_settled_mentions(agent_library, monkeypatch):
-    import backend.api.project_graph_agents as api
+    import backend.api.routes.project_graph.project_graph_agents as api
     (client, _, _), launched = agent_library
     clock = [1000.]
     monkeypatch.setattr(api, 'time', SimpleNamespace(time=lambda: clock[0]))
@@ -82,7 +82,7 @@ def test_legacy_interruption_resumes_automatically_without_manual_retry(agent_li
     import asyncio
     import backend.db
     from sqlmodel import Session
-    from backend.api.project_graph_agents import scheduler_loop
+    from backend.api.routes.project_graph.project_graph_agents import scheduler_loop
     from backend.models import User
     (client, _, engine), launched = agent_library
     doc, value = create_question(client)

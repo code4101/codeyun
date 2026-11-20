@@ -20,11 +20,13 @@ export async function listPlannerModels(){if(!control.models)throw new Error('of
 export async function savePlannerSettings(value){calls.saved.push(value);control.settings={...value};return value}
 export async function submitConversationDraft(body){calls.submitted.push(body);return {task:{id:'t',state:'ready'},document:{}}}`
 const compiled = await build({
-  stdin: { contents: `export {default as Queue} from './src/components/agent-tasks/AgentTaskQueue.vue'; export {default as PlateEditor} from './src/components/PlateEditor.vue'; export {calls,control} from '@/api/agentTasks'; export {useDocumentAgentTasks} from './src/components/agent-tasks/documentAgentTasks.ts'; export {subscribeDocumentAgentStatus} from './src/components/rich-text/documentAgentStatus.ts';`, resolveDir: frontend },
+  stdin: { contents: `export {default as Queue} from './src/features/agent-tasks/AgentTaskQueue.vue'; export {default as PlateEditor} from './src/components/PlateEditor.vue'; export {calls,control} from '@/api/agentTasks'; export {useDocumentAgentTasks} from './src/features/agent-tasks/documentAgentTasks.ts'; export {subscribeDocumentAgentStatus} from './src/components/rich-text/documentAgentStatus.ts';`, resolveDir: frontend },
   bundle: true, write: false, format: 'esm', platform: 'node',
   plugins: [{ name: 'agent-queue-test', setup(builder) {
     builder.onResolve({ filter: /^vue$/ }, () => ({ path: pathToFileURL(path.join(frontend, 'node_modules/vue/index.mjs')).href, external: true }))
     builder.onResolve({ filter: /^@\/api\/agentTasks$/ }, () => ({ namespace: 'mock', path: 'api' }))
+    builder.onResolve({ filter: /^@\/api$/ }, () => ({ namespace: 'http-mock', path: 'http' }))
+    builder.onLoad({ filter: /.*/, namespace: 'http-mock' }, () => ({ contents: 'export default { post(){throw new Error("Unexpected HTTP write in queue test")} }', loader: 'js' }))
     builder.onResolve({ filter: /^@\// }, args => ({ path: path.join(frontend, 'src', args.path.slice(2)) + (path.extname(args.path) ? '' : '.ts') }))
     builder.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: apiMock, resolveDir: frontend, loader: 'ts' }))
     builder.onLoad({ filter: /\.vue$/ }, async ({ path: filename }) => {

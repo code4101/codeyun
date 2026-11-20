@@ -24,6 +24,7 @@ const mocks = {
  resource: `import {h} from 'vue';import {useRoute,useRouter} from 'vue-router';export const control={fail:false,flushes:0};export default {setup(p,{expose}){const route=useRoute(),router=useRouter(); expose({flush:async()=>{control.flushes++;if(control.fail)throw new Error('save failed')}});return()=>h('div',{'data-editor':route.params.workbookId},[h('button',{'data-sheet':true,onClick:()=>router.replace({path:route.path,query:{sheet:'42'}})},'Sheet 42'),h('button',{'data-other':true,onClick:()=>router.push('/workbook/2')},'Other workbook')])}};`,
 }
 const compiled = await build({
+ loader: { '.png': 'dataurl' },
  stdin:{contents:`export {default as Page} from './src/standard/notes/sheets-manager/page.vue';export {control} from 'resource-mock';`,resolveDir:frontend},bundle:true,write:false,format:'esm',platform:'node',
  plugins:[{name:'sheets-test',setup(builder){
   builder.onResolve({filter:/^(vue|vue-router)$/},args=>({path:pathToFileURL(path.join(frontend,args.path==='vue'?'node_modules/vue/index.mjs':'node_modules/vue-router/dist/vue-router.mjs')).href,external:true}))

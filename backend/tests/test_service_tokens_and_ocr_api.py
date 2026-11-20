@@ -10,7 +10,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
 from backend.core.services import management as services_api
-from backend.api import service_ocr as ocr_api
+from backend.api.routes.ocr import service_ocr as ocr_api
 from backend.db import get_session
 from backend.core.ocr import preview as ocr_preview
 from backend.core.ocr.preview import OcrPreviewError, PaddleOcrServiceManager, _build_runtime_config

@@ -30,14 +30,16 @@ def badge_components(image: np.ndarray) -> dict:
     red = ((r > 210) & (g < 140) & (b < 160) & (r - g > 80) & (r - b > 60)).astype('uint8')
     result = {'sessions': [], 'navigation': []}
     for kind, left, right, top, bottom in (
-            ('sessions', 99, 129, 85, image.shape[0]), ('navigation', 33, 54, 80, 285)):
+            ('sessions', 94, 129, 85, image.shape[0]), ('navigation', 33, 54, 80, 285)):
         mask = red[top:bottom, left:right]
         _, _, stats, centers = cv2.connectedComponentsWithStats(mask)
         for (x, y, w, h, area), center in zip(stats[1:], centers[1:]):
             if not (5 <= w <= 30 and 5 <= h <= 25 and area >= 14):
                 continue
             x, y, cx, cy = int(x + left), int(y + top), float(center[0] + left), float(center[1] + top)
-            if kind == 'sessions' and not 100 <= x <= 113:
+            # Two-digit and ellipsis badges extend farther left than a dot.
+            if kind == 'sessions' and not ((100 <= x <= 113 or 96 <= x < 100 and w >= 18)
+                                           and 102 <= cx <= 117):
                 continue
             item = {'box': [x, y, int(w), int(h)], 'center': [cx, cy]}
             if kind == 'navigation':
@@ -47,29 +49,42 @@ def badge_components(image: np.ndarray) -> dict:
     return result
 
 
-def visible_badges(context, identities: list[dict] | None) -> dict:
+def visible_badges(context, identities: list[dict] | None, *, normal_only: bool = False) -> dict:
     actions._check_list_safe(context)
     frame = context.main_frame
     if frame.size != tuple(STANDARD_LAYOUT['client_size']):
         raise ValueError(f'微信未读检查需要标准布局，实际 {frame.size}')
     marks = badge_components(frame.image)
-    if not marks['sessions']:
+    session_marks = marks['sessions']
+    if normal_only:
+        # Muted sessions use a small dot. Ordinary unread badges are taller,
+        # including the overflow pill with an ellipsis instead of a count.
+        session_marks = [mark for mark in session_marks if mark['box'][3] >= 11]
+    if not session_marks:
         return {'rows': [], 'unresolved': [], 'navigation': marks['navigation']}
-    names = actions.list_name_lines(context.ocr(frame, (58, 0, 277, frame.size[1])))
+    lines = context.ocr(frame, (58, 0, 277, frame.size[1]))
+    # OCR can read the digits inside a badge before it reads the chat name.
+    # Remove that text before grouping title and preview lines into rows.
+    boxes = [mark['box'] for mark in marks['sessions']]
+    names = actions.list_name_lines([
+        line for line in lines
+        if not any(x <= line['x'] and line['x'] + line['w'] <= x + w
+                   and y <= line['y'] + line['h'] / 2 <= y + h
+                   for x, y, w, h in boxes)
+    ])
     rows, unresolved = [], []
-    for mark in marks['sessions']:
+    for mark in session_marks:
         anchors = [line for line in names if -10 <= mark['center'][1] - line['y'] <= 2]
         if len(anchors) != 1:
             unresolved.append({**mark, 'reason': 'badge_without_unique_row'})
             continue
         key = actions.list_row_key(anchors[0]['text'])
         if identities is None:
-            # A pure GUI sweep identifies the visible row, not a database ID.
-            # Clicking this row only opens it; no send/search/write is involved.
-            if not key or sum(actions.list_row_key(line['text']) == key for line in names) != 1:
-                unresolved.append({**mark, 'reason': 'row_identity_not_unique'})
+            if normal_only and key in {'折叠的聊天', '公众号'}:
                 continue
-            rows.append({'username': 'visual:' + key, 'name': key, 'kind': 'visible',
+            # The badge identifies a visible row. Equal truncated titles in
+            # different rows are fine because the recheck pins the location too.
+            rows.append({'username': 'visual:' + key, 'name': key or anchors[0]['text'], 'kind': 'visible',
                          'visual_row': anchors[0], 'visual_badge': mark, 'unread': 1})
             continue
         matches = [row for row in identities if actions.key_matches(key, row['name']) or
@@ -87,12 +102,14 @@ def visible_badges(context, identities: list[dict] | None) -> dict:
 
 
 @gui_entry
-def clear_visible_row(context, target: dict) -> dict:
+def clear_visible_row(context, target: dict, *, normal_only: bool = False) -> dict:
     """Open exactly the currently observed badged row; prove disappearance in UI."""
     from .window import AppExWindowOpened, appex_windows
     context.observe()
-    marks = visible_badges(context, None)
-    matches = [row for row in marks['rows'] if row['username'] == target['username']]
+    marks = visible_badges(context, None, normal_only=normal_only)
+    target_y = target['visual_badge']['center'][1]
+    matches = [row for row in marks['rows'] if row['username'] == target['username']
+               and abs(row['visual_badge']['center'][1] - target_y) <= 3]
     if len(matches) != 1:
         return {**target, 'status': 'not_visible'}
     row = matches[0]['visual_row']
@@ -105,8 +122,10 @@ def clear_visible_row(context, target: dict) -> dict:
         context.windows.appex_baseline = appex_windows()
     actions.leave_moments(context)
     context.observe()
-    after = visible_badges(context, None)
-    remaining = any(r['username'] == target['username'] for r in after['rows'])
+    after = visible_badges(context, None, normal_only=normal_only)
+    remaining = any(abs(r['visual_badge']['center'][1] - target_y) <= 3
+                    for r in after['rows'] if r['username'] == target['username'])
+    remaining |= any(abs(mark['center'][1] - target_y) <= 3 for mark in after['unresolved'])
     return {**target, 'status': 'still_unread' if remaining else 'cleared',
             'unread_after': int(remaining), 'verification_source': 'screenshot'}
 
@@ -124,7 +143,7 @@ def _proof_image(context) -> dict:
 
 @gui_entry
 def sweep_unread(context, identities: list[dict] | None, *, readback=None, max_chats: int,
-                 deadline: float, progress=None, max_pages: int = 80) -> dict:
+                 deadline: float, progress=None, max_pages: int = 80, normal_only: bool = False) -> dict:
     """Sweep all list pages and the discovery notification, then verify at the top.
 
     Only uniquely resolved rows are opened. A remaining badge, exhausted budget,
@@ -135,6 +154,7 @@ def sweep_unread(context, identities: list[dict] | None, *, readback=None, max_c
     results, pages, previous, at_bottom = [], 0, None, False
     known = [row['name'] for row in identities or []]
     remaining, reason = [], 'scan_budget_exhausted'
+    unresolved = []
     verified = False
 
     def top():
@@ -142,7 +162,11 @@ def sweep_unread(context, identities: list[dict] | None, *, readback=None, max_c
         actions.leave_moments(context)
         actions._scroll_list(context, -5 if identities is None else -40)
         first = context.main_frame.image[:, 58:335].copy()
-        for _ in range(4):
+        # A bottom-to-top return may need as many wheel steps as the scan.
+        # Keep each GUI scroll small and require a stationary frame at the top.
+        for _ in range(max_pages if identities is None else 4):
+            if time.monotonic() >= deadline:
+                return False
             actions._scroll_list(context, -5 if identities is None else -40)
             current = context.main_frame.image[:, 58:335]
             if not actions.frame_moved(first, current):
@@ -156,17 +180,17 @@ def sweep_unread(context, identities: list[dict] | None, *, readback=None, max_c
     else:
         while time.monotonic() < deadline and pages < max_pages:
             context.observe()
-            marks = visible_badges(context, identities)
+            marks = visible_badges(context, identities, normal_only=normal_only)
             pages += 1
             if progress:
                 progress({'name': f'界面未读检查第 {pages} 屏', 'status': 'checking'})
-            remaining = [*marks['rows'], *marks['unresolved']]
+            remaining = [*unresolved, *marks['rows'], *marks['unresolved']]
             if marks['rows']:
                 if len(results) >= max_chats:
                     reason = 'batch_limit'
                     break
                 target = marks['rows'][0]
-                result = (clear_visible_row(context, target) if identities is None else
+                result = (clear_visible_row(context, target, normal_only=normal_only) if identities is None else
                           actions.clear_unread(context, [target], readback=readback, known=known, max_chats=1)[0])
                 results.append(result)
                 if progress:
@@ -177,18 +201,20 @@ def sweep_unread(context, identities: list[dict] | None, *, readback=None, max_c
                 if not top():
                     reason = 'list_top_not_verified'
                     break
+                unresolved.clear()  # The next full scan rechecks every row.
                 continue
-            if marks['unresolved']:
-                reason = 'unresolved_visual_badge'
-                break
             image = context.main_frame.image[:, 58:335].copy()
             if previous is not None and not actions.frame_moved(previous, image):
                 at_bottom = True
             if not at_bottom:
+                unresolved.extend({**mark, 'page': pages} for mark in marks['unresolved'])
                 previous = image
                 actions._scroll_list(context, 5)
                 continue
-            if any(mark['name'] == 'discover' for mark in marks['navigation']):
+            if remaining:
+                reason = 'unresolved_visual_badge'
+                break
+            if not normal_only and any(mark['name'] == 'discover' for mark in marks['navigation']):
                 actions.read_moments(context, max_pages=0)  # read only, no like/comment/post
                 if not top():
                     reason = 'list_top_not_verified'
@@ -206,15 +232,15 @@ def sweep_unread(context, identities: list[dict] | None, *, readback=None, max_c
                 reason = 'list_top_not_verified'
                 break
             context.observe()
-            final = visible_badges(context, identities)
+            final = visible_badges(context, identities, normal_only=normal_only)
             remaining = [*final['rows'], *final['unresolved'],
-                         *[{'navigation': item['name'], **item} for item in final['navigation']]]
+                         *[{'navigation': item['name'], **item} for item in final['navigation'] if not normal_only]]
             if remaining:
                 reason = 'badge_remains_after_scan'
                 if final['rows'] and len(results) < max_chats:
                     continue  # New arrivals during the scan are work, not success.
                 break
-            verified, reason = True, 'no_visible_badges'
+            verified, reason = True, 'no_normal_unread_badges' if normal_only else 'no_visible_badges'
             break
     return {'verified': verified, 'verified_at': time.time() if verified else None,
             'reason': reason, 'pages': pages, 'results': results, 'remaining': remaining,

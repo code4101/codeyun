@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
-from backend.api.ai_chat import AiChatHiddenModelsPayload, get_ai_chat_hidden_models, put_ai_chat_hidden_models
+from backend.api.routes.ai.ai_chat import AiChatHiddenModelsPayload, get_ai_chat_hidden_models, put_ai_chat_hidden_models
 from backend.core.ai.chat_user_config import list_user_ai_chat_provider_configs, save_user_ai_chat_provider_config
 from backend.core.ai.model_visibility import (
     build_ai_hidden_models_setting_key,

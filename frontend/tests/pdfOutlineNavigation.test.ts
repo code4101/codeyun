@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { pdfOutlineTarget } from '../src/standard/pdf/resource-view/pdfOutlineTarget.ts'
+import { pdfOutlineTarget } from '../src/standard/library/resource-view/pdfOutlineTarget.ts'
 
 const entries = [
   { id: 'chapter', page: 29, level: 0 },

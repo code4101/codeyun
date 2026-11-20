@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createVideoPlayerPreferences } from '../src/standard/tools/video-study/videoPlayerPreferences.ts'
+import { createVideoPlayerPreferences } from '../src/standard/video/video-study/videoPlayerPreferences.ts'
 
 function memoryStorage(): Storage {
  const values = new Map<string, string>()

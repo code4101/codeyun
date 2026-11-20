@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import test from 'node:test'
-import { localizeAuthorNames } from '../src/research/components/paper/authorNames.ts'
+import { localizeAuthorNames } from '../src/features/research/paper/authorNames.ts'
 
 const { JSDOM } = createRequire(import.meta.url)('jsdom')
 const names = { 'Tao Yu': { zh: '余涛', id: 'tao-yu' }, 'Xinzhuang Xiong': { zh: '熊鑫庄' }, 'Mengqi Yuan': { zh: null } }

@@ -60,7 +60,7 @@ def probe_transfers(domains: list[str]) -> dict:
     """One leased official-client observation. Never pause/resubmit any transfer."""
     from backend.core.baidu_netdisk.automation import NetdiskAutomation, AutomationFailure
     from backend.core.baidu_netdisk.automation_config import load_automation_config
-    cli = [sys.executable, 'scripts/resource_lease.py']
+    cli = [sys.executable, 'scripts/runtime/resource_lease.py']
     flags = {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0)}
     lease = subprocess.run([*cli, 'acquire', '--owner', 'skilldep-delivery-watch'],
                            capture_output=True, text=True, encoding='utf-8', **flags)

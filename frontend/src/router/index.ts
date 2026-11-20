@@ -32,24 +32,24 @@ const routes: Array<RouteRecordRaw> = [
   {
     path: '/login',
     name: 'Login',
-    component: () => import('@/views/Login.vue'),
+    component: () => import('@/standard/account/login/page.vue'),
     meta: { requiresAuth: false, skipFeatureAccess: true },
   },
   {
     path: '/register',
     name: 'Register',
-    component: () => import('@/views/Register.vue'),
+    component: () => import('@/standard/account/register/page.vue'),
     meta: { requiresAuth: false, skipFeatureAccess: true },
   },
   {
     path: '/403',
     name: 'Forbidden',
-    component: () => import('@/views/Forbidden.vue'),
+    component: () => import('@/standard/account/forbidden/page.vue'),
     meta: { requiresAuth: false, skipFeatureAccess: true },
   },
   {
     path: '/kq5034/feedback',
-    component: () => import('@/attendance-feedback/PublicAttendanceFeedback.vue'),
+    component: () => import('@/standard/attendance/feedback/page.vue'),
     meta: { requiresAuth: false, skipFeatureAccess: true },
   },
   {
@@ -127,7 +127,7 @@ const routes: Array<RouteRecordRaw> = [
     path: '/reader',
     component: MainLayout,
     meta: { requiresAuth: false, skipFeatureAccess: true, pageLayout: 'workspace', defaultUi: 1, supportsContentOnly: true },
-    children: [{ path: '', name: 'ReaderWorkspace', component: () => import('@/standard/pdf/workspace/page.vue'), meta: { requiresAuth: false, skipFeatureAccess: true } }],
+    children: [{ path: '', name: 'ReaderWorkspace', component: () => import('@/standard/library/workspace/page.vue'), meta: { requiresAuth: false, skipFeatureAccess: true } }],
   },
   {
     path: '/fanxiu-resource/:resourceType/:resourceId',

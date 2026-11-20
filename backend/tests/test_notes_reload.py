@@ -120,7 +120,7 @@ def test_workers_and_diary_have_no_note_http_dependency():
     root=Path(__file__).resolve().parents[2]
     for path in ("backend/core/jobs/local_handlers.py","backend/core/jobs/scheduler.py",
                  "backend/core/jobs/management.py","backend/core/notes/diary_management.py",
-                 "backend/core/notes/management.py","backend/core/notes/queries.py","backend/core/note_preparation.py"):
+                 "backend/core/notes/management.py","backend/core/notes/queries.py","backend/core/notes/preparation.py"):
         tree=ast.parse((root/path).read_text(encoding="utf-8"))
-        assert not any(isinstance(n,ast.ImportFrom) and n.module=="backend.api.notes" for n in ast.walk(tree))
+        assert not any(isinstance(n,ast.ImportFrom) and n.module=="backend.api.routes.notes.notes" for n in ast.walk(tree))
     assert not hasattr(diary,"codex_diary_import_scheduler")

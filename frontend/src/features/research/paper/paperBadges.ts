@@ -1,0 +1,48 @@
+import { formatChineseCompactNumber } from '@/utils/numberFormat'
+import type { PaperVenue } from './PaperHead.vue'
+
+/** 论文质量指标（scripts/computer_use/boards/paper_metrics.py 生成）：引用量、引用百分位、正式发表位置、获奖。 */
+export interface PaperMetrics {
+  checked: string
+  citations?: number | null
+  influential?: number | null
+  s2?: string | null
+  pct?: number | null
+  venue?: PaperVenue | null
+  award?: string | null
+}
+/** kind 决定配色：award／cited 红、tier 紫、top 红（CCF A 会议或期刊）。 */
+export interface Badge { kind: 'award' | 'tier' | 'cited' | 'top'; label: string; tip: string }
+
+export { topVenue } from './paperAppearance'
+import { topVenue } from './paperAppearance'
+
+/** venue 给了就用它（正文论文的发表位置在 paper.meta.json），否则用 metrics 里查到的 */
+export function paperBadges(m?: PaperMetrics | null, venue?: PaperVenue | null): Badge[] {
+  const v = venue ?? m?.venue
+  const out: Badge[] = []
+  if (m?.award) out.push({ kind: 'award', label: '最佳论文', tip: `${m.award} 最佳论文奖（据 jeffhuang.com 计算机各会议最佳论文汇总）` })
+  if (v && !v.workshop && /\boral\b/i.test(v.name)) out.push({ kind: 'tier', label: 'Oral', tip: `${v.name}：会议录用里最高一档，被选上台做口头报告` })
+  else if (v && !v.workshop && /spotlight/i.test(v.name)) out.push({ kind: 'tier', label: 'Spotlight', tip: `${v.name}：会议录用里仅次于 Oral 的一档，做简短重点报告` })
+  if (m?.pct != null && m.pct >= 0.9) {
+    const top = m.pct >= 0.99 ? 1 : 10
+    out.push({ kind: 'cited', label: `同年同领域引用前 ${top}%`, tip: `和同一领域、同一年发表的论文比，被引次数超过其中 ${(m.pct * 100).toFixed(1)}% 的论文（OpenAlex 引用百分位；按同年比是因为老论文积累引用时间长，按同领域比是因为各领域引用习惯不同）` })
+  }
+  const top = topVenue(v)
+  if (top) out.push({ kind: 'top', label: `顶会 ${top}`, tip: `发表于 ${v!.name}，属于 CCF A 类会议或期刊` })
+  return out
+}
+
+export const citeText = (m?: PaperMetrics | null) => m?.citations != null ? `被引 ${formatChineseCompactNumber(m.citations)}` : ''
+export const citeTip = (m?: PaperMetrics | null) => m?.citations == null ? '' :
+  `Semantic Scholar 统计的被引次数${m.influential ? `，其中 ${formatChineseCompactNumber(m.influential)} 次是有影响力的引用（引用方在方法或结果上实际用到了这篇）` : ''}，${m.checked} 查`
+
+const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+/** 引用悬停卡内的指标不再嵌套原生 title 提示；样式在 PaperBadges.vue。 */
+export function badgesHtml(m?: PaperMetrics | null): string {
+  const c = citeText(m), bs = paperBadges(m)
+  if (!c && !bs.length) return ''
+  return `<div class="pb-badges">${c ? `<span class="pb-cite">${c}</span>` : ''}`
+    + bs.map(b => `<span class="pb-badge ${b.kind}">${b.kind === 'award' ? '🏆 ' : ''}${esc(b.label)}</span>`).join('') + '</div>'
+}
+

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from backend.api import fanxiu
+from backend.api.routes.fanxiu import fanxiu
 
 
 class _ReadOnlySession:

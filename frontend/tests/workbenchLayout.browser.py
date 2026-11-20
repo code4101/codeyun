@@ -13,9 +13,9 @@ async def main():
     vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<!doctype html><meta charset="UTF-8"><div id="app"></div><script type="module">
 import {createApp,h,ref} from 'VUE_URL';
-import Shell from '/src/components/layout/WorkbenchShell.vue';
-import Pane from '/src/components/layout/WorkbenchPane.vue';
-import Surface from '/src/standard/pdf/library/BookReaderSurface.vue';
+import Shell from '/src/layout/components/WorkbenchShell.vue';
+import Pane from '/src/layout/components/WorkbenchPane.vue';
+import Surface from '/src/standard/library/library/BookReaderSurface.vue';
 import Tabs from '/src/components/editor-workspace/EditorTabs.vue';
 import Dock from '/src/components/docking/DockWorkspace.vue';
 import {useDockLayout} from '/src/components/docking/useDockLayout.ts';

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { bookReaderHref, readerChapterTarget, readerLocation, readerTarget } from '../src/standard/pdf/library/bookReaderRoute.ts'
+import { bookReaderHref, readerChapterTarget, readerLocation, readerTarget } from '../src/standard/library/library/bookReaderRoute.ts'
 
 test('reader links contain only a public number and requested reading options', () => {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/reader', name: 'ReaderWorkspace', component: {} }] })

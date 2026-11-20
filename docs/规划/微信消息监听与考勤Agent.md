@@ -59,9 +59,9 @@ uv run --project backend python scripts/wechat_dot_wait.py session-command --inp
 
 开发验证使用隔离事件库、模拟微信发送及真实本机受限管道；不代表已进行真实账号登录、实际群回复或所有权移交。
 
-- 附件回传：图片与普通文件通过固定账号/聊天的剪贴板粘贴发送，文字继续走原生 API；发送前校验本机文件，图片核验归档像素、文件核验 SHA-256，分段发送状态持久化，结果不明不重发。提供 `/send-image`、`/send-file` 与 Agent 可选附件标记。两个账号已实测 PNG 和 TXT；正式私聊完整自动链路使用当前默认模型，文字与图片都成功回传，两端服务器消息 ID 一致，服务恢复 ready。84 项聚焦检查通过；脚本 `scripts/wechat_media_acceptance.py`，正式证据 `C:/Users/kzche/AppData/Local/Temp/codeyun/wechat-media-production/1790944564/evidence.json`。收信端未下载原图时，以发信端像素和收信端相同服务器 ID 联合核验，不冒称收信端原图已可读。
+- 附件回传：图片与普通文件通过固定账号/聊天的剪贴板粘贴发送，文字继续走原生 API；发送前校验本机文件，图片核验归档像素、文件核验 SHA-256，分段发送状态持久化，结果不明不重发。提供 `/send-image`、`/send-file` 与 Agent 可选附件标记。两个账号已实测 PNG 和 TXT；正式私聊完整自动链路使用当前默认模型，文字与图片都成功回传，两端服务器消息 ID 一致，服务恢复 ready。84 项聚焦检查通过；脚本 `scripts/messaging/wechat_media_acceptance.py`，正式证据 `C:/Users/kzche/AppData/Local/Temp/codeyun/wechat-media-production/1790944564/evidence.json`。收信端未下载原图时，以发信端像素和收信端相同服务器 ID 联合核验，不冒称收信端原图已可读。
 
-- 运行入口：`scripts/wechat_agent.py`；微信 API 下的 `/agent/config`、`/agent/status`、`/agent/start`、`/agent/stop` 与不明发送结果核验入口；服务随后端生命周期启停，使用独占锁防止第二实例。正式配置只订阅 `52281119334@chatroom / 考勤中台`，不在测试群持续自动回复。
+- 运行入口：`scripts/messaging/wechat_agent.py`；微信 API 下的 `/agent/config`、`/agent/status`、`/agent/start`、`/agent/stop` 与不明发送结果核验入口；服务随后端生命周期启停，使用独占锁防止第二实例。正式配置只订阅 `52281119334@chatroom / 考勤中台`，不在测试群持续自动回复。
 - 代码：`backend/core/messaging/wechat_agent.py` 负责监听与 Hook，`wechat_agent_store.py` 负责事件、消费进度和发送状态，`backend/core/codex/wechat_agent.py` 负责公开 app-server 会话和轮次。微信提供方变更位于同源 pyxllib 的 `autogui/wechat_db.py`、`wechat_updates.py`，覆盖消息分库与已提交 WAL 页。
 - 首次必须 @ 考勤返款；之后默认持续判断该群上下文，避免固定的半小时窗口丢掉迟来的补充。普通消息在工具完成节点通过公开 steer 传入，新的 @ 请求 native interrupt；回复前再刷新消息并检查持久游标。跨天且两小时无有效提问时，先进行无业务动作的语义路由，只有有效问题才创建新会话。
 - 两轮双账号真实联调均限定 `51653518650@chatroom / 考勤后台`。验证了强中断、无 @ 补充、每日会话复用、无关闲聊忽略、自身回声、重启去重和实际群内送达。第二轮在候选回复生成后发送更正，第四版初稿未发送，实际发送第五版。

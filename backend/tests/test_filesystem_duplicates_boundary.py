@@ -209,7 +209,7 @@ def test_legacy_exports_share_all_moved_functions_types_and_state(monkeypatch):
     # Import against the real owner, without submitting work or leaving a fake
     # executor captured in API compatibility exports for later tests.
     monkeypatch.setattr(service, '_duplicate_analysis_executor', REAL_EXECUTOR)
-    from backend.api import filesystem as api
+    from backend.api.routes.resources import filesystem as api
     tree = ast.parse(Path(service.__file__).read_text(encoding='utf-8'))
     names = [n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
     for node in tree.body:

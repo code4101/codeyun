@@ -2,7 +2,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
-from backend.api import wechat_archive as api
+from backend.api.routes.messaging import wechat_archive as api
 from backend.core.messaging import wechat_agent_doctor as doctor
 
 

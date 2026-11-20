@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from backend.core.xiaoe_media_layout import migrate_legacy_video_layout, consolidate_video_archives
+from backend.core.xiaoe.media_layout import migrate_legacy_video_layout, consolidate_video_archives
 
 
 def test_migrate_legacy_video_layout_moves_files_and_rewrites_state(tmp_path: Path) -> None:

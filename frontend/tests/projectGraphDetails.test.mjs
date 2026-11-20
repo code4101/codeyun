@@ -27,8 +27,10 @@ test('selection snapshots avoid idle body traversal and own-edit echoes; externa
   let traversals = 0
   entity.details.toJSON = () => { traversals++; throw new Error('idle serialization') }
   const published = [], objects = [entity]
+  let wakes = 0, renders = 0
   const project = { stageManager: { getStageObjects: () => objects, getEntities: () => objects },
-    syncAssociationManager: { syncFrom() {} }, historyManager: { recordStep() {} } }
+    syncAssociationManager: { syncFrom() {} }, historyManager: { recordStep() {} },
+    controller: { resetCountdownTimer() { wakes++ } }, renderer: { tick() { renders++ } } }
   configureDetails(true, value => published.push(value))
   const service = new SelectionDetailsService(project)
   const tick = () => { service.nextCheck = 0; service.tick() }
@@ -38,6 +40,8 @@ test('selection snapshots avoid idle body traversal and own-edit echoes; externa
   assert.equal(traversals, 0)
   delete entity.details.toJSON
   updateNodeDetails(project, 'a', [{ type: 'p', children: [{ text: 'edited' }] }])
+  assert.equal(wakes, 1, 'local body edits wake a paused canvas')
+  assert.equal(renders, 1)
   tick()
   assert.equal(published.length, 1, 'local edit must not reload the body editor')
   entity.details = [{ type: 'p', children: [{ text: 'undo' }] }]

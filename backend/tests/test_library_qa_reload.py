@@ -71,7 +71,7 @@ def revised(source):
 
 
 def test_real_pdf_readers_keep_permissions_and_never_start_ocr(host, monkeypatch):
-    from backend.api import pdf_documents
+    from backend.api.routes.library import pdf_documents
     monkeypatch.setattr(pdf_documents, 'get_settings', pdf_reading.get_settings)
     with Session(host.engine) as session:
         doc = session.get(PdfDocument, 1)
@@ -145,7 +145,7 @@ def test_inflight_answer_finishes_once_with_old_context(host, monkeypatch):
 
 def test_read_providers_and_qa_do_not_import_http_handlers():
     from backend.core.library import rich_text_reading
-    from backend.api import library_qa
+    from backend.api.routes.library import library_qa
     for module in [rich_text_reading,pdf_reading,library_qa]:
         for node in ast.walk(ast.parse(Path(module.__file__).read_text(encoding='utf-8'))):
             if isinstance(node,ast.ImportFrom): assert not (node.module or '').startswith('backend.api')

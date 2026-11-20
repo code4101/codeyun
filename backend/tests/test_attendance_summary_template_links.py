@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel, Session, create_engine, select
 
-from backend.api import note_sheets
+from backend.api.routes.notes import note_sheets
 from backend.models import SheetDocument, WorkbookDocument, WorkbookSheetLink
 
 

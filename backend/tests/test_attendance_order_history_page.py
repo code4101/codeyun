@@ -2,8 +2,8 @@ import pytest
 from fastapi import HTTPException
 from sqlmodel import Session, SQLModel, create_engine
 
-from backend.api import attendance as attendance_api
-from backend.api.attendance import (
+from backend.api.routes.attendance import attendance as attendance_api
+from backend.api.routes.attendance.attendance import (
     AttendanceOrderExecuteRequest,
     _build_order_refund_history_page,
     _sync_refund_history_from_payment_state,

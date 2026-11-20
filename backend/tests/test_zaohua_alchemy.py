@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from sqlmodel import SQLModel, Session, create_engine
 
-from backend.api.zaohua import (
+from backend.api.routes.zaohua.zaohua import (
     get_zaohua_alchemy_meta,
     get_zaohua_alchemy_recipe,
     get_zaohua_herb,

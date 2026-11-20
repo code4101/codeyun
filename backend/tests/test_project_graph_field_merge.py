@@ -1,6 +1,6 @@
 import pytest
 from fastapi import HTTPException
-from backend.api.project_graph_collaboration import prg_changes
+from backend.api.routes.project_graph.project_graph_collaboration import prg_changes
 
 
 def test_upload_merges_different_fields_and_names_the_conflicting_one():

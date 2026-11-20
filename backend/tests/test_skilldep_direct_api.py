@@ -48,7 +48,7 @@ def test_organizer_retry_preserves_history_and_excludes_accepted_or_busy(tmp_pat
 
 
 def test_http_judgment_is_cached_and_never_sends_tools(monkeypatch, tmp_path):
-    from backend.core import system_ai_resources
+    from backend.core.ai import system_resources as system_ai_resources
     monkeypatch.setattr(system_ai_resources, 'resolve_system_ai_resource', lambda **kw: {
         'base_url': 'https://api.openai.com/v1', 'api_key': 'test-only'})
     calls = []
@@ -77,7 +77,7 @@ def test_http_judgment_is_cached_and_never_sends_tools(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize('failure', ['tls', 'timeout', 429, 503, 401])
 def test_transient_api_failures_defer_but_authentication_fails(monkeypatch, tmp_path, failure):
-    from backend.core import system_ai_resources
+    from backend.core.ai import system_resources as system_ai_resources
     monkeypatch.setattr(system_ai_resources, 'resolve_system_ai_resource', lambda **kw: {
         'base_url': 'https://api.openai.com/v1', 'api_key': 'test-only'})
 

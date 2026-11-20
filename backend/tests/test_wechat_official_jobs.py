@@ -73,7 +73,7 @@ def test_different_official_targets_and_counts_have_distinct_job_identity():
 
 def test_official_api_queues_once_and_requires_local_owner(monkeypatch):
     from fastapi import HTTPException
-    from backend.api import wechat_archive as api
+    from backend.api.routes.messaging import wechat_archive as api
     calls = []
     monkeypatch.setattr(api, 'submit_local_job_once', lambda **kwargs: (calls.append(kwargs) or 'run', False))
     monkeypatch.setattr(api, 'serialize_local_job_run', lambda run: {'id': run, 'status': 'running'})

@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import Session, create_engine
 
-from backend.api.resources import router
+from backend.api.routes.resources.resources import router
 from backend.core.access.auth import get_current_active_user
 from backend.core.library import storage
 from backend.core.resources.account_usage import collect_account_usage

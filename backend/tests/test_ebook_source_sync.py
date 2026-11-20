@@ -77,7 +77,7 @@ def test_source_sync_api_preserves_reader_data_and_assets(monkeypatch, tmp_path)
     from fastapi import HTTPException
     from sqlmodel import Session, SQLModel, create_engine, select
     from sqlalchemy.pool import StaticPool
-    from backend.api import linux_do_books as api
+    from backend.api.routes.library import linux_do_books as api
     from backend.core.library.ebook_import import import_ebook
     from backend.core.library.linux_do_book import LinuxDoBookDocument
     from backend.models import (User, LibraryBookAsset, LibraryBookPlacement, PdfLibraryBookshelf,

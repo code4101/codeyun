@@ -52,7 +52,7 @@ def test_replace_failure_never_accepts_different_content(files,monkeypatch):
 
 
 def test_all_pdf_core_consumers_are_independent_of_http_and_aliases_are_shared():
-    from backend.api import pdf_documents
+    from backend.api.routes.library import pdf_documents
     from backend.core.library import pdf_reading
     assert pdf_documents._copy_pdf_to_hosted_storage is storage.copy_pdf_to_hosted_storage
     assert pdf_documents._resolve_hosted_pdf_path is storage.resolve_hosted_pdf_path

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { areaSystem } from '../src/utils/dimensions/area.ts'
-import { lengthSystem } from '../src/utils/dimensions/length.ts'
-import { massSystem } from '../src/utils/dimensions/mass.ts'
-import { speedSystem } from '../src/utils/dimensions/speed.ts'
-import { timeSystem } from '../src/utils/dimensions/time.ts'
-import { volumeSystem } from '../src/utils/dimensions/volume.ts'
-import { findChain, findProportions, findUnit, formatWithUnits, unitsByScale } from '../src/utils/scale.ts'
+import { areaSystem } from '../src/features/scale/dimensions/area.ts'
+import { lengthSystem } from '../src/features/scale/dimensions/length.ts'
+import { massSystem } from '../src/features/scale/dimensions/mass.ts'
+import { speedSystem } from '../src/features/scale/dimensions/speed.ts'
+import { timeSystem } from '../src/features/scale/dimensions/time.ts'
+import { volumeSystem } from '../src/features/scale/dimensions/volume.ts'
+import { findChain, findProportions, findUnit, formatWithUnits, unitsByScale } from '../src/features/scale/scale.ts'
 
 const systems = [lengthSystem, timeSystem, massSystem, areaSystem, volumeSystem, speedSystem]
 

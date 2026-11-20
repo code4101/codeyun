@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from backend.api import fanxiu_resources
+from backend.api.routes.fanxiu import fanxiu_resources
 
 
 def test_build_fanxiu_wiki_link_targets_filters_by_text(monkeypatch):

@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException
 from PIL import Image
 
-from backend.api import filesystem as filesystem_api
+from backend.api.routes.resources import filesystem as filesystem_api
 from backend.core.ocr import file_preview, preview as ocr_preview
 from backend.core.ocr.preview import OcrPreviewError, build_ocr_labelme_document_from_payload
 

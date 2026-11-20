@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlmodel import Session, create_engine
 
-from backend.api.project_graph import router
+from backend.api.routes.project_graph.project_graph import router
 from backend.core.access.auth import create_user_access_token
 from backend.core.collaboration import objects as collaboration
 from backend.core.project_graph.codec import stage_to_objects, objects_to_stage, import_prg, export_prg
@@ -327,7 +327,7 @@ def test_upload_first_attachment_returns_a_content_addressed_reference(api, tmp_
 
 
 def test_storage_migrate_is_idempotent_verified_and_keeps_the_original_prg(api, tmp_path, monkeypatch):
-    from backend.api import project_graph_collaboration as module
+    from backend.api.routes.project_graph import project_graph_collaboration as module
     from backend.core.project_graph import attachments
     folder = tmp_path / 'attachments'; folder.mkdir()
     monkeypatch.setattr(attachments, 'get_attachments_dir', lambda: folder)
@@ -441,7 +441,7 @@ def test_prg_upload_to_an_object_stored_graph_is_one_broadcast_commit(api, tmp_p
 
 
 def test_prg_changes_keep_missing_gallery_and_merge_three_way():
-    from backend.api.project_graph_collaboration import prg_changes
+    from backend.api.routes.project_graph.project_graph_collaboration import prg_changes
     base = {'a': {'v': 1}, 'b': {'v': 1}, '@gallery:index': {'value': 1}}
     theirs = {'a': {'v': 1}, 'b': {'v': 2}, '@gallery:index': {'value': 1}}
     mine = {'a': {'v': 9}, 'b': {'v': 1}}
@@ -452,7 +452,7 @@ def test_prg_changes_keep_missing_gallery_and_merge_three_way():
 
 
 def test_new_graphs_are_written_to_object_storage_in_the_creating_transaction(api, monkeypatch):
-    from backend.api import project_graph_collaboration as module
+    from backend.api.routes.project_graph import project_graph_collaboration as module
     c, tokens = api
     upload = base64.b64encode(prg()).decode()
     plain = c.post('/files', headers=headers(tokens), json={'title': '默认', 'content': upload}).json()
@@ -567,10 +567,10 @@ def test_object_stored_graph_opens_without_building_its_prg(api):
 
 
 def test_document_graphs_lists_readable_graphs_that_reference_a_document(api, monkeypatch):
-    from backend.api import project_graph_documents as documents
+    from backend.api.routes.project_graph import project_graph_documents as documents
     c, tokens = api
     from types import SimpleNamespace
-    from backend.api import project_graph_agent_view
+    from backend.api.routes.project_graph import project_graph_agent_view
     monkeypatch.setattr(documents, 'readable_document', lambda session, user, target: SimpleNamespace(format_type='plate'))
     from backend.core.project_graph import documents as document_app
     monkeypatch.setattr(document_app, 'readable_document', documents.readable_document)

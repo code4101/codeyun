@@ -6,9 +6,9 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
 from backend.core.access.auth import create_user_access_token, get_current_active_superuser
-from backend.core.access.feature_access import save_feature_access_policy_overrides
+from backend.core.access.feature_access import load_feature_access_registry, save_feature_access_policy_overrides
 from backend.db import get_session
-from backend.models import FeatureAccessPolicy, User
+from backend.models import AppSetting, FeatureAccessPolicy, User
 from backend.plugins.modules.lingnet import CodeYunHost
 
 
@@ -17,6 +17,7 @@ def access():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     User.__table__.create(engine)
     FeatureAccessPolicy.__table__.create(engine)
+    AppSetting.__table__.create(engine)  # permission changes persist the shared revision
     with Session(engine) as session:
         user = User(username="delegated", hashed_password="x", is_active=True)
         admin = User(username="admin", hashed_password="x", is_active=True, is_superuser=True)
@@ -43,9 +44,17 @@ def headers(user):
 
 
 def grant(session, user, decision):
+    # Provision the feature's ancestors too: a denied parent must still block
+    # a granted leaf under the shared menu/API permission contract.
+    registry = load_feature_access_registry()
+    overrides = {"cluster.lingnet": decision}
+    parent = registry.node_map["cluster.lingnet"].parent_key
+    while parent:
+        overrides[parent] = "allow"
+        parent = registry.node_map[parent].parent_key
     save_feature_access_policy_overrides(
         session, subject_type="user", subject_user_id=user.id,
-        overrides={"cluster.lingnet": decision},
+        overrides=overrides,
     )
 
 

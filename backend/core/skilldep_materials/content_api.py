@@ -56,7 +56,7 @@ def judge_document(text: str, title: str, *, cache_dir: Path, allow_request: boo
             raise BudgetReached('Content API allowance reached; resume cached work next tick')
         from sqlmodel import Session
         from backend.db import engine
-        from backend.core.system_ai_resources import resolve_system_ai_resource
+        from backend.core.ai.system_resources import resolve_system_ai_resource
         with Session(engine) as session:
             runtime = resolve_system_ai_resource(session=session, provider_id=resource['system_provider_id'])
         if runtime.get('base_url', '').rstrip('/') != 'https://api.openai.com/v1':

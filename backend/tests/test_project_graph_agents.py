@@ -380,7 +380,7 @@ def test_conflict_retry_refreshes_question_and_does_not_reapply_stale_report(age
 def test_backend_restart_recovers_existing_task_even_after_feature_is_disabled(agent_library, monkeypatch):
     import asyncio
     import backend.db
-    from backend.api.project_graph_agents import scheduler_loop
+    from backend.api.routes.project_graph.project_graph_agents import scheduler_loop
     from backend.models import User
     from sqlmodel import Session
     (client, _, engine), launched = agent_library

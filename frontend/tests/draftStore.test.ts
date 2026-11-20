@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createDraftStore, DRAFT_TTL_MS } from '../src/collaboration/draftStore.ts'
+import { createDraftStore, DRAFT_TTL_MS } from '../src/features/collaboration/draftStore.ts'
 
 function memory(): Storage {
   const map = new Map<string, string>()

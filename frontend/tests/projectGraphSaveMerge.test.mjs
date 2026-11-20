@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
 
-const compiled = await build({ entryPoints: ['integrations/project-graph/overlay/saveMerge.ts'], bundle: true, write: false, format: 'esm', platform: 'node' })
+const compiled = await build({ entryPoints: [fileURLToPath(new URL('../../integrations/project-graph/overlay/saveMerge.ts', import.meta.url))], bundle: true, write: false, format: 'esm', platform: 'node' })
 const { reconcileSaved } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
 
 test('adopts remote fields and retains typing made during persistence', () => {

@@ -123,7 +123,7 @@ def crawl_weekly_gift_codes(
     """
 
     if browser_factory is None:
-        from backend.core.dp_browser import connect_codeyun_dp_browser
+        from backend.core.devices.dp_browser import connect_codeyun_dp_browser
 
         # 端口碰撞和持久登录配置由统一浏览器提供方管理；不固定连接9222。
         browser_factory = connect_codeyun_dp_browser

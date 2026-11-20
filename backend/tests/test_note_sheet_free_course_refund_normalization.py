@@ -1,7 +1,7 @@
 """免费课程的打卡返款兼容规范化须与考勤提供方口径一致：保持 =0。"""
 import pytest
 
-from backend.api.note_sheets import _normalize_attendance_dual_clockin_refund_formulas
+from backend.api.routes.notes.note_sheets import _normalize_attendance_dual_clockin_refund_formulas
 
 COLUMNS = ["学号", "姓名", "共学打卡", "共修打卡", "打卡应返款", "总应返款"]
 

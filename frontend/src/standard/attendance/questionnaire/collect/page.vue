@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import AttendanceFeedbackFormCard from '@/components/attendance/AttendanceFeedbackFormCard.vue'
+import AttendanceFeedbackFormCard from '@/features/attendance/components/AttendanceFeedbackFormCard.vue'
 </script>
 
 <template>

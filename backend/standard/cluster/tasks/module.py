@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from backend.api.task_manager import router as task_router
+from backend.api.routes.runtime.task_manager import router as task_router
 
 
 def register(app: FastAPI) -> None:

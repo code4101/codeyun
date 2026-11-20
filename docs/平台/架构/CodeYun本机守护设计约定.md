@@ -7,7 +7,7 @@
 | 组件 | 责任 | 退出与恢复边界 |
 | --- | --- | --- |
 | `dev.py` | 本仓库主控、端口及子进程收敛、源码检测、Web 批次发布、主控心跳 | 管理本仓库 Web/Vite；不接管其它项目 |
-| `scripts/codeyun_watchdog.py` | 独立健康观测和故障恢复 | 主控心跳新鲜时退让；没有主控且服务失效才恢复主控 |
+| `scripts/runtime/codeyun_watchdog.py` | 独立健康观测和故障恢复 | 主控心跳新鲜时退让；没有主控且服务失效才恢复主控 |
 | `backend/core/services/monitor.py` | 常驻命令服务观测与恢复 | 由 Web lifespan 启停监控；不占 Local Job 队列 |
 | `backend/core/services/task_runtime.py` | 命令服务调度、状态广播和设备调用 | 共享调度器由 Web lifespan 启停；导入 API 不启动它 |
 | `backend/services/lingnet_daemon.py` | 灵网独立核心及托管者 | Web 只代理请求，Web 退出不终止独立核心和会话 worker |
@@ -33,7 +33,7 @@ uv run dev.py --restart-backend
 uv run dev.py --backend-release-status
 ```
 
-先核对待发布文件及并发编辑，再合并发布，核验 `active`、健康和实际接口。`dev.py` 自身修改需替换主控，沿用 `scripts/restart_dev_when_lingnet_idle.py`。
+先核对待发布文件及并发编辑，再合并发布，核验 `active`、健康和实际接口。`dev.py` 自身修改需替换主控，沿用 `scripts/runtime/restart_dev_when_lingnet_idle.py`。
 
 灵网采用独立核心时不属于 Web 重启边界，`dev.py` 的 `lingnet_busy_count()` 检测其健康后返回零；Web SSE 断开只结束观察连接，不取消运行。旧嵌入部署的兼容路径仍会等待活动轮次，最多 20 分钟。`--now` 是兼容选项，`--force` 跳过等待；不要将它们作为常规发布方式。灵网核心自身升级使用其公开 `/service/restart` 接口，沿用独立服务的空闲与 worker 交接协议。
 
@@ -52,7 +52,7 @@ Web 主进程由 `dev.py` 使用普通 Python 运行 uvicorn 并沿用主控控�
 ## 观测与验收
 
 - 本机及局域网入口分别核验；默认监听 `0.0.0.0` 不应在恢复时意外缩窄。
-- `scripts/codeyun_stability_check.py --json` 用于按需健康检查；`--task-status` 查询计划任务，是否启用以实际配置为准。
-- 可见控制台问题使用 `scripts/codeyun_popup_audit.py` 与 `codeyun_visible_console_monitor.py` 的公开入口；观察覆盖中断后不能拼接成连续稳定性证据。
+- `scripts/runtime/codeyun_stability_check.py --json` 用于按需健康检查；`--task-status` 查询计划任务，是否启用以实际配置为准。
+- 可见控制台问题使用 `scripts/runtime/codeyun_popup_audit.py` 与 `codeyun_visible_console_monitor.py` 的公开入口；观察覆盖中断后不能拼接成连续稳定性证据。
 - 发布状态、健康响应、实际接口、进程身份和故障日志共同构成验收；单次 200 或单测通过不能证明长期稳定，也不能代替公网 TLS/502 的独立证据。
 - 日志、PID 与一次性诊断产物按 `AGENTS.md` 放仓库外。运行配置、默认值和脚本参数以对应 CLI `--help` 及提供方代码为准。

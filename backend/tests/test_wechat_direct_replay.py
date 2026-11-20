@@ -231,7 +231,7 @@ def test_retry_of_unaccepted_multi_question_task_does_not_leave_duplicate_reques
 
 def test_retry_api_requires_owner_and_exact_chat(task, monkeypatch):
     from fastapi import HTTPException
-    from backend.api import wechat_archive as api
+    from backend.api.routes.messaging import wechat_archive as api
     from backend.core.messaging import wechat_agent
     monkeypatch.setattr(wechat_agent, 'agent_root', lambda: task.store.path.parent)
     request = api.WechatDirectTurnRetry(chat_id=task.chat['chat_id'], sender_account_id=BOT)

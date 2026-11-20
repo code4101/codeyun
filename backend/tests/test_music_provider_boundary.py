@@ -64,7 +64,7 @@ def _stored_job(service, job_id, *, engine="demucs"):
 def test_dispatcher_executes_core_and_http_observes_same_index(
     operation, engine, engine_function, music_store, monkeypatch,
 ):
-    from backend.api import music_tools
+    from backend.api.routes.music import music_tools
     from backend.core.jobs.local_handlers import run_music_process
 
     service = music_store
@@ -132,7 +132,7 @@ def test_dispatcher_persists_terminal_error_and_next_job_remains_usable(
 
 
 def test_legacy_exports_and_fresh_adapter_share_core_owner(music_store, monkeypatch):
-    from backend.api import music_tools
+    from backend.api.routes.music import music_tools
     from backend.core.music import contracts
 
     spec = importlib.util.spec_from_file_location("music_adapter_boundary_test", music_tools.__file__)

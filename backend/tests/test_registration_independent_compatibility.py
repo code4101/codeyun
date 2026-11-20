@@ -5,7 +5,7 @@ import pytest
 from fastapi import HTTPException
 from sqlmodel import Session
 
-from backend.api import note_sheets as api
+from backend.api.routes.notes import note_sheets as api
 from backend.core.attendance import registration_matching
 from backend.core.notes import sheet_access, sheet_events
 from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable

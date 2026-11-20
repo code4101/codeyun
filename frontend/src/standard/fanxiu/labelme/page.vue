@@ -6,5 +6,5 @@
 </template>
 
 <script setup lang="ts">
-import ClusterLabelmePage from '@/standard/cluster/labelme/page.vue';
+import ClusterLabelmePage from '@/features/annotation/LabelmeWorkspace.vue';
 </script>

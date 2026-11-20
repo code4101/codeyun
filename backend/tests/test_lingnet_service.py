@@ -1,12 +1,43 @@
 """宿主只持有观察连接；同一运行核心跨宿主实例保留请求、ID 和事件游标。"""
 import json
 import threading
+import pytest
+import httpx
+from types import SimpleNamespace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.core.runtime import lingnet_service as runtime
+
+
+def test_test_process_cannot_contact_or_start_production_runtime(monkeypatch):
+    monkeypatch.setenv('PYTEST_CURRENT_TEST', 'isolated-test')
+    monkeypatch.setattr(runtime, 'runtime_health', lambda: pytest.fail('must not probe production port'))
+    monkeypatch.setattr(runtime.subprocess, 'Popen', lambda *a, **kw: pytest.fail('must not spawn daemon'))
+    with pytest.raises(RuntimeError, match='测试必须注入'):
+        runtime.ensure_runtime()
+
+
+def test_daemon_rejects_test_environment_before_shared_configuration(monkeypatch):
+    from backend.services import lingnet_daemon
+    monkeypatch.setenv('PYTEST_CURRENT_TEST', 'isolated-test')
+    with pytest.raises(RuntimeError, match='测试环境禁止'):
+        lingnet_daemon.main()
+
+
+@pytest.mark.parametrize('status,payload', [(200, {'identity': 'foreign-instance'}), (404, {})])
+def test_foreign_or_unidentified_port_never_spawns_a_competing_daemon(tmp_path, monkeypatch, status, payload):
+    monkeypatch.delenv('PYTEST_CURRENT_TEST', raising=False)
+    monkeypatch.setattr(runtime, 'get_settings', lambda: SimpleNamespace(is_test=False, data_dir=tmp_path))
+    client_type = httpx.Client
+    monkeypatch.setattr(runtime.httpx, 'Client', lambda **kwargs: client_type(
+        transport=httpx.MockTransport(lambda request: httpx.Response(status, json=payload))))
+    monkeypatch.setattr(runtime.subprocess, 'Popen', lambda *a, **kw: pytest.fail('must not spawn a rival daemon'))
+    assert runtime.runtime_health() is None
+    with pytest.raises(RuntimeError, match='拒绝启动竞争进程'):
+        runtime.ensure_runtime()
 
 
 def test_two_host_instances_reconnect_same_core_without_replay(monkeypatch):

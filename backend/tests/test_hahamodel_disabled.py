@@ -1,5 +1,5 @@
 def test_disabled_hahamodel_refresh_only_reads_cache(monkeypatch):
-    from backend.api import codex_setup as api
+    from backend.api.routes.codex import codex_setup as api
     from backend.core.jobs import scheduler
 
     cached = object()

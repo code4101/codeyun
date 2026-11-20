@@ -8,7 +8,7 @@ def test_web_control_does_not_load_gameplay():
     code = '''
 import sys, threading
 import backend.app
-from backend.api.fanxiu import _BEHAVIOR_TREE_EXECUTOR
+from backend.api.routes.fanxiu.fanxiu import _BEHAVIOR_TREE_EXECUTOR
 before = {t.ident for t in threading.enumerate()}
 runner = _BEHAVIOR_TREE_EXECUTOR.resolve()
 assert runner.supports_gameplay is False

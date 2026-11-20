@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from backend.api.git_tools import router as git_tools_router
+from backend.api.routes.ai.git_tools import router as git_tools_router
 
 
 def register(app: FastAPI) -> None:

@@ -1747,7 +1747,7 @@ def test_jupyter_binding_end_cell_releases_acquired_lock_once() -> None:
 
 
 def test_submit_code_cell_records_log_without_removed_mode_field(monkeypatch) -> None:
-    from backend.api import fanxiu
+    from backend.api.routes.fanxiu import fanxiu
     from backend.core.fanxiu.data_annotation.models import FanxiuKernelSchedulerCodeCellRequest
 
     observed = {}

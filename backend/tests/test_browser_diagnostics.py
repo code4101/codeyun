@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from backend.api import browser_diagnostics as api
+from backend.api.routes.runtime import browser_diagnostics as api
 from backend.core.access.auth import get_current_active_superuser, get_current_active_user
 from backend.core.runtime.browser_diagnostics import BrowserDiagnostics, install_browser_diagnostics, HEADER
 from backend.models import User

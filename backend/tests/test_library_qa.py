@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel, Session, create_engine
 
-from backend.api import library_qa as api
+from backend.api.routes.library import library_qa as api
 from backend.core.library import reader_qa as qa
 from backend.models import User, LibraryBookAsset
 
@@ -159,7 +159,7 @@ def test_model_receives_separate_context_history_and_question(monkeypatch):
 
 def test_model_can_search_then_read_and_returns_real_web_sources(monkeypatch):
     from backend.core.ai import chat
-    from backend.core.tools import reading_web
+    from backend.core.web_content import reading as reading_web
     import json
     sent = []
     def fake_chat(**kwargs):
@@ -188,7 +188,7 @@ def test_model_can_search_then_read_and_returns_real_web_sources(monkeypatch):
 
 def test_search_failure_keeps_book_answer_and_does_not_invent_web_sources(monkeypatch):
     from backend.core.ai import chat
-    from backend.core.tools import reading_web
+    from backend.core.web_content import reading as reading_web
     calls = [{"id": "search1", "type": "function", "function": {"name": "web_search", "arguments": '{"query":"公开事实"}'}}]
     sent = []
     def fake_chat(**kwargs):

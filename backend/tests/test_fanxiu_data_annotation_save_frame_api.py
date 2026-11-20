@@ -2,7 +2,7 @@ import base64
 from pathlib import Path
 from types import SimpleNamespace
 
-from backend.api import fanxiu
+from backend.api.routes.fanxiu import fanxiu
 
 
 _PNG_1X1 = base64.b64decode(

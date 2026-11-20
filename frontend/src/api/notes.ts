@@ -1,14 +1,14 @@
 import { emptyPlateContent, type NoteBodyFormat } from '@/components/rich-text/plateDocument';
 import api from '@/api';
-import { requestNoteDetail } from '@/utils/noteDetailRequest';
+import { requestNoteDetail } from '@/features/notes/noteDetailRequest';
 import axios from 'axios';
 import { computed, ref, watch } from 'vue';
-import { getPresetNoteView, noteWorkspaceOwner, noteWorkspaceStorageKey, restoreNoteWorkspaceTabs } from '@/utils/noteWorkspaceTabs';
+import { getPresetNoteView, noteWorkspaceOwner, noteWorkspaceStorageKey, restoreNoteWorkspaceTabs } from '@/features/notes/noteWorkspaceTabs';
 import { defineStore } from 'pinia';
 import { ElMessage } from 'element-plus';
-import { NOTE_WEIGHT_DEFAULT } from '@/utils/noteWeight';
+import { NOTE_WEIGHT_DEFAULT } from '@/features/notes/noteWeight';
 import { isBootPerfEnabled, markBootPerf } from '@/utils/bootPerf';
-import { createEffectiveNoteTypes, type NoteTypeAssignment } from '@/utils/nodeConfig';
+import { createEffectiveNoteTypes, type NoteTypeAssignment } from '@/features/notes/nodeConfig';
 import {
   deriveLegacySemanticsFromTaxonomy,
   deriveNoteTaxonomyFromLegacy,
@@ -16,11 +16,11 @@ import {
   NOTE_FORM_DEFAULT,
   NOTE_LIFECYCLE_STAGE_DEFAULT,
   NOTE_SCENE_DEFAULT
-} from '@/utils/noteSemantics';
+} from '@/features/notes/noteSemantics';
 import {
   evaluateCompletionProgressExpr,
   getCompletionProgressExprFromCustomFields,
-} from '@/utils/noteProgress';
+} from '@/features/notes/noteProgress';
 
 export type NoteDocResourceRole = 'none' | 'deny' | 'viewer' | 'editor' | 'manager';
 export type NoteDocAccessSubjectType = 'anonymous' | 'authenticated' | 'user';

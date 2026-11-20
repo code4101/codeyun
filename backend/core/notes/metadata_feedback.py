@@ -61,14 +61,14 @@ NOTE_METADATA_FEEDBACK_COMPRESS_AFTER_SECONDS = 30 * 24 * 60 * 60
 NOTE_METADATA_FEEDBACK_CONTENT_SUMMARY_LIMIT = 600
 NOTE_METADATA_FEEDBACK_PROVIDER_ID = "note-metadata-feedback-optimizer"
 NOTE_METADATA_FEEDBACK_ALLOWED_FILES = (
-    "backend/api/notes.py",
-    "backend/core/codex_sessions.py",
-    "tests/backend/test_note_ai_categorize_api.py",
-    "tests/backend/test_codex_diary_import_api.py",
-    "tests/backend/test_note_metadata_feedback_api.py",
+    "backend/api/routes/notes/notes.py",
+    "backend/core/codex/sessions.py",
+    "backend/tests/integration/test_note_ai_categorize_api.py",
+    "backend/tests/integration/test_codex_diary_import_api.py",
+    "backend/tests/integration/test_note_metadata_feedback_api.py",
 )
 NOTE_METADATA_FEEDBACK_TEST_COMMANDS = (
-    "uv run pytest tests/backend/test_note_ai_categorize_api.py tests/backend/test_codex_diary_import_api.py tests/backend/test_note_metadata_feedback_api.py",
+    "uv run pytest backend/tests/integration/test_note_ai_categorize_api.py backend/tests/integration/test_codex_diary_import_api.py backend/tests/integration/test_note_metadata_feedback_api.py",
 )
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _WHITESPACE_RE = re.compile(r"\s+")

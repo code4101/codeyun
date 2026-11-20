@@ -6,7 +6,7 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
-from backend.api import agent_tasks
+from backend.api.routes.agents import agent_tasks
 from backend.core.access.auth import get_current_active_user
 from backend.core.task_pool import store
 from backend.db import get_session

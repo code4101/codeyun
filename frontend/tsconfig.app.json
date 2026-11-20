@@ -32,5 +32,5 @@
     }
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue"],
-  "exclude": ["src/research"]
+  "exclude": ["src/standard/research/computer-use", "src/standard/research/terminal-bench", "src/standard/research/ai-data-platforms", "src/standard/research/score-timeline"]
 }

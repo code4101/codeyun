@@ -43,7 +43,7 @@ def run_e2e():
         # Run pytest
         # Specifically run the integration test
         result = subprocess.run(
-            [sys.executable, "-m", "pytest", "tests/backend/test_integration.py", "-v"],
+            [sys.executable, "-m", "pytest", "backend/tests/integration/test_integration.py", "-v"],
             env={**os.environ, "PYTHONPATH": os.getcwd()}
         )
         

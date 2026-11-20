@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.api import project_graph_runtime as project_graph_runtime_api
+from backend.api.routes.project_graph import project_graph_runtime as project_graph_runtime_api
 from backend.core.project_graph.runtime_bridge import (
     ProjectGraphRuntimeObject,
     ProjectGraphRuntimeSnapshot,

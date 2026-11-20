@@ -78,7 +78,7 @@ def archived_moments(sender_account_id: str, *, limit: int = 80) -> list[dict]:
     from sqlmodel import Session, select
     from backend.db import engine
     from backend.models import WeChatMoment
-    from backend.core.wechat_moments import sync_account_moments
+    from backend.core.messaging.wechat_moments import sync_account_moments
 
     sync_account_moments(get_account_storage(sender_account_id), download_media=False)
     with Session(engine) as session:

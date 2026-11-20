@@ -3,9 +3,9 @@ import json
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.api.video_study import router
+from backend.api.routes.video.video_study import router
 from backend.core.access.auth import get_current_user_from_token
-from backend.core import video_study
+from backend.core.video import study as video_study
 
 
 def test_resource_catalog_lists_multiple_imports_and_requires_auth(tmp_path, monkeypatch):
@@ -73,7 +73,7 @@ def test_id_rejects_path_traversal():
 def test_direct_stream_validation():
     import time
     import pytest
-    from backend.core.bilibili_stream import validate_stream
+    from backend.core.video.bilibili_stream import validate_stream
     def payload(url):
         return {'code': 0, 'data': {'quality': 64, 'timelength': 123000, 'durl': [{'url': url}]}}
     result = validate_stream(payload(f'https://upos.example.bilivideo.com/video.mp4?deadline={int(time.time()) + 3600}'))
@@ -88,7 +88,7 @@ def test_direct_stream_validation():
 
 
 def test_online_api_auth_and_safe_failure(monkeypatch):
-    from backend.core import bilibili_stream
+    from backend.core.video import bilibili_stream
     app = FastAPI()
     app.include_router(router, prefix='/api/video-study')
     client = TestClient(app)
@@ -107,7 +107,7 @@ def test_online_api_auth_and_safe_failure(monkeypatch):
 def test_dash_manifest_preserves_ranges_and_only_lists_playable_codecs():
     import time
     from xml.etree.ElementTree import fromstring
-    from backend.core.bilibili_stream import validate_dash
+    from backend.core.video.bilibili_stream import validate_dash
     stream = {'baseUrl': f'https://cdn.bilivideo.com/a.m4s?deadline={int(time.time()) + 3600}&x=1',
               'bandwidth': 1000, 'codecs': 'avc1.640033', 'id': 80, 'width': 1920, 'height': 1080,
               'SegmentBase': {'Initialization': '0-999', 'indexRange': '1000-2000'}}
@@ -125,7 +125,7 @@ def test_dash_manifest_preserves_ranges_and_only_lists_playable_codecs():
 
 def test_personal_subtitles_owner_revision_and_timestamps(tmp_path, monkeypatch):
     import pytest
-    from backend.core import video_study_tools as tools
+    from backend.core.video import tools
     monkeypatch.setattr(tools, 'study_directory', lambda _: tmp_path)
     original = [{'start': 1.2, 'end': 3.4, 'text': 'original'}]
     monkeypatch.setattr(tools, 'load_study', lambda _: {'segments': original})
@@ -140,7 +140,7 @@ def test_personal_subtitles_owner_revision_and_timestamps(tmp_path, monkeypatch)
 
 
 def test_comment_thread_normalization():
-    from backend.core.video_study_tools import comment_row
+    from backend.core.video.tools import comment_row
     row = comment_row({'rpid': 1, 'rpid_str': '9007199254740999', 'member': {'uname': 'Author'},
                        'content': {'message': 'At 20:00'}, 'rcount': 1,
                        'replies': [{'rpid': 2, 'content': {'message': 'Reply'}}]})
@@ -148,7 +148,7 @@ def test_comment_thread_normalization():
     assert row['replies'][0]['text'] == 'Reply'
 
 def test_bilibili_danmaku_mapping():
-    from backend.core.video_study_tools import parse_danmaku
+    from backend.core.video.tools import parse_danmaku
     rows = parse_danmaku('<i><d p="2,4,25,16777215">底部 &amp; 文本</d><d p="1,1,25,255">滚动</d><d p="3,5,25,1">顶部</d><d p="4,7,25,1">特殊</d></i>')
     assert [(r['time'], r['type']) for r in rows] == [(1, 0), (2, 2), (3, 1)]
     assert rows[1]['text'] == '底部 & 文本'
@@ -165,7 +165,7 @@ def _structured_source():
 
 
 def test_structured_subtitle_commands_preserve_cue_timestamps_and_links():
-    from backend.core.video_study_subtitle_document import (
+    from backend.core.video.subtitle_document import (
         apply_command, new_document, public_payload,
     )
     document = new_document(_structured_source())
@@ -200,7 +200,7 @@ def test_structured_subtitle_commands_preserve_cue_timestamps_and_links():
 
 def test_structured_subtitle_split_at_position_snaps_to_sentence_boundary_api(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from backend.core import video_study_tools as tools
+    from backend.core.video import tools
     monkeypatch.setattr(tools, 'study_directory', lambda _: tmp_path)
     monkeypatch.setattr(tools, 'load_study', lambda _: {'segments': _structured_source()})
     app = FastAPI()
@@ -229,7 +229,7 @@ def test_structured_subtitle_split_at_position_snaps_to_sentence_boundary_api(tm
 
 
 def test_legacy_personal_subtitle_revision_migrates_to_structured_document(tmp_path, monkeypatch):
-    from backend.core import video_study_tools as tools
+    from backend.core.video import tools
     monkeypatch.setattr(tools, 'study_directory', lambda _: tmp_path)
     monkeypatch.setattr(tools, 'load_study', lambda _: {'segments': _structured_source()})
     (tmp_path / 'my-subtitles-1.json').write_text(json.dumps({

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from backend.core.xiaoe_audio_archive import (
+from backend.core.xiaoe.audio_archive import (
     AudioProbe,
     build_audio_archive_filename,
     build_audio_archive_path,
@@ -30,9 +30,9 @@ def test_download_audio_transcodes_non_mp3_source(tmp_path: Path, monkeypatch) -
         Path(command[-1]).write_bytes(b"converted-mp3")
         return type("Result", (), {"returncode": 0, "stderr": "", "stdout": ""})()
 
-    monkeypatch.setattr("backend.core.xiaoe_audio_archive.run_quiet", fake_run)
+    monkeypatch.setattr("backend.core.xiaoe.audio_archive.run_quiet", fake_run)
     monkeypatch.setattr(
-        "backend.core.xiaoe_audio_archive.probe_audio",
+        "backend.core.xiaoe.audio_archive.probe_audio",
         lambda path, ffprobe=None: AudioProbe(60.0, path.stat().st_size, "mp3", 44100, 2),
     )
 

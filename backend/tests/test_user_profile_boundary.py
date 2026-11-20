@@ -70,7 +70,7 @@ def test_cache_capacity_and_profile_fields(monkeypatch):
 
 
 def test_http_compatibility_uses_one_verdict_owner():
-    from backend.api import auth
+    from backend.api.routes.access import auth
     assert auth.user_profile is core.user_profile
     assert auth._password_needs_reset is core._password_needs_reset
     assert auth._RESET_VERDICTS is core._RESET_VERDICTS

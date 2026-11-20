@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { historyInverse, toWire, changed } from '../src/collaboration/objectState.ts'
+import { historyInverse, toWire, changed } from '../src/features/collaboration/objectState.ts'
 
 const box = (x: number) => ({ _: 'CollisionBox', shapes: [{ x, y: 0 }] })
 const node = (text: string, x: number, updatedAt: number) => ({ uuid: 'n', text, collisionBox: box(x), createdAt: 1, updatedAt })

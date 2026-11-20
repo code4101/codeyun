@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from scripts.fanxiu_install_dongtian_friend_swap_scene import (
+from scripts.fanxiu.fanxiu_install_dongtian_friend_swap_scene import (
     SCENE_ID,
     authoritative_next_scene_number,
     build_scene_node,

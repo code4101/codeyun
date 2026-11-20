@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import scripts.verify_fanxiu_reverse_boundary as boundary
+import scripts.fanxiu.verify_fanxiu_reverse_boundary as boundary
 
 
 def _write(path: Path, text: str = "x") -> None:

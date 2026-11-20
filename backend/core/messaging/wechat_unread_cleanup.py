@@ -8,6 +8,8 @@ from __future__ import annotations
 TASK_KEY = 'wechat_unread_cleanup'
 JOB_TYPE = 'wechat.clear-unread'
 RUN_TIME = '03:30'
+MAX_BATCHES = 3
+CONTINUABLE_LIMITS = {'scan_budget_exhausted', 'batch_limit'}
 
 
 def enqueue_unread_cleanup() -> str:
@@ -26,24 +28,28 @@ def run_unread_cleanup(*, cancel_check=lambda: None, report=lambda message: None
     results = {}
     for account in accounts:
         batches = []
-        for _ in range(1):
+        for _ in range(MAX_BATCHES):
             cancel_check()
             report(f'清理 {account} 未读，第 {len(batches) + 1} 批')
-            result = clear_unread(sender_account_id=account, max_chats=10, lease_seconds=60,
+            result = clear_unread(sender_account_id=account, max_chats=10, lease_seconds=90, normal_only=True,
                 cancel_check=cancel_check,
                 progress=lambda row: report(f'{row["name"]}：{row["status"]}，剩余未读 {row.get("unread_after", "未知")}'))
             batches.append(result)
             if not result['remaining_targets'] and result.get('visual_verified') is True:
                 break
-            if not any(row.get('status') == 'cleared' and row.get('unread', 1) > 0 for row in result['results']):
-                verification = result.get('verification') or {}
-                error = RuntimeError(f'微信未读清理未通过验收：{account}，界面剩余 {result["remaining_targets"]}；'
-                                     f'界面 {verification.get("reason", "missing_visual_verification")}，'
-                                     f'残留 {verification.get("remaining", [])}')
-                error.diagnostics = {'account_id': account, 'verification': verification,
-                                     'evidence_path': verification.get('screenshot_path')}
-                raise error
-        else:
-            raise RuntimeError(f'微信未读清理达到批次上限：{account}，剩余 {result["remaining_targets"]}')
+            verification = result.get('verification') or {}
+            made_progress = any(row.get('status') == 'cleared' for row in result['results'])
+            if (made_progress and verification.get('reason') in CONTINUABLE_LIMITS
+                    and len(batches) < MAX_BATCHES):
+                continue
+            reason = verification.get('reason', 'missing_visual_verification')
+            cleared = sum(row['status'] == 'cleared' for batch in batches for row in batch['results'])
+            remaining = len(result['remaining_targets'])
+            error = RuntimeError(f'微信未读清理未通过验收：{account}，已清理 {cleared} 项，'
+                                 f'本屏剩余 {remaining} 项，结束原因 {reason}')
+            error.diagnostics = {'account_id': account, 'verification': verification,
+                                 'cleared_count': cleared, 'batches': len(batches),
+                                 'evidence_path': verification.get('screenshot_path')}
+            raise error
         results[account] = batches
     return {'status': 'completed', 'accounts': results}

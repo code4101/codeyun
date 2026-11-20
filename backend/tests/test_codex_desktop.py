@@ -64,7 +64,7 @@ def test_async_transport_group_exposes_missing_connection(monkeypatch):
             ExceptionGroup('session', [RuntimeError('connect ENOENT saved-pipe')]),
         ])
     monkeypatch.setattr(desktop, '_call', missing)
-    with pytest.raises(RuntimeError, match='connect ENOENT.*scripts/codex_desktop.py bind'):
+    with pytest.raises(RuntimeError, match='connect ENOENT.*scripts/codex/codex_desktop.py bind'):
         desktop.call_desktop_tool('read_thread', {}, binding={'test': True})
 
 

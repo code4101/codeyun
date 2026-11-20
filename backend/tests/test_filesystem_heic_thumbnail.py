@@ -4,7 +4,7 @@ import io
 
 from PIL import Image
 
-from backend.api import filesystem
+from backend.api.routes.resources import filesystem
 from backend.core.resources import filesystem_thumbnails
 
 

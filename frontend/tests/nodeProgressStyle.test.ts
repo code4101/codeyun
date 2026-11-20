@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveNodeProgressStyle } from '../src/utils/nodeProgressStyle.ts';
+import { resolveNodeProgressStyle } from '../src/features/notes/nodeProgressStyle.ts';
 
 test('September 19 diary durations fill cards even while work is ongoing', () => {
   const full = resolveNodeProgressStyle('doing', 814 / 814, '#67c23a', '#FFFFFF');

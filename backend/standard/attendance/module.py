@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from backend.api.attendance import public_router as attendance_public_router, router as attendance_router
+from backend.api.routes.attendance.attendance import public_router as attendance_public_router, router as attendance_router
 
 
 def register(app: FastAPI) -> None:

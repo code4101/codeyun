@@ -1399,7 +1399,7 @@ def test_ensure_doctor_watch_background_replaces_live_stale_code(monkeypatch, tm
             self.pid = pid
 
         def cmdline(self):
-            return ["pythonw.exe", "scripts/fanxiu_bt.py", "watch-doctor"]
+            return ["pythonw.exe", "scripts/fanxiu/fanxiu_bt.py", "watch-doctor"]
 
         def is_running(self):
             return True
@@ -1451,7 +1451,7 @@ def test_ensure_doctor_watch_background_replaces_live_stale_heartbeat(monkeypatc
             self.pid = pid
 
         def cmdline(self):
-            return ["pythonw.exe", "scripts/fanxiu_bt.py", "watch-doctor"]
+            return ["pythonw.exe", "scripts/fanxiu/fanxiu_bt.py", "watch-doctor"]
 
         def is_running(self):
             return True

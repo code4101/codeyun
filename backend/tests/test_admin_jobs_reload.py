@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 import pytest
 
-from backend.api import admin
+from backend.api.routes.admin import admin
 from backend.core.access.auth import get_current_user_from_token
 from backend.core.jobs import management as jobs
 from backend.core.services.local_api_reload import LocalApiReload, LocalApiReloadMiddleware

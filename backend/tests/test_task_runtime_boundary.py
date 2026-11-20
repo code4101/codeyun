@@ -10,8 +10,8 @@ from backend.core.runtime import websocket_connections as connections
 
 
 def test_adapter_generations_share_host_state():
-    from backend.api import task_manager as legacy
-    from backend.api.websocket_manager import manager
+    from backend.api.routes.runtime import task_manager as legacy
+    from backend.core.runtime.websocket_connections import manager
     from backend.core.services import task_contracts
     assert legacy.task_manager is runtime.task_manager
     assert legacy.CreateTaskRequest is task_contracts.CreateTaskRequest

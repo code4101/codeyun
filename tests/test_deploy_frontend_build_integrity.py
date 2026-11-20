@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from scripts import deploy_frontend_yun
+from scripts.deploy import deploy_frontend_yun
 
 
 def test_build_cleared_during_compression_is_rejected_before_upload(tmp_path, monkeypatch):

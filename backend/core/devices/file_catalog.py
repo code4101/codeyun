@@ -208,7 +208,7 @@ def update_device_file_weight_for_request(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    from backend.plugins.extensions import plugin_values
+    from backend.core.plugins.extensions import plugin_values
 
     plugin_result = {}
     try:

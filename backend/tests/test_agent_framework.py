@@ -9,7 +9,7 @@ import pytest
 from backend.core.agents import cli as runner
 
 
-@pytest.mark.parametrize("business,aux", [("data-manager", "cc"), ("pgraph", "cc"), ("fanxiu", None), ('attendance', None)])
+@pytest.mark.parametrize("business,aux", [("data-manager", None), ("pgraph", None), ("fanxiu", None), ('attendance', None)])
 def test_business_and_explicit_override(business, aux):
     config = runner.load_config()
     assert runner.resolve(config, business=business)["aux"] == aux
@@ -41,7 +41,7 @@ def test_ds_is_always_official(usage, previous):
 
 
 def test_select_ds_route_does_not_probe_go(monkeypatch):
-    monkeypatch.setattr("backend.core.opencode_usage.read_opencode_go_usage",
+    monkeypatch.setattr("backend.core.ai.providers.opencode_usage.read_opencode_go_usage",
                         lambda: pytest.fail("Must not contact Go"))
     assert runner.select_ds_route()[0]["provider"] == "deepseek-official"
     with pytest.raises(ValueError):

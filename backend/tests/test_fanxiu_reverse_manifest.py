@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import scripts.verify_fanxiu_reverse_manifest as manifest
+import scripts.fanxiu.verify_fanxiu_reverse_manifest as manifest
 
 
 def _write(path: Path, text: str = "x") -> None:

@@ -36,7 +36,7 @@ export function offlineLibraryPlugin(frontendRoot: string): Plugin {
     configureServer(server) {
       server.watcher.on('change', filename => {
         const normalized = filename.replaceAll('\\', '/')
-        if (normalized.includes('/offline-library/')) compiled = undefined
+        if ((normalized.includes('/offline-library/') || normalized.includes('/src/features/reader/offline/'))) compiled = undefined
       })
       server.middlewares.use(async (request, response, next) => {
         const url = new URL(request.url ?? '/', 'http://localhost')

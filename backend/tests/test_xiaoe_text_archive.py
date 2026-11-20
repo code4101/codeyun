@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from backend.core.xiaoe_text_archive import (
+from backend.core.xiaoe.text_archive import (
     archive_text_article,
     build_text_archive_dir,
     localize_content_images,

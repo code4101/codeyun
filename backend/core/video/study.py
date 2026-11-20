@@ -1,0 +1,108 @@
+"""Local video study assets. The transcript's seconds always refer to source media."""
+from __future__ import annotations
+
+import json
+import hashlib
+import re
+from pathlib import Path
+
+from backend.core.settings import get_settings
+
+STUDY_ID = r"(?:BV[0-9A-Za-z]{10}|local-[0-9a-f]{24})"
+
+
+def study_directory(video_id: str) -> Path:
+    if not re.fullmatch(STUDY_ID, video_id):
+        raise ValueError("无效的视频 ID")
+    return get_settings().data_dir / "video-study" / video_id
+
+
+def load_study(video_id: str, *, readable: bool = True) -> dict:
+    directory = study_directory(video_id)
+    media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
+    transcript = (json.loads((directory / "subtitles.json").read_text(encoding="utf-8"))
+                  if (directory / "subtitles.json").exists() else {'source': 'pending', 'segments': []})
+    reviewed = False
+    reviewed_path = directory / 'reviewed-subtitles.json'
+    if reviewed_path.exists() and (directory / 'subtitles.json').exists():
+        candidate = json.loads(reviewed_path.read_text(encoding='utf-8'))
+        if candidate.get('base_sha256') == hashlib.sha256((directory / 'subtitles.json').read_bytes()).hexdigest():
+            transcript = candidate
+            reviewed = True
+    corrected_path = directory / 'ocr-corrected-subtitles.json'
+    if not reviewed and corrected_path.exists() and (directory / 'subtitles.json').exists():
+        candidate = json.loads(corrected_path.read_text(encoding='utf-8'))
+        if candidate.get('base_sha256') == hashlib.sha256((directory / 'subtitles.json').read_bytes()).hexdigest():
+            transcript = candidate
+    timing_path = directory / 'timing.json'
+    if timing_path.exists() and not reviewed:
+        timing = json.loads(timing_path.read_text(encoding='utf-8')).get('segments', [])
+        for original, aligned in zip(transcript['segments'], timing):
+            if original['text'] == aligned['text']:
+                original['fragments'] = aligned['fragments']
+    if readable:
+        from backend.core.video.punctuation import apply_punctuation
+        transcript = {**transcript, 'segments': apply_punctuation(directory, transcript['segments'])}
+    return {"id": video_id, "title": media["title"], "duration": media["duration"],
+            "source_type": "local" if video_id.startswith("local-") else "bilibili",
+            "source_url": "" if video_id.startswith("local-") else f"https://www.bilibili.com/video/{video_id}/",
+            "subtitle_source": transcript["source"], "segments": transcript["segments"],
+            "subtitle_status": ('ready' if transcript['source'] != 'pending' else
+                json.loads((directory / 'subtitle-status.json').read_text(encoding='utf-8')).get('status', 'pending')
+                if (directory / 'subtitle-status.json').exists() else 'pending')}
+
+
+def list_studies() -> list[dict]:
+    """List imported resources without loading every video's full transcript.
+
+    Metadata alone makes a resource visible; transcripts are optional background assets.
+    The resource catalog is derived from assets, rather than a second hardcoded list.
+    """
+    root = get_settings().data_dir / "video-study"
+    result = []
+    if not root.is_dir():
+        return result
+    for directory in sorted(root.iterdir()):
+        if not directory.is_dir() or not re.fullmatch(STUDY_ID, directory.name):
+            continue
+        try:
+            media_path = directory / "media.json"
+            media = json.loads(media_path.read_text(encoding="utf-8"))
+            published_at = media.get("published_at")
+            result.append({
+                "id": directory.name,
+                "title": media["title"],
+                "duration": media["duration"],
+                "owner": media.get("owner"),
+                # Publication time drives archive grouping. Older local metadata
+                # predates this field, so the metadata file time remains a stable
+                # import-time fallback until a refresh fills the authoritative value.
+                "published_at": int(published_at) if isinstance(published_at, (int, float)) and published_at > 0 else None,
+                "created_at": int(media_path.stat().st_mtime),
+            })
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return result
+
+
+def study_media_path(video_id: str) -> Path:
+    directory = study_directory(video_id)
+    media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
+    if not media.get('video_path'):
+        raise FileNotFoundError('本资源使用 B 站直连')
+    path = Path(media["video_path"]).resolve()
+    root = directory.parent.resolve()
+    # Only trusted importer metadata can register an external media root. No API
+    # accepts filesystem paths. Keep resolved path containment for junctions too.
+    if media.get("media_root") and not video_id.startswith("local-"):
+        root = Path(media["media_root"]).resolve(strict=True)
+    if video_id.startswith("local-"):
+        root = Path(media["source_root"]).resolve(strict=True)
+    if not path.is_relative_to(root) or not path.is_file():
+        raise FileNotFoundError("视频文件不存在")
+    if video_id.startswith("local-"):
+        signature = media['signature']
+        stat = path.stat()
+        if (stat.st_size, stat.st_mtime_ns) != (signature['size'], signature['mtime_ns']):
+            raise FileNotFoundError('原视频已改变，需要重新导入以匹配字幕')
+    return path

@@ -85,7 +85,7 @@ def test_task_lookup_is_user_scoped(application):
 
 
 def test_http_preserves_auth_and_model_binding(application, monkeypatch):
-    from backend.api import wechat_archive as api
+    from backend.api.routes.messaging import wechat_archive as api
     user, request, state = application
     app = FastAPI()
     app.include_router(api.router)

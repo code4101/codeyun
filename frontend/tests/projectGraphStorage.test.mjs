@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
 
 const user = { user: { id: 1, username: 'one' }, token: '' }
 const token = (sub, scope = 'user-session') => `header.${Buffer.from(JSON.stringify({sub, scope})).toString('base64url')}.sig`
 user.token = token('1')
 globalThis.graphTestUser = user
-const compiled = await build({ entryPoints:['frontend/src/plugins/modules/project-graph/storage.ts'],
+const compiled = await build({ entryPoints:[fileURLToPath(new URL('../src/plugins/modules/project-graph/storage.ts', import.meta.url))],
   bundle:true,write:false,format:'esm',platform:'node', plugins:[{name:'user',setup(b){
     b.onResolve({filter:/^@\/store\/userStore$/},()=>({path:'user',namespace:'mock'}))
     b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export const useUserStore=()=>globalThis.graphTestUser'}))

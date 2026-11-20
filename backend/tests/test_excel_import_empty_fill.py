@@ -4,7 +4,7 @@ from zipfile import ZipFile
 import xml.etree.ElementTree as ET
 
 from openpyxl import Workbook
-from backend.core.excel_import import load_import_workbook
+from backend.core.resources.excel_import import load_import_workbook
 
 
 def test_empty_fill_export_preserves_names_dates_and_text():

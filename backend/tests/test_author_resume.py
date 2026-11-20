@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from backend.api.author_resume import router
+from backend.api.routes.personal_data.author_resume import router
 from backend.core.access.auth import get_current_user_from_token
 from backend.models import User
 
@@ -58,7 +58,7 @@ EDIT_MEITU = RESUME_API + '/entries/experience/meitu'
 @pytest.fixture
 def resume_path(tmp_path, monkeypatch):
     path = tmp_path / 'author-resume' / 'resume.json'
-    monkeypatch.setattr('backend.api.author_resume.resume_document_path', lambda: path)
+    monkeypatch.setattr('backend.api.routes.personal_data.author_resume.resume_document_path', lambda: path)
     return path
 
 
@@ -151,7 +151,7 @@ def test_latex_catalog_and_assets_are_private(superuser, status, suffix):
 
 
 def test_latex_catalog_and_assets(tmp_path, monkeypatch):
-    monkeypatch.setattr('backend.api.author_resume.latex_archive_root', lambda: tmp_path)
+    monkeypatch.setattr('backend.api.routes.personal_data.author_resume.latex_archive_root', lambda: tmp_path)
     old = tmp_path / '2015'
     old.mkdir()
     (old / 'page-1.png').write_bytes(b'example PNG')

@@ -2,7 +2,7 @@ from copy import deepcopy
 
 import pytest
 
-from scripts import fanxiu_install_modao_assets as installer
+from scripts.fanxiu import fanxiu_install_modao_assets as installer
 
 
 def _folder(folder_id: str, title: str, children: list[dict] | None = None) -> dict:

@@ -2,8 +2,8 @@ import datetime as dt
 
 import pytest
 
-from backend.core import ai_quota_refresh as quota
-from backend.api import codex_setup as api
+from backend.core.ai import quota_refresh as quota
+from backend.api.routes.codex import codex_setup as api
 from backend.core.jobs import scheduler
 from pyxllib.prog.schedule_policy import compute_next_trigger_at
 

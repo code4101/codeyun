@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from backend.api.ai_chat import router as ai_chat_router
-from backend.api.ai_privacy import router as ai_privacy_router
+from backend.api.routes.ai.ai_chat import router as ai_chat_router
+from backend.api.routes.ai.ai_privacy import router as ai_privacy_router
 
 
 def register(app: FastAPI) -> None:

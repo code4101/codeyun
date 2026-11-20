@@ -3,7 +3,7 @@ import { normalizeNote, type NoteNode } from '@/api/notes'
 import {
   DEFAULT_PLANNER_SETTINGS, submitWithStableKey,
   type AgentTask, type AgentTaskList, type PlannerModels, type PlannerSettings, type SubmitDraftBody,
-} from '@/components/agent-tasks/agentTaskModel'
+} from '@/features/agent-tasks/agentTaskModel'
 
 /** Owner-global agent task pool. Contract: /api/agent-tasks (backend task_pool). */
 const base = '/agent-tasks'

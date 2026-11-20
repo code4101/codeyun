@@ -85,6 +85,7 @@ export default defineConfig(({ command }) => ({
       // Declarations are a development/typecheck aid. Writing the same file while
       // Rollup transforms multiple production inputs is racy on Windows sync roots.
       dts: command === 'serve' ? 'src/components.d.ts' : false,
+      dirs: ['src/components', 'src/features', 'src/layout/components'],
       exclude: [/sync-conflict/],
       globsExclude: ['**/*sync-conflict*'],
       resolvers: [

@@ -301,7 +301,7 @@ def test_popen_background_injects_managed_env_for_non_python_command(monkeypatch
     sitecustomize_dir = tmp_path / "backend" / "core" / "services" / "no_window_sitecustomize"
     sitecustomize_dir.mkdir(parents=True)
     (sitecustomize_dir / "sitecustomize.py").write_text("", encoding="utf-8")
-    preload = tmp_path / "scripts" / "node_windows_hide_child_processes.cjs"
+    preload = tmp_path / "scripts" / "runtime/node_windows_hide_child_processes.cjs"
     preload.parent.mkdir(parents=True)
     preload.write_text("", encoding="utf-8")
 
@@ -346,7 +346,7 @@ def test_run_hidden_injects_python_env_for_python_command(monkeypatch, tmp_path)
 
 def test_run_hidden_injects_node_env_for_node_command(monkeypatch, tmp_path):
     calls = []
-    preload = tmp_path / "scripts" / "node_windows_hide_child_processes.cjs"
+    preload = tmp_path / "scripts" / "runtime/node_windows_hide_child_processes.cjs"
     preload.parent.mkdir(parents=True)
     preload.write_text("", encoding="utf-8")
     node = tmp_path / "node.exe"
@@ -397,7 +397,7 @@ def test_python_service_env_patches_real_child_interpreter():
 
 
 def test_apply_node_windows_hide_env_injects_node_options(monkeypatch, tmp_path):
-    preload = tmp_path / "scripts" / "node_windows_hide_child_processes.cjs"
+    preload = tmp_path / "scripts" / "runtime/node_windows_hide_child_processes.cjs"
     preload.parent.mkdir()
     preload.write_text("", encoding="utf-8")
     env = {"NODE_OPTIONS": "--max-old-space-size=2048"}

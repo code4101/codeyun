@@ -220,18 +220,18 @@ def test_pilot_loads_real_card_routes(tmp_path):
 def test_resource_lease_reload_preserves_authority_auth_and_contract(tmp_path, monkeypatch):
     from backend.core.access.auth import get_current_active_superuser
     from backend.core.runtime import resource_leases as authority
-    from backend.api.resource_leases import router
+    from backend.api.routes.runtime.resource_leases import router
 
     # Real persistence in an isolated directory; API and CLI-like callers share it.
     now = [1000.0]
     store = authority.ResourceLeaseStore(tmp_path / 'leases', clock=lambda: now[0])
     monkeypatch.setattr(authority, 'ResourceLeaseStore', lambda: store)
-    original = (Path(__file__).resolve().parents[1] / 'api/resource_leases.py').read_text(encoding='utf-8')
-    source = tmp_path / 'backend/api/resource_leases.py'
+    original = (Path(__file__).resolve().parents[1] / 'api/routes/runtime/resource_leases.py').read_text(encoding='utf-8')
+    source = tmp_path / 'backend/api/routes/runtime/resource_leases.py'
     source.parent.mkdir(parents=True)
     source.write_text(original, encoding='utf-8')
     app = FastAPI()
-    module = LocalApiReload(app, tmp_path, LocalApi('backend/api/resource_leases.py', '/api/resource-leases', 'resource-leases'))
+    module = LocalApiReload(app, tmp_path, LocalApi('backend/api/routes/runtime/resource_leases.py', '/api/resource-leases', 'resource-leases'))
     app.add_middleware(LocalApiReloadMiddleware, modules=[module])
     static = FastAPI()
     static.include_router(router, prefix='/api/resource-leases', tags=['resource-leases'])

@@ -70,7 +70,7 @@ def test_gui_moment_epoch_relative_labels_only():
 def test_read_moments_prefers_fresh_archive_without_gui(monkeypatch):
     import time
     import pyxllib.autogui.wechat_accounts as accounts
-    import backend.core.wechat_moments as moments
+    import backend.core.messaging.wechat_moments as moments
     from backend.core.messaging import wechat_media_delivery as delivery
 
     monkeypatch.setattr(accounts, 'get_account_storage', lambda account: object())
@@ -87,7 +87,7 @@ def test_read_moments_prefers_fresh_archive_without_gui(monkeypatch):
 def test_moments_sync_uses_account_archive_not_device_default(monkeypatch, tmp_path):
     import pyxllib.autogui.wechat_accounts as accounts
     from backend.core.messaging import wechat_archive_storage as archive
-    import backend.core.wechat_moments as moments
+    import backend.core.messaging.wechat_moments as moments
 
     class Storage:
         def __init__(self, root):

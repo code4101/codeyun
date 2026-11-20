@@ -1,4 +1,4 @@
-from backend.core.video_study_timing import timed_fragments
+from backend.core.video.timing import timed_fragments
 
 def test_real_token_timing_preserves_text_and_ignores_mismatching_recognition():
     text='量变就会变成质变，这就好像一辆大巴车。'

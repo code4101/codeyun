@@ -7,7 +7,7 @@ import { useFeatureAccessStore } from '@/store/featureAccessStore'
 import { useUserStore } from '@/store/userStore'
 import { routeAccessStatus } from '@/router/routeAccess'
 import { reloadCurrentPage, routeLoadError } from '@/router/routeLoadRecovery'
-import Forbidden from '@/views/Forbidden.vue'
+import Forbidden from '@/standard/account/forbidden/page.vue'
 import AppLoadingElapsed from '@/components/AppLoadingElapsed.vue'
 
 const route = useRoute()

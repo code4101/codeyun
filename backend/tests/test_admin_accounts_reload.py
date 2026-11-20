@@ -156,4 +156,4 @@ def test_single_route_owner_and_stable_internal_query():
     assert len(empty.routes) == count
     source = (Path(__file__).resolve().parents[1] / 'core/fanxiu/catalog/cultivation_documents.py').read_text(encoding='utf-8')
     assert 'from backend.core.access.account_management import list_accounts' in source
-    assert 'from backend.api.admin import' not in source
+    assert 'from backend.api.routes.admin.admin import' not in source

@@ -9,7 +9,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
-from backend.api import codex_sessions as codex, device_entries as entries
+from backend.api.routes.codex import codex_sessions as codex
+from backend.api.routes.devices import device_entries as entries
 from backend.core.codex.sessions import CodexCacheRefreshBusyError, CodexCacheSourceChangedError
 from backend.models import UserDevice
 

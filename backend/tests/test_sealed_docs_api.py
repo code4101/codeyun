@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from backend.api import sealed_docs as sealed_docs_api
-from backend.core import sealed_docs as service
+from backend.api.routes.resources import sealed_docs as sealed_docs_api
+from backend.core.resources import sealed_docs as service
 from backend.core.access.auth import create_user_access_token
 from backend.core.access.service_tokens import (
     SERVICE_SCOPE_OCR_PREDICT,

@@ -221,7 +221,7 @@ def test_attendance_or_missing_pagination_does_not_open_snapshot_storage():
 
 
 def test_legacy_imports_share_functions_dto_and_single_cache_owner():
-    from backend.api import note_sheets as api
+    from backend.api.routes.notes import note_sheets as api
     for name in ("get_cached_sheet_document_json", "is_sheet_page_snapshot_enabled",
                  "invalidate_sheet_page_snapshots", "get_sheet_page_snapshot", "store_sheet_page_snapshot"):
         assert getattr(api, "_" + name) is getattr(cache, name), name

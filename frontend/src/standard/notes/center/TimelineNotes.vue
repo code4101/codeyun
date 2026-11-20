@@ -65,8 +65,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useNoteDetailsSource } from './noteDetailsWorkspace';
 import { buildScanNoteProgramRequest, createIncludeAllProgram, useNoteStore, type NoteNode } from '@/api/notes';
-import { ensureNoteTypePaletteLoaded, getNodeTheme, getNodeTypeConfig, getNoteFormConfig } from '@/utils/nodeConfig';
-import { adaptiveTimelineLanes, denseTimelineWindow, labelTimelineTicks, layoutTimeline, splitTimelineTracks, timelineTrackHeight } from '@/utils/noteTimeline';
+import { ensureNoteTypePaletteLoaded, getNodeTheme, getNodeTypeConfig, getNoteFormConfig } from '@/features/notes/nodeConfig';
+import { adaptiveTimelineLanes, denseTimelineWindow, labelTimelineTicks, layoutTimeline, splitTimelineTracks, timelineTrackHeight } from '@/features/notes/noteTimeline';
 
 const props = defineProps<{ tabId: string; active?: boolean }>();
 const store = useNoteStore();

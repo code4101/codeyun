@@ -134,7 +134,7 @@
 import { ref, onMounted, computed } from 'vue';
 import { ElMessage } from 'element-plus';
 import { ArrowDown, ArrowUp, QuestionFilled } from '@element-plus/icons-vue';
-import UniversalNoteEditor from '@/components/UniversalNoteEditor.vue';
+import UniversalNoteEditor from '@/features/notes/components/UniversalNoteEditor.vue';
 import {
   getFanxiuChars,
   updateFanxiuChar,
@@ -149,7 +149,7 @@ import {
   NOTE_KIND_FANXIU_CHAR,
   NOTE_LIFECYCLE_STAGE_DEFAULT,
   NOTE_WEIGHT_MODE_LINEAR
-} from '@/utils/noteSemantics';
+} from '@/features/notes/noteSemantics';
 
 const userStore = useUserStore();
 const noteStore = useNoteStore();

@@ -4,12 +4,12 @@ const { showWorkbench } = useUiPresentation()
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, shallowReactive, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { buildStandaloneRouteLocation } from '@/router/standalone'
-import ReaderSettingsPanel from '@/standard/pdf/library/ReaderSettingsPanel.vue'
-import { LIBRARY_READER_THEME_OPTIONS, type LibraryReaderTheme } from '@/standard/pdf/library/readerTheme'
+import ReaderSettingsPanel from '@/features/reader/ReaderSettingsPanel.vue'
+import { LIBRARY_READER_THEME_OPTIONS, type LibraryReaderTheme } from '@/features/reader/readerTheme'
 import GalleryTool from './GalleryTool.vue'
 import type { GallerySnapshot, GalleryCommand, GalleryCanvasDrag, GalleryDrop } from './gallery'
 import NodeDetailsTool from './NodeDetailsTool.vue'
-import NoteDocAccessDialog from '@/components/NoteDocAccessDialog.vue'
+import NoteDocAccessDialog from '@/features/notes/components/NoteDocAccessDialog.vue'
 import DocumentGraphLinks from './DocumentGraphLinks.vue'
 import TodoPanel from './TodoPanel.vue'
 import GraphShareDialog from './GraphShareDialog.vue'
@@ -31,7 +31,7 @@ import { graphResourceTree } from './resourceTree'
 import { canManageResource, canMoveResource, resourceDestination } from './resourceOperations'
 
 // Generic owner-global queue, shared with the standalone document page; loaded only when the pane opens.
-const AgentTaskQueue = defineAsyncComponent(() => import('@/components/agent-tasks/AgentTaskQueue.vue'))
+const AgentTaskQueue = defineAsyncComponent(() => import('@/features/agent-tasks/AgentTaskQueue.vue'))
 const library = createGraphLibrary()
 const editorKey = ref('')
 const graphStorage = library.storage

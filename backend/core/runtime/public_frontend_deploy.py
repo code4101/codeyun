@@ -846,7 +846,7 @@ def benchmark_public_frontend_build(*, include_legacy: bool = True, probes: tupl
                     previous_compression = capture_frontend_compression(_dist_dir()) if profile == 'candidate' else None
                     with _step(row, 'build'):
                         with _log_path().open('ab') as output:
-                            run_quiet(node_script_command(ROOT_DIR / 'scripts/benchmark_frontend_build.mjs', profile, str(probe)),
+                            run_quiet(node_script_command(ROOT_DIR / 'scripts/deploy/benchmark_frontend_build.mjs', profile, str(probe)),
                                       cwd=str(_frontend_dir()), env=env, stdout=output, stderr=subprocess.STDOUT,
                                       check=True, timeout=360)
                     restored = profile == 'candidate' and probe == 0

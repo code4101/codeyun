@@ -261,7 +261,8 @@ def test_transient_credentials_stay_in_single_process_worker(dependencies, monke
 
 
 def test_legacy_exports_refer_to_the_single_service_and_contracts():
-    from backend.api import device_entries, git_tools
+    from backend.api.routes.devices import device_entries
+    from backend.api.routes.ai import git_tools
     from backend.core.ai import git_contracts
     from backend.core.devices import http_proxy
 

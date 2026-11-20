@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
-from backend.api import desktop_windows as api
+from backend.api.routes.devices import desktop_windows as api
 from backend.core.devices import window_stream as streams
 
 

@@ -8,6 +8,13 @@ import { parse, compileScript } from '@vue/compiler-sfc'
 import { JSDOM } from 'jsdom'
 
 const dom = new JSDOM('<body><div id="app"></div></body>', { url: 'http://localhost/' })
+// Native browsers reflect this boolean property; JSDOM otherwise renders inert="false".
+if (!('inert' in dom.window.HTMLElement.prototype)) {
+  Object.defineProperty(dom.window.HTMLElement.prototype, 'inert', {
+    get() { return this.hasAttribute('inert') },
+    set(value) { this.toggleAttribute('inert', Boolean(value)) },
+  })
+}
 for (const key of ['window', 'document', 'Element', 'HTMLElement', 'SVGElement', 'Node', 'localStorage']) globalThis[key] = dom.window[key]
 globalThis.ResizeObserver = class { observe() {} disconnect() {} }
 globalThis.requestAnimationFrame = () => 0
@@ -34,6 +41,7 @@ const mocks = {
   editor: `import {h} from 'vue'; export const control={fail:false,flushes:0,downloads:0,command:null,presented:true,hold:null}; export default {props:['documentId','storage','title'],setup(p,{expose,emit}){control.command=value=>emit('command',value);control.saved=value=>emit('saved',value);control.references=[];control.persist=()=>p.storage.write(p.documentId,p.title,new Uint8Array([1]),0);expose({isPresented:()=>control.presented,setReference(id,value){control.references.push([id,value])},refreshMenu(){},executeMenu(){},focusAuxiliary(){},closeAuxiliary(){},flush:async()=>{control.flushes++; if(control.hold)await control.hold; if(control.fail)throw new Error('save failed')},flushBeforeLeave:async()=>{if(!control.presented)return; control.flushes++; if(control.hold)await control.hold; if(control.fail)throw new Error('save failed')},exportDocument(){control.downloads++}});return()=>h('div',{'data-editor':p.documentId},'canvas')}};`,
 }
 const compiled = await build({
+  loader: { '.png': 'dataurl' },
  stdin:{contents:`export {default as Page} from './src/plugins/modules/project-graph/GraphWorkspace.vue'; export {control} from 'editor-mock'; export {route} from 'vue-router'; export {portableCalls,docs,listCalls,nodeDocumentCalls} from './storage';`,resolveDir:frontend},bundle:true,write:false,format:'esm',platform:'node',
  plugins:[{name:'graph-test',setup(builder){
   builder.onResolve({filter:/\/WorkspaceMenu\.vue$/},()=>({namespace:'mock',path:'menu'}))

@@ -735,7 +735,7 @@ def update_device_file_weight(
 
 def canonicalize_tiered_media_path(absolute_path: str | None) -> str | None:
     """Resolve local storage aliases using installed plugin policies."""
-    from backend.plugins.extensions import plugin_values
+    from backend.core.plugins.extensions import plugin_values
 
     return next((key for key in plugin_values("canonicalize_tiered_media_path", absolute_path) if key), None)
 

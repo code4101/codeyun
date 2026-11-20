@@ -487,7 +487,7 @@ def fetch_publication(reference: dict[str, Any], cache: dict[str, Any]) -> tuple
 def _translate_batch(items: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
     if not items:
         return {}
-    from backend.core.system_ai_resources import resolve_system_ai_resource
+    from backend.core.ai.system_resources import resolve_system_ai_resource
     from backend.db import engine
 
     with Session(engine) as session:

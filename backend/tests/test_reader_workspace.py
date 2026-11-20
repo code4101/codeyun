@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
-from backend.api.reader_workspace import router
+from backend.api.routes.library.reader_workspace import router
 from backend.core.access.auth import get_optional_current_user_from_token
 from backend.db import get_session
 from backend.models import User, ResourceIdentity, LibraryBookAsset

@@ -44,7 +44,7 @@ import { setSubWindowOpenMode } from '@/core/subWindowOpen';
 import { openBrowserSettings } from './browserSettings';
 import { FollowingControllerUtils, SelectionDetailsService, configureDetails, detailsEnabled, configureDetailsAccess, retainDetailsTarget, setNodeReference, updateNodeDetails } from './selectionDetails';
 import { ObjectCollaboration } from './collaboration';
-import { LAZY_SNAPSHOT_MS, lazyOpen } from '../../../frontend/src/collaboration/lazyOpen';
+import { LAZY_SNAPSHOT_MS, lazyOpen } from '../../../frontend/src/features/collaboration/lazyOpen';
 import { BodyPreviewRenderer } from './bodyPreviewRenderer';
 import { loadDetailsMarkdown } from './lazyDetails';
 import { subscribeBodyPreview } from './bodyPreviewSettings';

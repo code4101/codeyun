@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from backend.api.fanxiu_instrumentation import router
+from backend.api.routes.fanxiu.fanxiu_instrumentation import router
 
 
 def register(app: FastAPI) -> None:

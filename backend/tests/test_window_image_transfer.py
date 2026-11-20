@@ -8,7 +8,7 @@ from PIL import Image
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.api import desktop_windows as api
+from backend.api.routes.devices import desktop_windows as api
 from backend.core.devices import window_projection as projection
 
 

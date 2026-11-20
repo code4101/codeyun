@@ -159,8 +159,8 @@ class ResourceLease:
                 '不得另行申请同一资源。每个GUI动作前通过下列CLI的check核验持有权；'
                 'check失败或任务中断立即停止GUI。默认5分钟有效，仅剩余时间<=60秒且>0时，'
                 '若仍需操作由你显式调用renew，将原到期时间延长5分钟。禁止后台自动续租。'
-                f'核验命令：uv run python scripts/resource_lease.py check --resource {self.resource} --token {self.token}。'
-                f'续期命令：uv run python scripts/resource_lease.py renew --resource {self.resource} --token {self.token}。此CLI只管理锁，不执行GUI；'
+                f'核验命令：uv run python scripts/runtime/resource_lease.py check --resource {self.resource} --token {self.token}。'
+                f'续期命令：uv run python scripts/runtime/resource_lease.py renew --resource {self.resource} --token {self.token}。此CLI只管理锁，不执行GUI；'
                 '锁命令是允许的基础设施操作。结束后由工程释放租约。')
 
 

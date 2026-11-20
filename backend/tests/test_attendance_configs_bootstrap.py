@@ -1,6 +1,6 @@
 from sqlmodel import Session, SQLModel, create_engine
 
-from backend.api import attendance as attendance_api
+from backend.api.routes.attendance import attendance as attendance_api
 from backend.models import AttendanceAccountAsset, User, UserDevice
 
 

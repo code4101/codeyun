@@ -78,7 +78,7 @@ def test_concurrent_refresh_fetches_once(tmp_path):
 
 
 def test_http_base_conversion_and_initial_background_fill(tmp_path, monkeypatch):
-    from backend.api import exchange_rates as api
+    from backend.api.routes.reference_data import exchange_rates as api
     store = ExchangeRateStore(tmp_path / 'rates.json', fetch=rows)
     monkeypatch.setattr(api, 'exchange_rate_store', lambda: store)
     monkeypatch.setattr(api, 'get_exchange_rates', store.snapshot)

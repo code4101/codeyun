@@ -16,7 +16,7 @@ from pyxllib.prog.schedule_policy import compute_next_trigger_at, schedule_polic
 from backend.core.agents.contracts import AgentDispatch as CodexDispatch, AgentTaskRequest as CodexEscalationRequest
 from backend.core.agents.dispatch import inspect_agent_dispatch as inspect_codex_dispatch
 from backend.core.agents.dispatch import dispatch_agent_task as escalate_to_codex
-from backend.core.ai_quota_refresh import AI_QUOTA_REFRESH_TASK_KEY, HAHAMODEL_BALANCE_TASK_KEY
+from backend.core.ai.quota_refresh import AI_QUOTA_REFRESH_TASK_KEY, HAHAMODEL_BALANCE_TASK_KEY
 from backend.core.runtime.desktop_layout import DESKTOP_LAYOUT_TASK_KEY, DESKTOP_LAYOUT_JOB_TYPE
 from backend.core.jobs.executor import background_task_queue
 from backend.core.jobs.local_runtime import find_active_local_job_run, submit_local_job
@@ -26,7 +26,7 @@ from backend.core.codex.weekly_quota import (
     CODEX_WEEKLY_QUOTA_TASK_KEY,
     collect_codex_weekly_quota_snapshot,
 )
-from backend.core.dp_browser_tab_cleanup import (
+from backend.core.devices.dp_browser_tab_cleanup import (
     DP_BROWSER_TAB_CLEANUP_TASK_KEY,
     run_dp_browser_tab_cleanup,
 )
@@ -35,7 +35,7 @@ from backend.core.attendance.course_completion import (
     COURSE_COMPLETION_TASK_KEY,
     enqueue_attendance_course_completion_job,
 )
-from backend.core.fanxiu_wechat_reminder import (
+from backend.core.fanxiu.wechat_reminder import (
     FANXIU_WECHAT_BOSS_REMINDER_RUN_TIME,
     FANXIU_WECHAT_BOSS_REMINDER_TASK_KEY,
     FANXIU_WECHAT_SHENGZU_REMINDER_RUN_TIME,
@@ -48,7 +48,7 @@ from backend.core.runtime.public_frontend_deploy import (
     PUBLIC_FRONTEND_DEPLOY_TASK_KEY,
     run_public_frontend_deploy_check,
 )
-from backend.core.sealed_docs import SEALED_DOCS_CLEANUP_JOB_TYPE, SEALED_DOCS_CLEANUP_TASK_KEY
+from backend.core.resources.sealed_docs import SEALED_DOCS_CLEANUP_JOB_TYPE, SEALED_DOCS_CLEANUP_TASK_KEY
 from backend.core.library.ruanyf_weekly_excerpt_book import (
     RUANYF_WEEKLY_EXCERPT_BOOK_RUN_TIME,
     RUANYF_WEEKLY_EXCERPT_BOOK_TASK_KEY,
@@ -63,7 +63,7 @@ from backend.core.settings import get_settings
 from backend.core.messaging.wechat_unread_cleanup import TASK_KEY as WECHAT_UNREAD_TASK_KEY, RUN_TIME as WECHAT_UNREAD_RUN_TIME, enqueue_unread_cleanup
 from backend.core.notes.weekly_scheduler import RUANYF_WEEKLY_TASK_NAME, enqueue_ruanyf_weekly_note_job
 from backend.core.notes.maintenance import NOTE_MAINTENANCE_TASK_KEY, enqueue_note_maintenance
-from backend.core.xiaoe_incremental_job import (
+from backend.core.xiaoe.incremental_job import (
     XIAOE_INCREMENTAL_UPDATE_RUN_TIME,
     XIAOE_INCREMENTAL_UPDATE_TASK_KEY,
     XIAOE_INCREMENTAL_UPDATE_WEEKDAYS,
@@ -71,13 +71,13 @@ from backend.core.xiaoe_incremental_job import (
 )
 from backend.models import AppSetting
 from backend.core.reference_data.exchange_rates import TASK_KEY as EXCHANGE_RATES_TASK_KEY
-from backend.plugins.extensions import plugin_values
+from backend.core.plugins.extensions import plugin_values
 
 
 TaskAction = Callable[[], Any]
-from backend.core.chan_transcription import TASK_KEY as CHAN_TRANSCRIPTION_TASK_KEY, enqueue_chan_transcription
-from backend.core.video_study_ocr_jobs import TASK_KEY as VIDEO_STUDY_OCR_TASK_KEY, enqueue_video_study_ocr
-from backend.core.video_study_subscriptions import TASK_KEY as VIDEO_SUBSCRIPTIONS_TASK_KEY, enqueue_subscription_check
+from backend.core.video.chan_transcription import TASK_KEY as CHAN_TRANSCRIPTION_TASK_KEY, enqueue_chan_transcription
+from backend.core.video.ocr_jobs import TASK_KEY as VIDEO_STUDY_OCR_TASK_KEY, enqueue_video_study_ocr
+from backend.core.video.subscriptions import TASK_KEY as VIDEO_SUBSCRIPTIONS_TASK_KEY, enqueue_subscription_check
 CODEX_DIARY_RUN_TIME = "00:10"
 ATTENDANCE_SUMMARY_RUN_TIME = "00:00"
 STORAGE_ANALYSIS_RUN_TIME = "01:00"

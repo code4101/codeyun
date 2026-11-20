@@ -5,7 +5,7 @@ import pytest
 from fastapi import HTTPException
 from sqlmodel import Session
 
-from backend.api import pdf_documents
+from backend.api.routes.library import pdf_documents
 from backend.core.library import pdf_ocr, pdf_outline
 from backend.models import PdfPageNote
 from backend.tests.test_pdf_bookshelf_sharing import _engine, _seed_shared_shelf

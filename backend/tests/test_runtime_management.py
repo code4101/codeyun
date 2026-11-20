@@ -450,7 +450,7 @@ def test_serialize_codeyun_watchdog_service_item_uses_lightweight_process_status
             "interval_seconds": 60,
             "backend_url": "http://127.0.0.1:8000/api/health",
             "frontend_url": "http://127.0.0.1:5173/",
-            "script_path": "scripts/codeyun_watchdog.py",
+            "script_path": "scripts/runtime/codeyun_watchdog.py",
             "cwd": "",
             "log_path": "",
             "process_count": 1,

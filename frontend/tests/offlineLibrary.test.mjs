@@ -57,7 +57,7 @@ async function fixtures(page, state) {
 }
 async function download(page, target) {
   return page.evaluate(async target => {
-    const { downloadOfflineBook } = await import('/src/offline-library/download.ts')
+    const { downloadOfflineBook } = await import('/src/features/reader/offline/download.ts')
     const saved = await downloadOfflineBook(target, message => { window.lastDownloadStatus = message })
     return { key: saved.key, bytes: saved.bytes, sections: saved.sections.length }
   }, target)
@@ -94,7 +94,7 @@ test('whole-book downloads survive airplane mode, new tabs, searches, images, no
     assert.ok(runtime.manifest.assets.length > 170)
     for (const url of runtime.manifest.assets) assert.ok(runtime.keys.includes(url), `Missing cached runtime ${url}`)
     const quotaResult = await page.evaluate(async key => {
-      const store = await import('/src/offline-library/store.ts')
+      const store = await import('/src/features/reader/offline/store.ts')
       const original = await store.readOfflineBook(key)
       const put = IDBObjectStore.prototype.put
       IDBObjectStore.prototype.put = function (...args) {
@@ -109,7 +109,7 @@ test('whole-book downloads survive airplane mode, new tabs, searches, images, no
     }, ebookResult.key)
     assert.deepEqual(quotaResult, { failed: true, title: '离线电子书验证', catalogue: '离线电子书验证' })
     await assert.rejects(page.evaluate(async () => {
-      const { downloadOfflineBook } = await import('/src/offline-library/download.ts')
+      const { downloadOfflineBook } = await import('/src/features/reader/offline/download.ts')
       const controller = new AbortController(); controller.abort()
       await downloadOfflineBook({ kind: 'ebook', id: 'cancelled-ebook' }, () => {}, controller.signal)
     }), /aborted|AbortError/i)
@@ -117,7 +117,7 @@ test('whole-book downloads survive airplane mode, new tabs, searches, images, no
     state.failImage = true
     await assert.rejects(download(page, { kind: 'ebook', id: 'fixture-ebook' }), /503/)
     await assert.rejects(download(page, { kind: 'ebook', id: 'broken-ebook' }), /503/)
-    assert.deepEqual(await page.evaluate(async () => (await (await import('/src/offline-library/store.ts')).listOfflineBooks()).map(b => b.title).sort()), ['离线 PDF 验证', '离线技能书验证', '离线电子书验证'].sort())
+    assert.deepEqual(await page.evaluate(async () => (await (await import('/src/features/reader/offline/store.ts')).listOfflineBooks()).map(b => b.title).sort()), ['离线 PDF 验证', '离线技能书验证', '离线电子书验证'].sort())
     state.failImage = false
     // IMPORTANT: offline validation has no fulfilled API mocks and HTTP cache
     // is disabled. Only the installed runtime and IndexedDB can satisfy reads.

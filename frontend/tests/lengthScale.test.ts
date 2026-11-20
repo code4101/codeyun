@@ -21,7 +21,7 @@ import {
   solveProportion,
   toMeters,
   toSuperscript,
-} from '../src/utils/lengthScale.ts'
+} from '../src/features/scale/lengthScale.ts'
 
 test('length units resolve by id, symbol, name and alias', () => {
   assert.equal(findLengthUnit('nm')?.id, 'nm')

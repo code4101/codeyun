@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from backend.api import pdf_documents
+from backend.api.routes.library import pdf_documents
 from backend.models import PdfDocument
 
 

@@ -3,7 +3,7 @@ from zipfile import ZipFile
 import pytest
 import yaml
 
-from scripts.package_clash_verge import APP_ID, build_portable_archive
+from scripts.deploy.package_clash_verge import APP_ID, build_portable_archive
 
 
 def test_portable_snapshot_preserves_subscriptions_and_excludes_host_history(tmp_path):

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 import httpx
 import pytest
 
-from backend.api.browser_diagnostics import router as static_router
+from backend.api.routes.runtime.browser_diagnostics import router as static_router
 from backend.core.access.auth import get_current_active_superuser, get_current_active_user
 from backend.core.runtime.browser_diagnostics import (
     BrowserDiagnostics, HEADER, install_browser_diagnostics,

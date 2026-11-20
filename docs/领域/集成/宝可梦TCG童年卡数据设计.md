@@ -115,7 +115,7 @@ variant_no > 1  -> catalog_no.variant_no
 ## 当前抓取脚本
 
 ```text
-uv run python scripts/download_pokemon_tcg_catalog.py
+uv run python scripts/games/download_pokemon_tcg_catalog.py
 ```
 
 常用参数：

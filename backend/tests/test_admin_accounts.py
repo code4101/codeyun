@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine, select
 
-from backend.api import admin_accounts as admin_api
+from backend.api.routes.admin import admin_accounts as admin_api
 from backend.core.access.auth import verify_password
 from backend.models import AppSetting, User
 

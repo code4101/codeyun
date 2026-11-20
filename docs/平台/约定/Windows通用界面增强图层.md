@@ -17,13 +17,13 @@
 ## 启动
 
 ```powershell
-uv run python scripts/windows_overlay.py
+uv run python scripts/runtime/windows_overlay.py
 ```
 
 停止：
 
 ```powershell
-uv run python scripts/windows_overlay.py --stop
+uv run python scripts/runtime/windows_overlay.py --stop
 ```
 
 默认场景文件和心跳文件位于系统临时目录的 `codeyun/windows-overlay-runtime/`，不会污染仓库。
@@ -33,7 +33,7 @@ uv run python scripts/windows_overlay.py --stop
 Chrome 打开 Prefab 英文论文后执行：
 
 ```powershell
-uv run python scripts/windows_overlay_translation_demo.py
+uv run python scripts/runtime/windows_overlay_translation_demo.py
 ```
 
 演示生产者通过 `PrintWindow` 获取不含遮挡窗口和 Overlay 的目标窗口原始帧，首次使用英文 OCR 提取论文标题并建立像素模板。中文标题使用透明背景显示在英文标题上方；后续滚动只运行轻量模板匹配，根据当前英文标题框重新计算中文标题相对坐标，不再反复做全页 OCR。标题滚出可见区、置信度不足、切换标签页、最小化或关闭 Chrome 后自动隐藏。
@@ -52,5 +52,5 @@ uv run python scripts/windows_overlay_translation_demo.py
 持续观察演示：
 
 ```powershell
-uv run python scripts/windows_overlay_translation_demo.py --watch
+uv run python scripts/runtime/windows_overlay_translation_demo.py --watch
 ```

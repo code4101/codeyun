@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ocrOutlineSections } from '../src/standard/pdf/resource-view/ocrOutlineSections.ts'
-import { trimReadingPage } from '../src/standard/pdf/resource-view/ocrSectionBoundary.ts'
+import { ocrOutlineSections } from '../src/standard/library/resource-view/ocrOutlineSections.ts'
+import { trimReadingPage } from '../src/standard/library/resource-view/ocrSectionBoundary.ts'
 
 const entries = [
   { id: 'parent', title: '6.4', page: 560, level: 1 },

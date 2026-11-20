@@ -20,7 +20,7 @@ def test_switch_only_changes_requested_profile(monkeypatch, tmp_path):
                     'fanxiu': {'main': resource, 'aux': None}}}
         assert json.loads(path.read_text(encoding='utf-8')) == expected
     before = path.read_bytes()
-    for business, resource in [('missing', 'cc'), ('fanxiu', 'ds'), ('attendance', 'codex')]:
+    for business, resource in [('missing', 'cc'), ('fanxiu', 'ds'), ('attendance', 'cc')]:
         with pytest.raises(ValueError):
             policy.set_business_agent(business, resource)
         assert path.read_bytes() == before

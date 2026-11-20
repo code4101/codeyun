@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.api import fanxiu as fanxiu_api
+from backend.api.routes.fanxiu import fanxiu as fanxiu_api
 from backend.core.fanxiu.behavior_tree import kernel_scheduler as bt
 from backend.core.fanxiu.behavior_tree import jupyter_kernel as jupyter_kernel_core
 from backend.core.fanxiu.behavior_tree.kernel import FanxiuKernel
@@ -720,7 +720,7 @@ def _patch_fanxiu_bt_kernel(monkeypatch, fanxiu_bt, calls):
 
 
 def test_fanxiu_bt_task_compiles_to_kernel_cell(monkeypatch):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     calls = []
     _patch_fanxiu_bt_kernel(monkeypatch, fanxiu_bt, calls)
@@ -739,7 +739,7 @@ def test_fanxiu_bt_task_compiles_to_kernel_cell(monkeypatch):
 
 
 def test_fanxiu_bt_go_scene_accepts_hash_scene_id(monkeypatch):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     calls = []
     _patch_fanxiu_bt_kernel(monkeypatch, fanxiu_bt, calls)
@@ -767,7 +767,7 @@ def test_fanxiu_bt_go_scene_accepts_hash_scene_id(monkeypatch):
 
 
 def test_fanxiu_bt_cell_is_canonical_and_waits_by_default(monkeypatch):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     calls = []
     _patch_fanxiu_bt_kernel(monkeypatch, fanxiu_bt, calls)
@@ -801,7 +801,7 @@ def test_fanxiu_bt_cell_is_canonical_and_waits_by_default(monkeypatch):
 
 
 def test_fanxiu_bt_idle_execution_annotation_error_does_not_block_other_due_tasks():
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     report = {
         "execution": {
@@ -847,7 +847,7 @@ def test_fanxiu_bt_idle_execution_annotation_error_does_not_block_other_due_task
 
 
 def test_fanxiu_bt_doctor_summary_reports_blocked_action_and_exit_code(monkeypatch, capsys):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     report = {
         "checked_at": "2026-06-15 05:10:00",
@@ -910,7 +910,7 @@ def test_fanxiu_bt_doctor_summary_reports_blocked_action_and_exit_code(monkeypat
 
 
 def test_fanxiu_bt_watch_doctor_writes_ndjson_and_returns_blocked(monkeypatch, tmp_path, capsys):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     output_path = tmp_path / "watch.ndjson"
     latest_path = output_path.with_suffix(".latest.json")
@@ -1002,7 +1002,7 @@ def test_fanxiu_bt_watch_doctor_writes_ndjson_and_returns_blocked(monkeypatch, t
 
 
 def test_fanxiu_bt_watch_doctor_stops_when_ok_no_due(monkeypatch, tmp_path):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     output_path = tmp_path / "watch-ok.ndjson"
     heartbeat_path = tmp_path / "doctor_watch_heartbeat.json"
@@ -1046,7 +1046,7 @@ def test_fanxiu_bt_watch_doctor_stops_when_ok_no_due(monkeypatch, tmp_path):
 
 
 def test_fanxiu_bt_watch_doctor_dispatches_run_due_as_one_external_cell(monkeypatch, tmp_path):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     output_path = tmp_path / "watch-auto.ndjson"
     heartbeat_path = tmp_path / "doctor_watch_heartbeat.json"
@@ -1122,7 +1122,7 @@ def test_fanxiu_bt_watch_doctor_dispatches_run_due_as_one_external_cell(monkeypa
 
 
 def test_fanxiu_bt_due_snapshot_key_changes_after_terminal_attempt():
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     before = {
         "scheduler": {
@@ -1155,7 +1155,7 @@ def test_fanxiu_bt_due_snapshot_key_changes_after_terminal_attempt():
 
 
 def test_fanxiu_bt_watch_doctor_wakes_early_when_blocked_annotation_changes(monkeypatch, tmp_path):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     output_path = tmp_path / "watch-annotation-change.ndjson"
     heartbeat_path = tmp_path / "doctor_watch_heartbeat.json"
@@ -1278,7 +1278,7 @@ def test_fanxiu_bt_watch_doctor_wakes_early_when_blocked_annotation_changes(monk
 
 
 def test_fanxiu_bt_watch_sleeps_until_exact_next_trigger(monkeypatch):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     report = {
         "scheduler": {
@@ -1303,7 +1303,7 @@ def test_fanxiu_bt_watch_sleeps_until_exact_next_trigger(monkeypatch):
 
 
 def test_fanxiu_bt_watch_wakes_when_scheduler_files_change(monkeypatch):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     report = {"scheduler": {"scheduled_tasks": []}, "maintenance": {"severity": "ok"}}
     sleeps: list[float] = []
@@ -1322,7 +1322,7 @@ def test_fanxiu_bt_watch_wakes_when_scheduler_files_change(monkeypatch):
 
 
 def test_fanxiu_bt_watch_wakes_as_soon_as_busy_kernel_becomes_idle(monkeypatch):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     report = {
         "kernel": {"execution_state": "busy"},
@@ -1345,7 +1345,7 @@ def test_fanxiu_bt_watch_wakes_as_soon_as_busy_kernel_becomes_idle(monkeypatch):
 
 
 def test_fanxiu_bt_watch_doctor_does_not_auto_run_due_when_blocked(monkeypatch, tmp_path):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     output_path = tmp_path / "watch-blocked.ndjson"
     heartbeat_path = tmp_path / "doctor_watch_heartbeat.json"
@@ -1401,7 +1401,7 @@ def test_fanxiu_bt_watch_doctor_does_not_auto_run_due_when_blocked(monkeypatch, 
 
 
 def test_fanxiu_bt_watch_doctor_forces_screenshot_when_blocked(monkeypatch, tmp_path):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     output_path = tmp_path / "watch-blocked-screenshot.ndjson"
     heartbeat_path = tmp_path / "doctor_watch_heartbeat.json"
@@ -1467,7 +1467,7 @@ def test_fanxiu_bt_watch_doctor_forces_screenshot_when_blocked(monkeypatch, tmp_
 
 
 def test_fanxiu_bt_watch_doctor_accepts_explicit_latest_json(monkeypatch, tmp_path):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     output_path = tmp_path / "watch.ndjson"
     latest_path = tmp_path / "nested" / "latest.json"
@@ -1517,7 +1517,7 @@ def test_fanxiu_bt_watch_doctor_accepts_explicit_latest_json(monkeypatch, tmp_pa
 
 
 def test_fanxiu_bt_ensure_watch_doctor_skips_when_heartbeat_recent(monkeypatch, tmp_path, capsys):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     heartbeat_path = tmp_path / "doctor_watch_heartbeat.json"
     stable_latest_path = tmp_path / "doctor_watch_latest.json"
@@ -1556,7 +1556,7 @@ def test_fanxiu_bt_ensure_watch_doctor_skips_when_heartbeat_recent(monkeypatch, 
 
 
 def test_fanxiu_bt_ensure_watch_doctor_replaces_recent_heartbeat_without_code_signature(monkeypatch, tmp_path, capsys):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     class FakeProcess:
         pid = 654
@@ -1595,7 +1595,7 @@ def test_fanxiu_bt_ensure_watch_doctor_replaces_recent_heartbeat_without_code_si
 
 
 def test_fanxiu_bt_ensure_watch_doctor_starts_when_heartbeat_stale(monkeypatch, tmp_path, capsys):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     class TempRoot:
         def __call__(self, *parts):
@@ -1667,7 +1667,7 @@ def test_fanxiu_bt_ensure_watch_doctor_starts_when_heartbeat_stale(monkeypatch, 
 
 
 def test_fanxiu_bt_doctor_maintenance_reports_blocking_annotation_action():
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     report = {
         "execution": {"status": "idle", "phase": "scheduler_blocked", "message": "检测到游戏公告遮挡"},
@@ -1718,7 +1718,7 @@ def test_fanxiu_bt_doctor_maintenance_reports_blocking_annotation_action():
 
 
 def test_fanxiu_bt_doctor_maintenance_blocks_execution_annotation_error():
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     error = (
         "日常_灵塔：当前不在可识别的世界或日常页，且无法通过场景图恢复到 #69："
@@ -1751,7 +1751,7 @@ def test_fanxiu_bt_doctor_maintenance_blocks_execution_annotation_error():
 
 
 def test_fanxiu_bt_doctor_classifies_unreachable_scene_path_as_annotation_issue():
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     error = "go_scene(34) 失败：无法从当前#395找到可达#34的路径，请检查标注shape。"
     report = {
@@ -1780,7 +1780,7 @@ def test_fanxiu_bt_doctor_classifies_unreachable_scene_path_as_annotation_issue(
 
 
 def test_fanxiu_bt_doctor_does_not_globally_block_unrelated_due_task():
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     old_error = (
         "日常_挑战仙缘：无法通过场景图跳转到 #69："
@@ -1820,7 +1820,7 @@ def test_fanxiu_bt_doctor_does_not_globally_block_unrelated_due_task():
 
 
 def test_fanxiu_bt_doctor_maintenance_reports_daily_audit_visual_incomplete():
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     report = {
         "execution": {"status": "idle", "phase": "idle", "message": "idle"},
@@ -1868,7 +1868,7 @@ def test_fanxiu_bt_doctor_maintenance_reports_daily_audit_visual_incomplete():
 
 
 def test_fanxiu_bt_doctor_maintenance_ignores_stale_daily_audit_visual_incomplete():
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     report = {
         "execution": {"status": "idle", "phase": "idle", "message": "idle"},
@@ -1908,7 +1908,7 @@ def test_fanxiu_bt_doctor_maintenance_ignores_stale_daily_audit_visual_incomplet
 
 
 def test_fanxiu_bt_doctor_maintenance_distinguishes_blocked_due_from_old_success():
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     report = {
         "execution": {"status": "idle", "phase": "scheduler_blocked", "message": "检测到游戏公告遮挡"},
@@ -1946,7 +1946,7 @@ def test_fanxiu_bt_doctor_maintenance_distinguishes_blocked_due_from_old_success
 
 
 def test_fanxiu_bt_doctor_ignores_reward_popup_words_without_context(tmp_path, monkeypatch):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     class FakeRunner:
         def _ocr_lines(self, frame):
@@ -1978,7 +1978,7 @@ def test_fanxiu_bt_doctor_ignores_reward_popup_words_without_context(tmp_path, m
 
 
 def test_fanxiu_bt_doctor_reports_game_announcement_blocker(tmp_path, monkeypatch):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     class FakeRunner:
         def _ocr_lines(self, frame):
@@ -2024,7 +2024,7 @@ def test_fanxiu_bt_doctor_reports_game_announcement_blocker(tmp_path, monkeypatc
 
 
 def test_fanxiu_bt_doctor_reports_dungeon_purchase_blocker(tmp_path, monkeypatch):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     class FakeRunner:
         def _ocr_lines(self, frame):
@@ -2077,7 +2077,7 @@ def test_fanxiu_bt_doctor_reports_dungeon_purchase_blocker(tmp_path, monkeypatch
 
 
 def test_fanxiu_bt_doctor_does_not_infer_game_announcement_action_from_jump_target(tmp_path, monkeypatch):
-    import scripts.fanxiu_bt as fanxiu_bt
+    import scripts.fanxiu.fanxiu_bt as fanxiu_bt
 
     class FakeRunner:
         def _ocr_lines(self, frame):
@@ -2125,15 +2125,15 @@ def test_fanxiu_bt_doctor_does_not_infer_game_announcement_action_from_jump_targ
 def test_runtime_management_does_not_import_fanxiu_api_directly():
     source = Path("backend/core/context/management.py").read_text(encoding="utf-8")
 
-    assert "from backend.api.fanxiu import" not in source
-    assert "backend.api.fanxiu" not in source
+    assert "from backend.api.routes.fanxiu.fanxiu import" not in source
+    assert "backend.api.routes.fanxiu.fanxiu" not in source
 
 
 def test_core_behavior_tree_executor_does_not_import_fanxiu_api_directly():
     source = Path("backend/core/fanxiu/data_annotation/behavior_tree_executor.py").read_text(encoding="utf-8")
 
     assert "from backend.api import fanxiu" not in source
-    assert "backend.api.fanxiu" not in source
+    assert "backend.api.routes.fanxiu.fanxiu" not in source
 
 
 def test_core_behavior_tree_executor_db_engine_is_lazy_loaded():
@@ -2179,7 +2179,7 @@ def test_fanxiu_api_import_does_not_load_behavior_tree_executor_module():
     code = "\n".join(
         [
             "import sys",
-            "import backend.api.fanxiu as fanxiu",
+            "import backend.api.routes.fanxiu.fanxiu as fanxiu",
             "assert 'backend.core.fanxiu.data_annotation.behavior_tree_executor' not in sys.modules",
             "assert type(fanxiu._BEHAVIOR_TREE_EXECUTOR).__name__ == '_BehaviorTreeExecutorProxy'",
         ]

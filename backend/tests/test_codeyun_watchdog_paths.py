@@ -4,7 +4,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from backend.core import runtime_management
+from backend.core.runtime import management as runtime_management
 from backend.core.runtime import codeyun_watchdog
 
 
@@ -51,7 +51,7 @@ def test_codeyun_watchdog_status_can_skip_related_process_details(monkeypatch):
             pid=123,
             parent_pid=99,
             name="pythonw.exe",
-            cmdline="pythonw scripts/codeyun_watchdog.py --loop",
+            cmdline="pythonw scripts/runtime/codeyun_watchdog.py --loop",
             started_at=1.0,
         ),
     )

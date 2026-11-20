@@ -1,4 +1,4 @@
-import { equal, type Objects } from '../../../collaboration/objectState.ts'
+import { equal, type Objects } from '../../../features/collaboration/objectState.ts'
 import { graphReferences, placeGalleryObjects } from './gallery.ts'
 
 /** Portable canvas selection, distinct from the resource explorer's file clipboard. */

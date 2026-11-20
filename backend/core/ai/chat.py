@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 
 import requests
 
-from backend.core.opencode_usage import read_opencode_go_key
+from backend.core.ai.providers.opencode_usage import read_opencode_go_key
 from backend.core.agents.policy import load_config as load_agent_config, select_ds_route, read_official_ds_key
 from backend.core.services.launcher import run_quiet, run_quiet_inherited_console_tree_safe
 from backend.core.settings import ROOT_DIR, get_settings
@@ -362,7 +362,7 @@ def _split_command_line(command_line: str) -> list[str]:
 
 
 def _codex_tools_node_dir() -> Path:
-    return Path(__file__).resolve().parents[2] / "tools" / "node"
+    return ROOT_DIR / "tools" / "node"
 
 
 def _get_preferred_codex_command_candidates() -> list[Path]:

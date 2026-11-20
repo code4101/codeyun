@@ -9,7 +9,7 @@ import httpx
 import pymupdf
 from sqlmodel import Session
 from backend.db import engine
-from backend.core.system_ai_resources import resolve_system_ai_resource
+from backend.core.ai.system_resources import resolve_system_ai_resource
 from backend.core.paper_research.discovery import build_discovery_catalog
 from backend.core.paper_research.papers import sources
 from backend.core.paper_research.settings import get_settings

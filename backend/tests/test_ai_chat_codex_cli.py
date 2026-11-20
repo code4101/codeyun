@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
-from backend.api.ai_chat import _get_extra_providers, _resolve_runtime_provider_config
+from backend.api.routes.ai.ai_chat import _get_extra_providers, _resolve_runtime_provider_config
 from backend.core.ai.chat import (
     AiProviderConfig,
     CODEX_CLI_DEFAULT_MODEL,

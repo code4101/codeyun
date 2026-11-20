@@ -107,7 +107,8 @@ def test_inflight_note_write_commits_once_after_update(host,monkeypatch):
 
 def test_permission_providers_have_no_reverse_http_imports():
     from backend.core.library import resource_access,skill_book_access,reading_access
-    from backend.api import pdf_documents,skill_books
+    from backend.api.routes.library import pdf_documents
+    from backend.api.routes.library import skill_books
     assert pdf_documents._resolve_pdf_resource_access is resource_access.resolve_pdf_resource_access
     assert skill_books._get_local_skill_book_context is skill_book_access.get_local_skill_book_context
     for module in (resource_access,skill_book_access,reading_access):

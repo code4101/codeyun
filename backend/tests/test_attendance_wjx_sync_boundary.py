@@ -204,7 +204,7 @@ def test_status_commit_failure_uses_caller_rollback_and_recovers(session, monkey
 
 
 def test_legacy_exports_keep_all_document_and_sync_objects():
-    from backend.api import attendance
+    from backend.api.routes.attendance import attendance
     count = 0
     for node in ast.parse(Path(attendance.__file__).read_text(encoding="utf8")).body:
         if isinstance(node, ast.ImportFrom) and node.module in {

@@ -21,7 +21,7 @@ from backend.core.runtime.desktop_layout import DESKTOP_LAYOUT_TASK_KEY, DESKTOP
 from backend.core.ai.auto_git_commit import create_auto_git_commit_run, get_auto_git_commit_status
 from backend.core.notes.metadata_feedback import create_note_metadata_feedback_optimization_run, get_note_metadata_feedback_status
 from backend.core.fanxiu.client.slimming import FANXIU_SLIMMING_TASK_KEY, get_fanxiu_slimming_status
-from backend.core.fanxiu_wechat_reminder import FANXIU_WECHAT_BOSS_REMINDER_TASK_KEY, FANXIU_WECHAT_SHENGZU_REMINDER_TASK_KEY, get_fanxiu_wechat_reminder_status
+from backend.core.fanxiu.wechat_reminder import FANXIU_WECHAT_BOSS_REMINDER_TASK_KEY, FANXIU_WECHAT_SHENGZU_REMINDER_TASK_KEY, get_fanxiu_wechat_reminder_status
 
 
 class BackgroundTaskRead(BaseModel):

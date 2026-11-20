@@ -159,7 +159,7 @@ def test_shared_lock_allows_inflight_completion_and_prevents_duplicate_fetch(quo
 
 
 def test_legacy_exports_share_types_helpers_constants_and_lock():
-    from backend.api import eastmoney as api
+    from backend.api.routes.stock import eastmoney as api
     for name in (
         "EastmoneyCalculatorTradePayload", "EastmoneyCalculatorPayload", "EastmoneyCalculatorWorkspaceRequest",
         "EASTMONEY_CALCULATOR_TARGETS", "EASTMONEY_QUOTE_FIELDS", "EASTMONEY_CALCULATOR_QUOTE_PROVIDER",

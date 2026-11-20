@@ -647,12 +647,12 @@ import {
   type GalleryImage,
   type GallerySortProgram,
   type GalleryUrlVariant,
-} from '@/utils/imageGallery';
+} from '@/features/media/imageGallery';
 import { monitorPolledTask } from '@/utils/longTask';
 import {
   formatPreviewKindLabel,
   resolveCodeyunPreviewKind,
-} from '@/utils/filePreviewRegistry';
+} from '@/features/files/filePreviewRegistry';
 import {
   formatPathInput as formatSharedPathInput,
   isAbsolutePath,
@@ -660,7 +660,7 @@ import {
   isSameOrSubPath,
   normalizeComparablePath,
   normalizePathInput as normalizeSharedPathInput,
-} from '../shared/pathConstraints';
+} from '@/features/files/pathConstraints';
 
 const props = withDefaults(defineProps<{
   fixedDeviceId?: string;
@@ -706,9 +706,9 @@ const MAX_DEVICE_MEDIA_SCAN_LIMIT = 50000;
 const STREAMABLE_VIDEO_MIME_TYPES = new Set(['video/mp4', 'video/webm']);
 const STREAMABLE_VIDEO_EXTENSIONS = ['.mp4', '.webm'];
 const DEFAULT_BACKEND_SORT_PROGRAM = createDefaultGallerySortProgram();
-const AsyncGenericFileViewer = defineAsyncComponent(() => import('@/components/GenericFileViewer.vue'));
-const AsyncGallerySortProgramBar = defineAsyncComponent(() => import('@/components/GallerySortProgramBar.vue'));
-const AsyncImageGalleryWorkspace = defineAsyncComponent(() => import('@/components/ImageGalleryWorkspace.vue'));
+const AsyncGenericFileViewer = defineAsyncComponent(() => import('@/features/files/GenericFileViewer.vue'));
+const AsyncGallerySortProgramBar = defineAsyncComponent(() => import('@/features/media/components/GallerySortProgramBar.vue'));
+const AsyncImageGalleryWorkspace = defineAsyncComponent(() => import('@/features/media/components/ImageGalleryWorkspace.vue'));
 const AsyncStandardPagination = defineAsyncComponent(() => import('@/components/StandardPagination.vue'));
 
 const DIRECTORY_SORT_FIELD_OPTIONS: SortFieldOption[] = [

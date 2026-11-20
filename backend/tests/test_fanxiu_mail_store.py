@@ -32,9 +32,9 @@ from backend.core.fanxiu.mail.policy import (
 from backend.core.fanxiu.mail.runtime_sync import _runtime_rewards
 from backend.core.fanxiu.history_museum.packet_capture import mail_sync as fanxiu_mail_packet_sync
 from backend.core.fanxiu.history_museum.packet_capture import insight_worker as fanxiu_packet_insight_worker
-from backend.api import fanxiu as fanxiu_api
+from backend.api.routes.fanxiu import fanxiu as fanxiu_api
 from backend.models import FanxiuMailRecord
-from scripts.verify_fanxiu_mail_records import _missing_reward_field_names
+from scripts.fanxiu.verify_fanxiu_mail_records import _missing_reward_field_names
 
 
 def _session() -> Session:

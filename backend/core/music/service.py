@@ -6,7 +6,7 @@ unchanged (this is not a cross-process transaction lock). Engine executables,
 models and transcription scripts still belong to the external music-tools repo.
 Importing this module neither starts workers nor invokes engines. HTTPException
 is retained as the existing error contract; routing, authentication, multipart
-binding and FileResponse remain in backend.api.music_tools. Shared changes use
+binding and FileResponse remain in backend.api.routes.music.music_tools. Shared changes use
 staged publication; this module does not implement its own reload lifecycle.
 """
 from __future__ import annotations

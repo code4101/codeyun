@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from scripts.download_xiaoe_video_daemon import (
+from scripts.media.download_xiaoe_video_daemon import (
     _complete_page_metadata,
     _catalog_total_from_text,
     _cursor_reached_catalog_end,

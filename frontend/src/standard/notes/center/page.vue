@@ -39,7 +39,7 @@ import EditorTabs from '@/components/editor-workspace/EditorTabs.vue';
 import WorkspaceMenu from '@/components/editor-workspace/WorkspaceMenu.vue';
 import { dockWindowMenuItems, executeDockWindowCommand, type WorkspaceMenuItem } from '@/components/editor-workspace/workspaceMenu';
 import { useUserStore } from '@/store/userStore';
-import { NOTE_VIEW_CATALOG, noteWorkspaceOwner, noteWorkspaceStorageKey } from '@/utils/noteWorkspaceTabs';
+import { NOTE_VIEW_CATALOG, noteWorkspaceOwner, noteWorkspaceStorageKey } from '@/features/notes/noteWorkspaceTabs';
 import { markBootPerf, markBootPerfAsync } from '@/utils/bootPerf';
 import { asyncWorkspaceComponent } from './asyncWorkspaceComponent';
 

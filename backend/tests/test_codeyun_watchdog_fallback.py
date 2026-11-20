@@ -4,7 +4,7 @@ import argparse
 import os
 from pathlib import Path
 
-from scripts import codeyun_watchdog
+from scripts.runtime import codeyun_watchdog
 
 
 def _args(tmp_path: Path, **overrides):

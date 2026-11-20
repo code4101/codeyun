@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.api.volcano_princess import router
+from backend.api.routes.volcano_princess.volcano_princess import router
 from backend.core.volcano_princess.catalog import _read_catalog
 
 

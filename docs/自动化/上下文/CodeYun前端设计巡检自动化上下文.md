@@ -87,7 +87,7 @@ pending_or_skipped_ranges:
 - 自动修复：删除瑶池库存区第二个友好度摘要及其样式，净减 11 行、1 个常驻 UI 概念；9 项资源明细、任务表、阈值图和榜单信息保持不变。
 - 瑶池、Kernel 调度器、数据标注、MN 图片流、凡修邮件完成 `1440×1000`、`1180×900`、`820×1180` 三视口，根级横向溢出均为 0；Kernel 调度器固定游戏状态巡检/信息窗可见，MN 在 `2e738ebd` 后显示真实瀑布流，邮件 189 条真实记录可见。
 - `npm run typecheck --prefix frontend`、`npm run build --prefix frontend`、MN 专项通过；相关后端组合为 `92 passed / 4 failed / 1 warning`。dist 主入口只静态导入基础 vendor；生产 `/attendance-feedback/` 离开 loading，只加载 4 项自身/基础资源，无 PDF、编辑器、file-viewer、Handsontable、ECharts、worker/wasm 高风险局部 chunk。
-- 剩余门禁：邮件聚焦测试仍有 4 项失败；`tests/backend/test_pdf_documents_api.py` 仍因迁移符号 `v94_normalize_pdf_bookshelf_thickness_scale` 缺失在收集阶段失败。因此游标继续停在 `6421d183`。报告：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-08-06-frontend-design-2e738ebd/report.md`；截图：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-08-06-frontend-design-db54f36a/`。
+- 剩余门禁：邮件聚焦测试仍有 4 项失败；`backend/tests/integration/test_pdf_documents_api.py` 仍因迁移符号 `v94_normalize_pdf_bookshelf_thickness_scale` 缺失在收集阶段失败。因此游标继续停在 `6421d183`。报告：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-08-06-frontend-design-2e738ebd/report.md`；截图：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-08-06-frontend-design-db54f36a/`。
 
 ### 2026-08-05 · `1ed37788`（未闭环）
 
@@ -95,7 +95,7 @@ pending_or_skipped_ranges:
 - 入口与模型：资源榜只有灵装化道一种业务对象，真实选择发生在活动实例；邮件页的动态模型/数据库快照是实现机制而非用户决策事实；图书编辑继续复用阅读视图，MN 库存直接挂在来源入口。50944c73 重新引入了上一轮已经删除的唯一类型选择器，属于同一业务对象上的复杂度回退。
 - 自动修复：资源榜再次删除唯一选项类型下拉、恒定 `?activity=lingzhuang-huadao` 及路由同步，邮件页删除常驻技术数据源说明而保留 `?` 规则帮助。两页合计 3 行新增、69 行删除，净减 66 行、1 个常驻控件和 1 段常驻说明，没有新增 UI 概念。
 - `npm run typecheck --prefix frontend`、`npm run build --prefix frontend`、11 项前端专项通过；Fanxiu/图书/媒体聚焦 pytest 为 `139 passed / 9 failed / 1 warning`，9 项失败集中于当前未提交邮件链的 fixture/Schema 契约。dist 主入口只静态导入基础 vendor；生产 `/attendance-feedback/` 离开 shell loading，6 项资源中没有 PDF、编辑器、file-viewer、Handsontable、公式、ECharts、worker/wasm 高风险局部 chunk。
-- 剩余门禁：邮件聚焦测试、Runtime 真实状态和 MN 可见截图未闭环；`tests/backend/test_pdf_documents_api.py` 仍因迁移符号 `v94_normalize_pdf_bookshelf_thickness_scale` 缺失在收集阶段失败。因此游标继续停在 `6421d183`。报告与截图：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-08-05-frontend-design-1ed37788/`。
+- 剩余门禁：邮件聚焦测试、Runtime 真实状态和 MN 可见截图未闭环；`backend/tests/integration/test_pdf_documents_api.py` 仍因迁移符号 `v94_normalize_pdf_bookshelf_thickness_scale` 缺失在收集阶段失败。因此游标继续停在 `6421d183`。报告与截图：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-08-05-frontend-design-1ed37788/`。
 
 ### 2026-08-04 · `3f68d0e3`（未闭环）
 
@@ -104,7 +104,7 @@ pending_or_skipped_ranges:
 - 自动修复：删除资源榜唯一选项“灵装化道”下拉及恒定 `?activity=lingzhuang-huadao` 路由同步，`resource-ranking/page.vue` 净 1 行新增、42 行删除；活动实例、从游戏更新、强化现状、任务阈值/关系、个人榜与位面榜完整保留，UI 概念数下降 1。
 - 资源榜、虚天殿玩法榜、Runtime 完成 `1440×1000`、`1180×900`、`820×1180` 三视口；九组 `body/root` 横向溢出均为 0。资源榜类型下拉从 1 降为 0，玩法榜双选下拉保持 1；Runtime 游戏状态巡检为 1、“作业+”为 0。
 - `npm run typecheck --prefix frontend`、`npm run build --prefix frontend` 通过；Fanxiu 专项与权限组合为 `33 passed / 2 failed / 1 warning`，失败仍是匿名权限键清单历史事实漂移。dist 主入口只静态导入基础 vendor；生产 `/attendance-feedback/` 离开 shell loading且只加载 4 项自身/基础资源，无 PDF、编辑器、file-viewer、Handsontable、公式、ECharts、worker/wasm 高风险局部 chunk。
-- 剩余门禁：`tests/backend/test_pdf_documents_api.py` 仍因迁移符号 `v94_normalize_pdf_bookshelf_thickness_scale` 缺失在收集阶段失败；灵装关系图与旁边精确表格存在重复候选，但还承载样本趋势，需产品判断，不自动删除。因此游标继续停在 `6421d183`。报告与截图：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-08-04-frontend-design-3f68d0e3/`。
+- 剩余门禁：`backend/tests/integration/test_pdf_documents_api.py` 仍因迁移符号 `v94_normalize_pdf_bookshelf_thickness_scale` 缺失在收集阶段失败；灵装关系图与旁边精确表格存在重复候选，但还承载样本趋势，需产品判断，不自动删除。因此游标继续停在 `6421d183`。报告与截图：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-08-04-frontend-design-3f68d0e3/`。
 
 ### 2026-08-03 · `e5c090f9`（未闭环）
 
@@ -113,7 +113,7 @@ pending_or_skipped_ranges:
 - 自动修复：云梦排名从裸 `el-pagination` 收回 `StandardPagination`，能力和 UI 概念数不变，统一分页语法、位置与响应式行为；该修改在巡检收尾时被并行工作流纳入 `e5c090f9`。非空 `resource_strategy` 的人类可读语义尚未定义，不用新增解释区掩盖模型问题。
 - 云梦试剑和 Runtime 完成 `1440×1000`、`1180×900`、`820×1180` 三视口；页面级横向溢出均为 0，820px 云梦兑换表只在表内局部滚动约 195px。Runtime “游戏状态巡检”为 1、“作业+”为 0。Skill 手册阅读器完成真实 DOM 与溢出验证，但页签未接受视口覆盖，因此没有虚报三视口证据。
 - `npm run typecheck --prefix frontend`、`npm run build --prefix frontend`、云梦/Kernel 调度器/笔记专项 `19 passed`；dist 入口只静态导入基础 vendor，PDF、ECharts、编辑器仍为动态局部 chunk。生产 preview 离开 shell loading且无入口执行错误，但本机匿名权限投影返回 403，业务内容以登录态开发入口验证。
-- 剩余门禁：匿名权限键清单测试有 2 个历史事实漂移断言；`tests/backend/test_pdf_documents_api.py` 仍因迁移符号 `v94_normalize_pdf_bookshelf_thickness_scale` 缺失在收集阶段失败，因此游标继续停在 `6421d183`。报告与截图：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-08-03-frontend-design-e5c090f9/`。
+- 剩余门禁：匿名权限键清单测试有 2 个历史事实漂移断言；`backend/tests/integration/test_pdf_documents_api.py` 仍因迁移符号 `v94_normalize_pdf_bookshelf_thickness_scale` 缺失在收集阶段失败，因此游标继续停在 `6421d183`。报告与截图：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-08-03-frontend-design-e5c090f9/`。
 
 ### 2026-08-02 · `c8a8e039`（未闭环）
 
@@ -122,7 +122,7 @@ pending_or_skipped_ranges:
 - 自动修复：精神工坊提交把 `baseId / ware / part / cleanseId / value / code` 等采集字段升级为每行展开详情，共增加 48 个调试入口。已删除 62 行内部详情投影，运行态数据仍留在 API/模型层；同时把已过期的菜单名“4 灵器”收回稳定对象名“灵器”。两文件合计 1 行新增、63 行删除，没有新增 UI 概念。
 - 品阶对照、精神工坊和 Runtime 完成 `1440×1000`、`1180×900`、`820×1180` 三视口，页面级横向溢出均为 0；精神工坊展开入口从 48 降为 0，Runtime 游戏状态巡检面板始终为 1 个。
 - `npm run typecheck --prefix frontend`、`npm run build --prefix frontend`、Runtime/精神工坊专项 `10 passed / 1 warning` 通过；生产 `/zaohua/grades` 离开 shell loading，只加载基础资源和自身 chunk，没有加载 PDF、编辑器、file-viewer、Handsontable、公式、图表、worker 或 wasm。
-- 剩余门禁：`tests/backend/test_pdf_documents_api.py` 仍因迁移符号 `v94_normalize_pdf_bookshelf_thickness_scale` 缺失在收集阶段失败，因此游标继续停在 `6421d183`。报告与截图：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-08-02-frontend-design-c8a8e039/`。
+- 剩余门禁：`backend/tests/integration/test_pdf_documents_api.py` 仍因迁移符号 `v94_normalize_pdf_bookshelf_thickness_scale` 缺失在收集阶段失败，因此游标继续停在 `6421d183`。报告与截图：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-08-02-frontend-design-c8a8e039/`。
 
 ### 2026-08-01 · `743051d8`（未闭环）
 
@@ -132,7 +132,7 @@ pending_or_skipped_ranges:
 - 星云表格入口、第 43 届念住课程工作簿、灵泉题库完成 `1440×1000`、`1180×900`、`820×1180` 三视口；全部页面级横向溢出为 0。“表头工具”入口为 0，课程工作簿六张业务表完整，灵泉题库仍只显示“题目 / 答案”。
 - `npm run typecheck --prefix frontend`、`npm run build --prefix frontend` 通过；考勤边界与灵泉知识专项 `37 passed / 1 warning`。首次 build 仅被旧 `4173` preview 的 dist 文件锁打断，停止旧 preview 后同源码通过。
 - 入口依赖检查通过：`index.html` 只预加载基础 vendor，`main-Bef0_29r.js` 顶层静态 import 只有 7 个基础 helper/vendor；生产 preview `/attendance-feedback/` 离开 shell loading且资源清单只有 6 项自身/基础资源，没有加载 PDF、编辑器、KaTeX、file-viewer、Handsontable、公式、图表、worker 或 wasm。
-- 剩余门禁：`tests/backend/test_pdf_documents_api.py` 仍因迁移符号 `v94_normalize_pdf_bookshelf_thickness_scale` 缺失而收集失败，因此游标继续停在 `6421d183`。报告与截图：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-08-01-frontend-design-743051d8/`。
+- 剩余门禁：`backend/tests/integration/test_pdf_documents_api.py` 仍因迁移符号 `v94_normalize_pdf_bookshelf_thickness_scale` 缺失而收集失败，因此游标继续停在 `6421d183`。报告与截图：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-08-01-frontend-design-743051d8/`。
 
 ### 2026-07-31 · `c47fb49c`（未闭环）
 
@@ -142,7 +142,7 @@ pending_or_skipped_ranges:
 - Kernel 调度器、Eastmoney 历史/计算器、LinuxDo 阅读器、数据标注完成 `1440×1000`、`1180×900`、`820×1180` 三视口；页面级横向溢出均为 0。阅读器实测临时 `≈2/101` 在下一页后恢复规范 `3/101`，临时层归零。
 - `npm run typecheck --prefix frontend`、`npm run build --prefix frontend`、`git diff --check` 通过；阅读器瞬时分页 `2 passed`，Kernel 调度器/Eastmoney 精确 pytest `71 passed / 1 warning`。
 - 入口依赖检查通过：`index.html` 只预加载基础 vendor；`main-BdU-FY0g.js` 顶层静态 import 为 7 个基础 chunk。生产 preview `/attendance-feedback/` 离开 shell loading，只挂载自身入口、Vue helper/vendor 与自身样式，没有加载 PDF、编辑器、图表、表格公式、worker 或 wasm 高风险局部 chunk。
-- 剩余门禁：`tests/backend/test_pdf_documents_api.py` 仍因迁移符号 `v94_normalize_pdf_bookshelf_thickness_scale` 缺失而收集失败，因此游标继续停在 `6421d183`。报告与截图：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-07-31-frontend-design-c47fb49c/`。
+- 剩余门禁：`backend/tests/integration/test_pdf_documents_api.py` 仍因迁移符号 `v94_normalize_pdf_bookshelf_thickness_scale` 缺失而收集失败，因此游标继续停在 `6421d183`。报告与截图：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-07-31-frontend-design-c47fb49c/`。
 
 ### 2026-07-29 · `971784f1`（未闭环）
 
@@ -258,7 +258,7 @@ pending_or_skipped_ranges:
 - 入口与模型：页面继续使用“标的 + 基准价 → 9 个价格点位 + 单一现价标记 → 该标的交易记录”的决策闭环。行情刷新改为读取后端 `fetched_at + ttl_seconds` 安排下一次刷新，并复用一个静默 `setTimeout`；没有新增刷新按钮、loading、状态标签、说明区或持久状态。
 - 本轮减法：没有追加源码修复。提交本身把固定 60 秒轮询收回到后端 TTL 这一基础缓存事实，避免前端再维护一套独立刷新规则；异常时仍回到 10 秒重试，页面语义和控件数量保持不变。
 - 真实页面：`/notes/eastmoney/calculator` 覆盖 `1600x1000`、`1366x900`、`820x1180`。三个视口的 `body/root` 横向溢出均为 0；窄屏仅 9 点价格轴内部保留 101px 局部横向滚动，交易表无额外横向溢出。页面、菜单、真实行情与交易记录正常，观察一个刷新周期后控制台无 `warn/error`。
-- 验证：`npm run typecheck --prefix frontend`、`npm run build --prefix frontend` 通过（Vite 7.3.1，4256 modules，约 1m07s）；`uv run pytest tests/backend/test_eastmoney_calculator.py -q` 通过（4 passed）。本轮没有依赖、Vite/Rollup、全局样式、worker/wasm、解析器/预览器/编辑器/图表库或公开入口改动，不触发强制入口依赖污染检查。
+- 验证：`npm run typecheck --prefix frontend`、`npm run build --prefix frontend` 通过（Vite 7.3.1，4256 modules，约 1m07s）；`uv run pytest backend/tests/integration/test_eastmoney_calculator.py -q` 通过（4 passed）。本轮没有依赖、Vite/Rollup、全局样式、worker/wasm、解析器/预览器/编辑器/图表库或公开入口改动，不触发强制入口依赖污染检查。
 - 现场边界：巡检开始前工作区已有 NoteSheet、凡修日常任务及相关测试的 7 个未提交修改；本轮未覆盖或改写这些用户变更。报告与证据：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-07-17-frontend-design-6c2b6d8c/`。
 
 ### 2026-07-16 · `dd8678cd`
@@ -709,7 +709,7 @@ pending_or_skipped_ranges:
 - 验证：复用本地 `5173/8000` 开发环境，对 `attendance/configs`、`notes/center?tab=list`、`fanxiu/kernel-scheduler` 完成宽屏 `1600x1000`、普通桌面 `1366x900`、窄屏 `820x1180` 取证。`attendance/configs` 的 `summaryStripCount = 0` 且三视口 `bodyScrollWidth == bodyClientWidth`；`notes/list` 修复后二次复拍 `rowCount = 50`、`listSummary = 共 246 条 当前显示 50 条`、`toastTexts = []`。静态校验：`npm run typecheck --prefix frontend`、`npm run build --prefix frontend` 通过。
 - 入口依赖污染检查：本轮未命中强制入口污染检查条件，因为没有改 `frontend/package*.json`、`vite.config.ts`、`manualChunks`、全局样式、worker/wasm 或公开入口。
 - 根因分层：`attendance/configs` 仍是表现层冗余减法；`notes/list` 的新回退属于前端状态投影问题，缓存命中后的后台刷新沿用了“主动执行失败”的一级提示；`fanxiu/kernel-scheduler` 当前只能判定为验证环境受同链路未提交 Kernel 调度器改动污染，还不能把 500 直接归因到本次提交。
-- 剩余风险：`fanxiu/kernel-scheduler` 三视口虽然都已离开 shell loading，但控制台持续记录 `/fanxiu/kernel-scheduler/status`、`/scheduler`、`/doctor-watch`、`/cell-logs` 的 500 warning；同时当前工作树在 `backend/core/fanxiu/kernel-scheduler/__init__.py`、`backend/core/fanxiu/kernel-scheduler/behavior_tree.py`、`backend/core/fanxiu/kernel-scheduler/kernel.py`、`scripts/fanxiu_bt.py` 等同链路文件上存在未提交改动，当前本地服务无法形成纯 commit 验证闭环。
+- 剩余风险：`fanxiu/kernel-scheduler` 三视口虽然都已离开 shell loading，但控制台持续记录 `/fanxiu/kernel-scheduler/status`、`/scheduler`、`/doctor-watch`、`/cell-logs` 的 500 warning；同时当前工作树在 `backend/core/fanxiu/kernel-scheduler/__init__.py`、`backend/core/fanxiu/kernel-scheduler/behavior_tree.py`、`backend/core/fanxiu/kernel-scheduler/kernel.py`、`scripts/fanxiu/fanxiu_bt.py` 等同链路文件上存在未提交改动，当前本地服务无法形成纯 commit 验证闭环。
 - 处理结果：本轮已完成完整增量范围的提交归类、业务建模、概念图、三视口真实取证、`notes/list` 低风险减法修复和前端验证；但由于 `fanxiu/kernel-scheduler` 同链路存在本地未提交 Kernel 调度器改动污染，暂不推进 `last_audited_commit`，并把 `b1eef41..144da8b` 记录到 `pending_or_skipped_ranges`，待工作树稳定后优先关闭。
 
 - 补关闭：本轮在干净工作树 `D:/home/chenkunze/slns/codeyun-ui-audit-144da8b` 重新启动 `144da8b` 对应服务，并复用 Chrome 已登录 `localhost:5173` 标签页刷新 `fanxiu/kernel-scheduler`。刷新后页面稳定离开 shell loading，能够渲染 `凡修行为树 / 守护 / 作业` 等主内容；上一轮控制台里的大量 `500` 主要是刷新前旧失败样本，不再作为当前页面阻塞证据。
@@ -966,7 +966,7 @@ pending_or_skipped_ranges:
 - 覆盖提交：`686bba369cb42e237e9e2632c5c9fae0fa1e80d3`、`4422a85ea5cc237017e9080fd5373a09e4aed63e`
 - 前端入口提交：`686bba369cb42e237e9e2632c5c9fae0fa1e80d3`、`4422a85ea5cc237017e9080fd5373a09e4aed63e`
 - 入口如何牵引到旧问题：这两次提交都在把文件/预览/笔记工作台做厚：`cluster/files` 把普通文件预览并入媒体工作区，`cluster/treesize` 把重复文件分析独立成子页，`notes/center` 继续打通共享笔记与文件预览。真实页面复验后，暴露出来的不是“功能少”，而是同一条对象链路上的旧问题：目录里没有可预览媒体时，媒体工作台的侧栏、视图切换、缩放、分页仍先出现；还停在设备根目录时，重复文件分析页的规则栏、零统计和分页也已经常驻。两者本质上都是“对象事实未成立，下游工作台先出现”，因此本轮沿同一业务链路把这两个旧壳层一起收回，而不是停留在提交表面的新增预览能力。
-- 本轮减法：在 [`frontend/src/standard/cluster/files/page.vue`](D:/home/chenkunze/slns/codeyun/frontend/src/standard/cluster/files/page.vue) 只把真正可预览的 `image / media / pdf` 送入媒体工作台，并在当前目录无可预览媒体时隐藏媒体专用 chrome，让普通文件只留在“其他文件”表里；在 [`frontend/src/standard/cluster/storage/StorageDuplicatePane.vue`](D:/home/chenkunze/slns/codeyun/frontend/src/standard/cluster/storage/StorageDuplicatePane.vue) 把“重复文件”子页收回成前置条件态，只有进入具体磁盘或目录后才显示分析器，未进入范围时只保留一句 `请先进入具体磁盘或目录，再分析重复文件。`
+- 本轮减法：在 [`frontend/src/standard/cluster/files/page.vue`](D:/home/chenkunze/slns/codeyun/frontend/src/standard/cluster/files/page.vue) 只把真正可预览的 `image / media / pdf` 送入媒体工作台，并在当前目录无可预览媒体时隐藏媒体专用 chrome，让普通文件只留在“其他文件”表里；在 [`frontend/src/features/storage/StorageDuplicatePane.vue`](D:/home/chenkunze/slns/codeyun/frontend/src/features/storage/StorageDuplicatePane.vue) 把“重复文件”子页收回成前置条件态，只有进入具体磁盘或目录后才显示分析器，未进入范围时只保留一句 `请先进入具体磁盘或目录，再分析重复文件。`
 - 信息量保持：普通文件仍可见、仍可预览；重复文件规则、统计和结果也都仍保留，只是不再在对象未成立时提前占据一级页面。减少的是“普通文件被双重投影”为媒体卡片 + 普通文件表，以及“无范围时的零统计分析器壳层”。
 - 概念图/线框图：报告里的 Mermaid 和 ASCII 线框图都把页面先拆成 `当前对象是否成立 -> 若否只显示前置条件 -> 若是再展开下游工作台`，用同一个基础模型解释 `cluster/files` 与 `cluster/treesize` 的减法。
 - 报告路径：`C:/Users/kzche/AppData/Local/Temp/codeyun/ui-design-audit/2026-07-03-frontend-design-4422a85/report.md`
@@ -1162,7 +1162,7 @@ pending_or_skipped_ranges:
 
 - 完整范围：`0c84221402525cb9c9810e5df05aeb0ec53e6dac..079ecc19378922bcc89d568a1a48c92a08913789`
 - 覆盖提交：`079ecc19378922bcc89d568a1a48c92a08913789`
-- 判定：无前端相关提交。该提交只改了 `backend/api/note_sheets.py`、`backend/core/fanxiu/data_annotation/tasks/daily_foundation.py`、对应后端测试，以及 `docs/自动化/上下文/CodeYun前端设计巡检自动化上下文.md`、`skills/凡修/references/调度层/凡修行为树运行框架约定.md`、`skills/考勤/references/课程工作簿月度生成规范.md` 三份规范文档；未改 `frontend/src/**`、路由、菜单、权限，也没有同步改变前端可感知的 `note-sheets` API 形状或页面投影。
+- 判定：无前端相关提交。该提交只改了 `backend/api/routes/notes/note_sheets.py`、`backend/core/fanxiu/data_annotation/tasks/daily_foundation.py`、对应后端测试，以及 `docs/自动化/上下文/CodeYun前端设计巡检自动化上下文.md`、`skills/凡修/references/调度层/凡修行为树运行框架约定.md`、`skills/考勤/references/课程工作簿月度生成规范.md` 三份规范文档；未改 `frontend/src/**`、路由、菜单、权限，也没有同步改变前端可感知的 `note-sheets` API 形状或页面投影。
 - 处理结果：不启动开发环境、不生成新截图、不写新报告；本轮完成完整增量范围的提交归类和“无关提交”判定后，将 `last_audited_commit` 推进到 `079ecc19378922bcc89d568a1a48c92a08913789`，保持 `pending_or_skipped_ranges` 为空。
 
 - 完整范围：`39eed15bf5cbccb1870f75e4923db5eb7ab7b94a..0c84221402525cb9c9810e5df05aeb0ec53e6dac`
@@ -1248,7 +1248,7 @@ pending_or_skipped_ranges:
 - 验证：复用本地 `5173/8000` 开发环境，在 in-app Browser 打开 `notes/eastmoney/trade`、`notes/center?tab=list`、`fanxiu/data-annotation`，完成宽屏 `1600x1000`、普通桌面 `1366x900`、窄屏 `820x1180` 共 9 张基础截图，`eastmoney-evidence.json`、`notes-center-evidence.json`、`fanxiu-data-annotation-evidence.json` 均证明 `bodyOverflowX/mainOverflowX = 0`。修复后运行 `npm run typecheck --prefix frontend`、`npm run build --prefix frontend` 均通过；`notes-center-evidence-after.json` 证明 fresh reload 后 `Loading` 告警为 `0`，`eastmoney-evidence-after.json` 证明报告正文首个 `h1` 已消失、卡头标题仍保留。另一个复验噪音是 fresh tab 下东财相关接口曾出现 `500`，因此 after 截图回到占位态，但不影响“重复标题已被移除”的结构判定。
 - 根因分层：`notes/eastmoney/trade` 属于表现层问题；`SharedNoteEditor` 属于前端运行时装配问题；`fanxiu/data-annotation` 本轮无新增问题。
 - 跨自动化交接：无。本轮问题都可在前端本地小步收口，不需要新增 `CodeYun 代码健康优化` 交接。
-- 剩余风险：当前工作树仍含用户未提交改动，尤其 `backend/api/notes.py`、`backend/models.py`、若干测试文件和 `docs/自动化/架构/Codex日记分类标准.md`；本轮未回退它们。东财页 fresh tab 里的接口 `500` 说明当前环境还有独立后端噪音，后续若要继续巡检该页，需优先区分“结构问题”与“服务侧瞬时失败”。
+- 剩余风险：当前工作树仍含用户未提交改动，尤其 `backend/api/routes/notes/notes.py`、`backend/models.py`、若干测试文件和 `docs/自动化/架构/Codex日记分类标准.md`；本轮未回退它们。东财页 fresh tab 里的接口 `500` 说明当前环境还有独立后端噪音，后续若要继续巡检该页，需优先区分“结构问题”与“服务侧瞬时失败”。
 - 处理结果：本轮已完成完整增量范围的提交归类、概念图/线框图、真实多视口截图、低风险修复和前端验证，因此把 `last_audited_commit` 推进到 `1f786faee97e320efbe06afb5c98fea238151247`，保持 `pending_or_skipped_ranges` 为空。
 
 - 完整范围：`3c939480007d67a362da7589626873d3dd9e9eac..497863ad1070dd5000a867e53fb37459070d83ae`
@@ -1262,7 +1262,7 @@ pending_or_skipped_ranges:
 - 验证：复用本地 `5173/8000` 开发环境，在 in-app Browser 打开 `notes/pdfs`、`notes/center?tab=calendar`、`fanxiu/wiki?tab=mail`，完成宽屏 `1600x1000`、普通桌面 `1366x900`、窄屏 `820x1180` 共 9 张截图；`evidence.json` 证明 9 个样本的 `bodyOverflowX/mainOverflowX` 均为 `0`。其中 `CalendarNotes` 年视图正常显示 `2026年 / CodeYun`，`PDF 阅读器` 三视口表头均保持 `阅读位置`，`fanxiu/wiki` 三视口稳定复现 `status-processed` 主按钮且 `disabled=false`。
 - 根因分层：`pdf` 无新问题；`CalendarNotes` 属于前端加载时机收敛；`fanxiu/wiki` 属于前端状态投影问题，但是否允许“已处理”回改需要产品语义判断，因此本轮不自动修。
 - 跨自动化交接：已新增 `docs/自动化/上下文/CodeYun自动化协作交接.md` 条目 `UI-HANDOFF-20260629-001`，状态为 `needs-human-decision`。
-- 剩余风险：当前工作树含用户未提交改动，尤其 `backend/api/eastmoney.py`、`backend/core/fanxiu/data_annotation/tasks/daily_foundation.py`、`frontend/src/api/eastmoney.ts`、`frontend/src/standard/notes/eastmoney/trade/page.vue` 已修改但不在本轮提交范围内；本轮截图基于当前工作树复用环境，但受影响页面与这些未提交改动无直接链路。另一个风险是 `fanxiu/wiki` 的最终收口方式取决于业务语义，在决策前不应贸然把按钮改禁用或改成静态文案。
+- 剩余风险：当前工作树含用户未提交改动，尤其 `backend/api/routes/stock/eastmoney.py`、`backend/core/fanxiu/data_annotation/tasks/daily_foundation.py`、`frontend/src/api/eastmoney.ts`、`frontend/src/standard/stock/eastmoney/trade/page.vue` 已修改但不在本轮提交范围内；本轮截图基于当前工作树复用环境，但受影响页面与这些未提交改动无直接链路。另一个风险是 `fanxiu/wiki` 的最终收口方式取决于业务语义，在决策前不应贸然把按钮改禁用或改成静态文案。
 - 处理结果：本轮已完成完整增量范围的提交归类、概念图/线框图、真实多视口截图与报告沉淀；没有发现无需语义判断的低风险自动修复项，因此不改前端源码，直接把 `last_audited_commit` 推进到 `497863ad1070dd5000a867e53fb37459070d83ae`，保持 `pending_or_skipped_ranges` 为空。
 
 - 完整范围：`4fbe1fbf95c8ddd85e9a2f71d362d8db241fb7bd..3c939480007d67a362da7589626873d3dd9e9eac`

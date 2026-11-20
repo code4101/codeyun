@@ -2,7 +2,7 @@ import datetime as dt
 
 import pytest
 
-from backend.core import openai_credit_usage as credits
+from backend.core.ai.providers import openai_credit_usage as credits
 
 
 def stamp(value):
@@ -67,7 +67,7 @@ def test_refresh_error_preserves_last_success(tmp_path, monkeypatch):
     credits.configure_openai_credit_cycle(monthly_allowance=200,
         renewal_at='2026-11-08T17:55:16+08:00', path=path)
     credits.record_openai_credit_balance(balance=66, observed_at=now, source_id='a', path=path)
-    from backend.core import dp_browser
+    from backend.core.devices import dp_browser
     monkeypatch.setattr(dp_browser, 'resolve_dp_browser_debug_address', lambda: (_ for _ in ()).throw(RuntimeError('secret')))
     result = credits.collect_openai_credit_snapshot()['payload']
     assert result['available'] is True
@@ -100,7 +100,7 @@ def test_verified_subscription_grant_can_also_have_a_real_negative_balance():
 
 
 def test_automatic_failure_does_not_open_more_tabs_within_same_hour(tmp_path, monkeypatch):
-    from backend.core import dp_browser
+    from backend.core.devices import dp_browser
     monkeypatch.setattr(credits, 'credit_state_path', lambda: tmp_path / 'credits.json')
     credits.configure_openai_credit_cycle(monthly_allowance=200, renewal_at='2026-11-08T17:55:16+08:00')
     attempts = []
@@ -119,7 +119,7 @@ def test_automatic_failure_does_not_open_more_tabs_within_same_hour(tmp_path, mo
 def test_existing_billing_tab_reloads_once_instead_of_same_url_navigation(tmp_path, monkeypatch):
     from types import SimpleNamespace
     import DrissionPage
-    from backend.core import dp_browser
+    from backend.core.devices import dp_browser
     path = tmp_path / 'credits.json'
     monkeypatch.setattr(credits, 'credit_state_path', lambda: path)
     credits.configure_openai_credit_cycle(monthly_allowance=200, renewal_at='2026-11-08T17:55:16+08:00')

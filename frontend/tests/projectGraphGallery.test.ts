@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { changeGallery, gallerySnapshot, galleryPreview, selectedSubgraph, galleryBounds } from '../src/plugins/modules/project-graph/gallery.ts'
-import { differences, changed, type Objects } from '../src/collaboration/objectState.ts'
+import { differences, changed, type Objects } from '../src/features/collaboration/objectState.ts'
 
 const node = (id: string) => ({ _: 'TextNode', uuid: id, text: id, details: [{ type: 'p', children: [{ text: 'body' }] }] })
 const base = (): Objects => ({ a: node('a'), b: node('b'), '@order': { value: ['a', 'b'] } })

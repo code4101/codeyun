@@ -1,7 +1,9 @@
 import json
 from types import SimpleNamespace
 import pytest
-from backend.core import video_study_library as library, video_study, video_study_bilibili_import as importer
+from backend.core.video import library
+from backend.core.video import study as video_study
+from backend.core.video import bilibili_import as importer
 
 
 def test_group_tree_persistence_cycles_and_group_boundaries(tmp_path, monkeypatch):
@@ -28,7 +30,7 @@ def test_group_tree_persistence_cycles_and_group_boundaries(tmp_path, monkeypatc
 
 def test_chan_tree_follows_real_folders_and_retains_study_on_move(tmp_path, monkeypatch):
     import os
-    from backend.core import chan_transcription as chan
+    from backend.core.video import chan_transcription as chan
     root = tmp_path / '真实目录'; (root / '2024' / '空目录').mkdir(parents=True)
     video = root / '2024' / '原文件名.mp4'; video.write_bytes(b'video')
     os.utime(video, (1, 1))
@@ -58,7 +60,11 @@ def test_chan_tree_follows_real_folders_and_retains_study_on_move(tmp_path, monk
 
 @pytest.mark.parametrize('platform_subtitle', [True, False])
 def test_bilibili_import_uses_subtitle_or_asr_and_reuses_result(tmp_path, monkeypatch, platform_subtitle):
-    from backend.core import video_study_tools, dp_browser, video_study_import, media_download, settings
+    from backend.core.video import tools as video_study_tools
+    from backend.core.devices import dp_browser
+    from backend.core.video import imports as video_study_import
+    from backend.core import media_download
+    from backend.core import settings
     monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
     monkeypatch.setattr(settings, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
     monkeypatch.setattr(importer, 'library_group', lambda *a, **kw: {})
@@ -98,7 +104,7 @@ def test_bilibili_import_uses_subtitle_or_asr_and_reuses_result(tmp_path, monkey
 def test_group_api_requires_auth_and_remote_only_study_is_playable(tmp_path, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from backend.api.video_study import router
+    from backend.api.routes.video.video_study import router
     from backend.core.access.auth import get_current_user_from_token
     monkeypatch.setattr(video_study,'get_settings',lambda: SimpleNamespace(data_dir=tmp_path))
     directory=video_study.study_directory('BV17C4P6CE5f');directory.mkdir(parents=True)
@@ -114,7 +120,7 @@ def test_group_api_requires_auth_and_remote_only_study_is_playable(tmp_path, mon
 
 
 def test_subtitle_failure_does_not_remove_imported_video(tmp_path, monkeypatch):
-    from backend.core import video_study_tools
+    from backend.core.video import tools as video_study_tools
     monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
     directory=video_study.study_directory('BV17C4P6CE5f');directory.mkdir(parents=True)
     (directory/'media.json').write_text(json.dumps({'title':'Keep','duration':10,'aid':1,'cid':2}))

@@ -192,7 +192,7 @@ def test_submission_and_projection_keep_credentials_out_of_queue(dependencies, m
 
 
 def test_legacy_exports_share_core_owners():
-    from backend.api import device_entries as api
+    from backend.api.routes.devices import device_entries as api
     from backend.core.devices import access, files, http_proxy
     from backend.core.resources import filesystem_contracts
 

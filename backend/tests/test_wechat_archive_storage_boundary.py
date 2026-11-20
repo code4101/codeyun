@@ -5,7 +5,7 @@ import sys
 
 
 def test_archive_compatibility_exports_share_provider_state():
-    api = importlib.import_module("backend.api.wechat_archive")
+    api = importlib.import_module("backend.api.routes.messaging.wechat_archive")
     provider = importlib.import_module("backend.core.messaging.wechat_archive_storage")
     assert api._open_wechat_db_storage is provider.open_wechat_db_storage
     assert api._wechat_live_process_device_roots is provider._wechat_live_process_device_roots

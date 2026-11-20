@@ -13,7 +13,7 @@ from backend.core.stock.etf_rotation import (
     serialize_etf_rotation_backtest_result,
 )
 from backend.core.stock.market_data import connect_market_data_db
-from backend.api.eastmoney import get_eastmoney_cross_asset_etf_canary_rotation_backtest
+from backend.api.routes.stock.eastmoney import get_eastmoney_cross_asset_etf_canary_rotation_backtest
 
 
 def _has_etf_rotation_fixture_data() -> bool:

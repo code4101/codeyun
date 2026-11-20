@@ -61,7 +61,7 @@ BACKEND_HEALTH_PATH = "/api/health"
 # before uvicorn can bind the port.  Keep the supervisor from killing that
 # legitimate startup work and creating an endless restart loop.
 BACKEND_HEALTH_FAILURE_LIMIT = 60
-FRONTEND_HEALTH_PATHS = ("/@vite/client", "/src/main.ts", "/src/views/Login.vue")
+FRONTEND_HEALTH_PATHS = ("/@vite/client", "/src/main.ts", "/src/standard/account/login/page.vue")
 FRONTEND_HEALTH_FAILURE_LIMIT = 12
 CONSOLE_HOST_STATUS_FILENAME = "codeyun-console-host.json"
 
@@ -1315,7 +1315,7 @@ def main():
     args = parse_args(sys.argv[1:])
     root_dir = os.path.dirname(os.path.abspath(__file__))
     if args.backend_release_status:
-        from scripts.backend_release_state import read_status
+        from scripts.deploy.backend_release_state import read_status
         print(json.dumps(read_status(root_dir), ensure_ascii=False, indent=2))
         return
     if args.restart_backend:
@@ -1360,7 +1360,7 @@ def main():
     backend_proc = None
     frontend_proc = None
     backend_watcher = None
-    from scripts.backend_release_state import ReleaseState
+    from scripts.deploy.backend_release_state import ReleaseState
     release = ReleaseState(root_dir, iter_backend_watch_files) if config.backend_reload_mode == "staged" else None
     backend_pending_change = False
     backend_first_change_at = None

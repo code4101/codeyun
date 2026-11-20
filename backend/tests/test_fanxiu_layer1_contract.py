@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from scripts.fanxiu_layer1_contract import (
+from scripts.fanxiu.fanxiu_layer1_contract import (
     FOLLOW_UP_SCENES,
     LAYER1_SCENE_IDS,
     SCENE_DESTINATIONS,

@@ -1,4 +1,4 @@
-from backend.api import fanxiu_instrumentation as api
+from backend.api.routes.fanxiu import fanxiu_instrumentation as api
 
 
 def test_lingmai_snapshot_route_uses_standard_fanxiu_authorization(monkeypatch):

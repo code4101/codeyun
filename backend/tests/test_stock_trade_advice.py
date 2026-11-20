@@ -8,7 +8,7 @@ from backend.core.stock.trade_advice import (
     serialize_trade_candidate_advice,
     serialize_trade_advice_result,
 )
-from backend.api.eastmoney import _apply_manual_account_override, _apply_manual_position_override
+from backend.api.routes.stock.eastmoney import _apply_manual_account_override, _apply_manual_position_override
 
 
 def _analysis(

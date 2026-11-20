@@ -2,7 +2,7 @@ import json
 import pytest
 from fastapi import HTTPException
 from sqlmodel import Session, create_engine
-from backend.api.notes import create_note, update_note
+from backend.api.routes.notes.notes import create_note, update_note
 from backend.core.notes.document_formats import validate_note_body
 from backend.core.notes.access import note_to_response_dict
 from backend.models import User, AppSetting, ResourceIdentity, NoteNode, NoteEdge

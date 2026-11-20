@@ -2,9 +2,9 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-RICH_TEXT_READER = REPO_ROOT / "frontend/src/components/rich-text/RichTextDocumentReader.vue"
-BOOK_READER = REPO_ROOT / "frontend/src/standard/pdf/library/EbookView.vue"
-SKILL_BOOK_READER = REPO_ROOT / "frontend/src/standard/pdf/library/SkillBookView.vue"
+RICH_TEXT_READER = REPO_ROOT / "frontend/src/features/reader/RichTextDocumentReader.vue"
+BOOK_READER = REPO_ROOT / "frontend/src/standard/library/library/EbookView.vue"
+SKILL_BOOK_READER = REPO_ROOT / "frontend/src/standard/library/library/SkillBookView.vue"
 
 
 def test_rich_text_reader_supports_toolbar_free_inline_editing() -> None:

@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom'
 const dom = new JSDOM('<body></body>')
 globalThis.window = dom.window
 globalThis.document = dom.window.document
-const compiled = await build({ entryPoints: ['src/standard/pdf/library/readerAnswerMarkdown.ts'], absWorkingDir: new URL('..', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), bundle: true, write: false, format: 'esm' })
+const compiled = await build({ entryPoints: ['src/standard/library/library/readerAnswerMarkdown.ts'], absWorkingDir: new URL('..', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), bundle: true, write: false, format: 'esm' })
 const { renderReaderAnswer } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
 
 test('renders Markdown semantics and safe links', () => {

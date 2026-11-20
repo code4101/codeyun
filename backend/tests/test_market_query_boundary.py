@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.api import eastmoney
+from backend.api.routes.stock import eastmoney
 from backend.core.stock import market_queries
 
 

@@ -1,8 +1,8 @@
 import json
 from types import SimpleNamespace
 import pytest
-from backend.core import video_study
-from backend.core.video_study_archive import plan_video_archive
+from backend.core.video import study as video_study
+from backend.core.video.archive import plan_video_archive
 
 
 def test_archive_rejects_system_disk():
@@ -27,7 +27,10 @@ def test_trusted_external_media_root_keeps_containment(tmp_path, monkeypatch):
 
 
 def test_preview_is_replaced_by_full_download_before_counting(tmp_path, monkeypatch):
-    from backend.core import video_study_archive as archive, dp_browser, media_download, video_study_import
+    from backend.core.video import archive
+    from backend.core.devices import dp_browser
+    from backend.core import media_download
+    from backend.core.video import imports as video_study_import
     monkeypatch.setattr(video_study,'get_settings',lambda:SimpleNamespace(data_dir=tmp_path/'data'))
     vid='BV17C4P6CE5f';directory=video_study.study_directory(vid);directory.mkdir(parents=True)
     (directory/'media.json').write_text(json.dumps({'title':'Video','duration':100}))

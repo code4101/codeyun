@@ -180,7 +180,7 @@
 </template>
 
 <script setup lang="ts">
-import NoteCreateButton from '@/components/NoteCreateButton.vue';
+import NoteCreateButton from '@/features/notes/components/NoteCreateButton.vue';
 import { defineAsyncComponent, ref, computed, onMounted, watch, nextTick } from 'vue';
 import {
   useNoteStore,
@@ -201,16 +201,16 @@ import { Plus, Refresh } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import { useNoteDetailsSource } from './noteDetailsWorkspace';
 import StandardPagination from '@/components/StandardPagination.vue';
-import { ensureNoteTypePaletteLoaded, getNodeDisplayStyleFromTheme, getNodeTheme, getNodeTypeConfig, getNodeStatusConfig, getNoteFormConfig } from '@/utils/nodeConfig';
+import { ensureNoteTypePaletteLoaded, getNodeDisplayStyleFromTheme, getNodeTheme, getNodeTypeConfig, getNodeStatusConfig, getNoteFormConfig } from '@/features/notes/nodeConfig';
 import { isBootPerfEnabled, markBootPerf } from '@/utils/bootPerf';
-import { formatNoteDateTime } from '@/utils/noteDate';
-import { resolveCompletionProgressFillRatio } from '@/utils/noteProgress';
+import { formatNoteDateTime } from '@/utils/dateFormat';
+import { resolveCompletionProgressFillRatio } from '@/features/notes/noteProgress';
 import { getStableBadgeStyle } from '@/utils/stableVisualColor';
 
 const noteStore = useNoteStore();
 markBootPerf('notes-list.module');
-const NoteProgramBar = defineAsyncComponent(() => import('@/components/NoteProgramBar.vue'));
-const BatchNoteEditDialog = defineAsyncComponent(() => import('@/components/BatchNoteEditDialog.vue'));
+const NoteProgramBar = defineAsyncComponent(() => import('@/features/notes/components/NoteProgramBar.vue'));
+const BatchNoteEditDialog = defineAsyncComponent(() => import('@/features/notes/components/BatchNoteEditDialog.vue'));
 const NOTES_LIST_QUERY_CACHE_KEY = 'codeyun:notes:list-query-cache:v1';
 const NOTES_LIST_SHARED_QUERY_CACHE_KEY = 'codeyun:notes:list-query-cache-shared:v1';
 const NOTES_LIST_QUERY_CACHE_TTL_MS = 5 * 60 * 1000;

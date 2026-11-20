@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { build } from 'esbuild'
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const out = await build({ entryPoints: [path.join(frontend, 'src/components/noteDocPrefetch.ts')], bundle: true, write: false, format: 'esm', platform: 'node', external: ['@/api/notes'] })
+const out = await build({ entryPoints: [path.join(frontend, 'src/features/notes/noteDocPrefetch.ts')], bundle: true, write: false, format: 'esm', platform: 'node', external: ['@/api/notes'] })
 const { createDocumentPrefetch, PREFETCH_TTL_MS } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`)
 
 test('a prefetched document is fetched once, used once, and expires', async () => {

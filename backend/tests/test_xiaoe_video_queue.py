@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.download_xiaoe_video_queue import (
+from scripts.media.download_xiaoe_video_queue import (
     _cleanup_stale_temp_files,
     _default_state_path,
     _wait_for_completion,
@@ -38,7 +38,7 @@ def test_default_state_path_is_kept_out_of_video_root(tmp_path: Path) -> None:
 def test_cleanup_stale_temp_files_keeps_current_queue(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("scripts.download_xiaoe_video_queue.tempfile.gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr("scripts.media.download_xiaoe_video_queue.tempfile.gettempdir", lambda: str(tmp_path))
     queue_dir = tmp_path / "codeyun" / "xiaoe-video-serial"
     queue_dir.mkdir(parents=True)
     current = queue_dir / "page4-item3.json"

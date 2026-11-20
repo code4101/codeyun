@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { notePropertyColumns } from '../src/utils/notePropertyLayout.ts';
+import { notePropertyColumns } from '../src/features/notes/notePropertyLayout.ts';
 
 test('four fields use one row as soon as their actual widths fit', () => {
   const fields = [94,94,94,58];

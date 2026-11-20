@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from backend.api import filesystem as api
+from backend.api.routes.resources import filesystem as api
 from backend.core.jobs import local_handlers, result_store
 from backend.core.jobs.local_runtime import LocalJobCancelledError, get_local_job_spec
 from backend.core.resources import filesystem_media as media

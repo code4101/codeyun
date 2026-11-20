@@ -12,11 +12,14 @@ const compiled = await build({
     builder.onResolve({ filter: /^@\// }, args => ({ path: args.path, namespace: 'fixture' }));
     builder.onResolve({ filter: /^@graphif\/serializer$/ }, args => ({ path: args.path, namespace: 'fixture' }));
     builder.onResolve({ filter: /^\.\/graphDocument$/ }, args => ({ path: args.path, namespace: 'fixture' }));
+    // History owns delta grouping; timeline projection is a separate provider.
+    builder.onResolve({ filter: /^\.\/nodeTimeline$/ }, args => ({ path: args.path, namespace: 'fixture' }));
     builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path: name }) => ({ contents:
       name.endsWith('StageHistoryManager') ? 'export class HistoryManager {}' :
       name.endsWith('Settings') ? 'export const Settings={historySize:100};' :
       name === './graphDocument' ? `export const captureStage=p=>structuredClone(p.objects);
         export const applyObjects=(p,before,next)=>{p.objects=structuredClone(next)};` :
+      name === './nodeTimeline' ? 'export const projectNodeEdit=(_project,_before,next)=>next;' :
       name === '@graphif/serializer' ? 'export const deserialize=v=>v;' :
       'export class Project {}; export const ProjectState={Unsaved:1};'
     }));

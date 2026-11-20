@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import PermissionPanel, { type PermissionFunctionRow } from '@/components/PermissionPanel.vue'
-import type { AccessCandidate } from '@/components/AccessMembersField.vue'
+import PermissionPanel, { type PermissionFunctionRow } from '@/features/access/components/PermissionPanel.vue'
+import type { AccessCandidate } from '@/features/access/components/AccessMembersField.vue'
 import type { GraphAccess, GraphAccessGrant, GraphAccessRole, createGraphLibrary } from './storage'
 /** Graph sharing grouped by function (查看 / 编辑含查看), applied immediately. The graph lends
  * these grants to the documents its nodes reference; a document can override them. */

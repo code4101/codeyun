@@ -143,7 +143,7 @@ def test_agent_privacy_option_sanitizes_handoff_and_return(vault, monkeypatch, t
 
 
 def test_http_owner_boundary_and_safe_payload(vault, monkeypatch):
-    from backend.api.ai_privacy import router
+    from backend.api.routes.ai.ai_privacy import router
     from backend.core.access.auth import get_current_active_superuser
     app = FastAPI()
     app.include_router(router, prefix="/privacy")

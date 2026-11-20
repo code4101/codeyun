@@ -72,9 +72,9 @@ def make_host(tmp_path,monkeypatch):
     patch_provider(monkeypatch,'backend.core.devices.window_projection','list_projection_windows',[])
     patch_provider(monkeypatch,'backend.core.resources.catalog','list_owned_resources',[])
     patch_provider(monkeypatch,'backend.core.hardware_temperature','get_temperature_snapshot',{'items':[]})
-    patch_provider(monkeypatch,'backend.core.tools.reading_web','read_webpage_article',
+    patch_provider(monkeypatch,'backend.core.web_content.reading','read_webpage_article',
                    {'url':'https://example.com','final_url':'https://example.com','title':'test','format':'text','content':'article'})
-    preparation=importlib.import_module('backend.core.note_preparation')
+    preparation=importlib.import_module('backend.core.notes.preparation')
     monkeypatch.setattr(preparation,'get_settings',lambda:SimpleNamespace(data_dir=tmp_path))
     monkeypatch.setattr(preparation.PreparationStore,'overview',lambda self:{'packets':[]})
     patch_provider(monkeypatch,'backend.core.mystia.catalog','load_mystia_catalog',{'stats':{}})
@@ -88,7 +88,7 @@ def make_host(tmp_path,monkeypatch):
     monkeypatch.setattr(bots,'default_root',lambda:tmp_path)
     hosts=[]
     def make(name):
-        spec=next(s for s in LOCAL_APIS if s.source==f'backend/api/{name}.py')
+        spec=next(s for s in LOCAL_APIS if Path(s.source).stem == name)
         static_module=STATIC_APIS[name]
         if name=='admin_downloads':
             monkeypatch.setattr(auth,'get_current_user_from_token',lambda *a,**kw:actor)
@@ -173,7 +173,7 @@ def test_inflight_commands_are_not_replayed(make_host,monkeypatch,name,path,payl
 
 
 def test_window_contract_is_shared_without_api_dependency():
-    from backend.api.codex_sessions import ProjectionInput
+    from backend.api.routes.codex.codex_sessions import ProjectionInput
     from backend.core.devices.window_contracts import WindowInput
     assert issubclass(ProjectionInput,WindowInput)
 
@@ -200,7 +200,7 @@ def test_runtime_bridge_still_rejects_remote_clients(make_host):
 def test_whole_app_has_exactly_one_owner_per_batch_route():
     from backend.app import app
     for name,*_ in CASES:
-        spec=next(s for s in LOCAL_APIS if s.source==f'backend/api/{name}.py')
+        spec=next(s for s in LOCAL_APIS if Path(s.source).stem == name)
         for route in STATIC_APIS[name].router.routes:
             for method in route.methods:
                 matches=[r for r in app.routes if getattr(r,'path',None)==spec.prefix+route.path

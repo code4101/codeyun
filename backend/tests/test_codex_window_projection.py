@@ -4,8 +4,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from types import SimpleNamespace
 from backend.core.devices import window_projection as projection
-from backend.api import codex_sessions as api
-from backend.api import desktop_windows as windows_api
+from backend.api.routes.codex import codex_sessions as api
+from backend.api.routes.devices import desktop_windows as windows_api
 
 
 def test_emulator_display_never_activates_or_accepts_desktop_input(monkeypatch):

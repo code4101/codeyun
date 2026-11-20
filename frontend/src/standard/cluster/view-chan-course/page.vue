@@ -45,7 +45,7 @@ import { ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { fetchDeviceMedia, type DeviceImageRecord } from '@/api/deviceFiles';
 import ClusterFileBrowserPage from '@/standard/cluster/files/page.vue';
-import type { GallerySortProgram } from '@/utils/imageGallery';
+import type { GallerySortProgram } from '@/features/media/imageGallery';
 
 const CLIP_DURATION_SECONDS = 5 * 60;
 const CLIP_OVERLAP_SECONDS = 5;

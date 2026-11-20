@@ -160,7 +160,7 @@ def engine(monkeypatch):
     User.__table__.create(engine)
     AppSetting.__table__.create(engine)
     monkeypatch.setattr(backend.db, "engine", engine)
-    monkeypatch.setattr("backend.core.provider_balances.read_provider_balances", dict)
+    monkeypatch.setattr("backend.core.ai.providers.balances.read_provider_balances", dict)
     yield engine
     engine.dispose()
 
@@ -210,7 +210,7 @@ def test_deepseek_resource_carries_phase_without_balance_snapshot(engine, monkey
         )
 
     monkeypatch.setattr(
-        "backend.core.deepseek_pricing.deepseek_phase_status",
+        "backend.core.ai.providers.deepseek_pricing.deepseek_phase_status",
         lambda: {"phase": "peak", "phase_label": "忙时", "phase_title": "工作日高峰时段"},
     )
     [item] = CodeYunHost().list_resources()
@@ -354,7 +354,7 @@ def test_disabled_resource_is_listed_but_never_hands_out_its_key(engine):
         list_user_ai_chat_provider_configs,
         set_user_ai_chat_provider_disabled,
     )
-    from backend.core.system_ai_resources import SystemAiResourceError, resolve_system_ai_resource
+    from backend.core.ai.system_resources import SystemAiResourceError, resolve_system_ai_resource
     from backend.plugins.modules.lingnet import provider_api_key
 
     with Session(engine) as session:

@@ -23,6 +23,28 @@ def test_partial_or_offline_cannot_report_success(monkeypatch):
         cleanup.run_unread_cleanup()
 
 
+@pytest.mark.parametrize('reason,completed', [('scan_budget_exhausted', True), ('unresolved_visual_badge', False)])
+def test_continue_only_after_progress_and_a_batch_limit(monkeypatch, reason, completed):
+    monkeypatch.setattr(wechat_agent, 'load_config', lambda: {'enabled': True, 'accounts': ['a']})
+    calls = []
+
+    def clear(**kwargs):
+        calls.append(kwargs['sender_account_id'])
+        if len(calls) == 1:
+            return {'remaining_targets': [{'name': '待处理'}], 'results': [{'status': 'cleared'}],
+                    'visual_verified': False, 'verification': {'reason': reason}}
+        return {'remaining_targets': [], 'results': [], 'visual_verified': True}
+
+    monkeypatch.setattr(wechat_media_delivery, 'clear_unread', clear)
+    if completed:
+        assert cleanup.run_unread_cleanup()['status'] == 'completed'
+        assert calls == ['a', 'a']
+    else:
+        with pytest.raises(RuntimeError, match=reason):
+            cleanup.run_unread_cleanup()
+        assert calls == ['a']
+
+
 def test_daily_schedule_and_local_job_are_registered():
     from backend.core.jobs.scheduler import get_background_task_spec, _default_background_task_schedule_policy
     from backend.core.jobs.local_runtime import get_local_job_spec

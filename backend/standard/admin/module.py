@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from backend.api.admin import device_control_router
-from backend.api.author_resume import router as author_resume_router
+from backend.api.routes.admin.admin import device_control_router
+from backend.api.routes.personal_data.author_resume import router as author_resume_router
 
 
 def register(app: FastAPI) -> None:

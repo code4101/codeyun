@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
-from backend.api.ai_chat import (
+from backend.api.routes.ai.ai_chat import (
     AiChatModelChannelOrderPayload,
     AiChatProviderOrderPayload,
     get_ai_chat_model_channel_order,

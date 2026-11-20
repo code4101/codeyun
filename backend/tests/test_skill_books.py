@@ -8,9 +8,10 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, create_engine, select
 from sqlalchemy.pool import StaticPool
 
-from backend.api import pdf_documents, skill_books
+from backend.api.routes.library import pdf_documents
+from backend.api.routes.library import skill_books
 from backend.core.library import skill_book_management as management
-from backend.api.pdf_documents import LIBRARY_BOOKSHELF_RESOURCE_TYPE
+from backend.api.routes.library.pdf_documents import LIBRARY_BOOKSHELF_RESOURCE_TYPE
 from backend.models import (
     LibraryBookAsset,
     ResourceIdentity,

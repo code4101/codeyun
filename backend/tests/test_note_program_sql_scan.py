@@ -1,7 +1,7 @@
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from backend.api.notes import _try_execute_note_program_sql_scan
+from backend.api.routes.notes.notes import _try_execute_note_program_sql_scan
 from backend.models import NoteEdge, NoteNode, User
 from backend.schemas import (
     NoteProgramExecutor,

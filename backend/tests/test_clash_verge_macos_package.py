@@ -4,8 +4,8 @@ from zipfile import ZipFile
 import pytest
 import yaml
 
-from scripts.package_clash_verge import APP_ID
-from scripts.package_clash_verge_macos import BACKUP_NAME, build_macos_backup, build_macos_package
+from scripts.deploy.package_clash_verge import APP_ID
+from scripts.deploy.package_clash_verge_macos import BACKUP_NAME, build_macos_backup, build_macos_package
 
 
 @pytest.fixture

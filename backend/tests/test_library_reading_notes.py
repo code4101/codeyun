@@ -2,7 +2,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
-from backend.api import library_reading_notes as api
+from backend.api.routes.library import library_reading_notes as api
 from backend.models import User, LibraryBookAsset, LibraryReadingNote
 
 

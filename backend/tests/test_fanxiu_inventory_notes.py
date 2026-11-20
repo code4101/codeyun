@@ -48,7 +48,7 @@ def test_inventory_update_resolves_alias_and_preserves_unspecified_fields():
             assert note.content == "保留内容"
 
             from fastapi import HTTPException
-            from backend.api.fanxiu import _upsert_fanxiu_inventory_item_note
+            from backend.api.routes.fanxiu.fanxiu import _upsert_fanxiu_inventory_item_note
 
             with pytest.raises(HTTPException) as error:
                 _upsert_fanxiu_inventory_item_note(

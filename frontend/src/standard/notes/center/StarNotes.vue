@@ -73,12 +73,12 @@
 </template>
 
 <script setup lang="ts">
-import NoteCreateButton from '@/components/NoteCreateButton.vue';
+import NoteCreateButton from '@/features/notes/components/NoteCreateButton.vue';
 import { markRaw, ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { Plus, Refresh } from '@element-plus/icons-vue';
 import { useNoteDetailsSource } from './noteDetailsWorkspace';
 import { ElMessage } from 'element-plus';
-import NoteProgramBar from '@/components/NoteProgramBar.vue';
+import NoteProgramBar from '@/features/notes/components/NoteProgramBar.vue';
 import {
   useNoteStore,
   type NoteEdge,
@@ -99,13 +99,13 @@ import {
 import { VueFlow, useVueFlow, useNodesInitialized, Connection, MarkerType, type EdgeTypesObject, type NodeTypesObject } from '@vue-flow/core';
 import { Background } from '@vue-flow/background';
 import { Controls } from '@vue-flow/controls';
-import CustomNode from '@/components/CustomNode.vue';
+import CustomNode from '@/features/notes/components/CustomNode.vue';
 import ElkEdge from '@/components/ElkEdge.vue';
-import { useLayout } from '@/utils/useLayout';
-import { buildOrthogonalSegments, routeOrthogonalEdge } from '@/utils/orthogonalEdgeRouter';
-import { getNodeDisplayStyle } from '@/utils/nodeConfig';
-import { getNoteWeightScaleFactor } from '@/utils/noteWeight';
-import { resolveCompletionProgressFillRatio } from '@/utils/noteProgress';
+import { useLayout } from '@/features/notes/graph/useLayout';
+import { buildOrthogonalSegments, routeOrthogonalEdge } from '@/features/notes/graph/orthogonalEdgeRouter';
+import { getNodeDisplayStyle } from '@/features/notes/nodeConfig';
+import { getNoteWeightScaleFactor } from '@/features/notes/noteWeight';
+import { resolveCompletionProgressFillRatio } from '@/features/notes/noteProgress';
 import { isBootPerfEnabled, markBootPerf } from '@/utils/bootPerf';
 
 const nodeTypes: NodeTypesObject = {

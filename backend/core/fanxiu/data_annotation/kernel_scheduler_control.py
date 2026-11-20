@@ -326,7 +326,7 @@ def ensure_doctor_watch_background(
     stdout_path = watch_dir / f"doctor_watch_api_{stamp}.stdout.log"
     stderr_path = watch_dir / f"doctor_watch_api_{stamp}.stderr.log"
     repo_root = Path(__file__).resolve().parents[4]
-    script_path = repo_root / "scripts" / "fanxiu_bt.py"
+    script_path = repo_root / "scripts" / "fanxiu/fanxiu_bt.py"
     command_args = [
         "watch-doctor",
         "--interval-seconds",

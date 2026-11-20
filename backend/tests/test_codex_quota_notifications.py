@@ -192,7 +192,7 @@ def test_manual_collector_persists_before_notification_failure(monkeypatch):
 
 
 def test_page_keeps_balance_when_notification_fails(monkeypatch):
-    from backend.api import codex_setup
+    from backend.api.routes.codex import codex_setup
     monkeypatch.setattr(codex_setup, "_ensure_codex_setup_access", lambda user: None)
     monkeypatch.setattr(codex_setup, "load_codex_quota_snapshot", lambda: AFTER)
     monkeypatch.setattr(codex_setup, "list_codex_weekly_quota_snapshots", lambda: [])

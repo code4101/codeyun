@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.api import attendance as attendance_api
+from backend.api.routes.attendance import attendance as attendance_api
 from backend.models import AttendanceWjxDataEntry
 
 WORKBOOK_ID, ATTENDANCE_SHEET_ID, REGISTRATION_SHEET_ID = 900, 901, 902

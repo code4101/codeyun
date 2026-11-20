@@ -13,7 +13,7 @@ def test_safe_restart_uses_supervisors_current_runtime_boundary(monkeypatch):
     from pathlib import Path
 
     monkeypatch.setattr(dev, 'lingnet_busy_count', lambda: 0)
-    script = Path(__file__).resolve().parents[2] / 'scripts' / 'restart_dev_when_lingnet_idle.py'
+    script = Path(__file__).resolve().parents[2] / "scripts" / "runtime/restart_dev_when_lingnet_idle.py"
     module = runpy.run_path(str(script))
     assert module['lingnet_busy']() == 0
 

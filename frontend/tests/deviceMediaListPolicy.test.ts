@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import {
   shouldAttemptDeviceMediaSync,
-} from '../src/utils/deviceMediaListPolicy.ts'
+} from '../src/features/devices/deviceMediaListPolicy.ts'
 
 const indexedRecursiveRequest = (scanLimit: number) => ({
   recursive: true,

@@ -93,7 +93,7 @@ test('real library menu download, full PDF and EPUB survive offline reopened tab
     const downloaded = []
     for (const target of [{ kind: 'ebook', id: ebook.id }, { kind: 'pdf', id: String(pdfBook.id) }]) {
       const result = await page.evaluate(async target => {
-        const { downloadOfflineBook } = await import('/src/offline-library/download.ts')
+        const { downloadOfflineBook } = await import('/src/features/reader/offline/download.ts')
         const book = await downloadOfflineBook(target, status => { window.liveDownloadStatus = status })
         const index = Math.max(0, book.sections.length - 1)
         const textSection = book.sections.findIndex(part => part.text.trim().length > 20)

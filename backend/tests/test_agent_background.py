@@ -16,6 +16,11 @@ from backend.core.agents.contracts import AgentTaskRequest
 
 @pytest.fixture
 def incident(tmp_path, monkeypatch):
+    from copy import deepcopy
+    from backend.core.agents import policy
+    fixture_config = deepcopy(policy.load_config())
+    fixture_config['resources']['cc']['enabled'] = True
+    monkeypatch.setattr(policy, 'load_config', lambda: deepcopy(fixture_config))
     def root(identity, *, create=False):
         path = tmp_path / identity
         if create:

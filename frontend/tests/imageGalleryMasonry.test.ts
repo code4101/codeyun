@@ -3,8 +3,8 @@ import test from 'node:test'
 
 import {
   getUnresolvedMasonryImages,
-} from '../src/utils/imageGalleryMasonry.ts'
-import type { GalleryImage } from '../src/utils/imageGallery.ts'
+} from '../src/features/media/imageGalleryMasonry.ts'
+import type { GalleryImage } from '../src/features/media/imageGallery.ts'
 
 const createImage = (id: string, overrides: Partial<GalleryImage> = {}): GalleryImage => ({
   id,

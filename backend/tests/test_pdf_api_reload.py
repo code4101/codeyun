@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, create_engine
 from backend.models import User, UserDevice, PdfDocument, ResourceAccessGrant
-from backend.api import pdf_documents as api
+from backend.api.routes.library import pdf_documents as api
 from backend.core.library import pdf_uploads, pdf_titles
 from backend.core.access.auth import get_current_active_user
 from backend.db import get_session

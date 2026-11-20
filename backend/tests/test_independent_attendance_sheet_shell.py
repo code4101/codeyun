@@ -1,7 +1,8 @@
 from copy import deepcopy
 from types import SimpleNamespace
 
-from backend.api import attendance, note_sheets
+from backend.api.routes.attendance import attendance
+from backend.api.routes.notes import note_sheets
 from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
 from backend.core.attendance import wjx_sheet_sync
 from fastapi import HTTPException

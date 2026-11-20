@@ -10,7 +10,7 @@ import {
   type FanxiuCultivationLevel,
   type FanxiuCultivationRealm,
   type FanxiuCultivationStage,
-} from '@/utils/fanxiuCuijian';
+} from '@/features/fanxiu/fanxiuCuijian';
 
 interface CompanionFormItem {
   realm: FanxiuCultivationRealm;

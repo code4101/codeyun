@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from backend.core.xiaoe_video_archive import build_archive_filename, build_archive_path
+from backend.core.xiaoe.video_archive import build_archive_filename, build_archive_path
 
 
 def test_build_archive_filename_adds_published_time_prefix() -> None:

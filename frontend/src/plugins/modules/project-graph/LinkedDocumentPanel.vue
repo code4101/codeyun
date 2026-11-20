@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import NoteDocumentEditor from '@/components/NoteDocumentEditor.vue'
+import NoteDocumentEditor from '@/features/notes/components/NoteDocumentEditor.vue'
 import type { NoteNode } from '@/api/notes'
 
 /** Graph adapter around the shared independent-document editor. It adds no

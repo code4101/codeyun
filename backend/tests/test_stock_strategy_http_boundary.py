@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from backend.api import eastmoney as api
+from backend.api.routes.stock import eastmoney as api
 from backend.core.stock import strategy_service as service
 
 

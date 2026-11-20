@@ -1,6 +1,6 @@
 """Arrange Codex, OpenCode, Tabby, account-identified Weixin windows and MuMu.
 
-Run ``uv run python scripts/desktop_layout.py`` to inspect the plan, or add
+Run ``uv run python scripts/runtime/desktop_layout.py`` to inspect the plan, or add
 ``--apply`` to execute it. TIM stays at the top right behind the work windows;
 browsers are maximized underneath it.
 On a single-account device Weixin takes the vision executor's standard visible
@@ -241,7 +241,7 @@ def plan_layout():
 def lease_cli(action, token=None):
     from backend.core.settings import ROOT_DIR
     from backend.core.services.launcher import run_quiet
-    command = ['uv', 'run', 'python', 'scripts/resource_lease.py', action]
+    command = ['uv', 'run', 'python', 'scripts/runtime/resource_lease.py', action]
     command += ['--token', token] if token else ['--owner', 'desktop-layout-python']
     completed = run_quiet(command, cwd=ROOT_DIR,
                           capture_output=True, text=True, check=True, timeout=15)

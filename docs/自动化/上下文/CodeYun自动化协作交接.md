@@ -37,7 +37,7 @@
 - 触发范围：`6421d1833078e750a83b41939e85f9cac7700594..28201e6061fb1f25e33646d1b9ae84d4c9d98099` / `/tools/web-outline`
 - 表层症状：网页大纲页面默认勾选“语义重建”，匿名用户可以直接提交任意公开网页并触发 AI 目录重建。
 - 非前端根因判断：`tools.web-outline` 当前 `default_anonymous_allow=true`、`api_scopes=[]`，而 `/api/web-outline/extract` 只读取可选登录用户；“页面可见权限、抓取能力、模型额度”没有形成同一个可审计的访问边界，单纯隐藏 checkbox 或改文案不能解决。
-- 涉及对象：`frontend/src/features/access/permissionRegistry.json`、`frontend/src/standard/tools/web-outline/page.vue`、`backend/api/web_outline.py`、AI app runtime 配置与访问审计。
+- 涉及对象：`frontend/src/features/access/permissionRegistry.json`、`frontend/src/standard/tools/web-outline/page.vue`、`backend/api/routes/web_content/web_outline.py`、AI app runtime 配置与访问审计。
 - 已做前端止血：无。页面功能和三视口布局已验证正常，但是否公开属于产品与权限语义，不自动收紧。
 - 建议接手动作：先做只读权限/成本模型审计，明确“原始标题提取”和“语义重建”是否应采用不同权限；给出三选一建议：整体需登录、只允许匿名规则提取、或匿名 AI 调用具备明确限流/配额与审计。
 - 验证建议：补匿名/登录/禁用权限三类 API 测试，确认页面路由与 `/api/web-outline/extract` 同步拒绝；生产入口复验 shell 挂载、错误反馈和资源边界。
@@ -51,7 +51,7 @@
 - 触发范围：`6421d1833078e750a83b41939e85f9cac7700594..a81d384d2f0b2cf1ecfd8a8cd64fed2014e5fbfb` / `/fanxiu/wiki?tab=lingquan_quiz`
 - 表层症状：真实页面一次加载并渲染 112 道题，按 3 个分组建立 3 张完整表格；本轮已删除每行重复“编辑/删除”入口，但列表规模仍完全由前端承接。
 - 非前端根因判断：当前题库 API 缺少按分组、搜索条件和页码的稳定分页投影。继续在前端增加折叠、虚拟滚动或局部筛选，只会让同一数据规模事实产生更多 UI 状态。
-- 涉及对象：`backend/api/fanxiu.py`、凡修玲泉题库 DTO/查询服务、`frontend/src/api/fanxiu.ts`、`frontend/src/standard/fanxiu/wiki/LingquanQuestionBank.vue`
+- 涉及对象：`backend/api/routes/fanxiu/fanxiu.py`、凡修玲泉题库 DTO/查询服务、`frontend/src/api/fanxiu.ts`、`frontend/src/standard/fanxiu/wiki/LingquanQuestionBank.vue`
 - 已做前端止血：一级表移除 112 行中的 224 个“编辑/删除”入口，保留双击编辑；删除动作收进编辑对话框。
 - 建议接手动作：先做只读 API/DTO 审计，确认分组是否是服务端权威字段，再提供 `group/query/page/page_size/total` 的分页投影，前端复用现有统一分页模型。
 - 验证建议：为列表 API 补分组、查询、边界页和 total focused pytest；前端运行 `npm run typecheck --prefix frontend`，并在三档视口复验切组、搜索、翻页与双击编辑闭环。
@@ -93,7 +93,7 @@
 - 触发范围：`bf505b478a6237364bd598c2c2e0359b1c5c472c..19a720628aad19a07a61eb117125a96af4600c35` / `/fanxiu/kernel-scheduler`
 - 表层症状：`作业` 表的一级 `下次触发` 列仍出现 `动态作业未记录下次时间` 这类解释型文案，把时间事实和规则/缺数说明揉进同一单元格。
 - 非前端根因判断：行为树调度接口缺少面向一级状态表的稳定投影。前端当前只能把“没有有效下次时间 / 需要先求值”的后端缺口翻译成解释句，而不是渲染纯状态事实。
-- 涉及对象：`backend/api/fanxiu.py`、`backend/core/fanxiu/data_annotation/*`、`frontend/src/standard/fanxiu/kernel-scheduler/page.vue`
+- 涉及对象：`backend/api/routes/fanxiu/fanxiu.py`、`backend/core/fanxiu/data_annotation/*`、`frontend/src/standard/fanxiu/kernel-scheduler/page.vue`
 - 已做前端止血：无。未继续扩散到需要调度语义判断的作业表。
 - 建议接手动作：只读模型审计，判断是否应新增稳定状态投影，例如“有效下次时间 / 是否待求值 / 阻塞原因”，再由前端恢复一级列表的纯时间语义。
 - 验证建议：`uv run pytest tests/test_fanxiu_kernel_scheduler_integration.py backend/tests/test_fanxiu_behavior_tree_view_model.py`，并打开 `http://127.0.0.1:5173/fanxiu/kernel-scheduler` 复核动态作业行是否回到稳定状态表。

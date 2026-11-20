@@ -30,22 +30,40 @@ def runtime_identity() -> str:
     return hashlib.sha256(os.path.normcase(str(get_settings().data_dir.resolve())).encode()).hexdigest()
 
 
-def runtime_health() -> dict | None:
+def runtime_health(*, require_identity: bool = False) -> dict | None:
+    """Read health; startup rejects an occupied port with a foreign identity.
+
+    Observation callers retain None for unavailable/foreign services. Startup
+    must distinguish connection refusal from an existing but incompatible
+    service, otherwise different data-directory locks can spawn rival daemons.
+    """
     try:
         with httpx.Client(trust_env=False, timeout=1) as client:
             response = client.get(BASE + '/_runtime/health')
             response.raise_for_status()
             data = response.json()
-        return data if data.get('identity') == runtime_identity() else None
-    except (httpx.HTTPError, ValueError):
+        if isinstance(data, dict) and data.get('identity') == runtime_identity():
+            return data
+        if require_identity:
+            raise RuntimeError(f'灵网端口 {PORT} 已由身份不同的实例占用，拒绝启动竞争进程')
+        return None
+    except httpx.ConnectError:
+        return None
+    except (httpx.HTTPError, ValueError) as exc:
+        if require_identity:
+            raise RuntimeError(f'灵网端口 {PORT} 健康接口不可确认，拒绝启动竞争进程') from exc
         return None
 
 
 def ensure_runtime() -> dict:
     """复用独立进程；并发启动由运行服务的跨进程锁兜底，绝不回退到嵌入模式。"""
+    # TestClient can reach this through an ordinary proxy GET. A test must
+    # inject its runtime, never connect to or spawn the fixed production port.
+    if os.environ.get('PYTEST_CURRENT_TEST') or get_settings().is_test:
+        raise RuntimeError('测试必须注入隔离的灵网运行服务，禁止连接或启动本机生产实例')
     from backend.core.services.launcher import background_popen_kwargs
     with _lock:
-        health = runtime_health()
+        health = runtime_health(require_identity=True)
         if health:
             return health
         log = get_settings().data_dir / 'logs' / 'lingnet-runtime.log'
@@ -58,7 +76,7 @@ def ensure_runtime() -> dict:
                 cwd=ROOT_DIR, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, **options)
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
-            health = runtime_health()
+            health = runtime_health(require_identity=True)
             if health:
                 return health
             if proc.poll() is not None:

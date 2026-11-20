@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.api.eastmoney import (
+from backend.api.routes.stock.eastmoney import (
     _dedupe_position_snapshots,
     _position_quantity_by_key,
     router as eastmoney_router,
@@ -57,15 +57,24 @@ def test_eastmoney_openapi_centers_trade_advice_not_research_tools() -> None:
         assert schema_flags[path] is False
 
 
-def test_eastmoney_menu_only_exposes_stock_operation_advice() -> None:
+def test_eastmoney_menu_exposes_advice_history_and_calculator_only() -> None:
     registry_path = FRONTEND_SRC / "features" / "access" / "permissionRegistry.json"
     registry = json.loads(registry_path.read_text(encoding="utf-8"))
 
     items = registry["nodes"] if isinstance(registry, dict) else registry
     eastmoney = next(item for item in items if item["key"] == "notes.eastmoney")
 
-    assert eastmoney["title"] == "股票操作建议"
-    assert eastmoney["menu_paths"] == ["/notes/eastmoney/trade"]
+    assert eastmoney["title"] == "计算器"
+    assert eastmoney["menu_paths"] == [
+        "/notes/eastmoney/trade", "/notes/eastmoney/history", "/notes/eastmoney/calculator",
+    ]
+    assert eastmoney["menu_items"] == [
+        {"path": "/notes/eastmoney/trade", "title": "操作建议"},
+        {"path": "/notes/eastmoney/history", "title": "历史数据"},
+        {"path": "/notes/eastmoney/calculator", "title": "计算器"},
+    ]
+    assert eastmoney["api_scopes"] == ["note-tools.eastmoney"]
+    assert eastmoney["default_anonymous_allow"] is False
     assert "/notes/eastmoney/robot-history" in eastmoney["route_paths"]
     assert "/notes/eastmoney/sync" in eastmoney["route_paths"]
 
@@ -105,7 +114,7 @@ def test_frontend_eastmoney_api_exposes_operation_advice_not_research_tools() ->
 
 
 def test_trade_page_centers_action_advice_with_evidence_not_auxiliary_research() -> None:
-    page_text = _read_frontend("standard/notes/eastmoney/trade/page.vue")
+    page_text = _read_frontend("standard/stock/eastmoney/trade/page.vue")
 
     assert "<h1>股票操作建议</h1>" in page_text
     assert "账户操作清单" in page_text

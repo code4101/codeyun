@@ -14,7 +14,7 @@ import {
   type NoteSheetResourceType,
 } from '@/api/noteSheets'
 import type { AccountUserOption } from '@/api/accountUsers'
-import AccountUserSelect from '@/components/AccountUserSelect.vue'
+import AccountUserSelect from '@/features/access/components/AccountUserSelect.vue'
 
 type AccessAnonymousRole = 'none' | 'viewer'
 

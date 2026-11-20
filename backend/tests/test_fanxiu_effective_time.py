@@ -196,7 +196,7 @@ def test_api_requests_expose_effective_now_without_requiring_payload_internals()
 
 
 def test_scheduler_run_now_api_forwards_planned_mode_to_the_common_entry(monkeypatch) -> None:
-    from backend.api import fanxiu as fanxiu_api
+    from backend.api.routes.fanxiu import fanxiu as fanxiu_api
     from backend.core.fanxiu.data_annotation.models import (
         FanxiuKernelSchedulerRunNowRequest,
     )

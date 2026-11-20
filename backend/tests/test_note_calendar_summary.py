@@ -1,7 +1,7 @@
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from backend.api.notes import _try_execute_note_calendar_summary_sql_scan
+from backend.api.routes.notes.notes import _try_execute_note_calendar_summary_sql_scan
 from backend.models import NoteNode, User
 from backend.schemas import (
     NoteCalendarSummaryBucketRequest,
@@ -205,7 +205,7 @@ def test_calendar_summary_samples_same_weight_across_entire_period():
 
 
 def test_temporal_sampler_does_not_overrepresent_dense_early_days():
-    from backend.api.notes import _select_calendar_summary_candidates
+    from backend.api.routes.notes.notes import _select_calendar_summary_candidates
     times = [i/100 for i in range(100)] + [30,60,90]
     candidates = [(0,t,{"id":str(i),"weight":0}) for i,t in enumerate(times)]
     assert [v[1] for v in _select_calendar_summary_candidates(candidates,4)] == [0,30,60,90]
@@ -242,7 +242,7 @@ def test_summary_default_weight_scope_and_load_more_exclusions():
 
 
 def test_calendar_summary_fills_initial_limit_from_zero_weight_group():
-    from backend.api.notes import _select_calendar_summary_candidates
+    from backend.api.routes.notes.notes import _select_calendar_summary_candidates
 
     high = [(2, 92, {"id": "high"})]
     medium = [(1, 16 + i, {"id": f"medium-{i}"}) for i in range(4)]

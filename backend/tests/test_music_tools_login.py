@@ -2,7 +2,7 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.api import music_tools
+from backend.api.routes.music import music_tools
 
 
 def test_music_tool_writes_require_login_and_reads_stay_public(monkeypatch, tmp_path):

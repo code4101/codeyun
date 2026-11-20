@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { rebaseEach, resolveMine, rebaseObjects } from '../src/collaboration/objectState.ts'
+import { rebaseEach, resolveMine, rebaseObjects } from '../src/features/collaboration/objectState.ts'
 
 const node = (text: string, color: string) => ({ uuid: 'n', text, color })
 test('a conflicting object becomes a conflict while every other local change still merges', () => {

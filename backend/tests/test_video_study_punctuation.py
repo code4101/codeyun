@@ -3,7 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.core import video_study, video_study_punctuation as punctuation
+from backend.core.video import study as video_study
+from backend.core.video import punctuation
 
 
 def test_no_word_changes_allowed_and_timing_offsets_survive_emoji():
@@ -63,7 +64,7 @@ def test_cache_bound_to_effective_source_and_original_assets_unchanged(tmp_path,
 
 
 def test_personal_rebase_updates_unedited_cues_preserves_actual_edits():
-    from backend.core.video_study_subtitle_document import new_document, load_saved
+    from backend.core.video.subtitle_document import new_document, load_saved
     original = [{'start': 1, 'end': 2, 'text': '你好谢谢'}, {'start': 2, 'end': 3, 'text': '原始字幕'}]
     saved = new_document(original)
     saved['revision'] = 1

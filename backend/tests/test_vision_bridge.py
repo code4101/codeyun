@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from backend.api import vision_bridge as vision_api
+from backend.api.routes.devices import vision_bridge as vision_api
 from backend.core.access.service_tokens import (
     SERVICE_SCOPE_VISION_ANALYZE,
     create_service_access_token,

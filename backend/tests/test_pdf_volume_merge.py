@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pymupdf
 from sqlmodel import Session, create_engine, select
 
-from backend.api import pdf_documents as api
+from backend.api.routes.library import pdf_documents as api
 from backend.core.library.pdf_merge import merge_hosted_pdf_volumes
 from backend.models import (LibraryAnnotation, PdfBookshelfPlacement, PdfDocument,
                             PdfPageNote, PdfUserState, ResourceAccessGrant, User)

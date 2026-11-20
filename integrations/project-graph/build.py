@@ -73,18 +73,18 @@ def main():
         shutil.copy2(source, target)
         if target.suffix in {'.ts', '.tsx'}:
             target.write_text(target.read_text(encoding='utf-8').replace(
-                '../../../frontend/src/collaboration/', './shared/').replace(
+                '../../../frontend/src/features/collaboration/', './shared/').replace(
                 '../../../frontend/src/plugins/modules/project-graph/gallery.ts', './shared/gallery.ts').replace(
                 '../../../frontend/src/plugins/modules/project-graph/graphClipboard.ts', './shared/graphClipboard.ts').replace(
                 '../../../frontend/src/plugins/modules/project-graph/documentRefs.ts', './shared/documentRefs.ts'), encoding='utf-8')
-    shared_collaboration = ROOT / 'frontend/src/collaboration'
+    shared_collaboration = ROOT / 'frontend/src/features/collaboration'
     shutil.copytree(shared_collaboration, destination / 'shared', dirs_exist_ok=True)
     gallery_state = ROOT / 'frontend/src/plugins/modules/project-graph/gallery.ts'
     (destination / 'shared/gallery.ts').write_text(gallery_state.read_text(encoding='utf-8').replace(
-        '../../../collaboration/objectState.ts', './objectState.ts'), encoding='utf-8')
+        '../../../features/collaboration/objectState.ts', './objectState.ts'), encoding='utf-8')
     clipboard_state = ROOT / 'frontend/src/plugins/modules/project-graph/graphClipboard.ts'
     (destination / 'shared/graphClipboard.ts').write_text(clipboard_state.read_text(encoding='utf-8').replace(
-        '../../../collaboration/objectState.ts', './objectState.ts'), encoding='utf-8')
+        '../../../features/collaboration/objectState.ts', './objectState.ts'), encoding='utf-8')
     # Node body references (linked document vs inline) have one definition on both sides.
     shutil.copy2(ROOT / 'frontend/src/plugins/modules/project-graph/documentRefs.ts', destination / 'shared/documentRefs.ts')
     # The host and embedded editor share the same empty-body semantics.
@@ -126,7 +126,7 @@ def main():
                 archive.write(source, 'codeyun/frontend/src/plugins/modules/project-graph/' + str(source.relative_to(host)))
         archive.write(plate_value, 'codeyun/frontend/src/components/rich-text/plateValue.ts')
         for source in shared_collaboration.glob('*.ts'):
-            archive.write(source, 'codeyun/frontend/src/collaboration/' + source.name)
+            archive.write(source, 'codeyun/frontend/src/features/collaboration/' + source.name)
     print(f'Built {manifest["commit"]}: {output}')
 
 

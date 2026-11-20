@@ -19,7 +19,7 @@ import {
   type CodexWorkloadResponse,
 } from '@/api/codexSessions';
 import { taskStore, type Device } from '@/store/taskStore';
-import { ensureNoteTypePaletteLoaded, type NoteTypePaletteItem } from '@/utils/nodeConfig';
+import { ensureNoteTypePaletteLoaded, type NoteTypePaletteItem } from '@/features/notes/nodeConfig';
 import { useResizablePane } from '@/utils/useResizablePane';
 
 const route = useRoute();

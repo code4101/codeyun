@@ -61,10 +61,10 @@ docs/自动化/上下文/CodeYun自动化协作交接.md
 
 | 区域 | 重点对象 | 主要风险/收益 |
 | --- | --- | --- |
-| 后端大 API | `backend/api/filesystem.py`, `backend/api/fanxiu.py`, `backend/api/eastmoney.py`, `backend/api/device_entries.py`, `backend/api/note_sheets.py` | 大文件、长函数、路由和业务逻辑混杂 |
+| 后端大 API | `backend/api/routes/resources/filesystem.py`, `backend/api/routes/fanxiu/fanxiu.py`, `backend/api/routes/stock/eastmoney.py`, `backend/api/routes/devices/device_entries.py`, `backend/api/routes/notes/note_sheets.py` | 大文件、长函数、路由和业务逻辑混杂 |
 | 凡修 Kernel 调度与行为树 | `backend/core/fanxiu/data_annotation/`, `backend/core/fanxiu/behavior_tree/` | 状态流转复杂、真实运行验证要求高 |
-| Runtime/后台任务 | `backend/core/runtime/`, `backend/api/task_manager.py` | 长驻任务、队列状态、重试和日志路径 |
-| 前端高复杂页面 | `frontend/src/standard/cluster/`, `frontend/src/standard/fanxiu/`, `frontend/src/components/ImageGalleryWorkspace.vue` | 状态重复、请求重复、组件过大 |
+| Runtime/后台任务 | `backend/core/runtime/`, `backend/api/routes/runtime/task_manager.py` | 长驻任务、队列状态、重试和日志路径 |
+| 前端高复杂页面 | `frontend/src/standard/cluster/`, `frontend/src/standard/fanxiu/`, `frontend/src/features/media/components/ImageGalleryWorkspace.vue` | 状态重复、请求重复、组件过大 |
 | 数据/文件/扫描链路 | 文件系统扫描、Everything、图片/文档处理、缓存、序列化、数据库查询 | 慢接口、重复 IO、响应体过大 |
 
 ## 前端巡检交接处理规则
@@ -103,16 +103,16 @@ docs/自动化/上下文/CodeYun自动化协作交接.md
 
 - `UI-HANDOFF-20260623-002`：凡修行为树通用动作接口易被业务层绕过。下一轮适合先做只读审计，盘点 `tasks/*` 中直接使用底层滚动、OCR line、点击和等待的残留，输出“可收敛为通用 helper / 需要真实游戏验收 / 暂停等待人工”的三类清单；不要在拜谒确认态未闭环前做跨任务大重构。
 
-## 当前主线：`backend/api/filesystem.py` 重复文件分析瘦身
+## 当前主线：`backend/api/routes/resources/filesystem.py` 重复文件分析瘦身
 
 ### 背景
 
-`backend/api/filesystem.py` 是文件系统和媒体/重复文件相关能力的大型接口文件。此前 `code_slimming_scan` 只把它识别为大文件候选；后续已进一步细化到函数级候选。
+`backend/api/routes/resources/filesystem.py` 是文件系统和媒体/重复文件相关能力的大型接口文件。此前 `code_slimming_scan` 只把它识别为大文件候选；后续已进一步细化到函数级候选。
 
 当前主目标：
 
 ```text
-backend/api/filesystem.py::_run_duplicate_analysis_task
+backend/api/routes/resources/filesystem.py::_run_duplicate_analysis_task
 ```
 
 原始候选状态：
@@ -154,7 +154,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 
 优先级 1 已完成：
 
-- `object`: `backend/api/filesystem.py` 重复文件分析行为覆盖
+- `object`: `backend/api/routes/resources/filesystem.py` 重复文件分析行为覆盖
 - `action`: 已增补 Everything unavailable 与 `scan_limit` 导致 `complete=False` 的聚焦测试
 - `success_metric`: 异常路径和截断扫描行为已有显式测试覆盖，为后续参数治理/上下文对象抽象提供保护
 - `risk`: low-medium
@@ -162,8 +162,8 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 
 新的优先级 1：
 
-- `object`: `backend/api/filesystem.py` 重复文件分析主线
-- `action`: 等当前 `backend/api/filesystem.py` 和相关测试改动提交后，将此主线标记为阶段完成；下一条高收益主线转向 docs 扫描噪声治理或另一个大文件函数级候选
+- `object`: `backend/api/routes/resources/filesystem.py` 重复文件分析主线
+- `action`: 等当前 `backend/api/routes/resources/filesystem.py` 和相关测试改动提交后，将此主线标记为阶段完成；下一条高收益主线转向 docs 扫描噪声治理或另一个大文件函数级候选
 - `success_metric`: 当前主线有提交边界；长期上下文中记录下一主线入口
 - `risk`: low
 - `verification`: 提交前继续跑 duplicate 相关测试
@@ -276,7 +276,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 优先级 1G 已完成：
 
 - `object`: `docs/自动化/上下文/集群管理上下文.md` 集群旧路径和旧接口说明
-- `action`: 已将旧设备 core、agent API、TaskManager 前端页路径更新为当前 `backend/core/devices/device.py`、`backend/api/device_control.py`、`backend/api/task_manager.py`、`frontend/src/standard/cluster/tasks/page.vue`；旧 `/api/agent/status` 与 `/api/task/...` 示例同步为当前 `/api/device-control/status` 与 `/api/tasks/...`
+- `action`: 已将旧设备 core、agent API、TaskManager 前端页路径更新为当前 `backend/core/devices/device.py`、`backend/api/routes/devices/device_control.py`、`backend/api/routes/runtime/task_manager.py`、`frontend/src/standard/cluster/tasks/page.vue`；旧 `/api/agent/status` 与 `/api/task/...` 示例同步为当前 `/api/device-control/status` 与 `/api/tasks/...`
 - `success_metric`: 新路径均通过 `Test-Path`；旧路径/旧接口 `rg` 无剩余匹配；`docs_sync_scan` 中 `docs/自动化/上下文/集群管理上下文.md` 候选清零
 - `risk`: low
 - `verification`: `uv run pytest backend/tests/test_idle_maintenance.py -q --durations=10` 通过，`11 passed`；只读 `docs_sync_scan` 为 33 条且该文档无候选
@@ -395,7 +395,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 优先级 1N 已完成：
 
 - `object`: `docs/平台/架构/远端子代理能力设计.md` 旧 SubAgent 后端路径漂移
-- `action`: 已确认当前仓库没有 SubAgent 专用后端实现；将设计文档中的建议落地文件改为“拟新增”包名/文件名说明，保留已存在挂载点 `backend/standard/cluster/control/module.py` 与代理承载文件 `backend/api/device_entries.py`
+- `action`: 已确认当前仓库没有 SubAgent 专用后端实现；将设计文档中的建议落地文件改为“拟新增”包名/文件名说明，保留已存在挂载点 `backend/standard/cluster/control/module.py` 与代理承载文件 `backend/api/routes/devices/device_entries.py`
 - `success_metric`: 目标文档在 `docs_sync_scan` 中候选清零；该候选被明确处置为待实现设计项而非当前事实路径
 - `risk`: low
 - `verification`: `uv run pytest backend/tests/test_idle_maintenance.py -q --durations=10` 通过，`12 passed`；只读 `docs_sync_scan` 目标文档无候选
@@ -437,15 +437,15 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 
 新的优先级 1Q：
 
-- `object`: `backend/api/filesystem.py` 重复文件分析 helper 群的参数噪声
+- `object`: `backend/api/routes/resources/filesystem.py` 重复文件分析 helper 群的参数噪声
 - `action`: 只读分析 `_try_complete_duplicate_analysis_task_from_candidate_cache`、`_try_complete_duplicate_analysis_task_from_everything`、`_complete_duplicate_analysis_task_from_filesystem` 的参数重复度，判断是否值得引入轻量上下文对象或先保持现状
 - `success_metric`: 产出候选报告，列出重复参数组、风险、可验证切片；本轮不做重构
 - `risk`: low
-- `verification`: `rg -n "_try_complete_duplicate_analysis_task_from|_complete_duplicate_analysis_task_from_filesystem" backend/api/filesystem.py`，可选运行重复文件相关测试
+- `verification`: `rg -n "_try_complete_duplicate_analysis_task_from|_complete_duplicate_analysis_task_from_filesystem" backend/api/routes/resources/filesystem.py`，可选运行重复文件相关测试
 
 优先级 1Q 已完成：
 
-- `object`: `backend/api/filesystem.py` 重复文件分析 helper 群的参数噪声
+- `object`: `backend/api/routes/resources/filesystem.py` 重复文件分析 helper 群的参数噪声
 - `action`: 已完成只读候选细化，确认三个 completion helper 与 orchestrator 之间存在 9 个在 4 个函数重复出现的运行参数，`source` 与 `scan_limit` 也在 3 个函数重复；同时确认当前显式签名仍清晰，不应在报告轮直接重构
 - `success_metric`: 产出候选报告，给出 ranked candidate、风险、验证命令与下一步可执行小切片
 - `risk`: low
@@ -454,7 +454,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 
 新的优先级 1R：
 
-- `object`: `backend/api/filesystem.py` 重复文件分析 helper 签名
+- `object`: `backend/api/routes/resources/filesystem.py` 重复文件分析 helper 签名
 - `action`: 在不改变行为的前提下，引入小型不可变 `DuplicateAnalysisContext` 承载 `query_signature/resolved/recursive/filter_rules/min_size/rules/sort_mode`，只替换三个 completion helper 与 `_run_duplicate_analysis_task` 内部调用的重复关键字参数
 - `success_metric`: 重复 helper 调用的关键字参数列表明显缩短；重复文件任务 5 个回归测试通过；不改公开 API
 - `risk`: medium-low
@@ -462,24 +462,24 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 
 优先级 1R 已完成：
 
-- `object`: `backend/api/filesystem.py` 重复文件分析 helper 签名
+- `object`: `backend/api/routes/resources/filesystem.py` 重复文件分析 helper 签名
 - `action`: 已引入不可变 `DuplicateAnalysisContext` 承载重复文件分析运行参数，并只替换三个内部 completion helper 与 orchestrator 内部调用的重复关键字参数；公开 API 未变
 - `success_metric`: 三个 completion helper 调用关键字参数从 8/9/8 降到 2/3/2；重复文件任务 5 个回归测试通过
 - `risk`: medium-low
-- `verification`: `uv run python -m py_compile backend/api/filesystem.py` 通过；重复文件任务相关 5 个测试通过，`5 passed, 1 warning`
+- `verification`: `uv run python -m py_compile backend/api/routes/resources/filesystem.py` 通过；重复文件任务相关 5 个测试通过，`5 passed, 1 warning`
 - `report`: `%TEMP%\codeyun\idle-maintenance\20260619-040624-safe_code_slimming_filesystem_duplicate_analysis_context.json`
 
 新的优先级 1S：
 
-- `object`: `backend/api/filesystem.py` 内部 `publish_partial` 闭包
+- `object`: `backend/api/routes/resources/filesystem.py` 内部 `publish_partial` 闭包
 - `action`: 只读评估 `publish_partial` 是否值得抽出为 helper；重点检查它依赖的 mutable scan state、`context.rules/context.sort_mode`、任务进度字段，避免为了抽象而扩大状态传递
 - `success_metric`: 产出接受/拒绝候选结论；若拒绝，需要记录为什么保留闭包更低风险
 - `risk`: low
-- `verification`: `rg -n "def publish_partial|DUPLICATE_PARTIAL_GROUP" backend/api/filesystem.py`，必要时复用重复文件 5 个回归测试
+- `verification`: `rg -n "def publish_partial|DUPLICATE_PARTIAL_GROUP" backend/api/routes/resources/filesystem.py`，必要时复用重复文件 5 个回归测试
 
 优先级 1S 已完成：
 
-- `object`: `backend/api/filesystem.py` 内部 `publish_partial` 闭包
+- `object`: `backend/api/routes/resources/filesystem.py` 内部 `publish_partial` 闭包
 - `action`: 已完成只读评估，结论为暂不抽出；该闭包只有 1 个调用点，捕获 `task_id/context`，抽出后会增加参数而不减少调用重复
 - `success_metric`: 产出拒绝候选结论和证据，避免为了抽象扩大状态传递
 - `risk`: low
@@ -488,15 +488,15 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 
 新的优先级 1T：
 
-- `object`: `backend/api/filesystem.py` 重复文件完成/缓存 payload 重复字段
+- `object`: `backend/api/routes/resources/filesystem.py` 重复文件完成/缓存 payload 重复字段
 - `action`: 只读检查 `_finish_duplicate_analysis_task` 与 `_store_duplicate_candidate_cache` 周围是否重复传递 `root/path/absolute_path/source/source_detail/filter_rules/min_size` 等字段，判断是否有比抽出 `publish_partial` 更有收益的小 helper
 - `success_metric`: 产出 ranked candidate 或明确拒绝结论；本轮不做重构
 - `risk`: low
-- `verification`: `rg -n "_finish_duplicate_analysis_task\\(|_store_duplicate_candidate_cache\\(" backend/api/filesystem.py`，可选重复文件回归测试
+- `verification`: `rg -n "_finish_duplicate_analysis_task\\(|_store_duplicate_candidate_cache\\(" backend/api/routes/resources/filesystem.py`，可选重复文件回归测试
 
 优先级 1T 已完成：
 
-- `object`: `backend/api/filesystem.py` 重复文件完成/缓存 payload 重复字段
+- `object`: `backend/api/routes/resources/filesystem.py` 重复文件完成/缓存 payload 重复字段
 - `action`: 已完成只读候选细化，确认 `_finish_duplicate_analysis_task` 3 个调用点共享 11 个关键字字段，`_store_duplicate_candidate_cache` 2 个调用点共享 11 个关键字字段；其中稳定路径/查询/过滤字段已可由 `DuplicateAnalysisContext` 承载
 - `success_metric`: 产出接受候选结论，明确只隐藏稳定 context 字段，保留 `source/source_detail/groups/counts/complete` 等分支结果显式传递
 - `risk`: low
@@ -505,32 +505,32 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 
 新的优先级 1U：
 
-- `object`: `backend/api/filesystem.py` `_finish_duplicate_analysis_task` 与 `_store_duplicate_candidate_cache` 签名
+- `object`: `backend/api/routes/resources/filesystem.py` `_finish_duplicate_analysis_task` 与 `_store_duplicate_candidate_cache` 签名
 - `action`: 安全小改：让两个内部 helper 接收 `DuplicateAnalysisContext` 承载 `query_signature/root/path/absolute_path/recursive/filter_rules/min_size` 等稳定字段；保留 `source/source_detail/groups/counts/complete` 显式参数
 - `success_metric`: 5 个调用点减少重复 context 字段；公开 API 不变；重复文件任务 5 个回归测试通过
 - `risk`: medium-low
-- `verification`: `uv run python -m py_compile backend/api/filesystem.py`；重复文件任务 5 个回归测试
+- `verification`: `uv run python -m py_compile backend/api/routes/resources/filesystem.py`；重复文件任务 5 个回归测试
 
 优先级 1U 已完成：
 
-- `object`: `backend/api/filesystem.py` `_finish_duplicate_analysis_task` 与 `_store_duplicate_candidate_cache` 签名
+- `object`: `backend/api/routes/resources/filesystem.py` `_finish_duplicate_analysis_task` 与 `_store_duplicate_candidate_cache` 签名
 - `action`: 已让两个内部 helper 接收 `DuplicateAnalysisContext` 承载稳定路径/查询/过滤字段；`source/source_detail/groups/counts/complete` 等分支结果仍显式传递
 - `success_metric`: 5 个调用点减少重复 context 字段；`_finish_duplicate_analysis_task` 调用关键字参数从 11 降到 8，`_store_duplicate_candidate_cache` 从 11 降到 6；公开 API 未变
 - `risk`: medium-low
-- `verification`: `uv run python -m py_compile backend/api/filesystem.py` 通过；重复文件任务相关 5 个测试通过，`5 passed, 1 warning`
+- `verification`: `uv run python -m py_compile backend/api/routes/resources/filesystem.py` 通过；重复文件任务相关 5 个测试通过，`5 passed, 1 warning`
 - `report`: `%TEMP%\codeyun\idle-maintenance\20260619-045154-safe_code_slimming_filesystem_duplicate_finish_cache_context.json`
 
 新的优先级 1V：
 
-- `object`: `backend/api/filesystem.py` 重复文件分析结果 payload
+- `object`: `backend/api/routes/resources/filesystem.py` 重复文件分析结果 payload
 - `action`: 只读评估是否值得引入小型结果 payload dataclass 来承载 `groups/scanned_file_count/candidate_file_count/hash_computed_count/source/source_detail/complete`，避免继续扩大 helper 参数
 - `success_metric`: 产出接受/拒绝结论；若接受，必须给出不隐藏分支差异的字段边界和测试命令
 - `risk`: low
-- `verification`: `rg -n "groups, hash_computed_count|source_detail|candidate_file_count" backend/api/filesystem.py`，可选重复文件回归测试
+- `verification`: `rg -n "groups, hash_computed_count|source_detail|candidate_file_count" backend/api/routes/resources/filesystem.py`，可选重复文件回归测试
 
 优先级 1V 已完成：
 
-- `object`: `backend/api/filesystem.py` 重复文件分析结果 payload
+- `object`: `backend/api/routes/resources/filesystem.py` 重复文件分析结果 payload
 - `action`: 已完成只读评估，结论为暂不引入结果 payload dataclass；`DuplicateAnalysisContext` 已收敛稳定上下文字段，剩余 `groups/counts/source/source_detail/complete` 属于分支结果，继续显式传递更易审计
 - `success_metric`: 产出拒绝候选结论和证据，避免在同一局部继续过度抽象
 - `risk`: low
@@ -539,7 +539,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 
 新的优先级 1W：
 
-- `object`: `backend/api/filesystem.py` 重复文件分析测试性能 baseline
+- `object`: `backend/api/routes/resources/filesystem.py` 重复文件分析测试性能 baseline
 - `action`: 记录重复文件任务 5 个回归测试的 baseline duration，区分 setup 与 call 耗时，判断后续性能优化是否值得从测试夹具或扫描路径入手
 - `success_metric`: 产出可机器读取 baseline，包含总耗时、最慢测试、setup/call top 项；不做性能优化声明
 - `risk`: low
@@ -547,7 +547,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 
 优先级 1W 已完成：
 
-- `object`: `backend/api/filesystem.py` 重复文件分析测试性能 baseline
+- `object`: `backend/api/routes/resources/filesystem.py` 重复文件分析测试性能 baseline
 - `action`: 已对重复文件任务 5 个回归测试做 3 轮 baseline 采样，只记录性能数据，不做优化声明
 - `success_metric`: 产出可机器读取 baseline；外层 `uv run pytest` 墙钟 `12.20±0.02s，n=3`，pytest 内部报告 `0.56±0.03s，n=3`；pytest 内部 setup 均值约 `63±6ms，n=15`，call 均值约 `26±5ms，n=15`
 - `risk`: low
@@ -574,7 +574,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 新的优先级 1Y：
 
 - `object`: `tests/backend/test_device_entry_proxy.py` 重复文件测试数据库夹具
-- `action`: 设计一个只对重复文件测试簇启用的可复用 schema/engine 夹具方案，先产出方案或最小 proof，不直接替换全局 `tests/backend/conftest.py`；必须保留测试隔离边界
+- `action`: 设计一个只对重复文件测试簇启用的可复用 schema/engine 夹具方案，先产出方案或最小 proof，不直接替换全局 `backend/tests/integration/conftest.py`；必须保留测试隔离边界
 - `success_metric`: 明确 before/after 测量方法、隔离策略和回滚/清理机制；只有能证明 5 个目标测试通过且 setup duration 明显下降时才进入实现
 - `risk`: medium
 - `verification`: 同一 5 个重复文件回归测试 `--durations=0` before/after；检查跨测试状态泄漏
@@ -591,7 +591,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 新的优先级 1Z：
 
 - `object`: `tests/backend/test_device_entry_proxy.py` 重复文件测试簇的 opt-in 可复用 DB 夹具
-- `action`: 若工作区状态允许，做最小实现：只在目标测试文件局部增加 reusable schema/engine 夹具或局部 helper，不改全局 `tests/backend/conftest.py`；每个测试仍使用独立 session/client/auth/device setup，并在测试后反向清空 SQLModel 表、清理 dependency overrides 和 `device_manager.devices`
+- `action`: 若工作区状态允许，做最小实现：只在目标测试文件局部增加 reusable schema/engine 夹具或局部 helper，不改全局 `backend/tests/integration/conftest.py`；每个测试仍使用独立 session/client/auth/device setup，并在测试后反向清空 SQLModel 表、清理 dependency overrides 和 `device_manager.devices`
 - `success_metric`: 5 个重复文件回归测试通过；`--durations=0` 中 setup duration 相比 1W baseline 明显下降；新增或现有测试证明跨测试状态无泄漏
 - `risk`: medium
 - `verification`: 同一 5 个重复文件回归测试 before/after；必要时新增一个泄漏哨兵测试
@@ -599,7 +599,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 优先级 1Z 已完成：
 
 - `object`: `tests/backend/test_device_entry_proxy.py` 重复文件测试簇的 opt-in 可复用 DB 夹具
-- `action`: 已在目标测试文件局部新增 `duplicate_file_*` 专用夹具：模块级复用 schema/engine，目标测试仍各自创建 session/client/auth/device，并在每测后反向清空 SQLModel 表、清理 dependency overrides 和 `device_manager.devices`；未修改全局 `tests/backend/conftest.py`
+- `action`: 已在目标测试文件局部新增 `duplicate_file_*` 专用夹具：模块级复用 schema/engine，目标测试仍各自创建 session/client/auth/device，并在每测后反向清空 SQLModel 表、清理 dependency overrides 和 `device_manager.devices`；未修改全局 `backend/tests/integration/conftest.py`
 - `success_metric`: 5 个重复文件回归测试 3 轮 after 采样均通过；pytest 内部耗时从 1W baseline `0.56±0.03s，n=3` 降到 `0.26±0.01s，n=3`，下降约 `54.4%`；外层墙钟仍由 `uv/pytest` 启动主导，未改善
 - `risk`: medium
 - `verification`: 5 个目标测试 `--durations=0` 通过；非目标测试 `test_local_entry_proxy_create_and_list_tasks` 通过，确认同文件普通全局夹具路径未被覆盖
@@ -608,10 +608,10 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 新的优先级 2A：
 
 - `object`: `tests/backend/test_device_entry_proxy.py` 重复文件测试簇的夹具重复代码
-- `action`: 只读评估 `duplicate_file_*` 与全局 `tests/backend/conftest.py` 的夹具重复是否值得抽取为 opt-in helper；在只有一个测试簇使用前，优先避免提升到全局
+- `action`: 只读评估 `duplicate_file_*` 与全局 `backend/tests/integration/conftest.py` 的夹具重复是否值得抽取为 opt-in helper；在只有一个测试簇使用前，优先避免提升到全局
 - `success_metric`: 产出接受/拒绝结论；若接受，必须保持全局测试隔离默认行为不变
 - `risk`: low
-- `verification`: `rg -n "duplicate_file_|fixture_engine|fixture_client|fixture_auth_user|fixture_test_device" tests/backend/test_device_entry_proxy.py tests/backend/conftest.py`
+- `verification`: `rg -n "duplicate_file_|fixture_engine|fixture_client|fixture_auth_user|fixture_test_device" tests/backend/test_device_entry_proxy.py backend/tests/integration/conftest.py`
 
 优先级 2A 已完成：
 
@@ -619,7 +619,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 - `action`: 已完成只读评估，结论为暂不抽取公共 helper；当前 `duplicate_file_*` 只服务 1 个 5-test 簇，公共抽取会把“复用 schema + 反向清表”的中等风险隔离策略提前推广到全局
 - `success_metric`: 产出拒绝候选报告；保留局部实现已经拿到性能收益，等待第二个使用方或泄漏风险证据再抽取
 - `risk`: low
-- `verification`: `rg` 证据显示目标文件内 5 个 `duplicate_file_*` fixture 定义与 5 个目标测试消费点；全局 `tests/backend/conftest.py` 未改
+- `verification`: `rg` 证据显示目标文件内 5 个 `duplicate_file_*` fixture 定义与 5 个目标测试消费点；全局 `backend/tests/integration/conftest.py` 未改
 - `report`: `%TEMP%\codeyun\idle-maintenance\20260619-062155-duplicate_file_fixture_helper_extraction_review.json`
 
 新的优先级 2B：
@@ -693,7 +693,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 新的优先级 2F：
 
 - `object`: `tests/backend/test_device_entry_proxy.py` 重复文件测试 helper 累积后的可读性边界
-- `action`: 只读评估 `_create_duplicate_file_entry_id` 与 `_wait_duplicate_file_task_payload` 是否已经足够，是否应停止在该文件继续抽 helper，转回 `backend/api/filesystem.py` 或其他高复杂区域
+- `action`: 只读评估 `_create_duplicate_file_entry_id` 与 `_wait_duplicate_file_task_payload` 是否已经足够，是否应停止在该文件继续抽 helper，转回 `backend/api/routes/resources/filesystem.py` 或其他高复杂区域
 - `success_metric`: 产出下一阶段候选排序，避免在测试文件中过度抽象
 - `risk`: low
 - `verification`: `rg -n "_create_duplicate_file_entry_id|_wait_duplicate_file_task_payload|duplicate_file_" tests/backend/test_device_entry_proxy.py`
@@ -710,34 +710,34 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 下一阶段候选排序：
 
 1. `docs_sync_scan` 剩余候选归零或分类：当前风险最低，适合在工作区有混合改动时继续做只读/小范围事实修正。
-2. `backend/api/filesystem.py` `publish_partial` 闭包依赖评估：等当前 `filesystem.py` 改动提交边界清晰后再做，避免把新抽象和已有重复文件分析改动混在一起。
-3. `backend/api/filesystem.py` 重复文件分析 helper 群后续瘦身：仅在出现新的重复参数证据或测试覆盖需求时继续推进。
-4. 转向新的大文件候选函数级细化：`backend/api/note_sheets.py` 或 `backend/api/eastmoney.py`，先只读生成最大函数和验证命令。
+2. `backend/api/routes/resources/filesystem.py` `publish_partial` 闭包依赖评估：等当前 `filesystem.py` 改动提交边界清晰后再做，避免把新抽象和已有重复文件分析改动混在一起。
+3. `backend/api/routes/resources/filesystem.py` 重复文件分析 helper 群后续瘦身：仅在出现新的重复参数证据或测试覆盖需求时继续推进。
+4. 转向新的大文件候选函数级细化：`backend/api/routes/notes/note_sheets.py` 或 `backend/api/routes/stock/eastmoney.py`，先只读生成最大函数和验证命令。
 
 优先级 3A 已完成：
 
-- `object`: `backend/api/note_sheets.py` 大文件候选函数级细化
+- `object`: `backend/api/routes/notes/note_sheets.py` 大文件候选函数级细化
 - `action`: 已从大文件扫描进一步细化到 AST 函数/类/路由层级；当前文件约 17175 行，698 个函数或类，57 个路由，72 个 Pydantic/数据类；最大函数为 `detect_note_sheet_registration_user_id` 286 行，最大非路由 helper 为 `_apply_note_sheet_patch_ops` 272 行
 - `success_metric`: 产出区段排序和下一步验证命令，避免只停留在“大文件”候选
 - `risk`: low
-- `verification`: `uv run pytest tests/backend/test_note_sheets_api.py -q --durations=10`
+- `verification`: `uv run pytest backend/tests/integration/test_note_sheets_api.py -q --durations=10`
 - `report`: `%TEMP%\codeyun\idle-maintenance\20260619-082330-note_sheets_function_slimming_candidate_refinement.json`
 
 新的优先级 3B：
 
-- `object`: `backend/api/note_sheets.py` 报名/考勤 helper 区段
-- `action`: 先只读核验 `tests/backend/test_note_sheets_api.py` 对 `_sync_registration_rows_to_attendance_document`、`_update_registration_order_match_document`、`_run_registration_user_match_background` 等大 helper 的覆盖情况；选择一个已有测试覆盖的小 helper 簇，而不是直接拆 8200 行业务段
+- `object`: `backend/api/routes/notes/note_sheets.py` 报名/考勤 helper 区段
+- `action`: 先只读核验 `backend/tests/integration/test_note_sheets_api.py` 对 `_sync_registration_rows_to_attendance_document`、`_update_registration_order_match_document`、`_run_registration_user_match_background` 等大 helper 的覆盖情况；选择一个已有测试覆盖的小 helper 簇，而不是直接拆 8200 行业务段
 - `success_metric`: 产出可执行小切片候选：目标 helper、引用点、测试命令、是否适合安全抽取
 - `risk`: low
-- `verification`: `rg -n "_sync_registration_rows_to_attendance_document|_update_registration_order_match_document|_run_registration_user_match_background|detect_note_sheet_registration_user_id" tests/backend/test_note_sheets_api.py backend/api/note_sheets.py`
+- `verification`: `rg -n "_sync_registration_rows_to_attendance_document|_update_registration_order_match_document|_run_registration_user_match_background|detect_note_sheet_registration_user_id" backend/tests/integration/test_note_sheets_api.py backend/api/routes/notes/note_sheets.py`
 
 优先级 3B 已完成：
 
-- `object`: `backend/api/note_sheets.py` 报名/考勤 helper 区段测试覆盖核验
+- `object`: `backend/api/routes/notes/note_sheets.py` 报名/考勤 helper 区段测试覆盖核验
 - `action`: 已统计大 helper 覆盖情况：`_sync_registration_rows_to_attendance_document` 有 7 个直接 focused 测试和组合更新入口覆盖；`_update_registration_order_match_document` 有 1 个直接测试并被多个 endpoint/background 路径调用；`_run_registration_user_match_background` 主要通过后台 run API 间接覆盖；`detect_note_sheet_registration_user_id` 是 286 行路由编排函数，测试通过 endpoint 覆盖而非函数名直接引用
 - `success_metric`: 已产出候选排序，但最小验证暴露现有失败：`test_note_sheet_registration_attendance_sync_repairs_incomplete_existing_row` 期望 `repaired_count == 3`，当前实际为 `2`
 - `risk`: low read-only
-- `verification`: `uv run pytest tests/backend/test_note_sheets_api.py::test_note_sheet_registration_attendance_sync_repairs_incomplete_existing_row -q --durations=10` 稳定失败；3 个 focused sync 测试组合为 `1 failed, 2 passed`
+- `verification`: `uv run pytest backend/tests/integration/test_note_sheets_api.py::test_note_sheet_registration_attendance_sync_repairs_incomplete_existing_row -q --durations=10` 稳定失败；3 个 focused sync 测试组合为 `1 failed, 2 passed`
 - `report`: `%TEMP%\codeyun\idle-maintenance\20260619-083830-note_sheets_registration_helper_coverage_refinement.json`
 
 新的优先级 3C：
@@ -746,7 +746,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 - `action`: 先诊断 focused 测试中原本应计为 3 次 repair 的三处字段/样式修复，找出当前少计的 1 次是实现回归还是测试期望过期；在该失败清零前，不对该 helper 做代码瘦身
 - `success_metric`: 明确 `repaired_count` 少计来源，并给出修复/更新测试的最小验证命令
 - `risk`: medium-low
-- `verification`: `uv run pytest tests/backend/test_note_sheets_api.py::test_note_sheet_registration_attendance_sync_repairs_incomplete_existing_row -q --durations=10`
+- `verification`: `uv run pytest backend/tests/integration/test_note_sheets_api.py::test_note_sheet_registration_attendance_sync_repairs_incomplete_existing_row -q --durations=10`
 
 优先级 3C 已完成：
 
@@ -754,7 +754,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 - `action`: 已确认行为断言全部成立：报名日期/公式/订单金额/关联用户 ID 被修复，旧 `cell_meta` 与 `entity_cells` 样式也被清理；失败只来自计数期望。当前 summary 文案语义是“修复 N 行”，相邻测试也按受影响行数断言，因此将 focused 测试期望从 `3` 收敛为 `2`
 - `success_metric`: 失败清零；相关同步测试通过，后续可以在绿色 baseline 上继续只读寻找安全 helper 切片
 - `risk`: low
-- `verification`: `uv run pytest tests/backend/test_note_sheets_api.py::test_note_sheet_registration_attendance_sync_repairs_incomplete_existing_row tests/backend/test_note_sheets_api.py::test_note_sheet_registration_attendance_sync_allows_attendance_without_user_id tests/backend/test_note_sheets_api.py::test_note_sheet_registration_attendance_sync_inserts_identified_row_without_user_id tests/backend/test_note_sheets_api.py::test_note_sheet_registration_attendance_sync_derives_order_amount_without_attendance_order_column -q --durations=10` 通过，`4 passed, 1 warning`；`uv run python -m py_compile backend/api/note_sheets.py` 通过
+- `verification`: `uv run pytest backend/tests/integration/test_note_sheets_api.py::test_note_sheet_registration_attendance_sync_repairs_incomplete_existing_row backend/tests/integration/test_note_sheets_api.py::test_note_sheet_registration_attendance_sync_allows_attendance_without_user_id backend/tests/integration/test_note_sheets_api.py::test_note_sheet_registration_attendance_sync_inserts_identified_row_without_user_id backend/tests/integration/test_note_sheets_api.py::test_note_sheet_registration_attendance_sync_derives_order_amount_without_attendance_order_column -q --durations=10` 通过，`4 passed, 1 warning`；`uv run python -m py_compile backend/api/routes/notes/note_sheets.py` 通过
 - `report`: `%TEMP%\codeyun\idle-maintenance\20260619-085400-note_sheets_repaired_count_semantics_fix.json`
 
 新的优先级 3D：
@@ -780,7 +780,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 - `action`: 等 3C/3D 文档和测试变更有清晰提交边界后，执行安全小范围抽取：提取一个 helper 返回 `repaired_row/changed/needs_meta_repair/template_index` 或等价结构，保持外层计数和 `repair_meta_targets` 语义不变
 - `success_metric`: 主函数减少一个局部复杂分支；行为不变；3C 的 4 个 focused 测试和 `py_compile` 通过
 - `risk`: medium-low
-- `verification`: 3C focused 测试命令 + `uv run python -m py_compile backend/api/note_sheets.py`
+- `verification`: 3C focused 测试命令 + `uv run python -m py_compile backend/api/routes/notes/note_sheets.py`
 
 优先级 2：
 
@@ -792,7 +792,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 
 优先级 3：
 
-- `object`: `backend/api/filesystem.py` 重复文件分析 helper 群
+- `object`: `backend/api/routes/resources/filesystem.py` 重复文件分析 helper 群
 - `action`: 评估是否引入轻量上下文对象，减少多个 helper 之间重复传递 `query_signature/resolved/rules/sort_mode` 等参数
 - `success_metric`: 不改变行为的前提下降低参数噪声；只有当签名简化明显时才执行
 - `risk`: medium
@@ -821,7 +821,7 @@ uv run pytest tests/backend/test_device_entry_proxy.py::test_local_entry_proxy_l
 - `backend/tests/test_fanxiu_resources.py`
 - `frontend/src/standard/notes/components/NoteSheetWorkspace.vue`
 - `frontend/src/standard/fanxiu/wiki/page.vue`
-- `backend/api/note_sheets.py`
+- `backend/api/routes/notes/note_sheets.py`
 
 这些候选不能只停留在“大文件”层面。下一步必须像 `filesystem.py` 一样细化到函数、组件区块、测试夹具或数据块。
 

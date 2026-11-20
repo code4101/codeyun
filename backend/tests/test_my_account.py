@@ -2,7 +2,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import Session, create_engine
-from backend.api.auth import router
+from backend.api.routes.access.auth import router
 from backend.core.access.auth import get_current_active_user, get_password_hash, verify_password
 from backend.db import get_session
 from backend.models import User
@@ -166,6 +166,6 @@ def test_rename_session_identity_and_unique_username(account):
 
 def test_versioned_avatar_urls_are_cached_long_unversioned_revalidate():
     import inspect
-    from backend.api import auth
+    from backend.api.routes.access import auth
     source = inspect.getsource(auth.read_avatar)
     assert "'public, max-age=31536000, immutable' if v else 'no-cache'" in source

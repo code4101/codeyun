@@ -6,8 +6,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.core import video_study, video_study_import as importer
-from backend.api.video_study import router
+from backend.core.video import study as video_study
+from backend.core.video import imports as importer
+from backend.api.routes.video.video_study import router
 from backend.core.access.auth import get_current_user_from_token
 
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from backend.api.eastmoney import (
+from backend.api.routes.stock.eastmoney import (
     _start_hk_pool_backtest_job,
     _start_strategy_search_job,
     run_hk_pool_backtest_local_job_payload,

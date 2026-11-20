@@ -66,7 +66,7 @@ def transcribe_voice(account_id: str, chat_id: str, local_id: int, *, allow_loca
         return {**voice,'error':audio.get('read_error') or voice.get('error') or '语音尚未下载或解码'}
     root=model_root()
     if not all((root/name).is_file() for name in ('model.int8.onnx','tokens.txt','manifest.json')):
-        return {**voice,'error':'本地语音模型尚未安装；运行 scripts/setup_wechat_voice_model.py'}
+        return {**voice,'error':'本地语音模型尚未安装；运行 scripts/messaging/setup_wechat_voice_model.py'}
     manifest=json.loads((root/'manifest.json').read_text(encoding='utf-8'))
     identity=hashlib.sha256((account_id+'\0'+chat_id+'\0'+str(voice['server_id'])).encode()).hexdigest()
     wav=Path(audio['stored_path'])

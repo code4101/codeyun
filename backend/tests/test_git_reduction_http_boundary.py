@@ -6,7 +6,7 @@ import requests
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from backend.api import device_entries
+from backend.api.routes.devices import device_entries
 from backend.core.ai import git_reduction_service as service
 from backend.core.devices import http_proxy
 from backend.models import UserDevice

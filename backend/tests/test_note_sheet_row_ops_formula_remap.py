@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
-from backend.api import note_sheets
-from backend.api.note_sheets import NoteSheetPatchOperation, _apply_note_sheet_patch_ops
+from backend.api.routes.notes import note_sheets
+from backend.api.routes.notes.note_sheets import NoteSheetPatchOperation, _apply_note_sheet_patch_ops
 
 
 def _summary_document():
@@ -72,8 +72,8 @@ def test_workbook_detail_projects_attendance_runtime_names(monkeypatch):
 
 
 def test_table_upsert_appends_rows_with_their_key():
-    from backend.api.note_sheets import NoteSheetTablePatchOperation as TableOperation
-    from backend.api.note_sheets import _apply_table_write_fields_operation
+    from backend.api.routes.notes.note_sheets import NoteSheetTablePatchOperation as TableOperation
+    from backend.api.routes.notes.note_sheets import _apply_table_write_fields_operation
 
     columns = ["clockin_id", "name"]
     rows = [[1, ""]]
@@ -91,7 +91,7 @@ def test_table_upsert_appends_rows_with_their_key():
 def test_completing_a_summary_row_moves_its_identity_with_it():
     from datetime import date
 
-    from backend.api.note_sheets import _set_attendance_summary_row_completed
+    from backend.api.routes.notes.note_sheets import _set_attendance_summary_row_completed
 
     columns = ["课程类型", "课程名称", "在线考勤表", "考勤实际完成结点", "报名费", "报名人数", "总报名费"]
     rows = [
@@ -118,7 +118,7 @@ def test_completing_a_summary_row_moves_its_identity_with_it():
 
 
 def test_reopening_a_completed_row_returns_it_to_the_active_block_with_identity():
-    from backend.api.note_sheets import _reopen_attendance_summary_row
+    from backend.api.routes.notes.note_sheets import _reopen_attendance_summary_row
 
     columns = ["课程类型", "课程名称", "在线考勤表", "考勤实际完成结点", "报名费", "报名人数", "总报名费"]
     rows = [

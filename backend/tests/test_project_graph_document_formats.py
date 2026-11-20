@@ -5,7 +5,7 @@ import json
 import pytest
 from sqlmodel import Session
 
-from backend.api.notes import build_note_node
+from backend.api.routes.notes.notes import build_note_node
 from backend.core.project_graph import document_refs as refs
 from backend.models import NoteNode, User
 from backend.schemas import NoteCreate

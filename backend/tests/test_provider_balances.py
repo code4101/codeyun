@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.core import provider_balances
+from backend.core.ai.providers import balances as provider_balances
 
 
 @pytest.fixture

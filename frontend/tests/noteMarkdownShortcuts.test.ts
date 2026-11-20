@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createEditor, Editor, Transforms } from 'slate'
 import { withHistory } from 'slate-history'
-import { withNoteMarkdownShortcuts } from '../src/utils/noteMarkdownShortcuts.ts'
+import { withNoteMarkdownShortcuts } from '../src/components/rich-text/noteMarkdownShortcuts.ts'
 
 function setup(type = 'paragraph', text = '') {
   const editor = withNoteMarkdownShortcuts(withHistory(createEditor()))

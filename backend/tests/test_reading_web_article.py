@@ -3,9 +3,9 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.api import web_outline
-from backend.core.tools import reading_web
-from backend.core.tools.reading_web import (
+from backend.api.routes.web_content import web_outline
+from backend.core.web_content import reading as reading_web
+from backend.core.web_content.reading import (
     ReadingWebError,
     _absolutize_markdown_links,
     normalize_article_source_url,

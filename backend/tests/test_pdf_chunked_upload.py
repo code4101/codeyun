@@ -5,7 +5,7 @@ import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
 
-from backend.api import pdf_documents
+from backend.api.routes.library import pdf_documents
 from backend.core.library import pdf_uploads
 from backend.models import User
 

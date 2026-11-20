@@ -31,7 +31,7 @@ def test_stopped_scheduler_cannot_leave_old_data_without_warning():
 
 
 def test_cached_quota_get_exposes_collection_failure_to_status_dot(monkeypatch):
-    from backend.api import codex_setup as api
+    from backend.api.routes.codex import codex_setup as api
     monkeypatch.setattr(api, '_ensure_codex_setup_access', lambda user: None)
     monkeypatch.setattr(api, 'load_codex_quota_snapshot', lambda: {
         'observed_at': '2026-11-11T16:00:14',

@@ -160,7 +160,7 @@ import {
   searchStandardColors,
   toHex,
   type StandardColor,
-} from '@/utils/colorToolkit'
+} from '@/features/color-tools/colorToolkit'
 
 interface PaletteSwatch {
   hex: string

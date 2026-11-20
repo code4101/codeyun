@@ -10,7 +10,7 @@ import { createRenderer, defineComponent, h, nextTick, reactive } from 'vue'
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const vueURL = pathToFileURL(path.join(frontend, 'node_modules/vue/dist/vue.runtime.esm-bundler.js')).href
 const compiled = await build({
-  stdin: { contents: "export { default as Panel } from './src/standard/pdf/library/ReaderQaPanel.vue'", resolveDir: frontend },
+  stdin: { contents: "export { default as Panel } from './src/standard/library/library/ReaderQaPanel.vue'", resolveDir: frontend },
   bundle: true, write: false, format: 'esm', plugins: [{ name: 'qa-test', setup(builder) {
     builder.onResolve({ filter: /^vue$/ }, () => ({ path: vueURL, external: true }))
     builder.onResolve({ filter: /^@\/api\/libraryQa$|^@\/store\/userStore$|^axios$/ }, args => ({ path: args.path, namespace: 'mock' }))

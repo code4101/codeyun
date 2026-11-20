@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from backend.core.fanxiu.behavior_tree.kernel_scheduler import create_behavior_tree_executor
-from scripts.fanxiu_scene423_identity import IDENTITY_SPEC, refine_scene423_identity, validate_scene423_identity
+from scripts.fanxiu.fanxiu_scene423_identity import IDENTITY_SPEC, refine_scene423_identity, validate_scene423_identity
 
 
 def _tree() -> list[dict]:

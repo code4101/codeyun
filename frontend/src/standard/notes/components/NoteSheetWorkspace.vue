@@ -72,9 +72,9 @@ import {
   type CodeyunLinkVariant,
 } from '@/utils/codeyunLinks'
 import { useUserStore } from '@/store/userStore'
-import { useSheetExportAccess } from '@/utils/useSheetExportAccess'
+import { useSheetExportAccess } from '@/features/sheets/useSheetExportAccess'
 import { markBootPerf, markBootPerfAsync } from '@/utils/bootPerf'
-import { attendanceFeedbackCorrectionExample } from '@/utils/attendanceFeedbackExamples'
+import { attendanceFeedbackCorrectionExample } from '@/features/attendance/attendanceFeedbackExamples'
 
 markBootPerf('note-sheet-workspace.module')
 
@@ -84,7 +84,7 @@ const HotTable = defineAsyncComponent(() => markBootPerfAsync('note-sheet-worksp
     handsontableSetupModule,
   ] = await Promise.all([
     import('@handsontable/vue3'),
-    import('@/utils/handsontableSetup'),
+    import('@/components/data-grid/handsontableSetup'),
     import('handsontable/styles/handsontable.css'),
     import('handsontable/styles/ht-theme-main.css'),
   ])
@@ -94,7 +94,7 @@ const HotTable = defineAsyncComponent(() => markBootPerfAsync('note-sheet-worksp
   markBootPerf('note-sheet-workspace.HotTable.modules-registered')
   return hotTableModule.HotTable
 }))
-const AttendanceFeedbackHistoryList = defineAsyncComponent(() => import('@/components/attendance/AttendanceFeedbackHistoryList.vue'))
+const AttendanceFeedbackHistoryList = defineAsyncComponent(() => import('@/features/attendance/components/AttendanceFeedbackHistoryList.vue'))
 const NoteSheetAccessDialog = defineAsyncComponent(() => import('./NoteSheetAccessDialog.vue'))
 const StandardColorPickerPopover = defineAsyncComponent(() => import('@/features/color-tools/components/StandardColorPickerPopover.vue'))
 

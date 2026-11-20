@@ -1,4 +1,4 @@
-from backend.core.dp_browser_tab_cleanup import (
+from backend.core.devices.dp_browser_tab_cleanup import (
     DP_BROWSER_TAB_CLEANUP_TASK_KEY,
     DpBrowserTabCleanupConfig,
     plan_dp_browser_tab_cleanup,
@@ -181,9 +181,9 @@ def test_run_supports_dry_run_and_max_close_overrides(tmp_path, monkeypatch):
     }
     closed: list[str] = []
 
-    monkeypatch.setattr("backend.core.dp_browser_tab_cleanup.fetch_chrome_debug_tabs", lambda resolved_config: tabs)
-    monkeypatch.setattr("backend.core.dp_browser_tab_cleanup.close_chrome_debug_tab", lambda tab_id, resolved_config: closed.append(tab_id))
-    monkeypatch.setattr("backend.core.dp_browser_tab_cleanup._read_state", lambda path: state)
+    monkeypatch.setattr("backend.core.devices.dp_browser_tab_cleanup.fetch_chrome_debug_tabs", lambda resolved_config: tabs)
+    monkeypatch.setattr("backend.core.devices.dp_browser_tab_cleanup.close_chrome_debug_tab", lambda tab_id, resolved_config: closed.append(tab_id))
+    monkeypatch.setattr("backend.core.devices.dp_browser_tab_cleanup._read_state", lambda path: state)
 
     result = run_dp_browser_tab_cleanup(
         config=config,
@@ -231,7 +231,7 @@ def test_iframe_targets_are_not_treated_as_tabs():
 
 
 def test_close_rechecks_activity_and_last_domain_survivor(tmp_path, monkeypatch):
-    import backend.core.dp_browser_tab_cleanup as cleanup
+    import backend.core.devices.dp_browser_tab_cleanup as cleanup
     tabs = [_tab('a', 'https://example.org/a'), _tab('b', 'https://example.org/b')]
     state = plan_dp_browser_tab_cleanup(tabs, {}, now=1).state
     for fresh in ([{**tabs[0], 'active': True}, tabs[1]], [tabs[0]]):

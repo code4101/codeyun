@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { transcriptParagraphs } from '../src/standard/tools/video-study/transcriptParagraphs.ts'
+import { transcriptParagraphs } from '../src/standard/video/video-study/transcriptParagraphs.ts'
 test('paragraph ranges preserve every sentence and timestamp exactly once', () => {
  const s = Array.from({length:80}, (_,i)=>({start:i*2,end:i*2+1.8,text:i%12===0?'接下来我们换一个话题来讲':'这是一条需要保留映射的字幕内容'}))
  const p=transcriptParagraphs(s)

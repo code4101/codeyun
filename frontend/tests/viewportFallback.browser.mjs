@@ -11,7 +11,7 @@ const { chromium } = require(process.env.CODEYUN_PLAYWRIGHT_MODULE || 'playwrigh
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')
 const styles = async path => parse(await read(path)).descriptor.styles.map(style => style.content).join('\n')
 const css = [await read('src/style.css'), await styles('src/layout/MainLayout.vue'),
-  await styles('src/components/layout/WorkbenchShell.vue')].join('\n')
+  await styles('src/layout/components/WorkbenchShell.vue')].join('\n')
 
 function legacyCss(source, removeFallback = false) {
   const root = postcss.parse(source)
@@ -82,7 +82,7 @@ test('all feature viewport expressions keep their sizes in the legacy CSS path',
 })
 
 test('window projection fills its workspace including a parent header at every viewport', async () => {
-  const source = css + '\n' + await styles('../../lingnet/lingnet/web/workbench/WorkbenchPane.vue') + '\n' + await styles('src/components/window-projection/WindowProjectionWorkspace.vue')
+  const source = css + '\n' + await styles('../../lingnet/lingnet/web/workbench/WorkbenchPane.vue') + '\n' + await styles('src/features/devices/window-projection/WindowProjectionWorkspace.vue')
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CODEYUN_CHROME_EXECUTABLE })
   try {
     const page = await browser.newPage()

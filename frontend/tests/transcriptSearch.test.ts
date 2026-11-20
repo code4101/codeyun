@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { transcriptSearch } from '../src/standard/tools/video-study/transcriptSearch.ts'
+import { transcriptSearch } from '../src/standard/video/video-study/transcriptSearch.ts'
 
 test('highlights every literal match and preserves source text', () => {
   const parts = ['笛卡尔说', '再说笛卡尔 AI ai <b>.*']

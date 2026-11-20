@@ -33,7 +33,7 @@ from backend.core.fanxiu.data_annotation.tasks.activity_quiz_final import (
     resolve_final_quiz_native_target,
     resolve_final_quiz_target,
 )
-from scripts.fanxiu_bt import _require_one_shot_confirmation
+from scripts.fanxiu.fanxiu_bt import _require_one_shot_confirmation
 from backend.models import FanxiuChoiceKnowledge
 
 

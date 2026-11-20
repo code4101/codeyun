@@ -32,7 +32,7 @@ async function loadRouter({ access } = {}) {
         }))
       }
       builder.onLoad({ filter: /\.vue$/ }, async ({ path: file }) => {
-        if (access && /[/\\](App|Forbidden)\.vue$/.test(file)) {
+        if (access && [path.join(root, 'src/App.vue'), path.join(root, 'src/standard/account/forbidden/page.vue')].includes(file)) {
           const { descriptor } = parse(await readFile(file, 'utf8'), { filename: file })
           return { contents: compileScript(descriptor, { id: file, inlineTemplate: true }).content, loader: 'ts' }
         }

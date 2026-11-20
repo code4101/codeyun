@@ -3,9 +3,9 @@ import datetime as dt
 
 import pytest
 
-from backend.core import deepseek_pricing
-from backend.core.china_calendar import ChinaDay
-from backend.core.deepseek_pricing import deepseek_phase, deepseek_phase_status, is_peak_time
+from backend.core.ai.providers import deepseek_pricing
+from backend.core.reference_data.china_calendar import ChinaDay
+from backend.core.ai.providers.deepseek_pricing import deepseek_phase, deepseek_phase_status, is_peak_time
 
 
 def _day(**overrides):

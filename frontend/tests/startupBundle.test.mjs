@@ -32,12 +32,12 @@ function staticFiles(entries) {
   return files
 }
 
-for (const page of ['src/standard/home/page.vue', 'src/views/Login.vue']) {
+for (const page of ['src/standard/home/page.vue', 'src/standard/account/login/page.vue']) {
   test(`${page} keeps feature bundles outside its startup graph`, async () => {
     const files = staticFiles(['index.html', page])
     for (const feature of [
       'src/plugins/modules/project-graph/page.vue',
-      'src/standard/pdf/workspace/page.vue',
+      'src/standard/library/workspace/page.vue',
       'src/standard/notes/components/NoteSheetWorkspace.vue',
     ]) {
       assert.ok(manifest[feature], `Missing lazy feature: ${feature}`)

@@ -41,7 +41,7 @@ test('an intercepted gesture keeps keyboard focus in the graph frame (Ctrl+Z aft
 
 test('undo commits the stage form of the restored objects (no phantom step clears redo) and toasts one sentence', async () => {
   const { readFile } = await import('node:fs/promises');
-  const session = await readFile(new URL('../../../frontend/src/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
+  const session = await readFile(new URL('../../../frontend/src/features/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
   assert.match(session, /this\.document\.apply\(current, next\);[\s\S]*?const changes = differences\(current, await this\.document\.capture\(\)\);/);
   const source = await readFile(new URL('./collaboration.ts', import.meta.url), 'utf8');
   assert.match(source, /override undo\(\) \{ void this\.session\?\.undo\(\)\.catch\(error => toast\.error\(error instanceof Error \? error\.message : String\(error\)\)\); \}/);
@@ -49,14 +49,14 @@ test('undo commits the stage form of the restored objects (no phantom step clear
 
 test('fields the stage derives from a remote edit are committed without becoming an undo step', async () => {
   const { readFile } = await import('node:fs/promises');
-  const session = await readFile(new URL('../../../frontend/src/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
+  const session = await readFile(new URL('../../../frontend/src/features/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
   assert.match(session, /if \(!local\.length && differences\(remote, await this\.document\.capture\(\)\)\.length\) this\.derivedFollowUp = true;/);
   assert.match(session, /if \(this\.derivedFollowUp \|\| derivedOnly\) this\.derivedFollowUp = false; else \{ this\.undoStack\.push\(changes\); this\.redoStack = \[\]; \}/);
 });
 
 test('a flush larger than the server batch commits in batches instead of failing the lease', async () => {
   const { readFile } = await import('node:fs/promises');
-  const session = await readFile(new URL('../../../frontend/src/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
+  const session = await readFile(new URL('../../../frontend/src/features/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
   assert.match(session, /const MAX_COMMIT_OBJECTS = 400;/);
   assert.match(session, /return own\.length \? own\.slice\(0, MAX_COMMIT_OBJECTS\) : changes\.slice\(0, DERIVED_BATCH\);/);
 });
@@ -69,7 +69,7 @@ test('a ?node= focus is shown at a readable zoom', async () => {
 
 test('derived re-measuring is classified before leasing, so its batch never becomes an undo step', async () => {
   const { readFile } = await import('node:fs/promises');
-  const session = await readFile(new URL('../../../frontend/src/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
+  const session = await readFile(new URL('../../../frontend/src/features/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
   assert.match(session, /const derivedIds = new Set\(/);
   assert.match(session, /changes = this\.prioritized\(differences\(this\.base, current\), isDerived\);/);
 });
@@ -85,6 +85,6 @@ test('the conflict tooltip names the field, not the object id', async () => {
 
 test('a recovery draft is dropped once only canvas-derived re-measuring differs from the server', async () => {
   const { readFile } = await import('node:fs/promises');
-  const session = await readFile(new URL('../../../frontend/src/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
+  const session = await readFile(new URL('../../../frontend/src/features/collaboration/ObjectSession.ts', import.meta.url), 'utf8');
   assert.match(session, /if \(!this\.blocked && !this\.pending && !differences\(this\.base, working\)\.some\(change => !sizeOnly\(change\)\)\) \{\s*this\.drafts\?\.remove\(\);/);
 });

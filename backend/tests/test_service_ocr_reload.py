@@ -15,7 +15,8 @@ from backend.core.runtime import ocr_service
 from backend.core.services.local_api_reload import LocalApiReload, LocalApiReloadMiddleware
 from backend.core.services.reload_policy import LOCAL_APIS
 from backend.db import get_session
-from backend.api import services, cluster_services
+from backend.api.routes.runtime import services
+from backend.api.routes.runtime import cluster_services
 
 
 def test_ocr_hot_update_preserves_inflight_token_authority_and_cleanup(tmp_path, monkeypatch):

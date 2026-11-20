@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 
-SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "build_dsp_static.py"
+SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "deploy/build_dsp_static.py"
 SPEC = importlib.util.spec_from_file_location("build_dsp_static", SCRIPT_PATH)
 assert SPEC and SPEC.loader
 MODULE = importlib.util.module_from_spec(SPEC)

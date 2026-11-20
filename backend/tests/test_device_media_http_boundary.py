@@ -5,7 +5,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from backend.api import device_entries as api
+from backend.api.routes.devices import device_entries as api
 from backend.core.devices import media_service as service
 from backend.core.resources.filesystem_contracts import MediaListRequest, filesystem_payload
 from backend.models import UserDevice

@@ -6,8 +6,8 @@ import subprocess
 
 import pytest
 
-from backend.api import codex_setup as codex_setup_api
-from backend.core import opencode_usage
+from backend.api.routes.codex import codex_setup as codex_setup_api
+from backend.core.ai.providers import opencode_usage
 from backend.core.codex import app_processes, official_setup, weekly_quota
 from backend.core.codex import switch as codex_switch
 from backend.core.codex.app_server import CodexAppServerError
@@ -1123,7 +1123,7 @@ def test_record_codex_weekly_quota_accumulates_intraday_by_hour(tmp_path):
 
 
 def test_build_deepseek_balance_window_uses_last_30_days():
-    from backend.core import deepseek_balance
+    from backend.core.ai.providers import deepseek_balance
 
     now = dt.datetime(2026, 9, 15, 12, 0, tzinfo=dt.timezone.utc)
     snapshots = [
@@ -1138,7 +1138,7 @@ def test_build_deepseek_balance_window_uses_last_30_days():
 
 
 def test_build_deepseek_balance_window_includes_latest_without_history():
-    from backend.core import deepseek_balance
+    from backend.core.ai.providers import deepseek_balance
 
     now = dt.datetime(2026, 9, 15, 12, 0, tzinfo=dt.timezone.utc)
 
@@ -1151,7 +1151,7 @@ def test_build_deepseek_balance_window_includes_latest_without_history():
 
 
 def test_build_opencode_monthly_window_filters_history():
-    from backend.core import opencode_usage
+    from backend.core.ai.providers import opencode_usage
 
     payload = {
         "available": True,
@@ -1301,7 +1301,7 @@ def test_build_opencode_window_infers_only_a_current_cycle():
 
 
 def test_opencode_usage_snapshot_roundtrip(tmp_path):
-    from backend.core import opencode_usage
+    from backend.core.ai.providers import opencode_usage
 
     path = tmp_path / "opencode_usage.json"
     opencode_usage.save_opencode_usage_snapshot(

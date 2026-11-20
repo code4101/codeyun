@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { readPlateContent, writePlateContent } from './rich-text/plateDocument'
 import { subscribeDocumentAgentStatus, type DocumentAgentStatus } from './rich-text/documentAgentStatus'
-import type { PlateDraftSubmission } from './agent-tasks/agentTaskModel'
+import type { PlateDraftSubmission } from '../features/agent-tasks/agentTaskModel'
 import { ElMessage } from 'element-plus'
 import { imageUploadFailureMessage, uploadDataImage } from './rich-text/plateImageUpload'
 /** Editor-only bridge. The caller owns identity, permissions, drafts and persistence.

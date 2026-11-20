@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from scripts.fanxiu_xianfu_migration_probe import audit_xianfu_assets, build_candidates, install_continue_visit_image
-from scripts.fanxiu_xianfu_capture_continue import (
+from scripts.fanxiu.fanxiu_xianfu_migration_probe import audit_xianfu_assets, build_candidates, install_continue_visit_image
+from scripts.fanxiu.fanxiu_xianfu_capture_continue import (
     _compact_text,
     _parse_scheduler_next_time,
     _preflight_report,
@@ -199,7 +199,7 @@ def test_build_candidates_records_ocr_fragments_and_overlay(monkeypatch, tmp_pat
     frame = tmp_path / "frame.png"
     Image.new("RGB", (900, 1600), "black").save(frame)
     monkeypatch.setattr(
-        "scripts.fanxiu_xianfu_migration_probe._ocr_fragments",
+        "scripts.fanxiu.fanxiu_xianfu_migration_probe._ocr_fragments",
         lambda _frame_path: [{"text": "关闭", "x": 20, "y": 20, "w": 60, "h": 24}],
     )
 
@@ -365,7 +365,7 @@ def test_run_runtime_after_install_uses_auto_wait_xianfu_task_by_default(monkeyp
         calls.append({"command": command, **kwargs})
         return Result()
 
-    monkeypatch.setattr("scripts.fanxiu_xianfu_capture_continue.subprocess.run", fake_run)
+    monkeypatch.setattr("scripts.fanxiu.fanxiu_xianfu_capture_continue.subprocess.run", fake_run)
 
     result = _run_runtime_after_install(entry_id="entry-1", timeout_seconds=123)
 
@@ -412,7 +412,7 @@ def test_parse_scheduler_next_time_accepts_space_and_iso():
 
 def test_preflight_report_combines_audit_queue_and_wait_plan(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(
-        "scripts.fanxiu_xianfu_capture_continue.audit_xianfu_assets",
+        "scripts.fanxiu.fanxiu_xianfu_capture_continue.audit_xianfu_assets",
         lambda **_kwargs: {
             "ok": True,
             "rows": [{"number": 175, "present": False}],
@@ -420,7 +420,7 @@ def test_preflight_report_combines_audit_queue_and_wait_plan(monkeypatch, tmp_pa
         },
     )
     monkeypatch.setattr(
-        "scripts.fanxiu_xianfu_capture_continue.read_scheduler_tasks",
+        "scripts.fanxiu.fanxiu_xianfu_capture_continue.read_scheduler_tasks",
         lambda: [{"id": "xianfu-visit-partner", "next_time": "2026-06-10 23:00:00"}],
     )
 

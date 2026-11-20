@@ -1518,7 +1518,7 @@ def test_mkdir_cli_outputs_created_then_existed(tmp_path, monkeypatch, capsys):
     import contextlib
     import importlib.util
     import backend.core.baidu_netdisk.client as client_mod
-    spec = importlib.util.spec_from_file_location("bnt_cli", Path(__file__).resolve().parents[2] / "scripts" / "baidu_netdisk_transfer.py")
+    spec = importlib.util.spec_from_file_location("bnt_cli", Path(__file__).resolve().parents[2] / "scripts" / "resources/baidu_netdisk_transfer.py")
     cli = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cli)
     fake = FakeClient(tmp_path)

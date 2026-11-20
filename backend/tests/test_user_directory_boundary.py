@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
-from backend.api import auth
+from backend.api.routes.access import auth
 from backend.core.access import user_directory
 from backend.models import User
 
@@ -81,8 +81,8 @@ with patch.object(threading.Thread,'start',side_effect=AssertionError('thread'))
  from sqlalchemy.engine import Engine
  with patch.object(Engine,'connect',side_effect=AssertionError('database connection')):
   from backend.core.access.user_directory import list_account_user_options
-  runpy.run_path('scripts/migrate_note_inline_images.py',run_name='import_only')
-  runpy.run_path('scripts/note_preparation.py',run_name='import_only')
+  runpy.run_path('scripts/notes/migrate_note_inline_images.py',run_name='import_only')
+  runpy.run_path('scripts/notes/note_preparation.py',run_name='import_only')
 '''
     result = subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[2],
         env={**os.environ, "CODEYUN_DATA_DIR": str(tmp_path / "data"), "CODEYUN_MACHINE_STATE_DIR": str(tmp_path / "machine"),

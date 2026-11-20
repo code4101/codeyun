@@ -65,7 +65,7 @@ def test_transport_failure_keeps_action_context(monkeypatch):
 
 
 def test_missing_remote_activation_keeps_upgrade_guidance(monkeypatch):
-    from backend.api.fanxiu import _activate_remote_game_window2
+    from backend.api.routes.fanxiu.fanxiu import _activate_remote_game_window2
 
     response = requests.Response()
     response.status_code = 404

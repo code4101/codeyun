@@ -317,7 +317,7 @@ def run_delivery(context, payload: dict) -> dict:
             domain_state['ready'] = True; write_json(status_path, status)
             while True:
                 context.raise_if_cancelled()
-                lease = subprocess.run([sys.executable, 'scripts/resource_lease.py', 'acquire', '--owner', 'skilldep-delivery'],
+                lease = subprocess.run([sys.executable, 'scripts/runtime/resource_lease.py', 'acquire', '--owner', 'skilldep-delivery'],
                     capture_output=True, text=True, encoding='utf-8', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                 if lease.returncode:
                     beat('等待桌面资源空闲，打包结果已保存', 'waiting_gui'); time.sleep(30); continue
@@ -334,7 +334,7 @@ def run_delivery(context, payload: dict) -> dict:
                         continue
                     raise
                 finally:
-                    subprocess.run([sys.executable, 'scripts/resource_lease.py', 'release', '--token', token],
+                    subprocess.run([sys.executable, 'scripts/runtime/resource_lease.py', 'release', '--token', token],
                         capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), check=True)
             domain_state['submission'] = r; write_json(status_path, status)
             if r['status'] not in {'submitted', 'already_submitted', 'remote_present', 'already_remote_present'}:

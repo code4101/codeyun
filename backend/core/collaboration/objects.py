@@ -115,7 +115,7 @@ def object_size(key: str, value: dict) -> int:
 
 def as_field_patch(change: dict) -> dict:
     """Whole edit → field patch (only changed top-level fields); creations, deletions and
-    key-order-only edits stay whole. Mirrors toWire in frontend/src/collaboration/objectState.ts."""
+    key-order-only edits stay whole. Mirrors toWire in frontend/src/features/collaboration/objectState.ts."""
     before, after = change.get('before'), change.get('after')
     if not isinstance(before, dict) or not isinstance(after, dict):
         return change

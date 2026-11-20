@@ -1,4 +1,4 @@
-from backend.core import attendance_behavior_tree_service as service
+from backend.core.attendance import behavior_tree_service as service
 
 
 def test_ensure_attendance_service_reuses_running_process(monkeypatch):

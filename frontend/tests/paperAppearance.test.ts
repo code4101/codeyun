@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { paperAppearance, venueRank } from '../src/research/components/paper/paperAppearance.ts'
+import { paperAppearance, venueRank } from '../src/features/research/paper/paperAppearance.ts'
 const contrast = (color: string) => {
   const rgb = color.match(/\d+/g)!.map(Number).map(v => { const s = v / 255; return s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4 })
   return 1.05 / (.2126 * rgb[0]! + .7152 * rgb[1]! + .0722 * rgb[2]! + .05)

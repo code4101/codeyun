@@ -13,13 +13,13 @@ const { createApp, h, ref, nextTick } = await import('vue')
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // The linked panel mock reports capabilities asynchronously, like a real document load.
 const mocks = {
-  plate: `export const typed={}; export default {props:['contentKey'],emits:['scopedChange'],setup(p,{expose,emit}){
+  plate: `export const typed={focuses:0}; export default {props:['contentKey'],emits:['scopedChange'],setup(p,{expose,emit}){
     const type=s=>emit('scopedChange',p.contentKey,JSON.stringify({schema:'codeyun.plate',version:1,value:[{type:'p',children:[{text:s}]}]}))
-    typed.type=type;expose({flush:async()=>{},focus:()=>{},type});return()=>null}}`,
-  linked: `import {ref,watch} from 'vue'; export const control={role:'editor'}; export default {props:['documentId','reading'],emits:['loaded'],setup(p,{expose,emit}){
+    typed.type=type;expose({flush:async()=>{},focus:()=>{typed.focuses++},type});return()=>null}}`,
+  linked: `import {ref,watch} from 'vue'; export const control={role:'editor',focuses:0}; export default {props:['documentId','reading'],emits:['loaded'],setup(p,{expose,emit}){
     const canEdit=ref(false), note=ref(null)
     watch(()=>p.documentId,id=>{canEdit.value=false;note.value=null;if(!id)return;setTimeout(()=>{note.value={id,created_at:1,updated_at:2};canEdit.value=control.role==='editor';emit('loaded',note.value)},20)},{immediate:true})
-    expose({flush:async()=>true,focus:()=>{},canEdit,note});return()=>null}}`,
+    expose({flush:async()=>true,focus:()=>{control.focuses++;return true},canEdit,note});return()=>null}}`,
 }
 const compiled = await build({
   stdin: { contents: `export {default as Tool} from './src/plugins/modules/project-graph/NodeDetailsTool.vue'; export {control} from 'linked-mock'; export {typed} from 'plate-mock';`, resolveDir: frontend },
@@ -50,6 +50,7 @@ function mountTool() {
 for (const [role, expected] of [['editor', true], ['viewer', false]]) {
   test(`creating a blank body opens the same node's new document ${expected ? 'in edit mode' : 'read-only for a viewer'}`, async () => {
     control.role = role
+    control.focuses = 0
     const { app, node, tool, requests } = mountTool()
     await nextTick()
     assert.equal(tool.value.canEdit, true, 'a blank node can start its document')
@@ -60,6 +61,9 @@ for (const [role, expected] of [['editor', true], ['viewer', false]]) {
     node.value = { id: 'n1', title: 'N', value: reference('42') }; await nextTick()
     await wait(60); await nextTick()
     assert.equal(tool.value.editing, expected)
+    // The public focus contract retries while the async linked editor mounts.
+    for (let attempt = 0; expected && !control.focuses && attempt < 10; attempt++) await wait(25)
+    assert.equal(control.focuses > 0, expected, 'handoff focuses an editable document only')
     assert.equal(tool.value.times.updatedAt, 2, 'header times come from the document, not the node')
     app.unmount()
   })
@@ -83,10 +87,12 @@ test('a blank node warms the local editor before edit or allocation and reuses i
   const app = createApp({ setup: () => () => h(Tool, { ref: tool, node: node.value, pendingHost: host }) })
   app.mount('#app'); await nextTick()
   const warmedType = typed.type
+  typed.focuses = 0
   assert.equal(typeof warmedType, 'function', 'runtime mounted while still reading')
   assert.equal(tool.value.editing, false)
   await tool.value.toggleMode(); await nextTick()
   assert.equal(typed.type, warmedType, 'edit reuses the warmed editor')
+  assert.ok(typed.focuses > 0, 'ordinary entry focuses the body through the editor contract')
   assert.equal(created, 0); assert.equal(localStorage.length, 0)
   app.unmount(); localStorage.clear()
 })

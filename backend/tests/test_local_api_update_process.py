@@ -32,7 +32,7 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan)
 @app.get('/stable')
 def stable(): return 'stable'
-module = LocalApiReload(app, root, LocalApi('backend/api/pokemon_tcg.py', '/example', 'example'))
+module = LocalApiReload(app, root, LocalApi('backend/api/routes/pokemon_tcg/pokemon_tcg.py', '/example', 'example'))
 app.add_middleware(LocalApiReloadMiddleware, modules=[module])
 with TestClient(app) as client:
     print(json.dumps({'ready': os.getpid()}), flush=True)
@@ -94,7 +94,7 @@ class Host:
 
 
 def test_api_update_uses_same_host_but_shared_change_requires_fresh_host(tmp_path):
-    api = tmp_path / 'backend/api/pokemon_tcg.py'
+    api = tmp_path / 'backend/api/routes/pokemon_tcg/pokemon_tcg.py'
     dependency = tmp_path / 'backend/core/shared_dependency.py'
     api.parent.mkdir(parents=True)
     dependency.parent.mkdir(parents=True)

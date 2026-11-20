@@ -100,15 +100,14 @@ def refresh_resource_model_catalog(resource: str, *, force: bool = False) -> dic
     import hashlib
     from filelock import FileLock
     from backend.core.settings import get_settings
-    from backend.plugins.modules.lingnet import CodeYunHost
+    from backend.core.ai import resource_service
     from lingnet.combos import discover_resource_models
 
     locks = get_settings().data_dir / 'cache' / 'resource-model-catalog'
     locks.mkdir(parents=True, exist_ok=True)
     name = hashlib.sha256(resource.encode()).hexdigest()
-    host = CodeYunHost()
     with FileLock(str(locks / f'{name}.lock'), timeout=60):
-        item = next((r for r in host.list_resources() if r['id'] == resource), None)
+        item = next((r for r in resource_service.list_model_resources() if r['id'] == resource), None)
         if item is None:
             raise ValueError('供应不存在')
         catalog = item.get('model_catalog') or {}
@@ -118,7 +117,7 @@ def refresh_resource_model_catalog(resource: str, *, force: bool = False) -> dic
         if not force and time.time() - catalog.get('last_attempt_at', catalog.get('updated_at', 0)) < ttl:
             return item
         try:
-            secret = host.get_resource(resource) or {}
+            secret = resource_service.get_model_resource(resource) or {}
             models = discover_resource_models(item, secret.get('api_key', ''))
             if not models:
                 raise ValueError('接口返回空目录，保留原配置')
@@ -128,9 +127,9 @@ def refresh_resource_model_catalog(resource: str, *, force: bool = False) -> dic
                 from backend.core.ai.resource_model_sources import discover_public_model_catalog
                 public = discover_public_model_catalog(item)
                 if public:
-                    return host.save_resource(resource, {'discovered_models': public['models'],
+                    return resource_service.save_model_resource(resource, {'discovered_models': public['models'],
                         'catalog_source': 'public', 'catalog_source_url': public['source_url'], 'catalog_error': error}) or item
             except Exception:
                 pass  # 公共页面不可读时保留上次目录，不能用推测补齐。
-            return host.save_resource(resource, {'catalog_error': error}) or item
-        return host.save_resource(resource, {'discovered_models': models}) or item
+            return resource_service.save_model_resource(resource, {'catalog_error': error}) or item
+        return resource_service.save_model_resource(resource, {'discovered_models': models}) or item

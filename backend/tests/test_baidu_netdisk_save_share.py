@@ -1233,7 +1233,7 @@ def test_background_buttons_never_take_the_modal_cancel(ledger):
 
 
 def test_cli_request_file_keeps_secrets_out_of_argv(tmp_path, monkeypatch, capsys):
-    import scripts.baidu_netdisk_transfer as cli
+    import scripts.resources.baidu_netdisk_transfer as cli
     req = tmp_path / "req.json"
     req.write_text(json.dumps({"url": SHARE, "pwd": PWD, "target_dir": "/data/m/t", "items": None}), encoding="utf-8")
     seen = {}

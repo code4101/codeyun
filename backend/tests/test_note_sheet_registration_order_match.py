@@ -1,4 +1,4 @@
-from backend.api import note_sheets
+from backend.api.routes.notes import note_sheets
 from backend.core.attendance import registration_matching
 
 

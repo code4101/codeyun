@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
-import { presentFrame } from '../src/components/window-projection/framePresentation.ts'
+import { presentFrame } from '../src/features/devices/window-projection/framePresentation.ts'
 
 function fixture(t: TestContext) {
   const pending: { resolve: () => void; reject: (error: Error) => void }[] = []

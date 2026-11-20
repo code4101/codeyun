@@ -3,7 +3,7 @@
  * document projection, allowing one atomic save/commit and undo for both sides.
  * Assets remain document-wide references, never copied into individual items.
  */
-import type { Objects } from '../../../collaboration/objectState.ts'
+import type { Objects } from '../../../features/collaboration/objectState.ts'
 
 export const GALLERY_INDEX = '@gallery:index'
 export const GALLERY_ITEM = '@gallery:item:'

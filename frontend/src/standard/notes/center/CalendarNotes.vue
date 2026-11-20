@@ -159,6 +159,8 @@
                     {{ formatLingnetDailyMetric(day.date) }}
                   </span>
                   <span v-if="isToday(day.date)" class="today-tag">今天</span>
+                  <button v-if="compactEntries && expandedCompactDays.has(day.dateStr)" type="button"
+                    class="compact-day-collapse" @click.stop="expandedCompactDays.delete(day.dateStr)">收起</button>
                   <span v-if="day.holidayName" class="holiday-marker" :class="{ 'is-rest': day.isRest === true, 'is-work': day.isRest === false }">
                     {{ day.isRest === true ? '休' : '班' }}
                   </span>
@@ -181,7 +183,7 @@
               </div>
               <div class="day-content" :style="getCompactDayStyle(day.dateStr)">
                 <div
-                  v-for="note in getNotesForDay(day.date)"
+                  v-for="note in getDisplayedDayNotes(day.date, day.dateStr)"
                   :key="note.id"
                   class="note-item"
                   :style="getNoteStyle(note, day.dateStr)"
@@ -203,6 +205,11 @@
                     <span class="note-title-text" :style="getNoteTitleTextStyle(note)">{{ note.title }}</span>
                   </span>
                 </div>
+                <button v-if="compactMonthPlans.get(day.dateStr)?.hiddenCount" type="button"
+                  class="compact-day-more"
+                  :style="{ top: `${compactMonthPlans.get(day.dateStr)?.moreTop}px` }"
+                  :aria-label="`展开当天剩余 ${compactMonthPlans.get(day.dateStr)?.hiddenCount} 条节点`"
+                  @click.stop="expandedCompactDays.add(day.dateStr)">+{{ compactMonthPlans.get(day.dateStr)?.hiddenCount }}</button>
               </div>
             </div>
           </div>
@@ -562,7 +569,7 @@ import { useRouter } from 'vue-router';
 import { useNoteDetailsSource } from './noteDetailsWorkspace';
 import { createCalendarDataCache } from './calendarDataCache';
 import { selectCalendarRepresentatives } from './selectCalendarRepresentatives';
-import { compactCalendarWeek, compactProgress, type CompactPlacement } from './compactCalendarLayout';
+import { compactCalendarDay, compactProgress, type CompactDayPlan, type CompactPlacement } from './compactCalendarLayout';
 import {
   useNoteStore,
   type NoteNode,
@@ -591,18 +598,18 @@ import {
   saveCalendarYearMonthMemos
 } from '@/api/notes';
 import { useUserStore } from '@/store/userStore';
-import { noteWorkspaceOwner } from '@/utils/noteWorkspaceTabs';
+import { noteWorkspaceOwner } from '@/features/notes/noteWorkspaceTabs';
 import { fetchLingnetWorkload } from '@/api/notes';
 import { ArrowLeft, ArrowRight, DArrowLeft, DArrowRight, Refresh } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Solar, HolidayUtil } from 'lunar-javascript';
-import { ensureNoteTypePaletteLoaded, getNodeDisplayStyle } from '@/utils/nodeConfig';
-import { noteTypePaletteItemsState } from '@/utils/noteTypePaletteState';
-import NoteFormBadge from '@/components/NoteFormBadge.vue';
+import { ensureNoteTypePaletteLoaded, getNodeDisplayStyle } from '@/features/notes/nodeConfig';
+import { noteTypePaletteItemsState } from '@/features/notes/noteTypePaletteState';
+import NoteFormBadge from '@/features/notes/components/NoteFormBadge.vue';
 import CalendarRepresentativeLabel from './CalendarRepresentativeLabel.vue';
-import { formatNoteDateShort } from '@/utils/noteDate';
-import { getNoteWeightScaleFactor, NOTE_WEIGHT_DEFAULT } from '@/utils/noteWeight';
-import { resolveCompletionProgressFillRatio } from '@/utils/noteProgress';
+import { formatNoteDateShort } from '@/utils/dateFormat';
+import { getNoteWeightScaleFactor, NOTE_WEIGHT_DEFAULT } from '@/features/notes/noteWeight';
+import { resolveCompletionProgressFillRatio } from '@/features/notes/noteProgress';
 import { monitorPolledTask } from '@/utils/longTask';
 
 const router = useRouter();
@@ -747,7 +754,7 @@ const AsyncNoteProgramBar = defineAsyncComponent({
   loadingComponent: NoteProgramBarPlaceholder,
   loader: async () => {
     const startedAt = calendarPerfEnabled ? performance.now() : 0;
-    const component = await import('@/components/NoteProgramBar.vue');
+    const component = await import('@/features/notes/components/NoteProgramBar.vue');
     logCalendarPerf('NoteProgramBar import', startedAt);
     return component;
   },
@@ -1757,27 +1764,30 @@ const getNoteRenderMeta = (note: NoteNode): NoteRenderMeta => {
   return meta;
 };
 
+const expandedCompactDays = ref(new Set<string>());
+watch(periodStartTs, () => expandedCompactDays.value.clear());
 const compactMonthPlans = computed(() => {
-  const result = new Map<string, { height: number; weekHeight: number; items: Map<string, CompactPlacement> }>();
+  const result = new Map<string, Omit<CompactDayPlan, 'items'> & { items: Map<string, CompactPlacement> }>();
   if (!compactEntries.value || calendarScale.value !== 'month') return result;
-  const days = gridDays.value;
-  for (let i = 0; i < days.length; i += 7) {
-    const week = days.slice(i, i + 7);
-    const plans = compactCalendarWeek(week.map(day => getNotesForDay(day.date).map(note => {
+  for (const day of gridDays.value) {
+    const items = getNotesForDay(day.date).map(note => {
       const meta = getNoteRenderMeta(note);
       return { id: String(note.id), title: note.title || '', weight: Number(note.weight ?? 0), height: meta.height, fontSize: meta.fontSize,
         badge: ['document', 'memo', 'music', 'video', 'game', 'book'].includes(note.note_form || '') };
-    })), compactDayWidth.value);
-    week.forEach((day, index) => result.set(day.dateStr, {
-      height: plans[index].height, weekHeight: plans[index].weekHeight,
-      items: new Map(plans[index].items.map(item => [item.id, item])),
-    }));
+    });
+    const plan = compactCalendarDay(items, compactDayWidth.value, expandedCompactDays.value.has(day.dateStr));
+    result.set(day.dateStr, { ...plan, items: new Map(plan.items.map(item => [item.id, item])) });
   }
   return result;
 });
+const getDisplayedDayNotes = (date: Date, key: string) => {
+  const notes = getNotesForDay(date);
+  const plan = compactMonthPlans.value.get(key);
+  return plan?.hiddenCount ? notes.slice(0, plan.items.size) : notes;
+};
 const getCompactDayStyle = (date: string) => {
   const plan = compactMonthPlans.value.get(date);
-  return plan ? { height: `${calendarLayout.value === 'expanded' ? plan.weekHeight : plan.height}px` } : undefined;
+  return plan ? { height: `${plan.height}px` } : undefined;
 };
 const getCompactPlacement = (note: NoteNode, date: string) => compactMonthPlans.value.get(date)?.items.get(String(note.id));
 const getMonthNoteVisualStyle = (note: NoteNode, date: string) => {
@@ -3936,7 +3946,18 @@ watch(isActive, (active) => {
 .calendar-workspace--expanded .day-cell { overflow: visible; min-height: 44px; }
 .calendar-workspace--expanded .day-content { flex: none; overflow: visible; scrollbar-gutter: auto; }
 .calendar-workspace--expanded .weekday-header { position: sticky; top: 0; z-index: 1; }
+.calendar-workspace--compact { scrollbar-gutter: stable; }
 .calendar-workspace--compact .day-content { position: relative; }
+.compact-day-more, .compact-day-collapse {
+  border: 0;
+  background: transparent;
+  color: var(--el-color-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+}
+.compact-day-more { position: absolute; inset-inline-start: 0; height: 20px; padding: 0 6px; }
+.compact-day-collapse { padding: 0 2px; }
 .calendar-workspace--compact .note-item { transition: box-shadow .2s, transform .2s; }
 
 .day-context-menu-item {

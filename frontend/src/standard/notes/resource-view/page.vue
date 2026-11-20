@@ -26,7 +26,7 @@ import {
   type WorkbookRefItem,
 } from '@/api/noteSheets'
 import { useUserStore } from '@/store/userStore'
-import { useSheetExportAccess } from '@/utils/useSheetExportAccess'
+import { useSheetExportAccess } from '@/features/sheets/useSheetExportAccess'
 import { useSortableList } from '@/utils/useSortableList'
 import {
   CODEYUN_PUBLIC_HOST,

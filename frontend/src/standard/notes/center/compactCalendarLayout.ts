@@ -1,38 +1,24 @@
 /** Calendar-only presentation: ordered packing and optical progress, never stored data. */
 export interface CompactItem { id: string; title: string; height: number; fontSize: number; badge: boolean; weight?: number }
 export interface CompactPlacement { id: string; x: number; y: number; width: number; height: number }
-interface Plan { height: number; weekHeight: number; compressed: number; items: CompactPlacement[] }
-const GAP = 3;
-const COMFORTABLE_DAY_HEIGHT = 230;
-const MIN_WEEK_HEIGHT_RATIO = .55;
-const MAX_ROW_ITEMS = 6;
-const MAX_HEIGHT_CHOICES = 64;
-
-interface Row { widths: number[]; height: number }
-interface Step {
+export interface CompactDayPlan {
   height: number;
-  loss: number;
-  compressed: number;
-  row?: Row;
-  next?: Step;
+  items: CompactPlacement[];
+  hiddenCount: number;
+  moreTop?: number;
 }
 
-const EMPTY_STEP: Step = { height: 0, loss: 0, compressed: 0 };
-const compareReadability = (a: Step, b: Step) => a.loss - b.loss || a.compressed - b.compressed;
+const GAP = 3;
+const MORE_HEIGHT = 20;
+const MAX_ROWS = 7;
+const MAX_ROW_ITEMS = 6;
 
-function limitHeightChoices(frontier: Step[]): Step[] {
-  if (frontier.length <= MAX_HEIGHT_CHOICES) return frontier;
-  // Exact for normal days. For crowded days preserve both extremes and keep
-  // the most readable plan in each height band to bound resize work.
-  const shortest = frontier[0];
-  const tallest = frontier[frontier.length - 1];
-  const bandWidth = (tallest.height - shortest.height) / (MAX_HEIGHT_CHOICES - 2);
-  const bands = new Map<number, Step>();
-  for (let i = 1; i < frontier.length - 1; i++) {
-    const step = frontier[i];
-    bands.set(Math.min(MAX_HEIGHT_CHOICES - 3, Math.floor((step.height - shortest.height) / bandWidth)), step);
-  }
-  return [shortest, ...bands.values(), tallest];
+interface Row {
+  start: number;
+  widths: number[];
+  height: number;
+  maxWeight: number;
+  loss: number;
 }
 
 /** Logarithmic compensation keeps a small fill visible as its track gets narrower. */
@@ -43,88 +29,110 @@ export function compactProgress(ratio: number, widthFraction: number): number {
   return k < 1e-6 ? p : Math.log1p(k * p) / Math.log1p(k);
 }
 
-/** Keep only alternatives that trade less height for more title truncation. */
-function planDay(items: CompactItem[], width: number, maxRowItems: number): Step[] {
+/** Plan one ordered day. First minimize the highest weight that must share a
+ * row, then minimize title truncation under that limit. Preserve the existing
+ * sort order and reserve the seventh row for overflow when necessary.
+ */
+export function compactCalendarDay(allItems: CompactItem[], width: number, expanded = false): CompactDayPlan {
+  width = Math.max(1, width);
+  if (expanded || allItems.length <= MAX_ROWS) {
+    let y = 0;
+    const items = allItems.map(item => {
+      const placement = { id: item.id, x: 0, y, width, height: item.height };
+      y += item.height + GAP;
+      return placement;
+    });
+    return { items, height: Math.max(0, y - GAP), hiddenCount: 0 };
+  }
+
+  // No preview can expose more than this prefix, even on an arbitrarily wide grid.
+  const items = allItems.slice(0, MAX_ROWS * MAX_ROW_ITEMS);
   const metrics = items.map(item => {
     const inset = 10 + (item.badge ? 17 : 0);
-    const titleWidth = Array.from(item.title).reduce((n, char) => n +
-      item.fontSize * (/[^\u0000-\u00ff]/.test(char) ? 1 : .58), 0);
-    const readableWidth = Math.max(item.fontSize, Math.min(titleWidth, 2 * item.fontSize));
-    const minimum = Math.min(width, Math.max(24, inset + readableWidth));
-    return { minimum, desired: Math.min(width, Math.max(minimum, titleWidth + inset)),
-      importance: Math.min(2, Math.max(.3, item.height / 20)) };
+    const titleWidth = Array.from(item.title).reduce((sum, char) =>
+      sum + item.fontSize * (/[^\u0000-\u00ff]/.test(char) ? 1 : .58), 0);
+    const minimum = Math.min(width, Math.max(24, inset + Math.max(item.fontSize, Math.min(titleWidth, 2 * item.fontSize))));
+    return { minimum, desired: Math.min(width, Math.max(minimum, titleWidth + inset)) };
   });
-  // A row only looks ahead up to maxRowItems. Chosen steps keep their own tails.
-  const steps: Step[][] = Array.from({ length: maxRowItems + 1 }, () => []);
-  steps[items.length % steps.length] = [EMPTY_STEP];
-  for (let i = items.length - 1; i >= 0; i--) {
-    const bestByHeight = new Map<number, Step>();
-    let minimum = 0, desired = 0, rowHeight = 0;
-    for (let count = 1; count <= Math.min(maxRowItems, items.length - i); count++) {
-      const last = i + count - 1;
-      if (count > 1 && ((items[i].weight ?? 0) > 0 || (items[last].weight ?? 0) > 0)) break;
+
+  const rowsEndingAt: Row[][] = Array.from({ length: items.length + 1 }, () => []);
+  for (let start = 0; start < items.length; start++) {
+    let minimum = 0, desired = 0, height = 0, maxWeight = 0;
+    for (let end = start + 1; end <= Math.min(start + MAX_ROW_ITEMS, items.length); end++) {
+      const count = end - start;
+      const last = end - 1;
       minimum += metrics[last].minimum;
       desired += metrics[last].desired;
-      rowHeight = Math.max(rowHeight, items[last].height);
-      const group = metrics.slice(i, i + count);
+      height = Math.max(height, items[last].height);
+      maxWeight = Math.max(maxWeight, items[last].weight ?? 0);
       const available = width - GAP * (count - 1);
-      if (minimum > available + .01) break;
-      const shrink = desired > available ? (available - minimum) / Math.max(1, desired - minimum) : 1;
-      const widths = count === 1 ? [width] : group.map(item => item.minimum + (item.desired - item.minimum) * shrink);
-      const loss = count === 1 ? 0 : group.reduce((sum, item, j) => {
-        const lost = 1 - widths[j] / Math.max(1, item.desired);
-        return sum + lost * (.6 + 1.4 * lost) * items[i + j].height * item.importance * 2 + .4;
+      if (minimum > available) break;
+      const shrink = desired > available ? (available - minimum) / (desired - minimum) : 1;
+      const widths = count === 1 ? [width] : metrics.slice(start, end).map(metric =>
+        metric.minimum + (metric.desired - metric.minimum) * shrink);
+      const loss = count === 1 ? 0 : widths.reduce((total, actual, i) => {
+        const missing = Math.max(0, 1 - actual / metrics[start + i].desired);
+        const item = items[start + i];
+        return total + .4 + missing * (.6 + 1.4 * missing) * item.height * (1 + Math.max(0, item.weight ?? 0));
       }, 0);
-      const row = { widths, height: rowHeight };
-      for (const next of steps[(i + count) % steps.length]) {
-        const height = rowHeight + GAP + next.height;
-        const totalLoss = loss + next.loss;
-        const compressed = (count > 1 ? count : 0) + next.compressed;
-        const existing = bestByHeight.get(height);
-        if (!existing || totalLoss < existing.loss || (totalLoss === existing.loss && compressed < existing.compressed)) {
-          bestByHeight.set(height, { height, loss: totalLoss, compressed, row, next });
-        }
+      rowsEndingAt[end].push({ start, widths, height, maxWeight: count === 1 ? 0 : maxWeight, loss });
+    }
+  }
+
+  const makeTable = () => Array.from({ length: MAX_ROWS + 1 }, () => Array<number>(items.length + 1).fill(Infinity));
+  const weightLimits = makeTable();
+  weightLimits[0][0] = 0;
+  for (let r = 1; r <= MAX_ROWS; r++) {
+    for (let end = 1; end <= items.length; end++) {
+      for (const row of rowsEndingAt[end]) {
+        weightLimits[r][end] = Math.min(weightLimits[r][end], Math.max(row.maxWeight, weightLimits[r - 1][row.start]));
       }
     }
-    const frontier: Step[] = [];
-    for (const step of [...bestByHeight.values()].sort((a, b) => a.height - b.height)) {
-      const previous = frontier.at(-1);
-      if (!previous || compareReadability(step, previous) < 0) frontier.push(step);
-    }
-    steps[i % steps.length] = limitHeightChoices(frontier);
   }
-  return steps[0];
-}
+  const bestWeight = (end: number, budget: number) => Math.min(...weightLimits.slice(0, budget + 1).map(row => row[end]));
+  const fits = items.length === allItems.length && Number.isFinite(bestWeight(items.length, MAX_ROWS));
+  const budget = fits ? MAX_ROWS : MAX_ROWS - 1;
+  let visible = items.length;
+  while (!Number.isFinite(bestWeight(visible, budget))) visible--;
+  const weightLimit = bestWeight(visible, budget);
 
-function placeDay(items: CompactItem[], plan: Step, weekHeight: number): Plan {
+  const losses = makeTable();
+  const choices = Array.from({ length: budget + 1 }, () => Array<Row | undefined>(visible + 1));
+  losses[0][0] = 0;
+  for (let r = 1; r <= budget; r++) {
+    for (let end = 1; end <= visible; end++) {
+      for (const row of rowsEndingAt[end]) {
+        const loss = losses[r - 1][row.start] + row.loss;
+        if (row.maxWeight > weightLimit || loss >= losses[r][end]) continue;
+        losses[r][end] = loss;
+        choices[r][end] = row;
+      }
+    }
+  }
+  let selectedRows = budget;
+  for (let r = budget - 1; r > 0; r--) {
+    if (losses[r][visible] < losses[selectedRows][visible]) selectedRows = r;
+  }
+  const rows: Row[] = [];
+  for (let end = visible; end > 0; selectedRows--) {
+    const row = choices[selectedRows][end]!;
+    rows.push(row);
+    end = row.start;
+  }
+
+  let y = 0;
   const placed: CompactPlacement[] = [];
-  let y = 0, i = 0;
-  for (let step: Step | undefined = plan; step?.row; step = step.next) {
+  for (const row of rows.reverse()) {
     let x = 0;
-    for (const width of step.row.widths) {
-      placed.push({ id: items[i].id, x, y, width, height: items[i].height });
-      i++;
-      x += width + GAP;
-    }
-    y += step.row.height + GAP;
+    row.widths.forEach((itemWidth, i) => {
+      const item = items[row.start + i];
+      placed.push({ id: item.id, x, y, width: itemWidth, height: item.height });
+      x += itemWidth + GAP;
+    });
+    y += row.height + GAP;
   }
-  return { height: Math.max(0, y - GAP), weekHeight, compressed: plan.compressed, items: placed };
-}
-
-/** Set the height from note density, then preserve as much text as that height allows. */
-export function compactCalendarWeek(days: CompactItem[][], width: number): Plan[] {
-  width = Math.max(1, width);
-  const fullHeights = days.map(items => items.reduce((height, item) => height + item.height + GAP, 0));
-  const fullHeight = Math.max(0, ...fullHeights);
-  const preferredHeight = Math.min(fullHeight, Math.max(COMFORTABLE_DAY_HEIGHT, Math.ceil(fullHeight * MIN_WEEK_HEIGHT_RATIO)));
-  const options = days.map((items, day) => planDay(items, width, fullHeights[day] > preferredHeight ? MAX_ROW_ITEMS : 1));
-  // At narrow widths some rows may no longer fit side by side. Their minimum
-  // possible height can only stay put or fall as the columns get wider.
-  const budget = Math.max(preferredHeight, ...options.map(plans => plans[0].height));
-  const weekHeight = Math.max(0, budget - GAP);
-  return options.map((plans, day) => {
-    let index = plans.length - 1;
-    while (plans[index].height > budget) index--;
-    return placeDay(days[day], plans[index], weekHeight);
-  });
+  const hiddenCount = allItems.length - visible;
+  return hiddenCount
+    ? { items: placed, hiddenCount, moreTop: y, height: y + MORE_HEIGHT }
+    : { items: placed, hiddenCount, height: Math.max(0, y - GAP) };
 }

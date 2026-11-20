@@ -211,7 +211,7 @@ def _start_external_fanxiu_kernel_scheduler_service_unlocked(
             "reason": "kernel_restarted_in_existing_manager",
             "kernel": restarted,
         }
-    script_path = ROOT_DIR / "scripts" / "fanxiu_bt.py"
+    script_path = ROOT_DIR / "scripts" / "fanxiu/fanxiu_bt.py"
     if not script_path.is_file():
         return {"started": False, "reason": f"service_script_missing:{script_path}"}
     env = os.environ.copy()

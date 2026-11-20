@@ -8,7 +8,8 @@ import sys
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
-from backend.api import filesystem as fs, device_entries as devices
+from backend.api.routes.resources import filesystem as fs
+from backend.api.routes.devices import device_entries as devices
 from backend.core.resources import filesystem_desktop as core
 from backend.core.resources.filesystem_contracts import RootScopedRequest, RevealEntryResponse, filesystem_payload
 from backend.models import UserDevice

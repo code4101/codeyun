@@ -2,8 +2,8 @@ from pathlib import Path
 from types import SimpleNamespace
 import json
 
-from backend.core.xiaoe_video_archive import build_archive_path
-from scripts.download_xiaoe_video_incremental import _item_is_known, _item_key
+from backend.core.xiaoe.video_archive import build_archive_path
+from scripts.media.download_xiaoe_video_incremental import _item_is_known, _item_key
 
 
 def test_item_key_ignores_list_badges() -> None:
@@ -63,7 +63,7 @@ def test_existing_legacy_badge_filename_is_not_downloaded_again(tmp_path: Path) 
 
 
 def test_full_scan_repairs_after_existing_and_continues_after_failure(tmp_path: Path, monkeypatch) -> None:
-    import scripts.download_xiaoe_video_incremental as module
+    import scripts.media.download_xiaoe_video_incremental as module
 
     items = [{"resource_id": f"v_{i}", "title": f"课{i}", "published_at": "2026-08-02 08:00:00"}
              for i in range(4)]
@@ -97,7 +97,7 @@ def test_full_scan_repairs_after_existing_and_continues_after_failure(tmp_path: 
 
 
 def test_catalog_scan_rejects_partial_page(monkeypatch) -> None:
-    import scripts.download_xiaoe_video_daemon as module
+    import scripts.media.download_xiaoe_video_daemon as module
     import pytest
 
     monkeypatch.setattr(module, "_ensure_list_ready", lambda _tab: None)
@@ -108,7 +108,7 @@ def test_catalog_scan_rejects_partial_page(monkeypatch) -> None:
 
 
 def test_catalog_scan_rejects_duplicate_ids(monkeypatch) -> None:
-    import scripts.download_xiaoe_video_daemon as module
+    import scripts.media.download_xiaoe_video_daemon as module
     import pytest
 
     monkeypatch.setattr(module, "_ensure_list_ready", lambda _tab: None)

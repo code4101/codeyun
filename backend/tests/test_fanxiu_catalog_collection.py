@@ -35,7 +35,7 @@ def test_import_does_not_load_game_collectors_or_http():
 import sys
 import backend.core.fanxiu.instrumentation.catalog_collection
 for name in (
-    'backend.api.fanxiu',
+    'backend.api.routes.fanxiu.fanxiu',
     'backend.core.fanxiu.instrumentation.wardrobe_collector',
     'backend.core.fanxiu.instrumentation.magic_treasure_collector',
     'backend.core.fanxiu.instrumentation.xianyuan_atlas',

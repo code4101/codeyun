@@ -12,7 +12,7 @@ import xlproject.loadenv
 from DrissionPage import Chromium, ChromiumOptions
 from DrissionPage.errors import ContextLostError
 
-from backend.core.dp_browser import resolve_dp_browser_debug_address
+from backend.core.devices.dp_browser import resolve_dp_browser_debug_address
 
 
 def main():

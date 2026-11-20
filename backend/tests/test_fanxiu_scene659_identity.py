@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from scripts.fanxiu_scene659_identity import IDENTITY_SPECS, refine_scene659_identity, validate_scene659_identity
+from scripts.fanxiu.fanxiu_scene659_identity import IDENTITY_SPECS, refine_scene659_identity, validate_scene659_identity
 
 
 def _tree() -> list[dict]:

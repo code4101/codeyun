@@ -20,7 +20,7 @@ def book(tmp_path, monkeypatch):
         for _ in range(3):
             pdf.new_page()
         pdf.save(source)
-    from backend.api import pdf_documents as api
+    from backend.api.routes.library import pdf_documents as api
     from backend.core.library import pdf_outline_sync
     monkeypatch.setattr(pdf_storage, "resolve_hosted_pdf_path", lambda doc: source)
     monkeypatch.setattr(pdf_outline_sync, "renew_outline_reader", lambda id: None)

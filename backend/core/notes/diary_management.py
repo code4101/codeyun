@@ -2445,7 +2445,7 @@ def _build_codex_diary_category_scores(
         _add_codex_diary_category_score(combined_scores, codeyun_cluster_key, 10_000)
 
     codeyun_general_key = _find_codex_diary_category_key_by_domain_marker(palette_lookup, ("codeyun综合", "codeyun/general"))
-    from backend.plugins.extensions import plugin_values
+    from backend.core.plugins.extensions import plugin_values
 
     local_terms = tuple(term for group in plugin_values("diary_general_terms") for term in group)
     codeyun_general_hits = _count_codex_diary_term_hits(body_text, CODEX_DIARY_CODEYUN_GENERAL_FORCE_TERMS + local_terms)

@@ -17,7 +17,7 @@ const { nextTick } = await import('vue')
 const { createPinia, setActivePinia } = await import('pinia')
 const { createApp } = await import('vue')
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const base = path.join(frontend, 'src/standard/pdf/library')
+const base = path.join(frontend, 'src/standard/library/library')
 const mocks = {
   api: `export const mock = { states: new Map(), user: 1, fail: false, calls: [], mounts: 0, unmounts: 0 };
     export default {async get(url){mock.calls.push({url}); throw new Error('workspace GET must not be used')},
@@ -44,7 +44,7 @@ const mocks = {
     const plugin={component:reader,props:tab=>({bookId:tab.id})}; export const readerPlugins={pdf:plugin,ebook:plugin,skill:{...plugin,component:defineAsyncComponent(()=>new Promise(resolve=>{mock.resolveReader=()=>resolve(reader)}))}};`,
 }
 const compiled = await build({
-  stdin: { contents: `export {route} from 'vue-router'; export {default as Workspace} from './src/standard/pdf/library/ReaderWorkspace.vue'; export {useReaderWorkspace} from './src/standard/pdf/library/useReaderWorkspace.ts'; export {useUserStore} from '@/store/userStore'; export {mock} from 'api';`, resolveDir: frontend },
+  stdin: { contents: `export {route} from 'vue-router'; export {default as Workspace} from './src/standard/library/library/ReaderWorkspace.vue'; export {useReaderWorkspace} from './src/standard/library/library/useReaderWorkspace.ts'; export {useUserStore} from '@/store/userStore'; export {mock} from 'api';`, resolveDir: frontend },
   bundle: true, write: false, format: 'esm', platform: 'node',
   loader: { '.png': 'dataurl' },
   plugins: [{ name: 'workspace-test', setup(builder) {

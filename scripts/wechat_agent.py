@@ -1,67 +1,10 @@
-"""Operate the account listener through its public business interface."""
-from __future__ import annotations
-
-import argparse
-import json
-from pathlib import Path
+"""Stable CLI/import entry; implementation: scripts.messaging.wechat_agent."""
 import sys
-import time
-
+from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser('run', help='Run the account listener and direct workers')
-    sub.add_parser('status', help='Read listener and chat health')
-    doctor = sub.add_parser('doctor', help='Read-only checks of workers, accounts, routes and delivery')
-    doctor.add_argument('--strict', action='store_true', help='Exit 1 when findings require attention')
-    sub.add_parser('reload-when-idle', help='Drain direct workers and reload')
-    poll = sub.add_parser("poll", help="Refresh without running agents; baseline does not replay history")
-    poll.add_argument("--samples", type=int, default=1)
-    args = parser.parse_args()
-    ensure_attendance_engine_importable()
-    import xlproject.loadenv  # All live account/environment access uses the project loader.
-    from backend.core.messaging.wechat_agent import (
-        WechatAgentService, load_config, wechat_agent_status, reload_wechat_agent_service_when_idle,
-    )
-    if args.command == 'doctor':
-        from backend.core.messaging.wechat_agent_doctor import diagnose_wechat_agent
-        report = diagnose_wechat_agent()
-        print(json.dumps(report, ensure_ascii=False))
-        if args.strict and not report['ok']:
-            raise SystemExit(1)
-    elif args.command == "status":
-        print(json.dumps(wechat_agent_status(), ensure_ascii=False))
-    elif args.command == 'reload-when-idle':
-        result = reload_wechat_agent_service_when_idle()
-        print(json.dumps({'reloaded': True, 'running': result['running']}, ensure_ascii=False))
-    elif args.command == "poll":
-        service = WechatAgentService(load_config())
-        for _ in range(args.samples):
-            print(json.dumps(service.poll_once(), ensure_ascii=False), flush=True)
-        print(json.dumps(service.status(), ensure_ascii=False), flush=True)
-    else:
-        config = load_config()
-        if not config.get("enabled"):
-            raise ValueError("Service disabled; configure --enabled first")
-        service = WechatAgentService(config)
-        started_at = time.time()
-        try:
-            service.start()
-            print(json.dumps({"started": True}, ensure_ascii=False), flush=True)
-            while not service.stop_event.wait(5):
-                if service.store.get_meta('stop_requested', 0) >= started_at:
-                    break
-                # Observable heartbeat; no model call or group message for idle polls.
-                service.publish_heartbeat()
-        except KeyboardInterrupt:
-            pass
-        finally:
-            service.stop()
-
-
 if __name__ == "__main__":
-    main()
+    import runpy
+    runpy.run_module("scripts.messaging.wechat_agent", run_name="__main__")
+else:
+    import importlib
+    sys.modules[__name__] = importlib.import_module("scripts.messaging.wechat_agent")

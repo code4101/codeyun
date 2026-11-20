@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { activeSeekFragment, seekFragments } from '../src/standard/tools/video-study/seekFragments.ts'
+import { activeSeekFragment, seekFragments } from '../src/standard/video/video-study/seekFragments.ts'
 test('keeps full text and search marks while exposing independent real seek times', () => {
  const s={text:'量变就会变成质变',start:4,end:9,fragments:[{from:0,to:4,start:4.1,end:5},{from:4,to:8,start:6.2,end:8}]}
  const parts=seekFragments(s,s,[{text:s.text,match:true}])

@@ -30,6 +30,10 @@ def run_worker():
 
 
 def main():
+    # Guard before loadenv: shared .env loading must never convert a pytest
+    # child into a production daemon or let it claim the fixed service port.
+    if os.environ.get('PYTEST_CURRENT_TEST') or os.environ.get('CODEYUN_ENV', '').lower() == 'test':
+        raise RuntimeError('测试环境禁止启动持久灵网服务；请注入隔离运行服务')
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'xlproject' / 'src'))
     import xlproject.loadenv  # shared configuration must precede settings imports

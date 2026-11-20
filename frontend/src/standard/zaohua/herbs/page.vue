@@ -12,7 +12,7 @@ import {
   type ZaohuaHerbMeta,
 } from '@/api/zaohua'
 import StandardPagination from '@/components/StandardPagination.vue'
-import { mixWeightedColors, toHex } from '@/utils/colorMath'
+import { mixWeightedColors, toHex } from '@/features/color-tools/colorMath'
 import { formatChineseCompactNumber } from '@/utils/numberFormat'
 import CatalogWorkspace from '../components/CatalogWorkspace.vue'
 import GradeMeter from '../components/GradeMeter.vue'

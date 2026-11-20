@@ -373,7 +373,7 @@ def _own_answer_match_count(
 
 
 def _default_browser_factory() -> Any:
-    from backend.core.dp_browser import connect_codeyun_dp_browser
+    from backend.core.devices.dp_browser import connect_codeyun_dp_browser
 
     return connect_codeyun_dp_browser(headless=True)
 

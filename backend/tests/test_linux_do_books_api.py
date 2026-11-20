@@ -14,7 +14,8 @@ from fastapi import HTTPException
 from sqlmodel import Session, SQLModel, create_engine
 from sqlalchemy.pool import StaticPool
 
-from backend.api import linux_do_books, pdf_documents
+from backend.api.routes.library import linux_do_books
+from backend.api.routes.library import pdf_documents
 from backend.models import (
     LibraryBookAsset,
     ResourceIdentity,

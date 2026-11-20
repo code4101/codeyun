@@ -4,11 +4,11 @@ import re
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE_COMPONENT = REPO_ROOT / "frontend/src/standard/notes/components/NoteSheetWorkspace.vue"
-NOTE_SHEETS_API = REPO_ROOT / "backend/api/note_sheets.py"
+NOTE_SHEETS_API = REPO_ROOT / "backend/api/routes/notes/note_sheets.py"
 SHEET_PAGE_CACHE = REPO_ROOT / "backend/core/notes/sheet_page_cache.py"
-BACKEND_MODELS = REPO_ROOT / "backend/models.py"
+BACKEND_MODELS = REPO_ROOT / "backend/models/sheets.py"
 MIGRATION_MANAGER = REPO_ROOT / "backend/migrations/manager.py"
-SNAPSHOT_BACKFILL_SCRIPT = REPO_ROOT / "scripts/backfill_note_sheet_page_snapshots.py"
+SNAPSHOT_BACKFILL_SCRIPT = REPO_ROOT / "scripts/notes/backfill_note_sheet_page_snapshots.py"
 NOTE_SHEETS_TS_API = REPO_ROOT / "frontend/src/api/noteSheets.ts"
 RESOURCE_VIEW_PAGE = REPO_ROOT / "frontend/src/standard/notes/resource-view/page.vue"
 FRONTEND_MAIN_TS = REPO_ROOT / "frontend/src/main.ts"
@@ -558,8 +558,8 @@ def test_note_sheet_workspace_defers_non_initial_child_components():
     assert "import AttendanceFeedbackHistoryList from" not in source
     assert "import NoteSheetAccessDialog from" not in source
     assert "import { StandardColorPickerPopover }" not in source
-    assert "from '@/utils/colorToolkit'" not in source
-    assert "const AttendanceFeedbackHistoryList = defineAsyncComponent(() => import('@/components/attendance/AttendanceFeedbackHistoryList.vue'))" in source
+    assert "from '@/features/color-tools/colorToolkit'" not in source
+    assert "const AttendanceFeedbackHistoryList = defineAsyncComponent(() => import('@/features/attendance/components/AttendanceFeedbackHistoryList.vue'))" in source
     assert "const NoteSheetAccessDialog = defineAsyncComponent(() => import('./NoteSheetAccessDialog.vue'))" in source
     assert "const StandardColorPickerPopover = defineAsyncComponent(() => import('@/features/color-tools/components/StandardColorPickerPopover.vue'))" in source
     assert "function mixDuplicateHighlightColors(" in source

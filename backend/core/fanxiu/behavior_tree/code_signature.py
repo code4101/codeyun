@@ -44,5 +44,5 @@ def fanxiu_scheduler_code_signature() -> str:
     """Fingerprint the external Scheduler and the Fanxiu modules it imports."""
 
     source_paths = _runtime_sources()
-    source_paths.append(_REPO_ROOT / "scripts" / "fanxiu_bt.py")
+    source_paths.append(_REPO_ROOT / "scripts" / "fanxiu/fanxiu_bt.py")
     return _digest_sources(source_paths)

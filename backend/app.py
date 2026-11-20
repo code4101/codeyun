@@ -8,20 +8,20 @@ from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from backend.api.access import router as access_router
-from backend.api.auth import router as auth_router
-from backend.api.filesystem import router as filesystem_router
-from backend.api.video_study import router as video_study_router
-from backend.api.paper_research import router as paper_research_router
+from backend.api.routes.access.access import router as access_router
+from backend.api.routes.access.auth import router as auth_router
+from backend.api.routes.resources.filesystem import router as filesystem_router
+from backend.api.routes.video.video_study import router as video_study_router
+from backend.api.routes.research.paper_research import router as paper_research_router
 from backend.core.runtime.browser_diagnostics import install_browser_diagnostics
 from backend.core.services.task_runtime import (
     start_task_manager_services,
     stop_task_manager_services,
 )
-from backend.api.upload import router as upload_router
-from backend.api.agent_tasks import router as agent_tasks_router
-from backend.api.fanxiu_game_sharing import router as fanxiu_game_sharing_router
-from backend.core.bootstrap import ensure_bootstrap_admin
+from backend.api.routes.resources.upload import router as upload_router
+from backend.api.routes.agents.agent_tasks import router as agent_tasks_router
+from backend.api.routes.fanxiu.fanxiu_game_sharing import router as fanxiu_game_sharing_router
+from backend.core.access.bootstrap import ensure_bootstrap_admin
 from backend.core.access.auth import verify_api_token
 from backend.core.jobs.scheduler import init_background_task_runner, shutdown_background_task_runner
 from backend.core.services.dev_supervisor_control import request_backend_restart

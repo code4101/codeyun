@@ -1,0 +1,2 @@
+/* Compatibility entry; the shared theme has one implementation. */
+@import "@/features/reader/readerTheme.css";

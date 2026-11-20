@@ -1,7 +1,8 @@
 import json
 from types import SimpleNamespace
 from pathlib import Path
-from backend.core import chan_transcription as chan, video_study
+from backend.core.video import chan_transcription as chan
+from backend.core.video import study as video_study
 
 
 def test_pending_media_visible_and_idle_resume_keeps_corrected_text(tmp_path, monkeypatch):
@@ -52,7 +53,8 @@ def test_busy_machine_does_not_start_model(monkeypatch):
 def test_queue_keeps_natural_path_order_even_with_later_checkpoint(tmp_path, monkeypatch):
     import json
     from types import SimpleNamespace
-    from backend.core import video_study, chan_transcription as chan
+    from backend.core.video import study as video_study
+    from backend.core.video import chan_transcription as chan
     monkeypatch.setattr(video_study,'get_settings',lambda:SimpleNamespace(data_dir=tmp_path/'data'))
     monkeypatch.setattr(chan,'CHAN_ROOT',tmp_path/'lessons')
     for i,name in enumerate(['第10课','第2课','第1课']):

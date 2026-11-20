@@ -141,7 +141,7 @@ def _real_provider():
 @pytest.fixture
 def doc(engine):
     submissions, note_docs = _real_provider()
-    from backend.api.notes import build_note_node
+    from backend.api.routes.notes.notes import build_note_node
     from backend.core.project_graph import conversations as conv
     from backend.schemas import NoteCreate
     conversation = conv.make_conversation([{'type': 'p', 'children': [{'text': '问题', 'bold': True}]}], 'seed')

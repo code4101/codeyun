@@ -19,12 +19,12 @@
 <script setup lang="ts">
 import ScaleBoard from '@/features/scale/ScaleBoard.vue'
 
-import { areaSystem } from '@/utils/dimensions/area'
-import { lengthSystem } from '@/utils/dimensions/length'
-import { massSystem } from '@/utils/dimensions/mass'
-import { speedSystem } from '@/utils/dimensions/speed'
-import { timeSystem } from '@/utils/dimensions/time'
-import { volumeSystem } from '@/utils/dimensions/volume'
+import { areaSystem } from '@/features/scale/dimensions/area'
+import { lengthSystem } from '@/features/scale/dimensions/length'
+import { massSystem } from '@/features/scale/dimensions/mass'
+import { speedSystem } from '@/features/scale/dimensions/speed'
+import { timeSystem } from '@/features/scale/dimensions/time'
+import { volumeSystem } from '@/features/scale/dimensions/volume'
 
 const SYSTEMS = [lengthSystem, timeSystem, massSystem, areaSystem, volumeSystem, speedSystem]
 </script>

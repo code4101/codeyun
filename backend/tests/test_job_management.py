@@ -4,7 +4,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 import pytest
 
-from backend.api import admin_jobs, runtime_management
+from backend.api.routes.admin import admin_jobs
+from backend.api.routes.runtime import runtime_management
 from backend.core.access.auth import get_current_active_superuser, verify_api_token
 from backend.core.jobs import management as jobs
 from backend.db import get_session
@@ -121,7 +122,7 @@ def test_application_import_has_no_admin_or_lifecycle_dependency(tmp_path):
 import builtins, threading
 original=builtins.__import__
 def guarded(name,*args,**kwargs):
-    assert name!='backend.api.admin', 'application imported its HTTP owner'
+    assert name!='backend.api.routes.admin.admin', 'application imported its HTTP owner'
     return original(name,*args,**kwargs)
 builtins.__import__=guarded
 def no_start(*args,**kwargs):

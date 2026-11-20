@@ -27,7 +27,7 @@ import {
 } from '@/api/runtime';
 
 const RuntimeSystemMetricsChart = defineAsyncComponent(
-  () => import('@/components/RuntimeSystemMetricsChart.vue')
+  () => import('@/features/runtime/RuntimeSystemMetricsChart.vue')
 );
 
 const RUNTIME_SELECTED_DEVICE_KEY = 'codeyun.runtime-selected-device.v1';

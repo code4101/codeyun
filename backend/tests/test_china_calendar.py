@@ -3,8 +3,8 @@ import datetime as dt
 
 import pytest
 
-from backend.core import china_calendar
-from backend.core.china_calendar import ChinaDay, china_day, parse_calendar_payload
+from backend.core.reference_data import china_calendar
+from backend.core.reference_data.china_calendar import ChinaDay, china_day, parse_calendar_payload
 
 
 @pytest.fixture(autouse=True)

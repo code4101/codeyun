@@ -126,17 +126,17 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { MagicStick } from '@element-plus/icons-vue'
 import axios from 'axios'
 
-import NoteCopyDialog from '@/components/NoteCopyDialog.vue'
-import NoteDocAccessDialog from '@/components/NoteDocAccessDialog.vue'
-import NoteTitleActions from '@/components/NoteTitleActions.vue'
-import SharedNoteEditor from '@/components/SharedNoteEditor.vue'
+import NoteCopyDialog from '@/features/notes/components/NoteCopyDialog.vue'
+import NoteDocAccessDialog from '@/features/notes/components/NoteDocAccessDialog.vue'
+import NoteTitleActions from '@/features/notes/components/NoteTitleActions.vue'
+import SharedNoteEditor from '@/features/notes/components/SharedNoteEditor.vue'
 import {
   type NoteDocResourceAccess,
   type NoteNode,
   noteKey,
   useNoteStore,
 } from '@/api/notes'
-import { useNoteDocSession } from './noteDocSession'
+import { useNoteDocSession } from '@/features/notes/noteDocSession'
 import DocOutline from './DocOutline.vue'
 import TurndownService from 'turndown'
 
@@ -164,7 +164,7 @@ const activeOutlineKey = ref('')
 const outlineNumbering = ref(readLocalBoolean(OUTLINE_NUMBERING_KEY, false))
 const showCopyDialog = ref(false)
 // Same generic queue as the pgraph dock; loaded only when opened.
-const AgentTaskQueue = defineAsyncComponent(() => import('@/components/agent-tasks/AgentTaskQueue.vue'))
+const AgentTaskQueue = defineAsyncComponent(() => import('@/features/agent-tasks/AgentTaskQueue.vue'))
 const showAgentQueue = ref(false)
 const showAccessDialog = ref(false)
 const aiCategorizing = ref(false)

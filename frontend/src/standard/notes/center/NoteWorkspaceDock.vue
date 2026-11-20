@@ -33,7 +33,7 @@
 import { computed, defineAsyncComponent, defineComponent, h, ref, toRef, useSlots, watch } from 'vue';
 import { useNoteStore } from '@/api/notes';
 import { useUserStore } from '@/store/userStore';
-import { noteWorkspaceOwner } from '@/utils/noteWorkspaceTabs';
+import { noteWorkspaceOwner } from '@/features/notes/noteWorkspaceTabs';
 import DockWorkspace from '@/components/docking/DockWorkspace.vue';
 import type { DockController } from '@/components/docking/useDockLayout';
 import { provideNoteDetailsWorkspace } from './noteDetailsWorkspace';
@@ -51,7 +51,7 @@ const FailedPanel = defineComponent(() => () => h('div', { class: 'detail-module
 ]));
 const NoteDetailPanel = defineAsyncComponent({
   suspensible: false,
-  loader: () => import('@/components/NoteDetailPanel.vue'),
+  loader: () => import('@/features/notes/components/NoteDetailPanel.vue'),
   loadingComponent: LoadingPanel, errorComponent: FailedPanel, delay: 0, timeout: 30_000,
 });
 const userStore = useUserStore();

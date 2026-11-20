@@ -11,7 +11,7 @@ from backend.core.fanxiu.data_annotation.kernel_scheduler_control import (
 from backend.core.fanxiu.data_annotation.kernel_scheduler_defaults import (
     default_kernel_scheduler_tasks,
 )
-from scripts.fanxiu_bt import _require_one_shot_confirmation
+from scripts.fanxiu.fanxiu_bt import _require_one_shot_confirmation
 
 
 def test_question_number_only_requires_first_two_integers():

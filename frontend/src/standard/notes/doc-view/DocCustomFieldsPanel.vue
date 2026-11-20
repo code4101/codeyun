@@ -178,8 +178,8 @@ import {
   type NoteCustomFieldItem,
   type NoteCustomFieldTuple,
   type NoteCustomFieldType,
-} from '@/utils/noteAutoSave'
-import { isNoteSystemCustomFieldKey, stripNoteSystemCustomFields } from '@/utils/noteProgress'
+} from '@/features/notes/noteAutoSave'
+import { isNoteSystemCustomFieldKey, stripNoteSystemCustomFields } from '@/features/notes/noteProgress'
 import { useSortableList } from '@/utils/useSortableList'
 
 interface InheritedFieldEntry {

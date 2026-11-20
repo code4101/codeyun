@@ -58,7 +58,7 @@ def bounded_history(history: list[dict]) -> list[dict]:
 def answer_question(context: dict, question: str, history: list[dict], runtime: dict) -> dict:
     """先提供书籍证据，由模型按需调用只读联网工具；最多两轮、四次工具调用。"""
     from backend.core.ai.chat import chat_with_provider, get_ai_provider
-    from backend.core.tools.reading_web import TOOLS, ReadingWebError, search_web, read_webpage
+    from backend.core.web_content.reading import TOOLS, ReadingWebError, search_web, read_webpage
     if not context["sources"]:
         return {"answer": "请先完成本页 OCR，再提问书中内容。" if any("OCR" in warning for warning in context.get("warnings", [])) else "请先加载书籍正文。",
                 "model": runtime.get('model') or MODEL, "sources": [], "context": context}

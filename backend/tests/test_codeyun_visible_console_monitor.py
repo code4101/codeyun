@@ -1,5 +1,5 @@
-from scripts import codeyun_visible_console_monitor as monitor
-from scripts.codeyun_visible_console_monitor import _new_visible_window_events
+from scripts.runtime import codeyun_visible_console_monitor as monitor
+from scripts.runtime.codeyun_visible_console_monitor import _new_visible_window_events
 
 
 def test_visible_window_reappearance_is_recorded_as_new_event() -> None:

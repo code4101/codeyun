@@ -4,16 +4,16 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Close, QuestionFilled, Search, TopRight } from '@element-plus/icons-vue'
-import UniversalNoteEditor from '@/components/UniversalNoteEditor.vue'
+import UniversalNoteEditor from '@/features/notes/components/UniversalNoteEditor.vue'
 import StandardPagination from '@/components/StandardPagination.vue'
 import { noteKey, type NoteNode, useNoteStore } from '@/api/notes'
-import type { EditableNotePatch } from '@/utils/noteAutoSave'
+import type { EditableNotePatch } from '@/features/notes/noteAutoSave'
 import {
   NOTE_CATEGORY_DEFAULT,
   NOTE_FORM_DOCUMENT,
   NOTE_LIFECYCLE_STAGE_DEFAULT,
   NOTE_SCENE_DEFAULT,
-} from '@/utils/noteSemantics'
+} from '@/features/notes/noteSemantics'
 
 import {
   buildFanxiuResourceHref,

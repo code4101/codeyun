@@ -67,7 +67,7 @@ def test_other_account_and_duplicate_aliases_are_refused(session):
 
 
 def test_old_link_redirects_to_accessible_canonical_note(session):
-    from backend.api.notes import read_note
+    from backend.api.routes.notes.notes import read_note
     from backend.models import User
     merge_notes(session, 2, request())
     reply = read_note('2', User(id=2, username='owner', hashed_password='x'), session)
@@ -78,7 +78,7 @@ def test_old_link_redirects_to_accessible_canonical_note(session):
 
 
 def test_explicit_format_conversion_guards_versions_preserves_body_and_retries(session, monkeypatch):
-    from backend.api import notes as api
+    from backend.api.routes.notes import notes as api
     from backend.models import User
     monkeypatch.setattr(api, '_broadcast_note_resource_update', lambda *a, **k: None)
     original = session.get(NoteNode, 'a')

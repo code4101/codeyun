@@ -84,7 +84,7 @@ def synchronize_frontend_plugin(build_dir: Path, output: Path, *, dry_run: bool 
                 plan = Path(temporary) / 'prune.json'
                 plan.write_text(json.dumps({'root': str(output), 'files': [str(p) for p in obsolete]}), encoding='utf-8')
                 run_quiet(['powershell.exe', '-NoProfile', '-NonInteractive', '-File',
-                           str(ROOT_DIR / 'scripts/prune_frontend_artifacts.ps1'), '-Plan', str(plan), '-Apply'],
+                           str(ROOT_DIR / 'scripts/deploy/prune_frontend_artifacts.ps1'), '-Plan', str(plan), '-Apply'],
                           check=True, capture_output=True)
         else:
             for path in obsolete:

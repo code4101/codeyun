@@ -2,24 +2,24 @@ from __future__ import annotations
 
 
 def run_video_study_import(context, payload):
-    from backend.core.video_study_bilibili_import import import_bilibili_study
+    from backend.core.video.bilibili_import import import_bilibili_study
     return import_bilibili_study(payload['video_id'], parent=payload.get('parent'),
                                  progress=lambda message: context.heartbeat(message=message))
 
 
 def run_video_study_subscriptions(context, payload):
-    from backend.core.video_study_subscriptions import check_subscriptions
+    from backend.core.video.subscriptions import check_subscriptions
     return check_subscriptions(progress=lambda message: context.heartbeat(message=message))
 
 
 def run_video_study_punctuation(context, payload):
-    from backend.core.video_study_punctuation import restore_subtitle_punctuation
+    from backend.core.video.punctuation import restore_subtitle_punctuation
     return restore_subtitle_punctuation(payload['video_id'],
         progress=lambda message: context.heartbeat(message=message))
 
 
 def run_video_study_punctuation_library(context, payload):
-    from backend.core.video_study_punctuation import restore_library_punctuation
+    from backend.core.video.punctuation import restore_library_punctuation
     return restore_library_punctuation(progress=lambda message: context.heartbeat(message=message))
 from pathlib import Path
 
@@ -34,7 +34,7 @@ from backend.core.jobs.local_runtime import (
     register_local_job,
 )
 from backend.core.jobs.resource_keys import device_media_list_resource_key
-from backend.core.sealed_docs import SEALED_DOCS_CLEANUP_JOB_TYPE
+from backend.core.resources.sealed_docs import SEALED_DOCS_CLEANUP_JOB_TYPE
 
 
 def run_storage_relocation(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
@@ -384,7 +384,7 @@ register_local_job(LocalJobSpec(
 
 
 def run_wechat_moments_archive(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from backend.core.wechat_moments import run_wechat_moments_sync
+    from backend.core.messaging.wechat_moments import run_wechat_moments_sync
 
     context.raise_if_cancelled()
     context.heartbeat(stage="wechat-moments", message="正在增量归档微信朋友圈")
@@ -699,7 +699,7 @@ def run_sealed_docs_cleanup(context: LocalJobContext, payload: dict[str, Any]) -
     del payload
     from sqlmodel import Session
 
-    from backend.core.sealed_docs import cleanup_inactive_resources
+    from backend.core.resources.sealed_docs import cleanup_inactive_resources
     from backend.db import engine
 
     context.raise_if_cancelled()
@@ -759,7 +759,7 @@ def run_rime_context_lint(context: LocalJobContext, payload: dict[str, Any]) -> 
 
 def run_dp_tab_cleanup(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
     del payload
-    from backend.core.dp_browser_tab_cleanup import run_dp_browser_tab_cleanup
+    from backend.core.devices.dp_browser_tab_cleanup import run_dp_browser_tab_cleanup
 
     return _run_parameterless_job(
         context,
@@ -770,7 +770,7 @@ def run_dp_tab_cleanup(context: LocalJobContext, payload: dict[str, Any]) -> dic
 
 
 def run_ai_quota_refresh(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from backend.core.ai_quota_refresh import collect_ai_quota_snapshots
+    from backend.core.ai.quota_refresh import collect_ai_quota_snapshots
 
     return _run_parameterless_job(
         context,
@@ -781,13 +781,13 @@ def run_ai_quota_refresh(context: LocalJobContext, payload: dict[str, Any]) -> d
 
 
 def run_hahamodel_errors(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from backend.core.hahamodel_errors import collect_hahamodel_daily_errors
+    from backend.core.ai.providers.hahamodel_errors import collect_hahamodel_daily_errors
     return _run_parameterless_job(context, stage='hahamodel-errors',
                                  message='正在统计 hahamodel 每日错误', action=collect_hahamodel_daily_errors)
 
 
 def run_hahamodel_balance(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from backend.core.ai_quota_refresh import collect_hahamodel_daily_balance
+    from backend.core.ai.quota_refresh import collect_hahamodel_daily_balance
     return _run_parameterless_job(context, stage='hahamodel-balance',
                                  message='正在检查 hahamodel 账户余额', action=collect_hahamodel_daily_balance)
 
@@ -875,7 +875,7 @@ def run_tibo_x_archive(context: LocalJobContext, payload: dict[str, Any]) -> dic
 
 
 def run_xiaoe_incremental_update(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from backend.core.xiaoe_incremental_job import run_xiaoe_incremental_update
+    from backend.core.xiaoe.incremental_job import run_xiaoe_incremental_update
 
     return _run_parameterless_job(
         context,
@@ -1101,7 +1101,7 @@ register_local_job(LocalJobSpec(job_type='video_study_subscriptions', title='视
                                 resource_key='video-study-subscriptions', cancellable=False))
 
 def run_chan_transcription(context, payload):
-    from backend.core.chan_transcription import run_chan_transcription_slice
+    from backend.core.video.chan_transcription import run_chan_transcription_slice
     return run_chan_transcription_slice()
 
 register_local_job(LocalJobSpec(job_type='chan_transcription', title='禅课闲时字幕补齐',
@@ -1110,10 +1110,10 @@ register_local_job(LocalJobSpec(job_type='chan_transcription', title='禅课闲�
 
 
 def run_video_study_ocr(context, payload):
-    from backend.core.video_study_ocr_jobs import run_video_study_ocr_slice
+    from backend.core.video.ocr_jobs import run_video_study_ocr_slice
     result = run_video_study_ocr_slice()
     if result.get('status') == 'corrected' and result.get('video_id'):
-        from backend.core.video_study_bilibili_import import queue_readable_subtitles
+        from backend.core.video.bilibili_import import queue_readable_subtitles
         queue_readable_subtitles(result['video_id'])
     return result
 
@@ -1124,7 +1124,7 @@ register_local_job(LocalJobSpec(job_type='video_study_ocr', title='闲时画面�
 
 
 def run_video_study_subtitles(context, payload):
-    from backend.core.video_study_bilibili_import import prepare_bilibili_subtitles
+    from backend.core.video.bilibili_import import prepare_bilibili_subtitles
     return prepare_bilibili_subtitles(payload['video_id'], progress=lambda message: context.heartbeat(message=message))
 
 register_local_job(LocalJobSpec(job_type='video_study_subtitles', title='后台补齐视频字幕',
@@ -1134,7 +1134,7 @@ register_local_job(LocalJobSpec(job_type='video_study_subtitles', title='后台�
 
 
 def run_video_study_timing(context, payload):
-    from backend.core.video_study_timing import refine_study_timing
+    from backend.core.video.timing import refine_study_timing
     return refine_study_timing(payload['video_id'], progress=lambda message: context.heartbeat(message=message))
 
 register_local_job(LocalJobSpec(job_type='video_study_timing', title='细化字幕定位时间轴',
@@ -1142,13 +1142,13 @@ register_local_job(LocalJobSpec(job_type='video_study_timing', title='细化字�
 
 
 def run_video_study_archive(context, payload):
-    from backend.core.video_study_archive import archive_video_collection
+    from backend.core.video.archive import archive_video_collection
     result = archive_video_collection(payload['folder_id'], payload['root_dir'],
         progress=lambda message: context.heartbeat(message=message))
     if payload.get('close_session_tab'):
         import json
         from pathlib import Path
-        from backend.core.dp_browser import connect_codeyun_dp_browser
+        from backend.core.devices.dp_browser import connect_codeyun_dp_browser
         marker = Path(payload['root_dir']) / 'browser-tab.json'
         if marker.exists():
             try:

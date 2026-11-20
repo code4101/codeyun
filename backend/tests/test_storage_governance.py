@@ -8,7 +8,7 @@ from sqlmodel import SQLModel, Session, create_engine, select
 from sqlalchemy.pool import StaticPool
 
 from backend import db
-from backend.api import admin_storage
+from backend.api.routes.admin import admin_storage
 from backend.core.access.auth import get_current_user_from_token
 from backend.core.resources import storage_governance as governance
 from backend.core.jobs import scheduler

@@ -2,7 +2,7 @@ import pytest
 from fastapi import HTTPException
 from sqlmodel import Session, create_engine, select
 
-from backend.api import pdf_documents
+from backend.api.routes.library import pdf_documents
 from backend.models import (
     LibraryBookAsset,
     LibraryBookPlacement,

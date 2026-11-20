@@ -4,7 +4,7 @@ from pathlib import Path
 import os
 import pytest
 import dev
-from scripts.backend_release_state import ReleaseState,read_status
+from scripts.deploy.backend_release_state import ReleaseState,read_status
 
 
 def test_revisions_pending_failure_recovery_and_startup_race(tmp_path,monkeypatch):
@@ -150,7 +150,7 @@ server.serve_forever()
 
 
 def test_watchdog_recovery_preserves_persisted_staged_policy(tmp_path,monkeypatch):
-    from scripts import codeyun_watchdog
+    from scripts.runtime import codeyun_watchdog
     from types import SimpleNamespace
     monkeypatch.setattr(codeyun_watchdog,'PROJECT_ROOT',tmp_path)
     monkeypatch.delenv(codeyun_watchdog.WATCHDOG_BACKEND_RELOAD_MODE_ENV,raising=False)

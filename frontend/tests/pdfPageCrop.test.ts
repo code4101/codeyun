@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { detectPageCrop, FULL_PAGE } from '../src/standard/pdf/resource-view/pdfPageCrop.ts'
+import { detectPageCrop, FULL_PAGE } from '../src/standard/library/resource-view/pdfPageCrop.ts'
 
 test('crop keeps blank pages and full-bleed artwork intact', () => {
   const white = new Uint8ClampedArray(200 * 300 * 4).fill(255)

@@ -7,7 +7,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { Edit, VideoPlay, VideoPause, Search, Delete, Connection, Hide, View, Plus, Minus } from '@element-plus/icons-vue';
 import { taskStore } from '@/store/taskStore';
 import { fetchRuntimeItemLogs, stopRuntimeItem, triggerRuntimeItem, type RuntimeSource } from '@/api/runtime';
-import { useGlobalLogHeight } from '@/utils/useGlobalLogHeight';
+import { useGlobalLogHeight } from '@/features/runtime/useGlobalLogHeight';
 import {
   createClusterServiceToken,
   deleteClusterServiceToken,

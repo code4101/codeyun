@@ -16,11 +16,11 @@ FULL_ROUTE = os.getenv('CODEYUN_BROWSER_TEST_ROUTE')
 
 
 async def main():
-    source = '' if FULL_ROUTE else urllib.request.urlopen(ORIGIN + '/src/components/window-projection/WindowProjectionWorkspace.vue').read().decode()
+    source = '' if FULL_ROUTE else urllib.request.urlopen(ORIGIN + '/src/features/devices/window-projection/WindowProjectionWorkspace.vue').read().decode()
     vue = '' if FULL_ROUTE else re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = f'''<meta charset="utf-8"><style>html,body,#app{{height:100%;margin:0}}</style><div id="app"></div>
     <script type="module">import {{createApp,h}} from '{vue}';
-    import Projection from '/src/components/window-projection/WindowProjectionWorkspace.vue';
+    import Projection from '/src/features/devices/window-projection/WindowProjectionWorkspace.vue';
     import '/src/style.css';const app=createApp({{render:()=>h(Projection)}});app.directive('context-menu',{{}});app.mount('#app');</script>'''
     out = BytesIO(); Image.new('RGB', (800, 600), (25, 70, 100)).save(out, 'PNG')
     png = out.getvalue(); image = 'data:image/png;base64,' + base64.b64encode(png).decode()
@@ -235,7 +235,7 @@ async def main():
             print('PASS: operation fallback, no competing refresh timers, cadence units, 10 FPS target, bandwidth backpressure, no frame queue, background pause/resume')
             if os.getenv('CODEYUN_NATIVE_CLIPBOARD_TEST') == '1':
                 def check_lease():
-                    subprocess.run(['uv','run','python','scripts/resource_lease.py','check','--token',os.environ['CODEYUN_GUI_LEASE_TOKEN']], check=True, capture_output=True)
+                    subprocess.run(['uv','run','python','scripts/runtime/resource_lease.py','check','--token',os.environ['CODEYUN_GUI_LEASE_TOKEN']], check=True, capture_output=True)
                 native_context = await browser.new_context(permissions=['clipboard-read','clipboard-write'])
                 native_page = await native_context.new_page()
                 await native_page.route(ORIGIN + '/api/**', api)
