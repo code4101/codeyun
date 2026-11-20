@@ -41,3 +41,31 @@ def test_open_chat_accepts_remark_title_without_searching(monkeypatch):
             raise AssertionError('already open: no search')
 
     actions.open_chat(Context(), '2404禅宗2期4阶')
+
+
+def test_open_chat_types_query_before_waiting_for_search_results(monkeypatch):
+    from types import SimpleNamespace
+
+    frame = SimpleNamespace(size=(958, 1151))
+    calls = []
+    field = {'text': '搜索', 'x': 80, 'y': 20, 'w': 24, 'h': 15}
+    results = SimpleNamespace()
+    row = {'x': 20, 'y': 30, 'w': 70, 'h': 20}
+
+    def wait_until(predicate, **kwargs):
+        assert ('type', 'dzsw') in calls
+        return predicate(ctx)
+
+    ctx = SimpleNamespace(
+        observe=lambda: None, main_frame=frame, ocr=lambda *args: [field],
+        click_box=lambda target, box: calls.append((target, box)),
+        windows=SimpleNamespace(main_hwnd=1, type_text=lambda hwnd, text: calls.append(('type', text))),
+        wait_until=wait_until,
+        wait_for=lambda name, **kwargs: calls.append(('absent', name)) if kwargs['absent'] else None,
+    )
+    monkeypatch.setattr(actions, 'close_popups', lambda context: None)
+    monkeypatch.setattr(actions, 'chat_title', lambda context: 'dzsw (3)' if len(calls) >= 3 else '其他群')
+    monkeypatch.setattr(actions, 'stable_search_row', lambda context, name: (results, row))
+    actions.open_chat(ctx, 'dzsw')
+    assert calls == [(frame, (80, 20, 24, 15)), ('type', 'dzsw'),
+                     (results, (20, 30, 70, 20)), ('absent', '搜索结果')]

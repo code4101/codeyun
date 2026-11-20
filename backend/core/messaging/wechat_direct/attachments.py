@@ -3,7 +3,7 @@
 - 指令须单独一行、写绝对路径；代码块里的不算；重复去重。正文剥掉指令后照常转述/发送。
 - 附件在每个聊天自己的附件线程里逐个发送（send_attachment 内部自取 DESKTOP_GUI_RESOURCE 锁，
   这里不取锁）；只有提供方确认未提交才有限重试，不重发正文。
-- 只读轮次（非 writers 触发、/btw）只能发聊天工作目录内的文件，防止把任意本地文件发出去。
+- 普通交办的附件来自聊天交付目录或本轮生成的图片；不能发送任意本机文件。
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ def guard_paths(items: list[dict], *, cwd: str, writer: bool, session_id: str | 
     for item in items:
         if (item['error'] is None and not Path(item['path']).resolve().is_relative_to(root)
                 and not session_generated_image(item, session_id)):
-            item = {**item, 'error': '只读轮次只能发送工作目录内的文件'}
+            item = {**item, 'error': '该文件不在聊天工作目录内'}
         guarded.append(item)
     return guarded
 
@@ -276,27 +276,35 @@ def owner_notice(group: str, notice: str, *, retry: str) -> str:
 def deliver(store, key: str, chat: dict, items: list[dict], *, turn_id: int | None, attachment_sender=None,
             stop_event=None, verify=None, notify=None, wait=_wait, retry_delay: float = RETRY_DELAY_SECONDS,
             max_retries: int = MAX_RETRIES, readback_wait: float = READBACK_WAIT_SECONDS,
-            send_ids: list[int] | None = None) -> list[str]:
+            send_ids: list[int] | None = None, lease=None) -> list[str]:
     """逐个发送附件并记 sends（kind=image/file，text=路径）；返回各自的最终状态（sent/failed/uncertain）。
 
     全部尝试后仍有失败的，合并成一句通过 notify(text) 发一次（每轮最多一次）。
     """
     if attachment_sender is None:
         from backend.core.messaging.wechat_media_delivery import send_attachment as attachment_sender
+    from contextlib import nullcontext
+    fence = lease.fence if lease else nullcontext
     verify = verify or echo_verdict
     if send_ids is not None and len(send_ids) != len(items):
         raise ValueError('附件发送记录数量与附件不一致')
     statuses, failures = [], []
     for index, item in enumerate(items):
-        send_id = send_ids[index] if send_ids is not None else store.begin_send(key, item['path'], kind=item['kind'], turn_id=turn_id)
+        with fence():
+            send_id = send_ids[index] if send_ids is not None else store.begin_send(
+                key, item['path'], kind=item['kind'], turn_id=turn_id)
         if item['error']:  # 校验失败：重试也不会好，直接按最终失败
-            store.finish_send(send_id, 'failed', {'error': item['error']})
+            with fence():
+                store.finish_send(send_id, 'failed', {'error': item['error']})
             statuses.append('failed')
             failures.append((item, failure_reason(ValueError(item['error'])), 'failed'))
             continue
         outcome = send_one(chat, item, attachment_sender=attachment_sender, verify=verify, stop_event=stop_event,
                            wait=wait, retry_delay=retry_delay, max_retries=max_retries, readback_wait=readback_wait)
-        store.finish_send(send_id, outcome['status'], outcome)
+        with fence():
+            store.finish_send(send_id, outcome['status'], outcome)
+        if lease and outcome['status'] == 'sent':
+            lease.progress()
         statuses.append(outcome['status'])
         if outcome['status'] != 'sent':
             logger.warning('wechat direct attachment %s %s: %s', item['path'], outcome['status'], outcome.get('reason'))

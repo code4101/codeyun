@@ -821,30 +821,30 @@ def test_stable_search_row_requires_one_unmoved_exact_row(monkeypatch):
         actions.stable_search_row(ctx, '文件传输助手', pause=0)
 
 
-def test_open_chat_without_stable_row_clears_search_and_never_clicks(monkeypatch):
+def test_open_chat_without_stable_row_clears_search_and_never_clicks_a_result(monkeypatch):
     from backend.core.messaging.wechat_vision import actions
     calls = []
 
     class Ctx:
         windows = SimpleNamespace(main_hwnd=1, type_text=lambda hwnd, text: calls.append(('type', text)))
-        main_frame = None
+        main_frame = SimpleNamespace(size=(958, 1151))
 
         def observe(self):
             pass
 
-        def go_scene(self, *a, **k):
-            pass
+        def ocr(self, frame, box):
+            return [{'text': '搜索', 'x': 80, 'y': 20, 'w': 24, 'h': 15}]
 
         def wait_until(self, predicate, *, timeout, message):
             raise SceneNotFound(message, [])
 
-        def click_box(self, *a):
-            calls.append('click')
+        def click_box(self, frame, box):
+            calls.append(('click', frame, box))
     monkeypatch.setattr(actions, 'chat_title', lambda ctx: '三机互联')
     monkeypatch.setattr(actions, 'close_popups', lambda ctx: calls.append('esc'))
     with pytest.raises(SceneNotFound):
         actions.open_chat(Ctx(), '文件传输助手')
-    assert calls == ['esc', ('type', '文件传输助手'), 'esc']  # typed only the name; no click, no Enter
+    assert calls == ['esc', ('click', Ctx.main_frame, (80, 20, 24, 15)), ('type', '文件传输助手'), 'esc']
 
 
 def test_guard_appex_closes_new_appex_window_and_aborts(monkeypatch):

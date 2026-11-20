@@ -52,12 +52,12 @@ def set_wechat_agent_supervision(hook_key: str, *, supervisor_thread_id: str, in
 
 
 def set_wechat_agent_execution_owner(hook_key: str, *, supervisor_thread_id: str,
-                                    thread_id: str, ttl_seconds: int = 600,
-                                    restore_replaced_thread: bool = False) -> dict:
+                                    thread_id: str, ttl_seconds: int = 300,
+                                    restore_replaced_thread: bool = False, token: str | None = None) -> dict:
     """Lease an existing direct session without consuming its queued messages."""
     from backend.core.messaging.wechat_direct.control import lease_execution
     return lease_execution(hook_key, supervisor_thread_id=supervisor_thread_id, thread_id=thread_id,
-                           ttl_seconds=ttl_seconds, restore_replaced_thread=restore_replaced_thread)
+                           ttl_seconds=ttl_seconds, restore_replaced_thread=restore_replaced_thread, token=token)
 
 
 def refresh_account_events(store: AgentStore, account: str, source, *, stop_event=None, command_matcher=None) -> int:

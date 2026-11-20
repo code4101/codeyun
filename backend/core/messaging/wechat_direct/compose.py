@@ -28,6 +28,8 @@ TASK_HINT = (
     '用户评价理解不深或效果不对时，先修正理解和方法，不重复旧结论或机械换一种说法。'
     '连续补充和同一任务的催问合并处理，按最新要求给一次完整结果，不逐消息确认或重复生成。'
     '没有新增交办、问题或需要修正的结果时保持静默；感谢、附和和评价不必逐条接话。'
+    '微信附件由工程准备。直接读取已提供的本地原件，按实际附件状态描述结果。'
+    '缺原件时说明缺哪份或请对方引用原文件；模型只读权限不能用作下载失败的解释。'
     '不同人的独立问题分别覆盖；普通成员的补充不能扩大管理员授权。'
     '以工程提供的实际发送记录判断对方收到什么；已生成、排队发送、送达、效果验收分别核验。'
     '附件仍在发送时不要重复制作或补发同一份；失败先核实送达事实，避免重复发送。'
@@ -120,9 +122,30 @@ def scope_materials(events: list[dict], chat: dict, *, private: bool, implicit=f
         return events
     first = min(float(e.get('timestamp') or 0) for e in requests)
     asked = {e['seq'] for e in requests}
-    return [{**e,'_material_background':True} if e['seq'] not in asked
+    scoped = [{**e,'_material_background':True} if e['seq'] not in asked
             and float(e.get('timestamp') or 0) < first-ATTACHMENT_MAX_AGE_SECONDS else e
             for e in events]
+    text_requests = [request for request in requests if base_message_type(request) in {0, 1}]
+    if len(text_requests) != 1:
+        return scoped
+    # A literal read/edit request for a presentation is stronger evidence
+    # than the presence of an adjacent PDF. Quoted messages keep their exact IDs.
+    match = re.search(r'(?:读取|读一下|打开|修改|看一下)\s*(?:这份|这个|那份)?\s*'
+                      r'(?P<format>pptx?|pdf)(?![a-z0-9])', _body(text_requests[0]), re.I)
+    if not match:
+        return scoped
+    suffixes = ('.pdf',) if match['format'].lower() == 'pdf' else ('.ppt', '.pptx')
+    from backend.core.messaging.wechat_agent import model_message
+    matching = {e['seq'] for e in scoped if not e.get('_material_background')
+                and attachment_kind(e) == 'file'
+                and Path(model_message(e)['text']).suffix.lower() in suffixes}
+    return [
+        {**e, '_requested_file_format': suffixes} if e['seq'] == text_requests[0]['seq'] and not matching
+        else {**e, '_material_background': True, 'history_only': True}
+        if attachment_kind(e) == 'file' and e['seq'] not in matching
+        else e
+        for e in scoped
+    ]
 
 
 def select_submission(events: list[dict], chat: dict, *, cursor: int, now: float, command_seqs=frozenset(),

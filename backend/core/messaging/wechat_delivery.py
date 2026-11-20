@@ -75,16 +75,18 @@ def quote_first_line(plan: ReplyPlan) -> ReplyPlan:
 
 def deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, **kwargs) -> str:
     """Serialize ordinary replies and mirrored results for one recipient."""
-    from filelock import FileLock
+    from backend.core.messaging.wechat_direct.control import chat_resource
+    from backend.core.runtime.resource_leases import hold_resource
     from backend.core.messaging.wechat_reply_policy import extract_operational_notes
     # Delivery receipts must also stay clean, or a later recovery prompt would
     # reintroduce an internal note as if it had been sent to the user.
     text, _ = extract_operational_notes(text)
-    with FileLock(str(store.path.with_name(store.path.name + '.' + hook['key'] + '.delivery.lock')), timeout=15):
-        return _deliver_reply(store, hook, through, text, plan, **kwargs)
+    with hold_resource(chat_resource('delivery', hook), 'wechat-result-delivery',
+                       wait_seconds=15, stop_event=kwargs.get('stop_event')) as lease:
+        return _deliver_reply(store, hook, through, text, plan, lease=lease, **kwargs)
 
 
-def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, *,
+def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, *, lease,
                   sender=None, image_sender=None, file_sender=None, stop_event=None,
                   notification_id: int | None = None, independent_seq: int | None = None,
                   independent_reviewed_through: int | None = None,
@@ -104,7 +106,11 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
     """
     key = hook['key']
     identity = max(plan.question_seqs) if plan.question_seqs else through
-    reply_id = (store.reserve_task_reply(key, task_id, sorted(plan.question_seqs), text,
+    from threading import Event
+    from backend.core.messaging.wechat_vision.operation import OperationSignal
+    stop_event = OperationSignal(stop_event or Event(), lease.check)
+    with lease.fence():
+        reply_id = (store.reserve_task_reply(key, task_id, sorted(plan.question_seqs), text,
                                         reviewed_seqs=task_reviewed_seqs) if task_id is not None
                 else store.reserve_dot_reply(key, dot_request_id, sorted(plan.question_seqs), through, text)
                 if dot_request_id is not None else store.reserve_independent_reply(key, independent_seq, text,
@@ -118,20 +124,23 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
             return 'stale'
         raise RuntimeError('Reply already reserved; delivery must be reconciled')
     try:
-        for note in plan.operational_notes:
-            store.record_operational_notice(key, **note)
+        with lease.fence():
+            for note in plan.operational_notes:
+                store.record_operational_notice(key, **note)
+            store.set_meta(f'reply_groups:{reply_id}', plan.groups)
         if sender is None:
             from pyxllib.autogui.weixin4_instrumentation import send_text
             sender = send_text
-        store.set_meta(f'reply_groups:{reply_id}', plan.groups)
         receipts = []
         for index, (kind, part) in enumerate(plan.parts):
-            store.set_meta(f'reply_parts:{reply_id}', {'sent':len(receipts), 'total':len(plan.parts), 'sending':index})
+            with lease.fence():
+                store.set_meta(f'reply_parts:{reply_id}', {'sent':len(receipts), 'total':len(plan.parts), 'sending':index})
             if kind == 'text':
                 result = None
                 if quote_sender is not None and quote_local_id is not None and not receipts:
                     result = send_quoted_part(quote_sender, hook, quote_local_id, part, stop_event, quote_required)
                 if result is None:
+                    lease.check()
                     result = sender(hook['chat_id'], part, sender_account_id=hook['account_id'])
             else:
                 try:
@@ -141,14 +150,19 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
                     if getattr(exc, 'committed', None) is not False:
                         raise
                     # 确定没发出：重试用尽也不冻结会话，提示一声后继续发后面的部分
+                    lease.check()
                     result = _unsent_attachment_notice(sender, hook, kind, part, exc)
             reject_negative_receipt(result)
             receipts.append(result)
-            store.set_meta(f'reply_parts:{reply_id}', {'sent':len(receipts), 'total':len(plan.parts), 'sending':None})
-        store.finish_reply(reply_id, 'sent', receipts[0] if len(receipts)==1 else {'parts':receipts})
+            with lease.fence():
+                store.set_meta(f'reply_parts:{reply_id}', {'sent':len(receipts), 'total':len(plan.parts), 'sending':None})
+            lease.progress()
+        with lease.fence():
+            store.finish_reply(reply_id, 'sent', receipts[0] if len(receipts)==1 else {'parts':receipts})
         return 'sent'
     except Exception as exc:
-        store.finish_reply(reply_id, 'uncertain', {'error':str(exc), 'committed':getattr(exc, 'committed', None)})
+        with lease.fence():
+            store.finish_reply(reply_id, 'uncertain', {'error':str(exc), 'committed':getattr(exc, 'committed', None)})
         return 'uncertain'
 
 
@@ -193,6 +207,8 @@ def _send_attachment_part(send, hook: dict, path: str, stop_event, retry_delay: 
     from backend.core.messaging.wechat_direct.attachments import MAX_RETRIES, RETRY_DELAY_SECONDS
     stop = stop_event or threading.Event()
     for attempt in range(MAX_RETRIES + 1):
+        if stop.is_set():
+            raise InterruptedError('微信附件发送已取消')
         try:
             return reject_negative_receipt(send(hook['chat_id'], path, sender_account_id=hook['account_id'], stop_event=stop_event))
         except Exception as exc:

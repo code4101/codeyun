@@ -242,22 +242,16 @@ def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0,
     if is_title(chat_title(context), name):
         return
     close_popups(context)
-    try:
-        context.go_scene('搜索结果', timeout=timeout)
-    except SceneNotFound:
-        # 主窗口's sidebar icons can miss while a chat is open; any recognized
-        # main-window scene still has the search box at the annotated spot.
-        frame = context.main_frame
-        if any(item is frame for _, item in context.scenes(update=True)):
-            box = context._shape_box(context.shape('主窗口', '搜索框'), frame.size)
-        else:
-            # No chat open (e.g. right after re-login) is not an annotated scene;
-            # the search box is still proven by its own placeholder text.
-            box = search_box_by_text(context.ocr(frame, (0, 0, frame.size[0] // 2, 100)))
-            if box is None:
-                raise
+    frame = context.main_frame
+    box = search_box_by_text(context.ocr(frame, (0, 0, frame.size[0] // 2, 100)))
+    if box is not None:
         context.click_box(frame, box)
-        context.wait_for('搜索结果', timeout=timeout)
+    elif any(item.hwnd == frame.hwnd for _, item in context.scenes(update=True)):
+        frame = context.main_frame
+        context.click_box(frame, context._shape_box(context.shape('主窗口', '搜索框'), frame.size))
+    else:
+        raise SceneNotFound('未能确认微信搜索框', context.frames)
+    # Search results can be absent until the focused field receives a query.
     context.windows.type_text(context.windows.main_hwnd, name)
     # night10: the 搜一搜 keyword suggestions (e.g. 「文件传输助手并粘贴」, WeChat's own
     # completion, not our typing) load after the contact rows and push them down;

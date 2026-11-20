@@ -17,6 +17,19 @@
         <p v-else-if="activeTab.type === 'timeline'" class="tool-hint">时间轴的范围、密度和分组可在视图工具栏调整。</p>
         <div ref="filterTarget" class="calendar-filter-tool" />
       </template>
+      <template #diary-settings>
+        <label class="diary-setting">
+          <span>月历每日行数上限</span>
+          <input type="number" :value="compactDayRows" min="1" :max="MAX_COMPACT_DAY_ROWS" step="1"
+            @change="setCompactDayRows" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+        </label>
+        <div class="diary-setting" role="group" aria-label="日历节点样式">
+          <span>节点样式</span>
+          <label v-for="item in calendarStyleOptions" :key="item.key" class="diary-style-option">
+            <input v-model="calendarNodeStyles[item.key]" type="checkbox" />{{ item.label }}
+          </label>
+        </div>
+      </template>
       <div v-for="tab in mountedTabs" v-show="activeTabId === tab.id" :key="tab.id"
         class="notes-view" role="tabpanel" :aria-label="tab.label">
         <component :is="getTabComponent(tab.type)" v-bind="getTabProps(tab)" />
@@ -42,6 +55,7 @@ import { useUserStore } from '@/store/userStore';
 import { NOTE_VIEW_CATALOG, noteWorkspaceOwner, noteWorkspaceStorageKey } from '@/features/notes/noteWorkspaceTabs';
 import { markBootPerf, markBootPerfAsync } from '@/utils/bootPerf';
 import { asyncWorkspaceComponent } from './asyncWorkspaceComponent';
+import { DEFAULT_COMPACT_DAY_ROWS, MAX_COMPACT_DAY_ROWS, normalizeCompactDayRows } from './compactCalendarLayout';
 
 const StarNotes = asyncWorkspaceComponent(() => import('./StarNotes.vue'), '星系视图');
 const TimelineNotes = asyncWorkspaceComponent(() => import('./TimelineNotes.vue'), '时间轴视图');
@@ -69,6 +83,35 @@ const router = useRouter();
 const noteStore = useNoteStore();
 const userStore = useUserStore();
 const workspaceOwner = noteWorkspaceOwner(userStore.user?.id, userStore.token);
+const compactDayRowsKey = `codeyun.notes-center.compact-day-rows.v1:${workspaceOwner}`;
+const compactDayRows = ref(DEFAULT_COMPACT_DAY_ROWS);
+try {
+  const saved = localStorage.getItem(compactDayRowsKey);
+  if (saved?.trim()) compactDayRows.value = normalizeCompactDayRows(Number(saved));
+} catch { /* Storage is optional. */ }
+
+function setCompactDayRows(event: Event) {
+  const input = event.target as HTMLInputElement;
+  if (Number.isFinite(input.valueAsNumber)) compactDayRows.value = normalizeCompactDayRows(input.valueAsNumber);
+  input.value = String(compactDayRows.value);
+  try { localStorage.setItem(compactDayRowsKey, input.value); } catch { /* Storage is optional. */ }
+}
+
+const calendarStyleOptions = [
+  { key: 'category', label: '分类' },
+  { key: 'form', label: '形态' },
+  { key: 'stage', label: '阶段' },
+] as const;
+const calendarNodeStylesKey = `codeyun.notes-center.node-styles.v1:${workspaceOwner}`;
+const calendarNodeStyles = ref({ category: true, form: true, stage: true });
+try {
+  const saved = JSON.parse(localStorage.getItem(calendarNodeStylesKey) ?? 'null');
+  for (const { key } of calendarStyleOptions) calendarNodeStyles.value[key] = saved?.[key] !== false;
+} catch { /* Storage is optional. */ }
+watch(calendarNodeStyles, styles => {
+  try { localStorage.setItem(calendarNodeStylesKey, JSON.stringify(styles)); } catch { /* Storage is optional. */ }
+}, { deep: true });
+
 noteStore.restoreWorkspace(noteWorkspaceStorageKey(workspaceOwner), typeof route.query.tab === 'string' ? route.query.tab : 'calendar');
 const availableViews = NOTE_VIEW_CATALOG;
 const { tabs, activeTabId } = storeToRefs(noteStore);
@@ -82,6 +125,7 @@ const dock = useDockLayout(dockKey, [
   { id: 'filters', title: '筛选', icon: 'search', position: 'right' },
   { id: 'details', title: '节点正文', icon: 'document', position: 'right' },
   { id: 'node-tools', title: '节点工具', icon: 'settings', position: 'right' },
+  { id: 'diary-settings', title: '星图日记设置', icon: 'calendar', position: 'right' },
 ]);
 if (!hasSavedLayout) dock.resize('right', 460);
 const filterTarget = ref<HTMLElement | null>(null);
@@ -98,6 +142,7 @@ const workspaceMenus = computed<WorkspaceMenuItem[]>(() => [
     { id: 'tool:filters', label: '筛选' },
     { id: 'tool:details', label: '节点正文' },
     { id: 'tool:node-tools', label: '节点工具' },
+    { id: 'tool:diary-settings', label: '星图日记设置' },
     ...dockWindowMenuItems(dock),
   ] },
 ]);
@@ -146,6 +191,8 @@ const getTabProps = (tab: TabState) => {
     return {
       ...baseProps,
       workbench: true,
+      compactDayRows: compactDayRows.value,
+      nodeStyles: calendarNodeStyles.value,
       filterTarget: filterTarget.value,
       dataFilterRules: excludeWechatDailyRules,
       fixedViewFilterRules: excludeWechatDailyRules,
@@ -206,6 +253,11 @@ watch(activeTabId, id => {
 .notes-center :deep(.year-event),
 .notes-center :deep(.year-more) { height: 22px; min-height: 22px; line-height: 1.4; font-size: 11px; }
 .calendar-filter-tool { padding: 8px; min-width: 0; }
+.diary-setting { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; font-size: 12px; }
+.diary-setting > input { box-sizing: border-box; width: 4em; padding: 4px 6px; border: 1px solid var(--reader-border); border-radius: 4px; background: var(--reader-content); color: var(--reader-text); font: inherit; appearance: textfield; }
+.diary-style-option { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.diary-style-option > input { margin: 0; }
+.diary-setting > input::-webkit-inner-spin-button { appearance: none; }
 .view-launcher { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
 .view-launcher > button { text-align: left; padding: 8px 12px; border: 0; border-radius: 4px; background: transparent; color: var(--reader-text); font: inherit; cursor: pointer; }
 .view-launcher > button:hover { background: var(--reader-hover); color: var(--reader-active-text); }

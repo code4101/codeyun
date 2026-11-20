@@ -272,6 +272,31 @@ def attachment_failure(error, diagnostics=None) -> dict:
             **({'diagnostics': diagnostics} if diagnostics else {})}
 
 
+def archived_file_source(account: str, chat: str, suffixes: tuple[str, ...], before: float) -> dict | None:
+    """Resolve the nearest prior same-chat original of the requested format."""
+    from pyxllib.autogui.wechat_accounts import get_account_storage
+    rows = get_account_storage(account).list_messages(chat, message_type='49', limit=100,
+                                                       include_resources=False)['items']
+    candidates = {}
+    for row in rows:
+        app = row.get('appmsg') or {}
+        title = app.get('title') or ''
+        if (app.get('app_type') == 6 and Path(title).suffix.lower() in suffixes
+                and float(row['create_time']) <= before):
+            # Duplicate shares of the same bytes are one candidate. Filenames
+            # alone cannot distinguish successive revisions of a document.
+            candidates.setdefault(app.get('md5') or row['local_id'], row)
+    nearest = max((row['create_time'] for row in candidates.values()), default=None)
+    matches = [row for row in candidates.values() if row['create_time'] == nearest]
+    if len(matches) > 1:
+        raise ValueError('群里有多份对应格式的文件，请引用要读取的原文件')
+    row = next(iter(matches), None)
+    if row is None:
+        return None
+    return {'local_id': row['local_id'], 'message_type': row['local_type'], 'text': row['message_text'],
+            'sender_id': row.get('sender_username'), 'timestamp': row['create_time']}
+
+
 def acquire_attachments(account: str, chat: str, local_id: int, *, executor: str = 'vision', stop_event=None) -> dict:
     """Download (if needed) and summarize one message's attachments; never raises."""
     from backend.core.messaging.wechat_resource_acquisition import acquire_message_resources
@@ -320,7 +345,8 @@ def is_image_message(message: dict) -> bool:
 
 class MessageContentResolver:
     def __init__(self, *, voice_reader=voice_context, article_reader=article_context,
-                 attachment_reader=acquire_attachments, quote_reader=archived_quote_source, clock=time.time):
+                 attachment_reader=acquire_attachments, quote_reader=archived_quote_source,
+                 file_source_reader=archived_file_source, clock=time.time):
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='wechat-content')
         # GUI downloads share one desktop: one at a time, in arrival order.
         self.gui_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='wechat-attachments')
@@ -334,6 +360,7 @@ class MessageContentResolver:
         self.cancelled_requests = {}
         self.attachment_requests = {}
         self.quote_reader = quote_reader
+        self.file_source_reader = file_source_reader
         self.quote_jobs = {}
         self.clock = clock
         self.jobs = {}
@@ -543,6 +570,31 @@ class MessageContentResolver:
                    for m in source.get('related_sources', [])]
         return {**source, **({'attachments': state} if state else {}), 'related_sources': related}
 
+    def _requested_file_source(self, message, account, chat):
+        suffixes = message['_requested_file_format']
+        owner = message.get('_attachment_request_id')
+        before = float(message.get('timestamp') or self.clock())
+        key = (account, chat, suffixes, before, owner)
+        job = self.quote_jobs.get(key)
+        if job is None:
+            if len(self.quote_jobs) >= 128:
+                for old, future in list(self.quote_jobs.items()):
+                    if future.done():
+                        self.quote_jobs.pop(old)
+            if len(self.quote_jobs) < 128:
+                job = self.quote_jobs[key] = self.pool.submit(self.file_source_reader, account, chat, suffixes, before)
+        if job is None or not job.done():
+            return {'attachments': {'status': 'loading', 'kind': 'file'}}
+        try:
+            source = job.result()
+        except Exception as exc:
+            return {'attachments': {**attachment_failure(exc, getattr(exc, 'diagnostics', None)), 'kind': 'file'}}
+        if source is None:
+            return {'attachments': {'status': 'failed', 'kind': 'file',
+                                    'error': '群归档中未找到对应格式的原件，请引用原文件'}}
+        state = self._attachments(source, account, chat, explicitly_quoted=True, owner_id=owner)
+        return {**source, 'attachments': state}
+
     def _enrich(self, messages, account, chat, *, private):
         output = []
         for message in messages:
@@ -552,6 +604,9 @@ class MessageContentResolver:
             attachments = self._attachments(message, account, chat)
             if attachments is not None:
                 message = {**message, 'attachments': attachments}
+            if message.get('_requested_file_format'):
+                source = self._requested_file_source(message, account, chat)
+                message = {**message, 'related_sources': [*(message.get('related_sources') or []), source]}
             if base_message_type(message) == 49 and (app_message_subtype(message) == 57
                     or '<refermsg' in str(message.get('text') or '')):
                 quoted = self._quoted_source(message, account, chat)

@@ -60,6 +60,17 @@ test('overflow fits on the seventh row, keeps the highest priority prefix and ex
   assert.equal(rowCount(expanded), 19);
 });
 
+test('the configured row limit includes the overflow row and does not limit expansion', () => {
+  const notes = Array.from({ length: 12 }, (_, i) => item(String(i)));
+  for (const limit of [1, 4, 10]) {
+    const plan = compactCalendarDay(notes, 30, false, limit);
+    assert.equal(rowCount(plan), limit);
+    assert.equal(plan.hiddenCount, notes.length - limit + 1);
+    assert.equal(rowCount(compactCalendarDay(notes, 30, true, limit)), notes.length);
+  }
+  assert.deepEqual(compactCalendarDay(notes, 30, false, NaN), compactCalendarDay(notes, 30));
+});
+
 test('optical progress is bounded and monotone, preserves endpoints and enlarges tiny fills', () => {
   for (const fraction of [1, .6, .3, .1]) {
     assert.equal(compactProgress(0, fraction), 0);

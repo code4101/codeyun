@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     title="管理分类"
-    width="740px"
+    width="min(1000px, calc(100vw - 24px))"
     top="6vh"
     class="note-type-manager-dialog"
     @update:model-value="value => emit('update:modelValue', value)"
@@ -15,105 +15,93 @@
 
       <div ref="managerListRef" class="manager-list">
         <div v-for="(item, index) in sortedDraftItems" :key="item.key" class="manager-row">
-          <div class="row-line">
-            <SortableOrderHandle
-              :index="index"
-              :total="sortedDraftItems.length"
-              size="xs"
-            />
-            <el-tag size="small" :type="hasUsage(item) ? 'danger' : 'info'" class="usage-tag">
-              {{ hasUsage(item) ? `已绑定 ${getUsageDisplayCount(item)}` : '未绑定' }}
-            </el-tag>
-            <el-input
-              v-model="item.label"
-              size="small"
-              placeholder="分类名称"
-              class="label-input styled-label-input"
-              :style="getLabelInputStyle(item)"
-              :disabled="isUncategorized(item)"
-            />
-            <div
-              v-if="isUncategorized(item)"
-              class="colorless-trigger"
-              title="未分类没有颜色"
-              aria-label="未分类没有颜色"
-            />
-            <StandardColorPickerPopover
-              v-else
-              :model-value="getCommittedColorHex(item)"
-              :visible="activeColorPickerKey === item.key"
-              @update:model-value="value => handleColorPreview(item, value)"
-              @update:visible="visible => handleColorPopoverVisibleChange(item, visible)"
-            >
-              <template #reference>
-                <button
-                  type="button"
-                  class="color-picker-trigger"
-                  :style="{ '--picker-color': getCommittedColorHex(item) }"
-                  title="选择颜色并查看映射"
-                  aria-label="选择颜色并查看映射"
-                >
-                  <span class="color-picker-trigger__swatch" />
-                  <span class="color-picker-trigger__caret" />
-                </button>
-              </template>
-            </StandardColorPickerPopover>
-            <div class="mapped-name-chip" :title="getCommittedMappedColorTooltip(item)">
-              <span
-                v-if="!isUncategorized(item)"
-                class="mapped-color-swatch"
-                :style="{ backgroundColor: getCommittedMappedColorInfo(item).mappedColor.hex }"
-              />
-              <span class="mapped-name-text">{{ isUncategorized(item) ? '无颜色' : getCommittedMappedColorPrimaryText(item) }}</span>
-            </div>
-            <div class="row-actions">
-              <el-dropdown
-                trigger="click"
-                placement="bottom-end"
-                :disabled="isUncategorized(item) || !hasUsage(item) || !getMergeTargetItems(item).length || Boolean(mergingKeys[item.key])"
-                @command="targetKey => handleMerge(item, String(targetKey))"
+          <SortableOrderHandle
+            :index="index"
+            :total="sortedDraftItems.length"
+            size="xs"
+          />
+          <el-tag size="small" :type="hasUsage(item) ? 'danger' : 'info'" class="usage-tag"
+            :title="hasUsage(item) ? `已绑定 ${getUsageDisplayCount(item)}` : '未绑定'">
+            {{ hasUsage(item) ? `已绑定 ${getUsageDisplayCount(item)}` : '未绑定' }}
+          </el-tag>
+          <el-input
+            v-model="item.label"
+            size="small"
+            placeholder="分类名称"
+            class="label-input styled-label-input"
+            :style="getLabelInputStyle(item)"
+            :disabled="isUncategorized(item)"
+          />
+          <span v-if="isUncategorized(item)" class="colorless-label">无颜色</span>
+          <StandardColorPickerPopover
+            v-else
+            :model-value="getCommittedColorHex(item)"
+            :visible="activeColorPickerKey === item.key"
+            @update:model-value="value => handleColorPreview(item, value)"
+            @update:visible="visible => handleColorPopoverVisibleChange(item, visible)"
+          >
+            <template #reference>
+              <button
+                type="button"
+                class="color-picker-trigger"
+                :style="{ '--picker-color': getCommittedColorHex(item) }"
+                :title="getCommittedMappedColorTooltip(item)"
+                aria-label="选择颜色并查看映射"
               >
-                <el-button
-                  size="small"
-                  text
-                  type="primary"
-                  class="icon-btn merge-btn"
-                  :loading="Boolean(mergingKeys[item.key])"
-                  title="合并到其他分类"
-                >
-                  并
-                </el-button>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item
-                      v-for="target in getMergeTargetItems(item)"
-                      :key="target.key"
-                      :command="target.key"
-                    >
-                      合并到 {{ target.label }}
-                    </el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
-              <el-button
-                size="small"
-                text
-                type="danger"
-                class="icon-btn"
-                :disabled="isUncategorized(item)"
-                @click="removeType(item)"
-              >
-                删
-              </el-button>
-            </div>
-          </div>
+                <span class="color-picker-trigger__swatch" />
+                <span class="mapped-name-text">{{ getCommittedMappedColorPrimaryText(item) }}</span>
+              </button>
+            </template>
+          </StandardColorPickerPopover>
           <el-input
             v-model="item.description"
             size="small"
-            placeholder="分类说明，用于提升 AI 自动分类准确性"
+            placeholder="分类说明"
             class="description-input"
+            aria-label="分类说明"
+            :title="item.description || '分类说明，用于提升 AI 自动分类准确性'"
             :disabled="isUncategorized(item)"
           />
+          <div class="row-actions">
+            <el-dropdown
+              trigger="click"
+              placement="bottom-end"
+              :disabled="isUncategorized(item) || !hasUsage(item) || !getMergeTargetItems(item).length || Boolean(mergingKeys[item.key])"
+              @command="targetKey => handleMerge(item, String(targetKey))"
+            >
+              <el-button
+                size="small"
+                text
+                type="primary"
+                class="icon-btn merge-btn"
+                :loading="Boolean(mergingKeys[item.key])"
+                title="合并到其他分类"
+              >
+                并
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item
+                    v-for="target in getMergeTargetItems(item)"
+                    :key="target.key"
+                    :command="target.key"
+                  >
+                    合并到 {{ target.label }}
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+            <el-button
+              size="small"
+              text
+              type="danger"
+              class="icon-btn"
+              :disabled="isUncategorized(item)"
+              @click="removeType(item)"
+            >
+              删
+            </el-button>
+          </div>
         </div>
       </div>
     </div>
@@ -386,42 +374,41 @@ const handleSave = async () => {
 .manager-panel{display:flex;flex-direction:column;gap:14px;height:100%;min-height:0}
 .manager-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .manager-hint{font-size:12px;color:#909399}
-.manager-list{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow:auto;padding-right:4px}
-.manager-row{display:flex;flex-direction:column;gap:8px;border:1px solid #ebeef5;border-radius:10px;background:#fff;padding:10px 12px}
-.row-line{display:grid;grid-template-columns:max-content 88px minmax(160px,220px) 40px minmax(132px,1fr) 72px;align-items:center;gap:10px;justify-content:start}
-.usage-tag{justify-self:stretch;min-width:0;width:100%;padding:0 6px}
-.label-input{min-width:0;width:100%;max-width:none}
+.manager-list{flex:1;min-height:0;overflow:auto;padding-right:4px}
+.manager-row{
+  display:grid;
+  grid-template-columns:max-content clamp(52px, 10vw, 82px) minmax(0, 2fr) clamp(44px, 11vw, 108px) minmax(0, 3fr) max-content;
+  align-items:center;
+  gap:clamp(4px, 1vw, 10px);
+  min-width:0;
+  padding:5px 0;
+  border-bottom:1px solid var(--el-border-color-lighter);
+}
+.usage-tag{min-width:0;width:100%;padding:0 3px}
+.usage-tag :deep(.el-tag__content){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.label-input,.description-input{min-width:0;width:100%}
+.label-input :deep(.el-input__wrapper),.description-input :deep(.el-input__wrapper){min-width:0;padding-inline:clamp(4px, 1vw, 8px)}
+.label-input :deep(.el-input__inner),.description-input :deep(.el-input__inner){text-overflow:ellipsis}
 .styled-label-input{--type-input-border-color:#dcdfe6;--type-input-color:#606266;--type-input-background:#ffffff;--type-input-placeholder-color:rgba(96,98,102,.56);--type-input-caret-color:#606266;--type-input-focus-ring:rgba(17,24,39,.08);--type-input-border-width:1px;--type-input-border-style:solid;--type-input-opacity:1;--type-input-text-decoration:none}
 .styled-label-input :deep(.el-input__wrapper){box-shadow:none !important;border:var(--type-input-border-width) var(--type-input-border-style) var(--type-input-border-color);background:var(--type-input-background);border-radius:8px}
 .styled-label-input :deep(.el-input__wrapper.is-focus){box-shadow:0 0 0 2px var(--type-input-focus-ring) !important;border-color:var(--type-input-border-color)}
 .styled-label-input :deep(.el-input__inner){color:var(--type-input-color);text-align:left;font-weight:600;opacity:var(--type-input-opacity);text-decoration:var(--type-input-text-decoration);caret-color:var(--type-input-caret-color)}
 .styled-label-input :deep(.el-input__inner::placeholder){color:var(--type-input-placeholder-color)}
-.color-picker-trigger{position:relative;display:inline-flex;align-items:center;justify-content:center;width:40px;height:32px;padding:0;border:1px solid #dcdfe6;border-radius:8px;background:#fff;cursor:pointer;transition:border-color .18s ease,box-shadow .18s ease}
+.color-picker-trigger{display:flex;align-items:center;gap:4px;min-width:0;width:100%;height:24px;padding:0 4px;border:1px solid var(--el-border-color);border-radius:4px;background:var(--el-bg-color);color:var(--el-text-color-primary);cursor:pointer}
 .color-picker-trigger:hover{border-color:#c0c4cc}
 .color-picker-trigger:focus-visible{outline:none;border-color:#409eff;box-shadow:0 0 0 2px rgba(64,158,255,.16)}
-.color-picker-trigger__swatch{width:18px;height:18px;border-radius:6px;background:var(--picker-color);border:1px solid rgba(15,23,42,.14);box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
-.color-picker-trigger__caret{position:absolute;right:6px;bottom:5px;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid rgba(36,48,70,.7)}
-.colorless-trigger{width:40px;height:32px;border:1px solid #dcdfe6;border-radius:8px;background:#fff}
-.mapped-color-swatch{flex:none;width:12px;height:12px;border-radius:999px;border:1px solid rgba(15,23,42,.12);box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
-.mapped-name-chip{display:flex;align-items:center;gap:6px;min-width:0;width:100%;height:32px;padding:0 8px;border:1px solid #ebeef5;border-radius:8px;background:#f8fafc}
-.mapped-name-text{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:1.2;color:#243046;font-weight:500}
-.row-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;padding-left:6px}
-.description-input{width:100%}
-.description-input :deep(.el-input__wrapper){box-shadow:0 0 0 1px #ebeef5 inset;background:#fbfcfe}
-.description-input :deep(.el-input__inner){font-size:12px;color:#4b5563}
-.merge-btn{justify-self:auto}
-.icon-btn{min-width:0;padding-left:4px;padding-right:4px;justify-self:auto}
+.color-picker-trigger__swatch{flex:none;width:12px;height:12px;border-radius:3px;background:var(--picker-color);border:1px solid rgba(15,23,42,.14)}
+.mapped-name-text,.colorless-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.colorless-label{color:var(--el-text-color-secondary)}
+.row-actions{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.icon-btn{min-width:0;padding-inline:4px;margin:0}
 .type-manager-sortable-ghost{opacity:.7;background:#ecf5ff}
 .dialog-footer{display:flex;justify-content:flex-end;gap:8px}
-:deep(.note-type-manager-dialog.el-dialog){width:min(740px, calc(100vw - 24px)) !important;height:80vh;max-height:80vh;display:flex;flex-direction:column}
+:deep(.note-type-manager-dialog.el-dialog){height:80vh;max-height:80vh;display:flex;flex-direction:column}
 :deep(.note-type-manager-dialog .el-dialog__body){flex:1;min-height:0;overflow:hidden;padding-top:14px;padding-bottom:12px}
 
-@media (max-width: 720px) {
-  .manager-row{padding:10px}
-  .row-line{grid-template-columns:18px 72px minmax(120px,1fr) 36px minmax(88px,1fr) 56px;gap:6px}
-  .usage-tag{padding:0 4px}
-  .mapped-name-chip{padding:0 6px}
-  .mapped-name-chip .mapped-color-swatch{display:none}
-  .row-actions{gap:6px;padding-left:2px}
+@media (max-width: 560px) {
+  :deep(.note-type-manager-dialog.el-dialog){--el-dialog-padding-primary:10px}
+  .manager-row{grid-template-columns:max-content clamp(48px, 14vw, 72px) minmax(0, 3fr) clamp(42px, 13vw, 72px) minmax(0, 2fr) max-content}
 }
 </style>

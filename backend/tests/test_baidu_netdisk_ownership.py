@@ -107,7 +107,7 @@ def test_expired_lease_fails_closed_and_no_auto_renew(env):
         with pytest.raises(LeaseError, match='renewal_too_early'):
             s.renew()
         now[0] += 250
-        assert s.renew()['expires_at'] == 1600
+        assert s.renew()['expires_at'] == now[0] + 300
         now[0] += 351
         with pytest.raises(LeaseError, match='lease_expired'):
             s.check()

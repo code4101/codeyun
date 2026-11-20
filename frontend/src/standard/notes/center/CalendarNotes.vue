@@ -192,16 +192,16 @@
                 >
                   <span v-if="useSplitNoteTitle(note)" class="note-title note-title--split" :style="getNoteTitleStyle(note)">
                     <span class="note-title-layer" :style="getNoteSplitLayerStyle(note, 'fill', day.dateStr)">
-                      <NoteFormBadge :form="note.note_form" compact />
+                      <NoteFormBadge v-if="props.nodeStyles?.form !== false" :form="note.note_form" compact />
                       <span class="note-title-text" :style="getNoteTitleTextStyle(note, true, true)">{{ note.title }}</span>
                     </span>
                     <span class="note-title-layer" :style="getNoteSplitLayerStyle(note, 'empty', day.dateStr)">
-                      <NoteFormBadge :form="note.note_form" compact />
+                      <NoteFormBadge v-if="props.nodeStyles?.form !== false" :form="note.note_form" compact />
                       <span class="note-title-text" :style="getNoteTitleTextStyle(note, true, true)">{{ note.title }}</span>
                     </span>
                   </span>
                   <span v-else class="note-title" :style="getNoteTitleStyle(note)">
-                    <NoteFormBadge :form="note.note_form" compact />
+                    <NoteFormBadge v-if="props.nodeStyles?.form !== false" :form="note.note_form" compact />
                     <span class="note-title-text" :style="getNoteTitleTextStyle(note)">{{ note.title }}</span>
                   </span>
                 </div>
@@ -603,7 +603,7 @@ import { fetchLingnetWorkload } from '@/api/notes';
 import { ArrowLeft, ArrowRight, DArrowLeft, DArrowRight, Refresh } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Solar, HolidayUtil } from 'lunar-javascript';
-import { ensureNoteTypePaletteLoaded, getNodeDisplayStyle } from '@/features/notes/nodeConfig';
+import { ensureNoteTypePaletteLoaded, getNodeDisplayStyleFromTheme, getNodeTheme } from '@/features/notes/nodeConfig';
 import { noteTypePaletteItemsState } from '@/features/notes/noteTypePaletteState';
 import NoteFormBadge from '@/features/notes/components/NoteFormBadge.vue';
 import CalendarRepresentativeLabel from './CalendarRepresentativeLabel.vue';
@@ -626,6 +626,8 @@ const props = withDefaults(defineProps<{
   showFrontFilter?: boolean;
   allowCreate?: boolean;
   showLingnetWorkload?: boolean;
+  compactDayRows?: number;
+  nodeStyles?: { category: boolean; form: boolean; stage: boolean };
 }>(), {
   allowCreate: true,
   showFrontFilter: true,
@@ -1689,7 +1691,8 @@ const openNote = (note: NoteNode, event: MouseEvent) => {
 
 type NoteRenderMeta = {
   signature: string;
-  displayStyle: ReturnType<typeof getNodeDisplayStyle>;
+  displayStyle: ReturnType<typeof getNodeDisplayStyleFromTheme>;
+  theme: ReturnType<typeof getNodeTheme>;
   progressRatio: number | null;
   progressPercent: number | null;
   scale: number;
@@ -1699,6 +1702,23 @@ type NoteRenderMeta = {
 };
 
 const noteRenderMetaCache = new Map<string, NoteRenderMeta>();
+const WEIGHTED_NOTE_FOREGROUND = '#dc2626';
+
+// Keep explicit progress visible in gray when category coloring is disabled.
+const NEUTRAL_CALENDAR_THEME = { ...getNodeTheme('uncategorized'), baseColor: '#64748b', lightColor: '#f1f5f9' };
+const getCalendarVisualStage = (note: NoteNode) => props.nodeStyles?.stage === false
+  ? undefined
+  : note.lifecycle_stage ?? note.node_status;
+
+const getCalendarNoteDisplayStyle = (note: NoteNode, theme: NoteRenderMeta['theme'], progressRatio: number | null) => {
+  const style = getNodeDisplayStyleFromTheme(theme, getCalendarVisualStage(note), progressRatio);
+  if (props.nodeStyles?.stage === false) style.borderStyle = 'none';
+  const color = WEIGHTED_NOTE_FOREGROUND;
+  const weight = Number(note.weight ?? 0);
+  return weight > 0
+    ? { ...style, color, fillTextColor: color, emptyTextColor: color, fontWeight: weight >= 2 ? 'bold' : style.fontWeight }
+    : style;
+};
 
 const buildNoteRenderSignature = (note: NoteNode) => {
   const rawNote = toRaw(note);
@@ -1713,6 +1733,8 @@ const buildNoteRenderSignature = (note: NoteNode) => {
     rawNote.weight ?? 0,
     rawNote.weight_mode ?? '',
     notePaletteRenderSignature.value,
+    props.nodeStyles?.category,
+    props.nodeStyles?.stage,
   ]);
 };
 
@@ -1732,7 +1754,7 @@ const getNoteRenderMeta = (note: NoteNode): NoteRenderMeta => {
   if (cached?.signature === signature) return cached;
 
   const progressRatio = resolveCompletionProgressFillRatio({
-    lifecycleStage: rawNote.lifecycle_stage ?? rawNote.node_status,
+    lifecycleStage: getCalendarVisualStage(rawNote),
     completionProgress: rawNote.completion_progress,
     completionProgressExpr: rawNote.completion_progress_expr,
     customFields: rawNote.custom_fields,
@@ -1741,15 +1763,14 @@ const getNoteRenderMeta = (note: NoteNode): NoteRenderMeta => {
   const height = Math.round(20 * scale);
   const fontSize = Math.min(14, Math.max(11, Math.round(11 + (scale - 1) * 2)));
   const maxLines = Math.max(1, Math.floor(height / (fontSize * 1.25)));
+  const theme = props.nodeStyles?.category === false
+    ? NEUTRAL_CALENDAR_THEME
+    : getNodeTheme(rawNote.primary_category ?? rawNote.node_type, rawNote.color, rawNote.note_categories ?? rawNote.note_types);
+  const displayStyle = getCalendarNoteDisplayStyle(rawNote, theme, progressRatio);
   const meta: NoteRenderMeta = {
     signature,
-    displayStyle: getNodeDisplayStyle(
-      rawNote.primary_category ?? rawNote.node_type,
-      rawNote.lifecycle_stage ?? rawNote.node_status,
-      rawNote.color,
-      rawNote.note_categories ?? rawNote.note_types,
-      progressRatio
-    ),
+    displayStyle,
+    theme,
     progressRatio,
     progressPercent: typeof progressRatio === 'number'
       ? Math.round(Math.min(1, Math.max(0, progressRatio)) * 100)
@@ -1773,9 +1794,9 @@ const compactMonthPlans = computed(() => {
     const items = getNotesForDay(day.date).map(note => {
       const meta = getNoteRenderMeta(note);
       return { id: String(note.id), title: note.title || '', weight: Number(note.weight ?? 0), height: meta.height, fontSize: meta.fontSize,
-        badge: ['document', 'memo', 'music', 'video', 'game', 'book'].includes(note.note_form || '') };
+        badge: props.nodeStyles?.form !== false && ['document', 'memo', 'music', 'video', 'game', 'book'].includes(note.note_form || '') };
     });
-    const plan = compactCalendarDay(items, compactDayWidth.value, expandedCompactDays.value.has(day.dateStr));
+    const plan = compactCalendarDay(items, compactDayWidth.value, expandedCompactDays.value.has(day.dateStr), props.compactDayRows);
     result.set(day.dateStr, { ...plan, items: new Map(plan.items.map(item => [item.id, item])) });
   }
   return result;
@@ -1794,9 +1815,8 @@ const getMonthNoteVisualStyle = (note: NoteNode, date: string) => {
   const meta = getNoteRenderMeta(note);
   const placement = getCompactPlacement(note, date);
   if (!placement || meta.displayStyle.partialFillRatio === null || meta.progressRatio === null) return meta.displayStyle;
-  const raw = toRaw(note);
-  return getNodeDisplayStyle(raw.primary_category ?? raw.node_type, raw.lifecycle_stage ?? raw.node_status,
-    raw.color, raw.note_categories ?? raw.note_types, compactProgress(meta.progressRatio, placement.width / compactDayWidth.value));
+  return getCalendarNoteDisplayStyle(toRaw(note), meta.theme,
+    compactProgress(meta.progressRatio, placement.width / compactDayWidth.value));
 };
 function showClippedNoteTitle(event: MouseEvent, note: NoteNode) {
   const element = event.currentTarget as HTMLElement;
@@ -2389,6 +2409,7 @@ const getYearEventStyle = (note: NoteNode) => {
     fontWeight: style.fontWeight,
     textDecoration: style.textDecoration,
     borderColor: style.borderColor,
+    ...(style.borderStyle === 'none' ? { borderStyle: 'none' } : {}),
     borderLeftColor: style.borderColor,
     borderLeftWidth: `${Math.min(5, 2 + weight)}px`,
     backgroundColor: style.backgroundColor,

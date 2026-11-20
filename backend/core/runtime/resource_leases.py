@@ -1,21 +1,21 @@
 """Cross-process resource leases for cooperating tasks, independent of business.
 
-Native desktop focus and clipboard share DESKTOP_GUI_RESOURCE. A lease lasts
-five minutes and expires without a cleanup worker. Its holder may explicitly
-extend the existing deadline by five minutes only during the last minute.
-There is no automatic heartbeat renewal. Before each GUI action the executor
-must assert ownership; this protocol cannot revoke an already running OS call.
+Each grant lasts up to five minutes and expires without a cleanup worker. A
+holder may reset the deadline to its grant duration from now during the last
+minute. Renew through explicit calls or confirmed progress, never a background
+heartbeat. Native desktop focus and clipboard share DESKTOP_GUI_RESOURCE. Check
+ownership before each GUI action. An OS call already underway cannot be revoked.
 """
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import threading
 import time
 import uuid
 
@@ -50,9 +50,10 @@ def holder_identity(owner: str) -> str:
 class ResourceLeaseStore:
     """One short file mutex protects each resource's atomic state transitions.
 
-    The mutex is never held during task execution. Random tokens identify one
-    grant; monotonically increasing generations fence replaced holders. Release
-    and renew require the grant token, even when the owner name is identical.
+    Use it for ownership transitions and short local commits. Random tokens
+    identify individual grants and guard commits, releases and renewals even
+    when successive grants have the same owner name. The generation orders the
+    grants for diagnostics or storage that can enforce monotonic writes itself.
     """
     def __init__(self, root: Path | None = None, *, clock=time.time):
         self.root = Path(root) if root is not None else get_settings().data_dir / 'runtime' / 'resource-leases'
@@ -75,8 +76,8 @@ class ResourceLeaseStore:
                 temp.write_text(json.dumps(state, ensure_ascii=False), encoding='utf-8')
                 temp.replace(path)
 
-    def _view(self, state: dict, *, credentials=False) -> dict:
-        remaining = max(0, state.get('expires_at', 0) - self.clock())
+    def _view(self, state: dict, now: float, *, credentials: bool = False) -> dict:
+        remaining = max(0, state.get('expires_at', 0) - now)
         result = {k: v for k, v in state.items() if k != 'token'}
         result.update(active=bool(state.get('token')) and remaining > 0,
                       remaining_seconds=remaining,
@@ -88,41 +89,61 @@ class ResourceLeaseStore:
     def status(self, resource: str) -> dict:
         """Inspect occupancy; expired grants have no ownership and expose no token."""
         with self._state(resource) as state:
-            return self._view(state)
+            return self._view(state, self.clock())
 
-    def acquire(self, resource: str, owner: str) -> dict:
-        """Grant five minutes or fail immediately with resource_busy."""
+    def acquire(self, resource: str, owner: str, *, ttl_seconds: int = LEASE_SECONDS) -> dict:
+        """Grant a bounded duration or reject a live holder with resource_busy."""
         if not isinstance(owner, str) or not owner.strip() or len(owner) > 200:
             raise ValueError('owner must identify the task in at most 200 characters')
+        if type(ttl_seconds) is not int or not 1 <= ttl_seconds <= LEASE_SECONDS:
+            raise ValueError(f'ttl_seconds must be an integer between 1 and {LEASE_SECONDS}')
         with self._state(resource) as state:
-            if self._view(state)['active']:
-                raise LeaseError('resource_busy', state.get('owner'))
             now = self.clock()
+            if state.get('token') and state['expires_at'] > now:
+                raise LeaseError('resource_busy', state.get('owner'))
             state.update(owner=owner, token=uuid.uuid4().hex,
                          generation=state['generation'] + 1,
-                         acquired_at=now, expires_at=now + LEASE_SECONDS)
-            return self._view(state, credentials=True)
+                         acquired_at=now, expires_at=now + ttl_seconds, ttl_seconds=ttl_seconds)
+            return self._view(state, now, credentials=True)
 
-    def _require(self, state: dict, token: str):
+    def _require(self, state: dict, token: str, now: float) -> None:
         if not token or state.get('token') != token:
             raise LeaseError('not_owner')
-        if not self._view(state)['active']:
+        if state['expires_at'] <= now:
             raise LeaseError('lease_expired')
 
     def check(self, resource: str, token: str) -> dict:
         """Executor gate before a GUI action; expired ownership fails closed."""
         with self._state(resource) as state:
-            self._require(state, token)
-            return self._view(state)
+            now = self.clock()
+            self._require(state, token, now)
+            return self._view(state, now)
 
-    def renew(self, resource: str, token: str) -> dict:
-        """Add 300 seconds to expiry during 0 < remaining <= 60; never resurrect."""
+    def renew(self, resource: str, token: str, *, on_progress: bool = False) -> dict:
+        """Reset the deadline near expiry. Progress checkpoints may be called early."""
         with self._state(resource) as state:
-            self._require(state, token)
-            if not self._view(state)['renewable']:
-                raise LeaseError('renewal_too_early')
-            state['expires_at'] += LEASE_SECONDS
-            return self._view(state, credentials=True)
+            now = self.clock()
+            self._require(state, token, now)
+            if state['expires_at'] - now > RENEW_WINDOW_SECONDS:
+                if not on_progress:
+                    raise LeaseError('renewal_too_early')
+            else:
+                state['expires_at'] = now + state.get('ttl_seconds', LEASE_SECONDS)
+            return self._view(state, now, credentials=True)
+
+    @contextmanager
+    def fence(self, resource: str, token: str):
+        """Protect a short local commit against concurrent expiry/takeover.
+
+        Ownership is checked at entry. A successor waits until the local commit
+        finishes even if the lease expires during it. Keep the body bounded and
+        avoid calling other lease methods for this resource inside it. For GUI
+        or network effects, reserve a durable intent here before executing outside
+        the fence. Recover uncertain intents using the destination's evidence.
+        """
+        with self._state(resource) as state:
+            self._require(state, token, self.clock())
+            yield
 
     def release(self, resource: str, token: str) -> bool:
         """Only this grant can release; stale cleanup cannot clear a successor."""
@@ -146,6 +167,13 @@ class ResourceLease:
     def renew(self) -> dict:
         return self.store.renew(self.resource, self.token)
 
+    def progress(self) -> dict:
+        """Confirm ownership at a completed work step and renew near expiry."""
+        return self.store.renew(self.resource, self.token, on_progress=True)
+
+    def fence(self):
+        return self.store.fence(self.resource, self.token)
+
     def lost(self) -> bool:
         """Interruption predicate for long executors; no implicit renewal."""
         try:
@@ -158,28 +186,25 @@ class ResourceLease:
         return (f'工程已取得通用GUI租约，resource={self.resource}，token={self.token}。'
                 '不得另行申请同一资源。每个GUI动作前通过下列CLI的check核验持有权；'
                 'check失败或任务中断立即停止GUI。默认5分钟有效，仅剩余时间<=60秒且>0时，'
-                '若仍需操作由你显式调用renew，将原到期时间延长5分钟。禁止后台自动续租。'
+                '若仍需操作由你显式调用renew，到期时间重置为当前时刻后5分钟。禁止后台自动续租。'
                 f'核验命令：uv run python scripts/runtime/resource_lease.py check --resource {self.resource} --token {self.token}。'
                 f'续期命令：uv run python scripts/runtime/resource_lease.py renew --resource {self.resource} --token {self.token}。此CLI只管理锁，不执行GUI；'
                 '锁命令是允许的基础设施操作。结束后由工程释放租约。')
 
 
-_held: dict[str, list[ResourceLease]] = {}
-_held_lock = threading.Lock()
+_held: ContextVar[tuple[ResourceLease, ...]] = ContextVar('resource_leases_held', default=())
 
 
 def held_lease(resource: str) -> ResourceLease | None:
-    """The innermost lease this process holds via hold_resource, if any."""
-    with _held_lock:
-        stack = _held.get(resource)
-        return stack[-1] if stack else None
+    """The innermost lease held by this task's execution context, if any."""
+    return next((lease for lease in reversed(_held.get()) if lease.resource == resource), None)
 
 
 def require_held(resource: str) -> ResourceLease:
-    """Executor gate: fail closed unless this process holds a live grant.
+    """Executor gate: fail closed unless this execution context holds a grant.
 
     Raises ``LeaseError('lease_required')`` when no hold_resource is active in
-    this process, else whatever ``check`` raises (expired, replaced).
+    this context, else whatever ``check`` raises (expired, replaced).
     """
     lease = held_lease(resource)
     if lease is None:
@@ -233,10 +258,8 @@ def hold_resource(resource: str, owner: str, *, wait_seconds: float = 30,
 
 @contextmanager
 def _pushed(lease: ResourceLease):
-    with _held_lock:
-        _held.setdefault(lease.resource, []).append(lease)
+    context_token = _held.set((*_held.get(), lease))
     try:
         yield
     finally:
-        with _held_lock:
-            _held[lease.resource].remove(lease)
+        _held.reset(context_token)

@@ -63,6 +63,39 @@ def test_historical_replay_keeps_files_from_its_original_task_window():
     assert not any(e.get('_material_background') for e in compose.scope_materials([old,asked],chat(),private=False))
 
 
+def test_read_ppt_request_acquires_prior_presentation_before_model(tmp_path):
+    import time
+    from backend.core.messaging.wechat_content import MessageContentResolver, attachments_loading, required_material_error
+
+    document = lambda title: f'<msg><appmsg><type>6</type><title>{title}</title></appmsg></msg>'
+    pdf = event(82, document('报告.pdf'), type_=49)
+    question = event(83, '@管家 读取ppt，将第6一8页压成2页')
+    ppt = event(81, document('报告.pptx'), type_=49, ts=T0 - 10 * 86400)
+    path = tmp_path / '报告.pptx'
+    path.write_bytes(b'original')
+    calls = []
+
+    def acquire(account, room, local_id):
+        calls.append(local_id)
+        return {'status': 'loaded', 'files': [{'kind': 'file', 'path': str(path)}]}
+
+    resolver = MessageContentResolver(clock=lambda: T0, attachment_reader=acquire,
+                                      file_source_reader=lambda *args: ppt)
+    try:
+        selected = compose.scope_materials([pdf, question], chat(trigger_mode='all'), private=False)
+        assert selected[0]['_material_background']
+        for _ in range(100):
+            prepared = resolver.enrich(selected, BOT, GROUP, private=False)
+            if not attachments_loading(prepared):
+                break
+            time.sleep(.01)
+        assert required_material_error(prepared, [question]) is None
+        assert calls == [81]
+        assert str(path) in compose.format_submission(prepared, chat(), private=False, focus=83)['text']
+    finally:
+        resolver.close()
+
+
 def test_group_requires_mention_native_or_text():
     c = chat()
     assert compose.triggers([event(1, '大家好')], c) == []

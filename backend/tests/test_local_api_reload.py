@@ -264,7 +264,7 @@ def test_resource_lease_reload_preserves_authority_auth_and_contract(tmp_path, m
         app.dependency_overrides[get_current_active_superuser] = lambda: True
         source.write_text(original, encoding='utf-8')
         now[0] = 1240
-        assert client.post(prefix + '/renew', json=credentials).json()['expires_at'] == 1600
+        assert client.post(prefix + '/renew', json=credentials).json()['expires_at'] == 1540
         assert module.error is None
         assert client.post(prefix + '/release', json=credentials).json() == {'released': True}
         assert not store.status('test')['active']

@@ -6,8 +6,10 @@
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import json
+from contextlib import nullcontext
 from pathlib import Path
 import threading
 import time
@@ -17,6 +19,7 @@ from backend.core.messaging.wechat_content import (ATTACHMENT_INSTRUCTIONS, atta
                                                   material_messages, required_material_error)
 from backend.core.messaging.wechat_direct import attachments, compose, output, security, wake
 from backend.core.messaging.wechat_direct.attempt import TaskAttempt
+from backend.core.runtime.resource_leases import LeaseError, hold_resource
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +144,16 @@ class DirectWorker:
         if (control.get('maintenance') or control.get('listener_unavailable')
                 or lease.get('thread_id') and lease.get('expires_at', 0) > self.clock()):
             return 'paused'
+        running = self.store.running_turn(self.key)
+        if running and running['execution_generation'] is not None:
+            from backend.core.messaging.wechat_direct.control import execution_resource
+            try:
+                with hold_resource(execution_resource(chat), 'wechat-direct-recovery', wait_seconds=0) as recovery:
+                    generation = recovery.check()['generation']
+                    with recovery.fence():
+                        self.store.interrupt_expired_execution(self.key, generation)
+            except LeaseError:
+                return 'paused'
         if (control.get('supervision') or {}).get('instructions'):
             chat = {**chat, 'role': chat.get('role', '') + '\n所有者管理指导：' + control['supervision']['instructions']}
         if not chat.get('enabled', True):
@@ -419,7 +432,16 @@ class DirectWorker:
         try:
             if attempt.owner_cancelled:
                 return self._interrupt_preparation(attempt)
-            return self._execute_turn(chat, selected, through, private, **kwargs)
+            from backend.core.messaging.wechat_direct.control import execution_resource
+            with hold_resource(execution_resource(chat), 'wechat-direct-turn', wait_seconds=0) as lease:
+                generation = lease.check()['generation']
+                with lease.fence():
+                    self.store.interrupt_expired_execution(self.key, generation)
+                return self._execute_turn(chat, selected, through, private, lease=lease, **kwargs)
+        except LeaseError as exc:
+            if attempt.turn_id is None and exc.code == 'resource_busy':
+                return 'paused'
+            return 'stopped'
         except Exception as exc:
             # Adapter/probe exceptions must terminate their durable running row;
             # otherwise begin_turn rejects every later message in this chat.
@@ -442,7 +464,7 @@ class DirectWorker:
             self._end_attempt(attempt)
 
     def _execute_turn(self, chat: dict, selected: list[dict], through: int, private: bool, *,
-                  manual_local_id: int | None = None, retry_of: int | None = None) -> str:
+                  lease, manual_local_id: int | None = None, retry_of: int | None = None) -> str:
         self._reset(keep_attempt=True)
         attempt = self.attempt
         implicit = (frozenset(m['seq'] for m in selected if not m.get('history_only'))
@@ -468,12 +490,14 @@ class DirectWorker:
                 '\n只补充未完成部分；sent 表示已送达，不重复发送这些分段或附件。'
                 'failed 表示确认未发出；记录之外的分段尚未尝试发送。')
         session = chat['session_id']
+        generation = lease.check()['generation']
         with self.attempt_lock:
             if attempt.turn_id is not None:  # cancelled while preparing/launching
                 return 'stopped'
-            turn = self.store.begin_turn(self.key, session_id=session, seqs=[m['seq'] for m in selected],
-                                         through_seq=through, prompt=payload['text'], manual_local_id=manual_local_id,
-                                         request_seqs=[m['seq'] for m in asked])
+            with lease.fence():
+                turn = self.store.begin_turn(self.key, session_id=session, seqs=[m['seq'] for m in selected],
+                                             through_seq=through, prompt=payload['text'], manual_local_id=manual_local_id,
+                                             request_seqs=[m['seq'] for m in asked], execution_generation=generation)
             attempt.turn_id = turn
         if attempt.stop.is_set() or self.stop_event.is_set():
             if attempt.owner_cancelled:
@@ -484,9 +508,11 @@ class DirectWorker:
         # model outage must not obscure the actionable original-download failure.
         if failure := required_material_error(selected, asked):
             text = '这次需要先读取原附件，但工程下载未成功：' + failure + '。尚未分析文件内容。'
-            self.store.accept_turn(turn)
-            self._send(chat, text, kind='reply', turn=turn)
-            self.store.finish_turn(turn, status='failed', error=failure, sent_text=text)
+            with lease.fence():
+                self.store.accept_turn(turn)
+            self._send(chat, text, kind='reply', turn=turn, lease=lease)
+            with lease.fence():
+                self.store.finish_turn(turn, status='failed', error=failure, sent_text=text)
             return 'failed'
         if manual_local_id is not None and not asked:
             self.store.finish_turn(turn, status='failed', error='原消息不能作为机器人请求')
@@ -495,12 +521,26 @@ class DirectWorker:
         prompt_file.parent.mkdir(parents=True, exist_ok=True)
         prompt_file.write_text(compose.system_prompt(chat, private=private), encoding='utf-8')
         relay = self.relay_for(chat)
+        steerable = getattr(getattr(relay, 'runner', None), 'agent', None) == 'cx'
+        execution_cwd = chat['cwd']
+        execution_options = {}
+        if steerable and not writer:
+            # 本机普通交办可以制作交付物；写入范围不随对话里提到的路径变化。
+            identity = hashlib.sha256(f"{chat['account_id']}:{chat['chat_id']}".encode()).hexdigest()
+            workspace = self.prompt_dir.parent / 'workspaces' / identity
+            workspace.mkdir(parents=True, exist_ok=True)
+            execution_cwd = str(workspace.resolve())
+            payload['delivery_cwd'] = execution_cwd
+            execution_options = {'workspace_write': True}
+            payload['text'] += ('\n工程已为本聊天准备可写交付目录：' + execution_cwd +
+                                '。制作或修改文件请把结果保存到此目录；微信附件由工程下载，读取提供的原件即可。')
         exists = getattr(relay, 'session_exists', None)
-        resume = exists(chat['cwd'], session) if exists else False
+        resume = exists(execution_cwd, session) if exists else False
         if chat.get('agent') == 'cx' and self.store.session_initialized(self.key, session):
             resume = True  # 缺失本地记录不能成为静默新建群会话的理由。
         from backend.core.messaging.wechat_direct import diary
         current_messages = [m for m in selected if m['seq'] in {e['seq'] for e in asked}]
+        lease.check()
         try:
             recorded = diary.record(chat, current_messages)
         except Exception as exc:
@@ -513,8 +553,9 @@ class DirectWorker:
             self.store.finish_turn(turn, status='interrupted', error='stopped_before_model')
             return 'stopped'
         if recorded is not None:
-            self.store.accept_turn(turn)
-            self.store.finish_turn(turn, status='replied', raw_text=recorded.get('summary', ''), sent_text='')
+            with lease.fence():
+                self.store.accept_turn(turn)
+                self.store.finish_turn(turn, status='replied', raw_text=recorded.get('summary', ''), sent_text='')
             return 'replied'
         profile = diary.model_profile(chat, current_messages)
         started = self.clock()
@@ -524,14 +565,22 @@ class DirectWorker:
         notified = {'relay': False}
 
         def on_event(event):
+            event_type = event.get('type', '')
+            if event_type.startswith(('item.', 'item/')) or event_type in {'thread.started', 'turn.completed'}:
+                lease.progress()
+            else:
+                lease.check()
             runtime['last_event_at'] = self.clock()
             if event.get('type') == 'thread.started' and event.get('thread_id') != runtime['session_id']:
                 new = event['thread_id']
                 old = runtime['session_id']
                 runtime['session_id'] = new
-                self.store.record_relay(turn, relays=runtime['relays'], generation=runtime['generation'], session_id=new)
                 try:
-                    self.save_session(self.key, old, new)
+                    with lease.fence():
+                        self.store.record_relay(turn, relays=runtime['relays'], generation=runtime['generation'], session_id=new)
+                        self.save_session(self.key, old, new)
+                except LeaseError:
+                    raise
                 except Exception as exc:
                     self.store.record_operational_notice(self.key, category='routine_housekeeping',
                         message=f'会话配置待同步：{new}；{type(exc).__name__}: {exc}'[:1800])
@@ -541,25 +590,31 @@ class DirectWorker:
             # 落盘节流：进展变化或距上次写入超过 RUNTIME_PERSIST_SECONDS
             if latest or runtime['last_event_at'] - runtime['persisted_at'] >= RUNTIME_PERSIST_SECONDS:
                 runtime['persisted_at'] = runtime['last_event_at']
-                self.store.update_runtime(turn, last_event_at=runtime['last_event_at'], latest=runtime['latest'])
+                with lease.fence():
+                    self.store.update_runtime(turn, last_event_at=runtime['last_event_at'], latest=runtime['latest'])
 
         def on_relay(relays, generation, error):
             runtime.update(relays=relays, generation=generation)
-            self.store.record_relay(turn, relays=relays, generation=generation)
-            if not notified['relay']:
-                notified['relay'] = True
-                self.store.record_operational_notice(self.key, category='routine_housekeeping',
-                    message=f'任务 {turn} 自动续流重试：{error}'[:1000])
+            with lease.fence():
+                self.store.record_relay(turn, relays=relays, generation=generation)
+                if not notified['relay']:
+                    notified['relay'] = True
+                    self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                        message=f'任务 {turn} 自动续流重试：{error}'[:1000])
 
         turn_stop = attempt.stop
-        steerable = getattr(getattr(relay, 'runner', None), 'agent', None) == 'cx'
-        task = ActiveTask(self, chat, turn, through, private, writer=writer,
+        task = ActiveTask(self, chat, turn, through, private, writer=writer, lease=lease,
                           participants={m['sender_id'] for m in asked}) if manual_local_id is None else None
         supplements = task if steerable else None
 
         def watch_service_stop():
             while not done.wait(0.5):
-                if self.stop_event.is_set():
+                try:
+                    lost = lease.lost()
+                except Exception:
+                    logger.exception('wechat lease check failed for turn %s', turn)
+                    lost = True
+                if self.stop_event.is_set() or lost:
                     turn_stop.set()
                     return
 
@@ -569,14 +624,15 @@ class DirectWorker:
         with self.attempt_lock:
             attempt.phase = 'model'
         try:
-            result = relay.run(cwd=chat['cwd'], session_id=session, text=payload['text'],
+            lease.check()
+            result = relay.run(cwd=execution_cwd, session_id=session, text=payload['text'],
                                     images=payload['images'], resume=resume, stop_event=turn_stop,
                                     on_relay=on_relay,
-                                    on_accepted=lambda: self.store.accept_turn(turn, model_accepted=True), on_event=on_event,
+                                    on_accepted=lambda: self._accept_model_turn(turn, lease), on_event=on_event,
                                     allowed_tools=self.tools(writer), idle_timeout=self.idle_timeout,
                                     system_prompt_file=str(prompt_file), model=profile['model'] if profile else chat.get('model'),
                                     **({'request_identity': f'wechat:{self.key}:turn:{turn}'} if chat.get('agent') == 'dot' else {}),
-                                    **({'supplements': supplements} if supplements else {}))
+                                    **execution_options, **({'supplements': supplements} if supplements else {}))
             # 模型一次完成只是候选；活动任务的引导队列排空才进入交付。
             # 原生支持 steer 的运行时边执行边接收；其余运行时在同一任务内续接。
             # 图片也属于本任务，通过下一次多模态输入接入，不能拆成另一条微信回复。
@@ -588,14 +644,15 @@ class DirectWorker:
                         continue
                     break
                 runtime['phase'] = 'guiding'
-                result = relay.run(cwd=chat['cwd'], session_id=result.session_id or runtime['session_id'],
+                lease.check()
+                result = relay.run(cwd=execution_cwd, session_id=result.session_id or runtime['session_id'],
                     text='上一轮候选尚未发到微信。核实已经产生的操作，不重复执行；结合以下新消息统一给出最终结果。\n' + extra,
                     images=task.images_for(extra), resume=True, stop_event=turn_stop, on_relay=on_relay,
                     on_accepted=lambda extra=extra: task.admitted(extra), on_event=on_event,
                     allowed_tools=self.tools(writer), idle_timeout=self.idle_timeout,
                     system_prompt_file=str(prompt_file), model=profile['model'] if profile else chat.get('model'),
                     **({'request_identity': f'wechat:{self.key}:turn:{turn}:guide:{task.through}'} if chat.get('agent') == 'dot' else {}),
-                    **({'supplements': supplements} if supplements else {}))
+                    **execution_options, **({'supplements': supplements} if supplements else {}))
             if task and task.admitted_messages:
                 payload['text'] += '\n' + '\n'.join(task.admitted_texts)
                 asked.extend(task.admitted_questions)
@@ -603,27 +660,34 @@ class DirectWorker:
             done.set()
             self.busy = False
             self.runtime = None
+        lease.check()
         with self.attempt_lock:
             interrupted = turn_stop.is_set() or self.stop_event.is_set()
             attempt.phase = 'finishing'
         if interrupted:
-            if attempt.owner_cancelled:
-                self._discard_pending_attempt(attempt)
-                self.store.accept_turn(turn)
-            self.store.finish_turn(turn, status='interrupted', raw_text=result.text or None, error='stopped')
+            with lease.fence():
+                if attempt.owner_cancelled:
+                    self._discard_pending_attempt(attempt)
+                    self.store.accept_turn(turn)
+                self.store.finish_turn(turn, status='interrupted', raw_text=result.text or None, error='stopped')
             return 'stopped'
         if task and (failure := task.material_error or required_material_error(selected + task.admitted_messages, asked)):
             text = '这次需要先读取原附件，但工程下载未成功：' + failure + '。尚未分析文件内容。'
-            self._send(chat, text, kind='reply', turn=turn)
-            self.store.finish_turn(turn, status='failed', error=failure, sent_text=text)
+            self._send(chat, text, kind='reply', turn=turn, lease=lease)
+            with lease.fence():
+                self.store.finish_turn(turn, status='failed', error=failure, sent_text=text)
             return 'failed'
         if result.ok:
-            self.store.stage_reply(turn, text=result.text, session_id=result.session_id or runtime['session_id'],
-                                   context={'payload': payload, 'asked': asked, 'writer': writer, 'private': private})
+            with lease.fence():
+                self.store.stage_reply(turn, text=result.text, session_id=result.session_id or runtime['session_id'],
+                                       context={'payload': payload, 'asked': asked, 'writer': writer, 'private': private})
         if result.session_id and result.session_id != runtime['session_id'] and result.accepted:
             # cx 的会话 id 由 codex 分配（首轮）：写回 direct.json，下一轮 resume 它
             try:
-                self.save_session(self.key, runtime['session_id'], result.session_id)
+                with lease.fence():
+                    self.save_session(self.key, runtime['session_id'], result.session_id)
+            except LeaseError:
+                raise
             except Exception as exc:
                 self.store.record_operational_notice(self.key, category='routine_housekeeping',
                     message=f'会话配置待同步：{result.session_id}；{type(exc).__name__}: {exc}'[:1800])
@@ -636,44 +700,51 @@ class DirectWorker:
                 self.store.record_operational_notice(self.key, category='routine_housekeeping', message=error)
                 return 'failed'
         if result.status == 'stopped':
-            self.store.finish_turn(turn, status='interrupted', error='stopped')
+            with lease.fence():
+                self.store.finish_turn(turn, status='interrupted', error='stopped')
             return 'stopped'
-        self.store.record_operational_notice(self.key, category='routine_housekeeping',
-            message=f'任务 {turn} 未完成（未向微信发送错误，重试 {result.relays} 次）：{result.error}'[:2000])
-        self.store.finish_turn(turn, status='failed', raw_text=result.text or None, error=result.error[:2000])
+        with lease.fence():
+            self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                message=f'任务 {turn} 未完成（未向微信发送错误，重试 {result.relays} 次）：{result.error}'[:2000])
+            self.store.finish_turn(turn, status='failed', raw_text=result.text or None, error=result.error[:2000])
         if not result.accepted:
             self.unaccepted_notified = True
             self.retry_after = self.monotonic() + FAILURE_BACKOFF_SECONDS  # 未接收的消息下次重带，避免空转
         return 'failed'
 
+    def _accept_model_turn(self, turn, lease):
+        with lease.fence():
+            self.store.accept_turn(turn, model_accepted=True)
+
     def _finish_result(self, chat, result, turn, payload, asked, writer, private):
         # A ready result is visible to recovery before its first send. Claim
         # delivery across threads/processes, not only through worker.busy.
-        from filelock import FileLock, Timeout
-        lock = FileLock(str(self.store.path) + f'.delivery-{self.key}.lock', timeout=0)
+        from backend.core.messaging.wechat_direct.control import chat_resource
+        resource = chat_resource('delivery', chat)
         try:
-            lock.acquire()
-        except Timeout:
+            with hold_resource(resource, 'wechat-direct-delivery', wait_seconds=0) as lease:
+                with lease.fence():
+                    current = self.store.turn(turn)
+                    if current['status'] != 'ready':
+                        return current['status']
+                    if any(s['kind'] in {'reply', 'image', 'file'} for s in self.store.sends(turn)):
+                        self.store.interrupt_delivery(turn)
+                        return 'failed'
+                status, batch = self._deliver_result(chat, result, turn, payload, asked, writer, private, lease=lease)
+        except LeaseError:
             return 'delivering'
-        try:
-            current = self.store.turn(turn)
-            if current['status'] != 'ready':
-                return current['status']
-            if any(s['kind'] in {'reply', 'image', 'file'} for s in self.store.sends(turn)):
-                self.store.finish_turn(turn, status='failed', raw_text=current['raw_text'],
-                                       error='回复投递曾被中断；保留原文待核验，不重复发送')
-                return 'failed'
-            return self._deliver_result(chat, result, turn, payload, asked, writer, private)
-        finally:
-            lock.release()
+        if batch:
+            self._submit_attachments(chat, *batch, turn)
+        return status
 
-    def _deliver_result(self, chat, result, turn, payload, asked, writer, private):
+    def _deliver_result(self, chat, result, turn, payload, asked, writer, private, *, lease):
         self.unaccepted_notified = False
         from backend.core.messaging.wechat_reply_policy import extract_operational_notes
         from backend.core.messaging.wechat_media_delivery import extract_quote_directive, find_quote_targets
         text, notes = extract_operational_notes(result.text)
-        for note in notes:
-            self.store.record_operational_notice(self.key, **note)
+        with lease.fence():
+            for note in notes:
+                self.store.record_operational_notice(self.key, **note)
         text, quote_text, text_error = output.extract_quote_text(text)
         text, quote_id, quote_error = extract_quote_directive(text)
         silent = text.strip() == 'CODECLAW_SILENT'
@@ -699,7 +770,7 @@ class DirectWorker:
             text = f'（未能引用指定的历史消息：{quote_error}）\n{text}'
             quote_id = None
         body, items = attachments.split_attachments('' if silent else text)
-        items = attachments.guard_paths(items, cwd=chat['cwd'], writer=writer,
+        items = attachments.guard_paths(items, cwd=payload.get('delivery_cwd', chat['cwd']), writer=writer,
                                         session_id=result.session_id)
         rendered = output.render_reply(body, limit=chat['summary_limit'], question=payload['text'],
                                        summarize=self.summarize, rewrite=chat.get('qwen_rewrite', True)) \
@@ -710,44 +781,54 @@ class DirectWorker:
         parts = output.split_wechat_text(rendered['text'], output.FULL_PART_CHARS) if rendered['text'] else []
         sent = all(self._send(chat, part, kind='reply', turn=turn,
                               quote_local_id=(quote_id if explicit_quote else int(target['local_id']) if target else None)
-                                  if index == 0 else None, quote_required=explicit_quote and quote_id is not None)
+                                  if index == 0 else None, quote_required=explicit_quote and quote_id is not None,
+                              lease=lease)
                    for index, part in enumerate(parts))
-        if items and sent:  # 正文发送不确定时不发附件，避免重复或错乱
-            self._submit_attachments(chat, items, turn)
         uncertain = not sent and bool(self.store.uncertain_sends(self.key))
-        self.store.finish_turn(turn, status='replied' if sent else 'failed', raw_text=body,
-                               sent_text=rendered['text'], summarized=rendered['mode'] == 'summary',
-                               error=None if sent else '发送结果不确定，未自动重发' if uncertain
-                               else '发送未完成，失败分段已确认未发出')
-        return 'replied' if sent else 'uncertain' if uncertain else 'failed'
+        with lease.fence():
+            send_ids = ([self.store.begin_send(self.key, item['path'], kind=item['kind'], turn_id=turn)
+                         for item in items] if sent else [])
+            self.store.finish_turn(turn, status='replied' if sent else 'failed', raw_text=body,
+                                   sent_text=rendered['text'], summarized=rendered['mode'] == 'summary',
+                                   error=None if sent else '发送结果不确定，未自动重发' if uncertain
+                                   else '发送未完成，失败分段已确认未发出')
+        return ('replied' if sent else 'uncertain' if uncertain else 'failed',
+                (items, send_ids) if send_ids else None)
 
 
-    def _submit_attachments(self, chat: dict, items: list[dict], turn: int):
-        # 在线程排队之前落盘，重启核验、健康状态和下一轮上下文都能看见待交付物。
-        send_ids = [self.store.begin_send(self.key, item['path'], kind=item['kind'], turn_id=turn) for item in items]
+    def _submit_attachments(self, chat: dict, items: list[dict], send_ids: list[int], turn: int):
+        # Intent is already durable. Start only after the text delivery lease
+        # has been released, including when the executor runs inline.
         if self.attachment_executor is None:
             from concurrent.futures import ThreadPoolExecutor
             self.attachment_executor = ThreadPoolExecutor(max_workers=1,
                                                           thread_name_prefix='wechat-direct-attach-' + self.key)
         def deliver():
+            from backend.core.messaging.wechat_direct.control import chat_resource
+            from backend.core.messaging.wechat_vision.operation import OperationSignal
+            resource = chat_resource('delivery', chat)
             try:
-                attachments.deliver(self.store, self.key, chat, items, turn_id=turn, send_ids=send_ids,
-                    attachment_sender=self.attachment_sender, stop_event=self.stop_event,
-                    notify=lambda text: self._attachment_notice(chat, text, turn), **self.attachment_options)
+                with hold_resource(resource, 'wechat-direct-attachments', stop_event=self.stop_event) as lease:
+                    attachments.deliver(self.store, self.key, chat, items, turn_id=turn, send_ids=send_ids,
+                        attachment_sender=self.attachment_sender, stop_event=OperationSignal(self.stop_event, lease.check),
+                        notify=lambda text: self._attachment_notice(chat, text, turn, lease=lease),
+                        lease=lease, **self.attachment_options)
             except Exception as exc:
                 # 异步线程的异常也必须可见；不清楚是否已提交时不自动重发。
                 logger.exception('wechat direct attachment batch failed for turn %s', turn)
-                for row in self.store.sends(turn):
-                    if row['id'] in send_ids and row['status'] == 'sending':
-                        self.store.finish_send(row['id'], 'uncertain', {'error': str(exc)[:500]})
-                self.store.record_operational_notice(self.key, category='routine_housekeeping',
-                    message=f'附件批次异常 turn={turn}: {type(exc).__name__}: {exc}'[:1000])
+                with hold_resource(resource, 'wechat-attachment-reconcile') as recovery:
+                    with recovery.fence():
+                        for row in self.store.sends(turn):
+                            if row['id'] in send_ids and row['status'] == 'sending':
+                                self.store.finish_send(row['id'], 'uncertain', {'error': str(exc)[:500]})
+                        self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                            message=f'附件批次异常 turn={turn}: {type(exc).__name__}: {exc}'[:1000])
         try:
             self.attachment_executor.submit(deliver)
         except Exception:
             for send_id in send_ids:
                 self.store.finish_send(send_id, 'failed', {'error': '附件发送队列未接收'})
-            raise
+            logger.exception('wechat direct attachment queue rejected turn %s', turn)
 
     # ---- 唤醒 ----
     def _recover_deferred_wake(self, chat: dict, cursor: int):
@@ -926,23 +1007,29 @@ class DirectWorker:
                 'relays': runtime['relays'], 'max_relays': 3,
                 'generation': runtime['generation'], 'latest': runtime['latest']}
 
-    def _attachment_notice(self, chat: dict, text: str, turn: int | None) -> bool:
+    def _attachment_notice(self, chat: dict, text: str, turn: int | None, *, lease=None) -> bool:
         """附件失败提示：私聊就地发；群里不发，改发所有者私聊（仍记 sends kind=notice）。"""
         if not attachments.is_group_chat(chat['chat_id']):
-            return self._send(chat, text, kind='notice', turn=turn)
+            return self._send(chat, text, kind='notice', turn=turn, lease=lease)
         from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
         owner = {**chat, 'chat_id': OWNER_ACCOUNT}
         return self._send(owner, attachments.owner_notice(chat.get('title') or chat['chat_id'], text,
-                                                          retry=attachments.OWNER_RETRY_NOTE), kind='notice', turn=turn)
+                                                          retry=attachments.OWNER_RETRY_NOTE), kind='notice', turn=turn, lease=lease)
 
     def _send(self, chat: dict, text: str, *, kind: str, turn: int | None, quote_local_id: int | None = None,
-              quote_required: bool = False) -> bool:
+              quote_required: bool = False, lease=None) -> bool:
         """sending → sent | uncertain；uncertain 不自动重发。
 
         给了 ``quote_local_id`` 时先走 quote_sender：不需要引用或确定未发出时退回普通发送，可能已发出则记 uncertain。
         """
-        send_id = self.store.begin_send(self.key, text, kind=kind, turn_id=turn)
+        from backend.core.messaging.wechat_vision.operation import OperationSignal
+        fence = lease.fence if lease else nullcontext
+        stop = OperationSignal(self.stop_event, lease.check) if lease else self.stop_event
+        with fence():
+            send_id = self.store.begin_send(self.key, text, kind=kind, turn_id=turn)
         try:
+            if lease:
+                lease.check()
             result = None
             if quote_local_id is not None and (self.quote_sender is not None or quote_required):
                 from backend.core.messaging.wechat_delivery import send_quoted_part
@@ -950,22 +1037,28 @@ class DirectWorker:
                 if quote_required:
                     from backend.core.messaging.wechat_media_delivery import explicit_quote_sender
                     sender = explicit_quote_sender(lambda chat_id, body, **kw: self.sender(kw['sender_account_id'], chat_id, body))
-                result = send_quoted_part(sender, chat, quote_local_id, text, self.stop_event, required=quote_required)
+                result = send_quoted_part(sender, chat, quote_local_id, text, stop, required=quote_required)
             if result is None:
+                if lease:
+                    lease.check()
                 result = self.sender(chat['account_id'], chat['chat_id'], text)
             from backend.core.messaging.wechat_delivery_receipts import reject_negative_receipt
             reject_negative_receipt(result)
         except Exception as exc:
             committed = getattr(exc, 'committed', None)
-            self.store.finish_send(send_id, 'failed' if committed is False else 'uncertain',
+            with fence():
+                self.store.finish_send(send_id, 'failed' if committed is False else 'uncertain',
                                    {'error': f'{type(exc).__name__}: {exc}'[:500], 'committed': committed,
                                     **({'receipt': exc.receipt} if isinstance(getattr(exc, 'receipt', None), dict) else {}),
                                     **({'diagnostics': exc.diagnostics} if isinstance(getattr(exc, 'diagnostics', None), dict) else {})})
             return False
         ok = not (isinstance(result, dict) and result.get('ok') is False)
-        self.store.finish_send(send_id, 'sent' if ok else 'uncertain', result)
-        if ok and kind == 'reply':
-            self.touch_wake()
+        with fence():
+            self.store.finish_send(send_id, 'sent' if ok else 'uncertain', result)
+            if ok and kind == 'reply':
+                self.touch_wake()
+        if lease and ok:
+            lease.progress()
         return ok
 
 
@@ -978,10 +1071,11 @@ class ActiveTask:
     """
 
     def __init__(self, worker, chat: dict, turn: int, through: int, private: bool, *, writer: bool = False,
-                 participants=()):
+                 participants=(), lease=None):
         self.worker, self.chat, self.turn, self.private = worker, chat, turn, private
         self.through = through
         self.writer = writer
+        self.lease = lease
         self.participants = set(participants)
         self.waiting_for_resources = False
         self.material_error = None
@@ -995,6 +1089,8 @@ class ActiveTask:
         self.newest = 0
 
     def take(self, *, flush: bool = False, include_images: bool = False) -> str | None:
+        if self.lease:
+            self.lease.check()
         self.waiting_for_resources = False
         if self.outstanding or self.material_error or (self.worker.turn_stop and self.worker.turn_stop.is_set()):
             return None
@@ -1070,8 +1166,7 @@ class ActiveTask:
         if failure := required_material_error(selected, questions):
             self.material_error = failure
             # 工程已接收并判定阻塞；不将缺失材料交给模型，也不让同一失败反复接单。
-            if w.store.steer_turn(self.turn, seqs=[m['seq'] for m in selected], through_seq=through,
-                                  prompt='[工程材料阻塞] ' + failure, request_seqs=[m['seq'] for m in questions]):
+            if self._admit(selected, questions, through, '[工程材料阻塞] ' + failure):
                 self.through = through
             return None
         focus = compose.focus_seq(selected, chat, private=self.private, implicit=implicit)
@@ -1089,8 +1184,7 @@ class ActiveTask:
 
     def admitted(self, text: str):
         selected, questions, through = self.outstanding.pop(text)
-        if self.worker.store.steer_turn(self.turn, seqs=[m['seq'] for m in selected], through_seq=through,
-                                       prompt=text, request_seqs=[m['seq'] for m in questions]):
+        if self._admit(selected, questions, through, text):
             if self.worker.attempt:
                 self.worker.attempt.pending_messages = []
             self.through = through
@@ -1101,6 +1195,11 @@ class ActiveTask:
             self.resource_wait_started = None
             self.participants.update(m['sender_id'] for m in questions)
         self.input_images.pop(text, None)
+
+    def _admit(self, selected, questions, through, text):
+        with self.lease.fence() if self.lease else nullcontext():
+            return self.worker.store.steer_turn(self.turn, seqs=[m['seq'] for m in selected], through_seq=through,
+                                                prompt=text, request_seqs=[m['seq'] for m in questions])
 
     def release(self):
         self.outstanding.clear()

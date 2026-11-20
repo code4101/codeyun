@@ -122,6 +122,19 @@ def test_writer_turn_overrides_resumed_thread_policy(monkeypatch, tmp_path):
     assert client.calls[1][1]['sandboxPolicy'] == {'type': 'dangerFullAccess'}
 
 
+def test_scoped_turn_overrides_resumed_thread_cwd_and_policy(monkeypatch, tmp_path):
+    client = FakeClient()
+    result, _, _ = run(monkeypatch, tmp_path, client, workspace_write=True, allowed_tools=['Read'])
+    assert result.ok
+    assert client.calls[0][1]['sandbox'] == 'workspace-write'
+    turn = client.calls[1][1]
+    assert turn['cwd'] == str(tmp_path)
+    assert turn['sandboxPolicy'] == {
+        'type': 'workspaceWrite', 'writableRoots': [str(tmp_path.resolve())], 'networkAccess': False,
+        'excludeTmpdirEnvVar': True, 'excludeSlashTmp': True,
+    }
+
+
 def test_fork_and_no_supplements_keep_exec_path(monkeypatch, tmp_path):
     runner = CxRunner(instructions_state=tmp_path / 's.json')
     monkeypatch.setattr(runner, '_run', lambda **kw: 'exec')

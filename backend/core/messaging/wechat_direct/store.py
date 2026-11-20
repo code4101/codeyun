@@ -109,7 +109,7 @@ class DirectStore:
             """)
             migrations = {'chats': {'awake_until': 'REAL NOT NULL DEFAULT 0'}, 'turns': {
                 'delivery_context': 'TEXT', 'request_seqs': "TEXT NOT NULL DEFAULT '[]'", 'replay_of': 'INTEGER',
-                'manual_local_id': 'INTEGER', 'model_accepted': 'INTEGER'}}
+                'manual_local_id': 'INTEGER', 'model_accepted': 'INTEGER', 'execution_generation': 'INTEGER'}}
             if any(set(fields) - {r[1] for r in conn.execute(f'PRAGMA table_info({table})')}
                    for table, fields in migrations.items()):
                 # Serialize upgrades across the web process, heartbeat reader
@@ -348,7 +348,8 @@ class DirectStore:
                 (key, after))}
 
     def begin_turn(self, key: str, *, session_id: str, seqs: list[int], through_seq: int, prompt: str,
-                   manual_local_id: int | None = None, request_seqs: list[int] | None = None) -> int:
+                   manual_local_id: int | None = None, request_seqs: list[int] | None = None,
+                   execution_generation: int | None = None) -> int:
         """登记一轮（不推进游标）；同一聊天同时只允许一轮 running。游标在 accept_turn 时才前移。"""
         with self.transaction() as conn:
             request_seqs = sorted(set(request_seqs or []))
@@ -365,15 +366,33 @@ class DirectStore:
                                   (key, manual_local_id)).fetchone() if manual_local_id is not None else None
             replay_of = json.loads(manual['event']).get('_retry_turn_id') if manual else None
             now = time.time()
-            turn = conn.execute('INSERT INTO turns(chat_key,session_id,seqs,through_seq,prompt,status,started,request_seqs,replay_of,manual_local_id,model_accepted) '
-                                "VALUES(?,?,?,?,?,'running',?,?,?,?,0)",
+            turn = conn.execute('INSERT INTO turns(chat_key,session_id,seqs,through_seq,prompt,status,started,request_seqs,replay_of,manual_local_id,model_accepted,execution_generation) '
+                                "VALUES(?,?,?,?,?,'running',?,?,?,?,0,?)",
                                 (key, session_id, json.dumps(seqs), through_seq, prompt, now,
-                                 json.dumps(request_seqs), replay_of, manual_local_id)).lastrowid
+                                 json.dumps(request_seqs), replay_of, manual_local_id, execution_generation)).lastrowid
             if manual_local_id is not None and not conn.execute(
                     'UPDATE manual_replies SET turn_id=? WHERE chat_key=? AND local_id=? AND turn_id IS NULL',
                     (turn, key, manual_local_id)).rowcount:
                 raise RuntimeError('补回复请求已被领取')
             return turn
+
+    def interrupt_expired_execution(self, key: str, generation: int) -> None:
+        """Reconcile a predecessor only while holding the new execution fence."""
+        with self.transaction() as conn:
+            conn.execute("UPDATE manual_replies SET turn_id=NULL WHERE chat_key=? AND turn_id IN ("
+                         "SELECT id FROM turns WHERE chat_key=? AND status='running' "
+                         "AND execution_generation < ? AND accepted IS NULL)", (key, key, generation))
+            conn.execute("UPDATE turns SET status='interrupted',error='execution_lease_expired',finished=? "
+                         "WHERE chat_key=? AND status='running' AND execution_generation < ?",
+                         (time.time(), key, generation))
+
+    def interrupt_delivery(self, turn: int) -> None:
+        """A successor preserves durable send intent and blocks unverified replay."""
+        with self.transaction() as conn:
+            now = time.time()
+            conn.execute("UPDATE sends SET status='uncertain',updated=? WHERE turn_id=? AND status='sending'", (now, turn))
+            conn.execute("UPDATE turns SET status='failed',finished=?,error=? WHERE id=? AND status='ready'",
+                         (now, '回复投递曾被中断；保留原文待核验，不重复发送', turn))
 
     def accept_turn(self, turn_id: int, *, model_accepted: bool = False) -> bool:
         """Consume task input once; separately record a model's actual acceptance receipt.

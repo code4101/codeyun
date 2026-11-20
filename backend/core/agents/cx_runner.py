@@ -140,19 +140,22 @@ class CxRunner:
                  tool_idle_timeout: float | None = TOOL_IDLE_TIMEOUT_SECONDS, stop_event=None,
                  system_prompt_file: str | None = None, model: str | None = None, on_accepted=None,
                  on_event=None, reconnect_limit: float | None = RECONNECT_LIMIT_SECONDS,
-                 supplements=None) -> TurnResult:
+                 supplements=None, workspace_write: bool = False) -> TurnResult:
         """运行一轮并保留原始会话身份。turn.started 视为输入已被接收。
 
         传入 supplements时改走 codex app-server：turn/steer 插话，
         RPC 确认即 admitted；失败或轮次已结束的补充 release 后退回下一轮。分叉仍走 exec。
         """
         stop_event = stop_event or threading.Event()
-        if supplements is not None and not fork:
+        if workspace_write and fork:
+            raise ValueError('Scoped workspace writes cannot use the exec fork path')
+        if workspace_write or (supplements is not None and not fork):
             return self._run_app_server(cwd=cwd, session_id=session_id, text=text, images=images, resume=resume,
                                         allowed_tools=allowed_tools, timeout=timeout, idle_timeout=idle_timeout,
                                         tool_idle_timeout=tool_idle_timeout, stop_event=stop_event,
                                         system_prompt_file=system_prompt_file, model=model,
-                                        on_accepted=on_accepted, on_event=on_event, supplements=supplements)
+                                        on_accepted=on_accepted, on_event=on_event, supplements=supplements,
+                                        workspace_write=workspace_write)
         fork_copy = None
         if fork:  # 在主会话 rollout 的副本上续接，主会话不受影响
             fork_copy, session_id = self.copy_session(session_id)
@@ -173,7 +176,7 @@ class CxRunner:
 
     def _run_app_server(self, *, cwd, session_id, text, images, resume, allowed_tools, timeout, idle_timeout,
                         tool_idle_timeout, stop_event, system_prompt_file, model, on_accepted, on_event,
-                        supplements) -> TurnResult:
+                        supplements, workspace_write: bool = False) -> TurnResult:
         instructions = Path(system_prompt_file).read_text(encoding='utf-8') if system_prompt_file else ''
         digest = hashlib.sha256(instructions.encode('utf-8')).hexdigest()[:16] if instructions else ''
         if resume and instructions and self._applied().get(session_id) != digest:
@@ -185,7 +188,7 @@ class CxRunner:
         failure_info = None
         try:
             client.start()
-            sandbox = self.sandbox(allowed_tools)
+            sandbox = 'workspace-write' if workspace_write else self.sandbox(allowed_tools)
             params = {'cwd': str(cwd), 'approvalPolicy': 'never', 'sandbox': sandbox}
             if resume:
                 from backend.core.codex.wechat_agent import resume_codex_thread
@@ -204,8 +207,12 @@ class CxRunner:
             # A resumed thread may have persisted a different per-turn policy.
             # Set the policy for this request before any tools can run.
             turn_policy = {'type': 'dangerFullAccess' if sandbox == 'danger-full-access' else 'readOnly'}
+            if workspace_write:
+                turn_policy = {'type': 'workspaceWrite', 'writableRoots': [str(Path(cwd).resolve())],
+                               'networkAccess': False, 'excludeTmpdirEnvVar': True, 'excludeSlashTmp': True}
             turn_id = client.rpc('turn/start', {'threadId': current, 'input': inputs,
                                                 'approvalPolicy': 'never', 'sandboxPolicy': turn_policy,
+                                                **({'cwd': str(cwd)} if workspace_write else {}),
                                                 **({'model': model} if model else {})})['turn']['id']
             started = last_event = next_offer = time.monotonic()
             running: set = set()
@@ -221,7 +228,7 @@ class CxRunner:
                 if limit is not None and now - last_event > limit:
                     status = 'stalled'
                     break
-                if accepted and now >= next_offer:
+                if supplements is not None and accepted and now >= next_offer:
                     next_offer = now + SUPPLEMENT_POLL_SECONDS
                     extra = supplements.take()
                     if extra:
@@ -282,7 +289,8 @@ class CxRunner:
         except (RuntimeError, KeyError, OSError) as exc:
             failure = failure or str(exc)
         finally:
-            supplements.release()
+            if supplements is not None:
+                supplements.release()
             client.close()
         if accepted and digest and current:
             self._record(current, digest)

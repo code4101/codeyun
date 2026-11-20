@@ -10,8 +10,13 @@ export interface CompactDayPlan {
 
 const GAP = 3;
 const MORE_HEIGHT = 20;
-const MAX_ROWS = 7;
+export const DEFAULT_COMPACT_DAY_ROWS = 7;
+export const MAX_COMPACT_DAY_ROWS = 24;
 const MAX_ROW_ITEMS = 6;
+
+export function normalizeCompactDayRows(value: number): number {
+  return Number.isFinite(value) ? Math.min(MAX_COMPACT_DAY_ROWS, Math.max(1, Math.round(value))) : DEFAULT_COMPACT_DAY_ROWS;
+}
 
 interface Row {
   start: number;
@@ -31,11 +36,12 @@ export function compactProgress(ratio: number, widthFraction: number): number {
 
 /** Plan one ordered day. First minimize the highest weight that must share a
  * row, then minimize title truncation under that limit. Preserve the existing
- * sort order and reserve the seventh row for overflow when necessary.
+ * sort order and reserve the last preview row for overflow when necessary.
  */
-export function compactCalendarDay(allItems: CompactItem[], width: number, expanded = false): CompactDayPlan {
+export function compactCalendarDay(allItems: CompactItem[], width: number, expanded = false, maxRows = DEFAULT_COMPACT_DAY_ROWS): CompactDayPlan {
+  const rowLimit = normalizeCompactDayRows(maxRows);
   width = Math.max(1, width);
-  if (expanded || allItems.length <= MAX_ROWS) {
+  if (expanded || allItems.length <= rowLimit) {
     let y = 0;
     const items = allItems.map(item => {
       const placement = { id: item.id, x: 0, y, width, height: item.height };
@@ -46,7 +52,7 @@ export function compactCalendarDay(allItems: CompactItem[], width: number, expan
   }
 
   // No preview can expose more than this prefix, even on an arbitrarily wide grid.
-  const items = allItems.slice(0, MAX_ROWS * MAX_ROW_ITEMS);
+  const items = allItems.slice(0, rowLimit * MAX_ROW_ITEMS);
   const metrics = items.map(item => {
     const inset = 10 + (item.badge ? 17 : 0);
     const titleWidth = Array.from(item.title).reduce((sum, char) =>
@@ -79,10 +85,10 @@ export function compactCalendarDay(allItems: CompactItem[], width: number, expan
     }
   }
 
-  const makeTable = () => Array.from({ length: MAX_ROWS + 1 }, () => Array<number>(items.length + 1).fill(Infinity));
+  const makeTable = () => Array.from({ length: rowLimit + 1 }, () => Array<number>(items.length + 1).fill(Infinity));
   const weightLimits = makeTable();
   weightLimits[0][0] = 0;
-  for (let r = 1; r <= MAX_ROWS; r++) {
+  for (let r = 1; r <= rowLimit; r++) {
     for (let end = 1; end <= items.length; end++) {
       for (const row of rowsEndingAt[end]) {
         weightLimits[r][end] = Math.min(weightLimits[r][end], Math.max(row.maxWeight, weightLimits[r - 1][row.start]));
@@ -90,8 +96,8 @@ export function compactCalendarDay(allItems: CompactItem[], width: number, expan
     }
   }
   const bestWeight = (end: number, budget: number) => Math.min(...weightLimits.slice(0, budget + 1).map(row => row[end]));
-  const fits = items.length === allItems.length && Number.isFinite(bestWeight(items.length, MAX_ROWS));
-  const budget = fits ? MAX_ROWS : MAX_ROWS - 1;
+  const fits = items.length === allItems.length && Number.isFinite(bestWeight(items.length, rowLimit));
+  const budget = fits ? rowLimit : rowLimit - 1;
   let visible = items.length;
   while (!Number.isFinite(bestWeight(visible, budget))) visible--;
   const weightLimit = bestWeight(visible, budget);

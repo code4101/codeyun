@@ -541,7 +541,8 @@ export const getNodeTheme = (
   return {
     ...type,
     baseColor,
-    lightColor: mixWithWhite(baseColor, 0.88)
+    lightColor: mixWithWhite(baseColor, 0.88),
+    colorless: false,
   };
 };
 

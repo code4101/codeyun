@@ -69,7 +69,7 @@ onMounted(() => { void workspace.initialize() })
       <span aria-hidden="true">{{ immersion.controlsExpanded.value ? '›' : '‹' }}</span><span>阅读</span>
     </button>
     <div v-show="immersion.controlsExpanded.value" :id="immersionMenuId" class="immersion-controls" role="toolbar" aria-label="沉浸式阅读">
-      <template v-if="activeTab?.kind !== 'skill'">
+      <template v-if="activeTab?.kind !== 'skill' && immersion.turn.value">
         <div class="immersion-control-row">
           <button aria-label="上一页" @click="immersion.turn.value?.(-1)">‹</button>
           <span class="immersion-page-status" aria-live="polite">{{ immersion.status.value }}</span>

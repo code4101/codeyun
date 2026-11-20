@@ -1,4 +1,4 @@
-"""Generic resource leases: 5-minute grant, explicit +5-minute renewal in last minute."""
+"""Five-minute resource leases. Renew in the last minute to reset the deadline to five minutes from now."""
 from pathlib import Path
 import argparse
 import json

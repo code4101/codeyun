@@ -2,6 +2,8 @@ import threading
 import time
 import uuid
 
+import pytest
+
 from backend.core.agents.session_relay import RelayResult
 from backend.core.messaging.wechat_direct import output, worker as direct_worker
 from backend.core.messaging.wechat_direct.store import DirectStore
@@ -98,6 +100,83 @@ def build(tmp_path, relay, *, chat=None, sender=None, summarize=None, rewrite=No
     return worker, inbox, clock, store, sent, sessions, chat
 
 
+def test_expired_delivery_keeps_one_send_and_successor_marks_uncertain(tmp_path, monkeypatch):
+    from backend.core.runtime.resource_leases import ResourceLeaseStore, hold_resource
+
+    clock = Clock()
+    lease_store = ResourceLeaseStore(tmp_path / 'leases', clock=clock)
+    monkeypatch.setattr(direct_worker, 'hold_resource',
+                        lambda resource, owner, **kwargs: hold_resource(resource, owner, store=lease_store, **kwargs))
+    attempts = []
+
+    def sender(account, chat_id, text):
+        attempts.append(text)
+        clock.now += 300
+        return {'ok': True}
+
+    relay = FakeRelay({'status': 'ok', 'text': '已处理'})
+    worker, inbox, debounce, store, _, _, chat = build(tmp_path, relay, sender=sender)
+    worker.step()
+    inbox.add('@管家 查一下', mention=True)
+    assert worker.step() == 'debouncing'
+    debounce.now += 4
+    assert worker.step() == 'delivering'
+    turn = store.ready_reply(chat['key'])
+    assert store.sends(turn['id'])[0]['status'] == 'sending'
+    assert worker.step() == 'failed'
+    assert worker.step() == 'uncertain'
+    assert attempts == ['已处理']
+    assert [row['status'] for row in store.sends(turn['id'])] == ['uncertain']
+
+
+def test_expired_model_result_cannot_stage_or_send(tmp_path, monkeypatch):
+    from backend.core.runtime.resource_leases import ResourceLeaseStore, hold_resource
+
+    clock = Clock()
+    lease_store = ResourceLeaseStore(tmp_path / 'leases', clock=clock)
+    monkeypatch.setattr(direct_worker, 'hold_resource',
+                        lambda resource, owner, **kwargs: hold_resource(resource, owner, store=lease_store, **kwargs))
+
+    def expire():
+        clock.now += 300
+
+    relay = FakeRelay({'status': 'ok', 'text': '过期的结果'}, during=expire)
+    worker, inbox, debounce, store, sent, _, chat = build(tmp_path, relay)
+    worker.step()
+    inbox.add('@管家 查一下', mention=True)
+    assert worker.step() == 'debouncing'
+    debounce.now += 4
+    assert worker.step() == 'stopped'
+    assert worker.step() == 'idle'
+    assert store.latest_turn(chat['key'])['error'] == 'execution_lease_expired'
+    assert store.ready_reply(chat['key']) is None
+    assert sent == []
+
+
+def test_supervised_execution_uses_same_lease_as_robot(tmp_path, monkeypatch):
+    from backend.core.messaging.wechat_direct import control
+    from backend.core.runtime.resource_leases import LeaseError, ResourceLeaseStore, hold_resource
+
+    chat = make_chat(tmp_path)
+    clock = Clock()
+    store = ResourceLeaseStore(tmp_path / 'leases', clock=clock)
+    monkeypatch.setattr(control, 'ResourceLeaseStore', lambda: store)
+    monkeypatch.setattr(control, 'resolve_chat', lambda key: chat)
+    request = {'key': chat['key'], 'supervisor_thread_id': 'supervisor-a', 'thread_id': chat['session_id']}
+    grant = control.lease_execution(**request)
+    resource = control.execution_resource(chat)
+    with pytest.raises(LeaseError, match='resource_busy'):
+        with hold_resource(resource, 'wechat-direct-turn', wait_seconds=0, store=store):
+            pytest.fail('robot entered an actively supervised session')
+    clock.now += 240
+    assert control.lease_execution(**request, token=grant['token'])['expires_at'] == clock.now + 300
+    clock.now += 300
+    with hold_resource(resource, 'wechat-direct-turn', wait_seconds=0, store=store) as robot:
+        with pytest.raises(LeaseError, match='not_owner'):
+            control.lease_execution(**request, token=grant['token'])
+        assert robot.check()['active']
+
+
 def test_group_turn_debounces_splits_focus_and_moves_cursor_on_accept(tmp_path):
     relay = FakeRelay({'status': 'ok', 'text': '查好了'})
     worker, inbox, clock, store, sent, _, chat = build(tmp_path, relay)
@@ -157,6 +236,23 @@ def test_messages_arriving_during_execution_join_same_task_before_delivery(tmp_p
     relay.during = None
     assert '第一个' not in relay.calls[1]['text'] and '第二个' in relay.calls[1]['text']
     assert store.latest_turn(chat['key'])['seqs'] == [1, 2] and worker.step() == 'idle' and sent == ['二']
+
+
+def test_local_codex_member_can_produce_deliverable_in_chat_workspace(tmp_path):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    relay = FakeRelay({'status': 'ok', 'text': '做好了'})
+    relay.runner = SimpleNamespace(agent='cx')
+    configured_cwd = tmp_path / 'shared'
+    worker, inbox, _, _, sent, _, _ = build(
+        tmp_path, relay, chat=make_chat(configured_cwd, debounce_seconds=0))
+    inbox.add('@管家 制作文件', mention=True)
+    assert worker.step() == 'replied' and sent == ['做好了']
+    call, = relay.calls
+    workspace = Path(call['cwd'])
+    assert workspace.is_dir() and workspace.parent == tmp_path / 'workspaces'
+    assert call['workspace_write'] and str(workspace) in call['text']
 
 
 def test_manual_reply_runs_once_without_consuming_other_messages(tmp_path, monkeypatch):
