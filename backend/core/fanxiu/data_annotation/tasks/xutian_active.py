@@ -252,6 +252,22 @@ def _explicit_true(payload: Mapping[str, Any], key: str) -> bool:
     return payload.get(key) is True
 
 
+def _plan_with_xutian_config(context: Any, **kwargs: Any) -> Iterator[Any]:
+    """Reopen the map once when this client no longer has its count table."""
+    from backend.core.fanxiu.instrumentation.xutian_runtime import XutianCountConfigNotLoaded
+    from .xutian_native_auto import enter_xutian_map
+
+    try:
+        return plan_xutian_finite_batch(**kwargs)
+    except XutianCountConfigNotLoaded:
+        # The daily entry receipt proves an obligation, not that the current
+        # client still has the map's configuration. Keep the planner read-only.
+        yield from context.go_scene(34)
+        yield from enter_xutian_map(context)
+        yield from context.wait_scene([614], wait=15)
+        return plan_xutian_finite_batch(**kwargs)
+
+
 def plan_xutian_finite_batch(*, occurrence: Any, allow_item_refill: bool = False,
                             funding_deadline: datetime | None = None) -> dict[str, Any]:
     """Read current facts and plan one complete finite-tier batch, without clicks.
@@ -544,7 +560,8 @@ def execute_xutian_active_checkpoint(
             instance_key=occurrence.instance_key, wallet_snapshot=wallet_snapshot,
         )
     funding_deadline = parse_exchange_funding_deadline(payload.get('funding_deadline'))
-    facts = plan_xutian_finite_batch(
+    facts = yield from _plan_with_xutian_config(
+        context,
         occurrence=occurrence,
         allow_item_refill=_explicit_true(payload, "allow_xutian_item_refill"),
         funding_deadline=funding_deadline,
@@ -564,7 +581,8 @@ def execute_xutian_active_checkpoint(
         if supply["receipts"]:
             # Resource acquisition is a separate transaction; select the same
             # next outstanding tier again from fresh wallet/stock facts.
-            facts = plan_xutian_finite_batch(
+            facts = yield from _plan_with_xutian_config(
+                context,
                 occurrence=occurrence,
                 allow_item_refill=_explicit_true(payload, "allow_xutian_item_refill"),
                 funding_deadline=funding_deadline,

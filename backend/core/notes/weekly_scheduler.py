@@ -58,6 +58,10 @@ README_ISSUE_RE = re.compile(
     r"\[(?P<title>[^\]]+)\]\((?P<path>[^)]+)\)",
     re.MULTILINE,
 )
+ISSUE_HEADING_RE = re.compile(
+    r"^[ \t]*#[ \t]+科技爱好者周刊[（(]第[ \t]*(?P<number>\d+)[ \t]*期[）)][ \t]*[:：][ \t]*(?P<title>[^\r\n]+?)[ \t]*$",
+    re.MULTILINE,
+)
 NOTE_TITLE_ISSUE_RE = re.compile(r"周刊.*?(?P<number>\d+)\s*期")
 ISSUE_PATH_RE = re.compile(r"issue-(?P<number>\d+)\.md", re.IGNORECASE)
 RELEASE_COMMIT_RE_TEMPLATE = r"\brelease\s+issue\s+{issue_number}\b"
@@ -117,13 +121,42 @@ def parse_ruanyf_weekly_readme(text: str) -> RuanyfWeeklyIssue | None:
 
 
 def fetch_latest_ruanyf_weekly_issue() -> RuanyfWeeklyIssue | None:
+    """README 只用于发现期号；标题以对应正文 H1 为准。
+
+    发布过程中目录链接与文字可能分步更新。不能把新期号配上旧索引标题
+    落盘并永久标记完成；正文缺失或期号不一致时交给调度器稍后重试。
+    """
     response = requests.get(
         RUANYF_WEEKLY_README_URL,
         headers={"User-Agent": "CodeYun ruanyf-weekly-note-scheduler"},
         timeout=20,
     )
     response.raise_for_status()
-    return parse_ruanyf_weekly_readme(response.text)
+    issue = parse_ruanyf_weekly_readme(response.text)
+    if issue is None:
+        return None
+    with requests.get(
+        f"https://raw.githubusercontent.com/{RUANYF_WEEKLY_REPO_OWNER}/"
+        f"{RUANYF_WEEKLY_REPO_NAME}/{RUANYF_WEEKLY_BRANCH}/{issue.path}",
+        headers={"User-Agent": "CodeYun ruanyf-weekly-note-scheduler", "Range": "bytes=0-1023", "Accept-Encoding": "identity"},
+        timeout=20,
+        stream=True,
+    ) as response:
+        response.raise_for_status()
+        # 即使服务器忽略 Range，也只消费首段，关闭响应，不下载文章全文。
+        prefix = response.raw.read(1024, decode_content=True)
+    title_line, newline, _ = prefix.partition(b"\n")
+    if not newline:
+        raise ValueError(f"周刊第 {issue.number} 期标题行未完整返回")
+    return validate_ruanyf_weekly_issue(issue, title_line.decode("utf-8-sig").rstrip("\r"))
+
+
+def validate_ruanyf_weekly_issue(issue: RuanyfWeeklyIssue, markdown: str) -> RuanyfWeeklyIssue:
+    """将发现的期号与正文绑定，拒绝错误页面、串期和空标题。"""
+    heading = ISSUE_HEADING_RE.search(markdown or "")
+    if not heading or int(heading.group("number")) != issue.number or not heading.group("title").strip():
+        raise ValueError(f"周刊第 {issue.number} 期正文标题缺失或期号不一致")
+    return RuanyfWeeklyIssue(issue.number, heading.group("title").strip(), issue.path)
 
 
 def parse_ruanyf_weekly_publication(

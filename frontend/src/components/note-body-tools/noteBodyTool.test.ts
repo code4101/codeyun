@@ -31,3 +31,10 @@ test('a URL inside authored content stays in the document tool', () => {
     format: 'markdown',
   })
 })
+
+test('weekly issue notes open a source link and authored excerpts remain documents', () => {
+  const url = 'https://github.com/ruanyf/weekly/blob/master/docs/issue-420.md'
+  const link = `<p><a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a></p>`
+  assert.deepEqual(detectNoteBodyTool('html', link), { kind: 'source-link', url })
+  assert.deepEqual(detectNoteBodyTool('html', `${link}<p>我的手动摘抄</p>`), { kind: 'document', format: 'html' })
+})

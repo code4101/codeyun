@@ -21,6 +21,11 @@ _HEAVEN_METHODS = frozenset({"LuaHeavenMgr", "Inst_get"})
 _DB_METHODS = frozenset({"DBMgr", "GetConfigTable", "GetConfigTableByIdWithLog", "Inst_get"})
 _COUNT_CONFIG = "Heaven.HeavenCount"
 
+
+class XutianCountConfigNotLoaded(FanxiuRuntimeMemoryError):
+    """The client has not populated its transient HeavenCount table."""
+
+
 # HeavenType.AutoKeyType from the current generated client.  Keep the raw
 # numeric keys in evidence as well: the settings panel is only a view over
 # HeavenData._AutoFightData, so Runtime is the authoritative switch state.
@@ -221,7 +226,7 @@ def _config_table(reader: LuaJitReader, root_address: int) -> dict[Any, Any]:
     configs = reader.dictionary_fields(instance.get("ConfigDic"))
     table = _fields(reader, configs.get(_COUNT_CONFIG))
     if not table:
-        raise FanxiuRuntimeMemoryError(f"虚天配置尚未加载：{_COUNT_CONFIG}")
+        raise XutianCountConfigNotLoaded(f"虚天配置尚未加载：{_COUNT_CONFIG}")
     return table
 
 

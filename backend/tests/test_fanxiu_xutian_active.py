@@ -60,6 +60,34 @@ def _finish(generator):
             return stop.value
 
 
+def test_cold_count_config_reopens_map_before_retrying_plan(monkeypatch):
+    from backend.core.fanxiu.data_annotation.tasks import xutian_native_auto
+    from backend.core.fanxiu.instrumentation.xutian_runtime import XutianCountConfigNotLoaded
+
+    calls = []
+    planned = {"status": "ready"}
+
+    def plan(**kwargs):
+        calls.append(("plan", kwargs))
+        if len(calls) == 1:
+            raise XutianCountConfigNotLoaded("cold")
+        return planned
+
+    def step(label, *args, **kwargs):
+        calls.append((label, args))
+        yield None
+
+    context = SimpleNamespace(go_scene=lambda *a: step("world", *a),
+                              wait_scene=lambda *a, **kw: step("verify", *a, **kw))
+    monkeypatch.setattr(active, "plan_xutian_finite_batch", plan)
+    monkeypatch.setattr(xutian_native_auto, "enter_xutian_map", lambda _: step("enter"))
+
+    args = {"occurrence": "same-occurrence", "allow_item_refill": False}
+    assert _finish(active._plan_with_xutian_config(context, **args)) is planned
+    assert calls == [("plan", args), ("world", (34,)), ("enter", ()),
+                     ("verify", ([614],)), ("plan", args)]
+
+
 @pytest.fixture(autouse=True)
 def fixed_now(monkeypatch):
     monkeypatch.setattr(active, "job_now", lambda: NOW)

@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 from sqlmodel import select
+import pytest
 
 from backend.core.notes import weekly_scheduler as weekly
 from backend.models import NoteNode
@@ -57,6 +58,60 @@ def test_build_note_title_preserves_latest_existing_prefix_style():
     )
 
     assert title == "科技周刊第第第395期：新的标题"
+
+
+def test_fetch_latest_issue_uses_body_title_when_index_repeats_previous_issue(monkeypatch):
+    responses = iter([
+        '- 第 420 期：[机房来了，写字楼走了](docs/issue-420.md)',
+        '# 科技爱好者周刊（第 420 期）：最分心的一年\n\n正文',
+    ])
+    urls = []
+
+    class Response:
+        def __init__(self, text):
+            self.text = text
+
+        def raise_for_status(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        @property
+        def raw(self):
+            return self
+
+        def read(self, size, *, decode_content):
+            assert size == 1024
+            assert decode_content
+            return self.text.encode('utf-8')[:size]
+
+    def get(url, **kwargs):
+        urls.append(url)
+        if url.endswith('/docs/issue-420.md'):
+            assert kwargs['stream'] is True
+            assert kwargs['headers']['Range'] == 'bytes=0-1023'
+        return Response(next(responses))
+
+    monkeypatch.setattr(weekly.requests, "get", get)
+    issue = weekly.fetch_latest_ruanyf_weekly_issue()
+    assert issue == weekly.RuanyfWeeklyIssue(420, '最分心的一年', 'docs/issue-420.md')
+    assert urls[-1].endswith('/docs/issue-420.md')
+
+
+@pytest.mark.parametrize('body', [
+    '# 科技爱好者周刊（第 419 期）：机房来了，写字楼走了',
+    '<html>upstream error</html>',
+    '# 科技爱好者周刊（第 420 期）：\n',
+    '# 科技爱好者周刊（第 420 期）： \t\n',
+    '# 科技爱好者周刊（第 420 期）：\n\n正文不能当标题',
+])
+def test_validate_weekly_body_rejects_wrong_issue_or_missing_title(body):
+    with pytest.raises(ValueError):
+        weekly.validate_ruanyf_weekly_issue(weekly.RuanyfWeeklyIssue(420, '旧索引标题', 'docs/issue-420.md'), body)
 
 
 def test_parse_publication_prefers_release_commit():

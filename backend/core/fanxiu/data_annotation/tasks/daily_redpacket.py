@@ -47,6 +47,18 @@ def redpacket_group_logo_point(badge: dict, template_badge: dict, template_logo:
     return x, y
 
 
+def redpacket_card_has_icon(text_box: dict, icons: list[dict]) -> bool:
+    """Require an envelope at the same height, to the left of the card text."""
+    text_x = float(text_box["x"])
+    text_y = float(text_box["y"]) + float(text_box["h"]) / 2
+    return any(
+        float(icon["x"]) + float(icon["w"]) <= text_x
+        and text_x - (float(icon["x"]) + float(icon["w"])) <= 6 * float(icon["w"])
+        and abs(text_y - (float(icon["y"]) + float(icon["h"]) / 2)) <= float(icon["h"]) / 2
+        for icon in icons
+    )
+
+
 def _now() -> datetime:
     return datetime.now()
 
@@ -610,7 +622,7 @@ class DailyRedpacketTaskMixin:
 
     def _daily_redpacket_ocr_targets(
         self,
-        ctx: dict[str, Any],
+        context: Any,
         image: dict[str, Any],
         frame: str,
     ) -> list[dict[str, Any]]:
@@ -618,13 +630,23 @@ class DailyRedpacketTaskMixin:
         if not isinstance(window, dict):
             raise RuntimeError("日常_红包：#30 缺少 [窗口] 标注")
         window_box = self._box(window, image)
-        cached = self._shared_spatial_ocr_result(ctx, frame)
+        cached = self._shared_spatial_ocr_result(context.ctx, frame)
         spatial = query_spatial_ocr(cached.get("tokens") or [], window_box)
         tokens = spatial.get("tokens") if isinstance(spatial.get("tokens"), list) else []
         fragments = [
             fragment
             for fragment in spatial.get("fragments") or []
             if isinstance(fragment, dict)
+        ]
+        if not any(REDPACKET_OCR_PATTERN.search(str(row.get("text") or "")) for row in fragments):
+            return []
+        matched_icons = context.shape_matches(
+            30, "窗口/红包卡片福袋", frame_data_url=frame, require_unique=False,
+        ) or {}
+        threshold = float(matched_icons.get("selection_threshold") or 80)
+        icons = [
+            item["box"] for item in matched_icons.get("matches", [])
+            if float(item.get("crop_similarity") or item.get("similarity") or 0) >= threshold
         ]
         matches: list[dict[str, Any]] = []
         for fragment in fragments:
@@ -639,7 +661,7 @@ class DailyRedpacketTaskMixin:
                 if parent_line_id is None or str(token.get("parent_line_id")) == str(parent_line_id)
             ]
             target_box = locate_text_box(line_tokens, matched.group(0))
-            if target_box is None:
+            if target_box is None or not redpacket_card_has_icon(target_box, icons):
                 continue
             target_center_x = float(target_box["x"]) + float(target_box["w"]) / 2
             target_center_y = float(target_box["y"]) + float(target_box["h"]) / 2
@@ -741,7 +763,7 @@ class DailyRedpacketTaskMixin:
         probe_logged = False
         while time.monotonic() < deadline:
             frame = context.cur_frame(update=True)
-            matches = self._daily_redpacket_ocr_targets(ctx, image, frame)
+            matches = self._daily_redpacket_ocr_targets(context, image, frame)
             if not probe_logged:
                 self._log("diagnostic", f"日常_红包：卡片首帧候选={len(matches)}，窗口参考={image.get('width')}x{image.get('height')}")
                 probe_logged = True
@@ -982,7 +1004,7 @@ class DailyRedpacketTaskMixin:
         """Inspect the current chat card using the production detector, without clicking."""
         frame = context.cur_frame(update=True)
         image = context.view(30).raw
-        targets = self._daily_redpacket_ocr_targets(context.ctx, image, frame)
+        targets = self._daily_redpacket_ocr_targets(context, image, frame)
         return {"targets": targets, "click_points": [self._daily_redpacket_card_click_points(image, target) for target in targets]}
 
     def process_current_daily_redpacket_group(
@@ -1154,6 +1176,9 @@ class DailyRedpacketTaskMixin:
             if scene_id != 30:
                 return 0, False
         if current is None:
+            self._daily_redpacket_verify_uid_postcondition(
+                before_runtime, phase="红包卡片三处热区均无响应", require_reduction=True,
+            )
             return 0, False
         if int(current.id or 0) == 672:
             yield from self._dismiss_daily_redpacket_sold_out(

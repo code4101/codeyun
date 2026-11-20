@@ -42,6 +42,9 @@ const readerDocument = computed<RichTextDocument>(() => ({
     :editable="editable && showToolbar"
     @edit="emit('edit')"
   />
+  <div v-else-if="tool.kind === 'source-link'" class="weekly-source">
+    <a :href="tool.url" target="_blank" rel="noopener noreferrer">{{ tool.url }}</a>
+  </div>
   <section v-else class="note-document-body-tool" :class="{ 'is-plate': note.format_type === 'plate' }" aria-label="笔记正文工具">
     <header v-if="showToolbar" class="tool-bar">
       <span class="tool-name">正文</span>
@@ -63,6 +66,7 @@ const readerDocument = computed<RichTextDocument>(() => ({
 </template>
 
 <style scoped>
+.weekly-source { padding: 10px 2px; min-width: 0; overflow-wrap: anywhere; }
 .note-document-body-tool{display:flex;flex-direction:column;min-width:0;color:#273447}
 .tool-bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:7px;min-height:30px;padding:2px 2px 6px;border-bottom:1px solid #edf0f4;background:rgba(255,255,255,.96)}
 .tool-name{font-size:12px;font-weight:600;color:#344256}.tool-meta,.char-count{color:#98a2b0;font-size:10px}.char-count{margin-left:auto}.edit-button{border:0;border-radius:3px;background:transparent;padding:4px 7px;color:#526175;font:inherit;font-size:11px;cursor:pointer}.edit-button:hover{background:#f1f5f9;color:#2368d1}

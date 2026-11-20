@@ -14,7 +14,7 @@
       :readonly="currentNote?.can_edit === false"
       :show-private-toggle="true"
       :editor-layout="props.editorLayout"
-      :body-reading="bodyReading"
+      :body-reading="bodyReading || currentNote?.can_edit === false"
       :on-save="handleSave"
       :on-save-keepalive="handleSaveKeepalive"
       @draft-change="handleDraftChange"
@@ -28,10 +28,10 @@
           text
           class="body-mode-switch"
           :icon="bodyReading ? EditPen : View"
-          :title="bodyReading ? '切换到编辑模式' : '切换到阅读模式'"
+          :title="bodyReading ? '切换到编辑模式' : '切换到只读模式'"
           @click="bodyReading = !bodyReading"
         >
-          {{ bodyReading ? '编辑' : '完成' }}
+          {{ bodyReading ? '编辑' : '只读' }}
         </el-button>
         <NoteTitleActions
           v-if="note"
@@ -153,7 +153,7 @@ const loadFailed = ref(false);
 const showCopyDialog = ref(false);
 const showAccessDialog = ref(false);
 const aiCategorizing = ref(false);
-const bodyReading = ref(true);
+const bodyReading = ref(false);
 let loadRequestToken = 0;
 
 const hasConnections = computed(() => (currentNote.value?.edge_count ?? 0) > 0);
@@ -200,7 +200,7 @@ const openPlanetaryGraph = (mode: 'planetary' | 'satellite' = 'planetary') => {
 
 const loadNote = async (id: string, requestToken: number) => {
   showCopyDialog.value = false;
-  bodyReading.value = true;
+  bodyReading.value = false;
   currentNote.value = undefined;
   isFetchingContent.value = true;
   loadFailed.value = false;
@@ -227,7 +227,7 @@ watch(() => props.noteId, async newId => {
 
   if (!newId) {
     currentNote.value = undefined;
-    bodyReading.value = true;
+    bodyReading.value = false;
     isFetchingContent.value = false;
     loadFailed.value = false;
     showCopyDialog.value = false;

@@ -3,9 +3,16 @@ export type NoteBodyFormat = 'html' | 'markdown' | 'plate'
 export type NoteBodyTool =
   | { kind: 'document'; format: 'html' | 'markdown' | 'plain-text' }
   | { kind: 'link'; url: string }
+  | { kind: 'source-link'; url: string }
 
 const HTTP_URL_RE = /https?:\/\/[^\s<>"']+/gi
 const HTML_ANCHOR_RE = /<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>[\s\S]*?<\/a>/gi
+const WEEKLY_ISSUE_URL_RE = /^https:\/\/github\.com\/ruanyf\/weekly\/blob\/master\/docs\/issue-\d+\.md(?:[?#]|$)/i
+
+function linkTool(url: string): NoteBodyTool {
+  // 周刊日记的单独链接是阅读入口。已有摘抄仍走文档阅读。
+  return { kind: WEEKLY_ISSUE_URL_RE.test(url) ? 'source-link' : 'link', url }
+}
 
 function decodeHtmlEntities(value: string) {
   return value
@@ -65,12 +72,12 @@ export function detectNoteBodyTool(format: NoteBodyFormat | undefined, source: s
 
   if (formatType === 'html') {
     const href = singleHtmlAnchor(content)
-    if (href) return { kind: 'link', url: href }
+    if (href) return linkTool(href)
   }
 
   if (formatType === 'markdown') {
     const markdownUrl = markdownSingleLink(content)
-    if (markdownUrl) return { kind: 'link', url: markdownUrl }
+    if (markdownUrl) return linkTool(markdownUrl)
   }
 
   const plainText = formatType === 'html' ? htmlText(content) : decodeHtmlEntities(content)
@@ -82,7 +89,7 @@ export function detectNoteBodyTool(format: NoteBodyFormat | undefined, source: s
       .replace(HTTP_URL_RE, '')
       .replace(/[()[\]{}<>.,;:!?，。；：！？"'“”‘’]+/g, '')
       .trim()
-    if (!residual) return { kind: 'link', url: urls[0] }
+    if (!residual) return linkTool(urls[0])
   }
 
   return { kind: 'document', format: toReaderFormat(formatType) }

@@ -374,7 +374,7 @@ def _finish_lilian_event_reward(
 
     max_steps = max(2, int(payload.get("lilian_reward_finish_max_steps") or 5))
     for _step in range(max_steps):
-        if scene_id in (425, 34):
+        if scene_id in (55, 425, 34):
             return scene_id
         if scene_id == 437:
             try:
@@ -402,6 +402,7 @@ def _finish_lilian_event_reward(
                 438,
                 "关闭",
                 425,
+                55,
                 437,
                 34,
                 timeout=float(payload.get("lilian_reward_close_timeout") or 20.0),
@@ -410,9 +411,9 @@ def _finish_lilian_event_reward(
             # Layered recognition may report the still-visible reward page
             # instead of timing out. Closing it is idempotent; let the bounded
             # transaction retry from a freshly guarded #438, never claim done.
-            if scene_id not in (425, 437, 438, 34):
+            if scene_id not in (55, 425, 437, 438, 34):
                 raise LilianEventFlowError(
-                    "历练_事件：关闭奖励后未进入 #425/#437/#34，而是 "
+                    "历练_事件：关闭奖励后未进入地图、世界或奖励页，而是 "
                     f"#{scene_id or 'unknown'}"
                 )
             continue
@@ -422,6 +423,22 @@ def _finish_lilian_event_reward(
     raise LilianEventFlowError(
         f"历练_事件：奖励收尾超过 {max_steps} 步，仍停留 #{scene_id or 'unknown'}"
     )
+
+
+def _open_lilian_panel(context: Any, scene_id: int, payload: dict[str, Any]):
+    """Open the assistant from either region of the world map."""
+    if scene_id == 34:
+        landed = yield from context.wait_click_then_scene(
+            34, "大地图", 425, 55,
+            timeout=float(payload.get("lilian_map_timeout") or 20.0),
+        )
+        scene_id = _view_id(landed)
+    if scene_id not in (55, 425):
+        raise LilianEventFlowError(f"历练_事件：大地图落点异常 #{scene_id}")
+    return (yield from context.wait_click_then_scene(
+        scene_id, "历练按钮", 427,
+        timeout=float(payload.get("lilian_panel_timeout") or 20.0),
+    ))
 
 
 def execute_lilian_event_task(
@@ -440,31 +457,11 @@ def execute_lilian_event_task(
         asset_tree_path,
         stop_event=stop_event,
     )
-    _wait_scene_match = yield from context.wait_scene([34], wait=5.0, required=False)
-    (scene_id, _score, _frame) = (
-        (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
-        if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
+    entry = yield from context.wait_scene_exact(
+        [34, 55, 425], timeout=5.0, label="历练_事件：确认安全地图入口",
     )
-    if scene_id != 34:
-        raise LilianEventFlowError(
-            f"历练_事件：作业入口必须是 #34，而是 #{scene_id or 'unknown'}"
-        )
-
-    landed = yield from context.wait_click_then_scene(
-        34,
-        "大地图",
-        425,
-        timeout=float(payload.get("lilian_map_timeout") or 20.0),
-    )
+    landed = yield from _open_lilian_panel(context, entry.scene_id, payload)
     scene_id = _view_id(landed)
-    if scene_id == 425:
-        landed = yield from context.wait_click_then_scene(
-            425,
-            "历练按钮",
-            427,
-            timeout=float(payload.get("lilian_panel_timeout") or 20.0),
-        )
-        scene_id = _view_id(landed)
     if scene_id == 427:
         landed = yield from context.wait_click_then_scene(
             427,
@@ -587,17 +584,7 @@ def execute_lilian_event_task(
             }
         )
 
-        if reward_landing == 34:
-            yield from context.wait_click_then_scene(
-                34, "大地图", 425,
-                timeout=float(payload.get("lilian_map_timeout") or 20.0),
-            )
-        landed = yield from context.wait_click_then_scene(
-            425,
-            "历练按钮",
-            427,
-            timeout=float(payload.get("lilian_panel_timeout") or 20.0),
-        )
+        landed = yield from _open_lilian_panel(context, reward_landing, payload)
         if _view_id(landed) != 427:
             raise LilianEventFlowError("历练_事件：处理事件后重新进入历练面板失败")
         landed = yield from context.wait_click_then_scene(
@@ -618,19 +605,19 @@ def execute_lilian_event_task(
         429,
         "关闭事件页",
         425,
+        55,
         timeout=float(payload.get("lilian_close_event_timeout") or 20.0),
     )
-    if _view_id(landed) != 425:
-        raise RuntimeError("历练_事件：关闭 #429 后未进入 #425")
+    map_id = _view_id(landed)
+    if map_id not in (55, 425):
+        raise RuntimeError("历练_事件：关闭 #429 后未返回大地图")
 
-    context.click_frame_point(425, 80, 1480)
-    landed = yield from context.wait_scene(
+    yield from context.go_scene(34, known_paths_only=True)
+    yield from context.wait_scene_exact(
         [34],
-        wait=float(payload.get("lilian_return_world_timeout") or 20.0),
+        timeout=float(payload.get("lilian_return_world_timeout") or 20.0),
         label="历练_事件：返回世界",
     )
-    if _view_id(landed) != 34:
-        raise RuntimeError("历练_事件：关闭历练地图后未返回 #34")
 
     result = {
         "result": "success",

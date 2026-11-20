@@ -13,7 +13,7 @@ from openpyxl import Workbook, load_workbook
 from sqlmodel import Session, select
 
 from backend.api import note_sheets as note_sheets_api
-from backend.core.attendance import registration_detection
+from backend.core.attendance import registration_detection, registration_matching
 from backend.app import app
 from backend.core.access.auth import get_current_user_from_token, get_optional_current_user_from_token
 from backend.core.access.feature_access import FEATURE_ACCESS_SUBJECT_USER, save_feature_access_policy_overrides
@@ -2729,7 +2729,7 @@ def test_note_sheet_registration_order_match_updates_order_columns(client, sessi
             "已返款": 0.0,
         }
 
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
+    monkeypatch.setattr(registration_matching, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
 
     try:
         workbook_response = client.post("/api/note-sheets/workbooks", json={"title": "20260509梵呗初阶"})
@@ -2813,7 +2813,7 @@ def test_note_sheet_registration_order_match_fills_payment_order_from_merchant_o
             "订单金额": 499,
         }
 
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
+    monkeypatch.setattr(registration_matching, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
 
     row = [""] * len(target_columns)
     row[target_columns.index("姓名")] = "李媛"
@@ -2844,7 +2844,7 @@ def test_registration_order_match_does_not_store_lookup_exception_in_amount(monk
     def raise_lookup_error(*args, **kwargs):
         raise TimeoutError("codepc_mi15 timeout")
 
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_order_lookup_provider", lambda: raise_lookup_error)
+    monkeypatch.setattr(registration_matching, "_load_attendance_order_lookup_provider", lambda: raise_lookup_error)
     document, summary = note_sheets_api._update_registration_order_match_document(
         {
             "schema_version": 1,
@@ -2911,7 +2911,7 @@ def test_note_sheet_registration_order_match_does_not_treat_missing_payment_orde
             "订单金额": 499,
         }
 
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
+    monkeypatch.setattr(registration_matching, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
 
     document, summary = note_sheets_api._update_registration_order_match_document(
         {
@@ -2959,7 +2959,7 @@ def test_note_sheet_registration_order_match_allows_missing_optional_refund_colu
             "已返款": 0,
         }
 
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
+    monkeypatch.setattr(registration_matching, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
 
     try:
         workbook_response = client.post("/api/note-sheets/workbooks", json={"title": "20260509梵呗初阶"})
@@ -3010,7 +3010,7 @@ def test_note_sheet_registration_user_match_updates_user_columns(client, session
             calls.append({"names": names, "phones": phones, **kwargs})
             return "u_adan", 92
 
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_user_lookup_provider", lambda: FakeKqdb().查找用户)
+    monkeypatch.setattr(registration_matching, "_load_attendance_user_lookup_provider", lambda: FakeKqdb().查找用户)
 
     try:
         workbook_response = client.post("/api/note-sheets/workbooks", json={"title": "20260509梵呗初阶"})
@@ -3066,7 +3066,7 @@ def test_note_sheet_registration_user_match_replaces_imported_questionnaire_sequ
         assert phones == ["18910535556"]
         return "u_6a6aded9353f6_XycEnAofLs", 90
 
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_user_lookup_provider", lambda: fake_lookup_user)
+    monkeypatch.setattr(registration_matching, "_load_attendance_user_lookup_provider", lambda: fake_lookup_user)
 
     document, summary = note_sheets_api._update_registration_user_match_document(
         {
@@ -3118,8 +3118,8 @@ def test_note_sheet_registration_user_match_uses_browser_fallback_when_db_missin
         )
         return {items[0]["key"]: {"key": items[0]["key"], "user_id": "u_live"}}
 
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_user_lookup_provider", lambda: FakeKqdb().查找用户)
-    monkeypatch.setattr(note_sheets_api, "_lookup_registration_users_with_attendance_browser", fake_remote_lookup)
+    monkeypatch.setattr(registration_matching, "_load_attendance_user_lookup_provider", lambda: FakeKqdb().查找用户)
+    monkeypatch.setattr(registration_matching, "_lookup_registration_users_with_attendance_browser", fake_remote_lookup)
 
     try:
         workbook_response = client.post("/api/note-sheets/workbooks", json={"title": "20260509梵呗初阶.xlsx"})
@@ -3190,7 +3190,8 @@ def test_note_sheet_registration_user_match_run_is_background_and_dedupes(client
             return "u_async", 91
 
     monkeypatch.setattr(note_sheets_api, "engine", engine)
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_user_lookup_provider", lambda: FakeKqdb().查找用户)
+    monkeypatch.setattr(registration_matching, "engine", engine)
+    monkeypatch.setattr(registration_matching, "_load_attendance_user_lookup_provider", lambda: FakeKqdb().查找用户)
 
     try:
         workbook_response = client.post("/api/note-sheets/workbooks", json={"title": "20260509梵呗初阶"})
@@ -3288,7 +3289,8 @@ def test_note_sheet_registration_background_run_blocks_related_actions(client, s
         }
 
     monkeypatch.setattr(note_sheets_api, "engine", engine)
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
+    monkeypatch.setattr(registration_matching, "engine", engine)
+    monkeypatch.setattr(registration_matching, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
 
     try:
         workbook_response = client.post("/api/note-sheets/workbooks", json={"title": "20260509梵呗初阶"})
@@ -3389,8 +3391,9 @@ def test_note_sheet_registration_order_run_uses_remote_fallback_when_db_missing(
         ]
 
     monkeypatch.setattr(note_sheets_api, "engine", engine)
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
-    monkeypatch.setattr(note_sheets_api, "_lookup_registration_orders_with_attendance_browser", fake_remote_order_lookup)
+    monkeypatch.setattr(registration_matching, "engine", engine)
+    monkeypatch.setattr(registration_matching, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
+    monkeypatch.setattr(registration_matching, "_lookup_registration_orders_with_attendance_browser", fake_remote_order_lookup)
 
     try:
         workbook_response = client.post("/api/note-sheets/workbooks", json={"title": "20260521念住闯关"})
@@ -3479,8 +3482,8 @@ def test_note_sheet_registration_order_match_audits_completed_refund_remark_with
             }
         ]
 
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
-    monkeypatch.setattr(note_sheets_api, "_lookup_registration_orders_with_attendance_browser", fake_remote_order_lookup)
+    monkeypatch.setattr(registration_matching, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
+    monkeypatch.setattr(registration_matching, "_lookup_registration_orders_with_attendance_browser", fake_remote_order_lookup)
 
     document = {
         "schema_version": 1,
@@ -3533,8 +3536,9 @@ def test_note_sheet_registration_order_run_defaults_to_remote_fallback_when_db_m
         ]
 
     monkeypatch.setattr(note_sheets_api, "engine", engine)
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
-    monkeypatch.setattr(note_sheets_api, "_lookup_registration_orders_with_attendance_browser", fake_remote_order_lookup)
+    monkeypatch.setattr(registration_matching, "engine", engine)
+    monkeypatch.setattr(registration_matching, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
+    monkeypatch.setattr(registration_matching, "_lookup_registration_orders_with_attendance_browser", fake_remote_order_lookup)
 
     try:
         workbook_response = client.post("/api/note-sheets/workbooks", json={"title": "20260601念住闯关"})
@@ -3610,8 +3614,8 @@ def test_note_sheet_registration_order_match_derives_missing_order_month_without
     def fake_remote_order_lookup(*args, **kwargs):
         raise AssertionError("只缺订单日期时不应启动远程查单")
 
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
-    monkeypatch.setattr(note_sheets_api, "_lookup_registration_orders_with_attendance_browser", fake_remote_order_lookup)
+    monkeypatch.setattr(registration_matching, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
+    monkeypatch.setattr(registration_matching, "_lookup_registration_orders_with_attendance_browser", fake_remote_order_lookup)
 
     try:
         workbook_response = client.post("/api/note-sheets/workbooks", json={"title": "20260521念住闯关"})
@@ -3730,8 +3734,9 @@ def test_note_sheet_registration_composite_run_updates_matches_and_attendance(cl
         }
 
     monkeypatch.setattr(note_sheets_api, "engine", engine)
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_user_lookup_provider", lambda: fake_get_kqdb().查找用户)
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
+    monkeypatch.setattr(registration_matching, "engine", engine)
+    monkeypatch.setattr(registration_matching, "_load_attendance_user_lookup_provider", lambda: fake_get_kqdb().查找用户)
+    monkeypatch.setattr(registration_matching, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
 
     try:
         workbook_response = client.post("/api/note-sheets/workbooks", json={"title": "20260521念住闯关"})
@@ -3933,7 +3938,7 @@ def test_note_sheet_registration_order_match_skips_rows_without_registration_pay
             "已返款": 0,
         }
 
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
+    monkeypatch.setattr(registration_matching, "_load_attendance_order_lookup_provider", lambda: fake_lookup_order)
 
     document, summary = note_sheets_api._update_registration_order_match_document(
         {
@@ -5133,8 +5138,8 @@ def test_note_sheet_registration_user_match_can_disable_browser_fallback(client,
     def fake_remote_lookup(*args, **kwargs):
         raise AssertionError("显式关闭远程回查后不应调用小鹅通")
 
-    monkeypatch.setattr(note_sheets_api, "_load_attendance_user_lookup_provider", lambda: FakeKqdb().查找用户)
-    monkeypatch.setattr(note_sheets_api, "_lookup_registration_users_with_attendance_browser", fake_remote_lookup)
+    monkeypatch.setattr(registration_matching, "_load_attendance_user_lookup_provider", lambda: FakeKqdb().查找用户)
+    monkeypatch.setattr(registration_matching, "_lookup_registration_users_with_attendance_browser", fake_remote_lookup)
 
     try:
         workbook_response = client.post("/api/note-sheets/workbooks", json={"title": "20260509梵呗初阶"})

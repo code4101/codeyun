@@ -484,6 +484,7 @@ def test_note_sheet_defined_names_support_workbook_and_sheet_scope(client, sessi
 
 def test_note_sheet_formula_defined_names_are_cached_per_evaluation(monkeypatch):
     from backend.api import note_sheets
+    from backend.core.notes import sheet_formulas
 
     original_evaluate = note_sheets._evaluate_table_formula_expr
     formula_call_count = 0
@@ -494,7 +495,7 @@ def test_note_sheet_formula_defined_names_are_cached_per_evaluation(monkeypatch)
             formula_call_count += 1
         return original_evaluate(expr, **kwargs)
 
-    monkeypatch.setattr(note_sheets, "_evaluate_table_formula_expr", wrapped_evaluate)
+    monkeypatch.setattr(sheet_formulas, "_evaluate_table_formula_expr", wrapped_evaluate)
 
     result = note_sheets._evaluate_table_formula_expr(
         "第几天+第几天",
