@@ -94,17 +94,17 @@ class NoteProgress:
         return "discarded" if self.discarded else self.kind
 
 
+_PROGRESS_ALIASES = {"": "note", "笔记": "note", "-0": "idea", "想法": "idea", "0": "todo", "待办": "todo"}
+
+
 def parse_note_progress(value: Any) -> NoteProgress:
     """Decode the saved expression without rounding away its special values."""
     text = normalize_completion_progress_expr(value) or ""
     discarded = text.lower().endswith("x")
     expr = text[:-1].rstrip() if discarded else text
-    if not expr:
-        return NoteProgress("note", discarded=discarded)
-    if expr == "-0":
-        return NoteProgress("idea", discarded=discarded)
-    if expr == "0":
-        return NoteProgress("todo", discarded=discarded)
+    kind = _PROGRESS_ALIASES.get(expr)
+    if kind is not None:
+        return NoteProgress(kind, discarded=discarded)
     if not re.fullmatch(r"[0-9.eE+*/()%\s-]+", expr) or re.search(r"%\s*%", expr):
         return NoteProgress("invalid")
 

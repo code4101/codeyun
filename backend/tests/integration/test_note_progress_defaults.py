@@ -17,6 +17,9 @@ from backend.migrations.note_progress import migrate_note_progress_expression
     ("", "note", None, False),
     ("0", "todo", None, False),
     ("-0", "idea", None, False),
+    ("笔记", "note", None, False),
+    ("想法", "idea", None, False),
+    ("待办x", "todo", None, True),
     ("1-1", "ratio", 0, False),
     ("-0%", "ratio", 0, False),
     ("3/5x", "ratio", 0.6, True),
@@ -72,3 +75,16 @@ def test_progress_expression_round_trips_through_public_note_apis(client, auth_u
     rejected = client.put(url, json={"completion_progress_expr": "2x3"})
     assert rejected.status_code == 422
     assert client.get(url).json()["completion_progress_expr"] == "-130%x"
+
+
+@pytest.mark.parametrize("expr", ["笔记", "想法", "待办", "4/178"])
+def test_progress_presets_and_raw_ratio_are_saved(client, auth_user, expr):
+    created = client.post("/api/notes/", json={"title": "Progress preset"})
+    assert created.status_code == 200, created.text
+    note = created.json()
+    url = f"/api/note-docs/{note['id']}"
+    saved = client.put(url, json={"completion_progress_expr": expr, "base_version": note["version"]})
+    assert saved.status_code == 200, saved.text
+    read = client.get(url).json()
+    assert read["completion_progress_expr"] == expr
+    assert read["completion_progress"] == (4 / 178 if expr == "4/178" else None)

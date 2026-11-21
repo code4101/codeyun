@@ -6,12 +6,32 @@
       "endDate": "2011/9",
       "title": "大一",
       "paragraphs": [
-        "大一。在厦门理工学院读数学与应用数学（统计方向）。从 9 月 3 日起写大一日记，这一年当选学习委员。"
+        "大一。在厦门理工学院读数学与应用数学（统计方向）。"
       ],
       "sourceNoteIds": [
-        15297,
-        15313
+        15313,
+        15233
       ]
+    },
+    {
+      "id": "college-diary",
+      "startDate": "2011/9/3",
+      "endDate": "2011/9/3",
+      "title": "大一日记的第一条记录",
+      "paragraphs": [
+        "写下大一日记的第一条记录，记于 21:47。"
+      ],
+      "sourceNoteIds": [15297]
+    },
+    {
+      "id": "college-study-committee",
+      "startDate": "2011/12/6",
+      "endDate": "2011/12/6",
+      "title": "学习委员",
+      "paragraphs": [
+        "大一担任学习委员。这天的日记已记到以学委身份参加班会。"
+      ],
+      "sourceNoteIds": [15297, 15313]
     },
     {
       "id": "college-year-2",

@@ -119,6 +119,7 @@ declare module 'vue' {
     NoteEditor: typeof import('./components/NoteEditor.vue')['default']
     NoteFormBadge: typeof import('./features/notes/components/NoteFormBadge.vue')['default']
     NoteProgramBar: typeof import('./features/notes/components/NoteProgramBar.vue')['default']
+    NoteProgressField: typeof import('./features/notes/components/NoteProgressField.vue')['default']
     NoteProgressOutline: typeof import('./features/notes/components/NoteProgressOutline.vue')['default']
     NoteScopeBar: typeof import('./features/notes/components/NoteScopeBar.vue')['default']
     NotesLibrary: typeof import('./features/research/notes/NotesLibrary.vue')['default']

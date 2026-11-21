@@ -284,6 +284,10 @@ function ancestorIds(node: OutlineNode): string[] {
   return ids
 }
 
+function shouldAutoExpand(node: OutlineNode | undefined) {
+  return Boolean(node?.children.length && !/^library-front-matter(?:-\d+)?$/.test(node.id))
+}
+
 const visibleRows = computed<VisibleRow[]>(() => {
   const expanded = expandedIds.value
   const rows: VisibleRow[] = []
@@ -323,7 +327,7 @@ function ensureInitialExpansion() {
   if (node) {
     for (const id of ancestorIds(node)) {
       const current = forest.value.map.get(id)
-      if (current && current.children.length > 0) next.add(id)
+      if (shouldAutoExpand(current)) next.add(id)
     }
   }
   expandedIds.value = next
@@ -345,7 +349,7 @@ watch(() => props.currentPage, () => {
   const next = new Set(expandedIds.value)
   for (const id of ancestorIds(node)) {
     const current = forest.value.map.get(id)
-    if (current && current.children.length > 0) next.add(id)
+    if (shouldAutoExpand(current)) next.add(id)
   }
   expandedIds.value = next
 })

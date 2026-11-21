@@ -531,7 +531,7 @@ import { useNoteDetailsSource } from './noteDetailsWorkspace';
 import { createCalendarDataCache } from './calendarDataCache';
 import { selectCalendarRepresentatives } from './selectCalendarRepresentatives';
 import { compactCalendarDay, type CompactDayPlan, type CompactPlacement } from './compactCalendarLayout';
-import { calendarWeightStyleViews, getCalendarWeightStyleLevel, normalizeCalendarWeightStyleStarts, type CalendarScale, type CalendarWeightStyleStarts } from './calendarWeightStyle';
+import { calendarWeightStyleViews, getCalendarWeightStyleLevel, getCalendarWeightVisual, normalizeCalendarWeightStyleStarts, type CalendarScale, type CalendarWeightStyleStarts } from './calendarWeightStyle';
 import { createCalendarDayComparator, defaultCalendarDaySort, type CalendarDaySortRule } from './calendarDaySort';
 import {
   useNoteStore,
@@ -566,11 +566,11 @@ import { fetchLingnetWorkload } from '@/api/notes';
 import { ArrowLeft, ArrowRight, DArrowLeft, DArrowRight, Refresh } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Solar, HolidayUtil } from 'lunar-javascript';
-import { ensureNoteTypePaletteLoaded, getNodeBaseStyleFromTheme, getNodeTheme } from '@/features/notes/nodeConfig';
+import { ensureNoteTypePaletteLoaded, getNodeTheme, NOTE_CATEGORY_UNCATEGORIZED } from '@/features/notes/nodeConfig';
 import { noteTypePaletteItemsState } from '@/features/notes/noteTypePaletteState';
 import CalendarNoteCard from './CalendarNoteCard.vue';
 import { formatNoteDateShort } from '@/utils/dateFormat';
-import { getNoteWeightScaleFactor, NOTE_WEIGHT_DEFAULT } from '@/features/notes/noteWeight';
+import { NOTE_WEIGHT_MIN } from '@/features/notes/noteWeight';
 import { parseNoteProgress, type NoteProgress } from '@/features/notes/noteProgress';
 import { monitorPolledTask } from '@/utils/longTask';
 
@@ -822,7 +822,6 @@ const adjustMonthLabelWidth = (delta: number) => { monthLabelWidth.value = Math.
 const calendarScaleOptions = calendarWeightStyleViews.map(({ label, value }) => ({ label, value }));
 const defaultWeightStyleStarts = normalizeCalendarWeightStyleStarts();
 const weightStyleStart = computed(() => props.weightStyleStarts?.[calendarScale.value] ?? defaultWeightStyleStarts[calendarScale.value]);
-const getNoteStyleLevel = (note: NoteNode) => getCalendarWeightStyleLevel(Number(note.weight ?? 0), weightStyleStart.value);
 const currentMonth = ref<Date>(
   session.value?.viewState.currentMonth ? new Date(session.value.viewState.currentMonth) : new Date()
 );
@@ -1644,38 +1643,18 @@ const openNote = (note: NoteNode, event: MouseEvent) => {
 
 type NoteRenderMeta = {
   signature: string;
-  displayStyle: ReturnType<typeof getNodeBaseStyleFromTheme>;
+  visual: ReturnType<typeof getCalendarWeightVisual>;
   progress: NoteProgress;
-  scale: number;
-  height: number;
-  fontSize: number;
-  maxLines: number;
 };
 
 const noteRenderMetaCache = new Map<string, NoteRenderMeta>();
-const WEIGHTED_NOTE_FOREGROUND = '#dc2626';
-
-// Keep explicit progress visible in gray when category coloring is disabled.
-const NEUTRAL_CALENDAR_THEME = { ...getNodeTheme('uncategorized'), baseColor: '#64748b', lightColor: '#f1f5f9' };
-const getCalendarNoteDisplayStyle = (note: NoteNode, theme: ReturnType<typeof getNodeTheme>) => {
-  const style = getNodeBaseStyleFromTheme(theme);
-  style.borderStyle = 'none';
-  const color = WEIGHTED_NOTE_FOREGROUND;
-  const level = getNoteStyleLevel(note);
-  return level > 0
-    ? { ...style, color, fontWeight: level >= 2 ? 'bold' : style.fontWeight }
-    : style;
-};
-
 const buildNoteRenderSignature = (note: NoteNode) => {
   const rawNote = toRaw(note);
   return JSON.stringify([
-    rawNote.primary_category ?? rawNote.node_type,
-    rawNote.color ?? '',
-    rawNote.note_categories ?? rawNote.note_types ?? null,
+    rawNote.primary_category,
+    rawNote.note_categories,
     rawNote.completion_progress_expr ?? null,
     rawNote.weight ?? 0,
-    rawNote.weight_mode ?? '',
     notePaletteRenderSignature.value,
     props.nodeStyles?.category,
     weightStyleStart.value,
@@ -1698,22 +1677,15 @@ const getNoteRenderMeta = (note: NoteNode): NoteRenderMeta => {
   if (cached?.signature === signature) return cached;
 
   const progress = parseNoteProgress(rawNote.completion_progress_expr);
-  const scale = getNoteWeightScaleFactor(rawNote.weight, rawNote.node_type, rawNote.weight_mode);
-  const height = Math.round(20 * scale);
-  const fontSize = Math.min(14, Math.max(11, Math.round(11 + (scale - 1) * 2)));
-  const maxLines = Math.max(1, Math.floor(height / (fontSize * 1.25)));
+  const category = rawNote.primary_category || NOTE_CATEGORY_UNCATEGORIZED;
   const theme = props.nodeStyles?.category === false
-    ? NEUTRAL_CALENDAR_THEME
-    : getNodeTheme(rawNote.primary_category ?? rawNote.node_type, rawNote.color, rawNote.note_categories ?? rawNote.note_types);
-  const displayStyle = getCalendarNoteDisplayStyle(rawNote, theme);
+    ? null
+    : getNodeTheme(category, null, rawNote.note_categories);
+  const level = getCalendarWeightStyleLevel(Number(rawNote.weight ?? 0), weightStyleStart.value);
   const meta: NoteRenderMeta = {
     signature,
-    displayStyle,
+    visual: getCalendarWeightVisual(level, theme && !theme.colorless ? theme.baseColor : undefined),
     progress,
-    scale,
-    height,
-    fontSize,
-    maxLines,
   };
   noteRenderMetaCache.set(key, meta);
   pruneNoteRenderMetaCache();
@@ -1727,8 +1699,8 @@ const compactMonthPlans = computed(() => {
   if (!compactEntries.value || calendarScale.value !== 'month') return result;
   for (const day of gridDays.value) {
     const items = getNotesForDay(day.date).map(note => {
-      const meta = getNoteRenderMeta(note);
-      return { id: String(note.id), title: note.title || '', weight: Number(note.weight ?? 0), height: meta.height, fontSize: meta.fontSize,
+      const { height, fontSize } = getNoteRenderMeta(note).visual;
+      return { id: String(note.id), title: note.title || '', weight: Number(note.weight ?? 0), height, fontSize,
         badge: props.nodeStyles?.form !== false && ['document', 'memo', 'music', 'video', 'game', 'book'].includes(note.note_form || '') };
     });
     const plan = compactCalendarDay(items, compactDayWidth.value, expandedCompactDays.value.has(day.dateStr), props.compactDayRows);
@@ -1800,10 +1772,8 @@ const createRepresentativeBucket = (): RepresentativeBucket => ({
 const compareNoteTimeAsc = (a: NoteNode, b: NoteNode) => getNoteTime(a) - getNoteTime(b);
 
 const compareYearRepresentativePriority = (a: NoteNode, b: NoteNode) => Number(b.weight || 0) - Number(a.weight || 0);
-const CALENDAR_SUMMARY_MIN_WEIGHT = 0;
 
 const addRepresentativeNote = (bucket: RepresentativeBucket, note: NoteNode) => {
-  if (Number(note.weight ?? 0) < CALENDAR_SUMMARY_MIN_WEIGHT) return;
   bucket.totalCount += 1;
   bucket.rankedNotes.push(note);
 };
@@ -2305,16 +2275,17 @@ const shouldShowYearEventDay = (notes: NoteNode[], index: number) => {
 };
 
 const getNoteCardProps = (note: NoteNode, monthDay?: string) => {
-  const { displayStyle, progress, height, fontSize, maxLines } = getNoteRenderMeta(note);
+  const { visual, progress } = getNoteRenderMeta(note);
   const title = note.title?.trim() || '无标题';
   return {
     label: title.replace(/^w\d{6}\s*[:：]\s*/i, '').trim() || title,
-    visual: displayStyle,
-    progress: props.nodeStyles?.progress === false ? undefined : progress,
+    visual,
+    progress,
+    showProgress: props.nodeStyles?.progress !== false,
     form: props.nodeStyles?.form === false ? undefined : note.note_form,
     ...(monthDay === undefined
       ? { tooltip: `${title}\n权重：${note.weight || 0}` }
-      : { height, fontSize, maxLines }),
+      : { maxLines: Math.max(1, Math.floor(visual.height / (visual.fontSize * 1.25))) }),
   };
 };
 
@@ -2383,7 +2354,6 @@ const buildCalendarProgram = () => {
     ...base,
     rules: [
       ...rules,
-      ...(calendarScale.value !== 'month' ? [{ action: 'filter' as const, matcher: { kind: 'field' as const, field: 'weight', op: 'gte', value: CALENDAR_SUMMARY_MIN_WEIGHT } }] : []),
       ...fixedRules
     ]
   };
@@ -2431,7 +2401,7 @@ const buildCalendarSummaryRequest = (query: NoteProgramRequest): NoteCalendarSum
     },
   };
   const limit = activeMonthVisibleLimit.value;
-  const summaryOptions = { query: summaryQuery, min_weight: CALENDAR_SUMMARY_MIN_WEIGHT, include_flat_nodes: false, compact: true };
+  const summaryOptions = { query: summaryQuery, min_weight: NOTE_WEIGHT_MIN, include_flat_nodes: false, compact: true };
   if (calendarScale.value === 'year') {
     return {
       ...summaryOptions,
@@ -3459,8 +3429,6 @@ watch(isActive, (active) => {
 
 .year-event {
   max-width: min(96px, 100%);
-  height: 24px;
-  font-size: 12px;
 }
 
 .year-month-events.is-sparse .year-event {

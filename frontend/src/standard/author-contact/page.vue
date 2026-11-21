@@ -113,17 +113,14 @@ async function updateEntry(lane: Lane, entry: ResumeEntry) {
 
         <ResumeScrollRail />
         <div id="resume-timeline" ref="timelineRoot" class="resume-timeline" :style="{ '--date-tracks': rowTracks }">
-          <section v-for="item in timeline.items" :key="`${item.lane}:${item.entry.id}`"
+          <ResumeCard v-for="item in timeline.items" :key="`${item.lane}:${item.entry.id}`"
+            :entry-id="cardId(item.lane, item.entry.id)" :entry="item.entry" :lane="item.lane"
+            :reverse="item.firstDate !== item.entry.startDate" @saved="updateEntry(item.lane, $event)"
             class="timeline-item" :class="[item.lane, { 'has-range': item.lastDate }]"
             :style="{
               gridRow: `${dateTrack(item.top)} / ${dateTrack(item.bottom) + 1}`,
               '--slot': item.slot, '--slots': item.slots, '--range-space': `${item.rangeSpace}px`,
-            }">
-            <time class="axis-date">{{ item.firstDate }}</time>
-            <ResumeCard :id="cardId(item.lane, item.entry.id)" :entry="item.entry" :lane="item.lane"
-              @saved="updateEntry(item.lane, $event)" />
-            <time v-if="item.lastDate" class="axis-date">{{ item.lastDate }}</time>
-          </section>
+            }" />
         </div>
       </div>
     </div>
@@ -232,7 +229,7 @@ button:focus-visible { outline: 2px solid #356d98; outline-offset: 3px; }
   text-align: start;
   padding-inline-start: 9px;
 }
-.axis-date {
+.timeline-item :deep(.axis-date) {
   display: block;
   color: var(--lane-color);
   font-size: 12px;

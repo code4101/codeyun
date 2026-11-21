@@ -2,9 +2,9 @@ export const NOTE_COMPLETION_PROGRESS_EXPR_FIELD = '__completion_progress_expr';
 
 /** Compact help for the editor; see the note-progress user guide for examples. */
 export const NOTE_PROGRESS_HELP = [
-  '1. 留空：普通笔记。',
-  '2. -0：想法（左边虚线）；0：待办（左边实线）。',
-  '3. 60%、0.6、3/5：已确认进度，画实线。负值表示未确认，画虚线。',
+  '1. 下拉可选笔记、想法、待办，选中即替换原值；双击可编辑原值。',
+  '2. 留空也是笔记；-0 是想法（左边虚线）；0 是待办（左边实线）。',
+  '3. 支持 60%、0.6、3/5 等表达式，平时显示整数百分比。正值画实线，负值表示未确认，画虚线。',
   '4. 超过 100%：从底边沿右边、上边延伸，画满即止。',
   '5. 单独输入 x 或在末尾加 x：废弃并加删除线；例如 3/5x 保留进度。乘法用 *。',
 ].join('\n');
@@ -141,19 +141,33 @@ export type NoteProgress = {
   discarded: boolean;
 };
 
-export const NOTE_PROGRESS_STATES = [
+export const NOTE_PROGRESS_PRESETS = [
   { value: 'note', label: '笔记' }, { value: 'idea', label: '想法' }, { value: 'todo', label: '待办' },
-  { value: 'ratio', label: '有进度' }, { value: 'discarded', label: '废弃' },
 ] as const;
+
+export const NOTE_PROGRESS_STATES = [
+  ...NOTE_PROGRESS_PRESETS, { value: 'ratio', label: '有进度' }, { value: 'discarded', label: '废弃' },
+] as const;
+
+const progressAliases = new Map<string, typeof NOTE_PROGRESS_PRESETS[number]['value']>([
+  ['', 'note'], ['-0', 'idea'], ['0', 'todo'],
+  ...NOTE_PROGRESS_PRESETS.map(({ label, value }) => [label, value] as const),
+]);
+const progressPercent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 0 });
+
+export function formatNoteProgress(value: unknown, progress = parseNoteProgress(value)): string {
+  if (progress.ratio !== null) return progressPercent.format(progress.ratio === 0 ? 0 : progress.ratio);
+  return NOTE_PROGRESS_PRESETS.find(preset => preset.value === progress.kind)?.label
+    ?? normalizeCompletionProgressExpr(value);
+}
 
 /** The expression remains authoritative: arithmetic zero never becomes a marker. */
 export function parseNoteProgress(value: unknown): NoteProgress {
   const text = normalizeCompletionProgressExpr(value);
   const discarded = /x$/i.test(text);
   const expr = discarded ? text.slice(0, -1).trimEnd() : text;
-  if (!expr) return { kind: 'note', ratio: null, discarded };
-  if (expr === '-0') return { kind: 'idea', ratio: null, discarded };
-  if (expr === '0') return { kind: 'todo', ratio: null, discarded };
+  const kind = progressAliases.get(expr);
+  if (kind) return { kind, ratio: null, discarded };
   try {
     const ratio = new ProgressExpressionParser(expr).parse();
     if (Number.isFinite(ratio)) return { kind: 'ratio', ratio, discarded };

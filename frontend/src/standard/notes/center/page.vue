@@ -29,11 +29,11 @@
             <input v-model="calendarNodeStyles[item.key]" type="checkbox" />{{ item.label }}
           </label>
         </div>
-        <div class="diary-setting weight-style-starts" role="group" aria-label="权重样式起始级">
-          <span>权重样式起始级</span>
+        <div class="diary-setting weight-style-starts" role="group" aria-label="显示权重扣减">
+          <span title="原权重减去此值，显示最低为 -1；不影响排序和加载优先级">显示权重扣减</span>
           <label v-for="view in calendarWeightStyleViews" :key="view.value" class="diary-style-option">
             {{ view.label }}
-            <input type="number" min="0" step="1" :aria-label="`${view.label}视图权重样式起始级`"
+            <input type="number" min="0" step="1" :aria-label="`${view.label}视图显示权重扣减`"
               :value="weightStyleStarts[view.value]" @change="setWeightStyleStart(view.value, $event)"
               @keydown.enter="($event.target as HTMLInputElement).blur()" />
           </label>

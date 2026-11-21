@@ -115,7 +115,7 @@
             </el-table-column>
 
             <el-table-column prop="completion_progress_expr" label="进度" width="100" sortable>
-              <template #default="{ row }">{{ row.completion_progress_expr || '—' }}</template>
+              <template #default="{ row }">{{ row._ui.progressLabel }}</template>
             </el-table-column>
 
             <el-table-column prop="weight" label="权重" width="80" sortable />
@@ -184,7 +184,7 @@ import StandardPagination from '@/components/StandardPagination.vue';
 import { ensureNoteTypePaletteLoaded,  getNodeTheme, getNodeTypeConfig,  getNoteFormConfig } from '@/features/notes/nodeConfig';
 import { isBootPerfEnabled, markBootPerf } from '@/utils/bootPerf';
 import { formatNoteDateTime } from '@/utils/dateFormat';
-import { parseNoteProgress } from '@/features/notes/noteProgress';
+import { formatNoteProgress, parseNoteProgress } from '@/features/notes/noteProgress';
 import { getStableBadgeStyle } from '@/utils/stableVisualColor';
 
 const noteStore = useNoteStore();
@@ -632,6 +632,7 @@ const buildRowUi = (note: NoteNode) => {
     typeTagStyle: getTypeTagStyle(noteTheme.baseColor),
     categoryLabel: getCategoryLabel(note.primary_category ?? null),
     noteFormLabel: getNoteFormConfig(note.note_form).label,
+    progressLabel: formatNoteProgress(note.completion_progress_expr, progress),
     startAtBadgeStyle: getStartAtBadgeStyle(note.start_at),
     formattedStartAt: formatDate(note.start_at),
     privateLevelLabel: note.private_level > 0 ? `开(${note.private_level})` : '关',

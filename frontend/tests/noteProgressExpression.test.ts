@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseNoteProgress, normalizeCompletionProgressExpr } from '../src/features/notes/noteProgress.ts';
+import { formatNoteProgress, parseNoteProgress, normalizeCompletionProgressExpr } from '../src/features/notes/noteProgress.ts';
 import { migrateNoteProgressPreferences } from '../src/features/notes/migrateNoteProgressPreferences.ts';
 
 test('stored text distinguishes intent markers from arithmetic zero', () => {
@@ -9,6 +9,17 @@ test('stored text distinguishes intent markers from arithmetic zero', () => {
   assert.equal(parseNoteProgress('-0').kind, 'idea');
   assert.equal(parseNoteProgress('0').kind, 'todo');
   assert.deepEqual(parseNoteProgress('1-1'), { kind: 'ratio', ratio: 0, discarded: false });
+});
+
+test('Chinese presets and aliases display identically, and ratios only round for display', () => {
+  for (const [expr, label] of [['', '笔记'], ['笔记', '笔记'], ['-0', '想法'], ['想法', '想法'], ['0', '待办'], ['待办', '待办']]) {
+    assert.equal(formatNoteProgress(expr), label);
+  }
+  assert.deepEqual(parseNoteProgress('待办x'), { kind: 'todo', ratio: null, discarded: true });
+  assert.equal(formatNoteProgress('4/178'), '2%');
+  assert.equal(formatNoteProgress('-5/178x'), '-3%');
+  assert.equal(formatNoteProgress('-0%'), '0%');
+  assert.equal(parseNoteProgress('4/178').ratio, 4 / 178);
 });
 
 test('discard is independent and only the terminal x is removed', () => {

@@ -7,13 +7,14 @@ const props = defineProps<{
   label: string;
   readonly?: boolean;
   hint?: string;
+  displayValue?: string;
   validate?: (value: string) => boolean;
   inputmode?: 'text' | 'numeric' | 'decimal';
 }>();
 const emit = defineEmits<{ commit: [value: string]; edit: []; cancel: [] }>();
 const editing = ref(false), invalid = ref(false), draft = ref('');
 const input = ref<HTMLInputElement | null>(null);
-const display = computed(() => props.modelValue == null || props.modelValue === '' ? '—' : String(props.modelValue));
+const display = computed(() => props.displayValue ?? (props.modelValue == null || props.modelValue === '' ? '—' : String(props.modelValue)));
 const cancel = () => {
   if (!editing.value) return;
   editing.value = false; invalid.value = false;

@@ -790,6 +790,19 @@ const confirmInsertMergedImage = () => {
     flex: 0 0 auto;
 }
 
+.editor-toolbar-row :deep(.w-e-toolbar > .w-e-bar-item) {
+    height: 28px;
+    padding-block: 1px;
+}
+
+.editor-toolbar-row :deep(.w-e-toolbar > .w-e-bar-item > button) {
+    height: 26px;
+}
+
+.editor-toolbar-row :deep(.w-e-toolbar > .w-e-bar-divider) {
+    height: 28px;
+}
+
 .attachment-upload-button {
     flex: 0 0 auto;
     margin-right: 8px;

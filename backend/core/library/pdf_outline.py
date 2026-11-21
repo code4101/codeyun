@@ -4,6 +4,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
+import unicodedata
 import uuid
 import time
 from pathlib import Path
@@ -46,6 +48,47 @@ def _read_outline(path, size, mtime):
                 for i, (level, title, page) in enumerate(pdf.get_toc())]
 
 
+_FRONT_MATTER_TITLES = frozenset({
+    "封面", "扉页", "书名", "书名页", "版权", "版权页", "卷首", "目录", "目次",
+    "前言", "自序", "译者序", "出版说明", "致谢", "献词",
+    "cover", "title page", "copyright", "copyright page", "front matter",
+    "table of contents", "contents", "foreword", "preface", "acknowledgments",
+    "acknowledgements", "dedication",
+})
+
+
+def group_front_matter(entries: list[dict]) -> list[dict]:
+    """Group consecutive front-matter roots before the first content root.
+
+    Keep each bookmark's ID, destination and children. A single front-matter
+    root, a book with no content root, and an existing group need no wrapper.
+    """
+    root_count = 0
+    for index, entry in enumerate(entries):
+        if entry["level"] != 0:
+            continue
+        title = unicodedata.normalize("NFKC", entry["title"]).casefold()
+        title = re.sub(r"\s+", " ", title).strip()
+        if title not in _FRONT_MATTER_TITLES:
+            break
+        root_count += 1
+    else:
+        return entries
+    if root_count < 2 or len(entries) >= 10000 or any(entry["level"] >= 20 for entry in entries[:index]):
+        return entries
+    used = {entry["id"] for entry in entries}
+    group_id = "library-front-matter"
+    suffix = 1
+    while group_id in used:
+        group_id = f"library-front-matter-{suffix}"
+        suffix += 1
+    return [
+        {"id": group_id, "title": "书前资料", "page": None, "level": 0},
+        *({**entry, "level": entry["level"] + 1} for entry in entries[:index]),
+        *entries[index:],
+    ]
+
+
 def read_outline(session, document):
     from backend.core.library import pdf_reading as api
     custom = document.metadata_json.get("editable_outline")
@@ -55,7 +98,7 @@ def read_outline(session, document):
         with api._materialize_pdf_for_metadata(session, document) as path:
             stat = path.stat()
             entries = _read_outline(os.fspath(path), stat.st_size, stat.st_mtime_ns)
-    return {"entries": entries, "revision": _revision(document), "custom": custom is not None,
+    return {"entries": group_front_matter(entries), "revision": _revision(document), "custom": custom is not None,
             "can_embed": document.source_entry_id == api.PDF_HOSTED_ENTRY_ID}
 
 
@@ -73,7 +116,7 @@ def save_outline(session, document, payload):
         seen.add(entry.id)
         previous_level = entry.level
     old = document.metadata_json
-    metadata = {**old, "editable_outline": [e.model_dump() for e in payload.entries]}
+    metadata = {**old, "editable_outline": group_front_matter([e.model_dump() for e in payload.entries])}
     if metadata["editable_outline"] == old.get("editable_outline"):
         return read_outline(session, document)
     if document.source_entry_id == "codeyun-pdf-store":

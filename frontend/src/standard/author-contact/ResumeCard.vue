@@ -7,10 +7,16 @@ import { renderRichTextDocument } from '@/components/rich-text/document'
 import type { ResumeEntry, ResumeLane } from './resume'
 import { postResumeImage, useResumeImages } from './resumeImages'
 import ResumeImageDialog from './ResumeImageDialog.vue'
+import ResumeDateLabel from './ResumeDateLabel.vue'
 
 const PlateEditor = defineAsyncComponent(() => import('@/components/PlateEditor.vue'))
 
-const props = defineProps<{ entry: ResumeEntry; lane: ResumeLane['key'] }>()
+const props = defineProps<{ entry: ResumeEntry; lane: ResumeLane['key']; entryId: string; reverse: boolean }>()
+type DateKey = 'startDate' | 'endDate'
+const dateKeys = computed<DateKey[]>(() => props.entry.startDate === props.entry.endDate ? ['startDate']
+  : props.reverse ? ['endDate', 'startDate'] : ['startDate', 'endDate'])
+const dateLabel = (key: DateKey) => dateKeys.value.length === 1 ? '日期' : key === 'startDate' ? '开始时间' : '结束时间'
+const shownDate = (key: DateKey) => draft.value?.[key] ?? props.entry[key]
 const emit = defineEmits<{ saved: [entry: ResumeEntry] }>()
 const card = ref<HTMLElement | null>(null)
 const reading = ref<HTMLElement | null>(null)
@@ -120,7 +126,7 @@ async function uploadImage(dataUrl: string) {
 }
 
 function edit() {
-  if (draft.value) return
+  if (draft.value || saving.value) return
   editorHeight.value = reading.value?.getBoundingClientRect().height ?? 0
   editorReady.value = false
   draft.value = {
@@ -129,6 +135,25 @@ function edit() {
     body: bodyMarkdown.value,
   }
   error.value = ''
+}
+
+function commitDate(key: DateKey, value: string) {
+  if (saving.value) return
+  const dates = { startDate: shownDate('startDate'), endDate: shownDate('endDate') }
+  dates[key] = value
+  // A single date represents a point: move both endpoints together.
+  if (dateKeys.value.length === 1) dates.endDate = value
+  if (!value) {
+    error.value = '请输入日期，例如 2011/9 或 2011/9/3。'
+    return
+  }
+  if (draft.value) {
+    Object.assign(draft.value, dates)
+    error.value = ''
+  }
+  else if (dates.startDate !== props.entry.startDate || dates.endDate !== props.entry.endDate) {
+    void persist(dates.startDate, dates.endDate, bodyMarkdown.value)
+  }
 }
 
 async function fitEditor(root: HTMLElement) {
@@ -156,6 +181,7 @@ async function fitEditor(root: HTMLElement) {
   const measure = () => { editorHeight.value = Math.ceil(root.getBoundingClientRect().height) }
   measure()
   editorSize?.disconnect()
+  error.value = ''
   editorSize = new ResizeObserver(measure)
   editorSize.observe(root)
   editorReady.value = true
@@ -193,6 +219,10 @@ async function save() {
     await cancel()
     return
   }
+  await persist(startDate, endDate, body)
+}
+
+async function persist(startDate: string, endDate: string, body: string) {
   error.value = ''
   saving.value = true
   const controller = new AbortController()
@@ -222,7 +252,10 @@ async function save() {
 }
 </script>
 <template>
-  <article ref="card" class="entry" :tabindex="draft ? undefined : 0"
+  <section>
+    <ResumeDateLabel :value="shownDate(dateKeys[0]!)" :label="dateLabel(dateKeys[0]!)" :disabled="saving"
+      @commit="commitDate(dateKeys[0]!, $event)" />
+    <article :id="entryId" ref="card" class="entry" :tabindex="draft ? undefined : 0"
     @keydown.enter.self.prevent="edit" @keydown.f2.self.prevent="edit">
     <div v-if="!editorReady || !draft" ref="reading" class="entry-text" :class="{ 'entry-loading': draft }"
       :inert="!!draft" @click="openImage" @dblclick="editBody" v-html="images.display(readingHtml)"></div>
@@ -234,18 +267,16 @@ async function save() {
           :image-uploader="uploadImage" :image-previews="images.previews.value" @ready="fitEditor" @save="save" @cancel="cancel" />
       </div>
       <div class="entry-actions">
-        <div class="entry-dates">
-          <input v-model="draft.startDate" aria-label="开始时间" placeholder="开始时间" required maxlength="10" :disabled="saving">
-          <span aria-hidden="true">—</span>
-          <input v-model="draft.endDate" aria-label="结束时间" placeholder="结束时间" required maxlength="10" :disabled="saving">
-        </div>
         <button type="submit" :disabled="!editorReady || saving || uploading">{{ uploading ? '图片上传中…' : saving ? '保存中…' : '保存' }}</button>
         <button type="button" :disabled="saving" @click="cancel">取消</button>
       </div>
-      <p v-if="error" class="entry-error" role="alert">{{ error }}</p>
     </form>
+    <p v-if="error" class="entry-error" role="alert">{{ error }}</p>
     <ResumeImageDialog v-if="hasLatex" ref="originalDialog" />
-  </article>
+    </article>
+    <ResumeDateLabel v-if="dateKeys[1]" :value="shownDate(dateKeys[1])" :label="dateLabel(dateKeys[1])" :disabled="saving"
+      @commit="commitDate(dateKeys[1]!, $event)" />
+  </section>
 </template>
 <style scoped>
 .entry { position: relative; scroll-margin-top: 68px; }
@@ -272,10 +303,8 @@ async function save() {
 .entry-loading { margin-bottom: 6px; }
 .entry:focus-visible { outline: 2px solid var(--lane-color); outline-offset: 4px; }
 .entry-form { display: grid; gap: 6px; text-align: start; }
-.entry-dates, .entry-actions { display: flex; align-items: center; gap: 6px; }
-.entry-actions { flex-wrap: wrap; }
-.entry-form input, .entry-actions button { box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 7px; background: white; color: #233449; font: inherit; }
-.entry-form input { max-width: 125px; min-width: 0; width: 100%; }
+.entry-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.entry-actions button { box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 7px; background: white; color: #233449; font: inherit; }
 .entry-form button[type='submit'] { border-color: var(--lane-color); color: var(--lane-color); }
 .entry-error { margin: 0; color: #b42318; font-size: 13px; }
 </style>

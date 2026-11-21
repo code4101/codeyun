@@ -29,7 +29,7 @@ const magnitude = computed(() => Math.min(Math.abs(props.progress.ratio ?? 0), 1
   pointer-events: none;
   /* This empty layer measures the card without affecting its intrinsic width. */
   container-type: size;
-  color: #64748b;
+  color: var(--note-progress-color, #000000);
   --progress-line: solid;
 }
 .progress-outline.is-unconfirmed { --progress-line: dashed; }

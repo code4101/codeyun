@@ -3,25 +3,26 @@ import { computed } from 'vue';
 import NoteFormBadge from '@/features/notes/components/NoteFormBadge.vue';
 import NoteProgressOutline from '@/features/notes/components/NoteProgressOutline.vue';
 import type { NoteProgress } from '@/features/notes/noteProgress';
-import type { getNodeBaseStyleFromTheme } from '@/features/notes/nodeConfig';
+import type { getCalendarWeightVisual } from './calendarWeightStyle';
 
 const props = defineProps<{
   label: string;
   day?: string;
   form?: string | null;
   tooltip?: string;
-  visual: ReturnType<typeof getNodeBaseStyleFromTheme>;
+  visual: ReturnType<typeof getCalendarWeightVisual>;
   progress?: NoteProgress;
-  height?: number;
-  fontSize?: number;
+  showProgress?: boolean;
   maxLines?: number;
 }>();
 
 const cardStyle = computed(() => ({
-  ...props.visual,
-  height: props.height === undefined ? undefined : `${props.height}px`,
-  fontSize: props.fontSize === undefined ? undefined : `${props.fontSize}px`,
-  textDecoration: props.progress?.discarded ? 'line-through' : props.visual.textDecoration,
+  color: props.visual.color,
+  backgroundColor: props.visual.backgroundColor,
+  fontWeight: props.visual.fontWeight,
+  height: `${props.visual.height}px`,
+  fontSize: `${props.visual.fontSize}px`,
+  '--note-progress-color': props.visual.progressColor,
 }));
 
 function showClippedTitle(event: MouseEvent) {
@@ -40,9 +41,9 @@ function showClippedTitle(event: MouseEvent) {
   <button type="button" class="calendar-note-card" :style="cardStyle" :title="tooltip" @mouseenter="showClippedTitle">
     <span v-if="day" class="calendar-note-day">{{ day }}</span>
     <NoteFormBadge v-if="form" :form="form" compact />
-    <span class="note-title-text" :class="{ 'is-wrapped': maxLines !== undefined }"
+    <span class="note-title-text" :class="{ 'is-wrapped': maxLines !== undefined, 'is-discarded': progress?.discarded }"
       :style="{ maxHeight: maxLines === undefined ? undefined : `${maxLines * 1.25}em` }">{{ label }}</span>
-    <NoteProgressOutline v-if="progress" :progress="progress" />
+    <NoteProgressOutline v-if="progress && showProgress !== false" :progress="progress" />
   </button>
 </template>
 
@@ -55,6 +56,7 @@ function showClippedTitle(event: MouseEvent) {
   gap: 4px;
   min-width: 0;
   padding: 0 4px;
+  border: 0;
   border-radius: 3px;
   font: inherit;
   text-align: left;
@@ -66,4 +68,5 @@ function showClippedTitle(event: MouseEvent) {
 .calendar-note-day { flex: none; font-size: 11px; font-weight: 600; }
 .note-title-text { display: block; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; line-height: 1.25; }
 .note-title-text.is-wrapped { white-space: normal; overflow-wrap: anywhere; }
+.note-title-text.is-discarded { text-decoration: line-through; }
 </style>

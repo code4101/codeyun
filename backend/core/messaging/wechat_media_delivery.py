@@ -1166,13 +1166,15 @@ def refer_server_id(message: dict) -> str | None:
 
 
 def quote_text_matches(actual: str, expected: str) -> bool:
-    """Exact title, or the observed WeChat quote-title rotation of trailing emoji.
+    """Match the archived title after WeChat's trailing newline or emoji normalization.
 
     Account, new message ID, quote type and source identity are still checked by
     wait_quote. Ordinary words cannot move, disappear or be added.
     """
-    actual = actual.replace('\r\n', '\n').replace('\r', '\n')
-    expected = expected.replace('\r\n', '\n').replace('\r', '\n')
+    # A paragraph split can include terminal line breaks in the send receipt;
+    # WeChat strips them from the quote title. Keep interior whitespace exact.
+    actual = actual.replace('\r\n', '\n').replace('\r', '\n').rstrip('\n')
+    expected = expected.replace('\r\n', '\n').replace('\r', '\n').rstrip('\n')
     if actual == expected:
         return True
     suffix = re.search(r'[\U0001F300-\U0001FAFF\uFE0F]+$', expected)

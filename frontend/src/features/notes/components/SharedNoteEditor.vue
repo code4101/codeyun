@@ -11,7 +11,7 @@
       <el-empty :description="props.emptyText || '未选择内容'" />
     </div>
     <div v-else class="panel-content" :class="`is-${effectiveEditorLayout}`">
-      <div v-if="!props.compact" class="editor-header" :class="{ 'is-properties-collapsed': !detailedHeaderActive, 'is-header-external': Boolean(props.headerTargets?.title && props.headerTargets?.actions), 'has-properties': detailedHeaderActive }">
+      <div v-if="!props.compact" class="editor-header" :class="{ 'is-header-external': Boolean(props.headerTargets?.title && props.headerTargets?.actions), 'has-properties': detailedHeaderActive }">
         <Teleport :to="props.headerTargets?.title || 'body'" :disabled="!props.headerTargets?.title">
         <div class="header-row primary-row" :class="{ 'is-tool-title': Boolean(props.headerTargets?.title) }">
           <el-input
@@ -31,18 +31,7 @@
         </div>
         </Teleport>
         <Teleport :to="props.headerTargets?.actions || 'body'" :disabled="!props.headerTargets?.actions">
-        <div class="header-row editor-actions-row">
-          <button
-            v-if="detailedHeaderAvailable"
-            type="button"
-            class="properties-toggle"
-            :aria-expanded="propertiesExpanded"
-            :title="propertiesExpanded ? '收起属性' : '展开属性'"
-            @click="propertiesExpanded = !propertiesExpanded"
-          >
-            <el-icon><ArrowDown v-if="propertiesExpanded" /><ArrowRight v-else /></el-icon>
-            属性
-          </button>
+        <div v-if="$slots.actions" class="header-row editor-actions-row">
           <div class="title-actions-group"><slot name="actions" :note="currentNote" :readonly="effectiveReadonly" /></div>
         </div>
         </Teleport>
@@ -124,11 +113,10 @@
 
           <div class="inline-control property-field progress-control">
             <span class="label" :title="NOTE_PROGRESS_HELP">进度:</span>
-            <InlineEditableValue class="progress-expr-input"
-              :model-value="completionProgressExpr" :identity="String(currentNote.id)" label="进度"
-              :readonly="effectiveReadonly" :validate="isValidProgressValue" :hint="NOTE_PROGRESS_HELP"
+            <NoteProgressField class="progress-expr-input"
+              :model-value="completionProgressExpr" :identity="String(currentNote.id)" :readonly="effectiveReadonly"
               @edit="beginLocalEditHistory('completion-progress')" @cancel="endLocalEditHistory"
-              @commit="commitProgressValue" />
+              @commit="commitProgressValue" @preset="chooseProgressPreset" />
           </div>
 
         </div>
@@ -432,6 +420,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import type { NoteNode } from '@/api/notes';
 import NodeHelpDialog from './NodeHelpDialog.vue';
 import NodeSelector from './NodeSelector.vue';
+import NoteProgressField from './NoteProgressField.vue';
 import NoteTypeSelector from './NoteTypeSelector.vue';
 import SortableOrderHandle from '../../../components/SortableOrderHandle.vue';
 import { localTimeText, replaceLocalDate, replaceLocalTime } from '@/utils/smartTime';
@@ -470,14 +459,11 @@ import {
   evaluateCompletionProgressExpr,
   getCompletionProgressExprFromCustomFields,
   NOTE_PROGRESS_HELP,
-  parseNoteProgress,
   mergeEditableCustomFieldsWithSystemFields,
   normalizeCompletionProgressExpr,
   stripNoteSystemCustomFields,
 } from '@/features/notes/noteProgress';
 import { NOTE_WEIGHT_DEFAULT, normalizeNoteWeight } from '@/features/notes/noteWeight';
-import { noteWorkspaceOwner } from '@/features/notes/noteWorkspaceTabs';
-import { useUiBooleanPreference } from '@/utils/uiBooleanPreference';
 import type { NoteEditorHeaderTargets, NoteEditorToolTargets } from '@/features/notes/noteEditorHeader';
 import { useAutoSave, type AutoSaveDraftCandidate } from '@/utils/useAutoSave';
 import { submitConversationDraft } from '@/api/agentTasks';
@@ -599,12 +585,7 @@ const formReadonly = computed(() => effectiveReadonly.value || Boolean(props.loc
 const resolvedShowPrivateToggle = computed(() => Boolean(props.showPrivateToggle));
 const readonlyPresentationActive = computed(() => Boolean(props.readonlyPresentation) && effectiveReadonly.value);
 const bodyReadingActive = computed(() => Boolean(props.bodyReading));
-const detailedHeaderAvailable = computed(() => !readonlyPresentationActive.value && !props.compact);
-let preferenceOwner = 'local';
-try { preferenceOwner = noteWorkspaceOwner(undefined, globalThis.localStorage.getItem('token')); } catch { /* Local-only fallback. */ }
-// 展开是用户偏好，不随节点、编辑器重建或正文阅读模式自动重置。
-const propertiesExpanded = useUiBooleanPreference(`codeyun.note-editor.properties-expanded.v1:${preferenceOwner}`);
-const detailedHeaderActive = computed(() => detailedHeaderAvailable.value && propertiesExpanded.value);
+const detailedHeaderActive = computed(() => !readonlyPresentationActive.value && !props.compact);
 const isReady = computed(() => !!currentNote.value && currentNote.value.content !== undefined);
 const currentPrimaryType = computed(() => derivePrimaryNodeType(
   currentNote.value?.note_categories,
@@ -1961,13 +1942,17 @@ const handleCompletionProgressExprBlur = () => {
   syncCustomFields({ immediate: true });
 };
 
-const isValidProgressValue = (value: string) => parseNoteProgress(value).kind !== 'invalid';
 const isValidWeightValue = (value: string) => /^[+-]?\d+$/.test(value) && Number.isSafeInteger(Number(value));
 const isValidPrivateValue = (value: string) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value));
 const commitProgressValue = (value: string) => {
   handleCompletionProgressExprChange(value);
   handleCompletionProgressExprBlur();
   endLocalEditHistory();
+};
+const chooseProgressPreset = (value: string) => {
+  if (effectiveReadonly.value || completionProgressExpr.value === value) return;
+  beginLocalEditHistory('completion-progress');
+  commitProgressValue(value);
 };
 
 const addCustomField = () => {
@@ -2086,18 +2071,14 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 .panel-content{display:flex;flex-direction:column;flex:1;min-height:0}
 .panel-content.is-fill{flex:1 0 auto;min-height:100%;overflow:visible}
 .panel-content.is-flow{flex:none;overflow:visible}
-.editor-header{display:flex;flex-direction:column;gap:10px;margin-bottom:12px;padding-bottom:0;container-type:inline-size;container-name:note-properties}
-.editor-header.is-properties-collapsed{gap:4px;margin-bottom:8px}
+.editor-header{display:flex;flex-direction:column;gap:4px;margin-bottom:3px;padding-bottom:0;container-type:inline-size;container-name:note-properties}
 .editor-header.is-header-external{margin:0;padding:0;border:0}
-.editor-header.is-header-external.has-properties{margin-bottom:12px}
-.editor-header.has-properties{border-bottom:1px solid var(--el-border-color-lighter, #e8ebef);padding-bottom:8px}
+.editor-header.is-header-external.has-properties{margin-bottom:3px}
 .editor-header.is-header-external .secondary-row{border-top:0;padding-top:0}
 .primary-row.is-tool-title{width:100%;max-width:100%;min-width:0;overflow:hidden;flex-wrap:nowrap}
 .is-tool-title .readonly-title{font-size:13px;font-weight:600;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:clip}
 .is-tool-title .title-input{font-size:13px}
 .is-tool-title .title-input :deep(.el-input__wrapper){min-height:26px}
-.properties-toggle{display:inline-flex;align-items:center;gap:3px;flex:none;padding:3px 5px;border:0;border-radius:3px;background:transparent;color:var(--el-text-color-secondary);font:inherit;font-size:12px;cursor:pointer}
-.properties-toggle:hover{color:var(--el-color-primary);background:var(--el-fill-color-light)}
 .header-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .primary-row{gap:8px;flex-wrap:nowrap;overflow:hidden}.secondary-row{font-size:12px;color:#87909c;border-top:1px solid #e8ebef;padding-top:10px}
 .title-input{width:100%;min-width:0;font-size:14px}.title-input :deep(.el-input__wrapper){min-height:32px}
@@ -2213,7 +2194,7 @@ const getFieldTypeLabel = (type: unknown, value?: any) => {
 :global(.draft-diff-more),:global(.draft-diff-empty){padding:8px 10px;color:#909399;font-size:12px}
 .shared-note-editor.is-readonly-presentation .editor-header{margin-bottom:8px;padding-bottom:0;border-bottom:none}
 .shared-note-editor.is-body-reading .editor-header{margin-bottom:5px;padding-bottom:0;border-bottom:none}
-.shared-note-editor .editor-header.has-properties{border-bottom:1px solid var(--el-border-color-lighter, #e8ebef);padding-bottom:8px}
+.shared-note-editor .editor-header.has-properties{border-bottom:1px solid var(--el-border-color-lighter, #e8ebef);padding-bottom:3px}
 .shared-note-editor.is-body-reading .panel-content.is-fill{min-height:0;flex:1 0 auto}
 .shared-note-editor.is-readonly-presentation :deep(.editor-container){border:0;cursor:default}
 .shared-note-editor.is-readonly-presentation :deep(.w-e-text-container){background:transparent !important}

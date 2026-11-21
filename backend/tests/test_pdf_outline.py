@@ -59,6 +59,26 @@ def test_edit_is_small_and_embedding_preserves_content(book):
         assert [p.get_pixmap().digest for p in output] == [p.get_pixmap().digest for p in old]
 
 
+def test_front_matter_is_grouped_once_without_changing_existing_targets(book):
+    session, _, doc, source = book
+    with pymupdf.open(source) as pdf:
+        pdf.set_toc([[1, "封面", 1], [1, "卷首", 1], [2, "前言", 2],
+                     [1, "目录", 2], [1, "第一章", 3], [2, "正文小节", 3],
+                     [1, "致谢", 3]])
+        pdf.saveIncr()
+    original = source.read_bytes()
+    outline = read_outline(session, doc)
+    assert [(row["title"], row["level"]) for row in outline["entries"]] == [
+        ("书前资料", 0), ("封面", 1), ("卷首", 1), ("前言", 2), ("目录", 1),
+        ("第一章", 0), ("正文小节", 1), ("致谢", 0),
+    ]
+    assert [row["id"] for row in outline["entries"][1:]] == [f"bookmark-{i}" for i in range(7)]
+    assert [row["page"] for row in outline["entries"][1:]] == [1, 1, 2, 2, 3, 3, 3]
+    saved = save_outline(session, doc, OutlineUpdate(revision=outline["revision"], entries=outline["entries"]))
+    assert saved["entries"] == outline["entries"]
+    assert source.read_bytes() == original
+
+
 @pytest.mark.parametrize("entries", [
     [dict(id="a", title="Bad", page=1, level=1)],
     [dict(id="a", title="Bad", page=4, level=0)],

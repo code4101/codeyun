@@ -157,6 +157,8 @@ def test_delivery_confirmation_requires_all_parts_and_never_resends(tmp_path):
     from backend.core.messaging.wechat_media_delivery import quote_text_matches
     assert quote_text_matches('😂答复', '答复😂')
     assert not quote_text_matches('😂别的答复', '答复😂')
+    assert quote_text_matches('第一段\n\n第二段', '第一段\r\n\r\n第二段\n')
+    assert not quote_text_matches('第一段\n第二段', '第一段\n\n第二段\n')
     relay, (worker, inbox, _, store, _, _, chat) = setup(tmp_path, '答复',
         sender=lambda *a: (_ for _ in ()).throw(TimeoutError('readback pending')))
     inbox.add('@管家 问题', mention=True)

@@ -102,7 +102,7 @@ def test_ai_categorize_writes_metadata_feedback(client, session: Session, auth_u
         "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
-            "content": '{"primary_category":"bug","note_form":"note"}',
+            "content": '{"primary_category":"general","note_form":"memo"}',
         },
     ):
         response = client.post(
@@ -111,14 +111,14 @@ def test_ai_categorize_writes_metadata_feedback(client, session: Session, auth_u
         )
 
     assert response.status_code == 200, response.text
-    assert response.json()["note"]["primary_category"] == "bug", response.json()["summary"]
+    assert response.json()["note"]["note_form"] == "memo", response.json()["summary"]
     row = session.exec(select(NoteMetadataFeedback)).one()
     assert row.note_id == str(note.numeric_id)
     assert row.source_kind == "ai_categorize"
     assert row.source_kinds == ["ai_categorize"]
     assert row.source_ref_id == "note-taxonomy"
     assert row.before_snapshot["primary_category"] == "general"
-    assert row.after_snapshot["primary_category"] == "bug"
+    assert row.after_snapshot["note_form"] == "memo"
     assert "lifecycle_stage" not in row.after_snapshot
 
 
