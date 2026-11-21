@@ -41,18 +41,10 @@
           </div>
         </div>
 
-        <div class="field-row">
-          <el-checkbox v-model="form.applyLifecycleStage" class="field-toggle">阶段</el-checkbox>
+        <div class="field-row" :title="NOTE_PROGRESS_HELP">
+          <el-checkbox v-model="form.applyProgress" class="field-toggle">进度</el-checkbox>
           <div class="field-control">
-            <NodeSelector
-              mode="status"
-              v-model="form.lifecycleStage"
-              :related-type="form.primaryCategory"
-              :note-types="form.noteCategories"
-              :show-label="false"
-              :show-help-icon="false"
-              :disabled="!form.applyLifecycleStage"
-            />
+            <el-input v-model="form.progressExpr" :disabled="!form.applyProgress" aria-label="进度" size="small" />
           </div>
         </div>
 
@@ -112,15 +104,15 @@ import { ElMessage } from 'element-plus';
 import { useNoteStore, type NoteBatchUpdateResponse } from '@/api/notes';
 import NoteTypeSelector from './NoteTypeSelector.vue';
 import NodeSelector from './NodeSelector.vue';
+import { NOTE_PROGRESS_HELP, parseNoteProgress } from '@/features/notes/noteProgress';
 import {
   derivePrimaryCategory,
   normalizeNoteCategories,
   NOTE_CATEGORY_DEFAULT,
   NOTE_CATEGORY_UNCATEGORIZED,
   NOTE_FORM_DEFAULT,
-  NOTE_LIFECYCLE_STAGE_DEFAULT,
-  type NoteTypeAssignment
 } from '@/features/notes/noteSemantics';
+import type { NoteTypeAssignment } from '@/features/notes/nodeConfig';
 import { NOTE_WEIGHT_MIN, normalizeNoteWeight } from '@/features/notes/noteWeight';
 
 const props = defineProps<{
@@ -146,8 +138,8 @@ const form = reactive({
   primaryCategory: NOTE_CATEGORY_UNCATEGORIZED,
   applyNoteForm: false,
   noteForm: NOTE_FORM_DEFAULT,
-  applyLifecycleStage: false,
-  lifecycleStage: NOTE_LIFECYCLE_STAGE_DEFAULT,
+  applyProgress: false,
+  progressExpr: '',
   applyPrivateLevel: false,
   privateLevel: 0,
   applyWeight: false,
@@ -161,8 +153,8 @@ const resetForm = () => {
   form.primaryCategory = NOTE_CATEGORY_UNCATEGORIZED;
   form.applyNoteForm = false;
   form.noteForm = NOTE_FORM_DEFAULT;
-  form.applyLifecycleStage = false;
-  form.lifecycleStage = NOTE_LIFECYCLE_STAGE_DEFAULT;
+  form.applyProgress = false;
+  form.progressExpr = '';
   form.applyPrivateLevel = false;
   form.privateLevel = 0;
   form.applyWeight = false;
@@ -188,7 +180,7 @@ const buildPatch = () => {
     patch.primary_category = derivePrimaryCategory(normalizedCategories, form.primaryCategory);
   }
   if (form.applyNoteForm) patch.note_form = form.noteForm || NOTE_FORM_DEFAULT;
-  if (form.applyLifecycleStage) patch.lifecycle_stage = form.lifecycleStage || NOTE_LIFECYCLE_STAGE_DEFAULT;
+  if (form.applyProgress) patch.completion_progress_expr = form.progressExpr.trim() || null;
   if (form.applyPrivateLevel) patch.private_level = Math.max(0, Math.trunc(Number(form.privateLevel) || 0));
   if (form.applyWeight) {
     const normalizedWeight = normalizeNoteWeight(form.weight);
@@ -205,6 +197,10 @@ const handleSubmit = async () => {
     return;
   }
 
+  if (form.applyProgress && parseNoteProgress(form.progressExpr).kind === 'invalid') {
+    ElMessage.warning('进度表达式无效，乘法请用 *，废弃标记 x 放在末尾。');
+    return;
+  }
   const patch = buildPatch();
   if (Object.keys(patch).length === 0) {
     ElMessage.warning('请至少选择一项要批量修改的属性');

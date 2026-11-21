@@ -98,8 +98,6 @@ class NoteNode(SQLModel, table=True):
     note_scene: Optional[str] = Field(default="note", index=True)
 
     # Legacy lifecycle stage mirror kept for transition compatibility.
-    node_status: Optional[str] = Field(default="idea", index=True)
-    lifecycle_stage: Optional[str] = Field(default="idea", index=True)
 
     # Legacy per-node color override retained for future migration into tags/types.
     color: Optional[str] = Field(default=None)

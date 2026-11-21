@@ -57,8 +57,7 @@ def build_blocks(source: dict, categories: dict[str, str]) -> list[dict]:
                        'title': series['title'], 'note_categories': [{'key': category, 'weight': 100}],
                        'category_key': category, 'category_label': series['folder_name'], 'records': records,
                        'start_at': spans[0][0], 'end_at': max(end for _, end in spans),
-                       'duration_seconds': round(sum(end-start for start, end in merged)),
-                       'lifecycle_stage': 'doing'})
+                       'duration_seconds': round(sum(end-start for start, end in merged))})
     denominator = max((max(1, round(b['duration_seconds'] / 60)) for b in blocks), default=1)
     for block in blocks:
         block['progress_base_minutes'] = denominator

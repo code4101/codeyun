@@ -6,7 +6,6 @@ export const EDITABLE_NOTE_FIELD_NAMES = [
   'note_categories',
   'primary_category',
   'note_form',
-  'lifecycle_stage',
   'color',
   'private_level',
   'custom_fields'

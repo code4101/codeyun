@@ -7,6 +7,11 @@ from sqlmodel import Field, SQLModel, Session, select, text
 from sqlalchemy import JSON, Column, create_engine, inspect
 
 
+def _legacy_note_stage(value) -> str:
+    stage = str(value or "").strip().lower()
+    return "done" if stage == "predone" else stage or "idea"
+
+
 def _table_exists(session: Session, table_name: str) -> bool:
     return (
         session.execute(
@@ -754,8 +759,8 @@ def v19_add_note_taxonomy_fields(session: Session):
             note_types,
             node_type=node_type,
             note_kind=note_kind,
-            node_status=node_status,
         )
+        taxonomy["lifecycle_stage"] = _legacy_note_stage(node_status)
         changed = (
             note_categories != taxonomy["note_categories"]
             or (primary_category or "") != str(taxonomy["primary_category"])
@@ -803,7 +808,7 @@ def v20_repair_note_category_drift(session: Session):
     from backend.core.notes.semantics import (
         NOTE_CATEGORY_DEFAULT,
         NOTE_FORM_DEFAULT,
-        NOTE_LIFECYCLE_STAGE_DEFAULT,
+
         NOTE_SCENE_DEFAULT,
         derive_legacy_semantics_from_taxonomy,
         derive_note_taxonomy_from_legacy,
@@ -847,16 +852,16 @@ def v20_repair_note_category_drift(session: Session):
                 primary_category=primary_category or NOTE_CATEGORY_DEFAULT,
                 note_form=note_form or NOTE_FORM_DEFAULT,
                 note_scene=note_scene or note_kind or NOTE_SCENE_DEFAULT,
-                lifecycle_stage=lifecycle_stage or node_status or NOTE_LIFECYCLE_STAGE_DEFAULT,
             )
         else:
             repaired = derive_note_taxonomy_from_legacy(
                 note_types,
                 node_type=node_type,
                 note_kind=note_kind,
-                node_status=node_status,
             )
 
+        repaired["lifecycle_stage"] = _legacy_note_stage(lifecycle_stage or node_status)
+        repaired["node_status"] = repaired["lifecycle_stage"]
         changed = (
             note_types != repaired["note_types"]
             or (node_type or "") != str(repaired["node_type"])
@@ -6424,6 +6429,34 @@ def v117_remove_graph_journals(session: Session):
 
 
 # List of (version, description, function)
+def v119_unify_note_progress_expression(session: Session):
+    """Backfill the canonical expression before readers stop looking at stages."""
+    import json
+    from backend.core.notes.progress import get_completion_progress_expr, set_completion_progress_expr
+    from backend.migrations.note_progress import migrate_note_progress_expression
+
+    columns = _get_table_columns(session, "notenode")
+    if not {"id", "custom_fields", "lifecycle_stage", "node_status", "version"}.issubset(columns):
+        return
+    updated = 0
+    records = session.execute(text("SELECT id, lifecycle_stage, node_status, custom_fields FROM notenode"))
+    for batch in records.partitions(500):
+        changes = []
+        for note_id, lifecycle_stage, node_status, raw_fields in batch:
+            fields = json.loads(raw_fields) if isinstance(raw_fields, str) else raw_fields
+            before = get_completion_progress_expr(fields)
+            after = migrate_note_progress_expression(lifecycle_stage or node_status, before)
+            if before != after:
+                changes.append({"id": note_id, "fields": json.dumps(set_completion_progress_expr(fields, after), ensure_ascii=False)})
+        if changes:
+            session.connection().execute(
+                text("UPDATE notenode SET custom_fields = :fields, version = COALESCE(version, 1) + 1 WHERE id = :id"),
+                changes,
+            )
+            updated += len(changes)
+    print(f"  Converted {updated} note progress expressions.")
+
+
 MIGRATIONS = [
     (1, "Add node_type column", v1_add_node_type),
     (2, "Add node_status column", v2_add_node_status),
@@ -6542,6 +6575,7 @@ MIGRATIONS = [
     (117, "Remove graph daily records and journal schema", v117_remove_graph_journals),
     (117, "Persist library reading conversations", v117_add_library_qa_conversations),
     (118, "Add per-function resource access capabilities", v118_add_resource_access_capabilities),
+    (119, "Unify note progress expression", v119_unify_note_progress_expression),
 ]
 
 def get_current_version(session: Session) -> int:

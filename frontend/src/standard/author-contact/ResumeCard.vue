@@ -13,6 +13,10 @@ const PlateEditor = defineAsyncComponent(() => import('@/components/PlateEditor.
 const props = defineProps<{ entry: ResumeEntry; lane: ResumeLane['key'] }>()
 const emit = defineEmits<{ saved: [entry: ResumeEntry] }>()
 const card = ref<HTMLElement | null>(null)
+const reading = ref<HTMLElement | null>(null)
+const editorHeight = ref(0)
+const editorReady = ref(false)
+let editorSize: ResizeObserver | undefined
 const originalDialog = ref<InstanceType<typeof ResumeImageDialog> | null>(null)
 const editor = ref<{ getMarkdown: () => string } | null>(null)
 const draft = ref<{ startDate: string; endDate: string; body: string } | null>(null)
@@ -23,6 +27,7 @@ let request: AbortController | undefined
 const imageUploads = new Set<AbortController>()
 let observer: IntersectionObserver | undefined
 onBeforeUnmount(() => {
+  editorSize?.disconnect()
   observer?.disconnect()
   request?.abort()
   imageUploads.forEach(request => request.abort())
@@ -116,6 +121,8 @@ async function uploadImage(dataUrl: string) {
 
 function edit() {
   if (draft.value) return
+  editorHeight.value = reading.value?.getBoundingClientRect().height ?? 0
+  editorReady.value = false
   draft.value = {
     startDate: props.entry.startDate,
     endDate: props.entry.endDate,
@@ -124,9 +131,42 @@ function edit() {
   error.value = ''
 }
 
+async function fitEditor(root: HTMLElement) {
+  const source = reading.value
+  if (!source) return
+  const style = getComputedStyle(source)
+  // The shared editor exposes its same-origin content root. Only this instance
+  // gets the typography and natural height of the surrounding timeline.
+  Object.assign(root.style, {
+    height: 'auto', minHeight: style.lineHeight, flex: 'none', padding: '0',
+    fontFamily: style.fontFamily, fontSize: style.fontSize, lineHeight: style.lineHeight,
+    textAlign: style.textAlign, color: style.color, background: 'transparent',
+    whiteSpace: 'normal', overflowWrap: 'anywhere',
+  })
+  const doc = root.ownerDocument
+  doc.documentElement.style.background = doc.body.style.background = 'transparent'
+  const rules = doc.createElement('style')
+  rules.textContent = `
+    [data-slate-editor] > [data-slate-node="element"] { margin-block: 0; }
+    [data-slate-editor] > [data-slate-node="element"] + [data-slate-node="element"] { margin-block-start: 6px; }
+    [data-slate-editor] p { line-height: inherit; text-wrap: balance; }
+    [data-slate-editor] [data-slate-string] { white-space: inherit; }
+  `
+  doc.head.append(rules)
+  const measure = () => { editorHeight.value = Math.ceil(root.getBoundingClientRect().height) }
+  measure()
+  editorSize?.disconnect()
+  editorSize = new ResizeObserver(measure)
+  editorSize.observe(root)
+  editorReady.value = true
+  await nextTick()
+  if (draft.value && root.isConnected) root.focus({ preventScroll: true })
+}
+
 async function cancel() {
   if (saving.value) return
   imageUploads.forEach(request => request.abort())
+  editorSize?.disconnect()
   draft.value = null
   await nextTick()
   card.value?.focus({ preventScroll: true })
@@ -165,6 +205,7 @@ async function save() {
     )
     if (controller.signal.aborted) return
     emit('saved', data)
+    editorSize?.disconnect()
     draft.value = null
     await nextTick()
     card.value?.focus({ preventScroll: true })
@@ -183,29 +224,31 @@ async function save() {
 <template>
   <article ref="card" class="entry" :tabindex="draft ? undefined : 0"
     @keydown.enter.self.prevent="edit" @keydown.f2.self.prevent="edit">
-    <div v-if="!draft" class="entry-text" @click="openImage" @dblclick="editBody" v-html="images.display(readingHtml)"></div>
-    <form v-else class="entry-form" @submit.prevent="save" @keydown.esc.stop.prevent="cancel"
+    <div v-if="!editorReady || !draft" ref="reading" class="entry-text" :class="{ 'entry-loading': draft }"
+      :inert="!!draft" @click="openImage" @dblclick="editBody" v-html="images.display(readingHtml)"></div>
+    <form v-if="draft" class="entry-form" :class="{ 'entry-form-loading': !editorReady }"
+      @submit.prevent="save" @keydown.esc.stop.prevent="cancel"
       @keydown.ctrl.enter.prevent="save" @keydown.meta.enter.prevent="save">
-      <div class="entry-dates">
-        <input v-model="draft.startDate" aria-label="开始时间" placeholder="开始时间" required maxlength="10" :disabled="saving">
-        <span aria-hidden="true">—</span>
-        <input v-model="draft.endDate" aria-label="结束时间" placeholder="结束时间" required maxlength="10" :disabled="saving">
+      <div class="entry-editor" :style="{ height: `${Math.max(editorHeight, 26)}px` }" :inert="saving">
+        <PlateEditor ref="editor" :model-value="draft.body" markdown hide-toolbar
+          :image-uploader="uploadImage" :image-previews="images.previews.value" @ready="fitEditor" @save="save" @cancel="cancel" />
       </div>
-      <div class="entry-editor" :inert="saving">
-        <PlateEditor ref="editor" :model-value="draft.body" markdown auto-focus
-          :image-uploader="uploadImage" :image-previews="images.previews.value" @save="save" />
-      </div>
-      <p v-if="error" class="entry-error" role="alert">{{ error }}</p>
       <div class="entry-actions">
-        <button type="submit" :disabled="saving || uploading">{{ uploading ? '图片上传中…' : saving ? '保存中…' : '保存' }}</button>
+        <div class="entry-dates">
+          <input v-model="draft.startDate" aria-label="开始时间" placeholder="开始时间" required maxlength="10" :disabled="saving">
+          <span aria-hidden="true">—</span>
+          <input v-model="draft.endDate" aria-label="结束时间" placeholder="结束时间" required maxlength="10" :disabled="saving">
+        </div>
+        <button type="submit" :disabled="!editorReady || saving || uploading">{{ uploading ? '图片上传中…' : saving ? '保存中…' : '保存' }}</button>
         <button type="button" :disabled="saving" @click="cancel">取消</button>
       </div>
+      <p v-if="error" class="entry-error" role="alert">{{ error }}</p>
     </form>
     <ResumeImageDialog v-if="hasLatex" ref="originalDialog" />
   </article>
 </template>
 <style scoped>
-.entry { scroll-margin-top: 68px; }
+.entry { position: relative; scroll-margin-top: 68px; }
 .entry-text { font-size: 15px; line-height: var(--resume-line-height); color: #233449; overflow-wrap: anywhere; }
 .entry-text > :deep(*) { margin-block: 0; }
 .entry-text > :deep(* + *) { margin-block-start: 6px; }
@@ -222,11 +265,15 @@ async function save() {
 .entry-text :deep(.latex-thumbnail) { display: block; width: 100%; aspect-ratio: 210 / 297; object-fit: contain; }
 .entry-text :deep(.latex-thumbnail:not([src])) { visibility: hidden; }
 .entry-text :deep(pre) { overflow-x: auto; white-space: pre; }
-.entry-editor { height: 220px; min-width: 0; border: 1px solid #dce4ed; }
-.entry-editor :deep(.plate-body-editor), .entry-editor :deep(iframe) { min-height: 0; }
+.entry-editor { min-width: 0; }
+.entry-editor :deep(.plate-body-editor), .entry-editor :deep(iframe) { min-height: 0; background: transparent; }
+.entry-form-loading .entry-editor { position: absolute; inset: 0 0 auto; }
+.entry-form-loading .entry-editor :deep(iframe) { opacity: 0; }
+.entry-loading { margin-bottom: 6px; }
 .entry:focus-visible { outline: 2px solid var(--lane-color); outline-offset: 4px; }
 .entry-form { display: grid; gap: 6px; text-align: start; }
 .entry-dates, .entry-actions { display: flex; align-items: center; gap: 6px; }
+.entry-actions { flex-wrap: wrap; }
 .entry-form input, .entry-actions button { box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 7px; background: white; color: #233449; font: inherit; }
 .entry-form input { max-width: 125px; min-width: 0; width: 100%; }
 .entry-form button[type='submit'] { border-color: var(--lane-color); color: var(--lane-color); }

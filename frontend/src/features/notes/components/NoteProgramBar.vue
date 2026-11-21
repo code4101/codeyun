@@ -331,7 +331,8 @@ import {
   type NoteTimePointExpr,
   type NoteTimePointUnit
 } from '@/api/notes';
-import { getOrderedNodeStatuses, getOrderedNodeTypes, getOrderedNoteForms } from '@/features/notes/nodeConfig';
+import { getOrderedNodeTypes, getOrderedNoteForms } from '@/features/notes/nodeConfig';
+import { NOTE_PROGRESS_STATES } from '@/features/notes/noteProgress';
 
 type RuleTemplateValue =
   | 'all'
@@ -340,7 +341,7 @@ type RuleTemplateValue =
   | 'id'
   | 'primary_category'
   | 'note_form'
-  | 'lifecycle_stage'
+  | 'progress_state'
   | 'start_at'
   | 'updated_at'
   | 'weight'
@@ -416,7 +417,6 @@ const emptyTextValue = computed(() => props.emptyText || (props.hiddenLeadingRul
   ? '当前没有附加规则，当前视图会显示全部已加载结果。'
   : '当前没有附加规则，筛选链会从空结果开始。'));
 const orderedNodeTypes = computed(() => getOrderedNodeTypes());
-const orderedNodeStatuses = computed(() => getOrderedNodeStatuses());
 const orderedNoteForms = computed(() => getOrderedNoteForms());
 const getActualRuleIndex = (visibleIndex: number) => visibleRuleStartIndex.value + visibleIndex;
 
@@ -426,7 +426,7 @@ const ruleTemplates = computed<Array<{ value: RuleTemplateValue; label: string }
   ...(props.enableFullText ? [{ value: 'full_text' as const, label: '全文检索' }] : []),
   { value: 'primary_category', label: '分类匹配' },
   { value: 'note_form', label: '形态匹配' },
-  { value: 'lifecycle_stage', label: '阶段匹配' },
+  { value: 'progress_state', label: '进度状态' },
   { value: 'private_level', label: '私密值' },
   { value: 'start_at', label: '起始时间' },
   { value: 'updated_at', label: '更新时间' },
@@ -522,12 +522,12 @@ const createRuleFromTemplate = (template: RuleTemplateValue): NoteProgramRule =>
           value: ''
         }
       };
-    case 'lifecycle_stage':
+    case 'progress_state':
       return {
         action: 'include',
         matcher: {
           kind: 'field',
-          field: 'lifecycle_stage',
+          field: 'progress_state',
           op: 'eq',
           value: ''
         }
@@ -584,7 +584,7 @@ const getRuleTemplateValue = (rule: NoteProgramRule): RuleTemplateValue => {
     if (rule.matcher.field === 'title') return 'title_match';
     if (rule.matcher.field === 'node_type' || rule.matcher.field === 'primary_category') return 'primary_category';
     if (rule.matcher.field === 'note_form') return 'note_form';
-    if (rule.matcher.field === 'node_status' || rule.matcher.field === 'lifecycle_stage') return 'lifecycle_stage';
+    if (rule.matcher.field === 'progress_state') return 'progress_state';
     if (rule.matcher.field === 'start_at') return 'start_at';
     if (rule.matcher.field === 'updated_at') return 'updated_at';
     if (rule.matcher.field === 'private_level') return 'private_level';
@@ -651,8 +651,7 @@ const removeRule = (index: number) => {
 
 const normalizeMatcherField = (field: string | null | undefined) => {
   if (field === 'node_type') return 'primary_category';
-  if (field === 'node_status') return 'lifecycle_stage';
-  return field || 'lifecycle_stage';
+  return field || 'progress_state';
 };
 
 const getMatcherField = (rule: NoteProgramRule) => normalizeMatcherField(rule.matcher.field);
@@ -856,7 +855,7 @@ const getFieldEnumOptions = (field: string) => {
   if (field === 'note_form') {
     return orderedNoteForms.value.map(item => ({ value: item.id, label: item.label }));
   }
-  return orderedNodeStatuses.value.map(item => ({ value: item.id, label: item.label }));
+  return NOTE_PROGRESS_STATES.map(item => ({ ...item }));
 };
 
 const formatIdInput = (rule: NoteProgramRule) => (rule.matcher.ids || []).join(', ');

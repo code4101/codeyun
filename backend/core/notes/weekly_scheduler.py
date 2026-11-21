@@ -20,7 +20,6 @@ from backend.core.notes.refs import note_public_id
 from backend.core.notes.semantics import (
     NOTE_CATEGORY_DEFAULT,
     NOTE_FORM_DEFAULT,
-    NOTE_LIFECYCLE_STAGE_DEFAULT,
     NOTE_SCENE_DEFAULT,
     derive_legacy_semantics_from_taxonomy,
 )
@@ -378,7 +377,6 @@ def create_ruanyf_weekly_note(
         primary_category=NOTE_CATEGORY_DEFAULT,
         note_form=NOTE_FORM_DEFAULT,
         note_scene=NOTE_SCENE_DEFAULT,
-        lifecycle_stage=NOTE_LIFECYCLE_STAGE_DEFAULT,
     )
     now = time.time()
     source_url = issue.source_url
@@ -403,8 +401,6 @@ def create_ruanyf_weekly_note(
         note_form=taxonomy["note_form"],
         note_kind=taxonomy["note_kind"],
         note_scene=taxonomy["note_scene"],
-        node_status=taxonomy["node_status"],
-        lifecycle_stage=taxonomy["lifecycle_stage"],
         color=None,
         weight_mode=None,
         private_level=0,

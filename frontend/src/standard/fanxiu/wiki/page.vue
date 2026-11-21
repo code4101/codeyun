@@ -11,7 +11,6 @@ import type { EditableNotePatch } from '@/features/notes/noteAutoSave'
 import {
   NOTE_CATEGORY_DEFAULT,
   NOTE_FORM_DOCUMENT,
-  NOTE_LIFECYCLE_STAGE_DEFAULT,
   NOTE_SCENE_DEFAULT,
 } from '@/features/notes/noteSemantics'
 
@@ -4982,8 +4981,6 @@ function buildVirtualActivityNote(activity: FanxiuActivityCard): NoteNode {
     note_form: NOTE_FORM_DOCUMENT,
     note_kind: NOTE_SCENE_DEFAULT,
     note_scene: NOTE_SCENE_DEFAULT,
-    node_status: NOTE_LIFECYCLE_STAGE_DEFAULT,
-    lifecycle_stage: NOTE_LIFECYCLE_STAGE_DEFAULT,
     private_level: 0,
     custom_fields: buildActivityNoteCustomFields(activity),
     created_at: Date.now(),
@@ -5139,7 +5136,6 @@ async function saveActivityNote(note: NoteNode, patch: EditableNotePatch = {}) {
       typeof payload.weight === 'number' ? payload.weight : note.weight ?? 0,
       typeof payload.start_at === 'number' ? payload.start_at : note.start_at,
       note.node_type ?? 'note',
-      note.node_status ?? NOTE_LIFECYCLE_STAGE_DEFAULT,
       payload.custom_fields,
       typeof payload.private_level === 'number' ? payload.private_level : note.private_level ?? 0,
       payload.color ?? note.color ?? null,
@@ -5150,7 +5146,7 @@ async function saveActivityNote(note: NoteNode, patch: EditableNotePatch = {}) {
       note.primary_category ?? NOTE_CATEGORY_DEFAULT,
       NOTE_FORM_DOCUMENT,
       note.note_scene ?? NOTE_SCENE_DEFAULT,
-      note.lifecycle_stage ?? NOTE_LIFECYCLE_STAGE_DEFAULT,
+      payload.completion_progress_expr ?? null,
     )
     if (!created) throw new Error('创建活动笔记失败')
     activityNoteCache.set(activityId, created)

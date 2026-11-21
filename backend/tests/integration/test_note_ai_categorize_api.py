@@ -26,7 +26,6 @@ def _make_note(
     content="<p>测试内容。</p>",
     primary_category="general",
     note_form="note",
-    lifecycle_stage="idea",
     updated_at=1,
 ):
     return NoteNode(
@@ -42,8 +41,6 @@ def _make_note(
         note_form=note_form,
         note_kind="note",
         note_scene="note",
-        node_status=lifecycle_stage,
-        lifecycle_stage=lifecycle_stage,
         created_at=updated_at,
         updated_at=updated_at,
         start_at=updated_at,
@@ -65,8 +62,6 @@ def test_ai_categorize_note_updates_note_taxonomy(client, session, auth_user):
         note_form="note",
         note_kind="note",
         note_scene="note",
-        node_status="idea",
-        lifecycle_stage="idea",
         created_at=1,
         updated_at=1,
         start_at=1,
@@ -85,8 +80,6 @@ def test_ai_categorize_note_updates_note_taxonomy(client, session, auth_user):
         note_form="note",
         note_kind="note",
         note_scene="note",
-        node_status="doing",
-        lifecycle_stage="doing",
         created_at=2,
         updated_at=2,
         start_at=2,
@@ -105,8 +98,6 @@ def test_ai_categorize_note_updates_note_taxonomy(client, session, auth_user):
         note_form="document",
         note_kind="note",
         note_scene="note",
-        node_status="idea",
-        lifecycle_stage="idea",
         created_at=3,
         updated_at=3,
         start_at=3,
@@ -136,7 +127,7 @@ def test_ai_categorize_note_updates_note_taxonomy(client, session, auth_user):
         "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
-            "content": '{"primary_category":"custom_codeyun_general","note_form":"note","lifecycle_stage":"doing","reason":"这是 CodeYun 系统配置修复","confidence":0.96}',
+            "content": '{"primary_category":"custom_codeyun_general","note_form":"note","reason":"这是 CodeYun 系统配置修复","confidence":0.96}',
         },
     ) as mock_chat:
         response = client.post(
@@ -156,16 +147,13 @@ def test_ai_categorize_note_updates_note_taxonomy(client, session, auth_user):
     assert payload["note"]["primary_category"] == "custom_codeyun_general"
     assert payload["note"]["note_categories"] == [{"key": "custom_codeyun_general", "weight": 100}]
     assert payload["note"]["note_form"] == "note"
-    assert payload["note"]["lifecycle_stage"] == "doing"
+    assert "lifecycle_stage" not in payload["note"]
     assert payload["note"]["node_type"] == "custom_codeyun_general"
-    assert payload["note"]["node_status"] == "doing"
 
     session.refresh(note)
     assert note.primary_category == "custom_codeyun_general"
     assert note.note_categories == [{"key": "custom_codeyun_general", "weight": 100}]
-    assert note.lifecycle_stage == "doing"
     assert note.node_type == "custom_codeyun_general"
-    assert note.node_status == "doing"
 
     kwargs = mock_chat.call_args.kwargs
     assert kwargs["provider_id"] == "deepseek"
@@ -188,7 +176,6 @@ def test_ai_categorize_note_forces_fanxiu_for_zhenxie_title(client, session, aut
         auth_user.id,
         "日常镇邪任务模型",
         primary_category="custom_pyxllib",
-        lifecycle_stage="done",
     )
     session.add(
         AppSetting(
@@ -209,7 +196,7 @@ def test_ai_categorize_note_forces_fanxiu_for_zhenxie_title(client, session, aut
         "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
-            "content": '{"primary_category":"custom_pyxllib","note_form":"note","lifecycle_stage":"done"}',
+            "content": '{"primary_category":"custom_pyxllib","note_form":"note"}',
         },
     ) as mock_chat:
         response = client.post(
@@ -245,7 +232,6 @@ def test_ai_categorize_note_forces_fanxiu_for_runtime_business_title(
         auth_user.id,
         title,
         primary_category="custom_codeyun_note",
-        lifecycle_stage="done",
     )
     session.add(
         AppSetting(
@@ -266,7 +252,7 @@ def test_ai_categorize_note_forces_fanxiu_for_runtime_business_title(
         "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
-            "content": '{"primary_category":"custom_codeyun_note","note_form":"note","lifecycle_stage":"done"}',
+            "content": '{"primary_category":"custom_codeyun_note","note_form":"note"}',
         },
     ) as mock_chat:
         response = client.post(
@@ -316,7 +302,6 @@ def test_ai_categorize_diary_note_reaggregates_same_date_category(client, sessio
         "凡修 Kernel 调度器运行框架统一修复",
         content="<ol><li><span>行为树主线完成</span></li></ol><p><strong>来源</strong>：旧</p>",
         primary_category="legacy_fanxiu",
-        lifecycle_stage="done",
         updated_at=1,
     ), block_key="main", duration_seconds=3600, turn_count=6, thread_id="thread-main")
     target_note = _attach_diary_fields(_make_note(
@@ -325,7 +310,6 @@ def test_ai_categorize_diary_note_reaggregates_same_date_category(client, sessio
         "论道OCR切回GPU并提速96%",
         content="<ol><li><span>论道 OCR 切回 GPU</span></li></ol><p><strong>来源</strong>：旧</p>",
         primary_category="custom_codeyun_note",
-        lifecycle_stage="done",
         updated_at=2,
     ), block_key="target", duration_seconds=1200, turn_count=2, thread_id="thread-target")
     session.add(
@@ -348,7 +332,7 @@ def test_ai_categorize_diary_note_reaggregates_same_date_category(client, sessio
         "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
-            "content": '{"primary_category":"custom_codeyun_note","note_form":"note","lifecycle_stage":"done"}',
+            "content": '{"primary_category":"custom_codeyun_note","note_form":"note"}',
         },
     ):
         response = client.post(
@@ -384,7 +368,6 @@ def test_manual_diary_category_update_reaggregates_same_date_category(client, se
         "凡修主日记",
         content="<ol><li><span>凡修主线</span></li></ol>",
         primary_category="legacy_fanxiu",
-        lifecycle_stage="done",
         updated_at=1,
     ), block_key="main", duration_seconds=3600, turn_count=6, thread_id="thread-main")
     target_note = _attach_diary_fields(_make_note(
@@ -393,7 +376,6 @@ def test_manual_diary_category_update_reaggregates_same_date_category(client, se
         "动态插桩结果",
         content="<ol><li><span>动态插桩支线</span></li></ol>",
         primary_category="custom_codeyun_note",
-        lifecycle_stage="done",
         updated_at=2,
     ), block_key="target", duration_seconds=600, turn_count=1, thread_id="thread-target")
     session.add(main_note)
@@ -428,7 +410,6 @@ def test_ai_categorize_note_forces_zaohua_domain_over_codeyun_note(client, sessi
         auth_user.id,
         "造化仙缘天道插件",
         primary_category="custom_codeyun_note",
-        lifecycle_stage="done",
     )
     session.add(
         AppSetting(
@@ -450,7 +431,7 @@ def test_ai_categorize_note_forces_zaohua_domain_over_codeyun_note(client, sessi
         "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
-            "content": '{"primary_category":"custom_codeyun_note","note_form":"note","lifecycle_stage":"done"}',
+            "content": '{"primary_category":"custom_codeyun_note","note_form":"note"}',
         },
     ):
         response = client.post(
@@ -490,7 +471,6 @@ def test_ai_categorize_reference_samples_are_balanced_by_taxonomy_combo(client, 
             f"修复登录相关报错 {index}",
             primary_category="bug",
             note_form="note",
-            lifecycle_stage="doing",
             updated_at=100 + index,
         ))
     session.add(_make_note(
@@ -499,7 +479,6 @@ def test_ai_categorize_reference_samples_are_balanced_by_taxonomy_combo(client, 
         "登录模块技术方案",
         primary_category="project",
         note_form="document",
-        lifecycle_stage="idea",
         updated_at=1,
     ))
     session.commit()
@@ -508,7 +487,7 @@ def test_ai_categorize_reference_samples_are_balanced_by_taxonomy_combo(client, 
         "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
-            "content": '{"primary_category":"custom_codeyun_general","note_form":"note","lifecycle_stage":"doing"}',
+            "content": '{"primary_category":"custom_codeyun_general","note_form":"note"}',
         },
     ) as mock_chat:
         response = client.post(
@@ -552,7 +531,7 @@ def test_ai_categorize_note_filters_blocked_custom_category_labels(client, sessi
         "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
-            "content": '{"primary_category":"general","note_form":"note","lifecycle_stage":"idea"}',
+            "content": '{"primary_category":"general","note_form":"note"}',
         },
     ) as mock_chat:
         response = client.post(
@@ -584,8 +563,6 @@ def test_ai_categorize_note_rejects_unknown_category(client, session, auth_user)
         note_form="note",
         note_kind="note",
         note_scene="note",
-        node_status="idea",
-        lifecycle_stage="idea",
         created_at=1,
         updated_at=1,
         start_at=1,
@@ -598,7 +575,7 @@ def test_ai_categorize_note_rejects_unknown_category(client, session, auth_user)
         "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
-            "content": '{"primary_category":"unknown-category","note_form":"note","lifecycle_stage":"idea"}',
+            "content": '{"primary_category":"unknown-category","note_form":"note"}',
         },
     ):
         response = client.post(
@@ -622,7 +599,7 @@ def test_ai_categorize_note_rejects_blocked_builtin_category(client, session, au
         "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
-            "content": '{"primary_category":"task","note_form":"note","lifecycle_stage":"doing"}',
+            "content": '{"primary_category":"task","note_form":"note"}',
         },
     ):
         response = client.post(
@@ -648,8 +625,6 @@ def test_ai_categorize_note_requires_title_even_when_content_exists(client, sess
         note_form="note",
         note_kind="note",
         note_scene="note",
-        node_status="idea",
-        lifecycle_stage="idea",
         created_at=1,
         updated_at=1,
         start_at=1,

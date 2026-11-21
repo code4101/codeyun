@@ -172,14 +172,13 @@ def test_create_note_backfills_new_taxonomy_fields(client, auth_user):
             "content": "",
             "node_type": "doc",
             "note_types": [],
-            "node_status": "doing",
         },
     )
     assert response.status_code == 200
     payload = response.json()
     assert payload["note_form"] == "document"
     assert payload["note_scene"] == "note"
-    assert payload["lifecycle_stage"] == "doing"
+    assert "lifecycle_stage" not in payload
     assert payload["primary_category"] == "general"
     assert payload["note_categories"] == [{"key": "general", "weight": 100}]
 
@@ -191,12 +190,10 @@ def test_create_note_normalizes_explicit_empty_category_to_uncategorized(client,
             "title": "Empty Category Note",
             "content": "",
             "node_type": "note",
-            "node_status": "idea",
             "note_categories": [],
             "primary_category": None,
             "note_form": "note",
             "note_scene": "note",
-            "lifecycle_stage": "idea",
         },
     )
     assert response.status_code == 200
@@ -213,12 +210,10 @@ def test_update_note_form_preserves_uncategorized_default(client, auth_user):
             "title": "Empty Category Document",
             "content": "",
             "node_type": "note",
-            "node_status": "idea",
             "note_categories": [],
             "primary_category": None,
             "note_form": "note",
             "note_scene": "note",
-            "lifecycle_stage": "idea",
         },
     )
     assert create_response.status_code == 200
@@ -228,7 +223,6 @@ def test_update_note_form_preserves_uncategorized_default(client, auth_user):
         f"/api/notes/{created['id']}",
         json={
             "note_form": "document",
-            "lifecycle_stage": "idea",
         },
     )
     assert update_response.status_code == 200
@@ -245,12 +239,10 @@ def test_update_note_title_preserves_uncategorized_default(client, auth_user):
             "title": "Empty Category Note",
             "content": "",
             "node_type": "note",
-            "node_status": "idea",
             "note_categories": [],
             "primary_category": None,
             "note_form": "note",
             "note_scene": "note",
-            "lifecycle_stage": "idea",
         },
     )
     assert create_response.status_code == 200
@@ -304,7 +296,6 @@ def test_create_note_accepts_extended_note_forms(client, auth_user):
             "primary_category": "general",
             "note_form": "music",
             "note_scene": "note",
-            "lifecycle_stage": "idea",
         },
     )
     assert response.status_code == 200

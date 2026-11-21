@@ -38,7 +38,10 @@ def runtime_health(*, require_identity: bool = False) -> dict | None:
     service, otherwise different data-directory locks can spawn rival daemons.
     """
     try:
-        with httpx.Client(trust_env=False, timeout=1) as client:
+        # An admission probe gates real requests. Allow a busy worker time to
+        # answer without treating the delay as an unavailable or foreign core.
+        timeout = httpx.Timeout(5 if require_identity else 1, connect=1)
+        with httpx.Client(trust_env=False, timeout=timeout) as client:
             response = client.get(BASE + '/_runtime/health')
             response.raise_for_status()
             data = response.json()

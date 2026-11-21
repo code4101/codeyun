@@ -95,14 +95,20 @@ onBeforeUnmount(() => {
 /* With X:auto, the default Y:visible computes to auto. Dropdown geometry must
    never turn that into a second scrollbar or scroll the buttons out of view. */
 .horizontal-toolbar { display: flex; align-items: center; flex-wrap: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.horizontal-toolbar { --toolbar-scroll-thumb: color-mix(in srgb, var(--el-text-color-secondary, #909399) 50%, transparent); }
+@media (forced-colors: none) {
+  .horizontal-toolbar { scrollbar-color: var(--toolbar-scroll-thumb) transparent; }
+}
 /* Chromium gives standard scrollbar properties precedence over its pseudo-elements. */
 @supports selector(::-webkit-scrollbar) {
   @media (forced-colors: none) {
     .horizontal-toolbar { scrollbar-width: auto; scrollbar-color: auto; }
-    .horizontal-toolbar::-webkit-scrollbar { height: 6px; }
+    .horizontal-toolbar::-webkit-scrollbar { height: 4px; }
     .horizontal-toolbar::-webkit-scrollbar-button { display: none; }
     .horizontal-toolbar::-webkit-scrollbar-track { background: transparent; }
-    .horizontal-toolbar::-webkit-scrollbar-thumb { background: var(--el-text-color-secondary, #909399); border-radius: 3px; }
+    .horizontal-toolbar::-webkit-scrollbar-thumb { background: var(--toolbar-scroll-thumb); border-radius: 2px; }
+    .horizontal-toolbar::-webkit-scrollbar-thumb:hover,
+    .horizontal-toolbar::-webkit-scrollbar-thumb:active { background: var(--el-text-color-secondary, #909399); }
   }
 }
 .horizontal-toolbar > :deep(*) { flex-shrink: 0; }

@@ -11,7 +11,7 @@ import { imageUploadFailureMessage, uploadDataImage } from './rich-text/plateIma
  * whether this editor may invoke local agents at all. Without both the frame
  * shows conversations but offers no submit. */
 const props = defineProps<{ modelValue: string; readOnly?: boolean; contentKey?: string;
-  markdown?: boolean; autoFocus?: boolean; imagePreviews?: Record<string, string>; imageUploader?: (dataUrl: string) => Promise<string>;
+  markdown?: boolean; autoFocus?: boolean; hideToolbar?: boolean; imagePreviews?: Record<string, string>; imageUploader?: (dataUrl: string) => Promise<string>;
   submitDraft?: (submission: PlateDraftSubmission) => Promise<{ notice?: string } | void>; agentCapability?: () => Promise<boolean | null> }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; change: [value: string]; 'scoped-change': [key: string, value: string]; save: []; cancel: []; ready: [root: HTMLElement] }>()
 const frame = ref<HTMLIFrameElement>(), error = ref(''), presented = ref(false)
@@ -107,7 +107,7 @@ function load(content = props.modelValue) {
     lastContent = content
     latestLoads.set(props.contentKey ?? '', ++loadId)
     post('load', { ...body, readOnly: !!props.readOnly, contentKey: props.contentKey ?? '', loadId, focus,
-      baseUrl: props.markdown ? location.href : undefined })
+      baseUrl: props.markdown ? location.href : undefined, hideToolbar: props.hideToolbar })
     error.value = ''
   } catch (reason) { error.value = String(reason) }
 }

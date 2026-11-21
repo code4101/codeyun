@@ -165,7 +165,6 @@ def test_compact_calendar_summary_keeps_progress_and_priority_without_bulk_attri
     try:
         note = session.get(NoteNode, "n3")
         note.weight = 2
-        note.lifecycle_stage = "done"
         note.custom_fields = [["source_kind", "string", "week_group"], ["__completion_progress_expr", "string", "41/83"], ["bulk", "string", "x"*30000]]
         session.add(note); session.commit()
         request = _summary_request()

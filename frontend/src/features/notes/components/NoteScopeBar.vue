@@ -39,17 +39,17 @@
 
       <el-select
         v-if="showStatus"
-        :model-value="scopeValue.lifecycleStage"
-        placeholder="所有阶段"
+        :model-value="scopeValue.progressState"
+        placeholder="所有进度状态"
         clearable
         class="w-120"
-        @update:model-value="updateScope({ lifecycleStage: $event || '' })"
+        @update:model-value="updateScope({ progressState: $event || '' })"
       >
         <el-option
-          v-for="status in orderedNodeStatuses"
-          :key="status.id"
+          v-for="status in NOTE_PROGRESS_STATES"
+          :key="status.value"
           :label="status.label"
-          :value="status.id"
+          :value="status.value"
         />
       </el-select>
 
@@ -91,7 +91,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { createEmptyNoteScopeState, normalizeNoteScopeState, type NoteScopeState } from '@/api/notes';
-import { getNodeStatusConfig, getNodeTypeConfig, getOrderedNodeStatuses, getOrderedNodeTypes } from '@/features/notes/nodeConfig';
+import { getNodeTypeConfig, getOrderedNodeTypes } from '@/features/notes/nodeConfig';
+import { NOTE_PROGRESS_STATES } from '@/features/notes/noteProgress';
 
 const props = withDefaults(defineProps<{
   modelValue?: NoteScopeState | null;
@@ -124,7 +125,6 @@ const emit = defineEmits<{
 }>();
 
 const orderedNodeTypes = computed(() => getOrderedNodeTypes());
-const orderedNodeStatuses = computed(() => getOrderedNodeStatuses());
 
 const scopeValue = computed(() => normalizeNoteScopeState(props.modelValue ?? createEmptyNoteScopeState()));
 
@@ -152,8 +152,8 @@ const activeTags = computed(() => {
   if (value.primaryCategory) {
     tags.push({ key: 'type', label: `分类: ${getNodeTypeConfig(value.primaryCategory).label}`, type: 'success' });
   }
-  if (value.lifecycleStage) {
-    tags.push({ key: 'status', label: `阶段: ${getNodeStatusConfig(value.lifecycleStage).label}`, type: 'warning' });
+  if (value.progressState) {
+    tags.push({ key: 'status', label: `进度: ${NOTE_PROGRESS_STATES.find(state => state.value === value.progressState)?.label ?? value.progressState}`, type: 'warning' });
   }
   if (value.startRange.length === 2) {
     tags.push({ key: 'start', label: `起始: ${formatRange(value.startRange)}`, type: 'info' });

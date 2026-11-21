@@ -1,5 +1,6 @@
 from backend.migrations.manager import v16_migrate_note_weight_levels, v17_add_note_semantics_fields, v18_add_note_types, v19_add_note_taxonomy_fields, v20_repair_note_category_drift, v21_merge_predone_into_done
 from backend.models import AppSetting, NoteNode
+from sqlalchemy import text
 
 
 def make_note(note_id: str, weight: int, node_type: str = "note") -> NoteNode:
@@ -10,7 +11,6 @@ def make_note(note_id: str, weight: int, node_type: str = "note") -> NoteNode:
         content="",
         weight=weight,
         node_type=node_type,
-        node_status="idea",
         private_level=0,
         custom_fields=[],
         created_at=100.0,
@@ -75,9 +75,10 @@ def test_v19_backfills_note_taxonomy_from_legacy_fields(session):
     note = make_note("note-taxonomy", 0, node_type="doc")
     note.note_types = [{"key": "doc", "weight": 100}]
     note.note_kind = "note"
-    note.node_status = "doing"
     session.add(note)
     session.commit()
+    session.execute(text("ALTER TABLE notenode ADD COLUMN node_status TEXT"))
+    session.execute(text("UPDATE notenode SET node_status = 'doing' WHERE id = :id"), {"id": note.id})
 
     v19_add_note_taxonomy_fields(session)
 
@@ -87,7 +88,7 @@ def test_v19_backfills_note_taxonomy_from_legacy_fields(session):
     assert migrated.primary_category == "general"
     assert migrated.note_form == "document"
     assert migrated.note_scene == "note"
-    assert migrated.lifecycle_stage == "doing"
+    assert session.execute(text("SELECT lifecycle_stage FROM notenode WHERE id = :id"), {"id": note.id}).scalar_one() == "doing"
 
 
 def test_v20_repairs_primary_category_drift_and_general_label(session):
@@ -97,7 +98,8 @@ def test_v20_repairs_primary_category_drift_and_general_label(session):
     note.primary_category = "general"
     note.note_form = "note"
     note.note_scene = "note"
-    note.lifecycle_stage = "todo"
+    session.execute(text("ALTER TABLE notenode ADD COLUMN lifecycle_stage TEXT DEFAULT 'todo'"))
+    session.execute(text("ALTER TABLE notenode ADD COLUMN node_status TEXT DEFAULT 'todo'"))
     session.add(note)
 
     palette = AppSetting(
@@ -127,8 +129,8 @@ def test_v20_repairs_primary_category_drift_and_general_label(session):
 
 def test_v21_merges_predone_into_done(session):
     note = make_note("note-predone", 0, node_type="task")
-    note.node_status = "predone"
-    note.lifecycle_stage = "predone"
+    session.execute(text("ALTER TABLE notenode ADD COLUMN lifecycle_stage TEXT DEFAULT 'predone'"))
+    session.execute(text("ALTER TABLE notenode ADD COLUMN node_status TEXT DEFAULT 'predone'"))
     session.add(note)
     session.commit()
 
@@ -136,5 +138,4 @@ def test_v21_merges_predone_into_done(session):
 
     migrated = session.get(NoteNode, note.id)
     assert migrated is not None
-    assert migrated.node_status == "done"
-    assert migrated.lifecycle_stage == "done"
+    assert session.execute(text("SELECT node_status, lifecycle_stage FROM notenode WHERE id = :id"), {"id": note.id}).one() == ("done", "done")

@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, Literal, Optio
 from backend.models import NoteEdge, NoteNode
 from backend.core.notes.refs import note_public_id, note_ref_aliases
 from backend.core.notes.progress import is_note_system_custom_field_key
-from backend.core.notes.semantics import NOTE_LIFECYCLE_STAGE_DEFAULT, normalize_lifecycle_stage
+from backend.core.notes.progress import PROGRESS_QUERY_FIELDS, get_note_progress_query_value
 
 Predicate = Callable[["NoteVisit"], bool]
 TransitionFilter = Callable[["NoteVisit", NoteEdge, "NoteVisit"], bool]
@@ -95,6 +95,8 @@ def _get_note_full_text(note: NoteNode) -> str:
 
 
 def _get_note_value(note: NoteNode, field_name: str) -> Any:
+    if field_name in PROGRESS_QUERY_FIELDS:
+        return get_note_progress_query_value(note.custom_fields, field_name)
     if field_name.startswith("custom_fields."):
         key = field_name.split(".", 1)[1]
         custom_fields = note.custom_fields or []
@@ -107,8 +109,6 @@ def _get_note_value(note: NoteNode, field_name: str) -> Any:
         return None
 
     value = getattr(note, field_name, None)
-    if field_name in {"lifecycle_stage", "node_status"}:
-        return normalize_lifecycle_stage(value, default=NOTE_LIFECYCLE_STAGE_DEFAULT)
     return value
 
 
@@ -410,12 +410,6 @@ class NoteFilterFactory:
     ) -> Predicate:
         normalized_value = value
         normalized_values = list(values or [])
-        if field_name in {"lifecycle_stage", "node_status"}:
-            normalized_value = normalize_lifecycle_stage(value, default=NOTE_LIFECYCLE_STAGE_DEFAULT) if value is not None else None
-            normalized_values = [
-                normalize_lifecycle_stage(item, default=NOTE_LIFECYCLE_STAGE_DEFAULT)
-                for item in normalized_values
-            ]
         return lambda visit: _matches_value(
             _get_note_value(visit.node, field_name),
             op,

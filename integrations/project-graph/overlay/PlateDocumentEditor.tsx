@@ -1,7 +1,7 @@
 import { BasicBlocksKit } from "@/components/editor/plugins/basic-blocks-kit";
 import { BasicMarksKit } from "@/components/editor/plugins/basic-marks-kit";
 import { CodeBlockKit } from "@/components/editor/plugins/code-block-kit";
-import { BodyImageKit, BodyToolbarKit, MarkdownBodyToolbarKit } from './plateImageKit';
+import { BodyImageKit, BodyToolbarKit, MarkdownBodyToolbarKit, ImageFeedbackKit } from './plateImageKit';
 import { FloatingToolbarKit } from "@/components/editor/plugins/floating-toolbar-kit";
 import { FontKit } from "@/components/editor/plugins/font-kit";
 import { LinkKit } from "@/components/editor/plugins/link-kit";
@@ -50,14 +50,13 @@ const BodyLinkKit = LinkKit.map(plugin => plugin.configure({
 /** Shared body editor: no project, node identity, filesystem or save queue.
  * Both PG nodes and Notes supply their own content and persistence callbacks.
  * Reuses upstream plugin kits; verify this small composition when upgrading PG. */
-export default function PlateDocumentEditor({ value, onChange, readOnly = false, onReady, markdown = false }: {
-  value: Value | string; onChange: (value: Value) => void; readOnly?: boolean; markdown?: boolean;
+export default function PlateDocumentEditor({ value, onChange, readOnly = false, onReady, markdown = false, hideToolbar = false }: {
+  value: Value | string; onChange: (value: Value) => void; readOnly?: boolean; markdown?: boolean; hideToolbar?: boolean;
   onReady?: (getValue: () => Value, organize: () => { changed: boolean; organized: number; skipped: number }, getMarkdown: () => string, waitForImages: () => Promise<void>) => void;
 }) {
   const editor = usePlateEditor({
     plugins: [
-      ...FloatingToolbarKit,
-      ...(markdown ? MarkdownBodyToolbarKit : BodyToolbarKit),
+      ...(hideToolbar ? ImageFeedbackKit : [...FloatingToolbarKit, ...(markdown ? MarkdownBodyToolbarKit : BodyToolbarKit)]),
       ...BodyImageKit,
       ...(markdown ? [] : [...CollapseKit, ...ConversationKit]),
       // Upstream insert/convert toolbar transforms call withoutSuggestions,

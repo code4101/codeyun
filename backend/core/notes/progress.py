@@ -3,12 +3,14 @@ from __future__ import annotations
 import ast
 import math
 import re
+from dataclasses import dataclass
 from typing import Any
 
 NOTE_COMPLETION_PROGRESS_EXPR_FIELD = "__completion_progress_expr"
 
-_PERCENT_TOKEN_RE = re.compile(r"(?P<number>(?:\d+(?:\.\d*)?)|(?:\.\d+))\s*%")
-_DEFAULT_FULL_PROGRESS_RE = re.compile(r"^(?:1(?:\.0+)?|100(?:\.0+)?%)$")
+_PROGRESS_NUMBER = r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+_PERCENT_OPERAND_RE = re.compile(rf"(?P<operand>{_PROGRESS_NUMBER}|\))\s*$")
+PROGRESS_QUERY_FIELDS = {"progress_state", "completion_progress", "completion_progress_expr"}
 
 
 def is_note_system_custom_field_key(key: Any) -> bool:
@@ -23,7 +25,26 @@ def normalize_completion_progress_expr(value: Any) -> str | None:
 
 
 def _replace_percent_tokens(text: str) -> str:
-    return _PERCENT_TOKEN_RE.sub(lambda match: f"({match.group('number')}/100)", text)
+    while "%" in text:
+        i = text.index("%")
+        match = _PERCENT_OPERAND_RE.search(text[:i])
+        if match is None:
+            raise ValueError("Percent requires a numeric operand")
+        start = match.start()
+        if text[start] == ")":
+            depth = 0
+            for j in range(start, -1, -1):
+                if text[j] == ")":
+                    depth += 1
+                elif text[j] == "(":
+                    depth -= 1
+                    if not depth:
+                        start = j
+                        break
+            else:
+                raise ValueError("Unbalanced percent operand")
+        text = f"{text[:start]}({text[start:i]}/100){text[i + 1:]}"
+    return text
 
 
 def _eval_numeric_expression(node: ast.AST) -> float:
@@ -34,9 +55,6 @@ def _eval_numeric_expression(node: ast.AST) -> float:
         if isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
             return float(node.value)
         raise ValueError("Only numeric constants are allowed")
-
-    if isinstance(node, ast.Num):
-        return float(node.n)
 
     if isinstance(node, ast.UnaryOp):
         operand = _eval_numeric_expression(node.operand)
@@ -65,36 +83,51 @@ def _eval_numeric_expression(node: ast.AST) -> float:
     raise ValueError("Unsupported expression")
 
 
-def evaluate_completion_progress_expr(value: Any) -> float | None:
-    text = normalize_completion_progress_expr(value)
-    if not text:
-        return None
+@dataclass(frozen=True)
+class NoteProgress:
+    kind: str
+    ratio: float | None = None
+    discarded: bool = False
+
+    @property
+    def state(self) -> str:
+        return "discarded" if self.discarded else self.kind
+
+
+def parse_note_progress(value: Any) -> NoteProgress:
+    """Decode the saved expression without rounding away its special values."""
+    text = normalize_completion_progress_expr(value) or ""
+    discarded = text.lower().endswith("x")
+    expr = text[:-1].rstrip() if discarded else text
+    if not expr:
+        return NoteProgress("note", discarded=discarded)
+    if expr == "-0":
+        return NoteProgress("idea", discarded=discarded)
+    if expr == "0":
+        return NoteProgress("todo", discarded=discarded)
+    if not re.fullmatch(r"[0-9.eE+*/()%\s-]+", expr) or re.search(r"%\s*%", expr):
+        return NoteProgress("invalid")
 
     try:
-        parsed = ast.parse(_replace_percent_tokens(text), mode="eval")
+        parsed = ast.parse(_replace_percent_tokens(expr), mode="eval")
         result = _eval_numeric_expression(parsed)
-    except Exception:
-        return None
-
-    if not math.isfinite(result):
-        return None
-
-    return max(0.0, min(1.0, float(result)))
+        if math.isfinite(result):
+            return NoteProgress("ratio", float(result), discarded)
+    except (ValueError, ArithmeticError, SyntaxError, RecursionError):
+        pass
+    return NoteProgress("invalid")
 
 
-def is_default_full_completion_progress_expr(value: Any) -> bool:
-    """Return whether an explicit expression only repeats the done-stage default."""
-    text = normalize_completion_progress_expr(value)
-    return bool(text and _DEFAULT_FULL_PROGRESS_RE.fullmatch(re.sub(r"\s+", "", text)))
+def evaluate_completion_progress_expr(value: Any) -> float | None:
+    return parse_note_progress(value).ratio
 
 
-def resolve_completion_progress(lifecycle_stage: Any, expr: Any) -> float | None:
-    """Resolve effective progress; a done note without an expression is complete."""
-    explicit = evaluate_completion_progress_expr(expr)
-    if explicit is not None:
-        return explicit
-    normalized_stage = str(lifecycle_stage or "").strip().lower()
-    return 1.0 if normalized_stage in {"done", "predone"} else None
+def get_note_progress_query_value(custom_fields: Any, field: str) -> Any:
+    expr = get_completion_progress_expr(custom_fields)
+    if field == "completion_progress_expr":
+        return expr
+    parsed = parse_note_progress(expr)
+    return parsed.state if field == "progress_state" else parsed.ratio
 
 
 def get_custom_field_value(custom_fields: Any, key: str) -> Any:

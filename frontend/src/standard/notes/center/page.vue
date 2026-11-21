@@ -29,6 +29,40 @@
             <input v-model="calendarNodeStyles[item.key]" type="checkbox" />{{ item.label }}
           </label>
         </div>
+        <div class="diary-setting weight-style-starts" role="group" aria-label="权重样式起始级">
+          <span>权重样式起始级</span>
+          <label v-for="view in calendarWeightStyleViews" :key="view.value" class="diary-style-option">
+            {{ view.label }}
+            <input type="number" min="0" step="1" :aria-label="`${view.label}视图权重样式起始级`"
+              :value="weightStyleStarts[view.value]" @change="setWeightStyleStart(view.value, $event)"
+              @keydown.enter="($event.target as HTMLInputElement).blur()" />
+          </label>
+        </div>
+        <div class="day-sort" role="group" aria-label="月历每日排序">
+          <div class="day-sort-title">每日排序</div>
+          <div v-for="(rule, index) in daySortRules" :key="rule.field" class="day-sort-rule"
+            @dragover.prevent @drop.prevent="dropDaySortRule(index)">
+            <button v-if="daySortRules.length > 1" class="day-sort-grip" type="button" draggable="true"
+              :aria-label="`调整${index + 1}号排序规则的优先级`" title="拖动调整优先级，也可用方向键"
+              @dragstart="startDaySortDrag($event, index)" @dragend="draggedDaySortRule = null"
+              @keydown.up.prevent="moveDaySortRule(index, index - 1)"
+              @keydown.down.prevent="moveDaySortRule(index, index + 1)">⠿</button>
+            <select v-model="rule.field" :aria-label="`排序字段 ${index + 1}`">
+              <option v-for="option in calendarDaySortFields" :key="option.field" :value="option.field"
+                :disabled="daySortRules.some(other => other !== rule && other.field === option.field)">{{ option.label }}</option>
+            </select>
+            <select v-model="rule.direction" :aria-label="`排序方向 ${index + 1}`">
+              <option value="asc">升序</option>
+              <option value="desc">降序</option>
+            </select>
+            <button v-if="daySortRules.length > 1" type="button" :aria-label="`移除排序规则 ${index + 1}`"
+              @click="daySortRules.splice(index, 1)">×</button>
+          </div>
+          <div class="day-sort-actions">
+            <button v-if="daySortRules.length < calendarDaySortFields.length" type="button" @click="addDaySortRule">＋ 添加规则</button>
+            <button type="button" @click="daySortRules = defaultCalendarDaySort()">恢复默认</button>
+          </div>
+        </div>
       </template>
       <div v-for="tab in mountedTabs" v-show="activeTabId === tab.id" :key="tab.id"
         class="notes-view" role="tabpanel" :aria-label="tab.label">
@@ -56,6 +90,8 @@ import { NOTE_VIEW_CATALOG, noteWorkspaceOwner, noteWorkspaceStorageKey } from '
 import { markBootPerf, markBootPerfAsync } from '@/utils/bootPerf';
 import { asyncWorkspaceComponent } from './asyncWorkspaceComponent';
 import { DEFAULT_COMPACT_DAY_ROWS, MAX_COMPACT_DAY_ROWS, normalizeCompactDayRows } from './compactCalendarLayout';
+import { calendarWeightStyleViews, normalizeCalendarWeightStyleStarts, type CalendarScale } from './calendarWeightStyle';
+import { calendarDaySortFields, defaultCalendarDaySort, normalizeCalendarDaySort } from './calendarDaySort';
 
 const StarNotes = asyncWorkspaceComponent(() => import('./StarNotes.vue'), '星系视图');
 const TimelineNotes = asyncWorkspaceComponent(() => import('./TimelineNotes.vue'), '时间轴视图');
@@ -100,10 +136,10 @@ function setCompactDayRows(event: Event) {
 const calendarStyleOptions = [
   { key: 'category', label: '分类' },
   { key: 'form', label: '形态' },
-  { key: 'stage', label: '阶段' },
+  { key: 'progress', label: '进度' },
 ] as const;
 const calendarNodeStylesKey = `codeyun.notes-center.node-styles.v1:${workspaceOwner}`;
-const calendarNodeStyles = ref({ category: true, form: true, stage: true });
+const calendarNodeStyles = ref({ category: true, form: true, progress: true });
 try {
   const saved = JSON.parse(localStorage.getItem(calendarNodeStylesKey) ?? 'null');
   for (const { key } of calendarStyleOptions) calendarNodeStyles.value[key] = saved?.[key] !== false;
@@ -111,6 +147,51 @@ try {
 watch(calendarNodeStyles, styles => {
   try { localStorage.setItem(calendarNodeStylesKey, JSON.stringify(styles)); } catch { /* Storage is optional. */ }
 }, { deep: true });
+
+const weightStyleStartsKey = `codeyun.notes-center.weight-style-starts.v1:${workspaceOwner}`;
+const weightStyleStarts = ref(normalizeCalendarWeightStyleStarts());
+try { weightStyleStarts.value = normalizeCalendarWeightStyleStarts(JSON.parse(localStorage.getItem(weightStyleStartsKey) ?? 'null')); }
+catch { /* Storage is optional. */ }
+function setWeightStyleStart(view: CalendarScale, event: Event) {
+  const input = event.target as HTMLInputElement;
+  const value = input.valueAsNumber;
+  if (Number.isSafeInteger(value) && value >= 0) {
+    weightStyleStarts.value[view] = value;
+    try { localStorage.setItem(weightStyleStartsKey, JSON.stringify(weightStyleStarts.value)); } catch { /* Storage is optional. */ }
+  }
+  input.value = String(weightStyleStarts.value[view]);
+}
+
+const daySortKey = `codeyun.notes-center.day-sort.v1:${workspaceOwner}`;
+const daySortRules = ref(defaultCalendarDaySort());
+try { daySortRules.value = normalizeCalendarDaySort(JSON.parse(localStorage.getItem(daySortKey) ?? 'null')); }
+catch { /* Storage is optional. */ }
+watch(daySortRules, rules => {
+  try { localStorage.setItem(daySortKey, JSON.stringify(rules)); } catch { /* Storage is optional. */ }
+}, { deep: true });
+
+const draggedDaySortRule = ref<number | null>(null);
+function addDaySortRule() {
+  const option = calendarDaySortFields.find(({ field }) => !daySortRules.value.some(rule => rule.field === field));
+  if (option) daySortRules.value.push({ field: option.field, direction: 'asc' });
+}
+function moveDaySortRule(from: number, to: number) {
+  const rules = daySortRules.value;
+  if (from === to || !rules[from] || !rules[to]) return;
+  const [rule] = rules.splice(from, 1);
+  rules.splice(to, 0, rule!);
+}
+function startDaySortDrag(event: DragEvent, index: number) {
+  draggedDaySortRule.value = index;
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', String(index));
+  }
+}
+function dropDaySortRule(index: number) {
+  if (draggedDaySortRule.value !== null) moveDaySortRule(draggedDaySortRule.value, index);
+  draggedDaySortRule.value = null;
+}
 
 noteStore.restoreWorkspace(noteWorkspaceStorageKey(workspaceOwner), typeof route.query.tab === 'string' ? route.query.tab : 'calendar');
 const availableViews = NOTE_VIEW_CATALOG;
@@ -121,11 +202,11 @@ const dockKey = `codeyun.notes-center.workspace.v2:${workspaceOwner}`;
 let hasSavedLayout = false;
 try { hasSavedLayout = Boolean(localStorage.getItem(dockKey)); } catch { /* Storage is optional. */ }
 const dock = useDockLayout(dockKey, [
-  { id: 'views', title: '打开视图', icon: 'calendar', position: 'left' },
-  { id: 'filters', title: '筛选', icon: 'search', position: 'right' },
+  { id: 'views', title: '打开视图', icon: 'view-grid', position: 'left' },
+  { id: 'filters', title: '筛选', icon: 'filter', position: 'right' },
   { id: 'details', title: '节点正文', icon: 'document', position: 'right' },
-  { id: 'node-tools', title: '节点工具', icon: 'settings', position: 'right' },
-  { id: 'diary-settings', title: '星图日记设置', icon: 'calendar', position: 'right' },
+  { id: 'node-tools', title: '节点工具', icon: 'wrench', position: 'right' },
+  { id: 'diary-settings', title: '星图日记设置', icon: 'settings', position: 'right' },
 ]);
 if (!hasSavedLayout) dock.resize('right', 460);
 const filterTarget = ref<HTMLElement | null>(null);
@@ -193,6 +274,8 @@ const getTabProps = (tab: TabState) => {
       workbench: true,
       compactDayRows: compactDayRows.value,
       nodeStyles: calendarNodeStyles.value,
+      weightStyleStarts: weightStyleStarts.value,
+      daySortRules: daySortRules.value,
       filterTarget: filterTarget.value,
       dataFilterRules: excludeWechatDailyRules,
       fixedViewFilterRules: excludeWechatDailyRules,
@@ -254,10 +337,18 @@ watch(activeTabId, id => {
 .notes-center :deep(.year-more) { height: 22px; min-height: 22px; line-height: 1.4; font-size: 11px; }
 .calendar-filter-tool { padding: 8px; min-width: 0; }
 .diary-setting { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; font-size: 12px; }
-.diary-setting > input { box-sizing: border-box; width: 4em; padding: 4px 6px; border: 1px solid var(--reader-border); border-radius: 4px; background: var(--reader-content); color: var(--reader-text); font: inherit; appearance: textfield; }
+.diary-setting > input, .weight-style-starts input { box-sizing: border-box; width: 4em; padding: 4px 6px; border: 1px solid var(--reader-border); border-radius: 4px; background: var(--reader-content); color: var(--reader-text); font: inherit; appearance: textfield; }
 .diary-style-option { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .diary-style-option > input { margin: 0; }
-.diary-setting > input::-webkit-inner-spin-button { appearance: none; }
+.day-sort { margin: 0 8px; padding: 8px 0; border-top: 1px solid var(--reader-border); font-size: 12px; }
+.day-sort-title { font-weight: 600; margin-bottom: 6px; }
+.day-sort-rule, .day-sort-actions { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+.day-sort select, .day-sort button { padding: 2px 4px; border: 1px solid var(--reader-border); border-radius: 4px; background: var(--reader-content); color: var(--reader-text); font: inherit; }
+.day-sort select { min-width: 0; }
+.day-sort button { cursor: pointer; }
+.day-sort .day-sort-grip { cursor: grab; }
+.weight-style-starts input { width: 3.2em; }
+.diary-setting > input::-webkit-inner-spin-button, .weight-style-starts input::-webkit-inner-spin-button { appearance: none; }
 .view-launcher { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
 .view-launcher > button { text-align: left; padding: 8px 12px; border: 0; border-radius: 4px; background: transparent; color: var(--reader-text); font: inherit; cursor: pointer; }
 .view-launcher > button:hover { background: var(--reader-hover); color: var(--reader-active-text); }

@@ -16,7 +16,7 @@ def make_note(
     content: str = "",
     start_at: float,
     updated_at: float,
-    node_status: str = "idea",
+    progress: str | None = None,
     node_type: str = "note",
     private_level: int = 0,
     custom_fields=None,
@@ -29,9 +29,8 @@ def make_note(
         content=content,
         weight=100,
         node_type=node_type,
-        node_status=node_status,
         private_level=private_level,
-        custom_fields=custom_fields or [],
+        custom_fields=[*(custom_fields or []), *([] if progress is None else [["__completion_progress_expr", "string", progress]])],
         created_at=start_at,
         updated_at=updated_at,
         start_at=start_at,
@@ -71,8 +70,8 @@ def year_start_timestamp(offset: int) -> float:
 
 def test_query_program_scan_supports_ordered_reinclude(client, session, auth_user):
     session.add(make_note(auth_user, "note-open", "Open", start_at=100.0, updated_at=100.0))
-    session.add(make_note(auth_user, "note-done", "Done", start_at=100.0, updated_at=200.0, node_status="done"))
-    session.add(make_note(auth_user, "note-rescue", "Rescue", start_at=100.0, updated_at=300.0, node_status="done"))
+    session.add(make_note(auth_user, "note-done", "Done", start_at=100.0, updated_at=200.0, progress="100%"))
+    session.add(make_note(auth_user, "note-rescue", "Rescue", start_at=100.0, updated_at=300.0, progress="100%"))
     session.commit()
 
     response = client.post(
@@ -86,7 +85,7 @@ def test_query_program_scan_supports_ordered_reinclude(client, session, auth_use
                         {"action": "include", "matcher": {"kind": "all"}},
                         {
                             "action": "exclude",
-                            "matcher": {"kind": "field", "field": "node_status", "op": "eq", "value": "done"},
+                            "matcher": {"kind": "field", "field": "progress_state", "op": "eq", "value": "ratio"},
                         },
                         {"action": "include", "matcher": {"kind": "id", "ids": [_numeric_note_id("note-rescue")] }},
                     ],

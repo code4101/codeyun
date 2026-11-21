@@ -1,3 +1,4 @@
+from backend.core.notes.progress import get_completion_progress_expr
 import uuid
 
 from sqlmodel import select
@@ -33,7 +34,6 @@ def test_fanxiu_char_put_returns_valid_note_read(client, session):
                 "note_types": [{"key": "memo", "weight": 100}],
                 "node_type": "memo",
                 "note_kind": "fanxiu_char",
-                "node_status": "idea",
                 "weight_mode": "linear",
             },
         )
@@ -62,7 +62,6 @@ def test_fanxiu_char_put_updates_existing_note_and_preserves_custom_fields(clien
         node_type=FANXIU_CHAR_TYPE,
         note_types=[{"key": FANXIU_CHAR_TYPE, "weight": 100}],
         note_kind=FANXIU_CHAR_KIND,
-        node_status="idea",
         weight_mode=NOTE_WEIGHT_MODE_LINEAR,
         custom_fields=[["旧字段", "text", "保留"]],
         history=[],
@@ -82,7 +81,7 @@ def test_fanxiu_char_put_updates_existing_note_and_preserves_custom_fields(clien
                 "content": "<p>更新角色内容</p>",
                 "weight": 9,
                 "start_at": 200.0,
-                "node_status": "done",
+                "completion_progress_expr": "100%",
                 "color": "#FF00AA",
                 "custom_fields": [["新字段", "text", "不会写入"]],
             },
@@ -97,9 +96,9 @@ def test_fanxiu_char_put_updates_existing_note_and_preserves_custom_fields(clien
     assert payload["content"] == "<p>更新角色内容</p>"
     assert payload["weight"] == 9
     assert payload["start_at"] == 200.0
-    assert payload["node_status"] == "done"
+    assert payload["completion_progress_expr"] == "100%"
     assert payload["color"] == "#FF00AA"
-    assert payload["custom_fields"] == [["旧字段", "text", "保留"]]
+    assert payload["custom_fields"] == [["旧字段", "text", "保留"], ["__completion_progress_expr", "string", "100%"]]
 
     session.refresh(existing_note)
     assert existing_note.content == "<p>更新角色内容</p>"
@@ -107,11 +106,11 @@ def test_fanxiu_char_put_updates_existing_note_and_preserves_custom_fields(clien
     assert existing_note.start_at == 200.0
     assert existing_note.note_kind == FANXIU_CHAR_KIND
     assert existing_note.weight_mode == NOTE_WEIGHT_MODE_LINEAR
-    assert existing_note.node_status == "done"
+    assert get_completion_progress_expr(existing_note.custom_fields) == "100%"
     assert existing_note.color == "#FF00AA"
     assert existing_note.node_type == FANXIU_CHAR_TYPE
     assert existing_note.note_types == [{"key": FANXIU_CHAR_TYPE, "weight": 100}]
-    assert existing_note.custom_fields == [["旧字段", "text", "保留"]]
+    assert existing_note.custom_fields == [["旧字段", "text", "保留"], ["__completion_progress_expr", "string", "100%"]]
 
 
 def test_fanxiu_chars_list_migrates_legacy_note(client, session):
@@ -124,7 +123,6 @@ def test_fanxiu_chars_list_migrates_legacy_note(client, session):
         weight=7,
         node_type="note",
         note_kind="note",
-        node_status="idea",
         weight_mode=None,
         custom_fields={},
         history=[],
@@ -161,7 +159,6 @@ def test_fanxiu_chars_list_prefers_content_duplicate(client, session):
         weight=3,
         node_type=FANXIU_CHAR_TYPE,
         note_kind=FANXIU_CHAR_KIND,
-        node_status="idea",
         weight_mode=NOTE_WEIGHT_MODE_LINEAR,
         custom_fields=[],
         history=[],
@@ -177,7 +174,6 @@ def test_fanxiu_chars_list_prefers_content_duplicate(client, session):
         weight=0,
         node_type=FANXIU_CHAR_TYPE,
         note_kind=FANXIU_CHAR_KIND,
-        node_status="idea",
         weight_mode=NOTE_WEIGHT_MODE_LINEAR,
         custom_fields=[],
         history=[],
@@ -218,7 +214,6 @@ def test_fanxiu_chars_list_retargets_edges_when_merging_duplicate(client, sessio
         weight=0,
         node_type=FANXIU_CHAR_TYPE,
         note_kind=FANXIU_CHAR_KIND,
-        node_status="idea",
         weight_mode=NOTE_WEIGHT_MODE_LINEAR,
         custom_fields=[],
         history=[],
@@ -234,7 +229,6 @@ def test_fanxiu_chars_list_retargets_edges_when_merging_duplicate(client, sessio
         weight=0,
         node_type=FANXIU_CHAR_TYPE,
         note_kind=FANXIU_CHAR_KIND,
-        node_status="idea",
         weight_mode=NOTE_WEIGHT_MODE_LINEAR,
         custom_fields=[],
         history=[],
@@ -250,7 +244,6 @@ def test_fanxiu_chars_list_retargets_edges_when_merging_duplicate(client, sessio
         weight=0,
         node_type="note",
         note_kind="note",
-        node_status="idea",
         custom_fields=[],
         history=[],
         created_at=300.0,
@@ -290,7 +283,6 @@ def test_fanxiu_read_char_merges_legacy_data_into_existing_stub(client, session)
         weight=0,
         node_type=FANXIU_CHAR_TYPE,
         note_kind=FANXIU_CHAR_KIND,
-        node_status="idea",
         weight_mode=NOTE_WEIGHT_MODE_LINEAR,
         custom_fields=[],
         history=[],
@@ -306,7 +298,6 @@ def test_fanxiu_read_char_merges_legacy_data_into_existing_stub(client, session)
         weight=9,
         node_type="note",
         note_kind="note",
-        node_status="idea",
         weight_mode=None,
         custom_fields={},
         history=[],

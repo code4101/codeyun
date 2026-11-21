@@ -20,14 +20,12 @@ from backend.core.notes.semantics import (
     NOTE_CATEGORY_UNCATEGORIZED,
     NOTE_FORM_DEFAULT,
     NOTE_KIND_DEFAULT,
-    NOTE_LIFECYCLE_STAGE_DEFAULT,
     NOTE_SCENE_DEFAULT,
     NOTE_TYPE_DEFAULT,
     build_legacy_color_type_key,
     derive_legacy_semantics_from_taxonomy,
     derive_note_taxonomy_from_legacy,
     derive_primary_node_type,
-    normalize_lifecycle_stage,
     normalize_note_color,
     normalize_note_form,
     normalize_note_scene,
@@ -35,7 +33,7 @@ from backend.core.notes.semantics import (
 )
 from backend.core.notes.progress import (
     get_completion_progress_expr,
-    is_default_full_completion_progress_expr,
+    parse_note_progress,
     normalize_completion_progress_expr,
     set_completion_progress_expr,
 )
@@ -48,20 +46,17 @@ def _build_note_taxonomy_fields(
     note_types: Any,
     node_type: Any,
     note_kind: Any,
-    node_status: Any,
 ) -> dict[str, Any]:
     taxonomy = derive_note_taxonomy_from_legacy(
         note_types,
         node_type=str(node_type or NOTE_TYPE_DEFAULT).strip() or NOTE_TYPE_DEFAULT,
         note_kind=str(note_kind or NOTE_KIND_DEFAULT).strip() or NOTE_KIND_DEFAULT,
-        node_status=str(node_status or "").strip() or None,
     )
     return {
         "note_categories": taxonomy["note_categories"],
         "primary_category": taxonomy["primary_category"],
         "note_form": taxonomy["note_form"],
         "note_scene": taxonomy["note_scene"],
-        "lifecycle_stage": taxonomy["lifecycle_stage"],
     }
 
 
@@ -70,31 +65,26 @@ def _build_legacy_fields_from_taxonomy(
     primary_category: Any,
     note_form: Any,
     note_scene: Any,
-    lifecycle_stage: Any,
 ) -> dict[str, Any]:
     normalized_primary_category = str(primary_category or "").strip()
     if not normalized_primary_category:
         normalized_primary_category = NOTE_CATEGORY_UNCATEGORIZED
     normalized_note_form = normalize_note_form(note_form, default=NOTE_FORM_DEFAULT)
     normalized_note_scene = normalize_note_scene(note_scene, default=NOTE_SCENE_DEFAULT)
-    normalized_lifecycle_stage = normalize_lifecycle_stage(lifecycle_stage, default=NOTE_LIFECYCLE_STAGE_DEFAULT)
     legacy = derive_legacy_semantics_from_taxonomy(
         note_categories,
         primary_category=normalized_primary_category,
         note_form=normalized_note_form,
         note_scene=normalized_note_scene,
-        lifecycle_stage=normalized_lifecycle_stage,
     )
     return {
         "note_categories": legacy["note_categories"],
         "primary_category": legacy["primary_category"],
         "note_form": legacy["note_form"],
         "note_scene": legacy["note_scene"],
-        "lifecycle_stage": legacy["lifecycle_stage"],
         "note_types": legacy["note_types"],
         "node_type": legacy["node_type"],
         "note_kind": legacy["note_kind"],
-        "node_status": legacy["node_status"],
     }
 
 
@@ -124,6 +114,8 @@ def _apply_completion_progress_expr_to_note_data(
 
     if "completion_progress_expr" in next_data:
         expr = normalize_completion_progress_expr(next_data.pop("completion_progress_expr"))
+        if parse_note_progress(expr).kind == "invalid":
+            raise HTTPException(status_code=422, detail="无效的进度表达式")
         target_custom_fields = next_data.get("custom_fields", existing_custom_fields)
         next_data["custom_fields"] = set_completion_progress_expr(target_custom_fields, expr)
 
@@ -142,7 +134,6 @@ NOTE_HISTORY_FIELD_MAP = {
     "node_type": "n",
     "note_types": "nt",
     "note_kind": "nk",
-    "node_status": "s",
     "title": "t",
     "weight": "w",
     "content": "c",
@@ -152,7 +143,7 @@ NOTE_HISTORY_FIELD_MAP = {
 }
 
 
-NOTE_HISTORY_NON_MERGEABLE_FIELDS = {"node_type", "note_types", "note_kind", "node_status", "weight_mode"}
+NOTE_HISTORY_NON_MERGEABLE_FIELDS = {"node_type", "note_types", "note_kind", "weight_mode"}
 
 
 def prepare_note_update(db_note: NoteNode, raw_note_data: dict[str, Any]) -> dict[str, Any]:
@@ -170,13 +161,11 @@ def prepare_note_update(db_note: NoteNode, raw_note_data: dict[str, Any]) -> dic
         "primary_category",
         "note_form",
         "note_scene",
-        "lifecycle_stage",
     } & set(note_data.keys()))
     uses_legacy_taxonomy_input = bool({
         "note_types",
         "node_type",
         "note_kind",
-        "node_status",
         "color",
     } & set(note_data.keys()))
 
@@ -190,13 +179,11 @@ def prepare_note_update(db_note: NoteNode, raw_note_data: dict[str, Any]) -> dic
             effective_primary_category = db_note.primary_category or NOTE_CATEGORY_DEFAULT
         effective_note_form = note_data.get("note_form", db_note.note_form or NOTE_FORM_DEFAULT)
         effective_note_scene = note_data.get("note_scene", db_note.note_scene or db_note.note_kind or NOTE_SCENE_DEFAULT)
-        effective_lifecycle_stage = note_data.get("lifecycle_stage", db_note.lifecycle_stage or db_note.node_status or NOTE_LIFECYCLE_STAGE_DEFAULT)
         note_data.update(_build_legacy_fields_from_taxonomy(
             effective_categories,
             effective_primary_category,
             effective_note_form,
             effective_note_scene,
-            effective_lifecycle_stage,
         ))
     elif "note_types" in note_data:
         fallback_type = note_data.get("node_type") or db_note.node_type or NOTE_TYPE_DEFAULT
@@ -240,22 +227,12 @@ def prepare_note_update(db_note: NoteNode, raw_note_data: dict[str, Any]) -> dic
         effective_note_types = note_data.get("note_types", db_note.note_types)
         effective_node_type = note_data.get("node_type", db_note.node_type)
         effective_note_kind = note_data.get("note_kind", db_note.note_kind)
-        effective_node_status = note_data.get("node_status", db_note.node_status)
         note_data.update(_build_note_taxonomy_fields(
             effective_note_types,
             effective_node_type,
             effective_note_kind,
-            effective_node_status,
         ))
 
-    requested_stage = raw_note_data.get("lifecycle_stage", raw_note_data.get("node_status"))
-    if normalize_lifecycle_stage(requested_stage, default="") == "done":
-        target_custom_fields = note_data.get("custom_fields", db_note.custom_fields)
-        if is_default_full_completion_progress_expr(get_completion_progress_expr(target_custom_fields)):
-            # Done already means 1.00.  Drop legacy/default values that only
-            # repeat that fact, while preserving informative formulas such as
-            # 24/392 or any partial progress expression.
-            note_data["custom_fields"] = set_completion_progress_expr(target_custom_fields, None)
     return note_data
 
 
@@ -361,7 +338,6 @@ def build_note_node(note: NoteCreate, owner_id: int, session: Session) -> NoteNo
         "primary_category",
         "note_form",
         "note_scene",
-        "lifecycle_stage",
     } & set(note.model_fields_set))
 
     if uses_new_taxonomy_input:
@@ -370,12 +346,10 @@ def build_note_node(note: NoteCreate, owner_id: int, session: Session) -> NoteNo
             note.primary_category,
             note.note_form or NOTE_FORM_DEFAULT,
             note.note_scene or note.note_kind or NOTE_SCENE_DEFAULT,
-            note.lifecycle_stage or note.node_status or NOTE_LIFECYCLE_STAGE_DEFAULT,
         )
         normalized_note_types = normalize_note_types(taxonomy_fields["note_types"], fallback_type=taxonomy_fields["node_type"])
         primary_node_type = str(taxonomy_fields["node_type"] or NOTE_TYPE_DEFAULT).strip() or NOTE_TYPE_DEFAULT
         effective_note_kind = str(taxonomy_fields["note_kind"] or NOTE_KIND_DEFAULT).strip() or NOTE_KIND_DEFAULT
-        effective_node_status = str(taxonomy_fields["node_status"] or NOTE_LIFECYCLE_STAGE_DEFAULT).strip() or NOTE_LIFECYCLE_STAGE_DEFAULT
     else:
         uses_legacy_taxonomy_input = bool({
             "note_types",
@@ -397,18 +371,15 @@ def build_note_node(note: NoteCreate, owner_id: int, session: Session) -> NoteNo
                 normalized_note_types = [{"key": legacy_color_type_key, "weight": 100}]
         primary_node_type = derive_primary_node_type(normalized_note_types, fallback_type=note.node_type or NOTE_TYPE_DEFAULT)
         effective_note_kind = note.note_kind or NOTE_KIND_DEFAULT
-        effective_node_status = note.node_status or NOTE_LIFECYCLE_STAGE_DEFAULT
         taxonomy_fields = _build_note_taxonomy_fields(
             normalized_note_types,
             primary_node_type,
             effective_note_kind,
-            effective_node_status,
         ) if uses_legacy_taxonomy_input else _build_legacy_fields_from_taxonomy(
             [],
             NOTE_CATEGORY_UNCATEGORIZED,
             NOTE_FORM_DEFAULT,
             effective_note_kind,
-            effective_node_status,
         )
         if not uses_legacy_taxonomy_input:
             normalized_note_types = normalize_note_types(
@@ -434,8 +405,6 @@ def build_note_node(note: NoteCreate, owner_id: int, session: Session) -> NoteNo
         note_form=taxonomy_fields["note_form"],
         note_kind=effective_note_kind,
         note_scene=taxonomy_fields["note_scene"],
-        node_status=effective_node_status,
-        lifecycle_stage=taxonomy_fields["lifecycle_stage"],
         color=normalized_note_color,
         weight_mode=note.weight_mode,
         private_level=note.private_level,

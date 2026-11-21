@@ -1,44 +1,74 @@
+import json
+
+import pytest
+from sqlalchemy import text
+from sqlmodel import Session, create_engine
+
 from backend.core.notes.progress import (
     get_completion_progress_expr,
-    is_default_full_completion_progress_expr,
-    resolve_completion_progress,
+    parse_note_progress,
+    set_completion_progress_expr,
 )
-from backend.api.routes.notes.notes import _prepare_note_update_data
-from backend.models import NoteNode
+from backend.migrations.manager import v119_unify_note_progress_expression
+from backend.migrations.note_progress import migrate_note_progress_expression
 
 
-def test_done_without_progress_expression_defaults_to_full_completion():
-    assert resolve_completion_progress("done", None) == 1.0
-    assert resolve_completion_progress("predone", "") == 1.0
-    assert resolve_completion_progress("doing", None) is None
+@pytest.mark.parametrize("expr,kind,ratio,discarded", [
+    ("", "note", None, False),
+    ("0", "todo", None, False),
+    ("-0", "idea", None, False),
+    ("1-1", "ratio", 0, False),
+    ("-0%", "ratio", 0, False),
+    ("3/5x", "ratio", 0.6, True),
+    ("-60%x", "ratio", -0.6, True),
+    ("250%", "ratio", 2.5, False),
+    ("(150+50)%", "ratio", 2, False),
+    ("-0x", "idea", None, True),
+    ("x", "note", None, True),
+    ("2x3", "invalid", None, False),
+    ("2xx", "invalid", None, False),
+])
+def test_progress_expression(expr, kind, ratio, discarded):
+    result = parse_note_progress(expr)
+    assert (result.kind, result.ratio, result.discarded) == (kind, ratio, discarded)
+    assert get_completion_progress_expr(set_completion_progress_expr([], expr)) == (expr or None)
 
 
-def test_explicit_progress_overrides_done_default():
-    assert resolve_completion_progress("done", "24/392") == 24 / 392
+@pytest.mark.parametrize("stage,before,after", [
+    ("idea", None, None), ("todo", None, "-0"), ("doing", None, "0"),
+    ("done", None, "100%"), ("predone", None, "100%"),
+    ("delete", None, "x"), ("delete", "4/698", "4/698x"), ("done", "4/698", "4/698"),
+    ("done", "0", "0%"), ("idea", "-0", "-0%"),
+])
+def test_legacy_progress_conversion(stage, before, after):
+    assert migrate_note_progress_expression(stage, before) == after
 
 
-def test_only_literal_full_progress_is_redundant():
-    assert is_default_full_completion_progress_expr("1") is True
-    assert is_default_full_completion_progress_expr("1.00") is True
-    assert is_default_full_completion_progress_expr("100%") is True
-    assert is_default_full_completion_progress_expr("24/24") is False
-    assert is_default_full_completion_progress_expr("24/392") is False
+def test_migration_writes_expression_and_keeps_other_note_data():
+    engine = create_engine("sqlite://")
+    with Session(engine) as session:
+        session.execute(text("CREATE TABLE notenode (id INTEGER PRIMARY KEY, lifecycle_stage TEXT, node_status TEXT, custom_fields JSON, version INTEGER, updated_at REAL)"))
+        session.execute(text("INSERT INTO notenode VALUES (1, 'delete', 'delete', :fields, 4, 10)"),
+                        {"fields": json.dumps(set_completion_progress_expr([["source", "string", "daily"]], "3/5"))})
+        v119_unify_note_progress_expression(session)
+        row = session.execute(text("SELECT custom_fields, version, updated_at FROM notenode")).one()
+        fields = json.loads(row[0])
+        assert fields[0] == ["source", "string", "daily"]
+        assert get_completion_progress_expr(fields) == "3/5x"
+        assert row[1:] == (5, 10)
 
 
-def test_selecting_done_drops_only_redundant_full_progress():
-    redundant = NoteNode(
-        user_id=1,
-        lifecycle_stage="doing",
-        custom_fields=[["__completion_progress_expr", "string", "1"]],
-    )
-    informative = NoteNode(
-        user_id=1,
-        lifecycle_stage="doing",
-        custom_fields=[["__completion_progress_expr", "string", "24/392"]],
-    )
-
-    redundant_update = _prepare_note_update_data(redundant, {"lifecycle_stage": "done"})
-    informative_update = _prepare_note_update_data(informative, {"lifecycle_stage": "done"})
-
-    assert get_completion_progress_expr(redundant_update["custom_fields"]) is None
-    assert get_completion_progress_expr(informative_update.get("custom_fields", informative.custom_fields)) == "24/392"
+def test_progress_expression_round_trips_through_public_note_apis(client, auth_user):
+    created = client.post("/api/notes/", json={"title": "Progress test", "completion_progress_expr": "-0x"})
+    assert created.status_code == 200, created.text
+    note = created.json()
+    assert note["completion_progress_expr"] == "-0x"
+    assert "lifecycle_stage" not in note and "node_status" not in note
+    url = f"/api/note-docs/{note['id']}"
+    updated = client.put(url, json={"completion_progress_expr": "-130%x", "base_version": note["version"]})
+    assert updated.status_code == 200, updated.text
+    fetched = client.get(url).json()
+    assert (fetched["completion_progress_expr"], fetched["completion_progress"]) == ("-130%x", -1.3)
+    rejected = client.put(url, json={"completion_progress_expr": "2x3"})
+    assert rejected.status_code == 422
+    assert client.get(url).json()["completion_progress_expr"] == "-130%x"

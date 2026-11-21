@@ -70,17 +70,9 @@
                   @change="handleFormChange"
                 />
             </div>
-            <div class="prop-item">
-                <NodeSelector 
-                  mode="status" 
-                  v-model="form.lifecycleStage"
-                  :related-type="form.primaryCategory"
-                  :note-types="form.noteCategories"
-                  label="阶段"
-                  :show-label="true"
-                  :show-help-icon="false"
-                  @change="handleLifecycleStageChange"
-                />
+            <div class="prop-item" :title="NOTE_PROGRESS_HELP">
+              <span>进度：</span>
+              <el-input v-model="form.completionProgressExpr" aria-label="进度" size="small" />
             </div>
         </div>
       </el-form-item>
@@ -119,6 +111,7 @@ import { ref, computed, reactive, defineAsyncComponent } from 'vue';
 import { useNoteStore, type NoteNode } from '@/api/notes';
 import { ElMessage } from 'element-plus';
 import NodeSelector from './NodeSelector.vue';
+import { NOTE_PROGRESS_HELP, parseNoteProgress } from '@/features/notes/noteProgress';
 import NoteTypeSelector from './NoteTypeSelector.vue';
 import SmartTimeInput from '../../../components/SmartTimeInput.vue';
 import { NOTE_WEIGHT_DEFAULT, NOTE_WEIGHT_MIN, normalizeNoteWeight } from '@/features/notes/noteWeight';
@@ -128,7 +121,6 @@ import {
   deriveLegacySemanticsFromTaxonomy,
   NOTE_CATEGORY_DEFAULT,
   NOTE_FORM_DEFAULT,
-  NOTE_LIFECYCLE_STAGE_DEFAULT,
   NOTE_SCENE_DEFAULT
 } from '@/features/notes/noteSemantics';
 
@@ -165,7 +157,6 @@ const form = reactive({
   primaryCategory: null as string | null,
   noteCategories: [] as NoteTypeAssignment[],
   noteForm: NOTE_FORM_DEFAULT,
-  lifecycleStage: NOTE_LIFECYCLE_STAGE_DEFAULT,
   completionProgressExpr: '',
   noteScene: NOTE_SCENE_DEFAULT,
   linkToNew: true,
@@ -187,7 +178,6 @@ const initForm = () => {
   form.primaryCategory = props.sourceNote.primary_category ?? (props.sourceNote.note_categories?.length ? NOTE_CATEGORY_DEFAULT : null);
   form.noteCategories = normalizeNoteTypeAssignments(props.sourceNote.note_categories, form.primaryCategory, { allowEmpty: true });
   form.noteForm = props.sourceNote.note_form || NOTE_FORM_DEFAULT;
-  form.lifecycleStage = props.sourceNote.lifecycle_stage || NOTE_LIFECYCLE_STAGE_DEFAULT;
   form.completionProgressExpr = props.sourceNote.completion_progress_expr || '';
   form.noteScene = props.sourceNote.note_scene || props.sourceNote.note_kind || NOTE_SCENE_DEFAULT;
   
@@ -225,13 +215,11 @@ const syncLegacyFieldsFromTaxonomy = () => {
         form.noteCategories,
         form.primaryCategory ?? (form.noteCategories.length ? NOTE_CATEGORY_DEFAULT : null),
         form.noteForm || NOTE_FORM_DEFAULT,
-        form.noteScene || NOTE_SCENE_DEFAULT,
-        form.lifecycleStage || NOTE_LIFECYCLE_STAGE_DEFAULT
+        form.noteScene || NOTE_SCENE_DEFAULT
     );
     form.noteCategories = normalizeNoteTypeAssignments(legacy.note_categories, legacy.primary_category, { allowEmpty: true });
     form.primaryCategory = legacy.primary_category;
     form.noteForm = legacy.note_form;
-    form.lifecycleStage = legacy.lifecycle_stage;
     form.noteScene = legacy.note_scene;
     form.noteTypes = normalizeNoteTypeAssignments(legacy.note_types, legacy.node_type);
     form.nodeType = legacy.node_type;
@@ -250,12 +238,11 @@ const handleFormChange = (value: string) => {
     syncLegacyFieldsFromTaxonomy();
 };
 
-const handleLifecycleStageChange = (value: string) => {
-    form.lifecycleStage = value || NOTE_LIFECYCLE_STAGE_DEFAULT;
-    syncLegacyFieldsFromTaxonomy();
-};
-
 const handleCopy = async () => {
+    if (parseNoteProgress(form.completionProgressExpr).kind === 'invalid') {
+        ElMessage.warning('进度表达式无效，乘法请用 *，废弃标记 x 放在末尾。');
+        return;
+    }
     loading.value = true;
     try {
         await plateEditor.value?.waitForImages();
@@ -273,7 +260,6 @@ const handleCopy = async () => {
             form.weight,
             finalDate.getTime(),
             form.nodeType,
-            form.lifecycleStage,
             [],
             props.sourceNote.private_level ?? 0,
             props.sourceNote.color ?? null,
@@ -284,7 +270,6 @@ const handleCopy = async () => {
             form.primaryCategory,
             form.noteForm,
             form.noteScene,
-            form.lifecycleStage,
             form.completionProgressExpr || null,
             props.sourceNote.format_type ?? 'html'
         );

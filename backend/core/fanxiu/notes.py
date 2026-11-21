@@ -9,6 +9,7 @@ read_character_note 提供不落盘的兼容视图；HTTP 层只负责鉴权、�
 from copy import deepcopy
 from datetime import date, time as dt_time
 from typing import Callable
+from fastapi import HTTPException
 from sqlmodel import or_
 from backend.core.notes.refs import note_public_id
 import json
@@ -17,6 +18,7 @@ from datetime import datetime
 from typing import Any
 from sqlmodel import Session, select
 from backend.core.notes.identity import allocate_new_note_identity
+from backend.core.notes.progress import get_completion_progress_expr, parse_note_progress, set_completion_progress_expr
 from backend.core.notes.refs import note_edge_ref, note_ref_aliases
 from backend.models import NoteEdge, NoteNode, User
 from backend.schemas import NoteUpdate
@@ -25,6 +27,17 @@ from backend.core.notes.semantics import NOTE_KIND_FANXIU_CHAR, NOTE_KIND_DEFAUL
 FANXIU_CHAR_TYPE = "memo"
 
 FANXIU_CHAR_KIND = NOTE_KIND_FANXIU_CHAR
+
+
+def _apply_note_custom_fields(note: NoteNode, update: NoteUpdate, *, replace_fields: bool = False) -> None:
+    fields = update.custom_fields if replace_fields and update.custom_fields is not None else note.custom_fields
+    previous_expr = get_completion_progress_expr(note.custom_fields)
+    expr = update.completion_progress_expr if "completion_progress_expr" in update.model_fields_set else (
+        get_completion_progress_expr(fields) or previous_expr
+    )
+    if "completion_progress_expr" in update.model_fields_set and parse_note_progress(expr).kind == "invalid":
+        raise HTTPException(status_code=422, detail="无效的进度表达式")
+    note.custom_fields = set_completion_progress_expr(fields, expr)
 
 def _normalize_fanxiu_note_shapes(note: NoteNode) -> bool:
     changed = False
@@ -52,7 +65,6 @@ def _ensure_fanxiu_char_note_semantics(note: NoteNode) -> bool:
         normalized_note_types,
         node_type=primary_node_type,
         note_kind=FANXIU_CHAR_KIND,
-        node_status=note.node_status,
     )
 
     expected_updates = {
@@ -63,7 +75,6 @@ def _ensure_fanxiu_char_note_semantics(note: NoteNode) -> bool:
         "note_form": taxonomy["note_form"],
         "note_kind": FANXIU_CHAR_KIND,
         "note_scene": taxonomy["note_scene"],
-        "lifecycle_stage": taxonomy["lifecycle_stage"],
         "weight_mode": NOTE_WEIGHT_MODE_LINEAR,
     }
 
@@ -348,7 +359,6 @@ def prepare_note_update_semantics(
         normalized_note_types,
         node_type=primary_node_type,
         note_kind=note_kind,
-        node_status=note_in.node_status,
     )
     return normalized_note_types, normalized_note_color, primary_node_type, taxonomy
 
@@ -386,13 +396,11 @@ def refresh_existing_note_semantics(
         db_note.note_types,
         node_type=db_note.node_type or fallback_type,
         note_kind=note_kind,
-        node_status=db_note.node_status,
     )
     db_note.note_categories = refreshed_taxonomy["note_categories"]
     db_note.primary_category = refreshed_taxonomy["primary_category"]
     db_note.note_form = refreshed_taxonomy["note_form"]
     db_note.note_scene = refreshed_taxonomy["note_scene"]
-    db_note.lifecycle_stage = refreshed_taxonomy["lifecycle_stage"]
 
 def upsert_character_note(
     session: Session,
@@ -426,8 +434,6 @@ def upsert_character_note(
             note_form=taxonomy["note_form"],
             note_kind=FANXIU_CHAR_KIND,
             note_scene=taxonomy["note_scene"],
-            node_status=note_in.node_status,
-            lifecycle_stage=taxonomy["lifecycle_stage"],
             color=normalized_note_color,
             weight_mode=NOTE_WEIGHT_MODE_LINEAR,
             created_at=current_time,
@@ -448,8 +454,6 @@ def upsert_character_note(
             db_note.note_kind = FANXIU_CHAR_KIND
         if db_note.weight_mode != NOTE_WEIGHT_MODE_LINEAR:
             db_note.weight_mode = NOTE_WEIGHT_MODE_LINEAR
-        if note_in.node_status is not None:
-            db_note.node_status = note_in.node_status
         refresh_existing_note_semantics(
             db_note,
             note_in,
@@ -463,6 +467,7 @@ def upsert_character_note(
         db_note.updated_at = current_time
         session.add(db_note)
 
+    _apply_note_custom_fields(db_note, note_in)
     session.commit()
     session.refresh(db_note)
     return db_note
@@ -576,6 +581,7 @@ def upsert_inventory_item_note(
     sync_weight: bool = True,
 ) -> NoteNode:
     db_note = get_fanxiu_note_by_id(session, fanxiu_user, item.get("note_id"), note_kind)
+    is_new = db_note is None
 
     current_time = time.time()
     normalized_note_types, normalized_note_color, primary_node_type, taxonomy = prepare_note_update_semantics(
@@ -607,8 +613,6 @@ def upsert_inventory_item_note(
             note_form=taxonomy["note_form"],
             note_kind=note_kind,
             note_scene=taxonomy["note_scene"],
-            node_status=note_in.node_status,
-            lifecycle_stage=taxonomy["lifecycle_stage"],
             color=normalized_note_color,
             weight_mode=NOTE_WEIGHT_MODE_LINEAR,
             created_at=current_time,
@@ -625,8 +629,6 @@ def upsert_inventory_item_note(
             db_note.note_kind = note_kind
         if db_note.weight_mode != NOTE_WEIGHT_MODE_LINEAR:
             db_note.weight_mode = NOTE_WEIGHT_MODE_LINEAR
-        if note_in.node_status is not None:
-            db_note.node_status = note_in.node_status
         refresh_existing_note_semantics(
             db_note,
             note_in,
@@ -636,13 +638,10 @@ def upsert_inventory_item_note(
             note_kind=note_kind,
             fallback_type=fallback_type,
         )
-        if note_in.custom_fields is not None:
-            db_note.custom_fields = note_in.custom_fields
-        elif not isinstance(db_note.custom_fields, list):
-            db_note.custom_fields = []
         db_note.updated_at = current_time
         session.add(db_note)
 
+    _apply_note_custom_fields(db_note, note_in, replace_fields=not is_new)
     db_note.title = item_title
     if sync_weight:
         db_note.weight = resolved_item_weight

@@ -1,3 +1,4 @@
+from backend.core.notes.progress import get_completion_progress_expr, set_completion_progress_expr
 import uuid
 
 from backend.models import NoteEdge, NoteNode
@@ -16,7 +17,7 @@ def make_note(
     updated_at: float,
     weight: int = 0,
     node_type: str = "note",
-    node_status: str = "idea",
+    progress: str | None = None,
     private_level: int = 0,
     custom_fields=None,
 ):
@@ -28,9 +29,9 @@ def make_note(
         content="",
         weight=weight,
         node_type=node_type,
-        node_status=node_status,
+
         private_level=private_level,
-        custom_fields=custom_fields or [],
+        custom_fields=set_completion_progress_expr(custom_fields or [], progress),
         created_at=start_at,
         updated_at=updated_at,
         start_at=start_at,
@@ -310,22 +311,20 @@ def test_batch_update_notes_sets_private_level(client, session, auth_user):
 
 
 def test_batch_update_notes_supports_taxonomy_and_weight_delta(client, session, auth_user):
-    first = make_note(auth_user, "note-batch-a", "A", start_at=100.0, updated_at=100.0, weight=0, node_type="task", node_status="idea")
-    second = make_note(auth_user, "note-batch-b", "B", start_at=100.0, updated_at=200.0, weight=4, node_type="bug", node_status="todo")
+    first = make_note(auth_user, "note-batch-a", "A", start_at=100.0, updated_at=100.0, weight=0, node_type="task", progress=None)
+    second = make_note(auth_user, "note-batch-b", "B", start_at=100.0, updated_at=200.0, weight=4, node_type="bug", progress="-0")
 
     first.note_types = [{"key": "task", "weight": 100}]
     first.note_categories = [{"key": "task", "weight": 100}]
     first.primary_category = "task"
     first.note_form = "note"
     first.note_scene = "note"
-    first.lifecycle_stage = "idea"
 
     second.note_types = [{"key": "bug", "weight": 100}]
     second.note_categories = [{"key": "bug", "weight": 100}]
     second.primary_category = "bug"
     second.note_form = "note"
     second.note_scene = "note"
-    second.lifecycle_stage = "todo"
 
     session.add(first)
     session.add(second)
@@ -339,7 +338,7 @@ def test_batch_update_notes_supports_taxonomy_and_weight_delta(client, session, 
                 "note_categories": [{"key": "general", "weight": 100}],
                 "primary_category": "general",
                 "note_form": "document",
-                "lifecycle_stage": "doing",
+                "completion_progress_expr": "-130%x",
                 "private_level": 2,
                 "weight_delta": 3,
             },
@@ -355,7 +354,7 @@ def test_batch_update_notes_supports_taxonomy_and_weight_delta(client, session, 
         assert note["note_categories"] == [{"key": "general", "weight": 100}]
         assert note["primary_category"] == "general"
         assert note["note_form"] == "document"
-        assert note["lifecycle_stage"] == "doing"
+        assert note["completion_progress_expr"] == "-130%x"
         assert note["private_level"] == 2
 
     session.refresh(first)
@@ -366,7 +365,6 @@ def test_batch_update_notes_supports_taxonomy_and_weight_delta(client, session, 
         assert note.note_categories == [{"key": "general", "weight": 100}]
         assert note.primary_category == "general"
         assert note.note_form == "document"
-        assert note.lifecycle_stage == "doing"
+        assert get_completion_progress_expr(note.custom_fields) == "-130%x"
         assert note.note_types == [{"key": "doc", "weight": 100}]
         assert note.node_type == "doc"
-        assert note.node_status == "doing"

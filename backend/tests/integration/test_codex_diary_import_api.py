@@ -349,7 +349,7 @@ def _fake_codex_diary_ai_draft(source, blocks, *args, **kwargs):
                 summary_items.append(result)
         block["title"] = "、".join(titles[:2]) or "Codex 日记"
         block["summary_items"] = summary_items or ["该事项已完成处理。"]
-        block["lifecycle_stage"] = "done"
+
         block["completion_progress"] = "1"
     return blocks
 
@@ -362,7 +362,7 @@ def test_codex_diary_ai_draft_runs_in_batches(session: Session, auth_user, monke
         for block in blocks:
             block["title"] = f"草案 {block['block_key']}"
             block["summary_items"] = ["分批生成成功。"]
-            block["lifecycle_stage"] = "done"
+
         return blocks
 
     monkeypatch.setattr("backend.core.notes.diary_management._draft_codex_diary_blocks_with_ai", fake_draft)
@@ -396,7 +396,7 @@ def test_codex_diary_ai_draft_retries_failed_batch_by_splitting(session: Session
         for block in blocks:
             block["title"] = f"草案 {block['block_key']}"
             block["summary_items"] = ["拆分重试成功。"]
-            block["lifecycle_stage"] = "done"
+
         return blocks
 
     monkeypatch.setattr("backend.core.notes.diary_management.CODEX_DIARY_DRAFT_BATCH_SIZE", 4)
@@ -496,7 +496,7 @@ def test_diary_synthesis_reads_middle_turns_and_full_answer_end(session, auth_us
         return {"content": json.dumps({"blocks": [
             {"block_key": block["block_key"], "title": "故障排查", "summary_items": [
                 "故障已定位到数据读取环节，问题未解决，仍需排查。"
-            ], "lifecycle_stage": "doing"}
+            ]}
             for block in payload["blocks"]
         ]})}
 
@@ -513,7 +513,7 @@ def test_diary_synthesis_reads_middle_turns_and_full_answer_end(session, auth_us
     assert calls[-1]["rules"]["synthesis_stage"] == "当天要点汇总"
     assert "故障已定位" in calls[-1]["blocks"][0]["records"][0]["assistant_result"]
     assert result["records"] is records
-    assert result["lifecycle_stage"] == "doing"
+
 
 
 def test_diary_split_retry_reuses_validated_evidence(session, auth_user, monkeypatch):
@@ -564,7 +564,7 @@ def test_diary_ds_uses_required_structured_draft_tool(session, auth_user, monkey
         return {"content": "", "tool_calls": [{"type": "function", "function": {
             "name": "write_diary_blocks", "arguments": json.dumps({"blocks": [{
                 "block_key": "day", "title": "日记补录", "summary_items": ["补齐缺失日记"],
-                "lifecycle_stage": "done",
+
             }]}),
         }}]}
 
@@ -588,7 +588,7 @@ def test_diary_repairs_only_malformed_draft_before_reusing_evidence(session, aut
     from backend.core.notes import diary_management as notes
     calls = []
     valid = json.dumps({'blocks': [{'block_key': 'day', 'title': '修复导出',
-        'summary_items': ['导出已恢复', '校验尚未完成'], 'lifecycle_stage': 'doing'}]}, ensure_ascii=False)
+        'summary_items': ['导出已恢复', '校验尚未完成']}]}, ensure_ascii=False)
     malformed = valid.replace(', "title"', ' "title"')
 
     def fake_chat(**kwargs):
@@ -605,7 +605,7 @@ def test_diary_repairs_only_malformed_draft_before_reusing_evidence(session, aut
             [{'block_key': 'day', 'records': [{'assistant_result': '完整原始证据' * 100}]}],
             current_user=auth_user, session=session)
         assert result[0]['summary_items'] == ['导出已恢复', '校验尚未完成']
-        assert result[0]['lifecycle_stage'] == 'doing'
+
     assert len(calls) == 2
     assert calls[1]['messages'][0]['content'] == malformed
     assert '完整原始证据' not in calls[1]['messages'][0]['content']
@@ -623,7 +623,7 @@ def test_diary_keyword_does_not_inject_fabricated_achievement(session, auth_user
     block = {"block_key": "day", "category_label": "凡修", "records": [{"assistant_result": "云梦兑换宝阁为空"}]}
     result = notes._draft_codex_diary_blocks_with_ai({}, [block], current_user=auth_user, session=session)[0]
     assert result["summary_items"] == ["云梦兑换宝阁为空，尚未完成兑换"]
-    assert result["lifecycle_stage"] == "doing"
+
 
 
 def test_diary_failed_synthesis_preserves_existing_notes(session, engine, auth_user, monkeypatch):
@@ -665,12 +665,12 @@ def test_diary_metadata_recovery_uses_saved_values_and_keeps_new_prose(session, 
     from backend.core.notes.diary_management import restore_codex_diary_run_metadata
 
     old = NoteNode(id="old-accounting", user_id=auth_user.id, primary_category="general",
-                   title="旧标题", start_at=1234, lifecycle_stage="done", deleted_at=10,
+                   title="旧标题", start_at=1234, deleted_at=10,
                    content="<ol><li>旧正文</li></ol><p><strong>来源</strong>：mf；2 轮；约 42 分钟；09:00 - 10:00</p>",
                    custom_fields=[["__completion_progress_expr", "string", "42/90"],
                                   ["__codex_diary_worklog", "json", {"duration_seconds": 2520, "start_at": 1234, "end_at": 3754}]])
     new = NoteNode(id="new-accounting", user_id=auth_user.id, primary_category="general",
-                   title="新标题", start_at=5678, lifecycle_stage="doing",
+                   title="新标题", start_at=5678,
                    content="<ol><li>新总结</li></ol><p><strong>来源</strong>：mf；2 轮；约 99 分钟；09:00 - 23:00</p>",
                    custom_fields=[["__completion_progress_expr", "string", "99/99"]])
     source = CodexDiaryImportRun(user_id=auth_user.id, diary_date="2026-09-18", scope_key="same", created_note_ids=[old.id])
@@ -681,7 +681,7 @@ def test_diary_metadata_recovery_uses_saved_values_and_keeps_new_prose(session, 
     session.refresh(new)
     assert new.title == "新标题" and "新总结" in new.content and "旧正文" not in new.content
     assert "42 分钟" in new.content and "99 分钟" not in new.content
-    assert new.start_at == 1234 and new.lifecycle_stage == "done"
+    assert new.start_at == 1234
     assert get_completion_progress_expr(new.custom_fields) == "42/90"
     assert {field[0]: field[1:] for field in new.custom_fields} == {field[0]: field[1:] for field in old.custom_fields}
     target.diary_date = "2026-09-19"
@@ -913,7 +913,7 @@ def test_codex_diary_import_creates_notes_from_all_active_devices(
         assert not note.title.endswith(("...", "…"))
         assert note.primary_category == "custom_codeyun"
         assert note.note_form == "note"
-        assert note.lifecycle_stage == "done"
+
         assert note.weight == 0
         assert note.weight_mode is None
         assert "<h3>" not in note.content
@@ -1230,7 +1230,7 @@ def test_codex_diary_replace_existing_preserves_accounting_and_note_identity(
     old_fanxiu_note.custom_fields = [
         field for field in old_fanxiu_note.custom_fields if field[0] != "__completion_progress_expr"
     ] + [["__completion_progress_expr", "string", "3/17"]]
-    old_fanxiu_note.lifecycle_stage = "doing"
+
     old_fanxiu_note.weight = 8
     old_fanxiu_note.private_level = 2
     session.add(old_fanxiu_note)
@@ -1287,7 +1287,7 @@ def test_codex_diary_replace_existing_preserves_accounting_and_note_identity(
             "洞天福地返回闭环已补齐并验证。",
             "邮件清理链路继续收敛。",
         ]
-        blocks[0]["lifecycle_stage"] = "done"
+
         # A changed classification must not create a second time-accounting bucket.
         blocks.append({**blocks[0], "category_key": "new-category", "block_key": "new-category"})
         return blocks
@@ -1318,7 +1318,7 @@ def test_codex_diary_replace_existing_preserves_accounting_and_note_identity(
     assert new_notes[0].id == old_fanxiu_note.id
     assert new_notes[0].custom_fields == preserved_fields
     assert new_notes[0].start_at == preserved_start
-    assert new_notes[0].lifecycle_stage == "doing"
+
     assert new_notes[0].weight == 8
     assert new_notes[0].private_level == 2
     assert "约 20 分钟" in new_notes[0].content
@@ -1518,7 +1518,7 @@ def test_codex_diary_import_does_not_merge_unrelated_same_category_records(
         for block in blocks:
             block["title"] = "Codex 日记工作汇总"
             block["summary_items"] = [str(record["assistant_result"]) for record in block["records"]]
-            block["lifecycle_stage"] = "done"
+
         return blocks
 
     monkeypatch.setattr("backend.core.notes.diary_management._collect_codex_diary_source", fake_collect_source)
@@ -2666,7 +2666,7 @@ def test_codex_diary_blocks_use_primary_category_only(
     block = dict(blocks[0])
     block["title"] = "PDF阅读器问卷前插"
     block["summary_items"] = ["PDF 阅读器页面笔记与问卷前插已完成。"]
-    block["lifecycle_stage"] = "done"
+
     note = _create_codex_diary_note(session, current_user=auth_user, run=run, block=block)
     session.commit()
     session.refresh(note)
@@ -2685,7 +2685,7 @@ def test_codex_diary_note_start_clamps_cross_midnight_to_diary_date(
         "block_key": "cross-midnight",
         "title": "跨午夜 Codex 日记",
         "summary_items": ["跨午夜会话已整理。"],
-        "lifecycle_stage": "done",
+
         "category_key": "general",
         "note_categories": [{"key": "general", "weight": 100}],
         "duration_seconds": 20 * 60,

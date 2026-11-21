@@ -1,4 +1,4 @@
-/** Calendar-only presentation: ordered packing and optical progress, never stored data. */
+/** Calendar-only presentation: ordered packing, never stored data. */
 export interface CompactItem { id: string; title: string; height: number; fontSize: number; badge: boolean; weight?: number }
 export interface CompactPlacement { id: string; x: number; y: number; width: number; height: number }
 export interface CompactDayPlan {
@@ -24,14 +24,6 @@ interface Row {
   height: number;
   maxWeight: number;
   loss: number;
-}
-
-/** Logarithmic compensation keeps a small fill visible as its track gets narrower. */
-export function compactProgress(ratio: number, widthFraction: number): number {
-  const p = Math.max(0, Math.min(1, ratio));
-  const s = Math.max(.05, Math.min(1, widthFraction));
-  const k = 1 / (s * s) - 1;
-  return k < 1e-6 ? p : Math.log1p(k * p) / Math.log1p(k);
 }
 
 /** Plan one ordered day. First minimize the highest weight that must share a

@@ -43,7 +43,6 @@ from backend.core.notes.semantics import (
     NOTE_CATEGORY_DEFAULT,
     NOTE_CATEGORY_UNCATEGORIZED,
     NOTE_KIND_DEFAULT,
-    NOTE_LIFECYCLE_STAGE_DEFAULT,
     NOTE_SCENE_DEFAULT,
     NOTE_TYPE_BUILTIN_PALETTE,
     NOTE_TYPE_DEFAULT,
@@ -3988,7 +3987,7 @@ def _build_codex_diary_ai_system_prompt() -> str:
             "避免把节点写成“做了 A、看了 B、顺手改了 C”的流水账；低价值细节可以省略。",
             "CodeYun/笔记分类若同时包含多个彼此独立的知识主题，正文必须分别保留，例如停机问题、量子计算、医学科普不能因同桶还有图书馆或文档工作而被省略；可合并同一主题的连续问答，但不要吞掉独立主题。",
             "summary_items 返回纯文本数组，每个数组元素不要自带 1.、2.、一、这类编号；编号由星图笔记编辑器自动生成。",
-            "lifecycle_stage：仅当所总结工作有完成证据且无明确遗留事项时为 done，否则为 doing；不能因为助手有回复就判定完成。不要输出进度。",
+            "只能依据实际验证证据写完成情况；不要输出进度。",
             "最终只输出 JSON 对象，不要 Markdown，不要解释。",
         ]
     )
@@ -4031,7 +4030,6 @@ def _build_codex_diary_ai_user_prompt(source: dict[str, Any], blocks: list[dict[
                     "block_key": "原样返回输入 block_key",
                     "title": "短标题",
                     "summary_items": ["总结性正文条目"],
-                    "lifecycle_stage": "done",
                 }
             ]
         },
@@ -4094,7 +4092,7 @@ def _draft_codex_diary_blocks_with_ai(
     if pending:
         _draft_codex_diary_blocks_once(source, pending, current_user=current_user, session=session)
     for original, draft in zip(blocks, prepared):
-        for key in ("title", "summary_items", "lifecycle_stage"):
+        for key in ("title", "summary_items"):
             original[key] = draft[key]
     return blocks
 
@@ -4145,7 +4143,6 @@ def _draft_codex_diary_blocks_once(
             "summary_items": {"type": "array", "minItems": 1,
                               "maxItems": 24 if source.get("diary_partial") else 6,
                               "items": {"type": "string", "minLength": 1}},
-            "lifecycle_stage": {"type": "string", "enum": ["doing", "done"]},
         }
         schema = {
             "type": "object", "required": ["blocks"], "additionalProperties": False,
@@ -4238,10 +4235,8 @@ def _draft_codex_diary_blocks_once(
             raise ValueError(f"AI 日记草案正文为空：{block_key}")
         block["title"] = title
         block["summary_items"] = summary_items
-        block["lifecycle_stage"] = "done" if draft.get("lifecycle_stage") == "done" else "doing"
     cache[cache_key] = [
-        {"title": block["title"], "summary_items": list(block["summary_items"]),
-         "lifecycle_stage": block["lifecycle_stage"]}
+        {"title": block["title"], "summary_items": list(block["summary_items"])}
         for block in blocks
     ]
     return blocks
@@ -4434,7 +4429,6 @@ def restore_codex_diary_run_metadata(
             "custom_fields": custom_fields,
             "completion_progress_expr": get_completion_progress_expr(original.custom_fields),
             "start_at": original.start_at,
-            "lifecycle_stage": original.lifecycle_stage,
             "content": _codex_diary_preserve_source_footer(note.content or "", original.content or ""),
         })
         _append_note_history(note, data, int(time.time()))
@@ -4596,9 +4590,6 @@ def _create_codex_diary_note(
     run: CodexDiaryImportRun,
     block: dict[str, Any],
 ) -> NoteNode:
-    lifecycle_stage = str(block.get("lifecycle_stage") or "").strip() or (
-        "done" if any(str(record.get("assistant_result") or "").strip() for record in block["records"]) else "doing"
-    )
     completion_expr = _build_codex_diary_completion_progress_expr(block)
     category_key = str(block.get("category_key") or NOTE_CATEGORY_DEFAULT)
     note_categories = normalize_note_categories(block.get("note_categories"), fallback_category=category_key)
@@ -4608,7 +4599,6 @@ def _create_codex_diary_note(
         primary_category,
         "note",
         NOTE_SCENE_DEFAULT,
-        lifecycle_stage,
     )
     source_thread_ids = sorted({str(record.get("thread_id") or "") for record in block["records"] if record.get("thread_id")})
     custom_fields = [
@@ -4647,8 +4637,6 @@ def _create_codex_diary_note(
         note_form=taxonomy_fields["note_form"],
         note_kind=taxonomy_fields["note_kind"],
         note_scene=taxonomy_fields["note_scene"],
-        node_status=taxonomy_fields["node_status"],
-        lifecycle_stage=taxonomy_fields["lifecycle_stage"],
         color=None,
         weight_mode=None,
         private_level=0,
@@ -4852,7 +4840,7 @@ def aggregate_lingnet_diary_fragments(source: dict, blocks: list[dict], *, curre
         drafts = _draft_codex_diary_blocks_once(source,
             [{**b, 'records': b['grouping_evidence']} for b in merged], current_user=current_user, session=session)
         for block, draft in zip(merged, drafts):
-            for field in ('title', 'summary_items', 'lifecycle_stage'):
+            for field in ('title', 'summary_items'):
                 block[field] = draft[field]
     source['_grouping_info'] = {'version': 1, 'input_count': len(blocks), 'output_count': len(grouped), 'plan': plan['groups']}
     return grouped
@@ -4892,7 +4880,7 @@ def _write_lingnet_diary_blocks(session: Session, *, user: User, run: CodexDiary
             fields = {'title': block['title'], 'content': _build_codex_diary_body_html(block),
                       'start_at': _codex_diary_note_start_at(run, block),
                       **_build_legacy_fields_from_taxonomy(block['note_categories'], block['category_key'],
-                          note.note_form or 'note', note.note_scene or NOTE_SCENE_DEFAULT, block['lifecycle_stage'])}
+                          note.note_form or 'note', note.note_scene or NOTE_SCENE_DEFAULT)}
             _append_note_history(note, fields, int(time.time()))
             for key, value in fields.items():
                 setattr(note, key, value)
@@ -5321,7 +5309,6 @@ def _resolve_effective_note_categories_payload(
     note_types_value: Any,
     node_type_value: Any,
     note_kind_value: Any,
-    node_status_value: Any,
     color_value: Any,
 ) -> list[dict[str, Any]]:
     fallback_category = str(primary_category_value or NOTE_CATEGORY_DEFAULT).strip() or NOTE_CATEGORY_DEFAULT
@@ -5332,7 +5319,6 @@ def _resolve_effective_note_categories_payload(
         _resolve_effective_note_types_payload(note_types_value, node_type_value, color_value),
         node_type=str(node_type_value or NOTE_TYPE_DEFAULT).strip() or NOTE_TYPE_DEFAULT,
         note_kind=str(note_kind_value or NOTE_KIND_DEFAULT).strip() or NOTE_KIND_DEFAULT,
-        node_status=str(node_status_value or NOTE_LIFECYCLE_STAGE_DEFAULT).strip() or NOTE_LIFECYCLE_STAGE_DEFAULT,
     )
     return normalize_note_categories(taxonomy["note_categories"], fallback_category=fallback_category)
 
@@ -5350,11 +5336,10 @@ def _collect_note_type_usage(user_id: int, session: Session) -> dict[str, float]
             NoteNode.note_types,
             NoteNode.node_type,
             NoteNode.note_kind,
-            NoteNode.node_status,
             NoteNode.color,
         ).where(NoteNode.user_id == user_id)
     ).all()
-    for note_categories, primary_category, note_types, node_type, note_kind, node_status, color in rows:
+    for note_categories, primary_category, note_types, node_type, note_kind, color in rows:
         seen_in_note: set[str] = set()
         for item in _resolve_effective_note_categories_payload(
             note_categories,
@@ -5362,7 +5347,6 @@ def _collect_note_type_usage(user_id: int, session: Session) -> dict[str, float]
             note_types,
             node_type,
             note_kind,
-            node_status,
             color,
         ):
             key = str(item.get("key") or "").strip()
@@ -5443,21 +5427,19 @@ def _collect_note_type_usage_sqlite(user_id: int, session: Session) -> dict[str,
                 NoteNode.note_types,
                 NoteNode.node_type,
                 NoteNode.note_kind,
-                NoteNode.node_status,
                 NoteNode.color,
             ).where(
                 NoteNode.user_id == user_id,
                 NoteNode.id.in_(fallback_ids),
             )
         ).all()
-        for note_categories, primary_category, note_types, node_type, note_kind, node_status, color in rows:
+        for note_categories, primary_category, note_types, node_type, note_kind, color in rows:
             for item in _resolve_effective_note_categories_payload(
                 note_categories,
                 primary_category,
                 note_types,
                 node_type,
                 note_kind,
-                node_status,
                 color,
             ):
                 key = str(item.get("key") or "").strip()

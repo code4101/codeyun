@@ -21,7 +21,7 @@ def generate_month_title(*, session, current_user, month: str) -> str:
     tz = ZoneInfo("Asia/Shanghai")
     start = datetime(year, number, 1, tzinfo=tz).timestamp()
     end = datetime(year + (number == 12), number % 12 + 1, 1, tzinfo=tz).timestamp()
-    notes = session.exec(select(NoteNode.title, NoteNode.weight, NoteNode.note_form, NoteNode.lifecycle_stage, NoteNode.primary_category).where(
+    notes = session.exec(select(NoteNode.title, NoteNode.weight, NoteNode.note_form, NoteNode.primary_category).where(
         NoteNode.user_id == current_user.id, NoteNode.deleted_at.is_(None),
         NoteNode.start_at >= start, NoteNode.start_at < end,
     ).order_by(NoteNode.start_at, NoteNode.numeric_id)).all()
@@ -40,7 +40,7 @@ def compact_month_metadata(notes, budget=20000):
         if not title or title == "-": continue
         record = {"title": title, "weight": float(n.weight or 0),
                   "category": getattr(n, "primary_category", None),
-                  "form": getattr(n, "note_form", None), "stage": getattr(n, "lifecycle_stage", None),
+                  "form": getattr(n, "note_form", None),
                   "count": counts[title]}
         if title not in unique or record["weight"] > unique[title]["weight"]: unique[title] = record
     ordered = sorted(unique.values(), key=lambda r: (-r["weight"], -r["count"], r["title"]))

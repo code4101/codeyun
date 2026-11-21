@@ -113,3 +113,7 @@ export const MarkdownBodyToolbarKit = [createPlatePlugin({
   key: 'fixed-toolbar',
   render: { beforeEditable: () => <FixedToolbar><ImageButton /></FixedToolbar>, afterEditable: ImageUploadPreviews },
 })];
+export const ImageFeedbackKit = [createPlatePlugin({
+  key: 'markdown-image-feedback',
+  render: { afterEditable: ImageUploadPreviews },
+})];

@@ -32,7 +32,7 @@ NOTE_FORM_MUSIC = "music"
 NOTE_FORM_VIDEO = "video"
 NOTE_FORM_GAME = "game"
 NOTE_FORM_BOOK = "book"
-NOTE_LIFECYCLE_STAGE_DEFAULT = "idea"
+
 NOTE_SCENE_DEFAULT = NOTE_KIND_DEFAULT
 NOTE_TYPE_BUILTIN_PALETTE = (
     {"key": NOTE_CATEGORY_UNCATEGORIZED, "label": "未分类", "color": None, "order": -10, "description": "尚未归入其他分类"},
@@ -120,13 +120,6 @@ def normalize_note_form(value, default: str = NOTE_FORM_DEFAULT) -> str:
     }:
         return normalized
     return default
-
-
-def normalize_lifecycle_stage(value, default: str = NOTE_LIFECYCLE_STAGE_DEFAULT) -> str:
-    normalized = str(value or "").strip().lower()
-    if normalized == "predone":
-        normalized = "done"
-    return normalized or default
 
 
 def normalize_note_scene(value, default: str = NOTE_SCENE_DEFAULT) -> str:
@@ -269,7 +262,6 @@ def derive_note_taxonomy_from_legacy(
     note_types,
     node_type: str | None = NOTE_TYPE_DEFAULT,
     note_kind: str | None = NOTE_KIND_DEFAULT,
-    node_status: str | None = NOTE_LIFECYCLE_STAGE_DEFAULT,
 ) -> dict[str, str | None | list[dict[str, int | str]]]:
     normalized_note_types = normalize_note_types(note_types, fallback_type=node_type or NOTE_TYPE_DEFAULT)
     categories_seed: list[dict[str, int | str]] = []
@@ -294,7 +286,6 @@ def derive_note_taxonomy_from_legacy(
         "note_categories": note_categories,
         "primary_category": primary_category,
         "note_form": normalize_note_form(resolved_form),
-        "lifecycle_stage": normalize_lifecycle_stage(node_status),
         "note_scene": normalize_note_scene(note_kind),
     }
 
@@ -304,7 +295,6 @@ def derive_legacy_semantics_from_taxonomy(
     primary_category: str | None = NOTE_CATEGORY_DEFAULT,
     note_form: str | None = NOTE_FORM_DEFAULT,
     note_scene: str | None = NOTE_SCENE_DEFAULT,
-    lifecycle_stage: str | None = NOTE_LIFECYCLE_STAGE_DEFAULT,
 ) -> dict[str, str | list[dict[str, int | str]]]:
     fallback_category = primary_category if primary_category is not None else None
     normalized_categories = normalize_note_categories(note_categories, fallback_category=fallback_category)
@@ -323,12 +313,10 @@ def derive_legacy_semantics_from_taxonomy(
         "note_types": legacy_note_types,
         "node_type": legacy_primary_type,
         "note_kind": normalize_note_scene(note_scene),
-        "node_status": normalize_lifecycle_stage(lifecycle_stage),
         "note_form": normalize_note_form(note_form),
         "note_categories": normalized_categories,
         "primary_category": normalized_primary_category,
         "note_scene": normalize_note_scene(note_scene),
-        "lifecycle_stage": normalize_lifecycle_stage(lifecycle_stage),
     }
 
 

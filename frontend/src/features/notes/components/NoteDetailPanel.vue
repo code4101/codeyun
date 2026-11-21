@@ -61,7 +61,7 @@
             转为 MD
           </el-button>
         </el-tooltip>
-        <el-tooltip content="根据当前标题，并参考已有条目元数据自动识别分类、形态、阶段" placement="top">
+        <el-tooltip content="根据当前标题和已标注条目识别分类、形态" placement="top">
           <el-button
             size="small"
             :icon="MagicStick"
@@ -253,7 +253,6 @@ watch(
       JSON.stringify(note.note_categories ?? []),
       note.primary_category,
       note.note_form,
-      note.lifecycle_stage,
       note.completion_progress_expr
     ].join('\u0001');
   },

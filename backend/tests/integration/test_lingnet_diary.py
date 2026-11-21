@@ -125,7 +125,7 @@ def test_generated_title_can_describe_work_instead_of_copying_session(session, m
     block = drafted_blocks()[0]
     monkeypatch.setattr(notes, 'chat_with_provider', lambda **kw: {'content': json.dumps({'blocks': [{
         'block_key': block['block_key'], 'title': '正文加载性能优化',
-        'summary_items': ['完成：正文加载和实际显示已核验'], 'lifecycle_stage': 'done'}]})})
+        'summary_items': ['完成：正文加载和实际显示已核验']}]})})
     result = notes._draft_codex_diary_blocks_once(source(), [block], current_user=SimpleNamespace(id=2), session=session)
     assert result[0]['title'] == '正文加载性能优化'
     assert result[0]['series']['title'] == '星图日记'
@@ -160,7 +160,7 @@ def setup_user_and_reports(session):
 def draft(_source, blocks, **kwargs):
     for block in blocks:
         block['summary_items'] = ['完成：六条正文加载及显示已核验']
-        block['lifecycle_stage'] = 'done'
+
     return blocks
 
 

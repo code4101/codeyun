@@ -25,10 +25,6 @@
           <div v-if="mode === 'form'" class="trigger-form-content">
             <NoteFormBadge :form="modelValue || 'note'" :show-label="true" text-color="#303133" />
           </div>
-          <div v-else-if="mode === 'status' && useSplitCurrentPreview && appearance !== 'field' && appearance !== 'inline'" class="trigger-status-content trigger-status-content--split">
-            <span class="trigger-status-layer" :style="getCurrentStatusLayerStyle('fill')">{{ currentLabel }}</span>
-            <span class="trigger-status-layer" :style="getCurrentStatusLayerStyle('empty')">{{ currentLabel }}</span>
-          </div>
           <span v-else class="trigger-text">{{ currentLabel }}</span>
           <el-icon><ArrowDown /></el-icon>
         </div>
@@ -44,7 +40,7 @@
         >
           <div
             class="item-preview"
-            :class="{ 'item-preview--split': mode === 'status' && useSplitItemPreview(item), 'is-form-selector': mode === 'form' }"
+            :class="{ 'is-form-selector': mode === 'form' }"
             :style="getItemStyle(item)"
           >
             <NoteFormBadge
@@ -53,14 +49,6 @@
               :show-label="true"
               text-color="#303133"
             />
-            <template v-else-if="mode === 'status' && useSplitItemPreview(item)">
-              <span class="item-preview-layer" :style="getStatusItemLayerStyle(item, 'fill')">
-                {{ item.label }}
-              </span>
-              <span class="item-preview-layer" :style="getStatusItemLayerStyle(item, 'empty')">
-                {{ item.label }}
-              </span>
-            </template>
             <template v-else>
               {{ item.label }}
             </template>
@@ -79,25 +67,20 @@ import NoteFormBadge from './NoteFormBadge.vue';
 import { 
   getOrderedNodeTypes, 
   getOrderedNoteForms,
-  getOrderedNodeStatuses, 
   getNodeStyle,
-  getNodeDisplayStyle,
   getNoteFormConfig,
   getNodeTypeConfig,
-  getNodeStatusConfig,
   type NoteTypeAssignment,
   type NoteFormItem,
   type NodeTypeItem,
-  type NodeStatusItem
 } from '@/features/notes/nodeConfig';
 
 const props = defineProps<{
   modelValue: string | null | undefined;
-  mode: 'type' | 'status' | 'form';
+  mode: 'type' | 'form';
   relatedType?: string | null; // For status mode to know color context
   customColor?: string | null;
   noteTypes?: NoteTypeAssignment[] | null;
-  completionProgress?: number | null;
   label?: string;
   showLabel?: boolean;
   showHelpIcon?: boolean;
@@ -123,122 +106,19 @@ const FORM_SELECTOR_STYLE = {
   opacity: '1'
 };
 
-const options = computed(() => {
-  if (props.mode === 'type') {
-    return getOrderedNodeTypes();
-  } else if (props.mode === 'form') {
-    return getOrderedNoteForms();
-  } else {
-    return getOrderedNodeStatuses();
-  }
-});
-
-const currentLabel = computed(() => {
-  if (props.mode === 'type') {
-    return getNodeTypeConfig(props.modelValue || 'general').label;
-  } else if (props.mode === 'form') {
-    return getNoteFormConfig(props.modelValue || 'note').label;
-  } else {
-    return getNodeStatusConfig(props.modelValue || 'idea').label;
-  }
-});
-
-const currentStatusPreviewStyle = computed(() => {
-  if (props.mode !== 'status') return null;
-  return getNodeDisplayStyle(
-    props.relatedType || 'general',
-    props.modelValue || 'idea',
-    props.customColor,
-    props.noteTypes,
-    props.completionProgress
-  );
-});
-
-const currentStatusPreviewRatio = computed(() => {
-  const ratio = currentStatusPreviewStyle.value?.partialFillRatio;
-  return typeof ratio === 'number' && ratio > 0 && ratio < 1 ? ratio : null;
-});
-
-const useSplitCurrentPreview = computed(() => currentStatusPreviewRatio.value !== null);
-
-const getCurrentStatusLayerStyle = (mode: 'fill' | 'empty') => {
-  const style = currentStatusPreviewStyle.value;
-  const ratio = currentStatusPreviewRatio.value ?? 0;
-  if (!style) return {};
-  return {
-    color: mode === 'fill' ? style.fillTextColor : style.emptyTextColor,
-    clipPath: mode === 'fill'
-      ? `inset(0 ${(100 - ratio * 100).toFixed(2)}% 0 0)`
-      : `inset(0 0 0 ${(ratio * 100).toFixed(2)}%)`
-  };
-};
-
-const getStatusItemPreviewStyle = (statusId: string) => getNodeDisplayStyle(
-  props.relatedType || 'general',
-  statusId,
-  props.customColor,
-  props.noteTypes,
-  statusId === 'done' ? 0.58 : null
-);
-
-const useSplitItemPreview = (item: NodeTypeItem | NodeStatusItem | NoteFormItem) => {
-  if (props.mode !== 'status') return false;
-  const ratio = getStatusItemPreviewStyle(item.id).partialFillRatio;
-  return typeof ratio === 'number' && ratio > 0 && ratio < 1;
-};
-
-const getStatusItemLayerStyle = (item: NodeTypeItem | NodeStatusItem | NoteFormItem, mode: 'fill' | 'empty') => {
-  const style = getStatusItemPreviewStyle(item.id);
-  const ratio = style.partialFillRatio ?? 0;
-  return {
-    color: mode === 'fill' ? style.fillTextColor : style.emptyTextColor,
-    clipPath: mode === 'fill'
-      ? `inset(0 ${(100 - ratio * 100).toFixed(2)}% 0 0)`
-      : `inset(0 0 0 ${(ratio * 100).toFixed(2)}%)`
-  };
-};
+const options = computed(() => props.mode === 'type' ? getOrderedNodeTypes() : getOrderedNoteForms());
+const currentLabel = computed(() => props.mode === 'type'
+  ? getNodeTypeConfig(props.modelValue || 'general').label
+  : getNoteFormConfig(props.modelValue || 'note').label);
 
 // Trigger Style (The button itself)
 const nodeTriggerStyle = computed(() => {
   const minWidth = props.triggerMinWidth == null
     ? undefined
     : (typeof props.triggerMinWidth === 'number' ? `${props.triggerMinWidth}px` : props.triggerMinWidth);
-  // We want the trigger to look like the node
-  const typeId = props.mode === 'type' ? (props.modelValue || 'general') : (props.relatedType || 'general');
-  const statusId = props.mode === 'status' ? (props.modelValue || 'idea') : 'idea'; // If type mode, use idea (default) style or just color?
-  
-  // If mode is type, we just show the color and a simple box
-  if (props.mode === 'type') {
-    const style = getNodeStyle(typeId, 'idea', props.customColor, props.noteTypes);
-    return {
-      borderColor: style.borderColor,
-      color: style.color,
-      backgroundColor: style.backgroundColor,
-      borderWidth: style.borderWidth,
-      borderStyle: style.borderStyle,
-      minWidth
-    };
-  } else if (props.mode === 'form') {
-    return {
-      ...FORM_SELECTOR_STYLE,
-      minWidth
-    };
-  } else {
-    // If mode is status, we show the status style (border type etc)
-    // We need to use getNodeStyle with the relatedType
-    const style = getNodeDisplayStyle(typeId, statusId, props.customColor, props.noteTypes, props.completionProgress);
-    return {
-      borderColor: style.borderColor,
-      color: style.color, // Usually type color
-      backgroundColor: style.backgroundColor, // White or light color
-      backgroundImage: style.backgroundImage,
-      borderWidth: style.borderWidth,
-      borderStyle: style.borderStyle,
-      textDecoration: style.textDecoration,
-      opacity: style.opacity,
-      minWidth
-    };
-  }
+  return props.mode === 'form'
+    ? { ...FORM_SELECTOR_STYLE, minWidth }
+    : { ...getNodeStyle(props.modelValue || 'general', props.customColor, props.noteTypes), minWidth };
 });
 
 // Item Style (In the dropdown)
@@ -255,36 +135,9 @@ const triggerStyle = computed(() => {
   return selectorFieldStyle(nodeTriggerStyle.value,
     (props.appearance === 'field' && props.mode !== 'form') || props.appearance === 'inline', props.appearance === 'inline');
 });
-const getItemStyle = (item: NodeTypeItem | NodeStatusItem | NoteFormItem) => {
-  if (props.mode === 'type') {
-    const i = item as NodeTypeItem;
-    // For type options, use 'idea' style (default)
-    const style = getNodeStyle(i.id, 'idea');
-    return {
-      borderColor: style.borderColor,
-      color: style.color,
-      borderWidth: style.borderWidth,
-      borderStyle: style.borderStyle,
-      backgroundColor: style.backgroundColor
-    };
-  } else if (props.mode === 'form') {
-    return FORM_SELECTOR_STYLE;
-  } else {
-    // Status Preview
-    // Use relatedType if available, else use a default type (e.g. 'task' or 'note') for context
-    const style = getStatusItemPreviewStyle(item.id);
-    return {
-      borderColor: style.borderColor,
-      color: style.color,
-      backgroundColor: style.backgroundColor,
-      backgroundImage: style.backgroundImage,
-      borderWidth: style.borderWidth,
-      borderStyle: style.borderStyle,
-      textDecoration: style.textDecoration,
-      opacity: style.opacity
-    };
-  }
-};
+const getItemStyle = (item: NodeTypeItem | NoteFormItem) => (
+  props.mode === 'form' ? FORM_SELECTOR_STYLE : getNodeStyle(item.id)
+);
 
 const selectItem = (id: string) => {
   if (props.disabled) return;
@@ -377,27 +230,6 @@ const selectItem = (id: string) => {
   margin-right: 5px;
 }
 
-.trigger-status-content {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  margin-right: 5px;
-  flex: 1;
-  justify-content: center;
-}
-
-.trigger-status-content--split {
-  display: grid;
-  width: 100%;
-}
-
-.trigger-status-layer {
-  grid-area: 1 / 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 /* Dropdown Options */
 :global(.el-popover.el-popper.node-list-selector-popper) {
   min-width: 0;
@@ -438,17 +270,6 @@ const selectItem = (id: string) => {
   font-size: 12px;
   transition: all 0.1s;
   padding: 0 4px;
-}
-
-.item-preview--split {
-  display: grid;
-}
-
-.item-preview-layer {
-  grid-area: 1 / 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .item-preview:hover {

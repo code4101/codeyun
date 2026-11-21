@@ -336,7 +336,6 @@ from backend.core.notes.semantics import (
     NOTE_FORM_DOCUMENT,
     NOTE_FORM_MEMO,
     NOTE_KIND_DEFAULT,
-    NOTE_LIFECYCLE_STAGE_DEFAULT,
     NOTE_SCENE_DEFAULT,
     NOTE_TYPE_BUILTIN_PALETTE,
     NOTE_TYPE_DEFAULT,
@@ -351,7 +350,6 @@ from backend.core.notes.semantics import (
     is_legacy_color_type_key,
     is_note_auto_classification_blocked_category,
     merge_note_types,
-    normalize_lifecycle_stage,
     normalize_note_categories,
     normalize_note_color,
     normalize_note_form,
@@ -360,7 +358,8 @@ from backend.core.notes.semantics import (
 )
 from backend.core.notes.progress import (
     get_completion_progress_expr,
-    is_default_full_completion_progress_expr,
+    PROGRESS_QUERY_FIELDS,
+    get_note_progress_query_value,
     is_note_system_custom_field_key,
     normalize_completion_progress_expr,
     set_completion_progress_expr,
@@ -410,8 +409,6 @@ NOTE_LIST_LOAD_COLUMNS = (
     NoteNode.note_form,
     NoteNode.note_kind,
     NoteNode.note_scene,
-    NoteNode.node_status,
-    NoteNode.lifecycle_stage,
     NoteNode.color,
     NoteNode.weight_mode,
     NoteNode.private_level,
@@ -438,13 +435,6 @@ NOTE_AI_FORM_OPTIONS = (
     {"key": "video", "label": "影视", "description": "电影、剧集、视频或影像资料"},
     {"key": "game", "label": "游戏", "description": "游戏作品、攻略记录或游玩资料"},
     {"key": "book", "label": "书籍", "description": "书籍、电子书或长篇阅读材料"},
-)
-NOTE_AI_LIFECYCLE_OPTIONS = (
-    {"key": "idea", "label": "笔记", "description": "普通记录"},
-    {"key": "todo", "label": "想法", "description": "灵感草稿"},
-    {"key": "doing", "label": "待办", "description": "准备执行"},
-    {"key": "done", "label": "完成", "description": "已完成，可按进度展示"},
-    {"key": "delete", "label": "废弃", "description": "已取消"},
 )
 NOTE_AI_REFERENCE_SAMPLE_LIMIT = 40
 NOTE_AI_REFERENCE_PER_COMBO_LIMIT = 4
@@ -559,18 +549,16 @@ def _find_in_use_note_type_keys(user_id: int, target_keys: set[str], session: Se
             NoteNode.note_types,
             NoteNode.node_type,
             NoteNode.note_kind,
-            NoteNode.node_status,
             NoteNode.color,
         ).where(NoteNode.user_id == user_id)
     ).all()
-    for note_categories, primary_category, note_types, node_type, note_kind, node_status, color in rows:
+    for note_categories, primary_category, note_types, node_type, note_kind, color in rows:
         for item in _resolve_effective_note_categories_payload(
             note_categories,
             primary_category,
             note_types,
             node_type,
             note_kind,
-            node_status,
             color,
         ):
             key = str(item.get("key") or "").strip()
@@ -830,14 +818,12 @@ def _resolve_note_ai_taxonomy_snapshot(
     primary_category: Any,
     note_form: Any,
     note_scene: Any,
-    lifecycle_stage: Any,
     note_types: Any,
     node_type: Any,
     note_kind: Any,
-    node_status: Any,
     color: Any,
 ) -> dict[str, str]:
-    has_explicit_taxonomy = bool(note_categories or primary_category or note_form or note_scene or lifecycle_stage)
+    has_explicit_taxonomy = bool(note_categories or primary_category or note_form or note_scene)
     if has_explicit_taxonomy:
         fallback_category = str(primary_category or NOTE_CATEGORY_DEFAULT).strip() or NOTE_CATEGORY_DEFAULT
         normalized_categories = normalize_note_categories(note_categories, fallback_category=fallback_category)
@@ -845,23 +831,17 @@ def _resolve_note_ai_taxonomy_snapshot(
             "primary_category": derive_primary_category(normalized_categories, fallback_category),
             "note_form": normalize_note_form(note_form, default=NOTE_FORM_DEFAULT),
             "note_scene": normalize_note_scene(note_scene or note_kind, default=NOTE_SCENE_DEFAULT),
-            "lifecycle_stage": normalize_lifecycle_stage(
-                lifecycle_stage or node_status,
-                default=NOTE_LIFECYCLE_STAGE_DEFAULT,
-            ),
         }
 
     legacy_taxonomy = derive_note_taxonomy_from_legacy(
         _resolve_effective_note_types_payload(note_types, node_type, color),
         node_type=str(node_type or NOTE_TYPE_DEFAULT).strip() or NOTE_TYPE_DEFAULT,
         note_kind=str(note_kind or NOTE_KIND_DEFAULT).strip() or NOTE_KIND_DEFAULT,
-        node_status=str(node_status or NOTE_LIFECYCLE_STAGE_DEFAULT).strip() or NOTE_LIFECYCLE_STAGE_DEFAULT,
     )
     return {
         "primary_category": str(legacy_taxonomy["primary_category"]),
         "note_form": str(legacy_taxonomy["note_form"]),
         "note_scene": str(legacy_taxonomy["note_scene"]),
-        "lifecycle_stage": str(legacy_taxonomy["lifecycle_stage"]),
     }
 
 
@@ -893,7 +873,6 @@ def _collect_note_ai_reference_lines(
     limit: int = NOTE_AI_REFERENCE_SAMPLE_LIMIT,
 ) -> list[str]:
     form_labels = {item["key"]: item["label"] for item in NOTE_AI_FORM_OPTIONS}
-    stage_labels = {item["key"]: item["label"] for item in NOTE_AI_LIFECYCLE_OPTIONS}
     category_labels = {
         str(item.get("key") or "").strip(): str(item.get("label") or "").strip() or str(item.get("key") or "").strip()
         for item in palette_items
@@ -909,11 +888,9 @@ def _collect_note_ai_reference_lines(
             NoteNode.primary_category,
             NoteNode.note_form,
             NoteNode.note_scene,
-            NoteNode.lifecycle_stage,
             NoteNode.note_types,
             NoteNode.node_type,
             NoteNode.note_kind,
-            NoteNode.node_status,
             NoteNode.color,
             NoteNode.updated_at,
         ).where(
@@ -923,7 +900,7 @@ def _collect_note_ai_reference_lines(
         )
     ).all()
 
-    buckets: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    buckets: dict[tuple[str, str], list[dict[str, Any]]] = {}
     seen_lines: set[str] = set()
     for (
         _candidate_id,
@@ -932,11 +909,9 @@ def _collect_note_ai_reference_lines(
         primary_category_value,
         note_form_value,
         note_scene_value,
-        lifecycle_stage_value,
         note_types,
         node_type,
         note_kind,
-        node_status,
         color,
         updated_at,
     ) in rows:
@@ -949,23 +924,19 @@ def _collect_note_ai_reference_lines(
             primary_category=primary_category_value,
             note_form=note_form_value,
             note_scene=note_scene_value,
-            lifecycle_stage=lifecycle_stage_value,
             note_types=note_types,
             node_type=node_type,
             note_kind=note_kind,
-            node_status=node_status,
             color=color,
         )
         primary_category = taxonomy["primary_category"]
         note_form = taxonomy["note_form"]
-        lifecycle_stage = taxonomy["lifecycle_stage"]
         if primary_category not in category_labels:
             continue
-        combo_key = (primary_category, note_form, lifecycle_stage)
+        combo_key = (primary_category, note_form)
         line = (
             f"- {title} | {primary_category}({category_labels.get(primary_category, primary_category)})"
             f" | {note_form}({form_labels.get(note_form, note_form)})"
-            f" | {lifecycle_stage}({stage_labels.get(lifecycle_stage, lifecycle_stage)})"
         )
         if line in seen_lines:
             continue
@@ -992,7 +963,6 @@ def _collect_note_ai_reference_lines(
             -int(bucket["best_score"]),
             str(bucket["combo_key"][0]),
             str(bucket["combo_key"][1]),
-            str(bucket["combo_key"][2]),
             -float(bucket["best_updated_at"]),
         )
     )
@@ -1083,10 +1053,6 @@ def _build_note_ai_prompt(
         f"- {item['key']} | {item['label']} | {item['description']}"
         for item in NOTE_AI_FORM_OPTIONS
     )
-    stages_text = "\n".join(
-        f"- {item['key']} | {item['label']} | {item['description']}"
-        for item in NOTE_AI_LIFECYCLE_OPTIONS
-    )
     plain_title = _normalize_note_ai_title(note.title, limit=200)
     if not plain_title:
         raise HTTPException(status_code=400, detail="当前节点缺少可供分析的标题")
@@ -1112,15 +1078,15 @@ def _build_note_ai_prompt(
 
     system_prompt = (
         "你是 CodeYun 星图笔记里的“笔记分类”应用。"
-        "你的任务是仅根据当前节点标题，并参考其他已有条目的标题、分类、形态、阶段元数据，"
-        "为单条笔记选择最合适的分类、形态、阶段。"
+        "你的任务是仅根据当前节点标题，并参考其他已有条目的标题、分类和形态，"
+        "为单条笔记选择最合适的分类和形态。"
         "正文不会提供，也不要尝试根据正文推断。"
         "必须严格从候选项中各选 1 个，不得自造值。"
-        "优先根据标题语义和已有标注习惯判断分类，根据标题体现的内容载体判断形态，根据推进状态词判断阶段。"
+        "优先根据标题语义和已有标注习惯判断分类，根据标题体现的内容载体判断形态。"
         "分类先判断实际业务对象，再判断实现工具：游戏任务名、课程业务名等领域专有词优先于仓库名、Python 库名和通用技术词。"
         "pyxllib 只有在标题直接表达 pyxllib 通用库本身的设计、实现、修复或讲解，且没有考勤、凡修等更具体业务对象时才可选择；它作为依赖、归档位置或实现工具时不能决定分类。"
         "如果标题领域提示命中唯一的高置信分类，primary_category 必须采用该提示。"
-        f"信息不足时，优先使用保守默认值：primary_category={NOTE_CATEGORY_DEFAULT}，note_form={NOTE_FORM_DEFAULT}，lifecycle_stage={NOTE_LIFECYCLE_STAGE_DEFAULT}。"
+        f"信息不足时，优先使用保守默认值：primary_category={NOTE_CATEGORY_DEFAULT}，note_form={NOTE_FORM_DEFAULT}。"
         "只返回 JSON 对象，不要 Markdown，不要额外解释。"
     )
     user_prompt = (
@@ -1128,17 +1094,15 @@ def _build_note_ai_prompt(
         f"{categories_text}\n\n"
         "可用形态:\n"
         f"{forms_text}\n\n"
-        "可用阶段:\n"
-        f"{stages_text}\n\n"
         "节点标题:\n"
         f"{plain_title or '(空)'}\n\n"
         "标题领域提示:\n"
         f"{domain_hint_text}\n\n"
-        "已有条目标注样本（仅标题和元数据，格式：标题 | 分类 | 形态 | 阶段）:\n"
+        "已有条目标注样本（仅标题和元数据，格式：标题 | 分类 | 形态）:\n"
         f"{reference_text}\n\n"
         "请优先参考与当前标题更接近的样本，但不要机械照抄；如果信息不足，就回退到默认值。\n"
         "请输出严格 JSON，格式如下:\n"
-        '{"primary_category":"分类key","note_form":"形态key","lifecycle_stage":"阶段key","reason":"一句话说明","confidence":0.0}'
+        '{"primary_category":"分类key","note_form":"形态key","reason":"一句话说明","confidence":0.0}'
     )
     return system_prompt, user_prompt
 
@@ -1217,6 +1181,8 @@ def _get_component_note_ids(
 
 
 def _get_rule_value(note: NoteNode, field: str):
+    if field in PROGRESS_QUERY_FIELDS:
+        return get_note_progress_query_value(note.custom_fields, field)
     if field == "id":
         return _note_public_id(note)
     if field.startswith("custom_fields."):
@@ -1231,8 +1197,6 @@ def _get_rule_value(note: NoteNode, field: str):
         return None
 
     value = getattr(note, field, None)
-    if field in {"lifecycle_stage", "node_status"}:
-        return normalize_lifecycle_stage(value, default=NOTE_LIFECYCLE_STAGE_DEFAULT)
     return value
 
 
@@ -1241,13 +1205,6 @@ def _matches_rule(note: NoteNode, rule: NoteFilterRule) -> bool:
     op = rule.op
     rule_value = rule.value
     rule_values = list(rule.values or [])
-
-    if rule.field in {"lifecycle_stage", "node_status"}:
-        rule_value = normalize_lifecycle_stage(rule.value, default=NOTE_LIFECYCLE_STAGE_DEFAULT) if rule.value is not None else None
-        rule_values = [
-            normalize_lifecycle_stage(value, default=NOTE_LIFECYCLE_STAGE_DEFAULT)
-            for value in rule_values
-        ]
 
     if op == "eq":
         return field_value == rule_value
@@ -1286,7 +1243,7 @@ def _matches_rule(note: NoteNode, rule: NoteFilterRule) -> bool:
 
 
 def _apply_sql_rule(query, rule: NoteFilterRule):
-    if rule.field.startswith("custom_fields."):
+    if rule.field.startswith("custom_fields.") or rule.field in PROGRESS_QUERY_FIELDS:
         return query, False
     if rule.field == "id":
         return query, False
@@ -1297,27 +1254,9 @@ def _apply_sql_rule(query, rule: NoteFilterRule):
 
     normalized_value = rule.value
     normalized_values = list(rule.values or [])
-    if rule.field in {"lifecycle_stage", "node_status"}:
-        normalized_value = normalize_lifecycle_stage(rule.value, default=NOTE_LIFECYCLE_STAGE_DEFAULT) if rule.value is not None else None
-        normalized_values = [
-            normalize_lifecycle_stage(value, default=NOTE_LIFECYCLE_STAGE_DEFAULT)
-            for value in normalized_values
-        ]
-        if normalized_value == "done":
-            normalized_values = list(dict.fromkeys([*normalized_values, "done", "predone"]))
-        elif normalized_values:
-            normalized_values = list(dict.fromkeys([
-                *normalized_values,
-                *(["predone"] if "done" in normalized_values else []),
-            ]))
-
     if rule.op == "eq":
-        if rule.field in {"lifecycle_stage", "node_status"} and normalized_value == "done":
-            return query.where(column.in_(["done", "predone"])), True
         return query.where(column == normalized_value), True
     if rule.op == "neq":
-        if rule.field in {"lifecycle_stage", "node_status"} and normalized_value == "done":
-            return query.where(~column.in_(["done", "predone"])), True
         return query.where(column != normalized_value), True
     if rule.op == "in" and normalized_values:
         return query.where(column.in_(normalized_values)), True
@@ -1615,11 +1554,11 @@ def _get_note_mapping_custom_field(note: Any, key: str) -> Any:
 
 
 def _get_note_mapping_rule_value(note: Any, field: str) -> Any:
+    if field in PROGRESS_QUERY_FIELDS:
+        return get_note_progress_query_value(note.get("custom_fields"), field)
     if field.startswith("custom_fields."):
         return _get_note_mapping_custom_field(note, field.split(".", 1)[1])
     value = note.get(field)
-    if field in {"lifecycle_stage", "node_status"}:
-        return normalize_lifecycle_stage(value, default=NOTE_LIFECYCLE_STAGE_DEFAULT)
     return value
 
 
@@ -1628,13 +1567,6 @@ def _matches_mapping_rule(note: Any, rule: NoteFilterRule) -> bool:
     op = rule.op
     rule_value = rule.value
     rule_values = list(rule.values or [])
-
-    if rule.field in {"lifecycle_stage", "node_status"}:
-        rule_value = normalize_lifecycle_stage(rule.value, default=NOTE_LIFECYCLE_STAGE_DEFAULT) if rule.value is not None else None
-        rule_values = [
-            normalize_lifecycle_stage(value, default=NOTE_LIFECYCLE_STAGE_DEFAULT)
-            for value in rule_values
-        ]
 
     if op == "eq":
         return field_value == rule_value
@@ -2335,7 +2267,6 @@ def ai_categorize_note(
         if str(item.get("key") or "").strip()
     }
     allowed_form_keys = {item["key"] for item in NOTE_AI_FORM_OPTIONS}
-    allowed_stage_keys = {item["key"] for item in NOTE_AI_LIFECYCLE_OPTIONS}
 
     ai_primary_category = _normalize_note_ai_choice(
         parsed.get("primary_category"),
@@ -2352,18 +2283,12 @@ def ai_categorize_note(
         field_label="形态",
         allowed_keys=allowed_form_keys,
     )
-    lifecycle_stage = _normalize_note_ai_choice(
-        parsed.get("lifecycle_stage"),
-        field_label="阶段",
-        allowed_keys=allowed_stage_keys,
-    )
 
     taxonomy_payload = _build_legacy_fields_from_taxonomy(
         [{"key": primary_category, "weight": 100}],
         primary_category,
         note_form,
         note.note_scene or note.note_kind or NOTE_SCENE_DEFAULT,
-        lifecycle_stage,
     )
     previous_primary_category = str(note.primary_category or NOTE_CATEGORY_DEFAULT)
     changed_fields = {
@@ -2404,11 +2329,9 @@ def ai_categorize_note(
         for item in category_items
     }
     form_label_map = {item["key"]: item["label"] for item in NOTE_AI_FORM_OPTIONS}
-    stage_label_map = {item["key"]: item["label"] for item in NOTE_AI_LIFECYCLE_OPTIONS}
     summary = " / ".join([
         category_label_map.get(primary_category, primary_category),
         form_label_map.get(note_form, note_form),
-        stage_label_map.get(lifecycle_stage, lifecycle_stage),
     ])
     note_payload = _serialize_note_read(response_note, current_user)
     if not isinstance(note_payload.get("custom_fields"), list):
@@ -2514,7 +2437,6 @@ def merge_note_category_palette_item(
             note.note_types,
             note.node_type,
             note.note_kind,
-            note.node_status,
             note.color,
         )
         merged_note_categories, did_change = merge_note_types(
@@ -2530,7 +2452,6 @@ def merge_note_category_palette_item(
             derive_primary_category(merged_note_categories, fallback_category=note.primary_category or NOTE_CATEGORY_DEFAULT),
             note.note_form or NOTE_FORM_DEFAULT,
             note.note_scene or note.note_kind or NOTE_SCENE_DEFAULT,
-            note.lifecycle_stage or note.node_status or NOTE_LIFECYCLE_STAGE_DEFAULT,
         )
         for field, value in taxonomy_payload.items():
             setattr(note, field, value)

@@ -15,7 +15,6 @@ type EditableNoteSnapshot = MergeableEditableNoteSnapshot & {
   note_categories: unknown[]
   primary_category: string | null
   note_form: string | null
-  lifecycle_stage: string | null
   color: string | null
   private_level: number
   custom_fields: unknown[]
@@ -30,7 +29,6 @@ const snapshot = (overrides: Partial<EditableNoteSnapshot> = {}): EditableNoteSn
   note_categories: [],
   primary_category: null,
   note_form: 'note',
-  lifecycle_stage: 'note',
   color: null,
   private_level: 0,
   custom_fields: [],

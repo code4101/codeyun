@@ -6,7 +6,6 @@ import {
   deriveLegacySemanticsFromTaxonomy,
   NOTE_CATEGORY_DEFAULT,
   NOTE_FORM_DEFAULT,
-  NOTE_LIFECYCLE_STAGE_DEFAULT,
   normalizeNoteCategories
 } from './noteSemantics';
 import {
@@ -46,7 +45,6 @@ export interface EditableNoteSnapshot {
   note_categories: NoteTypeAssignment[];
   primary_category: string | null;
   note_form: string | null;
-  lifecycle_stage: string | null;
   color: string | null;
   private_level: number;
   custom_fields: NoteCustomFieldTuple[];
@@ -60,7 +58,6 @@ export interface EditableNotePatch {
   note_categories?: NoteTypeAssignment[];
   primary_category?: string | null;
   note_form?: string | null;
-  lifecycle_stage?: string | null;
   color?: string | null;
   private_level?: number;
   custom_fields?: NoteCustomFieldTuple[];
@@ -261,7 +258,6 @@ export const createEditableNoteSnapshot = (
     note_categories: normalizedCategories,
     primary_category: primaryCategory,
     note_form: note.note_form ?? NOTE_FORM_DEFAULT,
-    lifecycle_stage: note.lifecycle_stage ?? NOTE_LIFECYCLE_STAGE_DEFAULT,
     color: note.color ?? null,
     private_level: typeof note.private_level === 'number' && Number.isFinite(note.private_level) ? note.private_level : 0,
     custom_fields: noteCustomFieldItemsToList(noteCustomFieldsToItems(customFields ?? note.custom_fields ?? []))
@@ -284,7 +280,6 @@ export const buildEditableNotePatch = (
       note_categories: snapshot.note_categories,
       primary_category: snapshot.primary_category,
       note_form: snapshot.note_form,
-      lifecycle_stage: snapshot.lifecycle_stage,
       color: snapshot.color,
       private_level: snapshot.private_level,
       custom_fields: snapshot.custom_fields,
@@ -301,7 +296,6 @@ export const buildEditableNotePatch = (
   if (snapshot.primary_category !== baseline.primary_category) patch.primary_category = snapshot.primary_category;
   if (JSON.stringify(snapshot.note_categories) !== JSON.stringify(baseline.note_categories)) patch.note_categories = snapshot.note_categories;
   if (snapshot.note_form !== baseline.note_form) patch.note_form = snapshot.note_form;
-  if (snapshot.lifecycle_stage !== baseline.lifecycle_stage) patch.lifecycle_stage = snapshot.lifecycle_stage;
   if (snapshot.color !== baseline.color) patch.color = snapshot.color;
   if (snapshot.private_level !== baseline.private_level) patch.private_level = snapshot.private_level;
   if (JSON.stringify(snapshot.custom_fields) !== JSON.stringify(baseline.custom_fields)) {
@@ -336,7 +330,6 @@ export const applyEditableNoteSnapshot = (note: NoteNode, snapshot: EditableNote
     snapshot.primary_category ?? (snapshot.note_categories.length ? NOTE_CATEGORY_DEFAULT : null),
     snapshot.note_form ?? NOTE_FORM_DEFAULT,
     note.note_scene ?? note.note_kind ?? 'note',
-    snapshot.lifecycle_stage ?? NOTE_LIFECYCLE_STAGE_DEFAULT
   ),
   id: snapshot.id,
   title: snapshot.title,
@@ -346,7 +339,6 @@ export const applyEditableNoteSnapshot = (note: NoteNode, snapshot: EditableNote
   note_categories: cloneEditableNoteSnapshot(snapshot).note_categories,
   primary_category: snapshot.primary_category,
   note_form: snapshot.note_form,
-  lifecycle_stage: snapshot.lifecycle_stage,
   color: snapshot.color,
   private_level: snapshot.private_level,
   custom_fields: cloneEditableNoteSnapshot(snapshot).custom_fields
@@ -362,7 +354,6 @@ export const noteSnapshotToNode = (
     snapshot.primary_category ?? (snapshot.note_categories.length ? NOTE_CATEGORY_DEFAULT : null),
     snapshot.note_form ?? NOTE_FORM_DEFAULT,
     source?.note_scene ?? source?.note_kind ?? 'note',
-    snapshot.lifecycle_stage ?? NOTE_LIFECYCLE_STAGE_DEFAULT
   ),
   id: snapshot.id,
   title: snapshot.title,
@@ -372,7 +363,6 @@ export const noteSnapshotToNode = (
   note_categories: cloneEditableNoteSnapshot(snapshot).note_categories,
   primary_category: snapshot.primary_category,
   note_form: snapshot.note_form,
-  lifecycle_stage: snapshot.lifecycle_stage,
   color: snapshot.color,
   private_level: snapshot.private_level,
   custom_fields: cloneEditableNoteSnapshot(snapshot).custom_fields

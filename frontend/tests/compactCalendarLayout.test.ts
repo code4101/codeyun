@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compactCalendarDay, compactProgress, type CompactItem } from '../src/standard/notes/center/compactCalendarLayout.ts';
+import { compactCalendarDay, type CompactItem } from '../src/standard/notes/center/compactCalendarLayout.ts';
 
 const item = (id: string, title = '-', height = 20): CompactItem => ({ id, title, height, fontSize: 12, badge: false });
 
@@ -69,16 +69,4 @@ test('the configured row limit includes the overflow row and does not limit expa
     assert.equal(rowCount(compactCalendarDay(notes, 30, true, limit)), notes.length);
   }
   assert.deepEqual(compactCalendarDay(notes, 30, false, NaN), compactCalendarDay(notes, 30));
-});
-
-test('optical progress is bounded and monotone, preserves endpoints and enlarges tiny fills', () => {
-  for (const fraction of [1, .6, .3, .1]) {
-    assert.equal(compactProgress(0, fraction), 0);
-    assert.equal(compactProgress(1, fraction), 1);
-    const values = [0, .001, .03, .5, .9, 1].map(p => compactProgress(p, fraction));
-    assert.deepEqual(values, [...values].sort((a, b) => a - b));
-    assert.ok(values.every(value => value >= 0 && value <= 1));
-  }
-  assert.equal(compactProgress(.5, 1), .5);
-  assert.ok(compactProgress(.03, .3) * 30 > 2.5);
 });

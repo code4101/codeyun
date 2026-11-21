@@ -59,31 +59,17 @@
           </div>
         </el-tab-pane>
 
-        <el-tab-pane label="阶段" name="stage">
-          <p class="section-intro">阶段表达这件事当前所处的<b>意愿与推进状态</b>；边框和填充只是帮助你快速识别状态的视觉提示。</p>
-          <div class="legend-grid status-grid">
-            <div class="legend-header">
-              <span>样式示例</span>
-              <span>名称</span>
-              <span>含义说明</span>
-            </div>
-            <div v-for="status in orderedStatuses" :key="status.id" class="legend-row">
-              <div class="legend-sample">
-                <div class="sample-box" :style="getStatusStyle(status)">
-                  <template v-if="useSplitStatusPreview(status)">
-                    <span class="sample-label-layer" :style="getStatusSplitLayerStyle(status, 'fill')">{{ status.label }}</span>
-                    <span class="sample-label-layer" :style="getStatusSplitLayerStyle(status, 'empty')">{{ status.label }}</span>
-                  </template>
-                  <template v-else>
-                    {{ status.label }}
-                  </template>
-                </div>
-              </div>
-              <div class="legend-name">
-                <div class="zh">{{ status.label }}</div>
-              </div>
-              <div class="legend-desc">{{ getStatusRule(status) }}</div>
-            </div>
+        <el-tab-pane label="进度" name="progress">
+          <ol class="progress-guide">
+            <li v-for="line in NOTE_PROGRESS_HELP.split('\n')" :key="line">{{ line.slice(3) }}</li>
+          </ol>
+          <div class="progress-samples">
+            <span v-for="sample in progressSamples" :key="sample.expr" class="sample-box"
+              :class="{ 'is-discarded': sample.progress.discarded }">
+              {{ sample.label }}　
+              <code>{{ sample.expr }}</code>
+              <NoteProgressOutline :progress="sample.progress" />
+            </span>
           </div>
         </el-tab-pane>
       </el-tabs>
@@ -94,13 +80,12 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import {
-  getOrderedNodeStatuses,
   getOrderedNoteForms,
   type NoteFormItem,
-  type NodeStatusItem,
-  getNodeDisplayStyle,
 } from '@/features/notes/nodeConfig';
 import NoteFormBadge from './NoteFormBadge.vue';
+import NoteProgressOutline from './NoteProgressOutline.vue';
+import { NOTE_PROGRESS_HELP, parseNoteProgress } from '../noteProgress';
 
 const props = defineProps<{
   modelValue: boolean;
@@ -117,63 +102,11 @@ const visible = computed({
 
 const activeTab = ref('category');
 const orderedForms = computed(() => getOrderedNoteForms());
-const orderedStatuses = computed(() => getOrderedNodeStatuses());
-const statusPreviewColor = '#337ECC';
-
-// Helper for stage preview (use Task blue as base color context)
-const getStatusPreviewTheme = (status: NodeStatusItem) => {
-  const previewProgress = status.id === 'done' ? 0.58 : null;
-  const style = getNodeDisplayStyle('task', status.id, statusPreviewColor, null, previewProgress);
-  if (status.id !== 'done') return style;
-
-  return {
-    ...style,
-    borderColor: statusPreviewColor,
-    backgroundColor: '#FFFFFF',
-    backgroundImage: `linear-gradient(to right, ${statusPreviewColor} 0%, ${statusPreviewColor} 58%, #FFFFFF 58%, #FFFFFF 100%)`,
-    color: '#0F172A',
-    fillTextColor: '#FFFFFF',
-    emptyTextColor: '#0F172A',
-    partialFillRatio: 0.58,
-  };
-};
-
-const getStatusStyle = (status: NodeStatusItem) => {
-  const style = getStatusPreviewTheme(status);
-  return {
-    borderColor: style.borderColor,
-    borderWidth: style.borderWidth,
-    borderStyle: style.borderStyle,
-    backgroundColor: style.backgroundColor,
-    backgroundImage: style.backgroundImage,
-    color: style.color,
-    textDecoration: style.textDecoration,
-    opacity: style.opacity,
-    fontSize: '12px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: '28px',
-    borderRadius: '4px',
-    width: '100%'
-  };
-};
-
-const useSplitStatusPreview = (status: NodeStatusItem) => {
-  const ratio = getStatusPreviewTheme(status).partialFillRatio;
-  return typeof ratio === 'number' && ratio > 0 && ratio < 1;
-};
-
-const getStatusSplitLayerStyle = (status: NodeStatusItem, mode: 'fill' | 'empty') => {
-  const style = getStatusPreviewTheme(status);
-  const ratio = style.partialFillRatio ?? 0;
-  return {
-    color: mode === 'fill' ? style.fillTextColor : style.emptyTextColor,
-    clipPath: mode === 'fill'
-      ? `inset(0 ${(100 - ratio * 100).toFixed(2)}% 0 0)`
-      : `inset(0 0 0 ${(ratio * 100).toFixed(2)}%)`
-  };
-};
+const progressSamples = [
+  { expr: '-0', label: '想法' }, { expr: '0', label: '待办' },
+  { expr: '60%', label: '已确认' }, { expr: '-60%', label: '未确认' },
+  { expr: '130%', label: '超额' }, { expr: '60%x', label: '废弃' },
+].map(sample => ({ ...sample, progress: parseNoteProgress(sample.expr) }));
 
 const getFormRule = (form: NoteFormItem) => {
   const map: Record<string, string> = {
@@ -188,16 +121,6 @@ const getFormRule = (form: NoteFormItem) => {
   return map[form.id] || form.description;
 };
 
-const getStatusRule = (status: NodeStatusItem) => {
-  const map: Record<string, string> = {
-    idea: '默认状态，偏向记录资料、想法片段和过程信息，本身不强调“要不要做”。',
-    todo: '表示这件事“可以做”，但当前没有明确打算去做，先把 idea 记下来，未来再评估是否推进。',
-    doing: '表示已经决定想做、准备推进，但不要求必须已经开工，也不要求现在就有实际进度。',
-    done: '表示这件事已经完成；进度留空默认就是 100%，需要表达部分或相对进度时再填写。',
-    delete: '表示这条思路已经过时、被替代或不再适合继续推进，保留记录但默认视为废弃。'
-  };
-  return map[status.id] || status.description;
-};
 </script>
 
 <style scoped>
@@ -288,19 +211,10 @@ const getStatusRule = (status: NodeStatusItem) => {
   background: #fafafa;
 }
 
-.sample-box {
-  transition: all 0.2s;
-  position: relative;
-  overflow: hidden;
-}
-
-.sample-label-layer {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
+.progress-guide { padding-left: 20px; line-height: 1.8; }
+.progress-samples { display: flex; flex-wrap: wrap; gap: 8px; }
+.sample-box { position: relative; display: inline-flex; gap: 3px; padding: 5px 8px; background: #fff; }
+.sample-box.is-discarded { text-decoration: line-through; }
 
 .legend-name .zh {
   font-size: 14px;

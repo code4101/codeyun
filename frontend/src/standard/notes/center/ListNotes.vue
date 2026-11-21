@@ -114,28 +114,8 @@
               </template>
             </el-table-column>
 
-            <el-table-column prop="lifecycle_stage" label="阶段" width="100" sortable>
-              <template #default="{ row }">
-                <span
-                  v-if="row._ui.useSplitStatusBadge"
-                  class="node-badge node-badge--split"
-                  :style="row._ui.statusStyle"
-                >
-                  <span class="node-badge-layer" :style="row._ui.statusFillLayerStyle">
-                    {{ row._ui.lifecycleStageLabel }}
-                  </span>
-                  <span class="node-badge-layer" :style="row._ui.statusEmptyLayerStyle">
-                    {{ row._ui.lifecycleStageLabel }}
-                  </span>
-                </span>
-                <span
-                  v-else
-                  class="node-badge"
-                  :style="row._ui.statusStyle"
-                >
-                  {{ row._ui.lifecycleStageLabel }}
-                </span>
-              </template>
+            <el-table-column prop="completion_progress_expr" label="进度" width="100" sortable>
+              <template #default="{ row }">{{ row.completion_progress_expr || '—' }}</template>
             </el-table-column>
 
             <el-table-column prop="weight" label="权重" width="80" sortable />
@@ -201,10 +181,10 @@ import { Plus, Refresh } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import { useNoteDetailsSource } from './noteDetailsWorkspace';
 import StandardPagination from '@/components/StandardPagination.vue';
-import { ensureNoteTypePaletteLoaded, getNodeDisplayStyleFromTheme, getNodeTheme, getNodeTypeConfig, getNodeStatusConfig, getNoteFormConfig } from '@/features/notes/nodeConfig';
+import { ensureNoteTypePaletteLoaded,  getNodeTheme, getNodeTypeConfig,  getNoteFormConfig } from '@/features/notes/nodeConfig';
 import { isBootPerfEnabled, markBootPerf } from '@/utils/bootPerf';
 import { formatNoteDateTime } from '@/utils/dateFormat';
-import { resolveCompletionProgressFillRatio } from '@/features/notes/noteProgress';
+import { parseNoteProgress } from '@/features/notes/noteProgress';
 import { getStableBadgeStyle } from '@/utils/stableVisualColor';
 
 const noteStore = useNoteStore();
@@ -644,41 +624,14 @@ const getTypeTagStyle = (color: string) => {
     };
 };
 
-const getLifecycleStageLabel = (status: string | null) => getNodeStatusConfig(status || 'idea').label;
 const buildRowUi = (note: NoteNode) => {
-  const noteTypeKey = note.primary_category ?? note.node_type;
-  const noteTypeAssignments = note.note_categories ?? note.note_types;
-  const lifecycleStage = note.lifecycle_stage ?? note.node_status;
-  const statusConfig = getNodeStatusConfig(lifecycleStage || 'idea');
-  const noteTheme = getNodeTheme(noteTypeKey, note.color, noteTypeAssignments);
-  const statusStyle = getNodeDisplayStyleFromTheme(
-    noteTheme,
-    lifecycleStage,
-    resolveCompletionProgressFillRatio({
-      lifecycleStage,
-      completionProgress: note.completion_progress,
-      completionProgressExpr: note.completion_progress_expr,
-      customFields: note.custom_fields,
-    })
-  );
-  const ratio = statusStyle.partialFillRatio;
-
+  const noteTheme = getNodeTheme(note.primary_category ?? note.node_type, note.color, note.note_categories ?? note.note_types);
+  const progress = parseNoteProgress(note.completion_progress_expr);
   return {
-    titleStyle: getTitleStyle(noteTheme.baseColor, statusConfig.id),
-    typeTagStyle: getTypeTagStyle(statusStyle.color),
-    categoryLabel: getCategoryLabel(note.primary_category),
+    titleStyle: getTitleStyle(noteTheme.baseColor, progress.discarded ? 'delete' : 'idea'),
+    typeTagStyle: getTypeTagStyle(noteTheme.baseColor),
+    categoryLabel: getCategoryLabel(note.primary_category ?? null),
     noteFormLabel: getNoteFormConfig(note.note_form).label,
-    lifecycleStageLabel: statusConfig.label,
-    statusStyle,
-    useSplitStatusBadge: typeof ratio === 'number' && ratio > 0 && ratio < 1,
-    statusFillLayerStyle: {
-      color: statusStyle.fillTextColor,
-      clipPath: `inset(0 ${(100 - (ratio ?? 0) * 100).toFixed(2)}% 0 0)`
-    },
-    statusEmptyLayerStyle: {
-      color: statusStyle.emptyTextColor,
-      clipPath: `inset(0 0 0 ${((ratio ?? 0) * 100).toFixed(2)}%)`
-    },
     startAtBadgeStyle: getStartAtBadgeStyle(note.start_at),
     formattedStartAt: formatDate(note.start_at),
     privateLevelLabel: note.private_level > 0 ? `开(${note.private_level})` : '关',
@@ -970,27 +923,6 @@ watch(isActive, async (active) => {
   white-space: nowrap;
 }
 
-.node-badge {
-  display: inline-block;
-  padding: 0 8px;
-  font-size: 12px;
-  line-height: 20px;
-  border-radius: 4px;
-  box-sizing: border-box;
-  white-space: nowrap;
-  transition: all 0.2s;
-  text-align: center;
-  min-width: 40px; /* Optional: ensures minimum width for very short labels */
-}
-
-.node-badge--split {
-  display: grid;
-  overflow: hidden;
-}
-
-.node-badge-layer {
-  grid-area: 1 / 1;
-}
 .collapsed-filter-actions {
   display: flex;
   gap: 8px;

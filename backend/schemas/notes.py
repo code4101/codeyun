@@ -17,8 +17,6 @@ class NoteCreate(BaseModel):
     note_form: Optional[str] = "note"
     note_kind: Optional[str] = "note"
     note_scene: Optional[str] = "note"
-    node_status: Optional[str] = "idea"
-    lifecycle_stage: Optional[str] = "idea"
     color: Optional[str] = None
     weight_mode: Optional[str] = None
     private_level: int = 0
@@ -42,8 +40,6 @@ class NoteUpdate(BaseModel):
     note_form: Optional[str] = None
     note_kind: Optional[str] = None
     note_scene: Optional[str] = None
-    node_status: Optional[str] = None
-    lifecycle_stage: Optional[str] = None
     color: Optional[str] = None
     weight_mode: Optional[str] = None
     private_level: Optional[int] = None
@@ -72,8 +68,6 @@ class NoteRead(BaseModel):
     note_form: Optional[str] = None
     note_kind: Optional[str] = None
     note_scene: Optional[str] = None
-    node_status: Optional[str] = None
-    lifecycle_stage: Optional[str] = None
     color: Optional[str] = None
     weight_mode: Optional[str] = None
     private_level: int = 0
@@ -103,8 +97,6 @@ class NoteListRead(BaseModel):
     note_form: Optional[str] = None
     note_kind: Optional[str] = None
     note_scene: Optional[str] = None
-    node_status: Optional[str] = None
-    lifecycle_stage: Optional[str] = None
     color: Optional[str] = None
     weight_mode: Optional[str] = None
     private_level: int = 0
@@ -301,7 +293,7 @@ class NoteBatchPatch(BaseModel):
     note_categories: Optional[List[Dict[str, Any]]] = None
     primary_category: Optional[str] = None
     note_form: Optional[str] = None
-    lifecycle_stage: Optional[str] = None
+    completion_progress_expr: Optional[str] = None
 
 
 class NoteBatchUpdateRequest(BaseModel):

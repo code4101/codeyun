@@ -1,8 +1,15 @@
 export const NOTE_COMPLETION_PROGRESS_EXPR_FIELD = '__completion_progress_expr';
 
-type GenericCustomFieldTuple = [string, string, unknown];
+/** Compact help for the editor; see the note-progress user guide for examples. */
+export const NOTE_PROGRESS_HELP = [
+  '1. 留空：普通笔记。',
+  '2. -0：想法（左边虚线）；0：待办（左边实线）。',
+  '3. 60%、0.6、3/5：已确认进度，画实线。负值表示未确认，画虚线。',
+  '4. 超过 100%：从底边沿右边、上边延伸，画满即止。',
+  '5. 单独输入 x 或在末尾加 x：废弃并加删除线；例如 3/5x 保留进度。乘法用 *。',
+].join('\n');
 
-const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+type GenericCustomFieldTuple = [string, string, unknown];
 
 export const isNoteSystemCustomFieldKey = (key: unknown) => typeof key === 'string' && key.startsWith('__');
 
@@ -128,23 +135,33 @@ class ProgressExpressionParser {
   }
 }
 
-export const evaluateCompletionProgressExpr = (value: unknown) => {
+export type NoteProgress = {
+  kind: 'note' | 'idea' | 'todo' | 'ratio' | 'invalid';
+  ratio: number | null;
+  discarded: boolean;
+};
+
+export const NOTE_PROGRESS_STATES = [
+  { value: 'note', label: '笔记' }, { value: 'idea', label: '想法' }, { value: 'todo', label: '待办' },
+  { value: 'ratio', label: '有进度' }, { value: 'discarded', label: '废弃' },
+] as const;
+
+/** The expression remains authoritative: arithmetic zero never becomes a marker. */
+export function parseNoteProgress(value: unknown): NoteProgress {
   const text = normalizeCompletionProgressExpr(value);
-  if (!text) return null;
-
+  const discarded = /x$/i.test(text);
+  const expr = discarded ? text.slice(0, -1).trimEnd() : text;
+  if (!expr) return { kind: 'note', ratio: null, discarded };
+  if (expr === '-0') return { kind: 'idea', ratio: null, discarded };
+  if (expr === '0') return { kind: 'todo', ratio: null, discarded };
   try {
-    const parsed = new ProgressExpressionParser(text).parse();
-    if (!Number.isFinite(parsed)) return null;
-    return Math.min(1, Math.max(0, parsed));
-  } catch {
-    return null;
-  }
-};
+    const ratio = new ProgressExpressionParser(expr).parse();
+    if (Number.isFinite(ratio)) return { kind: 'ratio', ratio, discarded };
+  } catch { /* Invalid arithmetic is rejected by the editor. */ }
+  return { kind: 'invalid', ratio: null, discarded: false };
+}
 
-export const isDefaultFullCompletionProgressExpr = (value: unknown) => {
-  const text = normalizeCompletionProgressExpr(value).replace(/\s+/g, '');
-  return /^(?:1(?:\.0+)?|100(?:\.0+)?%)$/.test(text);
-};
+export const evaluateCompletionProgressExpr = (value: unknown) => parseNoteProgress(value).ratio;
 
 const toCustomFieldTuples = (customFields: unknown): GenericCustomFieldTuple[] => {
   if (Array.isArray(customFields)) {
@@ -204,25 +221,3 @@ export const mergeEditableCustomFieldsWithSystemFields = (
 export const stripNoteSystemCustomFields = (customFields: unknown): GenericCustomFieldTuple[] => (
   toCustomFieldTuples(customFields).filter(([key]) => !isNoteSystemCustomFieldKey(key))
 );
-
-export const resolveCompletionProgressFillRatio = (params: {
-  lifecycleStage?: string | null;
-  completionProgress?: unknown;
-  completionProgressExpr?: unknown;
-  customFields?: unknown;
-}) => {
-  const normalizedStage = String(params.lifecycleStage || '').trim().toLowerCase() === 'predone'
-    ? 'done'
-    : String(params.lifecycleStage || '').trim().toLowerCase();
-  const rawExpr = normalizeCompletionProgressExpr(
-    params.completionProgressExpr ?? getCompletionProgressExprFromCustomFields(params.customFields)
-  );
-  const explicitRatio = isFiniteNumber(params.completionProgress)
-    ? Math.min(1, Math.max(0, params.completionProgress))
-    : evaluateCompletionProgressExpr(rawExpr);
-
-  if (normalizedStage === 'done') {
-    return explicitRatio ?? 1;
-  }
-  return explicitRatio;
-};

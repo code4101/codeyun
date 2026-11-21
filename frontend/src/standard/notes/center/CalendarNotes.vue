@@ -182,29 +182,14 @@
                 </div>
               </div>
               <div class="day-content" :style="getCompactDayStyle(day.dateStr)">
-                <div
+                <CalendarNoteCard
                   v-for="note in getDisplayedDayNotes(day.date, day.dateStr)"
                   :key="note.id"
                   class="note-item"
-                  :style="getNoteStyle(note, day.dateStr)"
-                  @mouseenter="showClippedNoteTitle($event, note)"
+                  v-bind="getNoteCardProps(note, day.dateStr)"
+                  :style="getMonthCardPlacementStyle(note, day.dateStr)"
                   @click.stop="openNote(note, $event)"
-                >
-                  <span v-if="useSplitNoteTitle(note)" class="note-title note-title--split" :style="getNoteTitleStyle(note)">
-                    <span class="note-title-layer" :style="getNoteSplitLayerStyle(note, 'fill', day.dateStr)">
-                      <NoteFormBadge v-if="props.nodeStyles?.form !== false" :form="note.note_form" compact />
-                      <span class="note-title-text" :style="getNoteTitleTextStyle(note, true, true)">{{ note.title }}</span>
-                    </span>
-                    <span class="note-title-layer" :style="getNoteSplitLayerStyle(note, 'empty', day.dateStr)">
-                      <NoteFormBadge v-if="props.nodeStyles?.form !== false" :form="note.note_form" compact />
-                      <span class="note-title-text" :style="getNoteTitleTextStyle(note, true, true)">{{ note.title }}</span>
-                    </span>
-                  </span>
-                  <span v-else class="note-title" :style="getNoteTitleStyle(note)">
-                    <NoteFormBadge v-if="props.nodeStyles?.form !== false" :form="note.note_form" compact />
-                    <span class="note-title-text" :style="getNoteTitleTextStyle(note)">{{ note.title }}</span>
-                  </span>
-                </div>
+                />
                 <button v-if="compactMonthPlans.get(day.dateStr)?.hiddenCount" type="button"
                   class="compact-day-more"
                   :style="{ top: `${compactMonthPlans.get(day.dateStr)?.moreTop}px` }"
@@ -316,22 +301,14 @@
               </div>
 
               <div class="year-month-events" :class="{ 'is-sparse': month.isSparse }">
-                <button
+                <CalendarNoteCard
                   v-for="(note, noteIndex) in month.visibleNotes"
                   :key="note.id"
-                  type="button"
                   class="year-event"
-                  :style="getYearEventStyle(note)"
-                  :title="getYearEventTitle(note)"
+                  v-bind="getNoteCardProps(note)"
+                  :day="shouldShowYearEventDay(month.visibleNotes, noteIndex) ? formatYearEventDay(note) : undefined"
                   @click.stop="openNote(note, $event)"
-                >
-                  <CalendarRepresentativeLabel :title="formatYearEventTitle(note)"
-                    :day="shouldShowYearEventDay(month.visibleNotes, noteIndex) ? formatYearEventDay(note) : undefined"
-                    :fill-ratio="getNoteDisplayTheme(note).partialFillRatio" :fill-text-color="getNoteDisplayTheme(note).fillTextColor" />
-                  <span v-if="getNoteProgressPercent(note) !== null" class="year-event-progress">
-                    <span :style="getYearEventProgressStyle(note)" />
-                  </span>
-                </button>
+                />
 
                 <button
                   v-if="month.hiddenCount > 0"
@@ -413,21 +390,13 @@
                     {{ month.monthLabel }}
                   </button>
                   <div class="volume-month-events">
-                    <button
+                    <CalendarNoteCard
                       v-for="note in month.visibleNotes"
                       :key="note.id"
-                      type="button"
                       class="year-event volume-event"
-                      :style="getYearEventStyle(note)"
-                      :title="getYearEventTitle(note)"
+                      v-bind="getNoteCardProps(note)"
                       @click.stop="openNote(note, $event)"
-                    >
-                      <CalendarRepresentativeLabel :title="formatYearEventTitle(note)"
-                        :fill-ratio="getNoteDisplayTheme(note).partialFillRatio" :fill-text-color="getNoteDisplayTheme(note).fillTextColor" />
-                      <span v-if="getNoteProgressPercent(note) !== null" class="year-event-progress">
-                        <span :style="getYearEventProgressStyle(note)" />
-                      </span>
-                    </button>
+                    />
                     <button v-if="month.hiddenCount > 0" type="button" class="year-more"
                       :title="`加载更多（剩余 ${month.hiddenCount} 条）`"
                       :disabled="loadingMoreBuckets.has(getVolumeSummaryBucketKey(currentVolume.id, year.year, month.monthIndex))"
@@ -487,21 +456,13 @@
                   </button>
                   <div class="era-year-content">
                     <span v-if="year.title" class="era-year-title">{{ year.title }}</span>
-                    <button
+                    <CalendarNoteCard
                       v-for="note in year.visibleNotes"
                       :key="note.id"
-                      type="button"
                       class="year-event era-event"
-                      :style="getYearEventStyle(note)"
-                      :title="getYearEventTitle(note)"
+                      v-bind="getNoteCardProps(note)"
                       @click.stop="openNote(note, $event)"
-                    >
-                      <CalendarRepresentativeLabel :title="formatYearEventTitle(note)"
-                        :fill-ratio="getNoteDisplayTheme(note).partialFillRatio" :fill-text-color="getNoteDisplayTheme(note).fillTextColor" />
-                      <span v-if="getNoteProgressPercent(note) !== null" class="year-event-progress">
-                        <span :style="getYearEventProgressStyle(note)" />
-                      </span>
-                    </button>
+                    />
                     <button
                       v-if="year.hiddenCount > 0"
                       type="button"
@@ -569,7 +530,9 @@ import { useRouter } from 'vue-router';
 import { useNoteDetailsSource } from './noteDetailsWorkspace';
 import { createCalendarDataCache } from './calendarDataCache';
 import { selectCalendarRepresentatives } from './selectCalendarRepresentatives';
-import { compactCalendarDay, compactProgress, type CompactDayPlan, type CompactPlacement } from './compactCalendarLayout';
+import { compactCalendarDay, type CompactDayPlan, type CompactPlacement } from './compactCalendarLayout';
+import { calendarWeightStyleViews, getCalendarWeightStyleLevel, normalizeCalendarWeightStyleStarts, type CalendarScale, type CalendarWeightStyleStarts } from './calendarWeightStyle';
+import { createCalendarDayComparator, defaultCalendarDaySort, type CalendarDaySortRule } from './calendarDaySort';
 import {
   useNoteStore,
   type NoteNode,
@@ -603,13 +566,12 @@ import { fetchLingnetWorkload } from '@/api/notes';
 import { ArrowLeft, ArrowRight, DArrowLeft, DArrowRight, Refresh } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Solar, HolidayUtil } from 'lunar-javascript';
-import { ensureNoteTypePaletteLoaded, getNodeDisplayStyleFromTheme, getNodeTheme } from '@/features/notes/nodeConfig';
+import { ensureNoteTypePaletteLoaded, getNodeBaseStyleFromTheme, getNodeTheme } from '@/features/notes/nodeConfig';
 import { noteTypePaletteItemsState } from '@/features/notes/noteTypePaletteState';
-import NoteFormBadge from '@/features/notes/components/NoteFormBadge.vue';
-import CalendarRepresentativeLabel from './CalendarRepresentativeLabel.vue';
+import CalendarNoteCard from './CalendarNoteCard.vue';
 import { formatNoteDateShort } from '@/utils/dateFormat';
 import { getNoteWeightScaleFactor, NOTE_WEIGHT_DEFAULT } from '@/features/notes/noteWeight';
-import { resolveCompletionProgressFillRatio } from '@/features/notes/noteProgress';
+import { parseNoteProgress, type NoteProgress } from '@/features/notes/noteProgress';
 import { monitorPolledTask } from '@/utils/longTask';
 
 const router = useRouter();
@@ -627,7 +589,9 @@ const props = withDefaults(defineProps<{
   allowCreate?: boolean;
   showLingnetWorkload?: boolean;
   compactDayRows?: number;
-  nodeStyles?: { category: boolean; form: boolean; stage: boolean };
+  nodeStyles?: { category: boolean; form: boolean; progress: boolean };
+  daySortRules?: CalendarDaySortRule[];
+  weightStyleStarts?: CalendarWeightStyleStarts;
 }>(), {
   allowCreate: true,
   showFrontFilter: true,
@@ -641,8 +605,8 @@ const isActive = computed(() => props.active !== false);
 
 const session = computed(() => noteStore.getTabSession(props.tabId));
 const cacheOwner = computed(() => noteWorkspaceOwner(userStore.user?.id, userStore.token));
-let calendarQueryCache = createCalendarDataCache<CalendarQueryCacheEntry>(`notes.calendar.data.v5:${cacheOwner.value}`);
-let calendarSummaryCache = createCalendarDataCache<CalendarSummaryCacheEntry>(`notes.calendar.summary.v6:${cacheOwner.value}`);
+let calendarQueryCache = createCalendarDataCache<CalendarQueryCacheEntry>(`notes.calendar.data.v6:${cacheOwner.value}`);
+let calendarSummaryCache = createCalendarDataCache<CalendarSummaryCacheEntry>(`notes.calendar.summary.v7:${cacheOwner.value}`);
 const calendarSummaryInFlight = new Map<string, Promise<CalendarSummaryCacheEntry['response']>>();
 let latestCalendarLoad = 0;
 let calendarCacheRevision = 0;
@@ -650,7 +614,6 @@ const calendarBackgroundRefreshKeys = new Set<string>();
 const calendarSummaryKey = ref('');
 const calendarSummaryBuckets = ref<Record<string, CalendarSummaryBucketState>>({});
 
-type CalendarScale = 'month' | 'year' | 'volume' | 'era';
 type YearMonthMemoMap = Record<string, string>;
 type YearTitleMap = Record<string, string>;
 type LingnetWorkloadDaySeconds = Record<string, number>;
@@ -856,12 +819,10 @@ const finishMonthLabelResize = () => { if (monthLabelResize) { monthLabelResize 
 const resetMonthLabelWidth = () => { monthLabelWidth.value = 118; persistMonthLabelWidth(); };
 const adjustMonthLabelWidth = (delta: number) => { monthLabelWidth.value = Math.max(80, Math.min(600, monthLabelWidth.value + delta)); persistMonthLabelWidth(); };
 
-const calendarScaleOptions = [
-  { label: '月', value: 'month' },
-  { label: '年', value: 'year' },
-  { label: '卷', value: 'volume' },
-  { label: '纪', value: 'era' }
-];
+const calendarScaleOptions = calendarWeightStyleViews.map(({ label, value }) => ({ label, value }));
+const defaultWeightStyleStarts = normalizeCalendarWeightStyleStarts();
+const weightStyleStart = computed(() => props.weightStyleStarts?.[calendarScale.value] ?? defaultWeightStyleStarts[calendarScale.value]);
+const getNoteStyleLevel = (note: NoteNode) => getCalendarWeightStyleLevel(Number(note.weight ?? 0), weightStyleStart.value);
 const currentMonth = ref<Date>(
   session.value?.viewState.currentMonth ? new Date(session.value.viewState.currentMonth) : new Date()
 );
@@ -1667,16 +1628,8 @@ const notesByDay = computed(() => {
     map.set(key, arr);
   }
 
-  for (const arr of map.values()) {
-    // 每天优先按权重降序排序，权重相同时再按时间（start_at 或 created_at）升序。
-    arr.sort((a, b) => {
-      const weightDiff = (Number(b.weight) || 0) - (Number(a.weight) || 0);
-      if (weightDiff !== 0) return weightDiff;
-      const timeA = a.start_at || a.created_at;
-      const timeB = b.start_at || b.created_at;
-      return timeA - timeB;
-    });
-  }
+  const compare = createCalendarDayComparator(props.daySortRules ?? defaultCalendarDaySort());
+  for (const arr of map.values()) arr.sort(compare);
 
   return map;
 });
@@ -1691,10 +1644,8 @@ const openNote = (note: NoteNode, event: MouseEvent) => {
 
 type NoteRenderMeta = {
   signature: string;
-  displayStyle: ReturnType<typeof getNodeDisplayStyleFromTheme>;
-  theme: ReturnType<typeof getNodeTheme>;
-  progressRatio: number | null;
-  progressPercent: number | null;
+  displayStyle: ReturnType<typeof getNodeBaseStyleFromTheme>;
+  progress: NoteProgress;
   scale: number;
   height: number;
   fontSize: number;
@@ -1706,17 +1657,13 @@ const WEIGHTED_NOTE_FOREGROUND = '#dc2626';
 
 // Keep explicit progress visible in gray when category coloring is disabled.
 const NEUTRAL_CALENDAR_THEME = { ...getNodeTheme('uncategorized'), baseColor: '#64748b', lightColor: '#f1f5f9' };
-const getCalendarVisualStage = (note: NoteNode) => props.nodeStyles?.stage === false
-  ? undefined
-  : note.lifecycle_stage ?? note.node_status;
-
-const getCalendarNoteDisplayStyle = (note: NoteNode, theme: NoteRenderMeta['theme'], progressRatio: number | null) => {
-  const style = getNodeDisplayStyleFromTheme(theme, getCalendarVisualStage(note), progressRatio);
-  if (props.nodeStyles?.stage === false) style.borderStyle = 'none';
+const getCalendarNoteDisplayStyle = (note: NoteNode, theme: ReturnType<typeof getNodeTheme>) => {
+  const style = getNodeBaseStyleFromTheme(theme);
+  style.borderStyle = 'none';
   const color = WEIGHTED_NOTE_FOREGROUND;
-  const weight = Number(note.weight ?? 0);
-  return weight > 0
-    ? { ...style, color, fillTextColor: color, emptyTextColor: color, fontWeight: weight >= 2 ? 'bold' : style.fontWeight }
+  const level = getNoteStyleLevel(note);
+  return level > 0
+    ? { ...style, color, fontWeight: level >= 2 ? 'bold' : style.fontWeight }
     : style;
 };
 
@@ -1724,17 +1671,14 @@ const buildNoteRenderSignature = (note: NoteNode) => {
   const rawNote = toRaw(note);
   return JSON.stringify([
     rawNote.primary_category ?? rawNote.node_type,
-    rawNote.lifecycle_stage ?? rawNote.node_status,
     rawNote.color ?? '',
     rawNote.note_categories ?? rawNote.note_types ?? null,
-    rawNote.completion_progress ?? null,
     rawNote.completion_progress_expr ?? null,
-    rawNote.custom_fields ?? null,
     rawNote.weight ?? 0,
     rawNote.weight_mode ?? '',
     notePaletteRenderSignature.value,
     props.nodeStyles?.category,
-    props.nodeStyles?.stage,
+    weightStyleStart.value,
   ]);
 };
 
@@ -1753,12 +1697,7 @@ const getNoteRenderMeta = (note: NoteNode): NoteRenderMeta => {
   const cached = noteRenderMetaCache.get(key);
   if (cached?.signature === signature) return cached;
 
-  const progressRatio = resolveCompletionProgressFillRatio({
-    lifecycleStage: getCalendarVisualStage(rawNote),
-    completionProgress: rawNote.completion_progress,
-    completionProgressExpr: rawNote.completion_progress_expr,
-    customFields: rawNote.custom_fields,
-  });
+  const progress = parseNoteProgress(rawNote.completion_progress_expr);
   const scale = getNoteWeightScaleFactor(rawNote.weight, rawNote.node_type, rawNote.weight_mode);
   const height = Math.round(20 * scale);
   const fontSize = Math.min(14, Math.max(11, Math.round(11 + (scale - 1) * 2)));
@@ -1766,15 +1705,11 @@ const getNoteRenderMeta = (note: NoteNode): NoteRenderMeta => {
   const theme = props.nodeStyles?.category === false
     ? NEUTRAL_CALENDAR_THEME
     : getNodeTheme(rawNote.primary_category ?? rawNote.node_type, rawNote.color, rawNote.note_categories ?? rawNote.note_types);
-  const displayStyle = getCalendarNoteDisplayStyle(rawNote, theme, progressRatio);
+  const displayStyle = getCalendarNoteDisplayStyle(rawNote, theme);
   const meta: NoteRenderMeta = {
     signature,
     displayStyle,
-    theme,
-    progressRatio,
-    progressPercent: typeof progressRatio === 'number'
-      ? Math.round(Math.min(1, Math.max(0, progressRatio)) * 100)
-      : null,
+    progress,
     scale,
     height,
     fontSize,
@@ -1811,34 +1746,12 @@ const getCompactDayStyle = (date: string) => {
   return plan ? { height: `${plan.height}px` } : undefined;
 };
 const getCompactPlacement = (note: NoteNode, date: string) => compactMonthPlans.value.get(date)?.items.get(String(note.id));
-const getMonthNoteVisualStyle = (note: NoteNode, date: string) => {
-  const meta = getNoteRenderMeta(note);
-  const placement = getCompactPlacement(note, date);
-  if (!placement || meta.displayStyle.partialFillRatio === null || meta.progressRatio === null) return meta.displayStyle;
-  return getCalendarNoteDisplayStyle(toRaw(note), meta.theme,
-    compactProgress(meta.progressRatio, placement.width / compactDayWidth.value));
-};
-function showClippedNoteTitle(event: MouseEvent, note: NoteNode) {
-  const element = event.currentTarget as HTMLElement;
-  const clipped = [...element.querySelectorAll<HTMLElement>('.note-title-text')]
-    .some(text => text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight);
-  if (clipped) element.title = note.title || '';
-  else element.removeAttribute('title');
-}
 
 const clearCalendarRenderCaches = () => {
   noteRenderMetaCache.clear();
 };
 
-const getNoteDisplayTheme = (note: NoteNode) => getNoteRenderMeta(note).displayStyle;
-
 const getNoteTime = (note: NoteNode) => note.start_at || note.created_at || 0;
-
-const getNoteProgressRatio = (note: NoteNode) => getNoteRenderMeta(note).progressRatio;
-
-const getNoteProgressPercent = (note: NoteNode) => {
-  return getNoteRenderMeta(note).progressPercent;
-};
 
 
 const lingnetSecondsByDay = computed(() => new Map<string, number>(Object.entries(lingnetHistoricalSecondsByDay.value)));
@@ -2391,127 +2304,29 @@ const shouldShowYearEventDay = (notes: NoteNode[], index: number) => {
   return getYearEventDateKey(note) !== getYearEventDateKey(previous);
 };
 
-const formatYearEventTitle = (note: NoteNode) => {
-  const title = (note.title || '').trim();
-  if (!title) return '无标题';
-  return title.replace(/^w\d{6}\s*[:：]\s*/i, '').trim() || title;
-};
-
-const getYearEventTitle = (note: NoteNode) => (
-  `${note.title?.trim() || '无标题'}\n权重：${note.weight || 0}`
-);
-
-const getYearEventStyle = (note: NoteNode) => {
-  const style = getNoteRenderMeta(note).displayStyle;
-  const weight = Math.max(0, Number(note.weight || 0));
+const getNoteCardProps = (note: NoteNode, monthDay?: string) => {
+  const { displayStyle, progress, height, fontSize, maxLines } = getNoteRenderMeta(note);
+  const title = note.title?.trim() || '无标题';
   return {
-    color: style.color,
-    fontWeight: style.fontWeight,
-    textDecoration: style.textDecoration,
-    borderColor: style.borderColor,
-    ...(style.borderStyle === 'none' ? { borderStyle: 'none' } : {}),
-    borderLeftColor: style.borderColor,
-    borderLeftWidth: `${Math.min(5, 2 + weight)}px`,
-    backgroundColor: style.backgroundColor,
-    backgroundImage: style.backgroundImage,
-    opacity: style.opacity,
-  } as any;
-};
-
-const getYearEventProgressStyle = (note: NoteNode) => {
-  const meta = getNoteRenderMeta(note);
-  const percent = meta.progressPercent ?? 0;
-  const style = meta.displayStyle;
-  return {
-    width: `${percent}%`,
-    backgroundColor: style.borderColor
+    label: title.replace(/^w\d{6}\s*[:：]\s*/i, '').trim() || title,
+    visual: displayStyle,
+    progress: props.nodeStyles?.progress === false ? undefined : progress,
+    form: props.nodeStyles?.form === false ? undefined : note.note_form,
+    ...(monthDay === undefined
+      ? { tooltip: `${title}\n权重：${note.weight || 0}` }
+      : { height, fontSize, maxLines }),
   };
 };
 
-const getNoteStyle = (note: NoteNode, date: string) => {
-  const meta = getNoteRenderMeta(note);
-  const style = getMonthNoteVisualStyle(note, date);
+const getMonthCardPlacementStyle = (note: NoteNode, date: string) => {
   const placement = getCompactPlacement(note, date);
-
-    return {
-      marginBottom: '2px',
-      padding: '0 4px',
-      borderRadius: '3px',
-      borderColor: style.borderColor,
-      borderWidth: style.borderWidth,
-      borderStyle: style.borderStyle,
-      backgroundColor: style.backgroundColor,
-      backgroundImage: style.backgroundImage,
-      opacity: style.opacity,
-      cursor: 'pointer',
-      overflow: 'hidden',
-    height: `${meta.height}px`,
-    display: 'flex',
-    alignItems: 'center',
-    ...(placement ? { position: 'absolute', left: `${placement.x}px`, top: `${placement.y}px`,
-      width: `${placement.width}px`, marginBottom: 0 } : {})
-  } as any;
-};
-
-const getNoteTitleStyle = (note: NoteNode) => {
-  const meta = getNoteRenderMeta(note);
-  const style = meta.displayStyle;
-
-  return {
-    color: style.color,
-    fontWeight: style.fontWeight,
-    textDecoration: style.textDecoration,
-    fontSize: `${meta.fontSize}px`,
-    width: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '4px',
-    minWidth: 0
-  } as any;
-};
-
-const getNoteTitleTextStyle = (note: NoteNode, singleLine: boolean = false, inheritColor: boolean = false) => {
-  const meta = getNoteRenderMeta(note);
-  const style = meta.displayStyle;
-
-  return {
-    ...(inheritColor ? {} : { color: style.color }),
-    fontWeight: style.fontWeight,
-    textDecoration: style.textDecoration,
-    fontSize: `${meta.fontSize}px`,
-    lineHeight: 1.25,
-    minWidth: 0,
-    flex: 1,
-    ...(singleLine ? {
-      display: 'block',
-      whiteSpace: 'nowrap',
-      overflow: 'hidden',
-      textOverflow: 'clip',
-      wordBreak: 'normal'
-    } : {
-      // 直接裁切保留的行，避免 line-clamp 用省略号占用标题空间。
-      display: 'block',
-      maxHeight: `${meta.maxLines * 1.25}em`,
-      overflow: 'hidden',
-      wordBreak: 'break-all'
-    })
-  } as any;
-};
-
-const useSplitNoteTitle = (note: NoteNode) => {
-  const ratio = getNoteRenderMeta(note).displayStyle.partialFillRatio;
-  return typeof ratio === 'number' && ratio > 0 && ratio < 1;
-};
-
-const getNoteSplitLayerStyle = (note: NoteNode, mode: 'fill' | 'empty', date: string) => {
-  const style = getMonthNoteVisualStyle(note, date);
-  const ratio = style.partialFillRatio ?? 0;
-  return {
-    color: mode === 'fill' ? style.fillTextColor : style.emptyTextColor,
-    clipPath: mode === 'fill'
-      ? `inset(0 ${(100 - ratio * 100).toFixed(2)}% 0 0)`
-      : `inset(0 0 0 ${(ratio * 100).toFixed(2)}%)`
-  } as any;
+  return placement ? {
+    position: 'absolute' as const,
+    left: `${placement.x}px`,
+    top: `${placement.y}px`,
+    width: `${placement.width}px`,
+    marginBottom: 0,
+  } : undefined;
 };
 
 const toApiSeconds = (value: number) => value / 1000;
@@ -2828,8 +2643,8 @@ watch(cacheOwner, owner => {
   ++latestCalendarLoad;
   ++calendarCacheRevision;
   calendarSummaryInFlight.clear();
-  calendarQueryCache = createCalendarDataCache<CalendarQueryCacheEntry>(`notes.calendar.data.v5:${owner}`);
-  calendarSummaryCache = createCalendarDataCache<CalendarSummaryCacheEntry>(`notes.calendar.summary.v6:${owner}`);
+  calendarQueryCache = createCalendarDataCache<CalendarQueryCacheEntry>(`notes.calendar.data.v6:${owner}`);
+  calendarSummaryCache = createCalendarDataCache<CalendarSummaryCacheEntry>(`notes.calendar.summary.v7:${owner}`);
   fallbackBucketPages.value = {};
   appliedDataProgram.value = normalizeNoteProgramChannel(session.value?.viewState.dataProgram ?? createIncludeAllProgram());
   dataProgramDraft.value = cloneNoteProgramChannel(appliedDataProgram.value);
@@ -3643,45 +3458,13 @@ watch(isActive, (active) => {
 }
 
 .year-event {
-  position: relative;
   max-width: min(96px, 100%);
   height: 24px;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid;
-  border-left-style: solid;
-  border-radius: 4px;
-  padding: 0 5px;
-  cursor: pointer;
-  overflow: hidden;
-  line-height: 1.4;
   font-size: 12px;
-  font-family: inherit;
 }
 
 .year-month-events.is-sparse .year-event {
   max-width: 100%;
-}
-
-.year-event:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.12);
-}
-
-.year-event-progress {
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  bottom: 0;
-  height: 2px;
-  background: rgba(144, 147, 153, 0.18);
-}
-
-.year-event-progress > span {
-  display: block;
-  height: 100%;
 }
 
 .year-more {
@@ -3909,38 +3692,8 @@ watch(isActive, (active) => {
 .note-item {
   width: 100%;
   max-width: 100%;
-  box-sizing: border-box;
-  transition: all 0.2s;
-}
-
-.note-item:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-}
-
-.note-title {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.note-title--split {
-  display: grid !important;
-  width: 100%;
-}
-
-.note-title-layer {
-  grid-area: 1 / 1;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.note-title-text {
-  min-width: 0;
+  margin-bottom: 2px;
+  vertical-align: top;
 }
 
 .day-context-menu {
@@ -3979,7 +3732,6 @@ watch(isActive, (active) => {
 }
 .compact-day-more { position: absolute; inset-inline-start: 0; height: 20px; padding: 0 6px; }
 .compact-day-collapse { padding: 0 2px; }
-.calendar-workspace--compact .note-item { transition: box-shadow .2s, transform .2s; }
 
 .day-context-menu-item {
   width: 100%;

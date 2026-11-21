@@ -147,7 +147,6 @@ import {
   NOTE_CATEGORY_DEFAULT,
   NOTE_FORM_MEMO,
   NOTE_KIND_FANXIU_CHAR,
-  NOTE_LIFECYCLE_STAGE_DEFAULT,
   NOTE_WEIGHT_MODE_LINEAR
 } from '@/features/notes/noteSemantics';
 
@@ -492,7 +491,6 @@ const buildFanxiuTaxonomyPayload = (source: Partial<NoteNode> = {}) => {
         NOTE_CATEGORY_DEFAULT,
         NOTE_FORM_MEMO,
         NOTE_KIND_FANXIU_CHAR,
-        source.lifecycle_stage ?? source.node_status ?? NOTE_LIFECYCLE_STAGE_DEFAULT
     );
 
     return {
@@ -500,11 +498,9 @@ const buildFanxiuTaxonomyPayload = (source: Partial<NoteNode> = {}) => {
         primary_category: taxonomy.primary_category,
         note_form: taxonomy.note_form,
         note_scene: taxonomy.note_scene,
-        lifecycle_stage: taxonomy.lifecycle_stage,
         note_types: taxonomy.note_types,
         node_type: taxonomy.node_type,
         note_kind: taxonomy.note_kind,
-        node_status: taxonomy.node_status
     };
 };
 

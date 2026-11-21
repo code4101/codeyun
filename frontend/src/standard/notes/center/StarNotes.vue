@@ -103,9 +103,9 @@ import CustomNode from '@/features/notes/components/CustomNode.vue';
 import ElkEdge from '@/components/ElkEdge.vue';
 import { useLayout } from '@/features/notes/graph/useLayout';
 import { buildOrthogonalSegments, routeOrthogonalEdge } from '@/features/notes/graph/orthogonalEdgeRouter';
-import { getNodeDisplayStyle } from '@/features/notes/nodeConfig';
+import { getNodeStyle } from '@/features/notes/nodeConfig';
 import { getNoteWeightScaleFactor } from '@/features/notes/noteWeight';
-import { resolveCompletionProgressFillRatio } from '@/features/notes/noteProgress';
+import { parseNoteProgress } from '@/features/notes/noteProgress';
 import { isBootPerfEnabled, markBootPerf } from '@/utils/bootPerf';
 
 const nodeTypes: NodeTypesObject = {
@@ -1034,53 +1034,21 @@ const BASE_WIDTH = 150;
 const BASE_HEIGHT = 50;
 
 const buildGraphNodeVisualData = (note: NoteNode) => {
-  const completionProgress = resolveCompletionProgressFillRatio({
-    lifecycleStage: note.lifecycle_stage ?? note.node_status,
-    completionProgress: note.completion_progress,
-    completionProgressExpr: note.completion_progress_expr,
-    customFields: note.custom_fields,
-  });
-  const displayStyle = getNodeDisplayStyle(
-    note.primary_category ?? note.node_type,
-    note.lifecycle_stage ?? note.node_status,
-    note.color,
-    note.note_categories ?? note.note_types,
-    completionProgress
-  );
+  const progress = parseNoteProgress(note.completion_progress_expr);
+  const displayStyle = getNodeStyle(note.primary_category ?? note.node_type, note.color, note.note_categories ?? note.note_types);
   const scale = getNoteWeightScaleFactor(note.weight, note.node_type, note.weight_mode);
-  const fontSize = Math.min(24, Math.max(10, Math.round(14 * scale)));
-  const fillRatio = displayStyle.partialFillRatio ?? 0;
-
   return {
+    progress,
     nodeStyle: {
       width: `${Math.round(BASE_WIDTH * scale)}px`,
       height: `${Math.round(BASE_HEIGHT * scale)}px`,
       borderColor: displayStyle.borderColor,
-      borderWidth: displayStyle.borderWidth,
-      borderStyle: displayStyle.borderStyle,
       backgroundColor: displayStyle.backgroundColor,
-      backgroundImage: displayStyle.backgroundImage,
-      opacity: displayStyle.opacity,
     },
     titleStyle: {
-      fontSize: `${fontSize}px`,
+      fontSize: `${Math.min(24, Math.max(10, Math.round(14 * scale)))}px`,
       color: displayStyle.color,
-      fontWeight: displayStyle.fontWeight,
-      textDecoration: displayStyle.textDecoration,
-    },
-    splitTitleTextStyle: {
-      backgroundImage: `linear-gradient(to right, ${displayStyle.fillTextColor} 0%, ${displayStyle.fillTextColor} ${(fillRatio * 100).toFixed(2)}%, ${displayStyle.emptyTextColor} ${(fillRatio * 100).toFixed(2)}%, ${displayStyle.emptyTextColor} 100%)`,
-    },
-    useSplitTitle: typeof displayStyle.partialFillRatio === 'number'
-      && displayStyle.partialFillRatio > 0
-      && displayStyle.partialFillRatio < 1,
-    filledTitleLayerStyle: {
-      color: displayStyle.fillTextColor,
-      clipPath: `inset(0 ${(100 - fillRatio * 100).toFixed(2)}% 0 0)`,
-    },
-    emptyTitleLayerStyle: {
-      color: displayStyle.emptyTextColor,
-      clipPath: `inset(0 0 0 ${(fillRatio * 100).toFixed(2)}%)`,
+      textDecoration: progress.discarded ? 'line-through' : 'none',
     },
   };
 };

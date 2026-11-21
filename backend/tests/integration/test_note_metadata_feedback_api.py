@@ -37,8 +37,6 @@ def _make_note(
         note_form=note_form,
         note_kind="note",
         note_scene="note",
-        node_status="idea",
-        lifecycle_stage="idea",
         custom_fields=[],
         created_at=100.0,
         updated_at=100.0,
@@ -92,27 +90,28 @@ def test_metadata_feedback_coalesces_document_node_to_latest_state(client, sessi
     assert row.before_snapshot["title"] == "原始标题"
     assert row.after_snapshot["title"] == "文档标题一"
     assert row.after_snapshot["weight"] == 3
-    assert sorted(row.field_names) == ["note_form", "title", "weight"]
+    assert sorted(row.field_names) == ["title", "weight"]
 
 
 def test_ai_categorize_writes_metadata_feedback(client, session: Session, auth_user):
-    note = _make_note(auth_user.id, "feedback-ai-1", title="修复登录接口报错")
+    note = _make_note(auth_user.id, "feedback-ai-1", title="相册窗口异常退出")
     session.add(note)
     session.commit()
 
     with patch(
-        "backend.api.routes.notes.notes.chat_with_provider",
+        "backend.core.ai.chat.chat_with_provider",
         return_value={
             "model": "deepseek-chat",
-            "content": '{"primary_category":"bug","note_form":"note","lifecycle_stage":"doing"}',
+            "content": '{"primary_category":"bug","note_form":"note"}',
         },
     ):
         response = client.post(
             f"/api/notes/{note.numeric_id}/ai-categorize",
-            json={"provider": "deepseek", "model": "deepseek-chat"},
+            json={"provider": "deepseek", "model": "deepseek-chat", "api_key": "test-key"},
         )
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
+    assert response.json()["note"]["primary_category"] == "bug", response.json()["summary"]
     row = session.exec(select(NoteMetadataFeedback)).one()
     assert row.note_id == str(note.numeric_id)
     assert row.source_kind == "ai_categorize"
@@ -120,7 +119,7 @@ def test_ai_categorize_writes_metadata_feedback(client, session: Session, auth_u
     assert row.source_ref_id == "note-taxonomy"
     assert row.before_snapshot["primary_category"] == "general"
     assert row.after_snapshot["primary_category"] == "bug"
-    assert row.after_snapshot["lifecycle_stage"] == "doing"
+    assert "lifecycle_stage" not in row.after_snapshot
 
 
 def test_metadata_feedback_test_command_uses_argv_without_shell(monkeypatch):

@@ -315,7 +315,6 @@ def test_progress_clear_uses_the_custom_fields_concurrency_guard(engine, saver):
     with Session(engine) as session:
         note = session.exec(select(NoteNode).where(NoteNode.numeric_id == 401)).one()
         note.custom_fields = fields
-        note.lifecycle_stage = "done"
         session.add(note); session.commit()
     assert saver(engine,401,1,base_version=1,expected_fields={"custom_fields":fields},
         custom_fields=fields[:1],completion_progress_expr=None)[0] == 200

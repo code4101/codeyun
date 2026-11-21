@@ -1,3 +1,4 @@
+from backend.core.notes.progress import set_completion_progress_expr
 import uuid
 
 from backend.core.notes.walker import NoteGraphContext, NoteWalker
@@ -10,7 +11,7 @@ def make_note(
     *,
     numeric_id: int | None = None,
     content: str = "",
-    node_status: str = "idea",
+    progress: str | None = None,
     node_type: str = "note",
     weight: int = 0,
     start_at: float = 100.0,
@@ -25,8 +26,8 @@ def make_note(
         content=content,
         weight=weight,
         node_type=node_type,
-        node_status=node_status,
-        custom_fields=custom_fields or {},
+
+        custom_fields=set_completion_progress_expr(custom_fields or {}, progress),
         created_at=start_at,
         updated_at=updated_at,
         start_at=start_at,
@@ -52,14 +53,14 @@ def test_collect_all_supports_ordered_exclude_then_reinclude():
     context = build_context(
         [
             make_note("note-open", "Open"),
-            make_note("note-done-a", "Done A", node_status="done"),
-            make_note("note-done-b", "Done B", node_status="done"),
+            make_note("note-done-a", "Done A", progress="100%"),
+            make_note("note-done-b", "Done B", progress="100%"),
         ]
     )
 
     walker = NoteWalker(context, select=False)
     walker.include.all()
-    walker.exclude.match_field("node_status", "eq", value="done")
+    walker.exclude.match_field("progress_state", "eq", value="ratio")
     walker.include.match_id("note-done-b")
 
     result = walker.collect_all()

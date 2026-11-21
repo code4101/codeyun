@@ -1,3 +1,4 @@
+import { migrateNoteProgressPreferences } from '@/features/notes/migrateNoteProgressPreferences';
 import { emptyPlateContent, type NoteBodyFormat } from '@/components/rich-text/plateDocument';
 import api from '@/api';
 import { requestNoteDetail } from '@/features/notes/noteDetailRequest';
@@ -14,11 +15,11 @@ import {
   deriveNoteTaxonomyFromLegacy,
   NOTE_CATEGORY_DEFAULT,
   NOTE_FORM_DEFAULT,
-  NOTE_LIFECYCLE_STAGE_DEFAULT,
   NOTE_SCENE_DEFAULT
 } from '@/features/notes/noteSemantics';
 import {
   evaluateCompletionProgressExpr,
+  parseNoteProgress,
   getCompletionProgressExprFromCustomFields,
 } from '@/features/notes/noteProgress';
 
@@ -94,8 +95,6 @@ export interface NoteNode {
   note_form?: string | null;
   note_kind?: string | null;
   note_scene?: string | null;
-  node_status?: string | null;
-  lifecycle_stage?: string | null;
   color?: string | null;
   weight_mode?: string | null;
   private_level: number;
@@ -302,7 +301,7 @@ export interface NoteBatchUpdateRequest {
     note_categories?: NoteTypeAssignment[];
     primary_category?: string;
     note_form?: string;
-    lifecycle_stage?: string;
+    completion_progress_expr?: string | null;
   };
 }
 
@@ -362,14 +361,13 @@ export interface CodexDiaryImportRunResponse {
 export interface NoteScopeState {
   titleKeyword: string;
   primaryCategory: string;
-  lifecycleStage: string;
+  progressState: string;
   startRange: number[];
   updatedRange: number[];
 }
 
 type NoteScopeStateInput = Partial<NoteScopeState> & {
   nodeType?: string;
-  nodeStatus?: string;
 };
 
 export interface TabSession {
@@ -390,7 +388,7 @@ const NOTE_SUMMARY_CACHE_LIMIT = 4000;
 const NOTE_DETAIL_CACHE_LIMIT = 64;
 const EDGE_CACHE_LIMIT = 12000;
 const NOTE_TAB_VIEW_STATE_STORAGE_KEY = 'codeyun.notes.tab-view-state';
-const NOTE_TAB_VIEW_STATE_STORAGE_VERSION = 2;
+const NOTE_TAB_VIEW_STATE_STORAGE_VERSION = 3;
 const NOTE_TAB_VIEW_STATE_LEGACY_KEYS = [
   'codeyun.notes.tab-view-state.v1',
   'codeyun.notes.tab-view-state.v2'
@@ -453,8 +451,7 @@ export const normalizeNote = (raw: any): NoteNode => ({
     const hasNormalizedTaxonomyPayload = hasExplicitCategories
       && ('primary_category' in raw)
       && ('note_form' in raw)
-      && ('note_scene' in raw || 'note_kind' in raw)
-      && ('lifecycle_stage' in raw || 'node_status' in raw);
+      && ('note_scene' in raw || 'note_kind' in raw);
     const taxonomy = hasNormalizedTaxonomyPayload
       ? {
         note_types: createEffectiveNoteTypes(raw.note_types, raw.node_type ?? 'note', raw.color ?? null),
@@ -464,8 +461,6 @@ export const normalizeNote = (raw: any): NoteNode => ({
         note_kind: raw.note_kind ?? null,
         note_scene: raw.note_scene ?? raw.note_kind ?? NOTE_SCENE_DEFAULT,
         node_type: raw.node_type ?? 'note',
-        node_status: raw.node_status ?? null,
-        lifecycle_stage: raw.lifecycle_stage ?? raw.node_status ?? NOTE_LIFECYCLE_STAGE_DEFAULT,
       }
       : Array.isArray(raw.note_categories) || raw.primary_category
         ? deriveLegacySemanticsFromTaxonomy(
@@ -473,27 +468,23 @@ export const normalizeNote = (raw: any): NoteNode => ({
           raw.primary_category ?? (hasExplicitCategories ? null : NOTE_CATEGORY_DEFAULT),
           raw.note_form ?? NOTE_FORM_DEFAULT,
           raw.note_scene ?? raw.note_kind ?? NOTE_SCENE_DEFAULT,
-          raw.lifecycle_stage ?? raw.node_status ?? NOTE_LIFECYCLE_STAGE_DEFAULT
         )
-        : (raw.note_form || raw.note_scene || raw.lifecycle_stage) && !hasLegacyCategoryInput
+        : (raw.note_form || raw.note_scene) && !hasLegacyCategoryInput
           ? deriveLegacySemanticsFromTaxonomy(
             [],
             null,
             raw.note_form ?? NOTE_FORM_DEFAULT,
             raw.note_scene ?? raw.note_kind ?? NOTE_SCENE_DEFAULT,
-            raw.lifecycle_stage ?? raw.node_status ?? NOTE_LIFECYCLE_STAGE_DEFAULT
           )
         : {
           ...deriveNoteTaxonomyFromLegacy(
             raw.note_types,
             raw.node_type ?? 'note',
             raw.note_kind ?? NOTE_SCENE_DEFAULT,
-            raw.node_status ?? NOTE_LIFECYCLE_STAGE_DEFAULT
           ),
           note_types: createEffectiveNoteTypes(raw.note_types, raw.node_type ?? 'note', raw.color ?? null),
           node_type: raw.node_type ?? 'note',
           note_kind: raw.note_kind ?? null,
-          node_status: raw.node_status ?? null
         };
     const rawCompletionProgressExpr = typeof raw.completion_progress_expr === 'string'
       ? raw.completion_progress_expr
@@ -515,14 +506,10 @@ export const normalizeNote = (raw: any): NoteNode => ({
       note_form: taxonomy.note_form,
       note_kind: taxonomy.note_kind ?? raw.note_kind ?? null,
       note_scene: taxonomy.note_scene,
-      node_status: taxonomy.node_status ?? raw.node_status ?? null,
-      lifecycle_stage: taxonomy.lifecycle_stage,
       weight_mode: raw.weight_mode ?? null,
       private_level: normalizeInteger(raw.private_level, 0),
       completion_progress_expr: completionProgressExpr || null,
-      completion_progress: isFiniteNumber(raw.completion_progress)
-        ? Math.min(1, Math.max(0, Number(raw.completion_progress)))
-        : evaluateCompletionProgressExpr(completionProgressExpr),
+      completion_progress: evaluateCompletionProgressExpr(completionProgressExpr),
       can_edit: Boolean(raw.can_edit),
       access: raw.access ?? null
     };
@@ -563,7 +550,6 @@ export type NoteDocUpdatePayload = Partial<Pick<
   | 'primary_category'
   | 'note_form'
   | 'note_scene'
-  | 'lifecycle_stage'
   | 'color'
   | 'private_level'
   | 'custom_fields'
@@ -850,7 +836,7 @@ const normalizeProgramIds = (value: unknown): string[] => {
 export const createNoteProgramMatcher = (kind: NoteProgramMatcherKind = 'all'): NoteProgramMatcher => ({
   kind,
   ids: [],
-  field: kind === 'field' ? 'node_status' : kind === 'relative_month_window' ? 'start_at' : null,
+  field: kind === 'field' ? 'progress_state' : kind === 'relative_month_window' ? 'start_at' : null,
   op: kind === 'field' ? 'eq' : kind === 'relative_month_window' ? 'between' : null,
   value: kind === 'title_contains' || kind === 'full_text_contains' ? '' : undefined,
   values: [],
@@ -1155,6 +1141,10 @@ const resolveNoteTimePointExpr = (expr?: Partial<NoteTimePointExpr> | null): num
 };
 
 const getNoteMatcherValue = (note: NoteNode, field: string) => {
+  if (field === 'progress_state') {
+    const progress = parseNoteProgress(note.completion_progress_expr);
+    return progress.discarded ? 'discarded' : progress.kind;
+  }
   if (field.startsWith('custom_fields.')) {
     const key = field.split('.', 2)[1];
     const customFields = note.custom_fields || [];
@@ -1383,7 +1373,7 @@ export const areNoteRequestsEquivalent = (
 export const createEmptyNoteScopeState = (): NoteScopeState => ({
   titleKeyword: '',
   primaryCategory: '',
-  lifecycleStage: '',
+  progressState: '',
   startRange: [],
   updatedRange: []
 });
@@ -1395,11 +1385,7 @@ export const normalizeNoteScopeState = (value?: NoteScopeStateInput | null): Not
     : typeof value?.nodeType === 'string'
       ? value.nodeType
       : '',
-  lifecycleStage: typeof value?.lifecycleStage === 'string'
-    ? value.lifecycleStage
-    : typeof value?.nodeStatus === 'string'
-      ? value.nodeStatus
-      : '',
+  progressState: typeof value?.progressState === 'string' ? value.progressState : '',
   startRange: normalizeRangeInput(value?.startRange),
   updatedRange: normalizeRangeInput(value?.updatedRange)
 });
@@ -1427,11 +1413,11 @@ export const buildNoteQueryFromScope = (
     });
   }
 
-  if (normalizedScope.lifecycleStage) {
+  if (normalizedScope.progressState) {
     rules.push({
-      field: 'lifecycle_stage',
+      field: 'progress_state',
       op: 'eq',
-      value: normalizedScope.lifecycleStage
+      value: normalizedScope.progressState
     });
   }
 
@@ -1538,11 +1524,16 @@ export const useNoteStore = defineStore('notes', () => {
         return {};
       }
 
-      if (parsed.version !== NOTE_TAB_VIEW_STATE_STORAGE_VERSION || !parsed.tabs || typeof parsed.tabs !== 'object' || Array.isArray(parsed.tabs)) {
+      if (![2, NOTE_TAB_VIEW_STATE_STORAGE_VERSION].includes(parsed.version) || !parsed.tabs || typeof parsed.tabs !== 'object' || Array.isArray(parsed.tabs)) {
         window.localStorage.removeItem(NOTE_TAB_VIEW_STATE_STORAGE_KEY);
         return {};
       }
 
+      if (parsed.version === 2) {
+        parsed.tabs = migrateNoteProgressPreferences(parsed.tabs);
+        parsed.version = NOTE_TAB_VIEW_STATE_STORAGE_VERSION;
+        window.localStorage.setItem(NOTE_TAB_VIEW_STATE_STORAGE_KEY, JSON.stringify(parsed));
+      }
       return Object.fromEntries(
         Object.entries(parsed.tabs).filter(([, value]) => value && typeof value === 'object' && !Array.isArray(value))
       ) as Record<string, Record<string, any>>;
@@ -2324,7 +2315,6 @@ export const useNoteStore = defineStore('notes', () => {
     weight: number = NOTE_WEIGHT_DEFAULT,
     start_at?: number,
     node_type: string | null = 'note',
-    node_status: string | null = 'idea',
     custom_fields: any[] = [],
     private_level: number = 0,
     color: string | null = null,
@@ -2335,31 +2325,27 @@ export const useNoteStore = defineStore('notes', () => {
     primary_category: string | null = null,
     note_form: string | null = NOTE_FORM_DEFAULT,
     note_scene: string | null = NOTE_SCENE_DEFAULT,
-    lifecycle_stage: string | null = NOTE_LIFECYCLE_STAGE_DEFAULT,
     completion_progress_expr: string | null = null,
     format_type: NoteBodyFormat = 'html'
   ) => {
     bumpPending(1);
     try {
-      const taxonomy = note_categories.length > 0 || primary_category === null || primary_category !== NOTE_CATEGORY_DEFAULT || note_form !== NOTE_FORM_DEFAULT || note_scene !== (note_kind ?? NOTE_SCENE_DEFAULT) || lifecycle_stage !== (node_status ?? NOTE_LIFECYCLE_STAGE_DEFAULT)
+      const taxonomy = note_categories.length > 0 || primary_category === null || primary_category !== NOTE_CATEGORY_DEFAULT || note_form !== NOTE_FORM_DEFAULT || note_scene !== (note_kind ?? NOTE_SCENE_DEFAULT)
         ? deriveLegacySemanticsFromTaxonomy(
           note_categories,
           primary_category ?? (note_categories.length ? NOTE_CATEGORY_DEFAULT : null),
           note_form ?? NOTE_FORM_DEFAULT,
           note_scene ?? note_kind ?? NOTE_SCENE_DEFAULT,
-          lifecycle_stage ?? node_status ?? NOTE_LIFECYCLE_STAGE_DEFAULT
         )
         : {
           ...deriveNoteTaxonomyFromLegacy(
             note_types,
             node_type ?? 'note',
             note_kind ?? NOTE_SCENE_DEFAULT,
-            node_status ?? NOTE_LIFECYCLE_STAGE_DEFAULT
           ),
           note_types,
           node_type,
           note_kind,
-          node_status
         };
       const data: any = {
         title,
@@ -2373,8 +2359,6 @@ export const useNoteStore = defineStore('notes', () => {
         note_form: taxonomy.note_form,
         note_kind: taxonomy.note_kind ?? note_kind,
         note_scene: taxonomy.note_scene,
-        node_status: taxonomy.node_status ?? node_status,
-        lifecycle_stage: taxonomy.lifecycle_stage,
         color,
         weight_mode,
         custom_fields,
@@ -2400,8 +2384,8 @@ export const useNoteStore = defineStore('notes', () => {
   const createDocument = (document: {
     title: string; format: 'html' | 'plate'; content?: string; startAt?: number;
   }) => createNote(document.title, document.content ?? '', undefined, document.startAt,
-    'note', 'idea', [], 0, null, null, 'note', [], [], null,
-    undefined, undefined, undefined, null, document.format);
+    'note', [], 0, null, null, 'note', [], [], null,
+    undefined, undefined, null, document.format);
 
   const updateNote = async (
     id: NoteRef,
@@ -2417,8 +2401,6 @@ export const useNoteStore = defineStore('notes', () => {
       note_form?: string | null;
       note_kind?: string | null;
       note_scene?: string | null;
-      node_status?: string | null;
-      lifecycle_stage?: string | null;
       color?: string | null;
       weight_mode?: string | null;
       private_level?: number;

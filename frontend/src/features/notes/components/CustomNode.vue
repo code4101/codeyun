@@ -18,23 +18,20 @@
     <Handle id="r-s" type="source" :position="Position.Right" />
 
     <div class="node-content">
-      <div v-if="props.data.useSplitTitle" class="node-title node-title--split" :style="props.data.titleStyle">
-        <NoteFormBadge :form="data.note_form" compact />
-        <span class="node-title-text node-title-text--split" :style="props.data.splitTitleTextStyle">
-          {{ data.title || 'Untitled' }}
-        </span>
-      </div>
-      <div v-else class="node-title" :style="props.data.titleStyle">
+      <div class="node-title" :style="props.data.titleStyle">
         <NoteFormBadge :form="data.note_form" compact />
         <span class="node-title-text">{{ data.title || 'Untitled' }}</span>
       </div>
     </div>
+    <NoteProgressOutline v-if="data.progress" :progress="data.progress" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { Handle, Position } from '@vue-flow/core'
 import NoteFormBadge from './NoteFormBadge.vue'
+import NoteProgressOutline from './NoteProgressOutline.vue'
+import type { NoteProgress } from '../noteProgress'
 
 const props = defineProps<{
   data: {
@@ -42,10 +39,7 @@ const props = defineProps<{
     note_form?: string | null,
     nodeStyle: Record<string, string | number>,
     titleStyle: Record<string, string | number>,
-    splitTitleTextStyle: Record<string, string | number>,
-    useSplitTitle: boolean,
-    filledTitleLayerStyle: Record<string, string | number>,
-    emptyTitleLayerStyle: Record<string, string | number>,
+    progress?: NoteProgress,
   }
 }>()
 </script>
@@ -90,23 +84,12 @@ const props = defineProps<{
   pointer-events: none; /* 防止文字干扰拖拽 */
 }
 
-.node-title--split {
-  width: 100%;
-}
-
 .node-title-text{
   flex: 1;
   min-width:0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.node-title-text--split {
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
 }
 
 /* 默认隐藏句柄 */

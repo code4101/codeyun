@@ -18,7 +18,6 @@ export const NOTE_FORM_MUSIC = 'music';
 export const NOTE_FORM_VIDEO = 'video';
 export const NOTE_FORM_GAME = 'game';
 export const NOTE_FORM_BOOK = 'book';
-export const NOTE_LIFECYCLE_STAGE_DEFAULT = 'idea';
 export const NOTE_SCENE_DEFAULT = NOTE_KIND_DEFAULT;
 
 const NOTE_TYPE_WEIGHT_DEFAULT = 100;
@@ -97,12 +96,6 @@ export const normalizeNoteForm = (value: unknown, fallback: string = NOTE_FORM_D
   return fallback;
 };
 
-export const normalizeLifecycleStage = (value: unknown, fallback: string = NOTE_LIFECYCLE_STAGE_DEFAULT) => {
-  let normalized = String(value || '').trim().toLowerCase();
-  if (normalized === 'predone') normalized = 'done';
-  return normalized || fallback;
-};
-
 export const normalizeNoteScene = (value: unknown, fallback: string = NOTE_SCENE_DEFAULT) => {
   const normalized = String(value || '').trim();
   return normalized || fallback;
@@ -142,7 +135,6 @@ export const deriveNoteTaxonomyFromLegacy = (
   noteTypes: unknown,
   nodeType: string | null | undefined = 'note',
   noteKind: string | null | undefined = NOTE_KIND_DEFAULT,
-  nodeStatus: string | null | undefined = NOTE_LIFECYCLE_STAGE_DEFAULT
 ) => {
   const fallbackType = typeof nodeType === 'string' && nodeType.trim() ? nodeType.trim() : 'note';
   const normalizedLegacyTypes = normalizeAssignments(noteTypes, fallbackType);
@@ -169,7 +161,6 @@ export const deriveNoteTaxonomyFromLegacy = (
     primary_category: derivePrimaryCategory(noteCategories, NOTE_CATEGORY_DEFAULT),
     note_form: normalizeNoteForm(noteForm),
     note_scene: normalizeNoteScene(noteKind, NOTE_SCENE_DEFAULT),
-    lifecycle_stage: normalizeLifecycleStage(nodeStatus, NOTE_LIFECYCLE_STAGE_DEFAULT)
   };
 };
 
@@ -178,14 +169,12 @@ export const deriveLegacySemanticsFromTaxonomy = (
   primaryCategory: string | null | undefined = NOTE_CATEGORY_UNCATEGORIZED,
   noteForm: string | null | undefined = NOTE_FORM_DEFAULT,
   noteScene: string | null | undefined = NOTE_SCENE_DEFAULT,
-  lifecycleStage: string | null | undefined = NOTE_LIFECYCLE_STAGE_DEFAULT
 ) => {
   const normalizedPrimaryCategory = typeof primaryCategory === 'string' && primaryCategory.trim()
     ? primaryCategory.trim()
     : NOTE_CATEGORY_UNCATEGORIZED;
   const normalizedNoteForm = normalizeNoteForm(noteForm, NOTE_FORM_DEFAULT);
   const normalizedNoteScene = normalizeNoteScene(noteScene, NOTE_SCENE_DEFAULT);
-  const normalizedLifecycleStage = normalizeLifecycleStage(lifecycleStage, NOTE_LIFECYCLE_STAGE_DEFAULT);
   const normalizedCategories = normalizeNoteCategories(noteCategories, normalizedPrimaryCategory);
   const generalLegacyType = getLegacyGeneralTypeKey(normalizedNoteForm);
   const legacyNoteTypes = normalizedCategories.map(item => ({
@@ -208,10 +197,8 @@ export const deriveLegacySemanticsFromTaxonomy = (
     primary_category: derivePrimaryCategory(normalizedCategories, normalizedPrimaryCategory),
     note_form: normalizedNoteForm,
     note_scene: normalizedNoteScene,
-    lifecycle_stage: normalizedLifecycleStage,
     note_types: legacyNoteTypes,
     node_type: primaryLegacyType,
     note_kind: normalizedNoteScene,
-    node_status: normalizedLifecycleStage
   };
 };

@@ -50,8 +50,6 @@ def test_note_list_mapping_response_matches_model_summary():
         "note_form": note.note_form,
         "note_kind": note.note_kind,
         "note_scene": note.note_scene,
-        "node_status": note.node_status,
-        "lifecycle_stage": note.lifecycle_stage,
         "color": note.color,
         "weight_mode": note.weight_mode,
         "private_level": note.private_level,

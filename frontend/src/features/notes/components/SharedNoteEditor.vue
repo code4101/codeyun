@@ -122,27 +122,11 @@
             @change="handleNoteFormChange"
           />
 
-          <NodeSelector
-            class="property-field stage-field"
-            appearance="inline"
-            mode="status"
-            v-model="currentNote.lifecycle_stage"
-            :related-type="currentPrimaryType"
-            :custom-color="currentNote.color"
-            :note-types="currentNote.note_categories"
-            :completion-progress="currentCompletionProgress"
-            label="阶段"
-            :show-label="true"
-            :show-help-icon="false"
-            :disabled="effectiveReadonly"
-            @change="handleLifecycleStageChange"
-          />
-
-          <div v-if="showCompletionProgressControl" class="inline-control property-field progress-control">
-            <span class="label">进度:</span>
+          <div class="inline-control property-field progress-control">
+            <span class="label" :title="NOTE_PROGRESS_HELP">进度:</span>
             <InlineEditableValue class="progress-expr-input"
               :model-value="completionProgressExpr" :identity="String(currentNote.id)" label="进度"
-              :readonly="effectiveReadonly" :validate="isValidProgressValue" hint="默认1；支持小数、百分比或分数"
+              :readonly="effectiveReadonly" :validate="isValidProgressValue" :hint="NOTE_PROGRESS_HELP"
               @edit="beginLocalEditHistory('completion-progress')" @cancel="endLocalEditHistory"
               @commit="commitProgressValue" />
           </div>
@@ -485,10 +469,10 @@ import {
 import {
   evaluateCompletionProgressExpr,
   getCompletionProgressExprFromCustomFields,
-  isDefaultFullCompletionProgressExpr,
+  NOTE_PROGRESS_HELP,
+  parseNoteProgress,
   mergeEditableCustomFieldsWithSystemFields,
   normalizeCompletionProgressExpr,
-  resolveCompletionProgressFillRatio,
   stripNoteSystemCustomFields,
 } from '@/features/notes/noteProgress';
 import { NOTE_WEIGHT_DEFAULT, normalizeNoteWeight } from '@/features/notes/noteWeight';
@@ -500,7 +484,7 @@ import { submitConversationDraft } from '@/api/agentTasks';
 import { adoptSubmittedConversation, requestErrorText, type PlateDraftSubmission } from '../../agent-tasks/agentTaskModel';
 import { useDocumentAgentTasks } from '../../agent-tasks/documentAgentTasks';
 import { getSaveClientInstanceId } from '@/utils/saveMutationIdentity';
-import { derivePrimaryNodeType, getNodeStatusConfig, getNodeTypeConfig, normalizeNoteTypeAssignments } from '@/features/notes/nodeConfig';
+import { derivePrimaryNodeType, getNodeTypeConfig, normalizeNoteTypeAssignments } from '@/features/notes/nodeConfig';
 import { useSortableList } from '@/utils/useSortableList';
 import {
   derivePrimaryCategory,
@@ -508,7 +492,6 @@ import {
   deriveNoteTaxonomyFromLegacy,
   NOTE_CATEGORY_DEFAULT,
   NOTE_FORM_DEFAULT,
-  NOTE_LIFECYCLE_STAGE_DEFAULT,
   NOTE_SCENE_DEFAULT,
   normalizeNoteCategories
 } from '@/features/notes/noteSemantics';
@@ -627,7 +610,6 @@ const currentPrimaryType = computed(() => derivePrimaryNodeType(
   currentNote.value?.note_categories,
   currentNote.value?.primary_category ?? (currentNote.value?.note_categories?.length ? NOTE_CATEGORY_DEFAULT : null)
 ));
-const showCompletionProgressControl = computed(() => getNodeStatusConfig(currentNote.value?.lifecycle_stage ?? NOTE_LIFECYCLE_STAGE_DEFAULT).id === 'done');
 
 const propertyGridRef = ref<HTMLElement | null>(null);
 const propertyTracks = ref('minmax(0, max-content)');
@@ -665,7 +647,6 @@ const observePropertyLayout = () => {
   update();
 };
 watch(propertyGridRef, observePropertyLayout, { flush: 'post' });
-watch(showCompletionProgressControl, () => { void nextTick(observePropertyLayout); });
 onUnmounted(() => propertyLayoutObserver?.disconnect());
 const isOneNoteImportedNote = computed(() => {
   const source = String(getStoredCustomFieldValue(currentNote.value?.custom_fields, 'source') ?? '');
@@ -760,18 +741,7 @@ const handleCustomFieldsCollapsedEvent = (event: Event) => {
 };
 
 const sortedHistory = computed(() => currentNote.value?.history ? [...currentNote.value.history].sort((a, b) => b.ts - a.ts) : []);
-// 完成阶段的默认值直接显示为1；只由用户覆盖时存储表达式。
-const completionProgressExpr = computed(() => {
-  const expr = normalizeCompletionProgressExpr(currentNote.value?.completion_progress_expr);
-  const stage = currentNote.value?.lifecycle_stage;
-  return expr || (stage === 'done' || stage === 'predone' ? '1' : '');
-});
-const currentCompletionProgress = computed(() => resolveCompletionProgressFillRatio({
-  lifecycleStage: currentNote.value?.lifecycle_stage,
-  completionProgress: currentNote.value?.completion_progress,
-  completionProgressExpr: currentNote.value?.completion_progress_expr,
-  customFields: currentNote.value?.custom_fields,
-}));
+const completionProgressExpr = computed(() => normalizeCompletionProgressExpr(currentNote.value?.completion_progress_expr));
 const customFieldKeyTexts = computed(() => {
   const texts = [
     ...customFieldsList.value.map(item => item.key),
@@ -1275,7 +1245,6 @@ const buildDraftDiffRows = (
     note_categories: '分类',
     primary_category: '主分类',
     note_form: '形态',
-    lifecycle_stage: '阶段',
     color: '颜色',
     private_level: '私密',
     custom_fields: '自定义属性'
@@ -1288,7 +1257,6 @@ const buildDraftDiffRows = (
     ['note_categories', '分类'],
     ['primary_category', '主分类'],
     ['note_form', '形态'],
-    ['lifecycle_stage', '阶段'],
     ['color', '颜色'],
     ['private_level', '私密'],
     ['custom_fields', '自定义属性']
@@ -1351,31 +1319,26 @@ const normalizeIncomingNote = (note: NoteNode) => {
       cloned.primary_category ?? (hasExplicitCategories ? null : NOTE_CATEGORY_DEFAULT),
       cloned.note_form ?? NOTE_FORM_DEFAULT,
       cloned.note_scene ?? cloned.note_kind ?? NOTE_SCENE_DEFAULT,
-      cloned.lifecycle_stage ?? cloned.node_status ?? NOTE_LIFECYCLE_STAGE_DEFAULT
     )
-    : (cloned.note_form || cloned.note_scene || cloned.lifecycle_stage) && !hasLegacyCategoryInput
+    : (cloned.note_form || cloned.note_scene) && !hasLegacyCategoryInput
       ? deriveLegacySemanticsFromTaxonomy(
         [],
         null,
         cloned.note_form ?? NOTE_FORM_DEFAULT,
         cloned.note_scene ?? cloned.note_kind ?? NOTE_SCENE_DEFAULT,
-        cloned.lifecycle_stage ?? cloned.node_status ?? NOTE_LIFECYCLE_STAGE_DEFAULT
       )
     : deriveNoteTaxonomyFromLegacy(
       cloned.note_types,
       cloned.node_type ?? 'note',
       cloned.note_kind ?? NOTE_SCENE_DEFAULT,
-      cloned.node_status ?? NOTE_LIFECYCLE_STAGE_DEFAULT
     );
   cloned.note_categories = taxonomy.note_categories;
   cloned.primary_category = taxonomy.primary_category;
   cloned.note_form = taxonomy.note_form;
   cloned.note_scene = taxonomy.note_scene;
-  cloned.lifecycle_stage = taxonomy.lifecycle_stage;
   cloned.note_types = taxonomy.note_types ?? cloned.note_types;
   cloned.node_type = taxonomy.node_type ?? cloned.node_type;
   cloned.note_kind = taxonomy.note_kind ?? cloned.note_kind;
-  cloned.node_status = taxonomy.node_status ?? cloned.node_status;
   cloned.can_edit = Boolean(cloned.can_edit);
   return cloned;
 };
@@ -1936,17 +1899,14 @@ const syncLegacyFieldsFromTaxonomy = () => {
     currentNote.value.primary_category ?? (currentNote.value.note_categories?.length ? NOTE_CATEGORY_DEFAULT : null),
     currentNote.value.note_form ?? NOTE_FORM_DEFAULT,
     currentNote.value.note_scene ?? currentNote.value.note_kind ?? NOTE_SCENE_DEFAULT,
-    currentNote.value.lifecycle_stage ?? NOTE_LIFECYCLE_STAGE_DEFAULT
   );
   currentNote.value.note_categories = legacy.note_categories;
   currentNote.value.primary_category = legacy.primary_category;
   currentNote.value.note_form = legacy.note_form;
   currentNote.value.note_scene = legacy.note_scene;
-  currentNote.value.lifecycle_stage = legacy.lifecycle_stage;
   currentNote.value.note_types = legacy.note_types;
   currentNote.value.node_type = legacy.node_type;
   currentNote.value.note_kind = legacy.note_kind;
-  currentNote.value.node_status = legacy.node_status;
 };
 
 const handleNoteCategoriesChange = (value: unknown) => {
@@ -1976,23 +1936,6 @@ const handleNoteFormChange = (value: string) => {
   queueMetaAutoSave({ immediate: true });
 };
 
-const handleLifecycleStageChange = (value: string) => {
-  if (!currentNote.value || effectiveReadonly.value) return;
-  const nextLifecycleStage = value || NOTE_LIFECYCLE_STAGE_DEFAULT;
-  if (currentNote.value.lifecycle_stage === nextLifecycleStage) return;
-  pushLocalUndoSnapshot('lifecycle-stage');
-  currentNote.value.lifecycle_stage = nextLifecycleStage;
-  if (
-    nextLifecycleStage === 'done'
-    && isDefaultFullCompletionProgressExpr(currentNote.value.completion_progress_expr)
-  ) {
-    currentNote.value.completion_progress_expr = null;
-    currentNote.value.completion_progress = null;
-  }
-  syncLegacyFieldsFromTaxonomy();
-  queueMetaAutoSave({ immediate: true });
-};
-
 const handleCompletionProgressExprChange = (value: string | number) => {
   if (!currentNote.value || effectiveReadonly.value) return;
   const expr = normalizeCompletionProgressExpr(value);
@@ -2018,13 +1961,11 @@ const handleCompletionProgressExprBlur = () => {
   syncCustomFields({ immediate: true });
 };
 
-const isValidProgressValue = (value: string) => !value || evaluateCompletionProgressExpr(value) !== null;
+const isValidProgressValue = (value: string) => parseNoteProgress(value).kind !== 'invalid';
 const isValidWeightValue = (value: string) => /^[+-]?\d+$/.test(value) && Number.isSafeInteger(Number(value));
 const isValidPrivateValue = (value: string) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value));
 const commitProgressValue = (value: string) => {
-  const stage = currentNote.value?.lifecycle_stage;
-  const expr = (stage === 'done' || stage === 'predone') && isDefaultFullCompletionProgressExpr(value) ? '' : value;
-  handleCompletionProgressExprChange(expr);
+  handleCompletionProgressExprChange(value);
   handleCompletionProgressExprBlur();
   endLocalEditHistory();
 };
@@ -2104,7 +2045,7 @@ const getFieldTagType = (field: string): 'primary' | 'success' | 'info' | 'warni
 const formatHistoryValue = (field: string, value: any) => {
   if (field === 'n') return getNodeTypeConfig(value).label;
   if (field === 'nt') return normalizeNoteTypeAssignments(value).map(item => `${getNodeTypeConfig(item.key).label}${item.weight >= 100 ? '' : `(${item.weight})`}`).join('，');
-  if (field === 's') return getNodeStatusConfig(value).label;
+  if (field === 's') return ({ idea: '笔记', todo: '想法', doing: '待办', done: '完成', predone: '完成', delete: '废弃' } as Record<string, string>)[value] ?? value;
   if (field === 'cl') return value ? String(value).toUpperCase() : '跟随类型';
   if (field === 'p') return `值 ${normalizePrivateLevel(Number(value) || 0)}`;
   if (field === 'c') return `${value} 字`;

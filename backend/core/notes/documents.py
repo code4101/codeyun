@@ -99,7 +99,6 @@ class NoteDocUpdateRequest(BaseModel):
     primary_category: Optional[str] = None
     note_form: Optional[str] = None
     note_scene: Optional[str] = None
-    lifecycle_stage: Optional[str] = None
     color: Optional[str] = None
     private_level: Optional[int] = None
     custom_fields: Optional[list[list[Any]]] = None

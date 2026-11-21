@@ -134,7 +134,7 @@ async function boot() {
     if (message.type === 'focus') { focusStart(generation); return; }
     if (message.type !== 'load') return;
     try {
-      const { value, markdown, readOnly, contentKey, loadId, focus, baseUrl } = message.payload;
+      const { value, markdown, readOnly, contentKey, loadId, focus, baseUrl, hideToolbar } = message.payload;
       const markdownMode = typeof markdown === 'string';
       // Resolve Markdown links and images as they would on the host's document page.
       document.querySelector('base')?.remove();
@@ -161,7 +161,7 @@ async function boot() {
         lastValue = serialized;
         send('change', { ...(markdownMode ? { markdown: serializeMarkdown?.() } : { value: next }), contentKey, loadId });
       };
-      root.render(<Provider store={store}><Presented key={currentGeneration} loadId={loadId}><PlateDocumentEditor value={markdownMode ? markdown : value as Value} markdown={markdownMode} readOnly={readonly}
+      root.render(<Provider store={store}><Presented key={currentGeneration} loadId={loadId}><PlateDocumentEditor value={markdownMode ? markdown : value as Value} markdown={markdownMode} readOnly={readonly} hideToolbar={hideToolbar === true}
         onReady={(getValue, organize, getMarkdown, waitForImageUploads) => {
           if (!readonly) waitForImages = waitForImageUploads;
           const baseline = markdownMode ? getMarkdown() : undefined;

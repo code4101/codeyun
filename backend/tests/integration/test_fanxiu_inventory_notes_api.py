@@ -1,3 +1,4 @@
+from backend.core.notes.progress import get_completion_progress_expr
 from sqlmodel import select
 
 from backend.app import app
@@ -43,7 +44,7 @@ def test_fanxiu_wardrobe_note_put_creates_note_and_persists_note_id(client, sess
             json={
                 "content": "<p>适合前期过渡</p>",
                 "note_types": [{"key": fanxiu_api.FANXIU_WARDROBE_TYPE, "weight": 100}],
-                "node_status": "active",
+                "completion_progress_expr": "-50%",
                 "custom_fields": [["来源", "text", "测试"]],
             },
         )
@@ -66,7 +67,7 @@ def test_fanxiu_wardrobe_note_put_creates_note_and_persists_note_id(client, sess
     assert created_note.note_kind == fanxiu_api.FANXIU_WARDROBE_KIND
     assert created_note.node_type == fanxiu_api.FANXIU_WARDROBE_TYPE
     assert created_note.note_types == [{"key": fanxiu_api.FANXIU_WARDROBE_TYPE, "weight": 100}]
-    assert created_note.node_status == "active"
+    assert get_completion_progress_expr(created_note.custom_fields) == "-50%"
     assert created_note.custom_fields == []
 
     assert len(saved_payloads) == 1
@@ -87,7 +88,6 @@ def test_fanxiu_wardrobe_note_put_updates_existing_note_and_keeps_identity(clien
         node_type="memo",
         note_types=[],
         note_kind=fanxiu_api.FANXIU_WARDROBE_KIND,
-        node_status="idea",
         weight_mode=None,
         custom_fields={},
         history=[],
@@ -120,7 +120,7 @@ def test_fanxiu_wardrobe_note_put_updates_existing_note_and_keeps_identity(clien
             "/api/fanxiu/inventory/wardrobe-notes/robe-1",
             json={
                 "content": "<p>更新内容</p>",
-                "node_status": "done",
+                "completion_progress_expr": "100%",
                 "custom_fields": [["评分", "number", 5]],
             },
         )
@@ -134,7 +134,7 @@ def test_fanxiu_wardrobe_note_put_updates_existing_note_and_keeps_identity(clien
     assert payload["content"] == "<p>更新内容</p>"
     assert payload["weight"] == 9
     assert payload["note_kind"] == fanxiu_api.FANXIU_WARDROBE_KIND
-    assert payload["node_status"] == "done"
+    assert payload["completion_progress_expr"] == "100%"
     assert payload["custom_fields"] == [["评分", "number", 5]]
 
     session.refresh(existing_note)
@@ -145,7 +145,7 @@ def test_fanxiu_wardrobe_note_put_updates_existing_note_and_keeps_identity(clien
     assert existing_note.weight_mode == NOTE_WEIGHT_MODE_LINEAR
     assert existing_note.node_type == fanxiu_api.FANXIU_WARDROBE_TYPE
     assert existing_note.note_types == [{"key": fanxiu_api.FANXIU_WARDROBE_TYPE, "weight": 100}]
-    assert existing_note.node_status == "done"
+    assert get_completion_progress_expr(existing_note.custom_fields) == "100%"
     assert existing_note.custom_fields == [["评分", "number", 5]]
 
     assert len(session.exec(select(NoteNode).where(NoteNode.title == "青纹法袍")).all()) == 1
@@ -166,7 +166,6 @@ def test_fanxiu_wardrobe_hall_put_syncs_existing_note_reference(client, session,
         node_type=fanxiu_api.FANXIU_WARDROBE_TYPE,
         note_types=[{"key": fanxiu_api.FANXIU_WARDROBE_TYPE, "weight": 100}],
         note_kind=fanxiu_api.FANXIU_WARDROBE_KIND,
-        node_status="active",
         weight_mode=NOTE_WEIGHT_MODE_LINEAR,
         custom_fields=[],
         history=[],
@@ -265,7 +264,7 @@ def test_fanxiu_spirit_beast_note_put_creates_note_and_persists_note_id(client, 
             json={
                 "content": "<p>速度资质优秀</p>",
                 "note_types": [{"key": fanxiu_api.FANXIU_SPIRIT_BEAST_TYPE, "weight": 100}],
-                "node_status": "active",
+                "completion_progress_expr": "-50%",
             },
         )
     finally:
@@ -286,7 +285,7 @@ def test_fanxiu_spirit_beast_note_put_creates_note_and_persists_note_id(client, 
     assert created_note.note_kind == fanxiu_api.FANXIU_SPIRIT_BEAST_KIND
     assert created_note.node_type == fanxiu_api.FANXIU_SPIRIT_BEAST_TYPE
     assert created_note.note_types == [{"key": fanxiu_api.FANXIU_SPIRIT_BEAST_TYPE, "weight": 100}]
-    assert created_note.node_status == "active"
+    assert get_completion_progress_expr(created_note.custom_fields) == "-50%"
     assert created_note.custom_fields == []
 
     assert len(saved_payloads) == 1
@@ -307,7 +306,6 @@ def test_fanxiu_spirit_beast_note_put_updates_existing_note_and_keeps_identity(c
         node_type="memo",
         note_types=[],
         note_kind=fanxiu_api.FANXIU_SPIRIT_BEAST_KIND,
-        node_status="idea",
         weight_mode=None,
         custom_fields={},
         history=[],
@@ -340,7 +338,7 @@ def test_fanxiu_spirit_beast_note_put_updates_existing_note_and_keeps_identity(c
             "/api/fanxiu/inventory/spirit-beast-notes/beast-1",
             json={
                 "content": "<p>更新灵兽描述</p>",
-                "node_status": "done",
+                "completion_progress_expr": "100%",
                 "custom_fields": [["速度", "number", 88]],
             },
         )
@@ -354,7 +352,7 @@ def test_fanxiu_spirit_beast_note_put_updates_existing_note_and_keeps_identity(c
     assert payload["content"] == "<p>更新灵兽描述</p>"
     assert payload["weight"] == 8
     assert payload["note_kind"] == fanxiu_api.FANXIU_SPIRIT_BEAST_KIND
-    assert payload["node_status"] == "done"
+    assert payload["completion_progress_expr"] == "100%"
     assert payload["custom_fields"] == [["速度", "number", 88]]
 
     session.refresh(existing_note)
@@ -365,7 +363,7 @@ def test_fanxiu_spirit_beast_note_put_updates_existing_note_and_keeps_identity(c
     assert existing_note.weight_mode == NOTE_WEIGHT_MODE_LINEAR
     assert existing_note.node_type == fanxiu_api.FANXIU_SPIRIT_BEAST_TYPE
     assert existing_note.note_types == [{"key": fanxiu_api.FANXIU_SPIRIT_BEAST_TYPE, "weight": 100}]
-    assert existing_note.node_status == "done"
+    assert get_completion_progress_expr(existing_note.custom_fields) == "100%"
     assert existing_note.custom_fields == [["速度", "number", 88]]
 
     assert len(session.exec(select(NoteNode).where(NoteNode.title == "玄霜灵鹿")).all()) == 1
@@ -398,7 +396,7 @@ def test_fanxiu_magic_treasure_note_put_creates_note_and_persists_note_id(client
             json={
                 "content": "<p>适合主力输出</p>",
                 "note_types": [{"key": fanxiu_api.FANXIU_MAGIC_TREASURE_TYPE, "weight": 100}],
-                "node_status": "active",
+                "completion_progress_expr": "-50%",
             },
         )
     finally:
@@ -419,7 +417,7 @@ def test_fanxiu_magic_treasure_note_put_creates_note_and_persists_note_id(client
     assert created_note.note_kind == fanxiu_api.FANXIU_MAGIC_TREASURE_KIND
     assert created_note.node_type == fanxiu_api.FANXIU_MAGIC_TREASURE_TYPE
     assert created_note.note_types == [{"key": fanxiu_api.FANXIU_MAGIC_TREASURE_TYPE, "weight": 100}]
-    assert created_note.node_status == "active"
+    assert get_completion_progress_expr(created_note.custom_fields) == "-50%"
     assert created_note.custom_fields == []
 
     assert len(saved_payloads) == 1
@@ -440,7 +438,6 @@ def test_fanxiu_magic_treasure_note_put_updates_existing_note_and_keeps_identity
         node_type="memo",
         note_types=[],
         note_kind=fanxiu_api.FANXIU_MAGIC_TREASURE_KIND,
-        node_status="idea",
         weight_mode=None,
         custom_fields={},
         history=[],
@@ -473,7 +470,7 @@ def test_fanxiu_magic_treasure_note_put_updates_existing_note_and_keeps_identity
             "/api/fanxiu/inventory/magic-treasure-notes/treasure-1",
             json={
                 "content": "<p>更新法宝描述</p>",
-                "node_status": "done",
+                "completion_progress_expr": "100%",
                 "custom_fields": [["附伤", "number", 60000]],
             },
         )
@@ -487,7 +484,7 @@ def test_fanxiu_magic_treasure_note_put_updates_existing_note_and_keeps_identity
     assert payload["content"] == "<p>更新法宝描述</p>"
     assert payload["weight"] == 10
     assert payload["note_kind"] == fanxiu_api.FANXIU_MAGIC_TREASURE_KIND
-    assert payload["node_status"] == "done"
+    assert payload["completion_progress_expr"] == "100%"
     assert payload["custom_fields"] == [["附伤", "number", 60000]]
 
     session.refresh(existing_note)
@@ -498,7 +495,7 @@ def test_fanxiu_magic_treasure_note_put_updates_existing_note_and_keeps_identity
     assert existing_note.weight_mode == NOTE_WEIGHT_MODE_LINEAR
     assert existing_note.node_type == fanxiu_api.FANXIU_MAGIC_TREASURE_TYPE
     assert existing_note.note_types == [{"key": fanxiu_api.FANXIU_MAGIC_TREASURE_TYPE, "weight": 100}]
-    assert existing_note.node_status == "done"
+    assert get_completion_progress_expr(existing_note.custom_fields) == "100%"
     assert existing_note.custom_fields == [["附伤", "number", 60000]]
 
     assert len(session.exec(select(NoteNode).where(NoteNode.title == "青玉灵珠")).all()) == 1
@@ -529,7 +526,7 @@ def test_fanxiu_activity_note_put_creates_note_and_persists_note_id(client, sess
             json={
                 "content": "<p>活动攻略记录</p>",
                 "note_types": [{"key": fanxiu_api.FANXIU_ACTIVITY_TYPE, "weight": 100}],
-                "node_status": "active",
+                "completion_progress_expr": "-50%",
             },
         )
     finally:
@@ -551,7 +548,7 @@ def test_fanxiu_activity_note_put_creates_note_and_persists_note_id(client, sess
     assert created_note.note_kind == fanxiu_api.FANXIU_ACTIVITY_KIND
     assert created_note.node_type == fanxiu_api.FANXIU_ACTIVITY_TYPE
     assert created_note.note_types == [{"key": fanxiu_api.FANXIU_ACTIVITY_TYPE, "weight": 100}]
-    assert created_note.node_status == "active"
+    assert get_completion_progress_expr(created_note.custom_fields) == "-50%"
     assert created_note.custom_fields == []
 
     assert len(saved_payloads) == 1
@@ -572,7 +569,6 @@ def test_fanxiu_activity_note_put_updates_existing_note_and_keeps_identity(clien
         node_type="memo",
         note_types=[],
         note_kind=fanxiu_api.FANXIU_ACTIVITY_KIND,
-        node_status="idea",
         weight_mode=None,
         custom_fields={},
         history=[],
@@ -603,7 +599,7 @@ def test_fanxiu_activity_note_put_updates_existing_note_and_keeps_identity(clien
             "/api/fanxiu/activity-notes/activity-1",
             json={
                 "content": "<p>更新活动描述</p>",
-                "node_status": "done",
+                "completion_progress_expr": "100%",
                 "custom_fields": [["跨服数", "number", 8]],
             },
         )
@@ -617,7 +613,7 @@ def test_fanxiu_activity_note_put_updates_existing_note_and_keeps_identity(clien
     assert payload["content"] == "<p>更新活动描述</p>"
     assert payload["weight"] == 3
     assert payload["note_kind"] == fanxiu_api.FANXIU_ACTIVITY_KIND
-    assert payload["node_status"] == "done"
+    assert payload["completion_progress_expr"] == "100%"
     assert payload["custom_fields"] == [["跨服数", "number", 8]]
 
     session.refresh(existing_note)
@@ -629,7 +625,7 @@ def test_fanxiu_activity_note_put_updates_existing_note_and_keeps_identity(clien
     assert existing_note.weight_mode == NOTE_WEIGHT_MODE_LINEAR
     assert existing_note.node_type == fanxiu_api.FANXIU_ACTIVITY_TYPE
     assert existing_note.note_types == [{"key": fanxiu_api.FANXIU_ACTIVITY_TYPE, "weight": 100}]
-    assert existing_note.node_status == "done"
+    assert get_completion_progress_expr(existing_note.custom_fields) == "100%"
     assert existing_note.custom_fields == [["跨服数", "number", 8]]
 
     assert len(session.exec(select(NoteNode).where(NoteNode.title == "丹道问鼎")).all()) == 1
@@ -650,7 +646,6 @@ def test_fanxiu_activity_list_put_syncs_existing_note_reference(client, session,
         node_type=fanxiu_api.FANXIU_ACTIVITY_TYPE,
         note_types=[{"key": fanxiu_api.FANXIU_ACTIVITY_TYPE, "weight": 100}],
         note_kind=fanxiu_api.FANXIU_ACTIVITY_KIND,
-        node_status="active",
         weight_mode=NOTE_WEIGHT_MODE_LINEAR,
         custom_fields=[],
         history=[],
