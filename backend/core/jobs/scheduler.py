@@ -17,6 +17,9 @@ from backend.core.agents.contracts import AgentDispatch as CodexDispatch, AgentT
 from backend.core.agents.dispatch import inspect_agent_dispatch as inspect_codex_dispatch
 from backend.core.agents.dispatch import dispatch_agent_task as escalate_to_codex
 from backend.core.ai.quota_refresh import AI_QUOTA_REFRESH_TASK_KEY, HAHAMODEL_BALANCE_TASK_KEY
+from backend.core.ai.providers.origincoder_balance import (
+    ORIGINCODER_BALANCE_JOB_TYPE, ORIGINCODER_BALANCE_TASK_KEY, ORIGINCODER_BALANCE_TIME,
+)
 from backend.core.runtime.desktop_layout import DESKTOP_LAYOUT_TASK_KEY, DESKTOP_LAYOUT_JOB_TYPE
 from backend.core.jobs.executor import background_task_queue
 from backend.core.jobs.local_runtime import find_active_local_job_run, submit_local_job
@@ -162,6 +165,7 @@ DEFAULT_ENABLED_TASK_KEYS: set[str] = {
     VIDEO_STUDY_OCR_TASK_KEY,
     NOTE_MAINTENANCE_TASK_KEY,
     AI_QUOTA_REFRESH_TASK_KEY,
+    ORIGINCODER_BALANCE_TASK_KEY,
     OBJECT_COMMIT_RETENTION_TASK_KEY,
     SEALED_DOCS_CLEANUP_TASK_KEY,
     REFERENCE_ENRICH_TASK_KEY,
@@ -278,6 +282,8 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
         return _job_schedule_policy({"type": "daily", "time": "00:00"}, retry_minutes=10)
     if task_key == HAHAMODEL_BALANCE_TASK_KEY:
         return _job_schedule_policy({'type': 'daily', 'time': '00:00'})
+    if task_key == ORIGINCODER_BALANCE_TASK_KEY:
+        return _job_schedule_policy({'type': 'daily', 'time': ORIGINCODER_BALANCE_TIME})
     if task_key == NOTE_MAINTENANCE_TASK_KEY:
         return _job_schedule_policy({"type": "daily", "time": "00:00"}, retry_minutes=10)
     if task_key == OBJECT_COMMIT_RETENTION_TASK_KEY:
@@ -804,6 +810,11 @@ def enqueue_hahamodel_balance() -> str:
     return active.id if active else submit_local_job(job_type='ai.hahamodel-balance', payload={}).id
 
 
+def enqueue_origincoder_balance() -> str:
+    active = find_active_local_job_run(ORIGINCODER_BALANCE_JOB_TYPE)
+    return active.id if active else submit_local_job(job_type=ORIGINCODER_BALANCE_JOB_TYPE, payload={}).id
+
+
 def enqueue_desktop_layout_alignment() -> str:
     """Submit one durable, deduplicated desktop check; lease ownership is execution-side."""
     active = find_active_local_job_run(DESKTOP_LAYOUT_JOB_TYPE)
@@ -835,6 +846,12 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         key=HAHAMODEL_BALANCE_TASK_KEY, title='hahamodel 每日余额检查', category='AI',
         description='每天 00:00 通过账户登录检查余额及停用后新增消耗；失败保留上次结果，次日再查，不连续重试。',
         schedule_label='每天 00:00', retry_label='失败后次日再查', action=enqueue_hahamodel_balance,
+    ),
+    BackgroundTaskSpec(
+        key=ORIGINCODER_BALANCE_TASK_KEY, title='OriginCoder 每日余额检查', category='AI',
+        description='每天读取 OriginCoder 美元钱包余额。查询失败时保留上次成功结果。',
+        schedule_label=f'每天 {ORIGINCODER_BALANCE_TIME}', retry_label='失败后次日再查',
+        action=enqueue_origincoder_balance,
     ),
     BackgroundTaskSpec(
         key='hahamodel_daily_errors', title='hahamodel 每日错误统计', category='AI',

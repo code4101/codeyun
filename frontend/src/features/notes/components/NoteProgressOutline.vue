@@ -34,21 +34,21 @@ const magnitude = computed(() => Math.min(Math.abs(props.progress.ratio ?? 0), 1
 }
 .progress-outline.is-unconfirmed { --progress-line: dashed; }
 .progress-outline span { position: absolute; }
-.left { inset: 0 auto 0 0; border-left: 2px solid currentColor; }
+.left { inset: 0 auto 0 0; border-left: var(--note-progress-stroke, 2px) solid currentColor; }
 .left.is-idea { border-left-style: dashed; }
 .bottom {
   bottom: 0; left: 0;
   width: clamp(2px, calc(100cqw * var(--progress)), 100%);
-  border-bottom: 2px var(--progress-line) currentColor;
+  border-bottom: var(--note-progress-stroke, 2px) var(--progress-line) currentColor;
 }
 .right {
   bottom: 0; right: 0;
   height: clamp(0px, calc(100cqw * (var(--progress) - 1)), 100%);
-  border-right: 2px var(--progress-line) currentColor;
+  border-right: var(--note-progress-stroke, 2px) var(--progress-line) currentColor;
 }
 .top {
   top: 0; right: 0;
   width: clamp(0px, calc(100cqw * (var(--progress) - 1) - 100cqh), 100%);
-  border-top: 2px var(--progress-line) currentColor;
+  border-top: var(--note-progress-stroke, 2px) var(--progress-line) currentColor;
 }
 </style>

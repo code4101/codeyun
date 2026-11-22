@@ -28,7 +28,7 @@
       <button class="refresh" type="button" :disabled="loadingQuota" @click="refreshAll">
         {{ loadingQuota ? '采集中…' : '刷新' }}
       </button>
-      <span class="observed">{{ latestObservedLabel }} · 每个整点自动采集，失败后等下一个整点</span>
+      <span class="observed">{{ latestObservedLabel }} · 常规额度每个整点采集，OriginCoder 每天采集</span>
     </div>
 
     <p v-if="selectedProvider === 'opencode' && status && !status.opencode_proxy_running" class="hint">
@@ -91,6 +91,23 @@
     </section>
 
     </div>
+
+    <section class="quota">
+      <div class="quota-head">
+        <a class="quota-title" href="https://origincoder.com/keys" target="_blank" rel="noopener noreferrer">OriginCoder 余额</a>
+        <QuotaStatusDot :message="originCoder.error" :has-data="!!originCoder.text" />
+      </div>
+      <div v-if="originCoder.text" class="quota-row">
+        <span class="quota-name">美元钱包</span>
+        <span class="quota-value">{{ originCoder.text }}</span>
+      </div>
+      <p class="quota-empty">
+        每天 00:00（北京时间）自动检查
+        <template v-if="originCoder.observed_at"> · 上次成功 {{ formatBeijingTime(new Date(originCoder.observed_at * 1000).toISOString()) }}</template>
+      </p>
+      <p v-if="originCoder.error" class="quota-empty">{{ originCoder.error }}</p>
+      <p v-else-if="!originCoder.text" class="quota-empty">尚未采集</p>
+    </section>
 
     <section ref="opencodeSection" class="quota">
       <div class="quota-head">
@@ -161,6 +178,7 @@ import {
   fetchCodexSetupStatus,
   fetchDeepSeekBalance,
   fetchOpenCodeUsage,
+  fetchOriginCoderBalance,
   refreshCodexQuota,
   refreshDeepSeekBalance,
   refreshOpenCodeUsage,
@@ -172,6 +190,7 @@ import {
   type CodexQuotaResponse,
   type CodexSetupStatus,
   type OpenCodeUsageResponse,
+  type OriginCoderBalance,
 } from '@/api/codexSetup'
 
 const DOC_URL = 'https://api-docs.deepseek.com/zh-cn/quick_start/agent_integrations/codex'
@@ -200,6 +219,23 @@ const quotaError = ref('')
 const loadingQuota = ref(false)
 const opencode = ref<OpenCodeUsageResponse>({ available: false, windows: [], monthly_window: null, observed_at: '', error: '' })
 const openaiCredits = ref<OpenAiApiCredits | null>(null)
+const originCoder = ref<OriginCoderBalance>({})
+
+let originCoderRequest = 0
+let refreshingOriginCoder = false
+async function loadOriginCoder(refresh = false) {
+  if (refreshingOriginCoder) return
+  const request = ++originCoderRequest
+  refreshingOriginCoder = refresh
+  try {
+    const balance = await fetchOriginCoderBalance(refresh)
+    if (request === originCoderRequest) originCoder.value = balance
+  } catch (error) {
+    if (request === originCoderRequest) originCoder.value = { ...originCoder.value, error: getErrorMessage(error) }
+  } finally {
+    if (request === originCoderRequest) refreshingOriginCoder = false
+  }
+}
 function formatBeijingTime(value: string) {
   return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(value))
 }
@@ -415,6 +451,7 @@ async function refreshAll() {
   }
   loadingQuota.value = true
   void loadOpenaiCredits(true)
+  const originCoderRefresh = loadOriginCoder(true)
   try {
     const quota = await refreshCodexQuota()
     applyQuota(quota)
@@ -426,6 +463,7 @@ async function refreshAll() {
   } catch (error) {
     ElMessage.error(getErrorMessage(error))
   } finally {
+    await originCoderRefresh
     loadingQuota.value = false
   }
   try {
@@ -479,11 +517,9 @@ async function applySwitch() {
 
 let quotaPoll: number | undefined
 onMounted(async () => {
-  // Read the hourly collector's cache so a tab left open across Monday rolls
-  // over without another manual refresh or an extra provider request.
-  // Read persisted snapshots only; collection remains on the two-hour schedule.
-  quotaPoll = window.setInterval(() => { void loadQuota(); void loadOpencode(); void loadDeepseek(); void loadOpenaiCredits() }, 60_000)
-  await Promise.allSettled([loadStatus(), loadQuota(), loadOpencode(), loadDeepseek(), loadOpenaiCredits()])
+  // Open tabs only reread persisted snapshots.
+  quotaPoll = window.setInterval(() => { void loadQuota(); void loadOpencode(); void loadDeepseek(); void loadOpenaiCredits(); void loadOriginCoder() }, 60_000)
+  await Promise.allSettled([loadStatus(), loadQuota(), loadOpencode(), loadDeepseek(), loadOpenaiCredits(), loadOriginCoder()])
 })
 onUnmounted(() => { window.clearInterval(quotaPoll) })
 </script>

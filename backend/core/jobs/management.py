@@ -19,6 +19,7 @@ from backend.core.jobs.executor import background_task_queue
 from backend.core.jobs.local_runtime import find_active_local_job_run, list_local_job_runs, serialize_local_job_run, submit_local_job
 from backend.core.runtime.desktop_layout import DESKTOP_LAYOUT_TASK_KEY, DESKTOP_LAYOUT_JOB_TYPE
 from backend.core.ai.auto_git_commit import create_auto_git_commit_run, get_auto_git_commit_status
+from backend.core.ai.providers.origincoder_balance import ORIGINCODER_BALANCE_JOB_TYPE, ORIGINCODER_BALANCE_TASK_KEY
 from backend.core.notes.metadata_feedback import create_note_metadata_feedback_optimization_run, get_note_metadata_feedback_status
 from backend.core.fanxiu.client.slimming import FANXIU_SLIMMING_TASK_KEY, get_fanxiu_slimming_status
 from backend.core.fanxiu.wechat_reminder import FANXIU_WECHAT_BOSS_REMINDER_TASK_KEY, FANXIU_WECHAT_SHENGZU_REMINDER_TASK_KEY, get_fanxiu_wechat_reminder_status
@@ -247,6 +248,12 @@ def get_background_task_status(session: Session):
         desktop_run = serialize_local_job_run(desktop_runs[0])
         latest_by_key[DESKTOP_LAYOUT_TASK_KEY] = desktop_run
         active_by_key[DESKTOP_LAYOUT_TASK_KEY] = desktop_run['running']
+
+    origin_runs = list_local_job_runs(job_type=ORIGINCODER_BALANCE_JOB_TYPE, limit=1)
+    if origin_runs:
+        origin_run = serialize_local_job_run(origin_runs[0])
+        latest_by_key[ORIGINCODER_BALANCE_TASK_KEY] = origin_run
+        active_by_key[ORIGINCODER_BALANCE_TASK_KEY] = origin_run['running']
 
     tasks = []
     for spec in BACKGROUND_TASK_SPECS:

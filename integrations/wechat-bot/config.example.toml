@@ -1,0 +1,6 @@
+[model]
+# API root, without /chat/completions. Set these two values for your provider.
+base_url = "https://provider.example/v1"
+name = "replace-with-model-name"
+# Optional for an unauthenticated local model server. Store only the variable name here.
+key_env = "WECHAT_BOT_API_KEY"

@@ -54,8 +54,7 @@
     "cc": {
       "driver": "claude",
       "model": "inherit",
-      "enabled": false,
-      "disabled_reason": "2026-11-08 用户停用 hahamodel；原生 CC 暂停，通用推理改用 OpenAI API"
+      "enabled": true
     },
     "ds": {
       "driver": "opencode",

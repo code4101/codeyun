@@ -27,6 +27,7 @@ import os
 from dataclasses import asdict, is_dataclass
 from typing import Any
 
+from backend.core.ai.providers.origincoder_balance import ORIGINCODER_BALANCE_JOB_TYPE
 from backend.core.jobs.local_runtime import (
     LocalJobCancelledError,
     LocalJobContext,
@@ -792,6 +793,19 @@ def run_hahamodel_balance(context: LocalJobContext, payload: dict[str, Any]) -> 
                                  message='正在检查 hahamodel 账户余额', action=collect_hahamodel_daily_balance)
 
 
+def run_origincoder_balance(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from backend.core.ai.providers.origincoder_balance import collect_origincoder_balance
+
+    def collect():
+        snapshot = collect_origincoder_balance()
+        if snapshot.get('error'):
+            raise RuntimeError(snapshot['error'])
+        return snapshot
+
+    return _run_parameterless_job(context, stage='origincoder-balance',
+                                  message='正在检查 OriginCoder 账户余额', action=collect)
+
+
 def run_exchange_rates_refresh(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
     from backend.core.reference_data.exchange_rates import refresh_exchange_rates
     return _run_parameterless_job(context, stage='exchange-rates', message='正在更新参考汇率',
@@ -972,6 +986,7 @@ for _spec in (
     LocalJobSpec("ai.quota-refresh", run_ai_quota_refresh, "resource:codex-cli", "本机 AI 额度自动更新"),
     LocalJobSpec('ai.hahamodel-errors', run_hahamodel_errors, 'resource:hahamodel-browser', 'hahamodel 每日错误统计'),
     LocalJobSpec('ai.hahamodel-balance', run_hahamodel_balance, 'resource:hahamodel-browser', 'hahamodel 每日余额检查'),
+    LocalJobSpec(ORIGINCODER_BALANCE_JOB_TYPE, run_origincoder_balance, 'resource:origincoder-balance', 'OriginCoder 每日余额检查'),
     LocalJobSpec("reference.exchange-rates-refresh", run_exchange_rates_refresh, "resource:exchange-rates", "参考汇率周更"),
     LocalJobSpec("frontend.public-deploy-check", run_public_frontend_deploy, "resource:repo", "公共前端发布检查"),
     LocalJobSpec("desktop.layout-alignment", run_desktop_layout_alignment, "resource:desktop-layout", "桌面布局对齐"),

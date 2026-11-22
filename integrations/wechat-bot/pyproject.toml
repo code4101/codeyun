@@ -1,0 +1,10 @@
+[project]
+name = "wechat-bot"
+version = "0.1.0"
+description = "Standalone WeChat bot: local model provider configuration"
+requires-python = ">=3.11"
+dependencies = ["httpx>=0.28,<0.29"]
+
+[tool.uv]
+# Keep this source distribution independent of the CodeYun build and workspace.
+package = false

@@ -18,7 +18,7 @@ const props = defineProps<{
 
 const cardStyle = computed(() => ({
   color: props.visual.color,
-  backgroundColor: props.visual.backgroundColor,
+  '--note-fill': props.visual.backgroundColor,
   fontWeight: props.visual.fontWeight,
   height: `${props.visual.height}px`,
   fontSize: `${props.visual.fontSize}px`,
@@ -49,7 +49,9 @@ function showClippedTitle(event: MouseEvent) {
 
 <style scoped>
 .calendar-note-card {
+  --note-progress-stroke: 2px;
   position: relative;
+  isolation: isolate;
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
@@ -58,11 +60,26 @@ function showClippedTitle(event: MouseEvent) {
   padding: 0 4px;
   border: 0;
   border-radius: 3px;
+  background: transparent;
   font: inherit;
   text-align: left;
   cursor: pointer;
   overflow: hidden;
   transition: box-shadow .2s, transform .2s;
+}
+/* Reserve a transparent gap between the inner fill and the outer progress stroke. */
+.calendar-note-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--note-fill);
+  pointer-events: none;
+  z-index: -1;
+}
+.calendar-note-card:has(> :deep(.progress-outline))::before {
+  inset: calc(var(--note-progress-stroke) + 1px);
+  border-radius: 1px;
 }
 .calendar-note-card:hover { transform: translateY(-1px); box-shadow: 0 2px 4px rgba(0,0,0,.1); }
 .calendar-note-day { flex: none; font-size: 11px; font-weight: 600; }

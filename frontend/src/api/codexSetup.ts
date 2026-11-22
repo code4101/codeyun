@@ -53,6 +53,19 @@ export async function fetchOpenAiApiCredits(refresh = false): Promise<OpenAiApiC
 }
 const CODEX_QUOTA_TIMEOUT_MS = 60 * 1000
 
+export interface OriginCoderBalance {
+  text?: string
+  observed_at?: number
+  error?: string
+}
+
+export async function fetchOriginCoderBalance(refresh = false) {
+  const path = '/codex-setup/origincoder-balance'
+  return refresh
+    ? (await api.post<OriginCoderBalance>(`${path}/refresh`, {}, { timeout: CODEX_QUOTA_TIMEOUT_MS })).data
+    : readSetup<OriginCoderBalance>(path)
+}
+
 // The local backend briefly goes offline during a supervised reload. Retry only
 // reads so opening this page during that gap recovers without repeating writes.
 async function readSetup<T>(path: string, timeout?: number) {

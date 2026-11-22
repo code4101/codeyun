@@ -34,6 +34,7 @@ BALANCE_PAGES = {
     "openrouter": ("openrouter.ai", "https://openrouter.ai/settings/credits"),
     "aihubmix": ("aihubmix.com", "https://aihubmix.com/statistics"),
     "302ai": ("302.ai", "https://dash.302.ai/charge"),
+    "origincoder": ("origincoder.com", "https://origincoder.com/keys"),
     # 百炼由 iMac 每天爬费用页后用 record 命令推送
     "bailian": ("aliyuncs.com", "https://billing-cost.console.aliyun.com/home"),
 }
@@ -148,6 +149,18 @@ def record_balance(provider_id: str, text: str, low: bool = False) -> dict[str, 
     entry = {"text": text, "low": bool(low), "observed_at": int(dt.datetime.now().timestamp()), "error": ""}
     _update_providers(lambda providers: {provider_id: entry})
     return entry
+
+
+def read_recorded_balance(provider_id: str) -> dict[str, Any]:
+    """Return a recorded balance including its latest collection error."""
+    return (_read_json(get_provider_balance_snapshot_path()).get("providers") or {}).get(provider_id) or {}
+
+
+def record_balance_error(provider_id: str, error: str) -> dict[str, Any]:
+    """Retain the last successful display and timestamp on collection failure."""
+    return _update_providers(lambda providers: {
+        provider_id: {**(providers.get(provider_id) or {}), "error": error},
+    })[provider_id]
 
 
 def clear_balance(provider_id: str) -> None:
