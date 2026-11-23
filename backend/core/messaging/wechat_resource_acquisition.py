@@ -35,21 +35,31 @@ logger = logging.getLogger(__name__)
 def pending_attachments(entries: list[dict], resources: dict) -> list[dict]:
     """A thumbnail never satisfies an original image/video attachment."""
     pending = []
+    containers = {entry['record_path'][-1] for entry in entries if entry.get('record_path')}
     for entry in entries:
         kind = {2: "image", 4: "video", 8: "file"}.get(entry.get("datatype"))
-        if entry.get("datatype") == 1:
+        if entry.get("datatype") == 1 or (entry.get("datatype") == 17 and entry["data_index"] in containers):
             continue
         matches = [item.get("export") or {} for item in resources.get("items", [])
                    if str(item.get("data_index")) == str(entry["data_index"])]
-        ready = any(asset.get("readable") and asset.get("kind") == kind
-                    and asset.get("variant") != "thumbnail"
-                    and (not entry.get("full_md5") or str(asset.get("md5") or '').lower() == str(entry["full_md5"]).lower())
-                    and (entry.get("data_size") is None or asset.get("decoded_size", asset.get("size")) == entry["data_size"])
-                    for asset in matches) if kind else False
+        ready = any(attachment_payload_ready(entry, kind, asset) for asset in matches) if kind else False
         if not ready:
             pending.append({"data_index": entry["data_index"], "datatype": entry.get("datatype"),
                             "kind": kind or "unsupported"})
     return pending
+
+
+def attachment_payload_ready(entry: dict, kind: str, asset: dict) -> bool:
+    """Require decoded, non-thumbnail bytes for the exact archived slot."""
+    if not asset.get('readable') or asset.get('kind') != kind or asset.get('variant') == 'thumbnail':
+        return False
+    if (kind == 'image' and entry.get('record_path') and asset.get('verified_forward_image_payload')
+            and str(asset.get('forward_data_index')) == str(entry['data_index'])):
+        return True
+    return (
+        (not entry.get('full_md5') or str(asset.get('md5') or '').lower() == str(entry['full_md5']).lower())
+        and (entry.get('data_size') is None or asset.get('decoded_size', asset.get('size')) == entry['data_size'])
+    )
 
 
 def prepare_resource_acquisition(account_id: str, chat_id: str, local_id: int, *,
@@ -89,7 +99,7 @@ def prepare_resource_acquisition(account_id: str, chat_id: str, local_id: int, *
                [{"data_index": "0", "datatype": 2}] if image else
                [{"data_index": "0", "datatype": 8, "file_name": appmsg.get("title", ""),
                  "data_size": appmsg.get("total_size"), "full_md5": appmsg.get("md5")}] if file else
-               [{key: entry[key] for key in ("data_index", "datatype", "speaker", "source_time", "text",
+               [{key: entry[key] for key in ("data_index", "record_path", "datatype", "speaker", "source_time", "text",
                                            "data_size", "full_md5", "file_name", "data_format") if key in entry}
                for entry in appmsg["forwarded_items"]])
     return {"account_id": account_id, "chat_id": chat_id, "local_id": local_id,
@@ -261,19 +271,39 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
                 steps.append(f"video {'cached' if result['already_downloaded'] else 'downloaded'}")
                 steps.append(f"verified {verify_video(original, entry)}")
             elif plan["message_kind"] == "merged_forward":
-                first = next((entry.get("source_time") for entry in plan["entries"] if entry.get("source_time")), "")
-                record = actions.open_forward_record(context, plan["forward_title"], first, (plan["entries"] or [None])[0])
+                entries = plan['entries']
+                first = entries[0]
+                record = actions.open_forward_record(context, plan["forward_title"], first.get('source_time', ''), first)
                 steps.append("opened record")
-                try:
-                    # The cache may fill while the chat/record opens. Recheck
-                    # each entry at action time; a stale pending list can open
-                    # an already auto-downloaded spreadsheet in another app.
-                    files = [entry for entry in plan["entries"]
-                             if entry.get("datatype") == 8 and entry.get("file_name")]
+
+                def load_record(window, path=()):
+                    direct = [entry for entry in entries if tuple(entry.get('record_path', ())) == path]
+                    files = [entry for entry in direct if entry.get('datatype') == 8 and entry.get('file_name')]
                     if files:
-                        clicked = actions.download_record_files(context, record, files, complete,
+                        clicked = actions.download_record_files(context, window, files, complete,
                             file_complete=lambda entry: complete([entry]), timeout=remaining(30))
                         steps.append(f"clicked {len(clicked)}/{len(files)} files")
+                    for entry in direct:
+                        if entry.get('datatype') != 17:
+                            continue
+                        child_path = (*path, entry['data_index'])
+                        children = [item for item in entries
+                                    if tuple(item.get('record_path', ()))[:len(child_path)] == child_path]
+                        if not children or complete(children):
+                            continue
+                        child = actions.open_nested_forward_record(context, window, entry['file_name'], children[0])
+                        steps.append(f"opened nested record {entry['data_index']}")
+                        try:
+                            load_record(child, child_path)
+                            actions.wait_complete(context, lambda: complete(children), timeout=remaining())
+                        finally:
+                            with preserve_action_failure():
+                                context.windows.close(child.hwnd)
+                                context.wait_until(lambda ctx: all(frame.hwnd != child.hwnd for frame in ctx.frames),
+                                                   timeout=5, message='内层聊天记录窗口未关闭')
+
+                try:
+                    load_record(record)
                     actions.wait_complete(context, complete, timeout=remaining())
                 finally:
                     with preserve_action_failure():

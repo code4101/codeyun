@@ -30,6 +30,7 @@ import functools
 import logging
 from pathlib import Path
 import hashlib
+import unicodedata
 import re
 import time
 import unicodedata
@@ -755,7 +756,13 @@ class RecordOpenedWrong(SceneNotFound):
 
 
 def ellipsis_free(text: str) -> str:
-    return norm_text(text).rstrip('.…')
+    return forward_label(text).rstrip('.…')
+
+
+def forward_label(text: str) -> str:
+    """OCR omits decorative emoji in record titles and participant names."""
+    return ''.join(ch for ch in norm_text(text)
+                   if unicodedata.category(ch) not in {'So', 'Mn', 'Cf'})
 
 
 def starts_like(text: str, prefix: str, *, min_ratio: float = 0.75) -> bool:
@@ -778,7 +785,7 @@ def forward_cards(lines: list[dict], title: str, first: dict | None = None, *, m
     for a text item, continue with the item's first characters (night14: G/29
     has several 「群聊的聊天记录」 cards by 考勤机器人; the speaker alone opened the wrong one).
     """
-    full = norm_text(title)
+    full = forward_label(title)
     def is_title(line):
         got = ellipsis_free(line['text'])
         return len(got) >= min(4, len(full)) and full.startswith(got) and line.get('bubble', True)
@@ -802,15 +809,15 @@ def forward_cards(lines: list[dict], title: str, first: dict | None = None, *, m
 
 def card_preview_matches(body: list[dict], first: dict, *, key_chars: int = 8) -> bool:
     """The card preview ``body`` lines start with ``first``'s speaker (and its text, for datatype 1)."""
-    speaker = compact(first.get('speaker') or '')
+    speaker = forward_label(first.get('speaker') or '')
     if not speaker:
         return True
-    if not (body and starts_like(body[0]['text'], speaker)):
+    if not (body and starts_like(forward_label(body[0]['text']), speaker)):
         return False
     key = compact(first.get('text') or '')[:key_chars] if first.get('datatype') == 1 else ''
     if not key:
         return True
-    preview = compact(''.join(line['text'] for line in body[:2]))
+    preview = forward_label(''.join(line['text'] for line in body[:2]))
     rest = re.split(r'[:：]', preview[len(speaker) - 1:], maxsplit=1)
     return len(rest) == 2 and starts_like(rest[1], key)
 
@@ -826,18 +833,25 @@ def unique_forward_card(lines: list[dict], title: str, first: dict | None = None
 def record_problems(record_title: str, texts: list[str], title: str, first_time: str, first: dict | None) -> list[str]:
     """Reasons a record window (title, first-screen OCR texts in reading order) is not ``title`` starting with ``first``."""
     problems = []
-    if norm_text(record_title) != norm_text(title):
+    if forward_label(record_title) != forward_label(title):
         problems.append(f'窗口标题「{record_title}」≠「{title}」')
     texts = [compact(text) for text in texts]
     if first_time:
-        stamp = datetime.strptime(first_time.strip()[:16], '%Y-%m-%d %H:%M')  # archive "2026-10-20 22:27"
-        wanted = f'{stamp.year}年{stamp.month}月{stamp.day}日{stamp:%H:%M}'  # record shows "2026年10月20日 22:27"
-        if not any(wanted in text for text in texts):
+        source = first_time.strip()
+        if source.upper().endswith((' AM', ' PM')):
+            stamp = datetime.strptime(source.upper(), '%Y-%m-%d %I:%M %p')
+        else:
+            stamp = datetime.strptime(source[:16], '%Y-%m-%d %H:%M')
+        day = f'{stamp.year}年{stamp.month}月{stamp.day}日'
+        wanted = f'{day}{stamp:%H:%M}'
+        period = '上午' if stamp.hour < 12 else '下午'
+        localized = f'{day}{period}{stamp.hour % 12 or 12}:{stamp:%M}'
+        if not any(wanted in text or localized in text for text in texts):
             problems.append(f'首条时间 {wanted} 不在窗口首屏')
     first = first or {}
-    speaker = compact(first.get('speaker') or '')
+    speaker = forward_label(first.get('speaker') or '')
     if speaker:
-        at = next((i for i, text in enumerate(texts) if starts_like(text, speaker)), None)
+        at = next((i for i, text in enumerate(texts) if starts_like(forward_label(text), speaker)), None)
         key = compact(first.get('text') or '')[:6] if first.get('datatype') == 1 else ''
         if at is None:
             problems.append(f'首条发言人「{first["speaker"]}」不在窗口首屏')
@@ -875,6 +889,45 @@ def open_forward_record(context: WeChatContext, title: str, first_time: str, fir
         close_record_window(context)
         raise RecordOpenedWrong('打开的聊天记录与源消息不一致，已关闭未读：' + '；'.join(problems), context.frames)
     return record
+
+
+@gui_entry
+def open_nested_forward_record(context: WeChatContext, parent, title: str, first: dict):
+    """Find the child card only inside its verified parent and open that window."""
+    previous = None
+    for _ in range(12):
+        frames = context.observe()
+        record = next((frame for frame in frames if frame.hwnd == parent.hwnd), None)
+        if record is None:
+            raise SceneNotFound('上一级聊天记录窗口已关闭', context.frames)
+        box = context._shape_box(context.shape('聊天记录窗口', '记录区'), record.size)
+        x, y, w, h = box
+        current = record.image[y:y + h, x:x + w]
+        if frames_still(previous, current):
+            break
+        previous = current.copy()
+        try:
+            card = unique_forward_card(context.ocr(record, box), title, first)
+        except MessageNotVisible:
+            context.windows.scroll(record.hwnd, x + w / 2, y + h / 2, -120 * SCROLL_NOTCHES)
+            time.sleep(0.8)
+            continue
+        before = {frame.hwnd for frame in frames}
+        head = card['title']
+        context.click_box(record, (head['x'], head['y'], head['w'], head['h']))
+        child = context.wait_until(
+            lambda ctx: next((frame for frame in ctx.frames
+                              if frame.hwnd not in before and frame.cls == record.cls), None),
+            timeout=6, message=f'未打开内层聊天记录「{title}」')
+        box = context._shape_box(context.shape('聊天记录窗口', '记录区'), child.size)
+        lines = sorted(context.ocr(child, box), key=lambda line: (line['y'], line['x']))
+        problems = record_problems(child.title, [line['text'] for line in lines], title,
+                                   first.get('source_time', ''), first)
+        if problems:
+            context.windows.close(child.hwnd)
+            raise RecordOpenedWrong('内层聊天记录核验失败：' + '；'.join(problems), context.frames)
+        return child
+    raise MessageNotVisible(f'上一级聊天记录内未找到「{title}」', context.frames)
 
 
 def _file_line(lines: list[dict], file_name: str) -> dict | None:
@@ -2155,7 +2208,7 @@ def send_text(context: WeChatContext, chat_name: str, text: str, *, timeout: flo
 
 @gui_entry
 def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: str, *, timeout: float = 6.0,
-                exact: bool = False) -> dict:
+                exact: bool = False, forward_first: dict | None = None) -> dict:
     """Right-click the one visible bubble starting with ``quote_key``, choose 引用, type ``text``, Enter once.
 
     Bubble starts only (:func:`bubble_starts`): a request or quote preview that
@@ -2176,11 +2229,15 @@ def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: st
         context.observe()
         if not draft_is_empty(context):
             raise RuntimeError(f'「{chat_name}」输入框已有草稿，未引用、未发送')
-        pick = lambda lines: [line for line in bubble_starts(lines, quote_key)
-                              if not exact or compact(line['text']) == compact(quote_key)]
-        panel, box, hit = locate_message(context, lambda lines: unique_message_line(pick(lines), quote_key),
-                                         attempts=2, max_pages=3, timeout=12,
-                                         jump=(chat_name, quote_key))
+        if forward_first is not None:
+            panel, _, card = locate_message(context, lambda lines: unique_forward_card(lines, quote_key, forward_first),
+                                            attempts=2, max_pages=8, timeout=25)
+            hit = card['title']
+        else:
+            pick = lambda lines: [line for line in bubble_starts(lines, quote_key)
+                                  if not exact or compact(line['text']) == compact(quote_key)]
+            panel, _, hit = locate_message(context, lambda lines: unique_message_line(pick(lines), quote_key),
+                                            attempts=2, max_pages=3, timeout=12, jump=(chat_name, quote_key))
         context.windows.click(panel.hwnd, hit['x'] + hit['w'] / 2, hit['y'] + hit['h'] / 2, button='right')
         is_quote = lambda line: compact(line['text']) == '引用'
         menu = _wait_popup(context, lambda f: any(is_quote(l) for l in context.ocr(f)), timeout)
@@ -2191,7 +2248,9 @@ def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: st
             raise SceneNotFound(f'菜单里「引用」有 {len(items)} 项', context.frames)
         context.windows.click(menu.hwnd, items[0]['x'] + items[0]['w'] / 2, items[0]['y'] + items[0]['h'] / 2)
         prepared = True
-        context.wait_until(lambda ctx: quote_draft_matches(ctx, quote_key), timeout=timeout,
+        verify_draft = (lambda ctx: forward_quote_draft_matches(ctx, quote_key)) if forward_first is not None else (
+            lambda ctx: quote_draft_matches(ctx, quote_key))
+        context.wait_until(verify_draft, timeout=timeout,
                            message='输入框未出现匹配的引用预览，未输入正文、未发送')
         type_lines(context, text)
         context.wait_until(lambda ctx: not draft_is_empty(ctx), timeout=timeout,
@@ -2214,6 +2273,14 @@ def quote_draft_matches(context: WeChatContext, key: str) -> bool:
     frame, box = _draft_region(context)
     lines = context.ocr(frame, box)
     return bool(compact(key)) and compact(key) in compact(''.join(line['text'] for line in lines))
+
+
+def forward_quote_draft_matches(context: WeChatContext, title: str) -> bool:
+    """Before typing, verify the quote chip produced by the selected record card."""
+    frame, box = _draft_region(context)
+    preview = forward_label(''.join(line['text'] for line in context.ocr(frame, box)))
+    key = forward_label(title)
+    return bool(key) and (key[:min(12, len(key))] in preview or '[聊天记录]' in preview)
 
 
 def mention_rows(lines: list[dict], nickname: str) -> list[dict]:

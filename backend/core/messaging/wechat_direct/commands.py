@@ -1,7 +1,8 @@
 """直连聊天的工程命令：识别（ingest 事务内）和执行。旧 hook 与未登记聊天沿用 wechat_commands。
 
-群里所有直连命令都要 @ 机器人；私聊不需要。未登记的群里 /bot direct 也要 @。
-/btw、/bot role 需要调用模型运行时，交给 DirectRuntime 的后台执行器，命令状态由执行器收尾。
+工程指令与 AI 对话的点名／跟聊／全收档位独立。已登记群里，裸命令给各机器人；
+显式 @ 时只由被点名的账号执行。未登记群仍须原生 @ 才执行登记等命令。
+/btw、/bot role 是显式模型命令，由 DirectRuntime 的后台执行器收尾。
 """
 from __future__ import annotations
 
@@ -10,8 +11,8 @@ import re
 import uuid
 
 from backend.core.messaging.wechat_commands import parse_command, _fmt
-from backend.core.messaging.wechat_direct.compose import member_count
-from backend.core.messaging.wechat_wake_policy import is_hard
+from backend.core.messaging.wechat_direct import diary
+from backend.core.messaging.wechat_trigger import mentions_bot
 
 ASYNC = object()  # 已交给后台执行器，命令行状态由执行器推进
 NOT_DIRECT = object()
@@ -24,7 +25,7 @@ DIRECT_COMMANDS = {'prefix': '/', 'items': [
     {'name': 'retry', 'aliases': ['重试'], 'action': 'retry', 'allow': 'owner'},
     {'name': 'bot', 'aliases': [], 'action': 'bot', 'allow': 'owner'},
 ]}
-HELP_TEXT = """直连机器人命令（群里需 @ 我）：
+HELP_TEXT = """直连机器人命令（已登记群可直接输入，@ 可指定机器人）：
 /status 查看状态和进度
 /full 上一轮回复全文
 /btw 问题 插话提问，不打断主线
@@ -43,9 +44,11 @@ def _owner() -> str:
     return OWNER_ACCOUNT
 
 
-def mentioned(event: dict, chat: dict) -> bool:
-    return is_hard(event, {'account_id': chat['account_id'],
-                           'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]})
+def command_for_bot(event: dict, chat: dict) -> bool:
+    """Native recipients outrank text aliases; a quotation is not a command recipient."""
+    if not (event.get('mentions') or leading_mention_name(event)):
+        return True
+    return mentions_bot(event, chat['account_id'], [chat['bot_name'], *chat.get('aliases', [])])
 
 
 def direct_matcher(account_id: str, config: dict | None = None):
@@ -59,8 +62,9 @@ def direct_matcher(account_id: str, config: dict | None = None):
         chat = chats.get(event.get('chat_id'))
         if chat is None:
             return NOT_DIRECT
-        # 群里不 @ 不是命令（作为普通群聊进入对话流）；两人群与对话流一致，按私聊免 @
-        if chat['kind'] == 'group' and member_count([event]) != 2 and not mentioned(event, chat):
+        if diary.matches_dash(chat, event):
+            return {'name': diary.DASH_COMMAND, 'args': []}
+        if not command_for_bot(event, chat):
             return None
         return parse_command(event, account_id, DIRECT_COMMANDS)
     return match
@@ -109,8 +113,8 @@ def handle(runtime, account_id: str, row: dict):
         return None  # /btw 等入口同样不能把越权指令送入模型
     if chat is None:
         group = row['chat_id'].endswith('@chatroom')
-        if group and not (account_id in (event.get('mentions') or []) or leading_mention_name(event)):
-            return None  # 未登记的群里 /bot direct 也必须 @
+        if group and account_id not in (event.get('mentions') or []):
+            return None  # 未登记的群没有可核验的本地别名，须使用原生 @。
         if row['name'] == 'help':
             return HELP_TEXT
         if row['name'] == 'status':
@@ -124,7 +128,7 @@ def handle(runtime, account_id: str, row: dict):
             agent, role = split_agent(' '.join(row['args'][1:]))
         return runtime.register(account_id, row, role=role, agent=agent)
     item = next((i for i in DIRECT_COMMANDS['items'] if i['name'] == row['name']), None)
-    if item is None or (item['allow'] == 'owner' and not owner) or sender == account_id:
+    if item is None or (item['allow'] == 'owner' and not owner) or sender == account_id or not command_for_bot(event, chat):
         return None
     action, args = item['action'], row['args']
     if action == 'help':

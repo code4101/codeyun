@@ -76,7 +76,7 @@ class DirectWorker:
                  idle_timeout: float = IDLE_TIMEOUT_SECONDS, poll_seconds: float = 1,
                  attachment_sender=None, attachment_executor=None, file_wait: float = FILE_WAIT_SECONDS,
                  thumbnail_lookup=None, wake_judge=wake.qwen_judge, quote_sender=None, control_reader=None,
-                 cancel_materials=None, read_turn_inputs=None, cancel_request=None):
+                 cancel_materials=None, read_turn_inputs=None, cancel_request=None, prepare_incoming=None):
         self.key = key
         self.load_chat, self.store, self.read_events, self.latest_seq = load_chat, store, read_events, latest_seq
         self.relay, self.sender, self.summarize, self.enrich = relay, sender, summarize, enrich
@@ -98,6 +98,7 @@ class DirectWorker:
         self.cancel_materials = cancel_materials
         self.read_turn_inputs = read_turn_inputs
         self.cancel_request = cancel_request
+        self.prepare_incoming = prepare_incoming
         self.attempt: TaskAttempt | None = None
         self.attempt_lock = threading.RLock()
         self.wake = wake.WakeState()
@@ -254,6 +255,9 @@ class DirectWorker:
                 self.store.record_operational_notice(self.key, category='routine_housekeeping',
                     message=f"已静默忽略未授权管理指令 seq={e['seq']} reason={security.rejection_reason(e)}")
             events = admitted
+        events = self._prepared_for_routing(chat, events, commands)
+        if events is None:
+            return 'loading'
         if events and chat.get('kind') == 'group':
             chat = self._refresh_auto_trigger(chat, events)
         wake_epoch = self.wake_epoch
@@ -294,6 +298,17 @@ class DirectWorker:
             self._reset()
             return 'ignored'
         return self._run_turn(chat, selected, through, private)
+
+    def _prepared_for_routing(self, chat, events, commands):
+        """Use settled material snapshots for mode/AI routing, including live input."""
+        if self.prepare_incoming is None:
+            return events
+        prepared = self.prepare_incoming([event for event in events if event['seq'] not in commands],
+                                         chat['account_id'], chat['chat_id'])
+        if attachments_loading(prepared):
+            return None
+        by_seq = {message['seq']: message for message in prepared}
+        return [by_seq.get(event['seq'], event) for event in events]
 
     def _refresh_auto_trigger(self, chat: dict, events: list[dict]) -> dict:
         """群人数变化时重算非手动档位（写回 direct.json）；手动设置与人数未知时不变。"""
@@ -852,6 +867,9 @@ class DirectWorker:
         new_events, new_commands = self.read_events(chat['account_id'], chat['chat_id'], cursor)
         accepted = self.store.manually_accepted_seqs(self.key, cursor)
         new_events = [event for event in new_events if event['seq'] not in accepted]
+        new_events = self._prepared_for_routing(chat, new_events, new_commands)
+        if new_events is None:
+            return
         if compose.triggers(new_events, chat, new_commands, frozenset(self.implicit)):
             return  # An old classifier timeout must not delay a new explicit request.
         candidate = pending[0]
@@ -862,6 +880,10 @@ class DirectWorker:
         if event is None or not compose.is_conversational(event, chat, commands) or compose.addresses_other(event, hook):
             self.store.resolve_deferred_wake(self.key, seq)
             return
+        prepared = self._prepared_for_routing(chat, [event], commands)
+        if prepared is None:
+            return
+        event = prepared[0]
         yes = wake.ask(self.wake_judge, bot_name=candidate['bot_name'], last_reply=candidate['last_reply'],
                        recent=candidate['recent'], message=compose.render_event(event, []))
         with self.wake_lock:
@@ -1100,6 +1122,10 @@ class ActiveTask:
         events = [e for e in events if e['seq'] not in manually_accepted]
         events = [e for e in events if e['seq'] > self.through]
         if not events:
+            return None
+        events = w._prepared_for_routing(chat, events, commands)
+        if events is None:
+            self.waiting_for_resources = True
             return None
         hook = {'account_id': chat['account_id'], 'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]}
         for event in events:

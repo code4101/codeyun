@@ -215,3 +215,39 @@ def test_dash_mixed_batch_preserves_effects_and_photo_waits_for_explanation(dash
     assert record_plain_diary(dash_lane,batch,client=client,base_url='http://test') is None
     assert batch['engineering_diary_dash_attempt']['action']=='ignore'
     assert len(client.creates)==1
+
+
+def test_owner_dash_ingested_as_silent_engineering_command_even_in_mention_mode(dash_lane, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from backend.core.messaging import wechat_commands, wechat_diary_recording as recording
+    from backend.core.messaging.wechat_agent_store import AgentStore
+    from backend.core.messaging.wechat_direct import config, commands, store
+
+    chat = {'chat_id': HOOK['chat_id'], 'account_id': HOOK['account_id'], 'kind': 'group',
+            'role': '生活日记', 'enabled': True, 'bot_name': '管家', 'aliases': [],
+            'trigger_mode': 'mention', 'trigger_manual': True,
+            'diary': {'engineering': True, 'dash_document': True}}
+    monkeypatch.setattr(config, 'find_chat', lambda *a: chat)
+    match = commands.direct_matcher(chat['account_id'], {'chats': [chat]})
+    event = payload('-')['new_messages'][0]
+    event = {**event, 'chat_id': chat['chat_id'], 'text': event['sender_id'] + ':\n-', 'mentions': []}
+    events = AgentStore(tmp_path / 'events.sqlite')
+    events.ingest(chat['account_id'], {'events': [event, {**event, 'message_id': 'other', 'sender_id': 'friend',
+                                                        'text':'-'}], 'cursor': {}}, match)
+    rows, command_seqs = store.read_inbox(events.path, chat['account_id'], chat['chat_id'], 0)
+    assert command_seqs == {rows[0]['seq']}
+    assert match({**event, 'text': '--'}) is None
+    client, record = DashClient(), recording.record_diary_dash
+    client.fail_after_commit = True  # lost API response must not create another note
+    monkeypatch.setattr(recording, 'record_diary_dash',
+                        lambda hook, payload: record(hook, payload, client=client, base_url='http://test'))
+    clock = SimpleNamespace(now=1000)
+    monkeypatch.setattr(wechat_commands, 'time', SimpleNamespace(time=lambda: clock.now))
+    service = SimpleNamespace(config={}, store=events, sender=lambda *a, **k: pytest.fail('dash must stay silent'))
+    seq = rows[0]['seq']
+    assert wechat_commands.process_commands(service, chat['account_id']) == []
+    assert events.command(seq)['status'] == 'pending' and len(client.creates) == 1
+    assert wechat_commands.process_commands(service, chat['account_id']) == []
+    clock.now += 61
+    assert wechat_commands.process_commands(service, chat['account_id']) == [seq]
+    assert events.command(seq)['status'] == 'done' and len(client.creates) == 1

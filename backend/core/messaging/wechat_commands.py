@@ -181,10 +181,15 @@ def _direct_command(service, account_id: str, row: dict):
 def process_commands(service, account_id: str) -> list[int]:
     """Execute pending commands once each; denied commands stay silent."""
     from backend.core.messaging.wechat_delivery import split_wechat_text
+    from backend.core.messaging.wechat_direct.diary import DASH_COMMAND
     commands = commands_config(service.config)
     handled = []
     for row in service.store.pending_commands(account_id):
         seq = row['seq']
+        if row['name'] == DASH_COMMAND:
+            if _record_diary_command(service, account_id, row):
+                handled.append(seq)
+            continue
         direct = _direct_command(service, account_id, row)
         if direct is _NOT_DIRECT:
             direct = None
@@ -223,3 +228,28 @@ def process_commands(service, account_id: str) -> list[int]:
                                              receipt=receipts[0] if len(receipts) == 1 else {'parts': receipts})
         handled.append(seq)
     return handled
+
+
+def _record_diary_command(service, account_id: str, row: dict) -> bool:
+    """Write and verify privately; transient failures stay queued without sending to WeChat."""
+    from backend.core.messaging.wechat_direct.config import find_chat
+    from backend.core.messaging.wechat_direct.diary import record_dash
+
+    seq = row['seq']
+    store = service.store
+    failure_key = f'command_failure:{seq}'
+    previous = store.get_meta(failure_key, {}) or {}
+    if time.time() - previous.get('at', 0) < 60:
+        return False
+    try:
+        result = None
+        if seq not in store.recalled_seqs(account_id, row['chat_id']):
+            result = record_dash(find_chat(account_id, row['chat_id']), {**row['event'], 'seq': seq})
+        store.transition_command(seq, 'pending', 'done' if result else 'denied', receipt=result)
+        if previous:
+            store.set_meta(failure_key, None)
+    except Exception as exc:
+        logger.warning('WeChat diary marker %s not yet verified: %s', seq, type(exc).__name__)
+        store.set_meta(failure_key, {'at': time.time(), 'name': row['name'], 'error_type': type(exc).__name__})
+        return False
+    return True

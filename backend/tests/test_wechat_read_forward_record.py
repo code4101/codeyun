@@ -126,6 +126,16 @@ def test_forward_cards_accept_elided_long_title_and_skip_footer_of_next_card():
         unique_forward_card(lines, title, FIRST)
 
 
+def test_forward_card_ocr_can_drop_emoji_from_title_and_speaker():
+    title = '代号4101与Judy chen🦄的聊天记录'
+    first = {'speaker': 'Judy chen🦄', 'datatype': 2}
+    lines = [at('代号4101与Judy chen的聊天...', 278, 447),
+             at('Judy chen[片]', 277, 463), at('聊天记录', 277, 511)]
+    assert unique_forward_card(lines, title, first)['title'] == lines[0]
+    assert record_problems('陈心如意的聊天记录', ['2026年11月22日 17:32', '陈心如意'],
+                           '陈心如意的聊天记录', '2026-11-22 05:32 PM', {}) == []
+
+
 def test_record_problems_reject_a_different_record():
     ok = ['2026年10月30日 01:12', '考勤机器人', '[Win 测试 011230] 唯一码ABC']
     assert record_problems('群聊的聊天记录', ok, '群聊的聊天记录', '2026-10-30 01:12', FIRST) == []

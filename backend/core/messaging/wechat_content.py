@@ -1,4 +1,4 @@
-"""Attachment preparation shared by initial input and live steering.
+"""Incoming WeChat materials, prepared before conversation routing.
 
 A bounded worker prepares voice/article content; polling or steering never
 waits for network/downloads, and unready input retains its original resource
@@ -6,11 +6,10 @@ identity and an explicit handoff.
 
 Images, files and merged forwards are different: their originals only exist
 locally after WeChat's GUI fetched them, and reading them is a mandatory step
-before analysis. A single GUI worker downloads them (deterministic vision
-executor, no AI) and each message carries an ``attachments`` status:
-``loading`` / ``loaded`` (local file paths) / ``failed`` (reason). The agent
-loop waits while any is ``loading`` (:func:`attachments_loading`), so the AI
-never decides whether to load them.
+before analysis. The account listener starts preparation as messages arrive;
+initial routing and live steering both wait on the same receipt. A single
+GUI worker downloads originals with the deterministic vision executor.
+The engineering gate reports failure if a required original is unavailable.
 """
 from __future__ import annotations
 
@@ -393,6 +392,20 @@ class MessageContentResolver:
                     if (attachments := self._attachments(message, account, chat)) is not None else message
                     for message in messages]
 
+    def prepare_incoming(self, messages, account, chat):
+        """Start or read transport preparation, independent of model routing.
+
+        Task-specific discovery (e.g. a request for an earlier spreadsheet)
+        has a separate entry point. Incoming media and explicit quotes carry
+        their own identity and never need a question to start downloading.
+        """
+        with self.lock:
+            if time.monotonic() - self.last_cache_prune >= 60:
+                self.prune_completed()
+            prepared = [self._prepare_transport(message, account, chat) for message in messages]
+            return [{**message, '_transport_prepared': True} if not attachments_loading([message]) else message
+                    for message in prepared]
+
     def prune_completed(self, *, max_entries: int = 1024,
                         max_age_seconds: float = ATTACHMENT_MAX_AGE_SECONDS) -> int:
         """Bound in-memory acquisition receipts; originals remain in provider cache.
@@ -595,23 +608,30 @@ class MessageContentResolver:
         state = self._attachments(source, account, chat, explicitly_quoted=True, owner_id=owner)
         return {**source, 'attachments': state}
 
+    def _prepare_transport(self, message, account, chat):
+        cached = message.get('_transport_prepared')
+        if cached:
+            return message
+        attachments = self._attachments(message, account, chat)
+        if attachments is not None:
+            message = {**message, 'attachments': attachments}
+        if base_message_type(message) == 49 and (app_message_subtype(message) == 57
+                or '<refermsg' in str(message.get('text') or '')):
+            quoted = self._quoted_source(message, account, chat)
+            if quoted is not None:
+                message = {**message, 'quoted_source': quoted}
+        return message
+
     def _enrich(self, messages, account, chat, *, private):
         output = []
         for message in messages:
             if message.get('_material_background'):
                 output.append({k:v for k,v in message.items() if k not in {'attachments','quoted_source'}})
                 continue
-            attachments = self._attachments(message, account, chat)
-            if attachments is not None:
-                message = {**message, 'attachments': attachments}
+            message = self._prepare_transport(message, account, chat)
             if message.get('_requested_file_format'):
                 source = self._requested_file_source(message, account, chat)
                 message = {**message, 'related_sources': [*(message.get('related_sources') or []), source]}
-            if base_message_type(message) == 49 and (app_message_subtype(message) == 57
-                    or '<refermsg' in str(message.get('text') or '')):
-                quoted = self._quoted_source(message, account, chat)
-                if quoted is not None:
-                    message = {**message, 'quoted_source': quoted}
             media = base_message_type(message) == 34 or (private and message_links(message))
             if not media:
                 output.append(message)

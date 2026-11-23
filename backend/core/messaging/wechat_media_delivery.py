@@ -891,8 +891,8 @@ def quote_reply(chat_id: str, source_local_id: int, text: str, *, sender_account
                 stop_event: threading.Event | None = None, readback_seconds: float = 60) -> dict:
     """Quote-reply the archived message ``source_local_id`` of ``chat_id`` with ``text``.
 
-    The source is a plain text message or a quote card (by its current title,
-    :func:`quotable_body`).
+    A merged-forward source is located as a card. Delivery must prove the
+    referenced server ID rather than merely finding its title.
 
     The quoted key comes from the archived message, never from the caller: its
     archive-unique bubble-start prefix (:func:`distinct_key`), so a neighbour
@@ -918,8 +918,9 @@ def quote_reply(chat_id: str, source_local_id: int, text: str, *, sender_account
             source = rows[0] if len(rows) == 1 and rows[0]["local_id"] == int(source_local_id) else {}
             if not source:
                 raise ValueError("当前聊天没有该消息ID")
-            key = distinct_key(source, storage.list_messages(chat_id, limit=DISTINCT_KEY_SCAN, include_resources=False)["items"],
-                               quote=True)
+            others = storage.list_messages(chat_id, limit=DISTINCT_KEY_SCAN, include_resources=False)["items"]
+            forward = merged_quote_target(source, others)
+            key = forward['title'] if forward else distinct_key(source, others, quote=True)
             found = [row for row in storage.list_chats(q=chat_id) if row["username"] == chat_id]
             if len(found) != 1 or not found[0].get("name") or len(
                     [row for row in storage.list_chats(q=found[0]["name"]) if row["name"] == found[0]["name"]]) != 1:
@@ -930,17 +931,17 @@ def quote_reply(chat_id: str, source_local_id: int, text: str, *, sender_account
             lease.check()
             with WeChatWindows.open(sender_account_id, pid=checked["sender"]["pid"], stop_event=stop) as windows:
                 try:
-                    receipt = actions.quote_reply(WeChatContext(windows), found[0]["name"], key, text,
-                                                  exact=quote_exact(source, key))
+                    options = {'forward_first': forward['first']} if forward else {'exact': quote_exact(source, key)}
+                    receipt = actions.quote_reply(WeChatContext(windows), found[0]["name"], key, text, **options)
                 except Exception as exc:
                     sent = bool(getattr(exc, "committed", True))
                     raise
             sent = True
         message = wait_quote(storage, chat_id, sender_account_id, before, text, key, stop, readback_seconds,
                              source_server_id=source["server_id"], before_local_ids=before_local_ids,
-                             source_sender_id=source.get('sender_username'))
+                             source_sender_id=source.get('sender_username'), require_source_id=forward is not None)
         return {**receipt, "verified": True, "server_id": str(message["server_id"]), "local_id": message["local_id"],
-                "refer": message["appmsg"].get("refer")}
+                "refer": message["appmsg"].get("refer"), "refer_server_id": refer_server_id(message)}
     except Exception as exc:
         if not hasattr(exc, "committed"):
             exc.committed = sent
@@ -984,8 +985,8 @@ def find_quote_targets(chat_id: str, *, sender_account_id: str, local_id: int | 
     directly in this chat. ``text`` only searches the newest ``scan`` messages
     of this chat (unfiltered, any type — the archive ``q`` filter does not see
     quote-card titles, so it is never used); an older message must be named
-    by ``local_id``. Only :func:`quotable_body` (text, or a quote card's own
-    title — never its refer) is matched; exact bodies win over containment;
+    by ``local_id``. Only :func:`quotable_body` (text or a card's own
+    title) is matched; exact bodies win over containment;
     ``exclude_local_ids`` drops the request itself, which usually contains the
     phrase. Returns ``status``: ``found`` (``target``), ``ambiguous``
     (``candidates`` for clarification), ``missing`` or ``unquotable``
@@ -1014,13 +1015,14 @@ def find_quote_targets(chat_id: str, *, sender_account_id: str, local_id: int | 
         hits = [row for row in rows if int(row["local_id"]) not in excluded and needle in quotable_body(row)]
         hits = [row for row in hits if quotable_body(row) == needle] or hits
         if not hits:
-            return {"status": "missing", "reason": f"当前聊天最近 {scan} 条消息中没有正文（文本或引用卡片标题）"
+            return {"status": "missing", "reason": f"当前聊天最近 {scan} 条消息中没有正文或可引用卡片标题"
                                                    "包含该文字的消息；更早的消息请给出消息ID（local_id）"}
         if len(hits) > 1:
             return {"status": "ambiguous", "total": len(hits), "candidates": [view(row) for row in hits[:max_candidates]]}
     try:
-        distinct_key(hits[0], storage.list_messages(chat_id, limit=DISTINCT_KEY_SCAN, include_resources=False)["items"],
-                     quote=True)
+        others = storage.list_messages(chat_id, limit=DISTINCT_KEY_SCAN, include_resources=False)["items"]
+        if merged_quote_target(hits[0], others) is None:
+            distinct_key(hits[0], others, quote=True)
     except ValueError as exc:
         return {"status": "unquotable", "reason": str(exc), "candidates": [view(hits[0])]}
     return {"status": "found", "target": view(hits[0])}
@@ -1103,20 +1105,54 @@ DISTINCT_KEY_SCAN = 300
 
 
 def quotable_body(message: dict) -> str:
-    """Visible body a quote can target: plain text, or the current title of a quote card.
+    """Visible body or card title searchable by the quote-target API.
 
     A quote card is app_type 57 with base type 49 (low 32 bits of
     ``local_type``); its ``refer`` is an older third message and never counts.
-    Other cards are not quotable here.
+    Merged-forward cards also expose their title; they use a separate locator.
     """
     if str(message.get("local_type")) == "1":
         return text_body(message)
     appmsg = message.get("appmsg") or {}
     try:
-        card = int(message.get("local_type") or 0) & 0xFFFFFFFF == 49 and int(appmsg.get("app_type") or 0) == 57
+        card = int(message.get("local_type") or 0) & 0xFFFFFFFF == 49 and int(appmsg.get("app_type") or 0) in {19, 57}
     except (TypeError, ValueError):
         return ""
     return str(appmsg.get("title") or "").strip() if card else ""
+
+
+def merged_quote_target(message: dict, others: list[dict]) -> dict | None:
+    """Match a merged card by title and first visible entry within this chat."""
+    from backend.core.messaging.wechat_vision.actions import forward_label, starts_like
+
+    app = message.get('appmsg') or {}
+    if app.get('app_type') != 19:
+        return None
+    title = quotable_body(message)
+    entries = app.get('forwarded_items') or []
+    if not title or not entries or not str(message.get('server_id') or '').isdigit() or not int(message['server_id']):
+        raise ValueError('合并转发缺少可核验的卡片标题、首条记录或消息 ID')
+    first = entries[0]
+    speaker = forward_label(first.get('speaker') or '')
+    if not speaker:
+        raise ValueError('合并转发缺少可核验的首条发言人')
+    key = forward_label(first.get('text') or '')[:8] if first.get('datatype') == 1 else ''
+    # The visible title can be clipped. A rival accepted by the same visible
+    # prefix and preview must be ruled out across screens, before any click.
+    title_prefix = forward_label(title)[:4]
+    for row in others:
+        other = row.get('appmsg') or {}
+        if (row.get('local_id') == message.get('local_id') or other.get('app_type') != 19
+                or not forward_label(quotable_body(row)).startswith(title_prefix)):
+            continue
+        rival = (other.get('forwarded_items') or [{}])[0]
+        name = forward_label(rival.get('speaker') or '')
+        if name and not (starts_like(name, speaker) or starts_like(speaker, name)):
+            continue
+        rival_key = forward_label(rival.get('text') or '')[:8] if rival.get('datatype') == 1 else ''
+        if not key or not rival_key or starts_like(rival_key, key) or starts_like(key, rival_key):
+            raise ValueError('同一聊天存在标题和预览无法区分的合并转发，未引用')
+    return {'title': title, 'first': first}
 
 
 def distinct_key(message: dict, others: list[dict], *, quote: bool = False) -> str:
@@ -1183,7 +1219,8 @@ def quote_text_matches(actual: str, expected: str) -> bool:
 
 def wait_quote(storage, chat_id: str, sender_account_id: str, before: set, text: str, key: str,
                stop: threading.Event, seconds: float, *, source_server_id=None,
-               before_local_ids: set[int] | None = None, source_sender_id: str | None = None) -> dict:
+               before_local_ids: set[int] | None = None, source_sender_id: str | None = None,
+               require_source_id: bool = False) -> dict:
     """The new quote message by this sender: app_type 57, title ``text``, quoting the source.
 
     When the refer carries ``svrid`` it must equal ``source_server_id``
@@ -1207,6 +1244,8 @@ def wait_quote(storage, chat_id: str, sender_account_id: str, before: set, text:
                 continue
             if appmsg.get("app_type") == 57 and quote_text_matches(appmsg.get("title") or '', text):
                 quoted = refer_server_id(row)
+                if require_source_id and (not quoted or quoted != str(source_server_id)):
+                    raise RuntimeError('合并转发引用未回读到所选原消息的 server_id')
                 if source_server_id is not None and str(source_server_id) != '0' and quoted is not None:
                     if quoted != str(source_server_id):
                         raise RuntimeError(f"新引用消息引的是 server_id={quoted}，不是所选 {source_server_id}")

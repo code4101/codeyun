@@ -29,6 +29,20 @@ def test_prepare_ordinary_image_uses_exact_message_identity(monkeypatch):
     assert api.pending_attachments(plan["entries"], resources) == []
 
 
+def test_verified_received_nested_image_does_not_require_sender_byte_identity():
+    container = {'data_index': 2, 'datatype': 17}
+    image = {'data_index': '2_1', 'record_path': [2], 'datatype': 2, 'data_size': 390298, 'full_md5': 'sender'}
+    asset = {'readable': True, 'kind': 'image', 'variant': 'standard', 'decoded_size': 240779,
+             'md5': 'received', 'forward_data_index': '2_1', 'verified_forward_image_payload': True}
+    def pending(export):
+        return api.pending_attachments([container, image], {'items': [{'data_index': '2_1', 'export': export}]})
+    assert pending(asset) == []
+    assert pending({**asset, 'variant': 'thumbnail'})[0]['data_index'] == '2_1'
+    assert pending({**asset, 'forward_data_index': '2_2'})[0]['data_index'] == '2_1'
+    assert pending({**asset, 'verified_forward_image_payload': False})[0]['data_index'] == '2_1'
+    assert api.pending_attachments([container], {})[0]['kind'] == 'unsupported'
+
+
 def test_prepare_rejects_unexplained_non_media_type(monkeypatch):
     storage = Mock()
     storage.list_messages.return_value = {"items": [{"local_id": 5, "local_type_normalized": 1}]}

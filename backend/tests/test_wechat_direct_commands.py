@@ -90,14 +90,17 @@ def wait_for(predicate, seconds=3):
     return predicate()
 
 
-def test_matcher_requires_mention_in_direct_groups_and_leaves_other_chats_alone(env):
+def test_command_routing_does_not_use_ai_trigger_mode(env):
     service, _, tmp = env
-    direct_config.save_config({'chats': [direct_chat(tmp)], 'model': None}, legacy_config={'hooks': []})
+    direct_config.save_config({'chats': [direct_chat(tmp, trigger_mode='mention', trigger_manual=True)], 'model': None},
+                              legacy_config={'hooks': []})
     match = command_matcher(BOT, service.config)
     event = lambda text, chat=GROUP, mentions=(): {'chat_id': chat, 'sender_id': MEMBER, 'message_type': 1,
                                                     'text': f'{MEMBER}:\n{text}', 'mentions': list(mentions)}
-    assert match(event('/status')) is None  # 群里不 @ 不是命令
+    assert match(event('/status'))['action'] == 'status'
     assert match(event('@管家 /status', mentions=[BOT]))['action'] == 'status'
+    assert match(event('@管家 /status', mentions=[MEMBER])) is None  # 原生 ID 优先
+    assert match(event('@别人 /status')) is None
     assert match(event('@管家 /btw 这是什么', mentions=[BOT]))['action'] == 'btw'
     pair = {**event('/status'), 'source': '<msgsource><membercount>2</membercount></msgsource>'}
     assert match(pair)['action'] == 'status'  # 两人群与对话流一致，免 @
@@ -105,15 +108,27 @@ def test_matcher_requires_mention_in_direct_groups_and_leaves_other_chats_alone(
     assert match(event('/status', chat=OTHER_GROUP))['action'] == 'status'  # 旧行为不变
 
 
+def test_unaddressed_command_reaches_both_bots_but_native_mention_selects_one(tmp_path):
+    other = 'wxid_otherbot'
+    first = direct_chat(tmp_path, trigger_mode='mention')
+    second = direct_chat(tmp_path, account_id=other, bot_name='助手', trigger_mode='all')
+    matchers = [direct_commands.direct_matcher(a, {'chats': [first, second]}) for a in (BOT, other)]
+    event = {'chat_id': GROUP, 'sender_id': MEMBER, 'message_type': 1, 'text': '/status'}
+    assert [m(event)['name'] for m in matchers] == ['status', 'status']
+    target = {**event, 'text': '@助手 /status', 'mentions': [other]}
+    assert matchers[0](target) is None and matchers[1](target)['name'] == 'status'
+
+
 def test_status_help_new_and_permissions(env):
-    service, _, tmp = env
+    service, relay, tmp = env
     chat = direct_chat(tmp)
     direct_config.save_config({'chats': [chat], 'model': None}, legacy_config={'hooks': []})
     service.direct.sync()
-    reply = service.say('@管家 /status', mention=True)
+    reply = service.say('/status')
     assert reply.split('\n') == ['直连机器人：未来社区（已启用）', '智能体：cx', f'工作目录：{tmp}', '未唤醒（@ 唤醒）',
                                  '状态：空闲，还没有回复过']
     assert chat['session_id'][:8] not in reply and '职责' not in reply and '续流' not in reply
+    assert not relay.calls
     assert '直连机器人命令' in service.say('@管家 /help', mention=True)
     count = len(service.sent)
     service.say('@管家 /new', mention=True)  # 成员不能 /new，静默
@@ -218,19 +233,56 @@ def test_start_runtime_only_with_enabled_chats_and_shares_stop_event(env, monkey
     assert worker.stop_event is service.stop_event and service.workers == []  # start_threads=False
 
 
-def test_bot_agent_switch_owner_only_mention_required_and_new_session(env):
+def test_ingress_prepares_unmentioned_images_without_running_chat_worker(env, monkeypatch):
+    from backend.core.messaging.wechat_content import MessageContentResolver
+
+    service, relay, tmp = env
+    chat = direct_chat(tmp, trigger_mode='mention', trigger_manual=True)
+    direct_config.save_config({'chats': [chat], 'model': None}, legacy_config={'hooks': []})
+    began, release = threading.Event(), threading.Event()
+    material = tmp / 'received.png'
+    material.write_bytes(b'fixture')
+
+    def download(*_):
+        began.set()
+        assert release.wait(3)
+        return {'status': 'loaded', 'files': [{'path': str(material), 'kind': 'image'}]}
+
+    with monkeypatch.context() as m:
+        content = MessageContentResolver(attachment_reader=download)
+        m.setattr(service.direct, 'content', content)
+        try:
+            service.direct.prepare_ingress()
+            event = {'message_id': f'{GROUP}:17', 'chat_id': GROUP, 'local_id': 17, 'sender_id': MEMBER,
+                     'timestamp': time.time(), 'text': '', 'mentions': [], 'message_type': 3}
+            service.store.ingest(BOT, {'events': [event], 'cursor': {}})
+            service.direct.prepare_ingress()
+            assert began.wait(3)
+            key = 'incoming_materials:' + chat['key']
+            assert service.store.get_meta(key) == 0 and relay.calls == []
+            release.set()
+            assert wait_for(lambda: not any(not job[0].done() for job in content.attachment_jobs.values()))
+            service.direct.prepare_ingress()
+            assert service.store.get_meta(key) == service.store.latest_sequence(BOT)
+            assert relay.calls == []
+        finally:
+            release.set()
+            content.close()
+
+
+def test_bot_agent_switch_owner_only_respects_recipient_and_changes_session(env):
     service, _, tmp = env
     chat = direct_chat(tmp)
     direct_config.save_config({'chats': [chat], 'model': None}, legacy_config={'hooks': []})
     service.direct.sync()
     count = len(service.sent)
     service.say('@管家 /bot agent cx', mention=True)  # 成员：静默
-    service.say('/bot agent cx', sender=OWNER)  # 群里未 @：不是命令
+    service.say('@别人 /bot agent dot', sender=OWNER)  # 只执行发给本机器人的指令
     assert len(service.sent) == count and direct_config.find_chat(BOT, GROUP)['agent'] == 'cx'
     assert service.say('@管家 /bot agent gpt', sender=OWNER, mention=True).startswith('用法：/bot agent cx')
     assert service.say('@管家 /bot agent', sender=OWNER, mention=True).startswith('用法：')
     assert service.say('@管家 /bot agent cx', sender=OWNER, mention=True) == '已经是 cx'
-    assert service.say('@管家 /bot agent dot', sender=OWNER, mention=True) == '已切换到 dot，从下一条消息起用新会话'
+    assert service.say('/bot agent dot', sender=OWNER) == '已切换到 dot，从下一条消息起用新会话'
     switched = direct_config.find_chat(BOT, GROUP)
     assert switched['agent'] == 'dot' and switched['session_id'] != chat['session_id']  # 会话清空
     assert '智能体：dot' in service.say('@管家 /status', mention=True)
@@ -280,7 +332,7 @@ def test_config_agent_field_defaults_to_cc_and_rejects_others(env):
         direct_config.save_config({'chats': [{**base, 'agent': 'gpt'}], 'model': None}, legacy_config={'hooks': []})
 
 
-def test_bot_mode_owner_only_mention_required_range_and_persisted(env):
+def test_bot_mode_owner_only_respects_recipient_and_persists(env):
     service, _, tmp = env
     chat = direct_chat(tmp)
     direct_config.save_config({'chats': [chat], 'model': None}, legacy_config={'hooks': []})
@@ -290,7 +342,7 @@ def test_bot_mode_owner_only_mention_required_range_and_persisted(env):
     before = mode()
     count = len(service.sent)
     service.say('@管家 /bot mode 全收', mention=True)  # 成员：静默
-    service.say('/bot mode 全收', sender=OWNER)  # 群里未 @：不是命令
+    service.say('@别人 /bot mode 全收', sender=OWNER)
     assert len(service.sent) == count and mode() == before
     for bad in ['乱写', '跟聊 0', '跟聊 abc', '跟聊 2000', '']:
         reply = service.say(f'@管家 /bot mode {bad}'.strip(), sender=OWNER, mention=True)
@@ -300,7 +352,7 @@ def test_bot_mode_owner_only_mention_required_range_and_persisted(env):
     assert service.say('@管家 /bot mode 跟聊 20', sender=OWNER, mention=True) == '触发档位已设为跟聊（20 分钟）'
     assert mode() == ('follow', 20)
     assert worker.wake.until - worker.clock() > 19 * 60  # 按新值从现在起计满
-    assert service.say('@管家 /bot mode 点名', sender=OWNER, mention=True) == '触发档位已设为点名'
+    assert service.say('/bot mode 点名', sender=OWNER) == '触发档位已设为点名'
     assert mode()[0] == 'mention' and worker.wake.until == 0
     assert '/bot mode 点名|跟聊|全收' in service.say('@管家 /help', mention=True)
 

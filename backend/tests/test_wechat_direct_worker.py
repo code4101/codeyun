@@ -81,6 +81,28 @@ def summary_only(summarize, rewrite=None):
     return call
 
 
+@pytest.mark.parametrize('mode', ['mention', 'follow', 'all'])
+def test_mode_routing_does_not_run_until_incoming_material_is_settled(tmp_path, mode, monkeypatch):
+    prepared = False
+    def prepare(messages, *_):
+        return [{**event, 'attachments': {'kind': 'image', 'status': 'loaded' if prepared else 'loading'}}
+                if event['message_type'] == 3 else event for event in messages]
+
+    relay = FakeRelay()
+    chat = make_chat(tmp_path, trigger_mode=mode, trigger_manual=True)
+    w, inbox, _, _, _, _, _ = build(tmp_path, relay, chat=chat, prepare_incoming=prepare)
+    routed = []
+    monkeypatch.setattr(w, '_judge_wake', lambda *args: routed.append(args[1]))
+    inbox.add('@管家 请看下面的截图', mention=True)
+    inbox.add('[图片]')
+    inbox.events[-1]['message_type'] = 3
+    assert w.step() == 'loading'
+    assert routed == relay.calls == []
+    prepared = True
+    assert w.step() == 'debouncing'
+    assert routed[0][-1]['attachments']['status'] == 'loaded'
+
+
 def build(tmp_path, relay, *, chat=None, sender=None, summarize=None, rewrite=None, **options):
     options.setdefault('wake_judge', lambda *a, **k: '否')  # 测试绝不调用真实 qwen
     inbox, clock, sent, sessions = Inbox(), Clock(), [], []

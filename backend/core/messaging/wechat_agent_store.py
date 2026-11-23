@@ -455,8 +455,8 @@ class AgentStore(WechatTaskStore):
 
     def transition_command(self, seq: int, expected: str, status: str, *, reply: str | None = None,
                            receipt=None) -> bool:
-        """Compare-and-set command state; the send API is not idempotent."""
-        if (expected, status) not in {('pending', 'denied'), ('pending', 'sending'),
+        """Compare-and-set; only idempotent commands without a send can finish from pending."""
+        if (expected, status) not in {('pending', 'denied'), ('pending', 'sending'), ('pending', 'done'),
                                       ('sending', 'done'), ('sending', 'uncertain')}:
             raise ValueError('Invalid command transition')
         with self.transaction() as conn:

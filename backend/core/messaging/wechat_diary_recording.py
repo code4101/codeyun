@@ -19,6 +19,17 @@ NEEDS_INTERPRETATION = re.compile(
     r'密码|账号|身份证|手机号|卡号|[?？]')
 
 
+def is_diary_dash(hook: dict, message: dict) -> bool:
+    """Recognize a literal owner marker for an opted-in diary group."""
+    return (bool(hook.get('diary_dash_document') and hook.get('engineering_diary'))
+            and hook.get('domain') == 'general' and hook.get('kind', 'group') == 'group'
+            and '日记' in hook.get('description', '')
+            and message.get('sender_id') == OWNER_ID and message.get('message_type') in (1, '1')
+            and str(message.get('text') or '').strip() == '-' and not message.get('mentions')
+            and not message.get('quote') and bool(message.get('message_id') and message.get('timestamp'))
+            and message.get('chat_id', hook['chat_id']) == hook['chat_id'])
+
+
 def record_diary_dash(hook: dict, payload: dict, *, client=None, base_url=None) -> dict | None:
     """Create independent private HTML documents for explicitly opted-in '-' messages.
 
@@ -28,16 +39,8 @@ def record_diary_dash(hook: dict, payload: dict, *, client=None, base_url=None) 
     keeps these placeholders out of the ordinary daily aggregation lane.
     """
     messages = payload.get('new_messages') or []
-    if (not hook.get('diary_dash_document') or not hook.get('engineering_diary')
-            or hook.get('domain') != 'general' or hook.get('kind', 'group') != 'group'
-            or '日记' not in hook.get('description', '') or not messages
-            or payload.get('previous_reply_unsent') or payload.get('pending_question_seqs')
-            or payload.get('hard_event_seqs')):
-        return None
-    if any(m.get('sender_id') != OWNER_ID or m.get('message_type') not in (1, '1')
-           or str(m.get('text') or '').strip() != '-' or m.get('mentions') or m.get('quote')
-           or not m.get('message_id') or not m.get('timestamp')
-           or m.get('chat_id', hook['chat_id']) != hook['chat_id'] for m in messages):
+    if (not messages or payload.get('previous_reply_unsent') or payload.get('pending_question_seqs')
+            or payload.get('hard_event_seqs') or not all(is_diary_dash(hook, m) for m in messages)):
         return None
     import hashlib
     import requests
@@ -85,7 +88,7 @@ def record_diary_dash(hook: dict, payload: dict, *, client=None, base_url=None) 
                     or marker not in verified['content']):
                 raise RuntimeError('Diary dash write did not pass readback')
             ids.append(note_id)
-    return {'action':'ignore', 'text':'', 'question_seqs':[m['seq'] for m in messages],
+    return {'action':'ignore', 'text':'', 'question_seqs':[m['seq'] for m in messages], 'note_ids': ids,
             'summary':f'减号标记静默创建私密HTML文档并回读核验：{ids}；按消息时刻定位，来源去重。'}
 
 

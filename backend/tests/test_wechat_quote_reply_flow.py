@@ -1,5 +1,6 @@
 """Group replies quote a superseded question; GUI locating waits for fresh messages."""
 from types import SimpleNamespace
+import threading
 
 import pytest
 
@@ -14,6 +15,28 @@ def committed_error(value):
     exc = RuntimeError('quote failed')
     exc.committed = value
     return exc
+
+
+def test_merged_quote_matches_title_and_first_entry_and_requires_exact_archive_id():
+    def card(local_id, first):
+        return {'local_id': local_id, 'local_type': 49, 'server_id': 123 + local_id,
+                'appmsg': {'app_type': 19, 'title': '同一人的聊天记录',
+                           'forwarded_items': [{'datatype': 1, 'speaker': '发言人', 'text': first}]}}
+
+    source = card(1, '第一张卡片的第一条记录')
+    assert media.merged_quote_target(source, [source, card(2, '另一个测试')])['title'] == '同一人的聊天记录'
+    with pytest.raises(ValueError, match='无法区分'):
+        media.merged_quote_target(source, [source, card(2, '第一张卡片的第一条记录')])
+
+    reply = {'local_id': 5, 'server_id': 999, 'sender_username': 'bot',
+             'appmsg': {'app_type': 57, 'title': '已核实',
+                        'refer': {'content': '同一人的聊天记录', 'svrid': 124}}}
+    storage = SimpleNamespace(poll_updates=lambda: None, list_messages=lambda *a, **kw: {'items': [reply]})
+    args = (storage, 'room', 'bot', set(), '已核实', '同一人的聊天记录', threading.Event(), 1)
+    assert media.wait_quote(*args, source_server_id=124, require_source_id=True) is reply
+    reply['appmsg']['refer'].pop('svrid')
+    with pytest.raises(RuntimeError, match='server_id'):
+        media.wait_quote(*args, source_server_id=124, require_source_id=True)
 
 
 def run(tmp_path, quote, text='第一段\n' + 'x' * 900):
