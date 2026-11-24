@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.CODEYUN_PLAYWRIGHT_MODULE || 'playwright')
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')
 const styles = async path => parse(await read(path)).descriptor.styles.map(style => style.content).join('\n')
-const css = [await read('src/style.css'), await styles('src/layout/MainLayout.vue'),
+const css = [await read('src/style.css'), await read('src/layout/appFrame.css'),
   await styles('src/layout/components/WorkbenchShell.vue')].join('\n')
 
 function legacyCss(source, removeFallback = false) {

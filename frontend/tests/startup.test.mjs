@@ -5,15 +5,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { build } from 'esbuild'
-import { compileScript, parse } from '@vue/compiler-sfc'
-import { createSSRApp } from 'vue'
-import { renderToString } from '@vue/server-renderer'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 async function loadRouter({ access } = {}) {
   const result = await build({
-    stdin: { contents: "export { default } from './src/router/index.ts'; export { default as App } from './src/App.vue'", resolveDir: root },
+    stdin: { contents: "export { default } from './src/router/index.ts'; export { AppGate } from './src/layout/AppGate.tsx'; export { getAppGateState } from './src/router/appGateState.ts'", resolveDir: root },
     alias: { '@': path.join(root, 'src') },
     loader: { '.css': 'empty', '.module.css': 'empty' },
     bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external',
@@ -26,8 +25,6 @@ async function loadRouter({ access } = {}) {
       }))
       // Exercise router construction without rendering components or touching browser history.
       if (access) {
-        builder.onResolve({ filter: /^element-plus\/es\/locale\/lang\/zh-cn$/ }, () => ({ path: 'locale', namespace: 'test-locale' }))
-        builder.onLoad({ filter: /.*/, namespace: 'test-locale' }, () => ({ contents: 'export default {}', loader: 'js' }))
         builder.onLoad({ filter: /[/\\]store[/\\](userStore|featureAccessStore)\.ts$/ }, ({ path: file }) => ({
           contents: file.endsWith('userStore.ts')
             ? 'export const useUserStore = () => globalThis.__routeAccessTest.user'
@@ -38,13 +35,10 @@ async function loadRouter({ access } = {}) {
           contents: 'export const installRouteLoadRecovery = () => {}; export const routeLoadError = null; export const reloadCurrentPage = () => {}', loader: 'js',
         }))
       }
-      builder.onLoad({ filter: /\.vue$/ }, async ({ path: file }) => {
-        if (access && [path.join(root, 'src/App.vue'), path.join(root, 'src/components/AppLoadingElapsed.vue')].includes(file)) {
-          const { descriptor } = parse(await readFile(file, 'utf8'), { filename: file })
-          return { contents: compileScript(descriptor, { id: file, inlineTemplate: true }).content, loader: 'ts' }
-        }
-        return { contents: 'export default { setup() { globalThis.__routeAccessTest?.mounted.push("business"); return () => "business-page" } }', loader: 'js' }
-      })
+      builder.onLoad({ filter: /\.vue$/ }, () => ({
+        contents: 'export default { setup() { globalThis.__routeAccessTest?.mounted.push("business"); return () => "business-page" } }',
+        loader: 'js',
+      }))
       builder.onLoad({ filter: /[/\\]router[/\\]index\.ts$/ }, async ({ path: file }) => ({
         contents: (await readFile(file, 'utf8')).replaceAll('createWebHistory', 'createMemoryHistory'), loader: 'ts',
       }))
@@ -76,6 +70,15 @@ async function loadRouter({ access } = {}) {
   const module = { exports: {} }
   new Function('require', 'module', 'exports', result.outputFiles[0].text)(createRequire(path.join(root, 'package.json')), module, module.exports)
   return module.exports
+}
+
+function renderGate({ default: router, AppGate, getAppGateState }, { user, feature }) {
+  const state = getAppGateState(router.currentRoute.value, user, feature, '')
+  return renderToStaticMarkup(createElement(AppGate, {
+    state, isAuthenticated: user.isAuthenticated, startedAt: 0,
+    mainFrame: createElement('main', { id: 'probe-main-frame' }),
+    detail: feature.isVerificationPending ? '正在重试权限检查。' : '',
+  }))
 }
 
 test('all registered routes pass the real startup permission check', async () => {
@@ -118,7 +121,8 @@ test('denied routes render 403 at the requested URL without mounting business pa
   globalThis.__routeAccessTest = access
   globalThis.document = { title: '' }
   try {
-    const { default: router, App } = await loadRouter({ access })
+    const modules = await loadRouter({ access })
+    const { default: router } = modules
     for (const [legacy, canonical] of [
       ['/attendance/workbook/22?sheet=62623&view=lookup#row7', '/kq5034/workbook/22?sheet=62623&view=lookup#row7'],
       ['/attendance/sheet/62623?view=lookup', '/kq5034/sheet/62623?view=lookup'],
@@ -140,18 +144,13 @@ test('denied routes render 403 at the requested URL without mounting business pa
       assert.equal(router.currentRoute.value.fullPath, `/system/my-account?tab=storage${prefix ? '&ui=1' : ''}#usage`)
       assert.equal(router.currentRoute.value.meta.accessDenied, true, 'system pages enforce feature permissions')
     }
-    async function render() {
-      const app = createSSRApp(App)
-      app.use(router)
-      app.component('el-config-provider', { template: '<slot />' })
-      app.component('el-button', { template: '<button><slot /></button>' })
-      return renderToString(app)
-    }
+    const render = () => renderGate(modules, access)
     for (const url of ['/tools/globe?view=china#map', '/standalone/tools/globe?view=china#map']) {
       await router.push(url)
       assert.equal(router.currentRoute.value.fullPath, url.startsWith('/standalone/') ? '/tools/globe?view=china&ui=1#map' : url)
       assert.equal(router.currentRoute.value.meta.accessDenied, true)
       assert.match(await render(), /data-page-access="denied"/)
+      assert.doesNotMatch(await render(), /probe-main-frame/)
       assert.deepEqual(access.mounted, [])
     }
     router.addRoute({ path: '/test-admin', component: {}, meta: { requiresAdmin: true, skipFeatureAccess: true } })
@@ -173,7 +172,7 @@ test('denied routes render 403 at the requested URL without mounting business pa
     await router.push('/tools/globe?view=china#map')
     assert.equal(router.currentRoute.value.meta.accessDenied, false)
     assert.doesNotMatch(await render(), /data-page-access="denied"/)
-    assert.ok(access.mounted.length > 0)
+    assert.match(render(), /probe-main-frame/)
     access.feature.isAllowed = () => false
     await router.push('/tools/globe?view=world#map')
     assert.equal(router.currentRoute.value.meta.accessDenied, true)
@@ -269,7 +268,8 @@ test('admin page downloads once in parallel with permission verification and fai
   globalThis.__routeAccessTest = access
   globalThis.document = { title: '' }
   try {
-    const { default: router, App } = await loadRouter({ access })
+    const modules = await loadRouter({ access })
+    const { default: router } = modules
     let downloads = 0
     router.addRoute({ path: '/test-parallel-admin', meta: { requiresAdmin: true, skipFeatureAccess: true },
       component: () => { downloads++; return Promise.resolve({ setup() { access.mounted.push('admin'); return () => 'admin-page' } }) } })
@@ -282,28 +282,34 @@ test('admin page downloads once in parallel with permission verification and fai
     await navigation
     assert.equal(router.currentRoute.value.path, '/test-parallel-admin')
     assert.equal(downloads, 1, 'Vue Router reuses the in-flight preload')
-    const render = () => {
-      const app = createSSRApp(App)
-      app.use(router)
-      app.component('el-config-provider', { template: '<slot />' })
-      app.component('el-button', { template: '<button><slot /></button>' })
-      return renderToString(app)
-    }
+    const render = () => renderGate(modules, access)
     access.feature.isVerificationPending = true
     const retrying = await render()
     assert.match(retrying, /正在重试权限检查/)
-    assert.doesNotMatch(retrying, /暂时无法确认页面访问权限|admin-page/)
+    assert.doesNotMatch(retrying, /暂时无法确认页面访问权限|probe-main-frame/)
     access.feature.isVerificationPending = false
     assert.match(await render(), /暂时无法确认页面访问权限/)
     assert.deepEqual(access.mounted, [])
     access.feature.isVerified = true
-    assert.match(await render(), /admin-page/)
+    assert.match(await render(), /probe-main-frame/)
     access.feature.context.subject.is_superuser = false
-    assert.doesNotMatch(await render(), /admin-page/)
-    assert.deepEqual(access.mounted, ['admin'])
+    assert.doesNotMatch(await render(), /probe-main-frame/)
   } finally {
     delete globalThis.__routeAccessTest
     delete globalThis.document
+  }
+})
+
+test('both account entry paths accept only local return URLs', async () => {
+  const result = await build({
+    entryPoints: [path.join(root, 'src/standard/account/authRedirect.ts')],
+    bundle: true, write: false, format: 'esm',
+  })
+  const { authRedirectPath } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+  const origin = 'https://code4101.com'
+  assert.equal(authRedirectPath('/tools/downloads?filter=win#file', origin), '/tools/downloads?filter=win#file')
+  for (const target of [undefined, ['/allowed'], 'https://other.invalid/', '//other.invalid/', '/\\other.invalid/', '/\t/other.invalid/', '/page/..//other.invalid/']) {
+    assert.equal(authRedirectPath(target, origin), '/', String(target))
   }
 })
 

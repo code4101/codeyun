@@ -12,11 +12,11 @@ import math
 import re
 import threading
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from backend.core.fanxiu.data_annotation.duel_strategy import XIANYUAN_CAREER_LABELS, best_xianyuan_partner_order, parse_slot_value_title, plan_swaps
-from backend.core.fanxiu.data_annotation.arena_schedule import XIANYUAN_DUEL_TASK_ID, next_xianyuan_duel_cycle_trigger_at, next_xianyuan_duel_trigger_at, xianyuan_duel_scheduler_in_window, xianyuan_duel_window_text
+from backend.core.fanxiu.data_annotation.arena_schedule import XIANYUAN_DUEL_TASK_ID, next_xianyuan_duel_cycle_trigger_at, next_xianyuan_duel_trigger_at, xianyuan_duel_cycle_accepts_actions, xianyuan_duel_scheduler_in_window, xianyuan_duel_window_text
 from backend.core.fanxiu.data_annotation.storage import data_annotation_entry_image_dir
 from backend.core.fanxiu.data_annotation.tasks.xianyuan_duel import choose_xianyuan_duel_target, map_xianyuan_duel_targets_to_slots
 from backend.core.fanxiu.catalog.server_relations import classify_fanxiu_target_relation
@@ -43,15 +43,39 @@ def read_xianyuan_duel_runtime_snapshot(
     )
 
 
+class _XianyuanDuelCycleClosed(RuntimeError):
+    """No new game action was sent by the guard that raised this."""
+
+
 class XianyuanDuelTaskMixin:
     def _execute_daily_xianyuan_duel_task(
         self,
         ctx: dict[str, Any],
         stop_event: threading.Event,
         payload: dict[str, Any] | None = None,
-    ) -> str:
+    ):
         payload = dict(payload or {})
         scheduler_task_id = str(payload.get("__scheduler_task_id") or XIANYUAN_DUEL_TASK_ID)
+        started_for = job_now()
+
+        def require_open_cycle():
+            # Job business time can be fixed at submission. Game input must
+            # still respect the live close and cannot enter a different cycle.
+            if not xianyuan_duel_cycle_accepts_actions(started_for, datetime.now()):
+                raise _XianyuanDuelCycleClosed
+
+        try:
+            return (yield from self._run_xianyuan_duel_cycle(ctx, stop_event, payload, scheduler_task_id, require_open_cycle))
+        except _XianyuanDuelCycleClosed:
+            next_time = next_xianyuan_duel_trigger_at(datetime.now()).strftime("%Y-%m-%d %H:%M:%S")
+            self._persist_scheduler_task_next_time(scheduler_task_id, next_time)
+            return {
+                "result": "partial",
+                "message": f"仙缘斗法：本周期窗口已结束，停止新挑战和消费；下次 {next_time}",
+            }
+
+    def _run_xianyuan_duel_cycle(self, ctx, stop_event, payload, scheduler_task_id, require_open_cycle):
+        require_open_cycle()
         asset_tree_path = ctx.get("asset_tree_path")
         if not isinstance(asset_tree_path, Path):
             raise RuntimeError("缺少仙缘斗法资产树路径，无法执行作业")
@@ -83,7 +107,7 @@ class XianyuanDuelTaskMixin:
                 XIANYUAN_DUEL_ENTRY_NOT_FOUND_DATE_FLAG,
             )
         if not bool(payload.get("skip_purchase")):
-            yield from self._prepare_daily_xianyuan_duel_purchases(context, payload)
+            yield from self._prepare_daily_xianyuan_duel_purchases(context, payload, before_click=require_open_cycle)
         max_runs = int(payload.get("max_runs") or 7)
         max_no_effect_retries = max(1, int(payload.get("max_no_effect_retries") or 3))
         no_effect_retries = 0
@@ -92,6 +116,7 @@ class XianyuanDuelTaskMixin:
         pending_facts: dict[str, Any] | None = None
         stable_self_power: int | None = None
         for probe_index in range(max_runs + max_no_effect_retries + 2):
+            require_open_cycle()
             facts = pending_facts
             try:
                 remaining = yield from self._read_daily_xianyuan_duel_remaining(context, payload)
@@ -160,7 +185,7 @@ class XianyuanDuelTaskMixin:
                 refreshes = int(facts.get("remaining_refreshes") or 0)
                 if refreshes > 0 and not refresh_used:
                     self._log("action", "仙缘斗法：3 个候选均无法稳妥挑战，使用今日唯一一次刷新")
-                    yield from context.wait_click(308, "刷新")
+                    yield from context.wait_click(308, "刷新", before_click=require_open_cycle)
                     refreshed = yield from self._wait_current_daily_xianyuan_duel_facts(
                         context,
                         payload,
@@ -198,7 +223,14 @@ class XianyuanDuelTaskMixin:
                 f"仙侣战力 {chosen['team_power']}，关系 {chosen['relation_label']}，"
                 f"映射 {mapped['method']}",
             )
-            yield from context.wait_click_then_scene(308, str(chosen["challenge_shape"]), 309)
+            try:
+                yield from context.wait_click_then_scene(
+                    308, str(chosen["challenge_shape"]), 309, before_click=require_open_cycle,
+                )
+            except TimeoutError:
+                require_open_cycle()
+                raise
+            require_open_cycle()
             formation_payload = {
                 **payload,
                 "__xianyuan_duel_facts": facts,
@@ -215,6 +247,8 @@ class XianyuanDuelTaskMixin:
                     "开始挑战",
                     [345, 310],
                     timeout=float(payload.get("battle_result_timeout") or 60.0),
+                    max_clicks=1,
+                    before_click=require_open_cycle,
                 )
             except TimeoutError:
                 _wait_scene_match = yield from context.wait_scene([308], wait=5.0, required=False)
@@ -224,6 +258,7 @@ class XianyuanDuelTaskMixin:
                 )
                 if recovery_scene_id != 308:
                     raise
+                require_open_cycle()
                 recovery_remaining = yield from self._read_daily_xianyuan_duel_remaining(
                     context,
                     payload,
@@ -267,6 +302,7 @@ class XianyuanDuelTaskMixin:
                 view_after_start = yield from context.wait_click_then_scene(345, "跳过", 310)
             yield from context.wait_click_then_scene(310, "点击继续", 308)
             completed += 1
+            require_open_cycle()
             pending_facts = yield from self._wait_current_daily_xianyuan_duel_facts(
                 context,
                 payload,
@@ -567,7 +603,7 @@ class XianyuanDuelTaskMixin:
                 float(payload.get("purchase_open_retry_settle_seconds") or 1.0)
             )
 
-    def _prepare_daily_xianyuan_duel_purchases(self, context: BehaviorTreeContext, payload: dict[str, Any]):
+    def _prepare_daily_xianyuan_duel_purchases(self, context: BehaviorTreeContext, payload: dict[str, Any], *, before_click=None):
         yield from self._open_daily_xianyuan_duel_purchase(
             context,
             payload,
@@ -607,7 +643,7 @@ class XianyuanDuelTaskMixin:
                     f"{stop_price} 灵石幂等停止档，当前价格 {price}"
                 )
             self._log("action", f"仙缘斗法：购买斗法次数，价格 {price}")
-            yield from context.wait_click(311, "购买")
+            yield from context.wait_click(311, "购买", before_click=before_click)
             last_purchased_price = int(price)
             yield from context.wait_action_settle(1.0)
             _wait_scene_match = yield from context.wait_scene([311, 308], wait=5.0, required=False)

@@ -1,8 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
-import json
 from pathlib import Path
 import shutil
-import subprocess
 import time
 
 import pytest
@@ -107,8 +105,10 @@ def test_rates_round_exact_decimal_midpoints_to_even(tmp_path, rate, expected):
 
 
 def test_node_projection_through_existing_http_route(tmp_path, monkeypatch):
+    from psutil import Process
     from backend.api.routes.reference_data import exchange_rates as api
-    from backend.core.services.launcher import node_script_command, popen_service, run_quiet
+    from backend.core.runtime import exchange_rate_projection as runtime
+    from backend.core.services.launcher import run_quiet
 
     node = shutil.which('node')
     if node is None:
@@ -126,31 +126,71 @@ def test_node_projection_through_existing_http_route(tmp_path, monkeypatch):
     app = FastAPI()
     app.include_router(api.router, prefix='/api/exchange-rates')
 
-    service = Path(__file__).parents[1] / 'services/reference_data/exchange_rates.mts'
-    with popen_service(node_script_command(service, '0'), stdout=subprocess.PIPE, text=True, encoding='utf-8') as process:
-        try:
-            port = json.loads(process.stdout.readline())['port']
-            monkeypatch.setenv('CODEYUN_EXCHANGE_RATES_NODE_PORT', str(port))
-            with TestClient(app) as client:
-                assert client.get('/api/exchange-rates').status_code == 503
-                for base in ('usd', 'CNY', 'EUR', 'GBP'):
-                    response = client.get('/api/exchange-rates', params={'base': base})
-                    assert response.status_code == 200
-                    assert response.json() == store.snapshot(base)
-                unsupported = client.get('/api/exchange-rates?base=ZZZ')
-                assert unsupported.status_code == 404
-                assert unsupported.json() == {'detail': '不支持的币种：ZZZ'}
-                assert client.get('/api/exchange-rates?base=ABCD').status_code == 422
+    original = Path(__file__).parents[1] / 'services/reference_data/exchange_rates.mts'
+    source = tmp_path / original.name
+    source.write_bytes(original.read_bytes())
+    service = runtime.ExchangeRateProjectionService(source)
+    monkeypatch.setattr(runtime, '_managed', service)
+    monkeypatch.delenv(runtime.PORT_SETTING, raising=False)
+    monkeypatch.delenv('CODEYUN_EXCHANGE_RATES_NODE_ENABLED', raising=False)
+    header = 'X-CodeYun-Exchange-Rates-Projection'
 
-                now[0] += WEEK
-                assert client.get('/api/exchange-rates').json()['stale'] is True
-        finally:
-            process.terminate()
-            process.wait(timeout=5)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            initial = list(pool.map(lambda _: runtime.ensure_exchange_rate_projection(), range(2)))
+        assert {status['status'] for status in initial} == {'started', 'running'}, initial
+        assert initial[0]['pid'] == initial[1]['pid']
+        first_port = service.port
+        with TestClient(app) as client:
+            assert client.get('/api/exchange-rates').status_code == 503
+            for base in ('usd', 'CNY', 'EUR', 'GBP'):
+                response = client.get('/api/exchange-rates', params={'base': base})
+                assert response.status_code == 200
+                assert response.headers[header] == 'typescript'
+                assert response.json() == store.snapshot(base)
+            unsupported = client.get('/api/exchange-rates?base=ZZZ')
+            assert unsupported.status_code == 404
+            assert unsupported.json() == {'detail': '不支持的币种：ZZZ'}
+            assert client.get('/api/exchange-rates?base=ABCD').status_code == 422
+
+            now[0] += WEEK
+            assert client.get('/api/exchange-rates').json()['stale'] is True
+
+            source.write_text('not valid TypeScript ???', encoding='utf-8')
+            failed = runtime.ensure_exchange_rate_projection()
+            assert failed['status'] == 'error' and failed['retained_revision'] == initial[0]['revision']
+            assert service.port == first_port
+            assert client.get('/api/exchange-rates').headers[header] == 'typescript'
+
+            broken_calculation = original.read_text(encoding='utf-8').replace('roundRate(rate / rates[base])', '0')
+            source.write_text(broken_calculation, encoding='utf-8')
+            failed = runtime.ensure_exchange_rate_projection()
+            assert failed['status'] == 'error' and failed['retained_revision'] == initial[0]['revision']
+            assert service.port == first_port
+
+            source.write_bytes(original.read_bytes() + b'\n// test revision\n')
+            replacement = runtime.ensure_exchange_rate_projection()
+            assert replacement['status'] == 'started' and replacement['revision'] != initial[0]['revision']
+            assert service.port and service.port != first_port
+            assert client.get('/api/exchange-rates').headers[header] == 'typescript'
+
+            worker = Process(replacement['pid'])
+            assert str(source) in worker.cmdline()
+            worker.terminate()
+            worker.wait(timeout=5)
+            monkeypatch.setattr(api, 'get_exchange_rates', store.snapshot)
+            assert client.get('/api/exchange-rates').headers[header] == 'python'
+            recovered = runtime.ensure_exchange_rate_projection()
+            assert recovered['status'] == 'started' and recovered['revision'] == replacement['revision']
+            assert client.get('/api/exchange-rates').headers[header] == 'typescript'
+    finally:
+        runtime.stop_exchange_rate_projection()
 
     monkeypatch.setattr(api, 'get_exchange_rates', store.snapshot)
     with TestClient(app) as client:
-        assert client.get('/api/exchange-rates').json() == store.snapshot()
+        response = client.get('/api/exchange-rates')
+        assert response.headers[header] == 'python'
+        assert response.json() == store.snapshot()
 
 
 def test_weekly_job_is_managed_and_enabled_by_default():

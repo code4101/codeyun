@@ -1,0 +1,44 @@
+.units {
+  padding: 24px clamp(14px, 4vw, 28px) 48px;
+  color: inherit;
+  line-height: 1.6;
+}
+
+.units h1 {
+  margin: 0 0 12px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.intro {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 2;
+  color: color-mix(in srgb, currentColor 62%, transparent);
+}
+
+.intro:last-of-type {
+  margin-bottom: 4px;
+}
+
+.intro b {
+  font-weight: 600;
+  color: inherit;
+}
+
+
+.dimension {
+  padding: 20px 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.dimension:first-of-type {
+  border-top: none;
+}
+
+.units h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+  opacity: 0.75;
+}

@@ -1,7 +1,11 @@
-import type { RouteLocationNormalized } from 'vue-router'
 import { findPermissionKeyByRoutePath } from '@/features/access/permissionRegistry'
 
-export function getMatchedPermissionKey(route: Pick<RouteLocationNormalized, 'matched' | 'path'>) {
+interface AccessRoute {
+  path: string
+  matched: readonly { meta: Readonly<Record<string, unknown>> }[]
+}
+
+export function getMatchedPermissionKey(route: AccessRoute) {
   for (const record of [...route.matched].reverse()) {
     if (typeof record.meta.permissionKey === 'string' && record.meta.permissionKey) return record.meta.permissionKey
   }
@@ -9,7 +13,7 @@ export function getMatchedPermissionKey(route: Pick<RouteLocationNormalized, 'ma
 }
 
 export function routeAccessStatus(
-  route: Pick<RouteLocationNormalized, 'matched' | 'path'>,
+  route: AccessRoute,
   user: { isAuthenticated: boolean },
   access: { isVerified: boolean; context: { subject: { is_superuser: boolean } } | null; isAllowed: (key: string) => boolean },
 ) {

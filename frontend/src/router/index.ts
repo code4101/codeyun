@@ -19,10 +19,11 @@ import { markBootPerf, markBootPerfAsync } from '@/utils/bootPerf'
 import { installRouteLoadRecovery } from '@/router/routeLoadRecovery'
 import { installNavigationPending } from '@/router/navigationPending'
 import { getMatchedPermissionKey, routeAccessStatus } from '@/router/routeAccess'
+import { rootReactRoute } from '@/router/reactRoute'
 
 markBootPerf('router.module')
 
-const MainLayout = () => import('@/layout/MainLayout.vue')
+const MainLayout = () => import('@/layout/MainLayout')
 
 const normalizedMainChildRoutes = normalizeChildRoutes([
   ...buildMainPageRoutes(),
@@ -33,25 +34,21 @@ const routes: Array<RouteRecordRaw> = [
   {
     path: '/login',
     name: 'Login',
-    component: () => import('@/standard/account/authRoutes').then(module => module.loginRoute),
-    meta: { requiresAuth: false, skipFeatureAccess: true },
+    ...rootReactRoute(() => import('@/standard/account/authRoutes').then(module => ({ default: module.LoginPage }))),
   },
   {
     path: '/register',
     name: 'Register',
-    component: () => import('@/standard/account/authRoutes').then(module => module.registerRoute),
-    meta: { requiresAuth: false, skipFeatureAccess: true },
+    ...rootReactRoute(() => import('@/standard/account/authRoutes').then(module => ({ default: module.RegisterPage }))),
   },
   {
     path: '/403',
     name: 'Forbidden',
-    component: () => import('@/standard/account/forbidden/route'),
-    meta: { requiresAuth: false, skipFeatureAccess: true },
+    ...rootReactRoute(() => import('@/standard/account/forbidden/ForbiddenScreen')),
   },
   {
     path: '/kq5034/feedback',
-    component: () => import('@/standard/attendance/feedback/route'),
-    meta: { requiresAuth: false, skipFeatureAccess: true },
+    ...rootReactRoute(() => import('@/standard/attendance/feedback/route')),
   },
   {
     path: '/attendance/:pathMatch(.*)*',

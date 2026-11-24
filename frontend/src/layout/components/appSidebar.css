@@ -1,0 +1,207 @@
+.navigation-loading { padding: 16px 12px; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.6; }
+.navigation-context-menu { position: fixed; z-index: 10000; box-sizing: border-box; width: max-content; max-width: calc(100vw - 8px); padding: 4px; border: 1px solid #e4e7ed; border-radius: 6px; background: #fff; box-shadow: 0 4px 16px #0002; }
+.navigation-context-menu button { width: 100%; padding: 8px 12px; border: 0; border-radius: 3px; background: transparent; color: #303133; text-align: left; cursor: pointer; }
+.navigation-context-menu button:hover, .navigation-context-menu button:focus-visible { background: #ecf5ff; color: #409eff; outline: none; }
+.main-aside {
+  box-sizing: border-box;
+  height: 100%;
+  background-color: #f5f7fa;
+  border-right: 1px solid #e6e6e6;
+  transition: width 0.3s;
+  overflow: hidden;
+  flex-shrink: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.main-aside {
+  min-height: 0;
+  position: relative;
+}
+
+.main-aside[hidden] { display: none; }
+.toggle-button .directory-icon { width: 20px; height: 20px; }
+.account-avatar .directory-icon { width: 18px; height: 18px; }
+
+.sidebar-user-avatar {
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  overflow: hidden;
+  border-radius: 24%;
+  color: white;
+  font-size: 12px;
+  font-weight: 600;
+  user-select: none;
+}
+.sidebar-user-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.account-popup button { display: flex; align-items: center; gap: 8px; font: inherit; }
+.account-popup button + button { margin-top: 2px; }
+.account-popup button:last-child:nth-child(3) { border-top: 1px solid #e6e6e6; }
+
+.main-aside.is-resizing {
+  transition: none;
+}
+
+.aside-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  flex-shrink: 0;
+  border-bottom: 1px solid #e6e6e6;
+}
+
+.aside-toolbar.collapsed {
+  flex-direction: column-reverse;
+  padding: 4px 0;
+}
+
+.toggle-button,
+.account-button {
+  display: flex;
+  align-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #606266;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.toggle-button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  margin-left: auto;
+  justify-content: center;
+  font-size: 20px;
+  flex-shrink: 0;
+}
+
+
+
+.collapsed .toggle-button {
+  margin-left: 0;
+}
+
+/* Touch devices have no hover exit: collapse-button tooltips can remain over
+   the navigation. Keep the button in its own row, with a full touch target. */
+@media (hover: none), (pointer: coarse) {
+  .toggle-button {
+    width: 44px;
+    height: 44px;
+  }
+  .aside-resize-handle {
+    display: none;
+  }
+}
+
+
+.toggle-button:hover,
+.account-button:hover {
+  background: #e9eef5;
+  color: var(--el-color-primary);
+}
+
+.toggle-button:focus-visible,
+.account-button:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
+}
+
+.aside-account {
+  padding: 8px 12px;
+  border-top: 1px solid #e6e6e6;
+  flex-shrink: 0;
+}
+
+.account-button {
+  width: 100%;
+  min-width: 0;
+  gap: 8px;
+  padding: 6px 4px;
+  font-size: 14px;
+}
+
+.account-avatar {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  font-size: 18px;
+}
+
+.account-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.account-chevron {
+  flex-shrink: 0;
+  color: #909399;
+}
+
+.collapsed .account-button {
+  justify-content: center;
+}
+
+.main-menu-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  background: var(--el-menu-bg-color, var(--el-bg-color));
+}
+
+.main-menu-scroll.has-overflow::after {
+  content: '';
+  display: block;
+  height: 20%;
+}
+
+.aside-bottom-menu {
+  border-right: none;
+  border-top: 1px solid #e6e6e6;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+
+.aside-resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 10px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 4;
+}
+
+.aside-resize-handle::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 2px;
+  height: 100%;
+  background: transparent;
+  transition: background-color 0.18s ease;
+}
+
+.aside-resize-handle:hover::before,
+.main-aside.is-resizing .aside-resize-handle::before {
+  background: rgba(64, 158, 255, 0.7);
+}

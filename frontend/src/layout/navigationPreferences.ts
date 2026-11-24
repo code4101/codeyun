@@ -1,7 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useUserStore } from '@/store/userStore'
-import type { AppDirectoryNode } from '@/features/access/appDirectory'
+import type { AppDirectoryNode } from '@/features/access/directoryTree'
 
 const endpoint = '/api/auth/me/navigation-preferences'
 export const accountMenuPath = '/system/my-account'

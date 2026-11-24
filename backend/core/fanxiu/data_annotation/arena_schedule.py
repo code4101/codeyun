@@ -118,3 +118,8 @@ def xianyuan_duel_scheduler_in_window(now: datetime) -> bool:
     if now.weekday() == 6:
         return DAOFA_WINDOW_START <= now.time() < DAOFA_SUNDAY_WINDOW_END
     return DAOFA_WINDOW_START <= now.time() <= ARENA_WINDOW_END
+
+
+def xianyuan_duel_cycle_accepts_actions(started_for: datetime, now: datetime) -> bool:
+    """A running attempt cannot spend the next day's restored counters."""
+    return now.date() == started_for.date() and xianyuan_duel_scheduler_in_window(now)

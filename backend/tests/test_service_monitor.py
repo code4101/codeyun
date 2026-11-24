@@ -80,9 +80,14 @@ def test_local_monitor_recovers_attendance_with_existing_monitor(monkeypatch):
         "backend.core.attendance.behavior_tree_service.ensure_attendance_behavior_tree_service",
         lambda: calls.append("attendance") or {"status": "already_running", "pid": 123},
     )
+    monkeypatch.setattr(
+        "backend.core.runtime.exchange_rate_projection.ensure_exchange_rate_projection",
+        lambda: calls.append("exchange-rates") or {"status": "running", "pid": 456},
+    )
 
     result = service_monitor.ensure_local_monitored_services()
 
-    assert calls == ["critical", "attendance"]
+    assert calls == ["critical", "attendance", "exchange-rates"]
     assert result["attendance-behavior-tree"] == {"status": "already_running", "pid": 123}
+    assert result["exchange-rates-projection"] == {"status": "running", "pid": 456}
 

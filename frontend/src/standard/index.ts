@@ -22,7 +22,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'Home',
     canonicalPath: '/',
-    component: () => import('./home/route'),
+    react: () => import('./home/route'),
     permissionKey: 'home',
   },
   {
@@ -485,7 +485,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'PasswordGenerator',
     canonicalPath: '/tools/password-generator',
-    component: () => import('./tools/password-generator/page.vue'),
+    react: () => import('./tools/password-generator/route'),
   },
   {
     routeName: 'ColorTools',
@@ -513,12 +513,12 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'WebOutline',
     canonicalPath: '/tools/web-outline',
-    component: () => import('./tools/web-outline/page.vue'),
+    react: () => import('./tools/web-outline/route'),
   },
   {
     routeName: 'Units',
     canonicalPath: '/tools/units',
-    component: () => import('./tools/units/page.vue'),
+    react: () => import('./tools/units/route'),
   },
   {
     routeName: 'Globe',
@@ -608,7 +608,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'SoftwareDownloads',
     canonicalPath: '/tools/downloads',
-    component: () => import('./tools/software-downloads/route'),
+    react: () => import('./tools/software-downloads/route'),
     requiresAuth: true,
     requiresAdmin: true,
   },
@@ -629,7 +629,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'UrlCompatibility',
     canonicalPath: '/system/url-compatibility',
-    component: () => import('./admin/url-compatibility/route'),
+    react: () => import('./admin/url-compatibility/route'),
     requiresAuth: true,
     requiresAdmin: true,
   },

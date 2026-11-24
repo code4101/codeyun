@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import api from '@/api';
+import { authFailureMessage, persistSessionTokens, requestLogin, requestRegistration } from '../api/authSession';
 // import { jwtDecode } from 'jwt-decode';
 
 interface User {
@@ -77,16 +78,14 @@ export const useUserStore = defineStore('user', {
       this.loading = true;
       this.error = null;
       try {
-        // 使用 json 登录接口
-        const response = await api.post('/auth/login/json', { username, password });
-        const { access_token, refresh_token } = response.data;
+        const { access_token, refresh_token } = await requestLogin(username, password);
         
         this.setTokens(access_token, refresh_token);
         
         await this.fetchUserProfile();
         return true;
-      } catch (err: any) {
-        this.error = err.response?.data?.detail || '登录失败';
+      } catch (err) {
+        this.error = authFailureMessage(err, '登录失败');
         return false;
       } finally {
         this.loading = false;
@@ -97,11 +96,11 @@ export const useUserStore = defineStore('user', {
       this.loading = true;
       this.error = null;
       try {
-        await api.post('/auth/register', { username, password, email, nickname, phone });
+        await requestRegistration({ username, password, email, nickname, phone });
         // 注册成功后自动登录
         return await this.login(username, password);
-      } catch (err: any) {
-        this.error = err.response?.data?.detail || '注册失败';
+      } catch (err) {
+        this.error = authFailureMessage(err, '注册失败');
         return false;
       } finally {
         this.loading = false;
@@ -150,14 +149,12 @@ export const useUserStore = defineStore('user', {
       delete api.defaults.headers.common['Authorization'];
     },
 
-    setTokens(accessToken: string, refreshToken?: string) {
+    setTokens(accessToken: string, refreshToken?: string | null) {
+      persistSessionTokens(accessToken, refreshToken);
       this.token = accessToken;
-      localStorage.setItem('token', accessToken);
       api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
-      
       if (refreshToken) {
         this.refreshToken = refreshToken;
-        localStorage.setItem('refresh_token', refreshToken);
       }
     },
 

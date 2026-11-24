@@ -12,6 +12,9 @@ const dist = process.env.CODEYUN_FRONTEND_DIST
 const manifest = JSON.parse(await readFile(new URL('.vite/manifest.json', dist), 'utf8'))
 const mainApp = 'src/startMainApp.ts'
 const feedbackMount = 'src/standard/attendance/feedback/mount.tsx'
+const accountMount = 'src/standard/account/mount.tsx'
+const forbiddenMount = 'src/standard/account/forbidden/mount.tsx'
+const standaloneMounts = [feedbackMount, accountMount, forbiddenMount]
 
 test('lazy/shared chunks do not import the application boot entry for code or CSS', () => {
   const backwards = Object.entries(manifest).filter(([key, chunk]) => key !== 'index.html'
@@ -35,26 +38,33 @@ function staticFiles(entries) {
   return files
 }
 
-const mainLayout = 'src/layout/MainLayout.vue'
+const mainLayout = 'src/layout/MainLayout.ts'
 const home = 'src/standard/home/route.ts'
 const auth = 'src/standard/account/authRoutes.ts'
+// Rollup can emit the shared 403 screen as an unnamed chunk when both the
+// in-app view and the standalone entry use it. Follow the emitted graph.
+const forbiddenFiles = [...staticFiles([forbiddenMount])]
+  .filter(file => !/react-runtime|bundle-helpers/.test(file))
 for (const page of [home, auth]) {
   test(`${page} keeps feature bundles outside its startup graph`, async () => {
     const files = staticFiles(page === home ? ['index.html', mainApp, page, mainLayout] : ['index.html', mainApp, page])
     const independentRoutes = page === auth ? [mainLayout, home] : [auth]
     for (const feature of [
       ...independentRoutes,
-      'src/standard/account/forbidden/route.ts',
       'src/plugins/modules/project-graph/page.vue',
       'src/standard/library/workspace/page.vue',
       'src/standard/notes/components/NoteSheetWorkspace.vue',
       'src/standard/tools/software-downloads/route.ts',
+      'src/standard/tools/web-outline/route.ts',
+      'src/standard/tools/units/route.ts',
+      'src/standard/tools/password-generator/route.ts',
       'src/standard/admin/url-compatibility/route.ts',
-      feedbackMount,
+      ...standaloneMounts,
     ]) {
       assert.ok(manifest[feature], `Missing lazy feature: ${feature}`)
       assert.ok(!files.has(manifest[feature].file), `Startup imports ${feature}`)
     }
+    for (const file of forbiddenFiles) assert.ok(!files.has(file), `Startup imports 403 resource ${file}`)
     for (const file of files) {
       assert.doesNotMatch(file, /file-viewer|RTFJS|pdfjs|handsontable|editor-core|echarts|maplibre|elk-vendor/)
     }
@@ -64,9 +74,30 @@ for (const page of [home, auth]) {
   })
 }
 
-test('direct feedback entry loads React without the Vue application or its shared chunks', () => {
-  const files = staticFiles(['index.html', feedbackMount])
-  assert.ok(!files.has(manifest[mainApp].file))
-  assert.ok([...files].some(file => /react-runtime/.test(file)))
-  for (const file of files) assert.doesNotMatch(file, /app-shared|page-registry|reactPage|MainLayout|(?:^|[/_-])vue(?:[-_.]|$)/i)
+for (const mount of standaloneMounts) {
+  test(`${mount} loads React without the Vue application or other standalone pages`, () => {
+    const files = staticFiles(['index.html', mount])
+    for (const entry of [mainApp, mainLayout, auth, ...standaloneMounts.filter(entry => entry !== mount)]) {
+      assert.ok(!files.has(manifest[entry].file), entry)
+    }
+    assert.ok([...files].some(file => /react-runtime/.test(file)))
+    for (const file of files) assert.doesNotMatch(file, /app-shared|page-registry|reactPage|MainLayout|(?:^|[/_-])vue(?:[-_.]|$)/i)
+  })
+}
+
+test('React pages load independently of the Vue route renderer', () => {
+  for (const entry of [
+    home,
+    'src/standard/tools/software-downloads/route.ts',
+    'src/standard/tools/web-outline/route.ts',
+    'src/standard/tools/units/route.ts',
+    'src/standard/tools/password-generator/route.ts',
+    'src/standard/admin/url-compatibility/route.ts',
+    auth,
+    'src/standard/attendance/feedback/route.ts',
+  ]) {
+    for (const file of staticFiles([entry])) {
+      assert.doesNotMatch(file, /app-shared|page-registry|reactPage|MainLayout|(?:^|[/_-])vue(?:[-_.]|$)/i, entry)
+    }
+  }
 })

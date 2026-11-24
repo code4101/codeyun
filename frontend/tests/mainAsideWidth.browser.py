@@ -1,6 +1,6 @@
 """Run against Vite: uv run --with playwright python frontend/tests/mainAsideWidth.browser.py."""
 import asyncio
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
 
 
 async def main():
@@ -9,6 +9,7 @@ async def main():
         try:
             page = await browser.new_page(viewport={"width": 1024, "height": 768}, has_touch=True)
             await page.goto("http://localhost:5173/")
+            await expect(page.locator("#app > .common-layout")).to_be_visible()
             aside = page.locator(".main-aside")
             await aside.wait_for()
             toggle = page.locator(".toggle-button")
@@ -16,7 +17,7 @@ async def main():
                 await toggle.tap()
             await page.wait_for_timeout(600)
             # Exercise the actual menu open/close callbacks repeatedly with touch.
-            title = aside.locator(".el-sub-menu__title").first
+            title = aside.locator(".directory-disclosure").first
             if await title.count():
                 widths = []
                 for _ in range(12):
@@ -29,7 +30,7 @@ async def main():
             result = await page.evaluate("""async () => {
               const {measureMenuEntryWidth} = await import('/src/layout/measureMenuEntryWidth.ts');
               const aside = document.querySelector('.main-aside');
-              const entry = aside.querySelector('.el-menu-item');
+              const entry = aside.querySelector('[data-directory-row]');
               const original = aside.style.width;
               // Demonstrate the former feedback loop using the real rendered row.
               const oldWidths = [];
@@ -61,6 +62,27 @@ async def main():
             assert result["longWidth"] > max(result["widths"]), result
             assert result["oldWidths"][-1] > result["oldWidths"][0], result
             print("Intrinsic widths independent of parent; long label:", result)
+
+            await page.set_viewport_size({"width": 390, "height": 780})
+            await expect(toggle).to_have_attribute("aria-expanded", "false")
+            account = page.get_by_role("button", name="用户菜单")
+            await account.tap()
+            actions = page.get_by_role("menu", name="用户菜单")
+            await expect(actions.get_by_role("menuitem", name="登录")).to_be_focused()
+            await page.keyboard.press("ArrowDown")
+            await expect(actions.get_by_role("menuitem", name="联系作者")).to_be_focused()
+            await page.keyboard.press("Escape")
+            await expect(actions).to_be_hidden()
+            await expect(account).to_be_focused()
+
+            pane = page.locator(".page-shell-main > .pane-body")
+            assert await pane.evaluate("e => getComputedStyle(e).overflowY") == "auto"
+            await pane.evaluate("e => { window.framePane = e }")
+            await page.locator(".main-menu-scroll").evaluate("""e => e.dispatchEvent(
+                new MouseEvent('contextmenu', {bubbles:true, cancelable:true, clientX:22, clientY:110}))""")
+            await page.get_by_role("menuitem", name="隐藏整个导航栏").click()
+            await expect(aside).to_be_hidden()
+            assert await pane.evaluate("e => e === window.framePane")
         finally:
             await browser.close()
 

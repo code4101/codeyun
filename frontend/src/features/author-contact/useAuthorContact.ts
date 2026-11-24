@@ -1,5 +1,18 @@
-import { ref } from 'vue'
+let visible = false
+const listeners = new Set<() => void>()
 
-// 全站共用一个联系弹窗，首页与用户菜单只负责触发，不复制联系方式。
-export const authorContactVisible = ref(false)
-export function openAuthorContact() { authorContactVisible.value = true }
+export function subscribeAuthorContact(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+export function getAuthorContactVisibility() { return visible }
+
+function setAuthorContactVisibility(nextVisible: boolean) {
+  if (visible === nextVisible) return
+  visible = nextVisible
+  listeners.forEach(listener => listener())
+}
+
+export function openAuthorContact() { setAuthorContactVisibility(true) }
+export function closeAuthorContact() { setAuthorContactVisibility(false) }

@@ -1,0 +1,85 @@
+.board {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.groups {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.times {
+  font-size: 16px;
+  opacity: 0.5;
+}
+
+.power {
+  align-self: center;
+  font-size: 15px;
+  color: #3b82f6;
+}
+
+.fraction {
+  min-width: 0;
+  max-width: 100%;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.slot {
+  display: flex;
+  gap: 8px;
+}
+
+.scaleBoard select,
+.cell,
+.amount {
+  field-sizing: content;
+  min-width: 8ch;
+  max-width: min(34ch, 100%);
+  padding: 7px 9px;
+  font: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: inherit;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 6px;
+}
+
+.cell {
+  border-color: transparent;
+  overflow-wrap: anywhere;
+}
+
+/* 这个数不让手改：它是最后一步自动微调出来的 */
+.amount {
+  min-width: 4ch;
+  color: #3b82f6;
+  border-style: dashed;
+}
+
+.scaleBoard select:focus {
+  outline: 2px solid color-mix(in srgb, currentColor 40%, transparent);
+  outline-offset: 1px;
+}
+
+.bar {
+  height: 1px;
+  background: color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.equals {
+  font-size: 20px;
+  opacity: 0.6;
+}
+
+.empty {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+}

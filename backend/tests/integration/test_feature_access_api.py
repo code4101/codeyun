@@ -15,7 +15,6 @@ EXPECTED_DEFAULT_ANONYMOUS_KEYS = {
     "admin-tools",
     "admin.account-data",
     "home",
-    "author-contact",
     "tools",
     "tools.password-generator",
     "tools.image-browser",
@@ -103,6 +102,7 @@ def test_access_context_anonymous_uses_registry_defaults(client):
     assert set(payload["overrides"]) == EXPECTED_DEFAULT_ANONYMOUS_KEYS
     assert set(payload["overrides"].values()) == {"allow"}
     assert flat_items["home"]["effective_value"] is True
+    assert flat_items["author-contact"]["effective_value"] is False
     assert flat_items["tools.password-generator"]["effective_value"] is True
     assert flat_items["tools.ai-chat"]["effective_value"] is False
     assert flat_items["fanxiu.calculator"]["effective_value"] is True

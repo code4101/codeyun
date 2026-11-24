@@ -1,5 +1,5 @@
+import { createElement } from 'react'
 import api from '@/api'
-import { reactPage } from '@/router/reactPage'
 import SoftwareDownloads, { type SoftwareDownloadsApi } from './SoftwareDownloads'
 import type { SoftwareBundle } from './catalog'
 
@@ -13,4 +13,6 @@ const downloads: SoftwareDownloadsApi = {
   },
 }
 
-export default reactPage(SoftwareDownloads, () => downloads)
+export default function SoftwareDownloadsPage() {
+  return createElement(SoftwareDownloads, downloads)
+}

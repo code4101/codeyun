@@ -7,6 +7,7 @@ from backend.core.fanxiu.data_annotation.arena_schedule import (
     next_daofa_trigger_at,
     next_xianyuan_duel_cycle_trigger_at,
     next_xianyuan_duel_trigger_at,
+    xianyuan_duel_cycle_accepts_actions,
     xianyuan_duel_scheduler_in_window,
 )
 from backend.core.fanxiu.data_annotation.runner import create_behavior_tree_executor
@@ -20,6 +21,15 @@ from backend.core.fanxiu.data_annotation.kernel_scheduler_defaults import (
     consolidate_arena_scheduler_instances,
     default_kernel_scheduler_tasks,
 )
+
+
+def test_xianyuan_duel_actions_stop_at_live_close_and_do_not_cross_cycles():
+    weekday = datetime(2026, 11, 24, 23, 0)
+    assert xianyuan_duel_cycle_accepts_actions(weekday, datetime(2026, 11, 24, 23, 59, 59))
+    assert not xianyuan_duel_cycle_accepts_actions(weekday, datetime(2026, 11, 25))
+    assert not xianyuan_duel_cycle_accepts_actions(weekday, datetime(2026, 11, 25, 10))
+    sunday = datetime(2026, 11, 22, 19)
+    assert not xianyuan_duel_cycle_accepts_actions(sunday, datetime(2026, 11, 22, 22))
 
 
 def test_arena_businesses_each_have_one_dynamic_scheduler_job():

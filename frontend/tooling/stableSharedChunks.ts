@@ -75,14 +75,21 @@ export function stableSharedChunks(entry: string, mainApp?: string): GetManualCh
       }
       assignments = new Map([...shared].map(module => [module, 'app-shared']))
       for (const module of getModuleIds()) {
-        // Both HTML paths need these helpers, but the standalone React form
-        // must not inherit the Vue modules bundled into app-shared.
+        // Standalone React entries use these helpers without the Vue app.
         if (module.includes('vite/preload-helper') || module.includes('commonjsHelpers.js')) {
           assignments.set(module, 'bundle-helpers')
           continue
         }
         if (/\/node_modules\/(?:react|react-dom|scheduler)\//.test(module)) {
           assignments.set(module, 'react-runtime')
+          continue
+        }
+        if (/\/node_modules\/axios\//.test(module) || [
+          'src/api/index.ts', 'src/api/authSession.ts',
+          'src/standard/account/authRedirect.ts',
+          'src/utils/bootPerf.ts', 'src/utils/browserDiagnostics.ts',
+        ].some(file => module === root + file)) {
+          assignments.set(module, 'http-client')
           continue
         }
         if (assignments.has(module) || !getModuleInfo(module)?.isIncluded) continue

@@ -98,5 +98,9 @@ server.listen(port, '127.0.0.1', () => {
   const address = server.address()
   if (address && typeof address === 'object') console.log(JSON.stringify({ port: address.port }))
 })
+if (process.argv[3] === '--owned') {
+  process.stdin.once('end', () => server.close())
+  process.stdin.resume()
+}
 process.on('SIGINT', () => server.close())
 process.on('SIGTERM', () => server.close())

@@ -13,7 +13,7 @@ test('superusers honor effective feature decisions instead of bypassing them', a
     plugins: [{ name: 'api-stubs', setup(builder) {
       builder.onResolve({ filter: /^@\// }, args => ({ path: args.path, namespace: 'stub' }))
       builder.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
-        contents: 'export const fetchAccessContext = async () => null; export const fetchAccessContextRevision = async () => null; export const useUserStore = () => ({ token: null })',
+        contents: 'export const fetchAccessContext = async () => ({ subject: { is_superuser: true }, flat_items: { home: { effective_value: true }, legacy: { effective_value: false } } }); export const fetchAccessContextRevision = async () => null; export const useUserStore = () => ({ token: null })',
       }))
     } }],
   })
@@ -21,18 +21,24 @@ test('superusers honor effective feature decisions instead of bypassing them', a
   const module = { exports: {} }
   new Function('require', 'module', 'exports', compiled.outputFiles[0].text)(require, module, module.exports)
   const store = module.exports.useFeatureAccessStore(require('pinia').createPinia())
-  store.context = { subject: { is_superuser: true }, flat_items: {
-    home: { effective_value: true }, legacy: { effective_value: false },
-  } }
+  await store.ensureVerified()
   assert.equal(store.isAllowed('home'), true)
   assert.equal(store.isAllowed('legacy'), false)
   assert.equal(store.isAllowed('unknown'), false)
 })
 
-test('account switches isolate pending contexts and cached roles', async () => {
+test('account switches isolate pending contexts and cached roles', async t => {
+  const entries = new Map()
+  globalThis.window = { localStorage: {
+    setItem: (key, value) => entries.set(key, value),
+    getItem: key => entries.get(key) ?? null,
+    removeItem: key => entries.delete(key),
+  } }
+  t.after(() => { delete globalThis.window })
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
   const compiled = await build({
     stdin: { contents: `export * from './src/store/featureAccessStore';
+      export { createFeatureAccessSession } from './src/features/access/featureAccessSession';
       export { requests, revisions } from '@/api/access'; export { user } from '@/store/userStore'`, resolveDir: root },
     bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external',
     plugins: [{ name: 'session-stubs', setup(builder) {
@@ -49,17 +55,17 @@ test('account switches isolate pending contexts and cached roles', async () => {
   const require = createRequire(path.join(root, 'package.json'))
   const module = { exports: {} }
   new Function('require', 'module', 'exports', compiled.outputFiles[0].text)(require, module, module.exports)
-  const { useFeatureAccessStore, requests, revisions, user } = module.exports
+  const { createFeatureAccessSession, useFeatureAccessStore, requests, revisions, user } = module.exports
   const pinia = require('pinia').createPinia()
   require('pinia').setActivePinia(pinia)
-  const store = useFeatureAccessStore(pinia)
+  let store = useFeatureAccessStore(pinia)
   const oldRequest = store.loadContext()
   const sameSessionRequest = store.loadContext()
   assert.equal(requests.length, 1)
   user.token = 'member'
   const currentRequest = store.loadContext()
   assert.equal(requests.length, 2)
-  const member = { subject: { is_authenticated: true, is_superuser: false }, flat_items: {} }
+  const member = { navigation_revision: 'v1', subject: { user_id: 7, is_authenticated: true, is_superuser: false }, flat_items: {} }
   requests[0]({ subject: { is_authenticated: true, is_superuser: true }, flat_items: {} })
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(store.context, null)
@@ -69,7 +75,9 @@ test('account switches isolate pending contexts and cached roles', async () => {
   assert.deepEqual(store.context, member)
   assert.equal(store.isReady, true)
 
-  store.applyContext({ ...member, navigation_revision: 'v1', subject: { ...member.subject, user_id: 7 } }, user.token, false)
+  store.$dispose()
+  store = useFeatureAccessStore(pinia)
+  await store.ensureLoaded()
   assert.equal(store.isVerified, false)
   const failedCheck = store.ensureVerified()
   await new Promise(resolve => setImmediate(resolve))
@@ -91,6 +99,8 @@ test('account switches isolate pending contexts and cached roles', async () => {
   await changed
   assert.equal(store.isVerified, true)
 
+  const cacheKey = [...entries.keys()][0]
+  const memberCache = entries.get(cacheKey)
   user.token = null
   assert.equal(store.isReady, false)
   assert.equal(store.isVerified, false)
@@ -100,8 +110,8 @@ test('account switches isolate pending contexts and cached roles', async () => {
   assert.equal(store.context.subject.is_authenticated, false)
 
   user.token = 'member'
-  const cached = { ...member, navigation_revision: 'v3', subject: { ...member.subject, user_id: 7 } }
-  store.applyContext(cached, user.token, false)
+  entries.set(cacheKey, memberCache)
+  await store.ensureLoaded()
   const initialRevisionCount = revisions.length
   const verification = store.ensureVerified()
   const sharedVerification = store.ensureVerified()
@@ -112,12 +122,14 @@ test('account switches isolate pending contexts and cached roles', async () => {
   assert.equal(revisions.length, initialRevisionCount + 2)
   assert.equal(store.isVerified, false)
   assert.equal(store.isVerificationPending, true)
-  revisions.at(-1).resolve({ revision: 'v3', user_id: 7 })
+  revisions.at(-1).resolve({ revision: 'v2', user_id: 7 })
   await Promise.all([verification, sharedVerification])
   assert.equal(store.isVerified, true)
   assert.equal(store.isVerificationPending, false)
 
-  store.applyContext(cached, user.token, false)
+  store.$dispose()
+  store = useFeatureAccessStore(pinia)
+  await store.ensureLoaded()
   const unavailable = store.ensureVerified()
   const networkError = Object.assign(new Error('gateway unavailable'), { response: { status: 502 } })
   await new Promise(resolve => setImmediate(resolve))
@@ -137,4 +149,29 @@ test('account switches isolate pending contexts and cached roles', async () => {
   assert.equal(revisions.length, initialRevisionCount + 5)
   assert.equal(store.context, null)
   assert.equal(store.isVerificationPending, false)
+
+  const session = createFeatureAccessSession('original')
+  const snapshots = []
+  const unsubscribe = session.subscribe(() => snapshots.push(session.getSnapshot()))
+  assert.equal(session.getSnapshot(), session.getSnapshot(), 'reads share a stable snapshot')
+  const beforeSwitch = session.loadContext()
+  const finishOldRequest = requests.at(-1)
+  session.setToken('other')
+  session.setToken('original')
+  await Promise.resolve()
+  assert.equal(session.getSnapshot().loading, false)
+  const afterSwitch = session.loadContext()
+  const memberSnapshot = { ...member, navigation_revision: 'new' }
+  finishOldRequest({ ...member, subject: { ...member.subject, is_superuser: true } })
+  assert.equal(await beforeSwitch, null)
+  assert.equal(session.getSnapshot().context, null)
+  requests.at(-1)(memberSnapshot)
+  await afterSwitch
+  assert.equal(session.getSnapshot().context, memberSnapshot)
+  assert.equal(snapshots.some(snapshot => snapshot.context?.subject.is_superuser), false)
+  unsubscribe()
+  const emitted = snapshots.length
+  session.dispose()
+  assert.equal(session.getSnapshot().context, null)
+  assert.equal(snapshots.length, emitted)
 })

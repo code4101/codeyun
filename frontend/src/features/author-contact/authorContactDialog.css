@@ -1,0 +1,20 @@
+.author-contact-dialog {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  margin: 15vh auto auto;
+  padding: 16px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+  color: #111827;
+  box-shadow: 0 12px 40px #0f172a33;
+}
+
+.author-contact-dialog::backdrop { background: #0008; }
+.author-contact-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.author-contact-dialog h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.author-contact-dialog button { border: 0; border-radius: 4px; background: transparent; color: #475569; cursor: pointer; font-size: 22px; line-height: 28px; width: 28px; height: 28px; }
+.author-contact-dialog button:hover { background: #f1f5f9; }
+.author-contact-dialog p { margin: 10px 0 4px; line-height: 1.85; color: #334155; }
+.author-contact-dialog strong { color: #111827; font-weight: 600; white-space: nowrap; }

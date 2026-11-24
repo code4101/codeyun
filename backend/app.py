@@ -112,8 +112,16 @@ async def lifespan(app: FastAPI):
         from backend.core.project_graph.todo_loop import scheduler_loop as todo_scheduler_loop
         todo_scheduler = asyncio.create_task(todo_scheduler_loop())
     try:
+        if not settings.is_test:
+            from backend.core.runtime.exchange_rate_projection import ensure_exchange_rate_projection
+            result = await asyncio.to_thread(ensure_exchange_rate_projection)
+            if result['status'] == 'error':
+                logger.warning('Skipping Node exchange-rate projection startup: %s', result['error'])
         yield
     finally:
+        if not settings.is_test:
+            from backend.core.runtime.exchange_rate_projection import stop_exchange_rate_projection
+            await asyncio.to_thread(stop_exchange_rate_projection)
         for background in (task_pool_supervisor, graph_agent_scheduler, todo_scheduler):
             if background:
                 background.cancel()

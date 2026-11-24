@@ -7,6 +7,7 @@ import { parseQuery } from 'vue-router'
 import { findPermissionKeyByRoutePath } from '@/features/access/permissionRegistry'
 import { pluginPageRegistry } from '@/plugins'
 import type { AppPageDefinition } from '@/router/pageRegistryTypes'
+import { resolveReactRouteComponent } from './reactRoute'
 import { standardPageRegistry } from '@/standard'
 
 export interface LegacyRouteRedirectDefinition {
@@ -269,8 +270,9 @@ export function buildMainPageRoutes(
   return pages.map((page) => ({
     path: canonicalPathToChildPath(page.canonicalPath),
     name: page.routeName,
-    component: page.component,
+    component: page.react ? resolveReactRouteComponent(page.react) : page.component,
     meta: {
+      ...(page.react ? { reactRoute: page.react } : {}),
       pageLayout: page.pageLayout ?? 'document',
       ...(page.permissionKey ? { permissionKey: page.permissionKey } : {}),
       requiresAuth: page.requiresAuth ?? false,

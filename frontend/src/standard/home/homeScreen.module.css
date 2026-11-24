@@ -2,6 +2,7 @@
   display: grid;
   place-items: center;
   min-width: 0;
+  min-height: 100%;
   box-sizing: border-box;
   padding: clamp(20px, 6vw, 40px);
   text-align: center;

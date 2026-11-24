@@ -105,8 +105,12 @@ export function openUrlInNewWindow(url: string) {
 
 export async function copyTextToClipboard(text: string) {
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text)
-    return
+    try {
+      await navigator.clipboard.writeText(text)
+      return
+    } catch {
+      // Some embedded browsers expose the API but require the selection fallback.
+    }
   }
   if (typeof document === 'undefined') {
     throw new Error('Clipboard is unavailable')
@@ -118,9 +122,15 @@ export async function copyTextToClipboard(text: string) {
   textarea.style.position = 'fixed'
   textarea.style.left = '-9999px'
   document.body.appendChild(textarea)
-  textarea.select()
-  const copied = document.execCommand('copy')
-  document.body.removeChild(textarea)
+  const focused = document.activeElement
+  let copied: boolean
+  try {
+    textarea.select()
+    copied = document.execCommand('copy')
+  } finally {
+    textarea.remove()
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true })
+  }
   if (!copied) {
     throw new Error('Copy command failed')
   }
