@@ -11,7 +11,7 @@ test('failed navigation retries the target URL and bounds repeated reloads', asy
   })
   const module = { exports: {} }
   new Function('require', 'module', 'exports', result.outputFiles[0].text)(createRequire(import.meta.url), module, module.exports)
-  const { installRouteLoadRecovery, routeLoadError } = module.exports
+  const { installRouteLoadRecovery, recoverRouteLoadError, finishRouteLoad, routeLoadError } = module.exports
   const callbacks = {}, storage = new Map(), replacements = []
   const previousWindow = globalThis.window
   globalThis.window = {
@@ -23,7 +23,7 @@ test('failed navigation retries the target URL and bounds repeated reloads', asy
       beforeEach: fn => { callbacks.before = fn },
       afterEach: fn => { callbacks.after = fn },
       onError: fn => { callbacks.error = fn },
-    })
+    }, to => to.fullPath.startsWith('/tools/color-tools'))
     const failure = new Error('Failed to fetch dynamically imported module')
     const target = { fullPath: '/tools/color-tools?mode=rgb#palette' }
     callbacks.error(failure, target)
@@ -32,7 +32,8 @@ test('failed navigation retries the target URL and bounds repeated reloads', asy
     assert.equal(url.searchParams.get('mode'), 'rgb')
     assert.equal(url.hash, '#palette')
     assert.ok(url.searchParams.get('_route_retry'))
-    callbacks.error(failure, target)
+    callbacks.after(target)
+    recoverRouteLoadError(failure, target.fullPath)
     assert.equal(replacements.length, 1)
     assert.match(routeLoadError.value, /页面资源加载失败/)
     callbacks.before()
@@ -40,6 +41,8 @@ test('failed navigation retries the target URL and bounds repeated reloads', asy
     callbacks.error(new Error('business failure'), target)
     assert.equal(routeLoadError.value, 'business failure')
     assert.equal(replacements.length, 1)
+    finishRouteLoad()
+    assert.equal(storage.size, 0)
   } finally {
     globalThis.window = previousWindow
   }

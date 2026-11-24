@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
  * Shared CSS also needs its own chunk: otherwise Vite adds imports of main.js
  * to consumers of that CSS, even when main exports nothing.
  */
-export function stableSharedChunks(entry: string, mainApp?: string): GetManualChunk {
+export function stableSharedChunks(entry: string, mainApp?: string, nativeApp?: string): GetManualChunk {
   let shared: Set<string> | undefined
   let assignments: Map<string, string> | undefined
   const root = entry.replaceAll('\\', '/').replace(/\/[^/]+$/, '/')
@@ -23,15 +23,19 @@ export function stableSharedChunks(entry: string, mainApp?: string): GetManualCh
       return named('style-', id)
     }
     if (!shared) {
-      const startup = new Set<string>()
-      const pending = [entry.replaceAll('\\', '/')]
-      if (mainApp) pending.push(mainApp.replaceAll('\\', '/'))
-      while (pending.length) {
-        const current = pending.pop()!
-        if (startup.has(current)) continue
-        startup.add(current)
-        for (const dependency of getModuleInfo(current)?.importedIds ?? []) pending.push(dependency)
+      function staticGraph(...entries: (string | undefined)[]) {
+        const visited = new Set<string>()
+        const pending = entries.flatMap(file => file ? [file.replaceAll('\\', '/')] : [])
+        while (pending.length) {
+          const current = pending.pop()!
+          if (visited.has(current)) continue
+          visited.add(current)
+          for (const dependency of getModuleInfo(current)?.importedIds ?? []) pending.push(dependency)
+        }
+        return visited
       }
+      const startup = staticGraph(entry, mainApp, nativeApp)
+      const nativeStartup = staticGraph(nativeApp)
       const importers = new Map<string, string[]>()
       const volatile = new Set<string>()
       for (const current of getModuleIds()) {
@@ -58,7 +62,7 @@ export function stableSharedChunks(entry: string, mainApp?: string): GetManualCh
         const core = /\/node_modules\/(?:vue\/|@vue\/(?:runtime-core|runtime-dom|reactivity|shared)\/|vue-router\/|pinia\/|vue-demi\/|axios\/)/.test(module)
         const helper = module.startsWith('\0') && /(?:vite\/preload-helper|commonjsHelpers|plugin-vue:export-helper)/.test(module)
         const source = (module.startsWith(root) || module.includes('/lingnet/lingnet/web/'))
-          && !module.includes('/node_modules/') && /\.(?:ts|js|json)$/.test(module)
+          && !module.includes('/node_modules/') && /\.(?:tsx?|js|json)$/.test(module)
         return core || helper || source
       }))
       // Explicit chunks must also own their pure dependencies. Leaving one of
@@ -73,7 +77,7 @@ export function stableSharedChunks(entry: string, mainApp?: string): GetManualCh
           }
         }
       }
-      assignments = new Map([...shared].map(module => [module, 'app-shared']))
+      assignments = new Map([...shared].map(module => [module, nativeStartup.has(module) ? 'react-navigation-shared' : 'app-shared']))
       for (const module of getModuleIds()) {
         // Standalone React entries use these helpers without the Vue app.
         if (module.includes('vite/preload-helper') || module.includes('commonjsHelpers.js')) {
@@ -92,12 +96,30 @@ export function stableSharedChunks(entry: string, mainApp?: string): GetManualCh
           assignments.set(module, 'http-client')
           continue
         }
+        // React pages share these with the shell without importing its Vue Router dependencies.
+        if (module === root + 'src/features/author-contact/useAuthorContact.ts') {
+          assignments.set(module, 'author-contact-state')
+          continue
+        }
+        if (module === root + 'src/features/account/AccountAvatar.tsx') {
+          assignments.set(module, 'account-avatar')
+          continue
+        }
+        if (['src/layout/AppGate.tsx', 'src/layout/renderMainFrame.ts'].some(file => module === root + file)) {
+          assignments.set(module, 'react-shell')
+          continue
+        }
         if (assignments.has(module) || !getModuleInfo(module)?.isIncluded) continue
         if (/\.(?:css|scss|sass|less)(?:\?|$)/.test(module)) continue
         // Route declarations contain lazy imports, so they stay outside app-shared.
         // The shell and feature pages also read the registry and plugin metadata.
-        if (module === `${root}src/router/pageRegistry.ts` || module === `${root}src/plugins/index.ts`) {
-          assignments.set(module, 'page-registry')
+        if (module === `${root}src/router/pageRegistry.ts`) {
+          assignments.set(module, 'vue-route-registry')
+          continue
+        }
+        if (['src/plugins/index.ts', 'src/router/appPageCatalog.ts', 'src/router/rootPageCatalog.ts', 'src/standard/index.ts']
+          .some(file => module === root + file)) {
+          assignments.set(module, 'page-catalog')
           continue
         }
         const sfc = module.split('?')[0]

@@ -435,6 +435,7 @@ def _enter_adapter_from_schedule(
     *,
     activity_id: int,
     now: datetime,
+    rank_occurrence=None,
 ):
     """Enter the active occurrence's exact #66 start-date calendar cell."""
 
@@ -461,8 +462,16 @@ def _enter_adapter_from_schedule(
     entities = runtime_activity_entities_for_date(
         get_cached_fanxiu_activity_runtime_schedule(),
         adapter.schedule_pattern,
-        target_date=now.date(),
+        target_date=rank_occurrence.start_at.date() if rank_occurrence is not None else now.date(),
     )
+    if rank_occurrence is not None:
+        # Only the read-only rank collector supplies this binding. The
+        # calendar still uses today's header; the row belongs to the old phase.
+        entities = tuple(
+            entity for entity in entities
+            if str(entity.payload.get("id") or "") == str(rank_occurrence.runtime_id)
+            and int(entity.payload.get("activityId") or 0) == activity_id
+        )
     if not entities:
         raise RuntimeError(
             f"{RESOURCE_RANK_DAILY_GIFT_LABEL}：缺少当天 {adapter.label} Runtime 日程实体"
@@ -535,6 +544,7 @@ def open_resource_rank_activity_page(
     *,
     activity_id: int,
     now: datetime,
+    rank_occurrence=None,
 ):
     """Open one active resource-ranking occurrence and return its main scene."""
 
@@ -553,6 +563,7 @@ def open_resource_rank_activity_page(
             adapter,
             activity_id=activity_id,
             now=now,
+            rank_occurrence=rank_occurrence,
         )
         scene = int(getattr(waited, "id", waited))
     if adapter.intro_scene_id is not None and scene == adapter.intro_scene_id:

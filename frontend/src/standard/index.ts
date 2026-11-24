@@ -37,7 +37,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'AuthorLatexResume',
     canonicalPath: '/about-author/latex',
-    component: () => import('./author-contact/LatexArchive.vue'),
+    react: () => import('./author-contact/latexArchiveRoute'),
     permissionKey: 'author-contact.latex',
     menuPath: '/about-author/latex',
     requiresAuth: true,
@@ -246,7 +246,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'XorMatrix',
     canonicalPath: '/magic-craft/xor-matrix',
-    component: () => import('./magic-craft/xor-matrix/page.vue'),
+    react: () => import('./magic-craft/xor-matrix/route'),
   },
   {
     routeName: 'NotesCenter',
@@ -356,7 +356,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'NotesTrash',
     pageLayout: 'workspace',
     canonicalPath: '/notes/trash',
-    component: () => import('./notes/trash/page.vue'),
+    react: () => import('./notes/trash/route'),
     permissionKey: 'notes.center',
     menuPath: null,
   },
@@ -386,7 +386,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'NotesMobileSms',
     pageLayout: 'workspace',
     canonicalPath: '/notes/mobile-sms',
-    component: () => import('./messaging/mobile-sms/page.vue'),
+    react: () => import('./messaging/mobile-sms/route'),
     permissionKey: 'notes.mobile-sms',
     requiresAuth: true,
   },
@@ -615,7 +615,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'MyAccount',
     canonicalPath: '/system/my-account',
-    component: () => import('./admin/my-account/page.vue'),
+    react: () => import('./admin/my-account/route'),
     requiresAuth: true,
   },
   {

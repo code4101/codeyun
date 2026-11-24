@@ -10,5 +10,5 @@ if (path === '/attendance-feedback') {
 } else if (path === '/403') {
   void import('./standard/account/forbidden/mount')
 } else {
-  void import('./startMainApp')
+  void import('./startReactNavigation').then(({ startReactNavigation }) => startReactNavigation())
 }

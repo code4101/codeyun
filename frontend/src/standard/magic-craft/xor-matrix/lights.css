@@ -1,0 +1,34 @@
+.lights-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: clamp(12px, 4vw, 24px);
+  min-height: 80vh;
+  box-sizing: border-box;
+  background: #f9f9f9;
+  color: #2c3e50;
+}
+.lights-page h1 { margin: 0; font-size: clamp(20px, 3vw, 28px); text-align: center; }
+.lights-instructions { max-width: 600px; margin: 0; color: #555; font-size: 14px; }
+.lights-settings { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
+.light-dimension { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.light-dimension input { width: 3.8em; min-height: 30px; border: 1px solid #c5d0dc; border-radius: 5px; padding: 0 5px; font: inherit; }
+.lights-settings button, .lights-solve { padding: 6px 12px; border: 1px solid #c5d0dc; border-radius: 5px; background: #fff; color: #2c3e50; font: inherit; cursor: pointer; }
+.lights-solve { background: #2864a6; border-color: #2864a6; color: #fff; font-weight: 600; }
+.lights-page :is(button, input):focus-visible { outline: 2px solid #1f72c5; outline-offset: 2px; }
+.lights-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: clamp(3px, 1.5vw, 10px);
+  width: min(100%, calc(var(--columns) * 70px + 20px));
+  padding: clamp(5px, 2vw, 12px);
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: #eee;
+}
+.light-cell { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; padding: 0; border: 2px solid #bdc3c7; border-radius: 4px; background: #34495e; cursor: pointer; }
+.light-cell.is-on { background: #f1c40f; border-color: #c68c12; }
+.light-cell.is-marked { border-color: #d74435; box-shadow: inset 0 0 0 1px #d74435; }
+.light-cell span { padding: 1px 2px; border-radius: 3px; background: #fff; color: #ad251a; font-size: clamp(8px, 2.5vw, 12px); font-weight: 700; white-space: nowrap; }
+.lights-result { margin: 0; font-weight: 600; text-align: center; }

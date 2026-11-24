@@ -2,220 +2,14 @@ import type {
   RouteLocationNormalizedLoaded,
   RouteRecordRaw,
 } from 'vue-router'
-import { parseQuery } from 'vue-router'
 
 import { findPermissionKeyByRoutePath } from '@/features/access/permissionRegistry'
-import { pluginPageRegistry } from '@/plugins'
 import type { AppPageDefinition } from '@/router/pageRegistryTypes'
+import { pageRegistry } from './appPageCatalog'
 import { resolveReactRouteComponent } from './reactRoute'
-import { standardPageRegistry } from '@/standard'
 
-export interface LegacyRouteRedirectDefinition {
-  scope: 'main' | 'root'
-  path: string
-  alias?: string | string[]
-  redirect: NonNullable<RouteRecordRaw['redirect']>
-  requiresAuth?: boolean
-  requiresAdmin?: boolean
-  skipFeatureAccess?: boolean
-}
-
-export const pageRegistry: AppPageDefinition[] = [
-  ...standardPageRegistry,
-  ...pluginPageRegistry,
-]
-
-export const legacyRouteRedirects: LegacyRouteRedirectDefinition[] = [
-  {
-    scope: 'main',
-    path: '/contact-author',
-    redirect: '/?contact=author',
-  },
-  {
-    scope: 'main',
-    path: '/tools/window-projection',
-    redirect: to => ({ path: '/cluster/window-control', query: to.query, hash: to.hash }),
-  },
-  {
-    scope: 'main',
-    path: '/cluster/codex/projection',
-    redirect: to => ({ path: '/cluster/window-control', query: to.query, hash: to.hash }),
-  },
-  {
-    scope: 'main',
-    path: '/tools/world-clock',
-    redirect: to => ({ path: '/tools/globe', query: to.query, hash: to.hash }),
-  },
-  {
-    scope: 'main',
-    path: '/notes/star-map',
-    redirect: '/notes/center?tab=calendar',
-  },
-  {
-    scope: 'main',
-    path: '/notes/calendar',
-    redirect: '/notes/center?tab=calendar',
-  },
-  {
-    scope: 'main',
-    path: '/cluster',
-    redirect: to => ({ path: '/cluster/runtime', query: to.query }),
-    requiresAuth: true,
-  },
-  {
-    scope: 'main',
-    path: '/cluster/tasks',
-    redirect: to => ({ path: '/cluster/runtime', query: to.query }),
-    requiresAuth: true,
-  },
-  {
-    scope: 'main',
-    path: '/cluster/media',
-    alias: 'cluster/images',
-    redirect: to => ({ path: '/cluster/files', query: to.query }),
-    requiresAuth: true,
-  },
-  {
-    scope: 'main',
-    path: '/cluster/storage',
-    redirect: to => ({ path: '/cluster/treesize', query: to.query }),
-    requiresAuth: true,
-  },
-  {
-    scope: 'main',
-    path: '/tools/length-scale',
-    redirect: '/tools/units',
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/tools/time-scale',
-    redirect: '/tools/units',
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/tools/mass-scale',
-    redirect: '/tools/units',
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/tools/area-scale',
-    redirect: '/tools/units',
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/tools/volume-scale',
-    redirect: '/tools/units',
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/tools/speed-scale',
-    redirect: '/tools/units',
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/tools/labelme-lite',
-    redirect: '/cluster/labelme',
-    requiresAuth: true,
-  },
-  {
-    scope: 'main',
-    path: '/tools/hardware-temperature',
-    alias: '/cluster/hardware-temperature',
-    redirect: to => ({ path: '/cluster/runtime', query: to.query, hash: '#hardware-temperature' }),
-    requiresAuth: true,
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/fanxiu/xianzhou-race',
-    redirect: '/fanxiu/activity-list/xianzhou-marathon',
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/fanxiu/activity-list/top-activity',
-    redirect: '/fanxiu/schedule',
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/fanxiu/activity-list/resource-ranking',
-    redirect: '/fanxiu/schedule',
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/fanxiu/activity-list/yunmeng-trial',
-    redirect: '/fanxiu/schedule',
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/fanxiu/activity-list/xutian-palace',
-    redirect: '/fanxiu/schedule',
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/kq5034/wjx/data',
-    redirect: '/kq5034/questionnaire/data',
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/kq5034/courses',
-    redirect: '/notes/sheets',
-    requiresAuth: true,
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/kq5034/courses/20260412-chanzong-12qi-1jie',
-    redirect: '/notes/sheets',
-    requiresAuth: true,
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/kq5034/courses/20260412-chanzong-12qi-1jie/registration',
-    redirect: '/notes/sheets',
-    requiresAuth: true,
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/kq5034/courses/20260412-chanzong-12qi-1jie/attendance',
-    redirect: '/notes/sheets',
-    requiresAuth: true,
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/notes/wechat',
-    redirect: '/notes/wechat-data',
-    requiresAuth: true,
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'main',
-    path: '/notes/pdfs',
-    redirect: to => ({ path: '/notes/library', query: to.query }),
-    requiresAuth: true,
-    skipFeatureAccess: true,
-  },
-  {
-    scope: 'root',
-    path: '/attendance-feedback',
-    redirect: to => ({ path: '/kq5034/feedback', query: to.query, hash: to.hash }),
-    skipFeatureAccess: true,
-  },
-]
+import { compatibilityRoutes, type CompatibilityRoute } from './compatibilityRoutes'
+import { compatibilityPattern, resolveCompatibilityTarget } from './resolveCompatibility'
 
 export const pageRegistryByName = new Map(
   pageRegistry.map((page) => [page.routeName, page] as const),
@@ -285,29 +79,20 @@ export function buildMainPageRoutes(
 }
 
 export function buildLegacyRedirectRoutes(
-  scope: LegacyRouteRedirectDefinition['scope'],
-  redirects: LegacyRouteRedirectDefinition[] = legacyRouteRedirects,
+  scope: CompatibilityRoute['scope'],
+  redirects: readonly CompatibilityRoute[] = compatibilityRoutes,
 ): RouteRecordRaw[] {
   return redirects
-    .filter((item) => item.scope === scope)
-    .map((item) => ({
-      path: scope === 'main' ? canonicalPathToChildPath(item.path) : item.path,
-      ...(item.alias ? { alias: item.alias } : {}),
-      // 兼容跳转保留展示层级、资源参数和片段；目标自带参数（如 tab）覆盖同名旧值。
-      redirect: (to, from) => {
-        const result = typeof item.redirect === 'function' ? item.redirect(to, from) : item.redirect
-        const url = typeof result === 'string' ? new URL(result, 'https://codeyun.invalid') : null
-        const target = typeof result === 'string'
-          ? { path: url!.pathname, query: parseQuery(url!.search), hash: url!.hash || to.hash }
-          : result
-        return { ...target, query: { ...to.query, ...target.query }, hash: target.hash ?? to.hash }
-      },
-      meta: {
-        requiresAuth: item.requiresAuth ?? false,
-        ...(item.requiresAdmin ? { requiresAdmin: true } : {}),
-        ...(item.skipFeatureAccess ? { skipFeatureAccess: true } : {}),
-      },
-    }))
+    .filter(rule => rule.scope === scope)
+    .map(rule => {
+      const path = compatibilityPattern(rule)
+      return {
+        path: scope === 'main' ? canonicalPathToChildPath(path) : path,
+        ...(rule.aliases ? { alias: rule.aliases } : {}),
+        redirect: to => resolveCompatibilityTarget(rule, to),
+        meta: { requiresAuth: rule.requiresAuth ?? false, skipFeatureAccess: rule.skipFeatureAccess ?? false },
+      }
+    })
 }
 
 export function normalizeChildRoutes(

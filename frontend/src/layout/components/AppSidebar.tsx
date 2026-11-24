@@ -1,6 +1,11 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react'
 import { createPortal } from 'react-dom'
-import { getDirectoryOpenKeys, type AppDirectoryNode } from '@/features/access/directoryTree'
+import { buildVisibleAppDirectory, filterPersonalNavigation } from '@/features/access/appDirectory'
+import { startAccessContextRecovery } from '@/features/access/accessContextRecovery'
+import { getDirectoryActiveKey, getDirectoryOpenKeys } from '@/features/access/directoryTree'
+import { readFeatureAccess, type FeatureAccessSession } from '@/features/access/featureAccessSession'
+import { accountMenuPath, type NavigationPreferences } from '@/features/account/navigationPreferences'
+import type { AccountSession } from '@/features/account/accountSession'
 import { DirectoryMenu } from './DirectoryMenu'
 import { NavigationIcon } from './NavigationIcon'
 import { SidebarAccount } from './SidebarAccount'
@@ -9,17 +14,12 @@ import './appSidebar.css'
 
 interface DirectoryItem { key: string; title: string }
 
-interface Props extends Pick<ComponentProps<typeof SidebarAccount>, 'user' | 'action' | 'isAuthenticated' | 'visible' | 'routeId'> {
-  mainNodes: AppDirectoryNode[]
-  footerNodes: AppDirectoryNode[]
-  active: string
+interface Props extends Pick<ComponentProps<typeof SidebarAccount>, 'action' | 'visible' | 'routeId'> {
+  account: AccountSession
+  permissions: FeatureAccessSession
   matchedPath: string
   routePath: string
-  navigationStatus: string | null
-  preferencesReady: boolean
-  accountPath: string
-  preparePreferences: () => void
-  hideItem: (item: DirectoryItem) => void
+  preferences: NavigationPreferences
   hideSidebar: () => void
   resolveHref: (path: string) => string
   navigate: (path: string) => void
@@ -27,14 +27,39 @@ interface Props extends Pick<ComponentProps<typeof SidebarAccount>, 'user' | 'ac
 
 export function AppSidebar(props: Props) {
   const sizing = useSidebarSizing()
-  const { visible, routeId, isAuthenticated, accountPath, preparePreferences } = props
+  const { visible, routeId, account, permissions, matchedPath, preferences } = props
+  const { user, token } = useSyncExternalStore(account.subscribe, account.getSnapshot)
+  const isAuthenticated = Boolean(token)
+  const isAdmin = Boolean(user?.is_superuser)
+  const permissionState = useSyncExternalStore(permissions.subscribe, permissions.getSnapshot)
+  const preferenceState = useSyncExternalStore(preferences.subscribe, preferences.getSnapshot)
+  const { mainNodes, footerNodes, nodes } = useMemo(() => {
+    const { flatItems, isAllowed } = readFeatureAccess(permissionState)
+    const authorizedNodes = buildVisibleAppDirectory({ layout: flatItems, isAllowed, isAuthenticated, isAdmin })
+    const nodes = filterPersonalNavigation(authorizedNodes, preferenceState.hidden)
+    return { nodes, mainNodes: nodes.filter(node => node.slot === 'main'), footerNodes: nodes.filter(node => node.slot === 'footer') }
+  }, [permissionState, isAuthenticated, isAdmin, preferenceState.hidden])
+  const navigationStatus = permissionState.context ? null
+    : permissionState.error ? '导航加载失败，正在自动重试…' : '正在加载导航…'
+  const needsRecovery = !permissionState.context || Boolean(permissionState.error)
   const [overflows, setOverflows] = useState(false)
   const [context, setContext] = useState<{ x: number; y: number; item?: DirectoryItem } | null>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const rows = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
-  const mainOpen = useMemo(() => getDirectoryOpenKeys(props.mainNodes, props.matchedPath), [props.mainNodes, props.matchedPath])
-  const footerOpen = useMemo(() => getDirectoryOpenKeys(props.footerNodes, props.matchedPath), [props.footerNodes, props.matchedPath])
+  const mainOpen = useMemo(() => getDirectoryOpenKeys(mainNodes, matchedPath), [mainNodes, matchedPath])
+  const footerOpen = useMemo(() => getDirectoryOpenKeys(footerNodes, matchedPath), [footerNodes, matchedPath])
+
+  useEffect(() => {
+    if (!needsRecovery) return
+    return startAccessContextRecovery({
+      needsRecovery: () => {
+        const current = permissions.getSnapshot()
+        return !current.context || Boolean(current.error)
+      },
+      reload: () => permissions.loadContext(true),
+    })
+  }, [permissions, needsRecovery])
 
   useLayoutEffect(() => {
     const viewport = scroll.current
@@ -47,9 +72,9 @@ export function AppSidebar(props: Props) {
     measure()
     return () => observer.disconnect()
   }, [visible])
-  useLayoutEffect(() => { sizing.measure() }, [sizing.measure, visible, props.footerNodes, props.mainNodes])
+  useLayoutEffect(() => { sizing.measure() }, [sizing.measure, visible, footerNodes, mainNodes])
 
-  useEffect(() => { setContext(null) }, [routeId, visible])
+  useEffect(() => { setContext(null) }, [routeId, visible, user?.id])
   useLayoutEffect(() => {
     const popup = menu.current
     if (!popup || !context) return
@@ -71,10 +96,13 @@ export function AppSidebar(props: Props) {
       const row = target.closest<HTMLElement>('[data-directory-row]')
       const key = row?.dataset.personalNavKey
       const title = row?.dataset.personalNavTitle
-      const item = key && title && isAuthenticated && key !== `path:${accountPath}` ? { key, title } : undefined
+      const item = key && title && isAuthenticated && key !== `path:${accountMenuPath}` ? { key, title } : undefined
       const background = target === scroll.current || target === rows.current || target === sizing.aside
       if (row ? !item : !background) return
-      if (item) preparePreferences()
+      if (item) {
+        const current = preferences.getSnapshot()
+        if (current.error && !current.loaded) void preferences.request()
+      }
       event.preventDefault()
       setContext({ x: event.clientX, y: event.clientY, item })
     }
@@ -90,10 +118,10 @@ export function AppSidebar(props: Props) {
       window.removeEventListener('blur', close)
       window.removeEventListener('scroll', close, true)
     }
-  }, [visible, sizing.aside, isAuthenticated, accountPath, preparePreferences])
+  }, [visible, sizing.aside, isAuthenticated, preferences])
 
   const directory = {
-    active: props.active,
+    active: getDirectoryActiveKey(nodes, matchedPath),
     routePath: props.routePath,
     collapsed: visible && sizing.collapsed,
     resolveHref: props.resolveHref,
@@ -102,8 +130,10 @@ export function AppSidebar(props: Props) {
   }
 
   function chooseContextEntry() {
-    if (context?.item) props.hideItem(context.item)
-    else props.hideSidebar()
+    if (context?.item) {
+      const current = preferences.getSnapshot()
+      if (current.loaded && !current.busy) void preferences.request({ ...context.item, hidden: true })
+    } else props.hideSidebar()
     setContext(null)
   }
 
@@ -115,16 +145,17 @@ export function AppSidebar(props: Props) {
         <NavigationIcon icon={sizing.collapsed ? 'expand' : 'fold'} />
       </button>
     </div>
-    {props.navigationStatus && <div className="navigation-loading" role="status">{props.navigationStatus}</div>}
+    {navigationStatus && <div className="navigation-loading" role="status">{navigationStatus}</div>}
+    {preferenceState.error && <div className="navigation-loading navigation-error" role="alert">{preferenceState.error}</div>}
     <div ref={scroll} className={`main-menu-scroll${overflows ? ' has-overflow' : ''}`}>
       <div ref={rows} className="main-menu">
-        <DirectoryMenu {...directory} label="主导航" nodes={props.mainNodes} defaultOpenKeys={mainOpen} />
+        <DirectoryMenu {...directory} label="主导航" nodes={mainNodes} defaultOpenKeys={mainOpen} />
       </div>
     </div>
-    {props.footerNodes.length > 0 && <div className="aside-bottom-menu">
-      <DirectoryMenu {...directory} label="辅助导航" nodes={props.footerNodes} defaultOpenKeys={footerOpen} />
+    {footerNodes.length > 0 && <div className="aside-bottom-menu">
+      <DirectoryMenu {...directory} label="辅助导航" nodes={footerNodes} defaultOpenKeys={footerOpen} />
     </div>}
-    <SidebarAccount user={props.user} isAuthenticated={isAuthenticated} collapsed={sizing.collapsed}
+    <SidebarAccount user={user} isAuthenticated={isAuthenticated} collapsed={sizing.collapsed}
       visible={visible} routeId={routeId} action={props.action} />
     {!sizing.collapsed && <div className="aside-resize-handle" title="拖拽调整侧边栏宽度，双击恢复自动宽度"
       onPointerDown={sizing.startResize} onPointerMove={sizing.resize}
@@ -136,7 +167,7 @@ export function AppSidebar(props: Props) {
           if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation() }
           if (event.key === 'Escape' || event.key === 'Tab') setContext(null)
         }}>
-        <button type="button" role="menuitem" disabled={Boolean(context.item && !props.preferencesReady)}
+        <button type="button" role="menuitem" disabled={Boolean(context.item && (!preferenceState.loaded || preferenceState.busy))}
           onClick={chooseContextEntry}>{context.item ? `隐藏「${context.item.title}」` : '隐藏整个导航栏'}</button>
       </div>, document.body)}
   </aside>

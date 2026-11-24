@@ -1,0 +1,32 @@
+/* The shell owns this scrollbar. Give just this document scroller its own
+   compositing layer; decoded previews otherwise stutter on wheel input. */
+.page-shell-main > .pane-body:has(> .latex-archive) { transform: translateZ(0); }
+.latex-archive { max-width: 1380px; margin-inline: auto; padding: 24px clamp(14px, 4vw, 44px) 40px; color: #203044; }
+.latex-archive .archive-header { border-bottom: 1px solid #dce4ed; }
+.latex-archive h1 { margin: 0 0 16px; font-size: 25px; font-weight: 650; }
+.latex-archive nav { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+.latex-archive nav button, .latex-archive .source-button { cursor: pointer; font: inherit; }
+.latex-archive nav button { padding: 8px 1px 9px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #4e6074; }
+.latex-archive nav button[aria-pressed='true'] { border-color: #2c658e; color: #245c85; font-weight: 600; }
+.latex-archive .archive-actions, .latex-archive .source-status { margin: 12px 0; }
+.latex-archive .source-status { color: #5a6879; font-size: 13px; }
+.latex-archive .source-button { border: 1px solid #d4dee8; border-radius: 5px; padding: 5px 10px; background: #f7fafc; color: #245c85; font-size: 13px; }
+.latex-archive .archive-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+.latex-archive .archive-content.with-source { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.latex-archive .screenshots { width: 100%; max-width: 860px; margin-inline: auto; }
+.latex-archive .preview-sheet { aspect-ratio: 210 / 297; border: 1px solid #dce4ed; background: white; }
+.latex-archive .preview-sheet + .preview-sheet { margin-top: 16px; }
+.latex-archive .preview-sheet p { margin: 12px; }
+.latex-archive .preview-button { display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+.latex-archive .preview-button img { display: block; width: 100%; height: auto; }
+.latex-archive .source-panel { min-width: 0; background: #f7f9fc; border: 1px solid #dce4ed; border-radius: 6px; }
+.latex-archive .source-panel h2 { font-size: 13px; margin: 0; padding: 10px 12px; border-bottom: 1px solid #dce4ed; }
+.latex-archive .source-panel p { margin: 12px; }
+.latex-archive .source-panel pre { margin: 0; padding: 12px; overflow: auto; max-height: 75vh; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+.latex-archive .source-panel code { font: 13px/1.65 ui-monospace, Consolas, monospace; }
+.latex-archive .command { color: #175da0; }
+.latex-archive .comment { color: #467052; }
+.latex-archive .punctuation { color: #8b4678; }
+@media (max-width: 800px) {
+  .latex-archive .archive-content.with-source { grid-template-columns: minmax(0, 1fr); }
+}

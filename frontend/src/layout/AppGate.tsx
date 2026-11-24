@@ -9,7 +9,6 @@ interface Props {
   phase: string
   detail: string
   startedAt: number
-  outletPending: boolean
   rootPage?: ReactNode
   mainFrame?: ReactNode
   retryAccess: () => void
@@ -78,7 +77,7 @@ export function AppGate(props: Props) {
       </div>
     case 'allowed':
       if (props.rootPage) return props.rootPage
-      if (props.mainFrame && !props.outletPending) return props.mainFrame
+      if (props.mainFrame) return props.mainFrame
       return <Loading phase="正在加载页面资源。" detail={props.detail} startedAt={props.startedAt} />
     case 'loading':
       return <Loading phase={props.phase} detail={props.detail} startedAt={props.startedAt} />

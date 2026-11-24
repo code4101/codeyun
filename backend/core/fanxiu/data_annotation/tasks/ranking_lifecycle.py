@@ -736,7 +736,10 @@ def _execute_family_job(
                     else:
                         # 丹道、花会同样由榜页加载当前期次的 Runtime 榜对象；
                         # 仅做内存对账会在首次进入本期活动前持续失败。
-                        if occurrence.activity_type in {"xiling-zhengwu", "lingzhuang-huadao", "lingchong-jingwu", "dandao-wending", "yaochi-flower-festival"} and occurrence.start_at <= now <= occurrence.end_at:
+                        page_open = occurrence.start_at <= now <= occurrence.end_at
+                        xiling_settlement = (occurrence.activity_type == "xiling-zhengwu"
+                                             and occurrence.end_at < now < occurrence.close_at)
+                        if occurrence.activity_type in {"xiling-zhengwu", "lingzhuang-huadao", "lingchong-jingwu", "dandao-wending", "yaochi-flower-festival"} and (page_open or xiling_settlement):
                             from .resource_rank_page import refresh_resource_rank_page
                             yaochi_instance = (
                                 occurrence.instance_key

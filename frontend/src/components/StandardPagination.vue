@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight } from '@element-plus/icons-vue'
+import { clampPaginationPage, DEFAULT_PAGE_SIZES, normalizePageSizes, paginationPageCount } from './paginationModel'
 
 const props = withDefaults(defineProps<{
   page: number
@@ -15,7 +16,7 @@ const props = withDefaults(defineProps<{
   pageSize: 20,
   total: 0,
   pageCount: undefined,
-  pageSizeOptions: () => [20, 50, 100, 200],
+  pageSizeOptions: () => [...DEFAULT_PAGE_SIZES],
   showPageSize: true,
   disabled: false,
   align: 'right',
@@ -32,23 +33,14 @@ const isEditingPage = ref(false)
 const pageDraft = ref('')
 const pageInputRef = ref<HTMLInputElement | null>(null)
 
-const normalizedPageCount = computed(() => {
-  if (typeof props.pageCount === 'number') return Math.max(1, Math.floor(props.pageCount))
-  return Math.max(1, Math.ceil(Math.max(props.total, 0) / Math.max(props.pageSize, 1)))
-})
+const normalizedPageCount = computed(() => paginationPageCount(props.total, props.pageSize, props.pageCount))
 
 const normalizedPage = computed(() => clampPage(props.page))
 
-const pageSizeOptions = computed(() => {
-  const options = props.pageSizeOptions.length ? props.pageSizeOptions : [20, 50, 100, 200]
-  const unique = Array.from(new Set(options.map((item) => Number(item)).filter((item) => Number.isFinite(item) && item > 0)))
-  return unique.sort((a, b) => a - b)
-})
+const pageSizeOptions = computed(() => normalizePageSizes(props.pageSizeOptions))
 
 function clampPage(value: number) {
-  const numberValue = Math.floor(Number(value))
-  if (!Number.isFinite(numberValue)) return 1
-  return Math.min(normalizedPageCount.value, Math.max(1, numberValue))
+  return clampPaginationPage(Number(value), normalizedPageCount.value)
 }
 
 function commitPage(nextPage: number) {

@@ -70,7 +70,7 @@ class _Element:
 class _Tab:
     title = "凡人修仙传"
     url = gift_code_thread_url()
-    html = ""
+    body_text = ""
 
     def __init__(self, text: str) -> None:
         self._text = text
@@ -78,6 +78,9 @@ class _Tab:
     def ele(self, _locator: str, timeout: float):
         assert timeout == 1
         return _Element(self._text)
+
+    def run_js(self, _script: str):
+        return self.body_text
 
 
 class _Browser:
@@ -114,9 +117,11 @@ def test_crawler_fails_closed_and_still_reclaims_tab() -> None:
     assert browser.closed == [browser.tab]
 
 
-def test_crawler_waits_for_blank_sso_redirect(monkeypatch) -> None:
+@pytest.mark.parametrize("body_text", ["", "短信登录\n获取验证码"])
+def test_crawler_waits_for_sso_redirect(monkeypatch, body_text) -> None:
     browser = _Browser(CURRENT_WEEKLY_POST)
     browser.tab.url = "https://odchqpto.com/vip/login/?pageFrom=forum"
+    browser.tab.body_text = body_text
     monkeypatch.setattr(
         "backend.core.fanxiu.gift_code_crawler.time.sleep",
         lambda _: setattr(browser.tab, "url", gift_code_thread_url()),
@@ -131,10 +136,10 @@ def test_crawler_waits_for_blank_sso_redirect(monkeypatch) -> None:
 def test_crawler_rejects_actual_login_form() -> None:
     browser = _Browser("")
     browser.tab.url = "https://odchqpto.com/vip/login/?pageFrom=forum"
-    browser.tab.html = "<form>短信登录<button>获取验证码</button></form>"
+    browser.tab.body_text = "短信登录\n获取验证码"
 
-    with pytest.raises(GiftCodeCrawlerError, match="需要人工重新登录"):
-        crawl_weekly_gift_codes(browser_factory=lambda: browser)
+    with pytest.raises(GiftCodeCrawlerError, match="需要重新登录"):
+        crawl_weekly_gift_codes(timeout_seconds=1, browser_factory=lambda: browser)
 
     assert browser.closed == [browser.tab]
 

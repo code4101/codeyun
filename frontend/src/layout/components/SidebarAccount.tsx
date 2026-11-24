@@ -1,15 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { AccountAvatar } from '@/features/account/AccountAvatar'
+import type { AccountUser } from '@/features/account/accountSession'
 import { NavigationIcon } from './NavigationIcon'
 
 export type AccountAction = 'settings' | 'login' | 'contact-author' | 'logout'
-
-interface AccountUser {
-  id: number
-  username: string
-  nickname?: string
-  avatar_url?: string | null
-}
 
 interface Props {
   user: AccountUser | null
@@ -18,18 +13,6 @@ interface Props {
   visible: boolean
   routeId: string
   action: (action: AccountAction) => void
-}
-
-const colors = ['#4279ca', '#6d63c2', '#26877e', '#b36b43', '#ad5881', '#527caa']
-
-function Avatar({ user }: Pick<Props, 'user'>) {
-  const [failed, setFailed] = useState(false)
-  const initial = Array.from((user?.nickname || user?.username || '?').trim())[0]?.toLocaleUpperCase() || '?'
-  return <span className="sidebar-user-avatar" style={{ background: colors[(user?.id ?? 0) % colors.length] }}>
-    {user?.avatar_url && !failed
-      ? <img src={user.avatar_url} alt="" onError={() => setFailed(true)} />
-      : initial}
-  </span>
 }
 
 export function SidebarAccount({ user, isAuthenticated, collapsed, visible, routeId, action }: Props) {
@@ -78,7 +61,7 @@ export function SidebarAccount({ user, isAuthenticated, collapsed, visible, rout
     <button ref={trigger} type="button" className="account-button"
       aria-haspopup="menu" aria-expanded={showMenu} aria-label={isAuthenticated ? `账号：${name}` : '用户菜单'}
       onClick={() => setOpen(value => !value)}>
-      {isAuthenticated ? <Avatar key={user?.avatar_url ?? ''} user={user} />
+      {isAuthenticated ? <AccountAvatar key={user?.avatar_url ?? ''} user={user} />
         : <span className="account-avatar"><NavigationIcon icon="user" /></span>}
       {!collapsed && <><span className="account-name">{name}</span><NavigationIcon icon="right" /></>}
     </button>

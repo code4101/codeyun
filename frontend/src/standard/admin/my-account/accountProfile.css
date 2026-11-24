@@ -1,0 +1,40 @@
+.account-profile { margin-bottom: 24px; padding-bottom: 18px; border-bottom: 1px solid #e4e7ed; }
+.account-profile h2 { font-size: 16px; margin: 0 0 12px; }
+.account-profile .profile-fields { display: flex; flex-direction: column; align-items: stretch; gap: 12px; width: 100%; max-width: 520px; min-width: 0; box-sizing: border-box; border: 0; padding: 0; margin: 0; }
+.account-profile label { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 13px; color: #606266; }
+.account-profile .avatar-row { display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; font-size: 13px; color: #606266; }
+.account-profile .avatar-controls { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.account-profile .avatar-controls > .avatar-dropzone { position: relative; display: inline-flex; flex: 0 0 80px; width: 80px; height: 80px; padding: 0; border: 0; border-radius: 50%; background: transparent; }
+.account-profile .avatar-dropzone .react-account-avatar { border-radius: 50%; pointer-events: none; }
+.account-profile .avatar-dropzone:hover, .account-profile .avatar-dropzone:focus-visible, .account-profile .avatar-dropzone.dragging { outline: 2px solid var(--el-color-primary); outline-offset: 3px; }
+.account-profile .avatar-overlay { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; background: #0008; color: #fff; font-size: 12px; pointer-events: none; }
+.account-profile .avatar-actions .avatar-upload { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; }
+.account-profile .avatar-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.account-profile .avatar-controls small { font-size: 12px; color: #909399; }
+.account-profile .account-form-actions { display: inline-flex; align-self: flex-start; flex-wrap: wrap; gap: 10px; margin-left: 96px; margin-top: 2px; }
+.account-profile .account-form-actions > button { display: inline-flex; align-items: center; justify-content: center; width: max-content; min-width: 0; flex: 0 0 auto; white-space: nowrap; }
+.account-profile input { box-sizing: border-box; width: 100%; min-width: 0; height: 34px; padding: 6px 10px; border: 1px solid #dcdfe6; border-radius: 4px; font: inherit; color: #303133; background: #fff; }
+.account-profile input:focus { outline: 2px solid var(--el-color-primary); outline-offset: -1px; }
+.account-profile input[readonly] { background: #f5f7fa; color: #909399; }
+.account-profile button { height: 34px; padding: 0 14px; border: 1px solid var(--el-color-primary); border-radius: 4px; background: var(--el-color-primary); color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+.account-profile button:disabled { opacity: .5; cursor: not-allowed; }
+.account-profile .password-strength { margin-left: 96px; font-size: 12px; color: #737984; line-height: 1.6; }
+.account-profile .password-warning { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; max-width: 520px; box-sizing: border-box; margin-bottom: 16px; padding: 10px 12px; border: 1px solid #f3d19e; border-radius: 4px; background: #fdf6ec; color: #976118; font-size: 13px; }
+.account-profile .password-warning button { height: 28px; padding: 0 10px; }
+.account-profile .password-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-left: 96px; }
+.account-profile .password-tools button { height: 28px; padding: 0 8px; }
+.account-profile .password-tools small { flex-basis: 100%; color: #909399; font-size: 12px; }
+.account-profile .strength-heading { display: flex; justify-content: space-between; gap: 8px; }
+.account-profile .password-strength meter { width: 100%; height: 12px; }
+.account-profile .password-strength ul { margin: 4px 0 0; padding-left: 16px; }
+.account-profile fieldset:disabled { opacity: .65; }
+.account-profile .password-tool { background: transparent; color: #606266; border-color: #dcdfe6; }
+.account-profile .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.account-profile .cancel-button { background: #fff; color: #606266; border-color: #dcdfe6; }
+.account-profile p { font-size: 12px; color: #389660; margin: 8px 0 0; }
+.account-profile p.failed { color: #d64343; }
+.account-password-dialog { box-sizing: border-box; width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border: 1px solid #e4e7ed; border-radius: 6px; padding: 20px; color: #303133; }
+.account-password-dialog::backdrop { background: #0007; }
+.account-password-dialog > header { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.account-password-dialog > header h2 { margin: 0; }
+.account-password-dialog > header button { width: 26px; height: 26px; padding: 0; font-size: 18px; }

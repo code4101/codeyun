@@ -3,7 +3,8 @@ import { emptyPlateContent, type NoteBodyFormat } from '@/components/rich-text/p
 import api from '@/api';
 import { requestNoteDetail } from '@/features/notes/noteDetailRequest';
 import axios from 'axios';
-import { computed, ref, watch } from 'vue';
+import { computed, onScopeDispose, ref, watch } from 'vue';
+import { restoreNoteResource, subscribeToNoteRestorations } from '@/api/noteTrash';
 import { getPresetNoteView, noteWorkspaceOwner, noteWorkspaceStorageKey, restoreNoteWorkspaceTabs } from '@/features/notes/noteWorkspaceTabs';
 import { defineStore } from 'pinia';
 import { ElMessage } from 'element-plus';
@@ -533,11 +534,6 @@ export async function fetchNoteDoc(noteRef: string): Promise<NoteNode | null> {
     }
     throw error;
   }
-}
-
-export async function fetchDeletedNotes(): Promise<NoteNode[]> {
-  const response = await api.get('/notes/trash');
-  return (Array.isArray(response.data) ? response.data : []).map((note: any) => normalizeNote(note));
 }
 
 export type NoteDocUpdatePayload = Partial<Pick<
@@ -1849,6 +1845,7 @@ export const useNoteStore = defineStore('notes', () => {
   };
 
   setupNoteSyncListener();
+  onScopeDispose(subscribeToNoteRestorations(note => applySyncedNoteUpdate(normalizeNote(note))));
 
   const getTabById = (tabId: string) => tabs.value.find(tab => tab.id === tabId) ?? virtualTabs.value[tabId] ?? null;
 
@@ -2540,8 +2537,7 @@ export const useNoteStore = defineStore('notes', () => {
   const restoreNote = async (id: NoteRef) => {
     bumpPending(1);
     try {
-      const response = await api.post(`/notes/${encodeURIComponent(noteKey(id))}/restore`);
-      const restoredNote = normalizeNote(response.data);
+      const restoredNote = normalizeNote(await restoreNoteResource(id));
       return mergeNoteDetailAndPrune(restoredNote);
     } catch (error) {
       console.error('Failed to restore note:', error);

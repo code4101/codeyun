@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
-import api from '@/api'
+import { createResumeImageRequest } from './resumeImageRequest'
+import './resumeImageDialog.css'
 
 const dialog = ref<HTMLDialogElement | null>(null)
 const scroll = ref<HTMLElement | null>(null)
@@ -8,13 +9,11 @@ const previewUrl = ref('')
 const originalUrl = ref('')
 const alt = ref('')
 const error = ref(false)
-let controller: AbortController | undefined
-let objectUrl = ''
+let imageRequest: ReturnType<typeof createResumeImageRequest> | undefined
 
 function release() {
-  controller?.abort()
-  if (objectUrl) URL.revokeObjectURL(objectUrl)
-  objectUrl = ''
+  imageRequest?.dispose()
+  imageRequest = undefined
   previewUrl.value = ''
   originalUrl.value = ''
   error.value = false
@@ -27,16 +26,11 @@ async function show(path: string, preview: string, description: string) {
   alt.value = description
   dialog.value.showModal()
   scroll.value?.scrollTo(0, 0)
-  const request = new AbortController()
-  controller = request
+  const request = createResumeImageRequest()
+  imageRequest = request
   try {
-    const { data } = await api.get<Blob>(path, { responseType: 'blob', signal: request.signal })
-    if (request.signal.aborted) return
-    objectUrl = URL.createObjectURL(data)
-    const image = new Image()
-    image.src = objectUrl
-    await image.decode()
-    if (!request.signal.aborted) originalUrl.value = image.src
+    const url = await request.read(path, true)
+    if (!request.signal.aborted) originalUrl.value = url
   } catch {
     if (!request.signal.aborted) error.value = true
   }
@@ -58,14 +52,3 @@ defineExpose({ show })
     </div>
   </dialog>
 </template>
-
-<style scoped>
-.original-dialog { box-sizing: border-box; width: min(calc(100% - 24px), 1100px); max-width: none; height: 94dvh; max-height: none; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: white; }
-.original-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
-.original-dialog::backdrop { background: #172a3d99; }
-.original-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px 6px 14px; border-bottom: 1px solid #dce4ed; color: #526376; font-size: 13px; }
-.original-close { flex: none; padding: 5px 9px; border: 0; border-radius: 4px; background: transparent; color: #203044; cursor: pointer; font: inherit; }
-.original-close:hover, .original-close:focus-visible { background: #edf2f7; }
-.original-scroll { overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.original-dialog img { display: block; width: 100%; height: auto; }
-</style>

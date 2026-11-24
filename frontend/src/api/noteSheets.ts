@@ -1038,13 +1038,13 @@ export async function deleteNoteSheet(sheetId: number) {
   await api.delete(`/note-sheets/sheets/${sheetId}`)
 }
 
-export async function restoreNoteSheet(sheetId: number) {
-  const response = await api.post<NoteSheetDetail>(`/note-sheets/sheets/${sheetId}/restore`)
+export async function restoreNoteSheet(sheetId: number, signal?: AbortSignal) {
+  const response = await api.post<NoteSheetDetail>(`/note-sheets/sheets/${sheetId}/restore`, undefined, { signal })
   return response.data
 }
 
-export async function fetchNoteSheetTrash() {
-  const response = await api.get<NoteSheetTrashResponse>('/note-sheets/trash')
+export async function fetchNoteSheetTrash(signal?: AbortSignal) {
+  const response = await api.get<NoteSheetTrashResponse>('/note-sheets/trash', { signal })
   return response.data
 }
 
@@ -1107,8 +1107,8 @@ export async function fetchWorkbook(workbookId: number) {
   }
 }
 
-export async function restoreWorkbook(workbookId: number) {
-  const response = await api.post<WorkbookDetail>(`/note-sheets/workbooks/${workbookId}/restore`)
+export async function restoreWorkbook(workbookId: number, signal?: AbortSignal) {
+  const response = await api.post<WorkbookDetail>(`/note-sheets/workbooks/${workbookId}/restore`, undefined, { signal })
   return response.data
 }
 

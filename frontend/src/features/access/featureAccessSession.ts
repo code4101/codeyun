@@ -28,6 +28,21 @@ export interface FeatureAccessState {
   stale: boolean
 }
 
+export function readFeatureAccess(state: Readonly<FeatureAccessState>) {
+  const context = state.context
+  const flatItems = context?.flat_items ?? {}
+  return {
+    context,
+    flatItems,
+    isReady: Boolean(context),
+    isVerified: state.verified,
+    isVerificationPending: state.verifying || state.checkingRevision || state.loading,
+    isAllowed: (key: string | null | undefined) => Boolean(key && flatItems[key]?.effective_value),
+    loading: state.loading,
+    error: state.error,
+  }
+}
+
 function hashToken(value: string | null): string {
   if (!value) {
     return 'anonymous'
@@ -339,3 +354,5 @@ export function createFeatureAccessSession(initialToken: string | null) {
     dispose: resetSession,
   }
 }
+
+export type FeatureAccessSession = ReturnType<typeof createFeatureAccessSession>

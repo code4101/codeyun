@@ -1,0 +1,8 @@
+.original-dialog { box-sizing: border-box; width: min(calc(100% - 24px), 1100px); max-width: none; height: 94dvh; max-height: none; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: white; }
+.original-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.original-dialog::backdrop { background: #172a3d99; }
+.original-dialog .original-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px 6px 14px; border-bottom: 1px solid #dce4ed; color: #526376; font-size: 13px; }
+.original-dialog .original-close { flex: none; padding: 5px 9px; border: 0; border-radius: 4px; background: transparent; color: #203044; cursor: pointer; font: inherit; }
+.original-dialog .original-close:hover, .original-dialog .original-close:focus-visible { background: #edf2f7; }
+.original-dialog .original-scroll { overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.original-dialog img { display: block; width: 100%; height: auto; }

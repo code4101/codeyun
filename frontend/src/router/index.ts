@@ -4,6 +4,7 @@ import {
   type RouteLocationNormalized,
   type RouteRecordNormalized,
   type RouteRecordRaw,
+  type RouterHistory,
 } from 'vue-router'
 
 import { buildPermissionTitleSegments } from '@/features/access/permissionRegistry'
@@ -12,18 +13,18 @@ import {
   buildMainPageRoutes,
   normalizeChildRoutes,
 } from '@/router/pageRegistry'
-import { legacyStandaloneLocation } from '@/router/uiPresentation'
-import { useFeatureAccessStore } from '@/store/featureAccessStore'
-import { useUserStore } from '@/store/userStore'
 import { markBootPerf, markBootPerfAsync } from '@/utils/bootPerf'
 import { installRouteLoadRecovery } from '@/router/routeLoadRecovery'
 import { installNavigationPending } from '@/router/navigationPending'
-import { getMatchedPermissionKey, routeAccessStatus } from '@/router/routeAccess'
+import { getMatchedPermissionKey } from '@/router/routeAccess'
 import { rootReactRoute } from '@/router/reactRoute'
+import { rootPages } from '@/router/rootPageCatalog'
 
 markBootPerf('router.module')
 
-const MainLayout = () => import('@/layout/MainLayout')
+// Keep existing nested route depth. The React host owns visual layout and the legacy outlet supplies Vue Router context.
+const mainFrameOutlet = { name: 'MainFrameRouteDepth', render: () => null }
+export const usesMainFrame = (route: RouteLocationNormalized) => route.matched[0]?.components?.default === mainFrameOutlet
 
 const normalizedMainChildRoutes = normalizeChildRoutes([
   ...buildMainPageRoutes(),
@@ -31,34 +32,11 @@ const normalizedMainChildRoutes = normalizeChildRoutes([
 ])
 
 const routes: Array<RouteRecordRaw> = [
-  {
-    path: '/login',
-    name: 'Login',
-    ...rootReactRoute(() => import('@/standard/account/authRoutes').then(module => ({ default: module.LoginPage }))),
-  },
-  {
-    path: '/register',
-    name: 'Register',
-    ...rootReactRoute(() => import('@/standard/account/authRoutes').then(module => ({ default: module.RegisterPage }))),
-  },
-  {
-    path: '/403',
-    name: 'Forbidden',
-    ...rootReactRoute(() => import('@/standard/account/forbidden/ForbiddenScreen')),
-  },
-  {
-    path: '/kq5034/feedback',
-    ...rootReactRoute(() => import('@/standard/attendance/feedback/route')),
-  },
-  {
-    path: '/attendance/:pathMatch(.*)*',
-    redirect: to => ({ path: to.path.replace('/attendance', '/kq5034'), query: to.query, hash: to.hash }),
-    meta: { requiresAuth: false, skipFeatureAccess: true },
-  },
+  ...rootPages.map(({ path, name, load }) => ({ path, name, ...rootReactRoute(load) })),
   ...buildLegacyRedirectRoutes('root'),
   {
     path: '/workbook/:workbookId',
-    component: MainLayout,
+    component: mainFrameOutlet,
     meta: { requiresAuth: false, skipFeatureAccess: true, pageLayout: 'workspace', defaultUi: 1, supportsContentOnly: true },
     children: [
       {
@@ -71,7 +49,7 @@ const routes: Array<RouteRecordRaw> = [
   },
   {
     path: '/kq5034/workbook/:workbookId',
-    component: MainLayout,
+    component: mainFrameOutlet,
     meta: { requiresAuth: false, skipFeatureAccess: true, pageLayout: 'workspace', defaultUi: 0, supportsContentOnly: true },
     children: [
       {
@@ -84,7 +62,7 @@ const routes: Array<RouteRecordRaw> = [
   },
   {
     path: '/sheet/:sheetId',
-    component: MainLayout,
+    component: mainFrameOutlet,
     meta: { requiresAuth: false, skipFeatureAccess: true, pageLayout: 'workspace', defaultUi: 1, supportsContentOnly: true },
     children: [
       {
@@ -97,7 +75,7 @@ const routes: Array<RouteRecordRaw> = [
   },
   {
     path: '/kq5034/sheet/:sheetId',
-    component: MainLayout,
+    component: mainFrameOutlet,
     meta: { requiresAuth: false, skipFeatureAccess: true, pageLayout: 'workspace', defaultUi: 0, supportsContentOnly: true },
     children: [
       {
@@ -110,7 +88,7 @@ const routes: Array<RouteRecordRaw> = [
   },
   {
     path: '/doc/:noteId',
-    component: MainLayout,
+    component: mainFrameOutlet,
     meta: { requiresAuth: false, skipFeatureAccess: true, pageLayout: 'workspace', defaultUi: 1 },
     children: [
       {
@@ -123,13 +101,13 @@ const routes: Array<RouteRecordRaw> = [
   },
   {
     path: '/reader',
-    component: MainLayout,
+    component: mainFrameOutlet,
     meta: { requiresAuth: false, skipFeatureAccess: true, pageLayout: 'workspace', defaultUi: 1, supportsContentOnly: true },
     children: [{ path: '', name: 'ReaderWorkspace', component: () => import('@/standard/library/workspace/page.vue'), meta: { requiresAuth: false, skipFeatureAccess: true } }],
   },
   {
     path: '/fanxiu-resource/:resourceType/:resourceId',
-    component: MainLayout,
+    component: mainFrameOutlet,
     meta: { requiresAuth: false, skipFeatureAccess: true, defaultUi: 1 },
     children: [
       {
@@ -141,136 +119,74 @@ const routes: Array<RouteRecordRaw> = [
     ],
   },
   {
-    path: '/standalone/:pathMatch(.*)*',
-    redirect: legacyStandaloneLocation,
-    meta: { requiresAuth: false, skipFeatureAccess: true },
-  },
-  {
     path: '/',
-    component: MainLayout,
+    component: mainFrameOutlet,
     meta: { requiresAuth: false },
     children: normalizedMainChildRoutes,
   },
 ]
 
-markBootPerf('router.before-create')
-const router = createRouter({
-  history: createWebHistory(),
-  routes,
-})
-installNavigationPending(router)
-installRouteLoadRecovery(router)
-markBootPerf('router.after-create')
+export default function createCodeYunRouter(history: RouterHistory = createWebHistory()) {
+  markBootPerf('router.before-create')
+  const router = createRouter({
+    history,
+    routes,
+  })
+  installNavigationPending(router)
+  installRouteLoadRecovery(router, route => usesMainFrame(route) && !route.meta.reactRoute)
+  markBootPerf('router.after-create')
 
-function getDocumentTitleSegments(to: RouteLocationNormalized): string[] {
-  const permissionKey = getMatchedPermissionKey(to)
-  if (!permissionKey) {
-    return []
-  }
-  return buildPermissionTitleSegments(permissionKey, { omitRoot: true })
-}
-
-function buildDocumentTitle(to: RouteLocationNormalized): string {
-  const segments = getDocumentTitleSegments(to)
-  if (segments.length === 0) {
-    return 'CodeYun'
-  }
-  return `${segments.join('/')} - CodeYun`
-}
-
-function shouldCheckFeatureAccess(route: RouteRecordNormalized): boolean {
-  // 兼容地址不渲染页面；Vue Router 在目标路由上执行守卫，由目标承担权限校验。
-  if (route.redirect) {
-    return false
-  }
-  if (route.meta.skipFeatureAccess) {
-    return false
-  }
-  if (!route.name && route.children.length > 0) {
-    return false
-  }
-  return true
-}
-
-function assertFeatureAccessRouteCoverage() {
-  const uncoveredRoutes = router.getRoutes()
-    .filter((route) => shouldCheckFeatureAccess(route))
-    .filter((route) => !getMatchedPermissionKey({
-      matched: [route],
-      path: route.path,
-    }))
-    .map((route) => route.path)
-
-  if (uncoveredRoutes.length > 0) {
-    throw new Error(`以下路由缺少权限映射：${uncoveredRoutes.join(', ')}`)
-  }
-}
-
-assertFeatureAccessRouteCoverage()
-markBootPerf('router.access-coverage-ready')
-
-function startupPhase(text: string) {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('codeyun:startup-phase', { detail: text }))
-  }
-}
-
-const routeLoaders = new WeakSet<Function>()
-
-function preloadRouteComponents(to: RouteLocationNormalized) {
-  for (const record of to.matched) {
-    const components = record.components
-    if (!components) continue
-    for (const [name, component] of Object.entries(components)) {
-      if (typeof component !== 'function' || 'displayName' in component || 'props' in component || '__vccOpts' in component) continue
-      if (!routeLoaders.has(component)) {
-        let pending: Promise<unknown> | undefined
-        const load = () => pending ??= Promise.resolve().then(component as () => Promise<unknown>).catch(error => {
-          pending = undefined
-          throw error
-        })
-        routeLoaders.add(load)
-        components[name] = load as typeof component
-      }
-      void (components[name] as () => Promise<unknown>)().catch(() => undefined)
+  function getDocumentTitleSegments(to: RouteLocationNormalized): string[] {
+    const permissionKey = getMatchedPermissionKey(to)
+    if (!permissionKey) {
+      return []
     }
-  }
-}
-
-router.beforeEach(async (to) => {
-  // 状态只属于本次导航，不修改共享的路由记录；保留目标 URL 展示拒绝访问页。
-  to.meta.accessDenied = false
-  markBootPerf('router.beforeEach.start', { path: to.fullPath, name: String(to.name ?? '') })
-  const userStore = useUserStore()
-  const featureAccessStore = useFeatureAccessStore()
-
-  if (userStore.isAuthenticated && (to.name === 'Login' || to.name === 'Register')) {
-    return { name: 'Home' }
+    return buildPermissionTitleSegments(permissionKey, { omitRoot: true })
   }
 
-  if (to.matched.some((record) => record.meta.requiresAuth || record.meta.requiresAdmin) && !userStore.isAuthenticated) {
-    return { name: 'Login' }
+  function buildDocumentTitle(to: RouteLocationNormalized): string {
+    const segments = getDocumentTitleSegments(to)
+    if (segments.length === 0) {
+      return 'CodeYun'
+    }
+    return `${segments.join('/')} - CodeYun`
   }
 
-  if (routeAccessStatus(to, userStore, featureAccessStore) === 'unverified') {
-    preloadRouteComponents(to)
-    startupPhase('正在确认页面访问权限。')
-    try {
-      await featureAccessStore.ensureVerified()
-    } catch (error) {
-      console.warn('Failed to verify feature access context:', error)
+  function shouldCheckFeatureAccess(route: RouteRecordNormalized): boolean {
+    // 兼容地址不渲染页面；Vue Router 在目标路由上执行守卫，由目标承担权限校验。
+    if (route.redirect) {
+      return false
+    }
+    if (route.meta.skipFeatureAccess) {
+      return false
+    }
+    if (!route.name && route.children.length > 0) {
+      return false
+    }
+    return true
+  }
+
+  function assertFeatureAccessRouteCoverage() {
+    const uncoveredRoutes = router.getRoutes()
+      .filter((route) => shouldCheckFeatureAccess(route))
+      .filter((route) => !getMatchedPermissionKey({
+        matched: [route],
+        path: route.path,
+      }))
+      .map((route) => route.path)
+
+    if (uncoveredRoutes.length > 0) {
+      throw new Error(`以下路由缺少权限映射：${uncoveredRoutes.join(', ')}`)
     }
   }
 
-  to.meta.accessDenied = routeAccessStatus(to, userStore, featureAccessStore) === 'denied'
-  markBootPerf('router.beforeEach.end', { path: to.fullPath })
-  startupPhase('正在准备页面。')
-  return true
-})
+  assertFeatureAccessRouteCoverage()
+  markBootPerf('router.access-coverage-ready')
 
-router.afterEach((to) => {
-  document.title = buildDocumentTitle(to)
-  markBootPerf('router.afterEach', { path: to.fullPath, name: String(to.name ?? '') })
-})
+  router.afterEach((to) => {
+    document.title = buildDocumentTitle(to)
+    markBootPerf('router.afterEach', { path: to.fullPath, name: String(to.name ?? '') })
+  })
 
-export default router
+  return router
+}

@@ -78,8 +78,16 @@ def refresh_resource_rank_scope_page(context, *, occurrence, now, scope='persona
             page, occurrence, scope=scope, rank_activity_id=rank_id,
         )
     def open_scope_page():
+        settlement = occurrence if (
+            occurrence.activity_type == 'xiling-zhengwu'
+            and occurrence.end_at < now < occurrence.close_at
+        ) else None
+        if settlement is not None:
+            # #733 is shared by the preliminary and cross-server rounds.
+            # Re-enter from the exact calendar row instead of reusing it.
+            yield from context.go_scene(66)
         scene = yield from open_resource_rank_activity_page(
-            context, adapter, activity_id=occurrence.activity_id, now=now,
+            context, adapter, activity_id=occurrence.activity_id, now=now, rank_occurrence=settlement,
         )
         if occurrence.activity_type in {'lingchong-jingwu', 'yaochi-flower-festival'} and occurrence.cross_count != 1:
             personal_scene, plane_scene = (

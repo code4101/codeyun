@@ -1,4 +1,4 @@
-import type { LocationQuery, LocationQueryRaw } from 'vue-router'
+import type { LocationQuery } from 'vue-router'
 
 /** 展示层级只控制界面，不参与权限或资源定位。未定制纯内容的页面将 0 回退为 1。 */
 export type UiLevel = 0 | 1 | 2
@@ -33,13 +33,4 @@ export function withUiLevel(href: string, level: UiLevel): string {
 
 export function stripStandalonePrefix(path: string): string {
   return path === '/standalone' ? '/' : path.startsWith('/standalone/') ? path.slice('/standalone'.length) : path
-}
-
-export function legacyStandaloneLocation(to: { path: string; query: LocationQuery; hash: string }) {
-  return {
-    path: stripStandalonePrefix(to.path),
-    query: { ...to.query, ui: String(parseUiLevel(to.query.ui) ?? 1) } as LocationQueryRaw,
-    hash: to.hash,
-    replace: true,
-  }
 }

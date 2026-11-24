@@ -620,13 +620,13 @@ const syncCurrentUser = (nextAccount: AdminAccountSummary) => {
     return;
   }
 
-  userStore.user = {
+  userStore.updateCurrentUser({
     ...userStore.user,
     nickname: nextAccount.nickname,
     email: nextAccount.email || undefined,
     phone: nextAccount.phone,
     is_superuser: nextAccount.is_superuser,
-  };
+  });
 };
 
 const resetProfileForm = () => {

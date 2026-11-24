@@ -68,3 +68,8 @@ export function getDirectoryOpenKeys(nodes: AppDirectoryNode[], menuPath: string
   }
   return Array.from(new Set(openKeys))
 }
+
+export function getDirectoryActiveKey(nodes: AppDirectoryNode[], menuPath: string) {
+  const node = findDirectoryNodeByMenuPath(nodes, menuPath)
+  return node && isDirectorySubmenu(node) ? node.key : menuPath
+}

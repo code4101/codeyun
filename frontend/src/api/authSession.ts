@@ -26,6 +26,7 @@ export async function requestRegistration(values: RegistrationValues) {
 export function persistSessionTokens(accessToken: string, refreshToken?: string | null) {
   localStorage.setItem('token', accessToken)
   if (refreshToken) localStorage.setItem('refresh_token', refreshToken)
+  else localStorage.removeItem('refresh_token')
 }
 
 export function authFailureMessage(error: unknown, fallback: string) {

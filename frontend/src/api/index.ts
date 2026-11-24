@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { type InternalAxiosRequestConfig } from 'axios';
 import { isBootPerfEnabled } from '@/utils/bootPerf';
 import { browserDiagnosticTag, browserDiagnosticResponse, browserDiagnosticRequestFailure, browserDiagnosticRequestStarted, browserDiagnosticRequestDuration } from '@/utils/browserDiagnostics';
 
@@ -22,9 +22,17 @@ function timeoutMessage(milliseconds: number | undefined): string {
   return `请求超过 ${minutes} 分钟仍未完成，请稍后重试`;
 }
 
+type SessionRequest = InternalAxiosRequestConfig & { _retry?: boolean; _sessionGeneration?: number };
+let getSessionGeneration: (() => number) | undefined;
+
 // Request interceptor for API calls
 api.interceptors.request.use(
-  (config) => {
+  (config: SessionRequest) => {
+    const generation = getSessionGeneration?.();
+    if (config._retry && config._sessionGeneration !== generation) {
+      throw new Error('当前账号已切换，请重新操作。');
+    }
+    config._sessionGeneration = generation;
     browserDiagnosticRequestStarted(config);
     const token = localStorage.getItem('token');
     if (token) {
@@ -41,27 +49,23 @@ api.interceptors.request.use(
   }
 );
 
-// Response interceptor for auto-refresh
-let isRefreshing = false;
-let failedQueue: any[] = [];
 let refreshSession: (() => Promise<string | null>) | undefined;
+let refreshInFlight: { generation: number | undefined; request: Promise<string | null> } | undefined;
 
 /** The host supplies session recovery before it starts authentication or navigation. */
-export function configureSessionRefresh(refresh: () => Promise<string | null>) {
+export function configureSessionRefresh(refresh: () => Promise<string | null>, generation: () => number) {
   refreshSession = refresh;
+  getSessionGeneration = generation;
 }
 
-const processQueue = (error: any, token: string | null = null) => {
-  failedQueue.forEach(prom => {
-    if (error) {
-      prom.reject(error);
-    } else {
-      prom.resolve(token);
-    }
+function renewSession(refresh: () => Promise<string | null>, generation: number | undefined) {
+  if (refreshInFlight && refreshInFlight.generation === generation) return refreshInFlight.request;
+  const request = Promise.resolve().then(() => generation === getSessionGeneration?.() ? refresh() : null).finally(() => {
+    if (refreshInFlight?.request === request) refreshInFlight = undefined;
   });
-  
-  failedQueue = [];
-};
+  refreshInFlight = { generation, request };
+  return request;
+}
 
 api.interceptors.response.use(
   (response) => {
@@ -74,50 +78,19 @@ api.interceptors.response.use(
     if ((error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') && !error.response) {
       error.message = timeoutMessage(error.config?.timeout);
     }
-    const originalRequest = error.config;
-    
-    // Check if error is 401 and request was not a retry
-    if (error.response?.status === 401 && originalRequest && !originalRequest._retry && refreshSession) {
-      
-      // If it's the login or refresh endpoint itself that failed, don't loop
-      if (originalRequest.url?.includes('/auth/login') || originalRequest.url?.includes('/auth/refresh')) {
-        return Promise.reject(error);
-      }
-
-      originalRequest._retry = true;
-      if (isRefreshing) {
-        return new Promise(function(resolve, reject) {
-          failedQueue.push({resolve, reject});
-        }).then(token => {
-          originalRequest.headers['Authorization'] = 'Bearer ' + token;
-          return api(originalRequest);
-        }).catch(err => {
-          return Promise.reject(err);
-        });
-      }
-
-      isRefreshing = true;
-
-      try {
-        const token = await refreshSession();
-        if (token) {
-          processQueue(null, token);
-          originalRequest.headers['Authorization'] = 'Bearer ' + token;
-          return api(originalRequest);
-        }
-        
-        // If refresh failed
-        processQueue(error, null);
-        return Promise.reject(error);
-        
-      } catch (err) {
-        processQueue(err, null);
-        return Promise.reject(err);
-      } finally {
-        isRefreshing = false;
-      }
+    const request = error.config as SessionRequest | undefined;
+    const generation = getSessionGeneration?.();
+    if (error.response?.status !== 401 || !request || request._retry || !refreshSession
+      || request._sessionGeneration !== generation
+      || request.url?.includes('/auth/login') || request.url?.includes('/auth/refresh')) {
+      return Promise.reject(error);
     }
-
+    request._retry = true;
+    const token = await renewSession(refreshSession, generation);
+    if (token && generation === getSessionGeneration?.()) {
+      request.headers.Authorization = `Bearer ${token}`;
+      return api(request);
+    }
     return Promise.reject(error);
   }
 );

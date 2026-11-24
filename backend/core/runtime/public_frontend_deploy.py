@@ -994,14 +994,34 @@ def _run_public_frontend_deploy_check(*, force: bool = False) -> dict[str, Any]:
             with _step(timings, "sync_plugins"):
                 timings["plugin_files"] = _sync_plugin_products()
         else:
+            # Vite overwrites dist. A failed or mixed build must not remain reusable.
+            state.pop("built_source_fingerprint", None)
+            _write_json(state_path, state)
             with _step(timings, 'reuse_compression'):
                 previous_compression = capture_frontend_compression(_dist_dir())
             with _step(timings, "build"):
                 _build_frontend()
-            state["built_source_fingerprint"] = source
-            _write_json(state_path, state)
         with _step(timings, "precompress"):  # served by nginx gzip_static
             timings["gz_files"] = precompress(_dist_dir(), previous=previous_compression)
+
+        latest = compute_frontend_fingerprint()
+        if latest["fingerprint"] != current:
+            message = "构建期间前端源文件发生变化，本次产物暂缓发布。"
+            state.pop("built_source_fingerprint", None)
+            state.update({
+                "last_finished_at": _now_text(),
+                "last_result": "deferred",
+                "last_message": message,
+                "last_error": "",
+                "last_scan": latest,
+            })
+            _write_json(state_path, state)
+            _append_log(message, [f"before={current}", f"after={latest['fingerprint']}"])
+            print(message)
+            return {"status": "deferred", "message": message, "fingerprint": current, "timings": timings}
+
+        state["built_source_fingerprint"] = source
+        _write_json(state_path, state)
         remote_release = _deploy_zip_to_yun(None, release_id, timings=timings)
     except Exception as exc:
         message = str(exc)

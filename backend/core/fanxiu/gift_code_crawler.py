@@ -8,7 +8,7 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 
 GIFT_CODE_THREAD_ID = "12289"
@@ -134,6 +134,7 @@ def crawl_weekly_gift_codes(
     text = ""
     title = ""
     current_url = url
+    login_form_visible = False
     try:
         deadline = time.monotonic() + max(1.0, float(timeout_seconds))
         while time.monotonic() < deadline:
@@ -141,27 +142,28 @@ def crawl_weekly_gift_codes(
                 check_cancel()
             title = str(getattr(tab, "title", "") or "")
             current_url = str(getattr(tab, "url", "") or "")
-            html = str(getattr(tab, "html", "") or "")
-            # 论坛 SSO 会短暂经过空白的 /vip/login/ 再自动返回帖子；
-            # URL 本身不能证明登录失效，只有实际登录表单才需人工介入。
-            if "短信登录" in html and "获取验证码" in html:
-                raise GiftCodeCrawlerError("统一 DP Chrome 的凡修论坛登录态已失效，需要人工重新登录")
-            if "/vip/login/" in current_url:
-                time.sleep(0.25)
-                continue
-            content = tab.ele(GIFT_CODE_CONTENT_LOCATOR, timeout=1)
-            text = str(getattr(content, "text", "") or "") if content else ""
-            codes = extract_gift_codes(text)
-            if codes:
-                return GiftCodeCrawlResult(tuple(codes), current_url or url, title, len(text))
+            if "/vip/login/" not in urlsplit(current_url).path:
+                content = tab.ele(GIFT_CODE_CONTENT_LOCATOR, timeout=1)
+                text = str(getattr(content, "text", "") or "") if content else ""
+                codes = extract_gift_codes(text)
+                if codes:
+                    return GiftCodeCrawlResult(tuple(codes), current_url or url, title, len(text))
+            # SSO can show the login UI before it completes the redirect.
+            # Hidden markup and a transient form cannot require user action.
+            body_text = str(tab.run_js("return document.body?.innerText || ''") or "")
+            login_form_visible = "短信登录" in body_text and "获取验证码" in body_text
             time.sleep(0.25)
-        if "/vip/login/" in current_url:
+        if login_form_visible:
+            raise GiftCodeCrawlerError("统一 DP Chrome 的凡修论坛持续显示短信登录表单，需要重新登录")
+        location = urlsplit(current_url)
+        safe_url = f"{location.hostname or ''}{location.path}"
+        if "/vip/login/" in location.path:
             raise GiftCodeCrawlerError(
-                f"凡修论坛 SSO 登录跳转未完成：title={title!r}, url={current_url}; "
+                f"凡修论坛 SSO 登录跳转未完成：title={title!r}, url={safe_url}; "
                 "尚未出现登录表单，不能判定账号登录态失效",
             )
         raise GiftCodeCrawlerError(
-            f"凡修礼包码正文等待超时或未解析到兑换码：title={title!r}, url={getattr(tab, 'url', '')!s}, text_length={len(text)}",
+            f"凡修礼包码正文等待超时或未解析到兑换码：title={title!r}, url={safe_url}, text_length={len(text)}",
         )
     finally:
         try:

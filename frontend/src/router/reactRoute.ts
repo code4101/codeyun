@@ -1,9 +1,11 @@
 import type { ComponentType } from 'react'
-import type { UrlCompatibilityRule } from './urlCompatibility'
 import type { AuthMode, AuthValues } from '@/standard/account/AuthScreen'
+import type { AccountSession } from '@/features/account/accountSession'
+import type { NavigationPreferences } from '@/features/account/navigationPreferences'
 
 export interface ReactRouteServices {
-  getRegisteredRedirects: () => UrlCompatibilityRule[]
+  account: AccountSession
+  navigationPreferences: NavigationPreferences
 }
 
 export type ReactRouteView = ComponentType<ReactRouteServices>

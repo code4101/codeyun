@@ -12,7 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 async function loadRouter({ access } = {}) {
   const result = await build({
-    stdin: { contents: "export { default } from './src/router/index.ts'; export { AppGate } from './src/layout/AppGate.tsx'; export { getAppGateState } from './src/router/appGateState.ts'", resolveDir: root },
+    stdin: { contents: "import createRouter from './src/router/index.ts'; export default createRouter(); export { AppGate } from './src/layout/AppGate.tsx'; export { getAppGateState } from './src/router/appGateState.ts'; export { installRouteAuthorization } from './src/router/routeAuthorization.ts'", resolveDir: root },
     alias: { '@': path.join(root, 'src') },
     loader: { '.css': 'empty', '.module.css': 'empty' },
     bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external',
@@ -69,6 +69,11 @@ async function loadRouter({ access } = {}) {
   })
   const module = { exports: {} }
   new Function('require', 'module', 'exports', result.outputFiles[0].text)(createRequire(path.join(root, 'package.json')), module, module.exports)
+  if (access) module.exports.installRouteAuthorization(module.exports.default, {
+    user: () => access.user,
+    access: () => access.feature,
+    ensureVerified: () => access.feature.ensureVerified(),
+  })
   return module.exports
 }
 
@@ -313,38 +318,64 @@ test('both account entry paths accept only local return URLs', async () => {
   }
 })
 
-test('profile requests coalesce and ignore a response from an old session', async () => {
+test('account sessions coalesce reads and discard late profile, refresh and login responses', async () => {
   const result = await build({
-    entryPoints: [path.join(root, 'src/store/userStore.ts')], bundle: true, write: false,
-    platform: 'node', format: 'cjs', packages: 'external',
+    entryPoints: [path.join(root, 'src/features/account/accountSession.ts')], bundle: true, write: false,
+    alias: { '@': path.join(root, 'src') },
+    platform: 'node', format: 'cjs', packages: 'external', metafile: true,
     plugins: [{ name: 'profile-api', setup(builder) {
       builder.onResolve({ filter: /^@\/api$/ }, () => ({ path: 'api', namespace: 'stub' }))
       builder.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export default globalThis.__profileApi', loader: 'js' }))
     } }],
   })
+  assert.ok(!Object.keys(result.metafile.inputs).some(file => file.includes('/store/')))
+  assert.ok(!Object.values(result.metafile.outputs)
+    .flatMap(output => output.imports).some(({ path }) => /^(vue|pinia)(?:\/|$)/.test(path)))
   let finish
+  let finishPost
   let calls = 0
-  globalThis.localStorage = { getItem: () => null }
+  let posts = 0
+  const storage = new Map()
+  globalThis.localStorage = {
+    getItem: key => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+    removeItem: key => storage.delete(key),
+  }
   globalThis.__profileApi = { defaults: { headers: { common: {} } },
-    get: () => { calls++; return new Promise(resolve => { finish = resolve }) } }
+    get: () => { calls++; return new Promise(resolve => { finish = resolve }) },
+    post: () => { posts++; return new Promise(resolve => { finishPost = resolve }) },
+  }
   try {
     const module = { exports: {} }
     new Function('require', 'module', 'exports', result.outputFiles[0].text)(createRequire(path.join(root, 'package.json')), module, module.exports)
-    const require = createRequire(path.join(root, 'package.json'))
-    const store = module.exports.useUserStore(require('pinia').createPinia())
-    store.token = 'first-session'
-    const first = store.fetchUserProfile()
-    const duplicate = store.fetchUserProfile()
+    const session = module.exports.createAccountSession()
+    session.setTokens('first-session', 'old-refresh')
+    const first = session.fetchUserProfile()
+    const duplicate = session.fetchUserProfile()
     assert.equal(calls, 1)
     finish({ data: { username: 'first' } })
     await Promise.all([first, duplicate])
-    assert.equal(store.user.username, 'first')
-    const stale = store.fetchUserProfile()
-    store.token = 'second-session'
-    store.user = null
+    assert.equal(session.getSnapshot().user.username, 'first')
+    const stale = session.fetchUserProfile()
+    const refresh = session.refreshAccessToken()
+    assert.equal(refresh, session.refreshAccessToken())
+    assert.equal(posts, 1)
+    session.logout()
+    session.setTokens('second-session')
     finish({ data: { username: 'first' } })
+    finishPost({ data: { access_token: 'old-renewal' } })
     await stale
-    assert.equal(store.user, null)
+    assert.equal(await refresh, false)
+    assert.equal(session.getSnapshot().user, null)
+    assert.equal(storage.get('token'), 'second-session')
+    assert.ok(!storage.has('refresh_token'))
+
+    const login = session.login('old-account', 'fixture')
+    session.logout()
+    finishPost({ data: { access_token: 'old-login' } })
+    assert.equal(await login, false)
+    assert.ok(!storage.has('token'))
+    assert.equal(session.getSnapshot().loading, false)
   } finally {
     delete globalThis.localStorage
     delete globalThis.__profileApi
@@ -362,6 +393,7 @@ test('API session refresh works without Pinia and retries each waiting request o
   new Function('require', 'module', 'exports', result.outputFiles[0].text)(createRequire(path.join(root, 'package.json')), module, module.exports)
   const { default: api, configureSessionRefresh } = module.exports
   let token = 'expired'
+  let generation = 0
   let renewals = 0
   let finishRefresh
   let signalRefresh
@@ -372,7 +404,7 @@ test('API session refresh works without Pinia and retries each waiting request o
       renewals++
       signalRefresh()
       return new Promise(resolve => { finishRefresh = resolve })
-    })
+    }, () => generation)
     const attempts = []
     api.defaults.adapter = async config => {
       const authorization = config.headers.get('Authorization')
@@ -395,6 +427,16 @@ test('API session refresh works without Pinia and retries each waiting request o
     for (const path of ['/allowed', '/denied']) {
       assert.deepEqual(attempts.filter(([url]) => url === path).map(([, header]) => header), ['Bearer expired', 'Bearer renewed'])
     }
+
+    const nextRefresh = new Promise(resolve => { signalRefresh = resolve })
+    token = 'expired-again'
+    const stale = assert.rejects(api.post('/old-account-write', {}), /401/)
+    await nextRefresh
+    generation += 1
+    token = 'another-account'
+    finishRefresh(token)
+    await stale
+    assert.deepEqual(attempts.filter(([url]) => url === '/old-account-write'), [['/old-account-write', 'Bearer expired-again']])
   } finally {
     delete globalThis.localStorage
   }

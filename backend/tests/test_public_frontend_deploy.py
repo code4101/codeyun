@@ -179,6 +179,44 @@ def test_explicit_rebuild_invalidates_dist_reuse_even_when_sources_are_unchanged
     assert public_frontend_deploy.run_public_frontend_deploy_check(rebuild=True) == {'status': 'rebuilt'}
 
 
+def test_source_change_during_build_keeps_live_release_until_a_stable_rebuild(monkeypatch, lock_env):
+    import json
+
+    state = public_frontend_deploy._state_path()
+    state.write_text(json.dumps({'built_source_fingerprint': 'live', 'deployed_fingerprint': 'live'}))
+    dist = lock_env / 'dist'
+    dist.mkdir()
+    revision = 'candidate'
+    built, uploads = [], []
+
+    def fingerprint(**options):
+        return {'fingerprint': revision, 'file_count': 1}
+
+    def build():
+        nonlocal revision
+        built.append(revision)
+        (dist / 'index.html').write_text(revision)
+        revision = 'edited'
+
+    def deploy(*args, **kwargs):
+        uploads.append((dist / 'index.html').read_text())
+        return '/test/release'
+
+    monkeypatch.setattr(public_frontend_deploy, '_dist_dir', lambda: dist)
+    monkeypatch.setattr(public_frontend_deploy, 'compute_frontend_fingerprint', fingerprint)
+    monkeypatch.setattr(public_frontend_deploy, 'capture_frontend_compression', lambda *args: None)
+    monkeypatch.setattr(public_frontend_deploy, 'precompress', lambda *args, **kwargs: 0)
+    monkeypatch.setattr(public_frontend_deploy, '_build_frontend', build)
+    monkeypatch.setattr(public_frontend_deploy, '_deploy_zip_to_yun', deploy)
+
+    assert public_frontend_deploy.run_public_frontend_deploy_check()['status'] == 'deferred'
+    saved = json.loads(state.read_text())
+    assert saved['deployed_fingerprint'] == 'live' and 'built_source_fingerprint' not in saved
+    assert uploads == []
+    assert public_frontend_deploy.run_public_frontend_deploy_check()['status'] == 'deployed'
+    assert built == ['candidate', 'edited'] and uploads == ['edited']
+
+
 def test_deploy_runs_are_serialized_and_a_waiter_rechecks_without_force(monkeypatch, lock_env):
     calls, active, overlap = [], [0], []
 

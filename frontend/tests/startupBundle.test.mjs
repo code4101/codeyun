@@ -10,7 +10,8 @@ const dist = process.env.CODEYUN_FRONTEND_DIST
   ? pathToFileURL(path.resolve(process.env.CODEYUN_FRONTEND_DIST) + path.sep)
   : new URL('../dist/', import.meta.url)
 const manifest = JSON.parse(await readFile(new URL('.vite/manifest.json', dist), 'utf8'))
-const mainApp = 'src/startMainApp.ts'
+const mainApp = 'src/startReactNavigation.ts'
+const legacyDriver = 'src/startMainApp.ts'
 const feedbackMount = 'src/standard/attendance/feedback/mount.tsx'
 const accountMount = 'src/standard/account/mount.tsx'
 const forbiddenMount = 'src/standard/account/forbidden/mount.tsx'
@@ -18,7 +19,7 @@ const standaloneMounts = [feedbackMount, accountMount, forbiddenMount]
 
 test('lazy/shared chunks do not import the application boot entry for code or CSS', () => {
   const backwards = Object.entries(manifest).filter(([key, chunk]) => key !== 'index.html'
-    && chunk.imports?.some(dependency => dependency === 'index.html' || dependency === mainApp))
+    && chunk.imports?.some(dependency => dependency === 'index.html' || dependency === mainApp || dependency === legacyDriver))
   assert.deepEqual(backwards.map(([key]) => key), [], 'boot entry imports invalidate unrelated pages')
 })
 
@@ -38,19 +39,26 @@ function staticFiles(entries) {
   return files
 }
 
-const mainLayout = 'src/layout/MainLayout.ts'
+const legacyApp = 'src/layout/mountLegacyApp.ts'
 const home = 'src/standard/home/route.ts'
 const auth = 'src/standard/account/authRoutes.ts'
+const myAccount = 'src/standard/admin/my-account/route.tsx'
+const notesTrash = 'src/standard/notes/trash/route.tsx'
+const latexArchive = 'src/standard/author-contact/latexArchiveRoute.tsx'
+const mobileSms = 'src/standard/messaging/mobile-sms/route.tsx'
+const lights = 'src/standard/magic-craft/xor-matrix/route.tsx'
 // Rollup can emit the shared 403 screen as an unnamed chunk when both the
 // in-app view and the standalone entry use it. Follow the emitted graph.
 const forbiddenFiles = [...staticFiles([forbiddenMount])]
   .filter(file => !/react-runtime|bundle-helpers/.test(file))
 for (const page of [home, auth]) {
   test(`${page} keeps feature bundles outside its startup graph`, async () => {
-    const files = staticFiles(page === home ? ['index.html', mainApp, page, mainLayout] : ['index.html', mainApp, page])
-    const independentRoutes = page === auth ? [mainLayout, home] : [auth]
+    const files = staticFiles(['index.html', mainApp, page])
+    const independentRoutes = page === auth ? [home] : [auth]
     for (const feature of [
       ...independentRoutes,
+      legacyDriver,
+      legacyApp,
       'src/plugins/modules/project-graph/page.vue',
       'src/standard/library/workspace/page.vue',
       'src/standard/notes/components/NoteSheetWorkspace.vue',
@@ -59,6 +67,11 @@ for (const page of [home, auth]) {
       'src/standard/tools/units/route.ts',
       'src/standard/tools/password-generator/route.ts',
       'src/standard/admin/url-compatibility/route.ts',
+      myAccount,
+      notesTrash,
+      latexArchive,
+      mobileSms,
+      lights,
       ...standaloneMounts,
     ]) {
       assert.ok(manifest[feature], `Missing lazy feature: ${feature}`)
@@ -77,11 +90,11 @@ for (const page of [home, auth]) {
 for (const mount of standaloneMounts) {
   test(`${mount} loads React without the Vue application or other standalone pages`, () => {
     const files = staticFiles(['index.html', mount])
-    for (const entry of [mainApp, mainLayout, auth, ...standaloneMounts.filter(entry => entry !== mount)]) {
+    for (const entry of [mainApp, legacyDriver, legacyApp, auth, ...standaloneMounts.filter(entry => entry !== mount)]) {
       assert.ok(!files.has(manifest[entry].file), entry)
     }
     assert.ok([...files].some(file => /react-runtime/.test(file)))
-    for (const file of files) assert.doesNotMatch(file, /app-shared|page-registry|reactPage|MainLayout|(?:^|[/_-])vue(?:[-_.]|$)/i)
+    for (const file of files) assert.doesNotMatch(file, /app-shared|react-navigation-shared|page-catalog|reactPage|(?:^|[/_-])vue(?:[-_.]|$)/i)
   })
 }
 
@@ -93,11 +106,27 @@ test('React pages load independently of the Vue route renderer', () => {
     'src/standard/tools/units/route.ts',
     'src/standard/tools/password-generator/route.ts',
     'src/standard/admin/url-compatibility/route.ts',
+    myAccount,
+    notesTrash,
+    latexArchive,
+    mobileSms,
+    lights,
     auth,
     'src/standard/attendance/feedback/route.ts',
   ]) {
     for (const file of staticFiles([entry])) {
-      assert.doesNotMatch(file, /app-shared|page-registry|reactPage|MainLayout|(?:^|[/_-])vue(?:[-_.]|$)/i, entry)
+      assert.notEqual(file, manifest[legacyApp].file, entry)
+      assert.doesNotMatch(file, /app-shared|vue-route-registry|reactPage|(?:^|[/_-])vue(?:[-_.]|$)/i, entry)
     }
+  }
+})
+
+test('native navigation starts without the legacy driver, Vue runtime, or Pinia', async () => {
+  const files = staticFiles(['index.html', mainApp])
+  for (const file of files) {
+    assert.doesNotMatch(file, /app-shared|startMainApp|mountLegacyApp|pinia|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)/i)
+    if (!file.endsWith('.js')) continue
+    const code = await readFile(new URL(file, dist), 'utf8')
+    assert.doesNotMatch(code, /__VUE_DEVTOOLS_GLOBAL_HOOK__|__VUE_INSTANCE_SETTERS__|__VUE_ROUTER_DEVTOOLS__/, file)
   }
 })

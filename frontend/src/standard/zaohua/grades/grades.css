@@ -1,0 +1,45 @@
+.grade-reference-page {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  padding: var(--zaohua-page-padding);
+  overflow: auto;
+  color: #272b2f;
+  background: #f6f7f5;
+}
+.grade-reference-page header { margin-bottom: 8px; }
+.grade-reference-page h1 { margin: 0; font-size: var(--zaohua-title-size); }
+.grade-reference-page header p { margin: 3px 0 0; color: #6c7379; }
+.grade-reference-scroll { max-width: 100%; overflow-x: auto; }
+.grade-reference-scroll table {
+  width: max-content;
+  min-width: 620px;
+  border-collapse: collapse;
+  background: #fff;
+}
+.grade-reference-scroll :is(th, td) {
+  box-sizing: border-box;
+  height: var(--zaohua-row-height);
+  padding: 4px 10px;
+  border-bottom: 1px solid #e5e8e5;
+  text-align: left;
+  white-space: nowrap;
+}
+.grade-reference-scroll thead th {
+  height: var(--zaohua-header-height);
+  color: #555d61;
+  background: #eef1ee;
+  font-size: 13px;
+  font-weight: 600;
+}
+.grade-reference-scroll tbody tr { border-left: 4px solid var(--tier-color); }
+.grade-reference-scroll tbody tr:hover { background: #f8faf7; }
+.grade-reference-scroll tbody th { color: var(--tier-color); font-variant-numeric: tabular-nums; }
+.grade-reference-scroll strong { font-weight: 600; }
+.grade-reference-scroll td span { margin-left: 6px; color: #737a7e; }
+.grade-reference-footnote { margin: 8px 0 0; color: #747b7f; font-size: 13px; }
+
+@media (max-width: 760px) {
+  .grade-reference-page { padding: 14px; }
+  .grade-reference-scroll :is(th, td) { padding-inline: 13px; }
+}

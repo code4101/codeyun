@@ -55,12 +55,13 @@ export interface MobileSmsListParams {
 
 export const fetchMobileSmsMessages = async (
   params: MobileSmsListParams = {},
+  signal?: AbortSignal,
 ): Promise<MobileSmsListResponse> => {
-  const response = await api.get('/mobile-sms/messages', { params })
+  const response = await api.get('/mobile-sms/messages', { params, signal })
   return response.data
 }
 
-export const fetchMobileSmsStats = async (): Promise<MobileSmsStatsResponse> => {
-  const response = await api.get('/mobile-sms/stats')
+export const fetchMobileSmsStats = async (signal?: AbortSignal): Promise<MobileSmsStatsResponse> => {
+  const response = await api.get('/mobile-sms/stats', { signal })
   return response.data
 }

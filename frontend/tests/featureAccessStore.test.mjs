@@ -8,7 +8,8 @@ import { build } from 'esbuild'
 test('superusers honor effective feature decisions instead of bypassing them', async () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
   const compiled = await build({
-    entryPoints: [path.join(root, 'src/store/featureAccessStore.ts')],
+    stdin: { contents: `export * from './src/store/featureAccessStore';
+      export { createFeatureAccessSession } from './src/features/access/featureAccessSession'`, resolveDir: root },
     bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external',
     plugins: [{ name: 'api-stubs', setup(builder) {
       builder.onResolve({ filter: /^@\// }, args => ({ path: args.path, namespace: 'stub' }))
@@ -20,11 +21,20 @@ test('superusers honor effective feature decisions instead of bypassing them', a
   const require = createRequire(path.join(root, 'package.json'))
   const module = { exports: {} }
   new Function('require', 'module', 'exports', compiled.outputFiles[0].text)(require, module, module.exports)
-  const store = module.exports.useFeatureAccessStore(require('pinia').createPinia())
-  await store.ensureVerified()
+  const { createFeatureAccessSession, featureAccessSessionKey, useFeatureAccessStore } = module.exports
+  const session = createFeatureAccessSession(null)
+  const pinia = require('pinia').createPinia()
+  const app = require('vue').createSSRApp({})
+  app.provide(featureAccessSessionKey, session)
+  app.use(pinia)
+  const store = useFeatureAccessStore(pinia)
+  await session.ensureVerified()
+  assert.equal(store.isVerified, true)
   assert.equal(store.isAllowed('home'), true)
   assert.equal(store.isAllowed('legacy'), false)
   assert.equal(store.isAllowed('unknown'), false)
+  store.$dispose()
+  assert.equal(session.getSnapshot().verified, true)
 })
 
 test('account switches isolate pending contexts and cached roles', async t => {

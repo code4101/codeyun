@@ -4,7 +4,8 @@ import type {
   FeatureDirectoryMenuItemDefinition,
   FeaturePermissionTreeNode,
 } from './permissionRegistryTypes'
-import { pageRegistry } from '@/router/pageRegistry'
+import { pageRegistry } from '@/router/appPageCatalog'
+import { accountMenuPath } from '@/features/account/navigationPreferences'
 import { isIPad } from '@/utils/ipad'
 
 import type { AppDirectoryNode } from './directoryTree'
@@ -77,4 +78,15 @@ export function buildVisibleAppDirectory(context: AppDirectoryVisibilityContext)
   return buildPermissionRegistryTree(context.layout)
     .map((node) => projectVisibleNode(node, context))
     .filter((node): node is AppDirectoryNode => node !== null)
+}
+
+/** Apply account preferences to nodes already projected through site visibility and access rules. */
+export function filterPersonalNavigation(nodes: AppDirectoryNode[], hidden: Record<string, string>): AppDirectoryNode[] {
+  const hasHidden = (key: string) => Object.prototype.hasOwnProperty.call(hidden, key)
+  return nodes.flatMap(node => {
+    if (hasHidden(`node:${node.key}`)) return []
+    const menuItems = node.menuItems.filter(item => item.path === accountMenuPath || !hasHidden(`path:${item.path}`))
+    const children = filterPersonalNavigation(node.children, hidden)
+    return menuItems.length || children.length ? [{ ...node, menuItems, children }] : []
+  })
 }
