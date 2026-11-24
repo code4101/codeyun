@@ -129,4 +129,35 @@ def save_note(
             client_instance_id=note_in.client_instance_id,
             source_kind="user",
         )
+    _trigger_anchor_jobs_after_save(response_note, session)
     return _serialize_note_read(response_note, current_user)
+
+
+def _trigger_anchor_jobs_after_save(note: NoteNode, session: Session) -> None:
+    """Fire-and-forget anchor background jobs based on the note's new weight."""
+    try:
+        from backend.core.notes.anchor_category import (
+            enqueue_anchor_color_generation,
+            enqueue_anchor_sweep,
+            enqueue_anchor_category_assign,
+            register_anchor_as_category,
+            ANCHOR_RGB_FIELD,
+            ANCHOR_CATEGORY_KEY_FIELD,
+            _get_custom_field,
+        )
+        db_bind = session.get_bind()
+        w = int(note.weight or 0)
+        if w >= 2:
+            # Register self as palette entry synchronously (fast, no AI call).
+            register_anchor_as_category(session, note)
+            session.commit()
+            # Generate AI color if not already present.
+            if _get_custom_field(note, ANCHOR_RGB_FIELD) is None:
+                enqueue_anchor_color_generation(str(note.id), db_bind)
+            # Sweep nearby unmatched weight==1 notes.
+            enqueue_anchor_sweep(str(note.id), int(note.user_id), db_bind)
+        elif w == 1:
+            if _get_custom_field(note, ANCHOR_CATEGORY_KEY_FIELD) is None:
+                enqueue_anchor_category_assign(str(note.id), int(note.user_id), db_bind)
+    except Exception:
+        pass  # anchor jobs are best-effort; never block the HTTP response

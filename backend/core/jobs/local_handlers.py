@@ -7,6 +7,12 @@ def run_video_study_import(context, payload):
                                  progress=lambda message: context.heartbeat(message=message))
 
 
+def run_video_study_batch_import(context, payload):
+    from backend.core.video.bilibili_catalog import BilibiliImportScope, import_bilibili_scope
+    return import_bilibili_scope(BilibiliImportScope.model_validate(payload),
+                                progress=lambda message: context.heartbeat(message=message))
+
+
 def run_video_study_subscriptions(context, payload):
     from backend.core.video.subscriptions import check_subscriptions
     return check_subscriptions(progress=lambda message: context.heartbeat(message=message))
@@ -36,6 +42,7 @@ from backend.core.jobs.local_runtime import (
 )
 from backend.core.jobs.resource_keys import device_media_list_resource_key
 from backend.core.resources.sealed_docs import SEALED_DOCS_CLEANUP_JOB_TYPE
+from backend.core.video.bilibili_catalog import BATCH_JOB as VIDEO_STUDY_BATCH_JOB
 
 
 def run_storage_relocation(context: LocalJobContext, payload: dict[str, Any]) -> dict[str, Any]:
@@ -1103,6 +1110,9 @@ register_local_job(
 register_local_job(LocalJobSpec(job_type='video_study_import', title='导入 B 站视频',
                                 handler=run_video_study_import, resource_key=lambda p: 'video-study-import:' + p['video_id'],
                                 cancellable=False))
+
+register_local_job(LocalJobSpec(job_type=VIDEO_STUDY_BATCH_JOB, title='批量导入 B 站视频',
+                                handler=run_video_study_batch_import, cancellable=False))
 
 register_local_job(LocalJobSpec(job_type='video_study_punctuation', title='整理字幕标点',
     handler=run_video_study_punctuation, resource_key=lambda p: 'video-punctuation:' + p['video_id'],

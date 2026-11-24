@@ -1805,7 +1805,7 @@ def _try_execute_note_calendar_summary_sql_scan(
             for node in nodes:
                 # 进度已由序列化器计算成独立字段；仅保留代表节点排序需要的来源类别。
                 node["custom_fields"] = [field for field in node.get("custom_fields", [])
-                    if field and field[0] in {"source_kind", "__completion_progress_expr"}]
+                    if field and field[0] in {"source_kind", "__completion_progress_expr", "__anchor_rgb"}]
                 node.pop("history", None)
         if request.include_flat_nodes:
             for node in nodes:
@@ -2567,6 +2567,8 @@ def create_note(
     session.add(db_note)
     session.commit()
     session.refresh(db_note)
+    from backend.core.notes.management import _trigger_anchor_jobs_after_save
+    _trigger_anchor_jobs_after_save(db_note, session)
     return _serialize_note_read(db_note, current_user)
 
 

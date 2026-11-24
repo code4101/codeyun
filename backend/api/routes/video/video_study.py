@@ -1,5 +1,6 @@
 """Authenticated study metadata and bounded, video-scoped streaming tickets."""
 from datetime import timedelta
+from hashlib import sha256
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -11,13 +12,14 @@ from backend.core.access.auth import (
     ALGORITHM, SECRET_KEY, create_access_token, get_current_user_from_token,
 )
 from backend.core.video.study import list_studies, load_study, study_media_path
+from backend.core.video.bilibili_catalog import BATCH_JOB, BilibiliImportScope
 
 router = APIRouter()
 
 
 @router.get("")
 def resources(user=Depends(get_current_user_from_token)):
-    return {"items": list_studies()}
+    return {"items": [{key: value for key, value in item.items() if key != 'parent'} for item in list_studies()]}
 
 
 class UploaderSubscription(BaseModel):
@@ -72,7 +74,8 @@ class SubtitleEdits(BaseModel):
 
 class SubtitleCommand(BaseModel):
     action: Literal['set_block_text', 'set_cue_text', 'split_block', 'join_blocks',
-                    'move_block', 'set_block_kind', 'reset_blocks']
+                    'move_block', 'set_block_kind', 'reset_blocks',
+                    'insert_markdown', 'set_markdown', 'delete_markdown']
     block_id: str = Field('', max_length=80)
     cue_id: str = Field('', max_length=80)
     target_block_id: str = Field('', max_length=80)
@@ -190,8 +193,22 @@ def import_video(body: VideoImport, user=Depends(get_current_user_from_token)):
 def import_status(run_id: str, user=Depends(get_current_user_from_token)):
     from backend.core.jobs.local_runtime import get_local_job_run, serialize_local_job_run
     run = get_local_job_run(run_id)
-    if not run or run.user_id != user.id or run.job_type != 'video_study_import':
+    if not run or run.user_id != user.id or run.job_type not in {'video_study_import', BATCH_JOB}:
         raise HTTPException(404, '导入任务不存在')
+    return serialize_local_job_run(run)
+
+
+@router.post('/batch-imports')
+def batch_import_videos(body: BilibiliImportScope, user=Depends(get_current_user_from_token)):
+    from backend.core.jobs.local_runtime import submit_local_job_once, serialize_local_job_run
+    from backend.core.video.library import library_group
+
+    if body.parent is not None and body.parent not in {f['id'] for f in library_group('bilibili')['folders']}:
+        raise HTTPException(422, '目标目录不存在')
+    digest = sha256(body.model_dump_json(exclude={'collection_seed'}).encode()).hexdigest()
+    key = f'video-study-batch:{user.id}:{digest}'
+    run, _ = submit_local_job_once(job_type=BATCH_JOB, payload=body.model_dump(), user_id=user.id,
+                                   resource_key=key, dedup_key=key)
     return serialize_local_job_run(run)
 
 

@@ -7,6 +7,7 @@ export interface ResourceBucket {
 }
 
 export type ResourceGroupPath = readonly (readonly [level: string, bucket: string | null])[]
+export type ResourceSortOrder = 'asc' | 'desc'
 
 export interface ResourceGroupingLevel<Item> {
   id: string
@@ -28,20 +29,23 @@ export function groupResourceNodes<Item>(items: readonly Item[], options: {
   scope: string | null
   levels: readonly ResourceGroupingLevel<Item>[]
   viewAt: (path: ResourceGroupPath) => string
+  orderAt?: (path: ResourceGroupPath) => ResourceSortOrder
   toNode: (item: Item) => ResourceNode
   query: string
   matches: (item: Item, query: string) => boolean
   isExpanded: (id: string) => boolean
-  compare?: (first: Item, second: Item) => number
+  compare?: (first: Item, second: Item, order: ResourceSortOrder) => number
   onGroup?: (id: string, path: ResourceGroupPath) => void
 }): ResourceNode[] {
-  const { scope, levels, viewAt, toNode, query, matches, isExpanded, compare, onGroup } = options
+  const { scope, levels, viewAt, orderAt, toNode, query, matches, isExpanded, compare, onGroup } = options
   function build(rows: readonly Item[], path: ResourceGroupPath, showAll: boolean): ResourceNode[] {
     const selected = viewAt(path)
+    const order = orderAt?.(path) ?? 'asc'
+    const direction = order === 'desc' ? -1 : 1
     const level = groupingOptions(levels, path).find(option => option.id === selected)
     if (!level) {
       const visible = rows.filter(item => showAll || matches(item, query))
-      if (compare) visible.sort(compare)
+      if (compare) visible.sort((first, second) => compare(first, second, order))
       return visible.map(item => {
         const node = toNode(item)
         return path.length ? { ...node, resourceId: node.id, id: `__grouped-resource__:${JSON.stringify([scope, path, node.id])}` } : node
@@ -61,8 +65,8 @@ export function groupResourceNodes<Item>(items: readonly Item[], options: {
       }
     }
     return [...buckets.values()].sort((first, second) => Number(!first.bucket) - Number(!second.bucket)
-      || (first.bucket?.order ?? 0) - (second.bucket?.order ?? 0)
-      || (first.bucket?.label ?? '').localeCompare(second.bucket?.label ?? '', 'zh-CN', { numeric: true }))
+      || direction * ((first.bucket?.order ?? 0) - (second.bucket?.order ?? 0)
+        || (first.bucket?.label ?? '').localeCompare(second.bucket?.label ?? '', 'zh-CN', { numeric: true })))
       .flatMap(({ bucket, rows }): ResourceNode[] => {
         const name = bucket?.label ?? level.missingLabel ?? '未分组'
         const nextPath: ResourceGroupPath = [...path, [level.id, bucket?.key ?? null]]

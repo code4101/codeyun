@@ -55,8 +55,8 @@ export interface FeatureAccessContext {
   effective_keys: string[]
 }
 
-export const fetchAccessContext = async (): Promise<FeatureAccessContext> => {
-  const response = await api.get('/access/context')
+export const fetchAccessContext = async (timeout?: number): Promise<FeatureAccessContext> => {
+  const response = await api.get('/access/context', { timeout })
   return response.data
 }
 

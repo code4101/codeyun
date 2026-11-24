@@ -98,4 +98,43 @@ test('account switches isolate pending contexts and cached roles', async () => {
   requests[3]({ subject: { is_authenticated: false, is_superuser: false }, flat_items: {} })
   await anonymousRequest
   assert.equal(store.context.subject.is_authenticated, false)
+
+  user.token = 'member'
+  const cached = { ...member, navigation_revision: 'v3', subject: { ...member.subject, user_id: 7 } }
+  store.applyContext(cached, user.token, false)
+  const initialRevisionCount = revisions.length
+  const verification = store.ensureVerified()
+  const sharedVerification = store.ensureVerified()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(revisions.length, initialRevisionCount + 1)
+  revisions.at(-1).reject(Object.assign(new Error('timeout'), { code: 'ECONNABORTED' }))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(revisions.length, initialRevisionCount + 2)
+  assert.equal(store.isVerified, false)
+  assert.equal(store.isVerificationPending, true)
+  revisions.at(-1).resolve({ revision: 'v3', user_id: 7 })
+  await Promise.all([verification, sharedVerification])
+  assert.equal(store.isVerified, true)
+  assert.equal(store.isVerificationPending, false)
+
+  store.applyContext(cached, user.token, false)
+  const unavailable = store.ensureVerified()
+  const networkError = Object.assign(new Error('gateway unavailable'), { response: { status: 502 } })
+  await new Promise(resolve => setImmediate(resolve))
+  revisions.at(-1).reject(networkError)
+  await new Promise(resolve => setImmediate(resolve))
+  revisions.at(-1).reject(networkError)
+  await assert.rejects(unavailable, /gateway unavailable/)
+  assert.equal(revisions.length, initialRevisionCount + 4)
+  assert.equal(store.isVerified, false)
+  assert.equal(store.isVerificationPending, false)
+  assert.ok(store.error)
+
+  const denied = store.ensureVerified()
+  await new Promise(resolve => setImmediate(resolve))
+  revisions.at(-1).reject(Object.assign(new Error('forbidden'), { response: { status: 403 } }))
+  await assert.rejects(denied, /forbidden/)
+  assert.equal(revisions.length, initialRevisionCount + 5)
+  assert.equal(store.context, null)
+  assert.equal(store.isVerificationPending, false)
 })

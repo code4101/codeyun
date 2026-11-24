@@ -1684,7 +1684,12 @@ const getNoteRenderMeta = (note: NoteNode): NoteRenderMeta => {
   const level = getCalendarWeightStyleLevel(Number(rawNote.weight ?? 0), weightStyleStart.value);
   const meta: NoteRenderMeta = {
     signature,
-    visual: getCalendarWeightVisual(level, theme && !theme.colorless ? theme.baseColor : undefined),
+    visual: getCalendarWeightVisual(
+      level,
+      theme && !theme.colorless ? theme.baseColor : undefined,
+      Number(rawNote.weight ?? 0),
+      rawNote.custom_fields ?? null,
+    ),
     progress,
   };
   noteRenderMetaCache.set(key, meta);

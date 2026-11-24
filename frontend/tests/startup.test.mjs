@@ -32,7 +32,7 @@ async function loadRouter({ access } = {}) {
         }))
       }
       builder.onLoad({ filter: /\.vue$/ }, async ({ path: file }) => {
-        if (access && [path.join(root, 'src/App.vue'), path.join(root, 'src/standard/account/forbidden/page.vue')].includes(file)) {
+        if (access && [path.join(root, 'src/App.vue'), path.join(root, 'src/components/AppLoadingElapsed.vue'), path.join(root, 'src/standard/account/forbidden/page.vue')].includes(file)) {
           const { descriptor } = parse(await readFile(file, 'utf8'), { filename: file })
           return { contents: compileScript(descriptor, { id: file, inlineTemplate: true }).content, loader: 'ts' }
         }
@@ -276,6 +276,11 @@ test('admin page downloads once in parallel with permission verification and fai
       app.component('el-button', { template: '<button><slot /></button>' })
       return renderToString(app)
     }
+    access.feature.isVerificationPending = true
+    const retrying = await render()
+    assert.match(retrying, /正在重试权限检查/)
+    assert.doesNotMatch(retrying, /暂时无法确认页面访问权限|admin-page/)
+    access.feature.isVerificationPending = false
     assert.match(await render(), /暂时无法确认页面访问权限/)
     assert.deepEqual(access.mounted, [])
     access.feature.isVerified = true

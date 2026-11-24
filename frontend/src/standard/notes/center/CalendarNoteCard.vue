@@ -49,7 +49,7 @@ function showClippedTitle(event: MouseEvent) {
 
 <style scoped>
 .calendar-note-card {
-  --note-progress-stroke: 2px;
+  --note-progress-stroke: 1px;
   position: relative;
   isolation: isolate;
   box-sizing: border-box;

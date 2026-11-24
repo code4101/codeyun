@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import api from '@/api'
+import PlateEditor from '@/components/PlateEditor.vue'
+import MarkdownRenderer from '@/components/rich-text/MarkdownRenderer.vue'
 import type { Segment } from './transcriptParagraphs'
 import { seekFragments } from './seekFragments'
 import { transcriptSearch } from './transcriptSearch'
@@ -8,7 +11,9 @@ import type { Keyframe } from './useVideoKeyframes'
 
 type Cue = { id: string; start: number; end: number }
 type Block = { id: string; kind: 'paragraph' | 'heading'; cueIds: string[] }
-type SubtitleDocument = { schema: string; sourceDigest: string; cues: Cue[]; blocks: Block[] }
+type MarkdownBlock = { id: string; kind: 'markdown'; cueIds: []; text: string }
+type DraftCell = { id: string; kind: 'draft' }
+type SubtitleDocument = { schema: string; sourceDigest: string; cues: Cue[]; blocks: (Block | MarkdownBlock)[] }
 type BlockPart = Segment & { cueId: string; index: number }
 type BlockView = Block & { number: number; start: number; end: number; parts: BlockPart[]; text: string; chunks: ReturnType<typeof transcriptSearch>; frames: Keyframe[] }
 type SubtitleCommand =
@@ -16,8 +21,9 @@ type SubtitleCommand =
   | { action: 'set_cue_text'; cue_id: string; text: string }
   | { action: 'split_block'; block_id: string; cue_id: string; text: string }
   | { action: 'join_blocks'; block_id: string; target_block_id: string; text: string }
-  | { action: 'move_block'; block_id: string; before_block_id: string | null }
-  | { action: 'set_block_kind'; block_id: string; kind: 'paragraph' | 'heading' }
+  | { action: 'insert_markdown'; before_block_id: string | null; text: string }
+  | { action: 'set_markdown'; block_id: string; text: string }
+  | { action: 'delete_markdown'; block_id: string }
 
 const props = defineProps<{ videoId: string; segments: Segment[]; subtitleStatus?: string; currentSentence: number; currentFragment: number; frames?: Keyframe[]; editable?: boolean; active?: boolean }>()
 const emit = defineEmits<{ seek: [number]; deleteFrame: [Keyframe] }>()
@@ -28,7 +34,11 @@ const loaded = ref(false), saving = ref(false)
 const rows = ref<HTMLElement>()
 const editing = ref(-1), draft = ref('')
 const editingBlock = ref(''), blockDraft = ref('')
-const dragBlockId = ref('')
+const noteDraft = ref<{ id?: string; before: string | null; text: string }>()
+const noteEditor = ref<InstanceType<typeof PlateEditor>>()
+function bindNoteEditor(editor: unknown) { noteEditor.value = (editor ?? undefined) as typeof noteEditor.value }
+const noteBusy = ref(false)
+const showGaps = computed(() => props.editable && loaded.value && !query.value.trim())
 let blockSaveTimer: ReturnType<typeof setTimeout> | undefined
 let commandChain: Promise<unknown> = Promise.resolve()
 
@@ -42,7 +52,7 @@ function cueSeparator(parts: BlockPart[], index: number) {
 }
 const blockViews = computed<BlockView[]>(() => {
   if (!document.value) return []
-  const view = document.value.blocks.map((block, index) => {
+  const view = document.value.blocks.filter((block): block is Block => block.kind !== 'markdown').map((block, index) => {
     const parts = block.cueIds.flatMap(cueId => {
       const index = cueIndex.value.get(cueId)
       if (index === undefined) return []
@@ -68,6 +78,20 @@ const blockViews = computed<BlockView[]>(() => {
   return view
 })
 const visible = computed(() => blockViews.value.filter(block => !query.value.trim() || block.chunks.some(chunks => chunks.some(chunk => chunk.match))))
+const cells = computed<(BlockView | MarkdownBlock | DraftCell)[]>(() => {
+  if (query.value.trim()) return visible.value
+  const speech = new Map(blockViews.value.map(block => [block.id, block]))
+  const cells: (BlockView | MarkdownBlock | DraftCell)[] = (document.value?.blocks ?? []).flatMap<BlockView | MarkdownBlock>(block => {
+    if (block.kind === 'markdown') return [block]
+    const view = speech.get(block.id)
+    return view ? [view] : []
+  })
+  if (noteDraft.value) {
+    const index = cells.findIndex(cell => cell.id === noteDraft.value?.before)
+    cells.splice(index < 0 ? cells.length : index, 0, { id: 'markdown-draft', kind: 'draft' })
+  }
+  return cells
+})
 
 async function applyPayload(data: { revision: number; segments: Segment[]; document: SubtitleDocument }) {
   revision.value = data.revision
@@ -90,16 +114,18 @@ async function load() {
 }
 
 function enqueue(command: SubtitleCommand) {
+  const videoId = props.videoId
   const run = commandChain.then(async () => {
+    if (videoId !== props.videoId) return
     saving.value = true; error.value = ''; status.value = '保存中…'
     try {
-      const { data } = await api.post(`/video-study/${props.videoId}/my-subtitles/commands`, {
+      const { data } = await api.post(`/video-study/${videoId}/my-subtitles/commands`, {
         revision: revision.value, command,
       })
-      await applyPayload(data); status.value = '已保存'
+      if (videoId === props.videoId) { await applyPayload(data); status.value = '已保存' }
       return data
     } catch (e: any) {
-      error.value = e.response?.data?.detail || '保存失败，修改仍保留在当前窗口'; status.value = ''
+      if (videoId === props.videoId) { error.value = e.response?.data?.detail || '保存失败，修改仍保留在当前窗口'; status.value = '' }
       throw e
     } finally {
       saving.value = false
@@ -158,12 +184,13 @@ async function commitSentence() {
   }
 }
 
-function blockById(id: string) { return document.value?.blocks.find(block => block.id === id) }
+function blockById(id: string) { return blockViews.value.find(block => block.id === id) }
 function blockText(id: string) { return blockViews.value.find(block => block.id === id)?.text || '' }
 function previousBlock(id: string) {
   const blocks = document.value?.blocks || []
   const index = blocks.findIndex(block => block.id === id)
-  return index > 0 ? blocks[index - 1] : undefined
+  const previous = index > 0 ? blocks[index - 1] : undefined
+  return previous?.kind === 'markdown' ? undefined : previous
 }
 function cueBoundaryForCaret(block: Block, caret: number) {
   let offset = 0
@@ -238,20 +265,40 @@ async function blockKeydown(event: KeyboardEvent) {
     } catch { /* Keep the draft open after a validation/save failure. */ }
   }
 }
-async function toggleKind(block: Block) {
-  await enqueue({ action: 'set_block_kind', block_id: block.id, kind: block.kind === 'heading' ? 'paragraph' : 'heading' })
+function editNote(before: string | null, note?: MarkdownBlock) {
+  if (!showGaps.value || noteDraft.value) return
+  stopFollowing()
+  noteDraft.value = { id: note?.id, before, text: note?.text ?? '' }
 }
-function dragStart(event: DragEvent, blockId: string) {
-  dragBlockId.value = blockId
-  if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', blockId) }
-}
-async function dropBefore(event: DragEvent, beforeId: string | null) {
-  event.preventDefault()
-  const blockId = dragBlockId.value || event.dataTransfer?.getData('text/plain') || ''
-  dragBlockId.value = ''
-  if (!blockId || blockId === beforeId) return
-  try { await enqueue({ action: 'move_block', block_id: blockId, before_block_id: beforeId }) }
-  catch { /* The current order remains visible and the error is shown above. */ }
+function cancelNote() { if (!noteBusy.value) noteDraft.value = undefined }
+async function finishNote(remove = false) {
+  const draft = noteDraft.value
+  if (!draft || noteBusy.value) return
+  noteBusy.value = true
+  try {
+    if (remove) {
+      if (!draft.id) return
+      try { await ElMessageBox.confirm('删除这块 Markdown？', '删除 Markdown', { type: 'warning' }) }
+      catch { return }
+      if (draft !== noteDraft.value) return
+      await enqueue({ action: 'delete_markdown', block_id: draft.id })
+    } else {
+      const editor = noteEditor.value
+      await editor?.flush()
+      if (draft !== noteDraft.value) return
+      const text = editor?.snapshotMarkdown() ?? draft.text
+      if (text.trim()) {
+        if (draft.id) await enqueue({ action: 'set_markdown', block_id: draft.id, text })
+        else await enqueue({ action: 'insert_markdown', before_block_id: draft.before, text })
+      } else if (draft.id) {
+        error.value = 'Markdown 内容为空；要移除整块，请使用删除。'
+        return
+      }
+    }
+    if (draft === noteDraft.value) noteDraft.value = undefined
+  } catch {
+    if (draft === noteDraft.value && !error.value) error.value = 'Markdown 保存失败，草稿仍保留。'
+  } finally { noteBusy.value = false }
 }
 
 const frameMenu = ref<{ frame: Keyframe; x: number; y: number }>()
@@ -296,7 +343,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('wheel', closeFrameMenu, true)
   window.removeEventListener('touchmove', closeFrameMenu, true)
 })
-watch(() => props.videoId, () => { closeFrameMenu(); void load() })
+watch(() => props.videoId, () => { closeFrameMenu(); noteDraft.value = undefined; void load() })
 watch(() => props.segments.length, (size, previous) => { if (size && !previous && props.editable) void load() })
 watch([() => props.currentSentence, () => props.currentFragment, () => props.active], () => { if (follow.value && !query.value && props.active !== false) void scroll() })
 watch(query, () => { if (rows.value) rows.value.scrollTop = 0 })
@@ -304,18 +351,25 @@ watch(query, () => { if (rows.value) rows.value.scrollTop = 0 })
 
 <template>
   <section class="transcript-tool">
-    <div class="toolbar"><input v-model="query" type="search" placeholder="搜索字幕…" aria-label="搜索字幕"></div>
+    <div class="toolbar"><input v-model="query" :disabled="!!noteDraft" type="search" placeholder="搜索字幕…" aria-label="搜索字幕"></div>
     <div class="toolbar"><small><span v-if="blockViews.length">{{ blockViews.length }} 段 · </span>{{ editable ? '双击段落连续编辑 · 右键句子单句编辑' : '点击片段定位播放' }} {{ status }}</small><button @click="resumeFollowing">{{ follow ? '跟随播放中' : '回到播放位置' }}</button></div>
     <p v-if="error" role="alert">{{ error }} <button @click="load">重新加载</button></p>
     <div ref="rows" class="rows" @wheel.passive="stopFollowing" @touchstart.passive="stopFollowing" @pointerdown.self="stopFollowing" @selectstart="stopFollowing">
-      <div v-for="s in visible" :key="s.id" :data-index="s.number - 1" class="subtitle-row" :class="{ 'is-heading': s.kind === 'heading', 'is-drop-target': dragBlockId && dragBlockId !== s.id }" @dragover.prevent @drop.prevent="dropBefore($event, s.id)">
+      <template v-for="s in cells" :key="s.id">
+      <button v-if="showGaps && s.kind !== 'draft'" :disabled="!!noteDraft" class="cell-gap" aria-label="在此插入 Markdown" @click="editNote(s.id)"><span>＋ Markdown</span></button>
+      <template v-if="s.kind === 'draft'">
+        <div v-if="noteDraft" class="markdown-cell note-editor" @keydown.esc.stop="cancelNote">
+          <PlateEditor :ref="bindNoteEditor" v-model="noteDraft.text" markdown auto-focus hide-toolbar @save="finishNote()" @cancel="cancelNote" />
+          <div class="note-actions"><button :disabled="noteBusy" @click="finishNote()">完成</button><button :disabled="noteBusy" @click="cancelNote">取消</button><button v-if="noteDraft.id" :disabled="noteBusy" @click="finishNote(true)">删除</button></div>
+        </div>
+      </template>
+      <div v-else-if="s.kind === 'markdown'" v-show="noteDraft?.id !== s.id" class="markdown-cell" @dblclick="editNote(s.id, s)" @keydown.enter.self.prevent="editNote(s.id, s)" :tabindex="editable ? 0 : undefined">
+        <MarkdownRenderer :markdown="s.text" />
+      </div>
+      <div v-else :data-index="s.number - 1" class="subtitle-row">
         <div class="paragraph-meta">
-          <button class="block-handle" draggable="true" :aria-label="`拖动第 ${s.number} 段`" title="拖动段落" @dragstart="dragStart($event, s.id)" @dragend="dragBlockId = ''">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5" cy="4" r="1.2"/><circle cx="11" cy="4" r="1.2"/><circle cx="5" cy="8" r="1.2"/><circle cx="11" cy="8" r="1.2"/><circle cx="5" cy="12" r="1.2"/><circle cx="11" cy="12" r="1.2"/></svg>
-          </button>
           <span class="paragraph-number">第 {{ s.number }} 段</span>
           <button class="time" :aria-label="`跳转到 ${stamp(s.start)}`" @click="follow = true; emit('seek', s.start)">{{ stamp(s.start) }}</button>
-          <button class="block-kind" :aria-label="s.kind === 'heading' ? '设为正文段落' : '设为小标题'" :title="s.kind === 'heading' ? '设为正文' : '设为小标题'" @click="toggleKind(s)">{{ s.kind === 'heading' ? '¶' : 'H' }}</button>
         </div>
         <div class="paragraph-text" @dblclick.stop="startBlockEdit(s.id)">
           <textarea v-if="editingBlock === s.id" class="block-editor" :value="blockDraft" rows="4" aria-label="编辑字幕段落" @input="onBlockInput" @blur="finishBlockEdit(s.id)" @keydown="blockKeydown" />
@@ -331,7 +385,8 @@ watch(query, () => { if (rows.value) rows.value.scrollTop = 0 })
           </template>
         </div>
       </div>
-      <div v-if="dragBlockId" class="drop-tail" @dragover.prevent @drop.prevent="dropBefore($event, null)">移到这里，放到最后</div>
+      </template>
+      <button v-if="showGaps" :disabled="!!noteDraft" class="cell-gap" aria-label="在文末插入 Markdown" @click="editNote(null)"><span>＋ Markdown</span></button>
       <p v-if="!visible.length">{{ segments.length ? (query.trim() ? '没有匹配的字幕' : '字幕段落为空') : subtitleStatus === 'failed' ? '字幕暂未获取成功，可继续播放；重新导入此视频可重试' : '字幕后台补齐中，可先播放视频' }}</p>
     </div>
     <Teleport to="body">
@@ -345,5 +400,9 @@ watch(query, () => { if (rows.value) rows.value.scrollTop = 0 })
 <style scoped>
 .frame-context-menu{position:fixed;z-index:10000;width:max-content;max-width:calc(100vw - 8px);box-sizing:border-box;padding:4px;border:1px solid var(--reader-border,#dce1e8);border-radius:5px;background:var(--reader-content,#fff);color:var(--reader-text,#273447);box-shadow:0 4px 16px #0002;font-size:13px}.frame-context-menu button{display:block;white-space:nowrap;padding:6px 12px;color:inherit}.frame-context-menu button:hover,.frame-context-menu button:focus-visible{background:var(--reader-hover,#edf2fa);outline:none}
 .transcript-frame{margin:10px 0 4px;max-width:420px}.frame-image{display:block;position:relative;width:100%;padding:0;overflow:hidden;border-radius:4px;background:#101418}.frame-image img{display:block;width:100%;height:auto}.frame-image span{position:absolute;right:6px;bottom:5px;padding:1px 5px;border-radius:3px;background:#000b;color:#fff;font:11px/1.6 sans-serif;font-variant-numeric:tabular-nums}.frame-image:focus-visible{outline:2px solid var(--reader-link);outline-offset:2px}
-.transcript-tool{display:flex;flex-direction:column;flex:1;min-height:0;height:100%;color:var(--reader-text)}.toolbar{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:12px}.toolbar small{flex:1;color:var(--reader-muted)}input{flex:1;min-width:0;padding:6px;border:1px solid var(--reader-border);background:var(--reader-content);color:inherit}button{border:0;background:transparent;color:var(--reader-link,#46746e);cursor:pointer;font:inherit}.rows{position:relative;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:4px}.subtitle-row{display:flex;align-items:baseline;gap:10px;padding:12px 9px;line-height:1.95;font-size:14px;border-top:1px solid transparent}.subtitle-row.is-drop-target{border-top-color:var(--reader-link,#46746e)}.subtitle-row.is-heading .paragraph-text{font-size:18px;font-weight:650;line-height:1.65}.paragraph-meta{flex:none;display:flex;flex-direction:column;align-items:flex-end;min-width:5ch;line-height:1.7;font-size:11px;color:var(--reader-muted);font-variant-numeric:tabular-nums}.paragraph-number{white-space:nowrap}.paragraph-meta .time{padding:0;line-height:1.7}.block-handle{display:grid;place-items:center;width:18px;height:18px;padding:0;opacity:.2}.block-handle svg{width:14px;height:14px;fill:currentColor}.subtitle-row:hover .block-handle,.block-handle:focus-visible{opacity:1}.block-kind{font-size:10px;line-height:16px;min-width:18px;padding:0;border:1px solid var(--reader-border);border-radius:3px}.paragraph-text{flex:1;min-width:0;cursor:text;white-space:pre-wrap;overflow-wrap:anywhere;text-align:justify}.block-editor,.sentence-editor{display:block;width:100%;box-sizing:border-box;font:inherit;line-height:inherit;color:inherit;background:var(--reader-content);border:1px solid var(--reader-border);border-radius:3px;padding:5px 7px;resize:vertical}.block-editor{min-height:6em}.sentence-editor{min-width:16em}.sentence{user-select:text;-webkit-user-select:text;cursor:text;border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}.seek-fragment{border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}.seek-fragment:hover,.seek-fragment:focus-visible{background:var(--reader-active,#dbeafe);color:var(--reader-active-text,#1f5fbe);box-shadow:inset 0 -2px currentColor;outline:none}.seek-fragment.fragment-active{background:var(--reader-hover);color:var(--reader-link,#46746e)}.search-match{background:#ffe08a;color:#352900;border-radius:2px;padding:0;box-decoration-break:clone;-webkit-box-decoration-break:clone}.time{flex:none;font-size:11px;color:var(--reader-muted);font-variant-numeric:tabular-nums}.drop-tail{margin:8px;padding:10px;border:1px dashed var(--reader-link,#46746e);border-radius:4px;color:var(--reader-muted);text-align:center;font-size:12px}p{padding:8px;color:var(--reader-muted);font-size:12px}
+.transcript-tool{display:flex;flex-direction:column;flex:1;min-height:0;height:100%;color:var(--reader-text)}.toolbar{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:12px}.toolbar small{flex:1;color:var(--reader-muted)}input{flex:1;min-width:0;padding:6px;border:1px solid var(--reader-border);background:var(--reader-content);color:inherit}button{border:0;background:transparent;color:var(--reader-link,#46746e);cursor:pointer;font:inherit}.rows{position:relative;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:4px}.subtitle-row{display:flex;align-items:baseline;gap:10px;padding:4px 9px;line-height:1.95;font-size:14px}.paragraph-meta{flex:none;display:flex;flex-direction:column;align-items:flex-end;min-width:5ch;line-height:1.7;font-size:11px;color:var(--reader-muted);font-variant-numeric:tabular-nums}.paragraph-number{white-space:nowrap}.paragraph-meta .time{padding:0;line-height:1.7}.paragraph-text{flex:1;min-width:0;cursor:text;white-space:pre-wrap;overflow-wrap:anywhere;text-align:justify}.block-editor,.sentence-editor{display:block;width:100%;box-sizing:border-box;font:inherit;line-height:inherit;color:inherit;background:var(--reader-content);border:1px solid var(--reader-border);border-radius:3px;padding:5px 7px;resize:vertical}.block-editor{min-height:6em}.sentence-editor{min-width:16em}.sentence{user-select:text;-webkit-user-select:text;cursor:text;border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}.seek-fragment{border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}.seek-fragment:hover,.seek-fragment:focus-visible{background:var(--reader-active,#dbeafe);color:var(--reader-active-text,#1f5fbe);box-shadow:inset 0 -2px currentColor;outline:none}.seek-fragment.fragment-active{background:var(--reader-hover);color:var(--reader-link,#46746e)}.search-match{background:#ffe08a;color:#352900;border-radius:2px;padding:0;box-decoration-break:clone;-webkit-box-decoration-break:clone}.time{flex:none;font-size:11px;color:var(--reader-muted);font-variant-numeric:tabular-nums}p{padding:8px;color:var(--reader-muted);font-size:12px}
+.cell-gap{display:flex;align-items:center;gap:6px;width:calc(100% - 18px);height:15px;margin:0 9px;padding:0 0 0 calc(5ch + 10px);box-sizing:border-box;font-size:11px;text-align:left}
+.cell-gap span{opacity:0}.cell-gap:enabled:hover span,.cell-gap:focus-visible span{opacity:1}.cell-gap:enabled:hover::after,.cell-gap:focus-visible::after{content:'';height:1px;flex:1;background:var(--reader-border)}.cell-gap:disabled{cursor:default}
+.markdown-cell{min-width:0;margin:4px 9px 4px calc(19px + 5ch);overflow-wrap:anywhere;font-size:14px}.markdown-cell:focus-visible{outline:1px solid var(--reader-link);outline-offset:2px}
+.note-editor{--plate-editor-min-height:120px;border:1px solid var(--reader-border);border-radius:4px;padding:4px}.note-actions{display:flex;justify-content:flex-end;gap:6px;font-size:12px;padding:4px}.note-actions button:disabled{opacity:.45;cursor:default}
 </style>

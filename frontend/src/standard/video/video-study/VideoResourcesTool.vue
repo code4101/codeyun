@@ -5,8 +5,10 @@ import api from '@/api'
 import ResourceExplorer from '@/components/resource-explorer/ResourceExplorer.vue'
 import type { ResourceNode } from '@/components/resource-explorer/resourceTree'
 import { isResourceExpanded, loadResourceExpansion, saveResourceExpansion } from '@/components/resource-explorer/resourceExpansion'
-import { calendarGroupingLevels, groupingKey, groupingOptions, groupResourceNodes, type ResourceGroupingLevel, type ResourceGroupPath } from '@/components/resource-explorer/resourceGrouping'
+import { calendarGroupingLevels, groupingKey, groupingOptions, groupResourceNodes, type ResourceGroupingLevel, type ResourceGroupPath, type ResourceSortOrder } from '@/components/resource-explorer/resourceGrouping'
 import { resourceAuthorAvatars, type ResourceAuthor } from './resourceAuthorAvatars'
+import { transcriptSearch } from './transcriptSearch'
+import { bilibiliImportScope } from './bilibiliImportScope'
 const props = defineProps<{ selectedId: string; group: 'bilibili' | 'chan'; ownerId?: string }>()
 const emit = defineEmits<{ open: [id: string] }>()
 type Folder = { id: string; name: string; parent: string | null }
@@ -71,14 +73,21 @@ const destination = ref<string | null>(null)
 type GroupScope = { parent: string | null; path: ResourceGroupPath }
 const menu = ref<{ x: number; y: number; node: ResourceNode | null; scope: GroupScope }>()
 const menuElement = ref<HTMLElement>()
-const groupingTrigger = ref<HTMLButtonElement>()
-const groupingMenu = ref<HTMLElement>()
-const groupingPosition = ref<{ left: string; top: string }>()
+const submenuElement = ref<HTMLElement>()
+const submenu = ref<{ kind: 'grouping' | 'order'; position: { left: string; top: string } }>()
+const submenuEntries = [{kind:'grouping', label:'分组视图'}, {kind:'order', label:'排序'}] as const
+let submenuTrigger: HTMLElement | undefined
 const preferencesKey = computed(() => `codeyun.resource-grouping:video-study:${props.group}:${props.ownerId ?? 'owner'}`)
+const orderKey = computed(() => `codeyun.resource-order:video-study:${props.group}:${props.ownerId ?? 'owner'}`)
 const preferences = ref<Record<string, string>>({})
+const orderChoices = ref<Record<string, ResourceSortOrder>>({})
 watch(preferencesKey, key => {
  try { preferences.value = JSON.parse(localStorage.getItem(key) ?? '{}') ?? {} }
  catch { preferences.value = {} }
+}, { immediate: true })
+watch(orderKey, key => {
+ try { orderChoices.value = JSON.parse(localStorage.getItem(key) ?? '{}') ?? {} }
+ catch { orderChoices.value = {} }
 }, { immediate: true })
 const timestamp = (video: Video) => video.timeline_at ?? video.published_at
 const { year, month } = calendarGroupingLevels(timestamp, 'Asia/Shanghai')
@@ -93,6 +102,18 @@ function viewAt(parent: string | null, path: ResourceGroupPath) {
   : parent === null && path.length === 1 && path[0]?.[0] === 'author' ? 'year' : 'flat')
 }
 const menuOptions = computed(() => menu.value ? [{id:'flat', label:'平铺'}, ...groupingOptions(levels, menu.value.scope.path)] : [])
+const batchScope = computed(() => props.group === 'bilibili' && menu.value?.node?.kind === 'directory'
+ ? bilibiliImportScope(menu.value.scope, folders.value, items.value) : undefined)
+const orderOptions = [{id:'asc', label:'升序'}, {id:'desc', label:'降序'}] as const
+function orderAt(parent: string | null, path: ResourceGroupPath): ResourceSortOrder {
+ return orderChoices.value[groupingKey(parent, path)] === 'desc' ? 'desc' : 'asc'
+}
+function setOrder(scope: GroupScope, order: ResourceSortOrder, node: ResourceNode | null) {
+ orderChoices.value = { ...orderChoices.value, [groupingKey(scope.parent, scope.path)]: order }
+ try { localStorage.setItem(orderKey.value, JSON.stringify(orderChoices.value)) } catch {}
+ if (node) temporaryOpen.value.add(node.id)
+ closeMenu()
+}
 function setView(scope: GroupScope, view: string, node: ResourceNode | null) {
  preferences.value = { ...preferences.value, [groupingKey(scope.parent, scope.path)]: view }
  try { localStorage.setItem(preferencesKey.value, JSON.stringify(preferences.value)) } catch {}
@@ -103,6 +124,13 @@ function setView(scope: GroupScope, view: string, node: ResourceNode | null) {
 function itemId(node: ResourceNode) { return node.resourceId ?? node.id }
 function videoNode(video: Video): ResourceNode { return { id: video.id, name: video.title, kind: 'file' } }
 function videoMatches(video: Video, query: string) { return !query || `${video.title} ${video.id}`.toLowerCase().includes(query) }
+function compareVideos(first: Video, second: Video, order: ResourceSortOrder) {
+ const firstTime = timestamp(first) || Infinity
+ const secondTime = timestamp(second) || Infinity
+ const direction = order === 'desc' ? -1 : 1
+ return Number(firstTime === Infinity) - Number(secondTime === Infinity)
+  || direction * ((firstTime - secondTime) || first.title.localeCompare(second.title, 'zh-CN', { numeric: true }))
+}
 function buildTree(search: string) {
  const scopes = new Map<string, GroupScope>()
  const isExpanded = (id: string) => isResourceExpanded(id, expansionChoices.value, revealed.value, temporaryOpen.value, search ? searchChoices.value : undefined)
@@ -114,10 +142,12 @@ function buildTree(search: string) {
    return !filter || children.length || nameMatches
     ? [{id:folder.id, name:folder.name, kind:'directory', children, expanded:folderDraftAncestors.value.has(folder.id) || isExpanded(folder.id), compact:false}] : []
   })
+  const direction = orderAt(parent, []) === 'desc' ? -1 : 1
+  directories.sort((first, second) => direction * first.name.localeCompare(second.name, 'zh-CN', { numeric: true }))
   if (folderDraft.value?.parent === parent) directories.push({ id:folderDraftId, name:'新建目录', kind:'directory', compact:false })
   const videos = groupResourceNodes(direct, {
-   scope: parent, levels, viewAt: path => viewAt(parent, path), toNode: videoNode, query: filter, matches: videoMatches,
-   isExpanded, compare: (first, second) => (timestamp(first) ?? Infinity) - (timestamp(second) ?? Infinity) || first.title.localeCompare(second.title, 'zh-CN'),
+   scope: parent, levels, viewAt: path => viewAt(parent, path), orderAt: path => orderAt(parent, path), toNode: videoNode, query: filter, matches: videoMatches,
+   isExpanded, compare: compareVideos,
    onGroup: (id, path) => scopes.set(id, {parent, path}),
   })
   return [...directories, ...videos]
@@ -216,7 +246,7 @@ async function rename(node:ResourceNode) {
 async function context(event:MouseEvent,node:ResourceNode|null=null) {
  event.preventDefault();event.stopPropagation()
  if(node?.id===folderDraftId)return
- closeGroupingMenu()
+ closeSubmenu()
  menu.value={x:event.clientX,y:event.clientY,node,scope:scopeOf(node)}
  await nextTick()
  if (menu.value && menuElement.value) {
@@ -226,30 +256,33 @@ async function context(event:MouseEvent,node:ResourceNode|null=null) {
   menuElement.value.querySelector('button')?.focus({ preventScroll:true })
  }
 }
-async function openGroupingMenu(focusOption = false) {
+async function openSubmenu(kind: 'grouping' | 'order', event: Event, focusOption = false) {
  const parentMenu = menu.value
+ const trigger = event.currentTarget as HTMLElement
  if (!parentMenu) return
- groupingPosition.value ??= { left:`${parentMenu.x}px`, top:`${parentMenu.y}px` }
+ submenuTrigger = trigger
+ if (submenu.value?.kind !== kind) submenu.value = { kind, position:{ left:`${parentMenu.x}px`, top:`${parentMenu.y}px` } }
  await nextTick()
- if (menu.value !== parentMenu || !menuElement.value || !groupingTrigger.value || !groupingMenu.value) return
+ if (menu.value !== parentMenu || submenu.value?.kind !== kind || !menuElement.value || !submenuElement.value) return
  const parent = menuElement.value.getBoundingClientRect()
- const trigger = groupingTrigger.value.getBoundingClientRect()
- const { width, height } = groupingMenu.value.getBoundingClientRect()
+ const { top } = trigger.getBoundingClientRect()
+ const { width, height } = submenuElement.value.getBoundingClientRect()
  const preferred = parent.right + width <= innerWidth - 4 ? parent.right - 1 : parent.left - width + 1
- groupingPosition.value = {
+ submenu.value.position = {
   left:`${Math.max(4, Math.min(preferred, innerWidth - width - 4))}px`,
-  top:`${Math.max(4, Math.min(trigger.top - 4, innerHeight - height - 4))}px`,
+  top:`${Math.max(4, Math.min(top - 4, innerHeight - height - 4))}px`,
  }
- if (focusOption) (groupingMenu.value.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? groupingMenu.value.querySelector('button'))?.focus({ preventScroll:true })
+ if (focusOption) (submenuElement.value.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? submenuElement.value.querySelector('button'))?.focus({ preventScroll:true })
 }
-function closeGroupingMenu(returnFocus = false) {
- groupingPosition.value = undefined
- if (returnFocus) groupingTrigger.value?.focus({ preventScroll:true })
+function closeSubmenu(returnFocus = false) {
+ submenu.value = undefined
+ if (returnFocus) submenuTrigger?.focus({ preventScroll:true })
+ submenuTrigger = undefined
 }
-function groupingKeys(event: KeyboardEvent) {
- if (event.key === 'ArrowLeft') { event.preventDefault(); closeGroupingMenu(true); return }
+function submenuKeys(event: KeyboardEvent) {
+ if (event.key === 'ArrowLeft') { event.preventDefault(); closeSubmenu(true); return }
  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
- const options = [...(groupingMenu.value?.querySelectorAll('button') ?? [])]
+ const options = [...(submenuElement.value?.querySelectorAll('button') ?? [])]
  if (!options.length) return
  event.preventDefault()
  const index = options.findIndex(option => option === event.target)
@@ -294,7 +327,15 @@ async function poll(runId:string) {
  try {
   const {data}=await api.get(`/video-study/imports/${runId}`)
   importMessage.value=data.stage==='waiting-resource' ? '正在等待导入…' : data.message || '正在读取视频信息…'
-  if(data.status==='succeeded') {localStorage.removeItem(taskKey);importing.value=false;importMessage.value='';await load();return}
+  if(data.status==='succeeded') {
+   localStorage.removeItem(taskKey);importing.value=false;importMessage.value=''
+   await load()
+   if (data.job_type === 'video_study_batch_import') {
+    const {total, created, existing} = data.result
+    ElMessage.success(total ? `新增 ${created} 个视频，跳过已导入的 ${existing} 个` : '这个范围内没有视频')
+   }
+   return
+  }
   if(['failed','cancelled','interrupted'].includes(data.status)) {localStorage.removeItem(taskKey);importing.value=false;error.value=data.error || data.message || '导入失败，请重试';return}
  }catch {importMessage.value='连接中，稍后继续查询…'}
  timer=setTimeout(()=>void poll(runId),2500)
@@ -302,13 +343,27 @@ async function poll(runId:string) {
 async function add() {
  try {
   const {value}=await ElMessageBox.prompt('粘贴 B 站视频链接或 BV 号','新视频',{inputPlaceholder:'https://www.bilibili.com/video/BV…',confirmButtonText:'导入'})
-  importing.value=true;error.value='';importMessage.value='正在提交…'
-  try {const {data}=await api.post('/video-study/imports',{url:value,parent:destination.value});localStorage.setItem(taskKey,data.id);void poll(data.id)}
-  catch(e:any){importing.value=false;importMessage.value='';error.value=e.response?.data?.detail || '提交失败'}
+  await submitImport('/video-study/imports',{url:value,parent:destination.value})
  }catch{}
 }
-function closeMenu(){closeGroupingMenu();menu.value=undefined}
-function key(event:KeyboardEvent){if(event.key==='Escape'){if(groupingPosition.value)closeGroupingMenu(true);else closeMenu()}}
+async function submitImport(endpoint: string, payload: object) {
+ if (importing.value) return
+ importing.value=true;error.value='';importMessage.value='正在提交…'
+ try {const {data}=await api.post(endpoint,payload);localStorage.setItem(taskKey,data.id);void poll(data.id)}
+ catch(e:any){
+  importing.value=false;importMessage.value=''
+  const detail = e.response?.data?.detail
+  error.value = typeof detail === 'string' ? detail : '提交失败，请稍后重试'
+ }
+}
+function batchImport() {
+ const scope = batchScope.value
+ if (!scope) return
+ closeMenu()
+ void submitImport('/video-study/batch-imports',scope)
+}
+function closeMenu(){closeSubmenu();menu.value=undefined}
+function key(event:KeyboardEvent){if(event.key==='Escape'){if(submenu.value)closeSubmenu(true);else closeMenu()}}
 onMounted(()=>{void load();void refreshProgress();document.addEventListener('pointerdown',closeMenu);document.addEventListener('keydown',key);window.addEventListener('resize',closeMenu);if(props.group==='bilibili'){const run=localStorage.getItem(taskKey);if(run){importing.value=true;void poll(run)}}})
 onBeforeUnmount(()=>{alive=false;clearTimeout(timer);clearTimeout(progressTimer);document.removeEventListener('pointerdown',closeMenu);document.removeEventListener('keydown',key);window.removeEventListener('resize',closeMenu)})
 </script>
@@ -327,7 +382,11 @@ onBeforeUnmount(()=>{alive=false;clearTimeout(timer);clearTimeout(progressTimer)
      <input v-if="row.id === folderDraftId && folderDraft" ref="folderDraftInput" v-model="folderDraft.name" class="folder-draft-input" type="text"
       aria-label="新建目录名称" placeholder="目录名称" :aria-invalid="!!folderDraft.error" :title="folderDraft.error || undefined" :readonly="folderDraft.saving"
       @input="folderDraft.error = ''" @click.stop @dblclick.stop @contextmenu.stop @keydown.stop="folderDraftKey" @blur="finishFolderDraft">
-     <span v-else :class="{'subtitle-unfinished':subtitleUnfinished(row.node)}" :title="subtitleUnfinished(row.node) ? `${row.label} · 字幕待完成` : undefined" @dblclick.stop="rename(row.node)"><img v-if="row.node.kind === 'directory' && avatar(row.node)" class="uploader-avatar directory-avatar" :src="avatar(row.node)!.face" alt="" referrerpolicy="no-referrer" loading="lazy" @error="avatarFailed">{{ row.label }}</span>
+     <span v-else :class="{'subtitle-unfinished':subtitleUnfinished(row.node)}" :title="subtitleUnfinished(row.node) ? `${row.label} · 字幕待完成` : undefined" @dblclick.stop="rename(row.node)">
+      <img v-if="row.node.kind === 'directory' && avatar(row.node)" class="uploader-avatar directory-avatar" :src="avatar(row.node)!.face" alt="" referrerpolicy="no-referrer" loading="lazy" @error="avatarFailed">
+      <template v-if="search"><template v-for="(part, index) in transcriptSearch([row.label], query)[0]" :key="index"><mark v-if="part.match" class="resource-search-match">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></template>
+      <template v-else>{{ row.label }}</template>
+     </span>
     </template>
    </ResourceExplorer>
   </div>
@@ -351,14 +410,23 @@ onBeforeUnmount(()=>{alive=false;clearTimeout(timer);clearTimeout(progressTimer)
      <button v-if="group==='bilibili'" role="menuitem" @click="refreshCollection(menu!.node!)">同步 B 站合集</button>
     </template>
     <template v-else>
-     <button v-if="!menu.node?.virtual" role="menuitem" @mouseenter="closeGroupingMenu()" @click="folder(menu!.scope.parent)">新建目录</button>
-     <button ref="groupingTrigger" class="grouping-trigger" role="menuitem" aria-haspopup="menu" :aria-expanded="!!groupingPosition" @mouseenter="openGroupingMenu()" @click="openGroupingMenu(true)" @keydown.right.prevent="openGroupingMenu(true)">
-      分组视图<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
+     <button v-if="!menu.node?.virtual" role="menuitem" @mouseenter="closeSubmenu()" @click="folder(menu!.scope.parent)">新建目录</button>
+     <button v-if="batchScope" role="menuitem" :disabled="importing" @mouseenter="closeSubmenu()" @click="batchImport">批量导入</button>
+     <button v-for="entry in submenuEntries" :key="entry.kind" class="submenu-trigger" role="menuitem" aria-haspopup="menu" :aria-expanded="submenu?.kind===entry.kind"
+      @mouseenter="openSubmenu(entry.kind,$event)" @click="openSubmenu(entry.kind,$event,true)" @keydown.right.prevent="openSubmenu(entry.kind,$event,true)">
+      {{ entry.label }}<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
      </button>
-     <div v-if="groupingPosition" ref="groupingMenu" class="video-resource-menu grouping-submenu" role="menu" aria-label="分组视图" :style="groupingPosition" @keydown="groupingKeys">
-      <button v-for="option in menuOptions" :key="option.id" role="menuitemradio" :aria-checked="viewAt(menu.scope.parent,menu.scope.path)===option.id" @click="setView(menu!.scope,option.id,menu!.node)">
-       <span aria-hidden="true">{{ viewAt(menu.scope.parent,menu.scope.path)===option.id ? '✓' : '' }}</span>{{ option.label }}
-      </button>
+     <div v-if="submenu" ref="submenuElement" class="video-resource-menu resource-submenu" role="menu" :aria-label="submenu.kind==='grouping'?'分组视图':'排序'" :style="submenu.position" @keydown="submenuKeys">
+      <template v-if="submenu.kind==='grouping'">
+       <button v-for="option in menuOptions" :key="option.id" role="menuitemradio" :aria-checked="viewAt(menu.scope.parent,menu.scope.path)===option.id" @click="setView(menu!.scope,option.id,menu!.node)">
+        <span aria-hidden="true">{{ viewAt(menu.scope.parent,menu.scope.path)===option.id ? '✓' : '' }}</span>{{ option.label }}
+       </button>
+      </template>
+      <template v-else>
+       <button v-for="option in orderOptions" :key="option.id" role="menuitemradio" :aria-checked="orderAt(menu.scope.parent,menu.scope.path)===option.id" @click="setOrder(menu!.scope,option.id,menu!.node)">
+        <span aria-hidden="true">{{ orderAt(menu.scope.parent,menu.scope.path)===option.id ? '✓' : '' }}</span>{{ option.label }}
+       </button>
+      </template>
      </div>
     </template>
    </div>
@@ -369,12 +437,16 @@ onBeforeUnmount(()=>{alive=false;clearTimeout(timer);clearTimeout(progressTimer)
 .uploader-avatar,.video-icon{width:16px;height:16px;flex:none}.uploader-avatar{border-radius:50%;object-fit:cover}.video-icon{fill:none;stroke:currentColor;stroke-width:1.4}
 .directory-avatar{vertical-align:middle;margin-inline-end:4px;pointer-events:none}
 .subtitle-unfinished{color:var(--reader-muted,var(--el-text-color-secondary))}.uploader-avatar.subtitle-unfinished{filter:grayscale(1)}
+.resource-search-match{background:#ffe08a;color:#352900;border-radius:2px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.video-resources :deep(.resource-row:has(.resource-search-match)){height:auto;min-height:24px;padding-block:3px}
+.video-resources :deep(.row-label:has(.resource-search-match)){white-space:normal;overflow-wrap:anywhere}
 .video-resources{display:flex;flex-direction:column;flex:1;min-height:0;height:100%;font-size:12px}.resource-list{flex:1;min-height:0;overflow:auto}.resource-filter{display:flex;gap:4px;padding:7px 8px}.resource-filter input{min-width:0;flex:1;padding:6px;border:1px solid var(--reader-border);background:var(--reader-content);color:var(--reader-text)}button{border:0;background:none;color:var(--reader-link,#46746e);cursor:pointer;font:inherit;white-space:nowrap}footer,p{margin:0;padding:8px;color:var(--reader-muted)}footer{border-top:1px solid var(--reader-border)}.video-resource-menu{position:fixed;z-index:3000;width:max-content;padding:4px;border:1px solid #dce1e8;border-radius:5px;background:var(--reader-content,#fff);box-shadow:0 4px 16px #0002;font-size:13px}.video-resource-menu button{padding:6px 12px}.video-resource-menu button:hover{background:var(--reader-hover,#edf2fa)}
 .progress-folders,.progress-order{font-size:11px;line-height:1.6;margin-top:4px}.progress-current{line-height:1.6;margin-top:5px;overflow-wrap:anywhere;color:var(--reader-text)}
 .ocr-progress{font-size:11px;line-height:1.6;margin-top:4px}
 .video-resource-menu button{display:flex;align-items:center;width:100%;text-align:left;color:var(--reader-text,#26364a);border-radius:3px}.video-resource-menu button:focus-visible{outline:2px solid var(--reader-link,#46746e);outline-offset:-2px}
-.video-resource-menu .grouping-trigger{gap:8px}.grouping-trigger[aria-expanded='true']{background:var(--reader-hover,#edf2fa)}
-.grouping-submenu{max-height:calc(100vh - 8px);box-sizing:border-box;overflow:auto}.grouping-submenu button{gap:6px;padding:5px 8px}.grouping-submenu button span{width:12px;color:var(--reader-link,#46746e)}
+.video-resource-menu button:disabled{opacity:.5;cursor:default}
+.video-resource-menu .submenu-trigger{gap:8px;justify-content:space-between}.submenu-trigger[aria-expanded='true']{background:var(--reader-hover,#edf2fa)}
+.resource-submenu{max-height:calc(100vh - 8px);box-sizing:border-box;overflow:auto}.resource-submenu button{gap:6px;padding:5px 8px}.resource-submenu button span{width:12px;color:var(--reader-link,#46746e)}
 .video-resources :deep(.row-label:has(.folder-draft-input)){flex:1;overflow:visible}
 .folder-draft-input{display:block;box-sizing:border-box;width:min(100%,220px);height:21px;padding:0 4px;border:1px solid var(--reader-border);border-radius:2px;background:var(--reader-content);color:var(--reader-text);font:inherit}
 .folder-draft-input:focus{border-color:var(--reader-link,#46746e);outline:none}.folder-draft-input[aria-invalid='true']{border-color:var(--el-color-danger)}

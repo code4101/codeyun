@@ -74,6 +74,7 @@ def list_studies() -> list[dict]:
                 "title": media["title"],
                 "duration": media["duration"],
                 "owner": media.get("owner"),
+                "parent": media.get("parent"),
                 "published_at": int(published_at) if type(published_at) in (int, float) and published_at > 0 else None,
                 "created_at": int(media_path.stat().st_mtime),
             })

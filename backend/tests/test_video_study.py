@@ -123,6 +123,41 @@ def test_dash_manifest_preserves_ranges_and_only_lists_playable_codecs():
     assert root.find('.//d:BaseURL', ns).text == stream['baseUrl']
 
 
+def test_dash_accepts_solseed_media_and_validates_each_backup():
+    import time
+    from xml.etree.ElementTree import fromstring
+
+    from backend.core.video.bilibili_stream import validate_dash
+
+    deadline = int(time.time()) + 3600
+    host = 'https://upos-lcdn-cqgl01.solseed.cn'
+    video_url = f'{host}/video.m4s?deadline={deadline}'
+    audio_url = f'{host}/audio.m4s?deadline={deadline - 300}'
+    video = {'baseUrl': video_url, 'bandwidth': 1000, 'codecs': 'avc1.640028',
+             'id': 64, 'width': 1280, 'height': 720,
+             'SegmentBase': {'Initialization': '0-999', 'indexRange': '1000-2000'}}
+    audio = {**video, 'baseUrl': audio_url, 'codecs': 'mp4a.40.2'}
+    payload = {'code': 0, 'data': {'quality': 64, 'timelength': 10000,
+                                  'dash': {'video': [video], 'audio': [audio]}}}
+    for primary in [video_url, f'{host}/video.m4s?deadline=1', 'http://cdn.bilivideo.com/video.m4s']:
+        video['baseUrl'] = primary
+        video['backupUrl'] = [] if primary == video_url else [
+            'https://cdn.bilivideo.com/video.m4s?deadline=invalid',
+            f'https://account@upos-lcdn-cqgl01.solseed.cn/video.m4s?deadline={deadline}',
+            video_url,
+        ]
+        result = validate_dash(payload)
+        root = fromstring(result['manifest'])
+        assert [node.text for node in root.findall('.//{*}BaseURL')] == [video_url, audio_url]
+        assert result['expires_at'] == deadline - 300
+    video['baseUrl'] = video_url
+    default_audio = f'https://xy116x196x140x58xy.mcdn.bilivideo.cn/audio.m4s?deadline={deadline}'
+    audio.update(baseUrl=default_audio, backupUrl=[audio_url])
+    result = validate_dash(payload)
+    root = fromstring(result['manifest'])
+    assert [node.text for node in root.findall('.//{*}BaseURL')] == [video_url, default_audio]
+
+
 def test_personal_subtitles_owner_revision_and_timestamps(tmp_path, monkeypatch):
     import pytest
     from backend.core.video import tools
@@ -245,3 +280,52 @@ def test_legacy_personal_subtitle_revision_migrates_to_structured_document(tmp_p
     assert [row['text'] for row in migrated['segments']] == ['旧一', '旧二', '旧三']
     assert len(migrated['document']['cues']) == 3
     assert sum(len(block['cueIds']) for block in migrated['document']['blocks']) == 3
+
+
+def test_markdown_cells_are_ordered_persisted_and_untimed(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from backend.core.video import tools
+    monkeypatch.setattr(tools, 'study_directory', lambda _: tmp_path)
+    monkeypatch.setattr(tools, 'load_study', lambda _: {'segments': _structured_source()})
+    app = FastAPI()
+    app.include_router(router, prefix='/api/video-study')
+    app.dependency_overrides[get_current_user_from_token] = lambda: SimpleNamespace(id=1)
+    client = TestClient(app)
+    url = '/api/video-study/id/my-subtitles'
+    initial = client.get(url).json()
+    speech = initial['document']['blocks'][0]['id']
+
+    def command(revision, action, **fields):
+        return client.post(f'{url}/commands', json={'revision': revision, 'command': {'action': action, **fields}})
+
+    response = command(0, 'insert_markdown', before_block_id=speech, text='## 标题\n\n- 自己的笔记')
+    assert response.status_code == 200
+    saved = response.json()
+    note, paragraph = saved['document']['blocks']
+    assert note['kind'] == 'markdown' and note['cueIds'] == [] and paragraph['id'] == speech
+    assert saved['segments'] == initial['segments']
+    assert saved['document']['cues'] == initial['document']['cues']
+    assert command(1, 'delete_markdown', block_id=speech).json()['detail'] == '此操作不适用于该单元类型'
+    assert command(1, 'set_block_text', block_id=note['id'], text='不能改成字幕').json()['detail'] == '此操作不适用于该单元类型'
+    assert command(1, 'set_markdown', block_id=note['id'], text='## 修订标题').status_code == 200
+    assert command(2, 'insert_markdown', text='文末笔记').status_code == 200
+    reloaded = client.get(url).json()
+    assert [cell['kind'] for cell in reloaded['document']['blocks']] == ['markdown', 'paragraph', 'markdown']
+    assert reloaded['document']['blocks'][0]['text'] == '## 修订标题'
+    assert command(3, 'reset_blocks').json()['document']['blocks'] == reloaded['document']['blocks']
+    deleted = command(4, 'delete_markdown', block_id=note['id']).json()
+    assert deleted['document']['blocks'] == reloaded['document']['blocks'][1:]
+    assert deleted['segments'] == initial['segments']
+
+
+def test_markdown_survives_source_cue_count_change():
+    from backend.core.video.subtitle_document import apply_command, load_saved, new_document
+    segments = _structured_source()
+    document = new_document(segments)
+    document = apply_command(document, {'action': 'insert_markdown', 'text': '开场提示',
+                                      'before_block_id': document['blocks'][0]['id']})
+    document = apply_command(document, {'action': 'insert_markdown', 'text': '结尾笔记'})
+    _, rebased = load_saved(document, segments[:1])
+    assert rebased['blocks'][0] == document['blocks'][0]
+    assert rebased['blocks'][-1] == document['blocks'][-1]
+    assert len(rebased['cues']) == 1

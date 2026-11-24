@@ -38,9 +38,9 @@ def runtime_health(*, require_identity: bool = False) -> dict | None:
     service, otherwise different data-directory locks can spawn rival daemons.
     """
     try:
-        # An admission probe gates real requests. Allow a busy worker time to
-        # answer without treating the delay as an unavailable or foreign core.
-        timeout = httpx.Timeout(5 if require_identity else 1, connect=1)
+        # Windows can take two seconds to report a refused loopback connection.
+        # Admission must wait long enough to distinguish refusal from a timeout.
+        timeout = httpx.Timeout(5, connect=3) if require_identity else httpx.Timeout(1)
         with httpx.Client(trust_env=False, timeout=timeout) as client:
             response = client.get(BASE + '/_runtime/health')
             response.raise_for_status()

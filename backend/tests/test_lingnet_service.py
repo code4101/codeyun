@@ -27,6 +27,21 @@ def test_daemon_rejects_test_environment_before_shared_configuration(monkeypatch
         lingnet_daemon.main()
 
 
+def test_admission_waits_for_windows_loopback_connection_refusal(monkeypatch):
+    client_type = httpx.Client
+
+    def client(*, timeout, **kwargs):
+        def connect(request):
+            if timeout.connect <= 2:
+                raise httpx.ConnectTimeout('timed out', request=request)
+            raise httpx.ConnectError('connection refused', request=request)
+
+        return client_type(transport=httpx.MockTransport(connect), timeout=timeout, **kwargs)
+
+    monkeypatch.setattr(runtime.httpx, 'Client', client)
+    assert runtime.runtime_health(require_identity=True) is None
+
+
 @pytest.mark.parametrize('status,payload', [(200, {'identity': 'foreign-instance'}), (404, {})])
 def test_foreign_or_unidentified_port_never_spawns_a_competing_daemon(tmp_path, monkeypatch, status, payload):
     monkeypatch.delenv('PYTEST_CURRENT_TEST', raising=False)

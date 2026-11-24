@@ -1,11 +1,12 @@
 """Owner-scoped structured subtitle documents.
 
 The source transcript is a timeline of immutable cues. A personal document stores
-only text overlays and paragraph blocks that reference stable cue IDs. Paragraph
-operations therefore cannot move, clone, or rewrite a cue's media timestamps.
+text overlays, paragraph blocks referencing stable cue IDs, and untimed Markdown
+cells. Document operations cannot clone or rewrite a cue's media timestamps.
 """
 from __future__ import annotations
 
+from bisect import bisect_left
 from copy import deepcopy
 import hashlib
 import json
@@ -18,6 +19,7 @@ BLOCK_KINDS = {'paragraph', 'heading'}
 _COMMAND_ACTIONS = {
     'set_block_text', 'set_cue_text', 'split_block', 'join_blocks',
     'move_block', 'set_block_kind', 'reset_blocks',
+    'insert_markdown', 'set_markdown', 'delete_markdown',
 }
 _TRANSITION = re.compile(
     r'^(那(?:么|所以|我|接下来)|但(?:是)?|不过|然而|其实|所以|总之|换句话说|'
@@ -146,6 +148,10 @@ def _validate(document: dict) -> None:
         raise ValueError('字幕段落不能全部删除')
     seen: list[str] = []
     for block in blocks:
+        if block.get('kind') == 'markdown':
+            if block.get('cueIds') != [] or not _valid_markdown(block.get('text')):
+                raise ValueError('Markdown 块内容不合法')
+            continue
         if block.get('kind') not in BLOCK_KINDS:
             raise ValueError('字幕段落类型不合法')
         ids = block.get('cueIds')
@@ -178,6 +184,31 @@ def load_saved(saved: dict | None, segments: list[dict]) -> tuple[int, dict]:
     return revision, document
 
 
+def _valid_markdown(text) -> bool:
+    return isinstance(text, str) and bool(text.strip()) and len(text) <= 50000
+
+
+def _restore_markdown(old: dict, fresh: dict) -> None:
+    """After regrouping, restore notes before the next speech boundary on the timeline."""
+    old_times = {cue['id']: cue['start'] for cue in old['cues']}
+    fresh_times = {cue['id']: cue['start'] for cue in fresh['cues']}
+    blocks = fresh['blocks']
+    starts = [fresh_times[block['cueIds'][0]] for block in blocks]
+    notes: dict[int, list[dict]] = {}
+    boundary = len(blocks)
+    for block in reversed(old['blocks']):
+        if block['kind'] == 'markdown':
+            notes.setdefault(boundary, []).append(deepcopy(block))
+        else:
+            start = old_times[block['cueIds'][0]]
+            index = bisect_left(starts, start)
+            if index and (index == len(starts) or start - starts[index - 1] <= starts[index] - start):
+                index -= 1
+            boundary = index
+    fresh['blocks'] = [cell for index in range(len(blocks) + 1)
+                       for cell in [*reversed(notes.get(index, [])), *blocks[index:index + 1]]]
+
+
 def _rebase(old: dict, segments: list[dict]) -> dict:
     """Keep personal wording where cue identity remains usable after source changes."""
     fresh = new_document(segments)
@@ -195,6 +226,8 @@ def _rebase(old: dict, segments: list[dict]) -> dict:
         if old_blocks and all(set(block.get('cueIds') or []) <= {x['id'] for x in fresh['cues']}
                               for block in old_blocks):
             fresh['blocks'] = _json_copy(old_blocks)
+            return fresh
+    _restore_markdown(old, fresh)
     return fresh
 
 
@@ -297,6 +330,11 @@ def _find_block(document: dict, block_id: str) -> dict:
     return block
 
 
+def _require_kind(block: dict, markdown: bool) -> None:
+    if (block['kind'] == 'markdown') != markdown:
+        raise ValueError('此操作不适用于该单元类型')
+
+
 def apply_command(document: dict, command: dict) -> dict:
     action = command.get('action')
     if action not in _COMMAND_ACTIONS:
@@ -310,6 +348,7 @@ def apply_command(document: dict, command: dict) -> dict:
     if action == 'set_block_text':
         if text is None:
             raise ValueError('缺少段落文本')
+        _require_kind(_find_block(result, block_id), markdown=False)
         _replace_block_text(result, block_id, text)
     elif action == 'set_cue_text':
         cue_id = str(command.get('cue_id') or '')
@@ -321,9 +360,10 @@ def apply_command(document: dict, command: dict) -> dict:
         cue['text'] = text
         cue['fragments'] = deepcopy(cue['sourceFragments']) if text == cue['sourceText'] else []
     elif action == 'split_block':
+        block = _find_block(result, block_id)
+        _require_kind(block, markdown=False)
         if text is not None:
             _replace_block_text(result, block_id, text)
-        block = _find_block(result, block_id)
         before_cue_id = str(command.get('cue_id') or '')
         try:
             split_at = block['cueIds'].index(before_cue_id)
@@ -340,6 +380,8 @@ def apply_command(document: dict, command: dict) -> dict:
     elif action == 'join_blocks':
         source = _find_block(result, block_id)
         target = _find_block(result, str(command.get('target_block_id') or ''))
+        _require_kind(source, markdown=False)
+        _require_kind(target, markdown=False)
         source_index = result['blocks'].index(source)
         target_index = result['blocks'].index(target)
         if target_index + 1 != source_index:
@@ -361,7 +403,25 @@ def apply_command(document: dict, command: dict) -> dict:
         kind = command.get('kind')
         if kind not in BLOCK_KINDS:
             raise ValueError('字幕段落类型不合法')
-        _find_block(result, block_id)['kind'] = kind
+        block = _find_block(result, block_id)
+        _require_kind(block, markdown=False)
+        block['kind'] = kind
+    elif action == 'insert_markdown':
+        if not _valid_markdown(text):
+            raise ValueError('请输入 Markdown 内容')
+        before_id = command.get('before_block_id')
+        blocks = result['blocks']
+        index = blocks.index(_find_block(result, before_id)) if before_id else len(blocks)
+        blocks.insert(index, {'id': 'note-' + uuid.uuid4().hex, 'kind': 'markdown', 'cueIds': [], 'text': text})
+    elif action in {'set_markdown', 'delete_markdown'}:
+        block = _find_block(result, block_id)
+        _require_kind(block, markdown=True)
+        if action == 'delete_markdown':
+            result['blocks'].remove(block)
+        elif _valid_markdown(text):
+            block['text'] = text
+        else:
+            raise ValueError('请输入 Markdown 内容')
     elif action == 'reset_blocks':
         cue_ids = [cue['id'] for cue in result['cues']]
         result['blocks'] = [
@@ -370,6 +430,7 @@ def apply_command(document: dict, command: dict) -> dict:
         ]
         if len(cue_ids) != sum(len(block['cueIds']) for block in result['blocks']):
             raise ValueError('恢复自动分段失败')
+        _restore_markdown(document, result)
     _validate(result)
     return result
 

@@ -13,6 +13,44 @@ from backend.core.video.study import study_directory
 _lock = threading.Lock()
 _cache: dict[tuple[str, int], dict] = {}
 
+# Known Bilibili video CDN hostname suffixes.  Extend here when B站 adds new CDN domains.
+_BILI_CDN_HOSTS = ('.bilivideo.com', '.bilivideo.cn', '.bilivideo.net', '.hdslb.com', '.solseed.cn')
+
+
+def _media_expiry(url: str) -> int:
+    if not url:
+        raise ValueError('B 站返回了不支持的视频地址')
+    try:
+        parsed = urlparse(url)
+        allowed = parsed.scheme == 'https' and (parsed.hostname or '').endswith(_BILI_CDN_HOSTS)
+        has_credentials = parsed.username is not None or parsed.password is not None
+    except ValueError as exc:
+        raise ValueError('B 站返回了不支持的视频地址') from exc
+    if not allowed or has_credentials:
+        raise ValueError('B 站返回了不支持的视频地址')
+    try:
+        deadline = int(parse_qs(parsed.query).get('deadline', [int(time.time()) + 600])[0])
+    except ValueError as exc:
+        raise ValueError('B 站视频地址的有效期无效') from exc
+    if deadline <= time.time() + 60:
+        raise ValueError('B 站视频地址即将过期，请重新连接')
+    return deadline
+
+
+def _track_url(stream: dict) -> tuple[str, int]:
+    """Try the provider's primary and each backup independently for this track."""
+    urls = [stream.get('baseUrl') or stream.get('base_url'), *(stream.get('backupUrl') or stream.get('backup_url') or [])]
+    first_error = None
+    for url in urls:
+        if not isinstance(url, str) or not url:
+            continue
+        try:
+            return url, _media_expiry(url)
+        except ValueError as exc:
+            if first_error is None:
+                first_error = exc
+    raise first_error or ValueError('B 站返回了不支持的视频地址')
+
 
 def validate_dash(payload: dict) -> dict:
     """Create a standard static MPD; dash.js fetches both tracks directly from B站 CDN."""
@@ -30,11 +68,8 @@ def validate_dash(payload: dict) -> dict:
     period = SubElement(root, 'Period', start='PT0S')
     deadlines = []
     for kind, stream in [('video', selected), ('audio', audio)]:
-        urls = [stream.get('baseUrl') or stream.get('base_url'), *(stream.get('backupUrl') or stream.get('backup_url') or [])]
-        # Prefer the regular CDN over the edge/P2P hosts when B站 supplies backups.
-        url = next((u for u in urls if u and (urlparse(u).hostname or '').endswith('.bilivideo.com')), urls[0])
-        checked = validate_stream({'code': 0, 'data': {'durl': [{'url': url}]}})
-        deadlines.append(checked['expires_at'])
+        url, expires_at = _track_url(stream)
+        deadlines.append(expires_at)
         adaptation = SubElement(period, 'AdaptationSet', contentType=kind, mimeType=f'{kind}/mp4', segmentAlignment='true')
         rep = SubElement(adaptation, 'Representation', id=kind, bandwidth=str(stream['bandwidth']), codecs=stream['codecs'])
         if kind == 'video':
@@ -55,12 +90,7 @@ def validate_stream(payload: dict) -> dict:
     if payload.get('code') != 0 or len(streams) != 1:
         raise ValueError('B 站暂未提供可直接播放的完整 MP4 视频流')
     url = str(streams[0].get('url') or '')
-    parsed = urlparse(url)
-    if parsed.scheme != 'https' or not (parsed.hostname or '').endswith(('.bilivideo.com', '.bilivideo.cn')):
-        raise ValueError('B 站返回了不支持的视频地址')
-    deadline = int(parse_qs(parsed.query).get('deadline', [int(time.time()) + 600])[0])
-    if deadline <= time.time() + 60:
-        raise ValueError('B 站视频地址即将过期，请重新连接')
+    deadline = _media_expiry(url)
     return {'url': url, 'quality': data.get('quality'), 'expires_at': deadline,
             'provider': 'bilibili', 'duration': float(data.get('timelength') or 0) / 1000}
 
@@ -79,11 +109,45 @@ def resolve_bilibili_stream(video_id: str, *, refresh: bool = False, quality: in
         if owned:
             tab = browser.new_tab(f'https://www.bilibili.com/video/{video_id}/', background=True)
         try:
-            payload = tab.run_js('''const id=arguments[0],qn=arguments[1];return (async()=>{
+            payload = tab.run_js('''const [id,qn,allowedHosts]=arguments; return (async()=>{
                 const view=await fetch('https://api.bilibili.com/x/web-interface/view?bvid='+id,{credentials:'include'}).then(r=>r.json());
                 if(view.code!==0)return {code:view.code};
-                return await fetch('https://api.bilibili.com/x/player/playurl?bvid='+id+'&cid='+view.data.cid+'&qn='+qn+'&fnval=4048&fourk=1&platform=html5&high_quality=1',{credentials:'include'}).then(r=>r.json());
-            })()''', video_id, quality, timeout=25)
+                // The HTML5 variant may expose only a regional endpoint. The standard DASH
+                // response includes CDN alternatives, but their audio and video availability differs.
+                const request='https://api.bilibili.com/x/player/playurl?bvid='+id+'&cid='+view.data.cid+'&qn='+qn+'&fnval=4048&fourk=1&high_quality=1';
+                async function probe(track, url) {
+                    const parsed=new URL(url);
+                    if (parsed.protocol!=='https:' || parsed.username || parsed.password ||
+                        !allowedHosts.some(suffix=>parsed.hostname.endsWith(suffix))) throw Error('CDN');
+                    const ranges=track.SegmentBase || track.segment_base;
+                    const end=Number((ranges?.indexRange || ranges?.index_range || '').split('-')[1]);
+                    if (!Number.isInteger(end) || end<1 || end>65535) throw Error('range');
+                    const response=await fetch(url,{headers:{Range:'bytes=0-'+end},referrerPolicy:'no-referrer',
+                        credentials:'omit', signal:AbortSignal.timeout(3800)});
+                    if (response.status!==206) { void response.body?.cancel(); throw Error('range'); }
+                    if ((await response.arrayBuffer()).byteLength!==end+1) throw Error('range');
+                    return {...track,baseUrl:url};
+                }
+                function firstReachable(tracks) {
+                    return Promise.any(tracks.flatMap(track=>[
+                        track.baseUrl || track.base_url, ...(track.backupUrl || track.backup_url || [])
+                    ].filter(Boolean).map(url=>probe(track,url)))).catch(()=>null);
+                }
+                let result;
+                for(let attempt=0;attempt<2;attempt++){
+                    result=await fetch(request,{credentials:'include'}).then(r=>r.json());
+                    const data=result.data, dash=data?.dash;
+                    if(result.code!==0 || !dash) return result;
+                    const video=dash.video.filter(v=>v.id===data.quality && v.codecs?.startsWith('avc'));
+                    const audio=dash.audio.filter(a=>a.codecs?.startsWith('mp4a'));
+                    if(!video.length || !audio.length) return result;
+                    const [videoTrack,audioTrack]=await Promise.all([firstReachable(video),firstReachable(audio)]);
+                    if(videoTrack) dash.video=[videoTrack,...dash.video];
+                    if(audioTrack) dash.audio=[audioTrack,...dash.audio];
+                    if(videoTrack && audioTrack) return result;
+                }
+                return result;
+            })()''', video_id, quality, list(_BILI_CDN_HOSTS), timeout=27)
             result = validate_dash(payload)
             _cache[(video_id, quality)] = result
             return dict(result)

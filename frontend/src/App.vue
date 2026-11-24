@@ -15,15 +15,9 @@ const featureAccessStore = useFeatureAccessStore()
 const userStore = useUserStore()
 const routeReady = computed(() => route.matched.length > 0)
 const pageAccess = computed(() => routeReady.value ? routeAccessStatus(route, userStore, featureAccessStore) : null)
-const retryingAccess = ref(false)
-let accessAttempt = 0
-
 async function retryAccess() {
-  const attempt = ++accessAttempt
-  retryingAccess.value = true
   try { await featureAccessStore.ensureVerified() }
   catch { /* The access store exposes the failure state. */ }
-  finally { if (accessAttempt === attempt) retryingAccess.value = false }
 }
 // 首次加载与 HTML 壳共用导航起点；后续页面加载从当前路由切换起算。
 const loadingStartedAt = ref(0)
@@ -39,7 +33,7 @@ const loadingPhaseText = computed(() => {
 
 const loadingDetailText = computed(() => {
   if (featureAccessStore.error) {
-    return featureAccessStore.error
+    return featureAccessStore.isVerificationPending ? '正在重试权限检查。' : featureAccessStore.error
   }
   if (routeReady.value) {
     return `路由已匹配：${route.fullPath}`
@@ -66,7 +60,7 @@ onMounted(() => {
       </div>
     </div>
     <Forbidden v-else-if="pageAccess === 'denied'" />
-    <div v-else-if="pageAccess === 'unverified' && featureAccessStore.error && !retryingAccess"
+    <div v-else-if="pageAccess === 'unverified' && featureAccessStore.error && !featureAccessStore.isVerificationPending"
       class="app-route-loading app-route-loading--error" role="alert">
       <div>
         <p class="app-route-loading__title">暂时无法确认页面访问权限</p>

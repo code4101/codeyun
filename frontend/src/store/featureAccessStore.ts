@@ -12,11 +12,13 @@ import { useUserStore } from '@/store/userStore'
 // Only one full-context request and one revision request can run per session.
 const contextRequests = new WeakMap<object, { token: string | null; id: object; promise: Promise<FeatureAccessContext | null> }>()
 const revisionRequests = new WeakMap<object, { token: string | null; promise: Promise<void> }>()
+const verificationRequests = new WeakMap<object, { token: string | null; promise: Promise<void> }>()
 const contextUpdates = new WeakMap<object, { token: string | null; stop: () => void }>()
 const CONTEXT_CACHE_KEY = 'codeyun:feature-access-context:v3'
 const LEGACY_CONTEXT_CACHE_KEY = 'codeyun:feature-access-context:v2'
 const CONTEXT_CACHE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 const REVISION_CHECK_INTERVAL_MS = 5 * 60 * 1000
+const VERIFICATION_RETRY_TIMEOUT_MS = 5_000
 
 interface FeatureAccessContextCache {
   authKey: string
@@ -30,6 +32,8 @@ interface FeatureAccessState {
   revision: string | null
   loading: boolean
   refreshing: boolean
+  checkingRevision: boolean
+  verifying: boolean
   loaded: boolean
   verified: boolean
   error: string | null
@@ -101,6 +105,13 @@ function isUnauthorized(error: any) {
   return status === 401 || status === 403
 }
 
+function isRetryableVerificationError(error: unknown) {
+  const failure = error as { code?: string; response?: { status?: number } } | null
+  const status = failure?.response?.status
+  if (status !== undefined) return status === 408 || (status >= 500 && status < 600)
+  return ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].some(code => code === failure?.code)
+}
+
 export const useFeatureAccessStore = defineStore('feature-access', {
   state: (): FeatureAccessState => ({
     context: null,
@@ -108,6 +119,8 @@ export const useFeatureAccessStore = defineStore('feature-access', {
     revision: null,
     loading: false,
     refreshing: false,
+    checkingRevision: false,
+    verifying: false,
     loaded: false,
     verified: false,
     error: null,
@@ -118,6 +131,7 @@ export const useFeatureAccessStore = defineStore('feature-access', {
     flatItems: (state): Record<string, FeatureAccessFlatItem> => state.context?.flat_items ?? {},
     isReady: (state) => state.loaded && !!state.context && state.contextToken === useUserStore().token,
     isVerified(): boolean { return this.isReady && this.verified },
+    isVerificationPending: (state) => state.verifying || state.checkingRevision || state.loading,
     isAllowed: (state) => (key: string | null | undefined) => {
       if (!key || !state.context) return false
       const item = state.context.flat_items[key]
@@ -140,7 +154,7 @@ export const useFeatureAccessStore = defineStore('feature-access', {
       this.stale = false
     },
 
-    async loadContext(force = false): Promise<FeatureAccessContext | null> {
+    async loadContext(force = false, timeout?: number): Promise<FeatureAccessContext | null> {
       const userStore = useUserStore()
       const token = userStore.token
       const pending = contextRequests.get(this)
@@ -168,7 +182,7 @@ export const useFeatureAccessStore = defineStore('feature-access', {
       if (this.context) this.refreshing = true
       const requestId = {}
       const request: Promise<FeatureAccessContext | null> = (async () => {
-        const nextContext = await fetchAccessContext()
+        const nextContext = await fetchAccessContext(timeout)
         if (userStore.token !== token) return null
         if (contextRequests.get(this)?.id !== requestId) return nextContext
         if (token && !nextContext.subject.is_authenticated) {
@@ -208,13 +222,14 @@ export const useFeatureAccessStore = defineStore('feature-access', {
       }
     },
 
-    async revalidateContext(): Promise<void> {
+    async revalidateContext(contextTimeout?: number): Promise<void> {
       const userStore = useUserStore()
       const token = userStore.token
       if (!token || !this.isReady) return
       const pending = revisionRequests.get(this)
       if (pending?.token === token) return pending.promise
 
+      this.checkingRevision = true
       let request!: Promise<void>
       request = (async () => {
         try {
@@ -222,21 +237,24 @@ export const useFeatureAccessStore = defineStore('feature-access', {
           if (userStore.token !== token || revisionRequests.get(this)?.promise !== request) return
           if (!this.revision || this.revision !== remote.revision || this.context?.subject.user_id !== remote.user_id) {
             this.verified = false
-            await this.loadContext(true)
+            await this.loadContext(true, contextTimeout)
             return
           }
           this.verified = true
           this.stale = false
           this.error = null
         } catch (error) {
-          if (userStore.token === token) {
+          if (userStore.token === token && revisionRequests.get(this)?.promise === request) {
             if (isUnauthorized(error)) this.invalidateContext()
             this.stale = this.isVerified
             this.error = this.isVerified ? null : '暂时无法确认页面访问权限'
           }
           throw error
         } finally {
-          if (revisionRequests.get(this)?.promise === request) revisionRequests.delete(this)
+          if (revisionRequests.get(this)?.promise === request) {
+            revisionRequests.delete(this)
+            this.checkingRevision = false
+          }
         }
       })()
       revisionRequests.set(this, { token, promise: request })
@@ -253,12 +271,33 @@ export const useFeatureAccessStore = defineStore('feature-access', {
       return this.loadContext(false)
     },
 
-    async ensureVerified() {
-      const token = useUserStore().token
-      const context = await this.ensureLoaded()
-      if (!context || useUserStore().token !== token || this.isVerified) return
-      if (token && context.navigation_revision) await this.revalidateContext()
-      else await this.loadContext(true)
+    async ensureVerified(): Promise<void> {
+      const userStore = useUserStore()
+      const token = userStore.token
+      if (this.isVerified) return
+      const pending = verificationRequests.get(this)
+      if (pending?.token === token) return pending.promise
+
+      const verify = async (timeout?: number) => {
+        const context = await this.loadContext(false, timeout)
+        if (!context || userStore.token !== token || this.isVerified) return
+        if (token && context.navigation_revision) await this.revalidateContext(timeout)
+        else await this.loadContext(true, timeout)
+      }
+      this.verifying = true
+      const request = verify().catch(async (error: unknown) => {
+        if (userStore.token !== token || this.isVerified || !isRetryableVerificationError(error)) throw error
+        await verify(VERIFICATION_RETRY_TIMEOUT_MS)
+      })
+      verificationRequests.set(this, { token, promise: request })
+      try {
+        await request
+      } finally {
+        if (verificationRequests.get(this)?.promise === request) {
+          verificationRequests.delete(this)
+          this.verifying = false
+        }
+      }
     },
 
     invalidateContext() {
@@ -269,6 +308,7 @@ export const useFeatureAccessStore = defineStore('feature-access', {
       this.revision = null
       this.loading = false
       this.refreshing = false
+      this.checkingRevision = false
       this.loaded = false
       this.verified = false
     },

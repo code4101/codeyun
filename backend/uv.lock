@@ -2602,25 +2602,31 @@ wheels = [
 
 [[package]]
 name = "lingnet"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "../../lingnet" }
 dependencies = [
+    { name = "apscheduler" },
     { name = "claude-agent-sdk" },
     { name = "fastapi" },
     { name = "filelock" },
     { name = "pyte" },
     { name = "python-multipart" },
+    { name = "tzdata" },
     { name = "uvicorn" },
+    { name = "zstandard" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "apscheduler", specifier = ">=3.11,<4" },
     { name = "claude-agent-sdk", specifier = ">=0.2.165" },
     { name = "fastapi", specifier = ">=0.110.0" },
     { name = "filelock", specifier = ">=3.0" },
     { name = "pyte", specifier = ">=0.8.2" },
     { name = "python-multipart", specifier = ">=0.0.9" },
+    { name = "tzdata", specifier = ">=2025.1" },
     { name = "uvicorn", specifier = ">=0.30.0" },
+    { name = "zstandard", specifier = ">=0.23" },
 ]
 
 [package.metadata.requires-dev]
