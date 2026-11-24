@@ -34,6 +34,10 @@ class OcrPreviewError(RuntimeError):
     pass
 
 
+class OcrServiceUnavailableError(OcrPreviewError):
+    """The shared OCR daemon is unavailable, independently of the image input."""
+
+
 _OCR_DLL_DIRECTORY_HANDLES: list[Any] = []
 
 

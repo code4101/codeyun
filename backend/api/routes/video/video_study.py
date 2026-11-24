@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from backend.core.access.auth import (
     ALGORITHM, SECRET_KEY, create_access_token, get_current_user_from_token,
 )
-from backend.core.video.study import list_studies, load_study, study_media_path
+from backend.core.video.study import is_local_study, list_studies, load_study, study_media_path
 from backend.core.video.bilibili_catalog import BATCH_JOB, BilibiliImportScope
 
 router = APIRouter()
@@ -62,7 +62,7 @@ def chan_progress(user=Depends(get_current_user_from_token)):
 def ocr_progress(group: str, user=Depends(get_current_user_from_token)):
     from backend.core.video.ocr_jobs import ocr_progress as read_ocr_progress
     try:
-        return read_ocr_progress(group)
+        return read_ocr_progress(group, include_stages=True)
     except ValueError as exc:
         raise HTTPException(422, str(exc))
 
@@ -217,6 +217,18 @@ def download_video_cache(video_id: str, user=Depends(get_current_user_from_token
     from backend.core.jobs.local_runtime import submit_local_job_once
     from backend.core.video.cache import require_cacheable_video, video_cache_root
     try:
+        if video_id.startswith('titan-'):
+            from backend.core.video.local_series import PREPARE_JOB, prepared_video_path
+            try:
+                source = study_media_path(video_id)
+            except FileNotFoundError as exc:
+                raise HTTPException(404, '本地视频不存在或已改变') from exc
+            if source.suffix.lower() != '.mkv' or prepared_video_path(video_id, source).is_file():
+                return {'available': True}
+            run, _ = submit_local_job_once(job_type=PREPARE_JOB, user_id=user.id,
+                                           payload={'video_id': video_id, 'owner_id': user.id},
+                                           dedup_key=f'{PREPARE_JOB}:{user.id}:{video_id}')
+            return {'run_id': run.id}
         require_cacheable_video(video_id)
         try:
             study_media_path(video_id)
@@ -235,15 +247,16 @@ def download_video_cache(video_id: str, user=Depends(get_current_user_from_token
 @router.get('/cache-runs/{run_id}')
 def video_cache_status(run_id: str, user=Depends(get_current_user_from_token)):
     from backend.core.jobs.local_runtime import get_local_job_run
+    from backend.core.video.local_series import PREPARE_JOB
     run = get_local_job_run(run_id)
-    if not run or run.user_id != user.id or run.job_type != 'video_study_cache':
+    if not run or run.user_id != user.id or run.job_type not in {'video_study_cache', PREPARE_JOB}:
         raise HTTPException(404, '下载任务不存在')
     return {'status': run.status}
 
 
 @router.get('/{video_id}/danmaku')
 def danmaku(video_id: str, user=Depends(get_current_user_from_token)):
-    if video_id.startswith('local-'):
+    if is_local_study(video_id):
         load_study(video_id)
         return {'items': [], 'source': 'local'}
     from backend.core.video.tools import get_video_danmaku
@@ -256,7 +269,7 @@ def danmaku(video_id: str, user=Depends(get_current_user_from_token)):
 @router.get('/{video_id}/comments')
 def comments(video_id: str, page: int = Query(1, ge=1), sort: str = Query('hot', pattern='^(hot|new)$'),
              root: int | None = Query(None, ge=1), user=Depends(get_current_user_from_token)):
-    if video_id.startswith('local-'):
+    if is_local_study(video_id):
         load_study(video_id)
         return {'items': [], 'page': page, 'total': 0}
     from backend.core.video.tools import get_video_comments
@@ -301,7 +314,7 @@ def save_my_subtitles(video_id: str, body: SubtitleEdits, user=Depends(get_curre
 
 @router.get("/{video_id}/online")
 def online(video_id: str, refresh: bool = False, quality: int = Query(64, ge=1, le=127), user=Depends(get_current_user_from_token)):
-    if video_id.startswith('local-'):
+    if is_local_study(video_id):
         raise HTTPException(422, '本地课程使用本地视频源')
     from backend.core.video.bilibili_stream import resolve_bilibili_stream
     try:
@@ -315,6 +328,7 @@ def online(video_id: str, refresh: bool = False, quality: int = Query(64, ge=1, 
 
 @router.get("/{video_id}")
 def get_study(video_id: str, user=Depends(get_current_user_from_token)):
+    from backend.core.video.ocr_jobs import subtitle_processing_stage
     try:
         study = load_study(video_id)
     except (ValueError, FileNotFoundError):
@@ -323,16 +337,34 @@ def get_study(video_id: str, user=Depends(get_current_user_from_token)):
         from backend.core.video.bilibili_import import import_bilibili_study
         import_bilibili_study(video_id)
         study['subtitle_status'] = 'pending'
+    study['subtitle_stage'] = subtitle_processing_stage(video_id)
     study['media_url'] = ''
     try:
-        study_media_path(video_id)
+        source = study_media_path(video_id)
     except FileNotFoundError:
-        if video_id.startswith('local-'):
+        if is_local_study(video_id):
             raise HTTPException(404, '本地视频不存在或已改变')
     else:
+        if video_id.startswith('titan-') and source.suffix.lower() == '.mkv':
+            from backend.core.video.local_series import prepared_video_path
+            if not prepared_video_path(video_id, source).is_file():
+                return dict(study, playback_needs_preparation=True)
         ticket = create_access_token({"scope": "video-study", "video_id": video_id}, timedelta(hours=6))
         study["media_url"] = f"/api/video-study/{video_id}/media?ticket={ticket}"
     return study
+
+
+@router.get('/{video_id}/subtitle-stage')
+def get_subtitle_stage(video_id: str, user=Depends(get_current_user_from_token)):
+    from backend.core.video.ocr_jobs import subtitle_processing_stage
+    from backend.core.video.study import study_directory
+
+    try:
+        if not (study_directory(video_id) / 'media.json').is_file():
+            raise FileNotFoundError
+        return {'subtitle_stage': subtitle_processing_stage(video_id)}
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(404, '视频尚未导入') from exc
 
 
 @router.get("/{video_id}/media")
@@ -345,6 +377,11 @@ def media(video_id: str, ticket: str = Query(...)):
         raise HTTPException(401, "播放授权已过期，请刷新页面")
     try:
         path = study_media_path(video_id)
+        if video_id.startswith('titan-') and path.suffix.lower() == '.mkv':
+            from backend.core.video.local_series import prepared_video_path
+            path = prepared_video_path(video_id, path)
+            if not path.is_file():
+                raise FileNotFoundError
     except (ValueError, FileNotFoundError):
         raise HTTPException(404, "视频不存在")
     # Starlette FileResponse handles byte ranges, essential for seeking before full download.

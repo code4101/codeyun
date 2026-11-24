@@ -89,6 +89,28 @@ def test_reconcile_ignores_ui_noise_low_confidence_and_text_outside_speech():
     assert metrics['confidence']==pytest.approx(.99)
 
 
+def test_reconcile_splits_spanning_caption_and_ignores_unrelated_screen_line():
+    raw = {'segments': [
+        {'start': 0, 'end': .9, 'text': '你往前走两步'},
+        {'start': .9, 'end': 2, 'text': '你就知道这有多身了'},
+        {'start': 2, 'end': 3, 'text': '我去挑了各位'},
+    ]}
+    rows = [
+        {'time': time, 'lines': [{'text': '你往前走两步你就知道这有多深了', 'score': .99}]}
+        for time in (.25, .75, 1.25, 1.75)
+    ] + [
+        {'time': time, 'lines': [
+            {'text': '更多精彩请关注', 'score': .99},
+            {'text': '我去跳了各位', 'score': .99},
+        ]}
+        for time in (2.25, 2.75)
+    ]
+    candidate, metrics = ocr.reconcile_burned_subtitles(raw, rows, fps=2, duration=3)
+    assert [s['text'] for s in candidate['segments']] == ['你往前走两步', '你就知道这有多深了', '我去跳了各位']
+    assert [(s['start'], s['end']) for s in candidate['segments']] == [(0, .9), (.9, 2), (2, 3)]
+    assert metrics['changed_segments'] == 2
+
+
 def test_ocr_derivative_is_source_bound_and_reviewed_final_wins(tmp_path,monkeypatch):
     import hashlib
     monkeypatch.setattr(video_study,'get_settings',lambda:SimpleNamespace(data_dir=tmp_path))
@@ -150,9 +172,43 @@ def test_subtitle_ready_ids_exclude_unfinished_and_review_required(monkeypatch):
         for index, (status, lifecycle) in enumerate(rows)
     ])
     progress = jobs.ocr_progress('bilibili')
-    assert progress['subtitle_ready_ids'] == ['video-0', 'video-1', 'video-2', 'video-3']
+    assert progress['subtitle_ready_ids'] == ['video-0', 'video-1', 'video-2']
     assert progress['checked'] == 5
     assert progress['review_required'] == 1
+
+
+def test_display_stage_requires_current_and_published_ocr_evidence(tmp_path, monkeypatch):
+    import hashlib
+
+    from backend.core.video import ocr_jobs as jobs
+    from backend.core.video.bilibili_import import write_asset
+
+    video_id = 'BV1q8yRzjEDv'
+    monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    directory = video_study.study_directory(video_id)
+    directory.mkdir(parents=True)
+    write_asset(directory, 'media', {'title': 'Sample', 'duration': 10, 'cid': 8})
+    assert jobs.subtitle_processing_stage(video_id) == 'unprocessed'
+    write_asset(directory, 'subtitle-discovery', {'status': 'missing'})
+    assert jobs.subtitle_processing_stage(video_id) == 'provisional'
+
+    segments = [{'start': 0, 'end': 1, 'text': '样例'}]
+    write_asset(directory, 'subtitles', {'source': 'bilibili:ai-zh', 'segments': segments})
+    source = directory / 'subtitles.json'
+    sha = hashlib.sha256(source.read_bytes()).hexdigest()
+    signature = {'video_id': video_id, 'video_size': None, 'video_mtime_ns': None,
+                 'subtitle_sha256': sha, 'algorithm': jobs.ALGORITHM, 'remote_source': {'provider': 'bilibili', 'cid': 8}}
+    for state in ('review-required', 'user-revision-preserved', 'corrected', 'reviewed-preserved'):
+        write_asset(directory, 'ocr-status', {'status': state, 'source_signature': signature})
+        assert jobs.subtitle_processing_stage(video_id) == 'provisional'
+    write_asset(directory, 'ocr-status', {'status': 'corrected', 'source_signature': signature})
+    write_asset(directory, 'ocr-corrected-subtitles', {'segments': segments, 'base_sha256': sha})
+    assert jobs.subtitle_processing_stage(video_id) == 'complete'
+    assert jobs.ocr_progress('bilibili', include_stages=True)['subtitle_stages'][video_id] == 'complete'
+    write_asset(directory, 'ocr-status', {'status': 'no-burned-subtitles', 'source_signature': signature})
+    assert jobs.subtitle_processing_stage(video_id) == 'complete'
+    write_asset(directory, 'subtitles', {'source': 'new', 'segments': segments})
+    assert jobs.subtitle_processing_stage(video_id) == 'provisional'
 
 
 def test_completed_scan_without_burned_text_is_marked_checked(tmp_path,monkeypatch):
@@ -224,7 +280,9 @@ def test_short_video_with_one_burned_cue_stays_visible_for_review(tmp_path,monke
     monkeypatch.setattr(jobs,'study_directory',lambda _:d)
     result=jobs.audit_completed_ocr('unused',{'subtitle_sha256':'stable'},{
         'fps':2,'total_frames':6,'ocr_frames':1,
-        'observations':[{'time':1,'lines':[{'text':'经行','score':.99}],'recognition':'ocr'}],
+        'observations':[{'time':(i + .5) / 2,
+                         'lines':[{'text':'经行','score':.99}] if i == 2 else [],
+                         'recognition':'ocr'} for i in range(6)],
     })
     assert result['status']=='review-required'
     candidate=json.loads((d/'ocr-candidate-subtitles.json').read_text())
@@ -254,6 +312,63 @@ def test_remote_bilibili_transcript_is_queued_ahead_of_local_courses(tmp_path, m
     assert [r['id'] for r in rows] == [remote, local]
     assert rows[0]['media_source'] == 'bilibili-stream'
     assert rows[0]['source_signature']['remote_source'] == {'provider':'bilibili','cid':123}
+
+
+def test_full_audit_includes_video_without_transcript_and_readmits_service_failure(tmp_path, monkeypatch):
+    from backend.core.video import ocr_jobs as jobs
+    from backend.core.video.bilibili_import import write_asset
+
+    video_id = 'BV1q8yRzjEDv'
+    monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    directory = video_study.study_directory(video_id)
+    directory.mkdir(parents=True)
+    write_asset(directory, 'media', {'title': 'Sample', 'duration': 1, 'cid': 8})
+    row, = jobs.ocr_candidate_rows()
+    signature = row['source_signature']
+    assert signature['subtitle_sha256'] is None and row['lifecycle'] == 'pending'
+
+    write_asset(directory, 'ocr-status', {
+        'status': 'failed', 'attempts': 3, 'retry_at': 9_999_999_999, 'source_signature': signature,
+        'error': 'OCR batch 服务请求失败：503 Server Error: Service Unavailable',
+    })
+    row, = jobs.ocr_candidate_rows()
+    assert row['lifecycle'] == 'pending' and row['attempts'] == 0
+
+    scan = {'fps': 2, 'total_frames': 2, 'ocr_frames': 2,
+            'observations': [{'time': t, 'lines': [{'text': '画面字幕', 'score': .99}]} for t in (.25, .75)]}
+    with pytest.raises(ValueError, match='未完成'):
+        jobs.audit_completed_ocr(video_id, signature, {**scan, 'observations': scan['observations'][:1]})
+    assert jobs.audit_completed_ocr(video_id, signature, scan)['status'] == 'awaiting-transcript'
+    assert jobs.ocr_progress()['awaiting_transcript'] == 1
+    assert jobs.subtitle_processing_stage(video_id) == 'provisional'
+    assert not (directory / 'ocr-corrected-subtitles.json').exists()
+
+    silent_scan = {**scan, 'observations': [{'time': t, 'lines': []} for t in (.25, .75)]}
+    assert jobs.audit_completed_ocr(video_id, signature, silent_scan)['status'] == 'no-burned-subtitles'
+    assert jobs.subtitle_processing_stage(video_id) == 'provisional'
+    write_asset(directory, 'subtitle-discovery', {'status': 'missing'})
+    assert jobs.subtitle_processing_stage(video_id) == 'complete'
+    write_asset(directory, 'subtitles', {'segments': [{'start': 0, 'end': 1, 'text': '语音字幕'}]})
+    assert jobs.ocr_candidate_rows()[0]['lifecycle'] == 'pending'
+
+
+def test_ocr_queue_rotates_across_sources_and_keeps_each_sources_order(monkeypatch):
+    from backend.core.video import ocr_jobs as jobs
+
+    rows = [
+        {'id': 'bili-first', 'group': 'bilibili', 'updated_at': 10},
+        {'id': 'bili-next', 'group': 'bilibili', 'updated_at': 0},
+        {'id': 'chan-first', 'group': 'chan', 'updated_at': 8},
+        {'id': 'titan-first', 'group': 'titan', 'updated_at': 0},
+    ]
+    for row in rows:
+        row.update(status='pending', lifecycle='pending', sampled_frames=0, total_frames=20, ocr_frames=0)
+    monkeypatch.setattr(jobs, 'ocr_candidate_rows', lambda group: rows)
+    assert jobs.ocr_progress()['current']['id'] == 'titan-first'
+    rows[-1]['updated_at'] = 11
+    assert jobs.ocr_progress()['current']['id'] == 'chan-first'
+    rows[2]['updated_at'] = 12
+    assert jobs.ocr_progress()['current']['id'] == 'bili-first'
 
 
 @pytest.mark.parametrize('next_frame', [0, 8])

@@ -1136,7 +1136,7 @@ register_local_job(LocalJobSpec(job_type='chan_transcription', title='禅课闲�
 
 def run_video_study_ocr(context, payload):
     from backend.core.video.ocr_jobs import run_video_study_ocr_slice
-    result = run_video_study_ocr_slice()
+    result = run_video_study_ocr_slice(video_id=payload.get('video_id'))
     if result.get('status') == 'corrected' and result.get('video_id'):
         from backend.core.video.bilibili_import import queue_readable_subtitles
         queue_readable_subtitles(result['video_id'])
@@ -1198,6 +1198,19 @@ def run_video_study_cache(context, payload):
 
 register_local_job(LocalJobSpec(job_type='video_study_cache', title='下载 B 站视频到本机',
     handler=run_video_study_cache, resource_key=lambda payload: 'video-study-cache:' + str(payload['owner_id']) + ':' + payload['video_id'],
+    cancellable=False))
+
+
+def run_video_study_prepare_local(context, payload):
+    from backend.core.video.local_series import prepare_titan_video
+    return prepare_titan_video(payload['video_id'], progress=lambda message: context.heartbeat(message=message))
+
+
+from backend.core.video.local_series import PREPARE_JOB
+
+register_local_job(LocalJobSpec(job_type=PREPARE_JOB, title='准备本地剧集网页播放',
+    handler=run_video_study_prepare_local,
+    resource_key=lambda payload: f"{PREPARE_JOB}:{payload['owner_id']}:{payload['video_id']}",
     cancellable=False))
 
 

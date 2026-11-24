@@ -11,7 +11,7 @@ from filelock import FileLock
 from backend.core.settings import get_settings
 from backend.core.video.study import list_studies
 
-GROUPS = {'bilibili': 'B 站', 'chan': '禅课'}
+GROUPS = {'bilibili': 'B 站', 'chan': '禅课', 'titan': '进击的巨人'}
 
 
 def chan_resource_tree() -> dict:
@@ -58,6 +58,8 @@ def chan_resource_tree() -> dict:
 
 
 def study_group(video_id: str) -> str:
+    if video_id.startswith('titan-'):
+        return 'titan'
     return 'chan' if video_id.startswith('local-') else 'bilibili'
 
 
@@ -96,11 +98,19 @@ def library_group(group: str, *, action: str = '', item_id: str = '', name: str 
     """
     if group not in GROUPS:
         raise ValueError('分组不存在')
-    source = chan_resource_tree() if group == 'chan' else {'folders': [], 'items': []}
+    if group == 'titan':
+        from backend.core.video.local_series import titan_resource_tree
+        source = titan_resource_tree()
+    else:
+        source = chan_resource_tree() if group == 'chan' else {'folders': [], 'items': []}
     source_folders = {folder['id']: {key: value for key, value in folder.items() if key != 'id'}
                       for folder in source['folders']}
-    if group == 'chan':
+    if group == 'titan':
         videos = {item['id']: item for item in source['items']}
+    elif group == 'chan':
+        studies = [video for video in list_studies() if study_group(video['id']) == group]
+        durations = {video['id']: video.get('duration') for video in studies}
+        videos = {item['id']: dict(item, duration=durations.get(item['id'])) for item in source['items']}
     else:
         videos = {video['id']: dict(video, timeline_at=video.get('published_at'))
                   for video in list_studies() if study_group(video['id']) == group}

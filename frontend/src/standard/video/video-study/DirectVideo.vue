@@ -43,7 +43,7 @@ function loadFrame() {
     },
    } }, autoplay: false, preload: 'metadata', hotkey: true,
    playbackSpeed: [0.5,0.75,1,1.25,1.5,2],
-   danmaku: props.videoId.startsWith('local-') ? undefined : { id: props.videoId, api: '/unused', bottom: '18%' },
+   danmaku: props.videoId.startsWith('BV') ? { id: props.videoId, api: '/unused', bottom: '18%' } : undefined,
    apiBackend: {
     read: async (options: any) => {
      try { const { data } = await api.get(`/video-study/${props.videoId}/danmaku`, { timeout: 60000 }); if (alive) options.success(data.items.map((d: any) => ({ ...d, type: ['right','top','bottom'][d.type], color: '#' + Number(d.color).toString(16).padStart(6, '0') }))) }
@@ -51,7 +51,7 @@ function loadFrame() {
     },
     send: (options: any) => options.error('请到 B 站发送弹幕'),
    },
-   contextmenu: props.videoId.startsWith('local-') ? [] : [{ text: '在 B 站打开原视频', link: `https://www.bilibili.com/video/${props.videoId}/` }],
+   contextmenu: props.videoId.startsWith('BV') ? [{ text: '在 B 站打开原视频', link: `https://www.bilibili.com/video/${props.videoId}/` }] : [],
   })
   const media: HTMLVideoElement = player.video
   const saved = preferences.read()

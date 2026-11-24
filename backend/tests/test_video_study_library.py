@@ -223,3 +223,31 @@ def test_subtitle_failure_does_not_remove_imported_video(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError): importer.prepare_bilibili_subtitles('BV17C4P6CE5f')
     assert video_study.list_studies()[0]['title'] == 'Keep'
     assert video_study.load_study('BV17C4P6CE5f')['subtitle_status'] == 'failed'
+def test_local_series_tree_reuses_registered_episodes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from backend.core.video import library, local_series, study
+
+    data = tmp_path / 'data'
+    root = tmp_path / 'series'
+    folder = root / '进击的巨人 S04 part1'
+    folder.mkdir(parents=True)
+    (folder / '01.mkv').write_bytes(b'matroska')
+    (folder / 'notes.txt').write_text('not a video')
+    (root / 'other').mkdir()
+    (root / 'other' / '02.mp4').write_bytes(b'unrelated')
+    monkeypatch.setattr(local_series, 'SERIES_ROOT', root)
+    monkeypatch.setattr(library, 'get_settings', lambda: SimpleNamespace(data_dir=data))
+    monkeypatch.setattr(study, 'get_settings', lambda: SimpleNamespace(data_dir=data))
+    calls = []
+    def probe(path):
+        calls.append(path)
+        return {'duration': 100, 'has_audio': True}
+    monkeypatch.setattr(local_series, 'probe_video', probe)
+    first = library.library_group('titan')
+    assert len(first['items']) == 1
+    item, = first['items']
+    assert item['parent'] == first['folders'][0]['id'] and item['title'] == '第 01 集'
+    assert study.study_media_path(item['id']) == folder / '01.mkv'
+    assert study.load_study(item['id'])['subtitle_status'] == 'unavailable'
+    assert library.library_group('titan')['items'] == first['items']
+    assert calls == [folder / '01.mkv']

@@ -141,7 +141,8 @@ def scan_burned_subtitles(video_id: str, *, fps: float = 2, crop=None, skip_unch
             payload=result.get('document',{}).get('flags',{}).get('paddleocr_payload',{})
             # No horizontal clipping or center-only filtering: long/left-aligned
             # Chinese subtitle lines must reach OCR and review in full.
-            lines=[v for v in extract_ocr_spatial_document(payload).get('lines',[]) if v.get('score',0)>=.85 and sum('\u4e00'<=c<='\u9fff' for c in v['text'])>=2]
+            lines = [line for line in extract_ocr_spatial_document(payload).get('lines', [])
+                     if line.get('score', 0) >= .85 and sum(char.isalpha() for char in line['text']) >= 2]
             output.append([{'text':v['text'],'score':v['score']} for v in lines])
         state['ocr_frames']=state.get('ocr_frames',0)+len(paths)
         return output
@@ -151,7 +152,7 @@ def scan_burned_subtitles(video_id: str, *, fps: float = 2, crop=None, skip_unch
     # Keep only a short window of decoded samples on disk. Extracting every frame
     # of a two-hour lesson first would consume several gigabytes before the first
     # OCR checkpoint could be written.
-    window_frames=max(8,round(120*fps))
+    window_frames=max(8,round(30*fps if budget_seconds is not None else 120*fps))
     while state['next_frame'] < state['total_frames'] and not should_yield():
         first_frame=state['next_frame']
         frame_count=min(window_frames,state['total_frames']-first_frame)
@@ -212,10 +213,58 @@ def scan_burned_subtitles(video_id: str, *, fps: float = 2, crop=None, skip_unch
     return state
 
 
-def reconcile_burned_subtitles(raw: dict, observations: list[dict], *, fps: float, duration: float) -> tuple[dict, dict]:
-    """Use stable burned-in cues to revise ASR text while retaining speech segments.
+OCR_RECONCILE_ALGORITHM = 'burned-cue-reconcile-v2'
 
-    Each visual cue is assigned to exactly one overlap-dominant speech segment.
+
+def _prefer_spoken_lines(observations: list[dict], segments: list[dict], fps: float) -> list[dict]:
+    """Keep wrapped subtitles, but drop unrelated lines from the same frame."""
+    from backend.core.video.punctuation import content
+
+    normalized = []
+    for frame in observations:
+        lines = frame['lines']
+        if len(lines) > 1:
+            nearby = [content(s['text']) for s in segments
+                      if s['start'] < frame['time'] + .5 / fps and s['end'] > frame['time'] - .5 / fps]
+            if nearby and any(nearby):
+                references = [*nearby, ''.join(nearby)]
+                def similarity(text):
+                    return max(SequenceMatcher(None, content(text), speech, autojunk=False).ratio()
+                               for speech in references if speech)
+                best = max(lines, key=lambda line: similarity(line['text']))
+                best_score = similarity(best['text'])
+                if best_score >= .5 and best_score >= similarity(''.join(line['text'] for line in lines)) + .04:
+                    lines = [best]
+        normalized.append({**frame, 'lines': lines})
+    return normalized
+
+
+def _split_overlapping_cue(text: str, originals: list[str]) -> tuple[float, list[str]]:
+    """Split an OCR cue at aligned speech boundaries, preserving original timestamps."""
+    if len(originals) < 2 or not all(originals):
+        return 0, []
+    alignment = SequenceMatcher(None, ''.join(originals), text, autojunk=False)
+    strongest = max(SequenceMatcher(None, original, text, autojunk=False).ratio() for original in originals)
+    score = alignment.ratio()
+    if score < max(.58, strongest + .08):
+        return 0, []
+    offsets, offset = [0], 0
+    for original in originals[:-1]:
+        offset += len(original)
+        for _, start, end, target_start, target_end in alignment.get_opcodes():
+            if start < offset <= end:
+                position = target_start + round((offset - start) * (target_end - target_start) / (end - start))
+                offsets.append(position)
+                break
+    offsets.append(len(text))
+    parts = [text[start:end] for start, end in zip(offsets, offsets[1:])]
+    return (score, parts) if len(parts) == len(originals) and all(parts) else (0, [])
+
+
+def reconcile_burned_subtitles(raw: dict, observations: list[dict], *, fps: float, duration: float) -> tuple[dict, dict]:
+    """Use stable burned-in cues to revise text while retaining speech segments.
+
+    Align a visual line across speech boundaries when its wording supports the split.
     Cues outside spoken bounds, low-confidence UI text and text unrelated to the
     ASR are excluded. The result is a constrained correction rather than a second
     unaligned transcript.
@@ -230,7 +279,7 @@ def reconcile_burned_subtitles(raw: dict, observations: list[dict], *, fps: floa
             'segment_ratio':0,'coverage_ratio':0,'confidence':0,'changed_segments':0,
             'auto_publish':False}
     speech_end=max(float(item['end']) for item in segments)
-    cues=[cue for cue in subtitle_track(observations,fps)
+    cues=[cue for cue in subtitle_track(_prefer_spoken_lines(observations, segments, fps),fps)
           if cue['start'] < speech_end and cue['start'] < duration]
     assignments=[[] for _ in segments]
     accepted=[]
@@ -246,21 +295,52 @@ def reconcile_burned_subtitles(raw: dict, observations: list[dict], *, fps: floa
         if not overlaps:
             continue
         overlap,index=max(overlaps)
+        if cue.get('score',0)<.90:
+            continue
+        touching = sorted(i for amount, i in overlaps if amount >= .18)
+        centers = touching.index(index) if index in touching else -1
+        texts = [re.sub(r'\s+', '', str(segments[i]['text'])) for i in touching]
+        parts, split_at, score = [], 0, 0
+        if centers >= 0:
+            for left in range(centers + 1):
+                for right in range(max(left + 2, centers + 1), len(touching) + 1):
+                    strength, pieces = _split_overlapping_cue(text, texts[left:right])
+                    if strength > score:
+                        score, parts, split_at = strength, pieces, left
+        if parts:
+            for i, part in zip(touching[split_at:], parts):
+                assignments[i].append((cue, part))
+            accepted.append(cue)
+            continue
         original=re.sub(r'\s+','',str(segments[index]['text']))
         if not original:
             continue
         similarity=SequenceMatcher(None,text,original,autojunk=False).ratio()
         length_ratio=len(text)/max(1,len(original))
-        if cue.get('score',0)<.90 or similarity<.18 or not .25<=length_ratio<=2.5:
+        if similarity<.18 or not .25<=length_ratio<=2.5:
             continue
         assignments[index].append((cue,text))
-        accepted.append((cue,index,overlap))
+        accepted.append(cue)
     corrected=[];changed=0;covered_seconds=0.0
-    for segment,selected in zip(segments,assignments):
+    from backend.core.video.punctuation import content, preserve_source_punctuation
+    for index, (segment, selected) in enumerate(zip(segments, assignments)):
         text=''.join(item[1] for item in selected) if selected else str(segment['text'])
+        if selected and index > 0:
+            previous = segments[index - 1]
+            first_cue = selected[0][0]
+            # Frame sampling can put the beginning of a line just after a speech boundary.
+            if previous['start'] < segment['start'] and first_cue['start'] <= previous['end'] + .5 / fps:
+                left, original = content(previous['text']), content(segment['text'])
+                for length in range(min(len(left), len(text) - 1), 1, -1):
+                    prefix = left[-length:]
+                    if text.startswith(prefix) and not original.startswith(prefix):
+                        text = text[length:].lstrip()
+                        break
         if selected and (not text.strip() or not .25<=len(text)/max(1,len(str(segment['text'])))<=2.5):
             text=str(segment['text']);selected=[]
-        from backend.core.video.punctuation import preserve_source_punctuation
+        # A matching substring alone does not justify deleting observable speech.
+        if selected and content(text) in content(str(segment['text'])):
+            text=str(segment['text'])
         text=preserve_source_punctuation(str(segment['text']),text)
         updated={**segment,'text':text}
         tokens=updated.get('tokens',[]);timestamps=updated.get('timestamps',[])
@@ -284,12 +364,12 @@ def reconcile_burned_subtitles(raw: dict, observations: list[dict], *, fps: floa
         'accepted_segments':sum(bool(items) for items in assignments),
         'segment_ratio':sum(bool(items) for items in assignments)/len(segments),
         'coverage_ratio':min(1.0,covered_seconds/max(.001,speech_seconds)),
-        'confidence':(sum(float(item[0]['score']) for item in accepted)/accepted_cues if accepted_cues else 0),
+        'confidence':(sum(float(cue['score']) for cue in accepted)/accepted_cues if accepted_cues else 0),
         'changed_segments':changed,
     }
     metrics['auto_publish']=bool(accepted_cues>=3 and metrics['segment_ratio']>=.45
                                  and metrics['coverage_ratio']>=.55 and metrics['confidence']>=.93)
-    return {'source':'ocr-corrected+asr','algorithm':'burned-cue-reconcile-v1','segments':corrected},metrics
+    return {'source':'ocr-corrected+asr','algorithm':OCR_RECONCILE_ALGORITHM,'segments':corrected},metrics
 
 
 def subtitle_track(observations: list[dict], fps: float = 2) -> list[dict]:

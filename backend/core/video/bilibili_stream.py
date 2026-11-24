@@ -109,7 +109,7 @@ def resolve_bilibili_stream(video_id: str, *, refresh: bool = False, quality: in
         if owned:
             tab = browser.new_tab(f'https://www.bilibili.com/video/{video_id}/', background=True)
         try:
-            payload = tab.run_js('''const [id,qn,allowedHosts]=arguments; return (async()=>{
+            payload = tab.run_js('''const [id,qn,hosts]=arguments; const allowedHosts=hosts.split(','); return (async()=>{
                 const view=await fetch('https://api.bilibili.com/x/web-interface/view?bvid='+id,{credentials:'include'}).then(r=>r.json());
                 if(view.code!==0)return {code:view.code};
                 // The HTML5 variant may expose only a regional endpoint. The standard DASH
@@ -138,8 +138,8 @@ def resolve_bilibili_stream(video_id: str, *, refresh: bool = False, quality: in
                     result=await fetch(request,{credentials:'include'}).then(r=>r.json());
                     const data=result.data, dash=data?.dash;
                     if(result.code!==0 || !dash) return result;
-                    const video=dash.video.filter(v=>v.id===data.quality && v.codecs?.startsWith('avc'));
-                    const audio=dash.audio.filter(a=>a.codecs?.startsWith('mp4a'));
+                    const video=(dash.video||[]).filter(v=>v.id===data.quality && v.codecs?.startsWith('avc'));
+                    const audio=(dash.audio||[]).filter(a=>a.codecs?.startsWith('mp4a'));
                     if(!video.length || !audio.length) return result;
                     const [videoTrack,audioTrack]=await Promise.all([firstReachable(video),firstReachable(audio)]);
                     if(videoTrack) dash.video=[videoTrack,...dash.video];
@@ -147,7 +147,7 @@ def resolve_bilibili_stream(video_id: str, *, refresh: bool = False, quality: in
                     if(videoTrack && audioTrack) return result;
                 }
                 return result;
-            })()''', video_id, quality, list(_BILI_CDN_HOSTS), timeout=27)
+            })()''', video_id, quality, ','.join(_BILI_CDN_HOSTS), timeout=27)
             result = validate_dash(payload)
             _cache[(video_id, quality)] = result
             return dict(result)

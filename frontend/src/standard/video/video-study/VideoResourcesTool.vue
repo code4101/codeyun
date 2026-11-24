@@ -9,13 +9,35 @@ import { calendarGroupingLevels, groupingKey, groupingOptions, groupResourceNode
 import { resourceAuthorAvatars, type ResourceAuthor } from './resourceAuthorAvatars'
 import { transcriptSearch } from './transcriptSearch'
 import { bilibiliImportScope } from './bilibiliImportScope'
-const props = defineProps<{ selectedId: string; group: 'bilibili' | 'chan'; ownerId?: string }>()
+import VideoDurationBar from './VideoDurationBar.vue'
+import { subtitleStageLabels, type SubtitleStage } from './subtitleStage'
+const props = defineProps<{ selectedId: string; group: 'bilibili' | 'chan' | 'titan'; ownerId?: string; positions: Readonly<Record<string, number>> }>()
+const resourceLabels = {bilibili:'B 站视频', chan:'禅课视频', titan:'进击的巨人视频'}
 const emit = defineEmits<{ open: [id: string] }>()
 type Folder = { id: string; name: string; parent: string | null }
-type Video = { id: string; title: string; parent: string | null; owner?: ResourceAuthor; timeline_at?: number | null; published_at?: number | null; series?: {id: string; name: string}[]; manual_series?: string }
+type Video = { id: string; title: string; duration?: number; parent: string | null; owner?: ResourceAuthor; timeline_at?: number | null; published_at?: number | null; series?: {id: string; name: string}[]; manual_series?: string }
 const failedAvatars = ref(new Set<string>())
 const items = ref<Video[]>([]), folders = ref<Folder[]>([])
-const query = ref(''), error = ref(''), loading = ref(false), importing = ref(false), importMessage = ref('')
+const durations = computed(() => new Map(items.value.map(video => [video.id, video.duration])))
+const query = ref(''), error = ref(''), importing = ref(false), importMessage = ref('')
+const searchOpen = ref(false)
+const searchInput = ref<HTMLInputElement>()
+const resourceList = ref<HTMLElement>()
+async function openSearch() {
+ searchOpen.value = true
+ await nextTick()
+ searchInput.value?.focus()
+ searchInput.value?.select()
+}
+function closeSearch(event: KeyboardEvent) {
+ if (!searchOpen.value || event.defaultPrevented || event.isComposing) return
+ if (event.target instanceof HTMLInputElement && event.target !== searchInput.value) return
+ event.preventDefault()
+ event.stopPropagation()
+ searchOpen.value = false
+ query.value = ''
+ resourceList.value?.querySelector<HTMLElement>('[role="tree"]')?.focus()
+}
 const folderDraftId = '__video-folder-draft__'
 const folderDraft = ref<{ parent: string | null; name: string; saving: boolean; error: string }>()
 const folderDraftInput = ref<HTMLInputElement>()
@@ -56,11 +78,13 @@ function toggleExpansion(path: ResourceNode[], open: boolean, reason?: 'drag-hov
  }
 }
 type ChanProgress = {total:number;completed:number;failed:number;processed_seconds:number;total_seconds:number;order:string;current:{title:string;path:string;offset:number;duration:number}|null;folders:{name:string;completed:number;total:number}[]}
-type OcrProgress = {total:number;checked:number;corrected:number;no_burned_subtitles:number;review_required:number;failed:number;retry:number;pending:number;order:string;subtitle_ready_ids?:string[];current:{title:string;path:string;status:string;sampled_frames:number;total_frames:number;ocr_frames:number}|null}
+type OcrProgress = {total:number;checked:number;corrected:number;no_burned_subtitles:number;review_required:number;failed:number;retry:number;pending:number;order:string;subtitle_stages?:Record<string, SubtitleStage>;current:{title:string;path:string;status:string;sampled_frames:number;total_frames:number;ocr_frames:number}|null}
 const progress = ref<ChanProgress>()
 const ocrProgress = ref<OcrProgress>()
-const subtitleReady = computed(() => ocrProgress.value?.subtitle_ready_ids && new Set(ocrProgress.value.subtitle_ready_ids))
-function subtitleUnfinished(node: ResourceNode) { return node.kind === 'file' && subtitleReady.value?.has(itemId(node)) === false }
+function subtitleStage(node: ResourceNode): SubtitleStage {
+ return ocrProgress.value?.subtitle_stages?.[itemId(node)] ?? 'unprocessed'
+}
+function subtitleUnfinished(node: ResourceNode) { return node.kind === 'file' && subtitleStage(node) !== 'complete' }
 let progressTimer: ReturnType<typeof setTimeout> | undefined
 function durationLabel(t:number) { return `${Math.floor(t/3600)}:${String(Math.floor(t/60)%60).padStart(2,'0')}:${String(Math.floor(t)%60).padStart(2,'0')}` }
 async function refreshProgress() {
@@ -198,10 +222,9 @@ function revealSelection() {
 watch([() => props.selectedId, expansionKey], revealSelection)
 function accept(data: {items: Video[]; folders: Folder[]}) { items.value=data.items; folders.value=data.folders; revealSelection() }
 async function load() {
- loading.value=true; error.value=''
+ error.value=''
  try { accept((await api.get(`/video-study/groups/${props.group}`)).data) }
  catch { error.value='资源加载失败' }
- finally { loading.value=false }
 }
 async function change(action: string, item_id = '', name = '', parent: string | null = null, onError = (message: string) => { error.value=message }) {
  try { accept((await api.post(`/video-study/groups/${props.group}`, {action,item_id,name,parent})).data); return true }
@@ -288,9 +311,6 @@ function submenuKeys(event: KeyboardEvent) {
  const index = options.findIndex(option => option === event.target)
  options[(index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]?.focus()
 }
-function rootContext(event: MouseEvent) {
- if (!(event.target instanceof HTMLInputElement)) void context(event)
-}
 async function editSeries(node: ResourceNode) {
  closeMenu()
  const video = items.value.find(item => item.id === itemId(node))
@@ -362,18 +382,19 @@ function batchImport() {
  closeMenu()
  void submitImport('/video-study/batch-imports',scope)
 }
+defineExpose({ add, importing, openSearch })
 function closeMenu(){closeSubmenu();menu.value=undefined}
 function key(event:KeyboardEvent){if(event.key==='Escape'){if(submenu.value)closeSubmenu(true);else closeMenu()}}
 onMounted(()=>{void load();void refreshProgress();document.addEventListener('pointerdown',closeMenu);document.addEventListener('keydown',key);window.addEventListener('resize',closeMenu);if(props.group==='bilibili'){const run=localStorage.getItem(taskKey);if(run){importing.value=true;void poll(run)}}})
 onBeforeUnmount(()=>{alive=false;clearTimeout(timer);clearTimeout(progressTimer);document.removeEventListener('pointerdown',closeMenu);document.removeEventListener('keydown',key);window.removeEventListener('resize',closeMenu)})
 </script>
 <template>
- <section class="video-resources">
-  <div class="resource-filter" @contextmenu="rootContext"><input v-model="query" type="search" placeholder="搜索视频…" aria-label="搜索视频资源"><button v-if="group==='bilibili'" :disabled="importing" @click="add">新视频</button><button title="刷新资源" aria-label="刷新资源" :disabled="loading" @click="load">↻</button></div>
+ <section class="video-resources" @keydown.esc.capture="closeSearch">
+  <div v-if="searchOpen" class="resource-filter"><input ref="searchInput" v-model="query" type="search" placeholder="搜索视频…" aria-label="搜索视频资源"></div>
   <p v-if="importing" role="status">{{ importMessage }}</p>
-  <p v-if="error" role="alert">{{ error }} <button @click="load">刷新</button></p>
-  <div class="resource-list" v-context-menu="context" @scroll="closeMenu">
-   <ResourceExplorer :nodes="tree.nodes" :selected-id="selectedRowId" :compact-folders="false" :label="group==='bilibili'?'B 站视频':'禅课视频'" multi-select :can-drag="node=>!node.virtual&&node.id!==folderDraftId" :can-drop="(source,target)=>itemId(source)!==target?.id&&!source.virtual&&!target?.virtual&&target?.id!==folderDraftId" @open="openVideo" @selection="select" @toggle="toggleExpansion" @contextmenu="context" @move="move" @command="command">
+  <p v-if="error" role="alert">{{ error }} <button @click="load">重试加载</button></p>
+  <div ref="resourceList" class="resource-list" v-context-menu="context" @scroll="closeMenu">
+   <ResourceExplorer :nodes="tree.nodes" :selected-id="selectedRowId" :compact-folders="false" :label="resourceLabels[group]" multi-select :can-drag="node=>!node.virtual&&node.id!==folderDraftId" :can-drop="(source,target)=>itemId(source)!==target?.id&&!source.virtual&&!target?.virtual&&target?.id!==folderDraftId" @open="openVideo" @selection="select" @toggle="toggleExpansion" @contextmenu="context" @move="move" @command="command">
     <template #file-icon="{node}">
      <img v-if="avatar(node)" class="uploader-avatar" :class="{'subtitle-unfinished':subtitleUnfinished(node)}" :src="avatar(node)!.face" :alt="avatar(node)!.name" referrerpolicy="no-referrer" loading="lazy" @error="avatarFailed">
      <svg v-else class="video-icon" :class="{'subtitle-unfinished':subtitleUnfinished(node)}" viewBox="0 0 20 20" aria-label="视频"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="m8 7 5 3-5 3z"/></svg>
@@ -382,10 +403,15 @@ onBeforeUnmount(()=>{alive=false;clearTimeout(timer);clearTimeout(progressTimer)
      <input v-if="row.id === folderDraftId && folderDraft" ref="folderDraftInput" v-model="folderDraft.name" class="folder-draft-input" type="text"
       aria-label="新建目录名称" placeholder="目录名称" :aria-invalid="!!folderDraft.error" :title="folderDraft.error || undefined" :readonly="folderDraft.saving"
       @input="folderDraft.error = ''" @click.stop @dblclick.stop @contextmenu.stop @keydown.stop="folderDraftKey" @blur="finishFolderDraft">
-     <span v-else :class="{'subtitle-unfinished':subtitleUnfinished(row.node)}" :title="subtitleUnfinished(row.node) ? `${row.label} · 字幕待完成` : undefined" @dblclick.stop="rename(row.node)">
-      <img v-if="row.node.kind === 'directory' && avatar(row.node)" class="uploader-avatar directory-avatar" :src="avatar(row.node)!.face" alt="" referrerpolicy="no-referrer" loading="lazy" @error="avatarFailed">
-      <template v-if="search"><template v-for="(part, index) in transcriptSearch([row.label], query)[0]" :key="index"><mark v-if="part.match" class="resource-search-match">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></template>
-      <template v-else>{{ row.label }}</template>
+     <span v-else>
+      <span :class="{'video-resource-name video-subtitle-title':row.node.kind==='file'}"
+       :data-subtitle-stage="row.node.kind==='file' ? subtitleStage(row.node) : undefined"
+       :title="row.node.kind==='file' ? `${row.label} · ${subtitleStageLabels[subtitleStage(row.node)]}` : undefined" @dblclick.stop="rename(row.node)">
+       <img v-if="row.node.kind === 'directory' && avatar(row.node)" class="uploader-avatar directory-avatar" :src="avatar(row.node)!.face" alt="" referrerpolicy="no-referrer" loading="lazy" @error="avatarFailed">
+       <template v-if="search"><template v-for="(part, index) in transcriptSearch([row.label], query)[0]" :key="index"><mark v-if="part.match" class="resource-search-match">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></template>
+       <template v-else>{{ row.label }}</template>
+      </span>
+      <VideoDurationBar v-if="row.node.kind==='file'" :duration="durations.get(itemId(row.node)) ?? 0" :position="positions[itemId(row.node)]" />
      </span>
     </template>
    </ResourceExplorer>
@@ -440,6 +466,9 @@ onBeforeUnmount(()=>{alive=false;clearTimeout(timer);clearTimeout(progressTimer)
 .resource-search-match{background:#ffe08a;color:#352900;border-radius:2px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .video-resources :deep(.resource-row:has(.resource-search-match)){height:auto;min-height:24px;padding-block:3px}
 .video-resources :deep(.row-label:has(.resource-search-match)){white-space:normal;overflow-wrap:anywhere}
+.video-resources :deep(.resource-row:has(.video-duration-bar)){height:auto;min-height:32px;padding-block:4px}
+.video-resources :deep(.row-label:has(.video-duration-bar)){flex:1}
+.video-resource-name{display:block;overflow:hidden;text-overflow:ellipsis}
 .video-resources{display:flex;flex-direction:column;flex:1;min-height:0;height:100%;font-size:12px}.resource-list{flex:1;min-height:0;overflow:auto}.resource-filter{display:flex;gap:4px;padding:7px 8px}.resource-filter input{min-width:0;flex:1;padding:6px;border:1px solid var(--reader-border);background:var(--reader-content);color:var(--reader-text)}button{border:0;background:none;color:var(--reader-link,#46746e);cursor:pointer;font:inherit;white-space:nowrap}footer,p{margin:0;padding:8px;color:var(--reader-muted)}footer{border-top:1px solid var(--reader-border)}.video-resource-menu{position:fixed;z-index:3000;width:max-content;padding:4px;border:1px solid #dce1e8;border-radius:5px;background:var(--reader-content,#fff);box-shadow:0 4px 16px #0002;font-size:13px}.video-resource-menu button{padding:6px 12px}.video-resource-menu button:hover{background:var(--reader-hover,#edf2fa)}
 .progress-folders,.progress-order{font-size:11px;line-height:1.6;margin-top:4px}.progress-current{line-height:1.6;margin-top:5px;overflow-wrap:anywhere;color:var(--reader-text)}
 .ocr-progress{font-size:11px;line-height:1.6;margin-top:4px}

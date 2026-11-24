@@ -195,7 +195,11 @@ def prepare_bilibili_subtitles(video_id: str, *, progress=lambda message: None) 
             # Match the official player's endpoint. The legacy /x/player/v2 can
             # return unrelated subtitle text even when aid/cid match (BV1x2WT6tEfY).
             # An empty list must not be "repaired" by trusting those legacy tracks.
-            choices = player.get('subtitle', {}).get('subtitles', [])
+            choices = (player.get('subtitle') or {}).get('subtitles')
+            if isinstance(choices, list):
+                write_asset(directory, 'subtitle-discovery', {'status': 'available' if choices else 'missing'})
+            else:
+                choices = []
             chosen = next((s for lang in ('zh-CN', 'zh-Hans', 'ai-zh') for s in choices if s.get('lan') == lang), None)
             if chosen:
                 browser = connect_codeyun_dp_browser()

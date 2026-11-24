@@ -57,6 +57,10 @@ def reference_chan_video(path: Path, *, root: Path = CHAN_ROOT) -> str:
             info = probe_video(path)
             if not info['has_audio'] or info['duration'] <= 0:
                 raise ValueError('没有可识别音轨')
+            if 'has_subtitles' in info:
+                embedded = info['has_subtitles']
+                sidecar = any(path.with_suffix(ext).is_file() for ext in ('.srt', '.vtt', '.ass'))
+                save_json(directory / 'subtitle-discovery.json', {'status': 'available' if embedded or sidecar else 'missing'})
             save_json(directory / 'media.json', {
                 'title': path.stem.split('_', 2)[-1], 'duration': info['duration'],
                 'video_path': str(path), 'source_root': str(root),

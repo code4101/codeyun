@@ -1,0 +1,12 @@
+.video-subtitle-title[data-subtitle-stage="unprocessed"],
+.video-subtitle-title[data-subtitle-stage="provisional"] {
+  color: var(--reader-muted, var(--el-text-color-secondary));
+}
+
+.video-subtitle-title[data-subtitle-stage="unprocessed"] {
+  font-style: italic;
+}
+
+.video-subtitle-title[data-subtitle-stage="complete"] {
+  color: var(--reader-text, var(--el-text-color-primary));
+}

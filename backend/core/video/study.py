@@ -8,7 +8,11 @@ from pathlib import Path
 
 from backend.core.settings import get_settings
 
-STUDY_ID = r"(?:BV[0-9A-Za-z]{10}|local-[0-9a-f]{24})"
+STUDY_ID = r"(?:BV[0-9A-Za-z]{10}|(?:local|titan)-[0-9a-f]{24})"
+
+
+def is_local_study(video_id: str) -> bool:
+    return video_id.startswith(('local-', 'titan-'))
 
 
 def study_directory(video_id: str) -> Path:
@@ -44,12 +48,13 @@ def load_study(video_id: str, *, readable: bool = True) -> dict:
         from backend.core.video.punctuation import apply_punctuation
         transcript = {**transcript, 'segments': apply_punctuation(directory, transcript['segments'])}
     return {"id": video_id, "title": media["title"], "duration": media["duration"],
-            "source_type": "local" if video_id.startswith("local-") else "bilibili",
-            "source_url": "" if video_id.startswith("local-") else f"https://www.bilibili.com/video/{video_id}/",
+            "source_type": "local" if is_local_study(video_id) else "bilibili",
+            "source_url": "" if is_local_study(video_id) else f"https://www.bilibili.com/video/{video_id}/",
             "subtitle_source": transcript["source"], "segments": transcript["segments"],
             "subtitle_status": ('ready' if transcript['source'] != 'pending' else
                 json.loads((directory / 'subtitle-status.json').read_text(encoding='utf-8')).get('status', 'pending')
-                if (directory / 'subtitle-status.json').exists() else 'pending')}
+                if (directory / 'subtitle-status.json').exists() else
+                'unavailable' if video_id.startswith('titan-') else 'pending')}
 
 
 def list_studies() -> list[dict]:
@@ -89,7 +94,7 @@ def study_media_path(video_id: str) -> Path:
     try:
         return resolve_primary_study_media(video_id, directory, media)
     except FileNotFoundError:
-        if not video_id.startswith('local-') and media.get('cache_video_path') and media.get('cache_media_root'):
+        if not is_local_study(video_id) and media.get('cache_video_path') and media.get('cache_media_root'):
             cached = Path(media['cache_video_path']).resolve()
             root = Path(media['cache_media_root']).resolve()
             if cached.is_relative_to(root) and cached.is_file():
@@ -104,13 +109,14 @@ def resolve_primary_study_media(video_id: str, directory: Path, media: dict) -> 
     root = directory.parent.resolve()
     # Only trusted importer metadata can register an external media root. No API
     # accepts filesystem paths. Keep resolved path containment for junctions too.
-    if media.get("media_root") and not video_id.startswith("local-"):
+    local = is_local_study(video_id)
+    if media.get("media_root") and not local:
         root = Path(media["media_root"]).resolve(strict=True)
-    if video_id.startswith("local-"):
+    if local:
         root = Path(media["source_root"]).resolve(strict=True)
     if not path.is_relative_to(root) or not path.is_file():
         raise FileNotFoundError("视频文件不存在")
-    if video_id.startswith("local-"):
+    if local:
         signature = media['signature']
         stat = path.stat()
         if (stat.st_size, stat.st_mtime_ns) != (signature['size'], signature['mtime_ns']):

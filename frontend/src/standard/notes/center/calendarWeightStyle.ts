@@ -87,7 +87,7 @@ export function getCalendarWeightVisual(
   weight?: number,
   customFields?: any[] | null,
 ) {
-  const fontSize = level >= 5 ? 17 : level >= 4 ? 14 : 12;
+  const fontSize = level >= 5 ? 22 : level >= 4 ? 20 : level >= 3 ? 18 : level >= 2 ? 16 : level >= 1 ? 14 : level >= 0 ? 12 : 10;
 
   if (weight !== undefined && customFields !== undefined) {
     const { foreground, background } = resolveAnchorCategoryColor(

@@ -839,7 +839,7 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         description='资源空闲时逐段识别禅课，120 秒音频一个检查点；保留人工修订，可禁用暂停。',
         schedule_label='每分钟检查资源', retry_label='失败后按队列退避', action=enqueue_chan_transcription),
     BackgroundTaskSpec(key=VIDEO_STUDY_OCR_TASK_KEY, title='闲时画面字幕校正', category='媒体',
-        description='已有字幕的视频在资源空闲时全宽检测画面字幕；只对变化画面 OCR，高置信度自动校正，异常保留待复核。',
+        description='资源空闲时检查视频工坊全部视频的画面字幕。已有底稿可自动校对，无底稿先保留画面证据。',
         schedule_label='每两分钟检查资源', retry_label='单视频失败后一小时退避，最多三次',
         action=enqueue_video_study_ocr),
     BackgroundTaskSpec(

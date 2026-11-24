@@ -8,6 +8,7 @@ import type { Segment } from './transcriptParagraphs'
 import { seekFragments } from './seekFragments'
 import { transcriptSearch } from './transcriptSearch'
 import type { Keyframe } from './useVideoKeyframes'
+import type { SubtitleStage } from './subtitleStage'
 
 type Cue = { id: string; start: number; end: number }
 type Block = { id: string; kind: 'paragraph' | 'heading'; cueIds: string[] }
@@ -25,7 +26,7 @@ type SubtitleCommand =
   | { action: 'set_markdown'; block_id: string; text: string }
   | { action: 'delete_markdown'; block_id: string }
 
-const props = defineProps<{ videoId: string; segments: Segment[]; subtitleStatus?: string; currentSentence: number; currentFragment: number; frames?: Keyframe[]; editable?: boolean; active?: boolean }>()
+const props = defineProps<{ videoId: string; segments: Segment[]; subtitleStatus?: string; subtitleStage?: SubtitleStage; currentSentence: number; currentFragment: number; frames?: Keyframe[]; editable?: boolean; active?: boolean }>()
 const emit = defineEmits<{ seek: [number]; deleteFrame: [Keyframe] }>()
 
 const mine = ref<Segment[]>([]), document = ref<SubtitleDocument>()
@@ -38,6 +39,8 @@ const noteDraft = ref<{ id?: string; before: string | null; text: string }>()
 const noteEditor = ref<InstanceType<typeof PlateEditor>>()
 function bindNoteEditor(editor: unknown) { noteEditor.value = (editor ?? undefined) as typeof noteEditor.value }
 const noteBusy = ref(false)
+const sourceChanged = ref(false)
+const editingTranscript = computed(() => editing.value >= 0 || !!editingBlock.value || !!noteDraft.value || noteBusy.value || saving.value)
 const showGaps = computed(() => props.editable && loaded.value && !query.value.trim())
 let blockSaveTimer: ReturnType<typeof setTimeout> | undefined
 let commandChain: Promise<unknown> = Promise.resolve()
@@ -100,13 +103,17 @@ async function applyPayload(data: { revision: number; segments: Segment[]; docum
   loaded.value = true
 }
 
-async function load() {
+async function load(refresh = false) {
   if (!props.editable) return
   const videoId = props.videoId
-  loaded.value = false; editing.value = -1; editingBlock.value = ''; status.value = ''; error.value = ''; mine.value = []; document.value = undefined
+  if (!refresh) {
+    loaded.value = false; editing.value = -1; editingBlock.value = ''; status.value = ''; error.value = ''; mine.value = []; document.value = undefined
+  }
   try {
     const { data } = await api.get(`/video-study/${videoId}/my-subtitles`)
     if (videoId !== props.videoId) return
+    if (refresh && editingTranscript.value) { sourceChanged.value = true; return }
+    if (refresh && data.revision < revision.value) return
     await applyPayload(data)
   } catch {
     if (videoId === props.videoId) error.value = '修订字幕加载失败'
@@ -344,16 +351,19 @@ onBeforeUnmount(() => {
   window.removeEventListener('touchmove', closeFrameMenu, true)
 })
 watch(() => props.videoId, () => { closeFrameMenu(); noteDraft.value = undefined; void load() })
-watch(() => props.segments.length, (size, previous) => { if (size && !previous && props.editable) void load() })
+watch(() => props.segments, segments => { if (segments.length && props.editable) sourceChanged.value = true })
+watch(() => sourceChanged.value && !editingTranscript.value, canRefresh => {
+  if (canRefresh) { sourceChanged.value = false; void load(true) }
+})
 watch([() => props.currentSentence, () => props.currentFragment, () => props.active], () => { if (follow.value && !query.value && props.active !== false) void scroll() })
 watch(query, () => { if (rows.value) rows.value.scrollTop = 0 })
 </script>
 
 <template>
-  <section class="transcript-tool">
+  <section class="transcript-tool" :class="{ 'transcript-provisional':subtitleStage==='provisional' }">
     <div class="toolbar"><input v-model="query" :disabled="!!noteDraft" type="search" placeholder="搜索字幕…" aria-label="搜索字幕"></div>
-    <div class="toolbar"><small><span v-if="blockViews.length">{{ blockViews.length }} 段 · </span>{{ editable ? '双击段落连续编辑 · 右键句子单句编辑' : '点击片段定位播放' }} {{ status }}</small><button @click="resumeFollowing">{{ follow ? '跟随播放中' : '回到播放位置' }}</button></div>
-    <p v-if="error" role="alert">{{ error }} <button @click="load">重新加载</button></p>
+    <div class="toolbar"><small><span v-if="blockViews.length">{{ blockViews.length }} 段 · </span><span v-if="blockViews.length && subtitleStage==='provisional'">初稿，待画面校验 · </span>{{ editable ? '双击段落连续编辑 · 右键句子单句编辑' : '点击片段定位播放' }} {{ status }}</small><button @click="resumeFollowing">{{ follow ? '跟随播放中' : '回到播放位置' }}</button></div>
+    <p v-if="error" role="alert">{{ error }} <button @click="load()">重新加载</button></p>
     <div ref="rows" class="rows" @wheel.passive="stopFollowing" @touchstart.passive="stopFollowing" @pointerdown.self="stopFollowing" @selectstart="stopFollowing">
       <template v-for="s in cells" :key="s.id">
       <button v-if="showGaps && s.kind !== 'draft'" :disabled="!!noteDraft" class="cell-gap" aria-label="在此插入 Markdown" @click="editNote(s.id)"><span>＋ Markdown</span></button>
@@ -398,6 +408,7 @@ watch(query, () => { if (rows.value) rows.value.scrollTop = 0 })
 </template>
 
 <style scoped>
+.transcript-provisional .paragraph-text { color: var(--reader-muted); }
 .frame-context-menu{position:fixed;z-index:10000;width:max-content;max-width:calc(100vw - 8px);box-sizing:border-box;padding:4px;border:1px solid var(--reader-border,#dce1e8);border-radius:5px;background:var(--reader-content,#fff);color:var(--reader-text,#273447);box-shadow:0 4px 16px #0002;font-size:13px}.frame-context-menu button{display:block;white-space:nowrap;padding:6px 12px;color:inherit}.frame-context-menu button:hover,.frame-context-menu button:focus-visible{background:var(--reader-hover,#edf2fa);outline:none}
 .transcript-frame{margin:10px 0 4px;max-width:420px}.frame-image{display:block;position:relative;width:100%;padding:0;overflow:hidden;border-radius:4px;background:#101418}.frame-image img{display:block;width:100%;height:auto}.frame-image span{position:absolute;right:6px;bottom:5px;padding:1px 5px;border-radius:3px;background:#000b;color:#fff;font:11px/1.6 sans-serif;font-variant-numeric:tabular-nums}.frame-image:focus-visible{outline:2px solid var(--reader-link);outline-offset:2px}
 .transcript-tool{display:flex;flex-direction:column;flex:1;min-height:0;height:100%;color:var(--reader-text)}.toolbar{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:12px}.toolbar small{flex:1;color:var(--reader-muted)}input{flex:1;min-width:0;padding:6px;border:1px solid var(--reader-border);background:var(--reader-content);color:inherit}button{border:0;background:transparent;color:var(--reader-link,#46746e);cursor:pointer;font:inherit}.rows{position:relative;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:4px}.subtitle-row{display:flex;align-items:baseline;gap:10px;padding:4px 9px;line-height:1.95;font-size:14px}.paragraph-meta{flex:none;display:flex;flex-direction:column;align-items:flex-end;min-width:5ch;line-height:1.7;font-size:11px;color:var(--reader-muted);font-variant-numeric:tabular-nums}.paragraph-number{white-space:nowrap}.paragraph-meta .time{padding:0;line-height:1.7}.paragraph-text{flex:1;min-width:0;cursor:text;white-space:pre-wrap;overflow-wrap:anywhere;text-align:justify}.block-editor,.sentence-editor{display:block;width:100%;box-sizing:border-box;font:inherit;line-height:inherit;color:inherit;background:var(--reader-content);border:1px solid var(--reader-border);border-radius:3px;padding:5px 7px;resize:vertical}.block-editor{min-height:6em}.sentence-editor{min-width:16em}.sentence{user-select:text;-webkit-user-select:text;cursor:text;border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}.seek-fragment{border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}.seek-fragment:hover,.seek-fragment:focus-visible{background:var(--reader-active,#dbeafe);color:var(--reader-active-text,#1f5fbe);box-shadow:inset 0 -2px currentColor;outline:none}.seek-fragment.fragment-active{background:var(--reader-hover);color:var(--reader-link,#46746e)}.search-match{background:#ffe08a;color:#352900;border-radius:2px;padding:0;box-decoration-break:clone;-webkit-box-decoration-break:clone}.time{flex:none;font-size:11px;color:var(--reader-muted);font-variant-numeric:tabular-nums}p{padding:8px;color:var(--reader-muted);font-size:12px}

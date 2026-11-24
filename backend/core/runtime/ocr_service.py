@@ -17,7 +17,7 @@ from filelock import FileLock, Timeout as FileLockTimeout
 
 from pyxllib.prog import process_runtime
 
-from backend.core.ocr.preview import OcrPreviewError, OcrShapeType
+from backend.core.ocr.preview import OcrPreviewError, OcrServiceUnavailableError, OcrShapeType
 from backend.core.services.launcher import popen_python_module_service
 from backend.core.settings import ROOT_DIR, get_settings
 
@@ -511,16 +511,27 @@ def predict_batch_via_ocr_service(image_paths: list[Path], *, shape_type: OcrSha
     """One bounded batch request; callers never fan out per-image requests."""
     if not 1 <= len(image_paths) <= 8:
         raise OcrPreviewError("OCR batch 必须包含1至8张图片")
-    ensure_ocr_service_running()
+    try:
+        ensure_ocr_service_running()
+    except OcrPreviewError as exc:
+        raise OcrServiceUnavailableError(str(exc)) from exc
     try:
         payload = {"images": [base64.b64encode(p.read_bytes()).decode("ascii") for p in image_paths],
                    "shape_type": shape_type, "options": options or {}}
         response = requests.post(_endpoint("/api/services/ocr/predict-batch"), json=payload,
             headers={"X-CodeYun-OCR-Caller": _ocr_request_caller_header()}, timeout=_predict_timeout() * len(image_paths))
+        if response.status_code == 503:
+            try:
+                detail = response.json().get("detail")
+            except ValueError:
+                detail = None
+            raise OcrServiceUnavailableError(str(detail or "OCR 服务暂不可用 (503)"))
         response.raise_for_status()
         results = response.json().get("results")
         if not isinstance(results, list) or len(results) != len(image_paths) or any("document" not in r for r in results):
             raise OcrPreviewError("OCR batch 返回结果不完整")
         return results
+    except (requests.ConnectionError, requests.Timeout) as exc:
+        raise OcrServiceUnavailableError(f"OCR batch 服务暂不可用：{exc}") from exc
     except (requests.RequestException, OSError, ValueError) as exc:
         raise OcrPreviewError(f"OCR batch 服务请求失败：{exc}") from exc
