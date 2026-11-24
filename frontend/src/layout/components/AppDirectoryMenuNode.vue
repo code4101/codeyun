@@ -57,6 +57,7 @@ const handleTitleClick = (event: MouseEvent) => {
       v-for="item in node.menuItems"
       :key="item.path"
       :index="item.path"
+      :data-personal-nav-key="`path:${item.path}`" :data-personal-nav-title="item.title"
     >
       <el-icon v-if="menuIcon" class="directory-menu-icon" aria-hidden="true"><component :is="menuIcon" /></el-icon>
       <template #title>{{ item.title }}</template>
@@ -69,7 +70,8 @@ const handleTitleClick = (event: MouseEvent) => {
     />
   </template>
 
-  <el-sub-menu :disabled="node.disabled" v-else-if="isDirectorySubmenu(node)" :index="node.key">
+  <el-sub-menu :disabled="node.disabled" v-else-if="isDirectorySubmenu(node)" :index="node.key"
+    :data-personal-nav-key="`node:${node.key}`" :data-personal-nav-title="node.title">
     <template #title>
       <el-icon v-if="menuIcon" class="directory-menu-icon" aria-hidden="true"><component :is="menuIcon" /></el-icon>
       <span
@@ -85,6 +87,7 @@ const handleTitleClick = (event: MouseEvent) => {
       v-for="item in node.menuItems.length > 1 ? node.menuItems : []"
       :key="item.path"
       :index="item.path"
+      :data-personal-nav-key="`path:${item.path}`" :data-personal-nav-title="item.title"
     >
       {{ item.title }}
     </el-menu-item>
@@ -96,7 +99,8 @@ const handleTitleClick = (event: MouseEvent) => {
     />
   </el-sub-menu>
 
-  <el-menu-item :disabled="node.disabled" v-else-if="node.menuItems[0]" :index="node.menuItems[0].path">
+  <el-menu-item :disabled="node.disabled" v-else-if="node.menuItems[0]" :index="node.menuItems[0].path"
+    :data-personal-nav-key="`path:${node.menuItems[0].path}`" :data-personal-nav-title="node.menuItems[0].title">
     <el-icon v-if="menuIcon" class="directory-menu-icon" aria-hidden="true"><component :is="menuIcon" /></el-icon>
     <template #title>{{ node.menuItems[0].title }}</template>
   </el-menu-item>

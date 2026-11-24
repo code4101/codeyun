@@ -10,7 +10,7 @@ const props = withDefaults(defineProps<{
 }>(), { compactFolders: true, label: '资源管理器' })
 const emit = defineEmits<{
   open: [node: ResourceNode]
-  toggle: [nodes: ResourceNode[], expanded: boolean]
+  toggle: [nodes: ResourceNode[], expanded: boolean, reason?: 'drag-hover']
   retry: [node: ResourceNode]
   contextmenu: [event: MouseEvent, node: ResourceNode, selection: ResourceNode[]]
   move: [sources: ResourceNode[], target: ResourceNode | null]
@@ -84,7 +84,7 @@ function dragOver(event: DragEvent, target: ResourceNode | null) {
     clearHover()
     dropTarget.value = targetId
     const row = rows.value.find(item => item.node.id === targetId)
-    if (row && !row.expanded) expandTimer = setTimeout(() => emit('toggle', row.path, true), 650)
+    if (row && !row.expanded) expandTimer = setTimeout(() => emit('toggle', row.path, true, 'drag-hover'), 650)
   }
 }
 function drop(event: DragEvent, target: ResourceNode | null) {

@@ -1181,6 +1181,16 @@ register_local_job(LocalJobSpec(job_type='video_study_archive', title='下载视
     handler=run_video_study_archive, resource_key='video-study-archive', cancellable=False))
 
 
+def run_video_study_cache(context, payload):
+    from backend.core.video.cache import cache_bilibili_video
+    return cache_bilibili_video(payload['video_id'], progress=lambda message: context.heartbeat(message=message))
+
+
+register_local_job(LocalJobSpec(job_type='video_study_cache', title='下载 B 站视频到本机',
+    handler=run_video_study_cache, resource_key=lambda payload: 'video-study-cache:' + str(payload['owner_id']) + ':' + payload['video_id'],
+    cancellable=False))
+
+
 def run_diary_calendar_title(context, payload):
     from backend.core.notes.month_titles import run_calendar_title_job
     return run_calendar_title_job(context, payload)

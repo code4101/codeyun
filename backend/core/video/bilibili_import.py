@@ -1,11 +1,40 @@
 """Register playable Bilibili resources first; subtitles are an optional durable job."""
 import json
+import re
 import time
 import uuid
+from collections.abc import Iterable
 from pathlib import Path
 from filelock import FileLock
-from backend.core.video.study import study_directory, load_study
-from backend.core.video.library import library_group
+from backend.core.video.study import study_directory, list_studies, load_study, study_media_path
+from backend.core.video.library import library_group, record_bilibili_collection
+
+
+def sync_bilibili_collection(video_id: str, view: dict) -> dict | None:
+    """Use the source's member list, never title similarity, to classify videos."""
+    season = view.get('ugc_season')
+    if not isinstance(season, dict):
+        return None
+    collection_id = str(season.get('id', ''))
+    name = str(season.get('title') or '').strip()
+    if not collection_id.isascii() or not collection_id.isdecimal() or not name:
+        return None
+    members = {episode['bvid'] for section in season.get('sections') or []
+               for episode in section.get('episodes') or []
+               if isinstance(episode.get('bvid'), str) and re.fullmatch(r'BV[0-9A-Za-z]+', episode['bvid'])}
+    complete = bool(members) and season.get('ep_count') == len(members)
+    members.add(video_id)
+    record_bilibili_collection(collection_id, name, members, complete=complete)
+    return {'id': collection_id, 'name': name, 'member_count': len(members)}
+
+
+def refresh_bilibili_collection(video_id: str) -> dict | None:
+    """Refresh collection membership for an imported video without changing its placement."""
+    from backend.core.video.tools import read_bilibili_api
+    directory = study_directory(video_id)
+    if not video_id.startswith('BV') or not (directory / 'media.json').is_file():
+        raise ValueError('视频未导入')
+    return sync_bilibili_collection(video_id, read_bilibili_api('/x/web-interface/view', {'bvid': video_id}))
 
 
 def write_asset(directory: Path, name: str, data: dict) -> None:
@@ -13,6 +42,59 @@ def write_asset(directory: Path, name: str, data: dict) -> None:
     temporary = directory / (name + '.' + uuid.uuid4().hex + '.tmp')
     temporary.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
     temporary.replace(directory / (name + '.json'))
+
+
+def backfill_bilibili_publication_dates(video_ids: Iterable[str] | None = None, *, progress=lambda message: None) -> dict:
+    """Fill missing dates from Bilibili's pubdate without moving or downloading videos.
+
+    Reuse the official collection dates only when its date for the queried video
+    agrees with that video's own detail response. Persist per video so runs can resume.
+    """
+    from backend.core.video.tools import read_bilibili_api
+
+    requested = None if video_ids is None else set(video_ids)
+    missing = {row['id'] for row in list_studies() if row['id'].startswith('BV') and not row['published_at']
+               and (requested is None or row['id'] in requested)}
+    initial = len(missing)
+    errors = []
+    consecutive_errors = 0
+    for video_id in sorted(missing):
+        if video_id not in missing:
+            continue
+        try:
+            view = read_bilibili_api('/x/web-interface/view', {'bvid': video_id})
+        except ValueError:
+            errors.append(video_id)
+            consecutive_errors += 1
+            if consecutive_errors >= 3:
+                break
+            continue
+        consecutive_errors = 0
+        stamp = view.get('pubdate')
+        if type(stamp) is not int or stamp <= 0:
+            continue
+        episodes = (episode for section in (view.get('ugc_season') or {}).get('sections') or []
+                    for episode in section.get('episodes') or [])
+        dates = {episode.get('bvid'): (episode.get('arc') or {}).get('pubdate') for episode in episodes
+                 if episode.get('bvid') in missing}
+        if dates.get(video_id) != stamp:
+            dates.clear()
+        dates[video_id] = stamp
+        for candidate, published_at in dates.items():
+            if type(published_at) is not int or published_at <= 0:
+                continue
+            directory = study_directory(candidate)
+            with FileLock(str(directory / 'import.lock'), timeout=30):
+                media = json.loads((directory / 'media.json').read_text(encoding='utf-8'))
+                current = media.get('published_at')
+                if type(current) not in (int, float) or not current > 0:
+                    media['published_at'] = published_at
+                    write_asset(directory, 'media', media)
+            missing.remove(candidate)
+        progress(f'已补齐投稿日期 {initial - len(missing)}/{initial}')
+        if missing:
+            time.sleep(0.5)
+    return {'covered': initial - len(missing), 'missing': sorted(missing), 'errors': errors}
 
 
 def queue_readable_subtitles(video_id: str) -> None:
@@ -46,6 +128,7 @@ def import_bilibili_study(video_id: str, *, parent: str | None = None, progress=
                 raise ValueError('当前仅支持单 P 视频，请选择独立视频')
             if not 0 < view['duration'] <= 7200:
                 raise ValueError('单次导入支持两小时以内的视频')
+            sync_bilibili_collection(video_id, view)
             write_asset(directory, 'media', {
                 'title': view['title'],
                 'duration': view['duration'],
@@ -79,6 +162,7 @@ def refresh_bilibili_owner(video_id: str) -> dict:
         raise ValueError('仅 B 站视频有 UP 主信息')
     view = read_bilibili_api('/x/web-interface/view', {'bvid': video_id})
     owner = view['owner']
+    sync_bilibili_collection(video_id, view)
     with FileLock(str(directory / 'import.lock'), timeout=30):
         media = json.loads((directory / 'media.json').read_text(encoding='utf-8'))
         media['owner'] = {k: owner[k] for k in ('mid', 'name', 'face')}
@@ -128,17 +212,20 @@ def prepare_bilibili_subtitles(video_id: str, *, progress=lambda message: None) 
                 from backend.core.video.imports import transcribe_local_video
                 from backend.core.settings import get_settings
                 progress('后台补齐字幕：正在下载并本机转写')
-                path = Path(media['video_path']) if media.get('video_path') else None
-                if path is None or not path.is_file():
+                try:
+                    path = study_media_path(video_id)
+                except FileNotFoundError:
                     archive = Path(media['archive_root']) if media.get('archive_root') else None
                     options = {'work_dir': archive / '.subtitle-work'} if archive else {}
                     result = download_bilibili_media(f'https://www.bilibili.com/video/{video_id}/',
                         root_dir=archive or directory, browser=connect_codeyun_dp_browser(), **options)
                     path = Path(result.video_path)
-                    media['video_path'] = str(path)
-                    if archive:
-                        media['media_root'] = str(archive)
-                    write_asset(directory, 'media', media)
+                    with FileLock(str(directory / 'import.lock'), timeout=30):
+                        latest = json.loads((directory / 'media.json').read_text(encoding='utf-8'))
+                        latest['video_path'] = str(path)
+                        if archive:
+                            latest['media_root'] = str(archive)
+                        write_asset(directory, 'media', latest)
                 transcript = transcribe_local_video(path, get_settings().data_dir / 'models' / 'wechat-sensevoice-int8-20240717')
             if not transcript['segments']:
                 raise ValueError('没有获得可用字幕')

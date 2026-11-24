@@ -142,6 +142,8 @@ def ocr_progress(group: str | None = None) -> dict:
         'order': 'B 站待校对视频优先，其余按真实路径和文件名自然顺序扫描',
         'total': len(rows),
         'checked': sum(row['lifecycle'] == 'checked' for row in rows),
+        'subtitle_ready_ids': [row['id'] for row in rows
+                               if row['lifecycle'] == 'checked' and row['status'] != 'review-required'],
         'corrected': sum(row['status'] == 'corrected' for row in rows),
         'no_burned_subtitles': sum(row['status'] == 'no-burned-subtitles' for row in rows),
         'review_required': sum(row['status'] == 'review-required' for row in rows),

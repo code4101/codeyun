@@ -130,7 +130,7 @@ def keyframe_file(video_id: str, frame_id: str, ticket: str):
 
 
 class LibraryEdit(BaseModel):
-    action: Literal['create', 'rename', 'delete', 'move']
+    action: Literal['create', 'rename', 'delete', 'move', 'set-series']
     item_id: str = ''
     name: str = Field('', max_length=120)
     parent: str | None = None
@@ -150,6 +150,15 @@ def edit_group(group: str, body: LibraryEdit, user=Depends(get_current_user_from
     from backend.core.video.library import library_group
     try:
         return library_group(group, **body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
+@router.post('/{video_id}/collection/refresh')
+def refresh_collection(video_id: str, user=Depends(get_current_user_from_token)):
+    from backend.core.video.bilibili_import import refresh_bilibili_collection
+    try:
+        return {'collection': refresh_bilibili_collection(video_id)}
     except ValueError as exc:
         raise HTTPException(422, str(exc))
 
@@ -184,6 +193,35 @@ def import_status(run_id: str, user=Depends(get_current_user_from_token)):
     if not run or run.user_id != user.id or run.job_type != 'video_study_import':
         raise HTTPException(404, '导入任务不存在')
     return serialize_local_job_run(run)
+
+
+@router.post('/{video_id}/cache')
+def download_video_cache(video_id: str, user=Depends(get_current_user_from_token)):
+    from backend.core.jobs.local_runtime import submit_local_job_once
+    from backend.core.video.cache import require_cacheable_video, video_cache_root
+    try:
+        require_cacheable_video(video_id)
+        try:
+            study_media_path(video_id)
+            return {'available': True}
+        except FileNotFoundError:
+            pass
+        video_cache_root()
+        run, _ = submit_local_job_once(job_type='video_study_cache', user_id=user.id,
+                                       payload={'video_id': video_id, 'owner_id': user.id},
+                                       dedup_key=f'video-study-cache:{user.id}:{video_id}')
+        return {'run_id': run.id}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
+@router.get('/cache-runs/{run_id}')
+def video_cache_status(run_id: str, user=Depends(get_current_user_from_token)):
+    from backend.core.jobs.local_runtime import get_local_job_run
+    run = get_local_job_run(run_id)
+    if not run or run.user_id != user.id or run.job_type != 'video_study_cache':
+        raise HTTPException(404, '下载任务不存在')
+    return {'status': run.status}
 
 
 @router.get('/{video_id}/danmaku')

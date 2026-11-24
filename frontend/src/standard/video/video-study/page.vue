@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import api from '@/api'
 import DirectVideo from './DirectVideo.vue'
 import { setVideoCaptions } from './videoCaptions'
@@ -33,7 +34,7 @@ const dock = useDockLayout(layoutKey, [
 ])
 if (!localStorage.getItem(layoutKey)) dock.resize('right', 420)
 const menus = computed<WorkspaceMenuItem[]>(() => [
- { id: 'file', label: '文件', children: [...(isLocal.value ? [] : [{ id: 'original', label: '在 B 站打开原视频' }]), { id: 'export', label: '导出字幕 VTT' }] },
+ { id: 'file', label: '文件', children: [...(isLocal.value ? [] : [{ id: 'original', label: '在 B 站打开原视频' }]), ...(study.value && !isLocal.value && !study.value.media_url ? [{ id: 'download', label: cacheBusy.value ? '后台下载中…' : '下载到本机', disabled: cacheBusy.value }] : []), { id: 'export', label: '导出字幕 VTT' }] },
  { id: 'playback', label: '播放', children: [{ id: 'play', label: '播放 / 暂停' }, ...(isLocal.value ? [] : [{ id: 'online', label: 'B 站直连' }, ...(study.value?.media_url ? [{ id: 'local', label: '本地视频' }] : []), { id: 'reconnect', label: '重新连接 B 站' }])] },
  { id: 'tools', label: '工具', children: dock.tools.filter(t => !isLocal.value || t.id !== 'comments').map(t => ({ id: `tool:${t.id}`, label: `${dock.visible(t.id) ? '✓ ' : ''}${t.title}` })) },
  { id: 'window', label: '窗口', children: dockWindowMenuItems(dock) },
@@ -42,6 +43,7 @@ function menuCommand(command: string) {
  if (executeDockWindowCommand(dock, command)) return
  if (command.startsWith('tool:')) { dock.open(command.slice(5)); return }
  if (command === 'original') window.open(study.value?.source_url, '_blank', 'noopener,noreferrer')
+ if (command === 'download') void downloadLocalVideo()
  if (command === 'export') void exportCaptions()
  if (command === 'online' || command === 'local') { source.value = command === 'local' && !study.value?.media_url ? 'online' : command; void changeSource() }
  if (command === 'reconnect') void connectOnline(true)
@@ -140,6 +142,74 @@ async function load() {
 let studyGeneration = 0
 watch(id, load)
 onMounted(load)
+const cacheRuns = ref<Record<string, string>>({})
+const cacheBusy = computed(() => !!cacheRuns.value[id.value])
+let cacheTimer: ReturnType<typeof setTimeout> | undefined
+function cacheStorageKey(videoId: string) { return `codeyun.video-study.cache:${layoutOwner()}:${videoId}` }
+function setCacheRun(videoId: string, run: string) {
+ if (run) cacheRuns.value[videoId] = run
+ else delete cacheRuns.value[videoId]
+ try {
+  if (run && run !== 'starting') localStorage.setItem(cacheStorageKey(videoId), run)
+  else localStorage.removeItem(cacheStorageKey(videoId))
+ } catch {}
+}
+async function refreshLocalVideo(videoId: string) {
+ const {data} = await api.get(`/video-study/${encodeURIComponent(videoId)}`)
+ if (!disposed && id.value === videoId && study.value && data.media_url) {
+  study.value = { ...study.value, media_url: data.media_url }
+ }
+}
+async function pollCache(videoId: string, run: string) {
+ if (disposed || id.value !== videoId) return
+ try {
+  const {data} = await api.get(`/video-study/cache-runs/${encodeURIComponent(run)}`)
+  if (disposed || id.value !== videoId) return
+  if (data.status === 'succeeded') {
+   await refreshLocalVideo(videoId)
+   setCacheRun(videoId, '')
+   if (id.value === videoId) ElMessage.success('已下载，可切换到本地视频')
+   return
+  }
+  if (['failed', 'cancelled', 'interrupted'].includes(data.status)) {
+   setCacheRun(videoId, '')
+   ElMessage.error('下载未完成，当前播放不受影响')
+   return
+  }
+ } catch (error: any) {
+  if (error.response?.status === 404) { setCacheRun(videoId, ''); return }
+ }
+ if (!disposed && id.value === videoId) cacheTimer = setTimeout(() => void pollCache(videoId, run), 4000)
+}
+async function downloadLocalVideo() {
+ const videoId = id.value
+ if (cacheBusy.value || isLocal.value || !study.value || study.value.media_url) return
+ setCacheRun(videoId, 'starting')
+ try {
+  const {data} = await api.post(`/video-study/${encodeURIComponent(videoId)}/cache`)
+  if (data.available) {
+   await refreshLocalVideo(videoId)
+   setCacheRun(videoId, '')
+   return
+  }
+  setCacheRun(videoId, data.run_id)
+  if (!disposed && id.value === videoId) {
+   ElMessage.info('已加入后台下载，不影响当前播放')
+   void pollCache(videoId, data.run_id)
+  }
+ } catch (error: any) {
+  setCacheRun(videoId, '')
+  if (!disposed && id.value === videoId) ElMessage.error(error.response?.data?.detail || '下载提交失败')
+ }
+}
+function resumeCache(videoId: string) {
+ clearTimeout(cacheTimer)
+ let run = cacheRuns.value[videoId]
+ try { run ||= localStorage.getItem(cacheStorageKey(videoId)) ?? '' } catch {}
+ if (run && run !== 'starting') { setCacheRun(videoId, run); void pollCache(videoId, run) }
+}
+watch(id, resumeCache)
+onMounted(() => resumeCache(id.value))
 // Refresh optional assets without reconnecting the player or changing its position.
 let assetsTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
@@ -151,7 +221,7 @@ async function refreshAssets() {
       const { data } = await api.get(`/video-study/${encodeURIComponent(videoId)}`)
       if (!disposed && id.value === videoId && study.value) {
         study.value = { ...study.value, segments: data.segments, subtitle_source: data.subtitle_source,
-          subtitle_status: data.subtitle_status, media_url: data.media_url }
+          subtitle_status: data.subtitle_status, media_url: data.media_url || study.value.media_url }
       }
     } catch { /* A temporary connection failure must not interrupt playback. */ }
   }
@@ -165,15 +235,15 @@ async function exportCaptions() {
   captionUrl = URL.createObjectURL(result.data)
   const a = document.createElement('a'); a.href = captionUrl; a.download = `${id.value}.vtt`; a.click()
 }
-onBeforeUnmount(() => { disposed = true; clearTimeout(assetsTimer); ++generation; ++studyGeneration; if (captionUrl) URL.revokeObjectURL(captionUrl) })
+onBeforeUnmount(() => { disposed = true; clearTimeout(assetsTimer); clearTimeout(cacheTimer); ++generation; ++studyGeneration; if (captionUrl) URL.revokeObjectURL(captionUrl) })
 </script>
 <template>
  <main class="study-workspace library-reader-theme-dialog is-reader-theme-standard">
   <WorkspaceMenu :items="menus" @select="menuCommand" />
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <DockWorkspace :dock="dock" mobile-tools>
-   <template #chan-resources><VideoResourcesTool group="chan" :selected-id="id" @open="openResource" /></template>
-   <template #resources><VideoResourcesTool group="bilibili" :selected-id="id" @open="openResource" /></template>
+   <template #chan-resources><VideoResourcesTool group="chan" :selected-id="id" :owner-id="String(layoutOwner())" @open="openResource" /></template>
+   <template #resources><VideoResourcesTool group="bilibili" :selected-id="id" :owner-id="String(layoutOwner())" @open="openResource" /></template>
    <section v-if="study" class="player-pane">
     <h1>{{ study.title }}</h1>
     <div class="source-picker"><template v-if="!isLocal"><label>视频来源 <select v-model="source" aria-label="视频来源" @change="changeSource"><option value="online">B 站直连</option><option v-if="study.media_url" value="local">本地视频</option></select></label><label v-if="source === 'online' && qualities.length">清晰度 <select v-model="quality" aria-label="视频清晰度" :disabled="connecting" @change="changeQuality"><option v-for="q in qualities" :key="q.id" :value="q.id">{{ q.label }}</option></select></label><button v-if="source === 'online'" :disabled="connecting" @click="connectOnline(true)">重新连接</button></template><button class="save-frame" aria-label="保存图片" :disabled="frames.busy || !frames.canCapture" @click="frames.save">{{ frames.busy ? '保存中…' : frames.saved ? '已保存' : '保存图片' }}</button></div>

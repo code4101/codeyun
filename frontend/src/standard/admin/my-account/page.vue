@@ -4,8 +4,10 @@ import { fetchAccountUsage, type AccountUsage, type UsageCategory } from '@/api/
 import { useUserStore } from '@/store/userStore'
 import { formatChineseCompactNumber } from '@/utils/numberFormat'
 import AccountProfile from './AccountProfile.vue'
+import { useNavigationPreferences } from '@/layout/navigationPreferences'
 
 const userStore = useUserStore()
+const navigation = useNavigationPreferences()
 const usage = ref<AccountUsage | null>(null)
 const loading = ref(false)
 const error = ref('')
@@ -65,6 +67,22 @@ onBeforeUnmount(() => { request?.abort() })
       <h1>我的账号</h1>
     </header>
     <AccountProfile />
+    <section class="personal-menu-settings" aria-labelledby="personal-menu-heading">
+      <h2 id="personal-menu-heading" class="section-title">菜单配置</h2>
+      <p>在导航项上右键可隐藏该项。此设置仅影响你的导航显示，不改变访问权限。</p>
+      <p v-if="navigation.error" role="alert">{{ navigation.error }}
+        <button v-if="!navigation.loaded" type="button" @click="navigation.request()">重试</button>
+      </p>
+      <p v-else-if="!navigation.loaded" role="status">正在加载菜单配置…</p>
+      <p v-else-if="!Object.keys(navigation.hidden).length">没有隐藏的菜单项。</p>
+      <ul v-if="Object.keys(navigation.hidden).length">
+        <li v-for="(title, key) in navigation.hidden" :key="key">
+          <span>{{ title }}</span>
+          <button type="button" :disabled="navigation.busy" :aria-label="`恢复显示${title}`"
+            @click="navigation.request({ key: String(key), title, hidden: false })">恢复显示</button>
+        </li>
+      </ul>
+    </section>
     <div class="storage-toolbar">
       <h2 class="section-title">存储用量</h2>
       <template v-if="usage">
@@ -111,6 +129,10 @@ onBeforeUnmount(() => { request?.abort() })
 </template>
 
 <style scoped>
+.personal-menu-settings { margin-block: 16px; }
+.personal-menu-settings p { margin: 8px 0; color: var(--el-text-color-secondary); }
+.personal-menu-settings ul { display: grid; gap: 6px; padding: 0; list-style: none; }
+.personal-menu-settings li { display: flex; align-items: center; gap: 12px; }
 .my-account-page { max-width: 1440px; padding: 24px; margin: 0 auto; color: #303133; box-sizing: border-box; }
 .page-heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-bottom: 22px; }
 h1 { font-size: 24px; margin: 0 0 6px; }

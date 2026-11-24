@@ -74,10 +74,7 @@ def list_studies() -> list[dict]:
                 "title": media["title"],
                 "duration": media["duration"],
                 "owner": media.get("owner"),
-                # Publication time drives archive grouping. Older local metadata
-                # predates this field, so the metadata file time remains a stable
-                # import-time fallback until a refresh fills the authoritative value.
-                "published_at": int(published_at) if isinstance(published_at, (int, float)) and published_at > 0 else None,
+                "published_at": int(published_at) if type(published_at) in (int, float) and published_at > 0 else None,
                 "created_at": int(media_path.stat().st_mtime),
             })
         except (OSError, ValueError, KeyError, TypeError):
@@ -88,6 +85,18 @@ def list_studies() -> list[dict]:
 def study_media_path(video_id: str) -> Path:
     directory = study_directory(video_id)
     media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
+    try:
+        return resolve_primary_study_media(video_id, directory, media)
+    except FileNotFoundError:
+        if not video_id.startswith('local-') and media.get('cache_video_path') and media.get('cache_media_root'):
+            cached = Path(media['cache_video_path']).resolve()
+            root = Path(media['cache_media_root']).resolve()
+            if cached.is_relative_to(root) and cached.is_file():
+                return cached
+        raise
+
+
+def resolve_primary_study_media(video_id: str, directory: Path, media: dict) -> Path:
     if not media.get('video_path'):
         raise FileNotFoundError('本资源使用 B 站直连')
     path = Path(media["video_path"]).resolve()

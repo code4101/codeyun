@@ -11,7 +11,7 @@ import { imageUploadFailureMessage, uploadDataImage } from './rich-text/plateIma
  * whether this editor may invoke local agents at all. Without both the frame
  * shows conversations but offers no submit. */
 const props = defineProps<{ modelValue: string; readOnly?: boolean; contentKey?: string;
-  markdown?: boolean; autoFocus?: boolean; hideToolbar?: boolean; imagePreviews?: Record<string, string>; imageUploader?: (dataUrl: string) => Promise<string>;
+  markdown?: boolean; autoFocus?: boolean; hideToolbar?: boolean; saveOnEnter?: boolean; imagePreviews?: Record<string, string>; imageUploader?: (dataUrl: string) => Promise<string>;
   submitDraft?: (submission: PlateDraftSubmission) => Promise<{ notice?: string } | void>; agentCapability?: () => Promise<boolean | null> }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; change: [value: string]; 'scoped-change': [key: string, value: string]; save: []; cancel: []; ready: [root: HTMLElement] }>()
 const frame = ref<HTMLIFrameElement>(), error = ref(''), presented = ref(false)
@@ -22,6 +22,7 @@ const organizations = new Map<string, { resolve: (result: { changed: boolean; or
 const flushes = new Map<string, { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
 let themeObserver: MutationObserver | undefined
 let stopAgentStatus: (() => void) | undefined
+let editorRoot: HTMLElement | undefined
 let agentStatuses: DocumentAgentStatus[] = []
 function syncAgentStatus() {
   if (ready) frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'gai-status', payload: agentStatuses }, location.origin)
@@ -60,6 +61,23 @@ function pullSnapshot() {
   const snapshot = snapshotValue()
   if (snapshot) acceptChange(snapshot)
 }
+function requestSave() {
+  pullSnapshot()
+  emit('save')
+}
+function handleEditorKeydown(event: KeyboardEvent) {
+  if (!props.markdown || !props.saveOnEnter || props.readOnly || event.defaultPrevented || event.key !== 'Enter'
+    || event.isComposing || event.keyCode === 229 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (!event.repeat) requestSave()
+}
+function setEditorRoot(root?: HTMLElement) {
+  editorRoot?.removeEventListener('keydown', handleEditorKeydown, true)
+  editorRoot = root
+  editorRoot?.addEventListener('keydown', handleEditorKeydown, true)
+}
+onBeforeUnmount(() => setEditorRoot())
 function snapshotMarkdown() {
   const snapshot = snapshotValue()
   if (snapshot?.loadId === loadId && typeof snapshot.markdown === 'string') return snapshot.markdown
@@ -118,11 +136,10 @@ function onMessage(event: MessageEvent) {
   else if (message.type === 'presented' && (message.payload?.loadId ?? loadId) === loadId) {
     presented.value = true
     const root = frame.value?.contentDocument?.querySelector<HTMLElement>('[data-slate-editor="true"]')
-    if (root) emit('ready', root)
+    if (root) { setEditorRoot(root); emit('ready', root) }
   }
   else if (message.type === 'save-markdown' && props.markdown && !props.readOnly) {
-    pullSnapshot()
-    emit('save')
+    requestSave()
   }
   else if (message.type === 'cancel-markdown' && props.markdown && !props.readOnly) emit('cancel')
   else if (message.type === 'flushed') {
@@ -228,6 +245,6 @@ onBeforeUnmount(() => { for (const pending of organizations.values()) { clearTim
   </div>
 </template>
 <style scoped>
-.plate-body-editor{display:flex;flex:1;flex-direction:column;min-height:320px;min-width:0;height:100%;position:relative;background:var(--reader-content,var(--el-bg-color,#fff))}
-iframe{border:0;width:100%;flex:1;min-height:320px;background:transparent}.blocked{visibility:hidden}.plate-error{padding:16px;color:#b33}
+.plate-body-editor{display:flex;flex:1;flex-direction:column;min-height:var(--plate-editor-min-height,320px);min-width:0;height:100%;position:relative;background:var(--reader-content,var(--el-bg-color,#fff))}
+iframe{border:0;width:100%;flex:1;min-height:var(--plate-editor-min-height,320px);background:transparent}.blocked{visibility:hidden}.plate-error{padding:16px;color:#b33}
 </style>

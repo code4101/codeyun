@@ -136,6 +136,25 @@ def test_transcript_without_ocr_status_enters_natural_queue(tmp_path,monkeypatch
     assert jobs.ocr_candidate_rows('chan')[0]['lifecycle']=='pending'
 
 
+def test_subtitle_ready_ids_exclude_unfinished_and_review_required(monkeypatch):
+    from backend.core.video import ocr_jobs as jobs
+
+    rows = [
+        ('corrected', 'checked'), ('no-burned-subtitles', 'checked'),
+        ('reviewed-preserved', 'checked'), ('user-revision-preserved', 'checked'),
+        ('review-required', 'checked'), ('pending', 'pending'), ('failed', 'retry'), ('failed', 'failed'),
+    ]
+    monkeypatch.setattr(jobs, 'ocr_candidate_rows', lambda group: [
+        {'id': f'video-{index}', 'status': status, 'lifecycle': lifecycle,
+         'sampled_frames': 0, 'total_frames': 0, 'ocr_frames': 0}
+        for index, (status, lifecycle) in enumerate(rows)
+    ])
+    progress = jobs.ocr_progress('bilibili')
+    assert progress['subtitle_ready_ids'] == ['video-0', 'video-1', 'video-2', 'video-3']
+    assert progress['checked'] == 5
+    assert progress['review_required'] == 1
+
+
 def test_completed_scan_without_burned_text_is_marked_checked(tmp_path,monkeypatch):
     from backend.core.video import ocr_jobs as jobs
     d=tmp_path/'study';d.mkdir()

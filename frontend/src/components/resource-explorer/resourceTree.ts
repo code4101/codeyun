@@ -8,6 +8,9 @@ export interface ResourceNode {
   loaded?: boolean
   loading?: boolean
   error?: string
+  /** 由显示配置生成的分组，不对应真实目录。 */
+  virtual?: 'group'
+  resourceId?: string
   /** 书架、工作区根等语义边界可以禁止路径压缩。 */
   compact?: boolean
 }

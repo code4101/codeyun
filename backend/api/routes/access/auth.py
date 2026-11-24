@@ -1,5 +1,6 @@
 from backend.core.access.profiles import _RESET_VERDICTS, _password_needs_reset, user_profile
 from backend.core.access.user_directory import list_account_user_options as query_account_user_options
+from backend.core.access.navigation_preferences import NavigationPreferenceChange, hidden_navigation
 from datetime import timedelta
 import time
 import re
@@ -26,6 +27,22 @@ from backend.models import User
 from backend.schemas import AccountUserOption, AccountUserOptionsResponse, Token, UserCreate, UserRead, UserLogin
 
 router = APIRouter()
+
+
+@router.get('/me/navigation-preferences', response_model=dict[str, str])
+def read_my_navigation_preferences(response: Response, user: User = Depends(get_current_active_user)):
+    response.headers['Cache-Control'] = 'private, no-store'
+    return hidden_navigation(user.id)
+
+
+@router.patch('/me/navigation-preferences', response_model=dict[str, str])
+def update_my_navigation_preferences(change: NavigationPreferenceChange, response: Response,
+                                     user: User = Depends(get_current_active_user)):
+    response.headers['Cache-Control'] = 'private, no-store'
+    try:
+        return hidden_navigation(user.id, change)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.post('/me/avatar', response_model=UserRead)

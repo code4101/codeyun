@@ -23,23 +23,65 @@ import UserAvatar from '@/components/UserAvatar.vue';
 import AuthorContactDialog from '@/features/author-contact/AuthorContactDialog.vue';
 import { openAuthorContact } from '@/features/author-contact/useAuthorContact';
 import { measureMenuEntryWidth } from './measureMenuEntryWidth';
+import { accountMenuPath, filterPersonalNavigation, useNavigationPreferences } from './navigationPreferences';
+import { ElMessage } from 'element-plus';
 import { ArrowRight, Expand, Fold, SwitchButton, User, Message, Setting } from '@element-plus/icons-vue';
 
 const route = useRoute();
 const { showAppNavigation, ui } = useUiPresentation();
 const router = useRouter();
-const navigationMenu = ref<{ x: number; y: number } | null>(null);
+const preferences = useNavigationPreferences();
+const navigationMenu = ref<{ x: number; y: number; item?: { key: string; title: string } } | null>(null);
 const navigationMenuRef = ref<HTMLElement>();
+const menuScrollRef = ref<HTMLElement>();
+const mainMenuRef = ref<ComponentPublicInstance>();
+const menuOverflows = ref(false);
+
+watch([menuScrollRef, mainMenuRef], ([viewport, menu], _previous, onCleanup) => {
+  const content = menu?.$el;
+  menuOverflows.value = false;
+  if (!viewport || !(content instanceof HTMLElement)) return;
+  const measure = () => { menuOverflows.value = content.offsetHeight > viewport.clientHeight; };
+  const observer = new ResizeObserver(measure);
+  observer.observe(viewport);
+  observer.observe(content);
+  measure();
+  onCleanup(() => observer.disconnect());
+}, { flush: 'post' });
+
 const closeNavigationMenu = () => { navigationMenu.value = null; };
 async function openNavigationMenu(event: MouseEvent) {
-  if (!showAppNavigation.value) return;
+  if (!showAppNavigation.value || event.defaultPrevented) return;
+  closeNavigationMenu();
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target) return;
+  const row = target.closest<HTMLElement>('.el-menu-item, .el-sub-menu__title');
+  const entry = row?.matches('.el-sub-menu__title') ? row.parentElement : row;
+  const key = entry?.dataset.personalNavKey;
+  const title = entry?.dataset.personalNavTitle;
+  const item = key && title && key !== `path:${accountMenuPath}` && userStore.isAuthenticated ? { key, title } : undefined;
+  const isBackground = target === menuScrollRef.value || target === mainMenuRef.value?.$el || target === getAsideElement();
+  if (row ? !item : !isBackground) return;
+  if (item && preferences.error && !preferences.loaded) void preferences.request();
   event.preventDefault();
   navigationMenu.value = {
-    x: Math.max(4, Math.min(event.clientX, window.innerWidth - 172)),
-    y: Math.max(4, Math.min(event.clientY, window.innerHeight - 48)),
+    x: event.clientX,
+    y: event.clientY,
+    item,
   };
   await nextTick();
-  navigationMenuRef.value?.querySelector<HTMLButtonElement>('button')?.focus();
+  const menu = navigationMenuRef.value;
+  if (!menu || !navigationMenu.value) return;
+  navigationMenu.value.x = Math.max(4, Math.min(event.clientX, window.innerWidth - menu.offsetWidth - 4));
+  navigationMenu.value.y = Math.max(4, Math.min(event.clientY, window.innerHeight - menu.offsetHeight - 4));
+  menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+}
+async function hidePersonalNavigation() {
+  const item = navigationMenu.value?.item;
+  if (!item || !preferences.loaded || preferences.busy) return;
+  closeNavigationMenu();
+  await preferences.request({ ...item, hidden: true });
+  if (preferences.error) ElMessage.error(preferences.error);
 }
 function dismissNavigationMenu(event: PointerEvent) {
   if (!navigationMenuRef.value?.contains(event.target as Node)) closeNavigationMenu();
@@ -207,12 +249,12 @@ const scheduleAsideWidthMeasure = () => {
   });
 };
 
-const visibleDirectory = computed(() => buildVisibleAppDirectory({
+const visibleDirectory = computed(() => filterPersonalNavigation(buildVisibleAppDirectory({
   layout: featureAccessStore.flatItems,
   isAllowed: (permissionKey) => featureAccessStore.isAllowed(permissionKey),
   isAuthenticated: userStore.isAuthenticated,
   isAdmin: userStore.isAdmin,
-}));
+}), preferences.hidden));
 
 const mainDirectoryNodes = computed(() =>
   visibleDirectory.value.filter((node) => node.slot === 'main'),
@@ -389,6 +431,7 @@ onMounted(() => {
   scheduleAsideWidthMeasure();
   window.addEventListener('resize', handleWindowResize);
   window.addEventListener('pointerdown', dismissNavigationMenu);
+  window.addEventListener('contextmenu', openNavigationMenu);
   window.addEventListener('resize', closeNavigationMenu);
   window.addEventListener('blur', closeNavigationMenu);
   window.addEventListener('scroll', closeNavigationMenu, true);
@@ -401,6 +444,7 @@ onBeforeUnmount(() => {
   }
   window.removeEventListener('resize', handleWindowResize);
   window.removeEventListener('pointerdown', dismissNavigationMenu);
+  window.removeEventListener('contextmenu', openNavigationMenu);
   window.removeEventListener('resize', closeNavigationMenu);
   window.removeEventListener('blur', closeNavigationMenu);
   window.removeEventListener('scroll', closeNavigationMenu, true);
@@ -448,7 +492,6 @@ watch(
       <template #left>
       <el-aside
         v-show="showAppNavigation"
-        v-context-menu="openNavigationMenu"
         ref="asideRef"
         :width="asideWidth"
         class="main-aside"
@@ -463,24 +506,27 @@ watch(
         <div v-if="!featureAccessStore.isReady" class="navigation-loading" role="status">
           {{ featureAccessStore.error ? '导航加载失败，正在自动重试…' : '正在加载导航…' }}
         </div>
-        <el-menu
-          :key="menuRenderKey"
-          :default-active="activeMenu"
-          :default-openeds="defaultOpeneds"
-          class="main-menu el-menu-vertical-demo"
-          :collapse="isCollapse"
-          @click.capture="recordMenuPointerIntent"
-          @select="handleMenuSelect"
-          @open="handleMenuStructureChange"
-          @close="handleMenuStructureChange"
-        >
-          <AppDirectoryMenuNode
-            v-for="node in mainDirectoryNodes"
-            :key="node.key"
-            :node="node"
-            @title-navigate="handleMenuTitleNavigate"
-          />
-        </el-menu>
+        <div ref="menuScrollRef" class="main-menu-scroll" :class="{ 'has-overflow': menuOverflows }">
+          <el-menu
+            ref="mainMenuRef"
+            :key="menuRenderKey"
+            :default-active="activeMenu"
+            :default-openeds="defaultOpeneds"
+            class="main-menu el-menu-vertical-demo"
+            :collapse="isCollapse"
+            @click.capture="recordMenuPointerIntent"
+            @select="handleMenuSelect"
+            @open="handleMenuStructureChange"
+            @close="handleMenuStructureChange"
+          >
+            <AppDirectoryMenuNode
+              v-for="node in mainDirectoryNodes"
+              :key="node.key"
+              :node="node"
+              @title-navigate="handleMenuTitleNavigate"
+            />
+          </el-menu>
+        </div>
 
         <el-menu
           v-if="footerDirectoryNodes.length"
@@ -509,7 +555,7 @@ watch(
             </button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item v-if="userStore.isAuthenticated" command="settings" :icon="Setting">用户配置</el-dropdown-item>
+                <el-dropdown-item v-if="userStore.isAuthenticated" command="settings" :icon="Setting">我的账号</el-dropdown-item>
                 <el-dropdown-item v-else command="login" :icon="User">登录</el-dropdown-item>
                 <el-dropdown-item command="contact-author" :icon="Message">联系作者</el-dropdown-item>
                 <el-dropdown-item v-if="userStore.isAuthenticated" command="logout" divided :icon="SwitchButton">退出登录</el-dropdown-item>
@@ -551,7 +597,9 @@ watch(
         :style="{ left: `${navigationMenu.x}px`, top: `${navigationMenu.y}px` }"
         @contextmenu.prevent @keydown.esc.stop.prevent="closeNavigationMenu"
         @keydown.tab="closeNavigationMenu">
-        <button type="button" role="menuitem" @click="hideNavigation">隐藏导航栏</button>
+        <button v-if="navigationMenu.item" type="button" role="menuitem"
+          :disabled="!preferences.loaded || preferences.busy" @click="hidePersonalNavigation">隐藏「{{ navigationMenu.item.title }}」</button>
+        <button v-else type="button" role="menuitem" @click="hideNavigation">隐藏整个导航栏</button>
       </div>
     </Teleport>
   </div>
@@ -564,7 +612,7 @@ watch(
 @keyframes page-navigation-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .page-navigation-spinner { animation: none; } }
 .navigation-loading { padding: 16px 12px; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.6; }
-.navigation-context-menu { position: fixed; z-index: 10000; box-sizing: border-box; width: 164px; padding: 4px; border: 1px solid #e4e7ed; border-radius: 6px; background: #fff; box-shadow: 0 4px 16px #0002; }
+.navigation-context-menu { position: fixed; z-index: 10000; box-sizing: border-box; width: max-content; max-width: calc(100vw - 8px); padding: 4px; border: 1px solid #e4e7ed; border-radius: 6px; background: #fff; box-shadow: 0 4px 16px #0002; }
 .navigation-context-menu button { width: 100%; padding: 8px 12px; border: 0; border-radius: 3px; background: transparent; color: #303133; text-align: left; cursor: pointer; }
 .navigation-context-menu button:hover, .navigation-context-menu button:focus-visible { background: #ecf5ff; color: #409eff; outline: none; }
 .common-layout {
@@ -714,12 +762,23 @@ watch(
   justify-content: center;
 }
 
-.main-menu {
-  border-right: none;
+.main-menu-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
+  background: var(--el-menu-bg-color, var(--el-bg-color));
+}
+
+.main-menu-scroll.has-overflow::after {
+  content: '';
+  display: block;
+  height: 20%;
+}
+
+.main-menu {
+  border-right: none;
 }
 
 .aside-bottom-menu {
