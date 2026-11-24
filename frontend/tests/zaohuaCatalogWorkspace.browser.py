@@ -42,6 +42,8 @@ def main():
     def visit(path):
         tab.get(origin + '/zaohua/' + path)
         wait("document.querySelector('[data-dock-tool=details] h2')")
+        if path.startswith('furnaces'):
+            wait("document.querySelector('[data-dock-content] tbody tr')")
         wait("![...document.querySelectorAll('.el-loading-mask')].some(e=>e.getBoundingClientRect().height>0)")
 
     try:
@@ -49,15 +51,15 @@ def main():
         viewport(1600, 1000)
         visit('furnaces?item_id=992471')
         assert tab.ele('css:[data-dock-tool=details] h2').text == '青木炉'
-        opened_width = tab.run_js("return document.querySelector('.catalog-list').getBoundingClientRect().width")
-        rail = tab.ele('css:.dock-region.right .dock-rail button')
+        opened_width = tab.run_js("return document.querySelector('[data-dock-content]').getBoundingClientRect().width")
+        rail = tab.ele('css:nav[data-side=right] button')
         rail.click()
-        wait("document.querySelector('.dock-region.right button').getAttribute('aria-pressed')==='false'")
-        wait(f"document.querySelector('.catalog-list').getBoundingClientRect().width>{opened_width + 300}")
+        wait("document.querySelector('nav[data-side=right] button').getAttribute('aria-pressed')==='false'")
+        wait(f"document.querySelector('[data-dock-content]').getBoundingClientRect().width>{opened_width + 300}")
         # Clicking the already-selected row must reopen the tool.
-        tab.ele('css:.catalog-list tr.selected').click()
-        wait("document.querySelector('.dock-region.right button').getAttribute('aria-pressed')==='true'")
-        second = tab.ele('css:.catalog-list tbody tr:nth-child(2)')
+        tab.ele('css:[data-dock-content] tr[data-selected=true]').click()
+        wait("document.querySelector('nav[data-side=right] button').getAttribute('aria-pressed')==='true'")
+        second = tab.ele('css:[data-dock-content] tbody tr:nth-child(2)')
         expected = second.ele('css:.grade-meter').text
         second.click()
         wait(f"document.querySelector('[data-dock-tool=details] h2').innerText==={expected!r}")
@@ -65,50 +67,50 @@ def main():
 
         # Exercise the shared HTML drag/drop handlers, without changing controller state directly.
         tab.run_js("""window.catalogDrag = new DataTransfer();
-          document.querySelector('.dock-region.right button').dispatchEvent(
+          document.querySelector('nav[data-side=right] button').dispatchEvent(
             new DragEvent('dragstart',{bubbles:true,dataTransfer:window.catalogDrag}));""")
-        wait("document.querySelector('.dock-region.bottom .dock-drop-zones')")
-        tab.run_js("""document.querySelector('.dock-region.bottom .dock-drop-zones').dispatchEvent(
+        wait("document.querySelector('nav[data-side=bottom]')")
+        tab.run_js("""document.querySelector('nav[data-side=bottom]').dispatchEvent(
           new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:window.catalogDrag}));
           delete window.catalogDrag;""")
-        wait("document.querySelector('.dock-region.bottom button[aria-pressed=true]')")
-        edge = tab.ele('css:.dock-edge.bottom')
+        wait("document.querySelector('nav[data-side=bottom] button[aria-pressed=true]')")
+        edge = tab.ele('css:[data-dock-tool=details][data-side=bottom] [role=separator]')
         before = int(edge.attr('aria-valuenow'))
         edge.run_js("this.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}))")
-        wait(f"document.querySelector('.dock-edge.bottom').getAttribute('aria-valuenow')==='{before + 20}'")
+        wait(f"document.querySelector('[data-dock-tool=details][data-side=bottom] [role=separator]').getAttribute('aria-valuenow')==='{before + 20}'")
         tab.refresh()
-        wait("document.querySelector('.dock-region.bottom button[aria-pressed=true]')")
-        assert int(tab.ele('css:.dock-edge.bottom').attr('aria-valuenow')) == before + 20
+        wait("document.querySelector('nav[data-side=bottom] button[aria-pressed=true]')")
+        assert int(tab.ele('css:[data-dock-tool=details][data-side=bottom] [role=separator]').attr('aria-valuenow')) == before + 20
 
         # A new portrait workspace defaults to the bottom, with independently scrolling content.
         viewport(900, 1200)
         visit('herbs')
-        assert tab.ele('css:.dock-region.bottom button').attr('aria-pressed') == 'true'
+        assert tab.ele('css:nav[data-side=bottom] button').attr('aria-pressed') == 'true'
         tab.ele('css:.matrix-herb').click()
         wait("new URL(location.href).searchParams.has('item_id')")
-        assert tab.run_js("return document.querySelector('.catalog-list').getBoundingClientRect().height>200")
+        assert tab.run_js("return document.querySelector('[data-dock-content]').getBoundingClientRect().height>200")
 
         viewport(1600, 1000)
         tab.run_js("localStorage.setItem('zaohua:alchemy:view-mode','list')")
         visit('alchemy')
         tab.ele('css:.recipe-table tbody tr:nth-child(2)').click()
         wait("new URL(location.href).searchParams.has('recipe_id')")
-        assert tab.ele('css:.dock-region.right button').attr('aria-pressed') == 'true'
+        assert tab.ele('css:nav[data-side=right] button').attr('aria-pressed') == 'true'
 
         # Narrow catalogs stay docked: closing details gives height back to the list.
         viewport(480, 900)
         visit('furnaces')
         assert not tab.run_js("return Boolean(document.querySelector('.is-mobile-tools'))")
-        tab.ele('css:.catalog-list tbody tr').click()
-        wait("document.querySelector('.dock-region.bottom button[aria-pressed=true]')")
-        opened_height = tab.run_js("return document.querySelector('.catalog-list').getBoundingClientRect().height")
-        assert tab.run_js('''const content=document.querySelector('.catalog-list').getBoundingClientRect();
+        tab.ele('css:[data-dock-content] tbody tr').click()
+        wait("document.querySelector('nav[data-side=bottom] button[aria-pressed=true]')")
+        opened_height = tab.run_js("return document.querySelector('[data-dock-content]').getBoundingClientRect().height")
+        assert tab.run_js('''const content=document.querySelector('[data-dock-content]').getBoundingClientRect();
           const tool=document.querySelector('[data-dock-tool=details]').getBoundingClientRect();
           return content.bottom<=tool.top && tool.height>100''')
-        tab.ele('css:.dock-region.bottom .dock-rail button').click()
-        wait(f"document.querySelector('.catalog-list').getBoundingClientRect().height>{opened_height + 100}")
-        tab.ele('css:.catalog-list tr.selected').click()
-        wait(f"Math.abs(document.querySelector('.catalog-list').getBoundingClientRect().height-{opened_height})<1")
+        tab.ele('css:nav[data-side=bottom] button').click()
+        wait(f"document.querySelector('[data-dock-content]').getBoundingClientRect().height>{opened_height + 100}")
+        tab.ele('css:[data-dock-content] tr[data-selected=true]').click()
+        wait(f"Math.abs(document.querySelector('[data-dock-content]').getBoundingClientRect().height-{opened_height})<1")
         print('PASS: selection/deep links, reopen, drag, resize, restore, desktop width and narrow-screen height allocation')
     finally:
         try:

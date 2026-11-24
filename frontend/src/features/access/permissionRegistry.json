@@ -972,7 +972,7 @@
       "sort_order": 55,
       "route_paths": ["/notes/digital-footprint"],
       "menu_paths": ["/notes/digital-footprint"],
-      "api_scopes": [],
+      "api_scopes": ["note-tools.digital-footprint"],
       "default_anonymous_allow": false
     },
     {

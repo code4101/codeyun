@@ -47,6 +47,17 @@ const notesTrash = 'src/standard/notes/trash/route.tsx'
 const latexArchive = 'src/standard/author-contact/latexArchiveRoute.tsx'
 const mobileSms = 'src/standard/messaging/mobile-sms/route.tsx'
 const lights = 'src/standard/magic-craft/xor-matrix/route.tsx'
+const zaohuaGrades = 'src/standard/zaohua/grades/route.tsx'
+const notesPreparation = 'src/standard/notes/preparation/route.tsx'
+const researchAuthors = 'src/standard/research/authors/route.tsx'
+const githubProjects = 'src/standard/development/github-projects/route.tsx'
+const digitalFootprint = 'src/standard/personal-data/digital-footprint/route.tsx'
+const zaohuaFurnaces = 'src/standard/zaohua/furnaces/route.tsx'
+const zaohuaHerbs = 'src/standard/zaohua/herbs/route.tsx'
+const zaohuaAlchemy = 'src/standard/zaohua/alchemy/route.tsx'
+const zaohuaPasture = 'src/standard/zaohua/pasture/route.tsx'
+const volcanoAudio = 'src/standard/volcano-princess/audio/route.tsx'
+const volcanoTheater = 'src/standard/volcano-princess/theater/route.tsx'
 // Rollup can emit the shared 403 screen as an unnamed chunk when both the
 // in-app view and the standalone entry use it. Follow the emitted graph.
 const forbiddenFiles = [...staticFiles([forbiddenMount])]
@@ -72,6 +83,17 @@ for (const page of [home, auth]) {
       latexArchive,
       mobileSms,
       lights,
+      zaohuaGrades,
+      notesPreparation,
+      researchAuthors,
+      githubProjects,
+      digitalFootprint,
+      zaohuaFurnaces,
+      zaohuaHerbs,
+      zaohuaAlchemy,
+      zaohuaPasture,
+      volcanoAudio,
+      volcanoTheater,
       ...standaloneMounts,
     ]) {
       assert.ok(manifest[feature], `Missing lazy feature: ${feature}`)
@@ -99,6 +121,7 @@ for (const mount of standaloneMounts) {
 }
 
 test('React pages load independently of the Vue route renderer', () => {
+  assert.ok(!Object.keys(manifest).some(entry => /digital-footprint\/.*(?:auditData|page\.vue)/.test(entry)))
   for (const entry of [
     home,
     'src/standard/tools/software-downloads/route.ts',
@@ -111,6 +134,17 @@ test('React pages load independently of the Vue route renderer', () => {
     latexArchive,
     mobileSms,
     lights,
+    zaohuaGrades,
+    notesPreparation,
+    researchAuthors,
+    githubProjects,
+    digitalFootprint,
+    zaohuaFurnaces,
+    zaohuaHerbs,
+    zaohuaAlchemy,
+    zaohuaPasture,
+    volcanoAudio,
+    volcanoTheater,
     auth,
     'src/standard/attendance/feedback/route.ts',
   ]) {

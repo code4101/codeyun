@@ -1,0 +1,30 @@
+.grade-meter {
+  position: relative;
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  width: 106px;
+  height: 27px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--grade-tier-color) 48%, #cfd4d0);
+  border-radius: 4px;
+  background: #fff;
+  vertical-align: middle;
+}
+.grade-meter-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--grade-fill-width);
+  background: color-mix(in srgb, var(--grade-tier-color) 32%, #fff);
+}
+.grade-meter-label {
+  position: relative;
+  z-index: 2;
+  overflow: hidden;
+  color: var(--grade-meter-text);
+  font-weight: 600;
+  line-height: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

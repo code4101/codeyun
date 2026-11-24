@@ -1,0 +1,5 @@
+.zaohua-catalog-scroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.zaohua-catalog-scroll::after { content: ''; display: block; height: 20%; }
+.zaohua-catalog-track { display: flex; width: 100%; }
+.zaohua-catalog-track > :first-child { flex: none; }
+.zaohua-catalog-track::after { content: ''; flex: 0 0 var(--catalog-trailing-width, 0px); }

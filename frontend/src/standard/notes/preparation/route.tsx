@@ -131,7 +131,7 @@ function PreparationWorkspace({ account, generation }: Pick<ReactRouteServices, 
     {snapshot && <details className="preparation-coverage">
       <summary>来源快照 · {formatTimestamp(snapshot.created_at)} · {snapshot.coverage.graphs} 张图 / {snapshot.coverage.note_scanned} 条日记</summary>
       <p>已排除 {snapshot.coverage.automatic_excluded} 条已识别的自动导入日记。缺少来源标记的内容保留为“手工或来源待确认”。{snapshot.coverage.note_scan_complete ? '日记扫描已完成。' : '日记只覆盖本次扫描范围，更多历史内容尚待扫描。'}</p>
-      {snapshot.coverage.errors.map(error => <p key={error.source}>{error.source}：{error.error}</p>)}
+      {(snapshot.coverage.errors ?? []).map(error => <p key={error.source}>{error.source}：{error.error}</p>)}
     </details>}
     <div className="preparation-workspace">
       <aside aria-label="筹备包列表" aria-busy={busy}>
@@ -153,7 +153,7 @@ function PreparationWorkspace({ account, generation }: Pick<ReactRouteServices, 
         </button>)}
         {!busy && !packets.length && <p className="preparation-empty">{data.packets.length ? '没有匹配的筹备包' : '研究材料准备后会出现在这里'}</p>}
       </aside>
-      {selected ? <PreparationDetail key={selected.id} packet={selected} reviewDisabled={saving || busy}
+      {selected ? <PreparationDetail key={selected.id} packet={selected} reviewDisabled={saving || busy} saving={saving}
         exportDisabled={downloading !== null} exporting={downloading === 'packet'}
         onReview={(decision, note) => void saveReview(selected.id, decision, note)} onExport={() => void download(selected)} />
         : <p className="preparation-empty">{busy ? '正在读取筹备库…' : '选择一份筹备包查看原文与研究'}</p>}

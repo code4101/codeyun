@@ -1,0 +1,330 @@
+.audio-catalog-page {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  color: #202124;
+}
+
+.audio-catalog-page .page-head {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.audio-catalog-page .page-head h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.35;
+}
+
+.audio-catalog-page .catalog-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.audio-catalog-page .search-input {
+  width: 310px;
+}
+
+.audio-catalog-page .category-select {
+  width: 170px;
+}
+
+.audio-catalog-page .catalog-body {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.audio-catalog-page .catalog-body.is-resizing {
+  cursor: row-resize;
+  user-select: none;
+}
+
+.audio-catalog-page .audio-list {
+  flex: none;
+  max-width: 100%;
+  overflow: auto;
+  border: 1px solid #d8dde6;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.audio-catalog-page table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+}
+
+.audio-catalog-page col.id-col,
+.audio-catalog-page col.category-col,
+.audio-catalog-page col.duration-col {
+  width: 1%;
+}
+
+.audio-catalog-page col.playback-col {
+  width: 54px;
+}
+
+.audio-catalog-page col.name-col {
+  width: 1%;
+}
+
+.audio-catalog-page col.fill-col {
+  width: auto;
+}
+
+.audio-catalog-page th,
+.audio-catalog-page td {
+  padding: 7px 10px;
+  border-bottom: 1px solid #edf0f4;
+  text-align: left;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.audio-catalog-page th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f7f8fa;
+  font-weight: 600;
+}
+
+.audio-catalog-page th button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.audio-catalog-page th button span {
+  display: inline-block;
+  min-width: 12px;
+  color: #2563eb;
+}
+
+.audio-catalog-page tbody tr:has(.entry-select) {
+  cursor: pointer;
+}
+
+.audio-catalog-page tbody tr:hover,
+.audio-catalog-page tbody tr.selected {
+  background: #eef5ff;
+}
+
+.audio-catalog-page .entry-name {
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.audio-catalog-page .entry-select {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.audio-catalog-page .mono {
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.audio-catalog-page .playback-head,
+.audio-catalog-page .playback-cell {
+  padding-right: 8px;
+  padding-left: 8px;
+  text-align: center;
+}
+
+.audio-catalog-page .inline-play-button {
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #5d6673;
+  cursor: pointer;
+}
+
+.audio-catalog-page .inline-play-button:hover {
+  border-color: #b8cff7;
+  background: #eaf2ff;
+  color: #2563eb;
+}
+
+.audio-catalog-page .inline-play-button.active {
+  border-color: #93b4ee;
+  background: #dceaff;
+  color: #1d4ed8;
+}
+
+.audio-catalog-page .category-label {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f1f3f5;
+  color: #4b5563;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.audio-catalog-page .empty-row {
+  height: 80px;
+  color: #8a919e;
+  text-align: center;
+}
+
+.audio-catalog-page .catalog-pagination {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 0;
+}
+
+.audio-catalog-page .catalog-resizer {
+  flex: none;
+  height: 11px;
+  display: grid;
+  place-items: center;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.audio-catalog-page .catalog-resizer span {
+  width: 48px;
+  height: 3px;
+  border-radius: 999px;
+  background: #d7dce3;
+}
+
+.audio-catalog-page .catalog-resizer:hover span {
+  background: #9ca8b8;
+}
+
+.audio-catalog-page .audio-detail {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 2px 18px;
+}
+
+.audio-catalog-page .detail-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  max-width: 760px;
+}
+
+.audio-catalog-page .detail-id {
+  color: #7b8491;
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.audio-catalog-page .detail-heading h2 {
+  margin: 2px 0 0;
+  font-size: 19px;
+  line-height: 1.4;
+}
+
+.audio-catalog-page .audio-player {
+  display: block;
+  width: min(620px, 100%);
+  margin: 16px 0;
+}
+
+.audio-catalog-page .audio-player[hidden] { display: none; }
+.audio-catalog-page .catalog-notice { margin-bottom: 6px; }
+.audio-catalog-page .detail-heading h2 { overflow-wrap: anywhere; }
+
+.audio-catalog-page .detail-fields,
+.audio-catalog-page .source-evidence dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin: 0;
+}
+
+.audio-catalog-page .detail-fields div,
+.audio-catalog-page .source-evidence dl div {
+  display: grid;
+  gap: 2px;
+}
+
+.audio-catalog-page dt {
+  color: #7b8491;
+  font-size: 12px;
+}
+
+.audio-catalog-page dd {
+  margin: 0;
+  font-size: 13px;
+}
+
+.audio-catalog-page .source-evidence {
+  margin-top: 18px;
+  max-width: 900px;
+  color: #4b5563;
+}
+
+.audio-catalog-page .source-evidence summary {
+  width: max-content;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.audio-catalog-page .source-evidence dl {
+  margin-top: 10px;
+}
+
+.audio-catalog-page .hash {
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.audio-catalog-page .detail-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  color: #8a919e;
+}
+
+@media (max-width: 720px) {
+  .audio-catalog-page .catalog-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .audio-catalog-page .search-input,
+  .audio-catalog-page .category-select {
+    width: 100%;
+  }
+
+  .audio-catalog-page .entry-name {
+    max-width: 220px;
+  }
+}

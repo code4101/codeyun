@@ -128,7 +128,6 @@ declare module 'vue' {
     OfflineDownloadDialog: typeof import('./features/reader/offline/OfflineDownloadDialog.vue')['default']
     OfflineLibrary: typeof import('./features/reader/offline/OfflineLibrary.vue')['default']
     OutlineTree: typeof import('./features/research/notes/OutlineTree.vue')['default']
-    PaperAuthors: typeof import('./features/research/paper/PaperAuthors.vue')['default']
     PaperBadges: typeof import('./features/research/paper/PaperBadges.vue')['default']
     PaperChat: typeof import('./features/research/paper/PaperChat.vue')['default']
     PaperDiscovery: typeof import('./features/research/paper/PaperDiscovery.vue')['default']

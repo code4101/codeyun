@@ -2,7 +2,7 @@ import type { AppPageDefinition } from '@/router/pageRegistryTypes'
 
 export const standardPageRegistry: AppPageDefinition[] = [
   { routeName: 'ResearchPapers', canonicalPath: '/paper-research/papers/:paper?/:sub?/:n?', permissionKey: 'paper-research.papers', menuPath: '/paper-research/papers', component: () => import('@/standard/research/papers/page.vue'), requiresAuth: true, pageLayout: 'workspace' },
-  { routeName: 'ResearchAuthors', canonicalPath: '/paper-research/authors/:author?', permissionKey: 'paper-research.papers', menuPath: null, component: () => import('@/standard/research/authors/page.vue'), requiresAuth: true, pageLayout: 'workspace' },
+  { routeName: 'ResearchAuthors', canonicalPath: '/paper-research/authors/:author?', permissionKey: 'paper-research.papers', menuPath: null, react: () => import('@/standard/research/authors/route'), requiresAuth: true, pageLayout: 'workspace' },
 
   {
     routeName: 'VideoStudy',
@@ -188,37 +188,37 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'VolcanoPrincessAudioCatalog',
     pageLayout: 'workspace',
     canonicalPath: '/volcano-princess/audio',
-    component: () => import('./volcano-princess/audio/page.vue'),
+    react: () => import('./volcano-princess/audio/route'),
   },
   {
     routeName: 'VolcanoPrincessTheaterCatalog',
     pageLayout: 'workspace',
     canonicalPath: '/volcano-princess/theater',
-    component: () => import('./volcano-princess/theater/page.vue'),
+    react: () => import('./volcano-princess/theater/route'),
   },
   {
     routeName: 'ZaohuaAlchemyCatalog',
     pageLayout: 'workspace',
     canonicalPath: '/zaohua/alchemy',
-    component: () => import('./zaohua/alchemy/page.vue'),
+    react: () => import('./zaohua/alchemy/route'),
   },
   {
     routeName: 'ZaohuaFurnaceCatalog',
     pageLayout: 'workspace',
     canonicalPath: '/zaohua/furnaces',
-    component: () => import('./zaohua/furnaces/page.vue'),
+    react: () => import('./zaohua/furnaces/route'),
   },
   {
     routeName: 'ZaohuaHerbCatalog',
     pageLayout: 'workspace',
     canonicalPath: '/zaohua/herbs',
-    component: () => import('./zaohua/herbs/page.vue'),
+    react: () => import('./zaohua/herbs/route'),
   },
   {
     routeName: 'ZaohuaPasturePlanner',
     pageLayout: 'workspace',
     canonicalPath: '/zaohua/pasture',
-    component: () => import('./zaohua/pasture/page.vue'),
+    react: () => import('./zaohua/pasture/route'),
   },
   {
     routeName: 'GuigubahuangGuide',
@@ -236,7 +236,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'ZaohuaGradeReference',
     pageLayout: 'workspace',
     canonicalPath: '/zaohua/grades',
-    component: () => import('./zaohua/grades/page.vue'),
+    react: () => import('./zaohua/grades/route'),
   },
   {
     routeName: 'PokemonTcgCatalog',
@@ -265,7 +265,8 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'NotesGithubProjects',
     canonicalPath: '/notes/github-projects',
-    component: () => import('./development/github-projects/page.vue'),
+    react: () => import('./development/github-projects/route'),
+    pageLayout: 'workspace',
     permissionKey: 'notes.github-projects',
     requiresAuth: true,
   },
@@ -273,7 +274,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'NotesPreparation',
     pageLayout: 'workspace',
     canonicalPath: '/notes/preparation',
-    component: () => import('./notes/preparation/page.vue'),
+    react: () => import('./notes/preparation/route'),
     permissionKey: 'notes.preparation',
     requiresAuth: true,
   },
@@ -331,7 +332,8 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'NotesDigitalFootprint',
     canonicalPath: '/notes/digital-footprint',
-    component: () => import('./personal-data/digital-footprint/page.vue'),
+    react: () => import('./personal-data/digital-footprint/route'),
+    pageLayout: 'workspace',
     permissionKey: 'notes.digital-footprint',
     requiresAuth: true,
   },

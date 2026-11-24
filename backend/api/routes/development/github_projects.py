@@ -9,11 +9,19 @@ from sqlalchemy import func, or_
 from sqlmodel import Session, select
 
 from backend.core.access.auth import get_current_active_user
+from backend.core.access.feature_access_guard import ensure_feature_access
 from backend.db import get_session
 from backend.models import GithubProject, User
 
 
-router = APIRouter()
+def _require_project_access(
+    current_user: User = Depends(get_current_active_user),
+    session: Session = Depends(get_session),
+) -> None:
+    ensure_feature_access(session, feature_key="notes.github-projects", current_user=current_user)
+
+
+router = APIRouter(dependencies=[Depends(_require_project_access)])
 
 
 class GithubProjectSourceRef(BaseModel):
@@ -177,7 +185,6 @@ def list_github_projects(
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     session: Session = Depends(get_session),
-    _current_user: User = Depends(get_current_active_user),
 ) -> GithubProjectListResponse:
     filters = []
     keyword = _normalize_text(q)
@@ -208,7 +215,6 @@ def list_github_projects(
 def get_github_project(
     project_id: int,
     session: Session = Depends(get_session),
-    _current_user: User = Depends(get_current_active_user),
 ) -> GithubProjectRead:
     project = session.get(GithubProject, project_id)
     if project is None:

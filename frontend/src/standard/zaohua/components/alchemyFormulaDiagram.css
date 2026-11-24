@@ -1,0 +1,89 @@
+.formula-boards {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.formula-board-wrap {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+}
+
+.formula-side {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.yang-text {
+  color: #945431;
+}
+
+.yin-text {
+  color: #3d687b;
+}
+
+.formula-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--formula-columns), var(--formula-cell-size));
+  gap: 2px;
+  width: max-content;
+  padding: 4px;
+  border: 1px solid #b9c0bc;
+  background: #e2e6e2;
+}
+
+.yang-board {
+  border-color: #bcaea5;
+  background: #e8e0db;
+}
+
+.yin-board {
+  border-color: #aab8be;
+  background: #dde5e8;
+}
+
+.formula-cell {
+  box-sizing: border-box;
+  width: var(--formula-cell-size);
+  height: var(--formula-cell-size);
+  border: 1px solid #cbd1cd;
+  background: #fafbf9;
+}
+
+.formula-cell.occupied {
+  background: #f0f2f0;
+}
+
+.formula-herb {
+  position: absolute;
+  z-index: 1;
+  display: block;
+  overflow: visible;
+  color: #59615d;
+  font-size: 11px;
+}
+
+.formula-herb-cell {
+  position: absolute;
+  display: block;
+  overflow: hidden;
+}
+
+.formula-herb-cell img {
+  position: absolute;
+  top: var(--herb-image-top);
+  left: var(--herb-image-left);
+  display: block;
+  width: var(--herb-image-width);
+  height: var(--herb-image-height);
+  max-width: none;
+  object-fit: contain;
+  pointer-events: none;
+  transform: translate(-50%, -50%) rotate(var(--herb-rotation));
+  transform-origin: center;
+  user-select: none;
+}

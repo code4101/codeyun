@@ -17,18 +17,20 @@ export default function ZaohuaGradeReference() {
       <p>不同类别共用同一套 1–15 档品阶权重；可按境界每提升一阶开放三档，作为自我限制参考。</p>
     </header>
     <div className="grade-reference-scroll" role="region" aria-label="品阶对照表" tabIndex={0}>
-      <table aria-labelledby="grade-reference-title">
-        <thead><tr>{['档位', '建议境界', '功法、术法', '装备', '丹药、材料'].map(label =>
-          <th key={label} scope="col">{label}</th>,
-        )}</tr></thead>
-        <tbody>{tiers.map(tier => <tr key={tier.range} style={{ '--tier-color': tier.color } as CSSProperties}>
-          <th scope="row">{tier.range}</th>
-          <td><strong>{tier.realm}</strong></td>
-          {tier.categories.map(category => <td key={category}>
-            <strong>{category}</strong><span>下 / 中 / 上品</span>
-          </td>)}
-        </tr>)}</tbody>
-      </table>
+      <div className="grade-reference-track">
+        <table aria-labelledby="grade-reference-title">
+          <thead><tr>{['档位', '建议境界', '功法、术法', '装备', '丹药、材料'].map(label =>
+            <th key={label} scope="col">{label}</th>,
+          )}</tr></thead>
+          <tbody>{tiers.map(tier => <tr key={tier.range} style={{ '--tier-color': tier.color } as CSSProperties}>
+            <th scope="row">{tier.range}</th>
+            <td><strong>{tier.realm}</strong></td>
+            {tier.categories.map(category => <td key={category}>
+              <strong>{category}</strong><span>下 / 中 / 上品</span>
+            </td>)}
+          </tr>)}</tbody>
+        </table>
+      </div>
     </div>
     <p className="grade-reference-footnote">化神以上仍以第 15 档为上限。本表是自我限制建议，并非游戏原生使用条件。</p>
   </section>

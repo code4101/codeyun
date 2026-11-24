@@ -1,0 +1,46 @@
+.page {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: var(--zaohua-page-padding);
+  overflow: hidden;
+  background: #f6f7f5;
+  color: #272b2f;
+  --reader-panel: #f0f2ef;
+  --reader-border: #d9ddda;
+}
+.header { margin-bottom: 8px; }
+.header h1 { margin: 0; font-size: var(--zaohua-title-size); }
+.header p, .detailHead p { margin: 3px 0 0; color: #6c7379; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.toolbar :is(input, select), .error button { min-width: 0; padding: 4px 7px; border: 1px solid #d9ddda; border-radius: 4px; background: #fff; color: inherit; font: inherit; }
+.toolbar input { flex: 1 1 190px; max-width: 330px; }
+.toolbar select { flex: 0 1 130px; max-width: 100%; }
+.list { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; border: 1px solid #d9ddda; background: #fff; }
+.tableScroll { flex: 1; min-height: 0; overflow: auto; container: furnace-table / inline-size; }
+.tableScroll::after { content: ''; display: block; height: 20%; }
+.tableTrack { display: flex; min-width: 100%; width: max-content; }
+.tableTrack table { min-width: 620px; }
+@container furnace-table (width < 620px) {
+  .tableTrack::after { content: ''; flex: 0 0 20cqw; }
+}
+.tableTrack tbody tr { cursor: pointer; }
+.tableTrack tbody tr:hover { background: #f6f8f4; }
+.tableTrack tr[data-selected='true'] { background: #e9f1e7; }
+.tableTrack button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.itemButton :global(.grade-meter) { width: 128px; height: 20px; }
+.effect { white-space: nowrap; }
+.detail { padding: 10px 12px; }
+.detailHead { display: flex; gap: 8px; align-items: center; }
+.detailHead h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.detailHead img { width: 36px; height: 36px; object-fit: contain; }
+.detail dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; }
+.detail dt { max-width: 11ch; overflow-wrap: anywhere; color: #737a7e; }
+.detail dd { margin: 0; overflow-wrap: anywhere; }
+.detail details { margin-top: 10px; color: #687076; }
+.detail details dl { font-size: 12px; }
+.empty { padding: 16px; color: #737a7e; text-align: center; }
+.error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; color: #b42318; }
+.error button { cursor: pointer; }

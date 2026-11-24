@@ -34,7 +34,7 @@
 - 考勤反馈 `/kq5034/feedback` 已上线独立 React 启动分支，直达时的生产依赖图和浏览器请求均未加载 Vue。旧 `/attendance-feedback/` 跳转保留查询参数和锚点，主站内仍可使用同一 React 表单。线上确认匿名课程列表，模拟验证身份切换屏蔽迟到历史、提交去重、草稿持久化与窄屏。四项后端旧集成测试在隔离测试库中因独立考勤表不可用返回 503，生产元数据返回 200。
 - 参考汇率的 Node 候选已接入原 FastAPI 路由并通过子进程集成测试。节点监听 `127.0.0.1`，Python 传入未舍入快照、检查时间和过期边界。测试对照 Python 的十二位舍入、HTTP 422/404/503、过期状态，并验证进程退出后的回退。
 - 汇率投影已接入宿主生命周期和现有服务监控。宿主管理默认启动的 Node 子进程，监控按 `.mts` 摘要验证新版本，健康检查和固定汇率计算均通过后才切换。坏版本保留旧进程，进程退出期间回退 Python。`CODEYUN_EXCHANGE_RATES_NODE_ENABLED=0` 可禁用，`CODEYUN_EXCHANGE_RATES_NODE_PORT` 可接入既有外部进程。
-- 宿主共享改动待 staged 发布。当前生产仍由 Python 生成汇率响应，成功响应的 `X-CodeYun-Exchange-Rates-Projection` 头可核对实际处理路径。
+- 宿主已完成 staged 发布。公网 `GET /api/exchange-rates?base=CNY` 返回 200，`X-CodeYun-Exchange-Rates-Projection: typescript`，折算基准 `CNY = 1`。采集、定时刷新和缓存继续由 Python 维护。
 - 权限会话与路由判定已抽出为独立 TypeScript。Pinia 适配器订阅同一份状态，保持按账号缓存、版本复核及失败重试；切换账号立即清除当前快照，并丢弃旧请求的返回。测试覆盖切回原账号、版本变更和拒绝访问。
 - `/tools/units` 已切换到 React，复用六个维度的 TypeScript 计算引擎并删除旧 Vue 页面和比例板。线上验证换单位、参照物连乘、重置及 390 像素布局，构建验证路由资源按需加载。
 - `/tools/password-generator` 已切换到 React。密码在浏览器中通过 Web Crypto 生成，历史沿用原存储格式，默认关闭新增记录。公网验证生成、模拟剪贴板、旧记录读取、手动保存和清空，以及模拟权限拒绝时保留 URL 并显示 403。
@@ -57,3 +57,12 @@
 - `/about-author/latex` 管理员档案已迁移到 React。版本切换会取消旧截图和源码请求，关闭高清图会释放 Blob URL。旧履历页复用同一套受保护的高清图片请求和生命周期。
 - `/notes/mobile-sms` 已迁移到 React，统计、筛选和分页继续使用现有短信接口。切换查询或退出时取消旧请求，React 和旧 Vue 分页组件共用页数与边界计算。
 - `/magic-craft/xor-matrix` 已迁移到 React。点灯求解作为独立 TypeScript 模块在浏览器中完成，对 1×1 至 10×10 的输入寻找最少点击解。3×3 以内全部状态已用独立穷举对照。
+- `/zaohua/grades` 与 `/notes/preparation` 已迁移到 React。筹备库沿用原来的用户级 API，切换条目时取消旧快照请求，按证据 ID 加载和导出。两个入口都纳入生产依赖图的 Vue 隔离检查。
+- `/paper-research/authors/:author?` 已迁移到 React。原生导航按路由优先级匹配静态路径和单段参数，静态路径优先于更宽的参数路径。React 页面从两种导航入口获得同样的路径参数、查询参数和锚点。作者列表和详情分别请求，共用论文库权限。
+- `/notes/github-projects` 已迁移到 React。项目筛选、排序、导入和分析继续使用现有接口，查询切换会取消旧请求。后端列表、详情和写入统一校验 `notes.github-projects`，通过隔离集成测试并随共享后端批次上线。
+- `/notes/digital-footprint` 已迁移到 React。原报告迁入 `CODEYUN_DATA_DIR/digital-footprint/report.json`，由 `GET /api/digital-footprint` 在登录与功能授权通过后读取，响应禁止缓存。清理了线上当前及回滚构建继承的旧报告资源，原公开脚本地址返回 404。
+- `/zaohua/furnaces` 已迁移到 React。单工具工作台复用 `DockLayout`、空间预算和原布局存储键，保留停靠、折叠、调整尺寸与深链接。丹炉、药材和丹药页面共用品阶显示逻辑和样式。
+- `/zaohua/herbs` 已迁移到 React。归纳表读完目录分页，沿用属性分组、灵材铺和效率规则。切换到明细时加载筛选项与当前页，详情沿用原停靠布局和药材、丹方深链接。
+- `/zaohua/alchemy` 已迁移到 React。丹药归纳表、明细、丹炉选择和阴阳炉盘共用现有数据接口及布局。保留旧版求解缓存与药材禁用设置，切换丹方或丹炉会取消在途请求，求解算法继续由 Python 维护。
+- `/zaohua/pasture` 已迁移到 React，造化仙缘的页面入口均完成切换。洞天布局继续由 Python 求解，TypeScript Web Worker 负责种植分配。旧方案和设置可直接读取，切换配置会取消在途求解。
+- `/volcano-princess/audio` 与 `/volcano-princess/theater` 已迁移到 React，共用可取消的目录请求和滚动容器。音频筛选和对象深链接、试听、分栏高度，及剧院视图深链接均沿用现有契约。媒体继续由原 Python API 提供。

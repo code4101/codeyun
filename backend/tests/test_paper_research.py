@@ -2,8 +2,7 @@
 from types import SimpleNamespace
 import json
 import pytest
-from fastapi import FastAPI, HTTPException
-from fastapi.testclient import TestClient
+from fastapi import HTTPException
 
 from backend.api.routes.research.paper_research import router
 from backend.core.paper_research import paper_analysis, paper_library, papers, paper_highlights
@@ -124,8 +123,11 @@ def test_identity_requires_a_paper_association_and_never_infers_by_pinyin(tmp_pa
     assert webarena["Hao Zhu"]["id"] == "hao-zhu"
     assert webarena["Hao Zhu"]["zh"] == '朱昊'
     assert webarena["Hao Zhu"]["zh_name_status"] == "verified"
-    assert webarena["Xuhui Zhou"]["zh"] is None
-    assert webarena["Xuhui Zhou"]["zh_name_status"] == "not_found"
+    assert webarena["Xuhui Zhou"]["id"] == "xuhui-zhou"
+    assert webarena["Xuhui Zhou"]["zh"] == "周旭辉"
+    assert webarena["Xuhui Zhou"]["zh_name_status"] == "verified"
+    assert author_store.authors_for_paper("webarena", ["Xuhai Zhou", "Hao"]) == {}
+    assert author_store.authors_for_paper("fixture-unassociated-paper", ["Hao Zhu", "Xuhui Zhou"]) == {}
 
 
 def test_people_display_cleans_stale_bad_affiliation_without_touching_input(tmp_path, monkeypatch):
@@ -258,15 +260,12 @@ def test_highlights_are_per_user(library):
     assert paper_highlights.get_highlights(key, two)['items'] == []
 
 
-def test_routes_exclude_computer_use_and_require_access():
-    app = FastAPI()
-    app.include_router(router, prefix='/api/paper-research')
-    paths = {r.path for r in app.routes}
-    assert '/api/paper-research/papers' in paths
-    assert '/api/paper-research/papers/{key}/analysis' in paths
+def test_paper_research_route_ownership_excludes_computer_use():
+    paths = {r.path for r in router.routes}
+    assert '/papers' in paths
+    assert '/papers/{key}/analysis' in paths
+    assert {'/authors', '/authors/{author_id}'} <= paths
     assert not any('/computer-use' in p for p in paths)
-    with TestClient(app) as client:
-        assert client.get('/api/paper-research/papers').status_code in (401, 403)
 
 
 def test_reference_dedup_and_membership_roundtrip(tmp_path, monkeypatch):

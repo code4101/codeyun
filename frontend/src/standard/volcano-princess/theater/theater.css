@@ -1,0 +1,285 @@
+.theater-catalog-page {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  color: #202124;
+}
+
+.theater-catalog-page .page-head {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.theater-catalog-page .page-head h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.35;
+}
+
+.theater-catalog-page .mechanics-note {
+  flex: none;
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 3px solid #8fb4ed;
+  background: #f5f8fd;
+  color: #566170;
+  font-size: 13px;
+}
+
+.theater-catalog-page .catalog-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.theater-catalog-page .search-input {
+  width: 340px;
+}
+
+.theater-catalog-page .filter-select {
+  width: 150px;
+}
+
+.theater-catalog-page .result-count {
+  color: #7a8390;
+  font-size: 13px;
+}
+
+.theater-catalog-page .table-wrap {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  border: 1px solid #d8dde6;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.theater-catalog-page table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+}
+
+.theater-catalog-page th,
+.theater-catalog-page td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #edf0f4;
+  text-align: left;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.theater-catalog-page th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f7f8fa;
+  font-weight: 600;
+}
+
+.theater-catalog-page tbody tr:hover {
+  background: #f4f8ff;
+}
+
+.theater-catalog-page col.number-col,
+.theater-catalog-page col.level-col,
+.theater-catalog-page col.compact-col,
+.theater-catalog-page col.requirement-col,
+.theater-catalog-page col.number-value-col,
+.theater-catalog-page col.name-col {
+  width: 1%;
+}
+
+.theater-catalog-page col.description-col {
+  width: auto;
+}
+
+.theater-catalog-page .mono {
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.theater-catalog-page .category-label {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1f3f5;
+  color: #4b5563;
+  font-size: 12px;
+}
+
+.theater-catalog-page .question-card-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.theater-catalog-page .scene-scroll {
+  flex: 1;
+}
+
+.theater-catalog-page .scene-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: 12px;
+  align-content: start;
+}
+
+.theater-catalog-page .scene-figure {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #d8dde6;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.theater-catalog-page .scene-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1223 / 656;
+  object-fit: contain;
+  background: #2a1d18;
+}
+
+.theater-catalog-page .scene-figure figcaption {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.theater-catalog-page .scene-figure figcaption span {
+  color: #737b87;
+}
+
+.theater-catalog-page .question-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.theater-catalog-page .question-card {
+  --tone-color: #667085;
+  --tone-bg: #f4f5f7;
+  overflow: hidden;
+  border: 1px solid #dfe3e9;
+  border-top: 3px solid var(--tone-color);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.theater-catalog-page .tone-card-0 { --tone-color: #c75b54; --tone-bg: #fbe9e8; }
+.theater-catalog-page .tone-card-1 { --tone-color: #bd8b14; --tone-bg: #fff4cc; }
+.theater-catalog-page .tone-card-2 { --tone-color: #469661; --tone-bg: #e6f4ea; }
+.theater-catalog-page .tone-card-3 { --tone-color: #bd5d8e; --tone-bg: #f9e8f1; }
+.theater-catalog-page .tone-card-4 { --tone-color: #78838e; --tone-bg: #eceff2; }
+
+.theater-catalog-page .question-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--tone-bg);
+}
+
+.theater-catalog-page .question-card-head h2 {
+  margin: 0;
+  color: var(--tone-color);
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.theater-catalog-page .question-card-head span {
+  color: #7a8390;
+  font-size: 12px;
+}
+
+.theater-catalog-page .question-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.theater-catalog-page .question-list li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 7px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #edf0f4;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.theater-catalog-page .question-list li:last-child {
+  border-bottom: 0;
+}
+
+.theater-catalog-page .question-list li:hover {
+  background: #f8faff;
+}
+
+.theater-catalog-page .question-number {
+  color: #9299a4;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.theater-catalog-page .question-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.theater-catalog-page .card-empty {
+  height: 120px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #d8dde6;
+  border-radius: 6px;
+  background: #fff;
+  color: #8a919e;
+  font-size: 13px;
+}
+
+.theater-catalog-page .drama-name {
+  font-weight: 600;
+}
+
+.theater-catalog-page .drama-description {
+  min-width: 420px;
+  max-width: 720px;
+  white-space: normal;
+  line-height: 1.5;
+}
+
+.theater-catalog-page .empty-row {
+  height: 90px;
+  color: #8a919e;
+  text-align: center;
+}
+
+@media (max-width: 900px) {
+  .theater-catalog-page { padding: 10px; }
+  .theater-catalog-page .page-head { align-items: flex-start; flex-direction: column; }
+  .theater-catalog-page .catalog-toolbar { flex-wrap: wrap; }
+  .theater-catalog-page .search-input { width: 100%; }
+  .theater-catalog-page .mechanics-note { line-height: 1.55; }
+  .theater-catalog-page .question-grid { grid-template-columns: minmax(0, 1fr); }
+  .theater-catalog-page .scene-gallery { grid-template-columns: minmax(0, 1fr); }
+  .theater-catalog-page .scene-figure figcaption { align-items: flex-start; flex-direction: column; gap: 2px; }
+}

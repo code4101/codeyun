@@ -10,7 +10,11 @@
 .grade-reference-page header { margin-bottom: 8px; }
 .grade-reference-page h1 { margin: 0; font-size: var(--zaohua-title-size); }
 .grade-reference-page header p { margin: 3px 0 0; color: #6c7379; }
-.grade-reference-scroll { max-width: 100%; overflow-x: auto; }
+.grade-reference-scroll { max-width: 100%; overflow-x: auto; container-type: inline-size; container-name: grade-reference; }
+.grade-reference-track { display: flex; width: max-content; }
+@container grade-reference (width < 620px) {
+  .grade-reference-track::after { content: ''; flex: 0 0 20cqw; }
+}
 .grade-reference-scroll table {
   width: max-content;
   min-width: 620px;

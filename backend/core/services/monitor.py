@@ -196,7 +196,9 @@ def ensure_local_monitored_services() -> dict[str, Any]:
         results['wechat-agent'] = {'status': 'error', 'error': str(exc)}
         logger.exception('WeChat worker monitor check failed')
     from backend.core.runtime.exchange_rate_projection import ensure_exchange_rate_projection
+    from backend.core.runtime.volcano_catalog_projection import ensure_volcano_catalog_projection
     results['exchange-rates-projection'] = ensure_exchange_rate_projection()
+    results['volcano-catalog-projection'] = ensure_volcano_catalog_projection()
     return results
 
 

@@ -3,9 +3,11 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 
+from backend.core.access.feature_access_guard import require_feature_access_dependency
+from backend.core.runtime.volcano_catalog_projection import project_volcano_catalog
 from backend.core.volcano_princess.catalog import (
     find_audio_entry,
     get_audio_media_path,
@@ -16,10 +18,29 @@ from backend.core.volcano_princess.catalog import (
 
 
 router = APIRouter()
+PROJECTION_HEADER = 'X-CodeYun-Volcano-Catalog'
+_AUDIO_ACCESS = Depends(require_feature_access_dependency('volcano-princess.audio'))
+_THEATER_ACCESS = Depends(require_feature_access_dependency('volcano-princess.theater'))
+_MEDIA_CACHE = 'private, no-cache'
 
 
-@router.get("/theater")
-def get_theater_catalog() -> dict[str, Any]:
+def _projection(response: Response, kind: str, **query: Any) -> dict[str, Any] | None:
+    result = project_volcano_catalog(kind, **query)
+    if result is None:
+        response.headers[PROJECTION_HEADER] = 'python'
+        return None
+    status, body = result
+    if status == 404:
+        raise HTTPException(status, body['detail'], headers={PROJECTION_HEADER: 'typescript'})
+    response.headers[PROJECTION_HEADER] = 'typescript'
+    return body
+
+
+@router.get("/theater", dependencies=[_THEATER_ACCESS])
+def get_theater_catalog(response: Response) -> dict[str, Any]:
+    projected = _projection(response, 'theater')
+    if projected is not None:
+        return projected
     catalog = load_theater_catalog()
     source = dict(catalog.get("source") or {})
     source.pop("game_root", None)
@@ -44,9 +65,9 @@ def get_theater_catalog() -> dict[str, Any]:
     }
 
 
-@router.get("/theater/images/{image_id}")
+@router.get("/theater/images/{image_id}", dependencies=[_THEATER_ACCESS])
 def get_theater_image(image_id: str) -> FileResponse:
-    return FileResponse(get_theater_image_path(image_id), media_type="image/png")
+    return FileResponse(get_theater_image_path(image_id), media_type="image/png", headers={'Cache-Control': _MEDIA_CACHE})
 
 
 def _serialize_entry(entry: dict[str, Any]) -> dict[str, Any]:
@@ -66,8 +87,11 @@ def _serialize_entry(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@router.get("/audio/meta")
-def get_audio_meta() -> dict[str, Any]:
+@router.get("/audio/meta", dependencies=[_AUDIO_ACCESS])
+def get_audio_meta(response: Response) -> dict[str, Any]:
+    projected = _projection(response, 'audio_meta')
+    if projected is not None:
+        return projected
     catalog = load_audio_catalog()
     source = dict(catalog.get("source") or {})
     source.pop("game_root", None)
@@ -82,8 +106,9 @@ def get_audio_meta() -> dict[str, Any]:
     }
 
 
-@router.get("/audio")
+@router.get("/audio", dependencies=[_AUDIO_ACCESS])
 def list_audio_entries(
+    response: Response,
     q: str = "",
     category: str = Query("", pattern="^(|music_or_ambience|voice_or_effect|short_clip)$"),
     sort_by: str = Query("path_id", pattern="^(path_id|name|duration)$"),
@@ -91,9 +116,13 @@ def list_audio_entries(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
 ) -> dict[str, Any]:
+    needle = q.strip().casefold()
+    projected = _projection(response, 'audio_list', needle=needle, category=category, sort_by=sort_by,
+                            sort_order=sort_order, page=page, page_size=page_size)
+    if projected is not None:
+        return projected
     catalog = load_audio_catalog()
     rows = [row for row in catalog["entries"] if isinstance(row, dict)]
-    needle = q.strip().casefold()
     if needle:
         rows = [
             row
@@ -130,16 +159,19 @@ def list_audio_entries(
     }
 
 
-@router.get("/audio/{path_id}")
-def get_audio_entry(path_id: int) -> dict[str, Any]:
+@router.get("/audio/{path_id}", dependencies=[_AUDIO_ACCESS])
+def get_audio_entry(path_id: int, response: Response) -> dict[str, Any]:
+    projected = _projection(response, 'audio_entry', path_id=path_id)
+    if projected is not None:
+        return projected
     return _serialize_entry(find_audio_entry(path_id))
 
 
-@router.get("/media/audio/{path_id}")
+@router.get("/media/audio/{path_id}", dependencies=[_AUDIO_ACCESS])
 def get_audio_media(path_id: int) -> FileResponse:
     entry = find_audio_entry(path_id)
     content_hash = str(entry.get("media_sha256") or "")
-    headers = {"Cache-Control": "public, max-age=31536000, immutable"}
+    headers = {"Cache-Control": _MEDIA_CACHE}
     if content_hash:
         headers["ETag"] = f'"{content_hash}"'
     return FileResponse(get_audio_media_path(path_id), media_type="audio/mpeg", headers=headers)

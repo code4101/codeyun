@@ -1,0 +1,659 @@
+.alchemy-page {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  padding: var(--zaohua-page-padding);
+  overflow: hidden;
+  color: #272b2f;
+  background: #f6f7f5;
+}
+
+.alchemy-page .page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.alchemy-page .page-head h1,
+.alchemy-page .detail-head h2 {
+  margin: 0;
+}
+
+.alchemy-page .page-head h1 {
+  font-size: var(--zaohua-title-size);
+}
+
+.alchemy-page .page-head p,
+.alchemy-page .detail-head p {
+  margin: 3px 0 0;
+  color: #6c7379;
+}
+
+.alchemy-page .toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.alchemy-page .search-input {
+  width: 330px;
+}
+
+.alchemy-page .view-mode-select {
+  width: 104px;
+}
+
+.alchemy-page .grade-select {
+  width: 202px;
+}
+
+.alchemy-page .grade-label {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  color: var(--grade-color);
+  white-space: nowrap;
+}
+
+.alchemy-page .grade-label i {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid color-mix(in srgb, var(--grade-color) 78%, #000);
+  border-radius: 50%;
+  background: var(--grade-color);
+}
+
+.alchemy-page .grade-text {
+  color: var(--grade-color);
+}
+
+.alchemy-page .output-grade-meter {
+  width: 104px;
+  height: 20px;
+}
+
+.alchemy-page .element-list {
+  display: inline-flex;
+  gap: 10px;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.alchemy-page .element-value,
+.alchemy-page .element-text {
+  color: var(--element-color);
+}
+
+.alchemy-page .element-value {
+  font-weight: 600;
+}
+
+.alchemy-page .element-text {
+  font-weight: 600;
+}
+
+.alchemy-page .element-number {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.alchemy-page .list-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid #d9ddda;
+  background: #fff;
+}
+
+.alchemy-page .recipe-table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  table-layout: auto;
+  white-space: nowrap;
+}
+
+.alchemy-page.zaohua-catalog-page .recipe-matrix {
+  display: table;
+  width: max-content;
+  min-width: 0;
+  max-width: none;
+  border-collapse: collapse;
+  table-layout: auto;
+  white-space: nowrap;
+}
+
+.alchemy-page .recipe-matrix th,
+.alchemy-page .recipe-matrix td {
+  padding: var(--zaohua-cell-padding-y) var(--zaohua-cell-padding-x);
+  border-bottom: 1px solid #eceeec;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.alchemy-page .recipe-matrix th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f0f2ef;
+  color: #555d61;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.alchemy-page .matrix-grade-meter {
+  width: 94px;
+  height: 20px;
+}
+
+.alchemy-page .recipe-table th,
+.alchemy-page .recipe-table td {
+  padding: var(--zaohua-cell-padding-y) var(--zaohua-cell-padding-x);
+  border-bottom: 1px solid #eceeec;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.alchemy-page .recipe-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f0f2ef;
+  color: #555d61;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.alchemy-page .sort-button {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.alchemy-page .sort-button.active,
+.alchemy-page .sort-button:hover {
+  color: #356a91;
+}
+
+.alchemy-page .sort-mark {
+  width: 12px;
+  color: #899095;
+  text-align: center;
+}
+
+.alchemy-page .sort-button.active .sort-mark {
+  color: #356a91;
+}
+
+.alchemy-page .recipe-table tbody tr {
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.alchemy-page .recipe-table tbody tr:hover {
+  background: #f6f8f4;
+}
+
+.alchemy-page .recipe-table tbody tr.selected {
+  background: #e9f1e7;
+}
+
+.alchemy-page .recipe-table .number-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.alchemy-page .recipe-table .icon-column,
+.alchemy-page .recipe-table .icon-cell {
+  width: 42px;
+  padding: 2px 6px;
+  text-align: center;
+}
+
+.alchemy-page .icon-cell img {
+  display: block;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.alchemy-page .effect-cell {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alchemy-page .ingredient-text {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.alchemy-page .ingredient-text em {
+  color: #687076;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.alchemy-page .ingredient-grade-meter {
+  width: 86px;
+  height: 20px;
+}
+
+.alchemy-page .recipe-table .fill-column {
+  width: 100%;
+  padding: 0;
+}
+
+.alchemy-page .empty-state,
+.alchemy-page .detail-empty {
+  padding: 28px;
+  color: #8a9094;
+  text-align: center;
+}
+
+.alchemy-page .detail-pane {
+  flex: 1;
+  min-height: 0;
+  overflow: visible;
+  background: #fff;
+  padding: 10px 12px;
+}
+
+.alchemy-page .detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding-bottom: 7px;
+  border-bottom: 1px solid #eceeec;
+}
+
+.alchemy-page .detail-head h2 {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.alchemy-page .detail-title {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.alchemy-page .detail-name-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.alchemy-page .ungraded-label {
+  color: #7b8286;
+}
+
+.alchemy-page .detail-title > img {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+
+.alchemy-page .detail-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin: 0;
+  padding-top: 6px;
+}
+
+.alchemy-page .detail-fields > dt,
+.alchemy-page .detail-fields > dd {
+  margin: 0;
+  padding: 6px 0;
+  border-bottom: 1px solid #eceeec;
+}
+
+.alchemy-page .detail-fields > dt {
+  padding-right: 18px;
+  color: #4b524f;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.alchemy-page .source-evidence dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0;
+}
+
+.alchemy-page .source-evidence dt {
+  color: #737a7e;
+}
+
+.alchemy-page .source-evidence dd {
+  margin: 0;
+}
+
+.alchemy-page .detail-element-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alchemy-page .detail-element-list li {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.alchemy-page .solver-module {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+
+.alchemy-page .solver-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.alchemy-page .solver-herb-pool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alchemy-page .solver-herb-pool button {
+  display: grid;
+  box-sizing: border-box;
+  width: 34px;
+  height: 34px;
+  padding: 3px;
+  border: 1px solid #b9c8be;
+  color: #59615d;
+  background: #edf4ef;
+  cursor: pointer;
+  font: inherit;
+  place-items: center;
+}
+
+.alchemy-page .solver-herb-pool button:hover {
+  border-color: #7e9b88;
+  background: #e4eee7;
+}
+
+.alchemy-page .solver-herb-pool img {
+  width: 27px;
+  height: 27px;
+  object-fit: contain;
+}
+
+.alchemy-page .solver-herb-pool button.is-disabled {
+  border-color: #cfd2d0;
+  color: #9a9e9b;
+  background: #e4e6e5;
+}
+
+.alchemy-page .solver-herb-pool button.is-disabled img {
+  filter: grayscale(1);
+  opacity: 0.35;
+}
+
+.alchemy-page .solver-scope,
+.alchemy-page .solver-note,
+.alchemy-page .solver-empty {
+  color: #747b78;
+  font-size: 12px;
+}
+
+.alchemy-page .solver-note,
+.alchemy-page .solver-empty,
+.alchemy-page .solver-error {
+  margin: 0;
+}
+
+.alchemy-page .solver-error {
+  color: #b5443c;
+}
+
+.alchemy-page .solution-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alchemy-page .load-more-solutions {
+  justify-self: start;
+  padding: 5px 10px;
+  border: 1px solid #c7cfca;
+  color: #4f6657;
+  background: #f7f9f7;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+
+.alchemy-page .load-more-solutions:hover:not(:disabled) {
+  border-color: #9eaea4;
+  background: #f1f5f2;
+}
+
+.alchemy-page .load-more-solutions:disabled {
+  cursor: default;
+  opacity: 0.62;
+}
+
+.alchemy-page .solution-item {
+  --solution-content-indent: 38px;
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  align-items: start;
+  padding: 12px 0;
+  border-bottom: 1px solid #e7eae7;
+}
+
+.alchemy-page .solution-diagram {
+  min-width: 0;
+  margin-left: var(--solution-content-indent);
+}
+
+.alchemy-page .solution-summary {
+  display: grid;
+  grid-template-columns: 26px max-content max-content;
+  gap: 8px 12px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.alchemy-page .solution-rank {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  border: 1px solid #cbd1cd;
+  color: #59615d;
+  font-size: 12px;
+  place-items: center;
+}
+
+.alchemy-page .solution-summary dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 18px;
+  margin: 0;
+}
+
+.alchemy-page .solution-summary dl > div {
+  display: grid;
+  grid-template-columns: 54px max-content;
+  gap: 6px;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.alchemy-page .solution-summary dt,
+.alchemy-page .solution-summary dd {
+  margin: 0;
+}
+
+.alchemy-page .solution-summary dt {
+  color: #747b78;
+}
+
+.alchemy-page .solution-summary dt::after {
+  content: '：';
+}
+
+.alchemy-page .solution-summary .is-primary-metric dd {
+  color: #267044;
+  font-weight: 700;
+}
+
+.alchemy-page .solution-summary em {
+  margin-left: 2px;
+  color: #63806c;
+  font-style: normal;
+}
+
+.alchemy-page .rule-pending {
+  color: #9a6a2f;
+  font-size: 11px;
+  font-style: normal;
+}
+
+@media (max-width: 1080px) {
+  .alchemy-page .solution-summary {
+    grid-template-columns: 26px minmax(0, 1fr);
+  }
+
+  .alchemy-page .rule-pending {
+    grid-column: 2;
+  }
+}
+
+.alchemy-page .plain-list,
+.alchemy-page .rule-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alchemy-page .plain-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 16px;
+}
+
+.alchemy-page .plain-list li {
+  display: flex;
+}
+
+.alchemy-page .plain-list em {
+  color: #7b8286;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.alchemy-page .ingredient-name {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.alchemy-page .ingredient-text {
+  display: inline-flex;
+  gap: 5px;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.alchemy-page .ingredient-name img {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.alchemy-page .rule-list li {
+  padding: 2px 0;
+}
+
+.alchemy-page .source-evidence {
+  margin-top: 10px;
+  border-top: 1px solid #eceeec;
+  padding-top: 7px;
+  color: #68706c;
+}
+
+.alchemy-page .source-evidence summary {
+  cursor: pointer;
+}
+
+.alchemy-page .source-evidence dl {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.alchemy-page .source-evidence dd {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 700px) {
+  .alchemy-page .detail-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .alchemy-page .detail-fields > dt {
+    padding-bottom: 4px;
+    border-bottom: 0;
+  }
+
+  .alchemy-page .detail-fields > dd {
+    padding-top: 0;
+  }
+}
+
+.alchemy-page { --reader-panel: #f0f2ef; --reader-border: #d9ddda; }
+.alchemy-page .detail-name-row { flex-wrap: wrap; }
+.alchemy-page .detail-fields > dd { overflow-wrap: anywhere; }
+.alchemy-page :is(.toolbar, .furnace-controls) :is(input, select),
+.alchemy-page :is(.catalog-load-error, .solver-actions, .solver-error) button {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 7px;
+  border: 1px solid #d9ddda;
+  border-radius: 4px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+.alchemy-page .furnace-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.alchemy-page .furnace-controls input { width: 110px; }
+.alchemy-page .furnace-controls img { width: 26px; height: 26px; object-fit: contain; }
+.alchemy-page .catalog-load-error { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; color: #b42318; }
+.alchemy-page .solver-actions button { background: #2563eb; border-color: #2563eb; color: #fff; cursor: pointer; }
+.alchemy-page .solver-actions button:disabled { opacity: .6; cursor: default; }

@@ -20,11 +20,12 @@ class _Runtime:
         self.events.append(("goto", scene))
         yield None
 
-    def wait_scene(self, layer0, **_kwargs):
+    def wait_scene(self, layer0, *, required=True, **_kwargs):
         scene = layer0[0]
         self.events.append(("wait_scene", scene))
         yield None
-        return SimpleNamespace(scene_id=scene)
+        # Ordinary entry starts without a retained result dialog.
+        return SimpleNamespace(scene_id=scene) if required else None
 
     def wait_action_settle(self, seconds):
         self.events.append(("settle", seconds))
@@ -76,9 +77,10 @@ def test_compound_skips_mail_and_keeps_sufficient_supply_inside_activity(
         lambda **_kwargs: {"available": True, "complete": True, "items": []},
     )
 
-    def select(*_args, **_kwargs):
+    def select(*_args, **kwargs):
         events.append(("select_magic",))
         yield None
+        return SimpleNamespace(runtime_key=kwargs.get("expected_runtime_id"))
 
     def tasks(*_args, **_kwargs):
         events.append(("tasks",))
@@ -194,8 +196,9 @@ def test_compound_uses_tianlei_exchange_to_raise_low_tianyan_to_3000(
         lambda **_kwargs: {"available": True, "complete": True, "items": []},
     )
 
-    def select(*_args, **_kwargs):
+    def select(*_args, **kwargs):
         yield None
+        return SimpleNamespace(runtime_key=kwargs.get("expected_runtime_id"))
 
     def tasks(*_args, **_kwargs):
         yield None

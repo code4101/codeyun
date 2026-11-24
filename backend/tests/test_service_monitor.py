@@ -84,10 +84,15 @@ def test_local_monitor_recovers_attendance_with_existing_monitor(monkeypatch):
         "backend.core.runtime.exchange_rate_projection.ensure_exchange_rate_projection",
         lambda: calls.append("exchange-rates") or {"status": "running", "pid": 456},
     )
+    monkeypatch.setattr(
+        "backend.core.runtime.volcano_catalog_projection.ensure_volcano_catalog_projection",
+        lambda: calls.append("volcano-catalog") or {"status": "running", "pid": 789},
+    )
 
     result = service_monitor.ensure_local_monitored_services()
 
-    assert calls == ["critical", "attendance", "exchange-rates"]
+    assert calls == ["critical", "attendance", "exchange-rates", "volcano-catalog"]
     assert result["attendance-behavior-tree"] == {"status": "already_running", "pid": 123}
     assert result["exchange-rates-projection"] == {"status": "running", "pid": 456}
+    assert result["volcano-catalog-projection"] == {"status": "running", "pid": 789}
 

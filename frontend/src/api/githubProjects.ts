@@ -71,28 +71,31 @@ export interface GithubProjectUpsertResponse {
   changed: boolean
 }
 
-export async function listGithubProjects(params: {
+export interface GithubProjectQuery {
   q?: string
   needs_review?: boolean | null
   limit?: number
   offset?: number
-} = {}): Promise<GithubProjectListResponse> {
+}
+
+export async function listGithubProjects(params: GithubProjectQuery = {}, signal?: AbortSignal): Promise<GithubProjectListResponse> {
   const query = Object.fromEntries(
     Object.entries(params).filter(([, value]) => value !== null && value !== undefined && value !== ''),
   )
-  const response = await api.get<GithubProjectListResponse>('/github-projects', { params: query })
+  const response = await api.get<GithubProjectListResponse>('/github-projects', { params: query, signal })
   return response.data
 }
 
-export async function upsertGithubProject(payload: GithubProjectUpsertRequest): Promise<GithubProjectUpsertResponse> {
-  const response = await api.post<GithubProjectUpsertResponse>('/github-projects/upsert', payload)
+export async function upsertGithubProject(payload: GithubProjectUpsertRequest, signal?: AbortSignal): Promise<GithubProjectUpsertResponse> {
+  const response = await api.post<GithubProjectUpsertResponse>('/github-projects/upsert', payload, { signal })
   return response.data
 }
 
 export async function patchGithubProject(
   id: number,
   payload: { analysis_note?: string; needs_review?: boolean },
+  signal?: AbortSignal,
 ): Promise<GithubProject> {
-  const response = await api.patch<GithubProject>(`/github-projects/${id}`, payload)
+  const response = await api.patch<GithubProject>(`/github-projects/${id}`, payload, { signal })
   return response.data
 }

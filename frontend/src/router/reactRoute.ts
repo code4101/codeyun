@@ -2,10 +2,27 @@ import type { ComponentType } from 'react'
 import type { AuthMode, AuthValues } from '@/standard/account/AuthScreen'
 import type { AccountSession } from '@/features/account/accountSession'
 import type { NavigationPreferences } from '@/features/account/navigationPreferences'
+import type { BrowserQuery } from './resolveCompatibility'
+
+export interface ReactRouteLocation {
+  path: string
+  fullPath: string
+  query: BrowserQuery
+  params: Record<string, string | string[]>
+  hash: string
+}
+
+export interface RouteNavigation {
+  push: (path: string) => void
+  replace: (path: string) => void
+  resolve: (path: string) => string
+}
 
 export interface ReactRouteServices {
   account: AccountSession
   navigationPreferences: NavigationPreferences
+  route: ReactRouteLocation
+  navigation: RouteNavigation
 }
 
 export type ReactRouteView = ComponentType<ReactRouteServices>

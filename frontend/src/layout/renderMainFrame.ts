@@ -1,31 +1,23 @@
 import { createElement, type ComponentProps } from 'react'
 import { openAuthorContact } from '@/features/author-contact/useAuthorContact'
-import { loadedReactRoute, type ReactRouteLoader } from '@/router/reactRoute'
+import { loadedReactRoute, type ReactRouteLoader, type ReactRouteLocation, type RouteNavigation } from '@/router/reactRoute'
 import { resolveUiPresentation, withUiLevel, type UiPresentationOptions } from '@/router/uiPresentation'
 import { AppFrame } from './AppFrame'
 
 type FrameProps = ComponentProps<typeof AppFrame>
 type ShellSessions = Pick<FrameProps['sidebar'], 'account' | 'permissions' | 'preferences'>
-export interface MainFrameRoute {
-  path: string
-  fullPath: string
+export interface MainFrameRoute extends ReactRouteLocation {
   name?: string | symbol | null
-  query: Parameters<typeof resolveUiPresentation>[0]
   meta: UiPresentationOptions & { reactRoute?: ReactRouteLoader; pageLayout?: 'workspace' | 'document' }
   menuPath?: string | null
 }
 
-interface FrameNavigation {
-  push: (path: string) => void
-  replace: (path: string) => void
-  resolve: (path: string) => string
-}
-
 /** The host renders the shell from a committed route. Legacy pages receive only the content target. */
-export function createMainFrameRenderer(navigation: FrameNavigation, sessions: ShellSessions, setPageTarget: FrameProps['setPageTarget']) {
+export function createMainFrameRenderer(navigation: RouteNavigation, sessions: ShellSessions, setPageTarget: FrameProps['setPageTarget']) {
   const routeServices = {
     account: sessions.account,
     navigationPreferences: sessions.preferences,
+    navigation,
   }
 
   function action(command: string) {
@@ -62,7 +54,7 @@ export function createMainFrameRenderer(navigation: FrameNavigation, sessions: S
       workspace: route.meta.pageLayout === 'workspace',
       loading,
       setPageTarget,
-      reactPage: loader ? { View: loadedReactRoute(loader), key: String(route.name ?? route.path), services: routeServices } : null,
+      reactPage: loader ? { View: loadedReactRoute(loader), key: String(route.name ?? route.path), services: { ...routeServices, route } } : null,
     })
   }
 }

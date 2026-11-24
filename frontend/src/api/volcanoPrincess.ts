@@ -61,15 +61,17 @@ export interface VolcanoPrincessAudioListQuery {
   pageSize?: number
 }
 
-export async function getVolcanoPrincessAudioMeta(): Promise<VolcanoPrincessAudioMeta> {
-  const response = await api.get('/volcano-princess/audio/meta')
+export async function getVolcanoPrincessAudioMeta(signal?: AbortSignal): Promise<VolcanoPrincessAudioMeta> {
+  const response = await api.get('/volcano-princess/audio/meta', { signal })
   return response.data
 }
 
 export async function getVolcanoPrincessAudioEntries(
   query: VolcanoPrincessAudioListQuery,
+  signal?: AbortSignal,
 ): Promise<VolcanoPrincessAudioListResponse> {
   const response = await api.get('/volcano-princess/audio', {
+    signal,
     params: {
       q: query.q || undefined,
       category: query.category || undefined,
@@ -82,8 +84,8 @@ export async function getVolcanoPrincessAudioEntries(
   return response.data
 }
 
-export async function getVolcanoPrincessAudioEntry(pathId: number): Promise<VolcanoPrincessAudioEntry> {
-  const response = await api.get(`/volcano-princess/audio/${pathId}`)
+export async function getVolcanoPrincessAudioEntry(pathId: number, signal?: AbortSignal): Promise<VolcanoPrincessAudioEntry> {
+  const response = await api.get(`/volcano-princess/audio/${pathId}`, { signal })
   return response.data
 }
 
@@ -164,7 +166,13 @@ export interface VolcanoPrincessTheaterCatalog {
   dramas: VolcanoPrincessTheaterDrama[]
 }
 
-export async function getVolcanoPrincessTheaterCatalog(): Promise<VolcanoPrincessTheaterCatalog> {
-  const response = await api.get('/volcano-princess/theater')
+export async function getVolcanoPrincessTheaterCatalog(signal?: AbortSignal): Promise<VolcanoPrincessTheaterCatalog> {
+  const response = await api.get('/volcano-princess/theater', { signal })
+  return response.data
+}
+
+export async function getVolcanoPrincessMedia(path: string, signal: AbortSignal): Promise<Blob> {
+  if (!/^\/api\/volcano-princess\/(?:media\/audio\/\d+|theater\/images\/[^/?#]+)$/.test(path)) throw new Error('无效的图鉴媒体地址')
+  const response = await api.get<Blob>(path.slice('/api'.length), { responseType: 'blob', signal })
   return response.data
 }

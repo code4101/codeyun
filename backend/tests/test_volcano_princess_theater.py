@@ -7,7 +7,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.api.routes.volcano_princess.volcano_princess import router
+from backend.core.access import feature_access_guard
 from backend.core.volcano_princess.catalog import _read_theater_catalog
+from backend.db import get_session
 
 
 def _write_catalog(root: Path) -> None:
@@ -88,6 +90,8 @@ def test_theater_catalog(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("VOLCANO_PRINCESS_REVERSE_ROOT", str(tmp_path))
     _read_theater_catalog.cache_clear()
     app = FastAPI()
+    monkeypatch.setattr(feature_access_guard, 'is_feature_access_allowed', lambda *args, **kwargs: True)
+    app.dependency_overrides[get_session] = lambda: None
     app.include_router(router, prefix="/api/volcano-princess")
     client = TestClient(app)
 

@@ -1,6 +1,21 @@
+import pytest
 from sqlmodel import select
 
-from backend.models import GithubProject
+from backend.app import app
+from backend.core.access.auth import get_current_active_superuser
+from backend.models import GithubProject, User
+
+
+@pytest.fixture
+def project_member(client, auth_user):
+    admin = User(id=999, username='admin-fixture', hashed_password='unused', is_active=True, is_superuser=True)
+    app.dependency_overrides[get_current_active_superuser] = lambda: admin
+    try:
+        response = client.put(f'/api/admin/feature-access/subjects/users/{auth_user.id}',
+                              json={'overrides': {'note-tools': 'allow', 'notes.github-projects': 'allow'}})
+        assert response.status_code == 200
+    finally:
+        app.dependency_overrides.pop(get_current_active_superuser, None)
 
 
 def _payload(**overrides):
@@ -25,7 +40,7 @@ def _payload(**overrides):
     return payload
 
 
-def test_github_project_upsert_skips_unchanged_scan(client, auth_user, session):
+def test_github_project_upsert_skips_unchanged_scan(client, project_member, session):
     first = client.post("/api/github-projects/upsert", json=_payload())
     assert first.status_code == 200
     assert first.json()["created"] is True
@@ -45,7 +60,7 @@ def test_github_project_upsert_skips_unchanged_scan(client, auth_user, session):
     assert len(rows) == 1
 
 
-def test_github_project_upsert_records_time_change(client, auth_user):
+def test_github_project_upsert_records_time_change(client, project_member):
     client.post("/api/github-projects/upsert", json=_payload())
 
     changed = client.post(

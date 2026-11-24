@@ -1,0 +1,20 @@
+.volcano-viewport { overflow: auto; min-width: 0; min-height: 0; }
+.volcano-content { display: flow-root; }
+.volcano-catalog-page .catalog-toolbar { flex-wrap: wrap; }
+.volcano-catalog-page .catalog-toolbar input,
+.volcano-catalog-page .catalog-toolbar select,
+.volcano-catalog-page .volcano-mode button,
+.volcano-catalog-page [role=alert] button {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 3px 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+.volcano-catalog-page .volcano-mode { display: flex; flex-wrap: wrap; gap: 4px; }
+.volcano-catalog-page .volcano-mode button { cursor: pointer; }
+.volcano-catalog-page .volcano-mode button[aria-pressed=true] { color: #144186; background: #eaf2ff; border-color: #9fbce8; }

@@ -12,7 +12,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 async function loadRouter({ access } = {}) {
   const result = await build({
-    stdin: { contents: "import createRouter from './src/router/index.ts'; export default createRouter(); export { AppGate } from './src/layout/AppGate.tsx'; export { getAppGateState } from './src/router/appGateState.ts'; export { installRouteAuthorization } from './src/router/routeAuthorization.ts'", resolveDir: root },
+    stdin: { contents: `import createRouter from './src/router/index.ts'; export default createRouter();
+      export { AppGate } from './src/layout/AppGate.tsx';
+      export { getAppGateState } from './src/router/appGateState.ts';
+      export { findNativePage } from './src/router/nativePages.ts';
+      export { installRouteAuthorization } from './src/router/routeAuthorization.ts';`, resolveDir: root },
     alias: { '@': path.join(root, 'src') },
     loader: { '.css': 'empty', '.module.css': 'empty' },
     bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external',
@@ -114,6 +118,29 @@ test('all registered routes pass the real startup permission check', async () =>
     if (typeof route.redirect !== 'string') continue
     const target = router.resolve(route.redirect)
     assert.ok(target.matched.length, `redirect target missing: ${route.redirect}`)
+  }
+})
+
+test('native author routes retain legacy matcher params, permissions, and URL state', async () => {
+  const { default: router, findNativePage } = await loadRouter()
+  for (const href of [
+    '/paper-research/authors',
+    '/PAPER-RESEARCH/Authors/%E4%BD%9C%E8%80%85%2F1/?q=Lin&q=James&flag&ui=1#evidence',
+  ]) {
+    const native = findNativePage(new URL(href, 'https://codeyun.invalid'))
+    const legacy = router.resolve(href)
+    assert.ok(native, href)
+    assert.equal(native.name, legacy.name)
+    assert.equal(native.meta.permissionKey, 'paper-research.papers')
+    assert.equal(native.meta.requiresAuth, true)
+    assert.equal(native.menuPath, null)
+    assert.deepEqual({ ...native.params }, { ...legacy.params })
+    assert.deepEqual({ ...native.query }, { ...legacy.query })
+    assert.equal(native.hash, legacy.hash)
+    assert.equal(native.fullPath, legacy.fullPath)
+  }
+  for (const path of ['/paper-research/authors//two', '/paper-research/authors/a/b', '/paper-research/papers/p1']) {
+    assert.equal(findNativePage(new URL(path, 'https://codeyun.invalid')), undefined, path)
   }
 })
 

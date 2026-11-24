@@ -1,8 +1,10 @@
 import json
+from types import SimpleNamespace
 
 from backend.app import app
 from backend.core.access.auth import get_current_active_superuser
 from backend.core.access import feature_access as feature_access_module
+from backend.core.settings import get_settings
 from backend.models import User
 
 
@@ -319,6 +321,94 @@ def test_feature_access_denied_note_api_returns_403(client):
     assert response.json()["detail"] == "当前账号无权访问该功能"
 
 
+def test_paper_research_anonymous_requests_require_access(client):
+    for path in ('papers', 'authors', 'authors/hao-zhu'):
+        assert client.get(f'/api/paper-research/{path}').status_code in (401, 403)
+
+
+def test_paper_author_list_and_detail_share_feature_access(client, auth_user):
+    _override_superuser()
+    subject = f'/api/admin/feature-access/subjects/users/{auth_user.id}'
+    directory = '/api/paper-research/authors'
+    try:
+        granted = client.put(subject, json={'overrides': {'paper-research': 'allow', 'paper-research.papers': 'allow'}})
+        assert granted.status_code == 200
+        listed = client.get(directory, params={'limit': 1})
+        assert listed.status_code == 200
+        identity = listed.json()['items'][0]['id']
+        detail = client.get(f'{directory}/{identity}')
+        assert detail.status_code == 200
+        assert detail.json()['id'] == identity
+
+        denied = client.put(subject, json={'overrides': {'paper-research': 'allow', 'paper-research.papers': 'deny'}})
+        assert denied.status_code == 200
+        assert client.get(directory).status_code == 403
+        assert client.get(f'{directory}/{identity}').status_code == 403
+    finally:
+        app.dependency_overrides.pop(get_current_active_superuser, None)
+
+
+def test_digital_footprint_is_private_and_validates_host_report(client, auth_user, tmp_path):
+    report = tmp_path / 'digital-footprint' / 'report.json'
+    report.parent.mkdir()
+    payload = {
+        'seedIdentifiers': [{'id': 'fixture', 'kind': '账号', 'value': '合成值', 'sensitivity': 'low', 'uniqueness': 'weak'}],
+        'timelineNodes': [], 'collectionAdapters': [], 'findings': [],
+        'derivedBirthYear': {'from': 1990, 'to': 1994, 'basis': '合成依据'},
+    }
+    path = '/api/digital-footprint'
+    app.dependency_overrides[get_settings] = lambda: SimpleNamespace(data_dir=tmp_path)
+    _override_superuser()
+    try:
+        assert client.get(path).status_code == 403
+        subject = f'/api/admin/feature-access/subjects/users/{auth_user.id}'
+        granted = client.put(subject, json={'overrides': {'note-tools': 'allow', 'notes.digital-footprint': 'allow'}})
+        assert granted.status_code == 200
+        assert client.get(path).status_code == 404
+        report.write_text('{"seedIdentifiers": "malformed report"}', encoding='utf-8')
+        invalid = client.get(path)
+        assert invalid.status_code == 503
+        assert 'malformed report' not in invalid.text
+        report.write_text(json.dumps(payload), encoding='utf-8')
+        r = client.get(path)
+        assert r.status_code == 200
+        assert r.headers['cache-control'] == 'private, no-store'
+        assert r.json() == payload
+    finally:
+        app.dependency_overrides.pop(get_settings, None)
+        app.dependency_overrides.pop(get_current_active_superuser, None)
+
+
+def test_digital_footprint_requires_login(client):
+    assert client.get('/api/digital-footprint').status_code == 401
+
+
+def test_github_projects_feature_gate_covers_reads_and_writes(client, auth_user):
+    path = '/api/github-projects'
+    project = {'github_repo_id': 123, 'full_name': 'fixture/project'}
+    _override_superuser()
+    try:
+        subject = f'/api/admin/feature-access/subjects/users/{auth_user.id}'
+        assert client.get(path).status_code == 403
+        granted = client.put(subject, json={'overrides': {'note-tools': 'allow', 'notes.github-projects': 'allow'}})
+        assert granted.status_code == 200
+        created = client.post(f'{path}/upsert', json=project)
+        assert created.status_code == 200
+        detail = f"{path}/{created.json()['item']['id']}"
+        assert client.get(path).status_code == 200
+        assert client.get(detail).status_code == 200
+        assert client.patch(detail, json={'analysis_note': 'allowed'}).status_code == 200
+
+        policy = client.put(subject, json={'overrides': {'note-tools': 'allow', 'notes.github-projects': 'deny'}})
+        assert policy.status_code == 200
+        assert client.get(path).status_code == 403
+        assert client.get(detail).status_code == 403
+        assert client.post(f'{path}/upsert', json=project).status_code == 403
+        assert client.patch(detail, json={'analysis_note': 'denied'}).status_code == 403
+    finally:
+        app.dependency_overrides.pop(get_current_active_superuser, None)
+
+
 def test_feature_access_denied_fanxiu_api_returns_403(client):
     _override_superuser()
     try:
@@ -339,6 +429,37 @@ def test_feature_access_denied_fanxiu_api_returns_403(client):
 
     assert response.status_code == 403
     assert response.json()["detail"] == "当前账号无权访问该功能"
+
+
+def test_volcano_catalog_and_media_check_feature_access_before_projection(client, monkeypatch):
+    from backend.core.runtime import volcano_catalog_projection as volcano
+
+    calls = []
+
+    def project(port, path, query):
+        calls.append(query['kind'])
+        return {'protocol': 1, 'status': 200, 'body': {'kind': query['kind'], 'categories': []}}
+
+    monkeypatch.setattr(volcano, '_managed', SimpleNamespace(port=12345))
+    monkeypatch.setattr(volcano, 'local_node_json', project)
+    monkeypatch.delenv('CODEYUN_VOLCANO_CATALOG_NODE_ENABLED', raising=False)
+    prefix = '/api/volcano-princess'
+    _override_superuser()
+    try:
+        path = '/api/admin/feature-access/subjects/anonymous'
+        denied = client.put(path, json={'overrides': {'volcano-princess.audio': 'deny', 'volcano-princess.theater': 'deny'}})
+        assert denied.status_code == 200
+        for endpoint in ('/audio', '/audio/meta', '/audio/11', '/media/audio/11', '/theater', '/theater/images/stage'):
+            assert client.get(prefix + endpoint).status_code == 403, endpoint
+        assert not calls
+
+        audio_only = client.put(path, json={'overrides': {'volcano-princess.audio': 'allow', 'volcano-princess.theater': 'deny'}})
+        assert audio_only.status_code == 200
+        assert client.get(prefix + '/audio/meta').json() == {'kind': 'audio_meta', 'categories': []}
+        assert client.get(prefix + '/theater').status_code == 403
+        assert calls == ['audio_meta']
+    finally:
+        app.dependency_overrides.pop(get_current_active_superuser, None)
 
 
 def test_feature_access_registry_reloads_when_registry_file_changes(tmp_path, monkeypatch):

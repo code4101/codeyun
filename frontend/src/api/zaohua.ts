@@ -80,25 +80,27 @@ export interface ZaohuaAlchemyRecipePage {
   total: number
 }
 
-export const fetchZaohuaAlchemyMeta = async (): Promise<ZaohuaAlchemyMeta> => {
-  const response = await api.get('/zaohua/alchemy/meta')
+export const fetchZaohuaAlchemyMeta = async (signal?: AbortSignal): Promise<ZaohuaAlchemyMeta> => {
+  const response = await api.get('/zaohua/alchemy/meta', { signal })
   return response.data
 }
 
-export const fetchZaohuaAlchemyRecipes = async (params: {
+export interface ZaohuaAlchemyQuery {
   q?: string
   grade?: string
   sort_by?: 'number' | 'grade'
   sort_order?: 'asc' | 'desc'
   page?: number
   page_size?: number
-}): Promise<ZaohuaAlchemyRecipePage> => {
-  const response = await api.get('/zaohua/alchemy/recipes', { params })
+}
+
+export const fetchZaohuaAlchemyRecipes = async (params: ZaohuaAlchemyQuery, signal?: AbortSignal): Promise<ZaohuaAlchemyRecipePage> => {
+  const response = await api.get('/zaohua/alchemy/recipes', { params, signal })
   return response.data
 }
 
-export const fetchZaohuaAlchemyRecipe = async (recipeId: number): Promise<ZaohuaAlchemyRecipe> => {
-  const response = await api.get(`/zaohua/alchemy/recipes/${recipeId}`)
+export const fetchZaohuaAlchemyRecipe = async (recipeId: number, signal?: AbortSignal): Promise<ZaohuaAlchemyRecipe> => {
+  const response = await api.get(`/zaohua/alchemy/recipes/${recipeId}`, { signal })
   return response.data
 }
 
@@ -181,8 +183,9 @@ export const solveZaohuaAlchemy = async (
     excluded_item_ids?: number[]
     sort_metrics?: ZaohuaAlchemyValueMetric[]
   },
+  signal?: AbortSignal,
 ): Promise<ZaohuaAlchemySolveResult> => {
-  const response = await api.post(`/zaohua/alchemy/recipes/${recipeId}/solve`, payload)
+  const response = await api.post(`/zaohua/alchemy/recipes/${recipeId}/solve`, payload, { signal })
   return response.data
 }
 
@@ -261,12 +264,12 @@ export interface ZaohuaHerbPage {
   total: number
 }
 
-export const fetchZaohuaHerbMeta = async (): Promise<ZaohuaHerbMeta> => {
-  const response = await api.get('/zaohua/herbs/meta')
+export const fetchZaohuaHerbMeta = async (signal?: AbortSignal): Promise<ZaohuaHerbMeta> => {
+  const response = await api.get('/zaohua/herbs/meta', { signal })
   return response.data
 }
 
-export const fetchZaohuaHerbs = async (params: {
+export interface ZaohuaHerbQuery {
   q?: string
   grade?: string
   element?: string
@@ -274,13 +277,15 @@ export const fetchZaohuaHerbs = async (params: {
   sort_order?: 'asc' | 'desc'
   page?: number
   page_size?: number
-}): Promise<ZaohuaHerbPage> => {
-  const response = await api.get('/zaohua/herbs', { params })
+}
+
+export const fetchZaohuaHerbs = async (params: ZaohuaHerbQuery, signal?: AbortSignal): Promise<ZaohuaHerbPage> => {
+  const response = await api.get('/zaohua/herbs', { params, signal })
   return response.data
 }
 
-export const fetchZaohuaHerb = async (itemId: number): Promise<ZaohuaHerb> => {
-  const response = await api.get(`/zaohua/herbs/${itemId}`)
+export const fetchZaohuaHerb = async (itemId: number, signal?: AbortSignal): Promise<ZaohuaHerb> => {
+  const response = await api.get(`/zaohua/herbs/${itemId}`, { signal })
   return response.data
 }
 
@@ -324,22 +329,24 @@ export interface ZaohuaFurnacePage {
   total: number
 }
 
-export const fetchZaohuaFurnaceMeta = async (): Promise<ZaohuaFurnaceMeta> => {
-  const response = await api.get('/zaohua/furnaces/meta')
+export const fetchZaohuaFurnaceMeta = async (signal?: AbortSignal): Promise<ZaohuaFurnaceMeta> => {
+  const response = await api.get('/zaohua/furnaces/meta', { signal })
   return response.data
 }
 
-export const fetchZaohuaFurnaces = async (params: {
+export interface ZaohuaFurnaceQuery {
   q?: string; grade?: string; element?: string
   sort_by?: 'number' | 'grade'; sort_order?: 'asc' | 'desc'
   page?: number; page_size?: number
-}): Promise<ZaohuaFurnacePage> => {
-  const response = await api.get('/zaohua/furnaces', { params })
+}
+
+export const fetchZaohuaFurnaces = async (params: ZaohuaFurnaceQuery, signal?: AbortSignal): Promise<ZaohuaFurnacePage> => {
+  const response = await api.get('/zaohua/furnaces', { params, signal })
   return response.data
 }
 
-export const fetchZaohuaFurnace = async (itemId: number): Promise<ZaohuaFurnace> => {
-  const response = await api.get(`/zaohua/furnaces/${itemId}`)
+export const fetchZaohuaFurnace = async (itemId: number, signal?: AbortSignal): Promise<ZaohuaFurnace> => {
+  const response = await api.get(`/zaohua/furnaces/${itemId}`, { signal })
   return response.data
 }
 
@@ -364,8 +371,8 @@ export interface ZaohuaPastureMeta {
   buildings: ZaohuaPastureBuilding[]
 }
 
-export const fetchZaohuaPastureMeta = async (): Promise<ZaohuaPastureMeta> => {
-  const response = await api.get('/zaohua/pasture/meta')
+export const fetchZaohuaPastureMeta = async (signal?: AbortSignal): Promise<ZaohuaPastureMeta> => {
+  const response = await api.get('/zaohua/pasture/meta', { signal })
   return response.data
 }
 
@@ -415,7 +422,7 @@ export const solveZaohuaPasture = async (payload: {
   building_counts: Record<number, number>
   exact_building_counts?: boolean
   special_cell_count?: number
-}): Promise<ZaohuaPastureSolution> => {
-  const response = await api.post('/zaohua/pasture/solve', payload)
+}, signal?: AbortSignal): Promise<ZaohuaPastureSolution> => {
+  const response = await api.post('/zaohua/pasture/solve', payload, { signal })
   return response.data
 }

@@ -10,6 +10,7 @@ from backend.core.fanxiu.data_annotation.default_jobs import (
 from backend.core.fanxiu.data_annotation.jobs import (
     get_fanxiu_data_annotation_task_cell_definition,
 )
+from backend.core.fanxiu.data_annotation.game_context import SceneMatch
 from backend.core.fanxiu.data_annotation.tasks import resource_rank_daily_gift
 from backend.core.fanxiu.data_annotation.tasks.resource_rank_daily_gift import (
     RESOURCE_RANK_DAILY_GIFT_TASK_ID,
@@ -160,7 +161,7 @@ def test_yaochi_occurrence_uses_proven_shared_gift_tab_adapter() -> None:
     adapter, activity_id = selected[0]
     assert (adapter.key, activity_id) == ("yaochi-flower-festival", 2042801)
     assert adapter.intro_scene_id == 457
-    assert adapter.page_scene_ids == (458, 459)
+    assert adapter.page_scene_ids == (458, 459, 741)
     assert adapter.gift_shape_scene_id == 676
 
 
@@ -174,6 +175,7 @@ def test_yaochi_opens_shared_gift_page_with_proven_family_shape(monkeypatch) -> 
     class Runtime:
         def __init__(self):
             self.clicks = []
+            self.frame_data_url = "frame"
 
         def sample_scene_once(self, _scene_ids, *, update):
             return 458, 100.0, "frame"
@@ -181,11 +183,12 @@ def test_yaochi_opens_shared_gift_page_with_proven_family_shape(monkeypatch) -> 
         def click_shape_center(self, scene_id, title):
             self.clicks.append((scene_id, title))
 
-        def wait_scene(self, layer0, **_kwargs):
-            scene_id = layer0[0]
+        def wait_scene(self, layer0, *, required=True, **_kwargs):
             if False:
                 yield None
-            return scene_id
+            if required:
+                return SceneMatch(layer0[0], score=100.0, matched_layer=0, scope="business", status="matched", frame_data_url=self.frame_data_url)
+            return None
 
     def open_page(*_args, **_kwargs):
         if False:

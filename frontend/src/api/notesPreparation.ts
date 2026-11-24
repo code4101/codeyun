@@ -25,9 +25,11 @@ export const loadPreparation = async (signal?: AbortSignal): Promise<Preparation
 
 export const loadSnapshot = async (id: string, evidenceIds: string[], signal?: AbortSignal): Promise<PreparationSnapshot> => {
   const params = new URLSearchParams()
+  const allowed = new Set(evidenceIds)
   // An omitted filter asks the server for the full private snapshot.
-  for (const value of evidenceIds.length ? evidenceIds : ['']) params.append('evidence_ids', value)
-  return (await api.get(`/notes-preparation/snapshots/${encodeURIComponent(id)}`, { params, signal })).data
+  for (const value of allowed.size ? allowed : ['']) params.append('evidence_ids', value)
+  const { data } = await api.get<PreparationSnapshot>(`/notes-preparation/snapshots/${encodeURIComponent(id)}`, { params, signal })
+  return { ...data, sources: data.sources.filter(source => allowed.has(source.id)) }
 }
 
 export const reviewPreparation = async (id: string, decision: string, human_note: string, signal?: AbortSignal): Promise<PreparationPacket> => (

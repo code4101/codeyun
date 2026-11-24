@@ -1,4 +1,4 @@
-import type { LocationQuery } from 'vue-router'
+import type { BrowserQuery } from './resolveCompatibility'
 
 /** 展示层级只控制界面，不参与权限或资源定位。未定制纯内容的页面将 0 回退为 1。 */
 export type UiLevel = 0 | 1 | 2
@@ -17,7 +17,7 @@ export function parseUiLevel(value: unknown): UiLevel | undefined {
   return value === '0' ? 0 : value === '1' ? 1 : value === '2' ? 2 : undefined
 }
 
-export function resolveUiPresentation(query: LocationQuery, options: UiPresentationOptions = {}) {
+export function resolveUiPresentation(query: BrowserQuery, options: UiPresentationOptions = {}) {
   const requestedUi = parseUiLevel(query.ui) ?? options.defaultUi ?? 2
   const ui = requestedUi === 0 && !options.supportsContentOnly ? 1 : requestedUi
   return { requestedUi, ui, showAppNavigation: ui === 2, showWorkbench: ui !== 0 }

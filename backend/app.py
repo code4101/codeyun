@@ -114,14 +114,21 @@ async def lifespan(app: FastAPI):
     try:
         if not settings.is_test:
             from backend.core.runtime.exchange_rate_projection import ensure_exchange_rate_projection
-            result = await asyncio.to_thread(ensure_exchange_rate_projection)
-            if result['status'] == 'error':
-                logger.warning('Skipping Node exchange-rate projection startup: %s', result['error'])
+            from backend.core.runtime.volcano_catalog_projection import ensure_volcano_catalog_projection
+            projections = {
+                'exchange-rates': ensure_exchange_rate_projection,
+                'volcano-catalog': ensure_volcano_catalog_projection,
+            }
+            results = await asyncio.gather(*(asyncio.to_thread(ensure) for ensure in projections.values()))
+            for service, result in zip(projections, results):
+                if result['status'] == 'error':
+                    logger.warning('Skipping Node %s projection startup: %s', service, result['error'])
         yield
     finally:
         if not settings.is_test:
             from backend.core.runtime.exchange_rate_projection import stop_exchange_rate_projection
-            await asyncio.to_thread(stop_exchange_rate_projection)
+            from backend.core.runtime.volcano_catalog_projection import stop_volcano_catalog_projection
+            await asyncio.gather(asyncio.to_thread(stop_exchange_rate_projection), asyncio.to_thread(stop_volcano_catalog_projection))
         for background in (task_pool_supervisor, graph_agent_scheduler, todo_scheduler):
             if background:
                 background.cancel()

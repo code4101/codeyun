@@ -62,6 +62,7 @@ LOCAL_APIS = (
     LocalApi('backend/api/routes/runtime/hardware_temperature.py', '/api/hardware-temperatures', 'hardware-temperatures'),
     LocalApi('backend/api/routes/web_content/web_outline.py', '/api/web-outline', 'web-outline'),
     LocalApi('backend/api/routes/notes/notes_preparation.py', '/api/notes-preparation', 'notes-preparation'),
+    LocalApi('backend/api/routes/notes/digital_footprint.py', '/api/digital-footprint', 'digital-footprint'),
     LocalApi('backend/api/routes/mystia/mystia.py', '/api/mystia', 'mystia'),
     LocalApi('backend/api/routes/guigubahuang/guigubahuang.py', '/api/guigubahuang', 'guigubahuang'),
     LocalApi('backend/api/routes/volcano_princess/volcano_princess.py', '/api/volcano-princess', 'volcano-princess'),

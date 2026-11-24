@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from backend.core.fanxiu.data_annotation.duel_strategy import best_xianyuan_partner_order, plan_swaps
+from backend.core.fanxiu.data_annotation.game_context import SceneMatch
 from backend.core.fanxiu.data_annotation.runner import create_behavior_tree_executor
 
 
@@ -85,10 +86,11 @@ def test_formation_hydrates_details_only_below_power_shortcut(monkeypatch) -> No
     dragged: list[tuple[str, str]] = []
 
     class StructuredRuntime:
-        def current_scene(self, _preferred, *, update=False):
+        def wait_scene(self, preferred, **_kwargs):
+            assert preferred == [309]
             if False:
                 yield None
-            return 309, 100.0, "frame"
+            return SceneMatch(309, score=100.0, matched_layer=0, scope="business", status="matched", frame_data_url="frame")
 
         def drag_shape_to_shape(self, _scene, start, end, **_kwargs):
             dragged.append((start, end))
@@ -124,10 +126,11 @@ def test_formation_drags_exact_slots_from_structured_partner_ids(monkeypatch) ->
     dragged: list[tuple[str, str]] = []
 
     class StructuredRuntime:
-        def current_scene(self, _preferred, *, update=False):
+        def wait_scene(self, preferred, **_kwargs):
+            assert preferred == [309]
             if False:
                 yield None
-            return 309, 100.0, "frame"
+            return SceneMatch(309, score=100.0, matched_layer=0, scope="business", status="matched", frame_data_url="frame")
 
         def drag_shape_to_shape(self, _scene, start, end, **_kwargs):
             dragged.append((start, end))
