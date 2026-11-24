@@ -1705,14 +1705,14 @@ def read_forward_record(chat_id: str, source_local_id: int, download: bool = Tru
                 [row for row in storage.list_chats(q=found[0]["name"]) if row["name"] == found[0]["name"]]) != 1:
             raise ValueError("聊天名称不唯一，GUI不能唯一定位")
 
-        def complete() -> bool:
+        def complete(selected=entries) -> bool:
             if stop.is_set() or time.monotonic() > deadline:
                 raise InterruptedError("读取合并转发已打断或超时")
             try:
                 poll_archive(storage, attempts=1)
             except Exception:
                 return False  # transient archive race: the next poll decides
-            return not pending_attachments(entries, storage.message_resources(chat_id, int(source_local_id)))
+            return not pending_attachments(selected, storage.message_resources(chat_id, int(source_local_id)))
 
         first = next((entry["source_time"] for entry in entries if entry.get("source_time")), "")
         downloads = []
@@ -1727,9 +1727,10 @@ def read_forward_record(chat_id: str, source_local_id: int, download: bool = Tru
                 checks = actions.match_record_entries(entries, lines)
                 if download:
                     lease.check()
-                    files = [entry["file_name"] for entry in entries if entry.get("datatype") == 8 and entry.get("file_name")]
+                    files = [entry for entry in entries if entry.get("datatype") == 8 and entry.get("file_name") and not entry.get("record_path")]
                     if files and not complete():
-                        actions.download_record_files(context, record, files, complete, timeout=30)
+                        actions.download_record_files(context, record, files, complete,
+                                                      file_complete=lambda entry: complete([entry]), timeout=30)
                     actions.wait_complete(context, complete, timeout=max(5.0, deadline - time.monotonic()))
             finally:
                 with preserve_action_failure():

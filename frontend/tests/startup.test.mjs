@@ -228,7 +228,7 @@ test('startup shell preserves errors and tracks total wait independently of reso
   waiting.advance(5000)
   assert.equal(waiting.elapsed(), '总等待 5 秒', 'no resource completion is needed to update the clock')
   waiting.resource({ name: 'https://example.test/assets/main.js', initiatorType: 'script', duration: 1500, transferSize: 5120 })
-  assert.match(waiting.detail(), /单项耗时 1\.5 秒/)
+  assert.equal(waiting.detail(), '最近完成：脚本 assets/main.js')
   assert.equal(waiting.elapsed(), '总等待 5 秒')
   waiting.emit('codeyun:startup-phase', { detail: '正在确认页面访问权限。' })
   waiting.advance(8000)

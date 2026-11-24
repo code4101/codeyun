@@ -689,28 +689,85 @@ def find_image_bubble(context: WeChatContext, thumbnail: np.ndarray, *, max_page
     raise SceneNotFound('聊天中没有找到与缩略图一致的图片消息', context.frames)
 
 
+# File-card clicks can launch a viewer asynchronously if the cache fills just
+# before input. Give that ambiguous click a longer observation window than an
+# explicit download command. Neither extends the operation's existing deadline.
+DOWNLOAD_FOCUS_POLL = 0.5
+DOWNLOAD_COMMAND_SETTLE = 1.0
+FILE_CARD_SETTLE = 5.0
+
+
+def _wait_download_result(context, hwnd, probe, *, deadline: float, settle: float = 0):
+    """Observe focus while waiting for positive download/scene evidence."""
+    stable_after = min(deadline, time.monotonic() + settle)
+    value = None
+    while True:
+        # Probe before restoring focus: probing may reveal the expected viewer.
+        if not value:
+            value = probe()
+        expected = hwnd(value) if callable(hwnd) else hwnd
+        changed = context.windows.restore_download_focus(expected)
+        now = time.monotonic()
+        if changed and settle:
+            # The expected window has been recovered. Keep a short quiet
+            # period for a second activation, bounded by the current budget.
+            stable_after = min(deadline, now + DOWNLOAD_COMMAND_SETTLE)
+        if value and now >= stable_after:
+            return value
+        if now >= deadline:
+            return None
+        wake = stable_after if value else deadline
+        time.sleep(min(DOWNLOAD_FOCUS_POLL, wake - now))
+
+
 @gui_entry
 def open_image_original(context: WeChatContext, frame, bubble, *, complete, timeout: float = 30.0) -> dict:
-    """Open ``bubble`` in the image viewer until ``complete()`` (archive readback) holds; close it again."""
-    context.click_box(frame, bubble.box)
-    viewer = context.wait_for('图片查看器', timeout=8)[1]
-    pressed = False
+    """Keep the verified image viewer in focus until archive readback; then return to the chat."""
     deadline = time.monotonic() + timeout
+    # A viewer left over from a previous click is not evidence for this image.
+    before = {window.hwnd for window in context.observe()}
+    viewer = None
+    pressed = False
+
+    def find_viewer():
+        candidate = context.is_visible('图片查看器', update=True)
+        return candidate if candidate and candidate.hwnd not in before else None
+
     try:
-        while not complete():
-            if time.monotonic() >= deadline:
-                raise SceneNotFound('原图未在时限内下载完成', context.frames)
-            context.observe()
-            viewer = context.is_visible('图片查看器') or viewer
-            if not pressed:
-                hits = context.find_text('查看原图', frame=viewer, mode='contains')
-                if hits:
-                    context.click_box(viewer, (hits[0]['x'], hits[0]['y'], hits[0]['w'], hits[0]['h']))
-                    pressed = True
-            time.sleep(0.8)
+        context.windows.restore_download_focus(frame.hwnd)
+        context.click_box(frame, bubble.box)
+        viewer = _wait_download_result(context, lambda hit: hit.hwnd if hit else frame.hwnd,
+                                       find_viewer, deadline=min(deadline, time.monotonic() + 8))
+        if not viewer:
+            raise SceneNotFound('点击图片后未打开图片查看器', context.frames)
+
+        def probe_original():
+            nonlocal viewer
+            if complete():
+                return True
+            hwnd = viewer.hwnd
+            viewer = next((item for item in context.observe() if item.hwnd == hwnd), None)
+            if viewer is None:
+                raise SceneNotFound('下载原图前图片查看器已关闭', context.frames)
+            hits = context.find_text('查看原图', frame=viewer, mode='contains')
+            return hits[0] if hits else None
+
+        result = _wait_download_result(context, viewer.hwnd, probe_original, deadline=deadline)
+        if isinstance(result, dict):
+            context.click_box(viewer, _box(result))
+            pressed = True
+            result = _wait_download_result(context, viewer.hwnd, complete, deadline=deadline,
+                                           settle=DOWNLOAD_COMMAND_SETTLE)
+        if not result:
+            raise SceneNotFound('原图未在时限内下载完成', context.frames)
     finally:
         with preserve_action_failure():
-            close_window(context, '图片查看器')
+            if viewer is not None:
+                context.windows.close(viewer.hwnd)
+                context.wait_until(lambda ctx: all(item.hwnd != viewer.hwnd for item in ctx.frames),
+                                   timeout=5, message='图片查看器未关闭')
+        with preserve_action_failure():
+            context.windows.restore_download_focus(frame.hwnd)
     return {'original_button_pressed': pressed, 'bubble_score': round(bubble.similarity, 1)}
 
 
@@ -954,7 +1011,7 @@ def download_record_files(context: WeChatContext, record, entries: list[dict], c
     original. It is checked before OCR and again immediately before input:
     WeChat may auto-download a file while another entry is being handled.
     Wait per entry, not for the whole record (which may contain pending files).
-    Any window the click opens (file preview) is closed again; the record stays.
+    If the click opens a preview, return to this exact record window.
     Returns the names that were clicked; completion comes from archive readback.
     """
     clicked = []
@@ -964,22 +1021,20 @@ def download_record_files(context: WeChatContext, record, entries: list[dict], c
         if file_complete(entry):
             continue
         file_name = entry['file_name']
-        record = _record_window(context) or record
+        record = next((frame for frame in context.observe() if frame.hwnd == record.hwnd), None)
+        if record is None:
+            raise SceneNotFound('目标聊天记录窗口已关闭', context.frames)
         box = context._shape_box(context.shape('聊天记录窗口', '记录区'), record.size)
         line = _file_line(context.ocr(record, box), file_name)
         if line is None:
             continue
-        before = {frame.hwnd for frame in context.observe()}
+        context.windows.restore_download_focus(record.hwnd)
         if file_complete(entry):
             continue
         context.click_box(record, (line['x'], line['y'], line['w'], line['h']))
         clicked.append(file_name)
-        deadline = time.monotonic() + timeout
-        while not file_complete(entry) and time.monotonic() < deadline:
-            time.sleep(0.8)
-        for frame in context.observe()[1:]:
-            if frame.hwnd not in before and frame.hwnd != record.hwnd:
-                context.windows.close(frame.hwnd)
+        _wait_download_result(context, record.hwnd, lambda: file_complete(entry),
+                              deadline=time.monotonic() + timeout, settle=FILE_CARD_SETTLE)
     return clicked
 
 
@@ -1898,7 +1953,9 @@ def download_file(context: WeChatContext, chat_name: str, file_name: str, comple
             raise SceneNotFound('文件菜单「下载」入口不唯一', context.frames)
         if not complete():
             context.click_box(menu, _box(choices[0]))
-        wait_complete(context, complete, timeout=remaining())
+            if not _wait_download_result(context, panel.hwnd, complete, deadline=deadline,
+                                         settle=DOWNLOAD_COMMAND_SETTLE):
+                raise SceneNotFound('普通文件未在时限内下载完成', context.frames)
         return {'already_downloaded': False}
     finally:
         with preserve_action_failure():

@@ -660,6 +660,18 @@ class WeChatWindows:
                 pid = None
             raise NativeInputError('激活窗口', exc, target_pid=pid, target_hwnd=hwnd) from exc
 
+    def restore_download_focus(self, hwnd: int) -> bool:
+        """Restore this exact WeChat window; return whether it had lost focus."""
+        import win32gui
+        require_gui_lease()
+        raise_if_cancelled(self)
+        self._require_owned(hwnd)
+        if win32gui.GetForegroundWindow() != hwnd:
+            self.guard_appex()
+            self._focus(hwnd)
+            return True
+        return False
+
     def _owned_foreground(self, hwnd: int) -> int:
         """The foreground window if it is this account's, else ``hwnd`` after activating it."""
         import win32gui

@@ -14,10 +14,11 @@ def download_scene(monkeypatch):
     panel = SimpleNamespace(hwnd=1, size=(500, 500))
     menu = SimpleNamespace(hwnd=2)
     ready = [False]
-    ctx = SimpleNamespace(frames=[], windows=SimpleNamespace(click=Mock()),
+    ctx = SimpleNamespace(frames=[], windows=SimpleNamespace(click=Mock(), restore_download_focus=lambda hwnd: False),
         is_visible=lambda *a, **k: panel, shape=lambda *a: None,
         _shape_box=lambda *a: (0, 0, 500, 500), ocr=lambda frame: [choice],
         click_box=Mock(side_effect=lambda *a: ready.__setitem__(0, True)))
+    monkeypatch.setattr(actions, 'DOWNLOAD_COMMAND_SETTLE', 0)
     locate, cleanup = Mock(return_value=(panel, (0, 0, 500, 500), line)), Mock()
     monkeypatch.setattr(actions, 'locate_message', locate)
     monkeypatch.setattr(actions, '_message_lines', lambda *a: [line])

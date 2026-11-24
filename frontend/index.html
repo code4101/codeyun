@@ -286,7 +286,6 @@
           count: 0,
           transferred: 0,
           lastName: '',
-          lastDuration: 0,
           lastKind: '',
         };
 
@@ -322,7 +321,7 @@
             meta.textContent = `已完成 ${resourceState.count} 个资源，传输 ${formatBytes(resourceState.transferred)}`;
           }
           if (detail && resourceState.lastName) {
-            detail.textContent = `最近完成：${resourceState.lastKind} ${resourceState.lastName}，单项耗时 ${(resourceState.lastDuration / 1000).toFixed(1)} 秒`;
+            detail.textContent = `最近完成：${resourceState.lastKind} ${resourceState.lastName}`;
           }
         };
 
@@ -343,7 +342,6 @@
           resourceState.transferred += entry.transferSize || 0;
           resourceState.lastKind = kind;
           resourceState.lastName = resourceLabel(entry.name);
-          resourceState.lastDuration = entry.duration || 0;
           renderResourceState();
         };
 
