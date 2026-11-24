@@ -22,7 +22,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'Home',
     canonicalPath: '/',
-    component: () => import('./home/page.vue'),
+    component: () => import('./home/route'),
     permissionKey: 'home',
   },
   {
@@ -608,7 +608,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'SoftwareDownloads',
     canonicalPath: '/tools/downloads',
-    component: () => import('./tools/software-downloads/page.vue'),
+    component: () => import('./tools/software-downloads/route'),
     requiresAuth: true,
     requiresAdmin: true,
   },
@@ -629,7 +629,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'UrlCompatibility',
     canonicalPath: '/system/url-compatibility',
-    component: () => import('./admin/url-compatibility/page.vue'),
+    component: () => import('./admin/url-compatibility/route'),
     requiresAuth: true,
     requiresAdmin: true,
   },

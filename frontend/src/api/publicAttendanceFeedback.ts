@@ -73,11 +73,11 @@ export function fetchPublicAttendanceFeedbackHistory(params: {
   student_id_text?: string
   student_name?: string
   limit?: number
-}) {
+}, signal?: AbortSignal) {
   const query = new URLSearchParams()
   query.set('course_name', params.course_name)
   if (params.student_id_text) query.set('student_id_text', params.student_id_text)
   if (params.student_name) query.set('student_name', params.student_name)
   if (params.limit) query.set('limit', String(params.limit))
-  return requestJson<PublicAttendanceFeedbackHistoryResponse>(`/attendance/wjx-feedback/history?${query}`)
+  return requestJson<PublicAttendanceFeedbackHistoryResponse>(`/attendance/wjx-feedback/history?${query}`, { signal })
 }

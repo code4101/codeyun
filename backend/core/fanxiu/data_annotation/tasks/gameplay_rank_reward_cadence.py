@@ -52,7 +52,9 @@ def execute_gameplay_rank_reward_checkpoint(runner, ctx, payload, stop_event, *,
         return (yield from execute_beast_abyss_reward_checkpoint(runner, ctx, payload, stop_event, occurrence=occurrence))
     if occurrence.activity_type == "magic-invasion":
         from .magic_invasion_compound import claim_magic_invasion_occurrence_rewards
-        rewards = yield from claim_magic_invasion_occurrence_rewards(context, occurrence)
+        rewards = yield from claim_magic_invasion_occurrence_rewards(context, occurrence, allow_closed=True)
+        if rewards.get("status") == "unavailable":
+            return rewards
     elif occurrence.activity_type == "tiandi-yiju":
         from backend.core.fanxiu.data_annotation.effective_time import job_now
         from backend.core.fanxiu.instrumentation.tiandi_yiju_task_rewards import read_tiandi_yiju_task_reward_snapshot

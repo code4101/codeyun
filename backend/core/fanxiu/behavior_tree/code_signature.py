@@ -12,13 +12,18 @@ _AGENT_SOURCE_ROOT = _REPO_ROOT / 'backend' / 'core' / 'agents'
 _LOCAL_PROJECTION = "backend/core/fanxiu/activity/daily_activity_projection.py"
 
 _AI_SOURCE_ROOT = _REPO_ROOT / 'backend' / 'core' / 'ai'
+_OCR_SOURCE_ROOT = _REPO_ROOT / 'backend' / 'core' / 'ocr'
+_OCR_SERVICE = _REPO_ROOT / 'backend' / 'core' / 'runtime' / 'ocr_service.py'
 
 
 def _runtime_sources() -> list[Path]:
     # Both the Kernel and external dispatcher import the escalation boundary.
     # A transport change must not leave either process dispatching via old CLI code.
+    # The Kernel caches OCR modules but imports the client lazily. A provider
+    # change can otherwise pair a new client with old cached exception types.
     return sorted(path for path in [*_FANXIU_SOURCE_ROOT.rglob('*.py'),
-                  *_AGENT_SOURCE_ROOT.rglob('*.py'), *_AI_SOURCE_ROOT.rglob('*.py')]
+                  *_AGENT_SOURCE_ROOT.rglob('*.py'), *_AI_SOURCE_ROOT.rglob('*.py'),
+                  *_OCR_SOURCE_ROOT.rglob('*.py'), _OCR_SERVICE]
                   if path.relative_to(_REPO_ROOT).as_posix() != _LOCAL_PROJECTION)
 
 

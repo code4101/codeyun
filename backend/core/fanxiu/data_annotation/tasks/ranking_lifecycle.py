@@ -593,20 +593,22 @@ def _execute_family_job(
         # An errored manual clear must not vanish at scoring endTime. Settle
         # the missed obligation explicitly as unavailable through its executor;
         # the expired branch sends no game input and preserves pending effects.
-        expired_manual = []
+        expired_obligations = []
         for row in checkpoint_rows:
             occurrence = by_instance.get(row.instance_key)
-            if (row.checkpoint_kind == BEAST_ABYSS_MANUAL_CLEAR_KIND
+            if ((row.checkpoint_kind == BEAST_ABYSS_MANUAL_CLEAR_KIND
+                 or (row.checkpoint_kind == RANKING_TASK_REWARDS_KIND
+                     and row.activity_type == "magic-invasion"))
                     and row.status in {"error", "pending", "blocked"}
                     and occurrence is not None and now > occurrence.end_at
                     and (only_activity_types is None or row.activity_type in only_activity_types)
                     and (row.instance_key, row.checkpoint_kind, row.business_date) not in planned_keys):
-                expired_manual.append(RankingCheckpoint(
+                expired_obligations.append(RankingCheckpoint(
                     instance_key=row.instance_key, activity_type=row.activity_type,
                     family=row.family, runtime_id=row.runtime_id, activity_id=row.activity_id,
                     checkpoint_kind=row.checkpoint_kind, business_date=row.business_date,
                     due_at=_parse_retry_at(row.due_at) or occurrence.end_at))
-        due = (*due, *expired_manual)
+        due = (*due, *expired_obligations)
         for row in checkpoint_rows:
             if only_activity_types is not None and row.activity_type not in only_activity_types:
                 continue

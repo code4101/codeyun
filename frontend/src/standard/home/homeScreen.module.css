@@ -1,0 +1,17 @@
+.page {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: clamp(20px, 6vw, 40px);
+  text-align: center;
+  color: var(--el-text-color-primary, #303133);
+}
+
+.page h1 { margin: 0 0 10px; font-size: clamp(36px, 8vw, 48px); }
+.subtitle { margin: 0 0 24px; color: var(--el-text-color-regular, #606266); font-size: clamp(18px, 4vw, 24px); }
+.links { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 24px; font-size: 18px; }
+.links a, .links button { color: var(--el-color-primary, #276bc5); text-decoration: none; }
+.links button { padding: 0; border: 0; background: transparent; font: inherit; cursor: pointer; }
+.links a:hover, .links button:hover { text-decoration: underline; }
+.notice { max-width: 480px; margin: 32px auto 0; color: var(--el-text-color-secondary, #606266); font-size: 13px; line-height: 1.8; }

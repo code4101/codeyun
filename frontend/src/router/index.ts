@@ -7,7 +7,6 @@ import {
 } from 'vue-router'
 
 import { buildPermissionTitleSegments } from '@/features/access/permissionRegistry'
-import MainLayout from '@/layout/MainLayout.vue'
 import {
   buildLegacyRedirectRoutes,
   buildMainPageRoutes,
@@ -23,6 +22,8 @@ import { getMatchedPermissionKey, routeAccessStatus } from '@/router/routeAccess
 
 markBootPerf('router.module')
 
+const MainLayout = () => import('@/layout/MainLayout.vue')
+
 const normalizedMainChildRoutes = normalizeChildRoutes([
   ...buildMainPageRoutes(),
   ...buildLegacyRedirectRoutes('main'),
@@ -32,24 +33,24 @@ const routes: Array<RouteRecordRaw> = [
   {
     path: '/login',
     name: 'Login',
-    component: () => import('@/standard/account/login/page.vue'),
+    component: () => import('@/standard/account/authRoutes').then(module => module.loginRoute),
     meta: { requiresAuth: false, skipFeatureAccess: true },
   },
   {
     path: '/register',
     name: 'Register',
-    component: () => import('@/standard/account/register/page.vue'),
+    component: () => import('@/standard/account/authRoutes').then(module => module.registerRoute),
     meta: { requiresAuth: false, skipFeatureAccess: true },
   },
   {
     path: '/403',
     name: 'Forbidden',
-    component: () => import('@/standard/account/forbidden/page.vue'),
+    component: () => import('@/standard/account/forbidden/route'),
     meta: { requiresAuth: false, skipFeatureAccess: true },
   },
   {
     path: '/kq5034/feedback',
-    component: () => import('@/standard/attendance/feedback/page.vue'),
+    component: () => import('@/standard/attendance/feedback/route'),
     meta: { requiresAuth: false, skipFeatureAccess: true },
   },
   {

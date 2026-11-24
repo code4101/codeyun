@@ -63,17 +63,23 @@ class ExchangeRateStore:
             if temporary and temporary.exists():
                 temporary.unlink()
 
-    def snapshot(self, base: str = 'USD') -> dict:
-        """只读缓存；所有交叉汇率都从同一快照折算，base 不限于最初消费者 USD/CNY。"""
+    def projection_input(self) -> dict:
+        """提供同一份未舍入的 USD 快照和本次读取的时钟，用于计算 HTTP 响应。"""
         data = self._read()
         if not data or not data.get('rates'):
             raise ExchangeRateUnavailable('参考汇率尚未采集')
+        return {'snapshot': data, 'checked_at': self.clock(), 'next_update_at': data['updated_at'] + WEEK}
+
+    def snapshot(self, base: str = 'USD') -> dict:
+        """只读缓存；所有交叉汇率都从同一快照折算，base 不限于最初消费者 USD/CNY。"""
+        projection = self.projection_input()
+        data = projection['snapshot']
         base = base.strip().upper()
         if base not in data['rates']:
             raise ValueError(f'不支持的币种：{base}')
         divisor = data['rates'][base]
         return {**data, 'base': base, 'rates': {key: round(rate / divisor, 12) for key, rate in data['rates'].items()},
-                'stale': self.clock() >= data['updated_at'] + WEEK, 'next_update_at': data['updated_at'] + WEEK}
+                'stale': projection['checked_at'] >= projection['next_update_at'], 'next_update_at': projection['next_update_at']}
 
     def due(self) -> bool:
         data = self._read()

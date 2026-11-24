@@ -1,45 +1,10 @@
-import { createApp } from 'vue'
-import { watch } from 'vue'
-import { createPinia } from 'pinia'
-import { contextMenuDirective } from './directives/contextMenu'
-import './directives/contextMenu.css'
-import './style.css'
-import 'element-plus/es/components/message/style/css'
-import 'element-plus/es/components/message-box/style/css'
-import App from './App.vue'
-import router from './router'
-import { useUserStore } from '@/store/userStore'
-import { markBootPerf } from '@/utils/bootPerf'
-import { resetNoteTypePaletteState } from '@/features/notes/noteTypePaletteState'
+const feedbackPath = '/kq5034/feedback'
+const path = window.location.pathname.replace(/\/$/, '').toLowerCase()
 
-markBootPerf('main.module')
-const app = createApp(App)
-app.directive('context-menu', contextMenuDirective)
-const pinia = createPinia()
-
-markBootPerf('main.before-use')
-app.use(pinia)
-app.use(router)
-markBootPerf('main.after-use')
-
-// Initialize User Store
-const userStore = useUserStore(pinia)
-userStore.initialize()
-markBootPerf('main.user-store-initialized')
-
-watch(
-  () => userStore.token,
-  token => {
-    if (!token) resetNoteTypePaletteState()
-  },
-  { immediate: true }
-)
-
-// Keep the HTML shell until the first navigation is complete. Mounting earlier
-// briefly renders an empty router-view and replaces it with a second loading screen.
-const mount = () => {
-  markBootPerf('main.before-mount')
-  app.mount('#app')
-  markBootPerf('main.after-mount')
+if (path === '/attendance-feedback') {
+  window.location.replace(feedbackPath + window.location.search + window.location.hash)
+} else if (path === feedbackPath) {
+  void import('./standard/attendance/feedback/mount')
+} else {
+  void import('./startMainApp')
 }
-void router.isReady().then(mount, mount) // Mount the recovery UI on navigation errors too.

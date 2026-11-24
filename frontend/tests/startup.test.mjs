@@ -15,8 +15,15 @@ async function loadRouter({ access } = {}) {
   const result = await build({
     stdin: { contents: "export { default } from './src/router/index.ts'; export { default as App } from './src/App.vue'", resolveDir: root },
     alias: { '@': path.join(root, 'src') },
+    loader: { '.css': 'empty', '.module.css': 'empty' },
     bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external',
     plugins: [{ name: 'startup-test', setup(builder) {
+      builder.onResolve({ filter: /\.html\?raw$/ }, args => ({
+        path: path.resolve(args.resolveDir, args.path.slice(0, -4)), namespace: 'html-source',
+      }))
+      builder.onLoad({ filter: /.*/, namespace: 'html-source' }, async ({ path: file }) => ({
+        contents: await readFile(file, 'utf8'), loader: 'text',
+      }))
       // Exercise router construction without rendering components or touching browser history.
       if (access) {
         builder.onResolve({ filter: /^element-plus\/es\/locale\/lang\/zh-cn$/ }, () => ({ path: 'locale', namespace: 'test-locale' }))
@@ -32,7 +39,7 @@ async function loadRouter({ access } = {}) {
         }))
       }
       builder.onLoad({ filter: /\.vue$/ }, async ({ path: file }) => {
-        if (access && [path.join(root, 'src/App.vue'), path.join(root, 'src/components/AppLoadingElapsed.vue'), path.join(root, 'src/standard/account/forbidden/page.vue')].includes(file)) {
+        if (access && [path.join(root, 'src/App.vue'), path.join(root, 'src/components/AppLoadingElapsed.vue')].includes(file)) {
           const { descriptor } = parse(await readFile(file, 'utf8'), { filename: file })
           return { contents: compileScript(descriptor, { id: file, inlineTemplate: true }).content, loader: 'ts' }
         }
@@ -144,7 +151,7 @@ test('denied routes render 403 at the requested URL without mounting business pa
       await router.push(url)
       assert.equal(router.currentRoute.value.fullPath, url.startsWith('/standalone/') ? '/tools/globe?view=china&ui=1#map' : url)
       assert.equal(router.currentRoute.value.meta.accessDenied, true)
-      assert.match(await render(), /当前账号无权访问该功能/)
+      assert.match(await render(), /data-page-access="denied"/)
       assert.deepEqual(access.mounted, [])
     }
     router.addRoute({ path: '/test-admin', component: {}, meta: { requiresAdmin: true, skipFeatureAccess: true } })
@@ -157,9 +164,15 @@ test('denied routes render 403 at the requested URL without mounting business pa
     await router.push('/doc/public-note')
     assert.equal(router.currentRoute.value.meta.accessDenied, false)
     access.feature.isAllowed = () => true
+    for (const path of ['/tools/downloads', '/system/url-compatibility']) {
+      await router.push(path)
+      assert.equal(router.currentRoute.value.meta.accessDenied, true)
+      assert.match(await render(), /data-page-access="denied"/)
+      assert.deepEqual(access.mounted, [])
+    }
     await router.push('/tools/globe?view=china#map')
     assert.equal(router.currentRoute.value.meta.accessDenied, false)
-    assert.doesNotMatch(await render(), /当前账号无权访问该功能/)
+    assert.doesNotMatch(await render(), /data-page-access="denied"/)
     assert.ok(access.mounted.length > 0)
     access.feature.isAllowed = () => false
     await router.push('/tools/globe?view=world#map')
@@ -329,5 +342,54 @@ test('profile requests coalesce and ignore a response from an old session', asyn
   } finally {
     delete globalThis.localStorage
     delete globalThis.__profileApi
+  }
+})
+
+test('API session refresh works without Pinia and retries each waiting request once', async () => {
+  const result = await build({
+    entryPoints: [path.join(root, 'src/api/index.ts')],
+    alias: { '@': path.join(root, 'src') },
+    bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external', metafile: true,
+  })
+  assert.ok(!Object.keys(result.metafile.inputs).some(file => file.endsWith('/store/userStore.ts')))
+  const module = { exports: {} }
+  new Function('require', 'module', 'exports', result.outputFiles[0].text)(createRequire(path.join(root, 'package.json')), module, module.exports)
+  const { default: api, configureSessionRefresh } = module.exports
+  let token = 'expired'
+  let renewals = 0
+  let finishRefresh
+  let signalRefresh
+  const refreshStarted = new Promise(resolve => { signalRefresh = resolve })
+  globalThis.localStorage = { getItem: () => token }
+  try {
+    configureSessionRefresh(() => {
+      renewals++
+      signalRefresh()
+      return new Promise(resolve => { finishRefresh = resolve })
+    })
+    const attempts = []
+    api.defaults.adapter = async config => {
+      const authorization = config.headers.get('Authorization')
+      attempts.push([config.url, authorization])
+      if (config.url === '/allowed' && authorization === 'Bearer renewed') {
+        return { config, status: 200, headers: {}, data: true }
+      }
+      throw Object.assign(new Error('401'), { config, response: { status: 401, headers: {} } })
+    }
+    const allowed = api.get('/allowed')
+    const denied = api.get('/denied')
+    const deniedResult = assert.rejects(denied, /401/)
+    await refreshStarted
+    await assert.rejects(api.post('/auth/login/json', {}), /401/)
+    token = 'renewed'
+    finishRefresh(token)
+    assert.equal((await allowed).data, true)
+    await deniedResult
+    assert.equal(renewals, 1)
+    for (const path of ['/allowed', '/denied']) {
+      assert.deepEqual(attempts.filter(([url]) => url === path).map(([, header]) => header), ['Bearer expired', 'Bearer renewed'])
+    }
+  } finally {
+    delete globalThis.localStorage
   }
 })

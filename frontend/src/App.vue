@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import 'dayjs/locale/zh-cn'
@@ -7,7 +7,6 @@ import { useFeatureAccessStore } from '@/store/featureAccessStore'
 import { useUserStore } from '@/store/userStore'
 import { routeAccessStatus } from '@/router/routeAccess'
 import { reloadCurrentPage, routeLoadError } from '@/router/routeLoadRecovery'
-import Forbidden from '@/standard/account/forbidden/page.vue'
 import AppLoadingElapsed from '@/components/AppLoadingElapsed.vue'
 
 const route = useRoute()
@@ -15,6 +14,13 @@ const featureAccessStore = useFeatureAccessStore()
 const userStore = useUserStore()
 const routeReady = computed(() => route.matched.length > 0)
 const pageAccess = computed(() => routeReady.value ? routeAccessStatus(route, userStore, featureAccessStore) : null)
+const Forbidden = defineAsyncComponent({
+  loader: () => import('@/standard/account/forbidden/route').then(module => module.default),
+  onError(_error, _retry, fail) {
+    if (pageAccess.value === 'denied') routeLoadError.value = '访问提示加载失败，请重新加载。'
+    fail()
+  },
+})
 async function retryAccess() {
   try { await featureAccessStore.ensureVerified() }
   catch { /* The access store exposes the failure state. */ }
@@ -59,7 +65,14 @@ onMounted(() => {
         <button class="app-route-loading__retry" type="button" @click="reloadCurrentPage">重新加载</button>
       </div>
     </div>
-    <Forbidden v-else-if="pageAccess === 'denied'" />
+    <div v-else-if="pageAccess === 'denied'" data-page-access="denied">
+      <suspense>
+        <Forbidden />
+        <template #fallback>
+          <div class="app-route-loading" role="status">正在加载访问提示…</div>
+        </template>
+      </suspense>
+    </div>
     <div v-else-if="pageAccess === 'unverified' && featureAccessStore.error && !featureAccessStore.isVerificationPending"
       class="app-route-loading app-route-loading--error" role="alert">
       <div>

@@ -50,6 +50,8 @@ const devOptimizedDeps = [
   'marked',
   'pdfjs-dist',
   'pinia',
+  'react',
+  'react-dom/client',
   'sortablejs',
   'turndown',
   'vue',
@@ -116,7 +118,7 @@ export default defineConfig(({ command }) => ({
       output: {
         onlyExplicitManualChunks: false,
         hoistTransitiveImports: false,
-        manualChunks: stableSharedChunks(path.resolve(__dirname, 'index.html')),
+        manualChunks: stableSharedChunks(path.resolve(__dirname, 'index.html'), path.resolve(__dirname, 'src/startMainApp.ts')),
       },
     },
   },

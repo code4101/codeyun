@@ -1,5 +1,4 @@
 import axios from 'axios';
-import { useUserStore } from '@/store/userStore';
 import { isBootPerfEnabled } from '@/utils/bootPerf';
 import { browserDiagnosticTag, browserDiagnosticResponse, browserDiagnosticRequestFailure, browserDiagnosticRequestStarted, browserDiagnosticRequestDuration } from '@/utils/browserDiagnostics';
 
@@ -45,6 +44,12 @@ api.interceptors.request.use(
 // Response interceptor for auto-refresh
 let isRefreshing = false;
 let failedQueue: any[] = [];
+let refreshSession: (() => Promise<string | null>) | undefined;
+
+/** The host supplies session recovery before it starts authentication or navigation. */
+export function configureSessionRefresh(refresh: () => Promise<string | null>) {
+  refreshSession = refresh;
+}
 
 const processQueue = (error: any, token: string | null = null) => {
   failedQueue.forEach(prom => {
@@ -72,13 +77,14 @@ api.interceptors.response.use(
     const originalRequest = error.config;
     
     // Check if error is 401 and request was not a retry
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (error.response?.status === 401 && originalRequest && !originalRequest._retry && refreshSession) {
       
       // If it's the login or refresh endpoint itself that failed, don't loop
       if (originalRequest.url?.includes('/auth/login') || originalRequest.url?.includes('/auth/refresh')) {
         return Promise.reject(error);
       }
 
+      originalRequest._retry = true;
       if (isRefreshing) {
         return new Promise(function(resolve, reject) {
           failedQueue.push({resolve, reject});
@@ -90,19 +96,13 @@ api.interceptors.response.use(
         });
       }
 
-      originalRequest._retry = true;
       isRefreshing = true;
 
       try {
-        // Use store
-        const userStore = useUserStore();
-        
-        // Try refresh
-        const success = await userStore.refreshAccessToken();
-        
-        if (success && userStore.token) {
-          processQueue(null, userStore.token);
-          originalRequest.headers['Authorization'] = 'Bearer ' + userStore.token;
+        const token = await refreshSession();
+        if (token) {
+          processQueue(null, token);
+          originalRequest.headers['Authorization'] = 'Bearer ' + token;
           return api(originalRequest);
         }
         

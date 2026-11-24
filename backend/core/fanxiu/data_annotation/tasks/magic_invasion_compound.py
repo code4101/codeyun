@@ -3,6 +3,7 @@ from __future__ import annotations
 """19:00 Magic Invasion adapter owned by the shared ranking lifecycle Job."""
 
 import threading
+from datetime import datetime
 from typing import Any
 
 from backend.core.fanxiu.activity.magic_invasion_explore import (
@@ -264,29 +265,52 @@ def execute_magic_invasion_compound_checkpoint(
     }
 
 
-def claim_magic_invasion_occurrence_rewards(context, occurrence, *, schedule=None):
+def claim_magic_invasion_occurrence_rewards(context, occurrence, *, schedule=None, allow_closed=False):
     """Enter the exact live occurrence and claim available task rewards once."""
     from backend.core.fanxiu.activity.runtime_schedule import read_fanxiu_activity_runtime_schedule
     from backend.core.fanxiu.data_annotation.schedule_navigation import select_schedule_activity
+    from .magic_invasion_tail import MAGIC_ENDED_HOME_SCENE
+
+    now = datetime.now(occurrence.end_at.tzinfo)
+    closed = {
+        "status": "unavailable",
+        "runtime_id": str(occurrence.runtime_id),
+        "activity_id": int(occurrence.activity_id),
+        "claim_attempted": False,
+        "message": "魔道本期已结束，任务领奖入口关闭；未确认领取",
+    }
+    if allow_closed and now >= occurrence.close_at:
+        return {**closed, "closure_evidence": "runtime_close_at"}
     if schedule is None:
         schedule = read_fanxiu_activity_runtime_schedule(allow_discovery=True, force_refresh=True)
     if not schedule.get("available") or not schedule.get("complete"):
         raise RuntimeError("魔道领奖需要完整 Runtime 日程")
     yield from context.go_scene(66)
-    yield from select_schedule_activity(
+    selected = yield from select_schedule_activity(
         context,
         r"魔道入侵",
+        day_offset=(min(now.date(), occurrence.end_at.date()) - now.date()).days,
         enter=True,
         runtime_schedule=schedule,
         require_runtime_alignment=True,
-        now=job_now(),
+        expected_activity_id=int(occurrence.activity_id),
+        expected_runtime_id=str(occurrence.runtime_id),
+        expected_cross_count=int(occurrence.cross_count),
+        now=now,
     )
-    yield from wait_magic_invasion_cover_after_schedule_entry(
+    if not selected.runtime_key:
+        raise RuntimeError("魔道领奖未回读精确 Runtime 实例标识")
+    match = yield from wait_magic_invasion_cover_after_schedule_entry(
         context,
-        [509],
+        [509, MAGIC_ENDED_HOME_SCENE],
         wait_seconds=30.0,
-        label="魔道入侵：探查完成后等待活动主页领取任务",
+        label="魔道入侵：核对本期领奖入口",
     )
+    if int(match.scene_id) == MAGIC_ENDED_HOME_SCENE:
+        if allow_closed and datetime.now(occurrence.end_at.tzinfo) > occurrence.end_at:
+            yield from context.go_scene(34)
+            return {**closed, "closure_evidence": "runtime_end_at_and_scene", "scene_id": MAGIC_ENDED_HOME_SCENE}
+        raise RuntimeError("魔道本期落到结束页 #522，拒绝领取任务奖励")
     task_result = yield from claim_magic_invasion_task_rewards(
         context,
         activity_id=occurrence.activity_id,

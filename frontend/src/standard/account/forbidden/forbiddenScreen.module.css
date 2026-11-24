@@ -1,0 +1,25 @@
+.page {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: clamp(16px, 5vw, 32px);
+  box-sizing: border-box;
+  background: var(--el-bg-color-page, #f5f7fa);
+  color: var(--el-text-color-primary, #303133);
+}
+.card {
+  box-sizing: border-box;
+  width: min(100%, 520px);
+  padding: clamp(20px, 5vw, 32px);
+  border: 1px solid var(--el-border-color-light, #e4e7ed);
+  border-radius: 12px;
+  background: var(--el-bg-color, #fff);
+  box-shadow: 0 10px 28px rgb(15 23 42 / 8%);
+}
+.code { font-size: 44px; line-height: 1; font-weight: 700; color: #276bc5; }
+.card h1 { margin: 16px 0 0; font-size: clamp(20px, 5vw, 24px); }
+.card p { margin: 12px 0 0; line-height: 1.7; color: var(--el-text-color-secondary, #606266); }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.actions button { padding: 8px 12px; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 4px; color: inherit; background: transparent; font: inherit; cursor: pointer; }
+.actions .primary { border-color: #276bc5; background: #276bc5; color: #fff; }

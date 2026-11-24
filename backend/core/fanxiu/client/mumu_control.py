@@ -1683,7 +1683,15 @@ def recover_mumu_device(*, vmindex: str = "1", reason: str = "device_health", fo
                     graceful_shutdown_error = str(exc)
                 else:
                     time.sleep(5)
-            if force_restart or before_status == "stopped":
+            stopped = before_status == "stopped"
+            if before_status == "broken" and not force_restart:
+                # The ADB-offline instance may become stopped only after shutdown.
+                # Check the Manager directly; a still-live ADB socket cannot prove that.
+                try:
+                    stopped = _mumu_manager_player_info(str(vmindex or "1")).get("is_process_started") is False
+                except (OSError, RuntimeError, subprocess.TimeoutExpired):
+                    pass  # No fresh stopped evidence: do not clean up the process.
+            if force_restart or stopped:
                 # MuMu Manager can report "stopped" while a stale
                 # MuMuNxDevice.exe -v <index> still owns the VM. In that state
                 # Manager's shutdown/launch commands may both look successful

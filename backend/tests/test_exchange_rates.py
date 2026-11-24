@@ -1,4 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import shutil
+import subprocess
 import time
 
 import pytest
@@ -92,6 +96,61 @@ def test_http_base_conversion_and_initial_background_fill(tmp_path, monkeypatch)
         assert response.json()['rates']['USD'] == pytest.approx(1 / 6.6665)
         assert client.get('/api/exchange-rates?base=ZZZ').status_code == 404
         assert client.get('/api/exchange-rates?base=BADINPUT').status_code == 422
+
+
+@pytest.mark.parametrize(('rate', 'expected'), [(1 / 8192, 0.000122070312), (3 / 8192, 0.000366210938)])
+def test_rates_round_exact_decimal_midpoints_to_even(tmp_path, rate, expected):
+    # Pin the wire value across runtimes: JavaScript toFixed rounds these ties up.
+    store = ExchangeRateStore(tmp_path / 'rates.json', fetch=lambda: rows(rate))
+    store.refresh()
+    assert store.snapshot()['rates']['CNY'] == expected
+
+
+def test_node_projection_through_existing_http_route(tmp_path, monkeypatch):
+    from backend.api.routes.reference_data import exchange_rates as api
+    from backend.core.services.launcher import node_script_command, popen_service, run_quiet
+
+    node = shutil.which('node')
+    if node is None:
+        pytest.skip('candidate requires Node.js 22.18 or later')
+    version = run_quiet([node, '--version'], capture_output=True, text=True, check=True).stdout.strip()
+    if tuple(map(int, version.removeprefix('v').split('.')[:2])) < (22, 18):
+        pytest.skip('candidate requires Node.js 22.18 or later')
+
+    now = [1_000_000_000]
+    quotes = rows(1 / 8192) + [{'base': 'USD', 'quote': 'GBP', 'rate': 3 / 8192, 'date': '2026-11-16'}]
+    store = ExchangeRateStore(tmp_path / 'node.json', fetch=lambda: quotes, clock=lambda: now[0])
+    monkeypatch.setattr(api, 'exchange_rate_store', lambda: store)
+    monkeypatch.setattr(api, 'refresh_exchange_rates_if_due', store.refresh)
+    monkeypatch.setattr(api, 'get_exchange_rates', lambda base: pytest.fail(f'Node projection did not serve {base}'))
+    app = FastAPI()
+    app.include_router(api.router, prefix='/api/exchange-rates')
+
+    service = Path(__file__).parents[1] / 'services/reference_data/exchange_rates.mts'
+    with popen_service(node_script_command(service, '0'), stdout=subprocess.PIPE, text=True, encoding='utf-8') as process:
+        try:
+            port = json.loads(process.stdout.readline())['port']
+            monkeypatch.setenv('CODEYUN_EXCHANGE_RATES_NODE_PORT', str(port))
+            with TestClient(app) as client:
+                assert client.get('/api/exchange-rates').status_code == 503
+                for base in ('usd', 'CNY', 'EUR', 'GBP'):
+                    response = client.get('/api/exchange-rates', params={'base': base})
+                    assert response.status_code == 200
+                    assert response.json() == store.snapshot(base)
+                unsupported = client.get('/api/exchange-rates?base=ZZZ')
+                assert unsupported.status_code == 404
+                assert unsupported.json() == {'detail': '不支持的币种：ZZZ'}
+                assert client.get('/api/exchange-rates?base=ABCD').status_code == 422
+
+                now[0] += WEEK
+                assert client.get('/api/exchange-rates').json()['stale'] is True
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+
+    monkeypatch.setattr(api, 'get_exchange_rates', store.snapshot)
+    with TestClient(app) as client:
+        assert client.get('/api/exchange-rates').json() == store.snapshot()
 
 
 def test_weekly_job_is_managed_and_enabled_by_default():

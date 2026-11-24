@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
  * Shared CSS also needs its own chunk: otherwise Vite adds imports of main.js
  * to consumers of that CSS, even when main exports nothing.
  */
-export function stableSharedChunks(entry: string): GetManualChunk {
+export function stableSharedChunks(entry: string, mainApp?: string): GetManualChunk {
   let shared: Set<string> | undefined
   let assignments: Map<string, string> | undefined
   const root = entry.replaceAll('\\', '/').replace(/\/[^/]+$/, '/')
@@ -25,6 +25,7 @@ export function stableSharedChunks(entry: string): GetManualChunk {
     if (!shared) {
       const startup = new Set<string>()
       const pending = [entry.replaceAll('\\', '/')]
+      if (mainApp) pending.push(mainApp.replaceAll('\\', '/'))
       while (pending.length) {
         const current = pending.pop()!
         if (startup.has(current)) continue
@@ -74,8 +75,24 @@ export function stableSharedChunks(entry: string): GetManualChunk {
       }
       assignments = new Map([...shared].map(module => [module, 'app-shared']))
       for (const module of getModuleIds()) {
+        // Both HTML paths need these helpers, but the standalone React form
+        // must not inherit the Vue modules bundled into app-shared.
+        if (module.includes('vite/preload-helper') || module.includes('commonjsHelpers.js')) {
+          assignments.set(module, 'bundle-helpers')
+          continue
+        }
+        if (/\/node_modules\/(?:react|react-dom|scheduler)\//.test(module)) {
+          assignments.set(module, 'react-runtime')
+          continue
+        }
         if (assignments.has(module) || !getModuleInfo(module)?.isIncluded) continue
         if (/\.(?:css|scss|sass|less)(?:\?|$)/.test(module)) continue
+        // Route declarations contain lazy imports, so they stay outside app-shared.
+        // The shell and feature pages also read the registry and plugin metadata.
+        if (module === `${root}src/router/pageRegistry.ts` || module === `${root}src/plugins/index.ts`) {
+          assignments.set(module, 'page-registry')
+          continue
+        }
         const sfc = module.split('?')[0]
         if (startup.has(module) && sfc.endsWith('.vue') && !sfc.includes('/node_modules/')) {
           assignments.set(module, named('component-', sfc))

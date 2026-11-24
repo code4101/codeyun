@@ -1700,7 +1700,8 @@ def test_recover_mumu_device_uses_persisted_cooldown_after_process_restart(monke
     assert controls == []
 
 
-def test_recover_mumu_device_allows_stopped_instance_after_short_cooldown(monkeypatch, tmp_path):
+@pytest.mark.parametrize("initially_offline", [False, True])
+def test_recover_mumu_device_allows_stopped_instance_after_short_cooldown(monkeypatch, tmp_path, initially_offline):
     mumu.reset_mumu_device_health_state()
     monkeypatch.setenv(mumu.MUMU_DEVICE_AUTO_RECOVERY_ENV, "1")
     state_path = tmp_path / "recovery_state.json"
@@ -1708,7 +1709,7 @@ def test_recover_mumu_device_allows_stopped_instance_after_short_cooldown(monkey
     state_path.write_text(
         mumu.json.dumps(
             {
-                "last_recovery_at": mumu.time.time() - 60,
+                "last_recovery_at": mumu.time.time() - (3600 if initially_offline else 60),
                 "last_recovery_reason": "previous_process",
                 "vmindex": "1",
             }
@@ -1738,7 +1739,10 @@ def test_recover_mumu_device_allows_stopped_instance_after_short_cooldown(monkey
 
     def fake_player_info(vmindex="1"):
         checks["count"] += 1
-        if checks["count"] == 1:
+        if initially_offline and checks["count"] == 1:
+            return {"index": str(vmindex), "is_process_started": True,
+                    "is_android_started": True, "player_state": "start_finished"}
+        if checks["count"] == (2 if initially_offline else 1):
             return {
                 "index": str(vmindex),
                 "is_process_started": False,
@@ -1786,9 +1790,10 @@ def test_recover_mumu_device_allows_stopped_instance_after_short_cooldown(monkey
     result = mumu.recover_mumu_device(reason="new_process")
 
     assert result["recovered"] is True
-    assert controls == [(("1", "launch"), {"timeout": 15})]
+    expected_shutdown = [(("1", "shutdown"), {"timeout": 15})] if initially_offline else []
+    assert controls == expected_shutdown + [(("1", "launch"), {"timeout": 15})]
     assert lifecycle == [
-        "login_intent", ("cleanup", "1"),
+        "login_intent", *(["vm_control"] if initially_offline else []), ("cleanup", "1"),
         ("native_display", {"width": 900, "height": 1600, "dpi": 320, "vmindex": "1"}),
         "vm_control", "login_intent",
     ]
