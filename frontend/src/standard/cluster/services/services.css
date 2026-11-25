@@ -1,0 +1,109 @@
+.services-page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  padding: clamp(8px, 2vw, 16px);
+  color: var(--el-text-color-primary, #182538);
+}
+
+.services-page .devices-panel { flex: 1 1 13rem; }
+.services-page .services-content { flex: 4 1 32rem; min-width: 0; display: grid; gap: 12px; }
+.services-page .services-panel {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--el-border-color, #dbe2eb);
+  border-radius: 8px;
+  background: var(--el-bg-color, #fff);
+}
+
+:where(.services-page, .services-docs) :is(h1, h2, h3) { margin: 0; line-height: 1.35; }
+:where(.services-page, .services-docs) h1 { font-size: 1.125rem; }
+:where(.services-page, .services-docs) h2 { font-size: 1rem; }
+:where(.services-page, .services-docs) h3 { font-size: .95rem; margin-block: 16px 8px; }
+:where(.services-page, .services-docs) button {
+  padding: 4px 8px;
+  border: 1px solid var(--el-border-color, #dbe2eb);
+  border-radius: 5px;
+  background: var(--el-bg-color, #fff);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+:where(.services-page, .services-docs) button:disabled { opacity: .55; cursor: default; }
+:where(.services-page, .services-docs) button:not(:disabled):is(:hover, [aria-pressed="true"]) {
+  background: var(--el-color-primary-light-9, #edf5ff);
+  border-color: var(--el-color-primary-light-5, #9dc4ff);
+  color: var(--el-color-primary, #2464b1);
+}
+
+.services-heading, .services-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.services-heading { justify-content: space-between; }
+.devices-panel > .catalog-viewport { max-height: 65vh; margin-top: 8px; }
+.services-device-list { display: grid; gap: 4px; }
+.services-device-list > button { display: grid; text-align: left; overflow-wrap: anywhere; }
+:where(.services-page, .services-docs) :is(small, dt, [role="status"]) {
+  color: var(--el-text-color-secondary, #607086);
+}
+
+.services-state { border-radius: 4px; padding: 2px 6px; background: var(--el-fill-color, #eef2f6); }
+.services-state[data-state="idle"] { color: var(--el-color-warning-dark-2, #8b570e); }
+.services-state[data-state="running"] { color: var(--el-color-success-dark-2, #226a3c); }
+.services-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 8px;
+  margin-block: 12px;
+}
+.services-metrics > div {
+  background: var(--el-fill-color-light, #f5f7fa);
+  padding: 8px;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+.services-metrics dd, .services-connections dd { margin: 0; }
+.services-metrics dd { font-weight: 600; }
+.services-token-toolbar { margin-block: 8px; }
+.services-token-list { max-height: 60vh; }
+.services-token-list ul { margin: 0; padding: 0; list-style: none; }
+.services-token {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 8px;
+  border-top: 1px solid var(--el-border-color-lighter, #e9edf3);
+}
+.services-token-info { flex: 1 1 15rem; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.services-toggle { display: inline-flex; align-items: center; gap: 4px; }
+.services-page :is(.services-remove, .services-error, [role="alert"]), .services-docs [role="alert"] {
+  color: var(--el-color-danger-dark-2, #a32e34);
+  overflow-wrap: anywhere;
+}
+
+.services-docs {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(100%, max(54vw, 32rem));
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  box-sizing: border-box;
+  margin: 0;
+  padding: clamp(12px, 3vw, 24px);
+  border: 0;
+  background: var(--el-bg-color, #fff);
+  color: var(--el-text-color-primary, #182538);
+}
+.services-docs[open] { display: flex; flex-direction: column; gap: 12px; }
+.services-docs::backdrop { background: #1522356b; }
+.services-docs > .catalog-viewport { flex: 1; min-height: 0; }
+.services-connections { display: grid; gap: 8px; margin-block: 8px; }
+.services-connections > div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+.services-connections dd { overflow-wrap: anywhere; }
+.services-example {
+  max-height: 50vh;
+  margin-top: 8px;
+  background: var(--el-fill-color-light, #f5f7fa);
+}
+.services-example pre { width: max-content; margin: 0; padding: 12px; white-space: pre; }

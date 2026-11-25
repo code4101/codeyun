@@ -507,7 +507,7 @@ def test_public_resource_api_responses_use_numeric_ids(client, session: Session,
         session,
         subject_type=FEATURE_ACCESS_SUBJECT_USER,
         subject_user_id=auth_user.id,
-        overrides={"notes.sheets": "allow", "tools.ai-reduction": "allow"},
+        overrides={"notes.sheets": "allow", "ai-tools": "allow", "tools.ai-reduction": "allow"},
     )
 
     note_response = client.post("/api/notes/", json={"title": "Public ID contract"})

@@ -1,0 +1,398 @@
+/* Price-axis and recent-trade layout for the calculator route. */
+.stock-calculator-page :is(.page-actions button, .calculator-dialog button, .calculator-dialog input, .calculator-dialog select) {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--el-border-color, #dce3ec);
+  border-radius: 5px;
+  color: inherit;
+  background: var(--el-bg-color, #fff);
+  font: inherit;
+}
+.stock-calculator-page .page-actions { flex-wrap: wrap; }
+.stock-calculator-page .page-actions span { font-size: .86rem; }
+.stock-calculator-page .calculator-dialog {
+  box-sizing: border-box;
+  width: min(26rem, calc(100% - 20px));
+  padding: 12px;
+  border: 1px solid var(--el-border-color, #dce3ec);
+  border-radius: 8px;
+  color: var(--el-text-color-primary, #1f2937);
+  background: var(--el-bg-color, #fff);
+}
+.stock-calculator-page .calculator-dialog::backdrop { background: #15223576; }
+.stock-calculator-page .calculator-dialog h2 { margin: 0; font-size: 1rem; }
+.stock-calculator-page .calculator-dialog form { display: grid; gap: 8px; margin-top: 10px; }
+.stock-calculator-page .page-actions button:not(:disabled) { cursor: pointer; }
+.stock-calculator-page {
+  box-sizing: border-box;
+  min-height: 0;
+  padding: 24px 28px;
+}
+
+:where(.stock-calculator-page) .page-header {
+  align-items: flex-start;
+  display: flex;
+  gap: 24px;
+  justify-content: space-between;
+}
+
+:where(.stock-calculator-page) .page-header h1 {
+  color: #172033;
+  font-size: 22px;
+  margin: 0;
+}
+
+:where(.stock-calculator-page) .page-header p {
+  color: #607086;
+  font-size: 14px;
+  margin: 8px 0 0;
+}
+
+:where(.stock-calculator-page) .page-actions {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+}
+
+:where(.stock-calculator-page) .save-error {
+  color: #d92d20;
+  font-size: 12px;
+}
+
+:where(.stock-calculator-page) .calculator-list {
+  margin-top: 36px;
+  min-width: 0;
+}
+
+:where(.stock-calculator-page) .calculator-row {
+  align-items: center;
+  border-bottom: 1px solid #edf0f5;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: 136px minmax(0, 1120px) 28px;
+  max-width: 1312px;
+  padding: 28px 0;
+}
+
+:where(.stock-calculator-page) .calculator-row:first-child {
+  padding-top: 12px;
+}
+
+:where(.stock-calculator-page) .calculator-label {
+  align-self: center;
+  display: grid;
+  gap: 4px;
+  padding: 0 8px;
+}
+
+:where(.stock-calculator-page) .calculator-label strong {
+  color: #172033;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+:where(.stock-calculator-page) .calculator-label > span:not(.input-error) {
+  color: #667085;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+:where(.stock-calculator-page) .axis-scroll {
+  min-width: 0;
+  overflow-x: auto;
+  padding: 12px 6px 14px;
+}
+
+:where(.stock-calculator-page) .trade-history {
+  grid-column: 2;
+  min-width: 0;
+  padding: 2px 6px 0;
+}
+
+:where(.stock-calculator-page) .trade-history-head {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  max-width: 590px;
+}
+
+:where(.stock-calculator-page) .trade-history-head span {
+  color: #475467;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:where(.stock-calculator-page) .trade-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+:where(.stock-calculator-page) .trade-table {
+  border-collapse: collapse;
+  color: #344054;
+  font-size: 13px;
+  margin-top: 4px;
+  table-layout: auto;
+  width: max-content;
+}
+
+:where(.stock-calculator-page) .trade-table th {
+  background: #f8fafc;
+  color: #667085;
+  font-weight: 500;
+  height: 30px;
+  padding: 0 8px;
+  position: sticky;
+  text-align: left;
+  top: 0;
+  white-space: nowrap;
+  z-index: 1;
+}
+
+:where(.stock-calculator-page) .trade-table td {
+  border-bottom: 1px solid #edf0f5;
+  font-variant-numeric: tabular-nums;
+  height: 30px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+:where(.stock-calculator-page) .trade-time {
+  min-width: 174px;
+}
+
+:where(.stock-calculator-page) .trade-price {
+  min-width: 72px;
+}
+
+:where(.stock-calculator-page) .trade-quantity {
+  min-width: 184px;
+}
+
+:where(.stock-calculator-page) .trade-quantity.is-buy {
+  color: #b42318;
+}
+
+:where(.stock-calculator-page) .trade-quantity.is-sell {
+  color: #067647;
+}
+
+:where(.stock-calculator-page) .empty-trades {
+  color: #98a2b3;
+  height: 34px;
+  padding-left: 8px !important;
+}
+:where(.stock-calculator-page) .trade-remove-button:hover {
+  background: #fef3f2;
+}
+
+:where(.stock-calculator-page) .price-axis {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(88px, 1fr));
+  min-width: 792px;
+  padding-bottom: 36px;
+  position: relative;
+}
+
+:where(.stock-calculator-page) .price-axis::before {
+  background: #cfd7e3;
+  content: '';
+  height: 2px;
+  left: 5.5%;
+  position: absolute;
+  right: 5.5%;
+  top: 47px;
+}
+
+:where(.stock-calculator-page) .axis-point {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  position: relative;
+}
+
+:where(.stock-calculator-page) .point-value {
+  align-items: center;
+  display: flex;
+  height: 32px;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+
+:where(.stock-calculator-page) .point-value strong {
+  color: #344054;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+:where(.stock-calculator-page) .is-lower .point-value strong {
+  color: #067647;
+}
+
+:where(.stock-calculator-page) .is-higher .point-value strong {
+  color: #b42318;
+}
+
+:where(.stock-calculator-page) .point-value input {
+  background: #fff;
+  border: 1px solid #409eff;
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px rgb(64 158 255 / 10%);
+  box-sizing: border-box;
+  color: #172033;
+  font: 600 16px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  height: 34px;
+  outline: none;
+  text-align: center;
+  width: 98px;
+}
+
+:where(.stock-calculator-page) .has-error .point-value input {
+  border-color: #d92d20;
+  box-shadow: 0 0 0 2px rgb(217 45 32 / 10%);
+}
+
+:where(.stock-calculator-page) .point-marker {
+  background: #fff;
+  border: 2px solid #98a2b3;
+  border-radius: 50%;
+  box-sizing: border-box;
+  height: 14px;
+  position: relative;
+  width: 14px;
+}
+
+:where(.stock-calculator-page) .is-base .point-marker {
+  background: #409eff;
+  border-color: #409eff;
+  height: 16px;
+  margin-top: -1px;
+  width: 16px;
+}
+
+:where(.stock-calculator-page) .point-label {
+  color: #667085;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  margin-top: 9px;
+}
+
+:where(.stock-calculator-page) .is-base .point-label {
+  color: #172033;
+  font-weight: 600;
+}
+
+:where(.stock-calculator-page) .current-price-marker {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  top: 78px;
+  transform: translateX(-50%);
+  z-index: 2;
+}
+
+:where(.stock-calculator-page) .current-price-marker.is-left-boundary {
+  align-items: flex-start;
+  transform: translateX(-5px);
+}
+
+:where(.stock-calculator-page) .current-price-marker.is-right-boundary {
+  align-items: flex-end;
+  transform: translateX(calc(-100% + 5px));
+}
+
+:where(.stock-calculator-page) .current-price-pointer {
+  border-bottom: 7px solid #d97706;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  height: 0;
+  width: 0;
+}
+
+:where(.stock-calculator-page) .current-price-label {
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  border-radius: 3px;
+  color: #9a3412;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 22px;
+  margin-top: 2px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+:where(.stock-calculator-page) .current-price-label small {
+  font-size: 10px;
+  margin-left: 2px;
+}
+
+:where(.stock-calculator-page) .current-price-label .fee-gap {
+  font-size: inherit;
+  margin-left: 6px;
+}
+
+:where(.stock-calculator-page) .input-error {
+  color: #d92d20;
+  font-size: 12px;
+  padding-left: 8px;
+}
+
+:where(.stock-calculator-page) .target-select {
+  width: 100%;
+}
+
+:where(.stock-calculator-page) .remove-button {
+  align-items: center;
+  align-self: center;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: #d92d20;
+  cursor: pointer;
+  display: flex;
+  font-size: 22px;
+  height: 28px;
+  justify-content: center;
+  padding: 0;
+  width: 28px;
+}
+
+:where(.stock-calculator-page) .remove-button:hover {
+  background: #fef3f2;
+}
+
+@media (max-width: 900px) {
+  .stock-calculator-page {
+    padding: 20px 16px;
+  }
+
+  :where(.stock-calculator-page) .calculator-row {
+    gap: 8px;
+    grid-template-columns: minmax(112px, 1fr) 28px;
+  }
+
+  :where(.stock-calculator-page) .calculator-label {
+    grid-column: 1;
+  }
+
+  :where(.stock-calculator-page) .axis-scroll {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  :where(.stock-calculator-page) .trade-history {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+
+  :where(.stock-calculator-page) .remove-button {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}

@@ -21,17 +21,18 @@ router = APIRouter()
 PROJECTION_HEADER = 'X-CodeYun-Volcano-Catalog'
 _AUDIO_ACCESS = Depends(require_feature_access_dependency('volcano-princess.audio'))
 _THEATER_ACCESS = Depends(require_feature_access_dependency('volcano-princess.theater'))
-_MEDIA_CACHE = 'private, no-cache'
+_ACCESS_HEADERS = {'Cache-Control': 'private, no-cache', 'Vary': 'Authorization'}
 
 
 def _projection(response: Response, kind: str, **query: Any) -> dict[str, Any] | None:
+    response.headers.update(_ACCESS_HEADERS)
     result = project_volcano_catalog(kind, **query)
     if result is None:
         response.headers[PROJECTION_HEADER] = 'python'
         return None
     status, body = result
     if status == 404:
-        raise HTTPException(status, body['detail'], headers={PROJECTION_HEADER: 'typescript'})
+        raise HTTPException(status, body['detail'], headers={**_ACCESS_HEADERS, PROJECTION_HEADER: 'typescript'})
     response.headers[PROJECTION_HEADER] = 'typescript'
     return body
 
@@ -67,7 +68,7 @@ def get_theater_catalog(response: Response) -> dict[str, Any]:
 
 @router.get("/theater/images/{image_id}", dependencies=[_THEATER_ACCESS])
 def get_theater_image(image_id: str) -> FileResponse:
-    return FileResponse(get_theater_image_path(image_id), media_type="image/png", headers={'Cache-Control': _MEDIA_CACHE})
+    return FileResponse(get_theater_image_path(image_id), media_type="image/png", headers=_ACCESS_HEADERS)
 
 
 def _serialize_entry(entry: dict[str, Any]) -> dict[str, Any]:
@@ -171,7 +172,7 @@ def get_audio_entry(path_id: int, response: Response) -> dict[str, Any]:
 def get_audio_media(path_id: int) -> FileResponse:
     entry = find_audio_entry(path_id)
     content_hash = str(entry.get("media_sha256") or "")
-    headers = {"Cache-Control": _MEDIA_CACHE}
+    headers = dict(_ACCESS_HEADERS)
     if content_hash:
         headers["ETag"] = f'"{content_hash}"'
     return FileResponse(get_audio_media_path(path_id), media_type="audio/mpeg", headers=headers)

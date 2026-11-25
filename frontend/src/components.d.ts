@@ -90,8 +90,6 @@ declare module 'vue' {
     ElTimePicker: typeof import('element-plus/es')['ElTimePicker']
     ElTooltip: typeof import('element-plus/es')['ElTooltip']
     ElTree: typeof import('element-plus/es')['ElTree']
-    FeatureAccessTreeNode: typeof import('./features/access/components/FeatureAccessTreeNode.vue')['default']
-    FeatureDirectoryEditor: typeof import('./features/access/components/FeatureDirectoryEditor.vue')['default']
     GallerySortProgramBar: typeof import('./features/media/components/GallerySortProgramBar.vue')['default']
     GenericFileViewer: typeof import('./features/files/GenericFileViewer.vue')['default']
     HelloWorld: typeof import('./components/HelloWorld.vue')['default']

@@ -72,7 +72,8 @@ def test_projection_only_excluded_from_process_fingerprints(tmp_path, monkeypatc
     import dev
     from backend.core.fanxiu.behavior_tree import code_signature as signatures
     for attr, relative in (("_REPO_ROOT", ""), ("_FANXIU_SOURCE_ROOT", "backend/core/fanxiu"),
-                           ("_AGENT_SOURCE_ROOT", "backend/core/agents"), ("_AI_SOURCE_ROOT", "backend/core/ai")):
+                           ("_AGENT_SOURCE_ROOT", "backend/core/agents"), ("_AI_SOURCE_ROOT", "backend/core/ai"),
+                           ("_OCR_SOURCE_ROOT", "backend/core/ocr"), ("_OCR_SERVICE", "backend/core/runtime/ocr_service.py")):
         monkeypatch.setattr(signatures, attr, tmp_path / relative)
     source = tmp_path / SOURCE
     source.parent.mkdir(parents=True)

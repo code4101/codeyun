@@ -462,6 +462,33 @@ def test_volcano_catalog_and_media_check_feature_access_before_projection(client
         app.dependency_overrides.pop(get_current_active_superuser, None)
 
 
+def test_volcano_media_honors_authenticated_grant_when_guest_is_denied(client, auth_user, tmp_path, monkeypatch):
+    from backend.core.access.auth import create_user_access_token, get_optional_current_user_from_token
+
+    monkeypatch.setenv('VOLCANO_PRINCESS_REVERSE_ROOT', str(tmp_path))
+    catalog = tmp_path / 'parsed_configs/audio_catalog/catalog.json'
+    audio = tmp_path / 'media/audio/11.mp3'
+    catalog.parent.mkdir(parents=True)
+    audio.parent.mkdir(parents=True)
+    catalog.write_text(json.dumps({'schema_version': 1, 'entries': [{'path_id': 11, 'media_path': 'media/audio/11.mp3'}]}), encoding='utf-8')
+    audio.write_bytes(b'ID3data')
+    app.dependency_overrides.pop(get_optional_current_user_from_token, None)
+    _override_superuser()
+    try:
+        policy = '/api/admin/feature-access/subjects'
+        assert client.put(f'{policy}/anonymous', json={'overrides': {'volcano-princess.audio': 'deny'}}).status_code == 200
+        assert client.put(f'{policy}/users/{auth_user.id}', json={'overrides': {'volcano-princess.audio': 'allow'}}).status_code == 200
+        endpoint = '/api/volcano-princess/media/audio/11'
+        assert client.get(endpoint).status_code == 403
+        token = create_user_access_token(auth_user)
+        media = client.get(endpoint, headers={'Authorization': f'Bearer {token}', 'Range': 'bytes=0-2'})
+        assert media.status_code == 206 and media.content == b'ID3'
+        assert media.headers['cache-control'] == 'private, no-cache'
+        assert 'authorization' in media.headers['vary'].lower()
+    finally:
+        app.dependency_overrides.pop(get_current_active_superuser, None)
+
+
 def test_feature_access_registry_reloads_when_registry_file_changes(tmp_path, monkeypatch):
     registry_path = tmp_path / "permissionRegistry.json"
     registry_payload = {

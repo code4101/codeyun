@@ -3,8 +3,9 @@ import { getVolcanoPrincessMedia, getVolcanoPrincessTheaterCatalog, type Volcano
   type VolcanoPrincessTheaterDrama, type VolcanoPrincessTheaterImage } from '@/api/volcanoPrincess'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
-import { CatalogViewport } from '../CatalogViewport'
-import { useCatalogResource } from '../useCatalogResource'
+import { CatalogViewport } from '@/components/catalog/CatalogViewport'
+import { useCatalogResource } from '@/components/catalog/useCatalogResource'
+import '../catalog.css'
 import './theater.css'
 
 const modes = [

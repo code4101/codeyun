@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { decorateProviderModelList, dedupeModelNames, getProviderDefaultModelList, getProviderEffectiveModelList, getSavedPreferredModels } from '@/features/ai/providerModels'
 
 import {
   activateAiChatProviderBaseUrl,
@@ -25,13 +26,6 @@ import {
 } from '@/api/aiChat'
 
 const LOCAL_PROVIDER_CONFIG_STORAGE_KEY = 'codeyun_ai_provider_configs_v1'
-const OLLAMA_MODEL_ALIASES = [
-  {
-    alias: 'qwen3.5:4b-instruct',
-    runtimeModel: 'qwen3.5:4b',
-  },
-]
-
 export interface AiProviderRuntimeConfig {
   baseUrl: string
   apiKey: string
@@ -80,67 +74,8 @@ function canUseLocalStorage() {
   return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'
 }
 
-function dedupeModelNames(items: string[]) {
-  const seen = new Set<string>()
-  const normalized: string[] = []
-  for (const item of items) {
-    const modelName = item.trim()
-    if (!modelName || seen.has(modelName)) {
-      continue
-    }
-    seen.add(modelName)
-    normalized.push(modelName)
-  }
-  return normalized
-}
-
 function areModelListsEqual(left: string[], right: string[]) {
   return left.length === right.length && left.every((item, index) => item === right[index])
-}
-
-// Ollama 引擎内部别名（如 llamacpp:<64 位 digest>），与正式模型共用权重，不作为可选模型
-const OLLAMA_INTERNAL_MODEL_NAME_PATTERN = /^[a-z][a-z0-9_]*:[0-9a-f]{64}$/
-
-function decorateProviderModelList(providerId: string | null | undefined, items: string[]) {
-  if ((providerId || '').trim().toLowerCase() !== 'ollama') {
-    return dedupeModelNames(items)
-  }
-  const normalized = dedupeModelNames(items).filter(item => !OLLAMA_INTERNAL_MODEL_NAME_PATTERN.test(item))
-
-  for (const item of OLLAMA_MODEL_ALIASES) {
-    const aliasIndex = normalized.indexOf(item.alias)
-    if (aliasIndex >= 0) {
-      continue
-    }
-    const runtimeIndex = normalized.indexOf(item.runtimeModel)
-    if (runtimeIndex < 0) {
-      continue
-    }
-    normalized.splice(runtimeIndex, 0, item.alias)
-  }
-
-  return normalized
-}
-
-function getProviderDefaultModelList(provider: AiChatProviderSummary | null) {
-  if (!provider) {
-    return []
-  }
-  return decorateProviderModelList(provider.id, [
-    provider.default_model,
-    ...provider.models,
-  ].filter((item): item is string => typeof item === 'string'))
-}
-
-function getProviderEffectiveModelList(
-  providerId: string,
-  config: AiProviderRuntimeConfig,
-  provider: AiChatProviderSummary | null,
-) {
-  return decorateProviderModelList(providerId, [
-    ...config.preferredModels,
-    ...getProviderDefaultModelList(provider),
-  ])
 }
 
 function loadLocalProviderConfigs(): Record<string, LocalProviderConfigItem> {
@@ -342,11 +277,7 @@ export const useAiProviderStore = defineStore('aiProvider', {
       this.providerConfigs[item.provider] = {
         ...current,
         baseUrl: item.base_url || providerMeta?.base_url || current.baseUrl,
-        preferredModels: dedupeModelNames(
-          item.preferred_models?.length
-            ? item.preferred_models
-            : (item.preferred_model ? [item.preferred_model] : getProviderDefaultModelList(providerMeta))
-        ),
+        preferredModels: getSavedPreferredModels(item, providerMeta),
         apiKey: '',
         hasSavedApiKey: item.has_api_key,
         hasAccountConfig: Boolean(item.base_url || item.base_urls?.length || item.preferred_models?.length || item.preferred_model || item.has_api_key),
@@ -408,7 +339,7 @@ export const useAiProviderStore = defineStore('aiProvider', {
 
     getEffectiveModels(providerId: string) {
       const providerConfig = this.getProviderConfig(providerId)
-      return getProviderEffectiveModelList(providerId, providerConfig, this.getProviderById(providerId))
+      return getProviderEffectiveModelList(providerId, providerConfig.preferredModels, this.getProviderById(providerId))
     },
 
     applyProviderStatus(status: AiChatStatusResponse) {

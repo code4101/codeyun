@@ -1,0 +1,45 @@
+.react-color-picker {
+  position: fixed;
+  z-index: 2500;
+  box-sizing: border-box;
+  width: min(380px, calc(100vw - 16px));
+  overflow: hidden;
+  border: 1px solid #d8dee6;
+  border-radius: 8px;
+  background: #fff;
+  color: #283547;
+  box-shadow: 0 10px 26px #18334c29;
+  font-size: 13px;
+}
+.react-color-picker .picker-scroll { max-height: calc(100vh - 18px); }
+.react-color-picker .picker-content { display: grid; gap: 10px; padding: 12px; }
+
+.react-color-picker button, .react-color-picker input {
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid #d8dee6;
+  border-radius: 4px;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+.react-color-picker button:enabled { cursor: pointer; }
+.react-color-picker button:disabled { opacity: .63; }
+.react-color-picker :is(.picker-current, .picker-search, .picker-custom, .picker-mapped, .picker-results button) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.react-color-picker .picker-current span:first-child, .react-color-picker :is(.picker-results button, .picker-mapped) span {
+  display: inline-block;
+  flex: 0 0 18px;
+  height: 18px;
+  border: 1px solid #0002;
+  border-radius: 3px;
+}
+.react-color-picker .picker-swatches { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; }
+.react-color-picker .picker-swatches button { min-height: 22px; padding: 0; }
+.react-color-picker .picker-swatches button[aria-pressed="true"] { outline: 2px solid #155aa5; outline-offset: 1px; }
+.react-color-picker .picker-search input { flex: 1; }
+.react-color-picker .picker-results { display: grid; gap: 4px; }
+.react-color-picker .picker-footer { justify-self: end; }

@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createRenderer } from 'vue'
-import { useAdminRegions, type AdminWorker } from './useAdminRegions'
+import { createAdminRegions, type AdminWorker } from './adminRegionStore'
 import { refineAdminRegions } from './adminRefinement'
 import { normalizeRegions } from './adminRegions'
 import type { FeatureCollection } from 'geojson'
@@ -15,15 +14,9 @@ function workerTransport(): AdminWorker {
   }}
   return worker
 }
-function mount(createWorker:()=>AdminWorker=workerTransport) {
-  const renderer = createRenderer<object, object>({
-    patchProp() {}, insert() {}, remove() {}, createElement: () => ({}), createText: () => ({}), createComment: () => ({}),
-    setText() {}, setElementText() {}, parentNode: () => null, nextSibling: () => null,
-  })
-  let state!: ReturnType<typeof useAdminRegions>
-  const app = renderer.createApp({ setup() { state = useAdminRegions(createWorker); return () => null } })
-  app.mount({})
-  return { state, unmount: () => app.unmount() }
+function mount(createWorker: () => AdminWorker = workerTransport) {
+  const state = createAdminRegions(createWorker)
+  return { state, unmount: state.dispose }
 }
 const wait = () => new Promise(resolve => setTimeout(resolve, 650))
 const viewport = {width:1000,height:600,unproject: (): [number,number] => [120.15,30.27]}
@@ -44,11 +37,11 @@ test('zoomed viewport refines China through provinces, cities and districts, the
     await wait()
     assert.ok(requests.some(url=>url.includes('330000_full')))
     assert.ok(requests.some(url=>url.includes('330100_full')))
-    assert.ok(state.features.value.some(feature=>feature.properties.code==='330102'))
+    assert.ok(state.getSnapshot().features.some(feature=>feature.properties.code==='330102'))
     state.update({...viewport,unproject:()=>null},true)
     await wait()
-    assert.equal(state.features.value.length,0)
-    assert.equal(state.error.value,'')
+    assert.equal(state.getSnapshot().features.length,0)
+    assert.equal(state.getSnapshot().error,'')
   } finally {unmount();globalThis.fetch=original}
 })
 
@@ -58,7 +51,7 @@ test('turning refinement off cancels pending work and clears its overlays', asyn
     state.update(viewport,true)
     state.update(viewport,false)
     await wait()
-    assert.equal(state.features.value.length,0)
+    assert.equal(state.getSnapshot().features.length,0)
   } finally {unmount()}
 })
 
@@ -73,18 +66,18 @@ test('dragging suspends work and discards late results without clearing existing
     const boundaries=normalizeRegions(dataset(330102,330100,'district') as FeatureCollection)
     worker.onmessage?.({data:{id:request.id,features:boundaries,expanded:[],error:'',final:true}} as MessageEvent)
     await wait()
-    assert.equal(state.features.value.length,1)
-    const displayed=state.features.value
+    assert.equal(state.getSnapshot().features.length,1)
+    const displayed=state.getSnapshot().features
     worker.onmessage?.({data:{id:request.id,features:[...boundaries],expanded:[],error:'',final:true}} as MessageEvent)
     await wait()
-    assert.equal(state.features.value,displayed)
+    assert.equal(state.getSnapshot().features,displayed)
     // A result already queued for idle must also be cancelled by a new gesture.
     worker.onmessage?.({data:{id:request.id,features:[],expanded:[],error:'queued',final:true}} as MessageEvent)
     state.setInteracting(true)
     await wait()
     worker.onmessage?.({data:{id:request.id,features:[],expanded:[],error:'stale',final:true}} as MessageEvent)
-    assert.equal(state.error.value,'')
-    assert.equal(state.features.value,displayed)
+    assert.equal(state.getSnapshot().error,'')
+    assert.equal(state.getSnapshot().features,displayed)
     state.update(viewport,true)
     await wait()
     assert.equal(messages.filter(m=>m.samples).length,1)
@@ -100,7 +93,11 @@ test('busy browser defers optional work and a new gesture cancels queued idle ca
   const originalCancel=globalThis.cancelIdleCallback
   const callbacks=new Map<number,IdleRequestCallback>()
   let next=0
-  globalThis.requestIdleCallback=callback=>{ callbacks.set(++next,callback); return next }
+  globalThis.requestIdleCallback=(callback, options)=>{
+    assert.ok(options?.timeout && options.timeout <= 1000)
+    callbacks.set(++next,callback)
+    return next
+  }
   globalThis.cancelIdleCallback=id=>{ callbacks.delete(id) }
   const messages: Parameters<AdminWorker['postMessage']>[0][]=[]
   const worker: AdminWorker={onmessage:null,onerror:null,postMessage(message){messages.push(message)},terminate(){}}
@@ -118,12 +115,12 @@ test('busy browser defers optional work and a new gesture cancels queued idle ca
     const request=messages.find(message=>message.samples)!
     assert.ok(request)
     worker.onmessage?.({data:{id:request.id,features:normalizeRegions(dataset(330102,330100,'district') as FeatureCollection),expanded:[],error:'',final:true}} as MessageEvent)
-    assert.equal(state.features.value.length,0)
+    assert.equal(state.getSnapshot().features.length,0)
     assert.equal(callbacks.size,1)
     state.setInteracting(true)
     assert.equal(callbacks.size,0)
     flushIdle()
-    assert.equal(state.features.value.length,0)
+    assert.equal(state.getSnapshot().features.length,0)
   } finally {
     unmount()
     if (originalRequest) globalThis.requestIdleCallback=originalRequest

@@ -28,6 +28,52 @@ LOADING_RETRY_MINUTES = 5
 STATIC_GAP_RETRY_MINUTES = 30
 
 
+def _verified_xiling_component(occurrence, raw, occurrences, timezone, identities) -> bool:
+    """Omit a proven component only when this report contains its unique parent."""
+    identity = (raw.get("baseId"), raw.get("activityType"), raw.get("name"))
+    if identity not in ((43801, 4, "个人"), (43802, 4, "位面"), (43803, 196, "任务")):
+        return False
+    activity_id = _positive_int(raw.get("activityId"))
+    cross_count = _cross_count(occurrence, raw)
+    if (not activity_id or not cross_count or occurrence.get("identity_complete") is not True
+            or occurrence.get("identity_conflict")):
+        return False
+    from backend.core.fanxiu.activity.peakrace_schedule import load_activity_definitions
+
+    try:
+        definitions = load_activity_definitions()
+    except (OSError, ValueError):
+        return False
+    child = definitions.get(activity_id, {})
+    if (child.get("baseId"), child.get("activityId"), child.get("name_plain")) != identity:
+        return False
+    if child.get("crossGroup") != cross_count or not child.get("sameActGroup"):
+        return False
+    period = tuple(_coerce_datetime(occurrence.get(k), timezone) for k in ("start_at", "end_at"))
+    parents = 0
+    for row in occurrences:
+        if (not isinstance(row, Mapping) or row.get("identity_complete") is not True
+                or row.get("identity_conflict")
+                or tuple(_coerce_datetime(row.get(k), timezone) for k in ("start_at", "end_at")) != period):
+            continue
+        parent_raw = _merged_raw(row)
+        parent_identity = resolve_ranking_identity(parent_raw, identities)
+        if (parent_identity is None or parent_identity.activity_type != "xiling-zhengwu"
+                or _cross_count(row, parent_raw) != cross_count):
+            continue
+        parent = definitions.get(parent_raw.get("activityId"), {})
+        if (parent.get("baseId") != 43800 or parent.get("crossGroup") != cross_count
+                or parent.get("sameActGroup") != child["sameActGroup"]):
+            continue
+        # The board tabs are explicit follow references. The hidden task
+        # component belongs to the same config group and exact Runtime period.
+        if activity_id in (parent.get("follow") or ()) or (
+            identity == (43803, 196, "任务") and child.get("forceHideCondition") == "CL|1"
+        ):
+            parents += 1
+    return parents == 1
+
+
 def _verified_ordinary_event(occurrence: Mapping[str, Any], raw: Mapping[str, Any]) -> bool:
     """Recognize catalogued tournaments outside the two ranking families.
 
@@ -134,6 +180,7 @@ def build_daily_activity_report(
                 (type(schedule_id) is int and schedule_id == 0)
                 or theme_member_for_row(raw) is not None
                 or _verified_ordinary_event(occurrence, raw)
+                or _verified_xiling_component(occurrence, raw, plan["occurrences"], timezone, identities)
             ):
                 continue
             # No positive ranking match on an unverified row is a catalog gap,

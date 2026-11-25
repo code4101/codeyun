@@ -18,7 +18,7 @@ def _configure_test_ollama_access(session, auth_user):
         session,
         subject_type=FEATURE_ACCESS_SUBJECT_USER,
         subject_user_id=auth_user.id,
-        overrides={"tools.ai-reduction": "allow"},
+        overrides={"ai-tools": "allow", "tools.ai-reduction": "allow"},
     )
     created = create_ollama_access_key(session, created_by_user_id=auth_user.id, label="文档归纳测试 Key")
     save_user_ai_chat_provider_config(
@@ -28,6 +28,17 @@ def _configure_test_ollama_access(session, auth_user):
         api_key=created["plaintext_value"],
     )
     return created["plaintext_value"]
+
+
+def test_reduction_document_access_requires_parent_grant(client, session, auth_user):
+    assert client.get('/api/reduction-documents').status_code == 200
+    save_feature_access_policy_overrides(
+        session,
+        subject_type=FEATURE_ACCESS_SUBJECT_USER,
+        subject_user_id=auth_user.id,
+        overrides={'ai-tools': 'deny', 'tools.ai-reduction': 'allow'},
+    )
+    assert client.get('/api/reduction-documents').status_code == 403
 
 
 def test_reduction_document_upload_index_and_query_flow(client, session, auth_user, monkeypatch):

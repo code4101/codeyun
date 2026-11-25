@@ -1,5 +1,7 @@
 import { reactive } from 'vue';
 import api from '@/api';
+import { fetchDevices, mapUserDeviceEntry, type Device } from '@/api/deviceEntries';
+export type { Device } from '@/api/deviceEntries';
 
 export interface Task {
   id: string;
@@ -28,17 +30,6 @@ export interface Task {
   actionLoading?: boolean;
 }
 
-export interface Device {
-  id: string; // entry_id
-  device_id: string; // actual device identity
-  name: string;
-  server_url?: string;
-  mode: 'local' | 'remote';
-  type: string;
-  token?: string;
-  owner_id?: number;
-}
-
 const DEVICE_CACHE_KEY = 'codeyun.devices.v1';
 const DEVICE_CACHE_TTL_MS = 10 * 60 * 1000;
 
@@ -48,19 +39,6 @@ type DeviceCachePayload = {
 };
 
 const cloneDevices = (devices: Device[]): Device[] => devices.map(device => ({ ...device }));
-
-const mapUserDeviceEntry = (item: any): Device => {
-    const devInfo = item.device || {};
-    return {
-        id: item.id,
-        device_id: item.device_id,
-        name: item.name || item.alias || devInfo.name || "Unknown",
-        server_url: item.server_url ?? devInfo.server_url,
-        mode: item.mode || (devInfo.type === 'LocalDevice' ? 'local' : 'remote'),
-        type: devInfo.type || 'RemoteDevice',
-        owner_id: item.user_id
-    };
-};
 
 const restoreCachedDevices = (): Device[] => {
   if (typeof window === 'undefined') return [];
@@ -104,7 +82,11 @@ export const taskStore = reactive({
     lastDeviceFetchError: '',
 
     setDevicesFromApi(items: any[], fetchedAt = Date.now()) {
-        this.devices = items.map((item: any) => mapUserDeviceEntry(item));
+        this.applyDevices(items.map(mapUserDeviceEntry), fetchedAt);
+    },
+
+    applyDevices(devices: Device[], fetchedAt = Date.now()) {
+        this.devices = devices;
         persistDevices(this.devices);
         this.lastDeviceFetch = fetchedAt;
         this.lastDeviceFetchError = '';
@@ -112,8 +94,7 @@ export const taskStore = reactive({
     
     async fetchDevices() {
         try {
-            const response = await api.get('/devices/');
-            this.setDevicesFromApi(response.data);
+            this.applyDevices(await fetchDevices());
         } catch (error) {
             console.error('Failed to fetch devices:', error);
             const detail = (error as any)?.response?.data?.detail;

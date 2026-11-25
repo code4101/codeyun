@@ -45,6 +45,9 @@ const auth = 'src/standard/account/authRoutes.ts'
 const myAccount = 'src/standard/admin/my-account/route.tsx'
 const notesTrash = 'src/standard/notes/trash/route.tsx'
 const latexArchive = 'src/standard/author-contact/latexArchiveRoute.tsx'
+const resumeEditor = 'src/components/rich-text/PlateMarkdownEditor.tsx'
+const resumeEntries = Object.keys(manifest).filter(key => manifest[key].isDynamicEntry && manifest[key].dynamicImports?.includes(resumeEditor))
+const resumePage = resumeEntries[0] ?? 'src/standard/author-contact/resumeRoute.tsx'
 const mobileSms = 'src/standard/messaging/mobile-sms/route.tsx'
 const lights = 'src/standard/magic-craft/xor-matrix/route.tsx'
 const zaohuaGrades = 'src/standard/zaohua/grades/route.tsx'
@@ -58,6 +61,53 @@ const zaohuaAlchemy = 'src/standard/zaohua/alchemy/route.tsx'
 const zaohuaPasture = 'src/standard/zaohua/pasture/route.tsx'
 const volcanoAudio = 'src/standard/volcano-princess/audio/route.tsx'
 const volcanoTheater = 'src/standard/volcano-princess/theater/route.tsx'
+const mystiaWiki = 'src/standard/mystia/wiki/route.tsx'
+const guigubahuangGuide = 'src/standard/guigubahuang/guide/route.tsx'
+const bodyMap = 'src/standard/tools/body-map/route.tsx'
+const bodyModel = 'src/standard/tools/body-map/HumanModel.tsx'
+const legacyBodyMap = 'src/standard/tools/body-map/LegacyBodyMap.tsx'
+const globeSurface = 'src/standard/tools/globe/GlobeSurface.tsx'
+const equalEarthMap = 'src/standard/tools/globe/EqualEarthMap.tsx'
+const openScoreStudy = 'src/standard/music/open-score-study/route.tsx'
+const pokemonCatalog = 'src/standard/pokemon-tcg/route.tsx'
+const dspCalculator = 'src/standard/dsp/calculator/route.tsx'
+const aiPortal = 'src/standard/ai/ai-portal/route.tsx'
+const aiReduction = 'src/standard/ai/ai-reduction/route.tsx'
+const clusterServices = 'src/standard/cluster/services/route.tsx'
+const storageAnalysis = 'src/standard/admin/images/StorageAnalysis.tsx'
+const storageMaintenance = 'src/standard/admin/images/StorageMaintenance.tsx'
+const accountsView = 'src/standard/admin/accounts/AccountsView.tsx'
+const permissionsView = 'src/standard/admin/accounts/PermissionsView.tsx'
+const codexQuotaChart = 'src/standard/ai/reset-codex/QuotaLineChart.tsx'
+const wechatBots = 'src/standard/messaging/wechat-bots/route.tsx'
+const eastmoneyHistory = 'src/standard/stock/eastmoney/history/route.tsx'
+const eastmoneyCalculator = 'src/standard/stock/eastmoney/calculator/route.tsx'
+const eastmoneyChart = 'src/standard/stock/eastmoney/trade/MarketChart.tsx'
+const eastmoneyTrade = Object.keys(manifest).find(key => manifest[key].isDynamicEntry && manifest[key].dynamicImports?.includes(eastmoneyChart))
+  ?? 'src/standard/stock/eastmoney/trade/route.tsx'
+const eastmoneyRedirect = 'src/standard/stock/eastmoney/redirect.tsx'
+const codexQuotas = Object.keys(manifest).find(key => {
+  const entry = manifest[key]
+  return entry.isDynamicEntry && entry.dynamicImports?.includes(codexQuotaChart)
+}) ?? 'src/standard/ai/reset-codex/route.tsx'
+const accountsRoute = Object.keys(manifest).find(key => {
+  const entry = manifest[key]
+  return entry.isDynamicEntry && entry.dynamicImports?.includes(accountsView) && entry.dynamicImports.includes(permissionsView)
+}) ?? 'src/standard/admin/accounts/route.tsx'
+// Rollup may place the shared table and dialog helpers in the route chunk.
+const storageManager = Object.keys(manifest).find(key => {
+  const entry = manifest[key]
+  return entry.isDynamicEntry && entry.dynamicImports?.includes(storageAnalysis) && entry.dynamicImports.includes(storageMaintenance)
+}) ?? 'src/standard/admin/images/route.tsx'
+const colorAnalysis = 'src/features/color-tools/colorDistribution.ts'
+const colorTools = Object.keys(manifest).find(key => manifest[key].isDynamicEntry && manifest[key].dynamicImports?.includes(colorAnalysis))
+  ?? 'src/standard/tools/color-tools/route.tsx'
+// The route can lack a source-named facade when Rollup shares its geographic imports.
+const globeEntries = Object.keys(manifest).filter(key => {
+  const entry = manifest[key]
+  return entry.isDynamicEntry && entry.dynamicImports?.includes(globeSurface) && entry.dynamicImports.includes(equalEarthMap)
+})
+const globePage = globeEntries[0] ?? 'src/standard/tools/globe/route.tsx'
 // Rollup can emit the shared 403 screen as an unnamed chunk when both the
 // in-app view and the standalone entry use it. Follow the emitted graph.
 const forbiddenFiles = [...staticFiles([forbiddenMount])]
@@ -81,6 +131,8 @@ for (const page of [home, auth]) {
       myAccount,
       notesTrash,
       latexArchive,
+      resumePage,
+      resumeEditor,
       mobileSms,
       lights,
       zaohuaGrades,
@@ -94,6 +146,30 @@ for (const page of [home, auth]) {
       zaohuaPasture,
       volcanoAudio,
       volcanoTheater,
+      mystiaWiki,
+      guigubahuangGuide,
+      bodyMap,
+      bodyModel,
+      legacyBodyMap,
+      globePage,
+      globeSurface,
+      equalEarthMap,
+      openScoreStudy,
+      pokemonCatalog,
+      dspCalculator,
+      aiPortal,
+      aiReduction,
+      clusterServices,
+      storageManager,
+      accountsRoute,
+      codexQuotas,
+      wechatBots,
+      eastmoneyHistory,
+      eastmoneyCalculator,
+      eastmoneyTrade,
+      eastmoneyRedirect,
+      colorTools,
+      colorAnalysis,
       ...standaloneMounts,
     ]) {
       assert.ok(manifest[feature], `Missing lazy feature: ${feature}`)
@@ -132,6 +208,8 @@ test('React pages load independently of the Vue route renderer', () => {
     myAccount,
     notesTrash,
     latexArchive,
+    resumePage,
+    resumeEditor,
     mobileSms,
     lights,
     zaohuaGrades,
@@ -145,6 +223,36 @@ test('React pages load independently of the Vue route renderer', () => {
     zaohuaPasture,
     volcanoAudio,
     volcanoTheater,
+    mystiaWiki,
+    guigubahuangGuide,
+    bodyMap,
+    bodyModel,
+    legacyBodyMap,
+    globePage,
+    globeSurface,
+    equalEarthMap,
+    openScoreStudy,
+    pokemonCatalog,
+    dspCalculator,
+    aiPortal,
+    aiReduction,
+    clusterServices,
+    storageManager,
+    storageAnalysis,
+    storageMaintenance,
+    accountsRoute,
+    accountsView,
+    permissionsView,
+    codexQuotas,
+    codexQuotaChart,
+    wechatBots,
+    eastmoneyHistory,
+    eastmoneyCalculator,
+    eastmoneyTrade,
+    eastmoneyRedirect,
+    eastmoneyChart,
+    colorTools,
+    colorAnalysis,
     auth,
     'src/standard/attendance/feedback/route.ts',
   ]) {
@@ -153,6 +261,56 @@ test('React pages load independently of the Vue route renderer', () => {
       assert.doesNotMatch(file, /app-shared|vue-route-registry|reactPage|(?:^|[/_-])vue(?:[-_.]|$)/i, entry)
     }
   }
+})
+
+test('the storage dashboard does not load the analysis or maintenance pane', () => {
+  const dashboard = staticFiles([storageManager])
+  for (const pane of [storageAnalysis, storageMaintenance]) {
+    assert.ok(manifest[pane]?.isDynamicEntry, pane)
+    assert.ok(!dashboard.has(manifest[pane].file), pane)
+  }
+})
+
+test('the account editor and permission tree have separate lazy chunks', () => {
+  const shell = staticFiles([accountsRoute])
+  for (const page of [accountsView, permissionsView]) {
+    assert.ok(manifest[page]?.isDynamicEntry, page)
+    assert.ok(!shell.has(manifest[page].file), page)
+  }
+  assert.ok(!staticFiles([permissionsView]).has(manifest[accountsView].file))
+})
+
+test('the AI quota page keeps charts outside the entry chunk', () => {
+  const shell = staticFiles([codexQuotas])
+  assert.ok(manifest[codexQuotaChart]?.isDynamicEntry, codexQuotaChart)
+  assert.ok(!shell.has(manifest[codexQuotaChart].file))
+  assert.ok(![...shell].some(file => /echarts|zrender/.test(file)))
+})
+
+test('the stock workbench keeps the market chart outside the report entry', () => {
+  const shell = staticFiles([eastmoneyTrade])
+  assert.ok(manifest[eastmoneyChart]?.isDynamicEntry, eastmoneyChart)
+  assert.ok(!shell.has(manifest[eastmoneyChart].file))
+})
+
+test('3D and 2D body tools load independently', () => {
+  for (const entry of [bodyModel, legacyBodyMap]) {
+    const files = staticFiles([bodyMap])
+    assert.ok(manifest[entry].isDynamicEntry, entry)
+    assert.ok(!files.has(manifest[entry].file), entry)
+  }
+  assert.ok(!staticFiles([legacyBodyMap]).has(manifest[bodyModel].file))
+  assert.ok(!staticFiles([bodyModel]).has(manifest[legacyBodyMap].file))
+})
+
+test('world clock can load without either map renderer', () => {
+  assert.equal(globeEntries.length, 1, 'Expected one lazy globe route importing both renderers')
+  const files = staticFiles([globePage])
+  for (const entry of [globeSurface, equalEarthMap]) {
+    assert.ok(manifest[entry].isDynamicEntry, entry)
+    assert.ok(!files.has(manifest[entry].file), entry)
+  }
+  for (const file of files) assert.doesNotMatch(file, /maplibre/)
 })
 
 test('native navigation starts without the legacy driver, Vue runtime, or Pinia', async () => {

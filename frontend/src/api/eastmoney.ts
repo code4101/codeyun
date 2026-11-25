@@ -589,22 +589,24 @@ export async function fetchEastmoneyTradeSnapshot(params: FetchTradeSnapshotPara
   return response.data
 }
 
-export async function openEastmoneyTradeAccountPage() {
+export async function openEastmoneyTradeAccountPage(signal?: AbortSignal) {
   const response = await api.post<EastmoneyTradeAccountPageState>('/eastmoney/trade-account/open', {}, {
     timeout: 120000,
+    signal,
   })
   return response.data
 }
 
-export async function syncEastmoneyTradeData(params: FetchTradeSnapshotParams = {}) {
+export async function syncEastmoneyTradeData(params: FetchTradeSnapshotParams = {}, signal?: AbortSignal) {
   const response = await api.post<EastmoneySyncRun>('/eastmoney/sync', params, {
     timeout: 90000,
+    signal,
   })
   return response.data
 }
 
-export async function refreshEastmoneySheetWorkbook() {
-  const response = await api.post<EastmoneySheetWorkbook>('/eastmoney/sheet-workbook/refresh')
+export async function refreshEastmoneySheetWorkbook(signal?: AbortSignal) {
+  const response = await api.post<EastmoneySheetWorkbook>('/eastmoney/sheet-workbook/refresh', undefined, { signal })
   return response.data
 }
 
@@ -615,11 +617,28 @@ export async function fetchEastmoneyTradeRecords(
     limit?: number
     offset?: number
   } = {},
+  signal?: AbortSignal,
 ) {
   const response = await api.get<EastmoneyTradeRecordPage>('/eastmoney/trade-records', {
     params,
+    signal,
   })
   return response.data
+}
+
+export async function fetchAllEastmoneyTradeRecords(signal: AbortSignal) {
+  const items = new Map<string, EastmoneyTradeRecord>()
+  let offset = 0
+  let total = Infinity
+  while (offset < total) {
+    signal.throwIfAborted()
+    const page = await fetchEastmoneyTradeRecords({ limit: 1000, offset }, signal)
+    if (!page.items.length) break
+    for (const row of page.items) if (!items.has(row.id)) items.set(row.id, row)
+    offset += page.items.length
+    total = page.total
+  }
+  return [...items.values()]
 }
 
 export async function fetchEastmoneyFundFlowRecords(
@@ -647,7 +666,7 @@ export async function fetchEastmoneyFundFlowFilterOptions() {
   return response.data
 }
 
-export async function importEastmoneyTradeDetailFromOcr(image: File) {
+export async function importEastmoneyTradeDetailFromOcr(image: File, signal?: AbortSignal) {
   const formData = new FormData()
   formData.append('image', image)
   const response = await api.post<EastmoneyTradeDetailOcrImportResponse>(
@@ -656,6 +675,7 @@ export async function importEastmoneyTradeDetailFromOcr(image: File) {
     {
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 120000,
+      signal,
     },
   )
   return response.data
@@ -668,28 +688,29 @@ export async function fetchEastmoneySyncRuns(params: { limit?: number } = {}) {
   return response.data
 }
 
-export async function fetchLatestEastmoneyAssetSnapshot() {
+export async function fetchLatestEastmoneyAssetSnapshot(signal?: AbortSignal) {
   const response = await api.get<{ item: EastmoneyAssetSnapshot | null }>(
     '/eastmoney/asset-snapshot/latest',
+    { signal },
   )
   return response.data
 }
 
-export async function fetchLatestEastmoneyPositions() {
-  const response = await api.get<EastmoneyPositionRecordPage>('/eastmoney/positions/latest')
+export async function fetchLatestEastmoneyPositions(signal?: AbortSignal) {
+  const response = await api.get<EastmoneyPositionRecordPage>('/eastmoney/positions/latest', { signal })
   return response.data
 }
 
-export async function fetchLatestEastmoneyMarketQuotes() {
-  const response = await api.get<EastmoneyMarketQuotePage>('/eastmoney/market-quotes/latest')
+export async function fetchLatestEastmoneyMarketQuotes(signal?: AbortSignal) {
+  const response = await api.get<EastmoneyMarketQuotePage>('/eastmoney/market-quotes/latest', { signal })
   return response.data
 }
 
-export async function refreshEastmoneyMarketQuotes() {
+export async function refreshEastmoneyMarketQuotes(signal?: AbortSignal) {
   const response = await api.post<EastmoneyMarketQuoteRefreshResult>(
     '/eastmoney/market-quotes/refresh',
     {},
-    { timeout: 30000 },
+    { timeout: 30000, signal },
   )
   return response.data
 }
@@ -703,12 +724,13 @@ export async function fetchEastmoneyAkshareHistory(params: {
   end_date?: string
   adjust?: string
   refresh?: boolean
-} = {}) {
+} = {}, signal?: AbortSignal) {
   const response = await api.get<EastmoneyAkshareHistoryPage>(
     '/eastmoney/market-history/akshare',
     {
       params,
       timeout: 60000,
+      signal,
     },
   )
   return response.data
@@ -722,24 +744,26 @@ export async function fetchEastmoneyAkshareIntraday(params: {
   period?: string
   day_count?: number
   refresh?: boolean
-} = {}) {
+} = {}, signal?: AbortSignal) {
   const response = await api.get<EastmoneyAkshareIntradayPage>(
     '/eastmoney/market-intraday/akshare',
     {
       params,
       timeout: 30000,
+      signal,
     },
   )
   return response.data
 }
 
-export async function exportEastmoneyQlibDataset(params: { refresh?: boolean } = {}) {
+export async function exportEastmoneyQlibDataset(params: { refresh?: boolean } = {}, signal?: AbortSignal) {
   const response = await api.post<EastmoneyQlibExportResult>(
     '/eastmoney/qlib/export',
     {},
     {
       params,
       timeout: 120000,
+      signal,
     },
   )
   return response.data
@@ -751,12 +775,13 @@ export async function fetchEastmoneyQlibAnalysis(params: {
   name?: string
   start_date?: string
   refresh?: boolean
-} = {}) {
+} = {}, signal?: AbortSignal) {
   const response = await api.get<EastmoneyQlibAnalysis>(
     '/eastmoney/qlib/analysis',
     {
       params,
       timeout: 120000,
+      signal,
     },
   )
   return response.data
@@ -817,19 +842,20 @@ export async function fetchEastmoneyTradeWorkbench(params: {
   total_asset?: number
   cash_available?: number
   _ts?: number
-} = {}) {
+} = {}, signal?: AbortSignal) {
   const response = await api.get<EastmoneyTradeWorkbench>(
     '/eastmoney/trade-workbench',
     {
       params,
       timeout: 120000,
+      signal,
     },
   )
   return response.data
 }
 
-export async function fetchEastmoneyTradeReport() {
-  const response = await api.get<EastmoneyTradeReport>('/eastmoney/trade-report')
+export async function fetchEastmoneyTradeReport(signal?: AbortSignal) {
+  const response = await api.get<EastmoneyTradeReport>('/eastmoney/trade-report', { signal })
   return response.data
 }
 
@@ -838,24 +864,25 @@ export async function saveEastmoneyTradeReport(markdown: string) {
   return response.data
 }
 
-export async function fetchEastmoneyCalculatorWorkspace() {
-  const response = await api.get<EastmoneyCalculatorWorkspace>('/eastmoney/calculator-workspace')
+export async function fetchEastmoneyCalculatorWorkspace(signal?: AbortSignal) {
+  const response = await api.get<EastmoneyCalculatorWorkspace>('/eastmoney/calculator-workspace', { signal })
   return response.data
 }
 
-export async function saveEastmoneyCalculatorWorkspace(items: EastmoneyCalculatorItem[]) {
+export async function saveEastmoneyCalculatorWorkspace(items: EastmoneyCalculatorItem[], signal?: AbortSignal) {
   const response = await api.put<EastmoneyCalculatorWorkspace>(
     '/eastmoney/calculator-workspace',
     { items },
+    { signal },
   )
   return response.data
 }
 
-export async function syncEastmoneyCalculatorMarketQuotes() {
+export async function syncEastmoneyCalculatorMarketQuotes(signal?: AbortSignal) {
   const response = await api.post<EastmoneyCalculatorQuoteRefreshResult>(
     '/eastmoney/calculator-market-quotes/sync',
     {},
-    { timeout: 15000 },
+    { timeout: 15000, signal },
   )
   return response.data
 }

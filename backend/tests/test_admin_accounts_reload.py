@@ -56,8 +56,8 @@ def host(tmp_path, monkeypatch):
 
 
 def changed(source):
-    return source.replace('return accounts.list_accounts(session=session)',
-                          'return list(reversed(accounts.list_accounts(session=session)))')
+    return source.replace('rows = accounts.list_accounts(session=session)',
+                          'rows = list(reversed(accounts.list_accounts(session=session)))')
 
 
 def create(host, username='member'):
@@ -88,6 +88,22 @@ def test_crud_contract_password_and_revision(host):
     assert host.client.delete(f'{PREFIX}/{uid}').status_code == 404
     assert host.client.post(f'{PREFIX}/{uid}/password', json={'password':'x'}).status_code == 404
     assert host.client.post(f'{PREFIX}/{uid}/profile', json=payload).status_code == 404
+
+
+def test_account_summary_and_explicit_password_disclosure(host):
+    uid = create(host)
+    entries = host.client.get(PREFIX, params={'include_password': False})
+    assert entries.status_code == 200 and entries.headers['Cache-Control'] == 'no-store'
+    assert entries.json()[1]['id'] == uid and all(row['password_plain'] == '' for row in entries.json())
+    assert host.client.get(PREFIX).json()[1]['password_plain'] == 'initial'
+    path = f'{PREFIX}/{uid}/password'
+    disclosed = host.client.get(path)
+    assert disclosed.json() == {'password_plain': 'initial'} and disclosed.headers['Cache-Control'] == 'no-store'
+    assert host.client.get(f'{PREFIX}/0/password').status_code == 404
+    host.actor.is_superuser = False
+    assert host.client.get(path).status_code == 400
+    host.app.dependency_overrides.pop(get_current_user_from_token)
+    assert host.client.get(path).status_code == 401
 
 
 def test_last_superuser_and_related_delete_error(host, monkeypatch):

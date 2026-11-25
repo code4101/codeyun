@@ -1,0 +1,74 @@
+.wechat-bots-page, .wb-dialog {
+  --wb-bg: var(--el-bg-color, #fff);
+  --wb-border: var(--el-border-color-lighter, #dce3ec);
+  --wb-tint: var(--el-fill-color-light, #f4f6fa);
+  --wb-muted: var(--el-text-color-secondary, #68768b);
+  color: var(--el-text-color-primary, #202c3c);
+}
+.wechat-bots-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  padding: clamp(8px, 1.6vw, 16px);
+}
+.wechat-bots-page :is(h1, p), .wb-dialog h2 { margin: 0; }
+.wechat-bots-page h1 { font-size: 1.125rem; }
+.wb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wb-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 4px 0;
+  background: var(--wb-bg);
+}
+.wb-help { max-width: min(42rem, 100%); }
+.wb-help summary { cursor: pointer; width: fit-content; }
+.wb-help p { margin-top: 4px; color: var(--wb-muted); font-size: .85rem; }
+:where(.wechat-bots-page, .wb-dialog) :is(button, select, input:not([type="checkbox"])) {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 3px 6px;
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+  background: var(--wb-bg);
+  color: inherit;
+  font: inherit;
+}
+:where(.wechat-bots-page, .wb-dialog) :is(button, select):not(:disabled) { cursor: pointer; }
+:where(.wechat-bots-page, .wb-dialog) :is(button, select):disabled { opacity: .55; }
+.wechat-bots-page [role="alert"] { color: #a33336; overflow-wrap: anywhere; }
+.wb-transport, .wb-feedback { width: fit-content; padding: 5px 8px; border-radius: 4px; background: var(--wb-tint); }
+.wb-transport { color: #8f591a; background: #fff5e5; }
+.wb-viewport { width: fit-content; max-width: 100%; max-height: 68vh; border: 1px solid var(--wb-border); border-radius: 5px; }
+.wb-table { width: max-content; border-collapse: separate; border-spacing: 0; font-size: .82rem; }
+.wb-table thead { position: sticky; top: 0; z-index: 1; background: var(--wb-tint); }
+.wb-table :is(td, th) { padding: 5px 6px; border-bottom: 1px solid var(--wb-border); text-align: left; white-space: nowrap; }
+.wb-table .wb-group { background: var(--wb-tint); }
+.wb-table .wb-group:focus-visible { outline: 2px solid var(--el-color-primary, #2466ac); outline-offset: -2px; }
+.wb-table .wb-group-name { cursor: pointer; }
+.wb-table :is(.wb-reply-status, .wb-group-name, .wb-chat-name) { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; }
+.wb-reply-status { display: inline-block; vertical-align: middle; margin-inline-start: 4px; }
+.wb-table :is(.wb-disabled-row, small, time) { color: var(--wb-muted); }
+.wb-table .wb-location { width: var(--wb-location-w); }
+.wb-table .wb-agent { width: var(--wb-agent-w); }
+.wb-table .wb-trigger { width: var(--wb-trigger-w); }
+.wb-table .wb-folder { max-width: var(--wb-cwd-w); overflow: hidden; text-overflow: ellipsis; }
+.wb-table .wb-rename { width: 10rem; }
+.wb-table .wb-grip:not(:disabled) { min-width: 26px; cursor: grab; }
+.wb-table .sortable-ghost { opacity: .45; }
+.wb-dialog {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  min-width: min(19rem, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  padding: 12px;
+  border: 1px solid var(--wb-border);
+  border-radius: 7px;
+  background: var(--wb-bg);
+}
+.wb-dialog::backdrop { background: #15223573; }
+.wb-dialog h2 { font-size: 1rem; }
+.wb-dialog form, .wb-dialog label { display: grid; gap: 6px; margin-top: 8px; }
+.wb-dialog input { width: min(22rem, 100%); }

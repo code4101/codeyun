@@ -1,6 +1,6 @@
 """Replaceable account HTTP adapter; state and transactions stay in core.access."""
 from typing import List
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, Response
 from sqlmodel import Session
 from backend.db import get_session
 from backend.core.access.auth import get_current_active_superuser
@@ -15,8 +15,13 @@ router = APIRouter(tags=['admin'], dependencies=[Depends(get_current_active_supe
                    responses={404: {'description': 'Not found'}})
 
 @router.get('', response_model=List[AdminAccountRead])
-def list_accounts(session: Session = Depends(get_session)):
-    return accounts.list_accounts(session=session)
+def list_accounts(response: Response, include_password: bool = True, session: Session = Depends(get_session)):
+    # Keep the original list projection for older clients.
+    response.headers['Cache-Control'] = 'no-store'
+    rows = accounts.list_accounts(session=session)
+    if include_password:
+        return rows
+    return [AdminAccountRead.model_validate(row).model_copy(update={'password_plain': ''}) for row in rows]
 
 @router.post('', response_model=AdminAccountRead)
 def create_account(payload: CreateAccountRequest, session: Session = Depends(get_session)):
@@ -26,6 +31,11 @@ def create_account(payload: CreateAccountRequest, session: Session = Depends(get
 def reset_account_password(user_id: int, payload: ResetAccountPasswordRequest,
                            session: Session = Depends(get_session)):
     return accounts.reset_account_password(user_id=user_id, payload=payload, session=session)
+
+@router.get('/{user_id}/password', response_model=dict[str, str])
+def read_account_password(user_id: int, response: Response, session: Session = Depends(get_session)):
+    response.headers['Cache-Control'] = 'no-store'
+    return {'password_plain': accounts.read_account_password(user_id=user_id, session=session)}
 
 @router.post('/{user_id}/profile', response_model=AdminAccountRead)
 def update_account_profile(user_id: int, payload: UpdateAccountProfileRequest,

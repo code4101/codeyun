@@ -37,6 +37,7 @@ export interface MystiaCatalogListQuery {
 export const getMystiaCatalogEntries = async <T = Record<string, unknown>>(
   kind: MystiaCatalogKind,
   query: MystiaCatalogListQuery = {},
+  signal?: AbortSignal,
 ): Promise<MystiaCatalogListResponse<T>> => {
   const params: Record<string, string | number> = {}
   if (query.query) params.q = query.query
@@ -45,7 +46,7 @@ export const getMystiaCatalogEntries = async <T = Record<string, unknown>>(
   if (query.sortBy) params.sort_by = query.sortBy
   if (query.sortOrder) params.sort_order = query.sortOrder
   const response = await api.get(`/mystia/catalog/${kind}`, {
-    params,
+    params, signal,
   })
   return response.data
 }

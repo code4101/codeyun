@@ -16,6 +16,7 @@ from backend.core.stock.eastmoney_sync import (
     _normalize_trade_row,
     import_pdf_statement,
     import_mobile_trade_detail_record,
+    import_trade_history_rows,
     list_fund_flow_filter_options,
     list_fund_flow_records,
     list_latest_position_snapshots,
@@ -33,6 +34,30 @@ from backend.models import (
     WorkbookDocument,
     WorkbookSheetLink,
 )
+
+
+def test_trade_history_api_enforces_feature_and_account_scope(client, session, auth_user):
+    other = User(username="trade-history-second-account", hashed_password="")
+    session.add(other)
+    session.commit()
+    for owner, deal in [(auth_user.id, "own-fixture"), (other.id, "other-fixture")]:
+        import_trade_history_rows(
+            session, user_id=owner, account_label="fixture", rows=[{
+                "成交日期": "2026-02-24", "成交时间": "09:30:00", "证券代码": "159278",
+                "证券名称": "测试证券", "委托方向": "证券买入", "成交编号": deal,
+                "成交数量": "1000", "成交价格": "1.158", "成交金额": "1158.000",
+            }],
+        )
+    path = "/api/eastmoney/trade-records"
+    assert client.get(path).status_code == 403
+    auth_user.is_superuser = True
+    session.add(auth_user)
+    session.commit()
+    response = client.get(path, params={"security_code": "159278", "limit": 1})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total"] == 1
+    assert [row["deal_id"] for row in payload["items"]] == ["own-fixture"]
 
 
 def _mobile_detail_row() -> dict[str, str]:

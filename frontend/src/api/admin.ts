@@ -20,13 +20,13 @@ export interface OrphanImageResponse {
   orphans: OrphanImage[];
 }
 
-export const fetchOrphanImages = async (): Promise<OrphanImageResponse> => {
-  const response = await api.get('/admin/images/orphans');
+export const fetchOrphanImages = async (signal?: AbortSignal): Promise<OrphanImageResponse> => {
+  const response = await api.get('/admin/images/orphans', { signal });
   return response.data;
 };
 
-export const deleteOrphanImages = async (filenames: string[]): Promise<{ deleted_count: number; errors: string[] }> => {
-  const response = await api.post('/admin/images/delete', { filenames });
+export const deleteOrphanImages = async (filenames: string[], signal?: AbortSignal): Promise<{ deleted_count: number; errors: string[] }> => {
+  const response = await api.post('/admin/images/delete', { filenames }, { signal });
   return response.data;
 };
 
@@ -161,15 +161,25 @@ export interface AdminAccountSummary {
   admin_note: string;
   email: string | null;
   phone: string | null;
-  password_plain: string;
   is_active: boolean;
   is_superuser: boolean;
   created_at: number;
 }
 
-export const fetchAdminAccounts = async (): Promise<AdminAccountSummary[]> => {
-  const response = await api.get('/admin/accounts');
-  return response.data;
+type AdminAccountResponse = AdminAccountSummary & { password_plain?: string };
+
+function accountSummary({ password_plain: _password, ...row }: AdminAccountResponse): AdminAccountSummary {
+  return row;
+}
+
+export const fetchAdminAccounts = async (signal?: AbortSignal): Promise<AdminAccountSummary[]> => {
+  const response = await api.get<AdminAccountResponse[]>('/admin/accounts', { params: { include_password: false }, signal });
+  return response.data.map(accountSummary);
+};
+
+export const revealAdminAccountPassword = async (userId: number, signal?: AbortSignal): Promise<string> => {
+  const response = await api.get<{ password_plain: string }>(`/admin/accounts/${userId}/password`, { signal });
+  return response.data.password_plain;
 };
 
 export const createAdminAccount = async (payload: {
@@ -181,7 +191,7 @@ export const createAdminAccount = async (payload: {
   isActive: boolean;
   email: string;
   phone: string;
-}): Promise<AdminAccountSummary> => {
+}, signal?: AbortSignal): Promise<AdminAccountSummary> => {
   const response = await api.post('/admin/accounts', {
     username: payload.username,
     password: payload.password,
@@ -191,8 +201,8 @@ export const createAdminAccount = async (payload: {
     is_active: payload.isActive,
     email: payload.email,
     phone: payload.phone,
-  });
-  return response.data;
+  }, { signal });
+  return accountSummary(response.data);
 };
 
 export const resetAdminAccountPassword = async (
@@ -200,7 +210,7 @@ export const resetAdminAccountPassword = async (
   password: string,
 ): Promise<AdminAccountSummary> => {
   const response = await api.post(`/admin/accounts/${userId}/password`, { password });
-  return response.data;
+  return accountSummary(response.data);
 };
 
 export const updateAdminAccountProfile = async (
@@ -212,6 +222,7 @@ export const updateAdminAccountProfile = async (
   password: string,
   email: string,
   phone: string,
+  signal?: AbortSignal,
 ): Promise<AdminAccountSummary> => {
   const response = await api.post(`/admin/accounts/${userId}/profile`, {
     nickname,
@@ -221,17 +232,17 @@ export const updateAdminAccountProfile = async (
     password,
     email,
     phone,
-  });
+  }, { signal });
+  return accountSummary(response.data);
+};
+
+export const deleteAdminAccount = async (userId: number, signal?: AbortSignal): Promise<{ success: boolean }> => {
+  const response = await api.delete(`/admin/accounts/${userId}`, { signal });
   return response.data;
 };
 
-export const deleteAdminAccount = async (userId: number): Promise<{ success: boolean }> => {
-  const response = await api.delete(`/admin/accounts/${userId}`);
-  return response.data;
-};
-
-export const fetchStorageDashboard = async (): Promise<StorageDashboardStats> => {
-  const response = await api.get('/admin/storage/dashboard');
+export const fetchStorageDashboard = async (signal?: AbortSignal): Promise<StorageDashboardStats> => {
+  const response = await api.get('/admin/storage/dashboard', { signal });
   return response.data;
 };
 
@@ -239,8 +250,10 @@ export const fetchWorkspaceUsage = async (
   scope: StorageUsageScope = 'data_workspace',
   refresh = false,
   topLimit = 20,
+  signal?: AbortSignal,
 ): Promise<WorkspaceUsageResponse> => {
   const response = await api.get('/admin/storage/workspace-usage', {
+    signal,
     params: {
       scope,
       refresh,
@@ -251,23 +264,23 @@ export const fetchWorkspaceUsage = async (
   return response.data;
 };
 
-export const fetchStorageAnalysis = async (): Promise<StorageAnalysisResponse> => {
-  const response = await api.get('/admin/storage/analysis');
+export const fetchStorageAnalysis = async (signal?: AbortSignal): Promise<StorageAnalysisResponse> => {
+  const response = await api.get('/admin/storage/analysis', { signal });
   return response.data;
 };
 
-export const fetchMaintenanceStatus = async (): Promise<MaintenanceStatusResponse> => {
-  const response = await api.get('/admin/storage/maintenance');
+export const fetchMaintenanceStatus = async (signal?: AbortSignal): Promise<MaintenanceStatusResponse> => {
+  const response = await api.get('/admin/storage/maintenance', { signal });
   return response.data;
 };
 
-export const fetchScheduleConfig = async (): Promise<ScheduleConfig> => {
-  const response = await api.get('/admin/storage/schedule');
+export const fetchScheduleConfig = async (signal?: AbortSignal): Promise<ScheduleConfig> => {
+  const response = await api.get('/admin/storage/schedule', { signal });
   return response.data;
 };
 
-export const updateScheduleConfig = async (config: ScheduleConfig): Promise<ScheduleConfig> => {
-  const response = await api.post('/admin/storage/schedule', config);
+export const updateScheduleConfig = async (config: ScheduleConfig, signal?: AbortSignal): Promise<ScheduleConfig> => {
+  const response = await api.post('/admin/storage/schedule', config, { signal });
   return response.data;
 };
 
@@ -291,13 +304,14 @@ export interface StorageCleanupRunResult {
 
 export const runStorageCleanup = async (
   payload: { dry_run?: boolean; force?: boolean } = {},
+  signal?: AbortSignal,
 ): Promise<StorageCleanupRunResult> => {
-  const response = await api.post('/admin/storage/cleanup/run', payload);
+  const response = await api.post('/admin/storage/cleanup/run', payload, { signal });
   return response.data;
 };
 
-export const fixBrokenLinks = async (): Promise<{ fixed_links_count: number; fixed_notes_count: number; message: string }> => {
-  const response = await api.post('/admin/storage/fix-links');
+export const fixBrokenLinks = async (signal?: AbortSignal): Promise<{ fixed_links_count: number; fixed_notes_count: number; message: string }> => {
+  const response = await api.post('/admin/storage/fix-links', undefined, { signal });
   return response.data;
 };
 
@@ -314,12 +328,12 @@ export interface OptimizedPreview {
   preview_url: string;
 }
 
-export const previewOptimizedImage = async (request: OptimizeImageRequest): Promise<OptimizedPreview> => {
-  const response = await api.post('/admin/images/optimize-preview', request);
+export const previewOptimizedImage = async (request: OptimizeImageRequest, signal?: AbortSignal): Promise<OptimizedPreview> => {
+  const response = await api.post('/admin/images/optimize-preview', request, { signal });
   return response.data;
 };
 
-export const confirmImageOptimization = async (request: OptimizeImageRequest): Promise<{ success: boolean; new_filename: string; db_updates?: number }> => {
-  const response = await api.post('/admin/images/optimize-confirm-with-db', request);
+export const confirmImageOptimization = async (request: OptimizeImageRequest, signal?: AbortSignal): Promise<{ success: boolean; new_filename: string; db_updates?: number }> => {
+  const response = await api.post('/admin/images/optimize-confirm-with-db', request, { signal });
   return response.data;
 };

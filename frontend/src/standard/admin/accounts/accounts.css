@@ -1,0 +1,88 @@
+.admin-account-console, .admin-account-dialog {
+  --account-base: var(--el-bg-color, #fff);
+  --account-border: var(--el-border-color, #dde4ee);
+  --account-tint: var(--el-fill-color-light, #f5f7fa);
+  --account-muted: var(--el-text-color-secondary, #5f6d80);
+  --account-accent: var(--el-color-primary, #2466ae);
+  --account-danger: var(--el-color-danger-dark-2, #a63339);
+  color: var(--el-text-color-primary, #192638);
+}
+.admin-account-console, .admin-account-panel, .admin-account-dialog form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+.admin-account-console { padding: clamp(8px, 2vw, 20px); }
+:where(.admin-account-console, .admin-account-dialog) :is(h1, h2, p) { margin: 0; }
+.admin-account-console h1 { font-size: 1.2rem; }
+:where(.admin-account-console, .admin-account-dialog) h2 { font-size: 1rem; }
+.admin-account-panel {
+  padding: clamp(8px, 1.5vw, 14px);
+  border: 1px solid var(--account-border);
+  border-radius: 7px;
+  background: var(--account-base);
+}
+.admin-account-links, .admin-account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+label.admin-account-actions { min-width: 0; max-width: 100%; }
+.admin-account-links { border-bottom: 1px solid var(--account-border); }
+.admin-account-links a { padding: 5px 8px; color: var(--account-muted); text-decoration: none; border-bottom: 2px solid transparent; }
+.admin-account-links a[aria-current="page"] { color: var(--account-accent); border-color: var(--account-accent); }
+:where(.admin-account-console, .admin-account-dialog) :is(button, select, input:not([type="checkbox"])) {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 4px 7px;
+  border: 1px solid var(--account-border);
+  border-radius: 4px;
+  color: inherit;
+  background: var(--account-base);
+  font: inherit;
+}
+:where(.admin-account-console, .admin-account-dialog) :is(button, select):not(:disabled) { cursor: pointer; }
+:where(.admin-account-console, .admin-account-dialog) button:hover:not(:disabled) {
+  color: var(--account-accent);
+  border-color: var(--account-accent);
+}
+:where(.admin-account-console, .admin-account-dialog) :is(button, select):disabled { opacity: .55; }
+:where(.admin-account-console, .admin-account-dialog) :is(.admin-account-danger, [role="alert"]) { color: var(--account-danger); }
+:where(.admin-account-console, .admin-account-dialog) [role="alert"] { overflow-wrap: anywhere; }
+.admin-account-scroll, .admin-permission-scroll { max-height: 66vh; max-width: 100%; }
+.admin-account-table {
+  width: max-content;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: .875rem;
+}
+.admin-account-table thead { position: sticky; top: 0; z-index: 1; background: var(--account-tint); }
+.admin-account-table :is(th, td) { padding: 5px 8px; border-bottom: 1px solid var(--account-border); text-align: left; }
+.admin-account-table td { max-width: 24rem; overflow-wrap: anywhere; }
+.admin-account-table small { margin-inline-start: 5px; color: var(--account-muted); }
+.admin-account-table .admin-account-actions { flex-wrap: nowrap; }
+.admin-permission-table td:first-child { max-width: 35rem; }
+.admin-permission-label { display: flex; align-items: center; gap: 6px; }
+.admin-directory-handle { cursor: grab; color: var(--account-muted); user-select: none; font-size: 17px; }
+.admin-directory-toggle { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: 0 0 22px; }
+button.admin-directory-toggle { padding: 0; border-color: transparent; }
+.admin-account-console [data-permission-state="hidden"] { background: #eceff3; color: #49586b; }
+.admin-account-console [data-permission-state="deny"] { background: #fff0ef; color: #9c3037; }
+.admin-account-console button[aria-pressed="false"] { opacity: .6; }
+.admin-account-console button[aria-pressed="true"] { border-color: var(--account-accent); }
+.admin-permission-table :is(select, td:last-child) { white-space: nowrap; }
+.admin-permission-table tr[data-drop="inside"] td { background: #e9f3ff; }
+.admin-permission-table tr[data-drop="before"] td { box-shadow: inset 0 2px var(--account-accent); }
+.admin-permission-table tr[data-drop="after"] td { box-shadow: inset 0 -2px var(--account-accent); }
+.admin-account-dialog {
+  box-sizing: border-box;
+  width: min(30rem, calc(100% - 20px));
+  max-height: calc(100% - 20px);
+  background: var(--account-base);
+  padding: 14px;
+  border: 1px solid var(--account-border);
+  border-radius: 8px;
+}
+.admin-account-dialog[open] { display: grid; gap: 10px; }
+.admin-account-dialog::backdrop { background: #14243c80; }
+.admin-account-dialog fieldset { display: grid; gap: 7px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.admin-account-dialog label { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.admin-account-dialog label :is(input:not([type="checkbox"]), select) { width: min(15rem, 100%); }
+.admin-account-dialog fieldset > button { justify-self: start; }

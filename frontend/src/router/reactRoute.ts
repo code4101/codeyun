@@ -20,6 +20,7 @@ export interface RouteNavigation {
 
 export interface ReactRouteServices {
   account: AccountSession
+  refreshFeatureAccess: () => Promise<unknown>
   navigationPreferences: NavigationPreferences
   route: ReactRouteLocation
   navigation: RouteNavigation

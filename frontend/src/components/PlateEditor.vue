@@ -5,6 +5,7 @@ import { subscribeDocumentAgentStatus, type DocumentAgentStatus } from './rich-t
 import type { PlateDraftSubmission } from '../features/agent-tasks/agentTaskModel'
 import { ElMessage } from 'element-plus'
 import { imageUploadFailureMessage, uploadDataImage } from './rich-text/plateImageUpload'
+import { isPlateFrameMessage, plateFrameTheme, plateFrameUrl, postPlateFrame, type PlateFrameSnapshot as Snapshot, type PlateFrameWindow as FrameWindow } from './rich-text/plateFrame'
 /** Editor-only bridge. The caller owns identity, permissions, drafts and persistence.
  * Conversation drafts are submitted only through the host's `submitDraft`
  * (explicit user action, correlated by request id); `agentCapability` says
@@ -16,8 +17,9 @@ const props = defineProps<{ modelValue: string; readOnly?: boolean; contentKey?:
 const emit = defineEmits<{ 'update:modelValue': [value: string]; change: [value: string]; 'scoped-change': [key: string, value: string]; save: []; cancel: []; ready: [root: HTMLElement] }>()
 const frame = ref<HTMLIFrameElement>(), error = ref(''), presented = ref(false)
 const pendingImages = ref(0)
-const session = crypto.randomUUID(), channel = 'codeyun.plate'
-const src = `/plugins/project-graph/plate.html?session=${session}`
+const session = crypto.randomUUID()
+const src = plateFrameUrl(session)
+const post = (type: string, payload?: unknown, id?: string) => postPlateFrame(frame.value, session, type, payload, id)
 const organizations = new Map<string, { resolve: (result: { changed: boolean; organized: number; skipped: number }) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; contentKey: string; loadId: number }>()
 const flushes = new Map<string, { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
 let themeObserver: MutationObserver | undefined
@@ -25,26 +27,16 @@ let stopAgentStatus: (() => void) | undefined
 let editorRoot: HTMLElement | undefined
 let agentStatuses: DocumentAgentStatus[] = []
 function syncAgentStatus() {
-  if (ready) frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'gai-status', payload: agentStatuses }, location.origin)
+  if (ready) post('gai-status', agentStatuses)
 }
 onBeforeUnmount(() => stopAgentStatus?.())
 function syncTheme() {
-  const style = getComputedStyle(frame.value ?? document.documentElement)
-  const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback
-  frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'theme', payload: {
-    background: read('--reader-content', read('--el-bg-color', '#fff')), panel: read('--reader-panel', read('--el-fill-color-light', '#f5f7fa')),
-    text: read('--reader-text', read('--el-text-color-primary', '#303133')), border: read('--reader-border', read('--el-border-color', '#dcdfe6')), dark: !!frame.value?.closest('.is-reader-theme-dark, .dark')
-  } }, location.origin)
+  post('theme', plateFrameTheme(frame.value))
 }
 /** Pull the frame's current value synchronously (same-origin contract in
  * plateEntry.tsx) and handle it like a change message. Unload handlers and
  * flushes cannot wait for postMessage; this runs in the same task, so the
  * caller's draft/autosave engine records the final keystroke immediately. */
-type Snapshot = { value?: unknown; contentKey?: string; loadId?: number; markdown?: string }
-type FrameWindow = Window & {
-  codeyunPlateSnapshot?: (session: string) => Snapshot | null
-  codeyunPlateWaitForImages?: (session: string) => Promise<void>
-}
 function snapshotValue() {
   if (!ready || props.readOnly) return null
   let snapshot: Snapshot | null = null
@@ -95,7 +87,7 @@ async function flush() {
     const id = crypto.randomUUID()
     const timer = setTimeout(() => { flushes.delete(id); reject(new Error('正文保存确认超时')) }, 10000)
     flushes.set(id, { resolve, reject, timer })
-    frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'flush', id }, location.origin)
+    post('flush', undefined, id)
   })
 }
 /** Apply inside the live Plate editor so normal history, drafts and saves own it. */
@@ -105,7 +97,7 @@ async function organize() {
   return new Promise<{ changed: boolean; organized: number; skipped: number }>((resolve, reject) => {
     const timer = setTimeout(() => { organizations.delete(id); reject(new Error('文档整理确认超时')) }, 10000)
     organizations.set(id, { resolve, reject, timer, contentKey: props.contentKey ?? '', loadId })
-    frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type: 'organize', id, payload: { contentKey: props.contentKey ?? '', loadId } }, location.origin)
+    post('organize', { contentKey: props.contentKey ?? '', loadId }, id)
   })
 }
 /** The host entered edit mode: caret at the first block start once this editor is editable. */
@@ -131,7 +123,7 @@ function load(content = props.modelValue) {
 }
 function onMessage(event: MessageEvent) {
   const message = event.data
-  if (event.source !== frame.value?.contentWindow || event.origin !== location.origin || message?.channel !== channel || message.version !== 1 || message.session !== session) return
+  if (!isPlateFrameMessage(frame.value, session, event)) return
   if (message.type === 'ready') { clearTimeout(timer); ready = true; syncTheme(); syncAgentStatus(); syncImagePreviews(); load() }
   else if (message.type === 'presented' && (message.payload?.loadId ?? loadId) === loadId) {
     presented.value = true
@@ -161,7 +153,6 @@ function onMessage(event: MessageEvent) {
   else if (message.type === 'error') error.value = String(message.payload?.message)
   else if (message.type === 'change') acceptChange(message.payload)
 }
-const post = (type: string, payload?: unknown, id?: string) => frame.value?.contentWindow?.postMessage({ channel, version: 1, session, type, id, payload }, location.origin)
 function syncImagePreviews() {
   if (ready && props.imagePreviews) post('image-previews', props.imagePreviews)
 }

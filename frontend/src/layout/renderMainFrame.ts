@@ -16,6 +16,7 @@ export interface MainFrameRoute extends ReactRouteLocation {
 export function createMainFrameRenderer(navigation: RouteNavigation, sessions: ShellSessions, setPageTarget: FrameProps['setPageTarget']) {
   const routeServices = {
     account: sessions.account,
+    refreshFeatureAccess: () => sessions.permissions.loadContext(true),
     navigationPreferences: sessions.preferences,
     navigation,
   }

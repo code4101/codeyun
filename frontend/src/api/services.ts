@@ -102,41 +102,45 @@ export interface ServiceTokenUpdatePayload {
 export const fetchClusterServiceSummary = async (
   entryId: string,
   options: ServiceSummaryOptions = {},
+  signal?: AbortSignal,
 ): Promise<ServiceSummary> => {
   const response = await api.get(`/cluster/services/${entryId}`, {
+    signal,
     params: options.keys?.length ? { keys: options.keys } : undefined,
   })
   return response.data
 }
 
-export const resetClusterOcrService = async (entryId: string): Promise<ServiceResetResponse> => {
-  const response = await api.post(`/cluster/services/${entryId}/ocr/reset`)
+export const resetClusterOcrService = async (entryId: string, signal?: AbortSignal): Promise<ServiceResetResponse> => {
+  const response = await api.post(`/cluster/services/${entryId}/ocr/reset`, undefined, { signal })
   return response.data
 }
 
-export const fetchClusterServiceDocs = async (entryId: string): Promise<ServiceDocs> => {
-  const response = await api.get(`/cluster/services/${entryId}/docs`)
+export const fetchClusterServiceDocs = async (entryId: string, signal?: AbortSignal): Promise<ServiceDocs> => {
+  const response = await api.get(`/cluster/services/${entryId}/docs`, { signal })
   return response.data
 }
 
-export const fetchClusterServiceTokens = async (entryId: string): Promise<ServiceAccessToken[]> => {
-  const response = await api.get(`/cluster/services/${entryId}/tokens`)
+export const fetchClusterServiceTokens = async (entryId: string, signal?: AbortSignal): Promise<ServiceAccessToken[]> => {
+  const response = await api.get(`/cluster/services/${entryId}/tokens`, { signal })
   return response.data.tokens || []
 }
 
 export const createClusterServiceToken = async (
   entryId: string,
   payload: ServiceTokenCreatePayload,
+  signal?: AbortSignal,
 ): Promise<ServiceAccessToken> => {
-  const response = await api.post(`/cluster/services/${entryId}/tokens`, payload)
+  const response = await api.post(`/cluster/services/${entryId}/tokens`, payload, { signal })
   return response.data.token
 }
 
 export const revealClusterServiceToken = async (
   entryId: string,
   tokenId: string,
+  signal?: AbortSignal,
 ): Promise<ServiceAccessToken> => {
-  const response = await api.get(`/cluster/services/${entryId}/tokens/${tokenId}/reveal`)
+  const response = await api.get(`/cluster/services/${entryId}/tokens/${tokenId}/reveal`, { signal })
   return response.data.token
 }
 
@@ -144,11 +148,12 @@ export const updateClusterServiceToken = async (
   entryId: string,
   tokenId: string,
   payload: ServiceTokenUpdatePayload,
+  signal?: AbortSignal,
 ): Promise<ServiceAccessToken> => {
-  const response = await api.patch(`/cluster/services/${entryId}/tokens/${tokenId}`, payload)
+  const response = await api.patch(`/cluster/services/${entryId}/tokens/${tokenId}`, payload, { signal })
   return response.data.token
 }
 
-export const deleteClusterServiceToken = async (entryId: string, tokenId: string): Promise<void> => {
-  await api.delete(`/cluster/services/${entryId}/tokens/${tokenId}`)
+export const deleteClusterServiceToken = async (entryId: string, tokenId: string, signal?: AbortSignal): Promise<void> => {
+  await api.delete(`/cluster/services/${entryId}/tokens/${tokenId}`, { signal })
 }

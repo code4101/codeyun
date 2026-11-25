@@ -11,6 +11,36 @@ from backend.core.ai.providers import opencode_usage
 from backend.core.codex import app_processes, official_setup, weekly_quota
 from backend.core.codex import switch as codex_switch
 from backend.core.codex.app_server import CodexAppServerError
+from backend.models import User
+
+
+_ADMIN = User(username="quota-test-admin", hashed_password="", is_active=True, is_superuser=True)
+
+
+@pytest.mark.parametrize(("actor", "expected"), [
+    (None, 401),
+    (User(username="quota-member", hashed_password="", is_active=True), 403),
+    (User(username="quota-inactive-admin", hashed_password="", is_active=False, is_superuser=True), 403),
+])
+def test_http_quota_and_provider_switch_require_active_admin(monkeypatch, actor, expected):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    def fail_if_called(*args, **kwargs):
+        pytest.fail("Denied request reached the host provider")
+
+    app = FastAPI()
+    app.include_router(codex_setup_api.router)
+    app.dependency_overrides[codex_setup_api.get_optional_current_user_from_token] = lambda: actor
+    app.dependency_overrides[codex_setup_api.get_session] = lambda: None
+    monkeypatch.setattr(codex_setup_api, "_build_status", fail_if_called)
+    monkeypatch.setattr(codex_setup_api, "read_codex_status", fail_if_called)
+    monkeypatch.setattr(codex_setup_api, "collect_codex_quota_snapshot", fail_if_called)
+
+    with TestClient(app) as client:
+        assert client.get("/status").status_code == expected
+        assert client.post("/quota/refresh").status_code == expected
+        assert client.post("/switch", json={"provider": "openai"}).status_code == expected
 
 
 _SAMPLE_RATE_LIMITS = {
@@ -157,7 +187,7 @@ def test_api_status_reports_key_availability(tmp_path, monkeypatch):
     _write_config(tmp_path, 'model = "gpt-6-astra"\n')
     monkeypatch.setattr(codex_setup_api, "resolve_deepseek_key", lambda session: "sk-system")
 
-    response = codex_setup_api.get_codex_setup_status(current_user=None, session=None)
+    response = codex_setup_api.get_codex_setup_status(current_user=_ADMIN, session=None)
 
     assert response.model == "gpt-6-astra"
     assert response.deepseek_key_available is True
@@ -195,7 +225,7 @@ def test_api_switch_openai_cleans_config_and_syncs_app_model(tmp_path, monkeypat
 
     response = codex_setup_api.switch_codex_setup(
         codex_setup_api.CodexSetupSwitchRequest(provider="openai"),
-        current_user=None,
+        current_user=_ADMIN,
         session=None,
     )
 
@@ -355,7 +385,7 @@ def test_api_switch_openai_prefers_baseline_over_deepseek_backup(tmp_path, monke
 
     response = codex_setup_api.switch_codex_setup(
         codex_setup_api.CodexSetupSwitchRequest(provider="openai"),
-        current_user=None,
+        current_user=_ADMIN,
         session=None,
     )
 
@@ -383,7 +413,7 @@ def test_api_switch_deepseek_requires_key(tmp_path, monkeypatch):
     with pytest.raises(Exception) as excinfo:
         codex_setup_api.switch_codex_setup(
             codex_setup_api.CodexSetupSwitchRequest(provider="deepseek", model="deepseek-flash"),
-            current_user=None,
+            current_user=_ADMIN,
             session=None,
         )
 
@@ -397,7 +427,7 @@ def test_api_switch_rejects_unknown_model(tmp_path, monkeypatch):
     with pytest.raises(Exception) as excinfo:
         codex_setup_api.switch_codex_setup(
             codex_setup_api.CodexSetupSwitchRequest(provider="opencode", model="definitely-not-a-model"),
-            current_user=None,
+            current_user=_ADMIN,
             session=None,
         )
 
@@ -430,7 +460,7 @@ def test_api_status_exposes_provider_default_model(tmp_path, monkeypatch):
     _write_config(tmp_path, 'model = "gpt-6-astra"\n')
     monkeypatch.setattr(codex_setup_api, "resolve_deepseek_key", lambda session: "")
 
-    response = codex_setup_api.get_codex_setup_status(current_user=None, session=None)
+    response = codex_setup_api.get_codex_setup_status(current_user=_ADMIN, session=None)
 
     by_id = {item.id: item for item in response.providers}
     assert by_id["deepseek"].default_model == official_setup.FLASH_MODE
@@ -464,7 +494,7 @@ def test_api_switch_closes_and_reopens_codex(tmp_path, monkeypatch):
 
     response = codex_setup_api.switch_codex_setup(
         codex_setup_api.CodexSetupSwitchRequest(provider="deepseek", model="deepseek-flash"),
-        current_user=None,
+        current_user=_ADMIN,
         session=None,
     )
 
@@ -500,7 +530,7 @@ def test_api_switch_restarts_codex_even_on_failure(tmp_path, monkeypatch):
     with pytest.raises(Exception):
         codex_setup_api.switch_codex_setup(
             codex_setup_api.CodexSetupSwitchRequest(provider="deepseek", model="deepseek-flash"),
-            current_user=None,
+            current_user=_ADMIN,
             session=None,
         )
 
@@ -622,7 +652,7 @@ def test_api_quota_returns_empty_prompt_before_collection(monkeypatch):
     monkeypatch.setattr(codex_setup_api, "list_codex_weekly_quota_snapshots", lambda: [])
     monkeypatch.setattr(codex_setup_api, "collect_codex_quota_snapshot", lambda: pytest.fail("GET must only read snapshots"))
 
-    response = codex_setup_api.get_codex_quota(current_user=None)
+    response = codex_setup_api.get_codex_quota(current_user=_ADMIN)
 
     assert response.groups == []
     assert "尚未采集" in response.error
@@ -637,7 +667,7 @@ def test_api_quota_serves_stored_snapshot(monkeypatch):
     )
     monkeypatch.setattr(codex_setup_api, "list_codex_weekly_quota_snapshots", lambda: [])
 
-    response = codex_setup_api.get_codex_quota(current_user=None)
+    response = codex_setup_api.get_codex_quota(current_user=_ADMIN)
 
     assert [item.id for item in response.groups] == ["codex", "codex_bengalfox"]
     assert response.observed_at == "2026-09-15T00:00:00"
@@ -825,7 +855,7 @@ def test_api_quota_serves_history_without_snapshot(monkeypatch):
         ],
     )
 
-    response = codex_setup_api.get_codex_quota(current_user=None)
+    response = codex_setup_api.get_codex_quota(current_user=_ADMIN)
 
     assert response.groups == []
     assert response.general_window is not None
@@ -1331,7 +1361,7 @@ def test_api_opencode_usage_serves_stored_snapshot(monkeypatch):
     )
 
     monkeypatch.setattr(codex_setup_api, "read_opencode_usage_history", lambda: [])
-    response = codex_setup_api.get_opencode_usage(current_user=None)
+    response = codex_setup_api.get_opencode_usage(current_user=_ADMIN)
 
     assert response.available is True
     assert response.observed_at == "2026-09-15T12:00:00"
@@ -1353,7 +1383,7 @@ def test_api_opencode_usage_refresh_collects(monkeypatch):
     )
 
     monkeypatch.setattr(codex_setup_api, "read_opencode_usage_history", lambda: [])
-    response = codex_setup_api.refresh_opencode_usage(current_user=None)
+    response = codex_setup_api.refresh_opencode_usage(current_user=_ADMIN)
 
     assert response.available is True
     assert response.observed_at == "2026-09-15T12:00:00"
@@ -1383,7 +1413,7 @@ def test_opencode_usage_failure_is_served_with_last_success(tmp_path, monkeypatc
 
     monkeypatch.setattr(codex_setup_api, "load_opencode_usage_snapshot", lambda: opencode_usage.load_opencode_usage_snapshot(path=path))
     monkeypatch.setattr(codex_setup_api, "read_opencode_usage_history", lambda: [])
-    response = codex_setup_api.get_opencode_usage(current_user=None)
+    response = codex_setup_api.get_opencode_usage(current_user=_ADMIN)
 
     assert response.last_success_at == "2026-10-14T22:56:00"
     assert response.last_error_at == "2026-10-28T20:00:00"
@@ -1400,7 +1430,7 @@ def test_api_quota_refresh_reports_error_without_failing(monkeypatch):
     monkeypatch.setattr(codex_setup_api, "collect_codex_quota_snapshot", raiser)
     monkeypatch.setattr(codex_setup_api, "load_codex_quota_snapshot", lambda: {"observed_at": "", "groups": []})
 
-    response = codex_setup_api.refresh_codex_quota(current_user=None)
+    response = codex_setup_api.refresh_codex_quota(current_user=_ADMIN)
 
     assert response.groups == []
     assert "认证不可用" in response.error
@@ -1427,7 +1457,7 @@ def test_api_quota_refresh_falls_back_to_last_snapshot(monkeypatch):
         },
     )
 
-    response = codex_setup_api.refresh_codex_quota(current_user=None)
+    response = codex_setup_api.refresh_codex_quota(current_user=_ADMIN)
 
     assert response.groups[0].windows[0].remaining_percent == 42
     assert response.observed_at == "2026-09-15T12:00:00"

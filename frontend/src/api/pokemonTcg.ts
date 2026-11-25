@@ -80,8 +80,8 @@ export interface PokemonTcgMeta {
   }
 }
 
-export async function fetchPokemonTcgMeta() {
-  const response = await api.get<PokemonTcgMeta>('/pokemon-tcg/meta')
+export async function fetchPokemonTcgMeta(signal?: AbortSignal) {
+  const response = await api.get<PokemonTcgMeta>('/pokemon-tcg/meta', { signal })
   return response.data
 }
 
@@ -91,8 +91,8 @@ export async function fetchPokemonTcgCards(params: {
   type?: string
   page?: number
   page_size?: number
-}) {
-  const response = await api.get<PokemonTcgCardListResponse>('/pokemon-tcg/cards', { params })
+}, signal?: AbortSignal) {
+  const response = await api.get<PokemonTcgCardListResponse>('/pokemon-tcg/cards', { params, signal })
   return response.data
 }
 

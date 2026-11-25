@@ -62,7 +62,6 @@ from backend.core.ai.providers.opencode_usage import (
 )
 from backend.core.ai.quota_refresh import resolve_deepseek_key
 from backend.core.codex.quota_notifications import CodexQuotaNotificationError
-from backend.core.settings import get_settings
 from backend.db import get_session
 from backend.models import User
 
@@ -344,15 +343,13 @@ class CodexSetupSwitchResponse(BaseModel):
 
 
 def _ensure_codex_setup_access(current_user: Optional[User]) -> None:
-    settings = get_settings()
-    if not settings.is_production:
-        return
+    # The CodeYun host can be publicly proxied in any runtime mode.
     if current_user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="重置 Codex 仅对登录用户开放",
         )
-    if not current_user.is_superuser:
+    if not current_user.is_active or not current_user.is_superuser:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="重置 Codex 仅对管理员开放",

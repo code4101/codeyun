@@ -410,12 +410,12 @@ export const listMultitrackLibrary = async () => {
   return response.data
 }
 
-export const listOpenScoreWorks = async () => {
-  const response = await api.get<{ works: OpenScoreWorkSummary[] }>('/music-tools/open-scores')
+export const listOpenScoreWorks = async (signal?: AbortSignal) => {
+  const response = await api.get<{ works: OpenScoreWorkSummary[] }>('/music-tools/open-scores', { signal })
   return response.data
 }
 
-export const getOpenScoreWork = async (workId: string) => {
-  const response = await api.get<OpenScoreWork>(`/music-tools/open-scores/${workId}`, { timeout: 60_000 })
+export const getOpenScoreWork = async (workId: string, signal?: AbortSignal) => {
+  const response = await api.get<OpenScoreWork>(`/music-tools/open-scores/${encodeURIComponent(workId)}`, { timeout: 60_000, signal })
   return response.data
 }

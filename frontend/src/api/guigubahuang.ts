@@ -64,7 +64,7 @@ export interface GuigubahuangGuide {
   }
 }
 
-export async function fetchGuigubahuangGuide(): Promise<GuigubahuangGuide> {
-  const response = await api.get('/guigubahuang/guide')
+export async function fetchGuigubahuangGuide(signal?: AbortSignal): Promise<GuigubahuangGuide> {
+  const response = await api.get('/guigubahuang/guide', { signal })
   return response.data
 }

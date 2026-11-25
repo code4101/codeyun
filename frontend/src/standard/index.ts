@@ -28,7 +28,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'AuthorIntroduction',
     canonicalPath: '/about-author',
-    component: () => import('./author-contact/page.vue'),
+    react: () => import('./author-contact/resumeRoute'),
     permissionKey: 'author-contact',
     menuPath: '/about-author',
     requiresAuth: true,
@@ -176,13 +176,13 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'DspCalculator',
     pageLayout: 'workspace',
     canonicalPath: '/dsp/calculator',
-    component: () => import('./dsp/calculator/page.vue'),
+    react: () => import('./dsp/calculator/route'),
   },
   {
     routeName: 'MystiaWiki',
     pageLayout: 'workspace',
     canonicalPath: '/mystia/wiki',
-    component: () => import('./mystia/wiki/page.vue'),
+    react: () => import('./mystia/wiki/route'),
   },
   {
     routeName: 'VolcanoPrincessAudioCatalog',
@@ -224,7 +224,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'GuigubahuangGuide',
     pageLayout: 'workspace',
     canonicalPath: '/guigubahuang/guide',
-    component: () => import('./guigubahuang/guide/page.vue'),
+    react: () => import('./guigubahuang/guide/route'),
   },
   {
     routeName: 'FanxiuGongfaAtlas',
@@ -241,7 +241,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'PokemonTcgCatalog',
     canonicalPath: '/pokemon-tcg/catalog',
-    component: () => import('./pokemon-tcg/page.vue'),
+    react: () => import('./pokemon-tcg/route'),
   },
   {
     routeName: 'XorMatrix',
@@ -281,35 +281,35 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'Eastmoney',
     canonicalPath: '/notes/eastmoney',
-    component: () => import('./stock/eastmoney/redirect.vue'),
+    react: () => import('./stock/eastmoney/redirect'),
     permissionKey: 'notes.eastmoney',
     requiresAuth: true,
   },
   {
     routeName: 'EastmoneyTrade',
     canonicalPath: '/notes/eastmoney/trade',
-    component: () => import('./stock/eastmoney/trade/page.vue'),
+    react: () => import('./stock/eastmoney/trade/route'),
     permissionKey: 'notes.eastmoney',
     requiresAuth: true,
   },
   {
     routeName: 'EastmoneyHistory',
     canonicalPath: '/notes/eastmoney/history',
-    component: () => import('./stock/eastmoney/history/page.vue'),
+    react: () => import('./stock/eastmoney/history/route'),
     permissionKey: 'notes.eastmoney',
     requiresAuth: true,
   },
   {
     routeName: 'EastmoneyCalculator',
     canonicalPath: '/notes/eastmoney/calculator',
-    component: () => import('./stock/eastmoney/calculator/page.vue'),
+    react: () => import('./stock/eastmoney/calculator/route'),
     permissionKey: 'notes.eastmoney',
     requiresAuth: true,
   },
   {
     routeName: 'EastmoneyRobotHistory',
     canonicalPath: '/notes/eastmoney/robot-history',
-    component: () => import('./stock/eastmoney/redirect.vue'),
+    react: () => import('./stock/eastmoney/redirect'),
     permissionKey: 'notes.eastmoney',
     requiresAuth: true,
     menuPath: null,
@@ -426,7 +426,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'ClusterServices',
     canonicalPath: '/cluster/services',
-    component: () => import('./cluster/services/page.vue'),
+    react: () => import('./cluster/services/route'),
     requiresAuth: true,
   },
   {
@@ -492,7 +492,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'ColorTools',
     canonicalPath: '/tools/color-tools',
-    component: () => import('./tools/color-tools/page.vue'),
+    react: () => import('./tools/color-tools/route'),
   },
   {
     routeName: 'ImageBrowser',
@@ -510,7 +510,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'OpenScoreStudy',
     pageLayout: 'workspace',
     canonicalPath: '/tools/open-score-study',
-    component: () => import('./music/open-score-study/page.vue'),
+    react: () => import('./music/open-score-study/route'),
   },
   {
     routeName: 'WebOutline',
@@ -525,12 +525,12 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'Globe',
     canonicalPath: '/tools/globe',
-    component: () => import('./tools/globe/page.vue'),
+    react: () => import('./tools/globe/route'),
   },
   {
     routeName: 'BodyMap',
     canonicalPath: '/tools/body-map',
-    component: () => import('./tools/body-map/page.vue'),
+    react: () => import('./tools/body-map/route'),
     permissionKey: 'tools.body-map',
     supportsContentOnly: true,
   },
@@ -543,12 +543,14 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'AiPortal',
     pageLayout: 'workspace',
     canonicalPath: '/tools/ai-portal',
-    component: () => import('./ai/ai-portal/page.vue'),
+    react: () => import('./ai/ai-portal/route'),
   },
   {
     routeName: 'ResetCodex',
     canonicalPath: '/tools/reset-codex',
-    component: () => import('./ai/reset-codex/page.vue'),
+    react: () => import('./ai/reset-codex/route'),
+    requiresAuth: true,
+    requiresAdmin: true,
   },
   {
     routeName: 'AiChat',
@@ -558,14 +560,15 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'AiReduction',
     canonicalPath: '/tools/ai-reduction',
-    component: () => import('./ai/ai-reduction/page.vue'),
+    react: () => import('./ai/ai-reduction/route'),
     requiresAuth: true,
   },
   {
     routeName: 'WechatBots',
     canonicalPath: '/tools/wechat-bots',
-    component: () => import('./messaging/wechat-bots/page.vue'),
+    react: () => import('./messaging/wechat-bots/route'),
     requiresAuth: true,
+    requiresAdmin: true,
   },
   {
     routeName: 'AttendanceConfigs',
@@ -595,7 +598,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'PermissionManager',
     canonicalPath: '/system/permissions',
-    component: () => import('./admin/accounts/page.vue'),
+    react: () => import('./admin/accounts/route'),
     requiresAuth: true,
     requiresAdmin: true,
     permissionKey: 'admin.accounts',
@@ -603,7 +606,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'AccountManager',
     canonicalPath: '/system/accounts',
-    component: () => import('./admin/accounts/page.vue'),
+    react: () => import('./admin/accounts/route'),
     requiresAuth: true,
     requiresAdmin: true,
   },
@@ -624,7 +627,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'StorageManager',
     pageLayout: 'workspace',
     canonicalPath: '/system/storage',
-    component: () => import('./admin/images/page.vue'),
+    react: () => import('./admin/images/route'),
     requiresAuth: true,
     requiresAdmin: true,
   },

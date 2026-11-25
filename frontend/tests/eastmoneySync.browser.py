@@ -1,0 +1,121 @@
+"""Exercise the migrated batch chart on the sync route using fake trades and quotes."""
+
+import asyncio
+import os
+import re
+import sys
+from urllib.parse import urlsplit
+
+from playwright.async_api import async_playwright, expect
+
+
+BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5173').rstrip('/')
+PAGE = '/notes/eastmoney/sync'
+API = '/api/eastmoney/'
+
+
+class SyncFixture:
+    def __init__(self, context):
+        self.context = context
+        self.calls = []
+
+    async def attach(self, page, allowed=True):
+        context = self.context
+        items = dict(context['flat_items'])
+        for key, enabled in [('note-tools', True), ('notes.eastmoney', allowed)]:
+            items[key] = {**items[key], 'effective_value': enabled, 'visible': enabled}
+        user = {'id': 14, 'username': 'sync-fixture', 'is_superuser': False}
+        subject = {**context['subject'], 'kind': 'user', 'is_authenticated': True, 'is_superuser': False, 'user_id': 14}
+        await page.add_init_script("localStorage.setItem('token', 'sync-fixture')")
+        await page.route_web_socket('**/api/access/context/events', lambda _: None)
+        await page.route('**/api/access/context', lambda route: route.fulfill(json={**context, 'flat_items': items, 'subject': subject}))
+        await page.route('**/api/access/context/revision', lambda route: route.fulfill(json={'revision': context['navigation_revision'], 'user_id': 14}))
+        await page.route('**/api/auth/me', lambda route: route.fulfill(json=user))
+        await page.route('**/api/auth/me/navigation-preferences', lambda route: route.fulfill(json={}))
+        await page.route(re.compile(re.escape(BASE + API) + r'.*'), self.respond)
+
+    async def respond(self, route):
+        request = route.request
+        path = urlsplit(request.url).path.removeprefix(API)
+        self.calls.append((request.method, path))
+        buy = {'id': 'buy', 'direction': '买入', 'trade_date': '2025-08-04', 'trade_time': '09:35',
+               'market': 'SZ', 'security_code': '159278', 'security_name': '模拟 ETF',
+               'quantity_value': 100, 'price_value': 10, 'fee_value': 1}
+        sell = {**buy, 'id': 'sell', 'direction': '卖出', 'trade_date': '2025-08-05',
+                'quantity_value': 40, 'price_value': 12, 'fee_value': 2}
+        next_buy = {**buy, 'id': 'second', 'security_code': '000001', 'security_name': '另一个标的',
+                    'quantity_value': 200}
+        responses = {
+            ('GET', 'asset-snapshot/latest'): {'item': None},
+            ('GET', 'trade-records'): {'items': [buy, sell, next_buy], 'total': 3},
+            ('GET', 'positions/latest'): {'items': []},
+            ('GET', 'market-quotes/latest'): {'items': []},
+            ('POST', 'market-quotes/refresh'): {'items': []},
+            ('POST', 'sheet-workbook/refresh'): {},
+        }
+        payload = responses.get((request.method, path))
+        if payload is None:
+            return await route.fulfill(status=400, json={'detail': 'Unexpected fixture request'})
+        return await route.fulfill(json=payload)
+
+
+async def verify(page):
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    await page.goto(BASE + PAGE, wait_until='commit')
+    chart = page.get_by_label('模拟 ETF 批次剖面').locator('canvas').first
+    stats = page.locator('.batch-profile-stats')
+    try:
+        await expect(chart).to_be_visible(timeout=15000)
+    except AssertionError as error:
+        raise AssertionError(f'Batch chart canvas missing. Page errors: {errors}') from error
+    await expect(stats.get_by_text('100', exact=True)).to_be_visible()
+    await expect(stats.get_by_text('60', exact=True)).to_be_visible()
+    await expect(stats.get_by_text('40', exact=True)).to_be_visible()
+    await expect(stats.get_by_text('78.00', exact=True)).to_be_visible()
+
+    async def select_lot():
+        box = await chart.bounding_box()
+        assert box is not None
+        await chart.click(position={'x': 54 + (box['width'] - 66) * 0.25, 'y': box['height'] * 0.7})
+        await expect(page.get_by_text('持仓批次', exact=True)).to_be_visible()
+
+    await select_lot()
+    await page.get_by_role('button', name='清空批次详情').click()
+    await expect(page.get_by_text('点击图中柱段查看详情')).to_be_visible()
+
+    await select_lot()
+    await page.locator('.batch-security-select').click()
+    await page.get_by_text('SZ.000001 另一个标的', exact=True).click()
+    await expect(page.get_by_label('另一个标的 批次剖面').locator('canvas').first).to_be_visible()
+    await expect(page.get_by_role('button', name='清空批次详情')).to_have_count(0)
+    assert not errors, errors
+
+
+async def main():
+    backend = os.environ.get('CODEYUN_BROWSER_TEST_API_BASE', BASE).rstrip('/')
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(channel='chrome', headless=True)
+        try:
+            page = await browser.new_page(viewport={'width': 1280, 'height': 850}, reduced_motion='reduce')
+            response = await page.request.get(backend + '/api/access/context')
+            assert response.ok
+            context = await response.json()
+            fixture = SyncFixture(context)
+            await fixture.attach(page)
+            await verify(page)
+            await page.close()
+
+            denied = await browser.new_page()
+            restricted = SyncFixture(context)
+            await restricted.attach(denied, allowed=False)
+            await denied.goto(BASE + PAGE, wait_until='commit')
+            await expect(denied.locator('[data-page-access=denied]')).to_be_visible(timeout=25000)
+            assert not restricted.calls
+        finally:
+            await browser.close()
+    print('Sync chart totals, click and clear, stock switching and access passed')
+
+
+if __name__ == '__main__':
+    asyncio.run(main())

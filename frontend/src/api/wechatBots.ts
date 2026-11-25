@@ -47,13 +47,13 @@ export interface GroupApplyResult {
   moved?: number
 }
 
-export async function listWechatBots(): Promise<WechatBotList> {
-  const response = await api.get<WechatBotList>('/wechat-bots')
+export async function listWechatBots(signal?: AbortSignal): Promise<WechatBotList> {
+  const response = await api.get<WechatBotList>('/wechat-bots', { signal })
   return response.data
 }
 
-export async function wechatTransportWarning(): Promise<string> {
-  const { data } = await api.get<{ findings: { code: string; detail: string }[] }>('/wechat-archive/agent/diagnostics')
+export async function wechatTransportWarning(signal?: AbortSignal): Promise<string> {
+  const { data } = await api.get<{ findings: { code: string; detail: string }[] }>('/wechat-archive/agent/diagnostics', { signal })
   const labels: Record<string, string> = {
     service_stopped: '机器人服务未运行，当前无法自动收发微信。',
     native_transport_unavailable: '微信进程不可用，当前无法实时收发。',
@@ -68,40 +68,40 @@ export async function wechatTransportWarning(): Promise<string> {
   return ''
 }
 
-export async function saveWechatBotGroupOrder(groups: string[]): Promise<void> {
-  await api.put('/wechat-bots/group-order', { groups })
+export async function saveWechatBotGroupOrder(groups: string[], signal?: AbortSignal): Promise<void> {
+  await api.put('/wechat-bots/group-order', { groups }, { signal })
 }
 
-export async function updateWechatBot(id: string, field: string, value: unknown): Promise<{ changed: boolean }> {
-  const response = await api.patch<{ changed: boolean }>(`/wechat-bots/${encodeURIComponent(id)}`, { field, value })
+export async function updateWechatBot(id: string, field: string, value: unknown, signal?: AbortSignal): Promise<{ changed: boolean }> {
+  const response = await api.patch<{ changed: boolean }>(`/wechat-bots/${encodeURIComponent(id)}`, { field, value }, { signal })
   return response.data
 }
 
-export async function saveWechatBotOrder(ids: string[]): Promise<void> {
-  await api.put('/wechat-bots/order', { ids })
+export async function saveWechatBotOrder(ids: string[], signal?: AbortSignal): Promise<void> {
+  await api.put('/wechat-bots/order', { ids }, { signal })
 }
 
-export async function downloadWechatBotsXlsx(): Promise<Blob> {
-  const response = await api.get<Blob>('/wechat-bots/xlsx', { responseType: 'blob' })
+export async function downloadWechatBotsXlsx(signal?: AbortSignal): Promise<Blob> {
+  const response = await api.get<Blob>('/wechat-bots/xlsx', { responseType: 'blob', signal })
   return response.data
 }
 
 /** 放入分组（group 为空即移出）；进组后跟组。 */
-export async function assignWechatBotGroup(ids: string[], group: string): Promise<GroupApplyResult> {
-  const response = await api.put<GroupApplyResult>('/wechat-bots/groups/members', { ids, group })
+export async function assignWechatBotGroup(ids: string[], group: string, signal?: AbortSignal): Promise<GroupApplyResult> {
+  const response = await api.put<GroupApplyResult>('/wechat-bots/groups/members', { ids, group }, { signal })
   return response.data
 }
 
 /** 组头批量覆盖全部适用成员；value 为 null 只清除组预设。 */
-export async function setWechatBotGroupSetting(group: string, field: GroupField, value: unknown): Promise<GroupApplyResult> {
-  const response = await api.put<GroupApplyResult>('/wechat-bots/groups/settings', { group, field, value })
+export async function setWechatBotGroupSetting(group: string, field: GroupField, value: unknown, signal?: AbortSignal): Promise<GroupApplyResult> {
+  const response = await api.put<GroupApplyResult>('/wechat-bots/groups/settings', { group, field, value }, { signal })
   return response.data
 }
 
-export async function renameWechatBotGroup(oldName: string, newName: string): Promise<void> {
-  await api.put('/wechat-bots/groups/rename', { old: oldName, new: newName })
+export async function renameWechatBotGroup(oldName: string, newName: string, signal?: AbortSignal): Promise<void> {
+  await api.put('/wechat-bots/groups/rename', { old: oldName, new: newName }, { signal })
 }
 
-export async function deleteWechatBotGroup(name: string): Promise<void> {
-  await api.delete('/wechat-bots/groups', { params: { name } })
+export async function deleteWechatBotGroup(name: string, signal?: AbortSignal): Promise<void> {
+  await api.delete('/wechat-bots/groups', { params: { name }, signal })
 }

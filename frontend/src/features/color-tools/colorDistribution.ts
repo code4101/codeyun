@@ -57,8 +57,9 @@ function reportProgress(
   })
 }
 
-async function yieldToMainThread(): Promise<void> {
+async function yieldToMainThread(signal?: AbortSignal): Promise<void> {
   await new Promise(resolve => setTimeout(resolve, 0))
+  signal?.throwIfAborted()
 }
 
 async function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
@@ -96,15 +97,18 @@ export async function analyzeImageColorDistribution(
     groupIds: ColorGroupId[]
     distanceMethod: DistanceMethod
     onProgress?: (progress: AnalysisProgress) => void
+    signal?: AbortSignal
   },
 ): Promise<ImageColorDistributionResult> {
-  const { groupIds, distanceMethod, onProgress } = options
+  const { groupIds, distanceMethod, onProgress, signal } = options
+  signal?.throwIfAborted()
   const palette = getPaletteForGroups(groupIds)
   if (!palette.length) {
     throw new Error('请至少选择一组标准色卡')
   }
 
   const image = await loadImageFromBlob(blob)
+  signal?.throwIfAborted()
   const width = image.naturalWidth || image.width
   const height = image.naturalHeight || image.height
 
@@ -141,7 +145,7 @@ export async function analyzeImageColorDistribution(
 
     if (pixelIndex > 0 && pixelIndex % 65536 === 0) {
       reportProgress(onProgress, 'counting', pixelIndex, totalPixels, '正在统计原图像素颜色')
-      await yieldToMainThread()
+      await yieldToMainThread(signal)
     }
   }
 
@@ -169,7 +173,7 @@ export async function analyzeImageColorDistribution(
 
     if (index > 0 && index % 512 === 0) {
       reportProgress(onProgress, 'matching', index, uniqueColorEntries.length, '正在把原图颜色映射到标准色空间')
-      await yieldToMainThread()
+      await yieldToMainThread(signal)
     }
   }
 
@@ -190,12 +194,13 @@ export async function analyzeImageColorDistribution(
 
     if (pixelIndex > 0 && pixelIndex % 65536 === 0) {
       reportProgress(onProgress, 'rendering', pixelIndex, totalPixels, '正在生成对齐后的颜色投影图')
-      await yieldToMainThread()
+      await yieldToMainThread(signal)
     }
   }
 
   context.putImageData(imageData, 0, 0)
   const projectedBlob = await canvasToBlob(canvas)
+  signal?.throwIfAborted()
 
   const rows = [...projectedColorCounts.values()]
     .sort((left, right) => right.count - left.count)

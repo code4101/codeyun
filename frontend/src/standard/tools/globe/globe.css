@@ -1,0 +1,29 @@
+/* 工作台是纵向 flex 容器；显式占满可用宽度，避免 auto 外边距使页面按内容收缩。 */
+.globe-page { box-sizing: border-box; width: 100%; min-width: 0; padding: 24px; max-width: 1680px; margin: 0 auto; }
+.globe-page .section-heading { margin-bottom: 14px; }
+.globe-page h2 { margin: 0; font-size: 18px; line-height: 1.25; color: #17243b; }
+.globe-page .globe-frame { position: relative; height: clamp(440px, calc(100dvh - 210px), 1000px); overflow: hidden; border: 1px solid #dae3ed; border-radius: 14px; background: radial-gradient(ellipse at center, #e0eaf4, #f5f8fc 75%); }
+.globe-page .map-canvas { position: absolute; inset: 0; }
+.globe-page .admin-source { position: absolute; left: 12px; bottom: 36px; font-size: 11px; background: #ffffffdc; padding: 3px 7px; border-radius: 4px; }
+.globe-page .admin-source a, .globe-page .region-info a { color: #467eae; }
+.globe-page .admin-source button { margin-left: 8px; border: 0; background: transparent; }
+.globe-page .region-info { margin-top: 20px; padding: 24px; border: 1px solid #dbe4ee; border-radius: 14px; }
+.globe-page .region-info p { color: #61728a; font-size: 13px; }
+.globe-page .region-info a { margin-right: 18px; font-size: 13px; }
+.globe-page .map-attribution { position: absolute; bottom: 10px; right: 10px; z-index: 2; font-size: 11px; color: #617487; }
+.globe-page .map-attribution summary { float: right; list-style: none; cursor: pointer; background: #ffffffdc; border-radius: 50%; width: 22px; height: 22px; text-align: center; line-height: 22px; font-size: 16px; }
+.globe-page .map-attribution summary::-webkit-details-marker { display: none; }
+.globe-page .map-attribution div { margin-right: 28px; padding: 4px 8px; border-radius: 5px; background: #fffffff2; max-width: min(360px, 65vw); }
+.globe-page .map-attribution a { color: inherit; }
+.globe-page .map-toolbar { position: absolute; top: 16px; left: 16px; display: flex; gap: 8px; }
+.globe-page .projection-switch { padding: 4px; background: #ffffffed; border: 1px solid #dbe3ec; border-radius: 8px; box-shadow: 0 2px 8px #263d5510; }
+.globe-page button { font: inherit; font-size: 13px; cursor: pointer; color: #52647b; }
+.globe-page .projection-switch button { border: 0; background: transparent; border-radius: 5px; padding: 7px 16px; }
+.globe-page .projection-switch button.active { background: #e8f1ff; color: #1767cf; }
+.globe-page button:focus-visible { outline: 2px solid #3984e5; outline-offset: 2px; }
+.globe-page .map-status { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 12px; padding: 14px 18px; background: #fffffff2; border: 1px solid #dbe3ec; border-radius: 10px; font-size: 13px; color: #52647b; max-width: 85%; }
+.globe-page .map-status button { flex-shrink: 0; border: 0; background: #e8f1ff; border-radius: 5px; padding: 6px 12px; color: #1767cf; }
+@media (max-width: 640px) {
+  .globe-page { padding: 14px; }
+  .globe-page .globe-frame { height: max(440px, calc(100dvh - 185px)); }
+}

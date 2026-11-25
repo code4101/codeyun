@@ -47,6 +47,14 @@ def list_accounts(session: Session):
     return session.exec(statement).all()
 
 
+def read_account_password(user_id: int, session: Session) -> str:
+    """Read a single account's password after the caller authorizes disclosure."""
+    user = session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="账号不存在")
+    return user.password_plain
+
+
 def create_account(
     payload: CreateAccountRequest,
     session: Session,

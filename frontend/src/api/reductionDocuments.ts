@@ -157,35 +157,35 @@ const normalizeReductionDetail = (raw: ReductionDocumentDetailResponse): Reducti
   latest_run: raw.latest_run ? normalizeReductionRun(raw.latest_run) : null,
 })
 
-export async function fetchReductionDocuments() {
-  const response = await api.get<{ items: ReductionDocumentRead[] }>('/reduction-documents')
+export async function fetchReductionDocuments(signal?: AbortSignal) {
+  const response = await api.get<{ items: ReductionDocumentRead[] }>('/reduction-documents', { signal })
   return response.data.items.map(normalizeReductionDocument)
 }
 
-export async function uploadReductionDocument(file: File) {
+export async function uploadReductionDocument(file: File, signal?: AbortSignal) {
   const formData = new FormData()
   formData.append('file', file)
   const response = await api.post<ReductionDocumentRead>(
     '/reduction-documents/upload',
     formData,
     {
-      timeout: DOCUMENT_REDUCTION_TIMEOUT_MS,
+      timeout: DOCUMENT_REDUCTION_TIMEOUT_MS, signal,
     },
   )
   return normalizeReductionDocument(response.data)
 }
 
-export async function fetchReductionDocumentDetail(documentId: number | string) {
-  const response = await api.get<ReductionDocumentDetailResponse>(`/reduction-documents/${documentId}`)
+export async function fetchReductionDocumentDetail(documentId: number | string, signal?: AbortSignal) {
+  const response = await api.get<ReductionDocumentDetailResponse>(`/reduction-documents/${documentId}`, { signal })
   return normalizeReductionDetail(response.data)
 }
 
-export async function indexReductionDocument(documentId: number | string, payload: ReductionDocumentIndexRequest) {
+export async function indexReductionDocument(documentId: number | string, payload: ReductionDocumentIndexRequest, signal?: AbortSignal) {
   const response = await api.post<ReductionDocumentIndexResponse>(
     `/reduction-documents/${documentId}/index`,
     payload,
     {
-      timeout: DOCUMENT_REDUCTION_TIMEOUT_MS,
+      timeout: DOCUMENT_REDUCTION_TIMEOUT_MS, signal,
     },
   )
   return {
@@ -195,12 +195,12 @@ export async function indexReductionDocument(documentId: number | string, payloa
   }
 }
 
-export async function queryReductionDocument(documentId: number | string, payload: ReductionDocumentQueryRequest) {
+export async function queryReductionDocument(documentId: number | string, payload: ReductionDocumentQueryRequest, signal?: AbortSignal) {
   const response = await api.post<ReductionDocumentQueryResponse>(
     `/reduction-documents/${documentId}/query`,
     payload,
     {
-      timeout: DOCUMENT_REDUCTION_TIMEOUT_MS,
+      timeout: DOCUMENT_REDUCTION_TIMEOUT_MS, signal,
     },
   )
   return {
@@ -209,8 +209,8 @@ export async function queryReductionDocument(documentId: number | string, payloa
   }
 }
 
-export async function deleteReductionDocument(documentId: number | string) {
-  const response = await api.delete<ReductionDocumentDeleteResponse>(`/reduction-documents/${documentId}`)
+export async function deleteReductionDocument(documentId: number | string, signal?: AbortSignal) {
+  const response = await api.delete<ReductionDocumentDeleteResponse>(`/reduction-documents/${documentId}`, { signal })
   return {
     ...response.data,
     document_id: normalizeNumericId(response.data.document_id),

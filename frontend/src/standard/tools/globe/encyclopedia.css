@@ -1,0 +1,5 @@
+.encyclopedia { margin: 16px 0; }
+.encyclopedia .extract { font-size: 13px; line-height: 1.8; white-space: pre-line; margin: 0 0 10px; color: #263e5a; }
+.encyclopedia-links { display: flex; gap: 16px; font-size: 12px; }
+.encyclopedia .muted { margin-top: 14px; font-size: 11px; line-height: 1.7; color: #8290a2; }
+.encyclopedia a { color: #467eae; }

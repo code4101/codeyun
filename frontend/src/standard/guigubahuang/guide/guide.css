@@ -1,0 +1,234 @@
+.guigubahuang-guide {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  color: #2c3135;
+  background: #f6f7f5;
+}
+
+.guigubahuang-guide > .catalog-viewport-content { padding: 16px 20px 24px; }
+
+.guigubahuang-guide .page-head,
+.guigubahuang-guide .filter-row,
+.guigubahuang-guide .preview-line,
+.guigubahuang-guide .soul-row,
+.guigubahuang-guide .shrine-detail header {
+  display: flex;
+  align-items: center;
+}
+
+.guigubahuang-guide .page-head {
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.guigubahuang-guide h1,
+.guigubahuang-guide h2,
+.guigubahuang-guide h3,
+.guigubahuang-guide p {
+  margin: 0;
+}
+
+.guigubahuang-guide h1 { font-size: 22px; }
+.guigubahuang-guide h2 { font-size: 16px; }
+.guigubahuang-guide h3 { font-size: 17px; }
+
+.guigubahuang-guide .page-head p,
+.guigubahuang-guide .shrine-detail header span {
+  margin-top: 4px;
+  color: #71787c;
+  font-size: 13px;
+}
+
+.guigubahuang-guide .guide-tabs { display: flex; gap: 4px; }
+.guigubahuang-guide :is(.guide-tabs button, select, input[type=search], [role=alert] button) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 3px 8px;
+  border: 1px solid #cbd3d0;
+  border-radius: 4px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+.guigubahuang-guide .guide-tabs button[aria-pressed=true] { background: #e5f1e9; border-color: #9dbfab; color: #225c42; }
+.guigubahuang-guide .guide-row-button { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.guigubahuang-guide [role=alert] { color: #a51823; }
+
+.guigubahuang-guide .rule-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-bottom: 14px;
+  color: #626a6f;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.guigubahuang-guide .rule-strip span::before {
+  content: '·';
+  margin-right: 6px;
+  color: #9aa19e;
+}
+
+.guigubahuang-guide .planner-section,
+.guigubahuang-guide .atlas-section,
+.guigubahuang-guide .shrine-section {
+  margin-top: 14px;
+}
+
+.guigubahuang-guide .planner-section h2,
+.guigubahuang-guide .atlas-section h2 {
+  margin-bottom: 9px;
+}
+
+.guigubahuang-guide .soul-rows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 18px;
+}
+
+.guigubahuang-guide .soul-row { gap: 6px; }
+.guigubahuang-guide .soul-row strong { width: 54px; font-size: 13px; }
+.guigubahuang-guide .soul-row select { width: 98px; }
+
+.guigubahuang-guide .preview-line {
+  flex-wrap: wrap;
+  gap: 5px 16px;
+  margin-top: 10px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border-left: 3px solid #c96044;
+  background: #fff;
+  color: #535b60;
+  font-size: 13px;
+}
+
+.guigubahuang-guide .domain-result { display: inline-flex; gap: 8px; }
+.guigubahuang-guide .domain-result b { color: #a64331; }
+
+.guigubahuang-guide .attribute-layout,
+.guigubahuang-guide .shrine-layout {
+  display: grid;
+  grid-template-columns: max-content minmax(320px, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.guigubahuang-guide .table-scroll {
+  max-width: 100%;
+  overflow: auto;
+}
+
+.guigubahuang-guide table {
+  width: max-content;
+  max-width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  font-size: 13px;
+}
+
+.guigubahuang-guide th,
+.guigubahuang-guide td {
+  padding: 8px 12px;
+  border-bottom: 1px solid #e5e8e5;
+  text-align: left;
+  vertical-align: top;
+}
+
+.guigubahuang-guide th {
+  color: #596166;
+  background: #edf0ed;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.guigubahuang-guide tbody tr { cursor: pointer; }
+.guigubahuang-guide tbody tr:hover,
+.guigubahuang-guide tbody tr.selected { background: #f3f7f1; }
+.guigubahuang-guide tbody tr.selected { box-shadow: inset 3px 0 #618b55; }
+
+.guigubahuang-guide .attribute-table td:first-child { font-weight: 650; white-space: nowrap; }
+.guigubahuang-guide .attribute-table td:nth-child(2) { white-space: nowrap; }
+.guigubahuang-guide .attribute-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 50%;
+  vertical-align: 1px;
+}
+
+.guigubahuang-guide .domain-detail,
+.guigubahuang-guide .shrine-detail {
+  min-width: 0;
+  padding: 13px 15px;
+  border: 1px solid #e0e4df;
+  background: #fff;
+}
+
+.guigubahuang-guide .domain-detail ol {
+  display: grid;
+  gap: 9px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guigubahuang-guide .domain-detail li {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 8px;
+  line-height: 1.65;
+}
+
+.guigubahuang-guide .domain-detail li b { color: #666d71; }
+.guigubahuang-guide .filter-row { gap: 8px; margin-bottom: 10px; }
+.guigubahuang-guide .filter-row .search-input { width: 310px; }
+.guigubahuang-guide .filter-row select { width: 132px; }
+.guigubahuang-guide .shrine-list { max-height: 415px; }
+.guigubahuang-guide .shrine-list table { min-width: 540px; }
+.guigubahuang-guide .shrine-list td { white-space: nowrap; }
+
+.guigubahuang-guide .shrine-detail header {
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.guigubahuang-guide .shrine-detail dl {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+  margin: 13px 0;
+  line-height: 1.65;
+}
+
+.guigubahuang-guide .shrine-detail dt { color: #697176; font-weight: 600; }
+.guigubahuang-guide .shrine-detail dd { margin: 0; }
+.guigubahuang-guide .reward-table { width: 100%; }
+.guigubahuang-guide .reward-table td:first-child { min-width: 120px; font-weight: 650; }
+.guigubahuang-guide .reward-table td:nth-child(2) { text-align: center; white-space: nowrap; }
+.guigubahuang-guide .reward-table td:last-child { line-height: 1.65; }
+
+@media (max-width: 960px) {
+  .guigubahuang-guide .attribute-layout,
+  .guigubahuang-guide .shrine-layout { grid-template-columns: minmax(0, 1fr); }
+  .guigubahuang-guide .attribute-table,
+  .guigubahuang-guide .shrine-list table { width: 100%; }
+  .guigubahuang-guide .shrine-list { max-height: 330px; }
+}
+
+@media (max-width: 720px) {
+  .guigubahuang-guide > .catalog-viewport-content { padding: 13px; }
+  .guigubahuang-guide .page-head { align-items: flex-start; flex-direction: column; }
+  .guigubahuang-guide .soul-rows { display: grid; }
+  .guigubahuang-guide .soul-row strong { flex: none; }
+  .guigubahuang-guide .soul-row select { flex: 1; width: 0; }
+  .guigubahuang-guide .filter-row { align-items: stretch; flex-wrap: wrap; }
+  .guigubahuang-guide .filter-row .search-input { width: 100%; }
+  .guigubahuang-guide .filter-row select { flex: 1; min-width: 125px; }
+}

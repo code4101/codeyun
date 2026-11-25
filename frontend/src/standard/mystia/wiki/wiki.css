@@ -1,0 +1,444 @@
+.mystia-wiki-page {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: #202124;
+}
+
+.mystia-wiki-page .wiki-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mystia-wiki-page .wiki-search {
+  width: 300px;
+}
+
+.mystia-wiki-page .wiki-kinds { display: flex; flex-wrap: wrap; gap: 4px; }
+.mystia-wiki-page :is(.wiki-kinds button, .wiki-search, [role=alert] button) {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 3px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+.mystia-wiki-page .wiki-kinds button[aria-pressed=true] { background: #eaf2ff; border-color: #9fbce8; color: #144186; }
+.mystia-wiki-page .wiki-row-button { padding: 0; border: 0; color: inherit; font: inherit; text-align: left; background: transparent; cursor: pointer; }
+.mystia-wiki-page .wiki-body.is-resizing { user-select: none; }
+.mystia-wiki-page .wiki-list [role=alert] { margin: 12px; }
+
+
+.mystia-wiki-page .wiki-body {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.mystia-wiki-page .wiki-list {
+  flex: none;
+  max-width: 100%;
+  overflow: auto;
+  border: 1px solid #d8dde6;
+  border-radius: 6px;
+}
+
+.mystia-wiki-page .wiki-pagination {
+  flex: none;
+  padding: 8px 0 0;
+}
+
+.mystia-wiki-page .wiki-pagination .react-standard-pagination { justify-content: flex-start; }
+
+.mystia-wiki-page table {
+  border-collapse: collapse;
+  width: 100%;
+  background: white;
+}
+
+.mystia-wiki-page col.thumb-col {
+  width: 54px;
+}
+
+.mystia-wiki-page col.data-col {
+  width: 1%;
+}
+
+.mystia-wiki-page col.fill-col {
+  width: auto;
+}
+
+.mystia-wiki-page th,
+.mystia-wiki-page td {
+  padding: 7px 10px;
+  border-bottom: 1px solid #edf0f4;
+  text-align: left;
+  font-size: 13px;
+  vertical-align: middle;
+}
+
+.mystia-wiki-page th:not(.fill-cell),
+.mystia-wiki-page td:not(.fill-cell) {
+  white-space: nowrap;
+}
+
+.mystia-wiki-page th {
+  position: sticky;
+  top: 0;
+  background: #f7f8fa;
+  z-index: 1;
+  font-weight: 600;
+}
+
+.mystia-wiki-page .sort-button {
+  border: 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mystia-wiki-page .sort-button.active {
+  color: #2563eb;
+}
+
+.mystia-wiki-page .sort-mark {
+  min-width: 14px;
+  color: #64748b;
+  font-size: 12px;
+  text-align: center;
+}
+
+.mystia-wiki-page .sort-button.active .sort-mark {
+  color: #2563eb;
+}
+
+.mystia-wiki-page tbody tr {
+  cursor: pointer;
+}
+
+.mystia-wiki-page tbody tr:hover,
+.mystia-wiki-page tbody tr.selected {
+  background: #eef5ff;
+}
+
+.mystia-wiki-page .thumb-head,
+.mystia-wiki-page .thumb-cell {
+  width: 48px;
+}
+
+.mystia-wiki-page .thumb-cell img {
+  display: block;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.mystia-wiki-page .audio-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  background: #eef2f7;
+  color: #475569;
+}
+
+.mystia-wiki-page .mono {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: #4b5563;
+  white-space: nowrap;
+}
+
+.mystia-wiki-page .name-cell {
+  font-weight: 600;
+}
+
+.mystia-wiki-page .tag-cell {
+  max-width: 420px;
+  color: #4b5563;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mystia-wiki-page .cooker-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.mystia-wiki-page .cooker-cell img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  flex: 0 0 auto;
+}
+
+.mystia-wiki-page .fill-cell {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.mystia-wiki-page .wiki-resizer {
+  touch-action: none;
+  flex: none;
+  height: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.mystia-wiki-page .wiki-resizer span {
+  width: 48px;
+  height: 4px;
+  border-top: 1px solid #d8dde6;
+  border-bottom: 1px solid #d8dde6;
+}
+
+.mystia-wiki-page .wiki-resizer:hover,
+.mystia-wiki-page .wiki-body.is-resizing .wiki-resizer {
+  background: #f5f9ff;
+}
+
+.mystia-wiki-page .wiki-resizer:hover span,
+.mystia-wiki-page .wiki-body.is-resizing .wiki-resizer span {
+  border-color: #409eff;
+}
+
+.mystia-wiki-page .wiki-detail {
+  border-top: 1px solid #d8dde6;
+  padding-top: 14px;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.mystia-wiki-page .detail-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.mystia-wiki-page .detail-title h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.35;
+}
+
+.mystia-wiki-page .asset-preview {
+  margin-top: 12px;
+  display: inline-flex;
+  max-width: 100%;
+  padding: 8px;
+  align-items: center;
+  justify-content: center;
+  background:
+    linear-gradient(45deg, #f1f5f9 25%, transparent 25%),
+    linear-gradient(-45deg, #f1f5f9 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #f1f5f9 75%),
+    linear-gradient(-45deg, transparent 75%, #f1f5f9 75%);
+  background-color: #fff;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  background-size: 16px 16px;
+  border: 1px solid #d8dde6;
+  border-radius: 4px;
+  overflow: auto;
+}
+
+.mystia-wiki-page .asset-preview img {
+  display: block;
+  max-width: min(100%, 640px);
+  max-height: 520px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.mystia-wiki-page .asset-pair {
+  margin-top: 10px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.mystia-wiki-page .asset-pair img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  border: 1px solid #e5e7eb;
+  border-radius: 4px;
+  background: white;
+}
+
+.mystia-wiki-page .portrait-gallery {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.mystia-wiki-page .portrait-gallery figure {
+  margin: 0;
+  width: 118px;
+}
+
+.mystia-wiki-page .portrait-gallery img {
+  display: block;
+  width: 118px;
+  height: 150px;
+  object-fit: contain;
+  object-position: center bottom;
+  image-rendering: pixelated;
+  border: 1px solid #d8dde6;
+  border-radius: 4px;
+  background:
+    linear-gradient(45deg, #f1f5f9 25%, transparent 25%),
+    linear-gradient(-45deg, #f1f5f9 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #f1f5f9 75%),
+    linear-gradient(-45deg, transparent 75%, #f1f5f9 75%);
+  background-color: #fff;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  background-size: 16px 16px;
+}
+
+.mystia-wiki-page .portrait-gallery figcaption {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mystia-wiki-page .audio-player {
+  width: min(420px, 100%);
+  margin-top: 12px;
+}
+
+.mystia-wiki-page .description-group {
+  margin: 10px 0 14px;
+}
+
+.mystia-wiki-page .description {
+  margin: 0 0 10px;
+  line-height: 1.7;
+  color: #374151;
+  white-space: pre-line;
+}
+
+.mystia-wiki-page .spawn-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.mystia-wiki-page .spell-section {
+  margin-top: 12px;
+}
+
+.mystia-wiki-page .spell-section h3,
+.mystia-wiki-page .spawn-section h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.mystia-wiki-page .spell-table,
+.mystia-wiki-page .spawn-table {
+  width: max-content;
+  max-width: 100%;
+  border: 1px solid #e5e7eb;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.mystia-wiki-page .spell-table th,
+.mystia-wiki-page .spell-table td,
+.mystia-wiki-page .spawn-table th,
+.mystia-wiki-page .spawn-table td {
+  padding: 6px 10px;
+}
+
+.mystia-wiki-page .spell-description {
+  min-width: 260px;
+  max-width: 760px;
+  white-space: pre-line;
+  line-height: 1.6;
+  color: #374151;
+}
+
+.mystia-wiki-page .line-list {
+  margin: 0;
+  padding-left: 24px;
+  max-width: 900px;
+  line-height: 1.7;
+  color: #374151;
+}
+
+.mystia-wiki-page .line-dl {
+  max-width: 980px;
+}
+
+.mystia-wiki-page .line-dl dd {
+  line-height: 1.6;
+}
+
+.mystia-wiki-page .spawn-thumb {
+  width: 42px;
+}
+
+.mystia-wiki-page .spawn-thumb img {
+  display: block;
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.mystia-wiki-page dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 14px;
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+
+.mystia-wiki-page dt {
+  color: #6b7280;
+}
+
+.mystia-wiki-page dd {
+  margin: 0;
+  color: #202124;
+  word-break: break-word;
+  white-space: pre-line;
+}
+
+@media (max-width: 900px) {
+  .mystia-wiki-page .wiki-list {
+    min-height: 160px;
+  }
+}

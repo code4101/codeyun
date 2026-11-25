@@ -1,0 +1,14 @@
+.country-info { margin-top: 20px; width: 100%; min-width: 0; box-sizing: border-box; padding: 24px; border: 1px solid #dbe4ee; border-radius: 14px; background: #fff; color: #263e5a; overflow-wrap: anywhere; }
+.country-info header { display: flex; align-items: center; gap: 14px; padding-right: 16px; }
+.country-info img { object-fit: contain; flex-shrink: 0; filter: drop-shadow(0 1px 2px #0002); }
+.country-info h2 { margin: 0; font-size: 20px; }
+.country-info .english { margin: 4px 0 0; color: #7b8998; font-size: 12px; }
+.country-info .summary { margin: 16px 0; font-size: 13px; line-height: 1.8; }
+.country-info dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 0 24px; }
+.country-info dl > div { padding: 9px 0; border-top: 1px solid #edf1f5; }
+.country-info dt { font-size: 12px; color: #748399; }
+.country-info dd { margin: 5px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+.country-info small { font-size: inherit; }
+.country-info footer, .country-info .muted { margin-top: 14px; font-size: 11px; line-height: 1.7; color: #8290a2; }
+.country-info a { color: #467eae; }
+@media (max-width: 640px) { .country-info { padding: 16px; } }

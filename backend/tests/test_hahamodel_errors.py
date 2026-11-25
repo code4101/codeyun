@@ -189,7 +189,7 @@ def test_usage_api_exposes_two_distinct_measures(monkeypatch):
     from backend.api.routes.codex import codex_setup as api
     app = FastAPI()
     app.include_router(api.router, prefix='/api/codex-setup')
-    app.dependency_overrides[api.get_optional_current_user_from_token] = lambda: SimpleNamespace(is_superuser=True)
+    app.dependency_overrides[api.get_optional_current_user_from_token] = lambda: SimpleNamespace(is_active=True, is_superuser=True)
     monkeypatch.setattr(api, 'load_hahamodel_snapshot', lambda: {
         'payload': {'available': True, 'source': 'account'}, 'observed_at': END.isoformat()})
     monkeypatch.setattr(errors, 'read_hahamodel_errors', lambda: {

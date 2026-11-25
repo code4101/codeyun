@@ -45,11 +45,11 @@ export interface CodexSetupSwitchResult {
 
 const CODEX_SETUP_SWITCH_TIMEOUT_MS = 5 * 60 * 1000
 
-export async function fetchOpenAiApiCredits(refresh = false): Promise<OpenAiApiCredits> {
+export async function fetchOpenAiApiCredits(refresh = false, signal?: AbortSignal): Promise<OpenAiApiCredits> {
   const path = '/codex-setup/openai-api-credits'
   return refresh
-    ? (await api.post<OpenAiApiCredits>(`${path}/refresh`, {}, { timeout: 90_000 })).data
-    : readSetup<OpenAiApiCredits>(path)
+    ? (await api.post<OpenAiApiCredits>(`${path}/refresh`, {}, { timeout: 90_000, signal })).data
+    : readSetup<OpenAiApiCredits>(path, undefined, signal)
 }
 const CODEX_QUOTA_TIMEOUT_MS = 60 * 1000
 
@@ -59,20 +59,35 @@ export interface OriginCoderBalance {
   error?: string
 }
 
-export async function fetchOriginCoderBalance(refresh = false) {
+export async function fetchOriginCoderBalance(refresh = false, signal?: AbortSignal) {
   const path = '/codex-setup/origincoder-balance'
   return refresh
-    ? (await api.post<OriginCoderBalance>(`${path}/refresh`, {}, { timeout: CODEX_QUOTA_TIMEOUT_MS })).data
-    : readSetup<OriginCoderBalance>(path)
+    ? (await api.post<OriginCoderBalance>(`${path}/refresh`, {}, { timeout: CODEX_QUOTA_TIMEOUT_MS, signal })).data
+    : readSetup<OriginCoderBalance>(path, undefined, signal)
+}
+
+function waitForSetupRetry(delay: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    signal?.throwIfAborted()
+    function cancel() {
+      clearTimeout(timer)
+      reject(signal?.reason)
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', cancel)
+      resolve()
+    }, delay)
+    signal?.addEventListener('abort', cancel, { once: true })
+  })
 }
 
 // The local backend briefly goes offline during a supervised reload. Retry only
 // reads so opening this page during that gap recovers without repeating writes.
-async function readSetup<T>(path: string, timeout?: number) {
+async function readSetup<T>(path: string, timeout?: number, signal?: AbortSignal) {
   const delays = [1000, 3000, 8000, 15000]
   for (let attempt = 0; ; attempt++) {
     try {
-      const response = await api.get<T>(path, { timeout })
+      const response = await api.get<T>(path, { timeout, signal })
       return response.data
     } catch (error) {
       const transient = isAxiosError(error) && (
@@ -80,41 +95,41 @@ async function readSetup<T>(path: string, timeout?: number) {
         || (!error.response && ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error.code ?? ''))
       )
       if (!transient || attempt >= delays.length) throw error
-      await new Promise(resolve => setTimeout(resolve, delays[attempt]))
+      await waitForSetupRetry(delays[attempt], signal)
     }
   }
 }
 
-export async function fetchCodexSetupStatus() {
-  return readSetup<CodexSetupStatus>('/codex-setup/status')
+export async function fetchCodexSetupStatus(signal?: AbortSignal) {
+  return readSetup<CodexSetupStatus>('/codex-setup/status', undefined, signal)
 }
 
-export async function fetchCodexQuota() {
-  return readSetup<CodexQuotaResponse>('/codex-setup/quota', CODEX_QUOTA_TIMEOUT_MS)
+export async function fetchCodexQuota(signal?: AbortSignal) {
+  return readSetup<CodexQuotaResponse>('/codex-setup/quota', CODEX_QUOTA_TIMEOUT_MS, signal)
 }
 
-export async function fetchOpenCodeUsage() {
-  return readSetup<OpenCodeUsageResponse>('/codex-setup/opencode-usage', CODEX_QUOTA_TIMEOUT_MS)
+export async function fetchOpenCodeUsage(signal?: AbortSignal) {
+  return readSetup<OpenCodeUsageResponse>('/codex-setup/opencode-usage', CODEX_QUOTA_TIMEOUT_MS, signal)
 }
 
-export async function fetchDeepSeekBalance() {
-  return readSetup<DeepSeekBalanceResponse>('/codex-setup/deepseek-balance', CODEX_QUOTA_TIMEOUT_MS)
+export async function fetchDeepSeekBalance(signal?: AbortSignal) {
+  return readSetup<DeepSeekBalanceResponse>('/codex-setup/deepseek-balance', CODEX_QUOTA_TIMEOUT_MS, signal)
 }
 
-export async function refreshDeepSeekBalance() {
+export async function refreshDeepSeekBalance(signal?: AbortSignal) {
   const response = await api.post<DeepSeekBalanceResponse>(
     '/codex-setup/deepseek-balance/refresh',
     {},
-    { timeout: CODEX_QUOTA_TIMEOUT_MS },
+    { timeout: CODEX_QUOTA_TIMEOUT_MS, signal },
   )
   return response.data
 }
 
-export async function refreshOpenCodeUsage() {
+export async function refreshOpenCodeUsage(signal?: AbortSignal) {
   const response = await api.post<OpenCodeUsageResponse>(
     '/codex-setup/opencode-usage/refresh',
     {},
-    { timeout: CODEX_QUOTA_TIMEOUT_MS },
+    { timeout: CODEX_QUOTA_TIMEOUT_MS, signal },
   )
   return response.data
 }
@@ -132,20 +147,20 @@ export async function refreshHahaModelUsage() {
   return response.data
 }
 
-export async function refreshCodexQuota() {
+export async function refreshCodexQuota(signal?: AbortSignal) {
   const response = await api.post<CodexQuotaResponse>(
     '/codex-setup/quota/refresh',
     {},
-    { timeout: CODEX_QUOTA_TIMEOUT_MS },
+    { timeout: CODEX_QUOTA_TIMEOUT_MS, signal },
   )
   return response.data
 }
 
-export async function switchCodexSetup(provider: string, model?: string, apiKey?: string) {
+export async function switchCodexSetup(provider: string, model?: string, apiKey?: string, signal?: AbortSignal) {
   const response = await api.post<CodexSetupSwitchResult>(
     '/codex-setup/switch',
     { provider, model: model ?? null, api_key: apiKey ?? null },
-    { timeout: CODEX_SETUP_SWITCH_TIMEOUT_MS },
+    { timeout: CODEX_SETUP_SWITCH_TIMEOUT_MS, signal },
   )
   return response.data
 }

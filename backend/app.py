@@ -114,10 +114,12 @@ async def lifespan(app: FastAPI):
     try:
         if not settings.is_test:
             from backend.core.runtime.exchange_rate_projection import ensure_exchange_rate_projection
+            from backend.core.runtime.mystia_catalog_projection import ensure_mystia_catalog_projection
             from backend.core.runtime.volcano_catalog_projection import ensure_volcano_catalog_projection
             projections = {
                 'exchange-rates': ensure_exchange_rate_projection,
                 'volcano-catalog': ensure_volcano_catalog_projection,
+                'mystia-catalog': ensure_mystia_catalog_projection,
             }
             results = await asyncio.gather(*(asyncio.to_thread(ensure) for ensure in projections.values()))
             for service, result in zip(projections, results):
@@ -127,8 +129,13 @@ async def lifespan(app: FastAPI):
     finally:
         if not settings.is_test:
             from backend.core.runtime.exchange_rate_projection import stop_exchange_rate_projection
+            from backend.core.runtime.mystia_catalog_projection import stop_mystia_catalog_projection
             from backend.core.runtime.volcano_catalog_projection import stop_volcano_catalog_projection
-            await asyncio.gather(asyncio.to_thread(stop_exchange_rate_projection), asyncio.to_thread(stop_volcano_catalog_projection))
+            await asyncio.gather(
+                asyncio.to_thread(stop_exchange_rate_projection),
+                asyncio.to_thread(stop_volcano_catalog_projection),
+                asyncio.to_thread(stop_mystia_catalog_projection),
+            )
         for background in (task_pool_supervisor, graph_agent_scheduler, todo_scheduler):
             if background:
                 background.cancel()

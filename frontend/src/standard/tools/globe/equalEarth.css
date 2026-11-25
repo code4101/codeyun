@@ -1,0 +1,16 @@
+.equal-earth { position: absolute; inset: 0; background: #f6f9fc; }
+.equal-earth svg { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.equal-earth svg:active { cursor: grabbing; }
+.equal-earth svg:focus-visible { outline: 2px solid #3984e5; outline-offset: -3px; }
+.equal-earth .country { fill: #e9eddf; stroke: #839b98; stroke-width: .55; }
+.equal-earth .country { cursor: pointer; }
+.equal-earth .country.hovered { fill: #cfe3da; }
+.equal-earth .country.selected { fill: #a6cebf; stroke: #377b69; stroke-width: 1.2; }
+/* SVG focus must follow the geography instead of drawing a rectangular bounding box. */
+.equal-earth .country:focus, .equal-earth .admin-region:focus { outline: none; box-shadow: none; }
+.equal-earth .country:focus-visible, .equal-earth .admin-region:focus-visible { stroke: #1767cf; stroke-width: 2; }
+.equal-earth .labels { pointer-events: none; font: 12px 'Microsoft YaHei', sans-serif; fill: #354f5c; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #f8faf3; stroke-width: 3px; stroke-linejoin: round; }
+.equal-earth .map-caption, .equal-earth .attribution { position: absolute; bottom: 10px; font-size: 12px; background: #ffffffdc; color: #617487; padding: 3px 7px; border-radius: 4px; }
+.equal-earth .map-caption { left: 10px; pointer-events: none; }
+.equal-earth .attribution { right: 10px; }
+.equal-earth a { color: inherit; }

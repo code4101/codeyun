@@ -66,3 +66,22 @@
 - `/zaohua/alchemy` 已迁移到 React。丹药归纳表、明细、丹炉选择和阴阳炉盘共用现有数据接口及布局。保留旧版求解缓存与药材禁用设置，切换丹方或丹炉会取消在途请求，求解算法继续由 Python 维护。
 - `/zaohua/pasture` 已迁移到 React，造化仙缘的页面入口均完成切换。洞天布局继续由 Python 求解，TypeScript Web Worker 负责种植分配。旧方案和设置可直接读取，切换配置会取消在途求解。
 - `/volcano-princess/audio` 与 `/volcano-princess/theater` 已迁移到 React，共用可取消的目录请求和滚动容器。音频筛选和对象深链接、试听、分栏高度，及剧院视图深链接均沿用现有契约。媒体继续由原 Python API 提供。
+- 音频列表、元数据、详情和剧院目录由 TypeScript 服务生成。同源路由和媒体分段响应沿用 Python，目录与媒体共用对应图鉴的访问权限。与汇率共用候选进程换版机制，候选校验失败时保留已运行的版本，服务不可用时由 Python 供应原响应。
+- `/guigubahuang/guide` 和 `/mystia/wiki` 已迁移到 React。道魂预览、仙祠筛选、素材预览和图鉴分页保留原有行为，旧道魂设置和分栏高度可直接读取。目录页共用可取消请求、分栏高度和滚动留白组件。
+- `/tools/body-map` 已迁移到 React。3D 查看器和旧版 2D 标注分别按需加载。2D 沿用原浏览器标注及 SVG 导出，3D 沿用原模型、PNG 导出及完整体表的会话确认流程。
+- `/tools/globe` 及旧入口 `/tools/world-clock` 已迁移到 React。世界时钟、MapLibre 球面和平面投影各自加载。行政区 Worker 沿用按视野细分，手势结束后的空闲调度有等待上限。地图显示偏好保留原键。
+- `/tools/open-score-study` 已迁移到 React。TypeScript 负责分轨试听、调音和播放调度，切换曲目会取消在途请求并释放音频资源。曲库来源和 MIDI 解析仍由 Python 接口提供。
+- `/about-author` 已迁移到 React。履历、私有图片与旧日期继续沿用 Python 接口，正文编辑使用共享 Plate 运行时并按需加载。履历与 LaTeX 档案都在管理员会话内挂载，退出时取消请求并释放图片。
+- `/pokemon-tcg/catalog` 已迁移到 React。筛选和分页沿用现有查询，切换条件时取消旧请求，卡墙复用原高度偏好。Python 继续提供数据库图鉴、旧快照回退和卡图。`/dsp/calculator` 已移除 Vue 外壳，继续嵌入已有 React 计算器。
+- `/tools/color-tools` 已迁移到 React。沿用 HEX、VBA 换算与配色存储，标准选色器共用原色板和解析规则。图片分析在浏览器内按需加载，换图或清空可中止在途分析。
+- `/tools/ai-portal` 已迁移到 React。浏览器继续读取原站点列表及打开方式，切换站点或打开方式时卸载旧 iframe。已知限制嵌入的站点默认提供新窗口入口。
+- `/tools/ai-reduction` 已迁移到 React。模型选择和旧 Pinia 页面复用 TypeScript 模型规则，目录与模型配置在权限确认后并行加载。切换文档会取消旧详情轮询，退出账号会卸载私有工作区。Python 保持文档鉴权、归纳与检索。
+- `/api/mystia/catalog` 及分类查询由 TypeScript 提供，复用宿主的候选检查和换版机制。图鉴导出变化后按文件版本读新快照，服务不可用时回退 Python。素材接口及公开访问契约沿用原路径。
+- `/cluster/services` 已迁移到 React。设备深链接、OCR 状态和按需加载的文档沿用现有接口。切换设备或账号时取消在途请求并清理 Token 明文，Python 继续管理 OCR 实例、跨设备转发和 Token 权限。
+- `/system/storage` 已迁移到 React。资源分析和维护治理按需加载，图片优化确认与当前格式的预览绑定，清理保留显式确认。目录扫描、图片编解码、自动清理和管理员校验继续由 Python 提供。
+- `/system/accounts` 与 `/system/permissions` 已迁移到 React，保留账号深链接、权限批量设置、全局目录拖拽和侧边栏同步。新页面默认请求不带密码的目录，明文由管理员显式按账号读取。Python 继续负责密码散列、账号事务、鉴权和权限版本发布。
+- `/tools/reset-codex` 已迁移到 React，走势图按需加载，沿用灵网的额度数据和周期计算。浏览器定时读取快照，手动采集时保留可用历史。供应商切换、采集和活跃管理员校验继续由 Python 提供，HTTP 鉴权独立于宿主环境模式。
+- `/tools/wechat-bots` 已迁移到 React，复用分组和拖放计算，兼容原折叠偏好。写入完成后以服务端配置校正页面，退出时取消在途请求。配置校验、导出和微信运行能力继续由 Python 提供。
+- `/notes/eastmoney/history` 已迁移到 React。首屏按页读取成交，证券筛选和汇总按需共享完整历史，退出登录时取消在途读取。港股按逐笔结算汇率折算，Python 接口按功能许可和当前账号返回成交记录。
+- `/notes/eastmoney/calculator` 已迁移到 React，价格轴和最近成交复用历史页的数据读取与费率计算。旧浏览器数据保存成功后再移除，工作区保存队列按账号隔离并串行提交，同账号切页时提交最后的草稿。报价缓存和工作区持久化继续由 Python 提供。
+- `/notes/eastmoney/trade` 及两个旧跳转入口已迁移到 React。保留自选偏好、分时与 K 线、评分更新和账户报告，图表独立加载，切换标的会取消在途行情。Python 继续提供行情持久化、Qlib 评分和账号权限。

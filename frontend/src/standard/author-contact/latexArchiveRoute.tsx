@@ -15,8 +15,8 @@ interface Version {
 const endpoint = '/admin/author-resume/latex'
 
 export default function LatexArchivePage({ account }: ReactRouteServices) {
-  useSyncExternalStore(account.subscribe, account.getSnapshot)
-  return <LatexArchive key={account.getGeneration()} />
+  const { user, token } = useSyncExternalStore(account.subscribe, account.getSnapshot)
+  return token && user?.is_superuser ? <LatexArchive key={account.getGeneration()} /> : null
 }
 
 function LatexArchive() {

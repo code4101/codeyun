@@ -298,8 +298,8 @@ export type AiChatStreamEvent =
   | AiChatStreamDoneEvent
   | AiChatStreamErrorEvent
 
-export async function fetchAiChatProviders() {
-  const response = await api.get<AiChatProvidersResponse>('/ai-chat/providers')
+export async function fetchAiChatProviders(signal?: AbortSignal) {
+  const response = await api.get<AiChatProvidersResponse>('/ai-chat/providers', { signal })
   return response.data
 }
 
@@ -308,8 +308,8 @@ export async function fetchAiChatStatus(payload: AiChatStatusRequest) {
   return response.data
 }
 
-export async function fetchAiChatSavedConfigs() {
-  const response = await api.get<AiChatSavedConfigsResponse>('/ai-chat/saved-configs')
+export async function fetchAiChatSavedConfigs(signal?: AbortSignal) {
+  const response = await api.get<AiChatSavedConfigsResponse>('/ai-chat/saved-configs', { signal })
   return response.data
 }
 

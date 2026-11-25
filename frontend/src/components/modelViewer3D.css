@@ -1,0 +1,53 @@
+.model-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 440px;
+  background: radial-gradient(ellipse at 50% 42%,#f8f9f6 0%,#e9eee8 100%);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.model-stage model-viewer {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 440px;
+  --poster-color: transparent;
+  outline: none;
+}
+.model-stage .load-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 14px;
+  color: #52675d;
+  background: #edf1eb;
+  font-size: 14px;
+}
+.model-stage .load-overlay p {
+  font-size: 12px;
+}
+.model-stage .load-overlay button {
+  padding: 8px 15px;
+  border: 1px solid #a3b7aa;
+  border-radius: 7px;
+  background: white;
+  color: #285c4f;
+  cursor: pointer;
+}
+.model-stage .spinner {
+  width: 28px;
+  height: 28px;
+  border: 2px solid #cbd6cc;
+  border-top-color: #376951;
+  border-radius: 50%;
+  animation: model-viewer-spin 1s linear infinite;
+}
+@keyframes model-viewer-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -6,7 +6,9 @@ Set BODY_MAP_URL to check the deployed route with the same interaction contract.
 """
 import asyncio
 import os
+import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright
 
@@ -23,7 +25,9 @@ async def main():
             context = await browser.new_context(viewport={'width': 1280, 'height': 1000})
             page = await context.new_page()
             errors = []
+            resources = []
             page.on('pageerror', lambda error: errors.append(str(error)))
+            page.on('request', lambda request: resources.append(request.url))
             await page.goto(url)
             await page.get_by_role('heading', name='人体模型', exact=True).wait_for(timeout=45000)
             await page.screenshot(path=str(output / 'full-body.png'), full_page=True)
@@ -106,6 +110,26 @@ async def main():
             await region.wait_for(timeout=45000)
             assert await page.get_by_label('补充说明', exact=True).input_value() == migrated
             assert not errors, errors
+            assert not any(re.search(r'(?:/models/human-body/|HumanModel[.-]|model-viewer[.-]|/startMainApp[.-]|/mountLegacyApp[.-])', src) for src in resources), resources
+
+            denied = await browser.new_page()
+            origin = urlsplit(url)
+            api_base = os.environ.get('CODEYUN_BROWSER_TEST_API_BASE', f'{origin.scheme}://{origin.netloc}').rstrip('/')
+            policy = await denied.request.get(api_base + '/api/access/context')
+            assert policy.ok
+            access = await policy.json()
+            feature = access['flat_items']['tools.body-map']
+            feature.update({'effective_value': False, 'visible': False})
+            await denied.route_web_socket('**/api/access/context/events', lambda _: None)
+            await denied.route('**/api/access/context', lambda route: route.fulfill(json=access))
+            await denied.route('**/api/access/context/revision', lambda route: route.fulfill(json={
+                'revision': access['navigation_revision'], 'user_id': None,
+            }))
+            requested_models = []
+            denied.on('request', lambda request: requested_models.append(request.url) if '.glb' in request.url else None)
+            await denied.goto(url.split('?')[0] + '?ui=0', wait_until='commit')
+            await denied.locator('[data-page-access=denied]').wait_for(timeout=30000)
+            assert not requested_models, requested_models
             print(f'PASS: {url}; transformed clicks, anatomical sides, all views, pan, persistence, editing, export, deletion, mobile overflow; screenshots: {output}')
         finally:
             await browser.close()

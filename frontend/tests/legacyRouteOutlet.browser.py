@@ -11,8 +11,8 @@ from playwright.async_api import Error as PlaywrightError, async_playwright, exp
 
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5173').rstrip('/')
-DECISION = 'tools.color-tools'
-LEGACY_PATH = '/tools/color-tools'
+DECISION = 'tools.image-browser'
+LEGACY_PATH = '/tools/image-browser'
 REACT_PATH = '/tools/password-generator'
 LEGACY_ASSET = re.compile(r'/(?:startMainApp|mountLegacyApp|app-shared|vue-route-registry|vue(?:-router)?|pinia)(?:[-./])')
 
@@ -55,7 +55,7 @@ async def main():
             assert await shell.evaluate('element => element === window.testShell')
 
             await page.locator(f'.main-aside [data-personal-nav-key="path:{LEGACY_PATH}"] a').click()
-            heading = shell.get_by_role('heading', name='颜色色卡与算法实验台')
+            heading = shell.get_by_role('heading', name='本地文件浏览')
             await expect(heading).to_be_visible(timeout=30000)
             await expect(page).to_have_url(BASE + LEGACY_PATH)
             assert len(requests) == 1, requests

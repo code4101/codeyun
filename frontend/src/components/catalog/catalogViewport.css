@@ -1,0 +1,2 @@
+.catalog-viewport { overflow: auto; min-width: 0; min-height: 0; }
+.catalog-viewport-content { display: flow-root; }

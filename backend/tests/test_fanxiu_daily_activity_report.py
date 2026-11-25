@@ -37,6 +37,35 @@ def test_unknown_scheduled_identity_is_not_reported_as_absent():
     assert result["diagnostics"][0]["matching_identities"] == []
 
 
+def test_xiling_components_require_a_unique_same_period_parent(monkeypatch):
+    from backend.core.fanxiu.activity import peakrace_schedule
+
+    definitions = {
+        16043801: {"baseId": 43800, "crossGroup": 16, "sameActGroup": 15, "follow": [43807, 43808]},
+        43807: {"baseId": 43801, "crossGroup": 16, "sameActGroup": 15, "activityId": 4, "name_plain": "个人"},
+        43808: {"baseId": 43802, "crossGroup": 16, "sameActGroup": 15, "activityId": 4, "name_plain": "位面"},
+        43812: {"baseId": 43803, "crossGroup": 16, "sameActGroup": 15, "activityId": 196, "name_plain": "任务", "forceHideCondition": "CL|1"},
+    }
+    monkeypatch.setattr(peakrace_schedule, "load_activity_definitions", lambda: definitions)
+
+    def occurrence(aid, base, kind, name):
+        return {"key": str(aid), "identity_complete": True,
+                "start_at": "2026-11-25T05:00:05+08:00", "end_at": "2026-11-26T22:00:00+08:00",
+                "raw": {"activityId": aid, "baseId": base, "activityType": kind, "name": name,
+                        "serverCount": 16, "scheduleId": 6400002}}
+
+    parent = occurrence(16043801, 43800, 12, "洗灵证武")
+    children = [occurrence(43807, 43801, 4, "个人"), occurrence(43808, 43802, 4, "位面"),
+                occurrence(43812, 43803, 196, "任务")]
+    day = date(2026, 11, 25)
+    ready = _report(_plan([*children, parent]), _theme_plan(), day)
+    assert ready["ready"] and ready["text"].count("洗灵证武") == 1
+    pending = _report(_plan(children), _theme_plan(), day)
+    assert not pending["ready"] and pending["diagnostics"][0]["activity"]["activityId"] == 43807
+    parent["end_at"] = "2026-11-26T21:00:00+08:00"
+    assert not _report(_plan([*children, parent]), _theme_plan(), day)["ready"]
+
+
 @pytest.mark.parametrize("change,ready", [
     ({}, True),
     ({"identity_complete": False}, False),

@@ -1,15 +1,7 @@
-import type { InjectionKey, Ref } from 'vue'
 import type { FeatureAccessTreeItem } from '@/api/access'
 
 export type DirectoryDropPosition = 'before' | 'after' | 'inside'
 export interface DirectoryDrop { key: string; targetKey: string; position: DirectoryDropPosition }
-export interface DirectoryDragContext {
-  source: Ref<FeatureAccessTreeItem | null>
-  hover: Ref<DirectoryDrop | null>
-  busy: Ref<boolean>
-  move: (drop: DirectoryDrop) => Promise<void>
-}
-export const directoryDragKey: InjectionKey<DirectoryDragContext> = Symbol('directory-drag')
 
 export function canDropDirectory(source: FeatureAccessTreeItem, target: FeatureAccessTreeItem, position: DirectoryDropPosition): boolean {
   const contains = (item: FeatureAccessTreeItem): boolean => item.key === target.key || item.children.some(contains)

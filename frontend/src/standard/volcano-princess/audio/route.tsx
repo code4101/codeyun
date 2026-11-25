@@ -7,12 +7,13 @@ import {
 import { StandardPagination } from '@/components/StandardPagination'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
-import { CatalogViewport } from '../CatalogViewport'
-import { useCatalogResource } from '../useCatalogResource'
+import { CatalogViewport } from '@/components/catalog/CatalogViewport'
+import { useCatalogPaneHeight } from '@/components/catalog/useCatalogPaneHeight'
+import { useCatalogResource } from '@/components/catalog/useCatalogResource'
 import { AudioDetails, AudioTable } from './AudioViews'
 import { audioDefaults, categories, pageSizes, readAudioQuery, type AudioQuery, type AudioSort } from './audioQuery'
-import { useAudioListHeight } from './useAudioListHeight'
 import { useAudioPlayback } from './useAudioPlayback'
+import '../catalog.css'
 import './audio.css'
 
 const emptyRows: VolcanoPrincessAudioEntry[] = []
@@ -65,7 +66,8 @@ function AudioCatalog({ route, navigation, authenticated }: ReactRouteServices &
   const detail = useCatalogResource(id && !selectedRow && !currentSelection ? loadDetail : null)
   const entry = selectedRow ?? currentSelection ?? detail.data
   const playback = useAudioPlayback(entry, authenticated)
-  const pane = useAudioListHeight()
+  const pane = useCatalogPaneHeight({ storageKey: 'volcano-princess:audio:list-pane-height', minimum: 190,
+    adaptiveHeight: viewport => viewport * .42, maximumHeight: viewport => viewport - 390 })
 
   useEffect(() => { if (entry) setLastSelection(entry) }, [entry])
 

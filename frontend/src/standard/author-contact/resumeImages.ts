@@ -1,5 +1,6 @@
-import { computed, onScopeDispose, reactive } from 'vue'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import api from '@/api'
+import { createResumeImageRequest } from './resumeImageRequest'
 
 const endpoint = '/admin/author-resume/images'
 const privateImageUrl = /^\/api\/admin\/author-resume\/images\/[0-9a-f]{64}\.(?:jpeg|png|webp|gif)$/
@@ -10,84 +11,75 @@ export async function postResumeImage(form: FormData, signal: AbortSignal): Prom
   return data.url
 }
 
-/** Markdown keeps persistent paths; the browser uses authenticated, temporary blob URLs. */
-export function useResumeImages() {
-  const urls = reactive(new Map<string, string>())
-  const requests = new Map<string, AbortController>()
-  onScopeDispose(() => {
-    requests.forEach(request => request.abort())
-    urls.forEach(url => URL.revokeObjectURL(url))
-  })
+export const isLatexPage = (path: string) => latexPageUrl.test(`/api${path}`)
 
-  function rewrite(html: string, visit: (image: HTMLImageElement, src: string) => void): string {
-    if (!html.includes('/api/admin/author-resume/')) return html
-    const template = document.createElement('template')
-    template.innerHTML = html
-    for (const image of template.content.querySelectorAll('img')) {
-      const src = image.getAttribute('src') ?? ''
-      if (privateImageUrl.test(src) || latexPageUrl.test(src)) visit(image, src)
-    }
-    return template.innerHTML
+function rewrite(html: string, visit: (image: HTMLImageElement, src: string) => void): string {
+  if (!html.includes('/api/admin/author-resume/')) return html
+  const template = document.createElement('template')
+  template.innerHTML = html
+  for (const image of template.content.querySelectorAll('img')) {
+    const src = image.getAttribute('src') ?? ''
+    if (privateImageUrl.test(src) || latexPageUrl.test(src)) visit(image, src)
   }
+  return template.innerHTML
+}
 
-  function sync(html: string, loadLatex: boolean) {
+/** Markdown keeps persistent paths; the browser uses authenticated, temporary blob URLs. */
+export function useResumeImages(html: string, loadLatex: boolean) {
+  const requests = useRef(new Map<string, ReturnType<typeof createResumeImageRequest>>())
+  const [urls, setUrls] = useState<Record<string, string>>({})
+
+  useLayoutEffect(() => {
+    const active = requests.current
+    return () => {
+      active.forEach(request => request.dispose())
+      active.clear()
+    }
+  }, [])
+
+  useLayoutEffect(() => {
     const paths = new Set<string>()
     rewrite(html, (_, path) => {
       if (loadLatex || !latexPageUrl.test(path)) paths.add(path)
     })
-    for (const [path, request] of requests) {
+    const active = requests.current
+    const removed = new Set<string>()
+    for (const [path, request] of active) {
       if (paths.has(path)) continue
-      request.abort()
-      requests.delete(path)
+      request.dispose()
+      active.delete(path)
+      removed.add(path)
     }
-    for (const [path, url] of urls) {
-      if (paths.has(path)) continue
-      URL.revokeObjectURL(url)
-      urls.delete(path)
-    }
+    if (removed.size) setUrls(current => Object.fromEntries(Object.entries(current).filter(([path]) => !removed.has(path))))
     for (const path of paths) {
-      if (requests.has(path) || urls.has(path)) continue
-      const request = new AbortController()
-      requests.set(path, request)
+      if (active.has(path)) continue
+      const request = createResumeImageRequest()
+      active.set(path, request)
       const resource = path.slice('/api'.length)
-      void api.get<Blob>(latexPageUrl.test(path) ? `${resource}?size=preview` : resource,
-        { signal: request.signal, responseType: 'blob' })
-        .then(({ data }) => {
-          if (!request.signal.aborted) {
-            urls.set(path, URL.createObjectURL(data))
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          if (requests.get(path) === request) requests.delete(path)
-        })
+      void request.read(latexPageUrl.test(path) ? `${resource}?size=preview` : resource)
+        .then(url => { if (url && !request.signal.aborted) setUrls(current => ({ ...current, [path]: url })) })
+        .catch(() => { if (active.get(path) === request) active.delete(path) })
     }
-  }
+  }, [html, loadLatex])
 
-  function display(html: string, interactive = true) {
-    return rewrite(html, (image, path) => {
-      const url = urls.get(path)
-      image.removeAttribute('srcset')
-      if (url) image.src = url
-      else image.removeAttribute('src')
-      if (latexPageUrl.test(path)) {
-        image.classList.add('latex-thumbnail')
-        image.decoding = 'async'
-        if (interactive) {
-          const button = document.createElement('button')
-          button.type = 'button'
-          button.className = 'latex-zoom'
-          button.dataset.latexPage = path.slice('/api'.length)
-          button.setAttribute('aria-label', `放大${image.alt || '简历截图'}`)
-          image.replaceWith(button)
-          button.append(image)
-        }
-      }
-    })
-  }
+  return useMemo(() => ({ previews: urls, display: (content: string) => displayResumeImages(content, urls) }), [urls])
+}
 
-  return {
-    sync, display, isLatexPage: (path: string) => latexPageUrl.test(`/api${path}`),
-    previews: computed(() => Object.fromEntries(urls)),
-  }
+function displayResumeImages(html: string, urls: Record<string, string>) {
+  return rewrite(html, (image, path) => {
+    const url = urls[path]
+    image.removeAttribute('srcset')
+    if (url) image.src = url
+    else image.removeAttribute('src')
+    if (!latexPageUrl.test(path)) return
+    image.classList.add('latex-thumbnail')
+    image.decoding = 'async'
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'latex-zoom'
+    button.dataset.latexPage = path.slice('/api'.length)
+    button.setAttribute('aria-label', `放大${image.alt || '简历截图'}`)
+    image.replaceWith(button)
+    button.append(image)
+  })
 }

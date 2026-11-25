@@ -1,6 +1,7 @@
 """Run with uv run python frontend/tests/latexArchive.browser.py [base URL]. All archive data is synthetic."""
 
 import asyncio
+import base64
 import json
 import os
 import re
@@ -13,7 +14,10 @@ from playwright.async_api import Error as PlaywrightError, async_playwright, exp
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5173').rstrip('/')
 PATH = '/about-author/latex'
-API = '/api/admin/author-resume/latex'
+RESUME_API = '/api/admin/author-resume'
+API = RESUME_API + '/latex'
+IMAGE = f'{RESUME_API}/images/{"a" * 64}.png'
+PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII='
 TOKEN = 'latex-archive-fixture'
 TEX = r'\textbf{<img src=x>} \% % comment'
 LEGACY_ASSET = re.compile(r'/(?:startMainApp|mountLegacyApp|app-shared|vue-route-registry|vue(?:-router)?|pinia)[-./]')
@@ -31,6 +35,9 @@ async def main():
     ]
     previous_started = asyncio.Event()
     release_previous = asyncio.Event()
+    edit_started = asyncio.Event()
+    release_edit = asyncio.Event()
+    edits = []
 
     def register_api(page, role, archive_calls):
         async def api(route):
@@ -48,12 +55,40 @@ async def main():
                 return await route.fulfill(json={'id': 17, 'username': 'archive-test', 'nickname': '档案测试', 'is_superuser': admin})
             if path == '/api/auth/me/navigation-preferences':
                 return await route.fulfill(json={})
-            if path == '/api/admin/author-resume':
+            if path == RESUME_API:
+                archive_calls.append(path)
                 assert admin
-                return await route.fulfill(json={'thoughts': [], 'experiences': [{
-                    'id': 'archive-fixture', 'title': '历史记录', 'startDate': '2017', 'endDate': '2017',
+                return await route.fulfill(json={'thoughts': [{
+                    'id': 'thought-fixture', 'title': '编辑测试', 'startDate': '2022/9', 'endDate': '2023/3',
+                    'paragraphs': ['测试用的私有履历正文'],
+                }], 'experiences': [{
+                    'id': 'archive-fixture', 'title': '历史记录', 'startDate': '2017',
                     'paragraphs': [f'![历史页]({API}/2017/pages/1)'],
-                }]})
+                }, *[{'id': f'fixture-{year}', 'title': '归纳测试', 'startDate': str(year),
+                      'endDate': str(year), 'paragraphs': ['历史条目阅读测试' * 4]}
+                     for year in range(2001, 2014)]]})
+            if path.startswith(RESUME_API + '/entries/'):
+                assert admin and route.request.method == 'PATCH'
+                assert route.request.headers.get('authorization') == f'Bearer {TOKEN}'
+                payload = route.request.post_data_json
+                edits.append(payload)
+                if len(edits) == 4:
+                    edit_started.set()
+                    await release_edit.wait()
+                try:
+                    return await route.fulfill(json={'id': 'thought-fixture', 'title': '编辑测试',
+                        'startDate': payload['startDate'], 'endDate': payload['endDate'], 'paragraphs': [payload['body']]})
+                except PlaywrightError:
+                    if not release_edit.is_set():
+                        raise
+                    return
+            if path in (IMAGE, RESUME_API + '/images'):
+                archive_calls.append(path)
+                assert admin and route.request.headers.get('authorization') == f'Bearer {TOKEN}'
+                if path == IMAGE:
+                    return await route.fulfill(content_type='image/png', body=base64.b64decode(PNG))
+                assert route.request.method == 'POST' and 'multipart/form-data' in route.request.headers['content-type']
+                return await route.fulfill(json={'url': IMAGE})
             if path.startswith(API):
                 archive_calls.append(path + ('?' + url.query if url.query else ''))
                 if not admin:
@@ -138,22 +173,92 @@ async def main():
                     assert blocked.url == BASE + PATH
                 else:
                     await expect(blocked.get_by_role('heading', name='登录 CodeYun')).to_be_visible(timeout=30000)
+                await blocked.goto(BASE + '/about-author', wait_until='commit')
+                if role == 'member':
+                    await expect(blocked.locator('[data-page-access=denied]')).to_be_visible(timeout=30000)
+                else:
+                    await expect(blocked.get_by_role('heading', name='登录 CodeYun')).to_be_visible(timeout=30000)
                 assert not denied_calls, denied_calls
 
-            legacy = await browser.new_page(viewport={'width': 1280, 'height': 850})
-            await legacy.add_init_script(f"localStorage.setItem('token', {json.dumps(TOKEN)})")
-            await legacy.route_web_socket('**/api/access/context/events', lambda _: None)
-            await register_api(legacy, 'admin', [])
-            await legacy.goto(BASE + '/about-author', wait_until='commit')
-            await legacy.get_by_role('button', name='放大历史页').click(timeout=30000)
-            shared_modal = legacy.get_by_role('dialog', name='高清原图')
+            resume = await browser.new_page(viewport={'width': 1280, 'height': 850})
+            await resume.add_init_script(f"localStorage.setItem('token', {json.dumps(TOKEN)})")
+            await resume.route_web_socket('**/api/access/context/events', lambda _: None)
+            resume_assets = []
+            resume.on('request', lambda request: resume_assets.append(request.url))
+            await register_api(resume, 'admin', [])
+            await resume.goto(BASE + '/about-author?ui=2', wait_until='commit')
+            await resume.get_by_role('button', name='放大历史页').click(timeout=30000)
+            shared_modal = resume.get_by_role('dialog', name='高清原图')
             await expect(shared_modal).to_be_visible()
-            await legacy.wait_for_function("document.querySelector('.original-dialog img').naturalWidth === 4")
+            await resume.wait_for_function("document.querySelector('.original-dialog img').naturalWidth === 4")
             assert await shared_modal.evaluate('element => getComputedStyle(element).display') == 'grid'
+            await shared_modal.get_by_role('button', name='关闭').click()
+            assert not any('/plate.html?' in url for url in resume_assets)
+            rail = resume.get_by_role('scrollbar', name='简历阅读位置')
+            await rail.press('End')
+            await expect(rail).to_have_attribute('aria-valuenow', '100')
+            assert await resume.locator('.author-page').evaluate('page => Math.abs(parseFloat(getComputedStyle(page).getPropertyValue("--resume-scroll-tail")) - page.closest(".pane-body").clientHeight * .2) <= 1')
 
-            print(f'{BASE} LaTeX 档案版本、源码、高清图、资源释放、权限拦截和 Vue 隔离通过')
+            experience = resume.get_by_role('button', name='历练', exact=True)
+            await experience.click()
+            await expect(resume.get_by_role('button', name='放大历史页')).to_have_count(0)
+            await expect(rail).to_have_count(0)
+            await experience.click()
+            await resume.get_by_role('button', name=re.compile('从早到晚')).click()
+            await expect(resume.locator('.timeline-item .axis-date').first).to_have_text('2023/3')
+            date = resume.locator('time[aria-label="开始时间 2022/9"]')
+            await date.dblclick()
+            date_input = resume.get_by_role('textbox', name='开始时间')
+            await date_input.fill('2022/10')
+            await date_input.press('Enter')
+            await expect(resume.locator('time[aria-label="开始时间 2022/10"]')).to_be_visible()
+            assert edits[0]['body'] == '测试用的私有履历正文'
+
+            entry = resume.locator('#resume-thought-thought-fixture')
+            await entry.locator('.entry-text').dblclick()
+            slate = resume.frame_locator('iframe[title="Plate 正文编辑器"]').locator('[data-slate-editor=true]')
+            await expect(slate).to_be_focused(timeout=30000)
+            await slate.press('End')
+            await resume.keyboard.insert_text('新字')
+            await slate.press('Control+Enter')
+            await expect(entry.locator('.entry-text')).to_have_text('测试用的私有履历正文新字')
+            assert edits[1]['body'].rstrip() == '测试用的私有履历正文新字'
+            assert not any(LEGACY_ASSET.search(url) for url in resume_assets), resume_assets
+            await resume.set_viewport_size({'width': 390, 'height': 780})
+            assert await resume.locator('.author-page').evaluate('page => page.scrollWidth <= page.clientWidth')
+            await resume.set_viewport_size({'width': 1280, 'height': 850})
+
+            await entry.locator('.entry-text').dblclick()
+            await expect(slate).to_be_focused()
+            await slate.press('End')
+            await slate.evaluate('''(node, png) => {
+                const clipboardData = new DataTransfer();
+                clipboardData.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'resume.png', {type: 'image/png'}));
+                node.dispatchEvent(new ClipboardEvent('paste', {clipboardData, bubbles: true, cancelable: true}));
+            }''', PNG)
+            await resume.wait_for_function('''path => {
+                const frame = document.querySelector('iframe[title="Plate 正文编辑器"]');
+                const session = new URL(frame.src).searchParams.get('session');
+                return frame.contentWindow.codeyunPlateSnapshot?.(session)?.markdown.includes(path);
+            }''', arg=IMAGE)
+            await resume.get_by_role('button', name='保存', exact=True).click()
+            await expect(entry.locator('.entry-text img')).to_have_attribute('src', re.compile('^blob:'))
+            assert IMAGE in edits[2]['body']
+
+            await resume.locator('time[aria-label="开始时间 2022/10"]').dblclick()
+            await date_input.fill('2022/11')
+            await date_input.press('Enter')
+            await asyncio.wait_for(edit_started.wait(), timeout=8)
+            await resume.get_by_role('button', name='账号：archive-test').click()
+            await resume.get_by_role('menuitem', name='退出登录').click()
+            await expect(entry).to_have_count(0)
+            release_edit.set()
+            await expect(entry).to_have_count(0)
+
+            print(f'{BASE} 简历、LaTeX、Plate 编辑、权限与 Vue 隔离通过')
         finally:
             release_previous.set()
+            release_edit.set()
             await browser.close()
 
 
