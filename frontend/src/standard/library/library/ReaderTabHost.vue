@@ -7,8 +7,7 @@ import { readerTabContext } from './readerWorkspaceContext'
 import { readerTabKey, type ReaderTab } from './readerWorkspaceState'
 import { useReaderWorkspace } from './useReaderWorkspace'
 import { useUserStore } from '@/store/userStore'
-import ReaderDockLayout from './ReaderDockLayout.vue'
-import ReaderLoadingView from './ReaderLoadingView.vue'
+import ReaderDockLayout, { ReaderLoadingViewHost as ReaderLoadingView } from './ReaderDockLayoutHost'
 import { isReaderModuleLoadError, recoverReaderModuleLoad } from './readerModuleRecovery'
 const props = defineProps<{ tab: ReaderTab; active: boolean }>()
 const workspace = useReaderWorkspace()

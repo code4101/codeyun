@@ -5,7 +5,7 @@ import pymupdf
 import pytest
 from sqlmodel import Session, create_engine
 
-from backend.models import AppSetting, PdfDocument, User
+from backend.models import AppSetting, PdfBookshelfPlacement, PdfDocument, ResourceAccessGrant, User
 from backend.core.library import pdf_ocr_jobs as jobs
 from backend.core.library import pdf_ocr as ocr
 
@@ -13,14 +13,13 @@ from backend.core.library import pdf_ocr as ocr
 @pytest.fixture
 def book(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'jobs.db'}")
-    for model in (User, PdfDocument, AppSetting):
+    for model in (User, PdfDocument, AppSetting, PdfBookshelfPlacement, ResourceAccessGrant):
         model.__table__.create(engine)
     source = tmp_path / "book.pdf"
     with pymupdf.open() as pdf:
         for _ in range(3):
             pdf.new_page()
         pdf.save(source)
-    from backend.api.routes.library import pdf_documents as api
     from backend.core.library import pdf_outline_sync
     monkeypatch.setattr(pdf_storage, "resolve_hosted_pdf_path", lambda doc: source)
     monkeypatch.setattr(pdf_outline_sync, "renew_outline_reader", lambda id: None)
@@ -67,6 +66,53 @@ def test_resume_cache_skip_and_idempotency(book):
     assert calls == [1, 3]
     assert status()["status"] == "completed"
     assert control("start")["status"] == "completed"
+
+
+def test_ocr_job_route_requires_manager_to_control(book):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.api.routes.library.pdf_documents import router
+    from backend.core.access.auth import get_current_active_user, get_optional_current_user_from_token
+    from backend.db import get_session
+
+    engine, _, _, _, _, status = book
+    with Session(engine) as session:
+        owner = session.get(User, 1)
+        viewer = User(id=2, username="ocr-viewer", hashed_password="test")
+        session.add(viewer)
+        session.add(ResourceAccessGrant(resource_type="pdf", resource_id="1", subject_key="user:2",
+            subject_type="user", subject_user_id=2, role="viewer"))
+        session.commit()
+        session.refresh(owner)
+        session.refresh(viewer)
+
+    def session_override():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    app.include_router(router, prefix="/api/pdf-documents")
+    actor = None
+    app.dependency_overrides[get_session] = session_override
+    app.dependency_overrides[get_optional_current_user_from_token] = lambda: actor
+    app.dependency_overrides[get_current_active_user] = lambda: actor
+    with TestClient(app) as client:
+        url = "/api/pdf-documents/1/ocr-job"
+        assert client.get(url).status_code == 403
+        actor = viewer
+        assert client.get(url).json()["status"] == "idle"
+        assert client.post(url, json={"action": "start"}).status_code == 403
+        assert status()["status"] == "idle"
+
+        actor = owner
+        response = client.post(url, json={"action": "start"})
+        assert response.status_code == 202, response.text
+        assert response.json()["status"] == "running"
+        actor = viewer
+        assert client.get(url).json()["status"] == "running"
+        assert client.post(url, json={"action": "pause"}).status_code == 403
+        assert status()["status"] == "running"
 
 
 def test_pause_during_inflight_page_is_preserved(book, monkeypatch):

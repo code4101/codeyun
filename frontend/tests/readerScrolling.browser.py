@@ -7,7 +7,7 @@ fixtures, so this isolated browser never reads or changes an owner's books.
 import asyncio
 import os
 import re
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from playwright.async_api import async_playwright, expect
 
@@ -155,13 +155,127 @@ async def main():
                 book_kind='html', format='html', content_html=content, content_markdown='', toc=toc,
                 capabilities=dict(edit_mode='html', can_annotate=True, can_edit_content=True,
                                   source_policy='owned'), bookshelf_placement={})
+    search_requests = []
+    release_slow_search = asyncio.Event()
+    slow_search_finished = asyncio.Event()
+    ocr_requests = []
+    release_ocr_pause = asyncio.Event()
+    ocr_jobs = {
+        '999995': dict(status='idle', total=0, completed=0, failed=0, current_page=None, error=None),
+        '999996': dict(status='paused', total=2, completed=1, failed=0, current_page=None, error=None),
+    }
+    section_requests = []
+    recognized_pages = set()
+    section_titles = {1: '开篇', 13: '中段', 21: '后段'}
+    release_section_batch = asyncio.Event()
 
     async def fixture(route):
-        path = urlparse(route.request.url).path.removeprefix('/api/')
+        url = urlparse(route.request.url)
+        path = url.path.removeprefix('/api/')
         data = []
         second = path.endswith('999998') or path.endswith('scroll-fixture-2')
-        if path == 'reader-workspace/resources/999997':
-            data = dict(kind='pdf', id='999997', publicId=999997, title='PDF fixture')
+        if path in ('reader-workspace/resources/999997', 'reader-workspace/resources/999996',
+                    'reader-workspace/resources/999995', 'reader-workspace/resources/999994'):
+            id = path.rsplit('/', 1)[1]
+            data = dict(kind='pdf', id=id, publicId=int(id), title='PDF fixture')
+        elif path in ('pdf-documents/999996', 'pdf-documents/999995'):
+            manager = path.endswith('999995')
+            data = dict(id=999995 if manager else 999996, title='OCR PDF fixture' if manager else 'Search PDF fixture',
+                        metadata=dict(page_count=2), tags=[], access=dict(role='manager' if manager else 'viewer',
+                        capabilities={'can_manage_access': manager}),
+                        my_state=dict(current_page=1, sidebar_open=True, state_json={'sidebar_tab': 'search'}))
+        elif path in ('pdf-documents/999996/ocr-job', 'pdf-documents/999995/ocr-job'):
+            pdf_id = path.split('/')[1]
+            data = ocr_jobs[pdf_id]
+            if route.request.method == 'POST':
+                action = route.request.post_data_json['action']
+                ocr_requests.append((pdf_id, action))
+                if pdf_id == '999996':
+                    await route.fulfill(status=403, json={'detail': '没有该资源权限'})
+                    return
+                if action == 'pause':
+                    await release_ocr_pause.wait()
+                    data.update(status='paused')
+                elif action in ('start', 'resume'):
+                    data.update(status='running', total=2)
+                await route.fulfill(status=202, json=data)
+                return
+            ocr_requests.append((pdf_id, 'read'))
+        elif path == 'pdf-documents/999996/outline':
+            data = dict(entries=[
+                dict(id='chapter-1', title='第一章', page=1, level=1),
+                dict(id='patterns', title='模式', page=1, level=2),
+                dict(id='pattern-a', title='模式甲', page=1, level=3),
+                dict(id='chapter-2', title='第二章', page=2, level=1),
+            ], revision='fixture', custom=False, can_embed=False)
+        elif path == 'pdf-documents/999996/reading-pages':
+            params = parse_qs(url.query)
+            data = [dict(page=number, available=True, blocks=[
+                dict(kind='paragraph', text='甲匹配项。乙匹配项。', indent_em=0, bbox=[0, 0, 1, 1]),
+            ]) for number in range(int(params['start'][0]), int(params['end'][0]) + 1)]
+        elif path == 'pdf-documents/999995/outline':
+            data = dict(entries=[], revision='fixture', custom=False, can_embed=False)
+        elif path == 'pdf-documents/999994':
+            data = dict(id=999994, title='Structured PDF fixture', metadata=dict(page_count=33), tags=[],
+                        access=dict(role='viewer', capabilities={}), my_state=dict(current_page=13))
+        elif path == 'pdf-documents/999994/outline':
+            data = dict(entries=[dict(id=f'section-{number}', title=title, page=number, level=0)
+                                 for number, title in section_titles.items()],
+                        revision='fixture', custom=False, can_embed=False)
+        elif path == 'pdf-documents/999994/pages/22/ocr':
+            assert route.request.method == 'POST'
+            recognized_pages.add(22)
+            data = {'page': 22}
+        elif path == 'pdf-documents/999994/reading-pages':
+            params = parse_qs(url.query)
+            interval = int(params['start'][0]), int(params['end'][0])
+            section_requests.append(interval)
+            if interval == (5, 12) and section_requests.count(interval) == 1:
+                await route.fulfill(status=503, json={})
+                return
+            if interval == (29, 33) and section_requests.count(interval) == 1:
+                await release_section_batch.wait()
+            data = []
+            for number in range(interval[0], interval[1] + 1):
+                blocks = [dict(id=f'text-{number}', kind='paragraph', text=f'正文第 {number} 页。' * 120,
+                               indent_em=0, font_scale=1, align='justify')]
+                if number in section_titles:
+                    blocks.insert(0, dict(id=f'title-{number}', kind='heading', text=section_titles[number],
+                                          indent_em=0, font_scale=1, align='center'))
+                available = number != 22 or number in recognized_pages
+                data.append(dict(page=number, available=available, blocks=blocks if available else []))
+        elif path == 'pdf-documents/999996/search':
+            params = parse_qs(url.query)
+            query = params['q'][0]
+            start = int(params['start'][0])
+            end = int(params['end'][0]) if 'end' in params else None
+            offset = int(params.get('offset', ['0'])[0])
+            search_requests.append((query, start, end, offset))
+            if query == '慢请求':
+                await release_slow_search.wait()
+                try:
+                    await route.fulfill(json=dict(total=91, pages=[], hits=[]))
+                finally:
+                    slow_search_finished.set()
+                return
+            if query == '拒绝':
+                await route.fulfill(status=403, json={'detail': '无权搜索该 PDF'})
+                return
+            if query == '分页':
+                hits = [dict(page=1, occurrence=n, snippet=f'{n}分页', block=n, start=0, end=3) for n in range(22)]
+                hits[1].update(block=0, start=2, end=4, snippet='页子')
+                hits[3].update(end=10, snippet='<b>3分页</b>')
+                if end == 1 and offset == 4 and search_requests.count((query, 1, 1, 4)) == 1:
+                    await route.fulfill(status=503, json={})
+                    return
+                data = dict(total=23, pages=[dict(page=1, count=22, snippet='分页'), dict(page=2, count=1, snippet='分页')],
+                            hits=hits[:4] if end is None else hits[offset:offset + 4])
+            elif end == 1:
+                data = dict(total=0, pages=[], hits=[])
+            else:
+                data = dict(total=2, pages=[dict(page=2, count=2, snippet='甲匹配项。乙匹配项。')], hits=[
+                    dict(page=2, occurrence=0, snippet='甲匹配项。'), dict(page=2, occurrence=1, snippet='乙匹配项。'),
+                ])
         elif path == 'pdf-documents/999997':
             await route.fulfill(status=404, json={})
             return
@@ -335,6 +449,172 @@ async def main():
             await menu.get_by_role('menuitem', name='恢复完整页面').click()
             assert await page.evaluate("localStorage.getItem('codeyun.pdf.crop.999997')") == 'false'
             print('PASS PDF context menu: crop and restore update the book preference')
+
+            await page.goto(f'{base}/reader?id=999996&reading=structured')
+            await expect(page.locator('.section-reader:visible .ocr-text-block')).to_have_count(2)
+            await page.keyboard.press('Control+f')
+            find = page.get_by_role('search', name='查找已加载正文')
+            field = find.get_by_role('textbox', name='查找已加载正文')
+            await expect(field).to_be_focused()
+            await field.fill('匹配项')
+            await expect(find.locator('.find-count')).to_have_text('1 / 4')
+            await expect(page.locator('.reading-flow .find-paint .find-hit.is-active rect')).to_have_count(1)
+            await field.press('Shift+Enter')
+            await expect(find.locator('.find-count')).to_have_text('4 / 4')
+            await find.get_by_role('button', name='下一处').click()
+            await expect(find.locator('.find-count')).to_have_text('1 / 4')
+            await page.keyboard.press('Escape')
+            await expect(find).to_have_count(0)
+            await expect(page.locator('.find-paint')).to_have_count(0)
+
+            await page.get_by_role('searchbox', name='搜索书中文字').fill('匹配项')
+            await page.get_by_role('button', name='乙匹配项。', exact=True).click()
+            await expect(find.locator('.find-count')).to_have_text('4 / 4')
+            await page.get_by_role('tab', name='Scroll fixture', exact=False).filter(visible=True).click()
+            await page.keyboard.press('Control+f')
+            await expect(find).to_have_count(0)
+            await page.get_by_role('tab', name='Search PDF fixture', exact=False).filter(visible=True).click()
+            await expect(find.locator('.find-count')).to_have_text('4 / 4')
+            print('PASS React PDF find: keyboard, highlights, whole-book result and active-tab scope')
+
+            search = page.locator('.book-search:visible')
+            query = search.get_by_role('searchbox', name='搜索书中文字')
+            await query.fill('分页')
+            await expect(search.get_by_text('23 处匹配', exact=True)).to_be_visible()
+            await expect(search.locator('.search-match')).to_have_count(0)
+            await search.get_by_role('button', name='展开第 1 页匹配', exact=True).click()
+            await search.get_by_role('button', name='加载失败，点击重试').click()
+            await expect(search.locator('.search-match')).to_have_count(5)
+            await expect(search.get_by_role('button', name='0分页子')).to_be_visible()
+            await expect(search.get_by_role('button', name='<b>3分页</b>')).to_be_visible()
+            await expect(search.locator('.search-match b')).to_have_count(0)
+            await search.get_by_role('button', name='展开第 1 页的更多匹配结果').click()
+            await expect(search.locator('.search-match')).to_have_count(10)
+            assert ('分页', 1, 1, 8) in search_requests and not any(q == '分页' and start == 2 for q, start, _, _ in search_requests)
+
+            await page.get_by_role('treeitem', name=re.compile('第一章')).click(button='right')
+            await page.get_by_role('menuitem', name='搜索该节').click()
+            await expect(search.get_by_text('第 1–1 页')).to_be_visible()
+            await query.fill('匹配项')
+            await expect(search.get_by_text('已识别页面中没有匹配')).to_be_visible()
+            assert ('匹配项', 1, 1, 0) in search_requests
+            await search.get_by_role('button', name='切换全书').click()
+            await expect(search.get_by_text('2 处匹配', exact=True)).to_be_visible()
+
+            await search.get_by_role('button', name='模式索引').click()
+            await search.get_by_role('combobox', name='按章节筛选模式').select_option('chapter-1')
+            pattern = search.get_by_role('searchbox', name='筛选模式名称')
+            await pattern.fill('不存在')
+            await expect(search.get_by_text('没有符合条件的模式')).to_be_visible()
+            await pattern.fill('甲')
+            await expect(search.get_by_role('button', name=re.compile('模式甲'))).to_be_visible()
+            await search.get_by_role('button', name='全书搜索', exact=True).click()
+            await expect(query).to_have_value('匹配项')
+
+            async with page.expect_request(lambda request: parse_qs(urlparse(request.url).query).get('q') == ['慢请求']):
+                await query.fill('慢请求')
+            try:
+                await query.fill('拒绝')
+                await expect(search.get_by_role('alert')).to_contain_text('无权搜索该 PDF')
+                await expect(search.locator('.search-result')).to_have_count(0)
+            finally:
+                release_slow_search.set()
+            await asyncio.wait_for(slow_search_finished.wait(), timeout=5)
+            await search.get_by_role('button', name='重试', exact=True).click()
+            await expect(search.get_by_role('alert')).to_contain_text('无权搜索该 PDF')
+            assert search_requests.count(('拒绝', 1, None, 0)) == 2
+            print('PASS React PDF book search: scoped queries, pagination, pattern index, denial and stale result suppression')
+
+            tools = page.get_by_role('navigation', name='左侧工具栏')
+            toggle_ocr = tools.get_by_role('button', name='全书 OCR', exact=True)
+            await toggle_ocr.click()
+            ocr = page.get_by_role('region', name='全书 OCR 任务')
+            await expect(ocr.get_by_text('1 / 2 · 已暂停')).to_be_visible()
+            await expect(ocr.get_by_role('button')).to_have_count(0)
+            assert ('999996', 'read') in ocr_requests
+
+            await page.goto(f'{base}/reader?id=999995&reading=structured')
+            await page.clock.install()
+            if await toggle_ocr.get_attribute('aria-pressed') != 'true':
+                await toggle_ocr.click()
+            await ocr.get_by_role('button', name='全书 OCR', exact=True).click()
+            await expect(ocr.get_by_text('0 / 2', exact=True)).to_be_visible()
+            ocr_jobs['999995'].update(completed=1)
+            await page.clock.fast_forward(15_100)
+            await expect(ocr.get_by_text('1 / 2', exact=True)).to_be_visible()
+
+            reads = ocr_requests.count(('999995', 'read'))
+            try:
+                await ocr.get_by_role('button', name='暂停 OCR').click()
+                await expect(ocr.get_by_role('button', name='暂停 OCR')).to_be_disabled()
+                await toggle_ocr.click()
+                await expect(ocr).to_have_count(0)
+                await page.clock.fast_forward(15_100)
+                assert ocr_requests.count(('999995', 'read')) == reads
+                await toggle_ocr.click()
+                await expect(ocr.get_by_role('button', name='暂停 OCR')).to_be_disabled()
+                assert ocr_requests.count(('999995', 'pause')) == 1
+                assert ocr_requests.count(('999995', 'read')) == reads
+            finally:
+                release_ocr_pause.set()
+            await expect(ocr.get_by_text('1 / 2 · 已暂停')).to_be_visible()
+            await ocr.get_by_role('button', name='继续 OCR').click()
+            await expect(ocr.get_by_role('button', name='暂停 OCR')).to_be_enabled()
+
+            reads = ocr_requests.count(('999995', 'read'))
+            await page.get_by_role('tab', name='Scroll fixture', exact=False).filter(visible=True).click()
+            await expect(ocr).to_have_count(0)
+            await page.clock.fast_forward(15_100)
+            assert ocr_requests.count(('999995', 'read')) == reads
+            ocr_jobs['999995'].update(status='completed', completed=2)
+            await page.get_by_role('tab', name='OCR PDF fixture', exact=False).filter(visible=True).click()
+            await expect(ocr.get_by_text('2 / 2 · 完成')).to_be_visible()
+            await expect(ocr.get_by_role('button')).to_have_count(0)
+            print('PASS React PDF book OCR: viewer access, commands, progress polling and panel/tab lifecycle')
+
+            await page.goto(f'{base}/reader?id=999994&reading=structured&entry=section-13')
+            reader = page.locator('.section-reader:visible')
+            scroll = reader.locator('.reading-scroll')
+            anchor = reader.get_by_role('heading', name='中段', exact=True)
+            await expect(anchor).to_be_in_viewport()
+            assert section_requests == [(13, 20)], section_requests
+            await scroll.evaluate('element => { element.scrollTop = 0 }')
+            anchor_top = (await anchor.bounding_box())['y']
+            await reader.get_by_role('button', name='加载前文', exact=True).click()
+            await reader.get_by_role('button', name='重试加载前文').click()
+            await expect(reader.locator('p[data-source-pages="5"]')).to_have_count(1)
+            await expect(anchor).to_be_in_viewport()
+            assert abs((await anchor.bounding_box())['y'] - anchor_top) <= 2
+
+            toc = page.get_by_role('tree', name='PDF 目录')
+            if not await toc.is_visible():
+                await page.get_by_role('navigation', name='左侧工具栏').get_by_role('button', name='目录', exact=True).click()
+            await toc.get_by_role('treeitem', name=re.compile('后段')).click()
+            await expect(reader.get_by_role('heading', name='后段', exact=True)).to_be_in_viewport()
+            assert section_requests[-1] == (21, 28), section_requests
+            missing = reader.locator('.missing[data-source-pages="22"]')
+            await missing.get_by_role('button', name='识别此页').click()
+            await expect(reader.locator('p[data-source-pages="22"]')).to_contain_text('正文第 22 页')
+            assert (22, 22) in section_requests and recognized_pages == {22}
+
+            def final_batch(request):
+                url = urlparse(request.url)
+                return url.path.endswith('/999994/reading-pages') and parse_qs(url.query).get('start') == ['29']
+
+            try:
+                async with page.expect_request(final_batch):
+                    await scroll.evaluate('element => { element.scrollTop = element.scrollHeight }')
+                async with page.expect_event('requestfailed', predicate=final_batch):
+                    await page.get_by_role('tab', name='Scroll fixture', exact=False).filter(visible=True).click()
+            finally:
+                release_section_batch.set()
+            await page.get_by_role('tab', name='Structured PDF fixture', exact=False).filter(visible=True).click()
+            await expect(reader.locator('p[data-source-pages="33"]')).to_have_count(1)
+            assert section_requests.count((29, 33)) == 2
+            await page.get_by_role('tab', name='OCR 文本', exact=True).click()
+            await expect(reader.get_by_role('heading', name='后段', exact=True)).to_have_count(1)
+            await expect(reader.locator('p[data-source-pages="21"]')).to_contain_text('正文第 21 页')
+            print('PASS React PDF text reader: entry, earlier anchor/retry, page OCR, batch cancellation and OCR section mode')
 
         finally:
             await browser.close()

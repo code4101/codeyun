@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { spreadStart, turnSpread } from './readerPresentation.ts'
+import { spreadStart, turnSpread } from './readerSpread.ts'
 
 test('separately loaded reader modules share the presentation injection key', async () => {
   const first = await import(new URL('./readerPresentation.ts?workspace', import.meta.url).href)

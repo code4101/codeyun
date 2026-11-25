@@ -71,10 +71,10 @@ const devOptimizedDeps = [
 ]
 
 // https://vitejs.dev/config/
-export default defineConfig(({ command }) => ({
+export default defineConfig(({ command, mode }) => ({
   define: {
     __LINGNET2_PREVIEW_ENABLED__: Boolean(command === 'serve' && lingnet2Target),
-    __LINGNET2_PREVIEW_CANONICAL__: command === 'serve' && lingnet2Canonical,
+    __LINGNET2_PREVIEW_CANONICAL__: command === 'serve' ? lingnet2Canonical : mode === 'lingnet2-release',
   },
   cacheDir: 'node_modules/.vite-codeyun',
   css: { postcss: { plugins: [viewportUnitFallback()] } },

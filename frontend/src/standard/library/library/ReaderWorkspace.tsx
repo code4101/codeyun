@@ -7,6 +7,7 @@ import type { ReactRouteServices } from '@/router/reactRoute'
 import { readerChapterTarget, readerLocation, readerTarget } from './bookReaderRoute'
 import { recoverReaderModuleLoad } from './readerModuleRecovery'
 import { createReaderImmersion, type ReaderImmersion } from './readerImmersion'
+import { createReaderWorkspace } from './createReaderWorkspace'
 import { readerTabKey, type ReaderTab } from './readerWorkspaceState'
 import { ReaderWorkspaceMenu } from './ReaderWorkspaceMenu'
 import { ReaderContextMenu } from './ReaderContextMenu'
@@ -73,9 +74,9 @@ function useReaderAddress(content: ReaderContent, snapshot: ReaderSnapshot, { ac
           tab.bookshelfId = typeof request.bookshelf === 'string' ? request.bookshelf : ''
           tab.readingMode = request.mode === 'paginated' ? 'paginated' : 'scroll'
           tab.pageSize = Number.isInteger(size) && size >= 200 && size <= 20000 ? size : 1600
-          if (workspace.shelfActive || !workspace.ready || workspace.state.active !== readerTabKey(tab)) await workspace.open(tab)
+          const latest = workspace.getSnapshot()
+          if (latest.shelfActive || latest.state.active !== readerTabKey(tab)) await workspace.open(tab)
         } else {
-          await workspace.initialize()
           if (isCurrent() && request.view === 'bookshelf') workspace.openShelf()
         }
       } catch {
@@ -90,7 +91,7 @@ function useReaderAddress(content: ReaderContent, snapshot: ReaderSnapshot, { ac
 
   const tab = snapshot.tabs.find(item => readerTabKey(item) === snapshot.active)
   useEffect(() => {
-    if (settled !== request || error || !snapshot.ready) return
+    if (settled !== request || error) return
     if (!snapshot.shelfActive && tab && tab.kind !== 'pdf' && !tab.publicId) return
     const chapter = readerChapterTarget(route.query, tab?.publicId)
     const sameBook = readerTarget(route.query) === (tab?.publicId ?? (tab?.kind === 'pdf' ? Number(tab.id) : undefined))
@@ -104,7 +105,7 @@ function useReaderAddress(content: ReaderContent, snapshot: ReaderSnapshot, { ac
       hash: route.hash,
     })
     if (target !== route.fullPath) navigation.replace(target)
-  }, [content, snapshot.ready, snapshot.shelfActive, tab, route, navigation, library, request, settled, error])
+  }, [content, snapshot.shelfActive, tab, route, navigation, library, request, settled, error])
   return { tab, error, retry: () => setRetry(value => value + 1) }
 }
 
@@ -195,17 +196,19 @@ export function ReaderWorkspace(services: Props) {
   }, [content, immersion])
   useEffect(() => {
     const controller = new AbortController()
+    const workspace = createReaderWorkspace(latestServices.current.account)
     let mounted: ReaderContent | undefined
     void import('./mountReaderContent').then(async ({ mountReaderContent }) => {
       if (controller.signal.aborted || !host.current) return
-      mounted = await mountReaderContent(host.current, latestServices.current, immersion, controller.signal)
+      mounted = await mountReaderContent(host.current, latestServices.current, workspace, immersion, controller.signal)
       if (controller.signal.aborted) { mounted.dispose(); return }
       if (latestServices.current.library) mounted.workspace.enterLibrary()
       setContent(mounted)
     }).catch(cause => {
+      workspace.dispose()
       if (!controller.signal.aborted && !recoverReaderModuleLoad(cause)) setError(true)
     })
-    return () => { controller.abort(); mounted?.dispose() }
+    return () => { controller.abort(); mounted?.dispose(); workspace.dispose() }
   }, [immersion])
 
   return <div ref={root} className={`reader-immersion-root library-reader-theme-dialog react-reader-workspace is-reader-theme-${snapshot?.theme ?? 'standard'}${view.active ? ' is-immersive' : ''}${view.controlsExpanded ? ' controls-expanded' : ''}`}>

@@ -15,8 +15,7 @@ from backend.migrations.manager import (
     v90_add_pdf_library_bookshelves,
     v92_add_pdf_bookshelf_view_settings,
     v93_add_library_folders,
-    v94_normalize_pdf_bookshelf_thickness_scale,
-    v95_normalize_pdf_book_thickness_multiplier,
+    v96_restore_historical_library_thickness_settings,
 )
 from backend.api.routes.library import pdf_documents as pdf_documents_api
 
@@ -181,10 +180,12 @@ def test_library_folder_migration_adds_folder_and_membership_columns():
     assert "folder_id" in dynamic_columns
 
 
-def test_pdf_bookshelf_thickness_migration_uses_one_as_neutral_multiplier():
+def test_pdf_bookshelf_thickness_migration_restores_only_historical_settings():
     engine = create_engine("sqlite://")
     with Session(engine) as migration_session:
         migration_session.exec(text("CREATE TABLE user (id INTEGER PRIMARY KEY)"))
+        migration_session.exec(text("CREATE TABLE system_version (version INTEGER, applied_at FLOAT)"))
+        migration_session.exec(text("INSERT INTO system_version VALUES (94, 10)"))
         migration_session.commit()
         v90_add_pdf_library_bookshelves(migration_session)
         v92_add_pdf_bookshelf_view_settings(migration_session)
@@ -196,43 +197,50 @@ def test_pdf_bookshelf_thickness_migration_uses_one_as_neutral_multiplier():
         migration_session.exec(text(
             "INSERT INTO pdfbookshelfviewsetting "
             "(id, bookshelf_id, user_id, thickness_scale, created_at, updated_at) "
-            "VALUES ('setting', 'shelf', 1, 2.0, 0, 0)"
+            "VALUES ('setting', 'shelf', 1, 1.0, 0, 0), ('new-setting', 'shelf', 2, 1.5, 11, 11)"
         ))
         migration_session.commit()
 
-        v94_normalize_pdf_bookshelf_thickness_scale(migration_session)
+        v96_restore_historical_library_thickness_settings(migration_session)
 
         normalized = migration_session.exec(text(
-            "SELECT thickness_scale FROM pdfbookshelfviewsetting WHERE id = 'setting'"
-        )).one()
+            "SELECT id, thickness_scale FROM pdfbookshelfviewsetting ORDER BY id"
+        )).all()
 
-    assert float(normalized[0]) == 1.0
+    assert normalized == [('new-setting', 1.5), ('setting', 2.0)]
 
 
-def test_pdf_book_thickness_migration_converts_millimeters_to_multiplier():
+def test_pdf_book_thickness_migration_restores_historical_millimeters():
     engine = create_engine("sqlite://")
     with Session(engine) as migration_session:
         migration_session.exec(text(
-            "CREATE TABLE pdfdocument (id INTEGER PRIMARY KEY, metadata_json JSON)"
+            "CREATE TABLE pdfdocument (id INTEGER PRIMARY KEY, updated_at FLOAT, metadata_json JSON)"
         ))
+        migration_session.exec(text("CREATE TABLE system_version (version INTEGER, applied_at FLOAT)"))
+        migration_session.exec(text("INSERT INTO system_version VALUES (95, 10)"))
         migration_session.exec(text(
-            "INSERT INTO pdfdocument (id, metadata_json) VALUES "
-            "(1, '{\"page_count\": 200, \"library_appearance\": "
-            "{\"cover_color_override\": \"#123456\", \"thickness_mm_override\": 30}}')"
+            "INSERT INTO pdfdocument (id, updated_at, metadata_json) VALUES "
+            "(1, 0, '{\"page_count\": 200, \"library_appearance\": "
+            "{\"cover_color_override\": \"#123456\", \"thickness_multiplier\": 1.5}}'), "
+            "(2, 11, '{\"library_appearance\": {\"thickness_multiplier\": 1.5}}')"
         ))
         migration_session.commit()
 
-        v95_normalize_pdf_book_thickness_multiplier(migration_session)
+        v96_restore_historical_library_thickness_settings(migration_session)
 
         raw_metadata = migration_session.exec(text(
             "SELECT metadata_json FROM pdfdocument WHERE id = 1"
+        )).one()[0]
+        new_metadata = migration_session.exec(text(
+            "SELECT metadata_json FROM pdfdocument WHERE id = 2"
         )).one()[0]
         metadata = json.loads(raw_metadata)
 
     assert metadata["library_appearance"] == {
         "cover_color_override": "#123456",
-        "thickness_multiplier": 1.5,
+        "thickness_mm_override": 30.0,
     }
+    assert json.loads(new_metadata)["library_appearance"] == {"thickness_multiplier": 1.5}
 
 
 def test_pdf_document_from_device_file_is_idempotent(client: TestClient, session: Session, tmp_path: Path):

@@ -2,7 +2,6 @@ import { createElement, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { computed, defineComponent, h, onBeforeUnmount, shallowRef, watchEffect, type PropType } from 'vue'
 import { libraryReaderThemeClass } from '@/features/reader/readerTheme'
-import { ReaderOutlineLevelOptions } from './ReaderOutlineLevelOptions'
 import { ReaderTocTree } from './ReaderTocTree'
 import type { ReaderTreeItem } from './readerTree'
 
@@ -48,17 +47,6 @@ export const ReaderTocTreeHost = defineComponent({
         themeClass: libraryReaderThemeClass.value,
         onSelect: level => emit('update:outlineLevel', level),
       },
-    }))
-  },
-})
-
-export const ReaderOutlineLevelOptionsHost = defineComponent({
-  props: { modelValue: { type: Number, required: true } },
-  emits: { 'update:modelValue': (_level: number) => true },
-  setup(props, { emit }) {
-    return reactHost(ReaderOutlineLevelOptions, () => ({
-      level: props.modelValue,
-      onSelect: level => emit('update:modelValue', level),
     }))
   },
 })

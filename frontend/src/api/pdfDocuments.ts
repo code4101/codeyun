@@ -435,9 +435,9 @@ export async function createPdfDocumentFromDeviceFile(payload: PdfDocumentFromDe
   return response.data;
 }
 
-export async function fetchPdfDocument(pdfId: number) {
+export async function fetchPdfDocument(pdfId: number, signal?: AbortSignal) {
   try {
-    const response = await api.get<PdfDocumentDetail>(`/pdf-documents/${pdfId}`);
+    const response = await api.get<PdfDocumentDetail>(`/pdf-documents/${pdfId}`, { signal });
     return response.data;
   } catch (error) {
     if (axios.isAxiosError(error) && error.response?.status === 404) {
@@ -447,8 +447,8 @@ export async function fetchPdfDocument(pdfId: number) {
   }
 }
 
-export async function fetchPdfContentUrl(pdfId: number) {
-  const response = await api.post<PdfContentUrlResponse>(`/pdf-documents/${pdfId}/content-url`);
+export async function fetchPdfContentUrl(pdfId: number, signal?: AbortSignal) {
+  const response = await api.post<PdfContentUrlResponse>(`/pdf-documents/${pdfId}/content-url`, undefined, { signal });
   return response.data;
 }
 
@@ -456,12 +456,12 @@ export interface PdfReadingManifest {
   mode: 'original' | 'segments'; page_count: number; revision: string;
   block_pages: number; target_bytes: number; max_bytes: number;
 }
-export async function fetchPdfReadingManifest(pdfId: number) {
-  return (await api.get<PdfReadingManifest>(`/pdf-documents/${pdfId}/reading-manifest`)).data;
+export async function fetchPdfReadingManifest(pdfId: number, signal?: AbortSignal) {
+  return (await api.get<PdfReadingManifest>(`/pdf-documents/${pdfId}/reading-manifest`, { signal })).data;
 }
-export async function fetchPdfReadingSegments(pdfId: number, page: number) {
+export async function fetchPdfReadingSegments(pdfId: number, page: number, signal?: AbortSignal) {
   return (await api.get<import('@/standard/library/resource-view/pdfSegmentDocument').PdfReadingSegment[]>(
-    `/pdf-documents/${pdfId}/reading-segments`, { params: { page } })).data;
+    `/pdf-documents/${pdfId}/reading-segments`, { params: { page }, signal })).data;
 }
 
 export async function fetchPdfPagePreview(pdfId: number, pageNumber: number, signal?: AbortSignal, revision = '') {
@@ -525,8 +525,8 @@ export async function clearMyPdfPageNotes(pdfId: number) {
   return response.data;
 }
 
-export async function fetchPdfAccess(pdfId: number) {
-  const response = await api.get<PdfAccessResponse>(`/pdf-documents/${pdfId}/access`);
+export async function fetchPdfAccess(pdfId: number, signal?: AbortSignal) {
+  const response = await api.get<PdfAccessResponse>(`/pdf-documents/${pdfId}/access`, { signal });
   return response.data;
 }
 
@@ -538,6 +538,31 @@ export async function updatePdfAccess(pdfId: number, grants: PdfAccessGrantUpdat
 export interface PdfReadingPage { page: number; available: boolean; blocks: Array<PdfOcrBlock & {runs?: PdfPageOcr["tokens"]}> }
 export async function getPdfReadingPages(id: number, start: number, end: number, signal?: AbortSignal) {
   return (await api.get<PdfReadingPage[]>(`/pdf-documents/${id}/reading-pages`, {params: {start, end}, signal})).data;
+}
+
+export interface PdfSearchHit {
+  page: number;
+  occurrence: number;
+  snippet: string;
+  block?: number;
+  start?: number;
+  end?: number;
+}
+
+export interface PdfSearchPage {
+  page: number;
+  count: number;
+  snippet: string;
+}
+
+export interface PdfSearchResponse {
+  hits: PdfSearchHit[];
+  pages?: PdfSearchPage[];
+  total: number;
+}
+
+export async function searchPdfDocument(id: number, params: { q: string; start: number; end?: number; offset?: number }, signal: AbortSignal) {
+  return (await api.get<PdfSearchResponse>(`/pdf-documents/${id}/search`, { params, signal })).data;
 }
 
 export async function getPdfOcrTextStats(id:number) {

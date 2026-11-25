@@ -4,11 +4,11 @@ import {
 } from './dockLayout'
 import type { DockToolRequest } from './WorkbenchDock'
 
-export function createWorkbenchDockState(storageKey: string, tools: readonly DockTool[],
+export function createWorkbenchDockState(storageKey: string | null, tools: readonly DockTool[],
   initialSizes: Partial<Record<DockSide, number>> = {},
 ) {
   let saved: { version?: unknown } | null = null
-  try { saved = JSON.parse(localStorage.getItem(storageKey) || 'null') } catch { /* Storage is optional. */ }
+  try { if (storageKey) saved = JSON.parse(localStorage.getItem(storageKey) || 'null') } catch { /* Storage is optional. */ }
   const restored = restoreDockLayout(tools, saved)
   if (saved?.version !== 1 && saved?.version !== 2) {
     for (const [side, size] of Object.entries(initialSizes) as [DockSide, number][]) restored.regions[side].size = size
@@ -18,7 +18,7 @@ export function createWorkbenchDockState(storageKey: string, tools: readonly Doc
 
   function commit(layout: DockLayout, request = snapshot.request) {
     snapshot = { layout, request }
-    try { localStorage.setItem(storageKey, JSON.stringify(layout)) } catch { /* Layout still works in memory. */ }
+    try { if (storageKey) localStorage.setItem(storageKey, JSON.stringify(layout)) } catch { /* Layout still works in memory. */ }
     for (const listener of [...listeners]) listener()
   }
 
@@ -38,7 +38,13 @@ export function createWorkbenchDockState(storageKey: string, tools: readonly Doc
     open(id: string, exclusive?: boolean) {
       if (tools.some(tool => tool.id === id)) change(layout => openDockTool(layout, id, exclusive), { id })
     },
-    toggle(id: string, additive: boolean) { change(layout => selectDockTool(layout, id, additive)) },
+    close(id: string) {
+      const side = locateTool(snapshot.layout, id)
+      if (side) change(layout => { layout.regions[side].active = layout.regions[side].active.filter(active => active !== id) }, { id, action: 'close' })
+    },
+    requestTool(request: DockToolRequest | null) { commit(snapshot.layout, request) },
+    restore(saved: unknown) { commit(restoreDockLayout(tools, saved), null) },
+    toggle(id: string, additive = false) { change(layout => selectDockTool(layout, id, additive)) },
     move(id: string, side: DockSide, before?: string) { change(layout => moveDockTool(layout, id, side, before)) },
     toggleRegion(side: DockSide) { change(layout => { layout.regions[side].visible = !layout.regions[side].visible }) },
     resize(side: DockSide, size: number, max = maximumDockSize) {

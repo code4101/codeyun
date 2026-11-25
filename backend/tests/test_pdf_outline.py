@@ -4,17 +4,18 @@ from types import SimpleNamespace
 import pymupdf
 import pytest
 from fastapi import HTTPException
+from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
 from backend.api.routes.library import pdf_documents as api
 from backend.core.library.pdf_outline import OutlineEntry, OutlineUpdate, read_outline, save_outline, embed_outline
-from backend.models import PdfDocument, User, LibraryAnnotation
+from backend.models import PdfDocument, User, LibraryAnnotation, ResourceAccessGrant, PdfBookshelfPlacement
 
 
 @pytest.fixture
 def book(tmp_path, monkeypatch):
-    engine = create_engine("sqlite://")
-    for model in (User, PdfDocument, LibraryAnnotation):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    for model in (User, PdfDocument, LibraryAnnotation, ResourceAccessGrant, PdfBookshelfPlacement):
         model.__table__.create(engine)
     from backend.core.library import pdf_reading
     monkeypatch.setattr(api, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
@@ -57,6 +58,43 @@ def test_edit_is_small_and_embedding_preserves_content(book):
         assert output.get_toc() == [[1, "Part", 1], [2, "New chapter", 3]]
         assert len(list(output[0].annots())) == 1
         assert [p.get_pixmap().digest for p in output] == [p.get_pixmap().digest for p in old]
+
+
+def test_outline_route_enforces_editor_access_and_revision(book):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from backend.core.access.auth import get_current_active_user, get_optional_current_user_from_token
+    from backend.db import get_session
+
+    session, _, _, _ = book
+    viewer = User(id=2, username="outline-viewer", hashed_password="fixture", is_active=True)
+    editor = User(id=3, username="outline-editor", hashed_password="fixture", is_active=True)
+    session.add_all([viewer, editor])
+    for actor_id, role in ((2, "viewer"), (3, "editor")):
+        session.add(ResourceAccessGrant(resource_type="pdf", resource_id="1", subject_key=f"user:{actor_id}",
+            subject_type="user", subject_user_id=actor_id, role=role))
+    session.commit()
+    session.refresh(viewer)
+    session.refresh(editor)
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api/pdf-documents")
+    actor = viewer
+    app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[get_current_active_user] = lambda: actor
+    app.dependency_overrides[get_optional_current_user_from_token] = lambda: actor
+    with TestClient(app) as client:
+        url = "/api/pdf-documents/1/outline"
+        result = client.get(url)
+        assert result.status_code == 200, result.text
+        original = result.json()
+        payload = {"revision": original["revision"], "entries": [dict(id="a", title="Updated", page=2, level=0)]}
+        assert client.put(url, json=payload).status_code == 403
+        assert client.get(url).json()["entries"] == original["entries"]
+        actor = editor
+        saved = client.put(url, json=payload)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["entries"] == payload["entries"]
+        assert client.put(url, json={**payload, "entries": []}).status_code == 409
 
 
 def test_front_matter_is_grouped_once_without_changing_existing_targets(book):

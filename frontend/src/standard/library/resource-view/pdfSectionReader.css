@@ -1,0 +1,15 @@
+.section-reader { display: flex; flex-direction: column; min-height: 0; flex: 1; background: var(--reader-content, #f3efe6); }
+.section-reader .reading-scroll { overflow: auto; flex: 1; min-height: 0; }
+.section-reader .reading-flow { position: relative; max-width: 844px; margin: 0 auto; }
+.section-reader .earlier-text { text-align: center; padding: 8px; }
+.section-reader article { max-width: 780px; margin: 0 auto; padding: 12px 32px 48px; background: var(--reader-content, #fffdf9); color: var(--reader-text, #302b25); font: 18px/1.9 "SimSun", serif; }
+.section-reader h1 { font-size: 1.4em; margin: 0 0 1.5em; }
+.section-reader h2 { font-size: 1.15em; margin: 1.5em 0 1em; }
+.section-reader p { margin: 0 0 .65em; }
+.section-reader button { cursor: pointer; border: 0; background: transparent; color: var(--reader-link, #59728e); font: inherit; font-size: 13px; }
+.section-reader button:disabled { opacity: .5; cursor: default; }
+.section-reader .missing { padding: 20px; color: var(--reader-muted, #918779); font-size: 14px; }
+
+@media (max-width: 640px) {
+  .section-reader article { margin: 12px; padding: 24px; }
+}

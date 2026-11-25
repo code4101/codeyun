@@ -3,15 +3,16 @@ import { computed, createApp, h, shallowReactive, shallowRef, watch } from 'vue'
 import { createMemoryHistory, createRouter, routeLocationKey, routerKey, type RouteLocationRaw } from 'vue-router'
 import { contextMenuDirective } from '@/directives/contextMenu'
 import { libraryReaderTheme } from '@/features/reader/readerTheme'
-import { dockWindowMenuItems, executeDockWindowCommand } from '@/components/editor-workspace/workspaceMenu'
+import { dockWindowLayoutItems, executeDockWindowCommand } from '@/components/editor-workspace/workspaceMenu'
 import type { ReactRouteServices } from '@/router/reactRoute'
-import { accountSessionKey, useUserStore } from '@/store/userStore'
+import { accountSessionKey } from '@/store/userStore'
 import ReaderDocumentHost from './ReaderDocumentHost.vue'
 import { bindReaderPresentation, readerPresentationKey } from './readerPresentation'
 import { readerCentralViewContext, type ReaderSettingsMount } from './readerWorkspaceContext'
 import type { ReaderContextMenuRequest } from './useReaderContextMenu'
 import type { ReaderImmersion } from './readerImmersion'
-import { useReaderWorkspace } from './useReaderWorkspace'
+import type { ReaderWorkspaceController } from './createReaderWorkspace'
+import { createReaderWorkspaceVueView, readerWorkspaceKey } from './useReaderWorkspace'
 import '@/directives/contextMenu.css'
 import 'element-plus/es/components/message/style/css'
 import 'element-plus/es/components/message-box/style/css'
@@ -20,7 +21,7 @@ const routePlaceholder = { render: () => null }
 
 /** Mount only the document, shelf and dock surfaces that still use Vue. */
 export async function mountReaderContent(host: HTMLElement, { account, navigation, route }: ReactRouteServices,
-  immersion: ReaderImmersion, signal: AbortSignal) {
+  workspace: ReaderWorkspaceController, immersion: ReaderImmersion, signal: AbortSignal) {
   const resolver = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -47,37 +48,38 @@ export async function mountReaderContent(host: HTMLElement, { account, navigatio
   const headerTarget = shallowRef<HTMLElement | null>(null)
   const settingsTarget = shallowRef<ReaderSettingsMount | null>(null)
   const contextMenu = shallowRef<ReaderContextMenuRequest | null>(null)
+  const workspaceView = createReaderWorkspaceVueView(workspace)
+  const reader = shallowRef(workspace.getSnapshot())
+  const stopWorkspace = workspace.subscribe(() => { reader.value = workspace.getSnapshot() })
   const { presentation, stop } = bindReaderPresentation(immersion)
   const app = createApp({ render: () => h(ReaderDocumentHost, {
     mounted: mounted.value, target: shelfTarget.value,
-    readerScope: owner.value,
+    readerScope: reader.value.owner,
   }) })
   app.provide(accountSessionKey, account)
   app.provide(routerKey, { ...resolver, push: navigate('push'), replace: navigate('replace') })
   app.provide(routeLocationKey, routeView as unknown as typeof resolver.currentRoute.value)
   app.provide(readerPresentationKey, presentation)
+  app.provide(readerWorkspaceKey, workspaceView)
   app.directive('context-menu', contextMenuDirective)
   app.use(pinia)
-  const [workspace, user] = app.runWithContext(() => [useReaderWorkspace(pinia), useUserStore(pinia)] as const)
-  const owner = computed(() => user.isAuthenticated ? user.user?.id ?? 'pending' : 'guest')
   app.provide(readerCentralViewContext, {
-    shelfActive: computed(() => workspace.shelfActive), target: shelfTarget, header: headerTarget,
+    shelfActive: computed(() => reader.value.shelfActive), target: shelfTarget, header: headerTarget,
     settings: settingsTarget, contextMenu,
   })
-  const tabs = computed(() => workspace.state.tabs.map(tab => ({ ...tab })))
+  const tabs = computed(() => reader.value.state.tabs)
   const snapshot = computed(() => ({
     tabs: tabs.value,
-    active: workspace.state.active,
-    owner: owner.value,
-    ready: workspace.ready,
-    shelfOpen: workspace.shelfOpen,
-    shelfActive: workspace.shelfActive,
-    settingsOpen: workspace.settingsOpen,
-    settingsActive: workspace.settingsActive,
+    active: reader.value.state.active,
+    owner: reader.value.owner,
+    shelfOpen: reader.value.shelfOpen,
+    shelfActive: reader.value.shelfActive,
+    settingsOpen: reader.value.settingsOpen,
+    settingsActive: reader.value.settingsActive,
     header: headerTarget.value,
     settings: settingsTarget.value,
     contextMenu: contextMenu.value && { request: contextMenu.value, actions: contextMenu.value.readActions() },
-    windowItems: dockWindowMenuItems(workspace.dock),
+    windowItems: dockWindowLayoutItems(workspace.dock.getSnapshot().layout),
     theme: libraryReaderTheme.value,
   }))
   app.mount(host)
@@ -95,6 +97,8 @@ export async function mountReaderContent(host: HTMLElement, { account, navigatio
     dispose() {
       app.unmount()
       stop()
+      stopWorkspace()
+      workspaceView.dispose()
       disposePinia(pinia)
     },
   }

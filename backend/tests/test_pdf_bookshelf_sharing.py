@@ -1,8 +1,12 @@
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine, select
 
 from backend.api.routes.library import pdf_documents
+from backend.core.access.auth import get_current_active_user
+from backend.db import get_session
 from backend.models import (
     LibraryBookAsset,
     LibraryBookPlacement,
@@ -18,7 +22,7 @@ from backend.models import (
 
 
 def _engine():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     for model in (
         User,
         PdfDocument,
@@ -88,6 +92,31 @@ def _seed_shared_shelf(session: Session):
     ))
     session.commit()
     return owner, viewer, outsider, document, shelf
+
+
+def test_pdf_public_share_route_requires_manager_and_keeps_private_grants():
+    with Session(_engine()) as session:
+        owner, viewer, _, document, _ = _seed_shared_shelf(session)
+        application = FastAPI()
+        application.include_router(pdf_documents.router, prefix="/api/pdf-documents")
+        actor = viewer
+        application.dependency_overrides[get_session] = lambda: session
+        application.dependency_overrides[get_current_active_user] = lambda: actor
+        url = f"/api/pdf-documents/{document.numeric_id}/access"
+        private_grant = {"subject_type": "user", "subject_user_id": viewer.id, "role": "viewer"}
+        public_grant = {"subject_type": "anonymous", "role": "viewer"}
+        with TestClient(application) as client:
+            assert client.get(url).status_code == 403
+            assert client.put(url, json={"grants": [public_grant]}).status_code == 403
+            actor = owner
+            assert client.get(url).json()["grants"] == []
+            published = client.put(url, json={"grants": [private_grant, public_grant]})
+            assert published.status_code == 200, published.text
+            assert {grant["subject_type"] for grant in published.json()["grants"]} == {"anonymous", "user"}
+            unpublished = client.put(url, json={"grants": [private_grant]})
+            assert unpublished.status_code == 200, unpublished.text
+            assert [(grant["subject_type"], grant["subject_user_id"], grant["role"])
+                    for grant in unpublished.json()["grants"]] == [("user", viewer.id, "viewer")]
 
 
 def test_shared_bookshelf_grants_contextual_pdf_read_and_owner_layout():

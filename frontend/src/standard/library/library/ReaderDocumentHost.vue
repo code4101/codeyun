@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue'
-import ReaderDockLayout from './ReaderDockLayout.vue'
+import ReaderDockLayout from './ReaderDockLayoutHost.ts'
 import ReaderTabHost from './ReaderTabHost.vue'
 import { useReaderWorkspace } from './useReaderWorkspace'
 import { useReaderContextMenu } from './useReaderContextMenu'
@@ -14,7 +14,7 @@ const openContextMenu = useReaderContextMenu()
 
 <template>
   <div class="workspace-readers">
-    <Teleport v-if="workspace.shelfOpen" :to="props.target" :disabled="!props.target">
+    <Teleport v-if="workspace.shelfOpen" :key="props.readerScope" :to="props.target" :disabled="!props.target">
       <div v-show="workspace.shelfActive && props.target" class="workspace-shelf">
         <div class="workspace-shelf-content"><BookshelfView /></div>
       </div>

@@ -12,7 +12,7 @@
     </header>
     </template>
 
-    <ReaderLayout @context-menu="openContextMenu" :dock="dock" @resized="refreshReaderLayout">
+    <ReaderLayout @context-menu="openContextMenu" :dock="dock">
       <template #toc>
         <section v-if="documentDetail" class="reader-navigation-panel">
           <PdfOutlinePanel
@@ -25,10 +25,8 @@
             :can-edit="canEditOutline && !outlineErrorText"
             :busy="outlineLoading || outlineSaving"
             :error="outlineErrorText"
-            :can-embed="outlineCanEmbed && canManageAccess"
+            :save="changeOutline"
             @select-section="navigatePdfOutline"
-            @change="changeOutline"
-
             @reload="loadPdfOutline"
             @search-section="openSectionSearch"
           />
@@ -41,7 +39,8 @@
           @select-entry="navigateSearchEntry" />
       </template>
       <template #ocr="{ active }">
-        <PdfBookOcrControl v-if="documentDetail" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''" :active="active" :can-control="canManageAccess" />
+        <PdfBookOcrControl v-if="documentDetail" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''"
+          :active="active && (workspaceTab?.active.value ?? true)" :can-control="canManageAccess" />
       </template>
       <template #info>
           <div v-if="documentDetail" class="info-panel">
@@ -77,115 +76,18 @@
       </template>
       <template #default>
       <section
-        ref="stageRef"
         class="pdf-stage"
         tabindex="0"
         @wheel="handleStageWheel"
         v-context-menu="openContextMenu"
       >
-      <HorizontalToolbar class="pdf-content-toolbar" aria-label="阅读工具" :class="{ 'details-open': mobileToolsOpen }">
-        <div class="reader-view-tabs" role="tablist" aria-label="阅读方式">
-          <button role="tab" :aria-selected="readingView === 'pdf'" :class="{active: readingView === 'pdf'}" @click="readingView = 'pdf'">原始 PDF</button>
-          <button role="tab" :aria-selected="readingView === 'ocr'" :class="{active: readingView === 'ocr'}" @click="readingView = 'ocr'">OCR 文本</button>
-          <button role="tab" :aria-selected="readingView === 'structured'" :class="{active: readingView === 'structured'}" @click="readingView = 'structured'">结构化阅读</button>
-        </div>
-        <template v-if="readingView !== 'structured'">
-        <el-button
-          :icon="ArrowLeft"
-          aria-label="上一页"
-          text
-          :disabled="!canGoPrevious"
-          @click="goPreviousPage"
-        />
-        <el-input-number
-          v-model="currentPage"
-          size="small"
-          class="page-number-input"
-          aria-label="跳转页码"
-          :min="1"
-          :max="pageInputMax"
-          :precision="0"
-          :controls="false"
-          controls-position="right"
-          :disabled="!canNavigate"
-          @change="handlePageInputChange"
-        />
-        <span class="page-total">/ {{ knownPageCount || '--' }}</span>
-        <el-button
-          :icon="ArrowRight"
-          aria-label="下一页"
-          text
-          :disabled="!canGoNext"
-          @click="goNextPage"
-        />
-        </template>
-        <button type="button" class="pdf-tools-toggle" :aria-expanded="mobileToolsOpen" @click="mobileToolsOpen = !mobileToolsOpen">{{ mobileToolsOpen ? '收起工具' : '更多工具' }}</button>
-        <div class="pdf-extra-tools">
-        <template v-if="readingView !== 'structured'">
-        <el-button
-          :icon="MagicStick"
-          text
-          title="随机页"
-          :disabled="!canGoRandomPage"
-          @click="goRandomPage"
-        >
-          随机页
-        </el-button>
-        <div class="zoom-controls" aria-label="页面缩放">
-          <el-button
-            :icon="ZoomOut"
-            text
-            title="缩小"
-            :disabled="!canZoomOut"
-            @click="zoomOutPage"
-          />
-          <el-select
-            v-model="zoom"
-            size="small"
-            class="zoom-select"
-            :disabled="!pdfDocument"
-            @change="handleZoomChange"
-          >
-            <el-option label="适合宽度" value="page-width" />
-            <el-option label="适合页面" value="page-fit" />
-            <el-option
-              v-for="percent in ZOOM_PERCENT_OPTIONS"
-              :key="percent"
-              :label="`${percent}%`"
-              :value="String(percent)"
-            />
-          </el-select>
-          <el-button
-            :icon="ZoomIn"
-            text
-            title="放大"
-            :disabled="!canZoomIn"
-            @click="zoomInPage"
-          />
-        </div>
-        </template>
-        <el-button
-          :icon="Refresh"
-          text
-          :disabled="!documentDetail"
-          :loading="contentLoading"
-          @click="refreshContent"
-        />
-        <el-button
-          v-if="canManageAccess"
-          :icon="Share"
-          text
-          @click="openShareDialog"
-        >
-          分享
-        </el-button>
-        </div>
-      </HorizontalToolbar>
-        <PdfPageFind :surface="searchSurface" :enabled="readingView !== 'ocr'" :continuous="readingView === 'structured'" :request="pageFindRequest" />
+        <PdfReaderToolbarHost :state="toolbarState" :actions="toolbarActions" />
+        <PdfPageFind :surface="searchSurface" :enabled="readingView !== 'ocr'" :active="workspaceTab?.active.value ?? true"
+          :continuous="readingView === 'structured'" :request="pageFindRequest" />
         <PdfSectionReader v-if="documentDetail && readingView !== 'pdf' && knownPageCount" ref="textReader"
           :key="`${readingView}:${textReload}`" :continuous="readingView === 'structured'" :entries="outlineEntries"
           :outline-ids="chapterOutline.items.map(item => item.id)" :scope-id="chapterOutline.scopeId"
-          :total="knownPageCount" :pdf-id="documentDetail.id" :page="currentPage" :active="true"
+          :total="knownPageCount" :pdf-id="documentDetail.id" :page="currentPage" :active="workspaceTab?.active.value ?? true"
           :revision="documentDetail.content_hash || ''" @source="openOriginalPage" @location="handleTextLocation"
           @text-ready="searchSurface = $event ? {root: $event} : null" />
         <div v-if="readingView === 'pdf' && (errorText || (readerErrorText && !previewAvailable))" class="reader-empty">
@@ -203,36 +105,16 @@
           :page-size="pdfPageSize"
           :start="1" :end="knownPageCount" :page="currentPage" :zoom="zoom" :crop-enabled="cropEnabled"
           @page="handleContinuousPage" @text-ready="searchSurface = $event ? { root: $event } : null" @scale="renderedZoomPercent = $event" @load-error="handlePdfPageError" />
-        <PdfPreviewReader v-else-if="readingView === 'pdf' && !pdfDocument && previewAvailable && documentDetail"
-          :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''" :page="currentPage" :total="knownPageCount" :columns="pageColumns" :fit="immersive"
-          @text-ready="searchSurface = $event ? { root: $event } : null" />
-        <PdfFacingPages v-else-if="readingView === 'pdf' && immersive && pageColumns === 2 && pdfDocument && documentDetail"
+        <PdfFacingPages v-else-if="readingView === 'pdf' && immersive && pageColumns === 2 && (pdfDocument || previewAvailable) && documentDetail"
           :document="pdfDocument" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''"
-          :page="currentPage" :crop-enabled="cropEnabled"
+          :page="currentPage" :total="knownPageCount" :crop-enabled="cropEnabled" :can-preview="previewAvailable"
           @text-ready="searchSurface = $event ? { root: $event } : null" @scale="renderedZoomPercent = $event" @load-error="handlePdfPageError" />
-        <div v-else-if="readingView === 'pdf'" class="pdf-page-scroll">
-          <div class="pdf-page-shell" :class="{ 'is-rendering': pageRendering }">
-            <PdfPagePreview v-if="documentDetail && pageRendering && previewAvailable" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''" :page="currentPage"
-              :width="getStageAvailableSize().width" :height="getStageAvailableSize().height" :zoom="immersive ? 'page-fit' : zoom"
-              @text-ready="searchSurface = $event ? { root: $event } : null" />
-            <PdfPageCrop v-show="!pageRendering" :enabled="cropEnabled" :revision="pdfTextViewport">
-            <canvas ref="canvasRef" class="pdf-canvas" />
-            <PdfTextAnnotationLayer
-              v-if="documentDetail && pdfTextContent && pdfTextViewport"
-              :pdf-id="documentDetail.id"
-              :page-number="renderedPage || currentPage"
-              :source-revision="documentDetail.content_hash || ''"
-              :prefer-ocr="!!pageFindRequest"
-              :text-content="pdfTextContent"
-              :viewport="pdfTextViewport"
-              @text-ready="searchSurface = $event ? {root: $event} : null"
-            />
-            </PdfPageCrop>
-            <div v-if="(contentLoading || pageRendering) && !previewAvailable" class="reader-loading">
-              {{ contentLoading ? 'PDF 加载中' : '页面渲染中' }}
-            </div>
-          </div>
-        </div>
+        <PdfSinglePage v-else-if="readingView === 'pdf' && (pdfDocument || previewAvailable) && documentDetail"
+          :document="pdfDocument" :pdf-id="documentDetail.id" :revision="documentDetail.content_hash || ''"
+          :page="currentPage" :crop-enabled="cropEnabled" :can-preview="previewAvailable" :prefer-ocr="!!pageFindRequest"
+          @text-ready="searchSurface = $event ? { root: $event } : null" @scale="renderedZoomPercent = $event"
+          @rendering="handleSingleRendering" @rendered="handleSingleRendered" @load-error="handleSinglePageError" />
+        <div v-else-if="readingView === 'pdf' && contentLoading" class="reader-loading" role="status">PDF 加载中</div>
         <div v-if="readerErrorText && previewAvailable && readingView === 'pdf'" class="pdf-preview-warning" role="status">
           原文件加载失败，当前以页面预览阅读。<button :disabled="contentLoading" @click="reloadContentUrl">重新加载原文件</button>
         </div>
@@ -248,25 +130,15 @@
       </template>
     </ReaderLayout>
 
-    <el-dialog v-model="shareDialogVisible" title="分享 PDF" width="420px">
-      <div v-loading="shareLoading" class="share-panel">
-        <div class="share-row">
-          <span>公开查看</span>
-          <el-switch v-model="publicShareEnabled" @change="handlePublicShareChange" />
-        </div>
-        <el-input v-if="publicShareEnabled" :model-value="publicUrl" readonly>
-          <template #append>
-            <el-button @click="copyPublicUrl">复制</el-button>
-          </template>
-        </el-input>
-      </div>
-    </el-dialog>
+    <PdfShareDialogHost v-if="canManageAccess && documentDetail && sharingDocumentId === documentDetail.id"
+      :key="documentDetail.id" :document-id="documentDetail.id" @close="sharingDocumentId = null" />
   </BookReaderSurface>
 </template>
 
 <script setup lang="ts">
 import BookReaderSurface from '../library/BookReaderSurface.vue'
-import HorizontalToolbar from '@/components/HorizontalToolbar.vue'
+import { PdfReaderToolbarHost, PdfShareDialogHost } from './PdfReaderControlsHosts'
+import { PDF_ZOOM_STEPS, type PdfReadingView, type PdfToolbarActions, type PdfToolbarState } from './PdfReaderToolbar'
 import { useReaderDock as useDockLayout, readerTabContext } from '../library/readerWorkspaceContext'
 import { inject } from 'vue'
 const workspaceTab = inject(readerTabContext, null)
@@ -276,53 +148,38 @@ import { ReaderTocTreeHost as ReaderTocTree } from '../library/vueReaderNavigati
 import { libraryReaderThemeClass } from '@/features/reader/readerTheme'
 import { useReaderTreeSplit } from '../library/useReaderTreeSplit'
 import { pdfChapterOutline } from './pdfChapterOutline'
-import PdfContinuousReader from './PdfContinuousReader.vue'
-import PdfFacingPages from './PdfFacingPages.vue'
-import PdfPreviewReader from './PdfPreviewReader.vue'
+import { PdfContinuousReaderHost as PdfContinuousReader, PdfFacingPagesHost as PdfFacingPages,
+  PdfSinglePageHost as PdfSinglePage } from './PdfViewportHosts'
 import { createPdfContentRecovery } from './pdfContentRecovery'
-import { spreadStart, turnSpread, useReaderPresentation } from '../library/readerPresentation'
-import PdfPageCrop from './PdfPageCrop.vue'
+import { useReaderPresentation } from '../library/readerPresentation'
+import { spreadStart, turnSpread } from '../library/readerSpread'
 import { pdfOutlineTarget } from './pdfOutlineTarget'
-import ReaderLayout from '../library/ReaderDockLayout.vue'
+import ReaderLayout from '../library/ReaderDockLayoutHost.ts'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-const mobileToolsOpen = ref(false)
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import {
-  ArrowLeft,
-  ArrowRight,
-  MagicStick,
-  Refresh,
-  Share,
-  ZoomIn,
-  ZoomOut,
-} from '@element-plus/icons-vue';
-import {
   GlobalWorkerOptions,
-  RenderingCancelledException,
-  type PageViewport,
   getDocument,
   type PDFDocumentLoadingTask,
-  type RenderTask,
 } from 'pdfjs-dist';
-import type { TextContent } from 'pdfjs-dist/types/src/display/api';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 
-import PdfOutlinePanel from './PdfOutlinePanel.vue';
+import PdfOutlinePanel from './PdfOutlinePanelHost';
 import {formatCharacterCount} from './formatCharacterCount';
-import PdfSectionReader from './PdfSectionReader.vue';
-import PdfPageFind from './PdfPageFind.vue';
-import PdfBookSearch, {type SearchScope} from './PdfBookSearch.vue';
-import PdfBookOcrControl from './PdfBookOcrControl.vue';
+import PdfSectionReader from './PdfSectionReaderHost';
+import type { PdfSectionReaderHandle } from './pdfSectionReaderController';
+import PdfPageFind from './PdfPageFindHost';
+import type { PageFindRequest } from './PdfPageFind';
+import PdfBookSearch from './PdfBookSearchHost';
+import type { SearchScope, SearchTarget } from './usePdfBookSearch';
+import PdfBookOcrControl from './PdfBookOcrControlHost';
 import { useUserStore } from '@/store/userStore';
 import { readPdfBinary, writePdfBinary, deletePdfBinary } from './pdfBinaryCache';
 import { cacheDownloadedPdf } from './pdfDownloadCache';
 import { createPdfSegmentDocument, type PdfReaderDocument } from './pdfSegmentDocument';
-import PdfTextAnnotationLayer from './PdfTextAnnotationLayer.vue';
-import PdfPagePreview from './PdfPagePreview.vue';
 import {
   getPdfOcrTextStats,
-  fetchPdfAccess,
   fetchPdfOutline,
   renewPdfReaderLease,
   savePdfOutline,
@@ -334,11 +191,8 @@ import {
   fetchPdfReadingSegments,
   fetchPdfDocument,
   fetchPdfPageNote,
-  updatePdfAccess,
   updatePdfPageNote,
   updatePdfUserState,
-  type PdfAccessGrantUpdate,
-  type PdfAccessResponse,
   type PdfDocumentDetail,
   type PdfPageNote,
   type PdfResourceRole,
@@ -359,17 +213,8 @@ const pageColumns = computed(() => presentation?.columns.value ?? 1)
 const props = defineProps<{ documentId?: number }>();
 const PDFJS_WASM_URL = '/pdfjs/wasm/';
 const VALID_SIDEBAR_TABS = ['outline', 'info', 'search', 'ocr'] as const;
-const ZOOM_PERCENT_OPTIONS = [25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 400] as const;
 
 type PdfSidebarTab = typeof VALID_SIDEBAR_TABS[number];
-
-interface ZoomAnchor {
-  scrollElement: HTMLElement;
-  clientX: number;
-  clientY: number;
-  ratioX: number;
-  ratioY: number;
-}
 
 const documentDetail = ref<PdfDocumentDetail | null>(null);
 const contentUrl = ref('');
@@ -391,13 +236,13 @@ const openContextMenu = useReaderContextMenu(() => ({
 const textStats = ref<{characters:number; recognized_pages:number} | null>(null);
 const textStatsError = ref('');
 let textStatsVersion = 0;
-function initialReadingView(): 'pdf' | 'ocr' | 'structured' {
+function initialReadingView(): PdfReadingView {
   if (Number(route.query.id) === props.documentId && route.query.reading === 'structured') return 'structured';
   try { const saved = localStorage.getItem(`codeyun.pdf.reading-view.${props.documentId}`); if (saved === 'structured' || saved === 'ocr') return saved; } catch { /* Session defaults. */ }
   return 'pdf';
 }
-const readingView = ref<'pdf' | 'ocr' | 'structured'>(initialReadingView());
-const textReader = ref<InstanceType<typeof PdfSectionReader>>();
+const readingView = ref(initialReadingView());
+const textReader = ref<PdfSectionReaderHandle>();
 const textReload = ref(0);
 watch(readingView, view => {
   searchSurface.value = null;
@@ -424,7 +269,7 @@ function handleTextLocation(id: string, page: number) {
 }
 const searchSurface = shallowRef<{root: HTMLElement} | null>(null);
 const bookSearchScope = ref<SearchScope | null>(null);
-const pageFindRequest = ref<{query:string; occurrence:number; page?:number} | null>(null);
+const pageFindRequest = ref<PageFindRequest | null>(null);
 function openSectionSearch(id:string) {
   const entries = outlineEntries.value;
   const index = entries.findIndex(entry => entry.id === id);
@@ -439,7 +284,7 @@ function openSectionSearch(id:string) {
   dock.open('search');
 }
 let searchNavigationVersion = 0;
-async function navigateSearchResult(hit:{page:number; occurrence:number; query:string; block?:number}) {
+async function navigateSearchResult(hit: SearchTarget) {
   const version = ++searchNavigationVersion;
   if (readingView.value === 'structured') {
     closeCompactTool('search');
@@ -476,7 +321,7 @@ const notesChapterId = computed(() => {
   const preceding=outlineEntries.value.filter(entry=>entry.page!=null && entry.page<=page);
   return preceding[preceding.length-1]?.id || '';
 });
-const continuousReader = ref<InstanceType<typeof PdfContinuousReader>>();
+const continuousReader = ref<{ scrollToPage: (page: number) => void }>();
 function navigatePdfOutline(id: string) {
   if (readingView.value === 'structured') closeCompactTool('toc');
   // A bookmark supplies a location, never a boundary for the original PDF.
@@ -507,7 +352,6 @@ function navigateChapterOutline(id: string) {
 }
 const outlineRevision = ref('');
 const outlineSaving = ref(false);
-const outlineCanEmbed = ref(false);
 const canEditOutline = computed(() => ['editor', 'manager'].includes(documentDetail.value?.access.role || ''));
 let documentLoadVersion = 0;
 const outlineLoading = ref(false);
@@ -518,28 +362,17 @@ const pageNoteLoading = ref(false);
 const pageNoteSaving = ref(false);
 const pageNoteErrorText = ref('');
 const pageNoteLoadedPage = ref(0);
-const shareDialogVisible = ref(false);
-const shareLoading = ref(false);
-const accessInfo = ref<PdfAccessResponse | null>(null);
-const publicShareEnabled = ref(false);
-const stageRef = ref<HTMLElement | null>(null);
-const canvasRef = ref<HTMLCanvasElement | null>(null);
+const sharingDocumentId = ref<number | null>(null);
 const pdfDocument = shallowRef<PdfReaderDocument | null>(null);
-const pdfTextContent = shallowRef<TextContent | null>(null);
-const pdfTextViewport = shallowRef<PageViewport | null>(null);
 
-let resizeObserver: ResizeObserver | null = null;
 let loadingTask: PDFDocumentLoadingTask | null = null;
-let renderTask: RenderTask | null = null;
-let releaseRenderedPage: (() => void) | undefined;
-let renderVersion = 0;
 let outlineLoadVersion = 0;
 let pageNoteLoadVersion = 0;
 let stateSaveTimer: number | null = null;
 let pageNoteSaveTimer: number | null = null;
 let pageNoteApplying = false;
 let pendingPageNoteSave: { pdfId: number; pageNumber: number; contentHtml: string } | null = null;
-let pendingWheelZoom: { direction: 'in' | 'out'; anchor: ZoomAnchor | null } | null = null;
+let pendingWheelZoom: 'in' | 'out' | null = null;
 
 const pdfId = computed(() => normalizePositiveInt(props.documentId));
 const cropEnabled = ref(false);
@@ -595,15 +428,45 @@ const canGoRandomPage = computed(() => Boolean(
 ));
 const canZoomOut = computed(() => Boolean(
   pdfDocument.value
-  && renderedZoomPercent.value > ZOOM_PERCENT_OPTIONS[0]
+  && renderedZoomPercent.value > PDF_ZOOM_STEPS[0]
   && !pageRendering.value,
 ));
 const canZoomIn = computed(() => Boolean(
   pdfDocument.value
-  && renderedZoomPercent.value < ZOOM_PERCENT_OPTIONS[ZOOM_PERCENT_OPTIONS.length - 1]
+  && renderedZoomPercent.value < PDF_ZOOM_STEPS[PDF_ZOOM_STEPS.length - 1]
   && !pageRendering.value,
 ));
-const publicUrl = computed(() => `${window.location.origin}/reader?id=${documentDetail.value?.id ?? ''}`);
+const toolbarState = computed<PdfToolbarState>(() => ({
+  view: readingView.value,
+  page: currentPage.value,
+  pageCount: knownPageCount.value,
+  pageMax: pageInputMax.value,
+  zoom: zoom.value,
+  canNavigate: canNavigate.value,
+  canGoPrevious: canGoPrevious.value,
+  canGoNext: canGoNext.value,
+  canGoRandom: canGoRandomPage.value,
+  canZoom: Boolean(pdfDocument.value),
+  canZoomOut: canZoomOut.value,
+  canZoomIn: canZoomIn.value,
+  canRefresh: Boolean(documentDetail.value),
+  refreshing: contentLoading.value,
+  canShare: canManageAccess.value,
+}));
+const toolbarActions: PdfToolbarActions = {
+  setView: view => { readingView.value = view; },
+  goToPage: page => { void goToPage(page); },
+  previous: goPreviousPage,
+  next: goNextPage,
+  random: goRandomPage,
+  setZoom: setZoomValue,
+  zoomOut: zoomOutPage,
+  zoomIn: zoomInPage,
+  refresh: refreshContent,
+  share: () => {
+    if (canManageAccess.value) sharingDocumentId.value = documentDetail.value?.id ?? null;
+  },
+};
 const accessRoleLabel = computed(() => getRoleLabel(documentDetail.value?.access.role ?? 'none'));
 const zoomLabel = computed(() => {
   const option = [
@@ -665,26 +528,7 @@ function applyUserState(state?: PdfUserState | null) {
   dock.importLegacy(legacyTool, state?.sidebar_open ?? true);
 }
 
-function clearCanvas() {
-  const canvas = canvasRef.value;
-  if (!canvas) return;
-  const context = canvas.getContext('2d');
-  if (context) {
-    context.clearRect(0, 0, canvas.width, canvas.height);
-  }
-  canvas.width = 0;
-  canvas.height = 0;
-  canvas.style.width = '0px';
-  canvas.style.height = '0px';
-}
-
 async function destroyPdfRuntime() {
-  renderVersion += 1;
-  if (renderTask) {
-    renderTask.cancel();
-    renderTask = null;
-  }
-  releaseRenderedPage?.(); releaseRenderedPage = undefined;
   const oldTask = loadingTask;
   const oldDocument = pdfDocument.value;
   loadingTask = null;
@@ -692,32 +536,10 @@ async function destroyPdfRuntime() {
   pageCount.value = 0;
   renderedPage.value = 0;
   pageRendering.value = false;
-  clearCanvas();
-  pdfTextContent.value = null;
-  pdfTextViewport.value = null;
+  pendingWheelZoom = null;
+  searchSurface.value = null;
   if (oldTask) await oldTask.destroy().catch(() => undefined);
   else if (oldDocument) await oldDocument.destroy().catch(() => undefined);
-}
-
-function getStageAvailableSize() {
-  const stage = stageRef.value;
-  const width = Math.max((stage?.clientWidth ?? 900) - 56, 320);
-  const height = Math.max((stage?.clientHeight ?? 700) - 100, 320);
-  return { width, height };
-}
-
-// PDF uses 72 points/inch; CSS uses 96 pixels/inch. DPR only controls sharpness.
-const PDF_TO_CSS_UNITS = 96 / 72;
-function resolvePageScale(baseWidth: number, baseHeight: number) {
-  if (!immersive.value && /^\d+$/.test(zoom.value)) {
-    return PDF_TO_CSS_UNITS * Math.max(0.25, Math.min(Number(zoom.value) / 100, 4));
-  }
-  const available = getStageAvailableSize();
-  const widthScale = available.width / baseWidth;
-  if (immersive.value || zoom.value === 'page-fit') {
-    return Math.max(.25 * PDF_TO_CSS_UNITS, Math.min(widthScale, available.height / baseHeight, 4 * PDF_TO_CSS_UNITS));
-  }
-  return Math.max(.25 * PDF_TO_CSS_UNITS, Math.min(widthScale, 4 * PDF_TO_CSS_UNITS));
 }
 
 function getCurrentZoomPercent() {
@@ -730,156 +552,34 @@ function getCurrentZoomPercent() {
 function getNearestZoomPercent(direction: 'in' | 'out') {
   const currentPercent = getCurrentZoomPercent();
   if (direction === 'in') {
-    return ZOOM_PERCENT_OPTIONS.find((value) => value > currentPercent + 0.1)
-      ?? ZOOM_PERCENT_OPTIONS[ZOOM_PERCENT_OPTIONS.length - 1];
+    return PDF_ZOOM_STEPS.find((value) => value > currentPercent + 0.1)
+      ?? PDF_ZOOM_STEPS[PDF_ZOOM_STEPS.length - 1];
   }
-  return [...ZOOM_PERCENT_OPTIONS].reverse().find((value) => value < currentPercent - 0.1)
-    ?? ZOOM_PERCENT_OPTIONS[0];
+  return [...PDF_ZOOM_STEPS].reverse().find((value) => value < currentPercent - 0.1)
+    ?? PDF_ZOOM_STEPS[0];
 }
 
-function getPdfScrollElement() {
-  return stageRef.value?.querySelector<HTMLElement>('.pdf-page-scroll') ?? null;
-}
-
-function clampRatio(value: number) {
-  if (!Number.isFinite(value)) return 0.5;
-  return Math.min(Math.max(value, 0), 1);
-}
-
-function createZoomAnchor(event: WheelEvent): ZoomAnchor | null {
-  const canvas = canvasRef.value;
-  const scrollElement = getPdfScrollElement();
-  if (!canvas || !scrollElement || canvas.clientWidth <= 0 || canvas.clientHeight <= 0) {
-    return null;
-  }
-  const rect = canvas.getBoundingClientRect();
-  return {
-    scrollElement,
-    clientX: event.clientX,
-    clientY: event.clientY,
-    ratioX: clampRatio((event.clientX - rect.left) / rect.width),
-    ratioY: clampRatio((event.clientY - rect.top) / rect.height),
-  };
-}
-
-function restoreZoomAnchor(anchor: ZoomAnchor | null) {
-  if (!anchor || !canvasRef.value) return;
-  const rect = canvasRef.value.getBoundingClientRect();
-  const targetX = rect.left + rect.width * anchor.ratioX;
-  const targetY = rect.top + rect.height * anchor.ratioY;
-  anchor.scrollElement.scrollLeft += targetX - anchor.clientX;
-  anchor.scrollElement.scrollTop += targetY - anchor.clientY;
-}
-
-async function setZoomValue(nextZoom: string, anchor: ZoomAnchor | null = null) {
+function setZoomValue(nextZoom: string) {
   if (!pdfDocument.value) return;
   zoom.value = nextZoom;
-  await nextTick();
-  await renderCurrentPage();
-  await nextTick();
-  restoreZoomAnchor(anchor);
+  scheduleReaderStateSave();
 }
 
-async function renderCurrentPage(options?: { persist?: boolean }) {
-  await nextTick();
-  // Whole-file and segmented sources share the same global page lifecycle.
-  releaseRenderedPage?.(); releaseRenderedPage = undefined;
-  // 双页由 PdfFacingPages 自己渲染；退出单页时取消旧 canvas 任务，
-  // 避免残留的 busy 状态阻止双页翻页，并继续保存双页阅读进度。
-  if (immersive.value && pageColumns.value === 2) {
-    renderVersion++;
-    renderTask?.cancel();
-    renderTask = null;
-    pageRendering.value = false;
-    if (options?.persist !== false) scheduleReaderStateSave();
-    return;
-  }
-  if (pdfDocument.value && !immersive.value) {
-    await nextTick();
-    if (options?.persist !== false) scheduleReaderStateSave();
-    return;
-  }
-  const documentProxy = pdfDocument.value;
-  const canvas = canvasRef.value;
-  if (!documentProxy || !canvas) return;
+function handleSingleRendering(busy: boolean) {
+  pageRendering.value = busy;
+  if (busy || !pendingWheelZoom) return;
+  const direction = pendingWheelZoom;
+  pendingWheelZoom = null;
+  if (immersive.value && pageColumns.value === 1 && readingView.value === 'pdf') applyDirectionalZoom(direction);
+}
 
-  const targetPage = clampPage(currentPage.value);
-  currentPage.value = targetPage;
-  const version = ++renderVersion;
+function handleSingleRendered(page: number) {
+  renderedPage.value = page;
   readerErrorText.value = '';
+}
 
-  if (renderTask) {
-    renderTask.cancel();
-    renderTask = null;
-  }
-
-  pageRendering.value = true;
-  pdfTextContent.value = null;
-  pdfTextViewport.value = null;
-  try {
-    const requested = documentProxy.getPage(targetPage);
-    let held = true;
-    const release = () => { if (held) { held = false; documentProxy.releasePage?.(targetPage); } };
-    releaseRenderedPage = release;
-    const page = await requested;
-    if (version !== renderVersion) { release(); return; }
-    if (version !== renderVersion) return;
-
-    const baseViewport = page.getViewport({ scale: 1 });
-    const cssScale = resolvePageScale(baseViewport.width, baseViewport.height);
-    renderedZoomPercent.value = Math.round(cssScale / PDF_TO_CSS_UNITS * 100);
-    const outputScale = Math.max(window.devicePixelRatio || 1, 1);
-    const cssViewport = page.getViewport({ scale: cssScale });
-    const context = canvas.getContext('2d');
-    if (!context) {
-      throw new Error('无法创建 PDF 渲染画布');
-    }
-
-    canvas.width = Math.floor(cssViewport.width * outputScale);
-    canvas.height = Math.floor(cssViewport.height * outputScale);
-    canvas.style.width = `${Math.floor(cssViewport.width)}px`;
-    canvas.style.height = `${Math.floor(cssViewport.height)}px`;
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.clearRect(0, 0, canvas.width, canvas.height);
-
-    const task = page.render({
-      canvas,
-      canvasContext: context,
-      viewport: cssViewport,
-      transform: outputScale === 1 ? undefined : [outputScale, 0, 0, outputScale, 0, 0],
-    });
-    // 扫描图片渲染与可选文本层独立；文本提取失败不能抹掉已渲染页面。
-    const textContentPromise = page.getTextContent().catch(() => null);
-    renderTask = task;
-    await task.promise;
-    if (version !== renderVersion) return;
-    const textContent = await textContentPromise;
-    if (version !== renderVersion) return;
-
-    renderedPage.value = targetPage;
-    pdfTextContent.value = textContent;
-    pdfTextViewport.value = cssViewport;
-    if (options?.persist !== false) {
-      scheduleReaderStateSave();
-    }
-  } catch (error) {
-    if (version !== renderVersion || error instanceof RenderingCancelledException) return;
-    if (handlePdfPageError(error)) return;
-    console.warn('Failed to render PDF page:', error);
-    readerErrorText.value = 'PDF 页面渲染失败';
-  } finally {
-    if (version === renderVersion) {
-      renderTask = null;
-      pageRendering.value = false;
-      if (pendingWheelZoom) {
-        const nextWheelZoom = pendingWheelZoom;
-        pendingWheelZoom = null;
-        window.setTimeout(() => {
-          applyDirectionalZoom(nextWheelZoom.direction, nextWheelZoom.anchor);
-        }, 0);
-      }
-    }
-  }
+function handleSinglePageError(error: unknown) {
+  if (!handlePdfPageError(error)) readerErrorText.value = 'PDF 页面渲染失败';
 }
 
 async function loadPdfOutline() {
@@ -893,7 +593,6 @@ async function loadPdfOutline() {
     if (version !== outlineLoadVersion || documentDetail.value?.id !== id) return;
     outlineEntries.value = result.entries;
     outlineRevision.value = result.revision;
-    outlineCanEmbed.value = result.can_embed;
   } catch {
     if (version === outlineLoadVersion) outlineErrorText.value = '目录加载失败，请重试';
   } finally {
@@ -929,7 +628,7 @@ function pdfCacheKey() {
 async function loadPdfContent(url: string): Promise<boolean> {
   const generation = documentLoadVersion;
   // 先同步摘除旧运行时，再独立建立新连接。PDF.js 销毁会等待旧 worker/请求收尾，
-  // 断流时不能让该等待阻塞重连；旧渲染任务已取消且受 renderVersion 隔离。
+  // 断流时不能让旧 worker 阻塞重连。React 画布随文档连接切换。
   void destroyPdfRuntime();
   if (generation !== documentLoadVersion) return false;
   const cacheKey = pdfCacheKey();
@@ -958,7 +657,6 @@ async function loadPdfContent(url: string): Promise<boolean> {
     pageCount.value = documentProxy.numPages;
     currentPage.value = clampPage(currentPage.value);
     await nextTick();
-    await renderCurrentPage({ persist: false });
     if (generation !== documentLoadVersion) return false;
     if (!cached && cacheKey && (documentDetail.value?.size_bytes ?? Infinity) <= 100 * 1024 * 1024) {
       void cacheDownloadedPdf(documentProxy, () => pdfDocument.value === documentProxy,
@@ -1081,7 +779,6 @@ async function loadFreshContent() {
         pageCount.value = manifest.page_count;
         currentPage.value = clampPage(currentPage.value);
         contentLoading.value = false;
-        await renderCurrentPage({ persist: false });
         return;
       }
       const result = await fetchPdfContentUrl(id);
@@ -1310,30 +1007,16 @@ async function goToPage(page: number, title?: string) {
   }
   if (!canNavigate.value) return;
   const nextPage = clampPage(page);
-  if (!pdfDocument.value) {
-    currentPage.value = nextPage;
-    if (!immersive.value) {
-      await nextTick();
-      continuousReader.value?.scrollToPage(nextPage);
-    }
-    scheduleReaderStateSave();
-    return;
-  }
-  if (contentRecovery.due()) {
-    currentPage.value = nextPage;
+  currentPage.value = nextPage;
+  if (pdfDocument.value && contentRecovery.due()) {
     await reloadContentUrl();
     return;
   }
   if (!immersive.value) {
-    currentPage.value = nextPage;
     await nextTick();
     continuousReader.value?.scrollToPage(nextPage);
-    scheduleReaderStateSave();
-    return;
   }
-  if (nextPage === currentPage.value && renderedPage.value === nextPage && canvasRef.value?.width && canvasRef.value?.height) return;
-  currentPage.value = nextPage;
-  await renderCurrentPage();
+  scheduleReaderStateSave();
 }
 
 function goPreviousPage() {
@@ -1355,15 +1038,9 @@ watch(() => [currentPage.value, knownPageCount.value, pageColumns.value, workspa
   const last = Math.min(knownPageCount.value, first + pageColumns.value - 1);
   presentation.status.value = knownPageCount.value ? `${first === last ? first : `${first}–${last}`} / ${knownPageCount.value}` : readerErrorText.value ? '加载失败' : '正在加载…';
 }, { immediate: true });
-watch(() => [immersive.value, pageColumns.value], async () => {
-  if (readingView.value !== 'pdf' || (workspaceTab && !workspaceTab.active.value)) return;
-  await nextTick();
-  void renderCurrentPage({ persist: false });
-});
-
 function isTextInputTarget(target: EventTarget | null) {
   if (!(target instanceof HTMLElement)) return false;
-  return Boolean(target.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]'));
+  return Boolean(target.closest('input, textarea, select, dialog[open], [contenteditable="true"], [role="textbox"]'));
 }
 
 function handleReaderKeydown(event: KeyboardEvent) {
@@ -1404,13 +1081,6 @@ function goRandomPage() {
   void goToPage(targetPage);
 }
 
-function handlePageInputChange() {
-  void goToPage(currentPage.value);
-}
-
-async function handleZoomChange() {
-  await setZoomValue(zoom.value);
-}
 function refreshContent() {
   if (readingView.value !== 'pdf') textReload.value++;
   else void reloadContentUrl();
@@ -1418,18 +1088,18 @@ function refreshContent() {
 
 function zoomOutPage() {
   if (!canZoomOut.value) return;
-  void setZoomValue(String(getNearestZoomPercent('out')));
+  setZoomValue(String(getNearestZoomPercent('out')));
 }
 
 function zoomInPage() {
   if (!canZoomIn.value) return;
-  void setZoomValue(String(getNearestZoomPercent('in')));
+  setZoomValue(String(getNearestZoomPercent('in')));
 }
 
-function applyDirectionalZoom(direction: 'in' | 'out', anchor: ZoomAnchor | null = null) {
+function applyDirectionalZoom(direction: 'in' | 'out') {
   if (direction === 'in' && !canZoomIn.value) return;
   if (direction === 'out' && !canZoomOut.value) return;
-  void setZoomValue(String(getNearestZoomPercent(direction)), anchor);
+  setZoomValue(String(getNearestZoomPercent(direction)));
 }
 
 function handleStageWheel(event: WheelEvent) {
@@ -1437,72 +1107,11 @@ function handleStageWheel(event: WheelEvent) {
   if (!event.ctrlKey || !pdfDocument.value) return;
   event.preventDefault();
   const direction = event.deltaY < 0 ? 'in' : 'out';
-  const anchor = createZoomAnchor(event);
   if (pageRendering.value) {
-    pendingWheelZoom = { direction, anchor };
+    pendingWheelZoom = direction;
     return;
   }
-  applyDirectionalZoom(direction, anchor);
-}
-
-async function refreshReaderLayout() {
-  if (workspaceTab && !workspaceTab.active.value) return;
-  await nextTick();
-  await renderCurrentPage({ persist: false });
-}
-
-async function openShareDialog() {
-  if (!documentDetail.value) return;
-  shareDialogVisible.value = true;
-  shareLoading.value = true;
-  try {
-    accessInfo.value = await fetchPdfAccess(documentDetail.value.id);
-    publicShareEnabled.value = accessInfo.value.grants.some(
-      (grant) => grant.subject_type === 'anonymous' && grant.role === 'viewer',
-    );
-  } catch (error) {
-    console.warn('Failed to load PDF access:', error);
-    ElMessage.error('读取分享设置失败');
-  } finally {
-    shareLoading.value = false;
-  }
-}
-
-async function handlePublicShareChange(value: string | number | boolean) {
-  if (!documentDetail.value || !accessInfo.value) return;
-  shareLoading.value = true;
-  try {
-    const grants: PdfAccessGrantUpdate[] = accessInfo.value.grants
-      .filter((grant) => grant.subject_type !== 'anonymous')
-      .map((grant) => ({
-        subject_type: grant.subject_type,
-        subject_user_id: grant.subject_user_id ?? null,
-        username: grant.username || undefined,
-        role: grant.role,
-      }));
-    if (Boolean(value)) {
-      grants.push({ subject_type: 'anonymous', subject_user_id: null, username: undefined, role: 'viewer' });
-    }
-    accessInfo.value = await updatePdfAccess(documentDetail.value.id, grants);
-    publicShareEnabled.value = Boolean(value);
-    ElMessage.success(publicShareEnabled.value ? '公开查看已开启' : '公开查看已关闭');
-  } catch (error) {
-    console.warn('Failed to update PDF access:', error);
-    publicShareEnabled.value = !Boolean(value);
-    ElMessage.error('更新分享设置失败');
-  } finally {
-    shareLoading.value = false;
-  }
-}
-
-async function copyPublicUrl() {
-  if (!publicUrl.value) return;
-  try {
-    await navigator.clipboard.writeText(publicUrl.value);
-    ElMessage.success('链接已复制');
-  } catch {
-    ElMessage.warning('当前浏览器不允许自动复制');
-  }
+  applyDirectionalZoom(direction);
 }
 
 watch(() => [documentDetail.value?.id, dock.visible('info')] as const, async ([id, open]) => {
@@ -1516,12 +1125,13 @@ watch(() => [documentDetail.value?.id, dock.visible('info')] as const, async ([i
 });
 
 watch(pdfId, () => {
+  sharingDocumentId.value = null;
   void loadPdfDocument();
 });
 
 watch(() => workspaceTab?.active.value, active => {
   if (!workspaceTab) return;
-  if (active) { refreshExpiringContent(); void refreshReaderLayout(); }
+  if (active) refreshExpiringContent();
   else { void persistReaderState(); flushPendingPageNoteSave(); }
 });
 
@@ -1535,16 +1145,6 @@ onMounted(() => {
   window.addEventListener('keydown', handleReaderKeydown);
   document.addEventListener('visibilitychange', refreshExpiringContent);
   window.addEventListener('online', refreshExpiringContent);
-  resizeObserver = new ResizeObserver(() => {
-    if (workspaceTab && !workspaceTab.active.value) return;
-    if (stageRef.value?.closest('.is-resizing')) return;
-    if (zoom.value === 'page-width' || zoom.value === 'page-fit') {
-      void renderCurrentPage({ persist: false });
-    }
-  });
-  if (stageRef.value) {
-    resizeObserver.observe(stageRef.value);
-  }
   void loadPdfDocument();
 });
 
@@ -1565,8 +1165,6 @@ onBeforeUnmount(() => {
     pageNoteSaveTimer = null;
   }
   flushPendingPageNoteSave();
-  resizeObserver?.disconnect();
-  resizeObserver = null;
   void destroyPdfRuntime();
 });
 const ReaderQaPanel = defineAsyncComponent(() => import('../library/ReaderQaPanelHost'))
@@ -1595,27 +1193,16 @@ const ReaderNotesPanel = defineAsyncComponent(() => import('../library/ReaderNot
 
 }
 
-.pdf-toolbar-left,
-.pdf-content-toolbar,
-.pdf-toolbar-right {
+.pdf-toolbar-left {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
-.pdf-content-toolbar { justify-content: flex-start; flex: none; padding: 4px 12px; border-bottom: 1px solid var(--reader-border); background: var(--reader-content); }
-.pdf-content-toolbar :deep(.el-button + .el-button) { margin-left: 0; }
-.pdf-extra-tools { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
-.pdf-tools-toggle { display: none; }
 .outline-empty { font-size: 12px; color: var(--reader-muted); }
-.pdf-canvas { filter: var(--preview-page-filter); }
 .pdf-preview-warning { flex: none; padding: 5px 10px; font-size: 12px; color: var(--reader-muted); }
 .pdf-preview-warning button { font: inherit; cursor: pointer; }
-
-.pdf-toolbar-right {
-  justify-content: flex-end;
-}
 
 .pdf-title {
   overflow: hidden;
@@ -1624,26 +1211,6 @@ const ReaderNotesPanel = defineAsyncComponent(() => import('../library/ReaderNot
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.page-number-input {
-  width: 96px;
-}
-
-.page-total {
-  min-width: 48px;
-  color: var(--reader-muted);
-  font-size: 13px;
-}
-
-.zoom-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.zoom-select {
-  width: 112px;
 }
 
 .pdf-stage {
@@ -1655,33 +1222,6 @@ const ReaderNotesPanel = defineAsyncComponent(() => import('../library/ReaderNot
   min-height: 0;
   background: var(--preview-stage);
   outline: none;
-}
-
-.pdf-page-scroll {
-  flex: 1;
-  min-height: 0;
-  box-sizing: border-box;
-  width: 100%;
-  overflow: auto;
-  padding: var(--reader-content-top-inset, 12px) 24px;
-}
-
-.reader-view-tabs { display: flex; align-self: stretch; gap: 12px; padding-right: 12px; margin-right: 4px; border-right: 1px solid var(--reader-border); }
-.reader-view-tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--reader-muted); padding: 0 2px; font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
-.reader-view-tabs button.active { color: var(--reader-link); border-bottom-color: var(--reader-link); }
-
-.pdf-page-shell {
-  position: relative;
-  width: fit-content;
-  min-width: 120px;
-  min-height: 160px;
-  margin: 0 auto;
-}
-
-.pdf-canvas {
-  display: block;
-  background: var(--reader-content);
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
 }
 
 .reader-loading {
@@ -1753,28 +1293,4 @@ const ReaderNotesPanel = defineAsyncComponent(() => import('../library/ReaderNot
   white-space: nowrap;
 }
 
-.share-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.share-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-@media (max-width: 760px) {
-  .pdf-content-toolbar { gap: 4px; padding: 4px; }
-  .reader-view-tabs { gap: 8px; padding-right: 8px; margin-right: 0; }
-  .pdf-content-toolbar > .el-button { margin: 0; padding: 6px; }
-  .page-number-input { width: 56px; }
-  .page-total { min-width: 32px; font-size: 12px; white-space: nowrap; }
-  .pdf-extra-tools { display: none; }
-  .details-open .pdf-extra-tools { display: flex; }
-  .pdf-tools-toggle { display: block; min-height: 32px; padding: 4px 8px; border: 1px solid var(--reader-border); border-radius: 4px; background: var(--reader-panel); color: var(--reader-text); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
-  .pdf-page-scroll { padding: 12px; }
-}
 </style>

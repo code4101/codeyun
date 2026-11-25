@@ -42,8 +42,10 @@ export async function fetchLibraryAnnotations(
   resourceType: string,
   resourceId: string,
   chapterId?: string,
+  signal?: AbortSignal,
 ) {
   const response = await api.get<LibraryAnnotation[]>('/library-annotations', {
+    signal,
     params: {
       resource_type: resourceType,
       resource_id: resourceId,

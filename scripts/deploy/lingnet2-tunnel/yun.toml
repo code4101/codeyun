@@ -1,0 +1,13 @@
+serverAddr = "127.0.0.1"
+serverPort = {{ .Envs.FRP_SERVER_PORT }}
+loginFailExit = false
+auth.method = "token"
+auth.token = {{ if .Envs.FRP_AUTH_TOKEN }}{{ printf "%q" .Envs.FRP_AUTH_TOKEN }}{{ else }}missing_required_FRP_AUTH_TOKEN{{ end }}
+
+[[visitors]]
+name = "codeyun-lingnet2-visitor"
+type = "stcp"
+serverName = "codeyun-lingnet2"
+secretKey = {{ if .Envs.CODEYUN_LINGNET2_STCP_KEY }}{{ printf "%q" .Envs.CODEYUN_LINGNET2_STCP_KEY }}{{ else }}missing_required_CODEYUN_LINGNET2_STCP_KEY{{ end }}
+bindAddr = "127.0.0.1"
+bindPort = {{ .Envs.CODEYUN_LINGNET2_VISITOR_PORT }}

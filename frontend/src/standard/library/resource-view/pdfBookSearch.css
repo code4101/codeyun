@@ -1,0 +1,39 @@
+.book-search { padding: 12px 14px; font-size: 13px; display: flex; flex-direction: column; gap: 12px; }
+.book-search .search-scope, .book-search .page-heading { display:flex; gap:8px; justify-content:space-between; align-items:center; }
+.book-search input { box-sizing:border-box; width:100%; padding:8px 10px; border:1px solid #dce3ed; border-radius:6px; font:inherit; }
+.book-search small { color:#64748b; line-height:1.6; }
+.book-search button { border:0; background:transparent; color:#2563eb; cursor:pointer; font:inherit; }
+.book-search button:disabled { opacity:.5; cursor:default; }
+.book-search .lookup-mode { display: flex; gap: 14px; border-bottom: 1px solid var(--reader-border); }
+.book-search .lookup-mode button { padding: 4px 0 6px; color: var(--reader-muted); }
+.book-search .lookup-mode [aria-pressed=true] { color: var(--reader-link); border-bottom: 2px solid currentColor; }
+.book-search select { width: 100%; min-width: 0; padding: 6px 8px; color: var(--reader-text); background: var(--reader-content); border: 1px solid var(--reader-border); border-radius: 5px; font: inherit; }
+.book-search .pattern-group h3 { margin: 0 0 4px; font-size: 12px; line-height: 1.45; color: var(--reader-muted); }
+.book-search .pattern-entry { display: flex; width: 100%; justify-content: space-between; gap: 8px; padding: 5px 6px; text-align: left; color: var(--reader-text); border-radius: 4px; overflow-wrap: anywhere; }
+.book-search .pattern-entry:hover { background: var(--reader-hover); }
+.book-search .pattern-entry small { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.book-search .title-matches { display: flex; flex-direction: column; gap: 4px; }
+.book-search .title-matches button { padding: 5px 0; text-align: left; overflow-wrap: anywhere; }
+.book-search .title-matches small { white-space: nowrap; }
+.book-search .search-result { display:flex; flex-direction:column; gap:6px; text-align:left; padding:10px; background:#f8fafc; border-radius:6px; color:#334155; line-height:1.6; overflow-wrap:anywhere; }
+.book-search .search-result b { font-weight:500; color:#2563eb; }
+.book-search .search-match { color:inherit; text-align:left; line-height:inherit; padding:6px 0; border-radius:3px; }
+.book-search .search-match:hover { background:#eff6ff; }
+.book-search .search-match + .search-match { border-top:1px solid #edf0f4; }
+.book-search .search-match mark, .book-search .page-preview mark { background:#ffebb0; color:inherit; padding:0; border-radius:2px; }
+.book-search .expand-results { align-self:center; padding:2px 16px; font-size:18px; line-height:1.2; }
+.book-search .page-heading { width:100%; text-align:left; padding:0; }
+.book-search .page-jump { display:flex; gap:8px; min-width:0; flex:1; align-items:center; padding:0; text-align:left; }
+.book-search .page-jump b { flex-shrink:0; font-weight:500; }
+.book-search .page-preview { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#64748b; min-width:0; }
+.book-search .page-expand { flex-shrink:0; padding:4px 0 4px 4px; color:#94a3b8; font-size:12px; }
+
+.book-search .search-progress { display:flex; flex-direction:column; gap:8px; padding:8px 0; color:#64748b; }
+.book-search .search-progress progress { display:block; width:100%; height:4px; border:0; border-radius:2px; overflow:hidden; accent-color:#409eff; }
+.book-search .search-progress progress::-webkit-progress-bar { background:#eaf1fb; border-radius:2px; }
+.book-search .search-progress progress:indeterminate { background:linear-gradient(90deg,#eaf1fb 0%,#eaf1fb 25%,#409eff 50%,#eaf1fb 75%,#eaf1fb 100%); background-size:200% 100%; animation:pdf-book-search-progress 1.3s linear infinite; }
+.book-search .search-progress progress:indeterminate::-webkit-progress-bar { background:transparent; }
+@keyframes pdf-book-search-progress { from { background-position:100% 0; } to { background-position:-100% 0; } }
+@media (prefers-reduced-motion:reduce) { .book-search .search-progress progress:indeterminate { animation:none; } }
+.book-search .page-expand-chevron { display: inline-block; width: 5px; height: 5px; margin: 0 3px 1px 1px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(-45deg); }
+.book-search .page-expand[aria-expanded=true] .page-expand-chevron { transform: translateY(-1px) rotate(45deg); }

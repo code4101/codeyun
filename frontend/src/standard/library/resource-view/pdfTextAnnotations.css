@@ -1,0 +1,72 @@
+.pdf-text-annotation-layer {
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  transform-origin: 0 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.pdf-text-annotation-layer[hidden] { display: none; }
+
+.pdf-text-annotation-layer span,
+.pdf-text-annotation-layer br {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+}
+
+.pdf-text-annotation-layer > :not(.markedContent),
+.pdf-text-annotation-layer .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  z-index: 1;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdf-text-annotation-layer .markedContent { display: contents; }
+.pdf-text-annotation-layer ::selection { background: transparent; }
+.pdf-selection-paint { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; fill: #2563eb; opacity: .28; }
+.pdf-text-annotation-layer .ocr-selectable-text::selection { color: transparent; }
+.pdf-ocr-status { position: absolute; top: 12px; right: 12px; z-index: 2; padding: 6px 10px; border-radius: 6px; background: #fffffff0; color: #64748b; font-size: 12px; }
+.pdf-ocr-status button { background: none; border: 0; color: #2563eb; cursor: pointer; }
+.pdf-text-annotation-layer mark.pdf-library-annotation { border-radius: 2px; color: transparent; cursor: pointer; }
+.pdf-text-annotation-layer mark.pdf-library-annotation.is-yellow { background: rgb(250 204 21 / 42%); }
+.pdf-text-annotation-layer mark.pdf-library-annotation.is-green { background: rgb(34 197 94 / 32%); }
+.pdf-text-annotation-layer mark.pdf-library-annotation.is-blue { background: rgb(59 130 246 / 30%); }
+.pdf-text-annotation-layer mark.pdf-library-annotation.is-pink { background: rgb(236 72 153 / 28%); }
+
+.pdf-selection-toolbar {
+  position: fixed;
+  visibility: hidden;
+  z-index: 4000;
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid #d7dde5;
+  border-radius: 5px;
+  background: #fff;
+  box-shadow: 0 5px 16px rgb(31 45 61 / 18%);
+}
+
+.pdf-selection-toolbar button {
+  border: 0;
+  border-right: 1px solid #e5e9ef;
+  background: transparent;
+  padding: 7px 11px;
+  color: #344256;
+  cursor: pointer;
+}
+
+.pdf-selection-toolbar button:last-child { border-right: 0; }
+.pdf-selection-toolbar button:hover { background: #f1f5f9; color: #1f5fbe; }
+.pdf-annotation-error { position: absolute; bottom: 12px; left: 12px; z-index: 2; padding: 6px 10px; background: #fff; color: #b42318; font-size: 12px; }

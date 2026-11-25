@@ -3,7 +3,7 @@ import type { PluginFrontendModule } from '@/plugins'
 declare const __LINGNET2_PREVIEW_ENABLED__: boolean
 declare const __LINGNET2_PREVIEW_CANONICAL__: boolean
 const previewEnabled = typeof __LINGNET2_PREVIEW_ENABLED__ !== 'undefined' && __LINGNET2_PREVIEW_ENABLED__
-const canonicalPreview = previewEnabled && typeof __LINGNET2_PREVIEW_CANONICAL__ !== 'undefined' && __LINGNET2_PREVIEW_CANONICAL__
+const canonicalPreview = typeof __LINGNET2_PREVIEW_CANONICAL__ !== 'undefined' && __LINGNET2_PREVIEW_CANONICAL__
 
 export default {
   pages: [{

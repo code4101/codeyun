@@ -33,7 +33,7 @@ export function ReaderTabs({ tabs, active, visible, content }: ReturnType<typeof
       onClose={id => { void workspace.closeTab(id) }}
       onMove={(key, before) => {
         if (key === 'view:bookshelf') return
-        const firstBook = workspace.state.tabs[0]
+        const firstBook = workspace.getSnapshot().state.tabs[0]
         void workspace.command({ action: 'move', key,
           before: before === 'view:bookshelf' && firstBook ? readerTabKey(firstBook) : before })
       }} />

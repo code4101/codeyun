@@ -28,13 +28,3 @@ export function bindReaderPresentation(immersion: ReaderImmersion) {
   }
   return { presentation, stop }
 }
-
-/** 页序号从零开始。对齐跨页起点，保证切换模式和最后一组不会漏页。 */
-export function spreadStart(index: number, columns: number) {
-  return Math.floor(Math.max(0, index) / columns) * columns
-}
-
-export function turnSpread(page: number, total: number, direction: number, columns: number) {
-  const start = spreadStart(page - 1, columns)
-  return Math.max(1, Math.min(spreadStart(total - 1, columns) + 1, start + Math.sign(direction) * columns + 1))
-}

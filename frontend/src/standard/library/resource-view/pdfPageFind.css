@@ -1,0 +1,8 @@
+.page-find { position: absolute; right: 16px; top: 49px; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid #dce3ed; border-radius: 8px; background: white; box-shadow: 0 3px 12px #0f172a18; max-width: calc(100% - 32px); box-sizing: border-box; }
+.page-find input { width: 160px; min-width: 50px; border: 0; outline: 0; font: inherit; }
+.page-find .find-count { font-size: 12px; color: #64748b; white-space: nowrap; }
+.page-find button { border: 0; background: transparent; padding: 4px; cursor: pointer; color: #475569; font-size: 18px; }
+.page-find button:disabled { opacity: .35; cursor: default; }
+.find-paint { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+.find-paint .find-hit { fill: #facc15; opacity: .3; }
+.find-paint .find-hit.is-active { fill: #f97316; opacity: .5; }

@@ -1,0 +1,15 @@
+.pdf-continuous-scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px 24px; overflow-anchor: auto; }
+.pdf-continuous-scroll .continuous-page { position: relative; margin: 0 auto 20px; background: var(--reader-content); box-shadow: 0 4px 18px #0002; }
+.pdf-facing-pages { display: flex; align-items: flex-start; justify-content: center; gap: 16px; padding: 16px 20px; box-sizing: border-box; width: 100%; height: 100%; min-height: 0; overflow: auto; }
+.pdf-facing-pages .facing-page { position: relative; flex: 0 0 auto; box-shadow: 0 3px 18px #0002; }
+.pdf-raster-preview { position: relative; flex: none; }
+.pdf-raster-preview > img { display: block; width: 100%; height: 100%; filter: var(--preview-page-filter); }
+.pdf-raster-preview .preview-status, .pdf-page-crop-layer > .page-status { position: absolute; top: 16px; left: 16px; font-size: 12px; color: var(--reader-muted); }
+.pdf-raster-preview .preview-status button { font: inherit; cursor: pointer; }
+.pdf-page-crop, .pdf-page-crop-layer { position: relative; width: fit-content; }
+.pdf-page-crop-layer > .continuous-canvas { display: block; filter: var(--preview-page-filter); }
+.pdf-page-crop-layer > .continuous-canvas[hidden] { display: none; }
+.pdf-page-scroll { flex: 1; min-height: 0; box-sizing: border-box; width: 100%; overflow: auto; padding: var(--reader-content-top-inset, 12px) 24px; }
+.pdf-page-shell { position: relative; width: fit-content; min-width: 120px; min-height: 160px; margin: 0 auto; box-shadow: 0 12px 32px rgba(15, 23, 42, .18); }
+.pdf-page-shell .continuous-canvas { background: var(--reader-content); }
+@media (max-width: 760px) { .pdf-page-scroll { padding: 12px; } }
