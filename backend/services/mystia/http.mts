@@ -1,5 +1,6 @@
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http'
 import { createCatalogProjection, isMystiaKind, mystiaKinds, type CatalogQuery } from './catalog.mts'
+import { parsePydanticInteger } from '../web/pydantic-integer.mts'
 
 type SendJson = (response: ServerResponse, status: number, body: unknown, headers?: OutgoingHttpHeaders) => void
 type ValidationError = {
@@ -16,7 +17,6 @@ const listedKinds = mystiaKinds.map(kind => `'${kind}'`)
 const expectedKinds = `${listedKinds.slice(0, -1).join(', ')} or ${listedKinds.at(-1)}`
 const sortPattern = '^(|asc|desc)$'
 const projectionHeaders = { 'X-CodeYun-Mystia-Catalog': 'typescript' }
-const integerWhitespace = /\p{White_Space}/u
 const pythonWhitespace = /[\p{White_Space}\u001c-\u001f]/u
 
 function strip(value: string, whitespace: RegExp) {
@@ -28,14 +28,11 @@ function strip(value: string, whitespace: RegExp) {
 
 function pagination(input: string, field: 'page' | 'page_size', errors: ValidationError[]): number {
   const loc: ValidationError['loc'] = ['query', field]
-  // The legacy parser has special error behavior around its integer size limit.
-  if (input.length > 4300) throw new Error('Pagination requires Python integer validation')
-  const token = strip(input, integerWhitespace)
-  if (!/^[+-]?\d(?:_?\d)*(?:\.0+)?$/.test(token)) {
+  const value = parsePydanticInteger(input)
+  if (value === undefined) {
     errors.push({ type: 'int_parsing', loc, msg: 'Input should be a valid integer, unable to parse string as an integer', input })
     return 1
   }
-  const value = BigInt(token.split('.', 1)[0].replaceAll('_', ''))
   if (value < 1n) {
     errors.push({ type: 'greater_than_equal', loc, msg: 'Input should be greater than or equal to 1', input, ctx: { ge: 1 } })
   } else if (field === 'page_size' && value > 200n) {

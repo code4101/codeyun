@@ -1,0 +1,411 @@
+.cuijian-page {
+  --cuijian-border: rgba(234, 217, 181, 0.92);
+  --cuijian-row-border: rgba(234, 217, 181, 0.68);
+  --cuijian-text: #3f2b0c;
+  --cuijian-muted: #8a7453;
+  --cuijian-control-border: var(--el-border-color, #dcdfe6);
+  --cuijian-control-hover: var(--el-border-color-hover, #c0c4cc);
+  --cuijian-control-active: var(--el-color-primary, #409eff);
+  min-height: 100%;
+  padding: 24px;
+  background:
+    radial-gradient(circle at top right, rgba(214, 160, 57, 0.16), transparent 24%),
+    radial-gradient(circle at left center, rgba(183, 107, 16, 0.08), transparent 28%),
+    linear-gradient(180deg, #fff8ec 0, #f6f8fc 220px, #fff 100%);
+}
+
+.cuijian-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1520px;
+}
+
+.cuijian-card {
+  min-width: 0;
+  border: 1px solid var(--cuijian-border);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.cuijian-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--el-card-border-color, #e4e7ed);
+  color: var(--cuijian-text);
+}
+
+.cuijian-card-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.cuijian-card-body {
+  padding: 20px;
+}
+
+.cuijian-help-button,
+.cuijian-refresh-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--cuijian-control-border);
+  cursor: pointer;
+}
+
+.cuijian-refresh-button {
+  height: 24px;
+  padding: 0 11px;
+  border-radius: 4px;
+  background: #fff;
+  color: #606266;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.cuijian-help-button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-color: rgba(196, 138, 22, 0.28);
+  border-radius: 50%;
+  background: rgba(255, 249, 237, 0.82);
+  color: #8a4d00;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cuijian-help-button:hover,
+.cuijian-refresh-button:hover {
+  border-color: var(--el-color-primary-light-7, #c6e2ff);
+  background: var(--el-color-primary-light-9, #ecf5ff);
+  color: var(--cuijian-control-active);
+}
+
+.cuijian-help-anchor {
+  position: relative;
+  display: flex;
+}
+
+.cuijian-help-doc {
+  position: absolute;
+  z-index: 10;
+  inset: 0 auto auto calc(100% + 10px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 430px;
+  padding: 12px;
+  border: 1px solid var(--el-border-color-light, #e4e7ed);
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  color: #5f4b2f;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.cuijian-help-doc h4,
+.cuijian-help-doc p {
+  margin: 0;
+}
+
+.cuijian-help-doc h4 {
+  color: var(--cuijian-text);
+  font-size: 15px;
+}
+
+.cuijian-stage-grid,
+.cuijian-strategy-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 150px);
+  gap: 28px;
+}
+
+.cuijian-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cuijian-field-label {
+  color: var(--cuijian-muted);
+  font-size: 12px;
+}
+
+.cuijian-strategy-grid {
+  margin-top: 12px;
+}
+
+.cuijian-score {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding-left: 2px;
+  color: var(--cuijian-muted);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.cuijian-score strong {
+  color: var(--cuijian-text);
+  font-weight: 600;
+}
+
+.cuijian-number {
+  position: relative;
+}
+
+.cuijian-number input,
+.cuijian-select {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--cuijian-control-border);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--el-text-color-regular, #606266);
+  font: inherit;
+  font-size: 14px;
+}
+
+.cuijian-number input:hover,
+.cuijian-select:hover {
+  border-color: var(--cuijian-control-hover);
+}
+
+.cuijian-number input:focus,
+.cuijian-select:focus {
+  border-color: var(--cuijian-control-active);
+  outline: none;
+}
+
+.cuijian-number input {
+  appearance: textfield;
+  display: block;
+  text-align: center;
+}
+
+.cuijian-number input::-webkit-inner-spin-button,
+.cuijian-number input::-webkit-outer-spin-button {
+  appearance: none;
+}
+
+.cuijian-number.has-controls input {
+  padding-right: 39px;
+}
+
+.cuijian-step-buttons {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  display: grid;
+  width: 31px;
+  border-left: 1px solid var(--cuijian-control-border);
+}
+
+.cuijian-step-buttons button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  background: var(--el-fill-color-light, #f5f7fa);
+  color: var(--el-text-color-regular, #606266);
+  cursor: pointer;
+}
+
+.cuijian-step-buttons button:first-child {
+  border-bottom: 1px solid var(--cuijian-control-border);
+  border-top-right-radius: 3px;
+}
+
+.cuijian-step-buttons button:last-child {
+  border-bottom-right-radius: 3px;
+}
+
+.cuijian-step-buttons button::before {
+  width: 5px;
+  height: 5px;
+  border-top: 1px solid;
+  border-left: 1px solid;
+  content: '';
+  transform: translateY(1px) rotate(45deg);
+}
+
+.cuijian-step-buttons button:last-child::before {
+  transform: translateY(-1px) rotate(225deg);
+}
+
+.cuijian-step-buttons button:hover:not(:disabled) {
+  color: var(--cuijian-control-active);
+}
+
+.cuijian-step-buttons button:disabled {
+  color: var(--el-disabled-text-color, #a8abb2);
+  cursor: not-allowed;
+}
+
+.cuijian-select {
+  padding-right: 4px;
+  cursor: pointer;
+}
+
+.cuijian-table-wrap {
+  overflow-x: auto;
+  border-radius: 0 0 22px 22px;
+}
+
+.cuijian-table {
+  width: max-content;
+  min-width: 620px;
+  border-collapse: separate;
+  border-spacing: 0 10px;
+}
+
+.cuijian-table th {
+  padding: 0 12px 4px;
+  color: var(--cuijian-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.cuijian-table td {
+  padding: 10px 12px;
+  border-top: 1px solid var(--cuijian-row-border);
+  border-bottom: 1px solid var(--cuijian-row-border);
+  background: linear-gradient(180deg, rgba(255, 250, 241, 0.98), rgba(250, 252, 255, 0.96));
+  color: var(--cuijian-text);
+}
+
+.cuijian-table td:first-child {
+  border-left: 1px solid var(--cuijian-row-border);
+  border-radius: 16px 0 0 16px;
+}
+
+.cuijian-table td:last-child {
+  border-right: 1px solid var(--cuijian-row-border);
+  border-radius: 0 16px 16px 0;
+}
+
+.cuijian-table .cuijian-index {
+  width: 70px;
+  text-align: center;
+}
+
+.cuijian-table .cuijian-realm,
+.cuijian-table .cuijian-stage {
+  width: 88px;
+}
+
+.cuijian-table .cuijian-layer {
+  width: 98px;
+}
+
+.cuijian-layer-field .cuijian-number {
+  width: 92px;
+}
+
+.cuijian-table .cuijian-result {
+  width: 110px;
+  text-align: center;
+}
+
+.cuijian-index-badge,
+.cuijian-value-badge,
+.cuijian-delta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+.cuijian-index-badge {
+  width: 34px;
+  padding: 0;
+  background: linear-gradient(135deg, #6d4f17, #b67a1a);
+  color: #fffdf8;
+}
+
+.cuijian-value-badge {
+  background: rgba(173, 122, 22, 0.12);
+  color: #8a4d00;
+}
+
+.cuijian-delta {
+  background: rgba(212, 141, 20, 0.16);
+  color: #9a5806;
+}
+
+.cuijian-delta.is-idle {
+  background: rgba(148, 163, 184, 0.14);
+  color: #687385;
+}
+
+.cuijian-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 68px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid;
+  border-radius: 4px;
+  background: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.cuijian-tag.gate1 {
+  border-color: var(--el-color-danger-light-5, #fab6b6);
+  color: var(--el-color-danger, #f56c6c);
+}
+
+.cuijian-tag.gate2 {
+  border-color: var(--el-color-success-light-5, #b3e19d);
+  color: var(--el-color-success, #67c23a);
+}
+
+@media (max-width: 1180px) {
+  .cuijian-stage-grid,
+  .cuijian-strategy-grid {
+    grid-template-columns: 150px;
+  }
+
+  .cuijian-strategy-grid::after {
+    min-height: 28px;
+    content: '';
+  }
+}
+
+@media (max-width: 768px) {
+  .cuijian-page {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 600px) {
+  .cuijian-card-header {
+    position: relative;
+  }
+
+  .cuijian-help-anchor {
+    position: static;
+  }
+
+  .cuijian-help-doc {
+    inset: calc(100% + 8px) auto auto 20px;
+    width: min(430px, calc(100% - 40px));
+  }
+}

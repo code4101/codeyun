@@ -1,0 +1,177 @@
+.gongfa-atlas, .gongfa-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.gongfa-atlas {
+  box-sizing: border-box;
+  height: 100%;
+  color: var(--el-text-color-primary, #303133);
+}
+
+.gongfa-body { flex: 1; }
+.gongfa-body[data-resizing=true] { user-select: none; }
+.gongfa-atlas :is(h1, h2, h3, p) { margin: 0; }
+
+.gongfa-toolbar, .gongfa-heading, .gongfa-actions, .gongfa-detail-heading, .gongfa-usage-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gongfa-toolbar {
+  box-sizing: border-box;
+  flex: none;
+  justify-content: space-between;
+  min-height: 54px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--el-border-color-light, #e4e7ed);
+}
+
+.gongfa-heading { flex-wrap: wrap; gap: 4px 10px; }
+.gongfa-heading h1 { font-size: 18px; white-space: nowrap; }
+.gongfa-heading span, .gongfa-detail-heading span, .gongfa-usage-heading span {
+  color: var(--el-text-color-secondary, #909399);
+  font-size: 12px;
+}
+
+.gongfa-actions :is(input, button), .gongfa-status button {
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 4px;
+  background: var(--el-bg-color, #fff);
+  color: var(--el-text-color-regular, #606266);
+  font: inherit;
+  font-size: 12px;
+}
+
+.gongfa-actions input { width: 170px; min-width: 0; }
+.gongfa-actions .gongfa-refresh {
+  flex: none;
+  border-color: var(--el-color-primary-light-5, #a0cfff);
+  background: var(--el-color-primary-light-9, #ecf5ff);
+  color: var(--el-color-primary, #409eff);
+  white-space: nowrap;
+}
+.gongfa-refresh:enabled, .gongfa-status button { cursor: pointer; }
+.gongfa-refresh:disabled { opacity: .55; }
+.gongfa-atlas .gongfa-status { padding: 6px 14px; font-size: 12px; }
+.gongfa-status[role=alert] { color: var(--el-color-danger, #f56c6c); }
+.gongfa-atlas .gongfa-empty { padding: 14px; color: var(--el-text-color-secondary, #909399); }
+
+.gongfa-list { flex: none; margin: 0 14px; }
+.gongfa-books {
+  width: 696px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  font-size: 12px;
+}
+
+.gongfa-books :is(th, td) {
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--el-border-color-lighter, #ebeef5);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gongfa-books th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 6px;
+  background: var(--el-bg-color, #fff);
+  color: var(--el-text-color-secondary, #909399);
+}
+.gongfa-books th:nth-child(1) { width: 58px; }
+.gongfa-books th:nth-child(2) { width: 160px; }
+.gongfa-books th:nth-child(3) { width: 68px; }
+.gongfa-books th:nth-child(4) { width: 78px; }
+.gongfa-books th:nth-child(5) { width: 96px; }
+.gongfa-books th:nth-child(6) { width: 92px; }
+.gongfa-books :is(th, td):is(:first-child, :nth-child(n + 5)) { text-align: right; }
+.gongfa-books tbody tr { color: var(--gongfa-grade-color, var(--el-text-color-regular, #606266)); cursor: pointer; }
+.gongfa-books tbody tr:hover { background: var(--el-fill-color-light, #f5f7fa); }
+.gongfa-books tr[data-current=true] { background: var(--el-color-primary-light-9, #ecf5ff); }
+
+.gongfa-book-name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gongfa-separator {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 12px;
+  border-block: 1px solid var(--el-border-color-light, #e4e7ed);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.gongfa-separator span { width: 48px; height: 4px; border-block: 1px solid var(--el-border-color, #dcdfe6); }
+.gongfa-separator:hover, .gongfa-body[data-resizing=true] .gongfa-separator { background: var(--el-color-primary-light-9, #ecf5ff); }
+.gongfa-separator:hover span, .gongfa-body[data-resizing=true] .gongfa-separator span { border-color: var(--el-color-primary, #409eff); }
+
+.gongfa-detail { flex: 1; padding: 10px 14px; }
+.gongfa-detail-heading, .gongfa-usage-heading { align-items: baseline; flex-wrap: wrap; }
+.gongfa-detail-heading { margin-bottom: 14px; }
+.gongfa-detail-heading h2 { font-size: 20px; }
+.gongfa-detail-heading strong { font-size: 12px; font-weight: 600; }
+.gongfa-detail-heading a { color: var(--el-color-primary, #409eff); font-size: 12px; text-decoration: none; }
+.gongfa-detail-section { padding: 10px 0 16px; border-bottom: 1px solid var(--el-border-color-lighter, #ebeef5); }
+.gongfa-detail-section h3 { margin-bottom: 8px; color: #6f4b16; font-size: 14px; }
+.gongfa-usages article { padding: 9px 0; border-top: 1px solid var(--el-border-color-extra-light, #f2f6fc); }
+.gongfa-usages article:first-child { border-top: 0; }
+.gongfa-usage-heading strong { font-size: 14px; }
+.gongfa-usage-effect {
+  margin-top: 5px;
+  color: #554733;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gongfa-usage-effect .fanxiu-rich-term { color: #b16a00; font-weight: 800; }
+.gongfa-usage-effect .fanxiu-rich-number { color: #2f8f1d; font-weight: 800; }
+.gongfa-usage-effect .fanxiu-rich-variable { color: #007f86; font-weight: 800; }
+.gongfa-usage-effect .fanxiu-rich-color :is(.fanxiu-rich-term, .fanxiu-rich-number, .fanxiu-rich-variable) {
+  color: inherit;
+  font-weight: inherit;
+}
+
+.gongfa-channel-groups { display: grid; gap: 12px; }
+.gongfa-channel-group { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; }
+.gongfa-channel-group h4 { margin: 2px 0 0; color: var(--el-text-color-regular, #606266); font-size: 13px; }
+.gongfa-channel-group ul { margin: 0; padding: 0; list-style: none; }
+.gongfa-channel-group li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--el-border-color-extra-light, #f2f6fc);
+}
+.gongfa-channel-group li:first-child { padding-top: 0; border-top: 0; }
+.gongfa-channel-group li strong { font-size: 13px; font-weight: 600; }
+.gongfa-channel-group li span { color: var(--el-text-color-secondary, #909399); font-size: 12px; line-height: 1.5; }
+
+@media (max-width: 980px) {
+  .gongfa-toolbar { align-items: stretch; flex-direction: column; }
+}

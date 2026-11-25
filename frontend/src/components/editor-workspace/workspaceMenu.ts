@@ -21,7 +21,7 @@
  * - ../resource-explorer/ResourceExplorer.vue：可复用资源目录树。
  * - DockWorkspace、EditorTabs 等本地组件转接 ../lingnet/lingnet/web/workbench/ 的共享实现
  *   （路径相对 CodeYun 仓库根目录）；修改交互前同时检查真实实现，宿主声明业务内容。
- * - ../../standard/pdf/library/ReaderWorkspace.vue：图书馆的业务装配入口。
+ * - ../../standard/library/library/ReaderWorkspace.tsx：图书馆的业务装配入口。
  * - ../../plugins/modules/project-graph/GraphWorkspace.vue：PG 的业务装配入口。
  *
  * 修改框架交互时先定位共享组件，再检查受影响的业务入口；格式解析、保存与权限归业务层。

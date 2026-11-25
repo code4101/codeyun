@@ -1,0 +1,3 @@
+.fanxiu-game-rich-text { white-space: pre-wrap; }
+.fanxiu-game-rich-text :is([data-role='skill'], [data-role='quality']) { font-weight: 650; }
+.fanxiu-game-rich-text :is([data-role='value'], [data-role='attribute']) { font-weight: 560; }

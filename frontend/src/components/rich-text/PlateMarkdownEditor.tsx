@@ -12,7 +12,7 @@ interface Props {
   onCancel: () => void
 }
 
-export type PlateMarkdownHandle = Pick<PlateEditorHandle, 'getMarkdown'>
+export type PlateMarkdownHandle = PlateEditorHandle
 
 /** The resume card owns one editable Markdown draft per mount. */
 export const PlateMarkdownEditor = forwardRef<PlateMarkdownHandle, Props>(function PlateMarkdownEditor(props, ref) {

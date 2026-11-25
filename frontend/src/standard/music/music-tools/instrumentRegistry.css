@@ -1,0 +1,392 @@
+.instrument-registry-panel {
+  width: min(100%, 1220px);
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.instrument-registry-panel .registry-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.instrument-registry-panel .registry-summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.instrument-registry-panel .registry-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  color: #111827;
+}
+
+.instrument-registry-panel .registry-meta,
+.instrument-registry-panel .registry-source-row {
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.instrument-registry-panel .registry-search {
+  width: min(260px, 100%);
+}
+
+.instrument-registry-panel .registry-select {
+  width: min(150px, 100%);
+}
+
+.instrument-registry-panel :is(.registry-search, .registry-select, .instrument-detail-close) {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid #d7dee8;
+  border-radius: 4px;
+  background: #fff;
+  color: #344054;
+}
+
+.instrument-registry-panel .instrument-detail-close {
+  cursor: pointer;
+}
+
+.instrument-registry-panel .registry-source-row {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.instrument-registry-panel .instrument-split-view {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.instrument-registry-panel .instrument-split-view.is-resizing {
+  user-select: none;
+}
+
+.instrument-registry-panel .instrument-splitter {
+  display: grid;
+  flex: 0 0 16px;
+  place-items: center;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.instrument-registry-panel .instrument-splitter span {
+  width: 40px;
+  height: 4px;
+  border-block: 1px solid #d7dee8;
+}
+
+.instrument-registry-panel .instrument-splitter:hover span,
+.instrument-registry-panel .instrument-splitter:focus-visible span {
+  border-color: #409eff;
+}
+
+.instrument-registry-panel .instrument-pivot-panel,
+.instrument-registry-panel .instrument-detail-card {
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.instrument-registry-panel .instrument-pivot-panel {
+  box-sizing: border-box;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.instrument-registry-panel .pivot-title-row,
+.instrument-registry-panel .instrument-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid #eef0f3;
+}
+
+.instrument-registry-panel .pivot-title,
+.instrument-registry-panel .instrument-detail-title {
+  margin: 0;
+  color: #111827;
+  font-size: 1em;
+  font-weight: 650;
+}
+
+.instrument-registry-panel .pivot-subtitle,
+.instrument-registry-panel .instrument-detail-subtitle,
+.instrument-registry-panel .pivot-count {
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.instrument-registry-panel .pivot-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.instrument-registry-panel .pivot-table {
+  width: 100%;
+  min-width: 820px;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+
+.instrument-registry-panel .pivot-table th,
+.instrument-registry-panel .pivot-table td {
+  vertical-align: top;
+  border-right: 1px solid #eef0f3;
+  border-bottom: 1px solid #eef0f3;
+}
+
+.instrument-registry-panel .pivot-table th {
+  padding: 10px;
+  background: #f8fafc;
+  color: #374151;
+  font-weight: 650;
+  text-align: left;
+}
+
+.instrument-registry-panel .pivot-table td {
+  min-height: 72px;
+  padding: 8px;
+}
+
+.instrument-registry-panel .pivot-table tr.is-collapsed td {
+  min-height: 0;
+  padding: 0 8px;
+  background: #fbfcfe;
+}
+
+.instrument-registry-panel .pivot-role-head,
+.instrument-registry-panel .pivot-role-cell {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 96px;
+}
+
+.instrument-registry-panel .pivot-role-cell {
+  background: #fff;
+}
+
+.instrument-registry-panel .pivot-table tr.is-collapsed .pivot-role-cell {
+  background: #fbfcfe;
+}
+
+.instrument-registry-panel .role-toggle {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  color: #111827;
+  font: inherit;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+.instrument-registry-panel .role-toggle-mark {
+  width: 18px;
+  height: 18px;
+  border: 1px solid #d7dee8;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #667085;
+  font-size: 12px;
+  line-height: 1;
+  background: #fff;
+}
+
+.instrument-registry-panel .role-toggle-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.instrument-registry-panel .role-toggle-count {
+  color: #98a2b3;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.instrument-registry-panel .role-toggle:hover .role-toggle-mark {
+  border-color: #409eff;
+  color: #1d4ed8;
+}
+
+.instrument-registry-panel .pivot-cell-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.instrument-registry-panel .cell-tree-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.instrument-registry-panel .cell-group-toggle {
+  max-width: 100%;
+  padding: 2px 0;
+  border: 0;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  color: #344054;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+.instrument-registry-panel .cell-group-mark {
+  width: 16px;
+  height: 16px;
+  border: 1px solid #d7dee8;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #667085;
+  font-size: 11px;
+  line-height: 1;
+  background: #fff;
+}
+
+.instrument-registry-panel .cell-group-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.instrument-registry-panel .cell-group-count {
+  color: #98a2b3;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.instrument-registry-panel .cell-group-toggle:hover .cell-group-mark {
+  border-color: #409eff;
+  color: #1d4ed8;
+}
+
+.instrument-registry-panel .pivot-cell-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 21px;
+}
+
+.instrument-registry-panel .instrument-chip {
+  max-width: 128px;
+  padding: 4px 8px;
+  border: 1px solid #d7dee8;
+  border-radius: 999px;
+  background: #fff;
+  color: #1f2937;
+  font-size: 12px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.instrument-registry-panel .instrument-chip:hover,
+.instrument-registry-panel .instrument-chip.active {
+  border-color: #409eff;
+  background: #eef6ff;
+  color: #1d4ed8;
+}
+
+.instrument-registry-panel .instrument-chip.active {
+  font-weight: 650;
+  box-shadow: 0 0 0 1px #409eff inset;
+}
+
+.instrument-registry-panel .pivot-empty {
+  padding: 28px 14px;
+  color: #6b7280;
+}
+
+.instrument-registry-panel .instrument-detail-card {
+  flex: 1 1 auto;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.instrument-registry-panel .instrument-kv-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 14px 14px;
+  color: #1f2937;
+  font-size: 13px;
+}
+
+.instrument-registry-panel .instrument-kv-list :is(dl, dd) {
+  margin: 0;
+}
+
+.instrument-registry-panel .instrument-kv-item {
+  display: grid;
+  grid-template-columns: minmax(70px, 110px) minmax(0, 1fr);
+  gap: 14px;
+  padding: 9px 0;
+  border-bottom: 1px solid #eef0f3;
+}
+
+.instrument-registry-panel .instrument-kv-item:last-child {
+  border-bottom: 0;
+}
+
+.instrument-registry-panel .detail-label {
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.instrument-registry-panel .instrument-kv-item dd {
+  overflow-wrap: anywhere;
+}
+
+.instrument-registry-panel .instrument-detail-empty {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #6b7280;
+  background: #fbfcfe;
+}
+

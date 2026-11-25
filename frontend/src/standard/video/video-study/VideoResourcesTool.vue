@@ -12,6 +12,8 @@ import { bilibiliImportScope } from './bilibiliImportScope'
 import VideoDurationBar from './VideoDurationBar.vue'
 import { subtitleStageLabels, type SubtitleStage } from './subtitleStage'
 const props = defineProps<{ selectedId: string; group: 'bilibili' | 'chan' | 'titan'; ownerId?: string; positions: Readonly<Record<string, number>> }>()
+const requestScope = new AbortController()
+const { signal } = requestScope
 const resourceLabels = {bilibili:'B 站视频', chan:'禅课视频', titan:'进击的巨人视频'}
 const emit = defineEmits<{ open: [id: string] }>()
 type Folder = { id: string; name: string; parent: string | null }
@@ -89,8 +91,8 @@ let progressTimer: ReturnType<typeof setTimeout> | undefined
 function durationLabel(t:number) { return `${Math.floor(t/3600)}:${String(Math.floor(t/60)%60).padStart(2,'0')}:${String(Math.floor(t)%60).padStart(2,'0')}` }
 async function refreshProgress() {
  if(!alive)return
- if(props.group==='chan') try {progress.value=(await api.get('/video-study/groups/chan/transcription-progress')).data} catch { /* Retain the last readable snapshot during restart. */ }
- try {ocrProgress.value=(await api.get(`/video-study/groups/${props.group}/ocr-progress`)).data} catch { /* Retain the last readable snapshot during restart. */ }
+ if(props.group==='chan') try {progress.value=(await api.get('/video-study/groups/chan/transcription-progress', { signal })).data} catch { /* Retain the last readable snapshot during restart. */ }
+ try {ocrProgress.value=(await api.get(`/video-study/groups/${props.group}/ocr-progress`, { signal })).data} catch { /* Retain the last readable snapshot during restart. */ }
  if(alive)progressTimer=setTimeout(()=>void refreshProgress(),20000)
 }
 const destination = ref<string | null>(null)
@@ -222,13 +224,15 @@ function revealSelection() {
 watch([() => props.selectedId, expansionKey], revealSelection)
 function accept(data: {items: Video[]; folders: Folder[]}) { items.value=data.items; folders.value=data.folders; revealSelection() }
 async function load() {
+ if (signal.aborted) return
  error.value=''
- try { accept((await api.get(`/video-study/groups/${props.group}`)).data) }
- catch { error.value='资源加载失败' }
+ try { accept((await api.get(`/video-study/groups/${props.group}`, { signal })).data) }
+ catch { if (!signal.aborted) error.value='资源加载失败' }
 }
 async function change(action: string, item_id = '', name = '', parent: string | null = null, onError = (message: string) => { error.value=message }) {
- try { accept((await api.post(`/video-study/groups/${props.group}`, {action,item_id,name,parent})).data); return true }
- catch(e:any) {onError(e.response?.data?.detail || '操作失败');return false}
+ if (signal.aborted) return false
+ try { accept((await api.post(`/video-study/groups/${props.group}`, {action,item_id,name,parent}, { signal })).data); return true }
+ catch(e:any) {if (!signal.aborted) onError(e.response?.data?.detail || '操作失败');return false}
 }
 function scopeOf(node: ResourceNode | null): GroupScope {
  if (node?.id === folderDraftId) return {parent:folderDraft.value?.parent ?? null, path:[]}
@@ -323,12 +327,14 @@ async function editSeries(node: ResourceNode) {
  } catch {}
 }
 async function refreshCollection(node: ResourceNode) {
+ if (signal.aborted) return
  closeMenu()
  try {
-  const {data} = await api.post(`/video-study/${encodeURIComponent(itemId(node))}/collection/refresh`)
-  if (data.collection) { await load(); ElMessage.success(`已同步合集：${data.collection.name}`) }
+  const {data} = await api.post(`/video-study/${encodeURIComponent(itemId(node))}/collection/refresh`, undefined, { signal })
+  if (signal.aborted) return
+  if (data.collection) { await load(); if (!signal.aborted) ElMessage.success(`已同步合集：${data.collection.name}`) }
   else ElMessage.info('B 站未返回该视频的合集')
- } catch { ElMessage.error('同步 B 站合集失败，请稍后重试') }
+ } catch { if (!signal.aborted) ElMessage.error('同步 B 站合集失败，请稍后重试') }
 }
 async function move(sources:ResourceNode[],target:ResourceNode|null) {
  if (target?.virtual) return
@@ -341,24 +347,50 @@ function command(command:string,selection:ResourceNode[],target:ResourceNode|nul
  if(command==='delete')for(const node of selection.filter(n=>n.kind==='directory'&&!n.virtual&&n.id!==folderDraftId))void change('delete',node.id)
 }
 let timer:ReturnType<typeof setTimeout>|undefined, alive=true
-const taskKey='codeyun.video-study.import'
-async function poll(runId:string) {
- if(!alive)return
+const legacyTaskKey = 'codeyun.video-study.import'
+const taskKey = `${legacyTaskKey}:${encodeURIComponent(props.ownerId ?? 'owner')}`
+function readTask(key: string) {
+ try { return localStorage.getItem(key) } catch { return null }
+}
+function keepTask(runId: string) {
  try {
-  const {data}=await api.get(`/video-study/imports/${runId}`)
+  if (runId) localStorage.setItem(taskKey, runId)
+  else localStorage.removeItem(taskKey)
+ } catch { /* The current workspace can still poll. */ }
+}
+async function poll(runId:string, legacy = false) {
+ if (!alive) return
+ try {
+  const {data}=await api.get(`/video-study/imports/${encodeURIComponent(runId)}`, { signal })
+  if (!alive) return
+  if (legacy) {
+   // The import API confirms that the previous unscoped job belongs to this account.
+   keepTask(runId)
+   try { if (readTask(legacyTaskKey) === runId) localStorage.removeItem(legacyTaskKey) } catch {}
+   legacy = false
+  }
   importMessage.value=data.stage==='waiting-resource' ? '正在等待导入…' : data.message || '正在读取视频信息…'
   if(data.status==='succeeded') {
-   localStorage.removeItem(taskKey);importing.value=false;importMessage.value=''
+   keepTask('');importing.value=false;importMessage.value=''
    await load()
-   if (data.job_type === 'video_study_batch_import') {
+   if (alive && data.job_type === 'video_study_batch_import') {
     const {total, created, existing} = data.result
     ElMessage.success(total ? `新增 ${created} 个视频，跳过已导入的 ${existing} 个` : '这个范围内没有视频')
    }
    return
   }
-  if(['failed','cancelled','interrupted'].includes(data.status)) {localStorage.removeItem(taskKey);importing.value=false;error.value=data.error || data.message || '导入失败，请重试';return}
- }catch {importMessage.value='连接中，稍后继续查询…'}
- timer=setTimeout(()=>void poll(runId),2500)
+  if(['failed','cancelled','interrupted'].includes(data.status)) {keepTask('');importing.value=false;error.value=data.error || data.message || '导入失败，请重试';return}
+ } catch (error: any) {
+  if (!alive) return
+  if (error.response?.status === 404) {
+   if (!legacy) keepTask('')
+   importing.value = false
+   importMessage.value = ''
+   return
+  }
+  importMessage.value='连接中，稍后继续查询…'
+ }
+ if (alive) timer=setTimeout(()=>void poll(runId, legacy),2500)
 }
 async function add() {
  try {
@@ -367,10 +399,11 @@ async function add() {
  }catch{}
 }
 async function submitImport(endpoint: string, payload: object) {
- if (importing.value) return
+ if (!alive || importing.value) return
  importing.value=true;error.value='';importMessage.value='正在提交…'
- try {const {data}=await api.post(endpoint,payload);localStorage.setItem(taskKey,data.id);void poll(data.id)}
+ try {const {data}=await api.post(endpoint,payload);keepTask(data.id);void poll(data.id)}
  catch(e:any){
+  if (!alive) return
   importing.value=false;importMessage.value=''
   const detail = e.response?.data?.detail
   error.value = typeof detail === 'string' ? detail : '提交失败，请稍后重试'
@@ -385,8 +418,30 @@ function batchImport() {
 defineExpose({ add, importing, openSearch })
 function closeMenu(){closeSubmenu();menu.value=undefined}
 function key(event:KeyboardEvent){if(event.key==='Escape'){if(submenu.value)closeSubmenu(true);else closeMenu()}}
-onMounted(()=>{void load();void refreshProgress();document.addEventListener('pointerdown',closeMenu);document.addEventListener('keydown',key);window.addEventListener('resize',closeMenu);if(props.group==='bilibili'){const run=localStorage.getItem(taskKey);if(run){importing.value=true;void poll(run)}}})
-onBeforeUnmount(()=>{alive=false;clearTimeout(timer);clearTimeout(progressTimer);document.removeEventListener('pointerdown',closeMenu);document.removeEventListener('keydown',key);window.removeEventListener('resize',closeMenu)})
+onMounted(() => {
+ void load()
+ void refreshProgress()
+ document.addEventListener('pointerdown', closeMenu)
+ document.addEventListener('keydown', key)
+ window.addEventListener('resize', closeMenu)
+ if (props.group === 'bilibili') {
+  const owned = readTask(taskKey)
+  const run = owned || readTask(legacyTaskKey)
+  if (run) {
+   importing.value = true
+   void poll(run, !owned)
+  }
+ }
+})
+onBeforeUnmount(() => {
+ alive = false
+ requestScope.abort()
+ clearTimeout(timer)
+ clearTimeout(progressTimer)
+ document.removeEventListener('pointerdown', closeMenu)
+ document.removeEventListener('keydown', key)
+ window.removeEventListener('resize', closeMenu)
+})
 </script>
 <template>
  <section class="video-resources" @keydown.esc.capture="closeSearch">

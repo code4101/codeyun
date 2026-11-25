@@ -13,6 +13,7 @@ const manifest = JSON.parse(await readFile(new URL('.vite/manifest.json', dist),
 const mainApp = 'src/startReactNavigation.ts'
 const legacyDriver = 'src/startMainApp.ts'
 const feedbackMount = 'src/standard/attendance/feedback/mount.tsx'
+const questionnaireData = 'src/standard/attendance/questionnaire/data/route.tsx'
 const accountMount = 'src/standard/account/mount.tsx'
 const forbiddenMount = 'src/standard/account/forbidden/mount.tsx'
 const standaloneMounts = [feedbackMount, accountMount, forbiddenMount]
@@ -53,6 +54,15 @@ const lights = 'src/standard/magic-craft/xor-matrix/route.tsx'
 const zaohuaGrades = 'src/standard/zaohua/grades/route.tsx'
 const notesPreparation = 'src/standard/notes/preparation/route.tsx'
 const researchAuthors = 'src/standard/research/authors/route.tsx'
+const paperReading = 'src/standard/research/papers/mountPaperReading.ts'
+const researchPapers = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(paperReading)) ?? 'src/standard/research/papers/route.tsx'
+const musicAnalysis = 'src/standard/music/music-tools/mountMusicAnalysis.ts'
+const musicTools = 'src/standard/music/music-tools/route.tsx'
+const recharge = 'src/standard/fanxiu/recharge/route.tsx'
+const treeSize = 'src/standard/cluster/storage/route.tsx'
+const wechatStorage = 'src/standard/messaging/wechat/storage/route.tsx'
+const storageDuplicates = 'src/features/storage/StorageDuplicateBridge.tsx'
 const githubProjects = 'src/standard/development/github-projects/route.tsx'
 const digitalFootprint = 'src/standard/personal-data/digital-footprint/route.tsx'
 const zaohuaFurnaces = 'src/standard/zaohua/furnaces/route.tsx'
@@ -63,6 +73,34 @@ const volcanoAudio = 'src/standard/volcano-princess/audio/route.tsx'
 const volcanoTheater = 'src/standard/volcano-princess/theater/route.tsx'
 const mystiaWiki = 'src/standard/mystia/wiki/route.tsx'
 const guigubahuangGuide = 'src/standard/guigubahuang/guide/route.tsx'
+const readerWorkspace = 'src/standard/library/workspace/route.tsx'
+const privateLibrary = 'src/standard/library/library/route.tsx'
+// Rollup may merge the reader bridge and shared legacy helpers into an unnamed chunk.
+const readerContent = Object.keys(manifest).find(key => /^_mountReaderContent-.*\.js$/.test(key))
+  ?? 'src/standard/library/library/mountReaderContent.ts'
+const wardrobe = 'src/standard/fanxiu/wardrobe-hall/route.tsx'
+const treasureHall = 'src/standard/fanxiu/magic-treasure-hall/route.tsx'
+const soulCalculator = 'src/standard/fanxiu/calculator/route.tsx'
+const qijiZhumo = 'src/standard/fanxiu/qiji-zhumo/route.tsx'
+const treasureFormations = 'src/standard/fanxiu/magic-treasure-formations/route.tsx'
+const spiritArtifactHall = 'src/standard/fanxiu/spirit-artifact-hall/route.tsx'
+const xianzhouRace = 'src/standard/fanxiu/xianzhou-race/route.tsx'
+const workbookRedirect = 'src/standard/notes/workbook-view/route.tsx'
+const imageBrowser = 'src/standard/tools/image-browser/route.tsx'
+const chatCalendar = 'src/standard/messaging/chat-data/mountChatCalendar.ts'
+const chatData = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(chatCalendar)) ?? 'src/standard/messaging/chat-data/route.tsx'
+const videoStudyDock = 'src/standard/video/video-study/mountVideoStudyDock.ts'
+const videoStudy = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(videoStudyDock)) ?? 'src/standard/video/video-study/route.tsx'
+const gongfaAtlas = 'src/standard/fanxiu/gongfa-atlas/route.tsx'
+const sharedGame = 'src/standard/fanxiu/shared-game/route.tsx'
+const rankingActivityHost = 'src/standard/fanxiu/schedule/mountRankingActivity.ts'
+const schedule = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(rankingActivityHost)) ?? 'src/standard/fanxiu/schedule/route.tsx'
+const drawCalculator = 'src/standard/fanxiu/draw-calc/route.tsx'
+const lotteryModel = 'src/standard/fanxiu/lottery-model/route.tsx'
+const cuijianTrial = 'src/standard/fanxiu/cuijian-trial/route.tsx'
 const bodyMap = 'src/standard/tools/body-map/route.tsx'
 const bodyModel = 'src/standard/tools/body-map/HumanModel.tsx'
 const legacyBodyMap = 'src/standard/tools/body-map/LegacyBodyMap.tsx'
@@ -121,7 +159,27 @@ for (const page of [home, auth]) {
       legacyDriver,
       legacyApp,
       'src/plugins/modules/project-graph/page.vue',
-      'src/standard/library/workspace/page.vue',
+      readerWorkspace,
+      privateLibrary,
+      readerContent,
+      wardrobe,
+      treasureHall,
+      soulCalculator,
+      qijiZhumo,
+      treasureFormations,
+      spiritArtifactHall,
+      xianzhouRace,
+      workbookRedirect,
+      imageBrowser,
+      chatData,
+      videoStudy,
+      gongfaAtlas,
+      sharedGame,
+      schedule,
+      rankingActivityHost,
+      drawCalculator,
+      lotteryModel,
+      cuijianTrial,
       'src/standard/notes/components/NoteSheetWorkspace.vue',
       'src/standard/tools/software-downloads/route.ts',
       'src/standard/tools/web-outline/route.ts',
@@ -138,6 +196,11 @@ for (const page of [home, auth]) {
       zaohuaGrades,
       notesPreparation,
       researchAuthors,
+      researchPapers,
+      musicTools,
+      recharge,
+      treeSize,
+      wechatStorage,
       githubProjects,
       digitalFootprint,
       zaohuaFurnaces,
@@ -171,6 +234,7 @@ for (const page of [home, auth]) {
       colorTools,
       colorAnalysis,
       ...standaloneMounts,
+      questionnaireData,
     ]) {
       assert.ok(manifest[feature], `Missing lazy feature: ${feature}`)
       assert.ok(!files.has(manifest[feature].file), `Startup imports ${feature}`)
@@ -215,6 +279,11 @@ test('React pages load independently of the Vue route renderer', () => {
     zaohuaGrades,
     notesPreparation,
     researchAuthors,
+    researchPapers,
+    musicTools,
+    recharge,
+    treeSize,
+    wechatStorage,
     githubProjects,
     digitalFootprint,
     zaohuaFurnaces,
@@ -225,6 +294,25 @@ test('React pages load independently of the Vue route renderer', () => {
     volcanoTheater,
     mystiaWiki,
     guigubahuangGuide,
+    readerWorkspace,
+    privateLibrary,
+    wardrobe,
+    treasureHall,
+    soulCalculator,
+    qijiZhumo,
+    treasureFormations,
+    spiritArtifactHall,
+    xianzhouRace,
+    workbookRedirect,
+    imageBrowser,
+    chatData,
+    videoStudy,
+    gongfaAtlas,
+    sharedGame,
+    schedule,
+    drawCalculator,
+    lotteryModel,
+    cuijianTrial,
     bodyMap,
     bodyModel,
     legacyBodyMap,
@@ -255,11 +343,41 @@ test('React pages load independently of the Vue route renderer', () => {
     colorAnalysis,
     auth,
     'src/standard/attendance/feedback/route.ts',
+    questionnaireData,
   ]) {
     for (const file of staticFiles([entry])) {
       assert.notEqual(file, manifest[legacyApp].file, entry)
       assert.doesNotMatch(file, /app-shared|vue-route-registry|reactPage|(?:^|[/_-])vue(?:[-_.]|$)/i, entry)
     }
+  }
+})
+
+test('reader chrome leaves the legacy document host in an asynchronous chunk', () => {
+  assert.ok(manifest[readerContent])
+  for (const entry of [readerWorkspace, privateLibrary]) {
+    const files = staticFiles([entry])
+    assert.ok(!files.has(manifest[readerContent].file), entry)
+    assert.ok(Object.values(manifest).some(chunk => files.has(chunk.file)
+      && chunk.dynamicImports?.includes(readerContent)), entry)
+  }
+})
+
+test('schedule ranking pages load legacy activity details only on demand', () => {
+  assert.ok(manifest[rankingActivityHost]?.isDynamicEntry)
+  assert.ok(!staticFiles([schedule]).has(manifest[rankingActivityHost].file))
+})
+
+test('React routes with legacy tools load their Vue components separately', () => {
+  for (const [page, widget] of [
+    [researchPapers, paperReading], [musicTools, musicAnalysis],
+    [treeSize, storageDuplicates], [wechatStorage, storageDuplicates],
+    [chatData, chatCalendar], [videoStudy, videoStudyDock],
+  ]) {
+    assert.ok(manifest[widget]?.isDynamicEntry, widget)
+    const files = staticFiles([page])
+    assert.ok(!files.has(manifest[widget].file), page)
+    assert.ok(Object.values(manifest).some(chunk => files.has(chunk.file)
+      && chunk.dynamicImports?.includes(widget)), page)
   }
 })
 

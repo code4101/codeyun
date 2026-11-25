@@ -1,0 +1,180 @@
+.fanxiu-draw-calculator {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px;
+  color: #303133;
+}
+
+.fanxiu-draw-calculator .draw-header,
+.fanxiu-draw-calculator .draw-rules-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fanxiu-draw-calculator .draw-header {
+  margin-bottom: 20px;
+  padding-bottom: 15px;
+  border-bottom: 1px solid #ebeef5;
+}
+
+.fanxiu-draw-calculator h2 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.fanxiu-draw-calculator h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.fanxiu-draw-calculator .draw-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 20px;
+}
+
+.fanxiu-draw-calculator .draw-column,
+.fanxiu-draw-calculator .draw-card,
+.fanxiu-draw-calculator .draw-rules {
+  display: grid;
+  gap: 12px;
+}
+
+.fanxiu-draw-calculator .draw-card {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid #e4e7ed;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.fanxiu-draw-calculator label,
+.fanxiu-draw-calculator legend {
+  font-size: 13px;
+  color: #606266;
+}
+
+.fanxiu-draw-calculator input,
+.fanxiu-draw-calculator button,
+.fanxiu-draw-calculator output {
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid #dcdfe6;
+  border-radius: 5px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.fanxiu-draw-calculator button {
+  color: #176cc0;
+  cursor: pointer;
+}
+
+.fanxiu-draw-calculator button:hover {
+  background: #ecf5ff;
+}
+
+.fanxiu-draw-calculator .draw-submit {
+  padding: 9px;
+  border-color: #176cc0;
+  background: #176cc0;
+  color: #fff;
+  font-weight: 600;
+}
+
+.fanxiu-draw-calculator .draw-submit:hover {
+  background: #0e5399;
+}
+
+.fanxiu-draw-calculator .draw-expression {
+  display: flex;
+}
+
+.fanxiu-draw-calculator .draw-expression input {
+  flex: 1;
+  border-radius: 5px 0 0 5px;
+}
+
+.fanxiu-draw-calculator .draw-expression output {
+  border-left: 0;
+  border-radius: 0 5px 5px 0;
+  background: #f5f7fa;
+}
+
+.fanxiu-draw-calculator .draw-rule {
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  background: #f5f7fa;
+}
+
+.fanxiu-draw-calculator .draw-rule-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 6px;
+}
+
+.fanxiu-draw-calculator .draw-rule-fields label {
+  display: grid;
+  gap: 4px;
+}
+
+.fanxiu-draw-calculator .draw-summary {
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  background: linear-gradient(135deg, #f0f9eb, #e1f3d8);
+  border-color: #c2e7b0;
+  text-align: center;
+}
+
+.fanxiu-draw-calculator .draw-summary dt {
+  color: #316a1a;
+}
+
+.fanxiu-draw-calculator .draw-summary dd {
+  margin: 4px 0 0;
+  font-size: 32px;
+  font-weight: 700;
+}
+
+.fanxiu-draw-calculator .draw-status {
+  margin: 0;
+  color: #606266;
+  font-size: 13px;
+}
+
+.fanxiu-draw-calculator .draw-log {
+  max-height: 400px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.fanxiu-draw-calculator .draw-log li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid #ebeef5;
+  font-size: 14px;
+}
+
+.fanxiu-draw-calculator .draw-log li span:last-child {
+  margin-left: auto;
+  color: #176cc0;
+}
+
+@media (max-width: 768px) {
+  .fanxiu-draw-calculator .draw-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

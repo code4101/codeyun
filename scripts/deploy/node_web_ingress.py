@@ -11,7 +11,8 @@ import sys
 import uuid
 
 from scripts.deploy.node_web_release import (
-    AUDIO_ENTRY_PATTERN, AUDIO_ENTRY_ROUTE, AUDIO_URL, EXACT_ROUTES, GUIDE_FILE, PYTHON_PORT,
+    AUDIO_ENTRY_PATTERN, AUDIO_ENTRY_ROUTE, AUDIO_URL, EXACT_ROUTES, EXCHANGE_URL, GUIDE_FILE, MUSIC_INSTRUMENTS_URL,
+    MYSTIA_ASSET_PREFIX, MYSTIA_ASSET_ROUTE, MYSTIA_MISSING_ASSET, PYTHON_PORT,
     ROUTES, THEATER_URL, HttpProbe, expected_responses, release_content,
 )
 
@@ -25,6 +26,12 @@ ANCHOR = '    location /api {'
 BLOCK = re.compile(rf'^{re.escape(BEGIN)}\n.*?^{re.escape(END)}\n\n', re.MULTILINE | re.DOTALL)
 EXACT_LOCATION = re.compile(r'^\s*location\s+=\s+(\S+)\s*\{', re.MULTILINE)
 AUDIO_ENTRY_LOCATION = f'location ~ {AUDIO_ENTRY_PATTERN} {{'
+# A regex location leaves /asset without the slash on FastAPI's original 307 path.
+MYSTIA_ASSET_LOCATION = f'location ~ ^{MYSTIA_ASSET_PREFIX} {{'
+MYSTIA_ASSET_OLD_LOCATION = f'location ^~ {MYSTIA_ASSET_PREFIX} {{'
+MYSTIA_ASSET_CONFLICT = re.compile(
+    rf'^\s*location\s+(?:(?:\^~|~)\s+)?\^?{re.escape(MYSTIA_ASSET_PREFIX)}\s*\{{', re.MULTILINE,
+)
 
 
 def active_port(config: str) -> int | None:
@@ -44,20 +51,23 @@ def active_routes(config: str) -> tuple[str, ...]:
     if not managed:
         return ()
     exact = tuple(EXACT_LOCATION.findall(managed[0]))
-    return (*exact, AUDIO_ENTRY_ROUTE) if AUDIO_ENTRY_LOCATION in managed[0] else exact
+    asset_locations = (MYSTIA_ASSET_LOCATION, MYSTIA_ASSET_OLD_LOCATION)
+    audio = (AUDIO_ENTRY_ROUTE,) if AUDIO_ENTRY_LOCATION in managed[0] else ()
+    assets = (MYSTIA_ASSET_ROUTE,) if any(location in managed[0] for location in asset_locations) else ()
+    return (*exact, *audio, *assets)
 
 
 def route_config(config: str, port: int | None) -> str:
     active_port(config)
     clean = BLOCK.sub('', config)
     if (clean.count(ANCHOR) != 1 or set(EXACT_ROUTES).intersection(EXACT_LOCATION.findall(clean))
-            or AUDIO_ENTRY_LOCATION in clean):
+            or AUDIO_ENTRY_LOCATION in clean or MYSTIA_ASSET_CONFLICT.search(clean)):
         raise ValueError('Expected the standard API block and no conflicting Node Web routes')
     if port is None:
         return clean
     if port not in SLOTS:
         raise ValueError('Invalid Node slot')
-    locations = tuple(f'location = {path} {{' for path in EXACT_ROUTES) + (AUDIO_ENTRY_LOCATION,)
+    locations = tuple(f'location = {path} {{' for path in EXACT_ROUTES) + (AUDIO_ENTRY_LOCATION, MYSTIA_ASSET_LOCATION)
     proxies = ''.join(f'''    {location}
         proxy_pass http://127.0.0.1:{port};
         proxy_http_version 1.1;
@@ -109,7 +119,8 @@ def probe_slot(client, port: int, revision: str, expected: dict[str, HttpProbe])
                    (line.partition(b':') for line in metadata.splitlines()[1:])}
         status = metadata.split(maxsplit=2)[1:2]
         if (not separator or status != [str(probe.status).encode('ascii')] or headers.get(b'x-codeyun-web-runtime') != b'nodejs'
-                or headers.get(b'x-codeyun-web-revision') != revision.encode('ascii') or json.loads(body) != probe.body):
+                or headers.get(b'x-codeyun-web-revision') != revision.encode('ascii')
+                or not probe.matches_body(body, headers.get(b'content-type', b'').decode('ascii', 'replace'))):
             raise RuntimeError(f'Node slot failed tunneled response verification for {path}')
 
 
@@ -211,13 +222,20 @@ def deploy(client, password: str, command: str) -> dict:
                     expected[f'{AUDIO_URL}/0'] = (200, 403, 404)
                 elif path in {THEATER_URL, AUDIO_URL, f'{AUDIO_URL}/meta'}:
                     expected[path] = (200, 403)
+                elif path == EXCHANGE_URL:
+                    expected[path] = (200, 503)
+                elif path == MUSIC_INSTRUMENTS_URL:
+                    expected[path] = (200, 404)
+                elif path == MYSTIA_ASSET_ROUTE:
+                    expected[MYSTIA_MISSING_ASSET] = (404,)
                 else:
                     expected[path] = (200,)
             switch_site(client, password, original, updated, expected, None)
         return {'routes': current_routes, 'runtime': 'python', 'previous_port': current}
     revision, files = release_content(ROOT)
-    probes = expected_responses(json.loads(files[GUIDE_FILE]), mystia=True, theater=True, audio=True)
-    if current is not None and current_routes == ROUTES:
+    probes = expected_responses(json.loads(files[GUIDE_FILE]), mystia=True, theater=True, audio=True,
+                                exchange=True, music_instruments=True, open_scores=True, mystia_assets=True)
+    if current is not None and current_routes == ROUTES and MYSTIA_ASSET_LOCATION in config:
         try:
             probe_slot(client, current, revision, probes)
             return {'routes': ROUTES, 'runtime': 'nodejs', 'port': current, 'revision': revision, 'status': 'unchanged'}

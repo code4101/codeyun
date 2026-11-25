@@ -276,16 +276,16 @@ export const saveFanxiuSpiritBeastNote = (itemId: string, data: Partial<NoteNode
   ));
 };
 
-export const getFanxiuMagicTreasureHall = () => {
-  return api.get<FanxiuMagicTreasureHallSnapshot>('/fanxiu/inventory/magic-treasure-hall').then(res => res.data);
+export const getFanxiuMagicTreasureHall = (signal?: AbortSignal) => {
+  return api.get<FanxiuMagicTreasureHallSnapshot>('/fanxiu/inventory/magic-treasure-hall', { signal }).then(res => res.data);
 };
 
 export const saveFanxiuMagicTreasureHall = (payload: FanxiuMagicTreasureHallSnapshot) => {
   return api.put<FanxiuMagicTreasureHallSnapshot>('/fanxiu/inventory/magic-treasure-hall', payload).then(res => res.data);
 };
 
-export const getFanxiuSpiritArtifactHall = () => {
-  return api.get<FanxiuSpiritArtifactHallSnapshot>('/fanxiu/inventory/spirit-artifact-hall').then(res => res.data);
+export const getFanxiuSpiritArtifactHall = (signal?: AbortSignal) => {
+  return api.get<FanxiuSpiritArtifactHallSnapshot>('/fanxiu/inventory/spirit-artifact-hall', { signal }).then(res => res.data);
 };
 
 export const syncFanxiuSpiritArtifactStorageBag = () => api
@@ -300,10 +300,10 @@ export const collectFanxiuWardrobeHall = () => {
     .then(res => res.data);
 };
 
-export const collectFanxiuMagicTreasureHall = () => {
+export const collectFanxiuMagicTreasureHall = (signal?: AbortSignal) => {
   return api
     .post<FanxiuMagicTreasureHallSnapshot>('/fanxiu/inventory/magic-treasure-hall/collect', null, {
-      timeout: 125000,
+      timeout: 125000, signal,
     })
     .then(res => res.data);
 };

@@ -428,6 +428,7 @@ import NoteBodyTool from '../body-tools/NoteBodyTool.vue';
 import InlineEditableValue from '../../../components/InlineEditableValue.vue';
 import { notePropertyColumns } from '@/features/notes/notePropertyLayout';
 import { platePlainText, readPlateContent, writePlateContent } from '../../../components/rich-text/plateDocument';
+import type { PlateEditorHandle } from '../../../components/rich-text/plateFrameController';
 import { formatNoteDateTime, formatNoteDateTimeDetailed } from '@/utils/dateFormat';
 import {
   applyEditableNoteSnapshot,
@@ -1438,6 +1439,7 @@ const autoSave = useAutoSave<EditableNoteSnapshot>({
   maxRetryDelayMs: 30000,
   equals: areEditableNoteSnapshotsEqual,
   storageKey: () => currentDraftKey.value,
+  beforePageHideSave: () => plateEditorRef.value?.captureSnapshot(),
   save: async snapshot => {
     if (!props.onSave) return snapshot;
     let baseline = autoSave.getBaselineSnapshot();
@@ -1714,7 +1716,7 @@ onMounted(() => {
   window.addEventListener('click', hideSourceImageMenu);
 });
 
-const plateEditorRef = ref<{ focus: () => void; flush: () => Promise<void>; organize: () => Promise<{ changed: boolean; organized: number; skipped: number }> } | null>(null);
+const plateEditorRef = ref<Pick<PlateEditorHandle, 'focus' | 'flush' | 'organize' | 'captureSnapshot'> | null>(null);
 /** Persist everything typed so far: pull the Plate frame's final keystroke,
  * then save through the regular autosave (drafts and conflicts included).
  * Hosts call this before switching documents or leaving edit mode. */

@@ -7,7 +7,7 @@ import {
   NOTE_KIND_DEFAULT,
   NOTE_SCENE_DEFAULT,
 } from '@/features/notes/noteSemantics';
-import { createEffectiveNoteTypes } from '@/features/notes/nodeConfig';
+import { createEffectiveNoteTypes } from '@/features/notes/noteTypeAssignments';
 
 export const normalizeFanxiuNote = (raw: any): NoteNode => {
   const normalizeTimestamp = (value: unknown) => {

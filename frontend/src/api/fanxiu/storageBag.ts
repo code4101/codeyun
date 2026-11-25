@@ -34,9 +34,9 @@ export const getFanxiuBusinessStorageBag = () => {
     .then(res => res.data);
 };
 
-export const syncFanxiuBusinessStorageBag = () => {
+export const syncFanxiuBusinessStorageBag = (signal?: AbortSignal) => {
   return api
-    .post<FanxiuStorageBagResponse>('/fanxiu/business-data/storage-bag/sync', undefined, { timeout: 120000 })
+    .post<FanxiuStorageBagResponse>('/fanxiu/business-data/storage-bag/sync', undefined, { timeout: 120000, signal })
     .then(res => res.data);
 };
 

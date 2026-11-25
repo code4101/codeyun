@@ -1,0 +1,139 @@
+.page {
+  --hall-fill: var(--el-fill-color-light, #f5f7fa);
+  --hall-surface: var(--el-bg-color, #fff);
+  --hall-border: var(--el-border-color-lighter, #e5e7eb);
+  --hall-muted: var(--el-text-color-secondary, #64748b);
+  --hall-text: var(--el-text-color-primary, #0f172a);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100%;
+  gap: 16px;
+  padding: 20px;
+  background: var(--hall-fill);
+  color: var(--hall-text);
+}
+
+.title { margin: 0; font-size: 24px; font-weight: 650; }
+.toolbar, .panelHeading, .bagHeading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.toolbar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  margin: -4px -20px 0;
+  padding: 8px 20px 10px;
+  border-bottom: 1px solid var(--hall-border);
+  background: var(--hall-fill);
+}
+.runtimeTag, .waitingTag {
+  border-radius: 4px;
+  border: 1px solid var(--el-color-primary-light-5, #93c5fd);
+  padding: 3px 7px;
+  color: var(--el-color-primary, #2563eb);
+  font-size: 12px;
+}
+.waitingTag {
+  border-color: var(--el-color-warning-light-5, #fcd34d);
+  color: var(--el-color-warning-dark-2, #92400e);
+}
+.runtimeTime { color: var(--hall-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.page button {
+  padding: 5px 10px;
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 4px;
+  background: var(--hall-surface);
+  color: var(--hall-text);
+  cursor: pointer;
+  font: inherit;
+}
+.page button:disabled { opacity: .55; cursor: default; }
+.alert {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 5px;
+  background: var(--el-color-danger-light-9, #fef2f2);
+  color: var(--el-color-danger-dark-2, #b91c1c);
+}
+.alert button { margin-inline-start: 8px; }
+
+.panel {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--hall-border);
+  border-radius: 8px;
+  background: var(--hall-surface);
+}
+.panelHeading {
+  padding-block-end: 10px;
+  border-bottom: 1px solid var(--hall-border);
+}
+.panelHeading h2 { margin: 0; font-size: 17px; }
+.panelHeading > span, .bagHeading > span { color: var(--hall-muted); font-size: 13px; }
+.panelHeading button { margin-inline-start: auto; }
+.empty { margin: 0; color: var(--hall-muted); font-size: 13px; }
+
+.bagList, .bagGroup { display: grid; min-width: 0; gap: 8px; }
+.bagList { gap: 14px; }
+.bagHeading h3, .stageHeading { margin: 0; font-size: 14px; }
+.stageHeading { margin-block-start: 8px; }
+.page table { border-collapse: collapse; width: max-content; font-size: 13px; }
+.page table :is(th, td) {
+  padding: 6px 9px;
+  border: 1px solid var(--hall-border);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.page table thead th {
+  background: var(--hall-fill);
+  color: var(--hall-muted);
+  font-size: 12px;
+}
+.page table :is(th, td):first-child { text-align: start; }
+.sources th:first-child, .overview th:first-child { min-width: 145px; }
+.sources tr > :not(:first-child) { min-width: 66px; text-align: center; }
+.overview tr > :not(:first-child) { min-width: 108px; text-align: center; }
+.rules :is(th, td) { text-align: start; }
+.rules :is(th, td):last-child { min-width: 320px; }
+.attributes {
+  margin-block-start: 4px;
+  color: var(--hall-muted);
+  font-size: 12px;
+  font-weight: normal;
+  white-space: normal;
+}
+.part { display: grid; justify-items: center; gap: 4px; padding-block: 4px; }
+.levels { display: inline-flex; gap: 3px; font-variant-numeric: tabular-nums; }
+.levels [data-rank="started"] { color: #15803d; font-weight: 600; }
+.levels [data-rank="unlocked"], .levels [data-realm="unlocked"] { color: #2563eb; font-weight: 600; }
+.levels [data-realm="skilled"] { color: #9333ea; font-weight: 600; }
+.stage {
+  display: inline-block;
+  min-width: 48px;
+  padding: 2px 7px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  color: var(--hall-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+.stage[data-stage="错升"] { color: #b91c1c; background: #fef2f2; border-color: #fca5a5; }
+.stage[data-stage="初始"] { color: #475569; background: #f1f5f9; border-color: #cbd5e1; }
+.stage[data-stage="预备"] { color: #0e7490; background: #ecfeff; border-color: #67e8f9; }
+.stage[data-stage="突破"] { color: #166534; background: #f0fdf4; border-color: #86efac; }
+.stage[data-stage="无双"] { color: #1d4ed8; background: #eff6ff; border-color: #93c5fd; }
+.stage[data-stage="道威"] { color: #7e22ce; background: #faf5ff; border-color: #d8b4fe; }
+.stage[data-stage="巅峰"] { color: #92400e; background: #fffbeb; border-color: #fbbf24; }
+
+@media (max-width: 640px) {
+  .page { padding: 12px; }
+  .toolbar { margin-inline: -12px; padding-inline: 12px; }
+  .panel { padding: 12px; }
+}

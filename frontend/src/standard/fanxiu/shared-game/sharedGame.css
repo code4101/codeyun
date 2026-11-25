@@ -1,0 +1,7 @@
+.shared-game { max-width: 900px; margin: auto; padding: 16px; }
+.shared-game header { margin-bottom: 12px; }
+.shared-game h2 { margin: 0 0 8px; }
+.shared-game p { margin: 8px 0; }
+.shared-game-hint { color: #946000; }
+.shared-game-screen { display: flex; justify-content: center; background: #102034; border-radius: 12px; overflow: hidden; }
+.shared-game-screen img { display: block; max-width: 100%; max-height: 80vh; object-fit: contain; touch-action: none; user-select: none; }

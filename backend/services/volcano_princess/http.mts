@@ -1,5 +1,6 @@
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http'
 import { audioCategories, createAudioCatalogReader, normalizeAudioNeedle, type AudioCatalogQuery } from './catalog.mts'
+import { parsePydanticInteger } from '../web/pydantic-integer.mts'
 
 type SendJson = (response: ServerResponse, status: number, body: unknown, headers?: OutgoingHttpHeaders) => void
 type ValidationError = {
@@ -35,12 +36,8 @@ function select<Choice extends string>(input: string, field: string, choices: re
 }
 
 function integer(input: string, loc: ValidationError['loc'], errors: ValidationError[]): bigint | undefined {
-  // FastAPI's integer parser has a separate size error for large decimal inputs.
-  if (input.length > 4300) throw new Error('Input requires Python integer validation')
-  const token = input.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
-  if (/^[+-]?\d(?:_?\d)*(?:\.0+)?$/.test(token)) {
-    return BigInt(token.split('.', 1)[0].replaceAll('_', ''))
-  }
+  const value = parsePydanticInteger(input)
+  if (value !== undefined) return value
   errors.push({ type: 'int_parsing', loc, msg: 'Input should be a valid integer, unable to parse string as an integer', input })
 }
 

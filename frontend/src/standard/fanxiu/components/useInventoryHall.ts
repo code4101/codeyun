@@ -177,15 +177,16 @@ export function useInventoryHall<Key extends string>(
       }
       if (!isMounted.current || !isCurrentAccount() || selectedId.current !== id) return
       if (canEdit) {
-        await write(async () => {
+        const created = await write(async () => {
           const row = findRow(id)?.row
           if (!row?.name.trim() || !isMounted.current || selectedId.current !== id) return
-          const created = await source.saveNote(id, { ...inventoryNoteFields(row), content: '' })
-          rememberNote(id, created)
+          const saved = await source.saveNote(id, { ...inventoryNoteFields(row), content: '' })
+          rememberNote(id, saved)
+          return saved
         })
-      } else {
-        setSelection({ id })
+        if (created) return
       }
+      if (isMounted.current && selectedId.current === id && isCurrentAccount()) setSelection({ id })
     } catch (error) {
       if (isMounted.current && selectedId.current === id && isCurrentAccount()) setSelection({ id, error: errorMessage(error) })
     }
@@ -212,7 +213,7 @@ export function useInventoryHall<Key extends string>(
     const entry = findRow(id)
     if (!entry) return
     const patch: Partial<FanxiuInventoryItem> = {}
-    if (Number.isFinite(note.weight)) patch.rank = Math.round(note.weight!)
+    if (typeof note.weight === 'number' && Number.isFinite(note.weight)) patch.rank = Math.round(note.weight)
     if (typeof note.start_at === 'number' && Number.isFinite(note.start_at) && note.start_at > 0) {
       patch.date = inventoryDate(new Date(note.start_at))
     }

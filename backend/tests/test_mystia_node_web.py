@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from email.parser import BytesParser
+from email.policy import default as email_policy
 import json
 import os
 from pathlib import Path
@@ -47,11 +49,18 @@ def test_node_web_serves_mystia_catalog_with_fastapi_contract(tmp_path, monkeypa
     monkeypatch.setattr(catalog, 'DEFAULT_ANALYSIS_ROOT', tmp_path)
     monkeypatch.setenv('CODEYUN_MYSTIA_CATALOG_NODE_ENABLED', '0')
     (tmp_path / 'image.txt').write_bytes(b'asset')
+    image = tmp_path / '图片.png'
+    image.write_bytes(b'\x89PNG\r\n\x1a\n' + bytes(range(64)))
+    stamp = 1795593669123456700
+    os.utime(image, ns=(stamp, stamp))
     app = FastAPI()
     app.include_router(router, prefix='/api/mystia')
     path = '/api/mystia/catalog'
     entry = Path(__file__).resolve().parents[1] / 'services/web/server.mts'
-    env = {**os.environ, 'CODEYUN_WEB_MYSTIA': json.dumps({'path': str(snapshot_path), 'version': catalog.CATALOG_VERSION})}
+    env = {**os.environ, 'CODEYUN_WEB_MYSTIA': json.dumps({
+        'path': str(snapshot_path), 'version': catalog.CATALOG_VERSION,
+        'assets': {'root': str(tmp_path), 'mediaTypes': {'.png': 'image/png'}},
+    })}
     with popen_service([node, str(entry), '0', '--owned'], stdin=PIPE, stdout=PIPE, env=env,
                        text=True, encoding='utf-8') as process:
         try:
@@ -98,7 +107,46 @@ def test_node_web_serves_mystia_catalog_with_fastapi_contract(tmp_path, monkeypa
 
                 asset_path = '/api/mystia/asset/image.txt'
                 assert baseline.get(asset_path).content == b'asset'
-                assert client.get(origin + asset_path, timeout=3).status_code == 404
+                assert client.get(origin + asset_path, timeout=3).status_code == 503
+
+                png = '/api/mystia/asset/图片.png'
+                validators = baseline.get(png).headers
+                for headers in ({}, {'Range': 'bytes=0-19'}, {'Range': 'bytes=32-'},
+                                {'Range': 'bytes=-12'}, {'Range': 'bytes=9999-'},
+                                {'Range': 'bytes=0-1', 'If-Range': validators['etag']},
+                                {'Range': 'bytes=0-1', 'If-Range': 'old-validator'}):
+                    expected = baseline.get(png, headers=headers)
+                    actual = client.get(origin + png, headers=headers, timeout=3)
+                    assert actual.status_code == expected.status_code, headers
+                    assert actual.content == expected.content, headers
+                    for name in ('content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified'):
+                        assert actual.headers.get(name) == expected.headers.get(name), (headers, name)
+                    assert actual.headers.get('x-codeyun-web-runtime') == 'nodejs'
+
+                multiple = {'Range': 'bytes=0-1,5-6'}
+                response = client.get(origin + png, headers=multiple, timeout=3)
+                assert response.status_code == 206
+                assert int(response.headers['Content-Length']) == len(response.content)
+                header = f"Content-Type: {response.headers['Content-Type']}\r\n\r\n".encode()
+                message = BytesParser(policy=email_policy).parsebytes(header + response.content)
+                assert message.get_content_type() == 'multipart/byteranges'
+                assert 'Content-Range' not in response.headers
+                assert [(part['Content-Range'], part.get_payload(decode=True)) for part in message.iter_parts()] == [
+                    ('bytes 0-1/72', image.read_bytes()[:2]),
+                    ('bytes 5-6/72', image.read_bytes()[5:7]),
+                ]
+                invalid = {'Range': 'suffix=0-1'}
+                assert baseline.get(png, headers=invalid).status_code == 400
+                assert client.get(origin + png, headers=invalid, timeout=3).status_code == 503
+                assert client.head(origin + png, timeout=3).status_code == baseline.head(png).status_code == 405
+                missing = '/api/mystia/asset/missing.png'
+                assert client.get(origin + missing, timeout=3).json() == baseline.get(missing).json()
+                outside = '/api/mystia/asset/%2e%2e%2foutside.png'
+                assert client.get(origin + outside, timeout=3).status_code == baseline.get(outside).status_code == 400
+
+                unusual_page = path + '/foods?page=0__2'
+                assert baseline.get(unusual_page).status_code == 200
+                assert client.get(origin + unusual_page, timeout=3).status_code == 503
 
                 snapshot['foods'][0]['raw'] = {'2': 'red', '1': 'blue'}
                 write_snapshot()

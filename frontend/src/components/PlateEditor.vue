@@ -46,9 +46,10 @@ function getMarkdown() {
   if (!controller) throw new Error(plateEditorNotReady)
   return controller.getMarkdown()
 }
+function captureSnapshot() { controller?.captureSnapshot() }
 async function flush() { await controller?.flush() }
 async function waitForImages() { await controller?.waitForImages() }
-defineExpose({ flush, organize, focus, getMarkdown, snapshotMarkdown, pendingImages, waitForImages })
+defineExpose({ captureSnapshot, flush, organize, focus, getMarkdown, snapshotMarkdown, pendingImages, waitForImages })
 </script>
 
 <template>

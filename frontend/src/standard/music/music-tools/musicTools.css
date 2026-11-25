@@ -1,0 +1,106 @@
+.music-tools-page {
+  --music-accent: #13a394;
+  --music-accent-soft: #dff6f3;
+  --music-blue: #2e82f0;
+  --music-text: #101828;
+  --music-muted: #687386;
+  --music-line: #dbe3ee;
+  --music-panel: #fff;
+  --music-page: #eef3f8;
+  --music-shadow: 0 16px 34px rgba(15, 23, 42, 0.08);
+
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  padding: 18px 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+  background: var(--music-page);
+}
+
+.music-tools-head,
+.music-tools-title-block,
+.music-tools-tabs,
+.music-tools-status {
+  display: flex;
+  align-items: center;
+}
+
+.music-tools-head {
+  box-sizing: border-box;
+  flex: none;
+  justify-content: space-between;
+  gap: 16px;
+  width: min(100%, 1260px);
+  min-height: 58px;
+  padding: 16px 18px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 14px 14px 10px 10px;
+  background: linear-gradient(135deg, rgba(13, 25, 43, 0.98), rgba(20, 38, 63, 0.98) 58%, rgba(19, 69, 78, 0.92));
+  box-shadow: var(--music-shadow);
+}
+
+.music-tools-title-block {
+  min-width: 0;
+  gap: 16px;
+}
+
+.music-tools-title-block h1 {
+  margin: 0;
+  color: #f8fbff;
+  font-size: 25px;
+  font-weight: 700;
+}
+
+.music-tools-tabs button {
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.42);
+  color: #b8c5d8;
+  cursor: pointer;
+}
+
+.music-tools-tabs button:first-child { border-radius: 4px 0 0 4px; }
+.music-tools-tabs button:last-child { border-radius: 0 4px 4px 0; }
+.music-tools-tabs button[aria-selected="true"] {
+  border-color: rgba(96, 165, 250, 0.7);
+  background: #2e82f0;
+  color: #fff;
+}
+
+.music-tools-status { gap: 8px; }
+.music-tools-status span,
+.music-tools-status button {
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border: 1px solid rgba(253, 230, 138, 0.45);
+  border-radius: 4px;
+  background: rgba(217, 119, 6, 0.14);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.music-tools-status span.is-installed {
+  border-color: rgba(134, 239, 172, 0.45);
+  background: rgba(22, 163, 74, 0.14);
+  color: #bbf7d0;
+}
+
+.music-tools-status button { cursor: pointer; }
+.music-analysis-panel:not([hidden]),
+.music-analysis-host { display: contents; }
+.music-tools-page > [hidden] { display: none; }
+
+@media (max-width: 820px) {
+  .music-tools-page { padding: 16px; }
+  .music-tools-head,
+  .music-tools-title-block {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

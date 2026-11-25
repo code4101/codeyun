@@ -1,0 +1,30 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: #f5f7fa;
+}
+
+.header {
+  display: flex;
+  align-items: baseline;
+  flex: none;
+  gap: 12px;
+  padding: 18px 22px 8px;
+}
+
+.header h2 { flex: none; margin: 0; color: #303133; }
+.header span { color: #68768a; font-size: 13px; }
+.notice { padding-inline: 22px; }
+
+.calendarHost {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.calendarHost[hidden] { display: none; }
+.calendarHost :global(.calendar-notes-layout) { flex: 1; min-height: 0; padding-top: 12px; }

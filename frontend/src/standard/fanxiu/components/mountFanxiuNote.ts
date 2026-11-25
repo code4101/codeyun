@@ -9,6 +9,7 @@ import 'element-plus/es/components/message-box/style/css'
 
 export interface FanxiuNoteEditorProps {
   keepalivePath: string
+  keepalivePayload?: (patch: Partial<NoteNode>) => Partial<NoteNode>
   note: NoteNode
   readonly: boolean
   canSave: () => boolean
@@ -34,7 +35,7 @@ export function mountFanxiuNote(host: HTMLElement, initial: FanxiuNoteEditorProp
     onSaveKeepalive: (note, patch) => {
       if (!props.value.canSave()) return
       const payload = patch && Object.keys(patch).length ? patch : note
-      putJsonKeepalive(props.value.keepalivePath, toFanxiuPayload(payload))
+      putJsonKeepalive(props.value.keepalivePath, toFanxiuPayload(props.value.keepalivePayload?.(payload) ?? payload))
     },
     onChange: note => props.value.onChange(note),
   }) })

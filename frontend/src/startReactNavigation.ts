@@ -28,6 +28,7 @@ export function startReactNavigation() {
   const sessions = startMainSessions()
   const { account, permissions } = sessions
   let current: NativePage | undefined
+  let committedGeneration = account.getGeneration()
   let entering = 0
   let pending = false
   let transferred = false
@@ -63,19 +64,23 @@ export function startReactNavigation() {
 
   function render() {
     if (transferred) return
-    const state = current ? getGate(current) : routeError ? 'route-error' : 'loading'
-    const rootPage = state === 'allowed' && current?.rootPage ? createElement(loadedReactRoute(current.rootPage), {
-      key: String(current.name ?? current.path), isAuthenticated: signedIn(), goBack, goToAccountEntry,
+    // Permission revalidation may finish before the destination's lazy code.
+    // Keep the old committed page inactive while navigating between accounts.
+    const active = pending && committedGeneration !== account.getGeneration() ? undefined : current
+    const state = active ? getGate(active) : routeError ? 'route-error' : 'loading'
+    const rootPage = state === 'allowed' && active?.rootPage ? createElement(loadedReactRoute(active.rootPage), {
+      key: String(active.name ?? active.path), isAuthenticated: signedIn(), goBack, goToAccountEntry,
       navigate: path => navigate(path, 'push'), authenticate,
     }) : null
     const access = featureAccess()
     root.render(createElement(AppGate, {
       state, isAuthenticated: signedIn(), routeError, startedAt,
-      phase: current ? '正在确认页面访问权限。' : '正在准备页面。',
+      phase: active ? '正在确认页面访问权限。' : '正在准备页面。',
       detail: access.error ? (access.isVerificationPending ? '正在重试权限检查。' : access.error)
-        : current ? `路由已匹配：${current.fullPath}` : '首次打开时正在确认访问权限并加载页面。',
+        : active ? `路由已匹配：${active.fullPath}`
+        : current ? '正在加载目标页面。' : '首次打开时正在确认访问权限并加载页面。',
       rootPage,
-      mainFrame: current && state === 'allowed' && !rootPage ? renderMainFrame(current, pending ? 'navigation' : null) : null,
+      mainFrame: active && state === 'allowed' && !rootPage ? renderMainFrame(active, pending ? 'navigation' : null) : null,
       retryAccess: verifyAccess, reload: () => window.location.reload(), goBack, goToAccountEntry,
     }))
   }
@@ -150,6 +155,7 @@ export function startReactNavigation() {
       }
       finishRouteLoad(history.replace)
       current = findNativePage(new URL(history.location, window.location.origin)) ?? destination
+      committedGeneration = account.getGeneration()
       pending = false
       const permissionKey = getMatchedPermissionKey(destination)
       const title = permissionKey ? buildPermissionTitleSegments(permissionKey, { omitRoot: true }).join('/') : ''

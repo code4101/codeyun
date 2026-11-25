@@ -296,7 +296,8 @@ def test_native_audio_handler_matches_fastapi_and_replays_unsafe_projection(tmp_
                     assert response.headers['Cache-Control'] == 'private, no-store'
                     assert header not in response.headers
 
-                for path, status in [('?page=9007199254740993', 200), ('/9007199254740993', 404)]:
+                for path, status in [('?page=9007199254740993', 200), ('/9007199254740993', 404),
+                                     ('?page=0__2', 200), ('/0-1', 404)]:
                     assert baseline.get(prefix + path).status_code == status
                     assert_fallback(path)
 

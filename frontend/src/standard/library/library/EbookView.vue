@@ -35,8 +35,8 @@ import {
   type RichTextFootnoteDefinition,
 } from './richTextFootnotes'
 import { readerFileTitle } from './readerFileTitle'
-import ReaderSettingsPanel from '../../../features/reader/ReaderSettingsPanel.vue'
-import ReaderContextMenu from './ReaderContextMenu.vue'
+import { MAX_READER_FONT_SIZE, MIN_READER_FONT_SIZE } from '@/features/reader/readerThemeOptions'
+import { useReaderContextMenu } from './useReaderContextMenu'
 import BookReaderSurface from './BookReaderSurface.vue'
 import ReaderLayout from './ReaderDockLayout.vue'
 import ReaderNotesPanel from './ReaderNotesPanel.vue'
@@ -101,7 +101,13 @@ async function synchronizeSource() {
 const emit = defineEmits<{
   'reading-state-updated': [state: LinuxDoBookReadingState]
 }>()
-const contextMenu = ref<InstanceType<typeof ReaderContextMenu>>()
+const openContextMenu = useReaderContextMenu(() => ({
+  font: { increase: canIncreaseReaderFont.value, decrease: canDecreaseReaderFont.value, adjust: adjustReaderFontSize },
+  edit: book.value && !isEditingContent.value && !sourceLoading.value && (isHtmlBook.value || isSourceEditableBook.value)
+    ? () => isHtmlBook.value ? startArticleEditing() : startSourceEditing()
+    : undefined,
+  sync: canSyncSource.value ? synchronizeSource : undefined,
+}))
 const book = ref<LinuxDoBookContent | null>(null)
 watch(() => [book.value?.title, book.value?.original_filename, book.value?.format] as const, ([title, filename, format]) => {
   if (title) workspaceTab?.title(readerFileTitle(title, filename, format))
@@ -167,8 +173,6 @@ interface FullTextSearchResult {
 const SEARCH_RESULT_LIMIT = 200
 const READER_FONT_SIZE_STORAGE_KEY = 'codeyun.library.reader-font-size'
 const DEFAULT_READER_FONT_SIZE = 15
-const MIN_READER_FONT_SIZE = 12
-const MAX_READER_FONT_SIZE = 24
 const READER_PAGE_MAX_WIDTH = 820
 const READER_PAGE_SIDE_PADDING = 24
 const READER_PAGE_COLUMN_GAP = 40
@@ -1371,7 +1375,9 @@ onBeforeUnmount(() => {
   <BookReaderSurface>
 
     <ReaderLayout
-      @context-menu="contextMenu?.open($event)"
+      @context-menu="openContextMenu"
+      :font-size="readerFontSize"
+      @font-size="adjustReaderFontSize($event - readerFontSize)"
       @resized="(!workspaceTab || workspaceTab.active.value) && isPaginated && refreshPagination()"
       :dock="dock"
     >
@@ -1437,7 +1443,7 @@ onBeforeUnmount(() => {
             '--reader-reading-max-width': `${readerReadingMaxWidth}px`,
           }"
           @scroll.passive="handleScroll"
-          v-context-menu="($event: MouseEvent) => (!isEditingContent && contextMenu?.open($event))"
+          v-context-menu="($event: MouseEvent) => (!isEditingContent && openContextMenu($event))"
         >
           <div
             v-if="isEditingArticle"
@@ -1489,7 +1495,6 @@ onBeforeUnmount(() => {
 
       </template>
 
-      <template #settings><ReaderSettingsPanel :font-size="readerFontSize" @font-size="adjustReaderFontSize($event - readerFontSize)" /></template>
       <template #qa><ReaderQaPanel v-if="book" resource-type="rich-text" :resource-id="book.id" :book-title="book.title" :chapter-id="activeAnchor" :chapter-title="activeArticleTitle" @navigate="source => navigateTo(source.chapter_id)" /></template>
       <template #notes="{ active }"><ReaderNotesPanel v-if="book" resource-type="rich-text" :resource-id="book.id" :book-title="book.title" :chapter-id="activeAnchor" :items="treeItems" :active="active" /></template>
       <template #outline>
@@ -1512,10 +1517,6 @@ onBeforeUnmount(() => {
     </ReaderLayout>
   </BookReaderSurface>
 
-  <ReaderContextMenu ref="contextMenu" font-controls :can-increase="canIncreaseReaderFont" :can-decrease="canDecreaseReaderFont"
-    :can-sync="canSyncSource" @sync="synchronizeSource"
-    :can-edit="Boolean(book) && !isEditingContent && !sourceLoading && (isHtmlBook || isSourceEditableBook)"
-    @font="adjustReaderFontSize" @edit="isHtmlBook ? startArticleEditing() : startSourceEditing()" />
   <el-dialog
     v-model="imagePreviewVisible"
     class="book-image-preview-dialog"

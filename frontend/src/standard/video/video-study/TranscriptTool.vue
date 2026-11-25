@@ -7,7 +7,7 @@ import MarkdownRenderer from '@/components/rich-text/MarkdownRenderer.vue'
 import type { Segment } from './transcriptParagraphs'
 import { seekFragments } from './seekFragments'
 import { transcriptSearch } from './transcriptSearch'
-import type { Keyframe } from './useVideoKeyframes'
+import type { Keyframe } from './studyVideoTypes'
 import type { SubtitleStage } from './subtitleStage'
 
 type Cue = { id: string; start: number; end: number }
@@ -28,6 +28,8 @@ type SubtitleCommand =
 
 const props = defineProps<{ videoId: string; segments: Segment[]; subtitleStatus?: string; subtitleStage?: SubtitleStage; currentSentence: number; currentFragment: number; frames?: Keyframe[]; editable?: boolean; active?: boolean }>()
 const emit = defineEmits<{ seek: [number]; deleteFrame: [Keyframe] }>()
+const requestScope = new AbortController()
+const { signal } = requestScope
 
 const mine = ref<Segment[]>([]), document = ref<SubtitleDocument>()
 const revision = ref(0), query = ref(''), follow = ref(true), status = ref(''), error = ref('')
@@ -104,35 +106,35 @@ async function applyPayload(data: { revision: number; segments: Segment[]; docum
 }
 
 async function load(refresh = false) {
-  if (!props.editable) return
+  if (!props.editable || signal.aborted) return
   const videoId = props.videoId
   if (!refresh) {
     loaded.value = false; editing.value = -1; editingBlock.value = ''; status.value = ''; error.value = ''; mine.value = []; document.value = undefined
   }
   try {
-    const { data } = await api.get(`/video-study/${videoId}/my-subtitles`)
-    if (videoId !== props.videoId) return
+    const { data } = await api.get(`/video-study/${encodeURIComponent(videoId)}/my-subtitles`, { signal })
+    if (signal.aborted || videoId !== props.videoId) return
     if (refresh && editingTranscript.value) { sourceChanged.value = true; return }
     if (refresh && data.revision < revision.value) return
     await applyPayload(data)
   } catch {
-    if (videoId === props.videoId) error.value = '修订字幕加载失败'
+    if (!signal.aborted && videoId === props.videoId) error.value = '修订字幕加载失败'
   }
 }
 
 function enqueue(command: SubtitleCommand) {
   const videoId = props.videoId
   const run = commandChain.then(async () => {
-    if (videoId !== props.videoId) return
+    if (signal.aborted || videoId !== props.videoId) return
     saving.value = true; error.value = ''; status.value = '保存中…'
     try {
-      const { data } = await api.post(`/video-study/${videoId}/my-subtitles/commands`, {
+      const { data } = await api.post(`/video-study/${encodeURIComponent(videoId)}/my-subtitles/commands`, {
         revision: revision.value, command,
-      })
-      if (videoId === props.videoId) { await applyPayload(data); status.value = '已保存' }
+      }, { signal })
+      if (!signal.aborted && videoId === props.videoId) { await applyPayload(data); status.value = '已保存' }
       return data
     } catch (e: any) {
-      if (videoId === props.videoId) { error.value = e.response?.data?.detail || '保存失败，修改仍保留在当前窗口'; status.value = '' }
+      if (!signal.aborted && videoId === props.videoId) { error.value = e.response?.data?.detail || '保存失败，修改仍保留在当前窗口'; status.value = '' }
       throw e
     } finally {
       saving.value = false
@@ -343,6 +345,7 @@ onMounted(() => {
   void load()
 })
 onBeforeUnmount(() => {
+  requestScope.abort()
   if (blockSaveTimer) clearTimeout(blockSaveTimer)
   window.removeEventListener('pointerdown', outsideFrameMenu)
   window.removeEventListener('keydown', frameMenuKey)

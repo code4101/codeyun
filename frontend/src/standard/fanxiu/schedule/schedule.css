@@ -1,0 +1,108 @@
+.schedule-page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 20px;
+}
+
+.schedule-page > h2,
+.schedule-page > p,
+.schedule-ranking-panel > header > h3,
+.schedule-ranking-panel > p,
+.schedule-stored-ranking p,
+.schedule-ranking-results h4,
+.schedule-ranking-results h5 {
+  margin: 0;
+}
+
+.schedule-error {
+  color: var(--el-color-danger);
+}
+
+.schedule-ranking-panel,
+.schedule-stored-ranking,
+.schedule-ranking-results {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.schedule-ranking-panel + .schedule-ranking-panel {
+  padding-top: 22px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.schedule-ranking-panel > header,
+.schedule-ranking-results > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.schedule-ranking-panel > header > select,
+.schedule-stored-ranking > select {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+  color: var(--el-text-color-regular);
+  background: var(--el-bg-color);
+  font: inherit;
+}
+
+.schedule-stored-ranking > select {
+  width: min(280px, 100%);
+}
+
+.schedule-ranking-results > header > span {
+  color: var(--el-text-color-secondary);
+}
+
+.schedule-plane-heading {
+  margin-top: 6px;
+}
+
+.schedule-ranking-scroll {
+  max-width: 100%;
+  overflow: auto;
+}
+
+.schedule-ranking-scroll > table {
+  width: max-content;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.schedule-ranking-scroll th,
+.schedule-ranking-scroll td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.schedule-ranking-scroll th {
+  color: var(--el-text-color-secondary);
+  font-weight: 500;
+  background: var(--el-fill-color-light);
+}
+
+.schedule-ranking-scroll .number-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule-ranking-scroll .empty-cell {
+  padding: 24px;
+  color: var(--el-text-color-secondary);
+  text-align: center;
+}
+
+.schedule-ranking-scroll .is-self td {
+  background: var(--el-color-primary-light-9);
+}

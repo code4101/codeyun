@@ -329,50 +329,51 @@ export interface FreebillSheetWorkbook {
 
 export type FreebillDataset = 'personal' | 'demo'
 
-export function createFreebillApi(dataset: FreebillDataset) {
+export function createFreebillApi(dataset: FreebillDataset, signal?: AbortSignal) {
   const scopedUrl = (url: string) => `${url}?dataset=${dataset}`
   async function fetchFreebillStatus() {
-    const response = await api.get<FreebillStatus>(scopedUrl('/freebill/status'))
+    const response = await api.get<FreebillStatus>(scopedUrl('/freebill/status'), { signal })
     return response.data
   }
 
   async function fetchFreebillDashboard(params: FreebillQueryParams = {}) {
-    const response = await api.get<FreebillDashboard>(scopedUrl('/freebill/dashboard'), { params })
+    const response = await api.get<FreebillDashboard>(scopedUrl('/freebill/dashboard'), { params, signal })
     return response.data
   }
 
   async function fetchFreebillDashboardByProgram(payload: FreebillDashboardProgramRequest) {
-    const response = await api.post<FreebillDashboard>(scopedUrl('/freebill/dashboard-program'), payload)
+    const response = await api.post<FreebillDashboard>(scopedUrl('/freebill/dashboard-program'), payload, { signal })
     return response.data
   }
 
   async function fetchFreebillRecords(params: FreebillQueryParams = {}) {
-    const response = await api.get<FreebillRecordPage>(scopedUrl('/freebill/records'), { params })
+    const response = await api.get<FreebillRecordPage>(scopedUrl('/freebill/records'), { params, signal })
     return response.data
   }
 
   async function fetchFreebillCategoryBranchRecords(payload: FreebillCategoryBranchRecordsRequest) {
-    const response = await api.post<FreebillRecordPage>(scopedUrl('/freebill/category-branch-records'), payload)
+    const response = await api.post<FreebillRecordPage>(scopedUrl('/freebill/category-branch-records'), payload, { signal })
     return response.data
   }
 
   async function fetchFreebillFilterOptions() {
-    const response = await api.get<FreebillFilterOptions>(scopedUrl('/freebill/filter-options'))
+    const response = await api.get<FreebillFilterOptions>(scopedUrl('/freebill/filter-options'), { signal })
     return response.data
   }
 
   async function fetchFreebillInterpretRules() {
-    const response = await api.get<FreebillInterpretRulesPayload>(scopedUrl('/freebill/interpret-rules'))
+    const response = await api.get<FreebillInterpretRulesPayload>(scopedUrl('/freebill/interpret-rules'), { signal })
     return response.data
   }
 
   async function saveFreebillInterpretRules(rules: FreebillInterpretRule[], settings?: FreebillInterpretRuleSettings) {
-    const response = await api.put<FreebillInterpretRulesPayload>(scopedUrl('/freebill/interpret-rules'), { rules, settings })
+    const response = await api.put<FreebillInterpretRulesPayload>(scopedUrl('/freebill/interpret-rules'), { rules, settings }, { signal })
     return response.data
   }
 
   async function recomputeFreebillInterpretRules() {
     const response = await api.post<FreebillInterpretRecomputeResult>(scopedUrl('/freebill/interpret-rules/recompute'), {}, {
+      signal,
       timeout: 120000,
     })
     return response.data
@@ -387,7 +388,7 @@ export function createFreebillApi(dataset: FreebillDataset) {
       trade_no: tradeNo,
       overrides,
       note,
-    })
+    }, { signal })
     return response.data as { trade_no: string; updated: number; overrides: Record<string, unknown> }
   }
 
@@ -398,12 +399,12 @@ export function createFreebillApi(dataset: FreebillDataset) {
     overrides: Record<string, unknown>
     note?: string
   }) {
-    const response = await api.put(scopedUrl('/freebill/category-branch-manual-overrides'), payload)
+    const response = await api.put(scopedUrl('/freebill/category-branch-manual-overrides'), payload, { signal })
     return response.data as { matched: number; updated: number; overrides: Record<string, unknown> }
   }
 
   async function clearFreebillRecordOverrides(tradeNos: string[]) {
-    const response = await api.post(scopedUrl('/freebill/record-overrides/clear'), { trade_nos: tradeNos })
+    const response = await api.post(scopedUrl('/freebill/record-overrides/clear'), { trade_nos: tradeNos }, { signal })
     return response.data as { requested: number; cleared: number; missing_trade_nos: string[] }
   }
 
@@ -412,6 +413,7 @@ export function createFreebillApi(dataset: FreebillDataset) {
     files.forEach((file) => formData.append('files', file))
     const response = await api.post<FreebillImportResult>(scopedUrl(`/freebill/import/${source}`), formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      signal,
       timeout: 120000,
     })
     return response.data
@@ -419,25 +421,27 @@ export function createFreebillApi(dataset: FreebillDataset) {
 
   async function syncFreebillFromLocalWechat() {
     const response = await api.post<FreebillWechatLocalSyncResult>(scopedUrl('/freebill/sources/wechat-local/sync'), {}, {
+      signal,
       timeout: 120000,
     })
     return response.data
   }
 
   async function fetchFreebillSheetWorkbook() {
-    const response = await api.get<FreebillSheetWorkbook | null>(scopedUrl('/freebill/sheet-workbook'))
+    const response = await api.get<FreebillSheetWorkbook | null>(scopedUrl('/freebill/sheet-workbook'), { signal })
     return response.data
   }
 
   async function refreshFreebillSheetWorkbook() {
     const response = await api.post<FreebillSheetWorkbook>(scopedUrl('/freebill/sheet-workbook/refresh'), {}, {
+      signal,
       timeout: 120000,
     })
     return response.data
   }
 
   async function resetFreebillDemo() {
-    return (await api.post(scopedUrl('/freebill/demo/reset'))).data
+    return (await api.post(scopedUrl('/freebill/demo/reset'), undefined, { signal })).data
   }
   return {
     fetchFreebillStatus,

@@ -108,7 +108,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import {
   fetchDeviceDuplicateAnalysis,
@@ -366,11 +366,13 @@ async function refreshDuplicateTask(taskId: string, page: number, showError = fa
   if (!props.entryId || !taskId) {
     return;
   }
+  const version = duplicateTaskPollVersion;
   try {
     const analysis = await fetchDeviceDuplicateAnalysis(props.entryId, taskId, {
       page,
       page_size: DUPLICATE_PAGE_SIZE,
     });
+    if (version !== duplicateTaskPollVersion) return;
     duplicateListing.value = analysis;
     duplicateLoading.value = analysis.running;
     if (!analysis.running) {
@@ -445,6 +447,7 @@ async function analyzeDuplicates(page = 1, reuseSnapshot = false) {
   duplicateLoading.value = true;
   duplicateError.value = '';
   stopDuplicateTaskPolling();
+  const version = duplicateTaskPollVersion;
   try {
     if (reuseSnapshot && duplicateListing.value?.task_id) {
       await refreshDuplicateTask(duplicateListing.value.task_id, page, true);
@@ -452,16 +455,18 @@ async function analyzeDuplicates(page = 1, reuseSnapshot = false) {
     }
     const payload = buildDuplicateRequest(page, false);
     const analysis = await startDeviceDuplicateAnalysis(props.entryId, payload);
+    if (version !== duplicateTaskPollVersion) return;
     duplicateListing.value = analysis;
     duplicateLoading.value = analysis.running;
     if (analysis.running) {
       startDuplicateTaskPolling(analysis.task_id);
     }
   } catch (error: any) {
+    if (version !== duplicateTaskPollVersion) return;
     const detail = error?.response?.data?.detail || error?.message || '重复文件分析失败';
     duplicateError.value = detail;
   } finally {
-    if (!duplicateListing.value?.running) {
+    if (version === duplicateTaskPollVersion && !duplicateListing.value?.running) {
       duplicateLoading.value = false;
     }
   }
@@ -551,6 +556,8 @@ onMounted(() => {
   duplicateSortMode.value = duplicateSettings.sortMode;
   duplicateSource.value = duplicateSettings.source;
 });
+
+onBeforeUnmount(stopDuplicateTaskPolling);
 </script>
 
 <style scoped>

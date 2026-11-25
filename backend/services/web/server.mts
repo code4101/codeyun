@@ -3,8 +3,12 @@ import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http'
 import { unescape as decodePath } from 'node:querystring'
 import { createMystiaCatalogHandler } from '../mystia/http.mts'
+import { createMystiaAssetHandler, type MystiaAssetSource } from '../mystia/assets.mts'
 import { createTheaterCatalogReader } from '../volcano_princess/catalog.mts'
 import { createVolcanoAudioHandler, isVolcanoAudioPath } from '../volcano_princess/http.mts'
+import { createExchangeRatesHandler } from '../reference_data/http.mts'
+import { createMusicInstrumentRegistryHandler } from '../music_tools/http.mts'
+import { readOpenScoreCatalog } from '../music_tools/open_scores.mts'
 import { createFeatureAccessCheck } from './feature-access.mts'
 
 const guidePath = '/api/guigubahuang/guide'
@@ -17,6 +21,10 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
 // Load the same snapshot as the existing guide API before announcing readiness.
 const guideBytes = readFileSync(new URL('../../core/guigubahuang/guide.json', import.meta.url))
 const guide = JSON.parse(guideBytes.toString('utf8'))
+const publicCatalogs = new Map<string, unknown>([
+  [guidePath, guide],
+  ['/api/music-tools/open-scores', readOpenScoreCatalog()],
+])
 const manifest = readFileSync(new URL('./release-files.json', import.meta.url))
 const releaseRoot = new URL('../../../', import.meta.url)
 const fileHash = (bytes: Buffer) => createHash('sha256').update(bytes).digest()
@@ -30,8 +38,15 @@ const policy: { origins?: string[]; originRegex?: string } = JSON.parse(process.
 const allowedOrigins = new Set(policy.origins || [])
 const originPattern = policy.originRegex ? new RegExp(`^(?:${policy.originRegex})$`) : null
 const corsMethods = ['DELETE', 'GET', 'HEAD', 'OPTIONS', 'PATCH', 'POST', 'PUT']
-const mystia = process.env.CODEYUN_WEB_MYSTIA
-  ? createMystiaCatalogHandler(JSON.parse(process.env.CODEYUN_WEB_MYSTIA))
+const mystiaConfig: { path: string; version: number; assets?: MystiaAssetSource } | null =
+  JSON.parse(process.env.CODEYUN_WEB_MYSTIA || 'null')
+const mystia = mystiaConfig && createMystiaCatalogHandler(mystiaConfig)
+const mystiaAssets = mystiaConfig?.assets && createMystiaAssetHandler(mystiaConfig.assets, runtimeHeaders)
+const exchange = process.env.CODEYUN_WEB_EXCHANGE
+  ? createExchangeRatesHandler(JSON.parse(process.env.CODEYUN_WEB_EXCHANGE))
+  : null
+const musicInstruments = process.env.CODEYUN_WEB_MUSIC_INSTRUMENTS
+  ? createMusicInstrumentRegistryHandler(JSON.parse(process.env.CODEYUN_WEB_MUSIC_INSTRUMENTS))
   : null
 type CatalogConfig = { path: string; decisionPort: number }
 type ProtectedCatalog = {
@@ -115,7 +130,10 @@ const server = createServer((request, response) => {
   const target = request.url ?? ''
   const rawPath = target.split('?', 1)[0]
   const path = decodePath(rawPath)
+  if (mystiaAssets?.(request, response, path, sendJson)) return
   if (mystia?.(request, response, path, sendJson)) return
+  if (exchange?.(request, response, path, sendJson)) return
+  if (musicInstruments?.(request, response, path, sendJson)) return
 
   if (path === `${guidePath}/`) {
     response.writeHead(307, { ...runtimeHeaders, Location: `${guidePath}${target.slice(rawPath.length)}` })
@@ -123,7 +141,7 @@ const server = createServer((request, response) => {
     return
   }
   const protectedCatalog = path === theaterPath ? theater : audio && isVolcanoAudioPath(path) ? audio : null
-  if (path !== guidePath && path !== '/health' && !protectedCatalog) {
+  if (!publicCatalogs.has(path) && path !== '/health' && !protectedCatalog) {
     return sendJson(response, 404, { detail: 'Not Found' })
   }
   if (request.method !== 'GET') {
@@ -136,7 +154,7 @@ const server = createServer((request, response) => {
     void sendProtectedCatalog(request, response, path, protectedCatalog)
     return
   }
-  return sendJson(response, 200, guide)
+  return sendJson(response, 200, publicCatalogs.get(path))
 })
 
 server.listen(port, '127.0.0.1', () => {

@@ -131,12 +131,7 @@ function InventoryRows({ rows, canEdit, selectedId, renamingId, rename, select, 
               if (renamingId === row.id) rename('')
             }} />
           : <button type="button" className="inventory-item-name" aria-pressed={row.id === selectedId}
-            onDoubleClick={canEdit ? () => rename(row.id) : undefined}
-            onKeyDown={event => {
-              if (!canEdit || event.key !== 'Delete') return
-              event.preventDefault()
-              remove(row.id)
-            }}>{row.name || '-'}</button>}
+            onDoubleClick={canEdit ? () => rename(row.id) : undefined}>{row.name || '-'}</button>}
         </td>
         <td>{canEdit ? <select aria-label="类型" value={row.type} onClick={event => event.stopPropagation()}
           onChange={event => update(row.id, { type: event.target.value as FanxiuInventoryType })}>

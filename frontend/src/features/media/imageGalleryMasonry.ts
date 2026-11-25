@@ -1,7 +1,7 @@
 import {
   isPdfGalleryItem,
   type GalleryImage,
-} from './imageGallery.ts';
+} from './imageGalleryModel.ts';
 
 export const isMasonryRenderable = (image: GalleryImage) =>
   isPdfGalleryItem(image)

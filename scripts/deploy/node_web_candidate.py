@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 from http.client import HTTPConnection, HTTPException
 import json
+import mimetypes
 import os
 from pathlib import Path
 from queue import Empty, Queue
@@ -37,7 +38,7 @@ from scripts.deploy.node_web_release import (  # noqa: E402
 
 PORTS = (18081, 18082)
 TASK_NS = 'http://schemas.microsoft.com/windows/2004/02/mit/task'
-RUNNER_PROTOCOL = 3  # Includes the audio catalog configuration and its policy check.
+RUNNER_PROTOCOL = 5  # Includes the music instrument registry configuration.
 
 
 @dataclass(frozen=True)
@@ -48,16 +49,13 @@ class SlotRelease:
     mystia: dict[str, Any] | None = None
     theater: dict[str, Any] | None = None
     audio: dict[str, Any] | None = None
+    exchange: dict[str, Any] | None = None
+    music_instruments: dict[str, Any] | None = None
 
     @property
     def identity(self) -> str:
-        state = asdict(self)
-        if self.mystia is None:
-            del state['mystia']  # Keep the previous slot's persisted supervisor identity valid.
-        if self.theater is None:
-            del state['theater']
-        if self.audio is None:
-            del state['audio']
+        # Missing optional configuration leaves older supervisor identities valid.
+        state = {key: value for key, value in asdict(self).items() if value is not None}
         return sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
 
@@ -135,7 +133,7 @@ def verify_http(port: int, revision: str, probes: dict[str, HttpProbe]) -> None:
                 response.status != expected.status
                 or response.getheader('X-CodeYun-Web-Runtime') != 'nodejs'
                 or response.getheader('X-CodeYun-Web-Revision') != revision
-                or json.loads(response.read()) != expected.body
+                or not expected.matches_body(response.read(), response.getheader('Content-Type'))
             ):
                 raise RuntimeError(f'Node Web verification failed for {path} on port {port}')
         finally:
@@ -160,11 +158,16 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
     guide = expected_guide(directory, release.revision)
     probes = expected_responses(guide, mystia=preflight and release.mystia is not None,
                                 theater=preflight and release.theater is not None,
-                                audio=preflight and release.audio is not None)
+                                audio=preflight and release.audio is not None,
+                                exchange=preflight and release.exchange is not None,
+                                music_instruments=preflight and release.music_instruments is not None,
+                                mystia_assets=preflight and bool(release.mystia and release.mystia.get('assets')))
     env = {**os.environ, 'CODEYUN_WEB_CORS': json.dumps(release.cors),
            'CODEYUN_WEB_MYSTIA': json.dumps(release.mystia) if release.mystia else '',
            'CODEYUN_WEB_THEATER': json.dumps(release.theater) if release.theater else '',
-           'CODEYUN_WEB_AUDIO': json.dumps(release.audio) if release.audio else ''}
+           'CODEYUN_WEB_AUDIO': json.dumps(release.audio) if release.audio else '',
+           'CODEYUN_WEB_EXCHANGE': json.dumps(release.exchange) if release.exchange else '',
+           'CODEYUN_WEB_MUSIC_INSTRUMENTS': json.dumps(release.music_instruments) if release.music_instruments else ''}
     with tempfile.TemporaryFile(dir=codeyun_temp_root('node-web')) as errors:
         process = subprocess.Popen(
             [release.node, str(directory / SERVER_FILE), str(port), '--owned'],
@@ -324,13 +327,16 @@ def recycle_incompatible_runner(root: Path, port: int) -> None:
 
 
 def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any] | None = None,
-          theater: dict[str, Any] | None = None, audio: dict[str, Any] | None = None) -> dict:
+          theater: dict[str, Any] | None = None, audio: dict[str, Any] | None = None,
+          exchange: dict[str, Any] | None = None, music_instruments: dict[str, Any] | None = None) -> dict:
     root.mkdir(parents=True, exist_ok=True)
     with FileLock(str(root / 'stage.lock'), timeout=45):
         target = root / f'slot-{port}.json'
         previous = read_release(target)
         revision, directory = install_release(root, ROOT)
-        release = SlotRelease(revision, node_script_command(directory / SERVER_FILE)[0], cors, mystia, theater, audio)
+        release = SlotRelease(revision, node_script_command(directory / SERVER_FILE)[0], cors,
+                              mystia=mystia, theater=theater, audio=audio, exchange=exchange,
+                              music_instruments=music_instruments)
         if previous == release:
             status = slot_status(root, port)
             if status['ok']:
@@ -409,15 +415,23 @@ def main() -> int:
         settings = get_settings()
         root = settings.data_dir / 'deploy' / 'node-web'
         if args.command == 'stage':
-            from backend.core.mystia.catalog import CATALOG_VERSION, get_mystia_catalog_path
+            from backend.core.music.service import INSTRUMENT_REGISTRY_PATH
+            from backend.core.mystia.catalog import CATALOG_VERSION, DEFAULT_ANALYSIS_ROOT, get_mystia_catalog_path
+            from backend.core.reference_data.exchange_rates import RETRY, WEEK, exchange_rate_store
             from backend.core.volcano_princess.catalog import get_audio_catalog_path, get_theater_catalog_path
 
             cors = {'origins': list(settings.cors_origins),
                     'originRegex': '.*' if settings.allow_all_cors else settings.cors_origin_regex}
-            mystia = {'path': str(get_mystia_catalog_path().resolve()), 'version': CATALOG_VERSION}
+            media_types = {extension: mimetypes.guess_type('asset' + extension)[0]
+                           for extension in ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.wav', '.ogg', '.mp3')}
+            mystia = {'path': str(get_mystia_catalog_path().resolve()), 'version': CATALOG_VERSION,
+                      'assets': {'root': str(DEFAULT_ANALYSIS_ROOT.resolve()), 'mediaTypes': media_types}}
             theater = {'path': str(get_theater_catalog_path().resolve()), 'decisionPort': PYTHON_PORT}
             audio = {'path': str(get_audio_catalog_path().resolve()), 'decisionPort': PYTHON_PORT}
-            result = stage(root, args.port, cors, mystia=mystia, theater=theater, audio=audio)
+            exchange = {'path': str(exchange_rate_store().path.resolve()), 'refreshSeconds': WEEK, 'retrySeconds': RETRY}
+            music_instruments = {'path': str(INSTRUMENT_REGISTRY_PATH.resolve())}
+            result = stage(root, args.port, cors, mystia=mystia, theater=theater, audio=audio, exchange=exchange,
+                           music_instruments=music_instruments)
         else:
             result = slot_status(root, args.port)
     except (OSError, ValueError, TypeError, RuntimeError, Timeout, subprocess.SubprocessError, ET.ParseError) as error:

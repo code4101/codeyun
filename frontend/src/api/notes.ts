@@ -286,8 +286,8 @@ const collectCalendarSummaryNodes = (data: NoteCalendarSummaryResponse): NoteNod
 };
 
 /** 独立日历预览，不将精简属性合入完整笔记/正文缓存。 */
-export async function fetchNoteCalendarSummary(request: NoteCalendarSummaryRequest): Promise<NoteCalendarSummaryResponse> {
-  const data = (await api.post('/notes/query-program/calendar-summary', request)).data as NoteCalendarSummaryResponse;
+export async function fetchNoteCalendarSummary(request: NoteCalendarSummaryRequest, signal?: AbortSignal): Promise<NoteCalendarSummaryResponse> {
+  const data = (await api.post('/notes/query-program/calendar-summary', request, { signal })).data as NoteCalendarSummaryResponse;
   return { ...data, nodes: (data.nodes || []).map(normalizeNote),
     buckets: (data.buckets || []).map(bucket => ({ ...bucket, nodes: (bucket.nodes || []).map(normalizeNote) })) };
 
@@ -1492,7 +1492,6 @@ export const useNoteStore = defineStore('notes', () => {
   const loading = computed(() => pendingRequests.value > 0);
   const noteRevision = ref(0);
   const edgeRevision = ref(0);
-  let noteSyncChannel: BroadcastChannel | null = null;
 
   const tabs = ref<TabState[]>([getPresetNoteView('calendar')!]);
   const virtualTabs = ref<Record<string, TabState>>({});
@@ -1825,22 +1824,28 @@ export const useNoteStore = defineStore('notes', () => {
   const setupNoteSyncListener = () => {
     if (typeof window === 'undefined') return;
 
-    if (typeof BroadcastChannel !== 'undefined' && !noteSyncChannel) {
+    let channel: BroadcastChannel | undefined;
+    if (typeof BroadcastChannel !== 'undefined') {
       try {
-        noteSyncChannel = new BroadcastChannel(NOTE_SYNC_CHANNEL_NAME);
-        noteSyncChannel.onmessage = event => handleNoteSyncMessage(event.data);
+        channel = new BroadcastChannel(NOTE_SYNC_CHANNEL_NAME);
+        channel.onmessage = event => handleNoteSyncMessage(event.data);
       } catch (error) {
         console.warn('Failed to listen for note sync messages:', error);
       }
     }
 
-    window.addEventListener('storage', event => {
+    const receiveStorage = (event: StorageEvent) => {
       if (event.key !== NOTE_SYNC_STORAGE_KEY || !event.newValue) return;
       try {
         handleNoteSyncMessage(JSON.parse(event.newValue));
       } catch {
         // Ignore malformed sync payloads from older tabs.
       }
+    };
+    window.addEventListener('storage', receiveStorage);
+    onScopeDispose(() => {
+      channel?.close();
+      window.removeEventListener('storage', receiveStorage);
     });
   };
 
@@ -2119,7 +2124,7 @@ export const useNoteStore = defineStore('notes', () => {
   const queryNoteProgramForTab = async (
     tabId: string,
     request: NoteProgramRequest,
-    options: { suppressErrorToast?: boolean } = {}
+    options: { suppressErrorToast?: boolean; signal?: AbortSignal } = {}
   ) => {
     const session = ensureTabSession(tabId);
     if (!session) return null;
@@ -2141,7 +2146,7 @@ export const useNoteStore = defineStore('notes', () => {
         });
       }
       const requestStartedAt = perfEnabled ? now() : 0;
-      const response = await api.post('/notes/query-program', request);
+      const response = await api.post('/notes/query-program', request, { signal: options.signal });
       const data = response.data as NoteProgramResponse;
       if (perfEnabled) {
         markBootPerf('notes.query-program.response', {
@@ -2151,7 +2156,7 @@ export const useNoteStore = defineStore('notes', () => {
           edges: data.edges.length,
         });
       }
-      if (session.requestVersion !== requestVersion) return null;
+      if (options.signal?.aborted || session.requestVersion !== requestVersion) return null;
       const applyStartedAt = perfEnabled ? now() : 0;
       const applied = applyQueryResponseToTab(tabId, request, data);
       if (perfEnabled) {
@@ -2171,7 +2176,7 @@ export const useNoteStore = defineStore('notes', () => {
         data
       };
     } catch (error) {
-      if (session.requestVersion !== requestVersion) return null;
+      if (options.signal?.aborted || session.requestVersion !== requestVersion) return null;
       console.error('Failed to run note program:', error);
       if (!options.suppressErrorToast) {
         ElMessage.error('执行筛选程序失败');
@@ -2408,7 +2413,7 @@ export const useNoteStore = defineStore('notes', () => {
       mutation_id?: string;
       client_instance_id?: string;
     },
-    options: { silent?: boolean; throwOnError?: boolean } = {}
+    options: { silent?: boolean; throwOnError?: boolean; signal?: AbortSignal } = {}
   ) => {
     bumpPending(1);
     try {
@@ -2419,12 +2424,14 @@ export const useNoteStore = defineStore('notes', () => {
       }
       if (data.private_level !== undefined) updateData.private_level = normalizeInteger(data.private_level, 0);
 
-      const response = await api.put(`/notes/${encodeURIComponent(noteKey(id))}`, updateData);
+      const response = await api.put(`/notes/${encodeURIComponent(noteKey(id))}`, updateData, { signal: options.signal });
+      if (options.signal?.aborted) return null;
       const updatedNote = normalizeNote(response.data);
       const mergedNote = mergeNoteDetailAndPrune(updatedNote);
       postNoteSyncMessage(mergedNote);
       return mergedNote;
     } catch (error) {
+      if (options.signal?.aborted) return null;
       console.error('Failed to update note:', error);
       if (options.throwOnError || (axios.isAxiosError(error) && error.response?.status === 409)) {
         throw error;

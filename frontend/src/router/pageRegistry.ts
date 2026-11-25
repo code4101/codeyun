@@ -69,6 +69,7 @@ export function buildMainPageRoutes(
       ...(page.react ? { reactRoute: page.react } : {}),
       pageLayout: page.pageLayout ?? 'document',
       ...(page.permissionKey ? { permissionKey: page.permissionKey } : {}),
+      ...(page.skipFeatureAccess ? { skipFeatureAccess: true } : {}),
       requiresAuth: page.requiresAuth ?? false,
       ...(page.requiresAdmin ? { requiresAdmin: true } : {}),
       ...(page.menuPath === null ? {} : { menuPath: page.menuPath ?? page.canonicalPath }),

@@ -1,0 +1,187 @@
+.fanxiu-formations {
+  --formation-border: var(--el-border-color, #dcdfe6);
+  --formation-text: var(--el-text-color-primary, #22314a);
+  --formation-muted: var(--el-text-color-secondary, #637188);
+  --formation-bg: var(--el-bg-color, white);
+  --formation-accent: var(--el-color-primary, #2563eb);
+  color: var(--formation-text);
+  padding: 0 12px 24px;
+}
+
+.fanxiu-formations :is(input, textarea, button) {
+  border: 1px solid var(--formation-border);
+  border-radius: 6px;
+  background: var(--formation-bg);
+  color: inherit;
+  box-sizing: border-box;
+  min-height: 26px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.fanxiu-formations :is(input, textarea) { padding: 4px 8px; }
+.fanxiu-formations button { cursor: pointer; padding: 4px 9px; }
+.fanxiu-formations button:disabled { cursor: not-allowed; opacity: .58; }
+.fanxiu-formations button:hover:not(:disabled) { border-color: var(--formation-accent); }
+.fanxiu-formations :is(input, textarea, button):focus-visible { outline: 2px solid var(--formation-accent); outline-offset: 2px; }
+.fanxiu-formations .formation-primary { color: var(--formation-accent); }
+.fanxiu-formations .formation-danger { color: var(--el-color-danger, #b42318); }
+
+.formation-toolbar, .fanxiu-formations .formation-card {
+  border: 1px solid var(--formation-border);
+  border-radius: 18px;
+  background: var(--formation-bg);
+  padding: 16px;
+}
+
+.formation-toolbar, .formation-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.formation-toolbar { align-items: center; }
+.formation-toolbar span, .formation-card-summary, .formation-loading, .formation-rule-empty, .formation-recipe-main small {
+  color: var(--formation-muted);
+  font-size: 13px;
+}
+.formation-actions, .formation-title-row, .formation-recipe-main, .formation-recipe-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.formation-actions { align-items: flex-start; }
+.formation-card-list { display: grid; gap: 14px; margin-top: 12px; }
+.formation-card-summary { margin-top: 5px; }
+.formation-title-block { min-width: 0; max-width: 100%; }
+.fanxiu-formations .formation-card-name {
+  width: clamp(210px, 30vw, 360px);
+  max-width: 100%;
+  min-height: 42px;
+  padding: 4px 12px;
+  font-size: 27px;
+  font-weight: 700;
+}
+.formation-rank-field { display: flex; align-items: center; gap: 5px; font-size: 13px; }
+.formation-rank-field input { width: 74px; }
+.formation-card-remark { width: clamp(180px, 24vw, 320px); max-width: 100%; }
+.formation-recipe-list { margin-top: 6px; }
+.formation-recipe-list button { font-size: 12px; }
+.formation-alert, .formation-notice, .formation-loading { margin: 12px 0 0; }
+.formation-alert { background: var(--el-color-warning-light-9, #fffaeb); padding: 10px; border-radius: 6px; }
+.formation-notice { color: var(--el-color-success, #26783e); font-size: 13px; }
+.formation-card-body {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  border-top: 1px solid var(--formation-border);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.formation-rule-panel { min-width: 0; }
+.formation-rule-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.formation-rule-header h2 { margin: 0; font-size: 14px; font-weight: 600; }
+
+@media (max-width: 940px) {
+  .formation-card-body { grid-template-columns: minmax(0, 1fr); }
+}
+
+.formation-slot-list, .formation-requirement-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.formation-slot-panel, .formation-requirement-list { min-width: 0; }
+.formation-requirement-list { overflow-x: auto; padding: 2px; }
+.formation-slot-row, .formation-requirement-row { display: grid; align-items: center; gap: 6px; }
+.formation-slot-row {
+  grid-template-columns: 22px minmax(0, var(--slot-width, 240px)) 65px;
+  width: min(100%, calc(99px + var(--slot-width, 240px)));
+}
+.formation-requirement-row {
+  grid-template-columns: 22px var(--condition-width, 156px) var(--effect-width, 120px) var(--progress-width, 56px) 23px 23px;
+  width: max-content;
+}
+.formation-slot-row [aria-pressed="true"] { color: var(--formation-accent); border-color: var(--formation-accent); }
+.formation-slot-picker { position: relative; min-width: 0; }
+.formation-slot-picker input { width: 100%; padding-right: 25px; }
+.formation-slot-picker input:not(:focus) { text-overflow: ellipsis; }
+.fanxiu-formations .formation-slot-clear {
+  min-height: 0;
+  height: 20px;
+  position: absolute;
+  right: 4px;
+  top: 3px;
+  border-color: transparent;
+  padding: 0 4px;
+}
+.formation-slot-options {
+  position: absolute;
+  inset: calc(100% + 3px) auto auto 0;
+  z-index: 10;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(480px, 68vw);
+  max-height: 245px;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 4px;
+  border: 1px solid var(--formation-border);
+  border-radius: 6px;
+  background: var(--formation-bg);
+  box-shadow: 0 6px 20px #16243d26;
+}
+.fanxiu-formations .formation-slot-options button {
+  display: block;
+  width: 100%;
+  border: none;
+  text-align: left;
+  white-space: normal;
+}
+.formation-slot-options p { margin: 6px; color: var(--formation-muted); font-size: 13px; }
+.fanxiu-formations .formation-slot-options button:hover,
+.fanxiu-formations .formation-slot-options .is-highlighted {
+  background: var(--el-color-primary-light-9, #eff6ff);
+  color: var(--formation-accent);
+}
+
+.fanxiu-formations .formation-order-handle {
+  padding: 0;
+  min-height: 22px;
+  border-color: transparent;
+  background: var(--el-fill-color, #e2e8f0);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: grab;
+  touch-action: none;
+}
+.formation-row-ghost { opacity: .45; }
+.formation-progress {
+  font-size: 12px;
+  color: var(--formation-muted);
+  padding: 0 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.formation-requirement-row.is-triggered .formation-progress { color: var(--el-color-success, #26783e); font-weight: 600; }
+.formation-requirement-row.is-invalid .formation-progress,
+.fanxiu-formations .formation-requirement-remove { color: var(--el-color-danger, #b42318); }
+.fanxiu-formations input[aria-invalid="true"] { border-color: var(--el-color-danger, #b42318); }
+.fanxiu-formations :is(.formation-requirement-remove, .formation-requirement-edit) {
+  padding: 0;
+  min-height: 22px;
+  border-color: transparent;
+}
+.formation-effect-details {
+  grid-column: 2 / 6;
+  margin: 0 0 2px;
+  font-size: 12px;
+  color: var(--formation-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

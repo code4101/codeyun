@@ -4,6 +4,30 @@ import { createRenderer, defineComponent } from 'vue'
 import { createAutoSave } from '../src/utils/autoSave.ts'
 import { useAutoSave } from '../src/utils/useAutoSave.ts'
 
+test('pagehide captures the current editor value before dispatching keepalive', (t) => {
+  const browser = new EventTarget()
+  for (const [name, value] of [['window', browser], ['document', new EventTarget()]] as const) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, { configurable: true, value })
+    t.after(() => previous ? Object.defineProperty(globalThis, name, previous) : Reflect.deleteProperty(globalThis, name))
+  }
+  const kept: string[] = []
+  const save = createAutoSave<{ text: string }>({
+    equals: (a, b) => a.text === b.text,
+    save: async () => assert.fail('The pagehide path must use keepalive'),
+    beforePageHideSave: () => { save.markDirty({ text: 'last keystroke' }) },
+    saveOnPageHide: snapshot => { kept.push(snapshot.text) },
+  })
+  save.start()
+  try {
+    save.loadSnapshot({ text: 'saved value' })
+    browser.dispatchEvent(new Event('pagehide'))
+    assert.deepEqual(kept, ['last keystroke'])
+  } finally {
+    save.dispose({ flush: false })
+  }
+})
+
 test('offline drafts retry in the background and reconnect saves the latest edit serially', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const browser = new EventTarget()

@@ -1,0 +1,150 @@
+.xianzhou-race {
+  min-height: 100%;
+  color: var(--el-text-color-primary);
+  background: var(--el-bg-color-page, #f5f7fa);
+}
+
+.xianzhou-main {
+  padding: clamp(12px, 2.4vw, 20px);
+}
+
+.xianzhou-header,
+.xianzhou-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.xianzhou-header { margin-bottom: 16px; }
+.xianzhou-header h2 { margin: 0; font-size: 20px; }
+.xianzhou-tip { margin: 4px 0 0; color: var(--el-text-color-secondary); font-size: 13px; }
+.xianzhou-feedback { margin: 0 0 8px; color: var(--el-color-warning-dark-2, #9c600d); font-size: 13px; }
+.xianzhou-refresh,
+.xianzhou-editor-status button {
+  flex: 0 0 auto;
+  padding: 7px 12px;
+  border: 1px solid var(--el-color-primary);
+  border-radius: 4px;
+  background: var(--el-color-primary);
+  color: white;
+  font: inherit;
+  cursor: pointer;
+}
+.xianzhou-refresh:disabled { opacity: .65; cursor: wait; }
+
+.xianzhou-partners {
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+}
+.xianzhou-card-header {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--el-border-color-light);
+}
+.xianzhou-card-header h3 { margin: 0; font-size: 15px; }
+.xianzhou-strategy { position: relative; }
+.xianzhou-strategy summary {
+  list-style: none;
+  text-align: center;
+  width: 24px;
+  line-height: 24px;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border-radius: 50%;
+  font-weight: 600;
+  cursor: pointer;
+}
+.xianzhou-strategy summary::-webkit-details-marker { display: none; }
+.xianzhou-strategy-body {
+  position: absolute;
+  z-index: 1;
+  inset: calc(100% + 8px) 0 auto auto;
+  width: min(380px, calc(100vw - 58px));
+  box-sizing: border-box;
+  padding: 12px 16px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  background: var(--el-bg-color-overlay, white);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+  color: var(--el-text-color-regular);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.xianzhou-strategy-body p { margin: 0 0 8px; }
+.xianzhou-strategy-body ul { margin: 0; padding-inline-start: 18px; }
+.xianzhou-strategy-body li + li { margin-top: 4px; }
+
+.xianzhou-table-scroll { overflow: auto; }
+.xianzhou-table {
+  width: 100%;
+  min-width: 880px;
+  border-collapse: collapse;
+  text-align: start;
+  font-size: 13px;
+}
+.xianzhou-table col.index { width: 52px; }
+.xianzhou-table col.tier { width: 88px; }
+.xianzhou-table col.probability { width: 82px; }
+.xianzhou-table col.partner { width: 104px; }
+.xianzhou-table col.skill { width: 100px; }
+.xianzhou-table col.count { width: 128px; }
+.xianzhou-table :is(th, td) {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  border-inline-end: 1px solid var(--el-border-color-lighter);
+  white-space: nowrap;
+}
+.xianzhou-table :is(th, td):last-child { border-inline-end: 0; }
+.xianzhou-table thead th { background: var(--el-fill-color-light); font-weight: 600; }
+.xianzhou-table :is(th, td):is(:first-child, :nth-child(3), :last-child) { text-align: center; }
+.xianzhou-table tbody tr:last-child > * { border-bottom: 0; }
+.xianzhou-table tbody tr:nth-child(even) { background: var(--el-fill-color-lighter); }
+.xianzhou-table tbody tr:hover,
+.xianzhou-table tbody tr[data-current] { background: var(--el-color-primary-light-9); }
+.xianzhou-table tbody tr { cursor: pointer; }
+.xianzhou-table .xianzhou-function { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }
+.xianzhou-partner-name {
+  border: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--el-color-primary-dark-2, #1d4ed8);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.xianzhou-partner-name:hover { text-decoration: underline; }
+
+.xianzhou-table td.xianzhou-count { padding: 0; }
+.xianzhou-stepper { display: flex; align-items: stretch; justify-content: space-between; }
+.xianzhou-stepper output { flex: 1; align-self: center; padding: 2px 4px; }
+.xianzhou-stepper-controls {
+  display: grid;
+  flex: 0 0 28px;
+  border-inline-start: 1px solid var(--el-border-color-lighter);
+}
+.xianzhou-stepper-controls button {
+  border: 0;
+  padding: 2px;
+  line-height: 1.05;
+  background: transparent;
+  color: var(--el-text-color-regular);
+  cursor: pointer;
+}
+.xianzhou-stepper-controls button + button { border-top: 1px solid var(--el-border-color-lighter); }
+.xianzhou-stepper-controls button:disabled { color: var(--el-text-color-placeholder); cursor: default; }
+.xianzhou-stepper-controls button:hover:enabled { background: var(--el-fill-color); }
+
+.xianzhou-editor {
+  min-height: 260px;
+  border-top: 1px solid var(--el-border-color-light);
+  background: var(--el-bg-color);
+}
+.xianzhou-note { padding: clamp(12px, 2.4vw, 20px); }
+.xianzhou-editor-status { margin: 0; padding: 28px 20px; text-align: center; color: var(--el-text-color-secondary); }
+
+@media (max-width: 560px) {
+  .xianzhou-header { align-items: flex-start; }
+  .xianzhou-header h2 { font-size: 17px; }
+  .xianzhou-tip { line-height: 1.4; }
+}

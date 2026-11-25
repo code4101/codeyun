@@ -1,18 +1,9 @@
 import { computed, ref, watch } from 'vue'
+import { LIBRARY_READER_THEME_OPTIONS, type LibraryReaderTheme } from './readerThemeOptions'
 
 import './readerTheme.css'
 
-export type LibraryReaderTheme = 'standard' | 'eye-care' | 'warm' | 'dark'
-
-export const LIBRARY_READER_THEME_OPTIONS: Array<{
-  value: LibraryReaderTheme
-  label: string
-}> = [
-  { value: 'standard', label: '标准' },
-  { value: 'eye-care', label: '护眼' },
-  { value: 'warm', label: '暖黄' },
-  { value: 'dark', label: '深色' },
-]
+export { LIBRARY_READER_THEME_OPTIONS, type LibraryReaderTheme } from './readerThemeOptions'
 
 const LIBRARY_READER_THEME_STORAGE_KEY = 'codeyun.library.reader-theme'
 const LEGACY_PDF_PREVIEW_THEME_STORAGE_KEY = 'codeyun.pdf-library.preview-theme'

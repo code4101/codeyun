@@ -1,0 +1,112 @@
+.freebill-datasets {
+  height: 100%;
+  overflow: auto;
+}
+
+.freebill-dataset-tabs {
+  display: flex;
+  margin: 8px 20px 0;
+  border-bottom: 2px solid var(--el-border-color-light, #e4e7ed);
+}
+
+.freebill-dataset-tabs button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 52px;
+  margin-bottom: -2px;
+  padding: 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--el-text-color-primary, #303133);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.freebill-dataset-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--el-color-primary, #2563eb);
+  color: var(--el-color-primary, #2563eb);
+}
+
+.freebill-dataset-description,
+.freebill-workspace-status {
+  margin: 8px 20px 0;
+  color: var(--el-text-color-secondary, #64748b);
+  font-size: 13px;
+}
+
+.freebill-workspace-status { padding: 12px 0; }
+
+.freebill-trend-host,
+.freebill-trend-panel { min-width: 0; }
+
+.freebill-trend-panel {
+  border: 1px solid #dfe5ee;
+  background: #fff;
+}
+
+.freebill-trend-header,
+.freebill-trend-heading,
+.freebill-trend-controls,
+.freebill-trend-granularity {
+  display: flex;
+  align-items: center;
+}
+
+.freebill-trend-header {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  border-bottom: 1px solid #edf1f6;
+}
+
+.freebill-trend-heading,
+.freebill-trend-controls { gap: 8px; }
+
+.freebill-trend-heading h2 {
+  margin: 0;
+  color: #172033;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.freebill-trend-heading span,
+.freebill-trend-empty {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.freebill-trend-controls select,
+.freebill-trend-granularity button {
+  min-height: 26px;
+  padding: 4px 10px;
+  border: 1px solid #dcdfe6;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.freebill-trend-controls select { border-radius: 4px; }
+.freebill-trend-granularity button + button { margin-left: -1px; }
+.freebill-trend-granularity button:first-child { border-radius: 4px 0 0 4px; }
+.freebill-trend-granularity button:last-child { border-radius: 0 4px 4px 0; }
+.freebill-trend-granularity button[aria-pressed='true'] {
+  z-index: 1;
+  border-color: var(--el-color-primary, #2563eb);
+  background: var(--el-color-primary, #2563eb);
+  color: #fff;
+}
+
+.freebill-trend-scroll {
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+}
+
+.freebill-trend-chart { height: 236px; }
+.freebill-trend-empty { padding: 32px 12px; text-align: center; }

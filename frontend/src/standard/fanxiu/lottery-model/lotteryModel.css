@@ -1,0 +1,198 @@
+.fanxiu-lottery-model {
+  padding: 24px;
+  color: #1f2d3d;
+}
+
+.fanxiu-lottery-model .lottery-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.fanxiu-lottery-model h2,
+.fanxiu-lottery-model h3 {
+  margin: 0;
+}
+
+.fanxiu-lottery-model h2 { font-size: 24px; }
+.fanxiu-lottery-model h3 { font-size: 16px; }
+
+.fanxiu-lottery-model .lottery-workspace {
+  display: grid;
+  grid-template-columns: minmax(320px, 520px) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.fanxiu-lottery-model .lottery-card,
+.fanxiu-lottery-model .lottery-results {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+
+.fanxiu-lottery-model .lottery-card {
+  padding: 16px;
+  border: 1px solid #e4e7ed;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.fanxiu-lottery-model .lottery-help {
+  color: #475467;
+  font-size: 13px;
+}
+
+.fanxiu-lottery-model summary {
+  width: max-content;
+  color: #176cc0;
+  cursor: pointer;
+}
+
+.fanxiu-lottery-model .lottery-help p {
+  margin: 8px 0 0;
+}
+
+.fanxiu-lottery-model .lottery-settings,
+.fanxiu-lottery-model .lottery-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.fanxiu-lottery-model label {
+  display: grid;
+  gap: 4px;
+  color: #475467;
+  font-size: 13px;
+}
+
+.fanxiu-lottery-model input,
+.fanxiu-lottery-model button {
+  min-width: 0;
+  padding: 5px 9px;
+  border: 1px solid #d0d5dd;
+  border-radius: 5px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.fanxiu-lottery-model button {
+  color: #176cc0;
+  cursor: pointer;
+}
+
+.fanxiu-lottery-model button:hover { background: #eff6ff; }
+
+.fanxiu-lottery-model .lottery-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.fanxiu-lottery-model .lottery-table-scroll {
+  overflow: auto;
+}
+
+.fanxiu-lottery-model table {
+  width: 100%;
+  border-collapse: collapse;
+  color: #475467;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fanxiu-lottery-model th,
+.fanxiu-lottery-model td {
+  padding: 5px 10px;
+  border: 1px solid #e7ebf2;
+  white-space: nowrap;
+}
+
+.fanxiu-lottery-model thead th { background: #f5f7fa; }
+.fanxiu-lottery-model tbody th { font-weight: 400; }
+.fanxiu-lottery-model td input { width: 7rem; text-align: right; }
+.fanxiu-lottery-model .lottery-exact { color: #175cd3; font-weight: 600; }
+
+.fanxiu-lottery-model .lottery-track {
+  position: relative;
+  height: 58px;
+  margin: 0 8px;
+}
+
+.fanxiu-lottery-model .lottery-track::before {
+  position: absolute;
+  top: 20px;
+  right: 0;
+  left: 0;
+  height: 8px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #e5e7eb, #b8c0cc);
+  content: '';
+}
+
+.fanxiu-lottery-model .lottery-marker {
+  position: absolute;
+  top: 10px;
+  width: 13px;
+  height: 28px;
+  border: 2px solid #2563eb;
+  border-radius: 6px;
+  background: #fff;
+  transform: translateX(-50%);
+}
+
+.fanxiu-lottery-model .lottery-axis {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  justify-content: space-between;
+  color: #667085;
+  font-size: 12px;
+}
+
+.fanxiu-lottery-model .lottery-formula {
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid #edf0f5;
+  color: #475467;
+  font-size: 13px;
+}
+
+.fanxiu-lottery-model .lottery-status { color: #475467; font-size: 13px; }
+.fanxiu-lottery-model .lottery-status:empty { display: none; }
+
+.fanxiu-lottery-model .lottery-metrics { margin: 0; }
+.fanxiu-lottery-model .lottery-metrics div {
+  padding: 10px;
+  border: 1px solid #e7ebf2;
+  border-radius: 6px;
+  background: #fafbfc;
+}
+
+.fanxiu-lottery-model .lottery-metrics dt { color: #475467; font-size: 12px; }
+.fanxiu-lottery-model .lottery-metrics dd { margin: 4px 0 0; font-size: 18px; font-weight: 700; }
+
+.fanxiu-lottery-model .lottery-strip {
+  display: flex;
+  height: 34px;
+  overflow: hidden;
+  border: 1px solid #d9dee8;
+  border-radius: 6px;
+  background: #f2f4f7;
+}
+
+.fanxiu-lottery-model .lottery-strip span { flex: 0 0 auto; }
+.fanxiu-lottery-model .lottery-strip span + span { border-left: 1px solid #ffffffcc; }
+
+@media (max-width: 900px) {
+  .fanxiu-lottery-model { padding: 16px; }
+  .fanxiu-lottery-model .lottery-workspace { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,0 +1,668 @@
+[
+  {
+    "id": "bach-violin-concerto-e-major",
+    "title": "Violin Concerto in E major, BWV 1042",
+    "composer": "J. S. Bach",
+    "level": "独奏主角",
+    "form": "小提琴协奏曲",
+    "instrumentation": [
+      "Solo Violin",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello"
+    ],
+    "description": "真实公版协奏曲 MIDI。独奏小提琴是明确主角，弦乐队负责托底、呼应和推进，比普通四重奏更接近“一个乐器独奏，整组乐器伴奏”的听法。",
+    "listen_focus": [
+      "独奏小提琴主题",
+      "伴奏弦乐节奏型",
+      "独奏与齐奏交替",
+      "大提琴低音线"
+    ],
+    "source_name": "Mutopia Project",
+    "license_label": "Public Domain",
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=29",
+    "midi_url": "https://www.mutopiaproject.org/ftp/BachJS/BWV1042/concerto-in-e-major/concerto-in-e-major-mids.zip",
+    "pdf_url": "https://www.mutopiaproject.org/ftp/BachJS/BWV1042/concerto-in-e-major/concerto-in-e-major-a4-pdfs.zip",
+    "part_names": [
+      "Solo Violin",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello"
+    ],
+    "part_roles": [
+      "独奏主角",
+      "弦乐高声部",
+      "弦乐应答",
+      "中声部",
+      "低音根基"
+    ],
+    "study_kind": "独奏主角"
+  },
+  {
+    "id": "bach-double-violin-concerto",
+    "title": "Concerto in D minor for two violins, BWV 1043",
+    "composer": "J. S. Bach",
+    "level": "双独奏主角",
+    "form": "双小提琴协奏曲",
+    "instrumentation": [
+      "Solo Violin I",
+      "Solo Violin II",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello"
+    ],
+    "description": "真实公版双小提琴协奏曲 MIDI。两个独奏小提琴互相追逐、模仿和交接主题，伴奏弦乐维持和声与节奏，适合听“两个主角如何对话”。",
+    "listen_focus": [
+      "第一独奏小提琴",
+      "第二独奏小提琴",
+      "双主角模仿",
+      "伴奏弦乐支撑"
+    ],
+    "source_name": "Mutopia Project",
+    "license_label": "Public Domain",
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=3",
+    "midi_url": "https://www.mutopiaproject.org/ftp/BachJS/BWV1043/concerto-in-d-minor/concerto-in-d-minor-mids.zip",
+    "pdf_url": "https://www.mutopiaproject.org/ftp/BachJS/BWV1043/concerto-in-d-minor/concerto-in-d-minor-a4-pdfs.zip",
+    "part_names": [
+      "Solo Violin I",
+      "Solo Violin II",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello"
+    ],
+    "part_roles": [
+      "独奏主角",
+      "独奏主角",
+      "弦乐高声部",
+      "弦乐应答",
+      "中声部",
+      "低音根基"
+    ],
+    "study_kind": "独奏主角"
+  },
+  {
+    "id": "beethoven-violin-concerto-mvt1",
+    "title": "Violin Concerto in D major, Op.61 - I",
+    "composer": "L. V. Beethoven",
+    "level": "独奏主角",
+    "form": "小提琴与管弦乐",
+    "instrumentation": [
+      "Solo Violin",
+      "Flute",
+      "Oboe",
+      "Clarinet",
+      "Bassoon",
+      "Horn",
+      "Trumpet",
+      "Timpani",
+      "Strings"
+    ],
+    "description": "真实公版小提琴协奏曲 MIDI。独奏小提琴与完整管弦乐队对话，篇幅和编制都更接近真实音乐会作品；适合先听独奏线，再逐步打开木管、铜管、弦乐和定音鼓。",
+    "listen_focus": [
+      "独奏小提琴进入",
+      "木管回应",
+      "弦乐铺底",
+      "铜管/定音鼓强调",
+      "独奏与乐队问答"
+    ],
+    "source_name": "Mutopia Project",
+    "license_label": "Public Domain",
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=990",
+    "midi_url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O61/violin_concerto_1/violin_concerto_1.mid",
+    "pdf_url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O61/violin_concerto_1/violin_concerto_1-a4.pdf",
+    "part_names": [
+      "Flute",
+      "Oboe",
+      "Clarinet",
+      "Bassoon",
+      "Horn I",
+      "Horn II",
+      "Timpani",
+      "Solo Violin",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello",
+      "Bass"
+    ],
+    "part_roles": [
+      "木管高声部",
+      "木管色彩",
+      "木管中声部",
+      "木管低声部",
+      "铜管支撑",
+      "铜管支撑",
+      "节奏重音",
+      "独奏主角",
+      "弦乐主线",
+      "弦乐应答",
+      "中声部",
+      "低音线",
+      "低音根基"
+    ],
+    "study_kind": "独奏主角"
+  },
+  {
+    "id": "vivaldi-four-seasons-spring",
+    "title": "The Four Seasons - Spring",
+    "composer": "Antonio Vivaldi",
+    "level": "完整协奏曲",
+    "form": "小提琴协奏曲",
+    "instrumentation": [
+      "Solo Violin",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello"
+    ],
+    "description": "公版/开放授权完整 MIDI。它比练习型四声部更像一首完整成品曲：独奏小提琴负责最醒目的旋律与炫技，弦乐组负责呼应、铺底和节奏推动。",
+    "listen_focus": [
+      "独奏小提琴主题",
+      "第一小提琴呼应",
+      "第二小提琴织体",
+      "中低声部支撑",
+      "全弦乐合奏推进"
+    ],
+    "source_name": "Gaurav Sharma Classical Music Player / Mutopia",
+    "license_label": "Creative Commons Attribution-ShareAlike",
+    "source_url": "https://gauravsharma.com/sound/classical-music-player/",
+    "midi_url": "https://gauravsharma.com/sound/classical-music-player/midi/vivaldi-four-seasons-spring.mid",
+    "pdf_url": "https://www.mutopiaproject.org/ftp/VivaldiA/O8/spring/spring-a4.pdf",
+    "part_names": [
+      "Solo Violin",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello"
+    ],
+    "part_roles": [
+      "独奏主角",
+      "高声部呼应",
+      "内声部织体",
+      "中声部",
+      "低音根基"
+    ],
+    "study_kind": "完整曲目"
+  },
+  {
+    "id": "bach-brandenburg5-mvt3",
+    "title": "Brandenburg Concerto No.5 - III. Allegro",
+    "composer": "J. S. Bach",
+    "level": "完整协奏曲",
+    "form": "室内协奏曲",
+    "instrumentation": [
+      "Flute",
+      "Violin",
+      "Viola",
+      "Cello",
+      "Bass",
+      "Harpsichord"
+    ],
+    "description": "真实完整 MIDI。长笛、小提琴和羽管键琴互相竞奏，低音组维持和声骨架，适合观察“主角不止一个”的复调编曲。",
+    "listen_focus": [
+      "长笛线条",
+      "小提琴线条",
+      "羽管键琴快速织体",
+      "大提琴/低音支撑",
+      "多主角交替"
+    ],
+    "source_name": "Gaurav Sharma Classical Music Player / Mutopia",
+    "license_label": "Public Domain",
+    "source_url": "https://gauravsharma.com/sound/classical-music-player/",
+    "midi_url": "https://gauravsharma.com/sound/classical-music-player/midi/bach-brandenburg5-3.mid",
+    "pdf_url": "https://www.mutopiaproject.org/ftp/BachJS/BWV1050/brand5-3/brand5-3-a4.pdf",
+    "part_names": [
+      "Flute",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello",
+      "Bass",
+      "Harpsichord RH",
+      "Harpsichord LH"
+    ],
+    "part_roles": [
+      "旋律主角",
+      "旋律主角",
+      "内声部",
+      "中声部",
+      "低音线",
+      "低音根基",
+      "键盘高声部",
+      "键盘低声部"
+    ],
+    "study_kind": "完整曲目"
+  },
+  {
+    "id": "handel-hallelujah",
+    "title": "Messiah - Hallelujah Chorus",
+    "composer": "G. F. Handel",
+    "level": "完整合唱管弦",
+    "form": "合唱与乐队",
+    "instrumentation": [
+      "Oboe",
+      "Bassoon",
+      "Trumpet",
+      "Timpani",
+      "Strings",
+      "SATB Choir"
+    ],
+    "description": "真实完整 MIDI。包含乐队和 SATB 合唱，适合把人声四部、弦乐、铜管和定音鼓分开听，再合起来理解大型合唱作品的层次。",
+    "listen_focus": [
+      "女高音主线",
+      "四部合唱和声",
+      "小号辉煌色彩",
+      "定音鼓重音",
+      "弦乐节奏支撑"
+    ],
+    "source_name": "Gaurav Sharma Classical Music Player / Mutopia",
+    "license_label": "Public Domain",
+    "source_url": "https://gauravsharma.com/sound/classical-music-player/",
+    "midi_url": "https://gauravsharma.com/sound/classical-music-player/midi/handel-hallelujah.mid",
+    "pdf_url": "https://www.mutopiaproject.org/ftp/HandelGF/hallelujah/hallelujah-a4.pdf",
+    "part_names": [
+      "Oboes",
+      "Bassoon",
+      "Trumpets",
+      "Timpani",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello",
+      "Soprano",
+      "Alto",
+      "Tenor",
+      "Bass"
+    ],
+    "part_roles": [
+      "木管色彩",
+      "低木管",
+      "铜管强调",
+      "节奏重音",
+      "弦乐高声部",
+      "弦乐应答",
+      "中声部",
+      "低音线",
+      "女高音",
+      "女低音",
+      "男高音",
+      "男低音"
+    ],
+    "study_kind": "完整曲目"
+  },
+  {
+    "id": "dvorak-new-world-largo",
+    "title": "Symphony No.9 From the New World - II. Largo",
+    "composer": "Antonin Dvorak",
+    "level": "完整管弦乐",
+    "form": "交响乐乐章",
+    "instrumentation": [
+      "Flute",
+      "Oboe",
+      "Clarinet",
+      "Bassoon",
+      "Horn",
+      "Trumpet",
+      "Trombone",
+      "Timpani",
+      "Strings"
+    ],
+    "description": "真实完整管弦乐 MIDI。旋律线很清楚，配器层次也完整，适合练习听木管旋律、弦乐铺底、铜管色彩和低音支撑如何组成一首完整乐章。",
+    "listen_focus": [
+      "木管主旋律",
+      "弦乐铺底",
+      "圆号色彩",
+      "低音根基",
+      "全乐队进入"
+    ],
+    "source_name": "Gaurav Sharma Classical Music Player / Mutopia",
+    "license_label": "Creative Commons Attribution-ShareAlike",
+    "source_url": "https://gauravsharma.com/sound/classical-music-player/",
+    "midi_url": "https://gauravsharma.com/sound/classical-music-player/midi/dvorak-new-world-largo.mid",
+    "pdf_url": "https://www.mutopiaproject.org/ftp/DvorakA/O95/Sym9/Sym9-a4.pdf",
+    "part_names": [
+      "Flute",
+      "Oboe",
+      "Clarinet",
+      "Bassoon",
+      "Horn I",
+      "Horn II",
+      "Trumpet",
+      "Trombone",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello",
+      "Bass",
+      "Timpani"
+    ],
+    "part_roles": [
+      "木管高声部",
+      "木管主旋律",
+      "木管中声部",
+      "木管低声部",
+      "铜管色彩",
+      "铜管色彩",
+      "铜管强调",
+      "低铜管",
+      "弦乐主线",
+      "弦乐应答",
+      "中声部",
+      "低音线",
+      "低音根基",
+      "节奏重音"
+    ],
+    "study_kind": "完整曲目"
+  },
+  {
+    "id": "mozart-eine-kleine-mvt1",
+    "title": "Eine kleine Nachtmusik, K.525 - I. Allegro",
+    "composer": "W. A. Mozart",
+    "level": "入门完整曲",
+    "form": "弦乐四重奏",
+    "instrumentation": [
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello / Bass"
+    ],
+    "description": "真实公版弦乐四重奏 MIDI。四条声部清楚，适合先独听第一小提琴主旋律，再打开内声部和低音看和声支撑。",
+    "listen_focus": [
+      "第一小提琴主题",
+      "第二小提琴应答",
+      "中提琴填充",
+      "低音根音与节奏"
+    ],
+    "source_name": "Mutopia Project",
+    "license_label": "Public Domain / CC0 标注",
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=900",
+    "midi_url": "https://www.mutopiaproject.org/ftp/MozartWA/KV525/eine-kleine-nachtmusik-mvt1/eine-kleine-nachtmusik-mvt1.mid",
+    "pdf_url": "https://www.mutopiaproject.org/ftp/MozartWA/KV525/eine-kleine-nachtmusik-mvt1/eine-kleine-nachtmusik-mvt1-a4.pdf",
+    "part_names": [
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello / Bass"
+    ],
+    "part_roles": [
+      "主旋律",
+      "应答/内声部",
+      "中声部",
+      "低音根基"
+    ],
+    "study_kind": "完整曲目"
+  },
+  {
+    "id": "beethoven-op59-no3-mvt2",
+    "title": "String Quartet Op.59 No.3 - II",
+    "composer": "L. V. Beethoven",
+    "level": "进阶完整曲",
+    "form": "弦乐四重奏",
+    "instrumentation": [
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello"
+    ],
+    "description": "真实公版四重奏 MIDI。声部更独立，适合练习听四件乐器如何轮流承担旋律、对位和低音方向。",
+    "listen_focus": [
+      "主题轮换",
+      "对位线条",
+      "中低声部推进",
+      "齐奏与分解织体"
+    ],
+    "source_name": "Mutopia Project",
+    "license_label": "Public Domain",
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1041",
+    "midi_url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O59/Quartet_Opus_59No3_2/Quartet_Opus_59No3_2.mid",
+    "pdf_url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O59/Quartet_Opus_59No3_2/Quartet_Opus_59No3_2-a4.pdf",
+    "part_names": [
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello"
+    ],
+    "part_roles": [
+      "旋律/对位",
+      "对位/伴奏",
+      "中声部",
+      "低音线"
+    ],
+    "study_kind": "完整曲目"
+  },
+  {
+    "id": "mozart-piano-quartet-k478",
+    "title": "Piano Quartet K.478",
+    "composer": "W. A. Mozart",
+    "level": "室内乐完整曲",
+    "form": "钢琴四重奏",
+    "instrumentation": [
+      "Violin",
+      "Viola",
+      "Cello",
+      "Piano"
+    ],
+    "description": "真实公版钢琴四重奏 MIDI。比弦乐四重奏多了钢琴这个复合声部，适合观察钢琴如何同时承担和声、节奏与旋律对话。",
+    "listen_focus": [
+      "钢琴织体",
+      "小提琴主题",
+      "中提琴内声部",
+      "大提琴低音线"
+    ],
+    "source_name": "Mutopia Project",
+    "license_label": "Public Domain",
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=499",
+    "midi_url": "https://www.mutopiaproject.org/ftp/MozartWA/KV478/k478/k478-mids.zip",
+    "pdf_url": "https://www.mutopiaproject.org/ftp/MozartWA/KV478/k478/k478-a4.pdf",
+    "part_names": [
+      "Violin",
+      "Viola",
+      "Cello",
+      "Piano RH",
+      "Piano LH"
+    ],
+    "part_roles": [
+      "旋律/对话",
+      "中声部",
+      "低音线",
+      "钢琴高声部",
+      "钢琴低声部"
+    ],
+    "study_kind": "完整曲目"
+  },
+  {
+    "id": "beethoven-symphony7-mvt2",
+    "title": "Symphony No.7, Op.92 - II. Allegretto",
+    "composer": "L. V. Beethoven",
+    "level": "完整管弦乐",
+    "form": "交响乐片段",
+    "instrumentation": [
+      "Flute",
+      "Oboe",
+      "Clarinet",
+      "Bassoon",
+      "Horn",
+      "Trumpet",
+      "Timpani",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello",
+      "Bass"
+    ],
+    "description": "真实公版管弦乐 MIDI。第二乐章层次清楚，适合把木管、铜管、定音鼓和弦乐分开独听，再合起来理解交响乐织体。",
+    "listen_focus": [
+      "低音固定节奏",
+      "弦乐层层叠加",
+      "木管色彩",
+      "铜管强调"
+    ],
+    "source_name": "Mutopia Project",
+    "license_label": "Public Domain",
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=595",
+    "midi_url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O92/Symphony7_2/Symphony7_2.mid",
+    "pdf_url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O92/Symphony7_2/Symphony7_2-a4.pdf",
+    "part_names": [
+      "Flute",
+      "Oboe",
+      "Clarinet",
+      "Bassoon",
+      "Horn I",
+      "Horn II",
+      "Timpani",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello",
+      "Bass"
+    ],
+    "part_roles": [
+      "木管高声部",
+      "木管色彩",
+      "木管中声部",
+      "木管低声部",
+      "铜管支撑",
+      "铜管支撑",
+      "节奏重音",
+      "弦乐主线",
+      "弦乐应答",
+      "中声部",
+      "低音线",
+      "低音根基"
+    ],
+    "study_kind": "完整曲目"
+  },
+  {
+    "id": "beethoven-egmont-overture",
+    "title": "Overture to Egmont, Op.84",
+    "composer": "L. V. Beethoven",
+    "level": "完整管弦乐",
+    "form": "序曲",
+    "instrumentation": [
+      "Flute I",
+      "Flute II",
+      "Oboe",
+      "Clarinet",
+      "Bassoon",
+      "Horn",
+      "Trumpet",
+      "Timpani",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello",
+      "Bass"
+    ],
+    "description": "真实公版序曲 MIDI。比室内乐更接近电影配乐的推进感，可以逐个独听木管、铜管、定音鼓和弦乐如何制造戏剧张力。",
+    "listen_focus": [
+      "弦乐推进",
+      "铜管进入",
+      "定音鼓重音",
+      "木管对比"
+    ],
+    "source_name": "Mutopia Project",
+    "license_label": "Public Domain",
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=547",
+    "midi_url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O84/Egmont/Egmont.mid",
+    "pdf_url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O84/Egmont/Egmont-a4.pdf",
+    "part_names": [
+      "Flute I",
+      "Flute II",
+      "Oboe",
+      "Clarinet",
+      "Bassoon",
+      "Horn I",
+      "Horn II",
+      "Trumpet I",
+      "Timpani",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello",
+      "Bass"
+    ],
+    "part_roles": [
+      "木管高声部",
+      "木管高声部",
+      "木管色彩",
+      "木管中声部",
+      "木管低声部",
+      "铜管支撑",
+      "铜管支撑",
+      "铜管强调",
+      "节奏重音",
+      "弦乐主线",
+      "弦乐应答",
+      "中声部",
+      "低音线",
+      "低音根基"
+    ],
+    "study_kind": "完整曲目"
+  },
+  {
+    "id": "beethoven-symphony5-mvt1",
+    "title": "Symphony No.5, Op.67 - I. Allegro con brio",
+    "composer": "L. V. Beethoven",
+    "level": "完整管弦乐",
+    "form": "交响乐乐章",
+    "instrumentation": [
+      "Flute",
+      "Oboe",
+      "Clarinet",
+      "Bassoon",
+      "Horn",
+      "Trumpet",
+      "Timpani",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello",
+      "Bass"
+    ],
+    "description": "真实公版管弦乐 MIDI。主题动机非常鲜明，适合先独听弦乐动机，再打开木管、铜管和定音鼓观察全乐队如何放大能量。",
+    "listen_focus": [
+      "命运动机",
+      "弦乐齐奏",
+      "木管接续",
+      "铜管与定音鼓强化"
+    ],
+    "source_name": "Mutopia Project",
+    "license_label": "Public Domain",
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=941",
+    "midi_url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O67/Symphony5_1/Symphony5_1.mid",
+    "pdf_url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O67/Symphony5_1/Symphony5_1-a4.pdf",
+    "part_names": [
+      "Flute",
+      "Oboe",
+      "Clarinet",
+      "Bassoon",
+      "Horn I",
+      "Horn II",
+      "Timpani",
+      "Violin I",
+      "Violin II",
+      "Viola",
+      "Cello",
+      "Bass"
+    ],
+    "part_roles": [
+      "木管高声部",
+      "木管色彩",
+      "木管中声部",
+      "木管低声部",
+      "铜管支撑",
+      "铜管支撑",
+      "节奏重音",
+      "弦乐主线",
+      "弦乐应答",
+      "中声部",
+      "低音线",
+      "低音根基"
+    ],
+    "study_kind": "完整曲目"
+  }
+]

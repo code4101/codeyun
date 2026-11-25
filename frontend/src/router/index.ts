@@ -100,12 +100,6 @@ const routes: Array<RouteRecordRaw> = [
     ],
   },
   {
-    path: '/reader',
-    component: mainFrameOutlet,
-    meta: { requiresAuth: false, skipFeatureAccess: true, pageLayout: 'workspace', defaultUi: 1, supportsContentOnly: true },
-    children: [{ path: '', name: 'ReaderWorkspace', component: () => import('@/standard/library/workspace/page.vue'), meta: { requiresAuth: false, skipFeatureAccess: true } }],
-  },
-  {
     path: '/fanxiu-resource/:resourceType/:resourceId',
     component: mainFrameOutlet,
     meta: { requiresAuth: false, skipFeatureAccess: true, defaultUi: 1 },

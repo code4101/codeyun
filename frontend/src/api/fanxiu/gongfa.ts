@@ -663,12 +663,12 @@ export const getFanxiuGongfaSpecialFazeCatalog = (params: {
     .then(res => res.data);
 };
 
-export const getFanxiuGongfaAtlas = () => (
-  api.get<FanxiuGongfaAtlasSnapshot>('/fanxiu/inventory/gongfa-atlas').then(res => res.data)
+export const getFanxiuGongfaAtlas = (signal?: AbortSignal) => (
+  api.get<FanxiuGongfaAtlasSnapshot>('/fanxiu/inventory/gongfa-atlas', { signal }).then(res => res.data)
 );
 
-export const getFanxiuGongfaAtlasBookDetail = (bookId: number) => (
-  api.get<FanxiuGongfaAtlasBookDetail>(`/fanxiu/inventory/gongfa-atlas/books/${bookId}`).then(res => res.data)
+export const getFanxiuGongfaAtlasBookDetail = (bookId: number, signal?: AbortSignal) => (
+  api.get<FanxiuGongfaAtlasBookDetail>(`/fanxiu/inventory/gongfa-atlas/books/${bookId}`, { signal }).then(res => res.data)
 );
 
 export const collectFanxiuGongfaAtlas = () => (

@@ -8,6 +8,7 @@ interface PageDefinition extends UiPresentationOptions {
   routeName: string
   canonicalPath: string
   permissionKey?: string
+  skipFeatureAccess?: boolean
   requiresAuth?: boolean
   requiresAdmin?: boolean
   ipadOnly?: boolean

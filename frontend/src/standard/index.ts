@@ -1,21 +1,21 @@
 import type { AppPageDefinition } from '@/router/pageRegistryTypes'
 
 export const standardPageRegistry: AppPageDefinition[] = [
-  { routeName: 'ResearchPapers', canonicalPath: '/paper-research/papers/:paper?/:sub?/:n?', permissionKey: 'paper-research.papers', menuPath: '/paper-research/papers', component: () => import('@/standard/research/papers/page.vue'), requiresAuth: true, pageLayout: 'workspace' },
+  { routeName: 'ResearchPapers', canonicalPath: '/paper-research/papers/:paper?/:sub?/:n?', permissionKey: 'paper-research.papers', menuPath: '/paper-research/papers', react: () => import('@/standard/research/papers/route'), requiresAuth: true, pageLayout: 'workspace' },
   { routeName: 'ResearchAuthors', canonicalPath: '/paper-research/authors/:author?', permissionKey: 'paper-research.papers', menuPath: null, react: () => import('@/standard/research/authors/route'), requiresAuth: true, pageLayout: 'workspace' },
 
   {
     routeName: 'VideoStudy',
     permissionKey: 'tools.video-study',
     canonicalPath: '/tools/video-study',
-    component: () => import('./video/video-study/page.vue'),
+    react: () => import('./video/video-study/route'),
     requiresAuth: true,
     pageLayout: 'workspace',
   },
   {
     routeName: 'FanxiuSharedGame',
     canonicalPath: '/fanxiu/shared-game',
-    component: () => import('./fanxiu/shared-game/page.vue'),
+    react: () => import('./fanxiu/shared-game/route'),
     permissionKey: 'fanxiu-shared-game',
     requiresAuth: true,
   },
@@ -85,7 +85,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'FanxiuSchedule',
     canonicalPath: '/fanxiu/schedule',
-    component: () => import('./fanxiu/schedule/page.vue'),
+    react: () => import('./fanxiu/schedule/route'),
   },
   {
     routeName: 'FanxiuDivineResource',
@@ -95,7 +95,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'FanxiuQijiZhumo',
     canonicalPath: '/fanxiu/activity-list/qiji-zhumo',
-    component: () => import('./fanxiu/qiji-zhumo/page.vue'),
+    react: () => import('./fanxiu/qiji-zhumo/route'),
   },
   {
     routeName: 'FanxiuLabelmeBrowser',
@@ -107,35 +107,35 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'FanxiuWardrobeHall',
     pageLayout: 'workspace',
     canonicalPath: '/fanxiu/inventory/wardrobe-hall',
-    component: () => import('./fanxiu/wardrobe-hall/page.vue'),
+    react: () => import('./fanxiu/wardrobe-hall/route'),
   },
   {
     routeName: 'FanxiuSpiritBeastHall',
     pageLayout: 'workspace',
     canonicalPath: '/fanxiu/inventory/spirit-beast-hall',
-    component: () => import('./fanxiu/spirit-beast-hall/page.vue'),
+    react: () => import('./fanxiu/spirit-beast-hall/route'),
   },
   {
     routeName: 'FanxiuMagicTreasureHall',
     pageLayout: 'workspace',
     canonicalPath: '/fanxiu/inventory/magic-treasure-hall',
-    component: () => import('./fanxiu/magic-treasure-hall/page.vue'),
+    react: () => import('./fanxiu/magic-treasure-hall/route'),
   },
   {
     routeName: 'FanxiuMagicTreasureFormations',
     canonicalPath: '/fanxiu/inventory/magic-treasure-hall/formations',
-    component: () => import('./fanxiu/magic-treasure-formations/page.vue'),
+    react: () => import('./fanxiu/magic-treasure-formations/route'),
   },
   {
     routeName: 'FanxiuSpiritArtifactHall',
     pageLayout: 'workspace',
     canonicalPath: '/fanxiu/inventory/spirit-artifact-hall',
-    component: () => import('./fanxiu/spirit-artifact-hall/page.vue'),
+    react: () => import('./fanxiu/spirit-artifact-hall/route'),
   },
   {
     routeName: 'BeastSoulCalculator',
     canonicalPath: '/fanxiu/calculator',
-    component: () => import('./fanxiu/calculator/page.vue'),
+    react: () => import('./fanxiu/calculator/route'),
   },
   {
     routeName: 'FanxiuXianqiaoMechanics',
@@ -145,12 +145,12 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'DrawCalculator',
     canonicalPath: '/fanxiu/draw-calc',
-    component: () => import('./fanxiu/draw-calc/page.vue'),
+    react: () => import('./fanxiu/draw-calc/route'),
   },
   {
     routeName: 'FanxiuLotteryModel',
     canonicalPath: '/fanxiu/lottery-model',
-    component: () => import('./fanxiu/lottery-model/page.vue'),
+    react: () => import('./fanxiu/lottery-model/route'),
   },
   {
     routeName: 'FanxiuDiscountGuide',
@@ -160,17 +160,17 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'FanxiuRecharge',
     canonicalPath: '/fanxiu/recharge',
-    component: () => import('./fanxiu/recharge/page.vue'),
+    react: () => import('./fanxiu/recharge/route'),
   },
   {
     routeName: 'FanxiuXianzhouMarathon',
     canonicalPath: '/fanxiu/activity-list/xianzhou-marathon',
-    component: () => import('./fanxiu/xianzhou-race/page.vue'),
+    react: () => import('./fanxiu/xianzhou-race/route'),
   },
   {
     routeName: 'CuijianTrial',
     canonicalPath: '/fanxiu/cuijian-trial',
-    component: () => import('./fanxiu/cuijian-trial/page.vue'),
+    react: () => import('./fanxiu/cuijian-trial/route'),
   },
   {
     routeName: 'DspCalculator',
@@ -230,7 +230,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'FanxiuGongfaAtlas',
     pageLayout: 'workspace',
     canonicalPath: '/fanxiu/inventory/gongfa-atlas',
-    component: () => import('./fanxiu/gongfa-atlas/page.vue'),
+    react: () => import('./fanxiu/gongfa-atlas/route'),
   },
   {
     routeName: 'ZaohuaGradeReference',
@@ -259,7 +259,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'NotesChatData',
     pageLayout: 'workspace',
     canonicalPath: '/notes/chat-data',
-    component: () => import('./messaging/chat-data/page.vue'),
+    react: () => import('./messaging/chat-data/route'),
     permissionKey: 'notes.chat-data',
   },
   {
@@ -325,7 +325,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'Freebill',
     canonicalPath: '/notes/freebill',
-    component: () => import('./finance/freebill/page.vue'),
+    react: () => import('./finance/freebill/route'),
     permissionKey: 'notes.freebill',
     requiresAuth: true,
   },
@@ -350,9 +350,19 @@ export const standardPageRegistry: AppPageDefinition[] = [
     pageLayout: 'workspace',
     supportsContentOnly: true,
     canonicalPath: '/notes/library',
-    component: () => import('./library/library/page.vue'),
+    react: () => import('./library/library/route'),
     permissionKey: 'notes.pdfs',
     requiresAuth: true,
+  },
+  {
+    routeName: 'ReaderWorkspace',
+    canonicalPath: '/reader',
+    react: () => import('./library/workspace/route'),
+    pageLayout: 'workspace',
+    menuPath: null,
+    defaultUi: 1,
+    supportsContentOnly: true,
+    skipFeatureAccess: true,
   },
   {
     routeName: 'NotesTrash',
@@ -380,7 +390,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'NotesWechatStorage',
     canonicalPath: '/notes/wechat-data/storage',
-    component: () => import('./messaging/wechat/storage/page.vue'),
+    react: () => import('./messaging/wechat/storage/route'),
     permissionKey: 'notes.wechat.storage',
     requiresAuth: true,
   },
@@ -396,7 +406,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'NotesWorkbookView',
     pageLayout: 'workspace',
     canonicalPath: '/notes/workbooks/:workbookId',
-    component: () => import('./notes/workbook-view/page.vue'),
+    react: () => import('./notes/workbook-view/route'),
     permissionKey: 'notes.sheets',
     requiresAuth: true,
     menuPath: null,
@@ -438,7 +448,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'ClusterTreeSize',
     canonicalPath: '/cluster/treesize',
-    component: () => import('./cluster/storage/page.vue'),
+    react: () => import('./cluster/storage/route'),
     requiresAuth: true,
   },
   {
@@ -498,13 +508,13 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'ImageBrowser',
     pageLayout: 'workspace',
     canonicalPath: '/tools/image-browser',
-    component: () => import('./tools/image-browser/page.vue'),
+    react: () => import('./tools/image-browser/route'),
   },
   {
     routeName: 'MusicTools',
     pageLayout: 'workspace',
     canonicalPath: '/tools/music-tools',
-    component: () => import('./music/music-tools/page.vue'),
+    react: () => import('./music/music-tools/route'),
   },
   {
     routeName: 'OpenScoreStudy',
@@ -579,13 +589,13 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'AttendanceWjxCollect',
     canonicalPath: '/kq5034/questionnaire/collect',
-    component: () => import('./attendance/questionnaire/collect/page.vue'),
+    react: () => import('./attendance/feedback/route'),
     permissionKey: 'attendance.wjx-feedback',
   },
   {
     routeName: 'AttendanceWjxData',
     canonicalPath: '/kq5034/questionnaire/data',
-    component: () => import('./attendance/questionnaire/data/page.vue'),
+    react: () => import('./attendance/questionnaire/data/route'),
     requiresAuth: true,
     permissionKey: 'attendance.wjx-data',
   },

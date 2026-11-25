@@ -17,8 +17,7 @@ import {
   updateLibraryAnnotation,
   type LibraryAnnotation,
 } from '@/api/libraryAnnotations'
-import ReaderSettingsPanel from '../../../features/reader/ReaderSettingsPanel.vue'
-import ReaderContextMenu from './ReaderContextMenu.vue'
+import { useReaderContextMenu } from './useReaderContextMenu'
 import BookReaderSurface from './BookReaderSurface.vue'
 import ReaderLayout from './ReaderDockLayout.vue'
 import ReaderStatus from './ReaderStatus.vue'
@@ -64,7 +63,7 @@ const LANGUAGE_STORAGE_KEY = 'codeyun.skill-book.local.language.v1'
 const LIVE_REFRESH_INTERVAL_MS = 5 * 60 * 1000
 const TRANSLATION_POLL_INTERVAL_MS = 2_000
 
-const contextMenu = ref<InstanceType<typeof ReaderContextMenu>>()
+const openContextMenu = useReaderContextMenu()
 const catalog = ref<SkillBookCatalog | null>(null)
 watch(() => catalog.value?.title, title => { if (title) workspaceTab?.title(title) })
 const selectedChapterId = ref('')
@@ -716,7 +715,7 @@ onBeforeUnmount(() => {
   <BookReaderSurface>
 
     <ReaderLayout
-      @context-menu="contextMenu?.open($event)"
+      @context-menu="openContextMenu"
       :dock="dock"
     >
       <template #toc>
@@ -783,7 +782,7 @@ onBeforeUnmount(() => {
           class="skill-book-document"
           :style="documentPaperStyle"
           @scroll.passive="handleDocumentScroll"
-          v-context-menu="($event: MouseEvent) => (contextMenu?.open($event))"
+          v-context-menu="openContextMenu"
         >
           <RichTextDocumentReader
             :document="currentDocument"
@@ -797,7 +796,6 @@ onBeforeUnmount(() => {
 
       </template>
 
-      <template #settings><ReaderSettingsPanel /></template>
       <template #qa><ReaderQaPanel v-if="catalog" resource-type="skill-book" :resource-id="catalog.asset_id" :book-title="catalog.title" :chapter-id="selectedChapterId" :chapter-title="selectedChapter?.title" :bookshelf-id="bookshelfId" @navigate="source => selectChapter(source.chapter_id)" /></template>
       <template #notes="{ active }"><ReaderNotesPanel v-if="catalog" resource-type="skill-book" :resource-id="catalog.asset_id" book-title="Skill 图书" :chapter-id="selectedChapterId" :items="noteTreeItems" :active="active" /></template>
       <template #outline>
@@ -815,7 +813,6 @@ onBeforeUnmount(() => {
       </template>
     </ReaderLayout>
   </BookReaderSurface>
-  <ReaderContextMenu ref="contextMenu" />
 </template>
 
 <style scoped>

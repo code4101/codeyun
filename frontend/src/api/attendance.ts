@@ -742,8 +742,8 @@ export async function fetchAttendanceWjxData(params?: {
   return response.data
 }
 
-export async function fetchAttendanceWjxDataSheetLocation() {
-  const response = await api.get<AttendanceWjxDataSheetLocation>('/attendance/wjx-data/sheet')
+export async function fetchAttendanceWjxDataSheetLocation(signal?: AbortSignal) {
+  const response = await api.get<AttendanceWjxDataSheetLocation>('/attendance/wjx-data/sheet', { signal })
   return response.data
 }
 

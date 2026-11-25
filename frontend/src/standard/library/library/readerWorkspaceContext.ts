@@ -1,6 +1,7 @@
 import { computed, inject, type ComputedRef, type ShallowRef, type InjectionKey } from 'vue'
 import { useDockLayout, type DockController } from '@/components/docking/useDockLayout'
 import { dockSides, type DockTool, type DockLayout } from '@/components/docking/dockLayout'
+import type { ReaderContextMenuRequest } from './useReaderContextMenu'
 
 export interface ReaderTabContext {
   active: ComputedRef<boolean>
@@ -9,14 +10,21 @@ export interface ReaderTabContext {
   canPersist: () => boolean
 }
 export const readerTabContext: InjectionKey<ReaderTabContext> = Symbol('reader-tab')
-export const readerSurfaceContext: InjectionKey<{ pageHref: ComputedRef<string> }> = Symbol('reader-surface')
 
 /** 功能页只替换中央内容，继续使用当前资源的工具实例与停靠布局。 */
 export const readerCentralViewContext: InjectionKey<{
   shelfActive: ComputedRef<boolean>
   target: ShallowRef<HTMLElement | null>
-  dock: ShallowRef<DockController | null>
+  header: ShallowRef<HTMLElement | null>
+  settings: ShallowRef<ReaderSettingsMount | null>
+  contextMenu: ShallowRef<ReaderContextMenuRequest | null>
 }> = Symbol('reader-central-view')
+
+export interface ReaderSettingsMount {
+  element: HTMLElement
+  fontSize?: number
+  onFontSize: (value: number) => void
+}
 
 /** 工具能力属于阅读器插件，布局属于工作区；过滤不适用的工具但保留其保存位置。 */
 export function useReaderDock(storageKey: string, tools: readonly DockTool[]): DockController {

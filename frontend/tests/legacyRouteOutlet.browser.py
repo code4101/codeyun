@@ -11,8 +11,8 @@ from playwright.async_api import Error as PlaywrightError, async_playwright, exp
 
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5173').rstrip('/')
-DECISION = 'tools.image-browser'
-LEGACY_PATH = '/tools/image-browser'
+DECISION = 'tools.ai-config'
+LEGACY_PATH = '/tools/ai-config'
 REACT_PATH = '/tools/password-generator'
 LEGACY_ASSET = re.compile(r'/(?:startMainApp|mountLegacyApp|app-shared|vue-route-registry|vue(?:-router)?|pinia)(?:[-./])')
 
@@ -22,6 +22,7 @@ async def main():
     with urlopen(fixture_base + '/api/access/context', timeout=15) as response:
         context = json.load(response)
     context['flat_items'][DECISION].update(effective_value=True, visible=True)
+    context['flat_items']['ai-tools'].update(effective_value=True, visible=True)
     context['flat_items']['tools.password-generator'].update(effective_value=True, visible=True)
 
     async with async_playwright() as p:
@@ -33,6 +34,7 @@ async def main():
             page.on('request', lambda request: runtime_requests.append(request.url) if LEGACY_ASSET.search(request.url) else None)
             page.on('pageerror', lambda error: errors.append(str(error)))
             await page.route(BASE + '/api/access/context', lambda route: route.fulfill(json=context))
+            await page.route(BASE + '/api/ai-chat/**', lambda route: route.fulfill(status=503, json={}))
 
             await page.goto(BASE + '/contact-author?keep=1#start', wait_until='domcontentloaded')
             shell = page.locator('#app > .common-layout')
@@ -54,8 +56,11 @@ async def main():
             assert not runtime_requests, runtime_requests
             assert await shell.evaluate('element => element === window.testShell')
 
+            ai_group = page.locator('.main-aside [data-personal-nav-key="node:ai-tools"] button')
+            if await ai_group.get_attribute('aria-expanded') == 'false':
+                await ai_group.click()
             await page.locator(f'.main-aside [data-personal-nav-key="path:{LEGACY_PATH}"] a').click()
-            heading = shell.get_by_role('heading', name='本地文件浏览')
+            heading = shell.get_by_role('heading', name='AI配置', exact=True)
             await expect(heading).to_be_visible(timeout=30000)
             await expect(page).to_have_url(BASE + LEGACY_PATH)
             assert len(requests) == 1, requests

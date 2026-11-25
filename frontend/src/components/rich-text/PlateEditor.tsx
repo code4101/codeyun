@@ -49,6 +49,7 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(funct
   }, [session])
 
   useImperativeHandle(ref, () => ({
+    captureSnapshot() { controller.current?.captureSnapshot() },
     async flush() { await controller.current?.flush() },
     async organize() {
       if (!controller.current) throw new Error('请先打开可编辑的 Plate 正文')

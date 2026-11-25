@@ -35,6 +35,7 @@ export function findNativePage(url: URL): NativePage | undefined {
     requiresAuth: page?.requiresAuth,
     requiresAdmin: page?.requiresAdmin,
     permissionKey: page?.permissionKey ?? findPermissionKeyByRoutePath(normalized) ?? undefined,
+    skipFeatureAccess: page?.skipFeatureAccess,
     reactRoute: page?.react,
     defaultUi: page?.defaultUi,
     supportsContentOnly: page?.supportsContentOnly,

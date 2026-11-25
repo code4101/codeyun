@@ -40,6 +40,7 @@ interface Pending<Result> {
 }
 
 export interface PlateEditorHandle {
+  captureSnapshot: () => void
   flush: () => Promise<void>
   organize: () => Promise<OrganizeResult>
   focus: () => void
@@ -113,8 +114,10 @@ export function mountPlateFrame(
     // toolbar changes must retain the latest value accepted from the frame.
     else if (next.readOnly !== previous.readOnly || next.hideToolbar !== previous.hideToolbar) load(lastContent)
     if (next.imagePreviews !== previous.imagePreviews) syncImagePreviews()
-    if (ready && (next.readOnly !== previous.readOnly || next.submitDraft !== previous.submitDraft
-      || next.agentCapability !== previous.agentCapability)) void replyCapability()
+    if (ready && (next.readOnly !== previous.readOnly || next.contentKey !== previous.contentKey
+      || Boolean(next.submitDraft && next.agentCapability) !== Boolean(previous.submitDraft && previous.agentCapability))) {
+      void replyCapability()
+    }
   }
 
   function acceptChange(payload: PlateFrameSnapshot | undefined) {
@@ -301,7 +304,7 @@ export function mountPlateFrame(
 
   const stopAgentStatus = subscribeDocumentAgentStatus(tasks => { agentStatuses = tasks; syncAgentStatus() })
   window.addEventListener('message', onMessage)
-  // Capture before the host autosave handlers persist their latest draft.
+  // Best-effort capture for callers without an explicit autosave callback.
   window.addEventListener('pagehide', pullSnapshot, true)
   window.addEventListener('beforeunload', pullSnapshot, true)
   document.addEventListener('visibilitychange', captureOnHide, true)
@@ -330,7 +333,7 @@ export function mountPlateFrame(
   }
 
   return {
-    update, dispose, flush, organize, focus, getMarkdown, snapshotMarkdown, waitForImages,
+    update, dispose, captureSnapshot: pullSnapshot, flush, organize, focus, getMarkdown, snapshotMarkdown, waitForImages,
     get pendingImages() { return pendingImages },
   }
 }

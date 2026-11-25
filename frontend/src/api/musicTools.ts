@@ -284,8 +284,8 @@ export interface MusicCreativePromptRecord {
   audio_features: Record<string, unknown>
 }
 
-export const getMusicToolInfo = async () => {
-  const response = await api.get<MusicToolInfo>('/music-tools/info')
+export const getMusicToolInfo = async (signal?: AbortSignal) => {
+  const response = await api.get<MusicToolInfo>('/music-tools/info', { signal })
   return response.data
 }
 
@@ -400,8 +400,8 @@ export const listMusicJobScores = async (jobId: string) => {
   return response.data
 }
 
-export const getMusicInstrumentRegistry = async () => {
-  const response = await api.get<MusicInstrumentRegistry>('/music-tools/instrument-registry')
+export const getMusicInstrumentRegistry = async (signal?: AbortSignal) => {
+  const response = await api.get<MusicInstrumentRegistry>('/music-tools/instrument-registry', { signal })
   return response.data
 }
 

@@ -1,0 +1,80 @@
+.reader-immersion-root { display: flex; flex: 1; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.reader-immersion-root.is-immersive { position: fixed; inset: 0; z-index: 5000; background: var(--reader-content, #fff); }
+.reader-immersion-root.is-immersive .book-reader-page { height: 100%; }
+.reader-immersion-root.is-immersive .pdf-content-toolbar, .reader-immersion-root.is-immersive .reader-view-tabs, .reader-immersion-root.is-immersive .book-page-controls { display: none; }
+.immersion-handle { position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 11; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 26px; height: 72px; padding: 4px; border: 1px solid var(--reader-border, #8885); border-right: 0; border-radius: 7px 0 0 7px; background: var(--reader-surface, #fff); color: var(--reader-muted, #667085); cursor: pointer; font-size: 12px; }
+.immersion-handle > span:last-child { writing-mode: vertical-rl; letter-spacing: 2px; }
+.immersion-handle:hover, .immersion-handle:focus-visible { color: var(--reader-text, #222); box-shadow: 0 2px 10px #0002; }
+.immersion-controls { position: absolute; right: 34px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; width: max-content; max-width: calc(100% - 48px); gap: 5px; padding: 6px; border: 1px solid #8885; border-radius: 8px; background: var(--reader-surface, #fff); box-shadow: 0 2px 14px #0002; z-index: 10; }
+.immersion-control-row { display: flex; align-items: center; justify-content: center; gap: 5px; }
+.immersion-controls button { border: 0; padding: 7px 12px; border-radius: 5px; background: transparent; color: var(--reader-text, #222); cursor: pointer; white-space: nowrap; }
+.immersion-controls button[aria-pressed="true"] { background: #2563eb; color: #fff; }
+.immersion-controls kbd { font-size: 11px; opacity: .65; }
+.immersion-page-status { align-self: center; font-size: 12px; color: var(--reader-text, #222); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 480px) {
+  .immersion-controls { gap: 0; padding: 3px; }
+  .immersion-controls button { padding: 6px 7px; font-size: 12px; }
+  .immersion-controls kbd { display: none; }
+  .immersion-page-status { font-size: 11px; }
+}
+.react-reader-workspace .workspace-shelf { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.react-reader-workspace .workspace-shelf-content { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.react-reader-workspace .empty-open-shelf { align-self: flex-start; margin: 24px 32px 0; cursor: pointer; }
+.react-reader-workspace .workspace-readers { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.react-reader-workspace .workspace-readers > .reader-tab-host { flex: 1; }
+.react-reader-workspace .workspace-empty { padding: 32px; color: var(--reader-muted); }
+
+.react-reader-workspace .book-reader-page,
+.react-reader-workspace .reader-content-host { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.react-reader-workspace .book-reader-page { background: var(--reader-content, #fff); }
+.react-reader-workspace .workspace-menu { position: relative; z-index: 30; flex: 0 0 32px; min-width: 0; border-bottom: 1px solid var(--reader-border); background: var(--reader-panel); color: var(--reader-text); }
+.react-reader-workspace .workspace-menu[hidden],
+.react-reader-workspace .immersion-controls[hidden] { display: none; }
+.react-reader-workspace .workspace-menu ul { list-style: none; margin: 0; padding: 0; }
+.react-reader-workspace .workspace-menu [role=menubar] { display: flex; }
+.react-reader-workspace .workspace-menu li { position: relative; }
+.react-reader-workspace .workspace-menu [role=menu] {
+  position: absolute;
+  z-index: 1;
+  width: max-content;
+  max-width: calc(100vw - 12px);
+  min-width: 98px;
+  padding: 4px 0;
+  border: 1px solid var(--reader-border);
+  border-radius: 4px;
+  background: var(--reader-panel);
+  box-shadow: 0 4px 14px #0002;
+}
+.react-reader-workspace .workspace-menu [role=menu] [role=menu] { top: -5px; left: 100%; }
+.react-reader-workspace .workspace-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.react-reader-workspace .workspace-menu button:is(:hover, [aria-expanded=true]):enabled { background: var(--reader-hover); }
+.react-reader-workspace .workspace-menu button:focus-visible { outline: 2px solid var(--reader-active-text); outline-offset: -2px; }
+.react-reader-workspace .workspace-menu button:disabled { opacity: .45; cursor: default; }
+
+.react-reader-workspace .editor-tab-strip { display: flex; align-items: flex-start; flex: none; min-width: 0; background: var(--reader-panel); }
+/* All workspace views share wrapping tabs; a single long title fits the available row. */
+.react-reader-workspace .editor-tabs { display: flex; flex-wrap: wrap; flex: 1; min-width: 0; background: var(--reader-panel); border-bottom: 1px solid var(--reader-border); }
+.react-reader-workspace .editor-tab { display: flex; flex: none; min-width: 0; max-width: 100%; box-sizing: border-box; border-right: 1px solid var(--reader-border); border-top: 2px solid transparent; }
+.react-reader-workspace .editor-tab.selected { background: var(--reader-content); border-top-color: var(--reader-active-text); }
+.react-reader-workspace .editor-tab button { background: transparent; color: var(--reader-text); border: 0; cursor: pointer; font: inherit; font-size: 12px; }
+.react-reader-workspace .editor-tab [role=tab] { padding: 9px 10px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.react-reader-workspace .editor-tab .close-tab { flex: none; padding: 0 8px; font-size: 17px; }
+.react-reader-workspace .editor-tab button:hover { background: var(--reader-hover); }
+.react-reader-workspace .editor-tab button:focus { outline: none; }
+.react-reader-workspace .editor-tab button:focus-visible { outline: 2px solid var(--reader-active-text); outline-offset: -2px; }

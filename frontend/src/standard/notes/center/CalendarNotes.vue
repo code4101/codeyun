@@ -583,6 +583,7 @@ const props = withDefaults(defineProps<{
   workbench?: boolean;
   filterTarget?: HTMLElement | null;
   active?: boolean;
+  lifecycleSignal?: AbortSignal;
   dataFilterRules?: NoteProgramRule[];
   fixedViewFilterRules?: NoteProgramRule[];
   showFrontFilter?: boolean;
@@ -2475,7 +2476,8 @@ const bucketVisibleLimit = (key: string, pageSize: number) => pageSize * (fallba
 
 /** 只请求当前分组未展示的下一批；已有节点保持不变，展开结果一起进入缓存。 */
 const loadMoreCalendarBucket = async (bucketKey: string) => {
-  if (loadingMoreBuckets.value.has(bucketKey)) return;
+  const signal = props.lifecycleSignal;
+  if (signal?.aborted || loadingMoreBuckets.value.has(bucketKey)) return;
   const request = buildCalendarSummaryRequest(buildCalendarQueryRequest());
   const bucket = request?.buckets.find(item => item.key === bucketKey);
   const current = getCalendarSummaryBucket(bucketKey);
@@ -2493,8 +2495,8 @@ const loadMoreCalendarBucket = async (bucketKey: string) => {
     const response = await fetchNoteCalendarSummary({ ...request, buckets: [{ ...bucket,
       limit: target - current.nodes.length,
       exclude_ids: current.nodes.map(note => note.id),
-    }] });
-    if (revision !== calendarCacheRevision || calendarSummaryKey.value !== key) return;
+    }] }, signal);
+    if (signal?.aborted || revision !== calendarCacheRevision || calendarSummaryKey.value !== key) return;
     const extra = response.buckets[0];
     if (!extra) return;
     const nodes = new Map(current.nodes.map(note => [String(note.id), note]));
@@ -2503,6 +2505,7 @@ const loadMoreCalendarBucket = async (bucketKey: string) => {
     const buckets = Object.entries(calendarSummaryBuckets.value).map(([key, bucket]) => ({key, ...bucket}));
     rememberCalendarSummary(key, request, { buckets, nodes: [], total_nodes: buckets.reduce((sum,b) => sum+b.total_nodes,0) });
   } catch (error) {
+    if (signal?.aborted) return;
     console.error('加载更多日历节点失败', error);
     ElMessage.error('加载失败，请重试');
   } finally { loadingMoreBuckets.value.delete(bucketKey); }
@@ -2554,6 +2557,8 @@ const queueCalendarBackgroundRefresh = (key: string) => {
 };
 
 const refreshData = async (options: CalendarRefreshOptions = {}) => {
+  const signal = props.lifecycleSignal;
+  if (signal?.aborted) return;
   const token = ++latestCalendarLoad;
   const revision = calendarCacheRevision;
   const perfStartedAt = calendarPerfEnabled ? performance.now() : 0;
@@ -2576,13 +2581,13 @@ const refreshData = async (options: CalendarRefreshOptions = {}) => {
       if (!options.background) loading.value = true;
       let pending = calendarSummaryInFlight.get(cacheKey);
       if (!pending) {
-        pending = fetchNoteCalendarSummary(summaryRequest);
+        pending = fetchNoteCalendarSummary(summaryRequest, signal);
         calendarSummaryInFlight.set(cacheKey, pending);
       }
       let response: CalendarSummaryCacheEntry['response'];
       try { response = await pending; }
       finally { if (calendarSummaryInFlight.get(cacheKey) === pending) calendarSummaryInFlight.delete(cacheKey); }
-      if (revision !== calendarCacheRevision) return;
+      if (signal?.aborted || revision !== calendarCacheRevision) return;
       if (options.background && calendarSummaryKey.value === cacheKey && summaryRequest.buckets.some(bucket => (
         loadingMoreBuckets.value.has(bucket.key) || (getCalendarSummaryBucket(bucket.key)?.nodes.length ?? 0) > bucket.limit
       ))) return;
@@ -2598,7 +2603,8 @@ const refreshData = async (options: CalendarRefreshOptions = {}) => {
         return;
       }
       if (!options.background) loading.value = true;
-      const result = await noteStore.queryNoteProgramForTab(props.tabId, request);
+      const result = await noteStore.queryNoteProgramForTab(props.tabId, request, { signal });
+      if (signal?.aborted) return;
       if (result?.data) {
         rememberCalendarQuery(cacheKey, request, result.data);
         if (token === latestCalendarLoad) clearCalendarSummary();
@@ -2606,6 +2612,7 @@ const refreshData = async (options: CalendarRefreshOptions = {}) => {
     }
     if (!options.silent && token === latestCalendarLoad) ElMessage.success('已刷新');
   } catch (error) {
+    if (signal?.aborted) return;
     if (token === latestCalendarLoad && !options.background) ElMessage.error('日历加载失败，请稍后重试');
     console.warn('Calendar query failed', error);
   } finally {

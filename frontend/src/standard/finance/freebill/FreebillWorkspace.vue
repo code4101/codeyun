@@ -2,16 +2,6 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { FolderOpened, QuestionFilled, Refresh, Upload } from '@element-plus/icons-vue'
-import { BarChart, type BarSeriesOption } from 'echarts/charts'
-import {
-  GridComponent,
-  TooltipComponent,
-  type GridComponentOption,
-  type TooltipComponentOption,
-} from 'echarts/components'
-import * as echarts from 'echarts/core'
-import type { ComposeOption, ECharts } from 'echarts/core'
-import { CanvasRenderer } from 'echarts/renderers'
 import StandardPagination from '@/components/StandardPagination.vue'
 
 import {
@@ -33,6 +23,7 @@ import {
   type FreebillInterpretRuleField,
   type FreebillInterpretRuleOperator,
   type FreebillInterpretRuleSettings,
+  type FreebillMonthlyTrendItem,
   type FreebillImportSource,
   type FreebillProgramChannel,
   type FreebillRecord,
@@ -47,9 +38,17 @@ import {
 import SortableOrderHandle from '@/components/SortableOrderHandle.vue'
 import { useSortableList } from '@/utils/useSortableList'
 import FreebillProgramBar from './FreebillProgramBar.vue'
+import {
+  FREEBILL_NATURE_DIRECTION_COLORS,
+  FREEBILL_TREND_NATURES,
+  formatSignificantUnitNumber,
+  formatTrendPeriod,
+  type FreebillTrendView,
+} from './trendPresentation'
 import NoteSheetWorkspace from '../../notes/components/NoteSheetWorkspace.vue'
 
 const props = defineProps<{ dataset: FreebillDataset }>()
+const workspaceLifetime = new AbortController()
 const {
   fetchFreebillStatus,
   fetchFreebillDashboardByProgram,
@@ -66,7 +65,7 @@ const {
   fetchFreebillSheetWorkbook,
   refreshFreebillSheetWorkbook,
   resetFreebillDemo,
-} = createFreebillApi(props.dataset)
+} = createFreebillApi(props.dataset, workspaceLifetime.signal)
 const resettingDemo = ref(false)
 
 async function resetDemo() {
@@ -85,15 +84,11 @@ async function resetDemo() {
     await refreshAll()
     ElMessage.success('官方示例已恢复默认数据和解释规则')
   } catch (error) {
-    ElMessage.error(getErrorMessage(error))
+    showRequestError(error)
   } finally {
     resettingDemo.value = false
   }
 }
-
-echarts.use([BarChart, GridComponent, TooltipComponent, CanvasRenderer])
-
-type TrendChartOption = ComposeOption<BarSeriesOption | GridComponentOption | TooltipComponentOption>
 
 const emptySummary = {
   total_income: 0,
@@ -235,7 +230,6 @@ const CATEGORY_DIMENSION_LABELS: Record<FreebillCategoryDimension, string> = {
 const CATEGORY_MATRIX_SUMMARY_TEXT = '类型 × 收支 / 分类 / 交易对方'
 const CATEGORY_DETAIL_PAGE_SIZE = 10
 const DEFAULT_TREND_STANDARD_NATURE: FreebillStandardNature = '常规'
-const TREND_STANDARD_NATURE_OPTIONS: FreebillStandardNature[] = ['常规', '借贷', '理财', '转账', '流水']
 const CATEGORY_DETAIL_DEFAULT_SORT: CategoryDetailSortState = { field: 'amount', order: 'desc' }
 const CATEGORY_DETAIL_SORT_DEFAULT_ORDERS: Record<FreebillCategoryBranchSortBy, FreebillSortOrder> = {
   create_time: 'asc',
@@ -356,7 +350,7 @@ const DEFAULT_INTERPRET_RULE_OPERATORS: Array<{ value: FreebillInterpretRuleOper
   { value: 'lte', label: '≤' },
 ]
 const INTERPRET_RULE_DIRECTIONS: FreebillStandardDirection[] = ['支出', '收支', '收入']
-const INTERPRET_RULE_NATURES = TREND_STANDARD_NATURE_OPTIONS
+const INTERPRET_RULE_NATURES = FREEBILL_TREND_NATURES
 const RECORD_MANUAL_OVERRIDE_FIELDS: RecordManualOverrideField[] = [
   { key: 'standard_nature', label: '类型', mode: 'nature' },
   { key: 'create_time', label: '交易时间', mode: 'text' },
@@ -380,13 +374,6 @@ const RECORD_MANUAL_OVERRIDE_FIELDS: RecordManualOverrideField[] = [
   { key: 'account_balance', label: '账户余额', mode: 'number' },
   { key: 'raw_sequence', label: '原始序号', mode: 'text' },
 ]
-const CATEGORY_NATURE_DIRECTION_COLORS: Record<FreebillStandardNature, Record<FreebillStandardDirection, string>> = {
-  常规: { 支出: '#f8cbc5', 收支: '#cbd5e1', 收入: '#df8a82' },
-  借贷: { 支出: '#f4dba5', 收支: '#cbd5e1', 收入: '#d49a48' },
-  理财: { 支出: '#d7cbf2', 收支: '#cbd5e1', 收入: '#9b85cf' },
-  转账: { 支出: '#a9ded8', 收支: '#cbd5e1', 收入: '#62aaa2' },
-  流水: { 支出: '#d7dee8', 收支: '#c5ceda', 收入: '#d7dee8' },
-}
 const CATEGORY_FALLBACK_DIRECTION_COLORS: Record<FreebillStandardDirection, string> = {
   支出: '#f8cbc5',
   收支: '#cbd5e1',
@@ -417,7 +404,7 @@ const trendStandardNature = ref<FreebillStandardNature>(restoredFilterState?.tre
 const alipayFileInput = ref<HTMLInputElement | null>(null)
 const wechatFileInput = ref<HTMLInputElement | null>(null)
 const ccbFileInput = ref<HTMLInputElement | null>(null)
-const trendChartRef = ref<HTMLDivElement | null>(null)
+const trendTarget = ref<HTMLDivElement | null>(null)
 const categoryDimensionListRef = ref<HTMLElement | null>(null)
 const expandedCategoryKeys = ref<Set<string>>(new Set())
 const sheetWorkspaceRefs = new Map<FreebillSheetTabKey, NoteSheetWorkspaceInstance>()
@@ -457,8 +444,6 @@ const branchBatchEditTarget = ref<CategoryBranchRef | null>(null)
 const branchBatchEditForm = reactive<Record<string, string | number | null>>({})
 const branchBatchEditEnabled = reactive<Record<string, boolean>>({})
 let trendZoomTimer: ReturnType<typeof window.setTimeout> | undefined
-let trendChart: ECharts | null = null
-let trendResizeObserver: ResizeObserver | undefined
 let lastAppliedDefaultFrontendRangeKey = restoredFilterState?.lastAppliedDefaultFrontendRangeKey ?? ''
 let persistedBackendProgram = cloneFreebillProgramChannel(backendProgram.value)
 let suppressNextFrontendProgramQuery = false
@@ -471,45 +456,23 @@ const selectedCategoryDetailState = computed(() => {
   return getCategoryDetailState(branch)
 })
 const builtInInterpretRuleGroups = computed<BuiltInInterpretRuleGroup[]>(() => {
-  return TREND_STANDARD_NATURE_OPTIONS
+  return FREEBILL_TREND_NATURES
     .map((nature) => ({
       nature,
       rules: builtInInterpretRules.value.filter((rule) => getBuiltInRuleTargetNature(rule) === nature),
     }))
     .filter((group) => group.rules.length > 0)
 })
-const trendGranularityOptions: Array<{ label: string; value: FreebillTrendGranularity }> = [
-  { label: '日', value: 'day' },
-  { label: '周', value: 'week' },
-  { label: '月', value: 'month' },
-  { label: '年', value: 'year' },
-]
-const trendUnitLabels: Record<FreebillTrendGranularity, string> = {
-  day: '天',
-  week: '周',
-  month: '月',
-  year: '年',
-}
-const trendUnitLabel = computed(() => {
-  return trendUnitLabels[trendGranularity.value] ?? '期'
+const emptyTrend: FreebillMonthlyTrendItem[] = []
+const trend = computed<FreebillTrendView | null>(() => {
+  if (!trendTarget.value) return null
+  return {
+    target: trendTarget.value,
+    items: dashboard.value?.monthly_trend ?? emptyTrend,
+    granularity: trendGranularity.value,
+    nature: trendStandardNature.value,
+  }
 })
-const trendItems = computed(() => {
-  const items = dashboard.value?.monthly_trend ?? []
-  return items.map((item, index) => {
-    const fullPeriod = formatTrendPeriod(item.month)
-    const previousFullPeriod = index > 0 ? formatTrendPeriod(items[index - 1]?.month) : ''
-    const axisAnchor = isTrendAxisAnchor(fullPeriod, previousFullPeriod, index)
-    return {
-      ...item,
-      fullPeriod,
-      axisAnchor,
-      axisLabel: buildTrendAxisLabel(fullPeriod, previousFullPeriod, index),
-    }
-  })
-})
-const trendChartStyle = computed(() => ({
-  width: `${Math.max(360, 66 + trendItems.value.length * 44)}px`,
-}))
 const categoryTreeItems = computed(() => {
   const tree = dashboard.value?.category_tree ?? []
   if (tree.length) return tree
@@ -624,6 +587,10 @@ useSortableList({
   onReorder: reorderInterpretRules,
 })
 
+function showRequestError(error: unknown) {
+  if (!workspaceLifetime.signal.aborted) ElMessage.error(getErrorMessage(error))
+}
+
 function getErrorMessage(error: unknown) {
   const candidate = error as { response?: { data?: { detail?: string } }; message?: string }
   return candidate.response?.data?.detail || candidate.message || '读取失败'
@@ -671,7 +638,7 @@ async function loadInterpretRules() {
     interpretRuleOperators.value = payload.operators?.length ? payload.operators : [...DEFAULT_INTERPRET_RULE_OPERATORS]
     interpretRules.value = (payload.rules ?? []).map((rule, index) => normalizeInterpretRuleDraft(rule, index))
   } catch (error) {
-    ElMessage.error(getErrorMessage(error))
+    showRequestError(error)
   } finally {
     interpretRulesLoading.value = false
   }
@@ -720,12 +687,12 @@ function normalizeInterpretRuleDraft(rule: Partial<FreebillInterpretRule>, index
 
 function getBuiltInRuleTargetNature(rule: FreebillBuiltInInterpretRule): FreebillStandardNature {
   const targetNature = rule.target_nature
-  if (targetNature && TREND_STANDARD_NATURE_OPTIONS.includes(targetNature)) {
+  if (targetNature && FREEBILL_TREND_NATURES.includes(targetNature)) {
     return targetNature
   }
   const match = (rule.result_text || '').match(/类型=([^，,]+)/)
   const inferred = (match?.[1] || '').trim() as FreebillStandardNature
-  return TREND_STANDARD_NATURE_OPTIONS.includes(inferred) ? inferred : DEFAULT_TREND_STANDARD_NATURE
+  return FREEBILL_TREND_NATURES.includes(inferred) ? inferred : DEFAULT_TREND_STANDARD_NATURE
 }
 
 function getBuiltInRuleResultText(rule: FreebillBuiltInInterpretRule) {
@@ -837,7 +804,7 @@ async function saveInterpretRulesOnly() {
     interpretRules.value = (payload.rules ?? []).map((rule, index) => normalizeInterpretRuleDraft(rule, index))
     ElMessage.success('解释规则已保存')
   } catch (error) {
-    ElMessage.error(getErrorMessage(error))
+    showRequestError(error)
   } finally {
     interpretRulesSaving.value = false
   }
@@ -857,7 +824,7 @@ async function applyInterpretRules() {
     ])
     ElMessage.success(`解释规则已应用，更新 ${formatNumber(result.updated)} 条`)
   } catch (error) {
-    ElMessage.error(getErrorMessage(error))
+    showRequestError(error)
   } finally {
     interpretRulesApplying.value = false
   }
@@ -879,7 +846,7 @@ async function refreshSheetWorkbook() {
     applySheetWorkbook(await refreshFreebillSheetWorkbook())
     ElMessage.success('星云表格已刷新')
   } catch (error) {
-    ElMessage.error(getErrorMessage(error))
+    showRequestError(error)
   } finally {
     sheetWorkbookLoading.value = false
   }
@@ -908,7 +875,7 @@ async function refreshAll() {
       loadSheetWorkbook(),
     ])
   } catch (error) {
-    ElMessage.error(getErrorMessage(error))
+    showRequestError(error)
   } finally {
     loading.value = false
   }
@@ -919,7 +886,7 @@ async function executeQuery() {
     await loadDashboard()
     return true
   } catch (error) {
-    ElMessage.error(getErrorMessage(error))
+    showRequestError(error)
     return false
   }
 }
@@ -932,20 +899,14 @@ async function applyBackendProgram() {
   }
 }
 
-async function changeTrendGranularity() {
-  try {
-    await loadDashboard()
-  } catch (error) {
-    ElMessage.error(getErrorMessage(error))
-  }
+function changeTrendGranularity(value: FreebillTrendGranularity) {
+  trendGranularity.value = value
+  return executeQuery()
 }
 
-async function changeTrendStandardNature() {
-  try {
-    await loadDashboard()
-  } catch (error) {
-    ElMessage.error(getErrorMessage(error))
-  }
+function changeTrendStandardNature(value: FreebillStandardNature) {
+  trendStandardNature.value = value
+  return executeQuery()
 }
 
 function resetSheetViewProgram() {
@@ -1047,7 +1008,7 @@ function normalizeTrendGranularityValue(value: unknown): FreebillTrendGranularit
 }
 
 function normalizeTrendStandardNatureValue(value: unknown): FreebillStandardNature {
-  return TREND_STANDARD_NATURE_OPTIONS.includes(value as FreebillStandardNature)
+  return FREEBILL_TREND_NATURES.includes(value as FreebillStandardNature)
     ? value as FreebillStandardNature
     : DEFAULT_TREND_STANDARD_NATURE
 }
@@ -1322,7 +1283,7 @@ async function handleFileInput(source: FreebillImportSource, event: Event) {
       await refreshSheetWorkbook()
     }
   } catch (error) {
-    ElMessage.error(getErrorMessage(error))
+    showRequestError(error)
   } finally {
     importingSource.value = ''
     input.value = ''
@@ -1344,7 +1305,7 @@ async function syncLocalWechat() {
       await refreshSheetWorkbook()
     }
   } catch (error) {
-    ElMessage.error(getErrorMessage(error))
+    showRequestError(error)
   } finally {
     syncingLocalWechat.value = false
   }
@@ -1354,39 +1315,9 @@ function formatNumber(value: number | null | undefined) {
   return Number(value || 0).toLocaleString()
 }
 
-function formatMoney(value: number | null | undefined) {
-  const numberValue = Number(value || 0)
-  const normalized = Object.is(numberValue, -0) ? 0 : numberValue
-  return formatSignificantUnitNumber(normalized)
-}
-
 function formatCompactMoney(value: number | null | undefined) {
   const numberValue = Number(value || 0)
   return formatSignificantUnitNumber(numberValue)
-}
-
-function formatSignificantUnitNumber(value: number, significantDigits = 4) {
-  if (!Number.isFinite(value)) return '0'
-  const normalized = Object.is(value, -0) ? 0 : value
-  const sign = normalized < 0 ? '-' : ''
-  const absValue = Math.abs(normalized)
-  if (absValue >= 100000000) {
-    return `${sign}${formatSignificantDigits(absValue / 100000000, significantDigits)}亿`
-  }
-  if (absValue >= 10000) {
-    return `${sign}${formatSignificantDigits(absValue / 10000, significantDigits)}万`
-  }
-  return `${sign}${formatSignificantDigits(absValue, significantDigits, false)}`
-}
-
-function formatSignificantDigits(value: number, significantDigits: number, useGrouping = true) {
-  if (!Number.isFinite(value) || value === 0) return '0'
-  const decimalDigits = Math.max(0, significantDigits - Math.floor(Math.log10(Math.abs(value))) - 1)
-  return value.toLocaleString(undefined, {
-    useGrouping,
-    minimumFractionDigits: 0,
-    maximumFractionDigits: decimalDigits,
-  })
 }
 
 function formatCategoryBarLabel(value: number | null | undefined) {
@@ -1825,7 +1756,7 @@ async function openCategoryBranchBatchEdit(
     }
     openCategoryBranchBatchEditDialog(path, item ? { ...item, count: result.total } : item)
   } catch (error) {
-    ElMessage.error(getErrorMessage(error))
+    showRequestError(error)
   }
 }
 
@@ -1861,7 +1792,7 @@ async function saveCategoryBranchBatchEdit() {
     await loadFilterOptions()
     ElMessage.success(`已批量修改 ${formatNumber(result.updated)} 条`)
   } catch (error) {
-    ElMessage.error(getErrorMessage(error))
+    showRequestError(error)
   } finally {
     branchBatchEditSaving.value = false
   }
@@ -1891,7 +1822,7 @@ async function saveRecordManualEdit() {
     await loadFilterOptions()
     ElMessage.success('人工修改已保存')
   } catch (error) {
-    ElMessage.error(getErrorMessage(error))
+    showRequestError(error)
   } finally {
     recordEditSaving.value = false
   }
@@ -1909,7 +1840,7 @@ async function clearRecordManualEdit() {
     await loadFilterOptions()
     ElMessage.success('人工修改已清除')
   } catch (error) {
-    ElMessage.error(getErrorMessage(error))
+    showRequestError(error)
   } finally {
     recordEditSaving.value = false
   }
@@ -1937,13 +1868,13 @@ async function reorderCategoryDimensions(oldIndex: number, newIndex: number) {
   try {
     await loadDashboard()
   } catch (error) {
-    ElMessage.error(getErrorMessage(error))
+    showRequestError(error)
   }
 }
 
 function normalizeCategoryNature(value: string | null | undefined): FreebillStandardNature {
   const normalized = String(value || '').trim() as FreebillStandardNature
-  return TREND_STANDARD_NATURE_OPTIONS.includes(normalized) ? normalized : DEFAULT_TREND_STANDARD_NATURE
+  return FREEBILL_TREND_NATURES.includes(normalized) ? normalized : DEFAULT_TREND_STANDARD_NATURE
 }
 
 function normalizeCategoryDirection(value: string | null | undefined): FreebillStandardDirection | null {
@@ -1953,7 +1884,7 @@ function normalizeCategoryDirection(value: string | null | undefined): FreebillS
 }
 
 function getNatureDirectionColors(nature: string | null | undefined) {
-  return CATEGORY_NATURE_DIRECTION_COLORS[normalizeCategoryNature(nature)]
+  return FREEBILL_NATURE_DIRECTION_COLORS[normalizeCategoryNature(nature)]
 }
 
 function getNatureDirectionColor(nature: string | null | undefined, direction: string | null | undefined) {
@@ -1982,224 +1913,9 @@ function getCategoryTrackStyle(color: string, value: number | null | undefined, 
   }
 }
 
-function formatTrendPeriod(value: string | null | undefined) {
-  const text = (value || '').trim()
-  if (!text) return '-'
-  if (trendGranularity.value === 'year') return text.slice(0, 4)
-  if (trendGranularity.value === 'month') return text.slice(0, 7)
-  return text.slice(0, 10).replaceAll('-', '/')
-}
-
-function buildTrendAxisLabel(current: string, previous: string, index: number) {
-  if (current === '-') return current
-  if (trendGranularity.value === 'year') return current
-  if (isTrendAxisAnchor(current, previous, index)) return current
-  if (trendGranularity.value === 'month') {
-    return current.slice(5, 7)
-  }
-  if (trendGranularity.value === 'day' && current.slice(0, 7) === previous.slice(0, 7)) {
-    return current.slice(8, 10)
-  }
-  return current.slice(5, 10)
-}
-
-function isTrendAxisAnchor(current: string, previous: string, index: number) {
-  if (current === '-') return false
-  if (index === 0 || !previous || previous === '-') return true
-  if (trendGranularity.value === 'month') {
-    return current.slice(0, 4) !== previous.slice(0, 4)
-  }
-  if (trendGranularity.value === 'day' || trendGranularity.value === 'week') {
-    return current.slice(0, 7) !== previous.slice(0, 7)
-  }
-  return false
-}
-
-function shouldShowTrendAxisLabel(
-  index: number,
-  items: Array<{ axisAnchor: boolean }>,
-  labelStep: number,
-) {
-  if (items.length <= 18) return true
-  if (items[index]?.axisAnchor) return true
-  if (items[index - 1]?.axisAnchor || items[index + 1]?.axisAnchor) return false
-  return index % labelStep === 0
-}
-
-async function updateTrendChart() {
-  await nextTick()
-  const el = trendChartRef.value
-  if (!el || !trendItems.value.length) {
-    disposeTrendChart()
-    return
-  }
-  if (!trendChart) {
-    trendChart = echarts.init(el)
-    trendChart.on('click', handleTrendChartClick)
-    trendResizeObserver = new ResizeObserver(() => {
-      trendChart?.resize()
-    })
-    trendResizeObserver.observe(el)
-  }
-  trendChart.setOption(buildTrendChartOption(), true)
-  trendChart.resize()
-}
-
-function disposeTrendChart() {
-  trendResizeObserver?.disconnect()
-  trendResizeObserver = undefined
-  trendChart?.off('click', handleTrendChartClick)
-  trendChart?.dispose()
-  trendChart = null
-}
-
-function buildTrendChartOption(): TrendChartOption {
-  const items = trendItems.value
-  const labelStep = Math.max(1, Math.ceil(items.length / 18))
-  const trendColors = getNatureDirectionColors(trendStandardNature.value)
-  const series: BarSeriesOption[] = isFlowNature(trendStandardNature.value)
-    ? [
-        {
-          name: '收支',
-          type: 'bar',
-          cursor: 'pointer',
-          barWidth: 18,
-          data: items.map((item) => Number(item.other || 0)),
-          itemStyle: {
-            borderRadius: [3, 3, 0, 0],
-            color: trendColors.收支,
-          },
-          emphasis: {
-            focus: 'series',
-          },
-        },
-      ]
-    : [
-        {
-          name: '支出',
-          type: 'bar',
-          cursor: 'pointer',
-          barWidth: 18,
-          barGap: '-100%',
-          data: items.map((item) => Number(item.expense || 0)),
-          itemStyle: {
-            borderRadius: [3, 3, 0, 0],
-            color: trendColors.支出,
-          },
-          emphasis: {
-            focus: 'series',
-          },
-        },
-        {
-          name: '收入',
-          type: 'bar',
-          cursor: 'pointer',
-          barWidth: 18,
-          data: items.map((item) => -Number(item.income || 0)),
-          itemStyle: {
-            borderRadius: [0, 0, 3, 3],
-            color: trendColors.收入,
-          },
-          emphasis: {
-            focus: 'series',
-          },
-        },
-      ]
-  return {
-    animationDuration: 180,
-    color: [trendColors.支出, trendColors.收支, trendColors.收入],
-    grid: {
-      top: 12,
-      right: 12,
-      bottom: 26,
-      left: 54,
-      containLabel: false,
-    },
-    tooltip: {
-      trigger: 'item',
-      borderColor: '#dfe5ee',
-      confine: true,
-      formatter: buildTrendTooltip,
-      padding: [7, 9],
-      textStyle: {
-        color: '#1f2937',
-        fontSize: 12,
-      },
-    },
-    xAxis: {
-      type: 'category',
-      data: items.map((item) => item.axisLabel),
-      axisLine: {
-        onZero: true,
-        lineStyle: {
-          color: '#cbd5e1',
-        },
-      },
-      axisTick: {
-        show: false,
-      },
-      axisLabel: {
-        color: '#334155',
-        fontSize: 11,
-        interval: (index: number) => shouldShowTrendAxisLabel(index, items, labelStep),
-      },
-    },
-    yAxis: {
-      type: 'value',
-      axisLabel: {
-        color: '#64748b',
-        fontSize: 11,
-        formatter: (value: number) => (value === 0 ? '0' : formatCompactMoney(Math.abs(value))),
-      },
-      axisLine: {
-        show: false,
-      },
-      axisTick: {
-        show: false,
-      },
-      splitLine: {
-        lineStyle: {
-          color: '#edf1f6',
-        },
-      },
-    },
-    series,
-  }
-}
-
-function buildTrendTooltip(params: unknown) {
-  const points = Array.isArray(params) ? params : [params]
-  const firstPoint = points[0] as { dataIndex?: number } | undefined
-  const item = trendItems.value[Number(firstPoint?.dataIndex ?? 0)]
-  if (!item) return ''
-  const trendColors = getNatureDirectionColors(trendStandardNature.value)
-  const lines = isFlowNature(trendStandardNature.value)
-    ? [buildTrendTooltipLine('收支', trendColors.收支, item.other)]
-    : [
-        buildTrendTooltipLine('支出', trendColors.支出, item.expense),
-        buildTrendTooltipLine('收入', trendColors.收入, item.income),
-      ]
-  return [
-    `<div style="font-weight:650;margin-bottom:5px;">${escapeHtml(item.fullPeriod)}</div>`,
-    ...lines,
-  ].join('')
-}
-
-function buildTrendTooltipLine(label: string, color: string, value: number | null | undefined) {
-  return `<div><span style="display:inline-block;width:7px;height:7px;background:${color};margin-right:6px;"></span>${label} ${formatMoney(value)}</div>`
-}
-
-async function handleTrendChartClick(params: unknown) {
-  const point = params as { componentType?: string; seriesName?: string; dataIndex?: number }
-  if (point.componentType !== 'series') return
-  const dataIndex = Number(point.dataIndex)
-  const item = trendItems.value[dataIndex]
-  if (!item) return
-
-  const direction = String(point.seriesName || '').trim() as FreebillStandardDirection
-  if (!['支出', '收入', '收支'].includes(direction)) return
-  const periodStart = parseTrendPeriodStart(item.month)
-  const periodEnd = parseTrendPeriodEnd(item.month)
+async function showTrendPeriodRecords(period: string, direction: FreebillStandardDirection) {
+  const periodStart = parseTrendPeriodStart(period)
+  const periodEnd = parseTrendPeriodEnd(period)
   if (!periodStart || !periodEnd) return
 
   const detailProgram = upsertFreebillDateRangeRule(
@@ -2213,21 +1929,12 @@ async function handleTrendChartClick(params: unknown) {
     { dimension: 'standard_direction', value: direction },
   ]
   const branch = createCategoryBranchRef(path, undefined, {
-    label: `${item.fullPeriod} / ${trendStandardNature.value} / ${direction}`,
+    label: `${formatTrendPeriod(period, trendGranularity.value)} / ${trendStandardNature.value} / ${direction}`,
     detailProgram,
-    detailKey: [trendGranularity.value, item.month, trendStandardNature.value, direction].join(':'),
+    detailKey: [trendGranularity.value, period, trendStandardNature.value, direction].join(':'),
   })
   selectedCategoryBranch.value = branch
   await loadCategoryBranchRecords(branch, 1, true)
-}
-
-function escapeHtml(value: string) {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#039;')
 }
 
 function syncTrendGranularityToProgramRange() {
@@ -2430,9 +2137,7 @@ function barWidth(value: number | null | undefined, maxValue: number) {
   return `${Math.max(4, Math.min(100, Math.round((numberValue / maxValue) * 100)))}%`
 }
 
-watch(trendItems, () => {
-  void updateTrendChart()
-})
+defineExpose({ trend, changeTrendGranularity, changeTrendStandardNature, handleTrendWheel, showTrendPeriodRecords })
 
 watch(categoryTreeItems, (items) => {
   const next = new Set(expandedCategoryKeys.value)
@@ -2475,12 +2180,12 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  workspaceLifetime.abort()
   document.removeEventListener('mousedown', handleGlobalMouseDown)
   document.removeEventListener('keydown', handleGlobalKeydown)
   if (trendZoomTimer !== undefined) {
     window.clearTimeout(trendZoomTimer)
   }
-  disposeTrendChart()
 })
 </script>
 
@@ -2879,56 +2584,7 @@ onUnmounted(() => {
     </FreebillProgramBar>
 
     <main class="analytics-layout">
-      <section class="trend-panel">
-        <div class="panel-title trend-title">
-          <div class="panel-heading">
-            <h2>收支趋势</h2>
-            <span>{{ trendItems.length }} {{ trendUnitLabel }}</span>
-          </div>
-          <div class="trend-actions">
-            <el-select
-              v-model="trendStandardNature"
-              class="trend-nature-select"
-              size="small"
-              @change="changeTrendStandardNature"
-            >
-              <el-option
-                v-for="option in TREND_STANDARD_NATURE_OPTIONS"
-                :key="option"
-                :label="option"
-                :value="option"
-              />
-            </el-select>
-            <el-radio-group
-              v-model="trendGranularity"
-              class="trend-granularity"
-              size="small"
-              @change="changeTrendGranularity"
-            >
-              <el-radio-button
-                v-for="option in trendGranularityOptions"
-                :key="option.value"
-                :value="option.value"
-              >
-                {{ option.label }}
-              </el-radio-button>
-            </el-radio-group>
-          </div>
-        </div>
-        <div
-          v-if="trendItems.length"
-          class="trend-chart-scroll"
-        >
-          <div
-            ref="trendChartRef"
-            class="trend-chart"
-            :style="trendChartStyle"
-            title="点击柱形查看明细；Ctrl+滚轮缩放时间范围"
-            @wheel="handleTrendWheel"
-          ></div>
-        </div>
-        <el-empty v-else description="暂无趋势数据" />
-      </section>
+      <div ref="trendTarget" class="freebill-trend-host" />
 
       <section class="category-panel">
         <div class="panel-title category-title">
@@ -3739,7 +3395,6 @@ h2 {
   margin-bottom: 12px;
 }
 
-.trend-panel,
 .category-panel,
 .sheet-panel {
   min-width: 0;
@@ -3757,30 +3412,6 @@ h2 {
 .panel-heading {
   min-width: 0;
   gap: 8px;
-}
-
-.trend-title {
-  flex-wrap: wrap;
-}
-
-.trend-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.trend-nature-select {
-  width: 84px;
-  flex-shrink: 0;
-}
-
-.trend-granularity {
-  flex-shrink: 0;
-}
-
-.trend-granularity :deep(.el-radio-button__inner) {
-  padding: 5px 10px;
 }
 
 .category-list {

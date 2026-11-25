@@ -1,0 +1,64 @@
+.note-sheet-settings-dialog {
+  width: min(360px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  box-sizing: border-box;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 10px;
+  background: var(--el-bg-color-overlay, #fff);
+  color: var(--el-text-color-primary, #303133);
+  box-shadow: 0 12px 36px rgb(0 0 0 / 20%);
+  font: 14px/1.4 Inter, 'Segoe UI', sans-serif;
+}
+
+.note-sheet-settings-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.note-sheet-settings-dialog form { display: grid; gap: 16px; padding: 16px; }
+.note-sheet-settings-dialog :is(header, footer) { display: flex; align-items: center; gap: 10px; }
+.note-sheet-settings-dialog header { justify-content: space-between; }
+.note-sheet-settings-dialog header h2 { margin: 0; font-size: 16px; }
+.note-sheet-settings-dialog footer { justify-content: flex-end; }
+.note-sheet-settings-dialog .sheet-settings-fields { display: grid; gap: 12px; }
+.note-sheet-settings-dialog .sheet-settings-field-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 12px;
+}
+
+.note-sheet-settings-dialog :is(button, select, input[type='number']) {
+  min-height: 30px;
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 5px;
+  padding: 4px 8px;
+  background: var(--el-bg-color, #fff);
+  color: inherit;
+  font: inherit;
+}
+
+.note-sheet-settings-dialog button { cursor: pointer; }
+.note-sheet-settings-dialog button:hover { background: var(--el-fill-color-light, #f5f7fa); }
+.note-sheet-settings-dialog .sheet-settings-close { border-color: transparent; font-size: 18px; }
+.note-sheet-settings-dialog button[type='submit'] {
+  border-color: var(--el-color-primary, #1875cb);
+  background: var(--el-color-primary, #1875cb);
+  color: #fff;
+}
+.note-sheet-settings-dialog button[type='submit']:hover { background: var(--el-color-primary-dark-2, #155ea3); }
+
+.note-sheet-settings-dialog .sheet-settings-filter-actions,
+.note-sheet-settings-dialog .sheet-settings-hidden-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.note-sheet-settings-dialog .sheet-settings-filter-actions output { margin-inline-end: auto; }
+.note-sheet-settings-dialog .sheet-settings-pagination-toggle { display: flex; align-items: center; gap: 6px; }
+.note-sheet-settings-dialog input[type='number'] { width: 90px; }
+.note-sheet-settings-dialog .sheet-settings-hidden-actions { margin-top: 6px; }
+.note-sheet-settings-dialog :is(.sheet-settings-column-marker, .sheet-settings-column-action) {
+  color: var(--el-text-color-secondary, #606266);
+  font-size: 12px;
+}

@@ -1,9 +1,16 @@
 [
   "backend/services/web/server.mts",
   "backend/services/web/feature-access.mts",
+  "backend/services/web/pydantic-integer.mts",
   "backend/services/mystia/catalog.mts",
   "backend/services/mystia/http.mts",
+  "backend/services/mystia/assets.mts",
   "backend/services/volcano_princess/catalog.mts",
   "backend/services/volcano_princess/http.mts",
+  "backend/services/reference_data/exchange_rates.mts",
+  "backend/services/reference_data/http.mts",
+  "backend/services/music_tools/http.mts",
+  "backend/services/music_tools/open_scores.mts",
+  "backend/core/freebill/open_score_catalog.json",
   "backend/core/guigubahuang/guide.json"
 ]

@@ -4,9 +4,9 @@ import type { NoteNode } from '../notes';
 import { loadFanxiuNoteHelpers } from './noteAccess';
 
 
-export const getFanxiuChars = () => {
+export const getFanxiuChars = (signal?: AbortSignal) => {
   return loadFanxiuNoteHelpers().then(({ normalizeFanxiuNote }) => (
-    api.get<NoteNode[]>('/fanxiu/chars').then(res => (res.data || []).map(normalizeFanxiuNote))
+    api.get<NoteNode[]>('/fanxiu/chars', { signal }).then(res => (res.data || []).map(normalizeFanxiuNote))
   ));
 };
 
@@ -16,8 +16,8 @@ export const getFanxiuCharDetail = (charName: string) => {
   ));
 };
 
-export const updateFanxiuChar = (charName: string, data: Partial<NoteNode>) => {
+export const updateFanxiuChar = (charName: string, data: Partial<NoteNode>, signal?: AbortSignal) => {
   return loadFanxiuNoteHelpers().then(({ normalizeFanxiuNote, toFanxiuPayload }) => (
-    api.put<NoteNode>(`/fanxiu/chars/${charName}`, toFanxiuPayload(data)).then(res => normalizeFanxiuNote(res.data))
+    api.put<NoteNode>(`/fanxiu/chars/${encodeURIComponent(charName)}`, toFanxiuPayload(data), { signal }).then(res => normalizeFanxiuNote(res.data))
   ));
 };

@@ -1,59 +1,58 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import test, { beforeEach } from 'node:test'
+import test, { afterEach, beforeEach } from 'node:test'
 import { build } from 'esbuild'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import { JSDOM } from 'jsdom'
 
 const dom = new JSDOM('<body><div id="app"></div></body>', { url: 'http://localhost/' })
-for (const key of ['window', 'document', 'Element', 'HTMLElement', 'SVGElement', 'Node', 'localStorage']) globalThis[key] = dom.window[key]
+for (const key of ['window', 'document', 'Element', 'HTMLElement', 'SVGElement', 'Node', 'history', 'location', 'localStorage']) globalThis[key] = dom.window[key]
 globalThis.ResizeObserver = class { observe() {} disconnect() {} }
 globalThis.requestAnimationFrame = () => 0
 globalThis.cancelAnimationFrame = () => {}
 dom.window.HTMLElement.prototype.scrollIntoView = function () {}
 const { nextTick } = await import('vue')
 const { createPinia, setActivePinia } = await import('pinia')
-const { createApp } = await import('vue')
+const { act: reactAct, createElement } = await import('react')
+const { createRoot } = await import('react-dom/client')
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const resolvePackage = createRequire(import.meta.url).resolve
 const base = path.join(frontend, 'src/standard/library/library')
 const mocks = {
   api: `export const mock = { states: new Map(), user: 1, fail: false, calls: [], mounts: 0, unmounts: 0 };
-    export default {async get(url){mock.calls.push({url}); throw new Error('workspace GET must not be used')},
+    export default {async get(url,options){mock.calls.push({url}); if(mock.get) return mock.get(url,options); throw new Error('workspace GET must not be used')},
       async post(url,tab){mock.calls.push({url,tab}); if(mock.fail) throw new Error('offline');
         if(url !== '/reader-workspace/resources') throw new Error('workspace POST must not be used');
         if(mock.waitForIdentity) await mock.waitForIdentity;
         return {data:{...tab,publicId:tab.kind==='pdf'?Number(tab.id):100}}}};`,
-  user: `import {defineStore} from 'pinia'; import {ref,computed} from 'vue'; export const useUserStore=defineStore('test-user',()=>{const user=ref({id:1}); const authenticated=ref(false); const isAuthenticated=computed(()=>authenticated.value || !!user.value); return {user,isAuthenticated,authenticated}})`,
-  router: `import {reactive} from 'vue'; export const route=reactive({query:{},meta:{supportsContentOnly:true}});export const useRoute=()=>route;export const useRouter=()=>({resolve:()=>({href:'/reader'})})`,
+  user: `import {defineStore} from 'pinia'; import {ref,computed} from 'vue'; export const accountSessionKey=Symbol('account'); export const useUserStore=defineStore('test-user',()=>{const user=ref({id:1}); const authenticated=ref(false); const isAuthenticated=computed(()=>authenticated.value || !!user.value); return {user,isAuthenticated,authenticated}})`,
   element: `import {defineComponent,h,ref} from 'vue'; export const ElDialog=defineComponent({props:['modelValue'],emits:['update:modelValue'],setup(p,{slots,emit}){const once=ref(false);return()=>{if(p.modelValue)once.value=true;return h('div',{style:{display:p.modelValue?'':'none'}},once.value?[slots.header?.(),slots.default?.(),h('button',{'data-close-dialog':'',onClick:()=>emit('update:modelValue',false)},'close')]:[])}}}); export const ElMenu=ElDialog, ElMenuItem=ElDialog, ElSubMenu=ElDialog;`,
   shelf: `import {h} from 'vue'; export default {render:()=>h('input',{'data-shelf-search':'',placeholder:'搜索图书'})}`,
-  library: `import {h} from 'vue'; export default {render:()=>h('div','图书馆')}`,
-  context: `export default {setup(p,{expose}){expose({open(){}});return()=>null}}`,
-  menu: `import {h} from 'vue'; export default {props:['items'],emits:['select'],setup(p,{emit}){
-    const render=items=>items.map(item=>item.children?h('section',{'data-menu':item.id},render(item.children)):h('button',{'data-command':item.id,disabled:item.disabled,onClick:()=>emit('select',item.id)},item.label));
-    return()=>h('header',{class:'workspace-menu'},render(p.items))}}`,
   plugins: `import {defineAsyncComponent,defineComponent,h,ref,onMounted,onUnmounted} from 'vue';
     import {mock} from 'api';
     import {useReaderDock} from '${path.join(base, 'readerWorkspaceContext.ts').replaceAll('\\', '/')}';
     import Layout from '${path.join(base, 'ReaderDockLayout.vue').replaceAll('\\', '/')}';
     const reader=defineComponent({props:['bookId'],setup(p){const query=ref('');const dock=useReaderDock('test',[{id:'toc',title:'目录',icon:'document',position:'left',open:true}]);
       onMounted(()=>mock.mounts++);onUnmounted(()=>mock.unmounts++);
-      return()=>h(Layout,{dock},{default:()=>h('input',{'data-book':p.bookId,value:query.value,onInput:e=>query.value=e.target.value}),toc:()=>h('span',p.bookId),settings:()=>h('div',{'data-settings':p.bookId})})}});
+      return()=>h(Layout,{dock},{default:()=>h('input',{'data-book':p.bookId,value:query.value,onInput:e=>query.value=e.target.value}),toc:()=>h('span',p.bookId)})}});
     const plugin={component:reader,props:tab=>({bookId:tab.id})}; export const readerPlugins={pdf:plugin,ebook:plugin,skill:{...plugin,component:defineAsyncComponent(()=>new Promise(resolve=>{mock.resolveReader=()=>resolve(reader)}))}};`,
 }
 const compiled = await build({
-  stdin: { contents: `export {route} from 'vue-router'; export {default as Workspace} from './src/standard/library/library/ReaderWorkspace.vue'; export {useReaderWorkspace} from './src/standard/library/library/useReaderWorkspace.ts'; export {useUserStore} from '@/store/userStore'; export {mock} from 'api';`, resolveDir: frontend },
+  stdin: { contents: `export {ReaderWorkspace as Workspace} from './src/standard/library/library/ReaderWorkspace.tsx'; export {useReaderWorkspace} from './src/standard/library/library/useReaderWorkspace.ts'; export {useUserStore} from '@/store/userStore'; export {mock} from 'api';`, resolveDir: frontend },
   bundle: true, write: false, format: 'esm', platform: 'node',
   loader: { '.png': 'dataurl' },
   plugins: [{ name: 'workspace-test', setup(builder) {
-    builder.onResolve({ filter: /\/WorkspaceMenu\.vue$/ }, () => ({ namespace: 'mock', path: 'menu' }))
     builder.onResolve({ filter: /^(vue|pinia)$/ }, args => ({ path: pathToFileURL(path.join(frontend, args.path === 'vue' ? 'node_modules/vue/index.mjs' : 'node_modules/pinia/dist/pinia.mjs')).href, external: true }))
-    builder.onResolve({ filter: /^(api|@\/api|@\/store\/userStore|vue-router|element-plus)$/ }, args => ({ namespace: 'mock', path: ({ api:'api', '@/api':'api', '@/store/userStore':'user', 'vue-router':'router', 'element-plus':'element' })[args.path] }))
-    builder.onResolve({ filter: /(?:readerPlugins|BookshelfView\.vue|ReaderContextMenu\.vue)$/ }, args => ({ namespace: 'mock', path: args.path.includes('BookshelfView') ? 'shelf' : args.path.includes('readerPlugins') ? 'plugins' : 'context' }))
-    builder.onResolve({ filter: /^@\// }, args => ({ path: path.join(frontend, 'src', args.path.slice(2)) + (path.extname(args.path) ? '' : '.ts') }))
+    builder.onResolve({ filter: /^(react|react-dom(?:\/client)?|vue-router)$/ }, args => ({ path: pathToFileURL(resolvePackage(args.path)).href, external: true }))
+    builder.onResolve({ filter: /^(api|@\/api|@\/store\/userStore|element-plus)$/ }, args => ({ namespace: 'mock', path: ({ api:'api', '@/api':'api', '@/store/userStore':'user', 'element-plus':'element' })[args.path] }))
+    builder.onResolve({ filter: /(?:readerPlugins|BookshelfView\.vue)$/ }, args => ({ namespace: 'mock', path: args.path.includes('BookshelfView') ? 'shelf' : 'plugins' }))
     builder.onResolve({ filter: /\.css$/ }, args => ({ path: args.path, namespace: 'css' }))
+    builder.onResolve({ filter: /^@\// }, args => ({ path: path.join(frontend, 'src', args.path.slice(2)) + (path.extname(args.path) ? '' : '.ts') }))
+    builder.onResolve({ filter: /^@lingnet\// }, args => ({ path: path.resolve(frontend, '../../lingnet/lingnet/web', args.path.slice(9)) + (path.extname(args.path) ? '' : '.ts') }))
+    builder.onResolve({ filter: /^element-plus\/.*\/style\/css$/ }, args => ({ path: args.path, namespace: 'css' }))
     builder.onLoad({ filter: /.*/, namespace: 'css' }, () => ({ contents: '' }))
     builder.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: mocks[args.path], resolveDir: frontend, loader: 'ts' }))
     builder.onLoad({ filter: /\.vue$/ }, async ({ path: filename }) => {
@@ -63,10 +62,57 @@ const compiled = await build({
     })
   } }],
 })
-const { Workspace, useReaderWorkspace, useUserStore, mock, route } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
-const settle = async () => { await nextTick(); await new Promise(resolve => setTimeout(resolve, 0)); await nextTick() }
+const { Workspace, useReaderWorkspace, useUserStore, mock } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
+async function act(callback) {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  try { await reactAct(callback) }
+  finally { globalThis.IS_REACT_ACT_ENVIRONMENT = false }
+}
+const settle = () => act(async () => { await nextTick(); await new Promise(resolve => setTimeout(resolve, 0)); await nextTick() })
 
-beforeEach(() => { localStorage.clear(); mock.calls.length = 0; mock.mounts = 0; mock.unmounts = 0; mock.fail = false; mock.waitForIdentity = undefined })
+let unmountWorkspace
+afterEach(() => { unmountWorkspace?.(); unmountWorkspace = undefined })
+
+async function mountWorkspace() {
+  const root = createRoot(document.getElementById('app'))
+  let mounted = true
+  unmountWorkspace = () => { if (mounted) { root.unmount(); mounted = false } }
+  let generation = 0
+  const listeners = new Set()
+  const account = {
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
+    getGeneration: () => generation,
+  }
+  const navigation = { replace() {}, push() {}, resolve: target => target }
+  async function setUi(ui, query = {}) {
+    query = { ui, ...query }
+    const route = { path: '/reader', fullPath: `/reader?${new URLSearchParams(query)}`, query, params: {}, hash: '' }
+    await act(async () => root.render(createElement(Workspace, { account, route, navigation })))
+    await settle()
+  }
+  await setUi('1')
+  const container = document.getElementById('app')
+  assert.ok(container.querySelector('.workspace-menu'), container.textContent)
+  return { setUi, unmount: unmountWorkspace, changeAccount: () => {
+    generation++
+    for (const listener of listeners) listener()
+  } }
+}
+
+async function menuCommand(menu, command, submenu) {
+  document.querySelector(`[data-menu="${menu}"] > button`).click()
+  await settle()
+  if (submenu) {
+    document.querySelector(`[data-menu="${submenu}"] > button`).click()
+    await settle()
+  }
+  const button = document.querySelector(`[data-command="${command}"]`)
+  assert.ok(button, command)
+  button.click()
+  await settle()
+}
+
+beforeEach(() => { localStorage.clear(); mock.calls.length = 0; mock.mounts = 0; mock.unmounts = 0; mock.fail = false; mock.waitForIdentity = undefined; mock.get = undefined })
 const savedWorkspace = (owner = 1) => JSON.parse(localStorage.getItem(`codeyun.reader-workspace:${owner}`))
 
 test('library entry retains the active reader or settings and defaults to shelf only for empty workspaces', async () => {
@@ -102,23 +148,18 @@ test('library entry while identity is pending waits for the saved account tab', 
 })
 
 test('workspace preserves reader instances across tab switches and hiding, restores local tabs and isolates accounts', async () => {
-  const pinia = createPinia()
-  setActivePinia(pinia)
-  const app = createApp(Workspace, { standalone: false })
-  app.use(pinia)
-  app.directive('context-menu', {})
-  app.mount('#app')
+  const app = await mountWorkspace()
   const workspace = useReaderWorkspace()
   await workspace.open({kind:'ebook',id:'a',title:'A'})
   await settle()
   const input = document.querySelector('[data-book="a"]')
   assert.ok(input)
   const savedLayout=JSON.stringify(workspace.dock.state.value)
-  route.query.ui='0';await settle()
-  assert.equal(document.querySelector('.workspace-menu').style.display,'none')
+  await app.setUi('0')
+  assert.equal(document.querySelector('.workspace-menu').hidden, true)
   assert.equal(document.querySelector('.dock-region').style.display,'none')
   assert.equal(document.querySelector('[data-book="a"]'),input)
-  route.query.ui='1';await settle()
+  await app.setUi('1')
   assert.equal(JSON.stringify(workspace.dock.state.value),savedLayout)
   assert.equal(document.querySelector('[data-book="a"]'),input)
   const windowMenu = document.querySelector('[data-menu="window"]')
@@ -126,19 +167,15 @@ test('workspace preserves reader instances across tab switches and hiding, resto
   assert.equal(windowMenu.querySelector('[data-command="close-tools"]'), null)
   const opened = []
   window.open = (...args) => opened.push(args)
-  windowMenu.querySelector('[data-command="open-standalone"]').click()
-  assert.deepEqual(opened, [['/reader?ui=1', '_blank', 'noopener,noreferrer']])
+  await menuCommand('window', 'open-standalone')
+  assert.deepEqual(opened, [['/reader?id=100&ui=1', '_blank', 'noopener,noreferrer']])
   assert.equal(workspace.state.active, 'ebook:a')
   assert.equal(document.querySelector('[data-menu="view"]'), null)
-  const regionCommand = windowMenu.querySelector('[data-command="layout:region:left"]')
-  assert.ok(regionCommand, 'region controls belong to the window menu')
   const wasVisible = workspace.dock.state.value.regions.left.visible
-  regionCommand.click()
-  await settle()
+  await menuCommand('window', 'layout:region:left', 'layout-regions')
   assert.equal(workspace.dock.state.value.regions.left.visible, !wasVisible)
   workspace.dock.move('toc', 'bottom')
-  windowMenu.querySelector('[data-command="layout:reset"]').click()
-  await settle()
+  await menuCommand('window', 'layout:reset')
   assert.equal(workspace.dock.state.value.regions.left.visible, true)
   assert.equal(workspace.dock.position('toc'), 'left')
   const center = input.closest('main.reader-content')
@@ -202,12 +239,7 @@ test('idle readers unload after thirty minutes while their tabs remain available
   mock.states.clear()
   mock.user = 1
   mock.fail = false
-  const pinia = createPinia()
-  const mountedApp = createApp(Workspace, { standalone: false })
-  mountedApp.use(pinia)
-  setActivePinia(pinia)
-  mountedApp.directive('context-menu', {})
-  mountedApp.mount('#app')
+  const mountedApp = await mountWorkspace()
   t.after(() => mountedApp.unmount())
   const store = useReaderWorkspace()
   await store.open({kind:'ebook',id:'idle-a',title:'A'})
@@ -227,16 +259,11 @@ test('idle readers unload after thirty minutes while their tabs remain available
   await settle()
   assert.ok(document.querySelector('[data-book="idle-a"]'))
   assert.notEqual(document.querySelector('[data-book="idle-a"]'), original)
-  store.visible = false
-  await settle()
   t.mock.timers.tick(30 * 60 * 1000)
   await settle()
-  assert.equal(document.querySelectorAll('[data-book]').length, 0)
+  assert.equal(document.querySelectorAll('[data-book]').length, 1)
   assert.equal(store.state.tabs.length, 2)
-  store.visible = true
-  await settle()
-  assert.ok(document.querySelector('[data-book="idle-a"]'))
-  assert.equal(document.querySelector('[data-book="idle-b"]'), null, 'only the selected shortcut reloads')
+  assert.equal(document.querySelector('[data-book="idle-b"]'), null)
 })
 
 
@@ -274,10 +301,7 @@ test('offline tabs, order, titles and layout survive reload without workspace ne
 
 test('bookshelf is a singleton functional tab and preserves browsing while switching books', async () => {
   mock.states.clear(); mock.calls.length = 0; mock.user = 1; mock.fail = false
-  const pinia = createPinia()
-  setActivePinia(pinia)
-  const app = createApp(Workspace, { standalone: true })
-  app.use(pinia); app.directive('context-menu', {}); app.mount('#app')
+  const app = await mountWorkspace()
   try {
     const store = useReaderWorkspace()
     await store.initialize()
@@ -330,8 +354,7 @@ test('bookshelf is a singleton functional tab and preserves browsing while switc
 
 test('cold reader load retains themed dock and tabs until the module is ready', async () => {
   mock.states.clear(); mock.user = 1; mock.fail = false
-  const pinia = createPinia(); setActivePinia(pinia)
-  const app = createApp(Workspace, {standalone:true}); app.use(pinia); app.directive('context-menu', {}); app.mount('#app')
+  const app = await mountWorkspace()
   try {
     const store = useReaderWorkspace()
     await store.open({kind:'skill',id:'cold',title:'延迟加载'})
@@ -351,19 +374,19 @@ test('cold reader load retains themed dock and tabs until the module is ready', 
 
 test('settings opens as a central functional tab from the menu and closes cleanly', async () => {
   mock.states.clear(); mock.user = 1; mock.fail = false
-  const pinia = createPinia(); setActivePinia(pinia)
-  const app = createApp(Workspace, {standalone:true}); app.use(pinia); app.directive('context-menu', {}); app.mount('#app')
+  const app = await mountWorkspace()
   try {
     const store = useReaderWorkspace()
     await store.open({kind:'ebook',id:'s1',title:'S1'})
     await settle()
     assert.equal(store.settingsActive, false)
-    document.querySelector('[data-command="open-settings"]').click()
-    await settle()
+    await menuCommand('settings', 'open-settings')
     assert.equal(store.settingsActive, true)
     const selected = document.querySelector('[role="tab"][aria-selected="true"]')
     assert.equal(selected.textContent.trim(), '设置')
-    assert.equal(document.querySelector('[data-settings="s1"]').closest('.reader-settings-content').style.display, '')
+    const settings = document.querySelector('[data-book="s1"]').closest('.dock-workspace').querySelector('.reader-settings-content')
+    assert.equal(settings.style.display, '')
+    assert.equal(settings.querySelector('select').options.length, 4)
     assert.equal(document.querySelector('[data-book="s1"]').closest('.reader-document-content').style.display, 'none')
     await store.activateTab('ebook:s1'); await settle()
     assert.equal(store.settingsActive, false)
@@ -429,6 +452,33 @@ test('late resource numbering cannot reopen closed tabs or leak into another acc
   finish(); await switching
   assert.deepEqual(store.state.tabs, [])
   assert.equal(savedWorkspace().tabs[0].publicId, undefined)
+})
+
+test('a reader deep link opened before identity loads ignores the previous session response', async () => {
+  const app = await mountWorkspace()
+  const store = useReaderWorkspace()
+  const user = useUserStore()
+  user.user = null
+  user.authenticated = true
+  const requests = []
+  mock.get = (url, { signal }) => new Promise(resolve => requests.push({ url, signal, resolve }))
+  await app.setUi('1', { id: '42' })
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].url, '/reader-workspace/resources/42')
+  await act(async () => {
+    app.changeAccount()
+    user.user = { id: 2 }
+  })
+  assert.equal(requests.length, 2)
+  assert.equal(requests[0].signal.aborted, true)
+  requests[0].resolve({ data: { kind: 'ebook', id: 'previous-account', publicId: 42 } })
+  await settle()
+  assert.deepEqual(store.state.tabs, [])
+  assert.equal(document.querySelector('[data-book="previous-account"]'), null)
+  requests[1].resolve({ data: { kind: 'ebook', id: 'current-account', publicId: 42 } })
+  await settle()
+  assert.deepEqual(store.state.tabs.map(tab => tab.id), ['current-account'])
+  assert.ok(document.querySelector('[data-book="current-account"]'))
 })
 
 

@@ -202,7 +202,8 @@
   margin: 16px 20px;
 }
 
-.activity-list-error {
+.activity-list-error,
+.activity-note-editor [role="alert"] {
   color: #b42318;
 }
 

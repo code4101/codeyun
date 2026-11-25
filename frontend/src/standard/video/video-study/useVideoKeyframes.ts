@@ -1,50 +1,90 @@
-import { onScopeDispose, reactive, ref, watch, type Ref } from 'vue'
+import { useEffect, useRef, useState } from 'react'
 import api from '@/api'
-export type Keyframe = { id: string; time: number; subtitle: string; sentence_start: number | null; note: string; image_url: string }
-/** One owner/video catalog shared by the player and transcript. */
-export function useVideoKeyframes(videoId: Ref<string>, media: Ref<HTMLVideoElement | undefined>) {
-const items = ref<Keyframe[]>([]), busy = ref(false), error = ref('')
-const canCapture = ref(false), saved = ref(false)
-let feedbackTimer: ReturnType<typeof setTimeout> | undefined
-onScopeDispose(() => clearTimeout(feedbackTimer))
-watch(() => media.value, (video, _, cleanup) => {
- const update = () => { canCapture.value = Boolean(video && video.readyState >= 2) }
- update(); video?.addEventListener('loadeddata', update); video?.addEventListener('emptied', update)
- cleanup(() => { video?.removeEventListener('loadeddata', update); video?.removeEventListener('emptied', update) })
-}, { immediate: true })
-let generation = 0
-watch(() => videoId.value, async id => {
- const request = ++generation; items.value = []; error.value = ''; saved.value = false; clearTimeout(feedbackTimer)
- try { const { data } = await api.get(`/video-study/${id}/keyframes`); if (request === generation) items.value = data.items }
- catch { if (request === generation) error.value = '关键画面加载失败，请重试' }
-}, { immediate: true })
-async function save() {
- const video = media.value
- if (busy.value || !video || video.readyState < 2) return
- busy.value = true; error.value = ''; saved.value = false; clearTimeout(feedbackTimer)
- const id = videoId.value, request = generation
- try {
-  const time = video.currentTime
-  const canvas = document.createElement('canvas')
-  const ratio = Math.min(1, 1280 / video.videoWidth)
-  canvas.width = Math.round(video.videoWidth * ratio); canvas.height = Math.round(video.videoHeight * ratio)
-  canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height)
-  const image = canvas.toDataURL('image/jpeg', .85)
-  const { data } = await api.post(`/video-study/${id}/keyframes`, { action: 'create', time, image })
-  if (request === generation) { items.value = data.items; saved.value = true; feedbackTimer = setTimeout(() => { saved.value = false }, 1600) }
- } catch (e: any) { if (request === generation) error.value = e.name === 'SecurityError' ? '当前视频来源不允许截图，请切换可用的视频来源' : e.response?.data?.detail || '保存失败，请重试' }
- finally { busy.value = false }
-}
-async function change(frame: Keyframe, action: 'update' | 'delete') {
- if (busy.value) return
- const request = generation; busy.value = true; error.value = ''
- try {
-  const { data } = await api.post(`/video-study/${videoId.value}/keyframes`, { action, frame_id: frame.id, note: frame.note })
-  if (request === generation) items.value = data.items
- } catch (e: any) { if (request === generation) error.value = e.response?.data?.detail || '操作失败，请重试' }
- finally { busy.value = false }
-}
+import { studyEndpoint, videoStudyError, type Keyframe } from './studyVideoTypes'
 
-return reactive({ items, busy, error, canCapture, saved, save, change })
+/** One video catalog shared by the React player and the transcript tool. */
+export function useVideoKeyframes(id: string, media: HTMLVideoElement | undefined) {
+  const [items, setItems] = useState<Keyframe[]>([])
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [canCapture, setCanCapture] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const lifetime = useRef<AbortController>(undefined)
+  const mutation = useRef(false)
+  const revision = useRef(0)
+  const feedbackTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const endpoint = `${studyEndpoint(id)}/keyframes`
+
+  useEffect(() => {
+    const update = () => setCanCapture(Boolean(media && media.readyState >= 2))
+    update()
+    media?.addEventListener('loadeddata', update)
+    media?.addEventListener('emptied', update)
+    return () => {
+      media?.removeEventListener('loadeddata', update)
+      media?.removeEventListener('emptied', update)
+    }
+  }, [media])
+
+  useEffect(() => {
+    const request = new AbortController()
+    lifetime.current = request
+    const { signal } = request
+    const requestedRevision = revision.current
+    void api.get<{ items: Keyframe[] }>(endpoint, { signal }).then(({ data }) => {
+      if (!signal.aborted && requestedRevision === revision.current) setItems(data.items)
+    }, () => {
+      if (!signal.aborted && requestedRevision === revision.current) setError('关键画面加载失败，请重试')
+    })
+    return () => { request.abort(); clearTimeout(feedbackTimer.current) }
+  }, [endpoint])
+
+  async function write(payload: () => object, isCapture: boolean) {
+    const signal = lifetime.current?.signal
+    if (!signal || signal.aborted || mutation.current) return
+    mutation.current = true
+    setBusy(true)
+    setError('')
+    if (isCapture) {
+      setSaved(false)
+      clearTimeout(feedbackTimer.current)
+    }
+    try {
+      const { data } = await api.post<{ items: Keyframe[] }>(endpoint, payload(), { signal })
+      if (signal.aborted) return
+      revision.current += 1
+      setItems(data.items)
+      if (isCapture) {
+        setSaved(true)
+        feedbackTimer.current = setTimeout(() => setSaved(false), 1600)
+      }
+    } catch (cause) {
+      if (!signal.aborted) {
+        setError(cause instanceof Error && cause.name === 'SecurityError'
+          ? '当前视频来源不允许截图，请切换可用的视频来源'
+          : videoStudyError(cause, isCapture ? '保存失败，请重试' : '操作失败，请重试'))
+      }
+    } finally {
+      mutation.current = false
+      if (!signal.aborted) setBusy(false)
+    }
+  }
+
+  async function save() {
+    if (!media || media.readyState < 2 || media.videoWidth <= 0) return
+    await write(() => {
+      const canvas = document.createElement('canvas')
+      const ratio = Math.min(1, 1280 / media.videoWidth)
+      canvas.width = Math.round(media.videoWidth * ratio)
+      canvas.height = Math.round(media.videoHeight * ratio)
+      canvas.getContext('2d')!.drawImage(media, 0, 0, canvas.width, canvas.height)
+      return { action: 'create', time: media.currentTime, image: canvas.toDataURL('image/jpeg', .85) }
+    }, true)
+  }
+
+  function remove(frame: Keyframe) {
+    return write(() => ({ action: 'delete', frame_id: frame.id, note: frame.note }), false)
+  }
+
+  return { items, busy, error, canCapture, saved, save, remove }
 }
-export type VideoKeyframes = ReturnType<typeof useVideoKeyframes>

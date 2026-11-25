@@ -1,7 +1,7 @@
 <template>
   <BookReaderSurface class="pdf-resource-page library-reader-theme-dialog" :class="libraryReaderThemeClass" v-loading="loading">
     <template #header>
-    <header class="pdf-toolbar reader-window-heading" v-context-menu="($event: MouseEvent) => contextMenu?.open($event)">
+    <header class="pdf-toolbar reader-window-heading" v-context-menu="openContextMenu">
       <div class="pdf-toolbar-left">
         <div class="pdf-title" :title="documentDetail?.title || ''">
           {{ documentDetail?.title || errorText || 'PDF' }}
@@ -12,7 +12,7 @@
     </header>
     </template>
 
-    <ReaderLayout @context-menu="contextMenu?.open($event)" :dock="dock" @resized="refreshReaderLayout">
+    <ReaderLayout @context-menu="openContextMenu" :dock="dock" @resized="refreshReaderLayout">
       <template #toc>
         <ReaderNavigationPanel v-if="documentDetail">
           <PdfOutlinePanel
@@ -81,7 +81,7 @@
         class="pdf-stage"
         tabindex="0"
         @wheel="handleStageWheel"
-        v-context-menu="($event: MouseEvent) => (contextMenu?.open($event))"
+        v-context-menu="openContextMenu"
       >
       <HorizontalToolbar class="pdf-content-toolbar" aria-label="阅读工具" :class="{ 'details-open': mobileToolsOpen }">
         <div class="reader-view-tabs" role="tablist" aria-label="阅读方式">
@@ -239,7 +239,6 @@
       </section>
       </template>
       <template #qa><ReaderQaPanel v-if="documentDetail" resource-type="pdf" :resource-id="String(documentDetail.id)" :book-title="documentDetail.title" :page="currentPage" @navigate="source => source.page && goToPage(source.page)" /></template>
-      <template #settings><ReaderSettingsPanel /></template>
       <template #notes="{ active }"><ReaderNotesPanel v-if="documentDetail" resource-type="pdf" :resource-id="String(documentDetail.id)" :book-title="documentDetail.title" :chapter-id="notesChapterId" :items="notesTree" :active="active" /></template>
       <template #outline>
         <ReaderNavigationPanel>
@@ -248,7 +247,6 @@
         </ReaderNavigationPanel>
       </template>
     </ReaderLayout>
-    <ReaderContextMenu ref="contextMenu" :crop-controls="readingView === 'pdf'" :crop-enabled="cropEnabled" @crop="togglePageCrop" />
 
     <el-dialog v-model="shareDialogVisible" title="分享 PDF" width="420px">
       <div v-loading="shareLoading" class="share-panel">
@@ -273,8 +271,7 @@ import { useReaderDock as useDockLayout, readerTabContext } from '../library/rea
 import { inject } from 'vue'
 const workspaceTab = inject(readerTabContext, null)
 import { pdfDockTools } from '../library/readerDockTools'
-import ReaderSettingsPanel from '../../../features/reader/ReaderSettingsPanel.vue'
-import ReaderContextMenu from '../library/ReaderContextMenu.vue'
+import { useReaderContextMenu } from '../library/useReaderContextMenu'
 import ReaderTocTree from '../library/ReaderTocTree.vue'
 import ReaderNavigationPanel from '../library/ReaderNavigationPanel.vue'
 import { libraryReaderThemeClass } from '@/features/reader/readerTheme'
@@ -391,7 +388,9 @@ const pageCount = ref(0);
 const zoom = ref('page-width');
 const renderedZoomPercent = ref(100);
 const dock = useDockLayout('codeyun.reader.dock.pdf.v1', pdfDockTools);
-const contextMenu = ref<InstanceType<typeof ReaderContextMenu>>();
+const openContextMenu = useReaderContextMenu(() => ({
+  crop: readingView.value === 'pdf' ? { enabled: cropEnabled.value, toggle: togglePageCrop } : undefined,
+}));
 const textStats = ref<{characters:number; recognized_pages:number} | null>(null);
 const textStatsError = ref('');
 let textStatsVersion = 0;

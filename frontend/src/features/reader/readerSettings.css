@@ -1,0 +1,14 @@
+.reader-settings { padding: 8px; overflow: auto; height: 100%; box-sizing: border-box; font-size: 12px; color: var(--reader-text); }
+.reader-settings > input { box-sizing: border-box; width: 100%; margin-bottom: 10px; padding: 6px 8px; border: 1px solid var(--reader-border, #aaa); border-radius: 4px; font: inherit; background: var(--reader-content); color: inherit; }
+.reader-settings .settings-branch { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.reader-settings .settings-branch details { border-bottom: 1px solid var(--reader-border, #ccc); padding-bottom: 8px; }
+.reader-settings .settings-branch summary { cursor: pointer; font-weight: 600; padding: 5px 0; }
+.reader-settings details > .settings-branch { padding: 4px 0 0 8px; }
+.reader-settings .setting { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.reader-settings .setting > span { min-width: 0; overflow-wrap: anywhere; }
+.reader-settings .settings-branch :is(.description, small) { display: block; font-size: 11px; opacity: .7; margin: 3px 0; line-height: 1.5; }
+.reader-settings .settings-branch :is(input, select, button) { font: inherit; color: inherit; accent-color: var(--reader-accent, #397078); }
+.reader-settings .settings-branch :is(input[type=number], select, .action) { background: var(--reader-content, transparent); border: 1px solid var(--reader-border, #aaa); border-radius: 4px; padding: 4px; }
+.reader-settings .settings-branch input[type=number] { width: 64px; }
+.reader-settings .settings-branch select { max-width: 105px; }
+.reader-settings .action { cursor: pointer; align-self: flex-start; }

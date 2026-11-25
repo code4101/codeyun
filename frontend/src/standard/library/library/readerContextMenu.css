@@ -1,0 +1,37 @@
+.reader-context-menu, .reader-context-submenu {
+  z-index: 10000;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 95px;
+  max-width: calc(100vw - 8px);
+  margin: 0;
+  padding: 4px 0;
+  border: 1px solid var(--reader-border);
+  border-radius: 5px;
+  background: var(--reader-surface);
+  box-shadow: 0 4px 18px #0002;
+  list-style: none;
+}
+.reader-context-menu { position: fixed; }
+.reader-context-menu li { position: relative; }
+.reader-context-submenu { position: absolute; max-height: calc(100vh - 8px); overflow: auto; }
+.reader-context-menu button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.reader-context-menu button:is(:hover, [aria-expanded=true]):enabled { background: var(--reader-hover); }
+.reader-context-menu button[aria-checked=true] { color: var(--reader-active-text); }
+.reader-context-menu button:focus-visible { outline: 2px solid var(--reader-active-text); outline-offset: -2px; }
+.reader-context-menu button:disabled { opacity: .45; cursor: default; }

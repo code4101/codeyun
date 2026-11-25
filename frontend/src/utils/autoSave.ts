@@ -22,6 +22,7 @@ export interface AutoSaveOptions<T> {
   equals: (left: T, right: T) => boolean;
   save: (snapshot: T) => Promise<T | void | null>;
   storageKey?: () => string | null;
+  beforePageHideSave?: () => void;
   saveOnPageHide?: (snapshot: T, baselineSnapshot: T | null) => void;
   onError?: (error: unknown) => void;
 }
@@ -377,6 +378,7 @@ export const createAutoSave = <T>(options: AutoSaveOptions<T>, listener: AutoSav
   };
 
   const handlePageHide = () => {
+    options.beforePageHideSave?.();
     persistCurrentDraft();
     if (saveStatus === 'unsaved') {
       if (latestSnapshot) {

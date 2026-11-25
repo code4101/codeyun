@@ -1,9 +1,15 @@
 from concurrent.futures import ThreadPoolExecutor
+import json
+import os
 from pathlib import Path
+from queue import Queue
 import shutil
+from subprocess import PIPE
+from threading import Thread
 import time
 
 import pytest
+import requests
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -191,6 +197,122 @@ def test_node_projection_through_existing_http_route(tmp_path, monkeypatch):
         response = client.get('/api/exchange-rates')
         assert response.headers[header] == 'python'
         assert response.json() == store.snapshot()
+
+
+def test_node_web_reads_exchange_rates_and_defers_refresh_to_fastapi(tmp_path, monkeypatch):
+    from backend.api.routes.reference_data import exchange_rates as api
+    from backend.core.services.launcher import popen_service, run_quiet
+
+    node = shutil.which('node')
+    if node is None:
+        pytest.skip('Node.js 22.18+ is required')
+    version = run_quiet([node, '--version'], capture_output=True, text=True, check=True).stdout.strip()
+    if tuple(map(int, version.removeprefix('v').split('.')[:2])) < (22, 18):
+        pytest.skip('Node.js 22.18+ is required')
+
+    now = [time.time() - 60]
+    fetches = []
+
+    def fetch():
+        fetches.append(now[0])
+        return rows(1 / 8192) + [{'base': 'USD', 'quote': 'GBP', 'rate': 3 / 8192, 'date': '2026-11-16'}]
+
+    store = ExchangeRateStore(tmp_path / 'rates.json', fetch=fetch, clock=lambda: now[0])
+
+    def refresh():
+        try:
+            store.refresh()
+        except ExchangeRateUnavailable:
+            pass
+
+    monkeypatch.setenv('CODEYUN_EXCHANGE_RATES_NODE_ENABLED', '0')
+    monkeypatch.setattr(api, 'exchange_rate_store', lambda: store)
+    monkeypatch.setattr(api, 'get_exchange_rates', store.snapshot)
+    monkeypatch.setattr(api, 'refresh_exchange_rates_if_due', refresh)
+    app = FastAPI()
+    path = '/api/exchange-rates'
+    app.include_router(api.router, prefix=path)
+    entry = Path(__file__).resolve().parents[1] / 'services/web/server.mts'
+    env = {**os.environ, 'CODEYUN_WEB_EXCHANGE': json.dumps({
+        'path': str(store.path), 'refreshSeconds': WEEK, 'retrySeconds': RETRY,
+    })}
+    header = 'X-CodeYun-Exchange-Rates-Projection'
+
+    with popen_service([node, str(entry), '0', '--owned'], stdin=PIPE, stdout=PIPE, env=env,
+                       text=True, encoding='utf-8') as process, requests.Session() as client, TestClient(app) as baseline:
+        try:
+            ready: Queue[str] = Queue(maxsize=1)
+            assert process.stdout is not None
+            Thread(target=lambda: ready.put(process.stdout.readline()), daemon=True).start()
+            endpoint = f'http://127.0.0.1:{json.loads(ready.get(timeout=5))["port"]}{path}'
+            client.trust_env = False
+
+            assert client.get(endpoint, timeout=3).status_code == 503
+            assert not store.path.exists() and fetches == []
+            assert baseline.get(path).status_code == 503
+            assert fetches == [now[0]]
+            fresh = store.path.read_bytes()
+
+            cases = [
+                ('GET', ''), ('GET', '?base=cNy'), ('GET', '?base=EUR'), ('GET', '?base=GBP'),
+                ('GET', '?base=long&base=eur'), ('GET', '?base=eur&base=long'), ('GET', '?base=eur&base'),
+                ('GET', '?base=zZz'), ('GET', '?base=aaa%0A'), ('GET', '?base=%ED%A0%80'),
+                ('GET', '??base=eur'), ('GET', '?%62ase=EUR'),
+                ('POST', '?base=invalid'), ('HEAD', ''), ('OPTIONS', ''),
+            ]
+            for method, query in cases:
+                expected = baseline.request(method, path + query)
+                actual = client.request(method, endpoint + query, timeout=3)
+                assert actual.status_code == expected.status_code, (method, query)
+                assert actual.headers['Content-Type'] == expected.headers['Content-Type']
+                assert actual.headers.get('Allow') == expected.headers.get('Allow')
+                assert expected.headers.get(header) == ('python' if actual.ok else None)
+                assert actual.headers.get(header) == ('typescript' if actual.ok else None)
+                assert actual.headers['X-CodeYun-Web-Runtime'] == 'nodejs'
+                if method == 'HEAD':
+                    assert actual.content == expected.content == b''
+                else:
+                    assert actual.json() == expected.json(), (method, query)
+            assert store.path.read_bytes() == fresh
+
+            for invalid in (b'{broken', b'[]', b' ' * 128_001, fresh.replace(b'"USD": 1.0', b'"USD": true')):
+                store.path.write_bytes(invalid)
+                assert client.get(endpoint, timeout=3).status_code == 503
+                assert store.path.read_bytes() == invalid
+                assert client.get(endpoint + '?base=invalid', timeout=3).status_code == 422
+
+            store.path.write_bytes(fresh)
+            now[0] -= WEEK + 60
+            store.refresh(force=True)
+            now[0] += WEEK + 60
+            expired = store.path.read_bytes()
+
+            def offline():
+                fetches.append(now[0])
+                raise OSError('无法连接报价源')
+
+            store.fetch = offline
+            assert client.get(endpoint, timeout=3).status_code == 503
+            assert client.get(endpoint + '?base=ZZZ', timeout=3).status_code == 503
+            assert store.path.read_bytes() == expired and len(fetches) == 2
+            fallback = baseline.get(path)
+            assert fallback.status_code == 200 and fallback.json()['stale'] is True
+            assert len(fetches) == 3
+
+            backoff = store.path.read_bytes()
+            actual = client.get(endpoint, timeout=3)
+            assert actual.headers[header] == 'typescript'
+            assert actual.json() == baseline.get(path).json() == store.snapshot()
+            assert actual.json()['stale'] is True and actual.json()['last_error'] == '无法连接报价源'
+            assert store.path.read_bytes() == backoff and len(fetches) == 3
+
+            assert process.stdin is not None
+            process.stdin.close()
+            assert process.wait(timeout=5) == 0
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=5)
 
 
 def test_weekly_job_is_managed_and_enabled_by_default():

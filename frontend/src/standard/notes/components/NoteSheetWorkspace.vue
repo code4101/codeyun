@@ -75,6 +75,15 @@ import { useUserStore } from '@/store/userStore'
 import { useSheetExportAccess } from '@/features/sheets/useSheetExportAccess'
 import { markBootPerf, markBootPerfAsync } from '@/utils/bootPerf'
 import { attendanceFeedbackCorrectionExample } from '@/features/attendance/attendanceFeedbackExamples'
+import type {
+  ColumnMarkerStyle,
+  ColumnNoteDisplayMode,
+  RowMarkerNumbering,
+  RowMarkerOrigin,
+  SheetHeightMode,
+  SheetMobileDefaultView,
+  SheetViewSettings,
+} from './sheetViewSettings'
 
 markBootPerf('note-sheet-workspace.module')
 
@@ -96,6 +105,7 @@ const HotTable = defineAsyncComponent(() => markBootPerfAsync('note-sheet-worksp
 }))
 const AttendanceFeedbackHistoryList = defineAsyncComponent(() => import('@/features/attendance/components/AttendanceFeedbackHistoryList.vue'))
 const NoteSheetAccessDialog = defineAsyncComponent(() => import('./NoteSheetAccessDialog.vue'))
+const SheetSettingsDialogHost = defineAsyncComponent(() => import('./SheetSettingsDialogHost.vue'))
 const StandardColorPickerPopover = defineAsyncComponent(() => import('@/features/color-tools/components/StandardColorPickerPopover.vue'))
 
 let attendanceApiPromise: Promise<typeof import('@/api/attendance')> | null = null
@@ -440,14 +450,7 @@ type SheetGridChangeRecord = {
 }
 
 type ColumnDisplayMode = 'wrap' | 'single_line'
-type ColumnMarkerStyle = 'letters' | 'numbers'
-type ColumnMarkerMode = 'none' | 'letters' | 'numbers'
-type RowMarkerNumbering = 'page' | 'global'
-type RowMarkerMode = 'none' | 'page_numbers' | 'global_numbers'
-type RowMarkerOrigin = 'data' | 'sheet' | 'sheet_zero'
-type ColumnNoteDisplayMode = 'none' | 'hover' | 'row'
 type FormulaReferenceOrigin = 'data' | 'sheet' | 'sheet_v2'
-type SheetHeightMode = 'fill' | 'content'
 const DEFAULT_SHEET_HEIGHT_MODE: SheetHeightMode = 'content'
 type SortDirection = 'asc' | 'desc'
 type ColumnWidthMode = 'adaptive' | 'fixed'
@@ -1002,25 +1005,6 @@ const CELL_FORMAT_TYPE_OPTIONS = [
   { label: '富文本', value: 'rich_text' },
 ] as const satisfies readonly { label: string; value: CellFormatType }[]
 
-type SheetMobileDefaultView = 'sheet' | 'lookup'
-
-type SheetViewSettings = {
-  show_row_numbers?: boolean
-  row_marker_numbering?: RowMarkerNumbering
-  row_marker_origin?: RowMarkerOrigin
-  show_column_markers?: boolean
-  column_marker_style?: ColumnMarkerStyle
-  column_note_display?: ColumnNoteDisplayMode
-  height_mode?: SheetHeightMode
-  mobile_default_view?: SheetMobileDefaultView
-  frozen_row_count?: number
-  frozen_column_count?: number
-  pagination?: {
-    enabled?: boolean
-    page_size?: number
-  }
-}
-
 type SheetDocument = {
   schema_version: 1
   columns: string[]
@@ -1452,8 +1436,7 @@ const sheetTitle = ref('未命名表格')
 const sheetVersion = ref<number>(0)
 const sheetWorkbookItems = ref<WorkbookRefItem[]>([])
 const sheetViewportHeight = ref<number | 'auto'>('auto')
-const sheetSettingsDialogVisible = ref(false)
-const sheetSettingsDraft = ref<Required<SheetViewSettings>>(createDefaultSheetViewSettings(getDefaultSheetHeightMode()))
+const sheetSettingsInitialValue = shallowRef<Required<SheetViewSettings> | null>(null)
 const sheetSettingsColumnFilterDraft = ref<Record<string, boolean>>({})
 const sheetAccessDialogVisible = ref(false)
 type DefinedNameScopeKey = 'workbook' | `worksheet:${number}`
@@ -1571,38 +1554,6 @@ const rowDetailDialogStyle = computed(() => (
     ? { '--sheet-row-detail-dialog-height': `${rowDetailDialogSize.value.height}px` }
     : {}
 ))
-const sheetSettingsRowMarkerMode = computed<RowMarkerMode>({
-  get() {
-    if (!sheetSettingsDraft.value.show_row_numbers) {
-      return 'none'
-    }
-    return sheetSettingsDraft.value.row_marker_numbering === 'global' ? 'global_numbers' : 'page_numbers'
-  },
-  set(mode) {
-    if (mode === 'none') {
-      sheetSettingsDraft.value.show_row_numbers = false
-      return
-    }
-    sheetSettingsDraft.value.show_row_numbers = true
-    sheetSettingsDraft.value.row_marker_numbering = mode === 'global_numbers' ? 'global' : 'page'
-  },
-})
-const sheetSettingsColumnMarkerMode = computed<ColumnMarkerMode>({
-  get() {
-    if (!sheetSettingsDraft.value.show_column_markers) {
-      return 'none'
-    }
-    return sheetSettingsDraft.value.column_marker_style
-  },
-  set(mode) {
-    if (mode === 'none') {
-      sheetSettingsDraft.value.show_column_markers = false
-      return
-    }
-    sheetSettingsDraft.value.show_column_markers = true
-    sheetSettingsDraft.value.column_marker_style = mode
-  },
-})
 const sheetSettingsColumnFilterSummary = computed(() => {
   const total = columnHeaders.value.length
   const enabledCount = columnHeaders.value.filter((header) => sheetSettingsColumnFilterDraft.value[header] === true).length
@@ -7548,8 +7499,7 @@ function resetWorkspaceState() {
   studentLookupStudentKey.value = ''
   unfilteredTotalRowCount.value = 0
   pendingDeletedPageRowIndexes.value = []
-  sheetSettingsDialogVisible.value = false
-  sheetSettingsDraft.value = createDefaultSheetViewSettings(getDefaultSheetHeightMode())
+  closeSheetSettings()
   sheetSettingsColumnFilterDraft.value = {}
   columnFilters.value = {}
   closeColumnFilterPopover()
@@ -17795,25 +17745,24 @@ function openSheetSettings() {
     return
   }
 
-  sheetSettingsDraft.value = {
+  sheetSettingsInitialValue.value = {
     ...sheetViewSettings.value,
     pagination: { ...sheetViewSettings.value.pagination },
   }
   sheetSettingsColumnFilterDraft.value = createColumnFilterEnabledDraft()
-  sheetSettingsDialogVisible.value = true
 }
 
 function closeSheetSettings() {
-  sheetSettingsDialogVisible.value = false
+  sheetSettingsInitialValue.value = null
 }
 
-async function applySheetSettings() {
+async function applySheetSettings(draft: SheetViewSettings) {
   if (!ensureCanEditConfig()) {
     closeSheetSettings()
     return
   }
 
-  const nextSettings = normalizeSheetViewSettings(sheetSettingsDraft.value, columnHeaders.value.length)
+  const nextSettings = normalizeSheetViewSettings(draft, columnHeaders.value.length)
   const nextColumnConfigs = buildColumnConfigsWithFilterDraft(
     columnConfigs.value,
     columnHeaders.value,
@@ -28071,7 +28020,7 @@ function showHiddenColumnsFromSelection() {
 }
 
 function restoreHiddenColumn(header: string) {
-  if (!header || columnConfigs.value[header]?.hidden !== true) {
+  if (!ensureCanEditConfig() || !header || columnConfigs.value[header]?.hidden !== true) {
     return
   }
 
@@ -30031,105 +29980,17 @@ defineExpose({
       </template>
     </el-dialog>
 
-    <el-dialog
-      v-model="sheetSettingsDialogVisible"
-      title="设置表格"
-      width="360px"
-      destroy-on-close
-      append-to-body
-    >
-      <div class="sheet-settings-form">
-        <div class="sheet-settings-inline-field">
-          <div class="sheet-settings-label">行标</div>
-          <el-select v-model="sheetSettingsRowMarkerMode" class="sheet-settings-inline-select">
-            <el-option label="无行标" value="none" />
-            <el-option label="数字（全局 101 / 102 / 103）" value="global_numbers" />
-            <el-option label="数字（每页 1 / 2 / 3）" value="page_numbers" />
-          </el-select>
-        </div>
-        <div v-if="sheetSettingsDraft.show_row_numbers" class="sheet-settings-inline-field">
-          <div class="sheet-settings-label">行号起点</div>
-          <el-select v-model="sheetSettingsDraft.row_marker_origin" class="sheet-settings-inline-select">
-            <el-option label="数据首行=1" value="data" />
-            <el-option label="表头首行=0" value="sheet_zero" />
-            <el-option label="表头首行=1" value="sheet" />
-          </el-select>
-        </div>
-        <div class="sheet-settings-inline-field">
-          <div class="sheet-settings-label">列标</div>
-          <el-select v-model="sheetSettingsColumnMarkerMode" class="sheet-settings-inline-select">
-            <el-option label="无列标" value="none" />
-            <el-option label="字母（A / B / C）" value="letters" />
-            <el-option label="数字（1 / 2 / 3）" value="numbers" />
-          </el-select>
-        </div>
-        <div class="sheet-settings-inline-field">
-          <div class="sheet-settings-label">字段备注</div>
-          <el-select v-model="sheetSettingsDraft.column_note_display" class="sheet-settings-inline-select">
-            <el-option label="无" value="none" />
-            <el-option label="悬停展示" value="hover" />
-            <el-option label="备注行展示" value="row" />
-          </el-select>
-        </div>
-        <div class="sheet-settings-inline-field">
-          <div class="sheet-settings-label">表格高度</div>
-          <el-select v-model="sheetSettingsDraft.height_mode" class="sheet-settings-inline-select">
-            <el-option label="填满区域" value="fill" />
-            <el-option label="贴合内容" value="content" />
-          </el-select>
-        </div>
-        <div v-if="shouldShowStudentLookup" class="sheet-settings-inline-field">
-          <div class="sheet-settings-label">手机首次视图</div>
-          <el-select v-model="sheetSettingsDraft.mobile_default_view" class="sheet-settings-inline-select">
-            <el-option label="表格" value="sheet" />
-            <el-option label="速查" value="lookup" />
-          </el-select>
-        </div>
-        <div class="sheet-settings-inline-field">
-          <div class="sheet-settings-label">字段筛选</div>
-          <div class="sheet-settings-filter-inline">
-            <span class="sheet-settings-filter-summary">{{ sheetSettingsColumnFilterSummary }}</span>
-            <el-button size="small" @click="() => setSheetSettingsAllColumnFilters(true)">全部开启</el-button>
-            <el-button size="small" @click="() => setSheetSettingsAllColumnFilters(false)">全部关闭</el-button>
-          </div>
-        </div>
-        <div class="sheet-settings-field">
-          <el-checkbox v-model="sheetSettingsDraft.pagination.enabled">启用分页</el-checkbox>
-          <div v-if="sheetSettingsDraft.pagination.enabled" class="sheet-settings-pagination-inline">
-            <span class="sheet-settings-label">每页条目</span>
-            <el-input-number
-              v-model="sheetSettingsDraft.pagination.page_size"
-              :min="1"
-              :max="1000"
-              :step="1"
-              controls-position="right"
-            />
-          </div>
-        </div>
-        <div v-if="hiddenColumnsForSettings.length" class="sheet-settings-field">
-          <div class="sheet-settings-label">已隐藏字段</div>
-          <div class="sheet-settings-hidden-columns">
-            <button
-              v-for="item in hiddenColumnsForSettings"
-              :key="item.header"
-              type="button"
-              class="sheet-settings-hidden-column-chip"
-              @click="restoreHiddenColumn(item.header)"
-            >
-              <span class="sheet-settings-hidden-column-marker">{{ item.markerLabel }}</span>
-              <span class="sheet-settings-hidden-column-title">{{ item.header }}</span>
-              <span class="sheet-settings-hidden-column-action">恢复</span>
-            </button>
-          </div>
-        </div>
-      </div>
-      <template #footer>
-        <div class="sheet-settings-footer">
-          <el-button @click="closeSheetSettings">取消</el-button>
-          <el-button type="primary" @click="applySheetSettings">保存</el-button>
-        </div>
-      </template>
-    </el-dialog>
+    <SheetSettingsDialogHost
+      v-if="sheetSettingsInitialValue"
+      :initial-settings="sheetSettingsInitialValue"
+      :show-mobile-default-view="shouldShowStudentLookup"
+      :column-filter-summary="sheetSettingsColumnFilterSummary"
+      :hidden-columns="hiddenColumnsForSettings"
+      @set-all-column-filters="setSheetSettingsAllColumnFilters"
+      @restore-column="restoreHiddenColumn"
+      @cancel="closeSheetSettings"
+      @save="applySheetSettings"
+    />
 
     <el-dialog
       v-model="columnSettingsDialogVisible"
@@ -32023,30 +31884,6 @@ defineExpose({
   min-width: 0;
 }
 
-.sheet-settings-filter-inline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-}
-
-.sheet-settings-filter-summary {
-  margin-right: auto;
-  color: #8b7355;
-  font-size: 12px;
-  line-height: 1.2;
-}
-
-.sheet-settings-pagination-inline {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
 .sheet-settings-width-row {
   display: flex;
   align-items: center;
@@ -32156,48 +31993,6 @@ defineExpose({
   font-size: 12px;
   line-height: 1.2;
   white-space: nowrap;
-}
-
-.sheet-settings-hidden-columns {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.sheet-settings-hidden-column-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border: 1px solid #e7dcc9;
-  border-radius: 999px;
-  background: #fffdfa;
-  color: #6d5a43;
-  cursor: pointer;
-}
-
-.sheet-settings-hidden-column-chip:hover {
-  border-color: #d6c7af;
-  background: #fff6ea;
-}
-
-.sheet-settings-hidden-column-title {
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-.sheet-settings-hidden-column-marker {
-  color: #9a7b4f;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.sheet-settings-hidden-column-action {
-  color: #8b7355;
-  font-size: 12px;
-  line-height: 1.2;
 }
 
 .sheet-settings-label {

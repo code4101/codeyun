@@ -2,9 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react'
 import { errorMessage } from '@/api/httpErrors'
 import type { FanxiuNoteEditorProps, mountFanxiuNote } from './mountFanxiuNote'
 
-export function FanxiuNotePane({
-  className, ...props
-}: FanxiuNoteEditorProps & { className?: string }) {
+export function FanxiuNotePane(props: FanxiuNoteEditorProps & { className?: string }) {
   const host = useRef<HTMLDivElement>(null)
   const latest = useRef(props)
   const mounted = useRef<ReturnType<typeof mountFanxiuNote> | null>(null)
@@ -34,7 +32,7 @@ export function FanxiuNotePane({
     }
   }, [])
 
-  return <div className={className} aria-busy={!ready && !error}>
+  return <div className={props.className} aria-busy={!ready && !error}>
     {error && <p role="alert">{error}</p>}
     {!ready && !error && <p role="status">文档加载中…</p>}
     <div ref={host} />
